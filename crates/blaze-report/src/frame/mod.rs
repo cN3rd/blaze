@@ -35,10 +35,8 @@
 //! not UTF-8 or a bidirectional control in what is shown is drawn as a visible stand-in and
 //! never reaches the terminal as itself.
 //!
-//! [`render`] is a pure function of its input and `Caps`: deterministic (rule 25), with every
-//! allocation in the allocator passed in and no recursion.
+//! [`render`] is a pure function of its input and `Caps`: deterministic (rule 25), without recursion.
 
-use blaze_own::cap::VecCompat;
 mod draw;
 pub(crate) mod lex;
 pub mod plain;
@@ -51,14 +49,14 @@ mod tests;
 pub(crate) mod text;
 pub mod words;
 
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec};
-use blaze_text::Writes;
+use std::string::String;
+use std::vec::Vec;
+use core::fmt::Write;
 
 use crate::Severity;
 pub use crate::witness::{PatchEdit, PatchRef, WitnessChain, WitnessKind, WitnessStep, WitnessStepRef};
-use text::{Ink, Pen, Plant, Sink, Style};
-pub use text::{Buffer, Output};
+use text::{Ink, Pen, Style};
+pub use text::Output;
 
 // Frame positions and display widths saturate at the u32 wire limit.
 fn frame_size(n: usize) -> u32 {
@@ -384,23 +382,25 @@ impl Counts {
     }
 }
 
-/// `input` drawn for `caps` at the end of `out`; scratch space from `alloc`.
-pub fn render(out: &mut String, input: &Input<'_>, caps: Caps, alloc: Alloc<'_>) -> Result<(), FrameError> {
-    render_into(&mut Sink(out, alloc), input, caps, alloc)
+/// `input` drawn for `caps` at the end of `out`.
+pub fn render(out: &mut String, input: &Input<'_>, caps: Caps) -> Result<(), FrameError> {
+    render_into(out, input, caps)
 }
 
 /// [`render`] for a caller-supplied text sink.
-pub fn render_into(out: &mut dyn Output<'_>, input: &Input<'_>, caps: Caps, alloc: Alloc<'_>) -> Result<(), FrameError> {
-    render_planted(out, input, caps, alloc, Plant::Clean)
+pub fn render_into(out: &mut dyn Output, input: &Input<'_>, caps: Caps) -> Result<(), FrameError> {
+    check(input)?;
+    render_checked(out, input, caps);
+    Ok(())
 }
 
 /// Append the evidence beneath a frame, in the order supplied by its producer.
-pub fn render_witness(out: &mut String, steps: &[WitnessStepRef<'_>], caps: Caps, alloc: Alloc<'_>) {
-    render_witness_into(&mut Sink(out, alloc), steps, caps);
+pub fn render_witness(out: &mut String, steps: &[WitnessStepRef<'_>], caps: Caps) {
+    render_witness_into(out, steps, caps);
 }
 
 /// Draw one unwrapped line per step in pipes. On a terminal, wrap under the tree branch.
-pub fn render_witness_into<'a>(out: &mut impl Output<'a>, steps: &[WitnessStepRef<'_>], caps: Caps) {
+pub fn render_witness_into(out: &mut impl Output, steps: &[WitnessStepRef<'_>], caps: Caps) {
     let mut pen = Pen::new(out, if caps.form == Form::Lines { Caps::LINES } else { caps });
     if caps.form == Form::Lines {
         for step in steps {
@@ -412,14 +412,13 @@ pub fn render_witness_into<'a>(out: &mut impl Output<'a>, steps: &[WitnessStepRe
     }
 
     let room = index_of(caps.width() - 5);
-    { let alloc = pen.out.scratch();
-        let mut line = Buffer::new(alloc);
-        for (index, step) in steps.iter().enumerate() {
-            line.clear();
-            witness_line(&mut Pen::new(&mut line, caps), step);
-            let last = index + 1 == steps.len();
-            let mut first = true;
-            text::styled_rows(line.as_str(), room, room, |row, cols| {
+    let mut line = String::new();
+    for (index, step) in steps.iter().enumerate() {
+        line.clear();
+        witness_line(&mut Pen::new(&mut line, caps), step);
+        let last = index + 1 == steps.len();
+        let mut first = true;
+        text::styled_rows(line.as_str(), room, room, |row, cols| {
                 let branch = match (first, last, caps.unicode) {
                     (true, false, true) => "  ├─ ",
                     (true, true, true) => "  └─ ",
@@ -433,12 +432,11 @@ pub fn render_witness_into<'a>(out: &mut impl Output<'a>, steps: &[WitnessStepRe
                 pen.put(Style::PLAIN, row, frame_size(cols));
                 pen.end();
                 first = false;
-            });
-        }
+        });
     }
 }
 
-fn witness_line(pen: &mut Pen<'_, '_>, step: &WitnessStepRef<'_>) {
+fn witness_line(pen: &mut Pen<'_>, step: &WitnessStepRef<'_>) {
     pen.safe(Style::BOLD, step.kind.prefix());
     pen.put(Style::PLAIN, ": ", 2);
     pen.safe(Style::PLAIN, step.detail);
@@ -456,7 +454,7 @@ fn witness_frames_wrap_and_escape_untrusted_text() {
         WitnessStepRef { kind: WitnessKind::Counterexample, detail: "idx=0, len=0", at: None },
         WitnessStepRef { kind: WitnessKind::Note, detail: "bad\x1b[31m", at: Some("x\ny") },
     ];
-    let mut out = Buffer::new(blaze_own::testing::heap().alloc());
+    let mut out = String::new();
     for caps in [Caps::LINES, Caps::FRAMES, Caps::ANSI, Caps::RICH] {
         out.clear();
         render_witness_into(&mut out, &steps, caps);
@@ -474,19 +472,7 @@ fn witness_frames_wrap_and_escape_untrusted_text() {
     assert!(out.as_str().lines().all(|row| row.len() <= usize::from(MIN_WIDTH)));
 }
 
-pub(crate) fn render_planted(
-    out: &mut dyn Output<'_>,
-    input: &Input<'_>,
-    caps: Caps,
-    alloc: Alloc<'_>,
-    plant: Plant,
-) -> Result<(), FrameError> {
-    check(input)?;
-    render_checked(out, input, caps, plant, alloc);
-    Ok(())
-}
-
-fn render_checked(out: &mut dyn Output<'_>, input: &Input<'_>, caps: Caps, plant: Plant, alloc: Alloc<'_>) {
+fn render_checked(out: &mut dyn Output, input: &Input<'_>, caps: Caps) {
     // Source order: by file, then where the primary span starts, then as given.
     let mut order = Vec::with_capacity(input.findings.len().min(256));
     order.extend(input.findings.iter().enumerate());
@@ -504,7 +490,7 @@ fn render_checked(out: &mut dyn Output<'_>, input: &Input<'_>, caps: Caps, plant
                 // The id where a fix can be applied by it (D70), on its own line.
                 if input.fixes == Fixes::Command && !finding.fix.is_empty() {
                     if let Some(id) = input.ids.get(finding_idx).filter(|id| !id.is_empty()) {
-                        out.str("  fix: blaze check --fix ");
+                        out.write_str("  fix: blaze check --fix ").unwrap();
                         let mut pen = Pen::new(out, Caps::LINES);
                         pen.safe(Style::PLAIN, id);
                         pen.end();
@@ -515,7 +501,7 @@ fn render_checked(out: &mut dyn Output<'_>, input: &Input<'_>, caps: Caps, plant
                 }
             }
         }
-        Form::Frames => draw::frames(out, input, &order, caps, plant, alloc),
+        Form::Frames => draw::frames(out, input, &order, caps),
     }
     drop(order);
 }
@@ -581,19 +567,19 @@ pub(crate) fn line_col(text: &[u8], byte: u32) -> (u32, u32) {
 }
 
 /// `path:line:col: level[rule]: message`, every control a stand-in.
-fn lines_into(out: &mut dyn Output<'_>, input: &Input<'_>, finding: &Finding<'_>, position: &mut Position) {
+fn lines_into(out: &mut dyn Output, input: &Input<'_>, finding: &Finding<'_>, position: &mut Position) {
     let Some(source) = input.sources.get(index_of(finding.file)) else { return };
     let (line, col) = position.advance(source.text, finding.primary.start);
     let line = line.saturating_add(source.first_line);
     let mut pen = Pen::new(out, Caps::LINES);
     pen.safe(Style::PLAIN, source.shown);
-    pen.out.str(":").int(line).str(":").int(col).str(": ").str(finding.severity.label());
+    pen.out.write_str(":").unwrap();  write!(pen.out, "{}", line).unwrap();  pen.out.write_str(":").unwrap();  write!(pen.out, "{}", col).unwrap();  pen.out.write_str(": ").unwrap();  pen.out.write_str(finding.severity.label()).unwrap();
     if !finding.rule.is_empty() {
-        pen.out.str("[");
+        pen.out.write_str("[").unwrap();
         pen.safe(Style::PLAIN, finding.rule);
-        pen.out.str("]");
+        pen.out.write_str("]").unwrap();
     }
-    pen.out.str(": ");
+    pen.out.write_str(": ").unwrap();
     pen.safe(Style::PLAIN, finding.message);
     pen.end();
 }
@@ -649,12 +635,12 @@ pub enum Fixes {
 /// `· 1 fixable: blaze check --fix` when a fix is offered and the command applies it. Parts that do not fit the width are
 /// left off from the right. No escapes in the [`Form::Lines`] form. A `run` whose program ran
 /// prints none: the program's output is the output.
-pub fn closing(out: &mut String, closing: &Closing<'_>, caps: Caps, alloc: Alloc<'_>) {
-    closing_into(&mut Sink(out, alloc), closing, caps)
+pub fn closing(out: &mut String, closing: &Closing<'_>, caps: Caps) {
+    closing_into(out, closing, caps)
 }
 
 /// [`closing`] for a caller-supplied text sink.
-pub fn closing_into(out: &mut dyn Output<'_>, closing: &Closing<'_>, caps: Caps) {
+pub fn closing_into(out: &mut dyn Output, closing: &Closing<'_>, caps: Caps) {
     let caps = if caps.form == Form::Lines { Caps::LINES } else { caps };
     let mut pen = Pen::new(out, caps);
     let width = caps.width();
@@ -662,7 +648,7 @@ pub fn closing_into(out: &mut dyn Output<'_>, closing: &Closing<'_>, caps: Caps)
     let counts = closing.counts;
     let mut first = true;
     // Each part: its width, then drawn only when it fits.
-    let mut part = |pen: &mut Pen<'_, '_>, width_of: u32, draw: &dyn Fn(&mut Pen<'_, '_>)| -> bool {
+    let mut part = |pen: &mut Pen<'_>, width_of: u32, draw: &dyn Fn(&mut Pen<'_>)| -> bool {
         let lead = if first { 0 } else { 3 };
         if pen.cols + lead + width_of > width {
             return false;
@@ -688,7 +674,7 @@ pub fn closing_into(out: &mut dyn Output<'_>, closing: &Closing<'_>, caps: Caps)
         fits = part(&mut pen, digits(count) + 1 + frame_size(word.len()), &|pen| {
             let style = Style { bold: true, ..Style { fg: ink.colour(), ..Style::PLAIN } };
             pen.style(style);
-            pen.out.int(count).str(" ").str(word);
+            write!(pen.out, "{}", count).unwrap();  pen.out.write_str(" ").unwrap();  pen.out.write_str(word).unwrap();
             pen.cols += digits(count) + 1 + frame_size(word.len());
         });
     }
@@ -698,7 +684,7 @@ pub fn closing_into(out: &mut dyn Output<'_>, closing: &Closing<'_>, caps: Caps)
             cols.saturating_add(if i == 0 { 0 } else { 2 }).saturating_add(text::safe_width(item, caps.unicode)).min(width)
         })
     };
-    let list = |pen: &mut Pen<'_, '_>, lead: &str, items: &[&str]| {
+    let list = |pen: &mut Pen<'_>, lead: &str, items: &[&str]| {
         pen.put(Style::DIM, lead, frame_size(lead.chars().count()));
         for (i, item) in items.iter().enumerate() {
             if i > 0 {
@@ -730,7 +716,7 @@ pub fn closing_into(out: &mut dyn Output<'_>, closing: &Closing<'_>, caps: Caps)
         let with = text::safe_width(closing.fix_with, caps.unicode).min(width) + u32::from(!closing.fix_with.is_empty());
         fits = part(&mut pen, digits(counts.fixable) + 27 + with, &|pen| {
             pen.style(Style::DIM);
-            pen.out.int(counts.fixable);
+            write!(pen.out, "{}", counts.fixable).unwrap();
             pen.cols += digits(counts.fixable);
             pen.put(Style::DIM, " fixable: blaze check --fix", 27);
             if !closing.fix_with.is_empty() {
@@ -743,7 +729,7 @@ pub fn closing_into(out: &mut dyn Output<'_>, closing: &Closing<'_>, caps: Caps)
     fits = fits
         && part(&mut pen, digits(closing.checked) + frame_size(files.len()), &|pen| {
             pen.style(Style::DIM);
-            pen.out.int(closing.checked).str(files);
+            write!(pen.out, "{}", closing.checked).unwrap();  pen.out.write_str(files).unwrap();
             pen.cols += digits(closing.checked) + frame_size(files.len());
         });
     let time = duration(closing.nanos);
@@ -754,7 +740,7 @@ pub fn closing_into(out: &mut dyn Output<'_>, closing: &Closing<'_>, caps: Caps)
             0 => part(&mut pen, 15, &|pen| pen.put(Style::DIM, "nothing changed", 15)),
             n => part(&mut pen, digits(n) + 8, &|pen| {
                 pen.style(Style::DIM);
-                pen.out.int(n).str(" rebuilt");
+                write!(pen.out, "{}", n).unwrap();  pen.out.write_str(" rebuilt").unwrap();
                 pen.cols += digits(n) + 8;
             }),
         };
@@ -763,19 +749,19 @@ pub fn closing_into(out: &mut dyn Output<'_>, closing: &Closing<'_>, caps: Caps)
 }
 
 /// One inline code span, with no newline or trailing style.
-pub fn code(out: &mut String, word: &str, caps: Caps, alloc: Alloc<'_>) {
-    code_into(&mut Sink(out, alloc), word, caps)
+pub fn code(out: &mut String, word: &str, caps: Caps) {
+    code_into(out, word, caps)
 }
 
 /// [`code`] for a caller-supplied text sink.
-pub(crate) fn code_into(out: &mut dyn Output<'_>, word: &str, caps: Caps) {
+pub(crate) fn code_into(out: &mut dyn Output, word: &str, caps: Caps) {
     let mut pen = Pen::new(out, if caps.form == Form::Lines { Caps::LINES } else { caps });
     pen.code(Style::BOLD, word);
     pen.style(Style::PLAIN);
 }
 
 /// The fixed ASCII command labels share a line with the message when space permits.
-fn command_label(pen: &mut Pen<'_, '_>, mut label: &str, ink: Ink, punctuation: Style) {
+fn command_label(pen: &mut Pen<'_>, mut label: &str, ink: Ink, punctuation: Style) {
     let style = Style { fg: ink.colour(), ..Style::BOLD };
     let width = usize::from(pen.caps.width.max(1));
     if label.len() + 5 <= width {
@@ -797,12 +783,12 @@ fn command_label(pen: &mut Pen<'_, '_>, mut label: &str, ink: Ink, punctuation: 
 /// A note about the command, not about a place in a file (an old home rebuilt, what this build
 /// runs): one quiet line, `note: words`, the words dim. Drawn after the findings and before the
 /// closing line. No escapes in the [`Form::Lines`] form.
-pub fn note(out: &mut String, words: &str, caps: Caps, alloc: Alloc<'_>) {
-    note_into(&mut Sink(out, alloc), words, caps)
+pub fn note(out: &mut String, words: &str, caps: Caps) {
+    note_into(out, words, caps)
 }
 
 /// [`note`] for a caller-supplied text sink.
-pub(crate) fn note_into(out: &mut dyn Output<'_>, words: &str, caps: Caps) {
+pub(crate) fn note_into(out: &mut dyn Output, words: &str, caps: Caps) {
     let caps = if caps.form == Form::Lines { Caps::LINES } else { caps };
     let mut pen = Pen::new(out, caps);
     command_label(&mut pen, "note", Ink::Note, Style::DIM);
@@ -820,12 +806,12 @@ pub(crate) fn note_into(out: &mut dyn Output<'_>, words: &str, caps: Caps) {
 /// error: no attested prebuilt of `ripgrep`
 ///   Run without `--require-attested` to build from source.
 /// ```
-pub fn message(out: &mut String, severity: Severity, headline: &str, details: &[&str], caps: Caps, alloc: Alloc<'_>) {
-    message_into(&mut Sink(out, alloc), severity, headline, details, caps)
+pub fn message(out: &mut String, severity: Severity, headline: &str, details: &[&str], caps: Caps) {
+    message_into(out, severity, headline, details, caps)
 }
 
 /// [`message`] for a caller-supplied text sink.
-pub(crate) fn message_into(out: &mut dyn Output<'_>, severity: Severity, headline: &str, details: &[&str], caps: Caps) {
+pub(crate) fn message_into(out: &mut dyn Output, severity: Severity, headline: &str, details: &[&str], caps: Caps) {
     let caps = if caps.form == Form::Lines { Caps::LINES } else { caps };
     let mut pen = Pen::new(out, caps);
     command_label(&mut pen, severity.label(), ink(severity), Style::BOLD);
@@ -857,12 +843,12 @@ pub enum HelpError {
 /// 1 - fn add(a: u32, b: u32) -> u32 { a + c }
 /// 1 + fn add(a: u32, b: u32) -> u32 { a + b }
 /// ```
-pub fn help(out: &mut String, words: &str, text: &[u8], fix: Option<Edit<'_>>, caps: Caps, alloc: Alloc<'_>) -> Result<(), HelpError> {
-    help_into(&mut Sink(out, alloc), words, text, fix, caps)
+pub fn help(out: &mut String, words: &str, text: &[u8], fix: Option<Edit<'_>>, caps: Caps) -> Result<(), HelpError> {
+    help_into(out, words, text, fix, caps)
 }
 
 /// [`help`] for a caller-supplied text sink.
-pub(crate) fn help_into(out: &mut dyn Output<'_>, words: &str, text: &[u8], fix: Option<Edit<'_>>, caps: Caps) -> Result<(), HelpError> {
+pub(crate) fn help_into(out: &mut dyn Output, words: &str, text: &[u8], fix: Option<Edit<'_>>, caps: Caps) -> Result<(), HelpError> {
     let caps = if caps.form == Form::Lines { Caps::LINES } else { caps };
     // The lines first, so nothing is drawn for a fix that does not fit.
     let mut lines = None;
@@ -900,7 +886,7 @@ pub(crate) fn help_into(out: &mut dyn Output<'_>, words: &str, text: &[u8], fix:
     if let Some((number, before, removed, after, insert)) = lines {
         for (sign, ink, middle) in [("-", Ink::Error, removed), ("+", Ink::Note, insert)] {
             pen.style(Style::DIM);
-            pen.out.int(number);
+            write!(pen.out, "{}", number).unwrap();
             pen.cols = pen.cols.saturating_add(digits(number));
             pen.put(Style { fg: ink.colour(), ..Style::PLAIN }, " ", 1);
             pen.put(Style { fg: ink.colour(), ..Style::PLAIN }, sign, 1);
@@ -915,7 +901,7 @@ pub(crate) fn help_into(out: &mut dyn Output<'_>, words: &str, text: &[u8], fix:
 }
 
 /// `0.5 ms`, `1.1 ms`, `312 ms`, `2.4 s`, `95 s`: two or three figures.
-fn duration(nanos: u64) -> blaze_own::FixedString<24> {
+fn duration(nanos: u64) -> String {
     let (tenths, unit) = match nanos {
         ..100_000_000 => ((nanos + 50_000) / 100_000, " ms"),
         100_000_000..1_000_000_000 => ((nanos + 500_000) / 1_000_000 * 10, " ms"),
@@ -923,12 +909,12 @@ fn duration(nanos: u64) -> blaze_own::FixedString<24> {
     };
     let whole = tenths / 10;
     // At most 20 decimal digits and a three-byte unit. Only single digits get a fraction.
-    let mut buf = blaze_own::FixedString::<24>::new();
-    buf.int(whole);
+    let mut buf = String::new();
+    write!(buf, "{}", whole).unwrap();
     if whole < 10 {
-        buf.str(".").int(tenths % 10);
+        buf.write_str(".").unwrap();  write!(buf, "{}", tenths % 10).unwrap();
     }
-    buf.str(unit);
+    buf.write_str(unit).unwrap();
     buf
 }
 
@@ -1076,12 +1062,12 @@ pub const fn lint_fix_box(rule: &str) -> Option<FixBox<'static>> {
 /// Draws a prominent rounded green/teal-accented `fix` callout box (`╭─ fix ───...─╮`) in
 /// `Form::Frames` (with crisp ASCII fallback when `!caps.unicode`), or clean escape-free plain
 /// `fix:` lines in `Form::Lines`.
-pub fn fix_box(out: &mut String, fix: &FixBox<'_>, caps: Caps, alloc: Alloc<'_>) {
-    fix_box_into(&mut Sink(out, alloc), fix, caps)
+pub fn fix_box(out: &mut String, fix: &FixBox<'_>, caps: Caps) {
+    fix_box_into(out, fix, caps)
 }
 
 /// [`fix_box`] for a caller-supplied text sink.
-pub(crate) fn fix_box_into(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps) {
+pub(crate) fn fix_box_into(out: &mut dyn Output, fix: &FixBox<'_>, caps: Caps) {
     if fix.options.is_empty() {
         return;
     }
@@ -1089,39 +1075,39 @@ pub(crate) fn fix_box_into(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Cap
         let mut pen = Pen::new(out, Caps::LINES);
         let title = if fix.title.is_empty() { "fix" } else { fix.title };
         for opt in fix.options {
-            pen.out.str("  ");
+            pen.out.write_str("  ").unwrap();
             pen.safe(Style::PLAIN, title);
             if !opt.label.is_empty() || !opt.file_hint.is_empty() {
-                pen.out.str(" (");
+                pen.out.write_str(" (").unwrap();
                 if !opt.label.is_empty() {
                     pen.safe(Style::PLAIN, opt.label);
                 }
                 if !opt.label.is_empty() && !opt.file_hint.is_empty() {
-                    pen.out.str(", ");
+                    pen.out.write_str(", ").unwrap();
                 }
                 if !opt.file_hint.is_empty() {
                     pen.safe(Style::PLAIN, opt.file_hint);
                 }
-                pen.out.str(")");
+                pen.out.write_str(")").unwrap();
             }
             if !opt.command.is_empty() {
-                pen.out.str(": ");
+                pen.out.write_str(": ").unwrap();
                 pen.safe(Style::PLAIN, opt.command);
                 pen.end();
                 for &line in opt.code_lines {
-                    pen.out.str("    ");
+                    pen.out.write_str("    ").unwrap();
                     pen.safe(Style::PLAIN, line);
                     pen.end();
                 }
             } else if let [line] = opt.code_lines {
-                pen.out.str(": ");
+                pen.out.write_str(": ").unwrap();
                 pen.safe(Style::PLAIN, line);
                 pen.end();
             } else {
-                pen.out.str(":");
+                pen.out.write_str(":").unwrap();
                 pen.end();
                 for &line in opt.code_lines {
-                    pen.out.str("    ");
+                    pen.out.write_str("    ").unwrap();
                     pen.safe(Style::PLAIN, line);
                     pen.end();
                 }

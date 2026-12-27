@@ -185,8 +185,8 @@ impl fmt::Display for RegionEscapeError {
 pub(crate) struct RegionEnv<'a> {
     /// Underlying escape analyzer storing scope parent chains and structural type nodes.
     pub analysis: RegionAnalysis<'a>,
-    active_stack: Vec<LexicalRegionId, Alloc<'a>>,
-    bindings: Vec<RegionBinding, Alloc<'a>>,
+    active_stack: Vec<LexicalRegionId>,
+    bindings: Vec<RegionBinding>,
 }
 
 impl<'a> RegionEnv<'a> {
@@ -194,8 +194,8 @@ impl<'a> RegionEnv<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
             analysis: RegionAnalysis::new_in(alloc),
-            active_stack: Vec::new_in(alloc),
-            bindings: Vec::new_in(alloc),
+            active_stack: Vec::new(),
+            bindings: Vec::new(),
         }
     }
 

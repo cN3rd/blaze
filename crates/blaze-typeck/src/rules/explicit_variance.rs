@@ -57,8 +57,8 @@ pub enum VarianceInputError {
 pub struct ExplicitVarianceReport<'a> {
     /// Type and const slots in portable order (lifetimes erased). Invalid annotations
     /// publish invariant. An unreadable declaration publishes no slots.
-    pub variances: Vec<Variance, Alloc<'a>>,
-    pub errors: Vec<ExplicitVarianceError, Alloc<'a>>,
+    pub variances: Vec<Variance>,
+    pub errors: Vec<ExplicitVarianceError>,
     pub input_error: Option<VarianceInputError>,
 }
 
@@ -117,11 +117,11 @@ const BAD_INDEX: Stop = Stop::Input(VarianceInputError::InvalidIndex);
 
 fn check<'a>(
     edition: PackageEdition, alloc: Alloc<'a>,
-    walk: impl FnOnce(&mut Vec<Slot, Alloc<'a>>) -> Result<(), Stop>,
+    walk: impl FnOnce(&mut Vec<Slot>) -> Result<(), Stop>,
 ) -> Result<ExplicitVarianceReport<'a>, AllocationCause> {
-    let mut slots = Vec::new_in(alloc);
+    let mut slots = Vec::new();
     let mut report = ExplicitVarianceReport {
-        variances: Vec::new_in(alloc), errors: Vec::new_in(alloc), input_error: None,
+        variances: Vec::new(), errors: Vec::new(), input_error: None,
     };
     match walk(&mut slots) {
         Err(Stop::Alloc(e)) => return Err(e.into()),
@@ -166,14 +166,14 @@ fn pointee(mutbl: Mutbl) -> Variance {
 /// Visit an interned node at most once per distinct position across the declaration.
 /// In particular, sharing a child in both input and output must visit it twice.
 struct Work<'a, T: Copy + Eq + core::hash::Hash> {
-    stack: Vec<(T, Variance), Alloc<'a>>,
+    stack: Vec<(T, Variance)>,
     seen: Guarded<'a, Set<(T, Variance), foldhash::fast::FixedState>>,
     alloc: Alloc<'a>,
 }
 
 impl<'a, T: Copy + Eq + core::hash::Hash> Work<'a, T> {
     fn new(alloc: Alloc<'a>) -> Self {
-        Self { stack: Vec::new_in(alloc), seen: Guarded::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), alloc }
+        Self { stack: Vec::new(), seen: Guarded::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), alloc }
     }
 
     fn push(&mut self, ty: T, position: Variance) -> Result<(), Stop> {
@@ -328,7 +328,7 @@ impl Declaration<'_> {
         let raw = u8::try_from(view.head_opt(head::EDITION).ok_or(BAD_INDEX)?).map_err(|_| BAD_INDEX)?;
         let syntax = Edition::from_byte(raw).ok_or(BAD_INDEX)?;
         let alloc = self.work.alloc;
-        let mut pending = Vec::new_in(alloc);
+        let mut pending = Vec::new();
         let end = u32::try_from(text.len()).map_err(|_| BAD_INDEX)?;
         pending.push(Range::new(0, end));
         while let Some(range) = pending.pop() {

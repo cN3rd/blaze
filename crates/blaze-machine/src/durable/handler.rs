@@ -5,9 +5,8 @@ use core::marker::PhantomData;
 use super::codec::{decode_canonical, encoded};
 use super::{
     DEFAULT_JOURNAL_CAP, DEFAULT_PAYLOAD_CAP, DurableCodec, DurableError, DurableHandlerError,
-    DurableJournal, DurablePlant, DurableRequest, HibernateOutcome, JournalEntry, JournalKind, SchemaHash,
+    DurableJournal, DurableRequest, HibernateOutcome, JournalEntry, JournalKind, SchemaHash,
 };
-use crate::planted::{NoPlant, Planted};
 use crate::{
     CancelAction, CancelReason, DriveBudget, DriveError, DriveOpts, GraceBudget, Handler, Machine,
     Perform, Stopped, Turn,
@@ -311,7 +310,6 @@ pub struct DurableReplayHandler<
     'h,
     H,
     Req,
-    P: Planted<DurablePlant> = NoPlant,
     const MAX_ENTRIES: usize = DEFAULT_JOURNAL_CAP,
     const MAX_PAYLOAD: usize = DEFAULT_PAYLOAD_CAP,
 > {
@@ -321,26 +319,13 @@ pub struct DurableReplayHandler<
     replayed_steps: usize,
     live_steps: usize,
     hibernate_after_total: Option<usize>,
-    plant: P,
     _req: PhantomData<fn() -> Req>,
 }
 
 impl<'j, 'h, H, Req, const E: usize, const P: usize>
-    DurableReplayHandler<'j, 'h, H, Req, NoPlant, E, P>
+    DurableReplayHandler<'j, 'h, H, Req, E, P>
 {
     pub fn new(inner: &'h mut H, journal: &'j mut DurableJournal<E, P>) -> Self {
-        Self::with_plant(inner, journal, NoPlant)
-    }
-}
-
-impl<'j, 'h, H, Req, Pl: Planted<DurablePlant>, const E: usize, const P: usize>
-    DurableReplayHandler<'j, 'h, H, Req, Pl, E, P>
-{
-    pub fn with_plant(
-        inner: &'h mut H,
-        journal: &'j mut DurableJournal<E, P>,
-        plant: Pl,
-    ) -> Self {
         Self {
             inner,
             journal,
@@ -348,7 +333,6 @@ impl<'j, 'h, H, Req, Pl: Planted<DurablePlant>, const E: usize, const P: usize>
             replayed_steps: 0,
             live_steps: 0,
             hibernate_after_total: None,
-            plant,
             _req: PhantomData,
         }
     }
@@ -371,12 +355,11 @@ impl<'j, 'h, H, Req, Pl: Planted<DurablePlant>, const E: usize, const P: usize>
     }
 }
 
-impl<H, Req, Pl, const E: usize, const P: usize> Handler<Req>
-    for DurableReplayHandler<'_, '_, H, Req, Pl, E, P>
+impl<H, Req, const E: usize, const P: usize> Handler<Req>
+    for DurableReplayHandler<'_, '_, H, Req, E, P>
 where
     H: Handler<Req>,
     Req: DurableRequest,
-    Pl: Planted<DurablePlant>,
 {
     type Error = DurableHandlerError<H::Error>;
 
@@ -411,12 +394,7 @@ where
                 return Err(DurableHandlerError::Hibernated { steps_recorded: total });
             }
         }
-        let check = if self.plant.has(DurablePlant::IgnoreReplayMismatch) {
-            None
-        } else {
-            Some(&request)
-        };
-        match self.journal.read_step(&mut self.cursor, check) {
+        match self.journal.read_step(&mut self.cursor, Some(&request)) {
             Err(err) => {
                 self.discard(request)?;
                 return Err(DurableHandlerError::Durable(err));

@@ -14,10 +14,7 @@
 //!   preservation inequality holds.
 // #![blaze::sans_io]
 
-use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use core::alloc::Allocator;
+use std::vec::Vec;
 use core::fmt;
 
 use crate::bits::BitWorklist;
@@ -345,7 +342,7 @@ fn constant_disjoint(x: Proj, y: Proj) -> bool {
     }
 }
 
-fn has_empty_field_mask<F: Allocator>(flow: &Flow<F>, p: Place) -> bool {
+fn has_empty_field_mask(flow: &Flow, p: Place) -> bool {
     if flow.field_masks.is_empty() {
         return false;
     }
@@ -362,7 +359,7 @@ fn has_empty_field_mask<F: Allocator>(flow: &Flow<F>, p: Place) -> bool {
 
 /// Independent TCB place-overlap relation (distinct fields/variants/constant indices are disjoint;
 /// `ConstantIndex` and `Index` overlap; shallow side does not reach through `Deref`).
-fn places_overlap<F: Allocator>(flow: &Flow<F>, a: Place, a_shallow: bool, b: Place, b_shallow: bool) -> bool {
+fn places_overlap(flow: &Flow, a: Place, a_shallow: bool, b: Place, b_shallow: bool) -> bool {
     let (ra, rb) = (flow.place(a), flow.place(b));
     if ra.local != rb.local {
         return false;
@@ -399,8 +396,8 @@ fn places_overlap<F: Allocator>(flow: &Flow<F>, a: Place, a_shallow: bool, b: Pl
     }
 }
 
-fn loan_conflicts<F: Allocator>(
-    flow: &Flow<F>, loan: Loan, place: Place, is_write: bool, is_deep: bool,
+fn loan_conflicts(
+    flow: &Flow, loan: Loan, place: Place, is_write: bool, is_deep: bool,
     is_drop: bool, except: Option<Loan>, activated: bool,
 ) -> bool {
     if except == Some(loan) {
@@ -439,7 +436,7 @@ fn loan_conflicts<F: Allocator>(
     places_overlap(flow, row.place, row.kind == BorrowKind::Shallow, place, !is_deep)
 }
 
-fn stmt_kills_loan<F: Allocator>(flow: &Flow<F>, s: Stmt, loan: Loan) -> bool {
+fn stmt_kills_loan(flow: &Flow, s: Stmt, loan: Loan) -> bool {
     if let StmtKind::Assign { dest, .. } | StmtKind::Call { dest, .. } = flow.stmt(s).kind {
         flow.is_prefix(dest, flow.loan(loan).place)
     } else {
@@ -447,7 +444,7 @@ fn stmt_kills_loan<F: Allocator>(flow: &Flow<F>, s: Stmt, loan: Loan) -> bool {
     }
 }
 
-fn stmt_def<F: Allocator>(flow: &Flow<F>, s: Stmt) -> Option<Local> {
+fn stmt_def(flow: &Flow, s: Stmt) -> Option<Local> {
     match flow.stmt(s).kind {
         StmtKind::Assign { dest, .. } | StmtKind::Call { dest, .. } => {
             (flow.place(dest).depth == 0).then(|| flow.place(dest).local)
@@ -464,7 +461,7 @@ fn stmt_def<F: Allocator>(flow: &Flow<F>, s: Stmt) -> Option<Local> {
     }
 }
 
-fn move_out_forbidden<F: Allocator>(flow: &Flow<F>, mut p: Place) -> bool {
+fn move_out_forbidden(flow: &Flow, mut p: Place) -> bool {
     loop {
         let row = flow.place(p);
         match row.proj {
@@ -485,8 +482,8 @@ fn move_out_forbidden<F: Allocator>(flow: &Flow<F>, mut p: Place) -> bool {
     }
 }
 
-fn origin_is_live_fast<F: Allocator>(
-    flow: &Flow<F>,
+fn origin_is_live_fast(
+    flow: &Flow,
     w: &FlowSafetyWitness,
     q: Stmt,
     ll_q: &[u64],
@@ -519,8 +516,8 @@ fn origin_is_live_fast<F: Allocator>(
     flow.local_origins.iter().any(|&(l, orig)| orig == o && w.is_local_live(q, l))
 }
 
-fn stmt_subsets_slice<F: Allocator>(
-    flow: &Flow<F>,
+fn stmt_subsets_slice(
+    flow: &Flow,
     s: Stmt,
     subsets_sorted: bool,
 ) -> &[(Stmt, Origin, Origin)] {
@@ -533,9 +530,9 @@ fn stmt_subsets_slice<F: Allocator>(
     }
 }
 
-fn for_each_stmt_use<F: Allocator, A: Allocator>(
-    flow: &Flow<F>,
-    out_targets: &OutTargets<A>,
+fn for_each_stmt_use(
+    flow: &Flow,
+    out_targets: &OutTargets,
     s: Stmt,
     local_origins_sorted: bool,
     mut f: impl FnMut(Local),
@@ -625,7 +622,7 @@ fn is_subset_mid_in(subsets: &[(Stmt, Origin, Origin)], s: Stmt, o: Origin) -> b
     false
 }
 
-fn any_uninit_overlap<F: Allocator>(flow: &Flow<F>, uninit_row: &[u64], q: Place, deep: bool) -> bool {
+fn any_uninit_overlap(flow: &Flow, uninit_row: &[u64], q: Place, deep: bool) -> bool {
     for (wi, &word) in uninit_row.iter().enumerate() {
         let mut bits = word & word_mask(wi, flow.places.len());
         let base = wi * 64;
@@ -647,8 +644,8 @@ fn any_uninit_overlap<F: Allocator>(flow: &Flow<F>, uninit_row: &[u64], q: Place
     false
 }
 
-fn check_live_loans<F: Allocator>(
-    flow: &Flow<F>, w: &FlowSafetyWitness, s: Stmt, place: Place,
+fn check_live_loans(
+    flow: &Flow, w: &FlowSafetyWitness, s: Stmt, place: Place,
     is_write: bool, is_deep: bool, is_drop: bool, except: Option<Loan>,
     loans_checked: &mut usize,
 ) -> Result<(), FlowCertError> {
@@ -676,8 +673,8 @@ fn check_live_loans<F: Allocator>(
     Ok(())
 }
 
-fn post_origin_word<F: Allocator>(
-    flow: &Flow<F>, w: &FlowSafetyWitness, s: Stmt, o: Origin, wi: usize,
+fn post_origin_word(
+    flow: &Flow, w: &FlowSafetyWitness, s: Stmt, o: Origin, wi: usize,
 ) -> u64 {
     let lw = w.loan_words();
     let row_idx = s.index() * w.num_origins + o.index();
@@ -707,8 +704,8 @@ fn post_origin_word<F: Allocator>(
 /// TCB verifier: checks dimensions, entry invariants, every reachable
 /// statement's move/borrow/linear safety (using full `places_overlap` for `UseAfterMoveOrUninit`),
 /// and preservation of every invariant across every outgoing CFG edge.
-pub fn verify_safety_witness<F: Allocator>(
-    flow: &Flow<F>,
+pub fn verify_safety_witness(
+    flow: &Flow,
     witness: &FlowSafetyWitness,
 ) -> Result<FlowSafetyProof, FlowCertError> {
     flow.validate().map_err(|_| FlowCertError::DimensionMismatch)?;
@@ -768,7 +765,7 @@ pub fn verify_safety_witness<F: Allocator>(
         }
     }
 
-    let out_targets = OutTargets::new_in(flow, flow.stmts.allocator());
+    let out_targets = OutTargets::new(flow);
     // Joined or escaped references have lost their exact target. If a linear
     // local's address was taken, an unknown output could create an obligation.
     let linear_output = flow.loans.iter()
@@ -1006,8 +1003,8 @@ pub fn verify_safety_witness<F: Allocator>(
     })
 }
 
-fn check_dest<F: Allocator, A: Allocator>(
-    flow: &Flow<F>, out_targets: &OutTargets<A>, w: &FlowSafetyWitness, s: Stmt, uninit_row: &[u64],
+fn check_dest(
+    flow: &Flow, out_targets: &OutTargets, w: &FlowSafetyWitness, s: Stmt, uninit_row: &[u64],
     ops: &[Operand], dest: Place, loans_checked: &mut usize,
 ) -> Result<(), FlowCertError> {
     let missing_parent = match out_targets.alias_parent(flow, s, dest) {
@@ -1036,13 +1033,13 @@ fn check_dest<F: Allocator, A: Allocator>(
 }
 
 // Killing the reference does not destroy the caller's storage.
-fn value_contains<F: Allocator>(flow: &Flow<F>, p: Place, q: Place) -> bool {
+fn value_contains(flow: &Flow, p: Place, q: Place) -> bool {
     p == q || (!flow.is_out_root(p) && flow.is_prefix(p, q))
 }
 
-fn check_edge<F: Allocator, A: Allocator + Copy>(
-    flow: &Flow<F>, w: &FlowSafetyWitness, s: Stmt, q: Stmt,
-    out_targets: &OutTargets<A>,
+fn check_edge(
+    flow: &Flow, w: &FlowSafetyWitness, s: Stmt, q: Stmt,
+    out_targets: &OutTargets,
     local_origins_sorted: bool, subsets_sorted: bool, loans_checked: &mut usize,
 ) -> Result<(), FlowCertError> {
     if q.index() >= w.num_points {
@@ -1259,8 +1256,8 @@ fn check_edge<F: Allocator, A: Allocator + Copy>(
 
 /// Verifies `witness` against `flow` AND enforces that every local in `linear_locals` is marked
 /// linear in `witness.linear_mask` (preventing an untrusted emitter from dropping linear obligations).
-pub fn verify_safety_witness_with_linear<F: Allocator>(
-    flow: &Flow<F>,
+pub fn verify_safety_witness_with_linear(
+    flow: &Flow,
     linear_locals: &[Local],
     witness: &FlowSafetyWitness,
 ) -> Result<FlowSafetyProof, FlowCertError> {
@@ -1305,24 +1302,22 @@ impl From<crate::Bound> for CandidateError {
     }
 }
 
-fn build_candidate_witness<'a, F: Allocator>(
-    flow: &Flow<F>,
+fn build_candidate_witness(
+    flow: &Flow,
     linear_locals: &[Local],
-    alloc: Alloc<'a>,
 ) -> Result<
     FlowSafetyWitness,
     CandidateError,
 >
 {
-    let (witness, _) = build_candidate_witness_counted(flow, linear_locals, 4, alloc)?;
+    let (witness, _) = build_candidate_witness_counted(flow, linear_locals, 4)?;
     Ok(witness)
 }
 
-fn build_candidate_witness_counted<'a, F: Allocator>(
-    flow: &Flow<F>,
+fn build_candidate_witness_counted(
+    flow: &Flow,
     linear_locals: &[Local],
     min_subset_edges: usize,
-    alloc: Alloc<'a>,
 ) -> Result<
     (FlowSafetyWitness, usize),
     CandidateError,
@@ -1405,7 +1400,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
         }
     }
     let num_reach = postorder.len();
-    let mut worklist = BitWorklist::new_in(num_reach.max(1), alloc);
+    let mut worklist = BitWorklist::new(num_reach.max(1));
 
     // Precompute `places_by_local` CSR so Pass 2 prefix walks touch only places on one local.
     let mut pl_off = Vec::<usize>::from_iter(core::iter::repeat_n(0, num_locals + 1));
@@ -1434,7 +1429,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
     }
 
     // Pass 2: Forward uninit (place-grained) + linear_live fixed-point in RPO.
-    let out_targets = OutTargets::new_in(flow, alloc);
+    let out_targets = OutTargets::new(flow);
     for qi in 0..num_places {
         let Ok(qu) = u32::try_from(qi) else { return Err(CandidateError::Emit(EmitWitnessError::UnsafeFlow)) };
         if flow.is_entry_initialized(Place(qu)) {
@@ -1790,7 +1785,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
                         adjacency.set(into.index(), from.index())?;
                     }
                 }
-                let (closure, stats) = reflexive_transitive_closure(adjacency.as_view(), alloc)?;
+                let (closure, stats) = reflexive_transitive_closure(adjacency.as_view())?;
                 let closure = closure;
                 debug_assert!(stats.squaring_steps > 0);
                 squared = Some(apply_closure_to_rows(
@@ -1949,28 +1944,26 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
 }
 
 /// Untrusted witness emitter for a [`Flow`] with no linear locals.
-pub fn emit_safety_witness<'a, F: Allocator>(
-    flow: &Flow<F>,
-    alloc: Alloc<'a>,
+pub fn emit_safety_witness(
+    flow: &Flow,
 ) -> Result<
     FlowSafetyWitness,
     EmitWitnessError,
 >
 {
-    emit_safety_witness_with_linear(flow, &[], alloc)
+    emit_safety_witness_with_linear(flow, &[])
 }
 
 /// Untrusted witness emitter for a [`Flow`] with explicit linear locals.
-pub fn emit_safety_witness_with_linear<'a, F: Allocator>(
-    flow: &Flow<F>,
+pub fn emit_safety_witness_with_linear(
+    flow: &Flow,
     linear_locals: &[Local],
-    alloc: Alloc<'a>,
 ) -> Result<
     FlowSafetyWitness,
     EmitWitnessError,
 >
 {
-    let witness = build_candidate_witness(flow, linear_locals, alloc).map_err(|error| match error {
+    let witness = build_candidate_witness(flow, linear_locals).map_err(|error| match error {
         CandidateError::Emit(cause) => cause,
         CandidateError::Overwrite { .. } => EmitWitnessError::UnsafeFlow,
     })?;
@@ -1989,7 +1982,7 @@ pub fn emit_safety_witness_with_linear<'a, F: Allocator>(
 /// CFG, subset/reborrow flow, placeholder, `&out`, or candidate move/borrow violation returns
 /// `None` so the caller runs the full `moves` + `loans` (tier one / Polonius tier two) +
 /// `certify_flow` pipeline with identical diagnostics and `LoanParts` (Rule 4).
-pub(crate) fn try_certify_linear_flow<F: Allocator>(flow: &Flow<F>) -> Option<FlowSafetyProof> {
+pub(crate) fn try_certify_linear_flow(flow: &Flow) -> Option<FlowSafetyProof> {
     const MAX_BLOCKS: usize = 64;
     const MAX_STMTS: usize = 256;
     const MAX_LOCALS: usize = 64;
@@ -2164,7 +2157,7 @@ pub(crate) fn try_certify_linear_flow<F: Allocator>(flow: &Flow<F>) -> Option<Fl
 
     // 3. Single reverse scan: exact `last_use[local]` over the linear execution order.
     // The fast path excludes all out parameters and loans, so this stays empty.
-    let out_targets = OutTargets::new_in(flow, flow.stmts.allocator());
+    let out_targets = OutTargets::new(flow);
     let local_origins_sorted = flow.local_origins.windows(2).all(|w| w[0] <= w[1]);
     let mut last_use = [u16::MAX; MAX_LOCALS];
     for pos in (0..n).rev() {
@@ -2345,28 +2338,26 @@ pub(crate) fn try_certify_linear_flow<F: Allocator>(flow: &Flow<F>) -> Option<Fl
 }
 
 /// Emits a witness for `flow` and certifies it with the TCB verifier.
-pub fn certify_flow<'a, F: Allocator>(
-    flow: &Flow<F>,
-    alloc: Alloc<'a>,
+pub fn certify_flow(
+    flow: &Flow,
 ) -> Result<
     (FlowSafetyWitness, FlowSafetyProof),
     FlowCertError,
 >
 {
-    certify_flow_with_linear(flow, &[], alloc)
+    certify_flow_with_linear(flow, &[])
 }
 
 /// Emits a witness for `flow` with explicit linear locals and certifies it with the TCB verifier.
-pub fn certify_flow_with_linear<'a, F: Allocator>(
-    flow: &Flow<F>,
+pub fn certify_flow_with_linear(
+    flow: &Flow,
     linear_locals: &[Local],
-    alloc: Alloc<'a>,
 ) -> Result<
     (FlowSafetyWitness, FlowSafetyProof),
     FlowCertError,
 >
 {
-    let witness = build_candidate_witness(flow, linear_locals, alloc).map_err(|error| match error {
+    let witness = build_candidate_witness(flow, linear_locals).map_err(|error| match error {
         CandidateError::Emit(_) => FlowCertError::DimensionMismatch,
         CandidateError::Overwrite { point, local } => FlowCertError::LinearLeakAtExit { point, local },
     })?;
@@ -2376,10 +2367,6 @@ pub fn certify_flow_with_linear<'a, F: Allocator>(
 
 #[cfg(test)]
 mod tests {
-    use std::alloc::Global;
-
-    use blaze_own::Erased;
-
     use super::{
         EmitWitnessError, FlowCertError, build_candidate_witness, certify_flow,
         certify_flow_with_linear, emit_safety_witness, emit_safety_witness_with_linear,
@@ -2391,8 +2378,8 @@ mod tests {
 
     #[test]
     fn cyclic_flow_squares_subset_witness_with_kills() {
-        let alloc = crate::test_alloc();
-        let mut b = FlowBuilder::new_in(5, 1, alloc);
+
+        let mut b = FlowBuilder::new(5, 1);
         let first = b.origin(false);
         let second = b.origin(false);
         let third = b.origin(false);
@@ -2425,12 +2412,12 @@ mod tests {
 
         let flow = crate::must_ok(b.finish(), "well-formed cyclic flow");
         let (squared, closures) = crate::must_ok(
-            { super::build_candidate_witness_counted(&flow, &[], 4, alloc) },
+            { super::build_candidate_witness_counted(&flow, &[], 4) },
             "squaring witness",
         );
         assert!(closures > 0, "certificate subset closure must run");
         let (reference, reference_closures) = crate::must_ok({
-            super::build_candidate_witness_counted(&flow, &[], usize::MAX, alloc)
+            super::build_candidate_witness_counted(&flow, &[], usize::MAX)
         }, "worklist witness");
         assert_eq!(reference_closures, 0);
         assert_eq!(squared.origin_loans_at_point[..], reference.origin_loans_at_point[..]);
@@ -2439,7 +2426,7 @@ mod tests {
         assert!(squared.is_loan_live(use_stmt, loan));
         assert!(!squared.is_loan_live(after_kill, loan));
         let proof = crate::must_ok(verify_safety_witness(&flow, &squared), "cyclic witness verifies");
-        let checked = crate::must_ok(crate::check(&flow, alloc), "cyclic flow checks");
+        let checked = crate::must_ok(crate::check(&flow), "cyclic flow checks");
         assert!(checked.moves.is_empty());
         assert!(checked.borrows.is_empty());
         assert_eq!(checked.proof.and_then(crate::Checked::tcb_proof), Some(proof));
@@ -2453,9 +2440,7 @@ mod tests {
         // - sequential `&mut x` borrow after both `&x` borrows end
         // - move of `x` into `y`, then re-init of `x`, then read of `x`
         // _0 ret, _1 cond (arg), _2 x, _3 r1, _4 r2, _5 m, _6 y
-        let erased = Erased::new(Global);
-        let alloc = erased.handle();
-        let mut b = FlowBuilder::new_in(7, 1, Global);
+        let mut b = FlowBuilder::new(7, 1);
         let o_r1 = b.origin(false);
         let o_r2 = b.origin(false);
         let o_m = b.origin(false);
@@ -2495,7 +2480,7 @@ mod tests {
         b.ret(S);
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
-        let (witness, proof) = crate::must_ok({ certify_flow(&flow, alloc) }, "safe flow must certify");
+        let (witness, proof) = crate::must_ok({ certify_flow(&flow) }, "safe flow must certify");
         assert!(proof.points_checked() > 0);
         assert!(proof.edges_checked() > 0);
         assert!(proof.loans_checked() > 0);
@@ -2509,9 +2494,7 @@ mod tests {
     fn tcb_rejects_planted_bug_dropped_loan_on_edge() {
         // Live `&mut x` crosses branch edge `bb0 (switch) -> bb1 (use *m)`.
         // _0 ret, _1 cond (arg), _2 x, _3 m
-        let erased = Erased::new(Global);
-        let alloc = erased.handle();
-        let mut b = FlowBuilder::new_in(4, 1, Global);
+        let mut b = FlowBuilder::new(4, 1);
         let om = b.origin(false);
         b.mentions(3, om);
         let m_deref = b.project(Place(3), Proj::Deref);
@@ -2537,7 +2520,7 @@ mod tests {
         b.ret(S);
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
-        let (mut witness, _proof) = crate::must_ok({ certify_flow(&flow, alloc) }, "valid flow certifies");
+        let (mut witness, _proof) = crate::must_ok({ certify_flow(&flow) }, "valid flow certifies");
         assert!(witness.is_loan_live(use_m, loan));
 
         // Plant bug: silently drop the live `&mut` loan at the branch target `use_m`.
@@ -2557,9 +2540,7 @@ mod tests {
     fn tcb_rejects_planted_bug_write_while_borrowed() {
         // Writes `x` while `&x` (`r`) is still live (used later).
         // _0 ret, _1 x (arg), _2 r
-        let erased = Erased::new(Global);
-        let alloc = erased.handle();
-        let mut b = FlowBuilder::new_in(3, 1, Global);
+        let mut b = FlowBuilder::new(3, 1);
         let or = b.origin(false);
         b.mentions(2, or);
         let r_deref = b.project(Place(2), Proj::Deref);
@@ -2572,11 +2553,11 @@ mod tests {
         b.ret(S);
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
-        assert_eq!({ emit_safety_witness(&flow, alloc) }.err(), Some(EmitWitnessError::UnsafeFlow));
+        assert_eq!({ emit_safety_witness(&flow) }.err(), Some(EmitWitnessError::UnsafeFlow));
 
         // Craft a witness with valid edge invariants -> TCB catches LoanConflict at `bad_write`.
         let mut witness = crate::must_ok(
-            { build_candidate_witness(&flow, &[], alloc) },
+            { build_candidate_witness(&flow, &[]) },
             "candidate builds",
         );
         let err = crate::must_err(verify_safety_witness(&flow, &witness), "write while borrowed fails");
@@ -2592,9 +2573,7 @@ mod tests {
     fn tcb_rejects_planted_bug_use_after_move() {
         // Moves `x` into `y`, then reads `x` without re-initializing.
         // _0 ret, _1 x (arg), _2 y
-        let erased = Erased::new(Global);
-        let alloc = erased.handle();
-        let mut b = FlowBuilder::new_in(3, 1, Global);
+        let mut b = FlowBuilder::new(3, 1);
         let bb0 = b.block();
 
         b.start(bb0);
@@ -2603,10 +2582,10 @@ mod tests {
         b.ret(S);
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
-        assert_eq!({ emit_safety_witness(&flow, alloc) }.err(), Some(EmitWitnessError::UnsafeFlow));
+        assert_eq!({ emit_safety_witness(&flow) }.err(), Some(EmitWitnessError::UnsafeFlow));
 
         let mut witness = crate::must_ok(
-            { build_candidate_witness(&flow, &[], alloc) },
+            { build_candidate_witness(&flow, &[]) },
             "candidate builds",
         );
         let err = crate::must_err(verify_safety_witness(&flow, &witness), "use after move fails");
@@ -2622,9 +2601,7 @@ mod tests {
     fn tcb_rejects_planted_bug_linear_leak_on_early_return() {
         // Linear handle `_1` (arg) is consumed on `bb_consume`, leaked on early return `bb_leak`.
         // _0 ret, _1 linear_handle (arg), _2 cond (arg)
-        let erased = Erased::new(Global);
-        let alloc = erased.handle();
-        let mut b = FlowBuilder::new_in(3, 2, Global);
+        let mut b = FlowBuilder::new(3, 2);
         let bb0 = b.block();
         let bb_consume = b.block();
         let bb_leak = b.block();
@@ -2643,12 +2620,12 @@ mod tests {
         let flow = crate::must_ok(b.finish(), "well-formed flow");
         let linear = [Local(1)];
         assert_eq!(
-            { emit_safety_witness_with_linear(&flow, &linear, alloc) }.err(),
+            { emit_safety_witness_with_linear(&flow, &linear) }.err(),
             Some(EmitWitnessError::UnsafeFlow)
         );
 
         let mut witness = crate::must_ok(
-            { build_candidate_witness(&flow, &linear, alloc) },
+            { build_candidate_witness(&flow, &linear) },
             "candidate builds",
         );
         let err = crate::must_err(
@@ -2671,7 +2648,7 @@ mod tests {
         );
 
         // Fixed version: both arms consume `_1` -> certifies cleanly!
-        let mut b2 = FlowBuilder::new_in(3, 2, Global);
+        let mut b2 = FlowBuilder::new(3, 2);
         let c0 = b2.block();
         let c1 = b2.block();
         let c2 = b2.block();
@@ -2685,7 +2662,7 @@ mod tests {
         b2.ret(S);
         let safe_flow = crate::must_ok(b2.finish(), "well-formed flow");
         let (_w, proof) = crate::must_ok(
-            { certify_flow_with_linear(&safe_flow, &linear, alloc) },
+            { certify_flow_with_linear(&safe_flow, &linear) },
             "consumed on all paths",
         );
         assert!(proof.points_checked() > 0);
@@ -2696,9 +2673,9 @@ mod tests {
         use crate::flow::PlaceMark;
         use crate::moves::{MoveFindingKind, MoveOut};
 
-        let alloc = crate::test_alloc();
+
         for (mark, by_move) in [(PlaceMark::DropField, true), (PlaceMark::None, true), (PlaceMark::DropField, false)] {
-            let mut b = FlowBuilder::new_in(2, 1, alloc);
+            let mut b = FlowBuilder::new(2, 1);
             // Same overlapping field encoding as borrow_air::emit::field.
             let field = b.project_in(Place(1), Proj::Subslice { from: 0, to: 0, from_end: false }, mark);
             let entry = b.block();
@@ -2707,8 +2684,8 @@ mod tests {
             let at = b.assign(Place(0), op, S);
             b.ret(S);
             let flow = crate::must_ok(b.finish(), "well-formed union field access");
-            let record = crate::must_ok(crate::check(&flow, alloc), "bounded flow");
-            let certificate = { certify_flow(&flow, alloc) };
+            let record = crate::must_ok(crate::check(&flow), "bounded flow");
+            let certificate = { certify_flow(&flow) };
             if mark == PlaceMark::DropField && by_move {
                 assert!(record.proof.is_none());
                 assert_eq!(record.moves.len(), 1);
@@ -2728,9 +2705,7 @@ mod tests {
         // borrows an overlapping index place. Because TCB checks `places_overlap` (NOT just
         // `is_prefix`) against uninit places, the TCB verifier MUST reject this!
         // _0 ret, _1 arr (arg), _2 row, _3 borrow_ref
-        let erased = Erased::new(Global);
-        let alloc = erased.handle();
-        let mut b = FlowBuilder::new_in(4, 1, Global);
+        let mut b = FlowBuilder::new(4, 1);
         let o_ref = b.origin(false);
         b.mentions(3, o_ref);
         let arr_ci0 = b.project(
@@ -2749,9 +2724,9 @@ mod tests {
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
         let bad_borrow_stmt = flow.loan(loan).at.0;
-        assert_eq!({ emit_safety_witness(&flow, alloc) }.err(), Some(EmitWitnessError::UnsafeFlow));
+        assert_eq!({ emit_safety_witness(&flow) }.err(), Some(EmitWitnessError::UnsafeFlow));
 
-        let witness = crate::must_ok({ build_candidate_witness(&flow, &[], alloc) }, "candidate builds");
+        let witness = crate::must_ok({ build_candidate_witness(&flow, &[]) }, "candidate builds");
         let err = crate::must_err(
             verify_safety_witness(&flow, &witness),
             "ConstantIndex move + Index borrow must be rejected by TCB",
@@ -2769,9 +2744,7 @@ mod tests {
     fn certifies_polonius_rfc2094_problem_case_3() {
         // RFC 2094 problem case #3 (conditional return of `&mut` through placeholder `'m` +
         // subset edges + two-phase borrow on the `None` arm): Polonius-grade flow certifies!
-        let erased = Erased::new(Global);
-        let alloc = erased.handle();
-        let mut b = FlowBuilder::new_in(7, 1, Global);
+        let mut b = FlowBuilder::new(7, 1);
         let om = b.origin(true);
         let o1 = b.origin(false);
         let or = b.origin(false);
@@ -2815,7 +2788,7 @@ mod tests {
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
         let (_witness, proof) = crate::must_ok(
-            { certify_flow(&flow, alloc) },
+            { certify_flow(&flow) },
             "Polonius case #3 certifies",
         );
         assert!(proof.points_checked() > 0);
@@ -2829,9 +2802,7 @@ mod tests {
         // `_2 = &x [L0 in o0]`, `o0: o_mid`, `o_mid: o1` (subset bridge), then `_0 = *_3`
         // where `_3` mentions `o1`. Corrupting `origin_loans_at_point` for `o1` MUST fail with
         // `EdgeNotPreserved { kind: "origin_loans" }`.
-        let erased = Erased::new(Global);
-        let alloc = erased.handle();
-        let mut b = FlowBuilder::new_in(4, 1, Global);
+        let mut b = FlowBuilder::new(4, 1);
         let o0 = b.origin(false);
         let o_mid = b.origin(false);
         let o1 = b.origin(false);
@@ -2850,7 +2821,7 @@ mod tests {
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
         let (mut witness, _proof) = crate::must_ok(
-            { certify_flow(&flow, alloc) },
+            { certify_flow(&flow) },
             "valid bridge certifies",
         );
         assert!(witness.is_origin_loan(use_stmt, o1, loan));

@@ -8,12 +8,9 @@
 //! and reads the arena's binding log from a cursor, so a pass costs what changed; [`Rescan`]
 //! evaluates every pending obligation on every pass, the reference's loop.
 
-use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 use alloc::vec::Vec;
 
 use crate::assembly::Goal;
@@ -58,10 +55,9 @@ const NONE: u32 = u32::MAX;
 pub const MAX_PASSES: u32 = 1 << 20;
 
 /// Obligations in columns.
-pub struct Fulfill<'a, S: Strategy> {
-    alloc: Alloc<'a>,
+pub struct Fulfill<S: Strategy> {
     goal: CapVec<Goal>,
-    pub state: Vec<State, Alloc<'a>>,
+    pub state: Vec<State>,
     /// Bumped each time the obligation is evaluated: a wake entry of an older generation is
     /// stale.
     stamp: CapVec<u32>,
@@ -71,58 +67,42 @@ pub struct Fulfill<'a, S: Strategy> {
     next_ready: usize,
     queued: CapVec<bool>,
     /// Variable index to the first wake entry; entries store `(ob, stamp, next)` in one buffer.
-    wait_head: Map<u32, u32, FixedState, Alloc<'a>>,
+    wait_head: Map<u32, u32, FixedState>,
     wait_entries: CapVec<(u32, u32, u32)>,
     cursor: u32,
     work: CapVec<(Ty, u32)>,
     vars: CapVec<u32>,
-    seen_terms: crate::fold::VisitPairs<'a>,
+    seen_terms: crate::fold::VisitPairs,
     /// Goal evaluations made (for the cost example).
     pub evaluations: u64,
     /// Obligation indices that transitioned out of `State::Pending` since the caller last cleared
     /// this list, allowing persistent callers (`InferCtx`) to sync state changes in O(resolved)
     /// instead of scanning `0..state.len()`.
-    pub resolved: Vec<u32, Alloc<'a>>,
+    pub resolved: Vec<u32>,
     _s: core::marker::PhantomData<S>,
 }
 
-impl<S: Strategy> Drop for Fulfill<'_, S> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.goal, CapVec::new()));
-        drop(core::mem::replace(&mut self.stamp, CapVec::new()));
-        drop(core::mem::replace(&mut self.ready, CapVec::new()));
-        drop(core::mem::replace(&mut self.queued, CapVec::new()));
-        drop(core::mem::replace(&mut self.wait_entries, CapVec::new()));
-        drop(core::mem::replace(&mut self.work, CapVec::new()));
-        drop(core::mem::replace(&mut self.vars, CapVec::new()));
-    }
-}
-
-impl<'a, S: Strategy> Fulfill<'a, S> {
-    pub fn new_in(alloc: Alloc<'a>) -> Fulfill<'a, S> {
+impl<'a, S: Strategy> Fulfill<S> {
+    pub fn new() -> Fulfill<S> {
         Fulfill {
-            alloc,
             goal: CapVec::new(),
-            state: Vec::new_in(alloc),
+            state: Vec::new(),
             stamp: CapVec::new(),
             ready: CapVec::new(),
             next_ready: 0,
             queued: CapVec::new(),
-            wait_head: Map::with_hasher_in(FixedState::default(), alloc),
+            wait_head: Map::with_hasher(FixedState::default()),
             wait_entries: CapVec::new(),
             cursor: 0,
             work: CapVec::new(),
             vars: CapVec::new(),
-            seen_terms: crate::fold::VisitPairs::new_in(alloc),
+            seen_terms: crate::fold::VisitPairs::new(),
             evaluations: 0,
-            resolved: Vec::new_in(alloc),
+            resolved: Vec::new(),
             _s: core::marker::PhantomData,
         }
     }
 
-    pub fn alloc(&self) -> Alloc<'a> {
-        self.alloc
-    }
 
     /// Resets the queue and wake tables while retaining buffer capacities for reuse across
     /// `select` calls inside one body's bump frame.
@@ -154,11 +134,11 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
     pub fn register(&mut self, g: Goal) -> Result<u32, SolveError> {
         self.validate_columns()?;
         let id = crate::error::row(self.stamp.len())?;
-        self.state.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-        { 
-            self.stamp.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.queued.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.ready.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        self.state.reserve(1);
+        {
+            self.stamp.reserve(1);
+            self.queued.reserve(1);
+            self.ready.reserve(1);
             self.goal.push(g);
             self.state.push(State::Pending);
             self.stamp.push(0);
@@ -177,7 +157,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
         self.vars.clear();
         self.seen_terms.clear();
         let (work, seen, vars) = (&mut self.work, &mut self.seen_terms, &mut self.vars);
-        let mut each = |t: Ty| { 
+        let mut each = |t: Ty| {
             crate::fold::visit_with_fuel(tys, work, t, &mut crate::fold::WalkFuel(crate::fold::MAX_WALK), |term, kind, _| {
                 if tys.flags(term).no_infer() || !seen.insert((term, term))? {
                     return Ok(false);
@@ -223,9 +203,9 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
     fn wait(&mut self, ob: u32) -> Result<(), SolveError> {
         let stamp = *self.stamp.get(crate::index(ob)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         crate::error::row(self.wait_entries.len().saturating_add(self.vars.len()))?;
-        self.wait_head.try_reserve(self.vars.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-        { 
-            self.wait_entries.try_reserve(self.vars.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        self.wait_head.reserve(self.vars.len());
+        {
+            self.wait_entries.reserve(self.vars.len());
         }
         for &v in self.vars.iter() {
             let e = crate::error::row(self.wait_entries.len())?;
@@ -263,7 +243,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                     && *self.state.get(index).ok_or_else(bad)? == State::Pending
                     && !*queued
                 {
-                    { 
+                    {
                         self.ready.push(ob);
                     }
                     *queued = true;
@@ -279,11 +259,11 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
     /// Evaluates obligations until no pass binds a variable (`select_where_possible`).
     pub fn select<T: Tys, F: Facts>(
         &mut self,
-        solver: &mut Solver<'a>,
+        solver: &mut Solver,
         tys: &mut T,
         facts: &F,
         mode: TypingMode,
-        reads: &mut Vec<Read, Alloc<'a>>,
+        reads: &mut Vec<Read>,
     ) -> Result<(), Stop> {
         self.select_from_opt(solver, tys, &mut crate::facts::Stopping(facts), mode, Some(reads))
     }
@@ -292,7 +272,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
     /// (used by typeck where `src` records reads directly and the exported read log is discarded).
     pub fn select_from_quiet<T: Tys, Src: crate::facts::Source<T>>(
         &mut self,
-        solver: &mut Solver<'a>,
+        solver: &mut Solver,
         tys: &mut T,
         src: &mut Src,
         mode: TypingMode,
@@ -302,11 +282,11 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
 
     fn select_from_opt<T: Tys, Src: crate::facts::Source<T>>(
         &mut self,
-        solver: &mut Solver<'a>,
+        solver: &mut Solver,
         tys: &mut T,
         src: &mut Src,
         mode: TypingMode,
-        mut reads: Option<&mut Vec<Read, Alloc<'a>>>,
+        mut reads: Option<&mut Vec<Read>>,
     ) -> Result<(), Stop> {
         self.validate_columns()?;
         for _ in 0..MAX_PASSES {
@@ -334,7 +314,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                 *stamp = stamp
                     .checked_add(1)
                     .ok_or(SolveError::Limit(crate::error::Limit::Rounds))?;
-                self.resolved.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+                self.resolved.reserve(1);
                 let a = match reads.as_deref_mut() {
                     Some(r) => solver.evaluate_from(tys, src, mode, g, r)?,
                     None => solver.evaluate_from_quiet(tys, src, mode, g)?,
@@ -375,13 +355,13 @@ mod tests {
 
     #[test]
     fn wake_retries_stopped_obligation_and_keeps_tail() -> Result<(), Stop> {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let Ok(mut s) = staggered(1, 1, |_| 0) else { panic!("invalid staggered fixture") };
         let Ok(missing) = World::build(&[]) else { panic!("invalid empty world") };
-        let mut solver = Solver::new_in(alloc);
-        let mut reads = Vec::new_in(alloc);
+        let mut solver = Solver::new();
+        let mut reads = Vec::new();
         let env = solver.env(&mut s.tys, &s.world, &[], &mut reads)?;
-        let mut f = Fulfill::<Wake>::new_in(alloc);
+        let mut f = Fulfill::<Wake>::new();
         for pred in s.goals {
             f.register(Goal { env, pred, bound: 0 })?;
         }
@@ -403,7 +383,7 @@ mod tests {
             let pair = tys.mk_list(&[t, t])?;
             t = tys.mk(TyKind::Tuple(pair))?;
         }
-        let mut f = Fulfill::<Wake>::new_in(blaze_own::testing::heap().alloc());
+        let mut f = Fulfill::<Wake>::new();
         let g = Goal { env: crate::EnvId(0), pred: Pred::Eq { a: t, b: t }, bound: 0 };
         f.stalled_on(&tys, g)?;
         assert_eq!(f.seen_terms.len(), 33);

@@ -92,7 +92,7 @@ fn the_metadata_round_trips_through_facts_and_a_script_pair_shadows_it() {
     let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
     let erased = blaze_own::Erased::new(&frame);
     let again = CrateEnv::of(env.facts(), alloc).unwrap_or_else(|e| panic!("{e}"));
-    let copy = env.clone_in(erased.bump()).unwrap_or_else(|e| panic!("{e:?}"));
+    let copy = env.clone().unwrap_or_else(|e| panic!("{e:?}"));
     for (name, _) in META.pairs() {
         assert_eq!(again.get(name), env.get(name), "{name}");
         assert_eq!(copy.get(name), env.get(name), "{name}");

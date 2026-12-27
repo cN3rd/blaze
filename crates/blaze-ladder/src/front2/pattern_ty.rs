@@ -75,7 +75,7 @@ impl<'n, H: Heads, S: NamesSource<'n>> Builder<'_, H, S> {
         // a type macro writes anywhere else (a parameter's type, a field, an alias) is refused
         // by name; it is never looked up in `env.anon`, whose ids are the item view's, not
         // this expansion's (a type id carries no view: a lookup could match another type).
-        let mut impls: Vec<lf::TypeId, Alloc<'_>> = Vec::new_in(tys.alloc());
+        let mut impls: Vec<lf::TypeId> = Vec::new();
         x.impls(text, r, &mut impls)?;
         if !impls.is_empty() {
             return Err(Why::Unsupported("an `impl Trait` a type macro writes outside a fn's return type", r));

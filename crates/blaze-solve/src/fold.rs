@@ -2,17 +2,13 @@
 //! the arena with some subterms replaced, and importing a term of a portable answer into the
 //! arena with its generic parameters instantiated.
 
-use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
 use alloc::vec::Vec;
-use blaze_own::cap;
+use alloc::vec as cap;
 
 use crate::error::{Limit, Malformed, Met, SolveError};
 use crate::facts::Portable;
-use crate::guarded::{Guarded, guard};
 use crate::term::{CONST_SLOT, Children, List, Ty, TyKind, VarKind, children, is_const, is_region};
 use crate::tys::Tys;
 
@@ -52,28 +48,21 @@ fn hash_u64(mut x: u64) -> usize {
     x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
     x ^= x >> 33;
     // A probe uses only the low, addressable bits of the mixed hash.
-    blaze_own::blaze_int::Cast::<u64, usize>::truncate(x)
+    (x as usize)
 }
 
 /// An O(1)-clear generation-stamped flat open-addressed hash table mapping `(Ty, u32)` to `Ty`.
 /// Each slot is 16 bytes so a probe touches one cache line, and clearing between imports only
 /// bumps `gen_now` without zeroing memory.
-struct TermMemo<'a> {
-    alloc: Alloc<'a>,
+struct TermMemo {
     slots: cap::Vec<MemoSlot>,
     gen_now: u32,
     len: usize,
 }
 
-impl Drop for TermMemo<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.slots, cap::Vec::new()));
-    }
-}
-
-impl<'a> TermMemo<'a> {
-    fn new_in(alloc: Alloc<'a>) -> TermMemo<'a> {
-        TermMemo { alloc, slots: cap::Vec::new(), gen_now: 1, len: 0 }
+impl TermMemo {
+    fn new() -> TermMemo {
+        TermMemo { slots: cap::Vec::new(), gen_now: 1, len: 0 }
     }
 
     #[inline]
@@ -137,9 +126,9 @@ impl<'a> TermMemo<'a> {
     #[cold]
     fn grow(&mut self) -> Result<(), SolveError> {
         let cap = self.slots.len().checked_mul(2).ok_or(SolveError::Limit(Limit::Table))?.max(64);
-        let alloc = self.alloc;
-        let slots = { blaze_own::cap::try_from_elem(MemoSlot::EMPTY, cap).map_err(SolveError::Allocation)? };
-        let old = core::mem::replace(self, Self { alloc, slots, gen_now: 1, len: 0 });
+
+        let slots = { alloc::vec![MemoSlot::EMPTY; cap] };
+        let old = core::mem::replace(self, Self { slots, gen_now: 1, len: 0 });
         let mask = cap - 1;
         for s in old.slots.iter() {
             if s.generation != old.gen_now {
@@ -161,11 +150,11 @@ impl<'a> TermMemo<'a> {
 
 /// Pair membership for DAG walks. Like the import memo, resetting a walk
 /// must not scan the capacity left by a previous, much larger obligation.
-pub(crate) struct VisitPairs<'a>(TermMemo<'a>);
+pub(crate) struct VisitPairs(TermMemo);
 
-impl<'a> VisitPairs<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
-        Self(TermMemo::new_in(alloc))
+impl VisitPairs {
+    pub(crate) fn new() -> Self {
+        Self(TermMemo::new())
     }
 
     pub(crate) fn clear(&mut self) {
@@ -185,7 +174,7 @@ impl<'a> VisitPairs<'a> {
 #[cfg(test)]
 #[test]
 fn visit_pairs_distinguish_both_handles_across_growth_and_reset() -> Result<(), SolveError> {
-    let mut pairs = VisitPairs::new_in(blaze_own::testing::heap().alloc());
+    let mut pairs = VisitPairs::new();
     for _ in 0..2 {
         for i in 1..128 {
             assert!(pairs.insert((Ty(0), Ty(i)))?);
@@ -227,25 +216,25 @@ impl WalkStacks {
 }
 
 /// Scratch the walks reuse: term work and result stacks, plus portable-parameter buffers.
-pub struct Scratch<'a> {
+pub struct Scratch {
     /// A fresh binder starts with type variables. Each other sort gets its own
     /// variable per slot, shared across all roots opened with that binder.
-    pub(crate) bound_vars: Map<(Ty, VarKind), Ty, FixedState, Alloc<'a>>,
-    direct_pairs: VisitPairs<'a>,
+    pub(crate) bound_vars: Map<(Ty, VarKind), Ty, FixedState>,
+    direct_pairs: VisitPairs,
     stacks: WalkStacks,
     /// The import's memo: a portable node and binder depth to its arena handle, for the nodes one import
     /// reaches (a record's table may hold many terms; only the root's are walked).
-    memo: TermMemo<'a>,
+    memo: TermMemo,
     /// Arena terms resolved in one inference state. Independent of portable imports.
-    resolved: TermMemo<'a>,
+    resolved: TermMemo,
     /// Const slots and the region prefix length, by impl and header digest.
     /// Computed once per solver by coherence.rs `fresh_for_impl`.
-    masks: Map<(crate::term::Def, u64), (u64, u32), FixedState, Alloc<'a>>,
+    masks: Map<(crate::term::Def, u64), (u64, u32), FixedState>,
     /// The solver's counters (`eval::Stats`), kept here because every walk and rule is handed
     /// this table.
     pub(crate) stats: crate::eval::Stats,
     /// The auto-trait summaries per (ADT, trait) of this solver (auto_summary.rs).
-    pub(crate) auto: crate::auto_summary::Summaries<'a>,
+    pub(crate) auto: crate::auto_summary::Summaries,
     /// The shortcuts turned off (none but in tests).
     pub(crate) off: crate::eval::Off,
     /// On only while `Solver::why_no` runs, so a rule notes what only its chain reads (a
@@ -253,40 +242,34 @@ pub struct Scratch<'a> {
     pub(crate) why_no: bool,
     /// Reusable per-step buffers so structural and trait-goal steps do not allocate fresh
     /// temporary `Vec`s into the body's bump frame on every solver step.
-    pub(crate) structural: Guarded<'a, crate::structural::Buffers>,
+    pub(crate) structural: crate::structural::Buffers,
 }
 
-impl Drop for Scratch<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.stacks, WalkStacks::new()));
-    }
-}
-
-impl<'a> Scratch<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Scratch<'a> {
+impl Scratch {
+    pub fn new() -> Scratch {
         Scratch {
-            bound_vars: Map::with_hasher_in(FixedState::default(), alloc),
-            direct_pairs: VisitPairs::new_in(alloc),
+            bound_vars: Map::with_hasher(FixedState::default()),
+            direct_pairs: VisitPairs::new(),
             stacks: WalkStacks::new(),
-            memo: TermMemo::new_in(alloc),
-            resolved: TermMemo::new_in(alloc),
-            masks: Map::with_hasher_in(FixedState::default(), alloc),
+            memo: TermMemo::new(),
+            resolved: TermMemo::new(),
+            masks: Map::with_hasher(FixedState::default()),
             stats: crate::eval::Stats::default(),
-            auto: crate::auto_summary::Summaries::new_in(alloc),
+            auto: crate::auto_summary::Summaries::new(),
             off: crate::eval::Off { summaries: false, prematch: false, memo: false },
             why_no: false,
-            structural: guard(crate::structural::Buffers::new(), alloc),
+            structural: (crate::structural::Buffers::new()),
         }
     }
 
-    pub(crate) fn prematch_buffers(&mut self) -> (Alloc<'a>, &mut cap::Vec<(Ty, Ty)>, &mut VisitPairs<'a>) {
-        (self.memo.alloc, &mut self.stacks.prematch_work, &mut self.direct_pairs)
+    pub(crate) fn prematch_buffers(&mut self) -> (&mut cap::Vec<(Ty, Ty)>, &mut VisitPairs) {
+        (&mut self.stacks.prematch_work, &mut self.direct_pairs)
     }
 
-    pub(crate) fn params_buffers(&mut self) -> (Alloc<'a>, &mut cap::Vec<Ty>, &mut cap::Vec<u32>) {
-        let alloc = self.memo.alloc;
+    pub(crate) fn params_buffers(&mut self) -> (&mut cap::Vec<Ty>, &mut cap::Vec<u32>) {
+
         let stacks = &mut self.stacks;
-        (alloc, &mut stacks.params_roots, &mut stacks.params_work)
+        (&mut stacks.params_roots, &mut stacks.params_work)
     }
 
     /// The const mask and region prefix for `impl_` with the header digest `digest`.
@@ -295,7 +278,7 @@ impl<'a> Scratch<'a> {
     }
 
     pub(crate) fn keep_param_layout(&mut self, impl_: crate::term::Def, digest: u64, layout: (u64, u32)) -> Result<(), SolveError> {
-        self.masks.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        self.masks.reserve(1);
         self.masks.insert((impl_, digest), layout);
         Ok(())
     }
@@ -397,7 +380,7 @@ pub fn rebuild<T: Tys>(tys: &mut T, k: TyKind, kids: &[Ty]) -> Result<Ty, SolveE
 /// handles.
 pub fn fold<T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     root: Ty,
     mut replace: impl FnMut(&mut T, Ty) -> Result<Option<Ty>, SolveError>,
 ) -> Result<Ty, SolveError> {
@@ -406,18 +389,18 @@ pub fn fold<T: Tys>(
 
 pub(crate) fn fold_at_depth<T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     root: Ty,
-    replace: impl FnMut(&mut T, &mut Scratch<'_>, Ty, u32) -> Result<Option<Ty>, SolveError>,
+    replace: impl FnMut(&mut T, &mut Scratch, Ty, u32) -> Result<Option<Ty>, SolveError>,
 ) -> Result<Ty, SolveError> {
     fold_mapped::<false, T>(tys, s, root, replace)
 }
 
 fn fold_mapped<const RESOLVE: bool, T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     root: Ty,
-    mut replace: impl FnMut(&mut T, &mut Scratch<'_>, Ty, u32) -> Result<Option<Ty>, SolveError>,
+    mut replace: impl FnMut(&mut T, &mut Scratch, Ty, u32) -> Result<Option<Ty>, SolveError>,
 ) -> Result<Ty, SolveError> {
     let base_work = s.stacks.work.len();
     let base_out = s.stacks.out.len();
@@ -429,11 +412,11 @@ fn fold_mapped<const RESOLVE: bool, T: Tys>(
 
 fn fold_walk<const RESOLVE: bool, T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     root: Ty,
     base_work: usize,
     base_out: usize,
-    replace: &mut impl FnMut(&mut T, &mut Scratch<'_>, Ty, u32) -> Result<Option<Ty>, SolveError>,
+    replace: &mut impl FnMut(&mut T, &mut Scratch, Ty, u32) -> Result<Option<Ty>, SolveError>,
 ) -> Result<Ty, SolveError> {
     let mut fuel = WalkFuel(MAX_WALK);
     fuel.charge(1)?;
@@ -517,7 +500,7 @@ pub struct Inst<'i> {
 /// The portable term `root` of `p` in the arena, its parameters instantiated by `inst`.
 /// A parameter past `inst` is `Malformed::Param` naming the caller's line.
 #[track_caller]
-pub fn import<T: Tys>(tys: &mut T, s: &mut Scratch<'_>, p: Portable<'_>, root: Ty, inst: Inst<'_>) -> Result<Ty, SolveError> {
+pub fn import<T: Tys>(tys: &mut T, s: &mut Scratch, p: Portable<'_>, root: Ty, inst: Inst<'_>) -> Result<Ty, SolveError> {
     import_at(tys, s, p, root, inst, core::panic::Location::caller())
 }
 
@@ -567,7 +550,7 @@ fn import_args<'i, T: Tys>(
         }
     }
     let grouped = if mixed {
-        ordered.try_resize(args.len(), Ty::NONE).map_err(SolveError::Allocation)?;
+        ordered.resize(args.len(), Ty::NONE);
         let (mut r, mut v) = (0, count);
         for &arg in args {
             let j = if is_region(tys.kind(arg)) { &mut r } else { &mut v };
@@ -586,7 +569,7 @@ fn import_args<'i, T: Tys>(
 #[inline]
 fn import_zero_arity<T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     k: TyKind,
     depth: u32,
     inst: ImportArgs<'_>,
@@ -636,7 +619,7 @@ fn import_zero_arity<T: Tys>(
 #[inline]
 fn import_leaf<T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     k: TyKind,
     inst: ImportArgs<'_>,
     at: &'static core::panic::Location<'static>,
@@ -655,7 +638,7 @@ fn import_leaf<T: Tys>(
 /// closure (which cannot forward its caller's location) and takes `at` once, `#[track_caller]`.
 pub fn import_at<T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     p: Portable<'_>,
     root: Ty,
     inst: Inst<'_>,
@@ -684,7 +667,7 @@ pub fn import_at<T: Tys>(
 /// elements (and without touching `memo` at all when every element is a 0-child leaf).
 pub fn import_slice<T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     p: Portable<'_>,
     roots: &[Ty],
     inst: Inst<'_>,
@@ -711,7 +694,7 @@ pub fn import_slice<T: Tys>(
 
 fn import_slice_inner<T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     p: Portable<'_>,
     roots: &[Ty],
     inst: ImportArgs<'_>,
@@ -743,7 +726,7 @@ fn import_slice_inner<T: Tys>(
 /// across its elements and avoiding heap allocation for lists of up to 8 elements.
 pub fn import_list_at<T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     p: Portable<'_>,
     l: List,
     inst: Inst<'_>,
@@ -773,7 +756,7 @@ pub fn import_list_at<T: Tys>(
 
 fn import_walk<T: Tys>(
     tys: &mut T,
-    s: &mut Scratch<'_>,
+    s: &mut Scratch,
     p: Portable<'_>,
     root: Ty,
     inst: ImportArgs<'_>,
@@ -857,7 +840,7 @@ fn import_walk<T: Tys>(
 }
 
 /// An argument entering a binder must retain references to its own surrounding binders.
-pub(crate) fn land<T: Tys>(tys: &mut T, s: &mut Scratch<'_>, arg: Ty, depth: u32) -> Result<Ty, SolveError> {
+pub(crate) fn land<T: Tys>(tys: &mut T, s: &mut Scratch, arg: Ty, depth: u32) -> Result<Ty, SolveError> {
     if depth == 0 || !tys.flags(arg).has(crate::term::Flags::HAS_BOUND) {
         return Ok(arg);
     }
@@ -871,7 +854,7 @@ fn argument_sort(k: TyKind) -> Met {
 /// The slot's sort comes from its use. Only the generic seeds created by
 /// `Cx::placeholders` and `Cx::fresh_args` may be specialized to another sort.
 fn land_slot<T: Tys>(
-    tys: &mut T, s: &mut Scratch<'_>, arg: Ty, depth: u32, slot: TyKind,
+    tys: &mut T, s: &mut Scratch, arg: Ty, depth: u32, slot: TyKind,
     at: &'static core::panic::Location<'static>,
 ) -> Result<Ty, SolveError> {
     let k = tys.kind(arg);
@@ -905,7 +888,7 @@ fn land_slot<T: Tys>(
 
 /// Minimum width of an implicit binder enclosing this root. Inner binders own
 /// their own slots. A farther-out reference would escape a standalone goal.
-pub(crate) fn bound_width<T: Tys>(tys: &mut T, s: &mut Scratch<'_>, root: Ty) -> Result<u32, SolveError> {
+pub(crate) fn bound_width<T: Tys>(tys: &mut T, s: &mut Scratch, root: Ty) -> Result<u32, SolveError> {
     let mut width = 0;
     if tys.flags(root).has(crate::term::Flags::HAS_BOUND) {
         fold_at_depth(tys, s, root, |tys, _, t, depth| {
@@ -930,7 +913,7 @@ pub(crate) fn bound_width<T: Tys>(tys: &mut T, s: &mut Scratch<'_>, root: Ty) ->
 
 /// Instantiates the binder enclosing an arena term, including its uses under other binders.
 #[track_caller]
-pub(crate) fn instantiate_bound<T: Tys>(tys: &mut T, s: &mut Scratch<'_>, root: Ty, with: List) -> Result<Ty, SolveError> {
+pub(crate) fn instantiate_bound<T: Tys>(tys: &mut T, s: &mut Scratch, root: Ty, with: List) -> Result<Ty, SolveError> {
     if !tys.flags(root).has(crate::term::Flags::HAS_BOUND) {
         return Ok(root);
     }
@@ -961,55 +944,16 @@ pub(crate) fn instantiate_bound<T: Tys>(tys: &mut T, s: &mut Scratch<'_>, root: 
 
 /// Term walks and canonical encoding share a single implementation across
 /// caller-owned typeck/cert vectors and the solver's capability-backed scratch.
-pub(crate) trait WorkBuffer<T: Copy>: core::ops::Deref<Target = [T]> {
-    fn try_reserve( &mut self, additional: usize) -> Result<(), AllocFailure>;
-    fn push( &mut self, item: T);
-    fn pop( &mut self) -> Option<T>;
-    fn truncate( &mut self, len: usize);
-}
-
-impl<T: Copy> WorkBuffer<T> for cap::Vec<T> {
-    fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        cap::Vec::try_reserve(self, additional).map_err(blaze_own::AllocFailure::from)
-    }
-
-    fn push(&mut self, item: T) {
-        cap::Vec::push(self, item);
-    }
-
-    fn pop(&mut self) -> Option<T> { cap::Vec::pop(self) }
-    fn truncate(&mut self, len: usize) { cap::Vec::truncate(self, len); }
-}
-
-impl<T: Copy> WorkBuffer<T> for Vec<T, Alloc<'_>> {
-    fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        Vec::try_reserve(self, additional).map_err(blaze_own::AllocFailure::from)
-    }
-
-    fn push(&mut self, item: T) {
-        Vec::push(self, item);
-    }
-
-    fn pop(&mut self) -> Option<T> { Vec::pop(self) }
-    fn truncate(&mut self, len: usize) { Vec::truncate(self, len); }
-}
-
 /// For idempotent checks over several roots in the same inference state.
 /// Start a new generation before changing either the check or any bindings.
-pub(crate) struct VisitDag<'a> {
+pub(crate) struct VisitDag {
     work: cap::Vec<(Ty, u32)>,
-    seen: TermMemo<'a>,
+    seen: TermMemo,
 }
 
-impl Drop for VisitDag<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.work, cap::Vec::new()));
-    }
-}
-
-impl<'a> VisitDag<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
-        Self { work: cap::Vec::new(), seen: TermMemo::new_in(alloc) }
+impl VisitDag {
+    pub(crate) fn new() -> Self {
+        Self { work: cap::Vec::new(), seen: TermMemo::new() }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -1018,7 +962,7 @@ impl<'a> VisitDag<'a> {
 
     pub(crate) fn visit<T: Tys>(&mut self, tys: &T, root: Ty, mut f: impl FnMut(TyKind) -> bool) -> Result<(), SolveError> {
         let seen = &mut self.seen;
-        { 
+        {
             visit_with_fuel(tys, &mut self.work, root, &mut WalkFuel(MAX_WALK), |t, k, _| {
                 Ok(seen.insert(t, 0, t)? && f(k))
             })
@@ -1031,25 +975,25 @@ impl<'a> VisitDag<'a> {
 /// past `MAX_WALK` nodes.
 pub fn visit<T: Tys>(
     tys: &T,
-    work: &mut Vec<(Ty, u32), Alloc<'_>>,
+    work: &mut Vec<(Ty, u32)>,
     root: Ty,
     f: impl FnMut(Ty, TyKind) -> bool,
 ) -> Result<(), SolveError> {
     {  visit_cap(tys, work, root, f) }
 }
 
-pub(crate) fn visit_cap<T: Tys, W: WorkBuffer<(Ty, u32)>>(
+pub(crate) fn visit_cap<T: Tys>(
     tys: &T,
-    work: &mut W,
+    work: &mut Vec<(Ty, u32)>,
     root: Ty,
     mut f: impl FnMut(Ty, TyKind) -> bool
 ) -> Result<(), SolveError> {
     visit_with_fuel(tys, work, root, &mut WalkFuel(MAX_WALK), |t, k, _| Ok(f(t, k)))
 }
 
-pub(crate) fn visit_with_fuel<T: Tys, W: WorkBuffer<(Ty, u32)>>(
+pub(crate) fn visit_with_fuel<T: Tys>(
     tys: &T,
-    work: &mut W,
+    work: &mut Vec<(Ty, u32)>,
     root: Ty,
     remaining: &mut WalkFuel,
     mut f: impl FnMut(Ty, TyKind, u32) -> Result<bool, SolveError>
@@ -1058,7 +1002,7 @@ pub(crate) fn visit_with_fuel<T: Tys, W: WorkBuffer<(Ty, u32)>>(
     // No child is read until the entire batch fits.
     remaining.charge(1)?;
     let base = work.len();
-    work.try_reserve(1).map_err(SolveError::Allocation)?;
+    work.reserve(1);
     work.push((root, 0));
     while work.len() > base {
         let (t, depth) = work.pop().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
@@ -1074,7 +1018,7 @@ pub(crate) fn visit_with_fuel<T: Tys, W: WorkBuffer<(Ty, u32)>>(
         let width = arity(c);
         let next = remaining.charge(crate::index(width)).and_then(|()| child_depth(k, depth))
             .and_then(|next| {
-                work.try_reserve(crate::index(width)).map_err(SolveError::Allocation)?;
+                work.reserve(crate::index(width));
                 Ok(next)
             })
             .map_err(|e| {
@@ -1111,7 +1055,7 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
     let child = tys.mk(TyKind::Tuple(pair))?;
     let roots = tys.mk_list(&[child, leaf])?;
     let root = tys.mk(TyKind::Tuple(roots))?;
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut work = cap::Vec::new();
     work.push((leaf, 17));
     let mut visits = 0;
@@ -1131,7 +1075,7 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
     })?;
     assert_eq!(order.as_slice(), &[root, child, leaf, leaf, leaf]);
     assert_eq!(work.as_slice(), &[(leaf, 17)]);
-    let mut dag = VisitDag::new_in(blaze_own::testing::heap().alloc());
+    let mut dag = VisitDag::new();
     let mut count = 0;
     for t in [root, child] {
         dag.visit(&tys, t, |_| {
@@ -1150,7 +1094,7 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
 }
 
 /// `root` with every bound variable resolved, deeply.
-pub fn resolve<T: Tys>(tys: &mut T, s: &mut Scratch<'_>, root: Ty) -> Result<Ty, SolveError> {
+pub fn resolve<T: Tys>(tys: &mut T, s: &mut Scratch, root: Ty) -> Result<Ty, SolveError> {
     if tys.flags(root).no_infer() {
         return Ok(root);
     }
@@ -1167,7 +1111,7 @@ pub fn resolve<T: Tys>(tys: &mut T, s: &mut Scratch<'_>, root: Ty) -> Result<Ty,
 fn const_binders_open_by_index_and_preserve_sort_across_roots() -> Result<(), SolveError> {
     use crate::testing::tys::TestTys;
     let mut tys = TestTys::new();
-    let mut s = Scratch::new_in(blaze_own::testing::heap().alloc());
+    let mut s = Scratch::new();
     let nodes = [TyKind::Bound(0, CONST_SLOT), TyKind::Bound(1, CONST_SLOT), TyKind::ReBound(0, 0)];
     let p = Portable { nodes: &nodes, lists: &[] };
     let n = tys.mk(nodes[0])?;
@@ -1205,7 +1149,7 @@ fn portable_lifetimes_use_declaration_order_and_shift_only_under_binders() -> Re
     use crate::term::Def;
     use crate::testing::tys::TestTys;
     let mut tys = TestTys::new();
-    let mut s = Scratch::new_in(blaze_own::testing::heap().alloc());
+    let mut s = Scratch::new();
     let nodes = [
         TyKind::ReParam(1),
         TyKind::ReParam(0),
@@ -1249,7 +1193,7 @@ fn portable_lifetimes_use_declaration_order_and_shift_only_under_binders() -> Re
 fn malformed_import_widths_cannot_skip_children() {
     use crate::testing::tys::TestTys;
     let mut tys = TestTys::new();
-    let mut s = Scratch::new_in(blaze_own::testing::heap().alloc());
+    let mut s = Scratch::new();
     let nodes = [TyKind::Bool, TyKind::Pat(Ty(0), List { start: 0, len: u32::MAX })];
     let p = Portable { nodes: &nodes, lists: &[] };
     let inst = Inst { args: &[], bound: &[] };
@@ -1264,10 +1208,10 @@ fn malformed_import_widths_cannot_skip_children() {
 fn resolve_shares_diamonds_only_within_one_inference_state() -> Result<(), SolveError> {
     use crate::testing::tys::TestTys;
     use crate::tys::Relate;
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut tys = TestTys::new();
-    let mut s = Scratch::new_in(alloc);
-    let mut deferred = Vec::new_in(alloc);
+    let mut s = Scratch::new();
+    let mut deferred = Vec::new();
     let leaf = tys.fresh(VarKind::Ty)?;
     let value = tys.mk(TyKind::Bool)?;
     let mut root = leaf;
@@ -1292,10 +1236,10 @@ fn resolve_shares_diamonds_only_within_one_inference_state() -> Result<(), Solve
 fn resolve_descends_through_composite_bindings_in_one_walk() -> Result<(), SolveError> {
     use crate::testing::tys::TestTys;
     use crate::tys::Relate;
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut tys = TestTys::new();
-    let mut s = Scratch::new_in(alloc);
-    let mut deferred = Vec::new_in(alloc);
+    let mut s = Scratch::new();
+    let mut deferred = Vec::new();
     let mut expected = tys.mk(TyKind::Bool)?;
     let mut term = expected;
     for _ in 0..80 {

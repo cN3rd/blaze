@@ -460,14 +460,14 @@ struct Seen {
     differences: u64,
     waits: u64,
     hops: u64,
-    examples: std::vec::Vec<SeenDifference, blaze_own::SharedAlloc<'static>>,
+    examples: std::vec::Vec<SeenDifference>,
     links: SeenLinks,
 }
 
 struct SeenDifference {
     module: blaze_id::ItemKey,
     ns: blaze_surface::Namespace,
-    name: blaze_own::String<blaze_own::SharedAlloc<'static>>,
+    name: String<blaze_own::SharedAlloc<'static>>,
     layer: blaze_scope::CellLayer,
     whole: blaze_scope::CellValue,
     decided: Option<blaze_scope::CellValue>,
@@ -477,7 +477,7 @@ enum SeenLinks {
     NotRun,
     Agreed { modules: u64, names: u64, capped: u64 },
     /// agree.rs's first disagreement, as its `Display` says it.
-    Differ(blaze_own::String<blaze_own::SharedAlloc<'static>>),
+    Differ(String<blaze_own::SharedAlloc<'static>>),
 }
 
 impl Par for FilePar<'_> {
@@ -487,9 +487,9 @@ impl Par for FilePar<'_> {
 
     fn decided(&self, _krate: &str, check: &blaze_scope::DecideCheck<'_, &str>) {
         let kept = self.heap;
-        let mut examples = std::vec::Vec::with_capacity_in(check.examples.len(), kept);
+        let mut examples = std::vec::Vec::with_capacity(check.examples.len());
         for d in check.examples.iter() {
-            examples.push(SeenDifference { module: d.module, ns: d.ns, name: blaze_own::String::from_str_in(d.name, kept), layer: d.layer, whole: d.whole, decided: d.decided });
+            examples.push(SeenDifference { module: d.module, ns: d.ns, name: String::from_str_in(d.name, kept), layer: d.layer, whole: d.whole, decided: d.decided });
         }
         let links = match check.links() {
             None => SeenLinks::NotRun,
@@ -623,11 +623,11 @@ fn failed_scope(words: String, kept: blaze_own::SharedAlloc<'static>) -> Resolut
             files: std::vec::Vec::new(),
             absent: std::vec::Vec::new(),
             data: std::vec::Vec::new(),
-            findings: std::vec::Vec::new_in(kept),
+            findings: std::vec::Vec::new(),
             left_package: std::vec::Vec::new(),
             failed: Some(words),
             failed_calls: std::vec::Vec::new(),
-            module_missing: std::vec::Vec::new_in(kept),
+            module_missing: std::vec::Vec::new(),
             test_marks: std::vec::Vec::new(),
             expansions: crate::work::Extras::none(),
             used_dep_prefixes: None,
@@ -668,7 +668,7 @@ fn blocks_differential(
     callers: &[(usize, usize, blaze_expand::Edition)],
     metered: &super::metered::Metered<'_>,
     now: &dyn Fn() -> u64,
-) -> (BlocksTally, Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>) {
+) -> (BlocksTally, Option<String<blaze_own::SharedAlloc<'static>>>) {
     let crate_name = job.input.name;
     let side_frame = match Frame::with_reserve(SIDE_FRAME, Tag::Nameres) {
         Ok(f) => f,
@@ -1014,7 +1014,7 @@ fn resolve_single_pass(
     // module is empty for the rest of the crate, which is still solved.
     let module_missing = match (job.member, &done) {
         (true, Ok(done)) => crate::names::module_missing::findings(done.names, job.kept),
-        (false, _) | (true, Err(_)) => std::vec::Vec::new_in(job.kept),
+        (false, _) | (true, Err(_)) => std::vec::Vec::new(),
     };
     // The crate's failed dependencies (each handed as an error record, engine_names.rs): a path
     // that fails behind one (written into it, or through a glob or import that failed into it)
@@ -1051,7 +1051,7 @@ fn resolve_single_pass(
             Err(unwritten) => (
                 None,
                 std::boxed::Box::into_vec(sections::write(0, [&[][..]; sections::SECTIONS])),
-                std::vec::Vec::new_in(job.kept),
+                std::vec::Vec::new(),
                 Some(std::format!("{unwritten}")),
                 true,
                 0,
@@ -1066,7 +1066,7 @@ fn resolve_single_pass(
         Err(error) => (
             None,
             std::boxed::Box::into_vec(sections::write(0, [&[][..]; sections::SECTIONS])),
-            std::vec::Vec::new_in(job.kept),
+            std::vec::Vec::new(),
             Some(std::format!("crate `{crate_name}`: its names could not be resolved: {error:?}")),
             false,
             0,
@@ -1132,7 +1132,7 @@ fn resolve_single_pass(
 /// check kept naming the crate, the module by path, the namespace, the name and both answers,
 /// each found item by its path where `names` declares it (else its key).
 fn oracle_crate(krate: &str, seen: Seen, names: Option<&blaze_scope::resolve::CrateNames<'_>>, kept: blaze_own::SharedAlloc<'static>) -> OracleCrate {
-    let mut lines = std::vec::Vec::with_capacity_in(seen.examples.len() + 1, kept);
+    let mut lines = std::vec::Vec::with_capacity(seen.examples.len() + 1);
     for d in seen.examples.iter() {
         let module = Module { key: d.module, names };
         let whole = Answer { value: Some(d.whole), names };
@@ -1148,7 +1148,7 @@ fn oracle_crate(krate: &str, seen: Seen, names: Option<&blaze_scope::resolve::Cr
         }
     };
     let modules = names.map_or(0, |names| u64::try_from(names.tree.modules.len() + names.made.len()).unwrap_or(u64::MAX));
-    OracleCrate { krate: blaze_own::String::from_str_in(krate, kept), cells: seen.cells, differences: seen.differences, waits: seen.waits, hops: seen.hops, modules, links, lines, blocks: None, blocks_line: None }
+    OracleCrate { krate: String::from_str_in(krate, kept), cells: seen.cells, differences: seen.differences, waits: seen.waits, hops: seen.hops, modules, links, lines, blocks: None, blocks_line: None }
 }
 
 /// A module, printed by its path (`krate::a::b`) where the crate's names hold it, else its key.
@@ -1286,7 +1286,7 @@ pub(crate) fn hand_payload(resolved: &mut Resolved, made: &mut Made<'_>) -> Resu
     if resolved.payload.is_empty() {
         return Err(CliError::Text { what: "a crate's `CrateScope` record answered twice this command: its payload went to the first answer (names/scope.rs `hand_payload`)" });
     }
-    let payload = core::mem::replace(&mut resolved.payload, std::vec::Vec::new_in(Global));
+    let payload = core::mem::replace(&mut resolved.payload, std::vec::Vec::new());
     made.hand(payload)?;
     // Its expansion records with it, moved: the directory in the payload names them, so they
     // go to the store after it (engine_store.rs `put_all`).
@@ -1425,11 +1425,11 @@ use super::sysroot_given;
             files: std::vec::Vec::new(),
             absent: std::vec::Vec::new(),
             data: std::vec::Vec::new(),
-            findings: std::vec::Vec::new_in(blaze_own::testing::heap().shared()),
+            findings: std::vec::Vec::new(),
             left_package: std::vec::Vec::new(),
             failed: None,
             failed_calls: std::vec::Vec::new(),
-            module_missing: std::vec::Vec::new_in(blaze_own::testing::heap().shared()),
+            module_missing: std::vec::Vec::new(),
             test_marks: std::vec::Vec::new(),
             expansions: crate::work::Extras::none(),
             used_dep_prefixes: None,

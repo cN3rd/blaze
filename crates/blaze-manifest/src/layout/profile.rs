@@ -20,7 +20,6 @@ use core::num::NonZeroU32;
 
 use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
-use blaze_own::String;
 use toml_edit::{Document, Item};
 
 use super::{LayoutError, ManifestId, Span, Text};
@@ -172,7 +171,7 @@ pub struct ProfileTable<'a> {
     /// `[profile.<name>.package."*"]`, if written.
     pub wildcard_package: Option<PackageProfile>,
     /// `[profile.<name>.package.<pkg>]` overrides, sorted by package spec.
-    pub packages: BTreeMap<Text<'a>, PackageProfile, Alloc<'a>>,
+    pub packages: BTreeMap<Text<'a>, PackageProfile>,
     pub span: Span,
 }
 
@@ -318,7 +317,7 @@ impl UnknownProfileError<'_> {
     pub fn describe_in<'b>(&self, alloc: Alloc<'b>) -> Text<'b> {
         match self {
             UnknownProfileError::UnknownProfile { profile } => {
-                let mut out = String::from_str_in("unknown profile `", alloc);
+                let mut out = String::from("unknown profile `");
                 out.push_str(profile);
                 out.push_str("`: not a built-in profile (`dev`, `release`, `test`, `bench`) or defined under `[profile]`");
                 out
@@ -330,18 +329,18 @@ impl UnknownProfileError<'_> {
 /// All `[profile.*]` tables parsed and validated from a workspace root manifest.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Profiles<'a> {
-    tables: BTreeMap<Text<'a>, ProfileTable<'a>, Alloc<'a>>,
+    tables: BTreeMap<Text<'a>, ProfileTable<'a>>,
 }
 
 impl<'a> Profiles<'a> {
     /// Parses and validates all `[profile.*]` tables in the workspace root manifest `text`.
     pub fn parse(text: &str, id: ManifestId, path: &str, alloc: Alloc<'a>) -> Result<Profiles<'a>, ProfileError<'a>> {
         let doc = Document::parse(text)
-            .map_err(|error| ProfileError::Layout(LayoutError::Toml { manifest: String::from_str_in(path, alloc), error }))?;
+            .map_err(|error| ProfileError::Layout(LayoutError::Toml { manifest: String::from(path), error }))?;
         {
             let parser = ProfileParser { id, path, alloc };
-            let mut tables: BTreeMap<Text<'a>, ProfileTable<'a>, Alloc<'a>> = BTreeMap::new_in(alloc);
-            let mut inherits_spans: BTreeMap<Text<'a>, Span, Alloc<'a>> = BTreeMap::new_in(alloc);
+            let mut tables: BTreeMap<Text<'a>, ProfileTable<'a>> = BTreeMap::new();
+            let mut inherits_spans: BTreeMap<Text<'a>, Span> = BTreeMap::new();
 
             let Some(profiles) = doc.as_table().get("profile") else {
                 return Ok(Profiles { tables });
@@ -355,9 +354,9 @@ impl<'a> Profiles<'a> {
             };
             for (entry_name, entry) in profile_table.iter() {
                 let (table, inherits_span) = parser.parse_profile_table(entry_name, entry)?;
-                let name = table.name.clone_in(alloc);
+                let name = table.name.clone();
                 if let Some(span) = inherits_span {
-                    inherits_spans.insert(name.clone_in(alloc), span);
+                    inherits_spans.insert(name.clone(), span);
                 }
                 tables.insert(name, table);
             }
@@ -366,14 +365,14 @@ impl<'a> Profiles<'a> {
             // Verify-once: check that every `inherits` target exists and forms no cycle.
             // Each profile has one parent. A revisit during this walk is a cycle,
             // while a previous walk already exhausted the shared suffix.
-            let mut visited = BTreeMap::new_in(alloc);
+            let mut visited = BTreeMap::new();
             for (name, table) in parsed.tables.iter() {
                 let at = inherits_spans.get(name.as_str()).copied().unwrap_or(table.span);
                 if let Some(target) = table.inherits.as_ref().filter(|target| !parsed.is_known(target.as_str())) {
                     return Err(ProfileError::UnknownInherits {
-                        manifest: String::from_str_in(path, alloc),
-                        profile: name.clone_in(alloc),
-                        target: target.clone_in(alloc),
+                        manifest: String::from(path),
+                        profile: name.clone(),
+                        target: target.clone(),
                         at,
                     });
                 }
@@ -384,8 +383,8 @@ impl<'a> Profiles<'a> {
                             break;
                         }
                         return Err(ProfileError::InheritsCycle {
-                            manifest: String::from_str_in(path, alloc),
-                            profile: name.clone_in(alloc),
+                            manifest: String::from(path),
+                            profile: name.clone(),
                             at,
                         });
                     }
@@ -591,11 +590,11 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
     }
 
     fn manifest(&self) -> Text<'a> {
-        String::from_str_in(self.path, self.alloc)
+        String::from(self.path)
     }
 
     fn text(&self, s: &str) -> Text<'a> {
-        String::from_str_in(s, self.alloc)
+        String::from(s)
     }
 
     fn parse_profile_table(&self, name: &str, entry: &Item) -> Result<(ProfileTable<'a>, Option<Span>), ProfileError<'a>> {
@@ -674,7 +673,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
         };
 
         let mut wildcard_package = None;
-        let mut packages: BTreeMap<Text<'a>, PackageProfile, Alloc<'a>> = BTreeMap::new_in(self.alloc);
+        let mut packages: BTreeMap<Text<'a>, PackageProfile> = BTreeMap::new();
         if let Some(pkg_table) = table_like.get("package") {
             let Some(pkg_table_like) = pkg_table.as_table_like() else {
                 return Err(ProfileError::Layout(LayoutError::Expected {
@@ -927,7 +926,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
 /// `profile.<name>` that is not a table, is refused naming its line.
 pub fn overflow_checks<'a>(text: &str, id: ManifestId, path: &str, profile: BuiltinProfile, alloc: Alloc<'a>) -> Result<bool, LayoutError<'a>> {
     let doc = Document::parse(text)
-        .map_err(|error| LayoutError::Toml { manifest: String::from_str_in(path, alloc), error })?;
+        .map_err(|error| LayoutError::Toml { manifest: String::from(path), error })?;
     {
         let at = |span: Option<core::ops::Range<usize>>| {
             let span = span.unwrap_or(0..0);

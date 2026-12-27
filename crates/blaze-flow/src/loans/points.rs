@@ -2,39 +2,38 @@
 //! even in disconnected blocks, so reverse postorder covers the whole DFS forest.
 // #![blaze::sans_io]
 
-use core::alloc::Allocator;
 
+use std::vec::Vec;
 use super::Facts;
 use super::solver::{Exhausted, Meter};
-use crate::ScratchVec;
 use crate::flow::{Flow, Point, Stmt};
 
-pub(super) struct Points<A: Allocator> {
-    offsets: ScratchVec<usize, A>,
-    edges: ScratchVec<usize, A>,
-    postorder: ScratchVec<usize, A>,
-    cycles: Option<Ready<A>>,
+pub(super) struct Points {
+    offsets: Vec<usize>,
+    edges: Vec<usize>,
+    postorder: Vec<usize>,
+    cycles: Option<Ready>,
 }
 
 /// On cyclic CFGs the smallest RPO rank runs first, including on revisits.
 /// A bit in an upper level names a nonempty word below. A u32 point needs
 /// at most six word operations to locate, independent of the distance between
 /// the changed points. No ready entry can occur twice.
-struct Ready<A: Allocator> {
-    rank: ScratchVec<usize, A>,
+struct Ready {
+    rank: Vec<usize>,
     // At rank r, largest exclusive end of a back-edge interval starting at or before r.
-    back_until: ScratchVec<usize, A>,
-    levels: ScratchVec<usize, A>,
-    bits: ScratchVec<u64, A>,
+    back_until: Vec<usize>,
+    levels: Vec<usize>,
+    bits: Vec<u64>,
 }
 
-impl<A: Allocator + Copy> Ready<A> {
-    fn new(postorder: &[usize], offsets: &[usize], edges: &[usize], alloc: A) -> Self {
-        let mut rank = ScratchVec::from_elem_in(0, postorder.len(), alloc);
+impl Ready {
+    fn new(postorder: &[usize], offsets: &[usize], edges: &[usize]) -> Self {
+        let mut rank = vec![0; postorder.len()];
         for (i, &point) in postorder.iter().rev().enumerate() {
             rank[point] = i;
         }
-        let mut back_until = ScratchVec::from_elem_in(0, postorder.len(), alloc);
+        let mut back_until = vec![0; postorder.len()];
         for (p, &from) in rank.iter().enumerate() {
             for &q in &edges[offsets[p]..offsets[p + 1]] {
                 let to = rank[q];
@@ -46,8 +45,8 @@ impl<A: Allocator + Copy> Ready<A> {
             end = end.max(*interval);
             *interval = end;
         }
-        let mut levels = ScratchVec::new_in(alloc);
-        let mut bits = ScratchVec::new_in(alloc);
+        let mut levels = Vec::new();
+        let mut bits = Vec::new();
         let mut count = postorder.len();
         loop {
             let start = bits.len();
@@ -93,13 +92,13 @@ impl<A: Allocator + Copy> Ready<A> {
     }
 }
 
-impl<A: Allocator + Copy> Points<A> {
-    pub(super) fn new(flow: &Flow<A>, facts: &Facts<A>, meter: &mut Meter, alloc: A) -> Result<Self, Exhausted> {
+impl Points {
+    pub(super) fn new(flow: &Flow, facts: &Facts, meter: &mut Meter) -> Result<Self, Exhausted> {
         let points = flow.stmts.len().checked_mul(2).ok_or(Exhausted)?;
         // Count and fill the CSR rows, initialise marks, and enter and finish each
         // point once. The edges are charged for counting, filling and DFS separately.
         meter.charge(points.saturating_mul(6))?;
-        let mut offsets = ScratchVec::with_capacity_in(points + 1, alloc);
+        let mut offsets = Vec::with_capacity(points + 1);
         offsets.push(0usize);
         let mut edge_count = 0usize;
         for s in 0..flow.stmts.len() {
@@ -118,7 +117,7 @@ impl<A: Allocator + Copy> Points<A> {
             edge_count = edge_count.checked_add(kept).ok_or(Exhausted)?;
             offsets.push(edge_count);
         }
-        let mut edges = ScratchVec::with_capacity_in(edge_count, alloc);
+        let mut edges = Vec::with_capacity(edge_count);
         for s in 0..flow.stmts.len() {
             let stmt = Stmt(crate::low32(s));
             edges.push(Point::mid(stmt).index());
@@ -133,10 +132,10 @@ impl<A: Allocator + Copy> Points<A> {
         // still on the stack is exactly a cycle, including in disconnected code.
         #[derive(Clone, Copy, PartialEq)]
         enum Mark { New, Visiting, Done }
-        let mut marks = ScratchVec::with_capacity_in(points, alloc);
+        let mut marks = Vec::with_capacity(points);
         marks.resize(points, Mark::New);
-        let mut stack = ScratchVec::with_capacity_in(points, alloc);
-        let mut pending = ScratchVec::with_capacity_in(points, alloc);
+        let mut stack = Vec::with_capacity(points);
+        let mut pending = Vec::with_capacity(points);
         let mut acyclic = true;
         for root in 0..points {
             if marks[root] != Mark::New {
@@ -168,7 +167,7 @@ impl<A: Allocator + Copy> Points<A> {
             None
         } else {
             meter.charge(points.saturating_mul(3).saturating_add(edge_count))?;
-            Some(Ready::new(&pending, &offsets, &edges, alloc))
+            Some(Ready::new(&pending, &offsets, &edges))
         };
         Ok(Self { offsets, edges, postorder: pending, cycles })
     }
@@ -206,13 +205,13 @@ impl<A: Allocator + Copy> Points<A> {
 #[cfg(test)]
 mod tests {
     use super::Ready;
-    use alloc::vec::Vec;
+    use std::vec::Vec;
 
     #[test]
     fn changed_points_run_once_in_reverse_postorder_across_word_boundaries() {
         let postorder: Vec<_> = (0..4097).rev().collect();
         let offsets = std::vec![0; postorder.len() + 1];
-        let mut ready = Ready::new(&postorder, &offsets, &[], crate::test_alloc());
+        let mut ready = Ready::new(&postorder, &offsets, &[]);
         for rank in 0..4097 { assert_eq!(ready.pop(), Some(rank)); }
         assert_eq!(ready.pop(), None);
         for point in [4096, 64, 63, 4095, 0, 64, 4096] { ready.schedule(point); }

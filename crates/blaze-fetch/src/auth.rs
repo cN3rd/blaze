@@ -27,7 +27,6 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_own::Alloc;
 use blaze_own::FixedString;
 use blaze_own::Full;
-use blaze_own::String;
 use blaze_text::{DebugForm, Put, Show, Writes as _};
 
 /// HTTP header name carrying registry credentials (`Authorization`).
@@ -698,8 +697,8 @@ impl Show for AuthError {
 ///   `CARGO_REGISTRY_TOKEN`).
 /// - For a named registry `<name>`: `CARGO_REGISTRIES_<UPPER_UNDERSCORE_NAME>_<SUFFIX>` (e.g.
 ///   `"my-private"` + `"TOKEN"` -> `"CARGO_REGISTRIES_MY_PRIVATE_TOKEN"`).
-pub fn registry_env_var_in<'a>(registry_name: &str, suffix: &str, alloc: Alloc<'a>) -> String<Alloc<'a>> {
-    let mut out = String::new_in(alloc);
+pub fn registry_env_var_in<'a>(registry_name: &str, suffix: &str, alloc: Alloc<'a>) -> String {
+    let mut out = String::new();
     if registry_name == DEFAULT_REGISTRY_NAME {
         out.str("CARGO_REGISTRY_").str(suffix);
         return out;
@@ -724,10 +723,10 @@ pub fn registry_name_for_index<'a>(
     index_url: &str,
     files: &CredentialsFiles<'_>,
     alloc: Alloc<'a>,
-) -> Result<Option<String<Alloc<'a>>>, AuthError> {
+) -> Result<Option<String>, AuthError> {
     let target = normalize_index_url(index_url);
     if target == normalize_index_url(crate::index::request::CRATES_IO_INDEX) {
-        return Ok(Some(String::from_str_in(DEFAULT_REGISTRY_NAME, alloc)));
+        return Ok(Some(String::from(DEFAULT_REGISTRY_NAME)));
     }
     for (file, maybe_text) in [
         (".cargo/config.toml", files.project_config_toml),
@@ -752,7 +751,7 @@ fn parse_toml_for_index_name<'a>(
     text: &str,
     target: &str,
     alloc: Alloc<'a>,
-) -> Result<Option<String<Alloc<'a>>>, AuthError> {
+) -> Result<Option<String>, AuthError> {
     {
         let entries = parse_cargo_toml(file, text, alloc)?;
         for entry in entries.iter() {
@@ -763,7 +762,7 @@ fn parse_toml_for_index_name<'a>(
                 && c.as_str() == "index"
                 && normalize_index_url(idx.as_str()) == target
             {
-                return Ok(Some(String::from_str_in(b.as_str(), alloc)));
+                return Ok(Some(String::from(b.as_str())));
             }
         }
         Ok(None)
@@ -793,7 +792,7 @@ pub fn resolve_credential(
     let registry = fixed_truncate::<128>(input.registry_name);
     let env_token_var = registry_env_var_in(input.registry_name, "TOKEN", alloc);
     let env_token_fixed = fixed_truncate::<128>(env_token_var.as_str());
-    let mut checked = String::new_in(alloc);
+    let mut checked = String::new();
     checked.str("`").str(env_token_var.as_str()).str("`");
 
     // 1. Environment variable (`CARGO_REGISTRIES_<NAME>_TOKEN` / `CARGO_REGISTRY_TOKEN`).
@@ -905,14 +904,14 @@ fn extract_toml_token<'a>(
     text: &str,
     registry_name: &str,
     alloc: Alloc<'a>,
-) -> Result<Option<String<Alloc<'a>>>, AuthError> {
+) -> Result<Option<String>, AuthError> {
     {
         let entries = parse_cargo_toml(file, text, alloc)?;
         let mut found = None;
         for entry in entries.iter() {
             if matches_registry_key(entry.path.as_slice(), registry_name, "token") {
                 match &entry.value {
-                    TomlVal::Str(s) => found = Some(String::from_str_in(s.as_str(), alloc)),
+                    TomlVal::Str(s) => found = Some(String::from(s.as_str())),
                     TomlVal::StrArray(_) | TomlVal::Other => {
                         return Err(AuthError::InvalidConfig {
                             file,
@@ -1176,7 +1175,7 @@ fn run_provider(
     for a in args {
         arg_refs.push(a.as_str());
     }
-    let mut stdin = String::new_in(alloc);
+    let mut stdin = String::new();
     if plugin {
         arg_refs.push("--cargo-plugin");
         encode_credential_request_in(input.index_url, Some(input.registry_name), &mut stdin);
@@ -1243,7 +1242,7 @@ fn build_provider_env<'c>(input: &ResolveInput<'c>) -> [(&'static str, &'c str);
 pub fn encode_credential_request_in(
     index_url: &str,
     registry_name: Option<&str>,
-    out: &mut String<Alloc<'_>>,
+    out: &mut String,
 ) {
     out.str("{\"v\":1,\"registry\":{\"index-url\":");
     write_json_str(index_url, out);
@@ -1254,7 +1253,7 @@ pub fn encode_credential_request_in(
     out.str("},\"kind\":\"get\",\"operation\":\"read\"}\n");
 }
 
-fn write_json_str(s: &str, out: &mut String<Alloc<'_>>) {
+fn write_json_str(s: &str, out: &mut String) {
     out.push('"');
     for ch in s.chars() {
         match ch {
@@ -1347,12 +1346,10 @@ pub fn parse_credential_response_in(
     };
     let token = match fields.get("token") {
         Some(value) if value.is_null() => None,
-        Some(value) => Some(String::from_str_in(
-            value.as_str().ok_or_else(|| proto_err("`token` field must be a string"))?, alloc,
-        )),
+        Some(value) => Some(String::from(value.as_str().ok_or_else(|| proto_err("`token` field must be a string"))?)),
         None => None,
     };
-    let mut errors = String::new_in(alloc);
+    let mut errors = String::new();
     if let Some(items) = fields.get("errors").and_then(serde_json::Value::as_array) {
         for item in items {
             if let Some(message) = item.as_str() {
@@ -1381,7 +1378,7 @@ pub fn parse_credential_response_in(
             })
         }
         Some(false) => {
-            let mut msg = String::new_in(alloc);
+            let mut msg = String::new();
             msg.str("provider returned `\"ok\": false`");
             if !errors.is_empty() {
                 msg.str(": ").str(errors.as_str());

@@ -194,9 +194,9 @@ mod tests {
 
     /// `S0 { f: i32 }` and `S1 { f: u8 }`; the owner is `fn(p: S0) -> i32`.
     fn world() -> ToyWorld {
-        let mut structs = Vec::new_in(TestHeap);
+        let mut structs = Vec::new();
         for ty in [FieldTy::I32, FieldTy::U8] {
-            let mut fields = Vec::new_in(TestHeap);
+            let mut fields = Vec::new();
             fields.push((F, ty));
             structs.push(ToyStruct { fields });
         }

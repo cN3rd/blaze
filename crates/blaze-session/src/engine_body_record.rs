@@ -15,7 +15,7 @@ use blaze_drive::{Key, Name};
 
 /// Formatted [`TypedReadError`] carried inside `TypedGap::Read`'s `Box<dyn core::error::Error>`.
 #[derive(Debug)]
-struct ShownTypedReadError(blaze_own::String<blaze_own::Alloc<'static>>);
+struct ShownTypedReadError(String<blaze_own::Alloc<'static>>);
 
 impl fmt::Display for ShownTypedReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -86,7 +86,7 @@ pub(crate) fn open_stage_a(body: Name, key: blaze_cas::Key, bytes: &[u8]) -> Res
 }
 
 #[cfg(test)]
-pub(crate) fn test_air_body(bits: u128, alloc: blaze_own::Alloc<'_>) -> std::vec::Vec<u8, blaze_own::Alloc<'_>> {
+pub(crate) fn test_air_body(bits: u128, alloc: blaze_own::Alloc<'_>) -> std::vec::Vec<u8> {
     use blaze_typeck::typed_body::{
         AirBodyBuilder, BlockDecl, BlockKind, ConstDecl, ConstId, ConstKind, Local, LocalDecl,
         LocalKind, Operand, Place, PlaceId, PortableTy, PortableTys, Range, Span, Statement, StmtKind, Value,
@@ -239,23 +239,23 @@ impl<'h> TypedFrom<'h> {
 pub(crate) struct PendingTypedPut {
     pub(crate) key: Key,
     pub(crate) class: blaze_ladder::code_records::CodeClass,
-    pub(crate) bytes: std::boxed::Box<[u8], blaze_own::SharedAlloc<'static>>,
+    pub(crate) bytes: std::boxed::Box<[u8]>,
 }
 
 /// Per-job batch of encoded dependency/toolchain typed-body puts and cache hits drained from a
 /// parallel export worker's [`SnapshotTyped`] into `ExportDone`.
 pub(crate) struct WorkerTypedBatch {
-    pub(crate) puts: std::vec::Vec<PendingTypedPut, blaze_own::SharedAlloc<'static>>,
-    pub(crate) hit_program: std::vec::Vec<blaze_cas::Key, blaze_own::SharedAlloc<'static>>,
-    pub(crate) hit_toolchain: std::vec::Vec<blaze_cas::Key, blaze_own::SharedAlloc<'static>>,
+    pub(crate) puts: std::vec::Vec<PendingTypedPut>,
+    pub(crate) hit_program: std::vec::Vec<blaze_cas::Key>,
+    pub(crate) hit_toolchain: std::vec::Vec<blaze_cas::Key>,
 }
 
 impl WorkerTypedBatch {
     fn new_in(shared: blaze_own::SharedAlloc<'static>) -> Self {
         Self {
-            puts: std::vec::Vec::new_in(shared),
-            hit_program: std::vec::Vec::new_in(shared),
-            hit_toolchain: std::vec::Vec::new_in(shared),
+            puts: std::vec::Vec::new(),
+            hit_program: std::vec::Vec::new(),
+            hit_toolchain: std::vec::Vec::new(),
         }
     }
 
@@ -359,7 +359,7 @@ impl<'h> SyncTypedFrom<'h> {
     where
         'h: 'w,
     {
-        let ids: std::boxed::Box<dyn IdsLookupView + 'w, blaze_own::Alloc<'static>> =
+        let ids: std::boxed::Box<dyn IdsLookupView + 'w> =
             std::boxed::Box::new_in(self.ids, alloc);
         SnapshotTyped { snapshot, records: self.records, ids, alloc, pending: None }
     }
@@ -376,7 +376,7 @@ impl<'h> SyncTypedFrom<'h> {
     where
         'h: 'w,
     {
-        let ids: std::boxed::Box<dyn IdsLookupView + 'w, blaze_own::Alloc<'static>> =
+        let ids: std::boxed::Box<dyn IdsLookupView + 'w> =
             std::boxed::Box::new_in(self.ids, alloc);
         SnapshotTyped {
             snapshot,
@@ -397,7 +397,7 @@ impl<'h> SyncTypedFrom<'h> {
 pub(crate) struct SnapshotTyped<'h> {
     snapshot: &'h crate::store::StoreSnapshot,
     records: &'h dyn crate::engine_run_answer::Records,
-    ids: std::boxed::Box<dyn IdsLookupView + 'h, blaze_own::Alloc<'static>>,
+    ids: std::boxed::Box<dyn IdsLookupView + 'h>,
     alloc: blaze_own::Alloc<'static>,
     pending: Option<(blaze_own::SharedAlloc<'static>, core::cell::RefCell<WorkerTypedBatch>)>,
 }

@@ -226,7 +226,7 @@ pub trait TypeCtx {
     /// Each input has one result in order, including incompatible conversions.
     fn union_try_adjustments<'s>(
         &mut self, target: TyList, sites: &[(ExprId, Ty, Ty)], alloc: blaze_own::Alloc<'s>,
-    ) -> Result<alloc::vec::Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>, blaze_own::Alloc<'s>>, CheckError>;
+    ) -> Result<alloc::vec::Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>>, CheckError>;
 
     /// The interned type of `v`.
     fn mk(&mut self, v: TyView) -> Result<Ty, CheckError>;

@@ -256,7 +256,7 @@ where
 {
     let mut actions = guard_column(CapVec::new(), alloc.local());
     let mut jobs = CapVec::new();
-    let mut panicked: SVec<'a, Name> = Vec::new_in(alloc);
+    let mut panicked: SVec<'a, Name> = Vec::new();
     let mut clock = pool.now();
     let mut stepped = {  ready.step(clock, Event::Start, &mut actions)? };
     loop {
@@ -280,7 +280,7 @@ where
         // R4: a growth is asked with nothing running (the core gives a Grow alone).
         if let Some(by) = grow {
             let Some(kind) = kinds.get(by.kind) else { return Err(Error::NoKind { name: by }) };
-            let mut planned: SVec<'a, Planned> = Vec::new_in(alloc);
+            let mut planned: SVec<'a, Planned> = Vec::new();
             kind.plan(Ask::Grown { by }, &mut planned).map_err(|refusal| Error::Refused { name: by, refusal })?;
             clock = later(clock, pool.now());
             stepped = {  ready.step(clock, Event::Grown { by, planned: &planned }, &mut actions)? };

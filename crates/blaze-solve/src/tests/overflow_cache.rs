@@ -17,7 +17,6 @@ use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 
 use crate::assembly::{Clause, Goal};
 use crate::eval::{Answer, Solver};
@@ -56,11 +55,11 @@ fn ask_in_order(asks: &[(&str, u32)]) -> Vec<Answer> {
             decls.extend(c.decls.iter().map(|(l, d)| (*l, d)));
         }
         let world = World::build(&decls).map_err(|e| format!("the world: {e}"))?;
-        let alloc = blaze_own::testing::heap().alloc();
+
         let mut tys = TestTys::new();
         let mut vars = std::collections::HashMap::new();
-        let mut solver = Solver::new_in(alloc);
-        let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+        let mut solver = Solver::new();
+        let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
         let env = solver.env(&mut tys, &world, &[], &mut reads).map_err(|s| format!("the env: {s:?}"))?;
         let mut out = Vec::new();
         for &(name, limit) in asks {

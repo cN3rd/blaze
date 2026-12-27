@@ -15,10 +15,8 @@
 //! a soundness hole and [`SoundnessCheckResult::SoundnessHoleDetected`] is returned.
 // #![blaze::sans_io]
 
-use blaze_own::cap::{BTreeMap, String, Vec};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use core::alloc::Allocator;
+use std::vec::Vec;
+use std::collections::BTreeMap;
 use core::fmt::{self, Write};
 
 use crate::flow::{
@@ -26,19 +24,6 @@ use crate::flow::{
     StmtKind, Value,
 };
 use crate::record;
-
-// Results can outlive the call. Keep their cleanup armed even when only is_some() is queried.
-type Guarded<'a, T> = (T, Alloc<'a>);
-
-fn guard<'a, T>(
-     value: T,
-    alloc: Alloc<'a>,
-) -> Guarded<'a, T> {
-    fn release<T>( (value, alloc): (T, Alloc<'_>)) {
-        drop(value);
-    }
-    (value, alloc)
-}
 
 /// Concrete memory cells modeled per local (supports 1D `[T; 4]`, structs `0..4`, and 2D `[[T; 2]; 2]`).
 pub const CELLS_PER_LOCAL: usize = 4;
@@ -257,7 +242,7 @@ impl fmt::Debug for HoleDescription {
 
 impl fmt::Write for HoleDescription {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        { 
+        {
             self.text.push_str(text);
         }
         Ok(())
@@ -273,7 +258,7 @@ const MAX_PLACE_DEPTH: usize = 16;
 /// Guarantees that any two places `blaze-flow` proves disjoint (`Field(x) != Field(y)`,
 /// `Downcast(x) != Downcast(y)`, or `constant_disjoint` on `ConstantIndex`/`Subslice`)
 /// map to strictly disjoint cell masks (never aliasing via modulo wraparound).
-fn infer_local_layouts<A: Allocator>(flow: &Flow<A>) -> [LocalLayout; MAX_TRACKED_LOCALS] {
+fn infer_local_layouts(flow: &Flow) -> [LocalLayout; MAX_TRACKED_LOCALS] {
     let mut layouts = [LocalLayout::default_flat(); MAX_TRACKED_LOCALS];
     let mut max_depth = [0u8; MAX_TRACKED_LOCALS];
     let mut d1_req = [0u32; MAX_TRACKED_LOCALS];
@@ -410,25 +395,23 @@ impl CellRange {
 ///   index from `runtime_index_choices`.
 /// - When `runtime_index_choices` is empty (`&[]`), each `Proj::Index` exhaustively branches
 ///   across **every** concrete runtime index `0..len` in the local's layout.
-pub fn resolve_cells<A: Allocator>(
-    flow: &Flow<A>,
+pub fn resolve_cells(
+    flow: &Flow,
     place: Place,
     runtime_index_choices: &[u8],
-    alloc: Alloc<'_>,
 ) -> Vec<ResolvedCells> {
     if place.index() >= flow.places.len() || flow.validate().is_err() {
         return Vec::new();
     }
     let layouts = infer_local_layouts(flow);
-    resolve_cells_with_layouts(flow, &layouts, place, runtime_index_choices, alloc)
+    resolve_cells_with_layouts(flow, &layouts, place, runtime_index_choices)
 }
 
-fn resolve_cells_with_layouts<'a, A: Allocator>(
-    flow: &Flow<A>,
+fn resolve_cells_with_layouts(
+    flow: &Flow,
     layouts: &[LocalLayout; MAX_TRACKED_LOCALS],
     place: Place,
     runtime_index_choices: &[u8],
-    alloc: Alloc<'a>,
 ) -> Vec<ResolvedCells> {
     let mut out = Vec::new();
     let row = flow.place(place);
@@ -455,7 +438,6 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
     }
     projs[..proj_len].reverse();
 
-    let release = move |v: Vec<CellRange>| drop(v);
     let mut frontier = Vec::with_capacity(4);
     let mut next_frontier = Vec::with_capacity(4);
     frontier.push(CellRange {
@@ -639,7 +621,7 @@ struct MachineState {
 }
 
 impl MachineState {
-    fn initial<A: Allocator>(flow: &Flow<A>, layouts: &[LocalLayout; MAX_TRACKED_LOCALS]) -> Self {
+    fn initial(flow: &Flow, layouts: &[LocalLayout; MAX_TRACKED_LOCALS]) -> Self {
         let mut init_mask = [0u8; MAX_TRACKED_LOCALS];
         let tracked = usize::try_from(flow.locals).unwrap_or(0).min(MAX_TRACKED_LOCALS);
         for li in 0..tracked {
@@ -661,7 +643,7 @@ impl MachineState {
         }
     }
 
-    fn clear_cells<A: Allocator>(&mut self, flow: &Flow<A>, place: Place, mask: u8) {
+    fn clear_cells(&mut self, flow: &Flow, place: Place, mask: u8) {
         let li = flow.place(place).local.index();
         // Only resolved projections (at most MAX_PLACE_DEPTH) reach this point.
         let depth = u8::try_from(flow.last_deref_depth(place)).unwrap_or(u8::MAX);
@@ -738,7 +720,7 @@ struct OracleCtx {
 }
 
 impl OracleCtx {
-    fn new<A: Allocator>(flow: &Flow<A>) -> Self {
+    fn new(flow: &Flow) -> Self {
         let layouts = infer_local_layouts(flow);
         let mut local_origin_mask = [0u32; MAX_TRACKED_LOCALS];
         let mut local_no_drop_mask = [0u32; MAX_TRACKED_LOCALS];
@@ -863,8 +845,8 @@ struct AccessSpec {
 
 /// Checks whether a loan and a concrete cell access touch the same side of any `Proj::Deref`
 /// boundary (separating a stack pointer slot from its heap/referent target).
-fn deref_boundary_allows_conflict<A: Allocator>(
-    flow: &Flow<A>,
+fn deref_boundary_allows_conflict(
+    flow: &Flow,
     loan_id: Loan,
     access: AccessSpec,
 ) -> bool {
@@ -961,8 +943,8 @@ fn check_cells_initialized(
 /// Any conflicting active loan is marked invalidated (recording the exact `WriteWhileBorrowed`
 /// or `MutAliasing` cause) and removed from active cell masks; if that loan is subsequently used
 /// (or escapes live), the machine reports the recorded [`UbKind`].
-fn apply_loan_conflicts<A: Allocator>(
-    flow: &Flow<A>,
+fn apply_loan_conflicts(
+    flow: &Flow,
     state: &mut MachineState,
     causes: &mut [ConflictCause; MAX_TRACKED_LOANS],
     local: Local,
@@ -1016,7 +998,7 @@ fn apply_loan_conflicts<A: Allocator>(
 }
 
 /// Applies `loans::kills`: overwriting a prefix `dest` detaches any active loan below `dest`.
-fn apply_kills<A: Allocator>(flow: &Flow<A>, state: &mut MachineState, dest: Place) {
+fn apply_kills(flow: &Flow, state: &mut MachineState, dest: Place) {
     let dest_local = flow.place(dest).local.index();
     if dest_local >= MAX_TRACKED_LOCALS {
         return;
@@ -1040,14 +1022,13 @@ fn apply_kills<A: Allocator>(flow: &Flow<A>, state: &mut MachineState, dest: Pla
 
 /// Checks whether a destination place passes through `Deref` or `DerefBox`, and if so verifies
 /// the pointer prefix above the deref is initialized and holds no invalidated loans.
-fn check_dest_deref_prefix<A: Allocator>(
-    flow: &Flow<A>,
+fn check_dest_deref_prefix(
+    flow: &Flow,
     ctx: &OracleCtx,
     state: &MachineState,
     causes: &[ConflictCause; MAX_TRACKED_LOANS],
     stmt: Stmt,
     dest: Place,
-    alloc: Alloc<'_>,
 ) -> Option<UbKind> {
     let mut cur = dest;
     let mut saw_deref = false;
@@ -1063,7 +1044,7 @@ fn check_dest_deref_prefix<A: Allocator>(
                     return Some(ub);
                 }
             }
-            let prefix_res = resolve_cells_with_layouts(flow, &ctx.layouts, cur, &[], alloc);
+            let prefix_res = resolve_cells_with_layouts(flow, &ctx.layouts, cur, &[]);
             for res in prefix_res.iter() {
                 if let Some(ub) =
                     check_cells_initialized(state, stmt, res.local, res.cell_mask, false)
@@ -1108,15 +1089,14 @@ enum Input {
 
 /// A pointer prefix uses the same concrete index choices as an operand. It is
 /// read shallowly and does not transfer the pointer's loans into the result.
-fn apply_operand_frontier<A: Allocator>(
-    flow: &Flow<A>,
+fn apply_operand_frontier(
+    flow: &Flow,
     ctx: &OracleCtx,
     stmt: Stmt,
     input: Input,
     frontier: &mut Vec<BranchState>,
     next_frontier: &mut Vec<BranchState>,
     branch_cap: usize,
-    alloc: Alloc<'_>,
 ) -> Option<(UbKind, Option<u8>)> {
     let (place, is_move, deep) = match input {
         Input::Operand(Operand::Copy(p)) => (p, false, true),
@@ -1124,7 +1104,7 @@ fn apply_operand_frontier<A: Allocator>(
         Input::Operand(Operand::Const) => return None,
         Input::PointerPrefix(p) => (p, false, false),
     };
-    let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, place, &[], alloc);
+    let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, place, &[]);
     let pointer_depth = if deep { None } else { Some(flow.place(place).depth) };
     next_frontier.clear();
 
@@ -1190,24 +1170,23 @@ fn apply_operand_frontier<A: Allocator>(
 }
 
 /// Applies destination write `dest` across every state in `frontier`.
-fn apply_dest_frontier<A: Allocator>(
-    flow: &Flow<A>,
+fn apply_dest_frontier(
+    flow: &Flow,
     ctx: &OracleCtx,
     stmt: Stmt,
     dest: Place,
     frontier: &mut Vec<BranchState>,
     next_frontier: &mut Vec<BranchState>,
     branch_cap: usize,
-    alloc: Alloc<'_>,
 ) -> Option<(UbKind, Option<u8>)> {
     let dest_row = flow.place(dest);
     let dest_li = dest_row.local.index();
-    let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, dest, &[], alloc);
+    let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, dest, &[]);
     next_frontier.clear();
 
     for br in frontier.iter() {
         if let Some(ub) =
-            check_dest_deref_prefix(flow, ctx, &br.state, &br.causes, stmt, dest, alloc)
+            check_dest_deref_prefix(flow, ctx, &br.state, &br.causes, stmt, dest)
         {
             return Some((ub, br.index_choice));
         }
@@ -1281,12 +1260,11 @@ struct BfsNode {
     same_hash: Option<usize>,
 }
 
-fn build_trace<'a>(
+fn build_trace(
     nodes: &[BfsNode],
     parent_idx: usize,
     final_step: TraceStep,
     kind: UbKind,
-    alloc: Alloc<'a>,
 ) -> ConcreteUbTrace {
     let mut path = Vec::new();
     path.push(final_step);
@@ -1304,18 +1282,16 @@ fn build_trace<'a>(
 /// Branches across every successor of `Switch`/`Suspend` AND every concrete runtime index
 /// `i in 0..len` of `Proj::Index`. Returns the first concrete [`ConcreteUbTrace`] discovered,
 /// or `None` if no UB was observed. Malformed flows have no executions.
-pub fn explore_concrete_ub<'a, A: Allocator>(
-    flow: &Flow<A>,
+pub fn explore_concrete_ub(
+    flow: &Flow,
     max_states: usize,
-    alloc: Alloc<'a>,
 ) -> Option<ConcreteUbTrace> {
-    explore(flow, max_states, alloc)
+    explore(flow, max_states)
 }
 
-fn explore<'a, A: Allocator>(
-    flow: &Flow<A>,
+fn explore(
+    flow: &Flow,
     max_states: usize,
-    alloc: Alloc<'a>,
 ) -> Option<ConcreteUbTrace> {
     if max_states == 0 || flow.validate().is_err() {
         return None;
@@ -1337,7 +1313,6 @@ fn explore<'a, A: Allocator>(
     });
     hashes.insert(init_hash, 0);
 
-    let release = move |v: Vec<BranchState>| drop(v);
     let mut frontier = Vec::with_capacity(16);
     let mut next_frontier = Vec::with_capacity(16);
     let branch_cap = max_states.clamp(16, 64);
@@ -1375,7 +1350,6 @@ fn explore<'a, A: Allocator>(
                             &mut frontier,
                             &mut next_frontier,
                             branch_cap,
-                            alloc,
                         )
                     };
                     let failure = match flow.raw_address(stmt) {
@@ -1397,7 +1371,6 @@ fn explore<'a, A: Allocator>(
                             node_idx,
                             TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                             ub,
-                            alloc,
                         ));
                     }
                     if let Some((ub, idx_choice)) = apply_dest_frontier(
@@ -1408,21 +1381,19 @@ fn explore<'a, A: Allocator>(
                         &mut frontier,
                         &mut next_frontier,
                         branch_cap,
-                        alloc,
                     ) {
                         return Some(build_trace(
                             &nodes,
                             node_idx,
                             TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                             ub,
-                            alloc,
                         ));
                     }
                 }
                 Value::Borrow { kind: bkind, place, loan } => {
                     let place_li = flow.place(place).local.index();
                     let resolved_borrow =
-                        resolve_cells_with_layouts(flow, &ctx.layouts, place, &[], alloc);
+                        resolve_cells_with_layouts(flow, &ctx.layouts, place, &[]);
                     let is_write = matches!(bkind, BorrowKind::Mut | BorrowKind::Out);
                     let is_deep = !matches!(bkind, BorrowKind::Shallow);
                     let through_deref = flow.deref_below(place, 0);
@@ -1445,7 +1416,6 @@ fn explore<'a, A: Allocator>(
                                     branch_target: None,
                                 },
                                 ub,
-                                alloc,
                             ));
                         }
                         if resolved_borrow.is_empty() {
@@ -1477,7 +1447,6 @@ fn explore<'a, A: Allocator>(
                                         branch_target: None,
                                     },
                                     ub,
-                                    alloc,
                                 ));
                             }
                             let mut updated = *br;
@@ -1521,14 +1490,12 @@ fn explore<'a, A: Allocator>(
                         &mut frontier,
                         &mut next_frontier,
                         branch_cap,
-                        alloc,
                     ) {
                         return Some(build_trace(
                             &nodes,
                             node_idx,
                             TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                             ub,
-                            alloc,
                         ));
                     }
 
@@ -1581,14 +1548,12 @@ fn explore<'a, A: Allocator>(
                         &mut frontier,
                         &mut next_frontier,
                         branch_cap,
-                        alloc,
                     ) {
                         return Some(build_trace(
                             &nodes,
                             node_idx,
                             TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                             ub,
-                            alloc,
                         ));
                     }
                 }
@@ -1600,14 +1565,12 @@ fn explore<'a, A: Allocator>(
                     &mut frontier,
                     &mut next_frontier,
                     branch_cap,
-                    alloc,
                 ) {
                     return Some(build_trace(
                         &nodes,
                         node_idx,
                         TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                         ub,
-                        alloc,
                     ));
                 }
             }
@@ -1644,7 +1607,7 @@ fn explore<'a, A: Allocator>(
             StmtKind::Drop(place) => {
                 let row = flow.place(place);
                 let li = row.local.index();
-                let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, place, &[], alloc);
+                let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, place, &[]);
                 next_frontier.clear();
                 for br in frontier.iter() {
                     if resolved.is_empty() {
@@ -1674,7 +1637,6 @@ fn explore<'a, A: Allocator>(
                                             branch_target: None,
                                         },
                                         ub,
-                                        alloc,
                                     ));
                                 }
                                 apply_loan_conflicts(
@@ -1723,7 +1685,6 @@ fn explore<'a, A: Allocator>(
                                     branch_target: None,
                                 },
                                 ub,
-                                alloc,
                             ));
                         }
                         let mask = br.state.loan_cell_mask[loan_idx];
@@ -1774,7 +1735,6 @@ fn explore<'a, A: Allocator>(
                                         branch_target: None,
                                     },
                                     ub,
-                                    alloc,
                                 ));
                             }
                         }
@@ -1783,7 +1743,7 @@ fn explore<'a, A: Allocator>(
             }
             StmtKind::Switch { on, targets } => {
                 let on_li = flow.place(on).local.index();
-                let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, on, &[], alloc);
+                let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, on, &[]);
                 next_frontier.clear();
                 for br in frontier.iter() {
                     if let Some(ub) = br.invalidated_at(on_li) {
@@ -1796,7 +1756,6 @@ fn explore<'a, A: Allocator>(
                                 branch_target: None,
                             },
                             ub,
-                            alloc,
                         ));
                     }
                     if resolved.is_empty() {
@@ -1813,7 +1772,6 @@ fn explore<'a, A: Allocator>(
                                 node_idx,
                                 TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                                 ub,
-                                alloc,
                             ));
                         }
                         let mut updated = *br;
@@ -1864,7 +1822,6 @@ fn explore<'a, A: Allocator>(
                                 index_choice: br.index_choice,
                                 branch_target: Some(target_blk),
                             },
-                            alloc,
                         );
                     }
                 }
@@ -1888,7 +1845,6 @@ fn explore<'a, A: Allocator>(
                                 index_choice: br.index_choice,
                                 branch_target: Some(target_blk),
                             },
-                            alloc,
                         );
                     }
                 }
@@ -1915,7 +1871,6 @@ fn explore<'a, A: Allocator>(
                                 index_choice: br.index_choice,
                                 branch_target: Some(target_blk),
                             },
-                            alloc,
                         );
                     }
                 }
@@ -1937,7 +1892,6 @@ fn explore<'a, A: Allocator>(
                                     branch_target: None,
                                 },
                                 ub,
-                                alloc,
                             ));
                         }
                         if let Some(ub) =
@@ -1952,7 +1906,6 @@ fn explore<'a, A: Allocator>(
                                     branch_target: None,
                                 },
                                 ub,
-                                alloc,
                             ));
                         }
                     }
@@ -1977,7 +1930,6 @@ fn explore<'a, A: Allocator>(
                 &br.causes,
                 node_idx,
                 TraceStep { stmt, index_choice: br.index_choice, branch_target: None },
-                alloc,
             );
         }
     }
@@ -1993,7 +1945,6 @@ fn enqueue_unique(
     causes: &[ConflictCause; MAX_TRACKED_LOANS],
     parent_idx: usize,
     step: TraceStep,
-    alloc: Alloc<'_>,
 ) {
     if nodes.len() >= max_states {
         return;
@@ -2019,15 +1970,14 @@ fn enqueue_unique(
 ///
 /// If a concrete UB trace is found AND `blaze_flow::record::check` returned `proof.is_some()`
 /// (accepted the flow with zero findings), returns [`SoundnessCheckResult::SoundnessHoleDetected`].
-pub fn check_flow_soundness_against_oracle<'a>(
-    flow: &Flow<Alloc<'a>>,
-    alloc: Alloc<'a>,
+pub fn check_flow_soundness_against_oracle(
+    flow: &Flow,
 ) -> SoundnessCheckResult {
-    let checker_accepted = match record::check(flow, alloc) {
+    let checker_accepted = match record::check(flow) {
         Ok(rec) => rec.proof.is_some(),
         Err(_) => false,
     };
-    let concrete_ub = explore_concrete_ub(flow, DEFAULT_MAX_STATES, alloc);
+    let concrete_ub = explore_concrete_ub(flow, DEFAULT_MAX_STATES);
     match concrete_ub {
         Some(trace) if checker_accepted => SoundnessCheckResult::SoundnessHoleDetected(trace),
         Some(_) | None => SoundnessCheckResult::Sound,
@@ -2037,7 +1987,7 @@ pub fn check_flow_soundness_against_oracle<'a>(
 // --------------------------------------------------------------------------- hard regression gallery
 
 #[track_caller]
-fn finish_fixture<'a>(builder: FlowBuilder<Alloc<'a>>, context: &str) -> Flow<Alloc<'a>> {
+fn finish_fixture(builder: FlowBuilder, context: &str) -> Flow {
     match builder.finish() {
         Ok(flow) => flow,
         Err(error) => panic!("{context}: {error:?}"),
@@ -2046,8 +1996,8 @@ fn finish_fixture<'a>(builder: FlowBuilder<Alloc<'a>>, context: &str) -> Flow<Al
 
 /// Builds Dave Plummer's nested-index UAF flow on `arr: [[Box<T>; 2]; 2]`:
 /// `let [row, _] = arr;` (`ConstantIndex(0)` move) followed by `&mut arr[i][j]` (`Index`, `Index` borrow).
-pub fn build_dave_plummer_nested_index_uaf<'a>(alloc: Alloc<'a>) -> Flow<Alloc<'a>> {
-    let mut b = FlowBuilder::new_in(4, 1, alloc);
+pub fn build_dave_plummer_nested_index_uaf() -> Flow {
+    let mut b = FlowBuilder::new(4, 1);
     let p_arr = b.local(1);
     let p_row0 = b.project(p_arr, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
     let p_arr_i = b.project(p_arr, Proj::Index);
@@ -2068,8 +2018,8 @@ pub fn build_dave_plummer_nested_index_uaf<'a>(alloc: Alloc<'a>) -> Flow<Alloc<'
 }
 
 /// Builds `Subslice(0..1)` move followed by `Index` borrow (`UseAfterMoveOrUninit`).
-pub fn build_subslice_move_then_index_borrow<'a>(alloc: Alloc<'a>) -> Flow<Alloc<'a>> {
-    let mut b = FlowBuilder::new_in(4, 1, alloc);
+pub fn build_subslice_move_then_index_borrow() -> Flow {
+    let mut b = FlowBuilder::new(4, 1);
     let p_arr = b.local(1);
     let p_sub = b.project(p_arr, Proj::Subslice { from: 0, to: 1, from_end: false });
     let p_idx = b.project(p_arr, Proj::Index);
@@ -2089,8 +2039,8 @@ pub fn build_subslice_move_then_index_borrow<'a>(alloc: Alloc<'a>) -> Flow<Alloc
 }
 
 /// Builds `ConstantIndex { offset: 1, from_end: true }` move followed by `Index` borrow.
-pub fn build_from_end_move_then_index_borrow<'a>(alloc: Alloc<'a>) -> Flow<Alloc<'a>> {
-    let mut b = FlowBuilder::new_in(4, 1, alloc);
+pub fn build_from_end_move_then_index_borrow() -> Flow {
+    let mut b = FlowBuilder::new(4, 1);
     let p_arr = b.local(1);
     let p_last =
         b.project(p_arr, Proj::ConstantIndex { offset: 1, min_length: 2, from_end: true });
@@ -2111,8 +2061,8 @@ pub fn build_from_end_move_then_index_borrow<'a>(alloc: Alloc<'a>) -> Flow<Alloc
 }
 
 /// Builds write to `arr[0]` while `&mut arr[0]` is live (`WriteWhileBorrowed`).
-pub fn build_write_while_mut_borrowed<'a>(alloc: Alloc<'a>) -> Flow<Alloc<'a>> {
-    let mut b = FlowBuilder::new_in(4, 1, alloc);
+pub fn build_write_while_mut_borrowed() -> Flow {
+    let mut b = FlowBuilder::new(4, 1);
     let p_arr = b.local(1);
     let p_0 = b.project(p_arr, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
     let o0 = b.origin(false);
@@ -2132,8 +2082,8 @@ pub fn build_write_while_mut_borrowed<'a>(alloc: Alloc<'a>) -> Flow<Alloc<'a>> {
 }
 
 /// Builds write to `arr[0]` while `&arr[i]` is live (`WriteWhileBorrowed`).
-pub fn build_write_while_index_borrowed<'a>(alloc: Alloc<'a>) -> Flow<Alloc<'a>> {
-    let mut b = FlowBuilder::new_in(4, 1, alloc);
+pub fn build_write_while_index_borrowed() -> Flow {
+    let mut b = FlowBuilder::new(4, 1);
     let p_arr = b.local(1);
     let p_0 = b.project(p_arr, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
     let p_i = b.project(p_arr, Proj::Index);
@@ -2154,8 +2104,8 @@ pub fn build_write_while_index_borrowed<'a>(alloc: Alloc<'a>) -> Flow<Alloc<'a>>
 }
 
 /// Builds simultaneous `&mut arr[0]` and `&arr[i]` with both kept live (`MutAliasing`).
-pub fn build_simultaneous_mut_and_index_borrow<'a>(alloc: Alloc<'a>) -> Flow<Alloc<'a>> {
-    let mut b = FlowBuilder::new_in(5, 1, alloc);
+pub fn build_simultaneous_mut_and_index_borrow() -> Flow {
+    let mut b = FlowBuilder::new(5, 1);
     let p_arr = b.local(1);
     let p_0 = b.project(p_arr, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
     let p_i = b.project(p_arr, Proj::Index);
@@ -2214,11 +2164,10 @@ impl SplitMix64 {
 // --------------------------------------------------------------------------- random flow generator
 
 /// Builds a rich pool of projections over `root` (1D array, 2D `2x2` array, or 4-field struct).
-fn build_projection_pool<'a>(
-    b: &mut FlowBuilder<Alloc<'a>>,
+fn build_projection_pool(
+    b: &mut FlowBuilder,
     root: Place,
     mode: u32,
-    alloc: Alloc<'a>,
 ) -> Vec<Place> {
     let mut pool = Vec::with_capacity(8);
     match mode {
@@ -2282,11 +2231,10 @@ fn build_projection_pool<'a>(
 /// Archetype 0: clean-by-construction multi-block flows (disjoint moves/borrows, NLL dead loans,
 /// properly sequenced two-phase borrows, branch reinitialization), occasionally perturbed to test
 /// boundary sensitivity.
-fn generate_structured_safe_or_boundary_flow<'a>(
+fn generate_structured_safe_or_boundary_flow(
     rng: &mut SplitMix64,
-    alloc: Alloc<'a>,
-) -> Flow<Alloc<'a>> {
-    let mut b = FlowBuilder::new_in(8, 2, alloc);
+) -> Flow {
+    let mut b = FlowBuilder::new(8, 2);
     let p_data = b.local(1);
     let p_disc = b.local(2);
     let r_a = b.local(3);
@@ -2464,11 +2412,10 @@ fn generate_structured_safe_or_boundary_flow<'a>(
 /// Archetype 1: adversarial pair-interaction multi-block flows pairing arbitrary projections
 /// from `{ConstantIndex(start/end), Subslice(start/end), Index, 2D Index, Field}` with
 /// move/borrow/write/drop/activate across a `Switch` diamond.
-fn generate_adversarial_pair_flow<'a>(
+fn generate_adversarial_pair_flow(
     rng: &mut SplitMix64,
-    alloc: Alloc<'a>,
-) -> Flow<Alloc<'a>> {
-    let mut b = FlowBuilder::new_in(8, 2, alloc);
+) -> Flow {
+    let mut b = FlowBuilder::new(8, 2);
     let p_data = b.local(1);
     let p_disc = b.local(2);
     let r_a = b.local(3);
@@ -2483,7 +2430,7 @@ fn generate_adversarial_pair_flow<'a>(
     b.mentions(4, o_b);
 
     let mode = rng.below(3);
-    let projections = build_projection_pool(&mut b, p_data, mode, alloc);
+    let projections = build_projection_pool(&mut b, p_data, mode);
     let pool = projections.as_slice();
     let pool_len = u32::try_from(pool.len()).unwrap_or(1);
     let pa = pool[usize::try_from(rng.below(pool_len)).unwrap_or(0)];
@@ -2621,11 +2568,10 @@ fn generate_adversarial_pair_flow<'a>(
 
 /// Archetype 2: general free-form multi-block randomized flow mixing all statement kinds
 /// (`Assign`, `Move`, `Copy`, `Borrow(Shared|Mut|TwoPhase)`, `Activate`, `Drop`, `Switch`).
-fn generate_freeform_multiblock_flow<'a>(
+fn generate_freeform_multiblock_flow(
     rng: &mut SplitMix64,
-    alloc: Alloc<'a>,
-) -> Flow<Alloc<'a>> {
-    let mut b = FlowBuilder::new_in(9, 2, alloc);
+) -> Flow {
+    let mut b = FlowBuilder::new(9, 2);
     let p_data = b.local(1);
     let p_disc = b.local(2);
     let refs = [b.local(3), b.local(4), b.local(5)];
@@ -2638,7 +2584,7 @@ fn generate_freeform_multiblock_flow<'a>(
     b.mentions(5, origins[2]);
 
     let mode = rng.below(3);
-    let projections = build_projection_pool(&mut b, p_data, mode, alloc);
+    let projections = build_projection_pool(&mut b, p_data, mode);
     let pool = projections.as_slice();
     let pool_len = u32::try_from(pool.len()).unwrap_or(1);
 
@@ -2650,7 +2596,6 @@ fn generate_freeform_multiblock_flow<'a>(
     // Entry block switches into two parallel work blocks that reconverge at `bb3`.
     b.start(bb0);
     let entry_steps = 1 + rng.below(2);
-    let release = move |v: Vec<Loan>| drop(v);
     let mut entry_tp_loans = Vec::new();
     let mut active_ref_mask = 0u8;
     for _ in 0..entry_steps {
@@ -2765,10 +2710,9 @@ fn generate_freeform_multiblock_flow<'a>(
 /// 2. `count` deterministically generated nasty multi-block flows combining `ConstantIndex`,
 ///    `Subslice`, `Index`, `Field`, `Move`, `Copy`, `Borrow(Shared|Mut|TwoPhase)`, `Activate`,
 ///    `Assign`, `Drop`, and `Switch`.
-pub fn run_soundness_hunter_suite<'a>(
+pub fn run_soundness_hunter_suite(
     seed: u64,
     count: u32,
-    alloc: Alloc<'a>,
 ) -> HunterSummary {
     let mut summary = HunterSummary {
         gallery_checked: 0,
@@ -2784,21 +2728,21 @@ pub fn run_soundness_hunter_suite<'a>(
 
     // 1. Explicit Hard Regression Gallery.
     let gallery = [
-        ("dave_plummer_nested_index_uaf", build_dave_plummer_nested_index_uaf(alloc)),
-        ("subslice_move_then_index_borrow", build_subslice_move_then_index_borrow(alloc)),
-        ("from_end_move_then_index_borrow", build_from_end_move_then_index_borrow(alloc)),
-        ("write_while_mut_borrowed", build_write_while_mut_borrowed(alloc)),
-        ("write_while_index_borrowed", build_write_while_index_borrowed(alloc)),
-        ("simultaneous_mut_and_index_borrow", build_simultaneous_mut_and_index_borrow(alloc)),
+        ("dave_plummer_nested_index_uaf", build_dave_plummer_nested_index_uaf()),
+        ("subslice_move_then_index_borrow", build_subslice_move_then_index_borrow()),
+        ("from_end_move_then_index_borrow", build_from_end_move_then_index_borrow()),
+        ("write_while_mut_borrowed", build_write_while_mut_borrowed()),
+        ("write_while_index_borrowed", build_write_while_index_borrowed()),
+        ("simultaneous_mut_and_index_borrow", build_simultaneous_mut_and_index_borrow()),
     ];
 
     for (name, flow) in gallery.iter() {
         summary.gallery_checked += 1;
-        let checker_accepted = match record::check(flow, alloc) {
+        let checker_accepted = match record::check(flow) {
             Ok(rec) => rec.proof.is_some(),
             Err(_) => false,
         };
-        let oracle_ub = explore_concrete_ub(flow, DEFAULT_MAX_STATES, alloc);
+        let oracle_ub = explore_concrete_ub(flow, DEFAULT_MAX_STATES);
         match oracle_ub {
             Some(trace) if checker_accepted => {
                 summary.soundness_holes = summary.soundness_holes.saturating_add(1);
@@ -2822,16 +2766,16 @@ pub fn run_soundness_hunter_suite<'a>(
     let mut rng = SplitMix64::new(seed);
     for idx in 0..count {
         let flow = match idx % 3 {
-            0 => generate_structured_safe_or_boundary_flow(&mut rng, alloc),
-            1 => generate_adversarial_pair_flow(&mut rng, alloc),
-            _ => generate_freeform_multiblock_flow(&mut rng, alloc),
+            0 => generate_structured_safe_or_boundary_flow(&mut rng),
+            1 => generate_adversarial_pair_flow(&mut rng),
+            _ => generate_freeform_multiblock_flow(&mut rng),
         };
         summary.random_checked += 1;
-        let checker_accepted = match record::check(&flow, alloc) {
+        let checker_accepted = match record::check(&flow) {
             Ok(rec) => rec.proof.is_some(),
             Err(_) => false,
         };
-        let oracle_ub = explore_concrete_ub(&flow, DEFAULT_MAX_STATES, alloc);
+        let oracle_ub = explore_concrete_ub(&flow, DEFAULT_MAX_STATES);
         match (checker_accepted, oracle_ub) {
             (true, Some(trace)) => {
                 summary.soundness_holes = summary.soundness_holes.saturating_add(1);
@@ -2880,45 +2824,42 @@ mod tests {
     fn bfs_distinguishes_cell_positions_and_checks_collisions() {
         use super::{
             BTreeMap, ConflictCause, MAX_TRACKED_LOANS, MachineState, OracleCtx, TraceStep,
-            Vec, enqueue_unique, guard,
+            Vec, enqueue_unique,
         };
 
-        let flow = build_dave_plummer_nested_index_uaf(crate::test_alloc());
+        let flow = build_dave_plummer_nested_index_uaf();
         let mut a = MachineState::initial(&flow, &OracleCtx::new(&flow).layouts);
         let mut b = a;
         a.shared_loans[1][0] = 1;
         b.shared_loans[1][1] = 1;
         assert_ne!(a.fingerprint(), b.fingerprint());
-        let counting = blaze_own::testing::Counting::new(crate::test_alloc());
-        let erased = blaze_own::Erased::new(&counting);
-        { let alloc = erased.handle();
-            let mut nodes = Vec::new();
+        { let mut nodes = Vec::new();
             let mut hashes = BTreeMap::new();
             let causes = [ConflictCause::NONE; MAX_TRACKED_LOANS];
             let step = TraceStep { stmt: flow.entry(), index_choice: None, branch_target: None };
-            enqueue_unique(&mut nodes, &mut hashes, 4, &a, &causes, 0, step, alloc);
+            enqueue_unique(&mut nodes, &mut hashes, 4, &a, &causes, 0, step);
             // Force both states into the same chain, then probe its head and tail.
             hashes.insert(b.fingerprint(), 0);
-            enqueue_unique(&mut nodes, &mut hashes, 4, &b, &causes, 0, step, alloc);
+            enqueue_unique(&mut nodes, &mut hashes, 4, &b, &causes, 0, step);
             hashes.insert(a.fingerprint(), 1);
             for state in [&a, &b] {
-                enqueue_unique(&mut nodes, &mut hashes, 4, state, &causes, 0, step, alloc);
+                enqueue_unique(&mut nodes, &mut hashes, 4, state, &causes, 0, step);
             }
             assert_eq!(nodes.len(), 2);
             assert_eq!(nodes[0].state, a);
             assert_eq!(nodes[1].state, b);
         }
-        counting.assert_empty();
+
     }
 
     #[test]
     fn oracle_catches_dave_plummer_uaf_and_verifies_blaze_flow_rejects_it() {
-        let alloc = crate::test_alloc();
+
 
         // 1. Dave Plummer's nested-index UAF: ConstantIndex(0) move + Index/Index borrow -> cell 0.
-        let dave = build_dave_plummer_nested_index_uaf(alloc);
+        let dave = build_dave_plummer_nested_index_uaf();
         let trace = crate::must_some(
-            explore_concrete_ub(&dave, DEFAULT_MAX_STATES, alloc),
+            explore_concrete_ub(&dave, DEFAULT_MAX_STATES),
             "concrete oracle must detect Dave Plummer nested-index UAF",
         );
         assert_eq!(
@@ -2927,82 +2868,82 @@ mod tests {
             "expected concrete UseAfterMoveOrUninit at cell 0, got {}",
             trace,
         );
-        let rec = crate::must_ok(record::check(&dave, alloc), "record::check should complete");
+        let rec = crate::must_ok(record::check(&dave), "record::check should complete");
         assert!(
             rec.proof.is_none() && !rec.moves.is_empty(),
             "blaze_flow::record::check must reject Dave Plummer nested-index UAF",
         );
-        assert!(check_flow_soundness_against_oracle(&dave, alloc).is_sound());
+        assert!(check_flow_soundness_against_oracle(&dave).is_sound());
 
         // 2. Subslice(0..1) move + Index borrow -> UseAfterMoveOrUninit at cell 0.
-        let sub = build_subslice_move_then_index_borrow(alloc);
+        let sub = build_subslice_move_then_index_borrow();
         let sub_ub = crate::must_some(
-            explore_concrete_ub(&sub, DEFAULT_MAX_STATES, alloc),
+            explore_concrete_ub(&sub, DEFAULT_MAX_STATES),
             "oracle must catch Subslice(0..1) + Index UAF",
         );
         assert!(matches!(
             sub_ub.kind,
             UbKind::UseAfterMoveOrUninit { local: Local(1), cell: 0, .. }
         ));
-        assert!(crate::must_ok(record::check(&sub, alloc), "check").proof.is_none());
-        assert!(check_flow_soundness_against_oracle(&sub, alloc).is_sound());
+        assert!(crate::must_ok(record::check(&sub), "check").proof.is_none());
+        assert!(check_flow_soundness_against_oracle(&sub).is_sound());
 
         // 3. ConstantIndex(from_end: true) move + Index borrow -> UseAfterMoveOrUninit.
-        let from_end = build_from_end_move_then_index_borrow(alloc);
+        let from_end = build_from_end_move_then_index_borrow();
         let fe_ub = crate::must_some(
-            explore_concrete_ub(&from_end, DEFAULT_MAX_STATES, alloc),
+            explore_concrete_ub(&from_end, DEFAULT_MAX_STATES),
             "oracle must catch from_end + Index UAF",
         );
         assert!(matches!(
             fe_ub.kind,
             UbKind::UseAfterMoveOrUninit { local: Local(1), .. }
         ));
-        assert!(crate::must_ok(record::check(&from_end, alloc), "check").proof.is_none());
-        assert!(check_flow_soundness_against_oracle(&from_end, alloc).is_sound());
+        assert!(crate::must_ok(record::check(&from_end), "check").proof.is_none());
+        assert!(check_flow_soundness_against_oracle(&from_end).is_sound());
 
         // 4. Write to arr[0] while &mut arr[0] or &arr[i] is live -> WriteWhileBorrowed.
-        let w_mut = build_write_while_mut_borrowed(alloc);
+        let w_mut = build_write_while_mut_borrowed();
         let wm_ub = crate::must_some(
-            explore_concrete_ub(&w_mut, DEFAULT_MAX_STATES, alloc),
+            explore_concrete_ub(&w_mut, DEFAULT_MAX_STATES),
             "oracle must catch write while &mut arr[0] live",
         );
         assert!(matches!(
             wm_ub.kind,
             UbKind::WriteWhileBorrowed { local: Local(1), cell: 0, .. }
         ));
-        assert!(crate::must_ok(record::check(&w_mut, alloc), "check").proof.is_none());
+        assert!(crate::must_ok(record::check(&w_mut), "check").proof.is_none());
 
-        let w_idx = build_write_while_index_borrowed(alloc);
+        let w_idx = build_write_while_index_borrowed();
         let wi_ub = crate::must_some(
-            explore_concrete_ub(&w_idx, DEFAULT_MAX_STATES, alloc),
+            explore_concrete_ub(&w_idx, DEFAULT_MAX_STATES),
             "oracle must catch write while &arr[i] live",
         );
         assert!(matches!(
             wi_ub.kind,
             UbKind::WriteWhileBorrowed { local: Local(1), cell: 0, .. }
         ));
-        assert!(crate::must_ok(record::check(&w_idx, alloc), "check").proof.is_none());
+        assert!(crate::must_ok(record::check(&w_idx), "check").proof.is_none());
 
         // 5. Simultaneous &mut arr[0] and &arr[i] -> MutAliasing.
-        let alias = build_simultaneous_mut_and_index_borrow(alloc);
+        let alias = build_simultaneous_mut_and_index_borrow();
         let al_ub = crate::must_some(
-            explore_concrete_ub(&alias, DEFAULT_MAX_STATES, alloc),
+            explore_concrete_ub(&alias, DEFAULT_MAX_STATES),
             "oracle must catch simultaneous &mut arr[0] and &arr[i]",
         );
         assert!(matches!(
             al_ub.kind,
             UbKind::MutAliasing { local: Local(1), cell: 0, .. }
         ));
-        assert!(crate::must_ok(record::check(&alias, alloc), "check").proof.is_none());
-        assert!(check_flow_soundness_against_oracle(&alias, alloc).is_sound());
+        assert!(crate::must_ok(record::check(&alias), "check").proof.is_none());
+        assert!(check_flow_soundness_against_oracle(&alias).is_sound());
     }
 
     #[test]
     fn soundness_hunter_250_random_flows_zero_soundness_holes() {
-        let alloc = crate::test_alloc();
+
 
         let summary = {
-            run_soundness_hunter_suite(0x50u64.wrapping_mul(0x9e37_79b9_7f4a_7c15), 250, alloc)
+            run_soundness_hunter_suite(0x50u64.wrapping_mul(0x9e37_79b9_7f4a_7c15), 250)
         };
         assert_eq!(
             summary.gallery_ub_caught_by_both, summary.gallery_checked,
@@ -3035,10 +2976,10 @@ mod tests {
     fn planted_bug_control_detects_soundness_hole() {
         // Control test (rule 43): plant `Plant::OperandsAtEntry` so `(move _1, move _1)` slips past
         // the planted checker, and verify the concrete oracle flags `DoubleMove` as a soundness hole.
-        let alloc = crate::test_alloc();
+
         let span = Span { lo: 0, hi: 0 };
 
-        let mut b = FlowBuilder::new_in(3, 1, alloc);
+        let mut b = FlowBuilder::new(3, 1);
         let p_arg = b.local(1);
         let p_tmp = b.local(2);
         let p_ret = b.local(0);
@@ -3050,14 +2991,14 @@ mod tests {
         let flow = crate::must_ok(b.finish(), "valid double-move aggregate flow");
 
         // Real unplanted checker rejects it cleanly.
-        assert!(check_flow_soundness_against_oracle(&flow, alloc).is_sound());
+        assert!(check_flow_soundness_against_oracle(&flow).is_sound());
 
         // Planted buggy checker accepts `(move _1, move _1)`, while our concrete oracle catches
         // `UbKind::DoubleMove` — proving the soundness check detects real checker bugs.
-        let planted = crate::must_ok(record::check_planted(&flow, Plant::OperandsAtEntry, alloc), "planted");
+        let planted = crate::must_ok(record::check_planted(&flow, Plant::OperandsAtEntry), "planted");
         assert!(planted.proof.is_some(), "planted bug should wrongly accept double-move");
         let trace = crate::must_some(
-            explore_concrete_ub(&flow, DEFAULT_MAX_STATES, alloc),
+            explore_concrete_ub(&flow, DEFAULT_MAX_STATES),
             "oracle must detect DoubleMove in aggregate operands",
         );
         assert!(matches!(

@@ -106,8 +106,8 @@ fn cfg(n: u64, boot: u64, durable: bool, root: &Frame) -> PlainConfig<&Frame> {
         nonce: 100 + n,
         durable,
         machine,
-        writes: writes().to_vec_in(root),
-        reads: reads().to_vec_in(root),
+        writes: writes().to_vec(),
+        reads: reads().to_vec(),
         liveness: super::Liveness::Everything,
         lock_step: crate::plain::LockStep::Backoff,
     }
@@ -288,7 +288,7 @@ impl<'f> Actor<'f> {
     fn injecting(cfg: PlainConfig<&'f Frame>, root: &'f Frame, plant: Plant, inject: Option<Place>) -> Actor<'f> {
         let tags = cfg.tags;
         let mut store = Plain::planted(cfg, root, plant);
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         store.open_whole(&mut effects);
         Actor { tags, store, effects, inject, armed: false, fired: false, kinds: BTreeMap::new(), meter: Meter::default() }
     }
@@ -338,7 +338,7 @@ fn run_traced(sim: &mut Sim, actors: &mut [Actor<'_>], budget: &mut Option<u32>,
         assert_eq!(actor.tags % TAGS, 0);
         assert!(owners.insert(actor.tags / TAGS, i).is_none());
     }
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut done: Vec<Completion> = Vec::new();
     for _ in 0..1_000_000 {
         for (i, actor) in actors.iter_mut().enumerate() {
             if let Some(trace) = trace {
@@ -397,7 +397,7 @@ fn settle(sim: &mut Sim, actors: &mut [Actor<'_>]) {
 /// One effect of the test's own, run to its completion.
 fn ask(sim: &mut Sim, effect: Effect) -> Done {
     let mut effects = vec![effect];
-    let mut done = Vec::new_in(Global);
+    let mut done = Vec::new();
     for _ in 0..10_000 {
         sim.submit(&mut effects);
         if sim.in_flight() == 0 {
@@ -1442,7 +1442,7 @@ fn the_oracle_catches_a_flip_before_the_sync() {
         let effects = &mut w[0].effects;
         must_ok(w[0].store.commit(&[],sim.wall_ns(), effects), "commit records");
         let mut told = false;
-        let mut done = Vec::new_in(Global);
+        let mut done = Vec::new();
         'run: for _ in 0..100_000 {
             sim.submit(&mut w[0].effects);
             assert!(sim.in_flight() > 0, "the commit settled without being told");
@@ -1581,7 +1581,7 @@ fn delta_chain_rolls_over_in_the_same_log_and_reopens_all_tables() {
         }
         if step >= format::DELTA_CHAIN_MAX {
             let mut cold = Actor::new(cfg(2, 1, false, &root), &root, Plant::None);
-            cold.meter.manifest_reads = Some(Vec::new_in(Global));
+            cold.meter.manifest_reads = Some(Vec::new());
             settle(&mut sim, core::slice::from_mut(&mut cold));
             assert_eq!(cold.store.broken(), None);
             assert_eq!(cold.store.report().whole, Some(generation));
@@ -1718,7 +1718,7 @@ fn concurrent_root_commits_rebase_by_reading_only_the_winning_delta() {
     let [left, right] = &mut writers;
     let edits = [(left, "left", 1), (right, "right", 2)].map(|(writer, name, n)| {
         assert_eq!(writer.store.generation(), 1);
-        writer.meter.manifest_reads = Some(Vec::new_in(Global));
+        writer.meter.manifest_reads = Some(Vec::new());
         let expected = must_ok(writer.store.root(name, &[key(n)]), "set root");
         must_ok(writer.store.commit(&[], sim.wall_ns(), &mut writer.effects), "commit records");
         (name, expected)
@@ -1902,7 +1902,7 @@ fn rot_segment(sim: &mut Sim, segment: u64) {
 /// Runs `actor` alone until it asks the flip lock and nothing of its own is in flight; the ask
 /// is kept, not submitted, so another process can commit before this one's flip.
 fn run_until_it_asks_the_lock(sim: &mut Sim, actor: &mut Actor<'_>) {
-    let mut done = Vec::new_in(Global);
+    let mut done = Vec::new();
     let mut asks = false;
     for _ in 0..100_000 {
         // Once parked the batch stays in place as the last completions arrive.
@@ -2299,7 +2299,7 @@ fn a_previous_layout_is_refused_by_name() {
 
     // A segment of format 1: the bytes of a whole segment of this format with only its format
     // word changed (its digest then fails too; the format is named first).
-    let mut bytes = Vec::new_in(Global);
+    let mut bytes = Vec::new();
     must_ok(seal_segment(Namespace::LOCAL, &[(RecordRef { tag: TAG, key: key(1).0 }, &value(1)[..])], &mut bytes), "seal segment");
     bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
     assert_eq!(check_segment(&bytes), Err(StoreError::Format { what: "a plain store's segment", found: 1, wanted: SEGMENT_FORMAT }));
@@ -2363,7 +2363,7 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
         let mut records = cap::Vec::new();
         let rows = given.iter().zip(&payloads).map(|(it, bytes)| (RecordRef { tag: Tag(it.1), key: key(it.0).0 }, &bytes[..]));
         records.extend(rows);
-        let mut out = Vec::new_in(Global);
+        let mut out = Vec::new();
         let sealed = must_ok(seal_segment(namespace, &records, &mut out), "seal segment");
         let checked = check_segment(&out).unwrap_or_else(|why| panic!("{count} records: {why}"));
         assert_eq!(checked, sealed, "check_segment describes what seal_segment says it wrote");
@@ -2384,7 +2384,7 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
         if count == 0 {
             assert_eq!(out.len(), HEADER + FOOTER, "zero records: a header and a footer");
         }
-        let mut again = Vec::new_in(Global);
+        let mut again = Vec::new();
         must_ok(seal_segment(namespace, &records, &mut again), "seal segment");
         assert_eq!(again, out, "the same records sealed twice wrote different bytes");
     }
@@ -2856,7 +2856,7 @@ fn tiered_actor_in<'f>(tiers: Tiers, n: u64, boot: u64, durable: bool, plant: Pl
     }
     let tags = config.tags;
     let mut store = Plain::tiered(config, root, plant, tiers, TEST_MERGE_BUFFER, TEST_INDEX_CHUNK);
-    let mut effects = Vec::new_in(Global);
+    let mut effects = Vec::new();
     store.open_whole(&mut effects);
     Actor { tags, store, effects, inject: None, armed: false, fired: false, kinds: BTreeMap::new(), meter: Meter::default() }
 }
@@ -3546,7 +3546,7 @@ fn merge_cut_as_told(seed: u64, plant: Plant) -> Result<(), String> {
     }
     a.store.commit(&[], sim.wall_ns(), &mut a.effects).map_err(|it| it.to_string())?;
     let mut told = false;
-    let mut done = Vec::new_in(Global);
+    let mut done = Vec::new();
     'run: for _ in 0..100_000 {
         sim.submit(&mut a.effects);
         assert!(sim.in_flight() > 0, "the commit settled without being told");
@@ -3745,7 +3745,7 @@ fn scratch(name: &str) -> std::path::PathBuf {
 /// A store over the simulation, through the driver, reading `reads`.
 fn driven<'f>(n: u64, reads: &[Namespace], root: &'f Frame) -> Driven<Sim, &'f Frame> {
     let mut c = cfg(n, 1, false, root);
-    c.reads = reads.to_vec_in(root);
+    c.reads = reads.to_vec();
     must_ok(Driven::with(Sim::new(n, Faults::default()), Path::new("/sim"), c, root), "open store")
 }
 
@@ -3775,7 +3775,7 @@ fn published(source: &LocalDir, builder: &Builder, root: &Frame) -> (Vec<u8>, Co
     let bytes = must_some(bytes, "segment mapped").to_vec();
     let values: Vec<Vec<u8>> = (0..8).map(value).collect();
     let records: Vec<(RecordRef, &[u8])> = (0..8).map(|n| (RecordRef { tag: TAG, key: key(n).0 }, &values[(n as usize)][..])).collect();
-    let mut sealed = Vec::new_in(Global);
+    let mut sealed = Vec::new();
     must_ok(seal_segment(Namespace::PUBLIC, &records, &mut sealed), "seal segment");
     assert_eq!(sealed, bytes, "seal_segment and the commit wrote different bytes for the same records");
     must_ok(source.put(&bytes, &builder.statement(Namespace::PUBLIC, &bytes)), "put record");
@@ -5063,7 +5063,7 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     }
     // Verify byte-for-byte equality with `seal_segment`!
     let refs = root.alloc_slice_from_iter(expected.iter().map(|(k, v)| (RecordRef { key: k.0, tag: TAG }, *v)));
-    let mut sealed_bytes = Vec::new_in(&root);
+    let mut sealed_bytes = Vec::new();
     let _described = seal_segment(Namespace::LOCAL, refs, &mut sealed_bytes).map_err(|why| super::oracle_text("seal_segment", why))?;
     let seg_id = committed.segments.first().copied().ok_or("no segment committed")?;
     let seg_path = format!("plain/seg-{seg_id:016x}");

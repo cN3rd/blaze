@@ -345,7 +345,7 @@ impl Disk {
         }
         // Each entry directly in `dir`, once: a file's or a directory's own name, or the first
         // part of a deeper one (a directory).
-        let mut firsts: Vec<&str, Global> = Vec::new_in(Global);
+        let mut firsts: Vec<&str, Global> = Vec::new();
         let under = tree.files.keys().chain(tree.dirs.iter());
         for it in under.filter(|it| Some(*it) != dir.name() && dir.holds(it)) {
             let rest = it.as_str().get(dir.start()..).ok_or_else(|| crate::IoError(format!("{dir}: invalid path {it}")))?;

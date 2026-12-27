@@ -1627,7 +1627,7 @@ pub struct Batch {
 
 impl Batch {
     pub fn new(namespace: Namespace) -> Batch {
-        Batch { namespace, temperature: None, bytes: Vec::new_in(Global), entries: Vec::new_in(Global) }
+        Batch { namespace, temperature: None, bytes: Vec::new(), entries: Vec::new() }
     }
 
     /// Assigns this batch's records to a lifetime stream.
@@ -1999,7 +1999,7 @@ mod retire_publish_tests {
         effects: &mut EffectList,
         pause: impl Fn(&Effect) -> bool,
     ) {
-        let mut done: Vec<Completion> = Vec::new_in(Global);
+        let mut done: Vec<Completion> = Vec::new();
         for _ in 0..10_000 {
             assert!(store.broken().is_none(), "{:?}", store.broken());
             if sim.in_flight() == 0 && (effects.iter().any(&pause) || (store.ready() && effects.is_empty())) {
@@ -2020,7 +2020,7 @@ mod retire_publish_tests {
         let mut config = cfg(n, boot, root);
         config.durable = true;
         let mut store = Plain::new(config, root);
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         store.open_whole(&mut effects);
         drive(sim, &mut store, &mut effects, |_| false);
         store.handed();
@@ -2066,7 +2066,7 @@ mod retire_publish_tests {
         let root = test_root();
         let mut sim = Sim::new(912, Faults::default());
         let mut store = open(&mut sim, 1, 1, &root);
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         let key = must_ok(store.root_through("union", &[], super::ROOT_LIFE_NS), "initial root");
         must_ok(store.commit(&[], sim.wall_ns(), &mut effects), "publish");
         drive(&mut sim, &mut store, &mut effects, |_| false);
@@ -2096,11 +2096,11 @@ mod retire_publish_tests {
                 (RecordRef { key: ContentId([1; 32]), tag: Tag(1) }, b"first"),
                 (RecordRef { key: ContentId([2; 32]), tag: Tag(1) }, b"second"),
             ];
-            let mut bytes = Vec::new_in(Global);
+            let mut bytes = Vec::new();
             let desc = must_ok(format::seal_segment(Namespace::LOCAL, &records, &mut bytes), "seal orphan");
             let id = format::segment_id(&desc.digest);
             let mut gc = open(&mut sim, 1, 1, &root);
-            let mut retire = Vec::new_in(Global);
+            let mut retire = Vec::new();
             if compact {
                 // Two real inputs whose lossless merge has the orphan's digest.
                 gc.release_lease();
@@ -2113,7 +2113,7 @@ mod retire_publish_tests {
             }
             let mut writer = open(&mut sim, 2, 1, &root);
             let canonical = gc.segment_file(id);
-            let mut publish = Vec::new_in(Global);
+            let mut publish = Vec::new();
             if compact {
                 // Pause after the last write. GC lists the private copy, retires
                 // the canonical orphan and unlinks it after a full grace period.
@@ -2355,7 +2355,7 @@ fn resolve_record<'b>(src: RecordFrom, sealed: &'b [Held], batches: &[&'b Batch]
 
 /// Allocates a buffer for a `blaze_core::Effect::WriteAt` payload (`Global`).
 fn effect_bytes(capacity: usize) -> Vec<u8> {
-    Vec::with_capacity_in(capacity, Global)
+    Vec::with_capacity(capacity)
 }
 
 /// One segment laid out and not yet written: the payloads at their offsets, from [`HEADER`]
@@ -16457,7 +16457,7 @@ fn replay_chain(bytes: &[u8], mut slot: Slot, chain: Chain, most: u64) -> Result
     if !(1..=DELTA_CHAIN_MAX).contains(&chain.chain_len) {
         return Err(StoreError::Manifest { generation: slot.generation, what: "invalid manifest chain length", at: slot.manifest_at });
     }
-    let mut pending = Vec::with_capacity_in(usize::from(chain.chain_len), Global);
+    let mut pending = Vec::with_capacity(usize::from(chain.chain_len));
     for depth in (1..=chain.chain_len).rev() {
         let delta = ManifestDelta::decode(record(slot)?, slot, most)?;
         if delta.chain.checkpoint != chain.checkpoint || delta.chain.chain_len != depth {

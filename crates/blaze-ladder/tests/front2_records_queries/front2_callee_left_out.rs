@@ -120,7 +120,7 @@ fn survey_rows() -> (String, Vec<(String, String)>) {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
     let left: Vec<(String, String)> = left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     println!("LEFT OUT: {left:?}");
@@ -128,7 +128,7 @@ fn survey_rows() -> (String, Vec<(String, String)>) {
     let of_m: Vec<&(String, String)> = left.iter().filter(|(f, _)| is_fn(f, "m")).collect();
     assert_eq!(of_m.len(), 1, "front2 leaves out the provided `m` (its body is a `bool` where an `i32` is declared): {left:?}");
     let cause = of_m[0].1.clone();
-    let mut refused = Vec::new_in(Global);
+    let mut refused = Vec::new();
     let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
     let rows: Vec<(String, String)> = refused.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     let shown: Vec<String> = rows.iter().map(|(f, class)| format!("{f}: {class}")).collect();

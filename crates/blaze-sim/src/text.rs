@@ -1,6 +1,5 @@
 //! Text form of recorded choices for existing saved-tape tests.
 
-use core::alloc::Allocator;
 use core::fmt;
 use crate::Tape;
 
@@ -57,12 +56,6 @@ pub fn parse(text: &str) -> Result<Vec<u64>, TextError> {
         out.resize(out.len() + count, value);
         offset += token.len() + 1;
     }
-    Ok(out)
-}
-pub fn parse_in<A: Allocator>(text: &str, alloc: A) -> Result<std::vec::Vec<u64, A>, TextError> {
-    let values = parse(text)?;
-    let mut out = std::vec::Vec::new_in(alloc);
-    out.extend_from_slice(&values);
     Ok(out)
 }
 

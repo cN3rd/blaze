@@ -232,7 +232,7 @@ fn done_or_failed(told: &Told) -> bool {
 
 /// The first `count` of `bytes`: all of them when it has fewer.
 fn prefix(bytes: &[u8], count: usize) -> Vec<u8> {
-    let mut out = Vec::new_in(Global);
+    let mut out = Vec::new();
     let mut i = 0;
     while i < count {
         let Some(byte) = bytes.get(i) else { break };
@@ -259,13 +259,13 @@ fn copy_change(change: &Change) -> Change {
 
 /// A copy of `file`.
 fn copy_file(file: &File) -> File {
-    let mut changes = Vec::new_in(Global);
+    let mut changes = Vec::new();
     let mut i = 0;
     while let Some(made) = file.changes.get(i) {
         changes.push(Made { change: copy_change(&made.change), epoch: made.epoch });
         i += 1;
     }
-    let mut barriers = Vec::new_in(Global);
+    let mut barriers = Vec::new();
     i = 0;
     while let Some(barrier) = file.barriers.get(i) {
         barriers.push(Barrier { covers: barrier.covers, epoch: barrier.epoch });
@@ -293,13 +293,13 @@ fn copy_named(named: &Named) -> Named {
 
 /// A copy of `disk`.
 fn copy_disk(disk: &Disk) -> Disk {
-    let mut files = Vec::new_in(Global);
+    let mut files = Vec::new();
     let mut i = 0;
     while let Some(file) = disk.files.get(i) {
         files.push(copy_file(file));
         i += 1;
     }
-    let mut names = Vec::new_in(Global);
+    let mut names = Vec::new();
     i = 0;
     while let Some(named) = disk.names.get(i) {
         names.push(copy_named(named));
@@ -311,7 +311,7 @@ fn copy_disk(disk: &Disk) -> Disk {
 impl World {
     /// A world with no file and nothing asked.
     pub(crate) fn new() -> World {
-        World { disk: Disk::new(), asked: Vec::new_in(Global) }
+        World { disk: Disk::new(), asked: Vec::new() }
     }
 
     /// Where the effect `tag` is in [`World::asked`]; none when it is not in flight.
@@ -401,7 +401,7 @@ impl World {
         // For each still in flight, what its name would have not synced after this answer
         // were nothing made durable: what it had, and what the answer added to it. A name
         // whose file the answer put there or took away is owed nothing from now on.
-        let mut kept: Vec<usize> = Vec::new_in(Global);
+        let mut kept: Vec<usize> = Vec::new();
         let mut i = 0;
         while let Some(pending) = self.asked.get_mut(i) {
             match synced_name(&pending.ask) {
@@ -555,7 +555,7 @@ impl World {
                 // `Disk::land` with only this sector landed: the one change it writes is the
                 // sector's, at its offset, the last one shorter where the bytes end in it. A
                 // file not there lands nothing.
-                let mut mask: Vec<bool> = Vec::new_in(Global);
+                let mut mask: Vec<bool> = Vec::new();
                 let mut sector = 0;
                 while sector < sectors(bytes.len()) {
                     mask.push(sector == landing.sector);
@@ -662,7 +662,7 @@ fn synced_append(
     if !disk.wf() || !disk.small() {
         return None;
     }
-    let mut world = World { disk, asked: Vec::new_in(Global) };
+    let mut world = World { disk, asked: Vec::new() };
     if !world.ask(0, Ask::Append { file, bytes }) || !world.tell(0, &Told::Done) {
         return None;
     }
@@ -766,7 +766,7 @@ mod tests {
     /// What is asked and answered while the sync is in flight, drawn: appends that end done
     /// or part way, and syncs told a count near what the file has not synced.
     fn between(tape: &Tape) -> Vec<Between> {
-        let mut between = Vec::new_in(Global);
+        let mut between = Vec::new();
         for _ in 0..tape.below(5, "effects between") {
             between.push(match tape.coin("another sync") {
                 true => Between::Sync { covers: tape.index(6, "the other sync covers") },
@@ -806,7 +806,7 @@ mod tests {
             // the count is drawn wide and the world refuses what it does not allow.
             let covers = tape.index(12, "the sync covers");
             // The cut is drawn for the disk as it stands at the crash: run to there first.
-            let mut world = World { disk: copy_disk(&disk), asked: Vec::new_in(Global) };
+            let mut world = World { disk: copy_disk(&disk), asked: Vec::new() };
             let reached = world.ask(0, Ask::Append { file, bytes: bytes.clone() })
                 && world.tell(0, &Told::Done)
                 && world.ask(1, Ask::Sync { file })
@@ -824,7 +824,7 @@ mod tests {
                 })
                 && world.tell(1, &Told::Covered(covers));
             let cut = disks::cut(tape, &world.disk);
-            let landings: Vec<Landing> = Vec::new_in(Global);
+            let landings: Vec<Landing> = Vec::new();
             let ran = synced_append(copy_disk(&disk), file, bytes.clone(), &between, Some(covers), &landings, &cut);
             match ran {
                 None => tape.reached("a run the world refuses"),
@@ -860,15 +860,15 @@ mod tests {
     #[test]
     fn the_oracle_catches_an_append_lost_before_its_sync_was_told() {
         let run = |covers| {
-            let mut bytes = Vec::new_in(Global);
+            let mut bytes = Vec::new();
             bytes.extend_from_slice(b"abc");
-            let mut cut = Crash { kept: Vec::new_in(Global), undone: Vec::new_in(Global) };
+            let mut cut = Crash { kept: Vec::new(), undone: Vec::new() };
             cut.kept.push(Kept { whole: 0, torn: Torn::Nothing });
-            let landings: Vec<Landing> = Vec::new_in(Global);
+            let landings: Vec<Landing> = Vec::new();
             // The file is there with its name synced: a file the append made would be a
             // change of a name a crash may undo, which the theorem leaves out.
             let mut disk = Disk::new();
-            disk.write(7, Vec::new_in(Global));
+            disk.write(7, Vec::new());
             synced_append(disk, 7, bytes, &[], covers, &landings, &cut)
         };
         // Not told: the crash keeps nothing of the append, and the file is empty.

@@ -435,7 +435,7 @@ impl<'a> StageBProgram {
                         };
                         // Later references use indices, so only the first takes the name.
                         let Some((key, bytes)) = declared.get_mut(decl) else { return Ok(None) };
-                        let name = core::mem::replace(bytes, std::vec::Vec::new_in(shared));
+                        let name = core::mem::replace(bytes, std::vec::Vec::new());
                         work.push((*key, name));
                         indices.insert(symbol.0, index);
                         index
@@ -950,13 +950,13 @@ mod tests {
         BuiltLir {
             func: b.finish_verified().unwrap_or_else(|err| panic!("verified function: {err:?}")).into_func(),
             funcs,
-            statics: Vec::new_in(shared),
-            c_statics: Vec::new_in(shared),
-            vtables: Vec::new_in(shared),
-            vtable_data: Vec::new_in(shared),
-            tls: Vec::new_in(shared),
-            traps: Vec::new_in(shared),
-            c_text: Vec::new_in(shared),
+            statics: Vec::new(),
+            c_statics: Vec::new(),
+            vtables: Vec::new(),
+            vtable_data: Vec::new(),
+            tls: Vec::new(),
+            traps: Vec::new(),
+            c_text: Vec::new(),
         }
     }
 
@@ -989,7 +989,7 @@ mod tests {
                 }
                 let _ = b.extract(v, 0);
                 b.ret(&[]);
-                Ok(Some((verified_body(b, Vec::new_in(shared), shared), Vec::new_in(shared))))
+                Ok(Some((verified_body(b, Vec::new(), shared), Vec::new())))
             })?;
             assert!(program.is_none(), "{ty:?}");
             assert!(!facts.stage_b_air_complete, "{ty:?}");
@@ -1012,8 +1012,8 @@ mod tests {
         let Some(program) = StageBProgram::collect::<FastRunError>(root, &mut facts, shared, alloc, |item, name| {
             visited += 1;
             let mut b: Builder<Shared> = Builder::new_in(64, shared);
-            let mut funcs = Vec::new_in(shared);
-            let mut declared = Vec::new_in(shared);
+            let mut funcs = Vec::new();
+            let mut declared = Vec::new();
             let helper = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             let entry = b.create_block(BlockKind::Normal);
             if item == ItemKey(1) {
@@ -1028,7 +1028,7 @@ mod tests {
                 b.assume(equal);
                 b.ret(&[]);
                 funcs.push(BuiltCallee::Symbol(fn_symbol_of_name(b"answer")));
-                let mut bytes = Vec::new_in(shared);
+                let mut bytes = Vec::new();
                 bytes.extend_from_slice(b"answer");
                 declared.push((ItemKey(2), bytes));
             } else {

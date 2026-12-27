@@ -2838,8 +2838,8 @@ impl Buckets {
 
     /// Every trait question answered so far, with its answer, in a stable order (for a work
     /// list naming what selection was asked and what it found).
-    pub fn answered(&self) -> Vec<(ItemKey, Shape, &[ItemKey]), blaze_own::Alloc<'static>> {
-        let mut out = Vec::new_in(self.alloc);
+    pub fn answered(&self) -> Vec<(ItemKey, Shape, &[ItemKey])> {
+        let mut out = Vec::new();
         // One row per question and sight ([`Seen`]): two rows of one question differ in their
         // impls, which order them too (equal rows print the same, in whichever order).
         out.extend(self.answers.iter().map(|(&(t, s, _), v)| (t, s, v.items.as_slice())));

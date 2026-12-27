@@ -211,7 +211,6 @@ impl Watch {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::String;
 
     use super::{LABEL, Label};
 
@@ -219,15 +218,15 @@ mod tests {
     fn label_keeps_only_the_utf8_prefix_that_fits() -> Result<(), core::str::Utf8Error> {
         let alloc = blaze_own::testing::heap().alloc();
         let prefix = core::str::from_utf8(&[b'x'; LABEL - 1])?;
-        let mut text = String::from_str_in(prefix, alloc);
+        let mut text = String::from(prefix);
         text.push_str("é!");
         assert_eq!(Label::of(&text).as_str(), prefix);
 
         // The opening debug quote consumes one byte. The closing quote must not fill the gap.
         let debug_prefix = core::str::from_utf8(&[b'x'; LABEL - 2])?;
-        let mut value = String::from_str_in(debug_prefix, alloc);
+        let mut value = String::from(debug_prefix);
         value.push('é');
-        let mut expected = String::from_str_in("\"", alloc);
+        let mut expected = String::from("\"");
         expected.push_str(debug_prefix);
         assert_eq!(Label::debug(&value.as_str()).as_str(), expected.as_str());
         Ok(())

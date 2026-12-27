@@ -62,7 +62,7 @@ fn need_of(store_need: impl Fn(LibKey) -> Want, e: &BodyError) -> Option<Result<
         BodyError::Convert { item, .. } | BodyError::Head { item, .. } => e.need_const().map(|c| Ok((*item, Needed::Const(c)))),
         BodyError::Generics { item, why: Why::NeedConst(c, _) } => Some(Ok((*item, Needed::Const(*c)))),
         BodyError::Generics { item, why: Why::Need(k) } if k == item => {
-            let mut ks = Vec::with_capacity_in(1, Global);
+            let mut ks = Vec::with_capacity(1);
             ks.push(*item);
             Some(Err(BodyError::Head { item: *item, error: HeadError::Cycle(ks) }))
         }
@@ -110,7 +110,7 @@ pub fn lower_made<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: 
             made_last = Some(need);
             match need {
                 Needed::Const(c) => {
-                    eval_len(r, c).map_err(|error| BodyError::Const { item: c, error: Box::new_in(error, Global) })?;
+                    eval_len(r, c).map_err(|error| BodyError::Const { item: c, error: Box::new(error) })?;
                     break;
                 }
                 Needed::Head(w) => match r.store.ensure(r.names, r.keys, w) {

@@ -2,11 +2,9 @@
 //! hash-consed terms, a union-find of inference variables with an undo log, and unification
 //! by an explicit work list.
 
-use blaze_own::Int as _;
 use std::collections::HashMap;
 use alloc::vec::Vec;
 
-use blaze_own::Alloc;
 use alloc::vec::Vec as OVec;
 
 use crate::error::{Limit, SolveError};
@@ -85,7 +83,7 @@ impl TestTys {
         if outer == 0 {
             f.0 &= !Flags::HAS_BOUND;
         }
-        let t = Ty(self.nodes.len().truncate_to::<u32>());
+        let t = Ty((self.nodes.len() as u32));
         self.nodes.push(k);
         self.flags.push(f);
         self.outer.push(outer);
@@ -323,14 +321,14 @@ impl Tys for TestTys {
         if items.len() > MAX_NODES - self.lists.len() {
             return Err(SolveError::Limit(Limit::Arena));
         }
-        let l = List { start: self.lists.len().truncate_to::<u32>(), len: items.len().truncate_to::<u32>() };
+        let l = List { start: (self.lists.len() as u32), len: (items.len() as u32) };
         self.lists.extend_from_slice(items);
         self.list_map.insert(items.to_vec(), l);
         Ok(l)
     }
 
     fn fresh(&mut self, kind: VarKind) -> Result<Ty, SolveError> {
-        let index = self.vars.len().truncate_to::<u32>();
+        let index = (self.vars.len() as u32);
         self.vars.push((kind, Ty::NONE));
         self.mk(TyKind::Infer(Var { kind, index }))
     }
@@ -348,13 +346,13 @@ impl Tys for TestTys {
         t
     }
 
-    fn unify(&mut self, a: Ty, b: Ty, how: Relate, deferred: &mut OVec<(Ty, Ty), Alloc<'_>>) -> Result<bool, SolveError> {
+    fn unify(&mut self, a: Ty, b: Ty, how: Relate, deferred: &mut OVec<(Ty, Ty)>) -> Result<bool, SolveError> {
         let log0 = self.log.len();
         let def0 = deferred.len();
         let base = self.work.len();
         self.work.push((a, b));
         let mut steps = 0usize;
-        let fail = |s: &mut TestTys, deferred: &mut OVec<(Ty, Ty), Alloc<'_>>| {
+        let fail = |s: &mut TestTys, deferred: &mut OVec<(Ty, Ty)>| {
             for &v in s.log[log0..].iter() {
                 s.vars[crate::index(v)].1 = Ty::NONE;
             }
@@ -477,7 +475,7 @@ impl Tys for TestTys {
     }
 
     fn snapshot(&mut self) -> Snap {
-        Snap(self.log.len().truncate_to::<u32>())
+        Snap((self.log.len() as u32))
     }
 
     fn rollback_to(&mut self, s: Snap) {
@@ -491,7 +489,7 @@ impl Tys for TestTys {
     fn commit(&mut self, _s: Snap) {}
 
     fn bindings_len(&self) -> u32 {
-        self.log.len().truncate_to::<u32>()
+        (self.log.len() as u32)
     }
 
     fn binding(&self, i: u32) -> u32 {
@@ -499,7 +497,7 @@ impl Tys for TestTys {
     }
 
     fn var_count(&self) -> u32 {
-        self.vars.len().truncate_to::<u32>()
+        (self.vars.len() as u32)
     }
 }
 
@@ -518,7 +516,7 @@ fn binder_local_terms_cannot_escape_via_bindings_or_deferred_aliases() -> Result
     };
     let left = ptr(var)?;
     let right = ptr(open)?;
-    let mut deferred = OVec::new_in(blaze_own::testing::heap().alloc());
+    let mut deferred = OVec::new();
     assert!(!t.unify(left, right, Relate::Structural, &mut deferred)?);
     assert_eq!(t.shallow_resolve(var), var);
     let alias = t.mk(TyKind::Alias(Rigid::No, AliasKind::Projection, Def(1), List::EMPTY))?;
@@ -541,7 +539,7 @@ fn pattern_under_out_ref_unifies_and_resolves_structurally() -> Result<(), Solve
     };
     let lhs = wrap(var)?;
     let rhs = wrap(concrete)?;
-    let mut deferred = OVec::new_in(blaze_own::testing::heap().alloc());
+    let mut deferred = OVec::new();
     assert!(t.unify(lhs, rhs, Relate::Structural, &mut deferred)?);
     assert_eq!(t.resolve(lhs, 0)?, rhs);
     Ok(())
@@ -560,7 +558,7 @@ fn sort_mismatch_rolls_back_before_defer_or_bind() -> Result<(), SolveError> {
     let alias = t.mk(TyKind::Alias(Rigid::No, AliasKind::Const, Def(1), List::EMPTY))?;
     let region = t.mk(TyKind::ReErased)?;
     let error = t.mk(TyKind::Error)?;
-    let mut deferred = OVec::new_in(blaze_own::testing::heap().alloc());
+    let mut deferred = OVec::new();
     for (a, b) in [(ty, n), (ty, alias), (ty, len), (bool_ty, n), (r, ty), (r, n), (region, bool_ty)] {
         assert!(!t.unify(a, b, Relate::Lazy, &mut deferred)?);
         assert!(!t.unify(b, a, Relate::Structural, &mut deferred)?);

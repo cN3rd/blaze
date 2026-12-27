@@ -41,7 +41,6 @@ use alloc::collections::BTreeSet;
 use alloc::boxed::Box;
 use blaze_own::FixedString;
 use blaze_own::Int as _;
-use blaze_own::String;
 use blaze_own::cap::{Vec as CapVec, VecDeque};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 
@@ -147,10 +146,10 @@ pub enum IndexEffect<'a> {
     /// `deadline_ns` is on the machine's clock.
     Http {
         ask: FileAsk,
-        url: String<Alloc<'a>>,
+        url: String,
         headers: &'static [(&'static str, &'static str)],
-        condition: Option<(&'static str, String<Alloc<'a>>)>,
-        authorization: Option<Box<AuthToken, Alloc<'a>>>,
+        condition: Option<(&'static str, String)>,
+        authorization: Option<Box<AuthToken>>,
         most: u64,
         deadline_ns: u64,
     },
@@ -285,15 +284,15 @@ enum Phase {
 /// A validator kept from a cache record, in the machine's allocator.
 enum Held<'a> {
     None,
-    Etag(String<Alloc<'a>>),
-    LastModified(String<Alloc<'a>>),
+    Etag(String),
+    LastModified(String),
 }
 
 struct File<'a> {
     /// The name in lower case, as its file is named.
-    spelling: String<Alloc<'a>>,
+    spelling: String,
     /// Its index path (`se/rd/serde`).
-    path: String<Alloc<'a>>,
+    path: String,
     held: Held<'a>,
     /// Whether the active HTTP request carried an `Authorization` header.
     token_sent: bool,
@@ -315,11 +314,11 @@ impl File<'_> {
 /// The machine: see the module.
 pub struct Index<'a> {
     /// The full sparse index URL (`sparse+https://.../`), used for auth scoping.
-    index_url: String<Alloc<'a>>,
+    index_url: String,
     /// The index's URL less `sparse+`, ending in `/`.
-    base: String<Alloc<'a>>,
+    base: String,
     registry: RegistryKey,
-    auth: Box<IndexAuth, Alloc<'a>>,
+    auth: Box<IndexAuth>,
     update: Update,
     limits: Limits,
     file_limits: IndexLimits,
@@ -331,7 +330,7 @@ pub struct Index<'a> {
     ready: VecDeque<u32>,
     writes: VecDeque<(u32, CapVec<u8>)>,
     /// Deadline first, with file ID breaking ties between simultaneous requests.
-    asked: BTreeSet<(u64, u32), Alloc<'a>>,
+    asked: BTreeSet<(u64, u32)>,
     reads_left: usize,
     left: usize,
     stale: u64,
@@ -406,7 +405,7 @@ impl<'a> Index<'a> {
             reads: VecDeque::new(),
             ready: VecDeque::new(),
             writes: VecDeque::new(),
-            asked: BTreeSet::new_in(alloc),
+            asked: BTreeSet::new(),
             reads_left: 0,
             left: 0,
             stale: 0,
@@ -418,8 +417,8 @@ impl<'a> Index<'a> {
         index.asks.try_reserve_exact(asks.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Alloc)?;
         index.ask_files.try_reserve_exact(asks.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Alloc)?;
         // The lower-case spelling is the final path component and determines the prefix.
-        let mut by_spelling: BTreeMap<String<Alloc<'a>>, u32, Alloc<'a>> = BTreeMap::new_in(alloc);
-        let mut spelling = String::new_in(alloc);
+        let mut by_spelling: BTreeMap<String, u32, Alloc<'a>> = BTreeMap::new();
+        let mut spelling = String::new();
         // Each narrowing failure means a file or ask index exceeded the u32 batch limit.
         let batch_index = |n: usize| u32::try_from(n).map_err(|_overflow| Refused::TooManyFiles);
         for (at, ask) in asks.iter().enumerate() {
@@ -473,7 +472,7 @@ impl<'a> Index<'a> {
     /// Queue the first read in discovery order.
     fn add_file(&mut self, at: u32, spelling: &str, ask: u32) -> Result<(), Refused> {
         // The longest validated prefix is "ab/cd/".
-        let mut path = String::try_with_capacity_in(spelling.len() + 6, self.alloc).map_err(Refused::Alloc)?;
+        let mut path = String::try_with_capacity(spelling.len() + 6).map_err(Refused::Alloc)?;
         request::index_path_in(spelling, &mut path).map_err(|why| Refused::Name { ask, why })?;
         if path.len() > request::MAX_URL_BYTES - self.base.len() {
             return Err(Refused::Url);
@@ -581,7 +580,7 @@ impl<'a> Index<'a> {
     fn ask(&mut self, file: u32, now: u64) -> Result<Option<IndexEffect<'a>>, AllocFailure> {
         let alloc = self.alloc;
         let Some(state) = self.files.get_mut(file.widen_to::<usize>()) else { return Ok(None) };
-        let mut url = String::try_with_capacity_in(self.base.len() + state.path.len(), alloc)?;
+        let mut url = String::try_with_capacity(self.base.len() + state.path.len())?;
         url.str(self.base.as_str()).str(state.path.as_str());
         let condition = match index_planted(IndexPlant::NoValidator) {
             true => None,
@@ -596,7 +595,7 @@ impl<'a> Index<'a> {
         );
         let authorization = if !index_planted(IndexPlant::DropAuth) && authenticate {
             match self.auth.credential.as_ref() {
-                Some(cred) => Some(blaze_own::try_box_in(cred.token.clone_in(alloc), alloc).map_err(|error| error.why)?),
+                Some(cred) => Some(blaze_own::try_box_in(cred.token.clone(), alloc).map_err(|error| error.why)?),
                 None => None,
             }
         } else {

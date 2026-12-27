@@ -31,7 +31,7 @@ use crate::{ConstError, Refusal, ConstWorld, FnKind, FnTraitMethod, IntRepr, Int
 use blaze_build::instance_key;
 use blaze_typeck::PTys;
 
-type String = blaze_own::String<Alloc<'static>>;
+type String = String<Alloc<'static>>;
 
 #[cfg(test)]
 #[derive(Debug)]
@@ -157,7 +157,7 @@ fn integer_repr(name: &str) -> Result<IntRepr, Skip> {
 }
 
 fn int_text(s: &str) -> Option<u64> {
-    let mut digits = String::new_in(heap());
+    let mut digits = String::new();
     digits.extend(s.trim().chars().filter(|&c| c != '_'));
     let s = digits.trim_end_matches("usize");
     s.parse().ok()
@@ -449,7 +449,7 @@ impl LitTable {
     /// expansion's (`View::text_at`), never at the body's site ranges.
     fn of(view: &View<'_>, body: &TypeckBody) -> Result<LitTable, Skip> {
         let mut t = LitTable {
-            text: String::new_in(heap()),
+            text: String::new(),
             exprs: (cap::Vec::new(), cap::Vec::new()),
             pats: (cap::Vec::new(), cap::Vec::new()),
         };
@@ -703,7 +703,7 @@ impl World {
     fn name_text_known(&mut self, text: &str) {
         let name = Name::of(text);
         if !self.tables.name_texts.iter().any(|(n, _)| *n == name) {
-            {  self.tables.name_texts.push((name, String::from_str_in(text, heap()))); }
+            {  self.tables.name_texts.push((name, String::from(text))); }
         }
     }
 
@@ -816,7 +816,7 @@ impl World {
     }
 
     fn declare(&mut self, name: &str, k: ItemKey) {
-        {  self.tables.names.push((String::from_str_in(name, heap()), k)); }
+        {  self.tables.names.push((String::from(name), k)); }
     }
 
     /// `const NAME: TY = BODY;`
@@ -967,7 +967,7 @@ impl World {
             row.variants.push(v);
             self.tables.adts.push(row);
         }
-        {  self.tables.adt_names.push((String::from_str_in(name, heap()), k)); }
+        {  self.tables.adt_names.push((String::from(name), k)); }
         self.declare(name, k);
         Ok(k)
     }
@@ -1040,7 +1040,7 @@ impl World {
             self.result_adt = Some(k);
         }
         {  self.tables.adts.push(row); }
-        {  self.tables.adt_names.push((String::from_str_in(name, heap()), k)); }
+        {  self.tables.adt_names.push((String::from(name), k)); }
         self.declare(name, k);
         Ok(k)
     }
@@ -1096,7 +1096,7 @@ impl World {
 
     fn convert_body(&self, key: ItemKey, view: &View<'_>) -> Result<PendingBody, Skip> {
         let alloc = heap();
-        let text = String::from_str_in(view.item(), alloc);
+        let text = String::from(view.item());
         let mut tys = PortableTys::new_in(alloc);
         let body = {
             to_typeck(view, key, &mut tys, &mut Names { adts: &self.tables.adt_names }, alloc).map_err(Skip::Convert)?
@@ -1225,7 +1225,7 @@ impl World {
             for (i, &row) in rows.iter().enumerate() {
                 let f = LField::decode(row).map_err(bad)?;
                 let n = match f.name {
-                    Some(n) => String::from_str_in(sig.name_text(n).map_err(|_| Skip::Open)?, heap()),
+                    Some(n) => String::from(sig.name_text(n).map_err(|_| Skip::Open)?),
                     None => format_in!(heap(), "{i}"),
                 };
                 {  fs.push((n, self.written(sig, f.ty)?)); }

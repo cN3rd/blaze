@@ -2,7 +2,7 @@
 //! (`docs/plan/design/sans-io-machines.md`).
 //!
 //! Both **explicit state-graph machines** (protocols, durability journals, transport lifecycles)
-//! and **compiled one-shot `suspend` coroutines** lower to this single `#![no_std]`, zero-global-heap,
+//! and **compiled one-shot `suspend` coroutines** lower to this `#![no_std]`,
 //! zero-`Pin` representation:
 //!
 //! - [`Request`]: one linear type per operation, fixing its typed [`Request::Answer`] so no
@@ -16,8 +16,8 @@
 //! - [`Call`]: structured sub-machine delegation without flattening the child's states or requests.
 //! - [`TaskFrame`]: pairs an owned chunked bump arena with a paused machine state for zero-`Pin`
 //!   cross-thread migration and enforces that cancelled kernel DMA buffers drain before arena reset.
-//! - [`lease`]: zero-copy kernel provided-buffer rings (`IORING_REGISTER_PBUF_RING`) with linear
-//!   branded [`LeasedBuf`] handles and [`ReturnBuf`] requests.
+//! - [`lease`]: zero-copy kernel provided-buffer rings (`IORING_REGISTER_PBUF_RING`) with
+//!   ring-identified [`LeasedBuf`] handles and [`ReturnBuf`] requests.
 //! - [`record`]: deterministic [`RecordHandler`] that captures any live/simulated run into a
 //!   zero-IO [`Script`] or copy-pasteable Rust test source.
 //! - [`graph`]: unified `#![no_std]` machine state-graph verifier and Lean 4 transition-system
@@ -32,15 +32,14 @@
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
-extern crate alloc;
+#[cfg(test)]
+extern crate std;
 
-pub use blaze_fixed::fixed;
 pub mod buchi;
 pub mod durable;
 pub mod graph;
 pub mod lease;
 pub mod myhill_nerode;
-pub use blaze_fixed::planted;
 pub mod race;
 pub mod record;
 pub mod script;
@@ -52,41 +51,38 @@ mod tests;
 use core::fmt;
 
 pub use buchi::{
-    BuchiError, BuchiPlant, FairnessRule, LassoCounterexample, LivenessProof, LivenessSpec,
-    verify_buchi_liveness, verify_buchi_liveness_with, verify_buchi_liveness_with_terminals,
-    verify_buchi_liveness_with_terminals_planted,
+    BuchiError, FairnessRule, LassoCounterexample, LivenessProof, LivenessSpec,
+    verify_buchi_liveness, verify_buchi_liveness_with_terminals,
 };
 pub use durable::{
     DEFAULT_JOURNAL_CAP, DEFAULT_PAYLOAD_CAP, DurableCodec, DurableError, DurableHandlerError,
-    DurableJournal, DurablePlant, DurableRecorder, DurableReplayHandler, DurableRequest,
+    DurableJournal, DurableRecorder, DurableReplayHandler, DurableRequest,
     HibernateOutcome, JOURNAL_MAGIC, JOURNAL_VERSION, JournalEntry, JournalKind, SchemaHash,
     drive_and_snapshot,
 };
-pub use fixed::{FixedIntoIter, FixedIter, FixedVec, Full};
+pub use arrayvec::ArrayVec;
 pub use graph::{
-    EdgeKind, EmitLeanError, GraphEdge, GraphError, GraphPlant, HandleOp, HandleSlot, MAX_GRAPH_STATES,
-    MachineGraph, StateId, StateNode, emit_lean, verify_graph, verify_graph_with,
-    verify_graph_with_terminals, verify_graph_with_terminals_planted,
+    EdgeKind, EmitLeanError, GraphEdge, GraphError, HandleOp, HandleSlot, MAX_GRAPH_STATES,
+    MachineGraph, StateId, StateNode, emit_lean, verify_graph, verify_graph_with_terminals,
 };
 pub use lease::{
-    Brand, BufferRing, DEFAULT_RING_WORDS, LeaseError, LeasePlant, LeasedBuf, ReturnBuf, RingBufId,
-    RingGroupId, with_brand,
+    BufferRing, DEFAULT_RING_WORDS, LeaseError, LeasedBuf, ReturnBuf, RingBufId,
+    RingGroupId,
 };
 pub use myhill_nerode::{
-    MAX_MINIMIZE_EDGES, MinimalityProof, MinimizeError, MinimizePlant, MinimizedMachine,
+    MAX_MINIMIZE_EDGES, MinimalityProof, MinimizeError, MinimizedMachine,
     MinimizedMachineGraph, QuotientError, StateEquivalenceMap, StateMappingEntry,
-    UnverifiedMinimization, minimize_graph, minimize_graph_unverified_with,
-    minimize_graph_with_terminals, minimize_graph_with_terminals_unverified_with,
+    UnverifiedMinimization, minimize_graph, minimize_graph_unverified,
+    minimize_graph_with_terminals, minimize_graph_with_terminals_unverified,
     verify_minimality, verify_minimality_with_terminals,
 };
-pub use planted::{NoPlant, Plant, Planted, Plants};
 pub use race::{
-    BranchFailure, BranchStep, CancelledTransfer, RaceBranch, RacePlant, RaceProgress, RaceSlot,
+    BranchFailure, BranchStep, CancelledTransfer, RaceBranch, RaceProgress, RaceSlot,
     RaceVerdict, TransferHandle, VerifiedRace,
 };
 pub use record::{RecordHandler, RecordableRequest, StepCopy, TranscriptEntry};
 pub use script::{DEFAULT_SCRIPT_CAP, Expect, Script, ScriptError};
-pub use task_frame::{DmaTicket, FrameBusy, TaskFrame, TaskFramePlant};
+pub use task_frame::{DmaTicket, FrameBusy, TaskFrame};
 
 /// Something a machine may ask a [`Handler`] to perform.
 ///
@@ -389,19 +385,19 @@ impl<A: Request, B: Request> Request for Chain<A, B> {
     type Answer<'s> = ChainOutcome<A::Answer<'s>, B::Answer<'s>>;
 }
 
-/// Bounded-N fan-out request (`CAP` inline slots, zero heap allocation) for saturating `io_uring`
+/// Bounded-N fan-out request (`CAP` inline slots) for saturating `io_uring`
 /// or handling concurrent duplex streams (e.g. `dir walk`, `tree copy`, `stdout` + `stderr` +
 /// `wait` in `spawn-and-collect`).
 #[derive(Debug)]
 pub struct Batch<R, const CAP: usize> {
-    items: FixedVec<R, CAP>,
+    items: ArrayVec<R, CAP>,
 }
 
 impl<R, const CAP: usize> Batch<R, CAP> {
     /// Creates an empty batch with `CAP` inline slots.
     #[inline]
-    pub const fn new() -> Self {
-        Self { items: FixedVec::new() }
+    pub fn new() -> Self {
+        Self { items: ArrayVec::new() }
     }
 
     /// Appends one request to the batch; refuses cleanly with the request returned if full.
@@ -411,7 +407,7 @@ impl<R, const CAP: usize> Batch<R, CAP> {
         if idx >= self.cap() {
             return Err(req);
         }
-        self.items.push(req).map(|()| idx).map_err(|full| full.value)
+        self.items.try_push(req).map(|()| idx).map_err(|full| full.element())
     }
 
     /// Number of queued requests.
@@ -442,14 +438,14 @@ impl<R, const CAP: usize> Batch<R, CAP> {
 
     /// Iterates over the queued requests in submission order.
     #[inline]
-    pub fn iter(&self) -> FixedIter<'_, R> {
+    pub fn iter(&self) -> core::slice::Iter<'_, R> {
         self.items.iter()
     }
 
     /// Consumes the batch and yields its requests in submission order.
     
     #[inline]
-    pub fn into_items(self) -> FixedVec<R, CAP> {
+    pub fn into_items(self) -> ArrayVec<R, CAP> {
         self.items
     }
 }
@@ -469,7 +465,7 @@ pub struct BatchReady<A> {
 }
 
 impl<R: Request, const CAP: usize> Request for Batch<R, CAP> {
-    type Answer<'s> = FixedVec<BatchReady<R::Answer<'s>>, CAP>;
+    type Answer<'s> = ArrayVec<BatchReady<R::Answer<'s>>, CAP>;
 }
 
 /// One uniform step of a runnable [`Machine`].

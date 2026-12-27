@@ -186,7 +186,7 @@ struct BucketIndex<'a> {
 type TreeBox<'a> = blaze_own::cap::Box<ImplTree<'a>>;
 
 impl<'a> BucketIndex<'a> {
-    fn filter(&self, goal: &Fingerprint, columns: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>, alloc: Alloc<'a>) -> Result<(), CheckError> {
+    fn filter(&self, goal: &Fingerprint, columns: Columns<'_>, out: &mut Vec<u32>, alloc: Alloc<'a>) -> Result<(), CheckError> {
         out.clear();
         if crate::u32_to_usize(columns.len) <= crate::machine::NAME_HASH_THRESHOLD {
             out.try_reserve(crate::u32_to_usize(columns.len)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
@@ -231,8 +231,8 @@ struct ImplsRow<'a> {
 /// Validate before transposition. Both the padded SIMD stride and the
 /// accumulated byte and ordinal offsets must fit their stored widths.
 fn append_columns(
-    storage: &mut Vec<u8, Alloc<'_>>,
-    scratch: &mut Vec<u8, Alloc<'_>>,
+    storage: &mut Vec<u8>,
+    scratch: &mut Vec<u8>,
     fingerprints: &[Fingerprint],
     def_start: usize,
 ) -> Result<(Span, u32, u32), CheckError> {
@@ -378,32 +378,32 @@ pub struct FactCache<'a> {
     pub(super) idle_buffers: Option<super::scratch::BodyBuffers<'a>>,
     obligations: crate::obligation_cache::ObligationCache<'a>,
     alloc: Alloc<'a>,
-    nodes: Vec<K, Alloc<'a>>,
-    lists: Vec<STy, Alloc<'a>>,
-    preds: Vec<Pred, Alloc<'a>>,
-    where_bounds: Vec<u32, Alloc<'a>>,
-    assoc_tys: Vec<AssocTy, Alloc<'a>>,
-    impl_assoc: Vec<ImplAssoc, Alloc<'a>>,
-    fields: Vec<STy, Alloc<'a>>,
-    variants: Vec<(u32, u32), Alloc<'a>>,
-    impl_defs: Vec<SDef, Alloc<'a>>,
+    nodes: Vec<K>,
+    lists: Vec<STy>,
+    preds: Vec<Pred>,
+    where_bounds: Vec<u32>,
+    assoc_tys: Vec<AssocTy>,
+    impl_assoc: Vec<ImplAssoc>,
+    fields: Vec<STy>,
+    variants: Vec<(u32, u32)>,
+    impl_defs: Vec<SDef>,
     traits: HashMap<u128, TraitRow, foldhash::fast::FixedState, Alloc<'a>>,
     impls: HashMap<(u128, SShape), ImplsRow<'a>, foldhash::fast::FixedState, Alloc<'a>>,
-    impl_columns: Vec<u8, Alloc<'a>>,
+    impl_columns: Vec<u8>,
     /// Header-only fingerprint columns for `instance::holding_owning` when a bucket has `> 16`
     /// impls and was not already filled via `fill_one(SQ::Impls)` (reads headers only, never
     /// predicates). Cleared per body round in `clear_ephemeral`.
     header_cols: Map<(ItemKey, Shape), (Span, u32, u32, BucketIndex<'a>), FixedState, Alloc<'a>>,
     header_run: u64,
-    header_impl_defs: Vec<ItemKey, Alloc<'a>>,
-    header_columns: Vec<u8, Alloc<'a>>,
+    header_impl_defs: Vec<ItemKey>,
+    header_columns: Vec<u8>,
     /// Scratch survivor indices for `prefilter::filter` (reused across calls).
-    survivor_scratch: Vec<u32, Alloc<'a>>,
+    survivor_scratch: Vec<u32>,
     /// One bucket's fingerprints and columns while it is filled (reused).
-    fp_scratch: Vec<Fingerprint, Alloc<'a>>,
-    col_scratch: Vec<u8, Alloc<'a>>,
+    fp_scratch: Vec<Fingerprint>,
+    col_scratch: Vec<u8>,
     /// Impl head terms waiting for nested type conversion to finish appending lists.
-    impl_arg_scratch: Vec<STy, Alloc<'a>>,
+    impl_arg_scratch: Vec<STy>,
     headers: HashMap<u128, ImplRow, foldhash::fast::FixedState, Alloc<'a>>,
     adts: HashMap<u128, AdtRow, foldhash::fast::FixedState, Alloc<'a>>,
     adt_always_sized: HashMap<u128, AdtAlwaysSizedRow, foldhash::fast::FixedState, Alloc<'a>>,
@@ -414,14 +414,14 @@ pub struct FactCache<'a> {
     /// Per-stretch bounded cache of `Question::Inherent(shape, name)` lookup results, with exact
     /// `(Question::Inherent(shape, name), digest)` replay on cross-body hits (Rule 21).
     inherent: HashMap<(Shape, Name), InherentRow, foldhash::fast::FixedState, Alloc<'a>>,
-    inherent_items: Vec<AssocItem, Alloc<'a>>,
+    inherent_items: Vec<AssocItem>,
     /// Ephemeral scratch buffer used when `inherent` reaches [`MOST_INHERENT_CACHE`].
-    inherent_scratch: Vec<AssocItem, Alloc<'a>>,
+    inherent_scratch: Vec<AssocItem>,
     /// Compact side-log of `(Question, digest)` reads captured when each reusable entry was
     /// first populated, replayed into later bodies' `ReadList` on cache hits.
-    cached_reads: Vec<(Question, u64), Alloc<'a>>,
+    cached_reads: Vec<(Question, u64)>,
     /// `cached_reads` spans touched via `Facts::*` hits during the current reused body round.
-    body_replayed: RefCell<Vec<Span, Alloc<'a>>>,
+    body_replayed: RefCell<Vec<Span>>,
     /// Whether this cache is being reused across consecutive bodies in a stretch.
     reuse_mode: bool,
     /// The solver reads cached rows without going through the ground index.
@@ -438,9 +438,9 @@ pub struct FactCache<'a> {
     /// holed, gapped, or errored rounds.
     round_snap: RoundSnap,
     /// Keys inserted during the active reused round and whether each is eligible to persist.
-    round_added: Vec<(AddedKey, bool), Alloc<'a>>,
+    round_added: Vec<(AddedKey, bool)>,
     /// Body-local `assoc_def` keys inserted into `self.names` during the active round.
-    round_inner_names: Vec<u128, Alloc<'a>>,
+    round_inner_names: Vec<u128>,
     /// `assoc_def(trait, name)` back to its trait and name.
     pub names: HashMap<u128, (ItemKey, Name), foldhash::fast::FixedState, Alloc<'a>>,
     /// Each closure and async block an opaque's hidden type holds ([`Self::body_terms`]), by
@@ -452,15 +452,15 @@ pub struct FactCache<'a> {
     pub retries: u64,
     /// Every impl's `where const` conditions, in the order the impls were read:
     /// `(condition, the impl's trait)`, for the reason of an unmet bound.
-    conditions: Vec<(u128, u128), Alloc<'a>>,
+    conditions: Vec<(u128, u128)>,
     /// Immutable field names for records reached from body or impl tables.
     row_schemas: HashMap<u64, core::ops::Range<usize>, foldhash::fast::FixedState, Alloc<'a>>,
-    row_names: Vec<Name, Alloc<'a>>,
+    row_names: Vec<Name>,
     /// A `where const` condition's value at ground arguments: the arguments (hash-consed terms,
     /// so equal arguments are equal terms) at `span` of `cond_args`, keyed by the condition and
     /// a hash of the terms; a second set of arguments under one key is refused (rule 21).
     holds: HashMap<(u128, u64), (Span, ConstHolds), foldhash::fast::FixedState, Alloc<'a>>,
-    cond_args: Vec<STy, Alloc<'a>>,
+    cond_args: Vec<STy>,
     /// Whether the first impl specializes the second (`Facts::specializes`), as
     /// `InferCtx::fill` decided it.
     specializes: HashMap<(u128, u128), bool, foldhash::fast::FixedState, Alloc<'a>>,
@@ -1007,26 +1007,26 @@ impl<'a> FactCache<'a> {
             idle_buffers: None,
             obligations: crate::obligation_cache::ObligationCache::new_in(alloc),
             alloc,
-            nodes: Vec::new_in(alloc),
-            lists: Vec::new_in(alloc),
-            preds: Vec::new_in(alloc),
-            where_bounds: Vec::new_in(alloc),
-            assoc_tys: Vec::new_in(alloc),
-            impl_assoc: Vec::new_in(alloc),
-            fields: Vec::new_in(alloc),
-            variants: Vec::new_in(alloc),
-            impl_defs: Vec::new_in(alloc),
+            nodes: Vec::new(),
+            lists: Vec::new(),
+            preds: Vec::new(),
+            where_bounds: Vec::new(),
+            assoc_tys: Vec::new(),
+            impl_assoc: Vec::new(),
+            fields: Vec::new(),
+            variants: Vec::new(),
+            impl_defs: Vec::new(),
             traits: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             impls: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            impl_columns: Vec::new_in(alloc),
+            impl_columns: Vec::new(),
             header_cols: Map::with_hasher_in(FixedState::default(), alloc),
             header_run: 0,
-            header_impl_defs: Vec::new_in(alloc),
-            header_columns: Vec::new_in(alloc),
-            survivor_scratch: Vec::new_in(alloc),
-            fp_scratch: Vec::new_in(alloc),
-            col_scratch: Vec::new_in(alloc),
-            impl_arg_scratch: Vec::new_in(alloc),
+            header_impl_defs: Vec::new(),
+            header_columns: Vec::new(),
+            survivor_scratch: Vec::new(),
+            fp_scratch: Vec::new(),
+            col_scratch: Vec::new(),
+            impl_arg_scratch: Vec::new(),
             headers: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             adts: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             adt_always_sized: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
@@ -1035,26 +1035,26 @@ impl<'a> FactCache<'a> {
             opaques: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             lang: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             inherent: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            inherent_items: Vec::new_in(alloc),
-            inherent_scratch: Vec::new_in(alloc),
-            cached_reads: Vec::new_in(alloc),
-            body_replayed: RefCell::new(Vec::new_in(alloc)),
+            inherent_items: Vec::new(),
+            inherent_scratch: Vec::new(),
+            cached_reads: Vec::new(),
+            body_replayed: RefCell::new(Vec::new()),
             reuse_mode: false,
             stretch_scope: None,
             scope_pending: false,
             body_gen: 0,
             reuse_owner: ItemKey(0),
             round_snap: RoundSnap::default(),
-            round_added: Vec::new_in(alloc),
-            round_inner_names: Vec::new_in(alloc),
+            round_added: Vec::new(),
+            round_inner_names: Vec::new(),
             names: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             hidden_bodies: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             retries: 0,
-            conditions: Vec::new_in(alloc),
+            conditions: Vec::new(),
             row_schemas: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            row_names: Vec::new_in(alloc),
+            row_names: Vec::new(),
             holds: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            cond_args: Vec::new_in(alloc),
+            cond_args: Vec::new(),
             specializes: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             counted: Converted::default(),
             seen: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
@@ -2074,7 +2074,7 @@ impl<'a> FactCache<'a> {
                 }
                 RegWork::Build(build) => {
                     let pop_list = |vals: &mut alloc::vec::Vec<STy>,
-                                    lists: &mut Vec<STy, Alloc<'a>>,
+                                    lists: &mut Vec<STy>,
                                     len: u32| -> Result<SList, Stop> {
                         let start_idx = vals.len().checked_sub(crate::u32_to_usize(len)).ok_or_else(unbalanced)?;
                         let tail = vals.as_slice().get(start_idx..).ok_or_else(unbalanced)?;
@@ -3582,7 +3582,7 @@ mod fingerprint_tests {
         let mut linear = Reads::new_in(&world, alloc);
         let all = linear.impls_of(tr, Shape::Slice)?;
         assert_eq!(all.len(), 257);
-        let mut expected = alloc::vec::Vec::new_in(alloc);
+        let mut expected = alloc::vec::Vec::new();
         let query = prefilter::fingerprint_goal(&terms, goal);
         for &key in all {
             let h = linear.impl_header(key)?.ok_or(crate::ResolveError::Missing(Question::ImplHeader(key)))?;
@@ -3885,7 +3885,7 @@ mod fingerprint_tests {
 
             let c = cache.table(q, view);
             let Ok(s_self) = cache.ty(c, self_ty) else { panic!("convert self failed") };
-            let mut terms = alloc::vec::Vec::with_capacity_in(1 + rest.len(), alloc);
+            let mut terms = alloc::vec::Vec::with_capacity(1 + rest.len());
             terms.push(s_self);
             for &r in rest {
                 let Ok(sr) = cache.ty(c, r) else { panic!("convert arg failed") };

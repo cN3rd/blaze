@@ -14,7 +14,6 @@ use blaze_own::cap::VecInCompat;
 use blaze_own::Alloc;
 use blaze_own::Erased;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use blaze_own::ThinStr;
 use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
@@ -138,7 +137,7 @@ impl crate::engine_check::EarlyJit {
                 heap.shared(),
             )
         };
-        let mut calls = Vec::new_in(heap.shared());
+        let mut calls = Vec::new();
         let view = blaze_ladder::code_records::EntryView::read(bytes)
             .map_err(|why| words(format_args!("{why}")))?;
         view.each_declared(
@@ -199,7 +198,7 @@ impl crate::engine_check::EarlyJit {
                 call.name.clone()
             };
             let Some((names, load)) = open() else { return };
-            let mut children = Vec::new_in(heap.shared());
+            let mut children = Vec::new();
             let code = self.make_ready(callee, entry.item, &name, names, load, heap).map(|made| {
                 made.and_then(|bytes| {
                     children = Self::declarations(entry.item, &bytes, names.frame, heap)?;
@@ -353,7 +352,7 @@ impl crate::engine_check::EarlyJit {
             let mut bytes = EntryBuffer::new();
             match maker.make_order(order, &proof, name, &mut bytes) {
                 Ok(()) => {
-                    let mut owned = Vec::with_capacity_in(bytes.len(), heap.shared());
+                    let mut owned = Vec::with_capacity(bytes.len());
                     owned.extend_from_slice(&bytes);
                     Ok(Some(crate::engine_check::EarlyProduct {
                         name: Vec::from_slice_in(name, heap.shared()),
@@ -727,7 +726,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     jit_boot_shape: blaze_ids::ContentId,
     builder: blaze_ladder::code_records::Builder,
     budget: JitRootBudget,
-    bundle: Option<(super::BundleScope, &mut Vec<u8, Alloc<'_>>)>,
+    bundle: Option<(super::BundleScope, &mut Vec<u8>)>,
     hot_filter: Option<&super::bundle_hot::HotBundlePolicy>,
     failure_policy: crate::code_pool::FailurePolicy,
     phases: &mut Phases,
@@ -915,8 +914,8 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
             let alloc = heap.alloc();
             crate::guarded::Scratch::new(alloc)
         },
-        pending_typed_batches: Vec::new_in(heap.shared()),
-        pending_body_ir_puts: Vec::new_in(heap.shared()),
+        pending_typed_batches: Vec::new(),
+        pending_body_ir_puts: Vec::new(),
         dep_typed_program,
         dep_typed_toolchain,
         maker,
@@ -1254,7 +1253,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
     )?;
 
     let dep_air_pool = DepBodyIrPool::new_in(heap.shared());
-    let mut pending_body_ir_puts = Vec::new_in(heap.shared());
+    let mut pending_body_ir_puts = Vec::new();
 
     let walk_began = phases.now();
     let mut serial_made_buf = EntryBuffer::new();
@@ -1492,8 +1491,8 @@ type SharedLauncher = crate::guarded::Scratch<u8>;
 
 /// Keep the hashed snapshot alive through patching, signing and output verification.
 struct PrefetchedJitLauncher {
-    blaze_exe: String<SharedAlloc<'static>>,
-    launcher_path: String<SharedAlloc<'static>>,
+    blaze_exe: String,
+    launcher_path: String,
     geom: crate::launcher_stub::LauncherGeometry,
     launcher: SharedLauncher,
     pid: u32,
@@ -1502,17 +1501,17 @@ struct PrefetchedJitLauncher {
 /// `Send`-safe typed error returned by [`prepare_jit_launcher_geometry`] when overlapping
 /// `blaze-launcher` discovery/geometry prefetch on a worker (Rule 3, Rule 20).
 enum LauncherPrefetchError {
-    JitLauncher(String<SharedAlloc<'static>>),
+    JitLauncher(String),
     /// `launcher_beside` returns `!Send` `OwnError`: recomputed on the coordinator to preserve
     /// the exact `ExportCliError::LauncherBeside(OwnError)` variant losslessly.
-    RecomputeLauncherBeside(String<SharedAlloc<'static>>),
+    RecomputeLauncherBeside(String),
     OutputPath(std::io::Error),
 }
 
 impl LauncherPrefetchError {
     fn jit(args: core::fmt::Arguments<'_>, frame: &Frame, shared: SharedAlloc<'static>) -> Self {
         let formatted = blaze_own::text::format(frame, core::format_args!("{args}"));
-        Self::JitLauncher(String::from_str_in(formatted.as_str(), shared))
+        Self::JitLauncher(String::from(formatted.as_str()))
     }
 
     fn into_cli_error(self, _frame: &Frame, heap: &'static blaze_own::Heap) -> CliError {
@@ -1562,7 +1561,7 @@ fn prepare_jit_launcher_geometry(
     })?;
     let launcher_path = crate::own_process::launcher_beside(&blaze_exe).map_err(|why| {
         drop(why);
-        LauncherPrefetchError::RecomputeLauncherBeside(String::from_str_in(&blaze_exe, shared))
+        LauncherPrefetchError::RecomputeLauncherBeside(String::from(&blaze_exe))
     })?;
     // Ensure `<blaze_home>/run` exists and compute the deterministic geometry sidecar path.
     home_root.open_subpath(blaze_paths::home::RUN).map_err(|why| {
@@ -1678,8 +1677,8 @@ fn prepare_jit_launcher_geometry(
     };
     let launcher: SharedLauncher = bytes;
     Ok(PrefetchedJitLauncher {
-        blaze_exe: String::from_str_in(&blaze_exe, shared),
-        launcher_path: String::from_str_in(launcher_path.as_str(), shared),
+        blaze_exe: String::from(&blaze_exe),
+        launcher_path: String::from(launcher_path.as_str()),
         geom,
         launcher,
         pid,
@@ -1730,7 +1729,7 @@ pub(super) fn build_jit_program<'f>(
     let bump = erased.bump();
     let alloc = bump.alloc();
     let parallel_walk = compile_all || bundle_scope.is_some();
-    let mut image = Vec::new_in(heap.alloc());
+    let mut image = Vec::new();
     let output_path: &'f str = match output_flag {
         Some(path) => frame.alloc_str(path),
         None => picked.bin,
@@ -1771,10 +1770,7 @@ pub(super) fn build_jit_program<'f>(
                 xcrun: blaze_apple_sdk::XcrunFailed::NotMacos,
             }) => None,
             Err(why) => {
-                return Err(CliError::Sdk(String::from_str_in(
-                    blaze_own::text::format(frame, core::format_args!("{why}")).as_str(),
-                    heap.shared(),
-                )));
+                return Err(CliError::Sdk(String::from(blaze_own::text::format(frame, core::format_args!("{why}")).as_str())));
             }
         }
     };
@@ -1879,7 +1875,7 @@ pub(super) fn build_jit_program<'f>(
         let merged_ext_pgo = match pgo_profile {
             Some(ext_path) => {
                 let (bytes, _) = crate::pgo_store::load_external_blzpgo(root, ext_path)?;
-                let mut ext_bytes = Vec::with_capacity_in(bytes.len(), heap.shared());
+                let mut ext_bytes = Vec::with_capacity(bytes.len());
                 ext_bytes.extend_from_slice(&bytes);
                 Some(
                     crate::pgo_store::merge_bpg1_with_blzpgo(

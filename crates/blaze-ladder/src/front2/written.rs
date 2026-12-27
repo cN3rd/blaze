@@ -131,11 +131,11 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     /// `Builder::predicates`'s, and reading them here would ask for more than the language
     /// does to find a name's trait). `Fn(A) -> B` gives the one tuple argument, as
     /// [`segment_args`] reads it.
-    fn positional<'t>(&self, tys: &mut PortableTys<'t>, env: &Env<'_>, v: &ZirBodyView<'_>, seg: &lf::Segment, r: Range) -> Result<Vec<PTy, Alloc<'t>>, Why> {
+    fn positional<'t>(&self, tys: &mut PortableTys<'t>, env: &Env<'_>, v: &ZirBodyView<'_>, seg: &lf::Segment, r: Range) -> Result<Vec<PTy>, Why> {
         if seg.parenthesized || seg.return_notation {
             return Ok(segment_args(tys, v, seg, r, &mut |tys, t| self.ty(tys, env, v, t))?.0);
         }
-        let mut given = Vec::new_in(tys.alloc());
+        let mut given = Vec::new();
         if !seg.has_args {
             return Ok(given);
         }
@@ -196,7 +196,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
             depth.set(d + 1);
             let given = match segs.last() {
                 Some(last) => self.positional(tys, env, v, last, pr),
-                None => Ok(Vec::new_in(tys.alloc())),
+                None => Ok(Vec::new()),
             };
             depth.set(d);
             let (key, args) = self.trait_args(tys, key, pr, me, &given?)?;
@@ -212,7 +212,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
             [] => Ok(None),
             &[(t, a)] => self.assoc_with_args(tys, t, name, a, own, r, shown).map(Some),
             many => {
-                let mut traits = Vec::with_capacity_in(many.len(), Global);
+                let mut traits = Vec::with_capacity(many.len());
                 traits.extend(many.iter().map(|&(t, _)| t));
                 Err(Why::AssocAmbiguous(shown.into(), traits, r))
             }

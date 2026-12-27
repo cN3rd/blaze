@@ -316,8 +316,8 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             blocks: scope.blocks,
             path_marks: scope.path_marks,
             path_ns: scope.path_ns,
-            fills: RefCell::new(Vec::new_in(Global)),
-            gaps: RefCell::new(Vec::new_in(Global)),
+            fills: RefCell::new(Vec::new()),
+            gaps: RefCell::new(Vec::new()),
             // As `Front2Program::in_world`: every question is at ground arguments after the
             // body checked (rustc's post-analysis mode), so every opaque is its hidden type.
             reveal: crate::front2::opaque_auto::Reveal::All,
@@ -631,8 +631,8 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
                 function: format!("lazy function row {i}").into_boxed_str(),
             }));
         };
-        let fills = core::mem::replace(self.asked.get_mut(), Vec::new_in(Global));
-        let mut gaps = core::mem::replace(self.asked_gaps.get_mut(), Vec::new_in(Global));
+        let fills = core::mem::replace(self.asked.get_mut(), Vec::new());
+        let mut gaps = core::mem::replace(self.asked_gaps.get_mut(), Vec::new());
         let function: Box<str> = Box::from(path);
         if fills.is_empty() {
             // Nothing to make: a question the world refused (a refused candidate impl) is the

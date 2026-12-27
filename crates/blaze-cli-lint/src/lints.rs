@@ -1887,7 +1887,7 @@ mod tests {
         let outline = blaze_zir::file_items::outline(module, blaze_surface::Edition::E2024, alloc);
         let rules = Step::Strict.rules();
         let keys = |root: &str| {
-            let mut parts = Vec::new_in(Global);
+            let mut parts = Vec::new();
             parts_in(&outline, module, path, file, marks_of(root, module), &rules, alloc, &mut parts, item_chain).unwrap_or_else(|error| panic!("lint parts: {error:?}"));
             parts.iter().map(|part| part.locate).collect::<std::vec::Vec<_>>()
         };
@@ -1980,7 +1980,7 @@ mod tests {
         let marks = marks_of(&text, &text);
         let rules = Step::Strict.rules().with(Rule::UnusedImport);
 
-        let mut parts = Vec::new_in(Global);
+        let mut parts = Vec::new();
         parts_in(&outline, &text, path, file, marks, &rules, alloc, &mut parts, item_chain).unwrap_or_else(|error| panic!("lint parts: {error:?}"));
         let whole = file_lints_name(file);
         let all_asked: std::vec::Vec<AskedUnit> = parts.iter().filter(|p| p.name != whole).map(|p| (p.name, p.place)).collect();
@@ -2183,7 +2183,7 @@ mod tests {
             let file = ContentId::of("parts_with fast path test", path.as_bytes());
             let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, alloc);
             let marks = marks_of(text, text);
-            let mut got = Vec::new_in(alloc);
+            let mut got = Vec::new();
             parts_in(&outline, text, path, file, marks, &rules, alloc, &mut got, item_chain).unwrap_or_else(|error| panic!("parts_in: {error:?}"));
             let want = { full_reference(&outline, text, path, file, marks, &rules, alloc) };
             assert_eq!(got.as_slice(), want.as_slice(), "parts_with mismatch for {path}");
@@ -2215,7 +2215,7 @@ mod tests {
             let items = outline.items();
             let chain_of = |at: usize| item_chain(&outline, &items[at], src);
             let marks = marks_of(src, src);
-            let mut parts = Vec::new_in(Global);
+            let mut parts = Vec::new();
             parts_in(&outline, src, path, file, marks, &rules, alloc, &mut parts, item_chain).unwrap_or_else(|error| panic!("parts_in: {error:?}"));
             let fn_start = u32::try_from(src.find("fn f()").unwrap_or_else(|| panic!("fn f"))).unwrap_or_else(|error| panic!("u32: {error:?}"));
             let file_unit_name = unit_name_of(file, None);

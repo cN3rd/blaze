@@ -179,7 +179,7 @@ fn reject(message: String) -> ! {
     // The test harness matches the diagnostic text of expected refusals.
     #[cfg(not(test))]
     let message = ScheduleError(message);
-    resume_unwind(Box::new_in(message, Global))
+    resume_unwind(Box::new(message))
 }
 
 /// A thread of a run: 1 (`first`) or 2 (`second`), as the Lean model numbers them.
@@ -416,7 +416,7 @@ impl Run {
             Memory::Weak => {
                 let mut world = weak::World::new();
                 world.install_readings(&script);
-                (Vec::new_in(Global), Some(Weakly { world, words: Vec::new_in(Global) }))
+                (Vec::new(), Some(Weakly { world, words: Vec::new() }))
             }
         };
         Run {
@@ -426,9 +426,9 @@ impl Run {
                     at: [At::Starting; 2],
                     looked: [None; 2],
                     stop: false,
-                    asleep: Vec::with_capacity_in(2, Global),
-                    woken: Vec::with_capacity_in(2, Global),
-                    used: Vec::with_capacity_in(2, Global),
+                    asleep: Vec::with_capacity(2),
+                    woken: Vec::with_capacity(2),
+                    used: Vec::with_capacity(2),
                     weak: false,
                     refused: None,
                     clock: 0,
@@ -453,7 +453,7 @@ impl Run {
         self.signal.wait_while_for(&mut baton, |it| !it.stop && it.turn != Some(who), THREAD_BOUND);
         if baton.stop {
             drop(baton);
-            resume_unwind(Box::new_in(Stopped, Global));
+            resume_unwind(Box::new(Stopped));
         }
         if baton.turn != Some(who) {
             drop(baton);
@@ -473,7 +473,7 @@ impl Run {
         baton.turn = None;
         self.signal.notify_all();
         drop(baton);
-        resume_unwind(Box::new_in(Stopped, Global));
+        resume_unwind(Box::new(Stopped));
     }
 }
 
@@ -941,7 +941,7 @@ fn run_threads<A: Send, B: Send>(
     second: impl FnOnce() -> B + Send,
 ) -> (Ended<A>, Ended<B>) {
     // The script `clock` installed for this run, consumed by it; none: an empty one.
-    let script = SCRIPT.take().unwrap_or_else(|| Vec::new_in(Global));
+    let script = SCRIPT.take().unwrap_or_else(|| Vec::new());
     let run = Arc::new_in(Run::new(script, memory), Global);
     let (standing, one, other) = std::thread::scope(|scope| {
         // Made first and dropped last, also as the scheduler unwinds: every thread is stopped
@@ -1075,7 +1075,7 @@ pub(crate) fn clock(readings: &[Duration]) {
         ));
     }
     // The next reading last, so `now` takes it with `pop`.
-    let mut script = Vec::with_capacity_in(readings.len().min(4096), Global);
+    let mut script = Vec::with_capacity(readings.len().min(4096));
     script.extend(readings.iter().rev().map(Duration::as_nanos));
     SCRIPT.set(Some(script));
 }

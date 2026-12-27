@@ -17,7 +17,6 @@
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use blaze_own::Alloc;
-use blaze_own::String;
 use blaze_text::Writes as _;
 
 /// Four-byte packet magic identifying the blaze LAN peer protocol.
@@ -232,7 +231,7 @@ const fn is_lan_ipv6(ip: Ipv6Addr) -> bool {
 }
 
 /// Formats `http://<peer-ip>:<port>/v1/crate/<64-lower-hex-sha256>` into `out`.
-pub fn format_crate_url<'a>(peer: SocketAddr, sha256: &[u8; 32], out: &mut String<Alloc<'a>>) {
+pub fn format_crate_url<'a>(peer: SocketAddr, sha256: &[u8; 32], out: &mut String) {
     out.str("http://");
     match peer {
         SocketAddr::V4(v4) => {
@@ -255,7 +254,7 @@ pub fn format_crate_url<'a>(peer: SocketAddr, sha256: &[u8; 32], out: &mut Strin
     out.str(CRATE_ROUTE_PREFIX).hex_bytes(sha256);
 }
 
-fn write_hex_u16<'a>(value: u16, out: &mut String<Alloc<'a>>) {
+fn write_hex_u16<'a>(value: u16, out: &mut String) {
     let mut started = false;
     for shift in [12u8, 8, 4, 0] {
         let nibble = u8::try_from((value >> shift) & 0xf).unwrap_or(0);
@@ -477,14 +476,14 @@ mod tests {
     #[test]
     fn http_request_parser_and_url_formatter_are_strict() {
         let sha = [0x0au8; 32];
-        let mut url = String::new_in(blaze_own::testing::heap().alloc());
+        let mut url = String::new();
         format_crate_url(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 5), 41730)), &sha, &mut url);
         assert_eq!(
             url.as_str(),
             "http://192.168.1.5:41730/v1/crate/0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
         );
 
-        let mut url6 = String::new_in(blaze_own::testing::heap().alloc());
+        let mut url6 = String::new();
         format_crate_url(SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 8080, 0, 0)), &sha, &mut url6);
         assert_eq!(
             url6.as_str(),

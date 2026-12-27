@@ -59,7 +59,7 @@ fn exact(k: &Case, rc: bool) -> (PortableTys<'static>, PTy) {
     let mut out = k.c.types.fork_in(alloc).expect("fork the record's table");
     let none = out.intern_list(&[]).expect("list");
     let ready = out.intern(PNode::Adt(k.fx.key_of("Ready"), none)).expect("Ready");
-    let mut elems = alloc::vec::Vec::new_in(alloc);
+    let mut elems = alloc::vec::Vec::new();
     if rc {
         elems.push(out.intern(PNode::Adt(k.fx.key_of("Rc"), none)).expect("Rc"));
     }
@@ -170,10 +170,10 @@ fn a_stalled_finding_chains_on_the_exact_interior() {
     let w = got.found[0].why.expect("the stalled finding carries its chain");
     let steps = got.why.get((w.start as usize)..((w.start + w.len) as usize)).expect("the chain's rows in the decision's column");
     let tys = got.types.view();
-    let mut said = alloc::vec::Vec::with_capacity_in(steps.len(), alloc);
+    let mut said = alloc::vec::Vec::with_capacity(steps.len());
     for s in steps {
         use core::fmt::Write as _;
-        let mut line = blaze_own::String::new_in(alloc);
+        let mut line = String::new_in(alloc);
         match s.goal {
             Some(UnmetGoal::Trait { trait_, args }) => {
                 let _ = write!(line, "{}: {}", crate::fixture::show(&k.fx, tys, tys.list(args).expect("args")[0]), k.fx.name_of(trait_));

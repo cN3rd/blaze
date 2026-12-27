@@ -17,10 +17,5 @@ doctest = false
 [dependencies]
 blake3.workspace = true
 
-[dev-dependencies]
-# `blaze_own::testing::arena()` for cfg text and borrowed space tables.
-# A frame per simulated case (`Frame::arena`), dropped at the case's end: an arena never frees.
-blaze-sim.workspace = true
-
 [lints]
 workspace = true

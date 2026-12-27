@@ -49,7 +49,7 @@ fn draw_node(tape: &Tape, len: u32, lists: &[List], body: bool) -> PNode {
 
 /// Interns `n` random nodes and lists into `t`, returning what was interned in order.
 fn grow(tape: &Tape, t: &mut PortableTys<'_>, n: usize, body: bool, ops: &mut Vec<Op, TestHeap>) -> Result<(), CheckError> {
-    let mut lists: Vec<List, TestHeap> = Vec::new_in(TestHeap);
+    let mut lists: Vec<List, TestHeap> = Vec::new();
     for _ in 0..n {
         let len = crate::table_index(t.len())?;
         if len > 0 && tape.one_in(3, "a list") {
@@ -113,14 +113,14 @@ fn kept_view<'s>(own: &'s OwnTys<'_>, base: &'s PortableTys<'_>, read: Read) -> 
 fn overlay_property(tape: &Tape, read: Read) -> Result<(), Broke> {
     let harness = |e: CheckError| Broke::Harness(format!("{e:?}"));
     let mut base = PortableTys::new_in(blaze_own::testing::heap().alloc());
-    let mut scratch: Vec<Op, TestHeap> = Vec::new_in(TestHeap);
+    let mut scratch: Vec<Op, TestHeap> = Vec::new();
     grow(tape, &mut base, tape.index(40, "base size"), false, &mut scratch).map_err(harness)?;
     let base_len = base.len();
     let mut fork = base.fork_in(blaze_own::testing::heap().alloc()).map_err(harness)?;
     let (kept, body_ids) = {
         let mut over = PortableTys::over(&base, blaze_own::testing::heap().alloc()).map_err(harness)?;
         // A body's own type first, so every case has one.
-        let mut ops: Vec<Op, TestHeap> = Vec::new_in(TestHeap);
+        let mut ops: Vec<Op, TestHeap> = Vec::new();
         let first = over.intern(PNode::Infer).map_err(harness)?;
         ops.push(Op::Node(PNode::Infer));
         grow(tape, &mut over, tape.index(30, "body size"), true, &mut ops).map_err(harness)?;

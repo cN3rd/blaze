@@ -302,7 +302,7 @@ impl Scope {
     /// This scope, with `'_` naming `elided` (the position's elision rule's answer, or why
     /// it has none): a return opaque's bounds' scope.
     pub(crate) fn with_elided(&self, elided: Result<Region, RegionRefusal>) -> Scope {
-        let mut s = self.clone_in(self.alloc());
+        let mut s = self.clone();
         s.elided = Some(elided);
         s
     }
@@ -355,7 +355,7 @@ impl Scope {
     /// A copy of this scope for an item inside the one it is of (a member of an impl or trait):
     /// each name's declaration is its container's.
     fn inside(&self, alloc: Mem) -> Scope {
-        let mut s = self.clone_in(alloc);
+        let mut s = self.clone();
         for e in s.names.iter_mut() {
             e.2 = e.2.from_inside(e.1);
         }
@@ -1140,7 +1140,7 @@ fn binding(
 ) -> Result<(RegionCol<Mem>, u32), RegionsRefusal> {
     let node_ty = intern(tys, PNode::ExProj { trait_: owner, name, args: oargs, term })?;
     let view = tys.view();
-    let mut st = St { binder: parent.binder.clone_in(cx.alloc), anon: 0, next_binder: parent.next_binder };
+    let mut st = St { binder: parent.binder.clone(), anon: 0, next_binder: parent.next_binder };
     let mut out: OwnedVec<'static, Region> = Vec::new();
     // The owner's lifetimes are the bound's when the owner is the bound's trait at the same
     // arguments; else (`Choice<'a, Error = E>` where `Choice<'a>: Decode<'a>` declares `type Error`)

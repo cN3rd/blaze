@@ -2209,8 +2209,8 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let mut bytes: alloc::vec::Vec<u8, Alloc<'static>> =
-                alloc::vec::Vec::with_capacity_in(enc_out.words.len() * 4, alloc);
+            let mut bytes: alloc::vec::Vec<u8> =
+                alloc::vec::Vec::with_capacity(enc_out.words.len() * 4);
             for &w in enc_out.words.iter() {
                 for b in w.to_le_bytes() {
                     bytes.push(b);
@@ -2344,7 +2344,7 @@ mod tests {
         assert_eq!(enc_out.block_word_off[1] % 4, 0, "loop block must be 16-byte aligned");
         assert_eq!(enc_out.words[0], enc::movz(X1, 0, 0));
 
-        let mut bytes: Vec<u8, Alloc<'static>> = Vec::with_capacity_in(enc_out.words.len() * 4, alloc);
+        let mut bytes: Vec<u8> = Vec::with_capacity(enc_out.words.len() * 4);
         for &w in enc_out.words.iter() {
             for b in w.to_le_bytes() {
                 bytes.push(b);

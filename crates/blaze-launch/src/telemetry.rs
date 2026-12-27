@@ -29,8 +29,6 @@
 
 use core::fmt;
 
-use blaze_own::planted::{NoPlant, Planted, Plants};
-
 use crate::Slot;
 
 /// Environment variable carrying the shared-memory telemetry ring file path from `blaze run`
@@ -434,7 +432,7 @@ impl Event {
             slot_or_op: 0,
             _pad2: 0,
             ts_ns,
-            a: blaze_own::blaze_int::Cast::<u32, u64>::widen(parent_thread),
+            a: parent_thread as u64,
             b: 0,
             c,
             d,
@@ -464,7 +462,7 @@ impl Event {
             a: wait_ns,
             b: mutex_ptr,
             c: waiter_pc,
-            d: blaze_own::blaze_int::Cast::<u32, u64>::widen(holder_thread),
+            d: holder_thread as u64,
             e: holder_pc,
         }
     }
@@ -553,27 +551,36 @@ pub enum ShadowPlant {
     ReuseSpanId,
 }
 
-impl Plants for ShadowPlant {}
-
 /// Per-thread bounded shadow return stack. Zero heap allocations; all logic sans-IO.
-pub struct ShadowStack<P: Planted<ShadowPlant> = NoPlant> {
+pub struct ShadowStack {
     entries: [ShadowEntry; SHADOW_DEPTH],
     len: usize,
     next_span: u64,
     overflows: u64,
     unwound: u64,
-    plant: P,
+    plant: ShadowPlant,
 }
 
-impl ShadowStack<NoPlant> {
+impl ShadowStack {
     /// An empty shadow stack starting span IDs at `1`.
-    pub const fn new() -> ShadowStack<NoPlant> {
-        ShadowStack::planted(NoPlant)
+    pub const fn new() -> ShadowStack {
+        ShadowStack::planted(ShadowPlant::None)
+    }
+
+    pub const fn planted(plant: ShadowPlant) -> ShadowStack {
+        ShadowStack {
+            entries: [ShadowEntry::EMPTY; SHADOW_DEPTH],
+            len: 0,
+            next_span: 1,
+            overflows: 0,
+            unwound: 0,
+            plant,
+        }
     }
 }
 
-impl Default for ShadowStack<NoPlant> {
-    fn default() -> ShadowStack<NoPlant> {
+impl Default for ShadowStack {
+    fn default() -> ShadowStack {
         ShadowStack::new()
     }
 }
@@ -595,18 +602,7 @@ fn exhausted_span_ids_leave_the_last_hook_intact() {
     assert_eq!(stack.leave(64, 3, |_| {}).map(|frame| frame.real_lr), Ok(42));
 }
 
-impl<P: Planted<ShadowPlant>> ShadowStack<P> {
-    pub const fn planted(plant: P) -> ShadowStack<P> {
-        ShadowStack {
-            entries: [ShadowEntry::EMPTY; SHADOW_DEPTH],
-            len: 0,
-            next_span: 1,
-            overflows: 0,
-            unwound: 0,
-            plant,
-        }
-    }
-
+impl ShadowStack {
     pub const fn depth(&self) -> usize {
         self.len
     }
@@ -634,7 +630,7 @@ impl<P: Planted<ShadowPlant>> ShadowStack<P> {
     /// Pops any top entries strictly below `sp` on a downward-growing stack (frames skipped by
     /// an unwind), invoking `on_unwound` for each.
     fn heal(&mut self, sp: u64, ts_ns: u64, on_unwound: &mut impl FnMut(UnwoundSpan)) {
-        let heal_equal = self.plant.has(ShadowPlant::HealOnEqualSp);
+        let heal_equal = self.plant == ShadowPlant::HealOnEqualSp;
         while let Some((top, entry)) = self.top() {
             let stale = if heal_equal { entry.caller_sp <= sp } else { entry.caller_sp < sp };
             if !stale {
@@ -670,7 +666,7 @@ impl<P: Planted<ShadowPlant>> ShadowStack<P> {
         let parent = self.current_span();
         let index = if self.len >= SHADOW_DEPTH {
             self.overflows = self.overflows.saturating_add(1);
-            if !self.plant.has(ShadowPlant::OverwriteOnFull) {
+            if self.plant != ShadowPlant::OverwriteOnFull {
                 return EnterOutcome::Overflow;
             }
             SHADOW_DEPTH - 1
@@ -682,7 +678,7 @@ impl<P: Planted<ShadowPlant>> ShadowStack<P> {
             return EnterOutcome::Overflow;
         };
         let span = SpanId(self.next_span);
-        if !self.plant.has(ShadowPlant::ReuseSpanId) {
+        if self.plant != ShadowPlant::ReuseSpanId {
             self.next_span = next_span;
         }
         *entry = ShadowEntry { slot, real_lr, caller_sp, start_ns: ts_ns, span, parent };

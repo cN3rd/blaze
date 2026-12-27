@@ -68,9 +68,9 @@ pub(crate) fn struct_key(i: u32) -> ItemKey {
 
 fn to_owned(t: PortableTys<'_>) -> Owned {
     let v = t.view();
-    let mut nodes = Vec::with_capacity_in(v.len(), TestHeap);
+    let mut nodes = Vec::with_capacity(v.len());
     nodes.extend(v.nodes().copied());
-    let mut lists = Vec::with_capacity_in(v.lists_len(), TestHeap);
+    let mut lists = Vec::with_capacity(v.lists_len());
     lists.extend(v.lists());
     Owned { nodes, lists }
 }
@@ -88,20 +88,20 @@ impl ToyWorld {
     /// A world whose owner takes one parameter of each type in `params` and returns `output`.
     pub(crate) fn new(structs: &[ToyStruct], params: &[FieldTy], output: FieldTy) -> Result<ToyWorld, CheckError> {
         let mut sig = PortableTys::new_in(blaze_own::testing::heap().alloc());
-        let mut sig_inputs = Vec::new_in(TestHeap);
+        let mut sig_inputs = Vec::new();
         for &p in params {
             sig_inputs.push(field_pty(&mut sig, p)?);
         }
         let sig_output = field_pty(&mut sig, output)?;
-        let mut adts = Vec::new_in(TestHeap);
+        let mut adts = Vec::new();
         for (i, s) in structs.iter().enumerate() {
             let i = crate::table_index(i)?;
             let mut t = PortableTys::new_in(blaze_own::testing::heap().alloc());
-            let mut fields = Vec::new_in(TestHeap);
+            let mut fields = Vec::new();
             for &(name, f) in s.fields.iter() {
                 fields.push(Field { name, ty: field_pty(&mut t, f)? });
             }
-            let mut variants = Vec::new_in(TestHeap);
+            let mut variants = Vec::new();
             variants.push(Variant {
                 key: struct_key(i),
                 name: Name(u64::from(i)),
@@ -117,8 +117,8 @@ impl ToyWorld {
             sig_output,
             sig_types: to_owned(sig),
             adts,
-            revealed: Vec::new_in(TestHeap),
-            missing: Vec::new_in(TestHeap),
+            revealed: Vec::new(),
+            missing: Vec::new(),
         })
     }
 

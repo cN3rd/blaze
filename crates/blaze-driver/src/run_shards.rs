@@ -153,7 +153,7 @@ mod tests {
         let mut row = CrateDigestRow { prefix: *b"test-id!", body_count: 0, acc: [0; 4] };
         let before = row;
         row.add_row(&[7; 192]);
-        let mut bytes = Vec::new_in(blaze_own::testing::heap().alloc());
+        let mut bytes = Vec::new();
         row.put_into(|part| bytes.extend_from_slice(part));
         assert_eq!(bytes.len(), 48);
         assert_eq!(CrateDigestRow::decode(&bytes), Ok(row));

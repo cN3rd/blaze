@@ -22,8 +22,8 @@ const-hex.workspace = true
 toml_edit.workspace = true
 unicode-width.workspace = true
 unicode-segmentation.workspace = true
-# The frame's highlighting: blaze's own lexer.
-# The frame's text and scratch: in the caller's allocator.
+rustc_lexer.workspace = true
+# The frame's highlighting uses the workspace lexer.
 
 [dev-dependencies]
 blaze-json-check.workspace = true

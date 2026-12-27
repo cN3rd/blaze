@@ -5,30 +5,29 @@
 //! hands back each such atom's [`VarKey`], because a record that folded one read it (its
 //! absence) and must list it (conditions.md, "Absent atoms").
 //!
-//! One reader of the grammar ([`read`]) feeds a [`Sink`]: the postfix ops in the task's arena
-//! ([`parse`]), or a value with no allocation at all ([`holds`], [`lone_atom`]), so a caller that
-//! only asks whether a predicate holds over a list of atoms needs no arena.
-//! [`parse_cfg`] borrows unchanged values and stores transformed text in the arena.
-//! [`parse`] and [`lone_atom`] require values that can outlive any scratch storage.
+//! One reader of the grammar ([`read`]) feeds a [`Sink`]: owned postfix ops
+//! ([`parse`]), or a value with no allocation at all ([`holds`], [`lone_atom`]).
+//! [`parse_cfg`] borrows unchanged values and owns decoded text.
 
 // #![blaze::sans_io]
 
-use alloc::vec::Vec;
-use blaze_own::Arena;
-use blaze_own::FixedVec;
-use blaze_own::planted::Planted;
+use alloc::{string::String, vec::Vec};
 
-use crate::bdd::{Cond, PlantedBdd};
+use crate::bdd::{Bdd, Cond};
 use crate::error::{CondError, ParseError};
-use crate::plant::CondPlant;
 use crate::space::{Atom, NameParts, Space, VarKey};
 
 /// One step of a predicate in postfix.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Op<'s> {
     True,
     False,
     Atom(Atom<'s>),
+    /// A decoded literal that cannot borrow its source.
+    Decoded {
+        name: &'s str,
+        value: String,
+    },
     /// The negation of the one operand before it.
     Not,
     /// The conjunction of the `n` operands before it (`all()` is true).
@@ -37,10 +36,10 @@ pub enum Op<'s> {
     Any(u32),
 }
 
-/// A cfg predicate in postfix, borrowing its atoms' text; the ops are finished, in the arena.
-#[derive(Clone, Copy, Debug)]
-pub struct Expr<'s, 'a> {
-    pub ops: &'a [Op<'s>],
+/// A cfg predicate in postfix, borrowing unchanged text and owning decoded literals.
+#[derive(Clone, Debug)]
+pub struct Expr<'s> {
+    pub ops: Vec<Op<'s>>,
 }
 
 /// The deepest nesting [`parse`] takes (rule 18).
@@ -94,7 +93,9 @@ impl<'s> Lexer<'s> {
             b')' => one(self, Tok::Close),
             b',' => one(self, Tok::Comma),
             b'=' => one(self, Tok::Eq),
-            b'"' | b'r' if b == b'"' || matches!(bytes.get(start + 1), Some(b'#' | b'"')) => (Tok::Quote, start),
+            b'"' | b'r' if b == b'"' || matches!(bytes.get(start + 1), Some(b'#' | b'"')) => {
+                (Tok::Quote, start)
+            }
             b if b == b'_' || b.is_ascii_alphabetic() || b >= 0x80 => {
                 let Some(rest) = self.text.get(start..) else { return (Tok::Bad, start) };
                 let mut chars = rest.chars();
@@ -155,7 +156,8 @@ impl<'s> Literal<'s> {
             let pos = text.len() - chars.as_str().len() - c.len_utf8();
             match c {
                 '"' if chars.as_str().starts_with(hashes) => {
-                    let body = text.get(quote + 1..pos).ok_or(ParseError::InvalidDelimiter { at })?;
+                    let body =
+                        text.get(quote + 1..pos).ok_or(ParseError::InvalidDelimiter { at })?;
                     return Ok((body, pos + 1 + hashes.len()));
                 }
                 '\r' => {
@@ -198,7 +200,9 @@ impl<'s> Literal<'s> {
             return Err(ParseError::NeedsArena { at: self.at });
         }
         // Decoded byte offsets need not match the escaped source. Name the literal itself.
-        let Ok(value) = core::str::from_utf8(out) else { return Err(ParseError::InvalidEscape { at: self.at }) };
+        let Ok(value) = core::str::from_utf8(out) else {
+            return Err(ParseError::InvalidEscape { at: self.at });
+        };
         Ok(value)
     }
 }
@@ -245,8 +249,13 @@ trait Sink<'s> {
     fn constant(&mut self, value: bool) -> Self::Value;
     /// `name` or `name = "value"`.
     fn atom(&mut self, atom: Atom<'s>) -> Self::Value;
-    /// A transformed value when this pass has no arena for its text.
-    fn without_storage(&mut self, name: &'s str, literal: Literal<'s>, len: usize) -> Result<Self::Value, ParseError>;
+    /// A transformed value that cannot borrow its source.
+    fn without_storage(
+        &mut self,
+        name: &'s str,
+        literal: Literal<'s>,
+        len: usize,
+    ) -> Result<Self::Value, ParseError>;
     /// `acc` with one more operand of `fun`.
     fn fold(&self, fun: Fun, acc: Self::Value, operand: Self::Value) -> Self::Value;
     /// `fun` closed over its `count` operands, folded into `acc`.
@@ -264,8 +273,9 @@ struct Opened<V> {
 
 /// Reads one predicate at the start of `text` into `sink`: its value and the byte offset after
 /// it. The one reader of the grammar; its open functions are a fixed stack of [`MOST_DEPTH`].
-fn read<'s, S: Sink<'s>>(text: &'s str, sink: &mut S, strings: Option<Arena<'s>>) -> Result<(S::Value, usize), ParseError> {
-    let mut open: FixedVec<Opened<S::Value>, MOST_DEPTH> = FixedVec::new();
+fn read<'s, S: Sink<'s>>(text: &'s str, sink: &mut S) -> Result<(S::Value, usize), ParseError> {
+    let mut open: [Option<Opened<S::Value>>; MOST_DEPTH] = [None; MOST_DEPTH];
+    let mut depth = 0;
     let mut lexer = Lexer { text, at: 0 };
     loop {
         // A predicate.
@@ -280,7 +290,7 @@ fn read<'s, S: Sink<'s>>(text: &'s str, sink: &mut S, strings: Option<Arena<'s>>
                         "not" => Fun::Not,
                         _ => return Err(ParseError::UnknownFunction { at }),
                     };
-                    if open.len() >= MOST_DEPTH {
+                    if depth >= MOST_DEPTH {
                         return Err(ParseError::TooDeep { at });
                     }
                     // `all()` and `any()`: closed at once.
@@ -293,7 +303,8 @@ fn read<'s, S: Sink<'s>>(text: &'s str, sink: &mut S, strings: Option<Arena<'s>>
                         sink.close(fun, empty, 0)
                     } else {
                         let opened = Opened { fun, count: 0, at, acc: sink.start(fun) };
-                        open.push(opened).map_err(|full| ParseError::TooDeep { at: full.value.at })?;
+                        open[depth] = Some(opened);
+                        depth += 1;
                         continue;
                     }
                 }
@@ -301,7 +312,11 @@ fn read<'s, S: Sink<'s>>(text: &'s str, sink: &mut S, strings: Option<Arena<'s>>
                     let _token = lexer.next();
                     let (value, vat) = lexer.next();
                     if value != Tok::Quote {
-                        return Err(if value == Tok::End { ParseError::End { at: vat } } else { ParseError::Unexpected { at: vat } });
+                        return Err(if value == Tok::End {
+                            ParseError::End { at: vat }
+                        } else {
+                            ParseError::Unexpected { at: vat }
+                        });
                     }
                     let literal = Literal { text, at: vat };
                     let mut len = 0;
@@ -310,18 +325,17 @@ fn read<'s, S: Sink<'s>>(text: &'s str, sink: &mut S, strings: Option<Arena<'s>>
                     // Every escape and CRLF strictly shortens the UTF-8 encoding.
                     if len == body.len() {
                         sink.atom(Atom::pair(name, body))
-                    } else if let Some(arena) = strings {
-                        let out = arena.try_put_iter(core::iter::repeat_n(0u8, len))?;
-                        sink.atom(Atom::pair(name, literal.write(out)?))
                     } else {
                         sink.without_storage(name, literal, len)?
                     }
                 }
-                Tok::Ident(_) | Tok::Quote | Tok::Close | Tok::Comma | Tok::End | Tok::Bad => match name {
-                    "true" => sink.constant(true),
-                    "false" => sink.constant(false),
-                    _ => sink.atom(Atom::flag(name)),
-                },
+                Tok::Ident(_) | Tok::Quote | Tok::Close | Tok::Comma | Tok::End | Tok::Bad => {
+                    match name {
+                        "true" => sink.constant(true),
+                        "false" => sink.constant(false),
+                        _ => sink.atom(Atom::flag(name)),
+                    }
+                }
             },
             Tok::End => return Err(ParseError::End { at }),
             Tok::Quote | Tok::Open | Tok::Close | Tok::Comma | Tok::Eq | Tok::Bad => {
@@ -331,7 +345,9 @@ fn read<'s, S: Sink<'s>>(text: &'s str, sink: &mut S, strings: Option<Arena<'s>>
         // After a complete predicate: fold it into the function it is an operand of, and close
         // what it completes.
         loop {
-            let Some(top) = open.last_mut() else { return Ok((value, lexer.at)) };
+            let Some(top) = depth.checked_sub(1).and_then(|i| open[i].as_mut()) else {
+                return Ok((value, lexer.at));
+            };
             top.count = top.count.checked_add(1).ok_or(ParseError::Unexpected { at: lexer.at })?;
             top.acc = sink.fold(top.fun, top.acc, value);
             let Opened { fun, count, at: fat, acc } = *top;
@@ -357,7 +373,8 @@ fn read<'s, S: Sink<'s>>(text: &'s str, sink: &mut S, strings: Option<Arena<'s>>
                 }
                 break;
             }
-            let _closed = open.pop().ok_or(ParseError::Unexpected { at })?;
+            depth -= 1;
+            let _closed = open[depth].take().ok_or(ParseError::Unexpected { at })?;
             if fun == Fun::Not && count != 1 {
                 return Err(ParseError::NotArity { at: fat });
             }
@@ -368,7 +385,7 @@ fn read<'s, S: Sink<'s>>(text: &'s str, sink: &mut S, strings: Option<Arena<'s>>
 
 /// [`read`] of a whole predicate: nothing but space may follow it.
 fn read_whole<'s, S: Sink<'s>>(text: &'s str, sink: &mut S) -> Result<S::Value, ParseError> {
-    let (value, end) = read(text, sink, None)?;
+    let (value, end) = read(text, sink)?;
     check_end(text, end)?;
     Ok(value)
 }
@@ -377,57 +394,53 @@ fn check_end(text: &str, end: usize) -> Result<(), ParseError> {
     let mut lexer = Lexer { text, at: end };
     match lexer.next() {
         (Tok::End, _) => Ok(()),
-        (Tok::Ident(_) | Tok::Quote | Tok::Open | Tok::Close | Tok::Comma | Tok::Eq | Tok::Bad, at) => {
-            Err(ParseError::Unexpected { at })
-        }
+        (
+            Tok::Ident(_) | Tok::Quote | Tok::Open | Tok::Close | Tok::Comma | Tok::Eq | Tok::Bad,
+            at,
+        ) => Err(ParseError::Unexpected { at }),
     }
 }
 
 /// Emit one op per completed predicate, in postfix order.
-enum Postfix<'s, 'out> {
-    Count(&'out mut usize),
-    Fill { ops: &'out mut [Op<'s>], at: usize },
+struct Postfix<'s> {
+    ops: Vec<Op<'s>>,
+    decode: bool,
 }
 
-impl<'s> Postfix<'s, '_> {
-    fn emit(&mut self, op: Op<'s>) {
-        match self {
-            Self::Count(len) => **len += 1,
-            Self::Fill { ops, at } => {
-                if let Some(slot) = ops.get_mut(*at) {
-                    *slot = op;
-                }
-                *at += 1;
-            }
-        }
-    }
-}
-
-impl<'s> Sink<'s> for Postfix<'s, '_> {
+impl<'s> Sink<'s> for Postfix<'s> {
     type Value = ();
 
     fn start(&self, _: Fun) {}
 
     fn constant(&mut self, value: bool) {
-        self.emit(if value { Op::True } else { Op::False });
+        self.ops.push(if value { Op::True } else { Op::False });
     }
 
     fn atom(&mut self, atom: Atom<'s>) {
-        self.emit(Op::Atom(atom));
+        self.ops.push(Op::Atom(atom));
     }
 
-    fn without_storage(&mut self, _: &'s str, literal: Literal<'s>, _: usize) -> Result<(), ParseError> {
-        match self {
-            Self::Count(count) => **count += 1,
-            Self::Fill { .. } => return Err(ParseError::NeedsArena { at: literal.at }),
+    fn without_storage(
+        &mut self,
+        name: &'s str,
+        literal: Literal<'s>,
+        len: usize,
+    ) -> Result<(), ParseError> {
+        if !self.decode {
+            return Err(ParseError::NeedsArena { at: literal.at });
         }
+        let mut bytes = alloc::vec![0; len];
+        literal.write(&mut bytes)?;
+        let value =
+            String::from_utf8(bytes).map_err(|_| ParseError::InvalidEscape { at: literal.at })?;
+        self.ops.push(Op::Decoded { name, value });
         Ok(())
     }
 
     fn fold(&self, _: Fun, _: (), _: ()) {}
 
     fn close(&mut self, fun: Fun, _: (), count: u32) {
-        self.emit(match fun {
+        self.ops.push(match fun {
             Fun::All => Op::All(count),
             Fun::Any => Op::Any(count),
             Fun::Not => Op::Not,
@@ -454,7 +467,12 @@ impl<'s, F: for<'v> Fn(Atom<'v>) -> bool> Sink<'s> for Holds<F> {
         (self.0)(atom)
     }
 
-    fn without_storage(&mut self, name: &'s str, literal: Literal<'s>, len: usize) -> Result<bool, ParseError> {
+    fn without_storage(
+        &mut self,
+        name: &'s str,
+        literal: Literal<'s>,
+        len: usize,
+    ) -> Result<bool, ParseError> {
         let mut scratch = [0u8; 16384];
         let out = scratch.get_mut(..len).ok_or(ParseError::NeedsArena { at: literal.at })?;
         Ok((self.0)(Atom::pair(name, literal.write(out)?)))
@@ -501,7 +519,12 @@ impl<'s> Sink<'s> for Lone {
         LoneVal::Atom(atom)
     }
 
-    fn without_storage(&mut self, _: &'s str, literal: Literal<'s>, _: usize) -> Result<Self::Value, ParseError> {
+    fn without_storage(
+        &mut self,
+        _: &'s str,
+        literal: Literal<'s>,
+        _: usize,
+    ) -> Result<Self::Value, ParseError> {
         Ok(LoneVal::NeedsArena(literal.at))
     }
 
@@ -514,41 +537,28 @@ impl<'s> Sink<'s> for Lone {
     }
 }
 
-fn postfix<'s, 'a>(
-    arena: Arena<'a>,
-    text: &'s str,
-    strings: Option<Arena<'s>>,
-) -> Result<(Expr<'s, 'a>, usize), ParseError> {
-    // A caller may have only a fixed stack arena. Count with the same grammar, then
-    // fill the final slice directly so no growth buffers compete with it for space.
-    let mut len = 0;
-    let ((), end) = read(text, &mut Postfix::Count(&mut len), None)?;
-    let ops = arena.try_put_iter(core::iter::repeat_n(Op::False, len))?;
-    let mut fill = Postfix::Fill { ops: &mut *ops, at: 0 };
-    let ((), filled_end) = read(text, &mut fill, strings)?;
-    if filled_end != end || !matches!(fill, Postfix::Fill { at, .. } if at == len) {
-        return Err(ParseError::Unexpected { at: end });
-    }
-    Ok((Expr { ops }, end))
+fn postfix<'s>(text: &'s str, decode: bool) -> Result<(Expr<'s>, usize), ParseError> {
+    let mut sink = Postfix { ops: Vec::new(), decode };
+    let ((), end) = read(text, &mut sink)?;
+    Ok((Expr { ops: sink.ops }, end))
 }
 
 /// Parse the first predicate of a cfg_attr, returning its end byte offset.
-pub fn parse_prefix<'s, 'a: 's>(arena: Arena<'a>, text: &'s str) -> Result<(Expr<'s, 's>, usize), ParseError> {
-    let short: Arena<'s> = Arena::of(arena.bump());
-    postfix(short, text, Some(short))
+pub fn parse_prefix(text: &str) -> Result<(Expr<'_>, usize), ParseError> {
+    postfix(text, true)
 }
 
-/// Parse a whole predicate. Decoded values live as long as both the arena and source.
-pub fn parse_cfg<'s, 'a: 's>(arena: Arena<'a>, text: &'s str) -> Result<Expr<'s, 's>, ParseError> {
-    let (expr, end) = parse_prefix(arena, text)?;
+/// Parse a whole predicate, owning decoded values.
+pub fn parse_cfg(text: &str) -> Result<Expr<'_>, ParseError> {
+    let (expr, end) = parse_prefix(text)?;
     check_end(text, end)?;
     Ok(expr)
 }
 
-/// Source-only atoms for callers retaining values after the op arena is gone.
+/// Source-only atoms for callers retaining values without owned decoded text.
 /// Use [`parse_cfg`] for strings requiring escape or newline decoding.
-pub fn parse<'s, 'a>(arena: Arena<'a>, text: &'s str) -> Result<Expr<'s, 'a>, ParseError> {
-    let (expr, end) = postfix(arena, text, None)?;
+pub fn parse(text: &str) -> Result<Expr<'_>, ParseError> {
+    let (expr, end) = postfix(text, false)?;
     check_end(text, end)?;
     Ok(expr)
 }
@@ -576,21 +586,21 @@ pub fn lone_atom(text: &str) -> Result<Option<Atom<'_>>, ParseError> {
 /// atoms are its features). Each atom the space does not hold is false, and its key is pushed
 /// to `absent`.
 pub fn lower(
-    expr: &Expr<'_, '_>,
-    space: &Space<'_>,
+    expr: &Expr<'_>,
+    space: &Space,
     package: &str,
-    bdd: &mut PlantedBdd<impl Planted<CondPlant>>,
+    bdd: &mut Bdd,
     absent: &mut Vec<VarKey>,
 ) -> Result<Cond, CondError> {
     let mut stack = Vec::<Cond>::with_capacity(expr.ops.len().min(256));
     for (at, op) in expr.ops.iter().enumerate() {
-        let value = match *op {
+        let value = match op {
             Op::True => Cond::TRUE,
             Op::False => Cond::FALSE,
-            Op::Atom(atom) => match space.atom(package, atom) {
+            Op::Atom(atom) => match space.atom(package, *atom) {
                 Some(var) => bdd.var(var)?,
                 None => {
-                    let key = absent_key(package, atom);
+                    let key = absent_key(package, *atom);
                     absent.push(key);
                     Cond::FALSE
                 }
@@ -599,14 +609,24 @@ pub fn lower(
                 let Some(c) = stack.pop() else { return Err(CondError::MalformedExpr { at }) };
                 c.not()
             }
+            Op::Decoded { name, value } => match space.atom(package, Atom::pair(name, value)) {
+                Some(var) => bdd.var(var)?,
+                None => {
+                    absent.push(absent_key(package, Atom::pair(name, value)));
+                    Cond::FALSE
+                }
+            },
             Op::All(n) | Op::Any(n) => {
                 let all = matches!(op, Op::All(_));
-                let n = n as usize;
+                let n = *n as usize;
                 // Pop the deepest variables first. Folding a flat list in
                 // ascending variable order rebuilds every prefix, costing
                 // quadratic nodes even though the final diagram is linear.
                 let base = stack.len().checked_sub(n).ok_or(CondError::MalformedExpr { at })?;
-                stack.as_mut_slice().get_mut(base..).ok_or(CondError::MalformedExpr { at })?
+                stack
+                    .as_mut_slice()
+                    .get_mut(base..)
+                    .ok_or(CondError::MalformedExpr { at })?
                     .sort_unstable_by_key(|&c| (bdd.level_of(c), c));
                 let mut acc = if all { Cond::TRUE } else { Cond::FALSE };
                 for _ in 0..n {

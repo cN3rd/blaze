@@ -979,7 +979,7 @@ pub(crate) fn old_home<D: Driver>(home: &Home, root: &std::path::Path, checkout:
         .map_err(|_| CliError::Text { what: "old checkout root id exceeds its hex buffer" })?;
     checkout_root.push_str(digits);
     let mut found = 0u32;
-    let mut items: std::vec::Vec<std::string::String, Global> = std::vec::Vec::new_in(Global);
+    let mut items: std::vec::Vec<std::string::String, Global> = std::vec::Vec::new();
     if !lent.has_root(OLD_HOME_LOOKED) {
         for folder in OLD_HOME {
             match std::fs::symlink_metadata(home.dir.join(folder)) {
@@ -1044,7 +1044,7 @@ pub(crate) struct ToolchainCrates {
 
 impl ToolchainCrates {
     pub(crate) fn new() -> ToolchainCrates {
-        ToolchainCrates { subjects: std::vec::Vec::new_in(Global) }
+        ToolchainCrates { subjects: std::vec::Vec::new() }
     }
 }
 

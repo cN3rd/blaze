@@ -430,7 +430,7 @@ impl Error<'_> {
     pub fn detach_in<'b>(self, alloc: SharedAlloc<'b>) -> Error<'b> {
         match self {
             Error::Cycle { names } => {
-                let mut kept = Vec::new_in(alloc);
+                let mut kept = Vec::new();
                 if let Err(error) = kept.try_extend_from_slice(&names) {
                     return Error::from(error);
                 }
@@ -708,22 +708,22 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             now: Time(0),
             kinds: options.kinds,
             state: State::Start,
-            tasks: BTreeMap::new_in(alloc),
-            ready_set: BTreeSet::new_in(alloc),
-            running_set: BTreeSet::new_in(alloc),
-            waiting_set: BTreeSet::new_in(alloc),
-            answered_set: BTreeSet::new_in(alloc),
+            tasks: BTreeMap::new(),
+            ready_set: BTreeSet::new(),
+            running_set: BTreeSet::new(),
+            waiting_set: BTreeSet::new(),
+            answered_set: BTreeSet::new(),
             live_by_stage: [0; STAGES],
             held_by_stage: [0; STAGES],
             held_unknown: 0,
             dormant_by_stage: [0; STAGES],
             to_grow_into: [0; STAGES],
-            held: BTreeSet::new_in(alloc),
-            dormant: BTreeSet::new_in(alloc),
-            finals: BTreeSet::new_in(alloc),
+            held: BTreeSet::new(),
+            dormant: BTreeSet::new(),
+            finals: BTreeSet::new(),
             tick,
             next: 0,
-            to_grow: BTreeSet::new_in(alloc),
+            to_grow: BTreeSet::new(),
             account: core::array::from_fn(|_| None),
             ticks: 0,
             cut_ticks: 0,
@@ -958,7 +958,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
 
     /// Parks `name` on `needs` (R2), refusing a need no merge can meet (R5).
     fn park(&mut self, worker: Worker, name: Name, needs: Needs<'a>) -> Result<TaskState<'a>, Error<'a>> {
-        let mut memo: SMap<'a, Name, Memo> = BTreeMap::new_in(self.alloc);
+        let mut memo: SMap<'a, Name, Memo> = BTreeMap::new();
         {
             let facts = self.facts();
             for read in needs.cells().iter() {
@@ -1110,7 +1110,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         let mut found = guard_column(CapVec::new(), alloc.local());
         // Each waiting task and the first of its needs not final now (`None`: woken).
         let mut looked = try_guarded_column(self.waiting_set.len(), alloc.local())?;
-        let mut memo: SMap<'a, Name, Memo> = BTreeMap::new_in(alloc);
+        let mut memo: SMap<'a, Name, Memo> = BTreeMap::new();
         {
             let facts = self.facts();
             for name in self.waiting_set.iter() {
@@ -1168,7 +1168,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         if self.dormant.is_empty() {
             return Ok(false);
         }
-        let dormant = core::mem::replace(&mut self.dormant, BTreeSet::new_in(self.alloc));
+        let dormant = core::mem::replace(&mut self.dormant, BTreeSet::new());
         self.dormant_by_stage = [0; STAGES];
         let mut changed = false;
         for name in dormant.iter() {
@@ -1270,7 +1270,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             return Ok(());
         }
         let alloc = self.alloc;
-        let answered = core::mem::replace(&mut self.answered_set, BTreeSet::new_in(alloc));
+        let answered = core::mem::replace(&mut self.answered_set, BTreeSet::new());
         let count = answered.len();
         let mut entered = try_guarded_column(count, alloc.local())?;
         let mut buffers = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count) }.map_err(blaze_own::AllocFailure::from)?;
@@ -1348,7 +1348,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     fn acc(&mut self, kind: Kind) -> Result<&mut Acc<'a>, Error<'a>> {
         let alloc = self.alloc;
         let slot = self.account.get_mut(kind.index()).ok_or(Error::Accounting("kind index"))?;
-        Ok(slot.get_or_insert_with(|| Acc { kind, runs: 0, parks: 0, work: 0, parked: 0, waited: BTreeMap::new_in(alloc), largest: None }))
+        Ok(slot.get_or_insert_with(|| Acc { kind, runs: 0, parks: 0, work: 0, parked: 0, waited: BTreeMap::new(), largest: None }))
     }
 
     /// One run of `name` that took `took`, a park when it `needed`.
@@ -1434,7 +1434,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             return Err(Error::PendingLeft { name });
         };
         let facts = self.facts();
-        let mut memo = BTreeMap::new_in(self.alloc);
+        let mut memo = BTreeMap::new();
         for need in needs.cells() {
             if self.waiting_set.contains(&need.of) {
                 {  edges.push(need.of) };
@@ -1448,7 +1448,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     /// R5: active tasks record their stack depth. Explore every need before
     /// closing a task, including indirect waits through the last answer.
     fn cycle(&self) -> Result<Option<SVec<'a, Name>>, Error<'a>> {
-        let mut visited: SMap<'a, Name, Option<usize>> = BTreeMap::new_in(self.alloc);
+        let mut visited: SMap<'a, Name, Option<usize>> = BTreeMap::new();
         let cap = self.alloc.local();
         let mut path = guard_column(CapVec::new(), cap);
         let mut edges = guard_column(CapVec::new(), cap);
@@ -1470,7 +1470,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                 match visited.get(&of) {
                     Some(Some(from)) => {
                         let cycle = path.get(*from..).ok_or(Error::PendingLeft { name: of })?;
-                        let mut names = Vec::try_with_capacity_in(cycle.len(), self.alloc).map_err(blaze_own::AllocFailure::from)?;
+                        let mut names = Vec::try_with_capacity(cycle.len()).map_err(blaze_own::AllocFailure::from)?;
                         for &(node, _, _) in cycle {
                             names.push(node);
                         }
@@ -1556,7 +1556,7 @@ impl<'r, 'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Facts<'r, 'a, S, L, R>
             None => {}
         }
         // Within the stage: every row reached through reads of this stage is final.
-        let mut seen: SSet<'a, Name> = BTreeSet::new_in(self.alloc);
+        let mut seen: SSet<'a, Name> = BTreeSet::new();
         let mut stack = guard_column(CapVec::new(), self.alloc.local());
         let mut reads = guard_column(CapVec::new(), self.alloc.local());
         let _ = seen.insert(of);
@@ -1642,7 +1642,7 @@ pub struct Host<'f, 'r, 'a, S: Scope, L = Answer<'a>, R = Paired<'a>> {
 
 impl<'f, 'r, 'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Host<'f, 'r, 'a, S, L, R> {
     pub fn new(facts: &'f Facts<'r, 'a, S, L, R>) -> Host<'f, 'r, 'a, S, L, R> {
-        Host { facts, memo: RefCell::new(BTreeMap::new_in(facts.alloc)), fault: Cell::new(None) }
+        Host { facts, memo: RefCell::new(BTreeMap::new()), fault: Cell::new(None) }
     }
 
     /// The recording host one run of `reader` reads through (K1): the only way a task asks the

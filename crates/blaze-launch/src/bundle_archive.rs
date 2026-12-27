@@ -296,7 +296,7 @@ fn read_u64(bytes: &[u8], at: usize) -> Result<u64, BundleArchiveError> {
     Ok(u64::from_le_bytes(raw))
 }
 
-/// The same encoder accepts a capability vector paired with its allocator or any byte sink.
+/// The same encoder accepts any byte sink.
 pub use self::encode_into as encode;
 
 /// Appends a deterministic archive to the caller's byte sink, rolling back on failure.
@@ -830,21 +830,19 @@ impl<'a> BundleArchiveView<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Alloc;
     use alloc::vec::Vec;
 
     use super::*;
 
-    fn buffer<'a>(alloc: Alloc<'a>) -> Vec<u8> {
+    fn buffer() -> Vec<u8> {
         Vec::new()
     }
 
     #[test]
     fn pure_rust_archive_round_trips_deterministically() {
-        let alloc = blaze_own::testing::heap().alloc();
         let boot = b"BZEX01\0\0synthetic-boot-image";
-        let mut first = buffer(alloc);
-        let mut second = buffer(alloc);
+        let mut first = buffer();
+        let mut second = buffer();
         encode_into(boot, &[], &mut first).expect("encode pure-rust archive");
         encode_into(boot, &[], &mut second).expect("encode deterministic repeat");
         assert_eq!(first.as_slice(), second.as_slice(), "encoding must be byte-identical");
@@ -856,7 +854,7 @@ mod tests {
         assert_eq!(view.verify_all_natives(), Ok(()));
 
         // Appending into an unaligned non-empty buffer pads relative to archive start.
-        let mut prefixed = buffer(alloc);
+        let mut prefixed = buffer();
         prefixed.extend_from_slice(&[0xee, 0xff, 0x11]);
         encode_into(boot, &[], &mut prefixed).expect("encode after unaligned prefix");
         let sliced = BundleArchiveView::decode(&prefixed[3..]).expect("decode unaligned-prefix archive");
@@ -865,7 +863,6 @@ mod tests {
 
     #[test]
     fn native_archive_round_trips_verifies_blake3_and_rejects_tamper() {
-        let alloc = blaze_own::testing::heap().alloc();
         let boot = b"BZEX01\0\0boot-with-native";
         let bnl2_payload = b"\xcf\xfa\xed\xfesynthetic-bnl2-dylib-bytes-0123456789";
         let aux_payload = b"\xcf\xfa\xed\xfeauxiliary-dylib";
@@ -891,7 +888,7 @@ mod tests {
             },
         ];
 
-        let mut wire = buffer(alloc);
+        let mut wire = buffer();
         encode_into(boot, &inputs, &mut wire).expect("encode archive with natives");
 
         let view = BundleArchiveView::decode(wire.as_slice()).expect("decode archive");
@@ -920,7 +917,7 @@ mod tests {
         assert_eq!(e1.payload(), aux_payload);
 
         // Tamper detection: flipping 1 bit inside the first native payload must fail BLAKE3 check.
-        let mut tampered = buffer(alloc);
+        let mut tampered = buffer();
         tampered.reserve(wire.len());
         tampered.extend_from_slice(wire.as_slice());
         let payload_pos = tampered
@@ -937,7 +934,6 @@ mod tests {
 
     #[test]
     fn refuses_host_paths_traversal_bad_targets_and_structural_corruption() {
-        let alloc = blaze_own::testing::heap().alloc();
         let boot = b"BZEX01\0\0boot";
         let payload = b"native-bytes";
 
@@ -951,7 +947,7 @@ mod tests {
             "C:\\libfoo.dll",
             "bad name.dylib",
         ] {
-            let mut out = buffer(alloc);
+            let mut out = buffer();
             let input = [NativeArtifactInput {
                 record_id: [1; 32],
                 kind: NativeArtifactKind::Bnl2Dylib,
@@ -969,7 +965,7 @@ mod tests {
         }
 
         for bad_target in ["", "macos", "-aarch64-darwin", "aarch64-darwin-", "aarch64/apple"] {
-            let mut out = buffer(alloc);
+            let mut out = buffer();
             let input = [NativeArtifactInput {
                 record_id: [1; 32],
                 kind: NativeArtifactKind::Bnl2Dylib,
@@ -987,7 +983,7 @@ mod tests {
         }
 
         // Duplicate primary BNL2 entry refused.
-        let mut out = buffer(alloc);
+        let mut out = buffer();
         let dup_bnl2 = [
             NativeArtifactInput {
                 record_id: [1; 32],
@@ -1011,7 +1007,7 @@ mod tests {
         assert_eq!(encode_into(boot, &dup_bnl2, &mut out), Err(BundleArchiveError::MultiplePrimaryBnl2));
 
         // Trailing bytes and non-zero padding refused on decode.
-        let mut good = buffer(alloc);
+        let mut good = buffer();
         encode_into(boot, &dup_bnl2[..1], &mut good).expect("encode valid");
         // A shorter but still valid triple leaves a byte inside the string table.
         let row = usize::try_from(read_u64(good.as_slice(), 32).expect("entries offset"))
@@ -1029,7 +1025,7 @@ mod tests {
             Some(BundleArchiveError::SectionLayout { what: "target not contiguous" })
         );
         good[row + 76] += 1;
-        let mut with_trailing = buffer(alloc);
+        let mut with_trailing = buffer();
         with_trailing.reserve(good.len() + 1);
         with_trailing.extend_from_slice(good.as_slice());
         with_trailing.push(0);
@@ -1038,7 +1034,7 @@ mod tests {
             Some(BundleArchiveError::TrailingBytes { extra: 1 })
         );
 
-        let mut bad_pad = buffer(alloc);
+        let mut bad_pad = buffer();
         bad_pad.reserve(good.len());
         bad_pad.extend_from_slice(good.as_slice());
         let last = bad_pad.len() - 1;

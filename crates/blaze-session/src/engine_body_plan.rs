@@ -251,7 +251,7 @@ impl<'f> Holders<'f> {
     pub(crate) fn cells<'a>(unit_cells: &[UnitCells], decided: Decision, passed: &[u32], reads: &[CellId], frame: &'a Frame) -> &'a [CellId] {
         let file_only = matches!(decided, Decision::NotHeld);
         let extra = if file_only { passed.len() } else { passed.len().saturating_mul(2) };
-        let mut ids = std::vec::Vec::with_capacity_in(extra + reads.len(), frame);
+        let mut ids = std::vec::Vec::with_capacity(extra + reads.len());
         for &unit in passed.iter() {
             if let Some(&pair) = usize::try_from(unit).ok().and_then(|i| unit_cells.get(i)) {
                 ids.push(pair.files);
@@ -686,7 +686,7 @@ impl ReachFiles {
 }
 
 struct LazyReach<'r> {
-    members: std::rc::Rc<crate::engine_members_record::View<'r>, blaze_own::Alloc<'static>>,
+    members: std::rc::Rc<crate::engine_members_record::View<'r>>,
     /// Crate-list index (`at: u32`) for each ranked unit `0..units.len()`, in rank order.
     member_at: Scratch<u32>,
     cache: core::cell::RefCell<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, blaze_own::Alloc<'static>>>,
@@ -710,7 +710,7 @@ pub(crate) fn member_files<'a>(member: &'a crate::engine_members_record::Member<
 
 impl<'r> LazyReach<'r> {
     fn new(
-        members: std::rc::Rc<crate::engine_members_record::View<'r>, blaze_own::Alloc<'static>>,
+        members: std::rc::Rc<crate::engine_members_record::View<'r>>,
         member_at: Scratch<u32>,
         alloc: blaze_own::Alloc<'static>,
     ) -> Self {
@@ -920,7 +920,7 @@ impl Reach {
     pub(crate) fn of_members_shared(
         list: &CrateList<'_>,
         scoped: Option<&crate::engine_check::ScopedUnits>,
-        members: std::rc::Rc<crate::engine_members_record::View<'static>, blaze_own::Alloc<'static>>,
+        members: std::rc::Rc<crate::engine_members_record::View<'static>>,
         found: &[FoundEdge],
         g: blaze_own::Alloc<'static>,
     ) -> Result<Reach, ReachUnknown> {
@@ -1245,7 +1245,7 @@ impl Outside {
     /// Every file's note, in outline order: what the command's tests read. Its scratch is
     /// `frame`'s.
     pub(crate) fn notes(&self, outlined: &[Outlined<'_>], frame: &Frame) -> std::vec::Vec<std::string::String, Global> {
-        let mut notes = std::vec::Vec::new_in(Global);
+        let mut notes = std::vec::Vec::new();
         let parents = core::cell::OnceCell::new();
         for file in self.files(outlined, frame).iter() {
             let parents = parents.get_or_init(|| parent_paths(outlined, frame));

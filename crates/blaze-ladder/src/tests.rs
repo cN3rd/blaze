@@ -15,7 +15,7 @@ const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", sh
 /// its build's error as findings ([`crate::run::RunError::refusals`]).
 fn refusals(files: &[SourceFile<'_>]) -> Vec<Refusal, Global> {
     match build_new(files, "src/main.rs", NEW, blaze_own::testing::heap().shared().local()) {
-        Ok(_) => Vec::new_in(Global),
+        Ok(_) => Vec::new(),
         Err(error) => error.refusals(),
     }
 }

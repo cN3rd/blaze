@@ -1281,7 +1281,7 @@ fn resolve(
     out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<RootId, blaze_roots::Unmounted> {
-    let mut relative = alloc::vec::Vec::new_in(alloc);
+    let mut relative = alloc::vec::Vec::new();
     let root = mounts.resolve(path, most, &mut relative)?;
     out.clear();
     out.extend_from_slice(&relative);

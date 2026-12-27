@@ -143,7 +143,7 @@ pub fn decide_stalled<'a, W: World>(
     exact: &[(ExprId, PTy)],
     world: &W,
     alloc: Alloc<'a>,
-) -> Result<Vec<Diag, Alloc<'a>>, StalledError> {
+) -> Result<Vec<Diag>, StalledError> {
     decide_stalled_listed(body, checked, types, exact, world, alloc).map(|(found, _)| found)
 }
 
@@ -159,7 +159,7 @@ pub fn decide_stalled_listed<'a, W: World>(
     exact: &[(ExprId, PTy)],
     world: &W,
     alloc: Alloc<'a>,
-) -> Result<(Vec<Diag, Alloc<'a>>, ReadList<'a>), StalledError> {
+) -> Result<(Vec<Diag>, ReadList<'a>), StalledError> {
     checked.decide_rows(body, types, exact, None, world, alloc, alloc, |_, _, _| {})
 }
 
@@ -168,14 +168,14 @@ pub fn decide_stalled_listed<'a, W: World>(
 pub struct StalledDecision<'a> {
     /// The findings of the goals that fail on the exact interiors, in row order: each row's own
     /// E0277, its `why` (where the solver walked one) naming rows of [`StalledDecision::why`].
-    pub found: Vec<Diag, Alloc<'a>>,
+    pub found: Vec<Diag>,
     /// What the decision asked the world ([`decide_stalled_listed`]).
     pub reads: ReadList<'a>,
     /// The why-chain column the findings' `Diag::why` name, as `Checked::why` is the check's:
     /// root first, each goal's types in [`StalledDecision::types`]. A `CoroutineSlot { slot }`
     /// step of a block of this body is element `slot` of the exact tuple the caller passed for
     /// the block (its sorted, deduplicated stored values).
-    pub why: Vec<WhyStep, Alloc<'a>>,
+    pub why: Vec<WhyStep>,
     /// The caller's table read in place (every type of the findings and the exact interiors is
     /// at its own index), with the chain's goal types after it.
     pub types: PortableTys<'a>,
@@ -202,7 +202,7 @@ impl Checked<'_> {
         world: &W, scratch: Alloc<'s>, out_alloc: Alloc<'a>, failed_field: impl FnMut(Diag, ExprId, PTy),
     ) -> Result<StalledDecision<'a>, StalledError> {
         let mut table = PortableTys::over(types, out_alloc)?;
-        let mut why = Vec::new_in(out_alloc);
+        let mut why = Vec::new();
         let chains = Chains { table: &mut table, why: &mut why };
         let (found, reads) = self.decide_rows(body, types.view(), exact, Some(chains), world, scratch, out_alloc, failed_field)?;
         Ok(StalledDecision { found, reads, why, types: table })
@@ -212,7 +212,7 @@ impl Checked<'_> {
     fn decide_rows<'a, 's, W: World>(
         &self, body: &BodyView<'_>, types: PTys<'_>, exact: &[(ExprId, PTy)], chains: Option<Chains<'_, '_, 'a>>,
         world: &W, scratch: Alloc<'s>, out_alloc: Alloc<'a>, mut failed_field: impl FnMut(Diag, ExprId, PTy),
-    ) -> Result<(Vec<Diag, Alloc<'a>>, ReadList<'a>), StalledError> {
+    ) -> Result<(Vec<Diag>, ReadList<'a>), StalledError> {
         let mut reads = Reads::new_in(world, scratch);
         let mut fields = crate::scratch_vec::<(Diag, ExprId, PTy)>(scratch);
         let result = decide(body, self, types, exact, &mut reads, scratch, out_alloc, &mut fields, chains);
@@ -233,15 +233,15 @@ impl Checked<'_> {
 /// types are interned in (an overlay over the caller's).
 struct Chains<'c, 't, 'a> {
     table: &'c mut PortableTys<'t>,
-    why: &'c mut Vec<WhyStep, Alloc<'a>>,
+    why: &'c mut Vec<WhyStep>,
 }
 
 fn decide<'a, 's, W: World>(
     body: &BodyView<'_>, checked: &Checked<'_>, types: PTys<'_>, exact: &[(ExprId, PTy)],
     reads: &mut Reads<'_, '_, W>, alloc: Alloc<'s>, out_alloc: Alloc<'a>, fields: &mut CapVec<(Diag, ExprId, PTy)>,
     mut chains: Option<Chains<'_, '_, 'a>>,
-) -> Result<Vec<Diag, Alloc<'a>>, StalledError> {
-    let mut out: Vec<Diag, Alloc<'a>> = Vec::new_in(out_alloc);
+) -> Result<Vec<Diag>, StalledError> {
+    let mut out: Vec<Diag> = Vec::new();
     if checked.stalled.is_empty() {
         return Ok(out);
     }
@@ -576,7 +576,7 @@ fn verify_without_superset<'a, W: World>(
 /// `Unsatisfied` at the same site with the same arguments, matching
 /// `Machine::drop_projections_of_unmet_traits`.
 fn drop_implied_projections(
-    out: &mut Vec<Diag, Alloc<'_>>,
+    out: &mut Vec<Diag>,
     fields: &mut CapVec<(Diag, ExprId, PTy)>,
     record: PTys<'_>,
 ) -> Result<(), StalledError> {

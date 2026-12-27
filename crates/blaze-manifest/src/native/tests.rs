@@ -2,7 +2,6 @@
 //! why. Each test flips by the one line of the manifest or pin it writes.
 
 use blaze_own::Alloc;
-use blaze_own::String;
 use blaze_own::format_in;
 use blaze_own::testing::heap;
 use toml_edit::Document;
@@ -11,7 +10,7 @@ use super::{CSafetyMode, GuestPath, NativeInputs, NativePin, PackageNativeC, Pac
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn read(text: &str) -> Result<usize, String<Alloc<'static>>> {
+fn read(text: &str) -> Result<usize, String> {
     let alloc = blaze_own::testing::heap().alloc();
     let doc = Document::parse(text).map_err(|error| format_in!(alloc, "invalid TOML: {error}"))?;
     NativeInputs::read(&doc, alloc).map(|inputs| inputs.inputs.len()).map_err(|refused| format_in!(alloc, "{refused}"))
@@ -122,7 +121,7 @@ fn a_bad_name_or_grant_is_refused() -> TestResult {
     Ok(())
 }
 
-fn pin(text: &str) -> Result<(), String<Alloc<'static>>> {
+fn pin(text: &str) -> Result<(), String> {
     let alloc = heap().alloc();
     NativePin::read(text.as_bytes(), alloc).map(|_| ()).map_err(|error| format_in!(alloc, "{error}"))
 }

@@ -28,7 +28,7 @@ use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;
 use blaze_own::Alloc;
 use blaze_own::Erased;
-use blaze_own::String as OwnString;
+use String as OwnString;
 use std::vec::Vec as OwnVec;
 use blaze_own::testing::TestHeap;
 use blaze_sim::{Broke, Config, Tape};
@@ -186,7 +186,7 @@ fn tar_of(folder: &str, files: &[(std::string::String, std::vec::Vec<u8>, bool)]
 }
 
 fn gzip(bytes: &[u8]) -> std::vec::Vec<u8> {
-    let mut out = OwnVec::new_in(Global);
+    let mut out = OwnVec::new();
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(bytes)?; out.extend_from_slice(&encoder.finish()?); Ok(()) })().unwrap();
     out.as_slice().to_vec()
 }

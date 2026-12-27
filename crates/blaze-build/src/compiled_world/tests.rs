@@ -159,7 +159,7 @@ fn world() -> CompiledWorldBuf<Global> {
 #[test]
 fn emit_reads_the_same_rows_and_payloads_directly_from_unaligned_bytes() {
     let cold = world();
-    let mut storage = Vec::new_in(Global);
+    let mut storage = Vec::new();
     storage.push(0);
     storage.extend_from_slice(cold.as_bytes());
     let bytes = &storage[1..];
@@ -220,7 +220,7 @@ fn rejects_torn_frames_bad_magic_root_and_payload_corruption() {
     for end in 0..bytes.len() {
         assert!(CompiledWorldView::from_bytes(&bytes[..end]).is_err(), "accepted {end} bytes");
     }
-    let mut changed = bytes.to_vec_in(Global);
+    let mut changed = bytes.to_vec();
     for at in [0, 5, 24, FRAME_LEN, bytes.len() - 1] {
         changed[at] ^= 1;
         assert!(CompiledWorldView::from_bytes(&changed).is_err(), "accepted corruption at {at}");
@@ -245,7 +245,7 @@ fn the_oracle_catches_resealed_directory_and_index_damage() -> WorldResult<()> {
     assert_eq!(original[ROW..ROW + 16], 17_u128.to_le_bytes());
     assert_eq!(original[ROW + 48..INDEX], [4, 0, 0, 1]);
 
-    let mut changed = original.to_vec_in(Global);
+    let mut changed = original.to_vec();
     changed[INDEX..].fill(0xff);
     assert!(matches!(
         CompiledWorldView::from_bytes(&changed),
@@ -260,7 +260,7 @@ fn the_oracle_catches_resealed_directory_and_index_damage() -> WorldResult<()> {
     seal_frame(&mut changed, TAG)?;
     assert!(CompiledWorldView::from_bytes(&changed).is_err());
 
-    let mut changed = original.to_vec_in(Global);
+    let mut changed = original.to_vec();
     seal_frame(&mut changed, *b"BZWRLD00")?;
     assert!(CompiledWorldView::from_bytes(&changed).is_err());
     changed[FRAME_LEN..FRAME_LEN + 4].fill(0xff);
@@ -293,7 +293,7 @@ fn reopening_refuses_invalid_spans_and_dangling_targets_in_each_edge_column() {
         (emit.air_deps.as_bytes(), 0),
     ] {
         let offset = column.as_ptr().addr() - bytes.as_ptr().addr() + field;
-        let mut changed = bytes.to_vec_in(Global);
+        let mut changed = bytes.to_vec();
         changed[offset..offset + 4].fill(0xff);
         assert_eq!(seal_frame(&mut changed, TAG), Ok(()));
         assert!(

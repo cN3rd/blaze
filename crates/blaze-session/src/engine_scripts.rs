@@ -270,7 +270,7 @@ fn try_patched_build_script<'a>(
             return None;
         }
         let core = made.world().crates.get(made.world().sysroot.core?.index())?;
-        let mut extra = Vec::with_capacity_in(core.input.cfg.len() + unit.features.len() + 1, alloc);
+        let mut extra = Vec::with_capacity(core.input.cfg.len() + unit.features.len() + 1);
         extra.extend(core.input.cfg.iter().copied().filter(|(name, _)| {
             !matches!(*name, "panic" | "feature" | "debug_assertions")
         }));
@@ -320,7 +320,7 @@ fn try_patched_build_script<'a>(
             name == "procmacro2_semver_exempt" || name.eq_ignore_ascii_case("sanitize") || name.starts_with("libc_unstable_")
                 || (name == "feature" && !library.features.iter().any(|feature| Some(feature) == atom.value.as_ref()))
         });
-    let mut features = Vec::with_capacity_in(library.features.len(), alloc);
+    let mut features = Vec::with_capacity(library.features.len());
     features.extend(library.features.iter().map(|feature| feature.as_str()));
     let (rustc_minor, is_nightly) = build_scripts::pinned_rustc_info()?;
     let output = build_scripts::try_patch_build_script(&build_scripts::BuildScriptPatchInput {
@@ -358,8 +358,8 @@ struct Ready<'a> {
 
 impl<'a> Ready<'a> {
     fn new(runs: &[RunPlan<'_>], frame: &'a Frame) -> Self {
-        let mut left = Vec::with_capacity_in(runs.len(), frame);
-        let mut queue = Vec::with_capacity_in(runs.len(), frame);
+        let mut left = Vec::with_capacity(runs.len());
+        let mut queue = Vec::with_capacity(runs.len());
         for (i, run) in runs.iter().enumerate() {
             left.push(run.inputs);
             if run.inputs == 0 {
@@ -452,7 +452,7 @@ impl ModuleJob<'_> {
 }
 
 enum ModuleAnswer {
-    Found { out: ContentId, payload: Vec<u8, SharedAlloc<'static>> },
+    Found { out: ContentId, payload: Vec<u8> },
     Failed(TaskFailure, Option<blaze_own::String<SharedAlloc<'static>>>, bool),
 }
 
@@ -555,12 +555,12 @@ impl ModuleJob<'_> {
         let erased = blaze_own::Erased::new(frame);
         let alloc = erased.handle();
         let name = task.planned.name;
-        let drive = |inputs| drive_task(name, task.key, task.planned.source, inputs, Vec::new_in(alloc), alloc);
+        let drive = |inputs| drive_task(name, task.key, task.planned.source, inputs, Vec::new(), alloc);
         let did = match self {
             Self::Build { wanted, home_root, scripts_producer, compile, resume } => {
                 // Another run of the same script may already have published the module.
                 let lookup = if resume.is_some() { LookupPlan::CheckStore } else { plan };
-                let result = crate::script_modules::run(home_root, wanted, lookup, scripts_producer, compile, slot, &drive(Vec::new_in(alloc)), frame)?;
+                let result = crate::script_modules::run(home_root, wanted, lookup, scripts_producer, compile, slot, &drive(Vec::new()), frame)?;
                 if let (Some(mut job), Did::Done(made)) = (resume, &result) {
                     job.admission = crate::scripts::Admission::Resumed(wanted, made.out);
                     return Ok(WorkerOutput::Run(crate::scripts::pooled(&job)));
@@ -570,11 +570,11 @@ impl ModuleJob<'_> {
             #[cfg(test)]
             Self::Fixture => return Ok(WorkerOutput::Module(ModuleAnswer::Found {
                 out: name.subject,
-                payload: Vec::new_in(heap.shared()),
+                payload: Vec::new(),
             })),
             Self::Proc { elided, mut crates, home_root, checkout, graph, scripts_producer, compile } => {
                 let mut handed = LookupStore { name, graph: None, unexpected_list: false };
-                let mut inputs = Vec::new_in(alloc);
+                let mut inputs = Vec::new();
                 inputs.extend(graph);
                 let rows = crate::sweep::Rows::new_in(frame);
                 let place = crate::macros::Place { home_root, checkout, members: None, rows: &rows };
@@ -586,7 +586,7 @@ impl ModuleJob<'_> {
         let answer = match did {
             Did::Done(made) => {
                 // Ready edits and pinned launches read the dependency-probe tag from this payload.
-                let mut payload = Vec::with_capacity_in(made.payload.len(), heap.shared());
+                let mut payload = Vec::with_capacity(made.payload.len());
                 payload.extend_from_slice(&made.payload);
                 ModuleAnswer::Found { out: made.out, payload }
             }
@@ -668,7 +668,7 @@ pub(crate) struct ScriptReady<'a> {
 
 impl<'a> ScriptReady<'a> {
     pub(crate) fn new(frame: &'a Frame) -> Self {
-        Self { visited: BTreeMap::new_in(frame), stack: Vec::new_in(frame), generation: 0 }
+        Self { visited: BTreeMap::new(), stack: Vec::new(), generation: 0 }
     }
 
     pub(crate) fn clear(&mut self) { self.generation += 1; }
@@ -766,14 +766,14 @@ impl<'s> ScriptQueue<'s> {
             elided_macros: None,
             compile_inputs: None,
             wave_lease: None,
-            unit_weights: Vec::new_in(jobs),
-            macro_weights: Vec::new_in(jobs),
-            order: BTreeMap::new_in(jobs), waiting: BTreeMap::new_in(jobs),
-            lookups: BTreeMap::new_in(jobs), cold_waiting: BTreeMap::new_in(jobs),
-            running: BTreeMap::new_in(jobs),
-            answered: BTreeMap::new_in(jobs),
+            unit_weights: Vec::new(),
+            macro_weights: Vec::new(),
+            order: BTreeMap::new(), waiting: BTreeMap::new(),
+            lookups: BTreeMap::new(), cold_waiting: BTreeMap::new(),
+            running: BTreeMap::new(),
+            answered: BTreeMap::new(),
             #[cfg(test)]
-            calendar: BTreeMap::new_in(jobs),
+            calendar: BTreeMap::new(),
         }
     }
 
@@ -816,7 +816,7 @@ impl<'s> ScriptQueue<'s> {
                 self.macro_weights = macro_weights;
             }
         }
-        let mut members = Vec::new_in(self.jobs);
+        let mut members = Vec::new();
         if let Some(list) = handles.members {
             for entry in list {
                 members.push((entry.id, work::held_str(entry.dir.as_str(), self.jobs.arena()), entry.kind));
@@ -1216,12 +1216,12 @@ fn scoped_module_sets<'f>(
     let list = world.list();
     // Each run enters the work list once, even when several readers need its links.
     let runs = list.runs().count();
-    let mut seen = std::collections::BTreeSet::new_in(frame);
-    let mut allowed_scripts = Vec::with_capacity_in(runs, frame);
-    let mut script_modules = Vec::with_capacity_in(list.modules().count() + runs, frame);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut allowed_scripts = Vec::with_capacity(runs);
+    let mut script_modules = Vec::with_capacity(list.modules().count() + runs);
     // The stored macro subjects are deduplicated. Distinct rows can share one.
     let macro_rows = (0..list.len()).filter(|&at| list.proc_macro(at)).count();
-    let mut macro_modules = Vec::with_capacity_in(macro_rows, frame);
+    let mut macro_modules = Vec::with_capacity(macro_rows);
     for at in 0..list.len() {
         if !scoped.allows(at) {
             continue;
@@ -1441,7 +1441,7 @@ pub(crate) fn plan_dep_probe_tags_at<'f>(
         (None, None) => return Ok(planned),
     };
 
-    let mut script_units: Vec<(ContentId, blaze_unit_graph::UnitId), &'f Frame> = Vec::new_in(frame);
+    let mut script_units: Vec<(ContentId, blaze_unit_graph::UnitId), &'f Frame> = Vec::new();
     if has_scripts {
         let mut last = None;
         for subject in world.script_module_subjects() {
@@ -1641,17 +1641,17 @@ impl<'f> ScriptsStage<'f> {
             macros: None,
             planned_macro_probes: GuardedVec::new_in(alloc),
             identity_pack: None,
-            verified_packs: Vec::new_in(frame),
+            verified_packs: Vec::new(),
             planned_script_probes: GuardedVec::new_in(alloc),
-            reads: Vec::new_in(frame),
-            runs: Vec::new_in(frame),
-            completed: BTreeMap::new_in(frame),
-            previous: BTreeMap::new_in(frame),
-            made: Vec::new_in(frame),
+            reads: Vec::new(),
+            runs: Vec::new(),
+            completed: BTreeMap::new(),
+            previous: BTreeMap::new(),
+            made: Vec::new(),
             results: GuardedVec::new_in(alloc),
-            given: Vec::new_in(frame),
-            made_given: BTreeMap::new_in(frame),
-            fresh: Vec::new_in(frame),
+            given: Vec::new(),
+            made_given: BTreeMap::new(),
+            fresh: Vec::new(),
             tools: None,
             plant: crate::engine_script_reads::ReadsPlant::None,
             reads_planned: false,
@@ -1662,9 +1662,9 @@ impl<'f> ScriptsStage<'f> {
             tick: 0,
             kept_runs: 0,
             holes: (0, None),
-            unkept: Vec::new_in(frame),
+            unkept: Vec::new(),
             reran: 0,
-            identical: Vec::new_in(frame),
+            identical: Vec::new(),
         }
     }
 
@@ -1700,7 +1700,7 @@ impl<'f> ScriptsStage<'f> {
     /// The profile's line of the scripts' reads of the checkout: the cells this request planned
     /// or made, by kind; the runs kept; the holes, and the first one's words.
     pub(crate) fn profile(&self, text: &mut blaze_own::String<&Frame>) {
-        let mut cells = std::collections::BTreeMap::new_in(*text.allocator());
+        let mut cells = std::collections::BTreeMap::new();
         for (name, _, kind) in self.given.iter() {
             cells.insert(*name, *kind);
         }
@@ -1840,7 +1840,7 @@ impl<'f> ScriptsStage<'f> {
         let unit_graph = Name::unit_graph();
         self.mark(unit_graph, Some((tools.key(unit_graph, &graph.source), record.out)));
         let reads_only = |names: &[Name]| -> Vec<Name, &'f Frame> {
-            let mut reads = Vec::with_capacity_in(names.len(), frame);
+            let mut reads = Vec::with_capacity(names.len());
             reads.extend_from_slice(names);
             reads
         };
@@ -1921,7 +1921,7 @@ impl<'f> ScriptsStage<'f> {
         planned.dedup_by_key(|one| one.name);
         self.reads.sort_unstable_by_key(|(name, _)| *name);
         self.reads.dedup_by_key(|(name, _)| *name);
-        let mut native = Vec::new_in(frame);
+        let mut native = Vec::new();
         native.extend(names.script_keys().filter_map(|(subject, _, placement)|
             (placement == crate::scripts::RanAs::Native).then_some(subject)));
         native.sort_unstable();
@@ -1933,7 +1933,7 @@ impl<'f> ScriptsStage<'f> {
                 None
             };
             let is_native = one.name.kind == Kind::Script && native.binary_search(&one.name.subject).is_ok();
-            self.runs.push(RunPlan { task: EngineTask { planned: one, key: tools.key(one.name, &one.source) }, script, native: is_native, inputs: 0, readers: Vec::new_in(frame) });
+            self.runs.push(RunPlan { task: EngineTask { planned: one, key: tools.key(one.name, &one.source) }, script, native: is_native, inputs: 0, readers: Vec::new() });
         }
         // Every run waits for its own lookup and the scripts whose bytes it receives.
         // The unit graph has already been committed by the Units stage.
@@ -1987,8 +1987,8 @@ impl<'f> ScriptsStage<'f> {
     fn drive(&self, task: &EngineTask, heap: blaze_own::Alloc<'static>) -> Result<blaze_drive::Task<'static>, CliError> {
         let name = task.planned.name;
         let at = self.reads.binary_search_by_key(&name, |(name, _)| *name).map_err(|_| EngineCheckError::MissingEntry { task: name, table: Table::ScriptReads, key: name })?;
-        let mut inputs = Vec::new_in(heap);
-        let mut failed = Vec::new_in(heap);
+        let mut inputs = Vec::new();
+        let mut failed = Vec::new();
         for &read in &self.reads.get(at).ok_or_else(|| EngineCheckError::MissingEntry { task: name, table: Table::ScriptReads, key: name })?.1 {
             match self.output(read).ok_or_else(|| EngineCheckError::Unseen { task: name, read })? {
                 Some((key, out)) => inputs.push(Input { name: read, at: key, out }),
@@ -2090,7 +2090,7 @@ impl<'f> ScriptsStage<'f> {
         }
         #[cfg(test)]
         if let Some(runner) = self.runner {
-            let mut given = Vec::new_in(jobs);
+            let mut given = Vec::new();
             for input in drive.inputs.iter().filter(|input| input.name.kind == Kind::Script) {
                 let payload: &'j [u8] = jobs.alloc(work::payload(store, input)?).payload();
                 given.push((*input, payload));
@@ -3297,7 +3297,7 @@ fn complete_macro_elisions<'s>(
     if already_elided == verified {
         return prior;
     }
-    let mut all = Vec::with_capacity_in(prior.len() + 1, jobs);
+    let mut all = Vec::with_capacity(prior.len() + 1);
     all.extend(prior.iter().copied().filter(|key| *key != subject));
     if verified {
         all.push(subject);
@@ -3616,7 +3616,7 @@ fn compute_module_weights<'s>(
     scratch: &Frame,
 ) -> (Vec<u32, &'s Frame>, Vec<(ContentId, u32), &'s Frame>) {
     let n = graph.units.len();
-    let mut rev_degree = Vec::with_capacity_in(n, scratch);
+    let mut rev_degree = Vec::with_capacity(n);
     rev_degree.resize(n, 0u32);
     for u in graph.units.iter() {
         for dep in u.deps.iter() {
@@ -3625,12 +3625,12 @@ fn compute_module_weights<'s>(
             }
         }
     }
-    let mut unit_weights = Vec::with_capacity_in(n, out_frame);
+    let mut unit_weights = Vec::with_capacity(n);
     unit_weights.resize(n, 0u32);
-    let mut macro_weights: Vec<(ContentId, u32), &'s Frame> = Vec::new_in(out_frame);
-    let mut seen_epoch = Vec::with_capacity_in(n, scratch);
+    let mut macro_weights: Vec<(ContentId, u32), &'s Frame> = Vec::new();
+    let mut seen_epoch = Vec::with_capacity(n);
     seen_epoch.resize(n, 0u32);
-    let mut stack: Vec<usize, &Frame> = Vec::new_in(scratch);
+    let mut stack: Vec<usize, &Frame> = Vec::new();
     let mut epoch = 0u32;
 
     for (idx, u) in graph.units.iter().enumerate() {
@@ -3919,7 +3919,7 @@ mod readiness_tests {
     #[test]
     fn proc_lookup_lane_dispatches_concurrently_and_blocks_names_until_settled() {
         let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("queue test frame");
-        let mut waiting = BTreeMap::new_in(&frame);
+        let mut waiting = BTreeMap::new();
 
         for i in 0u8..4 {
             let id = ContentId::of("proc-lookup-test", &[i]);
@@ -4268,7 +4268,7 @@ mod readiness_tests {
                 FastWork { names_ready: true, ..FastWork::default() },
             ] {
                 let pool = PoolSlots { width, used: core::cell::Cell::new(0) };
-                let mut waiting = BTreeMap::new_in(&frame);
+                let mut waiting = BTreeMap::new();
                 for key in 0usize..7 {
                     waiting.insert(key, mode);
                 }
@@ -4307,7 +4307,7 @@ mod readiness_tests {
                 }
 
                 // Complete one job per step. Refill before the other workers finish.
-                let mut active = BTreeMap::new_in(&frame);
+                let mut active = BTreeMap::new();
                 for finished in 1usize..7 {
                     while let Admission::Start(key, slots) = cold_admission(
                         &waiting, |&m| Some(m), &pool, &running, &warmed, FastWork::default(),
@@ -4336,7 +4336,7 @@ mod readiness_tests {
         use crate::native_module_compile::CompileMode;
         let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("frame");
         let pool = PoolSlots { width: 8, used: core::cell::Cell::new(0) };
-        let mut waiting = BTreeMap::new_in(&frame);
+        let mut waiting = BTreeMap::new();
         let mut warmed = [false; 2];
         let mut running = [0; 2];
         let pm = CompileMode::ProcMacro;
@@ -4365,7 +4365,7 @@ mod readiness_tests {
         use crate::native_module_compile::CompileMode;
         let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("frame");
         let pool = PoolSlots { width: 8, used: core::cell::Cell::new(4) };
-        let mut waiting = BTreeMap::new_in(&frame);
+        let mut waiting = BTreeMap::new();
         waiting.insert(0, (ScriptLane::Native, CompileMode::BuildScript));
         let eligible = |&(lane, mode): &(ScriptLane, CompileMode)| lane.can_dispatch(4, 4).then_some(mode);
         let fast = FastWork { running: 4, ..FastWork::default() };

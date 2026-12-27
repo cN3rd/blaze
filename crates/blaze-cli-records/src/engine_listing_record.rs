@@ -814,13 +814,13 @@ mod tests {
     }
 
     fn part_bytes<'a>(rows: &Rows<'_>, alloc: blaze_own::SharedAlloc<'a>) -> blaze_engine::SVec<'a, u8> {
-        let mut out = Vec::new_in(alloc);
+        let mut out = Vec::new();
         encode_part(rows, &mut out);
         out
     }
 
     fn join_bytes<'a>(joined: &Joined<'_>, alloc: blaze_own::SharedAlloc<'a>) -> blaze_engine::SVec<'a, u8> {
-        let mut out = Vec::new_in(alloc);
+        let mut out = Vec::new();
         encode_join(joined, &mut out);
         out
     }

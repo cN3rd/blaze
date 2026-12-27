@@ -116,15 +116,15 @@ pub enum Front2Refusal {
     ItemMacro { call: LibKey, name: Box<str>, error: blaze_expand::ExpandError },
     /// A `mod` declaration in the program's crate names a file that does not exist (E0583).
     MissingModule {
-        name: blaze_own::String<Alloc<'static>>,
-        rs: blaze_own::String<Alloc<'static>>,
-        mod_rs: Option<blaze_own::String<Alloc<'static>>>,
+        name: String<Alloc<'static>>,
+        rs: String<Alloc<'static>>,
+        mod_rs: Option<String<Alloc<'static>>>,
     },
     /// A `mod` declaration in the program's crate matches multiple conflicting `.bl`/`.rs` files.
     AmbiguousModule {
-        name: blaze_own::String<Alloc<'static>>,
-        first: blaze_own::String<Alloc<'static>>,
-        second: blaze_own::String<Alloc<'static>>,
+        name: String<Alloc<'static>>,
+        first: String<Alloc<'static>>,
+        second: String<Alloc<'static>>,
     },
     /// The crate root names no `main` in the value namespace.
     NoMain,
@@ -348,17 +348,17 @@ struct Tabled<'n> {
 /// them in for as long as it holds the body ([`Literals::new`]: the store's `tys.alloc()`).
 struct Literals {
     texts: LitTexts,
-    ints: Vec<(ExprId, u128), Alloc<'static>>,
-    int_pats: Vec<(PatId, u128), Alloc<'static>>,
-    strings: Vec<(ExprId, Box<[u8], Alloc<'static>>), Alloc<'static>>,
+    ints: Vec<(ExprId, u128)>,
+    int_pats: Vec<(PatId, u128)>,
+    strings: Vec<(ExprId, Box<[u8]>), Alloc<'static>>,
     /// Each float literal: its text rounded to the nearest `f64` and `f32` ([`float_bits`]).
-    floats: Vec<(ExprId, (u64, u32)), Alloc<'static>>,
+    floats: Vec<(ExprId, (u64, u32))>,
     /// Each float literal pattern's magnitude (the `-` of a `NegLit` dropped), as `floats`.
-    float_pats: Vec<(PatId, (u64, u32)), Alloc<'static>>,
+    float_pats: Vec<(PatId, (u64, u32))>,
     /// Each string or byte string literal pattern's bytes, unescaped.
-    str_pats: Vec<(PatId, Box<[u8], Alloc<'static>>), Alloc<'static>>,
+    str_pats: Vec<(PatId, Box<[u8]>), Alloc<'static>>,
     /// Each `format_args!` template the builder reads (fmt_template.rs), by expression, sorted.
-    templates: Vec<(ExprId, super::fmt_template::Template), Alloc<'static>>,
+    templates: Vec<(ExprId, super::fmt_template::Template)>,
 }
 
 impl Literals {
@@ -366,13 +366,13 @@ impl Literals {
     fn new(alloc: Alloc<'static>) -> Literals {
         Literals {
             texts: LitTexts::default(),
-            ints: Vec::new_in(alloc),
-            int_pats: Vec::new_in(alloc),
-            strings: Vec::new_in(alloc),
-            floats: Vec::new_in(alloc),
-            float_pats: Vec::new_in(alloc),
-            str_pats: Vec::new_in(alloc),
-            templates: Vec::new_in(alloc),
+            ints: Vec::new(),
+            int_pats: Vec::new(),
+            strings: Vec::new(),
+            floats: Vec::new(),
+            float_pats: Vec::new(),
+            str_pats: Vec::new(),
+            templates: Vec::new(),
         }
     }
 }
@@ -383,7 +383,7 @@ impl Literals {
 /// the parse refuses.
 fn float_bits(text: &str) -> Option<(u64, u32)> {
     let t = text.strip_suffix("f32").or_else(|| text.strip_suffix("f64")).unwrap_or(text);
-    let mut digits = blaze_own::String::new_in(Alloc::global());
+    let mut digits = String::new_in(Alloc::global());
     for ch in t.chars().filter(|&ch| ch != '_') {
         digits.push(ch);
     }
@@ -582,8 +582,8 @@ fn made_statics(
 fn body_references(
     checked: &Checked<'static>,
     mut function: impl FnMut(ItemKey),
-    consts: &mut Vec<ItemKey, Alloc<'_>>,
-    statics: &mut Vec<ItemKey, Alloc<'_>>,
+    consts: &mut Vec<ItemKey>,
+    statics: &mut Vec<ItemKey>,
 ) {
     let args = checked.const_args.column::<0>();
     for (e, &def) in checked.expr_defs.column::<0>().iter().zip(checked.expr_defs.column::<1>()) {
@@ -618,16 +618,16 @@ fn eval_const<'n, S: super::source::NamesSource<'n>>(r: &mut Records<'_, 'n, S>,
 fn const_values<'c, 'n, S: super::source::NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     bodies: impl Iterator<Item = &'c Checked<'static>>,
-    statics: &mut Vec<ItemKey, Alloc<'static>>,
+    statics: &mut Vec<ItemKey>,
 ) -> (Vec<(ItemKey, DataRecord<Global>), Global>, Vec<(ItemKey, Box<str>), Global>) {
-    let mut asked = Vec::new_in(r.store.tys.alloc());
+    let mut asked = Vec::new();
     for c in bodies {
         body_references(c, |_| {}, &mut asked, statics);
     }
     asked.sort_unstable();
     asked.dedup();
-    let mut values = Vec::with_capacity_in(asked.len(), Global);
-    let mut refused = Vec::new_in(Global);
+    let mut values = Vec::with_capacity(asked.len());
+    let mut refused = Vec::new();
     for k in asked {
         match eval_const(r, k) {
             Ok(record) => values.push((k, record)),
@@ -642,7 +642,7 @@ fn const_values<'c, 'n, S: super::source::NamesSource<'n>>(
 /// A trait whose table cannot be made is refused by name: in a survey filed in `left_out`
 /// (a vtable of it is then the builder's `NoTrait`), in a run the program's refusal.
 fn dyn_principals<'v>(views: impl Iterator<Item = PTys<'v>>) -> Vec<ItemKey, Global> {
-    let mut asked: Vec<ItemKey, Global> = Vec::new_in(Global);
+    let mut asked: Vec<ItemKey, Global> = Vec::new();
     for v in views {
         for n in v.nodes() {
             if let tc::PNode::Dynamic(l) = *n {
@@ -1087,7 +1087,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         for (m, s) in self.mains.iter().zip(spells.iter()) {
             scopes.push(m.scope(s));
         }
-        let mut walk_from = Vec::with_capacity_in(self.mains.len(), Global);
+        let mut walk_from = Vec::with_capacity(self.mains.len());
         for ((m, c), scope) in self.mains.iter().zip(self.checked.iter_mut()).zip(scopes.iter()) {
             let first = match c {
                 Some(c) => First::CheckedBody(m, c),
@@ -1127,7 +1127,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                     // The cause a caller's build names ([`RunError::LeftOut`]'s `why`): the class
                     // and its WHOLE detail, on one line (rule 19: an error names the thing; a cut
                     // at 160 characters hid the failing goal of Class O, 2026-11-16).
-                    let mut why = blaze_own::String::with_capacity_in(class.len() + 2 + detail.len(), self.alloc);
+                    let mut why = String::with_capacity_in(class.len() + 2 + detail.len(), self.alloc);
                     why.push_str(class);
                     why.push_str(": ");
                     for c in detail.chars() {
@@ -1263,7 +1263,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         let bodies = self.checked.iter().flatten()
             .chain(census_bodies.iter().map(|(_, c)| c))
             .chain(self.inline_specs.iter().map(|s| &s.checked));
-        let mut static_keys = Vec::new_in(self.alloc);
+        let mut static_keys = Vec::new();
         let (values, refused) = const_values(records, bodies.clone(), &mut static_keys);
         for (k, why) in refused {
             let constant = fn_shown(records, k).into_boxed_str();
@@ -1370,7 +1370,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // so it has no one entry.
         let mut entry = if self.tests { None } else { main.first().map(|_| 0) };
         let g = Global;
-        let mut fns = Vec::with_capacity_in(main.len() + bodies.len() + bodiless.len(), g);
+        let mut fns = Vec::with_capacity(main.len() + bodies.len() + bodiless.len());
         let mut by_key = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g);
         let all = main.into_iter().chain(bodies.into_iter());
         let mut inline_for_specs = Vec::with_capacity(spec_lowered.len());
@@ -1556,7 +1556,7 @@ impl<'n> Front2Program<'n> {
     ) -> Result<Made<'n>, Front2Refusal> {
         if matches!(starts, Starts::Main) {
             let own_str = |s: &str| {
-                let mut out = blaze_own::String::new_in(alloc);
+                let mut out = String::new_in(alloc);
                 out.push_str(s);
                 out
             };
@@ -1579,7 +1579,7 @@ impl<'n> Front2Program<'n> {
                     }
                     blaze_scope::task::WalkNote::PathFileNotFound { path, .. } => {
                         return Err(Front2Refusal::MissingModule {
-                            name: blaze_own::String::new_in(alloc),
+                            name: String::new_in(alloc),
                             rs: own_str(path.as_str()),
                             mod_rs: None,
                         });
@@ -1617,13 +1617,13 @@ impl<'n> Front2Program<'n> {
             tests: false,
             mains: Vec::new(),
             checked: Vec::new(),
-            recipes: Vec::new_in(g),
-            shapes: Vec::new_in(g),
+            recipes: Vec::new(),
+            shapes: Vec::new(),
             also: Vec::new(),
             termination_report_fn: None,
             inline_specs: Vec::new(),
-            reached_by_crate: Vec::new_in(g),
-            edges: Vec::new_in(g),
+            reached_by_crate: Vec::new(),
+            edges: Vec::new(),
             bodiless: Vec::new(),
             ctors: Vec::new(),
             declared: Vec::new(),
@@ -1661,11 +1661,11 @@ impl<'n> Front2Program<'n> {
         let (tys, TabledProgram { fns, by_key, entry, inline_for_specs, langs }) = state.table_program_fns(names, &front, &store, relowered)?;
         let g = Global;
         // Each root's row: `None` for one left out (a survey) or that did not check.
-        let mut rows = Vec::with_capacity_in(state.mains.len(), g);
+        let mut rows = Vec::with_capacity(state.mains.len());
         rows.extend(state.mains.iter().map(|m| (m.owner, by_key.get(&m.owner).copied())));
         // The evaluator is kept, not dropped: the build pulls constants at instances' ground
         // arguments from it (`FrontEnd::const_at`, const_at.rs).
-        let program = Front2Program { front, store, tys, buckets, fns, by_key, entry, objects, langs, left: state.left, const_values: values, statics, projection_why: core::cell::RefCell::new(None), asked: RefCell::new(Vec::new_in(g)), asked_gaps: RefCell::new(Vec::new_in(g)), definers: super::tait::Definers::new_in(alloc), edges: state.edges, consts, prepared, start: state.start2, recipes: state.recipes, reached_by_crate: state.reached_by_crate, inline_for_specs };
+        let program = Front2Program { front, store, tys, buckets, fns, by_key, entry, objects, langs, left: state.left, const_values: values, statics, projection_why: core::cell::RefCell::new(None), asked: RefCell::new(Vec::new()), asked_gaps: RefCell::new(Vec::new()), definers: super::tait::Definers::new_in(alloc), edges: state.edges, consts, prepared, start: state.start2, recipes: state.recipes, reached_by_crate: state.reached_by_crate, inline_for_specs };
         Ok(Made { program, roots: rows, shapes: state.shapes })
     }
 
@@ -1702,8 +1702,8 @@ impl<'n> Front2Program<'n> {
             blocks: scope.blocks,
             path_marks: scope.path_marks,
             path_ns: scope.path_ns,
-            fills: RefCell::new(Vec::new_in(Global)),
-            gaps: RefCell::new(Vec::new_in(Global)),
+            fills: RefCell::new(Vec::new()),
+            gaps: RefCell::new(Vec::new()),
             // Every question here is at an instance's ground arguments, after the body checked
             // (rustc's post-analysis mode): an opaque is its hidden type, so `Iterator::next`
             // on a `FlatMap` whose fn returns `impl Iterator` finds the impl.
@@ -1781,7 +1781,7 @@ fn exported_entry<'n, S: super::source::NamesSource<'n>>(names: S, alloc: Alloc<
     if !listed {
         return Err(Front2Refusal::Unlisted { krate: 0 });
     }
-    let mut found: Vec<(u8, LibKey, Box<str>), Alloc<'n>> = Vec::new_in(alloc);
+    let mut found: Vec<(u8, LibKey, Box<str>)> = Vec::new();
     for &key in fns.iter() {
         // A free fn: never a member of a trait or an impl.
         if names.member_owner(key).is_some() {
@@ -2386,8 +2386,8 @@ impl FrontEnd for Front2Program<'_> {
         let row = self.fns.get(i).ok_or_else(|| crate::run::RunError::Front2(Front2Refusal::NoHead {
             function: format!("function row {i}").into_boxed_str(),
         }))?;
-        let fills = core::mem::replace(self.asked.get_mut(), Vec::new_in(Global));
-        let mut gaps = core::mem::replace(self.asked_gaps.get_mut(), Vec::new_in(Global));
+        let fills = core::mem::replace(self.asked.get_mut(), Vec::new());
+        let mut gaps = core::mem::replace(self.asked_gaps.get_mut(), Vec::new());
         let owner = row.key;
         if fills.is_empty() {
             // As the lazy program's: a refused answer is the instance's refusal by name.
@@ -2458,7 +2458,7 @@ impl FrontEnd for Front2Program<'_> {
 
     /// Each body was checked once, in `new` (rule 77); this hands the results over.
     fn check_all(&mut self) -> Result<Vec<Option<Checked<'static>>, Global>, crate::run::RunError> {
-        let mut out = Vec::with_capacity_in(self.fns.len(), Global);
+        let mut out = Vec::with_capacity(self.fns.len());
         out.extend(self.fns.iter_mut().map(|f| f.checked.take()));
         Ok(out)
     }

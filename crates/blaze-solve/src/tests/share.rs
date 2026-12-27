@@ -8,7 +8,6 @@ use std::string::String;
 use std::sync::Mutex;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 
 use crate::assembly::{Clause, Goal, Via};
 use crate::eval::{Answer, Solver, Stats};
@@ -137,13 +136,13 @@ fn bodies(world: &World, f: &crate::testing::parse::FileA, table: Option<&Table>
     if reversed {
         asks.reverse();
     }
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut outs = Vec::new();
     for (case, g) in asks {
         let CheckA::Goal(p) = &g.check else { return Err(format!("line {}: not a goal", g.line)) };
         let mut tys = TestTys::new();
         let mut vars = std::collections::HashMap::new();
-        let mut solver = Solver::new_in(alloc);
+        let mut solver = Solver::new();
         let sc = Scope { params: &case.params, bound: &[] };
         let mut env_cl: Vec<Clause> = Vec::new();
         let mut cl: Vec<Clause> = Vec::new();
@@ -156,10 +155,10 @@ fn bodies(world: &World, f: &crate::testing::parse::FileA, table: Option<&Table>
             world.names.case_sized(&mut a, case.line, &sized, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
             world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
         }
-        let mut scratch: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+        let mut scratch: std::vec::Vec<Read> = std::vec::Vec::new();
         let env = solver.env(&mut tys, world, &env_cl, &mut scratch).map_err(|s| format!("the env: {s:?}"))?;
         let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
-        let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+        let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
         let mut src = Body { world, table };
         let answer = solver
             .evaluate_from(&mut tys, &mut src, TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
@@ -434,9 +433,9 @@ case empty_env = marker_of (share.rs)
 goal W<u8>: Copy => no
 ";
     let (world, f) = world_of(text).unwrap_or_else(|e| panic!("{e}"));
-    let alloc = blaze_own::testing::heap().alloc();
 
-    let eval_case = |solver: &mut Solver<'static>, tys: &mut TestTys, case_idx: usize| -> Answer {
+
+    let eval_case = |solver: &mut Solver, tys: &mut TestTys, case_idx: usize| -> Answer {
         let case = &f.cases[case_idx];
         let g = &case.goals[0];
         let CheckA::Goal(p) = &g.check else { panic!("expected goal check") };
@@ -451,10 +450,10 @@ goal W<u8>: Copy => no
             }
             world.names.pred(&mut a, sc, g.line, p, &mut cl).unwrap_or_else(|e| panic!("goal: {e}"));
         }
-        let mut scratch: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+        let mut scratch: std::vec::Vec<Read> = std::vec::Vec::new();
         let env = solver.env(tys, &world, &env_cl, &mut scratch).unwrap_or_else(|s| panic!("env: {s:?}"));
         let [c]: [Clause; 1] = cl.try_into().unwrap_or_else(|_| panic!("one predicate"));
-        let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+        let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
         solver
             .evaluate(tys, &world, TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
             .unwrap_or_else(|s| panic!("evaluate: {s:?}"))
@@ -462,14 +461,14 @@ goal W<u8>: Copy => no
 
     // Direction 1: non-empty env (`u8: Gate`) proves `W<u8>: Copy` first; empty env must still say `No`.
     let mut tys = TestTys::new();
-    let mut solver = Solver::new_in(alloc);
+    let mut solver = Solver::new();
     assert_eq!(eval_case(&mut solver, &mut tys, 0), Answer::Yes);
     assert_eq!(eval_case(&mut solver, &mut tys, 1), Answer::Yes);
     assert_eq!(eval_case(&mut solver, &mut tys, 2), Answer::No);
 
     // Direction 2: empty env caches `W<u8>: Copy = false` first; non-empty env (`u8: Gate`) must still say `Yes`.
     let mut tys2 = TestTys::new();
-    let mut solver2 = Solver::new_in(alloc);
+    let mut solver2 = Solver::new();
     assert_eq!(eval_case(&mut solver2, &mut tys2, 0), Answer::Yes);
     assert_eq!(eval_case(&mut solver2, &mut tys2, 2), Answer::No);
     assert_eq!(eval_case(&mut solver2, &mut tys2, 1), Answer::Yes);

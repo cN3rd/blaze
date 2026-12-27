@@ -2,7 +2,6 @@
 //! tests' arena (`testing::TestTys`) is its model. Every operation is iterative in the arena
 //! (no recursion on a term's depth) and allocates only in the arena's own pools.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::error::SolveError;
@@ -106,7 +105,7 @@ pub trait Tys {
     }
     /// Moves the free bound variables of an argument under `by` new binders.
     /// An arena with separate term sorts can preserve the sort using its own shifter.
-    fn shift_in(&mut self, scratch: &mut crate::fold::Scratch<'_>, t: Ty, by: u32) -> Result<Ty, SolveError>
+    fn shift_in(&mut self, scratch: &mut crate::fold::Scratch, t: Ty, by: u32) -> Result<Ty, SolveError>
     where
         Self: Sized,
     {
@@ -138,7 +137,7 @@ pub trait Tys {
     /// Relates `a` and `b` (see the trait's contracts). With `Relate::Structural` an alias is
     /// related to another term by its structure like any other term, and nothing is deferred
     /// (the reference's `StructurallyRelateAliases::Yes`, used to apply a response).
-    fn unify(&mut self, a: Ty, b: Ty, how: Relate, deferred: &mut Vec<(Ty, Ty), Alloc<'_>>) -> Result<bool, SolveError>;
+    fn unify(&mut self, a: Ty, b: Ty, how: Relate, deferred: &mut Vec<(Ty, Ty)>) -> Result<bool, SolveError>;
 
     fn snapshot(&mut self) -> Self::Snapshot;
     fn rollback_to(&mut self, s: Self::Snapshot);
@@ -156,7 +155,7 @@ pub trait Tys {
 #[test]
 fn shifting_free_regions_preserves_sort_and_checks_depth() -> Result<(), SolveError> {
     let mut tys = crate::testing::tys::TestTys::new();
-    let mut scratch = crate::fold::Scratch::new_in(blaze_own::testing::heap().alloc());
+    let mut scratch = crate::fold::Scratch::new();
     let region = tys.mk(TyKind::ReBound(0, 3))?;
     let shifted = tys.shift_in(&mut scratch, region, 2)?;
     assert_eq!(tys.kind(shifted), TyKind::ReBound(2, 3));

@@ -1453,7 +1453,7 @@ mod stored_tests {
         let mounts = blaze_roots::Mounts::new(&built.mounts, Some(b"/tmp/out"), &roots)
             .required("Mounts::new must accept 301 mounts");
         // Mounts::resolve requires an allocator-bearing output vector.
-        let mut rel = std::vec::Vec::new_in(alloc);
+        let mut rel = std::vec::Vec::new();
         assert!(
             mounts.resolve(b"/usr/include/sysroot-299/bits.h", 4096, &mut rel)
                 == Ok(blaze_roots::RootId(299))

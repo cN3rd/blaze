@@ -350,7 +350,7 @@ impl<'a> ImplTree<'a> {
         Some(Candidates { exact: self.exact(key), blanket: self.wildcards.as_slice() })
     }
 
-    pub(crate) fn filter(&self, goal: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>) -> Result<(), CheckError> {
+    pub(crate) fn filter(&self, goal: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32>) -> Result<(), CheckError> {
         let Some(rows) = cols.valid_layout().then(|| self.candidates(goal)).flatten() else {
             // The external SIMD filter appends each ordinal at most once.
             out.try_reserve((cols.len as usize)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
@@ -385,20 +385,20 @@ mod packed_tests {
     fn packed_candidates_match_source_order() -> Result<(), crate::CheckError> {
         let alloc = heap().alloc();
         for &heads in &[&[][..], &[0, 0], &[7], &[7, 7], &[0, 7, 9, 0, 7, 2, 0, 7, 0]] {
-            let mut fps = Vec::new_in(alloc);
+            let mut fps = Vec::new();
             for &head in heads {
                 let mut fp = [0; prefilter::WIDTH];
                 fp[DEEP..].fill(head);
                 fps.push(fp);
             }
-            let mut bytes = Vec::new_in(alloc);
+            let mut bytes = Vec::new();
             let stride = prefilter::columns_of(&fps, &mut bytes);
             let cols = Columns { bytes: &bytes, stride, len: crate::table_index(heads.len())? };
             let tree = ImplTree::compile(cols, alloc)?;
             for key in [0, 2, 7, 9, 11] {
                 let mut goal = [0; prefilter::WIDTH];
                 goal[DEEP..].fill(key);
-                let mut actual = Vec::new_in(alloc);
+                let mut actual = Vec::new();
                 tree.filter(&goal, cols, &mut actual)?;
                 let expected = (0u32..).zip(heads).filter_map(|(i, &h)| {
                     (key == 0 || h == 0 || h == key).then_some(i)

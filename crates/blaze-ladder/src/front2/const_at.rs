@@ -483,7 +483,7 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
     let mut stack: OwnedVec<'_, PTy> = Vec::with_capacity(args.len());
     let mut order: OwnedVec<'_, PTy> = Vec::with_capacity(args.len());
     // blaze-build each_child requires a stored-allocator output.
-    let mut children = std::vec::Vec::new_in(scratch);
+    let mut children = std::vec::Vec::new();
     for &ty in args {
         if mapped.insert(ty, PTy(u32::MAX)).is_none() {
             stack.push(ty);

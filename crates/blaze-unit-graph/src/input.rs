@@ -5,7 +5,6 @@ use core::cmp::Ordering;
 
 use blaze_manifest::layout::{ArtifactSpec, DepKind, GitRef, Member, PackageMeta, Source};
 use blaze_own::Alloc;
-use blaze_own::String;
 use edition::PackageEdition;
 
 use crate::{Scratch, Text, scratch_capacity};
@@ -16,7 +15,7 @@ use crate::extra::Extra;
 pub(crate) fn feature_names<'a>(names: &[Text<'_>], alloc: Alloc<'a>) -> Scratch<'a, Text<'a>> {
     let mut out = scratch_capacity(names.len(), alloc);
     for name in names {
-        out.push(String::from_str_in(name, alloc));
+        out.push(String::from(name));
     }
     out.as_mut_slice().sort_unstable();
     out.dedup();
@@ -37,7 +36,7 @@ pub enum FeatureValue<'a> {
 impl<'a> FeatureValue<'a> {
     /// `text` as a feature list's entry spells it.
     pub fn parse(text: &str, alloc: Alloc<'a>) -> FeatureValue<'a> {
-        let own = |s: &str| String::from_str_in(s, alloc);
+        let own = |s: &str| String::from(s);
         if let Some(dep) = text.strip_prefix("dep:") {
             return FeatureValue::Dep(own(dep));
         }
@@ -70,8 +69,8 @@ pub enum Platform<'a> {
 impl<'a> Platform<'a> {
     pub fn parse(key: &str, alloc: Alloc<'a>) -> Platform<'a> {
         match blaze_manifest::rustflags::platform_predicate(key) {
-            Some(predicate) => Platform::Cfg(String::from_str_in(predicate, alloc)),
-            None => Platform::Triple(String::from_str_in(key.trim(), alloc)),
+            Some(predicate) => Platform::Cfg(String::from(predicate)),
+            None => Platform::Triple(String::from(key.trim())),
         }
     }
 }
@@ -109,9 +108,9 @@ pub struct OutsidePatch<'a> {
 impl<'a> OutsidePatch<'a> {
     pub fn from_layout(patch: &blaze_manifest::layout::OutsidePatch<'_>, alloc: Alloc<'a>) -> OutsidePatch<'a> {
         OutsidePatch {
-            source: String::from_str_in(patch.source.as_str(), alloc),
-            package: String::from_str_in(patch.package.as_str(), alloc),
-            path: String::from_str_in(patch.path.as_str(), alloc),
+            source: String::from(patch.source.as_str()),
+            package: String::from(patch.package.as_str()),
+            path: String::from(patch.path.as_str()),
         }
     }
 }
@@ -189,7 +188,7 @@ impl<'a> Package<'a> {
     /// The facts of a package the layout read; `dir` is its directory (the member's `dir`),
     /// which target roots are made relative to.
     pub fn from_member(member: &Member<'_>, alloc: Alloc<'a>) -> Package<'a> {
-        let own = |s: &str| String::from_str_in(s, alloc);
+        let own = |s: &str| String::from(s);
         let relative = |root: &str| {
             let dir = member.dir.as_str();
             if dir.is_empty() {
@@ -257,7 +256,7 @@ impl<'a> Package<'a> {
                 default_features: dep.default_features,
                 features: feature_names(dep.features.as_slice(), alloc),
                 source,
-                artifact: dep.artifact.as_ref().map(|a| a.clone_in(alloc)),
+                artifact: dep.artifact.as_ref().map(|a| a.clone()),
             });
         }
         let mut patched_from = scratch_capacity(member.patched_from.len(), alloc);
@@ -274,7 +273,7 @@ impl<'a> Package<'a> {
             links: member.links.as_ref().map(|l| own(l)),
             features,
             deps,
-            meta: member.meta.clone_in(alloc),
+            meta: member.meta.clone(),
             patched_from,
         }
     }
@@ -298,11 +297,11 @@ pub struct CfgAtom<'a> {
 
 impl<'a> CfgAtom<'a> {
     pub fn flag(name: &str, alloc: Alloc<'a>) -> CfgAtom<'a> {
-        CfgAtom { name: String::from_str_in(name, alloc), value: None }
+        CfgAtom { name: String::from(name), value: None }
     }
 
     pub fn pair(name: &str, value: &str, alloc: Alloc<'a>) -> CfgAtom<'a> {
-        CfgAtom { name: String::from_str_in(name, alloc), value: Some(String::from_str_in(value, alloc)) }
+        CfgAtom { name: String::from(name), value: Some(String::from(value)) }
     }
 
     fn key(&self) -> (&str, Option<&str>) {
@@ -337,7 +336,7 @@ impl<'a> TargetDesc<'a> {
         let mut cfg = { Scratch::from_iter(atoms, alloc) };
         cfg.as_mut_slice().sort_unstable();
         cfg.dedup();
-        TargetDesc { triple: String::from_str_in(triple, alloc), cfg }
+        TargetDesc { triple: String::from(triple), cfg }
     }
 
     fn has(&self, name: &str, value: Option<&str>) -> bool {

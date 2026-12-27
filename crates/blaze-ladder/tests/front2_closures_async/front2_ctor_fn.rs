@@ -294,11 +294,11 @@ fn a_ctor_with_a_drop_field_builds_in_the_census_survey() {
     let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments }, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
     let main = found.whole(1).unwrap_or_else(|| panic!("`main` resolves whole")).key;
     let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the survey's frame");
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let mut program = Front2Program::survey_from(&names, &frame, &files, &[main], &mut left_out, None, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
-    let mut refused = Vec::new_in(Global);
+    let mut refused = Vec::new();
     let counts = blaze_ladder::run::build_survey(&mut program, &mut refused, NEW.overflow, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     println!("CTOR SURVEY: built {} of {} ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));

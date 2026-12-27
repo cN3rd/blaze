@@ -515,14 +515,14 @@ mod theorems {
     }
 
     fn steps(steps: &[Step]) -> Vec<Step> {
-        let mut out = Vec::new_in(Global);
+        let mut out = Vec::new();
         out.extend_from_slice(steps);
         out
     }
 
     /// A schedule drawn: up to 32 steps, each thread about as often, picks 0 to 2.
     fn drawn(tape: &Tape) -> Vec<Step> {
-        let mut schedule = Vec::new_in(Global);
+        let mut schedule = Vec::new();
         for _ in 0..tape.int_in(0..=32u64, "steps") {
             schedule.push(Step { second: tape.coin("the unparker goes"), pick: tape.int_in(0..=2u8, "pick") });
         }
@@ -734,7 +734,7 @@ mod theorems {
 
     /// The clock's script, drawn: up to six readings of up to 30 ns.
     fn readings(tape: &Tape) -> Vec<Duration> {
-        let mut readings = Vec::new_in(Global);
+        let mut readings = Vec::new();
         for _ in 0..tape.int_in(0..=6u64, "readings") {
             readings.push(ns(tape.int_in(0..=30u64, "reading")));
         }

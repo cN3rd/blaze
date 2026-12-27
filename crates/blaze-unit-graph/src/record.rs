@@ -28,7 +28,6 @@ use blaze_manifest::layout::Entry;
 use blaze_manifest::lock::LockId;
 use blaze_own::Alloc;
 use blaze_own::AllocFailure;
-use blaze_own::String;
 use edition::{Edition, PackageEdition};
 
 use crate::resolve::unit_cfg;
@@ -440,7 +439,7 @@ pub fn decode<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Decoded<'a>, RecordR
     for _ in 0..nm {
         let id = LockId(r.u32()?);
         order.metadata(id).map_err(|error| error.at(r.at))?;
-        let mut values: [Text<'a>; 8] = core::array::from_fn(|_| String::new_in(alloc));
+        let mut values: [Text<'a>; 8] = core::array::from_fn(|_| String::new());
         for value in values.iter_mut() {
             *value = r.text()?;
         }
@@ -995,7 +994,6 @@ impl<'b, 'a> Reader<'b, 'a> {
 #[cfg(test)]
 mod scan_tests {
     use blaze_manifest::lock::LockId;
-    use blaze_own::String;
     use edition::{Edition, PackageEdition};
 
     use super::{RecordRefused, ScannedKind, decode, encode, scan_units};
@@ -1005,7 +1003,7 @@ mod scan_tests {
     #[test]
     fn encode_requires_ordered_metadata_and_justified_omissions() {
         let alloc = blaze_own::testing::heap().alloc();
-        let s = |v: &str| String::from_str_in(v, alloc);
+        let s = |v: &str| String::from(v);
         let desc = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: scratch(alloc) };
         let mut graph = UnitGraph { units: scratch(alloc), resolver: Resolver::V3, meta: scratch(alloc), left_out: scratch(alloc) };
         for second in [LockId(0), LockId(1), LockId(2)] {
@@ -1044,7 +1042,7 @@ mod scan_tests {
     #[test]
     fn scan_units_matches_decode_and_refuses_corrupt_records() {
         let alloc = blaze_own::testing::heap().alloc();
-        let s = |v: &str| String::from_str_in(v, alloc);
+        let s = |v: &str| String::from(v);
         let target = TargetDesc {
             triple: s("aarch64-apple-darwin"),
             cfg: {
@@ -1202,7 +1200,7 @@ mod scan_tests {
     #[test]
     fn previous_magic_bug4_is_refused() {
         let alloc = blaze_own::testing::heap().alloc();
-        let s = |v: &str| String::from_str_in(v, alloc);
+        let s = |v: &str| String::from(v);
         let desc = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: scratch(alloc) };
         let graph = UnitGraph { units: scratch(alloc), resolver: Resolver::V3, meta: scratch(alloc), left_out: scratch(alloc) };
         let mut bytes = crate::must_ok(encode(&graph, &desc, &desc, alloc), "encode empty graph");

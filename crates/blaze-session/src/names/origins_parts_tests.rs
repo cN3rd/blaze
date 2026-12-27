@@ -53,7 +53,7 @@ fn a_store_loads_origins_are_two_parts_and_no_copy() {
 
     // Control: a block made in the counter is counted.
     let before = counting.inner().allocations();
-    let probe = std::vec::Vec::<u8, _>::with_capacity_in(1, counting.handle());
+    let probe = std::vec::Vec::<u8, _>::with_capacity(1);
     drop(probe);
     assert_eq!(counting.inner().allocations(), before + 1, "control: the counter does not count");
 

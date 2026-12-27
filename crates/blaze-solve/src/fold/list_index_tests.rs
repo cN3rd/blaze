@@ -16,7 +16,7 @@ use crate::tys::Tys;
 #[test]
 fn a_child_list_past_lists_is_refused() {
     let mut tys = TestTys::new();
-    let mut s = Scratch::new_in(blaze_own::testing::heap().alloc());
+    let mut s = Scratch::new();
     let nodes = [TyKind::Bool, TyKind::Tuple(List { start: 0, len: 2 })];
 
     let short = [Ty(0)];

@@ -151,8 +151,8 @@ pub(super) fn sym_of(item: u128) -> [u8; 32] {
     blaze_ladder::symbols::fn_symbol_of_name(&name_of(item)).0
 }
 
-pub(super) fn make_entry(item: u128, alloc: SharedAlloc<'static>) -> Vec<u8, SharedAlloc<'static>> {
-    let mut entry = Vec::new_in(alloc);
+pub(super) fn make_entry(item: u128, alloc: SharedAlloc<'static>) -> Vec<u8> {
+    let mut entry = Vec::new();
     entry.extend_from_slice(&item.to_le_bytes());
     entry
 }
@@ -293,7 +293,7 @@ impl Front for SimFront {
 
 pub(super) struct SimIo<'a> {
     pub(super) signals: Scripted<'static>,
-    pub(super) inbox: Vec<u8, Alloc<'a>>,
+    pub(super) inbox: Vec<u8>,
     pub(super) out: WireOut<Alloc<'a>>,
     pub(super) startup: CapVec<(run_parent::PooledJob, u64)>,
     pub(super) opt: CapVec<(CasKey, CasKey)>,
@@ -305,7 +305,7 @@ impl<'a> SimIo<'a> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
         Self {
             signals: Scripted::new(&[]),
-            inbox: Vec::new_in(alloc),
+            inbox: Vec::new(),
             out: wire_out(alloc),
             startup: CapVec::new(),
             opt: CapVec::new(),
@@ -406,7 +406,7 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
                     SimWork::Speculative(hot) => (hot, 50),
                 };
                 let lir = (job.order.kind == RowKind::Instance && item == hot).then(|| {
-                    let mut v = Vec::with_capacity_in(self.leaf_blzlir.len(), self.shared);
+                    let mut v = Vec::with_capacity(self.leaf_blzlir.len());
                     v.extend_from_slice(self.leaf_blzlir);
                     v
                 });

@@ -100,7 +100,7 @@ mod view_infer;
 
 /// The region projection of an ADT's head. A body holds a share of these immutable
 /// columns, so reading a field never copies the other fields' regions into its frame.
-pub(crate) type AdtFieldRegions = Arc<FieldRegions, Alloc<'static>>;
+pub(crate) type AdtFieldRegions = Arc<FieldRegions>;
 pub(crate) struct FieldRegions {
     pub(crate) at: Vec<(u32, u32)>,
     pub(crate) list: Vec<FieldRegion>,
@@ -4529,7 +4529,7 @@ impl CallArguments<'static> {
     /// projected body with different expression IDs replays only its live calls.
     pub(super) fn from_report(
         report: super::check::CallReport, body: &Body<'_>,
-    ) -> Result<Option<std::boxed::Box<Self, Alloc<'static>>>, super::check::CheckFail> {
+    ) -> Result<Option<std::boxed::Box<Self>>, super::check::CheckFail> {
         let Some(report) = report.filter(|r| !r.bindings.is_empty()) else { return Ok(None) };
         let _alloc = report.get().1;
         let mut specs = Vec::new();
@@ -4548,7 +4548,7 @@ impl CallArguments<'static> {
 
     pub(super) fn boxed(
         self, owner: tc::ItemKey,
-    ) -> Result<std::boxed::Box<Self, Alloc<'static>>, super::check::CheckFail> {
+    ) -> Result<std::boxed::Box<Self>, super::check::CheckFail> {
         let alloc = self.report.get().1;
         blaze_own::try_box_in(self, alloc).map_err(|r| {
             super::check::CheckFail::Check {

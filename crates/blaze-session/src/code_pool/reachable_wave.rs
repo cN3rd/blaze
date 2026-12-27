@@ -253,7 +253,7 @@ pub(crate) struct ReachableWave<'a, Tail = WaveTail> {
     tail: Option<(Key, u8, Tail)>,
     // Keep block evidence through promotion. A later trap can reopen an
     // already published parent at depth zero without compiling it again.
-    calls: Guarded<'a, Map<Key, Vec<Key, SharedAlloc<'static>>, foldhash::fast::FixedState>>,
+    calls: Guarded<'a, Map<Key, Vec<Key>, foldhash::fast::FixedState>>,
     queued: usize,
     spec_inflight: usize,
     max_spec_inflight: usize,
@@ -282,7 +282,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
         }
     }
 
-    pub(crate) fn record_calls(&mut self, parent: Key, calls: Vec<Key, SharedAlloc<'static>>) {
+    pub(crate) fn record_calls(&mut self, parent: Key, calls: Vec<Key>) {
         if !self.cancelled {
             { self.calls.0.insert(parent, calls); }
         }

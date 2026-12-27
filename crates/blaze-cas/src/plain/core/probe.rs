@@ -757,7 +757,7 @@ mod tests {
 
     fn parked_tail(root: &Frame, corrupt: bool) -> Plain<&Frame> {
         let mut store = Plain::new(cfg(2, 2, root), root);
-        let mut bytes = Vec::new_in(Global);
+        let mut bytes = Vec::new();
         let record = RecordRef { key: ContentId([1; 32]), tag: Tag(1) };
         let desc = must_ok(seal_segment(Namespace::LOCAL, &[(record, b"tail")], &mut bytes), "segment");
         let mut seg = Segment::of(&desc, must_ok(u64::try_from(bytes.len()), "segment length fits"));
@@ -799,7 +799,7 @@ mod tests {
         for newest in [false, true] {
             let root = test_root();
             let mut store = parked_tail(&root, true);
-            let mut effects = Vec::new_in(Global);
+            let mut effects = Vec::new();
             let key = Key(ContentId([1; 32]));
             let answer = if newest {
                 store.find_newest(Namespace::LOCAL, &key, 0, &mut effects)
@@ -819,7 +819,7 @@ mod tests {
         let mut store = parked_tail(&root, false);
         store.manifest.generation += 1;
         store.manifest.segments[0].generation += 1;
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         assert!(must_ok(store.map_all_for_maintenance(0, &mut effects), "request map"));
         assert!(!store.whole());
         assert!(store.unchecked.is_empty());
@@ -834,7 +834,7 @@ mod tests {
         store.check_parked(id);
         store.manifest.segments[0].digest.0[31] ^= 1;
         store.order_view();
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         let key = Key(ContentId([1; 32]));
         assert!(matches!(store.find(&[Namespace::LOCAL], &key, 0, &mut effects), Err(super::StoreError::Lost { .. })));
         assert!(matches!(store.find_newest(Namespace::LOCAL, &key, 0, &mut effects), Err(super::StoreError::Lost { .. })));

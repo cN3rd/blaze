@@ -213,8 +213,8 @@ pub fn argument_params<'a>(
     root: PTy,
     consts: &[(u32, PTy)],
     alloc: Alloc<'a>,
-) -> Result<Vec<usize, Alloc<'a>>, ParametricViolation> {
-    let mut params = Vec::new_in(alloc);
+) -> Result<Vec<usize>, ParametricViolation> {
+    let mut params = Vec::new();
     let mut stack = crate::selected::TypeStack::new(&[root], alloc).map_err(ParametricViolation::InvalidArgument)?;
     let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     while let Some(ty) = stack.pop() {

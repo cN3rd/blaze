@@ -69,7 +69,7 @@ impl TypeMiss {
         let written = text.get((at.start as usize)..(at.end as usize))?;
         let path = written.split('<').next()?.trim();
         let abs = path.starts_with("::");
-        let mut segs: Vec<&str, Alloc<'_>> = Vec::new_in(alloc);
+        let mut segs: Vec<&str> = Vec::new();
         segs.extend(path.trim_start_matches("::").split("::").map(str::trim));
         if segs.iter().any(|s| s.is_empty() || !s.chars().all(|c| c == '_' || c.is_alphanumeric())) {
             return None;

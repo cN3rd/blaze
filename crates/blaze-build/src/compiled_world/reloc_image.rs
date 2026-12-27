@@ -1186,7 +1186,7 @@ pub(super) mod tests {
         assert_eq!(writer().write_to(&mut reused, heap), Ok(()));
         assert_eq!(bytes.as_slice(), reused.as_slice());
         let alloc = blaze_own::testing::FailAt::never(Global);
-        let mut moved = Vec::new_in(&alloc);
+        let mut moved = Vec::new();
         moved.push(0);
         moved.extend_from_slice(&bytes);
         let mapped = &moved[1..];
@@ -1277,7 +1277,7 @@ pub(super) mod tests {
     #[test]
     fn aliases_exact_misses_dense_ordinals_and_ordered_postings() -> Result<(), RelocError> {
         let base = writer();
-        let mut names = Vec::new_in(Global);
+        let mut names = Vec::new();
         for i in 0..257 {
             names.push(RelocSymbol { parent_mod: 4, name_sym: i, ns: 1, item: WorldItemId(i % 3) });
         }
@@ -1323,7 +1323,7 @@ pub(super) mod tests {
     fn full_hash_collisions_retry_then_fail_at_the_seed_limit() {
         // For each seed, cancel its namespace contribution with the packed
         // parent/name pair. The namespace keeps the two keys distinct.
-        let mut names = Vec::new_in(Global);
+        let mut names = Vec::new();
         for seed in 0..SEED_COUNT {
             for ns in [0, 1] {
                 let pair = mix(seed ^ u64::from(ns));
@@ -1564,7 +1564,7 @@ pub(super) mod tests {
     #[test]
     fn repeated_slices_overflow_before_output_allocation() {
         const BLOCK: &[u8] = &[0; 65_536];
-        let mut code = Vec::new_in(Global);
+        let mut code = Vec::new();
         code.resize(32_768, RelocCode { code: BLOCK, relocations: BLOCK });
         let input = RelocWorldWriter { code: &code, impls: &[], ..writer() };
         let alloc = blaze_own::testing::FailAt::never(Global);

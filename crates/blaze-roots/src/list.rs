@@ -3,17 +3,12 @@
 
 // #![blaze::sans_io]
 
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
-use blaze_own::cap::String;
-use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::Alloc;
-use blaze_own::LenIdx;
-
 use crate::Limits;
 use crate::path::RelPath;
-use crate::plant::RootsPlant;
 use crate::roots::{Digest, RootId, RootKind, Roots, part, wide};
 
 /// What one lookup saw.
@@ -45,7 +40,11 @@ impl Seen {
 
     /// Whether two sights of one path agree: equal, or a listing and a sight of the directory.
     fn agrees(self, other: Seen) -> bool {
-        self == other || matches!((self, other), (Seen::Listing { .. }, Seen::Dir) | (Seen::Dir, Seen::Listing { .. }))
+        self == other
+            || matches!(
+                (self, other),
+                (Seen::Listing { .. }, Seen::Dir) | (Seen::Dir, Seen::Listing { .. })
+            )
     }
 }
 
@@ -60,9 +59,13 @@ pub struct Entry<'l> {
 /// The list is at a cap of its [`Limits`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Full {
-    Entries { most: u32 },
+    Entries {
+        most: u32,
+    },
     /// The byte cap exceeded, either for one path or for all paths together.
-    Text { most: u32 },
+    Text {
+        most: u32,
+    },
 }
 
 /// Why a read list is not under its roots. [`Refused::entry`] identifies the offending read.
@@ -80,9 +83,8 @@ pub enum Outside {
 }
 
 /// Options of a read list.
-pub struct ReadListOpts<'a> {
+pub struct ReadListOpts {
     pub limits: Limits,
-    pub alloc: Alloc<'a>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,29 +95,21 @@ struct Row {
     seen: Seen,
 }
 
-// Both lengths are bounded by u32 limits. Keep one allocator for growth and teardown
-// as the buffers move between ReadList, Checked and Refused.
-struct Buffers<'a> {
+// Both lengths are bounded by u32 limits.
+struct Buffers {
     text: String,
     rows: Vec<Row>,
-    alloc: Alloc<'a>,
 }
 
 /// What a run saw, in the order it saw it, until [`ReadList::under`] puts it in canonical order.
-pub struct ReadList<'a> {
-    buffers: Buffers<'a>,
+pub struct ReadList {
+    buffers: Buffers,
     limits: Limits,
 }
 
-impl<'a> ReadList<'a> {
-    pub fn new(opts: ReadListOpts<'a>) -> ReadList<'a> {
-        fn release( buffers: Buffers<'_>) {
-            let Buffers { text, rows, alloc } = buffers;
-            drop((text, rows));
-        }
-        let buffers = Buffers { text: String::new(), rows: Vec::new(), alloc: opts.alloc };
-        let release: for<'b> fn(Buffers<'b>) = release;
-        ReadList { buffers: buffers, limits: opts.limits }
+impl ReadList {
+    pub fn new(opts: ReadListOpts) -> ReadList {
+        ReadList { buffers: Buffers { text: String::new(), rows: Vec::new() }, limits: opts.limits }
     }
 
     pub fn limits(&self) -> Limits {
@@ -141,10 +135,8 @@ impl<'a> ReadList<'a> {
         if at.checked_add(len).map_or(true, |end| end > most_text) {
             return Err(Full::Text { most: most_text });
         }
-        { 
-            buffers.text.push_str(path);
-            buffers.rows.push(Row { root, at, len, seen });
-        }
+        buffers.text.push_str(path);
+        buffers.rows.push(Row { root, at, len, seen });
         Ok(())
     }
 
@@ -168,24 +160,25 @@ impl<'a> ReadList<'a> {
     /// THE CHECK: every entry names a root of `roots` that admits it, and no path was seen two
     /// ways. On success the list is in canonical order (by root, then path bytewise, then the
     /// kind of sight), each entry once, and comes back as the proof [`Checked`].
-    pub fn under(self, roots: &Roots<'_>) -> Result<Checked<'a>, Refused<'a>> {
-        self.under_planted(roots, NoPlant)
-    }
-
-    /// [`ReadList::under`] with a plant for the simulation's controls (plant.rs).
-    pub fn under_planted(mut self, roots: &Roots<'_>, plant: impl Planted<RootsPlant>) -> Result<Checked<'a>, Refused<'a>> {
-        let Buffers { text, rows, .. } = &mut self.buffers;
+    pub fn under(mut self, roots: &Roots<'_>) -> Result<Checked, Refused> {
+        let Buffers { text, rows } = &mut self.buffers;
         for row in rows.iter().copied() {
             let path = path_of(text, &row);
             let Some(root) = roots.get(row.root) else {
-                return Err(Refused { list: self, row, why: Outside::UnknownRoot { root: row.root } });
+                return Err(Refused {
+                    list: self,
+                    row,
+                    why: Outside::UnknownRoot { root: row.root },
+                });
             };
             let admitted = match root.kind {
-                RootKind::Output if plant.has(RootsPlant::OutputReadable) => true,
                 RootKind::Output => {
-                    return Err(Refused { list: self, row, why: Outside::OutputRead { root: row.root } });
+                    return Err(Refused {
+                        list: self,
+                        row,
+                        why: Outside::OutputRead { root: row.root },
+                    });
                 }
-                RootKind::Package { .. } if plant.has(RootsPlant::GlobsIgnored) => true,
                 RootKind::Tree { .. } | RootKind::Package { .. } => match row.seen {
                     Seen::File { .. } => root.admits_file(path),
                     Seen::Absent => root.admits_file(path) || root.admits_dir(path),
@@ -193,7 +186,11 @@ impl<'a> ReadList<'a> {
                 },
             };
             if !admitted {
-                return Err(Refused { list: self, row, why: Outside::NotDeclared { root: row.root } });
+                return Err(Refused {
+                    list: self,
+                    row,
+                    why: Outside::NotDeclared { root: row.root },
+                });
             }
         }
         // Unstable is enough: the order compares every field, so rows it calls equal are equal.
@@ -209,10 +206,14 @@ impl<'a> ReadList<'a> {
             if let Some(last) = previous {
                 if same_path(text, &last, &row) {
                     // A `Dir` ranks last, so the listing it agrees with is the one kept.
-                    if last.seen.agrees(row.seen) || plant.has(RootsPlant::MovedKept) {
+                    if last.seen.agrees(row.seen) {
                         continue;
                     }
-                    return Err(Refused { list: self, row, why: Outside::Moved { root: row.root } });
+                    return Err(Refused {
+                        list: self,
+                        row,
+                        why: Outside::Moved { root: row.root },
+                    });
                 }
             }
             // A later conflict returns the full list through Refused::into_list.
@@ -231,8 +232,8 @@ impl<'a> ReadList<'a> {
 impl Row {
     // Both bounds came from the same live text buffer in push.
     fn text<'t>(&self, text: &'t str) -> &'t str {
-        let (_, tail) = text.split_at(self.at.to_usize());
-        tail.split_at(self.len.to_usize()).0
+        let (_, tail) = text.split_at(self.at as usize);
+        tail.split_at(self.len as usize).0
     }
 }
 
@@ -272,11 +273,11 @@ fn seen_bytes(seen: Seen) -> ([u8; 32], u64) {
 
 /// A read list proven under its roots, in canonical order, each path once: the only form the
 /// code that makes a record from a run takes. Its only constructor is [`ReadList::under`].
-pub struct Checked<'a> {
-    list: ReadList<'a>,
+pub struct Checked {
+    list: ReadList,
 }
 
-impl<'a> Checked<'a> {
+impl Checked {
     pub fn entries(&self) -> impl Iterator<Item = Entry<'_>> + '_ {
         self.list.entries()
     }
@@ -306,36 +307,34 @@ impl<'a> Checked<'a> {
     }
 
     /// Gives the list back (to add to it and check again).
-    pub fn into_list(self) -> ReadList<'a> {
+    pub fn into_list(self) -> ReadList {
         // Restore the text budget of duplicate observations before allowing more pushes.
         let mut list = self.list;
-        let Buffers { text, rows, alloc } = &mut list.buffers;
+        let Buffers { text, rows } = &mut list.buffers;
         // Kept rows are disjoint, so their combined length still fits most_text.
         let kept = rows.iter().map(|row| row.len).sum::<u32>();
-        if kept.to_usize() < text.len() {
-            { 
-                let mut compact = String::with_capacity(kept.to_usize());
-                let mut write = 0;
-                for row in rows.as_mut_slice() {
-                    compact.push_str(row.text(text));
-                    row.at = write;
-                    write += row.len;
-                }
-                drop(core::mem::replace(text, compact));
+        if (kept as usize) < text.len() {
+            let mut compact = String::with_capacity(kept as usize);
+            let mut write = 0;
+            for row in rows.as_mut_slice() {
+                compact.push_str(row.text(text));
+                row.at = write;
+                write += row.len;
             }
+            *text = compact;
         }
         list
     }
 }
 
 /// [`ReadList::under`]'s refusal: why, and the entry it is about, with the list handed back.
-pub struct Refused<'a> {
-    list: ReadList<'a>,
+pub struct Refused {
+    list: ReadList,
     row: Row,
     why: Outside,
 }
 
-impl<'a> Refused<'a> {
+impl Refused {
     pub fn why(&self) -> Outside {
         self.why
     }
@@ -345,12 +344,12 @@ impl<'a> Refused<'a> {
         self.list.entry(&self.row)
     }
 
-    pub fn into_list(self) -> ReadList<'a> {
+    pub fn into_list(self) -> ReadList {
         self.list
     }
 }
 
-impl core::fmt::Debug for Refused<'_> {
+impl core::fmt::Debug for Refused {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Refused").field("why", &self.why).field("entry", &self.entry()).finish()
     }

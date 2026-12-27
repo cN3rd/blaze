@@ -80,7 +80,7 @@ fn names_at(features: u8, plant: Plant) -> Key {
 
 /// `parts` joined, lent from `g` for the test's run.
 fn joined(parts: &[&[u8]], g: Alloc<'static>) -> &'static [u8] {
-    let mut out: Vec<u8, Alloc<'static>> = Vec::new_in(g);
+    let mut out: Vec<u8> = Vec::new();
     for part in parts.iter() {
         out.extend_from_slice(part);
     }
@@ -149,7 +149,7 @@ impl ModelStore {
     }
 
     fn snapshot(&self) -> Records {
-        let mut rows: Vec<(Key, &'static [u8]), Alloc<'static>> = Vec::new_in(self.g);
+        let mut rows: Vec<(Key, &'static [u8])> = Vec::new();
         rows.extend_from_slice(&self.committed);
         Records { rows: rows.leak_static() }
     }
@@ -183,7 +183,7 @@ fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant, heap
         Plant::Rule | Plant::FeatureBlindKey => OncePlant::Rule,
     };
     let mut table: HeadsOnce<Records> = HeadsOnce::empty(heap, once_plant, Sources::Job);
-    let mut crates = std::vec::Vec::new_in(heap.shared());
+    let mut crates = std::vec::Vec::new();
     let mut krate = [0u8; 32];
     krate[..8].copy_from_slice(&PREFIX);
     crates.push(CrateAt { prefix: PREFIX, key: CrateItemKey(ContentId(krate)), names_at: Some(names_at(features, plant)), member: false, closed: true, toolchain: false });

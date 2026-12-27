@@ -10,16 +10,13 @@
 //! What a freed range gives back is memory, not addresses: [`Area::free`] names each whole page
 //! that no live range overlaps any more and that the end has passed, once.
 
-use core::alloc::Allocator;
-
-use blaze_own::Erased;
 use alloc::vec::Vec;
 
 use crate::{Error, Range};
 
 /// The code area of one process, as offsets from where its driver mapped it; its page counts
-/// in `A`, the allocator its maker names.
-pub struct Area<A: Allocator> {
+/// in the global allocator.
+pub struct Area {
     /// The reservation's length.
     limit: u64,
     /// The page size: a power of two.
@@ -28,18 +25,11 @@ pub struct Area<A: Allocator> {
     end: u64,
     /// By page number, for each page below `end`: how many ranges not yet freed overlap it.
     live: Vec<u32>,
-    alloc: Erased<A>,
 }
 
-impl<A: Allocator> Drop for Area<A> {
-    fn drop(&mut self) {
-        {  self.live.clear(); self.live.shrink_to_fit(); }
-    }
-}
-
-impl<A: Allocator> Area<A> {
-    /// An empty area of `limit` bytes in pages of `page` bytes, its counts in `alloc`.
-    pub fn new(limit: u64, page: u64, alloc: A) -> Result<Area<A>, Error> {
+impl Area {
+    /// An empty area of `limit` bytes in pages of `page` bytes.
+    pub fn new(limit: u64, page: u64) -> Result<Area, Error> {
         if !page.is_power_of_two() {
             return Err(Error::Config { what: "the page size is not a power of two", value: page });
         }
@@ -57,7 +47,7 @@ impl<A: Allocator> Area<A> {
         if !usize::try_from(pages).is_ok_and(|n| core::alloc::Layout::array::<u32>(n).is_ok()) {
             return Err(Error::Config { what: "the page counts exceed address space", value: pages });
         }
-        Ok(Area { limit, page, end: 0, live: Vec::new(), alloc: Erased::new(alloc) })
+        Ok(Area { limit, page, end: 0, live: Vec::new() })
     }
 
     /// Where the next range would begin.
@@ -91,12 +81,8 @@ impl<A: Allocator> Area<A> {
         let Ok(count) = usize::try_from(pages) else {
             return Err(Error::Config { what: "page count exceeds address space", value: pages });
         };
-        let additional = count.checked_sub(self.live.len()).ok_or(Error::Config {
+        count.checked_sub(self.live.len()).ok_or(Error::Config {
             what: "page count would shrink", value: pages,
-        })?;
-        self.live.try_reserve(additional).map_err(|_| Error::Config {
-            what: "the page counts could not be reserved",
-            value: pages,
         })?;
         Ok(count)
     }

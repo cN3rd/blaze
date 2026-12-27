@@ -151,7 +151,7 @@ fn run(f: &Func<TestHeap>, by: i64) -> Outcome<TestHeap> {
 #[test]
 fn ptr_add_inbounds_evaluates_and_a_step_beyond_its_slot_is_undefined() {
     let (f, p) = stepper(Flags::INBOUNDS);
-    let read = Outcome::<TestHeap>::Returned([Val::Int(0x22)].to_vec_in(TestHeap));
+    let read = Outcome::<TestHeap>::Returned([Val::Int(0x22)].to_vec());
     // In bounds: to byte 4, then a zero step.
     assert_eq!(run(&f, 4), read, "a step inside the slot");
     // To byte 0 and back: a zero step first.

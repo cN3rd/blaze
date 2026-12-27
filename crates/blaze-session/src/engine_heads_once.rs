@@ -155,8 +155,8 @@ fn shard_of_want(want: Want) -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) struct SliceRef(u32);
 
-type SlabBucket<T> = Vec<OnceLock<std::boxed::Box<[T], SharedAlloc<'static>>>, SharedAlloc<'static>>;
-type SlabOuter<T> = Vec<OnceLock<SlabBucket<T>>, SharedAlloc<'static>>;
+type SlabBucket<T> = Vec<OnceLock<std::boxed::Box<[T]>>, SharedAlloc<'static>>;
+type SlabOuter<T> = Vec<OnceLock<SlabBucket<T>>>;
 
 struct SlabShard<T> {
     next: AtomicU32,
@@ -168,13 +168,13 @@ struct SlabShard<T> {
 /// with lazily initialized buckets, eliminating global atomic contention across 128 workers while
 /// freeing everything when its owner drops (zero `leak_static()`, zero `unsafe`).
 pub(crate) struct SliceSlab<T> {
-    shards: Vec<CachePadded<SlabShard<T>>, SharedAlloc<'static>>,
+    shards: Vec<CachePadded<SlabShard<T>>>,
     alloc: SharedAlloc<'static>,
 }
 
 impl<T: Copy> SliceSlab<T> {
     pub(crate) fn new(alloc: SharedAlloc<'static>) -> SliceSlab<T> {
-        let mut shards = Vec::with_capacity_in(SLAB_SHARDS, alloc);
+        let mut shards = Vec::with_capacity(SLAB_SHARDS);
         for _ in 0..SLAB_SHARDS {
             shards.push(CachePadded::new(SlabShard { next: AtomicU32::new(0), outer: OnceLock::new() }));
         }
@@ -185,12 +185,12 @@ impl<T: Copy> SliceSlab<T> {
         if items.is_empty() {
             return Some(SliceRef(0));
         }
-        let mut copy = Vec::with_capacity_in(items.len(), self.alloc);
+        let mut copy = Vec::with_capacity(items.len());
         copy.extend_from_slice(items);
         self.push_vec(shard_hint, copy)
     }
 
-    pub(crate) fn push_vec(&self, shard_hint: u64, items: Vec<T, SharedAlloc<'static>>) -> Option<SliceRef> {
+    pub(crate) fn push_vec(&self, shard_hint: u64, items: Vec<T>) -> Option<SliceRef> {
         if items.is_empty() {
             return Some(SliceRef(0));
         }
@@ -212,7 +212,7 @@ impl<T: Copy> SliceSlab<T> {
         let hi = slot / SLAB_INNER;
         let lo = slot % SLAB_INNER;
         let outer = shard.outer.get_or_init(|| {
-            let mut buckets = Vec::with_capacity_in(SLAB_OUTER, self.alloc);
+            let mut buckets = Vec::with_capacity(SLAB_OUTER);
             for _ in 0..SLAB_OUTER {
                 buckets.push(OnceLock::new());
             }
@@ -220,7 +220,7 @@ impl<T: Copy> SliceSlab<T> {
         });
         let bucket = outer.get(hi)?;
         let inner = bucket.get_or_init(|| {
-            let mut slots = Vec::with_capacity_in(SLAB_INNER, self.alloc);
+            let mut slots = Vec::with_capacity(SLAB_INNER);
             for _ in 0..SLAB_INNER {
                 slots.push(OnceLock::new());
             }
@@ -388,7 +388,7 @@ struct InFlightEntry {
 }
 
 struct FlightShard {
-    entries: Mutex<Vec<InFlightEntry, SharedAlloc<'static>>>,
+    entries: Mutex<Vec<InFlightEntry>>,
     signal: Condvar,
 }
 
@@ -842,8 +842,8 @@ pub(crate) struct HeadsOnce<R = CommandRecords> {
     covers_unequal: CachePadded<AtomicU32>,
     /// Only the coordinator appends during shard commit. Direct concurrent puts (including
     /// the model store) use the same collector. No flight guard is held during publication.
-    pending_closed: Mutex<Vec<(Key, Key, SliceRef), SharedAlloc<'static>>>,
-    flights: Vec<CachePadded<FlightShard>, SharedAlloc<'static>>,
+    pending_closed: Mutex<Vec<(Key, Key, SliceRef)>>,
+    flights: Vec<CachePadded<FlightShard>>,
     next_flight_token: CachePadded<AtomicU64>,
     flight_waits: CachePadded<AtomicU32>,
     flight_timeouts: CachePadded<AtomicU32>,
@@ -995,10 +995,10 @@ impl<R: HeadRecords> HeadsOnce<R> {
     /// [`HeadsOnce::new`] over any records (a test's model store).
     pub(crate) fn empty(heap: &'static blaze_own::Heap, plant: OncePlant, sources: Sources) -> HeadsOnce<R> {
         let shared = heap.shared();
-        let mut flights = Vec::with_capacity_in(FLIGHT_SHARDS, shared);
+        let mut flights = Vec::with_capacity(FLIGHT_SHARDS);
         for _ in 0..FLIGHT_SHARDS {
             flights.push(CachePadded::new(FlightShard {
-                entries: Mutex::new(Vec::new_in(shared)),
+                entries: Mutex::new(Vec::new()),
                 signal: Condvar::new(),
             }));
         }
@@ -1044,7 +1044,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
             dependencies: CachePadded::new(AtomicU32::new(0)),
             bytes_held: CachePadded::new(AtomicU64::new(0)),
             covers_unequal: CachePadded::new(AtomicU32::new(0)),
-            pending_closed: Mutex::new(Vec::new_in(shared)),
+            pending_closed: Mutex::new(Vec::new()),
             flights,
             next_flight_token: CachePadded::new(AtomicU64::new(0)),
             flight_waits: CachePadded::new(AtomicU32::new(0)),
@@ -1551,7 +1551,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
             if raw.len() % 16 != 0 {
                 return false;
             }
-            let mut words: Vec<u128, SharedAlloc<'static>> = Vec::with_capacity_in(raw.len() / 16, self.heap.shared());
+            let mut words: Vec<u128> = Vec::with_capacity(raw.len() / 16);
             for chunk in raw.chunks_exact(16) {
                 let mut buf = [0u8; 16];
                 buf.copy_from_slice(chunk);
@@ -1932,7 +1932,7 @@ pub(crate) struct OnceConsts<'r, 'n> {
     owners: Option<&'r TrackedOwners<'r>>,
     clock: Option<&'r std::time::Instant>,
     frame: &'n Frame,
-    named: Option<(std::boxed::Box<Store<'n>, Alloc<'static>>, Keys)>,
+    named: Option<(std::boxed::Box<Store<'n>>, Keys)>,
     bucket_scratch: Option<FreezeScratch>,
     tables_checked: bool,
     tables_ready: bool,
@@ -2361,7 +2361,7 @@ impl<'p> ShardOutcomes<'p> {
     }
 
     fn copy<T: Copy>(&self, items: &[T]) -> SVec<'p, T> {
-        let mut owned = Vec::with_capacity_in(items.len(), self.alloc);
+        let mut owned = Vec::with_capacity(items.len());
         owned.extend_from_slice(items);
         owned
     }
@@ -2874,8 +2874,8 @@ fn place_read<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owners<'
 /// `want`, projected to own-crate `InterfaceCell::ModNames` cells matching [`place_read`]
 /// (foreign-crate reads stay on exact per-symbol `NameCell::Binding` / `NameCell::Module` cells
 /// and therefore emit no `ModExports` Bloom edge).
-fn cell_blooms(job: &JobCx<'_, '_, '_, '_, '_>, want: Want) -> Vec<(CellId, blaze_engine::ModBloom), Alloc<'static>> {
-    let mut out: Vec<(CellId, blaze_engine::ModBloom), Alloc<'static>> = Vec::new_in(job.g);
+fn cell_blooms(job: &JobCx<'_, '_, '_, '_, '_>, want: Want) -> Vec<(CellId, blaze_engine::ModBloom)> {
+    let mut out: Vec<(CellId, blaze_engine::ModBloom)> = Vec::new();
     if !job.tracked.interface_reads {
         return out;
     }
@@ -3355,7 +3355,7 @@ mod slab_tests {
             let mut handles = std::vec::Vec::with_capacity(WORKERS);
             for w in 0..WORKERS {
                 handles.push(scope.spawn(move || {
-                let mut pairs: Vec<(SliceRef, u32, usize), SharedAlloc<'static>> = Vec::with_capacity_in(ITEMS_PER_WORKER, alloc);
+                let mut pairs: Vec<(SliceRef, u32, usize)> = Vec::with_capacity(ITEMS_PER_WORKER);
                 let mut buf = [0u32; 8];
                 for i in 0..ITEMS_PER_WORKER {
                     let seed = u32::try_from(w * ITEMS_PER_WORKER + i).expect("small seed");
@@ -3372,7 +3372,7 @@ mod slab_tests {
                     pairs
                 }));
             }
-            let mut all_pairs: Vec<(SliceRef, u32, usize), SharedAlloc<'static>> = Vec::with_capacity_in(WORKERS * ITEMS_PER_WORKER, alloc);
+            let mut all_pairs: Vec<(SliceRef, u32, usize)> = Vec::with_capacity(WORKERS * ITEMS_PER_WORKER);
             for h in handles { all_pairs.extend(h.join().expect("join slab worker")); }
             all_pairs
         });
@@ -3435,7 +3435,7 @@ mod slab_tests {
 
     struct CountedRecords {
         key: Key,
-        record: Vec<u8, SharedAlloc<'static>>,
+        record: Vec<u8>,
         opens: AtomicU32,
         decodes: AtomicU32,
     }
@@ -3459,13 +3459,13 @@ mod slab_tests {
         let prefix = *b"probe001";
         let cell = Want::Fn(make_lib_key(prefix, 7));
         let names = Key(ContentId::of("dependency probe test", b"names"));
-        let mut crates = std::vec::Vec::new_in(heap.shared());
+        let mut crates = std::vec::Vec::new();
         crates.push(crate::engine_seeds::CrateAt {
             prefix, key: make_crate_key(prefix), names_at: Some(names), member: false, closed: true, toolchain: false,
         });
         let mut globals = Globals::new("aarch64-apple-darwin", tool, heap);
         globals.probe_empty(&crates);
-        let mut record = Vec::new_in(heap.shared());
+        let mut record = Vec::new();
         record.extend_from_slice(&names.0.0);
         record.extend_from_slice(b"BZFZ");
         record.extend_from_slice(&blaze_ladder::front2::tables::head::VERSION.to_le_bytes());
@@ -3544,7 +3544,7 @@ mod slab_tests {
         let Keyed::Closed { key, names_at, .. } = table.keyed(cell) else { panic!("expected closed crate") };
         let bytes = core::mem::replace(
             &mut table.deps.as_mut().expect("finder").records.record,
-            Vec::new_in(table.heap.shared()),
+            Vec::new(),
         );
         let payload = &bytes[KEY_BYTES..];
         assert_eq!(table.found_by_key(cell), None);
@@ -3575,7 +3575,7 @@ mod slab_tests {
         let dep_p = *b"dep00002";
         let mem_p = *b"member03";
         let shared = heap.shared();
-        let mut crates = std::vec::Vec::with_capacity_in(3, shared);
+        let mut crates = std::vec::Vec::with_capacity(3);
         crates.push(crate::engine_seeds::CrateAt {
             prefix: core_p,
             key: make_crate_key(core_p),
@@ -3878,7 +3878,7 @@ mod slab_tests {
                 let (bits, replayed) = loop {
                     if let Some((bits, reads)) = table_ref.look_const(mem_p, c) {
                         table_ref.record_const_hit();
-                        let mut copy = Vec::with_capacity_in(reads.len(), heap.shared());
+                        let mut copy = Vec::with_capacity(reads.len());
                         copy.extend_from_slice(reads);
                         break (bits, copy);
                     }
@@ -3892,7 +3892,7 @@ mod slab_tests {
                             }
                             table_ref.put_const(mem_p, c, expected, reads_ref, true);
                             drop(guard);
-                            let mut copy = Vec::with_capacity_in(reads_ref.len(), heap.shared());
+                            let mut copy = Vec::with_capacity(reads_ref.len());
                             copy.extend_from_slice(reads_ref);
                             break (expected, copy);
                         }

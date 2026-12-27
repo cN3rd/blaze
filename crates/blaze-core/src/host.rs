@@ -876,7 +876,7 @@ use hashbrown::HashMap as Map;
         let asked = name.clone();
         let started = spawn("blaze-host-getaddrinfo", move || {
             let got = (asked.as_str(), port).to_socket_addrs().map(|found| {
-                let mut addresses = Vec::new_in(Global);
+                let mut addresses = Vec::new();
                 addresses.extend(found);
                 addresses
             });

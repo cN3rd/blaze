@@ -38,7 +38,6 @@ use blaze_manifest::layout::{Entry, Layout, LayoutError, Member, Need, Pass as L
 use blaze_manifest::lock::{Lock, LockId, LockPackage, LockSource};
 use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
-use blaze_own::String;
 
 use crate::{Package, Scratch, Text, scratch, scratch_capacity};
 
@@ -84,25 +83,25 @@ enum Where {
 struct Commit<'a> {
     commit: Oid,
     /// The root workspace guarantees unique names. Publish only after layout succeeds.
-    root: Option<BTreeMap<Text<'a>, Member<'a>, Alloc<'a>>>,
+    root: Option<BTreeMap<Text<'a>, Member<'a>>>,
     /// A nested workspace can answer a directory, never establish uniqueness by name.
-    nested: BTreeMap<Text<'a>, Member<'a>, Alloc<'a>>,
+    nested: BTreeMap<Text<'a>, Member<'a>>,
     /// Every `(package.name, directory)` of the commit, made when first needed.
     scan: Option<Scratch<'a, (Text<'a>, Text<'a>)>>,
     /// Resolve inherited versions once per name, only after the root lookup misses.
-    by_name: BTreeMap<Text<'a>, NestedVersions<'a>, Alloc<'a>>,
+    by_name: BTreeMap<Text<'a>, NestedVersions<'a>>,
 }
 
 struct NestedVersions<'a> {
     /// Cursor into the immutable directory scan. An ambiguous lookup can stop early.
     next: usize,
     /// First two scan positions per resolved version, in lexical directory order.
-    positions: BTreeMap<Text<'a>, (usize, Option<usize>), Alloc<'a>>,
+    positions: BTreeMap<Text<'a>, (usize, Option<usize>)>,
 }
 
 impl<'a> Commit<'a> {
     fn new(commit: Oid, alloc: Alloc<'a>) -> Self {
-        Self { commit, root: None, nested: BTreeMap::new_in(alloc), scan: None, by_name: BTreeMap::new_in(alloc) }
+        Self { commit, root: None, nested: BTreeMap::new(), scan: None, by_name: BTreeMap::new() }
     }
 }
 
@@ -442,7 +441,7 @@ fn locate_inner<'l, 'b, 'a>(
 /// Prefer the root workspace, then require one matching directory in the scan.
 fn git_package<'a>(c: &mut Commit<'a>, view: &PackView<'_>, name: &str, version: &Text<'a>, alloc: Alloc<'a>) -> Result<(Package<'a>, Text<'a>), SourceError<'a>> {
     if c.root.is_none() {
-        let mut root = BTreeMap::new_in(alloc);
+        let mut root = BTreeMap::new();
         if view.find_entry("Cargo.toml").is_some() {
             for member in lay_out(view, "", name, version, alloc)?.members {
                 root.insert(member.name.clone(), member);
@@ -469,7 +468,7 @@ fn git_package<'a>(c: &mut Commit<'a>, view: &PackView<'_>, name: &str, version:
     let scanned = c.scan.as_ref().ok_or_else(invalid_scan)?.as_slice();
     let index = c.by_name.entry(own(name, alloc)).or_insert_with(|| NestedVersions {
         next: scanned.partition_point(|(n, _)| n.as_str() < name),
-        positions: BTreeMap::new_in(alloc),
+        positions: BTreeMap::new(),
     });
     // Stop at the second match before attempting a later, possibly broken layout.
     // A different version resumes at the next directory. Only an exhausted name
@@ -639,7 +638,7 @@ fn listing<'v, 'a>(view: &PackView<'v>, dir: &str, alloc: Alloc<'a>) -> Result<O
 }
 
 fn own<'a>(s: &str, alloc: Alloc<'a>) -> Text<'a> {
-    String::from_str_in(s, alloc)
+    String::from(s)
 }
 
 pub(crate) fn version_text<'a>(package: &LockPackage<'_>, alloc: Alloc<'a>) -> Text<'a> {

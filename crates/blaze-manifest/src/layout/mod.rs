@@ -64,7 +64,6 @@ use blaze_own::cap::{BrandedVec, Vec as CapVec};
 use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
 use blaze_own::BrandedAlloc;
-use blaze_own::String;
 use alloc::vec::Vec;
 use edition::{NoEdition, PackageEdition};
 
@@ -75,7 +74,7 @@ pub use meta::{META_KEYS, PackageMeta, PackageMetaVars};
 pub use raw::{ArtifactKind, ArtifactSpec, GitRef};
 
 /// Text in the caller's allocator.
-pub type Text<'a> = String<Alloc<'a>>;
+pub type Text<'a> = String;
 
 /// A manifest read, by its index in [`Units::manifests`] (and the order the reader was handed
 /// them in).
@@ -133,7 +132,7 @@ pub struct Entry<'e> {
 /// What a pass came to.
 pub enum Pass<'a> {
     /// The answers it lacks; every one of them, as far as it could see.
-    Need(Vec<Need<'a>, Alloc<'a>>),
+    Need(Vec<Need<'a>>),
     Done(Units<'a>),
 }
 
@@ -155,7 +154,7 @@ pub struct Target<'a> {
     /// field": "The `required-features` field specifies which features the target needs in
     /// order to be built. If any of the required features are not enabled, the target will be
     /// skipped." Judged where features are known (blaze-unit-graph).
-    pub required_features: Vec<Text<'a>, Alloc<'a>>,
+    pub required_features: Vec<Text<'a>>,
 }
 
 /// Where a dependency comes from.
@@ -199,7 +198,7 @@ pub struct Dependency<'a> {
     pub source: Source<'a>,
     pub optional: bool,
     pub default_features: bool,
-    pub features: Vec<Text<'a>, Alloc<'a>>,
+    pub features: Vec<Text<'a>>,
     /// `-Z bindeps` artifact dependency specification (`artifact = ...`, `lib`, `target`), if any.
     pub artifact: Option<ArtifactSpec<'a>>,
     /// The member's own line, also for an inherited one.
@@ -241,13 +240,13 @@ pub fn warnings_as_errors_from_table(blaze: &toml_edit::Item) -> Result<bool, Wa
 #[derive(Clone)]
 pub struct Feature<'a> {
     pub name: Text<'a>,
-    pub enables: Vec<Text<'a>, Alloc<'a>>,
+    pub enables: Vec<Text<'a>>,
     pub span: Span,
 }
 
 impl<'a> Feature<'a> {
     fn clone_in(&self, alloc: Alloc<'a>) -> Feature<'a> {
-        Feature { name: self.name.clone_in(alloc), enables: self.enables.clone_in(alloc), span: self.span }
+        Feature { name: self.name.clone(), enables: self.enables.clone(), span: self.span }
     }
 }
 
@@ -263,18 +262,18 @@ pub struct Member<'a> {
     /// The `edition` line, absent when inferred from a `.bl` target or defaulted to Rust 2015.
     pub edition_span: Option<Span>,
     pub lib: Option<Target<'a>>,
-    pub bins: Vec<Target<'a>, Alloc<'a>>,
+    pub bins: Vec<Target<'a>>,
     /// Integration tests, examples and benches, sorted by kind, then name bytes; empty unless
     /// read with [`Layout::with_test_targets`].
-    pub extras: Vec<ExtraTarget<'a>, Alloc<'a>>,
+    pub extras: Vec<ExtraTarget<'a>>,
     /// Integration tests, examples and benches the rules refuse (a missing file, a path out of
     /// the package, no name, a second of one name): findings on this manifest, left out of
     /// `extras`; sorted by line. Empty unless read with [`Layout::with_test_targets`].
-    pub refused_targets: Vec<RefusedTarget<'a>, Alloc<'a>>,
-    pub dependencies: Vec<Dependency<'a>, Alloc<'a>>,
+    pub refused_targets: Vec<RefusedTarget<'a>>,
+    pub dependencies: Vec<Dependency<'a>>,
     /// Every feature, the implicit ones of optional dependencies included (an optional
     /// dependency no feature names as `dep:<name>`, in every edition).
-    pub features: Vec<Feature<'a>, Alloc<'a>>,
+    pub features: Vec<Feature<'a>>,
     /// The build script: `package.build = "path"`, else `build.rs` in the package's directory
     /// when it is there (a found one is on the `[package]` line), none for `build = false`.
     pub build: Option<Target<'a>>,
@@ -289,7 +288,7 @@ pub struct Member<'a> {
     /// The `[patch.<source>]` source table name(s) that directly named this path package in the
     /// workspace root manifest (e.g. `"crates-io"` or a git URL); empty for ordinary members and
     /// unpatched path dependencies.
-    pub patched_from: Vec<Text<'a>, Alloc<'a>>,
+    pub patched_from: Vec<Text<'a>>,
 }
 
 /// A `[patch.<source>]` entry in the root manifest whose `path` is absolute or leaves the
@@ -311,18 +310,18 @@ pub struct OutsidePatch<'a> {
 /// A workspace's layout.
 pub struct Units<'a> {
     /// Every manifest read, by [`ManifestId`]: its anchor-relative path.
-    pub manifests: Vec<Text<'a>, Alloc<'a>>,
+    pub manifests: Vec<Text<'a>>,
     /// The root's manifest; the start's own when it is in no workspace.
     pub root: ManifestId,
     /// In cargo's order (`cargo metadata`'s `workspace_members`).
-    pub members: Vec<Member<'a>, Alloc<'a>>,
+    pub members: Vec<Member<'a>>,
     /// Non-member path packages in the checkout discovered from the root's `[patch.*]` tables,
     /// excluded path dependencies of workspace members, and their transitive normal/build path
     /// dependencies, sorted by directory; empty unless read with [`Layout::with_path_packages`].
-    pub path_packages: Vec<Member<'a>, Alloc<'a>>,
+    pub path_packages: Vec<Member<'a>>,
     /// Root `[patch.*]` entries whose `path` is absolute or leaves the layout's anchor, sorted
     /// by `(source, package, path)`; empty unless read with [`Layout::with_path_packages`].
-    pub outside_patches: Vec<OutsidePatch<'a>, Alloc<'a>>,
+    pub outside_patches: Vec<OutsidePatch<'a>>,
     /// The resolver as written: the root's `workspace.resolver`, else the root package's
     /// `package.resolver`; `None` when neither is written (the default is by edition, which
     /// the feature rules decide, not the reader).
@@ -480,9 +479,9 @@ pub struct Layout<'a> {
     /// Manifests answered, in the order answered (their ids).
     manifests: CapVec<(Text<'a>, Answer<'a>)>,
     /// Path to its index in `manifests`.
-    by_path: BTreeMap<Text<'a>, u32, Alloc<'a>>,
+    by_path: BTreeMap<Text<'a>, u32>,
     /// Directory to its entries, sorted by name (`None`: no such directory).
-    listings: BTreeMap<Text<'a>, Option<CapVec<(Text<'a>, bool)>>, Alloc<'a>>,
+    listings: BTreeMap<Text<'a>, Option<CapVec<(Text<'a>, bool)>>>,
     /// Listing answers are infallible. Report malformed entries on the next pass.
     invalid_listing: bool,
     /// Whether the members' integration tests, examples and benches are read
@@ -529,14 +528,14 @@ impl<'a> Layout<'a> {
     pub fn new(start: &str, alloc: Alloc<'a>) -> Result<Layout<'a>, LayoutError<'a>> {
         let start = match join("", start, alloc) {
             Some(start) => start,
-            None => return Err(LayoutError::NoManifest { path: String::from_str_in(start, alloc) }),
+            None => return Err(LayoutError::NoManifest { path: String::from(start) }),
         };
         Ok(Layout {
             alloc,
             start,
             manifests: CapVec::new(),
-            by_path: BTreeMap::new_in(alloc),
-            listings: BTreeMap::new_in(alloc),
+            by_path: BTreeMap::new(),
+            listings: BTreeMap::new(),
             invalid_listing: false,
             test_targets: false,
             path_packages: false,
@@ -547,7 +546,7 @@ impl<'a> Layout<'a> {
     /// is none; read now, so a manifest that is no TOML is refused here.
     pub fn manifest(&mut self, path: &str, text: Option<&str>) -> Result<(), LayoutError<'a>> {
         let Some(path) = join("", path, self.alloc) else {
-            return Err(LayoutError::NoManifest { path: String::from_str_in(path, self.alloc) });
+            return Err(LayoutError::NoManifest { path: String::from(path) });
         };
         if self.by_path.contains_key(path.as_str()) {
             return Ok(());
@@ -564,7 +563,7 @@ impl<'a> Layout<'a> {
             Some(text) => Answer::Read(raw::read(text, id, &path, self.alloc)?),
             None => Answer::Missing,
         };
-        self.by_path.insert(path.clone_in(self.alloc), id.0);
+        self.by_path.insert(path.clone(), id.0);
         { 
             self.manifests.push((path, answer));
         }
@@ -592,7 +591,7 @@ impl<'a> Layout<'a> {
                     self.invalid_listing = true;
                     break;
                 }
-                out.push((String::from_str_in(entry.name, self.alloc), entry.is_dir));
+                out.push((String::from(entry.name), entry.is_dir));
             }
             // glob reads a directory's entries in name order; so do members and binaries here.
             out.as_mut_slice().sort_unstable();
@@ -624,9 +623,9 @@ impl<'a> Layout<'a> {
             let mut p = Passing {
                 layout: self,
                 scratch: *grant,
-                needs: Vec::new_in(self.alloc),
-                pending_manifests: BTreeMap::new_in(self.alloc),
-                pending_listings: BTreeMap::new_in(self.alloc),
+                needs: Vec::new(),
+                pending_manifests: BTreeMap::new(),
+                pending_listings: BTreeMap::new(),
             };
             let units = p.run()?;
             match (units, p.needs.is_empty()) {
@@ -648,9 +647,9 @@ enum Look<'l, 'a> {
 struct Passing<'l, 'a, 'id> {
     scratch: BrandedAlloc<'id, Alloc<'a>>,
     layout: &'l Layout<'a>,
-    needs: Vec<Need<'a>, Alloc<'a>>,
-    pending_manifests: BTreeMap<Text<'a>, (), Alloc<'a>>,
-    pending_listings: BTreeMap<Text<'a>, (), Alloc<'a>>,
+    needs: Vec<Need<'a>>,
+    pending_manifests: BTreeMap<Text<'a>, ()>,
+    pending_listings: BTreeMap<Text<'a>, ()>,
 }
 
 /// Whether a package read into a [`Member`] is a workspace member or a non-member path package.
@@ -713,8 +712,8 @@ struct TargetIndex<'a, 'id> {
     scratch: BrandedAlloc<'id, Alloc<'a>>,
     inferred: BrandedVec<'id, (Text<'a>, Text<'a>)>,
     ambiguous: BrandedVec<'id, (Text<'a>, Text<'a>, Text<'a>)>,
-    by_name: BTreeMap<Text<'a>, usize, Alloc<'a>>,
-    by_conflict: BTreeMap<Text<'a>, usize, Alloc<'a>>,
+    by_name: BTreeMap<Text<'a>, usize>,
+    by_conflict: BTreeMap<Text<'a>, usize>,
 }
 
 impl Drop for TargetIndex<'_, '_> {
@@ -731,8 +730,8 @@ impl<'a, 'id> TargetIndex<'a, 'id> {
             scratch,
             inferred: BrandedVec::new(),
             ambiguous: BrandedVec::new(),
-            by_name: BTreeMap::new_in(alloc),
-            by_conflict: BTreeMap::new_in(alloc),
+            by_name: BTreeMap::new(),
+            by_conflict: BTreeMap::new(),
         }
     }
 
@@ -769,7 +768,7 @@ impl<'a, 'id> TargetIndex<'a, 'id> {
             return;
         }
         let alloc = *self.scratch.alloc();
-        let mut roots = BTreeMap::new_in(alloc);
+        let mut roots = BTreeMap::new();
         for path in paths.filter(|path| raw::file_path(path)) {
             // Invalid paths are diagnosed when resolving the written table.
             if let Some(root) = join(dir, path, alloc) {
@@ -781,7 +780,7 @@ impl<'a, 'id> TargetIndex<'a, 'id> {
         }
         let mut rows = core::mem::replace(&mut self.inferred, BrandedVec::new());
         self.by_name.clear();
-        let conflicts = core::mem::replace(&mut self.by_conflict, BTreeMap::new_in(alloc));
+        let conflicts = core::mem::replace(&mut self.by_conflict, BTreeMap::new());
         self.ambiguous.clear();
         rows.as_mut_slice().reverse();
         while let Some((name, root)) = rows.pop() {
@@ -807,8 +806,8 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             },
             None => {
                 if !self.pending_manifests.contains_key(manifest) {
-                    self.pending_manifests.insert(String::from_str_in(manifest, layout.alloc), ());
-                    self.needs.push(Need::Manifest(String::from_str_in(manifest, self.alloc())));
+                    self.pending_manifests.insert(String::from(manifest), ());
+                    self.needs.push(Need::Manifest(String::from(manifest)));
                 }
                 Look::Pending
             }
@@ -830,8 +829,8 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
 
     fn queue_missing_listing(&mut self, dir: &str) {
         if !self.pending_listings.contains_key(dir) {
-            self.pending_listings.insert(String::from_str_in(dir, self.layout.alloc), ());
-            self.needs.push(Need::Listing(String::from_str_in(dir, self.layout.alloc)));
+            self.pending_listings.insert(String::from(dir), ());
+            self.needs.push(Need::Listing(String::from(dir)));
         }
     }
 
@@ -861,7 +860,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
     }
 
     fn manifest_of(&self, dir: &str) -> Text<'a> {
-        let mut path = String::from_str_in(dir, self.alloc());
+        let mut path = String::from(dir);
         if !path.is_empty() {
             path.push('/');
         }
@@ -870,13 +869,13 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
     }
 
     fn missing(&self, path: &str) -> LayoutError<'a> {
-        LayoutError::NoManifest { path: String::from_str_in(path, self.alloc()) }
+        LayoutError::NoManifest { path: String::from(path) }
     }
 
     /// `None` when some answer is still to come.
     fn run(&mut self) -> Result<Option<Units<'a>>, LayoutError<'a>> {
         let alloc = self.alloc();
-        let start = self.layout.start.clone_in(alloc);
+        let start = self.layout.start.clone();
         let start_manifest = self.manifest_of(&start);
         self.prefetch(&start, MemberRole::Workspace);
         let (start_id, start_raw) = match self.look(&start_manifest) {
@@ -892,7 +891,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         let mut complete = true;
         match root_ws {
             None => match &start_raw.package {
-                Some(package) => members.push(&scratch, Found { dir: start.clone_in(alloc), id: start_id, package }),
+                Some(package) => members.push(&scratch, Found { dir: start.clone(), id: start_id, package }),
                 None => return Err(LayoutError::NotAPackage { manifest: start_manifest }),
             },
             Some(ws) => {
@@ -907,14 +906,14 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 }
                 let mut visit = BrandedVec::new();
                 for dir in dirs.iter().rev() {
-                    visit.push(&scratch, (dir.clone_in(alloc), false));
+                    visit.push(&scratch, (dir.clone(), false));
                 }
-                let mut seen: BTreeMap<Text<'a>, (), Alloc<'a>> = BTreeMap::new_in(alloc);
+                let mut seen: BTreeMap<Text<'a>, ()> = BTreeMap::new();
                 // The members, then the root's own package, each depth first through its path
                 // dependencies.
                 for round in 0..2 {
                     if round == 1 {
-                        visit.push(&scratch, (root_dir.clone_in(alloc), false));
+                        visit.push(&scratch, (root_dir.clone(), false));
                     }
                     while let Some((dir, is_path_dep)) = visit.pop() {
                         if seen.contains_key(dir.as_str()) {
@@ -926,7 +925,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                         if (is_path_dep && !within(&dir, &root_dir)) || ws.excluded(&dir)? {
                             continue;
                         }
-                        seen.insert(dir.clone_in(alloc), ());
+                        seen.insert(dir.clone(), ());
                         let manifest = self.manifest_of(&dir);
                         self.prefetch(&dir, MemberRole::Workspace);
                         let (id, raw) = match self.look(&manifest) {
@@ -969,7 +968,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             }
         }
         // Preserve discovery order for member IDs and duplicate diagnostics.
-        let mut names = BTreeMap::new_in(alloc);
+        let mut names = BTreeMap::new();
         for member in members.iter() {
             if let Some(first) = names.insert(member.package.name.as_str(), member.package.span) {
                 return Err(LayoutError::DuplicateName { first, second: member.package.span });
@@ -982,12 +981,12 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         // Non-member path packages: `[patch.*]` entries in the root manifest, excluded path
         // dependencies of workspace members, and their transitive normal/build path dependencies.
         let mut path_found = BrandedVec::new();
-        let mut patch_sources = BTreeMap::new_in(alloc);
-        let mut outside_patches: Vec<OutsidePatch<'a>, Alloc<'a>> = Vec::new_in(alloc);
+        let mut patch_sources = BTreeMap::new();
+        let mut outside_patches: Vec<OutsidePatch<'a>> = Vec::new();
         if self.layout.path_packages {
-            let mut seen_paths = BTreeMap::new_in(alloc);
+            let mut seen_paths = BTreeMap::new();
             for member in members.iter() {
-                seen_paths.insert(member.dir.clone_in(alloc), ());
+                seen_paths.insert(member.dir.clone(), ());
             }
             // Pop the entire required member closure before visiting patch-only paths.
             // Otherwise a patch can reach a package first and hide a missing required
@@ -996,17 +995,17 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             for (source_key, patch) in root_raw.patches.iter() {
                 if let Some(path) = &patch.path {
                     if let Some(joined) = join(&root_dir, path, alloc) {
-                        let entry = patch_sources.entry(joined.clone_in(alloc))
+                        let entry = patch_sources.entry(joined.clone())
                             .or_insert_with(|| BrandedVec::new());
                         entry.push(&scratch, (source_key, patch));
                         visit.push(&scratch, (joined, true));
                     } else {
                         let package = patch.package.as_ref().unwrap_or(&patch.key);
                         outside_patches.push(OutsidePatch {
-                            source: source_key.clone_in(alloc),
-                            key: patch.key.clone_in(alloc),
-                            package: package.clone_in(alloc),
-                            path: path.clone_in(alloc),
+                            source: source_key.clone(),
+                            key: patch.key.clone(),
+                            package: package.clone(),
+                            path: path.clone(),
                             span: patch.span,
                         });
                     }
@@ -1023,7 +1022,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 if seen_paths.contains_key(dir.as_str()) {
                     continue;
                 }
-                seen_paths.insert(dir.clone_in(alloc), ());
+                seen_paths.insert(dir.clone(), ());
                 let optional = patch_only && !patch_sources.contains_key(dir.as_str());
                 let manifest = self.manifest_of(&dir);
                 self.prefetch(&dir, MemberRole::PathPackage);
@@ -1060,21 +1059,21 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 path_found.push(&scratch, (Found { dir, id, package }, pkg_ws, pkg_root_dir));
             }
         }
-        let mut locals = BTreeMap::new_in(alloc);
+        let mut locals = BTreeMap::new();
         for (i, member) in members.iter().enumerate() {
             locals.insert(member.dir.as_str(), member.local(Some(i), root_ws)?);
         }
         for (found, ws, _) in path_found.iter() {
             locals.insert(found.dir.as_str(), found.local(None, *ws)?);
         }
-        let mut out = Vec::with_capacity_in(members.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
+        let mut out = Vec::with_capacity(members.len().min(crate::MAX_INITIAL_CAPACITY));
         for found in members.iter() {
             match self.member(found, &locals, root_ws, &root_dir, MemberRole::Workspace)? {
                 Some(member) => out.push(member),
                 None => complete = false,
             }
         }
-        let mut path_packages = Vec::with_capacity_in(path_found.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
+        let mut path_packages = Vec::with_capacity(path_found.len().min(crate::MAX_INITIAL_CAPACITY));
         for (found, pkg_ws, pkg_root_dir) in path_found.iter() {
             match self.member(found, &locals, *pkg_ws, pkg_root_dir, MemberRole::PathPackage)? {
                 Some(pkg) => path_packages.push(pkg),
@@ -1091,7 +1090,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                     // Aliases from one source are adjacent. Validate every declaration before deduplicating.
                     local.validate(patch)?;
                     if pkg.patched_from.last().map_or(true, |existing| existing.as_str() != src.as_str()) {
-                        pkg.patched_from.push(src.clone_in(alloc));
+                        pkg.patched_from.push(src.clone());
                     }
                 }
             }
@@ -1101,13 +1100,13 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             (a.source.as_str(), a.package.as_str(), a.path.as_str())
                 .cmp(&(b.source.as_str(), b.package.as_str(), b.path.as_str()))
         });
-        let mut manifests = Vec::with_capacity_in(self.layout.manifests.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
+        let mut manifests = Vec::with_capacity(self.layout.manifests.len().min(crate::MAX_INITIAL_CAPACITY));
         for (path, _) in self.layout.manifests.iter() {
-            manifests.push(path.clone_in(alloc));
+            manifests.push(path.clone());
         }
         let root_package = root_raw.package.as_ref();
         let resolver = match (root_ws.and_then(|ws| ws.resolver.as_ref()), root_package.and_then(|p| p.resolver.as_ref())) {
-            (Some(written), _) | (None, Some(written)) => Some((written.0.clone_in(alloc), written.1)),
+            (Some(written), _) | (None, Some(written)) => Some((written.0.clone(), written.1)),
             (None, None) => None,
         };
         let root_edition = out.iter().find(|member| member.manifest == root_id).map(|member| member.edition);
@@ -1124,7 +1123,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
     ) -> Result<Option<(Text<'a>, ManifestId, Option<&'l RawWorkspace<'a>>)>, LayoutError<'a>> {
         let alloc = self.alloc();
         if let Some(ws) = &start_raw.workspace {
-            return Ok(Some((start.clone_in(alloc), start_id, Some(ws))));
+            return Ok(Some((start.clone(), start_id, Some(ws))));
         }
         if let Some((rel, span)) = start_raw.package.as_ref().and_then(|package| package.workspace.as_ref()) {
             let Some(dir) = join(start, rel, alloc) else { return Err(LayoutError::OutsideAnchor { at: *span }) };
@@ -1152,7 +1151,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                     if found.is_none() && !waiting {
                         if let Some(ws) = raw.workspace.as_ref() {
                             if !ws.excluded(start)? {
-                                found = Some((String::from_str_in(dir, alloc), id, Some(ws)));
+                                found = Some((String::from(dir), id, Some(ws)));
                             }
                         }
                     }
@@ -1162,7 +1161,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         match (found, waiting) {
             (Some(found), _) => Ok(Some(found)),
             (None, true) => Ok(None),
-            (None, false) => Ok(Some((start.clone_in(alloc), start_id, None))),
+            (None, false) => Ok(Some((start.clone(), start_id, None))),
         }
     }
 
@@ -1185,7 +1184,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         // listing of the directories so far.
         let frontier = || BrandedVec::new();
         let mut dirs = frontier();
-        dirs.push(&scratch, String::from_str_in(root, alloc));
+        dirs.push(&scratch, String::from(root));
         let mut complete = true;
         for part in glob.split('/').filter(|part| !part.is_empty() && *part != ".") {
             let mut next = frontier();
@@ -1193,11 +1192,11 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 // Siblings collapse to one parent. Re-expanding it once per child
                 // multiplies the frontier at every repeated `*/..`.
                 {
-                    let mut parents = BTreeMap::new_in(alloc);
+                    let mut parents = BTreeMap::new();
                     for dir in dirs.iter() {
                         let Some(up) = parent(dir) else { return Err(LayoutError::OutsideAnchor { at: span }) };
                         if parents.insert(up, ()).is_none() {
-                            next.push(&scratch, String::from_str_in(up, alloc));
+                            next.push(&scratch, String::from(up));
                         }
                     }
                 }
@@ -1237,7 +1236,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             return Ok(false);
         }
         for dir in dirs.iter() {
-            out.push(&scratch, dir.clone_in(alloc));
+            out.push(&scratch, dir.clone());
         }
         Ok(true)
     }
@@ -1247,7 +1246,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
     fn member(
         &mut self,
         found: &Found<'l, 'a>,
-        locals: &BTreeMap<&str, LocalPackage<'l, 'a>, Alloc<'a>>,
+        locals: &BTreeMap<&str, LocalPackage<'l, 'a>>,
         ws: Option<&'l RawWorkspace<'a>>,
         root_dir: &str,
         role: MemberRole,
@@ -1272,43 +1271,43 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         let targets = self.targets(found, edition)?;
         let extras = match role == MemberRole::Workspace && self.layout.test_targets {
             true => self.extras(found, edition),
-            false => Some((Vec::new_in(alloc), Vec::new_in(alloc))),
+            false => Some((Vec::new(), Vec::new())),
         };
         let (Some((lib, bins)), Some((extras, refused_targets))) = (targets, extras) else { return Ok(None) };
         let build = match &package.build {
             RawBuild::None => None,
             RawBuild::Path(path, span) => Some(Target {
-                name: String::from_str_in("build-script-build", alloc),
+                name: String::from("build-script-build"),
                 root: self.rooted(&found.dir, path, *span)?,
                 span: *span,
                 found: false,
                 proc_macro: false,
                 doctest: false,
-                required_features: Vec::new_in(alloc),
+                required_features: Vec::new(),
             }),
             RawBuild::Auto(_) => match self.list(&found.dir) {
                 None => return Ok(None),
                 Some(entries) => match entries.is_some_and(|entries| entries.iter().any(|(n, d)| n.as_str() == "build.rs" && !*d)) {
                     true => Some(Target {
-                        name: String::from_str_in("build-script-build", alloc),
+                        name: String::from("build-script-build"),
                         root: file(&found.dir, "build.rs", alloc),
                         span: package.span,
                         found: true,
                         proc_macro: false,
                         doctest: false,
-                        required_features: Vec::new_in(alloc),
+                        required_features: Vec::new(),
                     }),
                     false => None,
                 },
             },
         };
         let local = locals.get(found.dir.as_str()).ok_or_else(|| LayoutError::NotAPackage { manifest: self.manifest_of(&found.dir) })?;
-        let version = local.version.map(|(text, _)| text.clone_in(alloc));
+        let version = local.version.map(|(text, _)| text.clone());
         // The metadata, as cargo's normalization makes it (meta.rs).
-        let mut values: [Text<'a>; 8] = core::array::from_fn(|_| String::new_in(alloc));
+        let mut values: [Text<'a>; 8] = core::array::from_fn(|_| String::new());
         for (at, ((raw, value), key)) in package.meta.iter().zip(values.iter_mut()).zip(META_KEYS).enumerate() {
             *value = match raw {
-                RawMeta::Written(value) => value.clone_in(alloc),
+                RawMeta::Written(value) => value.clone(),
                 RawMeta::Inherited(span) => match ws.and_then(|ws| ws.meta.get(at)).and_then(Option::as_ref) {
                     None => return Err(LayoutError::NotInherited { at: *span, key }),
                     // A path the root states is the root's: made relative to this package's
@@ -1320,7 +1319,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                         }
                         meta::relative_to(&from_anchor, &found.dir, alloc)
                     }
-                    Some(value) => value.clone_in(alloc),
+                    Some(value) => value.clone(),
                 },
                 // Unstated: the first default readme that is a file in the package's directory.
                 RawMeta::Absent if at == meta::README => match self.list(&found.dir) {
@@ -1333,14 +1332,14 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                                 break;
                             }
                         }
-                        String::from_str_in(readme, alloc)
+                        String::from(readme)
                     }
                 },
-                RawMeta::Absent => String::new_in(alloc),
+                RawMeta::Absent => String::new(),
             };
         }
         let meta = PackageMeta::new(values);
-        let mut dependencies = Vec::with_capacity_in(package.dependencies.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
+        let mut dependencies = Vec::with_capacity(package.dependencies.len().min(crate::MAX_INITIAL_CAPACITY));
         for dep in package.dependencies.iter() {
             if role == MemberRole::PathPackage && dep.kind == DepKind::Dev {
                 continue;
@@ -1352,11 +1351,11 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         // Cargo Book, "Features", "Optional dependencies"). Every edition has them: the
         // proposed 2024 removal did not ship, and tempo (edition 2024) asks for one
         // (`tempo-dkg-onchain-artifacts`'s `commonware-consensus`).
-        let mut features = Vec::with_capacity_in(package.features.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
+        let mut features = Vec::with_capacity(package.features.len().min(crate::MAX_INITIAL_CAPACITY));
         {
             // A suppressed implicit name is unavailable unless explicitly declared.
-            let mut available = BTreeMap::new_in(alloc);
-            let mut activations = BTreeMap::new_in(alloc);
+            let mut available = BTreeMap::new();
+            let mut activations = BTreeMap::new();
             for feature in package.features.iter() {
                 available.insert(feature.name.as_str(), true);
                 for value in feature.enables.iter() {
@@ -1371,17 +1370,17 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                         }
                     }
                 }
-                features.push(feature.clone_in(alloc));
+                features.push(feature.clone());
             }
             for dep in dependencies.iter().filter(|dep| dep.optional) {
                 if !available.contains_key(dep.name.as_str()) {
                     available.insert(dep.name.as_str(), true);
                     activations.insert(dep.name.as_str(), ());
-                    let mut enables = Vec::with_capacity_in(1, alloc);
-                    let mut turn_on = String::from_str_in("dep:", alloc);
+                    let mut enables = Vec::with_capacity(1);
+                    let mut turn_on = String::from("dep:");
                     turn_on.push_str(&dep.name);
                     enables.push(turn_on);
-                    features.push(Feature { name: dep.name.clone_in(alloc), enables, span: dep.span });
+                    features.push(Feature { name: dep.name.clone(), enables, span: dep.span });
                 } else if !activations.contains_key(dep.name.as_str()) {
                     // A same-named feature replaces the implicit one. Weak forwarding
                     // alone can never turn the dependency on.
@@ -1403,9 +1402,9 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             }
         }
         Ok(Some(Member {
-            dir: found.dir.clone_in(alloc),
+            dir: found.dir.clone(),
             manifest: found.id,
-            name: package.name.clone_in(alloc),
+            name: package.name.clone(),
             span: package.span,
             edition,
             edition_span,
@@ -1416,10 +1415,10 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             dependencies,
             features,
             build,
-            links: package.links.as_ref().map(|s| s.clone_in(alloc)),
+            links: package.links.as_ref().map(|s| s.clone()),
             version,
             meta,
-            patched_from: Vec::new_in(alloc),
+            patched_from: Vec::new(),
         }))
     }
 
@@ -1464,7 +1463,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         &mut self,
         found: &Found<'l, 'a>,
         edition: PackageEdition,
-    ) -> Result<Option<(Option<Target<'a>>, Vec<Target<'a>, Alloc<'a>>)>, LayoutError<'a>> {
+    ) -> Result<Option<(Option<Target<'a>>, Vec<Target<'a>>)>, LayoutError<'a>> {
         let alloc = self.alloc();
         let package = found.package;
         let dir = &found.dir;
@@ -1480,13 +1479,13 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         let mut index = TargetIndex::new(self.scratch);
         match (has(src_entries, "main.bl", false), has(src_entries, "main.rs", false)) {
             (true, true) => {
-                index.collision(package.name.clone_in(alloc), file(&src, "main.bl", alloc), file(&src, "main.rs", alloc));
+                index.collision(package.name.clone(), file(&src, "main.bl", alloc), file(&src, "main.rs", alloc));
             }
             (true, false) => {
-                index.record(package.name.clone_in(alloc), file(&src, "main.bl", alloc));
+                index.record(package.name.clone(), file(&src, "main.bl", alloc));
             }
             (false, true) => {
-                index.record(package.name.clone_in(alloc), file(&src, "main.rs", alloc));
+                index.record(package.name.clone(), file(&src, "main.rs", alloc));
             }
             (false, false) => {}
         }
@@ -1503,7 +1502,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                         }
                         if !is_dir {
                             if let Some((stem, _)) = edition::strip_source_ext(name) {
-                                index.record(String::from_str_in(stem, alloc), file(&bin, name, alloc));
+                                index.record(String::from(stem), file(&bin, name, alloc));
                             }
                             continue;
                         }
@@ -1513,13 +1512,13 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                             Some(sub_entries) => {
                                 match (has(sub_entries, "main.bl", false), has(sub_entries, "main.rs", false)) {
                                     (true, true) => {
-                                        index.collision(name.clone_in(alloc), file(&sub, "main.bl", alloc), file(&sub, "main.rs", alloc));
+                                        index.collision(name.clone(), file(&sub, "main.bl", alloc), file(&sub, "main.rs", alloc));
                                     }
                                     (true, false) => {
-                                        index.record(name.clone_in(alloc), file(&sub, "main.bl", alloc));
+                                        index.record(name.clone(), file(&sub, "main.bl", alloc));
                                     }
                                     (false, true) => {
-                                        index.record(name.clone_in(alloc), file(&sub, "main.rs", alloc));
+                                        index.record(name.clone(), file(&sub, "main.rs", alloc));
                                     }
                                     (false, false) => {}
                                 }
@@ -1555,7 +1554,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                     found: false,
                     proc_macro: lib.proc_macro,
                     doctest: lib.doctest.unwrap_or(true),
-                    required_features: Vec::new_in(alloc),
+                    required_features: Vec::new(),
                 })
             }
             None if package.autolib => match (has_lib_bl, has_lib_rs) {
@@ -1573,7 +1572,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                     found: true,
                     proc_macro: false,
                     doctest: true,
-                    required_features: Vec::new_in(alloc),
+                    required_features: Vec::new(),
                 }),
                 (false, true) => Some(Target {
                     name: lib_name(None, &package.name, alloc),
@@ -1582,33 +1581,33 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                     found: true,
                     proc_macro: false,
                     doctest: true,
-                    required_features: Vec::new_in(alloc),
+                    required_features: Vec::new(),
                 }),
                 (false, false) => None,
             },
             None => None,
         };
-        let mut bins: Vec<Target<'a>, Alloc<'a>> = Vec::new_in(alloc);
-        let mut names = BTreeMap::new_in(alloc);
+        let mut bins: Vec<Target<'a>> = Vec::new();
+        let mut names = BTreeMap::new();
         index.exclude_written(dir, package.bins.iter().filter_map(|bin| bin.path.as_ref().map(|p| p.as_str())));
         for bin in package.bins.iter() {
             let target = self.bin(bin, dir, &index)?;
-            if names.insert(target.name.clone_in(alloc), ()).is_some() {
+            if names.insert(target.name.clone(), ()).is_some() {
                 return Err(LayoutError::Expected { at: bin.span, key: "bin.name", kind: "unique within the package" });
             }
             bins.push(target);
         }
         if autobins {
-            let mut roots = BTreeMap::new_in(alloc);
+            let mut roots = BTreeMap::new();
             for bin in bins.iter() {
-                roots.insert(bin.root.clone_in(alloc), ());
+                roots.insert(bin.root.clone(), ());
             }
             for (name, first, second) in index.ambiguous.iter() {
                 if !names.contains_key(name.as_str()) {
                     return Err(LayoutError::AmbiguousTarget {
                         at: package.span,
-                        first: first.clone_in(alloc),
-                        second: second.clone_in(alloc),
+                        first: first.clone(),
+                        second: second.clone(),
                     });
                 }
             }
@@ -1618,17 +1617,17 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 }
                 let taken = names.contains_key(name.as_str()) || roots.contains_key(root.as_str());
                 if !taken {
-                    names.insert(name.clone_in(alloc), ());
-                    roots.insert(root.clone_in(alloc), ());
+                    names.insert(name.clone(), ());
+                    roots.insert(root.clone(), ());
                     // A binary found by its file has no table, so no `required-features`.
                     bins.push(Target {
-                        name: name.clone_in(alloc),
-                        root: root.clone_in(alloc),
+                        name: name.clone(),
+                        root: root.clone(),
                         span: package.span,
                         found: true,
                         proc_macro: false,
                         doctest: false,
-                        required_features: Vec::new_in(alloc),
+                        required_features: Vec::new(),
                     });
                 }
             }
@@ -1650,24 +1649,24 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 if let Some((_, first, second)) = index.conflict(name.as_str()) {
                     return Err(LayoutError::AmbiguousTarget {
                         at: bin.span,
-                        first: first.clone_in(alloc),
-                        second: second.clone_in(alloc),
+                        first: first.clone(),
+                        second: second.clone(),
                     });
                 }
                 match index.first(name.as_str()) {
-                    Some(root) => root.clone_in(alloc),
+                    Some(root) => root.clone(),
                     None => return Err(LayoutError::NoTargetFile { at: bin.span }),
                 }
             }
         };
         Ok(Target {
-            name: name.clone_in(alloc),
+            name: name.clone(),
             root,
             span: bin.span,
             found: false,
             proc_macro: false,
             doctest: false,
-            required_features: bin.required_features.clone_in(alloc),
+            required_features: bin.required_features.clone(),
         })
     }
 
@@ -1688,7 +1687,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         ws: Option<&'l RawWorkspace<'a>>,
         root_dir: &str,
         dir: &str,
-        locals: &BTreeMap<&str, LocalPackage<'l, 'a>, Alloc<'a>>,
+        locals: &BTreeMap<&str, LocalPackage<'l, 'a>>,
         edition: PackageEdition,
     ) -> Result<Dependency<'a>, LayoutError<'a>> {
         let alloc = self.alloc();
@@ -1720,24 +1719,24 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                         }
                         None => Source::Path(joined),
                     },
-                    None => Source::Outside(path.clone_in(alloc)),
+                    None => Source::Outside(path.clone()),
                 }
             }
-            (None, Some((url, reference))) => Source::Git { url: url.clone_in(alloc), reference: reference.clone_in(alloc) },
+            (None, Some((url, reference))) => Source::Git { url: url.clone(), reference: reference.clone() },
             (None, None) => Source::Registry {
-                req: from.version.as_ref().map(|s| s.clone_in(alloc)),
-                registry: from.registry.as_ref().map(|s| s.clone_in(alloc)),
+                req: from.version.as_ref().map(|s| s.clone()),
+                registry: from.registry.as_ref().map(|s| s.clone()),
             },
         };
-        let mut features = from.features.clone_in(alloc);
+        let mut features = from.features.clone();
         if dep.workspace && !dep.features.is_empty() {
-            let mut seen = BTreeMap::new_in(alloc);
+            let mut seen = BTreeMap::new();
             for feature in from.features.iter() {
                 seen.insert(feature.as_str(), ());
             }
             for feature in dep.features.iter() {
                 if seen.insert(feature.as_str(), ()).is_none() {
-                    features.push(feature.clone_in(alloc));
+                    features.push(feature.clone());
                 }
             }
         }
@@ -1765,14 +1764,14 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         };
         let artifact = match artifact_kinds {
             Some(raw_kinds) => {
-                let mut kinds = Vec::with_capacity_in(raw_kinds.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
+                let mut kinds = Vec::with_capacity(raw_kinds.len().min(crate::MAX_INITIAL_CAPACITY));
                 for k in raw_kinds.iter() {
-                    kinds.push(k.clone_in(alloc));
+                    kinds.push(k.clone());
                 }
                 Some(ArtifactSpec {
                     kinds,
                     lib: artifact_lib.unwrap_or(false),
-                    target: artifact_target.map(|t| t.clone_in(alloc)),
+                    target: artifact_target.map(|t| t.clone()),
                 })
             }
             None => {
@@ -1786,10 +1785,10 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             }
         };
         Ok(Dependency {
-            name: dep.key.clone_in(alloc),
-            package: package.clone_in(alloc),
+            name: dep.key.clone(),
+            package: package.clone(),
             kind: dep.kind,
-            target: dep.target.as_ref().map(|s| s.clone_in(alloc)),
+            target: dep.target.as_ref().map(|s| s.clone()),
             source,
             optional: dep.optional,
             default_features,
@@ -1829,9 +1828,9 @@ fn dep_path<'a>(
 /// The library's name: `[lib] name`, else the package's with `-` as `_`.
 fn lib_name<'a>(written: Option<&Text<'a>>, package: &str, alloc: Alloc<'a>) -> Text<'a> {
     if let Some(name) = written {
-        return name.clone_in(alloc);
+        return name.clone();
     }
-    let mut name = String::new_in(alloc);
+    let mut name = String::new();
     for ch in package.chars() {
         name.push(if ch == '-' { '_' } else { ch });
     }
@@ -1840,7 +1839,7 @@ fn lib_name<'a>(written: Option<&Text<'a>>, package: &str, alloc: Alloc<'a>) -> 
 
 /// `dir/name`, for a name from a listing (one component).
 fn file<'a>(dir: &str, name: &str, alloc: Alloc<'a>) -> Text<'a> {
-    let mut out = String::from_str_in(dir, alloc);
+    let mut out = String::from(dir);
     if !out.is_empty() {
         out.push('/');
     }
@@ -1855,7 +1854,7 @@ pub(crate) fn join<'a>(dir: &str, rel: &str, alloc: Alloc<'a>) -> Option<Text<'a
     if !relative_path(rel) {
         return None;
     }
-    let mut out = String::from_str_in(dir, alloc);
+    let mut out = String::from(dir);
     for part in rel.split('/') {
         match part {
             "" | "." => {}

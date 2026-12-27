@@ -123,7 +123,7 @@ impl Domain {
 }
 
 struct ScalarCoverage<'a> {
-    intervals: Vec<(u128, u128), Alloc<'a>>,
+    intervals: Vec<(u128, u128)>,
     byte_ranks: [u64; 4],
     bool_mask: u8,
     unresolved: bool,
@@ -133,7 +133,7 @@ struct ScalarCoverage<'a> {
 impl<'a> ScalarCoverage<'a> {
     fn new(alloc: Alloc<'a>) -> Self {
         Self {
-            intervals: Vec::new_in(alloc),
+            intervals: Vec::new(),
             byte_ranks: [0; 4],
             bool_mask: 0,
             unresolved: false,
@@ -230,7 +230,7 @@ struct ProductFrame {
 }
 
 impl ProductFrame {
-    fn next_field(self, variants: &[usize], fields: &mut Vec<Ty, Alloc<'_>>) -> Option<Ty> {
+    fn next_field(self, variants: &[usize], fields: &mut Vec<Ty>) -> Option<Ty> {
         if variants.len() > self.variants && fields.len() > *variants.last()? {
             fields.pop()
         } else {
@@ -244,9 +244,9 @@ struct Inhabitation<'a> {
     roots: HashMap<Ty, bool, foldhash::fast::FixedState, Alloc<'a>>,
     // Within one query, None marks an active ancestor and Some is a finished node.
     nodes: HashMap<Ty, Option<bool>, foldhash::fast::FixedState, Alloc<'a>>,
-    stack: Vec<ProductFrame, Alloc<'a>>,
-    fields: Vec<Ty, Alloc<'a>>,
-    variants: Vec<usize, Alloc<'a>>,
+    stack: Vec<ProductFrame>,
+    fields: Vec<Ty>,
+    variants: Vec<usize>,
 }
 
 impl<'a> Inhabitation<'a> {
@@ -254,16 +254,16 @@ impl<'a> Inhabitation<'a> {
         Self {
             roots: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             nodes: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            stack: Vec::new_in(alloc),
-            fields: Vec::new_in(alloc),
-            variants: Vec::new_in(alloc),
+            stack: Vec::new(),
+            fields: Vec::new(),
+            variants: Vec::new(),
         }
     }
 }
 
-type Row<'a> = Vec<Cell, Alloc<'a>>;
-type Matrix<'a> = Vec<Row<'a>, Alloc<'a>>;
-type Columns<'a> = Vec<Ty, Alloc<'a>>;
+type Row<'a> = Vec<Cell>;
+type Matrix<'a> = Vec<Row<'a>>;
+type Columns<'a> = Vec<Ty>;
 type MatrixTask<'a> = (Matrix<'a>, Columns<'a>, usize, Option<Ty>);
 
 /// Index each constructor row once. The last bucket holds the defaults
@@ -273,13 +273,13 @@ fn group_rows<'a>(
     count: usize,
     alloc: Alloc<'a>,
     mut variant: impl FnMut(PatId) -> Result<Option<usize>, CheckError>,
-) -> Result<Vec<Vec<usize, Alloc<'a>>, Alloc<'a>>, Stop> {
+) -> Result<Vec<Vec<usize>, Alloc<'a>>, Stop> {
     if count > MAX_STEPS {
         return Err(CheckError::Limit(Limit::Steps).into());
     }
-    let mut groups = Vec::try_with_capacity_in(count + 1, alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+    let mut groups = Vec::try_with_capacity(count + 1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     for _ in 0..=count {
-        groups.push(Vec::new_in(alloc));
+        groups.push(Vec::new());
     }
     for (i, row) in rows.iter().enumerate() {
         let bucket = match row.first() {
@@ -322,10 +322,10 @@ pub(crate) struct MatrixScratch<'a> {
     generic_consts: Set<PatId, FixedState, Alloc<'a>>,
     union_pats: HashMap<PatId, UnionPat, foldhash::fast::FixedState, Alloc<'a>>,
     outer_tags: HashMap<TyList, HashMap<Ty, u32, foldhash::fast::FixedState, Alloc<'a>>, foldhash::fast::FixedState, Alloc<'a>>,
-    work: Vec<MatrixTask<'a>, Alloc<'a>>,
-    matrices: Vec<Matrix<'a>, Alloc<'a>>,
-    rows: Vec<Row<'a>, Alloc<'a>>,
-    columns: Vec<Columns<'a>, Alloc<'a>>,
+    work: Vec<MatrixTask<'a>>,
+    matrices: Vec<Matrix<'a>>,
+    rows: Vec<Row<'a>>,
+    columns: Vec<Columns<'a>>,
     expand: Row<'a>,
     inhabitation: Inhabitation<'a>,
 }
@@ -339,11 +339,11 @@ impl<'a> MatrixScratch<'a> {
             generic_consts: Set::with_hasher_in(FixedState::default(), alloc),
             union_pats: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             outer_tags: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            work: Vec::new_in(alloc),
-            matrices: Vec::new_in(alloc),
-            rows: Vec::new_in(alloc),
-            columns: Vec::new_in(alloc),
-            expand: Vec::new_in(alloc),
+            work: Vec::new(),
+            matrices: Vec::new(),
+            rows: Vec::new(),
+            columns: Vec::new(),
+            expand: Vec::new(),
             inhabitation: Inhabitation::new(alloc),
         }
     }
@@ -402,19 +402,19 @@ impl<'a> MatrixScratch<'a> {
 
     fn row(&mut self, len: usize, alloc: Alloc<'a>) -> Result<Row<'a>, Stop> {
         self.charge(len)?;
-        let mut row = self.rows.pop().unwrap_or_else(|| Vec::new_in(alloc));
+        let mut row = self.rows.pop().unwrap_or_else(|| Vec::new());
         row.clear();
         row.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         Ok(row)
     }
 
     fn matrix(&mut self, alloc: Alloc<'a>) -> Matrix<'a> {
-        self.matrices.pop().unwrap_or_else(|| Vec::new_in(alloc))
+        self.matrices.pop().unwrap_or_else(|| Vec::new())
     }
 
     fn types(&mut self, len: usize, alloc: Alloc<'a>) -> Result<Columns<'a>, Stop> {
         self.charge(len)?;
-        let mut types = self.columns.pop().unwrap_or_else(|| Vec::new_in(alloc));
+        let mut types = self.columns.pop().unwrap_or_else(|| Vec::new());
         types.clear();
         types.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         Ok(types)
@@ -422,7 +422,7 @@ impl<'a> MatrixScratch<'a> {
 }
 
 impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
-    fn indexed_matrix_scratch(&mut self) -> Result<alloc::boxed::Box<MatrixScratch<'a>, Alloc<'a>>, Stop> {
+    fn indexed_matrix_scratch(&mut self) -> Result<alloc::boxed::Box<MatrixScratch<'a>>, Stop> {
         let mut scratch = match self.matrix_scratch.take() {
             Some(cache) => cache,
             None => blaze_own::try_box_in(MatrixScratch::new(self.alloc), self.alloc)
@@ -536,7 +536,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn record_scalar_payload(
         &mut self, mut id: PatId, mut pat: Pat, view: TyView, coverage: &mut ScalarCoverage<'a>,
     ) -> Result<bool, Stop> {
-        let mut pending = Vec::new_in(self.alloc);
+        let mut pending = Vec::new();
         let mut remaining = MAX_ROW_EXPANSION_STEPS - 1;
         let mut possible = false;
         loop {
@@ -629,7 +629,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut scratch = self.indexed_matrix_scratch()?;
         let mut errors = Set::with_hasher_in(FixedState::default(), self.alloc);
         let mut indexed = 0;
-        let mut pending: Vec<PatId, Alloc<'a>> = Vec::new_in(self.alloc);
+        let mut pending: Vec<PatId> = Vec::new();
         for (ix, scrutinee, arms_list) in matches {
             let match_expr = ExprId(crate::table_index(ix)?);
             // Skip if an error was already reported on this match expression or its scrutinee
@@ -971,7 +971,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(super) fn pat_contains_missing(
         &self,
         root: PatId,
-        pending: &mut Vec<PatId, Alloc<'a>>,
+        pending: &mut Vec<PatId>,
         remaining: &mut usize,
         has_error: impl Fn(PatId) -> bool,
     ) -> Result<bool, Stop> {
@@ -1563,7 +1563,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
 
             TyView::Record(_, _) => {
-                let mut fields: Vec<(Name, Ty), Alloc<'a>> = Vec::try_with_capacity_in(8, self.alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                let mut fields: Vec<(Name, Ty)> = Vec::try_with_capacity(8).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                 let Some(flat) = self.flatten_record(ty0, &mut fields)? else {
                     self.push_wildcards_only_col0(norm, rest_tys, depth, witness, scratch)?;
                     return Ok(());
@@ -1663,8 +1663,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 // is the final column and the column-0 regex union proves Σ* coverage, the
                 // sub-matrix is exhaustively covered; otherwise specialize on wildcards plus
                 // any individually universal regex rows (e.g. `(re".*", true)` + `(re".*", false)`).
-                let mut col0_regex: Vec<RegexArm<'_>, Alloc<'a>> =
-                    Vec::try_with_capacity_in(norm.len(), self.alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                let mut col0_regex: Vec<RegexArm<'_>> =
+                    Vec::try_with_capacity(norm.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                 let mut has_wild = false;
                 for r in norm.iter() {
                     match r.first().copied() {
@@ -2123,7 +2123,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         pats: &[PatId],
         rest: Option<u32>,
         arity: usize,
-        out: &mut Vec<Cell, Alloc<'a>>,
+        out: &mut Vec<Cell>,
     ) -> Result<bool, Stop> {
         let prefix = rest.map_or(pats.len(), idx);
         if prefix > pats.len() || pats.len() > arity || (rest.is_none() && pats.len() != arity) {
@@ -2262,7 +2262,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         variant: u32,
         declared: &[crate::world::Field],
         arity: usize,
-        out: &mut Vec<Cell, Alloc<'a>>,
+        out: &mut Vec<Cell>,
     ) -> Result<bool, Stop> {
         match self.body.pat(p)? {
             Pat::Path(_) => {

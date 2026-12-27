@@ -207,11 +207,11 @@ enum NodeState {
 /// + LPT `Heap4` ready queue. Decrementing a dependent's counter to `0` immediately pushes it onto
 /// the ready worklist without waiting for any slow sibling in the same topological level.
 pub struct KahnScheduler<'a> {
-    states: Vec<NodeState, Alloc<'a>>,
-    remaining_deps: Vec<AtomicU32, Alloc<'a>>,
-    dependents_offsets: Vec<usize, Alloc<'a>>,
-    dependents_items: Vec<u32, Alloc<'a>>,
-    priorities: Vec<KahnPriority, Alloc<'a>>,
+    states: Vec<NodeState>,
+    remaining_deps: Vec<AtomicU32>,
+    dependents_offsets: Vec<usize>,
+    dependents_items: Vec<u32>,
+    priorities: Vec<KahnPriority>,
     ready: Heap4<KahnPriority, Alloc<'a>>,
 }
 
@@ -233,11 +233,11 @@ impl<'a> KahnScheduler<'a> {
         I: IntoIterator<Item = usize>,
     {
         let node_count = u32::try_from(count).map_err(|_| KahnError::TooManyNodes { count })?;
-        let mut deps_offsets = Vec::with_capacity_in(count.saturating_add(1), alloc);
-        let mut deps_items = Vec::with_capacity_in(count.saturating_mul(2), alloc);
-        let mut in_deg = Vec::with_capacity_in(count, alloc);
+        let mut deps_offsets = Vec::with_capacity(count.saturating_add(1));
+        let mut deps_items = Vec::with_capacity(count.saturating_mul(2));
+        let mut in_deg = Vec::with_capacity(count);
         let mut rev_deg = Vec::from_elem_in(0u32, count, alloc);
-        let mut row = Vec::new_in(alloc);
+        let mut row = Vec::new();
 
         for u in 0..count {
             deps_offsets.push(deps_items.len());
@@ -263,14 +263,14 @@ impl<'a> KahnScheduler<'a> {
         deps_offsets.push(deps_items.len());
 
         // Build flat CSR reverse adjacency `dependents[dep]` in two linear passes (Rule 95).
-        let mut dependents_offsets = Vec::with_capacity_in(count.saturating_add(1), alloc);
+        let mut dependents_offsets = Vec::with_capacity(count.saturating_add(1));
         let mut acc = 0usize;
         dependents_offsets.push(0);
         for &deg in rev_deg.iter() {
             acc = acc.saturating_add(usize::try_from(deg).unwrap_or(usize::MAX));
             dependents_offsets.push(acc);
         }
-        let mut cursor = Vec::with_capacity_in(count, alloc);
+        let mut cursor = Vec::with_capacity(count);
         if let Some(starts) = dependents_offsets.get(0..count) {
             cursor.extend_from_slice(starts);
         }
@@ -290,9 +290,9 @@ impl<'a> KahnScheduler<'a> {
         }
 
         // Kahn topological sort to verify acyclicity and compute reverse-topo bottom-up critical height.
-        let mut rem = Vec::with_capacity_in(count, alloc);
+        let mut rem = Vec::with_capacity(count);
         rem.extend_from_slice(&in_deg);
-        let mut topo = Vec::with_capacity_in(count, alloc);
+        let mut topo = Vec::with_capacity(count);
         for u_u32 in 0..node_count {
             if rem.get(usize::try_from(u_u32).unwrap_or(usize::MAX)) == Some(&0) {
                 topo.push(u_u32);
@@ -349,7 +349,7 @@ impl<'a> KahnScheduler<'a> {
         }
 
         // Initialize atomic `remaining_deps` and seed `Heap4` with all `in_degree == 0` roots.
-        let mut remaining_deps = Vec::with_capacity_in(count, alloc);
+        let mut remaining_deps = Vec::with_capacity(count);
         let mut ready = Heap4::new_in(alloc);
         for u in 0..count {
             let deg = in_deg.get(u).copied().unwrap_or(0);
@@ -463,7 +463,7 @@ pub fn reweight_critical_heights<'a, 'mem>(
     dependents_of: impl Fn(usize) -> &'a [u32],
     crate_source_bytes: &[u64],
     alloc: Alloc<'mem>,
-) -> Vec<u64, Alloc<'mem>> {
+) -> Vec<u64> {
     let mut heights = Vec::from_elem_in(0u64, count, alloc);
     for &u_u32 in topo.iter().rev() {
         let u = usize::try_from(u_u32).unwrap_or(usize::MAX);
@@ -488,7 +488,6 @@ pub fn reweight_critical_heights<'a, 'mem>(
 #[cfg(test)]
 mod tests {
     use blaze_own::cap::VecCompat;
-use blaze_own::String;
 use alloc::vec::Vec;
 use blaze_own::testing::heap;
 
@@ -577,7 +576,7 @@ use blaze_own::testing::heap;
 
         let workers = 2usize;
         let mut stats = NamesParallelStats::default();
-        let mut running = Vec::new_in(alloc);
+        let mut running = Vec::new();
         let mut starts = [u64::MAX; 3];
         let mut ends = [0u64; 3];
         let mut now = 0u64;
@@ -690,7 +689,7 @@ use blaze_own::testing::heap;
     fn kahn_scheduler_shuffled_completions_zero_deadlock_zero_missed_wake_dst() {
         // 24-node realistic diamond + multi-chain crate DAG (strictly acyclic: deps < u).
         let alloc = heap().alloc();
-        let mut edges: [Vec<usize, _>; 24] = core::array::from_fn(|_| Vec::new_in(alloc));
+        let mut edges: [Vec<usize, _>; 24] = core::array::from_fn(|_| Vec::new());
         let n = edges.len();
         // Chain 0 -> 1 -> 2 -> 3 (core -> alloc -> std -> proc_macro)
         edges[1].push(0);
@@ -730,7 +729,7 @@ use blaze_own::testing::heap;
                 alloc,
             ) else { panic!("acyclic 24-node DAG") };
 
-            let mut running = Vec::new_in(alloc);
+            let mut running = Vec::new();
             let mut exec_count = [0u32; 24];
             let mut finish_step = [0u64; 24];
             let mut start_step = [0u64; 24];
@@ -809,7 +808,7 @@ use blaze_own::testing::heap;
         pstats.record_task(10 * MS, 20 * MS);
         assert_eq!(pstats.min_start_ns, 0, "start_ns == 0 must not be overwritten by later tasks");
         assert!((pstats.names_avg_parallelism - 1.10).abs() < 0.01, "expected (100+10)/100 = 1.10x, got {}", pstats.names_avg_parallelism);
-        let mut line = String::new_in(heap().alloc());
+        let mut line = String::new();
         assert_eq!(pstats.write_profile_line(&mut line), Ok(()));
         assert!(line.contains("names_parallel_preparse_ms=15"), "{line}");
         assert!(line.contains("names_max_in_flight=16"), "{line}");

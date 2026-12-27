@@ -156,8 +156,8 @@ pub(super) fn select_once<'n, S: NamesSource<'n>>(
         blocks: &blocks,
         path_marks: &[],
         path_ns: &[],
-        fills: RefCell::new(Vec::new_in(Global)),
-        gaps: RefCell::new(Vec::new_in(Global)),
+        fills: RefCell::new(Vec::new()),
+        gaps: RefCell::new(Vec::new()),
         // A constant is evaluated after analysis (rustc's CTFE runs post-analysis): every
         // opaque in the arguments or the impls' where-clauses is its hidden type.
         reveal: super::opaque_auto::Reveal::All,
@@ -203,5 +203,5 @@ pub(super) fn select_made<'n, S: NamesSource<'n>>(
             }
         }
     }
-    Err(ConstFail::Check { item: constant, error: super::check::rounds_fail(r, constant, "selecting a trait's constant", made, MOST_ROUNDS, Vec::new_in(Global)) })
+    Err(ConstFail::Check { item: constant, error: super::check::rounds_fail(r, constant, "selecting a trait's constant", made, MOST_ROUNDS, Vec::new()) })
 }

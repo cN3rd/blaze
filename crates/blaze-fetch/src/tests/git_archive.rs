@@ -22,6 +22,6 @@ fn a_git_archive_with_a_pax_global_header_unpacks() {
     entry(&mut tar, "src/lib.rs", tar::EntryType::Regular, b"pub fn f() {}\n");
     let bytes = tar.into_inner().expect("a tar");
     let alloc = blaze_own::testing::heap().alloc();
-    let made = git_record_in(Oid([0x8f; 20]), &bytes, &Limits::REAL, std::vec::Vec::new_in(alloc), alloc);
+    let made = git_record_in(Oid([0x8f; 20]), &bytes, &Limits::REAL, std::vec::Vec::new(), alloc);
     assert!(made.is_ok(), "{:?}", made.err());
 }

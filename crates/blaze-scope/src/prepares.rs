@@ -165,7 +165,7 @@ impl<'d> Prepares<'d> {
     /// Copy `def` into the cache arena and prepare it under `item`, keeping even a compile
     /// error as [`Kept::Failed`]. Concurrent callers share the first entry inserted.
     pub fn keep(&self, item: ItemKey, def: MacroDefinition<'_>) -> Kept<'_> {
-        let owned = def.clone_in(self.alloc.alloc());
+        let owned = def.clone();
         self.insert(item, owned)
     }
 

@@ -198,7 +198,7 @@ fn is_path_package(package: &blaze_manifest::lock::LockPackage<'_>) -> bool {
 }
 
 struct Membership<'w> {
-    asked: BTreeSet<u32, Alloc<'w>>,
+    asked: BTreeSet<u32>,
     members: Vec<Member<'w>>,
 }
 
@@ -219,7 +219,7 @@ pub fn crate_list<'w, P: Packages<'w>>(
     packages: &mut P,
     alloc: Alloc<'w>,
 ) -> Result<UnitCrates<'w>, WorldError<'w>> {
-    let mut membership = Membership { asked: BTreeSet::new_in(alloc), members: Vec::new() };
+    let mut membership = Membership { asked: BTreeSet::new(), members: Vec::new() };
     for unit in graph.units.iter() {
         // Decoded graphs bypass manifest layout. Check every unit before filtering by
         // source or package, while the full edition and build-script edges are available.
@@ -278,8 +278,8 @@ pub(crate) fn one_script<'w>(first: (&'w str, Script), second: (&'w str, Script)
 
 /// Mirror blaze_proc_macro::script_unit::served without scanning
 /// the graph for each crate. The first library or proc macro wins over a harness.
-fn served_units<'w>(graph: &'w UnitGraph<'w>, alloc: Alloc<'w>) -> BTreeMap<u32, &'w Unit<'w>, Alloc<'w>> {
-    let mut served: BTreeMap<u32, &'w Unit<'w>, Alloc<'w>> = BTreeMap::new_in(alloc);
+fn served_units<'w>(graph: &'w UnitGraph<'w>, alloc: Alloc<'w>) -> BTreeMap<u32, &'w Unit<'w>> {
+    let mut served: BTreeMap<u32, &'w Unit<'w>> = BTreeMap::new();
     for unit in graph.units.iter() {
         if let Some(script) = unit.build_script {
             let replace = match served.get(&script.0) {
@@ -317,7 +317,7 @@ fn world_sysroot<'w, B: AsRef<[u8]>>(toolchain: &Toolchain<'w, B>) -> Result<Sys
 
 fn served_subject<'w>(
     graph: &'w UnitGraph<'w>,
-    served: &BTreeMap<u32, &'w Unit<'w>, Alloc<'w>>,
+    served: &BTreeMap<u32, &'w Unit<'w>>,
     script: blaze_unit_graph::UnitId,
     unit: &'w Unit<'w>,
     side: Side,
@@ -341,7 +341,7 @@ fn served_subject<'w>(
 /// The script protocol names a run by package name, version, side and features.
 /// Two distinct lock entries must never share such a run.
 fn claim_script<'w>(
-    subjects: &mut BTreeMap<[u8; 32], (u32, &'w str), Alloc<'w>>,
+    subjects: &mut BTreeMap<[u8; 32], (u32, &'w str)>,
     subject: ContentId,
     package: blaze_manifest::lock::LockId,
     name: &'w str,
@@ -386,7 +386,7 @@ struct Keyed<'w> {
     pending: Vec<Pending<'w>>,
     order: Vec<u32>,
     rank: Vec<u32>,
-    early: BTreeMap<u32, Place<'w>, Alloc<'w>>,
+    early: BTreeMap<u32, Place<'w>>,
     corrections: blaze_fetch::correct::Table<Alloc<'w>>,
 }
 
@@ -452,13 +452,13 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     }
     let crate_count = world_index(n, "crate list")?;
 
-    let mut opened_by_unit = BTreeMap::new_in(alloc);
+    let mut opened_by_unit = BTreeMap::new();
     for (at, row) in tc.iter().enumerate() {
         opened_by_unit.insert(row.unit, at);
     }
     let mut result = Keyed {
         crate_of: Vec::with_capacity(n), pending: Vec::new(), order: Vec::new(), rank: Vec::new(),
-        early: BTreeMap::new_in(alloc), corrections,
+        early: BTreeMap::new(), corrections,
     };
     let Keyed { crate_of, pending, order, rank, early, corrections } = &mut result;
     for c in list.crates.iter().take(first) {
@@ -496,9 +496,9 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     ready.reverse();
 
     crate_of.resize(n, None);
-    let mut by_key: BTreeMap<[u8; 32], u32, Alloc<'w>> = BTreeMap::new_in(alloc);
+    let mut by_key: BTreeMap<[u8; 32], u32> = BTreeMap::new();
     let served = served_units(graph, alloc);
-    let mut subjects = BTreeMap::new_in(alloc);
+    let mut subjects = BTreeMap::new();
     let mut keyed = 0usize;
     while let Some(at) = ready.pop() {
         let at = index(at);
@@ -759,7 +759,7 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     // The lock's fetch plan, made at the first fetched package placed: which record holds it.
     let mut fetch_plan = None;
     // Each package placed: its tree, its dir there, and the root its crates see.
-    let mut placed: BTreeMap<u32, (u32, &'w str, SeenRoot<'w>), Alloc<'w>> = BTreeMap::new_in(alloc);
+    let mut placed: BTreeMap<u32, (u32, &'w str, SeenRoot<'w>)> = BTreeMap::new();
 
     let mut crates: GuardedVec<'w, Crate<'w>> = GuardedVec::with_capacity(count, alloc);
     envs.reserve_exact(count);
@@ -1178,7 +1178,7 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
     }
 
     let served = served_units(graph, alloc);
-    let mut subjects = BTreeMap::new_in(alloc);
+    let mut subjects = BTreeMap::new();
     for (at, c) in list.crates.iter().enumerate().skip(list.toolchain) {
         let ListOrigin::Unit(id) = c.origin else { continue };
         let side = if list.macro_side(at) { Side::Macro } else { Side::Target };
@@ -1249,8 +1249,8 @@ fn stored_pack_dir<'w>(
 /// Index only fetchable lock entries. Git keys are shared by commit, but a
 /// package must name that exact commit in the lock and in its record.
 struct SourceKeys<'w> {
-    registry: BTreeMap<u32, (ContentId, [u8; 32]), Alloc<'w>>,
-    git: BTreeMap<[u8; 20], ContentId, Alloc<'w>>,
+    registry: BTreeMap<u32, (ContentId, [u8; 32])>,
+    git: BTreeMap<[u8; 20], ContentId>,
 }
 
 fn source_key<'w>(
@@ -1289,7 +1289,7 @@ fn planned_source<'w>(
     let missing = || WorldError::SourceRecord { package: name };
     if fetch_plan.is_none() {
         let plan = blaze_fetch::plan::plan(lock, alloc).map_err(|cause| plan_error(alloc, format_args!("planning sources for {name}: {cause:?}")))?;
-        let mut keys = SourceKeys { registry: BTreeMap::new_in(alloc), git: BTreeMap::new_in(alloc) };
+        let mut keys = SourceKeys { registry: BTreeMap::new(), git: BTreeMap::new() };
         for unit in plan.units.iter() {
             match unit {
                 blaze_fetch::Unit::Crate { package, sha256, .. } => {

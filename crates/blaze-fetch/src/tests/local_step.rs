@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, VecDeque};
 use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;
 use std::vec::Vec as CapVec;
-use blaze_own::String as OwnString;
+use String as OwnString;
 use std::vec::Vec as OwnVec;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_text::Writes as _;
@@ -51,7 +51,7 @@ fn archive_of(folder: &str, files: &[(std::string::String, std::vec::Vec<u8>)]) 
             bytes, None, 0o644);
     }
     let tar = w.into_inner().expect("the tar's end");
-    let mut gz = OwnVec::new_in(blaze_own::testing::heap().alloc());
+    let mut gz = OwnVec::new();
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz.as_slice().to_vec()
 }

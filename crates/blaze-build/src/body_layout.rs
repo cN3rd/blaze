@@ -551,8 +551,8 @@ impl Names for DirectoryNames {
 
 /// Phase one owns only the selected code, its metadata and reference directories.
 pub struct PreparedAirStageB<'a> {
-    refs: Vec<Instance, Alloc<'a>>,
-    vtables: Vec<crate::vtable::VtableRef, Alloc<'a>>,
+    refs: Vec<Instance>,
+    vtables: Vec<crate::vtable::VtableRef>,
     opts: DirectIselOpts<'a>,
     plan: AirDirectPlan,
     selected: DirectIselOut<'a>,

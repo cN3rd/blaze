@@ -117,7 +117,7 @@ fn become_with_int_args<const N: usize>() -> Built<Global> {
 
 /// The aarch64 baseline emitter's answer for `built` (AAPCS64: eight `x` argument registers).
 fn emit_aarch64(built: &Built<Global>) -> Result<(), blaze_emit::EmitError> {
-    let mut vias = alloc::vec::Vec::new_in(Global);
+    let mut vias = alloc::vec::Vec::new();
     vias.resize(built.refs.len(), blaze_emit::Via::Address);
     let mut code = blaze_emit::Code::new_in(Global);
     let isa = blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::Linux };

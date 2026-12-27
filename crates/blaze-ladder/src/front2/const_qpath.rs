@@ -45,7 +45,6 @@
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
-use blaze_own::String;
 use crate::guarded::OwnedVec;
 use blaze_ty::TargetLayout;
 use blaze_typeck as tc;
@@ -376,7 +375,7 @@ pub(crate) struct QAsk {
     pub(crate) need: LibKey,
     pub(crate) trait_: LibKey,
     pub(crate) self_: QSelf,
-    pub(crate) name: String<Alloc<'static>>,
+    pub(crate) name: String,
 }
 
 /// The need key of `<self_ as trait_>::name`: a function of the three and nothing else (no
@@ -390,7 +389,7 @@ pub(crate) fn need_key(trait_: LibKey, self_: QSelf, name: &str, scratch: Alloc<
         const_hex::encode_to_slice([byte], &mut digits).expect("one byte takes two hex digits");
         digits
     }
-    let mut member = String::new_in(scratch);
+    let mut member = String::new();
     member.push_str("qualified <");
     match self_ {
         QSelf::Prim(written, _) => member.push_str(written),
@@ -472,11 +471,11 @@ impl Table {
         self.has(need)
     }
 
-    fn at(&self, i: usize) -> Option<(LibKey, LibKey, QSelf, String<Alloc<'static>>)> {
+    fn at(&self, i: usize) -> Option<(LibKey, LibKey, QSelf, String)> {
         self.asked.as_slice().get(i).map(|a| (a.need, a.trait_, a.self_, a.name.clone()))
     }
 
-    fn find(&self, need: LibKey) -> Option<(LibKey, QSelf, String<Alloc<'static>>)> {
+    fn find(&self, need: LibKey) -> Option<(LibKey, QSelf, String)> {
         self.asked.as_slice().iter().find(|a| a.need == need).map(|a| (a.trait_, a.self_, a.name.clone()))
     }
 
@@ -513,7 +512,7 @@ pub(crate) enum Stop<'h> {
 }
 
 /// Writes `v` in decimal.
-fn push_dec(out: &mut String<Alloc<'_>>, mut v: u128) {
+fn push_dec(out: &mut String, mut v: u128) {
     let mut digits = [0u8; 39];
     let mut n = 0;
     for slot in &mut digits {
@@ -534,7 +533,7 @@ fn push_dec(out: &mut String<Alloc<'_>>, mut v: u128) {
 /// holds them) as a typed literal expression: `4usize`, `true`, `'\u{41}'`, and a negative
 /// integer as `(-127i8 - 1i8)` (every literal in it is in range: the Reference, "Integer
 /// literal expressions"). `false` for a type that is not `bool`, `char` or an integer.
-pub(super) fn push_literal(out: &mut String<Alloc<'_>>, ty: PNode, bits: u128, layout: TargetLayout) -> bool {
+pub(super) fn push_literal(out: &mut String, ty: PNode, bits: u128, layout: TargetLayout) -> bool {
     let Some(prim) = prim_name(ty) else { return false };
     if super::consts::is_pointer_int(ty) && bits >> layout.ptr_bits() != 0 {
         return false;
@@ -602,11 +601,11 @@ fn pointer_literals_use_the_declaration_width() {
         (wide, signed, "2147483648isize"),
         (narrow, unsigned, "2147483648usize"),
     ] {
-        let mut out = String::new_in(Alloc::global());
+        let mut out = String::new();
         assert!(push_literal(&mut out, ty, sign, layout));
         assert_eq!(out.as_str(), want);
     }
-    let mut out = String::new_in(Alloc::global());
+    let mut out = String::new();
     assert!(!push_literal(&mut out, unsigned, 1u128 << 32, narrow));
     assert!(out.is_empty());
 }
@@ -641,8 +640,8 @@ pub(crate) fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
     text: &str,
     alloc: Alloc<'a>,
     mut edits: Option<&mut blaze_own::cap::Vec<super::anon::TextEdit>>,
-) -> Result<Option<String<Alloc<'a>>>, Stop<'h>> {
-    let mut out = String::new_in(alloc);
+) -> Result<Option<String>, Stop<'h>> {
+    let mut out = String::new();
     let mut copied = 0usize;
     let mut first_need: Option<LibKey> = None;
     let mut any = false;
@@ -697,7 +696,7 @@ pub(crate) fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
         let Some(ask_alloc) = heads.mark_alloc() else {
             return Ok(None);
         };
-        let ask = QAsk { need, trait_: tr.key, self_, name: String::from_str_in(leaf.name, ask_alloc) };
+        let ask = QAsk { need, trait_: tr.key, self_, name: String::from(leaf.name) };
         if !heads.ask_qpath(ask) {
             return Ok(None);
         }
@@ -772,7 +771,7 @@ pub(crate) fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: 
             }
             Err(e) => {
                 use core::fmt::Write as _;
-                let mut why = String::new_in(r.store.work_alloc());
+                let mut why = String::new();
                 if write!(why, "{e}").is_err() {
                     why.push_str(" (the rest of this refusal could not be written)");
                 }
@@ -876,7 +875,7 @@ pub(crate) fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Rec
         }
         Err(e) => {
             use core::fmt::Write as _;
-            let mut why = String::new_in(r.store.work_alloc());
+            let mut why = String::new();
             if write!(why, "{e}").is_err() {
                 why.push_str(" (the rest of this refusal could not be written)");
             }

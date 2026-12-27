@@ -1224,7 +1224,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let original = tagged::<1, _>(alloc);
         let summary = super::FnSummary::compute(original.view(), &alloc);
-        let mut bodies = alloc::vec::Vec::new_in(alloc);
+        let mut bodies = alloc::vec::Vec::new();
         for id in [ROOT, DOUBLE] {
             let mut func = original.view().to_func_in(alloc);
             if id == DOUBLE {
@@ -1262,7 +1262,7 @@ mod tests {
         let alloc = &work;
         let original = tagged::<1, _>(alloc);
         let summary = super::FnSummary::compute(original.view(), &alloc);
-        let mut bodies = alloc::vec::Vec::with_capacity_in(1, &storage);
+        let mut bodies = alloc::vec::Vec::with_capacity(1);
         bodies.push(super::OptimizedBody {
             id: ROOT,
             func: original.view().to_func_in(alloc),

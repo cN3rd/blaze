@@ -509,15 +509,15 @@ impl<'a> AnswerView<'a> {
     }
 
     /// The tasks `file`'s plan lists, ascending: every plans run's entries for the file, summed.
-    pub fn file_tasks<'m>(&self, file: TaskId, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
-        let mut tasks = Vec::new_in(alloc);
+    pub fn file_tasks<'m>(&self, file: TaskId, alloc: Alloc<'m>) -> Result<Vec<TaskId>, AnswerError> {
+        let mut tasks = Vec::new();
         summed(SegmentKind::Plans, &self.tables.plans, file.0, |task| tasks.push(task))?;
         Ok(tasks)
     }
 
     /// The tasks whose row made findings or failed, ascending: every findings run, summed.
-    pub fn with_findings<'m>(&self, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
-        let mut tasks = Vec::new_in(alloc);
+    pub fn with_findings<'m>(&self, alloc: Alloc<'m>) -> Result<Vec<TaskId>, AnswerError> {
+        let mut tasks = Vec::new();
         summed(SegmentKind::Findings, &self.tables.findings, 0, |task| tasks.push(task))?;
         Ok(tasks)
     }
@@ -595,8 +595,8 @@ impl<'a> AnswerView<'a> {
     /// The tasks whose rows read `cell`, ascending: the signed entries of every run for the
     /// cell, summed per task (at most [`MAX_RUNS`] runs, each a binary search). A sum other than
     /// 0 or 1 is [`AnswerError::ReadersSum`].
-    pub fn readers<'m>(&self, cell: CellNo, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
-        let mut tasks = Vec::new_in(alloc);
+    pub fn readers<'m>(&self, cell: CellNo, alloc: Alloc<'m>) -> Result<Vec<TaskId>, AnswerError> {
+        let mut tasks = Vec::new();
         summed(SegmentKind::Run, &self.tables.runs, cell.0, |task| tasks.push(task))?;
         Ok(tasks)
     }

@@ -308,7 +308,7 @@ impl<'n> DefinitionSearch<'n, '_> {
             return self.show(decl, "async fn", Some(0), Range::new(0, len), end).map(Some);
         }
         let Some(root) = view.head_opt(head::TY).map(TypeId) else { return Ok(None) };
-        let mut ids = std::vec::Vec::new_in(self.alloc);
+        let mut ids = std::vec::Vec::new();
         let macros = super::types::return_impls(&view, root, &mut ids).map_err(|_| missing("opaque syntax numbering"))?;
         let expanded;
         let mut offset = 0;

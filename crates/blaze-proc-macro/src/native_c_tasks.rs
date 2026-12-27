@@ -1999,7 +1999,7 @@ mod tree_spelling_tests {
         let mounted = blaze_roots::Mounts::new(&mounts, Some(b"/h/work/trees/many"), &roots)
             .required("Mounts::new must accept >255 mounts");
         // Mounts::resolve requires an allocator-bearing output vector.
-        let mut rel = std::vec::Vec::new_in(alloc);
+        let mut rel = std::vec::Vec::new();
         let resolved = mounted.resolve(b"/sysroot/dir-0299/header.h", 4096, &mut rel)
             .required("resolve 300th folder");
         assert!(resolved.index() == 299);

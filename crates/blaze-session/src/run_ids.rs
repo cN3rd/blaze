@@ -677,7 +677,7 @@ fn slots_of_reusing<'a>(shards: &dyn ShardLookup, existing: &Map<Name, &'a Slot,
     });
     checks.sort_unstable();
     dedup_sorted(&mut checks);
-    let mut slots: Vec<&'a Slot, Bump<'a>> = Vec::with_capacity_in(checks.len(), bump);
+    let mut slots: Vec<&'a Slot, Bump<'a>> = Vec::with_capacity(checks.len());
     for check in checks.iter().copied() {
         if let Some(&slot) = existing.get(&check) {
             slots.push(slot);
@@ -3345,9 +3345,9 @@ fn build_in_memory_shard_table<'a>(
         return Ok(bump.alloc_val(ShardTable::empty()));
     }
     let mut bucket_to_slot = [u16::MAX; SHARD_COUNT];
-    let mut raw_slices: Vec<&'a [u8], Bump<'a>> = Vec::with_capacity_in(dir.len(), bump);
+    let mut raw_slices: Vec<&'a [u8], Bump<'a>> = Vec::with_capacity(dir.len());
     let mut slots: Vec<std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
-        Vec::with_capacity_in(dir.len(), bump);
+        Vec::with_capacity(dir.len());
     for (slot_idx, (d, &v)) in (0u16..).zip(dir.iter().zip(verified.iter())) {
         bucket_to_slot[usize::from(d.bucket)] = slot_idx;
         raw_slices.push(v.raw);
@@ -3386,7 +3386,7 @@ fn compute_shard_page_mask(bodies: &[BodyRow], edges: &[Edge], page_bits: u8) ->
 
 /// Encodes `CrateDigestRow`s into their canonical 48-byte-per-row byte slice in `bump`.
 fn encode_crate_digests_in<'a>(rows: &[CrateDigestRow], bump: Bump<'a>) -> &'a [u8] {
-    let mut out: Vec<u8, Bump<'a>> = Vec::with_capacity_in(rows.len() * CRATE_DIGEST_ROW, bump);
+    let mut out: Vec<u8, Bump<'a>> = Vec::with_capacity(rows.len() * CRATE_DIGEST_ROW);
     for row in rows {
         row.put_into(|bytes| out.extend_from_slice(bytes));
     }
@@ -3407,7 +3407,7 @@ fn partition_into_shards<'a>(
 ) -> Result<(&'a [CrateDigestRow], &'a [u8], &'a ShardTable<'a>, [u64; 4]), SyncWalkError> {
     let alloc = bump.alloc();
     // Initialize one CrateDigestRow per workspace crate, sorted by prefix (same order as `crate_rows`).
-    let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::new_in(bump);
+    let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::new();
     for row in crate_rows {
         if matches!(row.grain, CrateGrain::Workspace(_)) {
             crate_digests.push(CrateDigestRow { prefix: row.prefix, body_count: 0, acc: [0; 4] });
@@ -3425,7 +3425,7 @@ fn partition_into_shards<'a>(
     }
     let non_empty = (0..SHARD_COUNT).filter(|&b| body_counts[b] > 0 || edge_counts[b] > 0).count();
 
-    let mut dir: Vec<ShardDirRow, Bump<'a>> = Vec::with_capacity_in(non_empty, bump);
+    let mut dir: Vec<ShardDirRow, Bump<'a>> = Vec::with_capacity(non_empty);
     let mut verified: Scratch<VerifiedShard<'a>> = { Scratch::with_capacity(non_empty, alloc) };
     let mut dirty_mask = [0u64; 4];
 
@@ -3558,7 +3558,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
     at += today_len;
     let trailing = &bytes[at..];
 
-    let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity_in(n_crates as usize, bump);
+    let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity(n_crates as usize);
     for (i, row) in crates.chunks_exact(CRATE_ROW).enumerate() {
         let grain = GrainTag::try_from(row[40]).map_err(|tag| TableError::Tag { what: "crate row", at: i, tag })?;
         if row[41..48] != [0; 7] {
@@ -3570,7 +3570,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         grains.push(grain);
     }
 
-    let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::with_capacity_in(n_crate_digests as usize, bump);
+    let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::with_capacity(n_crate_digests as usize);
     for (i, row) in crate_digest_bytes.chunks_exact(CRATE_DIGEST_ROW).enumerate() {
         let decoded = CrateDigestRow::decode(row)?;
         if crate_digests.last().map_or(false, |prev| prev.prefix >= decoded.prefix) {
@@ -3579,7 +3579,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         crate_digests.push(decoded);
     }
 
-    let mut dir: Vec<ShardDirRow, Bump<'a>> = Vec::with_capacity_in(n_shards as usize, bump);
+    let mut dir: Vec<ShardDirRow, Bump<'a>> = Vec::with_capacity(n_shards as usize);
     let mut sum_bodies: u64 = 0;
     let mut sum_edges: u64 = 0;
     let mut sum_shard_bytes: u64 = 0;
@@ -3615,7 +3615,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         return Err(TableError::Size { expected: expected_total, found: bytes.len() });
     }
 
-    let mut today: Vec<Read, Bump<'a>> = Vec::with_capacity_in(n_today as usize, bump);
+    let mut today: Vec<Read, Bump<'a>> = Vec::with_capacity(n_today as usize);
     for row in today_bytes.chunks_exact(READ) {
         today.push(Read { fact: field(row, 0)?, digest: field(row, 32)? });
     }
@@ -4020,10 +4020,10 @@ impl<'a> RunIds<'a> {
                     }
 
                     // Incrementally update `crate_digests` ONLY across affected buckets (0 mounts on clean buckets!).
-                    let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::with_capacity_in(previous.crate_digests.len(), bump);
+                    let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::with_capacity(previous.crate_digests.len());
                     crate_digests.extend_from_slice(previous.crate_digests);
 
-                    let mut new_dir: Vec<ShardDirRow, Bump<'a>> = Vec::new_in(bump);
+                    let mut new_dir: Vec<ShardDirRow, Bump<'a>> = Vec::new();
                     let mut pre_verified: Scratch<Option<VerifiedShard<'a>>> = { Scratch::new(alloc) };
                     let mut mem_slices: Scratch<&'a [u8]> = { Scratch::new(alloc) };
                     let mut dirty_mask = [0u64; 4];
@@ -4123,8 +4123,8 @@ impl<'a> RunIds<'a> {
                         });
                     }
 
-                    let mut crate_bytes: Vec<u8, Bump<'a>> = Vec::with_capacity_in(rows.len() * CRATE_ROW, bump);
-                    let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity_in(rows.len(), bump);
+                    let mut crate_bytes: Vec<u8, Bump<'a>> = Vec::with_capacity(rows.len() * CRATE_ROW);
+                    let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity(rows.len());
                     for row in rows.iter() {
                         put_crate_row(&mut crate_bytes, row);
                         grains.push(GrainTag::of(row.grain));
@@ -4136,7 +4136,7 @@ impl<'a> RunIds<'a> {
                     } else {
                         let mut bucket_to_slot = [u16::MAX; SHARD_COUNT];
                         let mut slots: Vec<std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
-                            Vec::with_capacity_in(dir_slice.len(), bump);
+                            Vec::with_capacity(dir_slice.len());
                         for (slot_idx, (d, pre)) in (0u16..).zip(dir_slice.iter().zip(pre_verified.iter())) {
                             bucket_to_slot[usize::from(d.bucket)] = slot_idx;
                             let cell = std::sync::OnceLock::new();
@@ -4150,7 +4150,7 @@ impl<'a> RunIds<'a> {
                         let source = match snapshot {
                             Some(snap) => ShardSource::Snapshot(snap),
                             None => {
-                                let mut s: Vec<&'a [u8], Bump<'a>> = Vec::with_capacity_in(mem_slices.len(), bump);
+                                let mut s: Vec<&'a [u8], Bump<'a>> = Vec::with_capacity(mem_slices.len());
                                 s.extend_from_slice(mem_slices.as_slice());
                                 ShardSource::InMemory(s.into_bump_slice())
                             }
@@ -4287,8 +4287,8 @@ impl<'a> RunIds<'a> {
         let total_edges = table_count(tree.len() as u64, "edges").map_err(RunIdsError::Table)?;
         table_count(rows.len() as u64, "crate rows").map_err(RunIdsError::Table)?;
         table_count(facts.len() as u64, "today rows").map_err(RunIdsError::Table)?;
-        let mut crate_bytes: Vec<u8, Bump<'a>> = Vec::with_capacity_in(rows.len() * CRATE_ROW, bump);
-        let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity_in(rows.len(), bump);
+        let mut crate_bytes: Vec<u8, Bump<'a>> = Vec::with_capacity(rows.len() * CRATE_ROW);
+        let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity(rows.len());
         for row in rows.iter() {
             put_crate_row(&mut crate_bytes, row);
             grains.push(GrainTag::of(row.grain));
@@ -4572,7 +4572,7 @@ impl<'a> RunIds<'a> {
         } else {
             let mut bucket_to_slot = [u16::MAX; SHARD_COUNT];
             let mut slots: Vec<std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
-                Vec::with_capacity_in(parsed.dir.len(), bump);
+                Vec::with_capacity(parsed.dir.len());
             for (slot_idx, d) in (0u16..).zip(parsed.dir.iter()) {
                 bucket_to_slot[usize::from(d.bucket)] = slot_idx;
                 slots.push(std::sync::OnceLock::new());
@@ -4794,9 +4794,9 @@ impl<'a> RunIds<'a> {
             bump.alloc_val(ShardTable::empty())
         } else {
             let mut bucket_to_slot = [u16::MAX; SHARD_COUNT];
-            let mut raw_slices: Vec<&'a [u8], Bump<'a>> = Vec::with_capacity_in(parsed.dir.len(), bump);
+            let mut raw_slices: Vec<&'a [u8], Bump<'a>> = Vec::with_capacity(parsed.dir.len());
             let mut slots: Vec<std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
-                Vec::with_capacity_in(parsed.dir.len(), bump);
+                Vec::with_capacity(parsed.dir.len());
             for (slot_idx, d) in (0u16..).zip(parsed.dir.iter()) {
                 bucket_to_slot[usize::from(d.bucket)] = slot_idx;
                 let shard_held = store
@@ -4968,7 +4968,7 @@ fn build_crate_rows<'n, 'a, C: CrateTable<'n> + ?Sized>(
     let alloc = bump.alloc();
     let producers = producers_of(tools);
     let toolchain_read = Read { fact: toolchain_fact(), digest: toolchain.0 };
-    let mut facts: Vec<Read, Bump<'a>> = Vec::new_in(bump);
+    let mut facts: Vec<Read, Bump<'a>> = Vec::new();
     facts.push(toolchain_read);
 
     let n = crates.len();
@@ -5979,19 +5979,19 @@ use super::{
 
         let mut serial_ans = SpyAnswer::new(alloc);
         let mut sync_ans = SyncSpy {
-            trees: Vec::new_in(PAR_ALLOC),
-            checks: Vec::new_in(PAR_ALLOC),
-            skipped: Vec::new_in(PAR_ALLOC),
+            trees: Vec::new(),
+            checks: Vec::new(),
+            skipped: Vec::new(),
         };
         let add_tree = |serial: &mut SpyAnswer, sync: &mut SyncSpy, name: Name, parts: &[blaze_drive::Part]| {
             serial.set_tree(name, parts, alloc);
-            let mut v = Vec::with_capacity_in(parts.len(), PAR_ALLOC);
+            let mut v = Vec::with_capacity(parts.len());
             v.extend_from_slice(parts);
             sync.trees.push(SyncTreeEntry { name, parts: v });
         };
         let add_check = |serial: &mut SpyAnswer, sync: &mut SyncSpy, name: Name, facts: BodyFacts, covers: &[ItemKey]| {
             serial.set_check(name, facts, covers, alloc);
-            let mut v = Vec::with_capacity_in(covers.len(), PAR_ALLOC);
+            let mut v = Vec::with_capacity(covers.len());
             v.extend_from_slice(covers);
             sync.checks.push(SyncCheckEntry { name, facts, covers: v });
         };

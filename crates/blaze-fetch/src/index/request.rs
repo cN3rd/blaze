@@ -8,7 +8,6 @@
 
 use alloc::string::ToString;
 use blaze_own::Alloc;
-use blaze_own::String;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 
 use super::record::Validator;
@@ -87,7 +86,7 @@ pub fn check_name(name: &str) -> Result<(), NameRefused> {
 /// The path of `name`'s index file, appended to `out`: its name in lower case under `1/`, `2/`,
 /// `3/<first>/` or `<first two>/<next two>/` (cargo's `RegistryIndex::load_summaries` over
 /// `make_dep_path`), so names that differ only in case are one file.
-pub fn index_path_in(name: &str, out: &mut String<Alloc<'_>>) -> Result<(), NameRefused> {
+pub fn index_path_in(name: &str, out: &mut String) -> Result<(), NameRefused> {
     check_name(name)?;
     let start = out.len();
     for part in dep_prefix(name) {
@@ -184,7 +183,7 @@ impl RegistryKey {
 /// `index/<registry, 32 hex>/<index path>`, appended to `out`. One record a (registry, file):
 /// replaced whole (the directory grant's `publish`) each time the registry's file changes.
 /// An invalid path leaves `out` unchanged. Only accept paths produced by `index_path_in`.
-pub fn cache_path_in(registry: &RegistryKey, index_path: &str, out: &mut String<Alloc<'_>>) {
+pub fn cache_path_in(registry: &RegistryKey, index_path: &str, out: &mut String) {
     let Some((prefix, name)) = index_path.rsplit_once('/') else { return };
     if check_name(name).is_err() || name.bytes().any(|b| b.is_ascii_uppercase()) {
         return;
@@ -203,8 +202,8 @@ pub struct RegistryConfig<'a> {
     /// Where a `.crate` is: a template of `{crate}`, `{version}`, `{prefix}`, `{lowerprefix}`
     /// and `{sha256-checksum}`, or, with none of them, a URL that `/{crate}/{version}/download`
     /// is added to ([`crate_url_in`]).
-    pub dl: String<Alloc<'a>>,
-    pub api: Option<String<Alloc<'a>>>,
+    pub dl: String,
+    pub api: Option<String>,
     pub auth_required: bool,
 }
 
@@ -281,16 +280,14 @@ pub fn config_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<RegistryConfig<'a
     let Some(dl) = map.get("dl") else { return Err(ConfigRefused::Missing { field: "dl" }) };
     let Some(dl) = dl.as_str() else { return Err(ConfigRefused::WrongType { field: "dl" }) };
     let api = match map.get("api") {
-        Some(value) if !value.is_null() => Some(String::from_str_in(
-            value.as_str().ok_or(ConfigRefused::WrongType { field: "api" })?, alloc,
-        )),
+        Some(value) if !value.is_null() => Some(String::from(value.as_str().ok_or(ConfigRefused::WrongType { field: "api" })?)),
         Some(_) | None => None,
     };
     let auth_required = match map.get("auth-required") {
         Some(value) => value.as_bool().ok_or(ConfigRefused::WrongType { field: "auth-required" })?,
         None => false,
     };
-    Ok(RegistryConfig { dl: String::from_str_in(dl, alloc), api, auth_required })
+    Ok(RegistryConfig { dl: String::from(dl), api, auth_required })
 }
 
 /// The URL of a `.crate` from a `dl` template (cargo-util's `crate_url`), appended to `out`:
@@ -301,7 +298,7 @@ pub fn crate_url_in(
     name: &str,
     version: &str,
     sha256: &[u8; 32],
-    out: &mut String<Alloc<'_>>,
+    out: &mut String,
 ) -> Result<(), NameRefused> {
     check_name(name)?;
     let start = out.len();
@@ -325,8 +322,8 @@ pub(crate) fn render_crate_url<'a, E>(
     name: &str,
     version: &str,
     sha256: &[u8; 32],
-    out: &mut String<Alloc<'a>>,
-    mut append: impl FnMut(&mut String<Alloc<'a>>, &str) -> Result<(), E>,
+    out: &mut String,
+    mut append: impl FnMut(&mut String, &str) -> Result<(), E>,
 ) -> Result<(), E> {
     enum Marker {
         Crate,

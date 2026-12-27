@@ -366,8 +366,8 @@ impl WaitRing {
             tail: 0,
             arg,
             // SAFETY: a zeroed C siginfo record is valid for waitid's output.
-            info: Box::new_in(unsafe { core::mem::zeroed() }, Global), // alloc: once per thread's ring.
-            sleep: Box::new_in(Timespec::ZERO, Global), // alloc: once per thread's ring.
+            info: Box::new(unsafe { core::mem::zeroed() }), // alloc: once per thread's ring.
+            sleep: Box::new(Timespec::ZERO), // alloc: once per thread's ring.
             lost: false,
             fd,
             _rings: rings,

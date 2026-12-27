@@ -67,9 +67,9 @@ fn dir() -> FileName {
 }
 
 fn cfg(n: u64, boot: u64, root: &Frame) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new_in(root);
+    let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new_in(root);
+    let mut reads = Vec::new();
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: dir(),
@@ -192,7 +192,7 @@ impl<'f> World<'f> {
         let n = self.next;
         self.next += 1;
         let mut store = Plain::planted(cfg(n, self.boot, self.root), self.root, plant);
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         store.open_whole(&mut effects);
         (store, effects, 5000 + n)
     }
@@ -293,7 +293,7 @@ fn wave(w: &mut World<'_>, jobs: &[Job], cut: Option<u64>) -> bool {
         }
         procs.push(Proc { store, effects, job, step: Step::Opening });
     }
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut done: Vec<Completion> = Vec::new();
     for _ in 0..10_000_000u32 {
         // A step may end with nothing asked (a commit with nothing left to write ends at once,
         // as one does after a `SliceFlipsAlone` slice flipped its root and lease): the process
@@ -346,7 +346,7 @@ fn wave(w: &mut World<'_>, jobs: &[Job], cut: Option<u64>) -> bool {
 
 /// What is still in flight, landed and let go of: the processes that asked are gone.
 fn drain(sim: &mut Sim) {
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut done: Vec<Completion> = Vec::new();
     for _ in 0..100_000u32 {
         if sim.in_flight() == 0 {
             return;
@@ -360,7 +360,7 @@ fn drain(sim: &mut Sim) {
 /// A reader opened on the head as it is now (no plant: the reader is the oracle's).
 fn reader<'f>(w: &mut World<'f>) -> Result<Store<'f>, String> {
     let (mut store, mut effects, _) = w.process(Plant::None);
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut done: Vec<Completion> = Vec::new();
     for _ in 0..1_000_000u32 {
         w.sim.submit(&mut effects);
         if w.sim.in_flight() == 0 {
@@ -426,7 +426,7 @@ fn bytes(w: &mut World<'_>) ->Result<(u64, u64, u64), String> {
     }
     drop(r);
     let mut effects = vec![Effect::List { dir: dir().into(), tag: EffectTag(OWN) }];
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut done: Vec<Completion> = Vec::new();
     while done.is_empty() {
         w.sim.submit(&mut effects);
         w.sim.poll(&mut done, Deadline::after(w.sim.now(), Duration::from_secs(1)));

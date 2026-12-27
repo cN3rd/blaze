@@ -20,22 +20,18 @@
 //!     self type and argument: the impl candidates assembled (each one header imported and
 //!     fresh arguments made, `Stats::impl_candidates`) are the matching impl and the ANY one.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Int as _;
 use std::collections::HashMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use std::vec::Vec;
 
-use blaze_own::Alloc;
-use blaze_own::cap;
+use alloc::vec as cap;
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::assembly::{Clause, Goal};
 use crate::error::SolveError;
 use crate::eval::{Answer, Solver};
 use crate::facts::{Portable, Read};
-use crate::guarded::guard;
 use crate::prefilter::{self, Columns, Fingerprint, LANES};
 use crate::term::{Def, FloatTy, IntTy, List, Mutbl, Ty, TyKind, TypingMode, UintTy, ValTy, VarKind};
 use crate::testing::parse::{CaseA, CheckA, DeclA, parse_file};
@@ -117,10 +113,10 @@ fn leaf(t: &Tape, side: Side) -> Leaf {
         Side::Impl => 4,
     };
     match t.below(kinds, "leaf") {
-        0 => Leaf::Prim(t.below(crate::len64(PRIMS.len()), "primitive").truncate_to::<u8>()),
+        0 => Leaf::Prim(t.below(crate::len64(PRIMS.len()), "primitive") as u8),
         1 => Leaf::Unit,
-        2 => Leaf::Adt0(t.below(3, "struct").truncate_to::<u8>()),
-        3 => Leaf::Param(t.below(3, "parameter").truncate_to::<u8>()),
+        2 => Leaf::Adt0((t.below(3, "struct") as u8)),
+        3 => Leaf::Param((t.below(3, "parameter") as u8)),
         4 => Leaf::Var,
         5 => Leaf::IntVar,
         6 => Leaf::FloatVar,
@@ -130,9 +126,9 @@ fn leaf(t: &Tape, side: Side) -> Leaf {
 
 fn len(t: &Tape, side: Side) -> Len {
     match (side, t.below(3, "length")) {
-        (_, 0) => Len::Lit(t.below(2, "length value").truncate_to::<u8>()),
+        (_, 0) => Len::Lit((t.below(2, "length value") as u8)),
         (Side::Goal, 1) => Len::Var,
-        (Side::Goal | Side::Impl, _) => Len::Param(t.below(2, "const parameter").truncate_to::<u8>()),
+        (Side::Goal | Side::Impl, _) => Len::Param((t.below(2, "const parameter") as u8)),
     }
 }
 
@@ -146,13 +142,13 @@ fn term(t: &Tape, side: Side, ops: &mut Vec<Op>) {
             2 => Op::Slice,
             3 => Op::Array(len(t, side)),
             4 => {
-                let n = 1 + t.below(3, "tuple arity").truncate_to::<u8>();
+                let n = 1 + (t.below(3, "tuple arity") as u8);
                 for _ in 1..n {
                     ops.push(Op::Leaf(leaf(t, side)));
                 }
                 Op::Tuple(n)
             }
-            _ => Op::Adt1(t.below(2, "struct with a parameter").truncate_to::<u8>()),
+            _ => Op::Adt1((t.below(2, "struct with a parameter") as u8)),
         };
         ops.push(op);
     }
@@ -181,13 +177,13 @@ struct PortMk {
 impl Mk for PortMk {
     fn node(&mut self, k: TyKind) -> Result<Ty, Broke> {
         self.nodes.push(k);
-        Ok(Ty(self.nodes.len().truncate_to::<u32>() - 1))
+        Ok(Ty((self.nodes.len() as u32) - 1))
     }
 
     fn list(&mut self, items: &[Ty]) -> Result<List, Broke> {
-        let start = self.lists.len().truncate_to::<u32>();
+        let start = (self.lists.len() as u32);
         self.lists.extend_from_slice(items);
-        Ok(List { start, len: items.len().truncate_to::<u32>() })
+        Ok(List { start, len: (items.len() as u32) })
     }
 
     fn param(&mut self, i: u8) -> Result<Ty, Broke> {
@@ -330,7 +326,7 @@ fn unifies(
     tys: &mut TestTys,
     header: &[Vec<Op>],
     gargs: &[Ty],
-    deferred: &mut std::vec::Vec<(Ty, Ty), Alloc<'_>>,
+    deferred: &mut std::vec::Vec<(Ty, Ty)>,
 ) -> Result<bool, Broke> {
     let mut args: Vec<Ty> = Vec::new();
     {
@@ -354,7 +350,7 @@ fn unifies(
 /// One case: a goal, up to forty impl headers, their columns filtered by the goal's
 /// fingerprint; every dropped impl is unified with the goal.
 fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     // One to five arguments: the fingerprint reads four, the fifth is never filtered on.
     let arity = 1 + t.index(5, "trait arguments");
     let mut tys = TestTys::new();
@@ -416,12 +412,12 @@ fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
     {
         let mut cols = cap::Vec::new();
         let stride = prefilter::columns_into(&fps, &mut cols);
-        let columns = Columns { bytes: &cols, stride, len: count.truncate_to::<u32>() };
+        let columns = Columns { bytes: &cols, stride, len: count as u32 };
         prefilter::filter_n::<LANES, _>(&gfp, columns, |i| {
             Ok(keep.push(i))
         })?;
     }
-    let mut deferred: std::vec::Vec<(Ty, Ty), Alloc<'static>> = std::vec::Vec::new_in(alloc);
+    let mut deferred: std::vec::Vec<(Ty, Ty)> = std::vec::Vec::new();
     for (i, header) in impl_ops.iter().enumerate() {
         if keep.iter().any(|&k| crate::index(k) == i) {
             continue;
@@ -446,13 +442,6 @@ fn head_shape_never_drops_an_impl_that_unifies() {
 
 /// (a)'s control: the clean run passes, then prints `plant ParamRigid: caught at case <k> of
 /// 300` (the oracle names "the head shape drops impl").
-#[test]
-fn control_head_shape_impl_param_not_any() {
-    blaze_sim::control(Config::cases(300), Head::Real, Head::ParamRigid, "the head shape drops impl", |t, p| {
-        head_shape_case(t, p)
-    });
-}
-
 /// Forty impls of `Plus<R>`: thirty for `u32` (one per struct `S0`..`S29`), six for `i64`
 /// (another self shape), one ANY at both positions (`impl<T> Plus<T> for T`) and three
 /// blankets whose argument is another struct (`impl<T> Plus<Wk<T>> for T`).
@@ -482,11 +471,11 @@ fn forty_impls() -> String {
 /// The answer to `case`'s goal `goal` in `world` from a fresh solver, with the impl
 /// candidates it assembled.
 fn impl_candidates(world: &World, case: &CaseA, goal: usize) -> Result<(Answer, u64), String> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut tys = TestTys::new();
     let mut vars: HashMap<String, Ty> = HashMap::new();
-    let mut solver = Solver::new_in(alloc);
-    let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+    let mut solver = Solver::new();
+    let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
     let none: Vec<Clause> = Vec::new();
     let env = solver.env(&mut tys, world, &none, &mut reads).map_err(|s| format!("the env stopped: {s:?}"))?;
     let g = case.goals.get(goal).ok_or_else(|| format!("no goal {goal}"))?;

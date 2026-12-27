@@ -178,11 +178,11 @@ use crate::overlay::{BatchRow, Fold, Overlay, ReadAudit, RowFacts};
 use crate::readers::{IndexCost, NameKey, Paired, ReaderEdits, ReaderIndex, ReaderIndexOverflow, canonicalize, merge_readers};
 
 /// A vector over a `Sync` allocator: what a buffer holds and a view reads.
-pub type SVec<'a, T> = Vec<T, SharedAlloc<'a>>;
+pub type SVec<'a, T> = Vec<T>;
 /// A map over a `Sync` allocator: the answer's tables, read by every worker.
-pub type SMap<'a, K, V> = BTreeMap<K, V, SharedAlloc<'a>>;
+pub type SMap<'a, K, V> = BTreeMap<K, V>;
 /// A set over a `Sync` allocator.
-pub type SSet<'a, T> = BTreeSet<T, SharedAlloc<'a>>;
+pub type SSet<'a, T> = BTreeSet<T>;
 
 /// What a phase does, listed in serial execution order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -508,10 +508,10 @@ pub struct Buffer<'a> {
 impl<'a> Buffer<'a> {
     pub fn new_in(alloc: SharedAlloc<'a>) -> Buffer<'a> {
         Buffer {
-            done: Vec::new_in(alloc),
-            made: Vec::new_in(alloc),
-            owed: Vec::new_in(alloc),
-            cell_masks: Vec::new_in(alloc),
+            done: Vec::new(),
+            made: Vec::new(),
+            owed: Vec::new(),
+            cell_masks: Vec::new(),
         }
     }
 
@@ -600,7 +600,7 @@ pub fn by_cell<'a>(name: Name, reads: &[(CellId, ContentId)], alloc: SharedAlloc
     if reads.len() > READS_CAP {
         return Err(EngineError::ReadsTooMany { name, count: reads.len() });
     }
-    let mut order: SVec<'a, u32> = Vec::try_with_capacity_in(reads.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+    let mut order: SVec<'a, u32> = Vec::try_with_capacity(reads.len()).map_err(blaze_own::AllocFailure::from)?;
     for (at, _) in (0u32..).zip(reads.iter()) {
         order.push(at);
     }
@@ -1141,14 +1141,14 @@ impl<'a> Answer<'a> {
             work: None,
             read_audit: None,
             serial: Gen(0),
-            rows: BTreeMap::new_in(alloc),
+            rows: BTreeMap::new(),
             cells: CellTable::new_in(alloc),
             readers: Readers::new_in(alloc),
-            reader_blooms: BTreeMap::new_in(alloc),
-            by_file: BTreeMap::new_in(alloc),
-            owed_cells: BTreeMap::new_in(alloc),
-            owed_tasks: BTreeMap::new_in(alloc),
-            with_findings: BTreeSet::new_in(alloc),
+            reader_blooms: BTreeMap::new(),
+            by_file: BTreeMap::new(),
+            owed_cells: BTreeMap::new(),
+            owed_tasks: BTreeMap::new(),
+            with_findings: BTreeSet::new(),
         }
     }
 
@@ -1866,29 +1866,29 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 found: CapVec::new(),
                 tasks: CapVec::new(),
                 opened: CapVec::new(),
-                body_members: BTreeMap::new_in(alloc),
+                body_members: BTreeMap::new(),
             },
             tools,
             plant,
             scope,
             view,
             serial,
-            pending: BTreeMap::new_in(alloc),
-            planned: BTreeMap::new_in(alloc),
-            edit_counts: BTreeMap::new_in(alloc),
+            pending: BTreeMap::new(),
+            planned: BTreeMap::new(),
+            edit_counts: BTreeMap::new(),
             open: None,
-            saved: BTreeMap::new_in(alloc),
-            saved_files: BTreeMap::new_in(alloc),
+            saved: BTreeMap::new(),
+            saved_files: BTreeMap::new(),
             moved: CellTable::new_in(alloc),
-            entered: Vec::new_in(alloc),
+            entered: Vec::new(),
             merged_from: 0,
-            causes: Vec::new_in(alloc),
+            causes: Vec::new(),
             report: Report::default(),
             passed: None,
-            file_passed: BTreeMap::new_in(alloc),
+            file_passed: BTreeMap::new(),
             merge_error: None,
-            grew: BTreeSet::new_in(alloc),
-            orphans: BTreeSet::new_in(alloc),
+            grew: BTreeSet::new(),
+            orphans: BTreeSet::new(),
             ready: false,
             has_prior_rows: had_serial,
             had_stale_cell: false,
@@ -1953,7 +1953,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 if !old.names.is_empty() {
                     engine.has_prior_rows = true;
                 }
-                let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(plan.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+                let mut names: SVec<'a, Name> = Vec::try_with_capacity(plan.len()).map_err(blaze_own::AllocFailure::from)?;
                 for planned in plan.iter() {
                     names.push(planned.name);
                 }
@@ -1988,7 +1988,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 if !old.names.is_empty() {
                     engine.has_prior_rows = true;
                 }
-                let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(plan.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+                let mut names: SVec<'a, Name> = Vec::try_with_capacity(plan.len()).map_err(blaze_own::AllocFailure::from)?;
                 for planned in plan.iter() {
                     names.push(planned.name);
                 }
@@ -2122,7 +2122,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if let Some(phase) = self.open.take() {
             self.merge_error = Some(EngineError::OutOfTurn);
             let alloc = self.alloc;
-            let rows = self.saved.entry(phase).or_insert_with(|| BTreeMap::new_in(alloc));
+            let rows = self.saved.entry(phase).or_insert_with(|| BTreeMap::new());
             for (&task, &cause) in self.scratch.tasks.iter().zip(self.scratch.opened.iter()) {
                 if rows.insert(task.planned.name, (task, cause)).is_some() {
                     let error = EngineError::TwoValues { name: task.planned.name };
@@ -2156,7 +2156,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         // those a reader was deferred for (`consider`). Track membership in a `BTreeSet` so
         // deduplication stays O(N log N) instead of O(N^2) while preserving insertion order.
         let mut made_rows = guarded_column(0, self.alloc.local());
-        let mut made_seen: SSet<'a, Name> = BTreeSet::new_in(self.alloc);
+        let mut made_seen: SSet<'a, Name> = BTreeSet::new();
         for name in selected.clone() {
             if self.plant != Plant::RemakesUnneeded && !self.planned.contains_key(&name) && self.view.made_only(name)? {
                 continue;
@@ -2279,13 +2279,13 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             if matches!(phase.stage, Stage::Heads | Stage::Bodies) && read.of != name && self.stale_made(read.of)? {
                 let alloc = self.alloc;
                 if self.in_flight(read.of) {
-                    self.pending.entry(phase).or_insert_with(|| BTreeSet::new_in(alloc)).insert(name);
+                    self.pending.entry(phase).or_insert_with(|| BTreeSet::new()).insert(name);
                     return Ok(None);
                 }
                 if phase.wave >= WAVE_CAP {
                     return Err(EngineError::WaveTooDeep { reader: name, read, wave: phase.wave });
                 }
-                self.pending.entry(Phase::new(phase.stage, phase.wave.saturating_add(1))).or_insert_with(|| BTreeSet::new_in(alloc)).insert(name);
+                self.pending.entry(Phase::new(phase.stage, phase.wave.saturating_add(1))).or_insert_with(|| BTreeSet::new()).insert(name);
                 return Ok(Some(read.of));
             }
         }
@@ -2616,7 +2616,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             return Err(EngineError::GrownTwice { by });
         }
         let alloc = self.alloc;
-        let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(planned.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+        let mut names: SVec<'a, Name> = Vec::try_with_capacity(planned.len()).map_err(blaze_own::AllocFailure::from)?;
         for one in planned.iter() {
             if one.file != by {
                 return Err(EngineError::GrownForeign { by, name: one.name });
@@ -2784,7 +2784,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
         }
         let alloc = self.alloc;
-        let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(planned.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+        let mut names: SVec<'a, Name> = Vec::try_with_capacity(planned.len()).map_err(blaze_own::AllocFailure::from)?;
         for one in planned.iter() {
             if one.file != file {
                 return Err(EngineError::FiledForeign { file, name: one.name });
@@ -3461,7 +3461,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             at = Phase::new(phase.stage, phase.wave.saturating_add(1));
         }
         let alloc = self.alloc;
-        self.pending.entry(at).or_insert_with(|| BTreeSet::new_in(alloc)).insert(planned.name);
+        self.pending.entry(at).or_insert_with(|| BTreeSet::new()).insert(planned.name);
         Ok(())
     }
 
@@ -4252,8 +4252,8 @@ use super::{
             wrong.0.0[0] ^= 1;
             for (buffer, key) in buffers.iter_mut().zip([key, wrong]) {
                 buffer.push(Done {
-                    name, key, out: plan[0].source, defines: Vec::new_in(alloc),
-                    reads: Vec::new_in(alloc), findings: 0, failed: false,
+                    name, key, out: plan[0].source, defines: Vec::new(),
+                    reads: Vec::new(), findings: 0, failed: false,
                 }, Stands::ByReads);
             }
             if reverse {
@@ -4293,14 +4293,14 @@ use super::{
         };
         let input = cell(7, 1);
         let push = |buffer: &mut Buffer<'_>, task: Task| {
-            let mut reads = Vec::new_in(alloc);
+            let mut reads = Vec::new();
             let owed = task.planned.name == plan[2].name;
             if owed {
                 reads.push((input, ABSENT));
             }
             buffer.push(Done {
                 name: task.planned.name, key: task.key, out: task.planned.source,
-                defines: Vec::new_in(alloc), reads, findings: u32::from(owed), failed: false,
+                defines: Vec::new(), reads, findings: u32::from(owed), failed: false,
             }, if owed { Stands::OwedNextRequest } else { Stands::ByReads });
         };
         let mut all = start(&plan);
@@ -4373,7 +4373,7 @@ use super::{
         let files = [(file, roots.as_slice())];
         let result = |plan: Planned| Done {
             name: plan.name, key: tools.key(plan.name, &plan.source), out: plan.source,
-            defines: Vec::new_in(alloc), reads: Vec::new_in(alloc), findings: 0, failed: false,
+            defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
         };
         let id = CellId { of: child.name, cell: Cell([1; 16]) };
         for early in [true, false] {
@@ -4433,7 +4433,7 @@ use super::{
         let mut buffers = [Buffer::new_in(alloc)];
         buffers[0].push(Done {
             name: root.name, key: engine.tasks()[0].key, out: root.source,
-            defines: Vec::new_in(alloc), reads: Vec::new_in(alloc), findings: 0, failed: false,
+            defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
         }, Stands::ByReads);
         engine.merge(&mut buffers).require("root");
         let finished = engine.finish().require("no phantom work");
@@ -4468,7 +4468,7 @@ use super::{
             }
             buffers[0].push(Done {
                 name: root.name, key: engine.tasks()[0].key, out: root.source,
-                defines: Vec::new_in(alloc), reads: Vec::new_in(alloc), findings: 0, failed: false,
+                defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
             }, Stands::ByReads);
             engine.merge(&mut buffers).require("root");
             if step >= 1 {
@@ -4579,7 +4579,7 @@ use super::{
         let range_want: StdVec<CellId> = oracle.range(first..=last).map(|(&c, _)| c).collect();
         assert_eq!(range_got, range_want);
 
-        let mut pairs = Vec::new_in(alloc);
+        let mut pairs = Vec::new();
         for (&c, rs) in oracle.iter() {
             for &r in rs.iter() {
                 pairs.push((c, r));
@@ -4610,20 +4610,20 @@ use super::{
         let mut buf = [Buffer::new_in(alloc)];
         assert_eq!(engine.next_phase().require("heads phase"), Some(Phase::new(Stage::Heads, 0)));
         let task_p = engine.tasks()[0];
-        let mut defines = Vec::new_in(alloc);
+        let mut defines = Vec::new();
         defines.push((cell_a, digest_a));
         buf[0].push(
-            Done { name: producer, key: task_p.key, out: digest_a, defines, reads: Vec::new_in(alloc), findings: 0, failed: false },
+            Done { name: producer, key: task_p.key, out: digest_a, defines, reads: Vec::new(), findings: 0, failed: false },
             Stands::ByReads,
         );
         engine.merge(&mut buf).require("merge heads");
 
         assert_eq!(engine.next_phase().require("bodies phase"), Some(Phase::new(Stage::Bodies, 0)));
         let task_c = engine.tasks()[0];
-        let mut reads = Vec::new_in(alloc);
+        let mut reads = Vec::new();
         reads.push((CellId { of: producer, cell: cell_a }, digest_a));
         buf[0].push(
-            Done { name: consumer, key: task_c.key, out: ContentId([9; 32]), defines: Vec::new_in(alloc), reads, findings: 0, failed: false },
+            Done { name: consumer, key: task_c.key, out: ContentId([9; 32]), defines: Vec::new(), reads, findings: 0, failed: false },
             Stands::ByReads,
         );
         engine.merge(&mut buf).require("merge bodies");
@@ -4649,19 +4649,19 @@ use super::{
         assert!(inc.has_prior_rows, "non-empty Answer must mark has_prior_rows = true");
         assert_eq!(inc.next_phase().require("inc heads"), Some(Phase::new(Stage::Heads, 0)));
         let task_p2 = inc.tasks()[0];
-        let mut defines_v2 = Vec::new_in(alloc);
+        let mut defines_v2 = Vec::new();
         defines_v2.push((cell_a, digest_b));
         buf[0].push(
-            Done { name: producer, key: task_p2.key, out: digest_b, defines: defines_v2, reads: Vec::new_in(alloc), findings: 0, failed: false },
+            Done { name: producer, key: task_p2.key, out: digest_b, defines: defines_v2, reads: Vec::new(), findings: 0, failed: false },
             Stands::ByReads,
         );
         inc.merge(&mut buf).require("inc merge heads");
         assert_eq!(inc.next_phase().require("inc bodies"), Some(Phase::new(Stage::Bodies, 0)));
         let task_c2 = inc.tasks()[0];
-        let mut reads_v2 = Vec::new_in(alloc);
+        let mut reads_v2 = Vec::new();
         reads_v2.push((CellId { of: producer, cell: cell_a }, digest_b));
         buf[0].push(
-            Done { name: consumer, key: task_c2.key, out: ContentId([10; 32]), defines: Vec::new_in(alloc), reads: reads_v2, findings: 0, failed: false },
+            Done { name: consumer, key: task_c2.key, out: ContentId([10; 32]), defines: Vec::new(), reads: reads_v2, findings: 0, failed: false },
             Stands::ByReads,
         );
         inc.merge(&mut buf).require("inc merge bodies");
@@ -4700,16 +4700,16 @@ use super::{
         let mut buf = [Buffer::new_in(alloc)];
         assert_eq!(e1.next_phase().require("names"), Some(Phase::new(Stage::Names, 0)));
         let tp = e1.tasks()[0];
-        let mut defs = Vec::new_in(alloc);
+        let mut defs = Vec::new();
         defs.push((mod_cell, d0));
-        buf[0].push(Done { name: producer, key: tp.key, out: d0, defines: defs, reads: Vec::new_in(alloc), findings: 0, failed: false }, Stands::ByReads);
+        buf[0].push(Done { name: producer, key: tp.key, out: d0, defines: defs, reads: Vec::new(), findings: 0, failed: false }, Stands::ByReads);
         e1.merge(&mut buf).require("merge names v1");
 
         assert_eq!(e1.next_phase().require("bodies"), Some(Phase::new(Stage::Bodies, 0)));
         for task in e1.tasks() {
-            let mut reads = Vec::new_in(alloc);
+            let mut reads = Vec::new();
             reads.push((mod_cell_id, d0));
-            buf[0].push(Done { name: task.planned.name, key: task.key, out: d0, defines: Vec::new_in(alloc), reads, findings: 0, failed: false }, Stands::ByReads);
+            buf[0].push(Done { name: task.planned.name, key: task.key, out: d0, defines: Vec::new(), reads, findings: 0, failed: false }, Stands::ByReads);
         }
         e1.merge(&mut buf).require("merge bodies v1");
         assert_eq!(e1.next_phase().require("done v1"), None);
@@ -4734,9 +4734,9 @@ use super::{
         let mut e2 = Engine::new_in(tools, fin1.answer, &Edit { files: &files_v2 }, Everything, Plant::None, alloc).require("e2");
         assert_eq!(e2.next_phase().require("names v2"), Some(Phase::new(Stage::Names, 0)));
         let tp2 = e2.tasks()[0];
-        let mut defs2 = Vec::new_in(alloc);
+        let mut defs2 = Vec::new();
         defs2.push((mod_cell, d1));
-        buf[0].push(Done { name: producer, key: tp2.key, out: d1, defines: defs2, reads: Vec::new_in(alloc), findings: 0, failed: false }, Stands::ByReads);
+        buf[0].push(Done { name: producer, key: tp2.key, out: d1, defines: defs2, reads: Vec::new(), findings: 0, failed: false }, Stands::ByReads);
         buf[0].cell_masks.push((mod_cell_id, 1u128 << 1));
         e2.merge(&mut buf).require("merge names v2");
 
@@ -4747,9 +4747,9 @@ use super::{
         assert!(woken_v2(key_moved_miss), "key-moved reader must run");
         assert!(!woken_v2(miss_reader), "disjoint bloom reader must be skipped");
         for task in e2.tasks() {
-            let mut reads = Vec::new_in(alloc);
+            let mut reads = Vec::new();
             reads.push((mod_cell_id, d1));
-            buf[0].push(Done { name: task.planned.name, key: task.key, out: d1, defines: Vec::new_in(alloc), reads, findings: 0, failed: false }, Stands::ByReads);
+            buf[0].push(Done { name: task.planned.name, key: task.key, out: d1, defines: Vec::new(), reads, findings: 0, failed: false }, Stands::ByReads);
         }
         e2.merge(&mut buf).require("merge bodies v2");
         assert_eq!(e2.next_phase().require("done v2"), None);
@@ -4768,9 +4768,9 @@ use super::{
         let mut e3 = Engine::new_in(tools, fin2.answer, &Edit { files: &files_v3 }, Everything, Plant::None, alloc).require("e3");
         assert_eq!(e3.next_phase().require("names v3"), Some(Phase::new(Stage::Names, 0)));
         let tp3 = e3.tasks()[0];
-        let mut defs3 = Vec::new_in(alloc);
+        let mut defs3 = Vec::new();
         defs3.push((mod_cell, d2));
-        buf[0].push(Done { name: producer, key: tp3.key, out: d2, defines: defs3, reads: Vec::new_in(alloc), findings: 0, failed: false }, Stands::ByReads);
+        buf[0].push(Done { name: producer, key: tp3.key, out: d2, defines: defs3, reads: Vec::new(), findings: 0, failed: false }, Stands::ByReads);
         e3.merge(&mut buf).require("merge names v3");
         assert_eq!(e3.next_phase().require("bodies v3"), Some(Phase::new(Stage::Bodies, 0)));
         assert!(e3.tasks().iter().any(|task| task.planned.name == miss_reader), "unmasked structural diff must wake previously skipped reader");
@@ -4801,7 +4801,7 @@ use super::{
                 for &(selector, digest) in defines {
                     prior.cells.insert(CellId { of: name, cell: selector }, (digest, Gen(1)));
                 }
-                prior.by_file.entry(file).or_insert_with(|| Vec::new_in(alloc)).push(name);
+                prior.by_file.entry(file).or_insert_with(|| Vec::new()).push(name);
                 prior.rows.insert(name, Row {
                     key: tools.key(name, &old), phase, file, source: old, out: old, serial: Gen(1),
                     defines: Vec::from_slice_in(defines, alloc),
@@ -4871,7 +4871,7 @@ use super::{
             buffers[0].push(Done {
                 name: shared, key: tools.key(shared, &old), out: new,
                 defines: Vec::from_slice_in(&[(output.cell, new), (later.cell, new)], alloc),
-                reads: Vec::new_in(alloc), findings: 0, failed: false,
+                reads: Vec::new(), findings: 0, failed: false,
             }, Stands::ByReads);
             buffers[0].cell_masks.push((output, 1));
             buffers[0].cell_masks.push((later, 1));
@@ -4882,7 +4882,7 @@ use super::{
             assert_eq!(engine.bloom_skipped_count(&output), 2);
             buffers[0].push(Done {
                 name: hit, key: tools.key(hit, &old), out: new,
-                defines: Vec::new_in(alloc),
+                defines: Vec::new(),
                 reads: Vec::from_slice_in(&[(output, new), (later, new)], alloc),
                 findings: 0, failed: false,
             }, Stands::ByReads);
@@ -4933,7 +4933,7 @@ use super::{
         let mut reader_pairs = guarded_column(0, alloc.local());
         let hub_out = make_id(9, 0);
         let hub_src = make_id(8, 0);
-        let mut hub_defs = Vec::new_in(alloc);
+        let mut hub_defs = Vec::new();
         hub_defs.push((hub_cell, hub_out));
         prior.cells.insert(hub_cid, (hub_out, Gen(1)));
         prior.rows.insert(
@@ -4946,14 +4946,14 @@ use super::{
                 out: hub_out,
                 serial: Gen(1),
                 defines: hub_defs,
-                reads: Vec::new_in(alloc),
-                by_cell: Vec::new_in(alloc),
+                reads: Vec::new(),
+                by_cell: Vec::new(),
                 findings: 0,
                 inline: false,
                 failed: false,
             },
         );
-        let mut hub_members = Vec::new_in(alloc);
+        let mut hub_members = Vec::new();
         hub_members.push(hub_name);
         prior.by_file.insert(hub_file, hub_members);
 
@@ -4963,7 +4963,7 @@ use super::{
         for f in 1u32..100 {
             let file = Name::new(Kind::FileItems, make_id(1, f));
             {  edit_files.push((file, &[])) }
-            let mut members = Vec::with_capacity_in(10, alloc);
+            let mut members = Vec::with_capacity(10);
             for k in 0u32..10 {
                 let idx = (f - 1) * 10 + k + 1;
                 if idx >= retired_count {
@@ -4976,10 +4976,10 @@ use super::{
                 cell_bytes[..4].copy_from_slice(&idx.to_le_bytes());
                 let own_cell = Cell(cell_bytes);
                 let own_cid = CellId { of: name, cell: own_cell };
-                let mut defines = Vec::with_capacity_in(1, alloc);
+                let mut defines = Vec::with_capacity(1);
                 defines.push((own_cell, out));
                 prior.cells.insert(own_cid, (out, Gen(1)));
-                let mut reads = Vec::with_capacity_in(2, alloc);
+                let mut reads = Vec::with_capacity(2);
                 reads.push((hub_cid, hub_out));
                 {  reader_pairs.push((hub_cid, name)) }
                 if let Some((prev_cid, prev_out)) = prev_chain {
@@ -5015,7 +5015,7 @@ use super::{
         let grown_child = Name::new(Kind::BodyCheck, make_id(4, 7_777));
         let grown_src = make_id(8, 7_777);
         let grown_out = make_id(9, 7_777);
-        let mut grown_reads = Vec::with_capacity_in(1, alloc);
+        let mut grown_reads = Vec::with_capacity(1);
         grown_reads.push((hub_cid, hub_out));
         let grown_bc = by_cell(grown_child, &grown_reads, alloc).require("grown by_cell");
         {  reader_pairs.push((hub_cid, grown_child)) }
@@ -5028,7 +5028,7 @@ use super::{
                 source: grown_src,
                 out: grown_out,
                 serial: Gen(1),
-                defines: Vec::new_in(alloc),
+                defines: Vec::new(),
                 reads: grown_reads,
                 by_cell: grown_bc,
                 findings: 0,
@@ -5036,7 +5036,7 @@ use super::{
                 failed: false,
             },
         );
-        let mut grown_members = Vec::with_capacity_in(1, alloc);
+        let mut grown_members = Vec::with_capacity(1);
         grown_members.push(grown_child);
         prior.by_file.insert(hub_name, grown_members);
 
@@ -5052,15 +5052,15 @@ use super::{
                 source: surv_src,
                 out: surv_out,
                 serial: Gen(1),
-                defines: Vec::new_in(alloc),
-                reads: Vec::new_in(alloc),
-                by_cell: Vec::new_in(alloc),
+                defines: Vec::new(),
+                reads: Vec::new(),
+                by_cell: Vec::new(),
                 findings: 0,
                 inline: false,
                 failed: false,
             },
         );
-        let mut surv_members = Vec::new_in(alloc);
+        let mut surv_members = Vec::new();
         surv_members.push(survivor_name);
         prior.by_file.insert(survivor_file, surv_members);
         prior.readers = Readers::from_cap_pairs(&mut reader_pairs, alloc);
@@ -5091,7 +5091,7 @@ use super::{
         // Twin check: a surviving reader of the retired hub cell MUST still wake and run.
         let mut prior2 = Answer::new_in(alloc);
         prior2.serial = Gen(1);
-        let mut defs2 = Vec::new_in(alloc);
+        let mut defs2 = Vec::new();
         defs2.push((hub_cell, hub_out));
         prior2.cells.insert(hub_cid, (hub_out, Gen(1)));
         prior2.rows.insert(
@@ -5104,20 +5104,20 @@ use super::{
                 out: hub_out,
                 serial: Gen(1),
                 defines: defs2,
-                reads: Vec::new_in(alloc),
-                by_cell: Vec::new_in(alloc),
+                reads: Vec::new(),
+                by_cell: Vec::new(),
                 findings: 0,
                 inline: false,
                 failed: false,
             },
         );
-        let mut hub_m2 = Vec::new_in(alloc);
+        let mut hub_m2 = Vec::new();
         hub_m2.push(hub_name);
         prior2.by_file.insert(hub_file, hub_m2);
 
-        let mut surv_reads = Vec::new_in(alloc);
+        let mut surv_reads = Vec::new();
         surv_reads.push((hub_cid, hub_out));
-        let mut surv_bc = Vec::new_in(alloc);
+        let mut surv_bc = Vec::new();
         surv_bc.push(0u32);
         prior2.rows.insert(
             survivor_name,
@@ -5128,7 +5128,7 @@ use super::{
                 source: surv_src,
                 out: surv_out,
                 serial: Gen(1),
-                defines: Vec::new_in(alloc),
+                defines: Vec::new(),
                 reads: surv_reads,
                 by_cell: surv_bc,
                 findings: 0,
@@ -5136,7 +5136,7 @@ use super::{
                 failed: false,
             },
         );
-        let mut surv_m2 = Vec::new_in(alloc);
+        let mut surv_m2 = Vec::new();
         surv_m2.push(survivor_name);
         prior2.by_file.insert(survivor_file, surv_m2);
         prior2.readers = Readers::from_sorted_pairs(&[(hub_cid, survivor_name)], alloc);

@@ -198,7 +198,7 @@ impl<H: Send + Sync + 'static> Table<H> {
                 Owned {
                     opened: 0,
                     files: Map::with_hasher_in(FixedState::default(), Global),
-                    lingering: std::vec::Vec::new_in(Global),
+                    lingering: std::vec::Vec::new(),
                 },
             ),
             bound,

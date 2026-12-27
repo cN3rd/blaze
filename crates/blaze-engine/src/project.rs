@@ -138,8 +138,8 @@ pub fn project_kept_base<'a>(
     }
     let mut answer = Answer::new_in(alloc);
     answer.serial = base.serial;
-    let mut records: SMap<'a, Name, Key> = BTreeMap::new_in(alloc);
-    let mut causes: SMap<'a, Name, (Gen, Cause)> = BTreeMap::new_in(alloc);
+    let mut records: SMap<'a, Name, Key> = BTreeMap::new();
+    let mut causes: SMap<'a, Name, (Gen, Cause)> = BTreeMap::new();
     let mut stats = ProjectStats::default();
 
     if kept_files.is_empty() {
@@ -164,7 +164,7 @@ pub fn project_kept_base<'a>(
     let mut claims = try_guarded_column(0, alloc.local()).map_err(allocation)?;
     let mut file_members = |page: &crate::pages::VerifiedPage<'_>, file: Name, tasks: Option<&crate::TaskTable<'_>>|
         -> Result<SVec<'a, Name>, PagesError> {
-        let mut members = Vec::new_in(alloc);
+        let mut members = Vec::new();
         if page.try_file_members(file, tasks)?.is_none() {
             return Ok(members);
         }
@@ -680,7 +680,7 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
         kept.answer.rows.insert(name, crate::Row {
             key: Key(src(2)), phase: Phase::new(Stage::Heads, 0), file, source: src(3),
             out: src(4), serial: Gen(1), defines: Vec::from_slice_in(&[(id.cell, src(4))], a),
-            reads: Vec::new_in(a), by_cell: Vec::new_in(a), findings: 0, inline: false, failed: false,
+            reads: Vec::new(), by_cell: Vec::new(), findings: 0, inline: false, failed: false,
         });
         for stamp in [None, Some(Gen(2)), Some(Gen(1))] {
             if let Some(at) = stamp {
@@ -753,8 +753,8 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
             .require("cold engine");
         let cold_finished = run_engine(cold_engine, a, |phase, tasks, buf| {
             for task in tasks {
-                let mut defines = Vec::new_in(a);
-                let mut reads = Vec::new_in(a);
+                let mut defines = Vec::new();
+                let mut reads = Vec::new();
                 defines.push((cell_tag(1), src(1000 + u32::from(task.planned.source.0[0]))));
                 // File 0 item 0 reads a cell from dropped file 50 (cross-boundary read!).
                 if task.planned.name == sig_name(0, 0) {
@@ -762,7 +762,7 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
                 }
                 // File 1 item 0 makes and reads a shared inline `Made` record.
                 if task.planned.name == sig_name(1, 0) {
-                    let mut mdefs = Vec::new_in(a);
+                    let mut mdefs = Vec::new();
                     mdefs.push((cell_tag(2), src(9999)));
                     let m_planned = Planned {
                         name: shared_inline,
@@ -775,7 +775,7 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
                         key: t.key(shared_inline, &m_planned.source),
                         out: src(9999),
                         defines: mdefs,
-                        reads: Vec::new_in(a),
+                        reads: Vec::new(),
                         findings: 0,
                         failed: false,
                     };
@@ -794,11 +794,11 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
             }
         });
 
-        let mut cold_records = BTreeMap::new_in(a);
+        let mut cold_records = BTreeMap::new();
         for (&name, _) in cold_finished.answer.rows.iter() {
             cold_records.insert(name, content_key(&name.subject.0));
         }
-        let cold_kept = Kept::after(BTreeMap::new_in(a), cold_finished.answer, &cold_finished.causes, cold_records);
+        let cold_kept = Kept::after(BTreeMap::new(), cold_finished.answer, &cold_finished.causes, cold_records);
         let mut encode_tasks = TaskTable::new_in(a);
         // Use `bits = 10` (1,024-page 2-level radix `BER9` root) so the test directly exercises
         // radix leaf shards and proves `pages_read_on_open` scales with `O(kept)` not `O(total_pages)`.
@@ -830,14 +830,14 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
         let full_readers_on_open = store.readers_pages_read();
         let fin_a = run_engine(eng_a, a, |_phase, tasks, buf| {
             for task in tasks {
-                let mut defines = Vec::new_in(a);
+                let mut defines = Vec::new();
                 defines.push((cell_tag(1), src(3000 + u32::from(task.planned.source.0[0]))));
                 buf.done.push(Done {
                     name: task.planned.name,
                     key: task.key,
                     out: src(4000 + u32::from(task.planned.source.0[0])),
                     defines,
-                    reads: Vec::new_in(a),
+                    reads: Vec::new(),
                     findings: 0,
                     failed: false,
                 });
@@ -856,14 +856,14 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
         let proj_readers_on_open = store.readers_pages_read();
         let fin_b = run_engine(eng_b, a, |_phase, tasks, buf| {
             for task in tasks {
-                let mut defines = Vec::new_in(a);
+                let mut defines = Vec::new();
                 defines.push((cell_tag(1), src(3000 + u32::from(task.planned.source.0[0]))));
                 buf.done.push(Done {
                     name: task.planned.name,
                     key: task.key,
                     out: src(4000 + u32::from(task.planned.source.0[0])),
                     defines,
-                    reads: Vec::new_in(a),
+                    reads: Vec::new(),
                     findings: 0,
                     failed: false,
                 });
@@ -967,7 +967,7 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
             .require("eng1");
         let fin1 = run_engine(eng1, a, |phase, tasks, buf| {
             for task in tasks {
-                let mut reads = Vec::with_capacity_in(orphan_len, a);
+                let mut reads = Vec::with_capacity(orphan_len);
                 for i in 0..orphan_count {
                     let m_name = inline_name(i);
                     let digest = src(5000 + i);
@@ -993,7 +993,7 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
                     name: task.planned.name,
                     key: task.key,
                     out: src(9000),
-                    defines: Vec::new_in(a),
+                    defines: Vec::new(),
                     reads,
                     findings: 0,
                     failed: false,

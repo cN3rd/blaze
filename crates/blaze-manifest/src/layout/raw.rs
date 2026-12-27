@@ -7,7 +7,6 @@ use blaze_own::cap::{BrandedVec, Vec as CapVec};
 use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
 use blaze_own::BrandedAlloc;
-use blaze_own::String;
 use alloc::vec::Vec;
 use semver::{Version, VersionReq};
 use toml_edit::{Document, Item, Value};
@@ -47,10 +46,10 @@ pub(super) struct RawWorkspace<'a> {
     /// `members`, each with the range of its entry; `None` when the key is absent.
     pub members: Option<CapVec<(Text<'a>, Span)>>,
     /// Normalized literal prefixes for exclusion. Explicit membership takes precedence.
-    prefixes: BTreeMap<Text<'a>, bool, Alloc<'a>>,
+    prefixes: BTreeMap<Text<'a>, bool>,
     /// Glob suffixes indexed by their literal directory. Each ends with an additional
     /// `/**` so a match on a directory can cover its subtree without rescanning every parent.
-    globs: BTreeMap<Text<'a>, CapVec<(Text<'a>, Span)>, Alloc<'a>>,
+    globs: BTreeMap<Text<'a>, CapVec<(Text<'a>, Span)>>,
     /// `workspace.package.edition`, read.
     pub edition: Option<PackageEdition>,
     /// Sorted by key once for every inherited edge.
@@ -188,7 +187,7 @@ pub(super) struct RawTarget<'a> {
     /// `required-features`; empty when not written (the Cargo Book, "Cargo Targets", "The
     /// `required-features` field": "specifies which features the target needs in order to be
     /// built"; it has an effect on `[[bin]]`, `[[example]]`, `[[test]]` and `[[bench]]`).
-    pub required_features: Vec<Text<'a>, Alloc<'a>>,
+    pub required_features: Vec<Text<'a>>,
     pub span: Span,
 }
 
@@ -200,7 +199,7 @@ pub(super) struct RawExtra<'a> {
     pub harness: Option<bool>,
     pub test: Option<bool>,
     /// `required-features`; empty when not written.
-    pub required_features: Vec<Text<'a>, Alloc<'a>>,
+    pub required_features: Vec<Text<'a>>,
     pub span: Span,
 }
 
@@ -256,9 +255,9 @@ impl<'a> GitRef<'a> {
     pub(super) fn clone_in(&self, alloc: Alloc<'a>) -> GitRef<'a> {
         match self {
             GitRef::DefaultBranch => GitRef::DefaultBranch,
-            GitRef::Branch(s) => GitRef::Branch(s.clone_in(alloc)),
-            GitRef::Tag(s) => GitRef::Tag(s.clone_in(alloc)),
-            GitRef::Rev(s) => GitRef::Rev(s.clone_in(alloc)),
+            GitRef::Branch(s) => GitRef::Branch(s.clone()),
+            GitRef::Tag(s) => GitRef::Tag(s.clone()),
+            GitRef::Rev(s) => GitRef::Rev(s.clone()),
         }
     }
 }
@@ -281,7 +280,7 @@ impl<'a> ArtifactKind<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> ArtifactKind<'b> {
         match self {
             ArtifactKind::Bin => ArtifactKind::Bin,
-            ArtifactKind::BinName(name) => ArtifactKind::BinName(String::from_str_in(name.as_str(), alloc)),
+            ArtifactKind::BinName(name) => ArtifactKind::BinName(String::from(name.as_str())),
             ArtifactKind::Cdylib => ArtifactKind::Cdylib,
             ArtifactKind::Staticlib => ArtifactKind::Staticlib,
         }
@@ -300,7 +299,7 @@ impl<'a> ArtifactKind<'a> {
     }
 
     pub fn describe_in<'b>(&self, alloc: Alloc<'b>) -> Text<'b> {
-        let mut out = String::new_in(alloc);
+        let mut out = String::new();
         self.push_to(&mut out);
         out
     }
@@ -312,7 +311,7 @@ impl<'a> ArtifactKind<'a> {
 pub struct ArtifactSpec<'a> {
     /// One or more requested artifact kinds (`bin`, `bin:<name>`, `cdylib`, `staticlib`),
     /// never empty.
-    pub kinds: Vec<ArtifactKind<'a>, Alloc<'a>>,
+    pub kinds: Vec<ArtifactKind<'a>>,
     /// Whether the dependency's library target is also linked (`lib = true`; Cargo defaults
     /// to `false` when `artifact` is specified).
     pub lib: bool,
@@ -323,14 +322,14 @@ pub struct ArtifactSpec<'a> {
 
 impl<'a> ArtifactSpec<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> ArtifactSpec<'b> {
-        let mut kinds = Vec::with_capacity_in(self.kinds.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
+        let mut kinds = Vec::with_capacity(self.kinds.len().min(crate::MAX_INITIAL_CAPACITY));
         for kind in self.kinds.iter() {
-            kinds.push(kind.clone_in(alloc));
+            kinds.push(kind.clone());
         }
         ArtifactSpec {
             kinds,
             lib: self.lib,
-            target: self.target.as_ref().map(|t| String::from_str_in(t.as_str(), alloc)),
+            target: self.target.as_ref().map(|t| String::from(t.as_str())),
         }
     }
 
@@ -362,7 +361,7 @@ impl<'a> ArtifactSpec<'a> {
     }
 
     pub fn describe_in<'b>(&self, alloc: Alloc<'b>) -> Text<'b> {
-        let mut out = String::new_in(alloc);
+        let mut out = String::new();
         self.push_to(&mut out);
         out
     }
@@ -385,8 +384,8 @@ pub(super) struct RawDep<'a> {
     pub default_features: Option<bool>,
     /// The member's edition may itself be inherited, so check this spelling at resolution.
     pub underscored_defaults: Option<Span>,
-    pub features: Vec<Text<'a>, Alloc<'a>>,
-    pub artifact: Option<Vec<ArtifactKind<'a>, Alloc<'a>>>,
+    pub features: Vec<Text<'a>>,
+    pub artifact: Option<Vec<ArtifactKind<'a>>>,
     pub artifact_lib: Option<bool>,
     pub artifact_target: Option<Text<'a>>,
     pub span: Span,
@@ -398,13 +397,13 @@ pub(super) struct Raw<'a> {
     pub package: Option<RawPackage<'a>>,
     /// Every `[patch.<source>]` entry in this manifest as `(source_key, dep)` (only the workspace
     /// root's is read for non-member path packages).
-    pub patches: Vec<(Text<'a>, RawDep<'a>), Alloc<'a>>,
+    pub patches: Vec<(Text<'a>, RawDep<'a>)>,
 }
 
 /// Reads `text`, the manifest `id`, whose path is `path` (for the error).
 pub(super) fn read<'a>(text: &str, id: ManifestId, path: &str, alloc: Alloc<'a>) -> Result<Raw<'a>, LayoutError<'a>> {
     let doc = Document::parse(text)
-        .map_err(|error| LayoutError::Toml { manifest: String::from_str_in(path, alloc), error })?;
+        .map_err(|error| LayoutError::Toml { manifest: String::from(path), error })?;
     BrandedAlloc::scope(alloc, |cx| {
         // A single inline table may contain every dependency. Bound the backward
         // scan for each span without allocating an offset for every blank line.
@@ -434,14 +433,14 @@ pub(super) fn read<'a>(text: &str, id: ManifestId, path: &str, alloc: Alloc<'a>)
                 return Err(LayoutError::Expected { at: *at, key: "package.workspace", kind: "absent in a workspace root" });
             }
         }
-        let mut patches = Vec::new_in(alloc);
+        let mut patches = Vec::new();
         if let Some(patch) = entry(root, "patch") {
             r.table(patch, "patch")?;
             for (source_key, source) in patch.as_table_like().into_iter().flat_map(|table| table.iter()) {
                 r.table(source, "patch")?;
                 for (name, spec) in source.as_table_like().into_iter().flat_map(|table| table.iter()) {
                     let dep = r.dep(name, spec, "patch", DepKind::Normal, None)?;
-                    patches.push((String::from_str_in(source_key, alloc), dep));
+                    patches.push((String::from(source_key), dep));
                 }
             }
         }
@@ -506,7 +505,7 @@ impl<'s, 'a> Reader<'s, 'a> {
 
     fn text(&self, item: &Item, key: &'static str) -> Result<Text<'a>, LayoutError<'a>> {
         match item.as_str() {
-            Some(text) => Ok(String::from_str_in(text, self.alloc)),
+            Some(text) => Ok(String::from(text)),
             None => Err(self.expected(item, key, "a string")),
         }
     }
@@ -529,14 +528,14 @@ impl<'s, 'a> Reader<'s, 'a> {
     }
 
     /// Keep the first occurrence of each feature in declaration order. Authors may repeat.
-    fn texts(&self, item: &Item, key: &'static str) -> Result<Vec<Text<'a>, Alloc<'a>>, LayoutError<'a>> {
+    fn texts(&self, item: &Item, key: &'static str) -> Result<Vec<Text<'a>>, LayoutError<'a>> {
         let Some(array) = item.as_array() else { return Err(self.expected(item, key, "an array of strings")) };
-        let mut out = Vec::new_in(self.alloc);
-        let mut seen = BTreeMap::new_in(self.alloc);
+        let mut out = Vec::new();
+        let mut seen = BTreeMap::new();
         for entry in array.iter() {
             let text = entry.as_str().ok_or_else(|| self.expected_value(entry, key, "a string"))?;
             if key == "authors" || seen.insert(text, ()).is_none() {
-                out.push(String::from_str_in(text, self.alloc));
+                out.push(String::from(text));
             }
         }
         Ok(out)
@@ -550,7 +549,7 @@ impl<'s, 'a> Reader<'s, 'a> {
         self.table(ws, "workspace")?;
         let entries = |key: &str, field: &'static str| {
             let mut out = pending_rows(self.alloc);
-            let mut seen = BTreeMap::new_in(self.alloc);
+            let mut seen = BTreeMap::new();
             if let Some(list) = entry(ws, key) {
                 let Some(array) = list.as_array() else {
                     return Err(self.expected(list, field, "an array of strings"));
@@ -561,7 +560,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                         return Err(self.expected_value(item, field, "a nonempty path"));
                     }
                     if seen.insert(path, ()).is_none() {
-                        {  out.push((String::from_str_in(path, self.alloc), self.line_value(item))); }
+                        {  out.push((String::from(path), self.line_value(item))); }
                     }
                 }
             }
@@ -573,8 +572,8 @@ impl<'s, 'a> Reader<'s, 'a> {
             } else {
                 None
             },
-            prefixes: BTreeMap::new_in(self.alloc),
-            globs: BTreeMap::new_in(self.alloc),
+            prefixes: BTreeMap::new(),
+            globs: BTreeMap::new(),
             edition: None,
             dependencies: CapVec::new(),
             version: None,
@@ -598,7 +597,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                     let base = super::join(root, prefix, self.alloc).ok_or(LayoutError::OutsideAnchor { at })?;
                     let pattern = path.strip_prefix(base.as_str()).ok_or_else(invalid)?.trim_start_matches('/');
                     exclusion_pattern(pattern, at)?;
-                    let mut subtree = String::from_str_in(pattern, self.alloc);
+                    let mut subtree = String::from(pattern);
                     subtree.push_str("/**");
                     { 
                         workspace.globs.entry(base).or_insert_with(CapVec::new).push((subtree, at));
@@ -642,7 +641,7 @@ impl<'s, 'a> Reader<'s, 'a> {
     fn meta_value(&self, item: &Item, at: usize, key: &'static str, dir: &str) -> Result<Text<'a>, LayoutError<'a>> {
         if at == AUTHORS {
             let authors = self.texts(item, key)?;
-            let mut joined = String::new_in(self.alloc);
+            let mut joined = String::new();
             for (i, author) in authors.iter().enumerate() {
                 if i > 0 {
                     joined.push(':');
@@ -653,7 +652,7 @@ impl<'s, 'a> Reader<'s, 'a> {
         }
         if at == README {
             if let Some(on) = item.as_bool() {
-                return Ok(String::from_str_in(if on { "README.md" } else { "" }, self.alloc));
+                return Ok(String::from(if on { "README.md" } else { "" }));
             }
         }
         if at == README || at == LICENSE_FILE {
@@ -774,7 +773,7 @@ impl<'s, 'a> Reader<'s, 'a> {
             self.table(targets, "target")?;
             for (cfg_name, cfg) in targets.as_table_like().into_iter().flat_map(|table| table.iter()) {
                 self.table(cfg, "target")?;
-                let target = String::from_str_in(cfg_name, self.alloc);
+                let target = String::from(cfg_name);
                 self.dep_tables(cfg, Some(&target), &mut underscored_table, &mut dependencies)?;
             }
         }
@@ -783,7 +782,7 @@ impl<'s, 'a> Reader<'s, 'a> {
             self.table(table, "features")?;
             // A key can be optional on one platform and mandatory on another. Validate
             // against all declarations before target filtering or pruning dev dependencies.
-            let mut aliases = BTreeMap::new_in(self.alloc);
+            let mut aliases = BTreeMap::new();
             for dep in dependencies.iter() {
                 if dep.optional || !aliases.contains_key(dep.key.as_str()) {
                     aliases.insert(dep.key.as_str(), dep.optional);
@@ -810,7 +809,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                     }
                 }
                 let row = Feature {
-                    name: String::from_str_in(name, self.alloc),
+                    name: String::from(name),
                     enables,
                     span: self.line(feature),
                 };
@@ -822,7 +821,7 @@ impl<'s, 'a> Reader<'s, 'a> {
             Some(item) => match (item.as_bool(), item.as_str()) {
                 (Some(true), _) => RawBuild::Auto(Some(self.line(item))),
                 (Some(false), _) => RawBuild::None,
-                (None, Some(path)) => RawBuild::Path(String::from_str_in(path, self.alloc), self.line(item)),
+                (None, Some(path)) => RawBuild::Path(String::from(path), self.line(item)),
                 (None, None) => return Err(self.expected(item, "package.build", "a path or a bool")),
             },
         };
@@ -884,7 +883,7 @@ impl<'s, 'a> Reader<'s, 'a> {
         self.table(table, key)?;
         let required_features = match entry(table, "required-features") {
             Some(item) => self.texts(item, "required-features")?,
-            None => Vec::new_in(self.alloc),
+            None => Vec::new(),
         };
         Ok(RawExtra {
             kind,
@@ -919,7 +918,7 @@ impl<'s, 'a> Reader<'s, 'a> {
         let proc_macro = proc_macro || key == "lib" && kinds.or(underscored) == Some(true);
         let required_features = match entry(table, "required-features") {
             Some(item) => self.texts(item, "required-features")?,
-            None => Vec::new_in(self.alloc),
+            None => Vec::new(),
         };
         Ok(RawTarget {
             name: self.target_name(table)?,
@@ -992,7 +991,7 @@ impl<'s, 'a> Reader<'s, 'a> {
             return Err(self.expected(dep, key, "a valid dependency name"));
         }
         let mut raw = RawDep {
-            key: String::from_str_in(name, self.alloc),
+            key: String::from(name),
             kind,
             target: target.cloned(),
             package: None,
@@ -1005,7 +1004,7 @@ impl<'s, 'a> Reader<'s, 'a> {
             optional: false,
             default_features: None,
             underscored_defaults: None,
-            features: Vec::new_in(self.alloc),
+            features: Vec::new(),
             artifact: None,
             artifact_lib: None,
             artifact_target: None,
@@ -1118,13 +1117,13 @@ impl<'s, 'a> Reader<'s, 'a> {
         Ok(raw)
     }
 
-    fn opt_artifact(&self, table: &Item) -> Result<Option<Vec<ArtifactKind<'a>, Alloc<'a>>>, LayoutError<'a>> {
+    fn opt_artifact(&self, table: &Item) -> Result<Option<Vec<ArtifactKind<'a>>>, LayoutError<'a>> {
         let Some(item) = entry(table, "artifact") else {
             return Ok(None);
         };
         if let Some(text) = item.as_str() {
             let kind = self.parse_artifact_kind(self.line(item), text)?;
-            let mut kinds = Vec::with_capacity_in(1, self.alloc);
+            let mut kinds = Vec::with_capacity(1);
             kinds.push(kind);
             return Ok(Some(kinds));
         }
@@ -1135,8 +1134,8 @@ impl<'s, 'a> Reader<'s, 'a> {
                 "an artifact kind (`\"bin\"`, `\"bin:<name>\"`, `\"cdylib\"`, `\"staticlib\"`) or a non-empty array of them",
             ));
         };
-        let mut kinds: Vec<ArtifactKind<'a>, Alloc<'a>> = Vec::new_in(self.alloc);
-        let mut seen = BTreeMap::new_in(self.alloc);
+        let mut kinds: Vec<ArtifactKind<'a>> = Vec::new();
+        let mut seen = BTreeMap::new();
         let mut has_all_bins = false;
         let mut has_named_bin = false;
         for entry in array.iter() {
@@ -1187,7 +1186,7 @@ impl<'s, 'a> Reader<'s, 'a> {
             _ => {
                 if let Some(name) = text.strip_prefix("bin:") {
                     if target_name(name) {
-                        return Ok(ArtifactKind::BinName(String::from_str_in(name, self.alloc)));
+                        return Ok(ArtifactKind::BinName(String::from(name)));
                     }
                     return Err(expected("`\"bin:<name>\"` with a valid non-empty binary name"));
                 }

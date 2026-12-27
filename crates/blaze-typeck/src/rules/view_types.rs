@@ -813,7 +813,7 @@ pub struct InferredMethodView<'a> {
     /// Minimal `FieldView` directly read/mutated on `self` in this body.
     pub direct: FieldView,
     /// Same-receiver calls `(callee_key, param_idx)` passing `self` directly (resolved in fixed-point).
-    pub callee_uses: Vec<(ItemKey, u16), Alloc<'a>>,
+    pub callee_uses: Vec<(ItemKey, u16)>,
     /// True if `self` escapes as a whole reference/value (return, closure capture, `*self`, etc.),
     /// forcing the conservative whole-struct view (`WHOLE_SHARED` / `WHOLE_MUT`).
     pub escapes_whole: bool,
@@ -841,7 +841,7 @@ pub fn infer_private_method_view_with_bindings<'a>(
     bindings: &[crate::CallArgBinding],
     alloc: Alloc<'a>,
 ) -> InferredMethodView<'a> {
-    let mut callee_uses: Vec<(ItemKey, u16), Alloc<'a>> = Vec::new_in(alloc);
+    let mut callee_uses: Vec<(ItemKey, u16)> = Vec::new();
     let Some(&param0) = body.params.first() else {
         return InferredMethodView { direct: FieldView::EMPTY, callee_uses, escapes_whole: true };
     };
@@ -867,18 +867,18 @@ pub fn infer_private_method_view_with_bindings<'a>(
 
     // Compute mutable-place expressions over `(body, checked.adjusts)`.
     let n = body.exprs.len();
-    let mut mutable: Vec<u8, Alloc<'a>> = Vec::with_capacity_in(n.min(super::MAX_INITIAL_CAPACITY), alloc);
+    let mut mutable: Vec<u8> = Vec::with_capacity(n.min(super::MAX_INITIAL_CAPACITY));
     for _ in 0..n {
         mutable.push(MUT_UNUSED);
     }
-    let mut roots: Vec<ExprId, Alloc<'a>> = Vec::new_in(alloc);
+    let mut roots: Vec<ExprId> = Vec::new();
     let (adj_es, adj_ks) = (checked.adjusts.column::<0>(), checked.adjusts.column::<1>());
     for (&expr, &kind) in adj_es.iter().zip(adj_ks.iter()) {
         if matches!(kind, AdjustKind::Borrow { mutbl: Mutbl::Mut, .. }) {
             roots.push(expr);
         }
     }
-    let mut lhs_work: Vec<(ExprId, bool), Alloc<'a>> = Vec::new_in(alloc);
+    let mut lhs_work: Vec<(ExprId, bool)> = Vec::new();
     let mut remaining_edges = n.saturating_mul(16).saturating_add(1024);
     for &node in body.exprs {
         if let Expr::Ref { mutbl: Mutbl::Mut, operand } | Expr::RawRef { mutbl: Mutbl::Mut, operand } = node {
@@ -888,7 +888,7 @@ pub fn infer_private_method_view_with_bindings<'a>(
         }
     }
     // Reuse the consumed flags for the active DFS path. Completed subtrees may be shared.
-    let mut consumed: Vec<bool, Alloc<'a>> = Vec::with_capacity_in(n.min(super::MAX_INITIAL_CAPACITY), alloc);
+    let mut consumed: Vec<bool> = Vec::with_capacity(n.min(super::MAX_INITIAL_CAPACITY));
     for _ in 0..n {
         consumed.push(false);
     }

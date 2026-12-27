@@ -14912,7 +14912,7 @@ mod tests {
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     fn eval_u64(view: blaze_lir::View<'_>, args: &[u64], alloc: Alloc<'static>) -> u64 {
-        let mut vals: Vec<Val, Alloc<'static>> = Vec::with_capacity_in(args.len(), alloc);
+        let mut vals: Vec<Val> = Vec::with_capacity(args.len());
         for &a in args {
             vals.push(Val::Int(u128::from(a)));
         }
@@ -15066,8 +15066,8 @@ mod tests {
 
         // Create 36 simultaneously live values (> 27 allocatable GPRs) + 8 rematerializable constants
         // to force genuine spills, callee-saved register saves/restores, and rematerialization!
-        let mut live: Vec<blaze_lir::Value, Alloc<'static>> = Vec::with_capacity_in(36, alloc);
-        let mut remat_consts: Vec<blaze_lir::Value, Alloc<'static>> = Vec::with_capacity_in(8, alloc);
+        let mut live: Vec<blaze_lir::Value> = Vec::with_capacity(36);
+        let mut remat_consts: Vec<blaze_lir::Value> = Vec::with_capacity(8);
         for k in 0u64..8u64 {
             remat_consts.push(b.iconst(Ty::I64, u128::from(0x1111_0000u64 + k * 37)));
         }
@@ -15179,7 +15179,7 @@ mod tests {
             let p2 = b.param(Ty::I64);
             let p3 = b.param(Ty::I64);
 
-            let mut pool64: Vec<blaze_lir::Value, Alloc<'static>> = Vec::with_capacity_in(32, alloc);
+            let mut pool64: Vec<blaze_lir::Value> = Vec::with_capacity(32);
             pool64.push(p0);
             pool64.push(p1);
             pool64.push(p2);
@@ -15198,7 +15198,7 @@ mod tests {
             // select, and slot ops into `pool64`.
             let emit_random_ops = |b: &mut Builder<Alloc<'static>, Full>,
                                    rng: &mut Rng,
-                                   pool: &mut Vec<blaze_lir::Value, Alloc<'static>>,
+                                   pool: &mut Vec<blaze_lir::Value>,
                                    sp_opt: Option<blaze_lir::Value>,
                                    do_narrow: bool,
                                    count: usize| {
@@ -15427,7 +15427,7 @@ mod tests {
                 // Arm A: random ops + loop back-edge swapping `(acc, alt)`!
                 b.begin(a_blk);
                 let arm_a_in = b.param(Ty::I64);
-                let mut pool_a: Vec<blaze_lir::Value, Alloc<'static>> = Vec::with_capacity_in(16, alloc);
+                let mut pool_a: Vec<blaze_lir::Value> = Vec::with_capacity(16);
                 pool_a.push(arm_a_in);
                 pool_a.push(alt);
                 pool_a.push(rem);
@@ -15440,7 +15440,7 @@ mod tests {
                 // Arm B: random ops + loop back-edge!
                 b.begin(b_blk);
                 let arm_b_in = b.param(Ty::I64);
-                let mut pool_b: Vec<blaze_lir::Value, Alloc<'static>> = Vec::with_capacity_in(16, alloc);
+                let mut pool_b: Vec<blaze_lir::Value> = Vec::with_capacity(16);
                 pool_b.push(arm_b_in);
                 pool_b.push(acc);
                 pool_b.push(rem);
@@ -15945,7 +15945,7 @@ mod tests {
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         let join = b.create_block(BlockKind::Normal);
-        let mut case_blks: Vec<blaze_lir::Block, Alloc<'static>> = Vec::with_capacity_in(10, alloc);
+        let mut case_blks: Vec<blaze_lir::Block> = Vec::with_capacity(10);
         for _ in 0..10 {
             case_blks.push(b.create_block(BlockKind::Normal));
         }
@@ -17232,7 +17232,7 @@ mod tests {
         cb.set_signature(callee_sig);
         let c_entry = cb.create_block(BlockKind::Normal);
         cb.begin(c_entry);
-        let mut pvals: Vec<blaze_lir::Value, Alloc<'static>> = Vec::with_capacity_in(12, alloc);
+        let mut pvals: Vec<blaze_lir::Value> = Vec::with_capacity(12);
         for _ in 0..12 {
             pvals.push(cb.param(Ty::I64));
         }
@@ -17390,7 +17390,7 @@ mod tests {
         {
             let callee_off = (caller_emitted.code.len() + 15) & !15;
             let total_len = callee_off + callee_emitted.code.len();
-            let mut combined: Vec<u8, Alloc<'static>> = Vec::with_capacity_in(total_len, alloc);
+            let mut combined: Vec<u8> = Vec::with_capacity(total_len);
             for &byte in caller_emitted.code.iter() {
                 combined.push(byte);
             }
@@ -17958,7 +17958,7 @@ mod tests {
         {
             let callee_off = (caller_emitted.code.len() + 15) & !15;
             let total_len = callee_off + callee_emitted.code.len();
-            let mut combined: Vec<u8, Alloc<'static>> = Vec::with_capacity_in(total_len, alloc);
+            let mut combined: Vec<u8> = Vec::with_capacity(total_len);
             for &byte in caller_emitted.code.iter() {
                 combined.push(byte);
             }
@@ -17985,7 +17985,7 @@ mod tests {
                 (0x1234_5678_9abc_def0, 0x0fed_cba9_8765_4321),
                 (u64::MAX, 3),
             ] {
-                let mut eval_args: Vec<Val, Alloc<'static>> = Vec::with_capacity_in(2, alloc);
+                let mut eval_args: Vec<Val> = Vec::with_capacity(2);
                 eval_args.push(Val::Int(u128::from(av)));
                 eval_args.push(Val::Int(u128::from(bval)));
                 let Outcome::Returned(rets) =
@@ -19375,7 +19375,7 @@ mod tests {
             let src = b.param(Ty::PTR);
             let dst = b.param(Ty::PTR);
             let fn_ptr = b.param(Ty::PTR);
-            let mut vecs: Vec<blaze_lir::Value, Alloc<'static>> = Vec::with_capacity_in(4, alloc);
+            let mut vecs: Vec<blaze_lir::Value> = Vec::with_capacity(4);
             for i in 0..4 {
                 vecs.push(b.load(v4, Flags::NONE, src, i * 16, MemAttrs::aligned(4)));
             }
@@ -19712,7 +19712,7 @@ mod tests {
             // - `callee_clobbers_all`: clobbers ALL caller-saved GPRs x1..x15 with poison and
             //   returns `x0 + 100`.
             // - `callee_leaf_clean`: returns `x0 + 7` touching ONLY `x0`.
-            let mut clob_words: Vec<u32, Alloc<'static>> = Vec::new_in(alloc);
+            let mut clob_words: Vec<u32> = Vec::new();
             for r in 1u32..=15u32 {
                 clob_words.push(crate::enc::movz(r, 0xdead, 0));
             }
@@ -19727,7 +19727,7 @@ mod tests {
             let clob_off = (caller_emitted.code.len() + 15) & !15;
             let clean_off = (clob_off + clob_words.len() * 4 + 15) & !15;
             let total_len = clean_off + clean_words.len() * 4;
-            let mut combined: Vec<u8, Alloc<'static>> = Vec::with_capacity_in(total_len, alloc);
+            let mut combined: Vec<u8> = Vec::with_capacity(total_len);
             for &byte in caller_emitted.code.iter() {
                 combined.push(byte);
             }
@@ -20161,7 +20161,7 @@ mod tests {
                     let encoded = must_ok_msg(crate::opt::mfunc::mencode(&f, alloc), "the forms encode");
                     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                     {
-                        let mut code: Vec<u8, Alloc<'static>> = Vec::with_capacity_in(encoded.words.len() * 4, alloc);
+                        let mut code: Vec<u8> = Vec::with_capacity(encoded.words.len() * 4);
                         for w in encoded.words.iter() {
                             code.extend_from_slice(&w.to_le_bytes());
                         }
@@ -20193,7 +20193,7 @@ mod tests {
         let y = b.param(Ty::I64);
         let big = b.slot_addr(s_big);
         b.store(Flags::NONE, y, big, 0, MemAttrs::aligned(3));
-        let mut live: Vec<blaze_lir::Value, Alloc<'static>> = Vec::with_capacity_in(40, alloc);
+        let mut live: Vec<blaze_lir::Value> = Vec::with_capacity(40);
         for i in 0..40u32 {
             let k = b.iconst(Ty::I64, u128::from(2 * i + 3));
             let xk = b.binary(Op::Mul, Flags::NONE, x, k);
@@ -20394,7 +20394,7 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "crc32c LIR finish");
             let verified = must_ok_msg(verify(func.view()), "crc32c LIR verify");
             let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit ARM64 HW crc32cx/cw/ch/cb");
-            let mut words = Vec::with_capacity_in(emitted.code.len() / 4, alloc);
+            let mut words = Vec::with_capacity(emitted.code.len() / 4);
             for chunk in emitted.code.chunks_exact(4) {
                 words.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
             }
@@ -20683,9 +20683,9 @@ mod tests {
     #[test]
     fn misel_lowers_sme2_widening_bf16_f16_and_multivec_epilogue_stubs() {
         let alloc = test_alloc();
-        let collect_words = |code: &[u8]| -> Vec<u32, Alloc<'static>> {
+        let collect_words = |code: &[u8]| -> Vec<u32> {
             assert_eq!(code.len() % 4, 0);
-            let mut words = Vec::with_capacity_in(code.len() / 4, alloc);
+            let mut words = Vec::with_capacity(code.len() / 4);
             for ch in code.chunks_exact(4) {
                 words.push(u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
             }
@@ -20929,7 +20929,7 @@ mod tests {
 
         // Must pass `blaze_tier::record::seal` + `encode` + `read` with zero FormErrors!
         let sealed = must_ok_msg(blaze_tier::record::seal(emitted), "OSR emitted record must seal cleanly");
-        let mut bytes = Vec::new_in(alloc);
+        let mut bytes = Vec::new();
         blaze_tier::record::encode(&sealed, &mut bytes);
         let view = must_ok_msg(blaze_tier::record::read(&bytes), "encoded OSR record must read cleanly");
         assert_eq!(view.polls(), 1);
@@ -20961,7 +20961,7 @@ mod tests {
         b.ret(&[]);
         let func = must_ok_msg(b.finish_checked(), "OSR cell overflow fixture");
         let view = func.view();
-        let mut defs = Vec::new_in(alloc);
+        let mut defs = Vec::new();
         for block in [entry, first, second, exit] {
             for _ in view.block(block) {
                 defs.push(block.0);
@@ -20987,8 +20987,8 @@ mod tests {
 
     // Deliberately slow forward oracle. Cut a definition out of the graph to
     // distinguish enclosing definitions from unrelated earlier siblings.
-    fn osr_flood(view: blaze_lir::View<'_>, header: u32, stop: Option<u32>) -> Vec<u32, Alloc<'static>> {
-        let mut queue = Vec::new_in(test_alloc());
+    fn osr_flood(view: blaze_lir::View<'_>, header: u32, stop: Option<u32>) -> Vec<u32> {
+        let mut queue = Vec::new();
         queue.push(header);
         let mut head = 0;
         while let Some(&block) = queue.as_slice().get(head) {
@@ -21009,10 +21009,10 @@ mod tests {
         use super::{OSR_MAX_LIVE, to_idx, u32_of};
 
         let alloc = test_alloc();
-        let mut order = Vec::new_in(alloc);
-        let mut positions = Vec::new_in(alloc);
-        let mut defs = Vec::new_in(alloc);
-        let mut headers = Vec::new_in(alloc);
+        let mut order = Vec::new();
+        let mut positions = Vec::new();
+        let mut defs = Vec::new();
+        let mut headers = Vec::new();
         for b in 0..view.blocks() {
             let src = must_some(u32_of(b));
             order.push(b);
@@ -21040,7 +21040,7 @@ mod tests {
             if region.as_slice().contains(&0) {
                 continue;
             }
-            let mut keys = Vec::new_in(alloc);
+            let mut keys = Vec::new();
             let n = must_some(u32_of(view.len()));
             for &b in region.as_slice() {
                 for inst in view.block(Block(b)) {
@@ -21135,7 +21135,7 @@ mod tests {
                 b.jump((header, &[]));
                 b.begin(header);
             }
-            let mut terms = Vec::new_in(alloc);
+            let mut terms = Vec::new();
             for i in 0..=super::OSR_MAX_LIVE {
                 let constant = b.iconst(Ty::I64, u128::from(must_some(super::u32_of(i))));
                 // The constant dies locally. Only the sum crosses into the body.
@@ -21342,7 +21342,7 @@ mod tests {
         assert!(!emitted.loops.is_empty(), "must emit OSR loop headers");
         assert!(!emitted.polls.is_empty(), "must emit OSR back-edge polls");
         let sealed = must_ok_msg(blaze_tier::record::seal(emitted), "OSR regression record must seal");
-        let mut bytes = Vec::new_in(alloc);
+        let mut bytes = Vec::new();
         blaze_tier::record::encode(&sealed, &mut bytes);
         let view = must_ok_msg(blaze_tier::record::read(&bytes), "encoded OSR regression record must read");
         assert!(view.polls() >= 2);

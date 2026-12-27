@@ -136,8 +136,7 @@ enum Visit {
 
 impl Report {
     fn walk(&self) -> impl Iterator<Item = (Visit, &Report, usize)> + '_ {
-        use blaze_own::cap;
-        let mut parents = cap::Vec::new();
+        let mut parents = Vec::new();
         let mut current = Some((self, self.causes.iter()));
         let rest = core::iter::from_fn(move || {
             let (report, mut causes) = current.take()?;
@@ -440,9 +439,8 @@ impl Text {
 
 /// `n` in decimal at the end of `out`.
 fn push_number(out: &mut String, n: u64) {
-    use blaze_text::Writes;
-    let mut digits = blaze_own::FixedString::<20>::new();
-    out.push_str(digits.int(n).as_str());
+    use core::fmt::Write;
+    write!(out, "{n}").unwrap();
 }
 
 /// One typed part of a [`Text`].

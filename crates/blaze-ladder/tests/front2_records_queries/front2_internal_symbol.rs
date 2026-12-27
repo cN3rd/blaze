@@ -210,7 +210,7 @@ fn unwind_binds_panic_unwind_abort_binds_panic_abort() {
         assert_eq!(bound_crate(names, Panic::Abort).as_deref(), Ok("panic_abort"), "abort binds panic_abort");
 
         let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-        let mut left_out = Vec::new_in(Global);
+        let mut left_out = Vec::new();
         let mut program = Front2Program::survey(names, &frame, files, &mut left_out, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
         let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
         assert!(left.is_empty(), "front2 tables every fn the walk reaches; left out: {left:?}");
@@ -231,7 +231,7 @@ fn unwind_binds_panic_unwind_abort_binds_panic_abort() {
         let defined: Vec<Option<&str>> = rows.iter().filter(|(path, body, ..)| *body && path.ends_with(START_PANIC)).map(|(.., krate)| krate.as_deref()).collect();
         assert_eq!(defined.len(), 1, "one runtime entry tabled with its body: {rows:?}");
         assert_eq!(defined[0], Some("panic_unwind"), "panic_unwind's `__rust_start_panic` tabled with its body, not panic_abort's: {rows:?}");
-        let mut refused = Vec::new_in(Global);
+        let mut refused = Vec::new();
         let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
         let refusals: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
         assert!(refusals.is_empty(), "every body builds, the call bound to a known instance: {refusals:?}");
@@ -254,7 +254,7 @@ fn a_graph_without_the_runtime_is_refused_by_name() {
         assert_eq!(bound_crate(names, Panic::Unwind), Err(InternalRefused::NoPanicRuntime { strategy: Panic::Unwind }));
         assert_eq!(bound_crate(names, Panic::Abort), Err(InternalRefused::NoPanicRuntime { strategy: Panic::Abort }));
         let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-        let mut left_out = Vec::new_in(Global);
+        let mut left_out = Vec::new();
         let made = Front2Program::survey(names, &frame, files, &mut left_out, blaze_own::Alloc::global());
         let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
         let refusal = match made {

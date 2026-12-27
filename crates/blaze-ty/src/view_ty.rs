@@ -292,8 +292,8 @@ impl<'a> ViewSpec<'a> {
         self.assert_canonical();
         other.assert_canonical();
         match (self, other) {
-            (ViewSpec::Empty, x) => x.clone_in(alloc),
-            (x, ViewSpec::Empty) => x.clone_in(alloc),
+            (ViewSpec::Empty, x) => x.clone(),
+            (x, ViewSpec::Empty) => x.clone(),
             (ViewSpec::Whole(a), ViewSpec::Whole(b)) => ViewSpec::Whole(a.join(*b)),
             (ViewSpec::Whole(FieldPerm::Unique), _) | (_, ViewSpec::Whole(FieldPerm::Unique)) => {
                 ViewSpec::Whole(FieldPerm::Unique)
@@ -659,7 +659,7 @@ pub fn infer_and_check_methods<'a>(
             base = base.union(&ViewSpec::Whole(wp), alloc);
         }
         {
-            current.push(base.clone_in(alloc));
+            current.push(base.clone());
             body_base.push(base);
         }
     }
@@ -670,7 +670,7 @@ pub fn infer_and_check_methods<'a>(
     while changed {
         changed = false;
         for i in 0..n {
-            let mut next = body_base[i].clone_in(alloc);
+            let mut next = body_base[i].clone();
             for &callee in methods[i].self_callees {
                 // An annotated private method also exposes its declared view to callers.
                 let callee_view = match &methods[callee].declared {
@@ -715,9 +715,9 @@ pub fn infer_and_check_methods<'a>(
                 };
                 return Err((i, mapped));
             }
-            effective.push(declared.clone_in(alloc));
+            effective.push(declared.clone());
         } else {
-            effective.push(current[i].clone_in(alloc));
+            effective.push(current[i].clone());
         }
     }
 

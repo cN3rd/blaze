@@ -1197,11 +1197,11 @@ pub(crate) fn collect<'a>(
 
         // Index each edge once per applicable table. An explicit alias claims the
         // edge before the unrenamed dependency in the same package and table.
-        let mut renamed = std::collections::BTreeSet::new_in(frame);
+        let mut renamed = std::collections::BTreeSet::new();
         for dep in member.deps.iter().filter(|dep| dep.renamed) {
             renamed.insert((table_tag(dep.kind), dep.package, dep.key_ident));
         }
-        let mut edges = std::collections::BTreeMap::new_in(frame);
+        let mut edges = std::collections::BTreeMap::new();
         for &(r, unit_kind) in member_units.iter() {
             let tables: &[layout::DepKind] = match unit_kind {
                 MemberUnitKind::Normal => &[layout::DepKind::Normal],
@@ -1895,7 +1895,7 @@ mod tests {
         let mut body_rec_keys = std::vec::Vec::new();
         for (k, bytes) in [(k_32, &bsd_32), (k_16, &bsd_16)] {
             store.put(k, bytes.as_slice())?;
-            let mut brf2 = Vec::new_in(heap.alloc());
+            let mut brf2 = Vec::new();
             crate::engine_body_facts::write_with_body_ir(
                 crate::engine_body_facts::Class::Clean,
                 &[],

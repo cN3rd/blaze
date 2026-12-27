@@ -128,7 +128,7 @@ pub fn batch_len(symbols: usize) -> Result<usize, Error> {
 }
 
 /// Append an LE frame directly to the caller's buffer.
-pub fn encode_batch(symbols: &[CodedSymbol], out: &mut Vec<u8, Alloc<'_>>) -> Result<(), Error> {
+pub fn encode_batch(symbols: &[CodedSymbol], out: &mut Vec<u8>) -> Result<(), Error> {
     let len = batch_len(symbols.len())?;
     let count = symbols.len().narrow::<u32>().map_err(Error::Narrow)?;
     out.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
@@ -317,8 +317,8 @@ pub struct Metrics {
 
 #[derive(Debug)]
 pub struct Difference<'a> {
-    pub local_only: Vec<Digest, Alloc<'a>>,
-    pub remote_only: Vec<Digest, Alloc<'a>>,
+    pub local_only: Vec<Digest>,
+    pub remote_only: Vec<Digest>,
     pub metrics: Metrics,
 }
 
@@ -329,7 +329,7 @@ pub struct Decoder<'a> {
     remote: Schedule<'a>,
     cells: cap::Vec<CodedSymbol>,
     work: cap::Vec<usize>,
-    peeled: BTreeSet<Digest, Alloc<'a>>,
+    peeled: BTreeSet<Digest>,
     nonzero: usize,
     error: Option<Error>,
 }
@@ -348,7 +348,7 @@ impl<'a> Decoder<'a> {
             remote: Schedule::new(0, alloc)?,
             cells: cap::Vec::new(),
             work: cap::Vec::new(),
-            peeled: BTreeSet::new_in(alloc),
+            peeled: BTreeSet::new(),
             nonzero: 0,
             error: None,
         })
@@ -451,8 +451,8 @@ impl<'a> Decoder<'a> {
     }
 }
 
-fn sorted_digests<'a>(schedule: &Schedule<'a>) -> Result<Vec<Digest, Alloc<'a>>, Error> {
-    let mut out = Vec::try_with_capacity_in(schedule.items.len(), schedule.alloc).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+fn sorted_digests<'a>(schedule: &Schedule<'a>) -> Result<Vec<Digest>, Error> {
+    let mut out = Vec::try_with_capacity(schedule.items.len()).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
     for symbol in schedule.items.iter() {
         out.push(symbol.key_sum);
     }

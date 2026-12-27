@@ -1,12 +1,9 @@
-use blaze_own::cap::VecInCompat;
-use blaze_own::testing::TestHeap;
-use blaze_own::String;
-use alloc::vec::Vec;
+use alloc::{vec::Vec, string::String};
 
 use crate::{Batch, Column, ColumnError, Field, Scalar, Texts, Type, Values};
 
-fn texts(values: &[&str]) -> Texts<TestHeap> {
-    let mut out = Texts::new_in(TestHeap);
+fn texts(values: &[&str]) -> Texts {
+    let mut out = Texts::new();
     for value in values {
         out.push(value);
     }
@@ -23,77 +20,74 @@ fn texts_are_offsets_into_one_string() {
 
 #[test]
 fn offsets_inside_a_character_are_refused() {
-    let offsets = Vec::from_slice_in(&[0, 1, 2], TestHeap);
-    let err = Texts::from_parts(offsets, String::from_str_in("é", TestHeap)).unwrap_err();
+    let offsets = [0, 1, 2].to_vec();
+    let err = Texts::from_parts(offsets, String::from("é")).unwrap_err();
     assert!(matches!(err, ColumnError::Offsets { .. }), "{err:?}");
 }
 
 #[test]
 fn a_column_with_no_null_keeps_no_validity() {
     for ty in [Type::One(Scalar::U32), Type::List(Scalar::U32)] {
-        assert_eq!(Column::nulls(ty, 0, TestHeap).unwrap().validity(), None);
+        assert_eq!(Column::nulls(ty, 0).unwrap().validity(), None);
     }
-    let column = Column::options([Some(1u32), Some(2)], TestHeap);
+    let column = Column::options([Some(1u32), Some(2)]);
     assert_eq!(column.validity(), None);
-    let column = Column::options([Some(1u32), None], TestHeap);
+    let column = Column::options([Some(1u32), None]);
     assert_eq!(column.validity(), Some(&[true, false][..]));
     assert_eq!((column.int(0), column.int(1), column.null_count()), (Some(1), None, 1));
 }
 
 #[test]
 fn column_lengths_fail_before_allocating_unaddressable_buffers() {
-    use blaze_own::AllocFailure;
-
-    assert!(matches!(Column::repeat(1u64, usize::MAX, TestHeap), Err(AllocFailure::CapacityOverflow { .. })));
-    for ty in [Type::One(Scalar::Text), Type::List(Scalar::Text), Type::One(Scalar::U64)] {
-        assert!(matches!(Column::nulls(ty, usize::MAX, TestHeap), Err(AllocFailure::CapacityOverflow { .. })));
-        let column = Column::nulls(ty, 2, TestHeap).unwrap();
+    for ty in [Type::One(Scalar::Text), Type::List(Scalar::Text)] {
+        assert!(matches!(Column::nulls(ty, usize::MAX), Err(ColumnError::Offsets { .. })));
+        let column = Column::nulls(ty, 2).unwrap();
         assert_eq!((column.ty(), column.len(), column.null_count()), (ty, 2, 2));
     }
-    let repeated = Column::repeat(7u64, 2, TestHeap).unwrap();
+    let repeated = Column::repeat(7u64, 2);
     assert_eq!(repeated.int(1), Some(7));
 }
 
 #[test]
 fn text_iterators_keep_empty_and_null_rows_distinct() {
-    let plain = Column::texts_of(["é", ""], TestHeap).unwrap();
+    let plain = Column::texts_of(["é", ""]).unwrap();
     assert_eq!((plain.text(0), plain.text(1)), (Some("é"), Some("")));
-    let optional = Column::opt_texts_of([Some(""), None], TestHeap).unwrap();
+    let optional = Column::opt_texts_of([Some(""), None]).unwrap();
     assert_eq!((optional.text(0), optional.text(1)), (Some(""), None));
 }
 
 #[test]
 fn a_dictionary_key_past_its_values_is_refused() {
-    let err = Column::dict([Some(0), Some(2)], texts(&["a", "b"]), TestHeap).unwrap_err();
+    let err = Column::dict([Some(0), Some(2)], texts(&["a", "b"])).unwrap_err();
     assert_eq!(err, ColumnError::DictKey { row: 1, key: 2, values: 2 });
     // A null row's key is not read.
-    let column = Column::dict([Some(1), None], texts(&["a", "b"]), TestHeap).unwrap();
+    let column = Column::dict([Some(1), None], texts(&["a", "b"])).unwrap();
     assert_eq!((column.text(0), column.text(1)), (Some("b"), None));
 }
 
 #[test]
 fn lists_are_offsets_into_their_elements() {
     let column = Column::list(
-        Vec::from_slice_in(&[0, 2, 2, 3], TestHeap),
-        Some(Vec::from_slice_in(&[true, false, true], TestHeap)),
-        Values::U64(Vec::from_slice_in(&[1, 2, 3], TestHeap)),
+        [0, 2, 2, 3].to_vec(),
+        Some([true, false, true].to_vec()),
+        Values::U64([1, 2, 3].to_vec()),
     )
     .unwrap();
     assert_eq!(column.ty(), Type::List(Scalar::U64));
     let lists = column.lists().unwrap();
     assert_eq!((lists.slice::<u64>(0), lists.slice::<u64>(1), lists.slice::<u64>(2)), (Some(&[1, 2][..]), None, Some(&[3][..])));
-    let bad = Column::list(Vec::from_slice_in(&[0, 2, 1], TestHeap), None, Values::U64(Vec::from_slice_in(&[1, 2], TestHeap)));
+    let bad = Column::list([0, 2, 1].to_vec(), None, Values::U64([1, 2].to_vec()));
     assert!(matches!(bad, Err(ColumnError::Offsets { .. })));
 }
 
 #[test]
 fn a_batch_checks_its_columns_against_its_fields() {
     let fields = || {
-        Vec::from_iter_in([Field::new("a", Type::One(Scalar::U32), false), Field::new("b", Type::One(Scalar::Text), true)], TestHeap)
+        Vec::from_iter([Field::new("a", Type::One(Scalar::U32), false), Field::new("b", Type::One(Scalar::Text), true)])
     };
     let ok = Batch::try_new(
         fields(),
-        Vec::from_iter_in([Column::values([1u32, 2], TestHeap), Column::opt_texts(&[Some("x"), None], TestHeap)], TestHeap),
+        Vec::from_iter([Column::values([1u32, 2]), Column::opt_texts(&[Some("x"), None])]),
     )
     .unwrap();
     assert_eq!((ok.num_rows(), ok.index_of("b")), (2, Some(1)));
@@ -101,17 +95,17 @@ fn a_batch_checks_its_columns_against_its_fields() {
     assert!(ok.field(2).is_none());
     let rows = Batch::try_new(
         fields(),
-        Vec::from_iter_in([Column::values([1u32], TestHeap), Column::opt_texts(&[Some("x"), None], TestHeap)], TestHeap),
+        Vec::from_iter([Column::values([1u32]), Column::opt_texts(&[Some("x"), None])]),
     );
     assert!(matches!(rows, Err(ColumnError::Rows { .. })), "{rows:?}");
     let null = Batch::try_new(
         fields(),
-        Vec::from_iter_in([Column::options([Some(1u32), None], TestHeap), Column::texts(&["x", "y"], TestHeap)], TestHeap),
+        Vec::from_iter([Column::options([Some(1u32), None]), Column::texts(&["x", "y"])]),
     );
     assert!(matches!(null, Err(ColumnError::Null { at: 0, row: 1 })), "{null:?}");
     let ty = Batch::try_new(
         fields(),
-        Vec::from_iter_in([Column::values([1u64, 2], TestHeap), Column::texts(&["x", "y"], TestHeap)], TestHeap),
+        Vec::from_iter([Column::values([1u64, 2]), Column::texts(&["x", "y"])]),
     );
     assert!(matches!(ty, Err(ColumnError::Type { at: 0, .. })), "{ty:?}");
 }
@@ -119,36 +113,33 @@ fn a_batch_checks_its_columns_against_its_fields() {
 #[test]
 fn point_reads_preserve_nulls_empty_strings_and_dictionary_order() {
     let numbers = [Some(u64::MAX), None, Some(0)];
-    let column = Column::options(numbers, TestHeap);
+    let column = Column::options(numbers);
     let prim = column.u64s().unwrap();
     for (i, expected) in numbers.into_iter().enumerate() {
         assert_eq!(prim.get(i), expected);
     }
 
     let expected = [Some("é"), None, Some(""), Some("é")];
-    let plain = Column::opt_texts(&expected, TestHeap);
-    let keyed = Column::dict([Some(1), None, Some(0), Some(1)], texts(&["", "é"]), TestHeap).unwrap();
+    let plain = Column::opt_texts(&expected);
+    let keyed = Column::dict([Some(1), None, Some(0), Some(1)], texts(&["", "é"])).unwrap();
     for view in [plain.strs().unwrap(), keyed.strs().unwrap()] {
         for (i, value) in expected.iter().copied().enumerate() {
             assert_eq!(view.get(i), value);
         }
     }
     // Every key is a placeholder. Even key zero would be out of bounds.
-    let nulls = Column::nulls(Type::One(Scalar::Dict), 1, TestHeap).unwrap();
+    let nulls = Column::nulls(Type::One(Scalar::Dict), 1).unwrap();
     assert_eq!(nulls.strs().unwrap().get(0), None);
     assert_eq!(nulls.buffer().strs().unwrap().get(0), None);
     let raw = Values::Dict {
-        keys: Vec::from_slice_in(&[u32::MAX, 0], TestHeap),
+        keys: [u32::MAX, 0].to_vec(),
         values: texts(&["x"]),
     };
     assert!(raw.strs().unwrap().iter().eq([None, Some("x")]));
 }
 
 mod offsets {
-    use blaze_own::cap::VecCompat;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
-use blaze_own::cap;
+    use alloc::vec::Vec;
 
     use crate::elias_fano::{decode, encode_u32_to, encode_u64_to};
     use crate::{EliasFanoError, EliasFanoView};
@@ -161,8 +152,7 @@ use blaze_own::cap;
         assert_eq!(view.checked_get(values.len()), None);
         assert_eq!(view.checked_get(usize::MAX), None);
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut decoded = cap::Vec::new();
+        let mut decoded = Vec::new();
         let count = { decode(bytes, &mut decoded) }.unwrap();
         assert_eq!(count, values.len());
         assert_eq!(decoded.as_slice(), values);
@@ -188,11 +178,10 @@ use blaze_own::cap;
     }
 
     fn round_trip(values: &[u64]) {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = cap::Vec::new();
+        let mut out = Vec::new();
         // An unaligned section in a larger record, including the empty case.
         out.push(0xa5);
-        let written = { encode_u64_to(values, &mut out, alloc) }.unwrap();
+        let written = { encode_u64_to(values, &mut out) }.unwrap();
         assert_eq!(out[0], 0xa5);
         assert_eq!(out.len(), written + 1);
         check(&out[1..], values);
@@ -241,12 +230,11 @@ use blaze_own::cap;
 
     #[test]
     fn u32_offsets_have_exact_wire_sizes_and_round_trip_as_u64() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = cap::Vec::new();
-        ({ encode_u32_to(&[0, u32::MAX, u32::MAX], &mut out, alloc) }).unwrap();
+        let mut out = Vec::new();
+        ({ encode_u32_to(&[0, u32::MAX, u32::MAX], &mut out) }).unwrap();
         check(&out, &[0, u64::from(u32::MAX), u64::from(u32::MAX)]);
-        let mut values = cap::Vec::new();
-        let mut widened = cap::Vec::new();
+        let mut values = Vec::new();
+        let mut widened = Vec::new();
         // The inclusive maximum is (n - 1) * stride, just below n * stride.
         for (stride, width, size) in [(4u32, 1, 54_724), (8, 2, 67_220), (16, 3, 79_724)] {
             out.clear();
@@ -254,7 +242,7 @@ use blaze_own::cap;
             widened.clear();
             values.extend((0u32..100_000).map(|i| i * stride));
             widened.extend(values.iter().copied().map(u64::from));
-            let written = { encode_u32_to(&values, &mut out, alloc) }.unwrap();
+            let written = { encode_u32_to(&values, &mut out) }.unwrap();
             assert_eq!(written, size);
             assert_eq!(out.len(), size);
             assert_eq!(EliasFanoView::from_bytes(&out).unwrap().low_bits(), width);
@@ -273,18 +261,17 @@ use blaze_own::cap;
             pos += lengths[i % lengths.len()];
         }
         out.clear();
-        let size = { encode_u32_to(&values, &mut out, alloc) }.unwrap();
+        let size = { encode_u32_to(&values, &mut out) }.unwrap();
         assert!(size * 7 <= core::mem::size_of_val(values.as_slice()) * 2);
         check(&out, &widened);
     }
 
     #[test]
     fn descending_offsets_are_refused_before_appending() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = cap::Vec::new();
-        let result = { encode_u32_to(&[1, 1, 0], &mut out, alloc) };
+        let mut out = Vec::new();
+        let result = { encode_u32_to(&[1, 1, 0], &mut out) };
         assert!(matches!(result, Err(EliasFanoError::NotMonotone { index: 2, .. })));
-        let result = { encode_u64_to(&[u64::MAX, 0], &mut out, alloc) };
+        let result = { encode_u64_to(&[u64::MAX, 0], &mut out) };
         assert!(matches!(result, Err(EliasFanoError::NotMonotone { index: 1, .. })));
         assert!(out.is_empty());
     }

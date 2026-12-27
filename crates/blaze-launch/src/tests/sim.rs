@@ -28,7 +28,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
-use blaze_own::Alloc;
 use blaze_sim::Tape;
 
 use crate::launch::LaunchPlant as Plant;
@@ -85,11 +84,6 @@ fn refused(call: &'static str) -> impl FnOnce(Error) -> Found {
     move |why| Found { kind: Kind::Refused { call, why }, what: String::new() }
 }
 
-/// The run's allocator: the tests' root heap (D170 C1).
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
-
 const SLOTS: u32 = 6;
 const MOST_THREADS: usize = 4;
 const DEEPEST: usize = 6;
@@ -102,8 +96,8 @@ const CONFIG: Config =
 fn gate_overflow_refuses_the_entire_edit() {
     let binds = [super::bind(0, 16), super::bind(1, 16)];
     for gate_entry in [u64::MAX, u64::MAX / 2] {
-        let mut launch = Launch::new(Config { gate_entry, ..CONFIG }, alloc()).expect("valid config");
-        let mut out = Vec::new_in(alloc());
+        let mut launch = Launch::new(Config { gate_entry, ..CONFIG }).expect("valid config");
+        let mut out = Vec::new();
         launch.declare(CONFIG.slots, &mut out).expect("declared");
         out.clear();
         let before = super::seen(&launch);
@@ -119,10 +113,10 @@ fn gate_overflow_refuses_the_entire_edit() {
 #[test]
 fn page_counts_and_alignment_must_fit() {
     for (limit, page) in [(u64::MAX, 1), (1u64 << 32, 1u64 << 32)] {
-        assert!(matches!(crate::area::Area::new(limit, page, alloc()), Err(Error::Config { .. })));
+        assert!(matches!(crate::area::Area::new(limit, page), Err(Error::Config { .. })));
     }
     let config = Config { gate_align: CONFIG.page * 2, ..CONFIG };
-    assert!(matches!(Launch::new(config, alloc()), Err(Error::Config { .. })));
+    assert!(matches!(Launch::new(config), Err(Error::Config { .. })));
     let (mut launch, mut out) = super::core();
     let binds = [Bind { align: CONFIG.page * 2, ..super::bind(0, 16) }];
     assert!(matches!(launch.stage(&super::edit(1, &binds, false), &mut out), Err(Error::Code { .. })));
@@ -234,8 +228,8 @@ struct StagedEdit {
 }
 
 struct Sim {
-    launch: Launch<Alloc<'static>, Plant>,
-    out: Vec<Write, Alloc<'static>>,
+    launch: Launch,
+    out: Vec<Write>,
     // The process's memory, as the driver wrote it.
     words: Vec<Target>,
     epoch: u64,
@@ -265,11 +259,10 @@ struct Sim {
 
 impl Sim {
     fn new(plant: Plant) -> Result<Sim, Found> {
-        let alloc = alloc();
-        let launch = Launch::planted(CONFIG, alloc, plant).map_err(refused("new"))?;
+        let launch = Launch::planted(CONFIG, plant).map_err(refused("new"))?;
         let mut sim = Sim {
             launch,
-            out: Vec::new_in(alloc),
+            out: Vec::new(),
             words: Vec::new(),
             epoch: 0,
             flags: BTreeMap::new(),
@@ -303,8 +296,7 @@ impl Sim {
 
     /// Moves what the core just handed out onto the control thread's queue.
     fn queue(&mut self) {
-        // Not `drain`: std's `Vec::drain` needs `AllocatorNightly`, which `Alloc` lacks; the
-        // core's `Out` is std's `Vec`, and `Write` is `Copy`.
+        // The core's `Out` is a `Vec`, and `Write` is `Copy`.
         self.pending.extend(self.out.iter().copied());
         self.out.clear();
     }

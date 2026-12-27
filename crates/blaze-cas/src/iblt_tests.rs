@@ -43,7 +43,7 @@ fn exchange(
     let mut sent = 0;
     { 
         let mut symbols = cap::Vec::new();
-        let mut bytes = Vec::new_in(test_alloc());
+        let mut bytes = Vec::new();
         while !receiver.is_complete() {
             let n = chunk();
             assert!(sent < (delta + 1) * 10);
@@ -209,7 +209,7 @@ fn iblt_wire_exact_layout_and_sizing() {
         key_sum: [0x5c; 32],
         hash_sum: 0x1234_5678_aabb_ccdd,
     };
-    let mut out = Vec::new_in(test_alloc());
+    let mut out = Vec::new();
     must_ok(encode_batch(&[symbol, CodedSymbol::default()], &mut out), "encode batch");
     assert_eq!(out.len(), must_ok(batch_len(2), "size batch"));
     assert_eq!(&out[..12], b"BRIB\x01\x00\x00\x00\x02\x00\x00\x00");
@@ -253,7 +253,7 @@ fn iblt_simulated_overlap_chunking_and_faults() {
             let mut sender = must_ok(Encoder::new(&remote, test_alloc()), "create encoder");
             let first = must_ok(sender.next_symbol(), "encode symbol");
             let second = must_ok(sender.next_symbol(), "encode symbol");
-            let mut bytes = Vec::new_in(test_alloc());
+            let mut bytes = Vec::new();
             must_ok(encode_batch(&[first, second], &mut bytes), "encode batch");
             let at = tape.int_in(0..=bytes.len() - 1, "damaged byte");
             if tape.coin("cut frame") {

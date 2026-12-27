@@ -26,7 +26,6 @@ use blaze_fetch::plan::Unit;
 use blaze_fetch::Failed;
 use blaze_id::ContentId;
 use blaze_own::Alloc;
-use blaze_own::String;
 use alloc::vec::Vec;
 use blaze_text::Writes as _;
 
@@ -45,7 +44,7 @@ pub fn source(unit: &Unit<'_, '_>) -> ContentId {
 
 /// The plan's units by key, made once a command ([`index`]), so each `Fetch` task finds its
 /// unit in `log n`.
-pub type Index<'a> = Vec<(ContentId, u32), Alloc<'a>>;
+pub type Index<'a> = Vec<(ContentId, u32)>;
 
 /// `units`' keys, sorted, each with its unit.
 ///
@@ -54,7 +53,7 @@ pub type Index<'a> = Vec<(ContentId, u32), Alloc<'a>>;
 pub fn index<'a>(units: &[Unit<'_, '_>], alloc: Alloc<'a>) -> Index<'a> {
     match try_index(units, alloc) {
         Ok(index) => index,
-        Err(IndexError::TooManyUnits(_) | IndexError::Alloc(_)) => Vec::new_in(alloc),
+        Err(IndexError::TooManyUnits(_) | IndexError::Alloc(_)) => Vec::new(),
     }
 }
 
@@ -69,7 +68,7 @@ pub fn try_index<'a>(units: &[Unit<'_, '_>], alloc: Alloc<'a>) -> Result<Index<'
     if u32::try_from(units.len().saturating_sub(1)).is_err() {
         return Err(IndexError::TooManyUnits(units.len()));
     }
-    let mut index = Vec::try_with_capacity_in(units.len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Alloc)?;
+    let mut index = Vec::try_with_capacity(units.len()).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Alloc)?;
     for (at, unit) in (0..=u32::MAX).zip(units.iter()) {
         index.push((unit.key(), at));
     }
@@ -95,7 +94,7 @@ pub enum Made<'a> {
     /// `down` is the bytes downloaded for it now (0 when it was present).
     Held { out: ContentId, down: u64 },
     /// No record: one finding, `message`, naming the unit and why.
-    Failed { message: String<Alloc<'a>>, lasting: bool },
+    Failed { message: String, lasting: bool },
 }
 
 /// The task's answer for `unit` once the machine gave it `outcome`; `None` while it is
@@ -106,7 +105,7 @@ pub fn made<'a>(unit: &Unit<'_, '_>, outcome: &Outcome, alloc: Alloc<'a>) -> Opt
         Outcome::Present => Some(Made::Held { out: source(unit), down: 0 }),
         Outcome::Fetched { down, .. } => Some(Made::Held { out: source(unit), down: *down }),
         Outcome::Failed(why) => {
-            let mut message = String::new_in(alloc);
+            let mut message = String::new();
             message.str("its sources were not fetched: ").show(&Failed { unit, why });
             Some(Made::Failed { message, lasting: lasting(unit, why) })
         }
@@ -129,7 +128,7 @@ pub fn cannot_fetch<'a>(unit: &Unit<'_, '_>, alloc: Alloc<'a>) -> Result<Made<'a
     let suffix = ": its sources are not in the store, and this build cannot fetch (built without `fetch`)";
     let mut count = blaze_text::Count::new();
     count.show(unit).str(suffix);
-    let mut message = String::try_with_capacity_in(count.bytes, alloc)?;
+    let mut message = String::try_with_capacity(count.bytes)?;
     message.show(unit);
     message.try_push_str(suffix)?;
     Ok(Made::Failed { message, lasting: false })
@@ -143,7 +142,6 @@ mod tests {
     use blaze_fetch::Oid;
     use blaze_manifest::lock::LockId;
     use blaze_own::AllocFailure;
-    use blaze_own::String;
     use blaze_text::Writes as _;
 
     use super::{Made, index, made, name, unit_of};
@@ -156,7 +154,7 @@ mod tests {
     fn a_fetch_name_is_its_units_and_its_reader_sees_the_key_however_it_came() {
         let alloc = blaze_own::testing::heap().alloc();
         let version = |text: &str| {
-            let mut out = String::new_in(alloc);
+            let mut out = String::new();
             out.str(text);
             out
         };

@@ -35,9 +35,9 @@ const BOUND_NS: u64 = 60_000_000_000;
 const STEPS: [LockStep; 2] = [LockStep::Backoff, LockStep::Fixed];
 
 fn cfg(nonce: u64, lock_step: LockStep, root: &Frame) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new_in(root);
+    let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new_in(root);
+    let mut reads = Vec::new();
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "a name"),
@@ -60,7 +60,7 @@ fn flip_file() -> FileName {
 
 /// Runs `store` until nothing of it is in flight, or `polls` polls; whether it settled.
 fn drive(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect>, polls: u32) -> bool {
-    let mut done = Vec::new_in(Global);
+    let mut done = Vec::new();
     for _ in 0..polls {
         sim.submit(effects);
         if sim.in_flight() == 0 {
@@ -79,7 +79,7 @@ fn drive(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect>, po
 /// lock.
 fn committing_under_a_held_lock<'f>(sim: &mut Sim, nonce: u64, lock_step: LockStep, root: &'f Frame) -> (Plain<&'f Frame>, Vec<Effect>) {
     let mut store = Plain::new(cfg(nonce, lock_step, root), root);
-    let mut effects = Vec::new_in(Global);
+    let mut effects = Vec::new();
     // A commit lays out against a whole store (core.rs `commit_records`): the eager open.
     store.open_whole(&mut effects);
     assert!(drive(sim, &mut store, &mut effects, 10_000), "the open settles");
@@ -136,7 +136,7 @@ fn a_commit_lands_within_one_step_of_the_locks_release() {
         let (mut store, mut effects) = committing_under_a_held_lock(&mut sim, 100 + seed, lock_step, &root);
         let held = Duration::from_millis(37);
         let release_at = sim.now() + held;
-        let mut done = Vec::new_in(Global);
+        let mut done = Vec::new();
         while sim.now() < release_at {
             sim.submit(&mut effects);
             sim.poll(&mut done, Deadline::after(sim.now(), Duration::from_secs(1)));
@@ -194,7 +194,7 @@ fn one_seed_waits_alike() {
     let run = |lock_step| {
         let mut sim = Sim::new(5, Faults::default());
         let (mut store, mut effects) = committing_under_a_held_lock(&mut sim, 42, lock_step, &root);
-        let mut done = Vec::new_in(Global);
+        let mut done = Vec::new();
         for _ in 0..200 {
             sim.submit(&mut effects);
             sim.poll(&mut done, Deadline::after(sim.now(), Duration::from_secs(1)));

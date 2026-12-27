@@ -853,7 +853,7 @@ pub struct Maps {
     /// Canonical source spellings of structural record fields lowered into this store
     /// (`Name -> text`), used by structural record type spread (`{ ..Base, extra: T }`) to sort
     /// merged fields alphabetically by source spelling rather than by `Name` hash.
-    pub(crate) record_field_names: Rows<Name, blaze_own::String<Alloc<'static>>>,
+    pub(crate) record_field_names: Rows<Name, String<Alloc<'static>>>,
     /// The tables' allocator ([`Store::new`]'s): what an asked anonymous constant's marks
     /// are copied into ([`Heads::mark_alloc`]).
     alloc: Alloc<'static>,
@@ -1085,7 +1085,7 @@ impl Heads for Maps {
     }
     fn note_record_field_name(&self, name: Name, text: &str) -> Result<(), RowsError> {
         if !self.record_field_names.contains_key(&name) {
-            let mut owned = blaze_own::String::with_capacity_in(text.len(), self.alloc);
+            let mut owned = String::with_capacity_in(text.len(), self.alloc);
             owned.push_str(text);
             self.record_field_names.insert_absent(name, owned)?;
         }
@@ -3863,7 +3863,7 @@ pub(crate) fn is_trait_container<'n, S: NamesSource<'n>>(
 pub struct Store<'n> {
     /// Only installed by a head freeze. Its checked bodies refer to this
     /// store's types and its inputs belong to that one recording owner.
-    pub(super) freeze_consts: Option<Box<super::consts::Consts<'n>, Alloc<'static>>>,
+    pub(super) freeze_consts: Option<Box<super::consts::Consts<'n>>>,
     pub(super) method_views: super::borrows::LocalMethodViews,
     pub tys: PortableTys<'static>,
     /// Retained across resets because clearing columns cannot change their storage kind.
@@ -4183,7 +4183,7 @@ struct FrameLowering<'n> {
 }
 
 fn cycle(stack: &[HeadFrame<'_>]) -> Vec<LibKey, Global> {
-    let mut out = Vec::with_capacity_in(stack.len(), Global);
+    let mut out = Vec::with_capacity(stack.len());
     out.extend(stack.iter().map(|f| f.want.key()));
     out
 }
@@ -5321,7 +5321,7 @@ impl<'n> Store<'n> {
             made.push((cond_key, text));
         }
         for &(cond_key, text) in made.iter() {
-            preds_table.insert(cond_key, Self::condition_preds(preds.scope.clone_in(alloc), &preds.clauses, cond_key))?;
+            preds_table.insert(cond_key, Self::condition_preds(preds.scope.clone(), &preds.clauses, cond_key))?;
             fns.insert(cond_key, FnHead {
                 own: total_generics,
                 params: <[_]>::to_vec(env.params),
@@ -7622,7 +7622,7 @@ impl<'n> Store<'n> {
         let me = intern(&mut self.tys, PNode::Param(0))?;
         // The trait's lifetimes by name (D148): what its clauses and its members' read.
         let scope = Scope::item(v, None, 0, alloc).map_err(Why::Regions)?;
-        let mut preds = Preds::new_in(scope.clone_in(alloc));
+        let mut preds = Preds::new_in(scope.clone());
         // What elaborating `T: Trait` adds: its implied clauses (`Preds::predicates_implying`:
         // the header's bounds with their associated item constraints, `where Self: ..`).
         let mut supertraits = Vec::new();
@@ -7664,7 +7664,7 @@ impl<'n> Store<'n> {
             self.maps.super_lifetimes.insert(key, super_lifetimes)?;
             return Ok(());
         }
-        self.container_scopes.insert(ck, scope.clone_in(alloc))?;
+        self.container_scopes.insert(ck, scope.clone())?;
         // Its members' container group, a fact of this header as the scope is: filed here too,
         // so a trait whose head was filed from a record with no lifetime part (`Head::Trait`'s
         // `life` `None` or refused: no `restore_container`) still numbers its members' regions
@@ -7878,7 +7878,7 @@ impl<'n> Store<'n> {
                         let marks = super::item_site::member_marks(names, key, m.written_by, m.text).map_err(MarksLost::why)?;
                         let owner = Self::head_owner_member(m.lib, m.detail, m.text);
                         let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: m.lib, owner_key: Some(checker_of(m.lib)), expanded: None, expanded_marks: None };
-                        let mut cp = Preds::new_in(scope.clone_in(alloc));
+                        let mut cp = Preds::new_in(scope.clone());
                         cp.inherit(&inherited);
                         let ra = self.tys.alloc();
                         let columns = trait_columns(&self.trait_inherits, &self.trait_inherit_refusals, ck);
@@ -8222,7 +8222,7 @@ impl<'n> Store<'n> {
             variants.push(tc::Variant { key: vk, name, ctor, is_cold, fields: List { start, len: head_offset(0, fields.len())? - start } });
         }
         let scope = Scope::item(v, None, 0, alloc).map_err(Why::Regions)?;
-        let mut preds = Preds::new_in(scope.clone_in(alloc));
+        let mut preds = Preds::new_in(scope.clone());
         b.predicates(&mut self.tys, &env, v, 0, None, self.sized, &mut preds)?;
         for &(cond_key, head_owner, prefix) in Self::file_where_consts(names, &mut self.tys, &self.locals, &mut self.anon_marks, &self.fns, &self.preds, ck, key, owner, b.marks, module, v, &env, &bounds, generics, keys, &mut preds)?.iter() {
             self.locals.file_head_anon(cond_key, head_owner, None, &[], prefix);
@@ -8305,7 +8305,7 @@ impl<'n> Store<'n> {
         // context, generic over the ADT's parameters with its clauses (it may name `N` or
         // `T`), evaluated at each use's ground arguments (the struct expression's type's).
         for &(dk, text, output) in default_heads.iter() {
-            let mut dp = Preds::new_in(scope.clone_in(alloc));
+            let mut dp = Preds::new_in(scope.clone());
             dp.inherit(&preds.clauses);
             self.preds.insert(dk, dp)?;
             self.fns.insert(dk, FnHead {
@@ -8797,7 +8797,7 @@ impl<'n> Store<'n> {
             }
         }
         let env = Env { self_assoc: &assoc, ..env };
-        let mut preds = Preds::new_in(scope.clone_in(alloc));
+        let mut preds = Preds::new_in(scope.clone());
         let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: key, owner_key: Some(ck), expanded: None, expanded_marks: None };
         b.predicates(&mut self.tys, &env, v, 0, None, self.sized, &mut preds)?;
         for &(cond_key, head_owner, prefix) in Self::file_where_consts(names, &mut self.tys, &self.locals, &mut self.anon_marks, &self.fns, &self.preds, ck, key, owner, b.marks, module, v, &env, &bounds, generics, keys, &mut preds)?.iter() {
@@ -9006,7 +9006,7 @@ impl<'n> Store<'n> {
         let owner = Self::head_owner_member(member_lib, member_detail, text);
         let cb = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: member_lib, owner_key: Some(checker_of(member_lib)), expanded: None, expanded_marks: None };
         // An associated constant has no generics of its own: the impl's lifetimes.
-        let mut cp = Preds::new_in(scope.clone_in(scope.alloc()));
+        let mut cp = Preds::new_in(scope.clone());
         cp.inherit(clauses);
         // Its type and regions from one walk ([`const_regions`]), in the members' group filed
         // with the impl's head; its inherited clauses' columns are the impl's filed regions'.
@@ -9083,7 +9083,7 @@ impl<'n> Store<'n> {
         let mut self_assoc = Vec::with_capacity(head.assoc.len());
         self_assoc.extend_from_slice(&head.assoc);
         let clauses = self.preds.get(&ck).ok_or_else(|| lost("its impl's clauses are not filed"))?;
-        let scope = clauses.scope.clone_in(clauses.scope.alloc());
+        let scope = clauses.scope.clone();
         let mut inherited: OwnedVec<'static, PClause> = Vec::with_capacity(clauses.clauses.len());
         inherited.extend_from_slice(&clauses.clauses);
         let env = Env { module, params: &params, bounds: Bounds::Done(&bounds), self_, self_assoc: &self_assoc, anon: &[], consts: &consts, body: None };
@@ -9377,7 +9377,7 @@ impl<'n> Store<'n> {
         // preorder; one with no macro is read in place. An `async fn`'s written return type is
         // walked the same way (`-> eyre::Result<impl Provider<N>>`: opaque 1, after the future's 0).
         let written_ret = v.head_opt(head::TY).map(lf::TypeId);
-        let mut rets: Vec<lf::TypeId, Alloc<'static>> = Vec::new_in(alloc);
+        let mut rets: Vec<lf::TypeId> = Vec::new();
         let expanded = 'expand: {
             let Some(t) = written_ret else { break 'expand None };
             if !super::types::return_impls(v, t, &mut rets)? {
@@ -9452,7 +9452,7 @@ impl<'n> Store<'n> {
         let has_own_bounds = !v.rows(v.list(head::GENERICS))?.is_empty() || !v.rows(v.list(head::WHERE))?.is_empty();
         if has_own_bounds {
             if has_body {
-                let mut tmp_bounds = Vec::with_capacity_in(bounds.len(), alloc);
+                let mut tmp_bounds = Vec::with_capacity(bounds.len());
                 tmp_bounds.extend_from_slice(&bounds);
                 b.param_bounds_kept(&mut self.tys, &env, v, parent, &mut tmp_bounds, Some(&mut bound_misses))?;
                 if let Some(added) = tmp_bounds.as_slice().get(bounds.len()..) {
@@ -9867,7 +9867,7 @@ impl<'n> Store<'n> {
             let mut next = usize::try_from(first).map_err(|_| Why::Unsupported("capture range overflow", whole))?;
             for (j, &(t, me)) in opaques.iter().enumerate() {
                 let k = super::keys::opaque_key(key, head_offset(first, j)?);
-                let mut op = Preds::new_in(scope.clone_in(alloc));
+                let mut op = Preds::new_in(scope.clone());
                 rb.impl_bounds(&mut self.tys, &ret_env, &rv, &[(t, me)], self.sized, &mut op)?;
                 let filed = if let Some((count, &(_, len))) = in_scope.zip(all_captures.counts.get(next).filter(|&&(item, _)| item == k))
                 {
@@ -9896,7 +9896,7 @@ impl<'n> Store<'n> {
             let args = intern_list(&mut self.tys, &[me])?;
             // Its clauses are derived (`Future`, `Output = T`, `Sized`); `Future` and `Output = T`
             // are laid below once `written_output` is numbered by `fn_regions`.
-            let mut op = Preds::new_in(fn_scope.clone_in(alloc));
+            let mut op = Preds::new_in(fn_scope.clone());
             let future = match self.sized {
                 Some(sized) => super::langs::future_trait(Paths { names }, sized)
                     .map_err(|e| Why::Program(format!("the `Future` trait of an `async fn`: {e}").into_boxed_str(), whole))?,
@@ -9961,7 +9961,7 @@ impl<'n> Store<'n> {
         if !has_body && has_infer_hole(self.tys.view(), written, alloc) {
             return Err(Why::Program("inferred return/error type `_` requires a function body".into(), whole));
         }
-        let mut preds = Preds::new_in(fn_scope.clone_in(alloc));
+        let mut preds = Preds::new_in(fn_scope.clone());
         preds.inherit(inherited);
         if has_body {
             preds.keep_trait_misses();

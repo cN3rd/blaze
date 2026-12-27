@@ -67,13 +67,13 @@ struct BodyBuf {
 impl BodyBuf {
     fn new(edition: Edition) -> BodyBuf {
         BodyBuf {
-            exprs: Vec::new_in(TestHeap),
-            expr_ranges: Vec::new_in(TestHeap),
-            pats: Vec::new_in(TestHeap),
-            pat_ranges: Vec::new_in(TestHeap),
-            stmts: Vec::new_in(TestHeap),
-            stmt_lists: Vec::new_in(TestHeap),
-            params: Vec::new_in(TestHeap),
+            exprs: Vec::new(),
+            expr_ranges: Vec::new(),
+            pats: Vec::new(),
+            pat_ranges: Vec::new(),
+            stmts: Vec::new(),
+            stmt_lists: Vec::new(),
+            params: Vec::new(),
             edition,
         }
     }
@@ -169,10 +169,10 @@ fn field_name(j: u32) -> Name {
 
 fn draw_case(tape: &Tape) -> Case {
     let n_structs = u32::try_from(tape.range(1..4, "structs")).expect("bounded draw");
-    let mut structs = Vec::new_in(TestHeap);
+    let mut structs = Vec::new();
     for i in 0..n_structs {
         let n_fields = u32::try_from(tape.range(1..4, "fields")).expect("bounded draw");
-        let mut fields = Vec::new_in(TestHeap);
+        let mut fields = Vec::new();
         for j in 0..n_fields {
             let ty = match tape.below(if i == 0 { 3 } else { 4 }, "field type") {
                 0 => FieldTy::I32,
@@ -187,9 +187,9 @@ fn draw_case(tape: &Tape) -> Case {
     let edition = if tape.coin("edition 2024") { Edition::E2024 } else { Edition::E2021 };
     let mut body = BodyBuf::new(edition);
     let n_params = u32::try_from(tape.range(1..3, "params")).expect("bounded draw");
-    let mut params = Vec::new_in(TestHeap);
+    let mut params = Vec::new();
     // Each binding and, for a struct-typed one, its struct.
-    let mut locals: Vec<(PatId, Option<u32>), TestHeap> = Vec::new_in(TestHeap);
+    let mut locals: Vec<(PatId, Option<u32>), TestHeap> = Vec::new();
     for k in 0..n_params {
         let s = u32::try_from(tape.below(u64::from(n_structs), "param struct")).expect("bounded draw");
         params.push(FieldTy::Struct(s));
@@ -197,7 +197,7 @@ fn draw_case(tape: &Tape) -> Case {
         body.params.push(p);
         locals.push((p, Some(s)));
     }
-    let mut stmt_ids: Vec<StmtId, TestHeap> = Vec::new_in(TestHeap);
+    let mut stmt_ids: Vec<StmtId, TestHeap> = Vec::new();
     let mut last = None;
     let lets = tape.below(8, "lets");
     for k in 0..lets {
@@ -422,7 +422,7 @@ fn reentry_property(tape: &Tape, plant: HolePlant) -> Result<(), Broke> {
                     if missed == 0 {
                         return Err(Broke::Oracle(format!("a need named nothing missing: {:?}", n.questions)));
                     }
-                    let mut kept = Vec::new_in(TestHeap);
+                    let mut kept = Vec::new();
                     for &q in w.missing.iter() {
                         if !n.questions.contains(&q) {
                             kept.push(q);
@@ -506,7 +506,7 @@ fn restarts_property(tape: &Tape, hints_mode: Hints) -> Result<(), Broke> {
                 // The control loses the fetches of as many rounds as the bound allows: the next
                 // round past them still misses, so the bound is exceeded.
                 let lose = matches!(hints_mode, Hints::LoseFirstFetch) && entries <= predicted.entries;
-                let mut kept = Vec::new_in(TestHeap);
+                let mut kept = Vec::new();
                 for &q in w.missing.iter() {
                     if !n.questions.contains(&q) || lose {
                         kept.push(q);
@@ -551,7 +551,7 @@ fn a_rolled_back_snapshot_leaves_nothing_behind() {
 
     let mut body = BodyBuf::new(Edition::E2021);
     let root = body.expr(Expr::Lit(Lit::Int(None)));
-    let case = Case { structs: Vec::new_in(TestHeap), params: Vec::new_in(TestHeap), body, root };
+    let case = Case { structs: Vec::new(), params: Vec::new(), body, root };
     let w = world(&case);
     let view = case.body.view(w.owner, case.root);
     let mut ty = InferCtx::new_in(blaze_own::testing::heap().alloc());
@@ -613,7 +613,7 @@ fn a_diagnostic_with_no_place_is_an_internal_error() {
 
     let mut body = BodyBuf::new(Edition::E2021);
     let root = body.expr(Expr::Lit(Lit::Int(None)));
-    let case = Case { structs: Vec::new_in(TestHeap), params: Vec::new_in(TestHeap), body, root };
+    let case = Case { structs: Vec::new(), params: Vec::new(), body, root };
     let w = world(&case);
     let view = case.body.view(w.owner, case.root);
     let outcome = |code: DiagCode| {
@@ -645,8 +645,8 @@ fn deep(depth: u32, wrap: impl Fn(&mut BodyBuf, ExprId) -> ExprId) -> Result<(),
     for _ in 0..depth {
         e = wrap(&mut body, e);
     }
-    let structs = Vec::new_in(TestHeap);
-    let case = Case { structs, params: Vec::new_in(TestHeap), body, root: e };
+    let structs = Vec::new();
+    let case = Case { structs, params: Vec::new(), body, root: e };
     let w = world(&case);
     match run(&case, &w, &Needs::new_in(blaze_own::testing::heap().alloc()), Plant::None) {
         Ok(Outcome::Done(c)) if c.diags.is_empty() => Ok(()),
@@ -674,12 +674,12 @@ fn deep_binary_ops_do_not_grow_the_stack() {
 /// Five structs, a parameter of each, and `let a_k = p_k.f0;` for each: five independent
 /// records the body reads (typeck.md, "The function": rounds).
 fn five_fields() -> Case {
-    let mut structs = Vec::new_in(TestHeap);
-    let mut params = Vec::new_in(TestHeap);
+    let mut structs = Vec::new();
+    let mut params = Vec::new();
     let mut body = BodyBuf::new(Edition::E2021);
-    let mut stmt_ids: Vec<StmtId, TestHeap> = Vec::new_in(TestHeap);
+    let mut stmt_ids: Vec<StmtId, TestHeap> = Vec::new();
     for k in 0..5u32 {
-        let mut fields = Vec::new_in(TestHeap);
+        let mut fields = Vec::new();
         fields.push((field_name(0), FieldTy::I32));
         structs.push(ToyStruct { fields });
         params.push(FieldTy::Struct(k));
@@ -739,7 +739,7 @@ fn five_missing_records_come_back_in_one_round() {
         Err(e) => panic!("the first round failed: {e}"),
     };
     let named: Vec<Question, TestHeap> = {
-        let mut v = Vec::new_in(TestHeap);
+        let mut v = Vec::new();
         v.extend(n.questions.iter().copied().filter(|q| w.missing.contains(q)));
         v
     };
@@ -848,7 +848,7 @@ struct SigWorld<'a> {
     nominal: Option<crate::comptime_types::ComptimeAlias<'a>>,
     owner: ItemKey,
     types: crate::portable::PortableTys<'a>,
-    inputs: alloc::vec::Vec<crate::portable::PTy, Alloc<'a>>,
+    inputs: alloc::vec::Vec<crate::portable::PTy>,
     output: crate::portable::PTy,
 }
 
@@ -860,7 +860,7 @@ impl<'a> SigWorld<'a> {
         output: crate::portable::PTy,
         alloc: Alloc<'a>,
     ) -> SigWorld<'a> {
-        let mut ins = alloc::vec::Vec::with_capacity_in(inputs.len(), alloc);
+        let mut ins = alloc::vec::Vec::with_capacity(inputs.len());
         ins.extend_from_slice(inputs);
         SigWorld { owner, types, inputs: ins, output, nominal: None }
     }
@@ -1331,7 +1331,7 @@ fn structural_records_literal_field_update_and_destructure() {
         // 11: block
         Expr::Block { stmts: List { start: 0, len: 4 }, tail: Some(ExprId(10)), scope: ScopeId(0) },
     ];
-    let mut expr_ranges = alloc::vec::Vec::with_capacity_in(exprs.len(), alloc);
+    let mut expr_ranges = alloc::vec::Vec::with_capacity(exprs.len());
     for i in 0..exprs.len() {
         expr_ranges.push(Range { start: 100 + ordinal(i), end: 101 + ordinal(i) });
     }

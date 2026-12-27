@@ -413,7 +413,7 @@ impl<'m, D: Driver> HomeCodeStore<'m, D> {
     /// The toolchain-class keys this run wrote, sorted, each once (the toolchain root's new
     /// index, store/roots.rs `keep_toolchain`).
     pub fn toolchain_made(&self) -> std::vec::Vec<CasKey, StoreAlloc> {
-        let mut keys = std::vec::Vec::new_in(*self.lent.alloc());
+        let mut keys = std::vec::Vec::new();
         keys.extend_from_slice(self.toolchain.as_slice());
         keys.sort_unstable();
         keys.dedup();
@@ -433,7 +433,7 @@ impl<'m, D: Driver> HomeCodeStore<'m, D> {
 
     /// The keys this run's code reached, sorted, each once (the program root's walk half).
     pub fn reached(&self) -> std::vec::Vec<CasKey, StoreAlloc> {
-        let mut keys = std::vec::Vec::new_in(*self.lent.alloc());
+        let mut keys = std::vec::Vec::new();
         keys.extend_from_slice(self.reached.borrow().as_slice());
         keys.sort_unstable();
         keys.dedup();

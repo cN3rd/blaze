@@ -1054,33 +1054,33 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
     // short-lived scratch frame so they never inflate `RequestMem` (`Tag::Api`).
     let scratch_frame = Frame::new(blaze_mem::Tag::Diagnostics)
         .map_err(|_| CliError::Text { what: "the print scratch frame could not be reserved (engine_lines.rs `print_with`)" })?;
-    let mut prints: Vec<Print<'_>, &Frame> = Vec::new_in(&scratch_frame);
-    let mut wanted: Vec<print::Wanted<'f>, &Frame> = Vec::new_in(&scratch_frame);
+    let mut prints: Vec<Print<'_>, &Frame> = Vec::new();
+    let mut wanted: Vec<print::Wanted<'f>, &Frame> = Vec::new();
     // (path, first print, past the last): each file's findings are neighbours.
-    let mut runs: Vec<(Option<&'f str>, usize, usize), &Frame> = Vec::new_in(&scratch_frame);
-    let mut seen: std::collections::BTreeMap<Seen<'f>, usize, &Frame> = std::collections::BTreeMap::new_in(&scratch_frame);
+    let mut runs: Vec<(Option<&'f str>, usize, usize), &Frame> = Vec::new();
+    let mut seen: std::collections::BTreeMap<Seen<'f>, usize, &Frame> = std::collections::BTreeMap::new();
     // The waiters, and the failures' own words by task: what a waiter's cause line names.
     let mut waits = { let alloc = frame.arena().alloc(); crate::guarded::Scratch::new(alloc) };
-    let mut failed: std::collections::BTreeMap<Name, &'f str, &Frame> = std::collections::BTreeMap::new_in(&scratch_frame);
+    let mut failed: std::collections::BTreeMap<Name, &'f str, &Frame> = std::collections::BTreeMap::new();
     // The noted findings of a `Kind::Grouped` rule (a body under a refused call or the plan's
     // refusal), printed a line a cause key ([`grouped_lines`]) unless `--each`.
-    let mut grouped: Vec<blaze_report::finding::Finding<'f>, &'f Frame> = Vec::new_in(frame);
+    let mut grouped: Vec<blaze_report::finding::Finding<'f>, &'f Frame> = Vec::new();
     let mut tally = Tally::default();
     let refused = |why: LinesError| CliError::Text { what: why.what };
     // D191, A BODY'S ROWS AT ITS UNITS' VIEWS: each body's view entry (its units' labels), by its
     // base name; each printed finding's rows (print, body, place among the units); and each note
     // of a body said once, by (body, its entry's bytes): a body is one item, whatever number of
     // its rows say the same.
-    let mut views_of: std::collections::BTreeMap<Name, RowView<'b>, &Frame> = std::collections::BTreeMap::new_in(&scratch_frame);
-    let mut held_by: Vec<(usize, Name, u32), &Frame> = Vec::new_in(&scratch_frame);
-    let mut said_once: std::collections::BTreeSet<(Name, &'b [u8]), &Frame> = std::collections::BTreeSet::new_in(&scratch_frame);
+    let mut views_of: std::collections::BTreeMap<Name, RowView<'b>, &Frame> = std::collections::BTreeMap::new();
+    let mut held_by: Vec<(usize, Name, u32), &Frame> = Vec::new();
+    let mut said_once: std::collections::BTreeSet<(Name, &'b [u8]), &Frame> = std::collections::BTreeSet::new();
     // D191, A BODY IS COUNTED ONCE: the bodies (by base name) already counted not checked, and
     // those already counted with their borrows refused. Rows of one body whose notes differ in
     // bytes (each unit's item keys are its own) still print each note, but the summary's "could
     // not check N items" and "N bodies ... had the move and borrow check refused" count bodies,
     // never rows. A block with no view entry is a body one unit holds: counted as before.
-    let mut unchecked_bodies: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch_frame);
-    let mut borrows_bodies: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch_frame);
+    let mut unchecked_bodies: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new();
+    let mut borrows_bodies: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new();
     fn first_of_body(bodies: &mut std::collections::BTreeSet<Name, &Frame>, view: Option<RowView<'_>>) -> bool {
         view.map_or(true, |at| bodies.insert(at.base))
     }
@@ -1272,7 +1272,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
             if let Some(row_view) = view {
                 held_by.push((at, row_view.base, row_view.at));
             }
-            prints.push(Print { name, also: Vec::new_in(listed), condition: Condition::ANY, file: None, place: 0, rule, start, end, message: Vec::new_in(listed) });
+            prints.push(Print { name, also: Vec::new(), condition: Condition::ANY, file: None, place: 0, rule, start, end, message: Vec::new() });
             wanted.push(print::Wanted { path, place, words: kept });
             match runs.last_mut() {
                 Some(run) if run.0 == path && run.2 == at => run.2 = at + 1,
@@ -1505,7 +1505,7 @@ const MOST_RENDER_BYTES: usize = 1 << 30;
 
 impl<'f> Sources<'f> {
     fn new(frame: &'f Frame) -> Self {
-        Self { files: RefCell::new(std::collections::BTreeMap::new_in(frame)), frame }
+        Self { files: RefCell::new(std::collections::BTreeMap::new()), frame }
     }
 
     fn observe(&self, path: &str, bytes: &[u8]) -> Result<(), CliError> {
@@ -1546,7 +1546,7 @@ impl<'f> Sources<'f> {
         }
         // Same newest (kind, slot) that Leaves::bytes_in seals. Consider only slots
         // that can name a read. A superseded x/mod.rs or x.bl row must never witness that file.
-        let mut candidates = std::collections::BTreeSet::new_in(self.frame);
+        let mut candidates = std::collections::BTreeSet::new();
         for &path in files.keys() {
             candidates.insert(path);
             if let Some(stem) = crate::sweep::module_slot_stem(path) {
@@ -1555,8 +1555,8 @@ impl<'f> Sources<'f> {
                 candidates.insert(work::held_str(slot.as_str(), self.frame.arena()));
             }
         }
-        let mut seen = std::collections::BTreeSet::new_in(self.frame);
-        let mut covered = std::collections::BTreeSet::new_in(self.frame);
+        let mut seen = std::collections::BTreeSet::new();
+        let mut covered = std::collections::BTreeSet::new();
         for row in rows.rows.iter().rev() {
             if !matches!(row.kind, LeafKind::Slot | LeafKind::Manifest | LeafKind::MacroFile) {
                 continue;
@@ -2023,8 +2023,8 @@ type Texts<'f> = std::collections::BTreeMap<&'f str, Option<ContentId>, &'f Fram
 
 fn texts_of<'f>(rows: &crate::sweep::Rows<'_>, frame: &'f Frame) -> Result<Texts<'f>, CliError> {
     use crate::sweep::{ABSENT, BOTH, LeafKind};
-    let mut texts: Texts<'f> = std::collections::BTreeMap::new_in(frame);
-    let mut seen = std::collections::BTreeSet::new_in(frame);
+    let mut texts: Texts<'f> = std::collections::BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::new();
     for row in rows.rows.iter().rev() {
         if !matches!(row.kind, LeafKind::Slot | LeafKind::Manifest | LeafKind::MacroFile) {
             continue;

@@ -494,7 +494,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
         let frame = self.frame;
         let unread = |args: core::fmt::Arguments<'_>| {
             let words: &'n str = format(frame, args).into_bump_str();
-            Unread { path: held_str(root, frame.arena()), why: Box::into_bump_ref(Box::new_in(words, frame)) }
+            Unread { path: held_str(root, frame.arena()), why: Box::into_bump_ref(Box::new(words)) }
         };
         let (tree, inner) = root.strip_prefix('/').and_then(|path| path.split_once('/'))
             .filter(|(_, path)| blaze_expand::is_root_relative(path))
@@ -504,7 +504,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             Some((dir, name)) => (dir, name, format(frame, format_args!("{dir}/")).into_bump_str()),
             None => ("", inner, ""),
         };
-        let mut files: Vec<&'n str, &'n Frame> = Vec::new_in(frame);
+        let mut files: Vec<&'n str, &'n Frame> = Vec::new();
         // Discovery strips one layout prefix, including for a literal src/ child.
         let mut add = |dir: &str, path: &str| {
             if (!dir.is_empty() || path != entry) && path.ends_with(".rs") {
@@ -539,7 +539,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             // Mirror checkout reads: a virtual listing is authoritative, even when
             // empty. The manifest layout's filtered listings omit ordinary modules.
             let source = active_source_tree();
-            let mut dirs: Vec<&'n str, &'n Frame> = Vec::new_in(frame);
+            let mut dirs: Vec<&'n str, &'n Frame> = Vec::new();
             dirs.push(held_str(parent, frame.arena()));
             while let Some(dir) = dirs.pop() {
                 let listing = source.as_ref().map_or(Lookup::Miss, |tree| tree.list_dir(dir));
@@ -844,7 +844,7 @@ pub(crate) fn proc_exports_in<'n>(
                     .map(|s| s.len())
                     .sum::<usize>()
                     .saturating_add(many.len().saturating_sub(1));
-                let mut joined = blaze_own::String::with_capacity_in(len, frame);
+                let mut joined = String::with_capacity_in(len, frame);
                 for (idx, helper) in many.iter().enumerate() {
                     if idx > 0 {
                         joined.push(',');

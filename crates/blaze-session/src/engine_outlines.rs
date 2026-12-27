@@ -62,7 +62,7 @@ struct PreparsedOutlinesInner {
 
 /// Stage-scoped, lock-free-read concurrent cache of pre-parsed ZIR [`SharedOutline`]s, shared
 /// across all `Names` workers via `Arc` and freed in bulk when `Stage::Names` finishes (Rule 70).
-pub(crate) struct PreparsedOutlines(Arc<PreparsedOutlinesInner, SharedAlloc<'static>>);
+pub(crate) struct PreparsedOutlines(Arc<PreparsedOutlinesInner>);
 
 const _: fn() = || {
     fn assert_send_sync<T: Send + Sync>() {}
@@ -202,7 +202,7 @@ struct CrateTarget<'a> {
 
 struct PreparseWorkItem {
     tree: usize,
-    path: blaze_own::String<SharedAlloc<'static>>,
+    path: String<SharedAlloc<'static>>,
     raw_len: u64,
     edition: Edition,
     defaults: Extensions,
@@ -238,7 +238,7 @@ fn discover_one_tree(
                 local_bytes.push((target.crate_idx, entry.raw_len));
                 local_work.push(PreparseWorkItem {
                     tree,
-                    path: blaze_own::String::from_str_in(entry.path, heap),
+                    path: String::from_str_in(entry.path, heap),
                     raw_len: entry.raw_len,
                     edition: target.edition,
                     defaults: target.defaults,
@@ -354,9 +354,9 @@ pub(crate) fn preparse_world_outlines(
     let started = Clock::now();
 
     // 1. Collect crate targets and group pack trees for parallel pack open + entry discovery.
-    let mut pack_targets: Vec<CrateTarget<'_>, Global> = Vec::with_capacity_in(target_crates.len(), Global);
-    let mut checkout_targets: Vec<CrateTarget<'_>, Global> = Vec::new_in(Global);
-    let mut unique_trees: Vec<usize, Global> = Vec::new_in(Global);
+    let mut pack_targets: Vec<CrateTarget<'_>, Global> = Vec::with_capacity(target_crates.len());
+    let mut checkout_targets: Vec<CrateTarget<'_>, Global> = Vec::new();
+    let mut unique_trees: Vec<usize, Global> = Vec::new();
     for &at in target_crates {
         let Some(krate) = crates.get(at) else { continue };
         let Some((tree, root_inner)) = split_tree_path(krate.input.root) else { continue };
@@ -380,9 +380,9 @@ pub(crate) fn preparse_world_outlines(
     pack_targets.sort_unstable_by_key(|t| (t.tree, t.crate_idx));
 
     // 2. Phase 0a: Open packs and discover `.rs` entries.
-    let mut work: Vec<PreparseWorkItem, Global> = Vec::new_in(Global);
+    let mut work: Vec<PreparseWorkItem, Global> = Vec::new();
     if !unique_trees.is_empty() {
-        let mut local_bytes = Vec::new_in(Global);
+        let mut local_bytes = Vec::new();
         let mut scratch = Frame::new(Tag::Nameres)
             .map_err(|_| crate::CliError::Text { what: "names preparse frame could not be reserved" })?;
         for &tree in unique_trees.iter() {
@@ -400,7 +400,7 @@ pub(crate) fn preparse_world_outlines(
     for target in checkout_targets.iter() {
         work.push(PreparseWorkItem {
             tree: 0,
-            path: blaze_own::String::from_str_in(target.root_inner, heap),
+            path: String::from_str_in(target.root_inner, heap),
             raw_len: 4096,
             edition: target.edition,
             defaults: target.defaults,
@@ -426,7 +426,7 @@ pub(crate) fn preparse_world_outlines(
                     }
                     work.push(PreparseWorkItem {
                         tree: 0,
-                        path: blaze_own::String::from_str_in(path_str, heap),
+                        path: String::from_str_in(path_str, heap),
                         raw_len: est,
                         edition: target.edition,
                         defaults: target.defaults,
@@ -498,7 +498,7 @@ pub(crate) fn reweight_critical_heights<'mem>(
     dag: &super::NamesDag,
     crate_source_bytes: &[u64],
     alloc: Alloc<'mem>,
-) -> Vec<u64, Alloc<'mem>> {
+) -> Vec<u64> {
     blaze_driver::outline_schedule::reweight_critical_heights(
         dag.len(), dag.topo(), |node| dag.dependents_of(node), crate_source_bytes, alloc,
     )

@@ -2675,7 +2675,7 @@ fn local_inner_mark_stamps_def_tokens_and_survives_metavar_forwarding_and_record
 
     // Forward `inner_code!(caller_mac!())` through non-`local_inner` `wrapper!`:
     // `inner_code` MUST keep `local_inner: true, site.krate == dep_krate`, while `caller_mac` stays unmarked!
-    let mut sealed = outer_exp.tokens.clone_in(alloc);
+    let mut sealed = outer_exp.tokens.clone();
     sealed.seal(ContentId([0x99; 32]));
     let open = some((0..sealed.len()).find(|&i| matches!(sealed.tokens()[i].kind, TokenKind::Open(Delim::Paren))), "open");
     let close = some(sealed.close_of(open), "close");
@@ -2760,7 +2760,7 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
         DefAt { site: DefSite { krate: outer_krate, module: None }, edition: Edition::E2021, ..at(0xA1) },
     );
     let outer_exp = done(expand(&outer_def, &Call::fn_like(&TokenStream::new_in(alloc), CallSite::root(Edition::E2024)), &TestCx::new(), alloc));
-    let mut outer_sealed = outer_exp.tokens.clone_in(alloc);
+    let mut outer_sealed = outer_exp.tokens.clone();
     let outer_key = ContentId([0xB1; 32]);
     outer_sealed.seal(outer_key);
 
@@ -2773,7 +2773,7 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
     assert_eq!(inner_args.non_transparent_mark(inner_site.ctx).map(|m| m.site.krate), Some(outer_krate));
 
     let inner_exp = done(expand(&inner_def, &Call::fn_like(&inner_args, inner_site), &TestCx::new(), alloc));
-    let mut inner_sealed = inner_exp.tokens.clone_in(alloc);
+    let mut inner_sealed = inner_exp.tokens.clone();
     let inner_key = ContentId([0xB2; 32]);
     inner_sealed.seal(inner_key);
 
@@ -2828,7 +2828,7 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
         DefAt { site: DefSite { krate: inner_krate, module: None }, edition: Edition::E2021, ..at(0xA2) },
     );
     let attr_exp = done(expand(&attr_emitter, &Call::fn_like(&TokenStream::new_in(alloc), CallSite::root(Edition::E2024)), &TestCx::new(), alloc));
-    let mut attr_sealed = attr_exp.tokens.clone_in(alloc);
+    let mut attr_sealed = attr_exp.tokens.clone();
     attr_sealed.seal(ContentId([0xB4; 32]));
     let mut walk = ItemAttrs::new(attr_sealed);
     let NextAttr::Call { attr, .. } = ok(walk.next(&mut |_, _| Ok::<bool, ()>(true)), "next") else {
@@ -2915,7 +2915,7 @@ fn recursive_macro_rules_text_mark_preserves_distinct_local_hygiene() {
     let key1 = call_key(&varint_def, &call1).0;
     let exp1 = done(expand(&varint_def, &call1, &TestCx::new(), alloc));
     assert!(exp1.diagnostics.is_empty(), "{:?}", exp1.diagnostics);
-    let mut sealed1 = exp1.tokens.clone_in(alloc);
+    let mut sealed1 = exp1.tokens.clone();
     sealed1.seal(key1);
 
     // Expansion 2: extract `varint!(...)` args from Expansion 1 and expand Arm 2.

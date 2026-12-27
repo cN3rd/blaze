@@ -2,11 +2,10 @@
 
 use super::codec::{CborReader, CborWriter, decode_canonical, encoded, sha256_one_shot};
 use super::{
-    DEFAULT_JOURNAL_CAP, DEFAULT_PAYLOAD_CAP, DurableCodec, DurableError, DurablePlant,
+    DEFAULT_JOURNAL_CAP, DEFAULT_PAYLOAD_CAP, DurableCodec, DurableError,
     JOURNAL_MAGIC, JOURNAL_VERSION, SchemaHash,
 };
-use crate::fixed::FixedVec;
-use crate::planted::{NoPlant, Planted};
+use arrayvec::ArrayVec;
 
 /// Kind of entry recorded in a [`DurableJournal`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -45,7 +44,7 @@ pub struct JournalEntry<const MAX_PAYLOAD: usize = DEFAULT_PAYLOAD_CAP> {
     pub seq: u64,
     pub schema_hash: SchemaHash,
     pub kind: JournalKind,
-    pub payload: FixedVec<u8, MAX_PAYLOAD>,
+    pub payload: ArrayVec<u8, MAX_PAYLOAD>,
 }
 
 /// Deterministic, `#![no_std]`, zero-heap durable event/transcript journal + state snapshot.
@@ -56,8 +55,8 @@ pub struct DurableJournal<
 > {
     machine_schema: SchemaHash,
     suspend_point_id: u64,
-    state_snapshot: FixedVec<u8, MAX_PAYLOAD>,
-    entries: FixedVec<JournalEntry<MAX_PAYLOAD>, MAX_ENTRIES>,
+    state_snapshot: ArrayVec<u8, MAX_PAYLOAD>,
+    entries: ArrayVec<JournalEntry<MAX_PAYLOAD>, MAX_ENTRIES>,
     next_seq: u64,
 }
 
@@ -65,12 +64,12 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
     DurableJournal<MAX_ENTRIES, MAX_PAYLOAD>
 {
     /// Creates an empty durable journal bound to `machine_schema`.
-    pub const fn new(machine_schema: SchemaHash) -> Self {
+    pub fn new(machine_schema: SchemaHash) -> Self {
         Self {
             machine_schema,
             suspend_point_id: 0,
-            state_snapshot: FixedVec::new(),
-            entries: FixedVec::new(),
+            state_snapshot: ArrayVec::new(),
+            entries: ArrayVec::new(),
             next_seq: 0,
         }
     }
@@ -131,14 +130,14 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
         }
         let seq = self.next_seq;
         let next = seq.checked_add(1).ok_or(DurableError::SeqOverflow)?;
-        let mut buf = FixedVec::new();
-        buf.try_extend(payload.iter().copied())
-            .map_err(|full| DurableError::PayloadTooLarge { actual: payload.len(), cap: full.cap })?;
+        let mut buf = ArrayVec::new();
+        buf.try_extend_from_slice(payload)
+            .map_err(|_| DurableError::PayloadTooLarge { actual: payload.len(), cap: MAX_PAYLOAD })?;
         // A stopped outcome is encoded as an event immediately after a request.
         let transition = kind != JournalKind::Event
             || self.entries().last().is_some_and(|entry| entry.kind == JournalKind::Request);
-        self.entries.push(JournalEntry { seq, schema_hash, kind, payload: buf })
-            .map_err(|full| DurableError::JournalFull { cap: full.cap })?;
+        self.entries.try_push(JournalEntry { seq, schema_hash, kind, payload: buf })
+            .map_err(|_| DurableError::JournalFull { cap: MAX_ENTRIES })?;
         self.next_seq = next;
         if transition {
             self.state_snapshot.clear();
@@ -161,8 +160,8 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
             });
         }
         self.state_snapshot.clear();
-        self.state_snapshot.try_extend(snapshot.iter().copied())
-            .map_err(|full| DurableError::PayloadTooLarge { actual: snapshot.len(), cap: full.cap })?;
+        self.state_snapshot.try_extend_from_slice(snapshot)
+            .map_err(|_| DurableError::PayloadTooLarge { actual: snapshot.len(), cap: MAX_PAYLOAD })?;
         self.suspend_point_id = suspend_point_id;
         Ok(())
     }
@@ -211,15 +210,6 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
     /// Encodes this journal into canonical RFC 8949 CBOR with a trailing 32-byte SHA-256
     /// integrity digest. Returns the exact number of bytes written into `out`.
     pub fn encode_cbor(&self, out: &mut [u8]) -> Result<usize, DurableError> {
-        self.encode_cbor_with_plant(out, NoPlant)
-    }
-
-    /// [`Self::encode_cbor`] with an explicit DST planted-bug seam.
-    pub fn encode_cbor_with_plant<P: Planted<DurablePlant>>(
-        &self,
-        out: &mut [u8],
-        plant: P,
-    ) -> Result<usize, DurableError> {
         let mut w = CborWriter::new(out);
         // Root array of 7 elements:
         // [magic, version, machine_schema, suspend_point_id, state_snapshot, entries, digest]
@@ -230,11 +220,7 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
         w.write_uint(self.suspend_point_id)?;
         w.write_bytes(self.state_snapshot.as_slice())?;
 
-        let entry_count = if plant.has(DurablePlant::DropLastEntryOnEncode) && !self.entries.is_empty() {
-            self.entries.len() - 1
-        } else {
-            self.entries.len()
-        };
+        let entry_count = self.entries.len();
         let Ok(count) = u64::try_from(entry_count) else {
             return Err(DurableError::Cbor { at: w.pos, why: "array length too large" });
         };
@@ -254,14 +240,6 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
     /// Decodes a canonical RFC 8949 CBOR journal, strictly verifying canonical integer heads,
     /// magic, version, contiguous sequence numbers, trailing bytes, and SHA-256 integrity.
     pub fn decode_cbor(bytes: &[u8]) -> Result<Self, DurableError> {
-        Self::decode_cbor_with_plant(bytes, NoPlant)
-    }
-
-    /// [`Self::decode_cbor`] with an explicit DST planted-bug seam.
-    pub fn decode_cbor_with_plant<P: Planted<DurablePlant>>(
-        bytes: &[u8],
-        plant: P,
-    ) -> Result<Self, DurableError> {
         let mut r = CborReader::new(bytes);
         let root_len = r.read_array()?;
         if root_len != 7 {
@@ -325,11 +303,9 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
         if r.pos != bytes.len() {
             return Err(DurableError::TrailingBytes { at: r.pos });
         }
-        if !plant.has(DurablePlant::SkipIntegrityCheck) {
-            let expected = sha256_one_shot(encoded(bytes, prefix_end)?);
-            if stored_digest != expected {
-                return Err(DurableError::IntegrityMismatch);
-            }
+        let expected = sha256_one_shot(encoded(bytes, prefix_end)?);
+        if stored_digest != expected {
+            return Err(DurableError::IntegrityMismatch);
         }
         // The snapshot belongs to the end of the encoded history.
         journal.set_snapshot(suspend_point_id, snapshot_slice)?;

@@ -300,7 +300,7 @@ pub(super) fn said<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKe
         Some(_) => None,
         None => r.store.fns.get(&owner).filter(|h| h.container.is_some()).map(|h| (h.lib, h.text)),
     };
-    let mut filed = Vec::with_capacity_in(diags.len(), Global);
+    let mut filed = Vec::with_capacity(diags.len());
     filed.extend(diags.iter().map(|(_, at, _)| match member {
         Some((container, text)) => super::expansion_origin::file_member_range(r.names, container, text, *at, alloc),
         None => super::expansion_origin::file_range(r.names, lib, *at, alloc),
@@ -362,7 +362,7 @@ pub(super) fn visit_labels(
 /// One round's inference context, made in this frame and boxed in `alloc`: the caller's frame
 /// holds the box's two words ([`check_rounds_as`]).
 #[inline(never)]
-fn infer_boxed_fresh<'r>(alloc: blaze_own::Alloc<'r>) -> std::boxed::Box<tc::InferCtxIn<'r, 'r>, blaze_own::Alloc<'r>> {
+fn infer_boxed_fresh<'r>(alloc: blaze_own::Alloc<'r>) -> std::boxed::Box<tc::InferCtxIn<'r, 'r>> {
     std::boxed::Box::new_in(InferCtx::analysis_in(alloc), alloc)
 }
 
@@ -372,7 +372,7 @@ fn infer_boxed_fresh<'r>(alloc: blaze_own::Alloc<'r>) -> std::boxed::Box<tc::Inf
 fn infer_boxed_reused<'r>(
     alloc: blaze_own::Alloc<'r>,
     facts: tc::infer::FactCache<'static>,
-) -> std::boxed::Box<tc::InferCtxIn<'r, 'static>, blaze_own::Alloc<'r>> {
+) -> std::boxed::Box<tc::InferCtxIn<'r, 'static>> {
     std::boxed::Box::new_in(tc::InferCtxIn::analysis_with_facts_in(alloc, facts), alloc)
 }
 
@@ -384,11 +384,11 @@ const _: () = assert!(core::mem::size_of::<std::boxed::Box<InferCtx<'static>, bl
 /// and returns the cache to `store.stretch_facts`.
 enum RoundCx<'r> {
     Reused {
-        cx: std::boxed::Box<tc::InferCtxIn<'r, 'static>, blaze_own::Alloc<'r>>,
+        cx: std::boxed::Box<tc::InferCtxIn<'r, 'static>>,
         committed: bool,
     },
     Fresh {
-        cx: std::boxed::Box<tc::InferCtxIn<'r, 'r>, blaze_own::Alloc<'r>>,
+        cx: std::boxed::Box<tc::InferCtxIn<'r, 'r>>,
     },
 }
 
@@ -965,7 +965,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     let mut hints = Needs::new_in(alloc);
     // The records made between rounds, for a refusal past the last ([`rounds_fail`]).
     let mut made = 0u64;
-    let mut all_gaps: Vec<Gap, Global> = Vec::new_in(Global);
+    let mut all_gaps: Vec<Gap, Global> = Vec::new();
     // The opaques whose hidden types this check reads, grown only by its own gaps
     // (front2/opaque_auto.rs): its answers never depend on what was checked before it.
     let mut leaks = r.store.hidden.new_leaks();
@@ -1132,7 +1132,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
             continue;
         }
         if fills.is_empty() {
-            let mut questions = Vec::new_in(Global);
+            let mut questions = Vec::new();
             questions.extend_from_slice(&needs.questions);
             return Err(CheckFail::NothingToFill { owner, questions });
         }
@@ -1218,7 +1218,7 @@ fn rounds_exhausted<'n, S: NamesSource<'n>>(
     hints: &Needs<'static>,
     holes: &RoundHoles,
 ) -> CheckFail {
-    let mut last = Vec::new_in(Global);
+    let mut last = Vec::new();
     last.extend_from_slice(&hints.missing);
     let mut fail = rounds_fail(r, owner, "the body's check", made, rounds, last);
     if let CheckFail::Rounds { last, shown, .. } = &mut fail {
@@ -1249,7 +1249,7 @@ fn handle_check_error<'n, S: NamesSource<'n>>(
         }
     }
     if matches!(error, tc::CheckError::UnknownInCleanBody { .. }) && (!body.type_misses.is_empty() || r.store.type_misses.contains_key(&owner)) {
-        let mut diags = Vec::with_capacity_in(body.type_misses.len(), Global);
+        let mut diags = Vec::with_capacity(body.type_misses.len());
         diags.extend(signature_misses(r, owner));
         diags.extend(body.type_misses.iter().map(|m| (tc::DiagCode::UnresolvedType, m.range(), m.words.clone())));
         return Err(said(r, owner, diags, alloc));
@@ -1270,7 +1270,7 @@ fn collect_done_diags<'n, S: NamesSource<'n>>(
     asked: Option<&mut super::reads::Asked>,
     alloc: blaze_own::Alloc<'static>,
 ) -> CheckFail {
-    let mut diags = Vec::with_capacity_in(body.type_misses.len() + done.diags.len(), Global);
+    let mut diags = Vec::with_capacity(body.type_misses.len() + done.diags.len());
     diags.extend(signature_misses(r, owner));
     diags.extend(body.type_misses.iter().map(|m| (tc::DiagCode::UnresolvedType, m.range(), m.words.clone())));
     let tys = done.types.view();
@@ -1663,7 +1663,7 @@ pub(super) fn ty_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::
         Text(String),
     }
     /// `items` in order, `sep` between them, onto `seq`.
-    fn joined(seq: &mut Vec<Step, blaze_own::Alloc<'static>>, items: &[tc::PTy], sep: &'static str) {
+    fn joined(seq: &mut Vec<Step>, items: &[tc::PTy], sep: &'static str) {
         for (i, &k) in items.iter().enumerate() {
             if i > 0 {
                 seq.push(Step::Lit(sep));
@@ -1674,7 +1674,7 @@ pub(super) fn ty_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::
     let mut out = String::with_capacity(64);
     // Scratch of this call only: the store's per-body work allocator.
     let work = r.store.work_alloc();
-    let mut todo = Vec::new_in(work);
+    let mut todo = Vec::new();
     todo.push(Step::Ty(t));
     // Each node is visited once per occurrence; the cap bounds a malformed (cyclic) table.
     let mut steps = 0u32;
@@ -1696,7 +1696,7 @@ pub(super) fn ty_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::
             Step::Ty(t) => t,
         };
         // What the node prints as, in order; pushed onto the work list reversed.
-        let mut seq: Vec<Step, blaze_own::Alloc<'static>> = Vec::new_in(work);
+        let mut seq: Vec<Step> = Vec::new();
         let list = |l: tc::List| tys.list(l).unwrap_or(&[]);
         match tys.node(t) {
             Ok(tc::PNode::Adt(k, l)) => {
@@ -2029,7 +2029,7 @@ pub(super) fn diag_about_held<'n, S: NamesSource<'n>>(
         None => None,
     };
     let concat = |parts: &[&str]| {
-        let mut buf = blaze_own::String::new_in(r.store.work_alloc());
+        let mut buf = String::new_in(r.store.work_alloc());
         for p in parts {
             buf.push_str(p);
         }
@@ -2639,7 +2639,7 @@ fn name_about<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, spell: &Spelling<'
 /// holds it. A finding holding none of them is not built (blaze-typeck diag/about.rs); one met
 /// anyway is said to be empty, never printed as `None`s.
 fn node_about(why: Option<String>, found: Option<String>, expected: Option<String>, name: Option<String>, alloc: blaze_own::Alloc<'_>) -> String {
-    let mut parts: Vec<String, blaze_own::Alloc<'_>> = Vec::new_in(alloc);
+    let mut parts: Vec<String> = Vec::new();
     parts.extend(why);
     parts.extend(found.map(|t| format!("found `{t}`")));
     parts.extend(expected.map(|t| format!("expected `{t}`")));
@@ -2664,11 +2664,11 @@ fn trait_words<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>
     // The goal's arguments shown, `Self` first: `{Self}` is the first, a parameter's name
     // (`{Rhs}`) its own, by the index the trait's header gives it (heads.rs `param_names`).
     let work = r.store.work_alloc();
-    let mut shown: Vec<String, blaze_own::Alloc<'static>> = Vec::new_in(work);
+    let mut shown: Vec<String> = Vec::new();
     if let Ok(l) = tys.list(args) {
         shown.extend(l.iter().map(|&t| ty_shown(r, tys, t)));
     }
-    let mut params: Vec<(Name, u32), blaze_own::Alloc<'static>> = Vec::new_in(work);
+    let mut params: Vec<(Name, u32)> = Vec::new();
     let params_read = super::heads::lower_alloc(r.names, lib, text.text, r.store.work_alloc())
         .map_err(|e| format!("{e:?}"))
         .and_then(|low| super::heads::param_names(&low.view(), 1, &mut params, super::heads::Consts::Keep).map_err(|e| format!("{e:?}")));
@@ -2730,8 +2730,8 @@ pub(super) fn world_at<'w, 'n, S: NamesSource<'n>>(r: &'w Records<'_, 'n, S>, sc
         blocks: scope.blocks,
         path_marks: scope.path_marks,
         path_ns: scope.path_ns,
-        fills: core::cell::RefCell::new(Vec::new_in(Global)),
-        gaps: core::cell::RefCell::new(Vec::new_in(Global)),
+        fills: core::cell::RefCell::new(Vec::new()),
+        gaps: core::cell::RefCell::new(Vec::new()),
         reveal: super::opaque_auto::Reveal::InBody,
     }
 }
@@ -2868,7 +2868,7 @@ pub(crate) fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,s
             Err(error) => return Err(CheckFail::Resolve { owner, item, error, args: shown_args(ground.view(), args) }),
         }
     }
-    let mut last = Vec::new_in(Global);
+    let mut last = Vec::new();
     last.extend(hole);
     Err(rounds_fail(r, owner, &format!("instance resolution of the call of {}", key_shown(r, item)), made, MOST_ROUNDS, last))
 }
@@ -2916,7 +2916,7 @@ fn instance_module<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, item: ItemKey
         Some(Origin::Member { .. } | Origin::Item(_)) | None => return Ok(None),
     };
     let Some(module) = r.keys.library_in(r.names, container) else {
-        let mut gaps = Vec::new_in(Global);
+        let mut gaps = Vec::new();
         gaps.push(Gap::NoTraitModule { trait_: container, method: item });
         return Err(CheckFail::Gap { owner: item, gaps });
     };
@@ -3011,7 +3011,7 @@ fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
             Err(error) => return Err(CheckFail::Resolve { owner: item, item, error, args: shown_args(ground.view(), args_list) }),
         }
     }
-    let mut last = Vec::new_in(Global);
+    let mut last = Vec::new();
     last.extend(hole);
     Err(rounds_fail(r, item, &format!("instance resolution at ground arguments of {}", key_shown(r, item)), made, MOST_ROUNDS, last))
 }
@@ -3023,7 +3023,7 @@ fn copy_trait<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: ItemKey
         Ok(Some(lib)) => Ok(Some(r.keys.item(lib).map_err(|clash| CheckFail::Head { owner, error: HeadError::key(clash) })?)),
         Ok(None) => Ok(None),
         Err(why) => {
-            let mut gaps = Vec::new_in(Global);
+            let mut gaps = Vec::new();
             gaps.push(Gap::Lang(tc::LangItem::Copy, why));
             Err(CheckFail::Gap { owner, gaps })
         }
@@ -3087,7 +3087,7 @@ pub(crate) fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n,
             }
         }
         if !done {
-            let mut last = Vec::new_in(Global);
+            let mut last = Vec::new();
             last.extend(hole);
             return Err(rounds_fail(r, owner, "whether a closure's capture is `Copy`", made, MOST_ROUNDS, last));
         }
@@ -3259,7 +3259,7 @@ impl MakeFail {
             MakeFail::Buckets(error) => CheckFail::Buckets { owner, error },
             MakeFail::Tables(error) => CheckFail::Tables { owner, error },
             MakeFail::Question(error) => CheckFail::ImplQuestion { owner, error },
-            MakeFail::Const(key, error) => CheckFail::Const { owner, key, shown: lib_shown(r, key), error: Box::new_in(error, Global) },
+            MakeFail::Const(key, error) => CheckFail::Const { owner, key, shown: lib_shown(r, key), error: Box::new(error) },
             MakeFail::Hidden(error) => super::opaque_auto::into_check_fail(r, owner, error),
         }
     }
@@ -3379,7 +3379,7 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
             r.store.truncate_active_consts(active_before);
             (got, asked)
         }
-        Err(e) => (Err(e), Vec::new_in(r.store.tys.alloc())),
+        Err(e) => (Err(e), Vec::new()),
     };
     // Check the primary request before staging or publishing sibling results.
     let value = match value {

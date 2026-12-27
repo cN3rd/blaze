@@ -365,8 +365,8 @@ pub(super) fn ctor_world<'n, S: NamesSource<'n>, T>(
         blocks: &blocks,
         path_marks: &[],
         path_ns: &[],
-        fills: RefCell::new(Vec::new_in(Global)),
-        gaps: RefCell::new(Vec::new_in(Global)),
+        fills: RefCell::new(Vec::new()),
+        gaps: RefCell::new(Vec::new()),
         reveal: super::opaque_auto::Reveal::All,
     };
     let out = f(&world);
@@ -409,7 +409,7 @@ fn variant_attributes_and_indexed_field_visibility_across_crates() {
             names, keys: &keys, index: &index, store: &store, buckets: None,
             owner: checker_of(module), module, params: &[], self_: &SelfTy::None,
             spell: &spell, traits: &[], blocks: &blocks, path_marks: &[], path_ns: &[],
-            fills: RefCell::new(Vec::new_in(Global)), gaps: RefCell::new(Vec::new_in(Global)),
+            fills: RefCell::new(Vec::new()), gaps: RefCell::new(Vec::new()),
             reveal: super::opaque_auto::Reveal::InBody,
         };
         assert!(world.supports_variant_attrs());
@@ -513,7 +513,7 @@ fn checked_scopes_partition_one_cache_and_track_impl_edits() {
                 names, keys: &keys, index: &index, store: &store, buckets: None,
                 owner: checker_of(module), module, params: &[], self_: &SelfTy::None,
                 spell: &spell, traits: &[], blocks: &blocks, path_marks: &[], path_ns: &[],
-                fills: RefCell::new(Vec::new_in(Global)), gaps: RefCell::new(Vec::new_in(Global)),
+                fills: RefCell::new(Vec::new()), gaps: RefCell::new(Vec::new()),
                 reveal: super::opaque_auto::Reveal::InBody,
             }
         };

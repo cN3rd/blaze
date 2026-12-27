@@ -973,7 +973,7 @@ fn path_and_member_at_same_directory_are_distinct_crates() {
 
 #[test]
 fn script_subject_has_one_lock_owner() {
-    let mut subjects = alloc::collections::BTreeMap::new_in(a());
+    let mut subjects = alloc::collections::BTreeMap::new();
     let subject = crate::script_subject("same", "1.0.0", Side::Target, &[], a());
     assert!(matches!(super::claim_script(&mut subjects, subject, LockId(4), "lib"), Ok(true)), "new owner");
     assert!(matches!(super::claim_script(&mut subjects, subject, LockId(4), "bin"), Ok(false)), "same owner");

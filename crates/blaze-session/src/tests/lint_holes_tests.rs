@@ -147,7 +147,7 @@ fn keys<K: UnitKey>(text: &str) -> std::vec::Vec<(std::string::String, ContentId
     let alloc = blaze_own::testing::heap().alloc();
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, alloc);
     let file = ContentId::of("lint holes tests", PATH.as_bytes());
-    let mut parts = std::vec::Vec::new_in(Global);
+    let mut parts = std::vec::Vec::new();
     let rules = Step::Suggest.rules().with(Rule::Allocs);
     crate::lints::parts_with::<K, Global>(&outline, text, PATH, file, crate::lints::marks_of(text, text), &rules, alloc, &mut parts).expect("the file's lint parts");
     let items = outline.items();
@@ -207,13 +207,13 @@ fn lint_every_unit<S: Split>(text: &str, rules: &RuleSet) -> (LintCounts, Answer
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, alloc);
     let file = ContentId::of("lint holes tests", PATH.as_bytes());
     let marks = crate::lints::marks_of(text, text);
-    let mut parts = std::vec::Vec::new_in(Global);
+    let mut parts = std::vec::Vec::new();
     crate::lints::parts_in(&outline, text, PATH, file, marks, rules, alloc, &mut parts).expect("the file's lint parts");
     // The file's own part (the one task) is no unit: every other part is.
     let whole = crate::lints::file_lints_name(file);
     let asked: std::vec::Vec<AskedUnit> = parts.iter().filter(|part| part.name != whole).map(|part| (part.name, part.place)).collect();
     let mut counts = LintCounts::default();
-    let mut did = std::vec::Vec::new_in(Global);
+    let mut did = std::vec::Vec::new();
     let items = outline.items();
     let chain_of = |at: usize| crate::work::item_chain(&outline, &items[at], text);
     crate::lints::lint_units_in::<S>(items, &chain_of, text, PATH, file, &asked, rules, marks, alloc, &mut counts, &mut did).expect("the file's units linted");
@@ -330,7 +330,7 @@ fn outline_of(text: &str, rules: &RuleSet) -> (std::vec::Vec<u8>, std::vec::Vec<
     let alloc = blaze_own::testing::heap().alloc();
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, alloc);
     let file = crate::signature::file_subject(PATH);
-    let mut parts = std::vec::Vec::new_in(Global);
+    let mut parts = std::vec::Vec::new();
     crate::lints::parts_in(&outline, text, PATH, file, crate::lints::marks_of(text, text), rules, alloc, &mut parts).expect("the file's lint parts");
     parts.sort_unstable_by_key(|part| part.name);
     let whole = crate::lints::file_lints_name(file);

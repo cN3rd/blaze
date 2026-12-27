@@ -57,7 +57,7 @@ const fn slot(offset: u32) -> ArgLoc {
 }
 
 fn locs(platform: Platform) -> Vec<ArgLoc, Global> {
-    let mut out = Vec::new_in(Global);
+    let mut out = Vec::new();
     match assign(&ARGS, Some(DECLARED), platform, &mut out) {
         Ok(()) => out,
         Err(error) => panic!("snprintf's arguments on {platform:?} have no places: {error}"),
@@ -76,7 +76,7 @@ fn snprintf_variadic_call_puts_the_varargs_on_the_stack_on_apple_and_in_register
 
     // The same call declared without `...` (a wrong `variadic_from`) puts them in registers on
     // Apple too: the flag is what moves them.
-    let mut out = Vec::new_in(Global);
+    let mut out = Vec::new();
     let placed = assign(&ARGS, None, Platform::Apple, &mut out);
     assert!(placed.is_ok(), "the same classes as a non-variadic call");
     assert_eq!(out[..], linux[..], "Apple without `...` is AAPCS64's register assignment");

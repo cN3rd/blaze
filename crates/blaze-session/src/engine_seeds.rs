@@ -182,7 +182,7 @@ pub(crate) fn crates_of<A: core::alloc::Allocator>(
 /// Every crate of `list` by its key's prefix, sorted. [`RequestTable::mount`]
 /// fills the closed crates' names keys once it knows which units are immutable.
 pub(crate) fn crates_unasked(list: &CrateList<'static>) -> std::vec::Vec<CrateAt, Global> {
-    let mut crates = std::vec::Vec::with_capacity_in(CrateGraph::len(list), Global);
+    let mut crates = std::vec::Vec::with_capacity(CrateGraph::len(list));
     each_crate_by(list, &|_: Name| None::<Key>, &mut |one| crates.push(one));
     close(list, &mut crates);
     crates.sort_unstable_by_key(|one| one.prefix);
@@ -196,8 +196,8 @@ pub(crate) fn closed_crates_from_answer(
     list: &CrateList<'_>,
     names_at: &dyn Fn(Name) -> Option<blaze_drive::Input>,
     alloc: SharedAlloc<'static>,
-) -> std::vec::Vec<CrateAt, SharedAlloc<'static>> {
-    let mut crates: std::vec::Vec<CrateAt, SharedAlloc<'static>> = std::vec::Vec::with_capacity_in(CrateGraph::len(list), alloc);
+) -> std::vec::Vec<CrateAt> {
+    let mut crates: std::vec::Vec<CrateAt> = std::vec::Vec::with_capacity(CrateGraph::len(list));
     each_crate_by(list, &|_: Name| None::<Key>, &mut |one| crates.push(one));
     close(list, &mut crates);
     for one in crates.iter_mut() {
@@ -220,7 +220,7 @@ pub(crate) fn closed_crates_from_answer(
 pub(crate) struct StandingFrozenHeads {
     globals: Globals,
     snapshot: crate::store::SharedSnapshot,
-    crates: std::vec::Vec<CrateAt, SharedAlloc<'static>>,
+    crates: std::vec::Vec<CrateAt>,
     tool: Tool,
     fault: std::sync::OnceLock<HeadReadFault>,
 }
@@ -278,7 +278,7 @@ impl blaze_ladder::front2::program::lazy::PolyCodeBacking for StandingPolyCodeBa
 impl StandingFrozenHeads {
     pub(crate) fn new(
         snapshot: crate::store::SharedSnapshot,
-        crates: std::vec::Vec<CrateAt, SharedAlloc<'static>>,
+        crates: std::vec::Vec<CrateAt>,
         tool: Tool,
         globals: Globals,
     ) -> Self {
@@ -326,7 +326,7 @@ impl blaze_ladder::front2::program::lazy::FrozenHeadSource for StandingFrozenHea
         match dependency_head_decoded(bytes, names_at, cell, alloc) {
             Ok(crate::store::record_codec::Decoded::Owned(decoded)) => Some(std::sync::Arc::new_in(decoded, alloc)),
             Ok(crate::store::record_codec::Decoded::Borrowed(raw)) => {
-                let mut owned = std::vec::Vec::with_capacity_in(raw.len(), alloc);
+                let mut owned = std::vec::Vec::with_capacity(raw.len());
                 owned.extend_from_slice(raw);
                 Some(std::sync::Arc::new_in(owned, alloc))
             }
@@ -472,13 +472,13 @@ pub(crate) enum Keyed {
 /// after each commit: engine_heads_once.rs `HeadsOnce::committed`).
 pub(crate) struct DependencyFinder<R> {
     pub(crate) records: R,
-    crates: std::vec::Vec<CrateAt, SharedAlloc<'static>>,
+    crates: std::vec::Vec<CrateAt>,
     tool: Tool,
 }
 
 impl<R: HeadRecords> DependencyFinder<R> {
     /// `crates`: [`crates_of`]'s (sorted by prefix).
-    pub(crate) fn new(records: R, crates: std::vec::Vec<CrateAt, SharedAlloc<'static>>, tool: Tool) -> DependencyFinder<R> {
+    pub(crate) fn new(records: R, crates: std::vec::Vec<CrateAt>, tool: Tool) -> DependencyFinder<R> {
         DependencyFinder { records, crates, tool }
     }
 
@@ -719,7 +719,7 @@ enum MemberRead {
 
 /// Store offsets, never references into a sibling snapshot field. Each shard is
 /// validated once even when several workers first ask for different members.
-type ShardOffsets = std::vec::Vec<(u128, usize, usize), SharedAlloc<'static>>;
+type ShardOffsets = std::vec::Vec<(u128, usize, usize)>;
 type ShardIndex = OnceLock<Result<ShardOffsets, &'static str>>;
 
 /// A dependency head's record looked up through the snapshot, once (rule 74).
@@ -757,7 +757,7 @@ pub(crate) enum HeadEntry {
 pub(crate) enum HeadEntries<'p> {
     /// From the whole plan (the phase path): each head task with a record, sorted by name, and
     /// each that failed, sorted.
-    Built { entries: std::vec::Vec<(Name, HeadEntry), SharedAlloc<'static>>, failed: std::vec::Vec<Name, SharedAlloc<'static>> },
+    Built { entries: std::vec::Vec<(Name, HeadEntry)>, failed: std::vec::Vec<Name> },
     /// On first ask, from the stored answer's pages (the ready path).
     Paged(PagedHeads<'p>),
 }
@@ -812,7 +812,7 @@ pub(crate) struct PagedHeads<'p> {
     /// Today's plan of each edited file (the engine's `Edit`), a deleted one's empty.
     files: &'p [(Name, &'p [Planned])],
     /// Sorted overlay of `Signature` rows updated by `Stage::Heads` during this request.
-    overlay: std::vec::Vec<(Name, HeadEntry), SharedAlloc<'static>>,
+    overlay: std::vec::Vec<(Name, HeadEntry)>,
     found: papaya::HashMap<Name, HeadEntry, foldhash::fast::FixedState>,
     records: AtomicU32,
     fault: std::sync::OnceLock<&'static str>,
@@ -821,7 +821,7 @@ pub(crate) struct PagedHeads<'p> {
 
 impl<'p> PagedHeads<'p> {
     pub(crate) fn new(pages: &'p dyn blaze_engine::StoredPages, files: &'p [(Name, &'p [Planned])], plant: PagedPlant, heap: &'static blaze_own::Heap) -> PagedHeads<'p> {
-        Self::with_overlay(pages, files, std::vec::Vec::new_in(heap.shared()), plant, heap)
+        Self::with_overlay(pages, files, std::vec::Vec::new(), plant, heap)
     }
 
     /// [`Self::new`] with a sorted in-memory `overlay` of `Signature` rows produced in
@@ -829,7 +829,7 @@ impl<'p> PagedHeads<'p> {
     pub(crate) fn with_overlay(
         pages: &'p dyn blaze_engine::StoredPages,
         files: &'p [(Name, &'p [Planned])],
-        overlay: std::vec::Vec<(Name, HeadEntry), SharedAlloc<'static>>,
+        overlay: std::vec::Vec<(Name, HeadEntry)>,
         plant: PagedPlant,
         _heap: &'static blaze_own::Heap,
     ) -> PagedHeads<'p> {
@@ -938,7 +938,7 @@ pub(crate) struct RequestTable<'p> {
     had_root: bool,
     listed_from_root: usize,
     /// Additional dependency head keys from the Heads stage (`list_too`), empty on warm edits.
-    added_listed: std::vec::Vec<Key, SharedAlloc<'static>>,
+    added_listed: std::vec::Vec<Key>,
     /// What was read of the head tasks' records, by member cell.
     members: papaya::HashMap<CellId, OnceLock<MemberRead>, foldhash::fast::FixedState>,
     /// The member cells taken from them.
@@ -1014,8 +1014,8 @@ impl<'p> RequestTable<'p> {
         heap: &'static blaze_own::Heap,
     ) -> Result<RequestTable<'p>, CliError> {
         let shared = heap.shared();
-        let mut entries = std::vec::Vec::new_in(shared);
-        let mut failed: std::vec::Vec<Name, SharedAlloc<'static>> = std::vec::Vec::new_in(shared);
+        let mut entries = std::vec::Vec::new();
+        let mut failed: std::vec::Vec<Name> = std::vec::Vec::new();
         for one in planned.iter().filter(|one| one.name.kind == Kind::Signature) {
             let Some(row) = view.row(one.name) else { continue };
             if row.failed {
@@ -1073,7 +1073,7 @@ impl<'p> RequestTable<'p> {
             tool,
             had_root,
             listed_from_root,
-            added_listed: std::vec::Vec::new_in(shared),
+            added_listed: std::vec::Vec::new(),
             members: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             taken: papaya::HashSet::with_hasher(foldhash::fast::FixedState::default()),
             dependencies: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
@@ -2042,7 +2042,7 @@ mod renew_tests {
         let root = "engine-dependency-heads.race";
         let table = RequestTable::of(
             &mut store,
-            HeadEntries::Built { entries: std::vec::Vec::new_in(heap.shared()), failed: std::vec::Vec::new_in(heap.shared()) },
+            HeadEntries::Built { entries: std::vec::Vec::new(), failed: std::vec::Vec::new() },
             (std::vec::Vec::new(), CrateNames::Listed),
             root,
             Tool(ContentId([1; 32])),
@@ -2100,7 +2100,7 @@ mod renew_tests {
         // Warm edit: 0 new heads frozen, empty `list_too` -> 0 root probes!
         let mut table = RequestTable::of(
             &mut store,
-            HeadEntries::Built { entries: std::vec::Vec::new_in(heap.shared()), failed: std::vec::Vec::new_in(heap.shared()) },
+            HeadEntries::Built { entries: std::vec::Vec::new(), failed: std::vec::Vec::new() },
             (std::vec::Vec::new(), CrateNames::Listed),
             root,
             Tool(ContentId([1; 32])),
@@ -2120,7 +2120,7 @@ mod renew_tests {
         store.put(extra, b"extra-head").expect("put extra head");
         let mut table2 = RequestTable::of(
             &mut store,
-            HeadEntries::Built { entries: std::vec::Vec::new_in(heap.shared()), failed: std::vec::Vec::new_in(heap.shared()) },
+            HeadEntries::Built { entries: std::vec::Vec::new(), failed: std::vec::Vec::new() },
             (std::vec::Vec::new(), CrateNames::Listed),
             root,
             Tool(ContentId([1; 32])),

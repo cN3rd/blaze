@@ -556,7 +556,7 @@ impl Tcp {
         match options == TcpOptions::DEFAULT {
             true => Tcp(None),
             // alloc: a connect's or listen's options, once per call that names them.
-            false => Tcp(Some(Box::new_in(options, Global))),
+            false => Tcp(Some(Box::new(options))),
         }
     }
 

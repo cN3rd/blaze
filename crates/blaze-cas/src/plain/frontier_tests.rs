@@ -13,7 +13,7 @@ fn key(n: u32) -> Key {
 }
 
 fn config(process: u64, boot: u64, alloc: Kept) -> PlainConfig<Kept> {
-    let mut writes = Vec::new_in(alloc);
+    let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "store directory"),

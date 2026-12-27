@@ -104,7 +104,7 @@ fn canonical_single_record_and_multi_record_stride() {
         assert_eq!(entry.key, key.0);
         assert_eq!(must_ok(usize::try_from(entry.len), "entry length"), EXTENT_ENVELOPE_HEAD_LEN + n);
         let row = Segment::of(&desc, must_ok(u64::try_from(bytes.len()), "segment length"));
-        let mut canonical = Vec::new_in(&root);
+        let mut canonical = Vec::new();
         let reference = RecordRef { key: entry.key, tag: entry.tag };
         must_ok(seal_segment(NS, &[(reference, &bytes[HEADER..PAGE + n])], &mut canonical), "seal canonical segment");
         assert_eq!(canonical.as_slice(), bytes.as_slice());

@@ -33,11 +33,8 @@
 //! last adds at least one bit to some block's row, and there are `blocks * locals` bits.
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecInCompat;
-use alloc::vec::Vec;
-use core::alloc::Allocator;
+use std::vec::Vec;
 
-use crate::ScratchVec;
 use crate::bits::{self, BitWorklist, BlockBits};
 use crate::flow::{Block, Bound, Flow, Local, Operand, Place, Stmt, StmtKind};
 use crate::moves::{Inits, for_each_operand, inits};
@@ -46,15 +43,15 @@ use crate::record::Plant;
 /// The locals a coroutine body saves (coroutines.md D-A1 of port27/tempo-run/ASYNC.md):
 /// at some `Suspend`, maybe storage-live and (live by use on its resume or cancel path, or
 /// maybe borrowed since its `StorageLive`).
-pub struct Saved<A: Allocator> {
+pub struct Saved {
     /// One bit per local of the flow (`ceil(flow.locals / 64)` words): bit `l` is set when
     /// local `l` is saved at some `Suspend`. Bit 0 is never set.
-    pub bits: Vec<u64, A>,
+    pub bits: Vec<u64>,
     /// The number of `Suspend` statements in the body.
     pub suspends: u32,
 }
 
-impl<A: Allocator> Saved<A> {
+impl Saved {
     /// Whether local `l` is saved at some suspension; a local the flow does not have is not.
     pub fn is_saved(&self, l: Local) -> bool {
         l.index() / 64 < self.bits.len() && bits::test(&self.bits, l.index())
@@ -78,52 +75,51 @@ const MAX_CONFLICT_LOCALS: usize = 4096;
 /// iff saved locals `locals[i]` and `locals[j]` may be storage-live simultaneously at some point
 /// in the flow). An empty `conflicts` slice when `locals` is non-empty means the body exceeded
 /// [`MAX_CONFLICT_LOCALS`] and callers must not overlap its saved locals.
-pub struct SavedPlan<A: Allocator> {
-    pub saved: Saved<A>,
-    pub locals: ScratchVec<Local, A>,
-    pub conflicts: ScratchVec<u64, A>,
+pub struct SavedPlan {
+    pub saved: Saved,
+    pub locals: Vec<Local>,
+    pub conflicts: Vec<u64>,
 }
 
 /// The saved locals of `flow`, the union over its `Suspend` statements.
-pub fn saved<A: Allocator + Copy>(flow: &Flow<A>, alloc: A) -> Result<Saved<A>, Bound> {
-    saved_with(flow, true, false, alloc).map(|p| p.saved)
+pub fn saved(flow: &Flow) -> Result<Saved, Bound> {
+    saved_with(flow, true, false).map(|p| p.saved)
 }
 
 /// The saved locals of `flow` plus their pairwise storage-conflict matrix for overlapping
 /// coroutine state layout.
-pub fn saved_plan<A: Allocator + Copy>(flow: &Flow<A>, alloc: A) -> Result<SavedPlan<A>, Bound> {
-    saved_with(flow, true, true, alloc)
+pub fn saved_plan(flow: &Flow) -> Result<SavedPlan, Bound> {
+    saved_with(flow, true, true)
 }
 
 #[cfg(test)]
-pub(crate) fn saved_planted<A: Allocator + Copy>(
-    flow: &Flow<A>,
+pub(crate) fn saved_planted(
+    flow: &Flow,
     plant: SavedPlant,
-    alloc: A,
-) -> Result<Saved<A>, Bound> {
-    saved_with(flow, plant != SavedPlant::NoBorrows, false, alloc).map(|p| p.saved)
+) -> Result<Saved, Bound> {
+    saved_with(flow, plant != SavedPlant::NoBorrows, false).map(|p| p.saved)
 }
 
-fn saved_with<A: Allocator + Copy>(flow: &Flow<A>, borrows: bool, want_conflicts: bool, alloc: A) -> Result<SavedPlan<A>, Bound> {
+fn saved_with(flow: &Flow, borrows: bool, want_conflicts: bool) -> Result<SavedPlan, Bound> {
     flow.validate()?;
     let locals = usize::try_from(flow.locals).unwrap_or(usize::MAX);
     let words = crate::bits::words_for(locals);
-    let mut out = Vec::from_elem_in(0u64, words, alloc);
+    let mut out = vec![0u64; words];
     let suspends =
         u32::try_from(flow.stmts.iter().filter(|row| matches!(row.kind, StmtKind::Suspend { .. })).count()).unwrap_or(u32::MAX);
     if suspends == 0 {
         return Ok(SavedPlan {
             saved: Saved { bits: out, suspends },
-            locals: ScratchVec::new_in(alloc),
-            conflicts: ScratchVec::new_in(alloc),
+            locals: Vec::new(),
+            conflicts: Vec::new(),
         });
     }
-    let cfg = cfg_postorder(flow, alloc);
+    let cfg = cfg_postorder(flow);
     let blocks_u64 = crate::count64(cfg.postorder.len());
     let limit = blocks_u64.saturating_mul(u64::from(flow.locals)).saturating_add(1);
 
     // A lone StorageDead ends an implicit entry lifetime, even on a cancel edge.
-    let mut named = ScratchVec::from_elem_in(0u64, words, alloc);
+    let mut named = vec![0u64; words];
     for &b in cfg.postorder.iter() {
         let range = flow.blocks[crate::wide(b)];
         for s in range.start..range.end {
@@ -132,22 +128,22 @@ fn saved_with<A: Allocator + Copy>(flow: &Flow<A>, borrows: bool, want_conflicts
             }
         }
     }
-    let mut entry = ScratchVec::from_elem_in(0u64, words, alloc);
+    let mut entry = vec![0u64; words];
     let args = usize::try_from(flow.args).unwrap_or(usize::MAX);
     for l in 1..locals {
         if l <= args || !bits::test(&named, l) {
             bits::put(&mut entry, l, true);
         }
     }
-    let storage = forward(flow, &cfg, &entry, storage_step, limit, "maybe storage-live passes", alloc)?;
-    let none = ScratchVec::from_elem_in(0u64, words, alloc);
-    let borrowed = forward(flow, &cfg, &none, borrow_step, limit, "maybe borrowed passes", alloc)?;
-    let init = inits(flow, Plant::None, alloc)?;
-    let live = live_by_use(flow, &cfg, &init, limit, alloc)?;
+    let storage = forward(flow, &cfg, &entry, storage_step, limit, "maybe storage-live passes")?;
+    let none = vec![0u64; words];
+    let borrowed = forward(flow, &cfg, &none, borrow_step, limit, "maybe borrowed passes")?;
+    let init = inits(flow, Plant::None)?;
+    let live = live_by_use(flow, &cfg, &init, limit)?;
 
-    let mut st = ScratchVec::from_elem_in(0u64, words, alloc);
-    let mut bo = ScratchVec::from_elem_in(0u64, words, alloc);
-    let mut keep = ScratchVec::from_elem_in(0u64, words, alloc);
+    let mut st = vec![0u64; words];
+    let mut bo = vec![0u64; words];
+    let mut keep = vec![0u64; words];
     for &block in cfg.postorder.iter() {
         let b = Block(block);
         let range = flow.blocks[b.index()];
@@ -175,16 +171,16 @@ fn saved_with<A: Allocator + Copy>(flow: &Flow<A>, borrows: bool, want_conflicts
     }
     let saved = Saved { bits: out, suspends };
     if !want_conflicts {
-        return Ok(SavedPlan { saved, locals: ScratchVec::new_in(alloc), conflicts: ScratchVec::new_in(alloc) });
+        return Ok(SavedPlan { saved, locals: Vec::new(), conflicts: Vec::new() });
     }
-    let mut saved_locals = ScratchVec::new_in(alloc);
+    let mut saved_locals = Vec::new();
     for l in flow.args.saturating_add(1)..flow.locals {
         let local = Local(l);
         if saved.is_saved(local) {
             saved_locals.push(local);
         }
     }
-    let conflicts = compute_conflicts(flow, &cfg, &storage, &saved_locals, alloc);
+    let conflicts = compute_conflicts(flow, &cfg, &storage, &saved_locals);
     Ok(SavedPlan { saved, locals: saved_locals, conflicts })
 }
 
@@ -201,27 +197,26 @@ fn each_bit(words: &[u64], mut f: impl FnMut(usize)) {
 /// Pairwise storage-conflict bit matrix over `saved_locals`: row `i` holds bit `j` when some
 /// point of `flow` has both `saved_locals[i]` and `saved_locals[j]` maybe storage-live (or
 /// accesses one while the other is storage-live).
-fn compute_conflicts<A: Allocator + Copy>(
-    flow: &Flow<A>,
-    cfg: &Reachable<A>,
-    storage: &BlockBits<A>,
+fn compute_conflicts(
+    flow: &Flow,
+    cfg: &Reachable,
+    storage: &BlockBits,
     saved_locals: &[Local],
-    alloc: A,
-) -> ScratchVec<u64, A> {
+) -> Vec<u64> {
     let n = saved_locals.len();
     if n == 0 || n > MAX_CONFLICT_LOCALS {
-        return ScratchVec::new_in(alloc);
+        return Vec::new();
     }
     let locals = usize::try_from(flow.locals).unwrap_or(usize::MAX);
-    let mut ordinal = ScratchVec::from_elem_in(u32::MAX, locals, alloc);
+    let mut ordinal = vec![u32::MAX; locals];
     for (i, &local) in saved_locals.iter().enumerate() {
         if local.index() < locals {
             ordinal[local.index()] = crate::low32(i);
         }
     }
     let rw = crate::bits::words_for(n);
-    let mut matrix = ScratchVec::from_elem_in(0u64, n * rw, alloc);
-    let mut cur = ScratchVec::from_elem_in(0u64, rw, alloc);
+    let mut matrix = vec![0u64; n * rw];
+    let mut cur = vec![0u64; rw];
     let mark_live = |local: Local, ordinal: &[u32], cur: &mut [u64], matrix: &mut [u64]| {
         let ord = ordinal.get(local.index()).copied().unwrap_or(u32::MAX);
         if ord == u32::MAX {
@@ -295,7 +290,7 @@ fn compute_conflicts<A: Allocator + Copy>(
     matrix
 }
 
-fn storage_step<A: Allocator>(flow: &Flow<A>, s: Stmt, row: &mut [u64]) {
+fn storage_step(flow: &Flow, s: Stmt, row: &mut [u64]) {
     match flow.stmt(s).kind {
         StmtKind::StorageLive(l) => bits::put(row, l.index(), true),
         StmtKind::StorageDead(l) => bits::put(row, l.index(), false),
@@ -306,7 +301,7 @@ fn storage_step<A: Allocator>(flow: &Flow<A>, s: Stmt, row: &mut [u64]) {
     }
 }
 
-fn borrow_step<A: Allocator>(flow: &Flow<A>, s: Stmt, row: &mut [u64]) {
+fn borrow_step(flow: &Flow, s: Stmt, row: &mut [u64]) {
     match flow.stmt(s).kind {
         StmtKind::Assign { .. } => {
             if let Some(place) = flow.addressed_place(s) {
@@ -323,18 +318,18 @@ fn borrow_step<A: Allocator>(flow: &Flow<A>, s: Stmt, row: &mut [u64]) {
 }
 
 /// Dense ranks for worklists, original block IDs for the flow and bit matrices.
-struct Reachable<A: Allocator> {
-    postorder: ScratchVec<u32, A>,
-    rank: ScratchVec<u32, A>,
+struct Reachable {
+    postorder: Vec<u32>,
+    rank: Vec<u32>,
 }
 
 /// Iterative DFS from the validated entry. A dead predecessor can point into the
 /// reachable graph, so both forward seeds and reverse edges must use this same set.
-fn cfg_postorder<A: Allocator + Copy>(flow: &Flow<A>, alloc: A) -> Reachable<A> {
+fn cfg_postorder(flow: &Flow) -> Reachable {
     let nb = flow.blocks.len();
-    let mut postorder = ScratchVec::with_capacity_in(nb, alloc);
-    let mut rank = ScratchVec::from_elem_in(u32::MAX, nb, alloc);
-    let mut dfs: ScratchVec<(u32, u32), A> = ScratchVec::with_capacity_in(nb, alloc);
+    let mut postorder = Vec::with_capacity(nb);
+    let mut rank = vec![u32::MAX; nb];
+    let mut dfs: Vec<(u32, u32)> = Vec::with_capacity(nb);
     // Mark on discovery to break cycles, then write the final rank on exit.
     rank[0] = 0;
     dfs.push((0, 0));
@@ -358,18 +353,17 @@ fn cfg_postorder<A: Allocator + Copy>(flow: &Flow<A>, alloc: A) -> Reachable<A> 
 /// A forward union problem at block grain: row `b` is the state on entry to block `b`.
 /// Precomputes per-block 64-bit word `(gen, keep)` bitsets once in `O(stmts)` and solves via an
 /// RPO `BitWorklist` using 64-local word-parallel `union_and_from` (`out = (in & keep) | gen`).
-fn forward<A: Allocator + Copy>(
-    flow: &Flow<A>,
-    cfg: &Reachable<A>,
+fn forward(
+    flow: &Flow,
+    cfg: &Reachable,
     entry: &[u64],
-    step: fn(&Flow<A>, Stmt, &mut [u64]),
+    step: fn(&Flow, Stmt, &mut [u64]),
     limit: u64,
     what: &'static str,
-    alloc: A,
-) -> Result<BlockBits<A>, Bound> {
+) -> Result<BlockBits, Bound> {
     let blocks = cfg.postorder.len();
     let cols = usize::try_from(flow.locals).unwrap_or(usize::MAX);
-    let mut rows = BlockBits::new_in(flow, cols, alloc);
+    let mut rows = BlockBits::new(flow, cols);
     if blocks == 0 {
         return Ok(rows);
     }
@@ -379,10 +373,10 @@ fn forward<A: Allocator + Copy>(
         return Ok(rows);
     }
     let last_mask = if cols % 64 == 0 { u64::MAX } else { (1u64 << (cols % 64)) - 1 };
-    let mut block_out = BlockBits::new_in(flow, cols, alloc);
-    let mut block_keep = BlockBits::new_ones_in(flow, cols, alloc);
-    let mut gen_row = ScratchVec::from_elem_in(0u64, words, alloc);
-    let mut keep = ScratchVec::from_elem_in(0u64, words, alloc);
+    let mut block_out = BlockBits::new(flow, cols);
+    let mut block_keep = BlockBits::new_ones(flow, cols);
+    let mut gen_row = vec![0u64; words];
+    let mut keep = vec![0u64; words];
 
     for &b in cfg.postorder.iter() {
         let blk = Block(b);
@@ -404,7 +398,7 @@ fn forward<A: Allocator + Copy>(
         block_out.union_and_from(Block(0), &rows, Block(0), &block_keep, Block(0));
     }
 
-    let mut worklist = BitWorklist::new_in(blocks, alloc);
+    let mut worklist = BitWorklist::new(blocks);
     for (rpo_rank, &b) in cfg.postorder.iter().rev().enumerate() {
         if block_out.row_is_nonempty(Block(b)) {
             worklist.push(rpo_rank);
@@ -432,7 +426,7 @@ fn forward<A: Allocator + Copy>(
 }
 
 /// Live by use, backward through statement `s`: `row` is live after `s` on entry, before on exit.
-fn live_step<A: Allocator>(flow: &Flow<A>, init: &Inits<A>, s: Stmt, row: &mut [u64]) {
+fn live_step(flow: &Flow, init: &Inits, s: Stmt, row: &mut [u64]) {
     let local = |p: Place| flow.place(p).local.index();
     let read = |o: Operand, row: &mut [u64]| {
         if let Operand::Copy(p) | Operand::Move(p) = o {
@@ -496,16 +490,15 @@ fn live_step<A: Allocator>(flow: &Flow<A>, init: &Inits<A>, s: Stmt, row: &mut [
 /// Live by use on entry to each block, backward. Precomputes per-block 64-bit word `(gen, keep)`
 /// bitsets once in `O(stmts)` and solves via a postorder `BitWorklist` using 64-local word-parallel
 /// `union_and_from` (`in = (out & keep) | gen`).
-fn live_by_use<A: Allocator + Copy>(
-    flow: &Flow<A>,
-    cfg: &Reachable<A>,
-    init: &Inits<A>,
+fn live_by_use(
+    flow: &Flow,
+    cfg: &Reachable,
+    init: &Inits,
     limit: u64,
-    alloc: A,
-) -> Result<BlockBits<A>, Bound> {
+) -> Result<BlockBits, Bound> {
     let blocks = flow.blocks.len();
     let cols = usize::try_from(flow.locals).unwrap_or(usize::MAX);
-    let mut rows = BlockBits::new_in(flow, cols, alloc);
+    let mut rows = BlockBits::new(flow, cols);
     if blocks == 0 {
         return Ok(rows);
     }
@@ -514,13 +507,13 @@ fn live_by_use<A: Allocator + Copy>(
         return Ok(rows);
     }
     let last_mask = if cols % 64 == 0 { u64::MAX } else { (1u64 << (cols % 64)) - 1 };
-    let mut block_live_out = BlockBits::new_in(flow, cols, alloc);
-    let mut block_keep = BlockBits::new_ones_in(flow, cols, alloc);
-    let mut gen_row = ScratchVec::from_elem_in(0u64, words, alloc);
-    let mut keep = ScratchVec::from_elem_in(0u64, words, alloc);
+    let mut block_live_out = BlockBits::new(flow, cols);
+    let mut block_keep = BlockBits::new_ones(flow, cols);
+    let mut gen_row = vec![0u64; words];
+    let mut keep = vec![0u64; words];
 
     // Build reverse CFG CSR once in `O(B + E)` so backward worklist propagation never scans all blocks.
-    let mut pred_off = ScratchVec::from_elem_in(0usize, blocks + 1, alloc);
+    let mut pred_off = vec![0usize; blocks + 1];
     for &b in cfg.postorder.iter() {
         flow.for_each_block_succ(Block(b), |t| {
             let count = &mut pred_off[t.index()];
@@ -537,7 +530,7 @@ fn live_by_use<A: Allocator + Copy>(
         *c = total_preds;
     }
     pred_off[blocks] = total_preds;
-    let mut pred_entries = ScratchVec::from_elem_in(0u32, total_preds, alloc);
+    let mut pred_entries = vec![0u32; total_preds];
     for &b in cfg.postorder.iter() {
         flow.for_each_block_succ(Block(b), |t| {
             let ti = t.index();
@@ -563,7 +556,7 @@ fn live_by_use<A: Allocator + Copy>(
         block_keep.write_row_from(blk, &keep);
     }
 
-    let mut worklist = BitWorklist::new_in(cfg.postorder.len(), alloc);
+    let mut worklist = BitWorklist::new(cfg.postorder.len());
     for &block in cfg.postorder.iter() {
         let blk = Block(block);
         let b = blk.index();

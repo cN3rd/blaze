@@ -268,7 +268,7 @@ mod tests {
         let child = crate::ok(start_run(&sh("printf '\\000\\000\\000\\002hi' >&3"), &link(&given, null))).child;
         drop(end);
         let clock = Monotonic::new();
-        let mut inbox = std::vec::Vec::new_in(blaze_own::testing::heap().alloc());
+        let mut inbox = std::vec::Vec::new();
         let got = parent.recv_message(&mut inbox, 64, Deadline::after(clock.now(), Duration::from_secs(20)), &clock);
         assert_eq!(crate::ok(got), Message::Whole { len: 6 });
         assert_eq!(&inbox[..], b"\0\0\0\x02hi");

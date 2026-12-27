@@ -16,8 +16,6 @@
 
 use core::fmt;
 
-use blaze_int::Int;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::enc::{EncError, Output, bits, ef, groups, len32, patch32, read32, read64};
@@ -95,8 +93,7 @@ impl Layout {
 /// Append one column. Returns its byte length. Check input before growing
 /// the output so a rejected sequence leaves any earlier columns intact.
 pub fn encode_to<T: crate::Native + Into<u64>>(
-    values: &[T],  out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    values: &[T], out: &mut Vec<u8>,
 ) -> Result<usize, EliasFanoError> {
     let n = values.len();
     let count = len32(n, "Elias-Fano offsets")?;
@@ -110,11 +107,11 @@ pub fn encode_to<T: crate::Native + Into<u64>>(
     }
     let layout = Layout::new(n, universe)?;
     let width = layout.width;
-    let bytes = out.zeros(layout.end, alloc)?;
+    let bytes = out.zeros(layout.end)?;
     bytes.get_mut(..6).ok_or_else(|| corrupt("missing magic", 0))?.copy_from_slice(MAGIC);
     *bytes.get_mut(6).ok_or_else(|| corrupt("missing low width", 6))? = width;
     patch32(bytes, 8, count)?;
-    patch32(bytes, 12, layout.high_bits.truncate_to::<u32>())?;
+    patch32(bytes, 12, layout.high_bits as u32)?;
     bytes.get_mut(16..HEADER).ok_or_else(|| corrupt("missing universe", 16))?
         .copy_from_slice(&universe.to_le_bytes());
     let mask = bits::mask(width);
@@ -127,30 +124,28 @@ pub fn encode_to<T: crate::Native + Into<u64>>(
     let high = data.get_mut(layout.high..).ok_or_else(|| corrupt("missing high bits", layout.high))?;
     for (i, &item) in values.iter().enumerate() {
         let value: u64 = item.into();
-        let at = i + (value >> width).truncate_to::<usize>();
+        let at = i + ((value >> width) as usize);
         *high.get_mut(at / 8).ok_or_else(|| corrupt("missing high bit", layout.high + at / 8))?
             |= 1u8 << (at % 8);
     }
     for (bit, base) in [(Bit::One, 0), (Bit::Zero, layout.zeros - layout.ones)] {
         ef::samples(|w| ef::word_at(high, w * 8), layout.high_bits, bit, |rank, at| {
-            patch32(hints, base + rank * 4, at.truncate_to::<u32>())
+            patch32(hints, base + rank * 4, at as u32)
         })?;
     }
     Ok(layout.end)
 }
 
 pub fn encode_u32_to(
-    values: &[u32],  out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    values: &[u32], out: &mut Vec<u8>,
 ) -> Result<usize, EliasFanoError> {
-    encode_to(values, out, alloc)
+    encode_to(values, out)
 }
 
 pub fn encode_u64_to(
-    values: &[u64],  out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    values: &[u64], out: &mut Vec<u8>,
 ) -> Result<usize, EliasFanoError> {
-    encode_to(values, out, alloc)
+    encode_to(values, out)
 }
 
 /// A verified, allocation-free view. The high length and both directories
@@ -258,7 +253,7 @@ impl<'a> EliasFanoView<'a> {
 
     #[inline(always)]
     fn value(&self, at: usize, i: usize) -> u64 {
-        ((at - i).widen_to::<u64>() << self.width) | bits::get(self.low, i, self.width)
+        (((at - i) as u64) << self.width) | bits::get(self.low, i, self.width)
     }
 
     #[inline(always)]
@@ -321,7 +316,7 @@ impl<'a> EliasFanoView<'a> {
         if val >= self.universe {
             return Some((self.n - 1, self.universe));
         }
-        let Ok(bucket) = (val >> self.width).narrow::<usize>() else {
+        let Ok(bucket) = usize::try_from(val >> self.width) else {
             return None;
         };
         let stop = self.select0(bucket)?;
@@ -366,10 +361,10 @@ impl<'a> EliasFanoView<'a> {
 
 /// Validate and append all offsets, returning the number appended.
 pub fn decode(
-    bytes: &[u8],  out: &mut Vec<u64>
+    bytes: &[u8], out: &mut Vec<u64>
 ) -> Result<usize, EliasFanoError> {
     let view = EliasFanoView::from_bytes(bytes)?;
-    out.try_reserve(view.len()).map_err(blaze_own::AllocFailure::from).map_err(EncError::Alloc)?;
+    out.reserve(view.len());
     for value in view.values() {
         out.push(value);
     }
@@ -378,9 +373,6 @@ pub fn decode(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::DropWith;
-    use blaze_own::LinearGuard;
-
     use super::*;
 
     fn check_word(word: u64) {
@@ -421,9 +413,8 @@ mod tests {
     #[test]
     fn wire_positions_are_lsb_first_and_include_the_final_zero() {
         // n = 4, U = 17, l = 2. Lows [1,1,2,1], ones at [0,1,3,7].
-        let alloc = blaze_own::testing::heap().alloc();
         let mut out = Vec::new();
-        ({ crate::enc::encode_elias_fano(&[1u32, 1, 6, 17], &mut out, alloc) }).unwrap();
+        ({ crate::enc::encode_elias_fano(&[1u32, 1, 6, 17], &mut out) }).unwrap();
         assert_eq!(out.as_slice(), &[
             b'B', b'Z', b'E', b'F', b'0', b'1', 2, 0,
             4, 0, 0, 0, 9, 0, 0, 0,
@@ -447,15 +438,14 @@ mod tests {
 
     #[test]
     fn rejects_truncation_padding_invalid_order_and_inexact_directories() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut out = Vec::new();
         let mut values = [0u64; 513];
         // Width 3. Two equal initial values let a single low bit break order.
         for (i, slot) in values.iter_mut().enumerate().skip(2) {
-            *slot = i.widen_to::<u64>() * 9;
+            *slot = (i as u64) * 9;
         }
         let layout = Layout::new(values.len(), values[512]).unwrap();
-        ({ encode_u64_to(&values, &mut out, alloc) }).unwrap();
+        ({ encode_u64_to(&values, &mut out) }).unwrap();
         assert_eq!(out.len(), layout.end);
         assert_eq!(EliasFanoView::from_bytes(&out).unwrap().low_bits(), 3);
         for end in 0..out.len() {
@@ -476,7 +466,7 @@ mod tests {
         assert!(patch32(&mut out, 8, u32::MAX).is_ok());
         assert!(EliasFanoView::from_bytes(&out).is_err());
         out.clear();
-        ({ encode_u64_to(&[], &mut out, alloc) }).unwrap();
+        ({ encode_u64_to(&[], &mut out) }).unwrap();
         assert_eq!(out.len(), HEADER);
         out[16] = 1;
         assert!(EliasFanoView::from_bytes(&out).is_err());

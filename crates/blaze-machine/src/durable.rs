@@ -2,7 +2,7 @@
 //! scale-to-zero replay handler (`blaze_machine::durable`).
 //!
 //! Extends [`crate::RecordHandler`]'s deterministic transcript model with a `#![no_std]`,
-//! zero-heap, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]` canonical CBOR event/transcript
+//! bounded inline storage, `#![forbid(unsafe_code)]` canonical CBOR event/transcript
 //! log ([`DurableJournal`]) so ANY sans-IO [`crate::Machine`] can:
 //!
 //! 1. Record every `(Request, Answer)` transition and lifecycle `Event` into a monotonic
@@ -24,7 +24,6 @@ mod tests;
 
 use core::fmt;
 
-use crate::planted::Plants;
 use crate::{Perform, Request};
 
 pub use self::handler::{DurableRecorder, DurableReplayHandler, drive_and_snapshot};
@@ -58,21 +57,6 @@ impl SchemaHash {
         &self.0
     }
 }
-
-/// Planted-bug switches for DST oracle controls (rules 43 & 53).
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub enum DurablePlant {
-    #[default]
-    None,
-    /// Skip SHA-256 integrity verification during [`DurableJournal::decode_cbor_with_plant`].
-    SkipIntegrityCheck,
-    /// Silently omit the final entry during [`DurableJournal::encode_cbor_with_plant`].
-    DropLastEntryOnEncode,
-    /// Ignore divergent request payloads during [`DurableReplayHandler`] replay.
-    IgnoreReplayMismatch,
-}
-
-impl Plants for DurablePlant {}
 
 /// Typed error returned by [`DurableJournal`] operations, codecs, and replay verification
 /// (rule 3 `no-fallback`, rule 19 `errors-name-the-thing`).

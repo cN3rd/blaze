@@ -1,9 +1,8 @@
 //! Stage A borrow and move IR: flat body tables, typed IDs, a builder and a stable text format.
 
-use blaze_own::cap::VecCompat;
-use alloc::collections::BTreeMap;
-use alloc::vec::Vec;
-use core::{alloc::Allocator, fmt};
+use std::collections::BTreeMap;
+use std::vec::Vec;
+use core::fmt;
 
 /// Compact 256-bit field/column mask (`Copy`, zero allocation) covering up to 256 struct fields
 /// or `Soa<T>` columns (`0..=255`).
@@ -495,43 +494,43 @@ pub enum FlowError {
 }
 
 /// One body's flow: every table flat, every id an index into one of them.
-pub struct Flow<A: Allocator> {
+pub struct Flow {
     pub locals: u32,
     pub args: u32,
-    pub places: Vec<PlaceRow, A>,
-    pub stmts: Vec<StmtRow, A>,
+    pub places: Vec<PlaceRow>,
+    pub stmts: Vec<StmtRow>,
     /// Block `b` is `stmts[blocks[b].start..blocks[b].end]`; the last row is its terminator.
-    pub blocks: Vec<Ops, A>,
-    pub stmt_block: Vec<Block, A>,
-    pub operands: Vec<Operand, A>,
+    pub blocks: Vec<Ops>,
+    pub stmt_block: Vec<Block>,
+    pub operands: Vec<Operand>,
     /// Sparse, in statement order. Raw pointer creation does not transfer
     /// the source value or issue a loan. See [`Flow::raw_address`].
-    raw_addresses: crate::ScratchVec<(Stmt, Place, bool), A>,
-    pub succ: Vec<Block, A>,
-    pub loans: Vec<LoanRow, A>,
+    raw_addresses: Vec<(Stmt, Place, bool)>,
+    pub succ: Vec<Block>,
+    pub loans: Vec<LoanRow>,
     /// `subset_base(from, into, Mid(stmt))`: the facts a statement makes (an assignment's,
     /// a reborrow's or a call's constraints), in statement order.
-    pub subsets: Vec<(Stmt, Origin, Origin), A>,
+    pub subsets: Vec<(Stmt, Origin, Origin)>,
     pub origins: u32,
-    pub placeholder: Vec<bool, A>,
+    pub placeholder: Vec<bool>,
     /// `(local, origin)`: the local's type mentions the origin. Sorted.
-    pub local_origins: Vec<(Local, Origin), A>,
+    pub local_origins: Vec<(Local, Origin)>,
     /// Subset of `local_origins` whose positions do NOT run a destructor on `StmtKind::Drop`
     /// (RFC 1327 / dropck: e.g. `&'a mut U` inside `Result<&'a mut U, E>`). Sorted.
-    pub local_no_drop_origins: Vec<(Local, Origin), A>,
+    pub local_no_drop_origins: Vec<(Local, Origin)>,
     /// Known `from: into` between placeholders (the signature's bounds).
-    pub known: Vec<(Origin, Origin), A>,
+    pub known: Vec<(Origin, Origin)>,
     /// Parameters of type `&out T`: the pointer local itself starts initialized, while its
     /// dereferenced pointee `(*arg)` starts uninitialized at function entry.
-    pub out_params: Vec<Local, A>,
+    pub out_params: Vec<Local>,
     /// Each local's own place: `Place(l)` for the locals the builder was made with, a later row
     /// for a local added while lowering ([`FlowBuilder::add_local`]).
-    pub local_places: Vec<Place, A>,
+    pub local_places: Vec<Place>,
     /// Field bitmasks for [`Proj::Fields`] projections (empty for bodies without view borrows).
-    pub field_masks: Vec<FieldMask, A>,
+    pub field_masks: Vec<FieldMask>,
 }
 
-impl<A: Allocator> Flow<A> {
+impl Flow {
     // Tables remain publicly mutable. Recheck the references at analysis boundaries,
     // including before the fast verifier can issue a proof. No graph traversal is needed:
     // parents precede children and each statement names its unique containing block.
@@ -1033,11 +1032,11 @@ impl<A: Allocator> Flow<A> {
 }
 
 /// Builds a flow by hand: reserve blocks, then fill each in turn, ending it with a terminator.
-pub struct FlowBuilder<A: Allocator + Copy + core::alloc::AllocatorClone> {
-    flow: Flow<A>,
-    filled: crate::ScratchVec<bool, A>,
+pub struct FlowBuilder {
+    flow: Flow,
+    filled: Vec<bool>,
     /// Look up a projection without scanning its siblings. IDs follow first use in `flow.places`.
-    projections: BTreeMap<(Place, Proj), Place, A>,
+    projections: BTreeMap<(Place, Proj), Place>,
     /// True when `flow.local_origins` has received an out-of-order entry and needs sort+dedup at `finish`.
     local_origins_dirty: bool,
     /// True when `flow.subsets` has received an out-of-order entry and needs stable sort by `Stmt` at `finish`.
@@ -1046,7 +1045,7 @@ pub struct FlowBuilder<A: Allocator + Copy + core::alloc::AllocatorClone> {
     error: Option<FlowError>,
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> FlowBuilder<A> {
+impl FlowBuilder {
     // Infallible emitters defer errors to finish. Reserve MAX as a non-row so a
     // failed allocation of an ID cannot alias an earlier declaration.
     fn next_id(&mut self, len: usize) -> u32 {
@@ -1059,20 +1058,19 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> FlowBuilder<A> {
         }
     }
 
-    fn append<T: Copy>(dst: &mut Vec<T, A>, rows: &[T], error: &mut Option<FlowError>) -> Ops {
+    fn append<T: Copy>(dst: &mut Vec<T>, rows: &[T], error: &mut Option<FlowError>) -> Ops {
         let end = dst.len().checked_add(rows.len());
         if let (Ok(start), Some(Ok(end))) = (u32::try_from(dst.len()), end.map(u32::try_from)) {
-            if dst.try_extend_from_slice(rows).is_ok() {
-                return Ops { start, end };
-            }
+            dst.extend_from_slice(rows);
+            return Ops { start, end };
         }
         error.get_or_insert(FlowError::InvalidStageA);
         Ops { start: 0, end: 0 }
     }
 
     /// A body of `locals` locals, of which `1..=args` are arguments (`Local(0)` returns).
-    pub fn new_in(locals: u32, args: u32, alloc: A) -> FlowBuilder<A> {
-        use core::alloc::Layout;
+    pub fn new(locals: u32, args: u32) -> FlowBuilder {
+        use std::alloc::Layout;
 
         // Refuse unencodable move slots and impossible initial layouts before
         // allocating any column. Keep the error sticky through later emissions.
@@ -1092,8 +1090,8 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> FlowBuilder<A> {
         } else {
             (locals, cap, stmt_cap, block_cap)
         };
-        let mut places = Vec::with_capacity_in(cap, alloc);
-        let mut local_places = Vec::with_capacity_in(cap, alloc);
+        let mut places = Vec::with_capacity(cap);
+        let mut local_places = Vec::with_capacity(cap);
         for l in 0..locals {
             local_places.push(Place(l));
             places.push(PlaceRow {
@@ -1111,25 +1109,25 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> FlowBuilder<A> {
                 locals,
                 args,
                 places,
-                stmts: Vec::with_capacity_in(stmt_cap, alloc),
-                blocks: Vec::with_capacity_in(block_cap, alloc),
-                stmt_block: Vec::with_capacity_in(stmt_cap, alloc),
-                operands: Vec::with_capacity_in(stmt_cap, alloc),
-                raw_addresses: crate::ScratchVec::new_in(alloc),
-                succ: Vec::with_capacity_in(block_cap.saturating_mul(2), alloc),
-                loans: Vec::new_in(alloc),
-                subsets: Vec::new_in(alloc),
+                stmts: Vec::with_capacity(stmt_cap),
+                blocks: Vec::with_capacity(block_cap),
+                stmt_block: Vec::with_capacity(stmt_cap),
+                operands: Vec::with_capacity(stmt_cap),
+                raw_addresses: Vec::new(),
+                succ: Vec::with_capacity(block_cap.saturating_mul(2)),
+                loans: Vec::new(),
+                subsets: Vec::new(),
                 origins: 0,
-                placeholder: Vec::new_in(alloc),
-                local_origins: Vec::new_in(alloc),
-                local_no_drop_origins: Vec::new_in(alloc),
-                known: Vec::new_in(alloc),
-                out_params: Vec::new_in(alloc),
+                placeholder: Vec::new(),
+                local_origins: Vec::new(),
+                local_no_drop_origins: Vec::new(),
+                known: Vec::new(),
+                out_params: Vec::new(),
                 local_places,
-                field_masks: Vec::new_in(alloc),
+                field_masks: Vec::new(),
             },
-            filled: crate::ScratchVec::with_capacity_in(block_cap, alloc),
-            projections: BTreeMap::new_in(alloc),
+            filled: Vec::with_capacity(block_cap),
+            projections: BTreeMap::new(),
             local_origins_dirty: false,
             subsets_dirty: false,
             open: None,
@@ -1430,7 +1428,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> FlowBuilder<A> {
         self.push(StmtKind::Suspend { resume, cancel }, Span::default());
     }
 
-    pub fn finish(mut self) -> Result<Flow<A>, FlowError> {
+    pub fn finish(mut self) -> Result<Flow, FlowError> {
         if let Some(e) = self.error {
             return Err(e);
         }
@@ -1456,8 +1454,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> FlowBuilder<A> {
             }
         }
         if self.subsets_dirty {
-            let alloc = *self.flow.subsets.allocator();
-            let mut indexed = crate::ScratchVec::with_capacity_in(self.flow.subsets.len(), alloc);
+            let mut indexed = Vec::with_capacity(self.flow.subsets.len());
             for (seq, &(stmt, from, into)) in self.flow.subsets.iter().enumerate() {
                 indexed.push((stmt, seq, from, into));
             }
@@ -1511,10 +1508,10 @@ mod tests {
     fn a_dropping_position_keeps_a_shared_origin_live_in_either_order() {
         use crate::loans::BorrowFinding;
 
-        let alloc = crate::test_alloc();
+
         let span = Span::default();
         for (full_first, full_last) in [(true, false), (false, true), (false, false)] {
-            let mut b = FlowBuilder::new_in(3, 1, alloc);
+            let mut b = FlowBuilder::new(3, 1);
             let held = b.origin(false);
             if full_first {
                 b.mentions(2, held);
@@ -1532,7 +1529,7 @@ mod tests {
             b.ret(span);
             let flow = crate::must_ok(b.finish(), "well-formed flow");
             assert_eq!(&flow.local_origins[..], &[(Local(2), held)]);
-            let record = crate::must_ok(crate::record::check(&flow, alloc), "borrow analysis");
+            let record = crate::must_ok(crate::record::check(&flow), "borrow analysis");
             assert!(record.moves.is_empty());
             let conflict = record.borrows.iter().any(|finding| matches!(
                 *finding,
@@ -1545,8 +1542,8 @@ mod tests {
 
     #[test]
     fn builder_interns_places_and_records_block_edges() {
-        let alloc = crate::test_alloc();
-        let mut builder = FlowBuilder::new_in(2, 1, alloc);
+
+        let mut builder = FlowBuilder::new(2, 1);
         let entry = builder.block();
         let exit = builder.block();
         let field = builder.project(Place(1), Proj::Field(0));
@@ -1562,7 +1559,7 @@ mod tests {
         assert_eq!(air.entry(), assign);
         assert_eq!(air.nth_block_succ(entry, 0), Some(exit));
         assert_eq!(air.nth_block_succ(exit, 0), None);
-        let mut printed = blaze_own::FixedString::<32>::new();
+        let mut printed = std::string::String::new();
         crate::must_ok(air.write_place(fields, &mut printed), "print place");
         assert_eq!(printed.as_str(), "_1.{0x10000000000000002}");
     }
@@ -1570,7 +1567,7 @@ mod tests {
     #[test]
     fn wide_siblings_keep_first_use_ids_and_marks_across_parents() {
         const WIDTH: u32 = 4096;
-        let mut b = FlowBuilder::new_in(3, 2, crate::test_alloc());
+        let mut b = FlowBuilder::new(3, 2);
         for i in 0..WIDTH {
             let proj = Proj::Field(WIDTH - 1 - i);
             assert_eq!(b.project_in(Place(1), proj, PlaceMark::DropField), Place(3 + 2 * i));
@@ -1594,8 +1591,8 @@ mod tests {
 
     #[test]
     fn subset_at_orders_edges_and_preserves_the_named_statement() {
-        let alloc = crate::test_alloc();
-        let mut builder = FlowBuilder::new_in(1, 0, alloc);
+
+        let mut builder = FlowBuilder::new(1, 0);
         let a = builder.origin(false);
         let b = builder.origin(false);
         let c = builder.origin(false);

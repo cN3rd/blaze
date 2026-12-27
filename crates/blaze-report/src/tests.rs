@@ -10,7 +10,6 @@ const ROOTS: Roots<'static> = Roots { workspace: Some("/w"), home: Some("/home/u
 
 fn decode_json<T: serde::de::DeserializeOwned>(
     bytes: &[u8],
-    _alloc: blaze_own::Alloc<'static>,
 ) -> Result<T, String> {
     if bytes.len() > 256 << 20 {
         return Err("JSON report exceeds 256 MiB".to_owned());
@@ -108,19 +107,18 @@ fn example_as_json() {
         r#""blocks":{"all":["blaze-engine","blaze-cargo"],"what":"packages","count":247,"notable":["blaze-engine"]},"#,
         r#""causes":[],"headline":[{"Plain":"llvm-sys can't find LLVM"}],"severity":"Error"}"#,
     );
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let text = json(&example(), alloc);
+        let text = json(&example());
         assert_eq!(text.as_str(), expected);
         drop(text);
     }
-    let Ok(back) = decode_json::<Report>(expected.as_bytes(), alloc) else {
+    let Ok(back) = decode_json::<Report>(expected.as_bytes()) else {
         panic!("the golden report must decode");
     };
     assert_eq!(back, example());
     // The `--message-format=json` line wraps the same text.
     {
-        let line = crate::json_message(&example(), alloc);
+        let line = crate::json_message(&example());
         assert_eq!(line.as_str(), format!("{{\"reason\":\"blaze-report\",\"report\":{expected}}}"));
         drop(line);
     }
@@ -154,10 +152,9 @@ fn causes_keep_sibling_and_footer_order() {
         report.flat(),
         "root\n  fix: retry\n  caused by: first\n  log: details\n  caused by: leaf\n  caused by: second"
     );
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let text = json(&report, alloc);
-        let Ok(back) = decode_json::<Report>(text.as_str().as_bytes(), alloc) else {
+        let text = json(&report);
+        let Ok(back) = decode_json::<Report>(text.as_str().as_bytes()) else {
             panic!("a report with causes must decode");
         };
         assert_eq!(back, report);
@@ -167,12 +164,11 @@ fn causes_keep_sibling_and_footer_order() {
 
 #[test]
 fn direct_report_decode_bounds_malformed_cause_chains() {
-    let alloc = blaze_own::testing::heap().alloc();
     let levels = 64 / 2;
     let open = r#"{"facts":[],"fixes":[],"causes":["#;
     let mut valid = open.repeat(levels);
     valid.push_str(&r#"],"headline":[],"severity":"Note"}"#.repeat(levels));
-    let mut report = decode_json::<Report>(valid.as_bytes(), alloc)
+    let mut report = decode_json::<Report>(valid.as_bytes())
         .unwrap_or_else(|error| panic!("a chain at the depth limit must decode: {error}"));
     for _ in 1..levels {
         let Some(child) = report.causes.pop() else { panic!("missing nested cause") };
@@ -182,7 +178,7 @@ fn direct_report_decode_bounds_malformed_cause_chains() {
 
     let mut too_deep = open.repeat(levels + 1);
     too_deep.push_str(&r#"],"headline":[],"severity":"Note"}"#.repeat(levels + 1));
-    let Err(error) = decode_json::<Report>(too_deep.as_bytes(), alloc) else { panic!("accepted deep report") };
+    let Err(error) = decode_json::<Report>(too_deep.as_bytes()) else { panic!("accepted deep report") };
     assert_eq!(error.matches("causes[0]").count(), levels);
     assert!(error.contains("cause nesting"));
 }
@@ -197,10 +193,9 @@ fn deep_causes_have_bounded_indentation() {
     let caps = Caps { width: Some(32), ..Caps::PLAIN };
     let drawn = render(&report, caps, &Roots::NONE);
     let flat = report.flat();
-    let alloc = blaze_own::testing::heap().alloc();
     let encoded;
     {
-        let text = json(&report, alloc);
+        let text = json(&report);
         encoded = text.as_str().matches("\"causes\"").count();
         drop(text);
     }
@@ -353,10 +348,9 @@ fn agent_and_flat_separate_alternative_fixes_from_joint_patches() -> Result<(), 
 
 #[test]
 fn fix_json_rejects_invalid_edits_and_conflicts() {
-    let alloc = blaze_own::testing::heap().alloc();
     let decode = |patches: &str| {
         let wire = format!(r#"{{"note":null,"lines":[],"patches":[{patches}]}}"#);
-        decode_json::<Fix>(wire.as_bytes(), alloc)
+        decode_json::<Fix>(wire.as_bytes())
     };
     let valid = r#"{"path":"f","start":1,"end":3,"replace":"ab","with":"","reason":""}"#;
     let reversed = r#"{"path":"f","start":3,"end":1,"replace":"","with":"","reason":""}"#;
@@ -374,9 +368,8 @@ fn fix_json_rejects_invalid_edits_and_conflicts() {
 #[test]
 fn witness_and_patch_json() {
     let report = witnessed();
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let text = json(&report, alloc);
+        let text = json(&report);
         assert!(text.as_str().contains(
             r#""patches":[{"end":5,"path":"src/lib.rs","with":"new","start":2,"reason":"pass alloc","replace":"old"}]"#
         ));
@@ -385,11 +378,11 @@ fn witness_and_patch_json() {
             r#"{"at":null,"kind":"counterexample","detail":"idx=0, len=0"}"#,
         )));
         assert!(text.as_str().contains(r#""summary":"missing capability"},"headline":"#));
-        let Ok(back) = decode_json::<Report>(text.as_str().as_bytes(), alloc) else {
+        let Ok(back) = decode_json::<Report>(text.as_str().as_bytes()) else {
             panic!("witness and patch must decode");
         };
         assert_eq!(back, report);
-        let line = crate::json_message(&report, alloc);
+        let line = crate::json_message(&report);
         assert!(line.as_str().contains(text.as_str()));
         drop(line);
         drop(text);
@@ -576,18 +569,16 @@ fn escapes() {
 
 #[test]
 fn config() {
-    let alloc = blaze_own::testing::heap().alloc();
-    assert_eq!(Config::from_toml("[update]\nchannel = \"main\"\n", alloc), Ok(Config::DEFAULT));
+    assert_eq!(Config::from_toml("[update]\nchannel = \"main\"\n"), Ok(Config::DEFAULT));
     let Ok(config) = Config::from_toml(
         "[terminal]\ncolor = \"never\"\nnotify = \"off\"\nnotify_after_secs = 30\n",
-        alloc,
     ) else { panic!("valid terminal config rejected") };
     assert_eq!(config.color, terminal::Color::Never);
     assert_eq!(config.notify, terminal::Notify::Off);
     assert_eq!(config.notify_after_secs, 30);
-    let Err(color) = Config::from_toml("[terminal]\ncolor = \"blue\"\n", alloc) else { panic!("accepted blue") };
+    let Err(color) = Config::from_toml("[terminal]\ncolor = \"blue\"\n") else { panic!("accepted blue") };
     assert!(color.to_string().contains("terminal.color` (line 2, column 9) takes"));
-    let Err(beep) = Config::from_toml("[terminal]\nbeep = true\n", alloc) else { panic!("accepted beep") };
+    let Err(beep) = Config::from_toml("[terminal]\nbeep = true\n") else { panic!("accepted beep") };
     assert!(beep.to_string().contains("`beep`"));
 }
 

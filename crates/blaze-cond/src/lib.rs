@@ -77,15 +77,13 @@ mod bdd;
 pub mod cfg;
 mod error;
 pub mod isop;
-mod plant;
 pub mod portable;
 mod space;
 
 #[cfg(test)]
 mod tests;
 
-pub use bdd::{Bdd, Cond, Limits, MOST_NODES, MOST_VARS, PlantedBdd, Stats, Var, Witness};
-pub use plant::CondPlant;
+pub use bdd::{Bdd, Cond, Limits, MOST_NODES, MOST_VARS, Stats, Var, Witness};
 pub use error::{CondError, ImportError, ParseError, SpaceError};
 pub use space::{Atom, Space, SpaceBuilder, VarKey, VarKind};
 

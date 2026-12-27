@@ -401,16 +401,16 @@ impl Room {
         Ok(Room {
             root: PathBuf::new(),
             dir: String::new(),
-            mounts: Vec::new_in(Global),
+            mounts: Vec::new(),
             known: Dirs::new(1 << 6)?,
             seen: Dirs::new(SEEN)?,
             rel: String::new(),
-            link: Vec::new_in(Global),
+            link: Vec::new(),
             batch: Batch::default(),
-            mountinfo: Vec::new_in(Global),
+            mountinfo: Vec::new(),
             top: PathBuf::new(),
-            path: Vec::new_in(Global),
-            point: Vec::new_in(Global),
+            path: Vec::new(),
+            point: Vec::new(),
             calls: 0,
         })
     }
@@ -1300,8 +1300,8 @@ mod tests {
             37 36 0:32 / /root/my\\040tree/sub\\011tab\\134x rw - tmpfs tmpfs rw\n\
             38 22 0:33 /mnt1 /root/my\\040treeish rw,noatime master:1 - ext3 /dev/root rw\n\
             39 22 0:34 / /root/odd\\9 rw - tmpfs tmpfs rw\n";
-        let mut point = Vec::new_in(Global);
-        let mut points = Vec::new_in(Global);
+        let mut point = Vec::new();
+        let mut points = Vec::new();
         ok(mount_points(fixture, &mut point, |it| {
             points.push(ok(String::from_utf8(it.to_vec())));
             Ok(())

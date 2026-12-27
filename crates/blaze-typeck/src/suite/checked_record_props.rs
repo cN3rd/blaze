@@ -176,7 +176,7 @@ fn record_with(
     src: &PortableTys<'_>,
     root: PTy,
     plant: ExportPlant,
-) -> Result<alloc::vec::Vec<u8, Alloc<'static>>, Broken<RecordBroken>> {
+) -> Result<alloc::vec::Vec<u8>, Broken<RecordBroken>> {
     let alloc = blaze_own::testing::heap().alloc();
     let bytes = encode(c, alloc).map_err(|e| harness("the template's record", e))?;
     let mut d = decode(&bytes, alloc).map_err(|e| harness("the template's record decoded", e))?;

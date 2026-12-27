@@ -144,7 +144,7 @@ pub use seen_env::SeenMismatch;
 #[derive(Debug, PartialEq, Eq)]
 pub enum ListedBytes {
     Static(&'static [u8]),
-    Owned(std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>),
+    Owned(std::vec::Vec<u8>),
     /// An unpopulated git submodule (`0o160000`) pinned at this 20-byte commit SHA-1.
     Submodule([u8; 20]),
 }
@@ -179,8 +179,8 @@ impl From<&'static [u8]> for ListedBytes {
     }
 }
 
-impl From<std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>> for ListedBytes {
-    fn from(s: std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>) -> Self {
+impl From<std::vec::Vec<u8>> for ListedBytes {
+    fn from(s: std::vec::Vec<u8>) -> Self {
         ListedBytes::Owned(s)
     }
 }

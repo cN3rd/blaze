@@ -10,7 +10,6 @@ use crate::search::{
     TAPE,
 };
 use crate::tape::{Record, Tail, Tape};
-use crate::Root;
 
 pub trait Outcome {
     fn ended(self) -> Ended;
@@ -181,8 +180,8 @@ fn environment() -> Given {
         (!tape.is_empty()).then_some(tape.as_str())).unwrap_or_else(|error| panic!("blaze-sim: {error}"))
 }
 
-pub(crate) fn observed_lines() -> blaze_own::String<Root> {
-    blaze_own::String::new_in(Root::default())
+pub(crate) fn observed_lines() -> String {
+    String::new()
 }
 #[expect(clippy::print_stderr, reason = "test harness diagnostics")]
 pub(crate) fn say_observed(at: &Location<'_>, lines: &str) {

@@ -150,13 +150,13 @@ pub(crate) fn native_sysroot_dir_name<'a>(
     tc_id: ToolchainId,
     producers: &Producers,
     alloc: Alloc<'a>,
-) -> blaze_own::String<Alloc<'a>> {
+) -> String<Alloc<'a>> {
     let digest = sysroot_dir_key(host_triple, tc_id, producers).0;
     let tc_hex = hex_bytes_buf(&tc_id.0);
     let prod_hex = hex_bytes_buf(&digest);
     let tc_prefix = core::str::from_utf8(tc_hex.get(..16).unwrap_or(&[])).unwrap_or("");
     let prod_prefix = core::str::from_utf8(prod_hex.get(..16).unwrap_or(&[])).unwrap_or("");
-    let mut out = blaze_own::String::with_capacity_in(33, alloc);
+    let mut out = String::with_capacity_in(33, alloc);
     out.push_str(tc_prefix);
     out.push('-');
     out.push_str(prod_prefix);
@@ -388,7 +388,7 @@ fn encode_expansions_v2_to_stage_names(
         res
     };
 
-    let mut flat: OwnVec<(ContentId, OwnVec<u8, Global>), Global> = OwnVec::with_capacity_in(n_rec, Global);
+    let mut flat: OwnVec<(ContentId, OwnVec<u8, Global>), Global> = OwnVec::with_capacity(n_rec);
     let par_workers = usize::try_from(workers.get()).unwrap_or(1)
         .min(std::thread::available_parallelism().map_or(1, |n| n.get()));
     if par_workers > 1 && n_rec >= 128 {
@@ -442,7 +442,7 @@ fn encode_expansions_v2_to_stage_names(
         .checked_add(keys_bytes)?
         .checked_add(calls.len().checked_mul(DIRECTORY_ROW)?)?
         .checked_add(blob_len)?;
-    let mut dir_bytes: OwnVec<u8, Global> = OwnVec::with_capacity_in(dir_cap, Global);
+    let mut dir_bytes: OwnVec<u8, Global> = OwnVec::with_capacity(dir_cap);
     dir_bytes.extend_from_slice(&call_count.to_le_bytes());
     dir_bytes.extend_from_slice(&DIRECTORY_FORM.to_le_bytes());
     dir_bytes.extend_from_slice(&rec_count.to_le_bytes());
@@ -470,10 +470,10 @@ fn encode_expansions_v2_to_stage_names(
     }
 
     let mut records: OwnVec<(ContentId, OwnVec<u8, Global>), Global> =
-        OwnVec::with_capacity_in(n_rec, Global);
+        OwnVec::with_capacity(n_rec);
     for &u in order.iter() {
         if let Some(slot) = flat.get_mut(u) {
-            let (key, bytes) = core::mem::replace(slot, (ContentId::default(), OwnVec::new_in(Global)));
+            let (key, bytes) = core::mem::replace(slot, (ContentId::default(), OwnVec::new()));
             records.push((key, bytes));
         }
     }
@@ -527,7 +527,7 @@ fn encode_stage_names_exp_blob(
         total = total.checked_add(36)?.checked_add(bytes.len())?;
     }
     let directory_digest = stage_names_directory_digest(expansions_out_domain, dir_bytes);
-    let mut out: OwnVec<u8, Global> = OwnVec::with_capacity_in(total, Global);
+    let mut out: OwnVec<u8, Global> = OwnVec::with_capacity(total);
     out.extend_from_slice(&STAGE_NAMES_EXP_MAGIC);
     out.extend_from_slice(&directory_digest.0);
     out.extend_from_slice(&expansions_out.0);
@@ -563,7 +563,7 @@ fn decode_stage_names_exp_blob(
     if rec_count > bytes.len().checked_sub(dir_end)? / 36 {
         return None;
     }
-    let mut dir_bytes: OwnVec<u8, Global> = OwnVec::with_capacity_in(dir_len, Global);
+    let mut dir_bytes: OwnVec<u8, Global> = OwnVec::with_capacity(dir_len);
     dir_bytes.extend_from_slice(dir_slice);
     let directory_digest = stage_names_directory_digest(expansions_out_domain, dir_bytes.as_slice());
     if bytes.get(8..40)? != directory_digest.0.as_slice() {
@@ -578,14 +578,14 @@ fn decode_stage_names_exp_blob(
     }
 
     let mut cursor = dir_end;
-    let mut records: OwnVec<(ContentId, OwnVec<u8, Global>), Global> = OwnVec::with_capacity_in(rec_count, Global);
+    let mut records: OwnVec<(ContentId, OwnVec<u8, Global>), Global> = OwnVec::with_capacity(rec_count);
     for _ in 0..rec_count {
         let data_start = cursor.checked_add(36)?;
         let header = bytes.get(cursor..data_start)?;
         let len = usize::try_from(u32::from_le_bytes(header.get(32..)?.try_into().ok()?)).ok()?;
         let data_end = data_start.checked_add(len)?;
         let data = bytes.get(data_start..data_end)?;
-        let mut rec: OwnVec<u8, Global> = OwnVec::with_capacity_in(len, Global);
+        let mut rec: OwnVec<u8, Global> = OwnVec::with_capacity(len);
         rec.extend_from_slice(data);
         let key = record_key(rec.as_slice());
         if header.get(..32)? != key.0.as_slice() {
@@ -642,7 +642,7 @@ fn decode_stage_names_expansions_to_v2(
                 orig_map.insert(entry.call, &[][..]);
             } else {
                 let mut joined: OwnVec<u8, Bump<'_>> =
-                    OwnVec::with_capacity_in(entry.call_part.len().checked_add(rec.column.len())?, bump);
+                    OwnVec::with_capacity(entry.call_part.len().checked_add(rec.column.len())?);
                 joined.extend_from_slice(entry.call_part);
                 joined.extend_from_slice(rec.column);
                 orig_map.insert(entry.call, joined.into_bump_slice());
@@ -749,7 +749,7 @@ impl SharedSysrootCrate {
     /// Rule 21 airtight check: returns `true` iff every dependency recorded in `self.handed_deps`
     /// is present in `deps` with the exact same `EXPORTS_DOMAIN` digest.
     pub(crate) fn matches_deps(&self, deps: &[VerifiedExports<'_>], alloc: impl core::alloc::Allocator + core::alloc::AllocatorClone) -> bool {
-        let mut by_key = std::collections::BTreeMap::new_in(alloc);
+        let mut by_key = std::collections::BTreeMap::new();
         for dep in deps {
             by_key.entry(dep.key()).or_insert(dep);
         }
@@ -773,8 +773,8 @@ pub(crate) struct ResolvedHostSysroot {
     crates: OwnArc<[SharedSysrootCrate], SharedAlloc<'static>>,
     target_cfg: OwnArc<
         [(
-            blaze_own::String<SharedAlloc<'static>>,
-            Option<blaze_own::String<SharedAlloc<'static>>>,
+            String<SharedAlloc<'static>>,
+            Option<String<SharedAlloc<'static>>>,
         )],
         SharedAlloc<'static>,
     >,
@@ -796,8 +796,8 @@ impl ResolvedHostSysroot {
     pub(crate) fn target_cfg(
         &self,
     ) -> &[(
-        blaze_own::String<SharedAlloc<'static>>,
-        Option<blaze_own::String<SharedAlloc<'static>>>,
+        String<SharedAlloc<'static>>,
+        Option<String<SharedAlloc<'static>>>,
     )] {
         &self.target_cfg
     }
@@ -1370,12 +1370,12 @@ pub(crate) fn publish_from_stage_names(
 
 enum InFlightSysrootState {
     Running {
-        waiters: OwnVec<OwnArc<Parker, SharedAlloc<'static>>, SharedAlloc<'static>>,
+        waiters: OwnVec<OwnArc<Parker, SharedAlloc<'static>>>,
     },
     Done(
         Result<
             OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>,
-            blaze_own::String<SharedAlloc<'static>>,
+            String<SharedAlloc<'static>>,
         >,
     ),
 }
@@ -1387,7 +1387,7 @@ struct InFlightSysroot {
 impl InFlightSysroot {
     fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
-            state: Mutex::new(InFlightSysrootState::Running { waiters: OwnVec::new_in(shared) },
+            state: Mutex::new(InFlightSysrootState::Running { waiters: OwnVec::new() },
             ),
         }
     }
@@ -1396,7 +1396,7 @@ impl InFlightSysroot {
         &self,
         outcome: Result<
             OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>,
-            blaze_own::String<SharedAlloc<'static>>,
+            String<SharedAlloc<'static>>,
         >,
     ) {
         let mut guard = self.state.lock();
@@ -1521,7 +1521,7 @@ impl HostSysrootSingleflight {
                         let mut guard = self.owner.slots.lock();
                         guard.remove(&self.key);
                     }
-                    let msg = blaze_own::String::from_str_in(
+                    let msg = String::from_str_in(
                         "host sysroot singleflight leader panicked before completing",
                         self.owner.shared,
                     );
@@ -1548,7 +1548,7 @@ impl HostSysrootSingleflight {
                     slots.remove(&key);
                 }
                 guard.completed = true;
-                let shared_msg = blaze_own::String::from_str_in(&err_msg, self.shared);
+                let shared_msg = String::from_str_in(&err_msg, self.shared);
                 guard.flight.finish(Err(shared_msg));
                 Err(err_msg)
             }
@@ -1891,8 +1891,8 @@ impl Par for SysrootPar {
             let mut jobs = std::vec::Vec::with_capacity(helpers);
             for _ in 0..helpers {
                 jobs.push(scope.spawn(|| {
-                    let mut local: OwnVec<(usize, SharedOutline), SharedAlloc<'static>> =
-                        OwnVec::new_in(heap);
+                    let mut local: OwnVec<(usize, SharedOutline)> =
+                        OwnVec::new();
                     loop {
                         let idx = next_ref.fetch_add(1, Ordering::Relaxed);
                         let Some(&(_, text)) = files.get(idx) else {
@@ -2050,7 +2050,7 @@ fn resolve_one_sysroot_crate<'tc>(
     let mut local_globals = {
         crate::guarded::Scratch::with_capacity(tc.deps.len() + 4, alloc)
     };
-    let mut positions = std::collections::BTreeMap::new_in(bump);
+    let mut positions = std::collections::BTreeMap::new();
     let mut place = |g: usize| -> usize {
         if let Some(&p) = positions.get(&g) {
             return p;
@@ -2060,7 +2060,7 @@ fn resolve_one_sysroot_crate<'tc>(
         local_globals.push(g);
         p
     };
-    let mut own_deps: OwnVec<(&str, usize), Bump<'_>> = OwnVec::with_capacity_in(tc.deps.len(), bump);
+    let mut own_deps: OwnVec<(&str, usize), Bump<'_>> = OwnVec::with_capacity(tc.deps.len());
     for &(alias, dep_g) in tc.deps {
         own_deps.push((alias, place(dep_g)));
     }
@@ -2107,7 +2107,7 @@ fn resolve_one_sysroot_crate<'tc>(
 
     let mut tries = 0usize;
     let max_tries = tc_crates.len().saturating_add(1);
-    let mut globals_by_key = std::collections::BTreeMap::new_in(bump);
+    let mut globals_by_key = std::collections::BTreeMap::new();
     let (done, handed_deps) = loop {
         tries += 1;
         let me = u32::try_from(local_globals.len()).map_err(|_| "sysroot crate index exceeds u32")?;
@@ -2550,8 +2550,8 @@ fn load_host_target_cfg(
 ) -> Result<
     OwnArc<
         [(
-            blaze_own::String<SharedAlloc<'static>>,
-            Option<blaze_own::String<SharedAlloc<'static>>>,
+            String<SharedAlloc<'static>>,
+            Option<String<SharedAlloc<'static>>>,
         )],
         SharedAlloc<'static>,
     >,
@@ -2564,14 +2564,14 @@ fn load_host_target_cfg(
     let tc_view = ToolchainView::open(manifest_file.as_ref(), tc_id)
         .map_err(|e| std::format!("invalid toolchain manifest {tc_id}: {e}"))?;
     let mut atoms: std::vec::Vec<(
-        blaze_own::String<SharedAlloc<'static>>,
-        Option<blaze_own::String<SharedAlloc<'static>>>,
+        String<SharedAlloc<'static>>,
+        Option<String<SharedAlloc<'static>>>,
     )> = blaze_toolchain::target_cfg(&tc_view, host_triple)
         .ok_or_else(|| std::format!("toolchain {tc_id} has no cfg for `{host_triple}`"))?
         .map(|(n, v)| {
             (
-                blaze_own::String::from_str_in(n, shared),
-                v.map(|val| blaze_own::String::from_str_in(val, shared)),
+                String::from_str_in(n, shared),
+                v.map(|val| String::from_str_in(val, shared)),
             )
         })
         .collect();

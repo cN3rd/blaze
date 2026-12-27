@@ -364,12 +364,12 @@ impl<'l, 'a> DirOverlay<'l, 'a> {
             outlines: last.outlines,
             compact: last.compact,
             task_chunks: SVec::from_slice_in(last.task_chunks.as_slice(), alloc),
-            file_deltas: BTreeMap::new_in(alloc),
-            place_deltas: BTreeMap::new_in(alloc),
-            finding_deltas: BTreeMap::new_in(alloc),
-            unit_deltas: BTreeMap::new_in(alloc),
-            owed_tasks: BTreeMap::new_in(alloc),
-            owed_cells: BTreeMap::new_in(alloc),
+            file_deltas: BTreeMap::new(),
+            place_deltas: BTreeMap::new(),
+            finding_deltas: BTreeMap::new(),
+            unit_deltas: BTreeMap::new(),
+            owed_tasks: BTreeMap::new(),
+            owed_cells: BTreeMap::new(),
             changed_file_shards: 0,
             places_changed: false,
             summary_changed: false,
@@ -1413,14 +1413,14 @@ impl<'w, 'm, 'a> PageEdits<'w, 'm, 'a> {
     fn new_in(witness: Name, alloc: SharedAlloc<'a>) -> Self {
         Self {
             witness,
-            rows: BTreeMap::new_in(alloc),
-            cells: BTreeMap::new_in(alloc),
-            owed_cells: BTreeMap::new_in(alloc),
-            owed_tasks: BTreeMap::new_in(alloc),
+            rows: BTreeMap::new(),
+            cells: BTreeMap::new(),
+            owed_cells: BTreeMap::new(),
+            owed_tasks: BTreeMap::new(),
             files: FileEdits::new_in(alloc),
-            causes: BTreeMap::new_in(alloc),
-            records: BTreeMap::new_in(alloc),
-            readers: BTreeMap::new_in(alloc),
+            causes: BTreeMap::new(),
+            records: BTreeMap::new(),
+            readers: BTreeMap::new(),
         }
     }
 
@@ -3268,8 +3268,8 @@ where
     let source = kept.answer.stored().ok_or(PagesError::Base { serial: kept.answer.serial })?;
     let original = source.task_table()?.ok_or(PagesError::Base { serial: kept.answer.serial })?;
     super::require_task_table(last, original, alloc)?;
-    let mut new_names: crate::SSet<'a, Name> = BTreeSet::new_in(alloc);
-    let mut new_cells: crate::SSet<'a, CellId> = BTreeSet::new_in(alloc);
+    let mut new_names: crate::SSet<'a, Name> = BTreeSet::new();
+    let mut new_cells: crate::SSet<'a, CellId> = BTreeSet::new();
     for (&name, row) in work.rows.iter() {
         if let Some(row) = row {
             new_names.insert(name);
@@ -3485,7 +3485,7 @@ where
         }
     }
 
-    let mut delta = Changed { bits: last.bits, pages: BTreeMap::new_in(alloc), alloc };
+    let mut delta = Changed { bits: last.bits, pages: BTreeMap::new(), alloc };
     let mut dir = DirOverlay::new_in(last, work.serial(), alloc);
     dir.compact = compact;
     let tasks = staged.map(|(table, keys)| {
@@ -3493,7 +3493,7 @@ where
         table
     });
 
-    let mut files = BTreeSet::new_in(alloc);
+    let mut files = BTreeSet::new();
     files.extend(work.by_file.keys().copied());
 
     for (&name, value) in work.rows.iter() {

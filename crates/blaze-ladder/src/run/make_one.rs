@@ -344,7 +344,7 @@ use hashbrown::HashSet as CapSet;
         use std::vec::Vec as CapVec;
         use crate::symbols::{fn_symbol_of_name, static_symbol, tls_symbol};
 
-        type SharedRows = Vec<(ItemKey, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>;
+        type SharedRows = Vec<(ItemKey, Vec<u8>), SharedAlloc<'static>>;
         type Items<'a> = Guarded<'a, CapMap<Symbol, ItemKey, foldhash::fast::FixedState>>;
 
         /// Target declarer for sealing native `bzcode10` records emitted by `Optimizer::for_export()`
@@ -476,7 +476,7 @@ use hashbrown::HashSet as CapSet;
                 scratch: Alloc<'a>,
                 mut record_live: Option<&mut dyn FnMut(Symbol)>,
             ) -> (SharedRows, Guarded<'a, CapSet<Symbol, foldhash::fast::FixedState>>) {
-                let mut rows = Vec::with_capacity_in(called.len(), shared);
+                let mut rows = Vec::with_capacity(called.len());
                 let mut symbols = { let alloc = scratch; guard(CapSet::with_capacity_and_hasher(4, foldhash::fast::FixedState::default()), alloc) };
                 for d in called {
                     let name = Vec::from_slice_in(d.name, shared);
@@ -824,7 +824,7 @@ struct EntryLirCapture<'e> {
     machine: blaze_tier::Machine,
     shared: blaze_own::SharedAlloc<'static>,
     mode: EmitMode,
-    out: &'e mut Option<std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>>,
+    out: &'e mut Option<std::vec::Vec<u8>>,
 }
 
 impl EntryLirCapture<'_> {
@@ -837,7 +837,7 @@ impl EntryLirCapture<'_> {
     ) -> Result<(), RunError> {
         export_lto::prepare_built_lir_in_place(&mut owned, self.machine, scratch)
             .map_err(|error| RunError::Build { function: name(), error: BuildError::Verify(error), range: None })?;
-        let mut bytes = std::vec::Vec::new_in(self.shared);
+        let mut bytes = std::vec::Vec::new();
         export_lto::encode_built_lir_checked_into(
             &owned, declared.len(), |i| declared.get(i).map(|row| (row.tabled, row.name)), scratch, &mut bytes,
         ).map_err(|error| RunError::CodeRecord {
@@ -853,7 +853,7 @@ impl EntryLirCapture<'_> {
 /// stub or a polymorphization cache entry.
 struct WaveCapture {
     shared: blaze_own::SharedAlloc<'static>,
-    calls: Option<std::vec::Vec<[u8; 32], blaze_own::SharedAlloc<'static>>>,
+    calls: Option<std::vec::Vec<[u8; 32]>>,
 }
 
 /// Destination for one built instance inside [`run_instance_loop`]: either emit an encoded `CodeStore`
@@ -1929,7 +1929,7 @@ impl MakerState {
             langs,
             ground,
             layouts: super::native_layouts(isa, alloc),
-            stash: Vec::new_in(Global),
+            stash: Vec::new(),
             needs: Needs::new_in(Alloc::global()),
             thread_locals: false,
             routines: core::cell::OnceCell::new(),
@@ -5472,11 +5472,11 @@ fn build_do_machine_instance<'a>(
     }
     Ok(blaze_build::Built {
         func,
-        refs: std::vec::Vec::new_in(alloc),
-        statics: std::vec::Vec::new_in(alloc),
-        thread_locals: std::vec::Vec::new_in(alloc),
-        vtables: std::vec::Vec::new_in(alloc),
-        traps: std::vec::Vec::new_in(alloc),
+        refs: std::vec::Vec::new(),
+        statics: std::vec::Vec::new(),
+        thread_locals: std::vec::Vec::new(),
+        vtables: std::vec::Vec::new(),
+        traps: std::vec::Vec::new(),
         copy_insts: 0,
     })
 }
@@ -5534,7 +5534,7 @@ fn post_lir_key(
         key.update(&[0]).update(bytes.as_slice());
     } else {
         let owned = session::build_owned_lir_in(func, names, data, traps, &name, scratch)?;
-        let mut bytes = std::vec::Vec::new_in(scratch);
+        let mut bytes = std::vec::Vec::new();
         export_lto::encode_built_lir_checked_into(
             &owned, declared.len(), |i| declared.get(i).map(|row| (row.tabled, row.name)), scratch, &mut bytes,
         ).map_err(|error| RunError::CodeRecord {
@@ -6715,7 +6715,7 @@ fn cached_witness_free_poly_plan<'f, P: FrontEnd>(
     name: &dyn Fn() -> Named,
 ) -> Result<crate::front2::poly_canon::WitnessFreePlan, RunError> {
     if let Some(plan) = cache.borrow().poly_walk_plan.get().0.get(&callee_key) {
-        return Ok(plan.clone_in(alloc));
+        return Ok(plan.clone());
     }
 
     if let Some(shared) = program.shared_front() {
@@ -7964,7 +7964,7 @@ enum PolyReusePlan {
 
 enum PolyCodeHit {
     Local(PolyEntryKey),
-    Shared(std::sync::Arc<SharedPolyCodeEntry, blaze_own::SharedAlloc<'static>>),
+    Shared(std::sync::Arc<SharedPolyCodeEntry>),
 }
 
 /// Apply the same signature exclusions before rewriting a call and before
@@ -9353,7 +9353,7 @@ pub struct Maker<'n, G: Grant, T: Typing<RecordsProgram<'n>> = SecondCheck> {
     /// Whether slow/large function reports are emitted directly via `(watch.report)(sizes)`.
     report_slow_makes: bool,
     /// Most recently captured encoded `BLZLIR03` payload from [`Self::make_over`].
-    captured_lir: Option<std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>>,
+    captured_lir: Option<std::vec::Vec<u8>>,
     wave: Option<WaveCapture>,
     /// Cached `compiler_builtins` soft-float routine bindings usable even before `self.made` is
     /// constructed (e.g. warm export LTO runs with 100% `HomeCodeStore` hits).
@@ -9650,12 +9650,12 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     }
 
     /// No evidence for a make that reused an existing entry.
-    pub fn take_wave_calls(&mut self) -> Option<std::vec::Vec<[u8; 32], blaze_own::SharedAlloc<'static>>> {
+    pub fn take_wave_calls(&mut self) -> Option<std::vec::Vec<[u8; 32]>> {
         self.wave.as_mut()?.calls.take()
     }
 
     /// Takes the most recently captured `BLZLIR03` bytes produced during `Order::make`, if any.
-    pub fn take_captured_lir(&mut self) -> Option<std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>> {
+    pub fn take_captured_lir(&mut self) -> Option<std::vec::Vec<u8>> {
         self.captured_lir.take()
     }
 
@@ -9808,7 +9808,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         tabled: ItemKey,
         name: &[u8],
         item_paths: &mut hashbrown::HashMap<ItemKey, Option<&'a str>, foldhash::fast::FixedState, Alloc<'_>>,
-        buf: &mut blaze_own::String<Alloc<'_>>,
+        buf: &mut String<Alloc<'_>>,
         scratch: Alloc<'_>,
         bump: blaze_own::Bump<'a>,
     ) -> Option<&'a str> {
@@ -11462,7 +11462,7 @@ pub extern "C" fn main() -> i32 {
             features: blaze_tier::Machine::LSE,
         };
         let mut entry = CapVec::new();
-        let mut captured: Option<std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>> = None;
+        let mut captured: Option<std::vec::Vec<u8>> = None;
         let mut lir_out: Option<BuiltLir<blaze_own::Alloc<'_>>> = None;
 
         {

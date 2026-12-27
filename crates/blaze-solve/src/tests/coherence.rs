@@ -17,11 +17,11 @@ fn check_scoped(traits: &str, coherent: Result<bool, Stop>, orphan: Result<Orpha
     let decls: Vec<_> = file.decls.iter().map(|(line, decl)| (*line, decl)).collect();
     let world = World::build(&decls)?;
     let ask = Ask::new(&world);
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut reads = crate::readlog::ReadLog::new_in(alloc);
+
+    let mut reads = crate::readlog::ReadLog::new();
     assert_eq!(is_coherent_or_intrinsic(&ask, &mut reads, def_of("trait", "Sub")), coherent);
     let result = {
-        orphan_check(&mut TestTys::new(), &ask, &mut reads, world.names.impls["scoped"], alloc)
+        orphan_check(&mut TestTys::new(), &ask, &mut reads, world.names.impls["scoped"])
     };
     assert_eq!(result, orphan);
     Ok(())
@@ -61,8 +61,8 @@ fn gat_lifetimes_share_the_items_arity_with_type_and_const_slots() -> Result<(),
     use crate::term::{Def, List, Mutbl, Ty, TyKind, VarKind};
     use crate::tys::Tys;
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scratch = Scratch::new_in(alloc);
+
+    let mut scratch = Scratch::new();
     let mut tys = TestTys::new();
     let mut layout = |generics, own_generics, head, value| {
         let h = ImplHeader {
@@ -87,7 +87,7 @@ fn gat_lifetimes_share_the_items_arity_with_type_and_const_slots() -> Result<(),
             },
             digest: 0,
         };
-        let fresh = fresh_for(&mut tys, &mut scratch, &h, alloc)?;
+        let fresh = fresh_for(&mut tys, &mut scratch, &h)?;
         Ok::<Vec<VarKind>, SolveError>(fresh.iter().map(|&t| {
             let TyKind::Infer(v) = tys.kind(t) else { panic!("expected a fresh parameter") };
             v.kind

@@ -17,23 +17,11 @@ const DELIVER: &str = "deliver";
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
 pub struct Nanos(pub u64);
 
-/// A bug a control plants in `Flight::deliver`, for a test's oracle to catch.
-#[cfg(test)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Plant {
-    None,
-    /// The delivered answer is taken out with `swap_remove`, which moves the last asked into
-    /// its place.
-    SwapRemove,
-}
-
 /// Answers asked for and not yet delivered: what a simulated host keeps between an effect and
-/// its completion. Its answers live in the test root ([`crate::Root`]).
+/// its completion.
 pub struct Flight<T> {
     /// Each answer with the time it is due, in the order asked.
     waiting: Vec<(Nanos, T)>,
-    #[cfg(test)]
-    plant: Plant,
 }
 
 impl<T> Drop for Flight<T> {
@@ -47,17 +35,7 @@ impl<T> Flight<T> {
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
     pub fn new() -> Flight<T> {
-        Flight {
-            waiting: Vec::new(),
-            #[cfg(test)]
-            plant: Plant::None,
-        }
-    }
-
-    /// `new` with a bug planted, for a control.
-    #[cfg(test)]
-    pub(crate) fn planted(plant: Plant) -> Flight<T> {
-        Flight { waiting: Vec::new(), plant }
+        Flight { waiting: Vec::new() }
     }
 
     /// Due at once.
@@ -120,12 +98,6 @@ impl<T> Flight<T> {
             .enumerate()
             .filter(|&(_, &(at, _))| at <= now)
             .nth(nth)?;
-        #[cfg(test)]
-        {
-            if self.plant == Plant::SwapRemove {
-                return Some(self.waiting.swap_remove(place).1);
-            }
-        }
         // `remove_shift`, not `remove_swap`: the others keep the order they were asked in.
         Some(self.waiting.remove(place).1)
     }

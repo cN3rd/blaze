@@ -188,10 +188,10 @@ fn template_of(key: ItemKey, record: &DataRecord<Global>) -> Result<DataRecord<G
             return Err(RunError::Tls { error: TlsError::SelfPointer(SelfPointer { static_: key }) });
         }
         out.allocs.push(DataAlloc {
-            bytes: alloc.bytes.to_vec_in(Global),
+            bytes: alloc.bytes.to_vec(),
             align: alloc.align,
             mutable: alloc.mutable && n != 0,
-            relocs: alloc.relocs.to_vec_in(Global),
+            relocs: alloc.relocs.to_vec(),
         });
     }
     Ok(out)

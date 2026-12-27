@@ -58,7 +58,7 @@ fn let_takes_struct_variant_reference_and_rest_patterns_apart() {
     w.strukt(9, "S", &[("a", U32), ("b", pair_ty)]);
     w.enum_(50, &[("W", CtorKind::Tuple, &[("0", U32)])]);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
 
     // let s = S { a: 1, b: (2, 3) };
     let s = b.bind("s");
@@ -205,7 +205,7 @@ fn let_takes_a_variant_whose_other_variants_are_uninhabited() {
     w.enum_(230, &[("Y", CtorKind::Tuple, &[("0", U32)]), ("Z", CtorKind::Tuple, &[("0", U32)])]);
 
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     let x = let_variant(&mut b, &mut stmts, "O", 7);
     let y = let_variant(&mut b, &mut stmts, "Q", 8);
     let xv = b.local(x);
@@ -219,7 +219,7 @@ fn let_takes_a_variant_whose_other_variants_are_uninhabited() {
 
     // The control: an enum whose other variant has values.
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     let z = let_variant(&mut b, &mut stmts, "Y", 5);
     let zv = b.local(z);
     let root = b.block(&stmts, Some(zv));

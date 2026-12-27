@@ -480,7 +480,7 @@ fn copy_op(op: &Op) -> Op {
 }
 
 fn copy_file(file: &SimFile) -> SimFile {
-    let mut ops = Vec::with_capacity_in(file.ops.len().min(4096), Global);
+    let mut ops = Vec::with_capacity(file.ops.len().min(4096));
     for op in &file.ops {
         ops.push(copy_op(op));
     }
@@ -516,17 +516,17 @@ fn copy_change_of_name(named: &Named) -> Named {
 
 impl DiskCopy {
     fn of(sim: &Sim) -> DiskCopy {
-        let mut files: Vec<(FileName, SimFile)> = Vec::with_capacity_in(sim.files.len().min(4096), Global);
+        let mut files: Vec<(FileName, SimFile)> = Vec::with_capacity(sim.files.len().min(4096));
         for (name, file) in sim.files.iter() {
             // clone: a refcount.
             files.push((name.share(), copy_file(file)));
         }
         files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        let mut names = Vec::with_capacity_in(sim.names.len().min(4096), Global);
+        let mut names = Vec::with_capacity(sim.names.len().min(4096));
         for named in &sim.names {
             names.push(copy_named(named));
         }
-        let mut dirs: Vec<FileName> = Vec::with_capacity_in(sim.host.made.len().min(4096), Global);
+        let mut dirs: Vec<FileName> = Vec::with_capacity(sim.host.made.len().min(4096));
         // clone: refcounts.
         dirs.extend(sim.host.made.iter().cloned());
         DiskCopy { files, dirs, names, epoch: sim.epoch, barriers_not_kept: sim.planted(Plant::BarriersNotKept) }
@@ -549,7 +549,7 @@ impl DiskCopy {
 
     /// Each file's stamps as `Sim::stamp_epochs` leaves them at a crash.
     fn stamps(&self) -> Vec<Vec<u64>> {
-        let mut all = Vec::with_capacity_in(self.files.len().min(4096), Global);
+        let mut all = Vec::with_capacity(self.files.len().min(4096));
         for (_, file) in &self.files {
             // clone: the crash's own copy, as `stamp_epochs` extends the file's.
             let mut stamps = file.stamps.clone();
@@ -594,7 +594,7 @@ impl Steps<'_> {
             return Err(Refused::NotEnumerated { step: what, effect: "mapping for writing" });
         }
         let tag = effect.tag();
-        let mut effects = Vec::with_capacity_in(1, Global);
+        let mut effects = Vec::with_capacity(1);
         effects.push(effect);
         self.sim.submit(&mut effects);
         for _ in 0..POLLS_MOST {
@@ -687,7 +687,7 @@ pub fn every_cut<E>(
     if cuts > u128::from(crate::wide_len(sweep.cap)) {
         return Err(Refused::TooMany { points: cuts, cap: sweep.cap });
     }
-    let mut seen: Vec<AfterCrash> = Vec::new_in(Global);
+    let mut seen: Vec<AfterCrash> = Vec::new();
     let mut report = Swept { moments: moments.len(), cuts, points: 0, failures: cap::Vec::new() };
     for moment in &moments {
         // A sync can change which bytes are required without changing the disk.
@@ -710,7 +710,7 @@ pub fn every_cut<E>(
 
 /// The run of `program` on `sim`, each moment kept, the first before any step.
 fn record(sim: &mut Sim, program: impl FnOnce(&mut Steps<'_>) -> Result<(), Refused>) -> Result<Vec<Moment>, Refused> {
-    let mut steps = Steps { sim, moments: Vec::new_in(Global), done: Vec::new_in(Global) };
+    let mut steps = Steps { sim, moments: Vec::new(), done: Vec::new() };
     steps.keep("start")?;
     program(&mut steps)?;
     Ok(steps.moments)
@@ -735,7 +735,7 @@ fn rebuilt(disk: &AfterCrash, seed: u64) -> Sim {
 /// changes not synced, as `crash_cut` draws them: kept any of `0..=all`, upto any of
 /// `kept..=all`.
 fn pairs_of(all: usize) -> Vec<(usize, usize)> {
-    let mut pairs = Vec::with_capacity_in(((all + 1) * (all + 2) / 2).min(4096), Global);
+    let mut pairs = Vec::with_capacity(((all + 1) * (all + 2) / 2).min(4096));
     for kept in 0..=all {
         for upto in kept..=all {
             pairs.push((kept, upto));
@@ -748,7 +748,7 @@ fn pairs_of(all: usize) -> Vec<(usize, usize)> {
 /// ([`keep_ordered`], the rule's one home), with `names` the newest epoch of the changes of
 /// names the crash keeps.
 fn close(disk: &DiskCopy, stamps: &[Vec<u64>], names: Option<u64>, cut: &mut [(usize, usize)]) {
-    let mut files: Vec<(&[u64], &[(usize, u64)])> = Vec::with_capacity_in(disk.files.len().min(4096), Global);
+    let mut files: Vec<(&[u64], &[(usize, u64)])> = Vec::with_capacity(disk.files.len().min(4096));
     files.extend(disk.files.iter().zip(stamps).map(|((_, file), stamps)| (stamps.as_slice(), file.barriers.as_slice())));
     keep_ordered(&files, names, disk.barriers_not_kept, cut);
 }
@@ -764,7 +764,7 @@ fn names_kept(disk: &DiskCopy, undone: &[bool]) -> Option<u64> {
 /// every cut tuple the barriers close to under that epoch ([`closed_tuples`]). The closing
 /// depends on the names undone only through that epoch, so each tuple is closed once a group.
 fn groups(moment: &Moment) -> Result<Vec<(Vec<Vec<(usize, usize)>>, Vec<Vec<bool>>)>, Refused> {
-    let mut by_newest: Vec<(Option<u64>, Vec<Vec<bool>>)> = Vec::new_in(Global);
+    let mut by_newest: Vec<(Option<u64>, Vec<Vec<bool>>)> = Vec::new();
     for set in undone_sets(moment)? {
         let newest = names_kept(&moment.disk, &set);
         match by_newest.binary_search_by(|(it, _)| it.cmp(&newest)) {
@@ -775,13 +775,13 @@ fn groups(moment: &Moment) -> Result<Vec<(Vec<Vec<(usize, usize)>>, Vec<Vec<bool
                 sets.push(set);
             }
             Err(at) => {
-                let mut sets = Vec::new_in(Global);
+                let mut sets = Vec::new();
                 sets.push(set);
                 by_newest.insert(at, (newest, sets));
             }
         }
     }
-    let mut out = Vec::with_capacity_in(by_newest.len().min(4096), Global);
+    let mut out = Vec::with_capacity(by_newest.len().min(4096));
     for (newest, sets) in by_newest {
         out.push((closed_tuples(moment, newest)?, sets));
     }
@@ -801,14 +801,14 @@ fn closed_tuples(moment: &Moment, names: Option<u64>) -> Result<Vec<Vec<(usize, 
     if tuples > TUPLES_MOST {
         return Err(Refused::TooManyTuples { after: moment.after, tuples });
     }
-    let mut lists = Vec::with_capacity_in(disk.files.len().min(4096), Global);
+    let mut lists = Vec::with_capacity(disk.files.len().min(4096));
     lists.extend(disk.files.iter().map(|(_, file)| pairs_of(file.ops.len())));
     let stamps = disk.stamps();
-    let mut closed: Vec<Vec<(usize, usize)>> = Vec::new_in(Global);
-    let mut index = Vec::with_capacity_in(lists.len().min(4096), Global);
+    let mut closed: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut index = Vec::with_capacity(lists.len().min(4096));
     index.resize(lists.len(), 0usize);
     for _ in 0..tuples {
-        let mut cut = Vec::with_capacity_in(lists.len().min(4096), Global);
+        let mut cut = Vec::with_capacity(lists.len().min(4096));
         for (list, at) in lists.iter().zip(&index) {
             cut.push(*list.get(*at).ok_or(Refused::NotEnumerated { step: moment.step, effect: "missing cut pair" })?);
         }
@@ -835,9 +835,9 @@ fn undone_sets(moment: &Moment) -> Result<Vec<Vec<bool>>, Refused> {
     if names.len() > NAMES_MOST {
         return Err(Refused::TooManyNames { after: moment.after, names: names.len() });
     }
-    let mut sets: Vec<Vec<bool>> = Vec::with_capacity_in((1usize << names.len()).min(4096), Global);
+    let mut sets: Vec<Vec<bool>> = Vec::with_capacity((1usize << names.len()).min(4096));
     for choice in 0u32..(1u32 << names.len()) {
-        let mut undone: Vec<bool> = Vec::with_capacity_in(names.len().min(4096), Global);
+        let mut undone: Vec<bool> = Vec::with_capacity(names.len().min(4096));
         for (i, current) in names.iter().enumerate() {
             let forced = names.iter().zip(&undone).any(|(earlier, &undo)| undo && earlier.named.shares(&current.named));
             undone.push(forced || (choice >> i) & 1 == 1);
@@ -911,7 +911,7 @@ impl TearMask {
 /// Every tear of one file for one closed pair, in order: the lengths ascending, the landed
 /// sectors counted up from none (sector 0 the lowest bit).
 fn tears_of(file: &SimFile, kept: usize, upto: usize) -> Option<Vec<Option<TearMask>>> {
-    let mut tears = Vec::new_in(Global);
+    let mut tears = Vec::new();
     if upto <= kept {
         tears.push(None);
         return Some(tears);
@@ -1016,16 +1016,16 @@ fn left_by(disk: &DiskCopy, files: &[FileCut], undone: &[bool]) -> Result<AfterC
 /// Every crash point of a moment with the disk it leaves, in the module's order.
 fn enumerate(moment: &Moment) -> Result<Vec<(CrashPoint, AfterCrash)>, Refused> {
     let disk = &moment.disk;
-    let mut out = Vec::new_in(Global);
+    let mut out = Vec::new();
     for (tuples, undone) in groups(moment)? {
         for cut in tuples {
-            let mut lists = Vec::with_capacity_in(cut.len().min(4096), Global);
+            let mut lists = Vec::with_capacity(cut.len().min(4096));
             for ((_, file), (kept, upto)) in disk.files.iter().zip(&cut) {
                 lists.push(tears_of(file, *kept, *upto).ok_or(Refused::NotEnumerated {
                     step: moment.step, effect: "tear outside addressable range",
                 })?);
             }
-            let mut index = Vec::with_capacity_in(lists.len().min(4096), Global);
+            let mut index = Vec::with_capacity(lists.len().min(4096));
             index.resize(lists.len(), 0usize);
             loop {
                 for set in &undone {

@@ -186,8 +186,8 @@ pub(crate) fn run_program<'a, R: Resolve + ?Sized>(
     // isolated tests): interactive child owns Ctrl-C / Ctrl-\ while SIGTERM wakes `poll()` via
     // `wake_fd` and relays with bounded `GRACE` (D103).
     let mut held = ForegroundGuard::enter().map_err(LoopError::Signals)?;
-    let mut inbox = std::vec::Vec::new_in(alloc);
-    let mut out = std::vec::Vec::new_in(alloc);
+    let mut inbox = std::vec::Vec::new();
+    let mut out = std::vec::Vec::new();
     let ran = drive(child, &mut channel, needs, resolve, ahead, &Bounds::run(), &mut held, &mut inbox, &mut out);
     // The dispositions back (on an unwind, the drop does the same), then the program's end.
     drop(held);
@@ -545,8 +545,8 @@ mod tests {
         };
         let alloc = blaze_own::testing::heap().alloc();
         let mut needs = Needs::new(alloc);
-        let mut inbox = std::vec::Vec::new_in(alloc);
-        let mut out = std::vec::Vec::new_in(alloc);
+        let mut inbox = std::vec::Vec::new();
+        let mut out = std::vec::Vec::new();
         drive(child, &mut channel, &mut needs, resolve, &[], &bounds, signals, &mut inbox, &mut out)
     }
 

@@ -61,7 +61,7 @@ pub fn instantiate_array_ty(
     argument: impl Fn(u32) -> Option<ComptimeArg>,
 ) -> Result<Option<Ty>, LinearConstError> {
     let mut offset = length.offset();
-    let mut operands = alloc::vec::Vec::new_in(cx.tys.allocator());
+    let mut operands = alloc::vec::Vec::new();
     if offset < 0 {
         return Ok(None);
     }

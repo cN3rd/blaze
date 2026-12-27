@@ -167,7 +167,7 @@ impl<'a> Store<'a> {
             path.0.push('/');
             path.0.push_str(suffix);
             if files.read(&path.0, &mut file, alloc) {
-                let mut whole = std::vec::Vec::new_in(alloc);
+                let mut whole = std::vec::Vec::new();
                 let (kind, body) = store::loose(&file, oid, MOST_OBJECT, alloc, &mut whole)
                     .map_err(|(at, why)| Refused::Store { file: StoreFile::Loose(*oid), at, why })?;
                 return Ok(inspect(kind, whole.get(body..).ok_or(Refused::ObjectMissing(*oid))?));
@@ -239,7 +239,7 @@ fn read_packed<'a, R>(
     reverse: &mut Option<ReverseIndex<'a>>,
     alloc: Alloc<'a>,
 ) -> Result<R, Refused> {
-    let mut out = std::vec::Vec::new_in(alloc);
+    let mut out = std::vec::Vec::new();
     let refuse = |at: u64, why| Refused::Store { file: StoreFile::Pack(pack), at, why };
     let idx_refuse = |(at, why)| Refused::Store { file: StoreFile::Idx(pack), at, why };
     let size = match files.stat(path) {
@@ -304,7 +304,7 @@ fn read_packed<'a, R>(
         store::entry_head(window).map_err(|why| refuse(at, why))
     };
     let mut chain = Scratch::new(alloc);
-    let mut seen = std::collections::BTreeSet::new_in(alloc);
+    let mut seen = std::collections::BTreeSet::new();
     let mut at = idx.offset(found, pack_end).map_err(idx_refuse)?;
     let kind = loop {
         if chain.len() > MOST_DEPTH {
@@ -333,8 +333,8 @@ fn read_packed<'a, R>(
             }
         }
     };
-    let mut delta = std::vec::Vec::new_in(alloc);
-    let mut next = std::vec::Vec::new_in(alloc);
+    let mut delta = std::vec::Vec::new();
+    let mut next = std::vec::Vec::new();
     while let Some(delta_at) = chain.pop() {
         let head = read_entry(delta_at, &mut window)?;
         store::inflate_entry(&window, &head, MOST_OBJECT, &mut delta).map_err(|why| refuse(delta_at, why))?;

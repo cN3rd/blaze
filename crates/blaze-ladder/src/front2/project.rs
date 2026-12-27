@@ -175,7 +175,7 @@ impl Refused {
 }
 
 /// Bytes returned directly by blaze_typeck::checked_record::encode and encode_decided.
-pub(crate) type CheckedBytes<'a> = std::vec::Vec<u8, Alloc<'a>>;
+pub(crate) type CheckedBytes<'a> = std::vec::Vec<u8>;
 
 /// The solver's ordered evidence for one effect diagnostic. Each step carries
 /// the body whose item-relative span locates that step.
@@ -679,8 +679,8 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             pat_regions: &[],
             expr_regions: &[],
         };
-        let asked = core::cell::RefCell::new(std::vec::Vec::new_in(std::alloc::Global));
-        let asked_gaps = core::cell::RefCell::new(std::vec::Vec::new_in(std::alloc::Global));
+        let asked = core::cell::RefCell::new(std::vec::Vec::new());
+        let asked_gaps = core::cell::RefCell::new(std::vec::Vec::new());
         super::world_items::ctor_world(
             self.front.names,
             &self.front.keys,

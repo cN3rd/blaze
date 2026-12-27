@@ -26,7 +26,6 @@ use core::fmt;
 use alloc::vec::Vec as CapVec;
 use blaze_own::Alloc;
 use blaze_own::AllocFailure;
-use blaze_own::String;
 use alloc::vec::Vec;
 use semver::Version;
 use serde::Deserialize;
@@ -48,7 +47,7 @@ struct LockRow {
 }
 
 /// Text in the caller's allocator.
-pub type Text<'a> = String<Alloc<'a>>;
+pub type Text<'a> = String;
 
 /// The largest `Cargo.lock` read: 64 MiB. The largest real ones (thousands of packages) are a
 /// few MiB; past this is a file no workspace has, refused before TOML decodes it.
@@ -131,7 +130,7 @@ pub struct LockPackage<'a> {
     /// [`Checksum::Absent`] for a path or git package, where none is written.
     pub checksum: Checksum<'a>,
     /// What it depends on, sorted by index, each once.
-    pub deps: Vec<LockId, Alloc<'a>>,
+    pub deps: Vec<LockId>,
     /// The 1-based line of its `[[package]]`.
     pub line: u32,
 }
@@ -140,7 +139,7 @@ pub struct LockPackage<'a> {
 pub struct Lock<'a> {
     pub format: LockFormat,
     /// In the file's order (cargo writes them sorted by name, version and source).
-    pub packages: Vec<LockPackage<'a>, Alloc<'a>>,
+    pub packages: Vec<LockPackage<'a>>,
     index: LockIndex<'a>,
 }
 
@@ -258,7 +257,7 @@ impl<'a> Lock<'a> {
             let rows = LockRows::deserialize(toml_edit::de::Deserializer::from(doc)).map_err(|error: toml_edit::de::Error| {
                 bad(line_of(text, error.span()), "", "has an invalid lockfile field", &error.to_string(), alloc)
             })?;
-            let text_in = |s: &str| String::from_str_in(s, alloc);
+            let text_in = |s: &str| String::from(s);
             // Consumers use a checksum in place of hashing path files or pinning a git commit.
             let checksum_for = |source: &LockSource<'_>, sum: &str, line: usize, name: &str| {
                 if !matches!(source, LockSource::Registry { .. }) {
@@ -269,7 +268,7 @@ impl<'a> Lock<'a> {
                 }
                 Ok(Checksum::Sha256(text_in(sum)))
             };
-            let mut packages: Vec<LockPackage<'a>, Alloc<'a>> = Vec::new_in(alloc);
+            let mut packages: Vec<LockPackage<'a>> = Vec::new();
             let mut index = LockIndex { alloc, by_name: CapVec::new(), by_entry: CapVec::new() };
             let allocation = |error| {
                 let why = match error {
@@ -324,7 +323,7 @@ impl<'a> Lock<'a> {
                         source,
                         source_text: text_in(source_text),
                         checksum,
-                        deps: Vec::new_in(alloc),
+                        deps: Vec::new(),
                         line: narrow(line),
                     });
                 }
@@ -388,14 +387,14 @@ impl<'a> Lock<'a> {
             // Resolve the typed selectors only after the complete package index exists.
             for (at, row) in rows.package.iter().enumerate() {
                 let Some(entries) = row.get_ref().dependencies.as_ref() else { continue };
-                let mut found = Vec::with_capacity_in(entries.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
+                let mut found = Vec::with_capacity(entries.len().min(crate::MAX_INITIAL_CAPACITY));
                 for dep in entries.iter() {
                     let entry = dep.as_str();
                     match lock.entry(entry) {
                         Some(id) => found.push(id),
                         None => {
                             let package = lock.packages.get(at).ok_or_else(|| bad(1, "", "invalid dependency owner", entry, alloc))?;
-                            return Err(LockRefused::Dangling { line: package.line, package: package.name.clone_in(alloc), dep: text_in(entry) });
+                            return Err(LockRefused::Dangling { line: package.line, package: package.name.clone(), dep: text_in(entry) });
                         }
                     }
                 }
@@ -498,7 +497,7 @@ impl Lines {
 }
 
 fn bad<'a>(line: usize, package: &str, why: &'static str, value: &str, alloc: Alloc<'a>) -> LockRefused<'a> {
-    LockRefused::Bad { line: narrow(line), package: String::from_str_in(package, alloc), why, value: String::from_str_in(value, alloc) }
+    LockRefused::Bad { line: narrow(line), package: String::from(package), why, value: String::from(value) }
 }
 
 fn narrow(n: usize) -> u32 {
@@ -611,7 +610,7 @@ pub fn git_url<'a>(url: &str, alloc: Alloc<'a>) -> Option<Text<'a>> {
     }
     let (scheme, path) = url.split_once(":/")?;
     if !scheme.eq_ignore_ascii_case("file") || (path.starts_with('/') && !path.starts_with("//")) {
-        return Some(String::from_str_in(url, alloc));
+        return Some(String::from(url));
     }
     // Only local file URLs may omit the empty authority.
     let path = path.strip_prefix("//").unwrap_or(path);
@@ -619,7 +618,7 @@ pub fn git_url<'a>(url: &str, alloc: Alloc<'a>) -> Option<Text<'a>> {
     if core::alloc::Layout::array::<u8>(capacity).is_err() {
         return None;
     }
-    let mut canonical = String::with_capacity_in(capacity.min(crate::MAX_INITIAL_CAPACITY), alloc);
+    let mut canonical = String::with_capacity(capacity.min(crate::MAX_INITIAL_CAPACITY));
     canonical.push_str("file:///");
     canonical.push_str(path);
     Some(canonical)
@@ -637,7 +636,7 @@ fn source_of<'a>(source: &str, format: LockFormat, alloc: Alloc<'a>) -> Option<L
         if !is_git_url(base) || url.contains(|ch: char| ch.is_control() || ch.is_whitespace()) {
             return None;
         }
-        return Some(LockSource::Registry { url: String::from_str_in(url, alloc), sparse: source.starts_with("sparse+") });
+        return Some(LockSource::Registry { url: String::from(url), sparse: source.starts_with("sparse+") });
     }
     let rest = source.strip_prefix("git+")?;
     let (rest, commit) = rest.split_once('#')?;
@@ -656,7 +655,7 @@ fn source_of<'a>(source: &str, format: LockFormat, alloc: Alloc<'a>) -> Option<L
         }
         let value = if format.0 == Some(4) {
             // Split query pairs before decoding so an escaped '&' stays in the reference.
-            let mut decoded = Vec::with_capacity_in(value.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
+            let mut decoded = Vec::with_capacity(value.len().min(crate::MAX_INITIAL_CAPACITY));
             let mut bytes = value.bytes();
             while let Some(byte) = bytes.next() {
                 decoded.push(match byte {
@@ -675,7 +674,7 @@ fn source_of<'a>(source: &str, format: LockFormat, alloc: Alloc<'a>) -> Option<L
                 Err(_) => return None,
             }
         } else {
-            String::from_str_in(value, alloc)
+            String::from(value)
         };
         if value.as_str().contains(char::is_control) {
             return None;
@@ -689,7 +688,7 @@ fn source_of<'a>(source: &str, format: LockFormat, alloc: Alloc<'a>) -> Option<L
     } else {
         GitReference::DefaultBranch
     };
-    Some(LockSource::Git { url, reference, commit: String::from_str_in(commit, alloc) })
+    Some(LockSource::Git { url, reference, commit: String::from(commit) })
 }
 
 #[cfg(test)]

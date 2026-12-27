@@ -34,18 +34,11 @@
 //! The bytes ([`Image::encode`]) are little-endian fields in one fixed order, read back
 //! whole ([`Image::decode`]); an image of another [`VERSION`] is refused by name.
 
-// The image's own tables are `alloc`'s `Vec` and `String` on the global heap: its fields are
-// read and filled by the drivers (blaze-launch-rt drive.rs, records.rs, control.rs), so
-// `Image<A>` is a port with them (D170's vector seam). What `lay_in` uses on the way is in
-// the allocator its caller names.
+// The image and its scratch tables use the global heap.
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use alloc::vec::Vec as CapVec;
 
 use crate::frame::FrameError;
 use crate::place::{self, Abs, Bound, PlaceError};
@@ -306,7 +299,7 @@ impl Why {
 /// its tables. [`ImageLimits::SHIPPED`]'s `longest`.
 pub const LONGEST: usize = 12 << 20;
 
-/// The caps of [`lay_in`] as one value (D165): the shipped values are [`ImageLimits::SHIPPED`],
+/// The caps of [`lay_with_limits`] as one value (D165): the shipped values are [`ImageLimits::SHIPPED`],
 /// and a simulation draws each down to its smallest legal value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ImageLimits {
@@ -335,10 +328,10 @@ impl ImageLimits {
 /// Why there is no image, or why bytes are not one: one variant a refusal, each naming what it
 /// is about (a record by its name, a static by its number, a field of the bytes by what it is).
 /// Its case is [`ImageError::why`]; the record names it borrows live as long as `'a` (the
-/// records' for [`lay_in`], the bytes' for [`Image::decode`]).
+/// records' for [`lay_with_limits`], the bytes' for [`Image::decode`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ImageError<'a> {
-    // What the image was to be made of ([`lay_in`]).
+    // What the image was to be made of ([`lay_with_limits`]).
     /// A static or a datum aligned past a page ([`Why::Alignment`]).
     AlignedPastPage { of: &'a str, align: u64, page: u64 },
     /// A static or a datum larger than the address space.
@@ -700,19 +693,10 @@ enum Class {
 }
 
 /// What each place of a record is bound to, and what it is for a fix ([`Layer::bounds`]).
-struct Places<'a> {
-    alloc: Alloc<'a>,
-    bounds: CapVec<Bound>,
-    classes: CapVec<Class>,
-    addresses: CapVec<u64>,
-}
-
-impl Drop for Places<'_> {
-    fn drop(&mut self) {
-        self.addresses.clear(); self.addresses.shrink_to_fit();
-        self.classes.clear(); self.classes.shrink_to_fit();
-        self.bounds.clear(); self.bounds.shrink_to_fit();
-    }
+struct Places {
+    bounds: Vec<Bound>,
+    classes: Vec<Class>,
+    addresses: Vec<u64>,
 }
 
 struct Layer<'a, 'b, 'c> {
@@ -720,10 +704,8 @@ struct Layer<'a, 'b, 'c> {
     input: Input<'a>,
     bases: Bases<'b>,
     image: Image,
-    /// The caller's allocator for records, placement tables and scratch bytes.
-    alloc: Alloc<'c>,
     /// One datum's, static's, body's or unwind entry's bytes on their way in.
-    scratch: &'c mut CapVec<u8>,
+    scratch: &'c mut Vec<u8>,
 }
 
 /// Callers have already checked that the alignment is a power of two.
@@ -777,7 +759,7 @@ impl<'c> Layer<'_, '_, 'c> {
 
     /// What each place of `record` is, the numbers of its function and static places taken
     /// from `refs` in order.
-    fn bounds<'r>(&mut self, record: &Record<'r>, refs: List<'_, u32>) -> Result<Places<'c>, ImageError<'r>> {
+    fn bounds<'r>(&mut self, record: &Record<'r>, refs: List<'_, u32>) -> Result<Places, ImageError<'r>> {
         let names = record.numbered();
         let gives = refs.len();
         let mismatch = ImageError::Numbers { of: record.name, names, gives };
@@ -787,16 +769,12 @@ impl<'c> Layer<'_, '_, 'c> {
         let mut numbers = refs.iter();
         let places = record.places.len();
         let mut tables = Places {
-            alloc: self.alloc,
-            bounds: CapVec::new(),
-            classes: CapVec::new(),
-            addresses: CapVec::new(),
+            bounds: Vec::new(),
+            classes: Vec::new(),
+            addresses: Vec::new(),
         };
-        { 
-            if tables.bounds.try_reserve_exact(places).is_err() || tables.classes.try_reserve_exact(places).is_err() {
-                return Err(ImageError::Count { what: "places", count: wide(places) });
-            }
-        }
+        tables.bounds.reserve_exact(places);
+        tables.classes.reserve_exact(places);
         for named in record.places.iter() {
             let (bound, class) = match named {
                 Named::Function => {
@@ -868,18 +846,16 @@ impl<'c> Layer<'_, '_, 'c> {
     }
 
     /// Place any missing data and record every datum's address.
-    fn data_of<'r>(&mut self, record: &Record<'r>, tables: &mut Places<'_>) -> Result<(), ImageError<'r>> {
+    fn data_of<'r>(&mut self, record: &Record<'r>, tables: &mut Places) -> Result<(), ImageError<'r>> {
         let Places { bounds, classes, addresses, .. } = tables;
-        if addresses.try_reserve_exact(record.data.len()).is_err() {
-            return Err(ImageError::Count { what: "data", count: wide(record.data.len()) });
-        }
+        addresses.reserve_exact(record.data.len());
         for datum in record.data.iter() {
             if let Some((_, at)) = self.image.datums.iter().find(|it| it.0 == datum.id) {
                 addresses.push(self.bases.data + at);
                 continue;
             }
             let at = self.reserve(wide(datum.bytes.len()), u64::from(datum.align), record.name)?;
-            place::place_datum(&datum, bounds, addresses, &mut (&mut *self.scratch, self.alloc))
+            place::place_datum(&datum, bounds, addresses, &mut *self.scratch)
                 .map_err(|why| ImageError::Datum { of: record.name, why })?;
             write_at(&mut self.image.data, at, self.scratch, record.name)?;
             self.absolute(datum.fixups.iter(), at, classes, record.name)?;
@@ -891,12 +867,7 @@ impl<'c> Layer<'_, '_, 'c> {
 
     fn statics<'r>(&mut self, records: &Records<'r>) -> Result<(), ImageError<'r>> {
         let defs = self.input.statics;
-        let reserved = { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(defs.len()) };
-        let Ok(statics) = reserved else {
-            return Err(ImageError::Count { what: "statics", count: wide(defs.len()) });
-        };
-        let alloc = self.alloc;
-        let mut statics = statics;
+        let mut statics = Vec::with_capacity(defs.len());
         // Every static's memory first, so that their values may name one another.
         for def in defs {
             let record = held(records, &def.record, self.input.arch)?;
@@ -965,7 +936,7 @@ impl<'c> Layer<'_, '_, 'c> {
                 }
                 None => return Err(ImageError::StaticNoPlace { number: def.number }),
             };
-            place::place_static(&record, bounds, addresses, &mut (&mut *self.scratch, self.alloc))
+            place::place_static(&record, bounds, addresses, &mut *self.scratch)
                 .map_err(|why| ImageError::Static { of: record.name, why })?;
             write_at(&mut self.image.data, at, self.scratch, record.name)?;
             self.absolute(record.fixups.iter(), at, classes, record.name)?;
@@ -975,7 +946,7 @@ impl<'c> Layer<'_, '_, 'c> {
 
     fn bodies<'r>(&mut self, records: &Records<'r>) -> Result<(), ImageError<'r>> {
         let binds = self.input.binds;
-        // The mapping through the start of the area was checked by lay_in.
+        // The mapping through the start of the area was checked by lay_with_limits.
         let area = self.bases.code + self.image.geometry.area;
         for bind in binds {
             let record = held(records, &bind.record, self.input.arch)?;
@@ -984,7 +955,7 @@ impl<'c> Layer<'_, '_, 'c> {
                     of: record.name, slot: bind.slot.0, declared: self.input.slots,
                 });
             }
-            let pool = place::pool(&record, self.alloc).map_err(|why| ImageError::Pool { of: record.name, why })?;
+            let pool = place::pool(&record).map_err(|why| ImageError::Pool { of: record.name, why })?;
             if pool.len != bind.len || bind.len == 0 {
                 return Err(ImageError::BindLength { of: record.name, placed: pool.len, said: bind.len });
             }
@@ -1036,7 +1007,7 @@ impl<'c> Layer<'_, '_, 'c> {
             if let Some(why) = refused {
                 return Err(why);
             }
-            place::place(&record, &pool, address, bounds, addresses, &mut (&mut *self.scratch, self.alloc))
+            place::place(&record, &pool, address, bounds, addresses, &mut *self.scratch)
                 .map_err(|why| ImageError::Place { of: record.name, why })?;
             if wide(self.scratch.len()) != bind.len {
                 return Err(ImageError::BindLength { of: record.name, placed: wide(self.scratch.len()), said: bind.len });
@@ -1068,7 +1039,7 @@ impl<'c> Layer<'_, '_, 'c> {
                         }
                     };
                     let made = frame::write_entry(
-                        unwind, address, record.size, personality, lsda, &mut (&mut *self.scratch, self.alloc),
+                        unwind, address, record.size, personality, lsda, &mut *self.scratch,
                     ).map_err(|why| ImageError::Unwind { of: record.name, why })?;
                     let entry = self.reserve(wide(self.scratch.len()), 8, record.name)?;
                     write_at(&mut self.image.data, entry, self.scratch, record.name)?;
@@ -1118,13 +1089,12 @@ fn held<'r>(records: &Records<'r>, id: &RecordId, arch: Arch) -> Result<Record<'
 /// is, in `area` and `data`, what that image is after [`Image::rebase`] to them: the
 /// refinement its test holds (`tests::image`).
 ///
-/// What it uses on the way is in `alloc`; the image itself is on the global heap (see the
-/// imports). `limits` are its caps, [`ImageLimits::SHIPPED`] where it ships.
-pub fn lay_in<'r, A: Allocator + Copy>(
+/// The image and scratch tables use the global heap. `limits` are its caps,
+/// [`ImageLimits::SHIPPED`] where it ships.
+pub fn lay_with_limits<'r>(
     input: &Input<'_>,
     records: &Records<'r>,
     bases: &Bases<'_>,
-    alloc: A,
     limits: ImageLimits,
 ) -> Result<Image, ImageError<'r>> {
     if !input.page.is_power_of_two() {
@@ -1135,9 +1105,7 @@ pub fn lay_in<'r, A: Allocator + Copy>(
     }
     let geometry = Geometry::of(input.arch, input.page);
     bases.mappings(input.page, geometry.area, 0)?;
-    let erased = Erased::new(alloc);
-    let alloc = erased.handle();
-    let mut scratch = CapVec::new();
+    let mut scratch = Vec::new();
     let mut layer = Layer {
         limits,
         input: *input,
@@ -1159,7 +1127,6 @@ pub fn lay_in<'r, A: Allocator + Copy>(
             datums: Vec::new(),
             bodies: Vec::new(),
         },
-        alloc,
         scratch: &mut scratch,
     };
     layer.statics(records)?;
@@ -1179,13 +1146,9 @@ pub fn lay_in<'r, A: Allocator + Copy>(
     Ok(layer.image)
 }
 
-/// [`lay_in`] with what it uses on the way on the global heap and the shipped caps.
-///
-/// Deprecated (D170 C1): call [`lay_in`] with the allocator the caller holds. Kept for its
-/// callers blaze-launch-rt drive.rs (the image the daemon keeps) and launch-rt tests.rs:534,
-/// :633, until each names one.
+/// [`lay_with_limits`] with the shipped caps.
 pub fn lay<'r>(input: &Input<'_>, records: &Records<'r>, bases: &Bases<'_>) -> Result<Image, ImageError<'r>> {
-    lay_in(input, records, bases, crate::KEPT, ImageLimits::SHIPPED)
+    lay_with_limits(input, records, bases, ImageLimits::SHIPPED)
 }
 
 struct Out<'a, O: Bytes>(&'a mut O);
@@ -1270,11 +1233,7 @@ impl<'a> In<'a> {
             Ok(rows) if rows <= left => rows,
             Ok(_) | Err(_) => return Err(ImageError::Count { what, count }),
         };
-        let mut table = Vec::new();
-        if table.try_reserve_exact(rows).is_err() {
-            return Err(ImageError::Count { what, count });
-        }
-        Ok((rows, table))
+        Ok((rows, Vec::with_capacity(rows)))
     }
 
     /// Text in the image's bytes, borrowed from them.

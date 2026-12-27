@@ -265,8 +265,8 @@ pub enum FilesError {
     Stopped { name: RecordName, cause: RecordStop },
     /// Both the primary record repair operation and releasing its repair lock failed.
     RepairAndUnlock {
-        op: std::boxed::Box<FilesError, blaze_own::SharedAlloc<'static>>,
-        unlock: std::boxed::Box<FilesError, blaze_own::SharedAlloc<'static>>,
+        op: std::boxed::Box<FilesError>,
+        unlock: std::boxed::Box<FilesError>,
     },
 }
 

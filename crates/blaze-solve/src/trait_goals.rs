@@ -80,7 +80,7 @@ fn parts(p: Pred) -> Result<(Def, List, Polarity), Stop> {
 }
 
 /// The goal as a [`TraitGoal`] with the frame's self type.
-pub fn goal_of<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, st: &State) -> Result<TraitGoal, Stop> {
+pub fn goal_of<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, st: &State) -> Result<TraitGoal, Stop> {
     let (trait_, args, polarity) = parts(cx.goal.pred)?;
     Ok(TraitGoal { trait_, args, polarity, self_ty: cx.resolve(st.self_ty) })
 }
@@ -89,7 +89,7 @@ pub fn goal_of<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, st: &State) -> Result<Tr
 /// candidates). Stage 0 normalizes a non-rigid alias self type through a `Projection` goal
 /// (`structurally_normalize_ty`, solve/mod.rs); stage 1 assembles.
 pub fn assemble<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     stage: u8,
     st: &mut State,
     out: &mut Vec<Cand>,
@@ -143,7 +143,7 @@ pub fn assemble<T: Tys, F: Facts>(
 /// Whether `g` is a non-coherence, non-alias global ground goal: every `bound == 0` `ParamEnv`
 /// assumption matching `g` necessarily normalizes to `g.args` (global), so `merge` discards all
 /// of them whenever any `Builtin`/`Impl` candidate succeeds.
-fn is_global_ground_goal<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, g: TraitGoal) -> bool {
+fn is_global_ground_goal<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, g: TraitGoal) -> bool {
     if cx.mode == TypingMode::Coherence || matches!(cx.kind(g.self_ty), TyKind::Alias(..)) {
         return false;
     }
@@ -163,11 +163,11 @@ fn is_global_ground_goal<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, g: TraitGoal) 
 
 /// Whether `clause_self` directly matches `self_ty` (exact term equality, or the same alias
 /// ignoring rigidity: Stage 0 normalizes rigid aliases while `ParamEnv` stores non-rigid ones).
-fn direct_self_match<T: Tys>(tys: &T, scratch: &mut crate::fold::Scratch<'_>, self_ty: Ty, clause_self: Ty) -> Result<bool, Stop> {
+fn direct_self_match<T: Tys>(tys: &T, scratch: &mut crate::fold::Scratch, self_ty: Ty, clause_self: Ty) -> Result<bool, Stop> {
     if clause_self == self_ty {
         return Ok(true);
     }
-    let (alloc, stack, seen) = scratch.prematch_buffers();
+    let (stack, seen) = scratch.prematch_buffers();
     stack.clear();
     seen.clear();
     stack.push((self_ty, clause_self));
@@ -205,7 +205,7 @@ fn direct_self_match<T: Tys>(tys: &T, scratch: &mut crate::fold::Scratch<'_>, se
 /// `<P_i as QueryData>::ReadOnly` / `<P_i as WorldQuery>::State` clauses in large `ParamEnv`s
 /// (#1636).
 fn assemble_env<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     skip_unquantified: bool,
     out: &mut Vec<Cand>,
@@ -260,7 +260,7 @@ fn assemble_env<T: Tys, F: Facts>(
 /// Assembles the `bound == 0` `ParamEnv` candidates deferred by [`assemble_env`] for a global
 /// ground goal when no `Builtin`/`Impl` candidate succeeded (last-resort global `ParamEnv` match).
 pub fn assemble_deferred_global_env<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     st: &State,
     out: &mut Vec<Cand>,
 ) -> Result<(), Stop> {
@@ -285,7 +285,7 @@ pub fn assemble_deferred_global_env<T: Tys, F: Facts>(
 /// Whether the impls and objects are assembled after the first candidates were evaluated:
 /// always in coherence, else unless a non-global where-bound or an alias bound holds with no
 /// constraints (`assemble_and_evaluate_candidates`).
-pub fn wants_impls(mode: TypingMode, st: &State, resps: &crate::canon::Responses<'_>, done: &[Done]) -> bool {
+pub fn wants_impls(mode: TypingMode, st: &State, resps: &crate::canon::Responses, done: &[Done]) -> bool {
     if st.early {
         return false;
     }
@@ -301,7 +301,7 @@ pub fn wants_impls(mode: TypingMode, st: &State, resps: &crate::canon::Responses
 
 /// `assemble_impl_candidates` and `assemble_object_bound_candidates`: the impls of the trait
 /// for the self type's shape that survive the prefilter, then the object candidates.
-pub fn assemble_impls<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, st: &State, out: &mut Vec<Cand>) -> Result<(), Stop> {
+pub fn assemble_impls<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, st: &State, out: &mut Vec<Cand>) -> Result<(), Stop> {
     let g = goal_of(cx, st)?;
     // An object's impls are filed by its principal (object_shape.rs).
     let Some(shape) = crate::object_shape::shape_of_ty(&*cx.tys, g.self_ty) else {
@@ -330,7 +330,7 @@ pub fn assemble_impls<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, st: &State, o
 }
 
 /// A candidate's stage.
-pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: Rule, stage: u8) -> Result<Step, Stop> {
+pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, rule: Rule, stage: u8) -> Result<Step, Stop> {
     match rule {
         Rule::Env(i) => step_env(cx, cand, i, stage),
         Rule::Impl if stage == 0 => step_impl(cx, cand.d),
@@ -341,7 +341,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
 /// `probe_and_match_goal_against_assumption` with `match_assumption` (trait_goals.rs): the
 /// clause's binder instantiated with fresh variables, its trait ref related with the goal's
 /// (only the self types for a `MetaSized` goal against a `Sized` clause).
-fn step_env<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, i: u32, stage: u8) -> Result<Step, Stop> {
+fn step_env<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, i: u32, stage: u8) -> Result<Step, Stop> {
     let Some(&clause) = cx.env.get(crate::index(i)) else { return Err(malformed()) };
     let (trait_, args, polarity) = parts(clause.pred)?;
     if stage == 0 {
@@ -355,7 +355,7 @@ fn step_env<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, i: u32
         }
         let args = if clause.bound > 0 {
             let with = cx.fresh_args(clause.bound)?;
-            let mut f = |cx: &mut Cx<'_, '_, T, F>, t: Ty| cx.instantiate_bound(t, with);
+            let mut f = |cx: &mut Cx<'_, T, F>, t: Ty| cx.instantiate_bound(t, with);
             cx.map_list(args, &mut f)?
         } else {
             args
@@ -405,7 +405,7 @@ fn step_env<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, i: u32
 
 /// `consider_impl_candidate` (trait_goals.rs): polarity, the impl's header related with the
 /// goal's trait ref, its where-clauses as `ImplWhereBound` goals.
-fn step_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, impl_: Def) -> Result<Step, Stop> {
+fn step_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, impl_: Def) -> Result<Step, Stop> {
     let (trait_, gargs, polarity) = parts(cx.goal.pred)?;
     let h = cx.impl_header(impl_)?.for_trait(trait_)?;
     // `#[blaze::scoped_impl]` impls never enter ambient global trait selection; they are
@@ -433,9 +433,9 @@ fn step_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, impl_: Def) -> Result<
     // The header against the goal in place, before importing it: a rigid head that differs at
     // any depth fails the relation below anyway.
     if !cx.scratch.off.prematch {
-        let (alloc, work, _) = cx.scratch.prematch_buffers();
+        let (work, _) = cx.scratch.prematch_buffers();
         let matched = {
-            crate::prefilter::header_may_match(&*cx.tys, gargs, h.portable, h.args, work, alloc)?
+            crate::prefilter::header_may_match(&*cx.tys, gargs, h.portable, h.args, work)?
         };
         if !matched {
             cx.scratch.stats.impl_prematch_rejected += 1;
@@ -462,7 +462,7 @@ fn step_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, impl_: Def) -> Result<
 
 /// Whether impl `impl_`'s header (`h`) relates with the goal's arguments `gargs`, in a probe
 /// rolled back after: a negative impl that names the goal's type (why_no.rs `Leaf::NegativeImpl`).
-fn header_names<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, impl_: Def, h: &ImplHeader<'_>, gargs: List) -> Result<bool, Stop> {
+fn header_names<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, impl_: Def, h: &ImplHeader<'_>, gargs: List) -> Result<bool, Stop> {
     let snap = cx.tys.snapshot();
     let added = cx.added.len();
     let r = (|| -> Result<bool, Stop> {
@@ -477,7 +477,7 @@ fn header_names<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, impl_: Def, h: &Imp
 }
 
 /// `try_merge_impl_candidates`.
-fn try_merge_impl(m: &mut Merger<'_, '_>, marker: bool, cands: &[Done]) -> Option<RespId> {
+fn try_merge_impl(m: &mut Merger<'_>, marker: bool, cands: &[Done]) -> Option<RespId> {
     let all_builtin = cands.iter().all(|c| matches!(c.cand.source, Source::Builtin(_)));
     if marker || all_builtin {
         m.try_merge(cands).map(|(r, _)| r)
@@ -488,14 +488,14 @@ fn try_merge_impl(m: &mut Merger<'_, '_>, marker: bool, cands: &[Done]) -> Optio
     }
 }
 
-fn merge_or_bail(m: &mut Merger<'_, '_>, cands: &[Done], via: Via) -> Result<(RespId, Via), SolveError> {
+fn merge_or_bail(m: &mut Merger<'_>, cands: &[Done], via: Via) -> Result<(RespId, Via), SolveError> {
     match m.try_merge(cands) {
         Some((r, _)) => Ok((r, via)),
         None => Ok((m.bail_with_ambiguity(cands)?, Via::None)),
     }
 }
 
-fn merge_impls_or_bail(m: &mut Merger<'_, '_>, marker: bool, cands: &[Done]) -> Result<(RespId, Via), SolveError> {
+fn merge_impls_or_bail(m: &mut Merger<'_>, marker: bool, cands: &[Done]) -> Result<(RespId, Via), SolveError> {
     match try_merge_impl(m, marker, cands) {
         Some(r) => Ok((r, Via::Misc)),
         None => Ok((m.bail_with_ambiguity(cands)?, Via::None)),
@@ -507,7 +507,7 @@ fn merge_impls_or_bail(m: &mut Merger<'_, '_>, marker: bool, cands: &[Done]) -> 
 /// inference constraints allowed), as the reference does past the where-bounds and alias
 /// bounds; `specializes` answers `Facts::specializes`.
 pub fn merge(
-    m: &mut Merger<'_, '_>,
+    m: &mut Merger<'_>,
     mode: TypingMode,
     st: &State,
     cands: &mut Vec<Done>,
@@ -553,7 +553,7 @@ pub fn merge(
 fn direct_match_walks_shared_alias_pairs_once() -> Result<(), Stop> {
     use crate::term::{AliasKind, Rigid};
     let mut tys = crate::testing::tys::TestTys::new();
-    let mut scratch = crate::fold::Scratch::new_in(blaze_own::testing::heap().alloc());
+    let mut scratch = crate::fold::Scratch::new();
     let mut a = tys.mk(TyKind::Bool)?;
     let mut b = a;
     for _ in 0..48 {
@@ -563,7 +563,7 @@ fn direct_match_walks_shared_alias_pairs_once() -> Result<(), Stop> {
         b = tys.mk(TyKind::Alias(Rigid::No, AliasKind::Free, Def(1), right))?;
     }
     assert!(direct_self_match(&tys, &mut scratch, a, b)?);
-    assert_eq!(scratch.prematch_buffers().2.len(), 47);
+    assert_eq!(scratch.prematch_buffers().1.len(), 47);
     let other = tys.mk(TyKind::Alias(Rigid::No, AliasKind::Free, Def(2), List::EMPTY))?;
     assert!(!direct_self_match(&tys, &mut scratch, a, other)?);
     Ok(())
@@ -572,8 +572,8 @@ fn direct_match_walks_shared_alias_pairs_once() -> Result<(), Stop> {
 #[cfg(test)]
 #[test]
 fn object_candidate_cannot_hide_a_competing_impl() -> Result<(), Stop> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut resps = crate::canon::Responses::new_in(alloc);
+
+    let mut resps = crate::canon::Responses::new();
     let resp = resps.no_constraints(0, Certainty::Yes, Via::None)?;
     let mut m = Merger { resps: &mut resps, vars: 0, bail: None };
     let mut rows = alloc::vec::Vec::new();

@@ -75,13 +75,13 @@ impl Statics {
 /// Eager and lazy programs must walk the same relocations, even on a cache hit.
 /// The stack fixes visit order. Membership never shifts a sorted prefix.
 pub(crate) struct StaticWorklist {
-    todo: Vec<ItemKey, Alloc<'static>>,
+    todo: Vec<ItemKey>,
     done: hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'static>>,
 }
 
 impl StaticWorklist {
     pub(crate) fn new(keys: impl IntoIterator<Item = ItemKey>, lists: Alloc<'static>) -> Self {
-        let mut todo = Vec::new_in(lists);
+        let mut todo = Vec::new();
         todo.extend(keys);
         todo.sort_unstable_by(|a, b| b.cmp(a));
         todo.dedup();
@@ -117,14 +117,14 @@ impl StaticWorklist {
 pub(crate) fn static_values_by_key<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     keys: impl IntoIterator<Item = ItemKey>,
-) -> (Statics, Vec<(ItemKey, Box<str>), Alloc<'static>>) {
+) -> (Statics, Vec<(ItemKey, Box<str>)>) {
     // Head creation may reset per-body scratch while walking relocations.
     let lists = r.store.tys.alloc();
     let mut work = StaticWorklist::new(keys, lists);
-    let mut values: Vec<(ItemKey, DataRecord<Global>), Global> = Vec::new_in(Global);
-    let mut kinds: Vec<(ItemKey, StaticItem), Global> = Vec::new_in(Global);
-    let mut refused: Vec<(ItemKey, Box<str>), Alloc<'static>> = Vec::new_in(lists);
-    let mut foreign: Vec<(ItemKey, Box<str>), Global> = Vec::new_in(Global);
+    let mut values: Vec<(ItemKey, DataRecord<Global>), Global> = Vec::new();
+    let mut kinds: Vec<(ItemKey, StaticItem), Global> = Vec::new();
+    let mut refused: Vec<(ItemKey, Box<str>)> = Vec::new();
+    let mut foreign: Vec<(ItemKey, Box<str>), Global> = Vec::new();
     loop {
         let k = match work.next_key() {
             Ok(Some(k)) => k,
@@ -134,7 +134,7 @@ pub(crate) fn static_values_by_key<'n, S: NamesSource<'n>>(
                 break;
             }
         };
-        let mut out = blaze_own::String::new_in(lists);
+        let mut out = String::new_in(lists);
         match foreign_static_of(r, k, &mut out) {
             Ok(Some(kind)) => {
                 kinds.push((k, kind));
@@ -177,7 +177,7 @@ enum StaticHeadError {
 pub(crate) fn foreign_static_of<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     k: ItemKey,
-    out: &mut blaze_own::String<Alloc<'a>>,
+    out: &mut String<Alloc<'a>>,
 ) -> Result<Option<StaticItem>, ()> {
     out.clear();
     if let Err(err) = ensure_static_head(r, k) {

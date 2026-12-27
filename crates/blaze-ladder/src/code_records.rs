@@ -91,7 +91,7 @@ use reads::ReadList;
 /// a vector with a stored allocator. Keep that allocation through publication.
 /// Neither writer accepts a capability vector or a byte sink, and converting
 /// after encoding would copy the entire record.
-pub type EncodedRecord<'a> = std::vec::Vec<u8, Alloc<'a>>;
+pub type EncodedRecord<'a> = std::vec::Vec<u8>;
 
 /// A static's entry (its datum record and what its words reach): run.md, "Statics in the run".
 #[path = "static_entry.rs"]

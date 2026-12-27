@@ -35,9 +35,9 @@ const TAG: Tag = Tag(1);
 const ROOT: &str = "last";
 
 pub(super) fn durable_local(n: u64, nonce_base: u64, root: &Frame) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new_in(root);
+    let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new_in(root);
+    let mut reads = Vec::new();
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "a name"),

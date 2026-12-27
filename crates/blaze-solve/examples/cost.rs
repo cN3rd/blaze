@@ -7,11 +7,9 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecInCompat;
 use std::hint::black_box;
 use std::time::Instant;
 
-use blaze_own::Alloc;
 use std::vec::Vec as OVec;
 use blaze_solve::assembly::{Clause, Goal};
 use blaze_solve::eval::{Answer, Solver, Stats};
@@ -66,9 +64,9 @@ fn clone_goal(tys: &mut TestTys, t: blaze_solve::term::Ty) -> Pred {
     Pred::Trait { trait_: def_of("trait", "Clone"), args, polarity: Polarity::Positive }
 }
 
-fn goals_per_sec(label: &str, w: &World, tys: &mut TestTys, env_clauses: &[Clause], preds: &[Pred], cold: bool, alloc: Alloc<'_>) {
-    let mut reads = OVec::new_in(alloc);
-    let mut solver = Solver::new_in(alloc);
+fn goals_per_sec(label: &str, w: &World, tys: &mut TestTys, env_clauses: &[Clause], preds: &[Pred], cold: bool, ) {
+    let mut reads = OVec::new();
+    let mut solver = Solver::new();
     let env = must_ok(solver.env(tys, w, env_clauses, &mut reads), "env");
     let rounds = if cold { 1 } else { 20 };
     let mut stats = Stats::default();
@@ -77,7 +75,7 @@ fn goals_per_sec(label: &str, w: &World, tys: &mut TestTys, env_clauses: &[Claus
     for _ in 0..rounds {
         for &p in preds {
             if cold {
-                solver = Solver::new_in(alloc);
+                solver = Solver::new();
             }
             let env = if cold { must_ok(solver.env(tys, w, env_clauses, &mut reads), "env") } else { env };
             reads.clear();
@@ -111,13 +109,13 @@ fn goals_per_sec(label: &str, w: &World, tys: &mut TestTys, env_clauses: &[Claus
     );
 }
 
-fn fulfill<S: Strategy>(label: &str, n: u32, alloc: Alloc<'_>) -> u64 {
+fn fulfill<S: Strategy>(label: &str, n: u32, ) -> u64 {
     let waves = 100;
     let mut s = must_ok(staggered(n, waves, |i| (i.wrapping_mul(2_654_435_761) >> 7) % waves), "load builds");
-    let mut solver = Solver::new_in(alloc);
-    let mut reads = OVec::new_in(alloc);
+    let mut solver = Solver::new();
+    let mut reads = OVec::new();
     let env = must_ok(solver.env(&mut s.tys, &s.world, &[], &mut reads), "env");
-    let mut f: Fulfill<'_, S> = Fulfill::new_in(alloc);
+    let mut f: Fulfill<S> = Fulfill::new();
     for &p in &s.goals {
         must_ok(f.register(Goal { env, pred: p, bound: 0 }), "register");
     }
@@ -133,7 +131,7 @@ fn fulfill<S: Strategy>(label: &str, n: u32, alloc: Alloc<'_>) -> u64 {
     f.evaluations
 }
 
-fn prefilter_cost(len: u32, alloc: Alloc<'_>) {
+fn prefilter_cost(len: u32, ) {
     let mut x: u64 = 0x9e37_79b9_7f4a_7c15 ^ u64::from(len);
     let mut next = || {
         x ^= x << 13;
@@ -157,12 +155,12 @@ fn prefilter_cost(len: u32, alloc: Alloc<'_>) {
     g[0] = 3;
     g[1] = 5;
     g[4] = 7;
-    let mut cols = OVec::new_in(alloc);
+    let mut cols = OVec::new();
     let stride = prefilter::columns_of(&fps, &mut cols);
     let c = Columns { bytes: &cols, stride, len };
     let iters = (4_000_000 / len.max(1)).max(1000);
-    let mut out = OVec::new_in(alloc);
-    let time = |f: &dyn Fn(&mut OVec<u32, Alloc<'_>>), out: &mut OVec<u32, Alloc<'_>>| {
+    let mut out = OVec::new();
+    let time = |f: &dyn Fn(&mut OVec<u32>), out: &mut OVec<u32>| {
         let t0 = Instant::now();
         for _ in 0..iters {
             out.clear();
@@ -172,7 +170,7 @@ fn prefilter_cost(len: u32, alloc: Alloc<'_>) {
     };
     let s = time(&|o| prefilter::filter_scalar(black_box(&g), c, o), &mut out);
     let survivors = out.len();
-    let scalar = out.clone_in(alloc);
+    let scalar = out.clone();
     let v = time(&|o| prefilter::filter(black_box(&g), c, o), &mut out);
     assert_eq!(out.as_slice(), scalar.as_slice(), "the vector form keeps the same candidates in order");
     if v == 0.0 {
@@ -186,21 +184,12 @@ fn prefilter_cost(len: u32, alloc: Alloc<'_>) {
 }
 
 fn main() {
-    // An entry that takes no grant yet (a plain `fn main`): the run's memory is one frame
-    // taken from the OS here and handed down.
-    let Some(reserve) = 1usize.checked_shl(36) else {
-        eprintln!("the solver benchmark requires a 64 GiB address range");
-        std::process::exit(1);
-    };
-    let frame = must_ok(blaze_mem::Frame::with_reserve(reserve, blaze_mem::Tag::Solver), "the entry's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
     let w = world();
     let mut tys = TestTys::new();
     // Ground: 200 goals cycling through eight depths, each needing d+1 impl steps cold.
     let ground: Vec<Pred> = (0..200).map(|d| { let t = nested(&mut tys, d % 8); clone_goal(&mut tys, t) }).collect();
-    goals_per_sec("ground, cold (fresh solver per goal)", &w, &mut tys, &[], &ground, true, alloc);
-    goals_per_sec("ground, warm (canonical cache)", &w, &mut tys, &[], &ground, false, alloc);
+    goals_per_sec("ground, cold (fresh solver per goal)", &w, &mut tys, &[], &ground, true);
+    goals_per_sec("ground, warm (canonical cache)", &w, &mut tys, &[], &ground, false);
     // Generic: `Vec^d<T>: Clone` with `T: Clone` in the env.
     let p = must_ok(tys.mk(TyKind::Param(0)), "arena");
     let env = [Clause { pred: clone_goal(&mut tys, p), bound: 0 }];
@@ -215,12 +204,12 @@ fn main() {
             clone_goal(&mut tys, t)
         })
         .collect();
-    goals_per_sec("generic, cold (fresh solver per goal)", &w, &mut tys, &env, &generic, true, alloc);
-    goals_per_sec("generic, warm (canonical cache)", &w, &mut tys, &env, &generic, false, alloc);
+    goals_per_sec("generic, cold (fresh solver per goal)", &w, &mut tys, &env, &generic, true);
+    goals_per_sec("generic, warm (canonical cache)", &w, &mut tys, &env, &generic, false);
 
     println!();
-    let a = fulfill::<Wake>("fulfill 10000, 100 waves, wake lists", 10_000, alloc);
-    let b = fulfill::<Rescan>("fulfill 10000, 100 waves, rescan", 10_000, alloc);
+    let a = fulfill::<Wake>("fulfill 10000, 100 waves, wake lists", 10_000);
+    let b = fulfill::<Rescan>("fulfill 10000, 100 waves, rescan", 10_000);
     if a == 0 {
         println!("rescan / wake evaluations: undefined (no wake evaluations)");
     } else {
@@ -229,7 +218,7 @@ fn main() {
 
     println!();
     for len in [8, 64, 1024] {
-        prefilter_cost(len, alloc);
+        prefilter_cost(len);
     }
 }
 

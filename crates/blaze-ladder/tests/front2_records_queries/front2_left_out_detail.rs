@@ -86,7 +86,7 @@ fn a_left_out_row_names_the_refused_impl_and_why() {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let _program = Front2Program::survey(&names, &frame, &files, &mut left_out, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
     for (f, row) in left_out.iter() {
         println!("LEFT OUT DETAIL: {f}: {} | at {:?}", row.group(), row.at);

@@ -156,14 +156,14 @@ impl Default for Batch {
 impl Batch {
     /// An empty batch, which allocates nothing until a datagram is pushed.
     pub(crate) fn new() -> Batch {
-        Batch { bytes: Vec::new_in(Global), heads: Vec::new_in(Global) }
+        Batch { bytes: Vec::new(), heads: Vec::new() }
     }
 
     /// An empty batch with initial space capped at one full batch.
     pub(crate) fn with_capacity(runs: usize, bytes: usize) -> Batch {
         Batch {
-            bytes: Vec::with_capacity_in(bytes.min(BATCH_MOST * RUN_MOST), Global),
-            heads: Vec::with_capacity_in(runs.min(BATCH_MOST), Global),
+            bytes: Vec::with_capacity(bytes.min(BATCH_MOST * RUN_MOST)),
+            heads: Vec::with_capacity(runs.min(BATCH_MOST)),
         }
     }
 

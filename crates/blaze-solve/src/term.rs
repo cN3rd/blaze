@@ -75,7 +75,7 @@ impl IntTy {
             Self::I64 => 3,
             Self::I128 => 4,
             Self::Isize => 5,
-            Self::Bits(w) => 128 + blaze_own::blaze_int::Cast::<u8, u32>::widen(w.get()),
+            Self::Bits(w) => 128 + (w.get() as u32),
         }
     }
 
@@ -136,7 +136,7 @@ impl UintTy {
             Self::U64 => 3,
             Self::U128 => 4,
             Self::Usize => 5,
-            Self::Bits(w) => 128 + blaze_own::blaze_int::Cast::<u8, u32>::widen(w.get()),
+            Self::Bits(w) => 128 + (w.get() as u32),
         }
     }
 
@@ -202,9 +202,9 @@ impl ValTy {
         match self {
             ValTy::Bool => 0,
             ValTy::Char => 1,
-            ValTy::Int(IntTy::Bits(w)) => 128 + blaze_own::blaze_int::Cast::<u8, u32>::widen(w.get()),
+            ValTy::Int(IntTy::Bits(w)) => 128 + (w.get() as u32),
             ValTy::Int(i) => 2 + i.code(),
-            ValTy::Uint(UintTy::Bits(w)) => 256 + blaze_own::blaze_int::Cast::<u8, u32>::widen(w.get()),
+            ValTy::Uint(UintTy::Bits(w)) => 256 + (w.get() as u32),
             ValTy::Uint(u) => 8 + u.code(),
             ValTy::Enum(_) => ValTy::ENUM_CODE,
         }
@@ -559,7 +559,7 @@ impl FnPtrHeader {
 
     /// The inverse of [`FnPtrHeader::bits`]; `None` for a byte it never writes.
     pub const fn from_bits(b: u8) -> Option<FnPtrHeader> {
-        let i = blaze_own::blaze_int::Cast::<u8, usize>::widen(b & 0x3f);
+        let i = (b & 0x3f) as usize;
         if i >= Abi::ALL.len() {
             return None;
         }

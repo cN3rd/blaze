@@ -173,9 +173,9 @@ impl ListingBuilder {
     pub(crate) fn new(dir: impl Into<DirName>) -> ListingBuilder {
         ListingBuilder {
             dir: dir.into(),
-            name_bytes: Vec::new_in(Global),
-            name_ends: Vec::new_in(Global),
-            stamps: Vec::new_in(Global),
+            name_bytes: Vec::new(),
+            name_ends: Vec::new(),
+            stamps: Vec::new(),
         }
     }
 
@@ -224,7 +224,7 @@ impl ListingBuilder {
         } else {
             let refused = |bytes| ListingError::OutOfMemory { dir: dir.share(), bytes };
             let n = name_ends.len();
-            let mut order: Vec<u32, Global> = Vec::new_in(Global);
+            let mut order: Vec<u32, Global> = Vec::new();
             order.try_reserve_exact(n).map_err(|_| refused(n * size_of::<u32>()))?;
             // `n` is at most MOST_ENTRIES, so each index fits.
             let count = u32::try_from(n)
@@ -234,11 +234,11 @@ impl ListingBuilder {
                 slice_text(&name_bytes, &name_ends, a.to_usize())
                     .cmp(slice_text(&name_bytes, &name_ends, b.to_usize()))
             });
-            let mut sorted_bytes: Vec<u8, Global> = Vec::new_in(Global);
+            let mut sorted_bytes: Vec<u8, Global> = Vec::new();
             sorted_bytes.try_reserve_exact(name_bytes.len()).map_err(|_| refused(name_bytes.len()))?;
-            let mut sorted_ends: Vec<u32, Global> = Vec::new_in(Global);
+            let mut sorted_ends: Vec<u32, Global> = Vec::new();
             sorted_ends.try_reserve_exact(n).map_err(|_| refused(n * size_of::<u32>()))?;
-            let mut in_order: Vec<Stamp, Global> = Vec::new_in(Global);
+            let mut in_order: Vec<Stamp, Global> = Vec::new();
             in_order.try_reserve_exact(n).map_err(|_| refused(n * size_of::<Stamp>()))?;
             for &at in &order {
                 let idx = at.to_usize();
@@ -261,7 +261,7 @@ impl ListingBuilder {
             }
             (sorted_bytes, sorted_ends, in_order)
         };
-        let mut kinds: Vec<Kind, Global> = Vec::new_in(Global);
+        let mut kinds: Vec<Kind, Global> = Vec::new();
         kinds
             .try_reserve_exact(stamps.len())
             .map_err(|_| ListingError::OutOfMemory { dir: dir.share(), bytes: stamps.len() })?;
@@ -392,7 +392,7 @@ impl Listing {
     /// all are kept.
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(Leaf<'_>, &Stamp) -> bool) {
         let kept: Vec<bool, Global> = {
-            let mut kept = Vec::with_capacity_in(self.len(), Global);
+            let mut kept = Vec::with_capacity(self.len());
             kept.extend(self.iter().map(|(leaf, stamp)| keep(leaf, &stamp)));
             kept
         };
@@ -405,8 +405,8 @@ impl Listing {
             .map(|(i, _)| self.name_at(i).len())
             .sum();
         let count = kept.iter().filter(|it| **it).count();
-        let mut next_bytes = Vec::with_capacity_in(bytes, Global);
-        let mut next_ends = Vec::with_capacity_in(count, Global);
+        let mut next_bytes = Vec::with_capacity(bytes);
+        let mut next_ends = Vec::with_capacity(count);
         for (i, &keep_row) in kept.iter().enumerate() {
             if keep_row {
                 next_bytes.extend_from_slice(self.name_at(i).as_bytes());

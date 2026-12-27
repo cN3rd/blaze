@@ -706,7 +706,7 @@ fn plan<'a, R: ExportRunner>(
             .map_err(|error| Refusal::Integer { what: "signature code limit", error })?,
         None => image.len(),
     };
-    let mut updated = (!fixed).then(|| previous.clone_in(alloc));
+    let mut updated = (!fixed).then(|| previous.clone());
     let mut link_times = crate::ExportLinkTimes::default();
     let release: fn((Vec<SlotUpdate>, Alloc<'a>)) = release_updates;
     let mut ops = InPlacePatchOps {

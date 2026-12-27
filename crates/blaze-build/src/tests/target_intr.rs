@@ -35,7 +35,7 @@ fn run_f64(t: Target, operands: usize, arg: f64) -> f64 {
     { 
         b.params.push(x);
     }
-    let mut args = Vec::new_in(Global);
+    let mut args = Vec::new();
     for _ in 0..operands {
         args.push(b.local(x));
     }

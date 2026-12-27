@@ -29,7 +29,6 @@ use std::sync::Arc;
 use blaze_own::CachePadded;
 use blaze_own::Heap;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use std::vec::Vec;
 use blaze_run::jit_sched::{JitConfig, JitWorkerId, TierUpWorkerId};
 use std::path::Path;
@@ -483,7 +482,7 @@ pub(crate) enum TieredJitError {
     InvalidTierUpWorker { worker: u32, spawned: usize },
     WakePipe(ChannelError),
     Procs(ProcsRelayError),
-    HandOff { channel: &'static str, worker: usize, why: String<SharedAlloc<'static>> },
+    HandOff { channel: &'static str, worker: usize, why: String },
 }
 
 impl fmt::Display for TieredJitError {
@@ -545,7 +544,7 @@ pub(super) struct TierBudget {
     lowerings: AtomicUsize,
 }
 
-struct OptPermit(Arc<TierBudget, SharedAlloc<'static>>);
+struct OptPermit(Arc<TierBudget>);
 
 impl Drop for OptPermit {
     fn drop(&mut self) {
@@ -556,7 +555,7 @@ impl Drop for OptPermit {
 /// Each coordinator handle owns only its pool's outstanding admissions.
 /// CompileRequest carries no job class, so include speculative Tier-0 too.
 struct TierAdmission {
-    budget: Arc<TierBudget, SharedAlloc<'static>>,
+    budget: Arc<TierBudget>,
     compiling: Cell<usize>,
     optimizing: Cell<Option<OptPermit>>,
 }
@@ -658,12 +657,12 @@ impl TierAdmission {
 }
 
 struct TieredJitChannels<'t, G, B> {
-    compile_inboxes: Vec<PoolQueue<CompileRequest<G>>, SharedAlloc<'static>>,
+    compile_inboxes: Vec<PoolQueue<CompileRequest<G>>>,
     compile_done: PoolQueue<WorkerDone<B>>,
-    tier_up_inboxes: Vec<PoolQueue<TierUpWork<'t, G>>, SharedAlloc<'static>>,
+    tier_up_inboxes: Vec<PoolQueue<TierUpWork<'t, G>>>,
     tier_up_done: PoolQueue<TierUpOutcome<'t>>,
     procs_relay: WorkerProcsRelay,
-    wake: Arc<WakePipe, SharedAlloc<'static>>,
+    wake: Arc<WakePipe>,
     stop: CachePadded<AtomicBool>,
 }
 
@@ -723,7 +722,7 @@ pub(crate) struct TieredJitPool<'s, 'n, 't, G, B> {
     hand_wait: Duration,
     procs: Procs<'n>,
     shared: SharedAlloc<'static>,
-    channels: Arc<TieredJitChannels<'t, G, B>, SharedAlloc<'static>>,
+    channels: Arc<TieredJitChannels<'t, G, B>>,
     admission: TierAdmission,
     compile_spawned: usize,
     tier_up_spawned: usize,
@@ -913,7 +912,7 @@ impl TieredJitDriver {
         blzlir_cache: Option<&'s super::body_cache::BlzlirBodyCache>,
         machine: ExportLtoMachine,
         collect_sizes: bool,
-        wake_override: Option<Arc<WakePipe, SharedAlloc<'static>>>,
+        wake_override: Option<Arc<WakePipe>>,
         heap: &'static Heap,
     ) -> Result<TieredJitPool<'s, 'n, 't, S::Grant, S::PendingBatch>, TieredJitError>
     where
@@ -931,13 +930,13 @@ impl TieredJitDriver {
         let tier_done_cap = NonZeroUsize::new(tier_up_want.saturating_mul(4).max(16))
             .unwrap_or(NonZeroUsize::MIN);
 
-        let mut compile_inboxes = Vec::with_capacity_in(compile_want, shared);
+        let mut compile_inboxes = Vec::with_capacity(compile_want);
         for _ in 0..compile_want {
             // One outstanding ticket per scheduler slot. Keep every other
             // speculative job promotable on the coordinator until handoff.
             compile_inboxes.push(pool_queue("blaze code_pool: Tier-0 inbox", NonZeroUsize::MIN, shared));
         }
-        let mut tier_up_inboxes = Vec::with_capacity_in(tier_up_want, shared);
+        let mut tier_up_inboxes = Vec::with_capacity(tier_up_want);
         for _ in 0..tier_up_want {
             tier_up_inboxes.push(pool_queue("blaze code_pool: Tier-1 opt inbox", inbox_cap, shared));
         }
@@ -1067,9 +1066,9 @@ impl TieredJitDriver {
 // ---------------------------------------------------------------------------
 
 struct CachedLirChannels<'t> {
-    inboxes: Vec<PoolQueue<CachedLirWork<'t>>, SharedAlloc<'static>>,
+    inboxes: Vec<PoolQueue<CachedLirWork<'t>>>,
     done: PoolQueue<TierUpOutcome<'t>>,
-    wake: Arc<WakePipe, SharedAlloc<'static>>,
+    wake: Arc<WakePipe>,
     stop: CachePadded<AtomicBool>,
 }
 
@@ -1102,7 +1101,7 @@ pub(crate) struct CachedLirTierPool<'s, 't> {
     clock: PoolClock,
     hand_wait: Duration,
     shared: SharedAlloc<'static>,
-    channels: Arc<CachedLirChannels<'t>, SharedAlloc<'static>>,
+    channels: Arc<CachedLirChannels<'t>>,
     admission: TierAdmission,
     spawned: usize,
     tasks: Scratch<Task<'s>>,
@@ -1203,7 +1202,7 @@ impl CachedLirTierDriver {
         tier_arena: &'t Arena,
         blzlir_cache: Option<&'s super::body_cache::BlzlirBodyCache>,
         machine: ExportLtoMachine,
-        wake: Arc<WakePipe, SharedAlloc<'static>>,
+        wake: Arc<WakePipe>,
         heap: &'static Heap,
     ) -> Result<CachedLirTierPool<'s, 't>, TieredJitError>
     where
@@ -1213,7 +1212,7 @@ impl CachedLirTierDriver {
         let want = worker_want.clamp(1, MAX_WORKERS);
         let inbox_cap = NonZeroUsize::new(8).unwrap_or(NonZeroUsize::MIN);
         let done_cap = NonZeroUsize::new(want.saturating_mul(4).max(16)).unwrap_or(NonZeroUsize::MIN);
-        let mut inboxes = Vec::with_capacity_in(want, shared);
+        let mut inboxes = Vec::with_capacity(want);
         for _ in 0..want {
             inboxes.push(pool_queue("blaze code_pool: cached-LIR Tier-1 inbox", inbox_cap, shared));
         }
@@ -1328,7 +1327,7 @@ impl fmt::Display for MultiSuiteError {
 impl core::error::Error for MultiSuiteError {}
 
 struct MultiSuiteChannels {
-    inboxes: Vec<PoolQueue<SuiteRequest>, SharedAlloc<'static>>,
+    inboxes: Vec<PoolQueue<SuiteRequest>>,
     done: PoolQueue<SuiteDone>,
     procs_relay: WorkerProcsRelay,
 }
@@ -1337,7 +1336,7 @@ impl MultiSuiteChannels {
     fn new(count: usize, shared: SharedAlloc<'static>) -> Self {
         let cap = count.clamp(1, MAX_WORKERS);
         let cap_nz = NonZeroUsize::new(cap).unwrap_or(NonZeroUsize::MIN);
-        let mut inboxes = Vec::with_capacity_in(cap, shared);
+        let mut inboxes = Vec::with_capacity(cap);
         for _ in 0..cap {
             inboxes.push(pool_queue("blaze code_pool: suite worker inbox", NonZeroUsize::MIN, shared));
         }
@@ -1408,7 +1407,7 @@ pub(crate) struct MultiSuitePool<'s, 'n> {
     worker_count: usize,
     busy: Cell<usize>,
     asks_above_reserve: Cell<usize>,
-    channels: Arc<MultiSuiteChannels, SharedAlloc<'static>>,
+    channels: Arc<MultiSuiteChannels>,
     relay: RefCell<PoolRelay<'static, SuiteRequest, CodeRefusal, SuiteMade>>,
     entry_suite: RefCell<SMap<'static, EngineCodeKey, SuiteId>>,
     children: RefCell<Scratch<SuiteSlot>>,
@@ -1799,7 +1798,7 @@ mod tests {
     fn guest_exit_cancels_queued_cached_lir_without_closing_replies() {
             let shared = heap().shared();
             let arena = Arena::new(blaze_mem::Tag::Other);
-            let mut inboxes = Vec::new_in(shared);
+            let mut inboxes = Vec::new();
             inboxes.push(pool_queue("cached ticket", NonZeroUsize::MIN, shared));
             let channels = CachedLirChannels {
                 inboxes,
@@ -1843,7 +1842,7 @@ mod tests {
         actual.compile_workers = u32::try_from(compile).expect("worker count fits u32");
         actual.tier_up_workers = u32::try_from(opt).expect("worker count fits u32");
         let mut sched = JitScheduler::new(actual, alloc).expect("scheduler");
-        let mut effects = Vec::new_in(alloc);
+        let mut effects = Vec::new();
         let run = RunId(0);
         for (id, proactive, priority) in [(1u8, true, 500), (2, true, 900), (3, false, 64), (4, false, 128)] {
             sched.step(
@@ -1945,7 +1944,7 @@ mod tests {
         let alloc = heap().alloc();
         let cfg = JitConfig::new(2, 1, Nanos(10_000_000_000));
         let mut sched = JitScheduler::new(cfg, alloc).expect("scheduler");
-        let mut effects = Vec::new_in(alloc);
+        let mut effects = Vec::new();
 
         // Speculative work may occupy at most 1 of 2 workers (1 reserved for Demand).
         sched
@@ -2149,7 +2148,7 @@ mod tests {
                 symbol: sym,
                 order: Order { tabled: ItemKey(u128::from(sym[0])), kind: RowKind::Instance, checked_body_digest: None },
                 proof: (),
-                name: Vec::new_in(shared),
+                name: Vec::new(),
                 enclosers: LocalEnclosers::default(),
                 lir_key_spec: None,
                 verify: crate::code_pool::worker::WorkerVerify::CacheMiss,
@@ -2171,7 +2170,7 @@ mod tests {
             //    `JitWorkerId(compile_want - 1)` and prove it completes cleanly with 0
             //    `CompileWorkerIdle` / `CompileWorkerMismatch` errors!
             let mut sched = JitScheduler::new(sched_cfg, alloc).expect("scheduler");
-            let mut effects = Vec::new_in(alloc);
+            let mut effects = Vec::new();
             let run = RunId(0);
             let sym = [0x42u8; 32];
             let waiter = Waiter { run, thread: ThreadId(1), slot: Some(SlotId(3)), asked_at: Nanos(1) };

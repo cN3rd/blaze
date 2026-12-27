@@ -24,9 +24,9 @@ use crate::world::{Question, Shape};
 const TRAIT: ItemKey = ItemKey(0x7_0000);
 
 fn world(held: Option<Question>) -> ToyWorld {
-    let mut fields = Vec::new_in(TestHeap);
+    let mut fields = Vec::new();
     fields.push((Name(1), FieldTy::I32));
-    let mut structs = Vec::new_in(TestHeap);
+    let mut structs = Vec::new();
     structs.push(ToyStruct { fields });
     let mut w = match ToyWorld::new(&structs, &[FieldTy::Struct(0)], FieldTy::I32) {
         Ok(w) => w,

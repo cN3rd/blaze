@@ -65,12 +65,12 @@ pub enum LinearConstError {
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub struct LinearConstExpr<'a> {
     offset: i128,
-    terms: Vec<LinearConstTerm, Alloc<'a>>,
+    terms: Vec<LinearConstTerm>,
 }
 
 impl<'a> LinearConstExpr<'a> {
     pub const fn constant(offset: i128, alloc: Alloc<'a>) -> Self {
-        Self { offset, terms: Vec::new_in(alloc) }
+        Self { offset, terms: Vec::new() }
     }
 
     pub fn param(param: u32, alloc: Alloc<'a>) -> Result<Self, LinearConstError> {

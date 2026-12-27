@@ -37,7 +37,6 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::assembly::{BuiltinSource, Cand, Cx, Rule as CandRule, Source, Step};
@@ -167,23 +166,23 @@ pub(crate) fn is_ty_var(k: TyKind) -> bool {
 }
 
 /// The list of a `Tuple` term a candidate keeps in a scratch field.
-pub(crate) fn tuple_list<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, t: Ty) -> Result<List, Stop> {
+pub(crate) fn tuple_list<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, t: Ty) -> Result<List, Stop> {
     let TyKind::Tuple(l) = cx.tys.kind(t) else { return Err(malformed()) };
     Ok(l)
 }
 
 /// `trait_<args[1..]>` for `args[0]`, positive.
-pub(crate) fn trait_pred<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, trait_: Def, args: &[Ty]) -> Result<Pred, Stop> {
+pub(crate) fn trait_pred<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, trait_: Def, args: &[Ty]) -> Result<Pred, Stop> {
     Ok(Pred::Trait { trait_, args: cx.mk_list(args)?, polarity: Polarity::Positive })
 }
 
 /// The lang item `l`, which the rule requires (`require_trait_lang_item`).
-pub(crate) fn require_lang<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, l: Lang) -> Result<Def, Stop> {
+pub(crate) fn require_lang<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, l: Lang) -> Result<Def, Stop> {
     cx.lang(l)?.ok_or_else(malformed)
 }
 
 /// `args` with `self_ty` in place of `args[0]`, as a `Tuple` term to keep in a scratch field.
-pub(crate) fn pack_args<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, args: List, self_ty: Ty) -> Result<Ty, Stop> {
+pub(crate) fn pack_args<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, args: List, self_ty: Ty) -> Result<Ty, Stop> {
     let mut v = cx.list_small(args)?;
     let Some(first) = v.as_mut_slice().first_mut() else { return Err(malformed()) };
     *first = self_ty;
@@ -199,7 +198,7 @@ pub(crate) fn seeded(c: Cand, self_ty: Ty, packed: Ty, trait_: Def) -> Cand {
 /// Adds `ty: trait_` (no further arguments) for every `ty` of `tys`, as `ImplWhereBound`
 /// (`probe_and_evaluate_goal_for_constituent_tys`).
 pub(crate) fn add_constituent_goals<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     trait_: Def,
     tys: &[Ty],
 ) -> Result<(), Stop> {
@@ -212,7 +211,7 @@ pub(crate) fn add_constituent_goals<T: Tys, F: Facts>(
 
 /// The fields of the ADT `d` instantiated with `args` (`all_field_tys(..).iter_instantiated`).
 pub(crate) fn adt_fields<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     d: Def,
     args: List,
     out: &mut CapVec<Ty>
@@ -229,9 +228,9 @@ pub(crate) fn adt_fields<T: Tys, F: Facts>(
 
 /// Whether `pairs` all unify, in a probe rolled back after: `projection_may_match` without
 /// evaluating the alias pairs unification defers (see the module doc).
-pub(crate) fn may_unify<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, pairs: &[(Ty, Ty)]) -> Result<bool, Stop> {
+pub(crate) fn may_unify<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, pairs: &[(Ty, Ty)]) -> Result<bool, Stop> {
     let snap = cx.tys.snapshot();
-    let mut deferred: Vec<(Ty, Ty), Alloc<'_>> = Vec::new_in(cx.alloc);
+    let mut deferred: Vec<(Ty, Ty)> = Vec::new();
     let mut ok = true;
     for &(x, y) in pairs {
         match cx.tys.unify(x, y, Relate::Lazy, &mut deferred) {
@@ -254,15 +253,15 @@ pub(crate) fn may_unify<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, pairs: &[(T
 /// the ref itself first, then its supertrait clauses' trait refs, transitively and deduplicated.
 /// Sizedness traits are not elaborated through (PERF(sized-hierarchy) in the reference).
 fn elaborate_supertraits<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     def: Def,
     args: List,
     out: &mut CapVec<(Def, List)>,
 ) -> Result<(), Stop> {
     // Both term arenas intern argument lists. Keep the queue in declaration order and
     // use the complete trait ref for membership (two paths can supply different args).
-    let mut seen: Set<(Def, List), FixedState, Alloc<'_>> =
-        Set::with_hasher_in(FixedState::default(), cx.alloc);
+    let mut seen: Set<(Def, List), FixedState> =
+        Set::with_hasher(FixedState::default());
     seen.insert((def, args));
     let base = out.len();
     {  out.push((def, args)) };
@@ -302,7 +301,7 @@ fn elaborate_supertraits<T: Tys, F: Facts>(
 /// (`PredicateFilter::SelfOnly`) gives it. A trait's `supertraits` are its implied clauses
 /// (`explicit_implied_clauses_of`, `SelfAndAssociatedTypeBounds`: also `<Self as Super>::A: B`
 /// from `Tr: Super<A: B>`), which the param env elaborates whole (eval.rs `env_once`).
-fn on_self<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, p: Pred, self_ty: Ty) -> bool {
+fn on_self<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, p: Pred, self_ty: Ty) -> bool {
     let args = match p {
         Pred::Trait { args, .. } | Pred::HostEffect { args, .. } => args,
         Pred::ForFields { container, .. } => return container == self_ty,
@@ -321,7 +320,7 @@ fn on_self<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, p: Pred, self_ty: Ty) -> boo
 
 /// The principal (`ExTrait`) of a `dyn` type's predicate list: its trait and its arguments
 /// after `Self` (`principal`).
-fn principal<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, preds: List) -> Option<(Def, List)> {
+fn principal<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, preds: List) -> Option<(Def, List)> {
     if preds.len == 0 {
         return None;
     }
@@ -349,7 +348,7 @@ pub(crate) fn object_args_start<T: Tys>(tys: &T, query: List, witness: List, sta
 }
 
 /// `[self_ty, rest..]`.
-fn with_self<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, self_ty: Ty, rest: List) -> Result<List, Stop> {
+fn with_self<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, self_ty: Ty, rest: List) -> Result<List, Stop> {
     let mut v = CapVec::new();
     {  v.push(self_ty) };
     for i in 0..rest.len {
@@ -366,7 +365,7 @@ fn with_self<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, self_ty: Ty, rest: Lis
 /// false "cannot be sent between threads safely" findings (2026-11-18), whose `Future` and
 /// `Stream` verdicts were gaps (the run's "the dyn compatibility of
 /// `core::future::future::Future` is not decided" notes).
-pub(crate) fn dyn_compatible<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, d: Def) -> Result<bool, Stop> {
+pub(crate) fn dyn_compatible<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, d: Def) -> Result<bool, Stop> {
     let flags = cx.trait_def(d)?.flags;
     if flags.has(TraitFlags::DYN_UNDECIDED) && !planted(Planted::DynUndecidedAsNo) {
         return Err(Stop::Error(SolveError::Unsupported(Unsupported::DynUndecided(d))));
@@ -385,7 +384,7 @@ pub(crate) fn non_type(k: TyKind) -> bool {
 /// the self type (an error), the trait's flags (auto, alias) and its lang item, then the
 /// structural unsize candidates of `Unsize`.
 pub fn assemble<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     def: TraitDef<'_>,
     out: &mut CapVec<Cand>,
@@ -511,7 +510,7 @@ pub fn assemble<T: Tys, F: Facts>(
 /// automatically implemented for every `dyn Trait + 'a` without associated type bounds whose
 /// principal trait is dyn-compatible.
 fn assemble_try_as_dyn<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     self_ty: Ty,
     out: &mut CapVec<Cand>,
@@ -562,7 +561,7 @@ fn assemble_try_as_dyn<T: Tys, F: Facts>(
 /// `consider_builtin_sizedness_candidates` (trait_goals.rs): one `Trivial` candidate whose step
 /// takes the constituent types.
 fn assemble_sizedness<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     self_ty: Ty,
     meta: bool,
@@ -579,7 +578,7 @@ fn assemble_sizedness<T: Tys, F: Facts>(
 /// `consider_builtin_fn_ptr_trait_candidate` (trait_goals.rs): `impl FnPtr for fn(..)`, and
 /// `impl !FnPtr for T` where `T` is rigid and not a fn pointer (`is_known_rigid`).
 fn assemble_fn_ptr_trait<T: Tys, F: Facts>(
-    cx: &Cx<'_, '_, T, F>, g: TraitGoal, k: TyKind, out: &mut CapVec<Cand>,
+    cx: &Cx<'_, T, F>, g: TraitGoal, k: TyKind, out: &mut CapVec<Cand>,
 ) -> Result<(), Stop> {
     let is_fn_ptr = matches!(k, TyKind::FnPtr(..));
     let holds = match g.polarity {
@@ -637,7 +636,7 @@ pub(crate) enum Callable {
 ///
 /// A closure's signature (the second-to-last of its args) is the reference's "rust-call" form:
 /// its one input is the tuple of the closure's arguments (`sig.inputs().get(0)`).
-pub(crate) fn callable<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, self_ty: Ty, goal_kind: ClosureKind) -> Result<Callable, Stop> {
+pub(crate) fn callable<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, self_ty: Ty, goal_kind: ClosureKind) -> Result<Callable, Stop> {
     match cx.kind(self_ty) {
         TyKind::FnDef(d, args) => {
             let sig: FnSigDef<'_> = cx.fn_sig(d)?;
@@ -715,7 +714,7 @@ pub(crate) fn callable<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, self_ty: Ty,
 /// Function items and existential predicates have no explicit slot count.
 /// Count uses across all operands before opening their shared binder.
 pub(crate) fn operand_width<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>, args: List, term: Option<Ty>,
+    cx: &mut Cx<'_, T, F>, args: List, term: Option<Ty>,
 ) -> Result<u32, Stop> {
     let mut width = match term {
         Some(t) => fold::bound_width(cx.tys, cx.scratch, t)?,
@@ -731,7 +730,7 @@ pub(crate) fn operand_width<T: Tys, F: Facts>(
 /// Even a nullary signature needs a type as its output. Check operand sorts
 /// before opening bound slots or skipping leaves during well-formedness.
 pub(crate) fn signature_width<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>, sig: Ty, io: List,
+    cx: &mut Cx<'_, T, F>, sig: Ty, io: List,
 ) -> Result<u32, Stop> {
     if io.len == 0 {
         return Err(malformed());
@@ -753,7 +752,7 @@ pub(crate) fn signature_width<T: Tys, F: Facts>(
 /// Instantiate an assumption once, sharing each late-bound slot across all operands.
 /// Existential arguments can include lifetimes and consts and have no signature.
 pub(crate) fn open_assumption<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>, io: List, signature: Option<Ty>,
+    cx: &mut Cx<'_, T, F>, io: List, signature: Option<Ty>,
 ) -> Result<List, Stop> {
     let width = match signature {
         Some(sig) => signature_width(cx, sig, io)?,
@@ -767,7 +766,7 @@ pub(crate) fn open_assumption<T: Tys, F: Facts>(
 }
 
 /// A signature's inputs (tupled) and output.
-fn split_sig<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, io: List) -> Result<Callable, Stop> {
+fn split_sig<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, io: List) -> Result<Callable, Stop> {
     let output = io.len.checked_sub(1).ok_or_else(malformed)?;
     let inputs = cx.mk_list(cx.list_range_small(io, 0, output)?.as_slice())?;
     let tupled = cx.mk(TyKind::Tuple(inputs))?;
@@ -778,7 +777,7 @@ fn split_sig<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, io: List) -> Result<Ca
 /// `Fn*<Inputs>` of a kind it extends, if its output is `Sized`; an unknown closure kind is a
 /// forced ambiguity unless the goal is `FnOnce`.
 fn assemble_fn_trait<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     self_ty: Ty,
     goal_kind: ClosureKind,
@@ -804,7 +803,7 @@ fn assemble_fn_trait<T: Tys, F: Facts>(
 /// `consider_structural_builtin_unsize_candidates` (trait_goals.rs): by the source and target
 /// shapes, trait upcasting, unsizing to `dyn`, array to slice and struct tail unsizing.
 fn assemble_unsize<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     self_ty: Ty,
     out: &mut CapVec<Cand>,
@@ -833,8 +832,8 @@ fn assemble_unsize<T: Tys, F: Facts>(
         let same = a_principal.map(|p| p.0) == b_principal.map(|p| p.0) || b_principal.is_none();
         // Auto bounds do not depend on which instantiation of the target principal
         // succeeds. Discharge them once here, sharing the BFS with principal selection.
-        let mut autos: Set<Def, FixedState, Alloc<'_>> =
-            Set::with_hasher_in(FixedState::default(), cx.alloc);
+        let mut autos: Set<Def, FixedState> =
+            Set::with_hasher(FixedState::default());
         for i in 0..a_preds.len {
             if let TyKind::ExAuto(d) = cx.tys.kind(cx.arg(a_preds, i)) {
                 autos.insert(d);
@@ -905,7 +904,7 @@ fn assemble_unsize<T: Tys, F: Facts>(
 /// (`fast_reject_assumption`). Projection bounds are not trait clauses: they never match a trait
 /// goal. Nothing for a sizedness trait, or a principal that is not dyn compatible.
 pub fn assemble_object<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     def: TraitDef<'_>,
     out: &mut CapVec<Cand>,
@@ -957,7 +956,7 @@ pub fn assemble_object<T: Tys, F: Facts>(
 // Steps.
 
 /// Runs `rule`'s stage `stage` for `cand` in its probe. Every rule here has one stage.
-pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: Rule, stage: u8) -> Result<Step, Stop> {
+pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, rule: Rule, stage: u8) -> Result<Step, Stop> {
     if stage != 0 {
         return Err(malformed());
     }
@@ -981,7 +980,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
 /// strict sub-union of `Dst`. Does not fire when `Src` has the same arity as `Dst` (or larger) so
 /// `impl<T> From<T> for T` stays unambiguous for `Dst == Src`.
 fn assemble_from<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     self_ty: Ty,
     out: &mut CapVec<Cand>,
@@ -1011,13 +1010,13 @@ fn assemble_from<T: Tys, F: Facts>(
 
 /// Preserve probe order within each key. The table owns the single allocation
 /// grant for all buckets, including a partially built index on early return.
-pub(crate) struct ProbeBuckets<'a, K, T> {
-    table: Map<K, CapVec<T>, FixedState, Alloc<'a>>,
+pub(crate) struct ProbeBuckets<K, T> {
+    table: Map<K, CapVec<T>, FixedState>,
 }
 
-impl<'a, K: Eq + core::hash::Hash, T> ProbeBuckets<'a, K, T> {
-    fn new_in(alloc: Alloc<'a>) -> Self {
-        Self { table: Map::with_hasher_in(FixedState::default(), alloc) }
+impl<'a, K: Eq + core::hash::Hash, T> ProbeBuckets<K, T> {
+    fn new() -> Self {
+        Self { table: Map::with_hasher(FixedState::default()) }
     }
 
     fn push(&mut self, key: K, value: T) {
@@ -1030,23 +1029,14 @@ impl<'a, K: Eq + core::hash::Hash, T> ProbeBuckets<'a, K, T> {
     }
 }
 
-impl<K, T> Drop for ProbeBuckets<'_, K, T> {
-    fn drop(&mut self) {
-        let alloc = *self.table.allocator();
-        for (_, bucket) in self.table.drain() {
-            drop(bucket);
-        }
-    }
-}
-
 /// Different rigid heads cannot unify. A flexible target would have to be considered
 /// in every bucket, so leave those unions on the general probe path.
 fn union_heads<'a, T: Tys>(
     tys: &T,
     dst: &[Ty],
-    alloc: Alloc<'a>,
-) -> Option<ProbeBuckets<'a, Shape, Ty>> {
-    let mut heads = ProbeBuckets::new_in(alloc);
+
+) -> Option<ProbeBuckets<Shape, Ty>> {
+    let mut heads = ProbeBuckets::new();
     for &member in dst {
         let kind = tys.kind(tys.shallow_resolve(member));
         if !is_known_rigid(kind) {
@@ -1060,7 +1050,7 @@ fn union_heads<'a, T: Tys>(
 
 /// Verifies that every member of `cand.c` (or `cand.c` itself if non-union) unifies with a unique
 /// member of `cand.a = TyKind::Union(dst_l)`.
-fn step_from_union<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_from_union<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let TyKind::Union(dst_l) = cx.kind(cand.a) else {
         return Ok(Step::No);
     };
@@ -1076,7 +1066,7 @@ fn step_from_union<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> 
     } else {
         core::slice::from_ref(&src_ty)
     };
-    let heads = if src.len() > 1 { union_heads(cx.tys, dst.as_slice(), cx.alloc) } else { None };
+    let heads = if src.len() > 1 { union_heads(cx.tys, dst.as_slice()) } else { None };
     for &sm in src {
         let mut candidates = dst.as_slice();
         if let Some(index) = &heads {
@@ -1106,7 +1096,7 @@ fn step_from_union<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> 
 
 /// `instantiate_constituent_tys_for_sizedness_trait` (structural_traits.rs), then
 /// `probe_and_evaluate_goal_for_constituent_tys`.
-fn step_sizedness<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand, meta: bool) -> Result<Step, Stop> {
+fn step_sizedness<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand, meta: bool) -> Result<Step, Stop> {
     let k = cx.kind(cand.a);
     if matches!(k, TyKind::Dynamic(..)) && planted(Planted::ObjectSized) {
         return Ok(Step::Done(Certainty::Yes));
@@ -1187,7 +1177,7 @@ fn step_sizedness<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand, meta
 /// `instantiate_constituent_tys_for_copy_clone_trait` (structural_traits.rs), then
 /// `probe_and_evaluate_goal_for_constituent_tys`. Numbers, `bool`, `char`, raw pointers, `!`,
 /// shared references and arrays have their impls in core, so no builtin one here.
-fn step_copy_clone<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_copy_clone<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let mut tys = CapVec::new();
     match cx.kind(cand.a) {
         TyKind::FnDef(..) | TyKind::FnPtr(..) | TyKind::Error => {}
@@ -1271,7 +1261,7 @@ fn step_copy_clone<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> 
 /// Automatic structural `Debug`, `PartialEq<Self>`, `Eq`, and `Hash` for Blaze-edition
 /// all-`pub` structs (`AdtFlags::AUTO_STRUCTURAL_PUB`), conditional on every field satisfying the
 /// trait and suppressed cleanly by explicit positive/negative impls or `#[blaze::no_auto(...)]`.
-fn step_auto_pub_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_auto_pub_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let TyKind::Adt(def, args) = cx.kind(cand.a) else {
         return Ok(Step::No);
     };
@@ -1346,7 +1336,7 @@ fn step_auto_pub_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &
 /// automatic `AUTO_COPY_PUB` / `AUTO_STRUCTURAL_PUB` so explicit positive impls win without
 /// ambiguity and negative impls reject.
 fn has_explicit_adt_impl<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     trait_: Def,
     def: Def,
     self_ty: Ty,
@@ -1383,7 +1373,7 @@ fn has_explicit_adt_impl<T: Tys, F: Facts>(
             if hd != def {
                 continue;
             }
-            if rhs_ty.is_none() && portable_adt_all_distinct_params(h.portable, hl, cx.alloc)? {
+            if rhs_ty.is_none() && portable_adt_all_distinct_params(h.portable, hl)? {
                 return Ok(true);
             }
         } else {
@@ -1426,7 +1416,7 @@ pub(crate) fn assoc_bounds<'a>(pool: &'a [Pred], at: &crate::facts::AssocTy) -> 
 
 /// Whether `hl` in `p` consists solely of distinct generic parameters (so `Adt<P0, P1, ..>`
 /// unconditionally matches every instantiation of that ADT without importing any term).
-fn portable_adt_all_distinct_params(p: Portable<'_>, hl: List, alloc: Alloc<'_>) -> Result<bool, Stop> {
+fn portable_adt_all_distinct_params(p: Portable<'_>, hl: List, ) -> Result<bool, Stop> {
     let start = portable_usize(hl.start)?;
     let len = portable_usize(hl.len)?;
     let end = start.checked_add(len).ok_or_else(malformed)?;
@@ -1435,8 +1425,8 @@ fn portable_adt_all_distinct_params(p: Portable<'_>, hl: List, alloc: Alloc<'_>)
     };
     // Keep ordinary parameter lists allocation-free, even when checking for duplicates.
     let mut low = 0u64;
-    let mut high: Set<u32, FixedState, Alloc<'_>> =
-        Set::with_hasher_in(FixedState::default(), alloc);
+    let mut high: Set<u32, FixedState> =
+        Set::with_hasher(FixedState::default());
     for &t in items {
         let idx = portable_usize(t.0)?;
         let Some(&k) = p.nodes.get(idx) else {
@@ -1461,7 +1451,7 @@ fn portable_adt_all_distinct_params(p: Portable<'_>, hl: List, alloc: Alloc<'_>)
 /// closure whose capture places are unavailable has an opaque environment type identified by
 /// the closure definition. Only a candidate that actually inspects the environment needs its
 /// witness.
-pub(crate) fn closure_upvars<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, def: Def, args: List) -> Result<Ty, Stop> {
+pub(crate) fn closure_upvars<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, def: Def, args: List) -> Result<Ty, Stop> {
     if args.len < 3 {
         return Err(malformed());
     }
@@ -1474,7 +1464,7 @@ pub(crate) fn closure_upvars<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, def: Def, 
 
 /// `consider_builtin_fn_trait_candidates`, its probe: `probe_and_consider_implied_clause` with
 /// the assumption `Self: Fn*<Inputs>` and the requirement `Output: Sized` (`ImplWhereBound`).
-fn step_fn_trait<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_fn_trait<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let io = tuple_list(cx, cand.c)?;
     let args = tuple_list(cx, cand.b)?;
     if io.len != 2 || args.len != 2 {
@@ -1502,7 +1492,7 @@ fn step_fn_trait<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Re
 /// guarantees to `mem::Discriminant`." An enum's is its discriminant type ([`Discr`]); a
 /// coroutine's is `u32` (its state index); every other type's is `u8`. `None`: a parameter,
 /// placeholder or alias, whose projection stays rigid.
-pub(crate) fn discriminant_ty<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, self_ty: Ty) -> Result<Option<Ty>, Stop> {
+pub(crate) fn discriminant_ty<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, self_ty: Ty) -> Result<Option<Ty>, Stop> {
     use crate::facts::Discr;
     let k = match cx.kind(self_ty) {
         TyKind::Param(_) | TyKind::Placeholder(..) | TyKind::Alias(..) | TyKind::Bound(..) => return Ok(None),
@@ -1545,7 +1535,7 @@ const MAX_TAIL_DEPTH: u32 = 256;
 /// ... the metadata is `()`". The tail is found by a loop over the last field (a struct's, a
 /// tuple's), never by recursion. A parameter, placeholder or alias tail is `()` when the env
 /// says it is `Sized`, else its own projection stays (rigid): [`Metadata::Rigid`].
-pub(crate) fn metadata_ty<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, self_ty: Ty) -> Result<Metadata, Stop> {
+pub(crate) fn metadata_ty<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, self_ty: Ty) -> Result<Metadata, Stop> {
     let mut t = self_ty;
     for _ in 0..MAX_TAIL_DEPTH {
         let k = match cx.kind(t) {
@@ -1624,7 +1614,7 @@ pub(crate) enum Metadata {
     Normalize(Ty),
 }
 
-pub(crate) fn normalize_future_output<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, self_ty: Ty, term: Ty) -> Result<Step, Stop> {
+pub(crate) fn normalize_future_output<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, self_ty: Ty, term: Ty) -> Result<Step, Stop> {
     let TyKind::Coroutine(_, args) = cx.kind(self_ty) else { return Ok(Step::No) };
     if args.len < 2 {
         return Err(malformed());
@@ -1639,7 +1629,7 @@ pub(crate) fn normalize_future_output<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F
 /// arguments after `Self` are equated with `Inputs`, its term with `Output`) and the requirement
 /// `Output: Sized` (`ImplWhereBound`). A type that is not callable has no candidate.
 pub(crate) fn normalize_fn_once_output<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     self_ty: Ty,
     goal_args: List,
     term: Ty,
@@ -1664,7 +1654,7 @@ pub(crate) fn normalize_fn_once_output<T: Tys, F: Facts>(
 
 /// `consider_trait_alias_candidate` (trait_goals.rs): the alias's clauses (its supertraits and
 /// where-clauses, `clauses_of`) instantiated with the goal's arguments, as `Misc` goals.
-fn step_trait_alias<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_trait_alias<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let args = tuple_list(cx, cand.b)?;
     let td = cx.trait_def(cand.d)?;
     for &p in td.supertraits.iter().chain(td.where_clauses.iter()) {
@@ -1680,7 +1670,7 @@ fn step_trait_alias<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) ->
 /// `<dyn .. as Trait>::A` replaced by the object type's projection term for `A`
 /// (`ReplaceProjectionWith`), as `ImplWhereBound` goals; ambiguity when two projection bounds
 /// may give the term.
-fn step_object<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_object<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let self_ty = cand.a;
     let TyKind::Dynamic(bounds, _) = cx.kind(self_ty) else { return Err(malformed()) };
     let goal_args = tuple_list(cx, cand.b)?;
@@ -1765,12 +1755,12 @@ fn step_object<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Resu
     Ok(Step::Done(Certainty::Yes))
 }
 
-pub(crate) type ProjectionIndex<'a> = ProbeBuckets<'a, Def, (List, Ty)>;
+pub(crate) type ProjectionIndex = ProbeBuckets<Def, (List, Ty)>;
 
 /// Group existential projections by associated item without losing duplicate witnesses
 /// or changing probe order. The arguments exclude Self.
-pub(crate) fn projection_index<'a, T: Tys, F: Facts>(cx: &Cx<'_, 'a, T, F>, bounds: List) -> ProjectionIndex<'a> {
-    let mut index = ProjectionIndex::new_in(cx.alloc);
+pub(crate) fn projection_index<'a, T: Tys, F: Facts>(cx: &Cx<'_, T, F>, bounds: List) -> ProjectionIndex {
+    let mut index = ProjectionIndex::new();
     for i in 0..bounds.len {
         if let TyKind::ExProj(d, args, term) = cx.tys.kind(cx.arg(bounds, i)) {
             index.push(d, (args, term));
@@ -1783,17 +1773,17 @@ pub(crate) fn projection_index<'a, T: Tys, F: Facts>(cx: &Cx<'_, 'a, T, F>, boun
 /// exactly one of `projs` may match is replaced by its term (and noted in `found` with the
 /// projection's arguments); two that may match set `ambiguous`.
 pub(crate) fn replace_projections<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     t: Ty,
     self_ty: Ty,
-    projs: &ProjectionIndex<'_>,
+    projs: &ProjectionIndex,
     found: &mut CapVec<(Ty, List)>,
     ambiguous: &mut bool,
 ) -> Result<Ty, Stop> {
     if !cx.tys.flags(t).has(Flags::HAS_ALIAS) {
         return Ok(t);
     }
-    let alloc = cx.alloc;
+
     let mut probes = fold::WalkFuel(fold::MAX_WALK);
     Ok(fold::fold_at_depth(cx.tys, cx.scratch, t, |tys, scratch, x, depth| {
         if !tys.flags(x).has(Flags::HAS_ALIAS) {
@@ -1816,7 +1806,7 @@ pub(crate) fn replace_projections<T: Tys, F: Facts>(
             // Probe and replay in the occurrence's scope. Shift before taking
             // the snapshot so an overflow cannot leave a probe open.
             let pl = if depth != 0 && (start..pl.len).any(|i| tys.flags(tys.list_get(pl, i)).has(Flags::HAS_BOUND)) {
-                let mut args = crate::assembly::SmallTys::from_list(tys, pl, alloc)?;
+                let mut args = crate::assembly::SmallTys::from_list(tys, pl)?;
                 for arg in args.as_mut_slice().iter_mut().skip(crate::index(start)) {
                     *arg = fold::land(tys, scratch, *arg, depth)?;
                 }
@@ -1826,7 +1816,7 @@ pub(crate) fn replace_projections<T: Tys, F: Facts>(
             };
             // `projection_may_match`, in a probe rolled back after.
             let snap = tys.snapshot();
-            let mut deferred: Vec<(Ty, Ty), Alloc<'_>> = Vec::new_in(alloc);
+            let mut deferred: Vec<(Ty, Ty)> = Vec::new();
             let mut ok = true;
             for j in 0..al.len - 1 {
                 let (x1, y1) = (tys.list_get(al, j + 1), tys.list_get(pl, start + j));
@@ -1866,7 +1856,7 @@ pub(crate) fn replace_projections<T: Tys, F: Facts>(
 /// `consider_builtin_unsize_to_dyn_candidate` (trait_goals.rs): the source implements every
 /// predicate of the target object with itself as `Self`, is `Sized`, and outlives the object's
 /// region.
-fn step_unsize_to_dyn<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_unsize_to_dyn<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let a = cand.a;
     let TyKind::Dynamic(preds, region) = cx.kind(cand.c) else { return Err(malformed()) };
     for i in 0..preds.len {
@@ -1905,7 +1895,7 @@ fn step_unsize_to_dyn<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) 
 /// (upcast) source principal, each target projection equals exactly one source projection,
 /// each target auto trait is one of the source's (listed, or an auto supertrait of its
 /// principal), and the source region outlives the target's.
-fn step_upcast<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_upcast<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let TyKind::Dynamic(a_preds, a_region) = cx.kind(cand.a) else { return Err(malformed()) };
     let TyKind::Dynamic(b_preds, b_region) = cx.kind(cand.c) else { return Err(malformed()) };
     let projections = projection_index(cx, a_preds);
@@ -1966,7 +1956,7 @@ fn step_upcast<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Resu
 
 /// `consider_builtin_array_unsize` (trait_goals.rs): `impl<T, const N: usize> Unsize<[T]> for
 /// [T; N]`.
-fn step_array_unsize<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_array_unsize<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let TyKind::Array(a_elem, _) = cx.kind(cand.a) else { return Err(malformed()) };
     let TyKind::Slice(b_elem) = cx.kind(cand.c) else { return Err(malformed()) };
     if !cx.eq(a_elem, b_elem)? {
@@ -1978,7 +1968,7 @@ fn step_array_unsize<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -
 /// `consider_builtin_struct_unsize` (trait_goals.rs): `Struct<.., T, ..>: Unsize<Struct<.., U,
 /// ..>>` where only parameters that appear in the tail field and in no other field change
 /// (`unsizing_params_for_adt`), and the tail field unsizes.
-fn step_struct_unsize<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_struct_unsize<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let TyKind::Adt(def, a_args) = cx.kind(cand.a) else { return Err(malformed()) };
     let TyKind::Adt(_, b_args) = cx.kind(cand.c) else { return Err(malformed()) };
     let adt = cx.adt(def)?;
@@ -2033,11 +2023,11 @@ fn step_struct_unsize<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) 
 /// Marks in `out` every type and const parameter the `roots` of `p` mention. Children come before
 /// parents in a portable table, so a max-ordered worklist visits only the nodes reached from
 /// `roots` (no recursion or table-sized mark array).
-fn portable_params(p: Portable<'_>, roots: &[Ty], out: &mut [bool], scratch: &mut Scratch<'_>) -> Result<(), Stop> {
+fn portable_params(p: Portable<'_>, roots: &[Ty], out: &mut [bool], scratch: &mut Scratch) -> Result<(), Stop> {
     let any = |k: TyKind| {
         if let TyKind::Param(x) | TyKind::ConstParam(x) = k { Some(x) } else { None }
     };
-    let (alloc, _, work) = scratch.params_buffers();
+    let (_, work) = scratch.params_buffers();
     ({ params_reached(p, roots, any, out, work) }).map_err(Stop::Error)
 }
 
@@ -2157,7 +2147,7 @@ pub(crate) fn params_reached(
 }
 
 /// The type `usize`, for the length of an array (`structural`'s well-formedness rule).
-pub(crate) fn usize_ty<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>) -> Result<Ty, Stop> {
+pub(crate) fn usize_ty<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>) -> Result<Ty, Stop> {
     cx.mk(TyKind::Uint(UintTy::Usize))
 }
 
@@ -2219,7 +2209,7 @@ goal <?f0 as Pointee>::Metadata == () => yes
             Ok(value) => value,
             Err(error) => panic!("{error}"),
         };
-        let alloc = blaze_own::testing::heap().alloc();
+
         let mut decls = alloc::vec::Vec::new();
         decls.reserve(file.decls.len());
         for (line, decl) in &file.decls {
@@ -2230,8 +2220,8 @@ goal <?f0 as Pointee>::Metadata == () => yes
             Err(error) => panic!("{error}"),
         };
         let mut tys = crate::testing::tys::TestTys::new();
-        let mut solver = Solver::new_in(alloc);
-        let mut reads = Vec::new_in(alloc);
+        let mut solver = Solver::new();
+        let mut reads = Vec::new();
         let env = solver.env(&mut tys, &world, &[], &mut reads)?;
         let trait_ = def_of("trait", "Iterator");
         let item = def_of("assoc", "Iterator::Item");
@@ -2281,7 +2271,7 @@ goal <?f0 as Pointee>::Metadata == () => yes
             Ok(value) => value,
             Err(error) => panic!("{error}"),
         };
-        let alloc = blaze_own::testing::heap().alloc();
+
         let mut tys = crate::testing::tys::TestTys::new();
         let unit = tys.mk(TyKind::Tuple(List::EMPTY))?;
         let region = tys.mk(TyKind::ReStatic)?;
@@ -2293,8 +2283,8 @@ goal <?f0 as Pointee>::Metadata == () => yes
             ("Tuple", extra), ("Sized", extra), ("Copy", extra),
             ("PointeeSized", invalid), ("PointeeSized", const_self),
         ] {
-            let mut solver = Solver::new_in(alloc);
-            let mut reads = Vec::new_in(alloc);
+            let mut solver = Solver::new();
+            let mut reads = Vec::new();
             let env = solver.env(&mut tys, &world, &[], &mut reads)?;
             let pred = Pred::Trait { trait_: def_of("trait", name), args, polarity: Polarity::Positive };
             let goal = Goal { env, pred, bound: 0 };
@@ -2308,27 +2298,27 @@ goal <?f0 as Pointee>::Metadata == () => yes
 
     #[test]
     fn union_heads_retains_ambiguous_buckets_and_flexible_targets() -> Result<(), SolveError> {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let mut tys = crate::testing::tys::TestTys::new();
         let a = tys.mk(TyKind::Bool)?;
         let b = tys.mk(TyKind::Char)?;
         let c = tys.mk(TyKind::Slice(a))?;
         let d = tys.mk(TyKind::Slice(b))?;
-        let Some(heads) = union_heads(&tys, &[a, c, b, d], alloc) else {
+        let Some(heads) = union_heads(&tys, &[a, c, b, d]) else {
             panic!("expected rigid union heads");
         };
         assert_eq!(heads.get(&Shape::Slice), Some(&[c, d][..]));
         let unknown = tys.fresh(VarKind::Ty)?;
-        assert!(union_heads(&tys, &[a, unknown], alloc).is_none());
+        assert!(union_heads(&tys, &[a, unknown]).is_none());
         let int = tys.fresh(VarKind::Int)?;
         let float = tys.fresh(VarKind::Float)?;
         let alias = tys.mk(TyKind::Alias(Rigid::No, AliasKind::Projection, Def(5), List::EMPTY))?;
         let error = tys.mk(TyKind::Error)?;
         for flexible in [int, float, alias, error] {
-            assert!(union_heads(&tys, &[a, flexible], alloc).is_none());
+            assert!(union_heads(&tys, &[a, flexible]).is_none());
         }
         let pat = tys.mk(TyKind::Pat(b, List::EMPTY))?;
-        let Some(heads) = union_heads(&tys, &[b, pat], alloc) else {
+        let Some(heads) = union_heads(&tys, &[b, pat]) else {
             panic!("expected rigid union heads");
         };
         assert_eq!(heads.get(&Shape::Pat), Some(&[pat][..]));
@@ -2337,8 +2327,8 @@ goal <?f0 as Pointee>::Metadata == () => yes
 
     #[test]
     fn unsize_parameter_walk_rejects_out_of_range_parameters() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut scratch = Scratch::new_in(alloc);
+
+        let mut scratch = Scratch::new();
         let mut marked = [false];
         let nodes = [TyKind::Param(0), TyKind::ConstParam(1)];
         let p = Portable { nodes: &nodes, lists: &[] };

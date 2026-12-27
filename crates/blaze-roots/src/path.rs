@@ -3,19 +3,16 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
-use core::alloc::Allocator;
-
-use blaze_own::AllocFailure;
+use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 
 /// Why bytes are not a [`RelPath`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum PathError {
     /// Not UTF-8 (lib.rs: one spelling on every host).
     NotUtf8(core::str::Utf8Error),
     /// The caller's output buffer could not grow during normalization.
-    Memory(AllocFailure),
+    Memory(TryReserveError),
     /// Starts with `/`: a relative path names nothing above its root.
     Absolute,
     /// Ends with `/`, or has two `/` in a row: not the one spelling.
@@ -29,6 +26,24 @@ pub enum PathError {
     /// Longer than the read list's [`crate::Limits::most_path`].
     TooLong { most: u32 },
 }
+
+impl PartialEq for PathError {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::NotUtf8(a), Self::NotUtf8(b)) => a == b,
+            (Self::Memory(_), Self::Memory(_)) => true,
+            (Self::TooLong { most: a }, Self::TooLong { most: b }) => a == b,
+            (Self::Absolute, Self::Absolute)
+            | (Self::EmptySegment, Self::EmptySegment)
+            | (Self::DotSegment, Self::DotSegment)
+            | (Self::Nul, Self::Nul)
+            | (Self::Escapes, Self::Escapes) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for PathError {}
 
 /// A path relative to one root, in canonical form: it names the root itself (empty) or a file
 /// or directory beneath it, and nothing else. Its only constructors check that.
@@ -95,40 +110,38 @@ fn check(bytes: &[u8], most: u32) -> Result<(), PathError> {
 /// root: empty and `.` segments dropped, each `..` taking back the segment before it, a `..`
 /// with none before it refused ([`PathError::Escapes`]), a leading `/` refused (a mount's
 /// spelling is stripped by [`crate::Mounts::resolve`] first). Lexical only (lib.rs).
-pub fn normalize_into<A: Allocator>(raw: &[u8], most: u32, out: &mut Vec<u8, A>) -> Result<(), PathError> {
+pub fn normalize_into(raw: &[u8], most: u32, out: &mut Vec<u8>) -> Result<(), PathError> {
     out.clear();
     if raw.first() == Some(&b'/') {
         return Err(PathError::Absolute);
     }
     core::str::from_utf8(raw).map_err(PathError::NotUtf8)?;
-    push_segments(raw, out, Vec::truncate, Vec::try_extend_from_slice)?;
+    push_segments(raw, out)?;
     check(out.as_slice(), most)
 }
 
 /// Appends `raw`'s segments to the canonical path in `out`, resolving `.` and `..` lexically.
 /// Work directly in the caller's buffer, without owning an allocator or copying the path.
-pub(crate) fn push_segments<B: AsRef<[u8]>>(
-    raw: &[u8],
-    out: &mut B,
-    truncate: impl Fn(&mut B, usize),
-    append: impl Fn(&mut B, &[u8]) -> Result<(), AllocFailure>,
-) -> Result<(), PathError> {
+pub(crate) fn push_segments(raw: &[u8], out: &mut Vec<u8>) -> Result<(), PathError> {
     for segment in raw.split(|b| *b == b'/') {
         match segment {
             b"" | b"." => {}
             b".." => {
-                if out.as_ref().is_empty() {
+                if out.is_empty() {
                     return Err(PathError::Escapes);
                 }
-                let keep = out.as_ref().iter().rposition(|b| *b == b'/').unwrap_or(0);
-                truncate(out, keep);
+                let keep = out.iter().rposition(|b| *b == b'/').unwrap_or(0);
+                out.truncate(keep);
             }
             _ if segment.contains(&0) => return Err(PathError::Nul),
             _ => {
-                if !out.as_ref().is_empty() {
-                    append(out, b"/").map_err(PathError::Memory)?;
+                let separator = usize::from(!out.is_empty());
+                out.try_reserve(segment.len().saturating_add(separator))
+                    .map_err(PathError::Memory)?;
+                if separator != 0 {
+                    out.push(b'/');
                 }
-                append(out, segment).map_err(PathError::Memory)?;
+                out.extend_from_slice(segment);
             }
         }
     }

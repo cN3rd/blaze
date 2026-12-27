@@ -486,8 +486,8 @@ fn census(out: &mut impl Write, alloc: Alloc<'static>)
     let streams = streams(&texts, alloc);
     let defs = definitions(&streams, alloc);
     let rules = prepared(&defs, alloc);
-    let mut sites: BTreeMap<&'static str, (u64, u64), Alloc<'static>> = BTreeMap::new_in(alloc);
-    type Causes = BTreeMap<(&'static str, String), Row, Alloc<'static>>;
+    let mut sites: BTreeMap<&'static str, (u64, u64)> = BTreeMap::new();
+    type Causes = BTreeMap<(&'static str, String), Row>;
     let mut causes = Causes::new_in(alloc);
     let mut eval_ns = 0u128;
     let mut evals = 0u64;
@@ -581,7 +581,7 @@ fn census(out: &mut impl Write, alloc: Alloc<'static>)
                 }
             }
         }
-        let mut verdict = |kind: &'static str, v: Verdict, at: &str, sites: &mut BTreeMap<&'static str, (u64, u64), Alloc<'static>>| -> std::io::Result<()> {
+        let mut verdict = |kind: &'static str, v: Verdict, at: &str, sites: &mut BTreeMap<&'static str, (u64, u64)>| -> std::io::Result<()> {
             match v {
                 Ok(()) => sites.entry(kind).or_default().0 += 1,
                 Err((stage, cause, owner)) => {

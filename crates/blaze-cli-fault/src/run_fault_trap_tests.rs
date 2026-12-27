@@ -66,7 +66,7 @@ fn said(offset: u64, placing: bool, bytes: &[u8]) -> alloc::string::String {
 fn an_unreachable_is_said_by_the_construct_it_ends() {
     let inline = Inline::<4096>::new();
     let erased = Erased::new(&inline);
-    let mut bytes = Vec::new_in(erased.handle());
+    let mut bytes = Vec::new();
     encode(&trap_record(erased.handle()), &mut bytes);
 
     let placed = said(4, true, &bytes);

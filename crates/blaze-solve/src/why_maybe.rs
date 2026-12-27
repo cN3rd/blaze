@@ -22,15 +22,10 @@
 //! Every table is bounded (rule 18): past [`MAX_WHY_ROWS`] rows nothing more is kept and a walk
 //! that needs a row not kept ends at [`Leaf::NotKept`], named, never a guess.
 
-use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LenIdx;
 
-use crate::guarded::{Guarded, guard};
 
 use crate::assembly::Cand;
 use crate::term::Def;
@@ -95,8 +90,8 @@ pub enum Leaf {
 
 /// The chain from the goal asked (`steps[0]`, reached [`Reached::Root`]) to the leaf (the last
 /// step), and why the leaf is ambiguous.
-pub struct WhyMaybe<'a> {
-    pub steps: Vec<WhyStep, Alloc<'a>>,
+pub struct WhyMaybe {
+    pub steps: Vec<WhyStep>,
     pub leaf: Leaf,
 }
 
@@ -176,9 +171,9 @@ pub(crate) struct Note {
 }
 
 /// The rows of one `why_maybe` evaluation.
-pub(crate) struct MaybeLog<'a> {
-    index: Map<u32, u32, FixedState, Alloc<'a>>,
-    columns: Guarded<'a, MaybeColumns>,
+pub(crate) struct MaybeLog {
+    index: Map<u32, u32, FixedState>,
+    columns: MaybeColumns,
 }
 
 struct MaybeColumns {
@@ -190,25 +185,25 @@ struct MaybeColumns {
     notes: Vec<Note>,
 }
 
-const _: () = assert!(MAX_WHY_ROWS <= u16::MAX_USIZE);
-const _: () = assert!(MAX_WHY_DEPTH * 4 <= u16::MAX_USIZE);
+const _: () = assert!(MAX_WHY_ROWS <= (u16::MAX as usize));
+const _: () = assert!(MAX_WHY_DEPTH * 4 <= (u16::MAX as usize));
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
 const _: () = assert!(core::mem::size_of::<MaybeColumns>() == 72);
 
-impl<'a> MaybeLog<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> MaybeLog<'a> {
+impl MaybeLog {
+    pub(crate) fn new() -> MaybeLog {
         MaybeLog {
-            index: Map::with_hasher_in(FixedState::default(), alloc),
-            columns: guard(MaybeColumns { rows: Vec::new(), cands: Vec::new(), notes: Vec::new() }, alloc),
+            index: Map::with_hasher(FixedState::default()),
+            columns: (MaybeColumns { rows: Vec::new(), cands: Vec::new(), notes: Vec::new() }),
         }
     }
 
     /// Empty, for the next `why_maybe`.
     pub(crate) fn clear(&mut self) {
-        self.columns.0.rows.clear();
+        self.columns.rows.clear();
         self.index.clear();
-        self.columns.0.cands.clear();
-        self.columns.0.notes.clear();
+        self.columns.cands.clear();
+        self.columns.notes.clear();
     }
 
     /// Whether `input` already has a recorded ambiguous verdict in this `why_maybe` evaluation.
@@ -218,7 +213,7 @@ impl<'a> MaybeLog<'a> {
 
     /// Whether `rows` has reached [`MAX_WHY_ROWS`] and can record no further inputs.
     pub(crate) fn is_full(&self) -> bool {
-        self.columns.0.rows.len() >= MAX_WHY_ROWS
+        self.columns.rows.len() >= MAX_WHY_ROWS
     }
 
     /// The note of the frame at stack index `top`, made if new.
@@ -226,35 +221,35 @@ impl<'a> MaybeLog<'a> {
         if top >= MAX_WHY_DEPTH * 4 {
             return None;
         }
-        while self.columns.0.notes.len() <= top {
-            {  self.columns.0.notes.push(Note { shallow: Shallow::Rule, rounds: false, limit: None }) };
+        while self.columns.notes.len() <= top {
+            {  self.columns.notes.push(Note { shallow: Shallow::Rule, rounds: false, limit: None }) };
         }
-        self.columns.0.notes.get_mut(top)
+        self.columns.notes.get_mut(top)
     }
 
     /// The note of the frame at `top` as it stands (`Rule`, no rounds, if never noted).
     pub(crate) fn note_of(&self, top: usize) -> Note {
-        self.columns.0.notes.get(top).copied().unwrap_or(Note { shallow: Shallow::Rule, rounds: false, limit: None })
+        self.columns.notes.get(top).copied().unwrap_or(Note { shallow: Shallow::Rule, rounds: false, limit: None })
     }
 
     /// The candidate response at `dones` index `done` is not `Yes`, for `cause`.
     pub(crate) fn cand_done(&mut self, done: u32, cand: Choice, cause: Cause) {
-        if self.columns.0.cands.len() >= MAX_WHY_ROWS {
+        if self.columns.cands.len() >= MAX_WHY_ROWS {
             return;
         }
-        {  self.columns.0.cands.push((done, cand, cause)) };
+        {  self.columns.cands.push((done, cand, cause)) };
     }
 
     /// The cause kept for the response at `dones` index `done` (the latest: an older entry at
     /// the same index is a popped frame's).
     pub(crate) fn cause_of(&self, done: u32) -> Option<(Choice, Cause)> {
-        self.columns.0.cands.iter().rev().find(|(d, _, _)| *d == done).map(|&(_, c, k)| (c, k))
+        self.columns.cands.iter().rev().find(|(d, _, _)| *d == done).map(|&(_, c, k)| (c, k))
     }
 
     /// The frame whose responses start at `dones_lo` merged: its entries go.
     pub(crate) fn pop_cands(&mut self, dones_lo: u32) {
-        while self.columns.0.cands.last().is_some_and(|(d, _, _)| *d >= dones_lo) {
-            let _ = self.columns.0.cands.pop();
+        while self.columns.cands.last().is_some_and(|(d, _, _)| *d >= dones_lo) {
+            let _ = self.columns.cands.pop();
         }
     }
 
@@ -264,32 +259,32 @@ impl<'a> MaybeLog<'a> {
         if matches!(verdict, Verdict::None) {
             let Some(idx) = self.index.remove(&input) else { return };
             let Ok(i) = usize::try_from(idx) else { return };
-            if i >= self.columns.0.rows.len() {
+            if i >= self.columns.rows.len() {
                 return;
             }
-            self.columns.0.rows.swap_remove(i);
-            if let Some(moved) = self.columns.0.rows.get(i) {
+            self.columns.rows.swap_remove(i);
+            if let Some(moved) = self.columns.rows.get(i) {
                 self.index.insert(moved.input, idx);
             }
             return;
         }
         if let Some(&idx) = self.index.get(&input) {
             let Ok(i) = usize::try_from(idx) else { return };
-            if let Some(r) = self.columns.0.rows.get_mut(i) {
+            if let Some(r) = self.columns.rows.get_mut(i) {
                 r.verdict = verdict;
             }
             return;
         }
-        if self.columns.0.rows.len() < MAX_WHY_ROWS {
-            let Ok(idx) = u32::try_from(self.columns.0.rows.len()) else { return };
-            {  self.columns.0.rows.push(Row { input, verdict }) };
+        if self.columns.rows.len() < MAX_WHY_ROWS {
+            let Ok(idx) = u32::try_from(self.columns.rows.len()) else { return };
+            {  self.columns.rows.push(Row { input, verdict }) };
             self.index.insert(input, idx);
         }
     }
 
     /// The chain from `root` (see the module doc). `maybe`: the root's answer was ambiguous.
-    pub(crate) fn walk(&self, root: u32, maybe: bool, alloc: Alloc<'a>) -> WhyMaybe<'a> {
-        let mut steps: Vec<WhyStep, Alloc<'a>> = Vec::new_in(alloc);
+    pub(crate) fn walk(&self, root: u32, maybe: bool, ) -> WhyMaybe {
+        let mut steps: Vec<WhyStep> = Vec::new();
         steps.push(WhyStep { input: root, reached: Reached::Root });
         if !maybe {
             return WhyMaybe { steps, leaf: Leaf::NotMaybe };
@@ -299,7 +294,7 @@ impl<'a> MaybeLog<'a> {
         let leaf = loop {
             let Some(&idx) = self.index.get(&input) else { break Leaf::NotKept };
             let Ok(i) = usize::try_from(idx) else { break Leaf::NotKept };
-            let Some(row) = self.columns.0.rows.get(i) else { break Leaf::NotKept };
+            let Some(row) = self.columns.rows.get(i) else { break Leaf::NotKept };
             if path.revisit(i) {
                 let _ = steps.pop();
                 break Leaf::Cycle;

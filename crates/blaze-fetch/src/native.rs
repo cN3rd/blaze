@@ -26,7 +26,6 @@ use blaze_manifest::native::{Archive, TreePin};
 use blaze_own::Alloc;
 use blaze_own::AllocFailure;
 use blaze_own::Int as _;
-use blaze_own::String;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 use alloc::string::ToString as _;
 use std::io::{Cursor, Read as _};
@@ -158,7 +157,7 @@ pub fn unit_key(sha256: &[u8; 32]) -> ContentId {
 }
 
 /// The archive's URL: `release` then the name percent-encoded (`+` as `%2B`), into `alloc`.
-pub fn url_in<'a>(release: &str, name: &str, alloc: Alloc<'a>) -> Result<String<Alloc<'a>>, AllocFailure> {
+pub fn url_in<'a>(release: &str, name: &str, alloc: Alloc<'a>) -> Result<String, AllocFailure> {
     let mut capacity = release.len();
     // Each name byte expands to at most three ASCII bytes.
     for _ in 0..3 {
@@ -171,7 +170,7 @@ pub fn url_in<'a>(release: &str, name: &str, alloc: Alloc<'a>) -> Result<String<
             what: "native archive URL", len: release.len(), additional: capacity - release.len(),
         });
     }
-    let mut url = String::try_with_capacity_in(capacity, alloc)?;
+    let mut url = String::try_with_capacity(capacity)?;
     url.push_str(release);
     for byte in name.bytes() {
         match byte {

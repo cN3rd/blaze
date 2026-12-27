@@ -1,13 +1,12 @@
 //! Hopcroft refinement and canonical quotient construction.
 
 use super::{
-    INVALID_METADATA, IndexedGraph, MAX_MINIMIZE_EDGES, MinimizeError, MinimizePlant, MinimizedMachine,
+    INVALID_METADATA, IndexedGraph, MAX_MINIMIZE_EDGES, MinimizeError, MinimizedMachine,
     MinimizedMachineGraph, NONE_U16, StateEquivalenceMap, StateMappingEntry,
     UnverifiedMinimization, to_u16, verify_minimality_with_terminals,
 };
-use crate::fixed::FixedVec;
+use arrayvec::ArrayVec;
 use crate::graph::{EdgeKind, GraphEdge, HandleOp, MAX_GRAPH_STATES, MachineGraph, StateId, StateNode};
-use crate::planted::{NoPlant, Planted};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct TransitionSymbol {
@@ -24,7 +23,7 @@ struct DenseEdge {
 }
 
 fn intern_symbol(
-    symbols: &mut FixedVec<TransitionSymbol, MAX_MINIMIZE_EDGES>,
+    symbols: &mut ArrayVec<TransitionSymbol, MAX_MINIMIZE_EDGES>,
     sym: TransitionSymbol,
 ) -> Result<u16, MinimizeError> {
     for (idx, existing) in symbols.as_slice().iter().enumerate() {
@@ -33,7 +32,7 @@ fn intern_symbol(
         }
     }
     let idx = to_u16(symbols.len())?;
-    symbols.push(sym).map_err(MinimizeError::edges_full)?;
+    symbols.try_push(sym).map_err(MinimizeError::edges_full)?;
     Ok(idx)
 }
 
@@ -52,28 +51,24 @@ pub fn minimize_graph_with_terminals(
     graph: &MachineGraph<'_>,
     terminal_states: &[StateId],
 ) -> Result<MinimizedMachine, MinimizeError> {
-    let candidate = minimize_graph_with_terminals_unverified_with(graph, terminal_states, NoPlant)?;
+    let candidate = minimize_graph_with_terminals_unverified(graph, terminal_states)?;
     let proof = verify_minimality_with_terminals(graph, &candidate, terminal_states)
         .map_err(MinimizeError::QuotientVerificationFailed)?;
     Ok(MinimizedMachine { graph: candidate.graph, map: candidate.map, proof })
 }
 
-/// Runs Hopcroft partition refinement through the [`Planted`] seam without running the
-/// [`super::verify_minimality`] oracle (for planted-bug control tests).
+/// Runs Hopcroft partition refinement without running the independent minimality oracle.
 #[inline]
-pub fn minimize_graph_unverified_with<P: Planted<MinimizePlant>>(
+pub fn minimize_graph_unverified(
     graph: &MachineGraph<'_>,
-    plant: P,
 ) -> Result<UnverifiedMinimization, MinimizeError> {
-    minimize_graph_with_terminals_unverified_with(graph, &[], plant)
+    minimize_graph_with_terminals_unverified(graph, &[])
 }
 
-/// Runs Hopcroft partition refinement with explicit absorbing `terminal_states` through the
-/// [`Planted`] seam without running the minimality oracle.
-pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
+/// Runs Hopcroft partition refinement with absorbing `terminal_states` without the oracle.
+pub fn minimize_graph_with_terminals_unverified(
     graph: &MachineGraph<'_>,
     terminal_states: &[StateId],
-    plant: P,
 ) -> Result<UnverifiedMinimization, MinimizeError> {
     let index = IndexedGraph::new(graph, terminal_states)?;
     let reach_to_orig = index.order.as_slice();
@@ -83,8 +78,8 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
     // -----------------------------------------------------------------------
     // Pass 2: Extract transition alphabet, deduplicated dense edges, and determinism check.
     // -----------------------------------------------------------------------
-    let mut symbols: FixedVec<TransitionSymbol, MAX_MINIMIZE_EDGES> = FixedVec::new();
-    let mut dense_edges: FixedVec<DenseEdge, MAX_MINIMIZE_EDGES> = FixedVec::new();
+    let mut symbols: ArrayVec<TransitionSymbol, MAX_MINIMIZE_EDGES> = ArrayVec::new();
+    let mut dense_edges: ArrayVec<DenseEdge, MAX_MINIMIZE_EDGES> = ArrayVec::new();
 
     let mut deterministic = true;
     for &u_orig in reach_to_orig {
@@ -108,7 +103,7 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
             if row_edges.iter().any(|e| e.sym == sym) {
                 deterministic = false;
             }
-            dense_edges.push(de).map_err(MinimizeError::edges_full)?;
+            dense_edges.try_push(de).map_err(MinimizeError::edges_full)?;
         }
     }
 
@@ -117,7 +112,7 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
     // -----------------------------------------------------------------------
     let initial = [0u16; MAX_GRAPH_STATES];
     let mut block_of = [0u16; MAX_GRAPH_STATES];
-    let mut class_rep: FixedVec<usize, MAX_GRAPH_STATES> = FixedVec::new();
+    let mut class_rep: ArrayVec<usize, MAX_GRAPH_STATES> = ArrayVec::new();
     let mut block_counts = [0usize; MAX_GRAPH_STATES];
 
     for (&u_orig, class) in reach_to_orig.iter().zip(&mut block_of) {
@@ -132,7 +127,7 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
             Some(b) => b,
             None => {
                 let b = class_rep.len();
-                class_rep.push(u_orig).map_err(MinimizeError::states_full)?;
+                class_rep.try_push(u_orig).map_err(MinimizeError::states_full)?;
                 b
             }
         };
@@ -186,28 +181,28 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
     // -----------------------------------------------------------------------
     let mut refinement_splits: u16 = 0;
 
-    if !plant.has(MinimizePlant::SkipRefinement) && num_blocks < r_count {
-        let mut worklist: FixedVec<u16, MAX_GRAPH_STATES> = FixedVec::new();
+    if num_blocks < r_count {
+        let mut worklist: ArrayVec<u16, MAX_GRAPH_STATES> = ArrayVec::new();
         let mut in_worklist = [false; MAX_GRAPH_STATES];
 
         // Push all initial blocks into the splitter worklist (for deterministic graphs, skipping
         // the single largest block is also sound; pushing all initial blocks is uniform and
         // preserves O((n + m) log n)).
         for (b, queued) in in_worklist.iter_mut().take(num_blocks).enumerate() {
-            worklist.push(to_u16(b)?).map_err(MinimizeError::states_full)?;
+            worklist.try_push(to_u16(b)?).map_err(MinimizeError::states_full)?;
             *queued = true;
         }
 
         // Each symbol heads a linked list of (source, next) pairs.
         let mut sym_head = [NONE_U16; MAX_MINIMIZE_EDGES];
-        let mut nodes: FixedVec<(u16, u16), MAX_MINIMIZE_EDGES> = FixedVec::new();
-        let mut touched_syms: FixedVec<u16, MAX_MINIMIZE_EDGES> = FixedVec::new();
+        let mut nodes: ArrayVec<(u16, u16), MAX_MINIMIZE_EDGES> = ArrayVec::new();
+        let mut touched_syms: ArrayVec<u16, MAX_MINIMIZE_EDGES> = ArrayVec::new();
 
         // Per-symbol deduplication epoch + touched-block tracking.
         let mut seen_epoch = [0u32; MAX_GRAPH_STATES];
         let mut epoch: u32 = 0;
         let mut split_pos = [None; MAX_GRAPH_STATES];
-        let mut touched_blocks: FixedVec<u16, MAX_GRAPH_STATES> = FixedVec::new();
+        let mut touched_blocks: ArrayVec<u16, MAX_GRAPH_STATES> = ArrayVec::new();
 
         // Initially <= r_count entries. Every push thereafter requires a strict
         // split, with at most two pushes per split and fewer than r_count splits.
@@ -226,10 +221,10 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
                 for &(src, sym) in incoming.get(start..end).ok_or(INVALID_METADATA)? {
                     let head = sym_head.get_mut(usize::from(sym)).ok_or(INVALID_METADATA)?;
                     if *head == NONE_U16 {
-                        touched_syms.push(sym).map_err(MinimizeError::edges_full)?;
+                        touched_syms.try_push(sym).map_err(MinimizeError::edges_full)?;
                     }
                     let node = to_u16(nodes.len())?;
-                    nodes.push((src, *head)).map_err(MinimizeError::edges_full)?;
+                    nodes.try_push((src, *head)).map_err(MinimizeError::edges_full)?;
                     *head = node;
                 }
             }
@@ -260,7 +255,7 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
                     let b = usize::from(block);
                     let split = split_pos.get_mut(b).ok_or(INVALID_METADATA)?;
                     if split.is_none() {
-                        touched_blocks.push(block).map_err(MinimizeError::states_full)?;
+                        touched_blocks.try_push(block).map_err(MinimizeError::states_full)?;
                     }
                     let target = split.get_or_insert(bounds.get(b).ok_or(INVALID_METADATA)?.0);
 
@@ -309,11 +304,11 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
                     }
 
                     // Hopcroft smaller-half worklist rule (both halves for non-deterministic LTS).
-                    worklist.push(new_id).map_err(MinimizeError::states_full)?;
+                    worklist.try_push(new_id).map_err(MinimizeError::states_full)?;
                     *in_worklist.get_mut(new_b).ok_or(INVALID_METADATA)? = true;
                     let queued = in_worklist.get_mut(b).ok_or(INVALID_METADATA)?;
                     if !deterministic && !*queued {
-                        worklist.push(block).map_err(MinimizeError::states_full)?;
+                        worklist.try_push(block).map_err(MinimizeError::states_full)?;
                         *queued = true;
                     }
                 }
@@ -322,17 +317,6 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
     }
 
     let classes = block_of.get_mut(..r_count).ok_or(INVALID_METADATA)?;
-    // Optional planted bug: corrupt the quotient by merging two distinct classes.
-    if plant.has(MinimizePlant::CorruptMerge) && num_blocks >= 2 {
-        let victim = to_u16(num_blocks - 1)?;
-        let target = to_u16(num_blocks - 2)?;
-        for class in classes.iter_mut() {
-            if *class == victim {
-                *class = target;
-            }
-        }
-    }
-
     // -----------------------------------------------------------------------
     // Pass 6: Canonical BFS-order class numbering starting from entry (StateId(0)).
     // -----------------------------------------------------------------------
@@ -343,28 +327,13 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
         let canon = old_to_canon.get_mut(usize::from(*class)).ok_or(INVALID_METADATA)?;
         if *canon == NONE_U16 {
             *canon = to_u16(reps.len())?;
-            reps.push(orig).map_err(MinimizeError::states_full)?;
+            reps.try_push(orig).map_err(MinimizeError::states_full)?;
         }
         *class = *canon;
     }
 
-    // Optional planted bug: split a class with >= 2 members into two identical duplicate classes
-    // (preserves bisimulation soundness while breaking minimality).
-    if plant.has(MinimizePlant::SplitEquivalent) && reps.len() < MAX_GRAPH_STATES {
-        for c in 0..reps.len() {
-            let id = to_u16(c)?;
-            let mut members = classes.iter_mut().zip(reach_to_orig)
-                .filter(|(class, _)| **class == id);
-            if let Some((class, &orig)) = members.nth(1) {
-                *class = to_u16(reps.len())?;
-                reps.push(orig).map_err(MinimizeError::states_full)?;
-                break;
-            }
-        }
-    }
-
     // Build StateEquivalenceMap.
-    let mut map_entries: FixedVec<StateMappingEntry, MAX_GRAPH_STATES> = FixedVec::new();
+    let mut map_entries: ArrayVec<StateMappingEntry, MAX_GRAPH_STATES> = ArrayVec::new();
     for (state, &rank) in graph.states.iter().zip(orig_to_reach) {
         let mapped = if rank == NONE_U16 {
             None
@@ -372,7 +341,7 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
             Some(StateId(*classes.get(usize::from(rank)).ok_or(INVALID_METADATA)?))
         };
         let entry = StateMappingEntry { original: state.id, minimized: mapped };
-        map_entries.push(entry).map_err(MinimizeError::states_full)?;
+        map_entries.try_push(entry).map_err(MinimizeError::states_full)?;
     }
     let map = StateEquivalenceMap {
         entries: map_entries,
@@ -381,8 +350,8 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
     };
 
     // Build canonical MinimizedMachineGraph.
-    let mut min_states: FixedVec<StateNode, MAX_GRAPH_STATES> = FixedVec::new();
-    let mut min_edges: FixedVec<GraphEdge, MAX_MINIMIZE_EDGES> = FixedVec::new();
+    let mut min_states: ArrayVec<StateNode, MAX_GRAPH_STATES> = ArrayVec::new();
+    let mut min_edges: ArrayVec<GraphEdge, MAX_MINIMIZE_EDGES> = ArrayVec::new();
     for (c, &orig) in reps.as_slice().iter().enumerate() {
         let rep = graph.states.get(orig).ok_or(INVALID_METADATA)?;
         let from_id = StateId(to_u16(c)?);
@@ -392,7 +361,7 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
             loop_state: rep.loop_state,
             initial_handles: if c == 0 { rep.initial_handles } else { 0 },
         };
-        min_states.push(state).map_err(MinimizeError::states_full)?;
+        min_states.try_push(state).map_err(MinimizeError::states_full)?;
         let first_edge = min_edges.len();
         for &row in index.outgoing(orig)? {
             let i = usize::from(row);
@@ -414,7 +383,7 @@ pub fn minimize_graph_with_terminals_unverified_with<P: Planted<MinimizePlant>>(
             let new_edge = GraphEdge { from: from_id, kind, ..edge };
             let row_edges = min_edges.as_slice().get(first_edge..).ok_or(INVALID_METADATA)?;
             if !row_edges.contains(&new_edge) {
-                min_edges.push(new_edge).map_err(MinimizeError::edges_full)?;
+                min_edges.try_push(new_edge).map_err(MinimizeError::edges_full)?;
             }
         }
     }

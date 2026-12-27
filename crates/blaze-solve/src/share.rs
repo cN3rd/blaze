@@ -48,14 +48,12 @@
 use core::hash::{Hash, Hasher};
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use blaze_fnv::Fnv1a64;
+use crate::fnv::Fnv1a64;
 use indexmap::IndexMap as OrderMap;
 use hashbrown::HashSet as Set;
 use alloc::vec::Vec;
-use blaze_own::cap::{Arc, Vec as CapVec};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::SharedAlloc;
+use alloc::sync::Arc;
+use alloc::vec::Vec as CapVec;
 
 use crate::DbspSolveStats;
 use crate::assembly::{Goal, Via};
@@ -66,7 +64,6 @@ use crate::facts::{
     AdtDef, AssocDef, ConstHolds, Facts, Fetch, FnSigDef, ImplHeader, ImplSet, OpaqueDef, Question,
     Read, Seal, Source, TraitDef,
 };
-use crate::guarded::{Guarded, guard};
 use crate::term::{Certainty, Def, Lang, Shape, Ty, TypingMode};
 use crate::tys::Tys;
 use crate::witness::Emit;
@@ -309,28 +306,28 @@ const _: () = assert!(core::mem::size_of::<NewGoal>() == 36);
 /// through `facts`. Between solves, apply each header change as a retraction of the old row and
 /// an insertion of the new one. Within a solve, both sources describe the same immutable facts.
 /// The storage capability supplied at construction owns the index and shared answers.
-pub struct DbspSolverState<'a> {
-    cache: Guarded<'a, DbspCache<'a>>,
+pub struct DbspSolverState {
+    cache: DbspCache,
     epoch: Option<Arc<AtomicU64>>,
     stats: DbspSolveStats,
 }
 
-struct DbspCache<'a> {
-    index: DbspImplIndex<'a>,
+struct DbspCache {
+    index: DbspImplIndex,
     goals: DbspGoalTable,
 }
 
-impl<'a> DbspSolverState<'a> {
-    pub fn new_in(storage: SharedAlloc<'a>) -> Self {
+impl DbspSolverState {
+    pub fn new() -> Self {
         let cache = DbspCache {
             index: DbspImplIndex::new(),
             goals: DbspGoalTable { entries: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)) },
         };
-        Self { cache: guard(cache, storage.local()), epoch: None, stats: DbspSolveStats::default() }
+        Self { cache: (cache), epoch: None, stats: DbspSolveStats::default() }
     }
 
-    pub fn index(&self) -> &DbspImplIndex<'a> {
-        &self.cache.0.index
+    pub fn index(&self) -> &DbspImplIndex {
+        &self.cache.index
     }
 
     pub fn stats(&self) -> DbspSolveStats {
@@ -349,11 +346,10 @@ impl<'a> DbspSolverState<'a> {
         delta: &[ImplChange],
         plant: DbspPlant,
     ) -> Result<Set<u128, foldhash::fast::FixedState>, ZSetError> {
-        let storage = self.cache.1;
         let before = self.stats.delta_impls_applied;
-        let cache = &mut self.cache.0;
-        let invalidated = { let alloc = storage;
-            cache.index.apply_impl_delta_with_plant(delta, plant, &mut self.stats, alloc)
+        let cache = &mut self.cache;
+        let invalidated = {
+            cache.index.apply_impl_delta_with_plant(delta, plant, &mut self.stats)
         }?;
         if self.stats.delta_impls_applied != before {
             if let Some(epoch) = &self.epoch {
@@ -372,24 +368,21 @@ impl<'a> DbspSolverState<'a> {
     /// Other facts, including impl headers, are read from `facts`.
     pub fn evaluate<'s, T: Tys, F: Facts, E: Emit>(
         &mut self,
-        solver: &mut Solver<'s, E>,
+        solver: &mut Solver<E>,
         tys: &mut T,
         facts: &F,
         mode: TypingMode,
         goal: Goal,
-        reads: &mut Vec<Read, Alloc<'s>>,
+        reads: &mut Vec<Read>,
     ) -> Result<Answer, Stop>
-    where
-        'a: 's,
     {
-        let storage = self.cache.1;
         let revision = self.stats.delta_impls_applied;
         let epoch = self.epoch.get_or_insert_with(|| {
-            let epoch = { let alloc = storage; Arc::new(AtomicU64::new(revision)) };
+            let epoch = {  Arc::new(AtomicU64::new(revision)) };
             epoch
         });
         let mut source = DbspSource { base: facts, cache: &mut self.cache };
-        solver.evaluate_dbsp(tys, &mut source, mode, goal, reads, epoch, storage, &mut self.stats)
+        solver.evaluate_dbsp(tys, &mut source, mode, goal, reads, epoch,  &mut self.stats)
     }
 }
 
@@ -418,18 +411,18 @@ impl OwnedGoal {
         }
     }
 
-    fn copy<'a>(key: GoalKey<'_>, goal: SharedGoal<'_>, alloc: Alloc<'a>) -> Guarded<'a, Self> {
-        let mut entry = guard(Self::empty(), alloc);
-        entry.0.words.extend_from_slice(key.words);
+    fn copy(key: GoalKey<'_>, goal: SharedGoal<'_>) -> Self {
+        let mut entry = (Self::empty());
+        entry.words.extend_from_slice(key.words);
         if let Some(ans) = goal.ans {
-            entry.0.words.extend_from_slice(ans.words);
+            entry.words.extend_from_slice(ans.words);
         }
-        entry.0.reads.extend_from_slice(goal.reads);
-        entry.0.key_len = key.words.len();
-        entry.0.ans = goal.ans.map(|ans| (ans.certainty, ans.via));
-        entry.0.required_depth = goal.required_depth;
-        entry.0.overflow = goal.overflow;
-        entry.0.reads_digest = goal.reads_digest;
+        entry.reads.extend_from_slice(goal.reads);
+        entry.key_len = key.words.len();
+        entry.ans = goal.ans.map(|ans| (ans.certainty, ans.via));
+        entry.required_depth = goal.required_depth;
+        entry.overflow = goal.overflow;
+        entry.reads_digest = goal.reads_digest;
         entry
     }
 
@@ -464,11 +457,11 @@ impl DbspGoalTable {
 
     fn record<'storage>(
         &mut self,
-        index: &mut DbspImplIndex<'storage>,
+        index: &mut DbspImplIndex,
         key: GoalKey<'_>,
         goal: SharedGoal<'_>,
-        alloc: Alloc<'storage>,
-    ) -> Result<bool, ShareRefused> {
+
+) -> Result<bool, ShareRefused> {
         if self.contains(key)? {
             return Ok(false);
         }
@@ -477,10 +470,10 @@ impl DbspGoalTable {
         }
         // Keep the temporary guarded through both allocations. The table owns
         // all committed payloads under the same storage capability.
-        let mut entry = OwnedGoal::copy(key, goal, alloc);
+        let mut entry = OwnedGoal::copy(key, goal);
         self.entries.reserve(1);
-        index.record_goal(key.digest, goal.reads, alloc);
-        let owned = core::mem::replace(&mut entry.0, OwnedGoal::empty());
+        index.record_goal(key.digest, goal.reads);
+        let owned = core::mem::replace(&mut entry, OwnedGoal::empty());
         if let Some(previous) = self.entries.insert(key.digest, owned) {
             drop(previous);
         }
@@ -510,12 +503,12 @@ impl GoalShare for DbspGoalTable {
     }
 }
 
-struct DbspSource<'s, 'a, F> {
+struct DbspSource<'s, F> {
     base: &'s F,
-    cache: &'s mut Guarded<'a, DbspCache<'a>>,
+    cache: &'s mut DbspCache,
 }
 
-impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, '_, F> {
+impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, F> {
     type Facts = Self;
     const PULLS: bool = false;
 
@@ -528,32 +521,30 @@ impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, '_, F> {
     }
 
     fn goals(&self) -> Option<&dyn GoalShare> {
-        Some(&self.cache.0.goals)
+        Some(&self.cache.goals)
     }
 
     fn put_shared_goal(&mut self, key: GoalKey<'_>, goal: SharedGoal<'_>) -> Result<bool, ShareRefused> {
-        let storage = self.cache.1;
-        let cache = &mut self.cache.0;
-        { let alloc = storage; cache.goals.record(&mut cache.index, key, goal, alloc) }
+        let cache = &mut self.cache;
+        {  cache.goals.record(&mut cache.index, key, goal) }
     }
 
     fn forget_stale_shared_goal(&mut self, digest: u128) {
-        let storage = self.cache.1;
-        let cache = &mut self.cache.0;
+        let cache = &mut self.cache;
         if let Some(goal) = cache.goals.entries.swap_remove(&digest) {
             drop(goal);
-            { let alloc = storage; cache.index.retract_goal(digest, alloc) };
+            {  cache.index.retract_goal(digest) };
         }
     }
 }
 
-impl<F: Facts> Facts for DbspSource<'_, '_, F> {
+impl<F: Facts> Facts for DbspSource<'_, F> {
     fn trait_def(&self, seal: Seal, t: Def) -> Fetch<TraitDef<'_>> {
         self.base.trait_def(seal, t)
     }
 
     fn impls(&self, seal: Seal, t: Def, shape: Shape) -> Fetch<ImplSet<'_>> {
-        let index = &self.cache.0.index;
+        let index = &self.cache.index;
         if !index.has_trait_rows(t) {
             self.base.trait_def(seal, t)?;
         }

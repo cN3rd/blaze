@@ -113,9 +113,9 @@ impl Wakes {
         Wakes {
             wake: Arc::new_in(SimWake { asked: AtomicBool::new(false) }, Global),
             given: core::cell::Cell::new(false),
-            posts: Vec::new_in(Global),
+            posts: Vec::new(),
             lose_parked: false,
-            others: Vec::new_in(Global),
+            others: Vec::new(),
             landed: Landed::default(),
         }
     }
@@ -154,7 +154,7 @@ impl Sim {
     }
 
     fn wakes_mut(&mut self) -> &mut Wakes {
-        self.wakes.get_or_insert_with(|| Box::new_in(Wakes::new(), Global))
+        self.wakes.get_or_insert_with(|| Box::new(Wakes::new()))
     }
 
     /// Another thread acts at virtual time `at` (now, if `at` is past): `post`, which puts
@@ -167,7 +167,7 @@ impl Sim {
         let at = at.max(self.now);
         let posts = &mut self.wakes_mut().posts;
         let place = posts.partition_point(|it| it.at <= at);
-        posts.insert(place, Post { at, post: Box::new_in(post, Global) });
+        posts.insert(place, Post { at, post: Box::new(post) });
     }
 
     /// The planted fault of the io_uring driver before its fix: a wake that lands while the
@@ -190,7 +190,7 @@ impl Sim {
         step: impl FnMut(Duration, Completion, &mut Vec<Effect>) + Send + 'static,
     ) {
         let others = &mut self.wakes_mut().others;
-        others.push(Other { tags, step: Box::new_in(step, Global) });
+        others.push(Other { tags, step: Box::new(step) });
     }
 
     /// Runs the acts due by now that land at `lands`: every one for [`Lands::BeforePark`] and
@@ -232,7 +232,7 @@ impl Sim {
         if wakes.others.is_empty() {
             return;
         }
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         let mut at = from;
         while let Some(item) = out.get(at) {
             let tag = item.tag.0;
@@ -313,7 +313,7 @@ mod tests {
         };
         // Locked: another thread's act is `Send` (`Sim::wake_at`).
         let inbox: Arc<Mutex<Vec<(usize, Duration), Global>>, Global> =
-            Arc::new_in(Mutex::new(Vec::new_in(Global)), Global);
+            Arc::new_in(Mutex::new(Vec::new()), Global);
         let gaps = tape.vec(1..=12, "posts", |tape| Duration::from_micros(tape.int_in(0..=30_000u64, "gap us")));
         let mut at = Duration::ZERO;
         for (i, gap) in gaps.iter().enumerate() {
@@ -326,11 +326,11 @@ mod tests {
             });
         }
         let timers = tape.vec(0..=4, "timers", |tape| Duration::from_micros(tape.int_in(0..=40_000u64, "timer us")));
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         effects.extend(timers.iter().enumerate().map(|(i, after)| Effect::Timer { after: *after, tag: Tag(crate::wide_len(i)) }));
         sim.submit(&mut effects);
-        let mut taken = Vec::new_in(Global);
-        let mut done = Vec::new_in(Global);
+        let mut taken = Vec::new();
+        let mut done = Vec::new();
         let mut seen = 0;
         for _ in 0..TURNS_MOST {
             let now = sim.now();

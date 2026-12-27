@@ -245,7 +245,7 @@ impl<'t> SimZygote<'t> {
         }
         let g = Alloc::global();
         // Pool's public output parameter requires an allocator-bearing vector.
-        let mut effects = std::vec::Vec::new_in(g);
+        let mut effects = std::vec::Vec::new();
         let Some(pool) = self.pool.as_mut() else { return };
         for _ in 0..1_000 {
             effects.clear();

@@ -3,11 +3,9 @@
 //! marked code, each a template whose `{0}`, `{1}` .. are the finding's arguments. A finding
 //! carries its rule and arguments as data; the words are chosen here and nowhere else.
 
-use blaze_own::Alloc;
 use std::string::String;
-use blaze_text::{Put, Writes};
+use core::fmt::Write;
 
-use super::text::Sink;
 use crate::Severity;
 
 /// Where a rule's number is defined: numbers are unique within an area.
@@ -731,12 +729,12 @@ pub const HELPS: &[HelpWording] = &[
 ];
 
 /// The words of help `kind` filled from `args` into `out`.
-pub fn help_words(out: &mut String, kind: HelpKind, args: &[&str], alloc: Alloc<'_>) -> Result<(), WordsError> {
-    help_words_into(&mut Sink(out, alloc), kind, args)
+pub fn help_words(out: &mut String, kind: HelpKind, args: &[&str]) -> Result<(), WordsError> {
+    help_words_into(out, kind, args)
 }
 
 /// [`help_words`] for a caller-supplied text sink.
-pub(crate) fn help_words_into(out: &mut impl Put, kind: HelpKind, args: &[&str]) -> Result<(), WordsError> {
+pub(crate) fn help_words_into(out: &mut impl Write, kind: HelpKind, args: &[&str]) -> Result<(), WordsError> {
     let Some(w) = HELPS.iter().find(|w| w.kind == kind) else {
         return Err(WordsError::Arguments { name: "help", given: args.len(), takes: 0 });
     };
@@ -784,9 +782,8 @@ pub fn say(
     args: &[&str],
     headline: &mut String,
     label: &mut String,
-    alloc: Alloc<'_>,
 ) -> Result<&'static str, WordsError> {
-    say_into(area, number, args, &mut Sink(headline, alloc), &mut Sink(label, alloc))
+    say_into(area, number, args, headline, label)
 }
 
 /// [`say`] for a caller-supplied text sink.
@@ -794,8 +791,8 @@ pub fn say_into(
     area: Area,
     number: u16,
     args: &[&str],
-    headline: &mut impl Put,
-    label: &mut impl Put,
+    headline: &mut impl Write,
+    label: &mut impl Write,
 ) -> Result<&'static str, WordsError> {
     let wording = wording(area, number).ok_or(WordsError::NoWording { area, number })?;
     if args.len() != usize::from(wording.args) {
@@ -814,10 +811,10 @@ fn argument(body: &str) -> Option<(usize, &str)> {
 
 /// `template` with each `{n}` the `n`th of `args` as words and each `{code:n}` as code (set
 /// in backticks, which the frame draws as code); any other `{` is itself.
-pub fn fill(out: &mut impl Put, template: &str, args: &[&str]) {
+pub fn fill(out: &mut impl Write, template: &str, args: &[&str]) {
     let mut rest = template;
     while let Some((before, after)) = rest.split_once('{') {
-        out.str(before);
+        out.write_str(before).unwrap();
         let (code, body) = match after.strip_prefix("code:") {
             Some(body) => (true, body),
             None => (false, after),
@@ -825,21 +822,21 @@ pub fn fill(out: &mut impl Put, template: &str, args: &[&str]) {
         match argument(body).and_then(|(index, tail)| args.get(index).map(|&arg| (arg, tail))) {
             Some((arg, tail)) => {
                 if code {
-                    out.char('`');
+                    out.write_char('`').unwrap();
                 }
-                out.str(arg);
+                out.write_str(arg).unwrap();
                 if code {
-                    out.char('`');
+                    out.write_char('`').unwrap();
                 }
                 rest = tail;
             }
             None => {
-                out.char('{');
+                out.write_char('{').unwrap();
                 rest = after;
             }
         }
     }
-    out.str(rest);
+    out.write_str(rest).unwrap();
 }
 
 /// [`fill`] over typed arguments into any writer: a [`Arg::Count`] is drawn in decimal, a

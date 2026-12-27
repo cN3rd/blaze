@@ -2386,7 +2386,7 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
             Ok(DeltaResult::RequiresFullLink(DeltaRefusal::MachoPatchRefused(reason)))
         }
         PatchOutcome::Patched { patched_fns: _, rehashed_pages } => {
-            let mut updated_slots = prev_slots.clone_in(alloc);
+            let mut updated_slots = prev_slots.clone();
             // A changed record can relocate to identical bytes while its relocation count changes.
             for (item, result) in prepared.iter().zip(reloc_results.iter()) {
                 let Some(Ok(digest)) = *result else {

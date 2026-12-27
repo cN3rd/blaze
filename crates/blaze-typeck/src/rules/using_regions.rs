@@ -3582,7 +3582,7 @@ mod tests {
         }
         fx.finish();
         let mut b = Bb::new();
-        let mut fields = alloc::vec::Vec::new_in(alloc);
+        let mut fields = alloc::vec::Vec::new();
         for _ in 0..130 {
             fields.push(b.bind("binding"));
         }

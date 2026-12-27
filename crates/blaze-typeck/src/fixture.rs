@@ -182,15 +182,15 @@ pub struct Fx {
     /// permissive.
     const_strict: bool,
     /// Functions marked `const fn` in this fixture (`Fx::set_const_fn`).
-    const_fns: alloc::vec::Vec<ItemKey, Alloc<'static>>,
+    const_fns: alloc::vec::Vec<ItemKey>,
     /// Functions explicitly marked non-`const` in this fixture (`Fx::set_non_const_fn`).
-    non_const_fns: alloc::vec::Vec<ItemKey, Alloc<'static>>,
+    non_const_fns: alloc::vec::Vec<ItemKey>,
     /// `#[rustc_const_unstable(feature = .., implied_by = ..)]` entries on callees.
-    const_unstable: alloc::vec::Vec<(ItemKey, Name, Option<Name>), Alloc<'static>>,
+    const_unstable: alloc::vec::Vec<(ItemKey, Name, Option<Name>)>,
     /// `#[rustc_allow_const_fn_unstable(..)]` entries on caller `const fn`s.
-    allow_const_fn_unstable: alloc::vec::Vec<(ItemKey, Name), Alloc<'static>>,
+    allow_const_fn_unstable: alloc::vec::Vec<(ItemKey, Name)>,
     /// Crate-level `#![feature(..)]` names enabled in this fixture.
-    crate_features: alloc::vec::Vec<Name, Alloc<'static>>,
+    crate_features: alloc::vec::Vec<Name>,
     /// Whether this fixture crate enables `#![feature(staged_api)]`.
     staged_api: bool,
     /// Per-ADT field default constant keys (`World::field_defaults`).
@@ -383,11 +383,11 @@ impl Fx {
             fn_return_region: Vec::new(),
             hidden_members: Vec::new(),
             const_strict: false,
-            const_fns: alloc::vec::Vec::new_in(alloc),
-            non_const_fns: alloc::vec::Vec::new_in(alloc),
-            const_unstable: alloc::vec::Vec::new_in(alloc),
-            allow_const_fn_unstable: alloc::vec::Vec::new_in(alloc),
-            crate_features: alloc::vec::Vec::new_in(alloc),
+            const_fns: alloc::vec::Vec::new(),
+            non_const_fns: alloc::vec::Vec::new(),
+            const_unstable: alloc::vec::Vec::new(),
+            allow_const_fn_unstable: alloc::vec::Vec::new(),
+            crate_features: alloc::vec::Vec::new(),
             staged_api: false,
             field_defaults: HashMap::new(),
         }
@@ -698,11 +698,11 @@ impl Fx {
     /// A closed structural record `{ a: A, b: B }` (fields sorted canonically by name bytes).
     pub fn record(&mut self, fields: &[(&str, PTy)]) -> PTy {
         let alloc = self.t.alloc();
-        let mut sorted = alloc::vec::Vec::with_capacity_in(fields.len(), alloc);
+        let mut sorted = alloc::vec::Vec::with_capacity(fields.len());
         sorted.extend_from_slice(fields);
         sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-        let mut names = alloc::vec::Vec::with_capacity_in(sorted.len(), alloc);
-        let mut tys = alloc::vec::Vec::with_capacity_in(sorted.len(), alloc);
+        let mut names = alloc::vec::Vec::with_capacity(sorted.len());
+        let mut tys = alloc::vec::Vec::with_capacity(sorted.len());
         for &(n, t) in sorted.iter() {
             names.push(Name::of(n));
             tys.push(t);
@@ -717,11 +717,11 @@ impl Fx {
     /// `tail` stored as the final element of the field list).
     pub fn open_record(&mut self, fields: &[(&str, PTy)], tail: PTy) -> PTy {
         let alloc = self.t.alloc();
-        let mut sorted = alloc::vec::Vec::with_capacity_in(fields.len(), alloc);
+        let mut sorted = alloc::vec::Vec::with_capacity(fields.len());
         sorted.extend_from_slice(fields);
         sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-        let mut names = alloc::vec::Vec::with_capacity_in(sorted.len(), alloc);
-        let mut tys = alloc::vec::Vec::with_capacity_in(sorted.len() + 1, alloc);
+        let mut names = alloc::vec::Vec::with_capacity(sorted.len());
+        let mut tys = alloc::vec::Vec::with_capacity(sorted.len() + 1);
         for &(n, t) in sorted.iter() {
             names.push(Name::of(n));
             tys.push(t);
@@ -1124,7 +1124,7 @@ impl Fx {
         // `contains_illegal_self_type_reference` passes it, as front2's dyn_ty.rs does. The walk
         // stops at such an alias and tests every other node.
         let mut self_outside_receiver = false;
-        let mut kids: alloc::vec::Vec<PTy, Alloc<'_>> = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc());
+        let mut kids: alloc::vec::Vec<PTy> = alloc::vec::Vec::new();
         while let Some(t) = rest.pop() {
             let n = match view.node(t) {
                 Ok(node) => node,

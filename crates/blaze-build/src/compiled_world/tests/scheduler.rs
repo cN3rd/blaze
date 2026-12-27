@@ -17,7 +17,7 @@ fn exercise_dag(tape: &Tape, omit_edge: bool) -> Result<(), Broke> {
     let shape = tape.index(5, "shape");
     let critical = tape.coin("critical path");
     let mut dag = DagBuilder::new_in(Global);
-    let mut order = Vec::new_in(Global);
+    let mut order = Vec::new();
     let mut priority = [0u64; 32];
     let mut deps = [0u32; 32];
     for (i, weight) in priority[..n].iter_mut().enumerate() {
@@ -59,7 +59,7 @@ fn exercise_dag(tape: &Tape, omit_edge: bool) -> Result<(), Broke> {
         Err(err) => panic!("failed to schedule DAG: {err:?}"),
     };
     assert_eq!(scheduler.total_nodes(), n);
-    let mut running = Vec::new_in(Global);
+    let mut running = Vec::new();
     let mut started = 0u32;
     let mut done = 0u32;
     for step in 0..n {
@@ -446,7 +446,7 @@ fn chunks_include_enclosing_spans_even_when_the_final_item_is_empty() {
 #[test]
 fn chunks_cover_gapped_source_spans_and_isolate_giant_items() {
     assert!(split_top_level_chunks(&[], 6, 4, Global).is_empty());
-    let mut items = Vec::new_in(Global);
+    let mut items = Vec::new();
     for i in 0..25 {
         items.push(ChunkItem {
             item_id: 100 + i,

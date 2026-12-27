@@ -309,7 +309,7 @@ impl Instances {
                 census.fns.push((clash.key, failed));
             }
         }
-        let mut out: Vec<(ItemKey, Shape), Global> = Vec::with_capacity_in(self.asked.len(), Global);
+        let mut out: Vec<(ItemKey, Shape), Global> = Vec::with_capacity(self.asked.len());
         out.extend(self.asked.iter().copied());
         out.sort_unstable();
         census.instance_pairs = out;
@@ -490,7 +490,7 @@ impl Instances {
     /// The trait fns to ask about this round, each once, sorted by key, with how each was met.
     fn met(&mut self, r: &mut Records<'_, '_>, census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced) -> CapVec<Met> {
         let _alloc = Alloc::global();
-        let mut fns: Vec<Met, Global> = Vec::new_in(Global);
+        let mut fns: Vec<Met, Global> = Vec::new();
         for (k, outcome) in census.fns.iter() {
             let how = match outcome {
                 Reached::AtInstance => AT_INSTANCE,

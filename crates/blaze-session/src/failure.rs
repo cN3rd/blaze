@@ -11,7 +11,6 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use parking_lot::Mutex;
 use blaze_own::CachePadded;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use std::vec::Vec;
 use blaze_tool_rt::guarded::Scratch;
 use blaze_typeck::ItemKey;
@@ -78,8 +77,8 @@ impl FailurePolicy {
 struct WalkFailureEntry {
     item: ItemKey,
     symbol: [u8; 32],
-    symbol_name: String<SharedAlloc<'static>>,
-    message: String<SharedAlloc<'static>>,
+    symbol_name: String,
+    message: String,
     is_panic: bool,
 }
 
@@ -91,7 +90,7 @@ pub(crate) struct WalkFailureCollector {
     total_failures: CachePadded<AtomicUsize>,
     overflow_dropped: CachePadded<AtomicUsize>,
     allocation_dropped: AtomicUsize,
-    entries: CachePadded<Mutex<Vec<WalkFailureEntry, SharedAlloc<'static>>>>,
+    entries: CachePadded<Mutex<Vec<WalkFailureEntry>>>,
     alloc: SharedAlloc<'static>,
 }
 
@@ -101,7 +100,7 @@ impl WalkFailureCollector {
             total_failures: CachePadded::new(AtomicUsize::new(0)),
             overflow_dropped: CachePadded::new(AtomicUsize::new(0)),
             allocation_dropped: AtomicUsize::new(0),
-            entries: CachePadded::new(Mutex::new(Vec::new_in(alloc))),
+            entries: CachePadded::new(Mutex::new(Vec::new())),
             alloc,
         }
     }
@@ -122,8 +121,8 @@ impl WalkFailureCollector {
             self.overflow_dropped.fetch_add(1, Ordering::Relaxed);
             return total;
         }
-        let mut owned_name = String::new_in(self.alloc);
-        let mut owned_msg = String::new_in(self.alloc);
+        let mut owned_name = String::new();
+        let mut owned_msg = String::new();
         if owned_name.try_push_str(symbol_name).is_err()
             || owned_msg.try_push_str(message).is_err()
             || ({ entries.push(WalkFailureEntry {
@@ -173,7 +172,7 @@ impl WalkFailureCollector {
         }
         let alloc = self.alloc.local();
         let mut groups = { Scratch::new(alloc) };
-        let mut by_signature = std::collections::BTreeMap::new_in(self.alloc);
+        let mut by_signature = std::collections::BTreeMap::new();
         for entry in entries.iter() {
             let sig = normalize_signature(entry.message.as_str());
             let at = *by_signature.entry((entry.is_panic, sig)).or_insert_with(|| {

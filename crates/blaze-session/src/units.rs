@@ -871,10 +871,10 @@ fn emit_macro_files<'a>(
     let member_in_scope = |idx: usize| scoped_reach.as_ref().map_or(true, |r| r.members.get(idx).copied().unwrap_or(false));
     let path_in_scope = |idx: usize| scoped_reach.as_ref().map_or(true, |r| r.paths.get(idx).copied().unwrap_or(false));
 
-    let mut whole_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new_in(frame);
+    let mut whole_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new();
     let alloc = frame.arena().alloc();
     let mut dep_stack: Scratch<(bool, usize)> = { Scratch::new(alloc) };
-    let mut seen_pkgs: std::collections::BTreeSet<(bool, usize), &Frame> = std::collections::BTreeSet::new_in(frame);
+    let mut seen_pkgs: std::collections::BTreeSet<(bool, usize), &Frame> = std::collections::BTreeSet::new();
     let push_pkg = |is_path: bool, idx: usize, seen: &mut std::collections::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<(bool, usize)>| {
         if seen.insert((is_path, idx)) {
             stack.push((is_path, idx));
@@ -963,7 +963,7 @@ fn emit_macro_files<'a>(
         // Registry/git proc-macro roots are NOT known until `UnitGraph` resolves and are handled
         // surgically by [`emit_proc_macro_lock_files`] so used runtime `[patch.*]` dependencies
         // never pollute `units_source` (rule 60).
-        let mut proc_macro_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new_in(frame);
+        let mut proc_macro_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new();
         for (idx, pkg) in units.members.iter().enumerate() {
             if member_in_scope(idx) && pkg.lib.iter().any(|lib| lib.proc_macro) {
                 proc_macro_dirs.insert(pkg.dir.as_str());
@@ -1064,7 +1064,7 @@ fn emit_macro_files<'a>(
             }
         }
     }
-    let mut emitted_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new_in(frame);
+    let mut emitted_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new();
     for (idx, pkg) in units.members.iter().enumerate() {
         let dir = pkg.dir.as_str();
         if !emitted_dirs.insert(dir) {
@@ -1256,7 +1256,7 @@ fn build_dep_package_names<'f>(
     frame: &'f Frame,
 ) -> Result<std::collections::BTreeSet<&'f str, &'f Frame>, CliError> {
     let manifest = script_manifest_path(dir, frame);
-    let mut names: std::collections::BTreeSet<&'f str, &'f Frame> = std::collections::BTreeSet::new_in(frame);
+    let mut names: std::collections::BTreeSet<&'f str, &'f Frame> = std::collections::BTreeSet::new();
     let alloc = frame.arena().alloc();
     let mut workspace_keys: Scratch<&'f str> = { Scratch::new(alloc) };
     let (own_workspace, explicit) = with_script_manifest(root, manifest, frame, |doc| {
@@ -1350,8 +1350,8 @@ fn closure_digests<'a, 'f>(
     let mut lock_stack = { Scratch::with_capacity(pkg_count, alloc) };
     let mut closure_dirs: Scratch<&str> = { Scratch::with_capacity(checkout_dirs.len(), alloc) };
     let mut ver_buf = blaze_own::String::new_in(frame);
-    let mut seen_subjects: std::collections::BTreeSet<ContentId, &Frame> = std::collections::BTreeSet::new_in(frame);
-    let mut needed_dirs: std::collections::BTreeSet<&str, &Frame> = std::collections::BTreeSet::new_in(frame);
+    let mut seen_subjects: std::collections::BTreeSet<ContentId, &Frame> = std::collections::BTreeSet::new();
+    let mut needed_dirs: std::collections::BTreeSet<&str, &Frame> = std::collections::BTreeSet::new();
     let mut per_macro: Scratch<(ClosureRoot<'a>, bool, &[&str])> =
         { Scratch::with_capacity(roots.size_hint().0.min(pkg_count), alloc) };
     for one in roots {
@@ -1654,7 +1654,7 @@ pub(crate) fn run<'f>(laid: &Laid<'_>, task: &Task<'_>, frame: &'f Frame) -> Res
 }
 
 pub(crate) fn copy_units<'f>(laid: &Laid<'_>, made: &Made<'_>, source: ContentId, frame: &'f Frame) -> Result<Did<'f>, CliError> {
-    Ok(match made.clone_in(frame) {
+    Ok(match made.clone() {
         Ok(mut held) => {
             if made.name == laid.root.name {
                 let erased = blaze_own::Erased::new(frame);

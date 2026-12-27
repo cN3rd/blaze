@@ -26,12 +26,11 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use super::object::{
     Bind, Def, Group, Names, Object, Platform, ReadError, Reloc, RelocKind, RelocTo, Section, SectionKind, Symbol, at32, finish_relocs, fits, index, offset,
-    check_place, place_fits, push, slice, u8_at, u16_at, u32_at, u64_at,
+    check_place, place_fits, slice, u8_at, u16_at, u32_at, u64_at,
 };
 
 /// `ELFMAG`.
@@ -141,13 +140,13 @@ struct Shdr {
 }
 
 /// Reads one ELF64 AArch64 relocatable object in place.
-pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadError> {
-    read_for(Platform::LinuxArm64, bytes, alloc)
+pub fn read(bytes: &[u8]) -> Result<Object<'_>, ReadError> {
+    read_for(Platform::LinuxArm64, bytes)
 }
 
 /// Reads one ELF64 relocatable object in place for `platform` (`EM_AARCH64` for
 /// [`Platform::LinuxArm64`], `EM_X86_64` for [`Platform::LinuxX86_64`]).
-pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadError> {
+pub fn read_for(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadError> {
     fits(bytes)?;
     if slice(bytes, 0, 4)? != MAGIC_BYTES {
         return Err(ReadError::WrongFormat { want: platform });
@@ -215,8 +214,9 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     let table_end = shoff.checked_add(table_len).filter(|&end| end <= bytes.len())
         .ok_or(ReadError::Truncated { at: at32(shoff) })?;
 
-    let mut headers = <Vec::<Shdr> as blaze_own::cap::TryAlloc>::try_reserved(shnum).map_err(blaze_own::AllocFailure::from).map_err(ReadError::Alloc)?;
-    push(&mut headers, first)?;
+    let mut headers = Vec::<Shdr>::new();
+    headers.try_reserve(shnum).map_err(ReadError::Alloc)?;
+    headers.push(first);
     for n in 1..shnum {
         let at = shoff + n * SHDR_LEN;
         let h = shdr_at(bytes, at)?;
@@ -227,7 +227,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         } else {
             h
         };
-        push(&mut headers, header)?;
+        headers.push(header);
     }
     let names_header = *headers.get(shstrndx).ok_or(ReadError::Malformed { what: "e_shstrndx names no section", at: 62 })?;
     if names_header.kind != SHT_STRTAB {
@@ -235,8 +235,10 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     }
     let names = Names::new(contents(bytes, &names_header)?, 0);
 
+    let mut sections = Vec::new();
+    sections.try_reserve(shnum).map_err(ReadError::Alloc)?;
     let mut object = Object {
-        sections: <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(shnum).map_err(blaze_own::AllocFailure::from).map_err(ReadError::Alloc)?,
+        sections,
         symbols: Vec::new(),
         relocs: Vec::new(),
         unwind: Vec::new(),
@@ -245,10 +247,10 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     let Object { sections, symbols, relocs, groups, .. } = &mut object;
     let mut symtab: Option<usize> = None;
     let mut ranges = Vec::new();
-    push(&mut ranges, (0, 64, 0))?;
+    ranges.push((0, 64, 0));
     let table_end = u64::try_from(table_end)
         .map_err(|cause| ReadError::Integer { what: "section table end", at: 40, cause })?;
-    push(&mut ranges, (table_start, table_end, 40))?;
+    ranges.push((table_start, table_end, 40));
     for (n, h) in headers.iter().enumerate() {
         let name = names.at(index(u64::from(h.name), h.at)?, h.at)?;
         let kind = kind_of(name, h)?;
@@ -283,7 +285,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         if !section_bytes.is_empty() {
             // contents checked this sum. Overlapping tables can otherwise expand
             // one set of RELA or GROUP bytes once per section header.
-            push(&mut ranges, (h.offset, h.offset + h.size, h.at))?;
+            ranges.push((h.offset, h.offset + h.size, h.at));
         }
         if h.kind == SHT_SYMTAB {
             if symtab.is_some() {
@@ -291,7 +293,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
             }
             symtab = Some(n);
         }
-        push(sections, Section { segment: &[], name, kind, align_log2, bytes: section_bytes, size: h.size, relocs: 0..0 })?;
+        sections.push(Section { segment: &[], name, kind, align_log2, bytes: section_bytes, size: h.size, relocs: 0..0 });
     }
 
     ranges.sort_unstable();
@@ -333,15 +335,15 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         let base = index(h.offset, h.at + 24)?;
         for n in 0..entries.len() / SYM_LEN {
             let (symbol, section) = read_symbol(bytes, base + n * SYM_LEN, n, &strings, extended, sections)?;
-            push(symbols, symbol)?;
-            push(&mut section_of, section)?;
+            symbols.push(symbol);
+            section_of.push(section);
         }
     }
 
     for h in headers.iter() {
         match h.kind {
             SHT_GROUP => {
-                let group = read_group(bytes, h, symtab, symbols, &section_of, sections, alloc)?;
+                let group = read_group(bytes, h, symtab, symbols, &section_of, sections)?;
                 groups.push(group);
             }
             SHT_RELA => read_relas(platform, bytes, h, symtab, symbols, &section_of, sections, &headers, relocs)?,
@@ -522,7 +524,6 @@ fn read_group<'a>(
     symbols: &[Symbol<'a>],
     section_of: &[Option<u32>],
     sections: &[Section<'a>],
-    alloc: Alloc<'a>,
 ) -> Result<Group<'a>, ReadError> {
     if Some(index(u64::from(h.link), h.at + 40)?) != symtab {
         return Err(ReadError::Malformed { what: "SHT_GROUP's sh_link is not the symbol table", at: at32(h.at + 40) });
@@ -548,7 +549,7 @@ fn read_group<'a>(
         if number == 0 || index(u64::from(number), h.at + 24)? >= sections.len() {
             return Err(ReadError::Malformed { what: "an SHT_GROUP member names no section", at: at32(h.at + 24) });
         }
-        push(&mut members, number)?;
+        members.push(number);
     }
     Ok(Group { signature, sections: members })
 }
@@ -661,7 +662,7 @@ fn read_relas(platform: Platform, bytes: &[u8], h: &Shdr, symtab: Option<usize>,
             }
             None => (RelocTo::Symbol(symbol), addend),
         };
-        push(relocs, Reloc { section: h.info, offset, kind, to, addend })?;
+        relocs.push(Reloc { section: h.info, offset, kind, to, addend });
     }
     Ok(())
 }

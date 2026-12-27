@@ -271,7 +271,7 @@ impl Store {
             executable.stamp.ino += 1;
         }
         executable.stamp.mtime += 1;
-        let mut clean_slots = batch.updated_slots.clone_in(alloc());
+        let mut clean_slots = batch.updated_slots.clone();
         clean_slots.set_file_stamp(executable.stamp);
         let clean_sidecar = encode_slots(&clean_slots)?;
         if self.platform.is_linux() && !plant.has(PatchPlant::SkipInProgressSeal) {

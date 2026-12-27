@@ -1,7 +1,7 @@
 //! Unified sans-IO machine state-graph verifier and Lean 4 transition-system emitter
 //! (`docs/plan/design/sans-io-machines.md`).
 //!
-//! Pure `#![no_std]`, zero global heap, `#![forbid(unsafe_code)]`, strictly bounded iterative
+//! Pure `#![no_std]`, bounded inline worklists, `#![forbid(unsafe_code)]`, iterative
 //! passes (rule 18 `bounded-progress`, no recursion):
 //!
 //! 1. **Reachability:** valid `entry` and edge endpoints; every declared state is reachable from
@@ -19,8 +19,7 @@
 
 use core::fmt;
 
-use crate::fixed::FixedVec;
-use crate::planted::{NoPlant, Planted, Plants};
+use arrayvec::ArrayVec;
 
 /// Hard upper bound on states in one verified [`MachineGraph`] (rule 18 `bounded-progress`).
 pub const MAX_GRAPH_STATES: usize = 256;
@@ -227,21 +226,6 @@ impl fmt::Display for GraphError {
     }
 }
 
-/// Planted-bug seam for [`verify_graph_with`] controls (rules 43 & 53).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum GraphPlant {
-    /// Planted bug: skip the unmarked-cycle / reachability-to-terminal check.
-    SkipCycleCheck,
-    /// Planted bug: skip checking `live_mask == 0` on `Done`, `Fail`, and terminal states.
-    SkipLeakCheck,
-    /// Planted bug: skip checking that `CancelCleanup` chains terminate within `grace_max_steps`.
-    SkipCancelBoundCheck,
-    /// Planted bug: skip enforcing that `terminal state`s have zero outgoing transitions.
-    SkipTerminalCheck,
-}
-
-impl Plants for GraphPlant {}
-
 #[inline]
 fn find_state_idx(states: &[StateNode], id: StateId) -> Option<usize> {
     states.iter().position(|s| s.id == id)
@@ -273,19 +257,10 @@ pub(crate) fn apply_handle_op(from: StateId, mask: u32, op: HandleOp) -> Result<
 }
 
 /// Verifies `graph` against all structural, progress, linear-handle, and bounded-cleanup
-/// invariants with zero planted bugs.
+/// invariants.
 #[inline]
 pub fn verify_graph(graph: &MachineGraph<'_>) -> Result<(), GraphError> {
-    verify_graph_with_terminals_planted(graph, &[], NoPlant)
-}
-
-/// Verifies `graph` through the [`Planted`] seam for planted-bug controls.
-#[inline]
-pub fn verify_graph_with<P: Planted<GraphPlant>>(
-    graph: &MachineGraph<'_>,
-    plant: P,
-) -> Result<(), GraphError> {
-    verify_graph_with_terminals_planted(graph, &[], plant)
+    verify_graph_with_terminals(graph, &[])
 }
 
 /// Verifies `graph` with explicit absorbing `terminal_states` (no transition may leave a terminal
@@ -295,15 +270,6 @@ pub fn verify_graph_with<P: Planted<GraphPlant>>(
 pub fn verify_graph_with_terminals(
     graph: &MachineGraph<'_>,
     terminal_states: &[StateId],
-) -> Result<(), GraphError> {
-    verify_graph_with_terminals_planted(graph, terminal_states, NoPlant)
-}
-
-/// Verifies `graph` with absorbing `terminal_states` through the [`Planted`] seam.
-pub fn verify_graph_with_terminals_planted<P: Planted<GraphPlant>>(
-    graph: &MachineGraph<'_>,
-    terminal_states: &[StateId],
-    plant: P,
 ) -> Result<(), GraphError> {
     let n = graph.states.len();
     let overflow = GraphError::TooManyStates { count: n, max: MAX_GRAPH_STATES };
@@ -344,7 +310,7 @@ pub fn verify_graph_with_terminals_planted<P: Planted<GraphPlant>>(
         let Some(u) = find_state_idx(graph.states, edge.from) else {
             return Err(GraphError::InvalidEdgeSource(edge.from));
         };
-        if !plant.has(GraphPlant::SkipTerminalCheck) && *is_terminal.get(u).ok_or(overflow)? {
+        if *is_terminal.get(u).ok_or(overflow)? {
             return Err(GraphError::TransitionFromTerminalState { from: edge.from });
         }
         *has_outgoing.get_mut(u).ok_or(overflow)? = true;
@@ -374,22 +340,22 @@ pub fn verify_graph_with_terminals_planted<P: Planted<GraphPlant>>(
     // Pass 1: Reachability from `entry` (bounded iterative DFS/BFS worklist).
     // -----------------------------------------------------------------------
     let mut reachable = [false; MAX_GRAPH_STATES];
-    let mut worklist: FixedVec<usize, MAX_GRAPH_STATES> = FixedVec::new();
-    let worklist_full = |full: crate::Full<usize>| GraphError::TooManyStates {
-        count: full.cap.saturating_add(1),
-        max: full.cap,
+    let mut worklist: ArrayVec<usize, MAX_GRAPH_STATES> = ArrayVec::new();
+    let worklist_full = |_: arrayvec::CapacityError<usize>| GraphError::TooManyStates {
+        count: MAX_GRAPH_STATES.saturating_add(1),
+        max: MAX_GRAPH_STATES,
     };
     let adjacent = |u: usize, v: usize| -> Result<bool, GraphError> {
         let row = successors.get(u).ok_or(overflow)?;
         Ok(*row.get(v / 64).ok_or(overflow)? & (1u64 << (v % 64)) != 0)
     };
     *reachable.get_mut(entry_idx).ok_or(overflow)? = true;
-    worklist.push(entry_idx).map_err(worklist_full)?;
+    worklist.try_push(entry_idx).map_err(worklist_full)?;
     while let Some(u) = worklist.pop() {
         for (v, seen) in reachable.iter_mut().take(n).enumerate() {
             if !*seen && adjacent(u, v)? {
                 *seen = true;
-                worklist.push(v).map_err(worklist_full)?;
+                worklist.try_push(v).map_err(worklist_full)?;
             }
         }
     }
@@ -405,15 +371,15 @@ pub fn verify_graph_with_terminals_planted<P: Planted<GraphPlant>>(
             return Err(GraphError::DeadEnd(state.id));
         }
         if *can_escape.get(idx).ok_or(overflow)? {
-            worklist.push(idx).map_err(worklist_full)?;
+            worklist.try_push(idx).map_err(worklist_full)?;
         }
     }
-    if !plant.has(GraphPlant::SkipCycleCheck) {
+    {
         while let Some(v) = worklist.pop() {
             for (u, escape) in can_escape.iter_mut().take(n).enumerate() {
                 if !*escape && adjacent(u, v)? {
                     *escape = true;
-                    worklist.push(u).map_err(worklist_full)?;
+                    worklist.try_push(u).map_err(worklist_full)?;
                 }
             }
         }
@@ -443,13 +409,13 @@ pub fn verify_graph_with_terminals_planted<P: Planted<GraphPlant>>(
     worklist.clear();
     let entry = graph.states.get(entry_idx).ok_or(GraphError::InvalidEntry(graph.entry))?;
     *known_mask.get_mut(entry_idx).ok_or(overflow)? = Some(entry.initial_handles);
-    worklist.push(entry_idx).map_err(worklist_full)?;
+    worklist.try_push(entry_idx).map_err(worklist_full)?;
     while let Some(u) = worklist.pop() {
         let u_id = graph.states.get(u).ok_or(overflow)?.id;
         let Some(mask) = *known_mask.get(u).ok_or(overflow)? else {
             return Err(GraphError::UnreachableState(u_id));
         };
-        if !plant.has(GraphPlant::SkipLeakCheck) && *is_terminal.get(u).ok_or(overflow)? && mask != 0 {
+        if *is_terminal.get(u).ok_or(overflow)? && mask != 0 {
             return Err(GraphError::HandleLeakedOnTerminal { state: u_id, live_mask: mask });
         }
         for edge in graph.edges {
@@ -466,7 +432,7 @@ pub fn verify_graph_with_terminals_planted<P: Planted<GraphPlant>>(
                     match *slot {
                         None => {
                             *slot = Some(next_mask);
-                            worklist.push(v).map_err(worklist_full)?;
+                            worklist.try_push(v).map_err(worklist_full)?;
                         }
                         Some(prev) => {
                             if prev != next_mask {
@@ -480,7 +446,7 @@ pub fn verify_graph_with_terminals_planted<P: Planted<GraphPlant>>(
                     }
                 }
                 EdgeKind::Done => {
-                    if !plant.has(GraphPlant::SkipLeakCheck) && next_mask != 0 {
+                    if next_mask != 0 {
                         return Err(GraphError::HandleLeakedOnDone {
                             from: u_id,
                             live_mask: next_mask,
@@ -488,7 +454,7 @@ pub fn verify_graph_with_terminals_planted<P: Planted<GraphPlant>>(
                     }
                 }
                 EdgeKind::Fail => {
-                    if !plant.has(GraphPlant::SkipLeakCheck) && next_mask != 0 {
+                    if next_mask != 0 {
                         return Err(GraphError::HandleLeakedOnFail {
                             from: u_id,
                             live_mask: next_mask,
@@ -509,13 +475,13 @@ pub fn verify_graph_with_terminals_planted<P: Planted<GraphPlant>>(
     // can reach a cycle, independently of the numeric grace bound. Each peeled
     // state has exact longest depth at most n - 1, including ordinary Ask
     // continuations after the cancellation request.
-    if !plant.has(GraphPlant::SkipCancelBoundCheck) {
+    {
         let mut remaining = [0u32; MAX_GRAPH_STATES];
         let mut depth = [0u32; MAX_GRAPH_STATES];
         for (u, (count, row)) in remaining.iter_mut().zip(&successors).take(n).enumerate() {
             *count = row.iter().map(|word| word.count_ones()).sum();
             if *count == 0 {
-                worklist.push(u).map_err(worklist_full)?;
+                worklist.try_push(u).map_err(worklist_full)?;
             }
         }
         while let Some(v) = worklist.pop() {
@@ -525,7 +491,7 @@ pub fn verify_graph_with_terminals_planted<P: Planted<GraphPlant>>(
                     *longest = (*longest).max(next_depth);
                     *count -= 1;
                     if *count == 0 {
-                        worklist.push(u).map_err(worklist_full)?;
+                        worklist.try_push(u).map_err(worklist_full)?;
                     }
                 }
             }

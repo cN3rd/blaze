@@ -68,7 +68,7 @@ fn borrow_of_call(cell: bool, promotable: bool) -> (crate::Checked<'static>, cra
     fx.finish();
     let mut bb = Bb::new();
     let (path, n) = if cell { (bb.path(&["cell"]), 1) } else { (bb.path(&["new"]), 4) };
-    let mut args = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc());
+    let mut args = alloc::vec::Vec::new();
     for _ in 0..n {
         args.push(bb.int(None));
     }

@@ -66,7 +66,7 @@ const INITIAL_ARGS: usize = 1024;
 /// Per-trait stack-maintained index of 2-arg `Goal::Trait`/`Goal::Projection` obligation indices,
 /// enabling O(1) amortized `closure_hint` lookups.
 struct TraitObs<'a> {
-    indices: Vec<u32, Alloc<'a>>,
+    indices: Vec<u32>,
     /// Prefix cursor: entries in `indices[..first_active]` were either no longer `State::Pending`
     /// or had a non-`Infer` self type under `epoch`.
     first_active: usize,
@@ -79,7 +79,7 @@ struct ClosureObsCache<'a> {
     valid: bool,
     scanned: usize,
     by_closure: HashSet<(ExprId, ItemKey), foldhash::fast::FixedState, Alloc<'a>>,
-    unresolved: Vec<usize, Alloc<'a>>,
+    unresolved: Vec<usize>,
 }
 
 impl<'a> ClosureObsCache<'a> {
@@ -88,7 +88,7 @@ impl<'a> ClosureObsCache<'a> {
             valid: false,
             scanned: 0,
             by_closure: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            unresolved: Vec::new_in(alloc),
+            unresolved: Vec::new(),
         }
     }
 }
@@ -103,7 +103,7 @@ pub struct InferCtxIn<'a, 'f> {
     pub(crate) shared_obligations: Option<&'a crate::SharedObligationCache<'a>>,
     solver: Solver<'a>,
     observe_roots: bool,
-    env_clauses: Vec<Clause, Alloc<'a>>,
+    env_clauses: Vec<Clause>,
     env: Option<EnvId>,
     buffers: scratch::BodyBuffers<'f>,
     /// Writeback probes fulfill only the obligations they register.
@@ -126,7 +126,7 @@ pub struct InferCtxIn<'a, 'f> {
     rows: BodyRows<'a>,
     /// Solver reads (the solver's own log; the body's read list is `Reads`): emptied after each
     /// call, as nothing here reads it (it grew for the whole body before).
-    solver_reads: Vec<blaze_solve::Read, Alloc<'a>>,
+    solver_reads: Vec<blaze_solve::Read>,
     /// Persistent `Fulfill<Wake>` carrying wake lists, binding cursor, and retained buffer
     /// capacities across `select()` calls so repeated `select()` calls cost O(delta) with zero
     /// per-call bump-frame allocations. Cleared in place whenever `env` changes or `rollback_to`
@@ -232,11 +232,11 @@ struct ForeignCoroutine {
 pub(crate) struct BodyRows<'a> {
     closures: HashMap<u128, ClosureRow, foldhash::fast::FixedState, Alloc<'a>>,
     /// Each closure of another body this context made, in the order made (a body names few).
-    foreign: Vec<ForeignClosure, Alloc<'a>>,
+    foreign: Vec<ForeignClosure>,
     /// Each async block's future this body made, by its def: its expression.
     futures: HashMap<u128, ExprId, foldhash::fast::FixedState, Alloc<'a>>,
     /// Each future of another body this context made (`TyView::CoroutineOf`).
-    foreign_coroutines: Vec<ForeignCoroutine, Alloc<'a>>,
+    foreign_coroutines: Vec<ForeignCoroutine>,
     /// The first handle a read could not read (`Malformed::Unreadable`): the `TypeCtx` reads
     /// return no error, so they give the error type and leave this, and the check of the body
     /// fails with it when it ends (lib.rs `run`, `TypeCtx::take_malformed`; rule 20).
@@ -247,9 +247,9 @@ impl<'a> BodyRows<'a> {
     fn new_in(alloc: Alloc<'a>) -> BodyRows<'a> {
         BodyRows {
             closures: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            foreign: Vec::new_in(alloc),
+            foreign: Vec::new(),
             futures: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            foreign_coroutines: Vec::new_in(alloc),
+            foreign_coroutines: Vec::new(),
             malformed: core::cell::Cell::new(None),
         }
     }
@@ -891,7 +891,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             facts,
             solver: Solver::new_in(alloc),
             observe_roots: false,
-            env_clauses: Vec::new_in(alloc),
+            env_clauses: Vec::new(),
             env: None,
             buffers,
             obs_floor: 0,
@@ -902,7 +902,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             closure_obs: ClosureObsCache::new_in(alloc),
             error_at: 0,
             rows: BodyRows::new_in(alloc),
-            solver_reads: Vec::new_in(alloc),
+            solver_reads: Vec::new(),
             fulfill: Some(Fulfill::new_in(alloc)),
             fulfill_env: None,
             fulfill_registered: 0,
@@ -1670,7 +1670,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     fn pulled<W: World, R>(
         &mut self,
         reads: &mut Reads<'_, '_, W>,
-        solve: impl FnOnce(&mut Solver<'a>, &mut Terms<'a>, &mut Pull<'_, 'a, 'f, '_, '_, W>, &mut Vec<blaze_solve::Read, Alloc<'a>>) -> Result<R, blaze_solve::Stop>,
+        solve: impl FnOnce(&mut Solver<'a>, &mut Terms<'a>, &mut Pull<'_, 'a, 'f, '_, '_, W>, &mut Vec<blaze_solve::Read>) -> Result<R, blaze_solve::Stop>,
     ) -> Result<Result<R, blaze_solve::Stop>, Stop> {
         let at = reads.stamp();
         let mut src = Pull::new(&mut self.facts, &mut self.rows, reads, self.alloc, self.spec_depth);
@@ -1787,7 +1787,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             return Ok(e);
         }
         for _ in 0..MAX_FILLS {
-            let clauses = core::mem::replace(&mut self.env_clauses, Vec::new_in(self.alloc));
+            let clauses = core::mem::replace(&mut self.env_clauses, Vec::new());
             let r = self.pulled(reads, |solver, terms, src, sr| solver.env_from(terms, src, &clauses, sr));
             self.env_clauses = clauses;
             match r? {
@@ -2369,7 +2369,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             let alloc = self.alloc;
             let epoch = self.obs_rollback_epoch;
             let entry = self.obs_2arg_by_trait.entry(trait_).or_insert_with(|| TraitObs {
-                indices: Vec::new_in(alloc),
+                indices: Vec::new(),
                 first_active: 0,
                 epoch,
             });
@@ -2418,12 +2418,12 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
 
     fn union_try_adjustments<'s>(
         &mut self, target: TyList, sites: &[(ExprId, Ty, Ty)], alloc: Alloc<'s>,
-    ) -> Result<Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>, Alloc<'s>>, CheckError> {
+    ) -> Result<Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>>, CheckError> {
         use crate::error::table_alloc;
         use crate::rules::union_try::check_union_try_sites;
         use blaze_ty::union_ty::{UnionError, UnionTy};
 
-        let mut results = Vec::try_with_capacity_in(sites.len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut results = Vec::try_with_capacity(sites.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut raw = crate::scratch_vec(alloc);
         let mut tags = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for i in 0..self.list_len(target) {
@@ -2900,7 +2900,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
             }
             (a, b)
         };
-        let mut pairs: Vec<(STy, STy), Alloc<'a>> = Vec::new_in(self.alloc);
+        let mut pairs: Vec<(STy, STy)> = Vec::new();
         let ok = self.terms.unify(STy(a.0), STy(b.0), blaze_solve::tys::Relate::Lazy, &mut pairs)?;
         if ok {
             self.defer(&pairs, cause)?;
@@ -2992,7 +2992,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
     ) -> Result<Option<(ItemKey, crate::ids::List)>, crate::instance::ResolveError> {
         // Keep the terms, fact cache and solver warm. The old selection context had no
         // body obligations or assumptions. Reimport owner clauses only for generic rows.
-        let clauses = core::mem::replace(&mut self.env_clauses, Vec::new_in(self.alloc));
+        let clauses = core::mem::replace(&mut self.env_clauses, Vec::new());
         let env = self.env.take();
         let s = self.snapshot();
         let floor = core::mem::replace(&mut self.obs_floor, s.obs);

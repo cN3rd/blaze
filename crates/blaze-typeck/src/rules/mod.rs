@@ -410,7 +410,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if u32::try_from(n).is_err() {
             return Err(CheckError::Limit(Limit::Table).into());
         }
-        let mut v: Vec<Ty, Alloc<'a>> = Vec::with_capacity_in(n.min(MAX_INITIAL_CAPACITY), self.alloc);
+        let mut v: Vec<Ty> = Vec::with_capacity(n.min(MAX_INITIAL_CAPACITY));
         v.resize(n, self.common.err);
         self.mk_list(&v)
     }

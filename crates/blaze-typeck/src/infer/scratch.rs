@@ -15,27 +15,27 @@ const MAX_ROWS: usize = 1 << 17;
 /// every round has a different, shorter-lived allocator. Never park live
 /// term handles alongside reusable facts.
 pub(super) struct BodyBuffers<'f> {
-    pub(super) obs: Vec<Obligation, Alloc<'f>>,
-    pub(super) preds: Vec<Pred, Alloc<'f>>,
-    pub(super) state: Vec<State, Alloc<'f>>,
+    pub(super) obs: Vec<Obligation>,
+    pub(super) preds: Vec<Pred>,
+    pub(super) state: Vec<State>,
     /// (obligation, previous state) for rollback.
-    pub(super) undo: Vec<(u32, State), Alloc<'f>>,
-    pub(super) errors: Vec<FulfillError, Alloc<'f>>,
-    pub(super) fulfill_obs: Vec<usize, Alloc<'f>>,
+    pub(super) undo: Vec<(u32, State)>,
+    pub(super) errors: Vec<FulfillError>,
+    pub(super) fulfill_obs: Vec<usize>,
     /// Shared by non-recursive walks, cleared even on a walk-limit error.
-    pub(super) visit_work: Vec<(STy, u32), Alloc<'f>>,
+    pub(super) visit_work: Vec<(STy, u32)>,
 }
 
 impl<'f> BodyBuffers<'f> {
     pub(super) fn new_in(alloc: Alloc<'f>) -> Self {
         Self {
-            obs: Vec::new_in(alloc),
-            preds: Vec::new_in(alloc),
-            state: Vec::new_in(alloc),
-            undo: Vec::new_in(alloc),
-            errors: Vec::new_in(alloc),
-            fulfill_obs: Vec::new_in(alloc),
-            visit_work: Vec::new_in(alloc),
+            obs: Vec::new(),
+            preds: Vec::new(),
+            state: Vec::new(),
+            undo: Vec::new(),
+            errors: Vec::new(),
+            fulfill_obs: Vec::new(),
+            visit_work: Vec::new(),
         }
     }
 
@@ -64,7 +64,7 @@ impl<'f> BodyBuffers<'f> {
 /// A bump allocator holds discarded interners and solver tables until its
 /// owner resets it. Use a separate result frame with [`Self::check_body_in`].
 pub struct InferScratch<'a> {
-    idle: Option<Box<InferCtx<'a>, Alloc<'a>>>,
+    idle: Option<Box<InferCtx<'a>>>,
     root: Option<blaze_ty::VarSnapshot>,
 }
 
@@ -115,7 +115,7 @@ impl<'a> InferScratch<'a> {
             self.idle = None;
             self.root = None;
         }
-        let mut cx = self.idle.take().unwrap_or_else(|| Box::new_in(InferCtx::analysis_in(alloc), alloc));
+        let mut cx = self.idle.take().unwrap_or_else(|| Box::new(InferCtx::analysis_in(alloc)));
         let root = cx.terms.cx.vars.snapshot();
         let result = f(&mut cx);
         if !cx.oversized() {
@@ -207,7 +207,7 @@ pub(crate) fn with_worker<R>(alloc: Alloc<'_>, f: impl for<'x> FnOnce(&mut Infer
             let mut frame = idle.unwrap_or_else(|| HeapArena::with_chunk(64 << 10));
             let result = {
                 let a = frame.alloc();
-                let mut cx = Box::new_in(InferCtx::analysis_in(a), a);
+                let mut cx = Box::new(InferCtx::analysis_in(a));
                 f(&mut cx)
             };
             let used = frame.used();
@@ -221,7 +221,7 @@ pub(crate) fn with_worker<R>(alloc: Alloc<'_>, f: impl for<'x> FnOnce(&mut Infer
             return result;
         }
     }
-    let mut cx = Box::new_in(InferCtx::analysis_in(alloc), alloc);
+    let mut cx = Box::new(InferCtx::analysis_in(alloc));
     f(&mut cx)
 }
 

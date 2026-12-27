@@ -18,7 +18,7 @@ use super::{
 /// Follow a landing through cold suffix pads and the normal successor of
 /// invoked cleanup drops. Their secondary unwind successor must terminate.
 fn cleanups(text: &str) -> Vec<Vec<&str, Global>, Global> {
-    let mut out: Vec<Vec<&str, Global>, Global> = Vec::new_in(Global);
+    let mut out: Vec<Vec<&str, Global>, Global> = Vec::new();
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {
         if !line.ends_with(" cleanup:") {
@@ -28,7 +28,7 @@ fn cleanups(text: &str) -> Vec<Vec<&str, Global>, Global> {
         if !text.lines().any(|l| l.trim_start().starts_with("invoke ") && l.contains(&format!(", {block},"))) {
             continue;
         }
-        let mut body = Vec::new_in(Global);
+        let mut body = Vec::new();
         while let Some(l) = lines.peek().copied().filter(|l| l.starts_with("  ")) {
             body.push(l);
             lines.next();
@@ -76,7 +76,7 @@ fn two_locals(panic: crate::Panic) -> String {
     w.func(1, "main", &[], UNIT);
     g_world(&mut w);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     let a = b.bind("a");
     let g1 = g_lit(&mut b, 1);
     stmts.push(Stmt::Let { pat: a, ty: None, init: Some(g1), else_: None });
@@ -106,7 +106,7 @@ fn two_locals(panic: crate::Panic) -> String {
 fn unwind_ladder_a_scope_exit_drops_the_rest_when_one_drop_panics() {
     let text = two_locals(crate::Panic::Unwind);
     let invokes: Vec<&str, Global> = {
-        let mut v = Vec::new_in(Global);
+        let mut v = Vec::new();
         v.extend(text.lines().filter(|l| l.contains("invoke")));
         v
     };
@@ -114,7 +114,7 @@ fn unwind_ladder_a_scope_exit_drops_the_rest_when_one_drop_panics() {
     let pads = cleanups(&text);
     assert_eq!(pads.len(), 1, "one reachable cleanup block:\n{text}");
     let calls: Vec<&str, Global> = {
-        let mut v = Vec::new_in(Global);
+        let mut v = Vec::new();
         v.extend(pads[0].iter().copied().filter(|l| l.contains("call") || l.contains("invoke")));
         v
     };
@@ -172,7 +172,7 @@ fn glue_of_p(panic: crate::Panic, own_drop: bool) -> String {
 fn unwind_ladder_drop_glue_drops_the_remaining_fields_when_one_panics() {
     let text = glue_of_p(crate::Panic::Unwind, false);
     let invokes: Vec<&str, Global> = {
-        let mut v = Vec::new_in(Global);
+        let mut v = Vec::new();
         v.extend(text.lines().filter(|l| l.contains("invoke")));
         v
     };
@@ -180,7 +180,7 @@ fn unwind_ladder_drop_glue_drops_the_remaining_fields_when_one_panics() {
     let pads = cleanups(&text);
     assert_eq!(pads.len(), 2, "both normal field drops have reachable cleanup blocks:\n{text}");
     let calls: Vec<&str, Global> = {
-        let mut v = Vec::new_in(Global);
+        let mut v = Vec::new();
         v.extend(pads[1].iter().copied().filter(|l| l.contains("call") || l.contains("invoke")));
         v
     };
@@ -190,7 +190,7 @@ fn unwind_ladder_drop_glue_drops_the_remaining_fields_when_one_panics() {
     let with_impl = glue_of_p(crate::Panic::Unwind, true);
     assert!(with_impl.lines().filter(|l| l.contains("invoke")).count() > invokes.len(), "P's Drop adds an invoked destructor:\n{with_impl}");
     let impl_pads = cleanups(&with_impl);
-    let mut sizes: Vec<usize, Global> = Vec::new_in(Global);
+    let mut sizes: Vec<usize, Global> = Vec::new();
     sizes.extend(impl_pads.iter().map(|pad| pad.iter().filter(|l| l.contains("call") || l.contains("invoke")).count()));
     sizes.sort_unstable();
     assert_eq!(sizes.as_slice(), &[0, 1, 2], "P's Drop lands dropping both fields, field 0 dropping field 1; the final drop has nothing left:\n{with_impl}");

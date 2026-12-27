@@ -67,10 +67,7 @@ impl TempDir {
     pub(crate) fn for_test_socket(prefix: &str) -> TempDir {
         match TempDir::for_socket(prefix) {
             Ok(dir) => dir,
-            Err(e) => std::panic::resume_unwind(Box::new_in(
-                format!("a test's socket directory: {e}"),
-                std::alloc::Global,
-            )),
+            Err(e) => std::panic::resume_unwind(Box::new(format!("a test's socket directory: {e}"))),
         }
     }
 
@@ -148,10 +145,7 @@ impl TempDir {
     pub(crate) fn for_test(prefix: &str) -> TempDir {
         match TempDir::new(prefix) {
             Ok(dir) => dir,
-            Err(e) => std::panic::resume_unwind(Box::new_in(
-                format!("a test's directory: {e}"),
-                std::alloc::Global,
-            )),
+            Err(e) => std::panic::resume_unwind(Box::new(format!("a test's directory: {e}"))),
         }
     }
 

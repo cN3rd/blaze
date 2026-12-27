@@ -2428,7 +2428,7 @@ impl Done {
             batch.clear();
         }
         let error = dgram::DgramError { sock, local, peer, errno, why: why.to_string() };
-        Done::DatagramsFailed { batch, error: Box::new_in(error, std::alloc::Global) }
+        Done::DatagramsFailed { batch, error: Box::new(error) }
     }
 
     /// [`Done::Broken`] of a receive's buffer `into`, as it was given.

@@ -182,7 +182,7 @@ mod tests {
 
     fn stub_reason(arch: Arch, message: &str) -> alloc::string::String {
         let heap = blaze_own::testing::heap();
-        let mut out = alloc::vec::Vec::new_in(heap.alloc());
+        let mut out = alloc::vec::Vec::new();
         let sealed = { let alloc = heap.alloc(); record(arch, message, alloc) }.unwrap_or_else(|e| panic!("stub record: {e:?}"));
         blaze_tier::record::encode(&sealed, &mut out);
         let view = read_record(out.as_slice()).unwrap_or_else(|e| panic!("decode stub RecordView: {e:?}"));

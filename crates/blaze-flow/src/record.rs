@@ -1,9 +1,7 @@
 //! One body's record (flow.md section 6): its findings, and the proof the code builder takes.
 // #![blaze::sans_io]
 
-use blaze_own::Erased;
-use alloc::vec::Vec;
-use core::alloc::Allocator;
+use std::vec::Vec;
 
 use crate::cert::{FlowCertError, FlowSafetyProof, certify_flow};
 use crate::flow::{Bound, Flow};
@@ -14,10 +12,10 @@ use crate::loans::{
 use crate::moves::{MoveFinding, check_moves_planted, check_moves_with_inits, inits};
 
 /// Maximum word count of the dense TCB safety witness (`~2 MiB`) audited inline by [`check`].
-/// Callers with a larger frame can invoke [`crate::cert::certify_flow`] directly.
+/// Callers that need a larger witness can invoke [`crate::cert::certify_flow`] directly.
 const TCB_MAX_WITNESS_WORDS: usize = 262_144;
 
-fn within_tcb_witness_budget<A: Allocator>(flow: &Flow<A>) -> bool {
+fn within_tcb_witness_budget(flow: &Flow) -> bool {
     let n = flow.stmts.len();
     if n == 0 || flow.blocks.is_empty() {
         return false;
@@ -84,12 +82,12 @@ impl Checked {
 }
 
 /// One body's record: findings sorted by point, and the proof when there are none.
-pub struct Record<A: Allocator> {
-    pub moves: Vec<MoveFinding, A>,
-    pub borrows: Vec<BorrowFinding, A>,
+pub struct Record {
+    pub moves: Vec<MoveFinding>,
+    pub borrows: Vec<BorrowFinding>,
     /// The borrow, the conflict and the later use of each `Invalidated` finding in `borrows`,
     /// in its order (loans.rs [`loan_parts`]).
-    pub loan_parts: Vec<LoanParts, A>,
+    pub loan_parts: Vec<LoanParts>,
     pub proof: Option<Checked>,
     /// Populated if the untrusted move/borrow analyzer reported zero findings but the independent
     /// zero-search TCB verifier rejected the body (catching a soundness bug in `moves`/`loans`).
@@ -98,24 +96,23 @@ pub struct Record<A: Allocator> {
 }
 
 /// The move check, then tier one, then tier two only if tier one cannot accept.
-pub fn check<A: Allocator + Copy + core::alloc::AllocatorClone>(flow: &Flow<A>, alloc: A) -> Result<Record<A>, Bound> {
-    check_planted(flow, Plant::None, alloc)
+pub fn check(flow: &Flow) -> Result<Record, Bound> {
+    check_planted(flow, Plant::None)
 }
 
 /// Carry the caller's function identity in a refusal. This can be the complete
 /// borrowed spelling, or the item key a driver resolves when printing its diagnostic.
-pub fn check_named<N, A: Allocator + Copy + core::alloc::AllocatorClone>(
-    function: N, flow: &Flow<A>, alloc: A,
-) -> Result<Record<A>, Bound<N>> {
-    check(flow, alloc).map_err(|bound| bound.in_function(function))
+pub fn check_named<N>(
+    function: N, flow: &Flow,
+) -> Result<Record, Bound<N>> {
+    check(flow).map_err(|bound| bound.in_function(function))
 }
 
 #[doc(hidden)]
-pub fn check_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
-    flow: &Flow<A>,
+pub fn check_planted(
+    flow: &Flow,
     plant: Plant,
-    alloc: A,
-) -> Result<Record<A>, Bound> {
+) -> Result<Record, Bound> {
     // Two-tier linear fast-path borrowck: trivial straight-line / no-loop / single-assignment /
     // no-reborrow bodies are verified in one O(S) zero-allocation stack pass before allocating
     // full dataflow/Polonius/witness structures (100% sound per Rule 4; any violation or
@@ -124,9 +121,9 @@ pub fn check_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
         flow.validate()?;
         if let Some(tcb_proof) = crate::cert::try_certify_linear_flow(flow) {
             return Ok(Record {
-                moves: Vec::new_in(alloc),
-                borrows: Vec::new_in(alloc),
-                loan_parts: Vec::new_in(alloc),
+                moves: Vec::new(),
+                borrows: Vec::new(),
+                loan_parts: Vec::new(),
                 proof: Some(Checked { tier: 1, tcb_proof: Some(tcb_proof) }),
                 cert_error: None,
             });
@@ -135,26 +132,25 @@ pub fn check_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     // Share the unplanted `Inits` between the move check and `facts` (when `MovesIntersect` is
     // planted, keep it isolated to moves so liveness still sees the unplanted init dataflow).
     let (moves, facts) = if plant == Plant::MovesIntersect {
-        let moves = check_moves_planted(flow, plant, alloc)?;
-        let facts = facts_with_inits(flow, inits(flow, Plant::None, alloc)?, plant, alloc)?;
+        let moves = check_moves_planted(flow, plant)?;
+        let facts = facts_with_inits(flow, inits(flow, Plant::None)?, plant)?;
         (moves, facts)
     } else {
-        let st = inits(flow, Plant::None, alloc)?;
-        let moves = check_moves_with_inits(flow, &st, plant, alloc);
-        let facts = facts_with_inits(flow, st, plant, alloc)?;
+        let st = inits(flow, Plant::None)?;
+        let moves = check_moves_with_inits(flow, &st, plant);
+        let facts = facts_with_inits(flow, st, plant)?;
         (moves, facts)
     };
     // Inits already validated these same immutable tables for both branches.
-    let (borrows, tier) = match tier_one_with_squaring_steps(flow, &facts, plant, alloc, &mut 0)? {
-        TierOne::Accepted => (Vec::new_in(alloc), 1),
-        TierOne::Refused => (tier_two_validated(flow, &facts, plant, alloc)?, 2),
+    let (borrows, tier) = match tier_one_with_squaring_steps(flow, &facts, plant, &mut 0)? {
+        TierOne::Accepted => (Vec::new(), 1),
+        TierOne::Refused => (tier_two_validated(flow, &facts, plant)?, 2),
     };
-    let loan_parts = loan_parts_validated(flow, &facts, &borrows, alloc);
+    let loan_parts = loan_parts_validated(flow, &facts, &borrows);
     let mut cert_error = None;
     let proof = if moves.is_empty() && borrows.is_empty() {
         if plant == Plant::None && within_tcb_witness_budget(flow) {
-            let erased = Erased::new(alloc);
-            let certificate = { let alloc = erased.handle(); certify_flow(flow, alloc) };
+            let certificate = { certify_flow(flow) };
             match certificate {
                 Ok((_, tcb_proof)) => Some(Checked { tier, tcb_proof: Some(tcb_proof) }),
                 Err(err) => {

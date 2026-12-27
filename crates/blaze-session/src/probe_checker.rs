@@ -49,7 +49,7 @@ use blaze_own::Bump;
 use blaze_own::Erased;
 use blaze_own::Heap;
 use blaze_own::SharedAlloc;
-use blaze_own::String as OwnString;
+use String as OwnString;
 use std::vec::Vec as OwnVec;
 use blaze_proc_macro::record::DirStore;
 use blaze_proc_macro::script_probes::{ProbeStore, ScriptProbes};
@@ -437,16 +437,16 @@ impl BlazeProbeChecker {
             script: None,
         });
         for u in tc_crates.iter() {
-            let mut deps: OwnVec<(&str, usize), Bump<'_>> = OwnVec::with_capacity_in(u.deps.len(), check_bump);
+            let mut deps: OwnVec<(&str, usize), Bump<'_>> = OwnVec::with_capacity(u.deps.len());
             for &(name, dep_idx) in u.deps {
                 deps.push((check_bump.alloc_str(name), tc_base + dep_idx));
             }
             let mut cfg_copy: OwnVec<(&str, Option<&str>), Bump<'_>> =
-                OwnVec::with_capacity_in(u.cfg.len(), check_bump);
+                OwnVec::with_capacity(u.cfg.len());
             for &(k, v) in u.cfg {
                 cfg_copy.push((check_bump.alloc_str(k), v.map(|val| &*check_bump.alloc_str(val))));
             }
-            let mut feats_copy: OwnVec<&str, Bump<'_>> = OwnVec::with_capacity_in(u.features.len(), check_bump);
+            let mut feats_copy: OwnVec<&str, Bump<'_>> = OwnVec::with_capacity(u.features.len());
             for &f in u.features {
                 feats_copy.push(check_bump.alloc_str(f));
             }
@@ -642,20 +642,20 @@ impl BlazeProbeChecker {
         let probe_names_bytes: &[u8] = aligned(&nr, check_bump);
         let probe_items_bytes: &[u8] = aligned(&ir, check_bump);
 
-        let mut kept_names: OwnVec<&[u8], Bump<'_>> = OwnVec::with_capacity_in(total_crates, check_bump);
+        let mut kept_names: OwnVec<&[u8], Bump<'_>> = OwnVec::with_capacity(total_crates);
         let mut kept_names_proofs: OwnVec<Option<names_record::Verified<'_>>, Bump<'_>> =
-            OwnVec::with_capacity_in(total_crates, check_bump);
-        let mut kept_items: OwnVec<&[u8], Bump<'_>> = OwnVec::with_capacity_in(total_crates, check_bump);
+            OwnVec::with_capacity(total_crates);
+        let mut kept_items: OwnVec<&[u8], Bump<'_>> = OwnVec::with_capacity(total_crates);
         let mut kept_items_proofs: OwnVec<Option<items_record::VerifiedItems<'_>>, Bump<'_>> =
-            OwnVec::with_capacity_in(total_crates, check_bump);
-        let mut kept_proc_macros: OwnVec<bool, Bump<'_>> = OwnVec::with_capacity_in(total_crates, check_bump);
+            OwnVec::with_capacity(total_crates);
+        let mut kept_proc_macros: OwnVec<bool, Bump<'_>> = OwnVec::with_capacity(total_crates);
         let mut kept_tc_packs: OwnVec<Option<PackView<'_>>, Bump<'_>> =
-            OwnVec::with_capacity_in(total_crates, check_bump);
+            OwnVec::with_capacity(total_crates);
         let mut kept_mapped_expansions: OwnVec<Option<&[u8]>, Bump<'_>> =
-            OwnVec::with_capacity_in(total_crates, check_bump);
+            OwnVec::with_capacity(total_crates);
 
-        let mut probe_exps: OwnVec<(LibKey, &str), Bump<'_>> = OwnVec::new_in(check_bump);
-        let mut probe_origins: OwnVec<(LibKey, &[u8]), Bump<'_>> = OwnVec::new_in(check_bump);
+        let mut probe_exps: OwnVec<(LibKey, &str), Bump<'_>> = OwnVec::new();
+        let mut probe_origins: OwnVec<(LibKey, &[u8]), Bump<'_>> = OwnVec::new();
         {
             let mut e_map: BTreeMap<LibKey, (&str, &[u8])> = BTreeMap::new();
             for (call, exp) in root_names.expansions.iter() {
@@ -720,9 +720,9 @@ impl BlazeProbeChecker {
             kept_mapped_expansions.push(Some(exp_v2));
         }
 
-        let mut keys_vec: OwnVec<CrateItemKey, Bump<'_>> = OwnVec::with_capacity_in(total_crates, check_bump);
-        let mut names_vec: OwnVec<&str, Bump<'_>> = OwnVec::with_capacity_in(total_crates, check_bump);
-        let mut lang_crates: OwnVec<usize, Bump<'_>> = OwnVec::with_capacity_in(tc_crates.len(), check_bump);
+        let mut keys_vec: OwnVec<CrateItemKey, Bump<'_>> = OwnVec::with_capacity(total_crates);
+        let mut names_vec: OwnVec<&str, Bump<'_>> = OwnVec::with_capacity(total_crates);
+        let mut lang_crates: OwnVec<usize, Bump<'_>> = OwnVec::with_capacity(tc_crates.len());
         for (idx, cr) in crates.iter().enumerate() {
             keys_vec.push(cr.key);
             names_vec.push(cr.name);
@@ -1062,7 +1062,7 @@ fn build_probe_cfg<'b>(
     bump: Bump<'b>,
 ) -> &'b [(&'b str, Option<&'b str>)] {
     let mut cfg: OwnVec<(&'b str, Option<&'b str>), Bump<'b>> =
-        OwnVec::with_capacity_in(base_cfg.len() + c.line.cfgs.len() + 8, bump);
+        OwnVec::with_capacity(base_cfg.len() + c.line.cfgs.len() + 8);
     for (k, v) in base_cfg {
         cfg.push((bump.alloc_str(k.as_str()), v.as_deref().map(|val| &*bump.alloc_str(val))));
     }

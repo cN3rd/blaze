@@ -119,13 +119,13 @@ pub struct Task<'a> {
     /// home file's; 0 for a task of no file.
     pub edition: u8,
     /// Its inputs: last time's read list first, then what it needed since.
-    pub inputs: Vec<Input, Alloc<'a>>,
+    pub inputs: Vec<Input>,
     /// What it needed that settled with no record: each's task failed this command (rule 20),
     /// sorted. A task tells "not asked yet" from "asked and failed" by it, so it never asks
     /// again for what failed (drive.md).
-    pub failed: Vec<Name, Alloc<'a>>,
+    pub failed: Vec<Name>,
     /// A `Group`'s members.
-    pub members: Vec<Name, Alloc<'a>>,
+    pub members: Vec<Name>,
 }
 
 /// A finding to print: the caller places it with the file's line table.
@@ -136,7 +136,7 @@ pub struct Print<'a> {
     /// The other names whose records held this same finding, printed once under `name` (a
     /// crate's finding that a library and its test unit both hold), by name: a task that waited
     /// on one of them waited on this failure.
-    pub also: Vec<Name, Alloc<'a>>,
+    pub also: Vec<Name>,
     /// The configurations it holds in: every one that implies this (bottom.md 11: a finding
     /// carries the reduced condition it was found under).
     pub condition: Condition,
@@ -148,7 +148,7 @@ pub struct Print<'a> {
     pub rule: u16,
     pub start: u32,
     pub end: u32,
-    pub message: Vec<u8, Alloc<'a>>,
+    pub message: Vec<u8>,
 }
 
 /// The rule of a `mod x;` whose file is ambiguous because multiple candidates exist (e.g. both

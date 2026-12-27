@@ -25,7 +25,7 @@ use crate::run::make_one::LoweringCounts;
 use crate::seam::{FrontEnd, TypeRecordSource};
 use crate::front2::inline_for::SpecRow;
 
-type Filled<'n, R> = Result<Option<(R, Checked<'static>, Vec<ItemKey, Alloc<'n>>)>, LazyRefusal>;
+type Filled<'n, R> = Result<Option<(R, Checked<'static>, Vec<ItemKey>)>, LazyRefusal>;
 
 #[derive(Default)]
 struct BodyNeeds {
@@ -48,7 +48,7 @@ impl BodyNeeds {
 
 // Binding is per (caller, callee), independent of the number of call sites.
 // Retain first occurrences in seam order, without changing row creation order.
-fn binding_order(callees: &mut Vec<ItemKey, Alloc<'_>>, values: usize, alloc: Alloc<'_>) {
+fn binding_order(callees: &mut Vec<ItemKey>, values: usize, alloc: Alloc<'_>) {
     callees.rotate_left(values);
     if callees.len() <= 1 {
         return;
@@ -249,15 +249,15 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// File ADTs before their constructors. Return the exact call and function-value
     /// edges to bind once the rows are complete. Specializations have their own key.
     fn table_body_facts(&mut self, i: usize, fmt_owner: ItemKey, world_id: Option<blaze_build::compiled_world::WorldFnId>, mut made: Body<'n>, checked: &Checked<'static>, function: &str)
-        -> Result<Vec<ItemKey, Alloc<'n>>, LazyRefusal>
+        -> Result<Vec<ItemKey>, LazyRefusal>
     {
         enum Head { Callee(ItemKey), Opaque(ItemKey) }
-        let mut adts = Vec::new_in(self.alloc);
-        let mut heads = Vec::new_in(self.alloc);
-        let mut callees = Vec::new_in(self.alloc);
-        let mut consts = Vec::new_in(self.alloc);
-        let mut objects = Vec::new_in(self.alloc);
-        let mut statics = Vec::new_in(self.alloc);
+        let mut adts = Vec::new();
+        let mut heads = Vec::new();
+        let mut callees = Vec::new();
+        let mut consts = Vec::new();
+        let mut objects = Vec::new();
+        let mut statics = Vec::new();
         let types = checked.types.view();
         for &node in types.nodes() {
             match node {
@@ -336,7 +336,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         // Again after the callees' and async items' heads: their types name ADTs too (the
         // rounds over the store's table pick them up; nothing missing is nothing made).
         let close_start = now();
-        self.adt_rows(Vec::new_in(self.alloc))?;
+        self.adt_rows(Vec::new())?;
         let data_start = now();
         self.last_check_timings.fact_adts_ns = heads_start.saturating_sub(start) + data_start.saturating_sub(close_start);
         self.last_check_timings.fact_heads_ns = lang_start.saturating_sub(heads_start);
@@ -659,7 +659,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                 Err(e) => {
                     let Some(c) = e.need_const().filter(|_| lens < MOST_ADT_LENS) else {
                         let shown = crate::front2::item_shown::head_error_shown(names, &e);
-                        let mut why = blaze_own::String::new_in(self.alloc);
+                        let mut why = String::new_in(self.alloc);
                         let _ = core::fmt::write(&mut why, format_args!("{asker} (lazy/fill.rs) asked {want:?}: {shown}"));
                         return Err(LazyRefusal::Head { item: self.refused_shown(item), why: why.as_str().into() });
                     };
@@ -673,7 +673,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                     }
                     let mut r = self.records(true);
                     if let Err(e) = crate::front2::check::eval_len(&mut r, c) {
-                        let mut why = blaze_own::String::new_in(self.alloc);
+                        let mut why = String::new_in(self.alloc);
                         let _ = core::fmt::write(&mut why, format_args!("{asker} asked {want:?}: the constant {c:x} its head names: {e:?}"));
                         return Err(LazyRefusal::Head { item: self.refused_shown(item), why: why.as_str().into() });
                     }
@@ -855,7 +855,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         self.ensure_impl_trait_members(key)?;
         let Some(head) = self.store.fns.get(&key) else {
             if let Some(why) = self.store.fn_gaps.get(&key) {
-                let mut text = blaze_own::String::new_in(self.alloc);
+                let mut text = String::new_in(self.alloc);
                 let _ = core::fmt::write(&mut text, format_args!("row (lazy/fill.rs): {why:?}"));
                 return Err(LazyRefusal::Head { item: self.refused_shown(key), why: text.as_str().into() });
             }
@@ -1181,7 +1181,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
     /// Close the body's missing ADTs over newly appended head types. Later calls
     /// need only the store suffix since the body types are immutable.
-    fn adt_rows(&mut self, mut missing: Vec<ItemKey, Alloc<'n>>) -> Result<(), LazyRefusal> {
+    fn adt_rows(&mut self, mut missing: Vec<ItemKey>) -> Result<(), LazyRefusal> {
         for round in 0.. {
             {
                 let store_view = self.store.tys.view();
@@ -1396,7 +1396,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         Ok(())
     }
 
-    fn body_consts(&mut self, owner: ItemKey, mut to_locate: Vec<ItemKey, Alloc<'n>>) -> Result<(), LazyRefusal> {
+    fn body_consts(&mut self, owner: ItemKey, mut to_locate: Vec<ItemKey>) -> Result<(), LazyRefusal> {
         to_locate.retain(|&k| self.const_record(k).is_none());
         if to_locate.is_empty() {
             return Ok(());
@@ -1404,7 +1404,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         to_locate.sort_unstable();
         to_locate.dedup();
         let shared = self.shared();
-        let mut to_eval: Vec<ItemKey, Alloc<'n>> = Vec::new_in(self.alloc);
+        let mut to_eval: Vec<ItemKey> = Vec::new();
         for k in to_locate {
             if let Some(record) = shared.as_ref().and_then(|shared| shared.get_pure_const(k)) {
                 self.locate_record_statics(&record)?;
@@ -1435,7 +1435,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
     /// A standalone static read files only the root. Follow resident roots too,
     /// since their relocation targets may still be missing on this worker.
-    fn body_statics(&mut self, owner: ItemKey, function: &str, mut to_locate: Vec<ItemKey, Alloc<'n>>) -> Result<(), LazyRefusal> {
+    fn body_statics(&mut self, owner: ItemKey, function: &str, mut to_locate: Vec<ItemKey>) -> Result<(), LazyRefusal> {
         to_locate.sort_unstable();
         to_locate.dedup();
         for &k in &to_locate {
@@ -1447,7 +1447,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         }
         let mut work = crate::front2::statics::StaticWorklist::new(to_locate, self.store.tys.alloc());
         // A refused relocation must not leave its root marked complete.
-        let mut pending = Vec::new_in(self.alloc);
+        let mut pending = Vec::new();
         while let Some(k) = work.next_key().map_err(|(k, why)| LazyRefusal::Row {
             function: Box::from(function),
             refusal: Box::new(Front2Refusal::Static { static_: self.static_shown(k), why }),
@@ -1555,7 +1555,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     }
 
     fn ensure_foreign_static_located(&mut self, item: ItemKey) -> Result<Option<blaze_build::StaticItem>, LazyRefusal> {
-        let mut out = blaze_own::String::new_in(self.alloc);
+        let mut out = String::new_in(self.alloc);
         let found = {
             let mut r = self.records(true);
             crate::front2::statics::foreign_static_of(&mut r, item, &mut out)
@@ -1589,7 +1589,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// A block whose flow is refused is filed with its refusal, as `make_from` files it.
     fn body_recipes(&mut self, made: &crate::front2::body::Body<'_>, checked: &Checked<'static>, function: &str) -> Result<(), LazyRefusal> {
         let alloc = self.alloc;
-        let mut recipes: Vec<crate::front2::coroutine_recipes::RecipeRow, Alloc<'n>> = Vec::new_in(alloc);
+        let mut recipes: Vec<crate::front2::coroutine_recipes::RecipeRow> = Vec::new();
         {
             let mut r = self.records(true);
             crate::front2::coroutine_recipes::recipes_of(&mut r, made, checked, &mut recipes, alloc)
@@ -1607,7 +1607,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// prefetch only. What an instance's build reads is asked by name when it is missing
     /// ([`Self::object_asked`], the seam's `object_table`), so no make depends on which bodies
     /// were checked before it (D194: a `dyn` only an instance's ground arguments hold).
-    fn body_objects(&mut self, mut asked: Vec<ItemKey, Alloc<'n>>, function: &str) -> Result<(), LazyRefusal> {
+    fn body_objects(&mut self, mut asked: Vec<ItemKey>, function: &str) -> Result<(), LazyRefusal> {
         {
             let store_view = self.store.tys.view();
             let total = store_view.len();
@@ -1639,7 +1639,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         if blaze_build::synthetic_item::is_synthetic_item_key(t) || self.objects.contains_key(&t) {
             return Ok(false);
         }
-        let mut asked: Vec<ItemKey, Alloc<'n>> = Vec::new_in(self.alloc);
+        let mut asked: Vec<ItemKey> = Vec::new();
         asked.push(t);
         let function = format!("the trait object table of {} (asked by an instance's build)", self.shown(t));
         self.objects_made(asked, &function)?;
@@ -1668,7 +1668,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
     /// Each of `asked` not made yet, made into the program's tables; `function` names the asker
     /// in a refusal.
-    fn objects_made(&mut self, mut asked: Vec<ItemKey, Alloc<'n>>, function: &str) -> Result<(), LazyRefusal> {
+    fn objects_made(&mut self, mut asked: Vec<ItemKey>, function: &str) -> Result<(), LazyRefusal> {
         asked.retain(|k| !self.objects.contains_key(k));
         if asked.is_empty() {
             return Ok(());
@@ -1889,7 +1889,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let [a, b, c, d] = [1, 2, 3, 4].map(ItemKey);
         for repetitions in [1, 64] {
-            let mut edges = Vec::new_in(alloc);
+            let mut edges = Vec::new();
             edges.extend_from_slice(&[a, b, c, a]);
             for _ in 0..repetitions {
                 edges.extend_from_slice(&[c, d, b, c]);

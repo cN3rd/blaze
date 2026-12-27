@@ -445,7 +445,7 @@ mod tests {
             PNode::Opaque(owner, list), PNode::Adt(owner, list), PNode::Slice(b),
         ];
         let traits = [plain, auto, sized, generic, plain];
-        let mut nodes = Vec::new_in(alloc);
+        let mut nodes = Vec::new();
         nodes.extend_from_slice(&unknown);
         nodes.push(PNode::Bool);
         let matrix = TraitBitMatrix::compile(&fx, &traits, &nodes, alloc)?;
@@ -471,7 +471,7 @@ mod tests {
         let alloc = heap().alloc();
         let mut fx = Fx::new();
         let tr = fx.tr("Wide", 1, Default::default(), &[]);
-        let mut keys = Vec::new_in(alloc);
+        let mut keys = Vec::new();
         for _ in 0..96 {
             let item = fx.strukt("Leaf", 0, &[]);
             let leaf = Fx::adt(&mut fx, item, &[]);
@@ -498,7 +498,7 @@ mod tests {
     fn synthesized_traits_keep_hot_slots_without_negative_proofs() -> Result<(), ResolveError> {
         let alloc = heap().alloc();
         let mut fx = Fx::new();
-        let mut traits = Vec::new_in(alloc);
+        let mut traits = Vec::new();
         for _ in 0..130 {
             traits.push(fx.tr("Other", 1, Default::default(), &[]));
         }
@@ -526,8 +526,8 @@ mod tests {
         let mut fx = Fx::new();
         let b = fx.ty(PNode::Bool);
         let c = fx.ty(PNode::Char);
-        let mut traits = Vec::new_in(alloc);
-        let mut winners = Vec::new_in(alloc);
+        let mut traits = Vec::new();
+        let mut winners = Vec::new();
         for i in 0..130 {
             let tr = fx.tr("Dense", 1, Default::default(), &[]);
             traits.push(tr);

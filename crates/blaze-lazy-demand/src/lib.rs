@@ -275,7 +275,7 @@ pub struct DemandPlan<'f> {
     #[cfg(test)]
     pub pulled_module_files: &'f [Name],
     /// Sorted, deduplicated `Name`s of skipped non-entry module files.
-    pub skipped_module_files: Vec<Name, Alloc<'f>>,
+    pub skipped_module_files: Vec<Name>,
     /// Sorted, deduplicated `Kind::Signature` head `Name`s for pulled items (partition-invariant!).
     #[cfg(test)]
     pub pulled_head_names: &'f [Name],
@@ -862,7 +862,7 @@ where
         // Top-level nominal types ONLY (`Struct`/`Enum`/`Union`, `item.parent.is_none()`):
         // excludes `TypeAlias` and nested types so `type U = u32; impl T for U` or nested collisions
         // never suppress eager pulling.
-        let mut local_types: BTreeSet<&'a str, Alloc<'f>> = BTreeSet::new_in(arena.alloc());
+        let mut local_types: BTreeSet<&'a str> = BTreeSet::new();
 
         for entry in f.view.items() {
             let item = entry.item;
@@ -970,7 +970,7 @@ where
 
     // Demand-frontier discovery over ONLY pulled files (building exact `ModuleEdge`s fed into
     // `LazyModuleGraph::build` + `LazyModuleGraph::solve`!).
-    let mut mentioned_idents: BTreeSet<&str, Alloc<'f>> = BTreeSet::new_in(arena.alloc());
+    let mut mentioned_idents: BTreeSet<&str> = BTreeSet::new();
     for &entry_item in entry_items.iter() {
         if !entry_item.is_empty() {
             mentioned_idents.insert(entry_item);
@@ -1003,8 +1003,8 @@ where
             // m02::f;` preceding `pub mod m02;` always resolves cleanly!).
             let mut matched_children = scratch(f.child_files.len())?;
             matched_children.resize(f.child_files.len(), false);
-            let Ok(mut local_mod_map) = Vec::try_with_capacity_in(f.child_files.len(), alloc) else { return None };
-            let mut local_crate_aliases = Vec::<(&'a str, usize), _>::new_in(alloc);
+            let Ok(mut local_mod_map) = Vec::try_with_capacity(f.child_files.len()) else { return None };
+            let mut local_crate_aliases = Vec::<(&'a str, usize), _>::new();
 
             for entry in f.view.items() {
                 let item = entry.item;
@@ -2494,7 +2494,7 @@ fn try_attr_requires_eager_pull(attr_text: &str) -> Option<bool> {
 /// constructor is an unqualified, non-generic-param top-level local nominal type in `local_types`.
 fn impl_header_needs_eager_pull<'a, 'f>(
     sig: &'a str,
-    local_types: &BTreeSet<&'a str, Alloc<'f>>
+    local_types: &BTreeSet<&'a str>
 ) -> Option<bool> {
     use TokenKind::*;
     let mut tokens = scratch(0)?;
@@ -3207,7 +3207,7 @@ mod tests {
     fn source_analyzer_100_modules_skips_unreferenced_and_pulls_glob_and_reexports() -> Result<(), &'static str> {
         let frame = test_frame();
 
-        let mut lib_src = blaze_own::String::new_in(&frame);
+        let mut lib_src = String::new_in(&frame);
         // Intentionally write `pub use m03::f03 as reexported_f03;` BEFORE `pub mod m03;`!
         writeln!(lib_src, "pub use m03::f03 as reexported_f03;").map_err(|_| "write test source")?;
         let mut child_names = scratch(100).ok_or("frame scratch")?;
@@ -3728,7 +3728,7 @@ mod tests {
     #[test]
     fn profile_line_emits_required_lazy_demand_and_overlap_counters() -> Result<(), &'static str> {
         let frame = test_frame();
-        let mut buf = blaze_own::String::new_in(&frame);
+        let mut buf = String::new_in(&frame);
         let counts = LazyDemandCounts {
             lazy_modules_pulled: 4,
             lazy_modules_skipped: 98,

@@ -27,10 +27,7 @@ use blaze_columns::enc::{
     DictUse, GetCost, IdView, IntPolicy, IntView, Scheme, StrPolicy, StrScheme, StrView, encode_ids, encode_ints,
     encode_strs,
 };
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 use std::vec::Vec;
-use blaze_own::cap;
 use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
 /// Random gets a row times.
@@ -80,7 +77,7 @@ fn ns(start: Instant, ops: usize) -> f64 {
     start.elapsed().as_secs_f64() * 1e9 / ops.max(1) as f64
 }
 
-fn ints_column(name: &str, values: &[u64], heap: &'static blaze_own::Heap) {
+fn ints_column(name: &str, values: &[u64]) {
     let n = values.len();
     let Some(max) = values.iter().copied().max() else {
         println!("\n{name}: no values");
@@ -131,9 +128,9 @@ fn ints_column(name: &str, values: &[u64], heap: &'static blaze_own::Heap) {
     rows.push(("chosen".to_owned(), IntPolicy::RECORD));
     rows.push(("chosen const".to_owned(), IntPolicy::CONSTANT));
     for (label, policy) in rows {
-        let mut bytes = cap::Vec::new();
+        let mut bytes = Vec::new();
         let start = Instant::now();
-        let result = { let alloc = heap.alloc(); encode_ints(values, policy, &mut bytes, alloc) };
+        let result = encode_ints(values, policy, &mut bytes);
         let choice = match result {
             Ok(choice) => choice,
             Err(e) => {
@@ -187,7 +184,7 @@ fn ints_column(name: &str, values: &[u64], heap: &'static blaze_own::Heap) {
     }
 }
 
-fn strs_column(name: &str, strs: &[&[u8]], heap: &'static blaze_own::Heap) {
+fn strs_column(name: &str, strs: &[&[u8]]) {
     let n = strs.len();
     if n == 0 {
         println!("\n{name}: no strings");
@@ -229,9 +226,9 @@ fn strs_column(name: &str, strs: &[&[u8]], heap: &'static blaze_own::Heap) {
     rows.push(("chosen".to_owned(), StrPolicy::RECORD));
     let mut buf = std::vec![0u8; strs.iter().map(|s| s.len()).max().unwrap_or(0).max(1 << 16)];
     for (label, policy) in rows {
-        let mut bytes = cap::Vec::new();
+        let mut bytes = Vec::new();
         let start = Instant::now();
-        let result = { let alloc = heap.alloc(); encode_strs(strs, policy, &mut bytes, alloc) };
+        let result = encode_strs(strs, policy, &mut bytes);
         let choice = match result {
             Ok(choice) => choice,
             Err(e) => {
@@ -299,7 +296,7 @@ fn random_id(rng: &mut Rng) -> [u8; 32] {
 /// bytes), synthetic: core's real shape from the scope pipeline's run (406 modules, 102,681
 /// bindings, 253 a module) with a model of repetition (stated in the output), written plain
 /// and as id dictionaries, a record at a time.
-fn scope_ids(heap: &'static blaze_own::Heap) {
+fn scope_ids() {
     const MODULES: usize = 406;
     const BINDINGS: usize = 102_681;
     let mut rng = Rng(0x5eed_0000_0000_0001);
@@ -335,8 +332,8 @@ fn scope_ids(heap: &'static blaze_own::Heap) {
         let (mut plain, mut dict) = (0usize, 0usize);
         for (defs, vis) in &records {
             let rows = if pick == 0 { defs } else { vis };
-            let mut bytes = cap::Vec::new();
-            let result = { let alloc = heap.alloc(); encode_ids(rows, &mut bytes, alloc) };
+            let mut bytes = Vec::new();
+            let result = encode_ids(rows, &mut bytes);
             if let Err(e) = result {
                 println!("  {label:<14} refused: {e}");
                 return;
@@ -391,7 +388,6 @@ fn kind_id(kind: &TokenKind, ids: &mut HashMap<String, u64>) -> u64 {
 }
 
 fn main() -> std::io::Result<()> {
-    let heap = blaze_own::Heap::process();
     let Some(dir) = std::env::args().nth(1) else {
         println!("usage: cost <directory of .rs files>");
         return Ok(());
@@ -427,10 +423,10 @@ fn main() -> std::io::Result<()> {
         names.len(),
         lines.len()
     );
-    strs_column("identifier names", &names, heap);
-    ints_column("identifier offsets", &offsets, heap);
-    ints_column("line lengths", &lines, heap);
-    ints_column("token kinds", &kinds, heap);
-    scope_ids(heap);
+    strs_column("identifier names", &names);
+    ints_column("identifier offsets", &offsets);
+    ints_column("line lengths", &lines);
+    ints_column("token kinds", &kinds);
+    scope_ids();
     Ok(())
 }

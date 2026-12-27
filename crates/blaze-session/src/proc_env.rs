@@ -45,7 +45,7 @@ use blaze_scope::crate_env::CrateEnv;
 /// name as `CrateEnv::vars` gives them: the values `env!` reads in the crate. The path ones are
 /// checked against where the files are served by `Package::new` in [`unit_package`].
 pub(crate) fn unit_env(env: &CrateEnv<'_>) -> Vec<(String, String), Global> {
-    let mut out = Vec::new_in(Global);
+    let mut out = Vec::new();
     for (name, value) in env.vars() {
         out.push((String::from(name), String::from(value)));
     }
@@ -98,7 +98,7 @@ pub(crate) struct GivenTwice {
 impl Callers {
     #[cfg(test)]
     pub(crate) fn new() -> Callers {
-        Callers { by_crate: Vec::new_in(Global) }
+        Callers { by_crate: Vec::new() }
     }
 
     #[cfg(test)]
@@ -226,7 +226,7 @@ mod tests {
         assert_eq!(now(lib_seen, "env:CARGO_PKG_NAME"), now(bin_seen, "env:CARGO_PKG_NAME"), "a package-wide read differs between the package's crates");
 
         // The control: the old routing by folder gives the two crates one package.
-        let mut old: Vec<(String, Arc<Package>), Global> = Vec::new_in(Global);
+        let mut old: Vec<(String, Arc<Package>), Global> = Vec::new();
         old.push((String::from(FOLDER), Arc::clone(&lib)));
         old.push((String::from(FOLDER), Arc::clone(&bin)));
         old.sort_unstable_by(|a, b| a.0.cmp(&b.0));

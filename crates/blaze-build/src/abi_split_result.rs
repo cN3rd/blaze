@@ -1317,7 +1317,7 @@ mod tests {
             let large = tys.push(PortableTy::Array(byte, 400));
             let args = tys.push_list(&[hot, large]);
             let result = tys.push(PortableTy::Adt { item: ItemId(0), args });
-            let mut ground_types = alloc::vec::Vec::new_in(alloc);
+            let mut ground_types = alloc::vec::Vec::new();
             let byte = g.n(BYTE);
             ground_types.push(byte);
             let ok = if zst {
@@ -1334,9 +1334,9 @@ mod tests {
             body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), Range::EMPTY, 2, ref_kind::ADT, 0));
             body.locals.push(local(result, LocalKind::Return));
             body.places.push(root(Local(0), result));
-            let mut refs = alloc::vec::Vec::new_in(alloc);
+            let mut refs = alloc::vec::Vec::new();
             refs.push(key);
-            let mut callees = alloc::vec::Vec::new_in(alloc);
+            let mut callees = alloc::vec::Vec::new();
             let span = Span::default();
             let kind = blaze_typeck::typed_body::BlockKind::Normal;
             if caller {

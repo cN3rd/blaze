@@ -356,7 +356,7 @@ pub(crate) fn command_parts(
 ) -> Result<std::vec::Vec<(Name, ContentId), Global>, CliError> {
     let mut keys = keys.peekable();
     if keys.peek().is_none() {
-        return Ok(std::vec::Vec::new_in(Global));
+        return Ok(std::vec::Vec::new());
     }
     let identity = sdk_identity(env);
     if let Some(NativeSysrootId::Macos(id)) = identity {
@@ -384,7 +384,7 @@ fn darwin_parts(
 /// for a command whose target sysroot is `sdk` ([`sdk_identity`]): one a subject, sorted and
 /// without repeats (two crates of one subject read one run, and have one crate key: ruling D115 (3)).
 pub(crate) fn parts(keys: impl Iterator<Item = (ContentId, ContentId, RanAs)>, sdk: Option<NativeSysrootId>) -> std::vec::Vec<(Name, ContentId), Global> {
-    let mut parts = std::vec::Vec::new_in(Global);
+    let mut parts = std::vec::Vec::new();
     // Piece 2c (ruling D115 (5), (c)): no module listing in a run's source. Its module is a
     // read (script_modules.rs); its crate's world key holds the package's identity and its
     // dependencies' (which `links` inputs it has). Its placement is in it too (ruling D115
@@ -899,18 +899,18 @@ fn linux_native_setting_for_env<'f>(
 /// Stored with [`blaze_own::SharedAlloc`] so the handle is naturally `Send + Sync` across pool
 /// workers, and ends the jobserver once when the last reference drops (Rule 30).
 pub(crate) struct SharedNativeRun {
-    shelf: blaze_own::String<blaze_own::SharedAlloc<'static>>,
-    sdk: blaze_own::String<blaze_own::SharedAlloc<'static>>,
-    sdk_extra: Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>,
-    sdk_lib: Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>,
-    sdk_gcc_lib: Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>,
-    sdk_dynamic_linker: Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>,
-    sdk_rpaths_nul: blaze_own::String<blaze_own::SharedAlloc<'static>>,
-    sdk_extra_reads_nul: blaze_own::String<blaze_own::SharedAlloc<'static>>,
-    sdk_version: blaze_own::String<blaze_own::SharedAlloc<'static>>,
+    shelf: String<blaze_own::SharedAlloc<'static>>,
+    sdk: String<blaze_own::SharedAlloc<'static>>,
+    sdk_extra: Option<String<blaze_own::SharedAlloc<'static>>>,
+    sdk_lib: Option<String<blaze_own::SharedAlloc<'static>>>,
+    sdk_gcc_lib: Option<String<blaze_own::SharedAlloc<'static>>>,
+    sdk_dynamic_linker: Option<String<blaze_own::SharedAlloc<'static>>>,
+    sdk_rpaths_nul: String<blaze_own::SharedAlloc<'static>>,
+    sdk_extra_reads_nul: String<blaze_own::SharedAlloc<'static>>,
+    sdk_version: String<blaze_own::SharedAlloc<'static>>,
     sysroot: blaze_build_script::toolchain::Sysroot,
-    work: blaze_own::String<blaze_own::SharedAlloc<'static>>,
-    shim: blaze_own::String<blaze_own::SharedAlloc<'static>>,
+    work: String<blaze_own::SharedAlloc<'static>>,
+    shim: String<blaze_own::SharedAlloc<'static>>,
     deadline: core::time::Duration,
     jobs: blaze_proc_macro::jobserver::Jobserver,
     fs_root: PathBuf,
@@ -978,16 +978,16 @@ impl ProbeErrorKind {
 #[derive(Debug)]
 pub(crate) struct ProbeSetupError {
     pub(crate) kind: ProbeErrorKind,
-    pub(crate) detail: blaze_own::String<blaze_own::SharedAlloc<'static>>,
+    pub(crate) detail: String<blaze_own::SharedAlloc<'static>>,
 }
 
 impl ProbeSetupError {
-    pub(crate) fn new(kind: ProbeErrorKind, detail: blaze_own::String<blaze_own::SharedAlloc<'static>>) -> Self {
+    pub(crate) fn new(kind: ProbeErrorKind, detail: String<blaze_own::SharedAlloc<'static>>) -> Self {
         Self { kind, detail }
     }
 
     pub(crate) fn from_str(kind: ProbeErrorKind, detail: &str, shared: blaze_own::SharedAlloc<'static>) -> Self {
-        Self { kind, detail: blaze_own::String::from_str_in(detail, shared) }
+        Self { kind, detail: String::from_str_in(detail, shared) }
     }
 
     pub(crate) fn duplicate(&self) -> Self {
@@ -1130,7 +1130,7 @@ impl CheckedHexSlot {
 /// - `fact_pins::command_spawn_setting` errors are preserved and propagated verbatim (Rule 3).
 pub(crate) struct SharedCommandProbes {
     c_probes: std::sync::OnceLock<Option<blaze_proc_macro::probe_clang::CProbeSetting>>,
-    sdk_hex: std::sync::OnceLock<Result<blaze_own::String<blaze_own::SharedAlloc<'static>>, ProbeSetupError>>,
+    sdk_hex: std::sync::OnceLock<Result<String<blaze_own::SharedAlloc<'static>>, ProbeSetupError>>,
     rustc_probes: std::sync::OnceLock<Result<Option<blaze_proc_macro::script_probes::ScriptProbes>, ProbeSetupError>>,
     spawn_setting: std::sync::OnceLock<Result<SpawnSetting, ProbeSetupError>>,
     native_run: std::sync::OnceLock<Result<Arc<SharedNativeRun>, ProbeSetupError>>,
@@ -1161,7 +1161,7 @@ impl SharedCommandProbes {
         match self.sdk_hex.get_or_init(|| {
             crate::sdk::darwin_tree_digest(sdk.folder()).map(|tree| {
                 let mut hex = [0u8; 64];
-                blaze_own::String::from_str_in(const_hex::encode_to_str(&tree.0, &mut hex).expect("exact hex output buffer"), shared)
+                String::from_str_in(const_hex::encode_to_str(&tree.0, &mut hex).expect("exact hex output buffer"), shared)
             }).map_err(|why| ProbeSetupError::new(
                 ProbeErrorKind::CProbesOpen,
                 blaze_own::text::format(shared, core::format_args!("hashing Darwin SDK {}: {why}", sdk.folder())),
@@ -1400,7 +1400,7 @@ fn open_native_run(
     let owned = match target_sysroot_kind(host, env.target.as_str()) {
         Ok(TargetSysrootKind::Host(blaze_build_script::toolchain::Sysroot::MacosSdk)) => match sdk {
             Err(refused) => {
-                let mut msg = blaze_own::String::new_in(shared);
+                let mut msg = String::new_in(shared);
                 msg.put_display(&refused);
                 return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
             }
@@ -1409,7 +1409,7 @@ fn open_native_run(
                     let ensured = match ensure_shelf() {
                         Ok(ensured) => ensured,
                         Err(error) => {
-                            let mut msg = blaze_own::String::from_str_in("the native runner's setting (D112): ", shared);
+                            let mut msg = String::from_str_in("the native runner's setting (D112): ", shared);
                             let err_s = error.to_string();
                             msg.push_str(err_s.as_str());
                             return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
@@ -1433,7 +1433,7 @@ fn open_native_run(
                 match built {
                     Ok(owned) => owned,
                     Err(error) => {
-                        let mut msg = blaze_own::String::from_str_in("the native runner's setting (D112): ", shared);
+                        let mut msg = String::from_str_in("the native runner's setting (D112): ", shared);
                         let err_s = error.to_string();
                         msg.push_str(err_s.as_str());
                         return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
@@ -1446,7 +1446,7 @@ fn open_native_run(
                 match ensure_shelf() {
                     Ok(ensured) => Some(ensured),
                     Err(error) => {
-                        let mut msg = blaze_own::String::from_str_in("the native runner's setting (D112): ", shared);
+                        let mut msg = String::from_str_in("the native runner's setting (D112): ", shared);
                         let err_s = error.to_string();
                         msg.push_str(err_s.as_str());
                         return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
@@ -1479,7 +1479,7 @@ fn open_native_run(
                 match ensure_shelf() {
                     Ok(ensured) => Some(ensured),
                     Err(error) => {
-                        let mut msg = blaze_own::String::from_str_in("the native runner's setting (D112): ", shared);
+                        let mut msg = String::from_str_in("the native runner's setting (D112): ", shared);
                         msg.put_display(&error);
                         return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
                     }
@@ -1501,7 +1501,7 @@ fn open_native_run(
                     },
                     None,
                 ) {
-                    let mut msg = blaze_own::String::from_str_in("the native runner's pinned sysroot: ", shared);
+                    let mut msg = String::from_str_in("the native runner's pinned sysroot: ", shared);
                     msg.put_display(&error);
                     return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
                 }
@@ -1514,7 +1514,7 @@ fn open_native_run(
             ) {
                 Ok(found) => found,
                 Err(error) => {
-                    let mut msg = blaze_own::String::new_in(shared);
+                    let mut msg = String::new_in(shared);
                     msg.put_display(&error);
                     return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
                 }
@@ -1550,14 +1550,14 @@ fn open_native_run(
             match built {
                 Ok(owned) => owned,
                 Err(error) => {
-                    let mut msg = blaze_own::String::from_str_in("the native runner's setting (D112): ", shared);
+                    let mut msg = String::from_str_in("the native runner's setting (D112): ", shared);
                     msg.put_display(&error);
                     return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
                 }
             }
         }
         Err(error) => {
-            let mut msg = blaze_own::String::from_str_in("the native runner's setting (D112): ", shared);
+            let mut msg = String::from_str_in("the native runner's setting (D112): ", shared);
             let err_s = error.to_string();
             msg.push_str(err_s.as_str());
             return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
@@ -1566,13 +1566,13 @@ fn open_native_run(
     let shim_dir = match env.exe_dir {
         Ok(dir) => dir,
         Err(why) => {
-            let mut msg = blaze_own::String::from_str_in("the native runner's fact shim (D112, N7): ", shared);
+            let mut msg = String::from_str_in("the native runner's fact shim (D112, N7): ", shared);
             let why_s = why.to_string();
             msg.push_str(why_s.as_str());
             return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
         }
     };
-    let mut shim = blaze_own::String::with_capacity_in(
+    let mut shim = String::with_capacity_in(
         shim_dir.len() + 1 + blaze_build_script::fact_shim::SHIM_NAME.len(),
         &scratch,
     );
@@ -1589,26 +1589,26 @@ fn open_native_run(
     ) {
         Ok(run) => run,
         Err(error) => {
-            let mut msg = blaze_own::String::new_in(shared);
+            let mut msg = String::new_in(shared);
             let err_s = error.to_string();
             msg.push_str(err_s.as_str());
             return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, msg));
         }
     };
     let s = run.setting();
-    let shelf = blaze_own::String::from_str_in(s.shelf, shared);
-    let sdk = blaze_own::String::from_str_in(s.sdk, shared);
-    let sdk_extra = s.sdk_extra.map(|v| blaze_own::String::from_str_in(v, shared));
-    let sdk_lib = s.sdk_lib.map(|v| blaze_own::String::from_str_in(v, shared));
-    let sdk_gcc_lib = s.sdk_gcc_lib.map(|v| blaze_own::String::from_str_in(v, shared));
-    let sdk_dynamic_linker = s.sdk_dynamic_linker.map(|v| blaze_own::String::from_str_in(v, shared));
-    let sdk_rpaths_nul = blaze_own::String::from_str_in(s.sdk_rpaths.as_nul(), shared);
-    let sdk_extra_reads_nul = blaze_own::String::from_str_in(s.sdk_extra_reads.as_nul(), shared);
-    let sdk_version = blaze_own::String::from_str_in(s.sdk_version, shared);
+    let shelf = String::from_str_in(s.shelf, shared);
+    let sdk = String::from_str_in(s.sdk, shared);
+    let sdk_extra = s.sdk_extra.map(|v| String::from_str_in(v, shared));
+    let sdk_lib = s.sdk_lib.map(|v| String::from_str_in(v, shared));
+    let sdk_gcc_lib = s.sdk_gcc_lib.map(|v| String::from_str_in(v, shared));
+    let sdk_dynamic_linker = s.sdk_dynamic_linker.map(|v| String::from_str_in(v, shared));
+    let sdk_rpaths_nul = String::from_str_in(s.sdk_rpaths.as_nul(), shared);
+    let sdk_extra_reads_nul = String::from_str_in(s.sdk_extra_reads.as_nul(), shared);
+    let sdk_version = String::from_str_in(s.sdk_version, shared);
     let sysroot = s.sysroot;
-    let work = blaze_own::String::from_str_in(s.work, shared);
+    let work = String::from_str_in(s.work, shared);
     let deadline = s.deadline;
-    let shim = blaze_own::String::from_str_in(run.shim.as_str(), shared);
+    let shim = String::from_str_in(run.shim.as_str(), shared);
     Ok(Arc::new(SharedNativeRun {
         shelf,
         sdk,
@@ -1633,7 +1633,7 @@ fn open_spawn_setting(
     shared: blaze_own::SharedAlloc<'static>,
 ) -> Result<SpawnSetting, ProbeSetupError> {
     blaze_proc_macro::fact_pins::command_spawn_setting(crate::graph::TRIPLE, env.heap.alloc()).map_err(|error| {
-        let mut msg = blaze_own::String::new_in(shared);
+        let mut msg = String::new_in(shared);
         let _ = core::fmt::Write::write_fmt(
             &mut msg,
             format_args!("the command's spawn setting (the derived facts' pins): {error}"),
@@ -1661,7 +1661,7 @@ fn open_c_probes_with_sdk(
                 out.str("c-probe home root: ").put_display(&error)
             });
             return blaze_proc_macro::probe_clang::CProbeSetting::Unavailable(
-                std::sync::Arc::from_str_in(msg.as_str(), env.heap.shared()),
+                String::from(msg.as_str()),
             );
         }
     };
@@ -1920,7 +1920,7 @@ pub(crate) fn job<'f: 'j, 'j>(
     }
     if scripts.is_none() || names.is_none() {
         let Some(graph) = task.inputs.iter().find(|input: &&Input| input.name == Name::unit_graph()) else {
-            let mut wants = std::vec::Vec::new_in(Global);
+            let mut wants = std::vec::Vec::new();
             wants.push(Want { name: Name::unit_graph(), home: Name::unit_graph() });
             return Ok(Prepared::Need(wants));
         };
@@ -2043,7 +2043,7 @@ pub(crate) fn job<'f: 'j, 'j>(
     // The links closure: each producing script's record (direct and upstream), asked for until
     // handed, and where its package's files are (a path in its metadata may name them).
     let closure = links_closure(graph, script);
-    let mut wants = std::vec::Vec::new_in(Global);
+    let mut wants = std::vec::Vec::new();
     // Its module, looked up by its own task (script_modules.rs, ruling D115 (c)): read, so a
     // rebuilt module reruns this run alone and an equal one moves nothing.
     let Some(module_row) = names.as_ref().and_then(|n| n.script_module_for_run(task.name)) else {
@@ -2452,7 +2452,7 @@ fn run(job: &ScriptJob<'_>, scratch: &Frame, checkout: &mut crate::engine_script
     };
     if let Some(Err(why)) = shared.linux_sysroot.map(|linux| linux.verify_unchanged(crate::graph::TRIPLE, alloc)) {
         use blaze_text::{PutDisplay as _, Writes as _};
-        let mut text = blaze_own::String::new_in(scratch);
+        let mut text = String::new_in(scratch);
         text.str("the build script of ")
             .str(&package)
             .str(" cannot commit outputs: ")
@@ -2561,7 +2561,7 @@ fn rebase_read_subject<'a>(prefix: &str, subject: &str, _alloc: Alloc<'a>) -> Op
 
 pub(crate) enum AdmitError<'a> {
     Unkept(crate::engine_script_reads::NoCell),
-    FactFailed(blaze_own::String<Alloc<'a>>),
+    FactFailed(String<Alloc<'a>>),
 }
 
 #[cfg(test)]
@@ -2604,7 +2604,7 @@ pub(crate) fn admit_reads_with_probes<'a>(
     let RanAs::Native = ran_as;
     let image_subject = blaze_proc_macro::native_facts::IMAGE_SUBJECT;
     let image = observed.iter().find(|read| read.subject == image_subject).and_then(|read| read.digest);
-    let mut receipts = std::collections::BTreeMap::new_in(alloc);
+    let mut receipts = std::collections::BTreeMap::new();
     let mut file = |path: Subject, answer| cells.push(reads::CheckoutRead { kind: reads::ReadKind::File, path, answer });
     for read in observed {
         let subject = read.subject.as_str();

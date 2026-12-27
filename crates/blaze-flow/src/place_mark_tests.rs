@@ -1,24 +1,16 @@
 // Test code (lib.rs declares it under `cfg(test)`), said here so the file alone reads as such.
 #![cfg(test)]
-//! Lane B12, item 6: a place row's reasons a move out of it is refused are two facts, never
-//! one bit read two ways (flow.rs `PlaceRow::of_drop_type`, `PlaceRow::of_slice`). Each mark
-//! sets its own fact and only it; an unmarked projection sets neither; a place is interned by
-//! its parent and projection, so a second ask finds the first row and its mark. NEVER COMPILED
-//! when written (2026-11-18, lane B12). Every allocation goes to one named buffer
-//! ([`Inline`]).
+//! Place marks distinguish drop types from slice elements; repeated projections reuse their row.
 
-use blaze_own::Inline;
 
 use crate::must_ok;
 use crate::flow::{FlowBuilder, PlaceMark, Proj, Span};
 
-const BYTES: usize = 1 << 14;
 const S: Span = Span { lo: 0, hi: 0 };
 
 #[test]
 fn a_field_cannot_claim_the_shared_deref_exemption() {
-    let inline = Inline::<BYTES>::new();
-    let mut b = FlowBuilder::new_in(2, 1, &inline);
+    let mut b = FlowBuilder::new(2, 1);
     let root = b.local(1);
     b.project_in(root, Proj::Field(0), PlaceMark::SharedDeref);
     let bb = b.block();
@@ -30,8 +22,7 @@ fn a_field_cannot_claim_the_shared_deref_exemption() {
 /// Prints `place_marks: ok` after the asserts.
 #[test]
 fn each_mark_is_its_own_fact() {
-    let inline = Inline::<BYTES>::new();
-    let mut b = FlowBuilder::new_in(2, 1, &inline);
+    let mut b = FlowBuilder::new(2, 1);
     let root = b.local(1);
     let elem = b.project(root, Proj::Index);
     assert_eq!(elem, b.project_in(root, Proj::Index, PlaceMark::SliceElement));

@@ -1620,14 +1620,14 @@ pub fn run_dag_sequential<T: Send + Sync, F>(
     priorities: &[u64],
     out_alloc: SharedAlloc<'static>,
     f: F,
-) -> Result<OwnVec<T, SharedAlloc<'static>>, SimplifyError>
+) -> Result<OwnVec<T>, SimplifyError>
 where
     F: Fn(usize, &dyn DagOutputs<T>, Alloc<'_>) -> T + Sync,
 {
     if node_count == 0 && deps_count.is_empty() && priorities.is_empty()
         && dependents.is_empty() && matches!(dependents_offsets, [] | [0])
     {
-        return Ok(OwnVec::new_in(out_alloc));
+        return Ok(OwnVec::new());
     }
     if deps_count.len() != node_count || priorities.len() != node_count
         || u32::try_from(node_count).is_err()
@@ -1696,7 +1696,7 @@ where
     if completed != node_count {
         return Err(SimplifyError::Refused { inst: 0, what: "LTO DAG contains cycle or unreachable task" });
     }
-    let mut out = OwnVec::with_capacity_in(node_count, out_alloc);
+    let mut out = OwnVec::with_capacity(node_count);
     for slot in slots.iter_mut() {
         let Some(item) = slot.take() else {
             return Err(SimplifyError::Refused { inst: 0, what: "LTO DAG missed task output" });
@@ -1717,7 +1717,7 @@ pub trait LtoRunner {
         count: usize,
         out_alloc: SharedAlloc<'static>,
         f: F,
-    ) -> Result<OwnVec<T, SharedAlloc<'static>>, SimplifyError>
+    ) -> Result<OwnVec<T>, SimplifyError>
     where
         F: Fn(usize, Alloc<'_>) -> T + Sync;
 
@@ -1739,7 +1739,7 @@ pub trait LtoRunner {
         priorities: &[u64],
         out_alloc: SharedAlloc<'static>,
         f: F,
-    ) -> Result<OwnVec<T, SharedAlloc<'static>>, SimplifyError>
+    ) -> Result<OwnVec<T>, SimplifyError>
     where
         F: Fn(usize, &dyn DagOutputs<T>, Alloc<'_>) -> T + Sync,
     {
@@ -1781,7 +1781,7 @@ impl LtoRunner for SequentialLtoRunner {
         count: usize,
         out_alloc: SharedAlloc<'static>,
         f: F,
-    ) -> Result<OwnVec<T, SharedAlloc<'static>>, SimplifyError>
+    ) -> Result<OwnVec<T>, SimplifyError>
     where
         F: Fn(usize, Alloc<'_>) -> T + Sync,
     {
@@ -1789,7 +1789,7 @@ impl LtoRunner for SequentialLtoRunner {
             return Err(SimplifyError::Refused { inst: 0, what: "too many sequential LTO tasks" });
         }
         let initial = count.min(65536 / core::mem::size_of::<T>().max(1));
-        let mut out = OwnVec::with_capacity_in(initial, out_alloc);
+        let mut out = OwnVec::with_capacity(initial);
         let scratch = out_alloc.local();
         for idx in 0..count {
             out.push(f(idx, scratch));
@@ -1804,8 +1804,8 @@ impl LtoRunner for SequentialLtoRunner {
 struct SccNodeResult {
     func: Option<Func<SharedAlloc<'static>>>,
     summary: FnSummary,
-    read: Vec<BodyId, SharedAlloc<'static>>,
-    imported_refs: Vec<ImportedRef, SharedAlloc<'static>>,
+    read: Vec<BodyId>,
+    imported_refs: Vec<ImportedRef>,
     stats: LtoSimplifyStats,
 }
 
@@ -1933,7 +1933,7 @@ impl SummaryLookup for ParDagSummaries<'_> {
 ///    eliminating level barriers while staying bit-for-bit identical to [`lto_optimize_module`]
 ///    (Rule 25).
 pub fn lto_optimize_module_par<R: LtoRunner>(
-    module: OwnVec<ModuleBody<SharedAlloc<'static>>, SharedAlloc<'static>>,
+    module: OwnVec<ModuleBody<SharedAlloc<'static>>>,
     external: &(dyn Bodies + Sync),
     weights: &(dyn SiteWeights + Sync),
     policy: InlinePolicy,
@@ -1947,7 +1947,7 @@ pub fn lto_optimize_module_par<R: LtoRunner>(
 /// worker execution for live worker-utilization telemetry (Rule 16).
 #[expect(clippy::too_many_arguments, reason = "parallel Kahn-DAG ThinLTO over module, external bodies, PGO weights, policy, allocator, runner, and progress watch")]
 pub fn lto_optimize_module_par_with_watch<R: LtoRunner>(
-    mut module: OwnVec<ModuleBody<SharedAlloc<'static>>, SharedAlloc<'static>>,
+    mut module: OwnVec<ModuleBody<SharedAlloc<'static>>>,
     external: &(dyn Bodies + Sync),
     weights: &(dyn SiteWeights + Sync),
     policy: InlinePolicy,
@@ -1985,7 +1985,7 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     let n = module.len();
     if n == 0 {
         return Ok(ModuleLto {
-            bodies: OwnVec::new_in(alloc),
+            bodies: OwnVec::new(),
             fastpath: None,
             scc_count: 0,
             total_inlined_bodies: 0,
@@ -2238,16 +2238,16 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
                 return Ok(Some(SccNodeResult {
                     func: None,
                     summary,
-                    read: Vec::new_in(alloc),
-                    imported_refs: Vec::new_in(alloc),
+                    read: Vec::new(),
+                    imported_refs: Vec::new(),
                     stats: node_stats,
                 }));
             }
 
             let mut changed = false;
             let mut cur_scratch: Option<Func<Alloc<'_>>> = None;
-            let mut read_shared = Vec::new_in(alloc);
-            let mut imp_shared = Vec::new_in(alloc);
+            let mut read_shared = Vec::new();
+            let mut imp_shared = Vec::new();
 
             let phase1_has_loops = phase1_ref.get(task_idx).is_some_and(|s| s.has_loops);
             if has_ci {
@@ -2387,7 +2387,7 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     )?;
 
     let mut total_inlined_bodies = 0usize;
-    let mut out_bodies: OwnVec<OptimizedBody<SharedAlloc<'static>>, SharedAlloc<'static>> = OwnVec::with_capacity_in(n, alloc);
+    let mut out_bodies: OwnVec<OptimizedBody<SharedAlloc<'static>>> = OwnVec::with_capacity(n);
     let mut dag_iter = dag_results.into_iter();
     for (idx, mb) in module.iter_mut().enumerate() {
         let Some(task_res) = dag_iter.next() else {
@@ -4902,7 +4902,7 @@ mod tests {
             ));
             assert_eq!(fast.func().ops.contains(&Op::Call.to_byte()), !folded);
             assert_eq!(fast.read().contains(&callee), folded);
-            let mut module = OwnVec::new_in(alloc);
+            let mut module = OwnVec::new();
             module.push(ModuleBody { id: caller, func: driver });
             module.push(ModuleBody { id: callee, func: leaf.view().to_func_in(alloc) });
             let out = must_ok(lto_optimize_module(module, &bank, &NoWeights, InlinePolicy::default(), alloc));
@@ -5062,7 +5062,7 @@ mod tests {
         }
 
         // Also verify `lto_optimize_module` itself eliminates the direct self-tail-call.
-        let mut plain_module = OwnVec::with_capacity_in(1, alloc);
+        let mut plain_module = OwnVec::with_capacity(1);
         plain_module.push(ModuleBody { id: self_id, func: func.view().to_func_in(alloc) });
         let plain_lto = must_ok(lto_optimize_module(
             plain_module,
@@ -5406,13 +5406,13 @@ mod tests {
             mid_view: mid_func.view(),
         };
 
-        let mut seq_mod = OwnVec::with_capacity_in(4, alloc);
+        let mut seq_mod = OwnVec::with_capacity(4);
         seq_mod.push(ModuleBody { id: root_a_id, func: root_a_func.view().to_func_in(alloc) });
         seq_mod.push(ModuleBody { id: root_b_id, func: root_b_func.view().to_func_in(alloc) });
         seq_mod.push(ModuleBody { id: mid_id, func: mid_func.view().to_func_in(alloc) });
         seq_mod.push(ModuleBody { id: leaf_id, func: leaf_func.view().to_func_in(alloc) });
 
-        let mut par_mod = OwnVec::with_capacity_in(4, shared);
+        let mut par_mod = OwnVec::with_capacity(4);
         par_mod.push(ModuleBody { id: root_a_id, func: root_a_func.view().to_func_in(shared) });
         par_mod.push(ModuleBody { id: root_b_id, func: root_b_func.view().to_func_in(shared) });
         par_mod.push(ModuleBody { id: mid_id, func: mid_func.view().to_func_in(shared) });
@@ -5561,12 +5561,12 @@ mod tests {
             ext_view: ext_func.view(),
         };
 
-        let mut seq_mod = OwnVec::with_capacity_in(3, alloc);
+        let mut seq_mod = OwnVec::with_capacity(3);
         seq_mod.push(ModuleBody { id: a_id, func: a_func.view().to_func_in(alloc) });
         seq_mod.push(ModuleBody { id: b_id, func: b_func.view().to_func_in(alloc) });
         seq_mod.push(ModuleBody { id: c_id, func: c_func.view().to_func_in(alloc) });
 
-        let mut par_mod = OwnVec::with_capacity_in(3, shared);
+        let mut par_mod = OwnVec::with_capacity(3);
         par_mod.push(ModuleBody { id: a_id, func: a_func.view().to_func_in(shared) });
         par_mod.push(ModuleBody { id: b_id, func: b_func.view().to_func_in(shared) });
         par_mod.push(ModuleBody { id: c_id, func: c_func.view().to_func_in(shared) });
@@ -6292,7 +6292,7 @@ mod tests {
                 count: usize,
                 out_alloc: SharedAlloc<'static>,
                 f: F,
-            ) -> Result<OwnVec<T, SharedAlloc<'static>>, SimplifyError>
+            ) -> Result<OwnVec<T>, SimplifyError>
             where
                 F: Fn(usize, Alloc<'_>) -> T + Sync,
             {
@@ -6308,7 +6308,7 @@ mod tests {
                 priorities: &[u64],
                 out_alloc: SharedAlloc<'static>,
                 f: F,
-            ) -> Result<OwnVec<T, SharedAlloc<'static>>, SimplifyError>
+            ) -> Result<OwnVec<T>, SimplifyError>
             where
                 F: Fn(usize, &dyn DagOutputs<T>, Alloc<'_>) -> T + Sync,
             {
@@ -6343,7 +6343,7 @@ mod tests {
                         }
                     }
                 }
-                let mut out = OwnVec::with_capacity_in(node_count, out_alloc);
+                let mut out = OwnVec::with_capacity(node_count);
                 for slot in slots.iter_mut() {
                     out.push(must_some(slot.take()));
                 }
@@ -6351,8 +6351,8 @@ mod tests {
             }
         }
 
-        let mut seq_mod = OwnVec::with_capacity_in(TOTAL_N, alloc);
-        let mut par_mod = OwnVec::with_capacity_in(TOTAL_N, shared);
+        let mut seq_mod = OwnVec::with_capacity(TOTAL_N);
+        let mut par_mod = OwnVec::with_capacity(TOTAL_N);
         for i in 0..TOTAL_N {
             seq_mod.push(ModuleBody { id: ids[i], func: funcs[i].view().to_func_in(alloc) });
             par_mod.push(ModuleBody { id: ids[i], func: funcs[i].view().to_func_in(shared) });
@@ -6465,8 +6465,8 @@ mod tests {
         }
         let bank = MixedBank { ids: &ids, funcs: &funcs };
 
-        let mut seq_mod = OwnVec::with_capacity_in(TOTAL, alloc);
-        let mut par_mod = OwnVec::with_capacity_in(TOTAL, shared);
+        let mut seq_mod = OwnVec::with_capacity(TOTAL);
+        let mut par_mod = OwnVec::with_capacity(TOTAL);
         for i in 0..TOTAL {
             seq_mod.push(ModuleBody { id: ids[i], func: funcs[i].view().to_func_in(alloc) });
             par_mod.push(ModuleBody { id: ids[i], func: funcs[i].view().to_func_in(shared) });

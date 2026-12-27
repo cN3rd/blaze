@@ -52,7 +52,7 @@ struct Tables {
     decoded: SharedVec<super::typed::Decoded>,
 }
 
-type SharedRows = Arc<Tables, SharedAlloc<'static>>;
+type SharedRows = Arc<Tables>;
 
 enum Index {
     Local(SharedVec<Rows, Alloc<'static>>),

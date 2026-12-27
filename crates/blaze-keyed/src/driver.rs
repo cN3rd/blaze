@@ -4608,7 +4608,7 @@ mod driver_tests {
             for (slot, waiter) in [(1, Waiter::Probe(0, 2)), (2, Waiter::Settle(1, SURFACE))] {
                 let item = StableId(ContentId([u8::try_from(slot).expect("test slot fits one byte"); 32]));
                 driver.units[0].slots.push(new_slot(item, ZERO, u32::MAX, Global));
-                let mut waiters = Vec::new_in(Global);
+                let mut waiters = Vec::new();
                 waiters.push(waiter);
                 driver.demands.push(Demand { unit: 0, item, slot, waiters });
             }

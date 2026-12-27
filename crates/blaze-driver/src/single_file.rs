@@ -3,7 +3,6 @@
 
 use crate::source_scan::{MainScan, significant_tokens, unraw};
 use blaze_own::Alloc;
-use blaze_own::String;
 
 /// Returns `true` when `raw` names a single Blaze or Rust source file (`*.bl` or `*.rs`).
 pub fn is_script_arg(raw: &str) -> bool {
@@ -14,9 +13,9 @@ pub fn is_script_arg(raw: &str) -> bool {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Synthesized<'f> {
     pub extension: &'static str,
-    pub package_name: String<Alloc<'f>>,
-    pub manifest: String<Alloc<'f>>,
-    pub source: String<Alloc<'f>>,
+    pub package_name: String,
+    pub manifest: String,
+    pub source: String,
 }
 
 /// Extract the file stem of a slash-separated script path.
@@ -29,8 +28,8 @@ fn file_stem(raw: &str) -> &str {
 }
 
 /// Sanitize a file stem into a valid Cargo package name (`[a-z0-9_-]`, starting with ASCII letter).
-fn sanitize_package_name<'f>(stem: &str, alloc: Alloc<'f>) -> String<Alloc<'f>> {
-    let mut raw = String::with_capacity_in(stem.len().max(6), alloc);
+fn sanitize_package_name<'f>(stem: &str, alloc: Alloc<'f>) -> String {
+    let mut raw = String::with_capacity(stem.len().max(6));
     for ch in stem.chars() {
         if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
             raw.push(ch.to_ascii_lowercase());
@@ -39,7 +38,7 @@ fn sanitize_package_name<'f>(stem: &str, alloc: Alloc<'f>) -> String<Alloc<'f>> 
         }
     }
     let trimmed = raw.as_str().trim_matches(|c| c == '-' || c == '_');
-    let mut out = String::with_capacity_in(trimmed.len() + 7, alloc);
+    let mut out = String::with_capacity(trimmed.len() + 7);
     if !trimmed.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) {
         out.push_str("script-");
         if trimmed.is_empty() {
@@ -81,10 +80,10 @@ fn script_manifest<'f>(
     name: &str,
     edition: impl Fn() -> &'static str,
     alloc: Alloc<'f>,
-) -> String<Alloc<'f>> {
+) -> String {
     let new_package = || {
         // Append after any root keys so they cannot become package fields.
-        let mut manifest = String::with_capacity_in(fm.len() + name.len() + 96, alloc);
+        let mut manifest = String::with_capacity(fm.len() + name.len() + 96);
         if !fm.is_empty() {
             manifest.push_str(fm);
             manifest.push('\n');
@@ -101,11 +100,11 @@ fn script_manifest<'f>(
     }
     let Ok(document) = toml_edit::Document::parse(fm) else {
         // Preserve invalid input for the caller's manifest diagnostics.
-        return String::from_str_in(fm, alloc);
+        return String::from(fm);
     };
     let Some(package) = document.as_table().get("package") else { return new_package() };
     if package.as_table_like().and_then(|table| table.get("edition")).is_some() {
-        return String::from_str_in(fm, alloc);
+        return String::from(fm);
     }
     match package {
         toml_edit::Item::Table(table) if table.is_dotted() => blaze_own::text::format(
@@ -122,7 +121,7 @@ fn script_manifest<'f>(
         toml_edit::Item::Value(toml_edit::Value::InlineTable(_)) => {
             let mut edit = document.into_mut();
             if let Some(table) = edit["package"].as_inline_table_mut() {
-                let last = table.iter().last().map(|(key, _)| String::from_str_in(key, alloc));
+                let last = table.iter().last().map(|(key, _)| String::from(key));
                 if let Some(previous) = last.as_ref().and_then(|key| table.get_mut(key.as_str())) {
                     if previous.decor().suffix().and_then(toml_edit::RawString::as_str)
                         .is_some_and(|suffix| suffix.chars().all(char::is_whitespace))
@@ -137,7 +136,7 @@ fn script_manifest<'f>(
         toml_edit::Item::Value(toml_edit::Value::String(_) | toml_edit::Value::Integer(_)
             | toml_edit::Value::Float(_) | toml_edit::Value::Boolean(_)
             | toml_edit::Value::Datetime(_) | toml_edit::Value::Array(_))
-        | toml_edit::Item::ArrayOfTables(_) | toml_edit::Item::None => String::from_str_in(fm, alloc),
+        | toml_edit::Item::ArrayOfTables(_) | toml_edit::Item::None => String::from(fm),
     }
 }
 
@@ -160,8 +159,8 @@ pub fn synthesize<'f>(path: &str, raw_text: &str, alloc: Alloc<'f>) -> Synthesiz
         }
         prefix.find(|(_, line)| line.trim() == fence).map(|(end, _)| start..=end)
     });
-    let mut frontmatter = String::new_in(alloc);
-    let mut source = String::with_capacity_in(raw_text.len(), alloc);
+    let mut frontmatter = String::new();
+    let mut source = String::with_capacity(raw_text.len());
     for (i, line) in lines.enumerate() {
         if i > 0 {
             source.push('\n');

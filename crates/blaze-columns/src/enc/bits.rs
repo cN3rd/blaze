@@ -9,11 +9,10 @@
 //! zero bytes a column ends with), so the load of the last value never reads past the column.
 //! A width above 56 bits can straddle nine bytes: its read takes the ninth byte too.
 
+use alloc::vec::Vec;
 use core::simd::{Simd, ToBytes, num::SimdUint};
 
-use blaze_int::{Cast, Int};
 
-use super::plant::{self, Plant};
 use super::EncError;
 
 /// Values in a block.
@@ -25,7 +24,7 @@ pub const PAD: usize = 8;
 /// The fewest bits that hold `max`: 0 for 0, 64 for anything at or above `1 << 63`.
 #[inline]
 pub fn width_of(max: u64) -> u8 {
-    (u64::BITS - max.leading_zeros()).truncate_to::<u8>()
+    (u64::BITS - max.leading_zeros()) as u8
 }
 
 /// The low `w` bits set, saturating at the word width.
@@ -68,7 +67,7 @@ pub(super) fn get_at(data: &[u8], base: usize, bit: usize, w: u8) -> u64 {
     }
     let keep = mask(w);
     let at = base.saturating_add(bit >> 3);
-    let shift = (bit & 7).truncate_to::<u32>();
+    let shift = (bit & 7) as u32;
     let low = super::ef::word_at(data, at) >> shift;
     let value = if u32::from(w) + shift > 64 {
         // At most 7 bits past the eight bytes: the ninth byte holds them.
@@ -81,20 +80,20 @@ pub(super) fn get_at(data: &[u8], base: usize, bit: usize, w: u8) -> u64 {
 }
 
 /// Appends `n` values of width `w`, value `j` being `value(j)` (which must fit `w` bits; the
-/// bits above are dropped). Refused with nothing written. In
-/// any allocator: Parquet encoders pack hybrid runs and delta miniblocks with it (Parquet's
+/// bits above are dropped). Refused with nothing written.
+/// Parquet encoders pack hybrid runs and delta miniblocks with it (Parquet's
 /// bit-packing is this layout).
-pub fn pack<A: core::alloc::Allocator>(
+pub fn pack(
     n: usize,
     w: u8,
-    out: &mut alloc::vec::Vec<u8, A>,
+    out: &mut Vec<u8>,
     value: impl Fn(usize) -> u64,
 ) -> Result<(), EncError> {
     if w > 64 {
         return Err(EncError::Corrupt { what: "a packed width past 64 bits", at: out.len() });
     }
     let bytes = packed_len(n, w);
-    out.try_reserve(bytes).map_err(blaze_own::AllocFailure::from)?;
+    out.reserve(bytes);
     let start = out.len();
     // Reserved above: this does not allocate.
     out.resize(start + bytes, 0);
@@ -110,7 +109,7 @@ pub(crate) fn pack_into(n: usize, w: u8, dst: &mut [u8], mut values: impl Iterat
     if w > 64 || dst.len() < packed_len(n, w) {
         return Err(EncError::Corrupt { what: "invalid packed output size or width", at: dst.len() });
     }
-    let keep = if plant::on(Plant::PackDropsTopBit) && w > 1 { mask(w - 1) } else { mask(w) };
+    let keep = mask(w);
     let (mut acc, mut held, mut at) = (0u128, 0u32, 0usize);
     for _ in 0..n {
         let v = values.next().ok_or(EncError::Corrupt { what: "missing packed input", at })?;
@@ -118,7 +117,7 @@ pub(crate) fn pack_into(n: usize, w: u8, dst: &mut [u8], mut values: impl Iterat
         held += u32::from(w);
         if held >= 64 {
             dst.get_mut(at..at + 8).ok_or(EncError::Corrupt { what: "missing packed word", at })?
-                .copy_from_slice(&acc.truncate_to::<u64>().to_le_bytes());
+                .copy_from_slice(&(acc as u64).to_le_bytes());
             acc >>= 64;
             held -= 64;
             at += 8;
@@ -126,7 +125,7 @@ pub(crate) fn pack_into(n: usize, w: u8, dst: &mut [u8], mut values: impl Iterat
     }
     let rest = super::groups(held as usize, 8);
     let tail = dst.get_mut(at..at + rest).ok_or(EncError::Corrupt { what: "missing packed tail", at })?;
-    for (byte, value) in tail.iter_mut().zip(acc.truncate_to::<u64>().to_le_bytes()) {
+    for (byte, value) in tail.iter_mut().zip((acc as u64).to_le_bytes()) {
         *byte = value;
     }
     Ok(())
@@ -183,7 +182,7 @@ const fn kernel(w: usize) -> Kernel {
             let mut t = 0;
             while t < bytes {
                 // Below 16: the furthest is (3 * 25 + 7) / 8 + 3 = 13, or (56 + 7) / 8 + 7 = 14.
-                k.shuffle[p][lane * bytes + t] = Cast::<usize, u8>::narrow_or_stop((bit >> 3) - start + t);
+                k.shuffle[p][lane * bytes + t] = ((bit >> 3) - start + t) as u8;
                 t += 1;
             }
             lane += 1;
@@ -228,10 +227,7 @@ pub fn unpack(data: &[u8], w: u8, out: &mut [u64]) {
     }
     let k = &KERNELS[usize::from(w)];
     let wide = usize::from(w);
-    let mut shift = k.shift;
-    if plant::on(Plant::LaneShiftShort) && shift[GROUP - 1] > 0 {
-        shift[GROUP - 1] -= 1;
-    }
+    let shift = k.shift;
     // The groups whose every load stays inside `data`: group `g`'s last part loads 16 bytes at
     // `g * w + load[3 or 1]`.
     let last = if k.narrow { k.load[1] } else { k.load[3] };
@@ -241,8 +237,8 @@ pub fn unpack(data: &[u8], w: u8, out: &mut [u64]) {
     };
     let groups = (out.len() / GROUP).min(fit);
     if k.narrow {
-        let keep = Simd::<u32, 4>::splat(mask(w).truncate_to::<u32>());
-        let shifts = [0, 1].map(|p| Simd::<u32, 4>::from_array(core::array::from_fn(|l| shift[4 * p + l].truncate_to::<u32>())));
+        let keep = Simd::<u32, 4>::splat(mask(w) as u32);
+        let shifts = [0, 1].map(|p| Simd::<u32, 4>::from_array(core::array::from_fn(|l| shift[4 * p + l] as u32)));
         let shuffles = [Simd::from_array(k.shuffle[0]), Simd::from_array(k.shuffle[1])];
         for (g, chunk) in out.chunks_exact_mut(GROUP).take(groups).enumerate() {
             let base = g * wide;

@@ -140,7 +140,7 @@ impl Place<'_, '_> {
 
 /// A macro crate's subject: its name and version.
 pub(crate) fn subject_of(name: &str, version: &str) -> ContentId {
-    let mut text = std::vec::Vec::new_in(Global);
+    let mut text = std::vec::Vec::new();
     text.extend_from_slice(name.as_bytes());
     text.push(b' ');
     text.extend_from_slice(version.as_bytes());
@@ -192,7 +192,7 @@ pub(crate) fn compute_elided_proc_macros(
     mut check_unit_sources: impl FnMut(usize, &Unit<'_>, &mut dyn FnMut(&str, Edition) -> bool) -> bool,
     scratch: Alloc<'_>,
 ) -> std::vec::Vec<ContentId, Global> {
-    let mut elided = std::vec::Vec::new_in(Global);
+    let mut elided = std::vec::Vec::new();
     if reflect_patches == ComptimePatch::Off {
         return elided;
     }
@@ -373,7 +373,7 @@ pub(crate) fn plan_elision(
 pub(crate) fn parts(graph_source: ContentId, graph_record: &[u8], scratch: Alloc<'_>) -> Result<std::vec::Vec<(Name, ContentId), Global>, blaze_unit_graph::record::RecordRefused> {
     let decoded = blaze_unit_graph::record::decode(graph_record, scratch)?;
     let made = parts_of_subjects(graph_source, macro_subjects(&decoded.graph), scratch);
-    let mut parts = std::vec::Vec::with_capacity_in(made.len(), Global);
+    let mut parts = std::vec::Vec::with_capacity(made.len());
     parts.extend_from_slice(&made);
     Ok(parts)
 }
@@ -544,7 +544,7 @@ pub(crate) fn list(
     let locked = LockedPackages::of(lock.lock);
     let folders = git_folders(modules).map_err(MacrosError::Procs)?;
     let compiler_id = crate::producers::proc_macro_compiler_id(scripts_producer);
-    let mut crates = std::vec::Vec::new_in(Global);
+    let mut crates = std::vec::Vec::new();
     for (idx, unit) in decoded.graph.units.iter().enumerate() {
         if !matches!(unit.kind, UnitKind::ProcMacro) {
             continue;
@@ -722,7 +722,7 @@ pub(crate) fn run<'b>(
         Some(listed) => listed,
         None => {
             let Some(graph) = task.inputs.iter().find(|input: &&Input| input.name == Name::unit_graph()) else {
-                let mut wants = std::vec::Vec::with_capacity_in(1, held);
+                let mut wants = std::vec::Vec::with_capacity(1);
                 wants.push(Want { name: Name::unit_graph(), home: Name::unit_graph() });
                 return Ok(Did::Need(wants));
             };
@@ -952,7 +952,7 @@ mod tracked_key_tests {
         // (c) Regression for indexable-inc/blaze#3379: cold-store concurrency-gate or singleflight
         // timeouts are transient scheduling/load failures (not properties of crate inputs) and MUST
         // return `Did::Hole` so they are never persisted as cached refusal records.
-        let timed_out_err = SelfCompileError::TimedOut(blaze_own::String::from_str_in(
+        let timed_out_err = SelfCompileError::TimedOut(String::from_str_in(
             "timed out after 1800s waiting for native compile concurrency gate",
             blaze_own::testing::heap().shared(),
         ));
@@ -987,21 +987,20 @@ mod tracked_key_tests {
 mod elision_tests {
     use super::{ComptimePatch, Edition, Lock, LockId, compute_elided_proc_macros, has_source_indirection};
     use blaze_own::Alloc;
-    use blaze_own::String;
     use blaze_unit_graph::{HostFeatureSide, Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
 
     fn unit<'a>(at: u32, name: &str, kind: UnitKind<'a>, alloc: Alloc<'a>) -> Unit<'a> {
         let for_host = matches!(kind, UnitKind::ProcMacro);
         Unit {
             package: LockId(at),
-            name: String::from_str_in(name, alloc),
-            version: String::from_str_in("1.0.219", alloc),
+            name: String::from(name),
+            version: String::from("1.0.219"),
             kind,
             for_host,
             feature_side: if for_host { HostFeatureSide::Host } else { HostFeatureSide::Target },
             edition: edition::PackageEdition { syntax: edition::Edition::Edition2024 },
-            crate_name: String::from_str_in(name, alloc),
-            root: String::from_str_in("src/lib.rs", alloc),
+            crate_name: String::from(name),
+            root: String::from("src/lib.rs"),
             features: blaze_unit_graph::scratch(alloc),
             cfg: blaze_unit_graph::scratch(alloc),
             deps: blaze_unit_graph::scratch(alloc),
@@ -1033,10 +1032,10 @@ version = "1.0.219"
         let mut graph = UnitGraph { units: blaze_unit_graph::scratch(alloc), resolver: Resolver::V2, meta: blaze_unit_graph::scratch(alloc), left_out: blaze_unit_graph::scratch(alloc) };
         graph.units.push(unit(0, "serde_derive", UnitKind::ProcMacro, alloc));
         let mut bridge = unit(2, "bridge", UnitKind::Lib, alloc);
-        bridge.deps.push(UnitDep { name: String::from_str_in("serde_derive", alloc), unit: UnitId(0) });
+        bridge.deps.push(UnitDep { name: String::from("serde_derive"), unit: UnitId(0) });
         graph.units.push(bridge);
         let mut consumer = unit(3, "consumer", UnitKind::Lib, alloc);
-        consumer.deps.push(UnitDep { name: String::from_str_in("bridge", alloc), unit: UnitId(1) });
+        consumer.deps.push(UnitDep { name: String::from("bridge"), unit: UnitId(1) });
         graph.units.push(consumer);
 
         let covered = "#[derive(bridge::Serialize)] struct S(u8);";

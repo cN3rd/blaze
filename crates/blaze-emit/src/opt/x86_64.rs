@@ -1705,7 +1705,7 @@ fn check_x64_subset(view: &View<'_>, has_fma: bool, has_avx2: bool, has_avx512: 
     Ok((func_abi, entry_carry))
 }
 
-type CRoutineTargets<'a> = BTreeMap<Symbol, u32, Alloc<'a>>;
+type CRoutineTargets<'a> = BTreeMap<Symbol, u32>;
 
 /// A direct call, symbol address or inline assembly may already have emitted
 /// the same strong C symbol. Index only that producer's newly appended rows.
@@ -4374,7 +4374,7 @@ fn emit_x64_body<'a>(
     };
     let mut ctx = X64EmitCtx {
         asm_effects: asm::AsmEffects::default(),
-        c_routines: BTreeMap::new_in(alloc),
+        c_routines: BTreeMap::new(),
         view,
         va_start,
         names,

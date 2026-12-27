@@ -57,7 +57,7 @@ fn alloc() -> Alloc<'static> {
 type SVec<T> = blaze_flow::ScratchVec<T, TestHeap>;
 
 /// A set of constraints or reached origins, ordered so a failure prints them sorted.
-type BTreeSet<T> = alloc::collections::BTreeSet<T, Alloc<'static>>;
+type BTreeSet<T> = alloc::collections::BTreeSet<T>;
 
 const P0: &[Region] = &[Region::Param(0)];
 const P1: &[Region] = &[Region::Param(1)];
@@ -318,7 +318,7 @@ fn set(rec: &Rec) -> BTreeSet<(u32, u32)> {
 }
 
 fn pairs(p: &[(u32, u32)]) -> BTreeSet<(u32, u32)> {
-    let mut set = BTreeSet::new_in(alloc());
+    let mut set = BTreeSet::new();
     set.extend(p.iter().copied());
     set
 }
@@ -326,7 +326,7 @@ fn pairs(p: &[(u32, u32)]) -> BTreeSet<(u32, u32)> {
 const STATIC_NODE: u32 = u32::MAX;
 
 fn reach(rec: &Rec, from: u32) -> BTreeSet<u32> {
-    let mut seen = BTreeSet::new_in(alloc());
+    let mut seen = BTreeSet::new();
     let mut todo = SVec::from_iter_in([from], TestHeap);
     while let Some(o) = todo.pop() {
         for &(a, b) in &rec.subsets {

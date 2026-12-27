@@ -521,17 +521,17 @@ mod tests {
     /// value (a pointer word to allocation 1, its length, the u32), allocation 1 the bytes "hi";
     /// `inner_mutable` marks allocation 1 mutable, `target` is the pointer's target.
     fn value(inner_mutable: bool, target: DataTarget) -> DataRecord<Global> {
-        let mut own = std::vec::Vec::new_in(Global);
+        let mut own = std::vec::Vec::new();
         own.extend_from_slice(&0u64.to_le_bytes());
         own.extend_from_slice(&2u64.to_le_bytes());
         own.extend_from_slice(&7u64.to_le_bytes());
-        let mut relocs = std::vec::Vec::new_in(Global);
+        let mut relocs = std::vec::Vec::new();
         relocs.push(DataReloc { offset: 0, target });
-        let mut hi = std::vec::Vec::new_in(Global);
+        let mut hi = std::vec::Vec::new();
         hi.extend_from_slice(b"hi");
-        let mut allocs = std::vec::Vec::new_in(Global);
+        let mut allocs = std::vec::Vec::new();
         allocs.push(DataAlloc { bytes: own, align: 3, mutable: false, relocs });
-        allocs.push(DataAlloc { bytes: hi, align: 0, mutable: inner_mutable, relocs: std::vec::Vec::new_in(Global) });
+        allocs.push(DataAlloc { bytes: hi, align: 0, mutable: inner_mutable, relocs: std::vec::Vec::new() });
         DataRecord { allocs }
     }
 

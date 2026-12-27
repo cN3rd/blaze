@@ -174,7 +174,7 @@ pub(crate) fn check_union_try_sites<'a>(
 /// Index by original tag. XOR cancels each removed tag, leaving the sole
 /// survivor's original tag when the count reaches one.
 pub(crate) struct UnionRemaining<'a> {
-    alive: alloc::vec::Vec<bool, Alloc<'a>>,
+    alive: alloc::vec::Vec<bool>,
     count: usize,
     tag_xor: u32,
 }
@@ -182,7 +182,7 @@ pub(crate) struct UnionRemaining<'a> {
 impl<'a> UnionRemaining<'a> {
     pub(super) fn new(n: u32, alloc: Alloc<'a>) -> Result<Self, blaze_own::AllocFailure> {
         let count = crate::u32_to_usize(n);
-        let mut alive = alloc::vec::Vec::try_with_capacity_in(count.min(super::MAX_INITIAL_CAPACITY), alloc)?;
+        let mut alive = alloc::vec::Vec::try_with_capacity(count.min(super::MAX_INITIAL_CAPACITY))?;
         let mut tag_xor = 0;
         for tag in 0..n {
             alive.push(true);
@@ -474,10 +474,7 @@ use super::{
             (ExprId(4), u32_ty, app_err_ty),
         ];
 
-        let decisions = alloc::vec::Vec::from_iter_in(
-            check_union_try_sites(&mut cx, sites, &app_err, alloc).map(crate::tests::success),
-            alloc,
-        );
+        let decisions = alloc::vec::Vec::from_iter(check_union_try_sites(&mut cx, sites, &app_err, alloc).map(crate::tests::success));
         assert_eq!(decisions.len(), 5);
 
         // 1. IoErr -> InjectMember { target_tag: 0 } + AdjustKind::UnionInject { variant: 0 }

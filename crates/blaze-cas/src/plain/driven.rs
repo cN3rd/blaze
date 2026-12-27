@@ -1935,9 +1935,9 @@ mod sota10_commit_floor_tests {
     const TAG: Tag = Tag(1);
 
     fn make_cfg<'a>(n: u64, boot: u64, durable: bool, liveness: Liveness, cap_bytes: u64, root: &'a Frame) -> PlainConfig<&'a Frame> {
-        let mut writes = Vec::new_in(root);
+        let mut writes = Vec::new();
         writes.push(Namespace::LOCAL);
-        let mut reads = Vec::new_in(root);
+        let mut reads = Vec::new();
         reads.push(Namespace::LOCAL);
         PlainConfig {
             dir: must_some(FileName::new("plain"), "dir"),
@@ -2086,7 +2086,7 @@ mod sota10_commit_floor_tests {
         let mut cfg = make_cfg(1, 1, true, Liveness::Everything, u64::MAX, &root);
         cfg.reads.push(Namespace::PUBLIC);
         let mut store = must_ok(Driven::with(Sim::new(19, Faults::default()), Path::new("/sim"), cfg, &root), "open");
-        let mut bytes = Vec::new_in(Global);
+        let mut bytes = Vec::new();
         let records = [(RecordRef { key: test_key(23).0, tag: TAG }, b"payload".as_slice())];
         must_ok(format::seal_segment(Namespace::PUBLIC, &records, &mut bytes), "seal fixture");
         bytes[HEADER] ^= 1;
@@ -2107,7 +2107,7 @@ mod sota10_commit_floor_tests {
         let key = test_key(23);
         let mut payload = [0u8; 4096];
         fill_payload(23, &mut payload);
-        let mut bytes = Vec::new_in(Global);
+        let mut bytes = Vec::new();
         let records = [(RecordRef { key: key.0, tag: TAG }, payload.as_slice())];
         let desc = must_ok(format::seal_segment(Namespace::PUBLIC, &records, &mut bytes), "seal fixture");
         let id = format::segment_id(&desc.digest);
@@ -2202,7 +2202,7 @@ mod sota10_commit_floor_tests {
                 (RecordRef { key: k0.0, tag: TAG }, &buf0[..]),
                 (RecordRef { key: k1.0, tag: TAG }, &buf1[..]),
             ];
-            let mut expected = Vec::new_in(&root);
+            let mut expected = Vec::new();
             let described = must_ok(format::seal_segment(Namespace::LOCAL, &refs, &mut expected), "seal_segment");
             assert_eq!(described.count, 2);
             loop {
@@ -2553,9 +2553,9 @@ mod par_commit_and_open_dst_tests {
     const TAG: Tag = Tag(1);
 
     fn par_cfg<'a>(n: u64, boot: u64, liveness: Liveness, root: &'a Frame) -> PlainConfig<&'a Frame> {
-        let mut writes = Vec::new_in(root);
+        let mut writes = Vec::new();
         writes.push(Namespace::LOCAL);
-        let mut reads = Vec::new_in(root);
+        let mut reads = Vec::new();
         reads.push(Namespace::LOCAL);
         PlainConfig {
             dir: must_some(FileName::new("plain"), "dir"),

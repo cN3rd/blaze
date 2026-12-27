@@ -116,7 +116,7 @@ pub(crate) fn resolve_positions(
     code: &Code<Global>,
     position: &dyn Fn(u128, u32) -> Result<(u32, u32), crate::seam::PositionGap>,
 ) -> Result<Vec<u32, Global>, PositionError> {
-    let mut out = Vec::with_capacity_in(code.positions.len(), Global);
+    let mut out = Vec::with_capacity(code.positions.len());
     for p in code.positions.iter() {
         let (line, col) = position(p.item, p.site).map_err(|gap| PositionError::Unplaced { item: p.item, site: p.site, gap })?;
         out.push(match p.field {

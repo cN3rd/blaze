@@ -104,7 +104,7 @@ fn a_two_word_value_stores_whole_and_loads_by_parts() {
     b.ret(&[low, high, through, len]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let outcome = must_ok_msg(run_in(f.view(), &[], FUEL, TestHeap), "the evaluator runs it");
-    let want = [Val::Int(1), Val::Int(2), Val::Int(7), Val::Int(3)].to_vec_in(TestHeap);
+    let want = [Val::Int(1), Val::Int(2), Val::Int(7), Val::Int(3)].to_vec();
     assert_eq!(outcome, Outcome::<TestHeap>::Returned(want));
 }
 

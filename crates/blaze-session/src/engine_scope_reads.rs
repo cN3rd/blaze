@@ -38,7 +38,7 @@ use std::alloc::Global;
 /// for one that failed), sorted by cell: what a head's read of a sibling head of its crate is
 /// recorded at (engine_heads.rs). Bounded by the job's heads, each a row of its crate's outline.
 pub(crate) fn job_cells<'d>(tasks: impl Iterator<Item = (Name, Option<&'d [(Cell, ContentId)]>)>) -> std::vec::Vec<(CellId, ContentId), Global> {
-    let mut cells: std::vec::Vec<(CellId, ContentId), Global> = std::vec::Vec::new_in(Global);
+    let mut cells: std::vec::Vec<(CellId, ContentId), Global> = std::vec::Vec::new();
     for (of, defines) in tasks {
         for (cell, digest) in defines.unwrap_or(&[]).iter() {
             cells.push((CellId { of, cell: *cell }, *digest));

@@ -239,8 +239,8 @@ impl Host {
             flying: Vec::new(),
             // alloc: none until a datagram is received.
             receiving: Vec::new(),
-            holes: Vec::new_in(std::alloc::Global),
-            names: Vec::new_in(std::alloc::Global),
+            holes: Vec::new(),
+            names: Vec::new(),
             // alloc: none until the test scripts the input.
             input: Vec::new(),
             input_at: 0,
@@ -313,7 +313,7 @@ impl Sim {
     /// makes it a name that has no address.
     pub(crate) fn name(&mut self, name: &str, addresses: &[IpAddr]) {
         self.host.names.retain(|(it, _)| it != name);
-        let mut kept = Vec::with_capacity_in(addresses.len().min(4096), std::alloc::Global);
+        let mut kept = Vec::with_capacity(addresses.len().min(4096));
         kept.extend_from_slice(addresses);
         self.host.names.push((name.to_owned(), kept));
     }
@@ -482,14 +482,14 @@ impl Sim {
             return Done::Unresolved(dgram::Unresolved { name, port, why });
         }
         if let Ok(ip) = name.parse::<IpAddr>() {
-            let mut one = Vec::with_capacity_in(1, std::alloc::Global);
+            let mut one = Vec::with_capacity(1);
             one.push(SocketAddr::new(ip, port));
             return Done::Resolved(one);
         }
         let found = self.host.names.iter().find(|(it, _)| *it == name).map(|(_, ips)| ips);
         match found {
             Some(ips) if !ips.is_empty() => {
-                let mut addresses = Vec::with_capacity_in(ips.len().min(4096), std::alloc::Global);
+                let mut addresses = Vec::with_capacity(ips.len().min(4096));
                 addresses.extend(ips.iter().map(|&ip| SocketAddr::new(ip, port)));
                 Done::Resolved(addresses)
             }
@@ -623,7 +623,7 @@ impl Sim {
             for _ in 0..copies {
                 let delay = super::latency(&mut self.rng, net.max_delay);
                 let at = self.now.saturating_add(delay);
-                let mut copy = Vec::with_capacity_in(bytes.len().min(4096), std::alloc::Global);
+                let mut copy = Vec::with_capacity(bytes.len().min(4096));
                 copy.extend_from_slice(bytes);
                 self.host.flying.push(Flying { at, from_sock, from, to, ecn: head.ecn, multicast_loop, bytes: copy });
             }

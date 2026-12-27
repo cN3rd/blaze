@@ -750,7 +750,7 @@ fn image_file(state: &[u8]) -> Vec<u8> {
 /// The model linker's patch from image `old` to image `new`: each 64-byte block that differs,
 /// over a clone of the old image, or over an empty file when there is none.
 fn patch_between(old: &[u8], new: &[u8]) -> Patch<Global> {
-    let (mut writes, mut bytes) = (Vec::new_in(Global), Vec::new_in(Global));
+    let (mut writes, mut bytes) = (Vec::new(), Vec::new());
     for at in (0..new.len()).step_by(64) {
         let end = (at + 64).min(new.len());
         if old.get(at..end) != Some(&new[at..end]) {
@@ -2941,7 +2941,7 @@ fn a_statement_round_trips() {
         assert_eq!(Statement::decode(&bytes), Ok(statement));
         let cut = usize::from(tape.int_in(0..=u16::try_from(Statement::LEN).expect("statement size fits u16") - 1, "cut"));
         assert_eq!(Statement::decode(&bytes[..cut]), Err(WireError::Length { len: cut, wanted: Statement::LEN }));
-        let mut extended = Vec::with_capacity_in(Statement::LEN + 1, TEST_ALLOC);
+        let mut extended = Vec::with_capacity(Statement::LEN + 1);
         extended.extend_from_slice(&bytes);
         extended.push(0);
         assert_eq!(Statement::decode(&extended), Err(WireError::Length { len: Statement::LEN + 1, wanted: Statement::LEN }));

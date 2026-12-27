@@ -5,7 +5,6 @@
 //! gave the short list instead of only that one was short.
 
 
-use blaze_own::Int as _;
 use super::{Inst, Scratch, import};
 use crate::error::{Malformed, SolveError};
 use crate::facts::Portable;
@@ -24,7 +23,7 @@ use crate::tys::Tys;
 #[test]
 fn param_refusal_names_its_caller() {
     let mut tys = TestTys::new();
-    let mut s = Scratch::new_in(blaze_own::testing::heap().alloc());
+    let mut s = Scratch::new();
     let nodes = [TyKind::Param(0)];
     let p = Portable { nodes: &nodes, lists: &[] };
 
@@ -55,7 +54,7 @@ fn substitution_respects_nested_binders() -> Result<(), SolveError> {
     use crate::term::{Def, FnPtrHeader, List};
 
     let mut tys = TestTys::new();
-    let mut scratch = Scratch::new_in(blaze_own::testing::heap().alloc());
+    let mut scratch = Scratch::new();
     let nodes = [
         TyKind::Bound(0, 0),
         TyKind::Bound(1, 0),
@@ -104,7 +103,7 @@ fn import_list_shares_memo_and_spills_past_eight() -> Result<(), SolveError> {
     use crate::term::List;
 
     let mut tys = TestTys::new();
-    let mut scratch = Scratch::new_in(blaze_own::testing::heap().alloc());
+    let mut scratch = Scratch::new();
     let nodes = [
         TyKind::Param(0),                                   // 0: T
         TyKind::Slice(Ty(0)),                               // 1: [T]
@@ -122,7 +121,7 @@ fn import_list_shares_memo_and_spills_past_eight() -> Result<(), SolveError> {
         &mut tys,
         &mut scratch,
         p,
-        List { start: 0, len: lists.len().truncate_to::<u32>() },
+        List { start: 0, len: (lists.len() as u32) },
         Inst { args: &[t1], bound: &[] },
         at,
     )?;
@@ -145,7 +144,7 @@ fn import_list_shares_memo_and_spills_past_eight() -> Result<(), SolveError> {
         &mut tys,
         &mut scratch,
         p,
-        List { start: 0, len: lists.len().truncate_to::<u32>() },
+        List { start: 0, len: (lists.len() as u32) },
         Inst { args: &[t2], bound: &[] },
         at,
     )?;

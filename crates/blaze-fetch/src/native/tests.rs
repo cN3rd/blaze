@@ -3,7 +3,6 @@
 
 use blaze_manifest::native::{Archive, TreePin};
 use blaze_own::Alloc;
-use blaze_own::String;
 use alloc::vec::Vec;
 
 use super::{Format, Limits, NativeError, record_in, url_in, verify};
@@ -19,7 +18,7 @@ fn alloc() -> Alloc<'static> {
 /// A tar of `entries` (path, bytes; a `None` body is a folder), gzipped.
 fn tar_gz(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> alloc::vec::Vec<u8> {
     let tar = tar_of(entries, link);
-    let mut gz = Vec::new_in(alloc());
+    let mut gz = Vec::new();
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz.as_slice().to_vec()
 }
@@ -66,17 +65,17 @@ fn pin_of(bytes: &[u8], tree: TreePin) -> Archive<'static> {
 
 fn named_pin(name: &str, bytes: &[u8], tree: TreePin) -> Archive<'static> {
     Archive {
-        name: String::from_str_in(name, alloc()),
+        name: String::from(name),
         size: u64::try_from(bytes.len()).expect("fixture size"),
         sha256: <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes)),
-        top: Some(String::from_str_in(TOP, alloc())),
+        top: Some(String::from(TOP)),
         tree,
     }
 }
 
 fn record(bytes: &[u8], pin: &Archive<'_>) -> Result<alloc::vec::Vec<u8>, NativeError> {
     let verified = verify(bytes, pin, &Limits::REAL)?;
-    let (out, _made) = record_in(verified, pin, &Limits::REAL, Vec::new_in(alloc()), alloc())?;
+    let (out, _made) = record_in(verified, pin, &Limits::REAL, Vec::new(), alloc())?;
     Ok(out.as_slice().to_vec())
 }
 

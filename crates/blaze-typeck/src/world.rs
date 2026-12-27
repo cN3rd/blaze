@@ -1830,9 +1830,9 @@ impl<'a> ReadList<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Needs<'a> {
     /// Every question the run asked, answered or not, sorted, without duplicates: the hints.
-    pub questions: Vec<Question, Alloc<'a>>,
+    pub questions: Vec<Question>,
     /// The holes: each question the world had no answer to, sorted, without duplicates.
-    pub missing: Vec<Question, Alloc<'a>>,
+    pub missing: Vec<Question>,
     /// The first hole the run met: the one need that is not speculative (`Hole`).
     pub first: Option<Question>,
 }
@@ -1840,7 +1840,7 @@ pub struct Needs<'a> {
 impl<'a> Needs<'a> {
     /// No needs.
     pub fn new_in(alloc: Alloc<'a>) -> Needs<'a> {
-        Needs { questions: Vec::new_in(alloc), missing: Vec::new_in(alloc), first: None }
+        Needs { questions: Vec::new(), missing: Vec::new(), first: None }
     }
 }
 
@@ -2057,12 +2057,12 @@ pub struct Reads<'w, 'a, W: World> {
     /// Only the outer structural solve opens and takes this slot. Nested
     /// solves and replays append through record_with. A disqualifying read
     /// drops the whole witness, so the root cannot publish a partial proof.
-    pub(crate) structural_reads: Option<alloc::boxed::Box<crate::obligation_cache::Witness, Alloc<'a>>>,
+    pub(crate) structural_reads: Option<alloc::boxed::Box<crate::obligation_cache::Witness>>,
     pub(crate) structural_hit: Option<crate::obligation_cache::LocalProof<'a>>,
     pub(crate) deferred_const: Option<&'w dyn Fn(u32, PTy) -> Option<ItemKey>>,
-    entries: Vec<(Question, u64), Alloc<'a>>,
+    entries: Vec<(Question, u64)>,
     /// The holes this run met, in the order met (`Hole`).
-    holes: Vec<Hole, Alloc<'a>>,
+    holes: Vec<Hole>,
     #[cfg(test)]
     pub(crate) hole_plant: HolePlant,
     /// The ask log, when the run measures re-entry (asks.rs); `None` otherwise.
@@ -2096,7 +2096,7 @@ pub(crate) struct Hashes<'a> {
     alloc: Alloc<'a>,
     seen: HashMap<crate::portable::MemoIdentity, u32, foldhash::fast::FixedState, Alloc<'a>>,
     memo: HashMap<(u32, u32), u64, foldhash::fast::FixedState, Alloc<'a>>,
-    roots: Vec<Root, Alloc<'a>>,
+    roots: Vec<Root>,
     work: alloc::vec::Vec<(u32, bool)>,
     kids: alloc::vec::Vec<u32>,
 }
@@ -2107,7 +2107,7 @@ impl<'a> Hashes<'a> {
             alloc,
             seen: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            roots: Vec::new_in(alloc),
+            roots: Vec::new(),
             work: Vec::new(),
             kids: Vec::new(),
         }
@@ -2169,7 +2169,7 @@ impl<'a> Hashes<'a> {
         let mut h = StableHasher::new(T::DOMAIN);
         v.hash_shape(&mut h);
         self.roots.clear();
-        let mut roots = core::mem::replace(&mut self.roots, Vec::new_in(self.alloc));
+        let mut roots = core::mem::replace(&mut self.roots, Vec::new());
         let t = v.parts(&mut roots);
         if let Some(t) = t {
             let id = t.memo_identity();
@@ -2219,7 +2219,7 @@ pub(crate) enum Root {
 pub(crate) trait Tabled: ContentHash {
     const DOMAIN: &'static str = "answer shape";
     /// Pushes the record's handles into its table and returns the table (`None`: no record).
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>>;
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>>;
     /// Hashes what is hashed besides the reached terms: the record without its table and
     /// without its handles' numbers (a handle's place in the table is not content; the term
     /// it reaches is hashed after, in `parts`' order), with every count that fixes how many
@@ -2229,7 +2229,7 @@ pub(crate) trait Tabled: ContentHash {
 
 impl<T: Tabled> Tabled for Option<T> {
     const DOMAIN: &'static str = T::DOMAIN;
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         self.as_ref().and_then(|v| v.parts(roots))
     }
     fn hash_shape(&self, h: &mut StableHasher) {
@@ -2303,7 +2303,7 @@ fn clauses_shape(cs: &[PClause], h: &mut StableHasher) {
     }
 }
 
-fn clause_roots(cs: &[PClause], roots: &mut Vec<Root, Alloc<'_>>) {
+fn clause_roots(cs: &[PClause], roots: &mut Vec<Root>) {
     for c in cs {
         match *c {
             PClause::Trait { args, .. } | PClause::Const { args, .. } => roots.push(Root::List(args)),
@@ -2323,7 +2323,7 @@ fn clause_roots(cs: &[PClause], roots: &mut Vec<Root, Alloc<'_>>) {
 }
 
 impl Tabled for TraitDef<'_> {
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         clause_roots(self.supertraits, roots);
         roots.extend(self.assoc_types.iter().filter_map(|a| a.default).map(Root::Ty));
         if let TraitDefaults::Known(ds) = self.defaults {
@@ -2375,7 +2375,7 @@ fn hash_list_len(h: &mut StableHasher, len: usize) {
 }
 
 impl Tabled for ConstParams<'_> {
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         roots.extend(self.params.iter().map(|&(_, p)| Root::Ty(p)));
         Some(self.types)
     }
@@ -2388,7 +2388,7 @@ impl Tabled for ConstParams<'_> {
 }
 
 impl Tabled for FnSig<'_> {
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         roots.extend(self.inputs.iter().map(|&p| Root::Ty(p)));
         roots.push(Root::Ty(self.output));
         Some(self.types)
@@ -2522,7 +2522,7 @@ fn region_hash_tracks_slot_and_binder_identity() {
 }
 
 impl Tabled for Predicates<'_> {
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         clause_roots(self.clauses, roots);
         Some(self.types)
     }
@@ -2533,7 +2533,7 @@ impl Tabled for Predicates<'_> {
 }
 
 impl Tabled for Adt<'_> {
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         roots.extend(self.fields.iter().map(|f| Root::Ty(f.ty)));
         Some(self.types)
     }
@@ -2549,7 +2549,7 @@ impl Tabled for Adt<'_> {
 }
 
 impl Tabled for ImplHeader<'_> {
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         roots.push(Root::Ty(self.self_ty));
         roots.push(Root::List(self.trait_args.list()));
         roots.extend(self.assoc_types.iter().map(|&(_, p)| Root::Ty(p)));
@@ -2572,7 +2572,7 @@ impl Tabled for ImplHeader<'_> {
 }
 
 impl Tabled for ClosureFacts<'_> {
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         roots.push(Root::Ty(self.sig));
         Some(self.types)
     }
@@ -2592,7 +2592,7 @@ impl ContentHash for ClosureFacts<'_> {
 impl Tabled for (ClosureFacts<'_>, Option<PTy>) {
     const DOMAIN: &'static str = "blaze.closure-facts.v2.captures";
 
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         roots.push(Root::Ty(self.0.sig));
         roots.extend(self.1.map(Root::Ty));
         Some(self.0.types)
@@ -2615,7 +2615,7 @@ impl ContentHash for (ClosureFacts<'_>, Option<PTy>) {
 impl Tabled for CoroutineFacts<'_> {
     const DOMAIN: &'static str = "blaze.coroutine-facts.v2.exact";
 
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         roots.push(Root::Ty(self.output));
         roots.push(Root::Ty(self.interior));
         Some(self.types)
@@ -2667,7 +2667,7 @@ fn a_coroutine_read_requires_an_exact_witness_in_its_key() -> Result<(), CheckEr
 }
 
 impl Tabled for AliasDef<'_> {
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         roots.push(Root::Ty(self.ty));
         roots.extend(self.defaults.iter().filter_map(|d| *d).map(Root::Ty));
         Some(self.types)
@@ -2700,7 +2700,7 @@ impl ContentHash for AliasDef<'_> {
 }
 
 impl Tabled for Hidden<'_> {
-    fn parts(&self, roots: &mut Vec<Root, Alloc<'_>>) -> Option<PTys<'_>> {
+    fn parts(&self, roots: &mut Vec<Root>) -> Option<PTys<'_>> {
         roots.push(Root::Ty(self.ty));
         Some(self.types)
     }
@@ -2755,8 +2755,8 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             structural_reads: None,
             structural_hit: None,
             deferred_const: None,
-            entries: Vec::new_in(alloc),
-            holes: Vec::new_in(alloc),
+            entries: Vec::new(),
+            holes: Vec::new(),
             #[cfg(test)]
             hole_plant: HolePlant::None,
             log,
@@ -3538,14 +3538,14 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
         }
         let capacity = self.entries.len().min(1024);
         let mut rows = Soa::with_capacity_in(capacity, alloc);
-        let mut needs = Vec::with_capacity_in(capacity, alloc);
+        let mut needs = Vec::with_capacity(capacity);
         for &(q, h) in self.entries.iter() {
             rows.push((q, h));
             if needs.last() != Some(&q) {
                 needs.push(q);
             }
         }
-        (ReadList { rows }, Needs { questions: needs, missing: Vec::new_in(alloc), first: None })
+        (ReadList { rows }, Needs { questions: needs, missing: Vec::new(), first: None })
     }
 
     /// The needs of a run that met a hole: every hole, sorted and without duplicates (rule
@@ -3554,12 +3554,12 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
     /// the solver, not by this seam): a hole like the others, the last one met.
     pub(crate) fn finish_need(self, stopped: Option<Question>, alloc: Alloc<'a>) -> Needs<'a> {
         let first = self.holes.first().map(|h| h.question).or(stopped);
-        let mut missing = Vec::with_capacity_in(self.holes.len().min(1024) + 1, alloc);
+        let mut missing = Vec::with_capacity(self.holes.len().min(1024) + 1);
         missing.extend(self.holes.iter().map(|h| h.question));
         missing.extend(stopped);
         missing.sort_unstable();
         missing.dedup();
-        let mut questions = Vec::with_capacity_in(self.entries.len().saturating_add(missing.len()).min(1024), alloc);
+        let mut questions = Vec::with_capacity(self.entries.len().saturating_add(missing.len()).min(1024));
         questions.extend(self.entries.iter().map(|&(q, _)| q));
         questions.extend_from_slice(&missing);
         questions.sort_unstable();

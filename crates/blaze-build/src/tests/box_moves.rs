@@ -146,7 +146,7 @@ fn run(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32, Glo
     let bp = fixture_ok(ground.intern(PNode::Adt(BOX, lp)), "intern");
     // Callees before their callers: G's glue, P's (calls G's), the boxes' (call theirs).
     let glues = [glue(w, &mut ground, gg), glue(w, &mut ground, pg), glue(w, &mut ground, bg), glue(w, &mut ground, bp)];
-    let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new_in(Global);
+    let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new();
     for (args, built) in glues.iter() {
         fns.push((DROP_IN_PLACE, Some(*args), built));
     }
@@ -164,7 +164,7 @@ fn run(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32, Glo
 
 /// `let <name> = <callee>(<lits>);`, its binding.
 fn let_mk(b: &mut BodyBuf, stmts: &mut Vec<Stmt, Global>, name: &str, callee: &str, lits: &[u128]) -> PatId {
-    let mut args: Vec<ExprId, Global> = Vec::new_in(Global);
+    let mut args: Vec<ExprId, Global> = Vec::new();
     for &v in lits {
         args.push(b.int(v, None));
     }
@@ -218,7 +218,7 @@ fn a_box_moved_out_whole_frees_without_dropping_the_contents() {
     let (w, _) = box_world(false);
     // (a)
     let moved_out = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let bx = let_mk(b, &mut stmts, "b", "mk", &[3]);
         let s = star(b, bx);
         stmts.push(let_(b, "x", s));
@@ -227,7 +227,7 @@ fn a_box_moved_out_whole_frees_without_dropping_the_contents() {
     assert_eq!(run(&w, moved_out).as_slice(), &[3, FREED], "(a) moved out whole");
     // (b)
     let not_moved = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let_mk(b, &mut stmts, "b", "mk", &[7]);
         b.block(&stmts, None)
     };
@@ -235,7 +235,7 @@ fn a_box_moved_out_whole_frees_without_dropping_the_contents() {
     // (c)
     for (sel, want) in [(1u128, [4, 9, FREED]), (0, [9, 4, FREED])] {
         let branch = |b: &mut BodyBuf| {
-            let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+            let mut stmts: Vec<Stmt, Global> = Vec::new();
             let bx = let_mk(b, &mut stmts, "b", "mk", &[4]);
             let g9 = g_lit(b, 9);
             stmts.push(let_(b, "k", g9));
@@ -248,7 +248,7 @@ fn a_box_moved_out_whole_frees_without_dropping_the_contents() {
     }
     // (d)
     let assigned_again = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let bx = let_mk(b, &mut stmts, "b", "mk", &[5]);
         let s = star(b, bx);
         stmts.push(let_(b, "x", s));
@@ -268,7 +268,7 @@ fn a_box_moved_out_whole_frees_without_dropping_the_contents() {
         let ie = b.local(i);
         let two = b.int(2, None);
         let cond = b.bin(BinOp::Lt, ie, two);
-        let mut turn: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut turn: Vec<Stmt, Global> = Vec::new();
         let ie = b.local(i);
         let call = b.call("mk", &[ie]);
         let bx = b.bind("b");
@@ -313,7 +313,7 @@ fn a_field_moved_out_of_a_box_drops_the_rest_then_frees() {
         b.field(paren, "a")
     };
     let moved = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let bx = let_mk(b, &mut stmts, "b", "mk_p", &[5, 6]);
         let a = field_a(b, bx);
         stmts.push(let_(b, "y", a));
@@ -322,7 +322,7 @@ fn a_field_moved_out_of_a_box_drops_the_rest_then_frees() {
     assert_eq!(run(&w, moved).as_slice(), &[5, 6, FREED], "(a) a field moved out");
     for (sel, want) in [(1u128, [5, 9, 6, FREED]), (0, [9, 5, 6, FREED])] {
         let branch = |b: &mut BodyBuf| {
-            let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+            let mut stmts: Vec<Stmt, Global> = Vec::new();
             let bx = let_mk(b, &mut stmts, "b", "mk_p", &[5, 6]);
             let g9 = g_lit(b, 9);
             stmts.push(let_(b, "k", g9));
@@ -334,7 +334,7 @@ fn a_field_moved_out_of_a_box_drops_the_rest_then_frees() {
         assert_eq!(run(&w, branch).as_slice(), &want, "(b) a field moved under a branch, sel={sel}");
     }
     let not_moved = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let_mk(b, &mut stmts, "b", "mk_p", &[5, 6]);
         b.block(&stmts, None)
     };
@@ -356,7 +356,7 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
     // (a) Temporary `Box<P>` via explicit deref: `{ let y = (*mk_p(5, 6)).a; let k = G{9}; }`
     // Statement 1 drops unmoved `c` (6) and frees the temp box (100); block end drops `k` (9), `y` (5).
     let temp_explicit = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let five = b.int(5, None);
         let six = b.int(6, None);
         let call = b.call("mk_p", &[five, six]);
@@ -372,7 +372,7 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
 
     // (b) Temporary `Box<P>` via autoderef: `{ let y = mk_p(5, 6).a; let k = G{9}; }`
     let temp_autoderef = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let five = b.int(5, None);
         let six = b.int(6, None);
         let call = b.call("mk_p", &[five, six]);
@@ -386,7 +386,7 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
 
     // (c) Moving ALL fields out of a local `Box<P>`: `{ let b = mk_p(5, 6); let x = (*b).a; let y = (*b).c; }`
     let all_fields = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let bx = let_mk(b, &mut stmts, "b", "mk_p", &[5, 6]);
         let s1 = star(b, bx);
         let p1 = b.e(Expr::Paren(s1));
@@ -451,7 +451,7 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
             glue(&nw, &mut ground, bp),
             glue(&nw, &mut ground, bbp),
         ];
-        let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new_in(Global);
+        let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new();
         for (args, built) in glues.iter() {
             fns.push((DROP_IN_PLACE, Some(*args), built));
         }
@@ -468,7 +468,7 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
 
     // Local `let bb = mk_bp(5, 6); let y = (**bb).a;` -> y(5), c(6), inner free(100), outer free(100).
     let local_nested = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let bb = let_mk(b, &mut stmts, "bb", "mk_bp", &[5, 6]);
         let s1 = star(b, bb);
         let s2 = b.e(Expr::Unary { op: blaze_typeck::UnOp::Deref, operand: s1 });
@@ -481,7 +481,7 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
 
     // Temporary `let y = (**mk_bp(5, 6)).a; let k = G{9};` -> c(6), inner free(100), outer free(100), k(9), y(5).
     let temp_nested = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let five = b.int(5, None);
         let six = b.int(6, None);
         let call = b.call("mk_bp", &[five, six]);
@@ -519,7 +519,7 @@ fn a_temporary_box_moved_out_frees_at_its_statement_end() {
         b.e(Expr::Unary { op: blaze_typeck::UnOp::Deref, operand: call })
     };
     let then_k = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let s = star_mk(b, 3);
         stmts.push(let_(b, "x", s));
         let g9 = g_lit(b, 9);
@@ -528,7 +528,7 @@ fn a_temporary_box_moved_out_frees_at_its_statement_end() {
     };
     assert_eq!(run(&w, then_k).as_slice(), &[FREED, 9, 3], "(a) a temporary box moved out");
     let two = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let s = star_mk(b, 3);
         stmts.push(let_(b, "x", s));
         let s = star_mk(b, 4);
@@ -559,7 +559,7 @@ fn a_call_that_unwinds_after_a_box_move_frees_the_box_alone() {
         w.panic = crate::Panic::Unwind;
         w.planted = planted;
         let mut b = BodyBuf::new();
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let bx = let_mk(&mut b, &mut stmts, "b", "mk", &[3]);
         let s = star(&mut b, bx);
         stmts.push(let_(&mut b, "x", s));

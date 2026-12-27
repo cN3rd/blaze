@@ -15,8 +15,6 @@
 //!   parameters; [`TierUpDown::Ready`] delivers a verified opt `CodeRecord` (plus optional
 //!   source-position values) for live atomic slot-word hot-swap into the hot code region.
 
-use core::alloc::Allocator;
-
 use alloc::vec::Vec;
 
 use super::cbor::{Reader, Writer};
@@ -170,7 +168,7 @@ fn tier_up_envelope(item: &[u8]) -> Result<(u64, Reader<'_>), WireError> {
 
 impl<'a> TierUpUp<'a> {
     /// Encodes one framed tier-up message onto the end of `out`.
-    pub fn encode<A: Allocator>(&self, id: u64, out: &mut Vec<u8, A>) -> Result<(), WireError> {
+    pub fn encode(&self, id: u64, out: &mut Vec<u8>) -> Result<(), WireError> {
         self.encode_into(id, out)
     }
 
@@ -268,7 +266,7 @@ impl<'a> TierUpUp<'a> {
 
 impl<'a> TierUpDown<'a> {
     /// Encodes one framed parent -> child tier-up message onto the end of `out`.
-    pub fn encode<A: Allocator>(&self, id: u64, out: &mut Vec<u8, A>) -> Result<(), WireError> {
+    pub fn encode(&self, id: u64, out: &mut Vec<u8>) -> Result<(), WireError> {
         self.encode_into(id, out)
     }
 

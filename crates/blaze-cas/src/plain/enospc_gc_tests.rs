@@ -145,7 +145,7 @@ fn open_proc<'f>(
     let n = *next_id;
     *next_id += 1;
     let mut store = Plain::planted(cfg(n, boot, durable, cap_bytes, root), root, plant);
-    let mut effects = Vec::new_in(Global);
+    let mut effects = Vec::new();
     if eager {
         store.open_whole(&mut effects);
     } else {
@@ -176,7 +176,7 @@ fn put_tracked(
 }
 
 fn commit_ok(sim: &mut Sim, store: &mut Plain<&Frame>, doing: &'static str) -> SimResult<()> {
-    let mut effects = Vec::new_in(Global);
+    let mut effects = Vec::new();
     let wall = sim.wall_ns();
     if let Err(why) = store.commit(&[], wall, &mut effects) {
         return Err(broke(IssueBroken::Store { doing, why }));
@@ -306,7 +306,7 @@ fn settle_cut(
     cut_after: Option<u32>,
     doing: &'static str,
 ) -> SimResult<bool> {
-    let mut done = Vec::new_in(Global);
+    let mut done = Vec::new();
     let mut seen = 0u32;
     for _ in 0..200_000u32 {
         if !effects.is_empty() {
@@ -457,7 +457,7 @@ fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Pl
                     drop(e2);
                 }
             }
-            let mut effects = Vec::new_in(Global);
+            let mut effects = Vec::new();
             let wall = sim.wall_ns();
             if let Err(why) = s.commit(&[], wall, &mut effects) {
                 drop(why);
@@ -473,7 +473,7 @@ fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Pl
             if s.broken().is_none() {
                 put_all_payloads(&mut s, &mut model);
                 s.release_lease();
-                let mut effects = Vec::new_in(Global);
+                let mut effects = Vec::new();
                 let wall = sim.wall_ns();
                 if let Err(why) = s.commit(&[], wall, &mut effects) {
                     drop(why);
@@ -512,7 +512,7 @@ fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Pl
                 }
             }
             s.release_lease();
-            let mut effects = Vec::new_in(Global);
+            let mut effects = Vec::new();
             let wall = sim.wall_ns();
             if let Err(why) = s.commit(&[], wall, &mut effects) {
                 drop(why);
@@ -688,7 +688,7 @@ fn run_concurrent_and_cross_version_gc_case(
         let mut gc = open_proc(&mut sim, &mut next_id, boot, false, gc_cap, true, gc_plant, root)?;
         let slices = if gc_past_grace { 6u32 } else { 2u32 };
         for slice_i in 0..slices {
-            let mut effects = Vec::new_in(Global);
+            let mut effects = Vec::new();
             gc.set_external_reader_since(None, sim.wall_ns());
             if !gc.compact(&mut effects) {
                 break;
@@ -746,7 +746,7 @@ fn run_concurrent_and_cross_version_gc_case(
     if !writer_eager {
         let rounds = Plain::<&Frame>::COMMIT_ROOT_MAP_ROUNDS;
         for round in 0..=rounds {
-            let mut effects = Vec::new_in(Global);
+            let mut effects = Vec::new();
             let w = sim.wall_ns();
             let mapping = if round == rounds {
                 Ok(CommitRootMap::NeedAll)
@@ -793,7 +793,7 @@ fn run_concurrent_and_cross_version_gc_case(
     {
         let mut gc2 = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, gc_plant, root)?;
         for _ in 0..4u32 {
-            let mut effects = Vec::new_in(Global);
+            let mut effects = Vec::new();
             gc2.set_external_reader_since(None, sim.wall_ns());
             if !gc2.compact(&mut effects) {
                 break;
@@ -1269,7 +1269,7 @@ fn run_concurrent_tier_merge_pointer_commit_case(tape: &Tape, plant: Plant, root
         compactor.release_lease();
         commit_ok(&mut sim, &mut compactor, "sibling updates engine.code.ptr")?;
         for _ in 0..4u32 {
-            let mut effects = Vec::new_in(Global);
+            let mut effects = Vec::new();
             if !compactor.compact(&mut effects) {
                 break;
             }
@@ -1292,7 +1292,7 @@ fn run_concurrent_tier_merge_pointer_commit_case(tape: &Tape, plant: Plant, root
     if writer_b_with_lease {
         writer_b.release_lease();
     }
-    let mut effects = Vec::new_in(Global);
+    let mut effects = Vec::new();
     let wall = sim.wall_ns();
     writer_b
         .commit(&[], wall, &mut effects)

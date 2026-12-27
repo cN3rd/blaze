@@ -35,7 +35,7 @@ fn let_stmt(pat: PatId, init: ExprId) -> Stmt {
 
 /// `(G{1}, G{2}, ..)` of the given `x`s.
 fn g_tuple(b: &mut BodyBuf, xs: &[u128]) -> ExprId {
-    let mut elems: Vec<ExprId, Global> = Vec::new_in(Global);
+    let mut elems: Vec<ExprId, Global> = Vec::new();
     for &x in xs {
         elems.push(g_lit(b, x));
     }
@@ -62,7 +62,7 @@ fn drops(form: Form) -> Result<Vec<i32, Global>, String> {
     let (g, n, e) = match_world(&mut w);
     w.strukt(140, "S", &[("p", g), ("q", g)]);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     match form {
         Form::IfLetLocal => {
             let Ok(e_ty) = b.types.intern(e) else { panic!("a type interns") };
@@ -187,7 +187,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
     };
     w.func(F.0, "f", inputs, UNIT);
     let mut fb = BodyBuf::new();
-    let mut fstmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut fstmts: Vec<Stmt, Global> = Vec::new();
     let mut mb = BodyBuf::new();
     let args: Vec<ExprId, Global> = match param {
         Param::Wild => {
@@ -195,7 +195,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
             { let alloc = blaze_own::testing::heap().alloc();
                 fb.params.0.push(w0);
             }
-            let mut a = Vec::new_in(Global);
+            let mut a = Vec::new();
             a.push(g_lit(&mut mb, 1));
             a
         }
@@ -209,7 +209,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
             { let alloc = blaze_own::testing::heap().alloc();
                 fb.params.0.extend_from_slice(&[first, second]);
             }
-            let mut a = Vec::new_in(Global);
+            let mut a = Vec::new();
             a.push(g_tuple(&mut mb, &[0, 1]));
             a.push(g_tuple(&mut mb, &[2, 3]));
             a
@@ -225,7 +225,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
             }
             let inner_v = g_tuple(&mut mb, &[1, 2]);
             let third = g_lit(&mut mb, 3);
-            let mut v = Vec::new_in(Global);
+            let mut v = Vec::new();
             v.push(mb.tuple(&[inner_v, third]));
             v
         }
@@ -244,7 +244,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
     #[cfg(not(target_arch = "aarch64"))]
     {
         let _ = (f, main, g, pair, nested);
-        Ok(Vec::new_in(Global))
+        Ok(Vec::new())
     }
     #[cfg(target_arch = "aarch64")]
     {
@@ -267,7 +267,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
         let Ok(nested_fields) = ground.intern_list(&[pt, gt]) else { panic!("intern") };
         let nested = PNode::Tuple(nested_fields);
         let types = [g, pair, nested];
-        let mut glues: Vec<(List, Built<Global>), Global> = Vec::new_in(Global);
+        let mut glues: Vec<(List, Built<Global>), Global> = Vec::new();
         for &t in types.iter() {
             let Ok(ty) = ground.intern(t) else { panic!("intern") };
             let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
@@ -288,7 +288,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
                 }
             }
         }
-        let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new_in(Global);
+        let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new();
         for (args, built) in glues.iter() {
             fns.push((DROP_IN_PLACE, Some(*args), built));
         }
@@ -354,7 +354,7 @@ fn a_let_without_an_initializer_declares_each_binding_of_its_pattern() {
     let (a, bb) = (b.bind("a"), b.bind("b"));
     let elems = b.pats_list(&[a, bb]);
     let pat = b.pat(Pat::Tuple { elems, rest: None });
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     stmts.push(Stmt::Let { pat, ty: Some(pair), init: None, else_: None });
     for (binding, x) in [(bb, 2), (a, 1)] {
         let lhs = b.local(binding);
@@ -393,7 +393,7 @@ fn order_drops(order: Order) -> Result<Vec<i32, Global>, String> {
     let (g, n, e) = match_world(&mut w);
     w.strukt(141, "Trio", &[("x", g), ("y", g), ("z", g)]);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     match order {
         Order::MatchTuple | Order::IfLetTuple | Order::LetTuple => {
             let value = g_tuple(&mut b, &[1, 2]);
@@ -1050,7 +1050,7 @@ fn region_drops(
         world.func(F.0, "f", &[PNode::Adt(provider_key, List::EMPTY), entry], output);
     }
     // Each with block begins with its provider binding.
-    let mut bindings = Vec::new_in(Global);
+    let mut bindings = Vec::new();
     for block in blocks {
         let Some(Expr::Block { stmts, .. }) = body.exprs.0.get(block.ix()) else {
             panic!("expected a with block")
@@ -1118,7 +1118,7 @@ fn region_drops(
         crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts, alloc)?
     }, alloc);
     let rows = fixture_ok(air.0.body.verify(), "verified lexical capability AIR").view();
-    let mut drops = Vec::new_in(Global);
+    let mut drops = Vec::new();
     for row in rows.statements {
         if let StmtKind::DropWith { place, ctx, is_bump_alloc, needs_drop, .. } = row.kind {
             let Some(place) = rows.places.get(place.index()) else { panic!("missing owner place") };
@@ -1288,7 +1288,7 @@ fn replacement_uses_the_outer_region_for_the_old_and_new_owner() {
             let (mut body, _, binding, _) = region_body();
             let outer = body.bind("outer");
             let init = g_lit(&mut body, 1);
-            let mut stmts = Vec::new_in(Global);
+            let mut stmts = Vec::new();
             stmts.push(let_stmt(outer, init));
             let place = body.local(outer);
             let (lhs, target) = if deref {
@@ -1391,7 +1391,7 @@ fn a_borrow_inside_the_shadow_keeps_the_original_owner() {
         let source = body.local(x);
         let r = body.bind("r");
         let reference = body.e(Expr::Ref { mutbl: Mutbl::Mut, operand: source });
-        let mut stmts = Vec::new_in(Global);
+        let mut stmts = Vec::new();
         stmts.extend_from_slice(&[binding, let_stmt(r, reference)]);
         let operand = body.local(r);
         let mut lhs = body.e(Expr::Unary { op: blaze_typeck::UnOp::Deref, operand });
@@ -2092,7 +2092,7 @@ fn an_opaque_swap_invalidates_the_references_in_both_slots() {
         let borrow_x = body.e(Expr::Ref { mutbl: Mutbl::Mut, operand });
         let operand = body.local(y);
         let borrow_y = body.e(Expr::Ref { mutbl: Mutbl::Mut, operand });
-        let mut stmts = Vec::new_in(Global);
+        let mut stmts = Vec::new();
         if shadow {
             stmts.push(let_stmt(body.bind("alloc"), body.local(arena)));
         }
@@ -2265,7 +2265,7 @@ fn a_returned_reference_can_come_from_a_tuple_argument() {
         let nested = body.tuple(&[indirect]);
         let call = body.call("pick", &[direct, nested]);
         let r = body.bind("r");
-        let mut stmts = Vec::new_in(Global);
+        let mut stmts = Vec::new();
         stmts.extend_from_slice(&[let_stmt(x, first), let_stmt(y, block), let_stmt(r, call)]);
         let exit = if observe {
             let arg = body.local(r);

@@ -72,7 +72,7 @@ fn unaligned_shards_resolve_imports_without_relocating_tables_or_payloads() {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let mut storage = Vec::new_in(Global);
+    let mut storage = Vec::new();
     storage.push(0);
     storage.extend_from_slice(core_buf.as_bytes());
     let split = storage.len();
@@ -581,7 +581,7 @@ fn mount_ids_never_wrap_or_replace_an_earlier_export() {
 
 #[test]
 fn private_edits_and_partition_boundaries_leave_the_api_byte_identical() {
-    let mut items = Vec::new_in(Global);
+    let mut items = Vec::new();
     items.push(visible(0, b"api", PublicApi));
     for i in 1..=513 {
         items.push(visible(i, b"body", PrivateImpl));
@@ -667,7 +667,7 @@ fn upstream_fetch_and_resolution_are_api_only() {
     };
     let summary = &split.summary;
     let mut mounts = ShardMountSet::new_in(Global);
-    let mut requests = Vec::new_in(Global);
+    let mut requests = Vec::new();
     let mount = match mounts
         .mount_upstream_api(summary, |id| {
             assert_ne!(id, summary.priv_digest);
@@ -765,7 +765,7 @@ fn split_rejects_duplicate_inputs_and_resealed_corrupt_tables() {
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     let bytes = split.api.as_bytes();
-    let mut bad = bytes.to_vec_in(Global);
+    let mut bad = bytes.to_vec();
     bad[bytes.len() - 1] ^= 1;
     assert_eq!(seal_frame(&mut bad, CONTRACT_API_SHARD), Ok(()));
     assert_eq!(ApiShardView::from_bytes(&bad).err(), Some(ShardError::Checksum));
@@ -807,7 +807,7 @@ fn sealed_shard_rejects_a_resealed_partial_import_row() {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let mut bytes = empty.as_bytes().to_vec_in(Global);
+    let mut bytes = empty.as_bytes().to_vec();
     bytes.push(0);
     let body = &mut bytes[FRAME_LEN..];
     let Ok(len) = u32::try_from(body.len()) else { panic!("body too large") };
@@ -854,7 +854,7 @@ fn shard_images_ignore_crate_partition_and_rewrite_only_the_edited_shard() {
     let count = shard_count_for_items(10_000);
     assert_eq!(Ok(mega.shards().len()), usize::try_from(count));
     assert_eq!(tiny.shards().len(), mega.shards().len());
-    let mut original = Vec::new_in(Global);
+    let mut original = Vec::new();
     for (i, shard) in mega.shards().iter().enumerate() {
         let bytes = shard.as_bytes();
         assert_eq!(&bytes[..6], &MANIFEST_MAGIC);
@@ -871,7 +871,7 @@ fn shard_images_ignore_crate_partition_and_rewrite_only_the_edited_shard() {
         // A partitioner returning shard zero would also produce identical images.
         assert!(view.header().item_count > 0);
     }
-    let mut digests = Vec::new_in(Global);
+    let mut digests = Vec::new();
     for n in 0..10_000 {
         let key = ItemKey(n);
         let idx = match usize::try_from(shard_index_for_key(key, count).0) {
@@ -915,7 +915,7 @@ fn shard_images_ignore_crate_partition_and_rewrite_only_the_edited_shard() {
     let fresh = fixture(1, true);
     assert_eq!(tiny.rewrite_item(EDIT, NEW_HASH, REPLACEMENT), Ok(dirty));
     assert!(matches!(tiny.manifest().diff(&digests), Ok(plan) if plan.dirty_shards.is_empty()));
-    let mut queued = Vec::new_in(Global);
+    let mut queued = Vec::new();
     if let Err(err) = tiny.enqueue_dirty(&plan, |id, bytes| {
         assert!(core::ptr::eq(bytes, tiny.shards()[index].as_bytes()));
         queued.push(id);
@@ -986,7 +986,7 @@ fn reopen_preserves_a_sparse_partition_and_rejects_invalid_frames() {
 fn mixed_delta_matches_a_fresh_build_and_only_queues_dirty_frames() {
     let mut before = ShardSetBuilder::new_in(Global);
     let mut after = ShardSetBuilder::new_in(Global);
-    let mut digests = Vec::new_in(Global);
+    let mut digests = Vec::new();
     let key_in = |start: u128, id| {
         match (start..start + 513).map(ItemKey).find(|&key| shard_index_for_key(key, 4) == id) {
             Some(key) => key,
@@ -1017,7 +1017,7 @@ fn mixed_delta_matches_a_fresh_build_and_only_queues_dirty_frames() {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let mut frames = Vec::new_in(Global);
+    let mut frames = Vec::new();
     for shard in before.shards() {
         frames.push(shard.as_bytes());
     }
@@ -1063,7 +1063,7 @@ fn mixed_delta_matches_a_fresh_build_and_only_queues_dirty_frames() {
         assert_eq!(shard.as_bytes(), after.shards()[i].as_bytes());
         assert_eq!(shard.as_bytes() != frames[i], i < 2);
     }
-    let mut queued = Vec::new_in(Global);
+    let mut queued = Vec::new();
     if let Err(err) = set.enqueue_dirty(&plan, |id, bytes| {
         assert_eq!(set.shard_bytes(id), Some(bytes));
         assert_eq!(&bytes[..6], &MANIFEST_MAGIC);
@@ -1130,7 +1130,7 @@ fn shard_rejects_torn_bytes_bad_digests_and_authenticated_out_of_order_keys() {
     for cut in 0..bytes.len() {
         assert!(ItemShardView::from_bytes(&bytes[..cut]).is_err());
     }
-    let mut bad = bytes.to_vec_in(Global);
+    let mut bad = bytes.to_vec();
     bad[0] ^= 1;
     assert!(ItemShardView::from_bytes(&bad).is_err());
     bad.copy_from_slice(bytes);
@@ -1170,7 +1170,7 @@ fn shard_rejects_torn_bytes_bad_digests_and_authenticated_out_of_order_keys() {
 fn sealed_length_overflow_is_rejected_before_copying_payloads() {
     // Repeated borrows represent four GiB without allocating a large image.
     const PAYLOAD: &[u8] = &[0; 65_536];
-    let mut items = Vec::with_capacity_in(65_536, Global);
+    let mut items = Vec::with_capacity(65_536);
     for i in 0..65_536 {
         items.push(ShardItem { key: ItemKey(i), content_hash: i, payload: PAYLOAD });
     }

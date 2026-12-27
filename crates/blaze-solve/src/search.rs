@@ -4,12 +4,9 @@
 //! the stack entries carry. The stack itself is the engine's frames (eval.rs).
 
 use alloc::vec::Vec;
-use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
+use alloc::vec::Vec as CapVec;
 
 use crate::canon::RespId;
 use crate::error::SolveError;
@@ -157,19 +154,19 @@ pub const MAX_NESTED: usize = 4096;
 /// The canonical inputs, interned, with their caches.
 /// `intern` checks both the word end and the row id with `error::row`, so the
 /// word pool and all eight columns that grow once per input fit u32 lengths.
-pub struct Inputs<'a> {
+pub struct Inputs {
     words: Vec<u32>,
     /// Exclusive word ends. Inputs are appended contiguously, including empty inputs.
     rows: Vec<u32>,
     /// Hash of the words to the first row with it; `next` chains rows of equal hash.
-    map: Map<u64, u32, FixedState, Alloc<'a>>,
+    map: Map<u64, u32, FixedState>,
     next: Vec<u32>,
     /// Per input: its global cache entry.
     success: Vec<Option<Entry>>,
     answer_epoch: Vec<u64>,
     epoch: u64,
     overflow: CapVec<OverflowEntry>,
-    overflow_index: Map<(u32, u32), u32, FixedState, Alloc<'a>>,
+    overflow_index: Map<(u32, u32), u32, FixedState>,
     /// Per input: its stack index, or `u32::MAX`.
     pub(crate) on_stack: Vec<u32>,
     nested_pool: CapVec<u32>,
@@ -201,14 +198,14 @@ pub struct Inputs<'a> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: [(); 496] = [(); core::mem::size_of::<Inputs<'static>>()];
+const _: [(); 480] = [(); core::mem::size_of::<Inputs>()];
 
 const NONE: u32 = u32::MAX;
 
-/// FNV-1a over the words (one step each, [`blaze_fnv::Fnv1a64::word`]), then [`finish_mix`]:
+/// FNV-1a over the words (one step each, [`crate::fnv::Fnv1a64::word`]), then [`finish_mix`]:
 /// the canonical key's hash (deterministic: rule 25).
 pub fn hash_words(w: &[u32]) -> u64 {
-    finish_mix(w.iter().fold(blaze_fnv::Fnv1a64::new(), |h, &x| h.word(u64::from(x))).get())
+    finish_mix(w.iter().fold(crate::fnv::Fnv1a64::new(), |h, &x| h.word(u64::from(x))).get())
 }
 
 /// The final mix of an FNV-1a state, so its low bits hold its high ones (`hash_words`, and
@@ -219,40 +216,18 @@ pub(crate) fn finish_mix(mut h: u64) -> u64 {
     h ^ (h >> 29)
 }
 
-impl Drop for Inputs<'_> {
-    fn drop(&mut self) {
-        let alloc = *self.map.allocator();
-        drop(core::mem::replace(&mut self.words, Vec::new()));
-        drop(core::mem::replace(&mut self.success, Vec::new()));
-        drop(core::mem::replace(&mut self.overflow, CapVec::new()));
-        drop(core::mem::replace(&mut self.on_stack, Vec::new()));
-        drop(core::mem::replace(&mut self.nested_pool, CapVec::new()));
-        drop(core::mem::replace(&mut self.reads_pool, CapVec::new()));
-        drop(core::mem::replace(&mut self.rows, Vec::new()));
-        drop(core::mem::replace(&mut self.next, Vec::new()));
-        drop(core::mem::replace(&mut self.answer_epoch, Vec::new()));
-        drop(core::mem::replace(&mut self.prov, CapVec::new()));
-        drop(core::mem::replace(&mut self.prov_depth, CapVec::new()));
-        drop(core::mem::replace(&mut self.prov_ends, Vec::new()));
-        drop(core::mem::replace(&mut self.prov_next, CapVec::new()));
-        drop(core::mem::replace(&mut self.seed_val, Vec::new()));
-        drop(core::mem::replace(&mut self.seed_scope, Vec::new()));
-        drop(core::mem::replace(&mut self.seeded, CapVec::new()));
-    }
-}
-
-impl<'a> Inputs<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Inputs<'a> {
+impl Inputs {
+    pub fn new() -> Inputs {
         Inputs {
             words: Vec::new(),
             rows: Vec::new(),
-            map: Map::with_hasher_in(FixedState::default(), alloc),
+            map: Map::with_hasher(FixedState::default()),
             next: Vec::new(),
             success: Vec::new(),
             answer_epoch: Vec::new(),
             epoch: 1,
             overflow: CapVec::new(),
-            overflow_index: Map::with_hasher_in(FixedState::default(), alloc),
+            overflow_index: Map::with_hasher(FixedState::default()),
             on_stack: Vec::new(),
             nested_pool: CapVec::new(),
             reads_pool: CapVec::new(),
@@ -297,17 +272,17 @@ impl<'a> Inputs<'a> {
         let id = crate::error::row(self.rows.len())?;
         let end = crate::error::row(self.words.len().saturating_add(w.len()))?;
         // No column may acquire a new row until all of them can grow.
-        self.map.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-        { 
-            self.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.next.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.success.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.answer_epoch.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.on_stack.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.prov_ends.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.seed_val.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.seed_scope.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.words.try_extend_from_slice(w).map_err(SolveError::Allocation)?;
+        self.map.reserve(1);
+        {
+            self.rows.reserve(1);
+            self.next.reserve(1);
+            self.success.reserve(1);
+            self.answer_epoch.reserve(1);
+            self.on_stack.reserve(1);
+            self.prov_ends.reserve(1);
+            self.seed_val.reserve(1);
+            self.seed_scope.reserve(1);
+            self.words.extend_from_slice(w);
             self.rows.push(end);
             let head = self.map.insert(h, id).unwrap_or(NONE);
             self.next.push(head);
@@ -382,9 +357,9 @@ impl<'a> Inputs<'a> {
                 Target::Replace(slot)
             } else {
                 let at = crate::error::row(self.overflow.len())?;
-                self.overflow_index.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-                { 
-                    self.overflow.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+                self.overflow_index.reserve(1);
+                {
+                    self.overflow.reserve(1);
                 }
                 Target::Append(at)
             }
@@ -402,10 +377,10 @@ impl<'a> Inputs<'a> {
             let end = crate::error::row(self.nested_pool.len().saturating_add(nested.len()))?;
             (s, end - s)
         };
-        { 
-            self.reads_pool.try_reserve(reads.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        {
+            self.reads_pool.reserve(reads.len());
             if nested_range.1 != u32::MAX {
-                self.nested_pool.try_extend_from_slice(nested).map_err(SolveError::Allocation)?;
+                self.nested_pool.extend_from_slice(nested);
             }
             self.reads_pool.extend_from_slice(reads);
         }
@@ -491,7 +466,7 @@ impl<'a> Inputs<'a> {
         if self.prov.is_empty() || p.highest > self.prov_max_highest {
             self.prov_max_highest = p.highest;
         }
-        { 
+        {
             self.prov.push(p);
             self.prov_depth.push((depth, required));
             self.prov_next.push(NONE);
@@ -660,7 +635,7 @@ mod tests {
 
     #[test]
     fn seed_scope_tracks_outer_head_after_inner_slot_is_reused() -> Result<(), SolveError> {
-        let mut inputs = Inputs::new_in(blaze_own::testing::heap().alloc());
+        let mut inputs = Inputs::new();
         let input = inputs.intern(&[1])?;
         let departed = inputs.intern(&[2])?;
         let mut outer = Heads::default();
@@ -678,7 +653,7 @@ mod tests {
 
     #[test]
     fn cache_budgets_include_the_current_frame() -> Result<(), SolveError> {
-        let mut inputs = Inputs::new_in(blaze_own::testing::heap().alloc());
+        let mut inputs = Inputs::new();
         let leaf = inputs.intern(&[1])?;
         let parent = inputs.intern(&[2])?;
         inputs.insert(leaf, 1, false, None, 0, &[], false, &[])?;
@@ -711,7 +686,7 @@ mod tests {
 
     #[test]
     fn provisional_depth_survives_compaction() -> Result<(), SolveError> {
-        let mut inputs = Inputs::new_in(blaze_own::testing::heap().alloc());
+        let mut inputs = Inputs::new();
         let input = inputs.intern(&[1])?;
         let p = Prov {
             input, heads: Heads::default(), highest: 2, path: PathKind::Unknown, ans: None, overflow: false,
@@ -732,8 +707,8 @@ mod tests {
 
     #[test]
     fn provisional_chain_fifo_drop_and_clear() -> Result<(), SolveError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut inputs = Inputs::new_in(alloc);
+
+        let mut inputs = Inputs::new();
         let a = inputs.intern(&[1])?;
         let b = inputs.intern(&[2])?;
         let c = inputs.intern(&[3])?;
@@ -751,14 +726,14 @@ mod tests {
         inputs.push_provisional(mk(a, 2, PathKind::ForcedAmbiguity));
         inputs.push_provisional(mk(a, 3, PathKind::Inductive));
 
-        // At most the four pushed above: a fixed-capacity scratch, no allocation.
-        let chain = |inp: &Inputs<'_>, id: u32| -> blaze_own::FixedVec<(u32, PathKind), 4> {
-            let mut out = blaze_own::FixedVec::new();
+        let chain = |inp: &Inputs, id: u32| -> alloc::vec::Vec<(u32, PathKind)> {
+            let mut out = alloc::vec::Vec::with_capacity(4);
             let mut at = inp.prov_head(id);
             while at != NONE {
                 let p = inp.prov[crate::index(at)];
                 assert_eq!(p.input, id);
-                assert!(out.push((p.highest, p.path)).is_ok(), "more than four provisional entries");
+                assert!(out.len() < 4, "more than four provisional entries");
+                out.push((p.highest, p.path));
                 at = inp.prov_next(at);
             }
             out
@@ -787,8 +762,8 @@ mod tests {
 
     #[test]
     fn provisional_rebase_updates_heads_and_path() -> Result<(), SolveError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut inputs = Inputs::new_in(alloc);
+
+        let mut inputs = Inputs::new();
         let a = inputs.intern(&[10])?;
         let b = inputs.intern(&[20])?;
 

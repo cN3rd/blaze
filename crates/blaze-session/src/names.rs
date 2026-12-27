@@ -976,7 +976,7 @@ pub(crate) struct Resolved {
     failed_calls: std::vec::Vec<Unresolved>,
     /// Each `mod` of the crate's own code whose file the walk did not find, as its record's
     /// error finding at the `mod` item ([`module_missing::findings`], E0583).
-    module_missing: std::vec::Vec<module_missing::ModuleMissing, blaze_own::SharedAlloc<'static>>,
+    module_missing: std::vec::Vec<module_missing::ModuleMissing>,
     /// What the tests record says about single functions of the crate's own code, each with
     /// its rule ([`test_marks::findings`]).
     test_marks: std::vec::Vec<(u16, Unresolved)>,
@@ -1028,7 +1028,7 @@ pub(crate) fn resolved_from_host_sysroot(
         left_package: std::vec::Vec::new(),
         failed: None,
         failed_calls: std::vec::Vec::new(),
-        module_missing: std::vec::Vec::new_in(kept),
+        module_missing: std::vec::Vec::new(),
         test_marks: std::vec::Vec::new(),
         expansions,
         used_dep_prefixes: None,
@@ -1056,7 +1056,7 @@ struct ScopeRecord {
     items_out: ContentId,
 }
 
-type KeptBytes = std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>;
+type KeptBytes = std::vec::Vec<u8>;
 
 fn append_section<A: core::alloc::Allocator>(
     payload: &mut std::vec::Vec<u8, A>,
@@ -1164,7 +1164,7 @@ fn encode_expansions_in(
         }
         result
     };
-    let mut flat = std::vec::Vec::with_capacity_in(n_rec, g);
+    let mut flat = std::vec::Vec::with_capacity(n_rec);
     let par_workers = usize::try_from(workers.get()).unwrap_or(1);
     if par_workers > 1 && n_rec >= 128 {
         let chunk_size = (1 + (n_rec - 1) / par_workers).max(32);
@@ -1196,10 +1196,10 @@ fn encode_expansions_in(
     let (dir_bytes, order) = prepared
         .finish_directory(&stored_keys, alloc)
         .map_err(|error| unwritten(blaze_own::text::format(alloc, core::format_args!("{error}")).as_str()))?;
-    let mut records = std::vec::Vec::with_capacity_in(n_rec, g);
+    let mut records = std::vec::Vec::with_capacity(n_rec);
     for &u in order.iter() {
         if let Some(slot) = flat.get_mut(u) {
-            let (key, bytes) = core::mem::replace(slot, (ContentId::default(), std::vec::Vec::new_in(g)));
+            let (key, bytes) = core::mem::replace(slot, (ContentId::default(), std::vec::Vec::new()));
             records.push((key, bytes));
         }
     }
@@ -1224,7 +1224,7 @@ fn encode_expansions_in(
 
 struct TestsSection {
     bytes: KeptBytes,
-    refused: Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>,
+    refused: Option<String<blaze_own::SharedAlloc<'static>>>,
     marks: std::vec::Vec<(u16, Unresolved)>,
 }
 
@@ -1422,7 +1422,7 @@ fn scope_record_with_scratch<'a>(workers: core::num::NonZeroU32, done: &blaze_sc
             total_len = total_len.checked_add(sec7_est).filter(|&end| end <= (usize::MAX >> 1))
                 .ok_or_else(|| unwritten("payload", "cell table reservation overflow".into()))?;
         }
-        let mut payload = std::vec::Vec::with_capacity_in(total_len, Global);
+        let mut payload = std::vec::Vec::with_capacity(total_len);
         payload.resize(sections::HEAD, 0);
         let pending = Some((sec2, sec3, sec4, sec5, sec6));
         (payload, unresolved_count, tests_refused, test_marks, extras, expansions_out, names_out, items_out, pending)
@@ -1435,7 +1435,7 @@ fn scope_record_with_scratch<'a>(workers: core::num::NonZeroU32, done: &blaze_sc
         let initial_cap = done.record.len().checked_mul(4).and_then(|n| sections::HEAD.checked_add(n))
             .filter(|&end| end <= (usize::MAX >> 1))
             .ok_or_else(|| unwritten("payload", "initial section reservation overflow".into()))?;
-        let mut payload = std::vec::Vec::with_capacity_in(initial_cap, Global);
+        let mut payload = std::vec::Vec::with_capacity(initial_cap);
         payload.resize(sections::HEAD, 0);
         // Section 0: Exports. Section 1: Inner (omitted on disk).
         append_section(&mut payload, &mut places, 0, &done.record);
@@ -1609,13 +1609,13 @@ struct Unresolved {
 }
 
 /// Each path's report rule and its item-relative finding, kept until the crate's record is written.
-type PathFindings = std::vec::Vec<(u16, PathFinding), blaze_own::SharedAlloc<'static>>;
+type PathFindings = std::vec::Vec<(u16, PathFinding)>;
 
 /// The failing segment's range from the item's start. The message holds the file, item chain,
 /// edition and [`unresolved_args`], separated by 0x1F for [`place_pieces`].
 struct PathFinding {
     at: (u32, u32),
-    message: std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>,
+    message: std::vec::Vec<u8>,
 }
 
 /// The pieces before the arguments in a [`placed`] finding's message.
@@ -1667,7 +1667,7 @@ fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits:
                 elsewhere += 1;
                 continue;
             }
-            let mut message = std::vec::Vec::new_in(*own.allocator());
+            let mut message = std::vec::Vec::new();
             let mut at = (0u32, 0u32);
             let file = loc.and_then(|loc| c.files.get(usize::try_from(loc.file).unwrap_or(usize::MAX)).map(|file| (loc, *file)));
             match file.and_then(|(loc, file)| Some((loc, file, crate::work::item_holding(&file.outline, loc.offset)?))) {
@@ -1969,7 +1969,7 @@ impl<'f> NamesWorld<'f> {
     #[cfg(feature = "sandbox")]
     pub(crate) fn proc_places(&self, heap: blaze_own::SharedAlloc<'static>) -> impl ExactSizeIterator<Item = (LockId, blaze_world::Place<'static>)> + '_ {
         use blaze_world::Place;
-        let keep = move |dir: &str| &*std::boxed::Box::leak_static(blaze_own::String::from_str_in(dir, heap).into_boxed_str());
+        let keep = move |dir: &str| &*std::boxed::Box::leak_static(String::from_str_in(dir, heap).into_boxed_str());
         self.placed.iter().map(move |&(id, place)| {
             // Pack views borrow the command's mapped source records. Only their directory and
             // the checkout/path directories can point into the Names frame.
@@ -2716,7 +2716,7 @@ fn make_world<'f>(
             std::format!("member package {} is outside the lockfile", entry.id.index())
         ))?.1.get_or_insert(entry);
     }
-    let mut paths = std::vec::Vec::with_capacity_in(members.len(), frame);
+    let mut paths = std::vec::Vec::with_capacity(members.len());
     for (at, (package, &(active, member))) in lock.packages.iter().zip(packages.iter()).enumerate() {
         let id = LockId(u32::try_from(at).map_err(|_| NamesError::World(
             std::format!("lockfile package index {at} exceeds u32")
@@ -2796,15 +2796,15 @@ fn make_world<'f>(
         }
         flags
     };
-    let mut scripts = std::vec::Vec::new_in(Global);
+    let mut scripts = std::vec::Vec::new();
     for (at, krate) in world.crates.iter().enumerate() {
         if let blaze_world::Script::Read { subject } = krate.script {
             scripts.push((at, Name::new(Kind::Script, subject)));
         }
     }
-    let mut script_roots = std::vec::Vec::new_in(Global);
-    let mut script_modules = std::vec::Vec::new_in(Global);
-    let mut placements = std::vec::Vec::new_in(Global);
+    let mut script_roots = std::vec::Vec::new();
+    let mut script_modules = std::vec::Vec::new();
+    let mut placements = std::vec::Vec::new();
     let script_scratch = Frame::new(blaze_mem::Tag::Other).map_err(|_| NamesError::Frame)?;
     let mut io_scratch = Frame::new(blaze_mem::Tag::Other).map_err(|_| NamesError::Frame)?;
     let script_alloc = blaze_own::Erased::new(&script_scratch);
@@ -3052,7 +3052,7 @@ pub(crate) fn tell_public(store: &mut dyn Store<'_>, names: &Names<'_>) {
     // The toolchain's of them: their records (`CrateScope` and `ImplBucket`) are kept under the
     // toolchain's root (the list's `TOOLCHAIN` flag).
     let list = &names.list;
-    let mut toolchain = std::vec::Vec::with_capacity_in(list.len().saturating_mul(2), Global);
+    let mut toolchain = std::vec::Vec::with_capacity(list.len().saturating_mul(2));
     for r in (0..list.len()).filter(|r| CrateGraph::toolchain(list, *r)) {
         let key = list.key(r);
         toolchain.push(blaze_drive::key::crate_scope_name(&key).subject);
@@ -3165,7 +3165,7 @@ mod unresolved_tests {
 
     fn expect(why: Unresolved, kind: PathKind, segments: &[&str], segment: usize, expected_code: &str, expected: &str) {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut message = std::vec::Vec::new_in(alloc);
+        let mut message = std::vec::Vec::new();
         super::unresolved_args(&mut message, why, kind, segments, segment);
         let args: std::vec::Vec<_> = core::str::from_utf8(&message).unwrap_or_else(|e| panic!("diagnostic text: {e:?}")).split('\x1f').collect();
         let mut headline = std::string::String::new();
@@ -3240,7 +3240,7 @@ mod unresolved_tests {
             Unresolved::DeriveAfterAttrMacro,
         ];
         let rules = REASONS.map(super::rule_of);
-        let mut message = std::vec::Vec::new_in(blaze_own::testing::heap().alloc());
+        let mut message = std::vec::Vec::new();
         for (i, why) in REASONS.into_iter().enumerate() {
             let rule = rules[i];
             assert!(!rules[..i].contains(&rule), "{why:?} repeats rule {rule}");

@@ -24,13 +24,10 @@
 //! over 8 KiB, cheaper than sampling would be; sampling is where a trial is dear (FSST's
 //! table, in [`super::strs`]).
 
-use blaze_int::Int;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use super::bits::{BLOCK, PAD};
 use super::block::{self, ENTRY, Entry, GetCost, Plan, Scheme};
-use super::plant::{self, Plant};
 use super::{EncError, Output, len32, patch32, read8, read32};
 
 const KIND_BLOCKS: u8 = 0;
@@ -96,16 +93,15 @@ fn choose(values: &[u64], policy: IntPolicy) -> Plan {
 /// directory entry).
 /// Even two columns of u32::MAX rows fit u64, including both RLE streams.
 fn blocks_size(values: &[u64], policy: IntPolicy) -> u64 {
-    let blocks: u64 = values.chunks(BLOCK).map(|chunk| choose(chunk, policy).size(chunk.len()).widen_to::<u64>()).sum();
-    5 + blocks + PAD.widen_to::<u64>()
+    let blocks: u64 = values.chunks(BLOCK).map(|chunk| choose(chunk, policy).size(chunk.len()) as u64).sum();
+    5 + blocks + (PAD as u64)
 }
 
 /// Appends the column of blocks of `values`; the blocks in each scheme.
 fn write_blocks(
     values: &[u64],
     policy: IntPolicy,
-     out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<u8>,
 ) -> Result<[usize; 5], EncError>
 {
     let len = len32(values.len(), "an integer column")?;
@@ -113,13 +109,13 @@ fn write_blocks(
     out.put(&[KIND_BLOCKS])?;
     out.put(&len.to_le_bytes())?;
     let dir = out.len();
-    let _ = out.zeros(ENTRY * blocks, alloc)?;
+    let _ = out.zeros(ENTRY * blocks)?;
     let bodies = out.len();
     let mut counts = [0usize; 5];
     for (b, chunk) in values.chunks(BLOCK).enumerate() {
         let plan = choose(chunk, policy);
         let start = len32(out.len() - bodies, "an integer column's bytes")?;
-        plan.write_body(chunk, out.zeros(plan.size(chunk.len()) - ENTRY, alloc)?)?;
+        plan.write_body(chunk, out.zeros(plan.size(chunk.len()) - ENTRY)?)?;
         let at = dir + ENTRY * b;
         let slot = out.get_mut(at..at + ENTRY).ok_or(EncError::Corrupt {
             what: "a missing block directory entry", at,
@@ -134,28 +130,11 @@ fn write_blocks(
     Ok(counts)
 }
 
-/// The dictionary of `values`: its distinct values in first-use order, and each row's code
-/// widened to the `u64` a column holds.
-fn dictionary<'a>(values: &[u64], alloc: Alloc<'a>) -> Result<(
-    Vec<u64>,
-    Vec<u64>,
-), EncError> {
-    let (distinct, mut codes) = super::dictionary(values, alloc)?;
-    for (row, code) in codes.iter_mut().enumerate() {
-        if plant::on(Plant::DictCodePlusOne) && row > 0 {
-            *code += 1;
-        }
-    }
-    Ok((distinct, codes))
-}
-
-/// Appends `values` as a column under `policy`. Supply the allocator of `out` for both
-/// growth and scratch. On refusal the original prefix is intact but a partial column may follow.
+/// Appends `values` as a column under `policy`.
 pub fn encode_ints(
     values: &[u64],
     policy: IntPolicy,
-     out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<u8>,
 ) -> Result<IntChoice, EncError>
 {
     let len = len32(values.len(), "an integer column")?;
@@ -163,37 +142,37 @@ pub fn encode_ints(
     let dict = match policy.dict {
         DictUse::Never => None,
         DictUse::Try | DictUse::Always => {
-            let (distinct, codes) = dictionary(values, alloc)?;
+            let (distinct, codes) = super::dictionary(values)?;
             let size = 9 + blocks_size(&distinct, policy) + blocks_size(&codes, policy);
             let keep = policy.dict == DictUse::Always || size < blocks_size(values, policy);
             keep.then_some((distinct, codes))
         }
     };
     let (is_dict, blocks) = match dict {
-        None => (false, write_blocks(values, policy, out, alloc)?),
+        None => (false, write_blocks(values, policy, out)?),
         Some((distinct, codes)) => {
             out.put(&[KIND_DICT])?;
             out.put(&len.to_le_bytes())?;
             let size_at = out.len();
             out.put(&[0; 4])?;
             let values_at = out.len();
-            let _ = write_blocks(&distinct, policy, out, alloc)?;
+            let _ = write_blocks(&distinct, policy, out)?;
             let size = len32(out.len() - values_at, "a dictionary's values")?;
             patch32(out, size_at, size)?;
-            (true, write_blocks(&codes, policy, out, alloc)?)
+            (true, write_blocks(&codes, policy, out)?)
         }
     };
     Ok(IntChoice { dict: is_dict, blocks, bytes: out.len() - start })
 }
 
 /// Bytes [`encode_ints`] would write, planned without writing them.
-pub fn ints_size(values: &[u64], policy: IntPolicy, alloc: Alloc<'_>) -> Result<usize, EncError> {
+pub fn ints_size(values: &[u64], policy: IntPolicy) -> Result<usize, EncError> {
     let _ = len32(values.len(), "an integer column")?;
     let plain = blocks_size(values, policy);
     let size = match policy.dict {
         DictUse::Never => plain,
         DictUse::Try | DictUse::Always => {
-            let (distinct, codes) = { dictionary(values, alloc) }?;
+            let (distinct, codes) = super::dictionary(values)?;
             let dict = 9 + blocks_size(&distinct, policy) + blocks_size(&codes, policy);
             if policy.dict == DictUse::Always || dict < plain { dict } else { plain }
         }

@@ -13,35 +13,129 @@
 //! (b) Operations a second on random conditions over 32 variables (each an `or` of four
 //! random three-literal cubes).
 #![forbid(unsafe_code)]
-use core::{hint::black_box, time::Duration};
-use std::{io::Write, string::String, time::Instant, vec::Vec};
 use blaze_cond::{
     Atom, Bdd, Cond, Limits, Space, SpaceBuilder, Var, VarKey,
     cfg::{self, Expr, Op},
     isop::Cover,
     portable::{export, import},
 };
-use blaze_own::Arena;
-use blaze_mem::{Frame, Tag};
+use core::{hint::black_box, time::Duration};
+use std::{io::Write, string::String, time::Instant, vec::Vec};
 type Error = Box<dyn std::error::Error>;
-/// The most one measurement's arena hands out: two diagrams of up to 2^23 nodes, their unique
-/// tables and caches, and the blocks their growth left behind.
-const ARENA_BYTES: usize = 1 << 30;
 /// A target and its atoms: (name, `unix`/`windows`/"", family, os, arch, pointer width, env,
 /// vendor, 64-bit atomics, panic).
-type Row = (&'static str, &'static str, &'static str, &'static str, &'static str, &'static str, &'static str, &'static str, bool, &'static str);
+type Row = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    bool,
+    &'static str,
+);
 const TARGETS: &[Row] = &[
-    ("x86_64-unknown-linux-gnu", "unix", "unix", "linux", "x86_64", "64", "gnu", "unknown", true, "unwind"),
-    ("aarch64-unknown-linux-gnu", "unix", "unix", "linux", "aarch64", "64", "gnu", "unknown", true, "unwind"),
-    ("x86_64-unknown-linux-musl", "unix", "unix", "linux", "x86_64", "64", "musl", "unknown", true, "unwind"),
-    ("riscv64gc-unknown-linux-gnu", "unix", "unix", "linux", "riscv64", "64", "gnu", "unknown", true, "unwind"),
+    (
+        "x86_64-unknown-linux-gnu",
+        "unix",
+        "unix",
+        "linux",
+        "x86_64",
+        "64",
+        "gnu",
+        "unknown",
+        true,
+        "unwind",
+    ),
+    (
+        "aarch64-unknown-linux-gnu",
+        "unix",
+        "unix",
+        "linux",
+        "aarch64",
+        "64",
+        "gnu",
+        "unknown",
+        true,
+        "unwind",
+    ),
+    (
+        "x86_64-unknown-linux-musl",
+        "unix",
+        "unix",
+        "linux",
+        "x86_64",
+        "64",
+        "musl",
+        "unknown",
+        true,
+        "unwind",
+    ),
+    (
+        "riscv64gc-unknown-linux-gnu",
+        "unix",
+        "unix",
+        "linux",
+        "riscv64",
+        "64",
+        "gnu",
+        "unknown",
+        true,
+        "unwind",
+    ),
     ("aarch64-apple-darwin", "unix", "unix", "macos", "aarch64", "64", "", "apple", true, "unwind"),
     ("x86_64-apple-darwin", "unix", "unix", "macos", "x86_64", "64", "", "apple", true, "unwind"),
     ("aarch64-apple-ios", "unix", "unix", "ios", "aarch64", "64", "", "apple", true, "unwind"),
-    ("aarch64-linux-android", "unix", "unix", "android", "aarch64", "64", "", "unknown", true, "unwind"),
-    ("x86_64-unknown-freebsd", "unix", "unix", "freebsd", "x86_64", "64", "", "unknown", true, "unwind"),
-    ("x86_64-pc-windows-msvc", "windows", "windows", "windows", "x86_64", "64", "msvc", "pc", true, "unwind"),
-    ("i686-pc-windows-msvc", "windows", "windows", "windows", "x86", "32", "msvc", "pc", true, "unwind"),
+    (
+        "aarch64-linux-android",
+        "unix",
+        "unix",
+        "android",
+        "aarch64",
+        "64",
+        "",
+        "unknown",
+        true,
+        "unwind",
+    ),
+    (
+        "x86_64-unknown-freebsd",
+        "unix",
+        "unix",
+        "freebsd",
+        "x86_64",
+        "64",
+        "",
+        "unknown",
+        true,
+        "unwind",
+    ),
+    (
+        "x86_64-pc-windows-msvc",
+        "windows",
+        "windows",
+        "windows",
+        "x86_64",
+        "64",
+        "msvc",
+        "pc",
+        true,
+        "unwind",
+    ),
+    (
+        "i686-pc-windows-msvc",
+        "windows",
+        "windows",
+        "windows",
+        "x86",
+        "32",
+        "msvc",
+        "pc",
+        true,
+        "unwind",
+    ),
     ("wasm32-unknown-unknown", "", "wasm", "unknown", "wasm32", "32", "", "unknown", true, "abort"),
     ("wasm32-wasip1", "", "wasm", "wasi", "wasm32", "32", "p1", "unknown", true, "abort"),
 ];
@@ -169,21 +263,18 @@ fn ns(start: Instant, n: usize) -> f64 {
 }
 
 fn measure(out: &mut impl Write, path: &str) -> Result<(), Error> {
-    // The borrowed cfg text and completed space tables live in this arena.
-    let file = Frame::with_reserve(ARENA_BYTES, Tag::Other)?;
     let held = std::fs::read_to_string(path)?;
-    measure_in(out, path, &held, file.arena())
+    measure_in(out, path, &held)
 }
 
-fn measure_in<'a>(out: &mut impl Write, path: &str, text: &'a str, arena: Arena<'a>) -> Result<(), Error>
-{
+fn measure_in(out: &mut impl Write, path: &str, text: &str) -> Result<(), Error> {
     let short = path.rsplit("/src/").nth(1).map_or(path, |p| p.rsplit('/').next().unwrap_or(p));
-    let mut exprs = Vec::<Expr<'_, '_>>::new();
+    let mut exprs = Vec::<Expr<'_>>::new();
     let mut preds = Vec::<(&str, bool)>::new();
     predicates(text, &mut preds);
     let mut unparsed = 0usize;
     for &(pred, attr) in preds.iter() {
-        let parsed = if attr { cfg::parse_prefix(arena, pred).map(|(e, _)| e) } else { cfg::parse(arena, pred) };
+        let parsed = if attr { cfg::parse_prefix(pred).map(|(e, _)| e) } else { cfg::parse(pred) };
         match parsed {
             Ok(e) => exprs.push(e),
             Err(_) => unparsed += 1,
@@ -201,13 +292,21 @@ fn measure_in<'a>(out: &mut impl Write, path: &str, text: &'a str, arena: Arena<
     let mut target_named = Vec::<(&str, Option<&str>)>::new();
     for e in exprs.iter() {
         for op in e.ops.iter() {
-            if let Op::Atom(a) = *op {
+            if let Op::Atom(a) = op {
                 if a.name == "feature" {
                     features.push(a.value.unwrap_or(""));
                 } else if TARGET_ATOMS.contains(&a.name) {
                     target_named.push((a.name, a.value));
                 } else {
                     switches.push((a.name, a.value));
+                }
+            } else if let Op::Decoded { name, value } = op {
+                if *name == "feature" {
+                    features.push(value);
+                } else if TARGET_ATOMS.contains(name) {
+                    target_named.push((name, Some(value)));
+                } else {
+                    switches.push((name, Some(value)));
                 }
             }
         }
@@ -221,7 +320,7 @@ fn measure_in<'a>(out: &mut impl Write, path: &str, text: &'a str, arena: Arena<
     for &(name, value) in switches.iter() {
         b.switch(Atom { name, value })?;
     }
-    let space: Space<'_> = b.build(arena)?;
+    let space: Space = b.build()?;
     let mut bdd = Bdd::new(space.len(), Limits { nodes: 1 << 22, cache_bits: 16 })?;
     let valid = space.valid_in(&mut bdd)?;
     let valid_nodes = bdd.nodes();
@@ -256,19 +355,18 @@ fn measure_in<'a>(out: &mut impl Write, path: &str, text: &'a str, arena: Arena<
     let mut bytes = Vec::<u8>::new();
     let mut total = 0usize;
     let mut most = 0usize;
-    let mut blobs = Vec::<&[u8]>::new();
+    let mut blobs = Vec::<Vec<u8>>::new();
     let start = Instant::now();
     for &c in distinct.iter() {
         export(&mut bdd, &space, c, &mut bytes)?;
         total += bytes.len();
         most = most.max(bytes.len());
-        let blob: &[u8] = arena.put_slice(bytes.as_slice());
-        blobs.push(blob);
+        blobs.push(bytes.clone());
     }
     let export_ns = ns(start, distinct.len());
     let mut fresh = Bdd::new(space.len(), Limits { nodes: 1 << 22, cache_bits: 16 })?;
     let start = Instant::now();
-    for &blob in blobs.iter() {
+    for blob in blobs.iter() {
         black_box(import(&mut fresh, &space, blob)?);
     }
     let import_ns = ns(start, blobs.len());
@@ -412,7 +510,11 @@ fn random(out: &mut impl Write) -> Result<(), Error> {
     let imp = since(start);
     let start = Instant::now();
     for i in 0..ops {
-        black_box(bdd.restrict(pool[i % 1000], Var::new(u16::try_from(i % usize::from(VARS))?), i & 1 == 1)?);
+        black_box(bdd.restrict(
+            pool[i % 1000],
+            Var::new(u16::try_from(i % usize::from(VARS))?),
+            i & 1 == 1,
+        )?);
     }
     let res = since(start);
     writeln!(out, "random over {VARS} variables: 1000 conditions in {nodes} nodes")?;
@@ -438,7 +540,6 @@ fn random(out: &mut impl Write) -> Result<(), Error> {
 
 fn main() -> Result<(), Error> {
     let mut out = std::io::stdout().lock();
-    // Each file's parsed text and completed space tables live in its own arena.
     for path in std::env::args().skip(1) {
         measure(&mut out, &path)?;
     }

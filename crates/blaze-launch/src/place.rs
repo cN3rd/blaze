@@ -17,14 +17,10 @@
 //! Nothing here touches memory or knows a process: the driver resolves the places
 //! (`blaze-launch-rt`), this module computes bytes.
 
-// The output buffers are the caller's ([`crate::sink::Bytes`]); the pool's own table is
-// blaze-own's.
-use core::alloc::Allocator;
+// The output buffers are the caller's ([`crate::sink::Bytes`]).
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use alloc::vec::Vec as CapVec;
+use alloc::vec::Vec;
 
 use crate::record::{Datum, Fixup, Kind, Place, Record, Through, To, What};
 use crate::sink::Bytes;
@@ -86,23 +82,13 @@ impl Entry {
 }
 
 /// The pool of a record, and so the body's placed length. A function of the record alone.
-pub struct Pool<A: Allocator> {
-    alloc: Erased<A>,
-    entries: CapVec<Entry>,
+pub struct Pool {
+    entries: Vec<Entry>,
     /// Indexed by fixup ordinal. Direct and slot references need no entry, so a
     /// trailing run of those (including a wholly pool-free record) costs nothing.
-    indices: CapVec<usize>,
+    indices: Vec<usize>,
     /// The body's length, placed: its code, then the pool.
     pub len: u64,
-}
-
-impl<A: Allocator> Drop for Pool<A> {
-    fn drop(&mut self) {
-        { 
-            self.entries.clear(); self.entries.shrink_to_fit();
-            self.indices.clear(); self.indices.shrink_to_fit();
-        }
-    }
 }
 
 const NO_ENTRY: usize = usize::MAX;
@@ -151,10 +137,9 @@ fn bucket(entries: &[Entry], slots: &[usize], through: Through, to: To) -> usize
 /// Append only on first use. The index never determines layout and dies before placement.
 #[inline]
 fn intern(
-    entries: &mut CapVec<Entry>,
-    slots: &mut CapVec<usize>,
+    entries: &mut Vec<Entry>,
+    slots: &mut Vec<usize>,
     entry: Entry,
-    handle: Alloc<'_>,
 ) -> Result<usize, PlaceError> {
     const TINY: usize = 8;
     let invalid_slot = PlaceError { at: None, what: "invalid pool hash table", value: entry.at };
@@ -174,7 +159,6 @@ fn intern(
             what: "pool hash table size overflow",
             value: crate::wide(next),
         })?;
-        slots.try_reserve_exact(capacity - slots.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?;
         slots.clear();
         slots.resize(capacity, NO_ENTRY);
         for (i, e) in entries.iter().enumerate() {
@@ -191,21 +175,6 @@ fn intern(
     Ok(*index)
 }
 
-fn pool_allocation(cause: blaze_own::AllocFailure) -> PlaceError {
-    match cause {
-        blaze_own::AllocFailure::CapacityOverflow { len, additional, .. } => PlaceError {
-            at: None,
-            what: "pool table capacity overflow",
-            value: crate::wide(len).saturating_add(crate::wide(additional)),
-        },
-        blaze_own::AllocFailure::Refused { layout, .. } => PlaceError {
-            at: None,
-            what: "allocator refused pool table bytes",
-            value: crate::wide(layout.size()),
-        },
-    }
-}
-
 fn padded_code_len(record: &Record<'_>) -> Result<u64, PlaceError> {
     crate::bundle_archive::padded_len(record.bytes.len()).map(crate::wide).ok_or(PlaceError {
         at: None,
@@ -216,7 +185,7 @@ fn padded_code_len(record: &Record<'_>) -> Result<u64, PlaceError> {
 
 /// Lays out the pool of `record`, a function's: one entry for each distinct thing a fixup
 /// reaches through a word that is not a function's slot word, in the order of the fixups.
-pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<A>, PlaceError> {
+pub fn pool(record: &Record<'_>) -> Result<Pool, PlaceError> {
     if record.what != What::Code {
         return Err(PlaceError { at: None, what: "a static's record placed as code", value: 0 });
     }
@@ -225,17 +194,15 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
     }
     let len = padded_code_len(record)?;
     let mut pool = Pool {
-        alloc: Erased::new(alloc),
-        entries: CapVec::new(),
-        indices: CapVec::new(),
+        entries: Vec::new(),
+        indices: Vec::new(),
         len,
     };
-    let handle = pool.alloc.handle();
     {
         // Read each place once. The temporary tables expire before the pool moves.
-        let mut functions = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?;
+        let mut functions = Vec::with_capacity(record.places.len());
         functions.extend(record.places.iter().map(|it| it == Place::Function));
-        let mut slots = CapVec::new();
+        let mut slots = Vec::new();
         for (ordinal, fixup) in record.fixups.iter().enumerate() {
             let through = fixup.kind.through();
             let function = match fixup.to {
@@ -253,13 +220,12 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
             }
             let entry = Entry { through, to: fixup.to, at: pool.len };
             let next = pool.entries.len();
-            let index = intern(&mut pool.entries, &mut slots, entry, handle)?;
+            let index = intern(&mut pool.entries, &mut slots, entry)?;
             if index == next {
                 pool.len = pool.len.checked_add(entry.width()).ok_or_else(|| {
                     refuse(&fixup, "pool extends past the address space", pool.len)
                 })?;
             }
-            pool.indices.try_reserve(ordinal + 1 - pool.indices.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?;
             pool.indices.resize(ordinal, NO_ENTRY);
             pool.indices.push(index);
         }
@@ -287,9 +253,9 @@ pub enum Abs {
 /// slot's word, an entry thunk), so a body moved with that mapping differs in these words
 /// alone. A fixup relative to anything outside the mapping (a static, a datum or an outside
 /// symbol reached with no word between) is refused: such a body cannot be moved.
-pub fn absolutes<A: Allocator>(
+pub fn absolutes(
     record: &Record<'_>,
-    pool: &Pool<A>,
+    pool: &Pool,
     mut each: impl FnMut(u64, Abs),
 ) -> Result<(), PlaceError> {
     for entry in pool.entries.iter() {
@@ -390,9 +356,9 @@ fn thread_local(fixup: &Fixup, bounds: &[Bound]) -> Result<(u64, u64), PlaceErro
 /// Clears `out` and fills it with the body of `record` as it must be at address `at`: its
 /// code with every fixup written, then its pool (`pool`, [`pool`] of the same record).
 /// `bounds` gives what each place is, `data` the address each datum was placed at.
-pub fn place<A: Allocator, O: Bytes>(
+pub fn place<O: Bytes>(
     record: &Record<'_>,
-    pool: &Pool<A>,
+    pool: &Pool,
     at: u64,
     bounds: &[Bound],
     data: &[u64],
@@ -645,9 +611,8 @@ mod tests {
 
     #[test]
     fn promotion_preserves_both_parts_of_the_key() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut entries = CapVec::new();
-        let mut slots = CapVec::new();
+        let mut entries = Vec::new();
+        let mut slots = Vec::new();
         let keys = [
             (Through::Got, To::Own),
             (Through::Got, To::Place(0)),
@@ -662,8 +627,8 @@ mod tests {
         for n in [8, 9] {
             for (i, &(through, to)) in keys[..n].iter().enumerate() {
                 let entry = Entry { through, to, at: crate::wide(entries.len()) };
-                assert_eq!(intern(&mut entries, &mut slots, entry, alloc), Ok(i));
-                assert_eq!(intern(&mut entries, &mut slots, entry, alloc), Ok(i));
+                assert_eq!(intern(&mut entries, &mut slots, entry), Ok(i));
+                assert_eq!(intern(&mut entries, &mut slots, entry), Ok(i));
             }
             assert_eq!(slots.is_empty(), n == 8);
             assert_eq!(entries.len(), n);
@@ -700,12 +665,11 @@ mod tests {
             unwind: None,
             name: "large_pool",
         };
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut layout = pool(&record, alloc).expect("layout");
+        let mut layout = pool(&record).expect("layout");
         assert_eq!(layout.entries.len(), N);
         assert_eq!(layout.len, crate::wide(N * 16));
         let bounds: [Bound; N] = core::array::from_fn(|i| Bound::At(0x1000 + crate::wide(i)));
-        let mut out = CapVec::new();
+        let mut out = Vec::new();
         layout.len += 8;
         assert!(place(&record, &layout, 0x8000, &bounds, &[], &mut out).is_err());
         assert!(out.is_empty());

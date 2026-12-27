@@ -286,10 +286,10 @@ pub(crate) struct Workers<'c, S: Schedule = Chosen> {
     clock: &'c Clock,
     /// One a task of the last phase: in the request's arena (engine_phase_mem.rs), as the pool
     /// lives to the request's end.
-    times: Vec<u64, SharedAlloc<'c>>,
+    times: Vec<u64>,
     /// What each task of the last phase used on its worker (D169): beside `times`, by task; a
     /// task whose two snapshots were refused (it moved threads between them) says why.
-    used: Vec<Result<blaze_mem::meter::Used, blaze_mem::meter::Unpaired>, SharedAlloc<'c>>,
+    used: Vec<Result<blaze_mem::meter::Used, blaze_mem::meter::Unpaired>>,
     /// Every task's use over every phase this pool ran, all on its workers' threads, none on
     /// the command's: what the profile's reconciliation counts beside the command's phases.
     used_all: blaze_mem::meter::Spread,
@@ -327,8 +327,8 @@ impl<'c, S: Schedule> Workers<'c, S> {
         Workers {
             workers: opts.workers,
             clock: opts.clock,
-            times: Vec::new_in(opts.alloc),
-            used: Vec::new_in(opts.alloc),
+            times: Vec::new(),
+            used: Vec::new(),
             used_all: blaze_mem::meter::Spread::NONE,
             board: opts.board,
             alloc: opts.alloc,
@@ -375,7 +375,7 @@ impl<'a, S: Schedule> Pool<'a> for Workers<'_, S> {
             return;
         }
         let workers = usize::try_from(self.workers.get()).unwrap_or(usize::MAX);
-        let mut starts = Vec::new_in(self.alloc);
+        let mut starts = Vec::new();
         S::plan(tasks.len(), workers, buffers.len(), &mut starts);
         let chunks = starts.len().saturating_sub(1);
         self.times.resize(tasks.len(), 0);

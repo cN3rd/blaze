@@ -468,7 +468,7 @@ impl Mounted {
         if !matches!(&backing, Backing::Fresh(..)) && generation(unit.identity.store_id(), bytes) != key {
             return Err(invalid("the global shard does not match its closed dependency generation"));
         }
-        let mut rows = std::vec::Vec::new_in(alloc);
+        let mut rows = std::vec::Vec::new();
         check_heads(bytes, Some((names, tool)), Some(&mut rows)).map_err(invalid)?;
         Ok(Arc::new_in(Self { key: physical, generation: key, backing, rows }, alloc))
     }
@@ -523,7 +523,7 @@ impl Globals {
         Self {
             target: ContentId::of(blaze_ids::TARGET_TRIPLE_DOMAIN, target.as_bytes()), tool, heap,
             triple: target.into(), std_cache: None,
-            units: Arc::new_in(BTreeMap::new_in(heap.shared()), heap.shared()),
+            units: Arc::new_in(BTreeMap::new(), heap.shared()),
         }
     }
 
@@ -552,7 +552,7 @@ impl Globals {
         open: impl FnOnce(Shared) -> Result<Snapshot<Shared>, CliError>,
     ) -> Result<(), CliError> {
         let alloc = self.heap.shared();
-        let mut pending = BTreeMap::new_in(alloc);
+        let mut pending = BTreeMap::new();
         for krate in crates.iter().filter(|one| one.closed) {
             if krate.member {
                 return Err(invalid("a workspace member cannot supply a closed global shard"));
@@ -657,7 +657,7 @@ impl Globals {
     pub(crate) fn seal(&mut self, pending: &[(Key, Key, &[u8])]) -> Result<(), CliError> {
         let alloc = self.heap.shared();
         let scratch = self.heap.alloc();
-        let mut batches = BTreeMap::new_in(scratch);
+        let mut batches = BTreeMap::new();
         for &(key, names, raw) in pending {
             if let Some(old) = self.get(names, key) {
                 if old.get(32..) != Some(raw) {

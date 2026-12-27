@@ -106,7 +106,7 @@ fn said(line: &mut Line, offset: u64, regs: Option<Regs>, bytes: &[u8]) {
 fn a_discriminant_trap_says_the_value_it_read_and_the_enum() {
     let inline = Inline::<8192>::new();
     let erased = Erased::new(&inline);
-    let mut bytes = Vec::new_in(erased.handle());
+    let mut bytes = Vec::new();
     encode(&trap_record(erased.handle()), &mut bytes);
     let mut line = Line { bytes: [0; 2048], len: 0 };
 

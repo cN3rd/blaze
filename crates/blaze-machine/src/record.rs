@@ -1,13 +1,13 @@
 //! [`RecordHandler`]: deterministic transcript recorder wrapping any [`Handler`].
 //!
-//! Captures every `(request, outcome)` step inline in a [`FixedVec`] with zero heap allocation,
+//! Captures every `(request, outcome)` step inline in an [`ArrayVec`],
 //! then converts any recorded live or simulated run directly into:
 //! - an in-memory zero-IO [`Script`] via [`RecordHandler::into_script`], or
 //! - copy-pasteable Rust [`Script`] unit-test source via [`RecordHandler::emit_script_source`].
 
 use core::fmt;
 
-use crate::fixed::FixedVec;
+use arrayvec::ArrayVec;
 use crate::script::DEFAULT_SCRIPT_CAP;
 use crate::{CancelReason, Handler, Perform, Request, Script, Stopped};
 
@@ -36,10 +36,10 @@ pub enum TranscriptEntry<Req, Ans> {
 }
 
 /// Transparent [`Handler`] wrapper that forwards every request to an inner handler `H` while
-/// recording the exact `(request, outcome)` transcript inline with zero heap allocation.
+/// recording the exact `(request, outcome)` transcript in bounded inline storage.
 pub struct RecordHandler<'h, H, Req, Ans, const N: usize = DEFAULT_SCRIPT_CAP> {
     inner: &'h mut H,
-    entries: FixedVec<TranscriptEntry<Req, Ans>, N>,
+    entries: ArrayVec<TranscriptEntry<Req, Ans>, N>,
     overflowed: usize,
 }
 
@@ -55,12 +55,12 @@ impl<'h, H, Req, Ans, const N: usize> RecordHandler<'h, H, Req, Ans, N> {
     /// Wraps `inner` and stores up to `N` recorded transcript entries inline.
     #[inline]
     pub fn with_capacity(inner: &'h mut H) -> Self {
-        Self { inner, entries: FixedVec::new(), overflowed: 0 }
+        Self { inner, entries: ArrayVec::new(), overflowed: 0 }
     }
 
     /// Borrows all recorded transcript entries in execution order.
     #[inline]
-    pub const fn entries(&self) -> &FixedVec<TranscriptEntry<Req, Ans>, N> {
+    pub const fn entries(&self) -> &ArrayVec<TranscriptEntry<Req, Ans>, N> {
         &self.entries
     }
 
@@ -95,7 +95,7 @@ impl<'h, H, Req, Ans, const N: usize> RecordHandler<'h, H, Req, Ans, N> {
 
     /// Consumes the recorder and returns the recorded entries vector.
     #[inline]
-    pub fn into_entries(self) -> FixedVec<TranscriptEntry<Req, Ans>, N> {
+    pub fn into_entries(self) -> ArrayVec<TranscriptEntry<Req, Ans>, N> {
         self.entries
     }
 
@@ -196,7 +196,7 @@ where
             Perform::Answered(ans) => {
                 let recorded = Req::record_answer(&ans);
                 if entries
-                    .push(TranscriptEntry::Answered { req: req_copy, ans: recorded })
+                    .try_push(TranscriptEntry::Answered { req: req_copy, ans: recorded })
                     .is_err()
                 {
                     *overflowed = overflowed.saturating_add(1);
@@ -204,7 +204,7 @@ where
                 deliver(Perform::Answered(ans))
             }
             Perform::Stopped(stopped) => {
-                if entries.push(TranscriptEntry::Stopped { req: req_copy, stopped }).is_err() {
+                if entries.try_push(TranscriptEntry::Stopped { req: req_copy, stopped }).is_err() {
                     *overflowed = overflowed.saturating_add(1);
                 }
                 deliver(Perform::Stopped(stopped))

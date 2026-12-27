@@ -12,21 +12,11 @@
 //! - [`view_borrows`]: field-level split-borrow view loan checker for partial-borrow views
 //!   (`&mut S.{a, b}` + `&S.{c}`) and `Soa<T>` split-column borrows.
 //!
-//! Every analysis is a sans-IO function of a flow and an allocator the caller names; every loop
+//! Every analysis is a sans-IO function of a flow; every loop
 //! over a graph is bounded. Tier two counts deterministic work and refuses the body
 //! with [`flow::Bound::TierTwo`] if its budget is exhausted.
 
-#![no_std]
 #![forbid(unsafe_code)]
-// Shipped code names no `std::`/`alloc::` path; tests take Rust's std below.
-// #![deny(blaze::std_use)]
-#![feature(btreemap_alloc)]
-#![feature(allocator_ext)]
-extern crate alloc;
-
-use blaze_own::cap::VecCompat;
-#[cfg(test)]
-extern crate std;
 
 #[cfg(test)]
 #[track_caller]
@@ -55,151 +45,19 @@ fn must_some<T>(value: Option<T>, msg: &str) -> T {
     }
 }
 
-/// The tests' allocator: the test heap's handle (`blaze_own::testing`), never `Global`.
-#[cfg(test)]
-pub(crate) fn test_alloc() -> blaze_own::Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
-
-use blaze_own::blaze_int::Cast;
-#[cfg(not(target_pointer_width = "16"))]
-use blaze_own::blaze_int::idx as wide;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::cap;
-use core::alloc::Allocator;
-
-/// Preserve the low native word of a packed index on targets without blaze_int::idx.
-#[cfg(target_pointer_width = "16")]
-#[doc(hidden)]
 #[inline]
 pub const fn wide(index: u32) -> usize {
-    let [lo, hi, ..] = index.to_le_bytes();
-    usize::from_le_bytes([lo, hi])
+    index as usize
 }
 
 #[inline]
 fn low32(index: usize) -> u32 {
-    (index as u32)
+    index as u32
 }
 
 #[inline]
 fn count64(count: usize) -> u64 {
-    (count as u64)
-}
-
-// Register cleanup immediately so errors release every completed column.
-fn guarded<T>(
-     value: T,
-    _alloc: Alloc<'_>,
-) -> T
-{
-    value
-}
-
-/// Keep the original allocator for growth and teardown. Expose only the slice
-/// so a caller cannot exchange buffers across allocators.
-#[doc(hidden)]
-// #[blaze::covariant(T, A)]
-pub struct ScratchVec<T, A: Allocator> {
-    values: cap::Vec<T>,
-    alloc: A,
-}
-
-impl<T, A: Allocator> Drop for ScratchVec<T, A> {
-    fn drop(&mut self) {
-        // Detach and free the buffer before Rust drops the allocator field.
-        {  self.values.clear(); self.values.shrink_to_fit(); }
-    }
-}
-
-impl<T, A: Allocator> ScratchVec<T, A> {
-    pub fn new_in(alloc: A) -> Self {
-        Self { values: cap::Vec::new(), alloc }
-    }
-
-    pub fn with_capacity_in(capacity: usize, alloc: A) -> Self {
-        let mut out = Self::new_in(alloc);
-        {  out.values.reserve_exact(capacity); }
-        out
-    }
-
-    pub fn from_elem_in(value: T, len: usize, alloc: A) -> Self where T: Clone {
-        let mut out = Self::with_capacity_in(len, alloc);
-        out.resize(len, value);
-        out
-    }
-
-    pub fn from_slice_in(slice: &[T], alloc: A) -> Self where T: Clone {
-        let mut out = Self::with_capacity_in(slice.len(), alloc);
-        out.extend_from_slice(slice);
-        out
-    }
-
-    pub fn from_iter_in(iter: impl IntoIterator<Item = T>, alloc: A) -> Self {
-        let mut out = Self::new_in(alloc);
-        out.extend(iter);
-        out
-    }
-
-    pub fn allocator(&self) -> &A { &self.alloc }
-    pub fn as_slice(&self) -> &[T] { self.values.as_slice() }
-    pub fn as_mut_slice(&mut self) -> &mut [T] { self.values.as_mut_slice() }
-    pub fn clear(&mut self) { self.values.clear(); }
-    pub fn truncate(&mut self, len: usize) { self.values.truncate(len); }
-    pub fn pop(&mut self) -> Option<T> { self.values.pop() }
-    pub fn remove_shift(&mut self, index: usize) -> T { self.values.remove(index) }
-    pub fn dedup(&mut self) where T: Copy + PartialEq { self.values.dedup(); }
-    pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
-        self.values.retain_mut(|value| keep(value));
-    }
-
-    pub fn push(&mut self, value: T) {
-        {  self.values.push(value); }
-    }
-
-    pub fn insert_shift(&mut self, index: usize, value: T) {
-        {  self.values.insert(index, value); }
-    }
-
-    pub fn reserve(&mut self, additional: usize) {
-        {  self.values.reserve(additional); }
-    }
-
-    pub fn resize(&mut self, len: usize, value: T) where T: Clone {
-        {  self.values.resize(len, value); }
-    }
-
-    pub fn extend_from_slice(&mut self, slice: &[T]) where T: Clone {
-        {  self.values.extend_from_slice(slice); }
-    }
-}
-
-impl<T, A: Allocator> Extend<T> for ScratchVec<T, A> {
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        {  self.values.extend(iter); }
-    }
-}
-
-impl<T, A: Allocator> core::ops::Deref for ScratchVec<T, A> {
-    type Target = [T];
-    fn deref(&self) -> &[T] { self.as_slice() }
-}
-
-impl<T, A: Allocator> core::ops::DerefMut for ScratchVec<T, A> {
-    fn deref_mut(&mut self) -> &mut [T] { self.as_mut_slice() }
-}
-
-impl<'a, T, A: Allocator> IntoIterator for &'a ScratchVec<T, A> {
-    type Item = &'a T;
-    type IntoIter = core::slice::Iter<'a, T>;
-    fn into_iter(self) -> Self::IntoIter { self.iter() }
-}
-
-impl<'a, T, A: Allocator> IntoIterator for &'a mut ScratchVec<T, A> {
-    type Item = &'a mut T;
-    type IntoIter = core::slice::IterMut<'a, T>;
-    fn into_iter(self) -> Self::IntoIter { self.iter_mut() }
+    count as u64
 }
 
 pub mod bits;

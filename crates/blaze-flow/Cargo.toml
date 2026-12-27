@@ -13,13 +13,12 @@ repository.workspace = true
 [lib]
 doctest = false
 
-# core and alloc only; the allocator is a value the caller passes in.
+# Uses standard library collections for analysis storage.
 [dependencies]
 
 [dev-dependencies]
 # `check`, `control`: the simulations and their planted-bug controls.
 blaze-sim.workspace = true
-# `blaze_own::testing::heap()`, the tests' root allocator (lib.rs `test_alloc`).
 
 [lints]
 workspace = true

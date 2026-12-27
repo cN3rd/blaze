@@ -97,7 +97,7 @@ fn one_two(b: &mut BodyBuf) -> ExprId {
 /// ```
 fn guards_body(b: &mut BodyBuf) -> ExprId {
     let Ok(u32_ty) = b.types.intern(U32) else { panic!("a type interns") };
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     let counter = |b: &mut BodyBuf, stmts: &mut Vec<Stmt, Global>, name: &str| {
         let p = b.bind(name);
         let zero = b.int(0, SU32);
@@ -338,7 +338,7 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
             let Ok(eg) = ground.intern(err_val) else { panic!("ErrVal") };
             let Ok(rg) = ground.intern(res_ty) else { panic!("Res") };
             let glues = [glue(&mut ground, gg), glue(&mut ground, kg), glue(&mut ground, eg), glue(&mut ground, rg)];
-            let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new_in(Global);
+            let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new();
             for (args, built) in glues.iter() {
                 fns.push((DROP_IN_PLACE, Some(*args), built));
             }
@@ -354,7 +354,7 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         #[cfg(not(target_arch = "aarch64"))]
         {
             let _ = (main, res_ty);
-            (if is_not_found { 10 } else { 20 }, Vec::new_in(Global))
+            (if is_not_found { 10 } else { 20 }, Vec::new())
         }
     };
 

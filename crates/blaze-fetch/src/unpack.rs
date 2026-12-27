@@ -177,8 +177,8 @@ pub fn crate_record<'a>(
     archive: &[u8],
     limits: &Limits,
     alloc: Alloc<'a>,
-) -> Result<(Vec<u8, Alloc<'a>>, Made), UnpackError> {
-    crate_record_in(name, version, sha256, archive, limits, Vec::new_in(alloc), alloc)
+) -> Result<(Vec<u8>, Made), UnpackError> {
+    crate_record_in(name, version, sha256, archive, limits, Vec::new(), alloc)
 }
 
 /// [`crate_record`], written into `out`: a reservation's bytes ([`pack::Fixed`]) or the heap.
@@ -493,7 +493,7 @@ fn walk_tar<E>(
     let mut first_folder: Option<alloc::string::String> = None;
     let mut spellings = CapVec::new();
     let mut components: alloc::collections::BTreeMap<_, (usize, core::ops::Range<usize>), _> =
-        alloc::collections::BTreeMap::new_in(alloc);
+        alloc::collections::BTreeMap::new();
     let mut seen = alloc::collections::BTreeMap::<alloc::string::String, tar::EntryType>::new();
     let mut path_bytes = 0usize;
     let mut files = 0u32;

@@ -654,8 +654,8 @@ fn send_of<'w>(key: Key, payload: &[u8], crates: &[CrateIn<'_>], platform: Platf
     } else {
         NativeLoadMode::Lazy
     };
-    let mut words: Vec<blaze_launch::wire::run::Symbol, &'w Frame> = Vec::with_capacity_in(names.len(), ask.words);
-    let mut items: Vec<blaze_id::ItemKey, &'w Frame> = Vec::with_capacity_in(names.len(), ask.words);
+    let mut words: Vec<blaze_launch::wire::run::Symbol, &'w Frame> = Vec::with_capacity(names.len());
+    let mut items: Vec<blaze_id::ItemKey, &'w Frame> = Vec::with_capacity(names.len());
     if !names.is_empty() {
         // Each word's Rust function: the export of that name among the crates' tables.
         let erased = blaze_own::Erased::new(scratch);
@@ -1142,8 +1142,8 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
     let ask = &standing.native;
     let alloc = out_bump.alloc();
     let crates = &prepared.crates;
-    let mut tables = Vec::with_capacity_in(crates.len(), out_frame);
-    let mut outputs = Vec::with_capacity_in(crates.len(), out_frame);
+    let mut tables = Vec::with_capacity(crates.len());
+    let mut outputs = Vec::with_capacity(crates.len());
     for c in crates.iter() {
         match native_links::open_table(c.table, alloc) {
             Ok(Table::Links(links)) => tables.push(links),
@@ -1186,7 +1186,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
     }
     sort_inits(&mut inits);
 
-    let mut linked = Vec::with_capacity_in(crates.len(), out_frame);
+    let mut linked = Vec::with_capacity(crates.len());
     for (c, (table, output)) in crates.iter().zip(tables.iter().zip(outputs.iter().copied())) {
         linked.push(ProgramCrate { package: c.package, outputs: output, links: table });
     }
@@ -1283,7 +1283,7 @@ pub(crate) fn layout_native_module_crates<'s>(
         return Ok(None);
     }
     let alloc = out_bump.alloc();
-    let mut tables = Vec::with_capacity_in(crates.len(), out_frame);
+    let mut tables = Vec::with_capacity(crates.len());
     for c in crates.iter() {
         match native_links::open_table(c.table, alloc) {
             Ok(Table::Links(links)) => tables.push(links),
@@ -1328,7 +1328,7 @@ pub(crate) fn layout_native_module_crates<'s>(
     }
     sort_inits(&mut inits);
 
-    let mut linked = Vec::with_capacity_in(crates.len(), out_frame);
+    let mut linked = Vec::with_capacity(crates.len());
     for (c, table) in crates.iter().zip(tables.iter()) {
         linked.push(ProgramCrate { package: c.package, outputs: c.outputs, links: table });
     }
@@ -1340,7 +1340,7 @@ pub(crate) fn layout_native_module_crates<'s>(
                 .as_str()
                 .to_owned()
         })?;
-    let mut installs = Vec::with_capacity_in(asked.len(), out_frame);
+    let mut installs = Vec::with_capacity(asked.len());
     for one in asked.iter() {
         let Source::Stub(at) = one.source else { continue };
         let sdk = match sdk {
@@ -1608,7 +1608,7 @@ struct ResolvedStubs<'s> {
 fn stubs_read<'s, 'w>(asked: &[Asked<'s>], sdk: Option<blaze_apple_sdk::Sdk<'_>>, ask: &NativeAsk<'w>, scratch: &'s Frame) -> Result<ResolvedStubs<'s>, NativeError<'w>> {
     let erased = blaze_own::Erased::new(scratch);
     let mut entries = { let alloc = erased.handle(); crate::guarded::Scratch::with_capacity(asked.len(), alloc) };
-    let mut installs = Vec::with_capacity_in(asked.len(), scratch);
+    let mut installs = Vec::with_capacity(asked.len());
     for one in asked {
         let Source::Stub(at) = one.source else { continue };
         let Some(sdk) = sdk else { return Err(NativeError::Sdk { words: "none was handed to the image (engine_native.rs `stubs_read`)" }) };

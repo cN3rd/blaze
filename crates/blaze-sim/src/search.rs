@@ -1,7 +1,6 @@
 //! Bounded seeded property runs. A failed seed and its recorded choices are the reproduction.
 
-use blaze_int::splitmix::SplitMixExt;
-use rand_xoshiro::SplitMix64;
+use rand_xoshiro::{SplitMix64, rand_core::SeedableRng};
 
 use crate::limits::{Point, PointId};
 use crate::observe::{ObserveMode, Tally};
@@ -127,38 +126,31 @@ impl Ended {
 pub struct Failure { pub origin: Origin, pub text: String }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Broke { Oracle(String), Harness(String) }
-impl blaze_text::Show for Broke {
-    fn show<P: blaze_text::Put + ?Sized>(&self, out: &mut P) {
-        let (by, text) = match self { Self::Oracle(text) => ("the oracle: ", text), Self::Harness(text) => ("the harness: ", text) };
-        out.put_str(by);
-        out.put_str(text);
-    }
-}
 impl core::fmt::Display for Broke {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result { core::fmt::Display::fmt(&blaze_text::Shown(self), f) }
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Oracle(text) => write!(f, "the oracle: {text}"),
+            Self::Harness(text) => write!(f, "the harness: {text}"),
+        }
+    }
 }
 impl core::error::Error for Broke {}
 
-pub type SaidPart<'a> = &'a dyn Fn(&mut dyn blaze_text::Put);
-#[doc(hidden)]
-pub use blaze_text::{Put as __Put, Show as __Show};
+pub type SaidPart<'a> = &'a dyn core::fmt::Display;
 #[doc(hidden)]
 pub fn said(parts: &[SaidPart<'_>]) -> String {
-    struct Into<'a>(&'a mut String);
-    impl blaze_text::Put for Into<'_> {
-        fn put_str(&mut self, text: &str) { self.0.push_str(text); }
-    }
+    use core::fmt::Write;
     let mut text = String::new();
-    for part in parts { part(&mut Into(&mut text)); }
+    for part in parts { write!(text, "{part}").expect("writing to String cannot fail"); }
     text
 }
 #[macro_export]
 macro_rules! broke {
     (oracle: $($part:expr),+ $(,)?) => {
-        $crate::Broke::oracle_parts(&[$(&|o: &mut dyn $crate::search::__Put| $crate::search::__Show::show(&$part, o)),+])
+        $crate::Broke::oracle_parts(&[$(&$part as &dyn core::fmt::Display),+])
     };
     (harness: $($part:expr),+ $(,)?) => {
-        $crate::Broke::harness_parts(&[$(&|o: &mut dyn $crate::search::__Put| $crate::search::__Show::show(&$part, o)),+])
+        $crate::Broke::harness_parts(&[$(&$part as &dyn core::fmt::Display),+])
     };
 }
 impl Broke {
@@ -247,7 +239,7 @@ impl Search {
         let (phase, prefix, tail) = if let Some(values) = self.config.given.tape.as_deref() {
             (Phase::Given, values, Tail::Calm)
         } else {
-            (Phase::Generate, &[][..], Tail::Seeded(SplitMix64::new(self.first.wrapping_add(u64::from(self.ran)))))
+            (Phase::Generate, &[][..], Tail::Seeded(SplitMix64::seed_from_u64(self.first.wrapping_add(u64::from(self.ran)))))
         };
         Next::Run(Proposal { phase, prefix, tail })
     }
@@ -298,13 +290,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn broke_parts_keep_their_display_order() {
+        assert_eq!(crate::broke!(oracle: "value ", 42).to_string(), "the oracle: value 42");
+        assert_eq!(crate::broke!(harness: "step ", 7).to_string(), "the harness: step 7");
+    }
+
+    #[test]
     fn failing_seed_replays_with_its_recorded_choices() {
         let body = |tape: &Tape| {
             let value = tape.index(17, "choice");
-            if value == 3 { Err(Broke::oracle("planted")) } else { Ok(()) }
+            if value == 3 { Err(Broke::oracle("failure")) } else { Ok(()) }
         };
         let first = crate::check::search(Config::cases(128), body);
-        let Verdict::Failed(failed) = first else { panic!("planted bug was not caught: {first:?}") };
+        let Verdict::Failed(failed) = first else { panic!("failing seed was not found: {first:?}") };
         let seed = failed.seed.expect("a seeded failure");
         assert_eq!(failed.failure.origin, Origin::Oracle);
         assert_eq!(failed.shrink_runs, 0);

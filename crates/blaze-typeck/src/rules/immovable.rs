@@ -74,7 +74,7 @@ enum TyWork<'w> {
 }
 
 fn push_adt_fields<'w>(
-    work: &mut Vec<TyWork<'w>, Alloc<'_>>,
+    work: &mut Vec<TyWork<'w>>,
     owner: ItemKey,
     adt: Adt<'w>,
     env: Option<u32>,
@@ -239,7 +239,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         }
 
         // Iterative AST walk over the body checking all move sites and `mem::swap`/`replace` calls.
-        let mut tasks: Vec<AstTask, Alloc<'a>> = Vec::with_capacity_in(32, self.alloc);
+        let mut tasks: Vec<AstTask> = Vec::with_capacity(32);
         tasks.push(AstTask::Expr(self.body.root, UseCtx::Move));
 
         let mut steps = 0usize;
@@ -517,7 +517,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         scrutinee: ExprId,
         top_level: bool,
         cache: &mut ImmovableCache<'a>,
-        tasks: &mut Vec<AstTask, Alloc<'a>>,
+        tasks: &mut Vec<AstTask>,
     ) -> Result<(), Stop> {
         let node = self.body.pat(pat)?;
         match node {
@@ -698,7 +698,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
             return Ok(cached);
         }
         // Leaf roots have an empty worklist and need neither allocation nor lang items.
-        let mut work: Vec<TyWork<'w>, Alloc<'a>> = Vec::new_in(self.alloc);
+        let mut work: Vec<TyWork<'w>> = Vec::new();
         let root = self.view(root_ty);
         match root {
             TyView::Bool

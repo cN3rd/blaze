@@ -1156,7 +1156,7 @@ impl SidecarIndex {
     pub(super) fn missing(&self) -> impl Iterator<Item = (ContentId, bool)> + '_ {
         // Backfill order determines the order of appended records.
         // The iterator owns its buffer beyond this scope, including when abandoned early.
-        let mut missing = std::vec::Vec::with_capacity_in(self.missing_sidecar_segs.len(), SIDECAR_ALLOC);
+        let mut missing = std::vec::Vec::with_capacity(self.missing_sidecar_segs.len());
         missing.extend(self.missing_sidecar_segs.iter().map(|(digest, sealed)| (ContentId(*digest), *sealed)));
         missing.sort_unstable_by_key(|&(digest, _)| digest);
         missing.into_iter()

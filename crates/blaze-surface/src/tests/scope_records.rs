@@ -92,7 +92,7 @@ pub(super) enum Plant {
 
 /// The `ModuleScope` record of `key(200)` with `rows` and two children's marks, given out of
 /// order.
-pub(super) fn write_scope(rows: &[ScopeEntry<&str>], plant: Plant) -> std::vec::Vec<u8, Alloc<'static>> {
+pub(super) fn write_scope(rows: &[ScopeEntry<&str>], plant: Plant) -> std::vec::Vec<u8> {
     let heap = blaze_own::testing::heap().alloc();
     { 
         let mut out = ScopeBuilder::new(key(200));

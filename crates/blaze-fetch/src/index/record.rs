@@ -26,7 +26,6 @@
 use alloc::vec::Vec as CapVec;
 use blaze_own::Alloc;
 use blaze_own::Int as _;
-use blaze_own::String;
 use blaze_text::{Put, Show, Writes as _};
 
 use super::line::{Bad, FIELDS, Field};
@@ -165,7 +164,7 @@ pub(crate) struct FRow {
 
 /// A file's rows as the parser builds them, every string in one buffer.
 pub(crate) struct Table<'a> {
-    pub(crate) strings: String<Alloc<'a>>,
+    pub(crate) strings: String,
     pub(crate) versions: CapVec<VRow>,
     pub(crate) deps: CapVec<DRow>,
     pub(crate) features: CapVec<FRow>,
@@ -188,7 +187,7 @@ impl Drop for Table<'_> {
 impl<'a> Table<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> Table<'a> {
         Table {
-            strings: String::new_in(alloc),
+            strings: String::new(),
             versions: CapVec::new(),
             deps: CapVec::new(),
             features: CapVec::new(),

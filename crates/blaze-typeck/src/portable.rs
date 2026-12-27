@@ -1101,21 +1101,21 @@ pub(crate) fn sorted_digests_is_subset(sub: &[u128], sup: &[u128]) -> bool {
 /// Source occurrences belong to one body's table, independent of type interning.
 #[derive(Debug)]
 pub(crate) struct BodyMetadata<'a> {
-    pub(crate) block_hazards: Vec<(ExprId, blaze_zir::UnsafeHazards), Alloc<'a>>,
+    pub(crate) block_hazards: Vec<(ExprId, blaze_zir::UnsafeHazards)>,
     pub(crate) fn_hazards: Option<blaze_zir::UnsafeHazards>,
-    pub(crate) is_patterns: Vec<(ExprId, blaze_zir::body::view::IsPatternExpr), Alloc<'a>>,
-    pub(crate) callables: Vec<(ExprId, crate::effect_row::Callable), Alloc<'a>>,
-    pub(crate) param_callables: Vec<(usize, crate::effect_row::Callable), Alloc<'a>>,
+    pub(crate) is_patterns: Vec<(ExprId, blaze_zir::body::view::IsPatternExpr)>,
+    pub(crate) callables: Vec<(ExprId, crate::effect_row::Callable)>,
+    pub(crate) param_callables: Vec<(usize, crate::effect_row::Callable)>,
 }
 
 impl<'a> BodyMetadata<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
-            block_hazards: Vec::new_in(alloc),
+            block_hazards: Vec::new(),
             fn_hazards: None,
-            is_patterns: Vec::new_in(alloc),
-            callables: Vec::new_in(alloc),
-            param_callables: Vec::new_in(alloc),
+            is_patterns: Vec::new(),
+            callables: Vec::new(),
+            param_callables: Vec::new(),
         }
     }
 
@@ -1229,7 +1229,7 @@ enum Own<'a> {
     },
     /// Behind a box of a trait object: the index's cell is invariant in its lifetime, and the
     /// object keeps the table covariant (the check below).
-    Stable(Box<dyn StableOwn + 'a, Alloc<'a>>),
+    Stable(Box<dyn StableOwn + 'a>),
 }
 
 impl Drop for Own<'_> {
@@ -1331,7 +1331,7 @@ struct RecordIndex<'a> {
 struct OwnIndex<'a> {
     /// Own nodes by content, to their own index (`i`, not the `PTy`).
     node_index: NodeIndex,
-    records: Option<Box<RecordIndex<'a>, Alloc<'a>>>,
+    records: Option<Box<RecordIndex<'a>>>,
     list_index: ListIndex<'a>,
     /// Per own interned list, in the order interned: where it is in the whole list column.
     list_rows: CapVec<List>,
@@ -1418,7 +1418,7 @@ impl<'a> OwnIndex<'a> {
 /// Stable columns cannot undo an append. Hide a tagged node or a name list
 /// until its matching defaults or schema row has also been written.
 struct Committed<'a, T> {
-    column: Box<dyn Stable<T> + 'a, Alloc<'a>>,
+    column: Box<dyn Stable<T> + 'a>,
     committed: Cell<u32>,
 }
 
@@ -1458,10 +1458,10 @@ impl<T> Stable<T> for Committed<'_, T> {
 struct StableCols<'a> {
     nodes: Committed<'a, PNode>,
     overlays: Cell<u32>,
-    lists: Box<dyn Stable<PTy> + 'a, Alloc<'a>>,
+    lists: Box<dyn Stable<PTy> + 'a>,
     record_schemas: Committed<'a, (RecordSchema, List)>,
     record_names: Committed<'a, Name>,
-    record_defaults: Box<dyn Stable<(PTy, u64)> + 'a, Alloc<'a>>,
+    record_defaults: Box<dyn Stable<(PTy, u64)> + 'a>,
     index: RefCell<OwnIndex<'a>>,
 }
 
@@ -2096,11 +2096,11 @@ impl<'a> PortableTys<'a> {
     /// through `&self` too ([`PortableTys::intern_shared`]); its index in `alloc`.
     pub fn new_stable(
         alloc: Alloc<'a>,
-        nodes: Box<dyn Stable<PNode> + 'a, Alloc<'a>>,
-        lists: Box<dyn Stable<PTy> + 'a, Alloc<'a>>,
-        record_schemas: Box<dyn Stable<(RecordSchema, List)> + 'a, Alloc<'a>>,
-        record_names: Box<dyn Stable<Name> + 'a, Alloc<'a>>,
-        record_defaults: Box<dyn Stable<(PTy, u64)> + 'a, Alloc<'a>>,
+        nodes: Box<dyn Stable<PNode> + 'a>,
+        lists: Box<dyn Stable<PTy> + 'a>,
+        record_schemas: Box<dyn Stable<(RecordSchema, List)> + 'a>,
+        record_names: Box<dyn Stable<Name> + 'a>,
+        record_defaults: Box<dyn Stable<(PTy, u64)> + 'a>,
     ) -> Result<PortableTys<'a>, CheckError> {
         if !nodes.as_slice().is_empty()
             || !lists.as_slice().is_empty()
@@ -2160,11 +2160,11 @@ impl<'a> PortableTys<'a> {
     pub fn over_stable(
         base: &'a PortableTys<'a>,
         alloc: Alloc<'a>,
-        nodes: Box<dyn Stable<PNode> + 'a, Alloc<'a>>,
-        lists: Box<dyn Stable<PTy> + 'a, Alloc<'a>>,
-        record_schemas: Box<dyn Stable<(RecordSchema, List)> + 'a, Alloc<'a>>,
-        record_names: Box<dyn Stable<Name> + 'a, Alloc<'a>>,
-        record_defaults: Box<dyn Stable<(PTy, u64)> + 'a, Alloc<'a>>,
+        nodes: Box<dyn Stable<PNode> + 'a>,
+        lists: Box<dyn Stable<PTy> + 'a>,
+        record_schemas: Box<dyn Stable<(RecordSchema, List)> + 'a>,
+        record_names: Box<dyn Stable<Name> + 'a>,
+        record_defaults: Box<dyn Stable<(PTy, u64)> + 'a>,
     ) -> Result<PortableTys<'a>, CheckError> {
         let mut t = PortableTys::new_stable(alloc, nodes, lists, record_schemas, record_names, record_defaults)?;
         t.set_base(base)?;
@@ -2357,8 +2357,8 @@ impl<'a> PortableTys<'a> {
             Some(b) => (b.own.record_schemas().len(), b.own.record_names().len(), b.own.record_defaults().len()),
             None => (0, 0, 0),
         };
-        fn copy_column<'b, T: Copy>(source: &[T], alloc: Alloc<'b>) -> Result<Vec<T, Alloc<'b>>, CheckError> {
-            let mut out = Vec::new_in(alloc);
+        fn copy_column<'b, T: Copy>(source: &[T], alloc: Alloc<'b>) -> Result<Vec<T>, CheckError> {
+            let mut out = Vec::new();
             out.try_extend_from_slice(source).map_err(table_alloc)?;
             Ok(out)
         }
@@ -2715,11 +2715,11 @@ pub struct OwnTys<'a> {
     base_record_schemas: u32,
     base_record_names: u32,
     base_record_defaults: u32,
-    nodes: Vec<PNode, Alloc<'a>>,
-    lists: Vec<PTy, Alloc<'a>>,
-    record_schemas: Vec<(RecordSchema, List), Alloc<'a>>,
-    record_names: Vec<Name, Alloc<'a>>,
-    record_defaults: Vec<(PTy, u64), Alloc<'a>>,
+    nodes: Vec<PNode>,
+    lists: Vec<PTy>,
+    record_schemas: Vec<(RecordSchema, List)>,
+    record_names: Vec<Name>,
+    record_defaults: Vec<(PTy, u64)>,
     /// The body's types are the base's own (lowered straight into it): read it whole.
     whole: bool,
 }
@@ -2734,11 +2734,11 @@ impl<'a> OwnTys<'a> {
             base_record_schemas: 0,
             base_record_names: 0,
             base_record_defaults: 0,
-            nodes: Vec::new_in(alloc),
-            lists: Vec::new_in(alloc),
-            record_schemas: Vec::new_in(alloc),
-            record_names: Vec::new_in(alloc),
-            record_defaults: Vec::new_in(alloc),
+            nodes: Vec::new(),
+            lists: Vec::new(),
+            record_schemas: Vec::new(),
+            record_names: Vec::new(),
+            record_defaults: Vec::new(),
             whole: false,
         }
     }
@@ -2759,7 +2759,7 @@ impl<'a> OwnTys<'a> {
     /// Copies the kept own columns into `alloc`.
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> OwnTys<'b> {
         OwnTys {
-            body: self.body.clone_in(alloc),
+            body: self.body.clone(),
             base_nodes: self.base_nodes,
             base_lists: self.base_lists,
             base_record_schemas: self.base_record_schemas,
@@ -3720,7 +3720,7 @@ use super::{
         assert_eq!(base.intern(PNode::Param(17)), Ok(PTy(1)));
     }
 
-    fn column<E: PartialEq + 'static>(rows: &'static [E]) -> Box<dyn Stable<E>, Alloc<'static>> {
+    fn column<E: PartialEq + 'static>(rows: &'static [E]) -> Box<dyn Stable<E>> {
         // Fixed storage accepts exactly the prescribed sequence, then fills.
         struct Column<T: 'static> {
             rows: &'static [T],
@@ -3744,7 +3744,7 @@ use super::{
                 self.len.set(0);
             }
         }
-        Box::new_in(Column { rows, len: Cell::new(0) }, heap().alloc())
+        Box::new(Column { rows, len: Cell::new(0) })
     }
 
     #[test]
@@ -3813,7 +3813,7 @@ use super::{
             assert_eq!(after.record_schemas().nth(usize::MAX), None);
             let fork = success(overlay.fork_in(alloc));
             assert!(fork.view().record_schemas().eq(after.record_schemas()));
-            success(overlay.keep_in(alloc)).clone_in(alloc)
+            success(overlay.keep_in(alloc)).clone()
         };
         success(base.register_record_schema(RecordSchema(9), &[Name(12)]));
         let snapshot = success(kept.view(&base));
@@ -3950,7 +3950,7 @@ use super::{
         let src = PTysView::flat(&oversized, &preds);
         let limit = super::CheckError::Limit(crate::error::Limit::ObjectPreds);
         assert_eq!(src.validate(), Err(limit));
-        let mut children = Vec::<PTy, _>::new_in(heap().alloc());
+        let mut children = Vec::<PTy, _>::new();
         assert_eq!(src.children_of(PNode::Dynamic(list), &mut children), Err(limit));
         assert!(children.is_empty());
         assert_eq!(dst.copy_from_view(src, PTy(1), None), Err(limit));
@@ -3972,12 +3972,12 @@ use super::{
 
         let ptys = t.view();
         let alloc = heap().alloc();
-        let encoded_nodes = Vec::from_iter_in(ptys.nodes().map(|n| encode_pnode(*n)), alloc);
-        let encoded_lists = Vec::from_iter_in(ptys.lists().map(|p| p.0), alloc);
-        let encoded_schemas = Vec::from_iter_in(ptys
+        let encoded_nodes = Vec::from_iter(ptys.nodes().map(|n| encode_pnode(*n)));
+        let encoded_lists = Vec::from_iter(ptys.lists().map(|p| p.0));
+        let encoded_schemas = Vec::from_iter(ptys
             .record_schema_rows()
-            .map(|&(s, l)| [s.0, u64::from(l.start) | (u64::from(l.len) << 32)]), alloc);
-        let encoded_names = Vec::from_iter_in(ptys.record_names_iter().map(|n| n.0), alloc);
+            .map(|&(s, l)| [s.0, u64::from(l.start) | (u64::from(l.len) << 32)]));
+        let encoded_names = Vec::from_iter(ptys.record_names_iter().map(|n| n.0));
 
         let view = PTysView::new(&encoded_nodes, &encoded_lists, &encoded_schemas, &encoded_names, &[]);
         success(view.validate());

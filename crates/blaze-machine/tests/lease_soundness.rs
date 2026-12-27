@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use blaze_machine::{BufferRing, Handler, LeaseError, RingGroupId, TaskFrame, with_brand};
+use blaze_machine::{BufferRing, Handler, LeaseError, RingGroupId, TaskFrame};
 use core::cell::Cell;
 
 #[cfg(test)]
@@ -14,10 +14,10 @@ fn must_ok<T, E: core::fmt::Debug>(result: Result<T, E>) -> T {
 
 #[test]
 fn misrouted_return_can_still_drain_the_owner() {
-    with_brand(|brand| {
+    {
         let group = RingGroupId(9);
-        let mut owner = must_ok(BufferRing::new(group, 1, brand));
-        let mut peer = must_ok(BufferRing::new(group, 1, brand));
+        let mut owner = must_ok(BufferRing::new(group, 1));
+        let mut peer = must_ok(BufferRing::new(group, 1));
         let lease = must_ok(owner.acquire_for_rx(u32::MAX));
         let other = must_ok(peer.acquire_for_rx(0));
         let id = lease.buf_id();
@@ -40,7 +40,7 @@ fn misrouted_return_can_still_drain_the_owner() {
         must_ok(owner.discard(replacement.into_return()));
         assert_eq!(peer.verify_drained(), Ok(()));
         assert_eq!(owner.verify_drained(), Ok(()));
-    });
+    }
 }
 
 #[test]

@@ -13,7 +13,6 @@ use blaze_own::Alloc;
 use blaze_own::AllocFailure;
 use alloc::collections::BTreeMap;
 use blaze_own::FixedString;
-use blaze_own::String;
 use alloc::vec::Vec;
 use blaze_own::btree::Entry;
 use blaze_own::cap;
@@ -180,8 +179,8 @@ fn folded_chars(path: &str) -> impl Iterator<Item = char> + '_ {
 }
 
 /// `path` folded for a caseless, normalization-insensitive compare (Unicode 16, D145).
-pub fn fold_in<'a>(path: &str, alloc: Alloc<'a>) -> Result<String<Alloc<'a>>, AllocFailure> {
-    let mut folded = String::try_with_capacity_in(path.len().min(4096), alloc)?;
+pub fn fold_in<'a>(path: &str, alloc: Alloc<'a>) -> Result<String, AllocFailure> {
+    let mut folded = String::try_with_capacity(path.len().min(4096))?;
     for ch in folded_chars(path) {
         folded.try_push(ch)?;
     }
@@ -260,7 +259,7 @@ fn verify_names_in<'e, 'p>(
         for entry in entries {
             folded.push(fold_in(entry.path, alloc).map_err(TreeProblem::Alloc)?);
         }
-        let mut names = BTreeMap::new_in(alloc);
+        let mut names = BTreeMap::new();
         for (entry, key) in entries.iter().zip(folded.iter()) {
             let path = entry.path;
             let mut parent = None;
@@ -319,10 +318,10 @@ fn verify_names_in<'e, 'p>(
 pub fn listing_in<'a>(
     entries: &mut [TreeEntry<'_>],
     alloc: Alloc<'a>,
-) -> Result<Vec<u8, Alloc<'a>>, TreeProblem> {
+) -> Result<Vec<u8>, TreeProblem> {
     entries.sort_unstable_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
     let verified = verify_in(entries, alloc)?;
-    let mut out = String::new_in(alloc);
+    let mut out = String::new();
     out.try_push_str(HEADER).map_err(TreeProblem::Alloc)?;
     for entry in verified.0 {
         with_entry_parts(entry, |parts| {
@@ -385,14 +384,14 @@ impl core::error::Error for ParseProblem {}
 pub fn parse_in<'p, 'a>(
     bytes: &'p [u8],
     alloc: Alloc<'a>,
-) -> Result<Vec<TreeEntry<'p>, Alloc<'a>>, ParseProblem> {
+) -> Result<Vec<TreeEntry<'p>>, ParseProblem> {
     let text = core::str::from_utf8(bytes)
         .map_err(|error| ParseProblem::Line {
             line: 0,
             why: if error.error_len().is_some() { "contains invalid UTF-8" } else { "ends in incomplete UTF-8" },
         })?;
     let body = text.strip_prefix(HEADER).ok_or(ParseProblem::NoHeader)?;
-    let mut entries: Vec<TreeEntry<'p>, Alloc<'a>> = Vec::new_in(alloc);
+    let mut entries: Vec<TreeEntry<'p>> = Vec::new();
     for (at, line) in body.split_terminator('\n').enumerate() {
         let line_no = at + 2;
         let refused = |why| ParseProblem::Line { line: line_no, why };

@@ -271,7 +271,7 @@ pub(crate) fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
 pub(crate) fn import_with_opaque_origins_boxed<'n, 'a, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: Alloc<'static>, out: Alloc<'a>,
-) -> Result<Vec<(HeadAt, std::boxed::Box<Head<'n>, Alloc<'static>>)>, FreezeError> {
+) -> Result<Vec<(HeadAt, std::boxed::Box<Head<'n>>)>, FreezeError> {
     import_with_opaque_origins_boxed_verified(
         names,
         keys,
@@ -292,7 +292,7 @@ pub(crate) fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>,
     verify_text: &mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool,
     alloc: Alloc<'static>, _out: Alloc<'a>,
-) -> Result<Vec<(HeadAt, std::boxed::Box<Head<'n>, Alloc<'static>>)>, FreezeError> {
+) -> Result<Vec<(HeadAt, std::boxed::Box<Head<'n>>)>, FreezeError> {
     let want = frozen.want();
     let entries = frozen.heads();
     let mut heads = Vec::new();

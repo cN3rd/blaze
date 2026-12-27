@@ -463,7 +463,7 @@ impl BucketIndex {
     /// Every question answered by bucket, sorted: what a real check asked, to be asked again
     /// of another source (tests/front2_tables_core.rs).
     pub(crate) fn asked(&self) -> Vec<Ask, Global> {
-        let mut out: Vec<Ask, Global> = Vec::with_capacity_in(self.indexed.trait_reads.len() + self.indexed.inherent_reads.len(), Global);
+        let mut out: Vec<Ask, Global> = Vec::with_capacity(self.indexed.trait_reads.len() + self.indexed.inherent_reads.len());
         out.extend(self.indexed.trait_reads.keys().map(|(t, s)| Ask::Trait(*t, *s)));
         out.extend(self.indexed.inherent_reads.keys().map(|s| Ask::Inherent(*s)));
         out.sort_unstable();

@@ -40,7 +40,7 @@ fn instruction_meter_charges_emitted_loop_before_executing_it() {
         alloc,
     ), "metered emission succeeds");
     assert_eq!(emitted.code.len() % 4, 0);
-    let mut words = Vec::with_capacity_in(emitted.code.len() / 4, alloc);
+    let mut words = Vec::with_capacity(emitted.code.len() / 4);
     for bytes in emitted.code.chunks_exact(4) {
         words.push(u32::from_le_bytes(must_ok_msg(bytes.try_into(), "instruction word")));
     }

@@ -207,7 +207,7 @@ fn while_let(stop: u128) -> Vec<i32, Global> {
     let pat = a_bind(&mut b, "d");
     let cond = b.e(Expr::Let { pat, init: value });
     // The body: `if i == stop { break; } i += 1;` (`break`'s target is set below).
-    let mut body: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut body: Vec<Stmt, Global> = Vec::new();
     // Made only when used: an expression no statement reaches is refused by the checker.
     let brk = (stop != 0).then(|| b.e(Expr::Missing));
     if let Some(brk) = brk {

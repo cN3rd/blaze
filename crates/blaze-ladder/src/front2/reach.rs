@@ -122,7 +122,7 @@ pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(
         crates
     };
     crates.sort_unstable();
-    let mut out: Vec<(usize, usize), Global> = Vec::new_in(Global);
+    let mut out: Vec<(usize, usize), Global> = Vec::new();
     for &c in crates.iter() {
         match out.last_mut() {
             Some((last, n)) if *last == c => *n += 1,
@@ -576,7 +576,7 @@ fn queue_targets(r: &mut Records<'_, '_>, scope: &BodyScope<'_>, owner: ItemKey,
 /// A body that did not check (`first` unchecked, or one met on the way) is no dead end: what it
 /// calls by name is walked too ([`queue_by_name`]), so the walk visits every fn reachable.
 pub fn reach<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, owner: ItemKey, first: First<'_, '_, '_>, scope: &BodyScope<'_>) -> Census<'n> {
-    let mut starts = Vec::with_capacity_in(1, Global);
+    let mut starts = Vec::with_capacity(1);
     starts.push(Start { owner, first, scope });
     reach_all(r, prepared, starts, &[], Within::ALL)
 }
@@ -595,9 +595,9 @@ pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, st
     for s in starts.iter() {
         seen.0.insert(s.owner);
     }
-    let mut queue: Vec<(ItemKey, Option<Reached>), Global> = Vec::new_in(Global);
+    let mut queue: Vec<(ItemKey, Option<Reached>), Global> = Vec::new();
     let mut instances = Instances::default();
-    let mut census = Census { fns: Vec::new_in(Global), bodies: Vec::new_in(Global), recipes: Vec::new_in(Global), capped: false, queued: 0, cap, items, forced: within.most_fns.is_some(), waiting: Vec::new_in(Global), not_followed: 0, edges: Vec::new_in(Global), instance_pairs: Vec::new_in(Global) };
+    let mut census = Census { fns: Vec::new(), bodies: Vec::new(), recipes: Vec::new(), capped: false, queued: 0, cap, items, forced: within.most_fns.is_some(), waiting: Vec::new(), not_followed: 0, edges: Vec::new(), instance_pairs: Vec::new() };
     for l in FnLang::ALL {
         let Some(lib) = r.index.fn_lang(l) else { continue };
         match r.keys.item(lib) {

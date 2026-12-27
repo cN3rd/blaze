@@ -17,7 +17,7 @@ use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;
 use blaze_own::Alloc;
 use std::collections::BTreeMap;
-use blaze_own::String as OwnString;
+use String as OwnString;
 use blaze_text::Writes as _;
 
 use super::{TestVec, make_crate, test_bytes, test_vec};
@@ -63,7 +63,7 @@ fn run_race<'p, 'l>(
     wan_latency_ns: u64,
 ) -> (
     Machine<'p, 'l, 'static>,
-    BTreeMap<ContentId, TestVec<u8>, Alloc<'static>>,
+    BTreeMap<ContentId, TestVec<u8>>,
     TestVec<Ask>,
     u64,
 ) {
@@ -71,7 +71,7 @@ fn run_race<'p, 'l>(
     let mut limits = Limits::REAL;
     limits.reserve_from = u64::MAX; // keep in-heap Put simple for inspection
     let mut machine = Machine::new(units, limits, alloc);
-    let mut store = BTreeMap::new_in(alloc);
+    let mut store = BTreeMap::new();
     let mut events = test_vec::<SimEvent>();
     let schedule = |events: &mut TestVec<SimEvent>, event| {
         events.push(event);

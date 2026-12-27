@@ -42,11 +42,10 @@ use blaze_own::Arena;
 use blaze_own::BrandedAlloc;
 use blaze_own::Erased;
 use blaze_own::Inline;
-use blaze_own::String;
 use alloc::vec::Vec;
 use toml_edit::{Document, Item};
 
-pub type Text<'a> = String<Alloc<'a>>;
+pub type Text<'a> = String;
 
 /// The variables of cargo's rule, each read at the command's edge (rule 75), `None` when unset.
 #[derive(Clone, Copy, Default, Debug)]
@@ -64,7 +63,7 @@ pub struct RustflagsEnv<'e> {
 /// The variable cargo reads for `target.<triple>.rustflags`: `CARGO_TARGET_`, the triple
 /// upper-cased with `-` and `.` as `_`, then `_RUSTFLAGS`.
 pub fn target_variable<'a>(triple: &str, alloc: Alloc<'a>) -> Text<'a> {
-    let mut out = String::from_str_in("CARGO_TARGET_", alloc);
+    let mut out = String::from("CARGO_TARGET_");
     for c in triple.chars() {
         out.push(match c {
             '-' | '.' => '_',
@@ -115,10 +114,10 @@ impl<'a> RustflagsConfig<'a> {
     /// The `include` entries of the file `file` (`text`), in order: what the caller reads and
     /// merges before the file itself (an included file is of lower precedence). An entry is a
     /// string, or a table with `path` and `optional`.
-    pub fn includes(file: &str, text: &str, alloc: Alloc<'a>) -> Result<Vec<Include<'a>, Alloc<'a>>, RustflagsError<'a>> {
+    pub fn includes(file: &str, text: &str, alloc: Alloc<'a>) -> Result<Vec<Include<'a>>, RustflagsError<'a>> {
         let doc = Document::parse(text)
-            .map_err(|error| RustflagsError::Toml { file: String::from_str_in(file, alloc), error })?;
-        let mut out = Vec::new_in(alloc);
+            .map_err(|error| RustflagsError::Toml { file: String::from(file), error })?;
+        let mut out = Vec::new();
         let Some(include) = doc.as_table().get("include") else { return Ok(out) };
         if let Some(array) = include.as_array() {
             for entry in array.iter() {
@@ -136,7 +135,7 @@ impl<'a> RustflagsConfig<'a> {
     pub fn read(&mut self, file: &str, text: &str) -> Result<(), RustflagsError<'a>> {
         let alloc = self.alloc;
         let doc = Document::parse(text)
-            .map_err(|error| RustflagsError::Toml { file: String::from_str_in(file, alloc), error })?;
+            .map_err(|error| RustflagsError::Toml { file: String::from(file), error })?;
         {
             let root = doc.as_table();
             if let Some(flags) = root.get("build").and_then(Item::as_table_like).and_then(|build| build.get("rustflags")) {
@@ -154,14 +153,14 @@ impl<'a> RustflagsConfig<'a> {
                     match self.tables.binary_search_by(|(k, _)| k.as_str().cmp(key)) {
                         Ok(at) => {
                             let (_, old) = self.tables.get_mut(at).ok_or_else(|| RustflagsError::NotFlags {
-                                file: String::from_str_in(file, alloc),
-                                key: String::from_str_in(key, alloc),
+                                file: String::from(file),
+                                key: String::from(key),
                                 at: span_start(flags),
                             })?;
                             merge_into(old, &mut value, key, alloc)?;
                         }
                         Err(at) => {
-                            let key = String::from_str_in(key, alloc);
+                            let key = String::from(key);
                             self.tables.reserve(1);
                             self.tables.insert(at, (key, value));
                         }
@@ -179,7 +178,7 @@ fn span_start(item: &Item) -> usize {
 
 /// One `include` entry: a path string, or a table with a `path` string and an `optional` bool.
 fn include_entry<'a>(file: &str, entry: &Item, alloc: Alloc<'a>) -> Result<Include<'a>, RustflagsError<'a>> {
-    let bad = |at: usize| RustflagsError::Include { file: String::from_str_in(file, alloc), at };
+    let bad = |at: usize| RustflagsError::Include { file: String::from(file), at };
     let raw = entry.as_str().or_else(|| entry.as_table_like().and_then(|t| t.get("path")).and_then(Item::as_str))
         .ok_or_else(|| bad(span_start(entry)))?;
     // The CLI only reads files under the including folder and refuses any parent segment.
@@ -204,14 +203,14 @@ fn words<'a>(text: &str, alloc: Alloc<'a>, mut emit: impl FnMut(Text<'a>)) -> Re
     }
     let mut after_cfg = false;
     let mut chars = text.char_indices();
-    let mut word = String::new_in(alloc);
+    let mut word = String::new();
     let mut started = false;
     while let Some((at, c)) = chars.next() {
         if c.is_whitespace() {
             if started {
                 after_cfg = word.as_str() == "--cfg";
                 emit(word);
-                word = String::new_in(alloc);
+                word = String::new();
                 started = false;
             }
             continue;
@@ -265,14 +264,14 @@ fn value_of<'a>(
     item: &Item,
     alloc: Alloc<'a>,
 ) -> Result<Value<'a>, RustflagsError<'a>> {
-    let not = || RustflagsError::NotFlags { file: String::from_str_in(file, alloc), key: String::from_str_in(key, alloc), at: span_start(item) };
+    let not = || RustflagsError::NotFlags { file: String::from(file), key: String::from(key), at: span_start(item) };
     let mut value = Value { list: CapVec::new(), string: item.as_str().is_some() };
     if let Some(text) = item.as_str() {
         words(text, alloc, |word| {
             value.list.push(word);
         }).map_err(|offset| RustflagsError::InvalidWord {
-            file: String::from_str_in(file, alloc),
-            key: String::from_str_in(key, alloc),
+            file: String::from(file),
+            key: String::from(key),
             at: span_start(item),
             offset,
         })?;
@@ -281,7 +280,7 @@ fn value_of<'a>(
     let Some(array) = item.as_array() else { return Err(not()) };
     for entry in array.iter() {
         let flag = entry.as_str().filter(|s| !s.contains('\0')).ok_or_else(not)?;
-        value.list.push(String::from_str_in(flag, alloc));
+        value.list.push(String::from(flag));
     }
     Ok(value)
 }
@@ -289,7 +288,7 @@ fn value_of<'a>(
 /// `new` (of higher precedence) over `was`: an array joins after, a string replaces.
 fn merge_into<'a>(was: &mut Value<'a>, new: &mut Value<'a>, key: &str, alloc: Alloc<'a>) -> Result<(), RustflagsError<'a>> {
     if was.string != new.string {
-        return Err(RustflagsError::Mixed { key: String::from_str_in(key, alloc) });
+        return Err(RustflagsError::Mixed { key: String::from(key) });
     }
     match new.string {
         true => core::mem::swap(was, new),
@@ -351,9 +350,9 @@ pub struct Unit {
 pub struct Chosen<'a> {
     pub from: FlagsFrom,
     /// Each `--cfg`'s atom, in the flags' order: a name and its value.
-    pub cfg: Vec<(Text<'a>, Option<Text<'a>>), Alloc<'a>>,
+    pub cfg: Vec<(Text<'a>, Option<Text<'a>>)>,
     /// Every other flag, as written, in order: blaze does not apply it, and says so.
-    pub not_applied: Vec<Text<'a>, Alloc<'a>>,
+    pub not_applied: Vec<Text<'a>>,
     /// Whether the second turn's flags equal the first's (cargo warns when they do not:
     /// "non-trivial mutual dependency between target-specific configuration and RUSTFLAGS").
     pub settled: bool,
@@ -369,7 +368,7 @@ pub fn choose<'a>(config: &RustflagsConfig<'_>, env: RustflagsEnv<'_>, triple: &
         return Err(RustflagsError::NotMerged { var: "CARGO_TARGET_<TRIPLE>_RUSTFLAGS" });
     }
     if unit.target_given && unit.host_unit {
-        return Ok(Chosen { from: FlagsFrom::HostOfTarget, cfg: Vec::new_in(alloc), not_applied: Vec::new_in(alloc), settled: true });
+        return Ok(Chosen { from: FlagsFrom::HostOfTarget, cfg: Vec::new(), not_applied: Vec::new(), settled: true });
     }
     BrandedAlloc::scope(alloc, |cx| {
         let scratch = || BrandedVec::<Text<'a>>::new();
@@ -418,8 +417,8 @@ fn pick<'id, 'a>(
 ) -> Result<FlagsFrom, RustflagsError<'a>> {
     let alloc = *cx.alloc();
     let invalid = |key: &str, at| RustflagsError::NotFlags {
-        file: String::from_str_in("environment", alloc),
-        key: String::from_str_in(key, alloc),
+        file: String::from("environment"),
+        key: String::from(key),
         at,
     };
     if let Some(encoded) = env.encoded {
@@ -427,7 +426,7 @@ fn pick<'id, 'a>(
             return Err(invalid("CARGO_ENCODED_RUSTFLAGS", at));
         }
         if !encoded.is_empty() {
-            out.extend_from_iter(cx, encoded.split('\x1f').map(|flag| String::from_str_in(flag, alloc)));
+            out.extend_from_iter(cx, encoded.split('\x1f').map(|flag| String::from(flag)));
         }
         return Ok(FlagsFrom::EncodedEnv);
     }
@@ -438,16 +437,16 @@ fn pick<'id, 'a>(
     // cargo's `rustflags_from_target`: the triple's table first, then each matching `cfg(..)`
     // table in key order.
     if let Some((_, value)) = config.tables.iter().find(|(key, _)| key.as_str() == triple) {
-        out.extend_from_iter(cx, value.list.iter().map(|flag| String::from_str_in(flag, alloc)));
+        out.extend_from_iter(cx, value.list.iter().map(|flag| String::from(flag)));
     }
     if let Some(has) = target_cfg {
         for (key, value) in config.tables.iter() {
             let key = key.as_str();
             let Some(predicate) = platform_predicate(key) else { continue };
             let held = cfg::holds(predicate, |atom| has(atom.name, atom.value))
-                .map_err(|error| RustflagsError::Predicate { key: String::from_str_in(key, alloc), error })?;
+                .map_err(|error| RustflagsError::Predicate { key: String::from(key), error })?;
             if held {
-                out.extend_from_iter(cx, value.list.iter().map(|flag| String::from_str_in(flag, alloc)));
+                out.extend_from_iter(cx, value.list.iter().map(|flag| String::from(flag)));
             }
         }
     }
@@ -456,7 +455,7 @@ fn pick<'id, 'a>(
     }
     match &config.build {
         Some(build) => {
-            out.extend_from_iter(cx, build.list.iter().map(|flag| String::from_str_in(flag, alloc)));
+            out.extend_from_iter(cx, build.list.iter().map(|flag| String::from(flag)));
             Ok(FlagsFrom::Build)
         }
         None => Ok(FlagsFrom::Unset),
@@ -465,9 +464,9 @@ fn pick<'id, 'a>(
 
 /// The flags split into the ones blaze does not apply and the `--cfg` atoms (`--cfg X` or
 /// `--cfg=X`).
-fn split<'a>(from: FlagsFrom, flags: &[Text<'_>], alloc: Alloc<'a>) -> Result<(Vec<Text<'a>, Alloc<'a>>, Vec<(Text<'a>, Option<Text<'a>>), Alloc<'a>>), RustflagsError<'a>> {
-    let mut other = Vec::new_in(alloc);
-    let mut cfg = Vec::new_in(alloc);
+fn split<'a>(from: FlagsFrom, flags: &[Text<'_>], alloc: Alloc<'a>) -> Result<(Vec<Text<'a>>, Vec<(Text<'a>, Option<Text<'a>>)>), RustflagsError<'a>> {
+    let mut other = Vec::new();
+    let mut cfg = Vec::new();
     let mut flags = flags.iter();
     while let Some(flag) = flags.next() {
         let flag = flag.as_str();
@@ -480,8 +479,8 @@ fn split<'a>(from: FlagsFrom, flags: &[Text<'_>], alloc: Alloc<'a>) -> Result<(V
             flag.strip_prefix("--cfg=")
         };
         match spec {
-            Some(spec) => cfg.push(cfg_spec(spec, alloc).map_err(|error| RustflagsError::CfgSpec { from, spec: String::from_str_in(spec, alloc), error })?),
-            None => other.push(String::from_str_in(flag, alloc)),
+            Some(spec) => cfg.push(cfg_spec(spec, alloc).map_err(|error| RustflagsError::CfgSpec { from, spec: String::from(spec), error })?),
+            None => other.push(String::from(flag)),
         }
     }
     Ok((other, cfg))
@@ -492,7 +491,7 @@ fn split<'a>(from: FlagsFrom, flags: &[Text<'_>], alloc: Alloc<'a>) -> Result<(V
 /// up to 16 KiB of decoded bytes, matching [`blaze_cond::cfg::holds`].
 pub fn cfg_spec<'a>(spec: &str, alloc: Alloc<'a>) -> Result<(Text<'a>, Option<Text<'a>>), CfgSpecError> {
     let copy_atom = |atom: Atom<'_>| {
-        (String::from_str_in(atom.name, alloc), atom.value.map(|value| String::from_str_in(value, alloc)))
+        (String::from(atom.name), atom.value.map(|value| String::from(value)))
     };
     match cfg::lone_atom(spec) {
         Ok(Some(atom)) => Ok(copy_atom(atom)),

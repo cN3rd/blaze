@@ -401,7 +401,7 @@ mod tests {
     fn recorded_and_sealed_rows_reject_substituted_files_and_damaged_indexes() {
         let first = RecordRef { key: ContentId([1; 32]), tag: Tag(1) };
         let second = RecordRef { key: ContentId([2; 32]), tag: Tag(1) };
-        let mut bytes = Vec::new_in(SIDECAR_ALLOC);
+        let mut bytes = Vec::new();
         let desc = must_ok(
             format::seal_segment(Namespace::LOCAL, &[(first, b"a"), (second, b"b")], &mut bytes),
             "seal original segment",
@@ -409,7 +409,7 @@ mod tests {
         let mut seg = Segment::of(&desc, must_ok(u64::try_from(bytes.len()), "segment length"));
         seg.boot = 1;
         seg.sealed = true;
-        let mut swapped = Vec::new_in(SIDECAR_ALLOC);
+        let mut swapped = Vec::new();
         must_ok(
             format::seal_segment(Namespace::LOCAL, &[(first, b"x"), (second, b"y")], &mut swapped),
             "seal substituted segment",

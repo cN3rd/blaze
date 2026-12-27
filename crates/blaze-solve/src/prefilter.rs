@@ -25,11 +25,10 @@
 use core::simd::cmp::SimdPartialEq;
 use core::simd::Simd;
 
-use blaze_fnv::Fnv1a64;
+use crate::fnv::Fnv1a64;
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-use blaze_own::cap;
+use alloc::vec as cap;
 
 use crate::error::{Limit, Malformed, SolveError};
 use crate::facts::Portable;
@@ -86,7 +85,7 @@ pub fn stride_for(len: u32) -> u32 {
 }
 
 /// Writes the columns of `fps` into `out` (cleared), `stride_for(fps.len())` wide.
-pub fn columns_of(fps: &[Fingerprint], out: &mut Vec<u8, Alloc<'_>>) -> u32 {
+pub fn columns_of(fps: &[Fingerprint], out: &mut Vec<u8>) -> u32 {
     build_columns(fps, move |size| {
         out.clear();
         out.resize(size, 0);
@@ -413,7 +412,7 @@ pub fn header_may_match<T: Tys>(
     p: Portable<'_>,
     header: List,
     work: &mut cap::Vec<(Ty, Ty)>,
-    alloc: Alloc<'_>,
+
 ) -> Result<bool, SolveError> {
     if goal.len != header.len {
         return Ok(false);
@@ -437,12 +436,12 @@ pub fn header_may_match<T: Tys>(
     // A shared tuple DAG can have exponentially many paths. The result of
     // comparing a resolved pair is independent of the path to that pair.
     // Keep the usual tiny header allocation-free.
-    let mut seen = crate::guarded::guard(Set::<(Ty, Ty), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default()), alloc);
+    let mut seen = (Set::<(Ty, Ty), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default()));
     let mut visited = 0usize;
     while let Some((g, h)) = work.pop() {
         visited += 1;
         let g = tys.shallow_resolve(g);
-        if visited > 16 && !seen.0.insert((g, h)) {
+        if visited > 16 && !seen.insert((g, h)) {
             continue;
         }
         let hk = *p.nodes.get(crate::index(h.0)).ok_or(SolveError::Malformed(Malformed::PortableIndex {
@@ -512,7 +511,7 @@ fn drops_wildcard() -> bool {
 
 /// The survivors of `cols` for the goal fingerprint `g`, appended to `out` in order: the scalar
 /// twin of [`filter`], kept as the reference the vector form is tested against.
-pub fn filter_scalar(g: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>) {
+pub fn filter_scalar(g: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32>) {
     if !cols.needs_filter(g) {
         for i in 0..cols.len {
             out.push(i);
@@ -587,7 +586,7 @@ pub(crate) fn filter_n<const N: usize, E>(
 /// per compare where the target has 256-bit vectors (AVX2), else 16 (NEON, SSE2). The compiler
 /// picks the instructions from `core::simd`; the width is fixed at compile time from the
 /// target's features (std.md, "SIMD", rule 3: a run-time choice would take a `Cpu` value).
-pub fn filter(g: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>) {
+pub fn filter(g: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32>) {
     match filter_n::<LANES, core::convert::Infallible>(g, cols, |i| {
         out.push(i);
         Ok(())
@@ -599,7 +598,7 @@ pub fn filter(g: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>)
 
 #[cfg(test)]
 mod head_byte_tests {
-    use blaze_own::cap::VecCompat;
+
 use super::{Portable, fingerprint_impl, impl_head_byte};
     use crate::term::{AliasKind, Def, FnPtrHeader, IntTy, List, Mutbl, Rigid, Ty, TyKind, UintTy, ValTy};
 
@@ -641,10 +640,10 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         let p = Portable { nodes: &nodes, lists: &lists };
         let goal = arena.mk_list(&[g])?;
         let args = List { start: 64, len: 1 };
-        let alloc = blaze_own::testing::heap().alloc();
+
         let mut work = alloc::vec::Vec::new();
         let mut check = |goal, args| {
-            super::header_may_match(&arena, goal, p, args, &mut work, alloc)
+            super::header_may_match(&arena, goal, p, args, &mut work)
         };
         assert_eq!(check(goal, args), Ok(true));
         let bad = List { start: u32::MAX, len: 1 };
@@ -687,7 +686,6 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
     fn deep_ground_hash_separates_typenum_uint_bucket() -> Result<(), crate::error::SolveError> {
         use super::{Columns, Fingerprint, LANES, cap, columns_into, filter_n, fingerprint_goal};
         use crate::error::{SolveError, row};
-        use crate::guarded::guard;
         use crate::testing::tys::TestTys;
         use crate::tys::Tys;
 
@@ -755,7 +753,7 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
 
         let portable = Portable { nodes: &nodes, lists: &lists };
         let fps: alloc::vec::Vec<Fingerprint> = impl_args.iter().map(|&l| fingerprint_impl(portable, l)).collect();
-        let alloc = blaze_own::testing::heap().alloc();
+
         let mut cols = cap::Vec::new();
         let stride = { columns_into(&fps, &mut cols) };
         let columns = Columns { bytes: &cols, stride, len: row(fps.len())? };

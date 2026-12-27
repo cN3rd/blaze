@@ -73,7 +73,7 @@ pub trait FeatureRecords {
 
 /// Records held in the caller's allocator for as long as the value lives.
 pub struct FeatureMemory<'a> {
-    held: BTreeMap<[u8; 32], Vec<u8>, Alloc<'a>>,
+    held: BTreeMap<[u8; 32], Vec<u8>>,
 }
 
 // The map's own drop glue frees the nodes. Advance before freeing each
@@ -107,7 +107,7 @@ impl Drop for FeatureMemory<'_> {
 
 impl<'a> FeatureMemory<'a> {
     pub fn new(alloc: Alloc<'a>) -> FeatureMemory<'a> {
-        FeatureMemory { held: BTreeMap::new_in(alloc) }
+        FeatureMemory { held: BTreeMap::new() }
     }
 
     /// How many records it holds.

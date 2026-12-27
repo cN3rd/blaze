@@ -22,7 +22,6 @@ use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 
 use crate::assembly::{Clause, Goal};
 use crate::error::{SolveError, Stop, Unsupported};
@@ -57,13 +56,13 @@ fn solve(case: &str, forget: &[(&str, &str)]) -> Result<Answer, Stop> {
                 return Err(format!("`{trait_}::{item}` is no member of `{trait_}` in the fixture"));
             }
         }
-        let alloc = blaze_own::testing::heap().alloc();
+
         let [case] = &f.cases[..] else { return Err(format!("one case: {text}")) };
         let [g] = &case.goals[..] else { return Err(format!("one goal: {text}")) };
         let CheckA::Goal(p) = &g.check else { return Err(format!("line {}: not a goal", g.line)) };
         let mut tys = TestTys::new();
         let mut vars = std::collections::HashMap::new();
-        let mut solver = Solver::new_in(alloc);
+        let mut solver = Solver::new();
         let sc = Scope { params: &case.params, bound: &[] };
         let mut env_cl: Vec<Clause> = Vec::new();
         let mut cl: Vec<Clause> = Vec::new();
@@ -76,7 +75,7 @@ fn solve(case: &str, forget: &[(&str, &str)]) -> Result<Answer, Stop> {
             world.names.case_sized(&mut a, case.line, &sized, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
             world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
         }
-        let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+        let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
         let env = solver.env(&mut tys, &world, &env_cl, &mut reads).map_err(|s| format!("the env: {s:?}"))?;
         let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
         Ok(solver.evaluate(&mut tys, &world, TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads))

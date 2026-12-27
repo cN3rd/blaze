@@ -12,9 +12,9 @@ use crate::layout::tests::{F, G, World, lay};
 use crate::layout::{IntRepr, LayoutCx, Layouts, ReprAttrs};
 
 fn record(allocs: Vec<(Vec<u8>, u8, Vec<DataReloc>)>) -> DataRecord<Global> {
-    let mut v = Vec::new_in(Global);
+    let mut v = Vec::new();
     for (bytes, align, relocs) in allocs {
-        v.push(DataAlloc { bytes: bytes.to_vec_in(Global), align, mutable: false, relocs: relocs.to_vec_in(Global) });
+        v.push(DataAlloc { bytes: bytes.to_vec(), align, mutable: false, relocs: relocs.to_vec() });
     }
     DataRecord { allocs: v }
 }

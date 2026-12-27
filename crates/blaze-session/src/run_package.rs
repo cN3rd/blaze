@@ -376,7 +376,7 @@ fn select_named<'u, 'f>(
     frame: &Frame,
     selected: &mut CapVec<&'u IndexedMember<'f>>,
 ) -> Result<(), PickError> {
-    let mut by_name = std::collections::BTreeMap::new_in(frame);
+    let mut by_name = std::collections::BTreeMap::new();
     for member in members {
         by_name.entry(member.name).or_insert(Some(member));
     }
@@ -469,7 +469,7 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
                 let mut programs: Scratch<&IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
                 match &mut snapshot.defaults {
                     IndexedDefaults::Listed(indices) => {
-                        let mut seen = std::collections::BTreeSet::new_in(frame);
+                        let mut seen = std::collections::BTreeSet::new();
                         for &idx in *indices {
                             let Some(member) = u32_to_usize(idx).and_then(|at| members.get(at)) else { continue };
                             if !member.bins.is_empty() && seen.insert(idx) {
@@ -548,7 +548,7 @@ fn for_defaults(
         let Some(entries) = item.as_array() else {
             return Err(PickError::DefaultMembers { line, column });
         };
-        let mut by_dir = std::collections::BTreeMap::new_in(frame);
+        let mut by_dir = std::collections::BTreeMap::new();
         // The workspace index bounds the entire member list by u32 before selection.
         for (index, member) in (0u32..).zip(members) {
             by_dir.entry(member.dir.as_str()).or_insert(index);
@@ -564,7 +564,7 @@ fn for_defaults(
                 path = rest;
             }
             let path = if path == "." { "" } else { path };
-            let mut joined = blaze_own::String::new_in(frame);
+            let mut joined = String::new_in(frame);
             let full_path = if root_dir.is_empty() {
                 path
             } else if path.is_empty() {
@@ -1005,7 +1005,7 @@ fn plan_enclosing_anchor<'f>(
         // Seed BFS with `start_dir` (and any workspace members beneath `here`).
         // Tuple: `(dir_from_ceiling, is_workspace_member, is_root_manifest)`.
         let mut queue: Scratch<(&'f str, bool, bool)> = { let alloc = Alloc::of(frame); Scratch::with_capacity(MAX_ENCLOSING_MANIFESTS, alloc) };
-        let mut seen: std::collections::BTreeSet<&'f str, &'f Frame> = std::collections::BTreeSet::new_in(frame);
+        let mut seen: std::collections::BTreeSet<&'f str, &'f Frame> = std::collections::BTreeSet::new();
         {  queue.push((start_dir, true, true)); }
         seen.insert(start_dir);
 
@@ -1299,7 +1299,7 @@ pub(crate) fn join_within_ceiling<'f>(base: &str, rel: &str, frame: &'f Frame) -
         return Some("");
     }
     let total = segs.iter().map(|s| s.len()).sum::<usize>() + segs.len().saturating_sub(1);
-    let mut out = blaze_own::String::with_capacity_in(total, frame);
+    let mut out = String::with_capacity_in(total, frame);
     for (i, seg) in segs.iter().enumerate() {
         if i > 0 {
             out.push('/');
@@ -1317,7 +1317,7 @@ fn join_rel_in<'f>(a: &'f str, b: &'f str, frame: &'f Frame) -> &'f str {
     if b.is_empty() {
         return a;
     }
-    let mut out = blaze_own::String::with_capacity_in(a.len() + 1 + b.len(), frame);
+    let mut out = String::with_capacity_in(a.len() + 1 + b.len(), frame);
     out.push_str(a);
     out.push('/');
     out.push_str(b);
@@ -1336,7 +1336,7 @@ fn prefix_from_ancestors<'f>(here: &Path, ancestors: &[&Path], frame: &'f Frame)
 
 /// Formats `up` repetitions of `".."` separated by `'/'` (`1` -> `".."`, `2` -> `"../.."`).
 fn dots_up_in<'f>(up: usize, frame: &'f Frame) -> &'f str {
-    let mut out = blaze_own::String::with_capacity_in(up.saturating_mul(3), frame);
+    let mut out = String::with_capacity_in(up.saturating_mul(3), frame);
     for i in 0..up {
         if i > 0 {
             out.push('/');
@@ -1541,7 +1541,7 @@ fn manifest_in<'f>(dir: &str, frame: &'f Frame) -> &'f str {
     if dir.is_empty() {
         return MANIFEST;
     }
-    let mut joined = blaze_own::String::with_capacity_in(dir.len() + 1 + MANIFEST.len(), frame);
+    let mut joined = String::with_capacity_in(dir.len() + 1 + MANIFEST.len(), frame);
     joined.push_str(dir);
     joined.push('/');
     joined.push_str(MANIFEST);
@@ -1594,7 +1594,7 @@ fn shown_dir(dir: &str) -> &str {
 
 /// Format an ancestor manifest path (`../../Cargo.toml`) for `up` levels above the start folder.
 fn shown_above(up: u8, frame: &Frame) -> Owned {
-    let mut shown = blaze_own::String::with_capacity_in(usize::from(up) * 3 + MANIFEST.len(), frame);
+    let mut shown = String::with_capacity_in(usize::from(up) * 3 + MANIFEST.len(), frame);
     for _ in 0..up {
         shown.push_str("../");
     }
@@ -1960,7 +1960,7 @@ pub(crate) fn test_selection_with_manifest<'f>(
             }
         }
     }
-    let mut bin_roots = Vec::new_in(frame);
+    let mut bin_roots = Vec::new();
     if let Some(asked) = select.bin {
         let has_bin = |member: &&IndexedMember<'f>| member.bins.iter().any(|bin| bin.name == asked);
         if !selected.iter().any(has_bin) {
@@ -2225,7 +2225,7 @@ fn try_load_workspace_index<'f>(
     }
 
     // All guards proved unchanged: decode bins, members, and defaults in-place into `frame`.
-    let mut all_bins: Vec<IndexedBin<'f>, &'f Frame> = Vec::with_capacity_in(bins_count, frame);
+    let mut all_bins: Vec<IndexedBin<'f>, &'f Frame> = Vec::with_capacity(bins_count);
     for i in 0..bins_count {
         let at = bins_off + i * PKG_INDEX_BIN_ROW;
         let Some(name_off) = read_u32_le(bytes, at) else { return Ok(None) };
@@ -2238,7 +2238,7 @@ fn try_load_workspace_index<'f>(
     }
     let bins_slice: &'f [IndexedBin<'f>] = all_bins.into_bump_slice();
 
-    let mut members: Vec<IndexedMember<'f>, &'f Frame> = Vec::with_capacity_in(members_count, frame);
+    let mut members: Vec<IndexedMember<'f>, &'f Frame> = Vec::with_capacity(members_count);
     for i in 0..members_count {
         let at = members_off + i * PKG_INDEX_MEMBER_ROW;
         let Some(name_off) = read_u32_le(bytes, at) else { return Ok(None) };
@@ -2266,7 +2266,7 @@ fn try_load_workspace_index<'f>(
         DEFAULTS_ABSENT => IndexedDefaults::Absent,
         DEFAULTS_EMPTY => IndexedDefaults::Empty,
         DEFAULTS_LISTED => {
-            let mut indices: Vec<u32, &'f Frame> = Vec::with_capacity_in(defaults_count, frame);
+            let mut indices: Vec<u32, &'f Frame> = Vec::with_capacity(defaults_count);
             for i in 0..defaults_count {
                 let Some(idx) = read_u32_le(bytes, defaults_off + i * 4) else { return Ok(None) };
                 let Some(idx_usize) = u32_to_usize(idx) else { return Ok(None) };
@@ -2465,13 +2465,13 @@ fn load_or_build_workspace<'f>(
     let snapshot = with_layout_inner(root, start, guards, frame, |units, root_text| {
         let raw_members = units.members.as_slice();
         usize_to_u32(raw_members.len()).ok_or_else(|| CliError::Text { what: "too many workspace members for the package index" })?;
-        let mut members: Vec<IndexedMember<'f>, &'f Frame> = Vec::with_capacity_in(raw_members.len(), frame);
+        let mut members: Vec<IndexedMember<'f>, &'f Frame> = Vec::with_capacity(raw_members.len());
         for member in raw_members.iter() {
             let manifest = u32_to_usize(member.manifest.0)
                 .and_then(|at| units.manifests.get(at))
                 .ok_or_else(|| CliError::Text { what: "the layout names a manifest it did not read (run_package.rs)" })?;
             let edition = &*blaze_own::text::format(frame, core::format_args!("{}", member.edition.syntax)).into_bump_str();
-            let mut bins: Vec<IndexedBin<'f>, &'f Frame> = Vec::with_capacity_in(member.bins.len(), frame);
+            let mut bins: Vec<IndexedBin<'f>, &'f Frame> = Vec::with_capacity(member.bins.len());
             for bin in member.bins.iter() {
                 bins.push(IndexedBin {
                     name: kept(bin.name.as_str(), frame)?,
@@ -2487,7 +2487,7 @@ fn load_or_build_workspace<'f>(
                 bins: bins.into_bump_slice(),
             });
         }
-        let mut default_indices: Vec<u32, &'f Frame> = Vec::new_in(frame);
+        let mut default_indices: Vec<u32, &'f Frame> = Vec::new();
         let defaults = match for_defaults(root_dir_of(units), root_text, raw_members, frame, |idx| default_indices.push(idx)) {
             Ok(DefaultPaths::Absent) => IndexedDefaults::Absent,
             Ok(DefaultPaths::Empty) => IndexedDefaults::Empty,

@@ -3,11 +3,10 @@
 //! preserves paths through a dying intermediate origin.
 // #![blaze::sans_io]
 
-use core::alloc::Allocator;
+use std::vec::Vec;
 use core::ops::Range;
 
 use super::solver::{Exhausted, Meter};
-use crate::ScratchVec;
 use crate::flow::Origin;
 
 const NONE: usize = usize::MAX;
@@ -53,38 +52,38 @@ struct Word {
 
 /// One reusable scratch per body. Only the lookup by original origin id spans the
 /// body. Graph records and nonzero reach words span the largest single point so far.
-pub(super) struct Components<A: Allocator> {
-    by_origin: ScratchVec<usize, A>,
-    vertices: ScratchVec<Vertex, A>,
-    edges: ScratchVec<Edge, A>,
-    dfs: ScratchVec<Visit, A>,
-    pending: ScratchVec<usize, A>,
-    groups: ScratchVec<Group, A>,
-    members: ScratchVec<Origin, A>,
-    outgoing: ScratchVec<usize, A>,
-    reach: ScratchVec<Word, A>,
-    target_offsets: ScratchVec<usize, A>,
-    target_origins: ScratchVec<Origin, A>,
-    scratch: ScratchVec<u64, A>,
-    touched: ScratchVec<usize, A>,
+pub(super) struct Components {
+    by_origin: Vec<usize>,
+    vertices: Vec<Vertex>,
+    edges: Vec<Edge>,
+    dfs: Vec<Visit>,
+    pending: Vec<usize>,
+    groups: Vec<Group>,
+    members: Vec<Origin>,
+    outgoing: Vec<usize>,
+    reach: Vec<Word>,
+    target_offsets: Vec<usize>,
+    target_origins: Vec<Origin>,
+    scratch: Vec<u64>,
+    touched: Vec<usize>,
 }
 
-impl<A: Allocator + Copy> Components<A> {
-    pub(super) fn new(alloc: A) -> Self {
+impl Components {
+    pub(super) fn new() -> Self {
         Self {
-            by_origin: ScratchVec::new_in(alloc),
-            vertices: ScratchVec::new_in(alloc),
-            edges: ScratchVec::new_in(alloc),
-            dfs: ScratchVec::new_in(alloc),
-            pending: ScratchVec::new_in(alloc),
-            groups: ScratchVec::new_in(alloc),
-            members: ScratchVec::new_in(alloc),
-            outgoing: ScratchVec::new_in(alloc),
-            reach: ScratchVec::new_in(alloc),
-            target_offsets: ScratchVec::new_in(alloc),
-            target_origins: ScratchVec::new_in(alloc),
-            scratch: ScratchVec::new_in(alloc),
-            touched: ScratchVec::new_in(alloc),
+            by_origin: Vec::new(),
+            vertices: Vec::new(),
+            edges: Vec::new(),
+            dfs: Vec::new(),
+            pending: Vec::new(),
+            groups: Vec::new(),
+            members: Vec::new(),
+            outgoing: Vec::new(),
+            reach: Vec::new(),
+            target_offsets: Vec::new(),
+            target_origins: Vec::new(),
+            scratch: Vec::new(),
+            touched: Vec::new(),
         }
     }
 
@@ -475,7 +474,7 @@ impl<A: Allocator + Copy> Components<A> {
 #[cfg(test)]
 mod tests {
     use super::{Components, Meter, Origin};
-    use alloc::vec::Vec;
+    use std::vec::Vec;
 
     #[test]
     fn point_components_close_across_words_and_split_at_the_next_point() {
@@ -492,8 +491,7 @@ mod tests {
             (Origin(130), Origin(131)),
             (Origin(131), Origin(130)),
         ]);
-        let g = crate::test_alloc();
-        let mut graph = Components::new(g);
+        let mut graph = Components::new();
         let mut meter = Meter::new(u64::MAX);
         assert!(graph.build(&edges, &mut meter).is_ok());
         assert!(graph.reach.is_empty());
@@ -537,7 +535,7 @@ mod tests {
         for i in [0, 64, 66, 68, 131, 135, 195] {
             crate::bits::put(&mut live, i, true);
         }
-        let mut generators = crate::ScratchVec::new_in(g);
+        let mut generators = Vec::new();
         assert!(graph.project(|o| crate::bits::test(&live, o.index()), &mut generators, &mut meter).is_ok());
         assert_eq!(generators.len(), 6);
         assert!(graph.build(&generators, &mut meter).is_ok());

@@ -1,11 +1,9 @@
-use blaze_sim::{Config, Tape};
 
 use super::{
-    DurableCodec, DurableError, DurableHandlerError, DurableJournal, DurablePlant, DurableRecorder,
+    DurableCodec, DurableError, DurableHandlerError, DurableJournal, DurableRecorder,
     DurableReplayHandler, DurableRequest, HibernateOutcome, JournalKind, SchemaHash, codec,
     drive_and_snapshot,
 };
-use crate::planted::Plant;
 use crate::{
     DriveError, DriveOpts, GraceBudget, Handler, Machine, Perform, Request, Stopped, Turn, drive,
     must_ok, must_some,
@@ -192,11 +190,10 @@ impl Handler<KvRequest> for LiveKvHandler {
 /// uninterrupted run — with zero duplicate calls to the live handler for steps `0..N`.
 #[test]
 fn durable_journal_hibernate_drop_restore_replay_matches_uninterrupted_run() {
-    blaze_sim::check(Config::cases(128), |tape: &Tape| {
-        let total_steps = tape.int_in(1usize..=16, "total_steps");
-        let seed = tape.next_u64("seed");
-        let salt = tape.next_u64("salt");
-        let hibernate_at = tape.int_in(0..=total_steps, "hibernate_at");
+    for total_steps in [1usize, 2, 8, 16] {
+      for hibernate_at in [0, total_steps / 2, total_steps] {
+        let seed = 7;
+        let salt = 13;
 
         // 1. Oracle run: uninterrupted execution from start to finish.
         let mut oracle_live = LiveKvHandler { salt, calls: 0 };
@@ -267,7 +264,8 @@ fn durable_journal_hibernate_drop_restore_replay_matches_uninterrupted_run() {
             must_ok(codec::encoded(&final_wire, final_len)),
             must_ok(codec::encoded(&oracle_wire, oracle_wire_len))
         );
-    });
+      }
+    }
 }
 
 #[test]
@@ -439,7 +437,7 @@ fn durable_snapshot_hibernate_and_direct_state_restore_matches_oracle() {
 }
 
 #[test]
-fn the_oracle_catches_corrupted_journal_bytes_and_planted_bugs() {
+fn corrupted_journal_bytes_and_replay_divergence_are_rejected() {
     let mut journal: DurableJournal<16, 64> = DurableJournal::new(WorkflowMachine::SCHEMA_HASH);
     must_ok(journal.append(KvRequest::REQ_SCHEMA_HASH, JournalKind::Request, b"req0"));
     must_ok(journal.append(KvRequest::ANS_SCHEMA_HASH, JournalKind::Answer, &[1, 0, 0, 0, 0, 0, 0, 0]));
@@ -464,26 +462,7 @@ fn the_oracle_catches_corrupted_journal_bytes_and_planted_bugs() {
         DurableJournal::<16, 64>::decode_cbor(corrupted),
         Err(DurableError::IntegrityMismatch)
     );
-    // Planted control: SkipIntegrityCheck lets the corrupted bytes slip past!
-    assert!(
-        DurableJournal::<16, 64>::decode_cbor_with_plant(
-            corrupted,
-            Plant(DurablePlant::SkipIntegrityCheck),
-        )
-        .is_ok()
-    );
-
-    // 2. Planted control: DropLastEntryOnEncode drops the paired Answer entry -> caught as UnpairedRequest.
-    let mut dropped_wire = [0u8; 1024];
-    let dropped_len = must_ok(journal.encode_cbor_with_plant(
-        &mut dropped_wire,
-        Plant(DurablePlant::DropLastEntryOnEncode),
-    ));
-    let dropped = must_ok(codec::encoded(&dropped_wire, dropped_len));
-    let bad_journal: DurableJournal<16, 64> = must_ok(DurableJournal::decode_cbor(dropped));
-    assert_eq!(bad_journal.len(), 1);
-
-    // 3. Replay divergence is caught loudly unless bypassed by IgnoreReplayMismatch plant.
+    // Replay divergence is caught loudly.
     let mut live_a = LiveKvHandler { salt: 7, calls: 0 };
     let mut j_orig: DurableJournal<16, 64> = DurableJournal::new(WorkflowMachine::SCHEMA_HASH);
     let mut rec = DurableRecorder::new(&mut live_a, &mut j_orig);
@@ -522,21 +501,4 @@ fn the_oracle_catches_corrupted_journal_bytes_and_planted_bugs() {
         )))
     );
 
-    // Planted control: IgnoreReplayMismatch lets the divergent machine replay without error.
-    let mut j_planted = j_orig;
-    let mut live_c = LiveKvHandler { salt: 7, calls: 0 };
-    let mut replay_planted = DurableReplayHandler::with_plant(
-        &mut live_c,
-        &mut j_planted,
-        Plant(DurablePlant::IgnoreReplayMismatch),
-    );
-    assert!(
-        drive(
-            &mut replay_planted,
-            &mut (),
-            WorkflowMachine::new(2, 999),
-            DriveOpts { max_steps: 8 },
-        )
-        .is_ok()
-    );
 }

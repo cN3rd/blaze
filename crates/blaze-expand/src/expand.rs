@@ -498,7 +498,7 @@ mod edition_policy_tests {
             let proc_def = crate::ok(MacroDefinition::proc_macro(
                 at().site.krate, ProcKind::Derive, "Make", &["first", "second"], at(), src,
             ));
-            let derive = proc_def.clone_in(alloc);
+            let derive = proc_def.clone();
             assert_eq!(derive.content(), proc_def.content());
 
             let params = crate::ok(lex("$x:expr", SITE.edition, src));
@@ -506,7 +506,7 @@ mod edition_policy_tests {
             let def = MacroDefinition::macro2(Some(params), body, at())
                 .with_dollar_crate(Some(CORE_KRATE))
                 .with_library_macro(true);
-            let declarative = def.clone_in(alloc);
+            let declarative = def.clone();
             assert_eq!(declarative.content(), def.content());
             (derive, declarative)
         };

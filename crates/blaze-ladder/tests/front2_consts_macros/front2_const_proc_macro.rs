@@ -146,7 +146,7 @@ fn a_dependency_constant_s_proc_macro_call_is_run_by_its_crate_s_runner() {
     for root in ["via_fn", "via_const"] {
         let before = FILES.runs.load(Ordering::Relaxed);
         let roots = [fn_named(&names, root)];
-        let mut left_out = Vec::new_in(Global);
+        let mut left_out = Vec::new();
         let program = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, Some(sources), g)
             .unwrap_or_else(|e| panic!("{root}: the survey with body sources: {e}"));
         let rows: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}: {}", row.class, row.whole)).collect();
@@ -161,7 +161,7 @@ fn a_dependency_constant_s_proc_macro_call_is_run_by_its_crate_s_runner() {
     // refused by the host's ask, and the fn whose head reads it with it.
     let before = FILES.runs.load(Ordering::Relaxed);
     let roots = [fn_named(&names, "via_fn")];
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let control = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, None, g);
     let mut text: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}: {}", row.class, row.whole)).collect();
     if let Err(e) = &control {

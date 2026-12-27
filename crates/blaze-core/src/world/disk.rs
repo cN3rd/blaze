@@ -247,7 +247,7 @@ fn take(out: &mut Vec<u8>, source: &[u8], from: usize, to: usize) {
 /// The bytes a crash that tears by [`Torn::Sectors`] leaves: `len` of them, each [`SECTOR`]
 /// `new`'s where `landed` says so and `old`'s where not, zeros past a source's end.
 pub(crate) fn mixed(old: &[u8], new: &[u8], len: usize, landed: &[bool]) -> Vec<u8> {
-    let mut out = Vec::new_in(Global);
+    let mut out = Vec::new();
     let mut sector = 0;
     let mut from = 0;
     while from < len {
@@ -266,7 +266,7 @@ pub(crate) fn mixed(old: &[u8], new: &[u8], len: usize, landed: &[bool]) -> Vec<
 
 /// A copy of `bytes`.
 fn copy(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new_in(Global);
+    let mut out = Vec::new();
     out.extend_from_slice(bytes);
     out
 }
@@ -328,8 +328,8 @@ impl File {
         File {
             name,
             durable: bytes,
-            changes: Vec::new_in(Global),
-            barriers: Vec::new_in(Global),
+            changes: Vec::new(),
+            barriers: Vec::new(),
         }
     }
 
@@ -340,7 +340,7 @@ impl File {
 
     /// Its durable bytes with its first `count` changes made: all of them when it has fewer.
     pub(crate) fn after(&self, count: usize) -> Vec<u8> {
-        let mut bytes = Vec::new_in(Global);
+        let mut bytes = Vec::new();
         bytes.extend_from_slice(&self.durable);
         let mut i = 0;
         while i < count {
@@ -535,7 +535,7 @@ impl File {
 impl Disk {
     /// A disk with no file.
     pub(crate) fn new() -> Disk {
-        Disk { files: Vec::new_in(Global), names: Vec::new_in(Global), epoch: 0 }
+        Disk { files: Vec::new(), names: Vec::new(), epoch: 0 }
     }
 
     /// Whether a change of `file`'s name is not synced: a crash may undo it.
@@ -585,7 +585,7 @@ impl Disk {
     fn open(&mut self, name: u64) -> usize {
         let at = self.slot(name);
         if !matches!(self.files.get(at), Some(file) if file.name == name) {
-            self.files.insert(at, File::whole(name, Vec::new_in(Global)));
+            self.files.insert(at, File::whole(name, Vec::new()));
             self.names.push(Named::Put { file: name, was: None });
         }
         at
@@ -740,7 +740,7 @@ impl Disk {
             Some(old) => Some(old.durable),
             None => None,
         };
-        let mut new = File::whole(file, Vec::new_in(Global));
+        let mut new = File::whole(file, Vec::new());
         let epoch = self.epoch;
         new.changes.push(Made { change: Change::Sectors(0, bytes), epoch });
         self.put(new);
@@ -1126,7 +1126,7 @@ pub(crate) mod tests {
     /// barriers' to say, and changes of names undone, each later one that shares a name with
     /// one undone undone too. Calm keeps every change whole and undoes nothing.
     pub(crate) fn cut(tape: &Tape, disk: &Disk) -> Crash {
-        let mut undone: Vec<bool> = Vec::new_in(Global);
+        let mut undone: Vec<bool> = Vec::new();
         for (i, named) in disk.names.iter().enumerate() {
             let forced = (0..i).any(|earlier| undone[earlier] && disk.names[earlier].shares(named));
             undone.push(forced || tape.one_in(3, "undone"));
@@ -1348,7 +1348,7 @@ pub(crate) mod tests {
 
     /// A crash of `kept` that undoes the changes of names `undone` says to.
     fn crash(kept: &[Kept], undone: &[bool]) -> Crash {
-        let mut crash = Crash { kept: Vec::new_in(Global), undone: Vec::new_in(Global) };
+        let mut crash = Crash { kept: Vec::new(), undone: Vec::new() };
         crash.kept.extend_from_slice(kept);
         crash.undone.extend_from_slice(undone);
         crash

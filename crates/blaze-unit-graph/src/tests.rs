@@ -12,7 +12,6 @@ use blaze_manifest::layout::{DepKind, ExtraKind};
 use blaze_manifest::lock::{Lock, LockId};
 use alloc::string::String as CapString;
 use blaze_own::Alloc;
-use blaze_own::String;
 use blaze_sim::{Broke, Config, Tape};
 use edition::{Edition, PackageEdition};
 
@@ -67,7 +66,7 @@ fn fixture<T, const N: usize>(items: [T; N]) -> Vs<T> {
 }
 
 fn t(s: &str) -> Txt {
-    String::from_str_in(s, a())
+    String::from(s)
 }
 
 /// A value's text (its `Display`) in the test heap: a `&str` copied, a version or a note shown.
@@ -309,7 +308,7 @@ impl P {
             for f in required.iter() {
                 required_features.push(t(f));
             }
-            required_features.as_mut_slice().sort_unstable_by(|x: &String<Alloc<'static>>, y: &String<Alloc<'static>>| x.as_str().cmp(y.as_str()));
+            required_features.as_mut_slice().sort_unstable_by(|x: &String, y: &String| x.as_str().cmp(y.as_str()));
             let dir = match kind {
                 ExtraKind::Test => "tests",
                 ExtraKind::Example => "examples",
@@ -322,7 +321,7 @@ impl P {
             name: t(&self.name),
             edition: PackageEdition { syntax: self.edition },
             lib: self.lib.then(|| Lib { crate_name: {
-                    let mut name = String::new_in(a());
+                    let mut name = String::new();
                     name.extend(self.name.chars().map(|c| if c == '-' { '_' } else { c }));
                     name
                 }, root: t("src/lib.rs"), proc_macro: self.proc_macro }),
@@ -344,8 +343,8 @@ fn lock_text(world: &[P]) -> Buffer {
     let mut out = buffer();
     {  out.push_str("version = 4\n"); }
     // Fixtures use literal version prefixes and the first matching world element.
-    let mut prefixes = alloc::collections::BTreeMap::new_in(a());
-    let mut counts = alloc::collections::BTreeMap::new_in(a());
+    let mut prefixes = alloc::collections::BTreeMap::new();
+    let mut counts = alloc::collections::BTreeMap::new();
     for q in world {
         *counts.entry(q.name.as_str()).or_insert(0usize) += 1;
         for (end, _) in q.version.char_indices() {
@@ -1710,9 +1709,9 @@ fn workspace_files(features: &str, extra: &str) -> Vs<(Txt, Txt)> {
             "a/Cargo.toml".own(),
             crate::format_cap(a(), format_args!("[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{extra}\n[dependencies]\nb = {{ path = \"../b\", features = [{features}] }}\n")),
         ),
-        ("a/src/lib.rs".own(), String::new_in(a())),
+        ("a/src/lib.rs".own(), String::new()),
         ("b/Cargo.toml".own(), "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\nx = []\ny = []\n".own()),
-        ("b/src/lib.rs".own(), String::new_in(a())),
+        ("b/src/lib.rs".own(), String::new()),
     ])
 }
 

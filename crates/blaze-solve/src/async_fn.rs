@@ -122,7 +122,7 @@ pub fn goal_kind(l: Lang) -> Option<ClosureKind> {
 /// closure kind is a forced ambiguity unless the goal is `AsyncFnOnce` (builtin.rs `callable`);
 /// a type that is not callable has none. `c` is `Tuple([inputs, output])`.
 pub(crate) fn assemble_async_fn_trait<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     self_ty: Ty,
     goal_kind: ClosureKind,
@@ -157,7 +157,7 @@ pub(crate) fn assemble_async_fn_trait<T: Tys, F: Facts>(
 /// inputs (`match_assumption`), and the output is a `Future` (the nested goal the reference's
 /// `extract_tupled_inputs_and_output_from_async_callable` returns for a fn item, a fn pointer
 /// and a closure, added as `ImplWhereBound`).
-pub(crate) fn step_async_fn_trait<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+pub(crate) fn step_async_fn_trait<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let io = builtin::tuple_list(cx, cand.c)?;
     let args = builtin::tuple_list(cx, cand.b)?;
     if io.len != 2 || args.len != 2 {
@@ -182,7 +182,7 @@ pub(crate) fn step_async_fn_trait<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, c
 /// `normalize_future_output`), else the projection `<output as Future>::Output`, which relating
 /// the term normalizes.
 pub(crate) fn normalize<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     self_ty: Ty,
     goal_args: List,
     term: Ty,

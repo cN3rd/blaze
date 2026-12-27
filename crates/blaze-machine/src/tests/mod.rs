@@ -9,7 +9,6 @@ mod composition;
 mod graph;
 mod lease;
 mod myhill_nerode;
-mod primitives;
 mod record;
 mod task_frame;
 mod terminals;
@@ -49,26 +48,16 @@ impl Request for TransportReq {
     type Answer<'s> = TransportAns;
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-enum ExchangePlant {
-    #[default]
-    None,
-    /// Planted bug: assume full send on partial write (`sent = total_len` instead of `sent + n`).
-    IgnoreShortSend,
-    /// Planted bug: return `Fail(err)` directly on send/recv error without closing `conn`.
-    SkipCloseOnError,
-}
-
 enum HttpExchange {
-    Init { conn: ConnToken, req_len: usize, resp_target: usize, plant: ExchangePlant },
-    Sending { conn: ConnToken, sent: usize, req_len: usize, resp_target: usize, plant: ExchangePlant },
-    Receiving { conn: ConnToken, got: usize, resp_target: usize, plant: ExchangePlant },
+    Init { conn: ConnToken, req_len: usize, resp_target: usize },
+    Sending { conn: ConnToken, sent: usize, req_len: usize, resp_target: usize },
+    Receiving { conn: ConnToken, got: usize, resp_target: usize },
     Closing { outcome: Result<usize, NetErr> },
 }
 
 impl HttpExchange {
-    fn new(conn: ConnToken, req_len: usize, resp_target: usize, plant: ExchangePlant) -> Self {
-        Self::Init { conn, req_len, resp_target, plant }
+    fn new(conn: ConnToken, req_len: usize, resp_target: usize) -> Self {
+        Self::Init { conn, req_len, resp_target }
     }
 }
 
@@ -79,9 +68,9 @@ impl Machine for HttpExchange {
 
     fn start(self, _cx: &mut ()) -> Turn<Self, Self::Req, Self::Out, Self::Err> {
         match self {
-            HttpExchange::Init { conn, req_len, resp_target, plant } => Turn::Ask {
+            HttpExchange::Init { conn, req_len, resp_target } => Turn::Ask {
                 request: TransportReq::Send { conn, offset: 0, len: req_len },
-                next: HttpExchange::Sending { conn, sent: 0, req_len, resp_target, plant },
+                next: HttpExchange::Sending { conn, sent: 0, req_len, resp_target },
             },
             HttpExchange::Sending { .. } | HttpExchange::Receiving { .. }
             | HttpExchange::Closing { .. } => unreachable!("start called on non-Init state"),
@@ -91,48 +80,40 @@ impl Machine for HttpExchange {
     fn resume(self, answer: TransportAns, _cx: &mut ()) -> Turn<Self, Self::Req, Self::Out, Self::Err> {
         match (self, answer) {
             (
-                HttpExchange::Sending { conn, sent, req_len, resp_target, plant },
+                HttpExchange::Sending { conn, sent, req_len, resp_target },
                 TransportAns::Sent(Ok(n)),
             ) => {
-                let next_sent = if plant == ExchangePlant::IgnoreShortSend {
-                    req_len
-                } else {
-                    sent.saturating_add(n)
-                };
+                let next_sent = sent.saturating_add(n);
                 if next_sent < req_len {
                     Turn::Ask {
                         request: TransportReq::Send { conn, offset: next_sent, len: req_len - next_sent },
-                        next: HttpExchange::Sending { conn, sent: next_sent, req_len, resp_target, plant },
+                        next: HttpExchange::Sending { conn, sent: next_sent, req_len, resp_target },
                     }
                 } else {
                     Turn::Ask {
                         request: TransportReq::RecvWithTimeout { conn, timeout_ms: 500 },
-                        next: HttpExchange::Receiving { conn, got: 0, resp_target, plant },
+                        next: HttpExchange::Receiving { conn, got: 0, resp_target },
                     }
                 }
             }
             (
-                HttpExchange::Sending { conn, plant, .. },
+                HttpExchange::Sending { conn, .. },
                 TransportAns::Sent(Err(e)),
             ) => {
-                if plant == ExchangePlant::SkipCloseOnError {
-                    Turn::Fail(e)
-                } else {
-                    Turn::Ask {
-                        request: TransportReq::Close { conn },
-                        next: HttpExchange::Closing { outcome: Err(e) },
-                    }
+                Turn::Ask {
+                    request: TransportReq::Close { conn },
+                    next: HttpExchange::Closing { outcome: Err(e) },
                 }
             }
             (
-                HttpExchange::Receiving { conn, got, resp_target, plant },
+                HttpExchange::Receiving { conn, got, resp_target },
                 TransportAns::RecvOrTimeout(RaceOutcome::First(Ok(n))),
             ) => {
                 let next_got = got.saturating_add(n);
                 if next_got < resp_target && n > 0 {
                     Turn::Ask {
                         request: TransportReq::RecvWithTimeout { conn, timeout_ms: 500 },
-                        next: HttpExchange::Receiving { conn, got: next_got, resp_target, plant },
+                        next: HttpExchange::Receiving { conn, got: next_got, resp_target },
                     }
                 } else {
                     Turn::Ask {
@@ -142,29 +123,21 @@ impl Machine for HttpExchange {
                 }
             }
             (
-                HttpExchange::Receiving { conn, plant, .. },
+                HttpExchange::Receiving { conn, .. },
                 TransportAns::RecvOrTimeout(RaceOutcome::First(Err(e))),
             ) => {
-                if plant == ExchangePlant::SkipCloseOnError {
-                    Turn::Fail(e)
-                } else {
-                    Turn::Ask {
-                        request: TransportReq::Close { conn },
-                        next: HttpExchange::Closing { outcome: Err(e) },
-                    }
+                Turn::Ask {
+                    request: TransportReq::Close { conn },
+                    next: HttpExchange::Closing { outcome: Err(e) },
                 }
             }
             (
-                HttpExchange::Receiving { conn, plant, .. },
+                HttpExchange::Receiving { conn, .. },
                 TransportAns::RecvOrTimeout(RaceOutcome::Second(())),
             ) => {
-                if plant == ExchangePlant::SkipCloseOnError {
-                    Turn::Fail(NetErr::TimedOut)
-                } else {
-                    Turn::Ask {
-                        request: TransportReq::Close { conn },
-                        next: HttpExchange::Closing { outcome: Err(NetErr::TimedOut) },
-                    }
+                Turn::Ask {
+                    request: TransportReq::Close { conn },
+                    next: HttpExchange::Closing { outcome: Err(NetErr::TimedOut) },
                 }
             }
             (HttpExchange::Closing { outcome }, TransportAns::Closed(close_res)) => {

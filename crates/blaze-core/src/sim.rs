@@ -884,7 +884,7 @@ impl Sim {
             boot: crate::Boot([0; 16]),
             boots: Rng::new(seed ^ 0xB007_B007_B007_B007),
             files: Map::with_hasher_in(FixedState::default(), Global),
-            names: Vec::new_in(Global),
+            names: Vec::new(),
             // alloc: none until a test sets folders above the root.
             above: Vec::new(),
             access: Map::with_hasher_in(FixedState::default(), Global),
@@ -1173,13 +1173,13 @@ impl Sim {
         self.crash_wakes();
         self.stamp_epochs();
         // By name, so the seed's numbers go to the same files whatever the table's order.
-        let mut files: Vec<(&FileName, &SimFile)> = Vec::with_capacity_in(self.files.len().min(RESERVE), Global);
+        let mut files: Vec<(&FileName, &SimFile)> = Vec::with_capacity(self.files.len().min(RESERVE));
         files.extend(self.files.iter());
         files.sort_unstable_by(cmp_sim_file);
         // What each file keeps of its changes not synced, drawn file by file: how many changes
         // whole, then (only where some are not) how many more may have landed in part. A file
         // with nothing unsynced draws one number, as before tears by sectors.
-        let mut drawn: Vec<(usize, usize)> = Vec::with_capacity_in(files.len().min(RESERVE), Global);
+        let mut drawn: Vec<(usize, usize)> = Vec::with_capacity(files.len().min(RESERVE));
         for (_, file) in &files {
             let all = file.ops.len();
             let kept = self.rng.index(all + 1);
@@ -1191,7 +1191,7 @@ impl Sim {
         }
         // Which changes of names not synced are undone: any of them, each later one that
         // shares a name with one undone undone with it (a name's changes are kept in order).
-        let mut undone: Vec<bool> = Vec::with_capacity_in(self.names.len().min(RESERVE), Global);
+        let mut undone: Vec<bool> = Vec::with_capacity(self.names.len().min(RESERVE));
         for change in &self.names {
             let forced = undone.iter().zip(&self.names).any(|(&undo, earlier)| undo && earlier.named.shares(&change.named));
             undone.push(forced || self.rng.one_in(3));
@@ -1199,10 +1199,10 @@ impl Sim {
         // A barrier's promise: a change made after it completed, of a file's bytes or of a
         // name, is on the disk only if what it covers is.
         let names = self.names.iter().zip(&undone).filter(|(_, undone)| !**undone).map(|(change, _)| change.epoch).max();
-        let mut ordered: Vec<(&[u64], &[(usize, u64)])> = Vec::with_capacity_in(files.len().min(RESERVE), Global);
+        let mut ordered: Vec<(&[u64], &[(usize, u64)])> = Vec::with_capacity(files.len().min(RESERVE));
         ordered.extend(files.iter().map(|(_, file)| (file.stamps.as_slice(), file.barriers.as_slice())));
         keep_ordered(&ordered, names, self.planted(host::Plant::BarriersNotKept), &mut drawn);
-        let mut cuts: Vec<Cut> = Vec::with_capacity_in(files.len().min(RESERVE), Global);
+        let mut cuts: Vec<Cut> = Vec::with_capacity(files.len().min(RESERVE));
         // The tears, drawn last, file by file in the order of the names: of the changes after
         // those kept whole, up to `upto`, the file's length between the two files they leave
         // (the longer, the shorter or any between, one in three each), then whether every sector under it landed (a clean cut, one in three), else each
@@ -1228,7 +1228,7 @@ impl Sim {
             let len = usize::try_from(len).unwrap_or(usize::MAX);
             let count = crate::world::disk::sectors(len);
             // alloc: a crash, not an op: one bit for each sector of the file kept.
-            let mut landed: Vec<bool> = Vec::with_capacity_in(count.min(RESERVE), Global);
+            let mut landed: Vec<bool> = Vec::with_capacity(count.min(RESERVE));
             match self.rng.one_in(3) {
                 true => landed.resize(count, true),
                 false => landed.extend((0..count).map(|_| self.rng.one_in(2))),
@@ -1298,7 +1298,7 @@ impl Sim {
     /// would undo the later one), except a directory's change under which the later one is: a
     /// directory's sync makes the names in it durable, never its own ([`Named::kept_by`]).
     fn sync_names(&mut self, dir: &str) {
-        let mut synced: Vec<bool> = Vec::with_capacity_in(self.names.len().min(RESERVE), Global);
+        let mut synced: Vec<bool> = Vec::with_capacity(self.names.len().min(RESERVE));
         synced.extend(self.names.iter().map(|change| change.named.dir() == dir));
         for (i, change) in self.names.iter().enumerate().rev() {
             if synced.get(i) == Some(&true) {

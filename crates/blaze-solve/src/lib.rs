@@ -14,7 +14,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 #![feature(portable_simd, default_field_values)]
-#![feature(allocator_ext)]
 
 extern crate alloc;
 #[cfg(any(test, feature = "testing"))]
@@ -30,7 +29,6 @@ pub mod eval;
 pub mod facts;
 pub mod fold;
 pub mod fulfill;
-mod guarded;
 pub mod object_shape;
 pub mod prefilter;
 pub mod readlog;
@@ -57,11 +55,16 @@ pub mod testing;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use blaze_own::blaze_int::idx as index;
+mod fnv;
+
+#[inline]
+pub(crate) const fn index(value: u32) -> usize {
+    value as usize
+}
 
 #[inline]
 pub(crate) const fn len64(len: usize) -> u64 {
-    blaze_own::blaze_int::Cast::<usize, u64>::widen(len)
+    len as u64
 }
 
 pub use assembly::{Clause, EnvId, Goal};

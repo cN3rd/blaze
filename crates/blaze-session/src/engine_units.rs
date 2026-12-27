@@ -494,7 +494,7 @@ impl<'f> Discovered<'f> {
 
 /// A drive task for an old function: entered once (`entry` 0), under no condition, its inputs
 /// handed whole.
-pub(crate) fn drive_task<'a>(name: Name, key: Key, source: ContentId, inputs: std::vec::Vec<Input, blaze_own::Alloc<'a>>, failed: std::vec::Vec<Name, blaze_own::Alloc<'a>>, alloc: blaze_own::Alloc<'a>) -> Task<'a> {
+pub(crate) fn drive_task<'a>(name: Name, key: Key, source: ContentId, inputs: std::vec::Vec<Input>, failed: std::vec::Vec<Name>, alloc: blaze_own::Alloc<'a>) -> Task<'a> {
     Task {
         name,
         base: name,
@@ -509,7 +509,7 @@ pub(crate) fn drive_task<'a>(name: Name, key: Key, source: ContentId, inputs: st
         edition: 0,
         inputs,
         failed,
-        members: std::vec::Vec::new_in(alloc),
+        members: std::vec::Vec::new(),
     }
 }
 
@@ -856,8 +856,8 @@ pub(crate) fn discover<'f>(
             return Ok(Discovered { published: records, names, units: counts, cause, plan, owed });
         }
         counts.discovered = 1;
-        let mut inputs: Vec<Input, blaze_own::Alloc<'_>> = Vec::new_in(alloc);
-        let mut failed: Vec<Name, blaze_own::Alloc<'_>> = Vec::new_in(alloc);
+        let mut inputs: Vec<Input> = Vec::new();
+        let mut failed: Vec<Name> = Vec::new();
         // A fetch is accepted at most once, across both successes and failures in all waves.
         let mut requested = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut level = 0u32;

@@ -23,7 +23,7 @@
 //! `DW_EH_PE_datarel | DW_EH_PE_sdata4`, then the binary search table of (initial location, FDE
 //! address) pairs, both relative to the header's start, sorted by initial location.
 //!
-//! The byte writers reserve space fallibly in a caller-owned buffer. Callers with a
+//! The byte writers reserve space in a caller-owned buffer. Callers with a
 //! different sink can measure it with [`unwind_info_len`] and use [`write_unwind_info`].
 
 #![no_std]
@@ -35,9 +35,6 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 
-use blaze_own::AllocFailure;
-use blaze_own::Int;
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;
 use gimli::UnwindSection as _;
 
@@ -98,12 +95,12 @@ impl Shape {
     // one gap per adjacent pair. Compute the byte size before narrowing
     // any section offsets, including on a 32-bit host.
     fn len(&self) -> Result<usize, UnwindInfoError> {
-        let pages = self.pages().widen_to::<u64>();
-        let bytes = HEADER_LEN.widen_to::<u64>() + 4 * self.count.widen_to::<u64>()
-            + INDEX_ENTRY_LEN.widen_to::<u64>() * (pages + 1)
-            + LSDA_ENTRY_LEN.widen_to::<u64>() * self.lsdas.widen_to::<u64>()
-            + PAGE_HEADER_LEN.widen_to::<u64>() * pages
-            + PAGE_ENTRY_LEN.widen_to::<u64>() * self.entries.widen_to::<u64>();
+        let pages = self.pages() as u64;
+        let bytes = HEADER_LEN as u64 + 4 * self.count as u64
+            + INDEX_ENTRY_LEN as u64 * (pages + 1)
+            + LSDA_ENTRY_LEN as u64 * self.lsdas as u64
+            + PAGE_HEADER_LEN as u64 * pages
+            + PAGE_ENTRY_LEN as u64 * self.entries as u64;
         let len = ((off32(bytes)?) as usize);
         if len > isize::MAX.unsigned_abs() {
             return Err(UnwindInfoError::Unsorted { at: bytes });
@@ -194,24 +191,17 @@ pub fn unwind_info_len(rows: &[Row]) -> Result<usize, UnwindInfoError> {
     shape(rows)?.len()
 }
 
-/// Failure before committing a Mach-O index to a byte buffer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum AppendError {
-    Index(UnwindInfoError),
-    Allocation(AllocFailure),
-}
-
-/// Append Mach-O `__unwind_info` to a buffer owned by `alloc`. On error the
+/// Append Mach-O `__unwind_info` to a byte buffer. On error the
 /// caller's original bytes are unchanged.
-pub fn unwind_info(rows: &[Row], out: &mut Vec<u8>) -> Result<(), AppendError> {
-    let s = shape(rows).map_err(AppendError::Index)?;
-    let len = s.len().map_err(AppendError::Index)?;
+pub fn unwind_info(rows: &[Row], out: &mut Vec<u8>) -> Result<(), UnwindInfoError> {
+    let s = shape(rows)?;
+    let len = s.len()?;
     let start = out.len();
     {
-        out.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(AppendError::Allocation)?;
+        out.reserve(len);
         if let Err(error) = emit_index(rows, s, |word| out.extend_from_slice(&word.to_le_bytes())) {
             out.truncate(start);
-            return Err(AppendError::Index(error));
+            return Err(error);
         }
     }
     Ok(())
@@ -231,12 +221,12 @@ fn emit_index(rows: &[Row], s: Shape, mut put32: impl FnMut(u32)) -> Result<(), 
     let pages_base = s.pages_base();
     // unwind_info_section_header
     put32(UNWIND_SECTION_VERSION);
-    put32(off32(HEADER_LEN.widen_to::<u64>())?); // commonEncodingsArraySectionOffset
+    put32(off32(HEADER_LEN as u64)?); // commonEncodingsArraySectionOffset
     put32(0); // commonEncodingsArrayCount
-    put32(off32(HEADER_LEN.widen_to::<u64>())?); // personalityArraySectionOffset
-    put32(off32(s.count.widen_to::<u64>())?);
-    put32(off32((HEADER_LEN + 4 * s.count).widen_to::<u64>())?); // indexSectionOffset
-    put32(off32((pages + 1).widen_to::<u64>())?); // indexCount
+    put32(off32(HEADER_LEN as u64)?); // personalityArraySectionOffset
+    put32(off32(s.count as u64)?);
+    put32(off32((HEADER_LEN + 4 * s.count) as u64)?); // indexSectionOffset
+    put32(off32((pages + 1) as u64)?); // indexCount
     for &cell in s.personalities.iter().take(s.count) {
         put32(cell);
     }
@@ -245,8 +235,8 @@ fn emit_index(rows: &[Row], s: Shape, mut put32: impl FnMut(u32)) -> Result<(), 
     for (k, (start, row)) in entries(rows).enumerate() {
         if k % PAGE_ENTRIES == 0 {
             put32(off32(start)?);
-            put32(off32((pages_base + (k / PAGE_ENTRIES) * PAGE_LEN).widen_to::<u64>())?);
-            put32(off32((lsda_base + LSDA_ENTRY_LEN * lsdas_before).widen_to::<u64>())?);
+            put32(off32((pages_base + (k / PAGE_ENTRIES) * PAGE_LEN) as u64)?);
+            put32(off32((lsda_base + LSDA_ENTRY_LEN * lsdas_before) as u64)?);
         }
         if row.is_some_and(|r| r.lsda.is_some()) {
             lsdas_before += 1;
@@ -254,7 +244,7 @@ fn emit_index(rows: &[Row], s: Shape, mut put32: impl FnMut(u32)) -> Result<(), 
     }
     put32(s.end);
     put32(0);
-    put32(off32(pages_base.widen_to::<u64>())?);
+    put32(off32(pages_base as u64)?);
     // The LSDA index, in function order.
     for row in rows.iter().filter(|row| row.length != 0) {
         if let Some(lsda) = row.lsda {
@@ -268,7 +258,7 @@ fn emit_index(rows: &[Row], s: Shape, mut put32: impl FnMut(u32)) -> Result<(), 
             let here = (s.entries - k).min(PAGE_ENTRIES);
             put32(UNWIND_SECOND_LEVEL_REGULAR);
             // Two little-endian u16 fields, entryPageOffset followed by entryCount.
-            put32(off32(PAGE_HEADER_LEN.widen_to::<u64>())? | (off32(here.widen_to::<u64>())? << 16));
+            put32(off32(PAGE_HEADER_LEN as u64)? | (off32(here as u64)? << 16));
         }
         let encoding = match row {
             None => 0,
@@ -305,7 +295,7 @@ const DW_EH_PE_OMIT: u8 = 0xff;
 const HDR_LEN: usize = 12;
 
 fn bad(eh_frame_at: u64, at: usize) -> UnwindInfoError {
-    UnwindInfoError::BadFde { at: eh_frame_at.saturating_add(at.widen_to::<u64>()) }
+    UnwindInfoError::BadFde { at: eh_frame_at.saturating_add(at as u64) }
 }
 
 // The frame index reports the address of the record that cannot be
@@ -495,7 +485,7 @@ fn pc_begin(b: &[u8], at: usize, enc: u8, eh_frame_at: u64) -> Option<u64> {
     match enc & 0xf0 {
         0 => Some(raw),
         DW_EH_PE_PCREL => {
-            let base = eh_frame_at.checked_add(at.widen_to::<u64>())?;
+            let base = eh_frame_at.checked_add(at as u64)?;
             match enc & 0x0f {
                 DW_EH_PE_SDATA4 | DW_EH_PE_SDATA8 => base.checked_add_signed(i64::from_le_bytes(raw.to_le_bytes())),
                 _ => base.checked_add(raw),
@@ -507,7 +497,7 @@ fn pc_begin(b: &[u8], at: usize, enc: u8, eh_frame_at: u64) -> Option<u64> {
 
 /// Walks the records of a relocated `.eh_frame`; calls `fde(at, initial location)` per FDE.
 fn each_fde(eh_frame: &[u8], eh_frame_at: u64, mut fde: impl FnMut(usize, u64) -> Result<(), UnwindInfoError>) -> Result<(), UnwindInfoError> {
-    eh_frame_at.checked_add(eh_frame.len().widen_to::<u64>()).ok_or(bad(eh_frame_at, 0))?;
+    eh_frame_at.checked_add(eh_frame.len() as u64).ok_or(bad(eh_frame_at, 0))?;
     let mut at = 0usize;
     let mut cached = None;
     let mut known_cies: [Option<(usize, Result<Cie, ()>)>; 16] = [None; 16];
@@ -643,7 +633,7 @@ fn each_fde(eh_frame: &[u8], eh_frame_at: u64, mut fde: impl FnMut(usize, u64) -
 
 /// ELF header size before relocation, given the retained FDE count.
 pub fn header_size(count: u32) -> u64 {
-    HDR_LEN.widen_to::<u64>() + 8 * u64::from(count)
+    HDR_LEN as u64 + 8 * u64::from(count)
 }
 
 /// The bytes `eh_frame_hdr` appends for `eh_frame`.
@@ -667,30 +657,25 @@ pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Ve
         Ok(delta)
     };
     let start = out.len();
-    hdr_at.checked_add(HDR_LEN.widen_to::<u64>()).ok_or(bad(hdr_at, 0))?;
+    hdr_at.checked_add(HDR_LEN as u64).ok_or(bad(hdr_at, 0))?;
     let ptr = rel(eh_frame_at, 4, eh_frame_at)?;
     let limit = isize::MAX.unsigned_abs();
-    let available = limit.checked_sub(start).ok_or(bad(hdr_at, 0))?.widen_to::<u64>();
-    if available < HDR_LEN.widen_to::<u64>() {
+    let available = limit.checked_sub(start).ok_or(bad(hdr_at, 0))? as u64;
+    if available < HDR_LEN as u64 {
         return Err(bad(hdr_at, 0));
     }
-    // The ELF API identifies an unwritable header by its image address.
-    let header_error = |cause| match cause {
-        AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => bad(hdr_at, 0),
-    };
-    out.try_reserve(HDR_LEN).map_err(blaze_own::AllocFailure::from).map_err(header_error)?;
+    out.reserve(HDR_LEN);
     out.extend_from_slice(&[1, DW_EH_PE_PCREL | DW_EH_PE_SDATA4, DW_EH_PE_UDATA4, DW_EH_PE_DATAREL | DW_EH_PE_SDATA4]);
     out.extend_from_slice(&ptr.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes()); // the count, set below
     let mut count = 0u32;
     if let Err(error) = each_fde(eh_frame, eh_frame_at, |at, initial| {
-        let fde_at = eh_frame_at + at.widen_to::<u64>();
+        let fde_at = eh_frame_at + at as u64;
         count = count.checked_add(1).ok_or(bad(eh_frame_at, at))?;
         if header_size(count) > available {
             return Err(bad(hdr_at, 0));
         }
         hdr_at.checked_add(header_size(count)).ok_or(bad(hdr_at, 0))?;
-        out.try_reserve(8).map_err(blaze_own::AllocFailure::from).map_err(header_error)?;
         out.extend_from_slice(&rel(initial, 0, fde_at)?.to_le_bytes());
         out.extend_from_slice(&rel(fde_at, 0, fde_at)?.to_le_bytes());
         Ok(())
@@ -717,9 +702,6 @@ pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Ve
 
 #[cfg(test)]
 mod tests {
-    
-use blaze_own::Int;
-
     use super::{Row, UnwindInfoError, Vec, eh_frame_hdr, eh_frame_hdr_len, unwind_info_len, write_unwind_info};
 
     const ROW: Row = Row { start: 0, length: 2, encoding: 0, personality: None, lsda: None };
@@ -729,7 +711,7 @@ use blaze_own::Int;
         assert_eq!(unwind_info_len(&[]), Ok(40));
         let mut rows = [ROW; 257];
         for (i, row) in rows.iter_mut().enumerate() {
-            row.start = i.widen_to::<u64>() * 4;
+            row.start = i as u64 * 4;
         }
         // 256 rows with gaps fill exactly one page. The next gap starts page two.
         for (n, len) in [(256, 52 + 4096), (257, 64 + 4096 + 24)] {
@@ -746,7 +728,7 @@ use blaze_own::Int;
         assert_eq!(super::unwind_info(&[], &mut out), Ok(()));
         let mut prefix = [0u8; 40];
         prefix.copy_from_slice(out.as_slice());
-        assert!(matches!(super::unwind_info(&[ROW, ROW], &mut out), Err(super::AppendError::Index(_))));
+        assert!(matches!(super::unwind_info(&[ROW, ROW], &mut out), Err(UnwindInfoError::Unsorted { .. })));
         assert_eq!(out.as_slice(), prefix.as_slice());
     }
 
@@ -794,7 +776,7 @@ use blaze_own::Int;
     fn personality_limit_counts_distinct_cells() {
         let mut rows = [ROW; 4];
         for (i, row) in rows.iter_mut().enumerate() {
-            let index = i.widen_to::<u64>();
+            let index = i as u64;
             row.start = index * 2;
             row.personality = Some(8 + index * 8);
         }

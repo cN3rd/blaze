@@ -61,9 +61,9 @@ fn dir() -> FileName {
 }
 
 fn cfg(n: u64, root: &Frame) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new_in(root);
+    let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new_in(root);
+    let mut reads = Vec::new();
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: dir(),
@@ -124,7 +124,7 @@ impl<'f> World<'f> {
         let n = self.next;
         self.next += 1;
         let mut store = Plain::planted(cfg(n, self.root), self.root, plant);
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         store.open_whole(&mut effects);
         self.settle(&mut store, &mut effects)?;
         store.handed();
@@ -133,7 +133,7 @@ impl<'f> World<'f> {
 
     /// Every effect `store` asks, done, until it asks nothing more.
     fn settle(&mut self, store: &mut Store<'f>, effects: &mut Vec<Effect>) -> Result<(), String> {
-        let mut done: Vec<Completion> = Vec::new_in(Global);
+        let mut done: Vec<Completion> = Vec::new();
         for _ in 0..1_000_000u32 {
             self.sim.submit(effects);
             if self.sim.in_flight() == 0 {
@@ -155,7 +155,7 @@ impl<'f> World<'f> {
     /// the lease let go of, one commit.
     pub(super) fn command(&mut self, puts: &[u32], roots: impl FnOnce(&mut Store<'f>) -> Result<(), String>, fold: bool) -> Result<(), String> {
         let mut store = self.open(self.plant)?;
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         for &n in puts {
             store.put(key(n), Namespace::LOCAL, TAG, &value(n)).map_err(|why| super::oracle_text(&format!("a put of record {n}"), why))?;
         }
@@ -178,7 +178,7 @@ impl<'f> World<'f> {
     /// The segments' bytes on disk and their count.
     fn disk(&mut self) -> (u64, u64) {
         let mut effects = vec![Effect::List { dir: dir().into(), tag: EffectTag(OWN) }];
-        let mut done: Vec<Completion> = Vec::new_in(Global);
+        let mut done: Vec<Completion> = Vec::new();
         while done.is_empty() {
             self.sim.submit(&mut effects);
             self.sim.poll(&mut done, Deadline::after(self.sim.now(), Duration::from_secs(1)));

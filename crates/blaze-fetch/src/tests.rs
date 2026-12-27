@@ -34,7 +34,7 @@ pub(crate) fn append_entry(
     builder.append_data(&mut header, path, bytes).expect("tar test entry");
 }
 
-pub(crate) fn make_crate(name: &str, version: &str, lib_rs: &[u8]) -> alloc::vec::Vec<u8, blaze_own::Alloc<'static>> {
+pub(crate) fn make_crate(name: &str, version: &str, lib_rs: &[u8]) -> alloc::vec::Vec<u8> {
     use alloc::vec::Vec as OwnVec;
     use blaze_text::{Writes as _, text_in};
 
@@ -50,7 +50,7 @@ pub(crate) fn make_crate(name: &str, version: &str, lib_rs: &[u8]) -> alloc::vec
     let lib_path = text_in(a, |o| o.str(folder.as_str()).str("/src/lib.rs"));
     append_entry(&mut builder, lib_path.as_str(), tar::EntryType::Regular, lib_rs, None, 0o644);
     let tar = builder.into_inner().expect("tar end");
-    let mut gz = OwnVec::new_in(a);
+    let mut gz = OwnVec::new();
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz
 }
@@ -87,7 +87,7 @@ fn stripped_tar_rejects_nonportable_paths_before_emitting_entries() {
             }
         }
         renew_tar_checksum(header);
-        let mut gz = OwnVec::new_in(a);
+        let mut gz = OwnVec::new();
         (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
         let result = stream_tar_gz_strip_first(gz.as_slice(), &Limits::REAL, a, &mut |_| Err(()));
         assert!(matches!(result, Err(TarGzError::Unpack(UnpackError::Outside { .. }))),
@@ -167,7 +167,7 @@ fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
         if slash {
             tar[start + path.len() - 1] = b'/';
         }
-        let mut gz = OwnVec::new_in(a);
+        let mut gz = OwnVec::new();
         (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
         use std::io::Read as _;
         let mut decoded = alloc::vec::Vec::new();

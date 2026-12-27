@@ -260,10 +260,10 @@ fn structural_defaults_require_their_lang_items() -> Result<(), crate::Stop> {
             Ok(world) => world,
             Err(e) => panic!("structural world: {e}"),
         };
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut solver = Solver::new_in(alloc);
+
+        let mut solver = Solver::new();
         let mut tys = TestTys::new();
-        let mut reads = std::vec::Vec::new_in(alloc);
+        let mut reads = std::vec::Vec::new();
         let env = solver.env(&mut tys, &world, &[], &mut reads)?;
         let unit = tys.mk(TyKind::Adt(def_of("adt", "Unit"), List::EMPTY))?;
         let args = tys.mk_list(&[unit])?;

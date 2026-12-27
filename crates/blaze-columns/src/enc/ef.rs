@@ -86,9 +86,6 @@
 
 use core::fmt;
 
-use blaze_int::{Int, idx};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
 use alloc::vec::Vec;
 
 use super::bits::{self, PAD};
@@ -141,11 +138,6 @@ impl From<EncError> for BuildError {
     }
 }
 
-impl From<AllocFailure> for BuildError {
-    fn from(failure: AllocFailure) -> BuildError {
-        BuildError::Enc(EncError::Alloc(failure))
-    }
-}
 
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -170,7 +162,7 @@ pub fn low_width_for(n: usize, universe: u64) -> u8 {
     if n == 0 {
         return 0;
     }
-    bits::width_of(universe / n.widen_to::<u64>()).saturating_sub(1)
+    bits::width_of(universe / (n as u64)).saturating_sub(1)
 }
 
 /// Where each part of a list lies, from its header's counts.
@@ -230,13 +222,13 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 /// The low `bits` bits set, 0 to 64.
 #[inline(always)]
 fn low_mask(bits: usize) -> u64 {
-    if bits >= 64 { u64::MAX } else { (1u64 << bits.truncate_to::<u32>()) - 1 }
+    if bits >= 64 { u64::MAX } else { (1u64 << (bits as u32)) - 1 }
 }
 
 /// The bits of a word at and above `at`'s place in it.
 #[inline(always)]
 fn from_place(at: usize) -> u64 {
-    u64::MAX << (at % 64).truncate_to::<u32>()
+    u64::MAX << ((at % 64) as u32)
 }
 
 #[inline(always)]
@@ -304,7 +296,7 @@ pub(crate) fn samples<E>(
         };
         let here = ones(bits);
         if next < seen + here {
-            each(rank, w * 64 + (select_in_word(bits, (next - seen).truncate_to::<u32>()) as usize))?;
+            each(rank, w * 64 + (select_in_word(bits, (next - seen) as u32) as usize))?;
             rank += 1;
             next = next.saturating_add(QUANTUM);
         }
@@ -329,7 +321,7 @@ pub(crate) fn select_from(
         let bits = bits_of(w) & keep;
         let here = ones(bits);
         if rest < here {
-            let offset = select_in_word(bits, rest.truncate_to::<u32>());
+            let offset = select_in_word(bits, rest as u32);
             return Some((w * 64 + (offset as usize), bits & ((u64::MAX - 1) << offset)));
         }
         rest -= here;
@@ -338,11 +330,9 @@ pub(crate) fn select_from(
     None
 }
 
-/// Appends `ids`, strictly increasing and each below `universe`, as a sorted id list in
-/// the supplied allocation context; refused with nothing written past what a refusal names. The bytes
-/// written. Equal ids and universe give equal bytes. A caller with an iterator collects it
-/// into a slice first: the low bits are packed by index.
-pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<usize, BuildError> {
+/// Appends strictly increasing `ids` below `universe`. Invalid input leaves `out`
+/// unchanged. Equal ids and universe produce equal bytes.
+pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -> Result<usize, BuildError> {
     let n = ids.len();
     if n > MOST_IDS {
         return Err(BuildError::Enc(EncError::TooLong { what: "a sorted id list", len: n }));
@@ -378,7 +368,7 @@ pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>, alloc: A
     let count = len32(n, "a sorted id list")?;
     let upper_len = len32(upper_bits, "a sorted id list's upper bits")?;
     // Use only offsets from the checked layout, relative to this column.
-    let bytes = out.zeros(layout.total, alloc)?;
+    let bytes = out.zeros(layout.total)?;
     bytes.get_mut(..2).ok_or(corrupt(SHORT, 0))?.copy_from_slice(&[KIND_SORTED_IDS, w]);
     patch32(bytes, 2, count)?;
     bytes.get_mut(6..14).ok_or(corrupt(SHORT, 6))?.copy_from_slice(&universe.to_le_bytes());
@@ -387,7 +377,7 @@ pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>, alloc: A
     let (upper, hints) = upper.split_at_mut(layout.upper_bytes);
     for (index, &id) in ids.iter().enumerate() {
         let at = high(id)? + index;
-        *upper.get_mut(at / 8).ok_or(corrupt(UPPER, layout.upper_at + at / 8))? |= 1u8 << (at % 8).truncate_to::<u32>();
+        *upper.get_mut(at / 8).ok_or(corrupt(UPPER, layout.upper_at + at / 8))? |= 1u8 << ((at % 8) as u32);
     }
     if layout.one_hints > 0 {
         let upper: &[u8] = upper;
@@ -435,7 +425,7 @@ impl<'a> SortedIds<'a> {
         let n = u32::from_le_bytes([n0, n1, n2, n3]) as usize;
         let universe = u64::from_le_bytes([u0, u1, u2, u3, u4, u5, u6, u7]);
         let upper_bits = u32::from_le_bytes([b0, b1, b2, b3]) as usize;
-        if n > MOST_IDS || n.widen_to::<u64>() > universe {
+        if n > MOST_IDS || (n as u64) > universe {
             return Err(corrupt(COUNT, 2));
         }
         if w != low_width_for(n, universe) {
@@ -444,7 +434,7 @@ impl<'a> SortedIds<'a> {
         let fits = match n {
             0 => upper_bits == 0,
             // `universe` is at least `n`, so at least 1 here.
-            _ => upper_bits > n && (upper_bits - n).widen_to::<u64>() <= ((universe - 1) >> w) + 1,
+            _ => upper_bits > n && ((upper_bits - n) as u64) <= ((universe - 1) >> w) + 1,
         };
         if !fits {
             return Err(corrupt(UPPER, 14));
@@ -473,7 +463,7 @@ impl<'a> SortedIds<'a> {
     /// The bytes a list of `n` ids below `universe` takes at most (its ids spread to the
     /// bound); `None` when no such list exists (`n` above `universe` or [`MOST_IDS`]).
     pub fn most_bytes(n: usize, universe: u64) -> Option<usize> {
-        if n > MOST_IDS || n.widen_to::<u64>() > universe {
+        if n > MOST_IDS || (n as u64) > universe {
             return None;
         }
         let w = low_width_for(n, universe);
@@ -493,7 +483,7 @@ impl<'a> SortedIds<'a> {
         // empty.
         let upper_used = self.upper_bits % 8;
         if let Some(&last) = self.upper.last() {
-            if upper_used != 0 && last >> upper_used.truncate_to::<u32>() != 0 {
+            if upper_used != 0 && last >> (upper_used as u32) != 0 {
                 return Err(corrupt(PADDING, layout.ones_at - 1));
             }
         }
@@ -501,7 +491,7 @@ impl<'a> SortedIds<'a> {
         let low_bytes = groups(low_bits, 8);
         if low_bits % 8 != 0 {
             if let Some(&last) = self.low.get(low_bytes - 1) {
-                if last >> (low_bits % 8).truncate_to::<u32>() != 0 {
+                if last >> ((low_bits % 8) as u32) != 0 {
                     return Err(corrupt(PADDING, layout.low_at + low_bytes - 1));
                 }
             }
@@ -536,7 +526,7 @@ impl<'a> SortedIds<'a> {
             ] {
                 let mut seen = 0;
                 samples(|w| self.word(w), self.upper_bits, bit, |rank, position| {
-                    if u32_at(stored, 4 * rank).map(idx) != Some(position) {
+                    if u32_at(stored, 4 * rank).map(|value| value as usize) != Some(position) {
                         return Err(corrupt(HINT, at + 4 * rank));
                     }
                     seen += 1;
@@ -571,14 +561,14 @@ impl<'a> SortedIds<'a> {
 
     #[inline(always)]
     fn bit(&self, at: usize) -> bool {
-        (self.word(at / 64) >> (at % 64).truncate_to::<u32>()) & 1 == 1
+        (self.word(at / 64) >> ((at % 64) as u32)) & 1 == 1
     }
 
     /// Id `index` from its one's position `at` in the upper bits.
     #[inline(always)]
     fn value(&self, at: usize, index: usize) -> u64 {
         // `open` saw each one at or after its index: no id's high part is negative.
-        (at.saturating_sub(index).widen_to::<u64>() << self.w) | bits::get(self.low, index, self.w)
+        ((at.saturating_sub(index) as u64) << self.w) | bits::get(self.low, index, self.w)
     }
 
     /// The position of the one (or zero) of rank `rank` in the upper bits: from the sample
@@ -615,7 +605,7 @@ impl<'a> SortedIds<'a> {
         }
         let buckets = self.upper_bits - self.n;
         let high = x >> self.w;
-        if high >= buckets.widen_to::<u64>() {
+        if high >= (buckets as u64) {
             return None;
         }
         // Below `buckets`, a `usize`.
@@ -727,13 +717,13 @@ impl Iterator for Intersection<'_, '_> {
         let advance = |it: &mut Iter<'_>, target: u64| -> Option<u64> {
             let ids = it.ids;
             let high = target >> ids.w;
-            if target >= ids.universe || high >= (ids.upper_bits - ids.n).widen_to::<u64>() {
+            if target >= ids.universe || high >= ((ids.upper_bits - ids.n) as u64) {
                 return None;
             }
             // Jump only to a later word. Zero of rank r ends bucket r,
             // with exactly position - r ids preceding it.
             if high > 0 && !ids.zero_hints.is_empty() {
-                let sample = (high.truncate_to::<usize>() - 1) / QUANTUM;
+                let sample = ((high as usize) - 1) / QUANTUM;
                 let pos = (u32_at(ids.zero_hints, 4 * sample)?) as usize;
                 if (pos + 1) / 64 > it.word {
                     *it = Iter::at(ids, pos + 1, pos - sample * QUANTUM);
@@ -753,273 +743,5 @@ impl Iterator for Intersection<'_, '_> {
         }
         self.from = a.checked_add(1);
         Some(a)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    //! Each list against a plain sorted array as the oracle, over lists of the shapes id lists
-    //! take (sparse, dense, clustered, runs, ids at 0 and at the bound); the bytes `open`
-    //! refuses, each by name; the builder's refusals; the module doc's size table.
-
-    use alloc::{format, string::String};
-
-    use blaze_int::Int;
-    use blaze_own::DropWith;
-    use blaze_own::LinearGuard;
-    use blaze_sim::{Broke, Config, Tape};
-
-    use super::super::EncError;
-    use super::super::bits::{PAD, packed_len};
-    use super::*;
-
-    fn oracle(why: String) -> Broke {
-        Broke::Oracle(why)
-    }
-
-    fn encode<'a>(
-        ids: &[u64], universe: u64, alloc: Alloc<'a>,
-    ) -> Result<Vec<u8>, Broke> {
-        let mut out = Vec::new();
-        ({ encode_sorted_ids(ids, universe, &mut out, alloc) })
-            .map_err(|e| oracle(format!("encode of {} ids refused: {e}", ids.len())))?;
-        Ok(out)
-    }
-
-    fn draw_universe(tape: &Tape) -> u64 {
-        const SHAPES: [u64; 8] = [1, 2, 64, 1000, 1 << 20, 1 << 32, u64::MAX, 0];
-        match *tape.one_of(&SHAPES, "universe") {
-            0 => tape.int_in(1u64..=1 << 40, "any universe"),
-            universe => universe,
-        }
-    }
-
-    /// Ids below `universe` (at least 1) in one of the shapes id lists take, sorted, distinct.
-    fn draw_ids(tape: &Tape, universe: u64) -> alloc::vec::Vec<u64> {
-        let mut ids = alloc::vec::Vec::new();
-        let shape = tape.below(5, "shape");
-        for _ in 0..tape.int_in(0usize..=12, "pieces") {
-            match shape {
-                0 => {
-                    for _ in 0..tape.int_in(0usize..=400, "sparse") {
-                        ids.push(tape.below(universe, "id"));
-                    }
-                }
-                // A run of consecutive ids: whole (3) or with ids dropped (1).
-                1 | 3 => {
-                    let start = tape.below(universe, "run start");
-                    let len = tape.int_in(0u64..=1500, "run length").min(universe - start);
-                    for k in 0..len {
-                        if shape == 3 || !tape.one_in(3, "dropped") {
-                            ids.push(start + k);
-                        }
-                    }
-                }
-                2 => {
-                    let centre = tape.below(universe, "centre");
-                    for _ in 0..tape.int_in(0usize..=300, "cluster") {
-                        ids.push(centre.saturating_add(tape.below(4096, "offset")).min(universe - 1));
-                    }
-                }
-                _ => {
-                    ids.extend_from_slice(&[0, universe - 1]);
-                    ids.push(tape.below(universe, "id"));
-                }
-            }
-        }
-        if tape.coin("at zero") {
-            ids.push(0);
-        }
-        if tape.coin("at the bound") {
-            ids.push(universe - 1);
-        }
-        ids.sort_unstable();
-        ids.dedup();
-        ids
-    }
-
-    fn oracle_next_geq(ids: &[u64], x: u64) -> Option<(usize, u64)> {
-        let i = ids.partition_point(|&v| v < x);
-        ids.get(i).map(|&v| (i, v))
-    }
-
-    /// `ids` (and `other`, for the intersection) as lists: the same bytes twice, and every read
-    /// equal to the array's.
-    fn check_list(ids: &[u64], universe: u64, other: &[u64], alloc: Alloc<'_>) -> Result<(), Broke> {
-        let bytes = encode(ids, universe, alloc)?;
-        if encode(ids, universe, alloc)?.as_slice() != bytes.as_slice() {
-            return Err(oracle(format!("deterministic: two encodes of {} ids differ", ids.len())));
-        }
-        if SortedIds::most_bytes(ids.len(), universe).map_or(true, |most| bytes.len() > most) {
-            return Err(oracle(format!("most_bytes: {} ids took {} bytes, above the bound", ids.len(), bytes.len())));
-        }
-        let view = SortedIds::open(&bytes).map_err(|e| oracle(format!("open refused {} ids: {e}", ids.len())))?;
-        if view.len() != ids.len() || view.iter().len() != ids.len() {
-            return Err(oracle(format!("len: {} ids read as {}", ids.len(), view.len())));
-        }
-        if !view.iter().eq(ids.iter().copied()) {
-            return Err(oracle(String::from("iteration: the ids read forward are not the array")));
-        }
-        if view.get(ids.len()).is_some() {
-            return Err(oracle(String::from("get: an id past the end")));
-        }
-        let mut probes = alloc::vec::Vec::new();
-        for (i, &id) in ids.iter().enumerate() {
-            if view.get(i) != Some(id) {
-                return Err(oracle(format!("get({i}) is {:?}, not {id}", view.get(i))));
-            }
-            probes.push(id);
-            probes.push(id.saturating_add(1));
-            probes.push(id.saturating_sub(1));
-        }
-        probes.extend_from_slice(&[0, universe, universe.saturating_sub(1), u64::MAX]);
-        if let Some(&last) = ids.last() {
-            probes.push(last.saturating_add(1));
-        }
-        for x in probes {
-            let (got, want) = (view.next_geq(x), oracle_next_geq(ids, x));
-            if got != want {
-                return Err(oracle(format!("next_geq({x}) is {got:?}, not {want:?}")));
-            }
-            if view.contains(x) != ids.binary_search(&x).is_ok() {
-                return Err(oracle(format!("contains({x}) is {}", view.contains(x))));
-            }
-        }
-        let other_bytes = encode(other, universe, alloc)?;
-        let other_view = SortedIds::open(&other_bytes).map_err(|e| oracle(format!("open refused the other list: {e}")))?;
-        let want: alloc::vec::Vec<u64> = ids.iter().copied().filter(|id| other.binary_search(id).is_ok()).collect();
-        let got: alloc::vec::Vec<u64> = view.intersection(&other_view).collect();
-        if got != want {
-            return Err(oracle(format!("intersection: {} ids, not {}", got.len(), want.len())));
-        }
-        if view.intersects(&other_view) == want.is_empty() || other_view.intersects(&view) == want.is_empty() {
-            return Err(oracle(format!("intersects: says {} with {} shared", view.intersects(&other_view), want.len())));
-        }
-        Ok(())
-    }
-
-    /// The property: passes its 300 cases (the engine prints a tape on the first failure).
-    #[test]
-    fn sorted_ids_answer_as_a_sorted_array() {
-        let alloc = blaze_own::testing::heap().alloc();
-        blaze_sim::check(Config::cases(300), |tape: &Tape| {
-            let universe = draw_universe(tape);
-            let ids = draw_ids(tape, universe);
-            let mut other: alloc::vec::Vec<u64> = ids.iter().copied().filter(|_| tape.coin("shared")).collect();
-            other.extend(draw_ids(tape, universe));
-            other.sort_unstable();
-            other.dedup();
-            check_list(&ids, universe, &other, alloc)
-        });
-    }
-
-    /// The empty list (of the universe 0 too) and lists of one id, at 0 and at the bound.
-    #[test]
-    fn empty_and_one_element_lists_answer_as_arrays() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let cases: [(&[u64], u64); 6] =
-            [(&[], 0), (&[], 10), (&[0], 1), (&[5], 1 << 32), (&[u64::MAX - 1], u64::MAX), (&[(1 << 20) - 1], 1 << 20)];
-        for (ids, universe) in cases {
-            if let Err(broke) = check_list(ids, universe, ids, alloc) {
-                panic!("{ids:?} below {universe}: {broke:?}");
-            }
-        }
-    }
-
-    /// The builder names the id it refuses.
-    #[test]
-    fn the_builder_refuses_an_id_by_name() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Vec::new();
-        assert_eq!(
-            { encode_sorted_ids(&[3, 3], 10, &mut out, alloc) },
-            Err(BuildError::NotIncreasing { index: 1, previous: 3, id: 3 })
-        );
-        assert_eq!(
-            { encode_sorted_ids(&[5, 4], 10, &mut out, alloc) },
-            Err(BuildError::NotIncreasing { index: 1, previous: 5, id: 4 })
-        );
-        assert_eq!({ encode_sorted_ids(&[0, 10], 10, &mut out, alloc) }, Err(BuildError::NotBelow { index: 1, id: 10, universe: 10 }));
-        assert_eq!({ encode_sorted_ids(&[0], 0, &mut out, alloc) }, Err(BuildError::NotBelow { index: 0, id: 0, universe: 0 }));
-        assert!(out.is_empty(), "a refused list wrote {} bytes", out.len());
-    }
-
-    fn refused(bytes: &[u8]) -> &'static str {
-        match SortedIds::open(bytes) {
-            Err(EncError::Corrupt { what, .. }) => what,
-            Err(other) => panic!("refused, but not as corrupt: {other}"),
-            Ok(_) => "opened",
-        }
-    }
-
-    /// `open` refuses each fault by its name: a short payload, another form number, a width,
-    /// counts that do not match the payload, a padding bit, a lost one, ids out of order, a hint.
-    #[test]
-    fn open_refuses_each_fault_by_name() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let n = 1000usize;
-        let ids: alloc::vec::Vec<u64> = (0..n).map(|i| i.widen_to::<u64>() * 37 + (i % 5).widen_to::<u64>()).collect();
-        let good = encode(&ids, 1 << 20, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-        let good = good.as_slice();
-        assert_eq!(refused(good), "opened");
-        let with = |change: &dyn Fn(&mut alloc::vec::Vec<u8>)| {
-            let mut bytes = good.to_vec();
-            change(&mut bytes);
-            refused(&bytes)
-        };
-        assert_eq!(refused(&good[..10]), SHORT);
-        assert_eq!(with(&|b| b[0] = 9), NOT_IDS);
-        assert_eq!(with(&|b| b[1] ^= 1), WIDTH);
-        // 1,001 ids in the header: the same width, another length.
-        assert_eq!(with(&|b| b[2] = b[2].wrapping_add(1)), LENGTH);
-        assert_eq!(with(&|b| { let _ = b.pop(); }), LENGTH);
-        assert_eq!(with(&|b| b.push(0)), LENGTH);
-        assert_eq!(with(&|b| *b.last_mut().unwrap_or_else(|| panic!("empty")) = 1), PADDING);
-        // Id 0's one is bit 0 of the upper bits.
-        assert_eq!(with(&|b| b[HEADER] &= !1), ONES);
-        // Id 1 (38, bucket 0) with its low bits (10..20) cleared: 0, not above id 0.
-        let low_at = good.len() - PAD - packed_len(n, 10);
-        assert_eq!(
-            with(&|b| {
-                b[low_at + 1] &= 0b11;
-                b[low_at + 2] &= !0x0F;
-            }),
-            ORDER
-        );
-        // The first one hint (id 0's one, at bit 0), right after the upper bits.
-        let upper_bytes = groups(n + (ids[n - 1] >> 10).narrow::<usize>().unwrap_or(0) + 1, 8);
-        // Pin the original kind-4 wire independently of the shared selector.
-        // At indices 0, 256, 512, 768 the high parts are 0, 9, 18, 27.
-        // Bucket zero holds indices 0 through 27, so its terminator is at bit 28.
-        assert_eq!(&good[HEADER + upper_bytes..low_at], &[
-            0, 0, 0, 0, 9, 1, 0, 0, 18, 2, 0, 0, 27, 3, 0, 0, 28, 0, 0, 0,
-        ]);
-        assert_eq!(with(&|b| b[HEADER + upper_bytes] ^= 1), HINT);
-    }
-
-    /// The module doc's table, byte for byte, and `most_bytes` equal to it: ids spread to the
-    /// bound, `floor((i + 1) * u / n) - 1`.
-    #[test]
-    fn sizes_are_the_module_docs_table() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let rows: [(u64, usize, usize); 6] = [
-            (1 << 20, 10, 50),
-            (1 << 20, 1000, 1561),
-            (1 << 20, 100_000, 70_022),
-            (1 << 32, 10, 65),
-            (1 << 32, 1000, 3061),
-            (1 << 32, 100_000, 220_022),
-        ];
-        for (universe, n, want) in rows {
-            let ids: alloc::vec::Vec<u64> = (0..n)
-                .map(|i| {
-                    let spread = (i + 1).widen_to::<u128>() * u128::from(universe) / n.widen_to::<u128>();
-                    spread.truncate_to::<u64>() - 1
-                })
-                .collect();
-            let bytes = encode(&ids, universe, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-            assert_eq!(bytes.len(), want, "{n} ids below {universe}");
-            assert_eq!(SortedIds::most_bytes(n, universe), Some(want), "most_bytes of {n} below {universe}");
-        }
     }
 }

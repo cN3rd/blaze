@@ -609,7 +609,7 @@ impl ShelfClang<'_> {
                 return Err(fail("clang dependency outside laid roots".to_owned()));
             };
             let rest = word[folder.host.len()..].strip_prefix(b"/").unwrap_or(&word[folder.host.len()..]);
-            let mut rel = std::vec::Vec::new_in(alloc);
+            let mut rel = std::vec::Vec::new();
             blaze_roots::normalize_into(rest, blaze_roots::Limits::SHIPPED.most_path, &mut rel)
                 .map_err(|e| format!("invalid clang dependency path: {e:?}"))?;
             let path = RelPath::from_bytes(&rel, blaze_roots::Limits::SHIPPED.most_path)

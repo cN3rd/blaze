@@ -1,11 +1,8 @@
 //! Sparse multiplication over packed Boolean relations and distributive gen/kill transfers.
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::LinearGuard;
-use alloc::vec::Vec;
-use crate::{Bound, guarded};
+use std::vec::Vec;
+use crate::Bound;
 
 /// A read-only row-major Boolean matrix. Unused bits in each row's last word are zero.
 #[derive(Clone, Copy)]
@@ -91,21 +88,16 @@ pub fn bit_matrix_words(rows: usize, cols: usize) -> usize {
     rows.saturating_mul(crate::bits::words_for(cols))
 }
 
-/// Allocates zeroed backing storage without storing an allocator in a matrix view.
+/// Allocates zeroed backing storage for a matrix view.
 pub fn alloc_bit_matrix(rows: usize, cols: usize) -> Result<Vec<u64>, Bound> {
     scratch_words(bit_matrix_words(rows, cols))
 }
 
 pub(crate) fn scratch_words(count: usize) -> Result<Vec<u64>, Bound> {
-    blaze_own::cap::try_from_elem(0, count).map_err(allocation_bound)
-}
-
-fn allocation_bound(cause: AllocFailure) -> Bound {
-    let table = match cause {
-        AllocFailure::CapacityOverflow { .. } => "matrix allocation size",
-        AllocFailure::Refused { .. } => "matrix allocation refused",
-    };
-    Bound::InvalidFlow { table }
+    if count > isize::MAX as usize / size_of::<u64>() {
+        return Err(Bound::InvalidFlow { table: "matrix allocation size" });
+    }
+    Ok(vec![0; count])
 }
 
 fn set_columns(row: &[u64], mut visit: impl FnMut(usize)) {
@@ -165,7 +157,6 @@ fn squaring_limit(n: usize) -> usize {
 /// the number of vertices, every reachable pair already has a simple path within it.
 pub fn reflexive_transitive_closure(
     adj: BitMatrixView<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<(Vec<u64>, SquaringStats), Bound> {
     let n = adj.rows;
     if n != adj.cols {
@@ -215,7 +206,6 @@ pub fn solve_gen_kill_squaring(
     gen_words: &[u64],
     trans_words: &[u64],
     fact_words: usize,
-    alloc: Alloc<'_>,
 ) -> Result<(Vec<u64>, SquaringStats), Bound> {
     if n.checked_mul(fact_words) != Some(gen_words.len()) || trans_words.len() != gen_words.len() {
         return Err(Bound::InvalidFlow { table: "gen/kill matrix dimensions" });
@@ -223,7 +213,7 @@ pub fn solve_gen_kill_squaring(
     if edges.iter().any(|&(b, s)| b >= n || s >= n) {
         return Err(Bound::InvalidFlow { table: "gen/kill edge endpoint" });
     }
-    let mut facts = blaze_own::cap::try_to_vec(gen_words).map_err(allocation_bound)?;
+    let mut facts = gen_words.to_vec();
     let limit = squaring_limit(n);
     let mut squaring_steps = 0;
     if limit == 0 || !gen_words.iter().any(|&word| word != 0) {
@@ -308,10 +298,9 @@ pub fn solve_gen_kill_squaring(
 #[cfg(test)]
 mod tests {
     use super::{
-        BitMatrixMut, BitMatrixView, alloc_bit_matrix, apply_closure_to_rows, guarded,
+        BitMatrixMut, BitMatrixView, alloc_bit_matrix, apply_closure_to_rows,
         reflexive_transitive_closure, solve_gen_kill_squaring, squaring_limit,
     };
-    use crate::test_alloc;
     use std::{vec, vec::Vec as TestVec};
 
     // Each worklist round processes precisely the rows scheduled by the preceding round.
@@ -372,15 +361,13 @@ mod tests {
         let mut matrix = crate::must_ok(BitMatrixMut::new(1, 1, &mut data), "one bit");
         assert!(matrix.set(0, 1).is_err());
         assert!(matrix.as_view().row(1).is_err());
-        { let alloc = test_alloc();
-            assert!(alloc_bit_matrix(usize::MAX, 64).is_err());
-            assert!(solve_gen_kill_squaring(1, &[(0, 1)], &[0], &[0], 1, alloc)
+        { assert!(alloc_bit_matrix(usize::MAX, 64).is_err());
+            assert!(solve_gen_kill_squaring(1, &[(0, 1)], &[0], &[0], 1)
                 .is_err());
         }
     }
 
     fn check_reachability(n: usize, edges: &[(usize, usize)]) {
-        let alloc = test_alloc();
         let mut adj_data = {
             crate::must_ok(alloc_bit_matrix(n, n), "bounded test graph")
         };
@@ -389,7 +376,7 @@ mod tests {
             crate::must_ok(adj.set(b, s), "valid graph edge");
         }
         let (closure, stats) = crate::must_ok(
-            { reflexive_transitive_closure(adj.as_view(), alloc) },
+            { reflexive_transitive_closure(adj.as_view()) },
             "valid test graph",
         );
         let closure = { closure };
@@ -414,9 +401,8 @@ mod tests {
         seeds[n - 1] = 1;
         let trans = vec![u64::MAX; n];
         let (expected, rounds) = worklist(n, edges, &seeds, &trans, 1);
-        let alloc = test_alloc();
         let (actual, stats) = crate::must_ok(
-            { solve_gen_kill_squaring(n, edges, &seeds, &trans, 1, alloc) },
+            { solve_gen_kill_squaring(n, edges, &seeds, &trans, 1) },
             "valid test graph",
         );
         let actual = { actual };
@@ -443,9 +429,8 @@ mod tests {
     fn check_transfer(n: usize, edges: &[(usize, usize)], seeds: &[u64], trans: &[u64]) {
         let words = seeds.len() / n;
         let (expected, _) = worklist(n, edges, seeds, trans, words);
-        let alloc = test_alloc();
         let (result, stats) = crate::must_ok(
-            { solve_gen_kill_squaring(n, edges, seeds, trans, words, alloc) },
+            { solve_gen_kill_squaring(n, edges, seeds, trans, words) },
             "valid test graph",
         );
         let result = { result };
@@ -479,7 +464,7 @@ mod tests {
             state ^= state << 17;
             state
         };
-        let index = crate::Cast::<u64, usize>::truncate;
+        let index = |value: u64| value as usize;
         for case in 0..24 {
             let n = 3 + index(next()) % 70;
             let mut edges = vec![(0, 1), (1, 0), (1, 1), (0, 1)];

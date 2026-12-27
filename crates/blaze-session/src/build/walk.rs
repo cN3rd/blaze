@@ -31,7 +31,6 @@ use blaze_own::Alloc;
 use blaze_own::Erased;
 use blaze_own::LinearGuard;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
 use blaze_tier::record::{Declare, DeclaredKind, Declares, declare, encode, seal};
@@ -134,7 +133,7 @@ where
             heap,
         )
     })?;
-    let mut sym_name_buf = String::new_in(heap.alloc());
+    let mut sym_name_buf = String::new();
     let mut item_paths: Map<ItemKey, Option<&str>, FixedState, Alloc<'_>> =
         Map::with_capacity_and_hasher_in(16, FixedState::default(), heap.alloc());
     let alloc = heap.alloc();
@@ -190,7 +189,7 @@ pub(super) fn make_unbuilt_stub_record(
     message: fmt::Arguments<'_>,
     row_scratch: &mut Frame,
     heap: &'static blaze_own::Heap,
-) -> Result<Vec<u8, SharedAlloc<'static>>, ExportCliError> {
+) -> Result<Vec<u8>, ExportCliError> {
     reset_row_scratch(row_scratch);
     let scratch_ref: &Frame = &*row_scratch;
     let formatted = blaze_own::text::format(scratch_ref, core::format_args!("{message}"));
@@ -205,9 +204,9 @@ pub(super) fn make_unbuilt_stub_record(
         shown: owned_fmt(format_args!("unbuilt stub seal: {why}"), scratch_ref, heap.alloc()),
     })?;
     // The tier encoder writes into its allocator-bearing buffer in row scratch.
-    let mut tmp = Vec::new_in(scratch_alloc);
+    let mut tmp = Vec::new();
     blaze_tier::record::encode(&sealed, &mut tmp);
-    let mut out = Vec::with_capacity_in(tmp.len(), heap.shared());
+    let mut out = Vec::with_capacity(tmp.len());
     out.extend_from_slice(tmp.as_slice());
     Ok(out)
 }
@@ -239,12 +238,12 @@ enum WalkSlot<P, T> {
 
 struct WalkWindow<P, T> {
     first: usize,
-    slots: std::collections::VecDeque<WalkSlot<P, T>, Alloc<'static>>,
+    slots: std::collections::VecDeque<WalkSlot<P, T>>,
 }
 
 impl<P, T> WalkWindow<P, T> {
     fn new(first: usize, alloc: Alloc<'static>) -> Self {
-        Self { first, slots: std::collections::VecDeque::new_in(alloc) }
+        Self { first, slots: std::collections::VecDeque::new() }
     }
 
     fn limit(&self, discovered: usize) -> usize {
@@ -564,7 +563,7 @@ mod window_tests {
             window.finish_row(completed(2, &emitted), &frame, heap).expect("buffer later row");
             assert!(window.take_ready(3).is_none());
             let mut next = completed(1, &emitted);
-            next.result = Err(CompileError::Fatal(blaze_own::String::from_str_in(
+            next.result = Err(CompileError::Fatal(String::from_str_in(
                 "missing dependency",
                 heap.shared(),
             )));
@@ -989,8 +988,8 @@ struct ExportWalkHost<'h, 'a, 'f, 'n, 'c, 'i, 'l, D: blaze_core::Driver> {
     codes: &'h mut HomeCodeStore<'c, D>,
     row_lir_keys: &'h mut crate::guarded::Scratch<Option<[u8; 32]>>,
     pending_typed_batches:
-        &'h mut Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>>,
-    pending_body_ir_puts: &'h mut Vec<DepBodyIrRecord, SharedAlloc<'static>>,
+        &'h mut Vec<crate::engine_body_record::WorkerTypedBatch>,
+    pending_body_ir_puts: &'h mut Vec<DepBodyIrRecord>,
     dep_typed_program: &'h mut crate::guarded::Scratch<blaze_cas::Key>,
     dep_typed_toolchain: &'h mut crate::guarded::Scratch<blaze_cas::Key>,
     maker: &'h mut SerialMaker<
@@ -1433,8 +1432,8 @@ impl<D: blaze_core::Driver>
                         self.heap,
                     ));
                 }
-                let mut copied: Vec<u8, SharedAlloc<'static>> =
-                    Vec::with_capacity_in(made_bytes.len(), self.heap.shared());
+                let mut copied: Vec<u8> =
+                    Vec::with_capacity(made_bytes.len());
                 copied.extend_from_slice(made_bytes);
                 if is_stub {
                     if lir_only_instance && captured_lir.is_none() {
@@ -1900,8 +1899,8 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
                         *self.unkeyed += 1;
                         let made_bytes = self.scratch.made();
                         let is_stub = made_bytes.starts_with(LIR_STUB_MAGIC);
-                        let mut copied: Vec<u8, SharedAlloc<'static>> =
-                            Vec::with_capacity_in(made_bytes.len(), self.heap.shared());
+                        let mut copied: Vec<u8> =
+                            Vec::with_capacity(made_bytes.len());
                         copied.extend_from_slice(made_bytes);
                         let outcome = if is_stub {
                             RowOutcome::LirStub { stub: copied, lir: None }
@@ -1998,7 +1997,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
                     None => crate::code_pool::WorkerVerify::CacheMiss,
                 };
                 let name_slice = self.walk.name(row);
-                let mut name = Vec::with_capacity_in(name_slice.len(), self.heap.shared());
+                let mut name = Vec::with_capacity(name_slice.len());
                 name.extend_from_slice(name_slice);
                 let lir_key_spec =
                     self.lto_lir_capture.and_then(|(machine, producer_digest, _)| {
@@ -2006,7 +2005,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
                         if body.reads.is_empty() {
                             return None;
                         }
-                        let mut reads = Vec::with_capacity_in(body.reads.len(), self.heap.shared());
+                        let mut reads = Vec::with_capacity(body.reads.len());
                         reads.extend_from_slice(body.reads);
                         Some(LirKeySpec {
                             producer_digest,
@@ -2422,8 +2421,8 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
                     }
                     Stepped::Unkeyed(_) => {
                         *self.unkeyed += 1;
-                        let mut copied: Vec<u8, SharedAlloc<'static>> =
-                            Vec::with_capacity_in(entry_bytes.len(), self.heap.shared());
+                        let mut copied: Vec<u8> =
+                            Vec::with_capacity(entry_bytes.len());
                         copied.extend_from_slice(entry_bytes.as_slice());
                         if is_stub {
                             RowOutcome::LirStub { stub: copied, lir: done.lir_bytes }
@@ -2546,11 +2545,8 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     codes: &mut HomeCodeStore<'_, D>,
     row_lir_keys: &mut crate::guarded::Scratch<Option<[u8; 32]>>,
-    pending_typed_batches: &mut Vec<
-        crate::engine_body_record::WorkerTypedBatch,
-        SharedAlloc<'static>,
-    >,
-    pending_body_ir_puts: &mut Vec<DepBodyIrRecord, SharedAlloc<'static>>,
+    pending_typed_batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
+    pending_body_ir_puts: &mut Vec<DepBodyIrRecord>,
     dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
     dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
     maker: &mut SerialMaker<
@@ -2757,7 +2753,7 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         }
         Err(walk_err) => {
             let walk = &mut *host.walk;
-            let mut failures = Vec::new_in(heap.alloc());
+            let mut failures = Vec::new();
             host.window.cancel(|pending| {
                 if let Err(why) = walk.abandon::<RunError>(pending) {
                     failures.push(why);
@@ -2886,8 +2882,8 @@ pub(super) struct WalkState<'a, 'm, 'n, D: blaze_core::Driver> {
     pub(super) codes: HomeCodeStore<'m, D>,
     pub(super) row_lir_keys: crate::guarded::Scratch<Option<[u8; 32]>>,
     pub(super) pending_typed_batches:
-        Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>>,
-    pub(super) pending_body_ir_puts: Vec<DepBodyIrRecord, SharedAlloc<'static>>,
+        Vec<crate::engine_body_record::WorkerTypedBatch>,
+    pub(super) pending_body_ir_puts: Vec<DepBodyIrRecord>,
     pub(super) dep_typed_program: crate::guarded::Scratch<blaze_cas::Key>,
     pub(super) dep_typed_toolchain: crate::guarded::Scratch<blaze_cas::Key>,
     pub(super) maker: SerialMaker<
@@ -3299,8 +3295,8 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                             inputs.heap,
                         ));
                     }
-                    let mut copied: Vec<u8, SharedAlloc<'static>> =
-                        Vec::with_capacity_in(made_bytes.len(), inputs.heap.shared());
+                    let mut copied: Vec<u8> =
+                        Vec::with_capacity(made_bytes.len());
                     copied.extend_from_slice(made_bytes);
                     if is_stub {
                         {
@@ -3383,7 +3379,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
     drop(serial_made_buf);
 
     if !failures.is_empty() {
-        let mut report = String::new_in(inputs.heap.shared());
+        let mut report = String::new();
         inputs.watch.see(blaze_cli_core::status::Step::Says);
         let (total, unique_signatures) =
             match failures.format_dedup_report(inputs.failure_policy, &mut report) {
@@ -3532,7 +3528,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
                     inputs.heap,
                 )
             })?;
-    let mut lir = Vec::new_in(inputs.heap.alloc());
+    let mut lir = Vec::new();
     let mut promoted = 0usize;
     let mut stubs = 0usize;
     let mut capture_declined = 0usize;
@@ -3620,7 +3616,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
                 built.callee_at(place).ok_or_else(|| error(format_args!("invalid callee {i}")))?;
             funcs.push(callee);
         }
-        let mut c_statics = Vec::with_capacity_in(built.c_statics.len(), alloc);
+        let mut c_statics = Vec::with_capacity(built.c_statics.len());
         for cs in built.c_statics.iter() {
             let name = built
                 .c_str(cs.start, cs.len)
@@ -3650,7 +3646,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
         // declare() calls us per target. Hash each outer instance name just once,
         // retaining the first declaration as in entry order.
         let mut instances = Map::with_hasher_in(FixedState::default(), alloc);
-        let mut declared = std::collections::BTreeSet::new_in(alloc);
+        let mut declared = std::collections::BTreeSet::new();
         entry.each_declared(
             |d| {
                 declared.insert((d.tabled, d.name));
@@ -3686,7 +3682,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
         declare(&mut record, &BaselineDeclares { entry: &entry, instances: &instances })
             .map_err(|why| error(format_args!("declare record: {why}")))?;
         let sealed = seal(record).map_err(|why| error(format_args!("seal record: {why}")))?;
-        let mut code = Vec::new_in(alloc);
+        let mut code = Vec::new();
         encode(&sealed, &mut code);
         let len = u32::try_from(code.len())
             .map_err(|why| error(format_args!("record exceeds u32 length: {why}")))?;
@@ -3703,7 +3699,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
             .checked_add(code.len())
             .and_then(|n| n.checked_add(tail.len()))
             .ok_or_else(|| error(format_args!("optimized entry size overflow")))?;
-        let mut optimized = Vec::try_with_capacity_in(capacity, inputs.heap.shared())
+        let mut optimized = Vec::try_with_capacity(capacity)
             .map_err(|why| error(format_args!("allocating optimized entry: {why:?}")))?;
         optimized.extend_from_slice(header);
         optimized.extend_from_slice(&insts.to_le_bytes());

@@ -1,11 +1,9 @@
 //! [`TaskFrame`]: cross-thread movable `(Arena, PausedState)` pairing with zero `Pin` and
 //! kernel-DMA cancellation drain safety (`docs/plan/design/sans-io-machines.md`, section 1).
 //!
-//! Under `docs/plan/design/drop-with.md`, `alloc::vec::Vec<T>` and `Ref32<'id, T>` store
-//! `NonNull<T>` into heap-allocated arena chunks (or 32-bit offsets) and **never** a back-pointer
-//! to the arena header struct itself. Moving the `(Arena, PausedState)` pair to another worker
-//! thread therefore invalidates zero pointers and needs no `Pin`—`TaskFrame<A, M>` is `Send`
-//! whenever `A: Send` and `M: Send`.
+//! The caller owns the arena and paused state. Moving the pair requires no `Pin` because this
+//! type creates no self-references; `TaskFrame<A, M>` is `Send` whenever `A` and `M` are `Send`.
+//! The caller must keep DMA buffers at stable addresses for as long as the driver accesses them.
 //!
 //! Safety invariant for `io_uring` / async DMA cancellation:
 //! while any DMA buffer lent from this task's arena is still in flight in the kernel (including
@@ -15,8 +13,6 @@
 
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
-
-use crate::planted::{NoPlant, Planted, Plants};
 
 static NEXT_FRAME_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -70,18 +66,6 @@ impl fmt::Display for FrameBusy {
     }
 }
 
-/// Planted-bug switch for [`TaskFrame`] DST controls (rule 43 & 53).
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub enum TaskFramePlant {
-    #[default]
-    None,
-    /// Planted bug: allow resetting the arena even while `in_flight_dma > 0` (models kernel DMA
-    /// use-after-free on cancellation).
-    ResetWhileDmaInFlight,
-}
-
-impl Plants for TaskFramePlant {}
-
 /// Pairs an owned task arena `A` with a paused machine state `M` and tracks in-flight kernel DMA
 /// borrows referencing `A`.
 ///
@@ -90,16 +74,15 @@ impl Plants for TaskFramePlant {}
 /// buffers lent to the driver, including through interior mutability.
 /// Drain before dropping the frame. Abandonment retains the pair to avoid freeing live buffers.
 #[must_use = "drain DMA before dropping the task frame"]
-pub struct TaskFrame<A, M, P: Planted<TaskFramePlant> = NoPlant> {
+pub struct TaskFrame<A, M> {
     // Drop the state before its arena. Only extraction and Drop take the pair.
     parts: Option<(M, A)>,
     frame_id: u64,
     in_flight_dma: u32,
     next_ticket: u32,
-    plant: P,
 }
 
-impl<A, M, P: Planted<TaskFramePlant>> fmt::Debug for TaskFrame<A, M, P> {
+impl<A, M> fmt::Debug for TaskFrame<A, M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Even shared callbacks on the arena or state may touch a live DMA buffer.
         f.debug_struct("TaskFrame")
@@ -110,7 +93,7 @@ impl<A, M, P: Planted<TaskFramePlant>> fmt::Debug for TaskFrame<A, M, P> {
     }
 }
 
-impl<A, M, P: Planted<TaskFramePlant>> Drop for TaskFrame<A, M, P> {
+impl<A, M> Drop for TaskFrame<A, M> {
     fn drop(&mut self) {
         if self.in_flight_dma != 0 {
             // Cancellation or unwinding can destroy the owner before the last CQE.
@@ -121,11 +104,11 @@ impl<A, M, P: Planted<TaskFramePlant>> Drop for TaskFrame<A, M, P> {
     }
 }
 
-impl<A, M> TaskFrame<A, M, NoPlant> {
+impl<A, M> TaskFrame<A, M> {
     /// Creates a new movable `(arena, state)` pair with zero in-flight DMA operations.
     #[inline]
     pub const fn new(arena: A, state: M) -> Self {
-        Self::with_plant(arena, state, NoPlant)
+        Self { parts: Some((state, arena)), frame_id: 0, in_flight_dma: 0, next_ticket: 0 }
     }
 }
 
@@ -146,13 +129,7 @@ fn ticket_reuse_waits_for_drain() {
     must_ok(frame.try_complete_dma(reused));
 }
 
-impl<A, M, P: Planted<TaskFramePlant>> TaskFrame<A, M, P> {
-    /// Creates a `TaskFrame` with a planted-bug seam for DST controls.
-    #[inline]
-    pub const fn with_plant(arena: A, state: M, plant: P) -> Self {
-        Self { parts: Some((state, arena)), frame_id: 0, in_flight_dma: 0, next_ticket: 0, plant }
-    }
-
+impl<A, M> TaskFrame<A, M> {
     /// Borrows both owners only after the last DMA completion.
     #[inline]
     pub fn try_parts_mut(&mut self) -> Result<(&mut A, &mut M), FrameBusy> {
@@ -230,7 +207,7 @@ impl<A, M, P: Planted<TaskFramePlant>> TaskFrame<A, M, P> {
     /// Refuses with [`FrameBusy`] if any cancelled or pending DMA buffer has not drained yet.
     #[inline]
     pub fn try_reset(&mut self, reset_arena: impl FnOnce(&mut A)) -> Result<(), FrameBusy> {
-        if !self.plant.has(TaskFramePlant::ResetWhileDmaInFlight) && self.in_flight_dma != 0 {
+        if self.in_flight_dma != 0 {
             return Err(FrameBusy { in_flight_dma: self.in_flight_dma });
         }
         let Some((_, arena)) = self.parts.as_mut() else {
@@ -245,7 +222,7 @@ impl<A, M, P: Planted<TaskFramePlant>> TaskFrame<A, M, P> {
     /// drain before dropping the arena.
     #[inline]
     pub fn try_into_parts(mut self) -> Result<(A, M), (Self, FrameBusy)> {
-        if !self.plant.has(TaskFramePlant::ResetWhileDmaInFlight) && self.in_flight_dma != 0 {
+        if self.in_flight_dma != 0 {
             let busy = FrameBusy { in_flight_dma: self.in_flight_dma };
             return Err((self, busy));
         }

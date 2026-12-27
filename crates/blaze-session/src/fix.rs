@@ -365,7 +365,7 @@ fn choose<'s, 'a, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str], frame
     labels.dedup();
     by_id.sort_unstable_by_key(|&(at, finding)| (finding.id.full, at));
     by_id.dedup_by(|a, b| a.1.id.full == b.1.id.full);
-    let mut seen = std::collections::BTreeSet::new_in(frame);
+    let mut seen = std::collections::BTreeSet::new();
     for &selector in selectors {
         if !seen.insert(selector) {
             continue;

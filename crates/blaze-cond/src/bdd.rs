@@ -10,16 +10,13 @@
 //! Every operation runs on explicit stacks the diagram keeps (no recursion), with a direct-mapped
 //! cache of results keyed by the operation and its operands, overwritten on collision.
 //!
-//! The columns are std vectors owned by the diagram ([`PlantedBdd::bytes`] counts their capacity).
+//! The columns are std vectors owned by the diagram ([`Bdd::bytes`] counts their capacity).
 
 // #![blaze::sans_io]
 
-use blaze_int::Int;
 use alloc::{vec, vec::Vec};
-use blaze_own::planted::{NoPlant, Planted};
 
 use crate::error::CondError;
-use crate::plant::CondPlant;
 
 /// The most nodes one arena may hold: a [`Cond`]'s 31 bits of node, less room for the cache's
 /// operation tags above them.
@@ -112,8 +109,7 @@ impl core::ops::Not for Cond {
     }
 }
 
-/// An arena's bounds (rule 18; D165: a cap is a field here, drawn by the simulation down to its
-/// smallest legal value, tests/mod.rs).
+/// A diagram's bounds (rule 18).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// The most nodes, the constant included; past it an operation refuses
@@ -165,14 +161,40 @@ struct Entry {
 #[derive(Clone, Copy)]
 enum Frame {
     Ite(Cond, Cond, Cond),
-    IteJoin { f: Cond, g: Cond, h: Cond, var: u16, neg: bool },
-    Restrict { f: Cond, var: u16, value: bool },
-    RestrictJoin { f: Cond, key: u32, var: u16, neg: bool },
-    Exists { f: Cond, cube: Cond },
+    IteJoin {
+        f: Cond,
+        g: Cond,
+        h: Cond,
+        var: u16,
+        neg: bool,
+    },
+    Restrict {
+        f: Cond,
+        var: u16,
+        value: bool,
+    },
+    RestrictJoin {
+        f: Cond,
+        key: u32,
+        var: u16,
+        neg: bool,
+    },
+    Exists {
+        f: Cond,
+        cube: Cond,
+    },
     /// Both cofactors are on the result stack: make the node (or, when `var` is quantified, push
     /// the `or` of them and then [`Frame::ExistsDone`]).
-    ExistsJoin { f: Cond, cube: Cond, var: u16, quantify: bool },
-    ExistsDone { f: Cond, cube: Cond },
+    ExistsJoin {
+        f: Cond,
+        cube: Cond,
+        var: u16,
+        quantify: bool,
+    },
+    ExistsDone {
+        f: Cond,
+        cube: Cond,
+    },
 }
 
 /// What [`normalize`] made of an `ite`: an answer, or the canonical triple and whether the
@@ -232,15 +254,15 @@ fn normalize(mut f: Cond, mut g: Cond, mut h: Cond) -> Norm {
 
 #[inline]
 fn hash64(a: u32, b: u32, c: u32) -> u64 {
-    let h = a.widen_to::<u64>().wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        ^ b.widen_to::<u64>().wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
-        ^ c.widen_to::<u64>().wrapping_mul(0x1656_67B1_9E37_79F9);
+    let h = u64::from(a).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ u64::from(b).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+        ^ u64::from(c).wrapping_mul(0x1656_67B1_9E37_79F9);
     h ^ (h >> 31)
 }
 
 #[inline]
 fn hash3(a: u32, b: u32, c: u32) -> usize {
-    hash64(a, b, c).truncate_to::<usize>()
+    hash64(a, b, c) as usize
 }
 
 /// A unique-table slot: the node's hash in the high half, its number in the low; 0 is empty.
@@ -248,7 +270,7 @@ fn hash3(a: u32, b: u32, c: u32) -> usize {
 /// passes other nodes touches the table's line alone.
 #[inline]
 fn slot_of(hash: u64, node: u32) -> u64 {
-    (hash & 0xFFFF_FFFF_0000_0000) | node.widen_to::<u64>()
+    (hash & 0xFFFF_FFFF_0000_0000) | u64::from(node)
 }
 
 /// One node: `if var { high } else { low }`. A row, not three columns: every read of a node
@@ -261,13 +283,8 @@ struct Node {
     var: u16,
 }
 
-/// The arena of one task's conditions over one space's variables, as it ships: no plant.
-pub type Bdd = PlantedBdd<NoPlant>;
-
-/// The arena of one task's conditions over one space's variables, with its plant seam `P`
-/// (D165, rule 78): [`NoPlant`] where it ships ([`Bdd`]), a [`CondPlant`] under a control.
-pub struct PlantedBdd<P> {
-    plant: P,
+/// The arena of one task's conditions over one space's variables.
+pub struct Bdd {
     vars: u16,
     cap: u32,
     node: Vec<Node>,
@@ -292,29 +309,26 @@ pub struct PlantedBdd<P> {
     stats: Stats,
 }
 
-impl PlantedBdd<NoPlant> {
+impl Bdd {
     /// An empty diagram over `vars` variables.
     pub fn new(vars: usize, limits: Limits) -> Result<Bdd, CondError> {
-        PlantedBdd::new_planted(vars, limits, NoPlant)
-    }
-}
-
-impl<P: Planted<CondPlant>> PlantedBdd<P> {
-    /// An empty diagram over `vars` variables, with the plant `plant`
-    /// ([`NoPlant`] where it ships: [`Bdd::new`]).
-    pub fn new_planted(vars: usize, limits: Limits, plant: P) -> Result<PlantedBdd<P>, CondError> {
         let Ok(vars) = u16::try_from(vars) else { return Err(CondError::TooManyVars { vars }) };
         if vars > MOST_VARS {
-            return Err(CondError::TooManyVars { vars: vars.widen_to::<usize>() });
+            return Err(CondError::TooManyVars { vars: usize::from(vars) });
         }
-        if limits.nodes > MOST_NODES || limits.nodes < Limits::SMALLEST.nodes || limits.cache_bits > Limits::MOST_CACHE_BITS {
-            return Err(CondError::BadLimits { nodes: limits.nodes, cache_bits: limits.cache_bits });
+        if limits.nodes > MOST_NODES
+            || limits.nodes < Limits::SMALLEST.nodes
+            || limits.cache_bits > Limits::MOST_CACHE_BITS
+        {
+            return Err(CondError::BadLimits {
+                nodes: limits.nodes,
+                cache_bits: limits.cache_bits,
+            });
         }
         let entries = 1usize << limits.cache_bits;
         let unique = vec![0u64; 1024];
         let cache = vec![Entry { a: EMPTY, b: 0, c: 0, r: 0 }; entries];
-        let mut bdd = PlantedBdd {
-            plant,
+        let mut bdd = Bdd {
             vars,
             cap: limits.nodes,
             node: Vec::new(),
@@ -414,22 +428,19 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
         if low == high {
             return Ok(low);
         }
-        let (low, high, neg) = if high.is_neg() && !self.plant.has(CondPlant::UniqueSkipsComplement) {
-            (low.not(), high.not(), true)
-        } else {
-            (low, high, false)
-        };
+        let (low, high, neg) =
+            if high.is_neg() { (low.not(), high.not(), true) } else { (low, high, false) };
         let mask = self.unique.len() - 1;
         let hash = hash64(u32::from(var), low.0, high.0);
         let tag = hash & 0xFFFF_FFFF_0000_0000;
-        let mut at = hash.truncate_to::<usize>() & mask;
+        let mut at = (hash as usize) & mask;
         loop {
             let &slot = self.unique.get(at).ok_or(CondError::MalformedExpr { at })?;
             if slot == 0 {
                 break;
             }
             if slot & 0xFFFF_FFFF_0000_0000 == tag {
-                let n = slot.truncate_to::<u32>();
+                let n = slot as u32;
                 let node = self.read_node(n)?;
                 if node.var == var && node.low == low.0 && node.high == high.0 {
                     return Ok(Cond(n << 1).neg_if(neg));
@@ -443,7 +454,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
         }
         self.node.push(Node { low: low.0, high: high.0, var });
         // `n` is below the cap, which is below 2^30.
-        let n32 = n.narrow_or_stop::<u32>();
+        let n32 = n as u32;
         if n * 2 > self.unique.len() {
             // Rehash includes the new node. If the node walk fails, roll it back
             // so another attempt can use the same slot.
@@ -464,11 +475,11 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
         let mask = len - 1;
         for (n, node) in self.node.iter().enumerate().skip(1) {
             let hash = hash64(u32::from(node.var), node.low, node.high);
-            let mut at = hash.truncate_to::<usize>() & mask;
+            let mut at = (hash as usize) & mask;
             loop {
                 let slot = table.get_mut(at).ok_or(CondError::MalformedExpr { at })?;
                 if *slot == 0 {
-                    *slot = slot_of(hash, n.narrow_or_stop::<u32>());
+                    *slot = slot_of(hash, n as u32);
                     break;
                 }
                 at = (at + 1) & mask;
@@ -491,12 +502,6 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
         Ok(())
     }
 
-    /// `ite`'s cache key for `h`: the whole of it, or nothing under the planted bug.
-    #[inline]
-    fn ite_key(&self, h: Cond) -> u32 {
-        if self.plant.has(CondPlant::IteCacheSkipsElse) { 0 } else { h.0 }
-    }
-
     fn result(&mut self) -> Result<Cond, CondError> {
         self.results.pop().ok_or(CondError::MalformedExpr { at: self.frames.len() })
     }
@@ -511,7 +516,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
                 Frame::Ite(f, g, h) => match normalize(f, g, h) {
                     Norm::Done(r) => self.results.push(r),
                     Norm::Go { f, g, h, neg } => {
-                        if let Some(r) = self.cache_get(f.0, g.0, self.ite_key(h)) {
+                        if let Some(r) = self.cache_get(f.0, g.0, h.0) {
                             self.stats.hits = self.stats.hits.saturating_add(1);
                             self.results.push(r.neg_if(neg));
                             continue;
@@ -530,8 +535,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
                     let high = self.result()?;
                     let low = self.result()?;
                     let r = self.mk(var, low, high)?;
-                    let key = self.ite_key(h);
-                    self.cache_put(f.0, g.0, key, r)?;
+                    self.cache_put(f.0, g.0, h.0, r)?;
                     self.results.push(r.neg_if(neg));
                 }
                 Frame::Restrict { f, var, value } => {
@@ -540,8 +544,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
                         self.results.push(f);
                     } else if top == var {
                         let (low, high) = self.cofactors(f, var)?;
-                        let take = value != self.plant.has(CondPlant::RestrictWrongBranch);
-                        self.results.push(if take { high } else { low });
+                        self.results.push(if value { high } else { low });
                     } else {
                         let neg = f.is_neg();
                         let f = f.regular();
@@ -587,7 +590,8 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
                     self.stats.steps = self.stats.steps.saturating_add(1);
                     let (low, high) = self.cofactors(f, top)?;
                     let quantify = self.level(cube) == top;
-                    let rest = if quantify { Cond(self.read_node(cube.node())?.high) } else { cube };
+                    let rest =
+                        if quantify { Cond(self.read_node(cube.node())?.high) } else { cube };
                     self.frames.push(Frame::ExistsJoin { f, cube, var: top, quantify });
                     self.frames.push(Frame::Exists { f: high, cube: rest });
                     self.frames.push(Frame::Exists { f: low, cube: rest });
@@ -705,7 +709,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
         let mut acc = Cond::TRUE;
         let mut previous = TERMINAL;
         while let Some(index) = self.order.pop() {
-            let var = index.narrow_or_stop::<u16>();
+            let var = index as u16;
             if var != previous {
                 acc = self.mk(var, Cond::FALSE, acc)?;
                 previous = var;
@@ -763,7 +767,8 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
             let at = n as usize;
             if done {
                 self.order.push(n);
-                *self.slot.get_mut(at).ok_or(CondError::MalformedExpr { at })? = self.order.len().narrow_or_stop::<u32>();
+                *self.slot.get_mut(at).ok_or(CondError::MalformedExpr { at })? =
+                    self.order.len() as u32;
                 continue;
             }
             let stamp = self.stamp.get_mut(at).ok_or(CondError::MalformedExpr { at })?;
@@ -775,7 +780,9 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
             let node = self.read_node(n)?;
             for child in [node.high >> 1, node.low >> 1] {
                 let at = child as usize;
-                if child != 0 && *self.stamp.get(at).ok_or(CondError::MalformedExpr { at })? != self.epoch {
+                if child != 0
+                    && *self.stamp.get(at).ok_or(CondError::MalformedExpr { at })? != self.epoch
+                {
                     self.walk.push((child, false));
                 }
             }
@@ -806,15 +813,16 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
 
     /// The variables `f` depends on, in the space's order, into `out` (cleared first): a
     /// record's cfg read list.
-    pub fn support(&mut self, f: Cond, out: &mut Vec<Var>) -> Result<(), CondError>
-    {
+    pub fn support(&mut self, f: Cond, out: &mut Vec<Var>) -> Result<(), CondError> {
         out.clear();
         self.post_order(f)?;
         let words = ((u32::from(self.vars) + 63) / 64) as usize;
         let mut seen = vec![0u64; words];
         for &n in self.order.iter() {
             let v = self.read_node(n)?.var;
-            let word = seen.get_mut(usize::from(v / 64)).ok_or(CondError::UnknownVar { var: v, vars: self.vars })?;
+            let word = seen
+                .get_mut(usize::from(v / 64))
+                .ok_or(CondError::UnknownVar { var: v, vars: self.vars })?;
             *word |= 1 << (v % 64);
         }
         for (w, &bits) in seen.iter().enumerate() {
@@ -822,7 +830,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
             while bits != 0 {
                 let b = bits.trailing_zeros();
                 bits &= bits - 1;
-                let v = (w * 64 + (b as usize)).narrow_or_stop::<u16>();
+                let v = (w * 64 + (b as usize)) as u16;
                 out.push(Var(v));
             }
         }
@@ -846,7 +854,8 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
             } else {
                 let at = e.node() as usize;
                 let row = bdd.slot.get(at).and_then(|slot| slot.checked_sub(1));
-                *row.and_then(|r| bdd.counts.get(r as usize)).ok_or(CondError::MalformedExpr { at })?
+                *row.and_then(|r| bdd.counts.get(r as usize))
+                    .ok_or(CondError::MalformedExpr { at })?
             };
             let m = if e.is_neg() { (1u128 << (n - lvl)) - m } else { m };
             Ok((m, lvl))
@@ -874,8 +883,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
 
     /// A configuration of `valid` that satisfies `f`, into `out` (cleared first): the
     /// variables on one path, the low edge taken where it can be. `false` if there is none.
-    pub fn any_sat(&mut self, f: Cond, valid: Cond, out: &mut Witness) -> Result<bool, CondError>
-    {
+    pub fn any_sat(&mut self, f: Cond, valid: Cond, out: &mut Witness) -> Result<bool, CondError> {
         out.clear();
         let mut e = self.and(f, valid)?;
         if e.is_false() {

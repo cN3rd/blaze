@@ -142,7 +142,7 @@ impl Kept {
         }
         let read = crate::work::payload(store, graph)?;
         let sections = read.unit_graph(graph.name)?;
-        let mut held = std::vec::Vec::with_capacity_in(sections.list.len(), Global);
+        let mut held = std::vec::Vec::with_capacity(sections.list.len());
         held.extend_from_slice(sections.list);
         let bytes: &'static [u8] = held.leak();
         let list = crate::graph_payload::Sections { graph: &[], list: bytes }.crates().map_err(|error| CliError::Input { name: graph.name, why: crate::work::InputWhy::Graph(error) })?;
@@ -202,13 +202,13 @@ fn checkout_hash(inner: &str) -> u64 {
 pub(crate) enum CachedCheckout {
     /// Valid UTF-8 text and its precomputed `crate::sweep::FILE_DOMAIN` digest.
     Utf8 {
-        text: blaze_own::String<blaze_own::SharedAlloc<'static>>,
+        text: String<blaze_own::SharedAlloc<'static>>,
         digest: ContentId,
     },
     /// Readable non-UTF-8 bytes (served to `read_data` / `include_bytes!`, and reported as
     /// `Found::Unknown` with the exact `Utf8Error` to `source`).
     NonUtf8 {
-        bytes: Vec<u8, blaze_own::SharedAlloc<'static>>,
+        bytes: Vec<u8>,
         utf8_error: core::str::Utf8Error,
     },
     /// Invalid path, `NotFound`, `IsADirectory`, or `NotADirectory`.
@@ -238,11 +238,11 @@ impl CachedCheckout {
         let entry = match core::str::from_utf8(slice) {
             Ok(text_str) => {
                 let digest = ContentId::of(crate::sweep::FILE_DOMAIN, slice);
-                let text = blaze_own::String::from_str_in(text_str, alloc);
+                let text = String::from_str_in(text_str, alloc);
                 CachedCheckout::Utf8 { text, digest }
             }
             Err(utf8_error) => {
-                let mut bytes = Vec::with_capacity_in(slice.len(), alloc);
+                let mut bytes = Vec::with_capacity(slice.len());
                 bytes.extend_from_slice(slice);
                 CachedCheckout::NonUtf8 { bytes, utf8_error }
             }
@@ -286,11 +286,11 @@ impl CachedCheckout {
     }
 }
 
-type CheckoutBucketSlot = Once<std::boxed::Box<CheckoutNode, blaze_own::SharedAlloc<'static>>>;
+type CheckoutBucketSlot = Once<std::boxed::Box<CheckoutNode>>;
 
 struct CheckoutNode {
     hash: u64,
-    path: blaze_own::String<blaze_own::SharedAlloc<'static>>,
+    path: String<blaze_own::SharedAlloc<'static>>,
     value: Once<CachedCheckout>,
     next: CheckoutBucketSlot,
 }
@@ -299,7 +299,7 @@ struct CheckoutNode {
 /// Allocated lazily on `SharedAlloc<'static>` and freed iteratively when [`SyncLazyTrees`] drops.
 struct CheckoutCache {
     // Store the last bucket separately so even an empty prefix has a valid slot.
-    buckets: Once<(Vec<CheckoutBucketSlot, blaze_own::SharedAlloc<'static>>, CheckoutBucketSlot)>,
+    buckets: Once<(Vec<CheckoutBucketSlot>, CheckoutBucketSlot)>,
 }
 
 impl CheckoutCache {
@@ -341,7 +341,7 @@ impl CheckoutCache {
         alloc: blaze_own::SharedAlloc<'static>,
     ) -> (&str, &CachedCheckout) {
         let (table, last) = self.buckets.get_or_init(|| {
-            let mut v = Vec::with_capacity_in(CHECKOUT_BUCKETS - 1, alloc);
+            let mut v = Vec::with_capacity(CHECKOUT_BUCKETS - 1);
             v.resize_with(CHECKOUT_BUCKETS - 1, Once::new);
             (v, Once::new())
         });
@@ -354,7 +354,7 @@ impl CheckoutCache {
                     std::boxed::Box::new_in(
                         CheckoutNode {
                             hash,
-                            path: blaze_own::String::from_str_in(inner, alloc),
+                            path: String::from_str_in(inner, alloc),
                             value: Once::new(),
                             next: Once::new(),
                         },
@@ -392,8 +392,8 @@ impl Drop for CheckoutCache {
 enum CachedPackEntry {
     BorrowedStr(&'static str),
     BorrowedBytes(&'static [u8]),
-    OwnedStr(blaze_own::String<blaze_own::SharedAlloc<'static>>),
-    OwnedBytes(Vec<u8, blaze_own::SharedAlloc<'static>>),
+    OwnedStr(String<blaze_own::SharedAlloc<'static>>),
+    OwnedBytes(Vec<u8>),
     Failed,
 }
 
@@ -404,7 +404,7 @@ impl CachedPackEntry {
                 Ok(text) => CachedPackEntry::BorrowedStr(text),
                 Err(_) => CachedPackEntry::BorrowedBytes(bytes),
             },
-            Ok(blaze_fetch::pack::FileBytes::Owned(bytes)) => match blaze_own::String::from_utf8(bytes) {
+            Ok(blaze_fetch::pack::FileBytes::Owned(bytes)) => match String::from_utf8(bytes) {
                 Ok(text) => CachedPackEntry::OwnedStr(text),
                 Err(error) => CachedPackEntry::OwnedBytes(error.into_bytes()),
             },
@@ -434,12 +434,12 @@ impl CachedPackEntry {
 /// One opened pack and its per-entry lazy cache of decompressed file bytes/UTF-8 text.
 struct CachedPack {
     view: PackView<'static>,
-    entries: Vec<Once<CachedPackEntry>, blaze_own::SharedAlloc<'static>>,
+    entries: Vec<Once<CachedPackEntry>>,
 }
 
 impl CachedPack {
     fn new(view: PackView<'static>, alloc: blaze_own::SharedAlloc<'static>) -> CachedPack {
-        let mut entries = Vec::with_capacity_in(view.len(), alloc);
+        let mut entries = Vec::with_capacity(view.len());
         entries.resize_with(view.len(), Once::new);
         CachedPack { view, entries }
     }
@@ -485,7 +485,7 @@ pub(crate) struct SyncLazyTrees<'f> {
     home_root: Option<crate::store::HomeRoot<'f>>,
     heap: &'static blaze_own::Heap,
     list: CrateList<'static>,
-    slots: Vec<Once<Result<CachedPack, &'static str>>, blaze_own::SharedAlloc<'static>>,
+    slots: Vec<Once<Result<CachedPack, &'static str>>>,
     refused: std::sync::OnceLock<&'static str>,
     checkout: CheckoutCache,
 }
@@ -493,7 +493,7 @@ pub(crate) struct SyncLazyTrees<'f> {
 impl<'f> SyncLazyTrees<'f> {
     #[cfg(test)]
     pub(crate) fn new(home_root: Option<crate::store::HomeRoot<'_>>, heap: &'static blaze_own::Heap, list: CrateList<'static>, frame: &'f Frame) -> SyncLazyTrees<'f> {
-        let mut slots: Vec<Once<Result<CachedPack, &'static str>>, blaze_own::SharedAlloc<'static>> = Vec::with_capacity_in(list.trees(), heap.shared());
+        let mut slots: Vec<Once<Result<CachedPack, &'static str>>> = Vec::with_capacity(list.trees());
         slots.resize_with(list.trees(), Once::new);
         let home_root = home_root.map(|root| match root {
             crate::store::HomeRoot::BlazeHome(bh) => crate::store::HomeRoot::BlazeHome(frame.alloc_str(bh)),
@@ -511,7 +511,7 @@ impl<'f> SyncLazyTrees<'f> {
 
     pub(crate) fn new_in_heap(home_root: Option<crate::store::HomeRoot<'_>>, heap: &'static blaze_own::Heap, list: CrateList<'static>) -> Result<&'static SyncLazyTrees<'static>, &'static str> {
         let g = heap.alloc();
-        let mut slots: Vec<Once<Result<CachedPack, &'static str>>, blaze_own::SharedAlloc<'static>> = Vec::new_in(heap.shared());
+        let mut slots: Vec<Once<Result<CachedPack, &'static str>>> = Vec::new();
         if slots.try_reserve_exact(list.trees()).is_err() {
             return Err(TREES_REFUSED);
         }
@@ -656,7 +656,7 @@ impl<'f> SyncLazyTrees<'f> {
 /// `list`'s corrected files (D58), on `heap` for the command: read from the list, nothing opened.
 pub(crate) fn corrected_of(list: &CrateList<'static>, heap: &'static blaze_own::Heap) -> Result<&'static [(u32, &'static str, &'static str)], &'static str> {
     // Static publication takes ownership of this allocation without copying the rows.
-    let mut corrected = Vec::new_in(heap.shared());
+    let mut corrected = Vec::new();
     for (tree, path, text) in list.corrected() {
         if corrected.try_reserve(1).is_err() {
             return Err(TREES_REFUSED);
@@ -705,7 +705,7 @@ impl SyncPackDirs {
 
 /// Home paths and refusals share the command lifetime of the published pack slots.
 fn pack_text(heap: &'static blaze_own::Heap, words: &str) -> &'static str {
-    std::boxed::Box::leak_static(blaze_own::String::from_str_in(words, heap.shared()).into_boxed_str())
+    std::boxed::Box::leak_static(String::from_str_in(words, heap.shared()).into_boxed_str())
 }
 
 /// Tree `k` (1-based) of `list` opened from where the table names it ([`open_trees`] says how

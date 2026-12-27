@@ -56,8 +56,8 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     for i in 0..ROWS {
         let name = task(i);
         let file = if i < MEMBERS { edited_file } else { file(i / 128) };
-        let mut reads = Vec::new_in(alloc);
-        let mut by_cell = Vec::new_in(alloc);
+        let mut reads = Vec::new();
+        let mut by_cell = Vec::new();
         let phase = if i == ROWS - 1 {
             reads.push((observed, blaze_drive::key::ABSENT));
             by_cell.push(0);
@@ -66,10 +66,10 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
         } else {
             phase
         };
-        cold.answer.by_file.entry(file).or_insert_with(|| Vec::new_in(alloc)).push(name);
+        cold.answer.by_file.entry(file).or_insert_with(|| Vec::new()).push(name);
         cold.answer.rows.insert(name, Row {
             key: tools.key(name, &old_source), phase, file, source: old_source, out: old_payload.0, serial: first,
-            defines: Vec::new_in(alloc), reads, by_cell,
+            defines: Vec::new(), reads, by_cell,
             findings: 0, inline: false, failed: false,
         });
         cold.causes.insert(name, (first, Cause::New));
@@ -92,7 +92,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     let stored = Stored::new(&directory, &snapshot, &pointer.headers, pages::Check::Store, alloc);
     assert_eq!(stored.pages_read(), 0, "opening the directory reads no task pages");
     let plan = Planned { name: task(0), source: ContentId([2; 32]), file: edited_file, phase };
-    let mut members = Vec::new_in(alloc);
+    let mut members = Vec::new();
     members.extend((0..MEMBERS).map(|i| Planned { name: task(i), source: if i == 0 { plan.source } else { old_source }, ..plan }));
     members.sort_unstable_by_key(|one| one.name);
     let scattered: std::collections::BTreeSet<_> = members.iter().map(|one| page_of(one.name, directory.bits)).collect();
@@ -108,14 +108,14 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     store.put(after, b"after").expect("changed task payload");
     let mut batch = Buffer::new_in(alloc);
     batch.done.push(Done {
-        name: plan.name, key: run.key, out: after.0, defines: Vec::new_in(alloc), reads: Vec::new_in(alloc), findings: 0, failed: false,
+        name: plan.name, key: run.key, out: after.0, defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
     });
     engine.merge(core::slice::from_mut(&mut batch)).expect("file changed task");
     assert_eq!(engine.next_phase().expect("all tasks settled"), None);
     let finished = engine.finish().expect("finish edit");
-    let mut payloads = BTreeMap::new_in(alloc);
+    let mut payloads = BTreeMap::new();
     payloads.insert(plan.name, after);
-    let changed = Kept::after(BTreeMap::new_in(alloc), finished.answer, &finished.causes, payloads);
+    let changed = Kept::after(BTreeMap::new(), finished.answer, &finished.causes, payloads);
     let saved = save_edit(&mut store, &lent, "answer", toolchain, target, &tools, &changed, Printed::default(), (lines.0, &lines.1),
         Some(&stored), &leaves, alloc, frame, &[], (Some(pointer.root), core::num::NonZeroU32::MIN), crate::engine_answer::SaveBase::Keep).expect("publish edit");
     assert_eq!(stored.pages_read(), 2, "planning, merging and publication read the file plan and the changed row");
@@ -285,22 +285,22 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
 
     let mut cold = Kept::new_in(alloc);
     cold.answer.serial = Gen(1);
-    cold.answer.by_file.entry(graph_file).or_insert_with(|| Vec::new_in(alloc)).push(graph);
+    cold.answer.by_file.entry(graph_file).or_insert_with(|| Vec::new()).push(graph);
     cold.answer.rows.insert(graph, Row {
         key: tools.key(graph, &old_source), phase: graph_phase, file: graph_file, source: old_source,
-        out: old_payload.0, serial: Gen(1), defines: Vec::new_in(alloc), reads: Vec::new_in(alloc),
-        by_cell: Vec::new_in(alloc), findings: 0, inline: false, failed: false,
+        out: old_payload.0, serial: Gen(1), defines: Vec::new(), reads: Vec::new(),
+        by_cell: Vec::new(), findings: 0, inline: false, failed: false,
     });
     cold.causes.insert(graph, (Gen(1), Cause::New));
     cold.records.insert(graph, old_payload);
 
     for i in 0..7u32 {
         let name = Name::new(Kind::Lint, ContentId::of("small one-chunk lint", &i.to_le_bytes()));
-        cold.answer.by_file.entry(lint_file).or_insert_with(|| Vec::new_in(alloc)).push(name);
+        cold.answer.by_file.entry(lint_file).or_insert_with(|| Vec::new()).push(name);
         cold.answer.rows.insert(name, Row {
             key: tools.key(name, &old_source), phase: lint_phase, file: lint_file, source: old_source,
-            out: old_payload.0, serial: Gen(1), defines: Vec::new_in(alloc), reads: Vec::new_in(alloc),
-            by_cell: Vec::new_in(alloc), findings: 0, inline: false, failed: false,
+            out: old_payload.0, serial: Gen(1), defines: Vec::new(), reads: Vec::new(),
+            by_cell: Vec::new(), findings: 0, inline: false, failed: false,
         });
         cold.causes.insert(name, (Gen(1), Cause::New));
         cold.records.insert(name, old_payload);
@@ -334,14 +334,14 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
     store.put(after, b"small-after").expect("new payload");
     let mut batch = Buffer::new_in(alloc);
     batch.done.push(Done {
-        name: graph, key: run.key, out: after.0, defines: Vec::new_in(alloc), reads: Vec::new_in(alloc), findings: 0, failed: false,
+        name: graph, key: run.key, out: after.0, defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
     });
     engine.merge(core::slice::from_mut(&mut batch)).expect("merge");
     assert_eq!(engine.next_phase().expect("settled"), None);
     let finished = engine.finish().expect("finish");
-    let mut payloads = BTreeMap::new_in(alloc);
+    let mut payloads = BTreeMap::new();
     payloads.insert(graph, after);
-    let changed = Kept::after(BTreeMap::new_in(alloc), finished.answer, &finished.causes, payloads);
+    let changed = Kept::after(BTreeMap::new(), finished.answer, &finished.causes, payloads);
 
     let _ = save_edit(&mut store, &lent, "small-answer", toolchain, target, &tools, &changed, Printed::default(), (lines.0, &lines.1),
         Some(&stored), &leaves, alloc, frame, &[], (Some(pointer.root), core::num::NonZeroU32::MIN), crate::engine_answer::SaveBase::Keep).expect("publish edit");

@@ -556,7 +556,7 @@ fn pre_skips_functions_over_256_blocks() {
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     let default_blk = b.create_block(BlockKind::Normal);
-    let mut arms: OwnVec<Block, _> = OwnVec::with_capacity_in(NUM_ARMS, alloc);
+    let mut arms: OwnVec<Block, _> = OwnVec::with_capacity(NUM_ARMS);
     for _ in 0..NUM_ARMS {
         arms.push(b.create_block(BlockKind::Normal));
     }
@@ -564,7 +564,7 @@ fn pre_skips_functions_over_256_blocks() {
     b.begin(entry);
     let x = b.param(Ty::I64);
     let y = b.param(Ty::I64);
-    let mut cases: OwnVec<(u128, (Block, &[Value])), _> = OwnVec::with_capacity_in(NUM_ARMS, alloc);
+    let mut cases: OwnVec<(u128, (Block, &[Value])), _> = OwnVec::with_capacity(NUM_ARMS);
     for (k, &arm) in arms.iter().enumerate() {
         cases.push((must_ok_msg(u128::try_from(k), "k fits u128"), (arm, &[])));
     }

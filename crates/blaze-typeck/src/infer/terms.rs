@@ -61,19 +61,19 @@ fn slot(n: Node, v: u32) -> u32 {
 pub struct Terms<'a> {
     pub cx: TermCx<'a>,
     /// List interning scratch shared with typeck. Each writer clears it before use.
-    pub(super) args: Vec<Arg, Alloc<'a>>,
+    pub(super) args: Vec<Arg>,
     /// Scratch: the goals relating emitted.
-    goals: Vec<blaze_ty::Pred, Alloc<'a>>,
+    goals: Vec<blaze_ty::Pred>,
 }
 
 /// Track typeck and solver probes together so only live marks reach the arena.
 pub struct TermCx<'a> {
     arena: TyCx<'a>,
-    probes: Vec<TermsSnapshot, Alloc<'a>>,
-    re_binds: Vec<RegionClass, Alloc<'a>>,
+    probes: Vec<TermsSnapshot>,
+    re_binds: Vec<RegionClass>,
     /// (position in the combined binding log, former region root). Commit retains
     /// these entries for wakeups even after the outermost snapshot closes.
-    re_log: Vec<(u32, u32), Alloc<'a>>,
+    re_log: Vec<(u32, u32)>,
 }
 
 #[derive(Clone, Copy)]
@@ -390,12 +390,12 @@ impl<'a> Terms<'a> {
         Terms {
             cx: TermCx {
                 arena: TyCx::new_in(alloc),
-                probes: Vec::new_in(alloc),
-                re_binds: Vec::new_in(alloc),
-                re_log: Vec::new_in(alloc),
+                probes: Vec::new(),
+                re_binds: Vec::new(),
+                re_log: Vec::new(),
             },
-            args: Vec::new_in(alloc),
-            goals: Vec::new_in(alloc),
+            args: Vec::new(),
+            goals: Vec::new(),
         }
     }
 
@@ -858,7 +858,7 @@ impl<'a> Terms<'a> {
         a: STy,
         b: STy,
         how: Relate,
-        deferred: &mut Vec<(STy, STy), Alloc<'_>>,
+        deferred: &mut Vec<(STy, STy)>,
     ) -> Result<bool, SolveError> {
         let (Some(x), Some(y)) = (self.live_node(a)?.arg(), self.live_node(b)?.arg()) else {
             return Err(sort(a.0, Met::List));
@@ -1297,7 +1297,7 @@ impl<'a> blaze_solve::Tys for Terms<'a> {
         }
     }
 
-    fn unify(&mut self, a: STy, b: STy, how: Relate, deferred: &mut Vec<(STy, STy), Alloc<'_>>) -> Result<bool, SolveError> {
+    fn unify(&mut self, a: STy, b: STy, how: Relate, deferred: &mut Vec<(STy, STy)>) -> Result<bool, SolveError> {
         self.relate(a, b, how, deferred)
     }
 
@@ -1385,7 +1385,7 @@ fn rollback_rejects_reused_marks_and_nested_stale_variables() {
     let fresh = terms.cx.snapshot();
     assert!(!terms.cx.rollback_to(mark));
     assert_eq!(terms.shallow_resolve(t), STy(Ty::ERROR.node().bits()));
-    let mut deferred = Vec::new_in(alloc);
+    let mut deferred = Vec::new();
     assert!(terms.relate(t, t, Relate::Structural, &mut deferred).is_err());
     assert!(terms.cx.rollback_to(fresh));
 }
@@ -1405,7 +1405,7 @@ fn wake_cursor_sees_interleaved_region_and_type_bindings() -> Result<(), SolveEr
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut terms = Terms::new_in(alloc);
-    let mut deferred = Vec::new_in(alloc);
+    let mut deferred = Vec::new();
     let r = terms.fresh(SVarKind::Region)?;
     let s = terms.fresh(SVarKind::Region)?;
     let t = terms.fresh(SVarKind::Ty)?;
@@ -1459,7 +1459,7 @@ fn repeated_region_is_one_binding_across_relations_and_probes() -> Result<(), So
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut terms = Terms::new_in(alloc);
-    let mut deferred = Vec::new_in(alloc);
+    let mut deferred = Vec::new();
     let a = terms.mk(K::RePlaceholder(1, 0))?;
     let b = terms.mk(K::RePlaceholder(1, 1))?;
     let r = terms.fresh(SVarKind::Region)?;
@@ -1494,7 +1494,7 @@ fn region_union_cannot_leak_a_newer_placeholder() -> Result<(), SolveError> {
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut terms = Terms::new_in(alloc);
-    let mut deferred = Vec::new_in(alloc);
+    let mut deferred = Vec::new();
     let outer = terms.fresh(SVarKind::Region)?;
     let a = terms.mk(K::RePlaceholder(1, 0))?;
     let inner = terms.fresh(SVarKind::Region)?;
@@ -1532,7 +1532,7 @@ fn reindexing_a_bound_variable_preserves_its_sort() -> Result<(), SolveError> {
 }
 
 #[cfg(test)]
-fn rigid_round_trip(terms: &mut Terms<'_>, t: STy) -> Result<Vec<u32, Alloc<'static>>, SolveError> {
+fn rigid_round_trip(terms: &mut Terms<'_>, t: STy) -> Result<Vec<u32>, SolveError> {
     use blaze_solve::Tys as _;
     use blaze_solve::canon::{Canon, Decode};
 
@@ -1544,7 +1544,7 @@ fn rigid_round_trip(terms: &mut Terms<'_>, t: STy) -> Result<Vec<u32, Alloc<'sta
         terms.mk(kind)?
     };
     assert_eq!(rebuilt, t);
-    let mut words = Vec::new_in(alloc);
+    let mut words = Vec::new();
     Canon::new_in(alloc).term(terms, &mut words, t)?;
     let mut decode = Decode::new_in(alloc);
     assert!(decode.run(terms, &words)?.is_none());
@@ -1560,7 +1560,7 @@ fn type_and_const_slots_are_distinct_in_terms_and_canonical_keys() -> Result<(),
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut terms = Terms::new_in(alloc);
-    let mut deferred = Vec::new_in(alloc);
+    let mut deferred = Vec::new();
     let mut scratch = fold::Scratch::new_in(alloc);
     let wide = terms.cx.tys.const_placeholder(Universe(1), u32::MAX);
     let wide_ty = terms.cx.tys.placeholder(Universe(1), u32::MAX);
@@ -1623,7 +1623,7 @@ fn rigid_regions_and_object_bounds_keep_their_scope_and_slot() -> Result<(), Sol
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut terms = Terms::new_in(alloc);
-    let mut deferred = Vec::new_in(alloc);
+    let mut deferred = Vec::new();
     let f = terms.bdef(SDef(1));
     let g = terms.bdef(SDef(2));
     let regions = [
@@ -1665,7 +1665,7 @@ fn higher_ranked_signatures_survive_canonical_decode_and_changed_children() -> R
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut terms = Terms::new_in(alloc);
-    let mut deferred = Vec::new_in(alloc);
+    let mut deferred = Vec::new();
     let mut scratch = fold::Scratch::new_in(alloc);
     let a = terms.cx.tys.re_bound(0, 0);
     let b = terms.cx.tys.re_bound(0, 1);
@@ -1760,7 +1760,7 @@ fn canonical_slots_decode_as_fresh_variables_of_their_original_sort() -> Result<
     let r = terms.fresh(SVarKind::Region)?;
     let array = terms.mk(K::Array(t, n))?;
     let reference = terms.mk(K::Ref(r, array, s::Mutbl::Not))?;
-    let mut words = Vec::new_in(alloc);
+    let mut words = Vec::new();
     let mut canon = Canon::new_in(alloc);
     canon.term(&terms, &mut words, reference)?;
     assert_eq!(&canon.orig[..], &[r, t, n]);
@@ -1784,7 +1784,7 @@ fn free_variables_cannot_capture_a_signature_binder() -> Result<(), SolveError> 
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut terms = Terms::new_in(alloc);
-    let mut deferred = Vec::new_in(alloc);
+    let mut deferred = Vec::new();
     let var = terms.fresh(SVarKind::Ty)?;
     let r = terms.mk(K::ReBound(0, 0))?;
     let elem = terms.mk(K::Bool)?;

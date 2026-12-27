@@ -226,9 +226,9 @@ fn make_clobber_callee(alloc: Alloc<'static>) -> blaze_launch_rt::exec::Executab
 /// - `Udiv`, `ShiftVar`, and scalar FP64 (`Fadd`/`Fmul`/`Fcvtzs`) + NEON `Vec128` (`Add`)!
 fn build_complex_loop_calls_spills_fp_simd(
     alloc: Alloc<'static>,
-) -> (MFunc<'static>, Vec<(u32, CallClobbers), Alloc<'static>>) {
+) -> (MFunc<'static>, Vec<(u32, CallClobbers)>) {
     let mut func = new_ssa(Os::MacOs);
-    let mut calls: Vec<(u32, CallClobbers), Alloc<'static>> = Vec::new_in(alloc);
+    let mut calls: Vec<(u32, CallClobbers)> = Vec::new();
 
     let v_n = func.alloc_vreg(VRegClass::Gpr64);
     let v_fn = func.alloc_vreg(VRegClass::Gpr64);
@@ -244,7 +244,7 @@ fn build_complex_loop_calls_spills_fp_simd(
     let v_vec1 = func.alloc_vreg(VRegClass::Vec128);
 
     // 32 live GPRs across the loop to force register pressure & eviction beyond 21 GPRs!
-    let mut pressure: Vec<VReg, Alloc<'static>> = Vec::with_capacity_in(32, alloc);
+    let mut pressure: Vec<VReg> = Vec::with_capacity(32);
     for _ in 0..32 {
         pressure.push(func.alloc_vreg(VRegClass::Gpr64));
     }
@@ -596,7 +596,7 @@ fn mra_fast_high_pressure_gpr_and_fp_eviction_executes_identically() {
     let v_x = orig.alloc_vreg(VRegClass::Gpr64);
     orig.push_inst(MOp::Mov { dst: MReg::V(v_x), src: MReg::gpr(0), wide: true }, MInstFlags::NONE);
 
-    let mut gprs: Vec<VReg, Alloc<'static>> = Vec::with_capacity_in(48, alloc);
+    let mut gprs: Vec<VReg> = Vec::with_capacity(48);
     for k in 0..48u16 {
         let v = orig.alloc_vreg(VRegClass::Gpr64);
         orig.push_inst(
@@ -613,7 +613,7 @@ fn mra_fast_high_pressure_gpr_and_fp_eviction_executes_identically() {
         gprs.push(v);
     }
 
-    let mut fps: Vec<VReg, Alloc<'static>> = Vec::with_capacity_in(36, alloc);
+    let mut fps: Vec<VReg> = Vec::with_capacity(36);
     for &vg in gprs.iter().take(36) {
         let vf = orig.alloc_vreg(VRegClass::Fp64);
         orig.push_inst(
@@ -794,15 +794,15 @@ fn mra_fast_compile_time_benchmark_large_fn() {
     let n_blocks = 400usize;
     let insts_per_block = 8usize;
     let mut template = new_ssa(Os::MacOs);
-    let mut calls: Vec<(u32, CallClobbers), Alloc<'static>> = Vec::new_in(alloc);
+    let mut calls: Vec<(u32, CallClobbers)> = Vec::new();
 
-    let mut blocks = Vec::with_capacity_in(n_blocks, alloc);
+    let mut blocks = Vec::with_capacity(n_blocks);
     for _ in 0..n_blocks {
         blocks.push(template.new_block(false));
     }
     let v_seed = template.alloc_vreg(VRegClass::Gpr64);
     let v_fn = template.alloc_vreg(VRegClass::Gpr64);
-    let mut carried = Vec::with_capacity_in(12, alloc);
+    let mut carried = Vec::with_capacity(12);
     for _ in 0..12 {
         carried.push(template.alloc_vreg(VRegClass::Gpr64));
     }
@@ -885,8 +885,8 @@ fn mra_fast_compile_time_benchmark_large_fn() {
 
     // Pre-clone iterations outside timing so we measure strictly RA wall time!
     const ITERS: usize = 5;
-    let mut fast_funcs: Vec<MFunc<'static>, Alloc<'static>> = Vec::with_capacity_in(ITERS, alloc);
-    let mut opt_funcs: Vec<MFunc<'static>, Alloc<'static>> = Vec::with_capacity_in(ITERS, alloc);
+    let mut fast_funcs: Vec<MFunc<'static>> = Vec::with_capacity(ITERS);
+    let mut opt_funcs: Vec<MFunc<'static>> = Vec::with_capacity(ITERS);
     for _ in 0..ITERS {
         fast_funcs.push(clone_mfunc(&template, alloc));
         opt_funcs.push(clone_mfunc(&template, alloc));

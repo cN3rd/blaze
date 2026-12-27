@@ -1,6 +1,5 @@
 //! Unit tests for first-class field-quantified predicates (`Pred::ForFields`).
 
-use blaze_own::Int as _;
 use core::mem::size_of;
 
 use std::vec::Vec as OwnVec;
@@ -185,7 +184,7 @@ impl Facts for World {
             assoc,
             item_bounds: &[],
             portable: Portable::EMPTY,
-            digest: t.0.truncate_to::<u64>(),
+            digest: t.0 as u64,
         })
     }
 
@@ -219,7 +218,7 @@ impl Facts for World {
                 where_clause_bounds: &[],
                 assoc: &[],
                 portable: PORT_IMPL_I32,
-                digest: i.0.truncate_to::<u64>(),
+                digest: i.0 as u64,
             },
             IMPL_CODEC_BOOL => ImplHeader {
                 generics: 0,
@@ -231,7 +230,7 @@ impl Facts for World {
                 where_clause_bounds: &[],
                 assoc: &[],
                 portable: PORT_IMPL_BOOL,
-                digest: i.0.truncate_to::<u64>(),
+                digest: i.0 as u64,
             },
             IMPL_CODEC_BLANKET => ImplHeader {
                 generics: 1,
@@ -243,7 +242,7 @@ impl Facts for World {
                 where_clause_bounds: &[],
                 assoc: &[],
                 portable: PORT_IMPL_BLANKET,
-                digest: i.0.truncate_to::<u64>(),
+                digest: i.0 as u64,
             },
             IMPL_CODEC_POS_EXPLICIT => ImplHeader {
                 generics: 0,
@@ -255,7 +254,7 @@ impl Facts for World {
                 where_clause_bounds: &[],
                 assoc: &[],
                 portable: PORT_IMPL_POS,
-                digest: i.0.truncate_to::<u64>(),
+                digest: i.0 as u64,
             },
             IMPL_TAG_I32_U8 => ImplHeader {
                 generics: 0,
@@ -267,7 +266,7 @@ impl Facts for World {
                 where_clause_bounds: &[],
                 assoc: &[],
                 portable: PORT_IMPL_TAG_I32_U8,
-                digest: i.0.truncate_to::<u64>(),
+                digest: i.0 as u64,
             },
             IMPL_TAG_BOOL_U8 => ImplHeader {
                 generics: 0,
@@ -279,7 +278,7 @@ impl Facts for World {
                 where_clause_bounds: &[],
                 assoc: &[],
                 portable: PORT_IMPL_TAG_BOOL_U8,
-                digest: i.0.truncate_to::<u64>(),
+                digest: i.0 as u64,
             },
             IMPL_COIND_I32 => ImplHeader {
                 generics: 0,
@@ -291,7 +290,7 @@ impl Facts for World {
                 where_clause_bounds: &[],
                 assoc: &[],
                 portable: PORT_IMPL_I32,
-                digest: i.0.truncate_to::<u64>(),
+                digest: i.0 as u64,
             },
             IMPL_COIND_BLANKET => ImplHeader {
                 generics: 1,
@@ -303,7 +302,7 @@ impl Facts for World {
                 where_clause_bounds: &[],
                 assoc: &[],
                 portable: PORT_IMPL_BLANKET,
-                digest: i.0.truncate_to::<u64>(),
+                digest: i.0 as u64,
             },
             IMPL_ASSOC_WRAPPER => ImplHeader {
                 generics: 0,
@@ -315,7 +314,7 @@ impl Facts for World {
                 where_clause_bounds: &[],
                 assoc: ASSOC_WRAPPER_ITEMS,
                 portable: PORT_IMPL_ASSOC_WRAPPER,
-                digest: i.0.truncate_to::<u64>(),
+                digest: i.0 as u64,
             },
             _ => return Err(Missing),
         };
@@ -333,7 +332,7 @@ impl Facts for World {
                 discr: Discr::Unread,
                 where_clauses: &[],
                 portable: PORT_I32_I32,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             },
             ADT_UNIT | ADT_WRAPPER => AdtDef {
                 flags: AdtFlags(AdtFlags::STRUCT),
@@ -344,7 +343,7 @@ impl Facts for World {
                 discr: Discr::Unread,
                 where_clauses: &[],
                 portable: Portable::EMPTY,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             },
             ADT_MIXED => AdtDef {
                 flags: AdtFlags(AdtFlags::STRUCT),
@@ -355,7 +354,7 @@ impl Facts for World {
                 discr: Discr::Unread,
                 where_clauses: &[],
                 portable: PORT_I32_BOOL,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             },
             ADT_BAD => AdtDef {
                 flags: AdtFlags(AdtFlags::STRUCT),
@@ -366,7 +365,7 @@ impl Facts for World {
                 discr: Discr::Unread,
                 where_clauses: &[],
                 portable: PORT_I32_F32,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             },
             ADT_SHIP => AdtDef {
                 flags: AdtFlags(AdtFlags::STRUCT),
@@ -377,7 +376,7 @@ impl Facts for World {
                 discr: Discr::Unread,
                 where_clauses: &[],
                 portable: PORT_SHIP,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             },
             ADT_BAD_SHIP => AdtDef {
                 flags: AdtFlags(AdtFlags::STRUCT),
@@ -388,7 +387,7 @@ impl Facts for World {
                 discr: Discr::Unread,
                 where_clauses: &[],
                 portable: PORT_BAD_SHIP,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             },
             ADT_PAIR => AdtDef {
                 flags: AdtFlags(AdtFlags::STRUCT),
@@ -399,7 +398,7 @@ impl Facts for World {
                 discr: Discr::Unread,
                 where_clauses: &[],
                 portable: PORT_PAIR,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             },
             ADT_ENUM => AdtDef {
                 flags: AdtFlags(AdtFlags::ENUM),
@@ -410,7 +409,7 @@ impl Facts for World {
                 discr: Discr::Int(IntTy::Isize),
                 where_clauses: &[],
                 portable: PORT_I32_BOOL,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             },
             ADT_UNION => AdtDef {
                 flags: AdtFlags(AdtFlags::UNION),
@@ -421,7 +420,7 @@ impl Facts for World {
                 discr: Discr::Unread,
                 where_clauses: &[],
                 portable: PORT_I32_BOOL,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             },
             ADT_SELF_REC => AdtDef {
                 flags: AdtFlags(AdtFlags::STRUCT),
@@ -432,7 +431,7 @@ impl Facts for World {
                 discr: Discr::Unread,
                 where_clauses: &[],
                 portable: PORT_SELF_REC,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             },
             ADT_MISSING => return Err(Missing),
             _ => return Err(Missing),
@@ -452,7 +451,7 @@ impl Facts for World {
                 kind: AssocKind::Type,
                 parent_generics: 1,
                 own_generics: 0,
-                digest: d.0.truncate_to::<u64>(),
+                digest: d.0 as u64,
             })
         } else {
             Err(Missing)
@@ -481,9 +480,9 @@ impl Facts for World {
 }
 
 fn eval_pred(world: &World, tys: &mut TestTys, clauses: &[Clause], pred: Pred) -> Result<Answer, Stop> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut solver = Solver::new_in(alloc);
-    let mut reads: OwnVec<Read, _> = OwnVec::new_in(alloc);
+
+    let mut solver = Solver::new();
+    let mut reads: OwnVec<Read, _> = OwnVec::new();
     let env = solver.env(tys, world, clauses, &mut reads)?;
     solver.evaluate(tys, world, TypingMode::Analysis, Goal { env, pred, bound: 0 }, &mut reads)
 }
@@ -492,18 +491,18 @@ fn eval_pred(world: &World, tys: &mut TestTys, clauses: &[Clause], pred: Pred) -
 fn pred_layout_and_canon_roundtrip() -> Result<(), Stop> {
     assert!(size_of::<Pred>() <= 32, "Pred grew past 32 bytes: {}", size_of::<Pred>());
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut tys = TestTys::new();
     let container = tys.mk(TyKind::Adt(ADT_POS, List::EMPTY))?;
     let u8_ty = tys.mk(TyKind::Uint(UintTy::U8))?;
     let extra = tys.mk_list(&[u8_ty])?;
     let pred = Pred::ForFields { container, trait_: TR_TAG, args_after_self: extra };
 
-    let mut canon = Canon::new_in(alloc);
+    let mut canon = Canon::new();
     let mut words = std::vec::Vec::new();
     ({ canon.pred_into(&tys, &mut words, pred) })?;
 
-    let mut dec = Decode::new_in(alloc);
+    let mut dec = Decode::new();
     assert_eq!(dec.run(&mut tys, &words)?, Some(pred));
     Ok(())
 }
@@ -771,9 +770,9 @@ fn for_fields_recursive_blanket_impl_and_coherence() -> Result<(), Stop> {
 
     // Coherence: blanket impl is DISJOINT from `impl FieldCodec for i32`,
     // and OVERLAPS with `impl FieldCodec for Pos`!
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut solver = Solver::new_in(alloc);
-    let mut reads: OwnVec<Read, _> = OwnVec::new_in(alloc);
+
+    let mut solver = Solver::new();
+    let mut reads: OwnVec<Read, _> = OwnVec::new();
     assert_eq!(
         overlap(&mut solver, &mut tys, &world, &mut reads, IMPL_CODEC_BLANKET, IMPL_CODEC_I32)?,
         Overlap::Disjoint

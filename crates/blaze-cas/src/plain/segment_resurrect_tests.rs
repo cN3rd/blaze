@@ -91,9 +91,9 @@ fn payload_of(id: u32, len: usize) -> std::vec::Vec<u8> {
 }
 
 fn cfg<'f>(d: &str, n: u64, boot: u64, durable: bool, liveness: Liveness, root: &'f Frame) -> PlainConfig<&'f Frame> {
-    let mut writes = Vec::new_in(root);
+    let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new_in(root);
+    let mut reads = Vec::new();
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: dir(d),
@@ -162,7 +162,7 @@ fn renaming(effects: &[Effect], canonical: &FileName) -> bool {
 }
 
 fn settle_r(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect>, doing: &'static str) -> ResurrectResult<()> {
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut done: Vec<Completion> = Vec::new();
     for _ in 0..200_000u32 {
         if !effects.is_empty() {
             sim.submit(effects);
@@ -198,7 +198,7 @@ fn open_r<'f>(
     let n = *next_id;
     *next_id += 1;
     let mut store = Plain::planted(cfg(d, n, boot, durable, liveness, root), root, plant);
-    let mut effects = Vec::new_in(Global);
+    let mut effects = Vec::new();
     store.open_whole(&mut effects);
     settle_r(sim, &mut store, &mut effects, "open_whole")?;
     store.handed();
@@ -206,7 +206,7 @@ fn open_r<'f>(
 }
 
 fn commit_batch_r(sim: &mut Sim, store: &mut Plain<&Frame>, batches: &[&Batch], doing: &'static str) -> ResurrectResult<Option<u64>> {
-    let mut effects = Vec::new_in(Global);
+    let mut effects = Vec::new();
     let wall = sim.wall_ns();
     if let Err(why) = store.commit(batches, wall, &mut effects) {
         return Err(broke_r(ResurrectBroken::Store { doing, why }));
@@ -226,7 +226,7 @@ fn commit_r(sim: &mut Sim, store: &mut Plain<&Frame>, doing: &'static str) -> Re
 fn compact_all_r(sim: &mut Sim, d: &str, next_id: &mut u64, boot: u64, durable: bool, liveness: Liveness, root: &Frame) -> ResurrectResult<()> {
     let mut gc = open_r(sim, d, next_id, boot, durable, liveness, Plant::None, root)?;
     for _ in 0..8u32 {
-        let mut effects = Vec::new_in(Global);
+        let mut effects = Vec::new();
         gc.set_external_reader_since(None, sim.wall_ns());
         if !gc.compact(&mut effects) {
             break;
@@ -258,7 +258,7 @@ fn verify_reader_oracle(
     let n = *next_id;
     *next_id += 1;
     let mut reader = Plain::new(cfg(d, n, boot, false, liveness, root), root);
-    let mut effects = Vec::new_in(Global);
+    let mut effects = Vec::new();
     reader.open_whole(&mut effects);
     if let Err(Broken::Oracle(ResurrectBroken::Store { why, .. })) = settle_r(sim, &mut reader, &mut effects, step) {
         return Err(broke_r(ResurrectBroken::ReaderOpenFailed { step, why }));
@@ -279,7 +279,7 @@ fn verify_reader_oracle(
     for (k, want) in expected {
         let got_bytes: Option<&[u8]> = if is_pointer {
             let wall = sim.wall_ns();
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             match reader.find_newest(Namespace::LOCAL, k, wall, &mut fx) {
                 Ok(super::Probe::Hit(found)) => Some(reader.got(found).bytes),
                 Ok(super::Probe::Absent) => None,
@@ -547,17 +547,17 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
                 let n = n4;
                 n4 += 1;
                 let mut s = Plain::tiered(cfg(d4, n, boot, durable, liveness, &root), &root, plant, small_tiers, MERGE_BUFFER, INDEX_CHUNK);
-                let mut fx = Vec::new_in(Global);
+                let mut fx = Vec::new();
                 s.open_whole(&mut fx);
                 settle_r(&mut d4_sim, &mut s, &mut fx, "open gc_a")?;
                 s.handed();
                 s
             };
-            let mut a_fx = Vec::new_in(Global);
+            let mut a_fx = Vec::new();
             assert!(gc_a.compact(&mut a_fx), "gc_a must start compacting seg_sparse4");
             // Pause A right after `SEG_TRUNCATE` (while A is streaming `temp`, BEFORE `named_copy`!).
             {
-                let mut done = Vec::new_in(Global);
+                let mut done = Vec::new();
                 for _ in 0..500u32 {
                     if !a_fx.is_empty() {
                         d4_sim.submit(&mut a_fx);
@@ -594,7 +594,7 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
                 let n = n4;
                 n4 += 1;
                 let mut b = Plain::tiered(cfg(d4, n, boot, durable, liveness, &root), &root, Plant::None, small_tiers, MERGE_BUFFER, INDEX_CHUNK);
-                let mut b_fx = Vec::new_in(Global);
+                let mut b_fx = Vec::new();
                 b.open_whole(&mut b_fx);
                 settle_r(&mut d4_sim, &mut b, &mut b_fx, "open b tiered")?;
                 b.handed();
@@ -610,7 +610,7 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             {
                 let mut b = open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
                 b.set_external_reader_since(None, d4_sim.wall_ns());
-                let mut b_fx = Vec::new_in(Global);
+                let mut b_fx = Vec::new();
                 if b.compact(&mut b_fx) {
                     settle_r(&mut d4_sim, &mut b, &mut b_fx, "b unlink seg_same4")?;
                     let _ = b.take_sliced();
@@ -768,7 +768,7 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
 
     let check_reader = |sim: &mut Sim, next_boot: u64, step: u32, doing: &'static str, done: &mut Vec<Completion>| {
         let mut reader = Plain::new(cfg(d, 2, next_boot, durable, Liveness::Everything, &root), &root);
-        let mut r_fx = Vec::new_in(Global);
+        let mut r_fx = Vec::new();
         reader.open_whole(&mut r_fx);
         for _ in 0..20_000u32 {
             if !r_fx.is_empty() {
@@ -796,8 +796,8 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
     if let Some(cap) = piece_cap {
         writer.set_commit_piece_bytes(cap);
     }
-    let mut effects = Vec::new_in(Global);
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut effects = Vec::new();
+    let mut done: Vec<Completion> = Vec::new();
     writer.open_whole(&mut effects);
     for _ in 0..10_000u32 {
         if !effects.is_empty() {
@@ -1128,7 +1128,7 @@ fn open_and_check_durable_oracle(
     let n = *next_id;
     *next_id += 1;
     let mut reader = Plain::new(cfg(d, n, boot, true, liveness, root), root);
-    let mut fx = Vec::new_in(Global);
+    let mut fx = Vec::new();
     reader.open_whole(&mut fx);
     if let Err(Broken::Oracle(ResurrectBroken::Store { why, .. })) = settle_r(sim, &mut reader, &mut fx, step) {
         return Err(broke_m(RematBroken::ReaderOpenFailed { step, why }));
@@ -1275,8 +1275,8 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
         let carry_expected = std::vec![(k1, p1), (k2, p2)];
 
         // Start A's commit (`carry()` -> `already_named` -> flip detects unlinked -> `start_materialize`).
-        let mut a_fx = Vec::new_in(Global);
-        let mut done: Vec<Completion> = Vec::new_in(Global);
+        let mut a_fx = Vec::new();
+        let mut done: Vec<Completion> = Vec::new();
         let wall = sim.wall_ns();
         proc_a
             .commit(&[], wall, &mut a_fx)
@@ -1520,15 +1520,15 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
             let n = next_id;
             next_id += 1;
             let mut s = Plain::tiered(cfg(d, n, boot, false, liveness, &root), &root, plant, small_tiers, MERGE_BUFFER, INDEX_CHUNK);
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             s.open_whole(&mut fx);
             map_r(settle_r(&mut sim, &mut s, &mut fx, "open unsynced gc_a"))?;
             s.handed();
             s
         };
         let seg_same_path = seg_file(d, seg_same);
-        let mut a_fx = Vec::new_in(Global);
-        let mut done: Vec<Completion> = Vec::new_in(Global);
+        let mut a_fx = Vec::new();
+        let mut done: Vec<Completion> = Vec::new();
         assert!(gc_a.compact(&mut a_fx), "unsynced gc_a must start compacting seg_sparse");
 
         // Drive `gc_a` until `RenameUnsynced { to: seg_same_path }` completes, then crash BEFORE flip!

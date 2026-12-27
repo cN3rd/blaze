@@ -670,7 +670,7 @@ impl Headers {
     where
         F: FnOnce(&[HeaderShardJob<'_, '_, '_>]) -> SVec<'a, Result<HeaderShardBuilt<'a>, PagesError>>,
     {
-        let none = || Vec::new_in(alloc);
+        let none = || Vec::new();
         match (last, writer) {
             (None, Writer::Phases | Writer::Ready) => {
                 let (keys, puts) = HeaderPages::encode_with(kept, None, get, alloc, run_shards)?;

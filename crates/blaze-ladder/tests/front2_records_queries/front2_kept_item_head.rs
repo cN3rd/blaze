@@ -181,7 +181,7 @@ fn a_kept_item_with_a_doc_comment_in_a_dependency_reads_its_head() {
     let written = Written { kind: PathKind::Plain, segments: &segments[..] };
     let found = blaze_scope::names::path(names, names.root(APP_AT), Namespace::Values, written, a()).unwrap_or_else(|e| panic!("`app::go`: {e:?}"));
     let roots = [found.whole(1).unwrap_or_else(|| panic!("`app::go` names no fn")).key];
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let _program = Front2Program::survey_from(names, frame, &[], &roots, &mut left_out, None, a()).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<(String, String)> = left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     for (f, class) in left.iter() {

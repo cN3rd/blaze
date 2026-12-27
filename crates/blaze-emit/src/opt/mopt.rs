@@ -5431,8 +5431,8 @@ mod tests {
     }
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-    fn words_to_bytes(words: &[u32], alloc: Alloc<'static>) -> Vec<u8, Alloc<'static>> {
-        let mut bytes: Vec<u8, Alloc<'static>> = Vec::with_capacity_in(words.len() * 4, alloc);
+    fn words_to_bytes(words: &[u32], alloc: Alloc<'static>) -> Vec<u8> {
+        let mut bytes: Vec<u8> = Vec::with_capacity(words.len() * 4);
         for &w in words {
             for b in w.to_le_bytes() {
                 bytes.push(b);
@@ -11838,12 +11838,12 @@ mod tests {
         for wide in [true, false] {
             let chain_len = 20usize;
             let mut s = new_ssa();
-            let mut vs = Vec::with_capacity_in(chain_len + 1, alloc);
+            let mut vs = Vec::with_capacity(chain_len + 1);
             for _ in 0..=chain_len {
                 vs.push(s.alloc_vreg(if wide { VRegClass::Gpr64 } else { VRegClass::Gpr32 }));
             }
             let b_entry = s.new_block(false);
-            let mut links = Vec::with_capacity_in(chain_len, alloc);
+            let mut links = Vec::with_capacity(chain_len);
             for _ in 0..chain_len {
                 links.push(s.new_block(false));
             }

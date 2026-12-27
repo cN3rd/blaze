@@ -25,7 +25,6 @@
 use core::fmt;
 
 use blaze_own::Alloc;
-use blaze_own::String;
 use toml_edit::Document;
 
 use super::profile::BuiltinProfile;
@@ -99,13 +98,13 @@ impl core::error::Error for PanicError<'_> {}
 /// `profile.<name>` or `panic` of the wrong kind is refused naming the manifest and the key.
 pub fn panic_strategy<'a>(text: &str, id: ManifestId, path: &str, profile: BuiltinProfile, alloc: Alloc<'a>) -> Result<ProfilePanic, PanicError<'a>> {
     let doc = Document::parse(text)
-        .map_err(|error| PanicError::Layout(LayoutError::Toml { manifest: String::from_str_in(path, alloc), error }))?;
+        .map_err(|error| PanicError::Layout(LayoutError::Toml { manifest: String::from(path), error }))?;
     {
         let at = |span: Option<core::ops::Range<usize>>| {
             let span = span.unwrap_or(0..0);
             Span::new(id, span.start, span.end)
         };
-        let manifest = || String::from_str_in(path, alloc);
+        let manifest = || String::from(path);
         let name = profile.name();
         let Some(profiles) = doc.as_table().get("profile") else {
             return Ok(ProfilePanic::Unwind);
@@ -131,7 +130,7 @@ pub fn panic_strategy<'a>(text: &str, id: ManifestId, path: &str, profile: Built
                     return Err(PanicError::InPackageOverride {
                         manifest: manifest(),
                         profile: name,
-                        package: String::from_str_in(package, alloc),
+                        package: String::from(package),
                         at: at(panic.span()),
                     });
                 }
@@ -144,7 +143,7 @@ pub fn panic_strategy<'a>(text: &str, id: ManifestId, path: &str, profile: Built
             Some("unwind") => Ok(ProfilePanic::Unwind),
             Some("abort") => Ok(ProfilePanic::Abort),
             Some("immediate-abort") => Err(PanicError::ImmediateAbort { manifest: manifest(), profile: name, at: at(item.span()) }),
-            Some(written) => Err(PanicError::Unknown { manifest: manifest(), profile: name, written: String::from_str_in(written, alloc), at: at(item.span()) }),
+            Some(written) => Err(PanicError::Unknown { manifest: manifest(), profile: name, written: String::from(written), at: at(item.span()) }),
             None => Err(PanicError::Layout(LayoutError::Expected { at: at(item.span()), key: "profile.<name>.panic", kind: "a string" })),
         }
     }

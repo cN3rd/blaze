@@ -81,7 +81,7 @@ fn float_to_integer_saturates_and_nan_is_zero() {
     let e = b.convert(Op::FptoUi, Flags::NONE, Ty::I8, wide);
     b.ret(&[a, c, d, e]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let want = [Val::Int(0x7FFF_FFFF), Val::Int(0), Val::Int(0), Val::Int(255)].to_vec_in(TestHeap);
+    let want = [Val::Int(0x7FFF_FFFF), Val::Int(0), Val::Int(0), Val::Int(255)].to_vec();
     assert_eq!(ran(&f), Outcome::<TestHeap>::Returned(want));
 }
 
@@ -95,7 +95,7 @@ fn fmin_num_takes_the_number_and_orders_signed_zeros() {
     let max = b.binary(Op::FmaxNum, Flags::NONE, neg, pos);
     b.ret(&[number, min, max]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let want = [Val::Int(ONE), Val::Int(1 << 63), Val::Int(0)].to_vec_in(TestHeap);
+    let want = [Val::Int(ONE), Val::Int(1 << 63), Val::Int(0)].to_vec();
     assert_eq!(ran(&f), Outcome::<TestHeap>::Returned(want));
 }
 
@@ -115,7 +115,7 @@ fn in_range_checks_the_truncated_integer() {
         b.ret(&[cast]);
         let f = must_ok_msg(b.finish_checked(), "f builds");
         let want = match expected {
-            Some(bits) => Outcome::Returned([Val::Int(bits)].to_vec_in(TestHeap)),
+            Some(bits) => Outcome::Returned([Val::Int(bits)].to_vec()),
             None => Outcome::Undefined { inst: cast.index(), why: super::promises::FLOAT_RANGE },
         };
         assert_eq!(ran(&f), want);

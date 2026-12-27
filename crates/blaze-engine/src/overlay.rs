@@ -353,7 +353,7 @@ pub struct ReadAuditRecord<M> {
 
 impl<'a> ReadAudit<'a> {
     pub(crate) fn from_pages(answer: &Answer<'_>, alloc: SharedAlloc<'a>) -> Result<Self, LastError> {
-        let mut audit = Self { missing: BTreeSet::new_in(alloc), signatures: 0, heads: 0, examples: [None; 8], examples_changed: false };
+        let mut audit = Self { missing: BTreeSet::new(), signatures: 0, heads: 0, examples: [None; 8], examples_changed: false };
         answer.visit_rows(|reader| {
             if answer.row_facts(reader)?.is_some_and(|row| row.phase.stage == Stage::Heads) {
                 audit.heads = audit.heads.checked_add(1).ok_or(LastError::CertificateCount {
@@ -380,7 +380,7 @@ impl<'a> ReadAudit<'a> {
 
     pub(crate) fn from_answer(answer: &Answer<'_>, alloc: SharedAlloc<'a>) -> Self {
         let heads = answer.rows.values().filter(|row| row.phase.stage == Stage::Heads).count();
-        let mut audit = Self { missing: BTreeSet::new_in(alloc), signatures: 0, heads, examples: [None; 8], examples_changed: false };
+        let mut audit = Self { missing: BTreeSet::new(), signatures: 0, heads, examples: [None; 8], examples_changed: false };
         // A decoded page has already established its reverse index. Classify a selector
         // once for all its readers, walking individual edges only for ordinary failures.
         for (&id, readers) in answer.readers.iter() {
@@ -640,12 +640,12 @@ impl<'a> Answer<'a> {
         };
         let mut audit = ReadAudit {
             heads, signatures: record.signatures,
-            missing: BTreeSet::new_in(alloc), examples: [None; 8], examples_changed: false,
+            missing: BTreeSet::new(), examples: [None; 8], examples_changed: false,
         };
         let mut last = None;
         // Generation rows have no seen digests. Decode each reader's delta-coded
         // cell list once, even when many of its reads are missing.
-        let mut reads = BTreeSet::new_in(alloc);
+        let mut reads = BTreeSet::new();
         for (reader, id) in record.missing {
             if last.map(|(name, _)| name) != Some(reader) {
                 reads.clear();
@@ -727,7 +727,7 @@ impl<'a> Generations<'_, 'a> {
     /// row put this request saw another digest of. `Plant::GenIdenticalMoves`: every cell touched
     /// and every cell a row put this request defines, equal bytes or not.
     pub fn moved(&self, before: impl Fn(&CellId) -> CellDigest) -> SVec<'a, CellId> {
-        let mut out: SVec<'a, CellId> = Vec::new_in(self.work.alloc);
+        let mut out: SVec<'a, CellId> = Vec::new();
         if self.work.plant == Plant::SkipGenerationBump {
             // Planted bug for Rule-43 DST control: drop moved cells so their `moved_at`
             // generation does not advance and generation-checked readers falsely stand.
@@ -758,7 +758,7 @@ impl<'a> Generations<'_, 'a> {
 impl<'a> Work<'a> {
     /// The generation rule's serials for this request's writes (the module's "Generations").
     pub fn generations(&self) -> Generations<'_, 'a> {
-        let mut stale: SSet<'a, CellId> = BTreeSet::new_in(self.alloc);
+        let mut stale: SSet<'a, CellId> = BTreeSet::new();
         for row in self.rows.values().flatten() {
             for (id, seen) in row.reads.iter() {
                 if self.ends_other(id, seen) {
@@ -1027,14 +1027,14 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     pub fn new_in(last: L, serial: Gen, plant: Plant, alloc: SharedAlloc<'a>) -> Result<Overlay<'a, L>, EngineError> {
         let base_serial = Gen(last.serial().0);
         let invalid = |field| LastError::Pages(crate::pages::PagesError::Total { page: crate::pages::ROOT_PAGE, field });
-        let mut owed_tasks: SMap<'a, Name, Planned> = BTreeMap::new_in(alloc);
+        let mut owed_tasks: SMap<'a, Name, Planned> = BTreeMap::new();
         let cap = Alloc::from(alloc);
         for planned in guard_column({ let alloc = cap; last.owed(alloc)? }, cap).iter() {
             if owed_tasks.insert(planned.name, *planned).is_some() {
                 return Err(invalid("duplicate owed task").into());
             }
         }
-        let mut owed_cells: SMap<'a, CellId, Gen> = BTreeMap::new_in(alloc);
+        let mut owed_cells: SMap<'a, CellId, Gen> = BTreeMap::new();
         for (cell, at) in guard_column({ let alloc = cap; last.owed_cells(alloc)? }, cap).iter() {
             let id = last.cell_id(*cell).ok_or(EngineError::LastUnnamed { what: "an owed cell", by: None })?;
             if Gen(at.0) > base_serial {
@@ -1050,18 +1050,18 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
             refusal: None,
             serial,
             plant,
-            rows: BTreeMap::new_in(alloc),
+            rows: BTreeMap::new(),
             cells: CellTable::new_in(alloc),
             readers: ReaderEdits::new_in(alloc),
-            reader_blooms: BTreeMap::new_in(alloc),
-            by_file: BTreeMap::new_in(alloc),
-            findings: BTreeMap::new_in(alloc),
+            reader_blooms: BTreeMap::new(),
+            by_file: BTreeMap::new(),
+            findings: BTreeMap::new(),
             owed_tasks,
             owed_cells,
         };
         Ok(Overlay {
             last, work, plant, refused: AtomicBool::new(false), stale: CellTable::new_in(alloc),
-            replaced_again: BTreeSet::new_in(alloc), saw_calls: 0, compared: 0,
+            replaced_again: BTreeSet::new(), saw_calls: 0, compared: 0,
         })
     }
 
@@ -1948,7 +1948,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         if tasks.is_empty() {
             return Err(EngineError::FiledUnplanned { file });
         }
-        let mut members = Vec::try_with_capacity_in(tasks.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+        let mut members = Vec::try_with_capacity(tasks.len()).map_err(blaze_own::AllocFailure::from)?;
         for one in tasks.iter() {
             members.push(self.name_of(*one, file)?);
         }
@@ -2052,7 +2052,7 @@ use super::{
             source: ContentId([3; 32]),
             out: ContentId([5; 32]),
             serial: Gen(1),
-            defines: Vec::new_in(alloc),
+            defines: Vec::new(),
             reads,
             by_cell: by,
             findings: 0,
@@ -2067,7 +2067,7 @@ use super::{
         let name = mk_name(Kind::BodyCheck, 1);
         let id = mk_cell(mk_name(Kind::Signature, 2), 0);
         let digest = ContentId([42; 32]);
-        let mut reads = Vec::new_in(alloc);
+        let mut reads = Vec::new();
         reads.push((id, digest));
         let mut row = mk_row(name, Stage::Bodies, mk_name(Kind::FileItems, 3), reads, alloc);
         assert_eq!(row.try_read_of(&id), Ok((Some(digest), 1)));
@@ -2087,10 +2087,10 @@ use super::{
     fn build_cold_work<'a>(seed: u64, use_paired: bool, alloc: SharedAlloc<'a>) -> Result<Work<'a>, EngineError> {
         let file_kept = mk_name(Kind::FileItems, 1);
         let file_dropped = mk_name(Kind::FileItems, 2);
-        let mut rows: SMap<'a, Name, Option<Row<'a>>> = BTreeMap::new_in(alloc);
+        let mut rows: SMap<'a, Name, Option<Row<'a>>> = BTreeMap::new();
         let mut cells: CellTable<'a, Option<(ContentId, Gen)>> = CellTable::new_in(alloc);
-        let mut by_file: SMap<'a, Name, Option<SVec<'a, Name>>> = BTreeMap::new_in(alloc);
-        let mut findings: SMap<'a, Name, bool> = BTreeMap::new_in(alloc);
+        let mut by_file: SMap<'a, Name, Option<SVec<'a, Name>>> = BTreeMap::new();
+        let mut findings: SMap<'a, Name, bool> = BTreeMap::new();
 
         let mut paired = Paired::new_in(alloc, Plant::None);
         let mut mapped = Mapped::new_in(alloc, Plant::None);
@@ -2112,7 +2112,7 @@ use super::{
             match d % 4 {
                 0 | 1 if (h & 1) == 0 => {
                     let stage = if (h & 2) == 0 { Stage::Heads } else { Stage::Bodies };
-                    rows.insert(definer, Some(mk_row(definer, stage, file_kept, Vec::new_in(alloc), alloc)));
+                    rows.insert(definer, Some(mk_row(definer, stage, file_kept, Vec::new(), alloc)));
                 }
                 2 => {
                     // Explicit None row tombstone.
@@ -2144,11 +2144,11 @@ use super::{
 
         // 12 reader rows reading multiple selectors across all definers so >8 ordinary missing
         // memberships and multiple signature missing memberships are present.
-        let mut file_members: SVec<'a, Name> = Vec::new_in(alloc);
+        let mut file_members: SVec<'a, Name> = Vec::new();
         for r in 0..12u32 {
             let reader = mk_name(Kind::BodyCheck, 500 + r);
             file_members.push(reader);
-            let mut reads: SVec<'a, (CellId, ContentId)> = Vec::new_in(alloc);
+            let mut reads: SVec<'a, (CellId, ContentId)> = Vec::new();
             for (di, &definer) in definers.iter().enumerate() {
                 if ((seed.wrapping_add(u64::from(r) * 7 + sat_u64(di))) & 1) == 0 || di < 4 {
                     for sel in 0..4u8 {
@@ -2181,11 +2181,11 @@ use super::{
             rows,
             cells,
             readers,
-            reader_blooms: BTreeMap::new_in(alloc),
+            reader_blooms: BTreeMap::new(),
             by_file,
             findings,
-            owed_tasks: BTreeMap::new_in(alloc),
-            owed_cells: BTreeMap::new_in(alloc),
+            owed_tasks: BTreeMap::new(),
+            owed_cells: BTreeMap::new(),
         })
     }
 
@@ -2410,7 +2410,7 @@ use super::{
         let mut answer = Answer::new_in(alloc);
         let name = mk_name(Kind::Given, 1);
         let file = mk_name(Kind::FileItems, 1);
-        answer.rows.insert(name, mk_row(name, Stage::Heads, file, Vec::new_in(alloc), alloc));
+        answer.rows.insert(name, mk_row(name, Stage::Heads, file, Vec::new(), alloc));
         let base = Key(name.subject);
         answer.restore_read_audit(base, ReadAuditRecord {
             base, heads: 0, signatures: 0, missing: core::iter::empty::<(Name, CellId)>(),
@@ -2430,7 +2430,7 @@ use super::{
         let mut answer = Answer::new_in(alloc);
         let existing = mk_name(Kind::Given, 1);
         let file = mk_name(Kind::FileItems, 1);
-        answer.rows.insert(existing, mk_row(existing, Stage::Heads, file, Vec::new_in(alloc), alloc));
+        answer.rows.insert(existing, mk_row(existing, Stage::Heads, file, Vec::new(), alloc));
         // Simulate an uncertified decoded answer (`read_audit` is `None`, `rows` non-empty).
         assert!(matches!(answer.read_audit(), Err(EngineError::MissingReadAudit { serial: Gen(0) })));
 

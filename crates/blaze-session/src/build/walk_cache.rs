@@ -159,7 +159,7 @@ pub(super) fn export_lto_machine(isa: blaze_emit::Isa) -> ExportLtoMachine {
 /// performs zero synchronous CAS writes during parallel codegen (Rule 16).
 pub(super) fn flush_worker_typed_batches<D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-    batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>>,
+    batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
     dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
     dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
     _frame: &Frame,
@@ -227,7 +227,7 @@ pub(super) fn flush_worker_typed_batches<D: blaze_core::Driver>(
 /// toolchain GC roots without blocking the walk coordinator during parallel codegen (Rule 16).
 pub(super) fn flush_dep_body_ir_puts<D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-    puts: &mut Vec<DepBodyIrRecord, SharedAlloc<'static>>,
+    puts: &mut Vec<DepBodyIrRecord>,
     dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
     dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
     _frame: &Frame,
@@ -374,15 +374,15 @@ pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
 /// How one walked row's entry bytes are held until assembly.
 pub(super) enum RowOutcome {
     Keyed(CodeKey),
-    Unkeyed(Vec<u8, SharedAlloc<'static>>),
+    Unkeyed(Vec<u8>),
     /// Unkeyed lightweight `BLZLRS01` LIR-only walk stub produced during `EmitMode::LirOnly` walks
     /// (zero throwaway `TierName::Reference` machine code emitted), together with its walk-captured
     /// `BLZLIR03` payload so export LTO never falls back to re-lowering (Rule 3). Stored in
     /// `SharedAlloc` so it is freed immediately when replaced by `LtoCached` or `Lto` before
     /// linking (never exhausts `export_frame`).
     LirStub {
-        stub: Vec<u8, SharedAlloc<'static>>,
-        lir: Option<Vec<u8, SharedAlloc<'static>>>,
+        stub: Vec<u8>,
+        lir: Option<Vec<u8>>,
     },
     /// Cached or newly persisted `BLZLRS01` LIR-only walk stub stored in `HomeCodeStore` through
     /// its domain-separated [`lir_stub_ptr_key`] pointer and borrowed zero-copy via
@@ -393,8 +393,8 @@ pub(super) enum RowOutcome {
     /// host-specific code never enters portable `HomeCodeStore` (Rule 25) and is freed cleanly
     /// after linking.
     Lto {
-        record: Vec<u8, SharedAlloc<'static>>,
-        vtable_data: Vec<(CodeSymbol, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
+        record: Vec<u8>,
+        vtable_data: Vec<(CodeSymbol, Vec<u8>), SharedAlloc<'static>>,
     },
     /// Whole-program cross-function LTO-optimized `BLZOLT01` record persisted in `Namespace::LOCAL`
     /// and read zero-copy from `lent` at assemble time (Rule 51).
@@ -403,7 +403,7 @@ pub(super) enum RowOutcome {
     /// deterministic trap stub (`write(2, msg, len); _exit(125); brk #0`) that reports the exact
     /// refusal if ever called at runtime (same contract as `blaze-ladder/src/run.rs` `Stubs`).
     /// Stored in `SharedAlloc` so stub bytes never accumulate in `export_frame`.
-    UnbuiltStub(Vec<u8, SharedAlloc<'static>>),
+    UnbuiltStub(Vec<u8>),
     /// Non-root, non-address-taken helper completely inlined into every caller during ThinLTO and
     /// dead-stripped before machine-code emission; skipped cleanly at assemble time.
     DeadStripped,
@@ -1232,7 +1232,7 @@ impl<'m, 'n, 's, 'e, 'i, 'id, 'v> LazyVerifyMaker<'m, 'n, 's, 'e, 'i, 'id, 'v> {
         }
     }
 
-    pub(super) fn take_captured_lir(&mut self) -> Option<Vec<u8, SharedAlloc<'static>>> {
+    pub(super) fn take_captured_lir(&mut self) -> Option<Vec<u8>> {
         self.maker.take_captured_lir()
     }
 
@@ -1455,7 +1455,7 @@ impl blaze_ladder::body_ids::Make for DeferredVerifyMaker<'_> {
             }
             return Ok(Some(blaze_ladder::code_records::reads::Verdict::Holds));
         }
-        let mut entry_bytes = Vec::with_capacity_in(entry.len(), self.alloc);
+        let mut entry_bytes = Vec::with_capacity(entry.len());
         entry_bytes.extend_from_slice(entry);
         self.deferred = Some(VerifyCandidate { key, under, entry_bytes });
         Ok(Some(blaze_ladder::code_records::reads::Verdict::Needs {
@@ -1549,7 +1549,7 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
     made_buf: &mut body_ids::EntryBuffer<'_>,
     shared_alloc: SharedAlloc<'static>,
 ) -> Result<
-    (Stepped, bool, Option<[u8; 32]>, Option<Vec<u8, SharedAlloc<'static>>>, bool),
+    (Stepped, bool, Option<[u8; 32]>, Option<Vec<u8>>, bool),
     blaze_ladder::body_ids::WalkError<RunError>,
 > {
     made_buf.clear();
@@ -1623,7 +1623,7 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
                     made_buf.extend_from_slice(&handoff.entry);
                 }
                 captured_lir = handoff.lir.map(|lir| {
-                    let mut bytes = Vec::with_capacity_in(lir.len(), shared_alloc);
+                    let mut bytes = Vec::with_capacity(lir.len());
                     bytes.extend_from_slice(&lir);
                     bytes
                 });

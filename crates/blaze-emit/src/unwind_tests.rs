@@ -74,7 +74,7 @@ fn an_invoke_gets_a_cleanup_row_and_a_call_in_the_cleanup_none() {
     let (mut record, _) = must_ok_msg(emit_record(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &ByPlace, &crate::RoutinePlaces::NONE, ISA, alloc), "emits");
     must_ok_msg(declare(&mut record, &BasicDeclares), "declares");
     let sealed = must_ok_msg(seal(record), "seals");
-    let mut bytes = Vec::new_in(alloc);
+    let mut bytes = Vec::new();
     encode(&sealed, &mut bytes);
     let view = must_ok(read(&bytes));
     let resume = blaze_code::record::Symbol::of_name("_Unwind_Resume");

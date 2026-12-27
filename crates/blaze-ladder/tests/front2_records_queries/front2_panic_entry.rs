@@ -150,7 +150,7 @@ fn a_call_of_panic_impl_reaches_and_binds_the_handler() {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn the walk reaches; left out: {left:?}");
@@ -166,7 +166,7 @@ fn a_call_of_panic_impl_reaches_and_binds_the_handler() {
     assert!(foreign.is_empty(), "no row is a foreign fn, none the symbol `panic_impl`: {foreign:?}");
     let with_body = rows.iter().filter(|(_, body, ..)| *body).count();
     assert_eq!(with_body, 3, "`main`, `panic_fmt` and `on_panic` have bodies: {rows:?}");
-    let mut refused = Vec::new_in(Global);
+    let mut refused = Vec::new();
     let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let refusals: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(refusals.is_empty(), "every body builds, `panic_fmt`'s call bound to `on_panic`: {refusals:?}");

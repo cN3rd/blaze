@@ -85,7 +85,7 @@ mod drawn {
 
     /// The invariant, read after every step.
     fn holds(table: &Table<Handle>, bound: usize, ledger: &Ledger, made: &[Made], readers: &[Reader], forgotten: &[u64; NAMES.len()]) -> Result<(), Broke> {
-        let mut kept = std::vec::Vec::new_in(Global);
+        let mut kept = std::vec::Vec::new();
         let found = table.each_kept(|key, file| kept.push((key.clone(), file.id))); // clone: a refcount
         if kept.len() > bound {
             return Err(Broke::Oracle(format!("the table is past its bound: {} kept, bound {bound}", kept.len())));
@@ -126,7 +126,7 @@ mod drawn {
     fn run(tape: &Tape, plant: TablePlant) -> Result<(), Broke> {
         let bound = tape.int_in(1..=3usize, "bound");
         let table: Table<Handle> = Table::new(bound);
-        let mut open = std::vec::Vec::new_in(Global);
+        let mut open = std::vec::Vec::new();
         open.resize_with(STEPS, || AtomicBool::new(false));
         let ledger = Arc::new(Ledger { open });
         let mut made: std::vec::Vec<Made> = std::vec::Vec::new();

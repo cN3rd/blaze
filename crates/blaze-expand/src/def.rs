@@ -167,9 +167,9 @@ impl<'a> MacroDefinition<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> MacroDefinition<'b> {
         MacroDefinition {
             kind: self.kind,
-            body: self.body.clone_in(alloc),
-            params: self.params.as_ref().map(|p| p.clone_in(alloc)),
-            names: self.names.clone_in(alloc),
+            body: self.body.clone(),
+            params: self.params.as_ref().map(|p| p.clone()),
+            names: self.names.clone(),
             proc_name: self.proc_name,
             at: self.at,
             dollar_crate: self.dollar_crate,

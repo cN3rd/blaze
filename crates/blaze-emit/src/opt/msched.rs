@@ -3145,8 +3145,8 @@ mod tests {
             use crate::test_support::must_ok_msg;
 
             let enc_out = must_ok_msg(mencode(&func, alloc), "mencode must succeed after scheduling");
-            let mut bytes: alloc::vec::Vec<u8, Alloc<'static>> =
-                alloc::vec::Vec::with_capacity_in(enc_out.words.len() * 4, alloc);
+            let mut bytes: alloc::vec::Vec<u8> =
+                alloc::vec::Vec::with_capacity(enc_out.words.len() * 4);
             for &w in enc_out.words.iter() {
                 for b in w.to_le_bytes() {
                     bytes.push(b);

@@ -3,7 +3,17 @@
 use std::sync::{Arc, Mutex};
 use core::ops::{Range, RangeInclusive};
 use rand_xoshiro::SplitMix64;
-use blaze_int::splitmix::SplitMixExt;
+use rand_xoshiro::rand_core::{Rng, SeedableRng};
+
+fn sample_below(rng: &mut SplitMix64, n: u64) -> u64 {
+    let mut draw = rng.next_u64();
+    if n == 0 { return 0; }
+    if draw < n {
+        let threshold = n.wrapping_neg() % n;
+        while draw < threshold { draw = rng.next_u64(); }
+    }
+    draw % n
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice { pub value: u64, pub most: u64, pub label: &'static str }
@@ -51,7 +61,7 @@ impl Tape {
         Self::make(prefix, tail, most_choices, true)
     }
     pub fn seeded(seed: u64) -> Self {
-        Self::make(&[], Tail::Seeded(SplitMix64::new(seed)), u32::MAX, false)
+        Self::make(&[], Tail::Seeded(SplitMix64::seed_from_u64(seed)), u32::MAX, false)
     }
     pub fn calm() -> Self { Self::new(&[], Tail::Calm, Self::MOST_CHOICES) }
     pub fn replay(values: &[u64]) -> Self { Self::new(values, Tail::Calm, Self::MOST_CHOICES) }
@@ -107,7 +117,7 @@ impl Tape {
         self.draw(label, u32::MAX.into(), |raw| raw >> 32) as u32
     }
     pub fn below(&self, n: u64, label: &'static str) -> u64 {
-        self.draw_with(label, n.saturating_sub(1), |rng| rng.below(n))
+        self.draw_with(label, n.saturating_sub(1), |rng| sample_below(rng, n))
     }
     pub fn index(&self, len: usize, label: &'static str) -> usize {
         self.below(len as u64, label) as usize
@@ -116,7 +126,7 @@ impl Tape {
         range.start + self.below(range.end.saturating_sub(range.start), label)
     }
     pub fn one_in(&self, n: u64, label: &'static str) -> bool {
-        n != 0 && self.draw_with(label, 1, |rng| u64::from(rng.one_in(n))) != 0
+        n != 0 && self.draw_with(label, 1, |rng| u64::from(sample_below(rng, n) == 0)) != 0
     }
     pub fn chance(&self, p: f64, label: &'static str) -> bool {
         if p.is_nan() || p <= 0.0 { return false; }
@@ -279,3 +289,17 @@ macro_rules! ints {
     )+};
 }
 ints!(u8 => i8, u16 => i16, u32 => i32, u64 => i64, u128 => i128, usize => isize);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeded_draws_keep_the_saved_stream() {
+        let tape = Tape::seeded(0);
+        assert_eq!(tape.below(17, "first"), 12);
+        assert_eq!(tape.below(2, "second"), 0);
+        assert_eq!(tape.below(0, "empty"), 0);
+        assert!(!tape.one_in(17, "fourth"));
+    }
+}

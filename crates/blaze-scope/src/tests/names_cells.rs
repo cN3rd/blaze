@@ -1222,7 +1222,7 @@ fn copied_and_borrowed_sections_publish_identical_crate_tables() -> Result<(), C
     });
     let borrowed = result?;
     assert_eq!(calls, 0);
-    let mut payload = std::vec::Vec::new_in(bump.alloc());
+    let mut payload = std::vec::Vec::new();
     let mut append = crate::names_cells::VerifiedAppend::new(&mut payload);
     assert_eq!(append.push_aligned(1, &[7])?, (0, 1));
     let (start, len, names_slot) = append.push_verified(16, VerifiedOwned::compute(Section::Names, std::vec::Vec::from_slice_in(&names, bump.alloc())))?;

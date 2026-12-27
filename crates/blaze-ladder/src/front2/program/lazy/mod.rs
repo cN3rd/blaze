@@ -306,7 +306,7 @@ pub struct LazyCounts {
 
 /// Shared handle to a command-scoped [`shared::SharedLazyFront`], cloned once per worker epoch
 /// and dropped deterministically when [`LazyProgram`] drops.
-pub type SharedLazyFrontHandle = std::sync::Arc<shared::SharedLazyFront, blaze_own::SharedAlloc<'static>>;
+pub type SharedLazyFrontHandle = std::sync::Arc<shared::SharedLazyFront>;
 
 type SharedFrontSlot = RefCell<Option<SharedLazyFrontHandle>>;
 
@@ -502,7 +502,7 @@ const DIRECT_SEED_RESET_TYS: usize = 32_768;
 /// [`crate::front2::tables::head::transfer_cell_in_process`] (zero `BZFZ` framing, zero
 /// `make_record_lives`, zero BLAKE3 digests).
 struct DirectSeedState<'n> {
-    store: std::boxed::Box<Store<'n>, Alloc<'static>>,
+    store: std::boxed::Box<Store<'n>>,
     keys: crate::front2::keys::Keys,
     enc_scratch: crate::front2::head_record::EncodeScratch<'static>,
     buf: blaze_surface::RecordBytes<'static>,
@@ -1080,15 +1080,15 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             rows: Rows::new_in(alloc),
             live: CapVec::new(),
             const_values: CapVec::new(),
-            statics: crate::front2::statics::Statics { values: Vec::new_in(Global), kinds: Vec::new_in(Global), foreign: Vec::new_in(Global) },
+            statics: crate::front2::statics::Statics { values: Vec::new(), kinds: Vec::new(), foreign: Vec::new() },
             objects: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            recipes: Vec::new_in(Global),
+            recipes: Vec::new(),
             start: None,
             langs,
             entry_key: entry,
             projection_why: RefCell::new(None),
-            asked: RefCell::new(Vec::new_in(Global)),
-            asked_gaps: RefCell::new(Vec::new_in(Global)),
+            asked: RefCell::new(Vec::new()),
+            asked_gaps: RefCell::new(Vec::new()),
             definers: crate::front2::tait::Definers::new_in(alloc),
             internal_bindings: RefCell::new(front_end::InternalBindings::new_in(alloc)),
             export_roots,

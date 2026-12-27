@@ -12,13 +12,10 @@
 
 use core::fmt;
 
-use blaze_int::Int;
 use alloc::vec::Vec;
-use blaze_own::planted::Planted;
 
-use crate::bdd::{Cond, PlantedBdd, Var};
+use crate::bdd::{Bdd, Cond, Var};
 use crate::error::CondError;
-use crate::plant::CondPlant;
 use crate::space::{Space, VarKind};
 
 const NONE: u32 = u32::MAX;
@@ -49,12 +46,7 @@ impl Default for Cover {
 
 impl Cover {
     pub const fn new() -> Cover {
-        Cover {
-            cubes: Vec::new(),
-            lits: Vec::new(),
-            frames: Vec::new(),
-            results: Vec::new(),
-        }
+        Cover { cubes: Vec::new(), lits: Vec::new(), frames: Vec::new(), results: Vec::new() }
     }
 
     /// How many cubes.
@@ -75,7 +67,7 @@ impl Cover {
             }
             let &(lit, after) = self.lits.get(next as usize)?;
             next = after;
-            Some((Var::new((lit >> 1).narrow_or_stop::<u16>()), lit & 1 == 1))
+            Some((Var::new((lit >> 1) as u16), lit & 1 == 1))
         })
     }
 
@@ -83,10 +75,19 @@ impl Cover {
         self.results.pop().ok_or(CondError::MalformedExpr { at: self.frames.len() })
     }
 
-    fn prefix(&mut self, cubes: core::ops::Range<u32>, x: u16, positive: bool) -> Result<(), CondError> {
+    fn prefix(
+        &mut self,
+        cubes: core::ops::Range<u32>,
+        x: u16,
+        positive: bool,
+    ) -> Result<(), CondError> {
         for c in cubes {
-            let head = self.cubes.get_mut(c as usize).ok_or(CondError::MalformedExpr { at: (c as usize) })?;
-            let at = self.lits.len().narrow_or_stop::<u32>();
+            let head = self
+                .cubes
+                .get_mut(c as usize)
+                .ok_or(CondError::MalformedExpr { at: (c as usize) })?;
+            let at = u32::try_from(self.lits.len())
+                .map_err(|_| CondError::CoverCap { most: u32::MAX })?;
             self.lits.push((u32::from(x) << 1 | u32::from(positive), *head));
             *head = at;
         }
@@ -99,7 +100,7 @@ impl Cover {
     /// On failure no partially prefixed cubes are observable.
     pub fn compute(
         &mut self,
-        bdd: &mut PlantedBdd<impl Planted<CondPlant>>,
+        bdd: &mut Bdd,
         lower: Cond,
         upper: Cond,
         most: u32,
@@ -117,7 +118,7 @@ impl Cover {
 
     fn compute_into(
         &mut self,
-        bdd: &mut PlantedBdd<impl Planted<CondPlant>>,
+        bdd: &mut Bdd,
         lower: Cond,
         upper: Cond,
         most: u32,
@@ -146,7 +147,7 @@ impl Cover {
                         let x = bdd.level_of(l).min(bdd.level_of(u));
                         let (l0, l1) = bdd.cofactors(l, x)?;
                         let (u0, u1) = bdd.cofactors(u, x)?;
-                        let start = self.cubes.len().narrow_or_stop::<u32>();
+                        let start = self.cubes.len() as u32;
                         let a = bdd.and(l0, u1.not())?;
                         self.frames.push(Frame::After0 { x, l0, l1, u0, u1, start });
                         self.frames.push(Frame::Call { l: a, u: u0 });
@@ -154,14 +155,14 @@ impl Cover {
                 }
                 Frame::After0 { x, l0, l1, u0, u1, start } => {
                     let r0 = self.pop()?;
-                    let mid = self.cubes.len().narrow_or_stop::<u32>();
+                    let mid = self.cubes.len() as u32;
                     let b = bdd.and(l1, u0.not())?;
                     self.frames.push(Frame::After1 { x, l0, l1, u0, u1, start, mid, r0 });
                     self.frames.push(Frame::Call { l: b, u: u1 });
                 }
                 Frame::After1 { x, l0, l1, u0, u1, start, mid, r0 } => {
                     let r1 = self.pop()?;
-                    let end1 = self.cubes.len().narrow_or_stop::<u32>();
+                    let end1 = self.cubes.len() as u32;
                     let a = bdd.and(l0, r0.not())?;
                     let b = bdd.and(l1, r1.not())?;
                     let ls = bdd.or(a, b)?;
@@ -185,7 +186,7 @@ impl Cover {
 
     /// The cover in Rust's cfg syntax: `false`, `true`, a literal, `all(..)`, `any(..)`. A
     /// feature of `home` is `feature = "x"`, another package's `feature = "dep/x"`.
-    pub fn write_cfg(&self, space: &Space<'_>, home: &str, out: &mut impl fmt::Write) -> fmt::Result {
+    pub fn write_cfg(&self, space: &Space, home: &str, out: &mut impl fmt::Write) -> fmt::Result {
         match self.cubes.len() {
             0 => return out.write_str("false"),
             1 => return self.write_cube(0, space, home, out),
@@ -201,7 +202,13 @@ impl Cover {
         out.write_str(")")
     }
 
-    fn write_cube(&self, at: usize, space: &Space<'_>, home: &str, out: &mut impl fmt::Write) -> fmt::Result {
+    fn write_cube(
+        &self,
+        at: usize,
+        space: &Space,
+        home: &str,
+        out: &mut impl fmt::Write,
+    ) -> fmt::Result {
         let n = self.cube(at).count();
         match n {
             0 => return out.write_str("true"),
@@ -228,7 +235,7 @@ impl Cover {
 }
 
 /// A variable as a cfg atom.
-pub fn write_atom(space: &Space<'_>, var: Var, home: &str, out: &mut impl fmt::Write) -> fmt::Result {
+pub fn write_atom(space: &Space, var: Var, home: &str, out: &mut impl fmt::Write) -> fmt::Result {
     if usize::from(var.index()) >= space.len() {
         return Err(fmt::Error);
     }
@@ -241,7 +248,8 @@ pub fn write_atom(space: &Space<'_>, var: Var, home: &str, out: &mut impl fmt::W
     let atom = name.strip_prefix("cfg:").ok_or(fmt::Error)?;
     match atom.split_once('=') {
         Some((key, value)) => {
-            let inner = value.strip_prefix('"').and_then(|s| s.strip_suffix('"')).ok_or(fmt::Error)?;
+            let inner =
+                value.strip_prefix('"').and_then(|s| s.strip_suffix('"')).ok_or(fmt::Error)?;
             write_pair(key, inner, out)
         }
         None => out.write_str(atom),

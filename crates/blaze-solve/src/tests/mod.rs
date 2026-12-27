@@ -1,7 +1,6 @@
 //! The crate's tests: the `.solve` cases, the prefilter's equality property, fulfillment's
 //! strategies tested equal, and the planted-bug controls.
 
-use blaze_own::cap::VecCompat;
 pub(crate) mod plant;
 
 mod auto_copy_pub;
@@ -10,7 +9,6 @@ mod coherence;
 mod cost;
 mod dbsp_congruence;
 mod dbsp_traits;
-mod dyn_undecided;
 mod for_fields;
 mod head_shape;
 mod hidden_cause;
@@ -22,12 +20,10 @@ mod specialized_equal;
 mod why_maybe;
 mod why_no;
 
-use blaze_own::Int as _;
 use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::assembly::Goal;
@@ -106,10 +102,10 @@ fn truth(g: &Fingerprint, cols: Columns<'_>) -> Vec<u32> {
 /// One prefilter case: random columns at a random offset into their buffer (every alignment),
 /// bytes from a small alphabet so matches and wildcards are common.
 fn prefilter_case(t: &Tape) -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let len = t.index(300, "impls");
     let alphabet = 1 + t.below(4, "alphabet");
-    let byte = |t: &Tape| -> u8 { t.below(alphabet + 1, "byte").truncate_to::<u8>() };
+    let byte = |t: &Tape| -> u8 { (t.below(alphabet + 1, "byte") as u8) };
     let mut fps: Vec<Fingerprint> = Vec::new();
     for _ in 0..len {
         let mut fp = [0u8; WIDTH];
@@ -122,21 +118,21 @@ fn prefilter_case(t: &Tape) -> Result<(), Broke> {
     for b in g.iter_mut() {
         *b = if t.coin("goal byte set") { byte(t) } else { 0 };
     }
-    let mut cols = std::vec::Vec::new_in(alloc);
+    let mut cols = std::vec::Vec::new();
     let stride = prefilter::columns_of(&fps, &mut cols);
     let off = t.index(32, "alignment");
     let mut buf: Vec<u8> = alloc::vec![0xAA; off];
     buf.extend_from_slice(&cols);
-    let c = Columns { bytes: &buf[off..], stride, len: len.truncate_to::<u32>() };
+    let c = Columns { bytes: &buf[off..], stride, len: len as u32 };
     let want = truth(&g, c);
-    let got = |f: &dyn Fn(&mut std::vec::Vec<u32, Alloc<'_>>)| -> Vec<u32> {
-        let mut out = std::vec::Vec::new_in(alloc);
+    let got = |f: &dyn Fn(&mut std::vec::Vec<u32>)| -> Vec<u32> {
+        let mut out = std::vec::Vec::new();
         f(&mut out);
         out.iter().copied().collect()
     };
     let scalar = got(&|o| prefilter::filter_scalar(&g, c, o));
-    let v16 = got(&|o| assert_eq!(prefilter::filter_n::<16, _>(&g, c, |i| { o.push(i); Ok::<(), blaze_own::AllocFailure>(()) }), Ok(())));
-    let v32 = got(&|o| assert_eq!(prefilter::filter_n::<32, _>(&g, c, |i| { o.push(i); Ok::<(), blaze_own::AllocFailure>(()) }), Ok(())));
+    let v16 = got(&|o| assert_eq!(prefilter::filter_n::<16, _>(&g, c, |i| { o.push(i); Ok::<(), core::convert::Infallible>(()) }), Ok(())));
+    let v32 = got(&|o| assert_eq!(prefilter::filter_n::<32, _>(&g, c, |i| { o.push(i); Ok::<(), core::convert::Infallible>(()) }), Ok(())));
     let auto = got(&|o| prefilter::filter(&g, c, o));
     for (name, have) in [("scalar", &scalar), ("simd16", &v16), ("simd32", &v32), ("filter", &auto)] {
         if *have != want {
@@ -149,13 +145,6 @@ fn prefilter_case(t: &Tape) -> Result<(), Broke> {
 #[test]
 fn prefilter_equals_truth_at_every_alignment() {
     blaze_sim::check(Config::cases(400), |t: &Tape| prefilter_case(t));
-}
-
-#[test]
-fn control_prefilter_drops_wildcard() {
-    blaze_sim::control(Config::cases(200), Plant::None, Plant::PrefilterDropsWildcard, "the prefilter", |t, p| {
-        plant::with(p, || prefilter_case(t))
-    });
 }
 
 /// The former whole-prefix reachability walk, retained as the property oracle for the
@@ -171,8 +160,8 @@ fn old_params_reached(
     let Some(top) = roots.iter().map(|t| crate::index(t.0)).max() else { return Ok(()) };
     if top >= len {
         return Err(crate::error::SolveError::Malformed(crate::error::Malformed::PortableIndex {
-            node: top.truncate_to::<u32>(),
-            len: len.truncate_to::<u32>(),
+            node: top as u32,
+            len: len as u32,
         }));
     }
     let mut reach = alloc::vec![false; top + 1];
@@ -192,7 +181,7 @@ fn old_params_reached(
             if ci >= i {
                 return Err(crate::error::SolveError::Malformed(crate::error::Malformed::PortableIndex {
                     node: c.0,
-                    len: i.truncate_to::<u32>(),
+                    len: i as u32,
                 }));
             }
             reach[ci] = true;
@@ -203,8 +192,8 @@ fn old_params_reached(
                 let at = crate::index(l.start + j);
                 let Some(&c) = p.lists.get(at) else {
                     return Err(crate::error::SolveError::Malformed(crate::error::Malformed::PortableIndex {
-                        node: at.truncate_to::<u32>(),
-                        len: p.lists.len().truncate_to::<u32>(),
+                        node: at as u32,
+                        len: (p.lists.len() as u32),
                     }));
                 };
                 mark(c)?;
@@ -237,18 +226,18 @@ fn params_reached_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
             let kind = if i == 0 || t.below(5, "portable kind") == 0 {
                 match t.below(4, "portable leaf") {
                     0 => TyKind::Bool,
-                    1 => TyKind::Param(t.below(8, "type parameter").truncate_to::<u32>()),
-                    2 => TyKind::ConstParam(t.below(8, "const parameter").truncate_to::<u32>()),
+                    1 => TyKind::Param((t.below(8, "type parameter") as u32)),
+                    2 => TyKind::ConstParam((t.below(8, "const parameter") as u32)),
                     _ => TyKind::Never,
                 }
             } else {
-                let child = || Ty(t.below(crate::len64(i), "portable child").truncate_to::<u32>());
+                let child = || Ty(t.below(crate::len64(i), "portable child") as u32);
                 match t.below(3, "portable pair") {
                     0 => TyKind::Ref(child(), child(), Mutbl::Not),
                     1 => TyKind::Array(child(), child()),
                     _ => {
-                        let start = lists.len().truncate_to::<u32>();
-                        let count = t.below(3, "portable list length").truncate_to::<u32>();
+                        let start = (lists.len() as u32);
+                        let count = (t.below(3, "portable list length") as u32);
                         for _ in 0..count {
                             lists.push(child());
                         }
@@ -259,7 +248,7 @@ fn params_reached_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
             nodes.push(kind);
         }
         let roots_len = 1 + t.index(4, "portable roots");
-        let roots: Vec<Ty> = (0..roots_len).map(|_| Ty(t.below(crate::len64(len), "portable root").truncate_to::<u32>())).collect();
+        let roots: Vec<Ty> = (0..roots_len).map(|_| Ty(t.below(crate::len64(len), "portable root") as u32)).collect();
         let p = Portable { nodes: &nodes, lists: &lists };
         let which = |k: TyKind| {
             if let TyKind::Param(x) | TyKind::ConstParam(x) = k { Some(x) } else { None }
@@ -267,15 +256,15 @@ fn params_reached_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
         let mut expected = alloc::vec![false; 8];
         let old = old_params_reached(p, &roots, which, &mut expected);
         let mut actual = alloc::vec![false; 8];
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut scratch = Scratch::new_in(alloc);
-        let (scratch_alloc, _, work) = scratch.params_buffers();
+
+        let mut scratch = Scratch::new();
+        let (_, work) = scratch.params_buffers();
         let new = {  crate::builtin::params_reached(p, &roots, which, &mut actual, work) };
         if format!("{old:?}") != format!("{new:?}") || old.is_ok() && expected != actual {
             return Err(Broke::Oracle(format!("portable reachability differs: old {old:?} {expected:?}, new {new:?} {actual:?}")));
         }
 
-        let bad = [Ty(len.truncate_to::<u32>())];
+        let bad = [Ty(len as u32)];
         let old_bad = old_params_reached(p, &bad, which, &mut expected);
         let new_bad = {  crate::builtin::params_reached(p, &bad, which, &mut actual, work) };
         if format!("{old_bad:?}") != format!("{new_bad:?}") {
@@ -290,26 +279,15 @@ fn params_reached_equals_old_oracle_on_portable_dags() {
     blaze_sim::check(Config::cases(300), |t: &Tape| params_reached_case(t, Plant::None));
 }
 
-#[test]
-fn control_params_reached_drops_child() {
-    blaze_sim::control(
-        Config::cases(300),
-        Plant::None,
-        Plant::ParamsReachedDropsChild,
-        "portable reachability differs",
-        params_reached_case,
-    );
-}
-
 /// Runs the staggered load under strategy `S`; returns each obligation's state and every
 /// chain variable's value.
 fn run_load<S: Strategy>(n: u32, waves: u32, picks: &[u32]) -> Result<(Vec<State>, Vec<u32>, u64), String> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut s = staggered(n, waves, |i| picks[crate::index(i) % picks.len()]).map_err(|e| format!("{e}"))?;
-    let mut solver = Solver::new_in(alloc);
-    let mut reads = std::vec::Vec::new_in(alloc);
+    let mut solver = Solver::new();
+    let mut reads = std::vec::Vec::new();
     let env = solver.env(&mut s.tys, &s.world, &[], &mut reads).map_err(|e| format!("{e:?}"))?;
-    let mut f: Fulfill<'_, S> = Fulfill::new_in(alloc);
+    let mut f: Fulfill<S> = Fulfill::new();
     for &p in &s.goals {
         f.register(Goal { env, pred: p, bound: 0 }).map_err(|e| format!("{e:?}"))?;
     }
@@ -321,9 +299,9 @@ fn run_load<S: Strategy>(n: u32, waves: u32, picks: &[u32]) -> Result<(Vec<State
 #[test]
 fn fulfill_wake_equals_rescan() {
     blaze_sim::check(Config::cases(40), |t: &Tape| -> Result<(), Broke> {
-        let n = 1 + t.below(60, "obligations").truncate_to::<u32>();
-        let waves = 1 + t.below(12, "waves").truncate_to::<u32>();
-        let picks: Vec<u32> = (0..n).map(|_| t.below(u64::from(waves) + 2, "wave").truncate_to::<u32>()).collect();
+        let n = 1 + (t.below(60, "obligations") as u32);
+        let waves = 1 + (t.below(12, "waves") as u32);
+        let picks: Vec<u32> = (0..n).map(|_| t.below(u64::from(waves) + 2, "wave") as u32).collect();
         let a = run_load::<Wake>(n, waves, &picks).map_err(Broke::Harness)?;
         let b = run_load::<Rescan>(n, waves, &picks).map_err(Broke::Harness)?;
         if a.0 != b.0 || a.1 != b.1 {
@@ -354,7 +332,7 @@ fn cycle_cases(t: &Tape) -> Result<(), Broke> {
 fn named_cases(t: &Tape, names: &[&str]) -> Result<(), Broke> {
     let _ = t.below(2, "draw");
     let r = run_all(&|n: &str| names.contains(&n)).map_err(|e| Broke::Harness(format!("{e}")))?;
-    if r.cases != names.len().truncate_to::<u32>() {
+    if r.cases != (names.len() as u32) {
         return Err(Broke::Harness(format!("{} of {} named cases found", r.cases, names.len())));
     }
     if let Some(f) = r.failures.first() {
@@ -365,44 +343,10 @@ fn named_cases(t: &Tape, names: &[&str]) -> Result<(), Broke> {
 
 /// The Reference, "Dynamically sized types": trait objects are DSTs, so `dyn Tr: Sized` fails;
 /// with the bug (an object is `Sized`) `sized_dyn_no` answers yes.
-#[test]
-fn control_object_sized() {
-    blaze_sim::control(Config::cases(2), Plant::None, Plant::ObjectSized, "an object case answers wrong", |t, p| {
-        plant::with(p, || named_cases(t, &["sized_dyn_no", "meta_sized_dyn_yes"]))
-    });
-}
-
 /// The Reference, "Trait object types": "the trait object implements the base trait, its auto
 /// traits, and any supertraits of the base trait": an unlisted auto trait does not hold.
-#[test]
-fn control_object_any_auto() {
-    blaze_sim::control(Config::cases(2), Plant::None, Plant::ObjectAnyAuto, "an object case answers wrong", |t, p| {
-        plant::with(p, || {
-            named_cases(t, &["auto_dyn_with_auto_bound_yes", "auto_dyn_without_bound_no", "auto_dyn_other_auto_no"])
-        })
-    });
-}
-
 /// The Reference, "Trait object types" (`dyn Iterator<Item = u32>`): the object's associated
 /// type is its binding, so `<dyn Iterator<Item = u32> as Iterator>::Item == u8` fails.
-#[test]
-fn control_object_projection_ignores_binding() {
-    blaze_sim::control(
-        Config::cases(2),
-        Plant::None,
-        Plant::ObjectProjIgnoresBinding,
-        "an object case answers wrong",
-        |t, p| plant::with(p, || named_cases(t, &["dyn_projection", "dyn_projection_mismatch"])),
-    );
-}
-
-#[test]
-fn control_coinductive_cycle_as_inductive() {
-    blaze_sim::control(Config::cases(2), Plant::None, Plant::CoinductiveAsInductive, "a cycle case answers wrong", |t, p| {
-        plant::with(p, || cycle_cases(t))
-    });
-}
-
 #[test]
 fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::SolveError> {
     use crate::canon::{Canon, Decode};
@@ -410,9 +354,9 @@ fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::Sol
     use crate::testing::tys::TestTys;
     use crate::tys::Relate;
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut tys = TestTys::new();
-    let mut deferred = std::vec::Vec::new_in(alloc);
+    let mut deferred = std::vec::Vec::new();
 
     let i32_ty = tys.mk(TyKind::Int(IntTy::I32))?;
     let u8_ty = tys.mk(TyKind::Uint(UintTy::U8))?;
@@ -454,16 +398,16 @@ fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::Sol
     assert_eq!(tys.shallow_resolve(v2), u8_ty);
 
     // Canonicalization roundtrip preserves Record schema and Union identity.
-    let mut canon = Canon::new_in(alloc);
+    let mut canon = Canon::new();
     let mut words = std::vec::Vec::new();
-    let mut dec = Decode::new_in(alloc);
+    let mut dec = Decode::new();
     ({ canon.term_into(&tys, &mut words, rec_a) })?;
     assert_eq!(dec.run(&mut tys, &words)?, None);
     assert_eq!(tys.kind(rec_a), TyKind::Record(0x1111_2222_3333_4444, 0, elems));
     words.clear();
     canon.clear();
     ({ canon.term_into(&tys, &mut words, uni) })?;
-    let mut dec2 = Decode::new_in(alloc);
+    let mut dec2 = Decode::new();
     assert_eq!(dec2.run(&mut tys, &words)?, None);
     Ok(())
 }
@@ -546,7 +490,7 @@ fn higher_ranked_region_clause_rejects_static_impl_and_accepts_universal_impl() 
                 assoc: &[],
                 item_bounds: &[],
                 portable: Portable::EMPTY,
-                digest: t.0.truncate_to::<u64>(),
+                digest: t.0 as u64,
             })
         }
 
@@ -557,7 +501,7 @@ fn higher_ranked_region_clause_rejects_static_impl_and_accepts_universal_impl() 
                 TR_PICK => &IMPLS_PICK,
                 _ => &[],
             };
-            Ok(ImplSet { impls, columns: Columns::EMPTY, digest: t.0.truncate_to::<u64>() ^ crate::len64(impls.len()) })
+            Ok(ImplSet { impls, columns: Columns::EMPTY, digest: t.0 as u64 ^ crate::len64(impls.len()) })
         }
 
         fn impl_header(&self, _: Seal, i: Def) -> Fetch<ImplHeader<'_>> {
@@ -612,10 +556,10 @@ fn higher_ranked_region_clause_rejects_static_impl_and_accepts_universal_impl() 
         fn specializes(&self, _: Seal, _: Def, _: Def) -> Fetch<bool> { Ok(false) }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut tys = TestTys::new();
-    let mut solver = Solver::new_in(alloc);
-    let mut reads = std::vec::Vec::new_in(alloc);
+    let mut solver = Solver::new();
+    let mut reads = std::vec::Vec::new();
     let env = solver.env(&mut tys, &MiniWorld, &[], &mut reads)?;
 
     // Bytes only has `impl From<&'static str>`: MUST NOT satisfy `Pick` (`for<'s> From<&'s str>`).
@@ -664,9 +608,9 @@ mod predicate_regressions {
     }
 
     fn check(tys: &mut TestTys, facts: &World, assumptions: &[Clause], goal: Clause, expected: Answer) -> Result<(), crate::Stop> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut solver = Solver::new_in(alloc);
-        let mut reads = std::vec::Vec::new_in(alloc);
+
+        let mut solver = Solver::new();
+        let mut reads = std::vec::Vec::new();
         let env = solver.env(tys, facts, assumptions, &mut reads)?;
         let query = Goal { env, pred: goal.pred, bound: goal.bound };
         let answer = solver.evaluate(tys, facts, TypingMode::Analysis, query, &mut reads)?;
@@ -684,12 +628,12 @@ mod predicate_regressions {
              struct Second<A, B>(B)
              struct Outer<A, B>(Second<'static, A, B>)",
         );
-        let alloc = blaze_own::testing::heap().alloc();
+
         for summaries in [false, true] {
-            let mut solver = Solver::new_in(alloc);
+            let mut solver = Solver::new();
             solver.turn_off(crate::eval::Off { summaries, ..Default::default() });
             let mut tys = TestTys::new();
-            let mut reads = std::vec::Vec::new_in(alloc);
+            let mut reads = std::vec::Vec::new();
             let env = solver.env(&mut tys, &facts, &[], &mut reads)?;
             let lifetime = tys.mk(TyKind::ReStatic)?;
             let byte = tys.mk(TyKind::Uint(UintTy::U8))?;

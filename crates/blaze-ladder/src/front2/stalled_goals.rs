@@ -390,7 +390,7 @@ pub(crate) fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             Ok(decided) => decided,
             Err(tc::StalledError::Need(q)) => {
                 if fills.is_empty() {
-                    let mut questions = Vec::new_in(Global);
+                    let mut questions = Vec::new();
                     questions.push(q);
                     return Decision::Refused(Refused::Check(CheckFail::NothingToFill { owner, questions }));
                 }
@@ -508,7 +508,7 @@ pub(crate) fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
         }
         return Decision::Findings(diagnostics);
     }
-    let mut questions = Vec::new_in(Global);
+    let mut questions = Vec::new();
     questions.extend(last);
     Decision::Refused(Refused::Check(super::check::rounds_fail(r, owner, "deciding the stalled goals of an async body", made, MOST_ROUNDS, questions)))
 }

@@ -624,7 +624,7 @@ struct TokenTables {
 
 impl Clone for TokenStream<'_> {
     fn clone(&self) -> Self {
-        self.clone_in(self.allocator())
+        self.clone()
     }
 }
 
@@ -1806,7 +1806,7 @@ use blaze_ids::{ContentId, Hasher};
         stream.tables.0.spelled = crate::limit::OUTPUT_BYTES - (1 + 3 + 2 * usize::from(u8::MAX));
         let before = stream.mark();
         ok(stream.literal(raw, "", 0, ctx));
-        let full = stream.clone_in(alloc);
+        let full = stream.clone();
         assert_eq!(stream.ident("y", ctx), Err(StreamError::TooLarge { table: Table::Text }));
         assert_eq!(stream, full);
         stream.truncate(before);
@@ -1911,7 +1911,7 @@ use blaze_ids::{ContentId, Hasher};
         let mut stream = TokenStream::new_in(alloc);
         let ctx = Ctx::root(Edition::E2021);
         ok(stream.ident("before", ctx));
-        let before = stream.clone_in(alloc);
+        let before = stream.clone();
         let literal = |suffix_len| TokenKind::Literal {
             kind: LitKind::Str, suffix_len, spacing: Spacing::Alone,
         };
@@ -2054,13 +2054,13 @@ use blaze_ids::{ContentId, Hasher};
         assert_eq!(stream.tokens()[0].ctx, canonical);
         assert_eq!(stream.tokens()[0].ctx.raw() + 1, child.raw());
         assert_eq!(stream.context(outer(0)), Ok(own));
-        let mut copy = stream.clone_in(alloc);
+        let mut copy = stream.clone();
         assert_eq!(copy.context(outer(0)), Ok(own));
         assert_eq!(copy, stream);
         let last = ok(copy.context(outer(count + 7)));
         ok(copy.ident("sealed", last));
         let mut expansion = crate::Expansion::new_in(alloc);
-        expansion.tokens = copy.clone_in(alloc);
+        expansion.tokens = copy.clone();
         for _ in 0..2 {
             expansion.origins.push(crate::TokenOrigin::Made(Transparency::Transparent));
         }
@@ -2264,7 +2264,7 @@ use blaze_ids::{ContentId, Hasher};
 
             let copy = ok(stream.copy_in(0..stream.len(), alloc));
             reads_back(&copy, want, "copy_in");
-            reads_back(&stream.clone_in(alloc), want, "clone_in");
+            reads_back(&stream.clone(), want, "clone_in");
 
             let mut builder = AtomsBuilder::new_in(alloc, tape.below(u64::MAX, "seed"));
             let mut interned = CapVec::<u32>::new();
@@ -2279,7 +2279,7 @@ use blaze_ids::{ContentId, Hasher};
             // SAFETY: `built.atoms` and `built.text` are the very bytes `Atoms::of` proved just
             // above, and nothing has written them since (`built` is not borrowed mutably).
             let again = some(unsafe { proof.atoms(&built.atoms, &built.text) });
-            let mut grown = stream.clone_in(alloc);
+            let mut grown = stream.clone();
             ok(again.extend_rows(&mut grown, &rows, |_| ctx));
             let mut twice = CapVec::<Buf>::new();
             for text in want.iter().chain(want.iter()) {
@@ -2297,7 +2297,7 @@ use blaze_ids::{ContentId, Hasher};
         let ctx = Ctx::root(Edition::E2021);
         let mut stream = TokenStream::new_in(alloc);
         ok(stream.push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "é", ctx));
-        let before = stream.clone_in(alloc);
+        let before = stream.clone();
         stream.truncate(StreamMark { tokens: 0, text: 1, contexts: 0, spelled: 0 });
         assert_eq!(stream, before);
         assert_eq!(stream.text_at(0), "é");

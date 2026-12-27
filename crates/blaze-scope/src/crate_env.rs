@@ -596,7 +596,7 @@ impl<'e, 'a> EnvLent<'e, 'a> {
     where
         'a: 'b,
     {
-        let copy = self.0.clone_in(alloc)?;
+        let copy = self.0.clone()?;
         #[cfg(feature = "build-script")]
         let copy = {
             let mut copy = copy;
@@ -953,7 +953,7 @@ mod tests {
             let dir = super::GuardedString::from_str_in("crates/node", Alloc::global());
             let facts = EnvFacts { seen: SeenRoot::member(dir.as_str()).expect("a plain dir"), test_or_bench: true, bin_exes: BinNames::new("node").expect("one name"), ..facts("1.2.0") };
             let env = CrateEnv::of(facts, alloc).expect("a SemVer version");
-            env.clone_in(bump).expect("no script record to open")
+            env.clone().expect("no script record to open")
         };
         assert_eq!(copy.get("CARGO_MANIFEST_DIR"), Ok(Some("/workspace/crates/node")));
         assert_eq!(copy.get("CARGO_PKG_VERSION_MINOR"), Ok(Some("2")));

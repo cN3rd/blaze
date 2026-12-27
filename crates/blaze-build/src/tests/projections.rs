@@ -29,7 +29,7 @@ fn target_of(w: &mut TestWorld, of: PNode) -> PNode {
 
 /// `fn <item><T>(..) where <each of `deref`>: Deref`.
 fn deref_bounds(w: &mut TestWorld, item: ItemKey, deref: &[PNode]) {
-    let mut clauses = Vec::new_in(Global);
+    let mut clauses = Vec::new();
     for &of in deref {
         let t = w.ty(of);
         let Ok(args) = w.types.intern_list(&[t]) else { panic!("a list interns") };

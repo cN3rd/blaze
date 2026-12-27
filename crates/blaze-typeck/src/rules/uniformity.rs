@@ -159,11 +159,11 @@ struct CtrlFrame {
 ///
 /// Unused (zero allocations beyond empty `Vec` headers) for all non-device host bodies.
 pub struct UniformityTracker<'a> {
-    ctrl_stack: Vec<CtrlFrame, Alloc<'a>>,
+    ctrl_stack: Vec<CtrlFrame>,
     current_level: Uniformity,
     current_cause: Option<ExprId>,
-    expr_u: Vec<Uniformity, Alloc<'a>>,
-    local_u: Vec<Uniformity, Alloc<'a>>,
+    expr_u: Vec<Uniformity>,
+    local_u: Vec<Uniformity>,
     plant: UniformityPlant,
 }
 
@@ -176,11 +176,11 @@ impl<'a> UniformityTracker<'a> {
     /// Creates an empty tracker with an explicit planted-bug control (for DST verification).
     pub fn with_plant_in(plant: UniformityPlant, alloc: Alloc<'a>) -> Self {
         Self {
-            ctrl_stack: Vec::new_in(alloc),
+            ctrl_stack: Vec::new(),
             current_level: Uniformity::Uniform,
             current_cause: None,
-            expr_u: Vec::new_in(alloc),
-            local_u: Vec::new_in(alloc),
+            expr_u: Vec::new(),
+            local_u: Vec::new(),
             plant,
         }
     }
@@ -268,7 +268,7 @@ impl<'a> UniformityTracker<'a> {
     }
 
     fn write_slot<'b>(
-        table: &'b mut Vec<Uniformity, Alloc<'a>>,
+        table: &'b mut Vec<Uniformity>,
         ix: usize,
     ) -> Result<&'b mut Uniformity, CheckError> {
         // Public tracker calls may carry sparse ids. Bound each dense one-byte

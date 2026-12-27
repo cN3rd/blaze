@@ -13,12 +13,10 @@
 //! Each fixture's answers are all `yes`; the counters are bounded so a change that brings the
 //! cost back fails here with the counters in its message.
 
-use blaze_own::Int as _;
 use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 
 use crate::assembly::{Clause, Goal};
 use crate::eval::{Answer, Off, Solver, Stats};
@@ -151,11 +149,11 @@ const MAX_ROUNDS: usize = 1 << 14;
 /// asking the root again, as typeck's `InferCtx::evaluate` did.
 fn eval_fed(
     feed: Feed,
-    solver: &mut Solver<'static>,
+    solver: &mut Solver,
     tys: &mut TestTys,
     shy: &mut Shy<'_>,
     goal: Goal,
-    reads: &mut std::vec::Vec<Read, Alloc<'static>>,
+    reads: &mut std::vec::Vec<Read>,
 ) -> Result<Answer, crate::error::Stop> {
     let mode = TypingMode::Analysis;
     match feed {
@@ -177,11 +175,11 @@ fn eval_fed(
 /// `Solver::env` under `feed` (see [`eval_fed`]).
 fn env_fed(
     feed: Feed,
-    solver: &mut Solver<'static>,
+    solver: &mut Solver,
     tys: &mut TestTys,
     shy: &mut Shy<'_>,
     clauses: &[Clause],
-    reads: &mut std::vec::Vec<Read, Alloc<'static>>,
+    reads: &mut std::vec::Vec<Read>,
 ) -> Result<crate::assembly::EnvId, crate::error::Stop> {
     match feed {
         Feed::Whole => solver.env(tys, shy.world, clauses, reads),
@@ -216,12 +214,12 @@ fn run_with(text: &str, fresh: bool, off: Off, feed: Feed) -> Result<Run, String
     decls.extend(case.decls.iter().map(|(l, d)| (*l, d)));
     let world = World::build(&decls).map_err(|e| format!("the world: {e}"))?;
     let mut shy = Shy { world: &world, given: std::collections::HashSet::new() };
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut tys = TestTys::new();
     let mut vars = std::collections::HashMap::new();
-    let mut solver = Solver::new_in(alloc);
+    let mut solver = Solver::new();
     solver.turn_off(off);
-    let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+    let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
     let sc = Scope { params: &case.params, bound: &[] };
     // The case's `env` clauses and its parameters' implicit `Sized`, as run.rs builds them
     // (no `?Sized` here).
@@ -245,9 +243,9 @@ fn run_with(text: &str, fresh: bool, off: Off, feed: Feed) -> Result<Run, String
         if fresh {
             tys = TestTys::new();
             vars = std::collections::HashMap::new();
-            solver = Solver::new_in(alloc);
+            solver = Solver::new();
             solver.turn_off(off);
-            let mut scratch: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+            let mut scratch: std::vec::Vec<Read> = std::vec::Vec::new();
             let cl = clauses(&mut tys, &mut vars)?;
             env = env_fed(feed, &mut solver, &mut tys, &mut shy, &cl, &mut scratch).map_err(|s| format!("the env: {s:?}"))?;
         }
@@ -387,14 +385,14 @@ fn cost_prematch_controls_equal_without_prematch() {
 #[test]
 fn cost_seglog_matches_model() {
     use crate::readlog::SegLog;
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
     let mut next = |n: u64| {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (seed >> 33) % n
     };
     for _ in 0..200 {
-        let mut log = SegLog::new_in(alloc);
+        let mut log = SegLog::new();
         // Each open segment tracks its start and one membership bit per id in 0..12.
         let mut model: Vec<u32> = Vec::new();
         let mut parents: Vec<(usize, u16)> = Vec::new();
@@ -402,8 +400,8 @@ fn cost_seglog_matches_model() {
         for _ in 0..300 {
             match next(10) {
                 0..=5 => {
-                    let id = next(12).truncate_to::<u32>();
-                    if let Err(e) = log.push(lo.truncate_to::<u32>(), id) {
+                    let id = next(12) as u32;
+                    if let Err(e) = log.push(lo as u32, id) {
                         panic!("push: {e:?}");
                     }
                     let bit = 1u16 << id;
@@ -421,7 +419,7 @@ fn cost_seglog_matches_model() {
                     let Some((parent, parent_seen)) = parents.pop() else {
                         panic!("missing parent segment");
                     };
-                    log.close(parent.truncate_to::<u32>(), lo.truncate_to::<u32>());
+                    log.close(parent as u32, lo as u32);
                     let tail: Vec<u32> = model.split_off(lo);
                     for id in tail {
                         if parent_seen & (1u16 << id) == 0 {
@@ -1250,7 +1248,7 @@ fn cost_hmac_sha2_why_no_uses_global_cache() -> Result<(), String> {
     decls.extend(f.decls.iter().map(|(l, d)| (*l, d)));
     decls.extend(case.decls.iter().map(|(l, d)| (*l, d)));
     let world = World::build(&decls).map_err(|e| format!("world: {e:?}"))?;
-    let alloc = blaze_own::testing::heap().alloc();
+
 
     let parse_goal = |tys: &mut TestTys, vars: &mut std::collections::HashMap<String, crate::term::Ty>, idx: usize|
         -> Result<Clause, String> {
@@ -1265,8 +1263,8 @@ fn cost_hmac_sha2_why_no_uses_global_cache() -> Result<(), String> {
     // Warm solver: normal `evaluate` for `Mac` (Yes) and `Digest` (No), followed by `why_no` on `Digest`.
     let mut tys = TestTys::new();
     let mut vars = std::collections::HashMap::new();
-    let mut solver = Solver::new_in(alloc);
-    let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+    let mut solver = Solver::new();
+    let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
     let env = solver.env(&mut tys, &world, &[], &mut reads).map_err(|e| format!("env: {e:?}"))?;
     let mac_cl = parse_goal(&mut tys, &mut vars, 0)?;
     let digest_cl = parse_goal(&mut tys, &mut vars, 1)?;
@@ -1300,8 +1298,8 @@ fn cost_hmac_sha2_why_no_uses_global_cache() -> Result<(), String> {
     // Cold solver: `why_no` directly with an empty global cache must still memoize subgoals.
     let mut cold_tys = TestTys::new();
     let mut cold_vars = std::collections::HashMap::new();
-    let mut cold_solver = Solver::new_in(alloc);
-    let mut cold_reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+    let mut cold_solver = Solver::new();
+    let mut cold_reads: std::vec::Vec<Read> = std::vec::Vec::new();
     let cold_env = cold_solver.env(&mut cold_tys, &world, &[], &mut cold_reads).map_err(|e| format!("cold env: {e:?}"))?;
     let cold_digest = parse_goal(&mut cold_tys, &mut cold_vars, 1)?;
     let cold_why = cold_solver
@@ -1335,12 +1333,12 @@ fn cost_hmac_sha2_why_maybe_uses_global_cache() -> Result<(), String> {
     decls.extend(f.decls.iter().map(|(l, d)| (*l, d)));
     decls.extend(case.decls.iter().map(|(l, d)| (*l, d)));
     let world = World::build(&decls).map_err(|e| format!("world: {e:?}"))?;
-    let alloc = blaze_own::testing::heap().alloc();
+
 
     let mut tys = TestTys::new();
     let mut vars = std::collections::HashMap::new();
-    let mut solver = Solver::new_in(alloc);
-    let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+    let mut solver = Solver::new();
+    let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
     let env = solver.env(&mut tys, &world, &[], &mut reads).map_err(|e| format!("env: {e:?}"))?;
     let CheckA::Goal(p) = &case.goals[0].check else { panic!("goal") };
     let mut out = Vec::new();

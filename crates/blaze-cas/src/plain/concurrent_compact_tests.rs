@@ -82,9 +82,9 @@ fn payload_of(id: u32) -> std::vec::Vec<u8> {
 }
 
 fn cfg<'f>(n: u64, boot: u64, durable: bool, root: &'f Frame) -> PlainConfig<&'f Frame> {
-    let mut writes = Vec::new_in(root);
+    let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new_in(root);
+    let mut reads = Vec::new();
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: dir(),
@@ -192,7 +192,7 @@ fn broke(fault: CasBroken) -> Broken<CasBroken> {
 
 /// Drives a single `Plain` store on `sim` until it settles (`ready()` or `broken()`).
 fn settle_one(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect>, doing: &'static str) -> SimResult<()> {
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut done: Vec<Completion> = Vec::new();
     for _ in 0..200_000u32 {
         if !effects.is_empty() {
             sim.submit(effects);
@@ -218,7 +218,7 @@ fn settle_one(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect
 /// Steps a single `Plain` store for at most `max_completions` completions (stopping early if it
 /// becomes ready/broken or reaches `stop_at_lock`, where the next effect is `Effect::Lock`).
 fn step_until_before_lock(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect>, doing: &'static str) -> SimResult<bool> {
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut done: Vec<Completion> = Vec::new();
     for _ in 0..50_000u32 {
         if effects.iter().any(|e| matches!(e, Effect::Lock { .. })) {
             return Ok(true);
@@ -248,7 +248,7 @@ fn open_proc<'f>(sim: &mut Sim, next_id: &mut u64, boot: u64, durable: bool, pla
     let n = *next_id;
     *next_id += 1;
     let mut store = Plain::planted(cfg(n, boot, durable, root), root, plant);
-    let mut effects = Vec::new_in(Global);
+    let mut effects = Vec::new();
     store.open_whole(&mut effects);
     settle_one(sim, &mut store, &mut effects, "open_whole")?;
     store.handed();
@@ -256,7 +256,7 @@ fn open_proc<'f>(sim: &mut Sim, next_id: &mut u64, boot: u64, durable: bool, pla
 }
 
 fn commit_proc(sim: &mut Sim, store: &mut Plain<&Frame>, doing: &'static str) -> SimResult<()> {
-    let mut effects = Vec::new_in(Global);
+    let mut effects = Vec::new();
     let wall = sim.wall_ns();
     if let Err(why) = store.commit(&[], wall, &mut effects) {
         return Err(broke(CasBroken::Store { doing, why }));
@@ -453,7 +453,7 @@ fn run_f929ac3c_forensic(
     // Compactor G opens at `gen=0x1875` (`idx_8a` & `idx_ca` appear dead!) and starts `Compact`,
     // streaming outside the flip lock until right before `Effect::Lock`.
     let mut gc_1877 = open_proc(&mut sim, &mut next_id, 1, false, gc_plant, root)?;
-    let mut gc_effects = Vec::new_in(Global);
+    let mut gc_effects = Vec::new();
     let _started = gc_1877.compact(&mut gc_effects);
     let _paused_at_lock = step_until_before_lock(&mut sim, &mut gc_1877, &mut gc_effects, "gc 0x1877 pre-lock")?;
 
@@ -563,7 +563,7 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
 
                 // GC opens while `idx_a` is unrooted, streams outside the lock.
                 let mut gc = open_proc(&mut sim, &mut next_id, boot, durable, plant, &root)?;
-                let mut gc_fx = Vec::new_in(Global);
+                let mut gc_fx = Vec::new();
                 let _ = gc.compact(&mut gc_fx);
                 let _ = step_until_before_lock(&mut sim, &mut gc, &mut gc_fx, "op0 gc pre-lock")?;
 
@@ -630,7 +630,7 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                 {
                     let mut gc = open_proc(&mut sim, &mut next_id, boot, durable, plant, &root)?;
                     for _ in 0..6u32 {
-                        let mut gc_fx = Vec::new_in(Global);
+                        let mut gc_fx = Vec::new();
                         if !gc.compact(&mut gc_fx) {
                             break;
                         }
@@ -676,7 +676,7 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                 // GC opens at `now == expires_ns`: `fate.head` is expired -> GC plans sparse sweep
                 // dropping `rec_head`! Pause GC right before `Effect::Lock`.
                 let mut gc = open_proc(&mut sim, &mut next_id, boot, durable, plant, &root)?;
-                let mut gc_fx = Vec::new_in(Global);
+                let mut gc_fx = Vec::new();
                 let _ = gc.compact(&mut gc_fx);
                 let _ = step_until_before_lock(&mut sim, &mut gc, &mut gc_fx, "op2 gc pre-lock")?;
 
@@ -715,7 +715,7 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                 }
                 let mut gc = open_proc(&mut sim, &mut next_id, boot, durable, plant, &root)?;
                 let merge_gen = gc.generation();
-                let mut gc_fx = Vec::new_in(Global);
+                let mut gc_fx = Vec::new();
                 if gc.compact(&mut gc_fx) {
                     settle_one(&mut sim, &mut gc, &mut gc_fx, "op3 young tier merge")?;
                     if gc.take_sliced().is_some_and(|sliced| sliced.merged && !sliced.aborted) {

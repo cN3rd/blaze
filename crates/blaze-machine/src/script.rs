@@ -1,10 +1,10 @@
 //! [`Script`]: deterministic unit-test [`Handler`] that drives any [`crate::Machine`] from an
 //! explicit inline list of expected requests and scripted answers (or injected cancellations) with
-//! zero simulator, zero allocator, and zero dependencies.
+//! without a simulator.
 
 use core::fmt;
 
-use crate::fixed::FixedVec;
+use arrayvec::ArrayVec;
 use crate::{Handler, Perform, Request, Stopped};
 
 /// Default inline step capacity of [`Script`] and [`crate::RecordHandler`].
@@ -63,9 +63,9 @@ impl<Req: fmt::Debug> fmt::Display for ScriptError<Req> {
     }
 }
 
-/// Deterministic scripted [`Handler`] backed by an inline [`FixedVec`] (zero allocation).
+/// Deterministic scripted [`Handler`] backed by an inline [`ArrayVec`] (zero allocation).
 pub struct Script<Req, Ans, const N: usize = DEFAULT_SCRIPT_CAP> {
-    steps: FixedVec<Option<Expect<Req, Ans>>, N>,
+    steps: ArrayVec<Option<Expect<Req, Ans>>, N>,
     cursor: usize,
     overflowed: usize,
 }
@@ -73,7 +73,7 @@ pub struct Script<Req, Ans, const N: usize = DEFAULT_SCRIPT_CAP> {
 impl<Req, Ans> Script<Req, Ans, DEFAULT_SCRIPT_CAP> {
     /// Creates an empty script with default inline capacity (`64` steps).
     #[inline]
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self::with_capacity()
     }
 }
@@ -81,8 +81,8 @@ impl<Req, Ans> Script<Req, Ans, DEFAULT_SCRIPT_CAP> {
 impl<Req, Ans, const N: usize> Script<Req, Ans, N> {
     /// Creates an empty script with compile-time inline capacity `N`.
     #[inline]
-    pub const fn with_capacity() -> Self {
-        Self { steps: FixedVec::new(), cursor: 0, overflowed: 0 }
+    pub fn with_capacity() -> Self {
+        Self { steps: ArrayVec::new(), cursor: 0, overflowed: 0 }
     }
 
     /// Appends one expected `(request, answer)` step; records overflow cleanly if full.
@@ -100,8 +100,8 @@ impl<Req, Ans, const N: usize> Script<Req, Ans, N> {
          request: Req,
         answer: Ans,
     ) -> Result<(), Expect<Req, Ans>> {
-        if let Err(Some(step)) = self.steps.try_push(Some(Expect::answer(request, answer))) {
-            return Err(step);
+        if let Err(full) = self.steps.try_push(Some(Expect::answer(request, answer))) {
+            return Err(full.element().expect("script pushes only occupied slots"));
         }
         Ok(())
     }
@@ -122,8 +122,8 @@ impl<Req, Ans, const N: usize> Script<Req, Ans, N> {
          request: Req,
         stopped: Stopped,
     ) -> Result<(), Expect<Req, Ans>> {
-        if let Err(Some(step)) = self.steps.try_push(Some(Expect::stop(request, stopped))) {
-            return Err(step);
+        if let Err(full) = self.steps.try_push(Some(Expect::stop(request, stopped))) {
+            return Err(full.element().expect("script pushes only occupied slots"));
         }
         Ok(())
     }

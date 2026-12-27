@@ -73,14 +73,14 @@ pub(crate) struct Failed {
 
 impl Failed {
     pub(crate) fn new() -> Failed {
-        Failed { rows: std::vec::Vec::new_in(Global), ready: false }
+        Failed { rows: std::vec::Vec::new(), ready: false }
     }
 
     /// This request's refusals and, for each head task this request did not enter, the head
     /// notes of its block in the last lines record (the row stood, so its block holds).
     pub(crate) fn of(heads: &HeadsStage, last: Option<&Last<'_, '_>>, g: Alloc<'static>) -> Result<Failed, CliError> {
         let full = CliError::Text { what: "more heads failed than a request keeps (engine_head_notes.rs `MOST_FAILED`)" };
-        let mut rows: std::vec::Vec<Refused, Global> = std::vec::Vec::new_in(Global);
+        let mut rows: std::vec::Vec<Refused, Global> = std::vec::Vec::new();
         if heads.refused.len() > MOST_FAILED {
             return Err(full);
         }
@@ -88,7 +88,7 @@ impl Failed {
         rows.sort_unstable();
         let refused_now = &rows[..];
         let entered = |name: Name| heads.result(name).is_some() || refused_now.binary_search_by(|one| one.name.cmp(&name)).is_ok();
-        let mut stood: std::vec::Vec<Refused, Global> = std::vec::Vec::new_in(Global);
+        let mut stood: std::vec::Vec<Refused, Global> = std::vec::Vec::new();
         for (name, block) in last.into_iter().flat_map(|last| last.blocks()) {
             if !is_head_task(name) || entered(name) {
                 continue;
@@ -194,7 +194,7 @@ fn parse(words: &str) -> Option<(Option<Cell>, RootKind, &str, &str, Option<&str
 /// The closing lines (module docs): every head note of `blocks`, grouped by reason.
 pub(crate) fn print_grouped<'b>(blocks: impl Iterator<Item = (Name, &'b [u8])>, shown: &print::Shown<'_>, frame: &Frame, out: &impl print::RenderOutput) -> Result<(), CliError> {
     // (why, head) of every note.
-    let mut all: std::vec::Vec<(&'b str, &'b str), &Frame> = std::vec::Vec::new_in(frame);
+    let mut all: std::vec::Vec<(&'b str, &'b str), &Frame> = std::vec::Vec::new();
     for (name, block) in blocks {
         if !holds_head_notes(name) {
             continue;

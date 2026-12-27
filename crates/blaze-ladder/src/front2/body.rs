@@ -491,7 +491,7 @@ pub struct Body<'n> {
     pub lowered: ZirBody<'static, 'n>,
     pub typeck: blaze_typeck::zir::Guarded<'static, TypeckBody>,
     /// Original expression IDs for checked calls and executable call lookups.
-    pub(super) call_plans: Option<std::boxed::Box<super::borrows::CallArguments<'static>, Alloc<'static>>>,
+    pub(super) call_plans: Option<std::boxed::Box<super::borrows::CallArguments<'static>>>,
     /// The body's own types (closures, futures, holes, written types the records' table
     /// lacked), numbered after the records' table (`Store::tys`) as it stood when the body was
     /// lowered: read with it, `tys.view(&store.tys)`. A record is answered from `Store::tys`
@@ -2452,10 +2452,10 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
             None => {}
         }
         let lowered = lowered.map_err(|need| BodyError::Head { item, error: HeadError::lowering(item, need.atoms.as_slice()) })?;
-        let mut findings = Vec::new_in(Global);
+        let mut findings = Vec::new();
         // The calls whose finding is a program error ([`call_error`]): each also stays a
         // finding below, so a lowering with any other finding is refused exactly as before.
-        let mut calls: Vec<CallError, Global> = Vec::new_in(Global);
+        let mut calls: Vec<CallError, Global> = Vec::new();
         for m in expand.findings() {
             if call_error(&m.why) {
                 // At its site (rule 71): the call itself, or the outermost call in the item's text

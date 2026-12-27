@@ -662,7 +662,7 @@ impl<T: Copy, const N: usize> SmallPath<T, N> {
             *slot = value;
             self.len += 1;
         } else {
-            let mut v = Vec::with_capacity_in(N * 2, Global);
+            let mut v = Vec::with_capacity(N * 2);
             v.extend_from_slice(&self.inline);
             v.push(value);
             self.spill = Some(v);
@@ -2565,7 +2565,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             &[(t, a)] => self.assoc_with_args(tys, t, name, a, own, r, shown),
             [] => Err(program(format!("`{shown}` names no associated type of the trait, its supertraits or a bound on `Self` in scope"), r)),
             many => {
-                let mut traits = Vec::with_capacity_in(many.len(), Global);
+                let mut traits = Vec::with_capacity(many.len());
                 traits.extend(many.iter().map(|&(t, _)| t));
                 Err(Why::AssocAmbiguous(Box::from(shown), traits, r))
             }
@@ -2602,7 +2602,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             },
             [] => Err(Why::AssocNotFound(Box::from(shown), r)),
             many => {
-                let mut traits = Vec::with_capacity_in(many.len(), Global);
+                let mut traits = Vec::with_capacity(many.len());
                 traits.extend(many.iter().map(|&(t, _)| t));
                 Err(Why::AssocAmbiguous(Box::from(shown), traits, r))
             }
@@ -2679,7 +2679,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             return Err(program(format!("the associated type of `{shown}` is written with {} type arguments; it takes {declared}", own.len()), r));
         }
         let of_trait = tys.view().list(args).map_err(|_| program(format!("`{shown}`: the trait's arguments are past the type table"), r))?;
-        let mut all = Vec::with_capacity_in(of_trait.len() + own.len(), tys.alloc());
+        let mut all = Vec::with_capacity(of_trait.len() + own.len());
         all.extend_from_slice(of_trait);
         all.extend_from_slice(own);
         let all = intern_list(tys, &all)?;
@@ -3159,7 +3159,7 @@ fn bound_arg_types_into(v: &ZirBodyView<'_>, ty: lf::TypeId, out: &mut impl FnMu
 }
 
 /// The written types a type is made of, in order (the work list's children).
-pub(super) fn children(v: &ZirBodyView<'_>, t: lf::TypeId, out: &mut Vec<lf::TypeId, Alloc<'_>>) -> Result<(), Why> {
+pub(super) fn children(v: &ZirBodyView<'_>, t: lf::TypeId, out: &mut Vec<lf::TypeId>) -> Result<(), Why> {
     children_into(v, t, &mut |id| out.push(id))
 }
 
@@ -4128,7 +4128,7 @@ impl<'s> RegionSink<'s> {
     fn fn_ptr(&mut self, n: usize, ret_written: bool, r: Range) -> Result<Laid, Why> {
         let inputs = if ret_written { n.saturating_sub(1) } else { n };
         self.scratch.clear();
-        let mut vars: Vec<u32, Alloc<'s>> = Vec::new_in(self.alloc);
+        let mut vars: Vec<u32> = Vec::new();
         let mut binders = 1u32;
         let mut input_end = 0usize;
         for k in 0..n {
@@ -4196,7 +4196,7 @@ impl<'s> RegionSink<'s> {
         if !matches!(tys.node(made), Ok(PNode::FnPtr(..) | PNode::Dynamic(..))) {
             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::ForBinder, r)));
         }
-        let mut names: Vec<Name, Alloc<'s>> = Vec::new_in(self.alloc);
+        let mut names: Vec<Name> = Vec::new();
         for &row in v.rows(binder)? {
             if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(row)? {
                 names.push(Name(v.name(name)?));
@@ -4531,14 +4531,14 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let alloc = s.alloc;
         // Each argument's slots in `args`' order (`path_args`' walk): a written type
         // argument's from its fragment, a one-name or const argument's made here.
-        let mut pool: Vec<Slot, Alloc<'_>> = Vec::new_in(alloc);
-        let mut index: Vec<(u32, u32, u32), Alloc<'_>> = Vec::new_in(alloc);
-        let mut lifetimes: Vec<SlotKind, Alloc<'_>> = Vec::new_in(alloc);
+        let mut pool: Vec<Slot> = Vec::new();
+        let mut index: Vec<(u32, u32, u32)> = Vec::new();
+        let mut lifetimes: Vec<SlotKind> = Vec::new();
         // The lifetimes written on a qualified path's trait (`<T as Tr<'a>>::Name`): the
         // trait reference's own arguments, the alias's first slots ([`Builder::qualified_slots`]).
-        let mut trait_lifetimes: Vec<SlotKind, Alloc<'_>> = Vec::new_in(alloc);
+        let mut trait_lifetimes: Vec<SlotKind> = Vec::new();
         let mut stray = false;
-        let mut todo: Vec<(lf::Segment, SegRole), Alloc<'_>> = Vec::new_in(alloc);
+        let mut todo: Vec<(lf::Segment, SegRole)> = Vec::new();
         let anchored = segs.first().is_some_and(|s0| s0.kind == lf::SegKind::Anchor);
         for (k, seg) in segs.iter().enumerate() {
             if seg.kind == lf::SegKind::Anchor {
@@ -4561,7 +4561,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         // Made at each use, not held: a one-name alias argument hands the whole sink on.
         // (Written out at its two uses: a closure cannot return a borrow of its argument's field
         // under one inferred signature: "lifetime may not live long enough".)
-        let take_kid = |s_slots: &[Slot], f: Frag, pool: &mut Vec<Slot, Alloc<'_>>, index: &mut Vec<(u32, u32, u32), Alloc<'_>>| -> Result<(), RegionRefusal> {
+        let take_kid = |s_slots: &[Slot], f: Frag, pool: &mut Vec<Slot>, index: &mut Vec<(u32, u32, u32)>| -> Result<(), RegionRefusal> {
             let start = region_index(pool.len(), r)?;
             pool.extend_from_slice(slot_slice(s_slots, f.start, f.len, r)?);
             index.push((start, f.len, f.binders));
@@ -4843,7 +4843,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         Err(why) => return Ok(Err(RegionRefusal::from(why))),
                     } }));
                 }
-                let mut adt_lts: Vec<SlotKind, Alloc<'s>> = Vec::with_capacity_in(s.scratch.len(), alloc);
+                let mut adt_lts: Vec<SlotKind> = Vec::with_capacity(s.scratch.len());
                 let Ok(written) = usize::try_from(want) else { return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::TooMany, r))) };
                 for slot in s.scratch.iter().take(written) {
                     adt_lts.push(slot.kind);
@@ -4852,10 +4852,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     Ok(value) => value,
                     Err(why) => return Ok(Err(RegionRefusal::from(why))),
                 };
-                let mut list: Vec<PTy, Alloc<'s>> = Vec::with_capacity_in(list_slice.len(), alloc);
+                let mut list: Vec<PTy> = Vec::with_capacity(list_slice.len());
                 list.extend_from_slice(list_slice);
-                let mut def_pool: Vec<Slot, Alloc<'s>> = Vec::new_in(alloc);
-                let mut def_index: Vec<(u32, u32, u32), Alloc<'s>> = Vec::new_in(alloc);
+                let mut def_pool: Vec<Slot> = Vec::new();
+                let mut def_index: Vec<(u32, u32, u32)> = Vec::new();
                 let mut added = CapVec::<Slot>::new();
                 let mut item_lts = DefaultLifetimes::Fixed(&adt_lts);
                 let mut binders = 0u32;
@@ -4932,7 +4932,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 };
                 let shown = v.text_at(v.path_range(p)?)?;
                 let full = with_defaults(tys, args, g, self.heads.alias_defaults(found.key), shown, r)?;
-                let mut visits: Vec<(PTy, PNode, u32), Alloc<'s>> = Vec::new_in(alloc);
+                let mut visits: Vec<(PTy, PNode, u32)> = Vec::new();
                 match each_slot_node(
                     tys.view(),
                     body,
@@ -4951,7 +4951,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 // position's elision rule decides it, as for an ADT's), made where first used.
                 let laid = self.heads.alias_slots(found.key);
                 let alias_want = laid.map(|l| l.lifetimes).or_else(|| self.resolver.names.declared_lifetimes(found.key));
-                let mut given: Vec<Option<SlotKind>, Alloc<'s>> = Vec::new_in(alloc);
+                let mut given: Vec<Option<SlotKind>> = Vec::new();
                 match laid {
                     Some(l) if lifetimes.is_empty() => {
                         let Ok(n) = usize::try_from(l.lifetimes) else { return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::TooMany, r))) };
@@ -4967,8 +4967,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     } })),
                     None => {}
                 }
-                let mut def_pool: Vec<Slot, Alloc<'s>> = Vec::new_in(alloc);
-                let mut def_index: Vec<(u32, u32, u32), Alloc<'s>> = Vec::new_in(alloc);
+                let mut def_pool: Vec<Slot> = Vec::new();
+                let mut def_index: Vec<(u32, u32, u32)> = Vec::new();
                 let uses_default = full.len() > index.len()
                     && visits.iter().any(|&(_, node, _)| {
                         matches!(node, PNode::Param(pi) if usize::try_from(pi).is_ok_and(|i| (index.len()..full.len()).contains(&i)))
@@ -5019,7 +5019,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     }
                 }
                 // Each binder node of the alias's type, its index among the made type's.
-                let mut binder_at: Vec<u32, Alloc<'s>> = Vec::new_in(alloc);
+                let mut binder_at: Vec<u32> = Vec::new();
                 let mut next = 0usize;
                 // The alias's type in pre-order: a parameter (a leaf) takes its argument's slots,
                 // any other node its own from the alias's laid column.
@@ -5175,7 +5175,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         added.reserve(cap);
         // Fast path: default holds no lifetimes of its own, only earlier type parameters.
         if let Some(raw) = raw_default {
-            let mut visits: Vec<(PTy, PNode, u32), Alloc<'s>> = Vec::new_in(alloc);
+            let mut visits: Vec<(PTy, PNode, u32)> = Vec::new();
             match each_slot_node(
                 tys.view(),
                 raw,
@@ -5235,8 +5235,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             Err(_) => return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DefaultArg, r))),
         };
         let lowered = super::heads::with_lowered(self.resolver.names, item_key, item_text.text, |dv| -> Result<Result<(), RegionRefusal>, Why> {
-            let mut lt_names: Vec<Name, Alloc<'s>> = Vec::new_in(alloc);
-            let mut ps: Vec<(Name, u32), Alloc<'s>> = Vec::new_in(alloc);
+            let mut lt_names: Vec<Name> = Vec::new();
+            let mut ps: Vec<(Name, u32)> = Vec::new();
             let mut param_i = decl_param_base;
             let mut default_ty: Option<lf::TypeId> = None;
             for &row in dv.rows(dv.list(blaze_zir::body::head::GENERICS))? {
@@ -5302,7 +5302,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DefaultArg, r)));
             };
             let def_slots = def_sink.slots_of(*frag);
-            let mut visits: Vec<(PTy, PNode, u32), Alloc<'s>> = Vec::new_in(alloc);
+            let mut visits: Vec<(PTy, PNode, u32)> = Vec::new();
             match each_slot_node(
                 tys.view(),
                 raw_ty,
@@ -5316,7 +5316,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 Ok(value) => value,
                 Err(why) => return Ok(Err(RegionRefusal::from(why))),
             };
-            let mut binder_at: Vec<u32, Alloc<'s>> = Vec::new_in(alloc);
+            let mut binder_at: Vec<u32> = Vec::new();
             let mut next = 0usize;
             let mut db = 0u32;
             for &(_, node, own) in &visits {
@@ -5441,7 +5441,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 Err(why) => return Ok(Err(RegionRefusal::from(why))),
             } }));
         }
-        let mut slots: Vec<Slot, Alloc<'_>> = Vec::new_in(alloc);
+        let mut slots: Vec<Slot> = Vec::new();
         // A trait that declares no lifetime gives the alias no slot of its own trait's: which
         // bound, supertrait or container names it decides nothing of the regions (its type
         // arguments are the alias's arguments, read from the made type below and refused if
@@ -5694,8 +5694,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             } }));
         }
         let alloc = s.alloc;
-        let mut slots: Vec<Slot, Alloc<'s>> = Vec::new_in(alloc);
-        let mut trait_lt_kinds: Vec<SlotKind, Alloc<'s>> = Vec::with_capacity_in(trait_len.min(1024), alloc);
+        let mut slots: Vec<Slot> = Vec::new();
+        let mut trait_lt_kinds: Vec<SlotKind> = Vec::with_capacity(trait_len.min(1024));
         if trait_written.is_empty() {
             for _ in 0..trait_count {
                 let k = s.new_elided(r);
@@ -5741,7 +5741,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                 let written_trait_args = trait_args_end - 1;
                                 let trait_pos = usize::try_from(g).unwrap_or(0).saturating_sub(1);
                                 if written_trait_args + missing == trait_pos {
-                                    let mut all_args_copy: Vec<PTy, Alloc<'s>> = Vec::with_capacity_in(all_args.len(), alloc);
+                                    let mut all_args_copy: Vec<PTy> = Vec::with_capacity(all_args.len());
                                     all_args_copy.extend_from_slice(all_args);
                                     let (trait_index, own_index) = index.split_at(trait_args_end);
                                     for &(start, len, b) in trait_index {
@@ -5756,8 +5756,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                         }
                                         binders += b;
                                     }
-                                    let mut def_pool: Vec<Slot, Alloc<'s>> = Vec::new_in(alloc);
-                                    let mut def_index: Vec<(u32, u32, u32), Alloc<'s>> = Vec::new_in(alloc);
+                                    let mut def_pool: Vec<Slot> = Vec::new();
+                                    let mut def_index: Vec<(u32, u32, u32)> = Vec::new();
                                     let mut added = CapVec::<Slot>::new();
                                     let mut item_lts = DefaultLifetimes::Fixed(&trait_lt_kinds);
                                     for i in written_trait_args..trait_pos {
@@ -5867,7 +5867,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// refused (which of two bounds a projection reads is not decided here). For
     /// [`Builder::projection_slots`].
     #[expect(clippy::too_many_arguments, reason = "one parameter's bounds, the trait sought and what is found")]
-    fn bound_lifetimes(&self, env: &Env<'_>, v: &ZirBodyView<'_>, bounds: lf::List, trait_: ItemKey, found: &mut u32, out: &mut Vec<Slot, Alloc<'_>>, r: Range) -> Result<Result<(), RegionRefusal>, Why> {
+    fn bound_lifetimes(&self, env: &Env<'_>, v: &ZirBodyView<'_>, bounds: lf::List, trait_: ItemKey, found: &mut u32, out: &mut Vec<Slot>, r: Range) -> Result<Result<(), RegionRefusal>, Why> {
         for &row in v.rows(bounds)? {
             let lf::Bound::Trait { ty, binder, mods } = lf::Bound::decode(row)? else { continue };
             if mods.maybe || mods.negative {
@@ -5941,7 +5941,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
             let lf::Bound::Trait { binder, .. } = bd else { continue };
             let Some((p, seg)) = super::dyn_ty::dyn_bound(v, bd, r)? else { continue };
-            let mut names: Vec<Name, Alloc<'_>> = Vec::new_in(alloc);
+            let mut names: Vec<Name> = Vec::new();
             for &row in v.rows(binder)? {
                 if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(row)? {
                     names.push(Name(v.name(name)?));
@@ -6107,8 +6107,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 Err(why) => return Ok(Err(RegionRefusal::from(why))),
             };
             let mut next = elided_base;
-            let mut ids: Vec<u32, Alloc<'_>> = Vec::new_in(alloc);
-            let mut input_slots: Vec<Slot, Alloc<'_>> = Vec::new_in(alloc);
+            let mut ids: Vec<u32> = Vec::new();
+            let mut input_slots: Vec<Slot> = Vec::new();
             for k in at..at + count {
                 let f = match s.kid(n, k).ok_or(RegionRefusal::not_laid(NotLaidWhy::Stack, r)) {
                     Ok(value) => value,
@@ -6240,7 +6240,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             {  s.scratch.push(own); }
             whole.binders
         } else if kid_slots == 0 {
-            let mut real: Vec<(PTy, PNode, u32), Alloc<'_>> = Vec::new_in(alloc);
+            let mut real: Vec<(PTy, PNode, u32)> = Vec::new();
             match each_slot_node(tys.view(), made, &arity, alloc, &mut |t, node, own| {
                 real.push((t, node, own));
                 Ok(())
@@ -6291,7 +6291,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             // Made again with shadow arguments: where each `Param(SHADOW_BASE + k)` is, child
             // `k`'s slots go; every other node must agree with the made type's and have no
             // slot of its own but the root's and each bound trait's own lifetimes.
-            let mut shadow_kids: Vec<PTy, Alloc<'_>> = Vec::new_in(alloc);
+            let mut shadow_kids: Vec<PTy> = Vec::new();
             for k in 0..n {
                 let index = match region_index(k, r) {
                     Ok(value) => value,
@@ -6308,7 +6308,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
             };
             let arity = HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names };
-            let mut real: Vec<(PTy, PNode, u32), Alloc<'_>> = Vec::new_in(alloc);
+            let mut real: Vec<(PTy, PNode, u32)> = Vec::new();
             match each_slot_node(tys.view(), made, &arity, alloc, &mut |t, node, own| {
                 real.push((t, node, own));
                 Ok(())
@@ -6316,7 +6316,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 Ok(value) => value,
                 Err(why) => return Ok(Err(RegionRefusal::from(why))),
             };
-            let mut seen: Vec<(PTy, PNode, u32), Alloc<'_>> = Vec::new_in(alloc);
+            let mut seen: Vec<(PTy, PNode, u32)> = Vec::new();
             match each_slot_node(tys.view(), shadow, &arity, alloc, &mut |t, node, own| {
                 seen.push((t, node, own));
                 Ok(())
@@ -8251,7 +8251,7 @@ enum DefaultLifetimes<'l, 's> {
     /// An ADT's declared lifetime arguments `0..want`, already laid (written or elided).
     Fixed(&'l [SlotKind]),
     /// A type alias's declared lifetime arguments, lazily elided on first use when omitted.
-    Lazy(&'l mut Vec<Option<SlotKind>, Alloc<'s>>),
+    Lazy(&'l mut Vec<Option<SlotKind>>),
 }
 
 impl<'s> DefaultLifetimes<'_, 's> {

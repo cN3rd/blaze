@@ -36,15 +36,15 @@ const ITERATOR_IMPL: Def = Def(0x17e2);
 
 /// A response binding the goal's one variable to the word `to` (`[nvals = 1, len = 1, to,
 /// ngoals = 0]`): never the identity, so `vars_identity` is false.
-fn binding(resps: &mut Responses<'_>, to: u32) -> Result<RespId, crate::SolveError> {
+fn binding(resps: &mut Responses, to: u32) -> Result<RespId, crate::SolveError> {
     resps.push_cached(&[1, 1, to, 0], Certainty::Yes, Via::Misc)
 }
 
 /// The impls left of `[TRUSTED_LEN_IMPL with resp_a, ITERATOR_IMPL with resp_b]` after the
 /// filter, with `spec` answering whether TRUSTED_LEN_IMPL specializes ITERATOR_IMPL.
 fn left(a_to: u32, b_to: u32, spec: bool) -> Result<std::vec::Vec<Def>, Stop> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut resps = Responses::new_in(alloc);
+
+    let mut resps = Responses::new();
     let ra = binding(&mut resps, a_to)?;
     let rb = binding(&mut resps, b_to)?;
     let m = Merger { resps: &mut resps, vars: 1, bail: None };

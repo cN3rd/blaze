@@ -1268,8 +1268,8 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
     pub(crate) fn new(runs: &'b R, signals: &'b Signals, now: C, alloc: Alloc<'b>, heap: Alloc<'static>) -> Result<OneEach<'b, R, C>, DriveError> {
         // Pinning needs proof that this handle's blocks cannot be reset. Validate the
         // caller's heap once, with a zero-sized vector, and retain its typed allocator.
-        let proof = Vec::<(), _>::new_in(heap).into_global().map_err(|_| DriveError::ChildHeap)?;
-        let running = std::vec::Vec::new_in(*proof.allocator());
+        let proof = Vec::<(), _>::new().into_global().map_err(|_| DriveError::ChildHeap)?;
+        let running = std::vec::Vec::new();
         Ok(OneEach {
             runs, signals, now, alloc, heap, suite: SuiteId(0), width: 0,
             pending: { Scratch::new(alloc) }, batch: { Scratch::new(alloc) }, running, failed: None, failed_unowned: None, longest: None,
@@ -3377,7 +3377,7 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         let mut pipes = [Some(stdout), Some(stderr_pipe)];
         let mut relay = Relay::new(GRACE);
         // The process channel receives directly into an allocator-parameterized vector.
-        let mut inbox = Vec::new_in(frame);
+        let mut inbox = Vec::new();
         let mut reply = ahead;
         let mut reply_at = 0usize;
         let mut write_since: Option<Duration> = None;
@@ -4558,7 +4558,7 @@ pub(crate) fn package_run<'a>(checkout: Option<&str>, facts: blaze_scope::crate_
     manifest.push_str("/Cargo.toml");
     let env = blaze_scope::crate_env::CrateEnv::of(facts, bump.alloc()).map_err(PackageRunError::Env)?;
     let dir: &'a str = dir.into_bump_str();
-    let mut vars: Vec<(&'a str, &'a str), blaze_own::Bump<'a>> = Vec::new_in(bump);
+    let mut vars: Vec<(&'a str, &'a str), blaze_own::Bump<'a>> = Vec::new();
     vars.push(("CARGO_MANIFEST_DIR", dir));
     vars.push(("CARGO_MANIFEST_PATH", manifest.into_bump_str()));
     // The package's own facts; a build script's `rustc-env` pairs are the compile's alone.
@@ -4727,7 +4727,7 @@ fn moved_postings<'a>(
     }
     let alloc = bump.alloc();
     let mut pairs = Scratch::new(alloc);
-    let mut named = Vec::new_in(alloc);
+    let mut named = Vec::new();
     for &ask in moved {
         for postings in suites {
             named.clear();
@@ -4768,10 +4768,10 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     let capacity = specs.iter().filter(|spec| spec.digests.is_some())
         .try_fold(0usize, |n, spec| n.checked_add(spec.unit.tests.len()))
         .ok_or_else(|| DriveError::TooManyRows { count: usize::MAX })?;
-    let mut locations_bump: Vec<Location, blaze_own::Bump<'a>> = Vec::with_capacity_in(capacity, bump);
-    let mut prior_not_kept = Vec::with_capacity_in(capacity, bump);
-    let mut owners_bump: Vec<SuiteId, blaze_own::Bump<'a>> = Vec::with_capacity_in(capacity, bump);
-    let mut suite_meta_bump: Vec<SuiteTuiMeta, blaze_own::Bump<'a>> = Vec::with_capacity_in(specs.len(), bump);
+    let mut locations_bump: Vec<Location, blaze_own::Bump<'a>> = Vec::with_capacity(capacity);
+    let mut prior_not_kept = Vec::with_capacity(capacity);
+    let mut owners_bump: Vec<SuiteId, blaze_own::Bump<'a>> = Vec::with_capacity(capacity);
+    let mut suite_meta_bump: Vec<SuiteTuiMeta, blaze_own::Bump<'a>> = Vec::with_capacity(specs.len());
     let mut rows = { Scratch::with_capacity(capacity, alloc) };
     let mut row_meta: Scratch<(TestId, SuiteId, bool, bool)> = { Scratch::with_capacity(capacity, alloc) };
     let mut filtered = 0u32;
@@ -4807,7 +4807,7 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
             }
             let mut row = asked(unit, raw, &spec.builder, effective_grants, args, config.output);
             if specs.len() > 1 {
-                let mut path: String<blaze_own::Bump<'a>> = String::new_in(bump);
+                let mut path: String<blaze_own::Bump<'a>> = String::new();
                 blaze_own::text::format_into(&mut path, format_args!("{}/{}/{}", unit.package, unit.target, row.path));
                 row.path = path.into_bump_str();
             }
@@ -4885,7 +4885,7 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     // Identify the exact subset of suites with at least one runnable test that missed `TestCache`
     // (including tests still queued behind `config.plan.width` inside `TestLoop`).
     looked_misses.sort_unstable();
-    let mut dirty_bump: Vec<bool, blaze_own::Bump<'a>> = Vec::with_capacity_in(specs.len(), bump);
+    let mut dirty_bump: Vec<bool, blaze_own::Bump<'a>> = Vec::with_capacity(specs.len());
     dirty_bump.resize(specs.len(), false);
     for effect in pending_runs.iter() {
         if let Effect::Run { row, .. } = effect {

@@ -23,12 +23,9 @@
 //! bytes end to end. Code `c` below `n` is symbol `c`; [`ESCAPE`] is followed by one literal
 //! byte; any other code is a corrupt column.
 
-use blaze_int::Int;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use super::bits;
-use super::plant::{self, Plant};
 use super::{EncError, read8};
 
 /// The most symbols a table holds; code 255 is the escape.
@@ -86,21 +83,21 @@ impl Table {
         for (c, &(bytes, len)) in symbols.iter().take(MAX_SYMBOLS).enumerate() {
             table.symbols[c] = bytes;
             table.lens[c] = len;
-            table.order[c] = c.truncate_to::<u8>();
+            table.order[c] = c as u8;
         }
         let (symbols, lens) = (table.symbols, table.lens);
         table.order[..table.n].sort_unstable_by_key(|&c| {
             let c = usize::from(c);
-            (symbols[c].truncate_to::<u8>(), u8::MAX - lens[c], symbols[c])
+            ((symbols[c] as u8), u8::MAX - lens[c], symbols[c])
         });
         let mut at = 0usize;
         for b in 0..256usize {
-            table.first[b] = at.truncate_to::<u16>();
-            while at < table.n && usize::from(symbols[usize::from(table.order[at])].truncate_to::<u8>()) == b {
+            table.first[b] = at as u16;
+            while at < table.n && usize::from(symbols[usize::from(table.order[at])] as u8) == b {
                 at += 1;
             }
         }
-        table.first[256] = at.truncate_to::<u16>();
+        table.first[256] = at as u16;
         table
     }
 
@@ -119,7 +116,7 @@ impl Table {
         let b = usize::from(*s.get(at)?);
         for &code in &self.order[usize::from(self.first[b])..usize::from(self.first[b + 1])] {
             let len = usize::from(self.lens[usize::from(code)]);
-            if len <= have && (bytes & bits::mask((8 * len).truncate_to::<u8>())) == self.symbols[usize::from(code)] {
+            if len <= have && (bytes & bits::mask((8 * len) as u8)) == self.symbols[usize::from(code)] {
                 return Some((code, len));
             }
         }
@@ -127,11 +124,11 @@ impl Table {
     }
 
     /// The table built from `sample` (strings, of which at most [`SAMPLE`] bytes are read).
-    pub fn build(sample: &[&[u8]], alloc: Alloc<'_>) -> Result<Table, EncError> {
+    pub fn build(sample: &[&[u8]]) -> Result<Table, EncError> {
         let mut table = Table::empty();
-        let mut single = super::scratch::<u32>(CODES, alloc)?;
-        let mut pairs = super::scratch::<u32>(CODES * CODES, alloc)?;
-        let mut candidates = super::scratch::<(u64, u8, u64)>(0, alloc)?;
+        let mut single = super::scratch::<u32>(CODES);
+        let mut pairs = super::scratch::<u32>(CODES * CODES);
+        let mut candidates = super::scratch::<(u64, u8, u64)>(0);
         for _ in 0..ROUNDS {
             single.clear();
             single.resize(CODES, 0);
@@ -163,7 +160,7 @@ impl Table {
             }
             let symbol = |code: usize| -> Result<(u64, u8), EncError> {
                 if code >= 256 {
-                    return Ok(((code - 256).widen_to::<u64>(), 1));
+                    return Ok((((code - 256) as u64), 1));
                 }
                 if code >= table.n {
                     return Err(EncError::Corrupt { what: "unassigned FSST training code", at: code });
@@ -174,7 +171,7 @@ impl Table {
             for (code, &count) in single.iter().enumerate() {
                 if count > 0 {
                     let (bytes, len) = symbol(code)?;
-                    candidates.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                    candidates.reserve(1);
                     candidates.push((bytes, len, u64::from(count) * u64::from(len)));
                 }
             }
@@ -193,7 +190,7 @@ impl Table {
                     let (bb, bl) = symbol(b)?;
                     let len = (al + bl).min(8);
                     let bytes = (ab | (bb << (8 * u32::from(al)))) & bits::mask(8 * len);
-                    candidates.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                    candidates.reserve(1);
                     candidates.push((bytes, len, u64::from(count) * u64::from(len)));
                 }
             }
@@ -227,7 +224,7 @@ impl Table {
             what: "an escaped FSST string",
             len: s.len(),
         })?;
-        out.try_reserve(worst).map_err(blaze_own::AllocFailure::from)?;
+        out.reserve(worst);
         let mut at = 0;
         while let Some(&byte) = s.get(at) {
             match self.longest(s, at) {
@@ -237,9 +234,7 @@ impl Table {
                 }
                 None => {
                     out.push(ESCAPE);
-                    if !plant::on(Plant::EscapeDropsByte) {
-                        out.push(byte);
-                    }
+                    out.push(byte);
                     at += 1;
                 }
             }
@@ -257,7 +252,7 @@ impl Table {
         if out.len() < self.size() {
             return;
         }
-        out[0] = self.n.truncate_to::<u8>();
+        out[0] = self.n as u8;
         out[1..1 + self.n].copy_from_slice(&self.lens[..self.n]);
         let mut at = 1 + self.n;
         for c in 0..self.n {

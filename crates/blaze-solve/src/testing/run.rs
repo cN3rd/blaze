@@ -1,14 +1,12 @@
 //! The case runner: builds each case's world, solves its goals from one starting state, and
 //! compares every answer (and every expected variable value) with the case's expectation.
 
-use blaze_own::Int as _;
 use alloc::collections::BTreeMap;
 use std::collections::HashMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use blaze_own::Alloc;
 
 use super::parse::{CaseA, CaseError, CheckA, DeclA, Expect, FileA, Parsed, parse_file};
 use super::tys::TestTys;
@@ -95,11 +93,11 @@ pub fn run_text_with<T: Tys>(
                 }
             }
             Ok(Err(e)) => {
-                report.goals += case.goals.len().truncate_to::<u32>();
+                report.goals += (case.goals.len() as u32);
                 report.failures.push(format!("{file}:{}: case {} ({}): {e}", e.line, case.name, case.rule));
             }
             Err(p) => {
-                report.goals += case.goals.len().truncate_to::<u32>();
+                report.goals += (case.goals.len() as u32);
                 let why = p
                     .downcast_ref::<String>()
                     .cloned()
@@ -131,11 +129,11 @@ type GoalResult = (u32, bool, String, String);
 
 fn run_case<T: Tys>(case: &CaseA, decls: &[(u32, &DeclA)], tys: &mut T) -> Parsed<Vec<GoalResult>> {
     let world = World::build(decls)?;
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scratch = Scratch::new_in(alloc);
+
+    let mut scratch = Scratch::new();
     let mut vars: HashMap<String, crate::term::Ty> = HashMap::new();
-    let mut solver = Solver::new_in(alloc);
-    let mut reads: alloc::vec::Vec<Read, Alloc<'static>> = alloc::vec::Vec::new_in(alloc);
+    let mut solver = Solver::new();
+    let mut reads: alloc::vec::Vec<Read> = alloc::vec::Vec::new();
     let param_indices = name_indices(&case.params);
     let sc = ScopeLookup { params: &param_indices, bound: None };
     let mut clauses: Vec<Clause> = Vec::new();
@@ -244,7 +242,7 @@ fn run_case<T: Tys>(case: &CaseA, decls: &[(u32, &DeclA)], tys: &mut T) -> Parse
             }
             CheckA::Orphan(a) => {
                 let da = *world.names.impls.get(a).ok_or_else(|| CaseError { line, what: format!("no impl @{a}") })?;
-                let r = { coherence::orphan_check(tys, &Ask::new(&world), &mut reads, da, alloc) };
+                let r = { coherence::orphan_check(tys, &Ask::new(&world), &mut reads, da) };
                 let want = match g.expect {
                     Expect::Ok => Orphan::Ok,
                     Expect::NotLocal => Orphan::NotLocal,

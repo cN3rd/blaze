@@ -469,7 +469,7 @@ impl<'a> Kept<'a> {
     }
 
     pub fn new_in(alloc: SharedAlloc<'a>) -> Kept<'a> {
-        Kept { answer: Answer::new_in(alloc), causes: BTreeMap::new_in(alloc), records: BTreeMap::new_in(alloc), places: BTreeMap::new_in(alloc) }
+        Kept { answer: Answer::new_in(alloc), causes: BTreeMap::new(), records: BTreeMap::new(), places: BTreeMap::new() }
     }
 
     /// The request's answer kept with its causes over the last ones: each entered task's cause
@@ -478,7 +478,7 @@ impl<'a> Kept<'a> {
         for one in entered.iter() {
             causes.insert(one.name, (answer.serial, one.cause));
         }
-        let places = BTreeMap::new_in(*causes.allocator());
+        let places = BTreeMap::new();
         Kept { answer, causes, records, places }
     }
 }
@@ -649,7 +649,7 @@ pub struct PageDelta {
 
 /// One decoded 256-page leaf shard of a 2-level radix answer root (`BEX1`).
 pub struct RadixShard<'a> {
-    pub keys: alloc::boxed::Box<[Key; RADIX_LEAF_PAGES], SharedAlloc<'a>>,
+    pub keys: alloc::boxed::Box<[Key; RADIX_LEAF_PAGES]>,
 }
 
 /// A [`Kept`] as records: what to put, in order, and what the checkout's root names.
@@ -1451,7 +1451,7 @@ impl PageEncodeJob<'_, '_, '_> {
         let (bytes, mut records) = if changed {
             (page, built_records)
         } else {
-            (Vec::new_in(out_alloc), PageMetadata::empty(out_alloc))
+            (Vec::new(), PageMetadata::empty(out_alloc))
         };
         let empty = blaze_own::brand::replace_linear(&mut records.files, file_digests);
         drop(empty);
@@ -2120,7 +2120,7 @@ fn verify_page_jobs(
 }
 
 fn run_parts_serial<'k, 'm, 'a>(jobs: &[PartitionJob<'k, 'm>], alloc: SharedAlloc<'a>) -> SVec<'a, PartitionBuilt<'k, 'm, 'a>> {
-    let mut out = Vec::with_capacity_in(jobs.len(), alloc);
+    let mut out = Vec::with_capacity(jobs.len());
     for job in jobs {
         out.push(job.run(alloc));
     }
@@ -2128,7 +2128,7 @@ fn run_parts_serial<'k, 'm, 'a>(jobs: &[PartitionJob<'k, 'm>], alloc: SharedAllo
 }
 
 fn run_whole_serial<'a>(jobs: &[WholePageJob<'_, '_, '_>], alloc: SharedAlloc<'a>) -> SVec<'a, WholePageBuilt<'a>> {
-    let mut out = Vec::with_capacity_in(jobs.len(), alloc);
+    let mut out = Vec::with_capacity(jobs.len());
     for job in jobs {
         out.push(job.run(alloc));
     }
@@ -2922,7 +2922,7 @@ where
     if !built.windows(2).all(|pair| pair.first().map(|a| a.index) < pair.get(1).map(|b| b.index)) {
         built.sort_unstable_by_key(|one| one.index);
     }
-    let mut task_chunks = Vec::with_capacity_in(built_chunks.len(), alloc);
+    let mut task_chunks = Vec::with_capacity(built_chunks.len());
     let mut chunk_puts = job_buffer(built_chunks.len(), alloc);
     if tasks.is_some() {
         if !built_chunks.windows(2).all(|pair| pair.first().map(|a| a.0) < pair.get(1).map(|b| b.0)) {
@@ -2939,8 +2939,8 @@ where
 
     let mut directory = changes::directory(kept, alloc)?;
     let mut pages: SVec<'a, Key> = Vec::from_elem_in(Key::default(), count, alloc);
-    let mut puts: SVec<'a, (Key, SVec<'a, u8>)> = Vec::new_in(alloc);
-    let mut page_crcs: SVec<'a, Option<u32>> = Vec::new_in(alloc);
+    let mut puts: SVec<'a, (Key, SVec<'a, u8>)> = Vec::new();
+    let mut page_crcs: SVec<'a, Option<u32>> = Vec::new();
     let mut records = RecordIndex::new_in(0, alloc);
     let mut bytes = 0u64;
     let mut live_pages = 0u32;
@@ -3007,7 +3007,7 @@ where
             }
         }
         if all_old_shards_known {
-            let mut deltas = Vec::new_in(alloc);
+            let mut deltas = Vec::new();
             for shard_idx in 0..shard_count {
                 if *shard_unchanged.get(shard_idx).ok_or(bad_index)? {
                     continue;
@@ -3215,7 +3215,7 @@ pub fn decode_root_with<'a, 'g>(root: Sealed<'_>, get: impl FnMut(Key) -> Got<'g
     if compact && live_pages != 0 && task_chunk_count == 0 {
         return Err(PagesError::Count { page: ROOT_PAGE, count: 0 });
     }
-    let mut task_chunks = Vec::try_with_capacity_in(task_chunk_count.min(4096), alloc)
+    let mut task_chunks = Vec::try_with_capacity(task_chunk_count.min(4096))
         .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk keys", blaze_own::AllocFailure::from(why)))?;
     for _ in 0..task_chunk_count {
         let key = Key(r.id()?);
@@ -3235,7 +3235,7 @@ pub fn decode_root_with<'a, 'g>(root: Sealed<'_>, get: impl FnMut(Key) -> Got<'g
                 count: u32::try_from(count).unwrap_or(u32::MAX),
             });
         }
-        let mut pages = Vec::try_with_capacity_in(count, alloc)
+        let mut pages = Vec::try_with_capacity(count)
             .map_err(|why| PagesError::allocation(ROOT_PAGE, "page keys", blaze_own::AllocFailure::from(why)))?;
         let mut nonzero = 0u32;
         for _ in 0..count {
@@ -3261,7 +3261,7 @@ pub fn decode_root_with<'a, 'g>(root: Sealed<'_>, get: impl FnMut(Key) -> Got<'g
                 count: u32::try_from(shard_count).unwrap_or(u32::MAX),
             });
         }
-        let mut page_shards = Vec::try_with_capacity_in(shard_count, alloc)
+        let mut page_shards = Vec::try_with_capacity(shard_count)
             .map_err(|why| PagesError::allocation(ROOT_PAGE, "page shard keys", blaze_own::AllocFailure::from(why)))?;
         let mut nonempty_shards = 0u32;
         for _ in 0..shard_count {
@@ -3428,7 +3428,7 @@ fn restore_pages<'a, 'g>(
     let mut reader_pairs = guarded_column(0, alloc.local());
     // File pages can precede their rows. Keep only borrowed views until the
     // rows are available to verify the claims used by lazy plan lookups.
-    let mut file_pages = BTreeMap::new_in(alloc);
+    let mut file_pages = BTreeMap::new();
     let mut live = 0u32;
     let mut bytes = 0u64;
     let mut restore = |index: u32, sealed: Sealed<'g>| -> Result<(), PagesError> {
@@ -3738,7 +3738,7 @@ use super::{
 
     struct TestStored<'p, 'm> {
         bits: u8,
-        pages: &'m BTreeMap<u32, VerifiedPage<'p>, SharedAlloc<'static>>,
+        pages: &'m BTreeMap<u32, VerifiedPage<'p>>,
     }
     impl crate::StoredPages for TestStored<'_, '_> {
         fn page(&self, name: Name) -> Result<Option<&VerifiedPage<'_>>, PagesError> {
@@ -3784,7 +3784,7 @@ use super::{
     #[test]
     fn try_encode_par_rejects_stored_before_scheduling() {
         let alloc = blaze_own::testing::heap().shared();
-        let opened = BTreeMap::new_in(alloc);
+        let opened = BTreeMap::new();
         let stored = TestStored { bits: 1, pages: &opened };
         let mut kept = Kept::new_in(alloc);
         kept.answer = Answer::from_pages(&stored, Gen(9), alloc);
@@ -3825,7 +3825,7 @@ use super::{
         let reader = Name::new(Kind::BodyCheck, ContentId::of("page", b"reader"));
         let id = CellId { of, cell: Cell([1; 16]) };
         kept.answer.cells.insert(id, (ContentId::of("page", b"value"), Gen(1)));
-        let mut pairs = Vec::new_in(alloc);
+        let mut pairs = Vec::new();
         pairs.push((id, reader));
         kept.answer.readers = Readers::from_pairs(pairs, alloc);
         for duplicate in [false, true] {
@@ -3873,13 +3873,13 @@ use super::{
         let of = Name::new(Kind::BodyCheck, ContentId::of("retry", b"task"));
         kept.answer.owed_cells.insert(CellId { of, cell: Cell([1; 16]) }, Gen(1));
         let mut tasks = TaskTable::new_in(alloc);
-        let mut stale = Vec::new_in(alloc);
+        let mut stale = Vec::new();
         let cancelled = encode_compact_par(
             &kept, &mut tasks, None, |_| None, alloc,
             |jobs| run_parts_serial(jobs, alloc),
             |jobs| {
                 stale = run_whole_serial(jobs, alloc);
-                Vec::new_in(alloc)
+                Vec::new()
             },
         );
         assert!(cancelled.is_err());
@@ -3895,7 +3895,7 @@ use super::{
         let retry = encode_compact(&kept, &mut tasks, None, alloc).require("retry");
         assert_eq!(abandoned.root, retry.root);
         assert!(!retry.task_chunks.is_empty());
-        let mut missing = alloc::collections::BTreeSet::new_in(alloc);
+        let mut missing = alloc::collections::BTreeSet::new();
         for &key in retry.task_chunks.iter() {
             missing.insert(key);
         }
@@ -3913,7 +3913,7 @@ use super::{
         let mut kept = Kept::new_in(alloc);
         kept.answer.serial = Gen(7);
         let phase = Phase::new(Stage::Bodies, 0);
-        let mut reader_pairs = Vec::new_in(alloc);
+        let mut reader_pairs = Vec::new();
         for i in 0..96u32 {
             let file = Name::new(Kind::FileItems, ContentId::of("par file", &(i % 8).to_le_bytes()));
             let name = Name::new(Kind::BodyCheck, ContentId::of("par task", &i.to_le_bytes()));
@@ -3922,10 +3922,10 @@ use super::{
             let rec_key = Key(ContentId::of("par rec", &i.to_le_bytes()));
             let cell = Cell(digest_prefix16(&ContentId::of("par cell", &i.to_le_bytes())));
             let cid = CellId { of: name, cell };
-            let mut defines = Vec::new_in(alloc);
+            let mut defines = Vec::new();
             defines.push((cell, out));
-            let mut reads = Vec::new_in(alloc);
-            let mut by_cell = Vec::new_in(alloc);
+            let mut reads = Vec::new();
+            let mut by_cell = Vec::new();
             if i > 0 {
                 let prev = Name::new(Kind::BodyCheck, ContentId::of("par task", &(i - 1).to_le_bytes()));
                 let prev_cell = Cell(digest_prefix16(&ContentId::of("par cell", &(i - 1).to_le_bytes())));
@@ -3935,7 +3935,7 @@ use super::{
                 reader_pairs.push((prev_id, name));
             }
             kept.answer.cells.insert(cid, (out, Gen(7)));
-            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new_in(alloc)).push(name);
+            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new()).push(name);
             kept.places.insert(file, FilePlace { unit: file, edition: 3, flags: 1 });
             kept.answer.rows.insert(name, Row {
                 key: Key(src), phase, file, source: src, out, serial: Gen(7),
@@ -3976,14 +3976,14 @@ use super::{
             |_| None,
             alloc,
             |part_jobs| {
-                let mut out = Vec::with_capacity_in(part_jobs.len(), alloc);
+                let mut out = Vec::with_capacity(part_jobs.len());
                 for job in part_jobs.iter().rev() {
                     out.push(job.run(alloc));
                 }
                 out
             },
             |jobs| {
-                let mut out = Vec::with_capacity_in(jobs.len(), alloc);
+                let mut out = Vec::with_capacity(jobs.len());
                 for job in jobs.iter().rev() {
                     out.push(job.run_in_with_crc(alloc, alloc, Some(synthetic_crc)));
                 }
@@ -4010,7 +4010,7 @@ use super::{
         }
 
         // Round-trip decode over `par_rev.puts` must produce the exact same root (Rule 26).
-        let mut store: BTreeMap<Key, &[u8], _> = BTreeMap::new_in(alloc);
+        let mut store: BTreeMap<Key, &[u8], _> = BTreeMap::new();
         for (k, bytes) in par_rev.puts.iter() {
             store.insert(*k, bytes.as_slice());
         }
@@ -4055,7 +4055,7 @@ use super::{
         let mut kept = Kept::new_in(alloc);
         kept.answer.serial = Gen(3);
         let phase = Phase::new(Stage::Bodies, 0);
-        let mut reader_pairs = Vec::new_in(alloc);
+        let mut reader_pairs = Vec::new();
         for i in 0..64u32 {
             let file = Name::new(Kind::FileItems, ContentId::of("part file", &(i % 6).to_le_bytes()));
             let name = Name::new(Kind::BodyCheck, ContentId::of("part task", &i.to_le_bytes()));
@@ -4064,10 +4064,10 @@ use super::{
             let rec = Key(ContentId::of("part rec", &i.to_le_bytes()));
             let cell = Cell(digest_prefix16(&ContentId::of("part cell", &i.to_le_bytes())));
             let cid = CellId { of: name, cell };
-            let mut defines = Vec::new_in(alloc);
+            let mut defines = Vec::new();
             defines.push((cell, out));
-            let mut reads = Vec::new_in(alloc);
-            let mut by_cell = Vec::new_in(alloc);
+            let mut reads = Vec::new();
+            let mut by_cell = Vec::new();
             if i > 0 {
                 let prev = Name::new(Kind::BodyCheck, ContentId::of("part task", &(i - 1).to_le_bytes()));
                 let prev_cell = Cell(digest_prefix16(&ContentId::of("part cell", &(i - 1).to_le_bytes())));
@@ -4077,7 +4077,7 @@ use super::{
                 reader_pairs.push((prev_id, name));
             }
             kept.answer.cells.insert(cid, (out, Gen(3)));
-            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new_in(alloc)).push(name);
+            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new()).push(name);
             kept.places.insert(file, FilePlace { unit: file, edition: 3, flags: 1 });
             kept.answer.rows.insert(name, Row {
                 key: Key(src), phase, file, source: src, out, serial: Gen(3),
@@ -4097,13 +4097,13 @@ use super::{
             assert_eq!(encoded.is_radix(), bits > RADIX_FLAT_MAX_BITS);
             let half = half_pages(bits);
 
-            let mut store: BTreeMap<Key, &[u8], _> = BTreeMap::new_in(alloc);
+            let mut store: BTreeMap<Key, &[u8], _> = BTreeMap::new();
             for (k, bytes) in encoded.puts.iter() {
                 store.insert(*k, bytes.as_slice());
             }
 
             // Build lookup of page_key -> page_records len.
-            let mut recs_len: BTreeMap<Key, usize, _> = BTreeMap::new_in(alloc);
+            let mut recs_len: BTreeMap<Key, usize, _> = BTreeMap::new();
             for (k, recs) in encoded.page_records() {
                 recs_len.insert(k, recs.len());
             }
@@ -4201,7 +4201,7 @@ use super::{
             let body_rec = Key(ContentId::of("body rec", b"v1"));
 
             // Producer defines 12 cells on `producer_page`.
-            let mut defines = Vec::new_in(alloc);
+            let mut defines = Vec::new();
             let producer_cells: [_; 12] = core::array::from_fn(|i| {
                 let c = u8::try_from(i).require("producer cell index");
                 let cell = Cell([c + 1; 16]);
@@ -4220,39 +4220,39 @@ use super::{
             cold.answer.rows.insert(producer, Row {
                 key: tools.key(producer, &producer_src), phase: phase_names, file: producer_file,
                 source: producer_src, out: producer_rec.0, serial: Gen(1),
-                defines, reads: Vec::new_in(alloc), by_cell: Vec::new_in(alloc),
+                defines, reads: Vec::new(), by_cell: Vec::new(),
                 findings: 0, inline: false, failed: false,
             });
             cold.causes.insert(producer, (Gen(1), Cause::New));
             cold.records.insert(producer, producer_rec);
-            let mut prod_members = Vec::new_in(alloc);
+            let mut prod_members = Vec::new();
             prod_members.push(producer);
             cold.answer.by_file.insert(producer_file, prod_members);
             cold.places.insert(producer_file, FilePlace { unit: producer_file, edition: 3, flags: 0 });
 
             // Existing body already reads cell 0.
-            let mut b0_reads = Vec::new_in(alloc);
+            let mut b0_reads = Vec::new();
             b0_reads.push(producer_cells[0]);
-            let mut b0_idx = Vec::new_in(alloc);
+            let mut b0_idx = Vec::new();
             b0_idx.push(0u32);
             cold.answer.rows.insert(existing_body, Row {
                 key: tools.key(existing_body, &body_src), phase: phase_bodies, file: ws_file,
                 source: body_src, out: body_rec.0, serial: Gen(1),
-                defines: Vec::new_in(alloc), reads: b0_reads, by_cell: b0_idx,
+                defines: Vec::new(), reads: b0_reads, by_cell: b0_idx,
                 findings: 0, inline: false, failed: false,
             });
             cold.causes.insert(existing_body, (Gen(1), Cause::New));
             cold.records.insert(existing_body, body_rec);
-            let mut ws_members = Vec::new_in(alloc);
+            let mut ws_members = Vec::new();
             ws_members.push(existing_body);
             cold.answer.by_file.insert(ws_file, ws_members);
             cold.places.insert(ws_file, FilePlace { unit: ws_file, edition: 3, flags: 0 });
-            let mut rpairs = Vec::new_in(alloc);
+            let mut rpairs = Vec::new();
             rpairs.push((producer_cells[0].0, existing_body));
             cold.answer.readers = Readers::from_pairs(rpairs, alloc);
 
             let enc_v1 = encode_at_bits(&cold, bits, alloc);
-            let mut store: BTreeMap<Key, SVec<'_, u8>, _> = BTreeMap::new_in(alloc);
+            let mut store: BTreeMap<Key, SVec<'_, u8>, _> = BTreeMap::new();
             for (k, b) in enc_v1.puts.iter() {
                 store.insert(*k, SVec::from_slice_in(b, alloc));
             }
@@ -4264,7 +4264,7 @@ use super::{
             .require("decode root v1");
 
             // Capture producer's exact lower-half page key before the edit.
-            let page_key_in = |root: &Root<'_>, idx: u32, st: &BTreeMap<Key, SVec<'static, u8>, SharedAlloc<'static>>| -> Key {
+            let page_key_in = |root: &Root<'_>, idx: u32, st: &BTreeMap<Key, SVec<'static, u8>>| -> Key {
                 let i = usize::try_from(idx).unwrap_or(usize::MAX);
                 if !root.is_radix() {
                     root.pages[i]
@@ -4288,7 +4288,7 @@ use super::{
             assert_ne!(producer_page_key_v1, Key::default());
 
             // Pre-open all live pages into a `StoredPages` map.
-            let mut opened: BTreeMap<u32, VerifiedPage<'_>, SharedAlloc<'static>> = BTreeMap::new_in(alloc);
+            let mut opened: BTreeMap<u32, VerifiedPage<'_>> = BTreeMap::new();
             for idx in 0..(1u32 << bits) {
                 let k = page_key_in(&root_v1, idx, &store);
                 if k != Key::default() {
@@ -4299,7 +4299,7 @@ use super::{
             let stored = TestStored { bits, pages: &opened };
 
             // Edit: add `added_body` to `ws_file`, reading ALL 12 cells of `producer`!
-            let mut next_members = Vec::new_in(alloc);
+            let mut next_members = Vec::new();
             next_members.push(Planned { name: existing_body, phase: phase_bodies, file: ws_file, source: body_src });
             next_members.push(Planned { name: added_body, phase: phase_bodies, file: ws_file, source: body_src });
             next_members.sort_unstable_by_key(|p| p.name);
@@ -4309,28 +4309,28 @@ use super::{
             assert_eq!(eng.tasks().len(), 1);
             let task = eng.tasks()[0];
             assert_eq!(task.planned.name, added_body);
-            let mut reads = Vec::new_in(alloc);
+            let mut reads = Vec::new();
             for &(cid, dig) in producer_cells.iter() {
                 reads.push((cid, dig));
             }
             let mut batch = crate::Buffer::new_in(alloc);
             batch.done.push(crate::Done {
                 name: added_body, key: task.key, out: body_rec.0,
-                defines: Vec::new_in(alloc), reads, findings: 0, failed: false,
+                defines: Vec::new(), reads, findings: 0, failed: false,
             });
             eng.merge(core::slice::from_mut(&mut batch)).require("merge");
             assert_eq!(eng.next_phase().require("settled"), None);
             let crate::Finished { answer: edit_answer, causes: edit_causes, .. } = eng.finish().require("finish");
-            let mut payloads = BTreeMap::new_in(alloc);
+            let mut payloads = BTreeMap::new();
             payloads.insert(added_body, body_rec);
-            let edit_kept = Kept::after(BTreeMap::new_in(alloc), edit_answer, &edit_causes, payloads);
+            let edit_kept = Kept::after(BTreeMap::new(), edit_answer, &edit_causes, payloads);
 
             let enc_v2 = encode_changes(&edit_kept, &root_v1, alloc, |k| store.get(&k).map(|b| Sealed::hashed(k, b)))
                 .require("encode_changes");
             let deltas = enc_v2.page_deltas.as_ref().require("incremental deltas");
             assert_eq!(deltas.iter().any(|d| d.index == producer_page), sparse);
             // Every touched readers page must lie in the upper half and have 0 page_records!
-            let mut rec_map: BTreeMap<Key, usize, _> = BTreeMap::new_in(alloc);
+            let mut rec_map: BTreeMap<Key, usize, _> = BTreeMap::new();
             for (k, recs) in enc_v2.page_records() {
                 rec_map.insert(k, recs.len());
             }
@@ -4408,7 +4408,7 @@ use super::{
         let mut kept = Kept::new_in(alloc);
         kept.answer.serial = Gen(4);
 
-        let mut defines = Vec::new_in(alloc);
+        let mut defines = Vec::new();
         defines.push((standing_cell, standing_digest));
         defines.push((owed_cell, owed_digest));
         defines.push((newer_cell, newer_digest));
@@ -4427,8 +4427,8 @@ use super::{
                 out: prod_out,
                 serial: Gen(4),
                 defines,
-                reads: Vec::new_in(alloc),
-                by_cell: Vec::new_in(alloc),
+                reads: Vec::new(),
+                by_cell: Vec::new(),
                 findings: 0,
                 inline: false,
                 failed: false,
@@ -4436,12 +4436,12 @@ use super::{
         );
         kept.causes.insert(producer, (Gen(4), Cause::KeyMoved));
         kept.records.insert(producer, Key(prod_out));
-        let mut prod_members = Vec::new_in(alloc);
+        let mut prod_members = Vec::new();
         prod_members.push(producer);
         kept.answer.by_file.insert(prod_file, prod_members);
         kept.places.insert(prod_file, FilePlace { unit: prod_file, edition: 3, flags: 0 });
 
-        let mut reads = Vec::new_in(alloc);
+        let mut reads = Vec::new();
         reads.push((standing_cid, standing_digest));
         reads.push((owed_cid, blaze_drive::key::ABSENT));
         reads.push((newer_cid, blaze_drive::key::ABSENT));
@@ -4456,7 +4456,7 @@ use super::{
                 source: reader_src,
                 out: reader_out,
                 serial: Gen(3),
-                defines: Vec::new_in(alloc),
+                defines: Vec::new(),
                 reads,
                 by_cell,
                 findings: 0,
@@ -4466,12 +4466,12 @@ use super::{
         );
         kept.causes.insert(reader, (Gen(3), Cause::New));
         kept.records.insert(reader, Key(reader_out));
-        let mut reader_members = Vec::new_in(alloc);
+        let mut reader_members = Vec::new();
         reader_members.push(reader);
         kept.answer.by_file.insert(reader_file, reader_members);
         kept.places.insert(reader_file, FilePlace { unit: reader_file, edition: 3, flags: 0 });
 
-        let mut rpairs = Vec::new_in(alloc);
+        let mut rpairs = Vec::new();
         rpairs.push((standing_cid, reader));
         rpairs.push((owed_cid, reader));
         rpairs.push((newer_cid, reader));
@@ -4480,7 +4480,7 @@ use super::{
 
         let mut tasks = TaskTable::new_in(alloc);
         let encoded = encode_compact(&kept, &mut tasks, None, alloc).require("encode_compact");
-        let mut store: BTreeMap<Key, &[u8], _> = BTreeMap::new_in(alloc);
+        let mut store: BTreeMap<Key, &[u8], _> = BTreeMap::new();
         for (k, bytes) in encoded.puts.iter() {
             store.insert(*k, bytes.as_slice());
         }
@@ -4521,7 +4521,7 @@ use super::{
             let name = Name::new(Kind::Signature, ContentId::of("cpar prod", &p.to_le_bytes()));
             let src = ContentId::of("cpar prod src", &p.to_le_bytes());
             let out = ContentId::of("cpar prod out", &p.to_le_bytes());
-            let mut defines = Vec::new_in(alloc);
+            let mut defines = Vec::new();
             for c in 0..cells_per_producer {
                 let mut raw = [0u8; 16];
                 raw[..4].copy_from_slice(&p.to_le_bytes());
@@ -4534,7 +4534,7 @@ use super::{
                     {  hot_cells.push((cid, out)) };
                 }
             }
-            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new_in(alloc)).push(name);
+            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new()).push(name);
             kept.places.insert(file, FilePlace { unit: file, edition: 3, flags: 1 });
             kept.answer.rows.insert(
                 name,
@@ -4546,8 +4546,8 @@ use super::{
                     out,
                     serial: Gen(9),
                     defines,
-                    reads: Vec::new_in(alloc),
-                    by_cell: Vec::new_in(alloc),
+                    reads: Vec::new(),
+                    by_cell: Vec::new(),
                     findings: 0,
                     inline: false,
                     failed: false,
@@ -4562,15 +4562,15 @@ use super::{
         let orphan_read_cid = CellId { of: orphan_read_owner, cell: Cell([0xAB; 16]) };
 
         // 160 body tasks each reading 128 hot cells => 20,480 read & reader edges (>= SCAN_PAR_MIN).
-        let mut reader_pairs = Vec::new_in(alloc);
+        let mut reader_pairs = Vec::new();
         let num_bodies: u32 = 160;
         for b in 0..num_bodies {
             let file = Name::new(Kind::FileItems, ContentId::of("cpar body file", &(b % 12).to_le_bytes()));
             let name = Name::new(Kind::BodyCheck, ContentId::of("cpar body", &b.to_le_bytes()));
             let src = ContentId::of("cpar body src", &b.to_le_bytes());
             let out = ContentId::of("cpar body out", &b.to_le_bytes());
-            let mut reads = Vec::new_in(alloc);
-            let mut by_cell = Vec::new_in(alloc);
+            let mut reads = Vec::new();
+            let mut by_cell = Vec::new();
             for k in 0..128usize {
                 let idx = (usize::try_from(b).unwrap_or(0) + k * 2) % hot_cells.len();
                 let (cid, dig) = hot_cells[idx];
@@ -4586,7 +4586,7 @@ use super::{
                 by_cell.push(128);
                 reader_pairs.push((orphan_read_cid, name));
             }
-            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new_in(alloc)).push(name);
+            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new()).push(name);
             kept.places.insert(file, FilePlace { unit: file, edition: 3, flags: 0 });
             kept.answer.rows.insert(
                 name,
@@ -4597,7 +4597,7 @@ use super::{
                     source: src,
                     out,
                     serial: Gen(9),
-                    defines: Vec::new_in(alloc),
+                    defines: Vec::new(),
                     reads,
                     by_cell,
                     findings: b % 4,
@@ -4659,7 +4659,7 @@ use super::{
             alloc,
             |part_jobs| {
                 part_jobs_seen = part_jobs.len();
-                let mut out = Vec::with_capacity_in(part_jobs.len(), alloc);
+                let mut out = Vec::with_capacity(part_jobs.len());
                 for job in part_jobs.iter().rev() {
                     out.push(job.run(alloc));
                 }
@@ -4667,7 +4667,7 @@ use super::{
             },
             |jobs| {
                 page_jobs_seen = jobs.len();
-                let mut out = Vec::with_capacity_in(jobs.len(), alloc);
+                let mut out = Vec::with_capacity(jobs.len());
                 for job in jobs.iter().rev() {
                     out.push(job.run_in_with_crc(alloc, alloc, Some(synthetic_crc)));
                 }
@@ -4697,7 +4697,7 @@ use super::{
             |_| None,
             alloc,
             |part_jobs| {
-                let mut out = Vec::with_capacity_in(part_jobs.len(), alloc);
+                let mut out = Vec::with_capacity(part_jobs.len());
                 for worker in (0..4usize).rev() {
                     let mut idx = worker;
                     while idx < part_jobs.len() {
@@ -4708,7 +4708,7 @@ use super::{
                 out
             },
             |jobs| {
-                let mut out = Vec::with_capacity_in(jobs.len(), alloc);
+                let mut out = Vec::with_capacity(jobs.len());
                 for worker in (0..4usize).rev() {
                     let mut idx = worker;
                     while idx < jobs.len() {
@@ -4745,7 +4745,7 @@ use super::{
         }
 
         // Round-trip `decode_compact` over multi-threaded `par_mt_out.encoded.puts`.
-        let mut store: BTreeMap<Key, &[u8], _> = BTreeMap::new_in(alloc);
+        let mut store: BTreeMap<Key, &[u8], _> = BTreeMap::new();
         for (k, bytes) in par_mt_out.encoded.puts.iter() {
             store.insert(*k, bytes.as_slice());
         }
@@ -4768,7 +4768,7 @@ use super::{
         kept.answer.serial = Gen(5);
         let phase = Phase::new(Stage::Bodies, 0);
         let mut task_names = guarded_column(32, alloc.local());
-        let mut reader_pairs = Vec::new_in(alloc);
+        let mut reader_pairs = Vec::new();
         for i in 0..32u32 {
             let file = Name::new(Kind::FileItems, ContentId::of("nonmono file", &(i % 4).to_le_bytes()));
             let name = Name::new(Kind::BodyCheck, ContentId::of("nonmono task", &i.to_le_bytes()));
@@ -4777,10 +4777,10 @@ use super::{
             let out = ContentId::of("nonmono out", &i.to_le_bytes());
             let cell = Cell(digest_prefix16(&ContentId::of("nonmono cell", &i.to_le_bytes())));
             let cid = CellId { of: name, cell };
-            let mut defines = Vec::new_in(alloc);
+            let mut defines = Vec::new();
             defines.push((cell, out));
-            let mut reads = Vec::new_in(alloc);
-            let mut by_cell = Vec::new_in(alloc);
+            let mut reads = Vec::new();
+            let mut by_cell = Vec::new();
             if i > 0 {
                 let prev = task_names[usize::try_from(i - 1).unwrap_or(0)];
                 let prev_cell = Cell(digest_prefix16(&ContentId::of("nonmono cell", &(i - 1).to_le_bytes())));
@@ -4790,7 +4790,7 @@ use super::{
                 reader_pairs.push((prev_id, name));
             }
             kept.answer.cells.insert(cid, (out, Gen(5)));
-            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new_in(alloc)).push(name);
+            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new()).push(name);
             kept.places.insert(file, FilePlace { unit: file, edition: 3, flags: 0 });
             kept.answer.rows.insert(
                 name,
@@ -4842,14 +4842,14 @@ use super::{
             |_| None,
             alloc,
             |jobs| {
-                let mut out = Vec::with_capacity_in(jobs.len(), alloc);
+                let mut out = Vec::with_capacity(jobs.len());
                 for job in jobs.iter().rev() {
                     out.push(job.run(alloc));
                 }
                 out
             },
             |jobs| {
-                let mut out = Vec::with_capacity_in(jobs.len(), alloc);
+                let mut out = Vec::with_capacity(jobs.len());
                 for job in jobs.iter().rev() {
                     out.push(job.run(alloc));
                 }
@@ -4914,7 +4914,7 @@ use super::{
         let hub_out = make_id(0x3333, 0);
         let hub_src = make_id(0x4444, 0);
 
-        let mut hub_defs = Vec::with_capacity_in(1, alloc);
+        let mut hub_defs = Vec::with_capacity(1);
         hub_defs.push((hub_cell, hub_out));
         kept.answer.cells.insert(hub_cid, (hub_out, Gen(7)));
         kept.answer.rows.insert(
@@ -4927,21 +4927,21 @@ use super::{
                 out: hub_out,
                 serial: Gen(7),
                 defines: hub_defs,
-                reads: Vec::new_in(alloc),
-                by_cell: Vec::new_in(alloc),
+                reads: Vec::new(),
+                by_cell: Vec::new(),
                 findings: 0,
                 inline: false,
                 failed: false,
             },
         );
-        kept.answer.by_file.entry(hub_file).or_insert_with(|| Vec::new_in(alloc)).push(hub_name);
+        kept.answer.by_file.entry(hub_file).or_insert_with(|| Vec::new()).push(hub_name);
         kept.places.insert(hub_file, FilePlace { unit: hub_file, edition: 3, flags: 0 });
         kept.records.insert(hub_name, Key(hub_out));
 
         let mut queried_rows = guarded_column(QUERIED, alloc.local());
         let mut bloom_reader_names = guarded_column(usize::try_from(BLOOM_READERS).require("reader count"), alloc.local());
         let mut expected_even_readers = guarded_column(usize::try_from(BLOOM_READERS / 2).require("even reader count"), alloc.local());
-        let mut reader_pairs: SVec<'_, (CellId, Name)> = Vec::with_capacity_in(usize::try_from(BLOOM_READERS).unwrap_or(0), alloc);
+        let mut reader_pairs: SVec<'_, (CellId, Name)> = Vec::with_capacity(usize::try_from(BLOOM_READERS).unwrap_or(0));
         let stride = TOTAL_ROWS / u32::try_from(QUERIED).unwrap_or(1);
 
         for i in 1..TOTAL_ROWS {
@@ -4955,10 +4955,10 @@ use super::{
             let cell = Cell(cbytes);
             let cid = CellId { of: name, cell };
 
-            let mut defines = Vec::with_capacity_in(1, alloc);
+            let mut defines = Vec::with_capacity(1);
             defines.push((cell, out));
-            let mut reads = Vec::new_in(alloc);
-            let mut by_cell = Vec::new_in(alloc);
+            let mut reads = Vec::new();
+            let mut by_cell = Vec::new();
             if i <= BLOOM_READERS {
                 reads.push((hub_cid, hub_out));
                 by_cell.push(0u32);
@@ -4974,7 +4974,7 @@ use super::{
                 {  bloom_reader_names.push(name) };
             }
             kept.answer.cells.insert(cid, (out, Gen(7)));
-            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new_in(alloc)).push(name);
+            kept.answer.by_file.entry(file).or_insert_with(|| Vec::new()).push(name);
             kept.places.entry(file).or_insert(FilePlace { unit: file, edition: 3, flags: 0 });
             kept.answer.rows.insert(
                 name,
@@ -5010,7 +5010,7 @@ use super::{
         // ~1.5 rows/page average).
         let mut tasks = TaskTable::new_in(alloc);
         let encoded = encode_compact_at_bits(&kept, &mut tasks, MOST_BITS, alloc).require("encode 50k compact");
-        let mut store: BTreeMap<Key, &[u8], _> = BTreeMap::new_in(alloc);
+        let mut store: BTreeMap<Key, &[u8], _> = BTreeMap::new();
         for (k, bytes) in encoded.puts.iter() {
             store.insert(*k, bytes.as_slice());
         }
@@ -5030,9 +5030,9 @@ use super::{
         struct CountingStored<'p, 'locks> {
             root: &'p Root<'p>,
             tasks: &'p TaskTable<'p>,
-            store: &'p BTreeMap<Key, &'p [u8], SharedAlloc<'static>>,
+            store: &'p BTreeMap<Key, &'p [u8]>,
             shard_locks: &'locks [OnceLock<RadixShard<'static>>],
-            page_locks: &'locks [OnceLock<alloc::boxed::Box<VerifiedPage<'p>, SharedAlloc<'static>>>],
+            page_locks: &'locks [OnceLock<alloc::boxed::Box<VerifiedPage<'p>>>],
             alloc: SharedAlloc<'static>,
             pages_hashed: AtomicUsize,
             rows_hashed: AtomicUsize,
@@ -5229,7 +5229,7 @@ use super::{
             let phase = Phase::new(Stage::Bodies, 0);
             let file = Name::new(Kind::FileItems, ContentId::of("radix dedup file", b"f"));
             kept.places.insert(file, FilePlace { unit: file, edition: 3, flags: 0 });
-            let mut file_members = Vec::new_in(alloc);
+            let mut file_members = Vec::new();
             for i in 0..600u32 {
                 let name = Name::new(Kind::BodyCheck, ContentId::of("radix dedup task", &i.to_le_bytes()));
                 file_members.push(name);
@@ -5246,9 +5246,9 @@ use super::{
                         source: src,
                         out,
                         serial: row_gen,
-                        defines: Vec::new_in(alloc),
-                        reads: Vec::new_in(alloc),
-                        by_cell: Vec::new_in(alloc),
+                        defines: Vec::new(),
+                        reads: Vec::new(),
+                        by_cell: Vec::new(),
                         findings: 0,
                         inline: false,
                         failed: false,
@@ -5281,7 +5281,7 @@ use super::{
         assert!(enc_v1.is_radix());
         assert!(enc_v1.task_puts > 300, "v1 must span >300 live pages across radix shards, got {}", enc_v1.task_puts);
 
-        let mut store_v1: alloc::collections::BTreeMap<Key, SVec<'_, u8>, _> = alloc::collections::BTreeMap::new_in(alloc);
+        let mut store_v1: alloc::collections::BTreeMap<Key, SVec<'_, u8>, _> = alloc::collections::BTreeMap::new();
         for (k, b) in enc_v1.puts.iter() {
             store_v1.insert(*k, Vec::from_slice_in(b.as_slice(), alloc));
         }
@@ -5307,7 +5307,7 @@ use super::{
         );
         assert!(matches!(torn, Err(PagesError::Digest { page: ROOT_PAGE, .. })));
         assert_eq!((retry.total_slots(), retry.cell_count()), (0, 0));
-        let mut tasks_v2 = tasks_v1.clone_in(alloc);
+        let mut tasks_v2 = tasks_v1.clone();
         let enc_v2 = encode_compact_with(
             &kept_v2,
             &mut tasks_v2,

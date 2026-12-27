@@ -5,9 +5,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
-use core::alloc::Allocator;
-
 use alloc::vec::Vec;
 
 use crate::path::{PathError, push_segments};
@@ -33,7 +30,7 @@ pub enum MountsError {
 }
 
 /// Why a spelled path names no root.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(PartialEq, Eq, Debug)]
 pub enum Unmounted {
     /// The path itself is refused (not UTF-8, a NUL, too long, `..` past `/`).
     Path(PathError),
@@ -53,7 +50,11 @@ pub struct Mounts<'g> {
 }
 
 impl<'g> Mounts<'g> {
-    pub fn new(mounts: &'g [Mount<'g>], cwd: Option<&'g [u8]>, roots: &Roots<'_>) -> Result<Mounts<'g>, MountsError> {
+    pub fn new(
+        mounts: &'g [Mount<'g>],
+        cwd: Option<&'g [u8]>,
+        roots: &Roots<'_>,
+    ) -> Result<Mounts<'g>, MountsError> {
         if cwd.map_or(false, |cwd| !canonical_absolute(cwd)) {
             return Err(MountsError::Spelling { at: 0 });
         }
@@ -94,14 +95,14 @@ impl<'g> Mounts<'g> {
     /// The root `path` is under, its relative path left in `out` (cleared first, canonical, at
     /// most `most` bytes). A relative `path` is read from the working directory; `.` and `..`
     /// are taken lexically (lib.rs); the longest mount covering the result wins.
-    pub fn resolve<A: Allocator + core::alloc::AllocatorNightly>(&self, path: &[u8], most: u32, out: &mut Vec<u8, A>) -> Result<RootId, Unmounted> {
+    pub fn resolve(&self, path: &[u8], most: u32, out: &mut Vec<u8>) -> Result<RootId, Unmounted> {
         out.clear();
         core::str::from_utf8(path).map_err(PathError::NotUtf8).map_err(Unmounted::Path)?;
         if path.first() != Some(&b'/') {
             let cwd = self.cwd.ok_or(Unmounted::NoCwd)?;
-            push_segments(cwd, out, Vec::truncate, Vec::try_extend_from_slice).map_err(Unmounted::Path)?;
+            push_segments(cwd, out).map_err(Unmounted::Path)?;
         }
-        push_segments(path, out, Vec::truncate, Vec::try_extend_from_slice).map_err(Unmounted::Path)?;
+        push_segments(path, out).map_err(Unmounted::Path)?;
         let mut best: Option<(usize, RootId)> = None;
         for mount in self.mounts {
             let inner = mount.spelling.strip_prefix(b"/").ok_or(Unmounted::Outside)?;
@@ -124,12 +125,15 @@ impl<'g> Mounts<'g> {
 }
 
 fn distinct(mounts: &[Mount<'_>]) -> Result<(), MountsError> {
-    if mounts.iter().zip(mounts.iter().skip(1)).all(|(left, right)| left.spelling < right.spelling) {
+    if mounts.iter().zip(mounts.iter().skip(1)).all(|(left, right)| left.spelling < right.spelling)
+    {
         return Ok(());
     }
     if mounts.len() <= 16 {
         for (second, mount) in mounts.iter().enumerate() {
-            if let Some(first) = mounts.iter().take(second).position(|m| m.spelling == mount.spelling) {
+            if let Some(first) =
+                mounts.iter().take(second).position(|m| m.spelling == mount.spelling)
+            {
                 return Err(MountsError::Twice { first, second });
             }
         }
@@ -171,7 +175,8 @@ fn indexed_distinct(mounts: &[Mount<'_>]) -> Result<(), MountsError> {
             if earliest.map_or(false, |(best, _)| second >= best) {
                 break;
             }
-            if let Ok(found) = indices.binary_search_by(|&i| spelling(i).cmp(&Some(later.spelling))) {
+            if let Ok(found) = indices.binary_search_by(|&i| spelling(i).cmp(&Some(later.spelling)))
+            {
                 if let Some(&first) = indices.get(found) {
                     earliest = Some((second, base + usize::from(first)));
                     break;
@@ -196,7 +201,9 @@ fn canonical_absolute(spelling: &[u8]) -> bool {
         b"/" => true,
         [b'/', rest @ ..] => {
             !rest.is_empty()
-                && rest.split(|b| *b == b'/').all(|segment| !matches!(segment, b"" | b"." | b"..") && !segment.contains(&0))
+                && rest
+                    .split(|b| *b == b'/')
+                    .all(|segment| !matches!(segment, b"" | b"." | b"..") && !segment.contains(&0))
                 && core::str::from_utf8(rest).is_ok()
         }
         _ => false,

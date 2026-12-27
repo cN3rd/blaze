@@ -497,7 +497,7 @@ mod tests {
     ) -> DirectAirLowering<Alloc<'_>> {
         let mut body = AirBodyBuilder::new(blaze_typeck::typed_body::PortableTys::new());
         let mut root_places = CapVec::new();
-        let mut ground_types = Vec::new_in(alloc);
+        let mut ground_types = Vec::new();
         let mut air_types = crate::instance::PtyMap::new_in(alloc);
         for (ground, portable, kind) in [
             (unit, PortableTy::Unit, LocalKind::Return),
@@ -535,8 +535,8 @@ mod tests {
             entry: None,
             using_caps: crate::UsingCapList::EMPTY,
             ground_types,
-            refs: Vec::new_in(alloc),
-            callees: Vec::new_in(alloc),
+            refs: Vec::new(),
+            callees: Vec::new(),
         }
     }
 

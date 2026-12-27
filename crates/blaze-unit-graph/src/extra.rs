@@ -6,7 +6,6 @@
 
 use blaze_manifest::layout::ExtraKind;
 use blaze_own::Alloc;
-use blaze_own::String;
 
 use crate::{Scratch, Text, UnitKind};
 
@@ -28,7 +27,7 @@ impl<'a> Extra<'a> {
     pub fn of(target: &blaze_manifest::layout::ExtraTarget<'_>, root: Text<'a>, alloc: Alloc<'a>) -> Extra<'a> {
         Extra {
             kind: target.kind,
-            name: String::from_str_in(&target.name, alloc),
+            name: String::from(&target.name),
             root,
             harness: target.harness,
             test: target.test,

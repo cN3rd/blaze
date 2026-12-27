@@ -8,7 +8,7 @@
 #![cfg(test)]
 
 use std::format;
-use alloc::string::String;
+use std::string::String;
 
 use crate::must_ok;
 use crate::flow::{Block, BorrowKind, Flow, FlowBuilder, Local, Operand, Place, Span, Stmt, StmtKind};
@@ -16,14 +16,14 @@ use crate::suspend::{SavedPlant, saved, saved_planted};
 
 const S: Span = Span { lo: 0, hi: 0 };
 
-fn finish(b: FlowBuilder<blaze_own::Alloc<'static>>) -> Flow<blaze_own::Alloc<'static>> {
+fn finish(b: FlowBuilder) -> Flow {
     let flow = must_ok(b.finish(), "a well-formed suspend fixture");
     crate::loans::assert_tiers_equal_for_fixture(&flow);
     flow
 }
 
 /// The first `Suspend` statement of the flow.
-fn first_suspend(flow: &Flow<blaze_own::Alloc<'static>>) -> Stmt {
+fn first_suspend(flow: &Flow) -> Stmt {
     match flow.stmts.iter().position(|r| matches!(r.kind, StmtKind::Suspend { .. })) {
         Some(s) => Stmt(crate::low32(s)),
         None => panic!("the flow has no suspend"),
@@ -40,7 +40,7 @@ fn first_suspend(flow: &Flow<blaze_own::Alloc<'static>>) -> Stmt {
 /// Expected: passes (one of the four `suspend` tests in `test blaze-flow: exit 0; N passed`).
 #[test]
 fn a_local_used_after_the_suspension_is_saved() {
-    let mut b = FlowBuilder::new_in(3, 0, crate::test_alloc());
+    let mut b = FlowBuilder::new(3, 0);
     let (bb0, resume, cancel) = (b.block(), b.block(), b.block());
     b.start(bb0);
     b.stmt(StmtKind::StorageLive(Local(1)), S);
@@ -55,7 +55,7 @@ fn a_local_used_after_the_suspension_is_saved() {
     b.ret(S);
     let flow = finish(b);
     let s = first_suspend(&flow);
-    let got = match saved(&flow, crate::test_alloc()) {
+    let got = match saved(&flow) {
         Ok(g) => g,
         Err(e) => panic!("{e:?}"),
     };
@@ -67,7 +67,7 @@ fn a_local_used_after_the_suspension_is_saved() {
 
 #[test]
 fn activation_after_resume_keeps_the_reservation_until_storage_dead() {
-    let mut b = FlowBuilder::new_in(3, 0, crate::test_alloc());
+    let mut b = FlowBuilder::new(3, 0);
     let o = b.origin(false);
     b.mentions(2, o);
     let (entry, resume, cancel) = (b.block(), b.block(), b.block());
@@ -83,7 +83,7 @@ fn activation_after_resume_keeps_the_reservation_until_storage_dead() {
     b.stmt(StmtKind::StorageDead(Local(2)), S);
     b.ret(S);
     let flow = finish(b);
-    let got = must_ok(saved(&flow, crate::test_alloc()), "saved reservation");
+    let got = must_ok(saved(&flow), "saved reservation");
     assert!(got.is_saved(Local(1)));
     assert!(got.is_saved(Local(2)));
 }
@@ -99,7 +99,7 @@ fn activation_after_resume_keeps_the_reservation_until_storage_dead() {
 /// Expected: passes.
 #[test]
 fn a_local_dead_before_the_suspension_is_not_saved() {
-    let mut b = FlowBuilder::new_in(3, 0, crate::test_alloc());
+    let mut b = FlowBuilder::new(3, 0);
     let o = b.origin(false);
     b.mentions(2, o);
     let (bb0, resume, cancel) = (b.block(), b.block(), b.block());
@@ -115,7 +115,7 @@ fn a_local_dead_before_the_suspension_is_not_saved() {
     b.ret(S);
     let flow = finish(b);
     let s = first_suspend(&flow);
-    let got = match saved(&flow, crate::test_alloc()) {
+    let got = match saved(&flow) {
         Ok(g) => g,
         Err(e) => panic!("{e:?}"),
     };
@@ -124,8 +124,8 @@ fn a_local_dead_before_the_suspension_is_not_saved() {
 
 /// The flow of the borrowed-local case: `s0 live _1; s1 _1 = const; s2 _2 = &_1; s3 suspend;
 /// return` on both paths.
-fn borrowed_flow() -> Flow<blaze_own::Alloc<'static>> {
-    let mut b = FlowBuilder::new_in(3, 0, crate::test_alloc());
+fn borrowed_flow() -> Flow {
+    let mut b = FlowBuilder::new(3, 0);
     let o = b.origin(false);
     b.mentions(2, o);
     let (bb0, resume, cancel): (Block, Block, Block) = (b.block(), b.block(), b.block());
@@ -144,7 +144,7 @@ fn borrowed_flow() -> Flow<blaze_own::Alloc<'static>> {
 fn borrowed_case(plant: SavedPlant) -> Result<(), String> {
     let flow = borrowed_flow();
     let s = first_suspend(&flow);
-    let got = match saved_planted(&flow, plant, crate::test_alloc()) {
+    let got = match saved_planted(&flow, plant) {
         Ok(g) => g,
         Err(e) => return Err(format!("{e:?}")),
     };
@@ -191,7 +191,7 @@ fn a_borrowed_local_is_saved_even_if_unused_after() {
 /// Expected: passes.
 #[test]
 fn a_local_used_only_on_the_cancel_path_is_saved() {
-    let mut b = FlowBuilder::new_in(2, 0, crate::test_alloc());
+    let mut b = FlowBuilder::new(2, 0);
     let (bb0, resume, cancel) = (b.block(), b.block(), b.block());
     b.start(bb0);
     b.stmt(StmtKind::StorageLive(Local(1)), S);
@@ -206,13 +206,13 @@ fn a_local_used_only_on_the_cancel_path_is_saved() {
     b.ret(S);
     let flow = finish(b);
     let s = first_suspend(&flow);
-    let got = match saved(&flow, crate::test_alloc()) {
+    let got = match saved(&flow) {
         Ok(g) => g,
         Err(e) => panic!("{e:?}"),
     };
     assert!(got.is_saved(Local(1)), "local _1 must be saved: the cancel path of suspend {s} drops it");
 
-    let mut b = FlowBuilder::new_in(3, 0, crate::test_alloc());
+    let mut b = FlowBuilder::new(3, 0);
     let (bb0, resume, cancel) = (b.block(), b.block(), b.block());
     b.start(bb0);
     b.stmt(StmtKind::StorageLive(Local(1)), S);
@@ -232,7 +232,7 @@ fn a_local_used_only_on_the_cancel_path_is_saved() {
     b.ret(S);
     let flow = finish(b);
     let s = first_suspend(&flow);
-    let got = match saved(&flow, crate::test_alloc()) {
+    let got = match saved(&flow) {
         Ok(g) => g,
         Err(e) => panic!("{e:?}"),
     };
@@ -245,7 +245,7 @@ fn a_local_used_only_on_the_cancel_path_is_saved() {
 
 #[test]
 fn unreachable_storage_and_borrows_do_not_change_a_reachable_suspend() {
-    let mut b = FlowBuilder::new_in(4, 0, crate::test_alloc());
+    let mut b = FlowBuilder::new(4, 0);
     let o = b.origin(false);
     b.mentions(3, o);
     let (entry, dead, park, resume, cancel) = (b.block(), b.block(), b.block(), b.block(), b.block());
@@ -267,14 +267,14 @@ fn unreachable_storage_and_borrows_do_not_change_a_reachable_suspend() {
     b.start(cancel);
     b.ret(S);
     let flow = finish(b);
-    let got = must_ok(saved(&flow, crate::test_alloc()), "reachable suspend");
+    let got = must_ok(saved(&flow), "reachable suspend");
     assert!(got.is_saved(Local(1)), "the reachable lifetime starts at entry");
     assert!(!got.is_saved(Local(2)), "only a dead predecessor borrows _2");
 }
 
 #[test]
 fn disconnected_suspend_counts_but_saves_no_locals() {
-    let mut b = FlowBuilder::new_in(2, 0, crate::test_alloc());
+    let mut b = FlowBuilder::new(2, 0);
     let (entry, dead, resume) = (b.block(), b.block(), b.block());
     b.start(entry);
     b.ret(S);
@@ -286,7 +286,7 @@ fn disconnected_suspend_counts_but_saves_no_locals() {
     b.assign(Place(0), Operand::Copy(Place(1)), S);
     b.ret(S);
     let flow = finish(b);
-    let got = must_ok(saved(&flow, crate::test_alloc()), "disconnected suspend");
+    let got = must_ok(saved(&flow), "disconnected suspend");
     assert_eq!(got.suspends, 1);
     assert!(!got.is_saved(Local(1)));
 }
@@ -296,7 +296,7 @@ fn saved_plan_disjoint_suspends_have_no_storage_conflict() {
     // `_3` lives across both suspends; `_1` lives only across suspend 0; `_2` lives only across
     // suspend 1 after `StorageDead(_1)`. `_1` and `_2` must NOT conflict, while `_3` conflicts
     // with both.
-    let mut b = FlowBuilder::new_in(4, 0, crate::test_alloc());
+    let mut b = FlowBuilder::new(4, 0);
     let (bb0, r0, c0, r1, c1) = (b.block(), b.block(), b.block(), b.block(), b.block());
     b.start(bb0);
     b.stmt(StmtKind::StorageLive(Local(3)), S);
@@ -337,7 +337,7 @@ fn saved_plan_disjoint_suspends_have_no_storage_conflict() {
     b.ret(S);
 
     let flow = finish(b);
-    let plan = must_ok(crate::suspend::saved_plan(&flow, crate::test_alloc()), "saved_plan");
+    let plan = must_ok(crate::suspend::saved_plan(&flow), "saved_plan");
     assert_eq!(plan.locals.as_slice(), &[Local(1), Local(2), Local(3)]);
     let conflicts = |i: usize, j: usize| plan.conflicts[i] & (1u64 << j) != 0;
     assert!(!conflicts(0, 1) && !conflicts(1, 0), "_1 and _2 are storage-disjoint and must not conflict");

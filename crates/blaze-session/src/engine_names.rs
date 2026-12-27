@@ -152,8 +152,8 @@ where
     I: IntoIterator<Item = usize>,
 {
     let mut deps = NameEdges {
-        offsets: Vec::with_capacity_in(count.saturating_add(1), Global),
-        items: Vec::with_capacity_in(count.saturating_mul(4), Global),
+        offsets: Vec::with_capacity(count.saturating_add(1)),
+        items: Vec::with_capacity(count.saturating_mul(4)),
     };
     let erased = blaze_own::Erased::new(frame);
     let local = erased.handle();
@@ -192,7 +192,7 @@ where
     deps.offsets.push(deps.items.len());
 
     // Build reverse CSR `dependents` in two linear passes (strictly sorted per row, zero per-row Vecs).
-    let mut offsets = Vec::with_capacity_in(count.saturating_add(1), Global);
+    let mut offsets = Vec::with_capacity(count.saturating_add(1));
     let mut acc = 0usize;
     offsets.push(0);
     for &deg in rev_deg.iter() {
@@ -218,7 +218,7 @@ where
 
     // Kahn topological sort + longest-path depth relaxation + transitive proc-macro usage in O(V + E).
     let mut rem = in_deg;
-    let mut topo = Vec::with_capacity_in(count, Global);
+    let mut topo = Vec::with_capacity(count);
     let mut entries = Vec::from_elem_in(
         NamePlan { depth: 0, has_readers: false, uses_proc_macro: false, chain_height: 1, prio: 0 },
         count,
@@ -360,7 +360,7 @@ impl<'f> LiveScopes<'f> {
         let size = head.len().checked_add(payload.len()).and_then(|len| len.checked_add(align - 1))
             .filter(|&len| isize::try_from(len).is_ok())
             .ok_or_else(|| CliError::Text { what: "a live CrateScope record exceeded the address space" })?;
-        let mut buffer = Vec::<u8, _>::try_with_capacity_in(size, frame)
+        let mut buffer = Vec::<u8, _>::try_with_capacity(size)
             .map_err(|_| CliError::Text { what: "the live CrateScope record exceeded its frame" })?;
         let pad = buffer.as_ptr().align_offset(align);
         buffer.resize(pad, 0u8);
@@ -391,7 +391,7 @@ struct GlobalScope {
 #[derive(Default)]
 struct Probe {
     global: Option<GlobalScope>,
-    resolved: Option<std::boxed::Box<Resolved, SharedAlloc<'static>>>,
+    resolved: Option<std::boxed::Box<Resolved>>,
 }
 
 /// Crate keys cover the sealed pack or lock checksum, feature set, cfg and
@@ -692,7 +692,7 @@ pub(crate) const ORACLE_LISTED: usize = 512;
 
 /// One crate's comparison (names/scope.rs `FilePar::decided`), owned on the request's heap.
 pub(crate) struct OracleCrate {
-    pub(crate) krate: blaze_own::String<SharedAlloc<'static>>,
+    pub(crate) krate: String<SharedAlloc<'static>>,
     /// Cells the whole solve decided, each decided again on demand.
     pub(crate) cells: u64,
     /// Cells whose two decisions differ, summed over decide.rs's forward, backward and text
@@ -707,12 +707,12 @@ pub(crate) struct OracleCrate {
     pub(crate) links: OracleLinks,
     /// Each disagreement kept (decide.rs keeps a crate's first 8 cells; agree.rs stops at its
     /// first), as a line naming the crate, module, namespace, name and both answers.
-    pub(crate) lines: std::vec::Vec<blaze_own::String<SharedAlloc<'static>>, SharedAlloc<'static>>,
+    pub(crate) lines: std::vec::Vec<String<SharedAlloc<'static>>>,
     /// `--block-scopes=bodies` (D189): the crate's block-scopes differential, summed; `None`
     /// without the flag.
     pub(crate) blocks: Option<blaze_scope::body_scope::BlocksTally>,
     /// Its verdict line when the crate differs or its differential did not run.
-    pub(crate) blocks_line: Option<blaze_own::String<SharedAlloc<'static>>>,
+    pub(crate) blocks_line: Option<String<SharedAlloc<'static>>>,
 }
 
 impl OracleCrate {
@@ -799,7 +799,7 @@ impl<'f> NamesStage<'f> {
     pub(crate) fn new(names: Names<'f>, frame: &'f Frame) -> NamesStage<'f> {
         // From the crate list: no world is made to plan (names.rs `made_or_make`).
         let list = names.list();
-        let mut crate_names = Vec::with_capacity_in(blaze_world::crate_list::CrateGraph::len(list), frame);
+        let mut crate_names = Vec::with_capacity(blaze_world::crate_list::CrateGraph::len(list));
         crate_names.extend((0..blaze_world::crate_list::CrateGraph::len(list)).map(|r| blaze_drive::key::crate_scope_name(&list.key(r))));
         let slots = frame.alloc_slice_fill_with(crate_names.len(), |at| (crate_names[at], std::sync::OnceLock::new()));
         slots.sort_unstable_by_key(|row| row.0);
@@ -814,7 +814,7 @@ impl<'f> NamesStage<'f> {
                 }
             }
         }
-        NamesStage { names: Some(names), crate_names, dispatch_ranks: Vec::new_in(Global), plan: core::cell::OnceCell::new(), admissions: Admissions(BTreeMap::new_in(Global)), live, closed, global_pending: Vec::new_in(Global), target: None, failed_out: work::failed_out(), made: Vec::new_in(frame), results: blaze_build_script::guarded::GuardedVec::new_in(frame.arena().alloc()), memory: crate::engine_memory::NamesMemory::new(), parallel_stats: engine_outlines::NamesParallelStats::default(), oracle: Vec::new_in(frame), oracle_missed: Vec::new_in(frame), found: Vec::new_in(Global), semantic_deps_pending: std::vec::Vec::new(), sidecars: NamesSidecars { pending: BTreeMap::new_in(Global), keys: Vec::new_in(frame) } }
+        NamesStage { names: Some(names), crate_names, dispatch_ranks: Vec::new(), plan: core::cell::OnceCell::new(), admissions: Admissions(BTreeMap::new()), live, closed, global_pending: Vec::new(), target: None, failed_out: work::failed_out(), made: Vec::new(), results: blaze_build_script::guarded::GuardedVec::new_in(frame.arena().alloc()), memory: crate::engine_memory::NamesMemory::new(), parallel_stats: engine_outlines::NamesParallelStats::default(), oracle: Vec::new(), oracle_missed: Vec::new(), found: Vec::new(), semantic_deps_pending: std::vec::Vec::new(), sidecars: NamesSidecars { pending: BTreeMap::new(), keys: Vec::new() } }
     }
 
     pub(crate) fn set_target(&mut self, triple: &str) {
@@ -829,9 +829,9 @@ impl<'f> NamesStage<'f> {
 
     pub(crate) fn release_construction(&mut self) {
         drop(self.plan.take());
-        self.dispatch_ranks = Vec::new_in(Global);
-        self.admissions.0 = BTreeMap::new_in(Global);
-        self.found = Vec::new_in(Global);
+        self.dispatch_ranks = Vec::new();
+        self.admissions.0 = BTreeMap::new();
+        self.found = Vec::new();
         if let Some(names) = self.names.as_mut() {
             names.release_construction();
         }
@@ -1272,7 +1272,7 @@ impl<'f> NamesStage<'f> {
                             let procs = match gate {
                                 Err(Blocked::Runner(message)) => {
                                     let why = Why::Refused { what: "the proc-macro runner could not be made", rule: crate::names::RULE };
-                                    return Ok(fail(why, Some(blaze_own::String::from_str_in(message, alloc))));
+                                    return Ok(fail(why, Some(String::from_str_in(message, alloc))));
                                 }
                                 Err(Blocked::Shelf(reason)) => {
                                     let why = Why::Refused { what: "a crate the toolchain shelf cannot build", rule: crate::names::RULE };
@@ -1281,7 +1281,7 @@ impl<'f> NamesStage<'f> {
                                 Err(Blocked::Script(on)) | Err(Blocked::MacroModule(on)) => return Ok(fail(Why::Waited { on }, None)),
                                 Err(Blocked::ProcModule(message)) => {
                                     let why = Why::Refused { what: "a proc-macro crate's compiled module is unavailable", rule: crate::names::RULE };
-                                    return Ok(fail(why, Some(blaze_own::String::from_str_in(message, alloc))));
+                                    return Ok(fail(why, Some(String::from_str_in(message, alloc))));
                                 }
                                 Ok(procs) => procs,
                             };
@@ -1491,7 +1491,7 @@ impl<'f> NamesStage<'f> {
     }
 
     pub(crate) fn take_global_records(&mut self) -> Vec<crate::engine_check::global_names::Fresh, Global> {
-        core::mem::replace(&mut self.global_pending, Vec::new_in(Global))
+        core::mem::replace(&mut self.global_pending, Vec::new())
     }
 
     pub(crate) fn put_semantic_deps(
@@ -2160,8 +2160,8 @@ pub(crate) struct ProducerWalk<'j> {
 
 impl<'j> ProducerWalk<'j> {
     pub(crate) fn new(frame: &'j Frame) -> Self {
-        Self { stack: Vec::new_in(frame), touched: Vec::new_in(frame), seen: Vec::new_in(frame),
-            post: Vec::new_in(frame), ready: Vec::new_in(frame), generation: 1 }
+        Self { stack: Vec::new(), touched: Vec::new(), seen: Vec::new(),
+            post: Vec::new(), ready: Vec::new(), generation: 1 }
     }
 
     /// A publication changed the engine's frontier.
@@ -2225,7 +2225,7 @@ struct WaitingName<'j, 'a> {
     prio: u64,
     job: Job<'j, 'j>,
     script: Option<(Input, bool)>,
-    blocked: Option<(Why, Option<blaze_own::String<SharedAlloc<'a>>>)>,
+    blocked: Option<(Why, Option<String<SharedAlloc<'a>>>)>,
     root: &'j std::path::Path,
     clock: &'j std::time::Instant,
     board: &'j crate::engine_status::Board<'j>,
@@ -2315,7 +2315,7 @@ pub(crate) struct NamesQueue<'j, 'a> {
     /// Stage-scoped Wave-0 pre-parsed ZIR outline cache.
     preparsed_outlines: Option<engine_outlines::PreparsedOutlines>,
     /// Bottom-up Graham/Hu Critical-Path + LPT source-bytes heights computed after Wave-0.
-    lpt_critical_heights: Vec<u64, blaze_own::Alloc<'j>>,
+    lpt_critical_heights: Vec<u64>,
     /// High-water mark of concurrently running `Names` workers in this queue.
     max_in_flight: u32,
     width: usize,
@@ -2339,9 +2339,9 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                 frame, bump, local, slots, columns: None, walk: ProducerWalk::new(frame),
                 mapped: crate::guarded::Scratch::new(alloc), uncommitted_snap: None,
                 uncommitted_mapped: crate::guarded::Scratch::new(alloc), early_digests: crate::guarded::Scratch::new(alloc),
-                shared_prepares: None, preparsed_outlines: None, lpt_critical_heights: Vec::new_in(local),
-                max_in_flight: 0, width: 1, order: BTreeMap::new_in(frame), waiting: Heap4::new_in(frame),
-                running: BTreeMap::new_in(frame), answered: BTreeMap::new_in(frame), scratch: BTreeMap::new_in(frame),
+                shared_prepares: None, preparsed_outlines: None, lpt_critical_heights: Vec::new(),
+                max_in_flight: 0, width: 1, order: BTreeMap::new(), waiting: Heap4::new_in(frame),
+                running: BTreeMap::new(), answered: BTreeMap::new(), scratch: BTreeMap::new(),
                 edges: crate::guarded::Scratch::new(alloc), reader: None,
             }
         }
@@ -2495,7 +2495,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         let macro_module = macro_module_input(&stage.made, names.list(), at, name, stage.failed_out)?;
         let refused = |what| Why::Refused { what, rule: crate::names::RULE };
         let mut gate = match (runner, world.refusal(at), script, macro_module) {
-            (Err(words), _, _, _) => Err((refused("the proc-macro runner could not be made"), Some(blaze_own::String::from_str_in(words, alloc)))),
+            (Err(words), _, _, _) => Err((refused("the proc-macro runner could not be made"), Some(String::from_str_in(words, alloc)))),
             (_, Some(reason), _, _) => Err((refused("a crate the toolchain shelf cannot build"), Some(blaze_own::text::format(alloc, core::format_args!("crate `{krate}`: {reason}"))))),
             (_, _, Some((input, true)), _) => Err((Why::Waited { on: input.name }, None)),
             (_, _, _, Some((input, true))) => Err((Why::Waited { on: input.name }, None)),
@@ -2532,7 +2532,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
             self.early_digests.resize(columns.crates.len(), None);
         }
         self.walk.start(at, columns.crates.len());
-        let mut deps = Vec::new_in(self.frame);
+        let mut deps = Vec::new();
         let route = crate::engine_memory::route_now();
         let mut exports = ReadExports { read, route };
         let mut unreadable: Option<(usize, &str)> = None;
@@ -2867,7 +2867,7 @@ fn proc_module_gate<'a>(
     at: usize,
     krate: &str,
     alloc: SharedAlloc<'a>,
-) -> Option<(Why, Option<blaze_own::String<SharedAlloc<'a>>>)> {
+) -> Option<(Why, Option<String<SharedAlloc<'a>>>)> {
     let error = procs?.exports_of(at).err()?;
     Some((
         Why::Refused { what: "a proc-macro crate's compiled module is unavailable", rule: crate::names::RULE },
@@ -3008,7 +3008,7 @@ struct Job<'j, 'd> {
 
 struct WorkerAnswer<'a> {
     done: Done<'a>,
-    result: Result<Finished<work::Record<SharedAlloc<'static>>>, (TaskFailure, Option<blaze_own::String<SharedAlloc<'a>>>)>,
+    result: Result<Finished<work::Record<SharedAlloc<'static>>>, (TaskFailure, Option<String<SharedAlloc<'a>>>)>,
     scope_bytes: crate::names::metered::ScopeBytes,
 }
 
@@ -3051,7 +3051,7 @@ impl<'a> WorkerAnswer<'a> {
             Ok(Finished { record: header, mut resolved, ok, unresolved, key, exports_id, split, head, oracle, found, d189_extras, semantic_deps, cell_masks, global }) => {
                 // Only the small record columns cross into the coordinator's frame. The
                 // payload and expansion buffers keep their worker allocation through the put.
-                let mut made = header.clone_in(frame).map_err(|_| EngineCheckError::Grow { what: work::HELD_REFUSED, had: header.reads.len() })?;
+                let mut made = header.clone().map_err(|_| EngineCheckError::Grow { what: work::HELD_REFUSED, had: header.reads.len() })?;
                 crate::names::hand_payload(&mut resolved, &mut made)?;
                 if !d189_extras.is_empty() {
                     made.sidecars.reserve(d189_extras.len());
@@ -3152,7 +3152,7 @@ impl Job<'_, '_> {
         // rule 74), in sorted `dep.index` order so any unreadable dependency stops deterministically.
         let mut verified_deps = blaze_scope::GuardedVec::new_in(local);
         verified_deps.reserve(self.deps.len());
-        let mut first_bad: Option<blaze_own::String<SharedAlloc<'a>>> = None;
+        let mut first_bad: Option<String<SharedAlloc<'a>>> = None;
         for (idx, dep) in self.deps.iter().enumerate() {
             match dep.exports {
                 Some(ExportRef::Lazy(lazy)) => match lazy.verify() {
@@ -3175,7 +3175,7 @@ impl Job<'_, '_> {
                     let dep_krate = self.crates.get(dep.index).map_or("", |c| c.input.name);
                     let bitmap = uncommitted_bitmaps.binary_search_by_key(&idx, |(i, _)| *i).ok()
                         .map(|at| &uncommitted_bitmaps[at].1);
-                    let res: Result<Verified<'_>, blaze_own::String<SharedAlloc<'a>>> = (|| {
+                    let res: Result<Verified<'_>, String<SharedAlloc<'a>>> = (|| {
                         let Some(snap) = snap_ref else {
                             return Err(blaze_own::text::format(alloc, core::format_args!("crate {}: missing snapshot for uncommitted dependency {dep_krate}", krate.input.name)));
                         };
@@ -3311,7 +3311,7 @@ impl Job<'_, '_> {
         let need = |keys: &[blaze_id::CrateItemKey]| {
             for key in keys {
                 if !self.crates.iter().any(|krate| krate.input.key == *key) {
-                    return Ok(refuse("a needed crate the world does not hold", blaze_own::String::from_str_in("the resolution needs a crate's record this command's world does not hold", alloc)));
+                    return Ok(refuse("a needed crate the world does not hold", String::from_str_in("the resolution needs a crate's record this command's world does not hold", alloc)));
                 }
             }
             Err(EngineCheckError::Unseen { task: name, read: keys.first().map_or(name, blaze_drive::key::crate_scope_name) }.into())
@@ -3361,7 +3361,7 @@ impl Job<'_, '_> {
             Resolution::Panicked { used, words } => {
                 return Ok(WorkerAnswer {
                     done: crate::engine_tasks::failed_with(task, failure_reads(self.deps, snap_ref, script_input.map(|s| (s, false)), self.macro_module, alloc), alloc),
-                    result: Err((TaskFailure { name, why: Why::Panicked { used, limit: crate::names::SCOPE_FRAME.widen_to::<u64>() } }, Some(blaze_own::String::from_str_in(&words, alloc)))),
+                    result: Err((TaskFailure { name, why: Why::Panicked { used, limit: crate::names::SCOPE_FRAME.widen_to::<u64>() } }, Some(String::from_str_in(&words, alloc)))),
                     scope_bytes,
                 });
             }
@@ -3383,7 +3383,7 @@ impl Job<'_, '_> {
             ) {
                 return Ok(refuse(
                     "unsafe construct disallowed without `--allow-unsafe`",
-                    blaze_own::String::from_str_in(&violation.detail, alloc),
+                    String::from_str_in(&violation.detail, alloc),
                 ));
             }
         }
@@ -3414,7 +3414,7 @@ impl Job<'_, '_> {
                 let module = need.read.kind == Kind::Surface;
                 let slot = match (module, crate::sweep::module_slot_stem(need.path)) {
                     (true, Some(dir)) => blaze_own::text::format(local, core::format_args!("{dir}.rs")),
-                    (false, _) | (true, None) => blaze_own::String::from_str_in(need.path, local),
+                    (false, _) | (true, None) => String::from_str_in(need.path, local),
                 };
                 let want = crate::engine_check::FoundWant { slot: slot.as_str(), module, edition: if module { edition } else { blaze_drive::record::DATA_FILE }, root: unit_root, external: !krate.member };
                 let (one, probed) = crate::engine_check::outline_found(root, &self.serve.stamps, &want, self.serve.plants, self.kept).map_err(WorkerError::Unread)?;
@@ -3487,7 +3487,7 @@ fn unoutlined<'p>(task: Name, krate: &str, resolved: &'p Resolved, outlined: &[O
     let datas = data.iter().map(|(path, _)| (Name::file(path.as_bytes()), path.as_str()));
     // Probe by name first. Only unresolved paths need the physical-path pass (mod.rs
     // aliases); index those requests, avoiding a workspace-sized index for each crate.
-    let mut missing = std::collections::BTreeMap::new_in(heap);
+    let mut missing = std::collections::BTreeMap::new();
     let mut candidates = blaze_scope::GuardedVec::new_in(heap.local());
     for (read, path) in modules.chain(datas) {
         // Held, even as a failed outline (that failure is its own row's, `finish` stops on it):
@@ -3530,11 +3530,11 @@ fn unoutlined<'p>(task: Name, krate: &str, resolved: &'p Resolved, outlined: &[O
     if usize::try_from(count).unwrap_or(usize::MAX) > cap {
         return Err(EngineCheckError::FoundTooMany {
             task,
-            krate: blaze_own::String::from_str_in(krate, heap.clone()),
+            krate: String::from_str_in(krate, heap.clone()),
             count,
             cap: u32::try_from(cap).unwrap_or(u32::MAX),
-            first: blaze_own::String::from_str_in(needed.first().map_or(last.unwrap_or(""), |one| one.path), heap.clone()),
-            last: blaze_own::String::from_str_in(last.unwrap_or(""), heap),
+            first: String::from_str_in(needed.first().map_or(last.unwrap_or(""), |one| one.path), heap.clone()),
+            last: String::from_str_in(last.unwrap_or(""), heap),
         });
     }
     Ok(needed)
@@ -3543,7 +3543,7 @@ fn unoutlined<'p>(task: Name, krate: &str, resolved: &'p Resolved, outlined: &[O
 /// The stop for a file read the plan did not hand: named by the crate and the path (rule 19),
 /// the strings made only on that stop.
 fn unseen_file(task: Name, read: Name, krate: &str, path: &str, heap: SharedAlloc<'static>) -> EngineCheckError {
-    EngineCheckError::UnseenFile { task, read, krate: blaze_own::String::from_str_in(krate, heap.clone()), path: blaze_own::String::from_str_in(path, heap) }
+    EngineCheckError::UnseenFile { task, read, krate: String::from_str_in(krate, heap.clone()), path: String::from_str_in(path, heap) }
 }
 
 #[expect(clippy::too_many_arguments, reason = "one resolved crate and the inputs it was handed")]
@@ -4104,8 +4104,8 @@ fn shadowed_in_names<'b>(pool: NamesPool, names_bytes: &[u8], dep_exports: &[Ver
         }).collect::<std::vec::Vec<_>>(),
         |range| {
             let (mut shadowed_test, mut expr_all) = initial;
-            let mut direct_expr = Vec::new_in(Global);
-            let mut glob_work = Vec::new_in(Global);
+            let mut direct_expr = Vec::new();
+            let mut glob_work = Vec::new();
             let mut glob_seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), Global);
             const MAX_GLOB_STEPS: usize = 256;
 
@@ -4494,7 +4494,7 @@ pub(crate) mod schedule_test {
 
     #[test]
     fn engine_script_names_refuses_readmission_before_and_after_filing() {
-        let mut admissions = Admissions(BTreeMap::new_in(Global));
+        let mut admissions = Admissions(BTreeMap::new());
         let task = Name::new(Kind::CrateScope, Name::file(b"free1/src/lib.rs").subject);
         admissions.admit(task).expect("first entry");
         assert!(matches!(admissions.admit(task), Err(EngineCheckError::Twice { task: refused }) if refused == task));
@@ -4715,7 +4715,7 @@ pub(crate) mod schedule_test {
         let view = blaze_surface::FileItemsView::read(file_items_aligned).expect("FileItemsView::read");
         let file_name = Name::file(b"user/lib.rs");
         let heap = blaze_own::testing::heap();
-        let mut record_reads: Vec<(Name, ContentId), SharedAlloc<'_>> = Vec::new_in(heap.shared());
+        let mut record_reads: Vec<(Name, ContentId)> = Vec::new();
         let mut reads: SVec<'_, (CellId, ContentId)> = SVec::new_in(heap.shared());
         record_attr_fn_definition_reads(file_name, b"user/lib.rs", view, &mut record_reads, &mut reads);
 
@@ -4798,7 +4798,7 @@ pub(crate) mod schedule_test {
         let view = blaze_surface::FileItemsView::read(file_items_aligned).expect("FileItemsView::read");
         let file_name = Name::file(b"local/lib.rs");
         let heap = blaze_own::testing::heap();
-        let mut record_reads: Vec<(Name, ContentId), SharedAlloc<'_>> = Vec::new_in(heap.shared());
+        let mut record_reads: Vec<(Name, ContentId)> = Vec::new();
         let mut reads: SVec<'_, (CellId, ContentId)> = SVec::new_in(heap.shared());
         record_shadowed_definition_reads(NamesPool(None), file_name, b"local/lib.rs", view, false, true, None, &mut record_reads, &mut reads);
 
@@ -4829,7 +4829,7 @@ pub(crate) mod schedule_test {
         let heap = blaze_own::testing::heap();
         let run = |workers| {
             let pool = NamesPool::new(core::num::NonZeroU32::new(workers).expect("worker count"));
-            let mut record = Vec::new_in(heap.shared());
+            let mut record = Vec::new();
             let mut cells = SVec::new_in(heap.shared());
             record_shadowed_definition_reads(pool, Name::file(b"lib.rs"), b"lib.rs", view, true, false, None, &mut record, &mut cells);
             (record, cells)
@@ -5020,7 +5020,7 @@ pub(crate) mod schedule_test {
         let help_outline = blaze_zir::file_items::outline(help_src, Edition::E2021, alloc);
         let help_bytes = help_outline.to_file_items(help_src, ContentId::of(crate::sweep::FILE_DOMAIN, help_src.as_bytes()), alloc).expect("help file_items");
         let help_view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&help_bytes, bump)).expect("help view");
-        let mut record_reads: Vec<(Name, ContentId), SharedAlloc<'_>> = Vec::new_in(heap.shared());
+        let mut record_reads: Vec<(Name, ContentId)> = Vec::new();
         let mut reads: SVec<'_, (CellId, ContentId)> = SVec::new_in(heap.shared());
         record_shadowed_definition_reads(NamesPool(None), Name::file(b"rg/doc/help.rs"), b"rg/doc/help.rs", help_view, false, true, Some(outlines.as_slice()), &mut record_reads, &mut reads);
         assert_eq!(reads.len(), 1, "only help_fn (body_holds_items=true) in doc/help.rs must record definition_cell");
@@ -5230,10 +5230,10 @@ struct WaveInputs<'w, 'm> {
 
 impl WaveInputs<'_, '_> {
     /// In world-index order, as the engine handed the old resolver its additional inputs.
-    fn dependencies<'d, 'a>(&self, at: usize, task: Name, alloc: blaze_own::Alloc<'a>) -> Result<Vec<Dependency<'d>, blaze_own::Alloc<'a>>, EngineCheckError> {
-        let mut deps = Vec::new_in(alloc);
+    fn dependencies<'d, 'a>(&self, at: usize, task: Name, alloc: blaze_own::Alloc<'a>) -> Result<Vec<Dependency<'d>>, EngineCheckError> {
+        let mut deps = Vec::new();
         let invalid = || EngineCheckError::MissingEntry { task, table: Table::WorldCrates, key: task };
-        let mut stack = Vec::from_iter_in(edges_of(self.crates.get(at).ok_or_else(invalid)?, self.all, at), alloc);
+        let mut stack = Vec::from_iter(edges_of(self.crates.get(at).ok_or_else(invalid)?, self.all, at));
         let mut seen = Vec::from_elem_in(false, self.crates.len(), alloc);
         *seen.get_mut(at).ok_or_else(invalid)? = true;
         while let Some(g) = stack.pop() {
@@ -5567,7 +5567,7 @@ mod proc_macro_reads_tests {
         let input = Input { name: task, at: generation, out: rec.out };
         let live = blaze_scope::resolve::aligned(&scope.record, bump);
         for order in [[generation, other], [other, generation]] {
-            let mut sidecars = NamesSidecars { pending: BTreeMap::new_in(Global), keys: Vec::new_in(&frame) };
+            let mut sidecars = NamesSidecars { pending: BTreeMap::new(), keys: Vec::new() };
             for key in order {
                 let sealed = global::split_names_api(&scope.record, key, bump).expect("seal Names before Heads");
                 assert_eq!(sealed.api.as_bytes(), split.api.as_bytes());

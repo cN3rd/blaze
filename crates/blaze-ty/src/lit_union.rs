@@ -570,7 +570,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     pub fn subtract_atom(&self, atom: LiteralAtom<'s>, alloc: Alloc<'a>) -> Self {
         let a = self.atoms.as_slice();
         match a.binary_search(&atom) {
-            Err(_) => self.clone_in(alloc),
+            Err(_) => self.clone(),
             Ok(pos) => {
                 let mut set = Self::empty(alloc);
                 {
@@ -839,7 +839,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
 impl<'a, 's> Clone for LiteralUnionSet<'a, 's> {
     #[inline]
     fn clone(&self) -> Self {
-        self.clone_in(self.alloc)
+        self.clone()
     }
 }
 

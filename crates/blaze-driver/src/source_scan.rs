@@ -149,7 +149,7 @@ pub fn extract_use_aliases<'a>(
 ) {
     use blaze_lex::TokenKind;
     let mut prev_ident: Option<&'a str> = None;
-    let mut prefixes: Vec<Option<&'a str>, Alloc<'_>> = Vec::new_in(alloc);
+    let mut prefixes: Vec<Option<&'a str>> = Vec::new();
     let mut saw_as = false;
     let mut in_path = false;
     for (kind, _, _, word) in significant_tokens(use_text) {
@@ -226,7 +226,7 @@ pub fn parse_impl_header<'a>(
     mut emit: impl FnMut(&'a str),
 ) -> ParsedImplHeader<'a> {
     use blaze_lex::TokenKind;
-    let mut tokens: Vec<(TokenKind, &'a str), Alloc<'_>> = Vec::new_in(alloc);
+    let mut tokens: Vec<(TokenKind, &'a str)> = Vec::new();
     for (kind, _, _, word) in significant_tokens(sig) {
         tokens.push((kind, word));
     }
@@ -249,7 +249,7 @@ pub fn parse_impl_header<'a>(
     if !found_impl {
         return ParsedImplHeader { trait_name: None, explicit_foreign: false, uncertain: true };
     }
-    let mut generic_params: Vec<&'a str, Alloc<'_>> = Vec::new_in(alloc);
+    let mut generic_params: Vec<&'a str> = Vec::new();
     let mut uncertain = false;
     if matches!(slice.get(idx), Some((TokenKind::Lt, _))) {
         let mut depth = 0u32;
@@ -609,7 +609,7 @@ mod tests {
         let bytes = outline.to_file_items(text, ContentId::of("head tiers", text.as_bytes()), alloc)
             .map_err(|_| "serialize outline")?;
         let view = blaze_surface::FileItemsView::read(&bytes).map_err(|_| "open outline")?;
-        let mut private = Vec::new_in(alloc);
+        let mut private = Vec::new();
         for entry in view.items().filter(|entry| private_function(view, *entry)) {
             private.push(entry.name);
         }
@@ -620,10 +620,10 @@ mod tests {
     #[test]
     fn raw_keywords_survive_alias_lookup_and_impl_indexing() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut aliases = Vec::new_in(alloc);
+        let mut aliases = Vec::new();
         extract_use_aliases("use crate::{r#as as r#type, r#match as invoke};", alloc, |pair| aliases.push(pair), |_| {});
         aliases.sort_unstable();
-        let mut called = Vec::new_in(alloc);
+        let mut called = Vec::new();
         scan_idents_in_slice("r#type(); invoke();", &mut |ident| {
             for &(_, original) in range_in_sorted_by_key(aliases.as_slice(), ident) {
                 called.push(original);
@@ -631,7 +631,7 @@ mod tests {
         });
         assert_eq!(called.as_slice(), &["as", "match"]);
 
-        let mut types = Vec::new_in(alloc);
+        let mut types = Vec::new();
         let parsed = parse_impl_header("impl<r#const> r#trait for r#struct<r#const>", alloc, |ident| types.push(ident));
         assert_eq!(parsed.trait_name, Some("trait"));
         assert!(!parsed.uncertain);
@@ -641,7 +641,7 @@ mod tests {
     #[test]
     fn impl_paths_distinguish_trait_qualification_from_nested_types() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut types = Vec::new_in(alloc);
+        let mut types = Vec::new();
         for (sig, foreign) in [
             ("impl ::dep::Callback for &Local", true),
             ("impl dep::Callback for [Local]", true),
@@ -661,7 +661,7 @@ mod tests {
     #[test]
     fn self_aliases_follow_nested_use_prefixes() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut aliases = Vec::new_in(alloc);
+        let mut aliases = Vec::new();
         extract_use_aliases("use foo::{Bar::{self as Baz, union as call}, self as parent};", alloc, |pair| aliases.push(pair), |_| {});
         assert_eq!(aliases.as_slice(), &[("Baz", "Bar"), ("call", "union"), ("parent", "foo")]);
     }
@@ -675,7 +675,7 @@ mod tests {
 
     #[test]
     fn raw_keywords_in_format_captures() {
-        let mut captures = Vec::new_in(blaze_own::testing::heap().alloc());
+        let mut captures = Vec::new();
         scan_format_captures("{type:match$.loop$}", &mut |name| captures.push(name));
         assert_eq!(captures.as_slice(), &["type", "match", "loop"]);
     }

@@ -338,7 +338,7 @@ impl Grown {
         Grown {
             tops: Names::default(),
             dirs: Names::default(),
-            wds: Vec::new_in(Global),
+            wds: Vec::new(),
             files: Batch::default(),
             error: None,
         }
@@ -784,7 +784,7 @@ impl Batch {
 /// A watch's changes told lost, with no names: whoever watches looks at the whole directory
 /// again ([`Tree::grow`]'s failure).
 pub(crate) fn lost() -> Done {
-    Done::Changed { files: Vec::new_in(Global), lost: true }
+    Done::Changed { files: Vec::new(), lost: true }
 }
 
 fn at<'a>(names: &'a str, &(start, end): &(usize, usize)) -> Option<&'a str> {
@@ -1010,7 +1010,7 @@ impl Room {
         Ok(Room {
             dirs: Map::with_hasher_in(FixedState::default(), Global),
             names: Strings::new()?,
-            root: Vec::new_in(Global),
+            root: Vec::new(),
             top: String::new(),
             rel: String::new(),
             batch: Batch::default(),
@@ -1018,7 +1018,7 @@ impl Room {
             fresh: Names::default(),
             growing: false,
             spare: None,
-            parked: Vec::new_in(Global),
+            parked: Vec::new(),
         })
     }
 }

@@ -391,7 +391,7 @@ pub(crate) fn copy_standing_rows(
         return false;
     }
     let mut existing: std::collections::BTreeSet<(LeafKind, &str), &Frame> =
-        std::collections::BTreeSet::new_in(frame);
+        std::collections::BTreeSet::new();
     for leaf in to.rows.iter() {
         if matches!(leaf.kind, LeafKind::MacroFiles | LeafKind::MacroFile | LeafKind::MacroFolder) {
             existing.insert((leaf.kind, to.path(leaf)));
@@ -509,7 +509,7 @@ pub(crate) fn read_script_files(
         .rsplit_once('/')
         .filter(|(parent, _)| !parent.is_empty() && *parent != "src" && !parent.starts_with("src/"))
     {
-        let mut stack: std::vec::Vec<String, Global> = std::vec::Vec::new_in(Global);
+        let mut stack: std::vec::Vec<String, Global> = std::vec::Vec::new();
         stack.push(String::from(parent));
         while let Some(dir_rel) = stack.pop() {
             let at = under(dir, &dir_rel);
@@ -713,8 +713,8 @@ mod tests {
     #[test]
     fn the_row_id_is_the_files_digest() {
         let mut files: std::vec::Vec<(String, std::vec::Vec<u8, Global>), Global> =
-            std::vec::Vec::new_in(Global);
-        let mut lib = std::vec::Vec::new_in(Global);
+            std::vec::Vec::new();
+        let mut lib = std::vec::Vec::new();
         lib.extend_from_slice(
             b"#[proc_macro]\npub fn same(input: TokenStream) -> TokenStream { input }\n",
         );

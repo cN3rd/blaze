@@ -2,12 +2,10 @@
 //! split-column borrow checker (`&mut nodes.col_a` + `&nodes.col_b`).
 //!
 //! Tracks active partial-borrow view loans per CFG point/scope using a 256-bit zero-alloc
-//! [`FieldMask`]. All logic is `#![no_std]`, `#![forbid(unsafe_code)]`, and sans-IO over an
-//! explicit caller-named allocator.
+//! [`FieldMask`]. The checker is sans-IO and uses standard collection storage.
 // #![blaze::sans_io]
 
-use crate::ScratchVec;
-use core::alloc::Allocator;
+use std::vec::Vec;
 use core::cell::Cell;
 use core::fmt;
 
@@ -102,42 +100,29 @@ impl ViewLoanCounter {
 /// - Narrowing reborrows (`reborrow_narrow`) that carve disjoint sub-views out of an active
 ///   parent view loan without widening its mask or upgrading `Shared` to `Mut`.
 /// - CFG branch joins (`merge_branch`) that union active loans from incoming edges.
-pub struct ViewLoanSet<'c, A: Allocator> {
-    active: ScratchVec<ActiveLoan, A>,
+#[derive(Clone)]
+pub struct ViewLoanSet<'c> {
+    active: Vec<ActiveLoan>,
     // Immutable (child, parent) edges sorted by child ID, including killed intermediates.
-    lineage: ScratchVec<(u32, u32), A>,
+    lineage: Vec<(u32, u32)>,
     counter: &'c ViewLoanCounter,
 }
 
-impl<'c, A: Allocator> ViewLoanSet<'c, A> {
-    /// Create an empty view-loan set in `alloc`.
+impl<'c> ViewLoanSet<'c> {
+    /// Create an empty view-loan set.
     #[inline]
-    pub fn new_in(counter: &'c ViewLoanCounter, alloc: A) -> Self
-    where
-        A: Clone,
-    {
-        Self::with_capacity_in(counter, 0, alloc)
+    pub fn new(counter: &'c ViewLoanCounter) -> Self {
+        Self::with_capacity(counter, 0)
     }
 
-    /// Create an empty view-loan set with preallocated capacity in `alloc`.
+    /// Create an empty view-loan set with preallocated capacity.
     #[inline]
-    pub fn with_capacity_in(counter: &'c ViewLoanCounter, capacity: usize, alloc: A) -> Self
-    where
-        A: Clone,
-    {
+    pub fn with_capacity(counter: &'c ViewLoanCounter, capacity: usize) -> Self {
         Self {
-            active: ScratchVec::with_capacity_in(capacity, alloc.clone()),
-            lineage: ScratchVec::new_in(alloc),
+            active: Vec::with_capacity(capacity),
+            lineage: Vec::new(),
             counter,
         }
-    }
-
-    /// Copy the active loan set into another allocator (e.g., when forking at a CFG branch).
-    pub fn clone_in<B: Allocator + Clone>(&self, alloc: B) -> ViewLoanSet<'c, B> {
-        let mut branch = ViewLoanSet::with_capacity_in(self.counter, self.active.len(), alloc);
-        branch.active.extend_from_slice(&self.active);
-        branch.lineage.extend_from_slice(&self.lineage);
-        branch
     }
 
     /// Number of currently active view loans.
@@ -359,12 +344,12 @@ impl<'c, A: Allocator> ViewLoanSet<'c, A> {
         let Some(i) = self.active.iter().position(|e| e.loan.loan_id == loan_id) else {
             return false;
         };
-        self.active.remove_shift(i);
+        self.active.remove(i);
         true
     }
 
     /// Union active loans by ID at a CFG join. Panics if the branches use different counters.
-    pub fn merge_branch<B: Allocator>(&mut self, other: &ViewLoanSet<'_, B>) {
+    pub fn merge_branch(&mut self, other: &ViewLoanSet<'_>) {
         assert!(core::ptr::eq(self.counter, other.counter), "view loan counters differ");
         for &entry in &other.active {
             if let Some(existing) = self.active.iter().find(|e| e.loan.loan_id == entry.loan.loan_id) {
@@ -377,7 +362,7 @@ impl<'c, A: Allocator> ViewLoanSet<'c, A> {
         for &edge in &other.lineage {
             match self.lineage.binary_search_by_key(&edge.0, |e| e.0) {
                 Ok(i) => debug_assert_eq!(self.lineage[i], edge),
-                Err(i) => self.lineage.insert_shift(i, edge),
+                Err(i) => self.lineage.insert(i, edge),
             }
         }
     }
@@ -399,8 +384,7 @@ impl<'c, A: Allocator> ViewLoanSet<'c, A> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Inline;
-    use blaze_sim::{Broke, Config, Tape, check, control};
+    use blaze_sim::{Broke, Config, Tape, Verdict, check, search};
 
     use super::{FieldMask, ViewLoanConflict, ViewLoanCounter, ViewLoanKind, ViewLoanSet};
 
@@ -451,9 +435,9 @@ mod tests {
         const WALK: u8 = 2;
         const TLS_GETTER: u8 = 3;
 
-        let inline = Inline::<4096>::new();
+
         let counter = ViewLoanCounter::new();
-        let mut loans = ViewLoanSet::new_in(&counter, &inline);
+        let mut loans = ViewLoanSet::new(&counter);
 
         let mut_mask = FieldMask::bit(CLOBBERS).union(FieldMask::bit(HEAT));
         let shared_mask = FieldMask::bit(WALK).union(FieldMask::bit(TLS_GETTER));
@@ -491,9 +475,9 @@ mod tests {
         const COL_B: u8 = 65;
         const COL_C: u8 = 200;
 
-        let inline = Inline::<4096>::new();
+
         let counter = ViewLoanCounter::new();
-        let mut loans = ViewLoanSet::new_in(&counter, &inline);
+        let mut loans = ViewLoanSet::new(&counter);
 
         let la = loans.issue_view(7, FieldMask::bit(COL_A), ViewLoanKind::Mut, 10);
         let lb = loans.issue_view(7, FieldMask::bit(COL_B), ViewLoanKind::Mut, 11);
@@ -525,9 +509,9 @@ mod tests {
         const C: u8 = 3;
         const D: u8 = 4;
 
-        let inline = Inline::<4096>::new();
+
         let counter = ViewLoanCounter::new();
-        let mut loans = ViewLoanSet::new_in(&counter, &inline);
+        let mut loans = ViewLoanSet::new(&counter);
 
         let abc = FieldMask::bit(A).union(FieldMask::bit(B)).union(FieldMask::bit(C));
         assert_eq!(loans.issue_view(0, abc, ViewLoanKind::Mut, 1), Ok(0));
@@ -572,14 +556,14 @@ mod tests {
 
     #[test]
     fn merge_branch_unions_incoming_loans_cleanly() {
-        let inline = Inline::<8192>::new();
+
         let counter = ViewLoanCounter::new();
-        let mut base = ViewLoanSet::with_capacity_in(&counter, 1, &inline);
+        let mut base = ViewLoanSet::with_capacity(&counter, 1);
         let l0 = base.issue_view(0, FieldMask::bit(0), ViewLoanKind::Shared, 0);
         assert_eq!(l0, Ok(0));
 
-        let mut b1 = base.clone_in(&inline);
-        let mut b2 = base.clone_in(&inline);
+        let mut b1 = base.clone();
+        let mut b2 = base.clone();
 
         assert_eq!(b1.issue_view(0, FieldMask::bit(1), ViewLoanKind::Mut, 1), Ok(1));
         assert_eq!(b2.issue_view(0, FieldMask::bit(2), ViewLoanKind::Shared, 2), Ok(2));
@@ -598,11 +582,11 @@ mod tests {
 
     #[test]
     fn forked_roots_and_nested_reborrows_keep_distinct_ids_after_join() {
-        let inline = Inline::<8192>::new();
+
         let counter = ViewLoanCounter::new();
-        let base = ViewLoanSet::new_in(&counter, &inline);
-        let mut b1 = base.clone_in(&inline);
-        let mut b2 = base.clone_in(&inline);
+        let base = ViewLoanSet::new(&counter);
+        let mut b1 = base.clone();
+        let mut b2 = base.clone();
         let a = FieldMask::bit(0);
         let b = FieldMask::bit(1);
         let c = FieldMask::bit(2);
@@ -635,11 +619,11 @@ mod tests {
     #[test]
     #[should_panic]
     fn merge_branch_rejects_distinct_counters() {
-        let inline = Inline::<4096>::new();
+
         let first = ViewLoanCounter::new();
         let second = ViewLoanCounter::new();
-        let mut left = ViewLoanSet::new_in(&first, &inline);
-        let right = ViewLoanSet::new_in(&second, &inline);
+        let mut left = ViewLoanSet::new(&first);
+        let right = ViewLoanSet::new(&second);
         left.merge_branch(&right);
     }
 
@@ -665,14 +649,14 @@ mod tests {
 
     #[derive(Clone)]
     struct Oracle<'c> {
-        loans: alloc::vec::Vec<OracleLoan>,
-        lineage: alloc::vec::Vec<(u32, u32)>,
+        loans: std::vec::Vec<OracleLoan>,
+        lineage: std::vec::Vec<(u32, u32)>,
         counter: &'c ViewLoanCounter,
     }
 
     impl<'c> Oracle<'c> {
         fn new(counter: &'c ViewLoanCounter) -> Self {
-            Self { loans: alloc::vec::Vec::new(), lineage: alloc::vec::Vec::new(), counter }
+            Self { loans: std::vec::Vec::new(), lineage: std::vec::Vec::new(), counter }
         }
 
         fn is_ancestor_or_self(&self, candidate: u32, mut node: u32) -> bool {
@@ -848,15 +832,15 @@ mod tests {
 
     #[test]
     fn diamond_killing_different_ancestors_preserves_both_after_join() {
-        let inline = Inline::<4096>::new();
+
         let counter = ViewLoanCounter::new();
-        let mut b1 = ViewLoanSet::new_in(&counter, &inline);
+        let mut b1 = ViewLoanSet::new(&counter);
         let mask = FieldMask::bit(0);
         let kind = ViewLoanKind::Mut;
         let a = crate::must_ok(b1.issue_view(0, mask, kind, 0), "issue view");
         let b = crate::must_ok(b1.reborrow_narrow(a, mask, kind, 1), "narrow reborrow");
         let c = crate::must_ok(b1.reborrow_narrow(b, mask, kind, 2), "narrow reborrow");
-        let mut b2 = b1.clone_in(&inline);
+        let mut b2 = b1.clone();
         assert!(b1.kill_loan(b));
         assert!(b2.kill_loan(a));
         b1.merge_branch(&b2);
@@ -867,10 +851,10 @@ mod tests {
 
     #[test]
     fn killing_intermediate_reborrow_preserves_active_ancestors() {
-        let inline = Inline::<4096>::new();
+
         let counter = ViewLoanCounter::new();
         let oracle_counter = ViewLoanCounter::new();
-        let mut set = ViewLoanSet::new_in(&counter, &inline);
+        let mut set = ViewLoanSet::new(&counter);
         let mut oracle = Oracle::new(&oracle_counter);
         let mask = FieldMask::bit(0);
         let mut fields = [false; 16];
@@ -882,7 +866,7 @@ mod tests {
             assert_eq!(set.reborrow_narrow(parent, mask, kind, parent + 1), Ok(parent + 1));
             assert_eq!(oracle.reborrow_narrow(parent, fields, kind), Ok(parent + 1));
         }
-        let branch = set.clone_in(&inline);
+        let branch = set.clone();
         let model = oracle.clone();
         assert!(set.kill_loan(1));
         assert!(oracle.kill(1));
@@ -909,10 +893,9 @@ mod tests {
     }
 
     fn oracle_case(t: &Tape, plant: ViewPlant) -> Result<(), Broke> {
-        let alloc = std::alloc::Global;
         let counter = ViewLoanCounter::new();
         let oracle_counter = ViewLoanCounter::new();
-        let mut set = ViewLoanSet::new_in(&counter, alloc);
+        let mut set = ViewLoanSet::new(&counter);
         let mut oracle = Oracle::new(&oracle_counter);
 
         let steps = 4 + t.below(24, "steps");
@@ -989,7 +972,7 @@ mod tests {
                 }
                 _ => {
                     // Simulate a CFG diamond branch + join.
-                    let mut branch_set = set.clone_in(alloc);
+                    let mut branch_set = set.clone();
                     let mut branch_oracle = oracle.clone();
                     for (edge, model) in
                         [(&mut set, &mut oracle), (&mut branch_set, &mut branch_oracle)]
@@ -1044,23 +1027,17 @@ mod tests {
 
     #[test]
     fn planted_bug_skip_overlap_check_caught_by_oracle() {
-        control(
-            Config::cases(400),
-            ViewPlant::None,
-            ViewPlant::SkipOverlapCheck,
-            "view loan oracle mismatch",
-            oracle_case,
-        );
+        assert!(matches!(
+            search(Config::cases(400), |t| oracle_case(t, ViewPlant::SkipOverlapCheck)),
+            Verdict::Failed(f) if f.failure.text.contains("view loan oracle mismatch")
+        ));
     }
 
     #[test]
     fn planted_bug_allow_read_during_mut_caught_by_oracle() {
-        control(
-            Config::cases(400),
-            ViewPlant::None,
-            ViewPlant::AllowReadDuringMut,
-            "view loan oracle mismatch",
-            oracle_case,
-        );
+        assert!(matches!(
+            search(Config::cases(400), |t| oracle_case(t, ViewPlant::AllowReadDuringMut)),
+            Verdict::Failed(f) if f.failure.text.contains("view loan oracle mismatch")
+        ));
     }
 }

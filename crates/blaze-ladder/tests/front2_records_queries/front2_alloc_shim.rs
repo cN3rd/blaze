@@ -168,7 +168,7 @@ fn a_call_of_rust_alloc_binds_the_default() {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn the walk reaches; left out: {left:?}");
@@ -189,7 +189,7 @@ fn a_call_of_rust_alloc_binds_the_default() {
     assert_eq!(foreign, ["free", "malloc"], "only the C allocator is foreign: {rows:?}");
     let with_body = rows.iter().filter(|(_, body, ..)| *body).count();
     assert_eq!(with_body, 3, "`main`, `__rdl_alloc` and `__rdl_dealloc` have bodies: {rows:?}");
-    let mut refused = Vec::new_in(Global);
+    let mut refused = Vec::new();
     let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let refusals: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(refusals.is_empty(), "every body builds, each `__rust_*` call bound or built in place: {refusals:?}");
@@ -367,7 +367,7 @@ fn a_global_allocator_binds_its_expansion() {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn the walk reaches, the expansion's included; left out: {left:?}");
@@ -392,7 +392,7 @@ fn a_global_allocator_binds_its_expansion() {
     assert!(defaults.is_empty(), "no default is reached: {defaults:?}");
     let foreign_shims: Vec<&String> = rows.iter().filter(|(_, _, kind, symbol)| *kind == FnKind::Foreign && symbol.starts_with("__rust_")).map(|(_, _, _, symbol)| symbol).collect();
     assert!(foreign_shims.is_empty(), "no `__rust_*` declaration is asked of the process: {foreign_shims:?}");
-    let mut refused = Vec::new_in(Global);
+    let mut refused = Vec::new();
     let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let refusals: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(refusals.is_empty(), "every body builds, each `__rust_*` call bound to the expansion or built in place: {refusals:?}");

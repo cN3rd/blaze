@@ -47,7 +47,6 @@ use alloc::boxed::Box;
 use blaze_own::FixedString;
 use blaze_own::FixedVec;
 use blaze_own::Int as _;
-use blaze_own::String;
 use alloc::vec::Vec;
 use blaze_own::cap::{Vec as CapVec, VecDeque};
 use blaze_text::{Put, Show, Writes as _};
@@ -190,7 +189,7 @@ impl CrateOrigin {
 pub enum Effect<'a> {
     /// One commit of a git repository: fetch `commit` from `repo` with the `git` CLI and answer,
     /// with [`Machine::answered`], the tar `git archive <commit>` writes (at most `most` bytes).
-    Git { ask: Ask, repo: String<Alloc<'a>>, commit: crate::Oid, most: u64, deadline_ns: u64 },
+    Git { ask: Ask, repo: String, commit: crate::Oid, most: u64, deadline_ns: u64 },
     /// Whether the store holds `key`: answer with [`Machine::looked`].
     Lookup { unit: u32, key: ContentId },
     /// An HTTP/HTTPS request: answer with [`Machine::answered`]. A body past `most` bytes is not
@@ -202,9 +201,9 @@ pub enum Effect<'a> {
     Http {
         ask: Ask,
         method: Method,
-        url: String<Alloc<'a>>,
+        url: String,
         headers: &'static [(&'static str, &'static str)],
-        authorization: Option<Box<AuthToken, Alloc<'a>>>,
+        authorization: Option<Box<AuthToken>>,
         body: FixedVec<u8, 256>,
         most: u64,
         deadline_ns: u64,
@@ -218,7 +217,7 @@ pub enum Effect<'a> {
     /// Cancel an in-flight HTTP request (`ask`) after a race loss, a ban or a deadline.
     Cancel { ask: Ask },
     /// Keep `record` at `key`, whole or not at all: answer with [`Machine::stored`].
-    Put { unit: u32, key: ContentId, record: Vec<u8, Alloc<'a>> },
+    Put { unit: u32, key: ContentId, record: Vec<u8> },
     /// Reserve `room` bytes in place for `unit`'s record at `key` (a writable mapping of a
     /// scratch file, `blaze_session::reserve::Reserve`), keeping the body of the answer last
     /// given for `unit`: answer with [`Machine::reserved`], then finish the reservation at the
@@ -499,10 +498,10 @@ struct Buffers<'a> {
     outcomes: CapVec<Outcome>,
     /// Optional per-unit registry download origin and credentials (for private/auth-required
     /// sparse registries).
-    crate_origins: CapVec<Option<Box<CrateOrigin, Alloc<'a>>>>,
+    crate_origins: CapVec<Option<Box<CrateOrigin>>>,
     /// Optional default registry download origin and credentials applied to any crate unit
     /// without a per-unit entry in `crate_origins`.
-    default_crate_origin: Option<Box<CrateOrigin, Alloc<'a>>>,
+    default_crate_origin: Option<Box<CrateOrigin>>,
     /// Structured secret-free 401 diagnostic for units that received HTTP 401.
     unauthorized: CapVec<Option<UnauthorizedInfo>>,
     /// Units wanted and not yet looked up, in the order wanted.
@@ -528,7 +527,7 @@ struct Buffers<'a> {
     probe_units: CapVec<u32>,
     /// Peer IPs permanently banned for this command (SHA-256 mismatch, redirect, or refusal).
     banned_peers: CapVec<IpAddr>,
-    puts: VecDeque<(u32, Made, Vec<u8, Alloc<'a>>)>,
+    puts: VecDeque<(u32, Made, Vec<u8>)>,
     reserves: VecDeque<(u32, ContentId, u64)>,
     alloc: Alloc<'a>,
 }
@@ -655,14 +654,14 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     pub fn set_crate_origin(&mut self, unit: u32, origin: CrateOrigin) {
         let idx = unit.widen_to::<usize>();
         if let Some(slot) = self.buffers.crate_origins.get_mut(idx) {
-            *slot = Some(Box::new_in(origin, self.buffers.alloc));
+            *slot = Some(Box::new(origin));
         }
     }
 
     /// Configures a default registry download origin and optional credentials used for any crate
     /// unit without a per-unit override in [`Machine::set_crate_origin`].
     pub fn set_default_crate_origin(&mut self, origin: CrateOrigin) {
-        self.buffers.default_crate_origin = Some(Box::new_in(origin, self.buffers.alloc));
+        self.buffers.default_crate_origin = Some(Box::new(origin));
     }
 
     /// Structured, secret-free 401 diagnostic for `unit` when its request received HTTP 401.
@@ -697,7 +696,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             } else {
                 origin.registry.as_str()
             };
-            let mut source = String::new_in(self.buffers.alloc);
+            let mut source = String::new();
             if token_sent {
                 if let Some(cred) = origin.credential.as_ref() {
                     cred.source.show(&mut source);
@@ -844,7 +843,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 self.finish_peer_failure(unit);
                 continue;
             };
-            let mut url = String::new_in(self.buffers.alloc);
+            let mut url = String::new();
             peer::format_crate_url(pending.peer, sha256, &mut url);
             let deadline = now.saturating_add(self.limits.peer_ask_ns.min(self.limits.ask_ns));
             let st = self.buffers.states.get_mut(idx)?;
@@ -1043,7 +1042,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         Some(())
     }
 
-    fn queue_record(&mut self, unit: u32, record: Vec<u8, Alloc<'a>>, made: Made) {
+    fn queue_record(&mut self, unit: u32, record: Vec<u8>, made: Made) {
         if self.hold_for(unit, record.len().widen_to::<u64>(), Phase::PutQueued).is_some() {
             { let alloc = self.buffers.alloc; self.buffers.puts.push_back((unit, made, record), alloc); }
         }
@@ -1152,7 +1151,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     }
                     return Adopt::Reserve { key, room: room.most };
                 }
-                match self.adopt(unit, archive, Vec::new_in(self.buffers.alloc)) {
+                match self.adopt(unit, archive, Vec::new()) {
                     Ok((record, made)) => {
                         let Some(state) = self.buffers.states.get_mut(unit.widen_to::<usize>()) else { return Adopt::Done };
                         state.adopted = true;
@@ -1406,7 +1405,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             self.reserve(unit, body_len, room.most);
             return;
         }
-        match unpack::verified_record_in(name, version, verified, &limits, Vec::new_in(self.buffers.alloc), self.buffers.alloc) {
+        match unpack::verified_record_in(name, version, verified, &limits, Vec::new(), self.buffers.alloc) {
             Ok((record, made)) => self.queue_record(unit, record, made),
             Err(why) => self.fail(unit, Why::Unpack(why)),
         }
@@ -1512,9 +1511,9 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     fn ask(&mut self, unit: u32, step: Step, most: u64, now: u64) -> Result<Effect<'a>, Why> {
         let alloc = self.buffers.alloc;
         let idx = unit.widen_to::<usize>();
-        let mut url = String::new_in(alloc);
+        let mut url = String::new();
         let mut body = FixedVec::new();
-        let mut authorization: Option<Box<AuthToken, Alloc<'a>>> = None;
+        let mut authorization: Option<Box<AuthToken>> = None;
         let (method, headers): (Method, &'static [(&'static str, &'static str)]) = match (self.units.get(idx), step) {
             (Some(Unit::Crate { name, version, sha256, .. }), Step::Crate | Step::GitFetch) => {
                 if let Some(origin) = self.origin_for(idx) {
@@ -1527,7 +1526,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                             origin.credential.is_some(),
                         )
                     {
-                        authorization = origin.credential.as_ref().map(|cred| Box::new_in(cred.token.clone_in(alloc), alloc));
+                        authorization = origin.credential.as_ref().map(|cred| Box::new_in(cred.token.clone(), alloc));
                     }
                 } else {
                     request::check_name(name).map_err(request_refused)?;
@@ -1681,7 +1680,7 @@ mod test_debug {
     use super::*;
 
     fn sample_unit(sha256: [u8; 32]) -> Unit<'static, 'static> {
-        let version = blaze_own::String::from_str_in("1.0.0", blaze_own::testing::heap().alloc());
+        let version = String::from_str_in("1.0.0", blaze_own::testing::heap().alloc());
         Unit::Crate { package: LockId(0), name: "demo", version, sha256 }
     }
 

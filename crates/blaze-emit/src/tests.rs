@@ -79,7 +79,7 @@ mod tpde_production {
         }
         must_ok(declare(&mut record, &BasicDeclares));
         let sealed = must_ok(seal(record));
-        let mut bytes = alloc::vec::Vec::new_in(alloc);
+        let mut bytes = alloc::vec::Vec::new();
         encode(&sealed, &mut bytes);
         let decoded = must_ok(read(bytes.as_slice()));
         let record = sealed.record();
@@ -1300,7 +1300,7 @@ fn calls_through_an_address_and_a_slot() {
         assert_eq!(got, want(x, y), "direct: {x:#x}, {y:#x}");
     }
 
-    let slot_word = Box::new_in(callee_at, Global);
+    let slot_word = Box::new(callee_at);
     let slot_at = addr_u64(&raw const *slot_word);
     let through_slot = must_ok_msg(emitted(caller.view(), &[Via::Slot]), "the caller emits");
     let exec = run::place(&through_slot, |_| slot_at);

@@ -16,13 +16,10 @@
 
 // #![blaze::sans_io]
 
-use blaze_int::Int;
 use alloc::vec::Vec;
-use blaze_own::planted::Planted;
 
-use crate::bdd::{Bdd, Cond, PlantedBdd, Var};
+use crate::bdd::{Bdd, Cond, Var};
 use crate::error::{CondError, ImportError};
-use crate::plant::CondPlant;
 use crate::space::{Space, VarKey};
 
 /// Bytes of the header.
@@ -32,24 +29,31 @@ pub const ROW: usize = 16;
 
 /// Writes `cond`'s portable form into `out` (cleared first).
 pub fn export(
-    bdd: &mut PlantedBdd<impl Planted<CondPlant>>,
-    space: &Space<'_>,
+    bdd: &mut Bdd,
+    space: &Space,
     cond: Cond,
     out: &mut Vec<u8>,
 ) -> Result<(), CondError> {
     out.clear();
     bdd.post_order(cond)?;
     let rows = bdd.order.len();
-    let bytes = rows.checked_mul(ROW).and_then(|n| n.checked_add(HEADER))
+    let bytes = rows
+        .checked_mul(ROW)
+        .and_then(|n| n.checked_add(HEADER))
         .ok_or(CondError::PortableSize { rows })?;
-    out.reserve_exact(bytes);
+    out.try_reserve_exact(bytes).map_err(|_| CondError::Reserve { bytes })?;
     out.extend_from_slice(&bdd.slot_ref(cond)?.to_le_bytes());
-    out.extend_from_slice(&rows.narrow_or_stop::<u32>().to_le_bytes());
+    out.extend_from_slice(
+        &u32::try_from(rows).map_err(|_| CondError::PortableSize { rows })?.to_le_bytes(),
+    );
     for &n in bdd.order.iter() {
         let (var, low, high) = bdd.node_of(n)?;
         if usize::from(var) >= space.len() {
             out.clear();
-            return Err(CondError::UnknownVar { var, vars: space.len().narrow_or_stop::<u16>() });
+            return Err(CondError::UnknownVar {
+                var,
+                vars: u16::try_from(space.len()).unwrap_or(u16::MAX),
+            });
         }
         out.extend_from_slice(&space.key(Var::new(var)).0.to_le_bytes());
         out.extend_from_slice(&bdd.slot_ref(low)?.to_le_bytes());
@@ -64,11 +68,7 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 }
 
 /// Takes a portable form back into `bdd`, whose variables are `space`'s.
-pub fn import(
-    bdd: &mut PlantedBdd<impl Planted<CondPlant>>,
-    space: &Space<'_>,
-    bytes: &[u8],
-) -> Result<Cond, ImportError> {
+pub fn import(bdd: &mut Bdd, space: &Space, bytes: &[u8]) -> Result<Cond, ImportError> {
     let len = bytes.len();
     let bad_len = ImportError::Length { len };
     let header = bytes.get(..HEADER).ok_or(bad_len)?;
@@ -86,7 +86,9 @@ pub fn import(
     // Each row's condition and variable; index 0 is the constant.
     // Avoid allocating for an entire record before checking its first row.
     let mut made = Vec::<(Cond, u16)>::new();
-    made.try_reserve(rows.min(256) + 1).map_err(|_| CondError::Reserve { bytes: (rows.min(256) + 1) * core::mem::size_of::<(Cond, u16)>() })?;
+    made.try_reserve(rows.min(256) + 1).map_err(|_| CondError::Reserve {
+        bytes: (rows.min(256) + 1) * core::mem::size_of::<(Cond, u16)>(),
+    })?;
     made.push((Cond::TRUE, u16::MAX));
     for (i, record) in (1..=rows32).zip(records) {
         let &[a, b, c, d, e, f, g, h, ..] = record else { return Err(bad_len) };
@@ -103,9 +105,15 @@ pub fn import(
         if low == high {
             return Err(ImportError::Redundant { row: i });
         }
-        let Some(var) = space.by_key(VarKey(key)) else { return Err(ImportError::UnknownVariable { row: i, key }) };
-        let &(lc, lv) = made.get((low >> 1) as usize).ok_or(ImportError::Bounds { row: i, refers: low >> 1 })?;
-        let &(hc, hv) = made.get((high >> 1) as usize).ok_or(ImportError::Bounds { row: i, refers: high >> 1 })?;
+        let Some(var) = space.by_key(VarKey(key)) else {
+            return Err(ImportError::UnknownVariable { row: i, key });
+        };
+        let &(lc, lv) = made
+            .get((low >> 1) as usize)
+            .ok_or(ImportError::Bounds { row: i, refers: low >> 1 })?;
+        let &(hc, hv) = made
+            .get((high >> 1) as usize)
+            .ok_or(ImportError::Bounds { row: i, refers: high >> 1 })?;
         if lv <= var.index() || hv <= var.index() {
             return Err(ImportError::Order { row: i });
         }
@@ -121,7 +129,7 @@ pub fn import(
     for (i, &(node, _)) in made.iter().enumerate().skip(1) {
         let expect = Bdd::node_raw(node);
         if bdd.order.get(i - 1).copied() != Some(expect) {
-            let row = i.narrow_or_stop::<u32>();
+            let row = u32::try_from(i).map_err(|_| ImportError::Length { len })?;
             if made.iter().take(i).skip(1).any(|(c, _)| Bdd::node_raw(*c) == expect) {
                 return Err(ImportError::Duplicate { row });
             }

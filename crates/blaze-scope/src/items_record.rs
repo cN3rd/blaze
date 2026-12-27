@@ -2659,7 +2659,7 @@ enum SnapshotError<'r, 'a> {
     MissingFile(u32),
     MissingEntry(ItemIndex),
     Cached(Ref<'r, FileMemo<'a>>, u32),
-    Unavailable(Box<ItemsRecordError, Alloc<'a>>),
+    Unavailable(Box<ItemsRecordError>),
 }
 
 const _: () = assert!(core::mem::size_of::<SnapshotError<'static, 'static>>() <= 32);
@@ -3430,7 +3430,7 @@ pub struct ItemsRecord<'a> {
     // Different calls can share one expansion record. Retain the verified bytes
     // so a loader serving different text for the same expected id is still checked.
     verified_expansions: RefCell<Guarded<'a, Map<ContentId, &'a str, foldhash::fast::FixedState>>>,
-    source: Option<Box<FileSource<'a>, Alloc<'a>>>,
+    source: Option<Box<FileSource<'a>>>,
     current: RefCell<FileMemo<'a>>,
     decoded: Cell<ItemsDecoded>,
     alloc: Alloc<'a>,
@@ -3449,7 +3449,7 @@ impl<'a> ItemsRecord<'a> {
         source: impl Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a,
     ) -> ItemsRecord<'a> {
         let mut record = Self::from_parts(proof, 0, alloc);
-        record.source = Some(Box::new_in(source, alloc));
+        record.source = Some(Box::new(source));
         record
     }
 
@@ -3482,7 +3482,7 @@ impl<'a> ItemsRecord<'a> {
     /// Open a reader that can answer file positions and text from the caller's snapshot.
     pub fn open_with_files(bytes: &'a [u8], alloc: Alloc<'a>, source: impl Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a) -> Result<Self, ItemsRecordError> {
         let mut record = Self::open(bytes, alloc)?;
-        record.source = Some(Box::new_in(source, alloc));
+        record.source = Some(Box::new(source));
         Ok(record)
     }
 
@@ -3853,7 +3853,7 @@ impl<'a> ItemsRecord<'a> {
         let answer = self.load_snapshot(index);
         // A loader refusal says nothing about the next read of this file.
         if let Err(error @ ItemsRecordError::FileItemsUnavailable { .. }) = answer {
-            return Err(SnapshotError::Unavailable(Box::new_in(error, self.alloc)));
+            return Err(SnapshotError::Unavailable(Box::new(error)));
         }
         self.current.borrow_mut().insert(index, answer);
         let files = self.current.borrow();

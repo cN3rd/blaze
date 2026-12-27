@@ -3499,7 +3499,7 @@ mod tests {
         assert_eq!(out.stats.stack_slots, 0, "all loop-live values pinned: zero spill slots");
         assert!(out.stats.code_words > 0);
 
-        let mut bytes = Vec::new_in(alloc);
+        let mut bytes = Vec::new();
         encode(&out.sealed, &mut bytes);
         let rec_view = must_ok_msg(read(bytes.as_slice()), "sealed bzcode10 record reads back");
         assert!(!rec_view.is_x86_64());
@@ -3942,7 +3942,7 @@ mod tests {
                 verified, &NoNames, arm64_machine(), crate::CallMode::GotSlot, alloc,
             ).unwrap_or_else(|err| panic!("{op:?} {from:?} -> {to:?}: {err:?}"));
             let sealed = must_ok_msg(seal(out), "conversion seals");
-            let mut bytes = Vec::new_in(alloc);
+            let mut bytes = Vec::new();
             encode(&sealed, &mut bytes);
             let record = must_ok_msg(read(bytes.as_slice()), "conversion record reads");
             assert!(!record.code().is_empty());
@@ -4101,7 +4101,7 @@ mod tests {
         }
 
         pub(super) fn place_sealed(sealed: &Sealed<'_>) -> Executable {
-            let mut bytes = Vec::new_in(Alloc::global());
+            let mut bytes = Vec::new();
             encode(sealed, &mut bytes);
             let view = must_ok_msg(read(bytes.as_slice()), "sealed record reads back");
             let sym = Symbol::of_name("tpde_direct_encode_exec");
@@ -4608,7 +4608,7 @@ mod tests {
             must_ok_msg(sink.end_block(), "end exit");
 
             let out = must_ok_msg(sink.finish(), "seals");
-            let mut bytes = Vec::new_in(alloc);
+            let mut bytes = Vec::new();
             encode(&out.sealed, &mut bytes);
             let rec_view = must_ok_msg(read(bytes.as_slice()), "record reads");
             let sym = Symbol::of_name("tpde_stream_combine");
@@ -4645,7 +4645,7 @@ mod tests {
             use blaze_tier::record::seal;
 
             let eval_u64 = |view: blaze_lir::View<'_>, args: &[u64]| -> u64 {
-                let mut vals = Vec::with_capacity_in(args.len(), Alloc::global());
+                let mut vals = Vec::with_capacity(args.len());
                 for &a in args {
                     vals.push(Val::Int(u128::from(a)));
                 }

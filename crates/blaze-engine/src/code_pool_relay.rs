@@ -222,10 +222,10 @@ pub struct Relay<'a, J, E, M = SVec<'a, u8>> {
     orders: SMap<'a, CodeKey, J>,
     /// The key each worker makes after the driver takes its job.
     building: CapVec<Option<CodeKey>>,
-    jobs: VecDeque<(Worker, CodeKey, J), SharedAlloc<'a>>,
+    jobs: VecDeque<(Worker, CodeKey, J)>,
     entries: SMap<'a, CodeKey, Entry<E, M>>,
     /// FIFO order of keyed made entries, for evicting idle entries under `most_bytes`.
-    kept_order: VecDeque<CodeKey, SharedAlloc<'a>>,
+    kept_order: VecDeque<CodeKey>,
     held: usize,
     actions: CapVec<Action>,
     #[cfg(test)]
@@ -251,8 +251,8 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         .map_err(RelayError::Pool)?;
         let mut relay = Relay {
             opts, pool, askers: CapVec::new(), due: SSet::new_in(a), orders: SMap::new_in(a),
-            building: CapVec::new(), jobs: VecDeque::new_in(a), entries: SMap::new_in(a),
-            kept_order: VecDeque::new_in(a), held: 0, actions: CapVec::new(),
+            building: CapVec::new(), jobs: VecDeque::new(), entries: SMap::new_in(a),
+            kept_order: VecDeque::new(), held: 0, actions: CapVec::new(),
             #[cfg(test)]
             plant: Plant::None,
         };

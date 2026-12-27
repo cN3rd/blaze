@@ -375,7 +375,7 @@ impl RunError {
     /// refusal at the item of the function it names, under `ladder:program` (the build, its
     /// checker or its backend refused the program); none for a failure of placing or running.
     pub fn refusals(self) -> std::vec::Vec<Refusal, Global> {
-        let mut out = std::vec::Vec::new_in(Global);
+        let mut out = std::vec::Vec::new();
         // A construct the build does not take yet, at its place: a `RefusalRule::Unsupported`
         // finding naming the construct.
         if let RunError::Build {
@@ -988,10 +988,10 @@ fn eval_consts<P: FrontEnd>(
     static_vtables: &mut Map<VtableKey, VtableRef, foldhash::fast::FixedState>,
     alloc: Alloc<'static>,
 ) -> Result<Vec<(ItemKey, DataRecord<Global>), Global>, RunError> {
-    let mut world = FrontConsts { program, checked, missing: core::cell::Cell::new(None), store: Vec::new_in(Global) };
+    let mut world = FrontConsts { program, checked, missing: core::cell::Cell::new(None), store: Vec::new() };
     let mut layout = Layouts::with_target_layout_in(target, alloc);
     let mut codes = Codes::new_in(alloc);
-    let mut out = Vec::new_in(Global);
+    let mut out = Vec::new();
     for i in 0..program.fn_count() {
         let function = program.function(i).ok_or_else(|| missing_row(i))?;
         // A `where const` condition is evaluated at each impl selection's arguments (front2
@@ -1035,11 +1035,11 @@ fn eval_consts<P: FrontEnd>(
         for named in &record.vtables {
             static_vtables.insert(named.key, named.vtable);
         }
-        let mut allocs = Vec::with_capacity_in(record.data.allocs.len(), Global);
+        let mut allocs = Vec::with_capacity(record.data.allocs.len());
         for a in record.data.allocs.iter() {
-            let mut bytes = Vec::with_capacity_in(a.bytes.len(), Global);
+            let mut bytes = Vec::with_capacity(a.bytes.len());
             bytes.extend_from_slice(&a.bytes);
-            let mut relocs = Vec::with_capacity_in(a.relocs.len(), Global);
+            let mut relocs = Vec::with_capacity(a.relocs.len());
             relocs.extend_from_slice(&a.relocs);
             allocs.push(DataAlloc { bytes, align: a.align, mutable: a.mutable, relocs });
         }
@@ -1634,7 +1634,7 @@ fn static_image<P: FrontEnd>(
         true => None,
         false => Some(vars.image_parts(program, values)?),
     };
-    let mut plain = Vec::new_in(Global);
+    let mut plain = Vec::new();
     for (key, record) in values.iter().chain(program.static_records()) {
         if program.static_item(*key).is_some_and(|s| !s.thread_local) {
             plain.push((*key, record));
@@ -1872,7 +1872,7 @@ pub fn build_stubbed(names: &blaze_scope::resolve::Names<'_>, files: &[SourceFil
     let frame = infer_frame()?;
     // The survey front leaves a fn it refuses out of the program (each caller's build then
     // names it: [`RunError::LeftOut`]); its list of them is the seam's `left_out`, read there.
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let mut program = Front2Program::survey(names, &frame, files, &mut left_out, alloc).map_err(RunError::Front2)?;
     if program.entry().is_none() {
         // The entry did not check or could not be tabled: the strict front end stops at
@@ -2015,7 +2015,7 @@ pub struct SurveyCounts {
 /// absence, the emitter's) is filed in `refused` (the fn, the refusal's typed name) and the
 /// walk goes on, so one refusal hides nothing behind it but the callees of the refused fn.
 pub fn build_survey<P: FrontEnd>(program: &mut P, refused: &mut Vec<(Box<str>, Box<str>), Global>, overflow: OverflowChecks, alloc: Alloc<'static>) -> Result<SurveyCounts, RunError> {
-    let mut counts = SurveyCounts { built: 0, tried: 0, no_instance: Vec::new_in(Global) };
+    let mut counts = SurveyCounts { built: 0, tried: 0, no_instance: Vec::new() };
     // As the in-process run builds (D91): Abort, until run.md piece 13.
     let plan = BuildPlan { entry: BuildEntry::Program, stub_refusals: false, overflow, ub: IN_PROCESS_UB, panic: blaze_build::Panic::Abort };
     build_from(program, Some((refused, &mut counts)), None, plan, alloc)?;
@@ -2202,7 +2202,7 @@ fn build_vtable_in_tables<P: FrontEnd>(
         if pushed_super {
             continue;
         }
-        let mut words = Vec::with_capacity_in(table.relocs.len(), Global);
+        let mut words = Vec::with_capacity(table.relocs.len());
         for &(offset, to) in table.relocs.iter() {
             let word = match to {
                 VtableTarget::Fn(f) if f.item == VWT_ENUM_TAG_ITEM => {
@@ -2280,10 +2280,10 @@ impl Reached {
 
     fn new(fn_count: usize, alloc: Alloc<'static>) -> Self {
         Self {
-            instances: Vec::with_capacity_in(fn_count, Global),
-            tabled: Vec::with_capacity_in(fn_count, Global),
+            instances: Vec::with_capacity(fn_count),
+            tabled: Vec::with_capacity(fn_count),
             by_key: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
-            pre: Vec::new_in(Global),
+            pre: Vec::new(),
             pre_taken: 0,
         }
     }
@@ -2394,10 +2394,10 @@ impl Stubs {
         code.bytes.extend_from_slice(&crate::stub::code(number));
         code.fixups.push(blaze_emit::Fixup { at: crate::stub::STOPS_AT, place: 0 });
         code.fixups.push(blaze_emit::Fixup { at: crate::stub::STOP_AT, place: 1 });
-        let mut targets = Vec::with_capacity_in(2, Global);
+        let mut targets = Vec::with_capacity(2);
         targets.push(Target::Stops);
         targets.push(Target::Stop);
-        Some(Body { code, targets, statics: Vec::new_in(Global), tls: Vec::new_in(Global), vtables: Vec::new_in(Global), positions: Vec::new_in(Global) })
+        Some(Body { code, targets, statics: Vec::new(), tls: Vec::new(), vtables: Vec::new(), positions: Vec::new() })
     }
 }
 
@@ -3758,7 +3758,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
             filed(&mut self.survey, refusal)?;
             return Ok(None);
         }
-        let mut tls_at = Vec::with_capacity_in(thread_locals.len(), g);
+        let mut tls_at = Vec::with_capacity(thread_locals.len());
         for &key in thread_locals.iter() {
             let index = match self.tls_vars.as_mut() {
                 Some(vars) => vars.index_of(key)?,
@@ -3824,7 +3824,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         };
         // A static an `extern` block declares is its C symbol's address (the seam's
         // `foreign_static`), any other the static image's.
-        let mut statics_at = Vec::with_capacity_in(built.statics.len(), Global);
+        let mut statics_at = Vec::with_capacity(built.statics.len());
         for &s in built.statics.iter() {
             statics_at.push(match self.program.foreign_static(s) {
                 Some(c) => crate::place::StaticAt::Symbol(c.into()),
@@ -3851,8 +3851,8 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         let ender = tls::index::ender(g)
             .map_err(|error| RunError::Build { function: main_name(), error: BuildError::Lir(error), range: None })?;
         for (func, imports) in [(&getter, tls::index::GETTER_IMPORTS.as_slice()), (&ender, tls::index::ENDER_IMPORTS.as_slice())] {
-            let mut via = Vec::with_capacity_in(imports.len(), g);
-            let mut targets = Vec::with_capacity_in(imports.len(), g);
+            let mut via = Vec::with_capacity(imports.len());
+            let mut targets = Vec::with_capacity(imports.len());
             for name in imports {
                 via.push(Via::Address);
                 targets.push(Target::Symbol((*name).into()));
@@ -3862,10 +3862,10 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
             self.bodies.push(Body {
                 code,
                 targets,
-                statics: Vec::new_in(g),
-                tls: Vec::new_in(g),
-                vtables: Vec::new_in(g),
-                positions: Vec::new_in(g),
+                statics: Vec::new(),
+                tls: Vec::new(),
+                vtables: Vec::new(),
+                positions: Vec::new(),
             });
         }
         let ender = u32::try_from(self.bodies.len() - 1).map_err(|_| RunError::TooManyInstances)?;
@@ -3918,7 +3918,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         // Each slot's function path, by slot, for a trap's line (crate::trap): a reached
         // instance's fn path (slot `n` is `reached.tabled[n]`'s); after them a static's fn stub
         // ([`static_fn_slots`]) and the thread-locals' getter.
-        let mut paths = Vec::with_capacity_in(self.bodies.len(), g);
+        let mut paths = Vec::with_capacity(self.bodies.len());
         for slot in 0..self.bodies.len() {
             paths.push(if slot < self.reached.instances.len() {
                 let row = self.reached.tabled_at(slot)?;
@@ -3934,7 +3934,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         // `reached` counts every slot before the getter's, built or stubbed; only the stub build
         // has any refusal to list.
         let reached_count = u32::try_from(self.reached.instances.len()).map_err(|_| RunError::TooManyInstances)?;
-        let refused = self.survey.stubs.map_or_else(|| Vec::new_in(g), |stubs| stubs.refused);
+        let refused = self.survey.stubs.map_or_else(|| Vec::new(), |stubs| stubs.refused);
         Ok(Some(Built { bodies: self.bodies, vtables: self.tables.images, start, start_fn: main_name, image: self.image, getter, ender, refused, reached: reached_count, static_fns, static_vtables: self.static_vtables, paths }))
     }
 }
@@ -3957,7 +3957,7 @@ fn build_from<P: FrontEnd>(
     // Every build that runs has a stub table: a strict one for the raise's stop alone (D91). A
     // build runs when it is neither a survey nor a record walk (a record walk only writes
     // records and keeps no body, so it has no slots to stub).
-    let stubs = (stub_refusals || (survey.is_none() && records.is_none())).then(|| Stubs { refused: Vec::new_in(g), slot: 0, last: None });
+    let stubs = (stub_refusals || (survey.is_none() && records.is_none())).then(|| Stubs { refused: Vec::new(), slot: 0, last: None });
     let mut survey = Sink { survey, stubs, stub_refusals };
     let (entry, test_report_entry, start) = resolve_build_entry(&*program, entry_mode, survey.survey.is_some())?;
     let mut checked = program.check_all()?;
@@ -4009,9 +4009,9 @@ fn build_from<P: FrontEnd>(
             ground,
             layouts: Layouts::with_target_layout_in(target, alloc),
             query_cache: core::cell::RefCell::new(make_one::QueryCache::new_in(alloc)),
-            coroutine_stash: Vec::new_in(g),
+            coroutine_stash: Vec::new(),
             reached: Reached::new(fn_count, alloc),
-            tables: Tables { refs: Vec::new_in(g), images: Vec::new_in(g) },
+            tables: Tables { refs: Vec::new(), images: Vec::new() },
             builtins,
             bound,
             routine_slots: [None; blaze_lir::legalize::SoftFloat::ALL.len()],
@@ -4020,8 +4020,8 @@ fn build_from<P: FrontEnd>(
             tls_rows,
             foreign_static_fns: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             static_vtables: global_slots(),
-            bodies: Vec::with_capacity_in(fn_count, g),
-            args: Vec::new_in(g),
+            bodies: Vec::with_capacity(fn_count),
+            args: Vec::new(),
             const_needs: crate::front2::const_at::Needs::new_in(Alloc::global()),
             survey,
             at: 0,
@@ -4163,9 +4163,9 @@ fn build_from<P: FrontEnd>(
                 }
             };
             let mut step_out = StepTargets {
-                via: Vec::with_capacity_in(built.refs.len(), g),
-                targets: Vec::with_capacity_in(built.refs.len(), g),
-                table_of: Vec::with_capacity_in(built.vtables.len(), g),
+                via: Vec::with_capacity(built.refs.len()),
+                targets: Vec::with_capacity(built.refs.len()),
+                table_of: Vec::with_capacity(built.vtables.len()),
             };
             let world_of = clone_row.map_or(i, |(_, _, caller)| caller);
             let may_ask = state.asked_rounds.0 != state.at || state.asked_rounds.1 < crate::front2::check::MOST_ROUNDS;
@@ -4274,18 +4274,18 @@ fn static_fn_slots_sort_unique_keys_after_assigning_stubs_in_relocation_order() 
     let key = |n: u8| InstanceKey(ContentId([n; 32]));
     let word = |at, n| ImageReloc { at, target: ImageTarget::Fn(key(n)), addend: 0 };
     let image = StaticImage {
-        bytes: [0u8; 40].to_vec_in(Global),
+        bytes: [0u8; 40].to_vec(),
         align: 3,
-        relocs: [word(0, 3), word(8, 2), word(16, 1), word(24, 3), word(32, 2)].to_vec_in(Global),
-        statics: [(ItemKey(1), 0), (ItemKey(2), 16), (ItemKey(3), 16)].to_vec_in(Global),
+        relocs: [word(0, 3), word(8, 2), word(16, 1), word(24, 3), word(32, 2)].to_vec(),
+        statics: [(ItemKey(1), 0), (ItemKey(2), 16), (ItemKey(3), 16)].to_vec(),
     };
     let alloc = Alloc::global();
     let reached = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut foreign = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let name = { str::to_owned("external") };
     foreign.0.insert(key(2), name);
-    let mut stubs = Stubs { refused: Vec::new_in(Global), slot: 0, last: None };
-    let mut bodies = Vec::new_in(Global);
+    let mut stubs = Stubs { refused: Vec::new(), slot: 0, last: None };
+    let mut bodies = Vec::new();
     let slots = crate::must_ok(static_fn_slots(&image, &reached.0, &foreign.0, &mut stubs, &mut bodies), "static function slots");
     assert_eq!(slots.as_slice(), &[(key(1), Slot(1)), (key(2), Symbol("external".into())), (key(3), Slot(0))]);
     assert_eq!(bodies.len(), 2);

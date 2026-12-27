@@ -141,7 +141,7 @@ impl CodePool {
         blzlir_cache: Option<&'s BlzlirBodyCache>,
         machine: ExportLtoMachine,
         collect_sizes: bool,
-        wake_override: Option<std::sync::Arc<blaze_core::linked::channel::WakePipe, SharedAlloc<'static>>>,
+        wake_override: Option<std::sync::Arc<blaze_core::linked::channel::WakePipe>>,
         heap: &'static Heap,
     ) -> Result<TieredJitPool<'s, 'n, 't, S::Grant, S::PendingBatch>, TieredJitError>
     where
@@ -178,7 +178,7 @@ impl CodePool {
         tier_arena: &'t Arena,
         blzlir_cache: Option<&'s BlzlirBodyCache>,
         machine: ExportLtoMachine,
-        wake: std::sync::Arc<blaze_core::linked::channel::WakePipe, SharedAlloc<'static>>,
+        wake: std::sync::Arc<blaze_core::linked::channel::WakePipe>,
         heap: &'static Heap,
     ) -> Result<CachedLirTierPool<'s, 't>, TieredJitError>
     where

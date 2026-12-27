@@ -33,11 +33,7 @@
 //!   body, and a walk from outside reports all three: the resolver jumps through the word
 //!   again after a bind, and a function pointer names an entry thunk.
 
-use core::alloc::Allocator;
-
-use blaze_own::Erased;
 use alloc::vec::Vec;
-use blaze_own::planted::{NoPlant, Planted, Plants};
 
 use crate::area::Area;
 use crate::sink::Items;
@@ -139,8 +135,7 @@ pub struct Placed {
 }
 
 /// A safeguard taken out, for the simulation's controls (`tests/sim.rs`): each must make the
-/// oracle fail. Taken through blaze-own's seam (D165): a [`Launch`] made by [`Launch::new`]
-/// holds [`NoPlant`], and every check below compiles to `false`.
+/// oracle fail. A [`Launch`] made by [`Launch::new`] holds [`LaunchPlant::None`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LaunchPlant {
     /// The core as it is.
@@ -154,8 +149,6 @@ pub enum LaunchPlant {
     /// A return address at a range's end is taken to be outside it.
     ReturnAtEnd,
 }
-
-impl Plants for LaunchPlant {}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Life {
@@ -183,8 +176,7 @@ struct Body {
 
 /// What one commit unlinked. A thread that holds any of it holds all of it: a thread inside
 /// the gate may still jump to any old body of the edit.
-struct Batch<A: Allocator> {
-    alloc: A,
+struct Batch {
     /// The epoch the commit published after its unlinking stores.
     stamp: u64,
     /// Indices into `Launch::bodies`.
@@ -193,15 +185,6 @@ struct Batch<A: Allocator> {
     /// The threads that have not cleared it: every thread known at the commit, and every
     /// thread found since that was born before the stamp.
     waiting: Vec<Thread>,
-}
-
-impl<A: Allocator> Drop for Batch<A> {
-    fn drop(&mut self) {
-        { 
-            self.bodies.clear(); self.bodies.shrink_to_fit();
-            self.waiting.clear(); self.waiting.shrink_to_fit();
-        }
-    }
 }
 
 struct Staged {
@@ -221,17 +204,14 @@ struct Known {
 
 /// The launcher's core for one process. See the module's documentation.
 ///
-/// Its tables are in `A`, the allocator its maker names (in a program, a
-/// `blaze_own::Alloc<'_>` for the process's life); `P` is its plant seam, [`NoPlant`] for every
-/// core [`Launch::new`] makes. `A` has no default (D170 C1): every user names it.
-pub struct Launch<A: Allocator + Copy, P: Planted<LaunchPlant> = NoPlant> {
+/// Its tables use the global allocator. [`Launch::new`] makes an unplanted core.
+pub struct Launch {
     config: Config,
-    alloc: Erased<A>,
-    area: Area<A>,
+    area: Area,
     /// By slot: the body its word names (an index into `bodies`), or `None` for its stub.
     slots: Vec<Option<u32>>,
     bodies: Vec<Body>,
-    batches: Vec<Batch<A>>,
+    batches: Vec<Batch>,
     threads: Vec<Known>,
     staged: Option<Staged>,
     /// The epoch last published. A commit publishes the next.
@@ -241,43 +221,17 @@ pub struct Launch<A: Allocator + Copy, P: Planted<LaunchPlant> = NoPlant> {
     scratch: Vec<u32>,
     /// PC-equivalent offsets of the current complete report.
     locations: Vec<u64>,
-    plant: P,
+    plant: LaunchPlant,
 }
 
-impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Drop for Launch<A, P> {
-    fn drop(&mut self) {
-        { 
-            self.slots.clear(); self.slots.shrink_to_fit();
-            self.bodies.clear(); self.bodies.shrink_to_fit();
-            self.batches.clear(); self.batches.shrink_to_fit();
-            self.threads.clear(); self.threads.shrink_to_fit();
-            self.scratch.clear(); self.scratch.shrink_to_fit();
-            self.locations.clear(); self.locations.shrink_to_fit();
-        }
+impl Launch {
+    /// A core with no slot, no body and no thread.
+    pub fn new(config: Config) -> Result<Launch, Error> {
+        Launch::planted(config, LaunchPlant::None)
     }
-}
 
-fn allocation(cause: blaze_own::AllocFailure, what: &'static str, value: u64) -> Error {
-    match cause {
-        blaze_own::AllocFailure::CapacityOverflow { len, additional, .. } => Error::Config {
-            what: "launch table capacity overflow",
-            value: crate::wide(len).saturating_add(crate::wide(additional)),
-        },
-        blaze_own::AllocFailure::Refused { .. } => Error::Config { what, value },
-    }
-}
-
-impl<A: Allocator + Copy> Launch<A, NoPlant> {
-    /// A core with no slot, no body and no thread, its tables in `alloc`.
-    pub fn new(config: Config, alloc: A) -> Result<Launch<A, NoPlant>, Error> {
-        Launch::planted(config, alloc, NoPlant)
-    }
-}
-
-impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
-    /// [`Launch::new`] with its plant seam: `plant` is [`NoPlant`] where it ships and a
-    /// [`LaunchPlant`] under the simulation's controls (D165).
-    pub fn planted(config: Config, alloc: A, plant: P) -> Result<Launch<A, P>, Error> {
+    /// [`Launch::new`] with a simulation control.
+    pub fn planted(config: Config, plant: LaunchPlant) -> Result<Launch, Error> {
         if config.slots == 0 {
             return Err(Error::Config { what: "the table holds no slot", value: 0 });
         }
@@ -296,7 +250,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                 value: config.gate_align,
             });
         }
-        let area = Area::new(config.area, config.page, alloc)?;
+        let area = Area::new(config.area, config.page)?;
         if config.gate_align > config.page {
             return Err(Error::Config {
                 what: "the gate alignment exceeds the page size",
@@ -305,7 +259,6 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         }
         Ok(Launch {
             config,
-            alloc: Erased::new(alloc),
             area,
             slots: Vec::new(),
             bodies: Vec::new(),
@@ -391,8 +344,6 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         let end = declared.checked_add(count)
             .filter(|&all| all <= self.config.slots)
             .ok_or(Error::Slots { asked: count, declared, most: self.config.slots })?;
-        ({  self.slots.try_reserve(crate::index(count)) })
-            .map_err(|failure| allocation(failure.into(), "cannot reserve declared slots", u64::from(count)))?;
         for slot in declared..end {
             {  self.slots.push(None); }
             out.push(Write::Slot { slot: Slot(slot), to: Target::Stub });
@@ -488,8 +439,6 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         first.checked_add(count).ok_or(Error::Config {
             what: "the body count exceeds 32 bits", value: u64::from(first) + u64::from(count),
         })?;
-        ({  self.bodies.try_reserve(edit.binds.len()) })
-            .map_err(|failure| allocation(failure.into(), "cannot reserve staged bodies", u64::from(count)))?;
         self.area.reserve_counts(end)?;
         // Nothing below refuses: every range was planned above from the same end.
         for (index, bind) in (0..count).zip(edit.binds) {
@@ -560,7 +509,6 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
             what: "missing staged bodies", value: u64::from(staged.first),
         })?;
         let mut batch = Batch {
-            alloc: *self.alloc.inner(),
             stamp: epoch,
             bodies: Vec::new(),
             gate: staged.gate,
@@ -576,15 +524,13 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
             }
             if batch.gate.is_some() || !batch.bodies.is_empty() {
                 batch.waiting.extend(self.threads.iter().map(|it| it.thread));
-                self.batches.try_reserve(1)
-                    .map_err(|failure| allocation(failure.into(), "cannot reserve retirement batch", epoch))?;
             }
         }
-        let epoch_first = self.plant.has(LaunchPlant::EpochFirst);
+        let epoch_first = self.plant == LaunchPlant::EpochFirst;
         if epoch_first {
             out.push(Write::Epoch { epoch });
         }
-        if let Some(gate) = staged.gate.filter(|_| !self.plant.has(LaunchPlant::NoGate)) {
+        if let Some(gate) = staged.gate.filter(|_| self.plant != LaunchPlant::NoGate) {
             for (entry, body) in (0..staged.count).zip(bodies.iter()) {
                 let to = Target::Gate { gate, entry };
                 out.push(Write::Slot { slot: body.slot, to });
@@ -660,11 +606,6 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
             });
         }
         { 
-            // Reserve every affected batch before registering the thread in any of them.
-            for batch in self.batches.iter_mut().filter(|it| it.stamp > epoch) {
-                batch.waiting.try_reserve(1)
-                    .map_err(|failure| allocation(failure.into(), "cannot add retirement waiter", batch.stamp))?;
-            }
             self.threads.push(Known { thread, seen: epoch });
             for batch in self.batches.iter_mut().filter(|it| it.stamp > epoch) {
                 batch.waiting.push(thread);
@@ -723,8 +664,6 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         // report the thread left at a safepoint.
         if complete {
             self.locations.clear();
-            ({  self.locations.try_reserve(frames.len()) })
-                .map_err(|failure| allocation(failure.into(), "cannot reserve reported frame locations", crate::wide(frames.len())))?;
         }
         known.seen = known.seen.max(epoch);
         if !complete {
@@ -732,7 +671,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         }
         // Normalise (start, end] return addresses to [start, end) PC membership.
         // A return to zero cannot be inside any range.
-        let as_pc = self.plant.has(LaunchPlant::ReturnAtEnd);
+        let as_pc = self.plant == LaunchPlant::ReturnAtEnd;
         { 
             for frame in frames {
                 match frame.kind {
@@ -779,7 +718,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         let before = self.batches.len();
         let bodies = &mut self.bodies;
         let area = &mut self.area;
-        let early = self.plant.has(LaunchPlant::FreeEarly);
+        let early = self.plant == LaunchPlant::FreeEarly;
         self.batches.retain_mut(|batch| {
             if !early && !batch.waiting.is_empty() {
                 return true;
@@ -801,12 +740,12 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         before - self.batches.len()
     }
 
-    fn free_body<O: Items<Write>>(area: &mut Area<A>, body: &mut Body, out: &mut O) {
+    fn free_body<O: Items<Write>>(area: &mut Area, body: &mut Body, out: &mut O) {
         body.life = Life::Freed;
         Self::free_range(area, body.range, out);
     }
 
-    fn free_range<O: Items<Write>>(area: &mut Area<A>, range: Range, out: &mut O) {
+    fn free_range<O: Items<Write>>(area: &mut Area, range: Range, out: &mut O) {
         out.push(Write::Forget { range });
         area.free(range, |pages| out.push(Write::Decommit { range: pages }));
     }

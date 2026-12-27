@@ -84,7 +84,7 @@ const MAC_CFG: &[(&str, Option<&str>)] = &[
 ];
 
 fn mac(alloc: Alloc<'static>) -> TargetDesc<'static> {
-    let mut cfg = std::vec::Vec::new_in(alloc);
+    let mut cfg = std::vec::Vec::new();
     for (name, value) in MAC_CFG {
         cfg.push(match value {
             Some(v) => CfgAtom::pair(name, v, alloc),

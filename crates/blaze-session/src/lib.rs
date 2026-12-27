@@ -276,13 +276,13 @@ pub enum CliError {
     CargoMetadata(std::string::String),
     /// The fetch state machine failed to settle `unit` after `steps` consecutive steps without
     /// any unit settling (rule 18).
-    FetchStalled { unit: blaze_own::String<blaze_own::SharedAlloc<'static>>, steps: u64 },
+    FetchStalled { unit: String<blaze_own::SharedAlloc<'static>>, steps: u64 },
     /// `blaze-fact-shim` beside blaze is there but could not be read to digest it, while the
     /// sweep followed a native build-script probe (sweep.rs): the OS's reason kept.
     FactShim { kind: std::io::ErrorKind },
     /// SDK resolution failed while following a saved `cc-probe` read, preserving the full
     /// `SdkRefused` diagnostic (path, xcrun status, or underlying I/O error).
-    Sdk(blaze_own::String<blaze_own::SharedAlloc<'static>>),
+    Sdk(String<blaze_own::SharedAlloc<'static>>),
     /// The program did not run: the stage and the function it stopped at (program.rs's form;
     /// the request names the command in [`CliError::Ran`]).
     /// Its one form: the program's manifest refused ([`ManifestRefused`]); every constructor is
@@ -293,7 +293,7 @@ pub enum CliError {
     /// The run parent could not start or serve the program in its own process (own_process.rs):
     /// blaze's own failure, so [`program::NOT_RUN`] (L6, D103). Boxed in the process heap
     /// ([`CliError`]'s size).
-    OwnProcess(std::boxed::Box<own_process::OwnError, blaze_own::Alloc<'static>>),
+    OwnProcess(std::boxed::Box<own_process::OwnError>),
     /// `blaze run` with no one program to run (run_package.rs: no such package or binary, a
     /// library, or more than one and no `-p` or `--bin`): a failure before any program starts,
     /// so [`program::NOT_RUN`] like every other one of `run` (L6).
@@ -349,7 +349,7 @@ pub enum CliError {
     RunNames(run_names::RunNamesError),
     /// `blaze test`'s suite stopped in blaze, not in a test (test_drive.rs): its setup, a
     /// test's start, the loop or the output. Boxed in the process heap ([`CliError`]'s size).
-    Test(std::boxed::Box<test_drive::DriveError, blaze_own::Alloc<'static>>),
+    Test(std::boxed::Box<test_drive::DriveError>),
     /// `blaze test`'s words after `--` were refused (test_args.rs): the refusal, which borrows
     /// the words, was printed on the error stream the line above (main.rs's `StartTests` arm).
     TestArgs,
@@ -359,17 +359,17 @@ pub enum CliError {
     RunLine(run_line::RunLineError),
     /// The local std shard image failed to load or publish (std_image.rs). Boxed in the
     /// process heap (`CliError`'s size cap).
-    StdImage(std::boxed::Box<std_image::StdImageError, blaze_own::Alloc<'static>>),
+    StdImage(std::boxed::Box<std_image::StdImageError>),
     /// `run` or `test` could not start from the engine's answer (engine_start.rs).
     Start(engine_start::StartError),
     /// `blaze build` failed to build or write the executable (build/mod.rs).
     /// Boxed in the process heap (`CliError`'s size cap).
-    Export(std::boxed::Box<build::ExportCliError, blaze_own::Alloc<'static>>),
+    Export(std::boxed::Box<build::ExportCliError>),
     /// Package picker assets could not be loaded.
-    PackagePicker(blaze_own::String<blaze_own::Alloc<'static>>),
+    PackagePicker(String<blaze_own::Alloc<'static>>),
     /// Pinned clang toolchain shelf fetch/verification/unpack failed (`clang_shelf.rs`).
     /// Boxed in the process heap (`CliError`'s size cap).
-    ClangShelf(std::boxed::Box<blaze_proc_macro::clang_shelf::ClangShelfError, blaze_own::Alloc<'static>>),
+    ClangShelf(std::boxed::Box<blaze_proc_macro::clang_shelf::ClangShelfError>),
     /// The command was stopped by `SIGINT` or `SIGTERM`.
     Interrupted(blaze_core::run_signals::By),
     /// Installing the process-wide signal guard failed.
@@ -1067,7 +1067,7 @@ impl<'a> Flags<'a> {
         if !has_extra {
             return frame.alloc_str(sub);
         }
-        let mut out = blaze_own::String::new_in(frame);
+        let mut out = String::new_in(frame);
         out.push_str(sub);
         if let Some(dir) = self.dir {
             push_shell_arg(&mut out, dir);
@@ -1419,8 +1419,8 @@ mod tests {
     ) -> Result<blaze_engine::pages::Encoded<'a>, blaze_engine::pages::PagesError> {
         let built = blaze_engine::pages::try_encode_par(
             kept, None, |_| None, alloc,
-            |jobs| std::vec::Vec::from_iter_in(jobs.iter().map(|job| job.run(alloc)), alloc),
-            |jobs| std::vec::Vec::from_iter_in(jobs.iter().map(|job| job.run(alloc)), alloc),
+            |jobs| std::vec::Vec::from_iter(jobs.iter().map(|job| job.run(alloc))),
+            |jobs| std::vec::Vec::from_iter(jobs.iter().map(|job| job.run(alloc))),
         )?;
         Ok(built.encoded)
     }

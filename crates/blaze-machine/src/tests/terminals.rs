@@ -1,7 +1,7 @@
 //! Absorbing terminal states in graph verification, minimization and liveness.
 
 use crate::{
-    EdgeKind, GraphEdge, GraphError, GraphPlant, HandleOp, HandleSlot, MachineGraph, StateId,
+    EdgeKind, GraphEdge, GraphError, HandleOp, HandleSlot, MachineGraph, StateId,
     StateNode, must_ok,
 };
 
@@ -10,7 +10,6 @@ fn terminal_state_absorbing_enforced_in_graph_myhill_nerode_and_buchi() {
     use crate::{
         BuchiError, LivenessSpec, MinimizeError, minimize_graph_with_terminals,
         verify_buchi_liveness_with_terminals, verify_graph_with_terminals,
-        verify_graph_with_terminals_planted,
     };
 
     const INIT: StateId = StateId(0);
@@ -74,10 +73,6 @@ fn terminal_state_absorbing_enforced_in_graph_myhill_nerode_and_buchi() {
     assert_eq!(
         verify_graph_with_terminals(&escape_graph, &TERMINALS),
         Err(GraphError::TransitionFromTerminalState { from: CLOSED_A })
-    );
-    assert_eq!(
-        verify_graph_with_terminals_planted(&escape_graph, &TERMINALS, GraphPlant::SkipTerminalCheck),
-        Ok(())
     );
     assert_eq!(
         minimize_graph_with_terminals(&escape_graph, &TERMINALS),

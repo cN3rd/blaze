@@ -106,7 +106,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         closures: &Closures<'a>,
         expr_ty: &[PTy],
         adjusts: &Adjusts<'a>,
-    ) -> Result<Vec<Projected, Alloc<'a>>, CheckError> {
+    ) -> Result<Vec<Projected>, CheckError> {
         let alloc = self.alloc;
         if self.projected.len() > MOST_PROJECTED {
             return Err(CheckError::Limit(Limit::Solver));
@@ -123,7 +123,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             }
         }
-        let mut out: Vec<Projected, Alloc<'a>> = Vec::try_with_capacity_in(self.projected.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut out: Vec<Projected> = Vec::try_with_capacity(self.projected.len().min(MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         if self.projected.is_empty() && !has_unsize && !has_fn_path {
             return Ok(out);
         }
@@ -226,7 +226,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         inert: Inert,
         expr_ty: &[PTy],
         seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
-        out: &mut Vec<Projected, Alloc<'a>>,
+        out: &mut Vec<Projected>,
     ) -> Result<(), CheckError> {
         let alloc = self.alloc;
         let mut direct_callee = crate::scratch_vec::<bool>(alloc);
@@ -319,7 +319,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         expr_ty: &[PTy],
         adjusts: &Adjusts<'a>,
         seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
-        out: &mut Vec<Projected, Alloc<'a>>,
+        out: &mut Vec<Projected>,
     ) -> Result<(), CheckError> {
         let alloc = self.alloc;
         let exprs = adjusts.column::<0>();
@@ -399,7 +399,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         rows: &mut Rows<'_, 'a>,
         inert: Inert,
         seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
-        out: &mut Vec<Projected, Alloc<'a>>,
+        out: &mut Vec<Projected>,
     ) -> Result<(), CheckError> {
         let alloc = self.alloc;
         // `(row, depth)`: a row selected `Impl` whose impl's clauses and nested assoc aliases are still to file.
@@ -660,7 +660,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         rows: &mut Rows<'_, 'a>,
         inert: Inert,
         seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
-        out: &mut Vec<Projected, Alloc<'a>>,
+        out: &mut Vec<Projected>,
         nest: &mut alloc::vec::Vec<(usize, u32)>,
         e: ExprId,
         depth: u32,
@@ -756,7 +756,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         rows: &mut Rows<'_, 'a>,
         inert: Inert,
         seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
-        out: &mut Vec<Projected, Alloc<'a>>,
+        out: &mut Vec<Projected>,
         nest: &mut alloc::vec::Vec<(usize, u32)>,
         e: ExprId,
         depth: u32,

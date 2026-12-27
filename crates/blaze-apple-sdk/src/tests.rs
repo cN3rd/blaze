@@ -3,7 +3,7 @@
 
 use core::fmt::{Display, Write as _};
 
-use blaze_own::FixedString;
+use arrayvec::ArrayString as FixedString;
 
 use super::{Build, Found, NotSdk, SdkId, SdkRefused, Unread, Version, XcrunFailed, identity_of, resolve, settings_version, system_version_build};
 

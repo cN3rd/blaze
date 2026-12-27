@@ -255,7 +255,7 @@ pub(crate) struct ProgramKept {
 /// the answer: the index, the root and the run's records ride that one flip.
 pub(crate) fn keep_program<D: Driver>(lent: &Lent<D, StoreAlloc>, today: &start_list::Today, list: Option<&[u8]>, walked: &[CasKey]) -> Result<(Rooted<Program>, ProgramKept), RootError> {
     let root = RootName::program(&today.name);
-    let mut keys: std::vec::Vec<CasKey, StoreAlloc> = std::vec::Vec::with_capacity_in(walked.len() + 64, *lent.alloc());
+    let mut keys: std::vec::Vec<CasKey, StoreAlloc> = std::vec::Vec::with_capacity(walked.len() + 64);
     keys.extend_from_slice(walked);
     keys.extend_from_slice(&today.tables);
     let mut kept = ProgramKept::default();
@@ -393,7 +393,7 @@ pub(crate) fn keep_warm_boot_image_with_placed<D: Driver>(
     let root = RootName::warm_boot_image(image);
     let store = |why| RootError::Store { class: WarmBootImage::WHAT, root, why };
     let mut all: std::vec::Vec<CasKey, StoreAlloc> =
-        std::vec::Vec::with_capacity_in(image_keys.len().saturating_add(placed_keys.len().saturating_mul(2)), *lent.alloc());
+        std::vec::Vec::with_capacity(image_keys.len().saturating_add(placed_keys.len().saturating_mul(2)));
     all.extend_from_slice(image_keys);
     collect_code_keys_with_targets(lent, placed_keys, &mut all).map_err(store)?;
     let index = lent.index(&all).map_err(store)?;

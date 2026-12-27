@@ -19,10 +19,8 @@
 //! model of LeCo (Liu et al., SIGMOD 2024) in its simplest form, one line a block from its
 //! first and last value; run-length is the classic one with a searchable run index.
 
-use blaze_int::Int;
 
 use super::bits::{self, BLOCK};
-use super::plant::{self, Plant};
 use super::EncError;
 
 /// What `get(i)` costs a scheme, the chooser's bound (ordered: cheaper first).
@@ -131,7 +129,7 @@ impl Entry {
     #[inline(always)]
     pub(crate) fn line(&self, bodies: &[u8], j: usize) -> u64 {
         let packed = bits::get_at(bodies, self.at, j * usize::from(self.w), self.w);
-        self.base.wrapping_add(self.slope.wrapping_mul(j.widen_to::<u64>())).wrapping_add(packed)
+        self.base.wrapping_add(self.slope.wrapping_mul(j as u64)).wrapping_add(packed)
     }
 }
 
@@ -176,7 +174,7 @@ impl Plan {
             Scheme::Linear => {
                 let slope = linear_slope(values);
                 let (base, w) = signed_frame(
-                    values.iter().enumerate().map(move |(j, &v)| v.wrapping_sub(slope.wrapping_mul(j.widen_to::<u64>()))),
+                    values.iter().enumerate().map(move |(j, &v)| v.wrapping_sub(slope.wrapping_mul(j as u64))),
                 );
                 Plan::Linear { w, base, slope }
             }
@@ -185,7 +183,7 @@ impl Plan {
                 let last_start = values.windows(2).rposition(|p| p[0] != p[1]).map_or(0, |at| at + 1);
                 let vmin = values.iter().copied().min().unwrap_or(0);
                 let vmax = values.iter().copied().max().unwrap_or(0);
-                Plan::Rle { ws: bits::width_of(last_start.widen_to::<u64>()), wv: bits::width_of(vmax - vmin), runs, vmin }
+                Plan::Rle { ws: bits::width_of(last_start as u64), wv: bits::width_of(vmax - vmin), runs, vmin }
             }
             Scheme::Delta => {
                 let first = values.first().copied().unwrap_or(0);
@@ -218,7 +216,7 @@ impl Plan {
         let (base, slope, w, w2) = match *self {
             Plan::For { w, min } => (min, 0, w, 0),
             Plan::Linear { w, base, slope } => (base, slope, w, 0),
-            Plan::Rle { ws, wv, runs, vmin } => (vmin, runs.widen_to::<u64>(), ws, wv),
+            Plan::Rle { ws, wv, runs, vmin } => (vmin, (runs as u64), ws, wv),
             Plan::Delta { w, first, least } => (first, least, w, 0),
             Plan::Delta2 { w, first, d1, .. } => (first, d1, w, 0),
         };
@@ -261,14 +259,14 @@ impl Plan {
         match *self {
             Plan::For { w, min } => bits::pack_into(n, w, out, values.iter().map(|&v| v - min)),
             Plan::Linear { w, base, slope } => bits::pack_into(n, w, out, values.iter().enumerate().map(|(j, &v)| {
-                v.wrapping_sub(slope.wrapping_mul(j.widen_to::<u64>())).wrapping_sub(base)
+                v.wrapping_sub(slope.wrapping_mul(j as u64)).wrapping_sub(base)
             })),
             Plan::Rle { ws, wv, runs, vmin } => {
                 let starts = values.first().map(|&v| (0usize, v)).into_iter().chain(
                     pairs.enumerate().filter_map(|(j, (&a, &b))| (a != b).then_some((j + 1, b))),
                 );
                 let (positions, out) = out.split_at_mut(bits::packed_len(runs, ws));
-                bits::pack_into(runs, ws, positions, starts.clone().map(|(j, _)| j.widen_to::<u64>()))?;
+                bits::pack_into(runs, ws, positions, starts.clone().map(|(j, _)| j as u64))?;
                 bits::pack_into(runs, wv, out, starts.map(|(_, v)| v - vmin))
             }
             Plan::Delta { w, least, .. } => {
@@ -294,9 +292,9 @@ fn linear_slope(values: &[u64]) -> u64 {
         return 0;
     }
     let last = values.len() - 1;
-    let rise = values[last].widen_to::<i128>() - values[0].widen_to::<i128>();
-    let run = last.widen_to::<u64>().widen_to::<i128>();
-    u64::from_ne_bytes((rise / run).truncate_to::<i64>().to_ne_bytes())
+    let rise = (values[last] as i128) - (values[0] as i128);
+    let run = (last as u64) as i128;
+    u64::from_ne_bytes(((rise / run) as i64).to_ne_bytes())
 }
 
 /// Checks the entry `e` of a block of `n` values, its body in `bodies` (which runs to the
@@ -312,12 +310,12 @@ pub(crate) fn check(e: &Entry, bodies: &[u8], n: usize, at: usize) -> Result<usi
     let unused = match scheme {
         Scheme::For => e.slope != 0 || e.w2 != 0,
         Scheme::Linear | Scheme::Delta | Scheme::Delta2 => e.w2 != 0,
-        Scheme::Rle => e.slope == 0 || e.slope > n.widen_to::<u64>(),
+        Scheme::Rle => e.slope == 0 || e.slope > (n as u64),
     };
     if unused {
         return Err(corrupt("an entry field its scheme does not use, or a run count outside the block"));
     }
-    let runs = if scheme == Scheme::Rle { (e.slope.truncate_to::<u32>()) as usize } else { 0 };
+    let runs = if scheme == Scheme::Rle { ((e.slope as u32)) as usize } else { 0 };
     let size = body_len(scheme, n, e.w, e.w2, runs);
     // The packed values and the padding their last load reads.
     if size + bits::PAD > bodies.len().saturating_sub(e.at) {
@@ -330,7 +328,7 @@ pub(crate) fn check(e: &Entry, bodies: &[u8], n: usize, at: usize) -> Result<usi
         let mut previous = 0;
         for r in 0..runs {
             let start = bits::get(body, r, e.w);
-            if (r == 0 && start != 0) || (r > 0 && start <= previous) || start >= n.widen_to::<u64>() {
+            if (r == 0 && start != 0) || (r > 0 && start <= previous) || start >= (n as u64) {
                 return Err(corrupt("invalid run starts"));
             }
             previous = start;
@@ -353,19 +351,16 @@ fn get_searched(e: &Entry, bodies: &[u8], j: usize) -> u64 {
     match Scheme::of_id(e.scheme) {
         Some(Scheme::Rle) => {
             let (ws, wv) = (e.w, e.w2);
-            let runs = (e.slope.truncate_to::<u32>()) as usize;
+            let runs = ((e.slope as u32)) as usize;
             // The last run starting at or before `j`: run 0 starts at 0.
             let (mut lo, mut hi) = (0usize, runs);
             while hi - lo > 1 {
                 let mid = lo + (hi - lo) / 2;
-                if bits::get(body, mid, ws) <= j.widen_to::<u64>() {
+                if bits::get(body, mid, ws) <= (j as u64) {
                     lo = mid;
                 } else {
                     hi = mid;
                 }
-            }
-            if plant::on(Plant::RunSearchLeft) {
-                lo = lo.saturating_sub(1);
             }
             let values = &body[bits::packed_len(runs, ws)..];
             e.base.wrapping_add(bits::get(values, lo, wv))
@@ -373,12 +368,11 @@ fn get_searched(e: &Entry, bodies: &[u8], j: usize) -> u64 {
         Some(Scheme::Delta) => {
             let (first, least) = (e.base, e.slope);
             if w == 0 {
-                return first.wrapping_add(least.wrapping_mul(j.widen_to::<u64>()));
+                return first.wrapping_add(least.wrapping_mul(j as u64));
             }
             let mut sum = 0u64;
-            let take = if plant::on(Plant::DeltaGetSumsShort) { j.saturating_sub(1) } else { j };
-            each_of_first(body, w, take, |d| sum = sum.wrapping_add(d));
-            first.wrapping_add(least.wrapping_mul(j.widen_to::<u64>())).wrapping_add(sum)
+            each_of_first(body, w, j, |d| sum = sum.wrapping_add(d));
+            first.wrapping_add(least.wrapping_mul(j as u64)).wrapping_add(sum)
         }
         Some(Scheme::Delta2) => {
             let (first, d1, least) = (e.base, e.slope, least_of(body));
@@ -388,7 +382,7 @@ fn get_searched(e: &Entry, bodies: &[u8], j: usize) -> u64 {
             if w == 0 {
                 // A constant second difference contributes 1 + ... + (j - 1).
                 // j < BLOCK, so the triangular count fits before wrapping.
-                let steps = j.widen_to::<u64>();
+                let steps = j as u64;
                 let triangle = steps * (steps - 1) / 2;
                 return first.wrapping_add(d1.wrapping_mul(steps)).wrapping_add(least.wrapping_mul(triangle));
             }
@@ -452,11 +446,11 @@ pub(crate) fn decode(e: &Entry, bodies: &[u8], out: &mut [u64], vector: bool) {
         }
         Some(Scheme::Rle) => {
             let (ws, wv) = (e.w, e.w2);
-            let runs = (e.slope.truncate_to::<u32>()) as usize;
+            let runs = ((e.slope as u32)) as usize;
             let values = &body[bits::packed_len(runs, ws)..];
             let mut from = 0usize;
             for r in 0..runs {
-                let end = if r + 1 < runs { bits::get(body, r + 1, ws).truncate_to::<usize>() } else { n };
+                let end = if r + 1 < runs { bits::get(body, r + 1, ws) as usize } else { n };
                 out[from..end].fill(e.base.wrapping_add(bits::get(values, r, wv)));
                 from = end;
             }
@@ -512,11 +506,11 @@ pub fn pfor_estimate(values: &[u64]) -> (usize, usize) {
     let mut above = 0usize;
     for b in (0..=usize::from(full)).rev() {
         // Values wider than `b`: the exceptions at this width.
-        let bits = n.widen_to::<u128>() * b.widen_to::<u128>()
-            + above.widen_to::<u128>() * (10 + usize::from(full) - b).widen_to::<u128>();
+        let bits = (n as u128) * (b as u128)
+            + (above as u128) * ((10 + usize::from(full) - b) as u128);
         // Two bytes for the exception count beside `For`'s entry.
         // At most 74 bits per input u64, so the byte count fits usize.
-        best = best.min(ENTRY + 2 + ((bits + 7) / 8).truncate_to::<usize>());
+        best = best.min(ENTRY + 2 + (((bits + 7) / 8) as usize));
         above += by_width[b];
     }
     (best, plain)

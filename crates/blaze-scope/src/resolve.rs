@@ -6243,7 +6243,7 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
     let cached_tokens: core::cell::OnceCell<crate::nested_input::ExpansionTokens<'a>> = core::cell::OnceCell::new();
     let get_tokens = || -> crate::nested_input::ExpansionTokens<'a> {
         *cached_tokens.get_or_init(|| {
-            let mut sealed = expansion.tokens.clone_in(par_alloc);
+            let mut sealed = expansion.tokens.clone();
             sealed.seal(own_key.0);
             let sealed: &'a TokenStream<'a> = par_bump.alloc_val(sealed);
             let placed_home: &'a [(u32, u32, u32)] = par_bump.alloc_slice_copy(&placed);
@@ -8238,7 +8238,7 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
     let cached_tokens: core::cell::OnceCell<crate::nested_input::ExpansionTokens<'a>> = core::cell::OnceCell::new();
     let get_tokens = || -> crate::nested_input::ExpansionTokens<'a> {
         *cached_tokens.get_or_init(|| {
-            let mut sealed = expansion.tokens.clone_in(home);
+            let mut sealed = expansion.tokens.clone();
             sealed.seal(own_key.0);
             let sealed: &'a TokenStream<'a> = home_bump.alloc_val(sealed);
             let placed_home: &'a [(u32, u32, u32)] = home_bump.alloc_slice_copy(&placed);
@@ -9301,7 +9301,7 @@ impl<'a> CrateNames<'a> {
 struct SharedPreparesInner<B: blaze_own::Headed + blaze_own::BumpAlloc + Send + Sync + 'static> {
     // Fields drop in declaration order. No raw cache pointer or manual drop.
     prepares: Prepares<'static>,
-    _bump: alloc::boxed::Box<B, blaze_own::SharedAlloc<'static>>,
+    _bump: alloc::boxed::Box<B>,
 }
 
 // SAFETY: the Box keeps B at a stable address. All owned cache columns
@@ -9319,7 +9319,7 @@ unsafe impl<B: blaze_own::Headed + blaze_own::BumpAlloc + Send + Sync + 'static>
 /// and freed cleanly when the stage finishes (rule 70).
 #[cfg(feature = "parallel")]
 pub struct SharedPrepares<B: blaze_own::Headed + blaze_own::BumpAlloc + Send + Sync + 'static>(
-    alloc::sync::Arc<SharedPreparesInner<B>, blaze_own::SharedAlloc<'static>>,
+    alloc::sync::Arc<SharedPreparesInner<B>>,
 );
 
 #[cfg(feature = "parallel")]

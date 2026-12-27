@@ -19,7 +19,6 @@ use alloc::collections::BTreeSet;
 use blaze_own::Brand;
 use blaze_own::BrandedAlloc;
 use blaze_own::FixedString;
-use blaze_own::String;
 use alloc::vec::Vec;
 use blaze_own::cap;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
@@ -34,7 +33,7 @@ pub const GIT_DOMAIN: &str = "blaze-fetch: a git commit's files, pack v7";
 #[derive(Clone, Debug)]
 pub enum Unit<'l, 'a> {
     /// A crate of crates.io: `name-version.crate`, whose SHA-256 the lock states.
-    Crate { package: LockId, name: &'l str, version: String<Alloc<'a>>, sha256: [u8; 32] },
+    Crate { package: LockId, name: &'l str, version: String, sha256: [u8; 32] },
     /// One commit of a repository, the packages of the lock it holds counted.
     Git { repo: &'l str, commit: Oid, packages: u32 },
 }
@@ -159,8 +158,8 @@ impl Show for PlanRefused<'_> {
 
 /// What to fetch for a lock.
 pub struct Plan<'l, 'a> {
-    pub units: Vec<Unit<'l, 'a>, Alloc<'a>>,
-    pub skipped: Vec<Skip<'l>, Alloc<'a>>,
+    pub units: Vec<Unit<'l, 'a>>,
+    pub skipped: Vec<Skip<'l>>,
     /// Packages of the lock, and of them workspace members and path dependencies.
     pub packages: u32,
     pub paths: u32,
@@ -203,13 +202,13 @@ pub fn plan_with_registries<'l, 'a, 'id>(
             line: last.line, name: last.name.as_str(), cause,
         })?,
     };
-    let mut units = Vec::new_in(alloc);
-    let mut skipped = Vec::new_in(alloc);
+    let mut units = Vec::new();
+    let mut skipped = Vec::new();
     let mut paths = 0u32;
     // Index inputs once. Unit order and the repository chosen for a shared commit
     // still follow the first occurrence in the lock, independent of index order.
-    let mut git_units = BTreeMap::new_in(alloc);
-    let mut registries = BTreeSet::new_in(alloc);
+    let mut git_units = BTreeMap::new();
+    let mut registries = BTreeSet::new();
     for allowed in allowed_sparse_registries {
         registries.insert(normalize(allowed));
     }
@@ -266,7 +265,7 @@ enum VerifiedLockEntry<'l, 'a> {
     Crate {
         package: LockId,
         name: &'l str,
-        version: String<Alloc<'a>>,
+        version: String,
         sha256: [u8; 32],
         registry: Option<&'l str>,
     },
@@ -277,7 +276,7 @@ impl<'l, 'a> VerifiedLockEntry<'l, 'a> {
     fn read(
         at: usize,
         package: &'l LockPackage<'_>,
-        registries: &BTreeSet<&str, Alloc<'_>>,
+        registries: &BTreeSet<&str>,
         alloc: Alloc<'a>,
     ) -> Result<Self, PlanRefused<'l>> {
         let name = package.name.as_str();

@@ -159,7 +159,7 @@ pub(crate) fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &Trait
     let _alloc = store.tys.alloc();
     let view = store.tys.view();
     let mut rows: OwnedVec<'static, Synthetic> = Vec::new();
-    let mut placed = std::vec::Vec::new_in(store.work_alloc());
+    let mut placed = std::vec::Vec::new();
     for m in head.members.iter() {
         if !may_return_opaque(m.shape) {
             continue;

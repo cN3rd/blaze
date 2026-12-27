@@ -73,7 +73,7 @@ struct Edges {
 impl Edges {
     /// The landings of the invokes of `callee`.
     fn of(&self, callee: ItemKey) -> Vec<&Landing, Global> {
-        let mut v = Vec::new_in(Global);
+        let mut v = Vec::new();
         v.extend(self.landings.iter().filter(|l| l.callee == callee));
         v
     }
@@ -168,9 +168,9 @@ fn cleanup_paths(
     built: &Built<Global>, view: &View<'_>, pad: Block, text: &str,
     from_cleanup: &mut [bool],
 ) -> Vec<Vec<PartDrop, Global>, Global> {
-    let mut pending = Vec::new_in(Global);
-    pending.push((pad, Vec::<PartDrop, Global>::new_in(Global), Vec::<Block, Global>::new_in(Global)));
-    let mut paths = Vec::new_in(Global);
+    let mut pending = Vec::new();
+    pending.push((pad, Vec::<PartDrop, Global>::new(), Vec::<Block, Global>::new()));
+    let mut paths = Vec::new();
     while let Some((block, mut parts, mut visited)) = pending.pop() {
         assert!(paths.len() + pending.len() < 1024, "cleanup path enumeration exceeded 1024 states:\n{text}");
         assert!(!visited.contains(&block), "cleanup cycle at {block}:\n{text}");
@@ -237,9 +237,9 @@ fn cleanup_paths(
 fn edges(built: &Built<Global>) -> Edges {
     let view = built.func.view();
     let text = blaze_lir::print(view);
-    let mut landings: Vec<Landing, Global> = Vec::new_in(Global);
-    let mut normal_drops: Vec<u32, Global> = Vec::new_in(Global);
-    let mut callees: Vec<ItemKey, Global> = Vec::new_in(Global);
+    let mut landings: Vec<Landing, Global> = Vec::new();
+    let mut normal_drops: Vec<u32, Global> = Vec::new();
+    let mut callees: Vec<ItemKey, Global> = Vec::new();
     for n in 0..view.blocks() {
         let Ok(index) = u32::try_from(n) else { panic!("fixture index") };
         let block = Block(index);
@@ -256,7 +256,7 @@ fn edges(built: &Built<Global>) -> Edges {
                     callees.push(item);
                 }
                 if view.block_kind(pad) == BlockKind::Cleanup {
-                    landings.push(Landing { callee: item, pad, paths: Vec::new_in(Global) });
+                    landings.push(Landing { callee: item, pad, paths: Vec::new() });
                 } else {
                     assert_eq!(view.block_kind(pad), BlockKind::Terminate, "invalid invoke unwind target:\n{text}");
                     assert_eq!(item, DROP_IN_PLACE, "only double-panic drop edges terminate:\n{text}");
@@ -274,7 +274,7 @@ fn edges(built: &Built<Global>) -> Edges {
             }
         }
     }
-    let mut from_cleanup = Vec::new_in(Global);
+    let mut from_cleanup = Vec::new();
     from_cleanup.resize(view.blocks(), false);
     for l in landings.iter_mut() {
         l.paths = cleanup_paths(built, &view, l.pad, &text, &mut from_cleanup);

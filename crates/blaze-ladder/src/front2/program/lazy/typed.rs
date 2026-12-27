@@ -242,7 +242,7 @@ use crate::seam::FrontEnd;
 /// The only constructors are a full owned copy and a checked record decode.
 /// Keep the columns private. A worker gets its own mutable copy, never a
 /// reference to the portable interner or an allocator from another worker.
-struct Frozen(std::boxed::Box<Checked<'static>, SharedAlloc<'static>>);
+struct Frozen(std::boxed::Box<Checked<'static>>);
 
 // SAFETY: copy_in and decode build standalone Owned PortableTys (no overlay,
 // Stable storage or borrowed columns). All vectors, indexes and their box

@@ -1651,11 +1651,11 @@ use super::{
     fn every_tag_and_partial_group() {
         let boundaries = [0, 1, 255, 256, 65535, 65536, 0xff_ffff, 0x100_0000, u32::MAX];
         for n in 0..=boundaries.len() {
-            let mut packed = Vec::<u8, TestHeap>::new_in(TestHeap);
+            let mut packed = Vec::<u8, TestHeap>::new();
             must_ok(put_groups(&mut packed, boundaries[..n].iter().copied()));
             let col = Column { n, bytes: &packed };
             must_ok(col.check_groups(n));
-            let mut values = Vec::with_capacity_in(n, TestHeap);
+            let mut values = Vec::with_capacity(n);
             must_ok(get_words(col, &mut values, |x| x));
             assert_eq!(values.as_slice(), &boundaries[..n]);
             if n % 4 != 0 {
@@ -1672,14 +1672,14 @@ use super::{
                 assert_eq!(unzig(zig(*w)), *w);
             }
             for n in 1..=4 {
-                let mut packed = Vec::<u8, TestHeap>::new_in(TestHeap);
+                let mut packed = Vec::<u8, TestHeap>::new();
                 must_ok(put_groups(&mut packed, words[..n].iter().copied()));
                 if n == 4 {
                     assert_eq!(usize::from(packed[0]), tag);
                 }
                 let col = Column { n, bytes: &packed };
                 must_ok(col.check_groups(n));
-                let mut values = Vec::with_capacity_in(n, TestHeap);
+                let mut values = Vec::with_capacity(n);
                 must_ok(get_words(col, &mut values, |x| x));
                 assert_eq!(values.as_slice(), &words[..n]);
                 let last = packed.len() - 1;
@@ -1691,7 +1691,7 @@ use super::{
 
     #[test]
     fn every_opcode_bigram_and_long_run() {
-        let mut ops = Vec::new_in(TestHeap);
+        let mut ops = Vec::new();
         for &op in Op::ALL {
             ops.push(op.to_byte());
         }
@@ -1699,9 +1699,9 @@ use super::{
         for (a, b) in PAIRS {
             ops.extend_from_slice(&[a.to_byte(), b.to_byte()]);
         }
-        let mut bytes = Vec::<u8, TestHeap>::new_in(TestHeap);
+        let mut bytes = Vec::<u8, TestHeap>::new();
         must_ok(put_ops(&mut bytes, &ops));
-        let mut dst = Vec::with_capacity_in(ops.len(), TestHeap);
+        let mut dst = Vec::with_capacity(ops.len());
         must_ok(get_ops(Column { n: ops.len(), bytes: &bytes }, &mut dst));
         assert_eq!(ops, dst);
         for (i, &(a, b)) in PAIRS.iter().enumerate() {
@@ -1737,15 +1737,15 @@ use super::{
     #[test]
     fn flags_cross_long_zero_runs() {
         let n = 65538;
-        let mut flags = Vec::with_capacity_in(n, TestHeap);
+        let mut flags = Vec::with_capacity(n);
         flags.resize(n, 0);
-        let mut bytes = Vec::<u8, TestHeap>::new_in(TestHeap);
+        let mut bytes = Vec::<u8, TestHeap>::new();
         must_ok(put_flags(&mut bytes, &flags));
         assert!(bytes.is_empty());
         flags[0] = Flags::NUW.0;
         flags[n - 1] = Flags::VOLATILE.0;
         must_ok(put_flags(&mut bytes, &flags));
-        let mut dst = Vec::with_capacity_in(n, TestHeap);
+        let mut dst = Vec::with_capacity(n);
         must_ok(get_flags(Column { n, bytes: &bytes }, &mut dst));
         assert_eq!(flags, dst);
         dst.clear();
@@ -1756,11 +1756,11 @@ use super::{
     #[test]
     fn palette_preserves_first_use_across_sparse_words_and_rejects_duplicates() {
         let types = [0xffff, 0x8000, 0xffc0, 0xffff, 0x8000];
-        let mut bytes = Vec::<u8, TestHeap>::new_in(TestHeap);
+        let mut bytes = Vec::<u8, TestHeap>::new();
         must_ok(put_types(&mut bytes, &types));
         assert_eq!(&bytes[..], &[3, 0, 255, 255, 0, 128, 192, 255, 0x10, 0x02, 0x01]);
         bytes[6] = 255;
-        let mut decoded = Vec::new_in(TestHeap);
+        let mut decoded = Vec::new();
         assert_eq!(
             get_types(Column { n: types.len(), bytes: &bytes }, &mut decoded, 32768),
             Err(Error::InvalidType)
@@ -1769,15 +1769,15 @@ use super::{
 
     #[test]
     fn one_type_per_word_fills_palette_then_switches_to_raw() {
-        let mut types = Vec::new_in(TestHeap);
+        let mut types = Vec::new();
         for i in 0..257 {
             types.push(must_some(Ty::compound(i * 64)).0);
         }
         for n in [256, 257] {
-            let mut bytes = Vec::<u8, TestHeap>::new_in(TestHeap);
+            let mut bytes = Vec::<u8, TestHeap>::new();
             must_ok(put_types(&mut bytes, &types[..n]));
             assert_eq!(&bytes[..2], if n == 256 { &[0, 1] } else { &[0, 0] });
-            let mut decoded = Vec::new_in(TestHeap);
+            let mut decoded = Vec::new();
             must_ok(get_types(Column { n, bytes: &bytes }, &mut decoded, 32768));
             assert_eq!(&decoded[..], &types[..n]);
         }
@@ -1786,14 +1786,14 @@ use super::{
     #[test]
     fn type_modes_and_odd_nibbles() {
         for n in [0, 1, 2, 3, 16, 17, 256, 257] {
-            let mut types = Vec::new_in(TestHeap);
+            let mut types = Vec::new();
             for i in 0..n {
                 types.push(must_some(Ty::compound(must_ok(u32::try_from(i)))).0);
             }
             if n > 0 {
                 types.push(types[0]);
             }
-            let mut bytes = Vec::<u8, TestHeap>::new_in(TestHeap);
+            let mut bytes = Vec::<u8, TestHeap>::new();
             must_ok(put_types(&mut bytes, &types));
             let count = types.len();
             let expected = match n {
@@ -1804,7 +1804,7 @@ use super::{
                 257.. => 2 + 2 * count,
             };
             assert_eq!(bytes.len(), expected);
-            let mut decoded = Vec::with_capacity_in(count, TestHeap);
+            let mut decoded = Vec::with_capacity(count);
             must_ok(get_types(Column { n: count, bytes: &bytes }, &mut decoded, n));
             assert_eq!(types, decoded);
             if n == 17 {

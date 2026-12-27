@@ -101,7 +101,7 @@ impl Model {
 /// and agree on what each operation gave back.
 fn agrees(ops: &[Op], plant: Plant) -> Result<(), Broke> {
     let mut table: Carried<ItemKey, u32, TestHeap> = Carried::new_in(TestHeap);
-    let mut model = Model(Vec::new_in(TestHeap));
+    let mut model = Model(Vec::new());
     for &op in ops {
         match op {
             Op::Insert(at, value) => {
@@ -139,10 +139,10 @@ fn agrees(ops: &[Op], plant: Plant) -> Result<(), Broke> {
                 model.0.retain(|&(_, value)| value % 2 == 0);
             }
         }
-        let mut held = Vec::with_capacity_in(table.len(), TestHeap);
+        let mut held = Vec::with_capacity(table.len());
         held.extend(table.iter().map(|(&it, &value)| (it, value)));
         held.sort_unstable();
-        let mut want = Vec::with_capacity_in(model.0.len(), TestHeap);
+        let mut want = Vec::with_capacity(model.0.len());
         want.extend(model.0.iter().copied());
         want.sort_unstable();
         if held != want || table.len() != want.len() || table.is_empty() != want.is_empty() {

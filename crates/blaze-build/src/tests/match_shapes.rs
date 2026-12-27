@@ -37,7 +37,7 @@ fn arms(b: &mut BodyBuf, list: &[(PatId, ExprId)]) -> List {
 
 /// `[bytes..]` of `u8`s.
 fn byte_array(b: &mut BodyBuf, text: &str) -> ExprId {
-    let mut elems: Vec<ExprId, Global> = Vec::new_in(Global);
+    let mut elems: Vec<ExprId, Global> = Vec::new();
     for &x in text.as_bytes() {
         elems.push(b.int(u128::from(x), Some(IntSuffix::Uint(UintTy::U8))));
     }
@@ -83,7 +83,7 @@ fn byte_strings_and_zero_sized_enums_through_references_match() {
     let Ok(u8_ty) = b.types.intern(U8) else { panic!("a type interns") };
     let Ok(slice) = b.types.intern(PNode::Slice(u8_ty)) else { panic!("a type interns") };
     let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice)) else { panic!("a type interns") };
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     let let_u32 = |b: &mut BodyBuf, stmts: &mut Vec<Stmt, Global>, name: &str, init: ExprId| -> PatId {
         let p = b.bind(name);
         stmts.push(Stmt::Let { pat: p, ty: Some(u32_ty), init: Some(init), else_: None });
@@ -243,11 +243,11 @@ fn constant_patterns_compare_structurally() {
         w.consts.push((ItemKey(*key), Some(record(bytes, *align))));
     }
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     // let <name>: u32 = match <scrutinee> { <consts> => 1, 2, .., _ => n + 1 };
     let matched = |b: &mut BodyBuf, stmts: &mut Vec<Stmt, Global>, name: &str, scrutinee: &str, pats: &[&str]| -> PatId {
         let Ok(u32_ty) = b.types.intern(U32) else { panic!("a type interns") };
-        let mut list: Vec<(PatId, ExprId), Global> = Vec::new_in(Global);
+        let mut list: Vec<(PatId, ExprId), Global> = Vec::new();
         for (i, &c) in pats.iter().enumerate() {
             let path = b.path(c);
             let p = b.pat(Pat::Path(path));
@@ -287,7 +287,7 @@ fn constant_patterns_compare_structurally() {
 
     // The control: a NaN constant as a pattern is refused by name.
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     let n = matched(&mut b, &mut stmts, "n", "ZEROF", &["NAN"]);
     let n = b.local(n);
     let root = b.block(&stmts, Some(n));
@@ -369,36 +369,36 @@ fn slice_and_ref_constant_patterns_compare_pointees() {
     let ref_u32 = PNode::Ref(Mutbl::Not, u32_ty);
 
     let make_slice_rec = |data: &[u8], len: u64, align: u8| -> DataRecord<Global> {
-        let mut root_bytes = Vec::new_in(Global);
+        let mut root_bytes = Vec::new();
         root_bytes.extend_from_slice(&0u64.to_le_bytes());
         root_bytes.extend_from_slice(&len.to_le_bytes());
-        let mut relocs = Vec::new_in(Global);
-        let mut allocs = Vec::new_in(Global);
+        let mut relocs = Vec::new();
+        let mut allocs = Vec::new();
         if len > 0 {
             relocs.push(DataReloc { offset: 0, target: DataTarget::Local(1) });
             allocs.push(DataAlloc { bytes: root_bytes, align: 3, mutable: false, relocs });
-            let mut elem_bytes = Vec::new_in(Global);
+            let mut elem_bytes = Vec::new();
             elem_bytes.extend_from_slice(data);
-            allocs.push(DataAlloc { bytes: elem_bytes, align, mutable: false, relocs: Vec::new_in(Global) });
+            allocs.push(DataAlloc { bytes: elem_bytes, align, mutable: false, relocs: Vec::new() });
         } else {
             allocs.push(DataAlloc { bytes: root_bytes, align: 3, mutable: false, relocs });
         }
         DataRecord { allocs }
     };
     let make_ref_rec = |data: &[u8], align: u8| -> DataRecord<Global> {
-        let mut root_bytes = Vec::new_in(Global);
+        let mut root_bytes = Vec::new();
         root_bytes.extend_from_slice(&0u64.to_le_bytes());
-        let mut relocs = Vec::new_in(Global);
+        let mut relocs = Vec::new();
         relocs.push(DataReloc { offset: 0, target: DataTarget::Local(1) });
-        let mut elem_bytes = Vec::new_in(Global);
+        let mut elem_bytes = Vec::new();
         elem_bytes.extend_from_slice(data);
-        let mut allocs = Vec::new_in(Global);
+        let mut allocs = Vec::new();
         allocs.push(DataAlloc { bytes: root_bytes, align: 3, mutable: false, relocs });
-        allocs.push(DataAlloc { bytes: elem_bytes, align, mutable: false, relocs: Vec::new_in(Global) });
+        allocs.push(DataAlloc { bytes: elem_bytes, align, mutable: false, relocs: Vec::new() });
         DataRecord { allocs }
     };
     let usizes = |xs: &[u64]| -> Vec<u8, Global> {
-        let mut out = Vec::with_capacity_in(xs.len() * 8, Global);
+        let mut out = Vec::with_capacity(xs.len() * 8);
         for x in xs {
             out.extend_from_slice(&x.to_le_bytes());
         }
@@ -422,10 +422,10 @@ fn slice_and_ref_constant_patterns_compare_pointees() {
     w.consts.push((ItemKey(207), Some(make_ref_rec(&8u32.to_le_bytes(), 2))));
 
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     let matched = |b: &mut BodyBuf, stmts: &mut Vec<Stmt, Global>, name: &str, scrutinee: &str, pats: &[&str]| -> PatId {
         let Ok(u32_t) = b.types.intern(U32) else { panic!("intern") };
-        let mut list: Vec<(PatId, ExprId), Global> = Vec::new_in(Global);
+        let mut list: Vec<(PatId, ExprId), Global> = Vec::new();
         for (i, &c) in pats.iter().enumerate() {
             let path = b.path(c);
             let p = b.pat(Pat::Path(path));

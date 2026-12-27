@@ -12,8 +12,8 @@ use crate::{
 
 /// As in the worker, combine observations made by this body with the facts
 /// replayed on its behalf. Compare digests as well as the sorted questions.
-fn observations(direct: &ReadList<'_>, facts: &FactCache<'_>) -> Vec<(Question, u64), blaze_own::Alloc<'static>> {
-    let mut rows = Vec::new_in(heap().alloc());
+fn observations(direct: &ReadList<'_>, facts: &FactCache<'_>) -> Vec<(Question, u64)> {
+    let mut rows = Vec::new();
     rows.extend(direct.questions().iter().copied().zip(direct.rows.column::<1>().iter().copied()));
     facts.for_each_replayed_read(|q, digest| rows.push((q, digest)));
     rows.sort_unstable();
@@ -31,7 +31,7 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
     let param = fx.param(0);
     // Give the blanket the lowest key. The world's exact rows still come first.
     let blanket = fx.imp("for T", 1, param, Some((tr, &[])), &[], Default::default());
-    let mut exact = Vec::new_in(alloc);
+    let mut exact = Vec::new();
     for _ in 0..256 {
         let leaf = fx.strukt("Leaf", 0, &[]);
         let t = fx.adt(leaf, &[]);
@@ -51,7 +51,7 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
     let io = fx.list(&[b, b]);
     let principal = fx.ty(PNode::ExTrait(tr, List::EMPTY));
     let bounds = fx.list(&[principal]);
-    let mut other = Vec::new_in(alloc);
+    let mut other = Vec::new();
     for ty in [
         b, fx.r(Mutbl::Not, b), fx.ty(PNode::Ptr(Mutbl::Mut, b)), fx.ty(PNode::Slice(b)),
         fx.array(b, 7), fx.tuple(&[b]), fx.ty(PNode::FnPtr(io, FnPtrHeader::RUST)),
@@ -138,7 +138,7 @@ fn identical_impl_keys_with_changed_headers_do_not_reuse_a_tree() -> Result<(), 
         let mut fx = Fx::new();
         fx.impl_scope = scope;
         let tr = fx.tr("Marker", 1, Default::default(), &[]);
-        let mut ids = Vec::new_in(alloc);
+        let mut ids = Vec::new();
         for i in 0..64 {
             let def = if i == chosen { 1000 } else { 2000 + i };
             let element = fx.ty(PNode::Adt(ItemKey(def), List::EMPTY));
@@ -197,7 +197,7 @@ fn specialization_checks_the_prefix_and_rejects_equivalent_winners() -> Result<(
 fn sparse_probes_visit_only_matching_rows_in_source_order() -> Result<(), crate::CheckError> {
     let alloc = heap().alloc();
     for deep in [true, false] {
-        let mut fps = Vec::new_in(alloc);
+        let mut fps = Vec::new();
         for i in 0..512u32 {
             let mut fp = [0; prefilter::WIDTH];
             if i != 7 && i != 450 {
@@ -217,7 +217,7 @@ fn sparse_probes_visit_only_matching_rows_in_source_order() -> Result<(), crate:
             }
             fps.push(fp);
         }
-        let mut bytes = Vec::new_in(alloc);
+        let mut bytes = Vec::new();
         let stride = prefilter::columns_of(&fps, &mut bytes);
         let columns = Columns { bytes: &bytes, stride, len: crate::table_index(fps.len())? };
         let tree = super::ImplTree::compile(columns, alloc)?;
@@ -227,8 +227,8 @@ fn sparse_probes_visit_only_matching_rows_in_source_order() -> Result<(), crate:
                 assert!(tree.candidates(&goal).is_some_and(|rows| rows.count() <= 5));
             }
         }
-        let mut actual = Vec::new_in(alloc);
-        let mut linear = Vec::new_in(alloc);
+        let mut actual = Vec::new();
+        let mut linear = Vec::new();
         for i in [0, 7, 33, 249, 501] {
             let mut goal = fps[i];
             goal[8] = 0;

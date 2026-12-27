@@ -184,6 +184,7 @@ codegen-units = 1
 
 [workspace.dependencies]
 # Workspace 1 local crates + W1-only third-party crates (byte-sorted).
+arrayvec = { version = "0.7", default-features = false }
 bitflags = { version = "2.8", default-features = false }
 blake3 = { version = "1.8", default-features = false, features = ["std", "neon", "wasm32_simd"] }
 blaze-abi = { path = "crates/blaze-abi" }
@@ -216,6 +217,7 @@ blaze-consteval = { path = "crates/blaze-consteval" }
 blaze-core = { path = "crates/blaze-core" }
 blaze-json-check = { path = "crates/blaze-json-check" }
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+expect-test = "1.2"
 crc32fast = "1.5.6"
 adler2 = { version = "2.0.1", default-features = false }
 blaze-drive = { path = "crates/blaze-drive" }

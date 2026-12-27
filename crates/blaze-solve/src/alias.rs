@@ -37,12 +37,9 @@
 //! - `try_assemble_bounds_via_registered_opaques`: no opaque storage; a self type that is a
 //!   variable gives the forced ambiguity that function falls back to.
 
-use crate::guarded::guard;
-use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
 
 
 use crate::assembly::{AStep, BuiltinSource, Cand, Cx, Done, Merger, Rule as CandRule, Source, Step, Via};
@@ -128,7 +125,7 @@ pub(crate) fn checked_member<'w>(
 }
 
 /// The parts of an alias term.
-fn alias_parts<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, t: Ty) -> Option<(Rigid, AliasKind, Def, List)> {
+fn alias_parts<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, t: Ty) -> Option<(Rigid, AliasKind, Def, List)> {
     let TyKind::Alias(r, k, d, l) = cx.kind(t) else { return None };
     Some((r, k, d, l))
 }
@@ -136,7 +133,7 @@ fn alias_parts<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, t: Ty) -> Option<(Rigid,
 /// Validate the whole projection even for rigid bounds and well-formedness,
 /// where no substitution need read the last argument.
 pub(crate) fn checked_projection<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>, item: Def, kind: AliasKind, args: List,
+    cx: &mut Cx<'_, T, F>, item: Def, kind: AliasKind, args: List,
 ) -> Result<(Def, u32, AssocDef), Stop> {
     // Keep the declared counts for checks against the trait's member table.
     let declared = cx.assoc(item)?;
@@ -180,7 +177,7 @@ fn projection_signature(a: AssocDef, kind: AliasKind, arity: u32) -> Result<(Def
 /// Only a complete lifetime prefix witnessed by the principal can extend
 /// the trait part of a projection. The item's own arity is unchanged.
 pub(crate) fn object_parent_generics<T: Tys, F: Facts>(
-    cx: &Cx<'_, '_, T, F>, a: AssocDef, args: List,
+    cx: &Cx<'_, T, F>, a: AssocDef, args: List,
 ) -> u32 {
     let parent = a.parent_generics;
     let Some(arity) = parent.checked_add(a.own_generics) else { return parent };
@@ -212,7 +209,7 @@ fn term_var_kind(k: AliasKind) -> VarKind {
 }
 
 /// `alias` marked rigid (`AliasTerm::to_term(cx, IsRigid::Yes)`).
-fn rigid<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, alias: Ty) -> Result<Ty, Stop> {
+fn rigid<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, alias: Ty) -> Result<Ty, Stop> {
     match alias_parts(cx, alias) {
         Some((_, k, d, l)) => cx.mk(TyKind::Alias(Rigid::Yes, k, d, l)),
         None => Err(malformed()),
@@ -220,7 +217,7 @@ fn rigid<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, alias: Ty) -> Result<Ty, S
 }
 
 /// `alias`'s arguments with the self type replaced (`with_replaced_self_ty`).
-fn args_with_self<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, args: List, self_ty: Ty) -> Result<List, Stop> {
+fn args_with_self<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, args: List, self_ty: Ty) -> Result<List, Stop> {
     if args.len == 0 {
         return Err(malformed());
     }
@@ -233,7 +230,7 @@ fn args_with_self<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, args: List, self_
 }
 
 /// The first `n` terms of `l`.
-fn prefix<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, l: List, n: u32) -> Result<List, Stop> {
+fn prefix<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, l: List, n: u32) -> Result<List, Stop> {
     if n > l.len {
         return Err(malformed());
     }
@@ -245,13 +242,13 @@ fn prefix<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, l: List, n: u32) -> Resul
 }
 
 /// The frame's `NormalizesTo` goal.
-fn nt_goal<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>) -> Result<(Ty, Ty), Stop> {
+fn nt_goal<T: Tys, F: Facts>(cx: &Cx<'_, T, F>) -> Result<(Ty, Ty), Stop> {
     let Pred::NormalizesTo { alias, term } = cx.goal.pred else { return Err(malformed()) };
     Ok((alias, term))
 }
 
 /// Whether `x` and `y` are the same alias, rigid or not.
-fn same_alias<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, x: Ty, y: Ty) -> bool {
+fn same_alias<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, x: Ty, y: Ty) -> bool {
     let (Some((_, k1, d1, l1)), Some((_, k2, d2, l2))) = (alias_parts(cx, x), alias_parts(cx, y)) else {
         return false;
     };
@@ -262,7 +259,7 @@ fn same_alias<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, x: Ty, y: Ty) -> bool {
 }
 
 /// The self type of a clause (`Clause::self_ty` as `item_self_bounds` splits on it).
-fn pred_self<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, p: Pred) -> Option<Ty> {
+fn pred_self<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, p: Pred) -> Option<Ty> {
     match p {
         Pred::Trait { args, .. } | Pred::HostEffect { args, .. } => (args.len > 0).then(|| cx.arg(args, 0)),
         Pred::Projection { alias, .. } => {
@@ -280,11 +277,11 @@ fn pred_self<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, p: Pred) -> Option<Ty> {
 /// `Projection` goal relating them (the reference's `EvalCtxt::normalize`, which registers a
 /// projection goal per alias it folds). Aliases inside the replaced ones are normalized by those
 /// goals, lazily.
-pub(crate) fn normalize<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, t: Ty) -> Result<Ty, Stop> {
+pub(crate) fn normalize<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, t: Ty) -> Result<Ty, Stop> {
     if !cx.tys.flags(t).has(Flags::HAS_NON_RIGID_ALIAS) {
         return Ok(t);
     }
-    let alloc = cx.alloc;
+
     let mut goals = CapVec::new();
     let r = fold::fold(cx.tys, cx.scratch, t, |tys, x| {
         let f = tys.flags(x);
@@ -309,13 +306,13 @@ pub(crate) fn normalize<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, t: Ty) -> R
 /// (mod.rs `structurally_normalize_term`'s condition, with `renormalize_rigid_aliases` false,
 /// rustc's default: only a non-rigid alias is normalized; a rigid one is already as normal as it
 /// gets, and every alias kind, opaques included, is non-rigid until normalization marks it).
-pub fn needs_normalizing<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, t: Ty) -> Result<bool, Stop> {
+pub fn needs_normalizing<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, t: Ty) -> Result<bool, Stop> {
     Ok(matches!(cx.kind(t), TyKind::Alias(Rigid::No, ..)))
 }
 
 /// Assembles the frame's candidates for a `Projection` or `NormalizesTo` goal.
 pub fn assemble<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     stage: u8,
     out: &mut CapVec<Cand>,
 ) -> Result<AStep, Stop> {
@@ -351,7 +348,7 @@ fn forced_ambiguity(source: Source) -> Cand {
 /// `AliasBound` assemble alias bounds and the param env (`AssembleCandidatesFrom::EnvAndBounds`)
 /// with the rigid and GAT candidates the merge picks from; `Misc` assembles everything.
 fn assemble_normalizes_to<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     alias: Ty,
     stage: u8,
     out: &mut CapVec<Cand>,
@@ -467,7 +464,7 @@ fn assemble_normalizes_to<T: Tys, F: Facts>(
 
 /// Whether a GAT argument of the alias is an unresolved variable (`compute_normalizes_to_goal`'s
 /// forced-ambiguity check; an argument that is itself an alias is not normalized first).
-fn gat_args_unconstrained<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, args: List, tgen: u32) -> bool {
+fn gat_args_unconstrained<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, args: List, tgen: u32) -> bool {
     (tgen..args.len)
         .any(|i| matches!(cx.kind(cx.arg(args, i)), TyKind::Infer(Var { kind: VarKind::Ty | VarKind::Const, .. })))
 }
@@ -476,7 +473,7 @@ fn gat_args_unconstrained<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, args: List, t
 /// `assemble_object_bound_candidates`, the bounds written on the object type; supertrait
 /// elaboration is not done here).
 fn push_object_bounds<T: Tys, F: Facts>(
-    cx: &Cx<'_, '_, T, F>, self_ty: Ty, trait_: Def, item: Def, out: &mut CapVec<Cand>,
+    cx: &Cx<'_, T, F>, self_ty: Ty, trait_: Def, item: Def, out: &mut CapVec<Cand>,
 ) -> Result<(), Stop> {
     let TyKind::Dynamic(l, _) = cx.kind(self_ty) else { return Ok(()) };
     for i in 0..l.len {
@@ -497,7 +494,7 @@ enum Want {
 /// Fetch the complete range once. Re-reading the trait and searching its members
 /// for each bound makes an item with B bounds in an M-member trait cost B * M.
 fn item_bounds<'c, T: Tys, F: Facts>(
-    cx: &mut Cx<'c, '_, T, F>,
+    cx: &mut Cx<'c, T, F>,
     kind: AliasKind,
     def: Def,
     args: List,
@@ -527,7 +524,7 @@ fn item_bounds<'c, T: Tys, F: Facts>(
 /// A nested self type is not normalized first: the bounds of a nested alias hold for whatever it
 /// normalizes to, so they are read as they are.
 fn push_alias_bounds<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     self_ty: Ty,
     want: Want,
     out: &mut CapVec<Cand>,
@@ -596,7 +593,7 @@ fn push_alias_bounds<T: Tys, F: Facts>(
 /// positive trait `trait_` among its own item bounds (e.g. `trait Built { type Value<'a>: Sized; }`
 /// proves `<B as Built>::Value<'a>: Sized` for `<Placed<B> as Pointee>::Metadata == ()`).
 pub(crate) fn alias_has_item_bound_trait<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     t: Ty,
     k: AliasKind,
     d: Def,
@@ -621,7 +618,7 @@ pub(crate) fn alias_has_item_bound_trait<T: Tys, F: Facts>(
 /// The alias bounds of a trait goal whose self type `g.self_ty` is a rigid alias
 /// (assembly/mod.rs `assemble_alias_bound_candidates`).
 pub fn assemble_alias_bounds<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     out: &mut CapVec<Cand>,
 ) -> Result<(), Stop> {
@@ -629,7 +626,7 @@ pub fn assemble_alias_bounds<T: Tys, F: Facts>(
 }
 
 /// Runs a candidate's rule.
-pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: Rule, stage: u8) -> Result<Step, Stop> {
+pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, rule: Rule, stage: u8) -> Result<Step, Stop> {
     match rule {
         Rule::Project => step_project(cx, cand, stage),
         Rule::Env(i) => step_env(cx, cand, i),
@@ -706,7 +703,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
 }
 
 /// project_goals/mod.rs `compute_projection_goal`, by the alias's kind.
-fn step_project<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, stage: u8) -> Result<Step, Stop> {
+fn step_project<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, stage: u8) -> Result<Step, Stop> {
     let Pred::Projection { alias, term } = cx.goal.pred else { return Err(malformed()) };
     let Some((_, kind, def, args)) = alias_parts(cx, alias) else { return Err(malformed()) };
     match kind {
@@ -731,7 +728,7 @@ fn step_project<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, st
 /// then the expected term equated with what it gave (the `NormalizesTo` response hands its
 /// pending nested goals to this goal: the engine's part).
 fn normalize_associated_term<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     cand: &mut Cand,
     alias: Ty,
     term: Ty,
@@ -751,7 +748,7 @@ fn normalize_associated_term<T: Tys, F: Facts>(
 /// opaque replaced by the expected type, and ambiguity; in analysis, the hidden type when the
 /// asking body may see it, else the opaque as a rigid alias.
 fn normalize_opaque_type<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     alias: Ty,
     term: Ty,
     def: Def,
@@ -868,16 +865,16 @@ const MOST_REVEALING_PAIRS: u32 = 1 << 16;
 /// - two constructors equal at their heads, their children paired; else not equal.
 ///
 /// `false`: not equal; the caller's probe rolls back what bound.
-fn eq_revealing<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, term: Ty, alias: Ty, value: Ty) -> Result<bool, Stop> {
-    let alloc = cx.alloc;
+fn eq_revealing<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, term: Ty, alias: Ty, value: Ty) -> Result<bool, Stop> {
+
     let mut work = { CapVec::with_capacity(16) };
-    let mut assumed: Set<(Ty, Ty), FixedState, Alloc<'_>> =
-        Set::with_capacity_and_hasher_in(8, FixedState::default(), cx.alloc);
+    let mut assumed: Set<(Ty, Ty), FixedState> =
+        Set::with_capacity_and_hasher(8, FixedState::default());
     let mut unfolding = { CapVec::with_capacity(8) };
-    let mut seen_a: Set<Ty, FixedState, Alloc<'_>> =
-        Set::with_capacity_and_hasher_in(4, FixedState::default(), cx.alloc);
-    let mut seen_b: Set<Ty, FixedState, Alloc<'_>> =
-        Set::with_capacity_and_hasher_in(4, FixedState::default(), cx.alloc);
+    let mut seen_a: Set<Ty, FixedState> =
+        Set::with_capacity_and_hasher(4, FixedState::default());
+    let mut seen_b: Set<Ty, FixedState> =
+        Set::with_capacity_and_hasher(4, FixedState::default());
     work.push((term, value));
     let mut pairs = 0u32;
     while let Some((mut a, mut b)) = work.pop() {
@@ -997,7 +994,7 @@ fn eq_revealing<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, term: Ty, alias: Ty
 
 /// One layer of the non-rigid opaque `t`: its hidden type at its arguments, or `t` rigid when
 /// it has none (`normalize_opaque_type`'s post-analysis arm).
-fn reveal_one<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, t: Ty) -> Result<Ty, Stop> {
+fn reveal_one<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, t: Ty) -> Result<Ty, Stop> {
     let Some((_, _, def, args)) = alias_parts(cx, t) else { return Err(malformed()) };
     let op = cx.opaque_hidden(def)?;
     match op.hidden {
@@ -1045,7 +1042,7 @@ fn same_head(a: TyKind, b: TyKind) -> bool {
 
 /// normalizes_to.rs `match_assumption`: the clause's alias against the goal's (arguments
 /// related, the self type the normalized one), then its term against the goal's.
-fn step_env<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, i: u32) -> Result<Step, Stop> {
+fn step_env<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, i: u32) -> Result<Step, Stop> {
     let (alias, term) = nt_goal(cx)?;
     let Some(&cl) = cx.env.get(crate::index(i)) else { return Err(malformed()) };
     let Pred::Projection { alias: ca, term: ct } = cl.pred else { return Ok(Step::No) };
@@ -1068,7 +1065,7 @@ fn step_env<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, i: u32
 /// An item bound matched against the frame's goal (`probe_and_consider_implied_clause`): for a
 /// trait goal `TraitPredicate::match_assumption`, for `NormalizesTo` its `match_assumption`. A
 /// self bound's self type is the goal's normalized self type, so position 0 is not related again.
-fn step_bound<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, self_bounds: bool) -> Result<Step, Stop> {
+fn step_bound<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, self_bounds: bool) -> Result<Step, Stop> {
     let Some((_, lk, ld, largs)) = alias_parts(cx, cand.c) else { return Err(malformed()) };
     if ld != cand.d {
         return Err(malformed());
@@ -1122,7 +1119,7 @@ fn step_bound<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, self
 
 /// normalizes_to.rs `probe_and_consider_object_bound_candidate`: the object's `Trait<.., A = T>`
 /// against the goal (no supertrait goals, as the reference's `NormalizesTo` override).
-fn step_object<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, i: u32) -> Result<Step, Stop> {
+fn step_object<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, i: u32) -> Result<Step, Stop> {
     let (alias, term) = nt_goal(cx)?;
     let TyKind::Dynamic(l, _) = cx.kind(cand.a) else { return Ok(Step::No) };
     if i >= l.len {
@@ -1207,7 +1204,7 @@ fn step_object<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, i: 
 /// trait reference and its where-clauses added, evaluated before the item is read (the
 /// reference's `try_evaluate_added_goals` before `type_of`). Stage 1: the eligible item
 /// (`fetch_eligible_assoc_item`), its value instantiated (`translate_args`) and normalized.
-fn step_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, stage: u8) -> Result<Step, Stop> {
+fn step_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, stage: u8) -> Result<Step, Stop> {
     let (alias, term) = nt_goal(cx)?;
     let Some((_, _, item, args)) = alias_parts(cx, alias) else { return Err(malformed()) };
     let assoc = cx.assoc(item)?;
@@ -1247,7 +1244,7 @@ fn step_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, stage
                 iargs
             } else {
                 let len = iargs.len.checked_add(args.len - tgen).ok_or(SolveError::Limit(Limit::Walk))?;
-                let mut all = crate::assembly::SmallTys::new_with_len(crate::index(len), cx.alloc)?;
+                let mut all = crate::assembly::SmallTys::new_with_len(crate::index(len))?;
                 let values = (0..iargs.len).map(|i| cx.arg(iargs, i)).chain((tgen..args.len).map(|i| cx.arg(args, i)));
                 for (slot, value) in all.as_mut_slice().iter_mut().zip(values) {
                     *slot = value;
@@ -1299,7 +1296,7 @@ fn step_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, stage
 /// `self_ty` (its parent is more general, so it is in the self type's bucket or the blanket
 /// one). A self type with no shape has no bucket to look in: then no impl is a candidate
 /// either (assembly forced ambiguity), so this is not asked.
-fn has_parent<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, trait_: Def, self_ty: Ty, child: Def) -> Result<bool, Stop> {
+fn has_parent<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, trait_: Def, self_ty: Ty, child: Def) -> Result<bool, Stop> {
     let Some(shape) = crate::object_shape::shape_of_ty(&*cx.tys, self_ty) else { return Err(malformed()) };
     let set = cx.impls(trait_, shape)?;
     for &p in set.impls {
@@ -1314,7 +1311,7 @@ fn has_parent<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, trait_: Def, self_ty:
 }
 
 /// `FetchEligibleAssocItemResponse::NotFound`: ambiguous in coherence, rigid elsewhere.
-fn not_eligible<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, alias: Ty, term: Ty) -> Result<Step, Stop> {
+fn not_eligible<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, alias: Ty, term: Ty) -> Result<Step, Stop> {
     match cx.mode {
         TypingMode::Coherence => Ok(Step::Done(Certainty::Ambiguous)),
         TypingMode::Analysis | TypingMode::PostAnalysis => {
@@ -1330,7 +1327,7 @@ fn not_eligible<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, alias: Ty, term: Ty
 /// "we drop specialized impls to allow normalization via a final impl"); the others:
 /// `try_merge_responses`.
 pub fn merge(
-    m: &mut Merger<'_, '_>,
+    m: &mut Merger<'_>,
     mode: TypingMode,
     goal: Pred,
     cands: &mut CapVec<Done>,
@@ -1357,7 +1354,7 @@ fn is_real(d: &Done) -> bool {
 /// was assembled): no applicable candidate means rigid; else the GAT check; then where-bounds
 /// over alias bounds. With `Misc`: param-env candidates ("orphaned" normalization bounds) over
 /// the rest. Then `try_merge_candidates`, else `flounder`.
-fn merge_normalizes_to(m: &mut Merger<'_, '_>, cands: &[Done]) -> Result<Option<RespId>, SolveError> {
+fn merge_normalizes_to(m: &mut Merger<'_>, cands: &[Done]) -> Result<Option<RespId>, SolveError> {
     let real = cands.iter().filter(|d| is_real(d)).count();
     if real == 0 {
         return Ok(cands.iter().find(|d| is_rule(d, Rule::Rigid)).map(|d| d.resp));
@@ -1413,7 +1410,7 @@ mod tests {
     use super::{
         AliasKind, AssocDef, AssocKind, AssocTy, BuiltinSource, CapVec, Certainty, Cx, Def, Done,
         List, Merger, Portable, Pred, Rigid, Rule, SolveError, Source, Stop, TraitDef, Ty, TyKind,
-        TypingMode, Tys, Via, cand, checked_member, eq_revealing, fold, guard, merge_normalizes_to,
+        TypingMode, Tys, Via, cand, checked_member, eq_revealing, fold, merge_normalizes_to,
         projection_signature,
     };
     use crate::testing::parse::parse_file;
@@ -1484,8 +1481,8 @@ goal <u32 as Example>::A == u8 => no
 
     #[test]
     fn object_projection_cannot_hide_a_competing_impl() -> Result<(), SolveError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut resps = crate::canon::Responses::new_in(alloc);
+
+        let mut resps = crate::canon::Responses::new();
         let resp = resps.no_constraints(0, Certainty::Yes, Via::None)?;
         let mut m = Merger { resps: &mut resps, vars: 0, bail: None };
         let rows = [
@@ -1507,7 +1504,7 @@ goal <u32 as Example>::A == u8 => no
         use crate::testing::tys::TestTys;
         use crate::testing::world::World;
 
-        let alloc = blaze_own::testing::heap().alloc();
+
         let world = match World::build(&[]) {
             Ok(value) => value,
             Err(error) => panic!("{error}"),
@@ -1527,10 +1524,10 @@ goal <u32 as Example>::A == u8 => no
         }
         let mut added = CapVec::new();
         let mut cx = Cx {
-            tys: &mut tys, ask: Ask::new(&world), reads: &mut ReadLog::new_in(alloc),
-            added: &mut added, deferred: &mut alloc::vec::Vec::new_in(alloc),
-            scratch: &mut fold::Scratch::new_in(alloc), langs: &mut Langs::new(),
-            universe: &mut 0, via: Via::None, env: &[], mode: TypingMode::PostAnalysis, alloc,
+            tys: &mut tys, ask: Ask::new(&world), reads: &mut ReadLog::new(),
+            added: &mut added, deferred: &mut alloc::vec::Vec::new(),
+            scratch: &mut fold::Scratch::new(), langs: &mut Langs::new(),
+            universe: &mut 0, via: Via::None, env: &[], mode: TypingMode::PostAnalysis,
             goal: Goal { env: EnvId(0), pred: Pred::Projection { alias, term }, bound: 0 },
         };
         assert_eq!(eq_revealing(&mut cx, term, alias, value), Ok(true));

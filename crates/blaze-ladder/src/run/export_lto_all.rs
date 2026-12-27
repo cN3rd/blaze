@@ -216,7 +216,7 @@ pub trait ExportLirBuilder {
         machine: Machine,
         shared: SharedAlloc<'static>
     ) -> Result<
-        Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>,
+        Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>), SharedAlloc<'static>>,
         ExportLtoError,
     >;
 
@@ -350,13 +350,13 @@ pub struct ExportAllLtoOut {
     /// Missed generic rows without sufficient evidence for sharing.
     pub(crate) quotient_ineligible: u64,
     /// Optimized rows replacing their baseline `HomeCodeStore` entries in the exported binary.
-    pub rows: Vec<LtoRowResult, SharedAlloc<'static>>,
+    pub rows: Vec<LtoRowResult>,
     /// Any `Space::Func` targets referenced by post-LTO records or vtables not yet in `Walk`.
-    pub extra_walk_instances: Vec<(usize, ItemKey, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
+    pub extra_walk_instances: Vec<(usize, ItemKey, Vec<u8>), SharedAlloc<'static>>,
     /// Any `Space::Static` targets referenced by post-LTO records or vtables not yet in `Walk`.
-    pub extra_walk_statics: Vec<ItemKey, SharedAlloc<'static>>,
+    pub extra_walk_statics: Vec<ItemKey>,
     /// Any `Space::Tls` targets referenced by post-LTO records not yet in `Walk`.
-    pub extra_walk_tls: Vec<ItemKey, SharedAlloc<'static>>,
+    pub extra_walk_tls: Vec<ItemKey>,
     /// Hot module symbols ranked hottest-first for `blaze_export::Profile::hot`.
     pub hot_symbols: CapVec<Symbol>,
     /// Deterministic BLAKE3 digest for `blaze_export::Profile::digest`.
@@ -576,12 +576,12 @@ pub fn decode_lto_scc_header(bytes: &[u8]) -> Option<CachedLtoView<'_>> {
 type ForeignIndex = (CapMap<ItemKey, usize, foldhash::fast::FixedState>, SharedAlloc<'static>);
 
 struct IndexedForeignStatics {
-    rows: Vec<BuiltForeignStatic, SharedAlloc<'static>>,
+    rows: Vec<BuiltForeignStatic>,
     index: ForeignIndex,
 }
 
 impl IndexedForeignStatics {
-    fn new(rows: Vec<BuiltForeignStatic, SharedAlloc<'static>>) -> Self {
+    fn new(rows: Vec<BuiltForeignStatic>) -> Self {
         fn release( (map, _shared): ForeignIndex) {
             drop(map);
         }
@@ -614,7 +614,7 @@ struct InlineBody {
     statics: SharedVec<ItemKey>,
     c_statics: IndexedForeignStatics,
     vtables: SharedVec<Symbol>,
-    vtable_data: Vec<(Symbol, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
+    vtable_data: Vec<(Symbol, Vec<u8>), SharedAlloc<'static>>,
     tls: SharedVec<ItemKey>,
     c_text: SharedVec<u8>,
     declared: SharedVec<(ItemKey, SharedVec<u8>)>,
@@ -627,9 +627,9 @@ impl InlineBody {
         func: blaze_lir::Func<SharedAlloc<'static>>,
         funcs: SharedVec<BuiltCallee>,
         statics: SharedVec<ItemKey>,
-        c_statics: Vec<BuiltForeignStatic, SharedAlloc<'static>>,
+        c_statics: Vec<BuiltForeignStatic>,
         vtables: SharedVec<Symbol>,
-        vtable_data: Vec<(Symbol, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
+        vtable_data: Vec<(Symbol, Vec<u8>), SharedAlloc<'static>>,
         tls: SharedVec<ItemKey>,
         c_text: SharedVec<u8>,
         declared: SharedVec<(ItemKey, SharedVec<u8>)>,
@@ -868,8 +868,8 @@ fn encode_lto_scc_optimized(
     pgo_body_weight: u64,
     escape_mask: u64,
     record: &[u8],
-    vtable_data: &[(Symbol, Vec<u8, SharedAlloc<'static>>)],
-    extra_declared: &[(ItemKey, Vec<u8, SharedAlloc<'static>>)],
+    vtable_data: &[(Symbol, Vec<u8>)],
+    extra_declared: &[(ItemKey, Vec<u8>)],
     target_func_decls: &[(ItemKey, SharedVec<u8>)],
     target_statics: &[ItemKey],
     target_tls: &[ItemKey],
@@ -1073,9 +1073,9 @@ struct ExtraWalkSink<'w, 'wa, 'a> {
     seen_inst: Covariant<'a, CapSet<Symbol, foldhash::fast::FixedState>>,
     seen_static: Covariant<'a, CapSet<Symbol, foldhash::fast::FixedState>>,
     seen_tls: Covariant<'a, CapSet<Symbol, foldhash::fast::FixedState>>,
-    instances: Vec<(usize, ItemKey, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
-    statics: Vec<ItemKey, SharedAlloc<'static>>,
-    tls: Vec<ItemKey, SharedAlloc<'static>>,
+    instances: Vec<(usize, ItemKey, Vec<u8>), SharedAlloc<'static>>,
+    statics: Vec<ItemKey>,
+    tls: Vec<ItemKey>,
 }
 
 impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
@@ -1094,9 +1094,9 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
             seen_inst: { Covariant::new(CapSet::with_capacity_and_hasher(64, foldhash::fast::FixedState::default()), alloc) },
             seen_static: { Covariant::new(CapSet::with_capacity_and_hasher(32, foldhash::fast::FixedState::default()), alloc) },
             seen_tls: { Covariant::new(CapSet::with_capacity_and_hasher(16, foldhash::fast::FixedState::default()), alloc) },
-            instances: Vec::new_in(shared),
-            statics: Vec::new_in(shared),
-            tls: Vec::new_in(shared),
+            instances: Vec::new(),
+            statics: Vec::new(),
+            tls: Vec::new(),
         }
     }
 
@@ -1125,7 +1125,7 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
         name_slice: &[u8],
     ) {
         if self.seen_inst.insert(sym) {
-            let mut copied = Vec::with_capacity_in(name_slice.len(), self.shared);
+            let mut copied = Vec::with_capacity(name_slice.len());
             copied.extend_from_slice(name_slice);
             self.instances.push((declarer_row, tabled, copied));
         }
@@ -1172,9 +1172,9 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
     fn into_parts(
         self,
     ) -> (
-        Vec<(usize, ItemKey, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
-        Vec<ItemKey, SharedAlloc<'static>>,
-        Vec<ItemKey, SharedAlloc<'static>>,
+        Vec<(usize, ItemKey, Vec<u8>), SharedAlloc<'static>>,
+        Vec<ItemKey>,
+        Vec<ItemKey>,
     ) {
         (self.instances, self.statics, self.tls)
     }
@@ -1398,15 +1398,15 @@ struct BatchOrigin {
     lto_key: Option<[u8; 32]>,
     orig_unreachables: usize,
     orig_refs: SharedVec<RefRec>,
-    funcs: Vec<BuiltCallee, SharedAlloc<'static>>,
-    statics: Vec<ItemKey, SharedAlloc<'static>>,
+    funcs: Vec<BuiltCallee>,
+    statics: Vec<ItemKey>,
     c_statics: IndexedForeignStatics,
-    vtables: Vec<Symbol, SharedAlloc<'static>>,
-    vtable_data: Vec<(Symbol, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
-    tls: Vec<ItemKey, SharedAlloc<'static>>,
-    traps: Vec<blaze_code::record::TrapSource, SharedAlloc<'static>>,
-    c_text: Vec<u8, SharedAlloc<'static>>,
-    declared: Vec<DeclaredRow, SharedAlloc<'static>>,
+    vtables: Vec<Symbol>,
+    vtable_data: Vec<(Symbol, Vec<u8>), SharedAlloc<'static>>,
+    tls: Vec<ItemKey>,
+    traps: Vec<blaze_code::record::TrapSource>,
+    c_text: Vec<u8>,
+    declared: Vec<DeclaredRow>,
 }
 
 impl BatchOrigin {
@@ -2241,7 +2241,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
 }
 
 fn visit_vtable_targets(
-    data: &[(Symbol, Vec<u8, SharedAlloc<'static>>)],
+    data: &[(Symbol, Vec<u8>)],
     mut visit: impl FnMut(CodeTarget),
 ) -> Result<(), blaze_code::datum::DatumError> {
     for (_, bytes) in data {
@@ -2260,7 +2260,7 @@ fn collect_post_lto_func_deps(
     self_node: usize,
     view: blaze_lir::View<'_>,
     funcs: &[BuiltCallee],
-    vtable_data: &[(Symbol, Vec<u8, SharedAlloc<'static>>)],
+    vtable_data: &[(Symbol, Vec<u8>)],
     node_by_sym: &SymIndexMap,
     mut declare: Option<&mut dyn FnMut(Symbol)>,
     shared: SharedAlloc<'static>,
@@ -2413,7 +2413,7 @@ fn ensure_batch_callee_ref(
         .iter()
         .any(|(_, n)| crate::symbols::fn_symbol_of_name(n.as_slice()) == callee_sym);
     if !has_decl {
-        let mut copy = Vec::with_capacity_in(decl_lookup.1.len(), shared);
+        let mut copy = Vec::with_capacity(decl_lookup.1.len());
         copy.extend_from_slice(decl_lookup.1);
         orig.declared.push((decl_lookup.0, copy));
     }
@@ -3780,7 +3780,7 @@ fn par_probe_ready_wave<R: LtoRunner>(
     node_by_sym: &SymIndexMap,
     allow_inline_only_probe: bool,
     shared: SharedAlloc<'static>,
-) -> Result<Vec<ParProbeScc, SharedAlloc<'static>>, ExportLtoError> {
+) -> Result<Vec<ParProbeScc>, ExportLtoError> {
     runner
         .par_map(scc_offsets.len().saturating_sub(1), shared, |idx, _scratch| {
             let comp = csr_row(scc_offsets, scc_nodes, idx);
@@ -3883,9 +3883,9 @@ struct EmittedBatchItem {
     heat: BodyHeat,
     pgo_body_weight: u64,
     escape_mask: u64,
-    record: Vec<u8, SharedAlloc<'static>>,
-    vtable_data: Vec<(Symbol, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
-    extra_declared: Vec<(ItemKey, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
+    record: Vec<u8>,
+    vtable_data: Vec<(Symbol, Vec<u8>), SharedAlloc<'static>>,
+    extra_declared: Vec<(ItemKey, Vec<u8>), SharedAlloc<'static>>,
     extra_walk_funcs: SharedVec<(Symbol, ItemKey, SharedVec<u8>)>,
     extra_walk_statics: SharedVec<(Symbol, ItemKey)>,
     extra_walk_tls: SharedVec<(Symbol, ItemKey)>,
@@ -3914,7 +3914,7 @@ fn first_source<T>(seen: &mut Guarded<'_, CapSet<[usize; 2], foldhash::fast::Fix
 
 /// First declaration wins. Only append imported symbol text when its row wins too.
 struct ForeignStaticData<'a> {
-    rows: Vec<BuiltForeignStatic, SharedAlloc<'static>>,
+    rows: Vec<BuiltForeignStatic>,
     seen: Guarded<'a, CapSet<ItemKey, foldhash::fast::FixedState>>,
 }
 
@@ -3926,7 +3926,7 @@ impl<'a> ForeignStaticData<'a> {
         shared: SharedAlloc<'static>,
         scratch: Alloc<'a>,
     ) -> Result<Self, ParLtoErr> {
-        let mut rows = Vec::with_capacity_in(source.len(), shared);
+        let mut rows = Vec::with_capacity(source.len());
         let mut seen = { let alloc = scratch; guard(CapSet::with_capacity_and_hasher(source.len(), foldhash::fast::FixedState::default()), alloc) };
         for (index, &row) in source.iter().enumerate() {
             // Validate even shadowed rows against the original caller text.
@@ -3956,11 +3956,11 @@ impl<'a> ForeignStaticData<'a> {
     }
 }
 
-type VtableDatum = (Symbol, Vec<u8, SharedAlloc<'static>>);
+type VtableDatum = (Symbol, Vec<u8>);
 
 /// Preserve first occurrence and payload in caller order, then import order.
 struct VtableData<'a> {
-    rows: Vec<VtableDatum, SharedAlloc<'static>>,
+    rows: Vec<VtableDatum>,
     symbols: Guarded<'a, CapSet<Symbol, foldhash::fast::FixedState>>,
     sources: Guarded<'a, CapSet<[usize; 2], foldhash::fast::FixedState>>,
 }
@@ -3968,7 +3968,7 @@ struct VtableData<'a> {
 impl<'a> VtableData<'a> {
     fn copy(source: &[VtableDatum], shared: SharedAlloc<'static>, scratch: Alloc<'a>) -> Self {
         let mut data = Self {
-            rows: Vec::with_capacity_in(source.len(), shared),
+            rows: Vec::with_capacity(source.len()),
             symbols: { let alloc = scratch; guard(CapSet::with_capacity_and_hasher(source.len(), foldhash::fast::FixedState::default()), alloc) },
             sources: guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch),
         };
@@ -4137,7 +4137,7 @@ impl CompileSession {
         plan: EmitPlan,
         heat: BodyHeat,
         hot_callees: SharedVec<Symbol>,
-        vtable_data: Vec<(Symbol, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
+        vtable_data: Vec<(Symbol, Vec<u8>), SharedAlloc<'static>>,
         verified: blaze_lir::Verified<'_>,
         resolved: LtoNames<'_>,
         routines: crate::front2::builtins_shim::Routines<'d>,
@@ -4290,7 +4290,7 @@ fn emit_surviving_deferred_par<R: LtoRunner>(
     walk_sym_index_ref: &CapMap<[u8; 32], usize, foldhash::fast::FixedState>,
     walk_func_decls_slice: &[(ItemKey, &[u8])],
     shared: SharedAlloc<'static>,
-) -> Result<Vec<Result<EmittedBatchItem, ParLtoErr>, SharedAlloc<'static>>, ExportLtoError> {
+) -> Result<Vec<Result<EmittedBatchItem, ParLtoErr>>, ExportLtoError> {
     runner
         .par_map(surviving_slice.len(), shared, |idx, fn_alloc| -> Result<EmittedBatchItem, ParLtoErr> {
             let Some(inp) = surviving_slice.get(idx) else {
@@ -4850,8 +4850,8 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
         item.inline_body = inline_body;
     }
     if item.pre_encoded.is_some() {
-        item.record = Vec::new_in(shared);
-        item.vtable_data = Vec::new_in(shared);
+        item.record = Vec::new();
+        item.vtable_data = Vec::new();
     }
     _progress_guard.completed = true;
     Ok(SccMemberOutcome::Emitted(item))
@@ -4889,7 +4889,7 @@ struct CachedHitSink<'w, 'wa, 'a, 'm> {
     total_inlined: &'m mut usize,
     pgo: &'m mut PgoLog,
     extra: &'m mut ExtraWalkSink<'w, 'wa, 'a>,
-    out_rows: &'m mut Vec<LtoRowResult, SharedAlloc<'static>>,
+    out_rows: &'m mut Vec<LtoRowResult>,
     deferred_cached_nodes: &'m mut SharedVec<usize>,
 }
 
@@ -5258,7 +5258,7 @@ where
         if !raw_to_decode.is_empty() {
             let raw_slice = raw_to_decode.as_slice();
             let decoded_vec = runner
-                .par_map(raw_slice.len(), shared, |i, _scratch| -> Result<(usize, usize, BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), ParDecodeErr> {
+                .par_map(raw_slice.len(), shared, |i, _scratch| -> Result<(usize, usize, BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>), ParDecodeErr> {
                     let Some((u, row, key, buf)) = raw_slice.get(i) else {
                         return Err(ParDecodeErr::BadIndex(u32::try_from(i).unwrap_or(u32::MAX)));
                     };
@@ -5297,7 +5297,7 @@ where
                     ref_id: built_batch.len().saturate::<u32>(),
                 });
             }
-            let mut lir_puts_owned: SharedVec<(bool, [u8; 32], Vec<u8, SharedAlloc<'static>>)> =
+            let mut lir_puts_owned: SharedVec<(bool, [u8; 32], Vec<u8>)> =
                 SharedVec::with_capacity_in(missing_nodes.len(), shared);
             for ((&u, &row), (built, declared)) in
                 missing_nodes.iter().zip(missing_rows.iter()).zip(built_batch.into_iter())
@@ -5373,7 +5373,7 @@ fn finish_deferred_emit_phase<'w, 'wa, 'a, B, R, C>(
     skipped_dead_emit: &mut usize,
     pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
-    out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
+    out_rows: &mut Vec<LtoRowResult>,
     rep_emit_records: &mut CapMap<usize, RepEmitRecord, foldhash::fast::FixedState>,
     rep_needs_record: &[bool],
     dedup_rep_of: &[Option<usize>],
@@ -5627,7 +5627,7 @@ fn probe_all_sccs_cache_hits<'w, 'wa, 'a, R, C>(
     rebuilt_sccs: &mut usize,
     pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
-    out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
+    out_rows: &mut Vec<LtoRowResult>,
     times: &mut ExportLtoTimes,
     allow_inline_only_probe: bool,
     sync_reader: Option<&dyn ExportLtoSyncReader>,
@@ -6393,7 +6393,7 @@ fn materialize_dedup_duplicates<'a, C: ExportLtoCache>(
     skipped_dead_emit: &mut usize,
     total_inlined: &mut usize,
     pgo_log: &mut PgoLog,
-    out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
+    out_rows: &mut Vec<LtoRowResult>,
     times: &mut ExportLtoTimes,
     progress: Option<&dyn LtoProgressSink>,
     cache: &C,
@@ -7165,7 +7165,7 @@ fn absorb_emitted<'w, 'wa, 'a>(
     total_inlined: &mut usize,
     pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
-    out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
+    out_rows: &mut Vec<LtoRowResult>,
     rep_emit_records: &mut CapMap<usize, RepEmitRecord, foldhash::fast::FixedState>,
     rep_needs_record: &[bool],
     times: &mut ExportLtoTimes,
@@ -7292,7 +7292,7 @@ fn absorb_emitted<'w, 'wa, 'a>(
 
 #[expect(clippy::too_many_arguments, reason = "deterministic ascending-SCC absorption of continuous Kahn DAG outputs and batched BLZOLT01 persistence")]
 fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
-    dag_results: Vec<SccDagOutput, SharedAlloc<'static>>,
+    dag_results: Vec<SccDagOutput>,
     nodes: &mut NodeTable,
     adj_offsets: &[u32],
     adj: &[u32],
@@ -7304,7 +7304,7 @@ fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
     total_inlined: &mut usize,
     pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
-    out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
+    out_rows: &mut Vec<LtoRowResult>,
     rep_emit_records: &mut CapMap<usize, RepEmitRecord, foldhash::fast::FixedState>,
     rep_needs_record: &[bool],
     times: &mut ExportLtoTimes,
@@ -8074,10 +8074,10 @@ where
             quotient_hits: 0,
             quotient_misses: 0,
             quotient_ineligible: 0,
-            rows: Vec::new_in(shared),
-            extra_walk_instances: Vec::new_in(shared),
-            extra_walk_statics: Vec::new_in(shared),
-            extra_walk_tls: Vec::new_in(shared),
+            rows: Vec::new(),
+            extra_walk_instances: Vec::new(),
+            extra_walk_statics: Vec::new(),
+            extra_walk_tls: Vec::new(),
             hot_symbols: CapVec::new(),
             profile_digest: [0u8; 32],
             total_eligible: 0,
@@ -8144,7 +8144,7 @@ where
 
     let node_by_sym_ref = &node_by_sym;
     let direct_calls_ref = &direct_calls_of;
-    let per_node_edges: Vec<SharedVec<u32>, SharedAlloc<'static>> = runner
+    let per_node_edges: Vec<SharedVec<u32>> = runner
         .par_map(num_nodes, shared, |u, scratch| {
             let mut local = CapVec::new();
             if let Some(&row) = eligible_rows.get(u) {
@@ -8277,7 +8277,7 @@ where
     };
     let mut deferred_cached_nodes: SharedVec<usize> = SharedVec::new_in(shared);
 
-    let mut out_rows: Vec<LtoRowResult, SharedAlloc<'static>> = Vec::with_capacity_in(num_nodes, shared);
+    let mut out_rows: Vec<LtoRowResult> = Vec::with_capacity(num_nodes);
     let mut pgo_log = PgoLog::with_capacity_in(num_nodes, alloc);
     let mut total_inlined = 0usize;
     let mut optimized_bodies = 0usize;
@@ -8521,8 +8521,8 @@ where
                         *slot = Some(out);
                     }
                 }
-                let mut ordered_results: Vec<SccDagOutput, SharedAlloc<'static>> =
-                    Vec::with_capacity_in(missed_nodes.len(), shared);
+                let mut ordered_results: Vec<SccDagOutput> =
+                    Vec::with_capacity(missed_nodes.len());
                 for slot in ordered_slots.into_items() {
                     if let Some(out) = slot {
                         ordered_results.push(out);
@@ -9285,8 +9285,8 @@ use super::{
         let scratch = blaze_own::testing::heap().alloc();
         let shared = blaze_own::testing::heap().shared();
         let source = [
-            (Symbol([1; 32]), Vec::new_in(shared)),
-            (Symbol([2; 32]), Vec::new_in(shared)),
+            (Symbol([1; 32]), Vec::new()),
+            (Symbol([2; 32]), Vec::new()),
         ];
         let mut data = VtableData::copy(&[], shared, scratch);
         data.import(&source[..1]);
@@ -9328,15 +9328,15 @@ use super::{
                 x = b.load(Ty::PTR, Flags::NONE, x, 0, blaze_lir::builder::MemAttrs::aligned(3));
             }
             b.ret(&[x]);
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             if let Some(sym) = callee {
                 funcs.push(BuiltCallee::Symbol(sym));
             }
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "valid LIR"), funcs,
-                statics: Vec::new_in(shared), c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared), vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared), traps: Vec::new_in(shared), c_text: Vec::new_in(shared),
+                statics: Vec::new(), c_statics: Vec::new(),
+                vtables: Vec::new(), vtable_data: Vec::new(),
+                tls: Vec::new(), traps: Vec::new(), c_text: Vec::new(),
             }
         };
         let symbol = Symbol::of_name("quotient");
@@ -9423,9 +9423,9 @@ use super::{
             func: func.view().to_func_in(shared),
             funcs: funcs_v,
             statics: SharedVec::new_in(shared),
-            c_statics: IndexedForeignStatics::new(Vec::new_in(shared)),
+            c_statics: IndexedForeignStatics::new(Vec::new()),
             vtables: SharedVec::new_in(shared),
-            vtable_data: Vec::new_in(shared),
+            vtable_data: Vec::new(),
             tls: SharedVec::new_in(shared),
             c_text: SharedVec::new_in(shared),
             declared: SharedVec::new_in(shared),
@@ -9440,9 +9440,9 @@ use super::{
             has_own_heat: true,
             own_score: 420,
         };
-        let mut vt_payload: Vec<u8, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut vt_payload: Vec<u8> = Vec::new();
         vt_payload.extend_from_slice(&[9, 8, 7]);
-        let mut vts: Vec<(Symbol, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut vts: Vec<(Symbol, Vec<u8>), SharedAlloc<'static>> = Vec::new();
         vts.push((Symbol::of_name("vt_a"), vt_payload));
         let clob = CallClobbers { clobbered: RegSet(0x00FF) };
         let hot_callees = [Symbol::of_name("hot_leaf")];
@@ -9685,7 +9685,7 @@ use super::{
             &self,
             (callee_sym, callee_item, callee_name): (Symbol, ItemKey, &[u8]),
             bump: u128,
-        ) -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>) {
+        ) -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>) {
             let shared = self.shared;
             let mut b: Builder<SharedAlloc<'static>, Full> = Builder::new_in(64, shared);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
@@ -9699,29 +9699,29 @@ use super::{
             let call_res = b.call(Flags::NONE, fref, sig, &[x1]);
             b.ret(&[call_res]);
             let func = crate::must_ok(b.finish_checked(), "valid caller");
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(callee_sym));
-            let mut cname = Vec::new_in(shared);
+            let mut cname = Vec::new();
             cname.extend_from_slice(callee_name);
-            let mut decl = Vec::new_in(shared);
+            let mut decl = Vec::new();
             decl.push((callee_item, cname));
             (
                 BuiltLir {
                     func,
                     funcs,
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
-                    c_text: Vec::new_in(shared),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
+                    c_text: Vec::new(),
                 },
                 decl,
             )
         }
 
-        fn leaf(&self, addend: u128, inline_never: bool) -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>) {
+        fn leaf(&self, addend: u128, inline_never: bool) -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>) {
             let shared = self.shared;
             let mut b: Builder<SharedAlloc<'static>, Full> = Builder::new_in(64, shared);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
@@ -9739,16 +9739,16 @@ use super::{
             (
                 BuiltLir {
                     func,
-                    funcs: Vec::new_in(shared),
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
-                    c_text: Vec::new_in(shared),
+                    funcs: Vec::new(),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
+                    c_text: Vec::new(),
                 },
-                Vec::new_in(shared),
+                Vec::new(),
             )
         }
     }
@@ -9759,8 +9759,8 @@ use super::{
             rows: &[usize],
             _machine: Machine,
             shared: SharedAlloc<'static>
-        ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>, ExportLtoError> {
-            let mut out = Vec::with_capacity_in(rows.len(), shared);
+        ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>), SharedAlloc<'static>>, ExportLtoError> {
+            let mut out = Vec::with_capacity(rows.len());
             for &r in rows {
                 { 
                     self.built_rows.push(r);
@@ -9801,11 +9801,11 @@ use super::{
     impl ExportLtoCache for MemCache {
         fn producer_digest(&self) -> Option<LtoProducerId> { Some(LtoProducerId::for_tests(b"inlines-cache")) }
         fn lir_key(&self, row: usize, _machine: Machine) -> Option<[u8; 32]> { self.lir_keys.borrow()[row] }
-        fn get(&self, key: [u8; 32], alloc: SharedAlloc<'static>) -> Option<Vec<u8, SharedAlloc<'static>>> {
+        fn get(&self, key: [u8; 32], alloc: SharedAlloc<'static>) -> Option<Vec<u8>> {
             self.gets.set(self.gets.get() + 1);
             let map = self.store.borrow();
             let bytes = map.get(&key)?;
-            let mut out = Vec::with_capacity_in(bytes.len(), alloc);
+            let mut out = Vec::with_capacity(bytes.len());
             out.extend_from_slice(bytes);
             Some(out)
         }
@@ -9990,7 +9990,7 @@ use super::{
         let rows = [r_ws, r_cold];
         let sym_cold = walk.symbol(r_cold);
 
-        let build_ws_lir = || -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>) {
+        let build_ws_lir = || -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>) {
             let mut b: Builder<SharedAlloc<'static>, Full> = Builder::new_in(64, shared);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(blaze_lir::Ty::I64)], &[Param::of(blaze_lir::Ty::I64)]);
             b.set_signature(sig);
@@ -10001,28 +10001,28 @@ use super::{
             let y = b.call(blaze_lir::Flags::NONE, fref, sig, &[x]);
             b.ret(&[y]);
             let func = crate::must_ok(b.finish_checked(), "valid ws");
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(sym_cold));
-            let mut cname = Vec::new_in(shared);
+            let mut cname = Vec::new();
             cname.extend_from_slice(b"lib_cold_helper");
-            let mut decl = Vec::new_in(shared);
+            let mut decl = Vec::new();
             decl.push((ItemKey(200), cname));
             (
                 BuiltLir {
                     func,
                     funcs,
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
-                    c_text: Vec::new_in(shared),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
+                    c_text: Vec::new(),
                 },
                 decl,
             )
         };
-        let build_cold_lir = || -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>) {
+        let build_cold_lir = || -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>) {
             let mut b: Builder<SharedAlloc<'static>, Full> = Builder::new_in(64, shared);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(blaze_lir::Ty::I64)], &[Param::of(blaze_lir::Ty::I64)]);
             b.set_signature(sig);
@@ -10037,22 +10037,22 @@ use super::{
             (
                 BuiltLir {
                     func,
-                    funcs: Vec::new_in(shared),
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
-                    c_text: Vec::new_in(shared),
+                    funcs: Vec::new(),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
+                    c_text: Vec::new(),
                 },
-                Vec::new_in(shared),
+                Vec::new(),
             )
         };
 
         struct TwoBuilder<'a> {
-            build_ws: &'a dyn Fn() -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>),
-            build_cold: &'a dyn Fn() -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>),
+            build_ws: &'a dyn Fn() -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>),
+            build_cold: &'a dyn Fn() -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>),
         }
         impl ExportLirBuilder for TwoBuilder<'_> {
             fn build_lir_batch(
@@ -10060,8 +10060,8 @@ use super::{
                 rows: &[usize],
                 _machine: Machine,
                 shared: SharedAlloc<'static>
-            ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>, ExportLtoError> {
-                let mut out = Vec::with_capacity_in(rows.len(), shared);
+            ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>), SharedAlloc<'static>>, ExportLtoError> {
+                let mut out = Vec::with_capacity(rows.len());
                 for &r in rows {
                     out.push(if r == 0 { (self.build_ws)() } else { (self.build_cold)() });
                 }
@@ -10080,10 +10080,10 @@ use super::{
         impl ExportLtoCache for StrictCache {
             fn producer_digest(&self) -> Option<LtoProducerId> { Some(LtoProducerId::for_tests(b"force-emit-cache")) }
             fn lir_key(&self, row: usize, _machine: Machine) -> Option<[u8; 32]> { self.lir_keys[row] }
-            fn get(&self, key: [u8; 32], alloc: SharedAlloc<'static>) -> Option<Vec<u8, SharedAlloc<'static>>> {
+            fn get(&self, key: [u8; 32], alloc: SharedAlloc<'static>) -> Option<Vec<u8>> {
                 let map = self.store.borrow();
                 let bytes = map.get(&key)?;
-                let mut out = Vec::with_capacity_in(bytes.len(), alloc);
+                let mut out = Vec::with_capacity(bytes.len());
                 out.extend_from_slice(bytes);
                 Some(out)
             }
@@ -10190,7 +10190,7 @@ use super::{
             count: usize,
             out_alloc: SharedAlloc<'static>,
             f: F,
-        ) -> Result<Vec<T, SharedAlloc<'static>>, SimplifyError>
+        ) -> Result<Vec<T>, SimplifyError>
         where
             F: Fn(usize, Alloc<'_>) -> T + Sync,
         {
@@ -10202,7 +10202,7 @@ use super::{
             for idx in (0..count).rev() {
                 slots[idx] = Some(f(idx, scratch));
             }
-            let mut out = Vec::with_capacity_in(count, out_alloc);
+            let mut out = Vec::with_capacity(count);
             for s in slots.into_items() {
                 out.push(crate::must_some(s, "slot filled"));
             }
@@ -10220,23 +10220,23 @@ use super::{
             rows: &[usize],
             _machine: Machine,
             shared: SharedAlloc<'static>
-        ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>, ExportLtoError> {
-            let mut out = Vec::with_capacity_in(rows.len(), shared);
+        ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>), SharedAlloc<'static>>, ExportLtoError> {
+            let mut out = Vec::with_capacity(rows.len());
             for &r in rows {
                 let func = (self.build_chain)(self.add_counts[r]);
                 out.push((
                     BuiltLir {
                         func,
-                        funcs: Vec::new_in(shared),
-                        statics: Vec::new_in(shared),
-                        c_statics: Vec::new_in(shared),
-                        vtables: Vec::new_in(shared),
-                        vtable_data: Vec::new_in(shared),
-                        tls: Vec::new_in(shared),
-                        traps: Vec::new_in(shared),
-                        c_text: Vec::new_in(shared),
+                        funcs: Vec::new(),
+                        statics: Vec::new(),
+                        c_statics: Vec::new(),
+                        vtables: Vec::new(),
+                        vtable_data: Vec::new(),
+                        tls: Vec::new(),
+                        traps: Vec::new(),
+                        c_text: Vec::new(),
                     },
-                    Vec::new_in(shared),
+                    Vec::new(),
                 ));
             }
             Ok(out)
@@ -10336,7 +10336,7 @@ use super::{
             _machine: Machine,
             _shared: SharedAlloc<'static>
         ) -> Result<
-            Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>,
+            Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>), SharedAlloc<'static>>,
             ExportLtoError,
         > {
             panic!("{}", self.0);
@@ -10414,7 +10414,7 @@ use super::{
         ];
         let node_indices = [10usize, 30, 5, 20];
         let add_counts = [1usize, 6, 32, 6];
-        let mut mod_bodies: Vec<ModuleBody<SharedAlloc<'static>>, SharedAlloc<'static>> = Vec::with_capacity_in(4, shared);
+        let mut mod_bodies: Vec<ModuleBody<SharedAlloc<'static>>> = Vec::with_capacity(4);
         let mut origins: SharedVec<BatchOrigin> = SharedVec::with_capacity_in(4, shared);
         for i in 0..4 {
             let func = build_chain_func(add_counts[i]);
@@ -10429,15 +10429,15 @@ use super::{
                 lto_key: None,
                 orig_unreachables: 0,
                 orig_refs: SharedVec::new_in(shared),
-                funcs: Vec::new_in(shared),
-                statics: Vec::new_in(shared),
-                c_statics: IndexedForeignStatics::new(Vec::new_in(shared)),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
-                declared: Vec::new_in(shared),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: IndexedForeignStatics::new(Vec::new()),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
+                declared: Vec::new(),
             });
         }
         let empty_pgo = PgoSiteTable::new_in(&[], &[], 1, shared);
@@ -10643,7 +10643,7 @@ use super::{
             crate::must_ok(b.finish_checked(), "valid straight-line fn")
         };
 
-        let build_loop_caller_fn = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>) {
+        let build_loop_caller_fn = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>) {
             let mut b: Builder<SharedAlloc<'static>, Full> = Builder::new_in(64, shared);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
@@ -10676,29 +10676,29 @@ use super::{
             b.ret(&[res]);
 
             let func = crate::must_ok(b.finish_checked(), "valid loop caller");
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(callee_sym));
-            let mut cname = Vec::new_in(shared);
+            let mut cname = Vec::new();
             cname.extend_from_slice(callee_name);
-            let mut decl = Vec::new_in(shared);
+            let mut decl = Vec::new();
             decl.push((callee_item, cname));
             (
                 BuiltLir {
                     func,
                     funcs,
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
-                    c_text: Vec::new_in(shared),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
+                    c_text: Vec::new(),
                 },
                 decl,
             )
         };
 
-        let build_straight_caller_fn = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>) {
+        let build_straight_caller_fn = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>) {
             let mut b: Builder<SharedAlloc<'static>, Full> = Builder::new_in(64, shared);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
@@ -10709,23 +10709,23 @@ use super::{
             let y = b.call(Flags::NONE, fref, sig, &[x]);
             b.ret(&[y]);
             let func = crate::must_ok(b.finish_checked(), "valid straight caller");
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(callee_sym));
-            let mut cname = Vec::new_in(shared);
+            let mut cname = Vec::new();
             cname.extend_from_slice(callee_name);
-            let mut decl = Vec::new_in(shared);
+            let mut decl = Vec::new();
             decl.push((callee_item, cname));
             (
                 BuiltLir {
                     func,
                     funcs,
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
-                    c_text: Vec::new_in(shared),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
+                    c_text: Vec::new(),
                 },
                 decl,
             )
@@ -10828,8 +10828,8 @@ use super::{
         struct TierBuilder<'a> {
             sym_small: Symbol,
             sym_med: Symbol,
-            build_straight_caller: &'a dyn Fn(Symbol, ItemKey, &[u8]) -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>),
-            build_loop_caller: &'a dyn Fn(Symbol, ItemKey, &[u8]) -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>),
+            build_straight_caller: &'a dyn Fn(Symbol, ItemKey, &[u8]) -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>),
+            build_loop_caller: &'a dyn Fn(Symbol, ItemKey, &[u8]) -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>),
             build_small_leaf: &'a dyn Fn(FnAttrs) -> blaze_lir::Func<SharedAlloc<'static>>,
             build_med_leaf: &'a dyn Fn() -> blaze_lir::Func<SharedAlloc<'static>>,
         }
@@ -10839,8 +10839,8 @@ use super::{
                 rows: &[usize],
                 _machine: Machine,
                 shared: SharedAlloc<'static>
-            ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>, ExportLtoError> {
-                let mut out = Vec::with_capacity_in(rows.len(), shared);
+            ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>), SharedAlloc<'static>>, ExportLtoError> {
+                let mut out = Vec::with_capacity(rows.len());
                 for &r in rows {
                     let pair = match r {
                         0 | 2 => (self.build_straight_caller)(self.sym_med, ItemKey(605), b"medium_leaf"),
@@ -10849,30 +10849,30 @@ use super::{
                         4 => (
                             BuiltLir {
                                 func: (self.build_small_leaf)(FnAttrs(0)),
-                                funcs: Vec::new_in(shared),
-                                statics: Vec::new_in(shared),
-                                c_statics: Vec::new_in(shared),
-                                vtables: Vec::new_in(shared),
-                                vtable_data: Vec::new_in(shared),
-                                tls: Vec::new_in(shared),
-                                traps: Vec::new_in(shared),
-                                c_text: Vec::new_in(shared),
+                                funcs: Vec::new(),
+                                statics: Vec::new(),
+                                c_statics: Vec::new(),
+                                vtables: Vec::new(),
+                                vtable_data: Vec::new(),
+                                tls: Vec::new(),
+                                traps: Vec::new(),
+                                c_text: Vec::new(),
                             },
-                            Vec::new_in(shared),
+                            Vec::new(),
                         ),
                         _ => (
                             BuiltLir {
                                 func: (self.build_med_leaf)(),
-                                funcs: Vec::new_in(shared),
-                                statics: Vec::new_in(shared),
-                                c_statics: Vec::new_in(shared),
-                                vtables: Vec::new_in(shared),
-                                vtable_data: Vec::new_in(shared),
-                                tls: Vec::new_in(shared),
-                                traps: Vec::new_in(shared),
-                                c_text: Vec::new_in(shared),
+                                funcs: Vec::new(),
+                                statics: Vec::new(),
+                                c_statics: Vec::new(),
+                                vtables: Vec::new(),
+                                vtable_data: Vec::new(),
+                                tls: Vec::new(),
+                                traps: Vec::new(),
+                                c_text: Vec::new(),
                             },
-                            Vec::new_in(shared),
+                            Vec::new(),
                         ),
                     };
                     out.push(pair);
@@ -11086,14 +11086,14 @@ use super::{
         let func = crate::must_ok(b.finish_checked(), "valid func");
         let built = BuiltLir {
             func,
-            funcs: Vec::new_in(shared),
-            statics: Vec::new_in(shared),
-            c_statics: Vec::new_in(shared),
-            vtables: Vec::new_in(shared),
-            vtable_data: Vec::new_in(shared),
-            tls: Vec::new_in(shared),
-            traps: Vec::new_in(shared),
-            c_text: Vec::new_in(shared),
+            funcs: Vec::new(),
+            statics: Vec::new(),
+            c_statics: Vec::new(),
+            vtables: Vec::new(),
+            vtable_data: Vec::new(),
+            tls: Vec::new(),
+            traps: Vec::new(),
+            c_text: Vec::new(),
         };
         let encoded_r0 = crate::must_ok(try_encode_built_lir(&built, &[], shared), "encode BLZLIR03");
 
@@ -11108,7 +11108,7 @@ use super::{
                 _machine: Machine,
                 _shared: SharedAlloc<'static>
             ) -> Result<
-                Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>,
+                Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>), SharedAlloc<'static>>,
                 ExportLtoError,
             > {
                 self.calls += 1;
@@ -11396,19 +11396,19 @@ use super::{
         b.ret(&[x]);
         let func = crate::must_ok(b.finish_checked(), "valid x64 func");
 
-        let mut c_text: Vec<u8, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut c_text: Vec<u8> = Vec::new();
         c_text.extend_from_slice(b"exit");
-        let mut funcs: Vec<BuiltCallee, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut funcs: Vec<BuiltCallee> = Vec::new();
         funcs.push(BuiltCallee::C { start: 0, len: 4 });
         let built = BuiltLir {
             func,
             funcs,
-            statics: Vec::new_in(shared),
-            c_statics: Vec::new_in(shared),
-            vtables: Vec::new_in(shared),
-            vtable_data: Vec::new_in(shared),
-            tls: Vec::new_in(shared),
-            traps: Vec::new_in(shared),
+            statics: Vec::new(),
+            c_statics: Vec::new(),
+            vtables: Vec::new(),
+            vtable_data: Vec::new(),
+            tls: Vec::new(),
+            traps: Vec::new(),
             c_text,
         };
         let encoded_r0 = crate::must_ok(try_encode_built_lir(&built, &[], shared), "encode BLZLIR03");
@@ -11490,14 +11490,14 @@ use super::{
             let func = crate::must_ok(b.finish_checked(), "valid leaf func");
             BuiltLir {
                 func,
-                funcs: Vec::new_in(shared),
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -11513,18 +11513,18 @@ use super::{
             let res = b.call_indirect(Flags::NONE, fp, sig, &[x]);
             b.ret(&[res]);
             let func = crate::must_ok(b.finish_checked(), "valid indirect caller func");
-            let mut funcs: Vec<BuiltCallee, SharedAlloc<'static>> = Vec::new_in(shared);
+            let mut funcs: Vec<BuiltCallee> = Vec::new();
             funcs.push(BuiltCallee::Symbol(leaf_sym));
             BuiltLir {
                 func,
                 funcs,
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -11539,18 +11539,18 @@ use super::{
             let res = b.call(Flags::NONE, ref_leaf, sig, &[x]);
             b.ret(&[res]);
             let func = crate::must_ok(b.finish_checked(), "valid direct caller func");
-            let mut funcs: Vec<BuiltCallee, SharedAlloc<'static>> = Vec::new_in(shared);
+            let mut funcs: Vec<BuiltCallee> = Vec::new();
             funcs.push(BuiltCallee::Symbol(leaf_sym));
             BuiltLir {
                 func,
                 funcs,
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -11558,7 +11558,7 @@ use super::{
         struct StrictTwoTreeCache {
             producer: LtoProducerId,
             row_lir_keys: SharedVec<[u8; 32]>,
-            row_lir_bytes: SharedVec<Vec<u8, SharedAlloc<'static>>>,
+            row_lir_bytes: SharedVec<Vec<u8>>,
             /// When `true`, `get` returns `None` for `hide_key` so the second worktree must
             /// re-emit `caller` and write it back to `records`, proving byte-for-byte identity
             /// (simulating an interleaved/cold-put race or cross-tree re-emission).
@@ -11578,18 +11578,18 @@ use super::{
             fn producer_digest(&self) -> Option<LtoProducerId> {
                 Some(self.producer)
             }
-            fn get(&self, key: [u8; 32], alloc: SharedAlloc<'static>) -> Option<Vec<u8, SharedAlloc<'static>>> {
+            fn get(&self, key: [u8; 32], alloc: SharedAlloc<'static>) -> Option<Vec<u8>> {
                 if *self.hide_key.borrow() == Some(key) {
                     return None;
                 }
                 if let Some(found) = self.records.borrow().get(&key) {
-                    let mut copy = Vec::with_capacity_in(found.len(), alloc);
+                    let mut copy = Vec::with_capacity(found.len());
                     copy.extend_from_slice(found.as_slice());
                     return Some(copy);
                 }
                 for (lk, bytes) in self.row_lir_keys.iter().zip(self.row_lir_bytes.iter()) {
                     if *lk == key {
-                        let mut copy = Vec::with_capacity_in(bytes.len(), alloc);
+                        let mut copy = Vec::with_capacity(bytes.len());
                         copy.extend_from_slice(bytes.as_slice());
                         return Some(copy);
                     }
@@ -11629,7 +11629,7 @@ use super::{
         row_lir_keys1.push_in([0x10; 32]); // caller (identical across both worktrees!)
         row_lir_keys1.push_in([0x21; 32]); // leaf v1
         let mut row_lir_bytes1 = SharedVec::new_in(shared);
-        let mut caller_lir_copy = Vec::with_capacity_in(caller_lir.len(), shared);
+        let mut caller_lir_copy = Vec::with_capacity(caller_lir.len());
         caller_lir_copy.extend_from_slice(caller_lir.as_slice());
         row_lir_bytes1.push_in(caller_lir_copy);
         row_lir_bytes1.push_in(leaf_v1_lir);
@@ -11812,18 +11812,18 @@ use super::{
             b.ret(&[y]);
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "leaf"),
-                funcs: Vec::new_in(shared),
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
-        let build_main = || -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>) {
+        let build_main = || -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>) {
             let mut b: Builder<SharedAlloc<'static>, Full> = Builder::new_in(64, shared);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
@@ -11839,17 +11839,17 @@ use super::{
             let fp_int = b.convert(Op::PtrAddr, Flags::NONE, Ty::I64, fp);
             let out = b.binary(Op::Add, Flags::NONE, c, fp_int);
             b.ret(&[out]);
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(sym_helper));
             funcs.push(BuiltCallee::Symbol(sym_live));
             funcs.push(BuiltCallee::Symbol(sym_addr));
-            let mut decls = Vec::new_in(shared);
+            let mut decls = Vec::new();
             for (k, name) in [
                 (ItemKey(9501), b"dead_strip_helper".as_slice()),
                 (ItemKey(9502), b"dead_strip_live_callee".as_slice()),
                 (ItemKey(9503), b"dead_strip_addr_taken".as_slice()),
             ] {
-                let mut v = Vec::with_capacity_in(name.len(), shared);
+                let mut v = Vec::with_capacity(name.len());
                 v.extend_from_slice(name);
                 decls.push((k, v));
             }
@@ -11857,13 +11857,13 @@ use super::{
                 BuiltLir {
                     func: crate::must_ok(b.finish_checked(), "main"),
                     funcs,
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
-                    c_text: Vec::new_in(shared),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
+                    c_text: Vec::new(),
                 },
                 decls,
             )
@@ -11879,7 +11879,7 @@ use super::{
         let lir_keys = [[0xD1; 32], [0xD2; 32], [0xD3; 32], [0xD4; 32]];
 
         struct SyncSnapshotMock {
-            records: Map<[u8; 32], Vec<u8, SharedAlloc<'static>>, FixedState, SharedAlloc<'static>>,
+            records: Map<[u8; 32], Vec<u8>, FixedState, SharedAlloc<'static>>,
             hits: AtomicUsize,
             began: std::time::Instant,
         }
@@ -11901,7 +11901,7 @@ use super::{
         struct SyncMemCache {
             lir_keys: [[u8; 32]; 4],
             snap: SyncSnapshotMock,
-            puts: RefCell<Map<[u8; 32], Vec<u8, SharedAlloc<'static>>, FixedState, SharedAlloc<'static>>>,
+            puts: RefCell<Map<[u8; 32], Vec<u8>, FixedState, SharedAlloc<'static>>>,
             put_batches: AtomicUsize,
             shared: SharedAlloc<'static>,
         }
@@ -11924,7 +11924,7 @@ use super::{
                 Some(false)
             }
             fn put(&self, key: [u8; 32], bytes: &[u8]) {
-                let mut v = Vec::with_capacity_in(bytes.len(), self.shared);
+                let mut v = Vec::with_capacity(bytes.len());
                 v.extend_from_slice(bytes);
                 self.puts.borrow_mut().insert(key, v);
             }
@@ -12076,14 +12076,14 @@ use super::{
             b.ret(&[v]);
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "leaf"),
-                funcs: Vec::new_in(shared),
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -12098,23 +12098,23 @@ use super::{
             let p = b.param(Ty::PTR);
             let v = b.call(Flags::NONE, r_lf, sig, &[p]);
             b.ret(&[v]);
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(sym_leaf));
-            let mut decls = Vec::new_in(shared);
-            let mut name = Vec::new_in(shared);
+            let mut decls = Vec::new();
+            let mut name = Vec::new();
             name.extend_from_slice(b"esc_leaf_read");
             decls.push((ItemKey(9703), name));
             (
                 BuiltLir {
                     func: crate::must_ok(b.finish_checked(), "mid"),
                     funcs,
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
-                    c_text: Vec::new_in(shared),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
+                    c_text: Vec::new(),
                 },
                 decls,
             )
@@ -12133,14 +12133,14 @@ use super::{
             b.ret(&[]);
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "leak"),
-                funcs: Vec::new_in(shared),
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -12169,26 +12169,26 @@ use super::{
             let res = b.call(Flags::NONE, r_m, mid_sig, &[p]);
             let _ = b.call(Flags::NONE, r_dealloc, dealloc_sig, &[p]);
             b.ret(&[res]);
-            let mut c_text = Vec::new_in(shared);
+            let mut c_text = Vec::new();
             c_text.extend_from_slice(b"__rust_alloc__rust_dealloc");
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::C { start: 0, len: 12 });
             funcs.push(BuiltCallee::C { start: 12, len: 14 });
             funcs.push(BuiltCallee::Symbol(sym_mid));
-            let mut decls = Vec::new_in(shared);
-            let mut name = Vec::new_in(shared);
+            let mut decls = Vec::new();
+            let mut name = Vec::new();
             name.extend_from_slice(b"esc_mid_read");
             decls.push((ItemKey(9702), name));
             (
                 BuiltLir {
                     func: crate::must_ok(b.finish_checked(), "good"),
                     funcs,
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
                     c_text,
                 },
                 decls,
@@ -12226,26 +12226,26 @@ use super::{
             let _ = b.call(Flags::NONE, r_lk, leak_sig, &[p, sink]);
             let _ = b.call(Flags::NONE, r_dealloc, dealloc_sig, &[p]);
             b.ret(&[x]);
-            let mut c_text = Vec::new_in(shared);
+            let mut c_text = Vec::new();
             c_text.extend_from_slice(b"__rust_alloc__rust_dealloc");
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::C { start: 0, len: 12 });
             funcs.push(BuiltCallee::C { start: 12, len: 14 });
             funcs.push(BuiltCallee::Symbol(sym_leak));
-            let mut decls = Vec::new_in(shared);
-            let mut name = Vec::new_in(shared);
+            let mut decls = Vec::new();
+            let mut name = Vec::new();
             name.extend_from_slice(b"esc_leak_ptr");
             decls.push((ItemKey(9704), name));
             (
                 BuiltLir {
                     func: crate::must_ok(b.finish_checked(), "bad"),
                     funcs,
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
                     c_text,
                 },
                 decls,
@@ -12398,14 +12398,14 @@ use super::{
             b.ret(&[v]);
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "valid synthetic body"),
-                funcs: Vec::new_in(shared),
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -12427,13 +12427,13 @@ use super::{
             let r = crate::must_ok(walk.root::<()>((ItemKey(10_000 + crate::must_ok(u128::try_from(i), "fixture value fits u128")), &name), TOTAL), "register LTO row");
             rows.push(r);
             let adds = if i == HEAVY_ROW_IDX { 48 } else { 1 };
-            slab.insert(r, build_body(adds, i), Vec::new_in(shared));
+            slab.insert(r, build_body(adds, i), Vec::new());
         }
 
         // Strict cache & builder that panic if ANY BLZLIR03 lookup or rebuild ever fires.
         struct ZeroDecodeCache;
         impl ExportLtoCache for ZeroDecodeCache {
-            fn get(&self, _key: [u8; 32], _alloc: SharedAlloc<'static>) -> Option<Vec<u8, SharedAlloc<'static>>> {
+            fn get(&self, _key: [u8; 32], _alloc: SharedAlloc<'static>) -> Option<Vec<u8>> {
                 panic!("in-memory BuiltLir fast-path must never read BLZLIR03 from cache");
             }
             fn get_slice_with(&self, _key: [u8; 32], _on_hit: &mut dyn FnMut(&[u8])) -> Option<bool> {
@@ -12452,7 +12452,7 @@ use super::{
                 count: usize,
                 out_alloc: SharedAlloc<'static>,
                 f: F,
-            ) -> Result<Vec<T, SharedAlloc<'static>>, SimplifyError>
+            ) -> Result<Vec<T>, SimplifyError>
             where
                 F: Fn(usize, Alloc<'_>) -> T + Sync,
             {
@@ -12468,7 +12468,7 @@ use super::{
                 priorities: &[u64],
                 out_alloc: SharedAlloc<'static>,
                 f: F,
-            ) -> Result<Vec<T, SharedAlloc<'static>>, SimplifyError>
+            ) -> Result<Vec<T>, SimplifyError>
             where
                 F: Fn(usize, &dyn DagOutputs<T>, Alloc<'_>) -> T + Sync,
             {
@@ -12480,7 +12480,7 @@ use super::{
                         self.slots.get(task_idx).and_then(Option::as_ref)
                     }
                 }
-                let mut rem = Vec::with_capacity_in(node_count, out_alloc);
+                let mut rem = Vec::with_capacity(node_count);
                 rem.extend_from_slice(deps_count);
                 let scratch = out_alloc.local();
                 let mut ready = DagReadyHeap::with_capacity(node_count);
@@ -12512,7 +12512,7 @@ use super::{
                         }
                     }
                 }
-                let mut out = Vec::with_capacity_in(node_count, out_alloc);
+                let mut out = Vec::with_capacity(node_count);
                 for s in slots.into_items() {
                     out.push(crate::must_some(s, "slot filled"));
                 }
@@ -12574,7 +12574,7 @@ use super::{
             count: usize,
             out_alloc: SharedAlloc<'static>,
             f: F,
-        ) -> Result<Vec<T, SharedAlloc<'static>>, SimplifyError>
+        ) -> Result<Vec<T>, SimplifyError>
         where
             F: Fn(usize, Alloc<'_>) -> T + Sync,
         {
@@ -12589,7 +12589,7 @@ use super::{
             priorities: &[u64],
             out_alloc: SharedAlloc<'static>,
             f: F,
-        ) -> Result<Vec<T, SharedAlloc<'static>>, SimplifyError>
+        ) -> Result<Vec<T>, SimplifyError>
         where
             F: Fn(usize, &dyn DagOutputs<T>, Alloc<'_>) -> T + Sync,
         {
@@ -12601,7 +12601,7 @@ use super::{
                     self.slots.get(task_idx).and_then(std::sync::OnceLock::get)
                 }
             }
-            let mut rem: Vec<AtomicU32, SharedAlloc<'static>> = Vec::with_capacity_in(node_count, out_alloc);
+            let mut rem: Vec<AtomicU32> = Vec::with_capacity(node_count);
             let _local = out_alloc.local();
             let mut ready_heap = DagReadyHeap::with_capacity(node_count);
             for (u, &deg) in deps_count.iter().enumerate() {
@@ -12683,7 +12683,7 @@ use super::{
                 }
             });
 
-            let mut out = Vec::with_capacity_in(node_count, out_alloc);
+            let mut out = Vec::with_capacity(node_count);
             for slot in slots.into_items() {
                 out.push(crate::must_some(slot.into_inner(), "slot published"));
             }
@@ -12720,14 +12720,14 @@ use super::{
             b.ret(&[y]);
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "leaf"),
-                funcs: Vec::new_in(shared),
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
         let build_caller = || -> BuiltLir<SharedAlloc<'static>> {
@@ -12740,25 +12740,25 @@ use super::{
             let x = b.param(Ty::I64);
             let y = b.call(Flags::NONE, ref_leaf, sig, &[x]);
             b.ret(&[y]);
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(sym_leaf_a));
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "caller"),
                 funcs,
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
         let mut slab = InMemoryLirSlab::with_rows_in(3, shared);
-        slab.insert(r_leaf_a, build_leaf(11), Vec::new_in(shared));
-        slab.insert(r_caller_a, build_caller(), Vec::new_in(shared));
-        slab.insert(r_sibling_b, build_leaf(22), Vec::new_in(shared));
+        slab.insert(r_leaf_a, build_leaf(11), Vec::new());
+        slab.insert(r_caller_a, build_caller(), Vec::new());
+        slab.insert(r_sibling_b, build_leaf(22), Vec::new());
 
         let probe = BarrierProbe {
             caller_started: AtomicBool::new(false),
@@ -12850,14 +12850,14 @@ use super::{
             b.ret(&[y]);
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "leaf"),
-                funcs: Vec::new_in(shared),
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
         let build_single_call = |target: Symbol, addend: u128| -> BuiltLir<SharedAlloc<'static>> {
@@ -12872,18 +12872,18 @@ use super::{
             let x2 = b.binary(Op::Add, Flags::NONE, x, c);
             let y = b.call(Flags::NONE, r, sig, &[x2]);
             b.ret(&[y]);
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(target));
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "single_call"),
                 funcs,
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
         let build_root = || -> BuiltLir<SharedAlloc<'static>> {
@@ -12898,19 +12898,19 @@ use super::{
             let a = b.call(Flags::NONE, r_m, sig, &[x]);
             let y = b.call(Flags::NONE, r_h, sig, &[a]);
             b.ret(&[y]);
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(sym_mid));
             funcs.push(BuiltCallee::Symbol(sym_helper));
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "root"),
                 funcs,
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
         let build_rec_member = |peer: Symbol, k: u128| -> BuiltLir<SharedAlloc<'static>> {
@@ -12935,18 +12935,18 @@ use super::{
             let next = b.binary(Op::Sub, Flags::NONE, x, one);
             let res = b.call(Flags::NONE, r_p, sig, &[next]);
             b.ret(&[res]);
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(peer));
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "rec_member"),
                 funcs,
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -12964,7 +12964,7 @@ use super::{
 
         struct DetCache {
             lir_keys: [[u8; 32]; 6],
-            lir_bytes: SharedVec<Vec<u8, SharedAlloc<'static>>>,
+            lir_bytes: SharedVec<Vec<u8>>,
             lir_reads: AtomicUsize,
             puts: RefCell<Map<[u8; 32], SharedVec<u8>, FixedState, SharedAlloc<'static>>>,
             shared: SharedAlloc<'static>,
@@ -12992,7 +12992,7 @@ use super::{
             }
         }
 
-        let encode_all = || -> SharedVec<Vec<u8, SharedAlloc<'static>>> {
+        let encode_all = || -> SharedVec<Vec<u8>> {
             let built = make_all_built();
             let mut v = SharedVec::with_capacity_in(6, shared);
             for b in built.iter() {
@@ -13075,7 +13075,7 @@ use super::{
         // Run 3: 2-thread atomic Kahn par_dag + InMemoryLirSlab (ZERO BLZLIR03 reads!).
         let mut slab = InMemoryLirSlab::with_rows_in(6, shared);
         for (row, built) in rows.iter().zip(make_all_built().into_iter()) {
-            slab.insert(*row, built, Vec::new_in(shared));
+            slab.insert(*row, built, Vec::new());
         }
         let cache_mem = DetCache {
             lir_keys,
@@ -13181,14 +13181,14 @@ use super::{
             b.ret(&[res]);
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "valid loop fn"),
-                funcs: Vec::new_in(shared),
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -13208,14 +13208,14 @@ use super::{
             b.ret(&[y]);
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "valid straight fn"),
-                funcs: Vec::new_in(shared),
-                statics: Vec::new_in(shared),
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -13229,10 +13229,10 @@ use super::{
 
         let populate_slab = || {
             let mut slab = InMemoryLirSlab::with_rows_in(4, shared);
-            slab.insert(r_loop, make_loop_fn(), Vec::new_in(shared));
-            slab.insert(r_always, make_straight(FnAttrs(0).with_inline(Inline::Always), 11, false), Vec::new_in(shared));
-            slab.insert(r_large_stack, make_straight(FnAttrs(0), 22, true), Vec::new_in(shared));
-            slab.insert(r_pgo_target, make_straight(FnAttrs(0), 33, false), Vec::new_in(shared));
+            slab.insert(r_loop, make_loop_fn(), Vec::new());
+            slab.insert(r_always, make_straight(FnAttrs(0).with_inline(Inline::Always), 11, false), Vec::new());
+            slab.insert(r_large_stack, make_straight(FnAttrs(0), 22, true), Vec::new());
+            slab.insert(r_pgo_target, make_straight(FnAttrs(0), 33, false), Vec::new());
             slab
         };
 
@@ -13303,7 +13303,7 @@ use super::{
         let shared = blaze_own::testing::heap().shared();
         let alloc = blaze_own::testing::heap().alloc();
         let mut walk = Walk::new_in(alloc);
-        let mut rows = Vec::with_capacity_in(TOTAL, alloc);
+        let mut rows = Vec::with_capacity(TOTAL);
         for i in 0..PROFILED_BODIES {
             let name = [
                 b'p',
@@ -13343,11 +13343,11 @@ use super::{
                 if row == inline_loop || row == hinted_leaf {
                     b.set_attrs(FnAttrs(0).with_inline(Inline::Hint));
                 }
-                let mut funcs = Vec::new_in(shared);
-                let mut decls = Vec::new_in(shared);
+                let mut funcs = Vec::new();
+                let mut decls = Vec::new();
                 let callee = (row == cold_caller).then(|| {
                     funcs.push(BuiltCallee::Symbol(leaf_sym));
-                    let mut name = Vec::new_in(shared);
+                    let mut name = Vec::new();
                     name.extend_from_slice(EXTRA_NAMES[4]);
                     decls.push((leaf_item, name));
                     b.reference(RefKind::Func, 0)
@@ -13406,13 +13406,13 @@ use super::{
                     BuiltLir {
                         func,
                         funcs,
-                        statics: Vec::new_in(shared),
-                        c_statics: Vec::new_in(shared),
-                        vtables: Vec::new_in(shared),
-                        vtable_data: Vec::new_in(shared),
-                        tls: Vec::new_in(shared),
-                        traps: Vec::new_in(shared),
-                        c_text: Vec::new_in(shared),
+                        statics: Vec::new(),
+                        c_statics: Vec::new(),
+                        vtables: Vec::new(),
+                        vtable_data: Vec::new(),
+                        tls: Vec::new(),
+                        traps: Vec::new(),
+                        c_text: Vec::new(),
                     },
                     decls,
                 );
@@ -13496,7 +13496,7 @@ use super::{
         for (heavy_weight, expected_cutoff, expected_opt) in
             [(1000, 100, HEAVY_BODIES), (200, 48, PROFILED_BODIES)]
         {
-            let mut weights = Vec::with_capacity_in(PROFILED_BODIES + 1, shared);
+            let mut weights = Vec::with_capacity(PROFILED_BODIES + 1);
             for (i, &row) in rows[..PROFILED_BODIES].iter().enumerate() {
                 weights.push(BodyWeight {
                     body: BodyId(walk.symbol(row).0),
@@ -13552,24 +13552,24 @@ use super::{
             let c = b.iconst(Ty::I64, k);
             let y = b.binary(Op::Add, Flags::NONE, x, c);
             b.ret(&[y]);
-            let mut statics = Vec::new_in(shared);
+            let mut statics = Vec::new();
             if let Some(it) = static_item {
                 statics.push(it);
             }
             BuiltLir {
                 func: crate::must_ok(b.finish_checked(), "valid leaf"),
-                funcs: Vec::new_in(shared),
+                funcs: Vec::new(),
                 statics,
-                c_statics: Vec::new_in(shared),
-                vtables: Vec::new_in(shared),
-                vtable_data: Vec::new_in(shared),
-                tls: Vec::new_in(shared),
-                traps: Vec::new_in(shared),
-                c_text: Vec::new_in(shared),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
-        let make_caller = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>) {
+        let make_caller = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>) {
             let mut b: Builder<SharedAlloc<'static>, Full> = Builder::new_in(64, shared);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
@@ -13579,23 +13579,23 @@ use super::{
             let x = b.param(Ty::I64);
             let y = b.call(Flags::NONE, fref, sig, &[x]);
             b.ret(&[y]);
-            let mut funcs = Vec::new_in(shared);
+            let mut funcs = Vec::new();
             funcs.push(BuiltCallee::Symbol(callee_sym));
-            let mut cname = Vec::new_in(shared);
+            let mut cname = Vec::new();
             cname.extend_from_slice(callee_name);
-            let mut decl = Vec::new_in(shared);
+            let mut decl = Vec::new();
             decl.push((callee_item, cname));
             (
                 BuiltLir {
                     func: crate::must_ok(b.finish_checked(), "valid caller"),
                     funcs,
-                    statics: Vec::new_in(shared),
-                    c_statics: Vec::new_in(shared),
-                    vtables: Vec::new_in(shared),
-                    vtable_data: Vec::new_in(shared),
-                    tls: Vec::new_in(shared),
-                    traps: Vec::new_in(shared),
-                    c_text: Vec::new_in(shared),
+                    statics: Vec::new(),
+                    c_statics: Vec::new(),
+                    vtables: Vec::new(),
+                    vtable_data: Vec::new(),
+                    tls: Vec::new(),
+                    traps: Vec::new(),
+                    c_text: Vec::new(),
                 },
                 decl,
             )
@@ -13627,8 +13627,8 @@ use super::{
         let sym_rb = walk.symbol(r_rb);
 
         let mut slab = InMemoryLirSlab::with_rows_in(6, shared);
-        slab.insert(r_la, make_const_leaf(42, FnAttrs(0), None), Vec::new_in(shared));
-        slab.insert(r_lb, make_const_leaf(42, FnAttrs(0), None), Vec::new_in(shared));
+        slab.insert(r_la, make_const_leaf(42, FnAttrs(0), None), Vec::new());
+        slab.insert(r_lb, make_const_leaf(42, FnAttrs(0), None), Vec::new());
         let (ca_b, ca_d) = make_caller(sym_la, ItemKey(8200), b"dup_leaf_a");
         let (cb_b, cb_d) = make_caller(sym_lb, ItemKey(8201), b"dup_leaf_b");
         slab.insert(r_ca, ca_b, ca_d);
@@ -13705,7 +13705,7 @@ use super::{
         let mut keyed_slab = InMemoryLirSlab::with_rows_in(4, shared);
         let edges = [(callers[0], leaves[1]), (callers[1], leaves[0])];
         for (caller, leaf) in edges {
-            keyed_slab.insert(leaf, make_const_leaf(42, FnAttrs(0), None), Vec::new_in(shared));
+            keyed_slab.insert(leaf, make_const_leaf(42, FnAttrs(0), None), Vec::new());
             let (built, decl) = make_caller(walk.symbol(leaf), walk.tabled(leaf), walk.name(leaf));
             keyed_slab.insert(caller, built, decl);
         }
@@ -13746,10 +13746,10 @@ use super::{
         let sym_const = walk_diff.symbol(d_const);
 
         let mut diff_slab = InMemoryLirSlab::with_rows_in(6, shared);
-        diff_slab.insert(d_base, make_const_leaf(10, FnAttrs(0), None), Vec::new_in(shared));
-        diff_slab.insert(d_const, make_const_leaf(20, FnAttrs(0), None), Vec::new_in(shared));
-        diff_slab.insert(d_attr, make_const_leaf(10, FnAttrs(0).with_inline(Inline::Never), None), Vec::new_in(shared));
-        diff_slab.insert(d_static, make_const_leaf(10, FnAttrs(0), Some(ItemKey(777))), Vec::new_in(shared));
+        diff_slab.insert(d_base, make_const_leaf(10, FnAttrs(0), None), Vec::new());
+        diff_slab.insert(d_const, make_const_leaf(20, FnAttrs(0), None), Vec::new());
+        diff_slab.insert(d_attr, make_const_leaf(10, FnAttrs(0).with_inline(Inline::Never), None), Vec::new());
+        diff_slab.insert(d_static, make_const_leaf(10, FnAttrs(0), Some(ItemKey(777))), Vec::new());
         let (c1_b, c1_d) = make_caller(sym_base, ItemKey(8300), b"diff_base");
         let (c2_b, c2_d) = make_caller(sym_const, ItemKey(8301), b"diff_const");
         diff_slab.insert(d_call1, c1_b, c1_d);
@@ -13819,14 +13819,14 @@ use super::{
             b.ret(&[xored]);
             BuiltLir {
                 func: crate::must_ok(b.finish(), "scalar cold func"),
-                funcs: Vec::new_in(a),
-                statics: Vec::new_in(a),
-                c_statics: Vec::new_in(a),
-                vtables: Vec::new_in(a),
-                vtable_data: Vec::new_in(a),
-                tls: Vec::new_in(a),
-                traps: Vec::new_in(a),
-                c_text: Vec::new_in(a),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -13851,14 +13851,14 @@ use super::{
             b.ret(&[lo]);
             BuiltLir {
                 func: crate::must_ok(b.finish(), "i128 cold func"),
-                funcs: Vec::new_in(a),
-                statics: Vec::new_in(a),
-                c_statics: Vec::new_in(a),
-                vtables: Vec::new_in(a),
-                vtable_data: Vec::new_in(a),
-                tls: Vec::new_in(a),
-                traps: Vec::new_in(a),
-                c_text: Vec::new_in(a),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -13881,14 +13881,14 @@ use super::{
             b.ret(&[result]);
             BuiltLir {
                 func: crate::must_ok(b.finish(), "CRC32C cold func"),
-                funcs: Vec::new_in(a),
-                statics: Vec::new_in(a),
-                c_statics: Vec::new_in(a),
-                vtables: Vec::new_in(a),
-                vtable_data: Vec::new_in(a),
-                tls: Vec::new_in(a),
-                traps: Vec::new_in(a),
-                c_text: Vec::new_in(a),
+                funcs: Vec::new(),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             }
         };
 
@@ -13899,9 +13899,9 @@ use super::{
         let rows = [r_scalar, r_i128, r_unsupported];
 
         let mut slab = InMemoryLirSlab::with_rows_in(walk.len(), shared);
-        slab.insert(r_scalar, build_scalar_cold(shared), Vec::new_in(shared));
-        slab.insert(r_i128, build_i128_cold(shared), Vec::new_in(shared));
-        slab.insert(r_unsupported, build_unsupported(shared), Vec::new_in(shared));
+        slab.insert(r_scalar, build_scalar_cold(shared), Vec::new());
+        slab.insert(r_i128, build_i128_cold(shared), Vec::new());
+        slab.insert(r_unsupported, build_unsupported(shared), Vec::new());
 
         let mut opts = ExportLtoOpts::for_export(blaze_emit::Isa {
             arch: blaze_emit::Arch::Arm64,
@@ -14114,10 +14114,10 @@ use super::{
             fn lir_key(&self, row: usize, _machine: Machine) -> Option<[u8; 32]> {
                 self.lir_keys.borrow()[row]
             }
-            fn get(&self, key: [u8; 32], alloc: SharedAlloc<'static>) -> Option<Vec<u8, SharedAlloc<'static>>> {
+            fn get(&self, key: [u8; 32], alloc: SharedAlloc<'static>) -> Option<Vec<u8>> {
                 let map = self.store.borrow();
                 let bytes = map.get(&key)?;
-                let mut out = Vec::with_capacity_in(bytes.len(), alloc);
+                let mut out = Vec::with_capacity(bytes.len());
                 out.extend_from_slice(bytes);
                 Some(out)
             }

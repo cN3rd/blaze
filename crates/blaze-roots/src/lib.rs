@@ -51,14 +51,12 @@
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
-#![feature(allocator_ext)]
 extern crate alloc;
 
 mod glob;
 mod list;
 mod mounts;
 mod path;
-mod plant;
 mod roots;
 
 #[cfg(test)]
@@ -68,11 +66,11 @@ pub use glob::{Glob, GlobError};
 pub use list::{Checked, Entry, Full, Outside, ReadList, ReadListOpts, Refused, Seen};
 pub use mounts::{Mount, Mounts, MountsError, Unmounted};
 pub use path::{PathError, RelPath, normalize_into};
-pub use plant::RootsPlant;
-pub use roots::{Digest, MOST_ROOTS, NotSorted, Root, RootId, RootKind, Roots, RootsError, listing_digest};
+pub use roots::{
+    Digest, MOST_ROOTS, NotSorted, Root, RootId, RootKind, Roots, RootsError, listing_digest,
+};
 
-/// The caps of a read list and of a path (D165: a field each, the shipped values one constant,
-/// drawn down by the simulation).
+/// The caps of a read list and of a path.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Limits {
     /// The most entries one read list holds ([`Full`] past it).
@@ -86,5 +84,6 @@ pub struct Limits {
 impl Limits {
     /// What blaze ships: 65,536 entries (the wasm script host's `read-limit`, 2^16), 4 KiB a
     /// path (`PATH_MAX`), 16 MiB of path text.
-    pub const SHIPPED: Limits = Limits { most_entries: 1 << 16, most_path: 4096, most_text: 16 << 20 };
+    pub const SHIPPED: Limits =
+        Limits { most_entries: 1 << 16, most_path: 4096, most_text: 16 << 20 };
 }

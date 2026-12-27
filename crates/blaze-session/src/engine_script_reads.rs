@@ -584,12 +584,12 @@ pub(crate) fn keep_rows_with<'r>(
 ) {
     let alloc = *out.rows.allocator();
     let mut fresh_unique: std::collections::BTreeMap<(ReadKind, &'r str), ContentId, _> =
-        std::collections::BTreeMap::new_in(alloc);
+        std::collections::BTreeMap::new();
     for (kind, path, answer) in fresh_scripts {
         fresh_unique.entry((kind, path)).or_insert(answer);
     }
-    let mut seen: std::collections::BTreeSet<(ReadKind, &str), _> = std::collections::BTreeSet::new_in(alloc);
-    let mut seen_more: std::collections::BTreeSet<Name, _> = std::collections::BTreeSet::new_in(alloc);
+    let mut seen: std::collections::BTreeSet<(ReadKind, &str), _> = std::collections::BTreeSet::new();
+    let mut seen_more: std::collections::BTreeSet<Name, _> = std::collections::BTreeSet::new();
     for followed in followed.into_iter() {
         for leaf in followed.rows.iter() {
             let Some(kind) = ReadKind::of_leaf(leaf.kind) else { continue };
@@ -1258,7 +1258,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         Self {
             tree,
             root_abs: None,
-            status: std::collections::BTreeMap::new_in(frame),
+            status: std::collections::BTreeMap::new(),
             previous: Err(NoCoverage::NotRead),
             journal: None,
             counts: StatusCounts::NONE,

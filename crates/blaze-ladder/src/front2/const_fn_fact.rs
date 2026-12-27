@@ -149,7 +149,7 @@ fn member_fact<'n, S: NamesSource<'n>>(
 /// (blaze-consteval machine/late.rs). `made` holds the callees made in this evaluation: each
 /// is made at most once (rule 18), so a fact still missing after its record is made is named
 /// ([`ConstFail::FnFact`] with `made`), never made again. Any other fact is the refusal.
-pub(super) fn answer<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, made: &mut Vec<ItemKey, Alloc<'static>>, callee: ItemKey, fact: Fact) -> Result<(), ConstFail> {
+pub(super) fn answer<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, made: &mut Vec<ItemKey>, callee: ItemKey, fact: Fact) -> Result<(), ConstFail> {
     let want = match fact {
         Fact::Signature => super::heads::member_fn_want(r.names, &*r.keys, callee),
         Fact::TraitMembers => match r.keys.origin(callee) {
@@ -354,7 +354,7 @@ mod tests {
             names, keys: &mut keys, index: &index, store: &mut store, buckets: &mut buckets,
             order: BuildOrder::AsAsked, consts: None,
         };
-        let mut made = std::vec::Vec::new_in(a());
+        let mut made = std::vec::Vec::new();
         let failure = crate::must_err(super::answer(&mut records, &mut made, key, Fact::Signature), "unfiled signature");
         assert!(matches!(failure.infra_head_error(), Some(HeadError::Filed { .. })));
         crate::must_ok(store.ensure(names, &mut keys, Want::Fn(callee)), "callee head");

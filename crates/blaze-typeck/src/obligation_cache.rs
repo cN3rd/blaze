@@ -40,12 +40,12 @@ impl Yield for Spin {
 /// One try per operation. Contention is a miss, and the guard never crosses
 /// a world query (which could itself re-enter selection).
 struct Table<'a, K, V> {
-    slots: Vec<SpinMutex<Option<(K, V)>, Spin>, SharedAlloc<'a>>,
+    slots: Vec<SpinMutex<Option<(K, V)>, Spin>>,
 }
 
 impl<'a, K: Copy + Eq, V: Copy> Table<'a, K, V> {
     fn new_in(alloc: SharedAlloc<'a>) -> Self {
-        let mut slots = Vec::with_capacity_in(usize::from(SLOTS), alloc);
+        let mut slots = Vec::with_capacity(usize::from(SLOTS));
         for _ in 0..SLOTS {
             slots.push(SpinMutex::new(SpinMutexOpts {
                 name: "typeck obligations", value: None, yielder: Spin, rounds: 0,
@@ -403,7 +403,7 @@ pub(crate) struct LocalProof<'a> {
     list: crate::TyList,
     key: Key,
     state: State,
-    witness: alloc::boxed::Box<Witness, Alloc<'a>>,
+    witness: alloc::boxed::Box<Witness>,
 }
 
 pub(crate) struct Structural {

@@ -2,14 +2,14 @@
 //! all, from the design (one loud thing, three colour places, quiet code, the enclosing scope as
 //! context, the label hung from its span); none is regenerated from the renderer.
 
-use std::str::FromStr;
 use super::tests::{at, must_ok};
 use super::words::{Area, say_into};
 use super::{
-    Background, Buffer, Caps, Closing, Colour, Counts, Edit, Finding, Fixes, Input, LINK_FILE, Mark, Source, TINT_DARK,
+    Background, Caps, Closing, Colour, Counts, Edit, Finding, Fixes, Input, LINK_FILE, Mark, Source, TINT_DARK,
     TINT_LIGHT, TINT_UNKNOWN, background, closing_into, render_into, tint,
 };
 use crate::Severity;
+use std::string::String;
 
 // The escapes, each spelled out once: every one the renderer writes starts with a reset.
 const R: &str = "\x1b[0m";
@@ -52,8 +52,8 @@ fn draw_fixes(shown: &str, absolute: &str, text: &str, finding: Finding<'_>, cap
     let sources = [Source { shown, absolute, text: text.as_bytes(), first_line: 0 }];
     let findings = [finding];
     let input = Input { findings: &findings, sources: &sources, link: LINK_FILE, fixes, ids: &[] };
-    let mut out = Buffer::new(blaze_own::testing::heap().alloc());
-    must_ok(render_into(&mut out, &input, caps, blaze_own::testing::heap().alloc()), "valid finding ranges");
+    let mut out = String::new();
+    must_ok(render_into(&mut out, &input, caps), "valid finding ranges");
     out.as_str().to_string()
 }
 
@@ -68,8 +68,8 @@ fn finding<'a>(severity: Severity, rule: &'a str, message: &'a str, primary: Mar
 
 /// The owner's finding, worded by the table as the CLI words it.
 fn his(caps: Caps) -> String {
-    let mut headline = Buffer::new(blaze_own::testing::heap().alloc());
-    let mut label = Buffer::new(blaze_own::testing::heap().alloc());
+    let mut headline = String::new();
+    let mut label = String::new();
     let rule = must_ok(say_into(Area::Cli, 2, &["bstd"], &mut headline, &mut label), "rule 2 has words");
     let start = at(MANIFEST, "bstd", 0);
     let primary = Mark { start, end: start + 4, label: label.as_str() };
@@ -84,14 +84,13 @@ fn same(name: &str, got: &str, want: &str) {
 
 #[test]
 fn caller_owned_output_appends_the_same_frame() {
-    let alloc = blaze_own::testing::heap().alloc();
     let source = Source { shown: "Cargo.toml", absolute: "", text: MANIFEST.as_bytes(), first_line: 0 };
     let problem = finding(Severity::Error, "test", "missing", span(MANIFEST, "bstd", "here"));
     let input = Input { findings: &[problem], sources: &[source], link: LINK_FILE, fixes: Fixes::ByHand, ids: &[] };
     let expected = draw("Cargo.toml", "", MANIFEST, problem, ansi(80));
     {
         let mut out = std::string::String::from("before\n");
-        let result = super::render(&mut out, &input, ansi(80), alloc);
+        let result = super::render(&mut out, &input, ansi(80));
         let appended = out.as_str().strip_prefix("before\n") == Some(expected.as_str());
         drop(out);
         must_ok(result, "valid finding");
@@ -453,7 +452,7 @@ fn a_fix_names_a_command_only_where_one_applies_it() {
 
     let line = |fixes| {
         let counts = Counts { warnings: 1, files: 1, fixable: 1, ..Counts::default() };
-        let mut out = Buffer::new(blaze_own::testing::heap().alloc());
+        let mut out = String::new();
         closing_into(&mut out, &Closing { counts, checked: 1, nanos: 1_090_000, changed: None, fixes, coverage: None, fix_with: "" }, ansi(80));
         out.as_str().to_string()
     };

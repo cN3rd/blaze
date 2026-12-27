@@ -21,7 +21,6 @@ use blaze_own::Alloc;
 use blaze_own::Bump;
 use blaze_own::Erased;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use std::vec::Vec;
 use blaze_typeck::ItemKey;
 use foldhash::fast::FixedState;
@@ -170,9 +169,9 @@ pub(super) fn datum_to_export<'a>(
         shown: owned_str("datum alignment exceeds u32", heap.alloc()),
     })?;
     let word_count = view.words();
-    let mut words: Vec<DataWord, Bump<'a>> = Vec::with_capacity_in(word_count, bump);
-    let mut outside: Vec<(CodeSymbol, &'a str), Bump<'a>> = Vec::new_in(bump);
-    let mut named = std::collections::BTreeSet::new_in(bump);
+    let mut words: Vec<DataWord, Bump<'a>> = Vec::with_capacity(word_count);
+    let mut outside: Vec<(CodeSymbol, &'a str), Bump<'a>> = Vec::new();
+    let mut named = std::collections::BTreeSet::new();
     for w in 0..word_count {
         let word = view.word(w);
         let word_target = if word.target == OWN_DATUM {
@@ -331,7 +330,7 @@ pub(super) enum AssemblePayload<'a> {
     },
     LtoInline {
         record: &'a [u8],
-        vtable_data: &'a [(CodeSymbol, Vec<u8, SharedAlloc<'static>>)],
+        vtable_data: &'a [(CodeSymbol, Vec<u8>)],
     },
     UnbuiltStub {
         stub_bytes: &'a [u8],
@@ -398,7 +397,7 @@ pub(super) struct AssembleRowInput<'a> {
 /// in `SharedAlloc`.
 pub(super) enum AssembledRecord<'a> {
     Borrowed(RecordView<'a>),
-    Materialized(Vec<u8, SharedAlloc<'static>>),
+    Materialized(Vec<u8>),
 }
 
 /// Decoded datum produced by one `assemble` worker, borrowing payload bytes and outside names
@@ -407,8 +406,8 @@ pub(super) struct AssembledDatum<'a> {
     pub(super) target: Target,
     pub(super) bytes: &'a [u8],
     pub(super) align: u32,
-    pub(super) words: Vec<DataWord, SharedAlloc<'static>>,
-    pub(super) outside: Vec<(CodeSymbol, &'a str), SharedAlloc<'static>>,
+    pub(super) words: Vec<DataWord>,
+    pub(super) outside: Vec<(CodeSymbol, &'a str)>,
     pub(super) place: DataPlace,
 }
 
@@ -416,8 +415,8 @@ pub(super) struct AssembledDatum<'a> {
 /// order on the coordinator thread (Rule 25).
 pub(super) struct AssembledRow<'a> {
     pub(super) func: Option<(CodeSymbol, AssembledRecord<'a>, Tier)>,
-    pub(super) datums: Vec<AssembledDatum<'a>, SharedAlloc<'static>>,
-    pub(super) sym_name: Option<String<SharedAlloc<'static>>>,
+    pub(super) datums: Vec<AssembledDatum<'a>>,
+    pub(super) sym_name: Option<String>,
     /// `true` when a zero-copy `Borrowed` function record already decoded in the worker references
     /// any TLS target (fused into parallel assemble to eliminate a serial pre-pass; Rule 100).
     pub(super) touches_tls: bool,
@@ -428,9 +427,9 @@ pub(super) struct AssembledRow<'a> {
 pub(super) enum AssembleWorkerError {
     Frame,
     Runner(blaze_export::RunnerError),
-    Decode { symbol: [u8; 32], what: &'static str, shown: String<SharedAlloc<'static>> },
-    Position { symbol: [u8; 32], shown: String<SharedAlloc<'static>> },
-    Materialize { symbol: [u8; 32], shown: String<SharedAlloc<'static>> },
+    Decode { symbol: [u8; 32], what: &'static str, shown: String },
+    Position { symbol: [u8; 32], shown: String },
+    Materialize { symbol: [u8; 32], shown: String },
     Names { worker: usize, why: run_names::NamesInError },
     Row { row: usize, what: &'static str },
 }
@@ -484,9 +483,9 @@ pub(super) fn datum_to_export_shared<'a>(
         shown: export_err_string(format_args!("datum alignment exceeds u32"), shared),
     })?;
     let word_count = view.words();
-    let mut words: Vec<DataWord, SharedAlloc<'static>> = Vec::with_capacity_in(word_count, shared);
-    let mut outside: Vec<(CodeSymbol, &'a str), SharedAlloc<'static>> = Vec::new_in(shared);
-    let mut named = std::collections::BTreeSet::new_in(shared);
+    let mut words: Vec<DataWord> = Vec::with_capacity(word_count);
+    let mut outside: Vec<(CodeSymbol, &'a str)> = Vec::new();
+    let mut named = std::collections::BTreeSet::new();
     for w in 0..word_count {
         let word = view.word(w);
         let word_target = if word.target == OWN_DATUM {
@@ -561,8 +560,8 @@ pub(super) fn materialize_positionless_shared<'a, E: core::fmt::Display>(
     match out {
         MaterializedRecord::Borrowed(view) => Ok(AssembledRecord::Borrowed(view)),
         MaterializedRecord::Encoded => {
-            let mut encoded: Vec<u8, SharedAlloc<'static>> =
-                Vec::with_capacity_in(encoded_tmp.len(), shared);
+            let mut encoded: Vec<u8> =
+                Vec::with_capacity(encoded_tmp.len());
             encoded.extend_from_slice(encoded_tmp.as_slice());
             Ok(AssembledRecord::Materialized(encoded))
         }
@@ -578,21 +577,21 @@ pub(super) fn format_symbol_name_lib_shared<'n>(
     crate_names: &Map<[u8; 8], &str, FixedState, SharedAlloc<'static>>,
     lib_paths: &mut CapMap<
         ItemKey,
-        Option<String<SharedAlloc<'static>>>,
+        Option<String>,
         foldhash::fast::FixedState,
     >,
     shared: SharedAlloc<'static>,
-) -> String<SharedAlloc<'static>> {
+) -> String {
     let cached = {
         let _alloc = shared.local();
         lib_paths.entry(tabled).or_insert_with(|| {
             let lib = records.key_beginning(tabled.0.to_be_bytes())?;
             let item = blaze_ladder::front2::item_shown::ItemShown::of_lib(records, lib);
-            item.path().map(|p| String::from_str_in(p, shared))
+            item.path().map(|p| String::from(p))
         })
     };
     if let Some(path) = cached.as_ref() {
-        let mut s = String::with_capacity_in(path.len(), shared);
+        let mut s = String::with_capacity(path.len());
         s.push_str(path.as_str());
         return s;
     }
@@ -612,7 +611,7 @@ pub(super) fn format_symbol_name_lib_shared<'n>(
     let mut hex_buf = [0u8; 16];
     let hex =
         const_hex::encode_to_str(&short_bytes, &mut hex_buf).expect("exact hex output buffer");
-    let mut s = String::with_capacity_in(krate.len() + 21, shared);
+    let mut s = String::with_capacity(krate.len() + 21);
     s.push_str(krate);
     s.push_str("::fn_");
     s.push_str(hex);
@@ -632,7 +631,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
     crate_names: &Map<[u8; 8], &str, FixedState, SharedAlloc<'static>>,
     lib_paths: &mut CapMap<
         ItemKey,
-        Option<String<SharedAlloc<'static>>>,
+        Option<String>,
         foldhash::fast::FixedState,
     >,
     pos_cache: &mut CapMap<(ItemKey, u32), (u32, u32), foldhash::fast::FixedState>,
@@ -644,7 +643,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
         return Ok(AssembledRow {
             sym_name: None,
             func: None,
-            datums: Vec::new_in(shared),
+            datums: Vec::new(),
             touches_tls: false,
         });
     }
@@ -660,7 +659,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
     } else {
         None
     };
-    let mut datums: Vec<AssembledDatum<'a>, SharedAlloc<'static>> = Vec::new_in(shared);
+    let mut datums: Vec<AssembledDatum<'a>> = Vec::new();
     let mut resolve_pos =
         |item: ItemKey, site: u32| -> Result<(u32, u32), blaze_ladder::seam::PositionGap> {
             if let Some(&ans) = pos_cache.get(&(item, site)) {
@@ -674,7 +673,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
         };
     let decode_datum = |target: Target,
                         datum_bytes: &'a [u8],
-                        datums: &mut Vec<AssembledDatum<'a>, SharedAlloc<'static>>|
+                        datums: &mut Vec<AssembledDatum<'a>>|
      -> Result<(), AssembleWorkerError> {
         let view = DatumView::read(datum_bytes).map_err(|why| AssembleWorkerError::Decode {
             symbol: target.symbol.0,
@@ -990,10 +989,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                         alloc,
                     )
                 };
-                let mut local: Vec<
-                    (usize, Result<AssembledRow<'p>, AssembleWorkerError>),
-                    SharedAlloc<'static>,
-                > = Vec::with_capacity_in(est_per_worker, shared);
+                let mut local: Vec<(usize, Result<AssembledRow<'p>, AssembleWorkerError>)> = Vec::with_capacity(est_per_worker);
 
                 while let Some((start, end)) =
                     steal_next_batch(next_ref, ASSEMBLE_CHUNK_SIZE, row_count)
@@ -1066,7 +1062,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
         // the coordinator thread CONCURRENTLY while the parallel workers decode/materialize records
         // and datums, preserving 100% bit-identical symbol names for trait/impl members and locals.
         if let Some(ref mut sym_frame) = sym_frame {
-            let mut sym_name_buf = String::new_in(heap.alloc());
+            let mut sym_name_buf = String::new();
             let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState, Alloc<'_>> =
                 Map::with_capacity_and_hasher_in(
                     row_count / 4,
@@ -1114,10 +1110,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
         }
 
         // Join all workers with panic isolation (Rule 20) and scatter results into exact `0..N` order.
-        let mut assembled_slots: Vec<
-            Option<Result<AssembledRow<'p>, AssembleWorkerError>>,
-            SharedAlloc<'static>,
-        > = Vec::with_capacity_in(row_count, shared);
+        let mut assembled_slots: Vec<Option<Result<AssembledRow<'p>, AssembleWorkerError>>> = Vec::with_capacity(row_count);
         for _ in 0..row_count {
             assembled_slots.push(None);
         }
@@ -1271,7 +1264,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
     frame: &Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<(), CliError> {
-    let mut sym_name_buf = String::new_in(heap.alloc());
+    let mut sym_name_buf = String::new();
     let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState, Alloc<'_>> =
         Map::with_capacity_and_hasher_in(
             assemble_inputs.len() / 4,

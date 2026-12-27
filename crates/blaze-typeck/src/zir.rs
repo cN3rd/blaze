@@ -192,7 +192,7 @@ fn typeck_item<'a>(
 
 fn record_param_callables(
     signature: &ZirBodyView<'_>,
-    out: &mut alloc::vec::Vec<(usize, tc::effect_row::Callable), Alloc<'_>>,
+    out: &mut alloc::vec::Vec<(usize, tc::effect_row::Callable)>,
 ) -> Result<(), Refused> {
     let rows = signature.fn_param_rows().ok_or(BadRow { column: "function parameters", tag: u16::MAX })?;
     for (slot, &row) in signature.rows(rows)?.iter().enumerate() {
@@ -684,7 +684,7 @@ pub enum PathNs {
 pub struct Guarded<'a, T> {
     inner: (T, Alloc<'a>),
     // Cache replay can reconstruct syntax without borrowing the original type table.
-    pub(crate) projected: Option<alloc::boxed::Box<BodyMetadata<'a>, Alloc<'a>>>,
+    pub(crate) projected: Option<alloc::boxed::Box<BodyMetadata<'a>>>,
 }
 
 impl<'a, T> Guarded<'a, T> {
@@ -851,7 +851,7 @@ impl Guarded<'_, TypeckBody> {
 
     /// Preserve a projection's occurrence IDs when changing arenas.
     pub fn copy_in<'a>(&self, alloc: Alloc<'a>) -> Guarded<'a, TypeckBody> {
-        self.clone_in(alloc)
+        self.clone()
     }
 
     fn retain_occurrences(&mut self, rows: &BodyMetadata<'_>) -> Result<(), CheckError> {
@@ -949,7 +949,7 @@ impl TypeckBody {
     /// Keep the converted columns after releasing the conversion arena.
     /// Type indices still refer to the caller's portable type table.
     pub fn copy_in<'a>(&self, alloc: Alloc<'a>) -> Guarded<'a, TypeckBody> {
-        self.clone_in(alloc)
+        self.clone()
     }
 }
 

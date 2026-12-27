@@ -104,7 +104,7 @@ fn live_world_borrows_function_phases_by_item_ordinal() {
 
 #[test]
 fn interleaved_phase_completion_preserves_wire_bytes_and_borrows() {
-    let mut data = Vec::new_in(Global);
+    let mut data = Vec::new();
     for i in 0..258u32 {
         data.push([
             i.to_le_bytes(),

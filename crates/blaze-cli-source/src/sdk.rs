@@ -921,7 +921,7 @@ fn xcrun_process<'f>(env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, Xc
     let failed = |words: core::fmt::Arguments<'_>| XcrunFailed::Failed { why: held(frame, words) };
     // Its whole environment, nothing else of this process's: the variables xcrun reads, the
     // list the record's key digests ([`XcrunEnv::vars`]).
-    let mut vars = std::vec::Vec::new_in(std::alloc::Global);
+    let mut vars = std::vec::Vec::new();
     for (name, value) in env.vars() {
         if let Some(value) = value {
             vars.push((std::ffi::OsString::from(name), std::ffi::OsString::from(value)));
@@ -932,7 +932,7 @@ fn xcrun_process<'f>(env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, Xc
         args: XCRUN_ARGS.iter().map(std::ffi::OsString::from).collect(),
         env: vars,
         dir: std::path::PathBuf::from("/"),
-        stdin: std::vec::Vec::new_in(std::alloc::Global),
+        stdin: std::vec::Vec::new(),
         sandbox: blaze_core::Sandbox::Off,
         memory: None,
     };
@@ -940,7 +940,7 @@ fn xcrun_process<'f>(env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, Xc
         start_linked(&command, &Link { inherit: &[], own_group: true }).map_err(|error| failed(format_args!("{error}")))?;
     let ended = child.wait_until(Deadline::at(XCRUN_DEADLINE)).map_err(|error| failed(format_args!("{error}")))?;
     let read = |fd: std::os::fd::OwnedFd| {
-        let mut bytes = std::vec::Vec::new_in(std::alloc::Global);
+        let mut bytes = std::vec::Vec::new();
         std::fs::File::from(fd).read_to_end(&mut bytes).map(|_| bytes)
     };
     let exit = match ended {
@@ -1679,7 +1679,7 @@ fn realpath_on<'f, H: LinuxHostFs>(host: &H, raw: &str, frame: &'f Frame) -> Res
             continue;
         }
         resolved.push(seg);
-        let mut candidate = blaze_own::String::new_in(frame);
+        let mut candidate = String::new_in(frame);
         for part in resolved.iter() {
             candidate.push('/');
             candidate.push_str(part);
@@ -1703,7 +1703,7 @@ fn realpath_on<'f, H: LinuxHostFs>(host: &H, raw: &str, frame: &'f Frame) -> Res
     if resolved.is_empty() {
         return Ok("/");
     }
-    let mut out = blaze_own::String::new_in(frame);
+    let mut out = String::new_in(frame);
     for part in resolved.iter() {
         out.push('/');
         out.push_str(part);
@@ -1723,8 +1723,8 @@ const ASYNC_SDK_WAIT_BUDGET: core::time::Duration = core::time::Duration::from_s
 
 /// Concrete heap-allocated string/byte buffers in `SharedAlloc<'static>` (no new `<A: Allocator>`
 /// stored-allocator ADTs).
-type SharedString = blaze_own::String<blaze_own::SharedAlloc<'static>>;
-type SharedBytes = std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>;
+type SharedString = String<blaze_own::SharedAlloc<'static>>;
+type SharedBytes = std::vec::Vec<u8>;
 
 /// Background-thread machine seam (no `&Cx`, `Send + 'static` so the worker thread can run
 /// overlapped with `locate`/`Units`/`Outlines`/`fetch` and tests can inject deterministic fakes).
@@ -1804,7 +1804,7 @@ struct OwnedXcrunEnv {
 
 impl OwnedXcrunEnv {
     fn from_env(env: XcrunEnv<'_>, shared: blaze_own::SharedAlloc<'static>) -> Self {
-        let copy = |v: Option<&str>| v.map(|s| blaze_own::String::from_str_in(s, shared));
+        let copy = |v: Option<&str>| v.map(|s| String::from_str_in(s, shared));
         Self {
             path: copy(env.path),
             developer_dir: copy(env.developer_dir),
@@ -1837,9 +1837,9 @@ enum OwnedXcrunFailed {
 impl OwnedXcrunFailed {
     fn from_borrowed(failed: XcrunFailed<'_>, shared: blaze_own::SharedAlloc<'static>) -> Self {
         match failed {
-            XcrunFailed::Failed { why } => Self::Failed(blaze_own::String::from_str_in(why, shared)),
+            XcrunFailed::Failed { why } => Self::Failed(String::from_str_in(why, shared)),
             XcrunFailed::Exited { status, said } => {
-                Self::Exited { status, said: blaze_own::String::from_str_in(said, shared) }
+                Self::Exited { status, said: String::from_str_in(said, shared) }
             }
             XcrunFailed::Signaled { signal } => Self::Signaled { signal },
             XcrunFailed::Expired { after } => Self::Expired { after },
@@ -1891,7 +1891,7 @@ enum AsyncSdkInner {
     Inline,
     /// Background thread spawned on cold miss, overlapped with `locate`/`Units`/`Outlines`/`fetch`.
     Background {
-        shared: std::sync::Arc<AsyncSdkShared, blaze_own::SharedAlloc<'static>>,
+        shared: std::sync::Arc<AsyncSdkShared>,
         wait_budget: core::time::Duration,
     },
 }
@@ -1977,7 +1977,7 @@ fn run_background_probe<M: BgMachine>(
     let bg_frame = match Frame::with_reserve(256 * 1024, blaze_mem::Tag::Other) {
         Ok(frame) => frame,
         Err(err) => {
-            let mut msg = blaze_own::String::new_in(shared);
+            let mut msg = String::new_in(shared);
             let _ = core::fmt::Write::write_fmt(&mut msg, format_args!("background sdk frame: {err}"));
             return AsyncSdkDone {
                 xcrun: Err(OwnedXcrunFailed::Failed(msg)),
@@ -2020,13 +2020,13 @@ fn run_background_probe<M: BgMachine>(
     };
     let (settings, system_version) = if trimmed.starts_with('/') {
         let s = match machine.settings(trimmed, &bg_frame) {
-            Ok(text) => Ok(blaze_own::String::from_str_in(text, shared)),
-            Err(Unread { why }) => Err(blaze_own::String::from_str_in(why, shared)),
+            Ok(text) => Ok(String::from_str_in(text, shared)),
+            Err(Unread { why }) => Err(String::from_str_in(why, shared)),
         };
         let b = if s.is_ok() {
             Some(match machine.system_version(trimmed, &bg_frame) {
-                Ok(text) => Ok(blaze_own::String::from_str_in(text, shared)),
-                Err(Unread { why }) => Err(blaze_own::String::from_str_in(why, shared)),
+                Ok(text) => Ok(String::from_str_in(text, shared)),
+                Err(Unread { why }) => Err(String::from_str_in(why, shared)),
             })
         } else {
             None
@@ -2036,7 +2036,7 @@ fn run_background_probe<M: BgMachine>(
         (None, None)
     };
     AsyncSdkDone {
-        xcrun: Ok(blaze_own::String::from_str_in(printed, shared)),
+        xcrun: Ok(String::from_str_in(printed, shared)),
         settings,
         system_version,
         why,
@@ -2088,7 +2088,7 @@ impl AsyncSdk {
         let (why, record_key) = match probe_warm_recorded(blaze_home, &BgAsMachine(&machine), &env, frame) {
             WarmProbe::Hit(folder) => {
                 return AsyncSdk {
-                    inner: AsyncSdkInner::WarmRecorded { folder: blaze_own::String::from_str_in(folder, shared_alloc) },
+                    inner: AsyncSdkInner::WarmRecorded { folder: String::from_str_in(folder, shared_alloc) },
                 };
             }
             WarmProbe::DeferToInline => return AsyncSdk { inner: AsyncSdkInner::Inline },
@@ -2121,7 +2121,7 @@ impl AsyncSdk {
                         } else {
                             "background xcrun thread panicked"
                         };
-                        let mut msg = blaze_own::String::new_in(shared_alloc);
+                        let mut msg = String::new_in(shared_alloc);
                         let _ = core::fmt::Write::write_fmt(
                             &mut msg,
                             format_args!("background xcrun worker panicked: {panic_text}"),
@@ -2143,7 +2143,7 @@ impl AsyncSdk {
                 worker_shared.parker.unpark();
             });
         if let Err(err) = spawned {
-            let mut msg = blaze_own::String::new_in(shared_alloc);
+            let mut msg = String::new_in(shared_alloc);
             let _ = core::fmt::Write::write_fmt(
                 &mut msg,
                 format_args!("failed to spawn background xcrun thread: {err}"),

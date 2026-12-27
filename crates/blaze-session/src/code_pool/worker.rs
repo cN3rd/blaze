@@ -60,7 +60,6 @@ use blaze_own::Alloc;
 use blaze_own::CachePadded;
 use blaze_own::Heap;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use std::vec::Vec;
 use blaze_run::jit_sched::TierUpWorkerId;
 use blaze_typeck::ItemKey;
@@ -188,7 +187,7 @@ where
     }
 
     #[inline]
-    pub(crate) fn take_captured_lir(&mut self) -> Option<Vec<u8, SharedAlloc<'static>>> {
+    pub(crate) fn take_captured_lir(&mut self) -> Option<Vec<u8>> {
         self.inner.take_captured_lir()
     }
 
@@ -364,8 +363,8 @@ where
 pub(in crate::code_pool) fn shared_fmt(
     args: fmt::Arguments<'_>,
     alloc: SharedAlloc<'static>,
-) -> String<SharedAlloc<'static>> {
-    let mut s = String::new_in(alloc);
+) -> String {
+    let mut s = String::new();
     if write!(s, "{args}").is_err() {
         s.push_str(" [code_pool diagnostic formatting failed]");
     }
@@ -373,7 +372,7 @@ pub(in crate::code_pool) fn shared_fmt(
 }
 
 struct CappedWords {
-    into: String<SharedAlloc<'static>>,
+    into: String,
 }
 
 impl fmt::Write for CappedWords {
@@ -393,8 +392,8 @@ fn capped_words(
     shown: &dyn fmt::Display,
     alloc: SharedAlloc<'static>,
     whole: &mut bool,
-) -> String<SharedAlloc<'static>> {
-    let mut words = CappedWords { into: String::new_in(alloc) };
+) -> String {
+    let mut words = CappedWords { into: String::new() };
     if write!(words, "{shown}").is_err() {
         *whole = false;
     }
@@ -516,12 +515,12 @@ fn enrich_refusal_from_maker<'n, G, T>(
 /// (Rule 19).
 #[derive(Debug)]
 pub(crate) struct WorkerInitError {
-    pub(crate) message: String<SharedAlloc<'static>>,
+    pub(crate) message: String,
 }
 
 impl WorkerInitError {
     #[inline]
-    pub(crate) fn of(message: String<SharedAlloc<'static>>) -> Self {
+    pub(crate) fn of(message: String) -> Self {
         Self { message }
     }
 }
@@ -616,7 +615,7 @@ pub(crate) struct LirKeySpec {
     pub(crate) machine: ExportLtoMachine,
     pub(crate) symbol: [u8; 32],
     pub(crate) body_key: [u8; 32],
-    pub(crate) reads: Vec<blaze_ladder::body_ids::Read, SharedAlloc<'static>>,
+    pub(crate) reads: Vec<blaze_ladder::body_ids::Read>,
 }
 
 impl LirKeySpec {
@@ -636,7 +635,7 @@ impl LirKeySpec {
 pub(crate) struct VerifyCandidate {
     pub(crate) key: CodeKey,
     pub(crate) under: CodeKey,
-    pub(crate) entry_bytes: Vec<u8, SharedAlloc<'static>>,
+    pub(crate) entry_bytes: Vec<u8>,
 }
 
 /// Explicit worker-side verification directive for [`CompileRequest`].
@@ -658,7 +657,7 @@ pub(crate) struct CompileRequest<G> {
     pub(crate) symbol: [u8; 32],
     pub(crate) order: Order,
     pub(crate) proof: G,
-    pub(crate) name: Vec<u8, SharedAlloc<'static>>,
+    pub(crate) name: Vec<u8>,
     pub(crate) enclosers: LocalEnclosers,
     pub(crate) lir_key_spec: Option<LirKeySpec>,
     pub(crate) verify: WorkerVerify,
@@ -670,7 +669,7 @@ pub(crate) enum CompileSuccess {
     /// Deferred `Maker::verify` returned `Verdict::Holds`: coordinator records `(key, under)`.
     VerifiedHit { key: CodeKey, under: CodeKey },
     /// Row was lowered and compiled (store miss or stale after deferred verify).
-    Made(Vec<u8, SharedAlloc<'static>>),
+    Made(Vec<u8>),
 }
 
 /// Typed failure of one [`CompileRequest`] (Rule 20).
@@ -678,9 +677,9 @@ pub(crate) enum CompileError {
     /// Item-scoped refusal (`Scope::One`), crossed safely with optional formatted instance/site.
     Refused(CodeRefusal),
     /// Per-item worker panic caught via `catch_unwind`, carrying the exact panic signature.
-    Panicked(String<SharedAlloc<'static>>),
+    Panicked(String),
     /// Fatal / suite-scoped failure (`Scope::Suite`), naming what and where.
-    Fatal(String<SharedAlloc<'static>>),
+    Fatal(String),
 }
 
 /// Completed Tier-0 work item returned from a `code_pool` worker to its coordinator.
@@ -690,9 +689,9 @@ pub(crate) struct CompileOutcome<B = ()> {
     pub(crate) result: Result<CompileSuccess, CompileError>,
     pub(crate) adopted_handoff: bool,
     pub(crate) pending: Option<B>,
-    pub(crate) lir_bytes: Option<Vec<u8, SharedAlloc<'static>>>,
+    pub(crate) lir_bytes: Option<Vec<u8>>,
     /// Sorted normal-block direct callees from this Tier-0 make, when available.
-    pub(crate) wave_calls: Option<Vec<[u8; 32], SharedAlloc<'static>>>,
+    pub(crate) wave_calls: Option<Vec<[u8; 32]>>,
     /// Publish only after the coordinator accepts this result with `Walk::finish`.
     pub(crate) poly_artifact: Option<blaze_ladder::code_records::PolyCanonicalArtifact>,
     pub(crate) content_key: Option<CodeKey>,
@@ -727,7 +726,7 @@ pub(crate) enum TierUpWork<'t, G> {
         symbol: [u8; 32],
         base_key: [u8; 32],
         tabled: ItemKey,
-        name: Vec<u8, SharedAlloc<'static>>,
+        name: Vec<u8>,
         proof: G,
         enclosers: LocalEnclosers,
         lir_cas_key: Option<[u8; 32]>,
@@ -768,7 +767,7 @@ const HIT_AIR_CHUNKS: usize = 14;
 struct HitProgramAirLane {
     written: CachePadded<AtomicUsize>,
     drained: CachePadded<AtomicUsize>,
-    chunks: [PublishOnce<Vec<PublishOnce<blaze_cas::Key>, SharedAlloc<'static>>>; HIT_AIR_CHUNKS],
+    chunks: [PublishOnce<Vec<PublishOnce<blaze_cas::Key>>>; HIT_AIR_CHUNKS],
 }
 
 impl HitProgramAirLane {
@@ -800,7 +799,7 @@ impl HitProgramAirLane {
                 Some(slots) => slots,
                 None => {
                     let cap = (1usize << HIT_AIR_CHUNK_SHIFT) << chunk_idx;
-                    let mut chunk = Vec::with_capacity_in(cap, alloc);
+                    let mut chunk = Vec::with_capacity(cap);
                     for _ in 0..cap {
                         chunk.push(PublishOnce::new());
                     }
@@ -860,14 +859,14 @@ impl HitProgramAirLane {
 }
 
 struct HitProgramAirLog {
-    lanes: Vec<HitProgramAirLane, SharedAlloc<'static>>,
+    lanes: Vec<HitProgramAirLane>,
     count: CachePadded<AtomicUsize>,
     alloc: SharedAlloc<'static>,
 }
 
 impl HitProgramAirLog {
     fn new_in(alloc: SharedAlloc<'static>) -> Self {
-        let mut lanes = Vec::with_capacity_in(HIT_AIR_LANES, alloc);
+        let mut lanes = Vec::with_capacity(HIT_AIR_LANES);
         for _ in 0..HIT_AIR_LANES {
             lanes.push(HitProgramAirLane::new());
         }
@@ -1231,7 +1230,7 @@ fn failed_walk<B>(
     worker: usize,
     row: usize,
     symbol: [u8; 32],
-    message: String<SharedAlloc<'static>>,
+    message: String,
 ) -> WorkerDone<B> {
     WorkerDone {
         worker,
@@ -1429,7 +1428,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
         let mut make_ns = 0;
         let hits_before = maker.poly_stats().quotient_hits;
         let mut adopted_handoff = false;
-        let mut lir_bytes: Option<Vec<u8, SharedAlloc<'static>>> = None;
+        let mut lir_bytes: Option<Vec<u8>> = None;
         let made = {
             jobs.prefetch_next(maker.world_bridge(), shared_front);
             crate::work::unwinding_msg(|| -> Result<ExecOk, WalkError<RunError>> {
@@ -1518,7 +1517,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
                             scratch.extend_from_slice(&handoff.entry);
                         }
                         lir_bytes = handoff.lir.map(|lir| {
-                            let mut bytes = Vec::with_capacity_in(lir.len(), shared);
+                            let mut bytes = Vec::with_capacity(lir.len());
                             bytes.extend_from_slice(&lir);
                             bytes
                         });
@@ -1578,7 +1577,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
                         }
                     }
                 }
-                let mut out = Vec::with_capacity_in(scratch.len(), shared);
+                let mut out = Vec::with_capacity(scratch.len());
                 out.extend_from_slice(scratch.as_slice());
                 Ok(CompileSuccess::Made(out))
             }
@@ -1796,7 +1795,7 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
     // the 58× per-job `Maker` rebuild regression in `own_process.rs`).
     let mut maker_opt: Option<Maker<'w, PoolGrant<S::Grant>, S::Typing<'w>>> = None;
     let mut lowers = 0usize;
-    let mut encoded_buf = Vec::new_in(tables);
+    let mut encoded_buf = Vec::new();
 
     loop {
         if is_stopped() {
@@ -2189,7 +2188,7 @@ pub(crate) struct SuiteSource<'s> {
 pub(crate) struct SuiteRequest {
     pub(crate) suite: SuiteId,
     pub(crate) order: Order,
-    pub(crate) name: Vec<u8, SharedAlloc<'static>>,
+    pub(crate) name: Vec<u8>,
     pub(crate) proof: Runnable,
     pub(crate) entry: Option<ItemKey>,
     pub(crate) start: MakerStart,
@@ -2201,7 +2200,7 @@ pub(in crate::code_pool) type SuiteDone =
     (Worker, Result<SuiteMade, CodeRefusal>);
 
 pub(crate) struct SuiteMade {
-    pub(crate) entry: Vec<u8, SharedAlloc<'static>>,
+    pub(crate) entry: Vec<u8>,
     pub(crate) poly_artifact: Option<PolyCanonicalArtifact>,
 }
 
@@ -2473,7 +2472,7 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
         let reply = match outcome {
             Ok(Ok(poly_artifact)) => {
                 makes = makes.saturating_add(1);
-                let mut entry = Vec::with_capacity_in(scratch.len(), shared);
+                let mut entry = Vec::with_capacity(scratch.len());
                 entry.extend_from_slice(scratch.as_slice());
                 Ok(SuiteMade { entry, poly_artifact })
             }
@@ -2622,7 +2621,7 @@ mod tests {
                 }
                 let result = crate::work::unwinding(|| {
                     let reject = |row, why: &str| {
-                        let mut message = String::new_in(shared);
+                        let mut message = String::new();
                         message.try_push_str(why).expect("worker diagnostic");
                         failed_walk::<()>(3, row, [7; 32], message)
                     };
@@ -2852,7 +2851,7 @@ mod tests {
             // Single-job allocation >20 MiB (and > SCRATCH_TRIM_ABOVE = 32 MiB) of u32s.
             let count = (40 << 20) / core::mem::size_of::<u32>();
             { let alloc = erased.handle();
-                let mut words = Vec::with_capacity_in(count, alloc);
+                let mut words = Vec::with_capacity(count);
                 words.resize(count, 0xA5A5_5A5A_u32);
                 assert_eq!(words[count - 1], 0xA5A5_5A5A);
             }

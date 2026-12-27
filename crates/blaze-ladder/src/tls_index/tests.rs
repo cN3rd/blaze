@@ -27,8 +27,8 @@ fn word(bytes: &[u8], at: usize) -> u64 {
 }
 
 fn record(bytes: &[u8], align: u8, relocs: &[DataReloc]) -> DataRecord<Global> {
-    let mut allocs = Vec::new_in(Global);
-    allocs.push(DataAlloc { bytes: bytes.to_vec_in(Global), align, mutable: true, relocs: relocs.to_vec_in(Global) });
+    let mut allocs = Vec::new();
+    allocs.push(DataAlloc { bytes: bytes.to_vec(), align, mutable: true, relocs: relocs.to_vec() });
     DataRecord { allocs }
 }
 

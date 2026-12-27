@@ -18,11 +18,9 @@
 //! Every table is bounded (rule 18): past [`MAX_WHY_ROWS`] rows nothing more is kept and a walk
 //! that needs a row not kept ends at [`Leaf::NotKept`], named, never a guess.
 
-use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 
@@ -184,8 +182,8 @@ pub struct WhyStep {
 
 /// The chain from the goal asked (`steps[0]`, reached [`Reached::Root`]) to the leaf (the last
 /// step), and why the leaf has no solution.
-pub struct WhyNo<'a> {
-    pub steps: Vec<WhyStep, Alloc<'a>>,
+pub struct WhyNo {
+    pub steps: Vec<WhyStep>,
     pub leaf: Leaf,
 }
 
@@ -207,16 +205,16 @@ pub(crate) struct Row {
 }
 
 /// The rows of one `why_no` evaluation.
-pub(crate) struct NoLog<'a> {
+pub(crate) struct NoLog {
     rows: CapVec<Row>,
-    index: Map<u32, u32, FixedState, Alloc<'a>>,
+    index: Map<u32, u32, FixedState>,
 }
 
-impl<'a> NoLog<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> NoLog<'a> {
+impl NoLog {
+    pub(crate) fn new() -> NoLog {
         NoLog {
             rows: CapVec::new(),
-            index: Map::with_hasher_in(FixedState::default(), alloc),
+            index: Map::with_hasher(FixedState::default()),
         }
     }
 
@@ -296,8 +294,8 @@ impl<'a> NoLog<'a> {
     }
 
     /// The chain from `root` (see the module doc). `holds`: the root's answer was not No.
-    pub(crate) fn walk(&self, root: u32, holds: bool, alloc: Alloc<'a>) -> WhyNo<'a> {
-        let mut steps: Vec<WhyStep, Alloc<'a>> = Vec::new_in(alloc);
+    pub(crate) fn walk(&self, root: u32, holds: bool, ) -> WhyNo {
+        let mut steps: Vec<WhyStep> = Vec::new();
         steps.push(WhyStep { input: root, reached: Reached::Root });
         if holds {
             return WhyNo { steps, leaf: Leaf::NotNo };
@@ -368,9 +366,9 @@ pub(crate) fn fold_tuples(steps: &mut [WhyStep]) -> usize {
 #[test]
 fn diagnostic_walk_keeps_only_the_first_visit_and_folds_adjacent_pairs() {
     use crate::why_maybe::{Cause, MaybeLog, Verdict};
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut no = NoLog::new_in(alloc);
-    let mut maybe = MaybeLog::new_in(alloc);
+
+    let mut no = NoLog::new();
+    let mut maybe = MaybeLog::new();
     let cand = Choice {
         source: Source::Builtin(BuiltinSource::Misc),
         rule: crate::assembly::Rule::Structural(crate::structural::Rule::Auto),
@@ -392,8 +390,8 @@ fn diagnostic_walk_keeps_only_the_first_visit_and_folds_adjacent_pairs() {
         WhyStep { input: 92, reached: Reached::Capture { closure: Def(2), capture: 3 } },
         WhyStep { input: 94, reached: Reached::CoroutineSlot { coroutine: Def(4), slot: 5 } },
     ];
-    let failed = no.walk(90, false, alloc);
-    let ambiguous = maybe.walk(90, true, alloc);
+    let failed = no.walk(90, false);
+    let ambiguous = maybe.walk(90, true);
     assert_eq!(failed.leaf, Leaf::Cycle);
     assert_eq!(ambiguous.leaf, crate::why_maybe::Leaf::Cycle);
     assert_eq!(&failed.steps[..], &expected);

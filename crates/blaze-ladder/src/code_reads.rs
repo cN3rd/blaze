@@ -2444,11 +2444,11 @@ mod tests {
         by_kind.push((ReadKind::Adt, adt));
 
         let record = |allocs: &[(&[u8], u8)]| {
-            let mut all = Vec::new_in(Global);
+            let mut all = Vec::new();
             for &(bytes, align) in allocs {
-                let mut b = Vec::new_in(Global);
+                let mut b = Vec::new();
                 b.extend_from_slice(bytes);
-                all.push(blaze_build::data::DataAlloc { bytes: b, align, mutable: false, relocs: Vec::new_in(Global) });
+                all.push(blaze_build::data::DataAlloc { bytes: b, align, mutable: false, relocs: Vec::new() });
             }
             DataRecord { allocs: all }
         };

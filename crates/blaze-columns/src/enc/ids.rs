@@ -12,48 +12,39 @@
 //! one `Linear` block each with a width of 0: 24 bytes a 1,024 rows, so a dictionary never
 //! loses more than 0.1% to plain rows of 32 bytes and the chooser has nothing to choose.
 
-use blaze_own::cap::VecCompat;
-use blaze_int::Int;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use super::ints::{IntPolicy, IntView, encode_ints};
-use super::plant::{self, Plant};
 use super::{EncError, len32, read8, read32};
 
 const KIND_IDS: u8 = 3;
 
 /// Appends `rows` as a column of ids and returns the bytes written.
-/// Supply the allocator of `out` for both growth and scratch.
-pub fn encode_ids<const W: usize>(rows: &[[u8; W]],  out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<usize, EncError> {
+pub fn encode_ids<const W: usize>(rows: &[[u8; W]], out: &mut Vec<u8>) -> Result<usize, EncError> {
     let start = out.len();
     let Ok(width) = u8::try_from(W) else {
         return Err(EncError::TooLong { what: "an id's width", len: W });
     };
     let _ = len32(rows.len(), "an id column")?;
-    let (distinct, mut codes) = super::dictionary(rows, alloc)?;
-    out.try_extend_from_slice(&[KIND_IDS, width])?;
-    out.try_extend_from_slice(&len32(distinct.len(), "an id column's table")?.to_le_bytes())?;
+    let (distinct, codes) = super::dictionary(rows)?;
+    out.extend_from_slice(&[KIND_IDS, width]);
+    out.extend_from_slice(&len32(distinct.len(), "an id column's table")?.to_le_bytes());
     let bytes = W.checked_mul(distinct.len()).ok_or(EncError::TooLong {
         what: "an id column's table bytes", len: usize::MAX,
     })?;
-    out.try_reserve(bytes).map_err(blaze_own::AllocFailure::from)?;
+    out.reserve(bytes);
     for id in &distinct {
-        out.try_extend_from_slice(id)?;
+        out.extend_from_slice(id);
     }
-    for (row, code) in codes.iter_mut().enumerate() {
-        if plant::on(Plant::DictCodePlusOne) && row > 0 {
-            *code += 1;
-        }
-    }
-    let _ = encode_ints(&codes, IntPolicy::CONSTANT, out, alloc)?;
+    let _ = encode_ints(&codes, IntPolicy::CONSTANT, out)?;
     Ok(out.len() - start)
 }
 
 /// A column of ids, checked once by [`IdView::open`]: reads through it check nothing again.
 #[derive(Clone, Copy, Debug)]
 pub struct IdView<'a, const W: usize> {
-    table: &'a [[u8; W]],
+    table: &'a [u8],
+    distinct: usize,
     codes: IntView<'a>,
 }
 
@@ -74,35 +65,25 @@ impl<'a, const W: usize> IdView<'a, W> {
         };
         // Zero-width ids have one possible value and no payload. The byte
         // length alone cannot distinguish one such id from an empty table.
-        let table: &'a [[u8; W]] = if W != 0 {
-            blaze_own::pod::cast_slice::<u8, [u8; W]>(table)
-                .map_err(|cause| EncError::Table { what: "id table", at: 6, cause })?
-        } else if distinct == 0 {
-            &[]
-        } else if distinct == 1 {
-            core::slice::from_ref(super::array_at::<W>(table, 0).ok_or(EncError::Corrupt {
-                what: "a missing zero-width id", at: 6,
-            })?)
-        } else {
+        if W == 0 && distinct > 1 {
             return Err(EncError::Corrupt { what: "multiple distinct zero-width ids", at: 2 });
-        };
+        }
         let encoded = bytes.get(table_end..).ok_or(EncError::Corrupt {
             what: "missing id codes", at: table_end,
         })?;
         let codes = IntView::open(encoded).map_err(|e| match e {
             EncError::Corrupt { what, at } => EncError::Corrupt { what, at: at.saturating_add(table_end) },
-            EncError::Table { what, at, cause } => EncError::Table { what, at: at.saturating_add(table_end), cause },
-            other @ (EncError::Alloc(_) | EncError::TooLong { .. } | EncError::AddressSpace { .. } | EncError::Buffer { .. }) => other,
+            other @ (EncError::TooLong { .. } | EncError::AddressSpace { .. } | EncError::Buffer { .. }) => other,
         })?;
         // Verify once: no code past the table, so `get` indexes without a check that can fail.
         let mut block = [0u64; super::bits::BLOCK];
         for b in 0..codes.blocks() {
             let n = codes.decode_block(b, &mut block);
-            if block.iter().take(n).any(|&code| code >= distinct.widen_to::<u64>()) {
+            if block.iter().take(n).any(|&code| code >= (distinct as u64)) {
                 return Err(EncError::Corrupt { what: "a code past the id table", at: table_end });
             }
         }
-        Ok(IdView { table, codes })
+        Ok(IdView { table, distinct, codes })
     }
 
     pub fn len(&self) -> usize {
@@ -113,9 +94,9 @@ impl<'a, const W: usize> IdView<'a, W> {
         self.codes.is_empty()
     }
 
-    /// The distinct ids, in order of first use.
-    pub fn table(&self) -> &'a [[u8; W]] {
-        self.table
+    /// The distinct ids, in order of first use, borrowed from the encoded bytes.
+    pub fn table(&self) -> impl ExactSizeIterator<Item = &'a [u8; W]> {
+        (0..self.distinct).map(|i| self.id(i))
     }
 
     /// Row `i`'s id, or an all-zero id outside the column. Zero is also a
@@ -126,6 +107,13 @@ impl<'a, const W: usize> IdView<'a, W> {
             return &[0; W];
         }
         let code = usize::try_from(self.codes.get(i)).unwrap_or(usize::MAX);
-        self.table.get(code).unwrap_or(&[0; W])
+        if code >= self.distinct { return &[0; W] }
+        self.id(code)
+    }
+
+    fn id(&self, index: usize) -> &'a [u8; W] {
+        if W == 0 { return &[0; W] }
+        self.table.get(index * W..index * W + W)
+            .and_then(|bytes| bytes.try_into().ok()).unwrap_or(&[0; W])
     }
 }

@@ -371,7 +371,7 @@ pub trait Sink {
     fn truncate(&mut self, len: usize);
 }
 
-impl Sink for Vec<u8, Alloc<'_>> {
+impl Sink for Vec<u8> {
     fn len(&self) -> usize {
         Vec::len(self)
     }
@@ -501,7 +501,7 @@ enum Initial<'b> {
 
 /// A record being made: files added in the archive's order, their bytes written straight into
 /// the record, compressed in place as each file closes, then [`Builder::finish`].
-pub struct Builder<'a, S: Sink = Vec<u8, Alloc<'a>>> {
+pub struct Builder<'a, S: Sink = Vec<u8>> {
     limits: Limits,
     index: IndexBuffers<'a>,
     /// Total uncompressed bytes across all files added so far (enforced against `limits.most_bytes`).
@@ -523,7 +523,7 @@ impl<'a> Builder<'a> {
     /// Grow the record as bytes arrive. For Git only the first 20 source bytes
     /// identify the commit. The writer supplies the twelve zero padding bytes.
     pub fn new(kind: Kind, source: [u8; 32], limits: Limits, data: u64, alloc: Alloc<'a>) -> Result<Builder<'a>, PackRefused> {
-        Builder::with_sink(kind, source, limits, data, Vec::new_in(alloc), alloc)
+        Builder::with_sink(kind, source, limits, data, Vec::new(), alloc)
     }
 }
 

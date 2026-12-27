@@ -424,11 +424,11 @@ mod tests {
     use crate::InstanceKey;
 
     fn alloc(bytes: &[u8], align: u8, relocs: &[DataReloc]) -> DataAlloc<TestHeap> {
-        DataAlloc { bytes: bytes.to_vec_in(TestHeap), align, mutable: false, relocs: relocs.to_vec_in(TestHeap) }
+        DataAlloc { bytes: bytes.to_vec(), align, mutable: false, relocs: relocs.to_vec() }
     }
 
     fn record(allocs: Vec<DataAlloc<TestHeap>>) -> DataRecord<TestHeap> {
-        let mut v = Vec::new_in(TestHeap);
+        let mut v = Vec::new();
         v.extend(allocs);
         DataRecord { allocs: v }
     }

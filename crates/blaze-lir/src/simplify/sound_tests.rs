@@ -703,7 +703,7 @@ fn lto_optimize_module_is_sound() {
         let input = random::pass_input(tape, TestHeap).map_err(not_built)?;
         let callees = input.callees();
         let before = input.func.view();
-        let mut module = OwnVec::with_capacity_in(3, TestHeap);
+        let mut module = OwnVec::with_capacity(3);
         for (id, func) in [(random::ROOT, &input.func), (random::PURE, &input.pure), (random::LOG, &input.log)] {
             module.push(ModuleBody { id, func: unchanged(func.view()) });
         }

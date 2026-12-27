@@ -143,7 +143,7 @@ impl<A: Allocator + Copy> Catalog<A> {
     }
 }
 
-pub(super) type SharedCatalog = Arc<Catalog<SharedAlloc<'static>>, SharedAlloc<'static>>;
+pub(super) type SharedCatalog = Arc<Catalog<SharedAlloc<'static>>>;
 
 enum Index<'n> {
     Local(Catalog<Alloc<'n>>),

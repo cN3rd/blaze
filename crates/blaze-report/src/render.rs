@@ -9,8 +9,6 @@
 //! reads the same. With a width, the lines of the box wrap at words; a command never wraps,
 //! so it pastes whole.
 
-use blaze_own::Alloc;
-use blaze_own::cap;
 
 use crate::frame::text::{PATH_PUNCTUATION, encoded, escape_edit, wrap_preserving_spaces};
 use crate::ui::visible_width;
@@ -298,32 +296,28 @@ pub(super) fn patch_body(out: &mut String, patch: &PatchEdit, caps: Caps, roots:
     }
 }
 
-/// `report` as one line of JSON in `alloc`, without its newline: every field, nothing
+/// `report` as one line of JSON, without its newline: every field, nothing
 /// shortened.
-pub fn json(report: &Report, alloc: Alloc<'_>) -> cap::String {
-    json_text(report, alloc, false)
+pub fn json(report: &Report) -> String {
+    json_text(report, false)
 }
 
-/// `report` as a `--message-format=json` line in `alloc`, without its newline:
+/// `report` as a `--message-format=json` line, without its newline:
 /// `{"reason":"blaze-report","report":{...}}`.
-pub fn json_message(report: &Report, alloc: Alloc<'_>) -> cap::String {
-    json_text(report, alloc, true)
+pub fn json_message(report: &Report) -> String {
+    json_text(report, true)
 }
 
-fn json_text(report: &Report, alloc: Alloc<'_>, message: bool) -> cap::String {
+fn json_text(report: &Report, message: bool) -> String {
     match write_json(report) {
         Ok(text) => {
-            if message {
-                cap::String::from(format!("{{\"reason\":\"blaze-report\",\"report\":{text}}}").as_str())
-            } else {
-                cap::String::from(text.as_str())
-            }
+            if message { format!("{{\"reason\":\"blaze-report\",\"report\":{text}}}") } else { text }
         }
         Err(error) => {
-            use blaze_text::Writes;
-            let mut line = crate::frame::Buffer::new(alloc);
-            line.str(r#"{"reason":"blaze-report-error","error":"#).json_str(&error.to_string()).str("}");
-            cap::String::from(line.as_str())
+            format!(
+                "{{\"reason\":\"blaze-report-error\",\"error\":{}}}",
+                serde_json::to_string(&error.to_string()).expect("string serialization")
+            )
         }
     }
 }
@@ -493,7 +487,7 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
         if let Some(cols) = width.filter(|&cols| cols < prefix + 2 && fix.note.is_none()
             && fix.lines.is_empty() && !fix.patches().is_empty())
         {
-            { 
+            {
                 wrap_preserving_spaces(label.trim_start(), cols, |row, _| {
                     painted(out, caps, DIM, row);
                     out.push('\n');
@@ -531,7 +525,7 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
                 patch_line(&mut line, patch, caps, roots);
                 let room = cols - patch_indent;
                 let mut continuation = false;
-                { 
+                {
                     wrap_preserving_spaces(&line, room, |row, _| {
                         if continuation {
                             out.push('\n');
@@ -701,15 +695,15 @@ fn below<'p>(path: &'p str, dir: &str) -> Option<&'p str> {
 
 /// A time: `0.12s` below 10 seconds, `38s` below a minute, `1m12s`, `2h05m`.
 pub(crate) fn took_into(out: &mut String, ns: u64) {
-    use blaze_text::Writes;
+    use core::fmt::Write;
     let secs = ns / 1_000_000_000;
     // At most 20 decimal digits followed by a unit, two digits and a unit.
-    let mut time = blaze_own::FixedString::<24>::new();
+    let mut time = String::new();
     match secs {
-        0..10 => time.int(secs).str(".").int_zeros((ns % 1_000_000_000) / 10_000_000, 2).str("s"),
-        10..60 => time.int(secs).str("s"),
-        60..3600 => time.int(secs / 60).str("m").int_zeros(secs % 60, 2).str("s"),
-        _ => time.int(secs / 3600).str("h").int_zeros((secs % 3600) / 60, 2).str("m"),
+        0..10 => write!(time, "{secs}.{:02}s", (ns % 1_000_000_000) / 10_000_000).unwrap(),
+        10..60 => write!(time, "{secs}s").unwrap(),
+        60..3600 => write!(time, "{}m{:02}s", secs / 60, secs % 60).unwrap(),
+        _ => write!(time, "{}h{:02}m", secs / 3600, (secs % 3600) / 60).unwrap(),
     };
     out.push_str(time.as_str());
 }

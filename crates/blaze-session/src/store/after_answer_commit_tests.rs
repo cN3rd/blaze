@@ -123,9 +123,9 @@ fn certificate_skips_only_clean_replays() {
     let initial = seed.generation();
     drop(seed);
     let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
-    let mut names = std::vec::Vec::new_in(&frame);
-    names.push(blaze_own::String::from_str_in("fresh", &frame));
-    names.push(blaze_own::String::from_str_in("missing", &frame));
+    let mut names = std::vec::Vec::new();
+    names.push(String::from_str_in("fresh", &frame));
+    names.push(String::from_str_in("missing", &frame));
     let warm = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 85 }, heap.alloc()).expect("reopen");
     let before = warm.put_tally();
     let renewals = CertificateRenewals::Check { names, toolchain: blaze_toolchain::ToolchainId([84; 32]) };
@@ -134,8 +134,8 @@ fn certificate_skips_only_clean_replays() {
     assert_eq!(answer.cleanup.put.after_answer, blaze_cas::plain::PutTally::default());
     assert_eq!(warm.generation(), initial);
     drop(warm);
-    let mut names = std::vec::Vec::new_in(&frame);
-    names.push(blaze_own::String::from_str_in("short", &frame));
+    let mut names = std::vec::Vec::new();
+    names.push(String::from_str_in("short", &frame));
     let extend = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 86 }, heap.alloc()).expect("extend");
     let renewals = CertificateRenewals::Check { names, toolchain: blaze_toolchain::ToolchainId([84; 32]) };
     commit_answer(&extend, Some(renewals), AnswerDisposition::Reuse).expect("extend TTL");

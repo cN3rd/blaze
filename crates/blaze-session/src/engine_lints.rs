@@ -142,7 +142,7 @@ pub(crate) struct UnitPart {
 /// The units an outline's `parts` list, but the file's own `Lint` part `whole`, in name order
 /// (the parts are sorted by name, work.rs `outline_file`).
 pub(crate) fn units_of(parts: &[Part], whole: Name) -> std::vec::Vec<UnitPart, Global> {
-    let mut units = std::vec::Vec::new_in(Global);
+    let mut units = std::vec::Vec::new();
     for part in parts.iter() {
         if part.name.kind != Kind::Lint || part.name == whole {
             continue;
@@ -327,7 +327,7 @@ fn file_record_merged(
     found: &[MergedFound<'_>],
 ) -> Result<(Record<Global>, std::vec::Vec<(Option<u64>, usize, usize), Global>), &'static str> {
     let mut made = Record::new_in(name, Global);
-    let mut placed = std::vec::Vec::with_capacity_in(found.len(), Global);
+    let mut placed = std::vec::Vec::with_capacity(found.len());
     let payload = &mut *made.payload;
     let units_u32 = u32::try_from(units.len()).map_err(|_| "a file of more lint units than a record counts")?;
     let found_u32 = u32::try_from(found.len()).map_err(|_| "a file of more found lint units than a record counts")?;
@@ -536,7 +536,7 @@ pub(crate) struct LintsStage {
     priors: hashbrown::HashMap<Name, Result<Prior, &'static str>, foldhash::fast::FixedState, Global>,
     /// Verified file bytes already read by `outline_one` during this request, keyed by `FileItems`
     /// name and guarded by its `edition_source` digest. Dropped in [`LintsStage::release_priors`].
-    in_hand: hashbrown::HashMap<Name, (ContentId, std::sync::Arc<[u8], SharedAlloc<'static>>), foldhash::fast::FixedState, Global>,
+    in_hand: hashbrown::HashMap<Name, (ContentId, std::sync::Arc<[u8]>), foldhash::fast::FixedState, Global>,
     /// Each task entered and made, sorted by name after its phase.
     made: std::vec::Vec<Made, Global>,
     /// Each task refused, and why (rule 19).
@@ -553,8 +553,8 @@ impl LintsStage {
             tool,
             priors: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g),
             in_hand: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g),
-            made: std::vec::Vec::new_in(g),
-            refused: std::vec::Vec::new_in(g),
+            made: std::vec::Vec::new(),
+            refused: std::vec::Vec::new(),
             counts: Tally::new(),
         }
     }
@@ -562,7 +562,7 @@ impl LintsStage {
     /// Registers already-verified file bytes read by `outline_one` for `file` (`Kind::FileItems`),
     /// keyed by `source` (`edition_source`), so `lint_file_in` borrows them zero-copy without
     /// re-reading from disk or re-hashing the whole file.
-    pub(crate) fn keep_text(&mut self, file: Name, source: ContentId, bytes: std::sync::Arc<[u8], SharedAlloc<'static>>) {
+    pub(crate) fn keep_text(&mut self, file: Name, source: ContentId, bytes: std::sync::Arc<[u8]>) {
         self.in_hand.insert(file, (source, bytes));
     }
 
@@ -660,8 +660,8 @@ impl LintsStage {
         if tasks.is_empty() {
             return Ok(());
         }
-        let mut made: std::vec::Vec<Made, Global> = std::vec::Vec::new_in(Global);
-        let mut refused: std::vec::Vec<(Name, Why), Global> = std::vec::Vec::new_in(Global);
+        let mut made: std::vec::Vec<Made, Global> = std::vec::Vec::new();
+        let mut refused: std::vec::Vec<(Name, Why), Global> = std::vec::Vec::new();
         let mut phase_counts = LintCounts::default();
         let mut scratch = Frame::with_reserve(LINTS_FRAME, Tag::Other)
             .map_err(|_| CliError::Text { what: "a lint file's frame could not be reserved (engine_lints.rs)" })?;
@@ -720,7 +720,7 @@ impl LintsStage {
                 }
             }
             let (file, edition) = crate::engine_bodies::placement(outlined, one.file, name)?;
-            let mut order: std::vec::Vec<usize, Global> = std::vec::Vec::new_in(Global);
+            let mut order: std::vec::Vec<usize, Global> = std::vec::Vec::new();
             for &(chain, from, to) in one.placed.iter() {
                 order.clear();
                 order.extend(from..to);
@@ -802,7 +802,7 @@ impl LintsStage {
 
     /// What the command's tests read ([`LintsSeen`]).
     pub(crate) fn seen(&self, outlined: &[Outlined<'_>]) -> LintsSeen {
-        let mut entered = std::vec::Vec::new_in(Global);
+        let mut entered = std::vec::Vec::new();
         let mut findings = 0u32;
         for one in self.made.iter() {
             let path = crate::engine_bodies::reported_path(outlined, one.file);

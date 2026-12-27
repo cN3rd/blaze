@@ -561,7 +561,7 @@ mod theorems {
         let late = ns(tape.int_in(1..=20u64, "late"));
         let deadline = wait.map(|wait| start + wait);
         let mut now = start;
-        let mut answers = Vec::new_in(Global);
+        let mut answers = Vec::new();
         for _ in 0..tape.int_in(0..=24u64, "answers") {
             if tape.one_in(12, "an answer from nowhere") {
                 answers.push(Answer {
@@ -640,7 +640,7 @@ mod theorems {
         let (start, late) = (ns(0), ns(1));
         let deadline = Some(Deadline::after(start, ns(1_000)));
         let answers = || {
-            let mut answers = Vec::new_in(Global);
+            let mut answers = Vec::new();
             answers.push(Answer { ended: Ended::Interrupted, at: ns(400), after: ns(1) });
             answers.push(Answer { ended: Ended::TimedOut, at: ns(1_400), after: ns(1) });
             answers

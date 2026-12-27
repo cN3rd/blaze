@@ -3,9 +3,9 @@
 //! ([`escape`]), and the [`Pen`] that writes lines of cells with as few SGR sequences as the
 //! styles need while counting the columns it fills.
 
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_text::{Put, Writes};
+use std::fmt::Write;
+use std::string::String;
+use std::vec::Vec;
 
 use super::{Caps, Colour, Form, frame_size, index_of};
 use crate::frame::lex::Class;
@@ -132,20 +132,6 @@ impl Cell<'_> {
 /// Columns a tab advances to the next multiple of.
 pub(crate) const TAB: u32 = 4;
 
-/// A bug planted on purpose, for the controls of the tests (rule 53); `Clean` everywhere else.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Plant {
-    Clean,
-    /// A wide character advances the column by one, not two: every mark after it is drawn one
-    /// column to the left of its text.
-    #[cfg_attr(not(test), expect(dead_code, reason = "planted only by the tests' controls"))]
-    WideOffByOne,
-    /// Names on the span's line drawn bold in the error's red: the rainbow the emphasis budget
-    /// forbids.
-    #[cfg_attr(not(test), expect(dead_code, reason = "planted only by the tests' controls"))]
-    LoudNames,
-}
-
 /// Whether `c` is drawn as a stand-in: C0 and C1 controls, DEL, the bidirectional controls
 /// (a file that reorders what it shows, "Trojan Source") and the line and paragraph
 /// separators. A tab is expanded by the caller and never reaches here in source text.
@@ -237,15 +223,11 @@ pub(crate) fn push_cells<'t>(
     class_of: &dyn Fn(u32) -> Class,
     diff: Diff,
     unicode: bool,
-    plant: Plant
 ) -> u32 {
     let at_byte = |offset: usize| base.saturating_add(frame_size(offset));
     let push = |cells: &mut Vec<Cell<'t>>, col: &mut u32, byte: u32, show: Show<'t>, width: u32, class: Class| {
         cells.push(Cell { byte, col: *col, width, show, class, diff, ink: Ink::None });
-        *col = col.saturating_add(match plant {
-            Plant::WideOffByOne if width == 2 => 1,
-            Plant::Clean | Plant::LoudNames | Plant::WideOffByOne => width,
-        });
+        *col = col.saturating_add(width);
     };
     let mut offset = 0;
     for chunk in bytes.utf8_chunks() {
@@ -302,123 +284,25 @@ pub(crate) fn safe_width(text: &str, unicode: bool) -> u32 {
     width
 }
 
-/// The frame renderer needs a text sink and an allocator for wrapped lines.
-pub trait Output<'a>: Put {
-    fn scratch(&self) -> Alloc<'a>;
+/// A text writer that can remove a trailing space.
+pub trait Output: Write {
     fn trim_space(&mut self) -> bool;
 }
 
-/// Borrow a capability string for the duration of a call to a `Put`-based renderer.
-pub(super) struct Sink<'s, 'a>(pub(super) &'s mut String, pub(super) Alloc<'a>);
-
-impl Put for Sink<'_, '_> {
-    fn put_str(&mut self, text: &str) {
-        { 
-            self.0.push_str(text);
-        }
-    }
-}
-
-impl<'a> Output<'a> for Sink<'_, 'a> {
-    fn scratch(&self) -> Alloc<'a> {
-        self.1
-    }
-
+impl Output for String {
     fn trim_space(&mut self) -> bool {
-        if !self.0.ends_with(' ') {
+        if !self.ends_with(' ') {
             return false;
         }
-        self.0.truncate(self.0.len() - 1);
-        true
-    }
-}
-
-/// A frame sink that owns its text until the caller finishes reading it.
-pub struct Buffer<'a> {
-    inner: (String, Alloc<'a>),
-}
-
-impl<'a> Buffer<'a> {
-    pub fn new(alloc: Alloc<'a>) -> Self {
-        fn release( (text, alloc): (String, Alloc<'_>)) {
-            drop(text);
-        }
-        let release: for<'b> fn((String, Alloc<'b>)) = release;
-        Self { inner: (String::new(), alloc) }
-    }
-
-    pub(crate) fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
-        let mut out = Self::new(alloc);
-        out.push_str(text);
-        out
-    }
-
-    pub fn as_str(&self) -> &str {
-        self.inner.0.as_str()
-    }
-
-    pub fn clear(&mut self) {
-        self.inner.0.clear();
-    }
-
-    pub fn push_str(&mut self, text: &str) {
-        { 
-            self.inner.0.push_str(text);
-        }
-    }
-}
-
-impl Clone for Buffer<'_> {
-    fn clone(&self) -> Self {
-        Self::from_str_in(self.as_str(), self.inner.1)
-    }
-}
-
-impl PartialEq for Buffer<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_str() == other.as_str()
-    }
-}
-
-impl Eq for Buffer<'_> {}
-
-impl core::fmt::Debug for Buffer<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        core::fmt::Debug::fmt(self.as_str(), f)
-    }
-}
-
-impl core::fmt::Display for Buffer<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl Put for Buffer<'_> {
-    fn put_str(&mut self, text: &str) {
-        self.push_str(text);
-    }
-}
-
-impl<'a> Output<'a> for Buffer<'a> {
-    fn scratch(&self) -> Alloc<'a> {
-        self.inner.1
-    }
-
-    fn trim_space(&mut self) -> bool {
-        if !self.as_str().ends_with(' ') {
-            return false;
-        }
-        let end = self.as_str().len() - 1;
-        self.inner.0.truncate(end);
+        self.truncate(self.len() - 1);
         true
     }
 }
 
 /// The writer of the frame's lines: styles become SGR sequences only where the terminal has
 /// colour, and only where the style changes; `cols` counts what the current line fills.
-pub(crate) struct Pen<'o, 'a> {
-    pub(crate) out: &'o mut dyn Output<'a>,
+pub(crate) struct Pen<'o> {
+    pub(crate) out: &'o mut dyn Output,
     pub(crate) caps: Caps,
     pub(crate) cols: u32,
     now: Style,
@@ -430,8 +314,8 @@ enum SpanWrite {
     Decorated,
 }
 
-impl<'o, 'a> Pen<'o, 'a> {
-    pub(crate) fn new(out: &'o mut dyn Output<'a>, caps: Caps) -> Pen<'o, 'a> {
+impl<'o> Pen<'o> {
+    pub(crate) fn new(out: &'o mut dyn Output, caps: Caps) -> Pen<'o> {
         Pen { out, caps, cols: 0, now: Style::PLAIN }
     }
 
@@ -444,48 +328,48 @@ impl<'o, 'a> Pen<'o, 'a> {
             return;
         }
         self.now = style;
-        self.out.str("\x1b[0");
+        self.out.write_str("\x1b[0").unwrap();
         if style.bold {
-            self.out.str(";1");
+            self.out.write_str(";1").unwrap();
         }
         if style.dim {
-            self.out.str(";2");
+            self.out.write_str(";2").unwrap();
         }
         if style.italic {
-            self.out.str(";3");
+            self.out.write_str(";3").unwrap();
         }
         if style.inverse {
-            self.out.str(";7");
+            self.out.write_str(";7").unwrap();
         }
         if style.strike {
-            self.out.str(";9");
+            self.out.write_str(";9").unwrap();
         }
         if let Some([r, g, b]) = style.rgb {
-            self.out.str(";38;2;").int(r).str(";").int(g).str(";").int(b);
+            self.out.write_str(";38;2;").unwrap();  write!(self.out, "{}", r).unwrap();  self.out.write_str(";").unwrap();  write!(self.out, "{}", g).unwrap();  self.out.write_str(";").unwrap();  write!(self.out, "{}", b).unwrap();
         } else if let Some(fg) = style.fg {
             let code = if fg < 8 { 30 + u32::from(fg) } else { 90 + u32::from(fg - 8) };
-            self.out.str(";").int(code);
+            self.out.write_str(";").unwrap();  write!(self.out, "{}", code).unwrap();
         }
         match style.under {
             Under::None => {}
             Under::Curly if self.caps.curly => {
-                self.out.str(";4:3");
+                self.out.write_str(";4:3").unwrap();
             }
             Under::Single | Under::Curly => {
-                self.out.str(";4");
+                self.out.write_str(";4").unwrap();
             }
         }
         let underlined = style.under != Under::None;
         if let (Some(colour), true, true) = (style.under_colour, self.caps.underline_colour, underlined) {
-            self.out.str(";58;5;").int(colour);
+            self.out.write_str(";58;5;").unwrap();  write!(self.out, "{}", colour).unwrap();
         }
-        self.out.str("m");
+        self.out.write_str("m").unwrap();
     }
 
     /// `text`, already safe, `width` columns wide, in `style`.
     pub(crate) fn put(&mut self, style: Style, text: &str, width: u32) {
         self.style(style);
-        self.out.str(text);
+        self.out.write_str(text).unwrap();
         self.cols = self.cols.saturating_add(width);
     }
 
@@ -494,20 +378,20 @@ impl<'o, 'a> Pen<'o, 'a> {
         self.style(style);
         for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(text, false) {
             if !cluster.contains('\t') && !cluster.chars().any(needs_escape) {
-                self.out.str(cluster);
+                self.out.write_str(cluster).unwrap();
                 self.cols = self.cols.saturating_add(frame_size(unicode_width::UnicodeWidthStr::width(cluster)));
                 continue;
             }
             for c in cluster.chars() {
                 if c == '\t' {
-                    self.out.char(' ');
+                    self.out.write_char(' ').unwrap();
                     self.cols = self.cols.saturating_add(1);
                 } else if needs_escape(c) {
                     let (buf, len, width) = escape(c, self.caps.unicode);
-                    self.out.str(escape_text(&buf, len));
+                    self.out.write_str(escape_text(&buf, len)).unwrap();
                     self.cols = self.cols.saturating_add(width);
                 } else {
-                    self.out.char(c);
+                    self.out.write_char(c).unwrap();
                     self.cols = self.cols.saturating_add(frame_size(unicode_width::UnicodeWidthChar::width(c).unwrap_or(1)));
                 }
             }
@@ -561,13 +445,11 @@ impl<'o, 'a> Pen<'o, 'a> {
             self.inline_rich(text, plain, code);
             return;
         }
-        { let alloc = self.out.scratch();
-            self.wrap_prose(text, plain, code, padding, alloc);
-        }
+        self.wrap_prose(text, plain, code, padding);
     }
 
-    fn wrap_prose(&mut self, text: &str, plain: Style, code: Style, padding: u32, alloc: Alloc<'_>) {
-        let mut rendered = Buffer::new(alloc);
+    fn wrap_prose(&mut self, text: &str, plain: Style, code: Style, padding: u32) {
+        let mut rendered = String::new();
         Pen::new(&mut rendered, self.caps).inline_rich(text, plain, code);
         let width = usize::from(self.caps.width.max(1));
         let indent = index_of(self.cols.saturating_add(padding));
@@ -604,14 +486,14 @@ impl<'o, 'a> Pen<'o, 'a> {
             if part.starts_with('\x1b') {
                 if self.colour() && is_sgr(part) {
                     self.style(style);
-                    self.out.str(part);
+                    self.out.write_str(part).unwrap();
                 }
             } else {
                 self.safe(style, part);
             }
         }
         if self.colour() && text.contains('\x1b') {
-            self.out.str("\x1b[0m");
+            self.out.write_str("\x1b[0m").unwrap();
             self.now = Style::PLAIN;
         }
     }
@@ -626,14 +508,16 @@ impl<'o, 'a> Pen<'o, 'a> {
         if now.under != Under::None || now.inverse || now.strike {
             self.style(Style::PLAIN);
         }
-        self.out.repeat(' ', index_of(n));
+        for _ in 0..n {
+            self.out.write_char(' ').unwrap();
+        }
         self.cols = self.cols.saturating_add(n);
     }
 
     /// The end of the line: styles reset, a line feed.
     pub(crate) fn end(&mut self) {
         self.style(Style::PLAIN);
-        self.out.str("\n");
+        self.out.write_str("\n").unwrap();
         self.cols = 0;
     }
 }
@@ -892,7 +776,7 @@ fn wrapping_bounds_control_replay_and_honours_a_full_prefix() {
     text.push_str("\x1b]8;;");
     text.push_str(&"a".repeat(5000));
     text.push_str("\x07xy");
-    { 
+    {
         let mut row = 0usize;
         styled_rows(&text, 0, 1, |line, cols| {
             match row {

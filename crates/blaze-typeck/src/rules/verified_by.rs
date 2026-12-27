@@ -169,7 +169,7 @@ pub fn check_verified_by_sites<'a>(
     sites: &[(ExprId, ItemKey, ConstructionKind)],
     decls: &[VerifiedByDecl],
     alloc: Alloc<'a>,
-) -> Result<VerifiedByProof, Vec<VerifiedByViolation, Alloc<'a>>> {
+) -> Result<VerifiedByProof, Vec<VerifiedByViolation>> {
     check_constructors(owner_fn, owner_fn_name, sites.iter().copied(), sites.len(), decls, alloc)
 }
 
@@ -180,19 +180,19 @@ fn check_constructors<'a>(
     expr_count: usize,
     decls: &[VerifiedByDecl],
     alloc: Alloc<'a>,
-) -> Result<VerifiedByProof, Vec<VerifiedByViolation, Alloc<'a>>> {
+) -> Result<VerifiedByProof, Vec<VerifiedByViolation>> {
     let (Ok(exprs_checked), Ok(decls_checked)) = (u32::try_from(expr_count), u32::try_from(decls.len())) else {
-        return Err(Vec::new_in(alloc));
+        return Err(Vec::new());
     };
     // Index only the forbidden constructors. Traversal is bounded by the input and
     // emitted diagnostics, with no prefix that can establish a whole-body proof.
     let mut forbidden = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     for decl in decls {
         if !is_authorized_verifier(decl, owner_fn, owner_fn_name) {
-            forbidden.entry(decl.adt).or_insert_with(|| Vec::new_in(alloc)).push(decl);
+            forbidden.entry(decl.adt).or_insert_with(|| Vec::new()).push(decl);
         }
     }
-    let mut violations = Vec::new_in(alloc);
+    let mut violations = Vec::new();
     for (site, adt, kind) in sites {
         if let Some(matches) = forbidden.get(&adt) {
             for decl in matches {
@@ -232,12 +232,12 @@ pub fn check_verified_by_constructions<'a>(
     checked: &Checked<'_>,
     decls: &[VerifiedByDecl],
     alloc: Alloc<'a>,
-) -> Result<VerifiedByProof, Vec<VerifiedByViolation, Alloc<'a>>> {
+) -> Result<VerifiedByProof, Vec<VerifiedByViolation>> {
     if decls.is_empty() {
         return Ok(VerifiedByProof { owner_fn, exprs_checked: 0, decls_checked: 0 });
     }
     let Ok(count) = u32::try_from(body.exprs.len()) else {
-        return Err(Vec::new_in(alloc));
+        return Err(Vec::new());
     };
     let sites = (0..count).zip(body.exprs.iter()).filter_map(|(raw_idx, &expr)| {
         let site = ExprId(raw_idx);

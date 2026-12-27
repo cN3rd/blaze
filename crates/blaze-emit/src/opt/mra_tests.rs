@@ -30,13 +30,13 @@ pub(in crate::opt) fn compile_executable(
     // extra save from the body without replacing any reported save bits.
     let save_lr = func.ops.iter().enumerate().any(|(i, op)| mra::is_call_op(op, func.flags[i]));
     let gpr_mask = out.used_callee_saved_gprs | if save_lr { 1u32 << 30 } else { 0 };
-    let mut save_gprs: Vec<u8, Alloc<'static>> = Vec::new_in(alloc);
+    let mut save_gprs: Vec<u8> = Vec::new();
     for r in 19u8..=30u8 {
         if (gpr_mask & (1u32 << u32::from(r))) != 0 {
             save_gprs.push(r);
         }
     }
-    let mut save_fps: Vec<u8, Alloc<'static>> = Vec::new_in(alloc);
+    let mut save_fps: Vec<u8> = Vec::new();
     for v in 8u8..=15u8 {
         if (out.used_callee_saved_fps & (1u32 << u32::from(v))) != 0 {
             save_fps.push(v);
@@ -141,7 +141,7 @@ pub(in crate::opt) fn compile_executable(
     wrapped.rebuild_cfg(alloc);
     assert_eq!(mverify(&wrapped), Ok(()), "framed post-RA MFunc must verify");
     let enc = must_ok_msg(mencode(&wrapped, alloc), "mencode must succeed");
-    let mut bytes: Vec<u8, Alloc<'static>> = Vec::with_capacity_in(enc.words.len() * 4, alloc);
+    let mut bytes: Vec<u8> = Vec::with_capacity(enc.words.len() * 4);
     for &w in enc.words.iter() {
         for b in w.to_le_bytes() {
             bytes.push(b);
@@ -471,7 +471,7 @@ fn mra_rematerializes_movimm_under_pressure_with_zero_spills() {
     let mut func = new_ssa(Os::MacOs);
     let b0 = func.new_block(false);
 
-    let mut imm_vregs: Vec<VReg, Alloc<'static>> = Vec::with_capacity_in(32, alloc);
+    let mut imm_vregs: Vec<VReg> = Vec::with_capacity(32);
     for _ in 0..32 {
         imm_vregs.push(func.alloc_vreg(VRegClass::Gpr64));
     }
@@ -539,7 +539,7 @@ fn mra_spills_35_live_gprs_and_computes_exact_sum_on_hardware() {
     let b0 = func.new_block(false);
 
     let v_base = func.alloc_vreg(VRegClass::Gpr64);
-    let mut vals: Vec<VReg, Alloc<'static>> = Vec::with_capacity_in(35, alloc);
+    let mut vals: Vec<VReg> = Vec::with_capacity(35);
     for _ in 0..35 {
         vals.push(func.alloc_vreg(VRegClass::Gpr64));
     }
@@ -749,7 +749,7 @@ fn mra_cold_exit_splitting_keeps_hot_loop_spill_free() {
     let v_flag = func.alloc_vreg(VRegClass::Gpr64);
 
     // 14 cold-exit-only non-rematerializable values (zero uses in `b_loop`, only used in `b_cold_exit`).
-    let mut cold_vals: Vec<VReg, Alloc<'static>> = Vec::with_capacity_in(14, alloc);
+    let mut cold_vals: Vec<VReg> = Vec::with_capacity(14);
     for _ in 0..14 {
         cold_vals.push(func.alloc_vreg(VRegClass::Gpr64));
     }
@@ -1182,7 +1182,7 @@ fn mra_hot_loop_evicts_non_hot_before_long_lived_loop_counter() {
     // before the hot loop values) + 17 hot values + `v_acc` + `v_rem` = 27 live across `b_loop`
     // (> 23 GPRs). Exit has weight 2 so cold-exit pre-splitting does not trigger;
     // the pressure sweep chooses victims by hot activity and damped spill density.
-    let mut non_hot_vals: Vec<VReg, Alloc<'static>> = Vec::with_capacity_in(8, alloc);
+    let mut non_hot_vals: Vec<VReg> = Vec::with_capacity(8);
     for _ in 0..8 {
         non_hot_vals.push(func.alloc_vreg(VRegClass::Gpr64));
     }
@@ -1545,13 +1545,13 @@ fn mra_mega_function_sparse_liveness_stays_within_tight_memory_budget() {
         alloc,
     });
 
-    let mut blocks: Vec<crate::opt::mfunc::MBlock, Alloc<'_>> =
-        Vec::with_capacity_in(N_BLOCKS, alloc);
+    let mut blocks: Vec<crate::opt::mfunc::MBlock> =
+        Vec::with_capacity(N_BLOCKS);
     for _ in 0..N_BLOCKS {
         blocks.push(func.new_block(false));
     }
     let v_long = func.alloc_vreg(VRegClass::Gpr64);
-    let mut chain_vregs: Vec<VReg, Alloc<'_>> = Vec::with_capacity_in(N_BLOCKS, alloc);
+    let mut chain_vregs: Vec<VReg> = Vec::with_capacity(N_BLOCKS);
     for _ in 0..N_BLOCKS {
         chain_vregs.push(func.alloc_vreg(VRegClass::Gpr64));
     }
@@ -1644,7 +1644,7 @@ fn large_offset_ldp_dual_spilled_defs_preserves_both_values() {
 
     // Pin 32 non-remat GPR live ranges across the `Ldp` so ALL allocatable GPRs are busy
     // with shorter live ranges than `(v_a, v_b)` and BOTH `v_a` and `v_b` spill at `>= 0xa000`.
-    let mut crowd: Vec<VReg, Alloc<'static>> = Vec::new_in(alloc);
+    let mut crowd: Vec<VReg> = Vec::new();
     for _ in 0..32 {
         crowd.push(func.alloc_vreg(VRegClass::Gpr64));
     }
@@ -1845,7 +1845,7 @@ fn large_offset_ldp_dual_spilled_defs_preserves_both_values() {
         framed.rebuild_cfg(alloc);
         assert_eq!(mverify(&framed), Ok(()));
         let enc = must_ok_msg(mencode(&framed, alloc), "mencode must succeed");
-        let mut bytes: Vec<u8, Alloc<'static>> = Vec::with_capacity_in(enc.words.len() * 4, alloc);
+        let mut bytes: Vec<u8> = Vec::with_capacity(enc.words.len() * 4);
         for &w in enc.words.iter() {
             for b in w.to_le_bytes() {
                 bytes.push(b);
@@ -1865,7 +1865,7 @@ fn large_offset_ldp_dual_spilled_defs_preserves_both_values() {
 /// A [`chain_fn`] function and its calls' clobber rows.
 struct Chain {
     func: MFunc<'static>,
-    calls: Vec<(u32, CallClobbers), Alloc<'static>>,
+    calls: Vec<(u32, CallClobbers)>,
 }
 
 /// `f(base: x0, callee: x1) -> u64` over `n_blocks >= 2` blocks in a chain (block `i` jumps
@@ -1878,23 +1878,23 @@ struct Chain {
 fn chain_fn(n_blocks: usize, backwards: bool, keep: usize, call_every: usize, alloc: Alloc<'static>) -> Chain {
     assert!(n_blocks >= 2, "a chain has an entry and an exit");
     let mut func = new_ssa(Os::MacOs);
-    let mut calls: Vec<(u32, CallClobbers), Alloc<'static>> = Vec::new_in(alloc);
-    let mut blocks: Vec<crate::opt::mfunc::MBlock, Alloc<'static>> = Vec::with_capacity_in(n_blocks, alloc);
+    let mut calls: Vec<(u32, CallClobbers)> = Vec::new();
+    let mut blocks: Vec<crate::opt::mfunc::MBlock> = Vec::with_capacity(n_blocks);
     for _ in 0..n_blocks {
         blocks.push(func.new_block(false));
     }
     let v_base = func.alloc_vreg(VRegClass::Gpr64);
     let v_fn = func.alloc_vreg(VRegClass::Gpr64);
-    let mut kept: Vec<VReg, Alloc<'static>> = Vec::with_capacity_in(keep, alloc);
+    let mut kept: Vec<VReg> = Vec::with_capacity(keep);
     for _ in 0..keep {
         kept.push(func.alloc_vreg(VRegClass::Gpr64));
     }
-    let mut counters: Vec<VReg, Alloc<'static>> = Vec::with_capacity_in(n_blocks, alloc);
+    let mut counters: Vec<VReg> = Vec::with_capacity(n_blocks);
     counters.push(v_base);
     for _ in 1..n_blocks {
         counters.push(func.alloc_vreg(VRegClass::Gpr64));
     }
-    let mut order: Vec<usize, Alloc<'static>> = Vec::with_capacity_in(n_blocks, alloc);
+    let mut order: Vec<usize> = Vec::with_capacity(n_blocks);
     order.push(0);
     if backwards {
         order.extend((1..n_blocks).rev());

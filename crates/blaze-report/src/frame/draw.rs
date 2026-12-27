@@ -2,14 +2,14 @@
 //! header and the span's lines), the window over long lines, the span marked on the code (or a
 //! row of `^` under it), its label hung from it, fixes, the location row and the closing corner.
 
-use blaze_own::cap::{BTreeSet, String, Vec};
-use blaze_own::Alloc;
-use blaze_text::Writes;
+use std::collections::BTreeSet;
+use std::string::String;
+use std::vec::Vec;
 
 use super::lex::{Class, Classes, highlighter};
 use super::text::{PATH_PUNCTUATION, encoded};
-use super::text::{Cell, Diff, Ink, Pen, Plant, Show, Style, Under, push_cells, safe_width};
-use super::{Background, Buffer, Caps, Colour, Finding, FixBox, Fixes, Input, Output, digits, frame_size, index_of, ink, line_col, tint};
+use super::text::{Cell, Diff, Ink, Pen, Show, Style, Under, push_cells, safe_width};
+use super::{Background, Caps, Colour, Finding, FixBox, Fixes, Input, Output, digits, frame_size, index_of, ink, line_col, tint};
 
 /// The glyphs of the frame, Unicode or ASCII.
 struct Glyphs {
@@ -171,16 +171,13 @@ struct Frame<'i> {
     gutter: u32,
     /// The code's columns: the width less the gutter and its bar.
     budget: u32,
-    plant: Plant,
 }
 
 pub(super) fn frames(
-    out: &mut dyn Output<'_>,
+    out: &mut dyn Output,
     input: &Input<'_>,
     order: &[(usize, &Finding<'_>)],
     caps: Caps,
-    plant: Plant,
-    alloc: Alloc<'_>,
 ) {
     let mut pen = Pen::new(out, caps);
     let single_fix = input.findings.iter().filter(|it| !it.fix.is_empty()).take(2).count() == 1;
@@ -216,7 +213,7 @@ pub(super) fn frames(
                 pen.end();
             }
             let slice = order.get(at..end).unwrap_or_default();
-            group(&mut pen, input, slice, &lines, &classes, single_fix, plant, alloc);
+            group(&mut pen, input, slice, &lines, &classes, single_fix);
             // Emit each rule's fix box once beneath the frame group it applies to.
             shown_fixes.clear();
             for &(_, finding) in slice {
@@ -236,14 +233,12 @@ pub(super) fn frames(
 }
 
 fn group(
-    pen: &mut Pen<'_, '_>,
+    pen: &mut Pen<'_>,
     input: &Input<'_>,
     group: &[(usize, &Finding<'_>)],
     lines: &Lines,
     classes: &Classes,
     single_fix: bool,
-    plant: Plant,
-    alloc: Alloc<'_>,
 ) {
     let caps = pen.caps;
     let glyphs = if caps.unicode { &UNICODE } else { &ASCII };
@@ -325,7 +320,7 @@ fn group(
 
     let gutter = digits(first_line.saturating_add(bottom).saturating_add(1));
     let budget = caps.width().saturating_sub(gutter + 3).max(1);
-    let frame = Frame { caps, glyphs, text, lines, classes, gutter, budget, plant };
+    let frame = Frame { caps, glyphs, text, lines, classes, gutter, budget };
 
     // One headline for findings that say the same thing (the owner's two `?` on one line).
     {
@@ -367,7 +362,7 @@ fn group(
             pen.end();
         }
         previous = Some(line);
-        let line_width = build(&mut cells, text, lines, classes, line, caps.unicode, plant);
+        let line_width = build(&mut cells, text, lines, classes, line, caps.unicode);
         let line_end = lines.end(line, text);
         // Ink the cells of each span on this line; note the labels of those ending here.
         visible.clear();
@@ -471,7 +466,7 @@ fn group(
             next_fix += 1;
         }
     }
-    footer(pen, &frame, input, group, single_fix, alloc);
+    footer(pen, &frame, input, group, single_fix);
     drop(hung);
     drop(covering);
     drop(edges);
@@ -493,17 +488,16 @@ fn build<'t>(
     classes: &Classes,
     line: u32,
     unicode: bool,
-    plant: Plant
 ) -> u32 {
     cells.clear();
     let start = lines.start(line);
     let end = lines.end(line, text);
     let bytes = text.get(index_of(start)..index_of(end)).unwrap_or_default();
-    push_cells(cells, bytes, start, 0, &|byte| classes.at(byte), Diff::Same, unicode, plant)
+    push_cells(cells, bytes, start, 0, &|byte| classes.at(byte), Diff::Same, unicode)
 }
 
 /// A class's look on the span's line: structure by brightness, one tint for literals.
-fn class_style(class: Class, caps: Caps, plant: Plant) -> Style {
+fn class_style(class: Class, caps: Caps) -> Style {
     match class {
         Class::Punct | Class::Comment | Class::Attribute | Class::Tick => Style::DIM,
         Class::Str | Class::Number => match tint(caps) {
@@ -511,9 +505,7 @@ fn class_style(class: Class, caps: Caps, plant: Plant) -> Style {
             None => Style::DIM,
         },
         Class::Plain | Class::Keyword | Class::Type | Class::Function | Class::Macro
-        | Class::Lifetime | Class::Escape | Class::Code => {
-            if plant == Plant::LoudNames { Style { bold: true, ..Style::fg(1) } } else { Style::PLAIN }
-        }
+        | Class::Lifetime | Class::Escape | Class::Code => Style::PLAIN,
     }
 }
 
@@ -529,7 +521,7 @@ fn cell_style(cell: &Cell<'_>, line: bool, frame: &Frame<'_>) -> Style {
         Diff::Inserted => Style::fg(2),
         Diff::Same if span => Style::BOLD,
         Diff::Same if !line => Style::DIM,
-        Diff::Same => class_style(cell.class, caps, frame.plant),
+        Diff::Same => class_style(cell.class, caps),
     };
     style.inverse = cell.class == Class::Escape;
     if caps.curly && caps.colour != Colour::None && cell.ink != Ink::None && cell.diff == Diff::Same {
@@ -542,12 +534,12 @@ fn cell_style(cell: &Cell<'_>, line: bool, frame: &Frame<'_>) -> Style {
 }
 
 /// The gutter (a line number, `+` for a fix's line, or nothing) and the bar, all quiet.
-fn gutter(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, number: Option<u32>, plus: bool) {
+fn gutter(pen: &mut Pen<'_>, frame: &Frame<'_>, number: Option<u32>, plus: bool) {
     match (number, plus) {
         (Some(number), _) => {
             pen.spaces(frame.gutter - digits(number));
             pen.style(Style::DIM);
-            pen.out.int(number);
+            write!(pen.out, "{}", number).unwrap();
             pen.cols += digits(number);
         }
         (None, true) => {
@@ -562,7 +554,7 @@ fn gutter(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, number: Option<u32>, plus: b
 }
 
 /// A line of code through `window`; `line` when the span is on it (else it is context, dim).
-fn code_line(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, cells: &[Cell<'_>], number: Option<u32>, window: Window, line: bool) {
+fn code_line(pen: &mut Pen<'_>, frame: &Frame<'_>, cells: &[Cell<'_>], number: Option<u32>, window: Window, line: bool) {
     gutter(pen, frame, number, number.is_none());
     let width = cells.last().map_or(0, |cell| cell.col.saturating_add(cell.width));
     let (left, limit, right) = window.span(width);
@@ -609,11 +601,11 @@ fn words<'t>(cells: &mut Vec<Cell<'t>>, text: &'t str, unicode: bool) -> u32 {
     let paired_spans = text.bytes().filter(|&b| b == b'`').count() / 2;
     for (at, part) in text.split('`').enumerate() {
         if at > 0 {
-            col = push_cells(cells, b"`", u32::MAX, col, &|_| Class::Tick, Diff::Same, unicode, Plant::Clean);
+            col = push_cells(cells, b"`", u32::MAX, col, &|_| Class::Tick, Diff::Same, unicode);
         }
         let in_paired_code = at % 2 == 1 && (at / 2) < paired_spans;
         let class = if in_paired_code { Class::Code } else { Class::Plain };
-        col = push_cells(cells, part.as_bytes(), u32::MAX, col, &|_| class, Diff::Same, unicode, Plant::Clean);
+        col = push_cells(cells, part.as_bytes(), u32::MAX, col, &|_| class, Diff::Same, unicode);
     }
     col
 }
@@ -683,7 +675,7 @@ fn wrap(cells: &[Cell<'_>], first: u32, rest: u32) -> (Vec<Word>, Vec<(usize, us
 }
 
 /// One row of wrapped words.
-fn wrapped_row(pen: &mut Pen<'_, '_>, cells: &[Cell<'_>], words: &[Word], (from, to): (usize, usize), style: &dyn Fn(Class) -> Style) {
+fn wrapped_row(pen: &mut Pen<'_>, cells: &[Cell<'_>], words: &[Word], (from, to): (usize, usize), style: &dyn Fn(Class) -> Style) {
     let Some(row) = words.get(from..to) else { return };
     for (index, word) in row.iter().enumerate() {
         if index > 0 && !word.glued {
@@ -703,7 +695,7 @@ fn wrapped_row(pen: &mut Pen<'_, '_>, cells: &[Cell<'_>], words: &[Word], (from,
 
 /// The row of `^` (the span) and `-` (a secondary span) under the marked cells, where the
 /// terminal draws no curly underline: `^` in the severity's colour, `-` dim.
-fn carets(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, cells: &[Cell<'_>], window: Window) {
+fn carets(pen: &mut Pen<'_>, frame: &Frame<'_>, cells: &[Cell<'_>], window: Window) {
     let width = cells.last().map_or(0, |cell| cell.col.saturating_add(cell.width));
     if !cells.iter().any(|cell| cell.ink != Ink::None && window.screen(cell, width).is_some()) {
         return;
@@ -770,7 +762,7 @@ fn hang(at: u32, width: u32, budget: u32) -> Hang {
 
 /// The labels of one line, rightmost first, each hung from its span; on each row, a dim `│`
 /// above each label still to come whose column the row leaves free.
-fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>]) {
+fn label_rows(pen: &mut Pen<'_>, frame: &Frame<'_>, labels: &[Label<'_>]) {
     let unicode = frame.caps.unicode;
     let glyphs = frame.glyphs;
     let budget = frame.budget;
@@ -823,7 +815,7 @@ fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>]) {
 
 /// `error  the message`, wrapped at words under the message's first column, never leaving one
 /// word alone on its last row.
-fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>) {
+fn headline(pen: &mut Pen<'_>, finding: &Finding<'_>) {
     let caps = pen.caps;
     let word = finding.severity.label();
     let ink = ink(finding.severity);
@@ -856,7 +848,7 @@ fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>) {
 
 /// `╭─ src/main.rs:2:18`: the path in the normal ink (a link where the terminal has them),
 /// the rest dim.
-fn location(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, input: &Input<'_>, lead: &Finding<'_>) {
+fn location(pen: &mut Pen<'_>, frame: &Frame<'_>, input: &Input<'_>, lead: &Finding<'_>) {
     let caps = frame.caps;
     let Some(source) = input.sources.get(index_of(lead.file)) else { return };
     let index = frame.lines.of_byte(lead.primary.start);
@@ -875,9 +867,9 @@ fn location(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, input: &Input<'_>, lead: &
     let room = caps.width().saturating_sub(pen.cols);
     let link = caps.hyperlinks && caps.colour != Colour::None && !source.absolute.is_empty();
     if link {
-        pen.out.str("\x1b]8;;");
+        pen.out.write_str("\x1b]8;;").unwrap();
         url(pen.out, input.link, source.absolute, line, col);
-        pen.out.str("\x1b\\");
+        pen.out.write_str("\x1b\\").unwrap();
     }
     if path.saturating_add(place) <= room {
         pen.safe(Style::PLAIN, source.shown);
@@ -899,38 +891,38 @@ fn location(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, input: &Input<'_>, lead: &
         }
     }
     pen.style(Style::DIM);
-    pen.out.str(":").int(line);
+    pen.out.write_str(":").unwrap();  write!(pen.out, "{}", line).unwrap();
     pen.cols += digits(line) + 1;
     if place > room {
         pen.end();
         pen.style(Style::DIM);
     }
-    pen.out.str(":").int(col);
+    pen.out.write_str(":").unwrap();  write!(pen.out, "{}", col).unwrap();
     pen.cols += digits(col) + 1;
     if link {
-        pen.out.str("\x1b]8;;\x1b\\");
+        pen.out.write_str("\x1b]8;;\x1b\\").unwrap();
     }
     pen.end();
 }
 
 /// `template` with `{path}` (percent-encoded), `{line}` and `{col}` filled in; every byte that
 /// could end the escape (a control, a space, anything not ASCII) percent-encoded.
-fn url(out: &mut dyn Output<'_>, template: &str, path: &str, line: u32, col: u32) {
+fn url(out: &mut dyn Output, template: &str, path: &str, line: u32, col: u32) {
     let mut rest = template.as_bytes();
     while let Some((&byte, tail)) = rest.split_first() {
         if let Some(after) = rest.strip_prefix(b"{path}") {
             for &byte in path.as_bytes() {
-                encoded(byte, PATH_PUNCTUATION, |c| { out.char(c); });
+                encoded(byte, PATH_PUNCTUATION, |c| { { out.write_char(c).unwrap(); }; });
             }
             rest = after;
         } else if let Some(after) = rest.strip_prefix(b"{line}") {
-            out.int(line);
+            write!(out, "{}", line).unwrap();
             rest = after;
         } else if let Some(after) = rest.strip_prefix(b"{col}") {
-            out.int(col);
+            write!(out, "{}", col).unwrap();
             rest = after;
         } else {
-            encoded(byte, b"/-._~:?#[]@!$&'()*+,;=%{}", |c| { out.char(c); });
+            encoded(byte, b"/-._~:?#[]@!$&'()*+,;=%{}", |c| { { out.write_char(c).unwrap(); }; });
             rest = tail;
         }
     }
@@ -947,7 +939,7 @@ fn preview_lines(bytes: &[u8]) -> impl Iterator<Item = (&[u8], u32, bool)> {
 
 /// A fix's lines after the code they change: removed text dim and struck through, inserted
 /// text green; without colour, `[-removed-]{+inserted+}`.
-fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cells: &mut Vec<Cell<'t>>) {
+fn fix<'t>(pen: &mut Pen<'_>, frame: &Frame<'t>, finding: &Finding<'t>, cells: &mut Vec<Cell<'t>>) {
     const MOST: u32 = 12;
     let text = frame.text;
     let (Some(first), Some(last)) = (finding.fix.first(), finding.fix.last()) else { return };
@@ -963,7 +955,7 @@ fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cell
     let mut drawn = 0;
     let mut col = 0;
     cells.clear();
-    let mut flush = |pen: &mut Pen<'_, '_>, cells: &mut Vec<Cell<'t>>, col: &mut u32| {
+    let mut flush = |pen: &mut Pen<'_>, cells: &mut Vec<Cell<'t>>, col: &mut u32| {
         code_line(pen, frame, cells, None, window, false);
         drawn += 1;
         cells.clear();
@@ -996,7 +988,7 @@ fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cell
         let Some(kept) = text.get(index_of(at)..index_of(edit.start)) else { return };
         let mut base = at;
         for (visible, consumed, newline) in preview_lines(kept) {
-            col = push_cells(cells, visible, base, col, &class_of, Diff::Same, unicode, frame.plant);
+            col = push_cells(cells, visible, base, col, &class_of, Diff::Same, unicode);
             if newline && flush(pen, cells, &mut col) {
                 return;
             }
@@ -1007,7 +999,7 @@ fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cell
                 marker(cells, &mut col, "[-", Diff::Removed);
             }
             let Some(removed) = text.get(index_of(edit.start)..index_of(edit.end)) else { return };
-            col = push_cells(cells, removed, edit.start, col, &class_of, Diff::Removed, unicode, frame.plant);
+            col = push_cells(cells, removed, edit.start, col, &class_of, Diff::Removed, unicode);
             if plain {
                 marker(cells, &mut col, "-]", Diff::Removed);
             }
@@ -1017,7 +1009,7 @@ fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cell
                 marker(cells, &mut col, "{+", Diff::Inserted);
             }
             for (visible, _, newline) in preview_lines(edit.insert.as_bytes()) {
-                col = push_cells(cells, visible, u32::MAX, col, &|_| Class::Plain, Diff::Inserted, unicode, frame.plant);
+                col = push_cells(cells, visible, u32::MAX, col, &|_| Class::Plain, Diff::Inserted, unicode);
                 if newline && flush(pen, cells, &mut col) {
                     return;
                 }
@@ -1033,7 +1025,7 @@ fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cell
 
 /// `╰─ fix: blaze check --fix · blaze explain <rule>`, all of it dim, as far as it fits; where
 /// the command cannot apply fixes ([`Fixes::ByHand`]), `apply by hand` in place of the command.
-fn footer(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, input: &Input<'_>, group: &[(usize, &Finding<'_>)], single_fix: bool, alloc: Alloc<'_>) {
+fn footer(pen: &mut Pen<'_>, frame: &Frame<'_>, input: &Input<'_>, group: &[(usize, &Finding<'_>)], single_fix: bool) {
     let caps = frame.caps;
     pen.spaces(frame.gutter + 1);
     pen.put(Style::DIM, frame.glyphs.bottom, 2);
@@ -1151,16 +1143,14 @@ fn fix_callout_styles(caps: Caps) -> (Style, Style, Style, Style, Style) {
 
 /// Draws a prominent rounded green/teal-accented `fix` callout box (`╭─ fix ───...─╮`) in
 /// `Form::Frames`, with crisp ASCII fallback when `!caps.unicode`.
-pub(crate) fn fix_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps) {
+pub(crate) fn fix_callout(out: &mut dyn Output, fix: &FixBox<'_>, caps: Caps) {
     if fix.options.is_empty() {
         return;
     }
-    { let alloc = out.scratch();
-        draw_callout(out, fix, caps, alloc);
-    }
+    draw_callout(out, fix, caps);
 }
 
-fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: Alloc<'_>) {
+fn draw_callout(out: &mut dyn Output, fix: &FixBox<'_>, caps: Caps) {
     let unicode = caps.unicode;
     let box_ch = if unicode { &CALLOUT_UNICODE } else { &CALLOUT_ASCII };
     let (border, title_style, accent, cmd_style, label_style) = fix_callout_styles(caps);
@@ -1171,7 +1161,7 @@ fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: A
     let indent = if width >= 16 { 2 } else { 0 };
     let max_inner = if boxed { width - indent - 2 } else { width };
     let pad = if width >= 20 { 2 } else if width >= 10 { 1 } else { 0 };
-    let mut heading = Buffer::new(alloc);
+    let mut heading = String::new();
     let mut head = Pen::new(&mut heading, caps);
     head.field(title, title_style, Some(title_style));
     head.style(Style::PLAIN);
@@ -1196,7 +1186,7 @@ fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: A
     if !on_border {
         add(pad, heading.as_str());
     }
-    let mut scratch = Buffer::new(alloc);
+    let mut scratch = String::new();
     for (idx, opt) in fix.options.iter().enumerate() {
         if idx > 0 {
             add(0, "");
@@ -1224,7 +1214,7 @@ fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: A
     }
 
     let mut pen = Pen::new(out, caps);
-    let rule = |pen: &mut Pen<'_, '_>, left, right, title: bool| {
+    let rule = |pen: &mut Pen<'_>, left, right, title: bool| {
         pen.spaces(frame_size(indent));
         pen.put(border, left, 1);
         let mut fill = inner;

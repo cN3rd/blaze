@@ -8,7 +8,6 @@ use core::time::Duration;
 
 use blaze_ladder::run::make_one::{LowerBreakdown, MakeSizes};
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use std::vec::Vec;
 
 /// Maximum number of entries retained in each per-worker and merged top-N compile profile table
@@ -128,7 +127,7 @@ fn cmp_largest_key(a: &FnCompileKey<'_>, b: &FnCompileKey<'_>) -> core::cmp::Ord
 /// One compiled function's bounded profiling sample held in a worker or coordinator top-10 table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FnCompileStat {
-    pub(crate) name: String<SharedAlloc<'static>>,
+    pub(crate) name: String,
     pub(crate) lower_ns: u64,
     pub(crate) lower_breakdown: LowerBreakdown,
     pub(crate) build_ns: u64,
@@ -141,7 +140,7 @@ pub(crate) struct FnCompileStat {
 
 impl FnCompileStat {
     pub(crate) fn from_key(key: &FnCompileKey<'_>, alloc: SharedAlloc<'static>) -> Self {
-        let mut name = String::with_capacity_in(key.name.len(), alloc);
+        let mut name = String::with_capacity(key.name.len());
         name.push_str(key.name);
         Self {
             name,
@@ -183,7 +182,7 @@ fn would_accept_key(
 }
 
 fn insert_bounded(
-    list: &mut Vec<FnCompileStat, SharedAlloc<'static>>,
+    list: &mut Vec<FnCompileStat>,
     entry: FnCompileStat,
     cmp: fn(&FnCompileKey<'_>, &FnCompileKey<'_>) -> core::cmp::Ordering,
 ) {
@@ -205,16 +204,16 @@ fn insert_bounded(
 /// compiled function tables collected across `blaze build` and `blaze run`.
 #[derive(Debug)]
 pub(crate) struct CompileTopStats {
-    pub(crate) slowest: Vec<FnCompileStat, SharedAlloc<'static>>,
-    pub(crate) largest: Vec<FnCompileStat, SharedAlloc<'static>>,
+    pub(crate) slowest: Vec<FnCompileStat>,
+    pub(crate) largest: Vec<FnCompileStat>,
     alloc: SharedAlloc<'static>,
 }
 
 impl CompileTopStats {
     pub(crate) fn new_in(alloc: SharedAlloc<'static>) -> Self {
         Self {
-            slowest: Vec::with_capacity_in(TOP_FN_LIMIT, alloc),
-            largest: Vec::with_capacity_in(TOP_FN_LIMIT, alloc),
+            slowest: Vec::with_capacity(TOP_FN_LIMIT),
+            largest: Vec::with_capacity(TOP_FN_LIMIT),
             alloc,
         }
     }
@@ -586,7 +585,7 @@ mod tests {
             let fn_count = tape.int_in(0..=64usize, "fns");
 
             let mut seq = CompileTopStats::new_in(shared);
-            let mut workers: Vec<CompileTopStats, SharedAlloc<'static>> = Vec::with_capacity_in(worker_count, shared);
+            let mut workers: Vec<CompileTopStats> = Vec::with_capacity(worker_count);
             for _ in 0..worker_count {
                 workers.push(CompileTopStats::new_in(shared));
             }
@@ -617,7 +616,7 @@ mod tests {
             }
 
             // Shuffle worker join order.
-            let mut order: Vec<usize, SharedAlloc<'static>> = Vec::with_capacity_in(worker_count, shared);
+            let mut order: Vec<usize> = Vec::with_capacity(worker_count);
             for w in 0..worker_count {
                 order.push(w);
             }
@@ -626,7 +625,7 @@ mod tests {
                 order.swap(i, j);
             }
 
-            let mut opt_workers: Vec<Option<CompileTopStats>, SharedAlloc<'static>> = Vec::with_capacity_in(worker_count, shared);
+            let mut opt_workers: Vec<Option<CompileTopStats>> = Vec::with_capacity(worker_count);
             for w in workers {
                 assert!(w.slowest.len() <= TOP_FN_LIMIT);
                 assert!(w.largest.len() <= TOP_FN_LIMIT);
@@ -675,7 +674,7 @@ mod tests {
         let shared = blaze_own::testing::heap().shared();
 
         let mut top = CompileTopStats::new_in(shared);
-        let mut empty_tables = String::new_in(erased.handle());
+        let mut empty_tables = String::new();
         format_top_fn_tables(&mut empty_tables, &top)?;
         assert!(empty_tables.as_str().is_empty());
 
@@ -706,7 +705,7 @@ mod tests {
             frame_estimate: 145_920, // 142.5 KB
             entry_bytes: 40_960,
         });
-        let mut tables = String::new_in(erased.handle());
+        let mut tables = String::new();
         format_top_fn_tables(&mut tables, &top)?;
         let rendered = tables.as_str();
         assert!(rendered.contains("build top-10 slowest compiled fns:"), "{rendered}");

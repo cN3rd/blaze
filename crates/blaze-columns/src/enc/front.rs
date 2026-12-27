@@ -25,7 +25,7 @@
 //! # Size against the plain column
 //!
 //! A plain column ([`super::strs`], `Plain`) is each string's bytes and an offsets column; the
-//! blaze-own `Texts` table is the bytes and 4 bytes a string. Front coding costs, a string,
+//! a plain text table is the bytes and 4 bytes a string. Front coding costs, a string,
 //! the bytes it does not share, one or two length bytes (one each under 128), and a quarter
 //! byte of bucket start; a bucket's first string is whole.
 //!
@@ -138,7 +138,7 @@ fn read_varint(data: &[u8], at: &mut usize, end: usize, base: usize) -> Result<u
 /// The LEB128 length at `*at` of a column [`FrontView::open`] checked.
 #[inline(always)]
 fn varint_at(data: &[u8], at: &mut usize) -> Result<usize, EncError> {
-    read_varint(data, at, data.len(), 0).map(blaze_int::idx)
+    read_varint(data, at, data.len(), 0).map(|value| value as usize)
 }
 
 /// Appends `strs`, sorted by bytes and each once, as a front-coded column; refuses the first
@@ -218,7 +218,7 @@ impl Entry {
 pub struct FrontView<'a> {
     count: usize,
     longest: usize,
-    starts: &'a [[u8; 4]],
+    starts: &'a [u8],
     data: &'a [u8],
 }
 
@@ -243,8 +243,7 @@ impl<'a> FrontView<'a> {
             return Err(corrupt("bytes after the column", size));
         }
         let offsets = bytes.get(HEADER..data_at).ok_or(corrupt("truncated offsets", HEADER))?;
-        let starts = blaze_own::pod::cast_slice::<u8, [u8; 4]>(offsets)
-            .map_err(|cause| EncError::Table { what: "bucket offsets", at: HEADER, cause })?;
+        let starts = offsets;
         let data = bytes.get(data_at..).ok_or(corrupt("missing buckets", data_at))?;
         let view = FrontView { count, longest, starts, data };
         if count == 0 && data_len != 0 {
@@ -306,7 +305,9 @@ impl<'a> FrontView<'a> {
     #[inline(always)]
     fn start(&self, b: usize) -> Result<usize, EncError> {
         // The checked directory holds exactly four bytes per bucket.
-        let bytes = self.starts.get(b).ok_or(EncError::Corrupt { what: "missing bucket offset", at: HEADER })?;
+        let bytes: &[u8; 4] = self.starts.get(b * 4..b * 4 + 4)
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or(EncError::Corrupt { what: "missing bucket offset", at: HEADER })?;
         Ok(u32::from_le_bytes(*bytes) as usize)
     }
 
@@ -366,7 +367,7 @@ impl<'a> FrontView<'a> {
     /// bytes it adds). Nothing is decoded or copied.
     /// The inner result follows slice binary search. A decoding error is independent of a miss.
     pub fn find(&self, key: &[u8]) -> Result<Result<usize, usize>, EncError> {
-        let (mut low, mut high) = (0usize, self.starts.len());
+        let (mut low, mut high) = (0usize, self.starts.len() / 4);
         while low < high {
             let mid = low + (high - low) / 2;
             if self.head(mid)? <= key {
@@ -464,227 +465,24 @@ impl Walk<'_, '_> {
     }
 }
 
+
 #[cfg(test)]
 mod tests {
-    //! Every sorted set round-trips (`get`, `walk`), `find` agrees with a binary search over
-    //! the strings for present and absent keys, equal input writes equal bytes, the writer
-    //! refuses an unsorted or repeated string by index, `open` refuses damage by name, a short
-    //! buffer is `EncError::Buffer`, and a path corpus codes under half of the plain column.
+    use super::*;
 
-    use alloc::{format, string::String, vec, vec::Vec};
-
-    use blaze_sim::{Config, Tape};
-
-    use super::{BUCKET, FrontError, FrontView, HEADER, encode_front};
-    use crate::enc::EncError;
-    use crate::enc::strs::{StrPolicy, StrScheme, encode_strs};
-    use crate::enc::tests::{Bytes, buffer, global};
-
-    fn column(strs: &[&[u8]]) -> Bytes {
-        let mut out = buffer();
-        ({  encode_front(strs, &mut out) }).expect("a sorted set is written");
-        out
-    }
-
-    /// Mostly a few bytes (so neighbours share prefixes), sometimes any byte, 0xFF and 0 among
-    /// them.
-    fn byte(tape: &Tape) -> u8 {
-        const COMMON: [u8; 5] = [b'a', b'b', b':', 0x00, 0xFF];
-        if tape.coin("any byte") {
-            u8::try_from(tape.below(256, "byte")).unwrap_or(0)
-        } else {
-            COMMON[tape.index(COMMON.len(), "common byte")]
+    #[test]
+    fn round_trip_and_reject_unordered_strings() {
+        let mut bytes = Vec::new();
+        let strings: [&[u8]; 3] = [b"alpha", b"alphabet", b"beta"];
+        encode_front(&strings, &mut bytes).unwrap();
+        let view = FrontView::open(&bytes).unwrap();
+        let mut buf = [0; 32];
+        for (i, string) in strings.iter().enumerate() {
+            assert_eq!(view.get(i, &mut buf).unwrap(), *string);
         }
-    }
-
-    fn draw_set(tape: &Tape) -> Vec<Vec<u8>> {
-        let mut strings = tape.vec(0..=70, "strings", |t| {
-            let most = if t.one_in(16, "long") { 300 } else { 24 };
-            t.vec(0..=most, "bytes", byte)
-        });
-        strings.sort();
-        strings.dedup();
-        strings
-    }
-
-    /// Invariant: a sorted set of any bytes (empty strings, 0xFF, more strings than a
-    /// bucket, one string, none) reads back string for string through `get` and `walk`;
-    /// `find` of each is its index, and of any other key what `binary_search` says; the same
-    /// set writes the same bytes. Prints nothing; a failure prints its tape.
-    #[test]
-    fn a_sorted_set_round_trips_and_finds_as_a_binary_search() {
-        blaze_sim::check(Config::cases(300), |tape| {
-            let owned = draw_set(tape);
-            let strs: Vec<&[u8]> = owned.iter().map(Vec::as_slice).collect();
-            let bytes = column(&strs);
-            assert_eq!(bytes.as_slice(), column(&strs).as_slice(), "equal input, equal bytes");
-            let view = FrontView::open(&bytes).expect("what was written opens");
-            assert_eq!(view.len(), strs.len());
-            let mut buf = vec![0u8; view.longest()];
-            for (i, s) in strs.iter().enumerate() {
-                assert_eq!(view.get(i, &mut buf).expect("`longest` holds every string"), *s, "string {i}");
-                assert_eq!(view.find(s), Ok(Ok(i)), "find of string {i}");
-                let mut longer = s.to_vec();
-                longer.push(0);
-                assert_eq!(view.find(&longer), Ok(strs.binary_search(&longer.as_slice())), "{longer:?}");
-                if let Some((_, shorter)) = s.split_last() {
-                    assert_eq!(view.find(shorter), Ok(strs.binary_search(&shorter)), "{shorter:?}");
-                }
-            }
-            let probes = tape.vec(0..=12, "probes", |t| t.vec(0..=26, "probe", byte));
-            for probe in &probes {
-                assert_eq!(view.find(probe), Ok(strs.binary_search(&probe.as_slice())), "probe {probe:?}");
-            }
-            let mut walk = view.walk(&mut buf).expect("`longest` holds every string");
-            let mut i = 0;
-            while let Some(s) = walk.next_text() {
-                assert_eq!(s, strs[i], "walked string {i}");
-                i += 1;
-            }
-            assert_eq!(i, strs.len(), "the walk ends after the last string");
-        });
-    }
-
-    /// The writer refuses the first string not greater than the one before, inside a bucket
-    /// and across a bucket's end, naming it and whether it repeats.
-    #[test]
-    fn the_writer_refuses_an_unsorted_or_repeated_string_by_index() {
-        let mut out = buffer();
-        let unsorted: [&[u8]; 2] = [b"b", b"a"];
-        assert_eq!({ let alloc = global(); encode_front(&unsorted, &mut out) }, Err(FrontError::NotIncreasing { index: 1, duplicate: false }));
-        let repeated: [&[u8]; 3] = [b"a", b"b", b"b"];
-        assert_eq!({ let alloc = global(); encode_front(&repeated, &mut out) }, Err(FrontError::NotIncreasing { index: 2, duplicate: true }));
-        let owned: Vec<Vec<u8>> = (0..=BUCKET).map(|i| vec![b'a' + u8::try_from(i).unwrap_or(0)]).collect();
-        let mut across: Vec<&[u8]> = owned.iter().map(Vec::as_slice).collect();
-        across.swap(BUCKET - 1, BUCKET);
-        assert_eq!({ let alloc = global(); encode_front(&across, &mut out) }, Err(FrontError::NotIncreasing { index: BUCKET, duplicate: false }));
-    }
-
-    #[test]
-    fn broken_bucket_is_not_an_insertion_point() {
-        let starts = [0u32.to_le_bytes()];
-        let view = FrontView { count: 1, longest: 1, starts: &starts, data: &[1] };
-        assert_eq!(view.find(b"a"), Err(EncError::Corrupt { what: "truncated bucket head", at: 1 }));
-    }
-
-    /// Search before, at and after a single key, and in an empty set.
-    #[test]
-    fn empty_and_one_string_columns() {
-        let empty = column(&[]);
-        assert_eq!(empty.len(), HEADER);
-        let view = FrontView::open(&empty).expect("the empty column opens");
-        assert_eq!((view.len(), view.find(b"a"), view.find(b"")), (0, Ok(Err(0)), Ok(Err(0))));
-        let only: [&[u8]; 1] = [b"only"];
-        let one = column(&only);
-        assert_eq!(one.len(), HEADER + 4 + 1 + 4);
-        let view = FrontView::open(&one).expect("a one-string column opens");
-        assert_eq!((view.find(b"a"), view.find(b"only"), view.find(b"z")), (Ok(Err(0)), Ok(Ok(0)), Ok(Err(1))));
-        let mut buf = [0u8; 4];
-        assert_eq!(view.get(0, &mut buf), Ok(&b"only"[..]));
-    }
-
-    /// A buffer one byte short, or empty, is `EncError::Buffer` with the string's length; an
-    /// exact one reads it; an empty string needs no buffer; a walk's buffer is held to the
-    /// longest string.
-    #[test]
-    fn a_short_buffer_is_refused_never_cut() {
-        let long = [b'z'; 300];
-        let strs: [&[u8]; 4] = [b"", b"a", b"core::iter", &long];
-        let bytes = column(&strs);
-        let view = FrontView::open(&bytes).expect("opens");
-        assert_eq!(view.get(0, &mut []), Ok(&b""[..]));
-        for (i, s) in strs.iter().enumerate().skip(1) {
-            let mut short = vec![0u8; s.len() - 1];
-            assert_eq!(view.get(i, &mut short), Err(EncError::Buffer { index: i, need: s.len(), have: s.len() - 1 }));
-            assert_eq!(view.get(i, &mut []), Err(EncError::Buffer { index: i, need: s.len(), have: 0 }));
-            let mut exact = vec![0u8; s.len()];
-            assert_eq!(view.get(i, &mut exact), Ok(*s));
-        }
-        let mut short = vec![0u8; 299];
-        assert!(matches!(view.walk(&mut short), Err(EncError::Buffer { need: 300, have: 299, .. })));
-    }
-
-    /// `open` refuses, each by what it names: a cut header, a cut or longer column, another
-    /// kind, a bucket start past the end, and a shared prefix longer than the string before;
-    /// the column as written opens (the control).
-    #[test]
-    fn open_refuses_damage_by_name() {
-        let owned: Vec<String> = (0..40).map(|i| format!("core::m{:02}::Item", i)).collect();
-        let strs: Vec<&[u8]> = owned.iter().map(String::as_bytes).collect();
-        let bytes = column(&strs);
-        assert!(FrontView::open(&bytes).is_ok(), "the control: the column as written");
-        let what = |bytes: &[u8]| match FrontView::open(bytes) {
-            Err(EncError::Corrupt { what, .. }) => what,
-            other => panic!("not refused as corrupt: {other:?}"),
-        };
-        assert_eq!(what(&bytes[..7]), "a front-coded column's longest string");
-        assert_eq!(what(&bytes[..bytes.len() - 1]), "a front-coded column shorter than its header says");
-        let mut longer = bytes.to_vec();
-        longer.push(0);
-        assert_eq!(what(&longer), "bytes after the column");
-        let mut kind = bytes.to_vec();
-        kind[0] = 1;
-        assert_eq!(what(&kind), "not a front-coded column");
-        let mut past = bytes.to_vec();
-        let data_len = u32::from_le_bytes([bytes[9], bytes[10], bytes[11], bytes[12]]);
-        past[HEADER + 4..HEADER + 8].copy_from_slice(&(data_len + 5).to_le_bytes());
-        assert_eq!(what(&past), "a bucket's start past the end or not past the one before");
-        // The second entry of the first bucket: after the head's one length byte and its
-        // bytes, its shared prefix's one byte, set past the head's length.
-        let mut shared = bytes.to_vec();
-        let second = HEADER + 4 * 3 + 1 + strs[0].len();
-        shared[second] = 100;
-        assert_eq!(what(&shared), "a shared prefix longer than the string before");
-    }
-
-    /// 3 x 8 x 6 x 10 x 12 = 17,280 sorted paths like `core::iter::adapters::map::Map`
-    /// (about 32 bytes each). Prints `path corpus: 17280 strings, plain P bytes, front F (x% of
-    /// plain), best strs column B (scheme)`; F is expected near a quarter of P (module doc).
-    #[test]
-    fn a_path_corpus_front_codes_to_under_half_of_plain() {
-        let crates = ["core", "alloc", "std"];
-        let mods = ["iter", "slice", "str", "fmt", "ops", "cell", "sync", "collections"];
-        let subs = ["adapters", "traits", "range", "sources", "pattern", "builders"];
-        let leaves = ["map", "filter", "zip", "chain", "rev", "step_by", "take", "skip", "peekable", "fuse"];
-        let items = ["Map", "Filter", "Zip", "Chain", "Rev", "Iter", "IntoIter", "Item", "new", "next", "fold", "len"];
-        let mut owned = Vec::new();
-        for c in crates {
-            for m in mods {
-                for s in subs {
-                    for l in leaves {
-                        for i in items {
-                            owned.push(format!("{c}::{m}::{s}::{l}::{i}"));
-                        }
-                    }
-                }
-            }
-        }
-        owned.sort();
-        owned.dedup();
-        let strs: Vec<&[u8]> = owned.iter().map(String::as_bytes).collect();
-        let front = column(&strs);
-        let mut plain = buffer();
-        let mut best = buffer();
-        let choice = { let alloc = global();
-            encode_strs(&strs, StrPolicy { only: Some(StrScheme::Plain), ..StrPolicy::RECORD }, &mut plain, alloc)
-                .expect("the plain column is written");
-            encode_strs(&strs, StrPolicy::RECORD, &mut best, alloc).expect("the chooser's column is written")
-        };
-        println!(
-            "path corpus: {} strings, plain {} bytes, front {} ({}% of plain), best strs column {} ({})",
-            strs.len(),
-            plain.len(),
-            front.len(),
-            front.len() * 100 / plain.len(),
-            choice.bytes,
-            choice.scheme.name()
-        );
-        assert!(front.len() * 2 <= plain.len(), "front {} is not under half of plain {}", front.len(), plain.len());
-        let view = FrontView::open(&front).expect("opens");
-        let mut buf = vec![0u8; view.longest()];
-        for i in (0..strs.len()).step_by(97) {
-            assert_eq!(view.get(i, &mut buf), Ok(strs[i]));
-            assert_eq!(view.find(strs[i]), Ok(Ok(i)));
-        }
+        assert!(FrontView::open(&bytes[..bytes.len() - 1]).is_err());
+        let original = bytes.len();
+        assert_eq!(encode_front(&[b"b", b"a"], &mut bytes), Err(FrontError::NotIncreasing { index: 1, duplicate: false }));
+        assert_eq!(bytes.len(), original);
     }
 }

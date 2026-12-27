@@ -64,7 +64,7 @@ fn a_trap_is_said_by_its_reason_and_the_call_it_ends() {
     }
     declare(&mut record, &BasicDeclares).unwrap_or_else(|e| panic!("the record declares: {e:?}"));
     let sealed = seal(record).unwrap_or_else(|e| panic!("the record seals: {e:?}"));
-    let mut bytes = Vec::new_in(alloc);
+    let mut bytes = Vec::new();
     encode(&sealed, &mut bytes);
 
     let at = Spot { placed: Placed::Code, symbol: Symbol(FUNCTION), record: RecordId([0x2d; 32]), offset: 0x3fc };

@@ -69,15 +69,15 @@ pub struct Hole {
 /// The side table: every hole of the body and their candidates.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Suggests<'a> {
-    pub holes: Vec<Hole, Alloc<'a>>,
-    pub cands: Vec<Cand, Alloc<'a>>,
+    pub holes: Vec<Hole>,
+    pub cands: Vec<Cand>,
     /// The steps [`collect`] took: 0 for a body with no hole.
     pub steps: u32,
 }
 
 impl<'a> Suggests<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Suggests<'a> {
-        Suggests { holes: Vec::new_in(alloc), cands: Vec::new_in(alloc), steps: 0 }
+        Suggests { holes: Vec::new(), cands: Vec::new(), steps: 0 }
     }
 
     /// `hole`'s candidates.

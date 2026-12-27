@@ -83,19 +83,19 @@ impl Class {
 /// the request's arena when made or appended to this request.
 pub struct Block<'a> {
     borrowed: &'a [u8],
-    owned: Vec<u8, SharedAlloc<'a>>,
+    owned: Vec<u8>,
 }
 
 impl<'a> Block<'a> {
     pub fn new_in(borrowed: &'a [u8], alloc: SharedAlloc<'a>) -> Self {
-        Self { borrowed, owned: Vec::new_in(alloc) }
+        Self { borrowed, owned: Vec::new() }
     }
 
     pub fn as_slice(&self) -> &[u8] {
         if self.owned.is_empty() { self.borrowed } else { self.owned.as_slice() }
     }
 
-    pub fn owned_mut(&mut self) -> &mut Vec<u8, SharedAlloc<'a>> {
+    pub fn owned_mut(&mut self) -> &mut Vec<u8> {
         if !self.borrowed.is_empty() {
             self.owned.extend_from_slice(self.borrowed);
             self.borrowed = &[];
@@ -104,7 +104,7 @@ impl<'a> Block<'a> {
     }
 }
 
-pub fn word(out: &mut Vec<u8, SharedAlloc<'_>>, value: u32) {
+pub fn word(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
@@ -127,7 +127,7 @@ fn path_len(len: usize) -> Result<u32, SizeError> {
 }
 
 pub fn finding(
-    block: &mut Vec<u8, SharedAlloc<'_>>, rule: u16, start: u32, end: u32, path: Option<&[u8]>, words: &[u8],
+    block: &mut Vec<u8>, rule: u16, start: u32, end: u32, path: Option<&[u8]>, words: &[u8],
 ) -> Result<(), SizeError> {
     let size = path.map(|p| path_len(p.len())).transpose()?.unwrap_or(NO_PATH);
     let message = wire_len(words.len(), "a finding exceeds the lines record limit")?;
@@ -153,7 +153,7 @@ pub enum Placement {
 }
 
 pub fn placed(
-    block: &mut Vec<u8, SharedAlloc<'_>>, rule: u16, place: Placement, path: &[u8],
+    block: &mut Vec<u8>, rule: u16, place: Placement, path: &[u8],
     edition: blaze_surface::Edition, words: &[u8],
 ) -> Result<(), SizeError> {
     let size = path_len(path.len())?;
@@ -185,7 +185,7 @@ pub fn placed(
     Ok(())
 }
 
-pub fn note(block: &mut Vec<u8, SharedAlloc<'_>>, class: Class, words: &[u8]) -> Result<(), SizeError> {
+pub fn note(block: &mut Vec<u8>, class: Class, words: &[u8]) -> Result<(), SizeError> {
     let message = wire_len(words.len(), "a note exceeds the lines record limit")?;
     block.push(NOTE);
     block.push(match class {
@@ -203,7 +203,7 @@ pub fn note(block: &mut Vec<u8, SharedAlloc<'_>>, class: Class, words: &[u8]) ->
 }
 
 pub fn view(
-    block: &mut Vec<u8, SharedAlloc<'_>>, kind: u8, subject: ContentId, at: u32, units: &[ViewUnit<'_>],
+    block: &mut Vec<u8>, kind: u8, subject: ContentId, at: u32, units: &[ViewUnit<'_>],
 ) -> Result<(), SizeError> {
     let count = wire_len(units.len(), "too many units in a lines view")?;
     let start = block.len();

@@ -96,7 +96,7 @@ fn f16_f128_lits_and_abi() {
     };
     let (ch, cq, cq4) = (class(h), class(q), class(q4));
     assert_eq!((ch, cq, cq4), (Class::Float { size: 2 }, Class::Float { size: 16 }, Class::Hfa { count: 4, size: 16 }));
-    let mut locs = Vec::new_in(Global);
+    let mut locs = Vec::new();
     if let Err(err) = assign(&[ch, cq, cq4], None, Platform::Apple, &mut locs) {
         panic!("assigns: {err:?}");
     }

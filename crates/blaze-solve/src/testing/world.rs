@@ -2,14 +2,13 @@
 //! lowered into one portable table and the records `Facts` answers with, and the lowering of a
 //! case's goals into the arena.
 
-use blaze_own::Int as _;
 use alloc::collections::BTreeMap;
 use std::collections::{HashMap, HashSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use blaze_own::cap;
+use alloc::vec as cap;
 
 use super::parse::{BoundA, CaseError, DeclA, Lt, ParamA, Parsed, PredA, TyA};
 use crate::assembly::Clause;
@@ -25,7 +24,7 @@ use crate::tys::Tys;
 use super::tys::TestTys;
 
 fn fnv(s: &str, seed: u64) -> u64 {
-    let h = blaze_fnv::Fnv1a64::from_state(blaze_fnv::FNV64_OFFSET ^ seed).str(s).get();
+    let h = crate::fnv::Fnv1a64::from_state(crate::fnv::OFFSET ^ seed).str(s).get();
     h ^ (h >> 31)
 }
 
@@ -107,7 +106,7 @@ impl Sink for Table {
         if let Some(&t) = self.map.get(&k) {
             return Ok(t);
         }
-        let t = Ty(self.nodes.len().truncate_to::<u32>());
+        let t = Ty((self.nodes.len() as u32));
         self.nodes.push(k);
         self.map.insert(k, t);
         Ok(t)
@@ -120,7 +119,7 @@ impl Sink for Table {
         if let Some(&l) = self.list_map.get(xs) {
             return Ok(l);
         }
-        let l = List { start: self.lists.len().truncate_to::<u32>(), len: xs.len().truncate_to::<u32>() };
+        let l = List { start: (self.lists.len() as u32), len: (xs.len() as u32) };
         self.lists.extend_from_slice(xs);
         self.list_map.insert(xs.to_vec(), l);
         Ok(l)
@@ -662,7 +661,7 @@ impl Names {
         let (sc, bound, p) = match p {
             PredA::ForAll(names, inner) => {
                 bound_indices = name_indices(names);
-                (ScopeLookup { params: sc.params, bound: Some(&bound_indices) }, names.len().truncate_to::<u32>(), &**inner)
+                (ScopeLookup { params: sc.params, bound: Some(&bound_indices) }, (names.len() as u32), &**inner)
             }
             PredA::Bound(..) | PredA::Eq(..) | PredA::Normalizes(..) | PredA::Wf(_) | PredA::Sub(..)
             | PredA::Const(..) => (sc, 0, p),
@@ -710,7 +709,7 @@ impl Names {
     /// The where-clauses of generic parameters: their bounds, and `P: Sized` unless `?Sized`.
     fn param_clauses<S: Sink>(&self, s: &mut S, sc: ScopeLookup<'_>, line: u32, first: u32, params: &[ParamA], out: &mut Vec<Pred>) -> Parsed<()> {
         for (i, p) in params.iter().enumerate() {
-            let t = s.node(TyKind::Param(first + i.truncate_to::<u32>())).map_err(|x| solve_err(line, x))?;
+            let t = s.node(TyKind::Param(first + i as u32)).map_err(|x| solve_err(line, x))?;
             self.sized(s, line, t, &p.bounds, out)?;
             for b in &p.bounds {
                 self.bound(s, sc, line, t, b, out)?;
@@ -737,7 +736,7 @@ impl Names {
             if u {
                 continue;
             }
-            let t = s.node(TyKind::Param(i.truncate_to::<u32>())).map_err(|x| solve_err(line, x))?;
+            let t = s.node(TyKind::Param(i as u32)).map_err(|x| solve_err(line, x))?;
             self.sized(s, line, t, &[], &mut preds)?;
         }
         out.extend(preds.into_iter().map(|pred| Clause { pred, bound: 0 }));
@@ -798,12 +797,6 @@ struct Bucket {
     digest: u64,
 }
 
-impl Drop for Bucket {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.columns, cap::Vec::new()));
-    }
-}
-
 /// A case's world.
 pub struct World {
     pub names: Names,
@@ -822,7 +815,7 @@ pub struct World {
 }
 
 fn digest_of(d: &DeclA, salt: Def) -> u64 {
-    fnv(&format!("{d:?}"), salt.0.truncate_to::<u64>())
+    fnv(&format!("{d:?}"), salt.0 as u64)
 }
 
 impl World {
@@ -838,7 +831,7 @@ impl World {
                     let def = def_of("trait", name);
                     let tn = TraitName {
                         def,
-                        generics: 1 + params.len().truncate_to::<u32>(),
+                        generics: 1 + (params.len() as u32),
                         auto: attrs.auto,
                         supers: supers.iter().filter(|b| !b.maybe).map(|b| b.trait_.clone()).collect(),
                     };
@@ -934,7 +927,7 @@ impl World {
                         wheres.push(c.pred);
                     }
                 }
-                let generics = pn.len().truncate_to::<u32>();
+                let generics = (pn.len() as u32);
                 let mut assoc = Vec::new();
                 let mut item_bounds = Vec::new();
                 for it in items {
@@ -944,13 +937,13 @@ impl World {
                     let item_param_indices = name_indices(&ipn);
                     let isc = ScopeLookup { params: &item_param_indices, bound: None };
                     let mut a = Vec::new();
-                    for i in 0..ipn.len().truncate_to::<u32>() {
+                    for i in 0..(ipn.len() as u32) {
                         a.push(t.node(TyKind::Param(i)).map_err(e)?);
                     }
                     let al = t.list(&a).map_err(e)?;
                     let ak = if kind == AssocKind::Const { AliasKind::Const } else { AliasKind::Projection };
                     let alias = t.node(TyKind::Alias(Rigid::No, ak, idef, al)).map_err(e)?;
-                    let start = item_bounds.len().truncate_to::<u32>();
+                    let start = (item_bounds.len() as u32);
                     if kind == AssocKind::Type {
                         names.sized(t, line, alias, &it.bounds, &mut item_bounds)?;
                         for b in &it.bounds {
@@ -963,9 +956,9 @@ impl World {
                     };
                     assoc.push(AssocTy {
                         def: idef,
-                        own_generics: it.params.len().truncate_to::<u32>(),
+                        own_generics: (it.params.len() as u32),
                         bounds_start: start,
-                        bounds_len: item_bounds.len().truncate_to::<u32>() - start,
+                        bounds_len: (item_bounds.len() as u32) - start,
                         default,
                     });
                     self.assocs.insert(
@@ -975,8 +968,8 @@ impl World {
                             trait_: Some(def),
                             kind,
                             parent_generics: generics,
-                            own_generics: it.params.len().truncate_to::<u32>(),
-                            digest: fnv(&format!("{it:?}"), idef.0.truncate_to::<u64>()),
+                            own_generics: (it.params.len() as u32),
+                            digest: fnv(&format!("{it:?}"), idef.0 as u64),
                         },
                     );
                     if let Some(l) = &it.lang {
@@ -1030,11 +1023,11 @@ impl World {
                 let mut fields = Vec::new();
                 let mut vs = Vec::new();
                 for v in variants {
-                    let start = fields.len().truncate_to::<u32>();
+                    let start = (fields.len() as u32);
                     for f in v {
                         fields.push(names.ty(t, sc, line, f)?);
                     }
-                    vs.push((start, v.len().truncate_to::<u32>()));
+                    vs.push((start, (v.len() as u32)));
                 }
                 let mut wheres = Vec::new();
                 names.param_clauses(t, sc, line, 0, params, &mut wheres)?;
@@ -1086,7 +1079,7 @@ impl World {
                     def,
                     AdtRec {
                         flags: AdtFlags(flags),
-                        generics: pn.len().truncate_to::<u32>(),
+                        generics: (pn.len() as u32),
                         fields,
                         variants: vs,
                         sized_tail,
@@ -1131,7 +1124,7 @@ impl World {
                     if it.is_default {
                         fl |= ImplFlags::DEFAULT;
                     }
-                    assoc.push(ImplAssoc { trait_item: item, value, own_generics: it.params.len().truncate_to::<u32>(), is_default: it.is_default });
+                    assoc.push(ImplAssoc { trait_item: item, value, own_generics: (it.params.len() as u32), is_default: it.is_default });
                 }
                 if attrs.const_ {
                     fl |= ImplFlags::CONST;
@@ -1189,7 +1182,7 @@ impl World {
                 if !attrs.extern_ {
                     self.local.insert(def);
                 }
-                self.fns.insert(def, FnRec { generics: pn.len().truncate_to::<u32>(), io, flags, digest: digest_of(d, def) });
+                self.fns.insert(def, FnRec { generics: (pn.len() as u32), io, flags, digest: digest_of(d, def) });
             }
             DeclA::Opaque { name, params, bounds, hidden } => {
                 let def = names.opaques[name];
@@ -1197,7 +1190,7 @@ impl World {
                 let param_indices = name_indices(&pn);
                 let sc = ScopeLookup { params: &param_indices, bound: None };
                 let mut a = Vec::new();
-                for i in 0..pn.len().truncate_to::<u32>() {
+                for i in 0..(pn.len() as u32) {
                     a.push(t.node(TyKind::Param(i)).map_err(e)?);
                 }
                 let al = t.list(&a).map_err(e)?;
@@ -1211,7 +1204,7 @@ impl World {
                     None => None,
                 };
                 self.local.insert(def);
-                self.opaques.insert(def, OpaqueRec { generics: pn.len().truncate_to::<u32>(), bounds: bs, hidden, digest: digest_of(d, def) });
+                self.opaques.insert(def, OpaqueRec { generics: (pn.len() as u32), bounds: bs, hidden, digest: digest_of(d, def) });
             }
             DeclA::Foreign { attrs, name } => {
                 let def = names.foreign[name];
@@ -1274,7 +1267,7 @@ impl World {
                     list.iter().map(|d| prefilter::fingerprint_impl(portable, self.impls[d].args)).collect();
                 let digest = prefilter::bucket_digest(list.iter().zip(&fps).map(|(&d, fp)| (d, self.impls[&d].digest, fp)));
                 let mut bucket = Bucket { impls: list, columns: cap::Vec::new(), stride: 0, digest };
-                bucket.stride = { 
+                bucket.stride = {
                     prefilter::columns_into(&fps, &mut bucket.columns)
                 };
                 self.buckets.insert((tr, s), bucket);
@@ -1384,7 +1377,7 @@ impl Facts for World {
         };
         Ok(ImplSet {
             impls: &b.impls,
-            columns: Columns { bytes: &b.columns, stride: b.stride, len: b.impls.len().truncate_to::<u32>() },
+            columns: Columns { bytes: &b.columns, stride: b.stride, len: (b.impls.len() as u32) },
             digest: b.digest,
         })
     }

@@ -58,7 +58,7 @@ fn push_part(out: &mut String<&Frame>, part: &str) {
 pub fn words<'f>(
     cell: Option<[u8; 16]>, kind: RootKind, head: &str, why: &str, group: &str, frame: &'f Frame,
 ) -> String<&'f Frame> {
-    let mut out = String::new_in(frame);
+    let mut out = String::new();
     out.push_str(kind.tag());
     match cell {
         Some(bytes) => {
@@ -155,7 +155,7 @@ pub fn groups<'a, 'b, 'f>(
 ) -> Vec<Group<'a, 'b>, &'f Frame> {
     all.as_mut_slice().sort_unstable();
     all.dedup();
-    let mut groups = Vec::new_in(frame);
+    let mut groups = Vec::new();
     for rows in all.as_slice().chunk_by(|a, b| a.0 == b.0) {
         if let Some(first) = rows.first() {
             groups.push(Group { why: first.0, rows });

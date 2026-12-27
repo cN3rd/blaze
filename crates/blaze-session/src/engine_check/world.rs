@@ -108,7 +108,7 @@ impl<'f> Builder<'f> {
                 let bytes = encoded.try_as_slice().map_err(CliError::RecordEncode)?;
                 let capacity = bytes.len().checked_add(15).filter(|&n| isize::try_from(n).is_ok())
                     .ok_or_else(|| CliError::Text { what: "aligned implementation bucket exceeds the address space" })?;
-                let mut buffer = Vec::<u8, _>::with_capacity_in(capacity, frame);
+                let mut buffer = Vec::<u8, _>::with_capacity(capacity);
                 let pad = buffer.as_ptr().align_offset(16);
                 if pad > 15 {
                     return Err(CliError::Text { what: "cannot align implementation bucket" });

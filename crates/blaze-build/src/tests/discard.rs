@@ -16,7 +16,7 @@ fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, g: PNode) -> Result<Vec<i3
     let mut ground = PortableTys::new_in(Alloc::global());
     let main = build_instance(w, b, MAIN, root, &[], &mut ground)?;
     #[cfg(not(target_arch = "aarch64"))]
-    let seen: Vec<i32, Global> = Vec::new_in(Global);
+    let seen: Vec<i32, Global> = Vec::new();
     #[cfg(target_arch = "aarch64")]
     let seen = {
         let mut gb = BodyBuf::new();
@@ -87,7 +87,7 @@ fn underscore_assign_is_let_underscore() {
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     let a = b.bind("a");
     let g1 = g_lit(&mut b, 1);
     stmts.push(Stmt::Let { pat: a, ty: None, init: Some(g1), else_: None });
@@ -121,7 +121,7 @@ fn underscore_assign_after_late_init_and_parens_does_not_drop_early() {
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     let a = b.bind("a");
     stmts.push(Stmt::Let { pat: a, ty: None, init: None, else_: None });
     let lhs_a = b.local(a);

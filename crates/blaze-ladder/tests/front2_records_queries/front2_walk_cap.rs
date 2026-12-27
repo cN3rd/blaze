@@ -114,7 +114,7 @@ fn a_walk_over_a_low_cap_stops_and_says_what_it_met() {
         let roots: Vec<blaze_id::ItemKey> = free_fns(names).into_iter().filter(|(n, _)| n == "main").map(|(_, k)| k).collect();
         assert_eq!(roots.len(), 1, "the program has one `main`");
         let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-        let mut left_out = Vec::new_in(Global);
+        let mut left_out = Vec::new();
         let low = Within { crates: None, most_fns: Some(2) };
         let stopped = Front2Program::survey_within(names, &frame, files, &roots, low, &mut left_out, None, blaze_own::Alloc::global());
         let Err(e) = stopped else { panic!("a walk of five fns stops at a cap of 2") };
@@ -130,7 +130,7 @@ fn a_walk_over_a_low_cap_stops_and_says_what_it_met() {
         assert!(said.contains("STILL QUEUED ("), "the queued block: {said}");
         assert!(said.lines().count() <= 3 + 15 + 1 + 10 + 1 + 20, "the message is bounded: {said}");
         // CONTROL: the cap by need lets the same walk end.
-        let mut left_out = Vec::new_in(Global);
+        let mut left_out = Vec::new();
         let program = Front2Program::survey_within(names, &frame, files, &roots, Within::ALL, &mut left_out, None, blaze_own::Alloc::global())
             .unwrap_or_else(|e| panic!("control: the walk under the cap by need ends: {e}"));
         let tabled: usize = program.reached_by_crate().iter().map(|(_, n)| n).sum();
@@ -154,7 +154,7 @@ fn a_root_that_does_not_lower_is_left_out_under_within() {
         let roots: Vec<blaze_id::ItemKey> = fns.iter().map(|(_, k)| *k).collect();
         assert_eq!(fns.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["bad", "good"], "the fixture's two roots");
         let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-        let mut left_out = Vec::new_in(Global);
+        let mut left_out = Vec::new();
         let crates = [0usize];
         let within = Within { crates: Some(&crates), most_fns: None };
         let program = Front2Program::survey_within(names, &frame, files, &roots, within, &mut left_out, None, blaze_own::Alloc::global())
@@ -172,7 +172,7 @@ fn a_root_that_does_not_lower_is_left_out_under_within() {
         let fns = blaze_ladder::seam::FrontEnd::fn_count(&program);
         assert_eq!(fns, 1, "the table holds `good` alone: {fns} rows");
         // CONTROL: without `Within`, the root's refusal stops the survey (a suite's rows).
-        let mut left_out = Vec::new_in(Global);
+        let mut left_out = Vec::new();
         let control = Front2Program::survey_from(names, &frame, files, &roots, &mut left_out, None, blaze_own::Alloc::global());
         match control {
             Err(Front2Refusal::Lower(_)) => println!("CONTROL: survey_from stops at `bad`"),

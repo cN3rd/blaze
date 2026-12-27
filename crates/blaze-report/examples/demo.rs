@@ -13,9 +13,10 @@
 use blaze_report::Severity;
 use blaze_report::frame::words::{Area, say_into, wording};
 use blaze_report::frame::{
-    Background, Buffer, Caps, Closing, Colour, Counts, Edit, Finding, Fixes, Form, Input, LINK_FILE, Mark, Source,
+    Background, Caps, Closing, Colour, Counts, Edit, Finding, Fixes, Form, Input, LINK_FILE, Mark, Source,
     background, closing_into, render_into,
 };
+use std::string::String;
 
 const PROJECT: &str = "/Volumes/Projects/tmp/hello-world";
 
@@ -29,7 +30,6 @@ fn span<'l>(text: &str, needle: &str, nth: usize, label: &'l str) -> Result<Mark
 }
 
 fn main() -> Result<(), String> {
-    let heap = blaze_own::Heap::process();
     let mut caps = Caps::RICH;
     let mut width: u16 = 100;
     let mut bg = match std::env::var("COLORFGBG") {
@@ -113,8 +113,8 @@ fn main() -> Result<(), String> {
     };
     let second = Finding { primary: span(&main_rs, "?", 1, refused.label)?, ..first };
 
-    let mut headline = Buffer::new(heap.alloc());
-    let mut label = Buffer::new(heap.alloc());
+    let mut headline = String::new();
+    let mut label = String::new();
     let name = say_into(Area::Cli, 2, &["bstd"], &mut headline, &mut label).map_err(|error| format!("cli rule 2: {error:?}"))?;
     let dependency = Finding {
         severity: Severity::Error,
@@ -209,10 +209,10 @@ fn main() -> Result<(), String> {
         &[Finding { severity: Severity::Warning, ..advice }],
         &[advice],
     ];
-    let mut out = Buffer::new(heap.alloc());
+    let mut out = String::new();
     let mut counts = Counts { files: 8, ..Counts::default() };
     for findings in fixtures {
-        render_into(&mut out, &Input { findings, sources: &sources, link: LINK_FILE, fixes: Fixes::ByHand, ids: &[] }, caps, heap.alloc())
+        render_into(&mut out, &Input { findings, sources: &sources, link: LINK_FILE, fixes: Fixes::ByHand, ids: &[] }, caps)
             .map_err(|error| format!("render fixture: {error:?}"))?;
         out.push_str("\n");
         for finding in findings {

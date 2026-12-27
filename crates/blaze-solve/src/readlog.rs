@@ -17,14 +17,10 @@
 //! evaluation alone (rule 25); a writer that wants another order sorts once where it writes.
 
 use alloc::vec::Vec;
-use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
+use alloc::vec::Vec as CapVec;
 
-use crate::guarded::{Guarded, guard};
 
 use crate::error::SolveError;
 use crate::facts::{Log, Read};
@@ -32,8 +28,8 @@ use crate::facts::{Log, Read};
 const NONE: u32 = u32::MAX;
 
 /// A log of dense ids in nested segments, each a set (the module doc).
-pub struct SegLog<'a> {
-    columns: Guarded<'a, SegmentColumns>,
+pub struct SegLog {
+    columns: SegmentColumns,
 }
 
 /// `SegLog::push` checks both the id and the log position with `error::row`.
@@ -48,32 +44,32 @@ struct SegmentColumns {
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
 const _: () = assert!(core::mem::size_of::<SegmentColumns>() == 72);
 
-impl<'a> SegLog<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> SegLog<'a> {
+impl SegLog {
+    pub fn new() -> SegLog {
         let columns = SegmentColumns { log: Vec::new(), prev: Vec::new(), last: Vec::new() };
-        SegLog { columns: guard(columns, alloc) }
+        SegLog { columns: (columns) }
     }
 
     pub fn len(&self) -> usize {
-        self.columns.0.log.len()
+        self.columns.log.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.columns.0.log.is_empty()
+        self.columns.log.is_empty()
     }
 
     /// The ids from position `lo` on.
     pub fn from(&self, lo: usize) -> &[u32] {
-        self.columns.0.log.get(lo..).unwrap_or(&[])
+        self.columns.log.get(lo..).unwrap_or(&[])
     }
 
     /// Appends `id` to the segment that starts at `lo`, unless it holds it already.
     pub fn push(&mut self, lo: u32, id: u32) -> Result<(), SolveError> {
-        let columns = &mut self.columns.0;
+        let columns = &mut self.columns;
         let i = crate::index(id);
         crate::error::row(i)?;
         if i >= columns.last.len() {
-            columns.last.try_resize(i + 1, NONE).map_err(SolveError::Allocation)?;
+            columns.last.resize(i + 1, NONE);
         }
         let last = columns.last.get_mut(i).ok_or(SolveError::Limit(crate::error::Limit::Table))?;
         let p = *last;
@@ -81,7 +77,7 @@ impl<'a> SegLog<'a> {
             return Ok(());
         }
         let at = crate::error::row(columns.log.len())?;
-        columns.prev.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        columns.prev.reserve(1);
         columns.log.push(id);
         columns.prev.push(p);
         *last = at;
@@ -98,7 +94,7 @@ impl<'a> SegLog<'a> {
 
     /// Drops every position from `to` on, putting `last` back.
     pub fn truncate(&mut self, to: usize) {
-        let columns = &mut self.columns.0;
+        let columns = &mut self.columns;
         while columns.log.len() > to {
             let (Some(id), Some(p)) = (columns.log.pop(), columns.prev.pop()) else { break };
             let Some(last) = columns.last.get_mut(crate::index(id)) else { return };
@@ -110,7 +106,7 @@ impl<'a> SegLog<'a> {
     /// (`parent_lo <= child_lo`): an id of the child's segment whose previous occurrence is in
     /// the parent's own part is dropped. Both segments are sets before, the parent's is after.
     pub fn close(&mut self, parent_lo: u32, child_lo: u32) {
-        let columns = &mut self.columns.0;
+        let columns = &mut self.columns;
         let mut w = child_lo;
         for r in crate::index(child_lo)..columns.log.len() {
             let (Some(&id), Some(&p)) = (columns.log.get(r), columns.prev.get(r)) else { return };
@@ -134,19 +130,19 @@ impl<'a> SegLog<'a> {
 
 /// The solver's read log: each [`Read`] interned to a dense id once per solver, the ids in a
 /// [`SegLog`]. `lo` is the start of the open segment, the top frame's (set before a rule runs).
-pub struct ReadLog<'a> {
-    ids: Map<Read, u32, FixedState, Alloc<'a>>,
+pub struct ReadLog {
+    ids: Map<Read, u32, FixedState>,
     rows: CapVec<Read>,
-    pub(crate) seg: SegLog<'a>,
+    pub(crate) seg: SegLog,
     pub(crate) lo: u32,
 }
 
-impl<'a> ReadLog<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> ReadLog<'a> {
+impl ReadLog {
+    pub fn new() -> ReadLog {
         ReadLog {
-            ids: Map::with_hasher_in(FixedState::default(), alloc),
+            ids: Map::with_hasher(FixedState::default()),
             rows: CapVec::new(),
-            seg: SegLog::new_in(alloc),
+            seg: SegLog::new(),
             lo: 0,
         }
     }
@@ -162,8 +158,8 @@ impl<'a> ReadLog<'a> {
             return Ok(id);
         }
         let id = crate::error::row(self.rows.len())?;
-        self.ids.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-        { 
+        self.ids.reserve(1);
+        {
             self.rows.push(r);
         }
         self.ids.insert(r, id);
@@ -180,7 +176,7 @@ impl<'a> ReadLog<'a> {
     }
 }
 
-impl Log for ReadLog<'_> {
+impl Log for ReadLog {
     fn note(&mut self, r: Read) -> Result<(), SolveError> {
         let id = self.intern(r)?;
         self.seg.push(self.lo, id)

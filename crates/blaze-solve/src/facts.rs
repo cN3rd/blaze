@@ -13,7 +13,6 @@
 //! generics; for an associated item, the parent's generics then its own). Predicates in answers
 //! are `Pred`s over the same table.
 
-use blaze_own::cap::VecCompat;
 use crate::error::Stop;
 use crate::prefilter::Columns;
 use crate::term::{Def, Lang, Pred, Shape, Ty, TyKind, List};
@@ -332,7 +331,7 @@ fn optional_columns_must_cover_every_padded_row() {
     assert!(set.checked_columns().is_ok());
     assert!(ImplSet { columns: Columns::EMPTY, ..set }.checked_columns().is_ok());
     assert!(ImplSet { columns: Columns { len: 1, ..valid }, ..set }.checked_columns().is_err());
-    let mut out = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc());
+    let mut out = alloc::vec::Vec::new();
     for columns in [
         Columns { stride: 0, bytes: &[], ..valid },
         Columns { stride: 2, bytes: &bytes[..2 * WIDTH], ..valid },
@@ -343,7 +342,7 @@ fn optional_columns_must_cover_every_padded_row() {
         let goal = [1u8; WIDTH];
         filter(&goal, columns, &mut out);
         filter_scalar(&goal, columns, &mut out);
-        assert_eq!(filter_n::<32, _>(&goal, columns, |i| { out.push(i); Ok::<(), blaze_own::AllocFailure>(()) }), Ok(()));
+        assert_eq!(filter_n::<32, _>(&goal, columns, |i| { out.push(i); Ok::<(), core::convert::Infallible>(()) }), Ok(()));
         assert_eq!(out.as_slice(), &[0, 1, 0, 1, 0, 1]);
     }
 }
@@ -573,7 +572,7 @@ pub trait Log {
     fn note(&mut self, r: Read) -> Result<(), crate::error::SolveError>;
 }
 
-impl Log for alloc::vec::Vec<Read, blaze_own::Alloc<'_>> {
+impl Log for alloc::vec::Vec<Read> {
     fn note(&mut self, r: Read) -> Result<(), crate::error::SolveError> {
         Ok(self.push(r))
     }
@@ -583,7 +582,7 @@ impl Log for alloc::vec::Vec<Read, blaze_own::Alloc<'_>> {
 pub(crate) fn lang_digest(d: Option<Def>) -> u64 {
     match d {
         // FNV-1a over the key's bytes: a digest only has to tell answers apart.
-        Some(Def(k)) => blaze_fnv::fnv1a_64(&k.to_le_bytes()),
+        Some(Def(k)) => crate::fnv::bytes(&k.to_le_bytes()),
         None => 0,
     }
 }
@@ -766,7 +765,7 @@ fn sized_header_requires_a_recorded_read() {
     }
 
     type Recorder = Ask<'static, crate::testing::world::World>;
-    let mut reads = crate::readlog::ReadLog::new_in(blaze_own::testing::heap().alloc());
+    let mut reads = crate::readlog::ReadLog::new();
     let question = Question::AdtAlwaysSized(Def(1));
     assert_eq!(Recorder::note_sized_header(&mut reads, Def(1), Err(Missing)), Err(Stop::Need(question)));
     assert_eq!(Recorder::note_sized_header(&mut reads, Def(1), Ok(false)), Ok(false));

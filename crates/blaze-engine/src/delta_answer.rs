@@ -1765,7 +1765,7 @@ fn fold_chain_with_edit(
             }
             RowOverride::Updated { row, .. } => {
                 updated_rows.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                updated_rows.push(row.clone_in(alloc)?);
+                updated_rows.push(row.clone()?);
             }
         }
     }
@@ -2276,9 +2276,9 @@ mod tests {
             let cell = test_cell(i);
             let cell_id = CellId { of: name, cell };
 
-            let mut defines = alloc::vec::Vec::with_capacity_in(1, shared);
+            let mut defines = alloc::vec::Vec::with_capacity(1);
             defines.push((cell, out));
-            let reads = alloc::vec::Vec::new_in(shared);
+            let reads = alloc::vec::Vec::new();
             let order = by_cell(name, reads.as_slice(), shared).require("valid empty reads");
 
             answer.cells.insert(cell_id, (out, Gen(10)));

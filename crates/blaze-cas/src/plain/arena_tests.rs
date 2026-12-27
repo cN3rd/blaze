@@ -218,9 +218,9 @@ const REACH: &[&str] = &[
 const IN_ARENA: Visibility = Visibility::InArena { shared: Kept(blaze_mem::Tag::Store) };
 
 fn cfg(process: u64, boot: u64, root: &Frame, durable: bool) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new_in(root);
+    let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new_in(root);
+    let mut reads = Vec::new();
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "valid store directory"),

@@ -209,11 +209,11 @@ pub(super) fn lifetime_args(v: &ZirBodyView<'_>, args: lf::List) -> Result<bool,
 /// A trait's type arguments after `Self`, its `Name = T` bindings, and its associated type
 /// bounds `Name: Bounds` (the bounds' rows of [`lf::Bound`], made by the caller), as one bound's
 /// last segment writes them, in `'a`'s allocator (the caller's type table's).
-pub(super) type SegArgs<'a> = (Vec<PTy, Alloc<'a>>, Vec<(Name, PTy), Alloc<'a>>, Vec<(Name, lf::List), Alloc<'a>>);
+pub(super) type SegArgs<'a> = (Vec<PTy>, Vec<(Name, PTy)>, Vec<(Name, lf::List)>);
 
 /// No arguments, bindings or bounds, kept in `alloc` as they are pushed.
 pub(super) fn seg_args_in(alloc: Alloc<'_>) -> SegArgs<'_> {
-    (Vec::new_in(alloc), Vec::new_in(alloc), Vec::new_in(alloc))
+    (Vec::new(), Vec::new(), Vec::new())
 }
 
 /// The one home of how a trait bound's last segment gives its arguments, in a bound, a where
@@ -520,7 +520,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         env: &Env<'_>,
         v: &ZirBodyView<'n>,
         base: u32,
-        out: &mut Vec<ParamBound, Alloc<'_>>,
+        out: &mut Vec<ParamBound>,
         misses: Option<&mut OwnedVec<'static, (PathError, Range)>>,
     ) -> Result<(), Why> {
         self.param_bounds_out(tys, env, v, base, out, misses)
@@ -592,7 +592,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         };
         let given = match segs.last() {
             Some(last) => self.bound_segment_args(tys, &e, v, target, last, pr)?.0,
-            None => Vec::new_in(tys.alloc()),
+            None => Vec::new(),
         };
         let me = intern(tys, PNode::Param(param))?;
         match target {
@@ -715,7 +715,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
             .and_then(|l| l.checked_sub(own))
             .ok_or_else(|| Why::Program("an associated type's alias lists fewer arguments than its own parameters".into(), Range::new(0, 0)))?;
         // In the associated type's scope (its own lifetimes after its trait's: the caller's).
-        let mut mine = Preds::new_in(out.scope.clone_in(out.scope.alloc()));
+        let mut mine = Preds::new_in(out.scope.clone());
         self.predicates(tys, env, v, base, None, sized, &mut mine)?;
         if !mine.conds.is_empty() {
             return Err(Why::Unsupported("a `where const` condition on an associated type", Range::new(0, 0)));

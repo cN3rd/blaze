@@ -883,7 +883,7 @@ pub fn decode_answer<'b>(body: &'b [u8], frame: &'b blaze_mem::Frame) -> Result<
             let place = reader.uint()?;
             let journal = JournalAt::of(reader.bytes(JournalAt::MOST, "a journal's place")?).ok_or(WireError::Field("a journal's place over 32 bytes"))?;
             let count = reader.array(MOST_NAMES, "an answer's names")?;
-            let mut slots = Vec::try_with_capacity_in(count, frame).map_err(blaze_own::AllocFailure::from).map_err(WireError::OutOfMemory)?;
+            let mut slots = Vec::try_with_capacity(count).map_err(blaze_own::AllocFailure::from).map_err(WireError::OutOfMemory)?;
             for _ in 0..count {
                 let name = reader.text(since::MOST_NAME, "a name told")?;
                 check_name(name)?;
@@ -1647,7 +1647,7 @@ mod tests {
     #[test]
     fn invalid_names_leave_the_output_untouched() {
         let heap = Heap::new();
-        let mut out = std::vec::Vec::new_in(&heap);
+        let mut out = std::vec::Vec::new();
         let answer = Answer::Vouched { since: Place { instance: 1, seq: 1 }, place: Place { instance: 1, seq: 2 } };
         for name in ["", "/a", "a/", "a//b", "./a", "a/..", "a\0b", "a\\b", "C:/a", "z:a"] {
             assert!(matches!(helper::encode_answer(&mut out, answer, at_of(7), &["ok", name]), Err(helper::WireError::Field(_))));
@@ -1670,7 +1670,7 @@ mod tests {
             len
         };
         let hello = Hello { version: version(3), instance: 9, checkout: CHECKOUT };
-        let mut out = std::vec::Vec::new_in(&heap);
+        let mut out = std::vec::Vec::new();
         hello.encode(&mut out)?;
         let len = length(&out)?;
         assert_eq!(Hello::decode(&out[4..4 + len]), Ok(hello));

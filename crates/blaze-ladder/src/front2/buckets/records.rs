@@ -1966,7 +1966,7 @@ enum Held<'a> {
 
 // Keep only page descriptors. A sorted Vec would shift every previous
 // descriptor on reverse-order probes.
-type OpenPages<'a> = RefCell<std::collections::BTreeMap<CrateItemKey, OpenedPage<'a>, Alloc<'a>>>;
+type OpenPages<'a> = RefCell<std::collections::BTreeMap<CrateItemKey, OpenedPage<'a>>>;
 
 struct OpenedPage<'a> {
     bytes: &'a [u8],
@@ -2004,12 +2004,12 @@ impl OpenedPage<'_> {
 /// `NoImplsOf` records, built ONCE per member group across all worker threads instead of
 /// rebuilding `AnyFilterCache` 32× per stretch (Rule 100).
 pub struct SharedAnyFilter {
-    linked: Vec<(CrateItemKey, usize), blaze_own::SharedAlloc<'static>>,
-    krate_ids: Vec<(u128, [u8; 16]), blaze_own::SharedAlloc<'static>>,
-    all_unread_reads: Vec<BucketRead, blaze_own::SharedAlloc<'static>>,
-    unread_positions: Vec<usize, blaze_own::SharedAlloc<'static>>,
-    by_trait_mark: hashbrown::HashMap<u64, Vec<usize, blaze_own::SharedAlloc<'static>>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>,
-    by_bucket_mark: hashbrown::HashMap<u64, Vec<usize, blaze_own::SharedAlloc<'static>>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>,
+    linked: Vec<(CrateItemKey, usize)>,
+    krate_ids: Vec<(u128, [u8; 16])>,
+    all_unread_reads: Vec<BucketRead>,
+    unread_positions: Vec<usize>,
+    by_trait_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>,
+    by_bucket_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>,
 }
 
 impl SharedAnyFilter {
@@ -2026,23 +2026,23 @@ impl SharedAnyFilter {
             Some(src) => TableSet::paged(shelf, src, local),
             None => TableSet::lent(shelf, local),
         };
-        let mut linked_copy: Vec<(CrateItemKey, usize), blaze_own::SharedAlloc<'static>> =
-            Vec::with_capacity_in(linked.len(), alloc);
+        let mut linked_copy: Vec<(CrateItemKey, usize)> =
+            Vec::with_capacity(linked.len());
         linked_copy.extend_from_slice(linked);
-        let mut krate_ids: Vec<(u128, [u8; 16]), blaze_own::SharedAlloc<'static>> =
-            Vec::with_capacity_in(linked.len(), alloc);
-        let mut all_unread_reads: Vec<BucketRead, blaze_own::SharedAlloc<'static>> =
-            Vec::with_capacity_in(linked.len(), alloc);
-        let mut unread_positions: Vec<usize, blaze_own::SharedAlloc<'static>> = Vec::new_in(alloc);
+        let mut krate_ids: Vec<(u128, [u8; 16])> =
+            Vec::with_capacity(linked.len());
+        let mut all_unread_reads: Vec<BucketRead> =
+            Vec::with_capacity(linked.len());
+        let mut unread_positions: Vec<usize> = Vec::new();
         let mut by_trait_mark: hashbrown::HashMap<
             u64,
-            Vec<usize, blaze_own::SharedAlloc<'static>>,
+            Vec<usize>,
             foldhash::fast::FixedState,
             blaze_own::SharedAlloc<'static>,
         > = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut by_bucket_mark: hashbrown::HashMap<
             u64,
-            Vec<usize, blaze_own::SharedAlloc<'static>>,
+            Vec<usize>,
             foldhash::fast::FixedState,
             blaze_own::SharedAlloc<'static>,
         > = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
@@ -2063,14 +2063,14 @@ impl SharedAnyFilter {
                 for &mark in filter.trait_marks() {
                     by_trait_mark
                         .entry(mark)
-                        .or_insert_with(|| Vec::new_in(alloc))
+                        .or_insert_with(|| Vec::new())
                         .push(pos);
                 }
             }
             for &bmark in filter.bucket_marks() {
                 by_bucket_mark
                     .entry(bmark)
-                    .or_insert_with(|| Vec::new_in(alloc))
+                    .or_insert_with(|| Vec::new())
                     .push(pos);
             }
         }
@@ -2113,9 +2113,9 @@ pub struct TableSet<'a> {
     // Owned records live until put, paged records stay borrowed in Held::Paged.
     // The request shelf keeps its own shared slots instead.
     pages: Option<&'a SharedPages<'a>>,
-    local_checks: RefCell<std::collections::BTreeMap<(usize, usize, u8), (), Alloc<'a>>>,
+    local_checks: RefCell<std::collections::BTreeMap<(usize, usize, u8), ()>>,
     notes: RefCell<CapVec<ImplRead>>,
-    hashes: RefCell<std::collections::BTreeMap<surface::BucketKey, surface::BucketHash, Alloc<'a>>>,
+    hashes: RefCell<std::collections::BTreeMap<surface::BucketKey, surface::BucketHash>>,
     probes: RefCell<Covariant<'a, Map<ProbeKey, ProbeName, foldhash::fast::FixedState>>>,
     probe_derivations: Cell<usize>,
     any_cache: RefCell<Option<AnyFilterCache<'a>>>,
@@ -2224,7 +2224,7 @@ impl<'a> TableSet<'a> {
     /// as [`TableSet::lent`] over a shelf holding every crate (front2_tables_task.rs
     /// `a_paged_shelf_answers_as_the_whole_one`).
     pub fn paged(shelf: &'a ImplShelf, source: &'a dyn ShelfSource, alloc: Alloc<'a>) -> TableSet<'a> {
-        let opened = RefCell::new(std::collections::BTreeMap::new_in(alloc));
+        let opened = RefCell::new(std::collections::BTreeMap::new());
         let mut reader = Self::reader(Held::Paged { shelf, source, opened }, alloc);
         reader.pages = source.shared_pages();
         reader
@@ -2255,9 +2255,9 @@ impl<'a> TableSet<'a> {
         Self {
             held,
             pages: None,
-            local_checks: RefCell::new(std::collections::BTreeMap::new_in(alloc)),
+            local_checks: RefCell::new(std::collections::BTreeMap::new()),
             notes: RefCell::new(CapVec::new()),
-            hashes: RefCell::new(std::collections::BTreeMap::new_in(alloc)),
+            hashes: RefCell::new(std::collections::BTreeMap::new()),
             probes: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
             probe_derivations: Cell::new(0),
             any_cache: RefCell::new(None),

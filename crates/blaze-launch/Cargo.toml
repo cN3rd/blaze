@@ -13,9 +13,7 @@ repository.workspace = true
 [lib]
 doctest = false
 
-# `core`, and blaze-own: the core's tables are blaze-own `Vec`s in the allocator its maker
-# names, and its planted bugs come through blaze-own's seam (`planted`). blaze-own depends on
-# blaze-memchr and blaze-int alone, so no cycle. Not bstd yet (src/lib.rs says why and when).
+# The sans-IO core and wire use `alloc` collections.
 [dependencies]
 # The wire's canonical CBOR validation and format-neutral value model.
 # LEB128 of the unwind entry (frame.rs): the one home, on blaze-own alone.
@@ -26,7 +24,6 @@ const-hex.workspace = true
 blake3.workspace = true
 
 [dev-dependencies]
-# A test's root allocator (`blaze_own::testing::heap()`), in place of the global heap.
 blaze-sim.workspace = true
 
 [lints]

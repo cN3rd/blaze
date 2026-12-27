@@ -1754,7 +1754,7 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
             };
             // Compare complete tables, including any spacing changed at the join.
             // TokenStream equality checks token rows, text bytes and context nodes.
-            let wrote = out.exp.tokens.clone_in(Alloc::of(self.frame));
+            let wrote = out.exp.tokens.clone();
             let alloc = Alloc::of(self.frame);
             let origins = {
                 <[_]>::to_vec(&out.exp.origins)

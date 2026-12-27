@@ -15,8 +15,6 @@ mod sim;
 mod telemetry;
 mod wire;
 
-use blaze_own::Alloc;
-
 use crate::area::Area;
 use crate::{
     Bind, CodeId, Config, Edit, Error, Frame, FrameKind, Range, Slot, Target, Thread, Tier, Txn,
@@ -24,15 +22,10 @@ use crate::{
 };
 
 /// The core as it ships, its tables in the tests' heap.
-type Launch = crate::Launch<Alloc<'static>>;
+type Launch = crate::Launch;
 
 const CONFIG: Config =
     Config { slots: 4, area: 4096, page: 256, gate_head: 16, gate_entry: 16, gate_align: 16 };
-
-/// The tests' root allocator (D170 C1), in place of the global heap.
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 /// `Ok` when `bytes` are one value of RFC 8949 4.2.1's core deterministic encoding, by
 /// a schema-independent check: the oracle every test of the wire and the
@@ -52,15 +45,15 @@ fn edit(txn: u64, binds: &[Bind], together: bool) -> Edit<'_> {
 
 /// Binds slot 0 to a new body of 16 bytes: staged and committed, the writes dropped.
 fn rebind(launch: &mut Launch, txn: u64) {
-    let mut out = Vec::new_in(alloc());
+    let mut out = Vec::new();
     launch.stage(&edit(txn, &[bind(0, 16)], false), &mut out).expect("staged");
     launch.commit(Txn(txn), &mut out).expect("committed");
 }
 
 /// A core with every slot declared, and the writes of that taken.
-fn core() -> (Launch, Vec<Write, Alloc<'static>>) {
-    let mut launch = Launch::new(CONFIG, alloc()).expect("the config is whole");
-    let mut out = Vec::new_in(alloc());
+fn core() -> (Launch, Vec<Write>) {
+    let mut launch = Launch::new(CONFIG).expect("the config is whole");
+    let mut out = Vec::new();
     assert_eq!(launch.declare(CONFIG.slots, &mut out), Ok(Slot(0)));
     out.clear();
     (launch, out)
@@ -222,7 +215,7 @@ fn an_incomplete_walk_holds_everything() {
 
 #[test]
 fn the_area_gives_back_each_whole_page_once_and_no_offset_twice() {
-    let mut area = Area::new(4096, 256, alloc()).unwrap();
+    let mut area = Area::new(4096, 256).unwrap();
     // Three ranges: the first two share page 0, the second runs through page 1 into page 2,
     // the third is in page 2.
     let a = area.append(100, 4).unwrap();
@@ -242,5 +235,5 @@ fn the_area_gives_back_each_whole_page_once_and_no_offset_twice() {
     // What follows goes after everything ever handed out.
     assert_eq!(area.append(16, 16).unwrap().at, 704);
     assert_eq!(area.append(4096, 1), Err(Error::Full { need: 4096, room: 4096 - 720 }));
-    assert!(matches!(Area::new(1000, 256, alloc()), Err(Error::Config { .. })));
+    assert!(matches!(Area::new(1000, 256), Err(Error::Config { .. })));
 }

@@ -291,8 +291,8 @@ pub(crate) enum NameIndexKey {
 /// Exposes read-only row and column access so mutations also maintain the index.
 pub(crate) struct AdjustLog<'a> {
     rows: Soa<(ExprId, AdjustKind, Ty), Alloc<'a>>,
-    head: Vec<usize, Alloc<'a>>,
-    prev: Vec<usize, Alloc<'a>>,
+    head: Vec<usize>,
+    prev: Vec<usize>,
     expr_count: usize,
 }
 
@@ -300,8 +300,8 @@ impl<'a> AdjustLog<'a> {
     pub(crate) fn new_in(expr_count: usize, alloc: Alloc<'a>) -> Self {
         AdjustLog {
             rows: Soa::new_in(alloc),
-            head: Vec::new_in(alloc),
-            prev: Vec::new_in(alloc),
+            head: Vec::new(),
+            prev: Vec::new(),
             expr_count,
         }
     }
@@ -517,7 +517,7 @@ pub(crate) struct MatchNarrow<'a> {
     /// Uncovered indices into `orig_members`, in original order.
     pub remaining: crate::rules::union_try::UnionRemaining<'a>,
     /// Unguarded payload rows and conservative coverage bounds per member.
-    pub payloads: HashMap<u32, (Vec<PatId, Alloc<'a>>, crate::rules::match_exhaust::PayloadCoverage<'a>), foldhash::fast::FixedState, Alloc<'a>>,
+    pub payloads: HashMap<u32, (Vec<PatId>, crate::rules::match_exhaust::PayloadCoverage<'a>), foldhash::fast::FixedState, Alloc<'a>>,
     /// Matrix work shared by all arms and members of this match.
     pub steps: usize,
     /// Default binding mode accumulated from peeling references off the scrutinee.
@@ -564,21 +564,21 @@ pub(crate) struct Lowered<'a> {
     memo: hashbrown::HashMap<u32, Ty, foldhash::fast::FixedState, Alloc<'a>>,
     /// A node that holds a hole is lowered once per written occurrence
     /// ([`Machine::lower_holes`]): `(node, type)` for each occurrence its parent has not taken.
-    pool: Vec<(u32, Ty), Alloc<'a>>,
+    pool: Vec<(u32, Ty)>,
 }
 
 impl<'a> Lowered<'a> {
     fn new_in(alloc: Alloc<'a>) -> Self {
-        Self { memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), pool: Vec::new_in(alloc) }
+        Self { memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), pool: Vec::new() }
     }
 }
 
 struct LowerScratch<'a> {
     low: Lowered<'a>,
     holey: HashSet<u32, foldhash::fast::FixedState, Alloc<'a>>,
-    stack: Vec<(u32, bool), Alloc<'a>>,
-    kids: Vec<PTy, Alloc<'a>>,
-    reached: Vec<u32, Alloc<'a>>,
+    stack: Vec<(u32, bool)>,
+    kids: Vec<PTy>,
+    reached: Vec<u32>,
 }
 
 impl<'a> LowerScratch<'a> {
@@ -586,9 +586,9 @@ impl<'a> LowerScratch<'a> {
         Self {
             low: Lowered::new_in(alloc),
             holey: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            stack: Vec::new_in(alloc),
-            kids: Vec::new_in(alloc),
-            reached: Vec::new_in(alloc),
+            stack: Vec::new(),
+            kids: Vec::new(),
+            reached: Vec::new(),
         }
     }
 
@@ -713,10 +713,10 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// Sites open before entering a clause or logical context are outside it.
     /// A closure opened inside that context can still return to its own site.
     return_boundary: usize,
-    expr_modes: Vec<FnMode, Alloc<'a>>,
+    expr_modes: Vec<FnMode>,
     /// Lexical effect owner for operators resolved after the expression walk.
-    pub expr_closures: Vec<Option<ExprId>, Alloc<'a>>,
-    ghost_bindings: Vec<bool, Alloc<'a>>,
+    pub expr_closures: Vec<Option<ExprId>>,
+    ghost_bindings: Vec<bool>,
     /// Runtime variable, independent logical variable, and first read. Only resolved
     /// runtime types may constrain the logical side, never the other way around.
     /// Only committed frames (local reads and the ensures binder) create entries.
@@ -742,40 +742,40 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub soa_len_env: crate::zir::Guarded<'a, crate::rules::soa_bounds::SoaLenEnv>,
     /// Locals typed as `Soa<T>` or `#[blaze::soa]` structs, mapping
     /// `PatId -> SoaRowKind`.
-    pub soa_locals: Vec<(PatId, crate::rules::soa_bounds::SoaRowKind), Alloc<'a>>,
+    pub soa_locals: Vec<(PatId, crate::rules::soa_bounds::SoaRowKind)>,
     /// Synthesized column-slice expressions (`soa.col()` / `soa.col_mut()`), mapping
     /// `ExprId -> (soa_pat, field_name, field_id, is_mut)`.
-    pub soa_col_exprs: Vec<(ExprId, PatId, Name, u16, bool), Alloc<'a>>,
+    pub soa_col_exprs: Vec<(ExprId, PatId, Name, u16, bool)>,
     /// Local slice variables bound from a `Soa` column (`let c = soa.col()` / `soa.col_mut()`),
     /// mapping `slice_pat -> (soa_pat, field_name, field_id, is_mut)`.
-    pub soa_slice_locals: Vec<(PatId, PatId, Name, u16, bool), Alloc<'a>>,
+    pub soa_slice_locals: Vec<(PatId, PatId, Name, u16, bool)>,
     /// Simultaneous column borrows live within the current expression/statement, cleared between statements.
-    pub soa_stmt_borrows: Vec<(PatId, crate::rules::soa_bounds::SoaColumnAccess), Alloc<'a>>,
+    pub soa_stmt_borrows: Vec<(PatId, crate::rules::soa_bounds::SoaColumnAccess)>,
     /// Lexical column borrows held by `let`-bound slices/references in enclosing blocks:
     /// `(soa_pat, owner_local, access)`.
-    pub soa_let_borrows: Vec<(PatId, Option<PatId>, crate::rules::soa_bounds::SoaColumnAccess), Alloc<'a>>,
+    pub soa_let_borrows: Vec<(PatId, Option<PatId>, crate::rules::soa_bounds::SoaColumnAccess)>,
     /// Stack of `soa_let_borrows` lengths saved at block entry (`expr_block`).
-    pub soa_block_borrow_marks: Vec<usize, Alloc<'a>>,
+    pub soa_block_borrow_marks: Vec<usize>,
     /// Stack of `SoaLenEnv` scope marks pushed for `if` branches (`expr_if`).
-    pub soa_if_scopes: Vec<crate::rules::soa_bounds::ScopeMark, Alloc<'a>>,
+    pub soa_if_scopes: Vec<crate::rules::soa_bounds::ScopeMark>,
     /// Stack of `SoaLenEnv` scope marks pushed for `for i in col.indices()` loops (`expr_loop`).
-    pub soa_loop_scopes: Vec<crate::rules::soa_bounds::ScopeMark, Alloc<'a>>,
-    pub frames: Vec<Frame, Alloc<'a>>,
+    pub soa_loop_scopes: Vec<crate::rules::soa_bounds::ScopeMark>,
+    pub frames: Vec<Frame>,
     pub max_frames: usize,
     /// Foreign records whose output, witness, or signature is being instantiated.
-    lowering_records: Vec<(crate::world::Question, PTy), Alloc<'a>>,
+    lowering_records: Vec<(crate::world::Question, PTy)>,
     record_steps_left: usize,
     lower_scratch: LowerScratch<'a>,
     /// Contiguous ECS-style archetype buckets (`Buckets<ExprId>`) built once per body for
     /// homogeneous batch sweeps and `O(1)` empty-archetype skips.
     pub expr_buckets: crate::zir::Guarded<'a, crate::expr_buckets::ExprBuckets>,
     // Results, by node.
-    pub expr_ty: Vec<Ty, Alloc<'a>>,
+    pub expr_ty: Vec<Ty>,
     /// Whether the walk finished each expression: one no list or parent holds stays `false`,
     /// and the writeback refuses it by name ([`crate::error::Malformed::Unreached`]).
-    pub reached: Vec<bool, Alloc<'a>>,
-    pub pat_ty: Vec<Ty, Alloc<'a>>,
-    pub local_ty: Vec<Ty, Alloc<'a>>,
+    pub reached: Vec<bool>,
+    pub pat_ty: Vec<Ty>,
+    pub local_ty: Vec<Ty>,
     // Sparse results, rows read whole.
     /// Adjustments in the order made, indexed by expression via an intrusive LIFO list.
     pub adjust: AdjustLog<'a>,
@@ -784,27 +784,27 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// Dependent method arguments awaiting their parent substitutions.
     pub(crate) pending_args: Option<crate::rules::lit_path::PendingArgs>,
     /// Conversions on the Err payload only. The match expression itself yields Ok's payload.
-    pub try_adjusts: Vec<(ExprId, AdjustKind, Ty), Alloc<'a>>,
-    pub callees: Vec<(ExprId, ItemKey, TyList), Alloc<'a>>,
+    pub try_adjusts: Vec<(ExprId, AdjustKind, Ty)>,
+    pub callees: Vec<(ExprId, ItemKey, TyList)>,
     /// Explicit call arguments and instantiated formals retained through selection.
     /// Provisional overloads awaiting numeric fallback before effect checking.
-    pub unresolved_operators: Vec<(ExprId, TyList), Alloc<'a>>,
+    pub unresolved_operators: Vec<(ExprId, TyList)>,
     pub(super) bindings: crate::zir::Guarded<'a, crate::CallBindings>,
     pub target_ptr_bits: Option<blaze_air::checked_arith::TargetPtrBits>,
     pub arg_specs: &'b [crate::CallArgSpec],
     pub named_fixes: alloc::vec::Vec<crate::NamedArgFix>,
     /// Last row per expression, or `usize::MAX` for no row. Allocated on first call.
-    callee_head: Vec<usize, Alloc<'a>>,
-    callee_links: Vec<CalleeLink, Alloc<'a>>,
+    callee_head: Vec<usize>,
+    callee_links: Vec<CalleeLink>,
     /// What each value or struct path resolved to, at its expression or pattern.
-    pub defs: Vec<(At, Def), Alloc<'a>>,
+    pub defs: Vec<(At, Def)>,
     /// The generic arguments of each constant a value path names whose arguments are not empty
     /// (`<T as Tr>::C`: `[Self, trait args..]`; an inherent impl's constant: the impl's), at its
     /// expression or pattern: written back as `Checked::const_args` and `Checked::pat_const_args`
     /// (rules/lit_path.rs `record_const_args`).
-    pub const_args: Vec<(At, TyList), Alloc<'a>>,
-    pub fields: Vec<(ExprId, u32, u32), Alloc<'a>>,
-    pub captures: Vec<(ExprId, PatId, CaptureKind), Alloc<'a>>,
+    pub const_args: Vec<(At, TyList)>,
+    pub fields: Vec<(ExprId, u32, u32)>,
+    pub captures: Vec<(ExprId, PatId, CaptureKind)>,
     /// Scratch shared by closure coercion probes and final capture analysis.
     /// Every walk starts a new epoch, so snapshots need not save it.
     pub capture_bound: Option<crate::rules::closure::PatEpochSet<'a>>,
@@ -812,39 +812,39 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// (capture_places.rs `CapturePlaces::file_places`): the closure, the root binding, the run
     /// of `capture_proj_rows`, how, and the stored type. Written back as
     /// `Checked::capture_places`.
-    pub capture_place_rows: Vec<(ExprId, PatId, u32, u32, CaptureKind, Ty), Alloc<'a>>,
+    pub capture_place_rows: Vec<(ExprId, PatId, u32, u32, CaptureKind, Ty)>,
     /// Their projections: kind (0 deref, 1 field, 2 index), variant, field, type after.
-    pub capture_proj_rows: Vec<(u8, u32, u32, Ty), Alloc<'a>>,
-    pub diags: Vec<PendingDiag, Alloc<'a>>,
+    pub capture_proj_rows: Vec<(u8, u32, u32, Ty)>,
+    pub diags: Vec<PendingDiag>,
     /// The steps of every finding's why-chain (`PendingDiag::why` ranges into it), in the
     /// order asked; exported at writeback as the record's `why` column.
     pub why_steps: alloc::vec::Vec<crate::diag::PendingWhyStep>,
-    alias_work: Vec<(Ty, bool), Alloc<'a>>,
+    alias_work: Vec<(Ty, bool)>,
     alias_done: HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>,
-    alias_items: Vec<Ty, Alloc<'a>>,
+    alias_items: Vec<Ty>,
     /// Resolving an alias while reporting a failed obligation can re-enter selection.
     selection_depth: u32,
     /// Each one-segment value path that did not resolve, and its context's expectation: the
     /// holes `rules::suggest` ranks fixes for at writeback (empty in a body with none).
-    pub named_holes: Vec<(ExprId, Expectation), Alloc<'a>>,
+    pub named_holes: Vec<(ExprId, Expectation)>,
     /// The traits whose `dyn` was checked in this body ([`Machine::check_dyn`]: once per trait).
-    pub dyn_seen: Vec<ItemKey, Alloc<'a>>,
+    pub dyn_seen: Vec<ItemKey>,
     /// The number of errors reported: the body is "tainted by errors" when it is not zero.
     pub errors: u32,
     // Queues, processed where rustc processes them.
-    pub casts: Vec<CastCheck, Alloc<'a>>,
+    pub casts: Vec<CastCheck>,
     /// `asm!` operands to check after fallback (asm.rs).
-    pub asms: Vec<crate::asm::AsmCheck, Alloc<'a>>,
-    pub numeric: Vec<Ty, Alloc<'a>>,
+    pub asms: Vec<crate::asm::AsmCheck>,
+    pub numeric: Vec<Ty>,
     /// Where each named inference variable was made, in the order named ([`Machine::fresh_from`],
     /// and an ambiguous projection's answer in `projection_for_use`):
     /// what an E0282 names (rules/writeback.rs `undecided_of`). Rolled back with the variables.
-    pub var_origins: Vec<(Ty, crate::diag::VarOrigin), Alloc<'a>>,
-    pub diverging: Vec<Ty, Alloc<'a>>,
-    pub closures: Vec<PendingClosure, Alloc<'a>>,
+    pub var_origins: Vec<(Ty, crate::diag::VarOrigin)>,
+    pub diverging: Vec<Ty>,
+    pub closures: Vec<PendingClosure>,
     /// Per-`ExprId` rollback-safe index of the FIRST row in `closures` (`usize::MAX` = none),
     /// matching `self.closures.iter().find(|c| c.expr == e).and_then(|c| c.expected_kind)` in `O(1)`.
-    closure_first_row: Vec<usize, Alloc<'a>>,
+    closure_first_row: Vec<usize>,
     /// The owner's generic parameter count (parents first), from its signature: a closure of
     /// this body is written back with the arguments `Param(0..own_params)`.
     pub own_params: u32,
@@ -852,85 +852,85 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// The world owns these rows. Writeback only needs their indices.
     pub own_consts: &'w [(u32, PTy)],
     /// What each capture's use needs of its closure (`analyze_closures`' scratch).
-    pub capture_uses: Vec<(ExprId, crate::ty::ClosureKind), Alloc<'a>>,
+    pub capture_uses: Vec<(ExprId, crate::ty::ClosureKind)>,
     /// Each analysed closure's settled kind, for `Checked::closures`.
-    pub closure_kinds: Vec<(ExprId, crate::ty::ClosureKind, Option<Ty>), Alloc<'a>>,
+    pub closure_kinds: Vec<(ExprId, crate::ty::ClosureKind, Option<Ty>)>,
     /// Per-`ExprId` settled `ClosureKind` (`0 = None, 1 = Fn, 2 = FnMut, 3 = FnOnce`) for `O(1)`
     /// lookup in `callee_capture_use`.
-    closure_kind_by_expr: Vec<u8, Alloc<'a>>,
-    pub futures: Vec<PendingFuture, Alloc<'a>>,
+    closure_kind_by_expr: Vec<u8>,
+    pub futures: Vec<PendingFuture>,
     /// Each `.await` in an async context and the future it holds while suspended
     /// (`<T as IntoFuture>::IntoFuture`): part of the enclosing future's interior.
-    pub awaited: Vec<(ExprId, Ty), Alloc<'a>>,
+    pub awaited: Vec<(ExprId, Ty)>,
     /// Each field a struct update takes from its base (rules/adt.rs `record_fru_fields`): the
     /// struct expression, the field's index in the struct, its type at the struct's arguments.
     /// Written back as `Checked::fru_fields`; rolled back with a probe.
-    pub fru_fields: Vec<(ExprId, u32, Ty), Alloc<'a>>,
+    pub fru_fields: Vec<(ExprId, u32, Ty)>,
     /// Each field a base-less struct expression `S { a: 1, .. }` takes from its default
     /// (rules/adt.rs `record_default_fields`): the expression, the field's index in the
     /// variant, the default's key. Written back as `Checked::default_fields`; rolled back with
     /// a probe.
-    pub default_fields: Vec<(ExprId, u32, ItemKey), Alloc<'a>>,
+    pub default_fields: Vec<(ExprId, u32, ItemKey)>,
     /// Each overloaded index expression that is a mutable place and so calls
     /// `IndexMut::index_mut` (rules/mut_places.rs), in body order. Filled after the walk, so
     /// no probe sees it; written back as `Checked::index_mut`.
-    pub index_mut: Vec<ExprId, Alloc<'a>>,
+    pub index_mut: Vec<ExprId>,
     /// Resolved implicit `using` arguments at call/method sites `(call, ordinal, binding, pass, target_ty)`.
     /// Written back sorted as `Checked::call_using_args`.
-    pub call_using_args: Vec<(ExprId, u32, PatId, crate::columns::UsingPassMode, Ty), Alloc<'a>>,
+    pub call_using_args: Vec<(ExprId, u32, PatId, crate::columns::UsingPassMode, Ty)>,
     /// Call/method sites whose callee declared trailing `using` parameters, keyed by call.
     /// Resolved in `rules/using_regions.rs` after `select_all()`.
     pub pending_using_calls: HashMap<ExprId, (ItemKey, TyList), foldhash::fast::FixedState, Alloc<'a>>,
     /// Local binding -> owning region/allocator binding `(value_pat, region_pat)` from explicit
     /// `T in r` annotations and unique-region inference. Written back sorted as
     /// `Checked::local_region_owners`.
-    pub local_region_owners: Vec<(PatId, PatId), Alloc<'a>>,
+    pub local_region_owners: Vec<(PatId, PatId)>,
     /// The typed lints' findings (rules/args_inline.rs), filed after the end sequence: written
     /// back as `Checked::findings`.
-    pub typed_findings: Vec<crate::rules::args_inline::TypedFinding, Alloc<'a>>,
+    pub typed_findings: Vec<crate::rules::args_inline::TypedFinding>,
     /// Each field expression whose field is a union's (rules/field.rs), in walk order: read by
     /// the unsafety pass (rules/unsafety.rs), which sorts it.
-    pub union_fields: Vec<ExprId, Alloc<'a>>,
+    pub union_fields: Vec<ExprId>,
     /// Structural union pattern bindings/narrowings (rules/pat.rs, rules/control.rs); rolled back
     /// with a probe and written back sorted as `Checked::union_pats`.
-    pub union_pats: Vec<(PatId, UnionPat), Alloc<'a>>,
+    pub union_pats: Vec<(PatId, UnionPat)>,
     /// Per-match narrowing stack for structural union scrutinees (`rules/control.rs`).
-    pub match_narrow: Vec<MatchNarrow<'a>, Alloc<'a>>,
+    pub match_narrow: Vec<MatchNarrow<'a>>,
     /// Lazily indexed pattern resolutions shared by payload and final coverage checks.
-    pub matrix_scratch: Option<alloc::boxed::Box<crate::rules::match_exhaust::MatrixScratch<'a>, Alloc<'a>>>,
+    pub matrix_scratch: Option<alloc::boxed::Box<crate::rules::match_exhaust::MatrixScratch<'a>>>,
     /// Registered structural record schemas -> ranges into `record_names`.
-    pub record_schemas: Vec<(RecordSchema, List), Alloc<'a>>,
+    pub record_schemas: Vec<(RecordSchema, List)>,
     /// Canonical sorted field names referenced by `record_schemas`.
-    pub record_names: Vec<Name, Alloc<'a>>,
+    pub record_names: Vec<Name>,
     /// Owner-assumed `where R: Lacks<field>` row-polymorphism bounds (`rules/row_poly.rs`).
-    pub(crate) assumed_row_lacks: Vec<(Ty, Name), Alloc<'a>>,
+    pub(crate) assumed_row_lacks: Vec<(Ty, Name)>,
     /// Required `row: Lacks<field>` obligations from callee bounds or open-record extensions.
-    pub(crate) required_row_lacks: Vec<(Ty, Name, Cause), Alloc<'a>>,
+    pub(crate) required_row_lacks: Vec<(Ty, Name, Cause)>,
     /// Most recent typed row-unification failure (upgrading `DiagCode::Mismatch` in `Machine::diag`).
     pub(crate) last_row_error: Option<(DiagCode, Name)>,
     /// What the unsafety pass could not decide (rules/unsafety.rs): written back as
     /// `Checked::undecided`, never a pass and never an error.
-    pub undecided: Vec<crate::rules::unsafety::Undecided, Alloc<'a>>,
-    pub coerce_many: Vec<CoerceMany, Alloc<'a>>,
+    pub undecided: Vec<crate::rules::unsafety::Undecided>,
+    pub coerce_many: Vec<CoerceMany>,
     /// Each coercion site's value sources so far, `(expression, next_idx)`, linked in push order
     /// from `CoerceMany::first_source` (`u32::MAX` terminates); a `!` source is not listed.
-    pub coerce_sources: Vec<(ExprId, u32), Alloc<'a>>,
+    pub coerce_sources: Vec<(ExprId, u32)>,
     /// Lazily cached `Name -> first index` maps for ADTs/variants/records with `> 16` entries.
     name_index: Map<NameIndexKey, Map<Name, u32, FixedState, Alloc<'a>>, FixedState, Alloc<'a>>,
-    pub breaks: Vec<BreakCtx, Alloc<'a>>,
+    pub breaks: Vec<BreakCtx>,
     /// Async blocks introduce return sites but leave the enclosing closure unchanged.
-    pub closure_stack: Vec<ExprId, Alloc<'a>>,
+    pub closure_stack: Vec<ExprId>,
     /// The innermost body's return site (function, closure or async block).
-    pub ret_sites: Vec<u32, Alloc<'a>>,
+    pub ret_sites: Vec<u32>,
     pub const_block_depth: u32,
     /// Walk-local evidence. Consumers can recover the expansion from the body.
-    const_try_discharges: Vec<blaze_air::const_eval_seam::ConstTryDischarge, Alloc<'a>>,
+    const_try_discharges: Vec<blaze_air::const_eval_seam::ConstTryDischarge>,
     /// One per open body, as `ret_sites`: whether it is async (where `.await` may be).
-    pub async_sites: Vec<bool, Alloc<'a>>,
+    pub async_sites: Vec<bool>,
     /// Arguments whose formal input the call's expected type made unsized (`str`, a slice, a
     /// trait object): the type, an `RvalueLikeUnsized` hint for the argument only
     /// (rules/expect_inputs.rs), taken when the argument is checked.
-    pub unsized_arg_hints: Vec<(ExprId, Ty), Alloc<'a>>,
+    pub unsized_arg_hints: Vec<(ExprId, Ty)>,
     pub deferred: crate::zir::Guarded<'a, DeferredChecks>,
     /// While set, `lower` makes an opaque its hidden type's variable (rules/opaque_def.rs).
     pub opening: bool,
@@ -940,12 +940,12 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// `<Self as Tr>::{name}`, which the impl's row normalizes. Empty otherwise.
     pub rpitit: alloc::vec::Vec<(ItemKey, ItemKey, Name)>,
     /// The promoted borrows (rules/promote.rs `analyze_promotions`), sorted by expression.
-    pub promoted: Vec<ExprId, Alloc<'a>>,
+    pub promoted: Vec<ExprId>,
     /// Each projection lowered while instantiating a callee's signature at a call: the call,
     /// the trait, the name, `[Self, trait args..]` (src/selected.rs; written back as
     /// `Checked::selected`). Rolled back with a probe.
     /// A trait predicate with erased lifetime arguments has no associated name.
-    pub projected: Vec<(ExprId, ItemKey, Option<Name>, TyList), Alloc<'a>>,
+    pub projected: Vec<(ExprId, ItemKey, Option<Name>, TyList)>,
     /// Set while the body's OWN signature is lowered (rules/control.rs): each projection in it
     /// is a `projected` row at the body's root, so the borrow check maps it through the
     /// selected impl's associated type (borrow lowering `Lower::lay_through_impl`).
@@ -957,9 +957,9 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub interior: crate::stalled::Interior,
     /// Futures needing suspension analysis and their original solver witness variables.
     /// The body check computes their candidate tuples separately for flow's input.
-    pub pending_witnesses: Vec<(usize, Ty), Alloc<'a>>,
+    pub pending_witnesses: Vec<(usize, Ty)>,
     /// The stalled auto-trait goals, in the order they failed (src/stalled.rs).
-    pub stalled: Vec<crate::stalled::PendingStalled, Alloc<'a>>,
+    pub stalled: Vec<crate::stalled::PendingStalled>,
     /// The place of the node the walk is checking (set by `run` for each frame): the cause of
     /// the projection goals [`Machine::unify`] defers, so one that fails later is a finding at
     /// the expression, pattern or statement that related the types (rule 19).
@@ -1013,26 +1013,26 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let err = common.err;
         let expr_buckets = crate::expr_buckets::ExprBuckets::build(&body, alloc)?;
         let n_exprs = body.exprs.len();
-        let mut expr_ty = Vec::try_with_capacity_in(n_exprs, alloc).map_err(blaze_own::AllocFailure::from)
+        let mut expr_ty = Vec::try_with_capacity(n_exprs).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         expr_ty.resize(n_exprs, err);
-        let mut reached = Vec::try_with_capacity_in(n_exprs, alloc).map_err(blaze_own::AllocFailure::from)
+        let mut reached = Vec::try_with_capacity(n_exprs).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         reached.resize(n_exprs, false);
-        let mut closure_first_row = Vec::try_with_capacity_in(n_exprs, alloc).map_err(blaze_own::AllocFailure::from)
+        let mut closure_first_row = Vec::try_with_capacity(n_exprs).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         closure_first_row.resize(n_exprs, usize::MAX);
-        let mut closure_kind_by_expr = Vec::try_with_capacity_in(n_exprs, alloc).map_err(blaze_own::AllocFailure::from)
+        let mut closure_kind_by_expr = Vec::try_with_capacity(n_exprs).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         closure_kind_by_expr.resize(n_exprs, 0u8);
-        let mut pat_ty = Vec::try_with_capacity_in(body.pats.len(), alloc).map_err(blaze_own::AllocFailure::from)
+        let mut pat_ty = Vec::try_with_capacity(body.pats.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         pat_ty.resize(body.pats.len(), err);
-        let mut local_ty = Vec::try_with_capacity_in(body.pats.len(), alloc).map_err(blaze_own::AllocFailure::from)
+        let mut local_ty = Vec::try_with_capacity(body.pats.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         local_ty.resize(body.pats.len(), err);
-        let mut record_schemas = Vec::new_in(alloc);
-        let mut record_names = Vec::new_in(alloc);
+        let mut record_schemas = Vec::new();
+        let mut record_names = Vec::new();
         let mut names_len = 0u32;
         let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for (schema, names) in body.types.record_schemas() {
@@ -1051,9 +1051,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             };
             record_schemas.push((schema, list));
         }
-        let mut expr_modes: Vec<FnMode, Alloc<'a>> = Vec::new_in(alloc);
-        let mut expr_closures = Vec::new_in(alloc);
-        let mut ghost_bindings: Vec<bool, Alloc<'a>> = Vec::new_in(alloc);
+        let mut expr_modes: Vec<FnMode> = Vec::new();
+        let mut expr_closures = Vec::new();
+        let mut ghost_bindings: Vec<bool> = Vec::new();
         if body.fn_mode != FnMode::Exec || body.needs_erasure() {
             expr_modes.resize(n_exprs, body.fn_mode);
             ghost_bindings.resize(body.pats.len(), false);
@@ -1076,16 +1076,16 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             in_device_body: false,
             uniformity: crate::rules::uniformity::UniformityTracker::new_in(alloc),
             soa_len_env: crate::zir::Guarded::new(crate::rules::soa_bounds::SoaLenEnv::new(), alloc),
-            soa_locals: Vec::new_in(alloc),
-            soa_col_exprs: Vec::new_in(alloc),
-            soa_slice_locals: Vec::new_in(alloc),
-            soa_stmt_borrows: Vec::new_in(alloc),
-            soa_let_borrows: Vec::new_in(alloc),
-            soa_block_borrow_marks: Vec::new_in(alloc),
-            soa_if_scopes: Vec::new_in(alloc),
-            soa_loop_scopes: Vec::new_in(alloc),
-            frames: Vec::new_in(alloc),
-            lowering_records: Vec::new_in(alloc),
+            soa_locals: Vec::new(),
+            soa_col_exprs: Vec::new(),
+            soa_slice_locals: Vec::new(),
+            soa_stmt_borrows: Vec::new(),
+            soa_let_borrows: Vec::new(),
+            soa_block_borrow_marks: Vec::new(),
+            soa_if_scopes: Vec::new(),
+            soa_loop_scopes: Vec::new(),
+            frames: Vec::new(),
+            lowering_records: Vec::new(),
             record_steps_left: MAX_TYPE_STEPS,
             lower_scratch: LowerScratch::new_in(alloc),
             max_frames: body.nodes().saturating_mul(4).saturating_add(64),
@@ -1097,82 +1097,82 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             adjust: AdjustLog::new_in(body.exprs.len(), alloc),
             pending_union_try: None,
             pending_args: None,
-            try_adjusts: Vec::new_in(alloc),
-            callees: Vec::new_in(alloc),
-            unresolved_operators: Vec::new_in(alloc),
+            try_adjusts: Vec::new(),
+            callees: Vec::new(),
+            unresolved_operators: Vec::new(),
             bindings: crate::zir::Guarded::new(crate::CallBindings::new(), alloc),
             target_ptr_bits: None,
             arg_specs: &[],
             named_fixes: Vec::new(),
-            callee_head: Vec::new_in(alloc),
-            callee_links: Vec::new_in(alloc),
-            defs: Vec::new_in(alloc),
-            const_args: Vec::new_in(alloc),
-            fields: Vec::new_in(alloc),
-            captures: Vec::new_in(alloc),
+            callee_head: Vec::new(),
+            callee_links: Vec::new(),
+            defs: Vec::new(),
+            const_args: Vec::new(),
+            fields: Vec::new(),
+            captures: Vec::new(),
             capture_bound: None,
-            capture_place_rows: Vec::new_in(alloc),
-            capture_proj_rows: Vec::new_in(alloc),
-            diags: Vec::new_in(alloc),
+            capture_place_rows: Vec::new(),
+            capture_proj_rows: Vec::new(),
+            diags: Vec::new(),
             why_steps: Vec::new(),
-            alias_work: Vec::new_in(alloc),
+            alias_work: Vec::new(),
             alias_done: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            alias_items: Vec::new_in(alloc),
+            alias_items: Vec::new(),
             selection_depth: 0,
-            named_holes: Vec::new_in(alloc),
-            dyn_seen: Vec::new_in(alloc),
+            named_holes: Vec::new(),
+            dyn_seen: Vec::new(),
             errors: 0,
-            casts: Vec::new_in(alloc),
-            asms: Vec::new_in(alloc),
-            numeric: Vec::new_in(alloc),
-            var_origins: Vec::new_in(alloc),
-            diverging: Vec::new_in(alloc),
-            closures: Vec::new_in(alloc),
+            casts: Vec::new(),
+            asms: Vec::new(),
+            numeric: Vec::new(),
+            var_origins: Vec::new(),
+            diverging: Vec::new(),
+            closures: Vec::new(),
             closure_first_row,
             own_params: 0,
             own_consts: &[],
-            capture_uses: Vec::new_in(alloc),
-            closure_kinds: Vec::new_in(alloc),
+            capture_uses: Vec::new(),
+            closure_kinds: Vec::new(),
             closure_kind_by_expr,
-            futures: Vec::new_in(alloc),
-            awaited: Vec::new_in(alloc),
-            fru_fields: Vec::new_in(alloc),
-            default_fields: Vec::new_in(alloc),
-            index_mut: Vec::new_in(alloc),
-            call_using_args: Vec::new_in(alloc),
+            futures: Vec::new(),
+            awaited: Vec::new(),
+            fru_fields: Vec::new(),
+            default_fields: Vec::new(),
+            index_mut: Vec::new(),
+            call_using_args: Vec::new(),
             pending_using_calls: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            local_region_owners: Vec::new_in(alloc),
-            typed_findings: Vec::new_in(alloc),
-            union_fields: Vec::new_in(alloc),
-            union_pats: Vec::new_in(alloc),
-            match_narrow: Vec::new_in(alloc),
+            local_region_owners: Vec::new(),
+            typed_findings: Vec::new(),
+            union_fields: Vec::new(),
+            union_pats: Vec::new(),
+            match_narrow: Vec::new(),
             matrix_scratch: None,
             record_schemas,
             record_names,
-            assumed_row_lacks: Vec::new_in(alloc),
-            required_row_lacks: Vec::new_in(alloc),
+            assumed_row_lacks: Vec::new(),
+            required_row_lacks: Vec::new(),
             last_row_error: None,
-            undecided: Vec::new_in(alloc),
-            coerce_many: Vec::new_in(alloc),
-            coerce_sources: Vec::new_in(alloc),
+            undecided: Vec::new(),
+            coerce_many: Vec::new(),
+            coerce_sources: Vec::new(),
             name_index: Map::with_hasher_in(FixedState::default(), alloc),
-            breaks: Vec::new_in(alloc),
-            ret_sites: Vec::new_in(alloc),
+            breaks: Vec::new(),
+            ret_sites: Vec::new(),
             const_block_depth: 0,
-            const_try_discharges: Vec::new_in(alloc),
-            closure_stack: Vec::new_in(alloc),
-            async_sites: Vec::new_in(alloc),
-            unsized_arg_hints: Vec::new_in(alloc),
+            const_try_discharges: Vec::new(),
+            closure_stack: Vec::new(),
+            async_sites: Vec::new(),
+            unsized_arg_hints: Vec::new(),
             deferred: crate::zir::Guarded::new(DeferredChecks::new(), alloc),
             opening: false,
             rpitit: Vec::new(),
-            promoted: Vec::new_in(alloc),
-            projected: Vec::new_in(alloc),
+            promoted: Vec::new(),
+            projected: Vec::new(),
             sig_rows: false,
             verified_private_sig: false,
             interior: crate::stalled::Interior::Gap,
-            pending_witnesses: Vec::new_in(alloc),
-            stalled: Vec::new_in(alloc),
+            pending_witnesses: Vec::new(),
+            stalled: Vec::new(),
             place: Cause::Body,
             inferred_output_ty: None,
             inferred_err_var: None,
@@ -2729,9 +2729,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             }
         }
         // Check out the buffers so a recursive walk entered by selection has its own state.
-        let mut work = core::mem::replace(&mut self.alias_work, Vec::new_in(self.alloc));
+        let mut work = core::mem::replace(&mut self.alias_work, Vec::new());
         let mut done = core::mem::replace(&mut self.alias_done, HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc));
-        let mut items = core::mem::replace(&mut self.alias_items, Vec::new_in(self.alloc));
+        let mut items = core::mem::replace(&mut self.alias_items, Vec::new());
         let result = self.normalize_alias_tree(root, usage, &mut work, &mut done, &mut items);
         work.clear();
         done.clear();
@@ -2746,9 +2746,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         &mut self,
         root: Ty,
         usage: AliasUse,
-        work: &mut Vec<(Ty, bool), Alloc<'a>>,
+        work: &mut Vec<(Ty, bool)>,
         done: &mut HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>,
-        items: &mut Vec<Ty, Alloc<'a>>,
+        items: &mut Vec<Ty>,
     ) -> Result<Ty, Stop> {
         let mut selected_without_progress = false;
         // A cyclic binding cannot finish a postorder entry and populate `done`.
@@ -2854,9 +2854,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
 
     /// Push in reverse so selection and obligation registration still visit children in order.
     fn push_normalization_children(
-        &self, view: TyView, work: &mut Vec<(Ty, bool), Alloc<'a>>, fuel: usize,
+        &self, view: TyView, work: &mut Vec<(Ty, bool)>, fuel: usize,
     ) -> Result<(), CheckError> {
-        let push = |t: Ty, work: &mut Vec<(Ty, bool), Alloc<'a>>| -> Result<(), CheckError> {
+        let push = |t: Ty, work: &mut Vec<(Ty, bool)>| -> Result<(), CheckError> {
             if !self.ty.ty_flags(t).is_empty() {
                 if work.len() >= fuel {
                     return Err(CheckError::Limit(Limit::Solver));
@@ -2865,7 +2865,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             }
             Ok(())
         };
-        let list = |l: TyList, work: &mut Vec<(Ty, bool), Alloc<'a>>| -> Result<(), CheckError> {
+        let list = |l: TyList, work: &mut Vec<(Ty, bool)>| -> Result<(), CheckError> {
             if !self.ty.list_flags(l).is_empty() {
                 for i in (0..self.ty.list_len(l)).rev() {
                     push(self.ty.list_get(l, i), work)?;
@@ -2933,7 +2933,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     }
 
     fn normalized_list(
-        &mut self, list: TyList, done: &HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>, items: &mut Vec<Ty, Alloc<'a>>,
+        &mut self, list: TyList, done: &HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>, items: &mut Vec<Ty>,
     ) -> Result<TyList, Stop> {
         if self.ty.list_flags(list).is_empty() {
             return Ok(list);
@@ -2956,7 +2956,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     }
 
     fn rebuild_normalized(
-        &mut self, original: Ty, view: TyView, done: &HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>, items: &mut Vec<Ty, Alloc<'a>>,
+        &mut self, original: Ty, view: TyView, done: &HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>, items: &mut Vec<Ty>,
     ) -> Result<Ty, Stop> {
         use TyView::{
             Adt, Alias, Array, Bool, Char, Closure, ClosureOf, ConstInfer, ConstParam, ConstValue,
@@ -4143,7 +4143,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
 }
 
 /// The children of a node, in order.
-pub(crate) fn children(node: PNode, types: PTys<'_>, out: &mut Vec<PTy, Alloc<'_>>) -> Result<(), CheckError> {
+pub(crate) fn children(node: PNode, types: PTys<'_>, out: &mut Vec<PTy>) -> Result<(), CheckError> {
     types.children_of(node, out)
 }
 
@@ -4275,7 +4275,7 @@ fn normalization_reuses_scratch_after_projection_bindings_change() -> Result<(),
     m.alias_done.reserve(64);
     m.alias_items.reserve(64);
     let capacity = (m.alias_work.capacity(), m.alias_done.capacity(), m.alias_items.capacity());
-    let mut deferred = Vec::new_in(alloc);
+    let mut deferred = Vec::new();
     for (input, output) in [(boolean, byte), (byte, word), (boolean, byte)] {
         let snap = m.ty.snapshot();
         let args = m.mk_list(&[input])?;

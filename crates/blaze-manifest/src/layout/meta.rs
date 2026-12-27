@@ -22,7 +22,6 @@
 //! - every other key: the string as written (`rust-version` too: `1.70` stays `1.70`).
 
 use blaze_own::Alloc;
-use blaze_own::String;
 
 use super::Text;
 
@@ -56,7 +55,7 @@ impl<'a> PackageMeta<'a> {
 
     /// The metadata of a package that states none of the keys: every value `""`.
     pub fn unstated(alloc: Alloc<'a>) -> PackageMeta<'a> {
-        PackageMeta { values: core::array::from_fn(|_| String::new_in(alloc)) }
+        PackageMeta { values: core::array::from_fn(|_| String::new()) }
     }
 
     /// The values, in [`META_KEYS`]' order.
@@ -71,7 +70,7 @@ impl<'a> PackageMeta<'a> {
 
     /// This metadata copied into `alloc`.
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> PackageMeta<'b> {
-        PackageMeta { values: self.vars().values().map(|value| String::from_str_in(value, alloc)) }
+        PackageMeta { values: self.vars().values().map(|value| String::from(value)) }
     }
 }
 
@@ -152,7 +151,7 @@ pub fn relative_to<'a>(to: &str, from: &str, alloc: Alloc<'a>) -> Text<'a> {
         }
         common += 1;
     }
-    let mut out = String::new_in(alloc);
+    let mut out = String::new();
     for _ in common..parts(from) {
         if !out.is_empty() {
             out.push('/');

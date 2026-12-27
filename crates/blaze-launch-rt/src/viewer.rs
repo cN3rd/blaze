@@ -155,7 +155,7 @@ struct Shared {
 /// Running local viewer server handle (for both CLI `--viewer` and tests).
 pub struct ViewerHandle {
     addr: SocketAddr,
-    shared: Arc<Shared, SharedAlloc<'static>>,
+    shared: Arc<Shared>,
     thread: Option<JoinHandle<Result<(), ViewerError>>>,
 }
 

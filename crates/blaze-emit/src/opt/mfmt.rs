@@ -10,7 +10,6 @@
 use core::fmt;
 
 use blaze_own::Alloc;
-use blaze_own::String;
 use blaze_tier::RelocKind;
 
 use super::mfunc::{
@@ -228,8 +227,8 @@ pub fn format_mfunc<W: fmt::Write>(func: &MFunc<'_>, out: &mut W) -> fmt::Result
 }
 
 /// Convenience wrapper formatting `func` into a caller-allocated [`blaze_own::String`].
-pub fn format_mfunc_string<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> String<Alloc<'a>> {
-    let mut out = String::new_in(alloc);
+pub fn format_mfunc_string<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> String {
+    let mut out = String::new();
     let est = func.ops.len().saturating_mul(48).saturating_add(128);
     out.reserve(est);
     if format_mfunc(func, &mut out).is_err() {

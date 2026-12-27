@@ -407,10 +407,10 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
 /// whenever the walk (`Walk::scan_flags`) may allocate an 8-byte partial-move field-flags word
 /// (`rest` / `KeptFlags`) for that binding (field/tuple-field/deref place move, struct update base,
 /// match/let destructuring scrutinee, or non-whole closure/async capture).
-pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked: &blaze_typeck::Checked<'_>, alloc: Alloc<'a>) -> Vec<bool, Alloc<'a>> {
+pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked: &blaze_typeck::Checked<'_>, alloc: Alloc<'a>) -> Vec<bool> {
     use blaze_typeck::{Expr, ExprId, Stmt, UnOp};
 
-    let mut out = Vec::with_capacity_in(body.pats.len(), alloc);
+    let mut out = Vec::with_capacity(body.pats.len());
     out.resize(body.pats.len(), false);
     let root_local = |mut cur: ExprId| -> Option<blaze_typeck::PatId> {
         for _ in 0..=body.exprs.len() {
@@ -430,7 +430,7 @@ pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked:
         }
         None
     };
-    let mark = |out: &mut Vec<bool, Alloc<'a>>, e: ExprId| {
+    let mark = |out: &mut Vec<bool>, e: ExprId| {
         if let Some(slot) = root_local(e).and_then(|p| out.get_mut(p.ix())) {
             *slot = true;
         }
@@ -474,10 +474,10 @@ pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked:
 /// the walk (`own_scrutinee`, `move_temp_field`, `move_temp_box`, `take_temp_field`) may allocate
 /// an 8-byte partial-move field-flags word (`rest` / `Held::Moved`) for a temporary value of that
 /// expression.
-pub fn may_partial_move_temps<'a>(body: &blaze_typeck::BodyView<'_>, alloc: Alloc<'a>) -> Vec<bool, Alloc<'a>> {
+pub fn may_partial_move_temps<'a>(body: &blaze_typeck::BodyView<'_>, alloc: Alloc<'a>) -> Vec<bool> {
     use blaze_typeck::{Expr, ExprId, Pat, Stmt, UnOp};
 
-    let mut out = Vec::with_capacity_in(body.exprs.len(), alloc);
+    let mut out = Vec::with_capacity(body.exprs.len());
     out.resize(body.exprs.len(), false);
     let peel_parens = |mut cur: ExprId| -> ExprId {
         for _ in 0..=body.exprs.len() {
@@ -504,7 +504,7 @@ pub fn may_partial_move_temps<'a>(body: &blaze_typeck::BodyView<'_>, alloc: Allo
         }
         None
     };
-    let mark_expr = |out: &mut Vec<bool, Alloc<'a>>, e: ExprId| {
+    let mark_expr = |out: &mut Vec<bool>, e: ExprId| {
         if let Some(slot) = out.get_mut(e.ix()) {
             *slot = true;
         }

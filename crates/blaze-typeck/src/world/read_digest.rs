@@ -96,7 +96,7 @@ fn one_head_in_two_tables_has_one_digest() {
     assert_ne!(a, c, "`Box<T, A>` and `Box<A, T>` gave one digest");
 
     // The input count is content: `fn(Box<T, A>, Box<T, A>) -> &mut T` differs too.
-    let mut twice: Vec<PTy, Alloc<'_>> = Vec::new_in(blaze_own::testing::heap().alloc());
+    let mut twice: Vec<PTy> = Vec::new();
     twice.push(PTy(2));
     twice.push(PTy(2));
     let d = digest(&sig(one, &twice, PTy(3)));

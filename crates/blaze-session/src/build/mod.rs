@@ -56,7 +56,6 @@ use blaze_ladder::run::special::run_roots;
 use blaze_mem::Frame;
 use blaze_own::Erased;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use std::vec::Vec;
 use blaze_text::{Writes as _, show_with};
 
@@ -659,7 +658,7 @@ struct ExportStartupPrefetch {
         crate::engine_start::StartupPrefetchError,
     >,
     ext_pgo:
-        Result<Option<Vec<u8, SharedAlloc<'static>>>, crate::engine_start::StartupPrefetchError>,
+        Result<Option<Vec<u8>>, crate::engine_start::StartupPrefetchError>,
 }
 
 fn prefetch_export_startup(
@@ -674,7 +673,7 @@ fn prefetch_export_startup(
     let ext_pgo = match pgo_profile {
         Some(ext_path) => crate::pgo_store::load_external_blzpgo(root, ext_path)
             .map(|(bytes, _digest)| {
-                let mut copied = Vec::with_capacity_in(bytes.len(), heap.shared());
+                let mut copied = Vec::with_capacity(bytes.len());
                 copied.extend_from_slice(bytes.as_slice());
                 Some(copied)
             })
@@ -991,7 +990,7 @@ fn export_program_core<'f>(
         Err(err) => err.into_cli_or(|| match pgo_profile {
             Some(ext_path) => {
                 crate::pgo_store::load_external_blzpgo(root, ext_path).map(|(bytes, _)| {
-                    let mut copied = Vec::with_capacity_in(bytes.len(), heap.shared());
+                    let mut copied = Vec::with_capacity(bytes.len());
                     copied.extend_from_slice(bytes.as_slice());
                     Some(copied)
                 })
@@ -1187,12 +1186,9 @@ fn export_program_core<'f>(
         let alloc = heap.alloc();
         crate::guarded::Scratch::new(alloc)
     };
-    let pending_typed_batches: Vec<
-        crate::engine_body_record::WorkerTypedBatch,
-        SharedAlloc<'static>,
-    > = Vec::new_in(heap.shared());
-    let pending_body_ir_puts: Vec<DepBodyIrRecord, SharedAlloc<'static>> =
-        Vec::new_in(heap.shared());
+    let pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch> = Vec::new();
+    let pending_body_ir_puts: Vec<DepBodyIrRecord> =
+        Vec::new();
 
     let top_stats = CompileTopStats::new_in(heap.shared());
     let front_ns = phases.since(started_at);
@@ -1814,7 +1810,7 @@ fn print_summary(
     }
     writeln!(out, "{}", summary_line.as_str())?;
     if stats {
-        let mut report = String::new_in(erased.handle());
+        let mut report = String::new();
         let format_error =
             |fmt::Error| CliError::Text { what: "could not format build statistics" };
         summary.exported.report(&mut report).map_err(format_error)?;
@@ -1842,15 +1838,15 @@ fn print_summary(
             wall_ms
         )?;
         let peak_rss_bytes = blaze_core::own_footprint().map(|(_, most)| most);
-        let mut phase_line = String::new_in(erased.handle());
+        let mut phase_line = String::new();
         format_build_phases_line(&mut phase_line, summary.phase_times, wall_ns, peak_rss_bytes)
             .map_err(format_error)?;
         writeln!(err, "{}", phase_line.as_str())?;
-        let mut lto_line = String::new_in(erased.handle());
+        let mut lto_line = String::new();
         format_lto_phases_line(&mut lto_line, summary.phase_times.lto_times)
             .map_err(format_error)?;
         writeln!(err, "{}", lto_line.as_str())?;
-        let mut link_line = String::new_in(erased.handle());
+        let mut link_line = String::new();
         format_link_phases_line(
             &mut link_line,
             summary.phase_times.assemble_ns,
@@ -1860,7 +1856,7 @@ fn print_summary(
         .map_err(format_error)?;
         writeln!(err, "{}", link_line.as_str())?;
         if let Some(snap) = summary.phase_telemetry.filter(|snap| snap.has_activity()) {
-            let mut tick_line = String::new_in(erased.handle());
+            let mut tick_line = String::new();
             crate::code_pool::format_profile_phase_line(&snap, "phase ticks: ", &mut tick_line)
                 .map_err(format_error)?;
             writeln!(err, "{}", tick_line.as_str())?;
@@ -1931,7 +1927,7 @@ fn print_summary(
             )?;
         }
         if let Some(top) = top_stats.filter(|top| !top.is_empty()) {
-            let mut tables = String::new_in(erased.handle());
+            let mut tables = String::new();
             format_top_fn_tables(&mut tables, top);
             for line in tables.as_str().lines() {
                 writeln!(err, "{line}")?;

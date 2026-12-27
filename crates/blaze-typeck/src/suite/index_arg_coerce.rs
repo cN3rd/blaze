@@ -383,7 +383,7 @@ fn negative_controls_reject_invalid_indexing() {
         ("Map<String, u32>[&u32]", w.f_neg_string_map_wrong_key),
     ] {
         let (_, _, indexed, c) = check_index(&w.fx, owner);
-        let mut codes = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc());
+        let mut codes = alloc::vec::Vec::new();
         codes.extend(c.diags.iter().map(|d| (d.code, d.at.start)));
         assert_eq!(codes.as_slice(), [(DiagCode::CantIndex, indexed.0)], "CONTROL {name} must fail with E0608");
     }

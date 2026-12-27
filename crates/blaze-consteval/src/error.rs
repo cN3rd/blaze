@@ -36,7 +36,7 @@ pub enum Op {
 pub enum PanicPart<'a> {
     /// A discharged `?` stopped evaluation before any runtime conversion.
     ConstTry(ConstTryFailure),
-    Str(Vec<u8, Alloc<'a>>),
+    Str(Vec<u8>),
     Int(i128),
     Uint(u128),
     /// An argument of another type (its type is not printed).
@@ -105,7 +105,7 @@ pub enum Refusal<'a> {
     /// evaluator, interpret/intrinsics.rs, throws "`{name}` called on 0").
     NonzeroOnZero { name: &'static str },
     /// The constant panicked: the message's parts.
-    Panic { parts: Vec<PanicPart<'a>, Alloc<'a>> },
+    Panic { parts: Vec<PanicPart<'a>> },
     /// A discriminant outside the range of its representation.
     DiscriminantOverflow { variant: u32 },
 
@@ -117,7 +117,7 @@ pub enum Refusal<'a> {
     /// A deeper call stack than the bound.
     CallDepth { limit: u32 },
     /// Constants whose values need each other, in the order met; the first is needed again.
-    Cycle { chain: Vec<ItemKey, Alloc<'a>> },
+    Cycle { chain: Vec<ItemKey> },
 
     // What is not built: refused by name, never skipped (rule 3).
     Unsupported { what: &'static str },

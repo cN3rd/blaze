@@ -10,7 +10,6 @@ use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 
 use crate::assembly::{Clause, Goal};
 use crate::eval::{Answer, Solver};
@@ -37,20 +36,20 @@ fn solve(goal: &str) -> (Answer, Vec<Read>, Option<Def>) {
             decls.extend(c.decls.iter().map(|(l, d)| (*l, d)));
         }
         let world = World::build(&decls).map_err(|e| format!("the world: {e}"))?;
-        let alloc = blaze_own::testing::heap().alloc();
+
         let [case] = &f.cases[..] else { return Err(format!("one case: {text}")) };
         let [g] = &case.goals[..] else { return Err(format!("one goal: {text}")) };
         let CheckA::Goal(p) = &g.check else { return Err(format!("line {}: not a goal", g.line)) };
         let mut tys = TestTys::new();
         let mut vars = std::collections::HashMap::new();
-        let mut solver = Solver::new_in(alloc);
+        let mut solver = Solver::new();
         let sc = Scope { params: &case.params, bound: &[] };
         let mut cl: Vec<Clause> = Vec::new();
         {
             let mut a = Arena { tys: &mut tys, vars: &mut vars };
             world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
         }
-        let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
+        let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
         let env = solver.env(&mut tys, &world, &[], &mut reads).map_err(|s| format!("the env: {s:?}"))?;
         let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
         let answer = solver

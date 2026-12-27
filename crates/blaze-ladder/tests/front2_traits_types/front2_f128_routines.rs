@@ -71,11 +71,11 @@ fn survey(package: &'static str) -> (Vec<String>, usize, usize) {
     let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments }, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("`add` by path: {e:?}"));
     let add = found.whole(1).unwrap_or_else(|| panic!("`add` resolves whole")).key;
     let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let mut program = Front2Program::survey_from(&names, &frame, &files, &[add], &mut left_out, None, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
-    let mut refused = Vec::new_in(Global);
+    let mut refused = Vec::new();
     let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::Off, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     println!("F128 SURVEY ({package}): built {} of {} ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));

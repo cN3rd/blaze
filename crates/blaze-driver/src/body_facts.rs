@@ -283,8 +283,8 @@ mod tests {
         BodyFactsRecord { class, covers, typed, body_ir: None, semantic_deps: None }
     }
 
-    fn encoded(record: BodyFactsRecord<'_>) -> Result<Vec<u8, blaze_own::Alloc<'static>>, BodyFactsError> {
-        let mut bytes = Vec::new_in(blaze_own::testing::heap().alloc());
+    fn encoded(record: BodyFactsRecord<'_>) -> Result<Vec<u8>, BodyFactsError> {
+        let mut bytes = Vec::new();
         write(record, &mut bytes)?;
         Ok(bytes)
     }
@@ -395,7 +395,7 @@ mod tests {
 
         // The writer refuses what the reader would, and writes nothing.
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out: alloc::vec::Vec<u8, _> = alloc::vec::Vec::new_in(alloc);
+        let mut out: alloc::vec::Vec<u8, _> = alloc::vec::Vec::new();
         assert_eq!(write(record(Class::Clean, &[second, first], Some(TYPED)), &mut out), Err(BodyFactsError::Unsorted { at: 1 }), "unsorted keys are not written");
         // An error class with no error cannot be written: its count is a `NonZeroU32` (finding 13).
         assert_eq!(out.len(), 0, "a refusal writes nothing");

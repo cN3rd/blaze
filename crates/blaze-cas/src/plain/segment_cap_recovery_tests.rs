@@ -100,9 +100,9 @@ fn payload_of(id: u32, len: usize) -> std::vec::Vec<u8> {
 }
 
 fn cfg<'f>(d: &str, n: u64, boot: u64, durable: bool, root: &'f Frame) -> PlainConfig<&'f Frame> {
-    let mut writes = Vec::new_in(root);
+    let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new_in(root);
+    let mut reads = Vec::new();
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: dir(d),
@@ -283,7 +283,7 @@ fn recover_gc<'f>(
 ) -> RecoveryResult<Plain<&'f Frame>> {
     let tiers = Tiers::capped(128, cap, TierPlant::None);
     let mut store = Plain::tiered(cfg(d, proc, boot, true, frame), frame, plant, tiers, MERGE_BUFFER, INDEX_CHUNK);
-    let mut fx = Vec::new_in(Global);
+    let mut fx = Vec::new();
     store.open_whole(&mut fx);
     settle(sim, &mut store, &mut fx, "GC recover open", recovery_error, bad_history)?;
     store.handed();
@@ -307,7 +307,7 @@ fn run_until_with(
     records: &[LentRecord<'_>],
     at: impl Fn(&Effect) -> bool,
 ) -> RecoveryResult<()> {
-    let mut done = Vec::new_in(Global);
+    let mut done = Vec::new();
     for _ in 0..1024 {
         if fx.iter().any(&at) {
             return Ok(());
@@ -554,7 +554,7 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
     hot.root_for("evict-me", &[key(4), key(5)], ROOT_LIFE_NS)
         .map_err(|why| recovery_error("eviction fixture", why))?;
     keep(&mut warm, "warm-leaf", &[key(6)])?;
-    let mut fx = Vec::new_in(Global);
+    let mut fx = Vec::new();
     hot.commit(&[], sim.wall_ns(), &mut fx).map_err(|why| recovery_error("hot commit start", why))?;
     run_gc_until(&mut sim, &mut hot, &mut fx, |e| matches!(e, Effect::Barrier { .. } | Effect::Sync { .. }))?;
     // The later writer becomes durable while the earlier writer is still awaiting its barrier.
@@ -774,7 +774,7 @@ fn open_capped<'f>(
     *next_id += 1;
     let mut store = Plain::tiered(cfg(d, n, boot, durable, root), root, plant, CAPPED_TIERS, MERGE_BUFFER, INDEX_CHUNK);
     store.set_stream_commits(streamed);
-    let mut fx = Vec::new_in(Global);
+    let mut fx = Vec::new();
     store.open_whole(&mut fx);
     settle(
         sim,
@@ -794,7 +794,7 @@ fn commit_capped(
     batches: &[&Batch],
     doing: &'static str,
 ) -> Result<Vec<u64>, Broken<CapBroken>> {
-    let mut fx = Vec::new_in(Global);
+    let mut fx = Vec::new();
     let wall = sim.wall_ns();
     store
         .commit(batches, wall, &mut fx)
@@ -947,7 +947,7 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
         {
             let mut gc = open_capped(&mut sim, d, &mut next_id, boot, durable, Plant::None, true, &root)?;
             for _ in 0..8u32 {
-                let mut fx = Vec::new_in(Global);
+                let mut fx = Vec::new();
                 if !gc.compact(&mut fx) {
                     break;
                 }
@@ -981,7 +981,7 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
         let big_v = payload_of(9999, must_ok(usize::try_from(CAP), "segment cap fits usize") + 64);
         s.put(big_k, Namespace::LOCAL, TAG, &big_v)
             .map_err(|why| Broken::Oracle(CapBroken::Store { doing: "put single too big", why: why.into_store(TAG) }))?;
-        let mut fx = Vec::new_in(Global);
+        let mut fx = Vec::new();
         let wall = sim.wall_ns();
         match s.commit(&[], wall, &mut fx) {
             Err(StoreError::Shape { why: RowRefused::TooLong { .. }, .. }) => {
@@ -1033,7 +1033,7 @@ fn open_rec<'f>(
     let n = *next_id;
     *next_id += 1;
     let mut store = Plain::planted(cfg(d, n, boot, durable, root), root, plant);
-    let mut fx = Vec::new_in(Global);
+    let mut fx = Vec::new();
     store.open_whole(&mut fx);
     settle(
         sim,
@@ -1052,7 +1052,7 @@ fn commit_rec(
     store: &mut Plain<&Frame>,
     doing: &'static str,
 ) -> Result<Vec<u64>, Broken<RecoveryBroken>> {
-    let mut fx = Vec::new_in(Global);
+    let mut fx = Vec::new();
     let wall = sim.wall_ns();
     store
         .commit(&[], wall, &mut fx)
@@ -1124,7 +1124,7 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
                 .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "root healthy", why }))?;
             s.release_lease();
             let _ = commit_rec(&mut sim, &mut s, "commit healthy")?;
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             if s.seal(&mut fx) {
                 settle(
                     &mut sim,
@@ -1199,7 +1199,7 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
                 .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "scrub root healthy", why }))?;
             s.release_lease();
             let _ = commit_rec(&mut sim, &mut s, "scrub commit healthy")?;
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             if s.seal(&mut fx) {
                 settle(
                     &mut sim,
@@ -1224,7 +1224,7 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
                 .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "scrub root reach", why }))?;
             s.release_lease();
             let segs = commit_rec(&mut sim, &mut s, "scrub commit rot")?;
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             if s.seal(&mut fx) {
                 settle(
                     &mut sim,
@@ -1245,7 +1245,7 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
 
         let mut scrubber = open_rec(&mut sim, d, &mut next_id, 2, true, plant, &root)?;
         for _ in 0..8u32 {
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             let Some(_) = scrubber.scrub_next(1 << 20, &mut fx) else { break };
             settle(
                 &mut sim,
@@ -1302,7 +1302,7 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
                 .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "poison root h", why }))?;
             s.release_lease();
             let _ = commit_rec(&mut sim, &mut s, "poison commit h")?;
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             if s.seal(&mut fx) {
                 settle(
                     &mut sim,
@@ -1340,7 +1340,7 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
                 .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "poison root reach", why }))?;
             s.release_lease();
             let _ = commit_rec(&mut sim, &mut s, "poison commit root")?;
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             if s.seal(&mut fx) {
                 settle(
                     &mut sim,
@@ -1388,7 +1388,7 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
                     root: "poisoned".to_owned(),
                 }));
             }
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             assert!(gc.compact(&mut fx), "compact must start");
             settle(
                 &mut sim,
@@ -1430,7 +1430,7 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
             bad.root_through("brand_new_broken", &[idx_miss], ROOT_LIFE_NS)
                 .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "stage new broken", why }))?;
             bad.release_lease();
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             let wall = sim.wall_ns();
             match bad.commit(&[], wall, &mut fx) {
                 Err(StoreError::IndexGone { index, .. }) if index == idx_miss.0 => {
@@ -1517,7 +1517,7 @@ fn run_leaf_recheck(tape: &Tape, plant: Plant, land_leaf: bool) -> RecoveryResul
                 None => writer.root("answer", &leaves),
             }.map_err(|why| recovery_error("root missing leaf answer", why))?;
             writer.release_lease();
-            let mut fx = Vec::new_in(Global);
+            let mut fx = Vec::new();
             writer.commit(&[], sim.wall_ns(), &mut fx)
                 .map_err(|why| recovery_error("start missing leaf commit", why))?;
             // Reuse has already been computed against `prior`. Holding the flip lock request
@@ -2129,13 +2129,13 @@ struct BrokenPullDriver {
 
 impl BrokenPullDriver {
     fn new(inner: Sim) -> Self {
-        Self { inner, armed: true, ready: Vec::new_in(Global) }
+        Self { inner, armed: true, ready: Vec::new() }
     }
 }
 
 impl Driver for BrokenPullDriver {
     fn submit(&mut self, effects: &mut Vec<Effect>) {
-        let mut forward = Vec::with_capacity_in(effects.len(), Global);
+        let mut forward = Vec::with_capacity(effects.len());
         for effect in effects.drain(..) {
             match effect {
                 Effect::WriteUnsynced { file, mut bytes, tag }
@@ -2149,7 +2149,7 @@ impl Driver for BrokenPullDriver {
                     self.ready.push(Completion {
                         tag,
                         done: blaze_core::Done::Broken {
-                            buffer: Vec::new_in(Global),
+                            buffer: Vec::new(),
                             error: blaze_core::IoError(format!("{file}: simulated broken write")),
                         },
                     });
@@ -2237,7 +2237,7 @@ fn run_hostile_proof_and_fault_dst(
     {
         let pull_key = key_of("hostile broken pull", 1);
         let pull_val = payload_of(1, 256);
-        let mut raw: Vec<u8> = Vec::new_in(Global);
+        let mut raw: Vec<u8> = Vec::new();
         let described = super::format::seal_segment(
             Namespace::PUBLIC,
             &[(RecordRef { tag: TAG, key: pull_key.0 }, pull_val.as_slice())],
@@ -2294,14 +2294,14 @@ fn run_hostile_proof_and_fault_dst(
     let open_plain = |sim: &mut Sim, proc: u64, boot: u64, durable: bool, plant: Plant| -> Result<Plain<&Frame>, Broken<HostileFaultBroken>> {
         let tiers = Tiers::capped(128, cap, TierPlant::None);
         let mut s = Plain::tiered(cfg(d, proc, boot, durable, &frame), &frame, plant, tiers, MERGE_BUFFER, INDEX_CHUNK);
-        let mut fx = Vec::new_in(Global);
+        let mut fx = Vec::new();
         s.open_whole(&mut fx);
         settle(sim, &mut s, &mut fx, "hostile open", hostile_err, hostile_bad)?;
         s.handed();
         Ok(s)
     };
     let commit_plain = |sim: &mut Sim, store: &mut Plain<&Frame>, doing: &'static str| -> Result<Vec<u64>, Broken<HostileFaultBroken>> {
-        let mut fx = Vec::new_in(Global);
+        let mut fx = Vec::new();
         let wall = sim.wall_ns();
         store.commit(&[], wall, &mut fx).map_err(|why| hostile_err(doing, why))?;
         settle(sim, store, &mut fx, doing, hostile_err, hostile_bad)?;
@@ -2323,7 +2323,7 @@ fn run_hostile_proof_and_fault_dst(
     w2.put(key(11), Namespace::LOCAL, TAG, &evict_v).map_err(|why| hostile_err("put evict", why.into_store(TAG)))?;
     w2.root_for("evict-b", &[key(11)], ROOT_LIFE_NS).map_err(|why| hostile_err("root evict", why))?;
     w2.release_lease();
-    let mut fx = Vec::new_in(Global);
+    let mut fx = Vec::new();
     w1.commit(&[], sim.wall_ns(), &mut fx).map_err(|why| hostile_err("start w1 commit", why))?;
     run_until_with(&mut sim, &mut w1, &mut fx, &[], &[], |e| matches!(e, Effect::Barrier { .. } | Effect::Sync { .. }))
         .map_err(|why| hostile_recovery("w1 did not reach barrier", why))?;

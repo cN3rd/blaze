@@ -531,9 +531,9 @@ impl Threads {
             // alloc: once per driver.
             spare: Vec::with_capacity(SPARE),
             #[cfg(target_os = "linux")]
-            starting: Vec::with_capacity_in(SPARE, Global),
+            starting: Vec::with_capacity(SPARE),
             #[cfg(target_os = "linux")]
-            held: Vec::new_in(Global),
+            held: Vec::new(),
             #[cfg(all(test, target_os = "linux"))]
             walk_gate: None,
             #[cfg(target_os = "macos")]

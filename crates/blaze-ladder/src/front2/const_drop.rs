@@ -51,7 +51,7 @@ pub(super) fn manually_drop<'n, S: NamesSource<'n>>(names: S, index: &Index<'n>,
     match super::langs::find(index, crate::resolve::Paths { names }, tc::LangItem::ManuallyDrop) {
         Ok(found) => Some(found.map(checker_of)),
         Err(why) => {
-            project.note(Vec::new_in(Global), one_gap(Gap::Lang(tc::LangItem::ManuallyDrop, why)));
+            project.note(Vec::new(), one_gap(Gap::Lang(tc::LangItem::ManuallyDrop, why)));
             None
         }
     }
@@ -83,7 +83,7 @@ pub(super) fn drop_impl<'n, S: NamesSource<'n>>(
         // A program whose crates declare no `Drop` trait (`no_core`): no type has an impl.
         Ok(None) => return Some(Ok(None)),
         Err(why) => {
-            project.note(Vec::new_in(Global), one_gap(Gap::Lang(tc::LangItem::Drop, why)));
+            project.note(Vec::new(), one_gap(Gap::Lang(tc::LangItem::Drop, why)));
             return Some(Err(BuildError::MissingRecord { item: adt }));
         }
     };
@@ -108,8 +108,8 @@ pub(super) fn drop_impl<'n, S: NamesSource<'n>>(
         blocks: &blocks,
         path_marks: &[],
         path_ns: &[],
-        fills: RefCell::new(Vec::new_in(Global)),
-        gaps: RefCell::new(Vec::new_in(Global)),
+        fills: RefCell::new(Vec::new()),
+        gaps: RefCell::new(Vec::new()),
         // A constant's evaluation is after analysis (rustc's CTFE runs post-analysis): every
         // opaque reached is its hidden type.
         reveal: super::opaque_auto::Reveal::All,
@@ -156,7 +156,7 @@ pub(super) fn implements_trait<'n, S: NamesSource<'n>>(
         Err(_) => return Some(Err(BuildError::Malformed { what: "trait arguments past the ground table" })),
     };
     // Scratch of this one question: the per-body scratch, as the block list's below.
-    let mut full = Vec::with_capacity_in(1 + tail.len(), store.work_alloc());
+    let mut full = Vec::with_capacity(1 + tail.len());
     full.push(concrete);
     full.extend_from_slice(tail);
 
@@ -178,8 +178,8 @@ pub(super) fn implements_trait<'n, S: NamesSource<'n>>(
         blocks: &blocks,
         path_marks: &[],
         path_ns: &[],
-        fills: RefCell::new(Vec::new_in(Global)),
-        gaps: RefCell::new(Vec::new_in(Global)),
+        fills: RefCell::new(Vec::new()),
+        gaps: RefCell::new(Vec::new()),
         reveal: super::opaque_auto::Reveal::All,
     };
     let solved = tc::select_impl(&world, trait_, &full, ground, ground.alloc());
@@ -214,7 +214,7 @@ fn answer(adt: ItemKey, solved: Result<Option<ItemKey>, tc::ResolveError>, noted
 }
 
 fn one_gap(gap: Gap) -> Vec<Gap, Global> {
-    let mut gaps = Vec::with_capacity_in(1, Global);
+    let mut gaps = Vec::with_capacity(1);
     gaps.push(gap);
     gaps
 }

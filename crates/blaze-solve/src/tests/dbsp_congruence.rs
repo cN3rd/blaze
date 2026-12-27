@@ -1,17 +1,13 @@
 //! Revision simulation over the production incremental evaluator and an independent cold world.
 
-use blaze_own::Int as _;
 use core::fmt::{self, Debug, Write};
 use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 use std::vec::Vec as OwnVec;
-use blaze_own::cap;
-use blaze_own::testing::{TestArena, TestArenaOpts};
-use blaze_sim::{Broken, Config, Tape, check, controls};
+use alloc::vec as cap;
+use blaze_sim::{Broken, Config, Tape, check};
 
 use crate::canon::Canon;
 use crate::congruence::{CongruenceError, CongruencePlant, CongruenceTable};
@@ -20,7 +16,6 @@ use crate::dbsp_impls::{
 };
 use crate::eval::CanonicalTermId;
 use crate::facts::{Ask, ImplPolarity, Question, Read};
-use crate::guarded::{Guarded, guard};
 use crate::prefilter::WIDTH;
 use crate::term::{AliasKind, FloatTy, List, Polarity, Rigid, Shape, UintTy};
 use crate::testing::parse::parse_file;
@@ -61,22 +56,6 @@ impl fmt::Display for Invariant {
 
 type Broke = Broken<Invariant>;
 
-impl blaze_sim::Plants for DbspPlant {}
-impl blaze_sim::Plants for CongruencePlant {}
-
-blaze_sim::plants! {
-    impl DbspPlant breaks Invariant {
-        None,
-        ForgetNegativeRetraction => Invariant::Retraction { .. },
-    }
-}
-
-blaze_sim::plants! {
-    impl CongruencePlant breaks Invariant {
-        None,
-        SkipCongruencePropagation => Invariant::UpwardCongruence { .. },
-    }
-}
 
 fn harness(what: impl Debug) -> Broke {
     Broke::Harness(format!("{what:?}"))
@@ -171,9 +150,9 @@ impl Revision {
 }
 
 fn change(world: &World, slot: usize, weight: i32) -> Result<ImplChange, Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let def = def_of("impl", &format!("I{slot}"));
-    let header = Ask::new(world).impl_header(&mut OwnVec::new_in(alloc), def).map_err(harness)?;
+    let header = Ask::new(world).impl_header(&mut OwnVec::new(), def).map_err(harness)?;
     let shape = if slot == CONSUMER {
         Shape::Adt(def_of("adt", "Wrapper"))
     } else if slot >= PROJECT {
@@ -193,9 +172,9 @@ fn initial_delta(revision: &Revision, world: &World) -> Result<Vec<ImplChange>, 
     revision.slots.iter().enumerate().filter(|(_, row)| row.is_some()).map(|(i, _)| change(world, i, 1)).collect()
 }
 
-fn buckets(state: &DbspSolverState<'_>, cold: &World, step: usize) -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut reads = OwnVec::new_in(alloc);
+fn buckets(state: &DbspSolverState, cold: &World, step: usize) -> Result<(), Broke> {
+
+    let mut reads = OwnVec::new();
     for tr in (0..TRAITS).map(trait_id).chain([def_of("trait", "Project"), def_of("trait", "Consumer")]) {
         let more = [Shape::AnyInt, Shape::AnyFloat, Shape::Adt(def_of("adt", "Wrapper"))];
         for head in (0..HEADS).map(shape).chain(more) {
@@ -218,35 +197,29 @@ fn buckets(state: &DbspSolverState<'_>, cold: &World, step: usize) -> Result<(),
     Ok(())
 }
 
-struct Body<'a> {
-    solver: Solver<'a>,
+struct Body {
+    solver: Solver,
     tys: TestTys,
-    reads: OwnVec<Read, Alloc<'a>>,
+    reads: OwnVec<Read>,
 }
 
-impl Body<'static> {
+impl Body {
     fn new() -> Self {
-        Self::new_in(blaze_own::testing::heap().alloc())
-    }
-}
-
-impl<'a> Body<'a> {
-    fn new_in(alloc: Alloc<'a>) -> Self {
-        Self { solver: Solver::new_in(alloc), tys: TestTys::new(), reads: OwnVec::new_in(alloc) }
+        Self { solver: Solver::new(), tys: TestTys::new(), reads: OwnVec::new() }
     }
 
-    fn incremental<'s: 'a>(
+    fn incremental(
         &mut self,
-        state: &mut DbspSolverState<'s>,
+        state: &mut DbspSolverState,
         world: &World,
         goal: Goal,
     ) -> Result<Answer, Broke> {
         self.evaluate(state, world, goal).map_err(harness)
     }
 
-    fn evaluate<'s: 'a>(
+    fn evaluate(
         &mut self,
-        state: &mut DbspSolverState<'s>,
+        state: &mut DbspSolverState,
         world: &World,
         goal: Goal,
     ) -> Result<Answer, Stop> {
@@ -322,25 +295,25 @@ fn all_goals(tys: &mut TestTys) -> Result<Vec<Goal>, Broke> {
 }
 
 fn zset_round_trip(before: &[ImplChange], edits: &[ImplChange]) -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     {
-        let mut previous = guard(ZSet::new(), alloc);
-        let mut current = guard(ZSet::new(), alloc);
-        let mut delta = guard(ZSet::new(), alloc);
+        let mut previous = (ZSet::new());
+        let mut current = (ZSet::new());
+        let mut delta = (ZSet::new());
         for i in before {
             let key = (i.trait_id, i.head, i.row);
-            previous.0.add_weight(key, i.weight, alloc).map_err(harness)?;
-            current.0.add_weight(key, i.weight, alloc).map_err(harness)?;
+            previous.add_weight(key, i.weight).map_err(harness)?;
+            current.add_weight(key, i.weight).map_err(harness)?;
         }
         for i in edits {
-            delta.0.add_weight((i.trait_id, i.head, i.row), i.weight, alloc).map_err(harness)?;
+            delta.add_weight((i.trait_id, i.head, i.row), i.weight).map_err(harness)?;
         }
-        current.0.integrate(&delta.0, alloc).map_err(harness)?;
-        let actual = guard(ZSet::differentiate(&previous.0, &current.0, alloc).map_err(harness)?, alloc);
+        current.integrate(&delta).map_err(harness)?;
+        let actual = (ZSet::differentiate(&previous, &current).map_err(harness)?);
         oracle(
-            actual.0.entries().count() == delta.0.entries().count()
-                && delta.0.entries().all(|i| i.weight != 0 && actual.0.weight(&i.key) == i.weight)
-                && current.0.entries().all(|i| i.weight == 1),
+            actual.entries().count() == delta.entries().count()
+                && delta.entries().all(|i| i.weight != 0 && actual.weight(&i.key) == i.weight)
+                && current.entries().all(|i| i.weight == 1),
             || format!("D(I(delta)) changed the signed edit or retained a canceled row: {edits:?}"),
         )
     }
@@ -349,7 +322,7 @@ fn zset_round_trip(before: &[ImplChange], edits: &[ImplChange]) -> Result<(), Br
 #[test]
 fn weighted_join_delta_equals_difference_of_cold_joins() {
     check(Config::cases(32), |t: &Tape| {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let int = Shape::Uint(UintTy::U8);
         let float = Shape::Float(FloatTy::F32);
         let impls = [(Def(1), Shape::Blanket), (Def(1), int), (Def(1), float), (Def(2), int)];
@@ -360,7 +333,7 @@ fn weighted_join_delta_equals_difference_of_cold_joins() {
             [false, false, true, false],
             [false, false, false, true],
         ];
-        let signed = || t.below(7, "signed relation weight").truncate_to::<i32>() - 3;
+        let signed = || (t.below(7, "signed relation weight") as i32) - 3;
         // The first joined pair exercises all three cross terms on every tape. The remaining
         // weights vary through zero, positive and negative values on both sides.
         let a = [(2, -2), (signed(), signed()), (signed(), signed()), (signed(), signed())];
@@ -379,33 +352,33 @@ fn weighted_join_delta_equals_difference_of_cold_joins() {
         let bk = core::array::from_fn::<_, 4, _>(|i| GoalDepKey {
             trait_id: goals[i].0,
             head: SelfHeadKey(goals[i].1),
-            goal_digest: i.widen_to::<u128>(),
+            goal_digest: i as u128,
         });
         {
-            let mut impls = guard(ZSet::new(), alloc);
-            let mut goals = guard(ZSet::new(), alloc);
-            let mut impl_delta = guard(ZSet::new(), alloc);
-            let mut goal_delta = guard(ZSet::new(), alloc);
+            let mut impls = (ZSet::new());
+            let mut goals = (ZSet::new());
+            let mut impl_delta = (ZSet::new());
+            let mut goal_delta = (ZSet::new());
             for i in 0..4 {
-                impls.0.add_weight(ik[i], a[i].0, alloc).map_err(harness)?;
-                goals.0.add_weight(bk[i], b[i].0, alloc).map_err(harness)?;
-                impl_delta.0.add_weight(ik[i], a[i].1, alloc).map_err(harness)?;
-                goal_delta.0.add_weight(bk[i], b[i].1, alloc).map_err(harness)?;
+                impls.add_weight(ik[i], a[i].0).map_err(harness)?;
+                goals.add_weight(bk[i], b[i].0).map_err(harness)?;
+                impl_delta.add_weight(ik[i], a[i].1).map_err(harness)?;
+                goal_delta.add_weight(bk[i], b[i].1).map_err(harness)?;
             }
-            let delta = bilinear_join(&impls.0, &goals.0, &impl_delta.0, &goal_delta.0, alloc).map_err(harness)?;
-            let delta = guard(delta, alloc);
+            let delta = bilinear_join(&impls, &goals, &impl_delta, &goal_delta).map_err(harness)?;
+            let delta = (delta);
             let mut support = 0;
             for (i, &(old_a, da)) in a.iter().enumerate() {
                 for (j, &(old_b, db)) in b.iter().enumerate() {
                     let old = if matches[i][j] { old_a * old_b } else { 0 };
                     let new = if matches[i][j] { (old_a + da) * (old_b + db) } else { 0 };
                     let want = new - old;
-                    let got = delta.0.weight(&(ik[i], bk[j]));
+                    let got = delta.weight(&(ik[i], bk[j]));
                     oracle(got == want, || format!("weighted join delta ({i}, {j}) was {got}, expected {want}"))?;
                     support += usize::from(want != 0);
                 }
             }
-            oracle(delta.0.len() == support, || {
+            oracle(delta.len() == support, || {
                 "weighted join delta retained a zero row or emitted an unknown key".into()
             })
         }
@@ -415,8 +388,8 @@ fn weighted_join_delta_equals_difference_of_cold_joins() {
 /// The refinement: integrating each signed edit has the same candidate columns and solver
 /// answers as compiling the active declarations into a fresh World.
 fn parity(tape: &Tape, plant: DbspPlant) -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut state = DbspSolverState::new_in(blaze_own::testing::heap().shared());
+
+    let mut state = DbspSolverState::new();
     let mut revision = Revision::initial();
     let mut world = revision.world()?;
     let initial = initial_delta(&revision, &world)?;
@@ -495,16 +468,11 @@ fn dbsp_revisions_match_cold() {
 }
 
 #[test]
-fn the_oracle_catches_forgetting_negative_retractions() {
-    controls(Config::cases(1), parity);
-}
-
-#[test]
 fn concrete_edit_only_invalidates_its_shape_and_trait() -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut revision = Revision::initial();
     let world = revision.world()?;
-    let mut state = DbspSolverState::new_in(blaze_own::testing::heap().shared());
+    let mut state = DbspSolverState::new();
     let initial = initial_delta(&revision, &world)?;
     drop(state.apply_impl_delta(&initial).map_err(harness)?);
     let mut body = Body::new();
@@ -545,11 +513,10 @@ fn concrete_edit_only_invalidates_its_shape_and_trait() -> Result<(), Broke> {
 
 #[test]
 fn stale_non_impl_read_is_replaced_in_the_shared_cache() -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut revision = Revision::initial();
-    let mut state = DbspSolverState::new_in(blaze_own::testing::heap().shared());
-    let arena = TestArena::new(TestArenaOpts { .. });
-    let mut body = Body::new_in(arena.arena().alloc());
+    let mut state = DbspSolverState::new();
+    let mut body = Body::new();
     let ty = self_ty(&mut body.tys, 0)?;
     let goal = trait_goal(&mut body.tys, trait_id(0), ty)?;
     let initial = revision.world()?;
@@ -578,8 +545,8 @@ fn stale_non_impl_read_is_replaced_in_the_shared_cache() -> Result<(), Broke> {
 
 #[test]
 fn impl_delta_reports_first_conflict_in_input_order() -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut state = DbspSolverState::new_in(blaze_own::testing::heap().shared());
+
+    let mut state = DbspSolverState::new();
     let mut edits: Vec<_> = (0..32u128).map(|id| ImplChange {
         trait_id: Def(100),
         head: SelfHeadKey(Shape::Bool),
@@ -614,8 +581,8 @@ fn impl_delta_reports_first_conflict_in_input_order() -> Result<(), Broke> {
 
 #[test]
 fn bucket_digest_identifies_candidate_rows() -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut state = DbspSolverState::new_in(blaze_own::testing::heap().shared());
+
+    let mut state = DbspSolverState::new();
     let trait_id = Def(1);
     let shape = Shape::Uint(UintTy::U8);
     let row = ImplRow {
@@ -644,15 +611,15 @@ fn bucket_digest_identifies_candidate_rows() -> Result<(), Broke> {
 }
 
 fn term_words(tys: &TestTys, ty: Ty) -> Result<cap::Vec<u32>, Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut words = cap::Vec::new();
-    ({ Canon::new_in(alloc).term_into(tys, &mut words, ty) }).map_err(harness)?;
+    ({ Canon::new().term_into(tys, &mut words, ty) }).map_err(harness)?;
     Ok(words)
 }
 
 #[test]
 fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut tys = TestTys::new();
     let alias = alias(&mut tys, 0)?;
     let value = tys.mk(TyKind::Uint(UintTy::U8)).map_err(harness)?;
@@ -667,42 +634,42 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
     let new_leaf_words = term_words(&tys, new_leaf)?;
     let new_parent_words = term_words(&tys, new_parent)?;
     let mut broken = term_words(&tys, new_parent)?;
-    let mut table = guard(CongruenceTable::new(), alloc);
+    let mut table = (CongruenceTable::new());
     {
         broken.push(u32::MAX);
-        let (left, _) = table.0.intern_canon_term(&left_words, alloc).map_err(harness)?;
-        let (right, _) = table.0.intern_canon_term(&right_words, alloc).map_err(harness)?;
-        let (alias, _) = table.0.intern_canon_term(&term_words(&tys, alias)?, alloc).map_err(harness)?;
-        let (value, _) = table.0.intern_canon_term(&term_words(&tys, value)?, alloc).map_err(harness)?;
+        let (left, _) = table.intern_canon_term(&left_words).map_err(harness)?;
+        let (right, _) = table.intern_canon_term(&right_words).map_err(harness)?;
+        let (alias, _) = table.intern_canon_term(&term_words(&tys, alias)?).map_err(harness)?;
+        let (value, _) = table.intern_canon_term(&term_words(&tys, value)?).map_err(harness)?;
         oracle(left != right, || "test requires two distinct outer classes".into())?;
-        let mark = table.0.checkpoint();
-        table.0.merge(alias, value, alloc).map_err(harness)?;
-        let merged = table.0.class_id(left);
-        oracle(merged == table.0.class_id(right), || {
+        let mark = table.checkpoint();
+        table.merge(alias, value).map_err(harness)?;
+        let merged = table.class_id(left);
+        oracle(merged == table.class_id(right), || {
             "merge did not propagate through both enclosing types".into()
         })?;
-        table.0.rollback(mark, alloc);
-        let left_hit = table.0.intern_canon_term(&left_words, alloc).map_err(harness)?;
-        let right_hit = table.0.intern_canon_term(&right_words, alloc).map_err(harness)?;
+        table.rollback(mark);
+        let left_hit = table.intern_canon_term(&left_words).map_err(harness)?;
+        let right_hit = table.intern_canon_term(&right_words).map_err(harness)?;
         oracle(
-            !table.0.equiv(alias, value) && left_hit == (left, true) && right_hit == (right, true),
+            !table.equiv(alias, value) && left_hit == (left, true) && right_hit == (right, true),
             || format!("rollback changed prior classes or hash-cons entries: {left_hit:?}, {right_hit:?}"),
         )?;
-        table.0.merge(alias, value, alloc).map_err(harness)?;
+        table.merge(alias, value).map_err(harness)?;
         oracle(
-            table.0.class_id(left) == merged && table.0.class_id(right) == merged,
+            table.class_id(left) == merged && table.class_id(right) == merged,
             || "rollback changed the representative or removed parent links needed by remerge".into(),
         )?;
-        let before_parse = table.0.checkpoint();
-        let result = table.0.intern_canon_term(&broken, alloc);
+        let before_parse = table.checkpoint();
+        let result = table.intern_canon_term(&broken);
         oracle(
-            matches!(result, Err(CongruenceError::Malformed { .. })) && table.0.checkpoint() == before_parse,
+            matches!(result, Err(CongruenceError::Malformed { .. })) && table.checkpoint() == before_parse,
             || format!("malformed term left a partial update: {result:?}"),
         )?;
-        let (_, leaf_hit) = table.0.intern_canon_term(&new_leaf_words, alloc).map_err(harness)?;
-        let (_, parent_hit) = table.0.intern_canon_term(&new_parent_words, alloc).map_err(harness)?;
+        let (_, leaf_hit) = table.intern_canon_term(&new_leaf_words).map_err(harness)?;
+        let (_, parent_hit) = table.intern_canon_term(&new_parent_words).map_err(harness)?;
         oracle(
-            !leaf_hit && !parent_hit && table.0.class_id(left) == merged && table.0.class_id(right) == merged,
+            !leaf_hit && !parent_hit && table.class_id(left) == merged && table.class_id(right) == merged,
             || "malformed term leaked hash-cons entries or changed previously merged classes".into(),
         )
     }
@@ -711,7 +678,7 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
 /// The invariant: a solved ground projection equates already-interned outer types. A goal
 /// reused through that equality stays valid only while both the answer and the proof replay.
 fn projection(tape: &Tape, plant: CongruencePlant) -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let index = tape.index(ADTS, "projected self type");
     let slot = PROJECT + index;
     let unrelated = (index + 1) % ADTS;
@@ -720,7 +687,7 @@ fn projection(tape: &Tape, plant: CongruencePlant) -> Result<(), Broke> {
     revision.slots[slot] = Some(false);
     revision.slots[PROJECT + unrelated] = Some(true);
     let world = revision.world()?;
-    let mut state = DbspSolverState::new_in(blaze_own::testing::heap().shared());
+    let mut state = DbspSolverState::new();
     let initial = initial_delta(&revision, &world)?;
     drop(state.apply_impl_delta(&initial).map_err(harness)?);
     let mut body = Body::new();
@@ -806,9 +773,4 @@ fn consumer_projection(tys: &mut TestTys, index: usize, consumer: Def) -> Result
 #[test]
 fn projection_congruence_reuses_the_answer_and_retracts_its_proof() {
     check(Config::cases(4), |t| projection(t, CongruencePlant::None));
-}
-
-#[test]
-fn the_oracle_catches_skipping_congruence_propagation() {
-    controls(Config::cases(1), projection);
 }

@@ -2,7 +2,7 @@
 //! and their neighbours (an identifier before `(` is a function, before `!` a macro), and the
 //! header of the item a finding is in (`fn main`), for the frame's context.
 
-use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
+use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use std::vec::Vec;
 
 use super::{frame_size, index_of};
@@ -245,7 +245,7 @@ impl Highlighter for Rust {
         let source = valid(text);
         let mut tokens: Vec<(u32, u32, TokenKind)> = Vec::new();
         let mut at = 0u32;
-        for token in tokenize(source, FrontmatterAllowed::Yes, Cpu::BASELINE) {
+        for token in tokenize(source, FrontmatterAllowed::Yes) {
             let Some(end) = at.checked_add(token.len) else { break };
             tokens.push((at, end, token.kind));
             at = end;
@@ -358,7 +358,7 @@ const ITEMS: &[&str] = &["enum", "fn", "impl", "macro_rules", "mod", "static", "
 
 #[test]
 fn headers_follow_nested_items_and_tables() {
-    { 
+    {
         let source = "impl Thing { #[attr] fn inner() { { x } } y } z";
         let byte = |word| super::tests::at(source, word, 0);
         let (x, y, z) = (byte("x"), byte("y"), byte("z"));

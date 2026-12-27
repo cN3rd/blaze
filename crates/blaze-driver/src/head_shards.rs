@@ -98,11 +98,11 @@ impl core::fmt::Display for MergeError {
 /// The split jobs' results (`arrived`: (split, result) in completion order) in split order, which
 /// is task order: what the merge reads, so no order of completion shows in a row (rule 25).
 /// Each split exactly once, or a typed refusal. Under [`MergePlant::Arrival`], in arrival order.
-pub fn in_split_order<'a, T>(arrived: Vec<(u32, T), SharedAlloc<'a>>, splits: usize, plant: MergePlant, alloc: SharedAlloc<'a>) -> Result<Vec<T, SharedAlloc<'a>>, MergeError> {
+pub fn in_split_order<'a, T>(arrived: Vec<(u32, T)>, splits: usize, plant: MergePlant, alloc: SharedAlloc<'a>) -> Result<Vec<T>, MergeError> {
     let count = u32::try_from(splits).unwrap_or(u32::MAX);
-    let mut slots: Vec<Option<T>, SharedAlloc<'a>> = Vec::with_capacity_in(splits, alloc);
+    let mut slots: Vec<Option<T>> = Vec::with_capacity(splits);
     slots.extend((0..splits).map(|_| None));
-    let mut order: Vec<u32, SharedAlloc<'a>> = Vec::with_capacity_in(arrived.len(), alloc);
+    let mut order: Vec<u32> = Vec::with_capacity(arrived.len());
     for (split, one) in arrived.into_iter() {
         let Some(slot) = slots.get_mut(usize::try_from(split).unwrap_or(usize::MAX)) else {
             return Err(MergeError::Past { split, splits: count });
@@ -117,7 +117,7 @@ pub fn in_split_order<'a, T>(arrived: Vec<(u32, T), SharedAlloc<'a>>, splits: us
         return Err(MergeError::Missing { split: u32::try_from(split).unwrap_or(u32::MAX) });
     }
     if plant == MergePlant::Arrival {
-        let mut out: Vec<T, SharedAlloc<'a>> = Vec::with_capacity_in(splits, alloc);
+        let mut out: Vec<T> = Vec::with_capacity(splits);
         for split in order.iter() {
             if let Some(one) = slots.get_mut(usize::try_from(*split).unwrap_or(usize::MAX)).and_then(Option::take) {
                 out.push(one);
@@ -125,7 +125,7 @@ pub fn in_split_order<'a, T>(arrived: Vec<(u32, T), SharedAlloc<'a>>, splits: us
         }
         return Ok(out);
     }
-    let mut out: Vec<T, SharedAlloc<'a>> = Vec::with_capacity_in(splits, alloc);
+    let mut out: Vec<T> = Vec::with_capacity(splits);
     out.extend(slots.into_iter().flatten());
     Ok(out)
 }

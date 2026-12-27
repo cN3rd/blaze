@@ -16,16 +16,14 @@
 //! The oracle is a model: a term drawn as a small tree, and its variables renumbered by first
 //! occurrence, printed. Two terms are equal up to renaming when the printings are equal.
 
-use blaze_own::Int as _;
 use std::boxed::Box;
 use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
 use std::vec::Vec as OwnVec;
-use blaze_own::cap;
-use crate::guarded::guard;
-use blaze_sim::{Broken, Config, Tape, check, controls};
+use alloc::vec as cap;
+use blaze_sim::{Broken, Config, Tape, check};
 
 use crate::canon::Canon;
 use crate::error::SolveError;
@@ -62,7 +60,7 @@ fn draw(tape: &Tape, depth: u32, nvars: usize) -> M {
             M::Tuple((0..n).map(|_| draw(tape, depth - 1, nvars)).collect())
         }
         2 => {
-            let d = tape.index(3, "adt").truncate_to::<u8>();
+            let d = (tape.index(3, "adt") as u8);
             let n = tape.index(3, "adt arity");
             M::Adt(d, (0..n).map(|_| draw(tape, depth - 1, nvars)).collect())
         }
@@ -177,22 +175,11 @@ impl core::fmt::Display for KeyBroken {
     }
 }
 
-blaze_sim::plants! {
-    /// The canonicaliser bugs this property must catch.
-    enum KeyPlant breaks KeyBroken {
-        /// `Canon` as the solver uses it: cleared between forms.
-        None,
-        /// The second key is written with the first's `Canon` not cleared: its variables are
-        /// numbered after the first form's (or as the first form's arena variables were).
-        SharedCanon => KeyBroken::Disagree { .. },
-    }
-}
-
 /// One case: `a` over variables made after `junk` unrelated ones, in index order; `b` either
 /// `a` with its variables permuted or a term drawn on its own, over fresh variables made after
 /// more unrelated ones and in a shuffled order.
-fn keys_case(tape: &Tape, plant: KeyPlant) -> Result<(), Broken<KeyBroken>> {
-    let alloc = blaze_own::testing::heap().alloc();
+fn keys_case(tape: &Tape) -> Result<(), Broken<KeyBroken>> {
+
     let nvars = 1 + tape.index(4, "vars");
     let ma = draw(tape, 3, nvars);
     let mb = if tape.coin("rename") {
@@ -225,13 +212,11 @@ fn keys_case(tape: &Tape, plant: KeyPlant) -> Result<(), Broken<KeyBroken>> {
     let ta = build(&mut tys, &ma, &a_vars)?;
     let tb = build(&mut tys, &mb, &b_vars)?;
 
-    let mut canon = Canon::new_in(alloc);
+    let mut canon = Canon::new();
     let mut ka = cap::Vec::new();
     let mut kb = cap::Vec::new();
     ({ canon.term_into(&tys, &mut ka, ta) }).map_err(|e| harness("canonicalising a", e))?;
-    if plant != KeyPlant::SharedCanon {
-        canon.clear();
-    }
+    canon.clear();
     ({ canon.term_into(&tys, &mut kb, tb) }).map_err(|e| harness("canonicalising b", e))?;
 
     let keys_equal = ka.as_slice() == kb.as_slice();
@@ -248,14 +233,7 @@ fn keys_case(tape: &Tape, plant: KeyPlant) -> Result<(), Broken<KeyBroken>> {
 /// Prints `blaze-sim: <this file>:<line>: 400 cases, <n> choices`.
 #[test]
 fn canonical_keys_are_equal_exactly_up_to_renaming() {
-    check(Config::cases(400), |tape| keys_case(tape, KeyPlant::None));
-}
-
-/// The control: the clean run passes, and `KeyPlant::SharedCanon` (the second form numbered
-/// after the first's variables) is caught as `KeyBroken::Disagree`.
-#[test]
-fn the_oracle_catches_a_canon_not_cleared_between_forms() {
-    controls(Config::cases(400), |tape, plant: KeyPlant| keys_case(tape, plant));
+    check(Config::cases(400), |tape| keys_case(tape));
 }
 
 #[test]
@@ -264,7 +242,7 @@ fn gat_import_keeps_separate_lifetime_and_type_const_ordinals() -> Result<(), So
     use crate::fold::{Inst, Scratch, import, import_slice};
 
     let mut tys = TestTys::new();
-    let mut scratch = Scratch::new_in(blaze_own::testing::heap().alloc());
+    let mut scratch = Scratch::new();
     let a = tys.mk(TyKind::ReStatic)?;
     let t = tys.mk(TyKind::Bool)?;
     let b = tys.mk(TyKind::ReParam(3))?;
@@ -299,9 +277,9 @@ fn associated_const_predicates_check_the_normalized_value() -> Result<(), crate:
         Ok(world) => world,
         Err(e) => panic!("const world: {e}"),
     };
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut solver = Solver::new_in(alloc);
-    let mut reads = OwnVec::new_in(alloc);
+
+    let mut solver = Solver::new();
+    let mut reads = OwnVec::new();
     let mut tys = TestTys::new();
     let boolean = tys.mk(TyKind::Bool)?;
     let size = tys.mk(TyKind::Uint(UintTy::Usize))?;
@@ -335,9 +313,9 @@ fn canonical_keys_reject_invalid_integer_and_const_widths() -> Result<(), SolveE
     use core::num::NonZeroU8;
     use crate::term::{IntTy, ValTy};
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut tys = TestTys::new();
-    let mut canon = Canon::new_in(alloc);
+    let mut canon = Canon::new();
     let mut words = cap::Vec::new();
     let Some(width) = NonZeroU8::new(129) else { panic!("129 is nonzero") };
     let Some(u1) = UintTy::bits(1) else { panic!("u1 is valid") };

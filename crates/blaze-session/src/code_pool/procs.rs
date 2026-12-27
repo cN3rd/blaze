@@ -13,7 +13,6 @@ use core::time::Duration;
 
 use std::sync::Arc;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use std::vec::Vec;
 use blaze_mem::Frame;
 use blaze_core::linked::channel::WakePipe;
@@ -35,7 +34,7 @@ pub(crate) const PROCS_WAIT: Duration = Duration::from_secs(60);
 pub(crate) const PROCS_HAND_WAIT: Duration = Duration::from_secs(5);
 
 /// `'static` answer transmitted from coordinator to worker over [`WorkerProcsRelay`].
-pub(crate) type ProcsAnswer = Result<&'static ProcRunner<'static>, String<SharedAlloc<'static>>>;
+pub(crate) type ProcsAnswer = Result<&'static ProcRunner<'static>, String>;
 
 #[derive(Clone, Copy)]
 pub(crate) struct PoolClock(Instant);
@@ -101,8 +100,8 @@ impl fmt::Display for ProcsRelayError {
 
 impl core::error::Error for ProcsRelayError {}
 
-fn shared_fmt(args: fmt::Arguments<'_>, alloc: SharedAlloc<'static>) -> String<SharedAlloc<'static>> {
-    let mut s = String::new_in(alloc);
+fn shared_fmt(args: fmt::Arguments<'_>, alloc: SharedAlloc<'static>) -> String {
+    let mut s = String::new();
     let _ = write!(s, "{args}");
     s
 }
@@ -111,8 +110,8 @@ fn shared_fmt(args: fmt::Arguments<'_>, alloc: SharedAlloc<'static>) -> String<S
 /// (walk, Tier-0 JIT, Tier-1 opt, or multi-suite test) onto the coordinator thread.
 pub(crate) struct WorkerProcsRelay {
     asked: PoolQueue<usize>,
-    answers: Vec<PoolQueue<ProcsAnswer>, SharedAlloc<'static>>,
-    wake: Option<Arc<WakePipe, SharedAlloc<'static>>>,
+    answers: Vec<PoolQueue<ProcsAnswer>>,
+    wake: Option<Arc<WakePipe>>,
     shared: SharedAlloc<'static>,
 }
 
@@ -126,13 +125,13 @@ impl WorkerProcsRelay {
     /// enqueues a proc-macro runner ask so the coordinator wakes immediately from `poll()`.
     pub(crate) fn with_wake(
         worker_slots: usize,
-        wake: Option<Arc<WakePipe, SharedAlloc<'static>>>,
+        wake: Option<Arc<WakePipe>>,
         shared: SharedAlloc<'static>,
     ) -> Self {
         let cap = worker_slots.clamp(1, MAX_RELAY_SLOTS);
         let cap_nz = NonZeroUsize::new(cap).unwrap_or(NonZeroUsize::MIN);
         let asked = pool_queue("blaze code_pool: worker procs asks", cap_nz, shared);
-        let mut answers = Vec::with_capacity_in(cap, shared);
+        let mut answers = Vec::with_capacity(cap);
         for _ in 0..cap {
             answers.push(pool_queue(
                 "blaze code_pool: worker procs answer",

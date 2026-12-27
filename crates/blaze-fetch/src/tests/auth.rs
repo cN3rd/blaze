@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use blaze_own::BrandedAlloc;
 use blaze_own::FixedString;
 use blaze_own::Full;
-use blaze_own::String as OwnString;
+use String as OwnString;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_text::{Writes as _, text_in};
 
@@ -701,7 +701,7 @@ struct PrivateCrateIo<'d> {
     expected_url: OwnString<Alloc<'static>>,
     expected_token: OwnString<Alloc<'static>>,
     archive: &'d [u8],
-    store: BTreeMap<ContentId, TestVec<u8>, Alloc<'static>>,
+    store: BTreeMap<ContentId, TestVec<u8>>,
     wire: VecDeque<(Ask, Option<OwnString<Alloc<'static>>>)>,
     peer_probes: u32,
     broke: Option<OwnString<Alloc<'static>>>,
@@ -828,7 +828,7 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
         expected_url,
         expected_token: OwnString::from_str_in(token_val.as_str(), a),
         archive: archive.as_slice(),
-        store: BTreeMap::new_in(a),
+        store: BTreeMap::new(),
         wire: VecDeque::new(),
         peer_probes: 0,
         broke: None,

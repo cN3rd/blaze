@@ -1588,7 +1588,7 @@ const NODE: u64 = 15;
 
 impl<'a> ReaderIndex<'a> for Mapped<'a> {
     fn new_in(alloc: SharedAlloc<'a>, _plant: Plant) -> Mapped<'a> {
-        Mapped { alloc, writes: 0, readers: BTreeMap::new_in(alloc) }
+        Mapped { alloc, writes: 0, readers: BTreeMap::new() }
     }
 
     fn reserve(&mut self, _writes: usize) -> Result<(), ReaderIndexOverflow> { Ok(()) }
@@ -1602,7 +1602,7 @@ impl<'a> ReaderIndex<'a> for Mapped<'a> {
             }
             Entry::Vacant(entry) => {
                 // Publish a new cell only once its first reader is present.
-                let mut delta = BTreeMap::new_in(self.alloc);
+                let mut delta = BTreeMap::new();
                 let _ = delta.insert(reader, reads);
                 let _ = entry.insert(delta);
             }

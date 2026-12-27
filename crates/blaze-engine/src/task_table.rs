@@ -272,7 +272,7 @@ impl<'a> TaskChunk<'a> {
             .saturating_add(tomb_bytes)
             .saturating_add(self.names.len().saturating_mul(NAME_BYTES))
             .saturating_add(self.cells.len().saturating_mul(COMPACT_CELL_BYTES));
-        let mut out = Vec::try_with_capacity_in(cap, alloc)
+        let mut out = Vec::try_with_capacity(cap)
             .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk bytes", blaze_own::AllocFailure::from(why)))?;
         out.extend_from_slice(TASK_CHUNK_MAGIC);
         out.extend_from_slice(&self.index.to_le_bytes());
@@ -762,7 +762,7 @@ pub struct TaskTable<'a> {
     cell_to_no: Map<CompactCellKey, CellNo, DigestState, SharedAlloc<'a>>,
     /// During an edit the ordinary maps hold only additions. Keep the base maps
     /// intact so unwinding never has to allocate or recreate deleted buckets.
-    base: Option<alloc::boxed::Box<EditBase<'a>, SharedAlloc<'a>>>,
+    base: Option<alloc::boxed::Box<EditBase<'a>>>,
     alloc: SharedAlloc<'a>,
     plant: TaskTablePlant,
 }
@@ -1657,9 +1657,9 @@ impl<'a> TaskTable<'a> {
         &self,
         alloc: SharedAlloc<'out>,
     ) -> Result<(SVec<'out, Key>, SVec<'out, (Key, SVec<'out, u8>)>), PagesError> {
-        let mut keys = Vec::try_with_capacity_in(self.chunks.len(), alloc)
+        let mut keys = Vec::try_with_capacity(self.chunks.len())
             .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk keys", blaze_own::AllocFailure::from(why)))?;
-        let mut puts = Vec::new_in(alloc);
+        let mut puts = Vec::new();
         for chunk in self.chunks.iter() {
             if chunk.dirty || chunk.key == Key::default() {
                 let (new_key, bytes) = chunk.encode(alloc)?;
@@ -1695,9 +1695,9 @@ impl<'a> TaskTable<'a> {
         &self,
         alloc: SharedAlloc<'out>,
     ) -> Result<(SVec<'out, Key>, SVec<'out, (Key, SVec<'out, u8>)>), PagesError> {
-        let mut keys = Vec::try_with_capacity_in(self.chunks.len(), alloc)
+        let mut keys = Vec::try_with_capacity(self.chunks.len())
             .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk keys", blaze_own::AllocFailure::from(why)))?;
-        let mut puts = Vec::try_with_capacity_in(self.chunks.len(), alloc)
+        let mut puts = Vec::try_with_capacity(self.chunks.len())
             .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk puts", blaze_own::AllocFailure::from(why)))?;
         for chunk in self.chunks.iter() {
             let (key, bytes) = chunk.encode(alloc)?;
@@ -1944,7 +1944,7 @@ impl<'a> TaskTable<'a> {
             table.cell_offsets.extend_from_slice(self.cell_offsets.as_slice());
         }
         for chunk in self.chunks.iter() {
-            let copy = chunk.clone_in(alloc);
+            let copy = chunk.clone();
             {  table.chunks.push(copy); }
         }
         table.name_to_id.reserve(self.name_to_id.len());
@@ -2529,7 +2529,7 @@ use super::{
         }
 
         // clone_in & decode_all round-trip preserves sorted prefix, tombstones, and delta tail.
-        let cloned = bulk.clone_in(alloc);
+        let cloned = bulk.clone();
         assert_eq!(cloned.sorted_task_prefix_len(), bulk.sorted_task_prefix_len());
         assert_eq!(cloned.id_of(victim), Some(new_tid_bulk));
         for &(of, c) in extra_cells.iter() {
@@ -2698,7 +2698,7 @@ use super::{
         for cid in cell_ids.iter() {
             acc = acc.wrapping_add(u64::from(table.cell_no_of(cid).require("cno").0));
         }
-        let cloned = table.clone_in(alloc);
+        let cloned = table.clone();
         let (keys, puts) = table.encode_all(alloc).require("encode task chunks");
         let (inc_keys, _) = inc.encode_all(alloc).require("encode task chunks");
         assert_eq!(keys, inc_keys, "bulk BEX2 chunk keys must match incremental byte-for-byte");

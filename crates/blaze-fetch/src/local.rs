@@ -170,8 +170,8 @@ pub fn adopt<'a>(
     archive: &[u8],
     limits: &Limits,
     alloc: Alloc<'a>,
-) -> Result<(Vec<u8, Alloc<'a>>, Made), AdoptRefused> {
-    adopt_in(unit, archive, limits, Vec::new_in(alloc), alloc)
+) -> Result<(Vec<u8>, Made), AdoptRefused> {
+    adopt_in(unit, archive, limits, Vec::new(), alloc)
 }
 
 /// What one place gave for a unit.
@@ -221,7 +221,7 @@ impl Show for Tried<'_, '_, '_, '_> {
 #[cfg(test)]
 mod tests {
     use blaze_manifest::lock::LockId;
-    use blaze_own::String as OwnString;
+    use String as OwnString;
     use crate::tests::make_crate;
     use blaze_text::Writes as _;
 

@@ -790,7 +790,7 @@ pub fn rpitit_name(opaque: ItemKey) -> Name {
 pub fn rpitit_opaques(
     types: PTys<'_>,
     output: PTy,
-    out: &mut Vec<(ItemKey, PTy, List), Alloc<'_>>,
+    out: &mut Vec<(ItemKey, PTy, List)>,
     scratch: Alloc<'_>,
 ) -> Result<(), &'static str> {
     let mut keys = IndexSlots::new_in(scratch);
@@ -1450,7 +1450,7 @@ fn map_tree(
 
 /// The children of `node` (of table `from`), pushed to `out`: the one order a ground type's
 /// tree is written in (here, and blaze-ladder symbols.rs's instance names).
-pub fn each_child(from: PTys<'_>, node: PNode, out: &mut Vec<PTy, Alloc<'_>>) -> Result<(), BuildError> {
+pub fn each_child(from: PTys<'_>, node: PNode, out: &mut Vec<PTy>) -> Result<(), BuildError> {
     child_slices(from, node, |children| out.extend_from_slice(children))
 }
 
@@ -1585,7 +1585,7 @@ mod digest_tests {
         for child in [PTy(0), PTy(1)] {
             let nodes = [PNode::Slice(child), PNode::Opaque(key, List::EMPTY)];
             let bad = PTys::flat(&nodes, &[]);
-            let mut out = Vec::new_in(alloc);
+            let mut out = Vec::new();
             assert_eq!(rpitit_opaques(bad, PTy(0), &mut out, alloc), Err(RPITIT_BAD_EDGE));
             assert_eq!(rpitit_place(bad, PTy(0), good, PTy(1), key, alloc), Err(RPITIT_BAD_EDGE));
             assert_eq!(rpitit_place(good, PTy(1), bad, PTy(0), key, alloc), Err(RPITIT_BAD_EDGE));
@@ -1604,7 +1604,7 @@ mod digest_tests {
         let bad = PTys::flat(&nodes, &entries);
         let valid = [PNode::Opaque(ItemKey(92), List::EMPTY), outer];
         let good = PTys::flat(&valid, &entries);
-        let mut out = Vec::new_in(alloc);
+        let mut out = Vec::new();
         assert_eq!(rpitit_opaques(bad, PTy(1), &mut out, alloc), Err(RPITIT_BAD_EDGE));
         assert_eq!(rpitit_place(bad, PTy(1), good, PTy(0), key, alloc), Err(RPITIT_BAD_EDGE));
         out.clear();
@@ -1630,7 +1630,7 @@ mod digest_tests {
         };
         let tr = root(opaque);
         let imp = root(concrete);
-        let mut out = Vec::new_in(alloc);
+        let mut out = Vec::new();
         for _ in 0..2 {
             assert_eq!(rpitit_opaques(g.view(), tr, &mut out, alloc), Ok(()));
             assert_eq!(&out[..], &[(key, opaque, List::EMPTY)]);

@@ -52,8 +52,8 @@ impl core::fmt::Display for PayloadError {
 /// `graph` then `list` then the trailer, into `alloc` (the producer seals its record in place:
 /// [`seal`]).
 #[cfg(any(test, feature = "test-support"))]
-pub fn join<'a>(graph: &[u8], list: &[u8], alloc: Alloc<'a>) -> Vec<u8, Alloc<'a>> {
-    let mut out = Vec::with_capacity_in(graph.len(), alloc);
+pub fn join<'a>(graph: &[u8], list: &[u8], alloc: Alloc<'a>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(graph.len());
     out.extend_from_slice(graph);
     let sealed = seal(&mut out, list);
     assert!(sealed.is_ok(), "sealing test graph payload failed: {sealed:?}");

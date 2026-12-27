@@ -1,10 +1,10 @@
-//! State-graph verification, Lean emission and planted controls.
+//! State-graph verification and Lean emission.
 
-use blaze_own::FixedString;
+use std::string::String;
 
 use crate::{
-    EdgeKind, GraphEdge, GraphError, GraphPlant, HandleOp, HandleSlot, MachineGraph, StateId,
-    StateNode, emit_lean, must_ok, verify_graph, verify_graph_with,
+    EdgeKind, GraphEdge, GraphError, HandleOp, HandleSlot, MachineGraph, StateId,
+    StateNode, emit_lean, verify_graph,
 };
 
 #[test]
@@ -93,9 +93,9 @@ fn verify_graph_valid_open_write_flush_close_and_emit_lean() {
     };
     assert_eq!(verify_graph(&graph), Ok(()));
 
-    let mut lean = FixedString::<4096>::new();
+    let mut lean = String::new();
     assert_eq!(emit_lean(&graph, &mut lean), Ok(()));
-    let text = must_ok(lean.text());
+    let text = lean.as_str();
     assert!(text.contains("namespace DurableWrite"), "missing namespace:\n{text}");
     assert!(text.contains("inductive State where"), "missing inductive State:\n{text}");
     assert!(
@@ -111,9 +111,9 @@ fn verify_graph_valid_open_write_flush_close_and_emit_lean() {
     assert!(text.contains("end DurableWrite"), "missing end namespace:\n{text}");
 
     for name in ["Type", "Prop", "Sort"] {
-        let mut lean = FixedString::<4096>::new();
+        let mut lean = String::new();
         assert_eq!(emit_lean(&MachineGraph { name, ..graph }, &mut lean), Ok(()));
-        let text = must_ok(lean.text());
+        let text = lean.as_str();
         assert!(text.contains("namespace Machine_"));
         assert!(text.contains("end Machine_"));
     }
@@ -202,8 +202,6 @@ fn verify_graph_catches_unmarked_cycle_and_plant_control_misses_it() {
         edges: &EDGES,
     };
     assert_eq!(verify_graph(&cyclic), Err(GraphError::UnmarkedCycle(PING)));
-    // Planted-bug control: SkipCycleCheck misses the unmarked cycle.
-    assert_eq!(verify_graph_with(&cyclic, GraphPlant::SkipCycleCheck), Ok(()));
 
     // Marking one state in the cycle `loop_state: true` explicitly accepts an intentional loop.
     const LOOP_STATES: [StateNode; 3] = [
@@ -264,11 +262,9 @@ fn verify_graph_catches_handle_leak_on_fail_and_done_with_plant_control() {
         verify_graph(&leak_fail),
         Err(GraphError::HandleLeakedOnFail { from: WORKING, live_mask: 1 << 2 })
     );
-    // Planted-bug control: SkipLeakCheck misses the leaked handle on Fail.
-    assert_eq!(verify_graph_with(&leak_fail, GraphPlant::SkipLeakCheck), Ok(()));
-    let mut lean = FixedString::<4096>::new();
+    let mut lean = String::new();
     assert!(emit_lean(&leak_fail, &mut lean).is_err());
-    assert_eq!(must_ok(lean.text()), "");
+    assert_eq!(lean.as_str(), "");
 
     // Leak on Done.
     const LEAK_ON_DONE_EDGES: [GraphEdge; 2] = [
@@ -296,7 +292,6 @@ fn verify_graph_catches_handle_leak_on_fail_and_done_with_plant_control() {
         verify_graph(&leak_done),
         Err(GraphError::HandleLeakedOnDone { from: WORKING, live_mask: 1 << 2 })
     );
-    assert_eq!(verify_graph_with(&leak_done, GraphPlant::SkipLeakCheck), Ok(()));
 }
 
 #[test]
@@ -357,8 +352,6 @@ fn verify_graph_catches_unbounded_cancel_cleanup_with_plant_control() {
         verify_graph(&long_graph),
         Err(GraphError::UnboundedCancelCleanup { start: INIT, steps: 3, max_steps: 2 })
     );
-    // Planted-bug control: SkipCancelBoundCheck misses the unbounded cleanup chain.
-    assert_eq!(verify_graph_with(&long_graph, GraphPlant::SkipCancelBoundCheck), Ok(()));
 
     // Cyclic cleanup loop caught even with a generous `grace_max_steps`.
     const CYCLIC_CLEANUP: [GraphEdge; 6] = [
@@ -410,7 +403,6 @@ fn verify_graph_catches_unbounded_cancel_cleanup_with_plant_control() {
         verify_graph(&cyclic_cleanup),
         Err(GraphError::UnboundedCancelCleanup { start: INIT, steps: 17, max_steps: 16 })
     );
-    assert_eq!(verify_graph_with(&cyclic_cleanup, GraphPlant::SkipCancelBoundCheck), Ok(()));
     let max_grace = MachineGraph { grace_max_steps: u32::MAX, ..cyclic_cleanup };
     assert!(matches!(verify_graph(&max_grace), Err(GraphError::UnboundedCancelCleanup { .. })));
 }

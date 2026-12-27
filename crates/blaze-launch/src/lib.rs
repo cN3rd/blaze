@@ -17,7 +17,7 @@
 //! | [`grants`] | `BLAZE_LAUNCH_GRANTS`: the grants `blaze run` hands a hosted program's launcher, written and read in one place |
 //! | [`image`] | what a launcher's first edit leaves in its memory, made once by the daemon against the addresses of no process: the bytes, the words to move, the launcher's tables |
 //! | [`wire`] | the patch protocol between the launcher and the daemon: one versioned schema in deterministic CBOR, written and read without an allocator of its own |
-//! | [`sink`] | the caller's buffers the core writes into ([`sink::Items`], [`sink::Bytes`]): blaze-own's `Vec` in the caller's allocator |
+//! | [`sink`] | the caller's buffers the core writes into ([`sink::Items`], [`sink::Bytes`]) |
 //!
 //! [`Launch`] is one sans-IO core: a synchronous state machine that maps no memory, writes no
 //! code, reads no clock and knows no instruction set. It hands back [`Write`]s, in the order
@@ -27,33 +27,15 @@
 //! simulation (`tests/sim.rs`) whose oracle states the invariants and whose controls plant a
 //! bug each.
 //!
-//! It is `no_std` on `core` and blaze-own: its tables are blaze-own collections in the
-//! allocator its maker names ([`Launch::new`] takes any `A: Allocator`, in a program a
-//! `blaze_own::Alloc<'_>` its entry hands down; D170 C1), a message is encoded into the
-//! caller's buffer, every refusal is a typed enum ([`Error`], [`image::ImageError`],
-//! [`frame::FrameError`], [`place::PlaceError`], [`grants::GrantsError`],
-//! [`wire::WireError`]), its planted bugs come through blaze-own's seam
-//! (`blaze_own::planted`, [`launch::LaunchPlant`], [`observe::ObservePlant`]; `NoPlant` where it
-//! ships) and its caps are values ([`launch::Config`], which its driver chooses per program,
-//! and [`image::ImageLimits`] with its `SHIPPED`; D165; the grant text's bounds in [`grants`]
-//! are the format's, which host and program share, not caps). It is not on bstd (docs/plan/design/std.md) yet: bstd
-//! uses syntax only blaze accepts, and while cargo with the pinned nightly builds and tests
-//! blaze in the dev loop (AGENTS.md, `blaze-builds-blaze`) a crate that must be verified now
-//! cannot depend on it.
+//! It uses `alloc` collections on the global heap; messages are encoded into caller-owned
+//! buffers. Refusals are typed errors, and configuration and image limits are explicit values.
 //!
 //! Every output buffer (a list of writes, a message's, a record's, a placed body's, an unwind
-//! entry's, an image's bytes) is the caller's, through [`sink`]: blaze-own's `Vec`, and
-//! `alloc`'s only while the drivers in blaze-launch-rt, blaze-cli, blaze-run, blaze-launcher
-//! and blaze-ladder still pass one. Left for a port with its callers (D170's seams):
-//! [`image::Image`]'s own tables are still `alloc`'s `Vec` and `String` on the global heap, as
-//! the drivers in blaze-launch-rt read and fill them; [`Kept`] and [`KEPT`] stay only for them.
+//! entry's, an image's bytes) is the caller's, through [`sink`].
 
 #![cfg_attr(not(test), no_std)]
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
-// Not yet `blaze::std_use`: `extern crate alloc`, `Kept`/`KEPT`, `image::Image`, and the wire/
-// record/frame/place tables stay on `alloc` until callers in `blaze-launch-rt` and `blaze-cli`
-// port to explicit allocators.
 #![forbid(unsafe_code)]
 
 extern crate alloc;
@@ -78,25 +60,15 @@ mod tests;
 
 use core::fmt;
 
-pub(crate) use blaze_own::blaze_int::idx as index;
+pub(crate) const fn index(value: u32) -> usize {
+    value as usize
+}
 
 pub(crate) const fn wide(value: usize) -> u64 {
-    blaze_own::blaze_int::Cast::<usize, u64>::widen(value)
+    value as u64
 }
 
 pub use launch::{Bind, Committed, Config, Edit, Launch, LaunchPlant, Placed, Target, Write};
-
-/// The global heap, under the name the drivers knew it by.
-///
-/// Deprecated (D170 C1, rule 75): in this crate only [`image::Image`]'s tables and the
-/// deprecated [`image::lay`] still allocate in it. Name the allocator instead: a `blaze_own::Alloc<'_>` the program's entry hands down, passed to
-/// [`Launch::new`], [`area::Area::new`], [`observe::Observe::new`], [`place::pool`] and
-/// [`image::lay_in`]. Kept only for its callers in blaze-launch-rt (records.rs:32, :371;
-/// run_mode.rs:1665, :1683, :1783; drive.rs:42, :245, :268, :305), until they take an allocator.
-pub type Kept = alloc::alloc::Global;
-
-/// The one [`Kept`]. Deprecated as [`Kept`] is.
-pub const KEPT: Kept = alloc::alloc::Global;
 
 /// A function's slot: its index in the table. A slot is a path and an ABI, so a function
 /// whose signature changes gets another (launcher.md, section 4).
@@ -111,7 +83,7 @@ pub struct Thread(pub u64);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Txn(pub u64);
 
-/// The tier of a body (`blaze_api::Goal`'s two levels; docs/plan/design/backend-next.md).
+/// The tier of a body.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Tier {
     /// Copy-and-patch code: what `edit` waits for.

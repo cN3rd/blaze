@@ -124,7 +124,7 @@ fn a_proc_macro_call_in_a_body_is_run_by_its_crate_s_runner() {
     let sources: &'static dyn BodySources = Box::leak(Box::new(Sourced(&FILES)));
 
     // With the body sources: `two` lowers through the runner.
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let program = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, Some(sources), g)
         .unwrap_or_else(|e| panic!("the survey with body sources: {e}"));
     let rows: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}", row.class)).collect();
@@ -136,7 +136,7 @@ fn a_proc_macro_call_in_a_body_is_run_by_its_crate_s_runner() {
     println!("WITH SOURCES: {fns} fns, nothing left out, the runner ran {runs} time(s)");
 
     // CONTROL: no body sources, so the host refuses the call by its ask.
-    let mut left_out = Vec::new_in(Global);
+    let mut left_out = Vec::new();
     let control = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, None, g);
     let rows: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}", row.class)).collect();
     println!("CONTROL: {:?}; left out {rows:?}", control.as_ref().err().map(|e| e.to_string()));

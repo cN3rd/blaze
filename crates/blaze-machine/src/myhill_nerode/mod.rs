@@ -1,7 +1,7 @@
 //! Hopcroft `O(n log n)` Myhill-Nerode partition-refinement minimizer operating directly over
 //! [`MachineGraph`] (`crates/blaze-machine/src/graph.rs`, Rule 30: zero duplicate graph types).
 //!
-//! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, zero heap allocation, zero recursion, zero
+//! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, bounded inline worklists, zero recursion,
 //! `core::fmt`, zero `as` casts, strictly bounded by [`MAX_GRAPH_STATES`] and
 //! [`MAX_MINIMIZE_EDGES`] (Rule 18 `bounded-progress`).
 //!
@@ -30,16 +30,15 @@ mod minimize;
 mod verify;
 
 pub use minimize::{
-    minimize_graph, minimize_graph_unverified_with, minimize_graph_with_terminals,
-    minimize_graph_with_terminals_unverified_with,
+    minimize_graph, minimize_graph_unverified, minimize_graph_with_terminals,
+    minimize_graph_with_terminals_unverified,
 };
 pub use verify::{MinimalityProof, verify_minimality, verify_minimality_with_terminals};
 
-use crate::fixed::{FixedVec, Full};
+use arrayvec::ArrayVec;
 use crate::graph::{
     EdgeKind, GraphEdge, GraphError, HandleOp, HandleSlot, MAX_GRAPH_STATES, MachineGraph, StateId, StateNode,
 };
-use crate::planted::Plants;
 
 /// Hard upper bound on edges in one minimized [`MachineGraph`] (Rule 18 `bounded-progress`).
 pub const MAX_MINIMIZE_EDGES: usize = 1024;
@@ -65,12 +64,12 @@ pub enum MinimizeError {
 }
 
 impl MinimizeError {
-    fn states_full<T>(full: Full<T>) -> Self {
-        Self::TooManyStates { count: full.cap.saturating_add(1), max: full.cap }
+    fn states_full<T>(_: arrayvec::CapacityError<T>) -> Self {
+        Self::TooManyStates { count: MAX_GRAPH_STATES.saturating_add(1), max: MAX_GRAPH_STATES }
     }
 
-    fn edges_full<T>(full: Full<T>) -> Self {
-        Self::TooManyEdges { count: full.cap.saturating_add(1), max: full.cap }
+    fn edges_full<T>(_: arrayvec::CapacityError<T>) -> Self {
+        Self::TooManyEdges { count: MAX_MINIMIZE_EDGES.saturating_add(1), max: MAX_MINIMIZE_EDGES }
     }
 }
 
@@ -112,22 +111,6 @@ pub enum QuotientError {
     NotMinimal { class_a: StateId, class_b: StateId },
 }
 
-/// Planted-bug seam for [`minimize_graph_unverified_with`] controls (Rules 43 & 53).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum MinimizePlant {
-    /// Planted bug: stop immediately after the initial partition `P_0` without Hopcroft
-    /// refinement, leaving non-bisimilar states collapsed in one class.
-    SkipRefinement,
-    /// Planted bug: forcibly merge the last two equivalence classes after refinement, breaking
-    /// transition bisimulation congruence.
-    CorruptMerge,
-    /// Planted bug: duplicate one equivalence class into two identical classes, preserving
-    /// bisimulation soundness while violating Myhill-Nerode minimality.
-    SplitEquivalent,
-}
-
-impl Plants for MinimizePlant {}
-
 /// One mapping entry from an original [`StateId`] to its canonical minimized [`StateId`], or
 /// `None` if the original state was unreachable from `entry`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -140,7 +123,7 @@ pub struct StateMappingEntry {
 /// equivalence class in [`MinimizedMachineGraph`].
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct StateEquivalenceMap {
-    entries: FixedVec<StateMappingEntry, MAX_GRAPH_STATES>,
+    entries: ArrayVec<StateMappingEntry, MAX_GRAPH_STATES>,
     class_count: u16,
     reachable_count: u16,
 }
@@ -205,8 +188,8 @@ pub struct MinimizedMachineGraph {
     pub name: &'static str,
     pub entry: StateId,
     pub grace_max_steps: u32,
-    pub states: FixedVec<StateNode, MAX_GRAPH_STATES>,
-    pub edges: FixedVec<GraphEdge, MAX_MINIMIZE_EDGES>,
+    pub states: ArrayVec<StateNode, MAX_GRAPH_STATES>,
+    pub edges: ArrayVec<GraphEdge, MAX_MINIMIZE_EDGES>,
 }
 
 impl MinimizedMachineGraph {
@@ -224,7 +207,7 @@ impl MinimizedMachineGraph {
     }
 }
 
-/// Unverified candidate output produced by [`minimize_graph_unverified_with`] for oracle testing.
+/// Unverified candidate output produced by [`minimize_graph_unverified`] for oracle testing.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct UnverifiedMinimization {
     pub graph: MinimizedMachineGraph,
@@ -296,7 +279,7 @@ struct IndexedGraph<'a> {
     target: [Option<usize>; MAX_MINIMIZE_EDGES],
     terminal: [bool; MAX_GRAPH_STATES],
     mask: [u32; MAX_GRAPH_STATES],
-    order: FixedVec<usize, MAX_GRAPH_STATES>,
+    order: ArrayVec<usize, MAX_GRAPH_STATES>,
     rank: [u16; MAX_GRAPH_STATES],
 }
 
@@ -310,7 +293,7 @@ impl<'a> IndexedGraph<'a> {
             target: [None; MAX_MINIMIZE_EDGES],
             terminal: [false; MAX_GRAPH_STATES],
             mask: [0; MAX_GRAPH_STATES],
-            order: FixedVec::new(),
+            order: ArrayVec::new(),
             rank: [NONE_U16; MAX_GRAPH_STATES],
         };
         for &id in terminals {
@@ -350,7 +333,7 @@ impl<'a> IndexedGraph<'a> {
         *index.mask.get_mut(entry).ok_or(INVALID_METADATA)? =
             graph.states.get(entry).ok_or(INVALID_METADATA)?.initial_handles;
         *index.rank.get_mut(entry).ok_or(INVALID_METADATA)? = 0;
-        index.order.push(entry).map_err(MinimizeError::states_full)?;
+        index.order.try_push(entry).map_err(MinimizeError::states_full)?;
         let mut head = 0;
         while let Some(&u) = index.order.as_slice().get(head) {
             head += 1;
@@ -387,7 +370,7 @@ impl<'a> IndexedGraph<'a> {
                 if *rank == NONE_U16 {
                     *known = mask;
                     *rank = to_u16(index.order.len())?;
-                    index.order.push(v).map_err(MinimizeError::states_full)?;
+                    index.order.try_push(v).map_err(MinimizeError::states_full)?;
                 } else if *known != mask {
                     return Err(MinimizeError::HandleError(crate::graph::GraphError::HandleMaskConflict {
                         state: graph.states.get(v).ok_or(INVALID_METADATA)?.id, a: *known, b: mask,

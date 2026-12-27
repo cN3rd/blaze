@@ -41,11 +41,7 @@
 //! [`ObservePlant`] takes each safeguard out, and the simulation's oracle (`tests::observe`)
 //! catches each.
 
-use core::alloc::Allocator;
-
-use blaze_own::Erased;
 use alloc::vec::Vec;
-use blaze_own::planted::{NoPlant, Planted, Plants};
 
 use crate::Slot;
 use crate::sink::Items;
@@ -100,7 +96,7 @@ pub enum ObserveWrite {
 }
 
 /// A safeguard taken out, for the simulation's controls (`tests`): each must make the oracle
-/// fail. Taken through blaze-own's seam (D165): [`Observe::new`] holds [`NoPlant`].
+/// fail. [`Observe::new`] holds [`ObservePlant::None`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ObservePlant {
     /// The overlay as it is.
@@ -117,8 +113,6 @@ pub enum ObservePlant {
     /// already observed.
     PublishOptWhileCalleeObserved,
 }
-
-impl Plants for ObservePlant {}
 
 /// One function the overlay keeps the two words and tier/inlining state of.
 #[derive(Clone, Copy)]
@@ -165,38 +159,23 @@ impl Func {
     }
 }
 
-/// The per-function observe overlay of one process, its tables in `A`, the allocator its maker
-/// names; `P` its plant seam. See the module documentation.
-pub struct Observe<A: Allocator + Copy, P: Planted<ObservePlant> = NoPlant> {
-    alloc: Erased<A>,
+/// The per-function observe overlay of one process. See the module documentation.
+pub struct Observe {
     funcs: Vec<Func>,
     /// Flat storage of inlined callee slots per optimized caller.
     inlined: Vec<Slot>,
-    plant: P,
+    plant: ObservePlant,
 }
 
-impl<A: Allocator + Copy, P: Planted<ObservePlant>> Drop for Observe<A, P> {
-    fn drop(&mut self) {
-        { 
-            self.funcs.clear(); self.funcs.shrink_to_fit();
-            self.inlined.clear(); self.inlined.shrink_to_fit();
-        }
+impl Observe {
+    /// An overlay of `slots` functions, each on its lazy stub with no body yet.
+    pub fn new(slots: u32) -> Observe {
+        Observe::planted(slots, ObservePlant::None)
     }
-}
 
-impl<A: Allocator + Copy> Observe<A, NoPlant> {
-    /// An overlay of `slots` functions, each on its lazy stub with no body yet, in `alloc`.
-    pub fn new(slots: u32, alloc: A) -> Observe<A, NoPlant> {
-        Observe::planted(slots, alloc, NoPlant)
-    }
-}
-
-impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
-    /// [`Observe::new`] with its plant seam: [`NoPlant`] where it ships, an [`ObservePlant`]
-    /// under the simulation's controls.
-    pub fn planted(slots: u32, alloc: A, plant: P) -> Observe<A, P> {
+    /// [`Observe::new`] with a simulation control.
+    pub fn planted(slots: u32, plant: ObservePlant) -> Observe {
         let mut overlay = Observe {
-            alloc: Erased::new(alloc),
             funcs: Vec::new(),
             inlined: Vec::new(),
             plant,
@@ -267,12 +246,12 @@ impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
         let plant = self.plant;
         let Some(func) = self.funcs.get_mut(crate::index(slot.0)) else { return };
         func.active = Some(body);
-        if !plant.has(ObservePlant::PublishSkipsBody) {
+        if plant != ObservePlant::PublishSkipsBody {
             out.push(ObserveWrite::Body { slot, body });
         }
         match func.word {
             // A stub stays in the slot: it reads the body word just written.
-            Slotword::Stub { .. } if !plant.has(ObservePlant::PublishDropsStub) => {}
+            Slotword::Stub { .. } if plant != ObservePlant::PublishDropsStub => {}
             // A plain or lazy slot now names the new body outright.
             Slotword::Lazy | Slotword::Body(_) | Slotword::Stub { .. } => {
                 func.word = Slotword::Body(body);
@@ -347,7 +326,7 @@ impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
             func.inlined_start = start;
             func.inlined_len = count;
             func.deopt_refs = deopt_refs;
-            if self.plant.has(ObservePlant::PublishOptWhileCalleeObserved) {
+            if self.plant == ObservePlant::PublishOptWhileCalleeObserved {
                 Some(body)
             } else {
                 func.desired_body()
@@ -384,7 +363,7 @@ impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
         mut at: impl FnMut(Slot) -> Addr,
         out: &mut O,
     ) {
-        let skip_deopt = self.plant.has(ObservePlant::SkipDeoptOnObserve);
+        let skip_deopt = self.plant == ObservePlant::SkipDeoptOnObserve;
         for &slot in slots {
             let (was_observed, body) = {
                 let func = self.func(slot);
@@ -508,8 +487,7 @@ mod invalidate_tests {
 
     #[test]
     fn undeclared_reads_are_lazy_and_unrepresentable_writes_do_nothing() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut obs = Observe::new(1, alloc);
+        let mut obs = Observe::new(1);
         let mut writes = Vec::<ObserveWrite>::new();
         let invalid = Slot(u32::MAX);
         assert_eq!(obs.word(Slot(1)), Slotword::Lazy);
@@ -532,8 +510,7 @@ mod invalidate_tests {
 
     #[test]
     fn invalidate_inliners_retreats_only_callers_that_inlined_edited_callee() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut obs = Observe::new(4, alloc);
+        let mut obs = Observe::new(4);
         let mut writes = Vec::<ObserveWrite>::new();
 
         // Publish fast bodies for callee (slot 1), caller_a (slot 2), caller_b (slot 3).

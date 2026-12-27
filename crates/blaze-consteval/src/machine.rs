@@ -736,7 +736,7 @@ impl<'a> Settle<'a> {
             let path = self.ancestors.iter().chain(self.current.iter());
             let cycle = path.clone().position(|n| n.kind == NeedKind::Value && n.item == need.item && n.args == need.args);
             if let Some(first) = cycle {
-                let mut chain = Vec::try_with_capacity_in(self.ancestors.len().saturating_add(2) - first, self.alloc)
+                let mut chain = Vec::try_with_capacity(self.ancestors.len().saturating_add(2) - first)
                     .map_err(|error| ConstError { constant: need.item, at: None, refusal: scratch_failure(blaze_own::AllocFailure::from(error)) })?;
                 for n in path.skip(first) {
                     chain.push(n.item);

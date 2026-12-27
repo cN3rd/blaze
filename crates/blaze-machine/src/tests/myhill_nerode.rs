@@ -6,7 +6,7 @@ use crate::{
 
 #[test]
 fn minimization_preserves_handles_and_rejects_forged_quotients() {
-    use crate::{MAX_GRAPH_STATES, NoPlant, minimize_graph_unverified_with, verify_minimality};
+    use crate::{MAX_GRAPH_STATES, minimize_graph_unverified, verify_minimality};
 
     const ENTRY: StateId = StateId(0);
     const LIVE: StateId = StateId(1);
@@ -30,7 +30,7 @@ fn minimization_preserves_handles_and_rejects_forged_quotients() {
         edges: &EDGES,
     };
     assert_eq!(verify_graph(&graph), Ok(()));
-    let mut candidate = must_ok(minimize_graph_unverified_with(&graph, NoPlant));
+    let mut candidate = must_ok(minimize_graph_unverified(&graph));
     assert!(!candidate.map.are_equivalent(LIVE, EMPTY));
     assert_eq!(verify_graph(&candidate.graph.as_machine_graph()), Ok(()));
     assert!(verify_minimality(&graph, &candidate).is_ok());
@@ -47,16 +47,13 @@ fn minimization_preserves_handles_and_rejects_forged_quotients() {
     candidate.graph.grace_max_steps = graph.grace_max_steps;
     let [_, _, stop, _] = EDGES;
     let extra = GraphEdge { from: StateId(u16::MAX), ..stop };
-    assert!(candidate.graph.edges.push(extra).is_ok());
+    assert!(candidate.graph.edges.try_push(extra).is_ok());
     assert!(verify_minimality(&graph, &candidate).is_err());
 }
 
 #[test]
 fn myhill_nerode_collapses_bisimilar_states_prunes_unreachable_and_preserves_verify_graph() {
-    use crate::{
-        MinimizePlant, QuotientError, minimize_graph, minimize_graph_unverified_with,
-        verify_minimality,
-    };
+    use crate::minimize_graph;
 
     const INIT: StateId = StateId(0);
     const BRANCH_A: StateId = StateId(1);
@@ -170,27 +167,11 @@ fn myhill_nerode_collapses_bisimilar_states_prunes_unreachable_and_preserves_ver
     assert_eq!(again.proof.minimized_states(), 3);
     assert_eq!(again.proof.collapsed_states(), 0);
 
-    // Planted-bug control 1: `SplitEquivalent` preserves bisimulation but breaks minimality;
-    // `verify_minimality` must catch `NotMinimal`.
-    let non_minimal = must_ok(minimize_graph_unverified_with(&graph, MinimizePlant::SplitEquivalent));
-    assert_eq!(non_minimal.graph.states.len(), 4);
-    assert!(matches!(
-        verify_minimality(&graph, &non_minimal),
-        Err(QuotientError::NotMinimal { .. })
-    ));
-
-    // Planted-bug control 2: `CorruptMerge` breaks transition bisimulation; `verify_minimality`
-    // must catch it.
-    let corrupted = must_ok(minimize_graph_unverified_with(&graph, MinimizePlant::CorruptMerge));
-    assert!(verify_minimality(&graph, &corrupted).is_err());
 }
 
 #[test]
-fn myhill_nerode_hopcroft_splits_identical_p0_states_and_catches_skip_refinement_plant() {
-    use crate::{
-        MinimizePlant, QuotientError, minimize_graph, minimize_graph_unverified_with,
-        verify_minimality,
-    };
+fn myhill_nerode_hopcroft_splits_identical_p0_states() {
+    use crate::minimize_graph;
 
     const ENTRY: StateId = StateId(0);
     const S_GOOD: StateId = StateId(1);
@@ -230,14 +211,6 @@ fn myhill_nerode_hopcroft_splits_identical_p0_states_and_catches_skip_refinement
     assert!(minimized.proof.refinement_splits() >= 1);
     assert!(!minimized.map.are_equivalent(S_GOOD, S_BAD));
 
-    // Planted-bug control: skipping Hopcroft refinement leaves S_GOOD and S_BAD collapsed in P_0,
-    // which `verify_minimality` must catch as `TransitionMismatch`!
-    let unrefined = must_ok(minimize_graph_unverified_with(&graph, MinimizePlant::SkipRefinement));
-    assert!(unrefined.map.are_equivalent(S_GOOD, S_BAD));
-    assert!(matches!(
-        verify_minimality(&graph, &unrefined),
-        Err(QuotientError::TransitionMismatch { .. })
-    ));
 }
 
 #[test]

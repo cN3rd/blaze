@@ -29,7 +29,7 @@ fn one_call(panic: crate::Panic, c_abi: bool, local: bool) -> String {
     g_world(&mut w);
     w.func(33, "f", &[], UNIT);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     if local {
         let a = b.bind("a");
         let g1 = g_lit(&mut b, 1);
@@ -70,14 +70,14 @@ fn an_extern_c_bodys_call_lands_on_terminate() {
         let header = text.lines().next().unwrap_or("");
         assert!(words(header).any(|w| w == "nounwind"), "the extern \"C\" body is nounwind (local {local}):\n{text}");
         let invokes: Vec<&str, Global> = {
-            let mut v = Vec::new_in(Global);
+            let mut v = Vec::new();
             v.extend(text.lines().filter(|l| words(l).any(|w| w == "invoke")));
             v
         };
         // With the local, its drop at the block's end lands on terminate too (walk/unwind_ladder.rs `drop_call`).
         assert_eq!(invokes.len(), 1 + usize::from(local), "f()'s invoke, and a's drop's (local {local}):\n{text}");
         let terminates: Vec<&str, Global> = {
-            let mut v = Vec::new_in(Global);
+            let mut v = Vec::new();
             v.extend(text.lines().filter(|l| l.ends_with(" terminate:")));
             v
         };
@@ -85,7 +85,7 @@ fn an_extern_c_bodys_call_lands_on_terminate() {
         let name = terminates[0].split(' ').next().unwrap_or("");
         assert!(invokes.iter().all(|i| words(i).any(|w| w == name)), "every invoke's unwind edge is {name} (local {local}):\n{text}");
         let body: Vec<&str, Global> = {
-            let mut v = Vec::new_in(Global);
+            let mut v = Vec::new();
             v.extend(text.lines().skip_while(|l| !l.ends_with(" terminate:")).skip(1).take_while(|l| l.starts_with("  ")));
             v
         };

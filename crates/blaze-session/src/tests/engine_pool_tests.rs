@@ -16,7 +16,7 @@ use super::{Claims, Guided, Piece, PoolPlant, Schedule, Static, in_chunk_order};
 
 /// A plan's chunks: ascending from 0 to `len`, none empty.
 fn plan_of<S: Schedule>(len: usize, workers: usize) -> Vec<usize, Global> {
-    let mut starts = Vec::new_in(Global);
+    let mut starts = Vec::new();
     S::plan(len, workers, workers * 4, &mut starts);
     starts
 }
@@ -110,7 +110,7 @@ fn in_task_order<S: Schedule>(tape: &Tape, plant: PoolPlant) -> Result<(), Broke
     let starts = plan_of::<S>(len, workers);
     let claims = Claims::new(&starts);
     let claimers = S::claimers(workers, workers * 4, claims.chunks());
-    let mut lists: std::vec::Vec<Vec<(usize, usize), Global>> = (0..claimers).map(|_| Vec::new_in(Global)).collect();
+    let mut lists: std::vec::Vec<Vec<(usize, usize), Global>> = (0..claimers).map(|_| Vec::new()).collect();
     let mut pieces = std::vec![Piece::UNCLAIMED; claims.chunks()];
     let mut active: std::vec::Vec<usize> = (0..claimers).collect();
     while !active.is_empty() {

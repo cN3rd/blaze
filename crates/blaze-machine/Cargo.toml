@@ -1,6 +1,6 @@
 [package]
 name = "blaze-machine"
-description = "blaze's sans-IO machine and one-shot algebraic effect ABI: typed linear Request/Answer, Waiting + Ask<R, W>, Race, Batch, Call sub-machine delegation, TaskFrame cross-thread DMA-safe arena pairing, Handler/drive loop, and deterministic Script driver; `#![no_std]`, zero global heap, `#![forbid(unsafe_code)]`"
+description = "Blaze's sans-IO machine and one-shot algebraic effect ABI"
 publish = false
 
 version.workspace = true
@@ -14,9 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-
-[dev-dependencies]
-blaze-sim.workspace = true
+arrayvec.workspace = true
 
 [lints]
 workspace = true

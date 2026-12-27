@@ -1,7 +1,7 @@
 //! Zero-alloc stackless [`VerifiedRace`] combinator and linear [`TransferHandle`] pattern for
 //! `blaze-machine` (`Race<A, B>`).
 //!
-//! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`, zero heap allocation,
+//! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, with stackless branch state,
 //! zero `Pin`, zero `core::fmt`, zero `as` casts, strictly bounded by `max_steps` (Rule 18).
 //!
 //! ## Exact-Microsecond Linear Cancellation Semantics
@@ -21,7 +21,6 @@
 //!    [`BranchFailure::RejectedByPredicate`], while the surviving branch continues racing.
 
 use crate::graph::HandleSlot;
-use crate::planted::{NoPlant, Planted, Plants};
 use crate::{CancelReason, GraceBudget, Race, Stopped};
 
 /// Proof receipt proving that a linear [`TransferHandle`] was explicitly cancelled at an exact
@@ -120,7 +119,7 @@ pub enum BranchFailure<Err> {
     RejectedByPredicate { at_us: u64 },
 }
 
-/// Stackless zero-alloc concurrent branch interface driven by [`VerifiedRace`].
+/// Stackless concurrent branch interface driven by [`VerifiedRace`].
 ///
 /// Implementations hold all state inline (no heap allocation, no `Pin`) and consume any owned
 /// `` [`TransferHandle`] inside [`RaceBranch::poll_step`] or
@@ -144,20 +143,6 @@ pub trait RaceBranch: Sized {
     
     fn cancel_linear(self, stopped: Stopped, now_us: u64) -> Self::CancelReceipt;
 }
-
-/// Planted-bug seam for [`VerifiedRace`] DST invariant controls (Rules 43 & 53).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RacePlant {
-    /// Planted bug: omit cancelling the losing branch when the winner passes verification.
-    SkipLoserCancel,
-    /// Planted bug: delay loser cancellation by `+1` microsecond instead of cancelling at exact
-    /// verification timestamp `now_us`.
-    DelayLoserCancel,
-    /// Planted bug: skip the verification predicate and accept the first candidate blindly.
-    SkipPredicate,
-}
-
-impl Plants for RacePlant {}
 
 /// Terminal outcome of driving a [`VerifiedRace`] to completion.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -264,10 +249,8 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
         (a, b)
     }
 
-    /// Executes one deterministic step on `slot` at virtual timestamp `now_us` with zero planted
-    /// bugs.
+    /// Executes one deterministic step on `slot` at virtual timestamp `now_us`.
     
-    #[inline]
     pub fn step<VF, VS>(
         self,
         slot: RaceSlot,
@@ -279,48 +262,20 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
         VF: FnMut(&A::Output) -> bool,
         VS: FnMut(&B::Output) -> bool,
     {
-        self.step_with(slot, now_us, verify_first, verify_second, NoPlant)
-    }
-
-    /// Executes one deterministic step on `slot` at virtual timestamp `now_us` through the
-    /// [`Planted`] seam for DST planted-bug controls.
-    
-    pub fn step_with<P, VF, VS>(
-        self,
-        slot: RaceSlot,
-        now_us: u64,
-        verify_first: &mut VF,
-        verify_second: &mut VS,
-        plant: P,
-    ) -> RaceProgress<A, B>
-    where
-        P: Planted<RacePlant>,
-        VF: FnMut(&A::Output) -> bool,
-        VS: FnMut(&B::Output) -> bool,
-    {
         let VerifiedRace { first, second, mut first_err, mut second_err, grace } = self;
-        let cancel_at_us = if plant.has(RacePlant::DelayLoserCancel) {
-            now_us.saturating_add(1)
-        } else {
-            now_us
-        };
 
         let (first, second) = match slot {
             RaceSlot::First => match first {
                 Some(first_branch) => match first_branch.poll_step(now_us) {
                     BranchStep::Pending(next_first) => (Some(next_first), second),
                     BranchStep::Candidate(out) => {
-                        let verified = plant.has(RacePlant::SkipPredicate) || verify_first(&out);
+                        let verified = verify_first(&out);
                         if verified {
                             let (loser_cancel, loser_cancelled_at_us) = match second {
                                 Some(loser) => {
                                     let receipt =
-                                        loser.cancel_linear(Stopped::cancelled(grace), cancel_at_us);
-                                    if plant.has(RacePlant::SkipLoserCancel) {
-                                        (None, None)
-                                    } else {
-                                        (Some(receipt), Some(cancel_at_us))
-                                    }
+                                        loser.cancel_linear(Stopped::cancelled(grace), now_us);
+                                    (Some(receipt), Some(now_us))
                                 }
                                 None => (None, None),
                             };
@@ -346,17 +301,13 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
                 Some(second_branch) => match second_branch.poll_step(now_us) {
                     BranchStep::Pending(next_second) => (first, Some(next_second)),
                     BranchStep::Candidate(out) => {
-                        let verified = plant.has(RacePlant::SkipPredicate) || verify_second(&out);
+                        let verified = verify_second(&out);
                         if verified {
                             let (loser_cancel, loser_cancelled_at_us) = match first {
                                 Some(loser) => {
                                     let receipt =
-                                        loser.cancel_linear(Stopped::cancelled(grace), cancel_at_us);
-                                    if plant.has(RacePlant::SkipLoserCancel) {
-                                        (None, None)
-                                    } else {
-                                        (Some(receipt), Some(cancel_at_us))
-                                    }
+                                        loser.cancel_linear(Stopped::cancelled(grace), now_us);
+                                    (Some(receipt), Some(now_us))
                                 }
                                 None => (None, None),
                             };
@@ -395,36 +346,16 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
     }
 
     /// Drives this [`VerifiedRace`] deterministically over `schedule` (bounded by `max_steps`)
-    /// with zero planted bugs.
+    /// while respecting `max_steps`.
     
-    #[inline]
     pub fn drive_schedule<VF, VS>(
-        self,
-        schedule: &[(RaceSlot, u64)],
-        verify_first: VF,
-        verify_second: VS,
-        max_steps: u32,
-    ) -> RaceVerdict<A::Output, B::Output, A::Error, B::Error, A::CancelReceipt, B::CancelReceipt>
-    where
-        VF: FnMut(&A::Output) -> bool,
-        VS: FnMut(&B::Output) -> bool,
-    {
-        self.drive_schedule_with(schedule, verify_first, verify_second, max_steps, NoPlant)
-    }
-
-    /// Drives this [`VerifiedRace`] deterministically over `schedule` through the [`Planted`]
-    /// seam (Rule 18 bounded by `max_steps`).
-    
-    pub fn drive_schedule_with<P, VF, VS>(
         self,
         schedule: &[(RaceSlot, u64)],
         mut verify_first: VF,
         mut verify_second: VS,
         max_steps: u32,
-        plant: P,
     ) -> RaceVerdict<A::Output, B::Output, A::Error, B::Error, A::CancelReceipt, B::CancelReceipt>
     where
-        P: Planted<RacePlant>,
         VF: FnMut(&A::Output) -> bool,
         VS: FnMut(&B::Output) -> bool,
     {
@@ -440,7 +371,7 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
             }
             steps_taken = steps_taken.saturating_add(1);
             last_us = now_us;
-            match state.step_with(slot, now_us, &mut verify_first, &mut verify_second, plant) {
+            match state.step(slot, now_us, &mut verify_first, &mut verify_second) {
                 RaceProgress::Pending(next) => state = next,
                 RaceProgress::Finished(verdict) => return verdict,
             }
@@ -453,7 +384,7 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
 }
 
 impl<A: RaceBranch, B: RaceBranch> Race<A, B> {
-    /// Converts this [`Race<A, B>`] into a zero-alloc stackless [`VerifiedRace<A, B>`] that
+    /// Converts this [`Race<A, B>`] into a stackless [`VerifiedRace<A, B>`] that
     /// linearly cancels the losing branch the exact microsecond the winning branch passes
     /// verification.
     

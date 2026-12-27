@@ -886,7 +886,7 @@ fn freeze_noting<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
 struct MakingFrame<'n, 'a> {
     used_open_head: bool,
     want: Want,
-    store: std::boxed::Box<Store<'n>, Alloc<'static>>,
+    store: std::boxed::Box<Store<'n>>,
     keys: Keys,
     stack: CapVec<HeadFrame<'n>>,
     const_stack: CapVec<HeadFrame<'n>>,
@@ -898,7 +898,7 @@ struct MakingFrame<'n, 'a> {
     last_const: LibKey,
 }
 
-type ActiveFrame<'n, 'a> = std::boxed::Box<MakingFrame<'n, 'a>, Alloc<'a>>;
+type ActiveFrame<'n, 'a> = std::boxed::Box<MakingFrame<'n, 'a>>;
 
 // Keep the driver buffers at stable addresses. An attempt may recursively ask the
 // same source for a dependency, so it takes ownership while lending them to the step.
@@ -907,7 +907,7 @@ struct DriveScratch<'n, 'a> {
     imports: FrozenImportCacheIn<'n, 'a>,
 }
 
-type ScratchBox<'n, 'a> = std::boxed::Box<DriveScratch<'n, 'a>, Alloc<'a>>;
+type ScratchBox<'n, 'a> = std::boxed::Box<DriveScratch<'n, 'a>>;
 
 const _: () = assert!(core::mem::size_of::<Option<ActiveFrame<'static, 'static>>>() <= 32);
 const _: () = assert!(core::mem::size_of::<Option<ScratchBox<'static, 'static>>>() <= 32);
@@ -1030,7 +1030,7 @@ fn eval_const_into<'n, H: ConstSource<'n>>(
     }
     if !matches!(keys.origin(checker_of(c)), Some(Origin::Item(lib)) if *lib == c) {
         let alloc = store.tys.alloc();
-        store.freeze_consts.get_or_insert_with(|| Box::new_in(Consts::new_in(alloc), alloc));
+        store.freeze_consts.get_or_insert_with(|| Box::new(Consts::new_in(alloc)));
     }
     let before = store.lowered;
     let evaluated = source.eval_const(store, keys, c);
@@ -1101,7 +1101,7 @@ fn ensure_in_stack<'n, 'a, N: NamesSource<'n>, H: HeadSource>(
 /// A freeze's store, made in this frame and boxed in `scratch` (its own allocator): the
 /// caller's frame holds the box's two words, never the store ([`freeze_noting`]).
 #[inline(never)]
-pub fn store_boxed<'n>(sized: Option<LibKey>, pointers: Pointers, frame: &'n blaze_mem::Frame, scratch: Alloc<'static>) -> std::boxed::Box<Store<'n>, Alloc<'static>> {
+pub fn store_boxed<'n>(sized: Option<LibKey>, pointers: Pointers, frame: &'n blaze_mem::Frame, scratch: Alloc<'static>) -> std::boxed::Box<Store<'n>> {
     let mut store = std::boxed::Box::new_in(Store::new(sized, frame, scratch), scratch);
     store.pointers = pointers;
     store
@@ -1607,7 +1607,7 @@ fn file_frozen_finish<'n>(
     keys: &Keys,
     frozen: &FrozenHead<'_>,
     members: &[MemberText<'_>],
-    heads: CapVec<(HeadAt, std::boxed::Box<Head<'n>, Alloc<'static>>)>,
+    heads: CapVec<(HeadAt, std::boxed::Box<Head<'n>>)>,
     tys_before: usize,
     scratch: Alloc<'static>,
     lookup_beginning: &mut dyn FnMut([u8; 16]) -> Option<LibKey>,
@@ -3693,11 +3693,11 @@ mod freeze_scratch {
         #[test]
         fn escaped_block_survives_reuse_and_owner_drop() {
             let mut scratch = scratch();
-            let value = scratch.with_batch_alloc(|alloc, _| Box::new_in(73u64, alloc));
+            let value = scratch.with_batch_alloc(|alloc, _| Box::new(73u64));
             scratch.with_resettable_alloc(|alloc, reset| {
                 assert_eq!(crate::must_some(reset.cell.borrow().as_ref(), "replacement frame").used(), 0);
                 let _ = reset.reset_and_trim();
-                let other = Box::new_in(29u64, alloc);
+                let other = Box::new(29u64);
                 assert!(!core::ptr::eq(&*value, &*other));
             });
             drop(scratch);
@@ -3712,7 +3712,7 @@ mod freeze_scratch {
                 std::thread::scope(|scope| {
                     scope.spawn(move || assert!(slot.allocate(Layout::new::<u64>()).is_err()));
                 });
-                Box::new_in(73u64, slot)
+                Box::new(73u64)
             });
             std::thread::scope(|scope| {
                 scope.spawn(move || {
@@ -3725,12 +3725,12 @@ mod freeze_scratch {
         #[test]
         fn reset_waits_for_last_live_block() {
             scratch().with_resettable_alloc(|alloc, reset| {
-                let value = Box::new_in(73u64, alloc);
+                let value = Box::new(73u64);
                 let used = crate::must_some(reset.cell.borrow().as_ref(), "active scratch frame").used();
                 assert!(used > 0);
                 assert_eq!(reset.reset_and_trim(), None);
                 assert_eq!(crate::must_some(reset.cell.borrow().as_ref(), "active scratch frame").used(), used);
-                let other = Box::new_in(29u64, alloc);
+                let other = Box::new(29u64);
                 assert_eq!(*value, 73);
                 // Drop out of order so the bump cursor cannot rewind to zero on its own.
                 drop(value);
@@ -3775,7 +3775,7 @@ mod freeze_scratch {
             let mut scratch = scratch();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 scratch.with_batch_alloc(|alloc, _| {
-                    value = Some(Box::new_in(73u64, alloc));
+                    value = Some(Box::new(73u64));
                     panic!("unwind through scratch guard");
                 });
             }));

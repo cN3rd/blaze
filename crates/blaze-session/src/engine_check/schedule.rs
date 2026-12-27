@@ -26,7 +26,7 @@ pub(crate) fn private_heads<'a>(
     frame: &'a Frame,
 ) -> Result<HashMap<Name, bool, foldhash::fast::FixedState, &'a Frame>, CliError> {
     let mut private = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame);
-    let mut starts = Vec::new_in(frame);
+    let mut starts = Vec::new();
     for file in files {
         let Ok(at) = outlined.binary_search_by_key(file, |row| row.name) else { continue };
         let Ok(record) = &outlined[at].made else { continue };
@@ -90,7 +90,7 @@ impl<'a> FileScratch<'a> {
             parts: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
             spans: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
             heads: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
-            deps: Vec::new_in(frame),
+            deps: Vec::new(),
         }
     }
 }
@@ -223,7 +223,7 @@ impl Schedule {
         frame: &Frame,
     ) -> Result<Self, CliError> {
         let mut builder = DagBuilder::new_in(alloc);
-        let mut roots = Vec::new_in(frame);
+        let mut roots = Vec::new();
         let mut tasks = Tasks {
             ids: HashMap::with_capacity_and_hasher_in(planned.len(), foldhash::fast::FixedState::default(), alloc),
             alloc,
@@ -256,7 +256,7 @@ impl Schedule {
                     .ok_or_else(|| CliError::Text { what: "invalid active scope index" })? = true;
             }
         }
-        let mut units = Vec::with_capacity_in(count, frame);
+        let mut units = Vec::with_capacity(count);
         for (c, (&cost, &name)) in bytes.iter().zip(index.scope_names.iter()).enumerate() {
             let scope = builder.add_node(cost);
             tasks.record(scope, name, Stage::Names, cost)?;
@@ -265,7 +265,7 @@ impl Schedule {
             tasks.record(table, table_name, Stage::Heads, cost)?;
             units.push((scope, table));
         }
-        let mut direct = Vec::new_in(frame);
+        let mut direct = Vec::new();
         for (c, (&(scope, table), &is_active)) in units.iter().zip(active.iter()).enumerate() {
             builder.add_edge(scope, table).map_err(EngineCheckError::Schedule)?;
             if is_active {
@@ -468,14 +468,14 @@ impl PendingBody<'_> {
     }
 }
 
-pub(crate) type ReadyBodies = std::boxed::Box<BodyReadyStream, blaze_own::SharedAlloc<'static>>;
+pub(crate) type ReadyBodies = std::boxed::Box<BodyReadyStream>;
 
 /// Private to one check attempt. Workers populate the same sharded cache that
 /// SharedTyping consults before CAS. Only the coordinator can release it after
 /// the join, once the answer and the program's cfg-specific IDs are available.
 pub(crate) struct BodyReadyStream {
     front: blaze_ladder::front2::program::lazy::SharedLazyFront,
-    witnesses: parking_lot::Mutex<Vec<ReadyBody, blaze_own::SharedAlloc<'static>>>,
+    witnesses: parking_lot::Mutex<Vec<ReadyBody>>,
     cancelled: core::sync::atomic::AtomicBool,
 }
 
@@ -483,7 +483,7 @@ impl BodyReadyStream {
     pub(super) fn new(alloc: blaze_own::SharedAlloc<'static>) -> ReadyBodies {
         std::boxed::Box::new_in(Self {
             front: blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(alloc),
-            witnesses: parking_lot::Mutex::new(Vec::new_in(alloc)),
+            witnesses: parking_lot::Mutex::new(Vec::new()),
             cancelled: core::sync::atomic::AtomicBool::new(false),
         }, alloc)
     }

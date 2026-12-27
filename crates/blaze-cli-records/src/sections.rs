@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn planned_prefix_matches_streamed_sections() {
         let lens = [1, 0, 16, 17, 0, 31, 15, 0];
-        let mut payload = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc());
+        let mut payload = alloc::vec::Vec::new();
         payload.resize(HEAD, 0);
         let streamed = lens.map(|len| {
             let at = next_section(&payload);

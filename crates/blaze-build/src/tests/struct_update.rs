@@ -50,7 +50,7 @@ fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, mb: &BodyBuf, mroot: ExprI
     let main = build_instance(w, b, MAIN, root, &[], &mut ground)?;
     let make = build_instance(w, mb, MAKE, mroot, &[], &mut ground)?;
     #[cfg(not(target_arch = "aarch64"))]
-    let seen = Vec::new_in(Global);
+    let seen = Vec::new();
     #[cfg(target_arch = "aarch64")]
     let seen = {
         let mut gb = BodyBuf::new();
@@ -119,7 +119,7 @@ fn a_struct_update_copies_and_moves_the_fields_it_does_not_name() {
     let cases: [(bool, &[i32]); 2] = [(false, &[5, 3, 4, 3, 1]), (true, &[1, 5, 3, 4, 3])];
     for (call, want) in cases {
         let mut b = BodyBuf::new();
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let base = if call {
             b.call("make", &[])
         } else {

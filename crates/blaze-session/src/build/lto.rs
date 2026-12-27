@@ -139,11 +139,11 @@ pub(super) fn steal_next_lpt_batch(
 /// missing index (Rule 3).
 pub(super) fn collect_lto_worker_parts<T>(
     count: usize,
-    parts: Vec<Result<Vec<(usize, T), SharedAlloc<'static>>, &'static str>, SharedAlloc<'static>>,
+    parts: Vec<Result<Vec<(usize, T)>, &'static str>, SharedAlloc<'static>>,
     scope_failed: bool,
     out_alloc: SharedAlloc<'static>,
 ) -> Result<
-    Vec<T, SharedAlloc<'static>>,
+    Vec<T>,
     blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
 > {
     use blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError;
@@ -179,7 +179,7 @@ pub(super) fn collect_lto_worker_parts<T>(
     if let Some(what) = err_what {
         return Err(ExportLtoSimplifyError::Refused { inst: 0, what });
     }
-    let mut out = Vec::with_capacity_in(count, out_alloc);
+    let mut out = Vec::with_capacity(count);
     for slot in slots.iter_mut() {
         let Some(item) = slot.take() else {
             return Err(ExportLtoSimplifyError::Refused {
@@ -240,16 +240,16 @@ fn lpt_bucket(prio: u64) -> usize {
 struct ParDagState {
     heads: [core::sync::atomic::AtomicU32; LPT_BUCKETS],
     non_empty_mask: core::sync::atomic::AtomicU64,
-    next: Vec<core::sync::atomic::AtomicU32, SharedAlloc<'static>>,
-    remaining_deps: Vec<core::sync::atomic::AtomicU32, SharedAlloc<'static>>,
+    next: Vec<core::sync::atomic::AtomicU32>,
+    remaining_deps: Vec<core::sync::atomic::AtomicU32>,
     remaining_tasks: core::sync::atomic::AtomicUsize,
     live_tasks: core::sync::atomic::AtomicUsize,
     done: core::sync::atomic::AtomicBool,
     cycle_detected: core::sync::atomic::AtomicBool,
     aborted: core::sync::atomic::AtomicBool,
     parked_count: core::sync::atomic::AtomicUsize,
-    parked: Vec<core::sync::atomic::AtomicBool, SharedAlloc<'static>>,
-    parkers: Vec<blaze_core::wait::Parker, SharedAlloc<'static>>,
+    parked: Vec<core::sync::atomic::AtomicBool>,
+    parkers: Vec<blaze_core::wait::Parker>,
 }
 
 impl ParDagState {
@@ -262,14 +262,14 @@ impl ParDagState {
     ) -> Self {
         use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize};
 
-        let mut next = Vec::with_capacity_in(node_count, alloc);
-        let mut remaining_deps = Vec::with_capacity_in(node_count, alloc);
+        let mut next = Vec::with_capacity(node_count);
+        let mut remaining_deps = Vec::with_capacity(node_count);
         for &deg in deps_count {
             next.push(AtomicU32::new(LPT_EMPTY));
             remaining_deps.push(AtomicU32::new(deg));
         }
-        let mut parked = Vec::with_capacity_in(worker_count, alloc);
-        let mut parkers = Vec::with_capacity_in(worker_count, alloc);
+        let mut parked = Vec::with_capacity(worker_count);
+        let mut parkers = Vec::with_capacity(worker_count);
         for _ in 0..worker_count {
             parked.push(AtomicBool::new(false));
             parkers.push(blaze_core::wait::Parker::new());
@@ -454,7 +454,7 @@ fn run_lto_par_map_worker<T: Send, F>(
     est_per_worker: usize,
     out_alloc: SharedAlloc<'static>,
     f: &F,
-) -> Result<Vec<(usize, T), SharedAlloc<'static>>, &'static str>
+) -> Result<Vec<(usize, T)>, &'static str>
 where
     F: Fn(usize, Alloc<'_>) -> T + Sync,
 {
@@ -462,8 +462,8 @@ where
         Ok(frame) => frame,
         Err(_) => return Err("export LTO worker scratch frame reserve failed"),
     };
-    let mut local: Vec<(usize, T), SharedAlloc<'static>> =
-        Vec::with_capacity_in(est_per_worker, out_alloc);
+    let mut local: Vec<(usize, T)> =
+        Vec::with_capacity(est_per_worker);
     while let Some((start, end)) = steal_next_lpt_batch(next, single_prefix, batch, count) {
         for idx in start..end {
             reset_lto_worker_scratch(&mut scratch);
@@ -655,7 +655,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
         out_alloc: SharedAlloc<'static>,
         f: F,
     ) -> Result<
-        Vec<T, SharedAlloc<'static>>,
+        Vec<T>,
         blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
     >
     where
@@ -663,7 +663,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
     {
         use blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError;
 
-        let mut out = Vec::with_capacity_in(count, out_alloc);
+        let mut out = Vec::with_capacity(count);
         if count == 0 {
             return Ok(out);
         }
@@ -711,9 +711,9 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
             // Run one worker inline on the calling thread so all `worker_count` cores saturate at
             // `t = 0` without waiting on deque stealing.
             let mut parts: Vec<
-                Result<Vec<(usize, T), SharedAlloc<'static>>, &'static str>,
+                Result<Vec<(usize, T)>, &'static str>,
                 SharedAlloc<'static>,
-            > = Vec::with_capacity_in(worker_count, out_alloc);
+            > = Vec::with_capacity(worker_count);
             parts.push(run_lto_par_map_worker(
                 next_ref,
                 single_prefix,
@@ -748,7 +748,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
         out_alloc: SharedAlloc<'static>,
         f: F,
     ) -> Result<
-        Vec<T, SharedAlloc<'static>>,
+        Vec<T>,
         blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
     >
     where
@@ -757,7 +757,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
         use blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError;
 
         if node_count == 0 {
-            return Ok(Vec::new_in(out_alloc));
+            return Ok(Vec::new());
         }
         let edge_count =
             u32::try_from(dependents.len()).map_err(|_| ExportLtoSimplifyError::Refused {
@@ -819,8 +819,8 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
             });
         }
 
-        let mut outputs: Vec<std::sync::OnceLock<T>, SharedAlloc<'static>> =
-            Vec::with_capacity_in(node_count, out_alloc);
+        let mut outputs: Vec<std::sync::OnceLock<T>> =
+            Vec::with_capacity(node_count);
         for _ in 0..node_count {
             outputs.push(std::sync::OnceLock::new());
         }
@@ -902,7 +902,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
             }
             Ok(())
         })?;
-        let mut out = Vec::with_capacity_in(node_count, out_alloc);
+        let mut out = Vec::with_capacity(node_count);
         for slot in outputs {
             let Some(val) = slot.into_inner() else {
                 return Err(ExportLtoSimplifyError::Refused {
@@ -924,9 +924,9 @@ pub(super) struct CliLtoProgress<'a> {
     watch: &'a (dyn blaze_cli_core::status::Watch + Sync),
     started: std::time::Instant,
     bin: &'a str,
-    row_labels: Vec<crate::engine_status::Label, SharedAlloc<'static>>,
+    row_labels: Vec<crate::engine_status::Label>,
     slots: ActiveWorkerSlots,
-    slot_busy: Vec<core::sync::atomic::AtomicBool, SharedAlloc<'static>>,
+    slot_busy: Vec<core::sync::atomic::AtomicBool>,
     slot_cursor: core::sync::atomic::AtomicUsize,
     total: core::sync::atomic::AtomicUsize,
     completed: core::sync::atomic::AtomicUsize,
@@ -949,11 +949,11 @@ impl<'a> CliLtoProgress<'a> {
     ) -> Self {
         let enabled = watch.paths();
         let slot_cap = if enabled { workers.clamp(1, MAX_WORKERS) } else { 0 };
-        let mut slot_busy = Vec::with_capacity_in(slot_cap, shared);
+        let mut slot_busy = Vec::with_capacity(slot_cap);
         for _ in 0..slot_cap {
             slot_busy.push(core::sync::atomic::AtomicBool::new(false));
         }
-        let mut row_labels = Vec::with_capacity_in(if enabled { walk.len() } else { 0 }, shared);
+        let mut row_labels = Vec::with_capacity(if enabled { walk.len() } else { 0 });
         if enabled {
             for row in 0..walk.len() {
                 let mut lbl = crate::engine_status::Label::EMPTY;
@@ -1120,7 +1120,7 @@ struct HomeLtoSyncReader {
     snapshot: blaze_cas::plain::Snapshot<blaze_own::SharedAlloc<'static>>,
     // ErrorText owns a thread-local Alloc. Send the first diagnostic through the shared heap.
     shared: SharedAlloc<'static>,
-    fault: parking_lot::Mutex<Option<([u8; 32], blaze_own::String<SharedAlloc<'static>>)>>,
+    fault: parking_lot::Mutex<Option<([u8; 32], String<SharedAlloc<'static>>)>>,
     began: std::time::Instant,
 }
 
@@ -1361,10 +1361,10 @@ impl<D: blaze_core::Driver> ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, 
         &self,
         key: [u8; 32],
         alloc: SharedAlloc<'static>,
-    ) -> Option<Vec<u8, SharedAlloc<'static>>> {
+    ) -> Option<Vec<u8>> {
         let mut out = None;
         if self.get_slice_with(key, &mut |bytes| {
-            let mut copy = Vec::with_capacity_in(bytes.len(), alloc);
+            let mut copy = Vec::with_capacity(bytes.len());
             copy.extend_from_slice(bytes);
             out = Some(copy);
         })? {
@@ -1431,8 +1431,8 @@ impl<D: blaze_core::Driver> ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, 
         let shared = self.heap.shared();
         use blaze_cas::plain::Par as _;
         let crc_chunks = par.map_range(items.len(), 64, shared, |lo, hi| {
-            let mut local: Vec<u32, SharedAlloc<'static>> =
-                Vec::with_capacity_in(hi.saturating_sub(lo), shared);
+            let mut local: Vec<u32> =
+                Vec::with_capacity(hi.saturating_sub(lo));
             if let Some(slice) = items.get(lo..hi) {
                 for &(_, key, bytes) in slice {
                     local.push(blaze_cas::plain::record_crc(
@@ -1521,7 +1521,7 @@ impl ExportLirBuilder for NoFallbackLirBuilder<'_> {
         Vec<
             (
                 blaze_ladder::run::make_one::BuiltLir<SharedAlloc<'static>>,
-                Vec<(ItemKey, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
+                Vec<(ItemKey, Vec<u8>), SharedAlloc<'static>>,
             ),
             SharedAlloc<'static>,
         >,
@@ -1614,7 +1614,7 @@ pub(super) fn persist_public_toolchain_opt_record<D: blaze_core::Driver>(
 /// a new buffer from the BPG1 encoder.
 pub(super) enum ResolvedBpg1<'pgo, 'a> {
     Original(&'pgo [u8]),
-    Encoded(Vec<u8, Alloc<'a>>),
+    Encoded(Vec<u8>),
 }
 
 impl ResolvedBpg1<'_, '_> {
@@ -1821,11 +1821,8 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     codes: &mut HomeCodeStore<'_, D>,
     row_lir_keys: crate::guarded::Scratch<Option<[u8; 32]>>,
     persisted_pgo: Option<ResolvedBpg1<'_, 'static>>,
-    mut pending_typed_batches: Vec<
-        crate::engine_body_record::WorkerTypedBatch,
-        SharedAlloc<'static>,
-    >,
-    mut pending_body_ir_puts: Vec<DepBodyIrRecord, SharedAlloc<'static>>,
+    mut pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch>,
+    mut pending_body_ir_puts: Vec<DepBodyIrRecord>,
     dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
     dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
     maker: &mut SerialMaker<
@@ -2039,7 +2036,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     let lto_inlined = lto_out.total_inlined;
     let lto_hot_symbols = lto_out.hot_symbols;
     let lto_profile_digest = lto_out.profile_digest;
-    let mut extra_roots: GuardedVec<(Option<usize>, ItemKey, Vec<u8, SharedAlloc<'static>>)> =
+    let mut extra_roots: GuardedVec<(Option<usize>, ItemKey, Vec<u8>)> =
         GuardedVec::new_in(heap.alloc());
     let mut publish_toolchain =
         |row, inlined_bodies: usize, source: ToolchainOpt<'_>| -> Result<(), CliError> {
@@ -2244,7 +2241,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             heap,
         )?;
         if !extra_failures.is_empty() {
-            let mut report = blaze_own::String::new_in(heap.shared());
+            let mut report = String::new_in(heap.shared());
             let (total, unique_signatures) = extra_failures
                 .format_dedup_report(failure_policy, &mut report)
                 .unwrap_or((extra_failures.len(), 0));
@@ -2443,7 +2440,7 @@ mod tests {
         }
     }
 
-    fn encoded_leaf(addend: u128, shared: SharedAlloc<'static>) -> Vec<u8, SharedAlloc<'static>> {
+    fn encoded_leaf(addend: u128, shared: SharedAlloc<'static>) -> Vec<u8> {
         use blaze_ladder::run::make_one::{BuiltLir, export_lto::encode_built_lir};
         use blaze_lir::{
             BlockKind, Builder, Flags, Full, Op, Ty,
@@ -2463,14 +2460,14 @@ mod tests {
         b.ret(&[y]);
         let leaf = BuiltLir {
             func: b.finish_checked().expect("valid leaf"),
-            funcs: Vec::new_in(shared),
-            statics: Vec::new_in(shared),
-            c_statics: Vec::new_in(shared),
-            vtables: Vec::new_in(shared),
-            vtable_data: Vec::new_in(shared),
-            tls: Vec::new_in(shared),
-            traps: Vec::new_in(shared),
-            c_text: Vec::new_in(shared),
+            funcs: Vec::new(),
+            statics: Vec::new(),
+            c_statics: Vec::new(),
+            vtables: Vec::new(),
+            vtable_data: Vec::new(),
+            tls: Vec::new(),
+            traps: Vec::new(),
+            c_text: Vec::new(),
         };
         encode_built_lir(&leaf, &[], shared).expect("encode leaf")
     }
@@ -2486,8 +2483,8 @@ mod tests {
         let mut walk = Walk::new_in(heap.alloc());
         let mut rows = [0usize; N];
         let mut keys = [None; N];
-        let mut outcomes = Vec::with_capacity_in(N, heap.alloc());
-        let mut payloads = Vec::with_capacity_in(N, heap.alloc());
+        let mut outcomes = Vec::with_capacity(N);
+        let mut payloads = Vec::with_capacity(N);
         for (i, row) in rows.iter_mut().enumerate() {
             let n = u8::try_from(i + 1).expect("leaf index");
             *row = walk.root::<()>((ItemKey(u128::from(n)), &[b'f', b'A' + n]), N).expect("root");
@@ -2807,7 +2804,7 @@ mod tests {
             let deps = [0u32; 5];
             let prios = [10u64, 50_000, 100, 1_000_000, 50_000];
             let state = ParDagState::new_in(5, &deps, 5, 1, shared);
-            let mut roots = Vec::with_capacity_in(5, shared);
+            let mut roots = Vec::with_capacity(5);
             for (u, &p) in prios.iter().enumerate() {
                 roots.push((p, u32::try_from(u).expect("priority index fits u32")));
             }
@@ -2815,7 +2812,7 @@ mod tests {
             for (p, u) in roots {
                 state.push_ready(u, p);
             }
-            let mut popped = Vec::with_capacity_in(5, shared);
+            let mut popped = Vec::with_capacity(5);
             while let Some(u) = state.pop_heaviest() {
                 popped.push(u);
             }

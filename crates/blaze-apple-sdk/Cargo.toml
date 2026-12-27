@@ -18,7 +18,7 @@ doctest = false
 [dependencies]
 
 [dev-dependencies]
-# `FixedString`: the tests read what a refusal prints in a buffer on the stack.
+arrayvec.workspace = true
 
 [lints]
 workspace = true

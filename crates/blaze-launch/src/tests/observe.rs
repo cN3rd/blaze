@@ -18,7 +18,6 @@
 use std::collections::VecDeque;
 use std::fmt;
 
-use blaze_own::Alloc;
 use blaze_sim::Tape;
 
 use crate::Slot;
@@ -86,8 +85,8 @@ enum Thread {
 }
 
 struct Sim {
-    overlay: Observe<Alloc<'static>, Plant>,
-    out: Vec<ObserveWrite, Alloc<'static>>,
+    overlay: Observe,
+    out: Vec<ObserveWrite>,
     /// The slot-word memory, by slot.
     word: Vec<Slotword>,
     /// The body-word memory, by slot: `None` until the first publish stores it.
@@ -107,11 +106,9 @@ struct Sim {
 
 impl Sim {
     fn new(plant: Plant) -> Sim {
-        // The tests' root allocator (D170 C1), in place of the global heap.
-        let alloc = blaze_own::testing::heap().alloc();
         Sim {
-            overlay: Observe::planted(SLOTS, alloc, plant),
-            out: Vec::new_in(alloc),
+            overlay: Observe::planted(SLOTS, plant),
+            out: Vec::new(),
             word: vec![Slotword::Lazy; crate::index(SLOTS)],
             bodyword: vec![None; crate::index(SLOTS)],
             pending: VecDeque::new(),
@@ -136,7 +133,6 @@ impl Sim {
     }
 
     fn queue(&mut self) {
-        // Not `drain`: std's `Vec::drain` needs `AllocatorNightly`, which `Alloc` lacks; the
         // core's `Out` is std's `Vec`, and `ObserveWrite` is `Copy`.
         self.pending.extend(self.out.iter().copied());
         self.out.clear();

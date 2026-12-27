@@ -100,7 +100,7 @@ impl<'w> ProjectAsk<'w> {
     /// Nothing asked yet; `buckets`: the records' impl buckets (`Records::buckets`), `None`
     /// while none is made (every impls question is then a fill).
     pub(super) fn new(buckets: Option<&'w Buckets>) -> ProjectAsk<'w> {
-        ProjectAsk { buckets, fills: RefCell::new(Vec::new_in(Global)), gaps: RefCell::new(Vec::new_in(Global)), refused: Cell::new(None) }
+        ProjectAsk { buckets, fills: RefCell::new(Vec::new()), gaps: RefCell::new(Vec::new()), refused: Cell::new(None) }
     }
 
     /// The records' impl buckets this step's world reads (const_select.rs `select_once`, a
@@ -157,8 +157,8 @@ impl<'w> ProjectAsk<'w> {
             blocks: &blocks,
             path_marks: &[],
             path_ns: &[],
-            fills: RefCell::new(Vec::new_in(Global)),
-            gaps: RefCell::new(Vec::new_in(Global)),
+            fills: RefCell::new(Vec::new()),
+            gaps: RefCell::new(Vec::new()),
             // A constant's evaluation is after analysis (rustc's CTFE runs post-analysis):
             // every opaque reached is its hidden type.
             reveal: super::opaque_auto::Reveal::All,
@@ -225,7 +225,7 @@ fn unground_node(ground: &PortableTys<'_>, t: PTy) -> Option<tc::PNode> {
     let view = ground.view();
     let mut work = Vec::new();
     // blaze-build each_child requires a stored-allocator output.
-    let mut children: std::vec::Vec<PTy, Alloc<'_>> = std::vec::Vec::new_in(ground.alloc());
+    let mut children: std::vec::Vec<PTy> = std::vec::Vec::new();
     work.push(t);
     while let Some(at) = work.pop() {
         let Ok(node) = view.node(at) else { return Some(tc::PNode::Error) };

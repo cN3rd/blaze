@@ -7,7 +7,6 @@ use std::string::String as CapString;
 use blaze_own::Alloc;
 use std::boxed::Box;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use blaze_text::{Show, Writes as _};
 
 use crate::guarded::format_scratch;
@@ -452,7 +451,7 @@ pub(crate) struct ErrorText(CapString);
 
 impl ErrorText {
     pub(super) fn show(what: impl Show, frame: &Frame, alloc: Alloc<'static>) -> Self {
-        let mut text = String::new_in(frame);
+        let mut text = String::new();
         what.show(&mut text);
         owned_str(text.as_str(), alloc)
     }
@@ -492,15 +491,15 @@ pub(crate) fn owned_fmt(
 }
 
 pub(super) fn box_err(error: ExportCliError, heap: &'static blaze_own::Heap) -> CliError {
-    CliError::Export(Box::new_in(error, heap.alloc()))
+    CliError::Export(Box::new(error))
 }
 
 pub(super) fn export_err_string(
     why: fmt::Arguments<'_>,
     alloc: SharedAlloc<'static>,
-) -> String<SharedAlloc<'static>> {
+) -> String {
     use core::fmt::Write as _;
-    let mut s = String::new_in(alloc);
+    let mut s = String::new();
     if s.write_fmt(why).is_err() {
         s.push_str(" [export error formatting failed]");
     }

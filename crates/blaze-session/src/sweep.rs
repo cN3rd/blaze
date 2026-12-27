@@ -360,7 +360,7 @@ const BUCKET_BYTES: usize = 1 << 20;
 const BUCKET_ENTRIES: usize = 256;
 static SOURCES: [parking_lot::Mutex<SourceBucket>; 256] = [const {
     parking_lot::Mutex::new(SourceBucket {
-        bytes: 0, entries: Vec::new_in(std::alloc::Global),
+        bytes: 0, entries: Vec::new(),
     })
 }; 256];
 
@@ -637,7 +637,7 @@ const LOCK_ROW: &str = "Cargo.lock";
 
 impl<'f> Rows<'f> {
     pub(crate) fn new_in(frame: &'f Frame) -> Rows<'f> {
-        Rows { names: CapTexts::new(), rows: Vec::new_in(frame), workspace: None }
+        Rows { names: CapTexts::new(), rows: Vec::new(), workspace: None }
     }
 
     /// Whether `path` names the workspace's `Cargo.lock` (at root or under a widened/nested manifest dir).
@@ -1811,7 +1811,7 @@ impl<'f> Leaves<'f> {
             .and_then(|n| n.checked_add(HEADER + trailer))
             .and_then(|n| n.checked_add(name_bytes))
             .ok_or_else(|| CliError::Text { what: "leaf table size overflow" })?;
-        let mut bytes = Vec::with_capacity_in(size, frame);
+        let mut bytes = Vec::with_capacity(size);
         bytes.extend_from_slice(LEAVES_MAGIC);
         bytes.extend_from_slice(&u32::try_from(order.len()).map_err(too_big)?.to_le_bytes());
         bytes.extend_from_slice(&name_count.to_le_bytes());
@@ -1845,7 +1845,7 @@ pub(crate) struct Found<'f> {
 
 impl<'f> Found<'f> {
     pub(crate) fn new_in(frame: &'f Frame) -> Found<'f> {
-        Found { flags: BTreeMap::new_in(frame) }
+        Found { flags: BTreeMap::new() }
     }
 }
 

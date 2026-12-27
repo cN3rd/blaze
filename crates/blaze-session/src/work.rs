@@ -186,7 +186,7 @@ pub(crate) struct Extras {
 
 impl Extras {
     pub(crate) fn none() -> Extras {
-        Extras { records: Vec::new_in(Global), calls: 0, released: None }
+        Extras { records: Vec::new(), calls: 0, released: None }
     }
 
     /// The bytes the records hold now.
@@ -196,9 +196,9 @@ impl Extras {
 
     /// A copy, each record's bytes copied in `Global` (a clone of a record, [`Record::clone_in`]).
     fn copied(&self) -> Extras {
-        let mut records = Vec::with_capacity_in(self.records.len(), Global);
+        let mut records = Vec::with_capacity(self.records.len());
         for (key, bytes) in self.records.iter() {
-            let mut copy = Vec::with_capacity_in(bytes.len(), Global);
+            let mut copy = Vec::with_capacity(bytes.len());
             copy.extend_from_slice(bytes);
             records.push((*key, copy));
         }
@@ -470,14 +470,14 @@ impl Record<Global> {
             parts: copied_in(&self.parts, frame)?,
             findings: copied_in(&self.findings, frame)?,
             messages: copied_in(&self.messages, frame)?,
-            payload: Payload::new(Vec::new_in(frame)),
+            payload: Payload::new(Vec::new()),
             outlined_text: self.outlined_text,
             handed,
             paths: copied_in(&self.paths, frame)?,
             path_bytes: copied_in(&self.path_bytes, frame)?,
             reads: copied_in(&self.reads, frame)?,
             cells: copied_in(&self.cells, frame)?,
-            body_facts: Vec::new_in(frame), // Sealed in the worker's payload.
+            body_facts: Vec::new(), // Sealed in the worker's payload.
             covered: copied_in(&self.covered, frame)?,
             extras: self.extras,
             sidecars: self.sidecars,
@@ -491,7 +491,7 @@ fn copied_in<'g, T: Copy>(
     values: &[T],
     frame: &'g Frame,
 ) -> Result<Vec<T, &'g Frame>, blaze_own::AllocFailure> {
-    let mut copy = Vec::try_with_capacity_in(values.len(), frame)?;
+    let mut copy = Vec::try_with_capacity(values.len())?;
     copy.extend_from_slice(values);
     Ok(copy)
 }
@@ -913,7 +913,7 @@ pub(crate) fn failed_notes(
             }
             continue;
         }
-        let mut words = blaze_own::text::String::new_in(lines);
+        let mut words = String::new_in(lines);
         let written = match failure.path {
             Some(path) => core::fmt::write(
                 &mut words,
@@ -982,11 +982,11 @@ pub(crate) fn unwinding<T>(work: impl FnOnce() -> T) -> Result<T, Panicked> {
 pub(crate) fn unwinding_msg<T>(
     work: impl FnOnce() -> T,
     alloc: blaze_own::SharedAlloc<'static>,
-) -> Result<T, blaze_own::String<blaze_own::SharedAlloc<'static>>> {
+) -> Result<T, String<blaze_own::SharedAlloc<'static>>> {
     unwind_refusals();
     std::panic::catch_unwind(core::panic::AssertUnwindSafe(work)).map_err(|payload| {
         if let Some(layout) = payload.downcast_ref::<core::alloc::Layout>() {
-            let mut owned = blaze_own::String::new_in(alloc);
+            let mut owned = String::new_in(alloc);
             if core::fmt::write(
                 &mut owned,
                 format_args!("a task's frame refused {} bytes", layout.size()),
@@ -999,7 +999,7 @@ pub(crate) fn unwinding_msg<T>(
             return owned;
         }
         let text = crate::code_pool::failure::panic_payload_message(payload.as_ref());
-        let mut owned = blaze_own::String::with_capacity_in(text.len(), alloc);
+        let mut owned = String::with_capacity_in(text.len(), alloc);
         owned.push_str(text);
         owned
     })
@@ -2134,7 +2134,7 @@ mod tests {
 
         let frame = Frame::with_reserve(1 << 20, Tag::Other)
             .unwrap_or_else(|e| panic!("copy frame: {e:?}"));
-        let mut copy = record.clone_in(&frame).unwrap_or_else(|e| panic!("copy record: {e:?}"));
+        let mut copy = record.clone().unwrap_or_else(|e| panic!("copy record: {e:?}"));
         assert_eq!(copy.payload.validations(), 0);
         assert!(matches!(copy.file_items(), Ok(Ok(view)) if view.file() == digest));
         copy.payload[0] ^= 1;

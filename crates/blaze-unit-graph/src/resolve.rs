@@ -11,7 +11,6 @@ use blaze_manifest::lock::{GitReference, Lock, LockId, LockSource, git_url, is_g
 use blaze_own::cap::{BTreeMap, Vec as CapVec};
 use blaze_own::Alloc;
 use alloc::collections::BTreeSet;
-use blaze_own::String;
 
 use crate::input::{Ask, Bin, CfgAtom, DepSource, FeatureValue, HostFeatureSide, HostUnitAsk, HostUnitKind, Lib, OutsidePatch, Package, Resolver, TargetDesc};
 use crate::extra::{Extra, has_test_cfg};
@@ -111,7 +110,7 @@ struct State<'s, 'a> {
     active: Rows<'a, u64>,
     /// Expand each alias request once per node, even when many features share it.
     /// Weak and strong requests must remain distinct regardless of arrival order.
-    expanded: BTreeSet<(usize, V<'s>), Alloc<'a>>,
+    expanded: BTreeSet<(usize, V<'s>)>,
     /// One-based list head per (node, dependency entry), zero for no waiting weak features.
     waiting: Rows<'a, usize>,
     deferred: Scratch<'a, (&'s str, usize)>,
@@ -153,7 +152,7 @@ fn node(id: LockId, side: Side) -> Node {
 }
 
 fn own<'a>(s: &str, alloc: Alloc<'a>) -> Text<'a> {
-    String::from_str_in(s, alloc)
+    String::from(s)
 }
 
 enum Mode<'l, 'a> {
@@ -218,7 +217,7 @@ fn prepare_git<'a>(url: &mut Text<'a>, alloc: Alloc<'a>) -> Result<bool, blaze_o
         return Ok(true);
     }
     let Some(len) = canonical_base.len().checked_add(1).and_then(|n| n.checked_add(query.len())) else { return Ok(false) };
-    let mut rebuilt = String::try_with_capacity_in(len.min(crate::MAX_INITIAL_CAPACITY), alloc)?;
+    let mut rebuilt = String::try_with_capacity(len.min(crate::MAX_INITIAL_CAPACITY))?;
     rebuilt.try_push_str(canonical_base.as_str())?;
     rebuilt.try_push('?')?;
     rebuilt.try_push_str(query)?;
@@ -416,7 +415,7 @@ pub struct Resolution<'l, 'a> {
     /// Root `[patch.*]` entries whose `path` left the layout's anchor: named via
     /// [`UnitError::PathOutsideAnchor`] if a `LockSource::Path` entry of that package is reached
     /// while still unanswered.
-    first_outside: alloc::collections::BTreeMap<Text<'a>, usize, Alloc<'a>>,
+    first_outside: alloc::collections::BTreeMap<Text<'a>, usize>,
     outside_patches: Scratch<'a, OutsidePatch<'a>>,
     plant: Plant,
 }
@@ -484,7 +483,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
             cached_locked: rows(n, alloc),
             aliases: rows(n, alloc),
             patch_paths: rows(n, alloc),
-            first_outside: alloc::collections::BTreeMap::new_in(alloc),
+            first_outside: alloc::collections::BTreeMap::new(),
             outside_patches: scratch(alloc),
             plant: Plant::None,
         }
@@ -803,7 +802,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
                 return Ok(child);
             };
             let patch = self.outside_patches.get(at).ok_or(UnitError::RootUnanswered { root: child })?;
-            let mut patch_table = String::from_str_in("[patch.", self.alloc);
+            let mut patch_table = String::from("[patch.");
             patch_table.push_str(patch.source.as_str());
             patch_table.push(']');
             return Err(UnitError::PathOutsideAnchor {
@@ -882,7 +881,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
             feats: rows(nodes, alloc),
             visited: crate::try_scratch_capacity(nodes, alloc).map_err(UnitError::Allocation)?,
             active: rows(nodes, alloc),
-            expanded: BTreeSet::new_in(alloc),
+            expanded: BTreeSet::new(),
             waiting: rows(nodes, alloc),
             deferred: scratch(alloc),
             needs: scratch(alloc),
@@ -974,7 +973,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
             candidates.as_mut_slice().sort_unstable();
             candidates.dedup();
         }
-        let mut requested = BTreeSet::new_in(alloc);
+        let mut requested = BTreeSet::new();
         for text in ask.features.iter() {
             if !requested.insert(text.as_str()) {
                 continue;
@@ -1194,7 +1193,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let n = node(id, Side::Target).index();
         let mut off: Scratch<'a, Text<'a>> = scratch(alloc);
         let asked_by = || {
-            let mut by = String::new_in(self.alloc);
+            let mut by = String::new();
             by.push_str("the required-features of ");
             by.push_str(kind.table());
             by.push(' ');
@@ -1226,10 +1225,10 @@ impl<'l, 'a> Resolution<'l, 'a> {
                 }
                 if let Some(artifact) = &dep.artifact {
                     return Err(UnitError::ArtifactDependency {
-                        package: package.name.clone_in(self.alloc),
-                        dep: dep.key.clone_in(self.alloc),
+                        package: package.name.clone(),
+                        dep: dep.key.clone(),
                         kind: dep.kind,
-                        artifact: artifact.clone_in(self.alloc),
+                        artifact: artifact.clone(),
                     });
                 }
                 let child_id = self.locked(st, id, package, e)?;
@@ -1419,10 +1418,10 @@ impl<'l, 'a> Resolution<'l, 'a> {
                 }
                 if let Some(artifact) = &dep.artifact {
                     return Err(UnitError::ArtifactDependency {
-                        package: package.name.clone_in(alloc),
-                        dep: dep.key.clone_in(alloc),
+                        package: package.name.clone(),
+                        dep: dep.key.clone(),
                         kind: dep.kind,
-                        artifact: artifact.clone_in(alloc),
+                        artifact: artifact.clone(),
                     });
                 }
                 let child_id = self.locked(st, id, package, e)?;
@@ -1581,7 +1580,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
 
 /// `name` with `-` as `_`: a crate name.
 fn underscored<'a>(name: &str, alloc: Alloc<'a>) -> Result<Text<'a>, UnitError<'a>> {
-    let mut out = String::try_with_capacity_in(name.len().min(crate::MAX_INITIAL_CAPACITY), alloc).map_err(UnitError::Allocation)?;
+    let mut out = String::try_with_capacity(name.len().min(crate::MAX_INITIAL_CAPACITY)).map_err(UnitError::Allocation)?;
     for ch in name.chars() {
         out.try_push(if ch == '-' { '_' } else { ch }).map_err(UnitError::Allocation)?;
     }

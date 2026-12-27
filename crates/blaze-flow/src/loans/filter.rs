@@ -5,33 +5,29 @@
 //! point where that holder is dead.
 // #![blaze::sans_io]
 
-use blaze_own::Erased;
-use blaze_own::cap::Soa;
-use core::alloc::Allocator;
 
+use std::vec::Vec;
 use super::solver::{Exhausted, Meter};
 use super::{Csr, Facts, LocalLoanBitTable, conflicts, for_each_access};
-use crate::ScratchVec;
 use crate::flow::{Flow, Loan, Origin, Point, Stmt};
 use crate::record::Plant;
 
-pub(super) struct Candidates<A: Allocator> {
-    pub(super) origins: ScratchVec<bool, A>,
-    pub(super) loans: ScratchVec<bool, A>,
-    pub(super) places: Csr<Loan, A>,
+pub(super) struct Candidates {
+    pub(super) origins: Vec<bool>,
+    pub(super) loans: Vec<bool>,
+    pub(super) places: Csr<Loan>,
     pub(super) check_placeholders: bool,
 }
 
-impl<T: Copy, A: Allocator + Copy> Csr<T, A> {
+impl<T: Copy> Csr<T> {
     fn metered(
         rows: usize,
         relation: impl ExactSizeIterator<Item = (usize, T)> + Clone,
         meter: &mut Meter,
-        alloc: A,
     ) -> Result<Self, Exhausted> {
         meter.charge(rows)?;
         meter.charge(relation.len().saturating_mul(2))?;
-        Ok(Self::from_iter(rows, relation, alloc))
+        Ok(Self::from_iter(rows, relation))
     }
 }
 
@@ -39,11 +35,11 @@ const ORIGIN_REACHES_PLACEHOLDER: u8 = 1 << 0;
 const ORIGIN_INTO_MARKED: u8 = 1 << 1;
 
 /// A generation per walk avoids clearing O origins for every sparse live row.
-struct Walk<A: Allocator> {
-    stack: ScratchVec<Origin, A>,
+struct Walk {
+    stack: Vec<Origin>,
 }
 
-impl<A: Allocator + Copy> Walk<A> {
+impl Walk {
     fn seed(&mut self, seen: &mut [usize], origin: Origin, generation: usize) {
         if seen[origin.index()] != generation {
             seen[origin.index()] = generation;
@@ -54,7 +50,7 @@ impl<A: Allocator + Copy> Walk<A> {
     fn close(
         &mut self,
         seen: &mut [usize],
-        graph: &Csr<Origin, A>,
+        graph: &Csr<Origin>,
         generation: usize,
         restrict_to: Option<usize>,
         meter: &mut Meter,
@@ -74,21 +70,20 @@ impl<A: Allocator + Copy> Walk<A> {
 
 /// Tier one declines a whole flow and hands on no candidate list. Here the reverse
 /// location-insensitive subset walk is shared by every conflicting loan at a Start.
-pub(super) fn candidates<A: Allocator + Copy>(
-    flow: &Flow<A>,
-    facts: &Facts<A>,
+pub(super) fn candidates(
+    flow: &Flow,
+    facts: &Facts,
     plant: Plant,
     meter: &mut Meter,
-    alloc: A,
-) -> Result<Candidates<A>, Exhausted> {
+) -> Result<Candidates, Exhausted> {
     let count = crate::wide(flow.origins);
     meter.charge(count)?;
     meter.charge(flow.loans.len())?;
-    let mut origins = ScratchVec::with_capacity_in(count, alloc);
+    let mut origins = Vec::with_capacity(count);
     origins.resize(count, false);
-    let mut loans = ScratchVec::with_capacity_in(flow.loans.len(), alloc);
+    let mut loans = Vec::with_capacity(flow.loans.len());
     loans.resize(flow.loans.len(), false);
-    let mut placeholders = ScratchVec::new_in(alloc);
+    let mut placeholders = Vec::new();
     for (i, &is_ph) in flow.placeholder.iter().enumerate() {
         if is_ph {
             placeholders.push(Origin(crate::low32(i)));
@@ -97,23 +92,21 @@ pub(super) fn candidates<A: Allocator + Copy>(
     let may_have_placeholders =
         plant != Plant::AllKnown && placeholders.len() >= 2 && !flow.subsets.is_empty();
     if loans.is_empty() && !may_have_placeholders {
-        let places = Csr::metered(crate::wide(flow.locals), core::iter::empty(), meter, alloc)?;
+        let places = Csr::metered(crate::wide(flow.locals), core::iter::empty(), meter)?;
         return Ok(Candidates { origins, loans, places, check_placeholders: false });
     }
 
-    let forward = Csr::metered(count, flow.subsets.iter().map(|&(_, a, b)| (a.index(), b)), meter, alloc)?;
-    let backward = Csr::metered(count, flow.subsets.iter().map(|&(_, a, b)| (b.index(), a)), meter, alloc)?;
+    let forward = Csr::metered(count, flow.subsets.iter().map(|&(_, a, b)| (a.index(), b)), meter)?;
+    let backward = Csr::metered(count, flow.subsets.iter().map(|&(_, a, b)| (b.index(), a)), meter)?;
     let (outgoing, incoming) = if plant == Plant::TierTwoReversed {
         (&backward, &forward)
     } else {
         (&forward, &backward)
     };
     // Single SoA slab for all per-origin scratch columns: `(seen, visit_epoch, dead_at, flags)`.
-    let erased = Erased::new(alloc);
-    let cap = erased.handle();
-    let mut origin_state = { let alloc = cap; Soa::from_elem((usize::MAX, 0u64, u32::MAX, 0u8), count, alloc) };
-    let (seen, visit_epoch, dead_at, origin_flags) = origin_state.columns_mut();
-    let mut walk = Walk { stack: ScratchVec::with_capacity_in(count, alloc) };
+    let mut origin_state = { (vec![usize::MAX; count], vec![0u64; count], vec![u32::MAX; count], vec![0u8; count]) };
+    let (seen, visit_epoch, dead_at, origin_flags) = (&mut origin_state.0, &mut origin_state.1, &mut origin_state.2, &mut origin_state.3);
+    let mut walk = Walk { stack: Vec::with_capacity(count) };
 
     if !loans.is_empty() {
         const SHORT_SPAN_MAX: u32 = 64;
@@ -146,9 +139,9 @@ pub(super) fn candidates<A: Allocator + Copy>(
         }
 
         let mut epoch = 0u64;
-        let mut visited_buf = ScratchVec::new_in(alloc);
-        let mut dfs_stack = ScratchVec::new_in(alloc);
-        let mut long_loans: ScratchVec<(usize, Loan), A> = ScratchVec::new_in(alloc);
+        let mut visited_buf = Vec::new();
+        let mut dfs_stack = Vec::new();
+        let mut long_loans: Vec<(usize, Loan)> = Vec::new();
 
         // First handle short-lived intra-block loans directly over their exact live statement
         // window, avoiding `O(K^2)` scans on hot locals with thousands of temporary borrows.
@@ -231,9 +224,9 @@ pub(super) fn candidates<A: Allocator + Copy>(
         if !long_loans.is_empty() {
             meter.charge(crate::wide(flow.locals))?;
             meter.charge(long_loans.len().saturating_mul(2))?;
-            let mut loan_bits = LocalLoanBitTable::new_in(flow, &long_loans, increasing, alloc);
+            let mut loan_bits = LocalLoanBitTable::new(flow, &long_loans, increasing);
             let mut issue_cursor = 0usize;
-            let mut newly_kept_slots: ScratchVec<usize, A> = ScratchVec::new_in(alloc);
+            let mut newly_kept_slots: Vec<usize> = Vec::new();
 
             meter.charge(flow.stmts.len())?;
             for s in 0..flow.stmts.len() {
@@ -333,13 +326,13 @@ pub(super) fn candidates<A: Allocator + Copy>(
     }
 
     // Build `places` over only surviving loans so solver observation never scans dropped loans.
-    let mut kept_places: ScratchVec<(usize, Loan), A> = ScratchVec::new_in(alloc);
+    let mut kept_places: Vec<(usize, Loan)> = Vec::new();
     for (i, row) in flow.loans.iter().enumerate() {
         if loans[i] {
             kept_places.push((flow.place(row.place).local.index(), Loan(crate::low32(i))));
         }
     }
-    let places = Csr::metered(crate::wide(flow.locals), kept_places.iter().copied(), meter, alloc)?;
+    let places = Csr::metered(crate::wide(flow.locals), kept_places.iter().copied(), meter)?;
 
     // Every intermediate on a path transferring a retained loan is reachable from its
     // issue origin. Independently, placeholder errors can require intermediates that
@@ -364,11 +357,11 @@ pub(super) fn candidates<A: Allocator + Copy>(
     let mut check_placeholders = false;
     if may_have_placeholders {
         let known_out = (plant != Plant::KnownIgnored && !flow.known.is_empty())
-            .then(|| Csr::metered(count, flow.known.iter().map(|&(a, b)| (a.index(), b)), meter, alloc))
+            .then(|| Csr::metered(count, flow.known.iter().map(|&(a, b)| (a.index(), b)), meter))
             .transpose()?;
-        let mut unproven_from = ScratchVec::new_in(alloc);
-        let mut unproven_into: ScratchVec<Origin, A> = ScratchVec::new_in(alloc);
-        let mut reached_ph = ScratchVec::new_in(alloc);
+        let mut unproven_from = Vec::new();
+        let mut unproven_into: Vec<Origin> = Vec::new();
+        let mut reached_ph = Vec::new();
 
         for &from in &placeholders {
             let reach_gen = walk_gen;

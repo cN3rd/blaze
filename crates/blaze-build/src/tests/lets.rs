@@ -65,7 +65,7 @@ fn let_chains_while_let_and_let_else_take_the_right_branch() {
     w.enum_(40, &[("S", CtorKind::Tuple, &[("0", U32)]), ("N", CtorKind::Unit, &[])]);
     let mut b = BodyBuf::new();
     let Ok(u32_ty) = b.types.intern(U32) else { panic!("a type interns") };
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
 
     // let p = S(3); let q = S(40); let n = N;
     let (p, q, n) = (b.bind("p"), b.bind("q"), b.bind("n"));

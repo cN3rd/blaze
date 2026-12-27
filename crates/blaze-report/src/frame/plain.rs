@@ -19,13 +19,11 @@
 //! A note is `{"note": ..}`; the closing object's fields are `errors`, `warnings`, `fixes`,
 //! `command`, `not_checked`.
 
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_text::{Put, Writes};
+use std::string::String;
+use std::vec::Vec;
+use core::fmt::Write;
 
 use super::{Counts, Coverage, Edit, Output, Position};
-use super::text::Sink;
 use crate::{PatchRef, Severity, WitnessKind, WitnessStepRef};
 
 /// Which view a command prints its findings in (`--view person|agent|json`).
@@ -202,7 +200,7 @@ fn check_edits<'a, I>(
 }
 
 impl<'a> PlainReport<'a> {
-    fn check_patches(&self, patches: &mut Vec<(usize, CheckedFix<'a>)>, alloc: Alloc<'_>) -> Result<CheckedPlain<'a>, PlainError> {
+    fn check_patches(&self, patches: &mut Vec<(usize, CheckedFix<'a>)>) -> Result<CheckedPlain<'a>, PlainError> {
         let mut order = Vec::new();
         if let Some((edit, reason)) = self.plain.fix {
             order.push((None, edit, reason));
@@ -245,234 +243,234 @@ fn checked_fix<'t>(text: &'t [u8], edit: &Edit<'_>) -> Result<&'t str, PlainErro
 }
 
 /// `text` with every control character a space: a plain line stays one line.
-fn plain_str(out: &mut impl Put, text: &str) {
+fn plain_str(out: &mut impl Write, text: &str) {
     for c in text.chars() {
-        out.char(if super::text::needs_escape(c) { ' ' } else { c });
+        out.write_char(if super::text::needs_escape(c) { ' ' } else { c }).unwrap();
     }
 }
 
 /// Keep edits on one line and distinguish escaped controls from literal backslashes.
-fn plain_code(out: &mut impl Put, text: &str) {
+fn plain_code(out: &mut impl Write, text: &str) {
     super::text::escape_edit(text, |c| {
-        out.char(c);
+        out.write_char(c).unwrap();
     });
 }
 
 /// `line:col`.
-fn at(out: &mut impl Put, (line, col): (u32, u32)) {
-    out.int(line).str(":").int(col);
+fn at(out: &mut impl Write, (line, col): (u32, u32)) {
+    write!(out, "{}", line).unwrap();  out.write_str(":").unwrap();  write!(out, "{}", col).unwrap();
 }
 
 /// One finding in the agent view: `<id>  error[<code>]  <file:line:col>  <message>`, then, for a
 /// fix, `fix: replace `x` with `y` (l:c-l:c): <reason>` under the code (`delete` and `insert`
 /// where one side is empty). Only deletions omit a trailing newline, and only when other text remains.
 /// An edition gate also lists its migration options as plain `fix` lines.
-pub fn agent(out: &mut String, plain: &Plain<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
-    agent_into(&mut Sink(out, alloc), plain)
+pub fn agent(out: &mut String, plain: &Plain<'_>) -> Result<(), PlainError> {
+    agent_into(out, plain)
 }
 
 /// [`agent`] for a caller-supplied text sink.
-pub(crate) fn agent_into<'a>(out: &mut impl Output<'a>, plain: &Plain<'_>) -> Result<(), PlainError> {
+pub(crate) fn agent_into(out: &mut impl Output, plain: &Plain<'_>) -> Result<(), PlainError> {
     agent_fields(out, plain, checked_plain(plain)?);
     Ok(())
 }
 
-fn agent_fields<'a>(out: &mut impl Output<'a>, plain: &Plain<'_>, checked: CheckedPlain<'_>) {
+fn agent_fields(out: &mut impl Output, plain: &Plain<'_>, checked: CheckedPlain<'_>) {
     plain_str(out, plain.id);
-    out.str("  ").str(plain.severity.label()).str("[");
+    out.write_str("  ").unwrap();  out.write_str(plain.severity.label()).unwrap();  out.write_str("[").unwrap();
     plain_str(out, plain.code);
-    out.str("]  ");
+    out.write_str("]  ").unwrap();
     plain_str(out, plain.path);
     if let Some((start, _)) = checked.location {
-        out.str(":");
+        out.write_str(":").unwrap();
         at(out, start);
     }
-    out.str("  ");
+    out.write_str("  ").unwrap();
     plain_str(out, plain.message);
-    out.str("\n");
+    out.write_str("\n").unwrap();
     if let Some(fix) = checked.fix {
         indent(out, plain);
-        out.str("fix: ");
+        out.write_str("fix: ").unwrap();
         agent_edit(out, fix);
     }
 }
 
-fn indent(out: &mut impl Put, plain: &Plain<'_>) {
+fn indent(out: &mut impl Write, plain: &Plain<'_>) {
     for _ in 0..plain.id.chars().count() + 2 {
-        out.char(' ');
+        out.write_char(' ').unwrap();
     }
 }
 
-fn agent_edit(out: &mut impl Put, fix: CheckedFix<'_>) {
+fn agent_edit(out: &mut impl Write, fix: CheckedFix<'_>) {
     let CheckedFix { edit, reason, old, start, end } = fix;
     match (old.is_empty(), edit.insert.is_empty()) {
         (false, false) => {
-            out.str("replace `");
+            out.write_str("replace `").unwrap();
             plain_code(out, old);
-            out.str("` with `");
+            out.write_str("` with `").unwrap();
             plain_code(out, edit.insert);
-            out.str("`");
+            out.write_str("`").unwrap();
         }
         (false, true) => {
             let old = match old {
                 "\n" | "\r\n" => old,
                 line => line.strip_suffix("\r\n").or_else(|| line.strip_suffix('\n')).unwrap_or(line),
             };
-            out.str("delete `");
+            out.write_str("delete `").unwrap();
             plain_code(out, old);
-            out.str("`");
+            out.write_str("`").unwrap();
         }
         (true, true) | (true, false) => {
-            out.str("insert `");
+            out.write_str("insert `").unwrap();
             plain_code(out, edit.insert);
-            out.str("`");
+            out.write_str("`").unwrap();
         }
     }
-    out.str(" (");
+    out.write_str(" (").unwrap();
     at(out, start);
-    out.str("-");
+    out.write_str("-").unwrap();
     at(out, end);
-    out.str("): ");
+    out.write_str("): ").unwrap();
     plain_str(out, reason);
-    out.str("\n");
+    out.write_str("\n").unwrap();
 }
 
 /// Append the agent finding, its witness steps and its additional patches.
-pub fn agent_report(out: &mut String, report: &PlainReport<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
+pub fn agent_report(out: &mut String, report: &PlainReport<'_>) -> Result<(), PlainError> {
     let mut patches = Vec::new();
-    let checked = report.check_patches(&mut patches, alloc)?;
-    let out = &mut Sink(out, alloc);
+    let checked = report.check_patches(&mut patches)?;
+    let out = out;
     agent_fields(out, &report.plain, checked);
     for step in report.witness {
         indent(out, &report.plain);
-        out.str("witness[").str(step.kind.label()).str("]: ");
+        out.write_str("witness[").unwrap();  out.write_str(step.kind.label()).unwrap();  out.write_str("]: ").unwrap();
         if step.kind == WitnessKind::Counterexample {
-            out.str(step.kind.prefix()).str(": ");
+            out.write_str(step.kind.prefix()).unwrap();  out.write_str(": ").unwrap();
         }
         plain_str(out, step.detail);
         if let Some(location) = step.at {
-            out.str(" via ");
+            out.write_str(" via ").unwrap();
             plain_str(out, location);
         }
-        out.char('\n');
+        out.write_char('\n').unwrap();
     }
     for &(_, patch) in patches.iter() {
         indent(out, &report.plain);
-        out.str("patch: ");
+        out.write_str("patch: ").unwrap();
         agent_edit(out, patch);
     }
     Ok(())
 }
 
 /// One finding as one JSON object and a newline, fields in the module's stated order.
-pub fn json(out: &mut String, plain: &Plain<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
-    json_into(&mut Sink(out, alloc), plain)
+pub fn json(out: &mut String, plain: &Plain<'_>) -> Result<(), PlainError> {
+    json_into(out, plain)
 }
 
 /// [`json`] for a caller-supplied text sink.
-pub(crate) fn json_into(out: &mut impl Put, plain: &Plain<'_>) -> Result<(), PlainError> {
+pub(crate) fn json_into(out: &mut impl Write, plain: &Plain<'_>) -> Result<(), PlainError> {
     json_fields(out, plain, checked_plain(plain)?);
-    out.str("}\n");
+    out.write_str("}\n").unwrap();
     Ok(())
 }
 
-fn json_fields(out: &mut impl Put, plain: &Plain<'_>, checked: CheckedPlain<'_>) {
-    out.str("{\"id\":");
-    out.json_str(plain.id);
-    out.str(",\"severity\":");
-    out.json_str(plain.severity.label());
-    out.str(",\"code\":");
-    out.json_str(plain.code);
-    out.str(",\"path\":");
-    out.json_str(plain.path);
+fn json_fields(out: &mut impl Write, plain: &Plain<'_>, checked: CheckedPlain<'_>) {
+    out.write_str("{\"id\":").unwrap();
+    out.write_str(&serde_json::to_string(plain.id).expect("string serialization")).unwrap();
+    out.write_str(",\"severity\":").unwrap();
+    out.write_str(&serde_json::to_string(plain.severity.label()).expect("string serialization")).unwrap();
+    out.write_str(",\"code\":").unwrap();
+    out.write_str(&serde_json::to_string(plain.code).expect("string serialization")).unwrap();
+    out.write_str(",\"path\":").unwrap();
+    out.write_str(&serde_json::to_string(plain.path).expect("string serialization")).unwrap();
     match checked.location {
         Some(((line, col), (end_line, end_col))) => {
-            out.str(",\"line\":").int(line).str(",\"col\":").int(col).str(",\"end_line\":").int(end_line).str(",\"end_col\":").int(end_col);
+            out.write_str(",\"line\":").unwrap();  write!(out, "{}", line).unwrap();  out.write_str(",\"col\":").unwrap();  write!(out, "{}", col).unwrap();  out.write_str(",\"end_line\":").unwrap();  write!(out, "{}", end_line).unwrap();  out.write_str(",\"end_col\":").unwrap();  write!(out, "{}", end_col).unwrap();
         }
         None => {
-            out.str(",\"line\":null,\"col\":null,\"end_line\":null,\"end_col\":null");
+            out.write_str(",\"line\":null,\"col\":null,\"end_line\":null,\"end_col\":null").unwrap();
         }
     }
-    out.str(",\"message\":");
-    out.json_str(plain.message);
-    out.str(",\"fix\":");
+    out.write_str(",\"message\":").unwrap();
+    out.write_str(&serde_json::to_string(plain.message).expect("string serialization")).unwrap();
+    out.write_str(",\"fix\":").unwrap();
     match checked.fix {
         None => {
-            out.str("null");
+            out.write_str("null").unwrap();
         }
         Some(fix) => json_edit(out, fix),
     }
 }
 
-fn json_edit(out: &mut impl Put, fix: CheckedFix<'_>) {
+fn json_edit(out: &mut impl Write, fix: CheckedFix<'_>) {
     let CheckedFix { edit, reason, old, start: (sl, sc), end: (el, ec) } = fix;
-    out.str("{\"start_line\":").int(sl).str(",\"start_col\":").int(sc).str(",\"end_line\":").int(el).str(",\"end_col\":").int(ec);
-    out.str(",\"replace\":");
-    out.json_str(old);
-    out.str(",\"with\":");
-    out.json_str(edit.insert);
-    out.str(",\"reason\":");
-    out.json_str(reason);
-    out.str("}");
+    out.write_str("{\"start_line\":").unwrap();  write!(out, "{}", sl).unwrap();  out.write_str(",\"start_col\":").unwrap();  write!(out, "{}", sc).unwrap();  out.write_str(",\"end_line\":").unwrap();  write!(out, "{}", el).unwrap();  out.write_str(",\"end_col\":").unwrap();  write!(out, "{}", ec).unwrap();
+    out.write_str(",\"replace\":").unwrap();
+    out.write_str(&serde_json::to_string(old).expect("string serialization")).unwrap();
+    out.write_str(",\"with\":").unwrap();
+    out.write_str(&serde_json::to_string(edit.insert).expect("string serialization")).unwrap();
+    out.write_str(",\"reason\":").unwrap();
+    out.write_str(&serde_json::to_string(reason).expect("string serialization")).unwrap();
+    out.write_str("}").unwrap();
 }
 
 /// Append one JSON object with ordered evidence and source-checked patches.
-pub fn json_report(out: &mut String, report: &PlainReport<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
+pub fn json_report(out: &mut String, report: &PlainReport<'_>) -> Result<(), PlainError> {
     let mut patches = Vec::new();
-    let checked = report.check_patches(&mut patches, alloc)?;
-    let out = &mut Sink(out, alloc);
+    let checked = report.check_patches(&mut patches)?;
+    let out = out;
     json_fields(out, &report.plain, checked);
-    out.str(",\"witness\":[");
+    out.write_str(",\"witness\":[").unwrap();
     for (index, step) in report.witness.iter().enumerate() {
         if index != 0 {
-            out.char(',');
+            out.write_char(',').unwrap();
         }
-        out.str("{\"at\":");
+        out.write_str("{\"at\":").unwrap();
         if let Some(location) = step.at {
-            out.json_str(location);
+            out.write_str(&serde_json::to_string(location).expect("string serialization")).unwrap();
         } else {
-            out.str("null");
+            out.write_str("null").unwrap();
         }
-        out.str(",\"kind\":");
-        out.json_str(step.kind.label());
-        out.str(",\"detail\":");
-        out.json_str(step.detail);
-        out.char('}');
+        out.write_str(",\"kind\":").unwrap();
+        out.write_str(&serde_json::to_string(step.kind.label()).expect("string serialization")).unwrap();
+        out.write_str(",\"detail\":").unwrap();
+        out.write_str(&serde_json::to_string(step.detail).expect("string serialization")).unwrap();
+        out.write_char('}').unwrap();
     }
-    out.str("],\"patches\":[");
+    out.write_str("],\"patches\":[").unwrap();
     for &(index, patch) in patches.iter() {
         if index != 0 {
-            out.char(',');
+            out.write_char(',').unwrap();
         }
         json_edit(out, patch);
     }
-    out.str("]}\n");
+    out.write_str("]}\n").unwrap();
     Ok(())
 }
 
 /// A note about the command in the JSON view: `{"note": ..}`. (The agent view's note is the
 /// line form's `note: words`, [`super::note`] off a terminal.)
-pub fn json_note(out: &mut String, words: &str, alloc: Alloc<'_>) {
-    json_note_into(&mut Sink(out, alloc), words)
+pub fn json_note(out: &mut String, words: &str) {
+    json_note_into(out, words)
 }
 
 /// [`json_note`] for a caller-supplied text sink.
-pub(crate) fn json_note_into(out: &mut impl Put, words: &str) {
-    out.str("{\"note\":");
-    out.json_str(words);
-    out.str("}\n");
+pub(crate) fn json_note_into(out: &mut impl Write, words: &str) {
+    out.write_str("{\"note\":").unwrap();
+    out.write_str(&serde_json::to_string(words).expect("string serialization")).unwrap();
+    out.write_str("}\n").unwrap();
 }
 
 /// `--fix` refused, in the JSON view: `{"refused": ..}`.
-pub fn json_refused(out: &mut String, words: &str, alloc: Alloc<'_>) {
-    json_refused_into(&mut Sink(out, alloc), words)
+pub fn json_refused(out: &mut String, words: &str) {
+    json_refused_into(out, words)
 }
 
 /// [`json_refused`] for a caller-supplied text sink.
-pub(crate) fn json_refused_into(out: &mut impl Put, words: &str) {
-    out.str("{\"refused\":");
-    out.json_str(words);
-    out.str("}\n");
+pub(crate) fn json_refused_into(out: &mut impl Write, words: &str) {
+    out.write_str("{\"refused\":").unwrap();
+    out.write_str(&serde_json::to_string(words).expect("string serialization")).unwrap();
+    out.write_str("}\n").unwrap();
 }
 
 /// What a plain view's last line says.
@@ -499,71 +497,71 @@ fn fix_command<'a>(fixes: &[&'a str]) -> Option<&'a str> {
 /// The agent view's end: the stages NOT checked, one line, when any (an agent must never read a
 /// pass that is not one), then `1 error, 1 fix: blaze check --fix e7k2q`, or `0 errors: blaze
 /// check`: the counts, and the command to run next.
-pub fn agent_closing(out: &mut String, closing: &PlainClosing<'_>, alloc: Alloc<'_>) {
-    agent_closing_into(&mut Sink(out, alloc), closing)
+pub fn agent_closing(out: &mut String, closing: &PlainClosing<'_>) {
+    agent_closing_into(out, closing)
 }
 
 /// [`agent_closing`] for a caller-supplied text sink.
-pub(crate) fn agent_closing_into(out: &mut impl Put, closing: &PlainClosing<'_>) {
+pub(crate) fn agent_closing_into(out: &mut impl Write, closing: &PlainClosing<'_>) {
     if let Some(coverage) = closing.coverage {
-        out.str("incomplete: NOT checked: ");
+        out.write_str("incomplete: NOT checked: ").unwrap();
         for (i, stage) in coverage.not.iter().enumerate() {
             if i > 0 {
-                out.str(", ");
+                out.write_str(", ").unwrap();
             }
             plain_str(out, stage);
         }
-        out.str("\n");
+        out.write_str("\n").unwrap();
     }
     let counts = closing.counts;
     // A task that failed on its own is no error of the code: counted first, by itself.
     if counts.failures > 0 {
-        out.int(counts.failures).str(if counts.failures == 1 { " failure, " } else { " failures, " });
+        write!(out, "{}", counts.failures).unwrap();  out.write_str(if counts.failures == 1 { " failure, " } else { " failures, " }).unwrap();
     }
-    out.int(counts.errors).str(if counts.errors == 1 { " error" } else { " errors" });
+    write!(out, "{}", counts.errors).unwrap();  out.write_str(if counts.errors == 1 { " error" } else { " errors" }).unwrap();
     if counts.warnings > 0 {
-        out.str(", ").int(counts.warnings).str(if counts.warnings == 1 { " warning" } else { " warnings" });
+        out.write_str(", ").unwrap();  write!(out, "{}", counts.warnings).unwrap();  out.write_str(if counts.warnings == 1 { " warning" } else { " warnings" }).unwrap();
     }
     let n = closing.fixes.len();
     if n > 0 {
-        out.str(", ").int(n).str(if n == 1 { " fix" } else { " fixes" });
+        out.write_str(", ").unwrap();  write!(out, "{}", n).unwrap();  out.write_str(if n == 1 { " fix" } else { " fixes" }).unwrap();
     }
-    out.str(": ");
+    out.write_str(": ").unwrap();
     plain_str(out, closing.command);
     if let Some(selector) = fix_command(closing.fixes) {
-        out.str(" --fix ");
+        out.write_str(" --fix ").unwrap();
         plain_str(out, selector);
     }
-    out.str("\n");
+    out.write_str("\n").unwrap();
 }
 
 /// The JSON view's end: one object, `{"errors":1,"warnings":0,"fixes":1,"command":"blaze check
 /// --fix e7k2q","not_checked":["types","borrows"]}`.
-pub fn json_closing(out: &mut String, closing: &PlainClosing<'_>, alloc: Alloc<'_>) {
-    json_closing_into(&mut Sink(out, alloc), closing)
+pub fn json_closing(out: &mut String, closing: &PlainClosing<'_>) {
+    json_closing_into(out, closing)
 }
 
 /// [`json_closing`] for a caller-supplied text sink.
-pub(crate) fn json_closing_into(out: &mut impl Put, closing: &PlainClosing<'_>) {
+pub(crate) fn json_closing_into(out: &mut impl Write, closing: &PlainClosing<'_>) {
     let counts = closing.counts;
-    out.str("{");
+    out.write_str("{").unwrap();
     // Only when there are any: a run with none keeps its object as before.
     if counts.failures > 0 {
-        out.str("\"failures\":").int(counts.failures).str(",");
+        out.write_str("\"failures\":").unwrap();  write!(out, "{}", counts.failures).unwrap();  out.write_str(",").unwrap();
     }
-    out.str("\"errors\":").int(counts.errors).str(",\"warnings\":").int(counts.warnings);
-    out.str(",\"fixes\":").int(closing.fixes.len()).str(",\"command\":\"");
-    blaze_text::escape::json(closing.command, out);
+    out.write_str("\"errors\":").unwrap();  write!(out, "{}", counts.errors).unwrap();  out.write_str(",\"warnings\":").unwrap();  write!(out, "{}", counts.warnings).unwrap();
+    out.write_str(",\"fixes\":").unwrap();  write!(out, "{}", closing.fixes.len()).unwrap();  out.write_str(",\"command\":\"").unwrap();
+    { let quoted = serde_json::to_string(closing.command).expect("string serialization"); out.write_str(&quoted[1..quoted.len() - 1]).unwrap(); }
     if let Some(selector) = fix_command(closing.fixes) {
-        out.str(" --fix ");
-        blaze_text::escape::json(selector, out);
+        out.write_str(" --fix ").unwrap();
+        { let quoted = serde_json::to_string(selector).expect("string serialization"); out.write_str(&quoted[1..quoted.len() - 1]).unwrap(); }
     }
-    out.str("\",\"not_checked\":[");
+    out.write_str("\",\"not_checked\":[").unwrap();
     for (i, stage) in closing.coverage.into_iter().flat_map(|coverage| coverage.not).enumerate() {
         if i > 0 {
-            out.str(",");
+            out.write_str(",").unwrap();
         }
-        out.json_str(stage);
+        out.write_str(&serde_json::to_string(stage).expect("string serialization")).unwrap();
     }
-    out.str("]}\n");
+    out.write_str("]}\n").unwrap();
 }

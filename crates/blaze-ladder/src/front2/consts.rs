@@ -541,7 +541,7 @@ fn cycle_of<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, chain: &[ItemKey]) -
         }
     }
     // Carried in the refusal, which crosses tasks (`Send`): see `ConstFail::Cycle`.
-    let mut kept = Vec::with_capacity_in(chain.len(), Global);
+    let mut kept = Vec::with_capacity(chain.len());
     kept.extend_from_slice(chain);
     ConstFail::Cycle { chain: kept, shown: shown.into_boxed_str() }
 }
@@ -682,9 +682,9 @@ fn adt_row<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,item: ItemKey, adt
 struct LitTable<'n> {
     text: Cow<'n, str>,
     // Only copy the checked expression column when consteval needs a direct literal operand.
-    normalized: Option<Vec<tc::Expr, Alloc<'static>>>,
-    exprs: (Vec<ExprId, Alloc<'static>>, Vec<Range, Alloc<'static>>),
-    pats: (Vec<PatId, Alloc<'static>>, Vec<Range, Alloc<'static>>),
+    normalized: Option<Vec<tc::Expr>>,
+    exprs: (Vec<ExprId>, Vec<Range>),
+    pats: (Vec<PatId>, Vec<Range>),
 }
 
 impl<'n> LitTable<'n> {
@@ -697,7 +697,7 @@ impl<'n> LitTable<'n> {
         } else {
             Cow::Owned(String::new())
         };
-        let mut t = LitTable { text, normalized: None, exprs: (Vec::new_in(alloc), Vec::new_in(alloc)), pats: (Vec::new_in(alloc), Vec::new_in(alloc)) };
+        let mut t = LitTable { text, normalized: None, exprs: (Vec::new(), Vec::new()), pats: (Vec::new(), Vec::new()) };
         let index = |value| blaze_own::blaze_int::len32(value).map_err(LiteralError::Overflow);
         let put = |text: &mut Cow<'n, str>, range: blaze_zir::body::BodyRange| -> Result<Range, LiteralError> {
             let s = view.text_at(range).map_err(LiteralError::Source)?;
@@ -786,7 +786,7 @@ impl<'n> LitTable<'n> {
                                 if operand != *original {
                                     // Consteval folds the sign only on a direct literal. Keep
                                     // the literal id so its spelling and checked type still match.
-                                    let rows = self.normalized.get_or_insert_with(|| body.exprs.to_vec_in(retained));
+                                    let rows = self.normalized.get_or_insert_with(|| body.exprs.to_vec());
                                     *rows.get_mut(index).ok_or_else(missing)? = tc::Expr::Unary { op: tc::UnOp::Neg, operand };
                                 }
                                 operands.insert(operand.0);
@@ -1081,7 +1081,7 @@ struct ConstLayouts {
     wide: ArchLayouts,
 }
 
-type LayoutTable = std::boxed::Box<Layouts<Alloc<'static>>, Alloc<'static>>;
+type LayoutTable = std::boxed::Box<Layouts<Alloc<'static>>>;
 
 #[derive(Default)]
 struct ArchLayouts {
@@ -1128,8 +1128,8 @@ fn const_layouts_partition_equal_width_targets_by_architecture() {
 pub struct Consts<'n> {
     /// Each evaluator's instance cache belongs to one interpretation of width-free cfg.
     unspecified_width: blaze_ty::PtrBytes,
-    bodies: Vec<ConstBody<'n>, Alloc<'static>>,
-    records: Vec<Evaluated, Alloc<'static>>,
+    bodies: Vec<ConstBody<'n>>,
+    records: Vec<Evaluated>,
     index: Option<ConstsIndex<'n>>,
     unit: Option<(PortableTys<'static>, ConstLayouts, Codes<Alloc<'static>>)>,
     /// The facts of every closure written in a body checked here ([`Consts::check_one`]: a
@@ -1155,7 +1155,7 @@ impl Consts<'_> {
     /// outlives the evaluator (a store's `tys.alloc()`, or the program's allocator; never a
     /// body's resettable scratch, as an evaluator is kept across bodies).
     pub fn new_in(alloc: Alloc<'static>) -> Self {
-        Consts { unspecified_width: PtrBytes::B8, bodies: Vec::new_in(alloc), records: Vec::new_in(alloc), index: None, unit: None, closures: None, definers: None }
+        Consts { unspecified_width: PtrBytes::B8, bodies: Vec::new(), records: Vec::new(), index: None, unit: None, closures: None, definers: None }
     }
 }
 
@@ -1754,8 +1754,8 @@ impl<'n, S: NamesSource<'n>> ConstsWorld<'_, '_, 'n, S> {
         if let Some(method) = self.keys.filed_member(trait_, super::keys::MemberKind::Fn, name) {
             return Found(method);
         }
-        let mut fills = Vec::new_in(Global);
-        let mut gaps = Vec::new_in(Global);
+        let mut fills = Vec::new();
+        let mut gaps = Vec::new();
         // The trait's head made and still no such member: the trait declares none (`Absent`,
         // which the evaluator refuses by name); not made yet: noted as a fill, and the
         // evaluation is asked again once it is (`Pending`, naming the trait).
@@ -2102,7 +2102,7 @@ impl<'n> Consts<'n> {
         // One already on the list needs itself: the refusal it failed with is returned.
         let active_before = r.store.active_consts_len();
         // Lives across body checks (which reset the per-body scratch): the store's allocator.
-        let mut firsts: Vec<LibKey, Alloc<'static>> = Vec::new_in(r.store.tys.alloc());
+        let mut firsts: Vec<LibKey> = Vec::new();
         let mut rounds = 0u32;
         let result = loop {
             let step = match firsts.last().copied() {
@@ -2161,7 +2161,7 @@ impl<'n> Consts<'n> {
     pub(super) fn eval_const_need<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, c: LibKey) -> Result<(), ConstFail> {
         let active_before = r.store.active_consts_len();
         // Lives across body checks (which reset the per-body scratch): the store's allocator.
-        let mut firsts: Vec<LibKey, Alloc<'static>> = Vec::new_in(r.store.tys.alloc());
+        let mut firsts: Vec<LibKey> = Vec::new();
         firsts.push(c);
         r.store.push_active_const(c);
         let mut rounds = 0u32;
@@ -2321,7 +2321,7 @@ impl<'n> Consts<'n> {
         // The callees whose missing record (an impl's fn's signature) this evaluation made
         // (const_fn_fact.rs `answer`): each at most once. Lives across the bodies the loop
         // checks: the store's allocator, not the per-body scratch.
-        let mut made: Vec<ItemKey, Alloc<'static>> = Vec::new_in(r.store.tys.alloc());
+        let mut made: Vec<ItemKey> = Vec::new();
         while let Some(n) = settle.next() {
             steps += 1;
             if steps > MOST_STEPS {
@@ -2865,15 +2865,15 @@ fn int_of_requires_an_initialized_root() {
     let mut record = ConstRecord {
         key: RecordKey(ContentId([0; 32])),
         data: DataRecord::literal(&value.to_le_bytes(), alloc),
-        init_masks: Vec::new_in(alloc),
-        mut_statics: Vec::new_in(alloc),
-        reads: Vec::new_in(alloc),
-        fns: Vec::new_in(alloc),
-        vtables: Vec::new_in(alloc),
-        type_ids: Vec::new_in(alloc),
+        init_masks: Vec::new(),
+        mut_statics: Vec::new(),
+        reads: Vec::new(),
+        fns: Vec::new(),
+        vtables: Vec::new(),
+        type_ids: Vec::new(),
     };
     assert_eq!(int_of(&record), None);
-    record.init_masks.push(Vec::new_in(alloc));
+    record.init_masks.push(Vec::new());
     assert_eq!(int_of(&record), None);
     record.init_masks[0].push(0xffff);
     assert_eq!(int_of(&record), Some(value));
@@ -2890,6 +2890,6 @@ fn int_of_requires_an_initialized_root() {
     record.data = DataRecord::literal(&[], alloc);
     record.init_masks[0].clear();
     assert_eq!(int_of(&record), Some(0));
-    record.init_masks.push(Vec::new_in(alloc));
+    record.init_masks.push(Vec::new());
     assert_eq!(int_of(&record), None);
 }

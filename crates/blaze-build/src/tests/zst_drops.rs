@@ -91,7 +91,7 @@ fn glue_of(w: &TestWorld, ground: &mut PortableTys<'_>, t: PNode) -> (List, Buil
 const HOST: [(ItemKey, extern "C" fn(*mut u8)); 3] = [(Z1_DROP, host_z1_drop), (Z2_DROP, host_z2_drop), (Z3_DROP, host_z3_drop)];
 
 fn host() -> Vec<(ItemKey, u64), Global> {
-    let mut all = Vec::new_in(Global);
+    let mut all = Vec::new();
     all.extend(HOST.iter().map(|&(k, f)| (k, host_address(f))));
     all.push((TOUCH1, host_address::<extern "C" fn(_) -> _>(host_touch)));
     all.push((TOUCH2, host_address::<extern "C" fn(_) -> _>(host_touch)));

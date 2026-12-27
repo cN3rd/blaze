@@ -1,6 +1,6 @@
 [package]
 name = "blaze-columns"
-description = "Internal columns of rows in memory: one plain buffer per column with typed views and explicit allocation; `no_std`, on blaze-own"
+description = "Internal columns of rows in memory with typed views"
 publish = false
 
 version.workspace = true
@@ -14,8 +14,6 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-# Every buffer, in the allocator the caller names.
-# Integer conversions that say what they do, in place of `as`.
 # `enc::front`: the lengths' LEB128, by its one home.
 leb128.workspace = true
 # `enc`: the dictionary builder (distinct values in first-use order) its dictionaries are made by.
@@ -23,9 +21,6 @@ indexmap.workspace = true
 foldhash.workspace = true
 
 [dev-dependencies]
-# `enc`'s properties and planted-bug controls.
-blaze-sim.workspace = true
-# `testing::heap()` and `TestHeap` for the tests; `Heap::process()` for the cost example.
 # The cost example's token-kind column: the pinned nightly's lexer.
 rustc_lexer.workspace = true
 # The cost example's reference ratio for general compression: blaze's own DEFLATE, in the tree.

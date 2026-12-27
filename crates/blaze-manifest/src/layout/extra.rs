@@ -12,7 +12,6 @@ use core::fmt;
 use blaze_own::cap::BrandedVec;
 use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
-use blaze_own::String;
 use alloc::vec::Vec;
 use edition::PackageEdition;
 
@@ -86,7 +85,7 @@ pub struct ExtraTarget<'a> {
     pub test: bool,
     /// `required-features`, as written: "The `required-features` field specifies which features
     /// the target needs in order to be built." Carried as data, not judged here.
-    pub required_features: Vec<Text<'a>, Alloc<'a>>,
+    pub required_features: Vec<Text<'a>>,
 }
 
 /// A member's integration test, example or bench refused by the rules: a finding on its
@@ -110,11 +109,11 @@ impl<'a> RefusedTarget<'a> {
     /// The same refusal as an error of the package `package`, for a caller that stops on it.
     pub fn error(&self, package: &str, alloc: Alloc<'a>) -> LayoutError<'a> {
         LayoutError::Target {
-            package: String::from_str_in(package, alloc),
+            package: String::from(package),
             kind: self.kind,
-            target: self.target.clone_in(alloc),
+            target: self.target.clone(),
             at: self.at,
-            why: self.why.clone_in(alloc),
+            why: self.why.clone(),
         }
     }
 }
@@ -143,11 +142,11 @@ impl<'a> TargetRefused<'a> {
     fn clone_in(&self, alloc: Alloc<'a>) -> TargetRefused<'a> {
         match self {
             TargetRefused::NoName => TargetRefused::NoName,
-            TargetRefused::OutsidePackage { path } => TargetRefused::OutsidePackage { path: path.clone_in(alloc) },
-            TargetRefused::NoFile { path } => TargetRefused::NoFile { path: path.clone_in(alloc) },
+            TargetRefused::OutsidePackage { path } => TargetRefused::OutsidePackage { path: path.clone() },
+            TargetRefused::NoFile { path } => TargetRefused::NoFile { path: path.clone() },
             TargetRefused::Duplicate { first } => TargetRefused::Duplicate { first: *first },
             TargetRefused::Ambiguous { first, second } => {
-                TargetRefused::Ambiguous { first: first.clone_in(alloc), second: second.clone_in(alloc) }
+                TargetRefused::Ambiguous { first: first.clone(), second: second.clone() }
             }
         }
     }
@@ -214,11 +213,11 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         &mut self,
         found: &Found<'l, 'a>,
         edition: PackageEdition,
-    ) -> Option<(Vec<ExtraTarget<'a>, Alloc<'a>>, Vec<RefusedTarget<'a>, Alloc<'a>>)> {
+    ) -> Option<(Vec<ExtraTarget<'a>>, Vec<RefusedTarget<'a>>)> {
         let alloc = self.alloc();
         let package = found.package;
-        let mut out: Vec<ExtraTarget<'a>, Alloc<'a>> = Vec::new_in(alloc);
-        let mut refused: Vec<RefusedTarget<'a>, Alloc<'a>> = Vec::new_in(alloc);
+        let mut out: Vec<ExtraTarget<'a>> = Vec::new();
+        let mut refused: Vec<RefusedTarget<'a>> = Vec::new();
         let mut pending = false;
         for kind in ExtraKind::ALL {
             let any_written = package.extras.iter().any(|raw| raw.kind == kind);
@@ -232,16 +231,16 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             let paths = package.extras.iter().filter(|raw| raw.kind == kind && raw.name.is_some())
                 .filter_map(|raw| raw.path.as_ref().map(|p| p.as_str()));
             found_extras.exclude_written(&found.dir, paths);
-            let mut names: BTreeMap<Text<'a>, Span, Alloc<'a>> = BTreeMap::new_in(alloc);
-            let mut reported = BTreeMap::new_in(alloc);
-            let mut roots = BTreeMap::new_in(alloc);
+            let mut names: BTreeMap<Text<'a>, Span> = BTreeMap::new();
+            let mut reported = BTreeMap::new();
+            let mut roots = BTreeMap::new();
             let scratch = self.scratch;
             let mut duplicates = BrandedVec::new();
             for raw in package.extras.iter().filter(|raw| raw.kind == kind) {
                 match self.written(found, raw, &found_extras) {
                     Ok(target) => {
                         // Even a later duplicate reserves its root during discovery.
-                        roots.insert(target.root.clone_in(alloc), ());
+                        roots.insert(target.root.clone(), ());
                         if let Some(&first) = names.get(target.name.as_str()) {
                             duplicates.push(&scratch, RefusedTarget {
                                 kind,
@@ -250,13 +249,13 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                                 why: TargetRefused::Duplicate { first },
                             });
                         } else {
-                            names.insert(target.name.clone_in(alloc), target.span);
+                            names.insert(target.name.clone(), target.span);
                             out.push(target);
                         }
                     }
                     Err(refusal) => {
                         if matches!(&refusal.why, TargetRefused::Ambiguous { .. }) {
-                            reported.insert(refusal.target.clone_in(alloc), ());
+                            reported.insert(refusal.target.clone(), ());
                         }
                         refused.push(refusal);
                     }
@@ -267,9 +266,9 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                     if !names.contains_key(name.as_str()) && !reported.contains_key(name.as_str()) {
                         refused.push(RefusedTarget {
                             kind,
-                            target: name.clone_in(alloc),
+                            target: name.clone(),
                             at: package.span,
-                            why: TargetRefused::Ambiguous { first: first.clone_in(alloc), second: second.clone_in(alloc) },
+                            why: TargetRefused::Ambiguous { first: first.clone(), second: second.clone() },
                         });
                     }
                 }
@@ -278,17 +277,17 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                         continue;
                     }
                     if !names.contains_key(name.as_str()) && !roots.contains_key(root.as_str()) {
-                        names.insert(name.clone_in(alloc), package.span);
-                        roots.insert(root.clone_in(alloc), ());
+                        names.insert(name.clone(), package.span);
+                        roots.insert(root.clone(), ());
                         out.push(ExtraTarget {
                             kind,
-                            name: name.clone_in(alloc),
-                            root: root.clone_in(alloc),
+                            name: name.clone(),
+                            root: root.clone(),
                             span: package.span,
                             found: true,
                             harness: true,
                             test: kind.tested_by_default(),
-                            required_features: Vec::new_in(alloc),
+                            required_features: Vec::new(),
                         });
                     }
                 }
@@ -325,7 +324,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             }
             if !*is_dir {
                 if let Some((stem, _)) = edition::strip_source_ext(name) {
-                    index.record(String::from_str_in(stem, alloc), file(&base, name, alloc));
+                    index.record(String::from(stem), file(&base, name, alloc));
                 }
                 continue;
             }
@@ -337,10 +336,10 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                     let has_rs = sub_entries.is_some_and(|e| e.iter().any(|(n, d)| n.as_str() == "main.rs" && !*d));
                     match (has_bl, has_rs) {
                         (true, true) => {
-                            index.collision(name.clone_in(alloc), file(&sub, "main.bl", alloc), file(&sub, "main.rs", alloc));
+                            index.collision(name.clone(), file(&sub, "main.bl", alloc), file(&sub, "main.rs", alloc));
                         }
-                        (true, false) => index.record(name.clone_in(alloc), file(&sub, "main.bl", alloc)),
-                        (false, true) => index.record(name.clone_in(alloc), file(&sub, "main.rs", alloc)),
+                        (true, false) => index.record(name.clone(), file(&sub, "main.bl", alloc)),
+                        (false, true) => index.record(name.clone(), file(&sub, "main.rs", alloc)),
                         (false, false) => {}
                     }
                 }
@@ -366,7 +365,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         let alloc = self.alloc();
         let dir = found.dir.as_str();
         let refuse = |target: &str, why: TargetRefused<'a>| {
-            Err(RefusedTarget { kind: raw.kind, target: String::from_str_in(target, alloc), at: raw.span, why })
+            Err(RefusedTarget { kind: raw.kind, target: String::from(target), at: raw.span, why })
         };
         let Some(name) = &raw.name else { return refuse("", TargetRefused::NoName) };
         // Only a workspace member's targets are read here (`Layout::with_test_targets`): a
@@ -377,11 +376,11 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 if let Some((_, first, second)) = index.conflict(name.as_str()) {
                     return refuse(
                         name,
-                        TargetRefused::Ambiguous { first: first.clone_in(alloc), second: second.clone_in(alloc) },
+                        TargetRefused::Ambiguous { first: first.clone(), second: second.clone() },
                     );
                 }
                 match index.first(name.as_str()) {
-                    Some(root) => root.clone_in(alloc),
+                    Some(root) => root.clone(),
                     None => {
                         let mut path = file(&file(dir, raw.kind.dir(), alloc), name, alloc);
                         path.push_str(".rs");
@@ -400,18 +399,18 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             // `regression_tests.rs` was refused "no file" while there (turso: eight tests).
             Some(path) => match join(dir, path, alloc) {
                 Some(root) if super::raw::file_path(path) && within(&root, dir) && root.as_str() != dir => root,
-                Some(_) | None => return refuse(name, TargetRefused::OutsidePackage { path: path.clone_in(alloc) }),
+                Some(_) | None => return refuse(name, TargetRefused::OutsidePackage { path: path.clone() }),
             },
         };
         Ok(ExtraTarget {
             kind: raw.kind,
-            name: name.clone_in(alloc),
+            name: name.clone(),
             root,
             span: raw.span,
             found: false,
             harness: raw.harness.unwrap_or(true),
             test: raw.test.unwrap_or(raw.kind.tested_by_default()),
-            required_features: raw.required_features.clone_in(alloc),
+            required_features: raw.required_features.clone(),
         })
     }
 }

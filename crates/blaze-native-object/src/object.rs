@@ -13,9 +13,8 @@
 use core::ops::Range;
 use ::object::Object as _;
 
+use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
 
 /// The platform a native object is built for: it fixes the one object format accepted
 /// (Mach-O on macOS, ELF on Linux) and the architecture (arm64 or x86-64).
@@ -198,7 +197,7 @@ pub struct Group<'a> {
 }
 
 /// Why an object was refused.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum ReadError {
     /// The magic is not the platform's object format.
     WrongFormat { want: Platform },
@@ -213,13 +212,13 @@ pub enum ReadError {
     Unsupported { what: &'static str, value: u32, at: u32 },
     /// The bytes break the format's rule named by `what`.
     Malformed { what: &'static str, at: u32 },
-    /// The caller's allocator refused.
-    Alloc(AllocFailure),
+    /// Reserving space for the section headers or sections failed.
+    Alloc(TryReserveError),
 }
 
 /// Reads one relocatable object for `platform`: the magic must be the platform's format
 /// (Mach-O `MH_MAGIC_64` for macOS, `\x7fELF` for Linux), and the format's reader does the rest.
-pub fn read<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadError> {
+pub fn read(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadError> {
     let (format, arch) = match platform {
         Platform::MacosArm64 => {
             if !bytes.starts_with(&crate::macho::MAGIC_BYTES) {
@@ -240,8 +239,8 @@ pub fn read<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Result
     };
     fits(bytes)?;
     let result = match platform {
-        Platform::MacosArm64 => crate::macho::read(bytes, alloc),
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => crate::elf::read_for(platform, bytes, alloc),
+        Platform::MacosArm64 => crate::macho::read(bytes),
+        Platform::LinuxArm64 | Platform::LinuxX86_64 => crate::elf::read_for(platform, bytes),
     }?;
     let upstream = ::object::File::parse(bytes).map_err(ReadError::Upstream)?;
     if upstream.format() != format || upstream.architecture() != arch
@@ -333,10 +332,6 @@ impl<'a> Names<'a> {
     }
 }
 
-pub(crate) fn push<T>(into: &mut Vec<T>, value: T) -> Result<(), ReadError> {
-    Ok(into.push(value))
-}
-
 /// Bytes occupied by the field, or the instruction for a TLS call marker.
 pub fn width(kind: RelocKind, platform: Platform) -> usize {
     match kind {
@@ -411,15 +406,8 @@ pub(crate) mod tests {
 
     /// Allocation failure must never count as successful rejection of a malformed fixture.
     pub(crate) fn accepts(platform: Platform, bytes: &[u8]) -> bool {
-        let storage = blaze_own::Inline::<16384>::new();
-        let arena = blaze_own::Erased::new(&storage);
-        let alloc = arena.bump().alloc();
-        let result = { read(platform, bytes, alloc) };
-        match result {
-            Ok(object) => {
-                drop(object);
-                true
-            }
+        match read(platform, bytes) {
+            Ok(_) => true,
             Err(ReadError::Alloc(why)) => panic!("object fixture allocation failed: {why:?}"),
             Err(ReadError::Upstream(_) | ReadError::WrongFormat { .. } | ReadError::Truncated { .. } | ReadError::Integer { .. }
                 | ReadError::TruncatedPlace { .. } | ReadError::Unsupported { .. } | ReadError::Malformed { .. }) => false,
@@ -441,17 +429,17 @@ pub(crate) mod tests {
 
     #[test]
     fn file_ranges_distinguish_exact_end_from_overflow() {
-        assert_eq!(slice(b"abc", 3, 0), Ok(&b""[..]));
-        assert_eq!(slice(b"abc", 3, 1), Err(ReadError::Truncated { at: 3 }));
-        assert_eq!(slice(b"abc", 1, usize::MAX), Err(ReadError::Truncated { at: 1 }));
-        assert_eq!(offset(0, usize::MAX, 2, 12), Err(ReadError::Truncated { at: 12 }));
-        assert_eq!(offset(1, usize::MAX, 1, 16), Err(ReadError::Truncated { at: 16 }));
+        assert!(matches!(slice(b"abc", 3, 0), Ok(b) if b.is_empty()));
+        assert!(matches!(slice(b"abc", 3, 1), Err(ReadError::Truncated { at: 3 })));
+        assert!(matches!(slice(b"abc", 1, usize::MAX), Err(ReadError::Truncated { at: 1 })));
+        assert!(matches!(offset(0, usize::MAX, 2, 12), Err(ReadError::Truncated { at: 12 })));
+        assert!(matches!(offset(1, usize::MAX, 1, 16), Err(ReadError::Truncated { at: 16 })));
     }
 
     #[test]
     fn relocation_place_must_fit_section_and_model() {
         let platform = Platform::LinuxArm64;
-        assert_eq!(place_fits(8, RelocKind::Abs64, 16, 24, platform), Ok(8));
+        assert!(matches!(place_fits(8, RelocKind::Abs64, 16, 24, platform), Ok(8)));
         for (place, size) in [(9, 16), (u64::MAX, u64::MAX), (u64::from(u32::MAX) + 1, u64::MAX)] {
             assert!(matches!(
                 place_fits(place, RelocKind::Abs64, size, 24, platform),

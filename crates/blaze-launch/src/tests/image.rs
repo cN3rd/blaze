@@ -5,15 +5,15 @@
 use blaze_sim::{Config, Tape};
 
 use crate::image::{
-    Base, Bases, Image, ImageError, ImageLimits, Input, LONGEST, Records, StaticAt, VERSION, Why, lay_in,
+    Base, Bases, Image, ImageError, ImageLimits, Input, LONGEST, Records, StaticAt, VERSION, Why, lay_with_limits,
 };
 use crate::record::{Datum, Fixup, Kind, Place, Record, To, Unwind, What};
 use crate::wire::{Arch, Bind, List, Os, RecordId, StaticDef};
 use crate::{CodeId, Slot, Tier};
 
-/// [`lay_in`] with the tests' root allocator (D170 C1) and the shipped caps.
+/// [`lay_with_limits`] with the shipped caps.
 fn lay<'r>(input: &Input<'_>, records: &Records<'r>, bases: &Bases<'_>) -> Result<Image, ImageError<'r>> {
-    lay_in(input, records, bases, blaze_own::testing::heap().alloc(), ImageLimits::SHIPPED)
+    lay_with_limits(input, records, bases, ImageLimits::SHIPPED)
 }
 
 /// A test's lists live as long as the test's process.
@@ -416,7 +416,7 @@ fn each_case_of_no_image_is_refused_by_its_name() {
 
 #[test]
 fn placement_refuses_impossible_ranges_before_growth() {
-    let area = crate::area::Area::new(8192, 4096, blaze_own::testing::heap().alloc()).unwrap();
+    let area = crate::area::Area::new(8192, 4096).unwrap();
     assert_eq!(area.plan(1, 4096, 4096), Some((4096, 8192)));
     for (len, align) in [(0, 1), (1, 0), (1, 3), (1, 8192), (u64::MAX, 8)] {
         assert_eq!(area.plan(1, len, align), None);

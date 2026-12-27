@@ -27,8 +27,7 @@
 //! self type is the alias itself or a projection whose self chain reaches it; an own
 //! clause's is not ([`is_item_bound`]).
 
-use blaze_own::cap;
-use crate::guarded::guard;
+use alloc::vec as cap;
 
 use crate::assembly::{BuiltinSource, Cand, Cx, Rule as CandRule, Step};
 use crate::builtin::{
@@ -78,7 +77,7 @@ pub(crate) fn pointer_rule(k: TyKind, lang: Option<Lang>) -> Option<PointerRule>
 /// structural impl (`disqualify_auto_trait_candidate_due_to_possible_impl`) or is an opaque
 /// type whose own bounds name the trait (the alias-bound candidate answers it).
 pub fn assemble_auto<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     g: TraitGoal,
     def: TraitDef<'_>,
     out: &mut cap::Vec<Cand>,
@@ -185,7 +184,7 @@ pub fn assemble_auto<T: Tys, F: Facts>(
 /// candidate. `goal_base`: a pattern type's base shape. The one test of it: assembly's, and
 /// the auto-trait summaries' (auto_summary.rs), which take a structural step only where this
 /// says the structural candidate is the type's.
-pub(crate) fn possible_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, trait_: Def, shape: Shape, goal_base: Option<Shape>) -> Result<bool, Stop> {
+pub(crate) fn possible_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, trait_: Def, shape: Shape, goal_base: Option<Shape>) -> Result<bool, Stop> {
     let set = cx.impls(trait_, shape)?;
     for &i in set.impls {
         let h = cx.impl_header(i)?.for_trait(trait_)?;
@@ -232,14 +231,14 @@ pub(crate) fn possible_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, trait_:
 
 /// `compute_well_formed_goal` (eval_ctxt/mod.rs): one candidate whose step adds the term's
 /// well-formedness obligations as `Misc` goals.
-pub fn assemble_wf<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, t: Ty, out: &mut cap::Vec<Cand>) -> Result<(), Stop> {
+pub fn assemble_wf<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, t: Ty, out: &mut cap::Vec<Cand>) -> Result<(), Stop> {
     let c = cand(BuiltinSource::Misc, CandRule::Structural(Rule::WellFormed));
     cx.push_candidate(out, Cand { a: t, ..c })?;
     Ok(())
 }
 
 /// Runs `rule`'s stage `stage` for `cand` in its probe. Every rule here has one stage.
-pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: Rule, stage: u8) -> Result<Step, Stop> {
+pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, rule: Rule, stage: u8) -> Result<Step, Stop> {
     if stage != 0 {
         return Err(malformed());
     }
@@ -275,15 +274,15 @@ impl Buffers {
 /// `probe_and_evaluate_goal_for_constituent_tys`: `ty: Auto` for each constituent, as
 /// `ImplWhereBound` goals. A cycle through them is coinductive (auto traits are), which the
 /// search graph answers.
-fn step_auto<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
-    let mut buffers = core::mem::replace(&mut cx.scratch.structural, guard(Buffers::new(), cx.alloc));
-    let res = {  step_auto_in(cx, cand, &mut buffers.0) };
+fn step_auto<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+    let mut buffers = core::mem::replace(&mut cx.scratch.structural, (Buffers::new()));
+    let res = {  step_auto_in(cx, cand, &mut buffers) };
     cx.scratch.structural = buffers;
     res
 }
 
 fn step_auto_in<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     cand: &Cand,
     buffers: &mut Buffers
 ) -> Result<Step, Stop> {
@@ -410,7 +409,7 @@ fn step_auto_in<T: Tys, F: Facts>(
 /// (coherence adds the unknowable candidate to the goals it skips) and with no where-clause of
 /// the trait in the environment (a param-env candidate would compete there), as the ground
 /// fast path's condition (eval.rs `marker_of`).
-fn adt_summary<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, d: Def, trait_: Def) -> Result<Option<u32>, Stop> {
+fn adt_summary<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, d: Def, trait_: Def) -> Result<Option<u32>, Stop> {
     if cx.mode != TypingMode::Analysis || cx.scratch.off.summaries {
         return Ok(None);
     }
@@ -447,21 +446,21 @@ fn is_wf_leaf(k: TyKind) -> bool {
 /// from memory, see the module doc): ambiguous for an unresolved variable ("we are not able to
 /// make any progress at all"), else the obligations of the term's own level and `WellFormed`
 /// of each non-leaf child, all `Misc`.
-fn step_wf<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+fn step_wf<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let t = cx.resolve(cand.a);
     let k = cx.tys.kind(t);
     // `term.is_non_region_infer()`: no progress.
     if matches!(k, TyKind::Infer(Var { kind: VarKind::Ty | VarKind::Int | VarKind::Float | VarKind::Const, .. })) {
         return Ok(Step::Done(Certainty::Ambiguous));
     }
-    let mut buffers = core::mem::replace(&mut cx.scratch.structural, guard(Buffers::new(), cx.alloc));
-    let res = {  step_wf_in(cx, t, k, &mut buffers.0) };
+    let mut buffers = core::mem::replace(&mut cx.scratch.structural, (Buffers::new()));
+    let res = {  step_wf_in(cx, t, k, &mut buffers) };
     cx.scratch.structural = buffers;
     res
 }
 
 fn step_wf_in<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     t: Ty,
     k: TyKind,
     buffers: &mut Buffers
@@ -638,11 +637,11 @@ fn wf_opens_signature_and_existential_binders() -> Result<(), Stop> {
     use crate::testing::{tys::TestTys, world::World};
     use crate::tys::FnBinder;
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut solver = Solver::new_in(alloc);
+
+    let mut solver = Solver::new();
     let mut tys = TestTys::new();
     let Ok(world) = World::build(&[]) else { panic!("invalid empty world") };
-    let mut reads = alloc::vec::Vec::new_in(alloc);
+    let mut reads = alloc::vec::Vec::new();
     let env = solver.env(&mut tys, &world, &[], &mut reads)?;
     let slot = tys.mk(TyKind::Bound(0, 0))?;
     let io = tys.mk_list(&[slot])?;
@@ -665,7 +664,7 @@ fn wf_opens_signature_and_existential_binders() -> Result<(), Stop> {
 /// chain (each list's first argument, in turn) reaches `alias`. The module doc's rule, the same
 /// one blaze-ladder front2/preds.rs `reaches_alias` applies. A clause with no self type is
 /// taken as an own clause: proving it is never unsound.
-fn is_item_bound<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, p: Pred, alias: Ty) -> Result<bool, Stop> {
+fn is_item_bound<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, p: Pred, alias: Ty) -> Result<bool, Stop> {
     let first = match p {
         Pred::Trait { args, .. } | Pred::HostEffect { args, .. } => {
             if args.len == 0 {
@@ -701,7 +700,7 @@ fn is_item_bound<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, p: Pred, alias: Ty) ->
 
 /// Whether `x` and `y` are the same projection, rigid or not, their arguments compared after
 /// `resolve`.
-fn same_projection<T: Tys, F: Facts>(cx: &Cx<'_, '_, T, F>, x: Ty, y: Ty) -> bool {
+fn same_projection<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, x: Ty, y: Ty) -> bool {
     let (TyKind::Alias(_, AliasKind::Projection, d1, l1), TyKind::Alias(_, AliasKind::Projection, d2, l2)) = (cx.kind(x), cx.kind(y)) else {
         return false;
     };

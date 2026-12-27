@@ -39,7 +39,6 @@ use blaze_own::cap::BrandedVec;
 use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
 use blaze_own::BrandedAlloc;
-use blaze_own::String;
 use alloc::vec::Vec;
 use toml_edit::{Document, Item};
 use serde::Deserialize;
@@ -74,25 +73,25 @@ const RESERVED: &[&str] = &[
 
 /// Every native input the root manifest declares, sorted by name.
 pub struct NativeInputs<'a> {
-    pub inputs: Vec<NativeInput<'a>, Alloc<'a>>,
+    pub inputs: Vec<NativeInput<'a>>,
 }
 
 /// One `[workspace.metadata.blaze.native.<name>]` table.
 pub struct NativeInput<'a> {
     /// Its name: lowercase ASCII letters, digits and `-`; its mount is `/native/<name>`.
-    pub name: String<Alloc<'a>>,
+    pub name: String,
     /// The pin file, workspace-relative, with no `.`, `..` or empty part.
-    pub pin: String<Alloc<'a>>,
+    pub pin: String,
     /// The variable set to the mount's guest path for each granted script.
-    pub env: String<Alloc<'a>>,
+    pub env: String,
     /// Which packages' build scripts are given it.
-    pub grants: Vec<Grant<'a>, Alloc<'a>>,
+    pub grants: Vec<Grant<'a>>,
 }
 
 /// A `packages` entry: a package, and the feature it must have on, if any.
 pub struct Grant<'a> {
-    pub package: String<Alloc<'a>>,
-    pub feature: Option<String<Alloc<'a>>>,
+    pub package: String,
+    pub feature: Option<String>,
 }
 
 impl NativeInput<'_> {
@@ -180,7 +179,7 @@ impl<'a> NativeInputs<'a> {
     /// The native inputs `manifest` (the workspace root's, already read) declares; none when it
     /// has no `[workspace.metadata.blaze.native]`.
     pub fn read(manifest: &Document<&str>, alloc: Alloc<'a>) -> Result<NativeInputs<'a>, NativeRefused> {
-        let mut inputs = Vec::new_in(alloc);
+        let mut inputs = Vec::new();
         let root = manifest.as_item();
         let Some(table) = item(root, "workspace").and_then(|w| item(w, "metadata"))
             .and_then(|m| item(m, "blaze")).and_then(|b| item(b, "native")) else {
@@ -191,13 +190,13 @@ impl<'a> NativeInputs<'a> {
             NativeRefused { line, column, span, error }
         };
         let Some(map) = table.as_table_like() else { return Err(refuse(table, malformed("native", "not a TOML table"))) };
-        let mut variables = BTreeMap::new_in(alloc);
+        let mut variables = BTreeMap::new();
         for (name, _) in map.iter() {
             let at = item(table, name).unwrap_or(table);
             let read = read_input(name, at, alloc).map_err(|error| refuse(at, error))?;
             // One variable is set by one input: two would make the script's view depend on
             // which was laid last.
-            if let Some(first) = variables.insert(read.env.clone_in(alloc), name) {
+            if let Some(first) = variables.insert(read.env.clone(), name) {
                 let why = Twice { var: read.env.as_str(), first };
                 return Err(refuse(at, malformed(&format!("{name}.env"), why)));
             }
@@ -270,7 +269,7 @@ fn read_input<'a>(name: &str, table: &Item, alloc: Alloc<'a>) -> Result<NativeIn
     let Some(packages) = packages.as_array() else {
         return Err(malformed(&format!("{name}.packages"), "not a list of package names"));
     };
-    let mut grants = Vec::new_in(alloc);
+    let mut grants = Vec::new();
     for (index, entry) in packages.iter().enumerate() {
         let path = format!("{name}.packages[{index}]");
         let text = entry.as_str().ok_or_else(|| malformed(&path, if entry.as_datetime().is_some() { "found a datetime" } else { "not a TOML string" }))?;
@@ -288,12 +287,12 @@ fn read_input<'a>(name: &str, table: &Item, alloc: Alloc<'a>) -> Result<NativeIn
         if feature_bad {
             return Err(malformed(&path, "feature name must use letters, digits, `-`, `_`, `+` and `.`"));
         }
-        grants.push(Grant { package: String::from_str_in(package, alloc), feature: feature.map(|f| String::from_str_in(f, alloc)) });
+        grants.push(Grant { package: String::from(package), feature: feature.map(|f| String::from(f)) });
     }
     if grants.is_empty() {
         return Err(malformed(&format!("{name}.packages"), "an input granted to no package is read by nothing"));
     }
-    Ok(NativeInput { name: String::from_str_in(name, alloc), pin: String::from_str_in(pin_text, alloc), env: String::from_str_in(env_text, alloc), grants })
+    Ok(NativeInput { name: String::from(name), pin: String::from(pin_text), env: String::from(env_text), grants })
 }
 
 /// A workspace-relative path without a root, drive prefix, NUL or ambiguous component.
@@ -329,11 +328,11 @@ fn variable(name: &str) -> Result<(), &'static str> {
 
 /// A pin file: the archives of one native input, one per target.
 pub struct NativePin<'a> {
-    pub version: String<Alloc<'a>>,
+    pub version: String,
     /// The URL prefix each archive's `name` is fetched under (percent-encoded by the fetch).
-    pub release: String<Alloc<'a>>,
+    pub release: String,
     /// (target triple, archive), sorted by triple.
-    pub targets: Vec<(String<Alloc<'a>>, Archive<'a>), Alloc<'a>>,
+    pub targets: Vec<(String, Archive<'a>), Alloc<'a>>,
 }
 
 /// A malformed native pin preserves JSON syntax and typed shape refusals separately.
@@ -370,12 +369,12 @@ impl core::error::Error for PinReadError {
 /// One archive of a pin: everything the fetch checks before and after unpacking.
 pub struct Archive<'a> {
     /// The file name under the pin's `release`; its suffix names the format.
-    pub name: String<Alloc<'a>>,
+    pub name: String,
     /// Its exact length, checked before its digest.
     pub size: u64,
     pub sha256: [u8; 32],
     /// The one folder every entry is under, stripped; `None` keeps the entries' own paths.
-    pub top: Option<String<Alloc<'a>>>,
+    pub top: Option<String>,
     /// The BLAKE3 of the unpacked tree's listing (blaze-fetch `tree`), or still to be pinned.
     pub tree: TreePin,
 }
@@ -429,7 +428,7 @@ impl<'a> NativePin<'a> {
         if document.targets.is_empty() {
             return Err(PinReadError::Shape("targets: a pin names at least one target".into()));
         }
-        let mut targets = Vec::new_in(alloc);
+        let mut targets = Vec::new();
         for (triple, archive) in document.targets {
             let at = |field: &str, why: &str| PinReadError::Shape(format!("targets.{triple}.{field}: {why}"));
             if relative_path(&archive.name).is_err() || archive.name.contains('/') || archive.name.starts_with('.') {
@@ -443,7 +442,7 @@ impl<'a> NativePin<'a> {
                 if relative_path(&top).is_err() || top.contains('/') {
                     Err(at("top", "not a top folder (one relative folder name)"))
                 } else {
-                    Ok(String::from_str_in(&top, alloc))
+                    Ok(String::from(&top))
                 }
             }).transpose()?;
             let tree = if archive.tree == PENDING {
@@ -451,8 +450,8 @@ impl<'a> NativePin<'a> {
             } else {
                 TreePin::Blake3(hex32(&archive.tree).ok_or_else(|| at("tree", "not a tree digest"))?)
             };
-            targets.push((String::from_str_in(&triple, alloc), Archive {
-                name: String::from_str_in(&archive.name, alloc),
+            targets.push((String::from(&triple), Archive {
+                name: String::from(&archive.name),
                 size: archive.size,
                 sha256,
                 top,
@@ -460,8 +459,8 @@ impl<'a> NativePin<'a> {
             }));
         }
         Ok(NativePin {
-            version: String::from_str_in(&document.version, alloc),
-            release: String::from_str_in(&document.release, alloc),
+            version: String::from(&document.version),
+            release: String::from(&document.release),
             targets,
         })
     }
@@ -504,17 +503,17 @@ const C_UNIT_FIELDS: &[&str] = &[SOURCES, INCLUDE_DIRS, DEFINES, LINK_LIBS, SAFE
 /// A package's declarative C units, sorted by name.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PackageNativeC<'a> {
-    pub units: Vec<NativeCUnit<'a>, Alloc<'a>>,
+    pub units: Vec<NativeCUnit<'a>>,
 }
 
 /// One native C unit. Source and include paths are relative to the package directory.
 #[derive(Debug, PartialEq, Eq)]
 pub struct NativeCUnit<'a> {
-    pub name: String<Alloc<'a>>,
-    pub sources: Vec<String<Alloc<'a>>, Alloc<'a>>,
-    pub include_dirs: Vec<String<Alloc<'a>>, Alloc<'a>>,
-    pub defines: Vec<NativeCDefine<'a>, Alloc<'a>>,
-    pub link_libs: Vec<String<Alloc<'a>>, Alloc<'a>>,
+    pub name: String,
+    pub sources: Vec<String, Alloc<'a>>,
+    pub include_dirs: Vec<String, Alloc<'a>>,
+    pub defines: Vec<NativeCDefine<'a>>,
+    pub link_libs: Vec<String, Alloc<'a>>,
     pub safety: CSafetyMode,
     pub dialect: Option<CDialect>,
 }
@@ -522,8 +521,8 @@ pub struct NativeCUnit<'a> {
 /// A preprocessor definition spelled `NAME` or `NAME=VALUE` in the manifest.
 #[derive(Debug, PartialEq, Eq)]
 pub struct NativeCDefine<'a> {
-    pub name: String<Alloc<'a>>,
-    pub value: Option<String<Alloc<'a>>>,
+    pub name: String,
+    pub value: Option<String>,
 }
 
 /// Why a package's native table was refused, with its source location.
@@ -554,7 +553,7 @@ impl<'a> PackageNativeC<'a> {
         manifest: &Document<&str>,
         alloc: Alloc<'a>,
     ) -> Result<Self, PackageNativeRefused> {
-        let mut units = Vec::new_in(alloc);
+        let mut units = Vec::new();
         let mut table = manifest.as_item();
         for key in PACKAGE_NATIVE.split('.') {
             let Some(child) = item(table, key) else {
@@ -588,9 +587,9 @@ impl<'a> PackageNativeC<'a> {
     }
 
     /// Render a canonical TOML fragment for these units, with each resolved safety mode explicit.
-    pub fn render_toml<'b>(&self, alloc: Alloc<'b>) -> String<Alloc<'b>> {
-        let mut out = String::new_in(alloc);
-        let mut define_text = String::new_in(alloc);
+    pub fn render_toml<'b>(&self, alloc: Alloc<'b>) -> String {
+        let mut out = String::new();
+        let mut define_text = String::new();
         for unit in self.units.iter() {
             if !out.is_empty() {
                 out.push('\n');
@@ -633,7 +632,7 @@ fn read_c_unit<'a>(
     checked_table(table, name, C_UNIT_FIELDS)?;
     let path = |at: &str, text: &str| {
         relative_path(text).map_err(|why| malformed(at, format!("not a package-relative path: {why}")))?;
-        Ok(String::from_str_in(text, alloc))
+        Ok(String::from(text))
     };
     let sources = read_c_list(table, SOURCES, alloc, path)?;
     if sources.is_empty() {
@@ -655,8 +654,8 @@ fn read_c_unit<'a>(
             return Err(malformed(at, "not a C definition (expected a C identifier as NAME or NAME=VALUE)"));
         }
         Ok(NativeCDefine {
-            name: String::from_str_in(name, alloc),
-            value: value.map(|value| String::from_str_in(value, alloc)),
+            name: String::from(name),
+            value: value.map(|value| String::from(value)),
         })
     })?;
     if defines.len() > 1 {
@@ -679,7 +678,7 @@ fn read_c_unit<'a>(
         if text.is_empty() || !text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-')) {
             return Err(malformed(at, "not a library name (expected ASCII letters, digits, `_`, `+` or `-`)"));
         }
-        Ok(String::from_str_in(text, alloc))
+        Ok(String::from(text))
     })?;
     let safety = match item(table, SAFETY) {
         None => default_safety,
@@ -694,7 +693,7 @@ fn read_c_unit<'a>(
                 .ok_or_else(|| malformed(DIALECT, format!("unknown variant \"{text}\"")))?)
         }
     };
-    Ok(NativeCUnit { name: String::from_str_in(name, alloc), sources, include_dirs, defines, link_libs, safety, dialect })
+    Ok(NativeCUnit { name: String::from(name), sources, include_dirs, defines, link_libs, safety, dialect })
 }
 
 fn read_c_list<'a, T>(
@@ -702,8 +701,8 @@ fn read_c_list<'a, T>(
     key: &str,
     alloc: Alloc<'a>,
     mut read: impl FnMut(&str, &str) -> Result<T, StdString>,
-) -> Result<Vec<T, Alloc<'a>>, StdString> {
-    let mut list = Vec::new_in(alloc);
+) -> Result<Vec<T>, StdString> {
+    let mut list = Vec::new();
     if let Some(field) = item(table, key) {
         let array = field.as_array().ok_or_else(|| malformed(key, "not a TOML list"))?;
         for (index, entry) in array.iter().enumerate() {
@@ -716,10 +715,10 @@ fn read_c_list<'a, T>(
 }
 
 fn write_c_list<'a, T>(
-    out: &mut String<Alloc<'a>>,
+    out: &mut String,
     key: &str,
     values: &[T],
-    mut write: impl FnMut(&T, &mut String<Alloc<'a>>),
+    mut write: impl FnMut(&T, &mut String),
 ) {
     if values.is_empty() {
         return;
@@ -735,14 +734,14 @@ fn write_c_list<'a, T>(
     out.push_str("]\n");
 }
 
-fn write_c_text(out: &mut String<Alloc<'_>>, key: &str, value: &str) {
+fn write_c_text(out: &mut String, key: &str, value: &str) {
     out.push_str(key);
     out.push_str(" = ");
     write_toml_string(value, out);
     out.push('\n');
 }
 
-fn write_toml_string(value: &str, out: &mut String<Alloc<'_>>) {
+fn write_toml_string(value: &str, out: &mut String) {
     out.push_str(&toml_edit::Value::from(value).to_string());
 }
 

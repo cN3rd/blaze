@@ -24,7 +24,7 @@ fn class(w: &World, g: &mut G, ty: PTy) -> Result<Class, CAbiError> {
 }
 
 fn locs(args: &[Class], variadic_from: Option<usize>, platform: Platform) -> Vec<ArgLoc> {
-    let mut out = Vec::new_in(Global);
+    let mut out = Vec::new();
     if let Err(err) = assign(args, variadic_from, platform, &mut out) {
         panic!("assigns: {err:?}");
     }
@@ -107,7 +107,7 @@ fn all_hfa_widths_reach_the_lir_signature() -> Result<(), crate::BuildError> {
 fn assign_validates_hfas_before_register_or_stack_placement() {
     for (platform, variadic) in [(Platform::Aapcs, None), (Platform::Apple, Some(0))] {
         for (count, size) in [(0, 8), (5, 8), (255, 8), (1, 0), (2, 1), (3, 3), (4, 32)] {
-            let mut out = Vec::new_in(Global);
+            let mut out = Vec::new();
             let args = [Class::Hfa { count, size }];
             assert!(matches!(
                 assign(&args, variadic, platform, &mut out),
@@ -126,7 +126,7 @@ fn assign_validates_hfas_before_register_or_stack_placement() {
 fn stack_alignment_must_fit_the_address_width() {
     let mut args = vec![I64; 8];
     args.push(Class::Composite { size: 8, align: 64 });
-    let mut out = Vec::new_in(Global);
+    let mut out = Vec::new();
     assert!(matches!(assign(&args, None, Platform::Aapcs, &mut out), Err(CAbiError::TooLarge)));
 }
 

@@ -123,7 +123,7 @@ impl LirScratch for L1TileArena {
 pub(crate) struct DepBodyIrRecord {
     pub(crate) key: blaze_cas::Key,
     pub(crate) class: CodeClass,
-    pub(crate) bytes: Vec<u8, SharedAlloc<'static>>,
+    pub(crate) bytes: Vec<u8>,
 }
 
 /// Atomically reserves `delta` units from `counter` without exceeding `limit` (Rule 18).
@@ -173,7 +173,7 @@ impl DepBodyIrPool {
         ids: crate::run_ids::IdsLookup<'_>,
         snapshot: &StoreSnapshot,
         tabled: ItemKey,
-        encode: impl FnOnce() -> Option<Vec<u8, SharedAlloc<'static>>>,
+        encode: impl FnOnce() -> Option<Vec<u8>>,
     ) -> Option<DepBodyIrWriteback> {
         let (key, class) = ids.dep_body_ir_key(tabled)?;
         if !self.try_claim(tabled) {
@@ -308,7 +308,7 @@ pub(crate) struct CachedBlzlirEntry {
     /// BLAKE3 digest of `bytes` (contributes to Rule 21 opt cache keys when spliced).
     pub(crate) digest: [u8; 32],
     /// Immutable shared `BLZLIR03` wire bytes (`Arc::clone` only; zero duplicate deep-clones).
-    pub(crate) bytes: Arc<Vec<u8, SharedAlloc<'static>>, SharedAlloc<'static>>,
+    pub(crate) bytes: Arc<Vec<u8>, SharedAlloc<'static>>,
 }
 
 /// Thread-safe, bounded, lock-free-read `BLZLIR03` body cache backed by [`SharedMap`]
@@ -316,7 +316,7 @@ pub(crate) struct CachedBlzlirEntry {
 /// cross-function `inline_guided_with_cache` (Rules 11, 12, 18, 21, 25, 86).
 pub(crate) struct BlzlirBodyCache {
     /// One cache per live run, shared by the cached-only and full JIT pools.
-    pub(super) admission: Arc<super::sched::TierBudget, SharedAlloc<'static>>,
+    pub(super) admission: Arc<super::sched::TierBudget>,
     entries: SharedMap<[u8; 32], CachedBlzlirEntry, foldhash::fast::FixedState>,
     /// Serialize each symbol's budget check and publication without locking readers.
     writers: [CachePadded<Mutex<()>>; 64],
@@ -370,7 +370,7 @@ impl BlzlirBodyCache {
             return false;
         }
         // Allocate payload outside the shard writer lock (Rule 12).
-        let mut copy = Vec::with_capacity_in(new_len, self.shared);
+        let mut copy = Vec::with_capacity(new_len);
         copy.extend_from_slice(blzlir_bytes);
         let entry = CachedBlzlirEntry { digest, bytes: Arc::new_in(copy, self.shared) };
 
@@ -1039,21 +1039,21 @@ mod tests {
         let sym_helper = CodeSymbol(*blake3::hash(b"tier1_opt_test::helper").as_bytes());
 
         let encode_one = |func: blaze_lir::Func<Alloc<'static>>, funcs: &[BuiltCallee]| {
-            let mut funcs_v = Vec::with_capacity_in(funcs.len(), alloc);
+            let mut funcs_v = Vec::with_capacity(funcs.len());
             funcs_v.extend_from_slice(funcs);
             let built = BuiltLir {
                 func,
                 funcs: funcs_v,
-                statics: Vec::new_in(alloc),
-                c_statics: Vec::new_in(alloc),
-                vtables: Vec::new_in(alloc),
-                vtable_data: Vec::new_in(alloc),
-                tls: Vec::new_in(alloc),
-                traps: Vec::new_in(alloc),
-                c_text: Vec::new_in(alloc),
+                statics: Vec::new(),
+                c_statics: Vec::new(),
+                vtables: Vec::new(),
+                vtable_data: Vec::new(),
+                tls: Vec::new(),
+                traps: Vec::new(),
+                c_text: Vec::new(),
             };
             let declared = DeclaredList::new_in(alloc);
-            let mut out = Vec::new_in(alloc);
+            let mut out = Vec::new();
             encode_built_lir_in(&built, &declared, alloc, &mut out).expect("encode BLZLIR03");
             out
         };

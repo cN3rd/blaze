@@ -691,7 +691,7 @@ mod tests {
         let soon = || Deadline::after(clock.now(), Duration::from_millis(50));
         let (mut parent, child) = crate::ok(pair());
         let alloc = blaze_own::testing::heap().alloc();
-        let mut inbox = std::vec::Vec::new_in(alloc);
+        let mut inbox = std::vec::Vec::new();
         raw_write(&child, b"\0\0\0\x03a");
         assert_eq!(crate::ok(parent.recv_message(&mut inbox, 16, soon(), &clock)), Message::Deadline);
         assert_eq!(&inbox[..], b"\0\0\0\x03a", "the half stays for the next call");
@@ -768,8 +768,8 @@ mod tests {
         let mut child_sent = 0usize;
         // recv_message can reserve a full read while one message lacks just its last byte.
         // Size both inboxes once so interleaved growth cannot exhaust the 2 MiB frame.
-        let mut parent_inbox = std::vec::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
-        let mut child_inbox = std::vec::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
+        let mut parent_inbox = std::vec::Vec::with_capacity(BATCH_MESSAGE + READ_MOST);
+        let mut child_inbox = std::vec::Vec::with_capacity(BATCH_MESSAGE + READ_MOST);
         let received = |len| {
             cap::Vec::<u8>::with_capacity(len)
         };

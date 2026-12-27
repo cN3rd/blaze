@@ -45,7 +45,7 @@ use hashbrown::HashMap as Map;
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::ContentId;
 use blaze_own::SharedAlloc;
-use blaze_own::String as OwnString;
+use String as OwnString;
 use crate::guarded::SharedVec;
 use blaze_typeck::ItemKey;
 
@@ -101,7 +101,7 @@ pub(crate) const SINGLEFLIGHT_LEASE: Duration = Duration::from_millis(250);
 
 /// Immutable shared byte buffer allocated in [`SharedAlloc`], returned from shard lookups with an
 /// O(1) atomic refcount increment so shard locks are dropped immediately.
-pub type SharedBytes = Arc<std::vec::Vec<u8, SharedAlloc<'static>>, SharedAlloc<'static>>;
+pub type SharedBytes = Arc<std::vec::Vec<u8>, SharedAlloc<'static>>;
 
 /// Keep the CLI's backing-store representation at this boundary.
 pub(crate) fn shared_bytes(bytes: &[u8], alloc: SharedAlloc<'static>) -> SharedBytes {
@@ -120,7 +120,7 @@ pub trait FrozenHeadSource: Send + Sync {
 }
 
 /// Shared handle to a command-scoped [`FrozenHeadSource`].
-pub type BackingHeadsHandle = Arc<dyn FrozenHeadSource, SharedAlloc<'static>>;
+pub type BackingHeadsHandle = Arc<dyn FrozenHeadSource>;
 
 /// Verified canonical bytes together with their content key for retention.
 pub struct LoadedPolyCode {
@@ -137,7 +137,7 @@ pub trait PolyCodeBacking: Send + Sync {
 }
 
 /// Shared handle to a command-scoped canonical poly code source.
-pub type BackingPolyCodeHandle = Arc<dyn PolyCodeBacking, SharedAlloc<'static>>;
+pub type BackingPolyCodeHandle = Arc<dyn PolyCodeBacking>;
 
 /// Every input needed to share canonical code between workers before binding its symbol.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -1077,21 +1077,21 @@ pub struct SharedLazyFront {
     imports: FrozenImportPlans,
     heads_flight: ShardedSingleflight<[u8; WANT_BYTES]>,
     const_bits: ShardedMap<LibKey, (u128, Option<blaze_typeck::PNode>)>,
-    pure_consts: ShardedMap<ItemKey, Arc<SharedDataRecord, SharedAlloc<'static>>>,
-    pure_statics: ShardedMap<ItemKey, (Arc<SharedDataRecord, SharedAlloc<'static>>, StaticItem)>,
-    typed: ShardedMap<ItemKey, Arc<super::typed::Slot, SharedAlloc<'static>>>,
+    pure_consts: ShardedMap<ItemKey, Arc<SharedDataRecord>>,
+    pure_statics: ShardedMap<ItemKey, (Arc<SharedDataRecord>, StaticItem)>,
+    typed: ShardedMap<ItemKey, Arc<super::typed::Slot>>,
     typed_flight: ShardedSingleflight<ItemKey>,
-    poly_usage: ShardedMap<ItemKey, Arc<SharedPolyUsage, SharedAlloc<'static>>>,
-    poly_witness_free: ShardedMap<ItemKey, Arc<SharedWitnessFreeUsage, SharedAlloc<'static>>>,
-    poly_code_entries: ShardedMap<SharedPolyCodeKey, Arc<SharedPolyCodeEntry, SharedAlloc<'static>>>,
-    adt_param_use: ShardedMap<ItemKey, Arc<SharedAdtParamUse, SharedAlloc<'static>>>,
-    crate_members: ShardedMap<CrateItemKey, Arc<SharedMemberIndex, SharedAlloc<'static>>>,
+    poly_usage: ShardedMap<ItemKey, Arc<SharedPolyUsage>>,
+    poly_witness_free: ShardedMap<ItemKey, Arc<SharedWitnessFreeUsage>>,
+    poly_code_entries: ShardedMap<SharedPolyCodeKey, Arc<SharedPolyCodeEntry>>,
+    adt_param_use: ShardedMap<ItemKey, Arc<SharedAdtParamUse>>,
+    crate_members: ShardedMap<CrateItemKey, Arc<SharedMemberIndex>>,
     opaque_catalogs: ShardedMap<CrateItemKey, super::opaque::SharedCatalog>,
     crate_members_flight: ShardedSingleflight<CrateItemKey>,
-    lang_members: ShardedMap<CrateItemKey, Arc<SharedMemberIndex, SharedAlloc<'static>>>,
+    lang_members: ShardedMap<CrateItemKey, Arc<SharedMemberIndex>>,
     verify_answers: ShardedMap<SharedVec<u8>, ContentId>,
     verified_texts: SharedVerifiedTexts,
-    fn_row_facts: ShardedMap<(ItemKey, bool), Arc<SharedFnRowFacts, SharedAlloc<'static>>>,
+    fn_row_facts: ShardedMap<(ItemKey, bool), Arc<SharedFnRowFacts>>,
     resolve_cache: ShardedMap<SharedVec<u8>, SharedBytes>,
     drop_impl_cache: ShardedMap<ItemKey, Option<ItemKey>>,
     track_caller_cache: ShardedMap<ItemKey, bool>,
@@ -1192,7 +1192,7 @@ impl SharedLazyFront {
     }
 
     /// Returns an immutable shared entry, releasing the shard lock before verification.
-    pub(crate) fn get_poly_code_entry(&self, key: &SharedPolyCodeKey) -> Option<Arc<SharedPolyCodeEntry, SharedAlloc<'static>>> {
+    pub(crate) fn get_poly_code_entry(&self, key: &SharedPolyCodeKey) -> Option<Arc<SharedPolyCodeEntry>> {
         self.poly_code_entries.get_cloned(shard_of_poly_code(key), key)
     }
 
@@ -1204,7 +1204,7 @@ impl SharedLazyFront {
     pub(crate) fn put_poly_code_handle(
         &self,
         key: SharedPolyCodeKey,
-        entry: Arc<SharedPolyCodeEntry, SharedAlloc<'static>>,
+        entry: Arc<SharedPolyCodeEntry>,
     ) -> bool {
         self.poly_code_entries.insert_if_absent(shard_of_poly_code(&key), key, || entry)
     }
@@ -1479,7 +1479,7 @@ impl SharedLazyFront {
         )
     }
 
-    pub(super) fn get_crate_members(&self, krate: CrateItemKey) -> Option<Arc<SharedMemberIndex, SharedAlloc<'static>>> {
+    pub(super) fn get_crate_members(&self, krate: CrateItemKey) -> Option<Arc<SharedMemberIndex>> {
         let shard = shard_of_crate_key(krate);
         let found = self.crate_members.get_cloned(shard, &krate);
         let row = self.counters.row(shard);
@@ -1490,7 +1490,7 @@ impl SharedLazyFront {
         &self,
         krate: CrateItemKey,
         ix: SharedMemberIndex,
-    ) -> Arc<SharedMemberIndex, SharedAlloc<'static>> {
+    ) -> Arc<SharedMemberIndex> {
         let shard = shard_of_crate_key(krate);
         let alloc = self.alloc;
         let out = self.crate_members.get_or_insert(shard, krate, || Arc::new_in(ix, alloc), Arc::clone);
@@ -1504,7 +1504,7 @@ impl SharedLazyFront {
         &self,
         krate: CrateItemKey,
         build: impl FnOnce() -> Result<SharedMemberIndex, E>,
-    ) -> Result<Arc<SharedMemberIndex, SharedAlloc<'static>>, E> {
+    ) -> Result<Arc<SharedMemberIndex>, E> {
         struct CrateMembersClaimGuard<'a> {
             shared: &'a SharedLazyFront,
             shard: usize,
@@ -1542,7 +1542,7 @@ impl SharedLazyFront {
         }
     }
 
-    pub(super) fn get_lang_members(&self, krate: CrateItemKey) -> Option<Arc<SharedMemberIndex, SharedAlloc<'static>>> {
+    pub(super) fn get_lang_members(&self, krate: CrateItemKey) -> Option<Arc<SharedMemberIndex>> {
         let shard = shard_of_crate_key(krate);
         let found = self.lang_members.get_cloned(shard, &krate);
         let row = self.counters.row(shard);
@@ -1553,7 +1553,7 @@ impl SharedLazyFront {
         &self,
         krate: CrateItemKey,
         ix: SharedMemberIndex,
-    ) -> Arc<SharedMemberIndex, SharedAlloc<'static>> {
+    ) -> Arc<SharedMemberIndex> {
         let shard = shard_of_crate_key(krate);
         let alloc = self.alloc;
         self.lang_members.get_or_insert(shard, krate, || Arc::new_in(ix, alloc), Arc::clone)
@@ -1625,7 +1625,7 @@ impl SharedLazyFront {
         self.put_slot(key, || super::typed::Slot::staged(shared_bytes(bytes, alloc)))
     }
 
-    pub(super) fn claim_slot(&self, key: ItemKey) -> (Option<Arc<super::typed::Slot, SharedAlloc<'static>>>, bool) {
+    pub(super) fn claim_slot(&self, key: ItemKey) -> (Option<Arc<super::typed::Slot>>, bool) {
         let shard = shard_of_item_key(key);
         let row = self.counters.row(shard);
         let result = self.typed_flight.claim_or_wait_val(shard, key, TYPED_SINGLEFLIGHT_WAIT, || {
@@ -1662,7 +1662,7 @@ impl SharedLazyFront {
     /// `Origin::Member` keys (trait/impl methods) have a BLAKE3 hash in byte 8 whose high bit is
     /// set ~50% of the time; body-local entries are strictly rejected on insert in
     /// [`Self::put_poly_usage`] via `root_origin.is_body_local()`.
-    pub(crate) fn get_poly_usage(&self, key: ItemKey) -> Option<Arc<SharedPolyUsage, SharedAlloc<'static>>> {
+    pub(crate) fn get_poly_usage(&self, key: ItemKey) -> Option<Arc<SharedPolyUsage>> {
         let shard = shard_of_item_key(key);
         let found = self.poly_usage.get_cloned(shard, &key);
         let row = self.counters.row(shard);
@@ -1718,7 +1718,7 @@ impl SharedLazyFront {
     pub(crate) fn get_poly_witness_free(
         &self,
         key: ItemKey,
-    ) -> Option<Arc<SharedWitnessFreeUsage, SharedAlloc<'static>>> {
+    ) -> Option<Arc<SharedWitnessFreeUsage>> {
         let shard = shard_of_item_key(key);
         let found = self.poly_witness_free.get_cloned(shard, &key);
         let row = self.counters.row(shard);
@@ -1755,7 +1755,7 @@ impl SharedLazyFront {
     pub(crate) fn get_adt_param_use(
         &self,
         key: ItemKey,
-    ) -> Option<Arc<SharedAdtParamUse, SharedAlloc<'static>>> {
+    ) -> Option<Arc<SharedAdtParamUse>> {
         let shard = shard_of_item_key(key);
         let found = self.adt_param_use.get_cloned(shard, &key);
         let row = self.counters.row(shard);
@@ -1845,7 +1845,7 @@ impl SharedLazyFront {
         &self,
         key: ItemKey,
         of_trait: bool,
-    ) -> Option<Arc<SharedFnRowFacts, SharedAlloc<'static>>> {
+    ) -> Option<Arc<SharedFnRowFacts>> {
         let shard = shard_of_item_key(key);
         let found = self.fn_row_facts.get_cloned(shard, &(key, of_trait));
         let row = self.counters.row(shard);
@@ -2017,22 +2017,22 @@ mod tests {
     use blaze_build::InstanceKey;
 
     fn make_pure_record(val: u8) -> DataRecord<Global> {
-        let mut bytes = std::vec::Vec::new_in(Global);
+        let mut bytes = std::vec::Vec::new();
         bytes.extend_from_slice(&[val; 16]);
-        let mut relocs = std::vec::Vec::new_in(Global);
+        let mut relocs = std::vec::Vec::new();
         relocs.push(DataReloc { offset: 0, target: DataTarget::Local(0) });
         relocs.push(DataReloc { offset: 8, target: DataTarget::Static(ItemKey(0x1111)) });
-        let mut allocs = std::vec::Vec::new_in(Global);
+        let mut allocs = std::vec::Vec::new();
         allocs.push(DataAlloc { bytes, align: 3, mutable: false, relocs });
         DataRecord { allocs }
     }
 
     fn make_fn_reloc_record() -> DataRecord<Global> {
-        let mut bytes = std::vec::Vec::new_in(Global);
+        let mut bytes = std::vec::Vec::new();
         bytes.extend_from_slice(&[0u8; 8]);
-        let mut relocs = std::vec::Vec::new_in(Global);
+        let mut relocs = std::vec::Vec::new();
         relocs.push(DataReloc { offset: 0, target: DataTarget::Fn(InstanceKey(ContentId([7; 32]))) });
-        let mut allocs = std::vec::Vec::new_in(Global);
+        let mut allocs = std::vec::Vec::new();
         allocs.push(DataAlloc { bytes, align: 3, mutable: false, relocs });
         DataRecord { allocs }
     }
@@ -2242,11 +2242,11 @@ mod tests {
         );
 
         // Body-local DataTarget::Static relocation must be rejected by is_self_contained_data_record.
-        let mut bytes = std::vec::Vec::new_in(alloc);
+        let mut bytes = std::vec::Vec::new();
         bytes.extend_from_slice(&[0u8; 8]);
-        let mut relocs = std::vec::Vec::new_in(alloc);
+        let mut relocs = std::vec::Vec::new();
         relocs.push(DataReloc { offset: 0, target: DataTarget::Static(local_adt_ck) });
-        let mut allocs = std::vec::Vec::new_in(alloc);
+        let mut allocs = std::vec::Vec::new();
         allocs.push(DataAlloc { bytes, align: 3, mutable: false, relocs });
         let local_static_rec = DataRecord { allocs };
         assert!(

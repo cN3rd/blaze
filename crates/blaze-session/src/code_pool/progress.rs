@@ -37,13 +37,13 @@ impl WorkerSlotAtomics {
 /// single predictable branch with zero atomic writes, zero locks, and zero allocations.
 pub(crate) struct ActiveWorkerSlots {
     enabled: bool,
-    slots: Vec<CachePadded<WorkerSlotAtomics>, SharedAlloc<'static>>,
+    slots: Vec<CachePadded<WorkerSlotAtomics>>,
 }
 
 impl ActiveWorkerSlots {
     pub(crate) fn new_in(workers: usize, enabled: bool, alloc: SharedAlloc<'static>) -> Self {
         let cap = if enabled { workers.min(MAX_WORKERS) } else { 0 };
-        let mut slots = Vec::with_capacity_in(cap, alloc);
+        let mut slots = Vec::with_capacity(cap);
         for _ in 0..cap {
             slots.push(CachePadded::new(WorkerSlotAtomics::idle()));
         }

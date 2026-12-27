@@ -2088,7 +2088,7 @@ struct InFlight {
 pub(crate) struct PooledJob {
     pub(crate) symbol: [u8; 32],
     pub order: body_ids::Order,
-    pub(crate) name: Vec<u8, blaze_own::SharedAlloc<'static>>,
+    pub(crate) name: Vec<u8>,
     pub(crate) proof: Runnable,
     pub(crate) enclosers: crate::test_drive::suite_cache::LocalEnclosers,
     pub(crate) verify: crate::code_pool::WorkerVerify,
@@ -2107,7 +2107,7 @@ pub(crate) struct BlzlirJob {
     pub(crate) symbol: [u8; 32],
     pub(crate) base_key: [u8; 32],
     pub(crate) tabled: ItemKey,
-    pub(crate) name: Vec<u8, blaze_own::SharedAlloc<'static>>,
+    pub(crate) name: Vec<u8>,
     pub(crate) proof: Runnable,
     pub(crate) enclosers: crate::test_drive::suite_cache::LocalEnclosers,
     pub(crate) lir_cas_key: Option<[u8; 32]>,
@@ -2202,7 +2202,7 @@ fn make_pooled_job(
     let tabled = walk.tabled(row);
     let enclosers = crate::test_drive::suite_cache::local_enclosers_of(walk, row, tabled);
     let raw_name = walk.name(row);
-    let mut name = Vec::with_capacity_in(raw_name.len(), shared);
+    let mut name = Vec::with_capacity(raw_name.len());
     name.extend_from_slice(raw_name);
     PooledJob { symbol, order: pending.order(), name, proof, enclosers, verify }
 }
@@ -4194,7 +4194,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             })
         });
         let raw_name = started.walk.name(row);
-        let mut name = Vec::with_capacity_in(raw_name.len(), shared);
+        let mut name = Vec::with_capacity(raw_name.len());
         name.extend_from_slice(raw_name);
         Ok(TierUpPlan::Ready(BlzlirJob { symbol: sym, base_key, tabled, name, proof, enclosers, lir_cas_key }))
     }

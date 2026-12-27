@@ -64,13 +64,13 @@ pub(crate) fn of_alias(index: u32) -> bool {
 /// alias's own generic parameters (`generics` of them, the const ones `consts` by index, as
 /// heads.rs `own_generics` lists them). Empty for an alias that writes no `impl`. The list is
 /// the `Env::anon` the alias's type is built with, so each `impl` is its opaque.
-pub(super) fn alias_opaques<'a>(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, t: lf::TypeId, alias: ItemKey, generics: u32, consts: &[(u32, PTy)], alloc: Alloc<'a>) -> Result<Vec<(lf::TypeId, PTy), Alloc<'a>>, Why> {
-    let mut written: Vec<lf::TypeId, Alloc<'a>> = Vec::new_in(alloc);
+pub(super) fn alias_opaques<'a>(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, t: lf::TypeId, alias: ItemKey, generics: u32, consts: &[(u32, PTy)], alloc: Alloc<'a>) -> Result<Vec<(lf::TypeId, PTy)>, Why> {
+    let mut written: Vec<lf::TypeId> = Vec::new();
     // A type macro in the alias's type is expanded by its own reader (pattern_ty.rs
     // `macro_ty`), which refuses an `impl` its expansion writes by name: only the `impl`s
     // written in the alias's own text are its opaques here.
     return_impls(v, t, &mut written)?;
-    let mut out: Vec<(lf::TypeId, PTy), Alloc<'a>> = Vec::with_capacity_in(written.len(), alloc);
+    let mut out: Vec<(lf::TypeId, PTy)> = Vec::with_capacity(written.len());
     if written.is_empty() {
         return Ok(out);
     }
@@ -86,7 +86,7 @@ pub(super) fn alias_opaques<'a>(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, 
 /// as its opaques' identity (every parameter in scope is captured, as a fn's return opaque
 /// captures its fn's: heads.rs `fn_head`'s `ident`).
 fn identity(tys: &mut PortableTys<'_>, generics: u32, consts: &[(u32, PTy)], alloc: Alloc<'_>) -> Result<List, Why> {
-    let mut l: Vec<PTy, Alloc<'_>> = Vec::with_capacity_in((generics as usize).min(1024), alloc);
+    let mut l: Vec<PTy> = Vec::with_capacity((generics as usize).min(1024));
     for i in 0..generics {
         let node = if consts.iter().any(|&(c, _)| c == i) { PNode::ConstParam(i) } else { PNode::Param(i) };
         l.push(intern(tys, node)?);
@@ -118,12 +118,12 @@ pub(super) fn alias_opaque_preds<'n, 'a, H: Heads, S: NamesSource<'n>>(
     sized: Option<LibKey>,
     scope: &Scope,
     alloc: Alloc<'a>,
-) -> Result<Vec<AliasOpaque, Alloc<'a>>, Why> {
-    let mut out: Vec<AliasOpaque, Alloc<'a>> = Vec::with_capacity_in(opaques.len(), alloc);
+) -> Result<Vec<AliasOpaque>, Why> {
+    let mut out: Vec<AliasOpaque> = Vec::with_capacity(opaques.len());
     for (j, &entry) in opaques.iter().enumerate() {
         // `alias_opaques` numbered them below `ALIAS_OPAQUE`.
         let j = u32::try_from(j).ok().filter(|&j| j < ALIAS_OPAQUE).ok_or(Why::Unsupported(TOO_MANY, Range::new(0, 0)))?;
-        let mut preds = Preds::new_in(scope.clone_in(scope.alloc()));
+        let mut preds = Preds::new_in(scope.clone());
         b.impl_bounds(tys, env, v, &[entry], sized, &mut preds)?;
         out.push(AliasOpaque { key: opaque_key(alias, j), index: ALIAS_OPAQUE | j, preds });
     }
@@ -199,14 +199,14 @@ pub(crate) fn defining_fn<'n, S: NamesSource<'n>>(definers: &Definers<'_>, names
 /// [`defining_fn`] asks about one of the crate's aliases (or why the crate could not be read).
 /// One per command, held by the program (program.rs `Front2Program`, lazy `LazyProgram`).
 pub(crate) struct Definers<'a> {
-    crates: core::cell::RefCell<Vec<(usize, Result<Vec<(LibKey, LibKey), Alloc<'a>>, DefinerMiss>), Alloc<'a>>>,
+    crates: core::cell::RefCell<Vec<(usize, Result<Vec<(LibKey, LibKey)>, DefinerMiss>), Alloc<'a>>>,
     alloc: Alloc<'a>,
 }
 
 impl<'a> Definers<'a> {
     /// No crate read yet.
     pub(crate) fn new_in(alloc: Alloc<'a>) -> Definers<'a> {
-        Definers { crates: core::cell::RefCell::new(Vec::new_in(alloc)), alloc }
+        Definers { crates: core::cell::RefCell::new(Vec::new()), alloc }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -216,8 +216,8 @@ impl<'a> Definers<'a> {
 
 /// Every fn of crate `krate` (in key order, `each_item`) with each type its `#[define_opaque]`
 /// paths name; a type named by two fns keeps the first.
-fn crate_definers<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize, alloc: Alloc<'a>) -> Result<Vec<(LibKey, LibKey), Alloc<'a>>, DefinerMiss> {
-    let mut rows: Vec<(LibKey, LibKey), Alloc<'a>> = Vec::new_in(alloc);
+fn crate_definers<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize, alloc: Alloc<'a>) -> Result<Vec<(LibKey, LibKey)>, DefinerMiss> {
+    let mut rows: Vec<(LibKey, LibKey)> = Vec::new();
     let read = names.each_item(krate, &mut |key, module| {
         if names.kind_of_item(key) != Some(blaze_surface::ItemKind::Function) {
             return;

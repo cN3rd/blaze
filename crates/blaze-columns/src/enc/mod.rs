@@ -24,7 +24,6 @@
 //! index something (an offset, a dictionary code) are clamped where they index; their meaning
 //! is held by the record's digest, checked once at fetch, not by `open`.
 
-use blaze_own::cap::VecCompat;
 pub mod bits;
 pub mod block;
 pub mod ef;
@@ -32,16 +31,11 @@ pub mod front;
 pub mod fsst;
 pub mod ids;
 pub mod ints;
-mod plant;
 pub mod strs;
-#[cfg(test)]
-mod tests;
 
 use core::fmt;
 use core::hash::Hash;
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
 use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use indexmap::IndexMap;
@@ -53,12 +47,12 @@ pub use ints::{DictUse, IntChoice, IntPolicy, IntView, encode_ints, ints_size};
 pub use strs::{StrChoice, StrPolicy, StrScheme, StrView, encode_strs};
 
 /// First-use order is part of the column's byte format; hash-table iteration order is not.
-fn dictionary<K: Copy + Eq + Hash>(rows: &[K], alloc: Alloc<'_>) -> Result<(Vec<K>, Vec<u64>), EncError> {
+fn dictionary<K: Copy + Eq + Hash>(rows: &[K]) -> Result<(Vec<K>, Vec<u64>), EncError> {
     let _ = len32(rows.len(), "a dictionary's row count")?;
     let mut positions = IndexMap::<K, u32, FixedState>::with_hasher(FixedState::default());
     let mut values = Vec::new();
-    values.try_reserve(rows.len()).map_err(AllocFailure::from)?;
-    let mut codes = scratch(rows.len(), alloc)?;
+    values.reserve(rows.len());
+    let mut codes = scratch(rows.len());
     for &row in rows {
         let code = match positions.entry(row) {
             indexmap::map::Entry::Occupied(entry) => *entry.get(),
@@ -77,14 +71,10 @@ fn dictionary<K: Copy + Eq + Hash>(rows: &[K], alloc: Alloc<'_>) -> Result<(Vec<
 /// Why a column was not written or not opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EncError {
-    /// Room for the column or a scratch buffer could not be had.
-    Alloc(AllocFailure),
     /// The column format or layout cannot represent `what` at length `len`.
     TooLong { what: &'static str, len: usize },
     /// A computed size exceeds the host's address space.
     AddressSpace { what: &'static str, size: u64 },
-    /// A borrowed table cannot be viewed as rows of its declared width.
-    Table { what: &'static str, at: usize, cause: blaze_own::pod::CastError },
     /// The bytes are not a column: `what` is wrong at byte `at` of the column.
     Corrupt { what: &'static str, at: usize },
     /// A caller's buffer of `have` bytes is too short for the string `index`, which may need
@@ -92,24 +82,14 @@ pub enum EncError {
     Buffer { index: usize, need: usize, have: usize },
 }
 
-impl From<AllocFailure> for EncError {
-    fn from(failure: AllocFailure) -> EncError {
-        EncError::Alloc(failure)
-    }
-}
-
 impl fmt::Display for EncError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            EncError::Alloc(failure) => write!(f, "blaze_columns::enc: {failure}"),
             EncError::TooLong { what, len } => {
                 write!(f, "blaze_columns::enc: {what} exceeds the column limit at {len}")
             }
             EncError::AddressSpace { what, size } => {
                 write!(f, "blaze_columns::enc: {what} has size {size}, past usize")
-            }
-            EncError::Table { what, at, cause } => {
-                write!(f, "blaze_columns::enc: {what} at byte {at}: {cause}")
             }
             EncError::Corrupt { what, at } => {
                 write!(f, "blaze_columns::enc: not a column: {what} at byte {at}")
@@ -124,28 +104,24 @@ impl fmt::Display for EncError {
 
 impl core::error::Error for EncError {}
 
-/// Bind scratch storage to its allocating context across fallible encoder steps.
-fn scratch<'a, T>(
-    capacity: usize,
-    alloc: Alloc<'a>,
-) -> Result<Vec<T>, EncError>
-{
-    Ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from)?)
+fn scratch<T>(capacity: usize) -> Vec<T> {
+    Vec::with_capacity(capacity)
 }
 
-/// Fallible writes shared by the column encoders.
+/// Writes shared by the column encoders.
 pub(crate) trait Output {
-    fn put( &mut self, bytes: &[u8]) -> Result<(), EncError>;
-    fn zeros( &mut self, n: usize, alloc: Alloc<'_>) -> Result<&mut [u8], EncError>;
+    fn put(&mut self, bytes: &[u8]) -> Result<(), EncError>;
+    fn zeros(&mut self, n: usize) -> Result<&mut [u8], EncError>;
 }
 
 impl Output for Vec<u8> {
-    fn put( &mut self, bytes: &[u8]) -> Result<(), EncError> {
-        Ok(self.try_extend_from_slice(bytes)?)
+    fn put(&mut self, bytes: &[u8]) -> Result<(), EncError> {
+        self.extend_from_slice(bytes);
+        Ok(())
     }
 
-    fn zeros( &mut self, n: usize, alloc: Alloc<'_>) -> Result<&mut [u8], EncError> {
-        self.try_reserve(n).map_err(blaze_own::AllocFailure::from)?;
+    fn zeros(&mut self, n: usize) -> Result<&mut [u8], EncError> {
+        self.reserve(n);
         let start = self.len();
         self.resize(start + n, 0);
         self.get_mut(start..).ok_or(EncError::Corrupt { what: "a missing output reservation", at: start })
@@ -200,4 +176,59 @@ pub(crate) fn read64(bytes: &[u8], at: usize, what: &'static str) -> Result<u64,
 /// The byte at `at`, or why not.
 pub(crate) fn read8(bytes: &[u8], at: usize, what: &'static str) -> Result<u8, EncError> {
     bytes.get(at).copied().ok_or(EncError::Corrupt { what, at })
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+    use super::*;
+    use super::ef::{SortedIds, encode_sorted_ids};
+
+    #[test]
+    fn encoding_round_trips_without_allocator_handles() {
+        let numbers = [0, 7, 7, u64::MAX, 0, 7];
+        let mut bytes = Vec::new();
+        encode_ints(&numbers, IntPolicy::RECORD, &mut bytes).unwrap();
+        let view = IntView::open(&bytes).unwrap();
+        assert_eq!(view.len(), numbers.len());
+        for (i, value) in numbers.iter().enumerate() {
+            assert_eq!(view.get(i), *value);
+        }
+
+        bytes.clear();
+        let strings: [&[u8]; 4] = [b"alpha", b"", b"alpha", b"beta"];
+        encode_strs(&strings, StrPolicy::RECORD, &mut bytes).unwrap();
+        let view = StrView::open(&bytes).unwrap();
+        let mut buf = [0; 32];
+        for (i, string) in strings.iter().enumerate() {
+            assert_eq!(view.get(i, &mut buf).unwrap(), *string);
+        }
+
+        bytes.clear();
+        let ids = [[3u8; 32], [9u8; 32], [3u8; 32]];
+        encode_ids(&ids, &mut bytes).unwrap();
+        let view = IdView::<32>::open(&bytes).unwrap();
+        assert_eq!(view.table().copied().collect::<Vec<_>>(), ids[..2]);
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(view.get(i), id);
+        }
+
+        bytes.clear();
+        encode_ids(&[[]; 3], &mut bytes).unwrap();
+        let view = IdView::<0>::open(&bytes).unwrap();
+        assert_eq!(view.table().len(), 1);
+        assert_eq!(view.get(2), &[]);
+    }
+
+    #[test]
+    fn sorted_ids_reject_invalid_inputs_without_writing() {
+        let mut bytes = Vec::new();
+        assert!(encode_sorted_ids(&[1, 1], 3, &mut bytes).is_err());
+        assert!(bytes.is_empty());
+        encode_sorted_ids(&[0, 2, 8], 9, &mut bytes).unwrap();
+        let view = SortedIds::open(&bytes).unwrap();
+        assert_eq!(view.iter().collect::<Vec<_>>(), [0, 2, 8]);
+        assert_eq!(view.get(1), Some(2));
+        assert_eq!(view.get(3), None);
+    }
 }

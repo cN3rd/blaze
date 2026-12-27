@@ -45,7 +45,7 @@ fn a_field_moved_out_then_assigned_drops_by_its_bit() {
     let cases: [(u128, &[i32]); 2] = [(1, &[8, 9, 1, 2, 4, 5, 3]), (0, &[2, 9, 1, 8, 4, 5, 3])];
     for (sel, want) in cases {
         let mut b = BodyBuf::new();
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         // let t = (G1, G2, G3);
         let (g1, g2, g3) = (g_lit(&mut b, 1), g_lit(&mut b, 2), g_lit(&mut b, 3));
         let value = b.tuple(&[g1, g2, g3]);

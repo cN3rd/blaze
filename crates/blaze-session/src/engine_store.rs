@@ -221,14 +221,14 @@ pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>,
                 built.try_as_slice().map_err(CliError::RecordEncode)?
             }
             PutHead::Build(Some(listing)) => {
-                let mut paths = std::vec::Vec::with_capacity_in(listing.paths.len(), alloc);
+                let mut paths = std::vec::Vec::with_capacity(listing.paths.len());
                 for &(name, at, to, module) in listing.paths.iter() {
                     let invalid = || CliError::Text { what: "invalid path range in a record listing" };
                     let (Ok(at), Ok(to)) = (usize::try_from(at), usize::try_from(to)) else { return Err(invalid()) };
                     let path = listing.path_bytes.get(at..to).ok_or_else(invalid)?;
                     paths.push(PathOf { name, path, module });
                 }
-                let mut findings = std::vec::Vec::with_capacity_in(listing.findings.len(), alloc);
+                let mut findings = std::vec::Vec::with_capacity(listing.findings.len());
                 for &(rule, start, end, at, to) in listing.findings.iter() {
                     let message = listing.messages.get(at..to).ok_or_else(|| CliError::Text { what: "invalid message range in a record listing" })?;
                     findings.push(Finding { rule, start, end, message });

@@ -1,8 +1,7 @@
 //! Small per-label tally for checks that require choices to vary.
 
 use std::collections::BTreeMap;
-use core::alloc::Allocator;
-use blaze_own::String;
+use core::fmt::Write;
 use crate::tape::Record;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,7 +9,7 @@ pub enum ObserveMode { Observe, Enforce }
 
 impl ObserveMode {
     pub(crate) fn refused_without_driver(self) {
-        assert!(self != Self::Enforce, "blaze-sim: ObserveMode::Enforce needs `check`, `simulate`, or `controls`");
+        assert!(self != Self::Enforce, "blaze-sim: ObserveMode::Enforce needs `check` or `simulate`");
     }
 }
 
@@ -38,36 +37,25 @@ impl Tally {
         }
     }
 
-    pub fn never_varied_into<A: Allocator>(&self, out: &mut String<A>) -> u32 {
+    pub fn never_varied_into(&self, out: &mut String) -> u32 {
         let mut count = 0;
         for (label, &(cases, _, least, greatest, most)) in &self.labels {
             if cases >= 32 && most > 0 && least == greatest {
                 count += 1;
-                blaze_own::text::format_into(out, format_args!("  `{label}` never varied ({cases} cases, always {least})\n"));
+                writeln!(out, "  `{label}` never varied ({cases} cases, always {least})").expect("writing to String cannot fail");
             }
         }
         count
     }
 
-    pub fn lines_into<A: Allocator>(&self, out: &mut String<A>) {
+    pub fn lines_into(&self, out: &mut String) {
         self.never_varied_into(out);
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Caught { pub case: u32, pub cases: u32 }
-impl Caught {
-    pub fn weak(self) -> bool { u64::from(self.case) * 10 > u64::from(self.cases) * 9 }
-}
-pub fn plant_lines_into<A: Allocator>(plant: &str, caught: Caught, out: &mut String<A>) {
-    blaze_own::text::format_into(out, format_args!("  plant {plant}: caught at case {} of {}\n", caught.case, caught.cases));
-    if caught.weak() {
-        blaze_own::text::format_into(out, format_args!("  weak: plant {plant} needed {} of {} cases\n", caught.case, caught.cases));
-    }
-}
-pub fn block<A: Allocator>(place: &str, lines: &str, out: &mut String<A>) {
+pub fn block(place: &str, lines: &str, out: &mut String) {
     if !lines.is_empty() {
-        blaze_own::text::format_into(out, format_args!("blaze-sim observe: {place}\n{lines}"));
+        write!(out, "blaze-sim observe: {place}\n{lines}").expect("writing to String cannot fail");
     }
 }
 
@@ -87,7 +75,7 @@ mod tests {
             tape.finish(&mut record);
             tally.case(&record);
         }
-        let mut lines = String::new_in(crate::Root::default());
+        let mut lines = String::new();
         assert_eq!(tally.never_varied_into(&mut lines), 1);
         assert!(lines.contains("`constant` never varied"));
     }

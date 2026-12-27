@@ -118,7 +118,7 @@ impl Resident {
 
     fn table(&mut self, arena: Arena) -> &mut Table {
         self.arenas.entry(arena).or_insert_with(|| Table {
-            entries: Vec::new_in(Global), bytes: 0, last_manifest: None,
+            entries: Vec::new(), bytes: 0, last_manifest: None,
         })
     }
 }

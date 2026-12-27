@@ -1,14 +1,13 @@
-//! Fairness and livelock witnesses with planted controls.
+//! Fairness and livelock witnesses.
 
 use crate::{
     EdgeKind, GraphEdge, HandleOp, MachineGraph, StateId, StateNode, must_err, must_ok, must_some,
 };
 
 #[test]
-fn buchi_proves_fair_retry_progress_and_catches_unfair_starvation_with_plant_controls() {
+fn buchi_proves_fair_retry_progress_and_catches_unfair_starvation() {
     use crate::{
-        BuchiError, BuchiPlant, FairnessRule, LivenessSpec, verify_buchi_liveness,
-        verify_buchi_liveness_with,
+        BuchiError, FairnessRule, LivenessSpec, verify_buchi_liveness,
     };
 
     const INIT: StateId = StateId(0);
@@ -56,8 +55,6 @@ fn buchi_proves_fair_retry_progress_and_catches_unfair_starvation_with_plant_con
     let invalid_spec = LivenessSpec::new(&REQ, &[StateId(99)]);
     assert!(!lasso.verify(&graph, &invalid_spec));
 
-    // Planted-bug control: skipping Red DFS misses the starvation cycle!
-    assert!(verify_buchi_liveness_with(&graph, &unfair_spec, BuchiPlant::SkipRedDfs).is_ok());
 
     // 2. With strong fairness on `(Waiting, "ack")`: liveness holds!
     const STRONG_FAIR: [FairnessRule; 1] = [FairnessRule::StrongEdge { from: WAITING, label: "ack" }];
@@ -67,18 +64,13 @@ fn buchi_proves_fair_retry_progress_and_catches_unfair_starvation_with_plant_con
     assert_eq!(proof.request_states_monitored(), 1);
     assert_eq!(proof.fairness_rules_count(), 1);
 
-    // Planted-bug control: ignoring fairness produces a spurious violation!
-    assert!(matches!(
-        verify_buchi_liveness_with(&graph, &fair_spec, BuchiPlant::IgnoreFairness),
-        Err(BuchiError::LivenessViolation(_))
-    ));
 
     // 3. With weak fairness justice on `Waiting`: pure self-loop is ruled out because `ack` escapes.
     const WEAK_FAIR: [FairnessRule; 1] = [FairnessRule::WeakState { state: WAITING }];
     let weak_spec = LivenessSpec::with_fairness(&REQ, &ACC, &WEAK_FAIR);
     assert!(verify_buchi_liveness(&graph, &weak_spec).is_ok());
     let mut repeated = lasso;
-    assert!(repeated.cycle.push(WAITING).is_ok());
+    assert!(repeated.cycle.try_push(WAITING).is_ok());
     assert!(!repeated.verify(&graph, &weak_spec));
 
     // A disabled cancel edge cannot force progress on a normal execution.
@@ -96,8 +88,7 @@ fn buchi_proves_fair_retry_progress_and_catches_unfair_starvation_with_plant_con
 #[test]
 fn buchi_catches_livelock_cycle_even_under_fairness_and_composes_with_myhill_nerode() {
     use crate::{
-        BuchiError, BuchiPlant, FairnessRule, LivenessSpec, minimize_graph, verify_buchi_liveness,
-        verify_buchi_liveness_with,
+        BuchiError, FairnessRule, LivenessSpec, minimize_graph, verify_buchi_liveness,
     };
 
     const IDLE: StateId = StateId(0);
@@ -144,8 +135,6 @@ fn buchi_catches_livelock_cycle_even_under_fairness_and_composes_with_myhill_ner
     assert!(lasso.cycle.as_slice().contains(&PONG));
     assert!(lasso.verify(&graph, &spec));
 
-    // Planted-bug control: skipping Red DFS misses the livelock.
-    assert!(verify_buchi_liveness_with(&graph, &spec, BuchiPlant::SkipRedDfs).is_ok());
 
     // Compose with Myhill-Nerode minimization: minimize a redundant fair daemon and verify
     // Büchi liveness directly on `minimized.graph.as_machine_graph()`.

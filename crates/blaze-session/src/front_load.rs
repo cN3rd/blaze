@@ -217,9 +217,9 @@ pub(crate) fn read_crate<'n>(store: &mut dyn Store<'n>, input: &Input, key: Crat
     };
     match blaze_drive::record::open(held.bytes) {
         Ok(blaze_drive::record::Stored::Whole(view)) => {
-            let mut slots = std::vec::Vec::from_iter_in(view.reads().filter_map(|(name, out)| {
+            let mut slots = std::vec::Vec::from_iter(view.reads().filter_map(|(name, out)| {
                 (name.kind == blaze_drive::Kind::Surface && out != blaze_drive::key::ABSENT).then_some(name.subject)
-            }), bump);
+            }));
             slots.sort_unstable();
             let mut records = crate_records_in_place(input.name, view.payload, key, bump)?;
             records.file_slots = slots.into_bump_slice();
@@ -693,7 +693,7 @@ pub(crate) struct OwnedPackRecord {
     /// `[plain_head | file_items]` starting at `start` (16-aligned). Because `plain_head` is
     /// padded to `blaze_drive::record::PAYLOAD_ALIGN` (16), `bytes[start + head_len..start + record_len]`
     /// is also 16-aligned `FileItems` bytes ready for zero-copy `FileItemsView::read`.
-    bytes: std::vec::Vec<u8, SharedAlloc<'static>>,
+    bytes: std::vec::Vec<u8>,
     start: usize,
     head_len: usize,
     record_len: usize,
@@ -707,7 +707,7 @@ impl OwnedPackRecord {
         };
         let record_len = head_len.checked_add(raw.len()).ok_or_else(overflow)?;
         let cap = record_len.checked_add(15).filter(|&n| isize::try_from(n).is_ok()).ok_or_else(overflow)?;
-        let mut bytes: std::vec::Vec<u8, _> = std::vec::Vec::new_in(alloc);
+        let mut bytes: std::vec::Vec<u8, _> = std::vec::Vec::new();
         bytes.try_reserve_exact(cap).map_err(|_| {
             ItemsRecordError::FileItemsUnavailable { file, what: "could not allocate aligned pack record", why: OpenRefusal::Found }
         })?;
@@ -788,7 +788,7 @@ pub(crate) enum CachedPackFileItems {
         key: Key,
         text_digest: ContentId,
         surface: ContentId,
-        record: std::sync::Arc<OwnedPackRecord, SharedAlloc<'static>>,
+        record: std::sync::Arc<OwnedPackRecord>,
     },
 }
 
@@ -817,7 +817,7 @@ impl CachedPackFileItems {
         }
     }
 
-    pub(crate) fn owned_record(&self) -> Option<&std::sync::Arc<OwnedPackRecord, SharedAlloc<'static>>> {
+    pub(crate) fn owned_record(&self) -> Option<&std::sync::Arc<OwnedPackRecord>> {
         match self {
             CachedPackFileItems::Snapshot { .. } => None,
             CachedPackFileItems::Owned { record, .. } => Some(record),
@@ -907,7 +907,7 @@ impl PackOutlineKey {
 struct PackOutlineNode {
     key: PackOutlineKey,
     slot: SingleflightSlot<CachedPackFileItems>,
-    children: [std::sync::OnceLock<std::boxed::Box<PackOutlineNode, SharedAlloc<'static>>>; 2],
+    children: [std::sync::OnceLock<std::boxed::Box<PackOutlineNode>>; 2],
 }
 
 /// The result cannot borrow the task frame, even on an early return.
@@ -972,19 +972,19 @@ impl<'a> PackFile<'a> {
     }
 }
 
-type SharedRecord = std::sync::Arc<OwnedPackRecord, SharedAlloc<'static>>;
+type SharedRecord = std::sync::Arc<OwnedPackRecord>;
 
 /// Only lazy runs need a publication journal. Stage caches already have
 /// DependencyFiles as their writer. No references into worker frames escape.
 struct PackJournal {
-    dirty: std::vec::Vec<(Key, SharedRecord), SharedAlloc<'static>>,
+    dirty: std::vec::Vec<(Key, SharedRecord)>,
     // None is a checkout file. Only a pack slot can enter the public toolchain root.
-    pins: std::vec::Vec<(Option<usize>, blaze_cas::Key), SharedAlloc<'static>>,
+    pins: std::vec::Vec<(Option<usize>, blaze_cas::Key)>,
 }
 
 impl PackJournal {
     fn new(heap: &'static blaze_own::Heap) -> Self {
-        Self { dirty: std::vec::Vec::new_in(heap.shared()), pins: std::vec::Vec::new_in(heap.shared()) }
+        Self { dirty: std::vec::Vec::new(), pins: std::vec::Vec::new() }
     }
 }
 
@@ -1012,7 +1012,7 @@ pub(crate) struct SharedPackOutlines {
     #[cfg(test)]
     outlines: core::sync::atomic::AtomicUsize,
     buckets: SingleflightSlot<
-        std::vec::Vec<std::sync::OnceLock<std::boxed::Box<PackOutlineNode, SharedAlloc<'static>>>, SharedAlloc<'static>>,
+        std::vec::Vec<std::sync::OnceLock<std::boxed::Box<PackOutlineNode>>, SharedAlloc<'static>>,
     >,
 }
 
@@ -1136,13 +1136,13 @@ impl SharedPackOutlines {
 
     fn node_for(&self, key: PackOutlineKey, clock: Option<&Monotonic>) -> Result<&PackOutlineNode, &'static str> {
         let buckets = self.buckets.get_or_init("pack_file_items.buckets", clock, || {
-            let mut buckets = std::vec::Vec::with_capacity_in(PACK_OUTLINE_BUCKETS, self.heap.shared());
+            let mut buckets = std::vec::Vec::with_capacity(PACK_OUTLINE_BUCKETS);
             buckets.resize_with(PACK_OUTLINE_BUCKETS, std::sync::OnceLock::new);
             buckets
         }).map_err(|error| error.describe(self.heap))?;
         let mut slot = buckets.get(key.bucket()).ok_or("pack outline bucket outside table")?;
         let mut branches = key.branches();
-        let mut pending: Option<std::boxed::Box<PackOutlineNode, SharedAlloc<'static>>> = None;
+        let mut pending: Option<std::boxed::Box<PackOutlineNode>> = None;
         loop {
             if let Some(node) = slot.get() {
                 if node.key == key {
@@ -1351,7 +1351,7 @@ struct OpenedCrate<'r> {
 
 struct HeadsSnapNode {
     snap: crate::store::SharedSnapshot,
-    next: core::cell::OnceCell<std::boxed::Box<HeadsSnapNode, blaze_own::Alloc<'static>>>,
+    next: core::cell::OnceCell<std::boxed::Box<HeadsSnapNode>>,
 }
 
 /// Append-only snapshot pin list for [`ScopeRecords`] across pipelined `Names` -> `Heads` waves.
@@ -1361,7 +1361,7 @@ struct HeadsSnapNode {
 /// zero `unsafe`, while [`ScopeRecords::advance_snapshot`] advances the active read snapshot after
 /// a `Names` wave without dropping previously opened `core`/`alloc`/`std`/dep slots.
 pub(crate) struct HeadsSnaps {
-    head: core::cell::OnceCell<std::boxed::Box<HeadsSnapNode, blaze_own::Alloc<'static>>>,
+    head: core::cell::OnceCell<std::boxed::Box<HeadsSnapNode>>,
 }
 
 impl HeadsSnaps {
@@ -1423,13 +1423,13 @@ pub(crate) struct ScopeRecords<'r> {
     crates: usize,
     /// Allocated lazily on first `records()` ask so unused `ScopeRecords` (e.g. `groups` setup
     /// when no dependency crate is opened) perform zero heap allocations.
-    slots: SingleflightSlot<std::vec::Vec<SingleflightSlot<Result<OpenedCrate<'r>, &'static str>>, blaze_own::SharedAlloc<'static>>>,
+    slots: SingleflightSlot<std::vec::Vec<SingleflightSlot<Result<OpenedCrate<'r>, &'static str>>>>,
     /// Shared per-`(world_at, file, edition)` singleflight `FileItems` outline cache across all
     /// workers and across `Heads` and `Bodies` within one command (Rule 51: dropped at command end).
-    pack_outlines: std::sync::Arc<SharedPackOutlines, blaze_own::SharedAlloc<'static>>,
+    pack_outlines: std::sync::Arc<SharedPackOutlines>,
     /// Optional command/stage-scoped expansion cache shared across `Heads` and `Bodies` loaders
     /// opened via [`OpenByNeed`] (Rule 18 bounded, Rule 51 dropped at command end).
-    expansion_cache: Option<std::sync::Arc<SharedExpansionCache, blaze_own::SharedAlloc<'static>>>,
+    expansion_cache: Option<std::sync::Arc<SharedExpansionCache>>,
     /// Command clock for bounded singleflight backoff waits (Rule 18, Rule 75).
     clock: Option<&'r Monotonic>,
     /// Hot counters isolated onto separate 128-byte cache lines ([`CachePadded`], rule 86) so
@@ -1612,7 +1612,7 @@ impl<'r> ScopeRecords<'r> {
     pub(crate) fn with_pack_outlines(
         snapshot: &'r StoreSnapshot,
         crates: usize,
-        pack_outlines: std::sync::Arc<SharedPackOutlines, blaze_own::SharedAlloc<'static>>,
+        pack_outlines: std::sync::Arc<SharedPackOutlines>,
         clock: Option<&'r Monotonic>,
         heap: &'static blaze_own::Heap,
     ) -> ScopeRecords<'r> {
@@ -1635,7 +1635,7 @@ impl<'r> ScopeRecords<'r> {
     /// through this [`ScopeRecords`] shares decoded compressed and uncompressed expansion records.
     pub(crate) fn with_expansion_cache(
         mut self,
-        cache: std::sync::Arc<SharedExpansionCache, blaze_own::SharedAlloc<'static>>,
+        cache: std::sync::Arc<SharedExpansionCache>,
     ) -> Self {
         self.expansion_cache = Some(cache);
         self
@@ -1713,7 +1713,7 @@ impl<'r> ScopeRecords<'r> {
         use core::sync::atomic::Ordering::Relaxed;
         self.asks.fetch_add(1, Relaxed);
         let slots = self.slots.get_or_init("scope_records.slots", self.clock, || {
-            let mut slots = std::vec::Vec::with_capacity_in(self.crates, self.heap.shared());
+            let mut slots = std::vec::Vec::with_capacity(self.crates);
             slots.resize_with(self.crates, SingleflightSlot::new);
             slots
         }).map_err(|error| error.describe(self.heap))?;
@@ -2048,8 +2048,8 @@ const MOST_CACHED_EXPANSION_BYTES: usize = 256 << 20;
 /// [`SharedExpansionCache`] so 5,540+ expansion demands across stretches decompress each distinct
 /// record at most once and allocate 0 bytes in `BODIES_FRAME`.
 pub(crate) struct DecompressedExpansion {
-    text: std::boxed::Box<str, SharedAlloc<'static>>,
-    column: std::boxed::Box<[u8], SharedAlloc<'static>>,
+    text: std::boxed::Box<str>,
+    column: std::boxed::Box<[u8]>,
 }
 
 impl DecompressedExpansion {
@@ -2060,8 +2060,8 @@ impl DecompressedExpansion {
 
 struct ExpansionCacheNode {
     key: Key,
-    slot: SingleflightSlot<std::sync::Arc<DecompressedExpansion, SharedAlloc<'static>>>,
-    next: std::sync::OnceLock<std::boxed::Box<ExpansionCacheNode, SharedAlloc<'static>>>,
+    slot: SingleflightSlot<std::sync::Arc<DecompressedExpansion>>,
+    next: std::sync::OnceLock<std::boxed::Box<ExpansionCacheNode>>,
 }
 
 impl Drop for ExpansionCacheNode {
@@ -2079,7 +2079,7 @@ impl Drop for ExpansionCacheNode {
 pub(crate) struct SharedExpansionCache {
     heap: &'static blaze_own::Heap,
     clock: Option<&'static Monotonic>,
-    buckets: SingleflightSlot<std::vec::Vec<std::sync::OnceLock<std::boxed::Box<ExpansionCacheNode, SharedAlloc<'static>>>, SharedAlloc<'static>>>,
+    buckets: SingleflightSlot<std::vec::Vec<std::sync::OnceLock<std::boxed::Box<ExpansionCacheNode>>, SharedAlloc<'static>>>,
     entries: CachePadded<core::sync::atomic::AtomicUsize>,
     bytes: CachePadded<core::sync::atomic::AtomicUsize>,
 }
@@ -2105,7 +2105,7 @@ impl SharedExpansionCache {
     fn node_for(&self, key: Key, size: usize) -> Result<Option<&ExpansionCacheNode>, ExpansionRecordsError> {
         use core::sync::atomic::Ordering::{Acquire, Relaxed};
         let buckets = self.buckets.get_or_init("expansion_cache.buckets", self.clock, || {
-            let mut buckets = std::vec::Vec::with_capacity_in(EXPANSION_CACHE_BUCKETS, self.heap.shared());
+            let mut buckets = std::vec::Vec::with_capacity(EXPANSION_CACHE_BUCKETS);
             buckets.resize_with(EXPANSION_CACHE_BUCKETS, std::sync::OnceLock::new);
             buckets
         }).map_err(|error| ExpansionRecordsError::Short {
@@ -2210,7 +2210,7 @@ impl SharedExpansionCache {
                     }).is_err() {
                         return Ok(SlotBuild::Uncached(()));
                     }
-                    let text = blaze_own::String::from_str_in(record.text, shared).into_boxed_str();
+                    let text = String::from_str_in(record.text, shared).into_boxed_str();
                     let column = std::boxed::Box::from_slice_in(record.column, shared);
                     let arc = std::sync::Arc::new_in(DecompressedExpansion { text, column }, shared);
                     Ok(SlotBuild::Publish(arc))
@@ -2444,7 +2444,7 @@ impl<'n> StoreLoad<'n> {
 
     /// The crates' keys in reader order: `Records::new`'s `keys`.
     pub(crate) fn keys(&self, frame: &'n Frame) -> &'n [CrateItemKey] {
-        let mut keys = std::vec::Vec::with_capacity_in(self.crates.len(), frame);
+        let mut keys = std::vec::Vec::with_capacity(self.crates.len());
         keys.extend((0..self.crates.len()).filter_map(|k| self.crates.key(k)));
         keys.leak()
     }

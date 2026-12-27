@@ -30,10 +30,7 @@
 use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 
-use crate::guarded::{Guarded, guard};
 
 use crate::assembly::Cx;
 use crate::error::{Limit, SolveError, Stop};
@@ -58,9 +55,9 @@ struct Row {
 const _: () = assert!(core::mem::size_of::<Row>() == 12);
 
 /// The summaries of one solver.
-pub struct Summaries<'a> {
-    by: Map<(Def, Def), u32, FixedState, Alloc<'a>>,
-    columns: Guarded<'a, SummaryColumns>,
+pub struct Summaries {
+    by: Map<(Def, Def), u32, FixedState>,
+    columns: SummaryColumns,
 }
 
 struct SummaryColumns {
@@ -82,22 +79,22 @@ pub struct Summary<'s> {
     pub reads: &'s [u32],
 }
 
-impl<'a> Summaries<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Summaries<'a> {
+impl Summaries {
+    pub fn new() -> Summaries {
         Summaries {
-            by: Map::with_hasher_in(FixedState::default(), alloc),
-            columns: guard(SummaryColumns {
+            by: Map::with_hasher(FixedState::default()),
+            columns: (SummaryColumns {
                 rows: Vec::new(),
                 params: Vec::new(),
                 opaque: Vec::new(),
                 reads: Vec::new(),
                 stack: Vec::new(),
-            }, alloc),
+            }),
         }
     }
 
     pub fn get(&self, row: u32) -> Option<Summary<'_>> {
-        let columns = &self.columns.0;
+        let columns = &self.columns;
         let i = crate::index(row);
         let end = columns.rows.get(i)?;
         let start = columns.rows.get(..i)?.last().copied().unwrap_or_default();
@@ -112,25 +109,25 @@ impl<'a> Summaries<'a> {
 /// The summary of `d: trait_`, computed on first use; `None` while `d` is being summarized
 /// (a field naming its own ADT) or past [`MAX_NEST`]. The reads of the walk are in the open
 /// segment of the read log either way, as if read by the caller.
-pub fn summary<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, d: Def, trait_: Def) -> Result<Option<u32>, Stop> {
+pub fn summary<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, d: Def, trait_: Def) -> Result<Option<u32>, Stop> {
     if let Some(&row) = cx.scratch.auto.by.get(&(d, trait_)) {
         let lo = cx.reads.lo;
         let cached = cx.scratch.auto.get(row).ok_or_else(crate::builtin::malformed)?;
         cx.reads.seg.extend(lo, cached.reads)?;
         return Ok(Some(row));
     }
-    if cx.scratch.auto.columns.0.stack.contains(&d) || cx.scratch.auto.columns.0.stack.len() >= MAX_NEST {
+    if cx.scratch.auto.columns.stack.contains(&d) || cx.scratch.auto.columns.stack.len() >= MAX_NEST {
         return Ok(None);
     }
     // The walk's reads in a segment of their own, folded into the caller's after.
     let outer = cx.reads.lo;
     let sub = crate::error::row(cx.reads.seg.len())?;
     cx.reads.lo = sub;
-    {  cx.scratch.auto.columns.0.stack.push(d) };
+    {  cx.scratch.auto.columns.stack.push(d) };
     let mut params = Vec::new();
     let mut opaque = Vec::new();
     let r = walk_adt(cx, d, trait_, &mut params, &mut opaque);
-    cx.scratch.auto.columns.0.stack.pop();
+    cx.scratch.auto.columns.stack.pop();
     let row = r.and_then(|()| {
         params.sort_unstable();
         params.dedup();
@@ -138,13 +135,13 @@ pub fn summary<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, d: Def, trait_: Def)
         let ids = cx.reads.seg.from(crate::index(sub));
         // Each addend is below u32::MAX / 2, even when the end exceeds that bound.
         let ends = Row {
-            params: crate::error::row(a.columns.0.params.len())? + crate::error::row(params.len())?,
-            opaque: crate::error::row(a.columns.0.opaque.len())? + crate::error::row(opaque.len())?,
-            reads: crate::error::row(a.columns.0.reads.len())? + crate::error::row(ids.len())?,
+            params: crate::error::row(a.columns.params.len())? + crate::error::row(params.len())?,
+            opaque: crate::error::row(a.columns.opaque.len())? + crate::error::row(opaque.len())?,
+            reads: crate::error::row(a.columns.reads.len())? + crate::error::row(ids.len())?,
         };
-        let row = crate::error::row(a.columns.0.rows.len())?;
-        { 
-            let columns = &mut a.columns.0;
+        let row = crate::error::row(a.columns.rows.len())?;
+        {
+            let columns = &mut a.columns;
             columns.params.extend_from_slice(&params);
             columns.opaque.extend_from_slice(&opaque);
             columns.reads.extend_from_slice(ids);
@@ -162,7 +159,7 @@ pub fn summary<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, d: Def, trait_: Def)
 /// Walks `d`'s fields: each field's remaining parameters into `params`, or its index into
 /// `opaque`.
 fn walk_adt<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     d: Def,
     trait_: Def,
     params: &mut Vec<u32>,
@@ -170,7 +167,7 @@ fn walk_adt<T: Tys, F: Facts>(
 ) -> Result<(), Stop> {
     let adt = cx.adt(d)?;
     let lang = cx.trait_def(trait_)?.lang;
-    let mut work = FieldWalk::new_in(cx.alloc);
+    let mut work = FieldWalk::new();
     let mut found = Vec::new();
     for (j, &f) in adt.fields.iter().enumerate() {
         cx.scratch.stats.summary_fields += 1;
@@ -203,18 +200,18 @@ impl State {
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
 const _: () = assert!(core::mem::size_of::<State>() == 4);
 
-struct FieldWalk<'a> {
+struct FieldWalk {
     stack: Vec<Visit>,
-    seen: Map<Ty, State, FixedState, Alloc<'a>>,
+    seen: Map<Ty, State, FixedState>,
     field: u32,
     fuel: usize,
 }
 
-impl<'a> FieldWalk<'a> {
-    fn new_in(alloc: Alloc<'a>) -> Self {
+impl FieldWalk {
+    fn new() -> Self {
         Self {
             stack: Vec::new(),
-            seen: Map::with_hasher_in(FixedState::default(), alloc),
+            seen: Map::with_hasher(FixedState::default()),
             field: 0,
             fuel: 0,
         }
@@ -250,12 +247,12 @@ impl<'a> FieldWalk<'a> {
 /// Whether the portable type `root` of `p` holds `trait_` when the parameters it pushes onto
 /// `found` do (`false`: the field is opaque).
 fn walk_field<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     p: Portable<'_>,
     root: Ty,
     trait_: Def,
     lang: Option<Lang>,
-    work: &mut FieldWalk<'_>,
+    work: &mut FieldWalk,
     found: &mut Vec<u32>,
 ) -> Result<bool, Stop> {
     work.stack.clear();
@@ -353,7 +350,7 @@ fn walk_field<T: Tys, F: Facts>(
 #[cfg(test)]
 #[test]
 fn field_walk_shares_completed_nodes_only() -> Result<(), Stop> {
-    let mut walk = FieldWalk::new_in(blaze_own::testing::heap().alloc());
+    let mut walk = FieldWalk::new();
     // 30 levels of (child, child) have a billion paths but only 61 edges
     // including the synthetic root edge.
     walk.fuel = 61;

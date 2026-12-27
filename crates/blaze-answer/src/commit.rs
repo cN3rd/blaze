@@ -211,10 +211,10 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             serial: Serial(last.serial().0 + 1),
             plant,
             buffers: buffers,
-            new_tasks: BTreeMap::new_in(alloc),
-            new_cells: BTreeMap::new_in(alloc),
-            moved: BTreeMap::new_in(alloc),
-            owed: BTreeMap::new_in(alloc),
+            new_tasks: BTreeMap::new(),
+            new_cells: BTreeMap::new(),
+            moved: BTreeMap::new(),
+            owed: BTreeMap::new(),
         }
     }
 

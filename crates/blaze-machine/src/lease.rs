@@ -1,21 +1,17 @@
 //! Kernel provided-buffer rings (`io_uring` `IORING_REGISTER_PBUF_RING` zero-copy Rx rings).
 //!
-//! Pure `#![no_std]`, zero dependencies, zero global heap, `#![forbid(unsafe_code)]`:
+//! Pure `#![no_std]`, `#![forbid(unsafe_code)]`:
 //!
-//! - [`Brand<'id>`] + [`with_brand`]: zero-sized invariant lifetime brand tying leases to one ring.
-//! - [`LeasedBuf<'io>`]: compact (`<= 12` bytes), `#[blaze::handle]`, ``, NO `Drop`,
-//!   branded by invariant [`Brand<'io>`] to prevent returns across fresh brand scopes.
-//! - [`ReturnBuf<'io>`]: linear [`Request`] returning a [`LeasedBuf`] to the ring.
-//! - [`BufferRing<'io, WORDS>`]: fixed-capacity inline bitset ring (`WORDS * 64` max slots,
+//! - [`LeasedBuf`]: compact (`<= 12` bytes), NO `Drop`, validated by a unique ring id.
+//! - [`ReturnBuf`]: linear [`Request`] returning a [`LeasedBuf`] to the ring.
+//! - [`BufferRing`]: fixed-capacity inline bitset ring (`WORDS * 64` max slots,
 //!   default `8` words = `512` slots) with O(1) slot tracking, double-return detection, drain
-//!   verification, and [`LeasePlant`] planted-bug controls (rules 43 & 53).
+//!   verification.
 
 use core::fmt;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-pub use blaze_fixed::{Brand, with_brand};
-use crate::planted::{NoPlant, Planted, Plants};
 use crate::{Handler, Perform, Request};
 
 static NEXT_RING_ID: AtomicU32 = AtomicU32::new(1);
@@ -55,18 +51,17 @@ pub struct RingBufId(pub u16);
 /// to its originating ring via [`ReturnBuf`].
 // #[blaze::handle]
 #[derive(Debug, PartialEq, Eq)]
-pub struct LeasedBuf<'io> {
+pub struct LeasedBuf {
     ring_id: u32,
     group: RingGroupId,
     buf_id: RingBufId,
     len: u32,
-    _brand: Brand<'io>,
 }
 
 // A larger handle makes the array length underflow at compile time.
-const _: usize = 12 - size_of::<LeasedBuf<'_>>();
+const _: usize = 12 - size_of::<LeasedBuf>();
 
-impl<'io> LeasedBuf<'io> {
+impl LeasedBuf {
     /// Buffer group (`bgid`) that owns this leased Rx slot.
     #[inline]
     pub const fn group(&self) -> RingGroupId {
@@ -93,7 +88,7 @@ impl<'io> LeasedBuf<'io> {
     /// Wraps this lease in a linear [`ReturnBuf`] request to hand it back to its ring.
     
     #[inline]
-    pub fn into_return(self) -> ReturnBuf<'io> {
+    pub fn into_return(self) -> ReturnBuf {
         ReturnBuf { lease: self }
     }
 
@@ -109,32 +104,31 @@ impl<'io> LeasedBuf<'io> {
         group: RingGroupId,
         buf_id: RingBufId,
         len: u32,
-        brand: Brand<'io>,
     ) -> Self {
-        Self { ring_id, group, buf_id, len, _brand: brand }
+        Self { ring_id, group, buf_id, len }
     }
 }
 
 /// Linear [`Request`] that returns a [`LeasedBuf`] back to its kernel provided-buffer ring.
 #[derive(Debug, PartialEq, Eq)]
-pub struct ReturnBuf<'io> {
-    pub lease: LeasedBuf<'io>,
+pub struct ReturnBuf {
+    pub lease: LeasedBuf,
 }
 
-impl<'io> ReturnBuf<'io> {
+impl ReturnBuf {
     #[inline]
-    pub const fn new(lease: LeasedBuf<'io>) -> Self {
+    pub const fn new(lease: LeasedBuf) -> Self {
         Self { lease }
     }
 
     
     #[inline]
-    pub fn into_lease(self) -> LeasedBuf<'io> {
+    pub fn into_lease(self) -> LeasedBuf {
         self.lease
     }
 }
 
-impl<'io> Request for ReturnBuf<'io> {
+impl Request for ReturnBuf {
     type Answer<'s> = Result<(), LeaseError>;
 }
 
@@ -151,7 +145,7 @@ pub enum LeaseError {
     AlreadyReturned { buf_id: RingBufId },
     /// Drain check found unreturned buffer leases still outstanding.
     LeakedLeases { outstanding: u16 },
-    /// Reusing a ring id could admit an old lease under the same brand.
+    /// Reusing a ring id could admit an old lease.
     RingIdExhausted,
     /// The occupancy bitset and the outstanding count disagree.
     InconsistentSlots,
@@ -185,43 +179,29 @@ impl fmt::Display for LeaseError {
     }
 }
 
-/// Planted-bug seam for [`BufferRing`] controls (rules 43 & 53).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum LeasePlant {
-    /// Planted bug: accept returning a slot that is already free (misses double-return).
-    SkipDoubleReturnCheck,
-    /// Planted bug: skip checking `outstanding == 0` during [`BufferRing::verify_drained_with`]
-    /// (misses leaked leases).
-    SkipLeakCheck,
-}
-
-impl Plants for LeasePlant {}
-
 /// Fixed-capacity inline bitset-tracked kernel provided-buffer ring (`IORING_REGISTER_PBUF_RING`).
 ///
-/// Tracks up to `WORDS * 64` Rx buffer slots in a zero-allocation inline bitset, branded with
-/// invariant [`Brand<'io>`] and a unique runtime `ring_id` so leases cannot be returned across
-/// rings even if a brand and group id are shared.
+/// Tracks up to `WORDS * 64` Rx buffer slots in an inline bitset with a unique runtime
+/// `ring_id` so leases cannot be returned across rings.
 #[derive(Debug)]
-pub struct BufferRing<'io, const WORDS: usize = DEFAULT_RING_WORDS> {
+pub struct BufferRing<const WORDS: usize = DEFAULT_RING_WORDS> {
     ring_id: u32,
     group: RingGroupId,
     count: u16,
     outstanding: u16,
     next_word: u16,
-    brand: Brand<'io>,
     in_flight_bits: [u64; WORDS],
 }
 
-impl<'io> BufferRing<'io, DEFAULT_RING_WORDS> {
+impl BufferRing<DEFAULT_RING_WORDS> {
     /// Creates a new provided-buffer ring with `count` available Rx slots (up to `512` slots).
     #[inline]
-    pub fn new(group: RingGroupId, count: u16, brand: Brand<'io>) -> Result<Self, LeaseError> {
-        Self::with_words(group, count, brand)
+    pub fn new(group: RingGroupId, count: u16) -> Result<Self, LeaseError> {
+        Self::with_words(group, count)
     }
 }
 
-impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
+impl<const WORDS: usize> BufferRing<WORDS> {
     /// Maximum Rx buffer slots supported by `WORDS` 64-bit bitset words.
     #[inline]
     pub const fn max_capacity() -> usize {
@@ -232,7 +212,6 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
     pub fn with_words(
         group: RingGroupId,
         count: u16,
-        brand: Brand<'io>,
     ) -> Result<Self, LeaseError> {
         let max = Self::max_capacity();
         if usize::from(count) > max {
@@ -244,7 +223,6 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
             count,
             outstanding: 0,
             next_word: 0,
-            brand,
             in_flight_bits: [0u64; WORDS],
         })
     }
@@ -292,7 +270,7 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
     }
 
     /// Acquires one free Rx buffer slot from the ring for a completion of `len` bytes.
-    pub fn acquire_for_rx(&mut self, len: u32) -> Result<LeasedBuf<'io>, LeaseError> {
+    pub fn acquire_for_rx(&mut self, len: u32) -> Result<LeasedBuf, LeaseError> {
         if self.outstanding >= self.count {
             return Err(LeaseError::RingEmpty);
         }
@@ -326,7 +304,6 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
                     group: self.group,
                     buf_id: RingBufId(id),
                     len,
-                    _brand: self.brand,
                 });
             }
         }
@@ -337,38 +314,24 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
     /// [`Self::try_release`] when dispatching between rings sharing a brand.
     
     #[inline]
-    pub fn release(&mut self, req: ReturnBuf<'io>) -> Result<(), LeaseError> {
-        self.release_with(req, NoPlant)
+    pub fn release(&mut self, req: ReturnBuf) -> Result<(), LeaseError> {
+        let result = self.release_slot(&req.lease);
+        req.into_lease().finish_return();
+        result
     }
 
     /// Preserve a rejected return so the caller can still drain its owner.
     /// Neither the slot nor the outstanding count changes on error.
     
-    pub fn try_release(&mut self, req: ReturnBuf<'io>) -> Result<(), (ReturnBuf<'io>, LeaseError)> {
-        if let Err(error) = self.release_slot(&req.lease, NoPlant) {
+    pub fn try_release(&mut self, req: ReturnBuf) -> Result<(), (ReturnBuf, LeaseError)> {
+        if let Err(error) = self.release_slot(&req.lease) {
             return Err((req, error));
         }
         req.into_lease().finish_return();
         Ok(())
     }
 
-    /// Returns a leased Rx buffer through the [`Planted`] seam for planted-bug controls.
-    
-    pub fn release_with<P: Planted<LeasePlant>>(
-        &mut self,
-        req: ReturnBuf<'io>,
-        plant: P,
-    ) -> Result<(), LeaseError> {
-        let result = self.release_slot(&req.lease, plant);
-        req.into_lease().finish_return();
-        result
-    }
-
-    fn release_slot<P: Planted<LeasePlant>>(
-        &mut self,
-        lease: &LeasedBuf<'io>,
-        plant: P,
-    ) -> Result<(), LeaseError> {
+    fn release_slot(&mut self, lease: &LeasedBuf) -> Result<(), LeaseError> {
         let buf_id = lease.buf_id;
         if lease.ring_id != self.ring_id || lease.group != self.group || buf_id.0 >= self.count {
             return Err(LeaseError::InvalidBufId { buf_id });
@@ -381,10 +344,7 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
         };
         let was_in_flight = (*slot & bit) != 0;
         if !was_in_flight {
-            if !plant.has(LeasePlant::SkipDoubleReturnCheck) {
-                return Err(LeaseError::AlreadyReturned { buf_id });
-            }
-            return Ok(());
+            return Err(LeaseError::AlreadyReturned { buf_id });
         }
         self.outstanding = self.outstanding.checked_sub(1).ok_or(LeaseError::InconsistentSlots)?;
         *slot &= !bit;
@@ -396,30 +356,24 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
     /// Verifies that every leased Rx buffer has been returned to the ring (`outstanding == 0`).
     #[inline]
     pub fn verify_drained(&self) -> Result<(), LeaseError> {
-        self.verify_drained_with(NoPlant)
-    }
-
-    /// Verifies ring drain through the [`Planted`] seam for planted-bug controls.
-    #[inline]
-    pub fn verify_drained_with<P: Planted<LeasePlant>>(&self, plant: P) -> Result<(), LeaseError> {
-        if !plant.has(LeasePlant::SkipLeakCheck) && self.outstanding != 0 {
+        if self.outstanding != 0 {
             return Err(LeaseError::LeakedLeases { outstanding: self.outstanding });
         }
         Ok(())
     }
 }
 
-impl<'io, const WORDS: usize> Handler<ReturnBuf<'io>> for BufferRing<'io, WORDS> {
+impl<const WORDS: usize> Handler<ReturnBuf> for BufferRing<WORDS> {
     type Error = LeaseError;
 
-    fn discard(&mut self,  request: ReturnBuf<'io>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  request: ReturnBuf) -> Result<(), Self::Error> {
         // Unlike perform, discard has no answer channel for a rejected return.
         self.release(request)
     }
 
     fn perform<Out>(
         &mut self,
-        request: ReturnBuf<'io>,
+        request: ReturnBuf,
         deliver: impl FnOnce(Perform<Result<(), LeaseError>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let res = self.release(request);

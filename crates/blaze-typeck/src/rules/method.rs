@@ -110,8 +110,8 @@ fn first_candidate(
 #[test]
 fn candidate_index_preserves_item_and_bound_identity_across_promotion() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut inh = Vec::new_in(alloc);
-    let mut private = Vec::new_in(alloc);
+    let mut inh = Vec::new();
+    let mut private = Vec::new();
     let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let base = Cand { container: ItemKey(0), item: ItemKey(1), is_trait: false, is_method: true, on: None, denied: false };
     let bound = Cand { is_trait: true, on: Some(Ty(1)), ..base };

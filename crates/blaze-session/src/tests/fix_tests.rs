@@ -103,7 +103,7 @@ fn the_checkers_fix_in_every_view_and_applied_by_id() {
     suggests.cands.push(cand(7, false));
     suggests.cands.push(cand(15, true));
     suggests.holes.push(Hole { at: Range { start: 36, end: 37 }, expected: Some(PTy(0)), first: 0, len: 2 });
-    let mut listed: Vec<Listed<'_>, &Frame> = Vec::new_in(&frame);
+    let mut listed: Vec<Listed<'_>, &Frame> = Vec::new();
     let item = (0, u32::try_from(OWNERS.len()).expect("fixture size fits u32") - 1, 0);
     fix::checker_findings(&suggests, "src/main.rs", OWNERS.as_bytes(), item, blaze_drive::Name::file(b"src/main.rs"), &|_| "u32", Alloc::global(), &mut listed).expect("the record and the text agree");
     fix::lengths(&mut listed, &frame);

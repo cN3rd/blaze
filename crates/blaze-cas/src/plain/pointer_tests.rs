@@ -155,7 +155,7 @@ struct Proc<'r> {
 
 impl<'r> Proc<'r> {
     fn open(sim: &mut Sim, n: u64, root: &'r Frame) -> Proc<'r> {
-        let mut it = Proc { store: Plain::new(cfg(n, root), root), effects: Vec::new_in(Global) };
+        let mut it = Proc { store: Plain::new(cfg(n, root), root), effects: Vec::new() };
         it.store.open_whole(&mut it.effects);
         settle(sim, &mut it);
         assert!(it.store.broken().is_none(), "the open broke");
@@ -175,7 +175,7 @@ impl<'r> Proc<'r> {
 
 /// Runs until nothing is in flight; bounded.
 fn settle(sim: &mut Sim, p: &mut Proc<'_>) {
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut done: Vec<Completion> = Vec::new();
     for _ in 0..1_000_000 {
         sim.submit(&mut p.effects);
         if sim.in_flight() == 0 {

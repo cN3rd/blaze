@@ -116,7 +116,7 @@ fn strip_raw_quotes(raw: &str) -> Option<&str> {
 /// continuations, `<CR><LF>` normalized to `<LF>` in quoted and raw literals, bare `<CR>` and
 /// invalid escapes refused; continuation whitespace warnings are not fatal. The bytes are in
 /// `alloc`.
-pub(crate) fn string_bytes<'a>(text: &str, alloc: Alloc<'a>) -> Option<Vec<u8, Alloc<'a>>> {
+pub(crate) fn string_bytes<'a>(text: &str, alloc: Alloc<'a>) -> Option<Vec<u8>> {
     use parser::unescape::{
         MixedUnit, check_raw_byte_str, check_raw_c_str, check_raw_str, unescape_byte_str,
         unescape_c_str, unescape_str,
@@ -139,7 +139,7 @@ pub(crate) fn string_bytes<'a>(text: &str, alloc: Alloc<'a>) -> Option<Vec<u8, A
     } else {
         (Kind::Str, text)
     };
-    let mut out = Vec::new_in(alloc);
+    let mut out = Vec::new();
     let mut ok = true;
     if let Some(raw) = rest.strip_prefix('r') {
         let inner = strip_raw_quotes(raw)?;

@@ -220,17 +220,17 @@ pub(crate) fn names_records_envs<'n>(
     g: Alloc<'static>,
 ) -> Result<Opened<'n>, NamesError> {
     let count = crates.len();
-    let mut crate_names: Vec<&'n str, &'n Frame> = Vec::with_capacity_in(count, frame);
-    let mut packages: Vec<&'n str, &'n Frame> = Vec::with_capacity_in(count, frame);
+    let mut crate_names: Vec<&'n str, &'n Frame> = Vec::with_capacity(count);
+    let mut packages: Vec<&'n str, &'n Frame> = Vec::with_capacity(count);
     // Each crate as a proc-macro caller, by its place, which is its `krate` in the records made
     // below in this order: its index in the names world and its edition.
-    let mut callers: Vec<(usize, usize, blaze_expand::Edition), &'n Frame> = Vec::with_capacity_in(count, frame);
+    let mut callers: Vec<(usize, usize, blaze_expand::Edition), &'n Frame> = Vec::with_capacity(count);
     // On a scope opened by need, every crate past the owner is a caller whose edition is read at
     // its first call (job_texts.rs `JobTexts::caller`).
     let mut by_need: Option<(&'n [crate::front_load::Unopened], &'n dyn crate::front_load::OpenByNeed)> = None;
     let from = match crates {
         ScopeCrates::Opened(crates) => {
-            let mut records: Vec<CrateRecords<'n>, &'n Frame> = Vec::with_capacity_in(count, frame);
+            let mut records: Vec<CrateRecords<'n>, &'n Frame> = Vec::with_capacity(count);
             for (at, one) in crates.iter().enumerate() {
                 records.push(one.records);
                 crate_names.push(one.name);
@@ -654,7 +654,7 @@ fn encode<'f>(graph: Input, rows: &[(usize, Input)], frame: &'f Frame, scratch: 
         }
     }
     sorted.sort_unstable_by_key(|(at, _)| *at);
-    let mut out = Vec::with_capacity_in(HEAD + ROW * sorted.len(), frame);
+    let mut out = Vec::with_capacity(HEAD + ROW * sorted.len());
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&graph.at.0.0);
     out.extend_from_slice(&graph.out.0);
@@ -1849,7 +1849,7 @@ pub(crate) fn read_crates<'n, 'm: 'n>(
     heap: &'static blaze_own::Heap,
 ) -> Result<RunCrates<'n>, RunNamesError> {
     let list: &'n CrateList<'static> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(program.list, frame));
-    let mut crates: Vec<Crate<'n>, &'n Frame> = Vec::with_capacity_in(program.crates.len(), frame);
+    let mut crates: Vec<Crate<'n>, &'n Frame> = Vec::with_capacity(program.crates.len());
     for (at, input) in program.crates.iter() {
         let crate_name = CrateGraph::name(list, *at);
         let records: CrateRecords<'m> = read.records(store, input, list.key(*at), heap.alloc()).map_err(|error| RunNamesError::Records { crate_name, error: std::boxed::Box::new_in(error, Global) })?;
@@ -1941,7 +1941,7 @@ pub(crate) fn names_in<'n>(
         RunScope::Opened(crates) => ScopeCrates::Opened(crates),
         RunScope::ByNeed(scope) => ScopeCrates::ByNeed(scope),
     };
-    let made = names_records_envs(root, scope, trees, corrected, procs, std::vec::Vec::new_in(Global), envs, Some(snapshot), None, frame, heap.alloc()).map_err(|error| match error {
+    let made = names_records_envs(root, scope, trees, corrected, procs, std::vec::Vec::new(), envs, Some(snapshot), None, frame, heap.alloc()).map_err(|error| match error {
         NamesError::Items { at, why } => NamesInError::Items { crate_name: rows.get(at).map_or("?", |&world_at| CrateGraph::name(list, world_at)), why },
     })?;
     Ok(NamesRecords { records: made.records, frame, lang_crates: lang, body_sources: Some(made.sources), impl_shelf })

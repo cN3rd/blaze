@@ -166,7 +166,7 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
 
     let put_scope = |krate: Name, expansions: &[Key], hb: Key, tree: Option<Key>, fx: Key| -> Result<Key, record::EncodeError> {
         let count = u32::try_from(expansions.len()).expect("small expansion count");
-        let mut directory = Vec::new_in(alloc);
+        let mut directory = Vec::new();
         for word in [count, DIRECTORY_FORM, count, 0] {
             directory.extend_from_slice(&word.to_le_bytes());
         }
@@ -181,7 +181,7 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
         }
         let empty: &[u8] = &[];
         let payload = crate::names::sections::write(0, [empty, empty, empty, empty, empty, directory.as_slice(), empty, empty]);
-        let mut parts = Vec::new_in(alloc);
+        let mut parts = Vec::new();
         parts.push(Part { name: Name::links_of(krate), locate: Locate::Source(ContentId([99; 32])), place: 0 });
         parts.push(Part { name: semantic_deps_part_name(krate), locate: Locate::Source(deps_key.0), place: 0 });
         parts.push(Part { name: held_bodies_part_name(krate), locate: Locate::Source(hb.0), place: 1 });
@@ -192,7 +192,7 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
         let listed = record::Listed { parts: parts.as_slice(), paths: &[], findings: &[] };
         let encoded = record::write_listed_head(krate, krate.subject, ContentId::default(), &[], &listed, payload.len(), alloc);
         let head = encoded.try_as_slice()?;
-        let mut bytes = Vec::with_capacity_in(head.len() + payload.len(), alloc);
+        let mut bytes = Vec::with_capacity(head.len() + payload.len());
         bytes.extend_from_slice(head);
         bytes.extend_from_slice(&payload);
         let key = blaze_drive::key::content_key(&bytes);
@@ -213,7 +213,7 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
     let partial = put_scope(a, &[exp_1, exp_2], hb_a, None, fx_a)?;
     lent.commit().expect("commit scopes and children");
 
-    let mut out = Vec::new_in(alloc);
+    let mut out = Vec::new();
     assert_eq!(verify_page_record(&lent, a, scope_a, &mut out).expect("scope with expansions"), (5, false));
     assert_eq!(&out[..5], &[exp_1, exp_2, hb_a, tree_a, fx_a].map(cas));
     assert_eq!(&out[5..], &[cas(deps_key)]);
@@ -272,11 +272,11 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
         kept.answer.serial = serial;
         kept.answer.rows.insert(name, Row {
             key: tools.key(name, &source), phase: Phase::new(Stage::Outlines, 0), file: name,
-            source, out: record.0, serial, defines: std::vec::Vec::new_in(alloc),
-            reads: std::vec::Vec::new_in(alloc), by_cell: std::vec::Vec::new_in(alloc),
+            source, out: record.0, serial, defines: std::vec::Vec::new(),
+            reads: std::vec::Vec::new(), by_cell: std::vec::Vec::new(),
             findings: 0, inline: false, failed: false,
         });
-        kept.answer.by_file.entry(name).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(name);
+        kept.answer.by_file.entry(name).or_insert_with(|| std::vec::Vec::new()).push(name);
         kept.records.insert(name, record);
         kept.causes.insert(name, (serial, Cause::New));
         (name, record)

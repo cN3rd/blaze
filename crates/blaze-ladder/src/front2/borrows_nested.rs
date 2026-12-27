@@ -456,8 +456,8 @@ pub(crate) fn flow_of<'a>(
     alloc: Alloc<'a>,
 ) -> Result<(
     Flow<Alloc<'a>>,
-    std::vec::Vec<ParamOrigin, Alloc<'a>>,
-    Option<std::vec::Vec<(Origin, External), Alloc<'a>>>,
+    std::vec::Vec<ParamOrigin>,
+    Option<std::vec::Vec<(Origin, External)>>,
     Option<Refusal>,
 ), Refusal> {
     // With each flow, its placeholders for the body's type parameters (blaze-borrow

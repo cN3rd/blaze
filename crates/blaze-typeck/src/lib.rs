@@ -595,7 +595,7 @@ fn machine_boxed<'b, 'w, 'c, 'a, W: World, C: TypeCtx>(
     ty: &'c mut C,
     plant: Plant,
     alloc: Alloc<'a>,
-) -> Result<alloc::boxed::Box<Machine<'b, 'w, 'c, 'a, W, C>, Alloc<'a>>, CheckError> {
+) -> Result<alloc::boxed::Box<Machine<'b, 'w, 'c, 'a, W, C>>, CheckError> {
     blaze_own::try_box_in(Machine::new_in(body, reads, ty, plant, alloc)?, alloc)
         .map_err(|r| error::table_alloc(r.why))
 }
@@ -603,7 +603,7 @@ fn machine_boxed<'b, 'w, 'c, 'a, W: World, C: TypeCtx>(
 /// [`Machine::writeback`] of a boxed machine, moved out in this frame, not [`run`]'s.
 #[inline(never)]
 fn writeback_boxed<'a, W: World, C: TypeCtx>(
-    m: alloc::boxed::Box<Machine<'_, '_, '_, 'a, W, C>, Alloc<'a>>,
+    m: alloc::boxed::Box<Machine<'_, '_, '_, 'a, W, C>>,
     log: &mut Option<crate::zir::Guarded<'a, AskLog>>,
 ) -> Result<Outcome<'a>, CheckError> {
     alloc::boxed::Box::into_inner(m).writeback(log)

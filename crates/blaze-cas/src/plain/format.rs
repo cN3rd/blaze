@@ -1695,7 +1695,7 @@ impl Manifest {
     /// byte of the manifest is handed on.
     // #[blaze::max_complexity(O(N))]
     pub(crate) fn encode(&self, most: u64) -> Result<Vec<u8>, StoreError> {
-        let mut out = Vec::with_capacity_in(self.uncompressed_len()?, Global);
+        let mut out = Vec::with_capacity(self.uncompressed_len()?);
         self.encode_into(most, &mut out)?;
         Ok(out)
     }
@@ -1878,7 +1878,7 @@ impl Manifest {
             if bytes.len() < fixed || t > (bytes.len() - fixed) / 56 {
                 return Err(short());
             }
-            let mut manifest = Manifest { generation, segments: Vec::with_capacity_in(s, Global), ..Manifest::default() };
+            let mut manifest = Manifest { generation, segments: Vec::with_capacity(s), ..Manifest::default() };
             let mut local: Map<u64, (), BuildKeyHasher, Global> =
                 Map::with_capacity_and_hasher_in(if r > 0 { s } else { 0 }, BuildKeyHasher::default(), Global);
             for i in 0..s {
@@ -1892,7 +1892,7 @@ impl Manifest {
                 }
                 manifest.push_segment(seg);
             }
-            let mut retired = Vec::with_capacity_in(r, Global);
+            let mut retired = Vec::with_capacity(r);
             for i in 0..r {
                 let at = MANIFEST_HEADER + SEGMENT_ROW * s + 24 * i;
                 let log = match u32_at(bytes, at + 8) {
@@ -1910,7 +1910,7 @@ impl Manifest {
                 }
                 retired.push(Retired { id, log, since_ns: u64_at(bytes, at + 16), lost });
             }
-            let mut leases = Vec::with_capacity_in(l, Global);
+            let mut leases = Vec::with_capacity(l);
             let mut lease_holders: Map<u64, (), BuildKeyHasher, Global> =
                 Map::with_capacity_and_hasher_in(if l > 1 { l } else { 0 }, BuildKeyHasher::default(), Global);
             for i in 0..l {
@@ -1931,7 +1931,7 @@ impl Manifest {
                 }
                 leases.push(it);
             }
-            let mut roots = Vec::with_capacity_in(t, Global);
+            let mut roots = Vec::with_capacity(t);
             let mut at = fixed;
             for _ in 0..t {
                 if bytes.len() < at + 51 {
@@ -2001,7 +2001,7 @@ fn take<const N: usize>(input: &mut &[u8]) -> Option<[u8; N]> {
 
 impl<K: Eq> Edits<K> {
     fn new() -> Self {
-        Self { removed: Vec::new_in(Global), inserted: Vec::new_in(Global) }
+        Self { removed: Vec::new(), inserted: Vec::new() }
     }
 
     /// Skip equal rows, even when earlier removals shift their indices. Only
@@ -2098,7 +2098,7 @@ impl<K: Eq> Edits<K> {
             }
             base.extend(added);
         } else {
-            let mut merged = Vec::with_capacity_in(base.len() - self.removed.len() + added.len(), Global);
+            let mut merged = Vec::with_capacity(base.len() - self.removed.len() + added.len());
             let mut removed = self.removed.into_iter().peekable();
             let mut inserted = self.inserted.into_iter().zip(added).peekable();
             for (i, row) in base.drain(..).enumerate() {
@@ -2215,7 +2215,7 @@ impl ManifestDelta {
         if u32::try_from(capacity).is_err() || isize::try_from(capacity).is_err() {
             return Err(StoreError::Manifest { generation: self.added.generation, what: "delta exceeds slot length", at: 0 });
         }
-        let mut bytes = Vec::with_capacity_in(capacity, Global);
+        let mut bytes = Vec::with_capacity(capacity);
         bytes.extend_from_slice(&DELTA_MAGIC);
         bytes.extend_from_slice(&self.added.generation.to_le_bytes());
         bytes.extend_from_slice(&self.prev.generation.to_le_bytes());
@@ -2544,7 +2544,7 @@ pub fn find_many<'a, A: core::alloc::Allocator + Clone>(n: usize, keys: &[Conten
 /// segment's write (blaze-core's effect owns it); `entries` may be in any allocator.
 pub(crate) fn sorted_run(entries: &mut [Entry]) -> Result<Vec<u8>, StoreError> {
     entries.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-    let mut out = Vec::with_capacity_in(entries.len() * ENTRY, Global);
+    let mut out = Vec::with_capacity(entries.len() * ENTRY);
     let mut last: Option<Entry> = None;
     for &entry in entries.iter() {
         match last {
@@ -3171,7 +3171,7 @@ use super::{
                     let mut run = CapVec::with_capacity(entries.len() * ENTRY);
                     for ((entry, payload), &pad) in entries.iter().zip(payloads.iter()).zip(pads.iter()) {
                         let len = payload.len() + usize::from(pad);
-                        let mut piece = Vec::with_capacity_in(len, Global);
+                        let mut piece = Vec::with_capacity(len);
                         piece.extend_from_slice(payload);
                         piece.resize(len, 0);
                         pieces.push((entry.at, piece));
@@ -3251,7 +3251,7 @@ use super::{
                 {
                     let mut seg_bytes = CapVec::with_capacity(total);
                     materialize_segment(&got_par, entries, slice_refs, pad_refs, &mut seg_bytes);
-                    let mut contiguous = Vec::new_in(&root);
+                    let mut contiguous = Vec::new();
                     let whole = seal_into(
                         ns,
                         Temperature::Hot,

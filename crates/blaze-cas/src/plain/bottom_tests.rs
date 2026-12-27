@@ -129,9 +129,9 @@ fn value(n: u32) -> cap::Vec<u8> {
 fn cfg(opens: u64) -> PlainConfig<System> {
     let mut machine = PlainConfig::empty_machine(System);
     machine.insert(b"/sim");
-    let mut writes = Vec::new_in(System);
+    let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new_in(System);
+    let mut reads = Vec::new();
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "a plain name"),

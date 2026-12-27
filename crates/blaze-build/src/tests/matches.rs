@@ -107,7 +107,7 @@ fn tuples_refs_chars_ranges_slices_and_ors_match_in_order() {
     let Ok(slice) = b.types.intern(PNode::Slice(u8_ty)) else { panic!("a type interns") };
     let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice)) else { panic!("a type interns") };
     let cast = |b: &mut BodyBuf, x: ExprId| b.e(Expr::Cast { operand: x, ty: u32_ty });
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
 
     // let t = (3u32, 'q'); let a: u32 = match &t { .. };
     let t = b.bind("t");
@@ -300,7 +300,7 @@ fn binding_ors_consts_floats_and_strings_match_by_value() {
     w.consts.push((ItemKey(30), Some(record(&[5, 0, 0, 0], 2))));
     let mut b = BodyBuf::new();
     let Ok(u32_ty) = b.types.intern(U32) else { panic!("a type interns") };
-    let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+    let mut stmts: Vec<Stmt, Global> = Vec::new();
     let let_u32 =|b: &mut BodyBuf, stmts: &mut Vec<Stmt, Global>, name: &str, init: ExprId| -> PatId {
         let p = b.bind(name);
         stmts.push(Stmt::Let { pat: p, ty: Some(u32_ty), init: Some(init), else_: None });
@@ -447,7 +447,7 @@ fn a_match_by_tests_moves_a_part_out_and_drops_the_rest_once() {
         [(false, 1, &[9, 1, 2, 3]), (false, 0, &[9, 7, 1, 2, 3]), (true, 1, &[2, 3, 9, 1]), (true, 0, &[1, 2, 3, 9, 7])];
     for (temp, sel, want) in cases {
         let mut b = BodyBuf::new();
-        let mut stmts: Vec<Stmt, Global> = Vec::new_in(Global);
+        let mut stmts: Vec<Stmt, Global> = Vec::new();
         let s = b.int(sel, None);
         let (g1, g2, g3) = (g_lit(&mut b, 1), g_lit(&mut b, 2), g_lit(&mut b, 3));
         let value = b.tuple(&[s, g1, g2, g3]);

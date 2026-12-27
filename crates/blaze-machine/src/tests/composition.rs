@@ -2,7 +2,7 @@
 
 use crate::{
     Batch, BatchReady, CancelAction, CancelReason, Chain, ChainOutcome, DoStep, DriveError, DriveOpts,
-    FixedVec, FnDoWorkflow, GraceBudget, Handler, Join, Machine, Perform, Race, Request, ScopeBudget,
+    ArrayVec, FnDoWorkflow, GraceBudget, Handler, Join, Machine, Perform, Race, Request, ScopeBudget,
     Script, ScriptError, Stopped, Turn, drive, drive_do, must_ok, run_sub,
 };
 
@@ -65,12 +65,12 @@ impl Handler<Batch<StatReq, 4>> for FanOutHandler {
     fn perform<Out>(
         &mut self,
         request: Batch<StatReq, 4>,
-        deliver: impl FnOnce(Perform<FixedVec<BatchReady<u64>, 4>>) -> Out,
+        deliver: impl FnOnce(Perform<ArrayVec<BatchReady<u64>, 4>>) -> Out,
     ) -> Result<Out, Self::Error> {
-        let mut out: FixedVec<BatchReady<u64>, 4> = FixedVec::new();
+        let mut out: ArrayVec<BatchReady<u64>, 4> = ArrayVec::new();
         for (i, req) in request.into_items().iter().enumerate() {
             let idx = must_ok(u16::try_from(i));
-            assert!(out.push(BatchReady { index: idx, answer: u64::from(req.0) * 10 }).is_ok());
+            assert!(out.try_push(BatchReady { index: idx, answer: u64::from(req.0) * 10 }).is_ok());
         }
         Ok(deliver(Perform::Answered(out)))
     }
@@ -97,7 +97,7 @@ impl Machine for StatBatchMachine {
 
     fn resume(
         self,
-        answer: FixedVec<BatchReady<u64>, 4>,
+        answer: ArrayVec<BatchReady<u64>, 4>,
         _cx: &mut (),
     ) -> Turn<Self, Self::Req, Self::Out, Self::Err> {
         let sum: u64 = answer.iter().map(|r| r.answer).sum();

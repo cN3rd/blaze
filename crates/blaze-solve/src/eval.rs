@@ -20,15 +20,13 @@
 //! fill ([`crate::facts::Stopping`]) stops the whole evaluation (`Stop::Need`): then every
 //! snapshot is rolled back and the caller fills the fact and asks the root again.
 
-use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::cap::{Arc, Vec as CapVec};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
+use alloc::sync::Arc;
+use alloc::vec::Vec as CapVec;
 use alloc::vec::Vec;
 
 use crate::DbspSolveStats;
@@ -38,7 +36,6 @@ use crate::congruence::{CanonTyId, CongruenceError, CongruencePlant, CongruenceT
 use crate::error::{Limit, Malformed, SolveError, Stop};
 use crate::facts::{Ask, Facts, ImplFlags, ImplPolarity, Question, Read, Source as FactSource, Stopping, TraitFlags};
 use crate::fold::{self, Scratch};
-use crate::guarded::guard;
 use crate::readlog::{ReadLog, SegLog};
 use crate::search::{Ans, FIXPOINT_STEP_LIMIT, Heads, Inputs, MAX_DEPTH, PathKind, Prov};
 use crate::share::{self, Audit, GoalHit, GoalKey, NewGoal, Refuse, ShareError, ShareOpts, ShareRefused, SharedAns, SharedGoal, Taken};
@@ -246,22 +243,22 @@ enum EnvShare {
 /// The solver: its tables live as long as the allocator, across goals (the global cache, the
 /// interned inputs and envs). A solver serves one term arena. `E` is the derivation sink
 /// (witness.rs, rule 78): `NoDerivation` by default.
-pub struct Solver<'a, E = NoDerivation> {
+pub struct Solver<E = NoDerivation> {
     /// The choice each framed `Yes` goal's merge made (witness.rs).
     emit: E,
-    alloc: Alloc<'a>,
-    pub(crate) inputs: Inputs<'a>,
-    pub(crate) resps: Responses<'a>,
+
+pub(crate) inputs: Inputs,
+    pub(crate) resps: Responses,
     env_clauses: CapVec<Clause>,
     env_rows: CapVec<(u32, u32)>,
     env_properties: CapVec<(u32, EnvShare)>,
-    env_map: Map<u64, u32, FixedState, Alloc<'a>>,
+    env_map: Map<u64, u32, FixedState>,
     env_next: CapVec<u32>,
     env_words: CapVec<u32>,
     env_word_rows: CapVec<(u32, u32)>,
-    canon: Canon<'a>,
-    decode: Decode<'a>,
-    scratch: Scratch<'a>,
+    canon: Canon,
+    decode: Decode,
+    scratch: Scratch,
     words: CapVec<u32>,
     tmp: CapVec<u32>,
     frames: CapVec<Frame>,
@@ -274,17 +271,17 @@ pub struct Solver<'a, E = NoDerivation> {
     goals: CapVec<Pending>,
     origs: CapVec<Ty>,
     /// Every frame's read list, a set per frame (readlog.rs).
-    reads: ReadLog<'a>,
+    reads: ReadLog,
     /// Every frame's nested goals (input ids), a set per frame.
-    nested_ids: SegLog<'a>,
+    nested_ids: SegLog,
     added: CapVec<Added>,
-    deferred: Vec<(Ty, Ty), Alloc<'a>>,
+    deferred: Vec<(Ty, Ty)>,
     resp_goals: CapVec<RespGoal>,
     langs: Langs,
     universe: u32,
     limit: u32,
     /// The ground fast path's reads, by (term, marker trait) (solve.md (c)).
-    marker_reads: Map<(u32, u8), (usize, usize, bool), FixedState, Alloc<'a>>,
+    marker_reads: Map<(u32, u8), (usize, usize, bool), FixedState>,
     marker_pool: CapVec<u32>,
     /// A measurement, off unless asked for ([`Solver::keep_root_keys`]): a 64-bit digest of
     /// each ground root goal's canonical input with its environment's canonical words in place
@@ -292,14 +289,14 @@ pub struct Solver<'a, E = NoDerivation> {
     root_keys: Option<CapVec<u64>>,
     /// A measurement, off unless asked for ([`Solver::trace_on`]): every candidate, merge and
     /// root evaluation of the goals of one trait (witness.rs, "the trait-goal trace").
-    trace: Option<Trace<'a>>,
+    trace: Option<Trace>,
     /// The rows of the one [`Solver::why_no`] running, `None` otherwise (why_no.rs): on
     /// demand for one goal reported unmet, never a mode.
-    why: NoLog<'a>,
+    why: NoLog,
     /// Whether [`Solver::why_no`] or [`Solver::why_maybe`] is running: every goal is framed.
     why_on: bool,
     /// The rows of the one [`Solver::why_maybe`] running (why_maybe.rs), empty otherwise.
-    maybe: MaybeLog<'a>,
+    maybe: MaybeLog,
     /// Whether [`Solver::why_maybe`] is running: every hook of its rows tests this one flag.
     maybe_on: bool,
     /// The plain-goal memo: a goal whose shallow-resolved top-level terms hold no bindable
@@ -309,7 +306,7 @@ pub struct Solver<'a, E = NoDerivation> {
     /// words are a function of those handles alone (`goal_input` reads `tys` only to resolve
     /// variables), so a hit skips the canonical walk and restores `canon.orig` directly; at
     /// most [`MAX_PLAIN`] entries.
-    plain: Map<PlainKey, u32, FixedState, Alloc<'a>>,
+    plain: Map<PlainKey, u32, FixedState>,
     /// Whether the root being solved shares its goals (its source hands a table:
     /// `facts::Source::goals`): `finish` then keeps each final goal in `share_new`.
     sharing: bool,
@@ -324,20 +321,20 @@ pub struct Solver<'a, E = NoDerivation> {
     share_key: CapVec<u32>,
     share_got: Taken,
     share_ids: CapVec<u32>,
-    share_work: fold::VisitDag<'a>,
+    share_work: fold::VisitDag,
     /// Per-body memo of facts already verified and replayed under [`share::ReplayMode::SameScope`]
     /// (capped at [`MAX_PLAIN`], rule 18): maps `Question -> (digest, Option<read_id>)` so
     /// repeated shared-goal hits verify and collect interned read ids in O(1) without calling
     /// `Ask::replay`, `Source::fill`, or `ReadLog::intern` again.
-    share_verified: Map<Question, (u64, Option<u32>), FixedState, Alloc<'a>>,
+    share_verified: Map<Question, (u64, Option<u32>), FixedState>,
     congruence: CongruenceTable,
     congruence_generation: u64,
-    congruence_inputs: Map<u32, CanonTyId, FixedState, Alloc<'a>>,
-    congruence_keys: Map<CanonTyId, u32, FixedState, Alloc<'a>>,
+    congruence_inputs: Map<u32, CanonTyId, FixedState>,
+    congruence_keys: Map<CanonTyId, u32, FixedState>,
     congruence_reads: CapVec<Read>,
     congruence_proofs: CapVec<ProjectionProof>,
     /// Classes already assigned a concrete output by a projection proof.
-    projection_outputs: Set<CanonTyId, FixedState, Alloc<'a>>,
+    projection_outputs: Set<CanonTyId, FixedState>,
     congruence_plant: CongruencePlant,
     dbsp_epoch: Option<Arc<AtomicU64>>,
     dbsp_revision: Option<u64>,
@@ -558,45 +555,13 @@ fn coinductive_as_inductive() -> bool {
     false
 }
 
-impl<E> Drop for Solver<'_, E> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.env_clauses, CapVec::new()));
-        drop(core::mem::replace(&mut self.env_rows, CapVec::new()));
-        drop(core::mem::replace(&mut self.env_properties, CapVec::new()));
-        drop(core::mem::replace(&mut self.env_next, CapVec::new()));
-        drop(core::mem::replace(&mut self.env_words, CapVec::new()));
-        drop(core::mem::replace(&mut self.env_word_rows, CapVec::new()));
-        drop(core::mem::replace(&mut self.words, CapVec::new()));
-        drop(core::mem::replace(&mut self.tmp, CapVec::new()));
-        drop(core::mem::replace(&mut self.frames, CapVec::new()));
-        drop(core::mem::replace(&mut self.cands, CapVec::new()));
-        drop(core::mem::replace(&mut self.cands_buf, CapVec::new()));
-        drop(core::mem::replace(&mut self.dones, CapVec::new()));
-        drop(core::mem::replace(&mut self.merge_dones, CapVec::new()));
-        drop(core::mem::replace(&mut self.resp_goals, CapVec::new()));
-        drop(core::mem::replace(&mut self.goals, CapVec::new()));
-        drop(core::mem::replace(&mut self.added, CapVec::new()));
-        drop(core::mem::replace(&mut self.origs, CapVec::new()));
-        drop(core::mem::replace(&mut self.marker_pool, CapVec::new()));
-        drop(core::mem::replace(&mut self.share_hits, CapVec::new()));
-        drop(core::mem::replace(&mut self.congruence, CongruenceTable::new()));
-        drop(core::mem::replace(&mut self.congruence_reads, CapVec::new()));
-        drop(core::mem::replace(&mut self.congruence_proofs, CapVec::new()));
-        drop(core::mem::replace(&mut self.share_key, CapVec::new()));
-        drop(core::mem::replace(&mut self.share_got, Taken::new()));
-        drop(core::mem::replace(&mut self.share_ids, CapVec::new()));
-        drop(core::mem::replace(&mut self.share_new, CapVec::new()));
-        drop(Option::take(&mut self.root_keys));
+impl Solver<NoDerivation> {
+    pub fn new() -> Solver {
+        Solver::with_emit(NoDerivation)
     }
 }
 
-impl<'a> Solver<'a, NoDerivation> {
-    pub fn new_in(alloc: Alloc<'a>) -> Solver<'a> {
-        Solver::with_emit_in(alloc, NoDerivation)
-    }
-}
-
-impl<'a> Solver<'a, Derivations> {
+impl Solver<Derivations> {
     /// The choice recorded for `goal` (witness.rs): the candidate the merge chose when the
     /// goal was framed and answered `Yes`. `None`: never framed in this solver (or not `Yes`).
     /// The goal is put in canonical form as the solver does, so a goal with an unconstrained
@@ -711,29 +676,28 @@ fn plain_key<T: Tys>(tys: &T, mode: TypingMode, goal: Goal) -> Result<Option<(Pl
     Ok(Some((PlainKey { mode, env: goal.env, bound: goal.bound, pred }, single_orig)))
 }
 
-impl<'a, E: Emit> Solver<'a, E> {
+impl<E: Emit> Solver<E> {
     /// A solver recording into `emit`. A recording solver turns the auto-trait summaries off
     /// (every structural step is then a goal of its own, with its own choice) and skips the
     /// ground fast path and the request's shared goals (each would answer without a frame,
     /// so without a choice); each shortcut answers as the steps it shortcuts do (tests/cost.rs),
     /// so the answers are the same (crates/blaze-cert/src/emit_tests.rs
     /// `answers_equal_with_and_without_derivations`).
-    pub fn with_emit_in(alloc: Alloc<'a>, emit: E) -> Solver<'a, E> {
+    pub fn with_emit(emit: E) -> Solver<E> {
         let mut s = Solver {
             emit,
-            alloc,
-            inputs: Inputs::new_in(alloc),
-            resps: Responses::new_in(alloc),
+            inputs: Inputs::new(),
+            resps: Responses::new(),
             env_clauses: CapVec::new(),
             env_rows: CapVec::new(),
             env_properties: CapVec::new(),
-            env_map: Map::with_hasher_in(FixedState::default(), alloc),
+            env_map: Map::with_hasher(FixedState::default()),
             env_next: CapVec::new(),
             env_words: CapVec::new(),
             env_word_rows: CapVec::new(),
-            canon: Canon::new_in(alloc),
-            decode: Decode::new_in(alloc),
-            scratch: Scratch::new_in(alloc),
+            canon: Canon::new(),
+            decode: Decode::new(),
+            scratch: Scratch::new(),
             words: CapVec::new(),
             tmp: CapVec::new(),
             frames: CapVec::new(),
@@ -743,23 +707,23 @@ impl<'a, E: Emit> Solver<'a, E> {
             merge_dones: CapVec::new(),
             goals: CapVec::new(),
             origs: CapVec::new(),
-            reads: ReadLog::new_in(alloc),
-            nested_ids: SegLog::new_in(alloc),
+            reads: ReadLog::new(),
+            nested_ids: SegLog::new(),
             added: CapVec::new(),
-            deferred: Vec::new_in(alloc),
+            deferred: Vec::new(),
             resp_goals: CapVec::new(),
             langs: Langs::new(),
             universe: 0,
             limit: RECURSION_LIMIT,
-            marker_reads: Map::with_hasher_in(FixedState::default(), alloc),
+            marker_reads: Map::with_hasher(FixedState::default()),
             marker_pool: CapVec::new(),
             root_keys: None,
             trace: None,
-            why: NoLog::new_in(alloc),
+            why: NoLog::new(),
             why_on: false,
-            maybe: MaybeLog::new_in(alloc),
+            maybe: MaybeLog::new(),
             maybe_on: false,
-            plain: Map::with_hasher_in(FixedState::default(), alloc),
+            plain: Map::with_hasher(FixedState::default()),
             sharing: false,
             share_new: CapVec::new(),
             share_refused_pending: [0; 6],
@@ -767,15 +731,15 @@ impl<'a, E: Emit> Solver<'a, E> {
             share_key: CapVec::new(),
             share_got: Taken::new(),
             share_ids: CapVec::new(),
-            share_work: fold::VisitDag::new_in(alloc),
-            share_verified: Map::with_hasher_in(FixedState::default(), alloc),
+            share_work: fold::VisitDag::new(),
+            share_verified: Map::with_hasher(FixedState::default()),
             congruence: CongruenceTable::new(),
             congruence_generation: 0,
-            congruence_inputs: Map::with_hasher_in(FixedState::default(), alloc),
-            congruence_keys: Map::with_hasher_in(FixedState::default(), alloc),
+            congruence_inputs: Map::with_hasher(FixedState::default()),
+            congruence_keys: Map::with_hasher(FixedState::default()),
             congruence_reads: CapVec::new(),
             congruence_proofs: CapVec::new(),
-            projection_outputs: Set::with_hasher_in(FixedState::default(), alloc),
+            projection_outputs: Set::with_hasher(FixedState::default()),
             congruence_plant: CongruencePlant::None,
             dbsp_epoch: None,
             dbsp_revision: None,
@@ -796,9 +760,6 @@ impl<'a, E: Emit> Solver<'a, E> {
         &self.share_hits
     }
 
-    pub fn alloc(&self) -> Alloc<'a> {
-        self.alloc
-    }
 
     /// Turns shortcuts off: the tests' other strategy.
     #[cfg(test)]
@@ -824,11 +785,11 @@ impl<'a, E: Emit> Solver<'a, E> {
     /// candidate a frame for one of them runs, with what became of it, each merge, and each
     /// root evaluation. A measurement, off by default; asking again starts a new trace.
     pub fn trace_on(&mut self, ask: TraceAsk) {
-        self.trace = Some(Trace::new_in(ask, self.alloc));
+        self.trace = Some(Trace::new(ask));
     }
 
     /// The trace kept since [`Solver::trace_on`], ending it; `None` when none was asked.
-    pub fn take_trace(&mut self) -> Option<Trace<'a>> {
+    pub fn take_trace(&mut self) -> Option<Trace> {
         self.trace.take()
     }
 
@@ -848,8 +809,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         if self.congruence_generation == u64::MAX {
             return Err(CongruenceError::Limit);
         }
-        let alloc = self.alloc;
-        let (id, _) = { self.congruence.intern_canon_term(words, alloc) }?;
+
+        let (id, _) = { self.congruence.intern_canon_term(words) }?;
         Ok(CanonicalTermId { id, generation: self.congruence_generation })
     }
 
@@ -870,8 +831,8 @@ impl<'a, E: Emit> Solver<'a, E> {
     fn reset_congruence(&mut self) {
         // MAX is terminal: no further public IDs can be issued.
         self.congruence_generation = self.congruence_generation.saturating_add(1);
-        let alloc = self.alloc;
-        self.congruence.clear(alloc);
+
+        self.congruence.clear();
         self.congruence_inputs.clear();
         self.congruence_keys.clear();
         self.congruence_reads.clear();
@@ -915,7 +876,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         tys: &mut T,
         facts: &F,
         clauses: &[Clause],
-        reads: &mut Vec<Read, Alloc<'a>>,
+        reads: &mut Vec<Read>,
     ) -> Result<EnvId, Stop> {
         self.env_from(tys, &mut Stopping(facts), clauses, reads)
     }
@@ -927,7 +888,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         tys: &mut T,
         src: &mut S,
         clauses: &[Clause],
-        reads: &mut Vec<Read, Alloc<'a>>,
+        reads: &mut Vec<Read>,
     ) -> Result<EnvId, Stop> {
         let mark = reads.len();
         for _ in 0..MAX_PULLS {
@@ -951,19 +912,16 @@ impl<'a, E: Emit> Solver<'a, E> {
         tys: &mut T,
         facts: &F,
         clauses: &[Clause],
-        reads: &mut Vec<Read, Alloc<'a>>,
+        reads: &mut Vec<Read>,
     ) -> Result<EnvId, Stop> {
         let ask = Ask::new(facts);
         let init_cap = clauses.len().saturating_mul(2).min(MAX_ENV);
-        let storage = self.alloc;
-        let mut clauses_buf = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_cap).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)? };
+
+        let mut clauses_buf = {  CapVec::with_capacity(init_cap) };
         let all = &mut clauses_buf;
-        let mut seen = guard(
-            hashbrown::HashSet::<Clause, foldhash::fast::FixedState>::with_capacity_and_hasher(init_cap, foldhash::fast::FixedState::default()),
-            storage,
-        );
+        let mut seen = hashbrown::HashSet::<Clause, foldhash::fast::FixedState>::with_capacity_and_hasher(init_cap, foldhash::fast::FixedState::default());
         let mut enqueue = |tys: &T, all: &mut CapVec<Clause>, c: Clause| -> Result<(), Stop> {
-            let inserted = seen.0.insert(c);
+            let inserted = seen.insert(c);
             if !inserted {
                 return Ok(());
             }
@@ -994,7 +952,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             i += 1;
             let Pred::Trait { trait_, args, polarity: Polarity::Positive } = c.pred else { continue };
             let def = ask.trait_def(reads, trait_)?;
-            let v = crate::assembly::SmallTys::from_list(tys, args, self.alloc)?;
+            let v = crate::assembly::SmallTys::from_list(tys, args)?;
             for &sp in def.supertraits {
                 let p = crate::assembly::import_pred(tys, &mut self.scratch, def.portable, sp, v.as_slice())?;
                 enqueue(tys, all, Clause { pred: p, bound: c.bound })?;
@@ -1003,7 +961,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         // The key: the clauses' canonical words (rule 21), in the given order.
         self.words.clear();
         let mut universe = 0u32;
-        { 
+        {
             for c in all.iter() {
                 self.words.push(c.bound);
                 self.canon.clear();
@@ -1046,14 +1004,14 @@ impl<'a, E: Emit> Solver<'a, E> {
         let ws = crate::error::row(self.env_words.len())?;
         let end = crate::error::row(self.env_clauses.len().saturating_add(all.len()))?;
         let words_end = crate::error::row(self.env_words.len().saturating_add(self.words.len()))?;
-        { 
-            self.env_map.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.env_rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.env_properties.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.env_words.try_reserve(self.words.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.env_word_rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.env_next.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.env_clauses.try_extend_from_slice(all).map_err(SolveError::Allocation)?;
+        {
+            self.env_map.reserve(1);
+            self.env_rows.reserve(1);
+            self.env_properties.reserve(1);
+            self.env_words.reserve(self.words.len());
+            self.env_word_rows.reserve(1);
+            self.env_next.reserve(1);
+            self.env_clauses.extend_from_slice(all);
             self.env_rows.push((s, end - s));
             self.env_properties.push((universe, sharing));
             self.env_words.extend_from_slice(&self.words);
@@ -1082,7 +1040,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         facts: &F,
         mode: TypingMode,
         goal: Goal,
-        reads: &mut Vec<Read, Alloc<'a>>,
+        reads: &mut Vec<Read>,
     ) -> Result<Answer, Stop> {
         self.evaluate_from(tys, &mut Stopping(facts), mode, goal, reads)
     }
@@ -1095,7 +1053,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         src: &mut S,
         mode: TypingMode,
         goal: Goal,
-        reads: &mut Vec<Read, Alloc<'a>>,
+        reads: &mut Vec<Read>,
     ) -> Result<Answer, Stop> {
         self.evaluate_from_opt(tys, src, mode, goal, Some(reads), false)
     }
@@ -1121,7 +1079,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         src: &mut S,
         mode: TypingMode,
         goal: Goal,
-        reads: &mut Vec<Read, Alloc<'a>>,
+        reads: &mut Vec<Read>,
     ) -> Result<Answer, Stop> {
         self.evaluate_from_opt(tys, src, mode, goal, Some(reads), true)
     }
@@ -1132,10 +1090,10 @@ impl<'a, E: Emit> Solver<'a, E> {
         src: &mut S,
         mode: TypingMode,
         goal: Goal,
-        reads: &mut Vec<Read, Alloc<'a>>,
+        reads: &mut Vec<Read>,
         epoch: &Arc<AtomicU64>,
-        epoch_alloc: Alloc<'a>,
-        stats: &mut DbspSolveStats,
+
+stats: &mut DbspSolveStats,
     ) -> Result<Answer, Stop> {
         if self.dbsp_epoch.as_ref().map_or(true, |old| !Arc::ptr_eq(old, epoch)) {
             self.dbsp_epoch = Some(Arc::clone(epoch));
@@ -1171,7 +1129,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         src: &mut S,
         mode: TypingMode,
         goal: Goal,
-        reads: Option<&mut Vec<Read, Alloc<'a>>>,
+        reads: Option<&mut Vec<Read>>,
         stall_reads_only: bool,
     ) -> Result<Answer, Stop> {
         // The trace's root row (witness.rs): one test of `None` when off.
@@ -1218,8 +1176,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         src: &mut S,
         mode: TypingMode,
         goal: Goal,
-        reads: &mut Vec<Read, Alloc<'a>>,
-    ) -> Result<WhyNo<'a>, Stop> {
+        reads: &mut Vec<Read>,
+    ) -> Result<WhyNo, Stop> {
         let snap = tys.snapshot();
         let off = self.scratch.off;
         // Every ADT's fields a goal of their own (no summary), so a field is a step.
@@ -1234,7 +1192,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         self.rollback(tys, snap);
         let answer = r?;
         let root = self.input_of(&*tys, mode, goal)?;
-        Ok(self.why.walk(root, answer != Answer::No, self.alloc))
+        Ok(self.why.walk(root, answer != Answer::No))
     }
 
     /// Why `goal` is still ambiguous (why_maybe.rs): evaluated again as [`Solver::why_no`]
@@ -1250,8 +1208,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         src: &mut S,
         mode: TypingMode,
         goal: Goal,
-        reads: &mut Vec<Read, Alloc<'a>>,
-    ) -> Result<WhyMaybe<'a>, Stop> {
+        reads: &mut Vec<Read>,
+    ) -> Result<WhyMaybe, Stop> {
         let snap = tys.snapshot();
         let off = self.scratch.off;
         self.scratch.off.summaries = true;
@@ -1266,7 +1224,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         self.rollback(tys, snap);
         let answer = r?;
         let root = self.input_of(&*tys, mode, goal)?;
-        Ok(self.maybe.walk(root, matches!(answer, Answer::Maybe(_)), self.alloc))
+        Ok(self.maybe.walk(root, matches!(answer, Answer::Maybe(_))))
     }
 
     /// `why_maybe`'s row of the frame at `top`, whose merge answered `ans` (`bail`: the
@@ -1393,13 +1351,13 @@ impl<'a, E: Emit> Solver<'a, E> {
         src: &mut S,
         mode: TypingMode,
         goal: Goal,
-        mut reads: Option<&mut Vec<Read, Alloc<'a>>>,
+        mut reads: Option<&mut Vec<Read>>,
         stall_reads_only: bool,
     ) -> Result<Answer, Stop> {
         // A first bare goal may use zero for the empty environment. Intern it
         // before answering so a later nonempty environment cannot reuse its key.
         if goal.env == EnvId(0) && self.env_rows.is_empty() {
-            self.env_once(tys, src.facts(), &[], &mut Vec::new_in(self.alloc))?;
+            self.env_once(tys, src.facts(), &[], &mut Vec::new())?;
         }
         if crate::index(goal.env.0) >= self.env_rows.len() {
             return Err(Stop::Error(SolveError::Malformed(Malformed::Canonical { at: 1 })));
@@ -1408,7 +1366,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             self.refresh_congruence_epoch();
         }
         self.scratch.stats.evaluations += 1;
-        // A recording solver frames every goal (`with_emit_in`), as `why_no` does.
+        // A recording solver frames every goal (`with_emit`), as `why_no` does.
         if !E::ON && !self.why_on && !self.dbsp_active {
             if let Some(a) = self.fast_path(tys, mode, goal, if stall_reads_only { None } else { reads.as_deref_mut() })? {
                 self.scratch.stats.fast_path += 1;
@@ -1437,13 +1395,13 @@ impl<'a, E: Emit> Solver<'a, E> {
                     // Finish every fallible export before apply_root commits inference.
                     let count = self.reads.seg.from(reads_lo).len();
                     if marker.is_some() {
-                        self.marker_reads.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-                        { 
-                            self.marker_pool.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+                        self.marker_reads.reserve(1);
+                        {
+                            self.marker_pool.reserve(count);
                         }
                     }
                     if let Some(out) = reads.as_deref_mut() {
-                        out.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+                        out.reserve(count);
                         self.reads.export(reads_lo, out)?;
                     }
                     let answer = self.apply_root(tys, ans, orig_lo)?;
@@ -1511,7 +1469,7 @@ impl<'a, E: Emit> Solver<'a, E> {
     /// The ground fast path (solve.md (c)): a global ground type's answer for a marker trait,
     /// kept in its `markers` byte, with the reads it was valid by.
     fn fast_path<T: Tys>(
-        &mut self, tys: &T, mode: TypingMode, goal: Goal, reads: Option<&mut Vec<Read, Alloc<'a>>>,
+        &mut self, tys: &T, mode: TypingMode, goal: Goal, reads: Option<&mut Vec<Read>>,
     ) -> Result<Option<Answer>, SolveError> {
         let Some(EmptyEnvMarker { ty, marker }) = self.marker_of(tys, mode, goal) else { return Ok(None) };
         let Some(holds) = tys.markers(ty).get(marker) else { return Ok(None) };
@@ -1524,7 +1482,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             let bad = || SolveError::Malformed(crate::error::bad_pred());
             let ids = self.marker_pool.get(s..s.checked_add(l).ok_or_else(bad)?).ok_or_else(bad)?;
             let mark = reads.len();
-            reads.try_reserve(ids.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            reads.reserve(ids.len());
             for &id in ids {
                 let Some(read) = self.reads.read(id) else {
                     reads.truncate(mark);
@@ -1555,7 +1513,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let Some(r) = ans else { return Ok(Answer::No) };
         self.resp_goals.clear();
         let origs = self.origs.get(crate::index(orig_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-        let ok = { 
+        let ok = {
             self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals)?
         };
         if !ok {
@@ -1593,7 +1551,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let input = self.inputs.intern(&self.words)?;
         if let Some((k, single_orig)) = key {
             if self.canon.orig.len() == usize::from(single_orig.is_some()) && self.plain.len() < MAX_PLAIN {
-                self.plain.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+                self.plain.reserve(1);
                 let _previous: Option<_> = self.plain.insert(k, input);
             }
         }
@@ -1625,7 +1583,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             }
         }
         let orig_lo = crate::error::row(self.origs.len())?;
-        {  self.origs.try_extend_from_slice(&self.canon.orig).map_err(SolveError::Allocation)?; }
+        {  self.origs.extend_from_slice(&self.canon.orig); }
         // `why_no` frames the goal again, so each goal under it is seen (why_no.rs).
         if !self.why_on {
             if let Some(e) = self.inputs.lookup(input, self.limit, true) {
@@ -1754,7 +1712,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         Ok(if local { Some(Refuse::Local) } else { None })
     }
 
-    fn share_projection_term<T: Tys>(tys: &T, work: &mut fold::VisitDag<'a>, t: Ty, local: &mut bool) -> Result<(), SolveError> {
+    fn share_projection_term<T: Tys>(tys: &T, work: &mut fold::VisitDag, t: Ty, local: &mut bool) -> Result<(), SolveError> {
         if *local {
             return Ok(());
         }
@@ -1768,7 +1726,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         })
     }
 
-    fn share_visit<T: Tys>(tys: &T, work: &mut fold::VisitDag<'a>, t: Ty, local: &mut bool) -> Result<(), SolveError> {
+    fn share_visit<T: Tys>(tys: &T, work: &mut fold::VisitDag, t: Ty, local: &mut bool) -> Result<(), SolveError> {
         if *local {
             return Ok(());
         }
@@ -1832,7 +1790,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             return Err(SolveError::Limit(Limit::CanonicalSize));
         }
         out.clear();
-        { 
+        {
             out.push(share::SOLVER_CODE_ID);
             out.push(self.limit);
             out.push(*mode);
@@ -1849,9 +1807,9 @@ impl<'a, E: Emit> Solver<'a, E> {
             return Some(self.congruence.class_id(id));
         }
         let mut words = core::mem::replace(&mut self.share_key, CapVec::new());
-        let alloc = self.alloc;
+
         let id = self.key_words(input, &mut words).ok().and_then(|()| {
-            self.congruence.intern_canon_goal_key(&words, alloc).ok().map(|(id, _)| id)
+            self.congruence.intern_canon_goal_key(&words).ok().map(|(id, _)| id)
         });
         core::mem::swap(&mut self.share_key, &mut words);
         if let Some(id) = id {
@@ -1862,7 +1820,7 @@ impl<'a, E: Emit> Solver<'a, E> {
 
     fn copy_reads(&self, ids: &[u32], out: &mut CapVec<Read>) -> Result<(), SolveError> {
         out.clear();
-        { 
+        {
             for &id in ids {
                 out.push(self.reads.read(id).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?);
             }
@@ -1873,17 +1831,17 @@ impl<'a, E: Emit> Solver<'a, E> {
     fn learn_root_projection<F: Facts>(&mut self, facts: &F, input: u32, ans: Ans, root_lo: usize, depth: u32) {
         let Some(ans) = ans else { return };
         let mut key = core::mem::replace(&mut self.share_key, CapVec::new());
-        let mut got = guard(core::mem::replace(&mut self.share_got, Taken::new()), self.alloc);
+        let mut got = (core::mem::replace(&mut self.share_got, Taken::new()));
         // Never learn a projection from a partial list of premises.
         if self.key_words(input, &mut key).is_ok()
-            && self.copy_reads(self.reads.seg.from(root_lo), &mut got.0.reads).is_ok()
+            && self.copy_reads(self.reads.seg.from(root_lo), &mut got.reads).is_ok()
         {
-            got.0.words.clear();
-            {  got.0.words.extend_from_slice(self.resps.words_of(ans)); }
-            self.learn_projection(facts, &key, self.resps.certainty(ans), &got.0.words, &got.0.reads, depth);
+            got.words.clear();
+            {  got.words.extend_from_slice(self.resps.words_of(ans)); }
+            self.learn_projection(facts, &key, self.resps.certainty(ans), &got.words, &got.reads, depth);
         }
         core::mem::swap(&mut self.share_key, &mut key);
-        core::mem::swap(&mut self.share_got, &mut got.0);
+        core::mem::swap(&mut self.share_got, &mut got);
     }
 
     fn learn_projection<F: Facts>(
@@ -1906,15 +1864,15 @@ impl<'a, E: Emit> Solver<'a, E> {
             let Some(value) = Responses::single_value_words(response) else { return };
             Some(value)
         };
-        let storage = self.alloc;
-        { let alloc = storage;
+
+        {
             // One retry after clearing stale evidence. Re-intern both operands
             // because no node or label survives the reset.
             for _ in 0..2 {
                 let Ok(proof) = u32::try_from(self.congruence_proofs.len()) else { return };
                 let terms = match value {
-                    Some(value) => self.congruence.intern_goal_projection_value(key, value, alloc),
-                    None => self.congruence.intern_goal_projection(key, alloc),
+                    Some(value) => self.congruence.intern_goal_projection_value(key, value),
+                    None => self.congruence.intern_goal_projection(key),
                 };
                 let Ok(Some((alias, output))) = terms else { return };
                 let equal = self.congruence.equiv(alias, output);
@@ -1924,8 +1882,8 @@ impl<'a, E: Emit> Solver<'a, E> {
                     continue;
                 }
                 let mut premises = CapVec::new();
-                if self.congruence.explain_goal(key, &mut premises, alloc).is_err()
-                    || value.is_some_and(|value| self.congruence.explain_term(value, &mut premises, alloc).is_err())
+                if self.congruence.explain_goal(key, &mut premises).is_err()
+                    || value.is_some_and(|value| self.congruence.explain_term(value, &mut premises).is_err())
                 {
                     return;
                 }
@@ -1959,7 +1917,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 let mark = self.congruence.checkpoint();
                 let output_class = self.congruence.class_id(output);
                 let mut depth = depth.saturating_add(1);
-                if self.congruence.merge_proven(alias, output, self.congruence_plant, proof, alloc).is_ok() {
+                if self.congruence.merge_proven(alias, output, self.congruence_plant, proof).is_ok() {
                     let start = self.congruence_reads.len();
                     self.congruence_reads.extend_from_slice(reads);
                     let mut previous = None;
@@ -2055,10 +2013,10 @@ impl<'a, E: Emit> Solver<'a, E> {
         let projection = matches!(goal.pred, Pred::Projection { .. } | Pred::NormalizesTo { .. });
         let canonical = if rewrite { self.intern_goal_input(input) } else { None };
         let mut kw = core::mem::replace(&mut self.share_key, CapVec::new());
-        let mut got = guard(core::mem::replace(&mut self.share_got, Taken::new()), self.alloc);
-        let r = self.share_root_with(tys, src, input, opts, canonical, rewrite, projection, &mut kw, &mut got.0);
+        let mut got = (core::mem::replace(&mut self.share_got, Taken::new()));
+        let r = self.share_root_with(tys, src, input, opts, canonical, rewrite, projection, &mut kw, &mut got);
         core::mem::swap(&mut self.share_key, &mut kw);
-        core::mem::swap(&mut self.share_got, &mut got.0);
+        core::mem::swap(&mut self.share_got, &mut got);
         r
     }
 
@@ -2111,11 +2069,11 @@ impl<'a, E: Emit> Solver<'a, E> {
             if !Self::rewrite_answer(got) {
                 return Ok(Shared::Miss);
             }
-            let storage = self.alloc;
+
             let mut proof = CapVec::new();
-            let explains = { let alloc = storage;
-                self.congruence.explain_goal(key.words, &mut proof, alloc) == Ok(class)
-                    && self.congruence.explain_goal(rep.words, &mut proof, alloc) == Ok(class)
+            let explains = {
+                self.congruence.explain_goal(key.words, &mut proof) == Ok(class)
+                    && self.congruence.explain_goal(rep.words, &mut proof) == Ok(class)
             };
             if !explains || proof.is_empty() {
                 return Ok(Shared::Miss);
@@ -2193,7 +2151,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             }
         }
         self.scratch.stats.shared_hits += 1;
-        { 
+        {
             self.share_hits.push(GoalHit { key: digest, reads_digest: representative_reads_digest });
         }
         if opts.audit {
@@ -2464,7 +2422,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let nested_lo = crate::error::row(self.nested_ids.len())?;
         *self.inputs.on_stack.get_mut(crate::index(input)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = at;
         self.scratch.stats.frames += 1;
-        { 
+        {
             snaps.push(tys.snapshot());
             probes.push(None);
             self.frames.push(Frame {
@@ -2642,7 +2600,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         Err(Stop::Error(SolveError::Limit(Limit::Pulls)))
     }
 
-    fn cx<'c, T: Tys, F: Facts>(&'c mut self, tys: &'c mut T, facts: &'c F, top: usize) -> Result<Cx<'c, 'a, T, F>, Stop> {
+    fn cx<'c, T: Tys, F: Facts>(&'c mut self, tys: &'c mut T, facts: &'c F, top: usize) -> Result<Cx<'c, T, F>, Stop> {
         let &f = self.frames.get(top).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         self.reads.lo = f.reads_lo;
         Ok(Cx {
@@ -2658,7 +2616,6 @@ impl<'a, E: Emit> Solver<'a, E> {
             goal: f.goal,
             env: env_slice(&self.env_clauses, &self.env_rows, f.goal.env),
             mode: f.mode,
-            alloc: self.alloc,
         })
     }
 
@@ -2687,8 +2644,8 @@ impl<'a, E: Emit> Solver<'a, E> {
                 return Err(Stop::Error(SolveError::Malformed(Malformed::Canonical { at: 0 })));
             }
         }
-        { 
-            self.origs.try_extend_from_slice(self.decode.slots()).map_err(SolveError::Allocation)?;
+        {
+            self.origs.extend_from_slice(self.decode.slots());
         }
         let vars = crate::error::row(self.decode.slots().len())?;
         let &(env_universe, _) = self.env_properties.get(crate::index(goal.env.0))
@@ -2750,8 +2707,8 @@ impl<'a, E: Emit> Solver<'a, E> {
 
     /// Moves the goals a rule added into the pending list.
     fn take_added(&mut self) -> Result<(), SolveError> {
-        { 
-            self.goals.try_reserve(self.added.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        {
+            self.goals.reserve(self.added.len());
             for a in self.added.iter() {
                 self.goals.push(Pending { pred: a.pred, bound: a.bound, source: a.source, via_only: a.via_only, done: false, reach: a.reach });
             }
@@ -2769,7 +2726,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             let previous = s.cands.get(crate::index(f.cands_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
             let mut out = core::mem::replace(&mut s.cands_buf, CapVec::new());
             out.clear();
-            {  out.try_extend_from_slice(previous).map_err(SolveError::Allocation)?; }
+            {  out.extend_from_slice(previous); }
             let mut st = f.tstate;
             let res = {
                 let mut cx = s.cx(tys, facts, top)?;
@@ -2794,7 +2751,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             Ok((res?, st))
         })?;
         self.cands.truncate(crate::index(f.cands_lo));
-        {  self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
+        {  self.cands.extend_from_slice(&self.cands_buf); }
         self.take_added()?;
         let fr = self.frames.get_mut(top).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         fr.tstate = st;
@@ -2838,7 +2795,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             for i in f.goals_lo..f.fgoals_hi {
                 let g = *self.goals.get(crate::index(i)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
                 if !g.done {
-                    { 
+                    {
                         self.goals.push(g);
                     }
                 }
@@ -2867,7 +2824,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 })?;
                 self.scratch.stats.impl_candidates += crate::len64(self.cands_buf.iter().filter(|c| matches!(c.source, Source::Impl(_))).count());
                 self.added.clear();
-                {  self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
+                {  self.cands.extend_from_slice(&self.cands_buf); }
                 return Ok(());
             }
         }
@@ -2888,7 +2845,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                     res
                 })?;
                 self.added.clear();
-                {  self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
+                {  self.cands.extend_from_slice(&self.cands_buf); }
                 if !self.cands_buf.is_empty() {
                     return Ok(());
                 }
@@ -2981,7 +2938,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let fr = self.frames.get_mut(top).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         self.goals.truncate(crate::index(fr.fgoals_hi));
         if let Some(r) = resp {
-            { 
+            {
                 self.dones.push(Done { cand: fr.cand, resp: r });
             }
             // In non-coherence modes, `trait_goals::merge` unconditionally selects a winning
@@ -3162,7 +3119,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let certainty = if normalizes && shallow == Certainty::Yes && !goals_c.is_overflow() {
             for g in self.goals.get(crate::index(f.probe_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?.iter() {
                 if !g.done && !g.via_only {
-                    { 
+                    {
                         self.resp_goals.push(RespGoal { source: g.source, bound: g.bound, pred: g.pred });
                     }
                 }
@@ -3177,7 +3134,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         }
         let end = f.vars_lo.checked_add(f.vars).ok_or(SolveError::Limit(Limit::Table))?;
         let vals = self.origs.get(crate::index(f.vars_lo)..crate::index(end)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-        { 
+        {
             Ok(self.resps.make_for_input(
                 &*tys, &mut self.canon, &mut self.tmp, vals, &self.resp_goals, certainty, Via::None, f.input_universe,
             )?)
@@ -3207,7 +3164,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         };
         self.resp_goals.clear();
         let origs = self.origs.get(orig_lo..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-        let ok = { 
+        let ok = {
             self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals)?
         };
         self.origs.truncate(orig_lo);
@@ -3222,8 +3179,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         }
         let identity = self.resps.vars_identity(r);
         let c = self.resps.certainty(r);
-        { 
-            self.goals.try_reserve(self.resp_goals.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        {
+            self.goals.reserve(self.resp_goals.len());
             for g in self.resp_goals.iter() {
                 self.goals.push(Pending { pred: g.pred, bound: g.bound, source: g.source, via_only: false, done: false, reach: Reach::Nth(u32::MAX) });
             }
@@ -3302,7 +3259,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let goal = Goal { env: f.goal.env, pred: g.pred, bound: g.bound };
         let input = self.input_of(&*tys, f.mode, goal)?;
         let orig_lo = crate::error::row(self.origs.len())?;
-        {  self.origs.try_extend_from_slice(&self.canon.orig).map_err(SolveError::Allocation)?; }
+        {  self.origs.extend_from_slice(&self.canon.orig); }
         let fr = self.frames.get_mut(top).ok_or_else(bad)?;
         fr.call_orig_lo = orig_lo;
         let vars = crate::error::row(self.canon.orig.len())?;
@@ -3417,9 +3374,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         let bad = || SolveError::Malformed(crate::error::bad_pred());
         let &f = self.frames.get(top).ok_or_else(bad)?;
         self.merge_dones.clear();
-        { 
-            self.merge_dones.try_extend_from_slice(self.dones.get(crate::index(f.dones_lo)..).ok_or_else(bad)?)
-                .map_err(SolveError::Allocation)?;
+        {
+            self.merge_dones.extend_from_slice(self.dones.get(crate::index(f.dones_lo)..).ok_or_else(bad)?);
         }
         let mut m = Merger { resps: &mut self.resps, vars: f.vars, bail: None };
         // Specialization between two impl candidates, a fact of the impls read like any other
@@ -3622,7 +3578,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                     Some(Refuse::Overflow) => *overflow += 1,
                     Some(Refuse::Scope) => *scope += 1,
                     Some(Refuse::Full) => *full += 1,
-                    None => { 
+                    None => {
                         self.share_new.push(NewGoal { input: f.input, entry });
                     },
                 }
@@ -3781,7 +3737,7 @@ fn pred_terms<T: Tys>(tys: &T, p: Pred, f: &mut impl FnMut(Ty) -> Result<(), Sol
 /// Recheck the normalized term once. An unresolved or rigid result supplies
 /// no evidence and must not recursively request the same normalization.
 fn project_const<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, stage: u8, alias: Ty,
+    cx: &mut Cx<'_, T, F>, cand: &mut Cand, stage: u8, alias: Ty,
 ) -> Result<Step, Stop> {
     let stall = Step::Done(Certainty::Ambiguous);
     let TyKind::Alias(crate::term::Rigid::No, AliasKind::Const, item, args) = cx.kind(alias) else {
@@ -3800,7 +3756,7 @@ fn project_const<T: Tys, F: Facts>(
 }
 
 /// The steps of [`Rule`].
-fn step_other<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: Rule, stage: u8) -> Result<Step, Stop> {
+fn step_other<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, rule: Rule, stage: u8) -> Result<Step, Stop> {
     let bad = || Stop::Error(SolveError::Malformed(crate::error::bad_pred()));
     let is_var = |k: TyKind| matches!(k, TyKind::Infer(v) if v.kind == VarKind::Ty);
     Ok(match rule {
@@ -3943,7 +3899,7 @@ fn step_other<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule
 }
 
 /// Both host-effect candidate sources must compare the normalized receiver.
-fn host_effect_args<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, args: List, receiver: Ty) -> Result<List, Stop> {
+fn host_effect_args<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, args: List, receiver: Ty) -> Result<List, Stop> {
     if args.len == 0 {
         return Err(Stop::Error(SolveError::Malformed(crate::error::bad_pred())));
     }
@@ -3958,7 +3914,7 @@ fn host_effect_args<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, args: List, rec
 }
 
 fn assemble_host_effect<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     stage: u8,
     st: &mut trait_goals::State,
     out: &mut CapVec<Cand>,
@@ -4017,7 +3973,7 @@ fn assemble_host_effect<T: Tys, F: Facts>(
 /// stage 0 normalizes a non-rigid alias container via `Projection`; stage 1 emits one
 /// `ParamEnv` candidate per matching `ForFields` assumption plus one structural candidate.
 fn assemble_for_fields<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     stage: u8,
     st: &mut trait_goals::State,
     out: &mut CapVec<Cand>,
@@ -4054,7 +4010,7 @@ fn assemble_for_fields<T: Tys, F: Facts>(
 }
 
 /// Step A: match `Pred::ForFields` against param-env clause `idx`.
-fn step_for_fields_env<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, idx: u32) -> Result<Step, Stop> {
+fn step_for_fields_env<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, idx: u32) -> Result<Step, Stop> {
     let bad = || Stop::Error(SolveError::Malformed(crate::error::bad_pred()));
     let Pred::ForFields { container, trait_, args_after_self } = cx.goal.pred else { return Err(bad()) };
     let Some(&clause) = usize::try_from(idx).ok().and_then(|i| cx.env.get(i)) else { return Err(bad()) };
@@ -4067,7 +4023,7 @@ fn step_for_fields_env<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, idx: u32) ->
     let (env_c, env_args) = if clause.bound > 0 {
         let with = cx.fresh_args(clause.bound)?;
         let env_c = cx.instantiate_bound(env_c, with)?;
-        let mut f = |cx: &mut Cx<'_, '_, T, F>, t: Ty| cx.instantiate_bound(t, with);
+        let mut f = |cx: &mut Cx<'_, T, F>, t: Ty| cx.instantiate_bound(t, with);
         let env_args = cx.map_list(env_args, &mut f)?;
         (env_c, env_args)
     } else {
@@ -4082,7 +4038,7 @@ fn step_for_fields_env<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, idx: u32) ->
 /// Steps B, C, D: structurally prove `Pred::ForFields` over a concrete product type
 /// (struct ADT, structural record, or tuple), stall on `TyKind::Infer`, and reject all
 /// other types (including primitives, enums, unions, and unassumed generic params).
-fn step_for_fields_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, container: Ty) -> Result<Step, Stop> {
+fn step_for_fields_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, container: Ty) -> Result<Step, Stop> {
     let Pred::ForFields { trait_, args_after_self, .. } = cx.goal.pred else {
         return Err(Stop::Error(SolveError::Malformed(crate::error::bad_pred())));
     };
@@ -4124,7 +4080,7 @@ fn step_for_fields_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, conta
 
 /// Adds `F_i: trait_<args_after_self...>` as an `ImplWhereBound` nested goal for every field `F_i`.
 fn add_for_fields_goals<T: Tys, F: Facts>(
-    cx: &mut Cx<'_, '_, T, F>,
+    cx: &mut Cx<'_, T, F>,
     trait_: Def,
     args_after_self: crate::term::List,
     fields: &[Ty],
@@ -4133,7 +4089,7 @@ fn add_for_fields_goals<T: Tys, F: Facts>(
     let rest = cx.list_small(args_after_self)?;
     let rest = rest.as_slice();
     let len = rest.len().checked_add(1).ok_or(SolveError::Limit(Limit::Table))?;
-    let mut args = crate::assembly::SmallTys::new_with_len(len, cx.alloc)?;
+    let mut args = crate::assembly::SmallTys::new_with_len(len)?;
     let args = args.as_mut_slice();
     let bad = || SolveError::Malformed(crate::error::bad_pred());
     let (_, tail) = args.split_first_mut().ok_or_else(bad)?;
@@ -4155,7 +4111,7 @@ fn add_for_fields_goals<T: Tys, F: Facts>(
 /// - An argument over a generic parameter, a placeholder or an opaque type: undecided for a
 ///   generic type, so the clause fails (never true, never stalled forever).
 /// - Every argument ground: the world's answer; `Missing` is this goal's `Need`.
-fn const_holds<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cond: Def, args: crate::term::List) -> Result<Step, Stop> {
+fn const_holds<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cond: Def, args: crate::term::List) -> Result<Step, Stop> {
     if cx.mode == TypingMode::Coherence {
         return Ok(Step::Done(Certainty::Ambiguous));
     }
@@ -4285,11 +4241,11 @@ mod env_tests {
 
     #[test]
     fn unissued_environments_cannot_seed_future_cache_entries() -> Result<(), Stop> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut solver = Solver::new_in(alloc);
+
+        let mut solver = Solver::new();
         let mut tys = TestTys::new();
         let Ok(world) = World::build(&[]) else { panic!("invalid empty world") };
-        let mut reads = Vec::new_in(alloc);
+        let mut reads = Vec::new();
         let r = tys.mk(TyKind::ReStatic)?;
         let pred = Pred::RegionOutlives { a: r, b: r };
         let goal = Goal { env: EnvId(0), pred, bound: 0 };
@@ -4307,11 +4263,11 @@ mod env_tests {
 
     #[test]
     fn initial_environment_limit_counts_distinct_clauses() -> Result<(), Stop> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut solver = Solver::new_in(alloc);
+
+        let mut solver = Solver::new();
         let mut tys = TestTys::new();
         let Ok(world) = World::build(&[]) else { panic!("invalid empty world") };
-        let mut reads = Vec::new_in(alloc);
+        let mut reads = Vec::new();
         let mut rows = alloc::vec::Vec::new();
         let clauses = &mut rows;
         {
@@ -4330,13 +4286,13 @@ mod env_tests {
 
     #[test]
     fn ground_goals_do_not_share_body_local_assumptions() -> Result<(), Stop> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut solver = Solver::new_in(alloc);
+
+        let mut solver = Solver::new();
         let mut tys = TestTys::new();
         let Ok(world) = World::build(&[]) else { panic!("invalid empty world") };
         let placeholder = tys.mk(TyKind::Placeholder(1, 0))?;
         let clause = Clause { pred: Pred::WellFormed(placeholder), bound: 0 };
-        let env = solver.env(&mut tys, &world, &[clause], &mut Vec::new_in(alloc))?;
+        let env = solver.env(&mut tys, &world, &[clause], &mut Vec::new())?;
         let ty = tys.mk(TyKind::Bool)?;
         let goal = Goal { env, pred: Pred::WellFormed(ty), bound: 0 };
         assert!(matches!(solver.share_refusal(&tys, goal, 0), Ok(Some(super::Refuse::Local))));
@@ -4345,15 +4301,15 @@ mod env_tests {
 
     #[test]
     fn a_bound_inference_variable_is_not_an_immutable_environment() -> Result<(), Stop> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut solver = Solver::new_in(alloc);
+
+        let mut solver = Solver::new();
         let mut tys = TestTys::new();
         let Ok(world) = World::build(&[]) else { panic!("invalid empty world") };
-        let mut reads = Vec::new_in(alloc);
+        let mut reads = Vec::new();
         let var = tys.fresh(VarKind::Ty)?;
         let ty = tys.mk(TyKind::Bool)?;
         let snapshot = tys.snapshot();
-        assert!(tys.unify(var, ty, Relate::Structural, &mut Vec::new_in(alloc))?);
+        assert!(tys.unify(var, ty, Relate::Structural, &mut Vec::new())?);
         let clause = Clause { pred: Pred::WellFormed(var), bound: 0 };
         assert!(matches!(
             solver.env(&mut tys, &world, &[clause], &mut reads),
@@ -4380,8 +4336,8 @@ mod project_fresh_tests {
         use crate::term::{Certainty, List};
         use crate::testing::world::World;
         let Ok(world) = World::build(&[]) else { panic!("invalid empty world") };
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut solver = Solver::new_in(alloc);
+
+        let mut solver = Solver::new();
         let mut tys = TestTys::new();
         let shared = tys.mk(TyKind::Bool)?;
         let mut key = alloc::vec::Vec::new();
@@ -4425,7 +4381,7 @@ mod project_fresh_tests {
 
     #[test]
     fn returned_goals_spend_the_root_budget_even_without_frames() {
-        let mut solver = Solver::new_in(blaze_own::testing::heap().alloc());
+        let mut solver = Solver::new();
         let tys = TestTys::new();
         solver.returned_goals = super::MAX_STEPS;
         assert!(solver.check_steps(&tys).is_ok());
@@ -4438,7 +4394,7 @@ mod project_fresh_tests {
     #[test]
     fn a_foreign_marker_byte_cannot_replace_the_local_proof() -> Result<(), super::SolveError> {
         use crate::term::{Lang, MarkerTrait, Polarity};
-        let mut solver = Solver::new_in(blaze_own::testing::heap().alloc());
+        let mut solver = Solver::new();
         let mut tys = TestTys::new();
         let ty = tys.mk(TyKind::Bool)?;
         let args = tys.mk_list(&[ty])?;
@@ -4484,8 +4440,8 @@ mod project_fresh_tests {
         assert_eq!(oc, Some(vc));
         assert!(k1 != ke);
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut solver = Solver::new_in(alloc);
+
+        let mut solver = Solver::new();
         let Ok(in1) = solver.input_of(&tys, TypingMode::Analysis, g1) else { panic!("input_of g1 failed") };
         assert_eq!(solver.canon.orig.as_slice(), &[v1]);
         let skipped_before = solver.scratch.stats.canon_skipped;

@@ -590,7 +590,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
         TestHeap,
     );
 
-    let mut module = OwnVec::new_in(TestHeap);
+    let mut module = OwnVec::new();
     module.push(ModuleBody { id: id(1), func: main_fn });
     module.push(ModuleBody { id: id(2), func: mid });
     module.push(ModuleBody { id: id(3), func: leaf });

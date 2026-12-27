@@ -47,7 +47,7 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
     // A typed receiver whose type is not read (an alias, a projection, a path that does not
     // resolve): a named gap, unless `where Self: Sized` makes the method non-dispatchable.
     let mut unread = None;
-    let mut written = Vec::new_in(alloc);
+    let mut written = Vec::new();
     for (k, &n) in v.rows(v.list(head::PARAMS))?.iter().enumerate() {
         let p = lf::Param::decode(n)?;
         match (k, p.self_kind) {
@@ -115,7 +115,7 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
     // `Self` (rustc's `contains_illegal_self_type_reference` passes it). An `impl Trait` is an
     // opaque type in the return and a type parameter in an argument; its bounds are not walked
     // (either already breaks the rule).
-    let mut kids = Vec::new_in(alloc);
+    let mut kids = Vec::new();
     while let Some((t, in_return)) = written.pop() {
         if is_self(v, t)? {
             f.self_outside_receiver = true;
@@ -140,7 +140,7 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
                 return Ok(MemberShape::Unread(Unread::SignatureType));
             };
             let xv = x.view();
-            let mut inner = Vec::new_in(alloc);
+            let mut inner = Vec::new();
             inner.push(x.root);
             while let Some(xt) = inner.pop() {
                 if is_self(&xv, xt)? {
@@ -234,7 +234,7 @@ pub(super) fn dyn_arg_types_into(v: &ZirBodyView<'_>, s: &lf::Segment, r: Range,
 
 /// `needle` occurs in one of `l` (by a work list).
 fn mentions(tys: &PortableTys<'_>, l: &[PTy], needle: PTy, r: Range) -> Result<bool, Why> {
-    let mut todo = Vec::new_in(tys.alloc());
+    let mut todo = Vec::new();
     todo.extend_from_slice(l);
     while let Some(t) = todo.pop() {
         if t == needle {
@@ -651,7 +651,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
 /// a supertrait's argument written with `Self`).
 fn after_self(tys: &mut PortableTys<'_>, args: List, erased: PTy, r: Range) -> Result<List, Why> {
     let l = tys.view().list(args).map_err(|_| Why::Program("a list outside the table".into(), r))?;
-    let mut rest = Vec::with_capacity_in(l.len(), tys.alloc());
+    let mut rest = Vec::with_capacity(l.len());
     rest.extend_from_slice(l.get(1..).unwrap_or(&[]));
     if mentions(tys, &rest, erased, r)? {
         return Err(Why::Program("a trait object's trait argument names `Self` (a default of `Self` must be written out: E0393)".into(), r));

@@ -258,7 +258,7 @@ struct ChildState<'a> {
     slots: SMap<'a, CodeKey, Slot>,
     /// This child's demands not yet answered, in its own order (D194: the delivery order is
     /// per child; a global queue let one test's 77 s make hold every other test's reply).
-    pending: VecDeque<(RowId, Demand), SharedAlloc<'a>>,
+    pending: VecDeque<(RowId, Demand)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -382,7 +382,7 @@ impl<'a> CodePool<'a> {
             pool.workers.resize(opts.workers, WorkerState::Unavailable { warm: false });
             pool.worker_affinity.resize(opts.workers, [None; WORKER_AFFINITY_SLOTS]);
             for i in 0..opts.children {
-                pool.children.push(ChildState { slots: SMap::new_in(a), pending: VecDeque::new_in(a) });
+                pool.children.push(ChildState { slots: SMap::new_in(a), pending: VecDeque::new() });
                 pool.live.insert(Child(i));
             }
         };

@@ -561,7 +561,7 @@ pub struct StretchFront {
     index: super::super::index::IndexIn,
     /// Canonical sorted `(name, key)` lang entries matching `index`, kept so `encode` writes
     /// deterministic `BSF1` bytes independent of hash-map iteration order (rule 25).
-    langs: SharedVec<(blaze_own::String<SharedAlloc<'static>>, ItemKey)>,
+    langs: SharedVec<(String<SharedAlloc<'static>>, ItemKey)>,
     pointers: super::super::receiver::Pointers,
     reads: SharedVec<TableRead>,
 }
@@ -589,7 +589,7 @@ impl StretchFront {
                 continue;
             }
             tables.records().each_lang(krate, &mut |name, key| {
-                langs.push_in((blaze_own::String::from_str_in(name, alloc), key));
+                langs.push_in((String::from_str_in(name, alloc), key));
             });
         }
         langs.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()).then_with(|| a.1.cmp(&b.1)));
@@ -716,7 +716,7 @@ impl StretchFront {
         let index = super::super::index::IndexIn::from_source_in(source, scope.as_slice(), alloc).map_err(|_| StretchFrontError::LangConflict)?;
         let mut langs = SharedVec::with_capacity_in(borrowed_langs.len(), alloc);
         for &(name, key) in borrowed_langs.iter() {
-            langs.push_in((blaze_own::String::from_str_in(name, alloc), key));
+            langs.push_in((String::from_str_in(name, alloc), key));
         }
         Ok(Self { index, langs, pointers, reads })
     }
@@ -738,7 +738,7 @@ impl StretchFront {
 
     #[cfg(test)]
     /// The canonical sorted `(name, key)` lang entries held by [`Self`].
-    pub(crate) fn langs(&self) -> &[(blaze_own::String<blaze_own::SharedAlloc<'static>>, ItemKey)] {
+    pub(crate) fn langs(&self) -> &[(String<blaze_own::SharedAlloc<'static>>, ItemKey)] {
         &self.langs
     }
 }
@@ -777,8 +777,8 @@ struct StretchStoreSlot<'n> {
 /// drops SECOND (unmapping the virtual memory). `heads_frame` is boxed so moving [`StretchStore`]
 /// never invalidates the `Erased<&Frame>` handle placed inside `heads_frame`.
 pub struct StretchStore<'n> {
-    slot: std::boxed::Box<StretchStoreSlot<'n>, Alloc<'static>>,
-    heads_frame: std::boxed::Box<blaze_mem::Frame, Alloc<'static>>,
+    slot: std::boxed::Box<StretchStoreSlot<'n>>,
+    heads_frame: std::boxed::Box<blaze_mem::Frame>,
     cap: usize,
     keep: usize,
     rollovers: u64,
@@ -1831,7 +1831,7 @@ struct ReuseHold<'n, 's> {
 }
 
 struct BodyWorldGuard<'v, 'n, 'w, 's> {
-    world: Option<std::boxed::Box<ProjectWorld<'n, Tables<'v, 'n>>, Alloc<'w>>>,
+    world: Option<std::boxed::Box<ProjectWorld<'n, Tables<'v, 'n>>>>,
     reuse: Option<ReuseHold<'n, 's>>,
 }
 
@@ -1880,7 +1880,7 @@ impl<'v, 'n, 'w, 's> BodyWorldGuard<'v, 'n, 'w, 's> {
 
 #[inline(never)]
 fn detach_and_reset_reuse<'v, 'n, 'w>(
-    world: std::boxed::Box<ProjectWorld<'n, Tables<'v, 'n>>, Alloc<'w>>,
+    world: std::boxed::Box<ProjectWorld<'n, Tables<'v, 'n>>>,
     hold: ReuseHold<'n, '_>,
 ) {
     let ReuseHold { ss, heads_alloc, snapshot, facts_crate: _, reuse_buckets } = hold;

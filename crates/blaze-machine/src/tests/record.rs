@@ -2,9 +2,9 @@
 
 use core::num::NonZeroU32;
 
-use blaze_own::FixedString;
+use std::string::String;
 
-use super::{ConnToken, ExchangePlant, HttpExchange, NetErr, TransportAns, TransportReq};
+use super::{ConnToken, HttpExchange, NetErr, TransportAns, TransportReq};
 use crate::{
     DriveError, DriveOpts, GraceBudget, Handler, Perform, RaceOutcome, RecordHandler, ScriptError,
     Stopped, TranscriptEntry, drive, must_ok, must_some,
@@ -18,7 +18,7 @@ fn truncated_recording_rejects_even_an_empty_run() {
     must_ok(recorder.perform(TransportReq::Close { conn }, |_| ()));
     let mut replay = recorder.into_script();
     assert_eq!(replay.finish_run(), Err(ScriptError::CapacityExceeded { cap: 0, dropped: 1 }));
-    let mut source = FixedString::<128>::new();
+    let mut source = String::new();
     assert!(recorder.emit_script_source(&mut source).is_err());
 }
 
@@ -69,7 +69,7 @@ fn record_handler_replays_live_machine_as_zero_io_script() {
     let live_res = drive(
         &mut recorder,
         &mut (),
-        HttpExchange::new(conn, 10, 8, ExchangePlant::None),
+        HttpExchange::new(conn, 10, 8),
         DriveOpts { max_steps: 16 },
     );
     assert_eq!(live_res, Ok(9));
@@ -87,16 +87,16 @@ fn record_handler_replays_live_machine_as_zero_io_script() {
     let replay_res = drive(
         &mut replay,
         &mut (),
-        HttpExchange::new(conn, 10, 8, ExchangePlant::None),
+        HttpExchange::new(conn, 10, 8),
         DriveOpts { max_steps: 16 },
     );
     assert_eq!(replay_res, Ok(9));
     assert_eq!(replay.finish(), Ok(()));
 
     // Verify copy-pasteable `Script` source emission.
-    let mut src = FixedString::<4096>::new();
+    let mut src = String::new();
     assert_eq!(recorder.emit_script_source(&mut src), Ok(()));
-    let text = must_ok(src.text());
+    let text = src.as_str();
     assert!(text.contains("let mut script = Script::new();"), "missing header:\n{text}");
     assert!(text.contains("script.expect_answer("), "missing expect_answer:\n{text}");
     assert!(text.contains("Send {"), "missing Send request:\n{text}");
@@ -109,7 +109,7 @@ fn record_handler_replays_live_machine_as_zero_io_script() {
     let cancel_live_res = drive(
         &mut cancel_rec,
         &mut (),
-        HttpExchange::new(conn, 10, 8, ExchangePlant::None),
+        HttpExchange::new(conn, 10, 8),
         DriveOpts { max_steps: 16 },
     );
     assert_eq!(cancel_live_res, Err(DriveError::Machine(NetErr::Reset)));
@@ -126,15 +126,15 @@ fn record_handler_replays_live_machine_as_zero_io_script() {
     let cancel_replay_res = drive(
         &mut cancel_replay,
         &mut (),
-        HttpExchange::new(conn, 10, 8, ExchangePlant::None),
+        HttpExchange::new(conn, 10, 8),
         DriveOpts { max_steps: 16 },
     );
     assert_eq!(cancel_replay_res, Err(DriveError::Machine(NetErr::Reset)));
     assert_eq!(cancel_replay.finish(), Ok(()));
 
-    let mut cancel_src = FixedString::<2048>::new();
+    let mut cancel_src = String::new();
     assert_eq!(cancel_rec.emit_script_source(&mut cancel_src), Ok(()));
-    let cancel_text = must_ok(cancel_src.text());
+    let cancel_text = cancel_src.as_str();
     assert!(cancel_text.contains("script.expect_stop("), "missing expect_stop:\n{cancel_text}");
     assert!(cancel_text.contains("Stopped::cancelled("), "missing Stopped::cancelled:\n{cancel_text}");
 
@@ -143,7 +143,7 @@ fn record_handler_replays_live_machine_as_zero_io_script() {
     for _ in 0..65 {
         must_ok(custom.perform(TransportReq::Close { conn }, |_| ()));
     }
-    let mut source = FixedString::<8192>::new();
+    let mut source = String::new();
     must_ok(custom.emit_script_source(&mut source));
-    assert!(must_ok(source.text()).starts_with("let mut script = Script::<_, _, 65>::with_capacity();"));
+    assert!(source.starts_with("let mut script = Script::<_, _, 65>::with_capacity();"));
 }

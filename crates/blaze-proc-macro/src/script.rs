@@ -2275,7 +2275,7 @@ esac
         let program = canon(&script_bin);
 
         let alloc = blaze_own::testing::heap().alloc();
-        let mut vars = OwnVec::new_in(alloc);
+        let mut vars = OwnVec::new();
         for (k, v) in [
             ("CARGO_CFG_TARGET_ARCH", "aarch64"),
             ("CARGO_CFG_TARGET_OS", "macos"),

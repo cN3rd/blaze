@@ -714,7 +714,7 @@ fn build_laid<'a, P: FrontEnd>(
                 return Err(build_error(program, function.named(), error, range));
             }
         };
-        let mut kept = Vec::with_capacity_in(args.len(), Global);
+        let mut kept = Vec::with_capacity(args.len());
         kept.extend_from_slice(&args);
         let laid = laid_answer(laid, rows);
         stash.push(BuiltParts { owner: c.owner, ordinal: c.ordinal, args: kept, parts: [Some(built.poll), Some(built.resume), Some(built.drop)], laid, reads });

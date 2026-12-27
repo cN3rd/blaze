@@ -463,7 +463,7 @@ pub trait LtoProgressSink: Sync {
 /// serializing to or decoding from `BLZLIR03` bytes.
 pub(crate) struct InMemoryBuiltLir {
     pub(crate) built: BuiltLir<SharedAlloc<'static>>,
-    pub(crate) declared: Vec<DeclaredRow, SharedAlloc<'static>>,
+    pub(crate) declared: Vec<DeclaredRow>,
 }
 
 /// Deterministic approximate byte-weight estimate for one [`BuiltLir`] body used to rank
@@ -538,7 +538,7 @@ impl InMemoryLirSlab {
         &mut self,
         row: usize,
         built: BuiltLir<SharedAlloc<'static>>,
-        declared: Vec<DeclaredRow, SharedAlloc<'static>>,
+        declared: Vec<DeclaredRow>,
     ) {
         let Some(count) = row.checked_add(1) else { return };
         self.ensure_rows(count);
@@ -662,7 +662,7 @@ pub trait ExportLtoCache {
         None
     }
     /// Fetches a previously stored LTO cache payload by its 32-byte key.
-    fn get(&self, _key: [u8; 32], _alloc: SharedAlloc<'static>) -> Option<Vec<u8, SharedAlloc<'static>>> {
+    fn get(&self, _key: [u8; 32], _alloc: SharedAlloc<'static>) -> Option<Vec<u8>> {
         None
     }
     /// Zero-copy cache probe callback: returns `Some(true)` if `key` hit and `on_hit` ran,
@@ -850,7 +850,7 @@ impl From<ParLtoErr> for ExportLtoError {
     }
 }
 
-type DeclaredRow = (ItemKey, Vec<u8, SharedAlloc<'static>>);
+type DeclaredRow = (ItemKey, Vec<u8>);
 
 /// Only the intrinsic table carries an operation identity. A BuiltCallee::C is a
 /// source-level link name, even on Darwin (Mach-O decoration happens at export).
@@ -1240,7 +1240,7 @@ pub fn encode_built_lir(
     built: &BuiltLir<SharedAlloc<'static>>,
     declared: &[DeclaredRow],
     alloc: SharedAlloc<'static>,
-) -> Option<Vec<u8, SharedAlloc<'static>>> {
+) -> Option<Vec<u8>> {
     match try_encode_built_lir(built, declared, alloc) {
         Ok(bytes) => Some(bytes),
         Err(_) => None,
@@ -1251,8 +1251,8 @@ pub(crate) fn try_encode_built_lir(
     built: &BuiltLir<SharedAlloc<'static>>,
     declared: &[DeclaredRow],
     alloc: SharedAlloc<'static>,
-) -> Result<Vec<u8, SharedAlloc<'static>>, SectionWriteError> {
-    let mut out: Vec<u8, SharedAlloc<'static>> = Vec::new_in(alloc);
+) -> Result<Vec<u8>, SectionWriteError> {
+    let mut out: Vec<u8> = Vec::new();
     encode_built_lir_sections(built, declared.len(), alloc.local(), &mut out, |bytes| {
         codec::put_declared_rows(bytes, declared)
     })?;
@@ -1337,7 +1337,7 @@ pub fn decode_built_lir_body_in<A: Allocator + Copy>(
 pub fn decode_built_lir(
     bytes: &[u8],
     alloc: SharedAlloc<'static>,
-) -> Result<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), BuiltLirDecodeError> {
+) -> Result<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow>), BuiltLirDecodeError> {
     let view = BuiltLirView::open(bytes)?;
     // Verify `func` first so malformed LIR reports `BuiltLirDecodeError::Func` explicitly.
     let func = blaze_lir::persist::read_to_func_in(view.func_bytes(), alloc).map_err(BuiltLirDecodeError::Func)?;
@@ -1576,11 +1576,11 @@ pub struct LtoBodyOut {
     pub(crate) symbol: Symbol,
     /// Encoded sealed canonical `CodeRecord` bytes (ready for `CodeView::read` and
     /// `materialize_positionless`).
-    pub record: Vec<u8, SharedAlloc<'static>>,
+    pub record: Vec<u8>,
     /// Encoded vtable datums referenced by this body or any of its inlined callees.
-    pub vtable_data: Vec<(Symbol, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
+    pub vtable_data: Vec<(Symbol, Vec<u8>), SharedAlloc<'static>>,
     /// Any `SoftFloat` routines that legalization called during emission, as `(tabled, name_bytes)`.
-    pub extra_declared: Vec<(ItemKey, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
+    pub extra_declared: Vec<(ItemKey, Vec<u8>), SharedAlloc<'static>>,
     /// Count of callee bodies spliced into this function.
     pub inlined_bodies: usize,
 }
@@ -2044,8 +2044,8 @@ mod tests {
         alloc: Alloc<'static>,
     ) -> BuiltLir<Alloc<'static>> {
         // BuiltLir<A> shares A across the LIR function and all its movable reference tables.
-        let mut funcs = Vec::with_capacity_in(c_names.len(), alloc);
-        let mut c_text = Vec::new_in(alloc);
+        let mut funcs = Vec::with_capacity(c_names.len());
+        let mut c_text = Vec::new();
         for &name in c_names {
             let start = crate::must_ok(u32::try_from(c_text.len()), "c_text fits u32");
             let len = crate::must_ok(u32::try_from(name.len()), "c_name fits u32");
@@ -2055,12 +2055,12 @@ mod tests {
         BuiltLir {
             func,
             funcs,
-            statics: Vec::new_in(alloc),
-            c_statics: Vec::new_in(alloc),
-            vtables: Vec::new_in(alloc),
-            vtable_data: Vec::new_in(alloc),
-            tls: Vec::new_in(alloc),
-            traps: Vec::new_in(alloc),
+            statics: Vec::new(),
+            c_statics: Vec::new(),
+            vtables: Vec::new(),
+            vtable_data: Vec::new(),
+            tls: Vec::new(),
+            traps: Vec::new(),
             c_text,
         }
     }
@@ -2526,24 +2526,24 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let func = build_single_loop_leaf(alloc).view().to_func_in(shared);
 
-        let mut c_text: Vec<u8, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut c_text: Vec<u8> = Vec::new();
         c_text.extend_from_slice(b"malloc_fnextern_stat");
-        let mut funcs: Vec<BuiltCallee, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut funcs: Vec<BuiltCallee> = Vec::new();
         funcs.push(BuiltCallee::Symbol(Symbol::of_name("callee_a")));
         funcs.push(BuiltCallee::C { start: 0, len: 9 });
-        let mut statics: Vec<ItemKey, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut statics: Vec<ItemKey> = Vec::new();
         statics.push(ItemKey(0x1122_3344_5566_7788));
-        let mut c_statics: Vec<BuiltForeignStatic, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut c_statics: Vec<BuiltForeignStatic> = Vec::new();
         c_statics.push(BuiltForeignStatic { item: ItemKey(0x1122_3344_5566_7788), start: 9, len: 11, weak: true });
-        let mut vtables: Vec<Symbol, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut vtables: Vec<Symbol> = Vec::new();
         vtables.push(Symbol::of_name("vt_0"));
-        let mut vtable_data: Vec<(Symbol, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>> = Vec::new_in(shared);
-        let mut vt_payload: Vec<u8, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut vtable_data: Vec<(Symbol, Vec<u8>), SharedAlloc<'static>> = Vec::new();
+        let mut vt_payload: Vec<u8> = Vec::new();
         vt_payload.extend_from_slice(&[1, 2, 3, 4, 5]);
         vtable_data.push((Symbol::of_name("vt_0"), vt_payload));
-        let mut tls: Vec<ItemKey, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut tls: Vec<ItemKey> = Vec::new();
         tls.push(ItemKey(0x99aa_bbcc));
-        let mut traps: Vec<TrapSource, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut traps: Vec<TrapSource> = Vec::new();
         traps.push(TrapSource {
             ordinal: 0,
             kind: TrapKind::Discriminant,
@@ -2556,13 +2556,13 @@ mod tests {
         }
 
         let built = BuiltLir { func, funcs, statics, c_statics, vtables, vtable_data, tls, traps, c_text };
-        let mut decl_name: Vec<u8, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut decl_name: Vec<u8> = Vec::new();
         decl_name.extend_from_slice(&0x5566_7788u128.to_le_bytes());
         decl_name.extend_from_slice(&0u32.to_le_bytes());
-        let mut declared: Vec<DeclaredRow, SharedAlloc<'static>> = Vec::new_in(shared);
+        let mut declared: Vec<DeclaredRow> = Vec::new();
         declared.push((ItemKey(0x5566_7788), decl_name));
         let encoded = crate::must_ok(try_encode_built_lir(&built, declared.as_slice(), shared), "encode BLZLIR03");
-        let mut partial = Vec::new_in(shared);
+        let mut partial = Vec::new();
         let (key, name) = crate::must_some(declared.as_slice().first(), "fixture has one declared row");
         assert_eq!(
             try_encode_built_lir_in(&built, 1, |_| (*key, name.as_slice()), alloc, &mut partial),

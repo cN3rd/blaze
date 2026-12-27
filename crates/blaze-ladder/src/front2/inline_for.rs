@@ -480,7 +480,7 @@ impl AdtSpelling {
     }
 }
 
-type SharedSpelling = Rc<AdtSpelling, Alloc<'static>>;
+type SharedSpelling = Rc<AdtSpelling>;
 type SpellingsByHead = Map<ItemKey, SharedSpelling, foldhash::fast::FixedState>;
 
 enum AdtReadError {

@@ -217,7 +217,7 @@ impl<'n> RunProcs<'n, '_> {
                 })?;
         }
         let resolved_sdk = self.sdk.resolve();
-        let mut elided_macros = std::vec::Vec::new_in(std::alloc::Global);
+        let mut elided_macros = std::vec::Vec::new();
         if self.reflect_patches == blaze_proc_macro::hook::ComptimePatch::On {
             for unit in world.graph().units.iter().filter(|unit| {
                 matches!(unit.kind, blaze_unit_graph::UnitKind::ProcMacro)
@@ -2363,7 +2363,7 @@ impl StartupPrefetchError {
 /// `--pgo-profile` read, and optional home `.blzpgo` digest decode.
 struct RunStartupPrefetch {
     profile_settings: Result<(blaze_manifest::layout::panic::ProfilePanic, blaze_ladder::run::OverflowChecks), StartupPrefetchError>,
-    ext_pgo: Result<Option<(std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>, [u8; 32])>, StartupPrefetchError>,
+    ext_pgo: Result<Option<(std::vec::Vec<u8>, [u8; 32])>, StartupPrefetchError>,
     home_blzpgo_digest: Result<Option<[u8; 32]>, crate::pgo_store::PgoStoreError>,
 }
 
@@ -2381,7 +2381,7 @@ fn prefetch_run_startup(
     let ext_pgo = match pgo_profile {
         Some(path) => crate::pgo_store::load_external_blzpgo(root, path)
             .map(|(bytes, digest)| {
-                let mut copied = std::vec::Vec::with_capacity_in(bytes.len(), heap.shared());
+                let mut copied = std::vec::Vec::with_capacity(bytes.len());
                 copied.extend_from_slice(&bytes);
                 Some((copied, digest))
             })
@@ -2529,7 +2529,7 @@ fn run_program_with(
         Ok(v) => v,
         Err(err) => err.into_cli_or(|| match pgo_profile {
             Some(path) => crate::pgo_store::load_external_blzpgo(root, path).map(|(bytes, digest)| {
-                let mut copied = std::vec::Vec::with_capacity_in(bytes.len(), heap.shared());
+                let mut copied = std::vec::Vec::with_capacity(bytes.len());
                 copied.extend_from_slice(&bytes);
                 Some((copied, digest))
             }),
@@ -2703,7 +2703,7 @@ fn run_program_with(
                 let checked = front.ids().map_err(parent)?;
                 let mut lower = front.maker(&roots, &checked).map_err(parent)?;
                 let machine = crate::own_process::portable_opt_machine(isa);
-                let mut bytes = std::vec::Vec::new_in(heap.alloc());
+                let mut bytes = std::vec::Vec::new();
                 crate::fast_run::StageBProgram::collect(
                     roots.root(0), &mut fast_facts, heap.shared(), alloc, |item, name| {
                         let Ok(grant) = Gate::runnable(&checked, item) else {
@@ -3427,7 +3427,7 @@ pub(crate) fn run_tests_status(
                 // Collect workspace `[[bin]]` targets exposed via `CARGO_BIN_EXE_<name>` by at least
                 // one dirty integration-test/bench suite (`test.md` piece 17). Native-image failures
                 // for a helper are isolated to that package's `expose_bins` suites.
-                let mut needed_bins = std::collections::BTreeSet::new_in(frame);
+                let mut needed_bins = std::collections::BTreeSet::new();
                 for (at, (_, unit)) in inventory.suites.iter().enumerate() {
                     if !dirty.is_suite_dirty(at) || !unit.expose_bins {
                         continue;
@@ -3440,7 +3440,7 @@ pub(crate) fn run_tests_status(
                     }
                 }
                 let mut bin_suites = GuardedVec::new_in(frame.arena().alloc());
-                let mut bin_native_errors = std::collections::BTreeMap::new_in(frame);
+                let mut bin_native_errors = std::collections::BTreeMap::new();
                 for (found, bin_unit) in inventory.bins.iter() {
                     if !needed_bins.contains(&(bin_unit.package, bin_unit.bin_name)) {
                         continue;

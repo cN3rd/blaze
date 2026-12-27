@@ -189,7 +189,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     frame: &Frame,
     heap: &'static Heap,
     // bundle_archive::encode writes directly into the publication buffer.
-    out: &mut Vec<u8, Alloc<'_>>,
+    out: &mut Vec<u8>,
 ) -> Result<(), CliError> {
     if roots.form == EntryForm::Comptime {
         return Err(CliError::Usage("--bundle cannot launch a comptime entry"));
@@ -204,8 +204,8 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     let par = CxPar::new();
     // Only the command thread touches the walk and the store's RefCell-backed
     // index. Workers receive only borrowed entry bytes and plain row metadata.
-    let mut entries = Vec::with_capacity_in(state.outcomes.len(), alloc);
-    let mut skipped = Vec::new_in(alloc);
+    let mut entries = Vec::with_capacity(state.outcomes.len());
+    let mut skipped = Vec::new();
     // Decode the collected prefix before reporting a later read or walk error.
     let mut walk_error = None;
     for (row, outcome) in state.outcomes.iter().enumerate() {
@@ -262,8 +262,8 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     let no_personality = head.personality.is_none();
     let rows = entries.as_slice();
     let decoded = par.map_range(rows.len(), 64, alloc, |lo, hi| {
-        let mut records = Vec::with_capacity_in(hi - lo, shared);
-        let mut datums = Vec::new_in(shared);
+        let mut records = Vec::with_capacity(hi - lo);
+        let mut datums = Vec::new();
         let mut has_tls = false;
         for &(symbol, kind, bytes, proof) in rows.iter().skip(lo).take(hi - lo) {
             // One checked entry view supplies both the record and its vtables.
@@ -303,9 +303,9 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
         }
         Ok::<_, (Symbol, EntryError)>((records, datums, has_tls))
     });
-    let mut records = Vec::with_capacity_in(entries.len(), alloc);
+    let mut records = Vec::with_capacity(entries.len());
     drop(entries);
-    let mut datums = Vec::new_in(alloc);
+    let mut datums = Vec::new();
     let mut has_tls = false;
     for chunk in decoded {
         let (code, data, tls) = match chunk {
@@ -333,14 +333,14 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
         return Err(why);
     }
     let mut special_store = HomeCodeStore::new(state.lent);
-    let mut specials = Vec::new_in(alloc);
+    let mut specials = Vec::new();
     if let Some(shim) = roots.shim() {
         specials.push(Special::Shim(shim));
     }
     if has_tls {
         specials.extend_from_slice(&TLS_SPECIALS);
     }
-    let mut made = Vec::new_in(alloc);
+    let mut made = Vec::new();
     for special in specials {
         let name = special.name();
         made.push(make_special(special, builder, &mut special_store, alloc).map_err(|why| {
@@ -371,7 +371,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
         records.push(BundleRecord::new(special.symbol, &view, no_personality));
     }
 
-    let mut values = Vec::with_capacity_in(records.len(), alloc);
+    let mut values = Vec::with_capacity(records.len());
     for record in records.iter() {
         let symbol = record.symbol;
         let mut row = { crate::guarded::Scratch::new(alloc) };
@@ -399,7 +399,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
         }
         values.push(row);
     }
-    let mut groups = Vec::with_capacity_in(records.len(), alloc);
+    let mut groups = Vec::with_capacity(records.len());
     for (record, row_values) in records.iter().zip(values.iter()) {
         groups.push(GroupInput {
             symbol: record.symbol.0,
@@ -522,7 +522,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
                 heap,
             ));
         }
-        let mut word_syms = Vec::with_capacity_in(send.words.len(), alloc);
+        let mut word_syms = Vec::with_capacity(send.words.len());
         for word in send.words {
             word_syms.push(word.0);
         }

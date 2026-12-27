@@ -15,14 +15,10 @@
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_int::Int;
 use alloc::vec::Vec;
-use blaze_own::Arena;
-use blaze_own::planted::Planted;
 
-use crate::bdd::{Cond, PlantedBdd, Var};
+use crate::bdd::{Bdd, Cond, Var};
 use crate::error::{CondError, SpaceError};
-use crate::plant::CondPlant;
 
 /// The derivation context of a variable's key.
 const KEY_CONTEXT: &str = "blaze-cond cfg variable key 1";
@@ -92,7 +88,9 @@ impl<'s> NameParts<'s> {
     pub(crate) fn atom(atom: Atom<'s>) -> NameParts<'s> {
         match atom.value {
             None => NameParts { parts: [b"cfg:", atom.name.as_bytes(), b"", b"", b""] },
-            Some(v) => NameParts { parts: [b"cfg:", atom.name.as_bytes(), b"=\"", v.as_bytes(), b"\""] },
+            Some(v) => {
+                NameParts { parts: [b"cfg:", atom.name.as_bytes(), b"=\"", v.as_bytes(), b"\""] }
+            }
         }
     }
 
@@ -105,7 +103,8 @@ impl<'s> NameParts<'s> {
     fn cmp(&self, name: &[u8]) -> Ordering {
         let mut rest = name;
         for part in self.parts {
-            let (Some(prefix), Some(tail)) = (rest.get(..part.len()), rest.get(part.len()..)) else {
+            let (Some(prefix), Some(tail)) = (rest.get(..part.len()), rest.get(part.len()..))
+            else {
                 return part.cmp(rest);
             };
             match part.cmp(prefix) {
@@ -119,7 +118,7 @@ impl<'s> NameParts<'s> {
 }
 
 /// A range of a table as two `u32`s: `Copy`, so a finished table of them is a slice in the
-/// arena (`core::ops::Range` is not `Copy`).
+/// table (`core::ops::Range` is not `Copy`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Span {
     start: u32,
@@ -140,7 +139,7 @@ struct Entry {
 }
 
 /// Builds a [`Space`]: declare the targets, features, implications and switches, then
-/// [`build`](SpaceBuilder::build). The finished borrowed tables live in the build arena.
+/// [`build`](SpaceBuilder::build).
 pub struct SpaceBuilder {
     pool: Vec<u8>,
     entries: Vec<Entry>,
@@ -163,20 +162,26 @@ impl SpaceBuilder {
 
     fn text(&mut self, parts: &[&[u8]]) -> Result<Span, SpaceError> {
         let start = self.pool.len();
+        let len = parts
+            .iter()
+            .try_fold(0usize, |total, part| total.checked_add(part.len()))
+            .ok_or(SpaceError::NameTooLong { len: usize::MAX })?;
+        let end = start.checked_add(len).ok_or(SpaceError::NameTooLong { len })?;
+        if u32::try_from(end).is_err() {
+            return Err(SpaceError::NameTooLong { len });
+        }
         for p in parts {
             self.pool.extend_from_slice(p);
         }
-        let end = self.pool.len();
-        let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(end)) else {
-            return Err(SpaceError::NameTooLong { len: end - start });
-        };
-        Ok(Span { start, end })
+        Ok(Span { start: start as u32, end: end as u32 })
     }
 
     fn entry(&mut self, parts: NameParts<'_>, kind: VarKind) -> Result<u32, SpaceError> {
         let name = self.text(&parts.parts)?;
         let at = self.entries.len();
-        let Ok(original) = u32::try_from(at) else { return Err(SpaceError::TooManyVars { vars: at }) };
+        let Ok(original) = u32::try_from(at) else {
+            return Err(SpaceError::TooManyVars { vars: at });
+        };
         self.entries.push(Entry { name, kind, original });
         Ok(original)
     }
@@ -191,7 +196,10 @@ impl SpaceBuilder {
                 self.target_atoms.push(e);
             }
             let end = self.target_atoms.len();
-            let range = Span { start: start.narrow_or_stop::<u32>(), end: end.narrow_or_stop::<u32>() };
+            let range = Span {
+                start: u32::try_from(start).map_err(|_| SpaceError::TooManyVars { vars: start })?,
+                end: u32::try_from(end).map_err(|_| SpaceError::TooManyVars { vars: end })?,
+            };
             self.targets.push((name, range));
         }
         Ok(())
@@ -216,9 +224,8 @@ impl SpaceBuilder {
         self.entry(NameParts::atom(atom), VarKind::Switch).map(|_| ())
     }
 
-    /// The space: the variables sorted by name, one per distinct name, each keyed. Its tables
-    /// are finished slices in `arena`; the builder's own scratch stays there unread.
-    pub fn build<'a>(self, arena: Arena<'a>) -> Result<Space<'a>, SpaceError> {
+    /// The space: the variables sorted by name, one per distinct name, each keyed.
+    pub fn build(self) -> Result<Space, SpaceError> {
         let mut builder = self;
         let pool = builder.pool.as_slice();
         let entries = builder.entries.as_mut_slice();
@@ -226,12 +233,15 @@ impl SpaceBuilder {
         entries.sort_unstable_by(|a, b| {
             a.name.bytes(pool).cmp(&b.name.bytes(pool)).then(a.original.cmp(&b.original))
         });
-        let var_of = arena.try_put_iter(core::iter::repeat_n(0u16, entries.len()))?;
+        let mut var_of = alloc::vec![0u16; entries.len()];
         let mut count = 0usize;
         let mut previous: Option<(&[u8], VarKind)> = None;
         for i in 0..entries.len() {
             let entry = *entries.get(i).ok_or(SpaceError::TooManyVars { vars: i })?;
-            let name = entry.name.bytes(pool).ok_or(SpaceError::NameTooLong { len: (entry.name.end as usize) })?;
+            let name = entry
+                .name
+                .bytes(pool)
+                .ok_or(SpaceError::NameTooLong { len: (entry.name.end as usize) })?;
             if let Some((_, kind)) = previous.filter(|&(last, _)| last == name) {
                 if kind != entry.kind {
                     return Err(SpaceError::KindConflict { at: count - 1 });
@@ -245,15 +255,19 @@ impl SpaceBuilder {
                 count += 1;
             }
             let e = entry.original as usize;
-            *var_of.get_mut(e).ok_or(SpaceError::TooManyVars { vars: e })? = (count - 1).narrow_or_stop::<u16>();
+            *var_of.get_mut(e).ok_or(SpaceError::TooManyVars { vars: e })? = (count - 1) as u16;
         }
         // The preceding pass checked each span against this immutable pool.
-        let vars = arena.try_put_iter(entries.iter().take(count).map(|entry| {
-            let name = entry.name.bytes(pool).unwrap_or_default();
-            VarInfo { name: entry.name, kind: entry.kind, key: VarKey::of(name) }
-        }))?;
+        let vars: Vec<_> = entries
+            .iter()
+            .take(count)
+            .map(|entry| {
+                let name = entry.name.bytes(pool).unwrap_or_default();
+                VarInfo { name: entry.name, kind: entry.kind, key: VarKey::of(name) }
+            })
+            .collect();
         // Keys, for import; two names with one key are refused (rule 21).
-        let by_key = arena.try_put_iter(vars.iter().enumerate().map(|(i, v)| (v.key, i.narrow_or_stop::<u16>())))?;
+        let mut by_key: Vec<_> = vars.iter().enumerate().map(|(i, v)| (v.key, i as u16)).collect();
         by_key.sort_unstable();
         for (&(ka, a), &(kb, b)) in by_key.iter().zip(by_key.iter().skip(1)) {
             if ka == kb {
@@ -261,11 +275,13 @@ impl SpaceBuilder {
             }
         }
         // Sort indices to find the earliest repeated target without reordering declarations.
-        let targets = arena.try_put_slice(builder.targets.as_slice())?;
-        let order = arena.try_put_iter(0..targets.len())?;
+        let mut targets = builder.targets;
+        let mut order: Vec<_> = (0..targets.len()).collect();
         let target_name = |i: usize| targets.get(i).and_then(|(span, _)| span.bytes(pool));
         order.sort_unstable_by(|&a, &b| target_name(a).cmp(&target_name(b)).then(a.cmp(&b)));
-        if let Some(at) = order.iter().zip(order.iter().skip(1))
+        if let Some(at) = order
+            .iter()
+            .zip(order.iter().skip(1))
             .filter_map(|(&a, &b)| (target_name(a) == target_name(b)).then_some(b))
             .min()
         {
@@ -273,8 +289,10 @@ impl SpaceBuilder {
         }
         // Compact sorted, distinct atoms toward the front. Each output range ends
         // no later than its input, so subsequent targets still see their original rows.
-        let variable = |e: u32| var_of.get(e as usize).copied().ok_or(SpaceError::TooManyVars { vars: (e as usize) });
-        let cubes = arena.try_put_iter(core::iter::repeat_n(0u16, builder.target_atoms.len()))?;
+        let variable = |e: u32| {
+            var_of.get(e as usize).copied().ok_or(SpaceError::TooManyVars { vars: (e as usize) })
+        };
+        let mut cubes = alloc::vec![0u16; builder.target_atoms.len()];
         for (atom, &e) in cubes.iter_mut().zip(builder.target_atoms.iter()) {
             *atom = variable(e)?;
         }
@@ -282,7 +300,10 @@ impl SpaceBuilder {
         for (_, atoms) in targets.iter_mut() {
             let start = keep;
             let range = (atoms.start as usize)..(atoms.end as usize);
-            cubes.get_mut(range.clone()).ok_or(SpaceError::TooManyVars { vars: range.end })?.sort_unstable();
+            cubes
+                .get_mut(range.clone())
+                .ok_or(SpaceError::TooManyVars { vars: range.end })?
+                .sort_unstable();
             let mut last = None;
             for i in range {
                 let &atom = cubes.get(i).ok_or(SpaceError::TooManyVars { vars: i })?;
@@ -292,19 +313,22 @@ impl SpaceBuilder {
                     keep += 1;
                 }
             }
-            *atoms = Span { start: start.narrow_or_stop::<u32>(), end: keep.narrow_or_stop::<u32>() };
+            *atoms = Span { start: start as u32, end: keep as u32 };
         }
-        let implications = arena.try_put_iter(core::iter::repeat_n((0u16, 0u16), builder.implications.len()))?;
+        let mut implications = alloc::vec![(0u16, 0u16); builder.implications.len()];
         for (pair, &(a, b)) in implications.iter_mut().zip(builder.implications.iter()) {
             *pair = (variable(a)?, variable(b)?);
         }
         implications.sort_unstable();
         Ok(Space {
-            pool: arena.try_put_slice(pool)?,
+            pool: builder.pool,
             vars,
             by_key,
             targets,
-            cubes: cubes.get(..keep).ok_or(SpaceError::TooManyVars { vars: keep })?,
+            cubes: {
+                cubes.truncate(keep);
+                cubes
+            },
             implications,
         })
     }
@@ -324,19 +348,18 @@ struct VarInfo {
 }
 
 /// A request's variables, in their stable order, and the configurations it allows: finished
-/// tables in the arena it was built in.
-#[derive(Clone, Copy)]
-pub struct Space<'a> {
-    pool: &'a [u8],
-    vars: &'a [VarInfo],
-    by_key: &'a [(VarKey, u16)],
+/// owned tables.
+pub struct Space {
+    pool: Vec<u8>,
+    vars: Vec<VarInfo>,
+    by_key: Vec<(VarKey, u16)>,
     /// Each target's name and its set atoms (a range of `cubes`, sorted variables).
-    targets: &'a [(Span, Span)],
-    cubes: &'a [u16],
-    implications: &'a [(u16, u16)],
+    targets: Vec<(Span, Span)>,
+    cubes: Vec<u16>,
+    implications: Vec<(u16, u16)>,
 }
 
-impl Space<'_> {
+impl Space {
     /// How many variables.
     pub fn len(&self) -> usize {
         self.vars.len()
@@ -349,7 +372,7 @@ impl Space<'_> {
     /// A variable's name, or the empty string for an out-of-space index.
     pub fn name(&self, var: Var) -> &str {
         let Some(info) = self.vars.get(usize::from(var.index())) else { return "" };
-        let Some(bytes) = info.name.bytes(self.pool) else { return "" };
+        let Some(bytes) = info.name.bytes(&self.pool) else { return "" };
         core::str::from_utf8(bytes).unwrap_or("")
     }
 
@@ -371,9 +394,11 @@ impl Space<'_> {
 
     fn find(&self, parts: NameParts<'_>) -> Option<Var> {
         self.vars
-            .binary_search_by(|v| v.name.bytes(self.pool).map_or(Ordering::Less, |name| parts.cmp(name).reverse()))
+            .binary_search_by(|v| {
+                v.name.bytes(&self.pool).map_or(Ordering::Less, |name| parts.cmp(name).reverse())
+            })
             .ok()
-            .map(|at| Var::new(at.narrow_or_stop::<u16>()))
+            .map(|at| Var::new(at as u16))
     }
 
     /// The variable of a cfg atom (`unix`, `target_os = "linux"`, `test`), if the space holds
@@ -394,16 +419,18 @@ impl Space<'_> {
     /// The configurations the request allows, in `bdd`: one of its targets (each a full cube
     /// over the target atoms), every implication between features. `TRUE` with no targets and
     /// no implications.
-    pub fn valid_in(&self, bdd: &mut PlantedBdd<impl Planted<CondPlant>>) -> Result<Cond, CondError> {
+    pub fn valid_in(&self, bdd: &mut Bdd) -> Result<Cond, CondError> {
         let mut atoms = Vec::<u16>::new();
         for (i, v) in self.vars.iter().enumerate() {
             if v.kind == VarKind::TargetAtom {
-                atoms.push(i.narrow_or_stop::<u16>());
+                atoms.push(i as u16);
             }
         }
         let mut targets = if self.targets.is_empty() { Cond::TRUE } else { Cond::FALSE };
         for (_, set) in self.targets.iter() {
-            let set = self.cubes.get((set.start as usize)..(set.end as usize))
+            let set = self
+                .cubes
+                .get((set.start as usize)..(set.end as usize))
                 .ok_or(CondError::MalformedExpr { at: (set.start as usize) })?;
             // The cube from the last variable up: one node per target atom.
             let mut cube = Cond::TRUE;
@@ -459,13 +486,14 @@ impl Space<'_> {
         }
         self.targets.iter().find_map(|(name, atoms)| {
             let atoms = self.cubes.get((atoms.start as usize)..(atoms.end as usize))?;
-            let matches = atoms.len() == count && atoms.iter().all(|&v| {
-                set.get(usize::from(v / 64)).is_some_and(|&word| word & (1u64 << (v % 64)) != 0)
-            });
+            let matches = atoms.len() == count
+                && atoms.iter().all(|&v| {
+                    set.get(usize::from(v / 64)).is_some_and(|&word| word & (1u64 << (v % 64)) != 0)
+                });
             if !matches {
                 return None;
             }
-            let bytes = name.bytes(self.pool)?;
+            let bytes = name.bytes(&self.pool)?;
             match core::str::from_utf8(bytes) {
                 Ok(target) => Some(target),
                 Err(_) => None,
@@ -478,11 +506,12 @@ impl Space<'_> {
     pub fn describe(&self, witness: &[(Var, bool)], out: &mut impl fmt::Write) -> fmt::Result {
         let mut first = true;
         for &(v, on) in witness {
-            let (label, prefix) = match self.vars.get(usize::from(v.index())).ok_or(fmt::Error)?.kind {
-                VarKind::Feature => ("feature ", "feature:"),
-                VarKind::Switch => ("", "cfg:"),
-                VarKind::TargetAtom => continue,
-            };
+            let (label, prefix) =
+                match self.vars.get(usize::from(v.index())).ok_or(fmt::Error)?.kind {
+                    VarKind::Feature => ("feature ", "feature:"),
+                    VarKind::Switch => ("", "cfg:"),
+                    VarKind::TargetAtom => continue,
+                };
             if !first {
                 out.write_str(", ")?;
             }

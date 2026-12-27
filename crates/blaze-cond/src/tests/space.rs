@@ -3,14 +3,14 @@
 
 use core::fmt::Write;
 
-use alloc::vec::Vec;
-use blaze_own::Arena;
-use blaze_own::FixedString;
+use alloc::{string::String, vec::Vec};
 
 use crate::cfg;
 use crate::isop::Cover;
 use crate::portable::{export, import};
-use crate::{Atom, Bdd, Cond, CondError, ImportError, Limits, ParseError, Space, SpaceBuilder, Var, VarKey};
+use crate::{
+    Atom, Bdd, Cond, CondError, ImportError, Limits, ParseError, Space, SpaceBuilder, Var, VarKey,
+};
 
 #[test]
 fn cubes_intern_only_their_distinct_suffixes() {
@@ -20,8 +20,10 @@ fn cubes_intern_only_their_distinct_suffixes() {
     assert_eq!(bdd.nodes(), 4);
     assert_eq!(bdd.models(cube), Ok(1));
     assert!(bdd.eval(cube, |_| true));
-    assert_eq!(Cover::new().compute(&mut bdd, Cond::TRUE, Cond::FALSE, u32::MAX),
-        Err(CondError::CoverCap { most: u32::MAX }));
+    assert_eq!(
+        Cover::new().compute(&mut bdd, Cond::TRUE, Cond::FALSE, u32::MAX),
+        Err(CondError::CoverCap { most: u32::MAX })
+    );
     let x = bdd.var(Var::new(2)).unwrap();
     let mut cover = Cover::new();
     // The high branch has produced the empty cube before its prefix is attached.
@@ -33,10 +35,9 @@ fn cubes_intern_only_their_distinct_suffixes() {
 
 #[test]
 fn a_space_cannot_intern_an_out_of_domain_variable() {
-    let arena = blaze_own::testing::arena();
     let mut builder = SpaceBuilder::new();
     builder.target("host", &[Atom::flag("unix")]).unwrap();
-    let space = builder.build(arena).unwrap();
+    let space = builder.build().unwrap();
     let mut empty = Bdd::new(0, Limits::SHIPPED).unwrap();
     let error = CondError::UnknownVar { var: 0, vars: 0 };
     assert_eq!(space.valid_in(&mut empty), Err(error));
@@ -49,7 +50,7 @@ fn a_space_cannot_intern_an_out_of_domain_variable() {
     assert_eq!(space.target_of(&[(Var::new(0), true), (Var::new(0), true)]), Some("host"));
     assert_eq!(space.target_of(&[(Var::new(0), false), (Var::new(0), true)]), None);
     assert_eq!(space.target_of(&[(Var::new(0), true), (Var::new(1), false)]), None);
-    assert!(space.describe(&[(Var::new(1), true)], &mut FixedString::<2048>::new()).is_err());
+    assert!(space.describe(&[(Var::new(1), true)], &mut String::new()).is_err());
 }
 
 const LINUX: &[Atom<'static>] = &[
@@ -71,7 +72,7 @@ const WINDOWS: &[Atom<'static>] = &[
     Atom::pair("target_arch", "x86_64"),
 ];
 
-fn space(arena: Arena<'static>, reversed: bool) -> Space<'static> {
+fn space(reversed: bool) -> Space {
     let mut b = SpaceBuilder::new();
     if reversed {
         b.switch(Atom::flag("test")).unwrap();
@@ -87,20 +88,18 @@ fn space(arena: Arena<'static>, reversed: bool) -> Space<'static> {
         b.implies(("tokio", "full"), ("tokio", "rt")).unwrap();
         b.switch(Atom::flag("test")).unwrap();
     }
-    b.build(arena).unwrap()
+    b.build().unwrap()
 }
 
-fn lower(text: &str, space: &Space<'_>, bdd: &mut Bdd) -> Cond {
-    let local = blaze_mem::Frame::new(blaze_mem::Tag::Other).unwrap();
-    let expr = cfg::parse_cfg(local.arena(), text).unwrap_or_else(|e| panic!("`{text}`: {e}"));
+fn lower(text: &str, space: &Space, bdd: &mut Bdd) -> Cond {
+    let expr = cfg::parse_cfg(text).unwrap_or_else(|e| panic!("`{text}`: {e}"));
     let mut absent = Vec::<VarKey>::new();
     cfg::lower(&expr, space, "tokio", bdd, &mut absent).unwrap()
 }
 
 #[test]
 fn valid_is_one_target_and_closed_features() {
-    let arena = blaze_own::testing::arena();
-    let space = space(arena, false);
+    let space = space(false);
     let mut bdd = Bdd::new(space.len(), Limits::SHIPPED).unwrap();
     let valid = space.valid_in(&mut bdd).unwrap();
     // Three targets, {}, {rt}, {rt, full}, test on or off.
@@ -116,23 +115,24 @@ fn valid_is_one_target_and_closed_features() {
 
 #[test]
 fn a_witness_reads_as_a_configuration() {
-    let arena = blaze_own::testing::arena();
-    let space = space(arena, false);
+    let space = space(false);
     let mut bdd = Bdd::new(space.len(), Limits::SHIPPED).unwrap();
     let valid = space.valid_in(&mut bdd).unwrap();
     let f = lower(r#"all(windows, feature = "full", not(test))"#, &space, &mut bdd);
     let mut witness = Vec::<(crate::Var, bool)>::new();
     let found = { bdd.any_sat(f, valid, &mut witness).unwrap() };
     assert!(found);
-    let mut text = FixedString::<2048>::new();
+    let mut text = String::new();
     space.describe(&witness, &mut text).unwrap();
-    assert_eq!(text.as_str(), "`test` off, feature `tokio/full` on, feature `tokio/rt` on, target x86_64-pc-windows-msvc");
+    assert_eq!(
+        text.as_str(),
+        "`test` off, feature `tokio/full` on, feature `tokio/rt` on, target x86_64-pc-windows-msvc"
+    );
 }
 
 #[test]
 fn the_printed_form_says_the_same_within_valid() {
-    let arena = blaze_own::testing::arena();
-    let space = space(arena, false);
+    let space = space(false);
     let mut bdd = Bdd::new(space.len(), Limits::SHIPPED).unwrap();
     let valid = space.valid_in(&mut bdd).unwrap();
     let mut cover = Cover::new();
@@ -147,14 +147,14 @@ fn the_printed_form_says_the_same_within_valid() {
         let lo = bdd.and(f, valid).unwrap();
         let hi = bdd.or(f, valid.not()).unwrap();
         cover.compute(&mut bdd, lo, hi, 1 << 16).unwrap();
-        let mut printed = FixedString::<2048>::new();
+        let mut printed = String::new();
         cover.write_cfg(&space, "tokio", &mut printed).unwrap();
         let back = lower(&printed, &space, &mut bdd);
         let back_valid = bdd.and(back, valid).unwrap();
         assert_eq!(back_valid, lo, "`{text}` printed as `{printed}`");
         // Exact: the cover of f alone, when f is small.
         cover.compute(&mut bdd, f, f, 1 << 16).unwrap();
-        let mut exact = FixedString::<2048>::new();
+        let mut exact = String::new();
         cover.write_cfg(&space, "tokio", &mut exact).unwrap();
         assert_eq!(lower(&exact, &space, &mut bdd), f, "`{text}` printed exactly as `{exact}`");
     }
@@ -167,8 +167,7 @@ fn the_printed_form_says_the_same_within_valid() {
 
 #[test]
 fn two_builders_in_two_orders_write_equal_bytes() {
-    let arena = blaze_own::testing::arena();
-    let (a, b) = (space(arena, false), space(arena, true));
+    let (a, b) = (space(false), space(true));
     assert_eq!(a.len(), b.len());
     let mut bdd_a = Bdd::new(a.len(), Limits::SHIPPED).unwrap();
     let mut bdd_b = Bdd::new(b.len(), Limits::SHIPPED).unwrap();
@@ -186,8 +185,7 @@ fn two_builders_in_two_orders_write_equal_bytes() {
 
 #[test]
 fn malformed_predicates_are_refused_by_place() {
-    let arena = blaze_own::testing::arena();
-    let err = |text: &'static str| cfg::parse(arena, text).err();
+    let err = |text: &'static str| cfg::parse(text).err();
     assert_eq!(err("all(unix"), Some(ParseError::End { at: 8 }));
     assert_eq!(err("foo(unix)"), Some(ParseError::UnknownFunction { at: 0 }));
     assert_eq!(err("not(a, b)"), Some(ParseError::NotArity { at: 0 }));
@@ -195,9 +193,9 @@ fn malformed_predicates_are_refused_by_place() {
     assert_eq!(err("a = b"), Some(ParseError::Unexpected { at: 4 }));
     assert_eq!(err(r#"feature = "x" junk"#), Some(ParseError::Unexpected { at: 14 }));
     assert_eq!(err("all(a, any(), all(),)"), None);
-    let (expr, end) = cfg::parse_prefix(arena, r#"unix, derive(Debug)"#).unwrap();
+    let (expr, end) = cfg::parse_prefix(r#"unix, derive(Debug)"#).unwrap();
     assert_eq!((expr.ops.len(), end), (1, 4));
-    let mut debug = FixedString::<256>::new();
+    let mut debug = String::new();
     write!(debug, "{:?}", expr.ops).unwrap();
     assert!(!debug.is_empty());
     // The allocation-free readers refuse at the same places, and read a lone atom.
@@ -218,7 +216,7 @@ fn malformed_predicates_are_refused_by_place() {
     assert_eq!(cfg::lone_atom("_α2"), Ok(Some(Atom::flag("_α2"))));
     assert_eq!(cfg::holds("all(α, α, not(α))", |_| true), Ok(false));
     let nested = |n: usize| {
-        let mut text = FixedString::<{ 5 * (cfg::MOST_DEPTH + 1) + 4 }>::new();
+        let mut text = String::new();
         for _ in 0..n {
             text.write_str("not(").unwrap();
         }
@@ -229,13 +227,14 @@ fn malformed_predicates_are_refused_by_place() {
         text
     };
     assert_eq!(cfg::holds(&nested(cfg::MOST_DEPTH), |_| false), Ok(true));
-    assert_eq!(cfg::holds(&nested(cfg::MOST_DEPTH + 1), |_| false),
-        Err(ParseError::TooDeep { at: cfg::MOST_DEPTH * 4 }));
+    assert_eq!(
+        cfg::holds(&nested(cfg::MOST_DEPTH + 1), |_| false),
+        Err(ParseError::TooDeep { at: cfg::MOST_DEPTH * 4 })
+    );
 }
 
 #[test]
 fn cfg_strings_decode_before_lookup() {
-    let arena = blaze_own::testing::arena();
     for (source, value) in [
         (r#"x = "\"\'\\\n\r\t\0\x27\x00\x7F""#, "\"'\\\n\r\t\0'\0\x7f"),
         (r#"x = "\u{0}\u{1__F980_}\u{10FFFF}""#, "\0\u{1f980}\u{10ffff}"),
@@ -247,14 +246,18 @@ fn cfg_strings_decode_before_lookup() {
         (r###"x = r##"a"#b\"##"###, "a\"#b\\"),
     ] {
         let atom = Atom::pair("x", value);
-        let expr = cfg::parse_cfg(arena, source).unwrap();
-        assert_eq!(expr.ops, &[cfg::Op::Atom(atom)]);
+        let expr = cfg::parse_cfg(source).unwrap();
+        assert_eq!(expr.ops.len(), 1);
+        assert!(
+            matches!(&expr.ops[0], cfg::Op::Atom(a) if *a == atom)
+                || matches!(&expr.ops[0], cfg::Op::Decoded { name: "x", value: v } if v == value)
+        );
         assert_eq!(cfg::holds(source, |a| a == atom), Ok(true));
     }
     let text = r#"all(feature = "\x72\u{74}", unix), derive(Debug)"#;
-    let (_, end) = cfg::parse_prefix(arena, text).unwrap();
+    let (_, end) = cfg::parse_prefix(text).unwrap();
     assert_eq!(&text[end..], ", derive(Debug)");
-    let space = space(arena, false);
+    let space = space(false);
     let mut bdd = Bdd::new(space.len(), Limits::SHIPPED).unwrap();
     assert_eq!(
         lower(&text[..end], &space, &mut bdd),
@@ -264,16 +267,29 @@ fn cfg_strings_decode_before_lookup() {
 
 #[test]
 fn cfg_string_errors_name_the_source_byte() {
-    let arena = blaze_own::testing::arena();
     for body in [
-        r"\q", r"\x", r"\x1", r"\xg0", r"\x80", r"\xff", r"\u", r"\u12",
-        r"\u{}", r"\u{_1}", r"\u{1234567}", r"\u{D800}", r"\u{dfff}",
-        r"\u{110000}", r"\u{1", r"\u{G}", r"\π",
+        r"\q",
+        r"\x",
+        r"\x1",
+        r"\xg0",
+        r"\x80",
+        r"\xff",
+        r"\u",
+        r"\u12",
+        r"\u{}",
+        r"\u{_1}",
+        r"\u{1234567}",
+        r"\u{D800}",
+        r"\u{dfff}",
+        r"\u{110000}",
+        r"\u{1",
+        r"\u{G}",
+        r"\π",
     ] {
-        let mut text = FixedString::<64>::new();
+        let mut text = String::new();
         write!(text, "x=\"α{body}\"").unwrap();
         let error = ParseError::InvalidEscape { at: 5 };
-        assert_eq!(cfg::parse_cfg(arena, &text).err(), Some(error), "{text}");
+        assert_eq!(cfg::parse_cfg(&text).err(), Some(error), "{text}");
         assert_eq!(cfg::holds(&text, |_| true), Err(error));
     }
     for (text, error) in [
@@ -285,17 +301,16 @@ fn cfg_string_errors_name_the_source_byte() {
         ("x=r##\"a\"#", ParseError::UnterminatedString { at: 2 }),
         ("x=r#bad", ParseError::InvalidDelimiter { at: 2 }),
     ] {
-        assert_eq!(cfg::parse_cfg(arena, text).err(), Some(error));
+        assert_eq!(cfg::parse_cfg(text).err(), Some(error));
     }
-    let mut text = FixedString::<520>::new();
+    let mut text = String::new();
     write!(text, "x=r{0:#<256}\"abc\"{0:#<256}", "").unwrap();
-    assert_eq!(cfg::parse_cfg(arena, &text).err(), Some(ParseError::InvalidDelimiter { at: 2 }));
+    assert_eq!(cfg::parse_cfg(&text).err(), Some(ParseError::InvalidDelimiter { at: 2 }));
 }
 
 #[test]
 fn printed_cfg_values_round_trip_even_without_a_raw_delimiter() {
-    let arena = blaze_own::testing::arena();
-    let mut long = FixedString::<256>::new();
+    let mut long = String::new();
     write!(long, "\"{:#<255}", "").unwrap();
     for (value, borrowable) in [
         ("", true),
@@ -308,14 +323,16 @@ fn printed_cfg_values_round_trip_even_without_a_raw_delimiter() {
         let mut builder = SpaceBuilder::new();
         let atom = Atom::pair("path", value);
         builder.switch(atom).unwrap();
-        let space = builder.build(arena).unwrap();
-        let mut printed = FixedString::<2048>::new();
+        let space = builder.build().unwrap();
+        let mut printed = String::new();
         crate::isop::write_atom(&space, Var::new(0), "pkg", &mut printed).unwrap();
-        // Parses borrow their text for the arena's `'static`: copy it into the same bump.
-        let printed: &str = blaze_own::testing::bump().alloc_str(&printed);
-        assert_eq!(cfg::parse_cfg(arena, &printed).unwrap().ops, &[cfg::Op::Atom(atom)]);
+        let parsed = cfg::parse_cfg(&printed).unwrap();
+        assert!(
+            matches!(&parsed.ops[0], cfg::Op::Atom(a) if *a == atom)
+                || matches!(&parsed.ops[0], cfg::Op::Decoded { name: "path", value: v } if v == value)
+        );
         if borrowable {
-            assert_eq!(cfg::parse(arena, &printed).unwrap().ops, &[cfg::Op::Atom(atom)]);
+            assert_eq!(cfg::parse(&printed).unwrap().ops, &[cfg::Op::Atom(atom)]);
             assert_eq!(cfg::lone_atom(&printed), Ok(Some(atom)));
         }
     }
@@ -330,17 +347,22 @@ fn lone_atom_needs_no_storage_for_compound_operands() {
 
 #[test]
 fn transformed_values_require_storage_for_their_entire_lifetime() {
-    let arena = blaze_own::testing::arena();
     let source = r#"x="\x61""#;
     let needs_arena = ParseError::NeedsArena { at: 2 };
     assert_eq!(cfg::lone_atom(source), Err(needs_arena));
-    assert_eq!(cfg::parse(arena, source).err(), Some(needs_arena));
-    assert_eq!(cfg::parse_cfg(arena, source).unwrap().ops, &[cfg::Op::Atom(Atom::pair("x", "a"))]);
+    assert_eq!(cfg::parse(source).err(), Some(needs_arena));
+    assert_eq!(
+        cfg::parse_cfg(source).unwrap().ops,
+        &[cfg::Op::Decoded { name: "x", value: "a".into() }]
+    );
     const N: usize = 16 * 1024;
-    let mut source = FixedString::<{ N + 6 }>::new();
+    let mut source = String::new();
     write!(source, r#"x="{:a<N$}\n""#, "").unwrap();
     assert_eq!(cfg::holds(&source, |_| true), Err(needs_arena));
-    let mut expected = FixedString::<{ N + 1 }>::new();
+    let mut expected = String::new();
     writeln!(expected, "{:a<N$}", "").unwrap();
-    assert_eq!(cfg::parse_cfg(arena, &source).unwrap().ops, &[cfg::Op::Atom(Atom::pair("x", &expected))]);
+    assert_eq!(
+        cfg::parse_cfg(&source).unwrap().ops,
+        &[cfg::Op::Decoded { name: "x", value: expected }]
+    );
 }

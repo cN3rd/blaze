@@ -14,7 +14,7 @@ pub(crate) fn baseline_request<G>(
     symbol: [u8; 32],
     order: Order,
     proof: G,
-    name: Vec<u8, SharedAlloc<'static>>,
+    name: Vec<u8>,
     enclosers: LocalEnclosers,
     verify: WorkerVerify,
 ) -> CompileRequest<G> {

@@ -23,7 +23,6 @@ use blaze_export::{
 };
 use blaze_mem::Frame;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use std::vec::Vec;
 use std::path::Path;
 
@@ -907,13 +906,13 @@ fn executable_stage_path(
     output: &str,
     pid: u32,
     shared: SharedAlloc<'static>,
-) -> String<SharedAlloc<'static>> {
+) -> String {
     use blaze_text::Writes as _;
     use core::sync::atomic::{AtomicU64, Ordering};
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let mut stage = String::new_in(shared);
+    let mut stage = String::new();
     stage.str(output).str(".blaze-link.").int(pid).str(".").int(seq);
     stage
 }
@@ -941,7 +940,7 @@ fn encode_slots(
 #[derive(Debug)]
 pub(super) enum OutputIoWorkerError {
     BadOutputPath {
-        path: String<SharedAlloc<'static>>,
+        path: String,
         why: OutputPathIssue,
     },
     OutputPath(std::io::Error),
@@ -950,12 +949,12 @@ pub(super) enum OutputIoWorkerError {
     ReadOutput(std::io::Error),
     #[cfg(unix)]
     Chmod {
-        path: String<SharedAlloc<'static>>,
+        path: String,
         errno: rustix::io::Errno,
     },
     #[cfg(unix)]
     ExecutableIo {
-        path: String<SharedAlloc<'static>>,
+        path: String,
         what: &'static str,
         errno: rustix::io::Errno,
     },
@@ -1047,10 +1046,10 @@ fn publish_slot_table(
 fn read_slot_table_shared(
     path: &str,
     shared: SharedAlloc<'static>,
-) -> Result<Option<Vec<u8, SharedAlloc<'static>>>, OutputIoWorkerError> {
+) -> Result<Option<Vec<u8>>, OutputIoWorkerError> {
     match std::fs::read(path) {
         Ok(bytes) => {
-            let mut out = Vec::with_capacity_in(bytes.len(), shared);
+            let mut out = Vec::with_capacity(bytes.len());
             out.extend_from_slice(bytes.as_slice());
             Ok(Some(out))
         }
@@ -1566,7 +1565,7 @@ fn syscall_path<'b>(
     let cstr = filled
         .and_then(|with_nul| core::ffi::CStr::from_bytes_with_nul(with_nul).ok())
         .ok_or_else(|| OutputIoWorkerError::BadOutputPath {
-            path: String::from_str_in(path, shared),
+            path: String::from(path),
             why: OutputPathIssue::ContainsNulOrTooLong,
         })?;
     Ok(cstr)
@@ -1579,7 +1578,7 @@ fn executable_io(
     errno: rustix::io::Errno,
     shared: SharedAlloc<'static>,
 ) -> OutputIoWorkerError {
-    OutputIoWorkerError::ExecutableIo { path: String::from_str_in(path, shared), what, errno }
+    OutputIoWorkerError::ExecutableIo { path: String::from(path), what, errno }
 }
 
 #[cfg(any(
@@ -1711,7 +1710,7 @@ fn patch_cloned_executable(
     static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
     let pid = rustix::process::getpid().as_raw_pid();
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let mut staged = String::new_in(shared);
+    let mut staged = String::new();
     write!(staged, "{output}.blaze-patch.{pid}.{seq}").map_err(|_| {
         executable_io(output, "format executable staging path", rustix::io::Errno::INVAL, shared)
     })?;

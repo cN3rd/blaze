@@ -289,7 +289,7 @@ pub(crate) fn target_desc_for<'a>(
     extra_cfg: &[(&str, Option<&str>)],
     alloc: Alloc<'a>,
 ) -> TargetDesc<'a> {
-    let mut cfg = Vec::with_capacity_in(extra_cfg.len().saturating_add(10), alloc);
+    let mut cfg = Vec::with_capacity(extra_cfg.len().saturating_add(10));
     cfg.push(CfgAtom::pair("target_abi", "", alloc));
     cfg.push(CfgAtom::pair("target_arch", target.target_arch(), alloc));
     cfg.push(CfgAtom::pair("target_endian", "little", alloc));
@@ -403,7 +403,7 @@ pub(crate) fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReac
 /// crates and the local packages.
 pub(crate) fn members_lock<'f>(units: &layout::Units<'_>, frame: &'f Frame) -> &'f [u8] {
     let total = units.members.len() + units.path_packages.len();
-    let mut order: Vec<(bool, usize), &Frame> = Vec::with_capacity_in(total, frame);
+    let mut order: Vec<(bool, usize), &Frame> = Vec::with_capacity(total);
     order.extend((0..units.members.len()).map(|i| (false, i)));
     order.extend((0..units.path_packages.len()).map(|i| (true, i)));
     let pkg_of = |is_path: bool, idx: usize| -> Option<&layout::Member<'_>> {
@@ -412,7 +412,7 @@ pub(crate) fn members_lock<'f>(units: &layout::Units<'_>, frame: &'f Frame) -> &
     order.sort_unstable_by(|&(pa, a), &(pb, b)| {
         pkg_of(pa, a).map(|m| m.name.as_str()).cmp(&pkg_of(pb, b).map(|m| m.name.as_str()))
     });
-    let mut text: Vec<u8, &'f Frame> = Vec::new_in(frame);
+    let mut text: Vec<u8, &'f Frame> = Vec::new();
     text.extend_from_slice(b"version = 4\n");
     for &(is_path, at) in order.iter() {
         let Some(member) = pkg_of(is_path, at) else {
@@ -423,7 +423,7 @@ pub(crate) fn members_lock<'f>(units: &layout::Units<'_>, frame: &'f Frame) -> &
         text.extend_from_slice(b"\"\nversion = \"");
         text.extend_from_slice(member.version.as_ref().map_or("0.0.0", |v| v.as_str()).as_bytes());
         text.extend_from_slice(b"\"\n");
-        let mut deps: Vec<&str, &Frame> = Vec::new_in(frame);
+        let mut deps: Vec<&str, &Frame> = Vec::new();
         for dep in member.dependencies.iter() {
             if is_path && dep.kind == layout::DepKind::Dev {
                 continue;
@@ -477,12 +477,12 @@ pub(crate) struct Members {
     packages: std::vec::Vec<Package<'static>, std::alloc::Global>,
     /// Each member's directory, anchor-relative (`""` for the root's own package), in
     /// `packages`' order: the names world reads each member's files under its own.
-    dirs: Vec<blaze_unit_graph::Text<'static>, Alloc<'static>>,
+    dirs: Vec<blaze_unit_graph::Text<'static>>,
     /// Non-member checkout path packages (`[patch.*]`, excluded/transitive path deps): each with
     /// its package facts, written version (if any), and checkout-relative directory.
-    path_packages: Vec<(Package<'static>, Option<blaze_unit_graph::Text<'static>>, blaze_unit_graph::Text<'static>), Alloc<'static>>,
+    path_packages: Vec<(Package<'static>, Option<blaze_unit_graph::Text<'static>>, blaze_unit_graph::Text<'static>)>,
     /// Root `[patch.*]` entries whose `path` left the layout's anchor.
-    outside_patches: Vec<OutsidePatch<'static>, Alloc<'static>>,
+    outside_patches: Vec<OutsidePatch<'static>>,
     resolver: Result<Resolver, NoResolver>,
     written: Option<std::string::String>,
 }
@@ -491,21 +491,21 @@ impl Members {
     /// The facts of `units`' members and non-member path packages, on the process's `heap` (they
     /// live as long as the command).
     pub(crate) fn of(units: &layout::Units<'_>, heap: &'static blaze_own::Heap) -> Members {
-        let mut packages = std::vec::Vec::with_capacity_in(units.members.len(), std::alloc::Global);
-        let mut dirs = Vec::with_capacity_in(units.members.len(), heap.alloc());
+        let mut packages = std::vec::Vec::with_capacity(units.members.len());
+        let mut dirs = Vec::with_capacity(units.members.len());
         for member in units.members.iter() {
             let package = Package::from_member(member, heap.alloc());
             packages.push(package);
             dirs.push(blaze_unit_graph::Text::from_str_in(member.dir.as_str(), heap.alloc()));
         }
-        let mut path_packages = Vec::with_capacity_in(units.path_packages.len(), heap.alloc());
+        let mut path_packages = Vec::with_capacity(units.path_packages.len());
         for pkg in units.path_packages.iter() {
             let package = Package::from_member(pkg, heap.alloc());
             let version = pkg.version.as_ref().map(|v| blaze_unit_graph::Text::from_str_in(v.as_str(), heap.alloc()));
             let dir = blaze_unit_graph::Text::from_str_in(pkg.dir.as_str(), heap.alloc());
             path_packages.push((package, version, dir));
         }
-        let mut outside_patches = Vec::with_capacity_in(units.outside_patches.len(), heap.alloc());
+        let mut outside_patches = Vec::with_capacity(units.outside_patches.len());
         for patch in units.outside_patches.iter() {
             outside_patches.push(OutsidePatch::from_layout(patch, heap.alloc()));
         }
@@ -522,10 +522,10 @@ impl Members {
     pub(crate) fn locked(self, lock: &Lock<'_>, reachable_members: Option<&[bool]>) -> Result<Parts, Unlocked> {
         let resolver = self.resolver.map_err(|NoResolver| Unlocked::Resolver { written: self.written.unwrap_or_default() })?;
         let alloc = *self.dirs.allocator();
-        let mut members = std::vec::Vec::with_capacity_in(self.packages.len(), std::alloc::Global);
-        let mut path_packages = Vec::with_capacity_in(self.path_packages.len(), alloc);
+        let mut members = std::vec::Vec::with_capacity(self.packages.len());
+        let mut path_packages = Vec::with_capacity(self.path_packages.len());
         // On the allocator the members' directories were made on (`Members::of`'s heap).
-        let mut dirs = Vec::with_capacity_in(self.packages.len() + self.path_packages.len(), alloc);
+        let mut dirs = Vec::with_capacity(self.packages.len() + self.path_packages.len());
         let mut used = {
             crate::guarded::Scratch::with_capacity(self.packages.len() + self.path_packages.len(), alloc)
         };
@@ -601,11 +601,11 @@ impl core::fmt::Display for Unlocked {
 /// resolver.
 pub(crate) struct Parts {
     members: std::vec::Vec<(LockId, Package<'static>), std::alloc::Global>,
-    path_packages: Vec<(LockId, Package<'static>), Alloc<'static>>,
-    outside_patches: Vec<OutsidePatch<'static>, Alloc<'static>>,
+    path_packages: Vec<(LockId, Package<'static>)>,
+    outside_patches: Vec<OutsidePatch<'static>>,
     /// Each checkout path package's lock entry, directory (anchor-relative), and kind
     /// (workspace member or external path package).
-    dirs: Vec<CheckoutDir, Alloc<'static>>,
+    dirs: Vec<CheckoutDir>,
     resolver: Resolver,
 }
 
@@ -626,7 +626,7 @@ pub(crate) struct Graph<'f> {
     mapped: Vec<(ContentId, &'static [u8]), &'f Frame>,
     /// Each checkout path package's lock entry, directory (anchor-relative), and kind: where
     /// the names world reads that package's files ([`Graph::member_dirs`]).
-    dirs: Vec<CheckoutDir, Alloc<'static>>,
+    dirs: Vec<CheckoutDir>,
     /// The rustflags blaze does not apply, said on the graph's record ([`RUSTFLAGS_NOT_APPLIED`]).
     told: Option<&'f str>,
 }
@@ -694,7 +694,7 @@ impl<'f> Graph<'f> {
         let host: &'f TargetDesc<'static> = std::boxed::Box::leak(std::boxed::Box::new_in(host, frame));
         let ask: &'f Ask<'static> = std::boxed::Box::leak(std::boxed::Box::new_in(ask, frame));
         let inputs = UnitGraphInputs { lock: lockfile.text, workspace_read, members, path_packages, outside_patches, resolver: parts.resolver, target, host, ask };
-        Graph { source: unit_graph_task::source(&inputs), inputs, mapped: Vec::new_in(frame), dirs: parts.dirs, told: None }
+        Graph { source: unit_graph_task::source(&inputs), inputs, mapped: Vec::new(), dirs: parts.dirs, told: None }
     }
 
     /// Each checkout path package's lock entry, directory (anchor-relative), and kind.
@@ -803,12 +803,12 @@ pub(crate) fn rustflags_config(
         if !crate::sweep::read_manifest(root, stamps, joined.as_str(), rows, &mut included, frame)? {
             match include.optional {
                 true => continue,
-                false => return Err(refused(&RustflagsError::IncludeMissing { file: blaze_own::String::from_str_in(file, alloc), path: blaze_own::String::from_str_in(path, alloc) })),
+                false => return Err(refused(&RustflagsError::IncludeMissing { file: String::from_str_in(file, alloc), path: String::from_str_in(path, alloc) })),
             }
         }
         let included = core::str::from_utf8(included.as_slice()).map_err(|_| refused(&format_args!("{}: not UTF-8", joined.as_str())))?;
         if !RustflagsConfig::includes(joined.as_str(), included, alloc).map_err(|error| refused(&error))?.is_empty() {
-            return Err(refused(&RustflagsError::NestedInclude { file: blaze_own::String::from_str_in(joined.as_str(), alloc) }));
+            return Err(refused(&RustflagsError::NestedInclude { file: String::from_str_in(joined.as_str(), alloc) }));
         }
         config.read(joined.as_str(), included).map_err(|error| refused(&error))?;
     }
@@ -844,7 +844,7 @@ pub(crate) fn target_of_for(
     let cuts = blaze_world::panic::Cuts::read(view, triple).map_err(|e| refused(&e))?;
     let panic = blaze_world::panic::unit_panic(program, blaze_world::Side::Target, kind, &cuts).map_err(|e| refused(&e))?;
     let atoms = view.cfg(triple).ok_or_else(|| CliError::Text { what: "the pinned toolchain was not cut for the requested target triple" })?;
-    let mut listed = Vec::new_in(frame);
+    let mut listed = Vec::new();
     listed.extend(atoms);
     // What `rustc --print cfg` says for the target, which cargo matches `target.'cfg(..)'` against.
     let unit = blaze_manifest::rustflags::Unit {
@@ -860,7 +860,7 @@ pub(crate) fn target_of_for(
     // fixture shelves in tests that hardcode `SHELF_CFG` with a different OS on host runs).
     let manifest_os_matches = !listed.iter().any(|&(name, val)| name == "target_os" && val != Some(target.target_os()));
     let desc = if target_given || manifest_os_matches {
-        let mut extra: Vec<(&str, Option<&str>), &Frame> = Vec::with_capacity_in(listed.len().saturating_add(flags.cfg.len()), frame);
+        let mut extra: Vec<(&str, Option<&str>), &Frame> = Vec::with_capacity(listed.len().saturating_add(flags.cfg.len()));
         for &(name, value) in listed.iter() {
             if name == blaze_world::panic::CFG_KEY {
                 continue;
@@ -872,7 +872,7 @@ pub(crate) fn target_of_for(
         }
         target_desc_for(target, panic_cfg, extra.as_slice(), heap)
     } else {
-        let mut cfg = Vec::new_in(heap);
+        let mut cfg = Vec::new();
         for &(name, value) in listed.iter() {
             if name == blaze_world::panic::CFG_KEY {
                 continue;
@@ -979,8 +979,8 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
     let name = task.name;
     // A `Fetch` record holds its sources when its out is its subject (fetch_task::made); one
     // refused for good says so with another out.
-    let mut handed = Vec::new_in(held);
-    let mut refused = Vec::new_in(held);
+    let mut handed = Vec::new();
+    let mut refused = Vec::new();
     for input in task.inputs.iter().filter(|input| input.name.kind == Kind::Fetch) {
         match input.out == input.name.subject {
             true => handed.push(input.name.subject),
@@ -989,7 +989,7 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
     }
     handed.sort_unstable();
     refused.sort_unstable();
-    let mut failed = Vec::new_in(held);
+    let mut failed = Vec::new();
     failed.extend(task.failed.iter().filter(|need| need.kind == Kind::Fetch).map(|need| need.subject));
     failed.sort_unstable();
     // The machine's sources store beneath the home (fetch.rs `SOURCES`), where every `Fetch`
@@ -1010,7 +1010,7 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
     }
     match entry {
         Ok(SessionEntry::Need(subjects)) => {
-            let mut wants = Vec::with_capacity_in(subjects.len(), held);
+            let mut wants = Vec::with_capacity(subjects.len());
             for subject in subjects.iter() {
                 let fetch = Name::new(Kind::Fetch, *subject);
                 wants.push(Want { name: fetch, home: fetch });

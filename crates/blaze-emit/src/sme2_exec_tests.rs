@@ -123,18 +123,18 @@ fn sme2_gemm_f32_executes_correctly_on_hardware() {
     ];
 
     for &(m, n, k) in shapes {
-        let mut a = Vec::<f32, _>::with_capacity_in(m * k, alloc);
+        let mut a = Vec::<f32, _>::with_capacity(m * k);
         for idx in 0..m * k {
             a.push((f32::from(must_ok(u8::try_from(idx.wrapping_mul(37).wrapping_add(11) % 97))) - 48.0) * 0.03125);
         }
-        let mut b = Vec::<f32, _>::with_capacity_in(k * n, alloc);
+        let mut b = Vec::<f32, _>::with_capacity(k * n);
         for idx in 0..k * n {
             b.push((f32::from(must_ok(u8::try_from(idx.wrapping_mul(53).wrapping_add(7) % 89))) - 44.0) * 0.03125);
         }
 
         for &accum in &[false, true] {
-            let mut got = Vec::<f32, _>::with_capacity_in(m * n, alloc);
-            let mut expected = Vec::<f64, _>::with_capacity_in(m * n, alloc);
+            let mut got = Vec::<f32, _>::with_capacity(m * n);
+            let mut expected = Vec::<f64, _>::with_capacity(m * n);
             for idx in 0..m * n {
                 let v = (f32::from(must_ok(u8::try_from(idx.wrapping_mul(19).wrapping_add(3) % 61))) - 30.0) * 0.125;
                 got.push(v);
@@ -201,18 +201,18 @@ fn sme2_gemm_f64_executes_correctly_on_hardware() {
     ];
 
     for &(m, n, k) in shapes {
-        let mut a = Vec::<f64, _>::with_capacity_in(m * k, alloc);
+        let mut a = Vec::<f64, _>::with_capacity(m * k);
         for idx in 0..m * k {
             a.push((f64::from(must_ok(u8::try_from(idx.wrapping_mul(37).wrapping_add(11) % 97))) - 48.0) * 0.03125);
         }
-        let mut b = Vec::<f64, _>::with_capacity_in(k * n, alloc);
+        let mut b = Vec::<f64, _>::with_capacity(k * n);
         for idx in 0..k * n {
             b.push((f64::from(must_ok(u8::try_from(idx.wrapping_mul(53).wrapping_add(7) % 89))) - 44.0) * 0.03125);
         }
 
         for &accum in &[false, true] {
-            let mut got = Vec::<f64, _>::with_capacity_in(m * n, alloc);
-            let mut expected = Vec::<f64, _>::with_capacity_in(m * n, alloc);
+            let mut got = Vec::<f64, _>::with_capacity(m * n);
+            let mut expected = Vec::<f64, _>::with_capacity(m * n);
             for idx in 0..m * n {
                 let v = (f64::from(must_ok(u8::try_from(idx.wrapping_mul(19).wrapping_add(3) % 61))) - 30.0) * 0.125;
                 got.push(v);
@@ -279,18 +279,18 @@ fn sme2_gemm_i8_i32_executes_correctly_on_hardware() {
     ];
 
     for &(m, n, k) in shapes {
-        let mut a = Vec::<i8, _>::with_capacity_in(m * k, alloc);
+        let mut a = Vec::<i8, _>::with_capacity(m * k);
         for idx in 0..m * k {
             a.push(must_ok(i8::try_from(must_ok(i32::try_from(idx.wrapping_mul(37).wrapping_add(11) % 251)) - 125)));
         }
-        let mut b = Vec::<i8, _>::with_capacity_in(k * n, alloc);
+        let mut b = Vec::<i8, _>::with_capacity(k * n);
         for idx in 0..k * n {
             b.push(must_ok(i8::try_from(must_ok(i32::try_from(idx.wrapping_mul(53).wrapping_add(7) % 241)) - 120)));
         }
 
         for &accum in &[false, true] {
-            let mut got = Vec::<i32, _>::with_capacity_in(m * n, alloc);
-            let mut expected = Vec::<i32, _>::with_capacity_in(m * n, alloc);
+            let mut got = Vec::<i32, _>::with_capacity(m * n);
+            let mut expected = Vec::<i32, _>::with_capacity(m * n);
             for idx in 0..m * n {
                 let v = must_ok(i32::try_from(idx.wrapping_mul(19).wrapping_add(3) % 1009)) - 500;
                 got.push(v);
@@ -352,18 +352,18 @@ fn sme2_gemm_u8_u32_executes_correctly_on_hardware() {
     ];
 
     for &(m, n, k) in shapes {
-        let mut a = Vec::<u8, _>::with_capacity_in(m * k, alloc);
+        let mut a = Vec::<u8, _>::with_capacity(m * k);
         for idx in 0..m * k {
             a.push(must_ok(u8::try_from(idx.wrapping_mul(37).wrapping_add(11) % 251)));
         }
-        let mut b = Vec::<u8, _>::with_capacity_in(k * n, alloc);
+        let mut b = Vec::<u8, _>::with_capacity(k * n);
         for idx in 0..k * n {
             b.push(must_ok(u8::try_from(idx.wrapping_mul(53).wrapping_add(7) % 241)));
         }
 
         for &accum in &[false, true] {
-            let mut got = Vec::<u32, _>::with_capacity_in(m * n, alloc);
-            let mut expected = Vec::<u32, _>::with_capacity_in(m * n, alloc);
+            let mut got = Vec::<u32, _>::with_capacity(m * n);
+            let mut expected = Vec::<u32, _>::with_capacity(m * n);
             for idx in 0..m * n {
                 let v = must_ok(u32::try_from(idx.wrapping_mul(19).wrapping_add(3) % 1009));
                 got.push(v);
@@ -459,15 +459,15 @@ fn sme2_gemm_bf16_f32_executes_correctly_on_hardware() {
     ];
 
     for &(m, n, k) in shapes {
-        let mut a = Vec::<u16, _>::with_capacity_in(m * k, alloc);
-        let mut a_f32 = Vec::<f32, _>::with_capacity_in(m * k, alloc);
+        let mut a = Vec::<u16, _>::with_capacity(m * k);
+        let mut a_f32 = Vec::<f32, _>::with_capacity(m * k);
         for idx in 0..m * k {
             let raw = f32_to_bf16_bits((f32::from(must_ok(u8::try_from(idx.wrapping_mul(37).wrapping_add(11) % 31))) - 15.0) * 0.125);
             a.push(raw);
             a_f32.push(bf16_bits_to_f32(raw));
         }
-        let mut b = Vec::<u16, _>::with_capacity_in(k * n, alloc);
-        let mut b_f32 = Vec::<f32, _>::with_capacity_in(k * n, alloc);
+        let mut b = Vec::<u16, _>::with_capacity(k * n);
+        let mut b_f32 = Vec::<f32, _>::with_capacity(k * n);
         for idx in 0..k * n {
             let raw = f32_to_bf16_bits((f32::from(must_ok(u8::try_from(idx.wrapping_mul(53).wrapping_add(7) % 29))) - 14.0) * 0.125);
             b.push(raw);
@@ -475,8 +475,8 @@ fn sme2_gemm_bf16_f32_executes_correctly_on_hardware() {
         }
 
         for &accum in &[false, true] {
-            let mut got = Vec::<f32, _>::with_capacity_in(m * n, alloc);
-            let mut expected = Vec::<f64, _>::with_capacity_in(m * n, alloc);
+            let mut got = Vec::<f32, _>::with_capacity(m * n);
+            let mut expected = Vec::<f64, _>::with_capacity(m * n);
             for idx in 0..m * n {
                 let v = (f32::from(must_ok(u8::try_from(idx.wrapping_mul(19).wrapping_add(3) % 61))) - 30.0) * 0.125;
                 got.push(v);
@@ -541,15 +541,15 @@ fn sme2_gemm_f16_f32_executes_correctly_on_hardware() {
     ];
 
     for &(m, n, k) in shapes {
-        let mut a = Vec::<u16, _>::with_capacity_in(m * k, alloc);
-        let mut a_f32 = Vec::<f32, _>::with_capacity_in(m * k, alloc);
+        let mut a = Vec::<u16, _>::with_capacity(m * k);
+        let mut a_f32 = Vec::<f32, _>::with_capacity(m * k);
         for idx in 0..m * k {
             let raw = f32_to_f16_bits((f32::from(must_ok(u8::try_from(idx.wrapping_mul(37).wrapping_add(11) % 31))) - 15.0) * 0.125);
             a.push(raw);
             a_f32.push(f16_bits_to_f32(raw));
         }
-        let mut b = Vec::<u16, _>::with_capacity_in(k * n, alloc);
-        let mut b_f32 = Vec::<f32, _>::with_capacity_in(k * n, alloc);
+        let mut b = Vec::<u16, _>::with_capacity(k * n);
+        let mut b_f32 = Vec::<f32, _>::with_capacity(k * n);
         for idx in 0..k * n {
             let raw = f32_to_f16_bits((f32::from(must_ok(u8::try_from(idx.wrapping_mul(53).wrapping_add(7) % 29))) - 14.0) * 0.125);
             b.push(raw);
@@ -557,8 +557,8 @@ fn sme2_gemm_f16_f32_executes_correctly_on_hardware() {
         }
 
         for &accum in &[false, true] {
-            let mut got = Vec::<f32, _>::with_capacity_in(m * n, alloc);
-            let mut expected = Vec::<f64, _>::with_capacity_in(m * n, alloc);
+            let mut got = Vec::<f32, _>::with_capacity(m * n);
+            let mut expected = Vec::<f64, _>::with_capacity(m * n);
             for idx in 0..m * n {
                 let v = (f32::from(must_ok(u8::try_from(idx.wrapping_mul(19).wrapping_add(3) % 61))) - 30.0) * 0.125;
                 got.push(v);
@@ -612,9 +612,9 @@ fn sme2_multivec_4v_epilogue_executes_correctly_on_hardware() {
         let kernel: EpilogueFn = unsafe { exec.as_fn() };
 
         for &len in &[0usize, 1, 7, 16, 63, 64, 65, 257] {
-            let mut src = Vec::<f32, _>::with_capacity_in(len, alloc);
-            let mut bias = Vec::<f32, _>::with_capacity_in(len, alloc);
-            let mut got = Vec::<f32, _>::with_capacity_in(len, alloc);
+            let mut src = Vec::<f32, _>::with_capacity(len);
+            let mut bias = Vec::<f32, _>::with_capacity(len);
+            let mut got = Vec::<f32, _>::with_capacity(len);
             for i in 0..len {
                 src.push((f32::from(must_ok(u8::try_from(i % 19))) - 9.0) * 0.25);
                 bias.push((f32::from(must_ok(u8::try_from(i % 11))) - 5.0) * 0.125);

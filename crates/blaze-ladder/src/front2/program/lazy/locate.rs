@@ -84,9 +84,9 @@ pub(super) struct LocalEntry<'n> {
 /// `locate_local` miss in a crate, eliminating repeated O(crate_fns) lex scans.
 pub(super) struct LocalIndex<'n> {
     pub(crate) by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, Alloc<'n>>,
-    pub(crate) after_call: Vec<LocalEntry<'n>, Alloc<'n>>,
+    pub(crate) after_call: Vec<LocalEntry<'n>>,
     pub(crate) after_call_next: usize,
-    pub(crate) nested_queue: Vec<Chain<'n>, Alloc<'n>>,
+    pub(crate) nested_queue: Vec<Chain<'n>>,
     pub(crate) read: usize,
 }
 
@@ -237,7 +237,7 @@ fn shared_member_index<'n, C: MemberCatalog<'n>>(
 
 /// A body the search lowers: a free fn's (its library key), a member fn's (its checker key),
 /// in the program's allocator.
-type Chain<'n> = Vec<LowerTarget, Alloc<'n>>;
+type Chain<'n> = Vec<LowerTarget>;
 
 /// Intern paths in encounter order. Each edge retains the full target,
 /// including the library key suffix that checker_of would truncate.
@@ -287,7 +287,7 @@ struct Searched<'n> {
     name: &'n str,
 }
 
-pub(super) type SharedIndex = std::sync::Arc<super::shared::SharedMemberIndex, blaze_own::SharedAlloc<'static>>;
+pub(super) type SharedIndex = std::sync::Arc<super::shared::SharedMemberIndex>;
 
 // A shared row borrows its index's name buffer. Keep the index alive through filing.
 enum SharedSearch<'n> {
@@ -515,7 +515,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         }
         let key_bytes = key.0.to_be_bytes();
         let prefix = key_bytes.get(..8)?;
-        let mut traits = Vec::new_in(self.alloc);
+        let mut traits = Vec::new();
         traits.extend(self.store.maps.traits.iter().map(|(&key, _)| key));
         traits.sort_unstable();
         for trait_lib in traits {
@@ -525,7 +525,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                 }
             }
         }
-        let mut impls = Vec::new_in(self.alloc);
+        let mut impls = Vec::new();
         impls.extend(self.store.impls.iter().map(|(&key, _)| key));
         impls.sort_unstable();
         for impl_ck in impls {
@@ -680,7 +680,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return Err(LazyRefusal::Unanswered { question: "local item records", item: self.crate_shown(krate) });
         }
         let mut by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, Alloc<'n>> = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let mut after_call: Vec<LocalEntry<'n>, Alloc<'n>> = Vec::new_in(alloc);
+        let mut after_call: Vec<LocalEntry<'n>> = Vec::new();
         let mut seen_chains = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut read = 0usize;
         for &Searched { lib, member, text, name } in tops.iter() {
@@ -708,7 +708,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                         return Err(LazyRefusal::Head { item: self.refused_shown(checker_of(lib)), why: format!("the chain to an item declared in its body did not read: {r}").into_boxed_str() });
                     }
                 };
-                let mut c: Chain<'n> = Vec::new_in(alloc);
+                let mut c: Chain<'n> = Vec::new();
                 c.push(first);
                 c.extend(keys.iter().skip(1).map(|&k| LowerTarget::Free(k)));
                 Ok(Some(c))
@@ -746,7 +746,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                 }
             }
         }
-        self.local_rows.insert(krate, LocalIndex { by_key, after_call, after_call_next: 0, nested_queue: Vec::new_in(alloc), read });
+        self.local_rows.insert(krate, LocalIndex { by_key, after_call, after_call_next: 0, nested_queue: Vec::new(), read });
         Ok(())
     }
 
@@ -759,7 +759,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         if let Some(Entry2::Hosted(lib) | Entry2::CMain(lib)) = self.start {
             if checker_of(lib) == key {
                 let chain = crate::front2::nested_exports::enclosing_bodies(names, alloc, lib).map_err(|r| LazyRefusal::Row { function: self.refused_shown(key), refusal: Box::new(r) })?;
-                let mut targets: Chain<'n> = Vec::new_in(alloc);
+                let mut targets: Chain<'n> = Vec::new();
                 targets.extend(chain.iter().map(|&k| LowerTarget::Free(k)));
                 return self.lower_chain(key, &targets).and_then(|()| self.filed_local(key, krate, "the start rule's chain of the bodies around the process's exported start"));
             }

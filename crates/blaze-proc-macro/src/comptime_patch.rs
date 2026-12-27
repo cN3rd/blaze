@@ -872,7 +872,7 @@ pub fn route<'a>(
     if matches!(plan.what, Planned::Identity) {
         // Rendering and lexing an identity expansion loses hygiene and joint spacing.
         let mut out = {
-            crate::record::new_produced(call.input.clone_in(alloc), Reads::new_in(alloc), alloc)
+            crate::record::new_produced(call.input.clone(), Reads::new_in(alloc), alloc)
         };
         for at in 0..out.tokens.len() {
             out.origins.push(TokenOrigin::Input(u32::try_from(at).map_err(|_| bug(PatchStep::Emit))?));

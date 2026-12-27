@@ -5,7 +5,6 @@ use core::fmt::{self, Write as _};
 use blaze_cas::plain::{self, Entry, PlaceName, ENTRY, FOOTER, HEADER};
 use blaze_own::Alloc;
 use blaze_own::Erased;
-use blaze_own::String;
 use std::vec::Vec;
 use blaze_paths::home::names::{BINS, BINS_CURRENT, BINS_GENERATIONS, BINS_PREVIOUS};
 use blaze_report::frame::{self, Caps, FixBox, FixOption};
@@ -707,7 +706,7 @@ fn render_doctor_human<'a>(report: &DoctorReport, caps: Caps, alloc: Alloc<'a>) 
     Ok(output)
 }
 
-fn render_doctor_json<'a>(report: &DoctorReport, alloc: Alloc<'a>) -> Result<String<Alloc<'a>>, CliError> {
+fn render_doctor_json<'a>(report: &DoctorReport, alloc: Alloc<'a>) -> Result<String, CliError> {
     #[derive(Serialize)]
     struct Summary {
         fail: u64,
@@ -739,7 +738,7 @@ fn render_doctor_json<'a>(report: &DoctorReport, alloc: Alloc<'a>) -> Result<Str
         }).collect(),
         summary: Summary { fail, healthy: fail == 0, pass, warn },
     };
-    serde_json::to_string(&document).map(|json| String::from_str_in(&json, alloc))
+    serde_json::to_string(&document).map(|json| String::from(&json))
         .map_err(|_| CliError::Text { what: "blaze doctor: could not encode the report" })
 }
 
@@ -880,7 +879,7 @@ mod tests {
     fn corrupt_store(snapshot: &mut DoctorSnapshot) {
         let frame = Frame::with_reserve(1 << 20, super::Tag::Other).expect("frame");
         let record = RecordRef { key: ContentId([5; 32]), tag: plain::Tag(1) };
-        let mut segment = std::vec::Vec::new_in(&frame);
+        let mut segment = std::vec::Vec::new();
         let description = plain::seal_segment(plain::Namespace(2), &[(record, b"record")], &mut segment).expect("seal fixture");
         let id = plain::Segment::of(&description, segment.len() as u64).id;
         let mut before = Verification::default();
@@ -948,7 +947,7 @@ mod tests {
         assert!(lines.as_str().contains(SHELF_GC));
         assert!(!lines.as_str().contains('\x1b') && !lines.as_str().contains('╭') && !lines.as_str().contains('│'));
         for remedy in [SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY, TOOLCHAIN_WARM, "blaze gc --dry-run", "blaze doctor --json"] {
-            let mut words = Vec::new_in(&frame);
+            let mut words = Vec::new();
             words.extend(remedy.split_ascii_whitespace().skip(1));
             assert!(blaze_cli_spec::clap_app::parse(words.as_slice()).is_ok(), "{remedy}");
         }

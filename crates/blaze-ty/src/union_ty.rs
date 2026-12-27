@@ -945,7 +945,7 @@ impl<'a> UnionTy<'a> {
         target: &UnionTy<'_>,
         mode: WidenMode,
         alloc: Alloc<'a>,
-    ) -> Result<Vec<u16, Alloc<'a>>, UnionError> {
+    ) -> Result<Vec<u16>, UnionError> {
         self.can_widen_in_mode(target, mode)?;
         self.widen_tag_map(target, alloc)
     }

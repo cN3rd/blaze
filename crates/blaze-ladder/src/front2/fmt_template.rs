@@ -36,9 +36,9 @@ pub(crate) struct Template {
     /// replaced or freed while `self` lives (the field is private and only read; moving the
     /// `Box` moves its pointer, never the buffer; its allocator is `'static`). The `'static`
     /// is never handed out: [`Template::pieces`] ties each borrow to `&self`.
-    pieces: Box<[FmtPiece<'static>], Alloc<'static>>,
+    pieces: Box<[FmtPiece<'static>]>,
     /// The joined texts, UTF-8 (each piece pushed as whole `str`s by `push_text`).
-    text: Box<[u8], Alloc<'static>>,
+    text: Box<[u8]>,
 }
 
 impl Template {
@@ -187,9 +187,9 @@ pub(crate) struct TemplateUnread {
 /// Every `format_args!` of `body` whose template could be made, by expression, sorted; `Err`
 /// for the first whose lowering's rows could not be read. All in `alloc`, the allocator the
 /// program keeps the body's literals in (program.rs `Literals`).
-pub(crate) fn templates(body: &Body<'_>, alloc: Alloc<'static>) -> Result<Vec<(ExprId, Template), Alloc<'static>>, TemplateUnread> {
+pub(crate) fn templates(body: &Body<'_>, alloc: Alloc<'static>) -> Result<Vec<(ExprId, Template)>, TemplateUnread> {
     let view = body.lowered.view();
-    let mut out = Vec::new_in(alloc);
+    let mut out = Vec::new();
     let typed = body.typeck.view(blaze_typeck::PTys::EMPTY);
     for (e, x) in typed.exprs.iter().enumerate() {
         let blaze_typeck::Expr::FormatArgs { .. } = x else { continue };
@@ -232,8 +232,8 @@ fn template(view: &ZirBodyView<'_>, id: ExprId, alloc: Alloc<'static>) -> Result
     let source = view.text_at(f.template).map_err(unread_at(id, "its template's text"))?;
     let whole = view.text_at(view.expr_range(id).map_err(unread_at(id, "its range"))?).map_err(unread_at(id, "its text"))?;
     let Some(raw) = is_raw(whole, source) else { return Ok(None) };
-    let mut text: Vec<u8, Alloc<'static>> = Vec::new_in(alloc);
-    let mut parts: Vec<Part, Alloc<'static>> = Vec::new_in(alloc);
+    let mut text: Vec<u8> = Vec::new();
+    let mut parts: Vec<Part> = Vec::new();
     for &n in view.rows(f.pieces).map_err(unread_at(id, "its pieces"))? {
         match view.fmt_piece(n).map_err(unread_at(id, "a piece"))? {
             LPiece::Text(r) => {
@@ -260,8 +260,8 @@ fn template(view: &ZirBodyView<'_>, id: ExprId, alloc: Alloc<'static>) -> Result
         text.push(b'\n');
         parts.push(Part::Text(start, text.len()));
     }
-    let text: Box<[u8], Alloc<'static>> = text.into_boxed_slice();
-    let mut pieces = Vec::with_capacity_in(parts.len(), alloc);
+    let text: Box<[u8]> = text.into_boxed_slice();
+    let mut pieces = Vec::with_capacity(parts.len());
     // The parts' ranges were cut from `text` above at char boundaries (`push_text` pushes whole
     // `str`s), so the text is UTF-8 and each range is in it: an invariant, named if it ever
     // breaks.
@@ -302,7 +302,7 @@ fn is_raw(whole: &str, source: &str) -> Option<bool> {
 /// Appends the output of template text `src` to `out`: `{{` and `}}` as one brace each, then
 /// (in a non-raw string) its escapes processed; whole UTF-8 `str`s only. `scratch` holds the
 /// unescaped bytes for the call.
-fn push_text(src: &str, raw: bool, out: &mut Vec<u8, Alloc<'_>>, scratch: Alloc<'_>) -> Option<()> {
+fn push_text(src: &str, raw: bool, out: &mut Vec<u8>, scratch: Alloc<'_>) -> Option<()> {
     let mut braces = String::with_capacity(src.len() + 2);
     if !raw {
         braces.push('"');

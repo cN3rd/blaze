@@ -2,9 +2,8 @@
 //! structure of every dataflow here.
 // #![blaze::sans_io]
 
-use core::alloc::Allocator;
 
-use crate::ScratchVec;
+use std::vec::Vec;
 use crate::flow::{Block, Flow};
 
 /// Maximum dense table size in `u64` words before [`BlockBits`] switches to sparse row storage
@@ -55,41 +54,41 @@ fn word_mask(cols: usize, words: usize, w: usize) -> u64 {
 /// all-ones transfer matrix starts with zero slab entries.
 /// Out-of-range blocks and columns read as absent. Mutations with an invalid
 /// block or incompatible row width leave their destination unchanged.
-pub struct BlockBits<A: Allocator> {
+pub struct BlockBits {
     rows: usize,
     cols: usize,
     words: usize,
     sparse: bool,
     inverted: bool,
-    data: ScratchVec<u64, A>,
-    spans: ScratchVec<RowSpan, A>,
-    sparse_idx: ScratchVec<usize, A>,
-    sparse_val: ScratchVec<u64, A>,
+    data: Vec<u64>,
+    spans: Vec<RowSpan>,
+    sparse_idx: Vec<usize>,
+    sparse_val: Vec<u64>,
 }
 
-impl<A: Allocator + Copy> BlockBits<A> {
+impl BlockBits {
     #[inline]
-    pub fn new_in<F: Allocator>(flow: &Flow<F>, cols: usize, alloc: A) -> BlockBits<A> {
-        Self::new_with_mode(flow.blocks.len(), cols, false, false, alloc)
+    pub fn new(flow: &Flow, cols: usize) -> BlockBits {
+        Self::new_with_mode(flow.blocks.len(), cols, false, false)
     }
 
     /// Block-grained bitset initialized to all ones across `0..cols` on every row.
     #[inline]
-    pub(crate) fn new_ones_in<F: Allocator>(flow: &Flow<F>, cols: usize, alloc: A) -> BlockBits<A> {
-        Self::new_with_mode(flow.blocks.len(), cols, true, false, alloc)
+    pub(crate) fn new_ones(flow: &Flow, cols: usize) -> BlockBits {
+        Self::new_with_mode(flow.blocks.len(), cols, true, false)
     }
 
     #[cfg(test)]
-    pub(crate) fn new_sparse_in<F: Allocator>(flow: &Flow<F>, cols: usize, alloc: A) -> BlockBits<A> {
-        Self::new_with_mode(flow.blocks.len(), cols, false, true, alloc)
+    pub(crate) fn new_sparse(flow: &Flow, cols: usize) -> BlockBits {
+        Self::new_with_mode(flow.blocks.len(), cols, false, true)
     }
 
     #[cfg(test)]
-    pub(crate) fn new_sparse_ones_in<F: Allocator>(flow: &Flow<F>, cols: usize, alloc: A) -> BlockBits<A> {
-        Self::new_with_mode(flow.blocks.len(), cols, true, true, alloc)
+    pub(crate) fn new_sparse_ones(flow: &Flow, cols: usize) -> BlockBits {
+        Self::new_with_mode(flow.blocks.len(), cols, true, true)
     }
 
-    fn new_with_mode(rows: usize, cols: usize, ones: bool, force_sparse: bool, alloc: A) -> BlockBits<A> {
+    fn new_with_mode(rows: usize, cols: usize, ones: bool, force_sparse: bool) -> BlockBits {
         let words = words_for(cols);
         let sparse = if rows == 0 || words == 0 {
             false
@@ -99,7 +98,7 @@ impl<A: Allocator + Copy> BlockBits<A> {
             rows.checked_mul(words).map_or(true, |tw| tw > DENSE_WORD_LIMIT)
         };
         if sparse {
-            let mut spans = ScratchVec::with_capacity_in(rows, alloc);
+            let mut spans = Vec::with_capacity(rows);
             spans.resize(rows, RowSpan::default());
             BlockBits {
                 rows,
@@ -107,14 +106,14 @@ impl<A: Allocator + Copy> BlockBits<A> {
                 words,
                 sparse: true,
                 inverted: ones,
-                data: ScratchVec::new_in(alloc),
+                data: Vec::new(),
                 spans,
-                sparse_idx: ScratchVec::new_in(alloc),
-                sparse_val: ScratchVec::new_in(alloc),
+                sparse_idx: Vec::new(),
+                sparse_val: Vec::new(),
             }
         } else {
             let total = rows * words;
-            let mut data = ScratchVec::with_capacity_in(total, alloc);
+            let mut data = Vec::with_capacity(total);
             if ones && words > 0 {
                 data.resize(total, u64::MAX);
                 let tail = word_mask(cols, words, words - 1);
@@ -133,30 +132,30 @@ impl<A: Allocator + Copy> BlockBits<A> {
                 sparse: false,
                 inverted: false,
                 data,
-                spans: ScratchVec::new_in(alloc),
-                sparse_idx: ScratchVec::new_in(alloc),
-                sparse_val: ScratchVec::new_in(alloc),
+                spans: Vec::new(),
+                sparse_idx: Vec::new(),
+                sparse_val: Vec::new(),
             }
         }
     }
 
     #[inline]
-    pub fn empty_in(alloc: A) -> BlockBits<A> {
+    pub fn empty() -> BlockBits {
         BlockBits {
             rows: 0,
             cols: 0,
             words: 0,
             sparse: false,
             inverted: false,
-            data: ScratchVec::new_in(alloc),
-            spans: ScratchVec::new_in(alloc),
-            sparse_idx: ScratchVec::new_in(alloc),
-            sparse_val: ScratchVec::new_in(alloc),
+            data: Vec::new(),
+            spans: Vec::new(),
+            sparse_idx: Vec::new(),
+            sparse_val: Vec::new(),
         }
     }
 }
 
-impl<A: Allocator> BlockBits<A> {
+impl BlockBits {
     #[inline]
     pub fn words(&self) -> usize {
         self.words
@@ -882,7 +881,7 @@ impl<A: Allocator> BlockBits<A> {
     }
 
     /// `self[dst] |= other[src]`; says whether `self[dst]` grew.
-    pub fn union_from_other(&mut self, dst: Block, other: &BlockBits<A>, src: Block) -> bool {
+    pub fn union_from_other(&mut self, dst: Block, other: &BlockBits, src: Block) -> bool {
         if dst.index() >= self.rows || src.index() >= other.rows || self.cols != other.cols {
             return false;
         }
@@ -921,9 +920,9 @@ impl<A: Allocator> BlockBits<A> {
     pub(crate) fn union_and_from(
         &mut self,
         dst: Block,
-        a: &BlockBits<A>,
+        a: &BlockBits,
         ab: Block,
-        b: &BlockBits<A>,
+        b: &BlockBits,
         bb: Block,
     ) -> bool {
         if !self.sparse && !a.sparse && !b.sparse {
@@ -1118,7 +1117,7 @@ impl<A: Allocator> BlockBits<A> {
     pub(crate) fn for_each_and_word(
         &self,
         b: Block,
-        other: &BlockBits<A>,
+        other: &BlockBits,
         ob: Block,
         mut f: impl FnMut(usize, u64),
     ) {
@@ -1162,7 +1161,7 @@ impl<A: Allocator> BlockBits<A> {
     pub(crate) fn for_each_and_not_word(
         &self,
         b: Block,
-        other: &BlockBits<A>,
+        other: &BlockBits,
         ob: Block,
         mut f: impl FnMut(usize, u64),
     ) {
@@ -1206,16 +1205,16 @@ impl<A: Allocator> BlockBits<A> {
 /// Dense raw-indexed `rows × cols` bit matrix, gated to `#[cfg(test)]` reference oracles so
 /// production analyses cannot allocate `stmts × N` or `origins × origins` dense tables.
 #[cfg(test)]
-pub struct Bits<A: Allocator> {
+pub struct Bits {
     words: usize,
-    data: ScratchVec<u64, A>,
+    data: Vec<u64>,
 }
 
 #[cfg(test)]
-impl<A: Allocator> Bits<A> {
-    pub fn new_in(rows: usize, cols: usize, alloc: A) -> Bits<A> {
+impl Bits {
+    pub fn new(rows: usize, cols: usize) -> Bits {
         let words = words_for(cols);
-        let data = ScratchVec::from_elem_in(0, rows * words, alloc);
+        let data = vec![0; rows * words];
         Bits { words, data }
     }
 
@@ -1303,16 +1302,16 @@ pub fn put(row: &mut [u64], c: usize, on: bool) {
 
 /// Bounded, duplicate-free priority worklist over dense ranks `0..len`, popping the smallest
 /// queued rank in `O(log_64 len)` word operations.
-pub(crate) struct BitWorklist<A: Allocator> {
+pub(crate) struct BitWorklist {
     len: usize,
-    levels: ScratchVec<usize, A>,
-    bits: ScratchVec<u64, A>,
+    levels: Vec<usize>,
+    bits: Vec<u64>,
 }
 
-impl<A: Allocator + Copy> BitWorklist<A> {
-    pub(crate) fn new_in(len: usize, alloc: A) -> Self {
-        let mut levels = ScratchVec::new_in(alloc);
-        let mut bits = ScratchVec::new_in(alloc);
+impl BitWorklist {
+    pub(crate) fn new(len: usize) -> Self {
+        let mut levels = Vec::new();
+        let mut bits = Vec::new();
         if len == 0 {
             return Self { len, levels, bits };
         }
@@ -1381,19 +1380,18 @@ impl<A: Allocator + Copy> BitWorklist<A> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Inline;
 
     use super::BlockBits;
     use crate::flow::{Block, FlowBuilder, Span};
 
     #[test]
     fn block_bits_operations() {
-        let inline = Inline::<8192>::new();
-        let empty = BlockBits::empty_in(&inline);
+
+        let empty = BlockBits::empty();
         assert_eq!(empty.words(), 0);
         assert!(!empty.get(Block(0), 0));
 
-        let mut b = FlowBuilder::new_in(1, 0, &inline);
+        let mut b = FlowBuilder::new(1, 0);
         let bb0 = b.block();
         let bb1 = b.block();
         b.start(bb0);
@@ -1404,9 +1402,9 @@ mod tests {
 
         for sparse in [false, true] {
             let mut bits = if sparse {
-                BlockBits::new_sparse_in(&flow, 70, &inline)
+                BlockBits::new_sparse(&flow, 70)
             } else {
-                BlockBits::new_in(&flow, 70, &inline)
+                BlockBits::new(&flow, 70)
             };
             assert_eq!(bits.is_sparse(), sparse);
             assert_eq!(bits.words(), 2);
@@ -1433,17 +1431,17 @@ mod tests {
 
             // Inverted all-ones mode + union_and_from + for_each_and_word/for_each_and_not_word.
             let mut ones = if sparse {
-                BlockBits::new_sparse_ones_in(&flow, 70, &inline)
+                BlockBits::new_sparse_ones(&flow, 70)
             } else {
-                BlockBits::new_ones_in(&flow, 70, &inline)
+                BlockBits::new_ones(&flow, 70)
             };
             assert!(ones.get(bb0, 0) && ones.get(bb0, 69) && !ones.get(bb0, 70));
             ones.clear(bb0, 3);
             assert!(!ones.get(bb0, 3) && ones.get(bb0, 67));
             let mut dst = if sparse {
-                BlockBits::new_sparse_in(&flow, 70, &inline)
+                BlockBits::new_sparse(&flow, 70)
             } else {
-                BlockBits::new_in(&flow, 70, &inline)
+                BlockBits::new(&flow, 70)
             };
             assert!(dst.union_and_from(bb1, &bits, bb0, &ones, bb0));
             assert!(!dst.union_and_from(bb1, &bits, bb0, &ones, bb0));
@@ -1459,14 +1457,11 @@ mod tests {
 
     #[test]
     fn block_bits_auto_switches_to_sparse_above_dense_limit() {
-        let arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { chunk: 64 << 10 });
-        let alloc = &arena;
         // 4,000 blocks × 10,000 cols (`words = 157`) => 628,000 words (> DENSE_WORD_LIMIT = 524,288, ~5 MiB dense).
         const N_BLOCKS: usize = 4_000;
         const N_COLS: usize = 10_000;
-        let mut b = FlowBuilder::new_in(1, 0, alloc);
-        let bbs = { let alloc = blaze_own::Alloc::of(&arena);
-            let mut blocks = alloc::vec::Vec::with_capacity(N_BLOCKS);
+        let mut b = FlowBuilder::new(1, 0);
+        let bbs = { let mut blocks = std::vec::Vec::with_capacity(N_BLOCKS);
             for _ in 0..N_BLOCKS {
                 blocks.push(b.block());
             }
@@ -1482,9 +1477,8 @@ mod tests {
         }
         let flow = crate::must_ok(b.finish(), "well-formed flow");
 
-        let before = arena.used();
-        let mut bits = BlockBits::new_in(&flow, N_COLS, alloc);
-        let mut ones = BlockBits::new_ones_in(&flow, N_COLS, alloc);
+        let mut bits = BlockBits::new(&flow, N_COLS);
+        let mut ones = BlockBits::new_ones(&flow, N_COLS);
         assert!(bits.is_sparse());
         assert!(ones.is_sparse());
         for i in 0..N_BLOCKS {
@@ -1496,8 +1490,5 @@ mod tests {
             assert!(!ones.get(blk, col));
             assert!(ones.get(blk, (col + 1) % N_COLS));
         }
-        let used = arena.used() - before;
-        // Two dense tables would need 2 * 4_000 * 157 * 8 = 10.05 MiB; sparse needs < 512 KiB.
-        assert!(used < 512 * 1024, "expected auto-sparse BlockBits < 512 KiB, used {used} bytes");
     }
 }

@@ -2475,7 +2475,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     }
     // Only Lazy's placement proofs die here. Delay the walk of first answers until
     // we know whether an existing program and image root can simply be renewed.
-    let mut placed_cas_keys: std::vec::Vec<CasKey, _> = std::vec::Vec::new_in(*lent.alloc());
+    let mut placed_cas_keys: std::vec::Vec<CasKey, _> = std::vec::Vec::new();
     if !reuse_list {
         // An unchanged full image fits the original list cap, so every admitted
         // key is already in first() if auxiliary writes require a new root.
@@ -2811,7 +2811,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             }
         }
     } else if !retained_delta {
-        let mut datum_keys = std::vec::Vec::new_in(*lent.alloc());
+        let mut datum_keys = std::vec::Vec::new();
         let root_read = |why| OwnError::Root(crate::store::roots::RootError::List(start_list::ListError::Store(why)));
         for group in needs.first().groups() {
             placed_cas_keys.push(CasKey(group.code.key.0));
@@ -2850,7 +2850,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         // keys alongside the image so disk-cap GC cannot evict them while `boot.<id>` stays live.
         if !boot_image_keys.is_empty() {
             boot_image_keys.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-            let mut img_keys: std::vec::Vec<CasKey, _> = std::vec::Vec::new_in(*lent.alloc());
+            let mut img_keys: std::vec::Vec<CasKey, _> = std::vec::Vec::new();
             for group in crate::adjacent_runs(boot_image_keys.as_slice(), |a, b| a.0 == b.0) {
                 let Some(&(root_id, _)) = group.first() else {
                     continue;
@@ -3912,9 +3912,9 @@ const DEMAND_BOUND: Nanos = Nanos(180_000_000_000);
 /// Fixed `RunId` for the single child process driven by `drive_tiered_with_live`.
 const TIERED_RUN_ID: RunId = RunId(0);
 
-fn run_err_string(why: fmt::Arguments<'_>, alloc: SharedAlloc<'static>) -> blaze_own::String<SharedAlloc<'static>> {
+fn run_err_string(why: fmt::Arguments<'_>, alloc: SharedAlloc<'static>) -> String<SharedAlloc<'static>> {
     use core::fmt::Write as _;
-    let mut s = blaze_own::String::new_in(alloc);
+    let mut s = String::new_in(alloc);
     if s.write_fmt(why).is_err() {
         s.push_str(" [JIT diagnostic formatting failed]");
     }
@@ -3922,9 +3922,9 @@ fn run_err_string(why: fmt::Arguments<'_>, alloc: SharedAlloc<'static>) -> blaze
 }
 
 struct CompileMade {
-    wave_calls: Option<Vec<[u8; 32], SharedAlloc<'static>>>,
-    entry: Vec<u8, SharedAlloc<'static>>,
-    lir: Option<Vec<u8, SharedAlloc<'static>>>,
+    wave_calls: Option<Vec<[u8; 32]>>,
+    entry: Vec<u8>,
+    lir: Option<Vec<u8>>,
     poly_artifact: Option<blaze_ladder::code_records::PolyCanonicalArtifact>,
     quotient_hits: u64,
     make_ns: u64,
@@ -4112,7 +4112,7 @@ struct LiveTieredPool<'l, 's, 'p, 'n, 'h, 'b, 't> {
     machine: ExportLtoMachine,
     pool_config: JitConfig,
     heap: &'static blaze_own::Heap,
-    wake: Option<std::sync::Arc<WakePipe, SharedAlloc<'static>>>,
+    wake: Option<std::sync::Arc<WakePipe>>,
     pool: Option<TieredJitPool<'s, 'n, 't, crate::run_ids::Runnable, WorkerTypedBatch>>,
     cached_lir_pool: Option<CachedLirTierPool<'s, 't>>,
     pending_typed: &'l mut GuardedVec<WorkerTypedBatch>,
@@ -4127,7 +4127,7 @@ where
     'n: 's,
     't: 's,
 {
-    fn ensure_wake(&mut self) -> Result<std::sync::Arc<WakePipe, SharedAlloc<'static>>, LoopError> {
+    fn ensure_wake(&mut self) -> Result<std::sync::Arc<WakePipe>, LoopError> {
         if let Some(wake) = self.wake.as_ref() {
             return Ok(std::sync::Arc::clone(wake));
         }
@@ -4737,7 +4737,7 @@ where
     let blzlir_cache = BlzlirBodyCache::new_in(shared);
     let backing_slot: core::cell::OnceCell<PoolBacking<'h, '_>> = core::cell::OnceCell::new();
 
-    let mut inbox = Vec::new_in(alloc);
+    let mut inbox = Vec::new();
     let mut out = wire_out(alloc);
     let bounds = Bounds::run();
     let pool_clock = PoolClock::new();
@@ -5770,7 +5770,7 @@ fn drive_tiered_with_live<'r, 'a, 'm, 't, 'id, S, F, StoreD, P, D>(
     ahead: &[u8],
     bounds: &Bounds,
     signals: &mut S,
-    inbox: &mut Vec<u8, Alloc<'a>>,
+    inbox: &mut Vec<u8>,
     out: &mut WireOut<Alloc<'a>>,
     lent: &'m Lent<StoreD, StoreAlloc>,
     isa: Isa,
@@ -6922,7 +6922,7 @@ mod tests {
         use crate::run_bytes::{RECORD_OF, VTABLE_OF, pointer};
         let alloc = blaze_own::testing::heap().alloc();
         let Ok(lent) = sim_store(91, 1, &StoreSettings::default(), alloc) else { panic!("open store") };
-        let mut keys = std::vec::Vec::new_in(alloc);
+        let mut keys = std::vec::Vec::new();
         retain_datum_entries(&lent, &[0; 32], &mut keys).must("unkeyed datum");
         assert!(keys.is_empty());
         for (domain, record) in [(RECORD_OF, [1; 32]), (VTABLE_OF, [2; 32])] {
@@ -6956,8 +6956,8 @@ mod tests {
         for class in [CodeClass::Program, CodeClass::Toolchain] {
             let settings = StoreSettings { trusted_writer: true, ..StoreSettings::default() };
             let lent = sim_store(18, 1, &settings, alloc).must("open store");
-            let mut program = std::vec::Vec::new_in(alloc);
-            let mut toolchain = std::vec::Vec::new_in(alloc);
+            let mut program = std::vec::Vec::new();
+            let mut toolchain = std::vec::Vec::new();
             root_worker_put(&lent, key, class, b"first", &mut program, &mut toolchain).must("first write");
             match root_worker_put(&lent, key, class, b"conflict", &mut program, &mut toolchain).unwrap_err() {
                 OwnError::WorkerStore(LentError::TwoValues { .. }) => {}
@@ -6988,7 +6988,7 @@ mod tests {
             ).must("save optimized code and dependencies");
             assert_eq!(opt_cas_keys.len(), 2);
             assert_eq!(wrote, expected != epoch.0);
-            let mut walked = std::vec::Vec::new_in(*lent.alloc());
+            let mut walked = std::vec::Vec::new();
             let after = finish_sota_scan_epoch(&lent, Some(shape), epoch, wrote, &mut walked).must("finish epoch");
             assert_eq!(after.0, expected);
             assert_eq!(load_sota_scan_epoch(&lent, Some(shape)).must("reload epoch").0, expected);
@@ -7019,7 +7019,7 @@ mod tests {
         }
         let bad_shape = ContentId([0xcd; 32]);
         lent.put(&sota_epoch_ptr_key(bad_shape), Namespace::LOCAL, tag, b"not a pointer").must("plant collision");
-        let mut walked = std::vec::Vec::new_in(*lent.alloc());
+        let mut walked = std::vec::Vec::new();
         match finish_sota_scan_epoch(&lent, Some(bad_shape), SotaScanEpoch::INITIAL, true, &mut walked) {
             Err(OwnError::OptStore(LentError::PointerTag { .. })) => {}
             Err(other) => panic!("unexpected epoch pointer error: {other:?}"),
@@ -7084,7 +7084,7 @@ mod tests {
         let mut rec = Emitted::new_in(alloc);
         rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes()); // mov x0, #42
         rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
-        let mut code_bytes = Vec::new_in(alloc);
+        let mut code_bytes = Vec::new();
         encode(&seal(rec).must("seal"), &mut code_bytes);
 
         let (saved_rec, wrote) = save_opt_cas(&lent, ptr, code_bytes.as_slice()).must("save");
@@ -7144,7 +7144,7 @@ mod tests {
         assert!(matches!(load_opt_cas(&lent, local_ptr, mac_isa).must("check code digest"), OptLookup::Malformed));
     }
 
-    fn test_leaf_blzlir(alloc: Alloc<'static>) -> Vec<u8, Alloc<'static>> {
+    fn test_leaf_blzlir(alloc: Alloc<'static>) -> Vec<u8> {
         use blaze_lir::{
             BlockKind, Builder as LirBuilder, Flags, Full, Op, Ty,
             builder::{Param, Variadic},
@@ -7164,17 +7164,17 @@ mod tests {
 
         let built = BuiltLir {
             func,
-            funcs: Vec::new_in(alloc),
-            statics: Vec::new_in(alloc),
-            c_statics: Vec::new_in(alloc),
-            vtables: Vec::new_in(alloc),
-            vtable_data: Vec::new_in(alloc),
-            tls: Vec::new_in(alloc),
-            traps: Vec::new_in(alloc),
-            c_text: Vec::new_in(alloc),
+            funcs: Vec::new(),
+            statics: Vec::new(),
+            c_statics: Vec::new(),
+            vtables: Vec::new(),
+            vtable_data: Vec::new(),
+            tls: Vec::new(),
+            traps: Vec::new(),
+            c_text: Vec::new(),
         };
         let declared = DeclaredList::new_in(alloc);
-        let mut encoded = Vec::new_in(alloc);
+        let mut encoded = Vec::new();
         crate::code_pool::encode_built_lir_in(&built, &declared, alloc, &mut encoded)
             .must("encode_built_lir_in must succeed");
         encoded
@@ -7588,7 +7588,7 @@ mod tests {
     /// threads pulling from one shared MPMC inbox: 1,000 rapid back-to-back jobs must deliver
     /// with 0 dropped jobs even under tight `recv`/`send` queue-lock contention (regression guard
     /// for the old `let _ = ...try_send(...)` silent-drop hang).
-    fn test_code_record(alloc: Alloc<'_>) -> Vec<u8, Alloc<'_>> {
+    fn test_code_record(alloc: Alloc<'_>) -> Vec<u8> {
         use blaze_tier::record::{Emitted, Reloc, RelocKind, encode, seal};
 
         let mut emitted = Emitted::new_in(alloc);
@@ -7601,7 +7601,7 @@ mod tests {
             target: blaze_code::record::OWN_CODE,
             addend: 4,
         });
-        let mut code = Vec::new_in(alloc);
+        let mut code = Vec::new();
         encode(&seal(emitted).must("seal relocatable code"), &mut code);
         code
     }
@@ -8119,7 +8119,7 @@ mod tests {
         let opt_ptr = opt_ptr_key(sym, base_key, target.isa, target.machine.features, target.producer_bytes);
         let (_, wrote) = save_opt_cas(&lent, opt_ptr, rec_bytes).must("save opt cas");
         let shape = Some(ContentId([0x28; 32]));
-        let mut walked = std::vec::Vec::new_in(*lent.alloc());
+        let mut walked = std::vec::Vec::new();
         let seeded = finish_sota_scan_epoch(&lent, shape, SotaScanEpoch::INITIAL, wrote, &mut walked).must("seed epoch");
         assert_eq!(seeded.0, 2);
         walked.clear();
@@ -8331,7 +8331,7 @@ mod tests {
         let make_rec = |ret_word: u32| -> blaze_ladder::code_records::EncodedRecord<'_> {
             let mut rec = Emitted::new_in(alloc);
             rec.code.extend_from_slice(&ret_word.to_le_bytes());
-            let mut out = Vec::new_in(alloc);
+            let mut out = Vec::new();
             encode(&seal(rec).must("seal"), &mut out);
             out
         };
@@ -8914,7 +8914,7 @@ mod tests {
                 assert_eq!(needs.start_tally(run_parent::Built::No, run_parent::ListHeld::Today).resolved, 0);
                 let mut body = blaze_tier::record::Emitted::new_in(alloc);
                 body.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
-                let mut replacement = Vec::new_in(alloc);
+                let mut replacement = Vec::new();
                 blaze_tier::record::encode(&blaze_tier::record::seal(body).must("replacement"), &mut replacement);
                 let proof = read_record(&replacement).must("replacement").verified_bytes();
                 let mut changed = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
@@ -9447,7 +9447,7 @@ mod tests {
         let image = CasKey(ContentId([2; 32]));
         let shape = ContentId([3; 32]);
         let mut previous = BootOverlay::default();
-        let mut walked = std::vec::Vec::new_in(*lent.alloc());
+        let mut walked = std::vec::Vec::new();
         let target = SimTarget::new(b"small deltas");
         let code = test_code_record(alloc);
         BrandedAlloc::scope(alloc, |branded| {

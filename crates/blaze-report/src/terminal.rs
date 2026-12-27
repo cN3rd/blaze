@@ -19,10 +19,6 @@
 //! tmux_passthrough = false
 //! ```
 
-use blaze_own::Alloc;
-
-use crate::frame::Buffer;
-
 use crate::{
     Caps,
     palette::{Depth, Ground, Token},
@@ -78,9 +74,8 @@ impl Config {
     };
 
     /// `[terminal]` of `text`, a `config.toml`; the defaults for what it does not set. An
-    /// error names the key and what it takes. The document and an error's words are in
-    /// `alloc`.
-    pub fn from_toml<'a>(text: &str, alloc: Alloc<'a>) -> Result<Config, ConfigError<'a>> {
+    /// error names the key and what it takes.
+    pub fn from_toml(text: &str) -> Result<Config, ConfigError> {
         let line_col = |span: Option<core::ops::Range<usize>>| {
             let before = text.get(..span.map_or(0, |span| span.start)).unwrap_or("");
             (before.bytes().filter(|byte| *byte == b'\n').count() + 1,
@@ -100,9 +95,9 @@ impl Config {
                 let bad = |wants: &'static str| {
                     let (line, col) = line_col(value.span());
                     ConfigError::Takes {
-                        key: Buffer::from_str_in(key, alloc),
+                        key: String::from(key),
                         wants,
-                        found: Buffer::from_str_in(value.span().and_then(|span| text.get(span)).unwrap_or("<invalid TOML span>"), alloc),
+                        found: String::from(value.span().and_then(|span| text.get(span)).unwrap_or("<invalid TOML span>")),
                         line,
                         col,
                     }
@@ -155,7 +150,7 @@ impl Config {
                     }
                     _ => {
                         let (line, col) = line_col(value.span());
-                        return Err(ConfigError::Unknown { key: Buffer::from_str_in(key, alloc), line, col });
+                        return Err(ConfigError::Unknown { key: String::from(key), line, col });
                     }
                 }
             }
@@ -164,20 +159,20 @@ impl Config {
 }
 
 /// Why `[terminal]` of `config.toml` was not read: what, and where (1-based line and column);
-/// a key and what it held are in the allocator [`Config::from_toml`] was given.
+/// a key and what it held are owned by the error.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum ConfigError<'a> {
+pub enum ConfigError {
     /// The file is not TOML.
     NotToml { line: usize, col: usize, what: toml_edit::TomlError },
     /// `terminal` is not a table.
     NotATable { line: usize, col: usize },
     /// `terminal.<key>` holds `found` (as written), where it takes `wants`.
-    Takes { key: Buffer<'a>, wants: &'static str, found: Buffer<'a>, line: usize, col: usize },
+    Takes { key: String, wants: &'static str, found: String, line: usize, col: usize },
     /// `terminal.<key>` is no setting.
-    Unknown { key: Buffer<'a>, line: usize, col: usize },
+    Unknown { key: String, line: usize, col: usize },
 }
 
-impl core::fmt::Display for ConfigError<'_> {
+impl core::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             ConfigError::NotToml { line, col, what } => {
@@ -201,7 +196,7 @@ impl core::fmt::Display for ConfigError<'_> {
     }
 }
 
-impl core::error::Error for ConfigError<'_> {}
+impl core::error::Error for ConfigError {}
 
 /// How a notification is said.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -425,23 +420,23 @@ pub fn write_osc_progress(
 }
 
 // At most 12 bytes for OSC 9;4 and 10 more for the tmux envelope.
-fn progress_sequence(progress: Progress, tmux: bool) -> blaze_own::FixedString<22> {
-    use blaze_text::Writes;
-    let mut out = blaze_own::FixedString::<22>::new();
+fn progress_sequence(progress: Progress, tmux: bool) -> String {
+    use core::fmt::Write;
+    let mut out = String::new();
     if tmux {
-        out.str("\x1bPtmux;\x1b");
+        out.write_str("\x1bPtmux;\x1b").unwrap();
     }
-    out.str("\x1b]9;4;");
+    out.write_str("\x1b]9;4;").unwrap();
     match progress {
-        Progress::Clear => out.str("0"),
-        Progress::Normal(pct) => out.str("1;").int(pct.min(100)),
-        Progress::Error(pct) => out.str("2;").int(pct.min(100)),
-        Progress::Indeterminate => out.str("3"),
-        Progress::Paused(pct) => out.str("4;").int(pct.min(100)),
+        Progress::Clear => { out.write_str("0").unwrap(); },
+        Progress::Normal(pct) => { out.write_str("1;").unwrap();  write!(out, "{}", pct.min(100)).unwrap(); },
+        Progress::Error(pct) => { out.write_str("2;").unwrap();  write!(out, "{}", pct.min(100)).unwrap(); },
+        Progress::Indeterminate => { out.write_str("3").unwrap(); },
+        Progress::Paused(pct) => { out.write_str("4;").unwrap();  write!(out, "{}", pct.min(100)).unwrap(); },
     };
-    out.str("\x07");
+    out.write_str("\x07").unwrap();
     if tmux {
-        out.str("\x1b\\");
+        out.write_str("\x1b\\").unwrap();
     }
     out
 }

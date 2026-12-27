@@ -82,7 +82,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// [`Machine::diag`] only upgrades `DiagCode::Mismatch` with [`Machine::last_row_error`]
     /// when a record type is actually involved).
     pub(crate) fn ty_involves_record(&mut self, root: Ty) -> bool {
-        let mut stack: Vec<Ty, Alloc<'a>> = Vec::with_capacity_in(16, self.alloc);
+        let mut stack: Vec<Ty> = Vec::with_capacity(16);
         stack.push(root);
         let mut steps = 0u32;
         while let Some(t) = stack.pop() {
@@ -166,7 +166,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn flatten_record(
         &mut self,
         root: Ty,
-        fields: &mut Vec<(Name, Ty), Alloc<'a>>,
+        fields: &mut Vec<(Name, Ty)>,
     ) -> Result<Option<FlattenedRow>, Stop> {
         fields.clear();
         let root = self.ty.shallow_resolve(root);
@@ -233,7 +233,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         by_name: &hashbrown::HashMap<Name, Ty, foldhash::fast::FixedState, Alloc<'a>>,
         want_len: usize,
         open: bool,
-    ) -> Option<(RecordSchema, Vec<Name, Alloc<'a>>)> {
+    ) -> Option<(RecordSchema, Vec<Name>)> {
         for &(schema, list) in self.record_schemas.iter() {
             if (list.len as usize) != want_len {
                 continue;
@@ -253,7 +253,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 continue;
             }
             if names.iter().all(|&nm| by_name.contains_key(&nm)) {
-                let mut out = Vec::with_capacity_in(want_len.min(super::MAX_INITIAL_CAPACITY), self.alloc);
+                let mut out = Vec::with_capacity(want_len.min(super::MAX_INITIAL_CAPACITY));
                 out.extend_from_slice(names);
                 return Some((schema, out));
             }
@@ -280,7 +280,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             by_name.entry(nm).or_insert(fty);
         }
         if let Some((schema, canonical_names)) = self.find_matching_registered_schema(&by_name, fields.len(), open) {
-            let mut tys = Vec::with_capacity_in((fields.len() + usize::from(open)).min(super::MAX_INITIAL_CAPACITY), self.alloc);
+            let mut tys = Vec::with_capacity((fields.len() + usize::from(open)).min(super::MAX_INITIAL_CAPACITY));
             for &nm in canonical_names.iter() {
                 if let Some(&fty) = by_name.get(&nm) {
                     tys.push(fty);
@@ -293,13 +293,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return self.mk(TyView::Record(schema, list));
         }
 
-        let mut ordered: Vec<(Name, Ty), Alloc<'a>> = Vec::with_capacity_in(fields.len().min(super::MAX_INITIAL_CAPACITY), self.alloc);
+        let mut ordered: Vec<(Name, Ty)> = Vec::with_capacity(fields.len().min(super::MAX_INITIAL_CAPACITY));
         ordered.extend_from_slice(fields);
         if !preserve_order {
             ordered.sort_unstable_by_key(|&(nm, _)| nm);
         }
-        let mut names = Vec::with_capacity_in(ordered.len().min(super::MAX_INITIAL_CAPACITY), self.alloc);
-        let mut tys = Vec::with_capacity_in((ordered.len() + usize::from(open)).min(super::MAX_INITIAL_CAPACITY), self.alloc);
+        let mut names = Vec::with_capacity(ordered.len().min(super::MAX_INITIAL_CAPACITY));
+        let mut tys = Vec::with_capacity((ordered.len() + usize::from(open)).min(super::MAX_INITIAL_CAPACITY));
         for &(nm, fty) in ordered.iter() {
             names.push(nm);
             tys.push(fty);
@@ -318,9 +318,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     }
 
     /// Collects sorted deduplicated `Lacks<Name>` constraints currently active on `tail_ty`.
-    fn lacks_for_tail(&mut self, tail_ty: Ty) -> Vec<Name, Alloc<'a>> {
+    fn lacks_for_tail(&mut self, tail_ty: Ty) -> Vec<Name> {
         let root = self.ty.shallow_resolve(tail_ty);
-        let mut out = Vec::new_in(self.alloc);
+        let mut out = Vec::new();
         for i in 0..self.required_row_lacks.len() {
             let Some(&(r, field, _)) = self.required_row_lacks.get(i) else { break };
             if self.ty.shallow_resolve(r) == root {
@@ -371,7 +371,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         let lacks_mark = self.required_row_lacks.len();
         let unified = self.commit_if(|m| -> Result<Option<()>, Stop> {
-            let mut work: Vec<(Ty, Ty, u32), Alloc<'a>> = Vec::with_capacity_in(16, m.alloc);
+            let mut work: Vec<(Ty, Ty, u32)> = Vec::with_capacity(16);
             work.push((a, b, 0));
             let mut steps = 0u32;
             while let Some((ta, tb, d)) = work.pop() {
@@ -560,11 +560,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         b: Ty,
         cause: Cause,
         depth: u32,
-        work: &mut Vec<(Ty, Ty, u32), Alloc<'a>>,
+        work: &mut Vec<(Ty, Ty, u32)>,
     ) -> Result<bool, Stop> {
-        let mut fa_fields: Vec<(Name, Ty), Alloc<'a>> = Vec::with_capacity_in(8, self.alloc);
+        let mut fa_fields: Vec<(Name, Ty)> = Vec::with_capacity(8);
         let Some(fa) = self.flatten_record(a, &mut fa_fields)? else { return Ok(false) };
-        let mut fb_fields: Vec<(Name, Ty), Alloc<'a>> = Vec::with_capacity_in(8, self.alloc);
+        let mut fb_fields: Vec<(Name, Ty)> = Vec::with_capacity(8);
         let Some(fb) = self.flatten_record(b, &mut fb_fields)? else { return Ok(false) };
 
         if let Some(dup) = fa.duplicate.or(fb.duplicate) {
@@ -572,21 +572,21 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(false);
         }
 
-        let mut lhs_sorted: Vec<(Name, Ty), Alloc<'a>> = Vec::with_capacity_in(fa_fields.len().min(super::MAX_INITIAL_CAPACITY), self.alloc);
+        let mut lhs_sorted: Vec<(Name, Ty)> = Vec::with_capacity(fa_fields.len().min(super::MAX_INITIAL_CAPACITY));
         lhs_sorted.extend_from_slice(&fa_fields);
         lhs_sorted.sort_unstable_by_key(|&(nm, _)| nm);
 
-        let mut rhs_sorted: Vec<(Name, Ty), Alloc<'a>> = Vec::with_capacity_in(fb_fields.len().min(super::MAX_INITIAL_CAPACITY), self.alloc);
+        let mut rhs_sorted: Vec<(Name, Ty)> = Vec::with_capacity(fb_fields.len().min(super::MAX_INITIAL_CAPACITY));
         rhs_sorted.extend_from_slice(&fb_fields);
         rhs_sorted.sort_unstable_by_key(|&(nm, _)| nm);
 
         let lhs_lacks = match fa.tail {
             Some(ta) => self.lacks_for_tail(ta),
-            None => Vec::new_in(self.alloc),
+            None => Vec::new(),
         };
         let rhs_lacks = match fb.tail {
             Some(tb) => self.lacks_for_tail(tb),
-            None => Vec::new_in(self.alloc),
+            None => Vec::new(),
         };
 
         let plan = match plan_row_unify(
@@ -617,13 +617,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Preserve source UTF-8 field order when constructing residual slices from `fa_fields` / `fb_fields`.
         // `plan.lhs_only` and `plan.rhs_only` are strictly sorted ascending by `Name` (from `plan_row_unify`),
         // so membership checks run in O(log N) instead of O(N^2).
-        let mut lhs_only_ordered: Vec<(Name, Ty), Alloc<'a>> = Vec::with_capacity_in(plan.lhs_only.len().min(super::MAX_INITIAL_CAPACITY), self.alloc);
+        let mut lhs_only_ordered: Vec<(Name, Ty)> = Vec::with_capacity(plan.lhs_only.len().min(super::MAX_INITIAL_CAPACITY));
         for &(nm, fty) in fa_fields.iter() {
             if plan.lhs_only.binary_search_by_key(&nm, |&(k, _)| k).is_ok() {
                 lhs_only_ordered.push((nm, fty));
             }
         }
-        let mut rhs_only_ordered: Vec<(Name, Ty), Alloc<'a>> = Vec::with_capacity_in(plan.rhs_only.len().min(super::MAX_INITIAL_CAPACITY), self.alloc);
+        let mut rhs_only_ordered: Vec<(Name, Ty)> = Vec::with_capacity(plan.rhs_only.len().min(super::MAX_INITIAL_CAPACITY));
         for &(nm, fty) in fb_fields.iter() {
             if plan.rhs_only.binary_search_by_key(&nm, |&(k, _)| k).is_ok() {
                 rhs_only_ordered.push((nm, fty));
@@ -677,7 +677,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Resolves field `want` through a resolved open record tail (e.g. `ret.hp` when
     /// `ret: { pos: f32, ..?R }` and `?R = { hp: i32 }`).
     pub(crate) fn open_record_tail_field(&mut self, rec_ty: Ty, want: Name) -> Result<Option<(Ty, u32)>, Stop> {
-        let mut fields: Vec<(Name, Ty), Alloc<'a>> = Vec::new_in(self.alloc);
+        let mut fields: Vec<(Name, Ty)> = Vec::new();
         let Some(flat) = self.flatten_record(rec_ty, &mut fields)? else { return Ok(None) };
         if flat.hops == 0 || flat.duplicate.is_some() {
             return Ok(None);
@@ -693,7 +693,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// Flattens an open record whose tail has resolved to a concrete record for clean writeback.
     pub(crate) fn normalize_record_for_writeback(&mut self, rec_ty: Ty) -> Result<Ty, Stop> {
-        let mut fields: Vec<(Name, Ty), Alloc<'a>> = Vec::new_in(self.alloc);
+        let mut fields: Vec<(Name, Ty)> = Vec::new();
         let Some(flat) = self.flatten_record(rec_ty, &mut fields)? else { return Ok(rec_ty) };
         if flat.hops == 0 || flat.duplicate.is_some() {
             return Ok(rec_ty);
@@ -718,7 +718,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn verify_single_lacks(&mut self, row_ty: Ty, field: Name, cause: Cause) -> Result<(), Stop> {
         let r = self.ty.shallow_resolve(row_ty);
         let tail = if matches!(self.ty.view(r), TyView::Record(..)) {
-            let mut fields = Vec::new_in(self.alloc);
+            let mut fields = Vec::new();
             let Some(flat) = self.flatten_record(r, &mut fields)? else {
                 self.diag(DiagCode::RowMissingLacksBound, At::of(cause), About::found_named(r, field));
                 return Ok(());
@@ -753,7 +753,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Verify no expression's resolved open record type has a duplicate field collision after
         // tail resolution (e.g. `{ pos: f32, ..R }` where `R` unified with `{ pos: f32 }`).
         let n_exprs = self.expr_ty.len();
-        let mut fields: Vec<(Name, Ty), Alloc<'a>> = Vec::new_in(self.alloc);
+        let mut fields: Vec<(Name, Ty)> = Vec::new();
         for i in 0..n_exprs {
             let Some(&t) = self.expr_ty.get(i) else { break };
             let r = self.ty.shallow_resolve(t);

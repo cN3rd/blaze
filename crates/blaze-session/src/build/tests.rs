@@ -37,7 +37,6 @@ use blaze_mem::Frame;
 use blaze_own::Alloc;
 use blaze_own::Erased;
 use blaze_own::SharedAlloc;
-use blaze_own::String;
 use std::vec::Vec;
 use blaze_typeck::ItemKey;
 
@@ -1009,7 +1008,7 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
         };
 
         // Sequential oracle.
-        let mut oracle: Vec<u64, SharedAlloc<'static>> = Vec::with_capacity_in(count, shared);
+        let mut oracle: Vec<u64> = Vec::with_capacity(count);
         for idx in 0..count {
             oracle.push(eval_item(idx));
         }
@@ -1021,27 +1020,27 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
             done: bool,
             steps: usize,
             failed: Option<&'static str>,
-            out: Vec<(usize, u64), SharedAlloc<'static>>,
+            out: Vec<(usize, u64)>,
         }
-        let mut workers: Vec<SimWorker, SharedAlloc<'static>> =
-            Vec::with_capacity_in(worker_count, shared);
+        let mut workers: Vec<SimWorker> =
+            Vec::with_capacity(worker_count);
         for _ in 0..worker_count {
             workers.push(SimWorker {
                 pending: None,
                 done: false,
                 steps: 0,
                 failed: None,
-                out: Vec::new_in(shared),
+                out: Vec::new(),
             });
         }
-        let mut hits: Vec<usize, SharedAlloc<'static>> = Vec::with_capacity_in(count, shared);
+        let mut hits: Vec<usize> = Vec::with_capacity(count);
         for _ in 0..count {
             hits.push(0);
         }
 
         loop {
-            let mut active: Vec<usize, SharedAlloc<'static>> =
-                Vec::with_capacity_in(worker_count, shared);
+            let mut active: Vec<usize> =
+                Vec::with_capacity(worker_count);
             for (w_idx, w) in workers.iter().enumerate() {
                 if !w.done {
                     active.push(w_idx);
@@ -1084,8 +1083,8 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
         }
 
         // Shuffle worker completion order before merging through `collect_lto_worker_parts`.
-        let mut order: Vec<usize, SharedAlloc<'static>> =
-            Vec::with_capacity_in(worker_count, shared);
+        let mut order: Vec<usize> =
+            Vec::with_capacity(worker_count);
         for i in 0..worker_count {
             order.push(i);
         }
@@ -1099,9 +1098,9 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
 
         let mut any_failed = inject_scope_err;
         let mut raw_parts: Vec<
-            Option<Result<Vec<(usize, u64), SharedAlloc<'static>>, &'static str>>,
+            Option<Result<Vec<(usize, u64)>, &'static str>>,
             SharedAlloc<'static>,
-        > = Vec::with_capacity_in(worker_count, shared);
+        > = Vec::with_capacity(worker_count);
         for w in workers {
             if let Some(err) = w.failed {
                 any_failed = true;
@@ -1111,9 +1110,9 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
             }
         }
         let mut shuffled_parts: Vec<
-            Result<Vec<(usize, u64), SharedAlloc<'static>>, &'static str>,
+            Result<Vec<(usize, u64)>, &'static str>,
             SharedAlloc<'static>,
-        > = Vec::with_capacity_in(worker_count, shared);
+        > = Vec::with_capacity(worker_count);
         for idx in order {
             if let Some(part) = raw_parts[idx].take() {
                 shuffled_parts.push(part);
@@ -1146,13 +1145,13 @@ fn cli_lto_scheduler_dst_catches_planted_bugs() {
     let oracle: [u64; 4] = [10, 20, 30, 40];
 
     // Planted bug 1: skipping index-order restoration (concatenating shuffled worker outputs).
-    let mut p0 = Vec::new_in(shared);
+    let mut p0 = Vec::new();
     p0.push((2usize, 30u64));
     p0.push((3usize, 40u64));
-    let mut p1 = Vec::new_in(shared);
+    let mut p1 = Vec::new();
     p1.push((0usize, 10u64));
     p1.push((1usize, 20u64));
-    let mut buggy_concat: Vec<u64, SharedAlloc<'static>> = Vec::new_in(shared);
+    let mut buggy_concat: Vec<u64> = Vec::new();
     for &(_, v) in p0.iter().chain(p1.iter()) {
         buggy_concat.push(v);
     }
@@ -1161,7 +1160,7 @@ fn cli_lto_scheduler_dst_catches_planted_bugs() {
         &oracle,
         "Rule 23 control: oracle must catch unordered worker concatenation"
     );
-    let mut good_parts = Vec::new_in(shared);
+    let mut good_parts = Vec::new();
     good_parts.push(Ok(p0));
     good_parts.push(Ok(p1));
     assert_eq!(
@@ -1170,14 +1169,14 @@ fn cli_lto_scheduler_dst_catches_planted_bugs() {
     );
 
     // Planted bug 2: duplicate index emitted by two workers must be refused.
-    let mut d0 = Vec::new_in(shared);
+    let mut d0 = Vec::new();
     d0.push((0usize, 10u64));
     d0.push((1usize, 20u64));
-    let mut d1 = Vec::new_in(shared);
+    let mut d1 = Vec::new();
     d1.push((1usize, 20u64));
     d1.push((2usize, 30u64));
     d1.push((3usize, 40u64));
-    let mut dup_parts = Vec::new_in(shared);
+    let mut dup_parts = Vec::new();
     dup_parts.push(Ok(d0));
     dup_parts.push(Ok(d1));
     assert!(
@@ -1186,12 +1185,12 @@ fn cli_lto_scheduler_dst_catches_planted_bugs() {
     );
 
     // Planted bug 3: dropped index must be refused.
-    let mut m0 = Vec::new_in(shared);
+    let mut m0 = Vec::new();
     m0.push((0usize, 10u64));
     m0.push((1usize, 20u64));
-    let mut m1 = Vec::new_in(shared);
+    let mut m1 = Vec::new();
     m1.push((3usize, 40u64));
-    let mut missing_parts = Vec::new_in(shared);
+    let mut missing_parts = Vec::new();
     missing_parts.push(Ok(m0));
     missing_parts.push(Ok(m1));
     assert!(
@@ -1200,9 +1199,9 @@ fn cli_lto_scheduler_dst_catches_planted_bugs() {
     );
 
     // Planted bug 4: worker cancellation/failure must never be swallowed.
-    let mut f0 = Vec::new_in(shared);
+    let mut f0 = Vec::new();
     f0.push((0usize, 10u64));
-    let mut err_parts = Vec::new_in(shared);
+    let mut err_parts = Vec::new();
     err_parts.push(Ok(f0));
     err_parts.push(Err("export LTO worker stopped"));
     assert!(
@@ -1252,8 +1251,8 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
         // 1. Direct `CliLtoRunner::par_map` across serial threshold (<4) and parallel (>=4)
         //    batches, exercising scratch bump allocations and verifying exact-once execution.
         for &count in &[0usize, 1, 3, 4, 15, 64, 137] {
-            let mut hit_vec: Vec<AtomicUsize, SharedAlloc<'static>> =
-                Vec::with_capacity_in(count, shared);
+            let mut hit_vec: Vec<AtomicUsize> =
+                Vec::with_capacity(count);
             for _ in 0..count {
                 hit_vec.push(AtomicUsize::new(0));
             }
@@ -1296,7 +1295,7 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
         let root_ids: [BodyId; 4] =
             [BodyId([41u8; 32]), BodyId([42u8; 32]), BodyId([43u8; 32]), BodyId([44u8; 32])];
 
-        let mut leaf_funcs = Vec::with_capacity_in(4, shared);
+        let mut leaf_funcs = Vec::with_capacity(4);
         for i in 0..4u64 {
             let mut b = Builder::<_, Full>::new_in(64, alloc);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
@@ -1310,7 +1309,7 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
             leaf_funcs.push(must_ok(b.finish_checked(), "leaf").view().to_func_in(shared));
         }
 
-        let mut root_funcs = Vec::with_capacity_in(4, shared);
+        let mut root_funcs = Vec::with_capacity(4);
         let mut root_refs: [(RefId, RefId); 4] = [(RefId(0), RefId(0)); 4];
         for i in 0..4usize {
             let mut b = Builder::<_, Full>::new_in(64, alloc);
@@ -1340,8 +1339,8 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
             ],
         };
 
-        let mut seq_mod = Vec::with_capacity_in(8, alloc);
-        let mut par_mod = Vec::with_capacity_in(8, shared);
+        let mut seq_mod = Vec::with_capacity(8);
+        let mut par_mod = Vec::with_capacity(8);
         for i in 0..4 {
             seq_mod
                 .push(ModuleBody { id: root_ids[i], func: root_funcs[i].view().to_func_in(alloc) });
@@ -1420,7 +1419,7 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
         const N: usize = CHAINS * DEPTH;
         let mut deps_count = [0u32; N];
         let mut dependents_offsets = [0u32; N + 1];
-        let mut dependents = Vec::with_capacity_in(N, shared);
+        let mut dependents = Vec::with_capacity(N);
         let mut priorities = [0u64; N];
         for c in 0..CHAINS {
             for d in 0..DEPTH {
@@ -1501,14 +1500,14 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
         //    vs 4-worker wall time (Rule 16).
         const RING_N: usize = 64;
         const TOTAL_N: usize = 1 + RING_N + 4;
-        let mut ids: Vec<BodyId, SharedAlloc<'static>> = Vec::with_capacity_in(TOTAL_N, shared);
+        let mut ids: Vec<BodyId> = Vec::with_capacity(TOTAL_N);
         for i in 0..TOTAL_N {
             let mut bytes = [0u8; 32];
             bytes[0] = must_ok(u8::try_from(i + 1), "id");
             ids.push(BodyId(bytes));
         }
-        let mut funcs: Vec<blaze_lir::Func<SharedAlloc<'static>>, SharedAlloc<'static>> =
-            Vec::with_capacity_in(TOTAL_N, shared);
+        let mut funcs: Vec<blaze_lir::Func<SharedAlloc<'static>>> =
+            Vec::with_capacity(TOTAL_N);
         // Node 0: leaf(x) = x * 3 + 7
         {
             let mut b = Builder::<_, Full>::new_in(64, shared);
@@ -1626,8 +1625,8 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
         }
 
         let bank = BigRingBank { ids: ids.as_slice(), funcs: funcs.as_slice() };
-        let mut seq_mod = Vec::with_capacity_in(TOTAL_N, alloc);
-        let mut par_mod = Vec::with_capacity_in(TOTAL_N, shared);
+        let mut seq_mod = Vec::with_capacity(TOTAL_N);
+        let mut par_mod = Vec::with_capacity(TOTAL_N);
         for i in 0..TOTAL_N {
             seq_mod.push(ModuleBody { id: ids[i], func: funcs[i].view().to_func_in(alloc) });
             par_mod.push(ModuleBody { id: ids[i], func: funcs[i].view().to_func_in(shared) });
@@ -1733,7 +1732,7 @@ fn format_build_phases_line_renders_expected_columns() -> fmt::Result {
     let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
 
-    let mut phase_line = String::new_in(erased.handle());
+    let mut phase_line = String::new();
     format_build_phases_line(
         &mut phase_line,
         ExportPhaseTimes {
@@ -1751,7 +1750,7 @@ fn format_build_phases_line_renders_expected_columns() -> fmt::Result {
         "build phases: front=42ms walk=318ms lto=85ms link=19ms total=466ms peak_rss_mb=184.2"
     );
 
-    let mut with_verify = String::new_in(erased.handle());
+    let mut with_verify = String::new();
     format_build_phases_line(
         &mut with_verify,
         ExportPhaseTimes {
@@ -1770,7 +1769,7 @@ fn format_build_phases_line_renders_expected_columns() -> fmt::Result {
         "build phases: front=10ms walk=200ms (verify=95ms) lto=30ms link=15ms total=255ms"
     );
 
-    let mut no_rss = String::new_in(erased.handle());
+    let mut no_rss = String::new();
     format_build_phases_line(
         &mut no_rss,
         ExportPhaseTimes {
@@ -2158,7 +2157,7 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
 fn format_lto_and_link_phases_lines_render_expected_fields() -> fmt::Result {
     let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
-    let mut lto_line = String::new_in(erased.handle());
+    let mut lto_line = String::new();
     format_lto_phases_line(
         &mut lto_line,
         ExportLtoTimes {
@@ -2186,7 +2185,7 @@ fn format_lto_and_link_phases_lines_render_expected_fields() -> fmt::Result {
         "lto phases: bfs=12ms pgo=3ms inline=45ms prep=7ms emit=19ms (lir_hit=999/1000 emit_hit=998/1000 lto_thin_cache_hits=998 lto_thin_recompiled=2 hot_opt=5 mid_opt=20 cold_fast=100 direct_isel=82/100 lir_dedup=15)"
     );
 
-    let mut link_line = String::new_in(erased.handle());
+    let mut link_line = String::new();
     format_link_phases_line(
         &mut link_line,
         11_000_000,

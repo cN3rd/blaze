@@ -256,7 +256,7 @@ impl<'a> Outcome<'a> {
     /// was lost with the unwind and a fault stands on nothing it read. Only the driver's shell
     /// makes one (shell.rs `fault`): a kind's own failure is [`Outcome::failed`] over its host.
     pub(crate) fn fault(out: ContentId, alloc: SharedAlloc<'a>) -> Outcome<'a> {
-        Outcome { of: Of::Failed { out, failure: Failure::Owed(Owed::Panicked) }, reads: ReadList { reads: Vec::new_in(alloc) } }
+        Outcome { of: Of::Failed { out, failure: Failure::Owed(Owed::Panicked) }, reads: ReadList { reads: Vec::new() } }
     }
 
     /// Whether a certificate may cover it: made or failed on its key or its reads. An owed
@@ -276,7 +276,7 @@ impl<'a> Outcome<'a> {
         let reads = self.reads.reads;
         match self.of {
             Of::Made { out, defines, stands } => (Done { name, key, out, defines: defines.cells, reads, findings, failed: false }, stands),
-            Of::Failed { out, failure } => (Done { name, key, out, defines: Vec::new_in(alloc), reads, findings, failed: true }, failure.stands()),
+            Of::Failed { out, failure } => (Done { name, key, out, defines: Vec::new(), reads, findings, failed: true }, failure.stands()),
         }
     }
 }
@@ -468,7 +468,7 @@ pub struct Recorded<'r, 'a> {
 impl<'r, 'a> Recorded<'r, 'a> {
     /// A host for one run of `reader` over `source`.
     pub fn new(source: &'r dyn Source, reader: Name, alloc: SharedAlloc<'a>) -> Recorded<'r, 'a> {
-        Recorded { source, reader, alloc, log: RefCell::new(Log { reads: Vec::new_in(alloc), refused: None, refusal: None }) }
+        Recorded { source, reader, alloc, log: RefCell::new(Log { reads: Vec::new(), refused: None, refusal: None }) }
     }
 
     /// The task this host reads for.
@@ -638,7 +638,7 @@ impl<'r, 'a> Recorded<'r, 'a> {
         if let Some(refusal) = log.refusal {
             return Err(refusal);
         }
-        let reads = core::mem::replace(&mut log.reads, Vec::new_in(self.alloc));
+        let reads = core::mem::replace(&mut log.reads, Vec::new());
         let result = ReadList::sorted(self.reader, reads);
         // Both paths consumed the log. A second call must never certify a suffix.
         log.refusal = Some(match &result {

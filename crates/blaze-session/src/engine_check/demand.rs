@@ -287,8 +287,8 @@ use hashbrown::HashSet;
     let mut nodes: GuardedVec<'f, Node<'a>> = GuardedVec::with_capacity_in(total_entries, alloc);
     let mut by_ident: GuardedVec<'f, (&'a str, usize)> = GuardedVec::with_capacity_in(total_entries, alloc);
     let mut defined_types: HashSet<&'a str, foldhash::fast::FixedState, &'f Frame> = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), frame);
-    let mut defined_traits = std::collections::BTreeSet::new_in(frame);
-    let mut imported = std::collections::BTreeSet::new_in(frame);
+    let mut defined_traits = std::collections::BTreeSet::new();
+    let mut imported = std::collections::BTreeSet::new();
     let mut aliases_by_target: HashMap<&'a str, GuardedVec<'f, &'a str>, foldhash::fast::FixedState, &'f Frame> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame);
     let mut use_aliases: GuardedVec<'f, (&'a str, &'a str)> = GuardedVec::new_in(alloc);
     let mut impl_nodes: GuardedVec<'f, usize> = GuardedVec::with_capacity_in(total_entries, alloc);
@@ -433,7 +433,7 @@ use hashbrown::HashSet;
     let mut impls_by_trait: GuardedVec<'f, (&'a str, usize)> = GuardedVec::with_capacity_in(impl_nodes.len(), alloc);
     let mut header_types: GuardedVec<'f, &'a str> = GuardedVec::new_in(frame.arena().alloc());
     let mut alias_stack: GuardedVec<'f, &'a str> = GuardedVec::with_capacity_in(use_aliases.len() + 1, alloc);
-    let mut alias_seen = std::collections::BTreeSet::new_in(frame);
+    let mut alias_seen = std::collections::BTreeSet::new();
     for &node_id in impl_nodes.iter() {
         let node = nodes.get(node_id)?;
         let file = files.get(node.file_idx)?;
@@ -484,7 +484,7 @@ use hashbrown::HashSet;
     // Step B: Seed Wave 0 (entry points + linker/runtime soundness roots).
     let mut visited_nodes = GuardedVec::with_capacity_in(nodes.len(), alloc);
     visited_nodes.resize(nodes.len(), false);
-    let mut visited_idents: std::collections::BTreeSet<&'a str, &'f Frame> = std::collections::BTreeSet::new_in(frame);
+    let mut visited_idents: std::collections::BTreeSet<&'a str, &'f Frame> = std::collections::BTreeSet::new();
     // Now the local closure doubles as the set of type events still to fire.
     let mut unreached_types = local_types;
     let mut frontier: GuardedVec<'f, usize> = GuardedVec::with_capacity_in(nodes.len(), alloc);

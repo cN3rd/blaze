@@ -350,13 +350,13 @@ impl<T: Copy, A: Allocator> Drop for StableColumn<T, A> {
 /// A type table over [`StableColumn`]s in `alloc` (blaze-typeck `PortableTys::new_stable`):
 /// interned through `&self` too, its columns in `alloc` (the module docs say whose).
 pub fn stable_tys(alloc: blaze_own::Alloc<'_>) -> Result<blaze_typeck::PortableTys<'_>, blaze_typeck::CheckError> {
-    let nodes: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PNode>, blaze_own::Alloc<'_>> = std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
-    let lists: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PTy>, blaze_own::Alloc<'_>> = std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
-    let record_schemas: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::RecordSchema, blaze_typeck::List)>, blaze_own::Alloc<'_>> =
+    let nodes: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PNode>> = std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
+    let lists: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PTy>> = std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
+    let record_schemas: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::RecordSchema, blaze_typeck::List)>> =
         std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
-    let record_names: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::Name>, blaze_own::Alloc<'_>> =
+    let record_names: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::Name>> =
         std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
-    let record_defaults: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::PTy, u64)>, blaze_own::Alloc<'_>> =
+    let record_defaults: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::PTy, u64)>> =
         std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
     blaze_typeck::PortableTys::new_stable(alloc, nodes, lists, record_schemas, record_names, record_defaults)
 }

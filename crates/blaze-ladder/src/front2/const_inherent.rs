@@ -47,7 +47,6 @@ use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_scope::body_macros::Prepares;
 use blaze_own::Alloc;
-use blaze_own::String;
 use crate::guarded::OwnedVec;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, Name, PNode, PTys, Shape};
@@ -392,7 +391,7 @@ pub(crate) fn substitute<'a, H: Heads + ?Sized>(
     impl_trait: Option<LibKey>,
     text: &str,
     alloc: Alloc<'a>,
-) -> Result<Option<String<Alloc<'a>>>, Stop> {
+) -> Result<Option<String>, Stop> {
     substitute_mapped(heads, resolve, self_adt, module, impl_trait, text, alloc, None)
 }
 
@@ -408,12 +407,12 @@ pub(crate) fn substitute_mapped<'a, H: Heads + ?Sized>(
     text: &str,
     alloc: Alloc<'a>,
     mut edits: Option<&mut std::vec::Vec<super::anon::TextEdit>>,
-) -> Result<Option<String<Alloc<'a>>>, Stop> {
+) -> Result<Option<String>, Stop> {
     let Some(table) = heads.inherent_leaves() else { return Ok(None) };
     const EMPTY: Option<Candidate<'static>> = None;
     let mut found: [Option<Candidate<'_>>; MOST_IN_TEXT] = [EMPTY; MOST_IN_TEXT];
     let Some(count) = candidates(text, &mut found) else { return Err(Stop::Full) };
-    let mut out = String::new_in(alloc);
+    let mut out = String::new();
     let mut copied = 0usize;
     let mut first_need: Option<LibKey> = None;
     let mut any = false;

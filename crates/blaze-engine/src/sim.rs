@@ -144,9 +144,9 @@ fn make_konst<'a, V: CellDigests + Copy>(v: u32, view: V) -> Done<'a> {
     let read = konst_read();
     let seen = view.cell(&read);
     let value = d("sim engine const value", &[u64::from(v), idd(&seen)]);
-    let mut defines = Vec::new_in(a);
+    let mut defines = Vec::new();
     defines.push((cell(VALUE, 0), value));
-    let mut reads = Vec::new_in(a);
+    let mut reads = Vec::new();
     reads.push((read, seen));
     let made = konst(v);
     Done { name: made, key: key::task_key(TOOL, made, &konst_source(v)), out: value, defines, reads, findings: 0, failed: false }
@@ -298,8 +298,8 @@ impl<'a> Pool<'a> for Pools {
 pub(crate) fn work<'a, V: CellDigests + Copy>(world: &World, plant: Plant, view: V, task: &Task, buffer: &mut Buffer<'a>) {
     let name = task.planned.name;
     let a = alloc();
-    let mut defines: SVec<'a, (Cell, ContentId)> = Vec::new_in(a);
-    let mut reads: SVec<'a, (CellId, ContentId)> = Vec::new_in(a);
+    let mut defines: SVec<'a, (Cell, ContentId)> = Vec::new();
+    let mut reads: SVec<'a, (CellId, ContentId)> = Vec::new();
     let mut findings = 0;
     let mut failed = false;
     let read = |id: CellId, reads: &mut SVec<'a, (CellId, ContentId)>| {
@@ -623,7 +623,7 @@ impl History {
             serial: 0,
             store: BTreeMap::new(),
             root: None,
-            causes: alloc::collections::BTreeMap::new_in(alloc()),
+            causes: alloc::collections::BTreeMap::new(),
             pages: PagesPlant::None,
         }
     }
@@ -765,10 +765,10 @@ impl History {
             oracle(ours.report.entered == 0, || format!("request {serial}: nothing changed and {} entered", ours.report.entered))?;
         }
         let step = Step { entered: ours.entered.iter().copied().collect(), causes: ours.causes.iter().copied().collect(), prints: here_prints, report: ours.report };
-        let causes = core::mem::replace(&mut self.causes, alloc::collections::BTreeMap::new_in(alloc()));
+        let causes = core::mem::replace(&mut self.causes, alloc::collections::BTreeMap::new());
         // A record key a row: the driver's, here one function of the row, so the section is
         // written and read back with every answer.
-        let mut records = alloc::collections::BTreeMap::new_in(alloc());
+        let mut records = alloc::collections::BTreeMap::new();
         for (name, row) in ours.answer.rows.iter() {
             records.insert(*name, blaze_drive::key::Key(ContentId::of("sim record key", &[row.key.0.0, row.out.0].concat())));
         }
@@ -1001,8 +1001,8 @@ fn switch_plan(a: bool, extra: u32) -> StdVec<Planned> {
 fn switch_work(a: bool, extra: u32, view: View<'_, 'static>, task: &Task, buffer: &mut Buffer<'static>) {
     let name = task.planned.name;
     let al = alloc();
-    let mut defines: SVec<'static, (Cell, ContentId)> = Vec::new_in(al);
-    let mut reads: SVec<'static, (CellId, ContentId)> = Vec::new_in(al);
+    let mut defines: SVec<'static, (Cell, ContentId)> = Vec::new();
+    let mut reads: SVec<'static, (CellId, ContentId)> = Vec::new();
     if name == outline(0) {
         defines.push((cell(SWITCH, 0), switch_digest(a)));
         for i in 0..extra {
@@ -1244,7 +1244,7 @@ fn discovered_and_grown_tasks_cannot_steal_an_edited_member() {
                 let own = Planned { name: file, file, source: switch_digest(false), phase: Phase::new(Stage::Outlines, 0) };
                 let done = Done {
                     name: file, key: tools.key(file, &own.source), out: own.source,
-                    defines: Vec::new_in(alloc()), reads: Vec::new_in(alloc()), findings: 0, failed: false,
+                    defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
                 };
                 assert_eq!(engine.plan_file(file, Some(done), &[own, Planned { file, ..stolen }]),
                     Err(EngineError::TwoValues { name }));
@@ -1327,8 +1327,8 @@ fn chain_plan(sig: u32, n: u32) -> StdVec<Planned> {
 fn chain_work(sig: u32, n: u32, view: View<'_, 'static>, task: &Task, buffer: &mut Buffer<'static>) {
     let name = task.planned.name;
     let al = alloc();
-    let mut defines: SVec<'static, (Cell, ContentId)> = Vec::new_in(al);
-    let mut reads: SVec<'static, (CellId, ContentId)> = Vec::new_in(al);
+    let mut defines: SVec<'static, (Cell, ContentId)> = Vec::new();
+    let mut reads: SVec<'static, (CellId, ContentId)> = Vec::new();
     if name == outline(0) {
         defines.push((cell(SIG, 0), d("sim engine chain sig", &[u64::from(sig)])));
     } else {

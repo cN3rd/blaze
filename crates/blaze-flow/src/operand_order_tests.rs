@@ -11,9 +11,8 @@
 //! copy _1)` and `(copy _1, move _1)` (a read, then the move). CONTROL (rule 23):
 //! `Plant::OperandsAtEntry` (the form before) finds nothing in the positive.
 
-use alloc::vec::Vec;
+use std::vec::Vec;
 
-use blaze_own::Inline;
 
 use crate::flow::{FlowBuilder, Operand, Place, Span, Stmt};
 use crate::moves::{MoveFindingKind, check_moves_planted};
@@ -23,9 +22,7 @@ const S: Span = Span { lo: 0, hi: 0 };
 
 /// The findings of `_0 = const; <one statement over _1>; return` with `_1` the one argument.
 fn found(call: bool, ops: [Operand; 2], plant: Plant) -> Vec<(Stmt, Place, MoveFindingKind)> {
-    // The case's own heap, on the stack (refuses when full, never falls back).
-    let heap: Inline<65536> = Inline::new();
-    let mut b = FlowBuilder::new_in(3, 1, &heap);
+    let mut b = FlowBuilder::new(3, 1);
     let bb = b.block();
     b.start(bb);
     b.assign(Place(0), Operand::Const, S);
@@ -40,7 +37,7 @@ fn found(call: bool, ops: [Operand; 2], plant: Plant) -> Vec<(Stmt, Place, MoveF
         Err(e) => panic!("the case's flow: {e:?}"),
     };
     crate::loans::assert_tiers_equal_for_fixture(&flow);
-    match check_moves_planted(&flow, plant, &heap) {
+    match check_moves_planted(&flow, plant) {
         Ok(v) => v.iter().map(|f| (f.at.stmt(), f.place, f.kind)).collect(),
         Err(b) => panic!("the move check's bound: {b:?}"),
     }

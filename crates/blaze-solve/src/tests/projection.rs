@@ -2,7 +2,6 @@
 
 use std::vec::Vec as CapVec;
 use std::vec::Vec;
-use crate::guarded::guard;
 use crate::assembly::{Cx, EnvId, Goal, Langs, Via};
 use crate::builtin::{Callable, ClosureKind, callable, projection_index, replace_projections};
 use crate::error::{Limit, SolveError, Stop};
@@ -13,18 +12,18 @@ use crate::term::{AliasKind, CONST_SLOT, Def, FnPtrHeader, List, Mutbl, Pred, Ri
 use crate::testing::{tys::TestTys, world::World};
 use crate::tys::{FnBinder, Tys};
 
-fn in_context(run: impl FnOnce(&mut Cx<'_, '_, TestTys, World>) -> Result<(), Stop>) -> Result<(), Stop> {
-    let alloc = blaze_own::testing::heap().alloc();
+fn in_context(run: impl FnOnce(&mut Cx<'_, TestTys, World>) -> Result<(), Stop>) -> Result<(), Stop> {
+
     let world = match World::build(&[]) {
         Ok(world) => world,
         Err(e) => panic!("empty world: {e}"),
     };
     let mut added = CapVec::new();
     let mut cx = Cx {
-        tys: &mut TestTys::new(), ask: Ask::new(&world), reads: &mut ReadLog::new_in(alloc),
-        added: &mut added, deferred: &mut Vec::new_in(alloc),
-        scratch: &mut Scratch::new_in(alloc), langs: &mut Langs::new(),
-        universe: &mut 0, via: Via::None, env: &[], mode: TypingMode::Analysis, alloc,
+        tys: &mut TestTys::new(), ask: Ask::new(&world), reads: &mut ReadLog::new(),
+        added: &mut added, deferred: &mut Vec::new(),
+        scratch: &mut Scratch::new(), langs: &mut Langs::new(),
+        universe: &mut 0, via: Via::None, env: &[], mode: TypingMode::Analysis,
         goal: Goal { env: EnvId(0), pred: Pred::DynCompatible(Def(1)), bound: 0 },
     };
     run(&mut cx)
@@ -147,8 +146,8 @@ fn callable_and_wf_require_type_operands_and_an_output() -> Result<(), Stop> {
         for io in [List::EMPTY, cx.mk_list(&[region])?, cx.mk_list(&[konst, ty])?, cx.mk_list(&[ty, pred])?] {
             let ptr = cx.tys.mk_fn_ptr(io, FnPtrHeader::RUST, FnBinder::default())?;
             assert!(matches!(callable(cx, ptr, ClosureKind::FnOnce), Err(Stop::Error(SolveError::Malformed(_)))));
-            let mut solver = Solver::new_in(cx.alloc);
-            let mut reads = Vec::new_in(cx.alloc);
+            let mut solver = Solver::new();
+            let mut reads = Vec::new();
             let env = solver.env(cx.tys, &world, &[], &mut reads)?;
             let goal = Goal { env, pred: Pred::WellFormed(ptr), bound: 0 };
             assert!(matches!(solver.evaluate(cx.tys, &world, TypingMode::Analysis, goal, &mut reads),
@@ -202,14 +201,14 @@ fn gat_arity_is_checked_even_for_a_constant_impl_value() -> Result<(), Stop> {
         Ok(world) => world,
         Err(e) => panic!("GAT world: {e}"),
     };
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut tys = TestTys::new();
     let item = def_of("assoc", "Family::Out");
     let b = tys.mk(TyKind::Bool)?;
     let c = tys.mk(TyKind::Char)?;
     let mut evaluate = |args: &[Ty], wf: bool| -> Result<Answer, Stop> {
-        let mut solver = Solver::new_in(alloc);
-        let mut reads = Vec::new_in(alloc);
+        let mut solver = Solver::new();
+        let mut reads = Vec::new();
         let env = solver.env(&mut tys, &world, &[], &mut reads)?;
         let args = tys.mk_list(args)?;
         let alias = tys.mk(TyKind::Alias(Rigid::No, AliasKind::Projection, item, args))?;

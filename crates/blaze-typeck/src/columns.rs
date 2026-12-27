@@ -219,11 +219,11 @@ pub struct Checked<'a> {
     /// Every type the record names.
     pub types: PortableTys<'a>,
     /// One per expression: its type before adjustments.
-    pub expr_ty: Vec<PTy, Alloc<'a>>,
+    pub expr_ty: Vec<PTy>,
     /// One per pattern.
-    pub pat_ty: Vec<PTy, Alloc<'a>>,
+    pub pat_ty: Vec<PTy>,
     /// One per pattern: the binding's type for a binding pattern, the error type otherwise.
-    pub local_ty: Vec<PTy, Alloc<'a>>,
+    pub local_ty: Vec<PTy>,
     pub adjusts: Adjusts<'a>,
     pub callees: Callees<'a>,
     pub expr_defs: ExprDefs<'a>,
@@ -243,10 +243,10 @@ pub struct Checked<'a> {
     pub capture_projs: CaptureProjs<'a>,
     pub closures: Closures<'a>,
     /// The body's diagnostics, in the order found.
-    pub diags: Vec<Diag, Alloc<'a>>,
+    pub diags: Vec<Diag>,
     /// The steps of every finding's why-chain ([`Diag::why`]), each chain's steps together,
     /// root first; read with [`Checked::why_of`]. Empty with no diagnostic.
-    pub why: Vec<crate::diag::WhyStep, Alloc<'a>>,
+    pub why: Vec<crate::diag::WhyStep>,
     /// What the check read, and what to fetch next time.
     pub reads: ReadList<'a>,
     pub needs: Needs<'a>,
@@ -258,16 +258,16 @@ pub struct Checked<'a> {
     /// opaque's key and its hidden type, over the owner's generics (rules/opaque_def.rs), in the
     /// order the signature names them. What the world's `opaque_hidden` answers from, so a
     /// caller's auto-trait goal on the opaque (`Send` "leaks" from the hidden type) is decided.
-    pub hidden: Vec<(crate::ids::ItemKey, PTy), Alloc<'a>>,
+    pub hidden: Vec<(crate::ids::ItemKey, PTy)>,
     /// Each `&expr` promoted to a `'static` slot (rules/promote.rs), sorted: the builder makes
     /// it the address of a constant row, never a frame temporary.
-    pub promoted: Vec<crate::ids::ExprId, Alloc<'a>>,
+    pub promoted: Vec<crate::ids::ExprId>,
     /// Each auto-trait goal of an async block's future that failed only on the superset
     /// interior, left for the exact one (src/stalled.rs), in the order it failed. Empty except
     /// under `check_deferring`; a caller deciding them passes them to `decide_stalled`.
-    pub stalled: Vec<crate::stalled::Stalled, Alloc<'a>>,
+    pub stalled: Vec<crate::stalled::Stalled>,
     /// The precision of each block's checked interior, sorted by expression.
-    pub coroutine_witnesses: Vec<(ExprId, CoroutineWitness), Alloc<'a>>,
+    pub coroutine_witnesses: Vec<(ExprId, CoroutineWitness)>,
     /// Each `.await` and the future it holds while suspended, `<E as IntoFuture>::IntoFuture`
     /// (the Reference, "Await expressions", steps 1-2: `IntoFuture::into_future` of the
     /// operand, evaluated to the future `tmp` that is polled), as the check decided it
@@ -275,13 +275,13 @@ pub struct Checked<'a> {
     /// [`Checked::awaited_of`]. The flow lowering's `.await` takes it as the type of its
     /// `tmp` (borrow lowering coroutine.rs), so an async block's exact interior holds it. An
     /// `.await` whose future is not wholly known has no row.
-    pub awaited: Vec<(ExprId, PTy), Alloc<'a>>,
+    pub awaited: Vec<(ExprId, PTy)>,
     /// Each projection a callee's signature names at each call, and the impl the check chose
     /// for it (src/selected.rs), sorted by expression, each call's rows in the order its
     /// signature was lowered; read with [`Checked::selected_at`]. The borrow check reads a
     /// hidden input (`x: T::Out`) through the chosen impl's `type` text (borrow lowering
     /// impl_call.rs).
-    pub selected: Vec<crate::selected::Projected, Alloc<'a>>,
+    pub selected: Vec<crate::selected::Projected>,
     /// The fields each struct update takes from its base (rules/adt.rs `record_fru_fields`):
     /// what the flow lowering projects out of a place base, one move or copy per field.
     pub fru_fields: FruFields<'a>,
@@ -295,26 +295,26 @@ pub struct Checked<'a> {
     /// with [`Checked::index_is_mut`].
     /// Whether overloaded index expression `e` calls `IndexMut::index_mut` (a mutable place),
     /// not `Index::index`.
-    pub index_mut: Vec<ExprId, Alloc<'a>>,
+    pub index_mut: Vec<ExprId>,
     /// Index expressions (`col[i]`) statically proven in bounds by [`crate::rules::soa_bounds`]
     /// (`SoaLenEnv` / `for i in col.indices()` / `if i < c.len()`), sorted ascending. Lowering
     /// omits `AssertKind::Bounds` and emits `StmtKind::Assume` → `Op::Assume` (zero runtime
     /// bounds checks). Read with [`Checked::is_bounds_elided`].
-    pub bounds_elided: Vec<ExprId, Alloc<'a>>,
+    pub bounds_elided: Vec<ExprId>,
     /// Resolved implicit `using` capability arguments threaded at call/method sites, sorted by
     /// `(call, ordinal)`. Read with [`Checked::call_using_args_of`].
-    pub call_using_args: Vec<ResolvedUsingArg, Alloc<'a>>,
+    pub call_using_args: Vec<ResolvedUsingArg>,
     /// Mapping `(value_pat, region_pat)` recording the lexical region/allocator binding owning a
     /// local binding (from explicit `T in r` or unique-region inference), sorted by `value_pat`.
     /// Read by Auto-`DropWith<C>` elaboration (`front2/drop_with.rs`) to target the exact region.
-    pub local_region_owners: Vec<(PatId, PatId), Alloc<'a>>,
+    pub local_region_owners: Vec<(PatId, PatId)>,
     /// The typed lints' findings (rules/args_inline.rs `args-inline`), sorted: no type error,
     /// so a body with findings and no `diags` still lowers and builds; each has no level
     /// (rule 81) and an item-relative range (rule 71).
-    pub findings: Vec<crate::rules::args_inline::TypedFinding, Alloc<'a>>,
+    pub findings: Vec<crate::rules::args_inline::TypedFinding>,
     /// What the unsafety check could not decide (rules/unsafety.rs `Undecided`), sorted by
     /// place: no type error and no pass; the command files each as "not checked" (rule 3).
-    pub undecided: Vec<crate::rules::unsafety::Undecided, Alloc<'a>>,
+    pub undecided: Vec<crate::rules::unsafety::Undecided>,
     /// When the owner's return signature wrote one or more `_` placeholders (`-> _`,
     /// `-> Option<_>`, `-> Result<T, _>`), the concrete finalized return type in `types`.
     pub inferred_output: Option<PTy>,
