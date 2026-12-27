@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use blaze_own::cap;
 
 use super::{RegError, Registry, RunRegistry, Span, active, find, insert, remove};
 use crate::sys::Code;
@@ -15,7 +14,7 @@ static INSTALLED: Mutex<()> = Mutex::new(());
 
 /// Place a leaf with a plain frame. Keep its real, zero-terminated entry alive across runs
 /// so Linux can register and deregister the same bytes through libgcc.
-fn place_leaf(area: &mut Code, offset: usize) -> (cap::Vec<u8>, Span) {
+fn place_leaf(area: &mut Code, offset: usize) -> (Vec<u8>, Span) {
     #[cfg(target_arch = "aarch64")]
     let bytes = [
         0xfd, 0x7b, 0xbf, 0xa9, 0xfd, 0x03, 0x00, 0x91, // stp x29, x30, [sp, #-16]!; mov x29, sp
@@ -25,16 +24,15 @@ fn place_leaf(area: &mut Code, offset: usize) -> (cap::Vec<u8>, Span) {
     let bytes = [0x55, 0x48, 0x89, 0xe5, 0x5d, 0xc3]; // push rbp; mov rbp, rsp; pop rbp; ret
     area.write(offset, &bytes).expect("place leaf");
     let code_lo = crate::wide(area.base() + offset);
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut record = blaze_tier::Emitted::new_in(alloc);
+        let mut record = blaze_tier::Emitted::new();
         record.is_x86_64 = cfg!(target_arch = "x86_64");
         record.code.extend_from_slice(&bytes);
         record.unwind_frame = Some(blaze_code::unwind::Frame::PLAIN);
-        let mut eh = cap::Vec::<u8>::with_capacity(256);
+        let mut eh = Vec::<u8>::with_capacity(256);
         let eh_at = crate::wide(eh.as_slice().as_ptr().expose_provenance());
         let at = blaze_code::eh::Placed { entry_at: eh_at, code_at: code_lo, personality: None };
-        let made = super::eh_bytes(&record, at, &mut eh, alloc).expect("leaf entry");
+        let made = super::eh_bytes(&record, at, &mut eh).expect("leaf entry");
         assert_eq!(crate::wide(eh.as_slice().as_ptr().expose_provenance()), eh_at);
         (eh, Span { code_lo, code_hi: code_lo + crate::wide(bytes.len()), eh_at, eh_len: made.eh_len, id: 0 })
     }
@@ -49,7 +47,7 @@ fn sequential_runs_reuse_the_same_addresses_without_retaining_entries() {
     for id in 1..=4 {
         leaf.id = id;
         assert_eq!(active::lookup(pc), None);
-        let run = RunRegistry::install(1, blaze_own::testing::heap().shared()).expect("install run");
+        let run = RunRegistry::install(1).expect("install run");
         let weak = Arc::downgrade(&run);
         let mut writer = run.writer().expect("writer");
         // SAFETY: area and _eh precede the run and stay unchanged until it drops. No thread
@@ -79,8 +77,8 @@ fn dropping_an_older_run_preserves_the_other_runs_entries() {
     let mut area = code_area();
     let (_first_eh, first) = place_leaf(&mut area, 0);
     let (_second_eh, second) = place_leaf(&mut area, 64);
-    let older = RunRegistry::install(1, blaze_own::testing::heap().shared()).expect("first run");
-    let newer = RunRegistry::install(1, blaze_own::testing::heap().shared()).expect("overlapping run");
+    let older = RunRegistry::install(1).expect("first run");
+    let newer = RunRegistry::install(1).expect("overlapping run");
     for (run, leaf) in [(&older, first), (&newer, second)] {
         let mut writer = run.writer().expect("independent writer");
         // SAFETY: the two leaves occupy disjoint ranges, never execute, and both the code and
@@ -115,7 +113,7 @@ fn failed_publication_drops_only_the_successfully_registered_entries() {
     let mut area = code_area();
     let (_eh, leaf) = place_leaf(&mut area, 0);
     let publish = || -> Result<(), RegError> {
-        let run = RunRegistry::install(1, blaze_own::testing::heap().shared())?;
+        let run = RunRegistry::install(1)?;
         let mut writer = run.writer()?;
         // SAFETY: the mapping and entry outlive this closure. The second add is
         // rejected before OS registration and no thread executes the leaf.
@@ -153,9 +151,8 @@ fn the_dynamic_sections_finder_exists() {
 /// the finder finds a pc's row".
 #[test]
 fn the_finder_finds_a_pcs_row() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut spans = cap::Vec::with_capacity(3);
+        let mut spans = Vec::with_capacity(3);
         insert(&mut spans, span(0x2000, 0x2040)).expect("first");
         insert(&mut spans, span(0x1000, 0x1100)).expect("second, before the first");
         insert(&mut spans, span(0x3000, 0x3004)).expect("third");
@@ -178,7 +175,7 @@ fn the_finder_finds_a_pcs_row() {
     }
 
     // The registry gives the same answers through its two sides, edit after edit.
-    let registry = Registry::new_in(4, blaze_own::testing::heap().shared()).expect("registry");
+    let registry = Registry::new_in(4).expect("registry");
     let mut writer = registry.writer().expect("the one writer");
     assert_eq!(registry.writer().err(), Some(RegError::WriterTaken));
     // The registry's own edit (what `add` and `remove` run before telling the system): these
@@ -306,9 +303,8 @@ mod placed {
         // SAFETY: the typed binding is a thin function pointer with the unwinder ABI.
         let bytes = code(crate::wide(core::ptr::from_mut(&mut landed).expose_provenance()), unsafe { crate::fn_address(resume) });
 
-        let alloc = blaze_own::testing::heap().alloc();
         let (eh, eh_at, made) = {
-            let mut record = Emitted::new_in(alloc);
+            let mut record = Emitted::new();
             record.code.extend_from_slice(&bytes);
             record.unwind_frame = Some(Frame::PLAIN);
             record.unwind.push(Row { start: 8, len: 4, landing: LANDING, action: Action::Cleanup });
@@ -319,7 +315,7 @@ mod placed {
             let routine: unsafe extern "C" fn(c_int, c_int, u64, *mut c_void, *mut c_void) -> c_int = personality;
             // SAFETY: the typed binding coerces the routine to a thin C function pointer.
             let at = Placed { entry_at: eh_at, code_at: base, personality: Some(unsafe { crate::fn_address(routine) }) };
-            let made = eh_bytes(&record, at, &mut eh, alloc).expect("the entry");
+            let made = eh_bytes(&record, at, &mut eh).expect("the entry");
             (eh, eh_at, made)
         };
         assert_eq!(crate::wide(eh.as_slice().as_ptr().expose_provenance()), eh_at, "the entry's bytes stayed where they were made for");
@@ -327,7 +323,7 @@ mod placed {
 
         area.write(0, &bytes).expect("the code written");
         let span = Span { code_lo: base, code_hi: base + crate::wide(bytes.len()), eh_at, eh_len: made.eh_len, id: 1 };
-        let registry = RunRegistry::install(16, blaze_own::testing::heap().shared()).expect("install run");
+        let registry = RunRegistry::install(16).expect("install run");
         #[cfg(target_os = "macos")]
         assert!(super::super::macos::call_find(base + 8).is_none(), "nothing found before the record is added");
         let mut writer = registry.writer().expect("the one writer");
@@ -360,8 +356,7 @@ mod placed {
 
     #[test]
     fn incremental_spare_sync_stays_consistent_across_adds_removes_errors_and_reacquire() {
-        let heap = blaze_own::testing::heap();
-        let registry = Registry::new_in(64, heap.shared()).expect("registry");
+        let registry = Registry::new_in(64).expect("registry");
         let span = |base: u64, len: u64, id: u64| Span { code_lo: base, code_hi: base + len, eh_at: base + 0x1_0000, eh_len: 32, id };
         {
             let mut writer = registry.writer().expect("the one writer");

@@ -33,25 +33,21 @@
 //! mark bitmaps, the wait table) beyond the code; a store to one goes through
 //! `sys::Code::store`, as a gate's flag does.
 
-use blaze_own::cap::VecCompat;
 use core::mem::ManuallyDrop;
 use core::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use blaze_own::Alloc;
-use blaze_own::blaze_int::idx;
-use std::vec::Vec as CapVec;
 use crate::wide;
 use blaze_launch::image::Image;
 use blaze_launch::wire;
 use blaze_launch::{
-    Committed, Edit, Frame, KEPT, Kept, Launch, Placed, Slot, Target, Txn, Write,
+    Committed, Edit, Frame, Launch, Placed, Slot, Target, Txn, Write,
 };
 
 use crate::arch::{self, GATE_ALIGN, GATE_ENTRY, GATE_HEAD, OutOfReach, STUB, STUB_HEAD, THUNK};
 use crate::sys::{self, Code, SysError};
 use crate::stub_wait::{self, Waiters};
-use crate::table::{Event, Shared, SharedBuffer, Told};
+use crate::table::{Event, Shared, Told};
 
 /// Where a bind's code comes from: the daemon's records, to the launcher.
 /// [`crate::records::Loaded`] is the one a program runs on: it keeps the records the daemon
@@ -284,7 +280,7 @@ pub(crate) struct DriverLayout {
 /// code a thread is in, and the words it loads, outlive it. Embedders that own the full
 /// lifecycle call [`Driver::release`] after settling all epochs.
 pub struct Driver {
-    core: Launch<Kept>,
+    core: Launch,
     /// The one mapping: words, stubs, area.
     code: Code,
     /// The offset in the mapping of the stub region's head.
@@ -298,36 +294,21 @@ pub struct Driver {
     stub_context: ManuallyDrop<Arc<Shared>>,
     /// Optional pre-placed initial body addresses (e.g. from `BZEX01`) for slots not yet bound
     /// through `Launch::commit`, so a first atomic gate edit uses the initial body as `old`.
-    initial_targets: SharedBuffer<Option<usize>>,
+    initial_targets: Vec<Option<usize>>,
     /// The writes of the core's last call.
-    out: SharedBuffer<Write>,
+    out: Vec<Write>,
     /// The staged edit's binds, as the core takes them.
-    binds: SharedBuffer<blaze_launch::Bind>,
+    binds: Vec<blaze_launch::Bind>,
     /// One bind's code on its way into the area.
     scratch: Vec<u8>,
     /// The bytes given back to the system so far.
     decommitted: u64,
 }
 
-impl blaze_launch::sink::Items<Write> for SharedBuffer<Write> {
-    fn push(&mut self, write: Write) {
-        {  self.get_mut().push(write); }
-    }
-}
-
 impl Driver {
     /// Maps the words, the stubs and the code area, and writes the stubs' head. No slot is
     /// declared: every word is zero, and nothing may call through one until it is.
-    ///
-    /// The old form, kept until its callers outside this crate (blaze-launcher main.rs,
-    /// blaze-ladder place.rs) hand an allocator: [`Driver::new_in`] over the process heap.
     pub fn new(config: Config) -> Result<Driver, Error> {
-        Driver::new_in(config, crate::PROCESS_ALLOC.shared())
-    }
-
-    /// [`Driver::new`], the threads' queue (`table::Shared`) made in `alloc`: one that crosses
-    /// threads and lives for the process, as the queue does (the stubs keep a count of it).
-    pub fn new_in(config: Config, alloc: blaze_own::SharedAlloc<'static>) -> Result<Driver, Error> {
         let page = sys::page()?;
         let slots = (config.slots as usize);
         let stubs = (slots * 8).next_multiple_of(16);
@@ -346,7 +327,6 @@ impl Driver {
                 area,
                 area_len: config.area,
             },
-            alloc,
         )
     }
 
@@ -355,7 +335,6 @@ impl Driver {
     /// directly inside `Code` before `Launch`'s bump-allocated hot-swap area.
     pub(crate) fn new_with_layout(
         layout: DriverLayout,
-        alloc: blaze_own::SharedAlloc<'static>,
     ) -> Result<Driver, Error> {
         let page = sys::page()?;
         let core = Launch::new(
@@ -367,7 +346,6 @@ impl Driver {
                 gate_entry: GATE_ENTRY,
                 gate_align: GATE_ALIGN,
             },
-            KEPT,
         )?;
         let whole = wide(layout.area).checked_add(layout.area_len).ok_or(
             Error::Reach(OutOfReach {
@@ -407,7 +385,6 @@ impl Driver {
             base + layout.thunks,
             base + layout.area..base + whole,
             waiters,
-            alloc,
         ));
         // The stubs hand this pointer to `table::resolve` for as long as the mapping is live:
         // one count of the `Arc` is held until explicit shutdown after guest execution ends.
@@ -425,9 +402,9 @@ impl Driver {
             area: layout.area,
             shared,
             stub_context,
-            initial_targets: SharedBuffer::new(alloc),
-            out: SharedBuffer::new(alloc),
-            binds: SharedBuffer::new(alloc),
+            initial_targets: Vec::new(),
+            out: Vec::new(),
+            binds: Vec::new(),
             scratch: Vec::new(),
             decommitted: 0,
         })
@@ -453,12 +430,12 @@ impl Driver {
     /// atomic gate edit transitions cleanly from `body_addr` to the newly compiled body.
     pub(crate) fn set_initial_target(&mut self, slot: Slot, body_addr: usize) {
         let idx = (slot.0 as usize);
-        if let Some(entry) = self.initial_targets.get_mut().as_mut_slice().get_mut(idx) {
+        if let Some(entry) = self.initial_targets.as_mut_slice().get_mut(idx) {
             *entry = Some(body_addr);
         } else {
             { 
-                self.initial_targets.get_mut().resize(idx, None);
-                self.initial_targets.get_mut().push(Some(body_addr));
+                self.initial_targets.resize(idx, None);
+                self.initial_targets.push(Some(body_addr));
             }
         }
     }
@@ -534,7 +511,7 @@ impl Driver {
     /// Declares `count` more slots, each on its stub: writes the stubs' and the entry
     /// thunks' code, then stores each word.
     pub fn declare(&mut self, count: u32) -> Result<Slot, Error> {
-        self.out.get_mut().clear();
+        self.out.clear();
         let first = self.core.declare(count, &mut self.out)?;
         // The stubs of the new slots, which nothing names until the words below are stored.
         self.scratch.clear();
@@ -567,9 +544,9 @@ impl Driver {
         together: bool,
         records: &mut dyn Records,
     ) -> Result<Committed, EditError> {
-        self.binds.get_mut().clear();
+        self.binds.clear();
         { 
-            self.binds.get_mut().extend(binds.iter().map(|bind| blaze_launch::Bind {
+            self.binds.extend(binds.iter().map(|bind| blaze_launch::Bind {
                 slot: bind.slot,
                 len: bind.len,
                 align: u64::from(bind.align),
@@ -577,13 +554,13 @@ impl Driver {
                 code: bind.code,
             }));
         }
-        self.out.get_mut().clear();
+        self.out.clear();
         self.core
             .stage(&Edit { txn, binds: self.binds.as_slice(), together }, &mut self.out)
             .map_err(|why| EditError::Failed(Error::Core(why)))?;
         if let Err(why) = self.fill(txn, binds, records) {
             // Nothing names what was staged: give it up, and free what was handed out.
-            self.out.get_mut().clear();
+            self.out.clear();
             let undone = match self.core.abort(txn, &mut self.out) {
                 Ok(()) => self.switch("abort", records),
                 Err(core) => Err(Error::Core(core)),
@@ -593,7 +570,7 @@ impl Driver {
                 Err(broken) => EditError::Broken(broken),
             });
         }
-        self.out.get_mut().clear();
+        self.out.clear();
         let committed = match self.core.commit(txn, &mut self.out) {
             Ok(committed) => committed,
             Err(core) => return Err(EditError::Broken(Error::Core(core))),
@@ -619,8 +596,7 @@ impl Driver {
         &mut self,
         mut image: Image,
         records: &mut dyn Records,
-        alloc: Alloc<'_>,
-    ) -> Result<(usize, CapVec<usize>), Error> {
+    ) -> Result<(usize, Vec<usize>), Error> {
         #[cfg(target_os = "windows")]
         {
             return Err(Error::Image {
@@ -666,9 +642,9 @@ impl Driver {
         if !image.bodies.is_empty() {
             // The image's own transaction: the daemon numbers its edits from 1.
             let txn = Txn(0);
-            self.binds.get_mut().clear();
+            self.binds.clear();
             { 
-                self.binds.get_mut().extend(image.bodies.iter().map(|body| blaze_launch::Bind {
+                self.binds.extend(image.bodies.iter().map(|body| blaze_launch::Bind {
                     slot: body.slot,
                     len: body.len,
                     align: u64::from(body.align),
@@ -676,7 +652,7 @@ impl Driver {
                     code: body.code,
                 }));
             }
-            self.out.get_mut().clear();
+            self.out.clear();
             self.core.stage(&Edit { txn, binds: self.binds.as_slice(), together: false }, &mut self.out)?;
             for write in self.out.as_slice().iter() {
                 let Write::Place { bind, range } = *write else {
@@ -698,7 +674,7 @@ impl Driver {
             for body in &image.bodies {
                 records.placed(base + body.at, body.len).map_err(refuse)?;
             }
-            self.out.get_mut().clear();
+            self.out.clear();
             self.core.commit(txn, &mut self.out)?;
             self.switch("commit of an image", records)?;
         }
@@ -706,7 +682,7 @@ impl Driver {
             return Err(refuse(format!("its entry is slot {}, which is not declared", image.entry.0)));
         };
         // alloc: the addresses of the program's initializer statics, once a process
-        let addresses = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.inits.len())
+        let addresses = Vec::try_with_capacity(image.inits.len())
             .map_err(|why| refuse(format!("initializer addresses: {why}")))?;
         let mut inits = addresses;
         for number in &image.inits {
@@ -793,7 +769,7 @@ impl Driver {
                     let address = wide(self.address(slot, to));
                     self.code.store((slot.0 as usize) * 8, address)?;
                     if matches!(to, Target::Body(_)) {
-                        if let Some(entry) = self.initial_targets.get_mut().as_mut_slice().get_mut((slot.0 as usize)) {
+                        if let Some(entry) = self.initial_targets.as_mut_slice().get_mut((slot.0 as usize)) {
                             *entry = None;
                         }
                     }
@@ -815,7 +791,7 @@ impl Driver {
                 }
             }
         }
-        self.out.get_mut().clear();
+        self.out.clear();
         self.shared.waiting.store(wide(self.core.waiting()), Ordering::SeqCst);
         Ok(())
     }
@@ -847,7 +823,7 @@ impl Driver {
     /// before this call must have been given to [`Driver::told`] first: [`Driver::settle`]
     /// and the control thread's loop both drain the queue before they collect.
     pub fn collect(&mut self, records: &mut dyn Records) -> Result<usize, Error> {
-        self.out.get_mut().clear();
+        self.out.clear();
         let freed = self.core.collect(&mut self.out);
         self.switch("collect", records)?;
         Ok(freed)

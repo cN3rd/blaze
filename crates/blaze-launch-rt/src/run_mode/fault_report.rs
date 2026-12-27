@@ -30,7 +30,7 @@
 //! where it struck ([`fault_of`]: blaze-launch wire/fault.rs `Up::Fault`, one frame with id 0)
 //! on the parent's socket ([`channel`]), and the parent says the line that names the function
 //! by its path and a trap by its reason (blaze-cli run_fault.rs). The frame is encoded on the
-//! off-stack scratch (`blaze_own::Inline`) and written with `send(2)`; the socket's one other
+//! off-stack scratch and written with `send(2)`; the socket's one other
 //! writer, the control thread's `send`, holds [`hold_channel`] for each of its writes, so the
 //! fault's frame never lands inside one of its frames.
 //!
@@ -278,8 +278,57 @@ static EDGE_SEQ: AtomicU64 = AtomicU64::new(0);
 /// [`ROWS`] mapping and serialized by [`CHANNEL_OWNER`]. Keeps the 4 KiB frame buffer and the
 /// ~1.5 KiB `Up::Fault` off the alternate signal stack (Linux AArch64's `SIGSTKSZ` is 16 KiB).
 struct Scratch {
-    room: blaze_own::Inline<FRAME_ROOM>,
+    room: [u8; FRAME_ROOM],
     up: Up,
+}
+
+struct FaultBuffer<'a> {
+    room: &'a mut [u8],
+    len: usize,
+    overflow: bool,
+}
+
+impl blaze_launch::sink::Bytes for FaultBuffer<'_> {
+    fn as_mut_slice(&mut self) -> &mut [u8] {
+        &mut self.room[..self.len]
+    }
+
+    fn reserve(&mut self, additional: usize) {
+        self.overflow |= additional > self.room.len() - self.len;
+    }
+
+    fn push(&mut self, byte: u8) {
+        self.extend_from_slice(&[byte]);
+    }
+
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
+        self.reserve(bytes.len());
+        if !self.overflow {
+            let end = self.len + bytes.len();
+            self.room[self.len..end].copy_from_slice(bytes);
+            self.len = end;
+        }
+    }
+
+    fn truncate(&mut self, len: usize) {
+        self.len = self.len.min(len);
+    }
+
+    fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    fn resize(&mut self, len: usize, byte: u8) {
+        if len <= self.len {
+            self.truncate(len);
+        } else {
+            self.reserve(len - self.len);
+            if !self.overflow {
+                self.room[self.len..len].fill(byte);
+                self.len = len;
+            }
+        }
+    }
 }
 
 const SCRATCH_OFFSET: usize = (MOST_ROWS * core::mem::size_of::<Row>()).next_multiple_of(core::mem::align_of::<Scratch>());
@@ -288,7 +337,6 @@ const TABLE_BYTES: usize = SCRATCH_OFFSET + core::mem::size_of::<Scratch>();
 /// Typed failure of [`tell_parent_in_scratch`], keeping the handler async-signal-safe.
 #[derive(Clone, Copy, Debug)]
 enum TellError {
-    NoRoom,
     FrameTooLong,
     RoomOverflow,
     WriteStalled,
@@ -298,7 +346,6 @@ enum TellError {
 impl TellError {
     fn reason(self) -> &'static str {
         match self {
-            TellError::NoRoom => "no room in the handler's scratch",
             TellError::FrameTooLong => "the fault's frame is longer than a frame carries",
             TellError::RoomOverflow => "the fault's frame outgrew its room in the handler's scratch",
             TellError::WriteStalled => "the socket took no more bytes in 64 tries",
@@ -321,7 +368,7 @@ static PREVIOUS_FLAGS: [AtomicI32; SIGNALS.len()] = [const { AtomicI32::new(0) }
 // SAFETY: the caller owns an uninitialized Scratch slot until both field writes complete.
 unsafe fn init_scratch(ptr: *mut Scratch) {
     // SAFETY: caller guarantees `ptr` points to writable, aligned memory for `Scratch`.
-    unsafe { ptr::addr_of_mut!((*ptr).room).write(blaze_own::Inline::new()) };
+    unsafe { ptr::addr_of_mut!((*ptr).room).write_bytes(0, 1) };
     // SAFETY: up is the other disjoint field in the same exclusive slot.
     unsafe {
         ptr::addr_of_mut!((*ptr).up).write(Up::Fault {
@@ -750,7 +797,7 @@ pub fn walk_frames(fp: u64, bounds: Option<(u64, u64)>, read: &mut dyn FnMut(u64
     let mut fp = fp;
     let mut next_min = lo;
     let mask = crate::symbolize::FrameArch::NATIVE.fp_align_mask();
-    const { assert!(MOST_CALLERS <= blaze_own::blaze_int::Cast::<u8, usize>::widen(u8::MAX)) };
+    const { assert!(MOST_CALLERS <= u8::MAX as usize) };
     let mut n = 0u8;
     let end = loop {
         if fp == 0 {
@@ -1062,19 +1109,13 @@ fn tell_parent_in_scratch(
             fill_callers_into(&mut fault.callers, regs, placed);
         }
     }
-    scratch.room.reset();
-    let storage = blaze_own::Erased::new(&scratch.room);
-    let alloc = storage.handle();
-    let reserved = { <std::vec::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(FRAME_ROOM) };
-    let mut frame = match reserved {
-        Ok(frame) => frame,
-        Err(_) => return Err(TellError::NoRoom),
-    };
-    scratch.up.encode(0, &mut (&mut frame, alloc)).map_err(|_| TellError::FrameTooLong)?;
-    if frame.as_slice().len() > FRAME_ROOM {
+    let mut frame = FaultBuffer { room: &mut scratch.room, len: 0, overflow: false };
+    let encoded = scratch.up.encode(0, &mut frame);
+    if frame.overflow {
         return Err(TellError::RoomOverflow);
     }
-    let mut bytes = frame.as_slice();
+    encoded.map_err(|_| TellError::FrameTooLong)?;
+    let mut bytes = &frame.room[..frame.len];
     let mut tries = 0u32;
     loop {
         if bytes.is_empty() {
@@ -1478,6 +1519,20 @@ mod tests {
         let low_text = core::str::from_utf8(low_line.text()).expect("valid utf8");
         assert!(low_text.contains("(x0=0x11 lr=0x7000006120 sp=0x16fd00000 si_addr=0x0)"), "{low_text}");
         std::println!("{}", line.trim_end());
+    }
+
+    #[test]
+    fn fault_buffer_keeps_overflow_after_a_short_write() {
+        use blaze_launch::sink::Bytes;
+
+        let mut room = [0; 4];
+        let mut frame = FaultBuffer { room: &mut room, len: 0, overflow: false };
+        frame.extend_from_slice(b"ab");
+        frame.extend_from_slice(b"oversized");
+        frame.push(b'c');
+
+        assert!(frame.overflow);
+        assert_eq!(frame.as_mut_slice(), b"ab");
     }
 
     /// Runs the crash handler's `tell_parent_in_scratch` path on a real kernel-delivered

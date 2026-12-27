@@ -20,11 +20,9 @@
 //!    calls observe the native address via 1 `Ordering::Acquire` load and jump directly to native
 //!    machine code.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use blaze_own::SharedAlloc;
 use std::vec::Vec;
 
 use crate::shm_jit_ring::{
@@ -322,8 +320,7 @@ impl DispatchMetrics {
 }
 
 /// 1-process lock-free Tier-0 interpreter dispatch table + shared-memory async promotion ring.
-pub struct Tier0DispatchRuntime<'a> {
-    alloc: SharedAlloc<'a>,
+pub struct Tier0DispatchRuntime {
     ring: ShmPromoteRing,
     native_base: usize,
     config: Tier0DispatchConfig,
@@ -332,7 +329,7 @@ pub struct Tier0DispatchRuntime<'a> {
     metrics: DispatchMetrics,
 }
 
-impl Drop for Tier0DispatchRuntime<'_> {
+impl Drop for Tier0DispatchRuntime {
     fn drop(&mut self) {
         { 
             self.slot_words.clear(); self.slot_words.shrink_to_fit();
@@ -341,20 +338,19 @@ impl Drop for Tier0DispatchRuntime<'_> {
     }
 }
 
-impl<'a> Tier0DispatchRuntime<'a> {
+impl Tier0DispatchRuntime {
     /// Creates a new [`Tier0DispatchRuntime`] backed by an anonymous shared-memory promotion ring.
     pub fn try_new(
         ring_config: ShmRingConfig,
         native_base: usize,
         dispatch_config: Tier0DispatchConfig,
-        alloc: SharedAlloc<'a>,
     ) -> Result<Self, DispatchInitError> {
         dispatch_config.validate()?;
         if native_base == 0 {
             return Err(DispatchInitError::ZeroNativeBase);
         }
         let ring = ShmPromoteRing::create_anonymous(ring_config).map_err(DispatchInitError::Ring)?;
-        Self::try_from_ring(ring, native_base, dispatch_config, alloc)
+        Self::try_from_ring(ring, native_base, dispatch_config)
     }
 
     /// Creates a [`Tier0DispatchRuntime`] over an existing [`ShmPromoteRing`] (for example, one
@@ -363,7 +359,6 @@ impl<'a> Tier0DispatchRuntime<'a> {
         ring: ShmPromoteRing,
         native_base: usize,
         dispatch_config: Tier0DispatchConfig,
-        alloc: SharedAlloc<'a>,
     ) -> Result<Self, DispatchInitError> {
         dispatch_config.validate()?;
         if native_base == 0 {
@@ -374,7 +369,6 @@ impl<'a> Tier0DispatchRuntime<'a> {
         // Install the owner before the first reservation so both failure paths
         // release the ring and any storage already allocated.
         let mut runtime = Self {
-            alloc,
             ring,
             native_base,
             config: dispatch_config,
@@ -1124,7 +1118,6 @@ mod tests {
             ShmRingConfig { req_capacity: 8, done_capacity: 8, slot_count: 64 },
             TEST_NATIVE_BASE,
             Tier0DispatchConfig::DEFAULT,
-            blaze_own::testing::heap().shared(),
         )
         .expect("tier0 dispatch runtime");
 
@@ -1172,7 +1165,6 @@ mod tests {
             ShmRingConfig { req_capacity: 8, done_capacity: 8, slot_count: 64 },
             TEST_NATIVE_BASE,
             Tier0DispatchConfig::DEFAULT,
-            blaze_own::testing::heap().shared(),
         )
         .expect("tier0 dispatch runtime");
 
@@ -1270,7 +1262,6 @@ mod tests {
                 osr_backedge_threshold: 16,
                 drain_batch_limit: 8,
             },
-            blaze_own::testing::heap().shared(),
         )
         .expect("second process runtime");
         let service2 = BackgroundPromoteService::new(runtime2.ring(), &store, &compiler);
@@ -1306,7 +1297,6 @@ mod tests {
             ShmRingConfig { req_capacity: 2, done_capacity: 2, slot_count: 1 },
             TEST_NATIVE_BASE,
             Tier0DispatchConfig::DEFAULT,
-            blaze_own::testing::heap().shared(),
         ).expect("dispatch runtime");
         let key = item_key_for(0);
         let hits = runtime.config().osr_backedge_threshold;
@@ -1342,7 +1332,6 @@ mod tests {
                 osr_backedge_threshold: 8,
                 drain_batch_limit: 4,
             },
-            blaze_own::testing::heap().shared(),
         )
         .expect("tiny-ring dispatch runtime");
         let interp = DeterministicInterp::new();
@@ -1402,7 +1391,6 @@ mod tests {
                 osr_backedge_threshold: 32,
                 drain_batch_limit: 4,
             },
-            blaze_own::testing::heap().shared(),
         )
         .expect("osr runtime");
         let store = AtomicTestCodeStore::new();
@@ -1437,7 +1425,6 @@ mod tests {
                 osr_backedge_threshold: 16,
                 drain_batch_limit: 8,
             },
-            blaze_own::testing::heap().shared(),
         )
         .expect("concurrent runtime");
         let interp = DeterministicInterp::new();

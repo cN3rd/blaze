@@ -6,17 +6,14 @@
 //! the summary accounts for every entry. The control: the link register taken as the caller
 //! everywhere (`Plant::LrAlways`) names the function itself in a body, and the oracle says so.
 
-use blaze_own::cap::VecCompat;
 use std::format;
 use std::string::String;
 
 use blaze_code::record::Symbol;
-use blaze_own::cap;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_tier::sample::SampleEntry;
 
 use super::attribute::{AttributeError, FirstCalls, Placed, Plant, Range, Summary, attribute_with, is_ret};
-use crate::guarded::{Guarded, guard};
 
 const NOP: u32 = 0xd503_201f;
 const RET: u32 = 0xd65f_03c0;
@@ -35,33 +32,31 @@ fn return_into(tape: &Tape, range: &Range, label: &'static str) -> u64 {
 
 /// What the model expects, beside the entries.
 struct Expected {
-    rows: cap::BTreeMap<Symbol, u32>,
-    edges: cap::BTreeMap<(Symbol, Symbol), u32>,
+    rows: std::collections::BTreeMap<Symbol, u32>,
+    edges: std::collections::BTreeMap<(Symbol, Symbol), u32>,
     summary: Summary,
 }
 
 impl Default for Expected {
     fn default() -> Self {
-        let alloc = blaze_own::testing::heap().alloc();
         Self {
-            rows: cap::BTreeMap::new(),
-            edges: cap::BTreeMap::new(),
+            rows: std::collections::BTreeMap::new(),
+            edges: std::collections::BTreeMap::new(),
             summary: Summary::default(),
         }
     }
 }
 
 fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
     let functions = tape.range(2..9, "functions");
-    let mut ranges = cap::Vec::new();
+    let mut ranges = Vec::new();
     for at in 0..functions {
         let low = 0x10_0000 + at * 0x1000;
         let len = 16 + 4 * tape.below(64, "length");
         ranges.push(Range { low, high: low + len, symbol: symbol(at) });
     }
-    let mut given = cap::Vec::with_capacity(ranges.as_slice().len());
+    let mut given = Vec::with_capacity(ranges.as_slice().len());
     // Given in an order the tape chooses: `from_ranges` sorts.
     let mut left = ranges.clone();
     while !left.as_slice().is_empty() {
@@ -70,7 +65,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     }
     let placed = Placed::from_ranges(given.as_mut_slice()).map_err(|error| Broke::Harness(format!("{error}")))?;
     let ranges = ranges.as_slice();
-    let mut entries = cap::Vec::new();
+    let mut entries = Vec::new();
     let mut expected = Expected::default();
     for _ in 0..tape.range(1..40, "entries") {
         if tape.one_in(10, "outside placed code") {
@@ -129,8 +124,8 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         }
     }
     let (profile, summary) =
-        attribute_with(entries.as_slice(), &placed, alloc, plant).map_err(|error| Broke::Harness(format!("{error}")))?;
-    let mut rows = cap::BTreeMap::new();
+        attribute_with(entries.as_slice(), &placed, plant).map_err(|error| Broke::Harness(format!("{error}")))?;
+    let mut rows = std::collections::BTreeMap::new();
     for row in profile.rows.iter() {
         rows.insert(row.symbol, row.samples);
     }
@@ -140,7 +135,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let missing = wanted.iter().find(|(symbol, samples)| rows.get(*symbol) != Some(*samples));
         return Err(Broke::Oracle(format!("rows differ: actual {actual:?}, expected {missing:?}")));
     }
-    let mut edges = cap::BTreeMap::new();
+    let mut edges = std::collections::BTreeMap::new();
     for edge in profile.edges.iter() {
         edges.insert((edge.caller, edge.callee), edge.samples);
     }
@@ -161,7 +156,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     // The same entries in another order give the same record.
     entries.as_mut_slice().reverse();
     let (again, _) =
-        attribute_with(entries.as_slice(), &placed, alloc, plant).map_err(|error| Broke::Harness(format!("{error}")))?;
+        attribute_with(entries.as_slice(), &placed, plant).map_err(|error| Broke::Harness(format!("{error}")))?;
     if again.rows[..] != profile.rows[..] || again.edges[..] != profile.edges[..] {
         return Err(Broke::Oracle(String::from("the entries' order changed the profile")));
     }
@@ -180,7 +175,12 @@ fn the_caller_comes_from_the_frame_record_except_at_entry_and_ret() {
 /// and, on standard error, "plant LrAlways: caught at case k of 1024".
 #[test]
 fn the_attribution_control_catches_lr_as_the_caller() {
-    blaze_sim::control(Config::cases(1024), Plant::None, Plant::LrAlways, "a wrong caller", attribute_case);
+    {
+        let config = Config::cases(1024);
+        blaze_sim::check(config.clone(), |tape| attribute_case(tape, Plant::None));
+        let verdict = blaze_sim::search(config, |tape| attribute_case(tape, Plant::LrAlways));
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failure) if failure.failure.origin == blaze_sim::Origin::Oracle && failure.failure.text.contains("a wrong caller")), "unexpected verdict: {verdict:?}");
+    };
 }
 
 /// Overlapping or empty ranges are refused by name, never attributed to either.
@@ -213,7 +213,7 @@ fn the_ret_words() {
 /// Prints `test sample::attribute_tests::startup_is_first_calls_in_order ... ok`.
 #[test]
 fn startup_is_first_calls_in_order() {
-    let mut calls = FirstCalls::new_in(blaze_own::testing::heap().alloc());
+    let mut calls = FirstCalls::new_in();
     for n in [5, 3, 5, 9, 3, 1] {
         calls.called(symbol(n)).expect("record first call");
     }
@@ -225,7 +225,7 @@ fn startup_is_first_calls_in_order() {
 
 #[test]
 fn startup_preserves_descending_calls_across_tree_splits() {
-    let mut calls = FirstCalls::new_in(blaze_own::testing::heap().alloc());
+    let mut calls = FirstCalls::new_in();
     for n in (0..256).rev().chain(0..256) {
         calls.called(symbol(n)).expect("record first call");
     }

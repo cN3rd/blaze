@@ -26,19 +26,16 @@
 //! spliced body named by its instance, then each call site it was spliced at, out to the
 //! function's own body.
 
-use blaze_own::cap::VecCompat;
 use core::cell::UnsafeCell;
 use core::fmt;
+use std::collections::TryReserveError;
 use core::marker::PhantomData;
 use core::ptr::null_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use blaze_own::Alloc;
-use blaze_own::cap;
 use blaze_run::InstanceKey;
 use blaze_tier::{Arch, InlineFrame, OUTERMOST, Position};
 
-use crate::guarded::{Guarded, guard};
 
 /// One placed function of a batch, as its record says.
 #[derive(Clone, Copy)]
@@ -88,7 +85,7 @@ pub struct Located {
 }
 
 /// Why no object or chain was made.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum JitError {
     /// The batch is not sorted by address, or two functions overlap.
     Unsorted { at: u64 },
@@ -111,7 +108,7 @@ pub enum JitError {
     /// A size is past what its field holds.
     TooLarge { what: &'static str },
     /// A debug object, chain or registration could not be allocated.
-    Allocation(blaze_own::AllocFailure),
+    Allocation(TryReserveError),
     /// The descriptor is claimed already (one writer a process).
     Taken,
     /// The architecture does not emit a host ELF JIT debug object (e.g. GPU targets).
@@ -136,7 +133,7 @@ impl fmt::Display for JitError {
             }
             JitError::NoFile { file } => write!(f, "no path is known for file {file} {rule}"),
             JitError::TooLarge { what } => write!(f, "the debugger object's {what} is past what its field holds {rule}"),
-            JitError::Allocation(why) => write!(f, "JIT debug allocation failed: {why} {rule}"),
+            JitError::Allocation(ref why) => write!(f, "JIT debug allocation failed: {why} {rule}"),
             JitError::Taken => write!(f, "the JIT debug descriptor is claimed already: the control thread is its one writer {rule}"),
             JitError::UnsupportedArch(arch) => write!(f, "no ELF JIT debug object for architecture {arch:?} {rule}"),
         }
@@ -157,7 +154,7 @@ fn instance_of(code: &Code<'_>, frame: u32) -> Result<InstanceKey, JitError> {
 /// body the code is of with its span, then for each splice out, the body it was spliced into
 /// with the call site's span; the last is the function's own body. A work list over the parent
 /// links, each strictly before its child, so at most `frames.len() + 1` entries.
-pub fn chain(code: &Code<'_>, offset: u32, out: &mut cap::Vec<Located>) -> Result<(), JitError> {
+pub fn chain(code: &Code<'_>, offset: u32, out: &mut Vec<Located>) -> Result<(), JitError> {
     let row = code.positions.partition_point(|p| p.at <= offset);
     let Some(position) = row.checked_sub(1).and_then(|i| code.positions.get(i)) else {
         return Err(JitError::NoPosition { at: code.at, offset });
@@ -210,15 +207,15 @@ mod c {
     pub(super) const NAME_AT: [u32; 8] = [0, 1, 7, 15, 23, 37, 49, 61];
 }
 
-fn u16le(out: &mut cap::Vec<u8>, value: u16) {
+fn u16le(out: &mut Vec<u8>, value: u16) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn u32le(out: &mut cap::Vec<u8>, value: u32) {
+fn u32le(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn u64le(out: &mut cap::Vec<u8>, value: u64) {
+fn u64le(out: &mut Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
@@ -227,7 +224,7 @@ fn size32(len: usize, what: &'static str) -> Result<u32, JitError> {
 }
 
 /// Writes the 4-byte length of the run starting at `at` (the length field itself) up to the end.
-fn patch_len(out: &mut cap::Vec<u8>, at: usize, what: &'static str) -> Result<(), JitError> {
+fn patch_len(out: &mut Vec<u8>, at: usize, what: &'static str) -> Result<(), JitError> {
     let end = at.checked_add(4).ok_or(JitError::TooLarge { what })?;
     let len = size32(out.len().checked_sub(end).ok_or(JitError::TooLarge { what })?, what)?;
     let field = out.as_mut_slice().get_mut(at..end).ok_or(JitError::TooLarge { what })?;
@@ -235,16 +232,22 @@ fn patch_len(out: &mut cap::Vec<u8>, at: usize, what: &'static str) -> Result<()
     Ok(())
 }
 
-fn uleb(out: &mut cap::Vec<u8>, value: u64) -> Result<(), JitError> {
-    let mut bytes = [0u8; 10];
-    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
-    out.try_extend_from_slice(bytes.split_at(len).0).map_err(JitError::Allocation)
+fn extend_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), TryReserveError> {
+    out.try_reserve(bytes.len())?;
+    out.extend_from_slice(bytes);
+    Ok(())
 }
 
-fn ileb(out: &mut cap::Vec<u8>, value: i64) -> Result<(), JitError> {
+fn uleb(out: &mut Vec<u8>, value: u64) -> Result<(), JitError> {
+    let mut bytes = [0u8; 10];
+    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+    extend_bytes(out, bytes.split_at(len).0).map_err(JitError::Allocation)
+}
+
+fn ileb(out: &mut Vec<u8>, value: i64) -> Result<(), JitError> {
     let mut bytes = [0u8; 10];
     let len = leb128::write::signed(&mut &mut bytes[..], value).expect("ten bytes hold i64 LEB128");
-    out.try_extend_from_slice(bytes.split_at(len).0).map_err(JitError::Allocation)
+    extend_bytes(out, bytes.split_at(len).0).map_err(JitError::Allocation)
 }
 
 /// Checks the batch: sorted, disjoint, non-empty, names without NUL, positions sorted and
@@ -276,34 +279,34 @@ fn check(batch: &[Code<'_>]) -> Result<u64, JitError> {
 /// The batch's debugger object: ELF64 for `arch`, a symbol and a compile unit with its line
 /// table a function (the module says the form). `batch` is sorted by address. Deterministic: the
 /// same batch and lines give the same bytes.
-pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, JitError> {
+pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines) -> Result<Vec<u8>, JitError> {
     let hi = check(batch)?;
     let lo = batch.first().map_or(0, |first| first.at);
-    let mut strtab_owner = cap::Vec::new();
+    let mut strtab_owner = Vec::new();
     let strtab = &mut strtab_owner;
     strtab.push(0);
-    let mut symtab_owner = cap::Vec::new();
+    let mut symtab_owner = Vec::new();
     let symtab = &mut symtab_owner;
-    symtab.try_extend_from_slice(&[0; c::SYM]).map_err(JitError::Allocation)?;
-    let mut info_owner = cap::Vec::new();
+    extend_bytes(symtab, &[0; c::SYM]).map_err(JitError::Allocation)?;
+    let mut info_owner = Vec::new();
     let info = &mut info_owner;
-    let mut line_owner = cap::Vec::new();
+    let mut line_owner = Vec::new();
     let line = &mut line_owner;
-    let mut located_owner = cap::Vec::new();
+    let mut located_owner = Vec::new();
     let located = &mut located_owner;
-    let mut files_owner = cap::Vec::new();
+    let mut files_owner = Vec::new();
     let files = &mut files_owner;
     for code in batch {
         // The symbol.
         let name_at = size32(strtab.len(), "string table")?;
-        strtab.try_extend_from_slice(code.name).map_err(JitError::Allocation)?;
+        extend_bytes(strtab, code.name).map_err(JitError::Allocation)?;
         strtab.push(0);
-        symtab.try_extend_from_slice(&name_at.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(symtab, &name_at.to_le_bytes()).map_err(JitError::Allocation)?;
         symtab.push(c::SYM_FUNC);
         symtab.push(0);
-        symtab.try_extend_from_slice(&1u16.to_le_bytes()).map_err(JitError::Allocation)?;
-        symtab.try_extend_from_slice(&code.at.to_le_bytes()).map_err(JitError::Allocation)?;
-        symtab.try_extend_from_slice(&u64::from(code.len).to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(symtab, &1u16.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(symtab, &code.at.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(symtab, &u64::from(code.len).to_le_bytes()).map_err(JitError::Allocation)?;
 
         // Every row printed once, here (rule 71), and the files they name, sorted (rule 25).
         located.clear();
@@ -320,25 +323,25 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         // The line table: DWARF 4 section 6.2.4's header, then the rows with standard opcodes.
         let unit = line.len();
         let stmt_list = size32(unit, ".debug_line")?;
-        line.try_extend_from_slice(&0u32.to_le_bytes()).map_err(JitError::Allocation)?;
-        line.try_extend_from_slice(&4u16.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(line, &0u32.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(line, &4u16.to_le_bytes()).map_err(JitError::Allocation)?;
         let header_len_at = line.len();
-        line.try_extend_from_slice(&0u32.to_le_bytes()).map_err(JitError::Allocation)?;
-        line.try_extend_from_slice(&[1, 1, 1]).map_err(JitError::Allocation)?;
-        line.try_extend_from_slice(&(-5i8).to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(line, &0u32.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(line, &[1, 1, 1]).map_err(JitError::Allocation)?;
+        extend_bytes(line, &(-5i8).to_le_bytes()).map_err(JitError::Allocation)?;
         line.push(14);
         line.push(13);
-        line.try_extend_from_slice(&c::STANDARD_LENGTHS).map_err(JitError::Allocation)?;
+        extend_bytes(line, &c::STANDARD_LENGTHS).map_err(JitError::Allocation)?;
         line.push(0);
         for &file in files.iter() {
             let path = lines.file(file).ok_or(JitError::NoFile { file })?;
-            line.try_extend_from_slice(path).map_err(JitError::Allocation)?;
-            line.try_extend_from_slice(&[0, 0, 0, 0]).map_err(JitError::Allocation)?;
+            extend_bytes(line, path).map_err(JitError::Allocation)?;
+            extend_bytes(line, &[0, 0, 0, 0]).map_err(JitError::Allocation)?;
         }
         line.push(0);
         patch_len(line, header_len_at, ".debug_line header")?;
-        line.try_extend_from_slice(&[0, 9, c::DW_LNE_SET_ADDRESS]).map_err(JitError::Allocation)?;
-        line.try_extend_from_slice(&code.at.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(line, &[0, 9, c::DW_LNE_SET_ADDRESS]).map_err(JitError::Allocation)?;
+        extend_bytes(line, &code.at.to_le_bytes()).map_err(JitError::Allocation)?;
         let (mut pc, mut file, mut row, mut column) = (0u32, 1u64, 1i64, 0u32);
         for &(at, place) in located.iter() {
             if at > pc {
@@ -369,22 +372,22 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
             line.push(c::DW_LNS_ADVANCE_PC);
             uleb(line, u64::from(code.len - pc))?;
         }
-        line.try_extend_from_slice(&[0, 1, c::DW_LNE_END_SEQUENCE]).map_err(JitError::Allocation)?;
+        extend_bytes(line, &[0, 1, c::DW_LNE_END_SEQUENCE]).map_err(JitError::Allocation)?;
         patch_len(line, unit, ".debug_line unit")?;
 
         // The compile unit.
         let cu = info.len();
-        info.try_extend_from_slice(&0u32.to_le_bytes()).map_err(JitError::Allocation)?;
-        info.try_extend_from_slice(&4u16.to_le_bytes()).map_err(JitError::Allocation)?;
-        info.try_extend_from_slice(&0u32.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(info, &0u32.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(info, &4u16.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(info, &0u32.to_le_bytes()).map_err(JitError::Allocation)?;
         info.push(8);
         uleb(info, 1)?;
-        info.try_extend_from_slice(code.name).map_err(JitError::Allocation)?;
+        extend_bytes(info, code.name).map_err(JitError::Allocation)?;
         info.push(0);
-        info.try_extend_from_slice(&stmt_list.to_le_bytes()).map_err(JitError::Allocation)?;
-        info.try_extend_from_slice(&code.at.to_le_bytes()).map_err(JitError::Allocation)?;
-        info.try_extend_from_slice(&u64::from(code.len).to_le_bytes()).map_err(JitError::Allocation)?;
-        info.try_extend_from_slice(&c::DW_LANG_RUST.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(info, &stmt_list.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(info, &code.at.to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(info, &u64::from(code.len).to_le_bytes()).map_err(JitError::Allocation)?;
+        extend_bytes(info, &c::DW_LANG_RUST.to_le_bytes()).map_err(JitError::Allocation)?;
         patch_len(info, cu, ".debug_info unit")?;
     }
 
@@ -392,22 +395,21 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
     let parts: [&[u8]; 6] = [symtab.as_slice(), strtab.as_slice(), &c::ABBREV, info.as_slice(), line.as_slice(), c::SHSTRTAB];
     let mut offsets = [0usize; 6];
     let mut at = c::EHDR;
-    let too_large = JitError::TooLarge { what: "ELF object" };
+    let too_large = || JitError::TooLarge { what: "ELF object" };
     for (offset, part) in offsets.iter_mut().zip(parts.iter()) {
         *offset = at;
-        let end = at.checked_add(part.len()).ok_or(too_large)?;
-        at = end.checked_add(7).ok_or(too_large)? & !7;
+        let end = at.checked_add(part.len()).ok_or_else(too_large)?;
+        at = end.checked_add(7).ok_or_else(too_large)? & !7;
     }
     let shoff = at;
     let total = shoff.checked_add(8 * c::SHDR)
-        .filter(|&bytes| bytes <= isize::MAX.cast_unsigned())
-        .ok_or(too_large)?;
+        .filter(|&bytes| bytes <= isize::MAX.cast_unsigned()).ok_or_else(too_large)?;
     let em = match arch {
         Arch::Arm64 => c::EM_AARCH64,
         Arch::X86_64 => c::EM_X86_64,
         Arch::Nvptx64 | Arch::Amdgpu => return Err(JitError::UnsupportedArch(arch)),
     };
-    let mut out_owner = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(JitError::Allocation)?;
+    let mut out_owner = Vec::try_with_capacity(total).map_err(JitError::Allocation)?;
     let out = &mut out_owner;
     out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     u16le(out, c::ET_EXEC);
@@ -417,10 +419,10 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
     u64le(out, 0);
     u64le(out, crate::wide(shoff));
     u32le(out, 0);
-    u16le(out, u16::try_from(c::EHDR).map_err(|_| too_large)?);
+    u16le(out, u16::try_from(c::EHDR).map_err(|_| too_large())?);
     u16le(out, 0);
     u16le(out, 0);
-    u16le(out, u16::try_from(c::SHDR).map_err(|_| too_large)?);
+    u16le(out, u16::try_from(c::SHDR).map_err(|_| too_large())?);
     u16le(out, 8);
     u16le(out, 7);
     for (&offset, part) in offsets.iter().zip(parts.iter()) {
@@ -523,20 +525,10 @@ impl Jit {
 
     /// Tells the debugger of `object` (an [`object`]'s bytes); it is told again, to forget it,
     /// when the returned value is dropped.
-    pub fn register(&self,  object: cap::Vec<u8>, alloc: Alloc<'_>) -> Result<Registered<'_>, JitError> {
-        // Safe code can forget Registered and reclaim a caller's arena while the
-        // descriptor still links this entry. Keep both allocations on the process
-        // heap, retaining the original object without a copy when already there.
-        let heap = crate::PROCESS_ALLOC.handle();
-        let object = if alloc.same(heap) {
-            object
-        } else {
-            let source = object;
-            {  blaze_own::cap::try_to_vec(source.as_slice()).map_err(JitError::Allocation)? }
-        };
+    pub fn register(&self, object: Vec<u8>) -> Result<Registered<'_>, JitError> {
         let entry = CodeEntry { next: null_mut(), prev: null_mut(), symfile_addr: object.as_slice().as_ptr(), symfile_size: crate::wide(object.as_slice().len()) };
-        let mut entry = { let alloc = heap; guard(cap::Box::try_new(entry, alloc).map_err(|err| JitError::Allocation(err.why))?, heap) };
-        let this: *mut CodeEntry = &mut *entry.get_mut().0;
+        let mut entry = Box::new(entry);
+        let this: *mut CodeEntry = &mut *entry;
         let descriptor = __jit_debug_descriptor.0.get();
         // SAFETY: this thread holds the claim, the descriptor's one writer (`DescriptorCell`'s
         // `Sync`). Each node is a stable heap allocation, unlinked before its box
@@ -564,15 +556,15 @@ impl Drop for Jit {
 
 /// A batch the debugger knows of; dropping it tells the debugger to forget it.
 pub struct Registered<'j> {
-    entry: Guarded<'static, cap::Box<CodeEntry>>,
+    entry: Box<CodeEntry>,
     /// The bytes the entry names: kept until the entry is unlinked.
-    _object: cap::Vec<u8>,
+    _object: Vec<u8>,
     _jit: &'j Jit,
 }
 
 impl Drop for Registered<'_> {
     fn drop(&mut self) {
-        let this: *mut CodeEntry = &mut *self.entry.get_mut().0;
+        let this: *mut CodeEntry = &mut *self.entry;
         let descriptor = __jit_debug_descriptor.0.get();
         // SAFETY: as in `Jit::register`: the claim's thread (a `Registered` borrows the `!Sync`
         // `Jit`), and `this` is in the list (linked by `register`, unlinked only here).

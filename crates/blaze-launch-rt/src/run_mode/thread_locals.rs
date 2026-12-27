@@ -32,7 +32,6 @@ use blaze_code::record::Symbol as CodeSymbol;
 use blaze_code::tls::{CAP, DESC_BYTES, DESC_COUNT, ROW_BYTES, descriptor, var_row};
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::run::Symbol as WireSymbol;
-use blaze_own::blaze_int::{Cast, idx};
 
 use super::{Act, HashIndexMap, MOST_STATICS, Memory, RunMode, RunModeError, StaticAt};
 
@@ -104,26 +103,26 @@ impl TlsWrites {
 }
 
 /// The run's thread-locals: not told yet, told (the two symbols), or made.
-pub(super) enum ThreadLocals<'a> {
+pub(super) enum ThreadLocals {
     Untold,
     Told { descriptor: CodeSymbol, ender: CodeSymbol },
-    Made(Made<'a>),
+    Made(Made),
 }
 
 /// The descriptor made: its address, and each thread-local's index word.
-pub(super) struct Made<'a> {
+pub(super) struct Made {
     at: u64,
     /// Symbol to index word. Row numbers follow first use, independent of hash table growth.
-    vars: HashIndexMap<'a, u64>,
+    vars: HashIndexMap<u64>,
 }
 
-impl<'a> ThreadLocals<'a> {
-    pub(super) fn new() -> ThreadLocals<'a> {
+impl<'a> ThreadLocals {
+    pub(super) fn new() -> ThreadLocals {
         ThreadLocals::Untold
     }
 }
 
-impl Made<'_> {
+impl Made {
     /// The word holding thread-local `symbol`'s index, numbering it on its first use: its row
     /// written from `template` (the static under the same symbol, placed before the record
     /// naming it, or why there is none), the word stored, then `count` raised.
@@ -152,7 +151,7 @@ impl Made<'_> {
     }
 }
 
-impl RunMode<'_> {
+impl RunMode {
     /// `Down::ThreadLocals`: keeps the two symbols and asks the driver to make the descriptor
     /// before the acts after it. A second message is [`RunModeError::ThreadLocalsTwice`].
     pub(super) fn tell_thread_locals(
@@ -210,7 +209,7 @@ impl RunMode<'_> {
         memory.publish_static(index, at, &header, super::Room::Code)?;
         pending.release();
         self.statics.insert(symbol.0, StaticAt { index, at, len: crate::wide(DESC_BYTES), align: 16 });
-        self.thread_locals = ThreadLocals::Made(Made { at, vars: HashIndexMap::new_in(self.alloc) });
+        self.thread_locals = ThreadLocals::Made(Made { at, vars: HashIndexMap::new() });
         Ok(())
     }
 }
@@ -257,7 +256,7 @@ impl Drop for PendingThreadKey {
 
 /// The run's [`Made`], for `record`'s site naming thread-local `symbol`: refused before the
 /// descriptor was made (the parent's `ThreadLocals` comes before any record naming one).
-pub(super) fn made<'m, 'a>(state: &'m mut ThreadLocals<'a>, record: RecordId, symbol: CodeSymbol) -> Result<&'m mut Made<'a>, RunModeError> {
+pub(super) fn made(state: &mut ThreadLocals, record: RecordId, symbol: CodeSymbol) -> Result<&mut Made, RunModeError> {
     match state {
         ThreadLocals::Made(made) => Ok(made),
         ThreadLocals::Untold | ThreadLocals::Told { .. } => Err(RunModeError::ThreadLocalsUntold { record, symbol }),

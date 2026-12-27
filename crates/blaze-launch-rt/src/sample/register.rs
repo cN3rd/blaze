@@ -228,7 +228,7 @@ pub fn counts() -> Counts {
     }
 }
 
-#[cfg(all(test, not(blaze_check)))]
+#[cfg(test)]
 mod tests {
     use super::{Refusal, SampleError};
 

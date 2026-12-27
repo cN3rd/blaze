@@ -640,7 +640,7 @@ static LOCK_HOLDERS: [LockSlot; LOCK_SLOTS] = [const { LockSlot::empty() }; LOCK
 fn lock_slot_idx(mutex_addr: u64) -> usize {
     // Only the top ten bits of the product enter the table index.
     let hash = mutex_addr.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 54;
-    blaze_own::blaze_int::Cast::<u64, usize>::truncate(hash) & (LOCK_SLOTS - 1)
+    (hash as usize) & (LOCK_SLOTS - 1)
 }
 
 #[cfg(unix)]

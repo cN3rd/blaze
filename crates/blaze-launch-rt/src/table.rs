@@ -13,7 +13,6 @@
 //! into its [`Mutator`], whose drop says the thread ended. This is the order the core asks
 //! of its driver (`blaze_launch::launch`, "The driver's part").
 
-use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 #[cfg(target_os = "macos")]
 use core::ffi::c_char;
@@ -30,8 +29,6 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use blaze_launch::{Frame, FrameKind, Slot, Thread};
-use blaze_own::SharedAlloc;
-use blaze_own::blaze_int::Cast;
 use crossbeam_queue::SegQueue;
 
 use blaze_core::wait::{Clock, Deadline, Monotonic, Waited};
@@ -48,7 +45,7 @@ pub enum Told {
     Began { thread: Thread, epoch: u64 },
     Ended { thread: Thread },
     /// A thread's stack as it was after the thread loaded `epoch`.
-    Report { thread: Thread, epoch: u64, frames: SharedBuffer<Frame>, complete: bool },
+    Report { thread: Thread, epoch: u64, frames: Vec<Frame>, complete: bool },
 }
 
 /// What the control thread's queue holds.
@@ -67,40 +64,6 @@ pub enum Event {
     Flush,
     /// The control thread is to return.
     Stop,
-}
-
-type Storage<'a, T> = (std::vec::Vec<T>, SharedAlloc<'a>);
-
-/// An owning guard for a capability vector crossing the control-thread queue.
-/// The shared provider outlives producers, consumers and queued messages.
-pub struct SharedBuffer<T>(Storage<'static, T>);
-
-impl<T> SharedBuffer<T> {
-    pub(crate) fn new(alloc: SharedAlloc<'static>) -> Self {
-        fn release<T>( (items, alloc): Storage<'_, T>) {
-            {  drop(items) };
-        }
-        let cleanup: for<'a> fn(Storage<'a, T>) = release::<T>;
-        Self((std::vec::Vec::new(), alloc))
-    }
-
-    pub fn as_slice(&self) -> &[T] {
-        self.0.0.as_slice()
-    }
-
-    pub(crate) fn get_mut(&mut self) -> &mut std::vec::Vec<T> {
-        &mut self.0.0
-    }
-
-    pub(crate) fn alloc(&self) -> blaze_own::Alloc<'static> {
-        self.0.1.local()
-    }
-}
-
-impl<T: core::fmt::Debug> core::fmt::Debug for SharedBuffer<T> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        core::fmt::Debug::fmt(self.as_slice(), f)
-    }
 }
 
 /// The words, the epoch and the queue of one launcher.
@@ -126,17 +89,14 @@ pub struct Shared {
     /// Bundle-only cold slots in slot order, written during loading before the resolver
     /// context is installed. Parent-driven stubs instead ask the control thread for code.
     #[cfg(unix)]
-    bundle_cold: Option<SharedBuffer<(Slot, [u8; 32])>>,
+    bundle_cold: Option<Vec<(Slot, [u8; 32])>>,
     /// The address of slot 0's entry thunk.
     thunks: usize,
     /// What threads say to the control thread, in the order they said it. A queue, not a
     /// channel: a program thread says things here at any point of its life, its end included
     /// (`sys::Handoff` says why that rules a channel out). A stub's need is not here: it is a
     /// row of `waiters`, which allocates nothing.
-    /// Its segments are made in the allocator [`Shared::new`] was handed: one that crosses
-    /// threads and lives for the process, as the `Shared` does.
     queue: SegQueue<Event>,
-    report_alloc: SharedAlloc<'static>,
     /// The control thread's bell: a counter each [`Shared::ring`] adds one to and wakes
     /// (`blaze_core::wait::wake_shared`), which the control thread sleeps on in
     /// [`Shared::wait`]. One word for the queue and the waiters' ring alike, so a stub (which
@@ -236,7 +196,6 @@ impl Shared {
         thunks: usize,
         area: Range<usize>,
         waiters: Waiters,
-        alloc: SharedAlloc<'static>,
     ) -> Shared {
         Shared {
             deferred_code: std::sync::Mutex::new(None),
@@ -251,7 +210,6 @@ impl Shared {
             bundle_cold: None,
             thunks,
             queue: SegQueue::new(),
-            report_alloc: alloc,
             bell: AtomicU64::new(0),
             waiters,
             #[cfg(unix)]
@@ -271,15 +229,16 @@ impl Shared {
     }
 
     #[cfg(unix)]
-    pub(crate) fn for_bundle(mut self, alloc: SharedAlloc<'static>) -> Self {
-        self.bundle_cold = Some(SharedBuffer::new(alloc));
+    pub(crate) fn for_bundle(mut self) -> Self {
+        self.bundle_cold = Some(Vec::new());
         self
     }
 
     #[cfg(unix)]
     pub(crate) fn add_bundle_cold(&mut self, slot: Slot, symbol: [u8; 32]) -> Result<(), RunModeError> {
         let cold = self.bundle_cold.as_mut().ok_or(RunModeError::BootImage { why: "missing bundle resolver context" })?;
-        Ok(cold.get_mut().push((slot, symbol)))
+        cold.push((slot, symbol));
+        Ok(())
     }
 
     #[cfg(unix)]
@@ -837,8 +796,8 @@ impl Mutator {
         }
         // alloc: the frames found in the area, handed to the control thread; few, and only
         // while a batch waits.
-        let mut frames = SharedBuffer::new(self.birth.shared.report_alloc);
-        let complete = {  walk(&self.birth.shared.area, frames.get_mut()) };
+        let mut frames = Vec::new();
+        let complete = walk(&self.birth.shared.area, &mut frames);
         if complete && frames.as_slice().is_empty() {
             self.clear.set(Some(epoch));
         }
@@ -1180,8 +1139,8 @@ pub(crate) unsafe extern "C" fn resolve(stub: usize, context: *const c_void) -> 
             if thread.0 != 0 && shared.waiting.load(Ordering::Relaxed) != 0 {
                 let epoch = shared.epoch();
                 // alloc: the frames found in the area; few, and only while a batch waits.
-                let mut frames = SharedBuffer::new(shared.report_alloc);
-                let complete = {  walk(&shared.area, frames.get_mut()) };
+                let mut frames = Vec::new();
+                let complete = walk(&shared.area, &mut frames);
                 shared.send(Event::Thread(Told::Report { thread, epoch, frames, complete }));
             }
             core::ptr::with_exposed_provenance(word)
@@ -1222,17 +1181,15 @@ mod tests {
     use super::*;
     use core::time::Duration;
 
-    fn test_shared(alloc: SharedAlloc<'static>) -> Shared {
-        #[cfg(not(blaze_check))]
+    fn test_shared() -> Shared {
         crate::stub_wait::tests::direct();
         let waiters = Waiters::reserve(core::num::NonZeroU32::new(8).expect("non-zero")).expect("reserve waiters");
-        Shared::new(0, 0, 0, 0, 0..0, waiters, alloc)
+        Shared::new(0, 0, 0, 0, 0..0, waiters)
     }
 
     #[test]
     fn resolver_accepts_only_exact_in_range_stub_entries() {
-        let heap = blaze_own::testing::heap();
-        let mut shared = test_shared(heap.shared());
+        let mut shared = test_shared();
         shared.stubs = 0x1000;
         shared.slots = 2;
         let first = shared.stub(Slot(0));
@@ -1247,8 +1204,7 @@ mod tests {
 
     #[test]
     fn stop_and_wait_wakes_on_control_exit_guard_and_avoids_self_deadlock() {
-        let heap = blaze_own::testing::heap();
-        let shared = Arc::new(test_shared(heap.shared()));
+        let shared = Arc::new(test_shared());
         crate::stub_wait::tests::in_scope(|scope| {
             let control = scope.spawn(|| {
                 let _guard = shared.enter_control_thread();
@@ -1270,8 +1226,7 @@ mod tests {
 
     #[test]
     fn stop_and_wait_is_bounded_when_control_never_exits() {
-        let heap = blaze_own::testing::heap();
-        let shared = test_shared(heap.shared());
+        let shared = test_shared();
         shared.request_control_stop();
         assert!(!shared.wait_for_stop(Duration::from_millis(5)));
         assert!(shared.is_stopping());
@@ -1282,7 +1237,7 @@ mod tests {
     /// `pthread_key` destructors (like the indexed-TLS `ender` stub) execute while the thread
     /// still holds its live `Mutator` (`CURRENT != 0`), and `Told::Ended` is queued only after
     /// `ROUNDS` destructor passes finish before `join()` returns.
-    #[cfg(all(unix, not(blaze_check)))]
+    #[cfg(unix)]
     #[test]
     fn adopted_main_deferred_keeps_mutator_alive_across_pthread_dtors() {
         use blaze_core::wait::Clock as _;
@@ -1310,8 +1265,7 @@ mod tests {
             probe.wait_ok.store(ok, Ordering::Release);
         }
 
-        let heap = blaze_own::testing::heap();
-        let shared = Arc::new(test_shared(heap.shared()));
+        let shared = Arc::new(test_shared());
         let probe = DtorProbe {
             seen_current: AtomicU64::new(0),
             wait_ok: AtomicBool::new(false),

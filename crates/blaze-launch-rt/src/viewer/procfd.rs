@@ -8,7 +8,6 @@
 
 // #![blaze::driver]
 
-use blaze_own::Alloc;
 use rustix::io::Errno;
 
 use super::resources::{Refused, Resources, ResourcesError};
@@ -26,24 +25,22 @@ fn refused(call: &'static str, pid: u32, errno: Errno) -> ResourcesError {
 }
 
 /// Process `pid`'s descriptors, sockets and open files (none asked for pid 0).
-pub(super) fn gather(pid: u32, alloc: Alloc<'_>) -> Result<Resources<'_>, ResourcesError> {
-    let mut facts = Resources::new_in(pid, alloc);
+pub(super) fn gather(pid: u32) -> Result<Resources, ResourcesError> {
+    let mut facts = Resources::new_in(pid);
     if pid == 0 {
         return Ok(facts);
     }
     let raw = i32::try_from(pid).map_err(|_| refused("the query's pid", pid, Errno::SRCH))?;
-    gather_os(raw, &mut facts, alloc)?;
+    gather_os(raw, &mut facts)?;
     Ok(facts)
 }
 
 #[cfg(target_os = "macos")]
 mod macos_procfd {
-    use blaze_own::Alloc;
     use std::vec::Vec;
     use rustix::io::Errno;
     use libc::{self, proc_fdinfo};
 
-    use crate::guarded::guard;
 
     use super::{Resources, ResourcesError, refused};
     use super::super::resources::{End, Ip, Proto, Socket, TcpState};
@@ -102,7 +99,7 @@ mod macos_procfd {
         })
     }
 
-    pub(super) fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Result<(), ResourcesError> {
+    pub(super) fn gather_os<'a>(raw: i32, facts: &mut Resources) -> Result<(), ResourcesError> {
         let pid = facts.pid;
         let listed = "proc_pidinfo(PROC_PIDLISTFDS)";
         // The list's room from libproc's own first answer (the table and 20 spare); a descriptor
@@ -116,13 +113,13 @@ mod macos_procfd {
         let bytes = room.checked_mul(size).and_then(|n| i32::try_from(n).ok())
             .ok_or_else(|| refused(listed, pid, Errno::OVERFLOW))?;
         {
-            let mut fds = guard(Vec::from_iter(core::iter::repeat_with(|| unsafe { core::mem::zeroed::<proc_fdinfo>() }).take(room)), alloc);
+            let mut fds = Vec::from_iter(core::iter::repeat_with(|| unsafe { core::mem::zeroed::<proc_fdinfo>() }).take(room));
             unsafe { *libc::__error() = 0 };
             let got = unsafe { libc::proc_pidinfo(raw, libc::PROC_PIDLISTFDS, 0, fds.as_mut_slice().as_mut_ptr().cast(), bytes) };
             if got < 0 { return Err(refused(listed, pid, error())); }
             if got == 0 && error().raw_os_error() != 0 { return Err(refused(listed, pid, error())); }
             if got > bytes || got as usize % size != 0 { return Err(refused(listed, pid, Errno::INVAL)); }
-            fds.get_mut().0.truncate(got as usize / size);
+            fds.truncate(got as usize / size);
             for fd in fds.as_slice().iter() {
                 facts.fd_count = facts.fd_count.saturating_add(1);
                 match fd.proc_fdtype {
@@ -163,7 +160,7 @@ use core::fmt::Write as _;
 use std::{fs, io, os::unix::ffi::OsStrExt};
 
 #[cfg(target_os = "linux")]
-use blaze_own::FixedString;
+use arrayvec::ArrayString;
 use std::vec::Vec;
 
 
@@ -181,11 +178,11 @@ fn io_refused(call: &'static str, pid: u32, error: &io::Error) -> ResourcesError
 }
 
 #[cfg(target_os = "linux")]
-fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Result<(), ResourcesError> {
+fn gather_os<'a>(raw: i32, facts: &mut Resources) -> Result<(), ResourcesError> {
     {
         let pid = facts.pid;
         // A decimal i32 and the longest table name fit in this path.
-        let mut path = FixedString::<64>::new();
+        let mut path = ArrayString::<64>::new();
         if write!(path, "/proc/{raw}/fd").is_err() {
             return Err(refused("format proc fd path", pid, Errno::INVAL));
         }
@@ -226,7 +223,7 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
                 if write!(path, "/proc/{raw}/net/{table}").is_err() {
                     return Err(refused("format proc net path", pid, Errno::INVAL));
                 }
-                let bytes = match super::read_bounded(path.as_str(), MOST_TABLE_BYTES, alloc) {
+                let bytes = match super::read_bounded(path.as_str(), MOST_TABLE_BYTES) {
                     Ok(bytes) => bytes,
                     // A kernel without IPv6 has no `6` tables: no socket is in them.
                     Err(error) if error.kind() == io::ErrorKind::NotFound && v6 => continue,

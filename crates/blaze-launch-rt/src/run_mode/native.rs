@@ -6,7 +6,6 @@
 
 use blaze_launch::wire::run::Declared;
 use blaze_launch::wire::{List, RecordId};
-use blaze_own::cap;
 
 use super::{Act, Memory, RunMode, RunModeError};
 use crate::native_lib::{Loaded, NativeError, NativeLoad, NativeWordSlot, Natives};
@@ -18,11 +17,11 @@ pub(super) enum NativeState {
     /// The parent's `Native` named `record`; `slots[i]` is the local slot of its pair i and
     /// whether it was newly declared (needs stubbing) or already declared earlier in the run.
     /// The driver loads it on the [`Act::Native`] that followed.
-    Declared { record: RecordId, slots: cap::Vec<NativeWordSlot> },
+    Declared { record: RecordId, slots: Vec<NativeWordSlot> },
     Loaded(Loaded),
 }
 
-impl<'a> RunMode<'a> {
+impl<'a> RunMode {
     /// `Down::Native { library, words }`: declares each pair (as `Declare` does: the parent's
     /// slot number for the symbol, fixed for the run) and asks the driver to load `library`.
     /// Newly declared slots are stubbed by the load itself (`NativeLoad::start`, before any word
@@ -36,7 +35,7 @@ impl<'a> RunMode<'a> {
         if !matches!(self.native, NativeState::Waiting) {
             return Err(RunModeError::Native(NativeError::Twice { record: library }));
         }
-        let mut slots = cap::Vec::new();
+        let mut slots = Vec::new();
         for Declared { symbol, slot } in words.iter() {
             let (local, is_new) = self.declare_pair(symbol, slot)?;
             slots.push(NativeWordSlot { slot: local, is_new });

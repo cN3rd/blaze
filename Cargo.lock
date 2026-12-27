@@ -823,6 +823,7 @@ dependencies = [
 name = "blaze-launch-rt"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "base64 0.22.1",
  "blake3",
  "blaze-code",

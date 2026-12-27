@@ -857,7 +857,6 @@ mod osr_registry_tests {
 
     #[test]
     fn poll_refuses_unavailable_homes_before_mutating_the_context() {
-        let alloc = blaze_own::testing::heap().alloc();
         let registry = OsrRegistry::new();
         registry.set_exit_stub_for_test(0x3000);
         let sp = STACK_LO + 512;
@@ -872,7 +871,7 @@ mod osr_registry_tests {
             (0x1500, high, false, Place::Slot { sp_offset: 64 }, PollError::Stack { at: high }),
             (0x1600, high, false, Place::Cell { sp_offset: 64 }, PollError::Stack { at: high }),
         ] {
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             e.is_x86_64 = x64;
             e.code.extend_from_slice(&[0u8; 32]);
             e.frame = 32;
@@ -881,7 +880,7 @@ mod osr_registry_tests {
             e.loops.push(LoopHeader { at: 0, first: 0, count: 1 });
             e.polls.push(Poll { at: 8, header: 0 });
             let sealed = seal(e).expect("structurally valid record");
-            let bytes = encoded(&sealed, alloc);
+            let bytes = encoded(&sealed);
             assert!(registry.register_fast_record(base, 32, Box::leak(Box::<[u8]>::from(bytes.as_slice()))));
             assert!(registry.register_variant(base, 0, 0x2000));
             let mut regs = ThreadRegs { sp: start, pc: base + 12, ..ThreadRegs::default() };
@@ -894,7 +893,6 @@ mod osr_registry_tests {
 
     #[test]
     fn general_only_context_refuses_fp_inputs_and_restores_before_mutation() {
-        let alloc = blaze_own::testing::heap().alloc();
         let registry = OsrRegistry::new();
         registry.set_exit_stub_for_test(0x3000);
         for (base, live, d_pairs, needs_fp) in [
@@ -902,7 +900,7 @@ mod osr_registry_tests {
             (0x1100, Reg(9), 1, true),  // saved d8:d9
             (0x1200, Reg(9), 0, false),
         ] {
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             e.code.extend_from_slice(&[0u8; 32]);
             e.frame = 32;
             e.unwind_frame = Some(Frame { x_pairs: 0, d_pairs });
@@ -910,7 +908,7 @@ mod osr_registry_tests {
             e.loops.push(LoopHeader { at: 0, first: 0, count: 1 });
             e.polls.push(Poll { at: 8, header: 0 });
             let sealed = seal(e).expect("seal fast record");
-            let bytes = encoded(&sealed, alloc);
+            let bytes = encoded(&sealed);
             assert!(registry.register_fast_record(base, 32, Box::leak(Box::<[u8]>::from(bytes.as_slice()))));
             assert!(registry.register_variant(base, 0, 0x2000));
             let mut regs = ThreadRegs { sp: STACK_LO + 512, pc: base + 12, ..ThreadRegs::default() };
@@ -934,8 +932,7 @@ mod osr_registry_tests {
     #[test]
     fn osr_registry_on_poll_fault_and_apply_transitions_to_opt_variant() {
         const FRAME: u32 = 256;
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut e = Emitted::new_in(alloc);
+        let mut e = Emitted::new();
         e.code.extend_from_slice(&[0u8; 32]);
         e.frame = FRAME;
         e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
@@ -945,7 +942,7 @@ mod osr_registry_tests {
         e.loops.push(LoopHeader { at: 0, first: 0, count: 3 });
         e.polls.push(Poll { at: 8, header: 0 });
         let sealed = seal(e).expect("seal fast record");
-        let buf = encoded(&sealed, alloc);
+        let buf = encoded(&sealed);
         let static_bytes: &'static [u8] = Box::leak(Box::<[u8]>::from(buf.as_slice()));
 
         let fast_base = 0x1000_0000u64;

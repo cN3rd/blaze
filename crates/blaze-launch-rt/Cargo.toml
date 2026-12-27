@@ -15,6 +15,7 @@ doctest = false
 
 # On `std`, not bstd: blaze-launch's src/lib.rs says why and when that changes.
 [dependencies]
+arrayvec.workspace = true
 parking_lot.workspace = true
 blaze-launch.workspace = true
 # The one queue (rule standard-structures): what threads say to the control thread.
@@ -28,7 +29,6 @@ sha1.workspace = true
 base64.workspace = true
 # `zygote`: the test pool, a child's steps, the report form and the OS-call classifier it drives.
 blaze-run.workspace = true
-# `zygote`: the driver's vectors, in the allocator the caller names.
 # Hex, its one home: record paths and ids, `BLAZE_LAUNCH_*` symbols, fault and signal lines.
 const-hex.workspace = true
 # `code_unwind`: a code record's unwind entry (blaze-code eh.rs), registered before its slot's
@@ -63,14 +63,9 @@ libc.workspace = true
 windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security"] }
 
 [dev-dependencies]
-# examples/fork_smoke: its entry's frame (memory from the OS), handed to the zygote.
 # sample/tests.rs: the frame check's property and planted-bug control, the pace's property.
 blaze-sim.workspace = true
 tempfile = "3"
-# stub_wait_tests.rs: the stub path's allocation count (`#[global_allocator]` of the test binary).
-
-# sample/ring_wait.rs: the ring under the interleaving checker (`--cfg blaze_check`).
-[target.'cfg(blaze_check)'.dependencies]
 
 [lints]
 workspace = true

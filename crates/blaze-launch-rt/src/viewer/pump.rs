@@ -20,11 +20,10 @@
 
 use core::time::Duration;
 
-use blaze_own::Alloc;
 use std::string::String;
 use std::vec::Vec;
 
-use crate::guarded::write_fmt;
+use super::write_fmt;
 
 use super::resources::push_json_text;
 
@@ -78,7 +77,7 @@ pub(super) struct RunMeta {
 impl RunMeta {
     /// The meta of run `stem` from the file's `text`; for a field the text lacks (or no text:
     /// the file is missing), the package is the stem and the start `now_ms`.
-    pub(super) fn parse(text: Option<&str>, stem: &str, now_ms: u64, alloc: Alloc<'_>) -> RunMeta {
+    pub(super) fn parse(text: Option<&str>, stem: &str, now_ms: u64) -> RunMeta {
         {
             let mut meta = RunMeta {
                 pid: 0,
@@ -257,8 +256,7 @@ enum Listing {
 }
 
 /// The core. `R` is the ring the driver attaches.
-pub(super) struct Pump<'a, R: Ring> {
-    alloc: Alloc<'a>,
+pub(super) struct Pump<R: Ring> {
     config: Config,
     now: Duration,
     /// By id.
@@ -278,11 +276,10 @@ pub(super) struct Pump<'a, R: Ring> {
     scratch: Vec<u8>,
 }
 
-impl<'a, R: Ring> Pump<'a, R> {
+impl<'a, R: Ring> Pump<R> {
     /// A viewer that knows nothing yet at `now`: its first action lists the directory.
-    pub(super) fn new(config: Config, now: Duration, alloc: Alloc<'a>) -> Pump<'a, R> {
+    pub(super) fn new(config: Config, now: Duration) -> Pump<R> {
         let mut pump = Pump {
-            alloc,
             config,
             now,
             runs: Vec::new(),
@@ -390,7 +387,6 @@ impl<'a, R: Ring> Pump<'a, R> {
             let runs = &mut self.runs;
             let before = runs.len();
             let actions = &mut self.actions;
-            let owner = self.alloc;
             runs.retain_mut(|run| {
                 if run.dead_since.is_some_and(|dead| dead.saturating_add(collect_after) <= now) {
                     let stem = core::mem::replace(&mut run.id, String::new());
@@ -547,7 +543,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// `<stem>.telem` attached as `ring`, its meta `meta`: tracked, announced, and its process
     /// watched.
     pub(super) fn attached(&mut self, stem: &str, ring: R, meta: RunMeta) {
-        { let alloc = self.alloc;
+        {
             let attaching = &mut self.attaching;
             attaching.retain_mut(|entry| entry.stem.as_str() != stem);
             let Err(at) = self.run_at(stem) else {
@@ -561,7 +557,7 @@ impl<'a, R: Ring> Pump<'a, R> {
             let mut text = String::new();
             text.push_str(r#"{"type":"run_started","run":"#);
             if let Some(run) = self.runs.get(at) {
-                write_run(&mut text, run, alloc);
+                write_run(&mut text, run);
             }
             text.push('}');
             self.actions.push(Action::BroadcastText { text });
@@ -625,14 +621,14 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// `{"type":"runs","runs":[...]}`, what `/api/runs` answers.
     pub(super) fn runs_json(&self) -> String {
-        { let alloc = self.alloc;
+        {
             let mut out = String::new();
             out.push_str(r#"{"type":"runs","runs":["#);
             for (at, run) in self.runs.iter().enumerate() {
                 if at > 0 {
                     out.push(',');
                 }
-                write_run(&mut out, run, alloc);
+                write_run(&mut out, run);
             }
             out.push_str("]}");
             out
@@ -662,7 +658,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// One drain: each run's events to every viewer as one binary frame, a dead run's
     /// `run_ended` once its ring is empty, the runs list every [`Config::runs_every`] ticks.
     fn tick(&mut self) {
-        { let alloc = self.alloc;
+        {
             self.ticks = self.ticks.wrapping_add(1);
             let most = self.config.drain_most;
             let mut full = false;
@@ -679,7 +675,7 @@ impl<'a, R: Ring> Pump<'a, R> {
                     run.ended = true;
                     let mut text = String::new();
                     text.push_str(r#"{"type":"run_ended","id":""#);
-                    push_json_text(&mut text, run.id.as_str(), alloc);
+                    push_json_text(&mut text, run.id.as_str());
                     text.push_str(r#"","status":0}"#);
                     self.actions.push(Action::BroadcastText { text });
                     changed = true;
@@ -731,12 +727,12 @@ fn batch_header(frame: &mut Vec<u8>, id: &str) {
 }
 
 /// One run as `/api/runs` lists it.
-fn write_run<R: Ring>(out: &mut String, run: &Run<R>, alloc: Alloc<'_>) {
+fn write_run<R: Ring>(out: &mut String, run: &Run<R>) {
     let stats = run.ring.stats();
     out.push_str(r#"{"id":""#);
-    push_json_text(out, run.id.as_str(), alloc);
-    write_fmt(out, format_args!(r#"","pid":{},"package":""#, run.meta.pid), alloc);
-    push_json_text(out, run.meta.package.as_str(), alloc);
+    push_json_text(out, run.id.as_str());
+    write_fmt(out, format_args!(r#"","pid":{},"package":""#, run.meta.pid));
+    push_json_text(out, run.meta.package.as_str());
     write_fmt(out, format_args!(
         r#"","alive":{},"started_ms":{},"stats":{{"cap":{},"pushed":{},"popped":{},"dropped":{},"shadow_overflows":{},"unwound_spans":{}}},"slots":{{"#,
         run.alive,
@@ -747,14 +743,13 @@ fn write_run<R: Ring>(out: &mut String, run: &Run<R>, alloc: Alloc<'_>) {
         stats.dropped,
         stats.shadow_overflows,
         stats.unwound_spans,
-    ),
-    alloc);
+    ));
     for (at, (id, name)) in run.meta.slots.iter().enumerate() {
         if at > 0 {
             out.push(',');
         }
-        write_fmt(out, format_args!(r#""{id}":""#), alloc);
-        push_json_text(out, name.as_str(), alloc);
+        write_fmt(out, format_args!(r#""{id}":""#));
+        push_json_text(out, name.as_str());
         out.push('"');
     }
     out.push_str("}}");

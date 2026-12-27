@@ -31,11 +31,8 @@ fn a_trap_is_told_to_the_parent_as_the_place_it_struck() {
     assert_eq!(fault_of(Struck { sig: SIGSEGV, pc: None, address: 0x10, write: None }, &[s, f]).map(|it| (it.at, it.touched)), Some((None, None)));
     assert_eq!(fault_of(Struck { sig: SIGABRT, pc: Some(pc), address: 0, write: None }, &[f]), None, "SIGABRT is not the handler's");
 
-    let room = blaze_own::Inline::<1024>::new();
-    let erased = blaze_own::Erased::new(&room);
-    let alloc = erased.handle();
     let mut frame = { std::vec::Vec::with_capacity(1024) };
-    fault_frame(&fault, &mut (&mut frame, alloc)).expect("the frame fits the handler's room");
+    fault_frame(&fault, &mut frame).expect("the frame fits the handler's room");
     let (item, took) = split(frame.as_slice()).expect("a frame").expect("a whole frame");
     assert_eq!(took, frame.as_slice().len());
     assert_eq!(Up::decode(item), Ok((0, Up::Fault { fault })));

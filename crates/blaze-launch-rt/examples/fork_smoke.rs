@@ -43,9 +43,6 @@ use std::{os::unix::fs::DirBuilderExt, process::ExitCode, time::Duration};
 #[cfg(unix)]
 use blaze_launch_rt::zygote::{self, Asked, Monotonic, Suite, Waits};
 #[cfg(unix)]
-use blaze_own::Alloc;
-use blaze_own::cap;
-#[cfg(unix)]
 use blaze_run::{Nanos, TestId, child::Spec, postings::FnName, zygote::{How, Said}};
 
 #[cfg(unix)]
@@ -67,7 +64,7 @@ impl Suite for Smoke {
         }
     }
 
-    fn entered(&self, _: &mut cap::Vec<FnName>, _alloc: Alloc<'_>) {}
+    fn entered(&self, _: &mut Vec<FnName>) {}
 
     fn control(&self, _: &str) -> Result<(), i32> {
         // No spec names a socket, so no child takes this step.
@@ -86,16 +83,6 @@ impl Waits for Quiet {
 
 #[cfg(unix)]
 fn main() -> ExitCode {
-    // An entry that takes no grant yet (a plain `fn main`): the run's memory is one frame
-    // taken from the OS here and handed down.
-    let frame = match blaze_mem::Frame::with_reserve(1 << 30, blaze_mem::Tag::Other) {
-        Ok(frame) => frame,
-        Err(error) => {
-            eprintln!("fork_smoke: reserving the entry frame: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let alloc = Alloc::of(&frame);
     let pid = std::process::id();
     // Canonical: `/tmp` is a link to `/private/tmp` on macOS.
     let base = if cfg!(target_os = "macos") { "/private/tmp" } else { "/tmp" };
@@ -130,7 +117,7 @@ fn main() -> ExitCode {
         println!("row {}: {line}", finished.row);
         expected += usize::from(fits);
     };
-    let result = zygote::run(&suite, &asked, 3, &Monotonic, &mut Quiet, alloc, &mut sink);
+    let result = zygote::run(&suite, &asked, 3, &Monotonic, &mut Quiet, &mut sink);
     let cleanup = std::fs::remove_dir_all(&root);
     if let Err(error) = &cleanup {
         eprintln!("fork_smoke: removing {root}: {error}");

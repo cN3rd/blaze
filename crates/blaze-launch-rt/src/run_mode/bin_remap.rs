@@ -31,9 +31,6 @@ use core::ptr::{self, NonNull};
 use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
-use blaze_own::Alloc;
-use blaze_own::cap;
-use crate::guarded::guard;
 use rustix::io::Errno;
 use libc::{mode_t, pid_t, size_t, ssize_t};
 use libc::{self as io, self as proc};
@@ -62,9 +59,9 @@ const _: () = assert!(SCRATCH_SLOT_BYTES % align_of::<*const c_char>() == 0);
 struct Entry {
     // Break ties by input order without an allocating stable slice sort.
     source_line: usize,
-    guest: cap::Vec<u8>,
+    guest: Vec<u8>,
     /// NUL-terminated host stub path bytes.
-    host: cap::Vec<u8>,
+    host: Vec<u8>,
 }
 
 struct ScratchSlot {
@@ -74,15 +71,15 @@ struct ScratchSlot {
 }
 
 struct RemapTable {
-    entries: cap::Vec<Entry>,
+    entries: Vec<Entry>,
     /// Parent directories derived from `entries` (`/target/debug/bin` and
     /// `/target/debug/bin/<package>`) mapped to NUL-terminated host directories so `chdir`,
     /// `opendir`, `stat`, and `posix_spawn_file_actions_addchdir_np` work seamlessly on parent
     /// paths derived from `env!("CARGO_BIN_EXE_*")`.
-    dir_entries: cap::Vec<Entry>,
+    dir_entries: Vec<Entry>,
     /// Common host root prefix corresponding to `/target/debug/bin` (without trailing slash),
     /// derived from `entries` when all stubs share `<host_root>/<package>/<bin>`.
-    host_root: cap::Vec<u8>,
+    host_root: Vec<u8>,
     slots: &'static ScratchPool,
 }
 
@@ -114,8 +111,8 @@ impl core::fmt::Display for BinRemapError {
 
 /// Derives the common `<host_root>` (without trailing `/`) corresponding to `/target/debug/bin`
 /// from `entries`, when every entry has the form `/target/debug/bin/<rel> -> <host_root>/<rel>`.
-fn derive_host_root(entries: &[Entry], alloc: Alloc<'static>) -> cap::Vec<u8> {
-    let mut out = cap::Vec::new();
+fn derive_host_root(entries: &[Entry]) -> Vec<u8> {
+    let mut out = Vec::new();
     let Some(first) = entries.first() else { return out };
     let Some(rel) = first.guest.strip_prefix(GUEST_PREFIX) else { return out };
     let host_no_nul = first.host.get(..first.host.len().saturating_sub(1)).unwrap_or(&[]);
@@ -157,22 +154,22 @@ fn alloc_scratch_slots() -> Result<[ScratchSlot; SCRATCH_SLOTS], BinRemapError> 
 type ScratchPool = [ScratchSlot; SCRATCH_SLOTS];
 static SCRATCH: AtomicPtr<ScratchPool> = AtomicPtr::new(ptr::null_mut());
 
-fn install_scratch(alloc: Alloc<'static>) -> Result<&'static ScratchPool, BinRemapError> {
+fn install_scratch() -> Result<&'static ScratchPool, BinRemapError> {
     let existing = SCRATCH.load(Ordering::Acquire);
     if !existing.is_null() {
         // SAFETY: published pools live for the rest of the process.
         return Ok(unsafe { &*existing });
     }
     let slots = alloc_scratch_slots()?;
-    let mut pool = { guard(cap::Box::new(slots, alloc), alloc) };
-    let ptr = ptr::from_mut(&mut *pool.get_mut().0);
+    let mut pool = { Box::new(slots) };
+    let ptr = ptr::from_mut(&mut *pool);
     let published = match SCRATCH.compare_exchange(ptr::null_mut(), ptr, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => {
             let _published = core::mem::ManuallyDrop::new(pool);
             ptr
         }
         Err(existing) => {
-            let base = pool.get().0.first().and_then(|slot| NonNull::new(slot.base))
+            let base = pool.first().and_then(|slot| NonNull::new(slot.base))
                 .ok_or(BinRemapError::ScratchAllocFailed)?;
             // SAFETY: the losing pool was never visible. Slot zero starts its entire private mapping.
             unsafe { rustix::mm::munmap(base.as_ptr().cast(), SCRATCH_SLOTS * SCRATCH_SLOT_BYTES) }
@@ -186,19 +183,19 @@ fn install_scratch(alloc: Alloc<'static>) -> Result<&'static ScratchPool, BinRem
 
 /// Derives deduplicated parent directory entries (`/target/debug/bin` and
 /// `/target/debug/bin/<package>`) from `entries` and `host_root`.
-fn derive_dir_entries(entries: &[Entry], host_root: &[u8], alloc: Alloc<'static>) -> cap::Vec<Entry> {
-    let mut dirs = cap::Vec::new();
+fn derive_dir_entries(entries: &[Entry], host_root: &[u8]) -> Vec<Entry> {
+    let mut dirs = Vec::new();
     if !host_root.is_empty() {
-        let mut g = { cap::Vec::with_capacity(GUEST_ROOT.len()) };
+        let mut g = { Vec::with_capacity(GUEST_ROOT.len()) };
         g.extend_from_slice(GUEST_ROOT);
-        let mut h = { cap::Vec::with_capacity(host_root.len() + 1) };
+        let mut h = { Vec::with_capacity(host_root.len() + 1) };
         h.extend_from_slice(host_root);
         h.push(0);
         { dirs.push(Entry { source_line: 0, guest: g, host: h }); }
     }
     // Sort borrowed directory names once, preserving the first usable mapping
     // for duplicate names. Avoid scanning every prior package for every binary.
-    let mut parents = { cap::Vec::with_capacity(entries.len()) };
+    let mut parents = { Vec::with_capacity(entries.len()) };
     for entry in entries.iter() {
         let Some(slash_g) = entry.guest.iter().rposition(|&b| b == b'/') else { continue };
         let Some(guest_dir) = entry.guest.get(..slash_g) else { continue };
@@ -218,9 +215,9 @@ fn derive_dir_entries(entries: &[Entry], host_root: &[u8], alloc: Alloc<'static>
         if dirs.as_slice().last().is_some_and(|d| d.guest.as_slice() == guest_dir) {
             continue;
         }
-        let mut g = { cap::Vec::with_capacity(guest_dir.len()) };
+        let mut g = { Vec::with_capacity(guest_dir.len()) };
         g.extend_from_slice(guest_dir);
-        let mut h = { cap::Vec::with_capacity(host_dir.len() + 1) };
+        let mut h = { Vec::with_capacity(host_dir.len() + 1) };
         h.extend_from_slice(host_dir);
         h.push(0);
         { dirs.push(Entry { source_line, guest: g, host: h }); }
@@ -231,18 +228,18 @@ fn derive_dir_entries(entries: &[Entry], host_root: &[u8], alloc: Alloc<'static>
 /// Parses `raw` (`<guest>\t<host>\n` lines), reserves the demand-paged async-signal-safe scratch
 /// pool, and installs the process-wide immutable remap table.
 /// Returns `Ok(true)` if at least one mapping was installed, `Ok(false)` if `raw` was empty.
-pub fn install(raw: &[u8], alloc: Alloc<'static>) -> Result<bool, BinRemapError> {
-    let entries = parse_entries(raw, alloc)?;
+pub fn install(raw: &[u8]) -> Result<bool, BinRemapError> {
+    let entries = parse_entries(raw)?;
     if entries.as_slice().is_empty() {
         return Ok(false);
     }
-    let host_root = derive_host_root(entries.as_slice(), alloc);
-    let dir_entries = derive_dir_entries(entries.as_slice(), host_root.as_slice(), alloc);
-    let slots = install_scratch(alloc)?;
+    let host_root = derive_host_root(entries.as_slice());
+    let dir_entries = derive_dir_entries(entries.as_slice(), host_root.as_slice());
+    let slots = install_scratch()?;
     let mut table = {
-        guard(cap::Box::new(RemapTable { entries, dir_entries, host_root, slots }, alloc), alloc)
+        Box::new(RemapTable { entries, dir_entries, host_root, slots })
     };
-    let ptr = core::ptr::from_mut(&mut *table.get_mut().0);
+    let ptr = core::ptr::from_mut(&mut *table);
     if MAP
         .compare_exchange(ptr::null_mut(), ptr, Ordering::Release, Ordering::Relaxed)
         .is_ok()
@@ -253,8 +250,8 @@ pub fn install(raw: &[u8], alloc: Alloc<'static>) -> Result<bool, BinRemapError>
     Ok(true)
 }
 
-fn parse_entries(raw: &[u8], alloc: Alloc<'static>) -> Result<cap::Vec<Entry>, BinRemapError> {
-    let mut out = cap::Vec::new();
+fn parse_entries(raw: &[u8]) -> Result<Vec<Entry>, BinRemapError> {
+    let mut out = Vec::new();
     for (source_line, line) in raw.split(|&b| b == b'\n').enumerate() {
         if line.is_empty() {
             continue;
@@ -277,9 +274,9 @@ fn parse_entries(raw: &[u8], alloc: Alloc<'static>) -> Result<cap::Vec<Entry>, B
         if guest.contains(&0) || host.contains(&0) {
             return Err(BinRemapError::NulByte);
         }
-        let mut guest_buf = { cap::Vec::with_capacity(guest.len()) };
+        let mut guest_buf = { Vec::with_capacity(guest.len()) };
         guest_buf.extend_from_slice(guest);
-        let mut host_buf = { cap::Vec::with_capacity(host.len() + 1) };
+        let mut host_buf = { Vec::with_capacity(host.len() + 1) };
         host_buf.extend_from_slice(host);
         host_buf.push(0);
         { out.push(Entry { source_line, guest: guest_buf, host: host_buf }); }
@@ -817,7 +814,7 @@ unsafe fn remap_search_path_cstr<'a>(
     }
     // SAFETY: `map_ptr` was published once and never freed for the life of the process.
     let table: &'a RemapTable = unsafe { &*map_ptr };
-    if table.host_root.get().0.is_empty() {
+    if table.host_root.is_empty() {
         return Ok(search_path);
     }
     // SAFETY: the caller guarantees this non-null path is a stable C string.
@@ -851,7 +848,7 @@ const TOO_LONG_NAME: usize = 256;
 /// The checkout's folder on this machine that [`WORKSPACE_GUEST`] stands for, without a trailing
 /// `/` or a NUL; installed once from `BLAZE_LAUNCH_WORKSPACE` before any guest thread starts.
 struct WorkspaceRoot {
-    host: cap::Vec<u8>,
+    host: Vec<u8>,
 }
 
 static WORKSPACE: AtomicPtr<WorkspaceRoot> = AtomicPtr::new(ptr::null_mut());
@@ -887,7 +884,7 @@ impl core::fmt::Display for WorkspaceRemapError {
 /// root `/workspace` names, for every path the remapping wrappers see. The macOS half of serving
 /// a test its package at the path its compiled-in `env!("CARGO_MANIFEST_DIR")` gives (D96 (3));
 /// Linux mounts the checkout there instead, as it mounts `/target/debug/bin`.
-pub fn install_workspace(host: &[u8], alloc: Alloc<'static>) -> Result<(), WorkspaceRemapError> {
+pub fn install_workspace(host: &[u8]) -> Result<(), WorkspaceRemapError> {
     if !host.starts_with(b"/") {
         return Err(WorkspaceRemapError::NotRooted);
     }
@@ -904,11 +901,11 @@ pub fn install_workspace(host: &[u8], alloc: Alloc<'static>) -> Result<(), Works
     if trimmed.len() + 2 > PATH_BYTES {
         return Err(WorkspaceRemapError::TooLong { len: trimmed.len() });
     }
-    install_scratch(alloc).map_err(|_| WorkspaceRemapError::ScratchAllocFailed)?;
-    let mut bytes = { cap::Vec::with_capacity(trimmed.len()) };
+    install_scratch().map_err(|_| WorkspaceRemapError::ScratchAllocFailed)?;
+    let mut bytes = { Vec::with_capacity(trimmed.len()) };
     bytes.extend_from_slice(trimmed);
-    let mut root = { guard(cap::Box::new(WorkspaceRoot { host: bytes }, alloc), alloc) };
-    let ptr = core::ptr::from_mut(&mut *root.get_mut().0);
+    let mut root = { Box::new(WorkspaceRoot { host: bytes }) };
+    let ptr = core::ptr::from_mut(&mut *root);
     if WORKSPACE.compare_exchange(ptr::null_mut(), ptr, Ordering::Release, Ordering::Relaxed).is_err() {
         return Err(WorkspaceRemapError::Twice);
     }
@@ -1580,8 +1577,6 @@ mod tests {
     use core::ffi::{CStr, c_char};
     use core::ptr;
 
-    use blaze_own::cap;
-    use crate::guarded::guard;
 
     use super::{
         BinRemapError, MallocBuf, RewriteResult, SCRATCH_SLOTS, SCRATCH_SLOT_BYTES, SlotGuard,
@@ -1592,9 +1587,8 @@ mod tests {
 
     #[test]
     fn exec_spill_pool_is_available_without_binary_entries() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let slots = super::install_scratch(alloc).expect("workspace spill pool");
-        assert!(ptr::eq(slots, super::install_scratch(alloc).expect("same pool")));
+        let slots = super::install_scratch().expect("workspace spill pool");
+        assert!(ptr::eq(slots, super::install_scratch().expect("same pool")));
 
         // SAFETY: pass exactly 32 C string pointers followed by a null pointer.
         unsafe extern "C" fn collect(first: *const c_char, args: ...) -> super::c_int {
@@ -1624,12 +1618,10 @@ mod tests {
 
     #[test]
     fn sorted_lookups_keep_first_duplicate_and_longest_delimited_match() {
-        let alloc = blaze_own::testing::heap().alloc();
         let entries = parse_entries(
             b"/target/debug/bin/z/a\t/first/a\n/target/debug/bin/b/x\t/b/x\n/target/debug/bin/z/a\t/other/a\n/target/debug/bin/z/a+\t/other/a+\n/target/debug/bin/z/0\t/other/0\n",
-            alloc,
         ).expect("entries");
-        let dirs = derive_dir_entries(entries.as_slice(), &[], alloc);
+        let dirs = derive_dir_entries(entries.as_slice(), &[]);
         assert_eq!(dirs.as_slice().len(), 2);
         assert_eq!(dirs.as_slice()[1].host.as_slice(), b"/first\0");
         let exact = super::exact_entry(entries.as_slice(), b"/target/debug/bin/z/a").expect("first");
@@ -1697,26 +1689,23 @@ mod tests {
 
     #[test]
     fn parse_valid_and_rejects_malformed() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let ok = parse_entries(b"/target/debug/bin/app/cli\t/tmp/stub/cli\n\n/target/debug/bin/app/srv\t/tmp/stub/srv\n", alloc)
+        let ok = parse_entries(b"/target/debug/bin/app/cli\t/tmp/stub/cli\n\n/target/debug/bin/app/srv\t/tmp/stub/srv\n")
             .expect("valid entries");
         assert_eq!(ok.as_slice().len(), 2);
         assert_eq!(ok.as_slice()[0].guest.as_slice(), b"/target/debug/bin/app/cli");
         assert_eq!(ok.as_slice()[0].host.as_slice(), b"/tmp/stub/cli\0");
-        assert_eq!(parse_entries(b"no-tab", alloc).err(), Some(BinRemapError::MalformedLine));
-        assert_eq!(parse_entries(b"/usr/bin/foo\t/tmp/foo", alloc).err(), Some(BinRemapError::BadGuestPrefix));
-        assert_eq!(parse_entries(b"/target/debug/bin/a/b\t/tmp/a\0b", alloc).err(), Some(BinRemapError::NulByte));
+        assert_eq!(parse_entries(b"no-tab").err(), Some(BinRemapError::MalformedLine));
+        assert_eq!(parse_entries(b"/usr/bin/foo\t/tmp/foo").err(), Some(BinRemapError::BadGuestPrefix));
+        assert_eq!(parse_entries(b"/target/debug/bin/a/b\t/tmp/a\0b").err(), Some(BinRemapError::NulByte));
     }
 
     #[test]
     fn rewrite_bytes_and_search_path_handle_all_cases() {
-        let alloc = blaze_own::testing::heap().alloc();
         let entries = parse_entries(
             b"/target/debug/bin/app/cli\t/tmp/bzb-0123-r0-0/app/cli\n/target/debug/bin/app/cli-v2\t/tmp/bzb-0123-r0-0/app/cli-v2\n",
-            alloc,
         )
         .expect("entries");
-        let host_root = derive_host_root(entries.as_slice(), alloc);
+        let host_root = derive_host_root(entries.as_slice());
         assert_eq!(host_root.as_slice(), b"/tmp/bzb-0123-r0-0");
 
         let mut scratch = [0u8; 256];
@@ -1776,7 +1765,7 @@ mod tests {
             b"prefix/target/debug/bin/app/cli BIN=/tmp/bzb-0123-r0-0/app/cli"
         );
 
-        let dirs = derive_dir_entries(entries.as_slice(), host_root.as_slice(), alloc);
+        let dirs = derive_dir_entries(entries.as_slice(), host_root.as_slice());
         assert_eq!(dirs.as_slice().len(), 2);
         assert_eq!(dirs.as_slice()[0].guest.as_slice(), b"/target/debug/bin");
         assert_eq!(dirs.as_slice()[0].host.as_slice(), b"/tmp/bzb-0123-r0-0\0");
@@ -1799,10 +1788,8 @@ mod tests {
 
     #[test]
     fn remap_cstr_list_uses_preallocated_async_signal_safe_pool_for_large_vectors() {
-        let alloc = blaze_own::testing::heap().alloc();
         let entries = parse_entries(
             b"/target/debug/bin/app/cli\t/tmp/bzb-0123-r0-0/app/cli\n",
-            alloc,
         )
         .expect("entries");
         let slots = alloc_scratch_slots().expect("pre-allocated scratch pool");
@@ -1810,7 +1797,7 @@ mod tests {
         let plain = c"arg".as_ptr();
         let exact = c"/target/debug/bin/app/cli".as_ptr();
         let embedded = c"RUN=/target/debug/bin/app/cli --flag".as_ptr();
-        let mut raw = { cap::Vec::with_capacity(402) };
+        let mut raw = { Vec::with_capacity(402) };
         for i in 0..400usize {
             if i == 300 {
                 raw.push(exact);
@@ -1869,10 +1856,8 @@ mod tests {
         std::thread::scope(|s| {
             for _ in 0..threads {
                 s.spawn(|| {
-                    let alloc = blaze_own::testing::heap().alloc();
                     let entries = parse_entries(
                         b"/target/debug/bin/app/cli\t/tmp/bzb-0123-r0-0/app/cli\n",
-                        alloc,
                     )
                     .expect("entries");
                     let mut buf = MallocBuf::EMPTY;

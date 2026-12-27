@@ -24,7 +24,6 @@
 //! words also keep accesses race-free if a damaged file violates the turn protocol.
 //! Like any file mapping, the backing file must remain sized while mapped.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::marker::PhantomData;
 use core::ptr::{self, NonNull};

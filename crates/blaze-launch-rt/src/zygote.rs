@@ -21,8 +21,6 @@ use core::ffi::{c_char, c_int};
 use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 
-use blaze_own::Alloc;
-use blaze_own::cap;
 use blaze_run::child::{Child, ChildError, Ending, SETUP, Spec, Step};
 use blaze_run::oscall::{Allowed, Observe, Op};
 use blaze_run::postings::FnName;
@@ -36,8 +34,6 @@ use rustix::io::Errno;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 
 use crate::{sample, sys};
-#[cfg(target_os = "macos")]
-use crate::guarded::guard;
 
 /// The suite the zygote serves: the launcher with the suite's code placed.
 pub trait Suite {
@@ -47,7 +43,7 @@ pub trait Suite {
     /// [`panicked`], which does not return.
     fn call(&self, row: u32);
     /// The functions this process entered, from the launcher's marks (any order).
-    fn entered(&self, out: &mut cap::Vec<FnName>, alloc: Alloc<'_>);
+    fn entered(&self, out: &mut Vec<FnName>);
     /// Starts the launcher's control thread in this child; the errno when it cannot.
     fn control(&self, socket: &str) -> Result<(), i32>;
 }
@@ -419,7 +415,7 @@ impl Pipes {
     // The pool can decide a row at the grace deadline without either EOF.
     // Retire its descriptors before polling again, even if a descendant
     // still holds a writer. The driver queues each row exactly once.
-    fn retire(pipes: &mut cap::Vec<Pipes>, row: u32) {
+    fn retire(pipes: &mut Vec<Pipes>, row: u32) {
         if let Some(at) = pipes.iter().position(|one| one.row == row) {
             drop(pipes.swap_remove(at));
         }
@@ -501,11 +497,10 @@ fn poll_sources_skip_closed_streams_and_drop_remaining_descriptors_on_error() {
 #[cfg(test)]
 #[test]
 fn grace_decision_retires_a_pipe_even_without_eof() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut pool = Pool::new(2, alloc).unwrap();
-        let mut effects = cap::Vec::<Effect>::new();
-        let mut pipes = cap::Vec::<Pipes>::new();
+        let mut pool = Pool::new(2).unwrap();
+        let mut effects = Vec::<Effect>::new();
+        let mut pipes = Vec::<Pipes>::new();
         for row in [4, 5] {
             pool.ask(row, TestId([0; 32]), Nanos(1_000_000_000)).unwrap();
         }
@@ -609,7 +604,6 @@ pub fn run<'s, S: Suite>(
     width: u32,
     clock: &dyn Clock,
     waits: &mut dyn Waits,
-    alloc: Alloc<'_>,
     sink: &mut dyn FnMut(&Finished),
 ) -> Result<(), DriverError<'s>> {
     // Inspect dyld and install the process-wide handler only in a zygote.
@@ -617,7 +611,7 @@ pub fn run<'s, S: Suite>(
     Gate::new().check(threads()?).map_err(DriverError::Fork)?;
     no_frameworks()?;
     {
-    let mut pool = Pool::new(width, alloc).map_err(DriverError::Pool)?;
+    let mut pool = Pool::new(width).map_err(DriverError::Pool)?;
     for one in asked {
         pool.ask(one.row, one.test, one.budget).map_err(DriverError::Pool)?;
     }
@@ -629,11 +623,11 @@ pub fn run<'s, S: Suite>(
         pid_t::try_from(child.0).map_err(|_| sys_err("child pid", Errno::OVERFLOW, None))
     };
     let mut gate = Gate::new();
-    let mut effects = cap::Vec::<Effect>::new();
-    let mut pipes = cap::Vec::<Pipes>::new();
-    let mut children = cap::Vec::<Unreaped>::new();
-    let mut polled = cap::Vec::new();
-    let mut sources = cap::Vec::new();
+    let mut effects = Vec::<Effect>::new();
+    let mut pipes = Vec::<Pipes>::new();
+    let mut children = Vec::<Unreaped>::new();
+    let mut polled = Vec::new();
+    let mut sources = Vec::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
         let now = read_clock(clock)?;
@@ -642,7 +636,7 @@ pub fn run<'s, S: Suite>(
         for &effect in effects.as_slice().iter() {
             match effect {
                 Effect::Fork { row } => {
-                    let (made, child) = fork_one(suite, row, &mut gate, alloc)?;
+                    let (made, child) = fork_one(suite, row, &mut gate)?;
                     // The pool routes bytes by pid, even while draining a
                     // reaped child's remaining pipes during its grace period.
                     if pipes.as_slice().iter().any(|old| old.child == made.child) {
@@ -731,7 +725,7 @@ pub fn run<'s, S: Suite>(
         // bytes and exited can both request group kills. Dispatch those
         // before waitpid releases the leader's pid for reuse by another
         // process group, even if the clock or another callback fails.
-        let flush_kills = |pending: &mut cap::Vec<Effect>| {
+        let flush_kills = |pending: &mut Vec<Effect>| {
             for &effect in pending.iter() {
                 match effect {
                     Effect::Kill { child } => {
@@ -781,9 +775,8 @@ fn fork_one<'s, S: Suite>(
     suite: &'s S,
     row: u32,
     gate: &mut Gate,
-    alloc: Alloc<'_>,
 ) -> Result<(Pipes, Unreaped), DriverError<'s>> {
-    let mut child = Child::new(suite.spec(row), alloc).map_err(|error| DriverError::Spec { row, error })?;
+    let mut child = Child::new(suite.spec(row)).map_err(|error| DriverError::Spec { row, error })?;
     let proof = gate.check(threads()?).map_err(DriverError::Fork)?;
     // User callbacks, including suite.spec above, may have loaded an image.
     no_frameworks()?;
@@ -793,7 +786,7 @@ fn fork_one<'s, S: Suite>(
     if pid == 0 {
         // The child. The zygote's descriptors (its self-pipe, the other children's pipes, the
         // read ends here) are closed by the descriptors step: every one above 3.
-        child_main(suite, row, &mut child, report_write.as_raw_fd(), output_write.as_raw_fd(), alloc);
+        child_main(suite, row, &mut child, report_write.as_raw_fd(), output_write.as_raw_fd());
     }
     let unreaped = Unreaped(Some(pid));
     // The write ends are the child's now; close the zygote's copies so EOF arrives when the child's do.
@@ -814,16 +807,15 @@ fn fork_one<'s, S: Suite>(
 // In a child.
 
 /// What the panic path and the wrappers reach during the test's call.
-struct Running<'c, 's, 'a> {
-    child: &'c mut Child<'s, 'a>,
+struct Running<'c, 's> {
+    child: &'c mut Child<'s>,
     suite: &'c dyn Suite,
-    alloc: Alloc<'a>,
 }
 
 /// Owns the NUL-terminated strings and pointer table installed in POSIX `environ`.
 struct Environment {
-    _lines: cap::Vec<cap::Vec<u8>>,
-    texts: cap::Vec<*mut c_char>,
+    _lines: Vec<Vec<u8>>,
+    texts: Vec<*mut c_char>,
 }
 
 #[cfg(target_os = "linux")]
@@ -841,7 +833,7 @@ static ROW: AtomicU32 = AtomicU32::new(0);
 static STACK_LOW: AtomicUsize = AtomicUsize::new(0);
 static STACK_HIGH: AtomicUsize = AtomicUsize::new(0);
 
-impl Drop for Running<'_, '_, '_> {
+impl Drop for Running<'_, '_> {
     fn drop(&mut self) {
         // A suite can unwind instead of reaching _exit. Never leave its stack
         // pointer installed. The process is still a child, so fail closed.
@@ -849,7 +841,7 @@ impl Drop for Running<'_, '_, '_> {
     }
 }
 
-fn with_running<R>(f: impl FnOnce(&mut Running<'_, '_, '_>) -> R) -> Option<R> {
+fn with_running<R>(f: impl FnOnce(&mut Running<'_, '_>) -> R) -> Option<R> {
     let ptr = RUNNING.swap(core::ptr::null_mut(), Ordering::AcqRel);
     if ptr.is_null() {
         return None;
@@ -857,7 +849,7 @@ fn with_running<R>(f: impl FnOnce(&mut Running<'_, '_, '_>) -> R) -> Option<R> {
     // SAFETY: child_main publishes its live local only to this thread, and
     // Drop clears it on unwind. Removing the pointer prevents reentrant
     // access until the callback's unique borrow ends.
-    let result = f(unsafe { &mut *ptr.cast::<Running<'_, '_, '_>>() });
+    let result = f(unsafe { &mut *ptr.cast::<Running<'_, '_>>() });
     RUNNING.store(ptr, Ordering::Release);
     Some(result)
 }
@@ -878,8 +870,7 @@ fn child_callbacks_require_an_exclusive_owner_thread_borrow() {
         fn call(&self, _: u32) {
             unreachable!("only the child callback state is exercised")
         }
-        fn entered(&self, _: &mut cap::Vec<FnName>, alloc: Alloc<'_>) {
-            let _ = alloc;
+        fn entered(&self, _: &mut Vec<FnName>) {
             unreachable!("no report is written")
         }
         fn control(&self, _: &str) -> Result<(), i32> {
@@ -887,14 +878,13 @@ fn child_callbacks_require_an_exclusive_owner_thread_borrow() {
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     let suite = TestSuite;
-    let mut child = Child::new(suite.spec(7), alloc).unwrap();
+    let mut child = Child::new(suite.spec(7)).unwrap();
     // Drive the setup machine to the same state as child_main before publishing.
     while child.next().is_some() {}
     assert!(child.running());
     {
-        let mut running = Running { child: &mut child, suite: &suite, alloc };
+        let mut running = Running { child: &mut child, suite: &suite };
         RUNNING.store(core::ptr::from_mut(&mut running).cast::<()>(), Ordering::Release);
         let foreign = std::thread::spawn(|| with_running(|_| ())).join().unwrap();
         assert_eq!(foreign, None);
@@ -959,7 +949,7 @@ fn setup_failed(row: u32, step: &Step<'_>, errno: i32) -> ! {
     unsafe { signal::_exit(SETUP + step.index()) }
 }
 
-fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report: c_int, output: c_int, alloc: Alloc<'a>) -> ! {
+fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_>, report: c_int, output: c_int) -> ! {
     {
     // Never unwind into the copied zygote stack. The child takes over its
     // inherited descriptors and publishes pointers into env_keep. Drop
@@ -980,14 +970,14 @@ fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report
         let failed = match step {
             Step::OwnGroup => (unsafe { thread::setpgid(0, 0) } < 0).then(|| last_errno().raw_os_error()),
             Step::Signals => signals(),
-            Step::Descriptors => descriptors(report, output, alloc),
+            Step::Descriptors => descriptors(report, output),
             Step::TempFolder { path } => {
                 let Some(text) = c_text(path) else {
                     setup_failed(row, &step, i32::from(Errno::OVERFLOW.raw_os_error()));
                 };
                 folder(text.as_slice())
             }
-            Step::Environment { vars, temp } => environment(vars, temp, alloc, &mut env_keep),
+            Step::Environment { vars, temp } => environment(vars, temp, &mut env_keep),
             Step::Control { socket } => suite.control(socket).err(),
             // The spec's row, the one forked for.
             Step::Call { .. } => break,
@@ -996,7 +986,7 @@ fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report
             setup_failed(row, &step, errno);
         }
     }
-    let mut running = Running { child, suite, alloc };
+    let mut running = Running { child, suite };
     RUNNING.store(core::ptr::from_mut(&mut running).cast::<()>(), Ordering::Release);
     IN_TEST.store(true, Ordering::Release);
     suite.call(row);
@@ -1031,12 +1021,12 @@ fn end(ending: Ending<'_>) -> ! {
     unavailable()
 }
 
-fn write_report(running: &mut Running<'_, '_, '_>, ending: Ending<'_>) -> i32 {
+fn write_report(running: &mut Running<'_, '_>, ending: Ending<'_>) -> i32 {
     // exit_now skips destructors, so finish the scratch scope before either exit.
-    let report = { let alloc = running.alloc;
-        let mut entered = cap::Vec::new();
-        running.suite.entered(&mut entered, alloc);
-        running.child.report(ending, entered.as_mut_slice(), running.alloc)
+    let report = {
+        let mut entered = Vec::new();
+        running.suite.entered(&mut entered);
+        running.child.report(ending, entered.as_mut_slice())
     };
     match report {
         Ok(bytes) => {
@@ -1120,7 +1110,7 @@ fn signals() -> Option<i32> {
     None
 }
 
-fn descriptors(report: c_int, output: c_int, alloc: Alloc<'_>) -> Option<i32> {
+fn descriptors(report: c_int, output: c_int) -> Option<i32> {
     // Move report/output above 3 first so no target fd (0..=3) is clobbered before it is copied.
     // The raw descriptors are closed by `close_above_three` below (so opening `/dev/null` at fd 0
     // is never dropped closed).
@@ -1157,15 +1147,14 @@ fn descriptors(report: c_int, output: c_int, alloc: Alloc<'_>) -> Option<i32> {
     if unsafe { signal::sigaction(signal::SIGQUIT, &action, core::ptr::null_mut()) } < 0 {
         return Some(last_errno().raw_os_error());
     }
-    close_above_three(alloc)
+    close_above_three()
 }
 
 /// Closes every descriptor above 3: the zygote's ends of its other children's pipes, its
 /// self-pipe, its socket.
-fn close_above_three(alloc: Alloc<'_>) -> Option<i32> {
+fn close_above_three() -> Option<i32> {
     #[cfg(target_os = "linux")]
     {
-        let _ = alloc;
         return (unsafe { libc::syscall(libc::SYS_close_range, 4u32, u32::MAX, 0u32) } < 0)
             .then(|| last_errno().raw_os_error());
     }
@@ -1178,9 +1167,9 @@ fn close_above_three(alloc: Alloc<'_>) -> Option<i32> {
         if listed <= 0 { return Some(last_errno().raw_os_error()); }
         let room = (listed as usize / size).saturating_add(20);
         let Ok(bytes) = i32::try_from(room.saturating_mul(size)) else { return Some(Errno::OVERFLOW.raw_os_error()); };
-        let mut list = guard(cap::Vec::with_capacity(room), alloc);
+        let mut list = Vec::with_capacity(room);
         for _ in 0..room {
-            list.get_mut().0.push(unsafe { core::mem::zeroed::<thread::proc_fdinfo>() });
+            list.push(unsafe { core::mem::zeroed::<thread::proc_fdinfo>() });
         }
         let got = unsafe { thread::proc_pidinfo(pid, thread::PROC_PIDLISTFDS, 0, list.as_mut_slice().as_mut_ptr().cast(), bytes) };
         if got < 0 { return Some(last_errno().raw_os_error()); }
@@ -1202,9 +1191,9 @@ fn close_above_three(alloc: Alloc<'_>) -> Option<i32> {
 }
 
 /// A NUL-terminated copy of `text` in `alloc`.
-fn c_text(text: &str) -> Option<cap::Vec<u8>> {
+fn c_text(text: &str) -> Option<Vec<u8>> {
     let size = text.len().checked_add(1).filter(|n| *n <= isize::MAX.cast_unsigned())?;
-    let mut out = cap::Vec::with_capacity(size);
+    let mut out = Vec::with_capacity(size);
     out.extend_from_slice(text.as_bytes());
     out.push(0);
     Some(out)
@@ -1220,28 +1209,26 @@ fn folder(path: &[u8]) -> Option<i32> {
 fn environment<'a>(
     vars: &[(&str, &str)],
     temp: &str,
-    alloc: Alloc<'a>,
     keep: &mut Option<Environment>,
 ) -> Option<i32> {
-    let _ = alloc;
     {
     // TMPDIR adds one line and the C pointer table has a trailing null.
     let Some(slots) = vars.len().checked_add(2) else {
         return Some(i32::from(Errno::OVERFLOW.raw_os_error()));
     };
-    if core::alloc::Layout::array::<cap::Vec<u8>>(slots - 1).is_err()
+    if core::alloc::Layout::array::<Vec<u8>>(slots - 1).is_err()
         || core::alloc::Layout::array::<*mut c_char>(slots).is_err()
     {
         return Some(i32::from(Errno::OVERFLOW.raw_os_error()));
     }
-    let mut lines = cap::Vec::with_capacity(slots - 1);
-    let mut texts = cap::Vec::with_capacity(slots);
+    let mut lines = Vec::with_capacity(slots - 1);
+    let mut texts = Vec::with_capacity(slots);
     for (name, value) in vars.iter().copied().chain([("TMPDIR", temp)]) {
         let size = name.len().checked_add(value.len()).and_then(|n| n.checked_add(2));
         let Some(size) = size.filter(|n| *n <= isize::MAX.cast_unsigned()) else {
             return Some(i32::from(Errno::OVERFLOW.raw_os_error()));
         };
-        let mut line = cap::Vec::with_capacity(size);
+        let mut line = Vec::with_capacity(size);
         line.extend_from_slice(name.as_bytes());
         line.push(b'=');
         line.extend_from_slice(value.as_bytes());

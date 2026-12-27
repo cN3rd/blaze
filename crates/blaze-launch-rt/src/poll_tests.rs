@@ -74,9 +74,8 @@ fn place_of(i: u32) -> Place {
 
 /// A sealed record: six words of code, the poll at 8 (its load at 12), one loop at 0 with
 /// `rows` live values keyed `3 i`, and the pair x19:x20 saved.
-fn record(rows: u32) -> RecordBytes<'static> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut e = Emitted::new_in(alloc);
+fn record(rows: u32) -> RecordBytes {
+    let mut e = Emitted::new();
     e.code.extend_from_slice(&[0u8; 24]);
     e.frame = 256;
     e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
@@ -86,7 +85,7 @@ fn record(rows: u32) -> RecordBytes<'static> {
     e.loops.push(LoopHeader { at: 0, first: 0, count: rows });
     e.polls.push(Poll { at: 8, header: 0 });
     let sealed = seal(e).expect("the record seals");
-    encoded(&sealed, alloc)
+    encoded(&sealed)
 }
 
 /// For 0 to 12 rows: every word where the convention puts it, the saved pair given back, the

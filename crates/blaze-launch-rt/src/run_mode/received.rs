@@ -33,8 +33,6 @@ use core::fmt;
 
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::run::BYTES_HELD_MOST;
-use blaze_own::Alloc;
-use blaze_own::cap;
 
 use super::{HashIndexMap, RecordSource, RunModeError, Short};
 
@@ -94,24 +92,23 @@ impl fmt::Display for SentRefused {
 struct Open {
     record: RecordId,
     total: u64,
-    bytes: cap::Vec<u8>,
+    bytes: Vec<u8>,
 }
 
 /// The records sent inline (module doc).
-pub(super) struct Received<'a> {
+pub(super) struct Received {
     /// Each whole record, indexed in O(1) by its BLAKE3 id: checked against it when it became whole.
-    held: HashIndexMap<'a, cap::Vec<u8>>,
+    held: HashIndexMap<Vec<u8>>,
     open: Option<Open>,
     /// Bytes held and being assembled: each record counted whole at its first part.
     counted: u64,
     /// Whether this run read a record from the store's files ([`Received::bytes_of`]).
     files: Cell<bool>,
-    alloc: Alloc<'a>,
 }
 
-impl<'a> Received<'a> {
-    pub(super) fn new(alloc: Alloc<'a>) -> Received<'a> {
-        Received { held: HashIndexMap::new_in(alloc), open: None, counted: 0, files: Cell::new(false), alloc }
+impl<'a> Received {
+    pub(super) fn new() -> Received {
+        Received { held: HashIndexMap::new(), open: None, counted: 0, files: Cell::new(false) }
     }
 
     /// Whether this run's records come inline: a `Bytes` came.
@@ -146,7 +143,7 @@ impl<'a> Received<'a> {
             if total > BYTES_HELD_MOST - self.counted {
                 return Err(refused(SentRefused::HeldFull { total, held: self.counted }));
             }
-            let mut bytes = cap::Vec::new();
+            let mut bytes = Vec::new();
             let capacity = usize::try_from(total).map_err(|_| refused(SentRefused::NoRoom { total }))?;
             { 
                 bytes.try_reserve_exact(capacity).map_err(|_| refused(SentRefused::NoRoom { total }))?;
@@ -187,7 +184,7 @@ impl<'a> Received<'a> {
     /// Record `record`'s bytes, read the one way this run reads: held, in a run whose records
     /// come inline (one never sent is `SentRefused::NotSent`); else from `source`, the store's
     /// files, into `scratch` (and from then on a `Bytes` is refused).
-    pub(super) fn bytes_of<'s>(&'s self, record: RecordId, source: &'s impl RecordSource, scratch: &'s mut cap::Vec<u8>) -> Result<&'s [u8], RunModeError> {
+    pub(super) fn bytes_of<'s>(&'s self, record: RecordId, source: &'s impl RecordSource, scratch: &'s mut Vec<u8>) -> Result<&'s [u8], RunModeError> {
         match self.inline() {
             true => self.held(record).ok_or(RunModeError::Sent { record, why: SentRefused::NotSent }),
             false => {

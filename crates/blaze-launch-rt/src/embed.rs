@@ -16,7 +16,6 @@
 //!   registrations pin the code mapping until the last shared table is dropped.
 //!   The cache retains at most one authenticated immutable image.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::Ordering;
 use std::collections::BTreeMap;
@@ -26,9 +25,6 @@ use blaze_code::record::Symbol as CodeSymbol;
 use blaze_launch::bundle_archive::{BundleArchiveError, BundleArchiveView};
 use blaze_launch::wire::{self, List, RecordId};
 use blaze_launch::{CodeId, Slot, Tier, Txn};
-use blaze_own::blaze_int::idx;
-use blaze_own::SharedAlloc;
-use blaze_own::cap;
 use crate::wide;
 
 use crate::bzex::{
@@ -38,7 +34,7 @@ use crate::drive::{self, Config, Driver, DriverLayout, EditError, Place, Records
 #[cfg(unix)]
 use crate::records::Loaded;
 use crate::sys::{self, Data, SysError};
-use crate::table::{Birth, Shared, SharedBuffer};
+use crate::table::{Birth, Shared};
 
 #[cfg(target_os = "linux")]
 pub(crate) use bzex::SealedImage as CachedImage;
@@ -106,8 +102,7 @@ impl<'a> BootImage<'a> {
         self,
         code: &mut sys::Code,
         data: usize,
-        alloc: blaze_own::Alloc<'s>,
-    ) -> Result<cap::Vec<core::ops::Range<usize>>, SysError> {
+    ) -> Result<Vec<core::ops::Range<usize>>, SysError> {
         let view = self.view();
         let start = (view.header.geometry.area_start as usize);
         let invalid = |at, len| SysError {
@@ -116,7 +111,7 @@ impl<'a> BootImage<'a> {
         let exec_len = (view.header.code_exec_len as usize);
         let exec_end = start.checked_add(exec_len).ok_or_else(|| invalid(start, exec_len))?;
         let area = view.area_bytes();
-        let mut dirty = cap::Vec::new();
+        let mut dirty = Vec::new();
         let mut copy = |code: &mut sys::Code, lo: usize, hi: usize| -> Result<(), SysError> {
             if lo < hi {
                 let len = hi - lo;
@@ -280,7 +275,6 @@ pub const MAX_CALL_I64_ARGS: usize = 6;
 #[derive(Clone, Copy, Debug)]
 pub struct EmbedOpts {
     /// Allocator for the runtime's event queue, slot state and staging buffers.
-    pub alloc: SharedAlloc<'static>,
     /// Maximum function slots for compact (`CodeRecord`) runtimes (ignored for `BZEX01`, which
     /// uses the image's exact [`Geometry`]).
     pub slots: u32,
@@ -295,9 +289,8 @@ pub struct EmbedOpts {
 
 impl EmbedOpts {
     /// Standard options with explicit `alloc` and compact default reservations.
-    pub const fn new(alloc: SharedAlloc<'static>) -> Self {
+    pub const fn new() -> Self {
         Self {
-            alloc,
             slots: DEFAULT_EMBED_SLOTS,
             area_bytes: DEFAULT_EMBED_AREA_BYTES,
             data_bytes: DEFAULT_EMBED_DATA_BYTES,
@@ -797,7 +790,7 @@ pub struct EmbeddedRuntime {
     shared: Arc<Shared>,
     by_symbol: BTreeMap<[u8; 32], Slot>,
     by_name: BTreeMap<String, Slot>,
-    placed_slots: SharedBuffer<bool>,
+    placed_slots: Vec<bool>,
     /// Fully initialized stub slots at the end of the table left by refused edits.
     spare_slots: u32,
     entry_slot: Option<Slot>,
@@ -816,7 +809,7 @@ impl EmbeddedRuntime {
             .ok_or(EmbedError::Driver(drive::Error::Core(blaze_launch::Error::Config {
                 what: "embedded code reservation exceeds call reach", value: opts.area_bytes,
             })))?;
-        let driver = Driver::new_in(Config { slots, area }, opts.alloc).map_err(EmbedError::Driver)?;
+        let driver = Driver::new(Config { slots, area }).map_err(EmbedError::Driver)?;
         let shared = driver.shared();
         let records = EmbedRecords::new(opts.data_bytes);
         Ok(Self {
@@ -828,7 +821,7 @@ impl EmbeddedRuntime {
             shared,
             by_symbol: BTreeMap::new(),
             by_name: BTreeMap::new(),
-            placed_slots: SharedBuffer::new(opts.alloc),
+            placed_slots: Vec::new(),
             spare_slots: 0,
             entry_slot: None,
             bzex_header: None,
@@ -956,7 +949,7 @@ impl EmbeddedRuntime {
             area: dynamic_area,
             area_len: dynamic_area_len,
         };
-        let driver = Driver::new_with_layout(layout, opts.alloc).map_err(EmbedError::Driver)?;
+        let driver = Driver::new_with_layout(layout).map_err(EmbedError::Driver)?;
         let shared = driver.shared();
 
         // Guard ownership immediately so any subsequent error unmaps everything cleanly.
@@ -979,16 +972,15 @@ impl EmbeddedRuntime {
         let driver = resources.driver.as_mut()
             .ok_or(EmbedError::UnsupportedFeature { what: "runtime already torn down" })?;
         let code_base = wide(driver.code_base());
-        let alloc = opts.alloc.local();
 
         // SAFETY: both reservations are fresh, private and unpublished. Dynamic
         // edits start past the image and install excludes all area rebase pages.
-        let dirty = unsafe { image.install(driver.code_mut(), data_base, alloc) }
+        let dirty = unsafe { image.install(driver.code_mut(), data_base) }
             .map_err(EmbedError::Sys)?;
 
         // 2. Resolve deduplicated external symbols explicitly via `resolver`.
         let outside_count = view.outside_count();
-        let mut outside_addrs = { cap::Vec::with_capacity(outside_count) };
+        let mut outside_addrs = { Vec::with_capacity(outside_count) };
         for i in 0..outside_count {
             let entry = view.outside_entry(i).map_err(EmbedError::Bzex)?;
             let name = view
@@ -1042,8 +1034,8 @@ impl EmbeddedRuntime {
         driver.declare(slot_count_u32).map_err(EmbedError::Driver)?;
 
         let mut by_symbol = BTreeMap::new();
-        let mut placed_slots = SharedBuffer::new(opts.alloc);
-        placed_slots.get_mut().reserve(slot_count);
+        let mut placed_slots = Vec::new();
+        placed_slots.reserve(slot_count);
         for i in 0..slot_count_u32 {
             let slot = Slot(i);
             let entry = view.slot((i as usize));
@@ -1060,7 +1052,7 @@ impl EmbeddedRuntime {
                 driver.code_mut().store(slot_word_off, wide(body_addr)).map_err(EmbedError::Sys)?;
                 driver.set_initial_target(slot, body_addr);
             }
-            { placed_slots.get_mut().push(entry.code_off != NONE_U32); }
+            { placed_slots.push(entry.code_off != NONE_U32); }
             by_symbol.insert(entry.symbol, slot);
         }
 
@@ -1087,7 +1079,6 @@ impl EmbeddedRuntime {
         resolver: &R,
         mut opts: EmbedOpts,
     ) -> Result<Self, EmbedError> {
-        let alloc = opts.alloc.local();
         let mut storage = std::vec::Vec::new();
         let bytes = &mut storage;
         let found = { store.read_record(root_id, bytes) }.map_err(EmbedError::Store)?;
@@ -1412,8 +1403,7 @@ impl EmbeddedRuntime {
             align: u32,
             tier: Tier,
         }
-        let alloc = self.placed_slots.alloc();
-        let mut prepared = { cap::Vec::with_capacity(items.len()) };
+        let mut prepared = { Vec::with_capacity(items.len()) };
         for item in items {
             let row = match item.payload {
                 ReloadPayload::RawCode { id, code, align } => {
@@ -1461,7 +1451,7 @@ impl EmbeddedRuntime {
                     }
                     let rec = blaze_launch::record::Record::decode(bytes)
                         .map_err(|why| EmbedError::RecordDecode { why: why.to_string() })?;
-                    let pool = blaze_launch::place::pool(&rec, blaze_launch::KEPT)
+                    let pool = blaze_launch::place::pool(&rec)
                         .map_err(|why| EmbedError::RecordDecode { why: why.to_string() })?;
                     let name = item.name.map(ToOwned::to_owned).or_else(|| Some(rec.name.to_owned()));
                     Prepared {
@@ -1486,7 +1476,7 @@ impl EmbeddedRuntime {
         };
         let mut next = driver.declared_slots() - self.spare_slots;
         let prepared = prepared.as_slice();
-        let mut target_slots = { cap::Vec::with_capacity(prepared.len()) };
+        let mut target_slots = { Vec::with_capacity(prepared.len()) };
         let mut newly_declared = BTreeMap::new();
         for p in prepared {
             let slot = if let Some(&existing) = self.by_symbol.get(&p.symbol) {
@@ -1535,7 +1525,7 @@ impl EmbeddedRuntime {
 
         // Preparation and slot assignment each preserve input order.
         let target_slots = target_slots.as_slice();
-        let mut binds = { cap::Vec::with_capacity(prepared.len()) };
+        let mut binds = { Vec::with_capacity(prepared.len()) };
         for ((p, &slot), item) in prepared.iter().zip(target_slots).zip(items) {
             let refs = match item.payload {
                 ReloadPayload::RawCode { .. } => List::of(&[]),
@@ -1574,7 +1564,7 @@ impl EmbeddedRuntime {
         }
         for (p, &slot) in prepared.iter().zip(target_slots) {
             let idx = (slot.0 as usize);
-            let slots = self.placed_slots.get_mut();
+            let slots = &mut self.placed_slots;
             if let Some(placed) = slots.get_mut(idx) {
                 *placed = true;
             } else {
@@ -1735,13 +1725,12 @@ mod tests {
     /// Builds a valid, BLAKE3-verified `BZEX01` image containing multiple exported functions and
     /// one external symbol (`host_bias`) rebased into `relro`.
     fn build_test_bzex(funcs: &[(&str, &[u8])], outside_name: &str) -> GuardedVec<u8> {
-        let alloc = blaze_own::testing::heap().alloc();
         let page = crate::sys::page().expect("host page size");
         let geom = Geometry::for_page_size(page).expect("host geometry");
         let to_u32 = |v: usize| u32::try_from(v).expect("u32");
 
-        let mut area_bytes = GuardedVec::new_in(alloc);
-        let mut slot_ranges = GuardedVec::with_capacity_in(funcs.len(), alloc);
+        let mut area_bytes = GuardedVec::new();
+        let mut slot_ranges = GuardedVec::with_capacity(funcs.len());
         for (_, code) in funcs {
             let off = area_bytes.as_slice().len().next_multiple_of(16);
             area_bytes.resize(off, 0);
@@ -1758,7 +1747,7 @@ mod tests {
         let outside_sym = CodeSymbol::of_name(outside_name).0;
         let outside_bytes = outside_name.as_bytes();
 
-        let mut buf = GuardedVec::with_capacity_in(1024, alloc);
+        let mut buf = GuardedVec::with_capacity(1024);
         buf.resize(blaze_ids::extent::MANIFEST_HEADER_LEN, 0);
         buf.extend_from_slice(&0u32.to_le_bytes()); // flags
         buf.extend_from_slice(&entry_sym);
@@ -1873,14 +1862,13 @@ mod tests {
     #[test]
     fn sealed_extents_survive_source_drop_and_keep_data_private() {
         let page = sys::page().expect("host page");
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut body = GuardedVec::from_slice_in(&emit_ret_const(42), alloc);
+        let mut body = GuardedVec::from_slice(&emit_ret_const(42));
         body.resize(2 * page, 0);
         let mut bytes = build_test_bzex(&[("answer", body.as_slice())], "host_sym");
         // Extend the relro word to two pages. Only the first needs rebasing.
         // Add initialized data aligned to the same page phase as the reservation.
         let old_end = bzex::HEADER_LEN + 2 * page + 8;
-        let rows = GuardedVec::from_slice_in(&bytes.as_slice()[old_end..], alloc);
+        let rows = GuardedVec::from_slice(&bytes.as_slice()[old_end..]);
         bytes.truncate(old_end);
         bytes.resize(bzex::HEADER_LEN + 4 * page, 0);
         bytes.resize(bzex::HEADER_LEN + 5 * page, 0x31);
@@ -1902,7 +1890,7 @@ mod tests {
         drop(bytes);
 
         let resolver = SliceResolver::new(&[("host_sym", 0x1000)]);
-        let mut opts = EmbedOpts::new(blaze_own::testing::heap().shared());
+        let mut opts = EmbedOpts::new();
         opts.expected_digest = Some([0xff; 32]);
         assert!(matches!(
             EmbeddedRuntime::from_sealed_image(&sealed, &resolver, opts),
@@ -1958,7 +1946,7 @@ mod tests {
 
     #[test]
     fn compact_reservations_reject_page_overflow() {
-        let mut opts = EmbedOpts::new(blaze_own::testing::heap().shared());
+        let mut opts = EmbedOpts::new();
         opts.area_bytes = u64::MAX;
         assert!(matches!(EmbeddedRuntime::empty(opts), Err(EmbedError::Driver(_))));
         opts.area_bytes = u64::MAX - (wide(sys::page().expect("page")) - 1);
@@ -1969,7 +1957,7 @@ mod tests {
 
     #[test]
     fn refused_reloads_preserve_slot_capacity() {
-        let mut opts = EmbedOpts::new(blaze_own::testing::heap().shared());
+        let mut opts = EmbedOpts::new();
         opts.slots = 2;
         opts.area_bytes = wide(sys::page().expect("page"));
         let mut rt = EmbeddedRuntime::empty(opts).expect("empty");
@@ -1986,8 +1974,7 @@ mod tests {
             rt.reload_records(&[a, b, c], ReloadMode::Independent),
             Err(EmbedError::Driver(_))
         ));
-        let alloc = blaze_own::testing::heap().alloc();
-        let large = { GuardedVec::from_elem(0u8, usize::from_ne_bytes(opts.area_bytes.to_ne_bytes()), alloc) };
+        let large = { GuardedVec::from_elem(0u8, usize::from_ne_bytes(opts.area_bytes.to_ne_bytes())) };
         let large_id = RecordId(*blake3::hash(large.as_slice()).as_bytes());
         let too_big = ReloadItem::raw_code("large", large_id, large.as_slice(), 16, Tier::Zero);
         assert!(matches!(
@@ -2014,7 +2001,7 @@ mod tests {
                 unwind: None,
             };
             let mut bytes = std::vec::Vec::new();
-            record.encode(&mut (&mut bytes, alloc));
+            record.encode(&mut bytes);
             let id = RecordId(*blake3::hash(bytes.as_slice()).as_bytes());
             let caller = ReloadItem::launch_record("caller", id, bytes.as_slice(), &[1], Tier::Zero);
             rt.records_mut().data_bytes = usize::MAX;
@@ -2055,7 +2042,7 @@ mod tests {
             "host_bias",
         );
 
-        let mut opts = EmbedOpts::new(blaze_own::testing::heap().shared());
+        let mut opts = EmbedOpts::new();
         opts.expected_digest = Some(bzex::record_id(bzex.as_slice()));
 
         let mut rt =
@@ -2125,8 +2112,7 @@ mod tests {
             ExtentManifestMode::LocalStore, ManifestRole::BootImage, &key, &table,
         ).expect("local boot manifest");
         let local_id = RecordId(ManifestHeader::parse(&header).expect("header").root);
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut local = GuardedVec::from_slice_in(&header, alloc);
+        let mut local = GuardedVec::from_slice(&header);
         local.extend_from_slice(&key);
         local.extend_from_slice(&table);
 
@@ -2155,7 +2141,7 @@ mod tests {
             unwind: None,
         };
         let mut encoded_rec = std::vec::Vec::new();
-        rec.encode(&mut (&mut encoded_rec, alloc));
+        rec.encode(&mut encoded_rec);
         let rec_id = RecordId(*blake3::hash(encoded_rec.as_slice()).as_bytes());
 
         // Tampered BZEX01 stored under the untampered digest.
@@ -2171,7 +2157,7 @@ mod tests {
         let store = MemStore { entries };
 
         let resolver = SliceResolver::new(&[("host_sym", 0x1000)]);
-        let opts = EmbedOpts::new(blaze_own::testing::heap().shared());
+        let opts = EmbedOpts::new();
 
         // 1. Load BZEX01 from store & invoke.
         let rt_bzex = EmbeddedRuntime::from_store(&store, bzex_id, &resolver, opts)
@@ -2295,7 +2281,7 @@ mod tests {
             "unused_sym",
         );
         let resolver = SliceResolver::new(&[("unused_sym", 0x1000)]);
-        let opts = EmbedOpts::new(blaze_own::testing::heap().shared());
+        let opts = EmbedOpts::new();
         let mut rt = EmbeddedRuntime::from_bundle_bytes(bzex.as_slice(), &resolver, opts).expect("load");
 
         let h_a = rt.lookup_symbol("fn_a").expect("fn_a");
@@ -2420,7 +2406,7 @@ mod tests {
         let resolver = SliceResolver::new(&[("noop", 0x1000)]);
         let v2 = emit_ret_const(22);
         let v2_id = RecordId(*blake3::hash(&v2).as_bytes());
-        let opts = EmbedOpts::new(blaze_own::testing::heap().shared());
+        let opts = EmbedOpts::new();
 
         #[cfg(unix)]
         let before_fds = count_open_fds();

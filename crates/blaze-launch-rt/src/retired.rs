@@ -284,7 +284,7 @@ impl Cursor<'_> {
         let mut digits = [0u8; 20];
         let mut count = 0;
         for digit in digits.iter_mut().rev() {
-            *digit = b'0' + blaze_own::blaze_int::Cast::<u64, u8>::truncate(n % 10);
+            *digit = b'0' + (n % 10) as u8;
             count += 1;
             n /= 10;
             if n == 0 {

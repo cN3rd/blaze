@@ -29,10 +29,7 @@ use blaze_launch::image::{Bases, Image, StaticAt};
 use blaze_launch::place::{self, Bound};
 use blaze_launch::record::{Place as Named, Record, What};
 use blaze_launch::wire::{self, Arch, RecordId};
-use blaze_launch::{KEPT, Slot};
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
-use blaze_own::cap;
+use blaze_launch::Slot;
 
 use crate::drive::{Place, Records};
 use crate::sys::Data;
@@ -87,7 +84,7 @@ pub struct Loaded {
     /// By the address a body begins at.
     bodies: BTreeMap<u64, Body>,
     /// One datum's or static's bytes on their way into the data mapping.
-    scratch: crate::table::SharedBuffer<u8>,
+    scratch: Vec<u8>,
 }
 
 // SAFETY: the raw pointers in `statics` are to `tls::Var`s this value leaked: plain data
@@ -118,7 +115,7 @@ impl Loaded {
             externs: BTreeMap::new(),
             thread_locals: 0,
             bodies: BTreeMap::new(),
-            scratch: crate::table::SharedBuffer::new(crate::PROCESS_ALLOC.shared()),
+            scratch: Vec::new(),
         })
     }
 
@@ -183,8 +180,7 @@ impl Loaded {
         place: Place,
         statics: &BTreeMap<u32, Static>,
         externs: &mut BTreeMap<Box<str>, Option<u64>>,
-        alloc: Alloc<'a>,
-    ) -> Result<cap::Vec<Bound>, String> {
+    ) -> Result<Vec<Bound>, String> {
         if refs.len() != record.numbered() {
             // alloc: an error
             return Err(format!(
@@ -196,7 +192,7 @@ impl Loaded {
         }
         let mut refs = refs.iter();
         // alloc: one function's places, for the length of its placement
-        let mut bounds = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len())
+        let mut bounds = Vec::try_with_capacity(record.places.len())
             .map_err(|why| format!("places of `{}`: {why}", record.name))?;
         for named in record.places.iter() {
             // The count was checked above: each numbered place has its number.
@@ -265,19 +261,17 @@ impl Loaded {
         bounds: &[Bound],
         data: &mut Data,
         placed: &mut BTreeMap<[u8; 32], u64>,
-        scratch: &mut crate::table::SharedBuffer<u8>,
-        alloc: Alloc<'a>,
-    ) -> Result<cap::Vec<u64>, String> {
+        scratch: &mut Vec<u8>,
+    ) -> Result<Vec<u64>, String> {
         // alloc: one record's data addresses, for the length of its placement
-        let mut addresses = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.data.len())
+        let mut addresses = Vec::try_with_capacity(record.data.len())
             .map_err(|why| format!("data addresses of `{}`: {why}", record.name))?;
-        let scratch_alloc = scratch.alloc();
         for datum in record.data.iter() {
             if let Some(address) = placed.get(&datum.id) {
                 addresses.push(*address);
                 continue;
             }
-            place::place_datum(&datum, bounds, addresses.as_slice(), &mut (scratch.get_mut(), scratch_alloc))
+            place::place_datum(&datum, bounds, addresses.as_slice(), scratch)
                 .map_err(|why| format!("a datum of `{}`: {why}", record.name))?;
             let address = data
                 .reserve(scratch.as_slice().len(), (datum.align as usize))
@@ -496,14 +490,13 @@ impl Records for Loaded {
         }
         for def in defs {
             let record = Loaded::held(held, &def.record)?;
-            let alloc = scratch.alloc();
-            let bounds = { Loaded::bounds(&record, def.refs, place, statics, externs, alloc)? };
+            let bounds = { Loaded::bounds(&record, def.refs, place, statics, externs)? };
             let bounds = bounds.as_slice();
-            let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch, alloc)? };
+            let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch)? };
             // The decoder bounds fixups by the supplied bytes. An all-zero
             // static has none and its mapping or TLS copy is already zeroed.
             if !record.bytes.is_empty() {
-                place::place_static(&record, bounds, addresses.as_slice(), &mut (scratch.get_mut(), alloc))
+                place::place_static(&record, bounds, addresses.as_slice(), scratch)
                     .map_err(|why| format!("the static `{}`: {why}", record.name))?;
             }
             match statics.get(&def.number).copied()
@@ -554,7 +547,7 @@ impl Records for Loaded {
         }
         let padded = record.size.checked_next_multiple_of(8)
             .ok_or_else(|| format!("`{}`: code alignment overflows", record.name))?;
-        let pool = place::pool(&record, KEPT).map_err(|why| format!("`{}`: {why}", record.name))?;
+        let pool = place::pool(&record).map_err(|why| format!("`{}`: {why}", record.name))?;
         if pool.len > padded && at.at % 8 != 0 {
             return Err(format!("`{}`: unaligned word pool at code base {:#x}", record.name, at.at));
         }
@@ -568,10 +561,9 @@ impl Records for Loaded {
                 record.name, pool.len, bind.len
             ));
         }
-        let alloc = scratch.alloc();
-        let bounds = { Loaded::bounds(&record, bind.refs, at, statics, externs, alloc)? };
+        let bounds = { Loaded::bounds(&record, bind.refs, at, statics, externs)? };
         let bounds = bounds.as_slice();
-        let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch, alloc)? };
+        let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch)? };
         let addresses = addresses.as_slice();
         place::place(&record, &pool, at.at, bounds, addresses, into)
             .map_err(|why| format!("`{}`: {why}", record.name))?;
@@ -596,7 +588,7 @@ impl Records for Loaded {
                         .ok_or_else(|| format!("`{}`: missing LSDA datum {it}", record.name))?),
                     None => None,
                 };
-                let fde = unwind::entry(entry, at.at, record.size, personality, lsda, &mut (scratch.get_mut(), alloc))
+                let fde = unwind::entry(entry, at.at, record.size, personality, lsda, scratch)
                     .map_err(|why| format!("`{}`: its unwind entry: {why}", record.name))?;
                 let address = data
                     .reserve(scratch.as_slice().len(), 8)
@@ -651,7 +643,6 @@ impl Records for Loaded {
     }
 
     fn image(&mut self, image: &mut Image, place: Place, area: u64) -> Result<(), String> {
-        let alloc = self.scratch.alloc();
         let Loaded { held, data, placed, statics, externs, thread_locals, bodies, .. } = self;
         if data.used() != 0 || !statics.is_empty() || !bodies.is_empty() || !held.is_empty() {
             return Err("these records hold a program already: an image is a launcher's start".to_owned()); // alloc: an error
@@ -666,7 +657,7 @@ impl Records for Loaded {
         }
         // alloc (each list below): once a process, for the length of this call
         let mut outside = {
-            <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.outside.len())
+            Vec::try_with_capacity(image.outside.len())
                 .map_err(|why| format!("image outside symbols: {why}"))?
         };
         for (name, weak) in &image.outside {
@@ -687,9 +678,9 @@ impl Records for Loaded {
             return Err("the image has thread-local statics, and the launcher has none on this instruction set yet".to_owned()); // alloc: an error
         }
         let (mut vars, mut args) = {
-            let vars = <cap::Vec::<*const tls::Var> as blaze_own::cap::TryAlloc>::try_reserved(image.tls.len())
+            let vars = Vec::<*const tls::Var>::try_with_capacity(image.tls.len())
                 .map_err(|why| format!("image TLS descriptors: {why}"))?;
-            let args = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.tls.len())
+            let args = Vec::try_with_capacity(image.tls.len())
                 .map_err(|why| format!("image TLS arguments: {why}"))?;
             (vars, args)
         };
@@ -812,8 +803,7 @@ mod tests {
             (&[0u8; 4][..], 0x1008, "requires alignment"),
             (&[0u8; 4][..short], 0x1000, "too short"),
         ] {
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut encoded = cap::Vec::new();
+            let mut encoded = Vec::new();
             Record {
                 arch: ARCH,
                 what: What::Code,
@@ -825,7 +815,7 @@ mod tests {
                 data: wire::List::of(&[]),
                 unwind: None,
                 name: "bad entry",
-            }.encode(&mut (&mut encoded, alloc));
+            }.encode(&mut encoded);
             let record = RecordId(*blake3::hash(encoded.as_slice()).as_bytes());
             loaded.record(record, encoded.as_slice()).expect("record");
             let bind = wire::Bind {
@@ -849,8 +839,7 @@ mod tests {
     #[test]
     fn sparse_static_numbers_cost_one_entry_per_definition() {
         let mut loaded = Loaded::new_with_data_bytes(crate::sys::page().expect("page")).expect("mapping");
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut bytes = cap::Vec::new();
+        let mut bytes = Vec::new();
         Record {
             arch: ARCH,
             what: What::Static { mutable: false, thread_local: false },
@@ -862,7 +851,7 @@ mod tests {
             data: wire::List::of(&[]),
             unwind: None,
             name: "sparse",
-        }.encode(&mut (&mut bytes, alloc));
+        }.encode(&mut bytes);
         let bytes = bytes.as_slice();
         let record = RecordId(*blake3::hash(bytes).as_bytes());
         loaded.record(record, bytes).expect("record");
@@ -876,8 +865,8 @@ mod tests {
         let mut zero = Record::decode(bytes).expect("record");
         zero.bytes = &[];
         zero.size = 1024;
-        let mut zero_bytes = cap::Vec::new();
-        zero.encode(&mut (&mut zero_bytes, alloc));
+        let mut zero_bytes = Vec::new();
+        zero.encode(&mut zero_bytes);
         let id = RecordId(*blake3::hash(zero_bytes.as_slice()).as_bytes());
         loaded.record(id, zero_bytes.as_slice()).expect("zero record");
         loaded.statics(&[wire::StaticDef { number: 1, record: id, ..def }], place).expect("zero static");
@@ -909,9 +898,8 @@ mod tests {
             code_align: 1, data_align: -8, return_address: 16,
             cie: &[], fde: &[], personality: None, lsda: None,
         };
-        let alloc = blaze_own::testing::heap().alloc();
         let mut storage = std::vec::Vec::new();
-        let fde = unwind::entry(&rows, 64, 4, None, None, &mut (&mut storage, alloc)).expect("entry");
+        let fde = unwind::entry(&rows, 64, 4, None, None, &mut storage).expect("entry");
         let data = storage.as_mut_slice();
         assert_eq!(image_frame(data, 0, fde, 64, 8), Some(&*data));
         // Neither the FDE header nor the zero terminator can supply an operand.

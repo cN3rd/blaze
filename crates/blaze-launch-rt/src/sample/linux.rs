@@ -23,7 +23,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use blaze_own::SharedAlloc;
 use rustix::io::Errno;
 use libc as signal;
 
@@ -120,12 +119,12 @@ struct Slot {
     /// Ownership of one armed timer, or NO_TIMER.
     timer: AtomicU64,
     /// This thread's entries; its handler is the only producer.
-    ring: Ring<'static>,
+    ring: Ring,
 }
 
 /// The program threads' sampling state: a fixed table, each slot with its ring, allocated once.
 pub struct Table {
-    slots: super::Slots<'static, Slot>,
+    slots: Vec<Slot>,
     cursor: AtomicUsize,
     code: CodeRange,
     plan: Plan,
@@ -149,13 +148,12 @@ impl Table {
         code: CodeRange,
         plan: Plan,
         signal: c_int,
-        alloc: SharedAlloc<'static>,
     ) -> Result<Table, SampleError> {
         let plan = plan.checked()?;
         if threads == 0 {
             return Err(SampleError::Zero { what: "the sampler's thread table" });
         }
-        let slots = super::slots(threads, "the sampler's thread table", alloc, || {
+        let slots = super::slots(threads, "the sampler's thread table", || {
             Ok(Slot {
                 phase: AtomicU32::new(FREE),
                 generation: AtomicU32::new(0),
@@ -166,7 +164,7 @@ impl Table {
                 budget: AtomicU64::new(0),
                 capturing: AtomicBool::new(false),
                 timer: AtomicU64::new(NO_TIMER),
-                ring: Ring::try_new_in(ring_capacity, alloc)?,
+                ring: Ring::try_new_in(ring_capacity)?,
             })
         })?;
         Ok(Table { slots, cursor: AtomicUsize::new(0), code, plan, signal, stopped: AtomicBool::new(false) })
@@ -177,9 +175,6 @@ impl Table {
     pub fn start(&'static self) -> Result<(), SampleError> {
         // Model-checking ring atomics consult the scheduler. They cannot
         // run on an asynchronous kernel signal stack.
-        if cfg!(blaze_check) {
-            return Err(SampleError::NotStarted);
-        }
         let mut old = core::mem::MaybeUninit::<signal::sigaction>::uninit();
         // SAFETY: a null new action queries the installed action into the output.
         if unsafe { signal::sigaction(self.signal, ptr::null(), old.as_mut_ptr()) } != 0 {
@@ -224,7 +219,7 @@ impl Table {
         let (low, high) = crate::sys::stack()
             .map_err(|error| SampleError::Kernel { call: error.call, code: error.errno, thread: index })?;
         let tid = gettid();
-        let Some((at, slot)) = super::claim_slot(self.slots.0.as_slice(), &self.cursor, |slot| {
+        let Some((at, slot)) = super::claim_slot(self.slots.as_slice(), &self.cursor, |slot| {
             if slot.phase.compare_exchange(FREE, WRITING, Ordering::AcqRel, Ordering::Relaxed).is_err() {
                 return false;
             }
@@ -235,7 +230,7 @@ impl Table {
             }
             true
         }) else {
-            return Err(super::full(self.slots.0.len()));
+            return Err(super::full(self.slots.len()));
         };
         let generation = slot.generation.load(Ordering::Relaxed) + 1;
         slot.generation.store(generation, Ordering::Relaxed);
@@ -304,7 +299,7 @@ impl Table {
         if STARTED.load(Ordering::Acquire) != ptr::from_ref(self).cast_mut() {
             return Err(SampleError::WrongTable);
         }
-        let Some(slot) = self.slots.0.as_slice().get(ticket.slot) else { return Err(SampleError::WrongTable) };
+        let Some(slot) = self.slots.as_slice().get(ticket.slot) else { return Err(SampleError::WrongTable) };
         slot.phase.store(WRITING, Ordering::SeqCst);
         while slot.capturing.load(Ordering::SeqCst) {
             core::hint::spin_loop();
@@ -324,7 +319,7 @@ impl Table {
     fn stop_with(&self, delete: impl Fn(TimerId) -> Result<(), Errno>) -> Result<(), SampleError> {
         self.stopped.store(true, Ordering::SeqCst);
         let mut first = Ok(());
-        for slot in self.slots.0.as_slice().iter() {
+        for slot in self.slots.as_slice().iter() {
             slot.budget.store(0, Ordering::Relaxed);
             let deleted = take_and_delete_with(slot, &delete);
             // A handler which saw stopped=false inside capture_if_running has
@@ -341,8 +336,8 @@ impl Table {
     }
 
     /// Each slot's ring, for the reader (each ring's one consumer).
-    pub fn rings(&self) -> impl Iterator<Item = &Ring<'static>> {
-        self.slots.0.as_slice().iter().map(|slot| &slot.ring)
+    pub fn rings(&self) -> impl Iterator<Item = &Ring> {
+        self.slots.as_slice().iter().map(|slot| &slot.ring)
     }
 }
 
@@ -424,7 +419,7 @@ unsafe extern "C" fn on_tick(
     let value = unsafe { (*info).si_value() };
     let payload = crate::wide(value.sival_ptr.addr());
     let at = usize::from_ne_bytes((payload & u64::from(u32::MAX)).to_ne_bytes());
-    let Some(slot) = table.slots.0.as_slice().get(at) else { return };
+    let Some(slot) = table.slots.as_slice().get(at) else { return };
     capture_if_running(&table.stopped, &slot.capturing, || {
         // End either sees our pin and drains it or we see the changed
         // phase/generation. Never spend a new registration's budget.
@@ -477,7 +472,7 @@ fn capture_if_running(stopped: &AtomicBool, capturing: &AtomicBool, take: impl F
     capturing.store(false, Ordering::SeqCst);
 }
 
-#[cfg(all(test, not(blaze_check)))]
+#[cfg(test)]
 mod timer_tests {
     use core::cell::Cell;
 
@@ -485,7 +480,7 @@ mod timer_tests {
 
     fn table() -> Table {
         let plan = Plan { period_ns: 10, deadline_ns: 100, max_samples: 10 };
-        Table::try_new_in(1, 1, CodeRange::default(), plan, signal::SIGPROF, blaze_own::testing::heap().shared()).expect("one slot")
+        Table::try_new_in(1, 1, CodeRange::default(), plan, signal::SIGPROF).expect("one slot")
     }
 
     #[test]
@@ -507,7 +502,7 @@ mod timer_tests {
     #[test]
     fn stop_drains_admitted_capture_and_rejects_late_ticks() {
         let table = table();
-        let slot = table.slots.0.as_slice().get(0).expect("slot");
+        let slot = table.slots.as_slice().get(0).expect("slot");
         std::thread::scope(|scope| {
             capture_if_running(&table.stopped, &slot.capturing, || {
                 scope.spawn(|| {
@@ -529,7 +524,7 @@ mod timer_tests {
         table.stop().expect("stop");
         let ticket = table.register_current(1).expect("inert registration");
         assert_eq!(ticket.slot, usize::MAX);
-        let slot = table.slots.0.as_slice().get(0).expect("slot");
+        let slot = table.slots.as_slice().get(0).expect("slot");
         assert_eq!(slot.phase.load(Ordering::Acquire), FREE);
         assert_eq!(slot.timer.load(Ordering::SeqCst), NO_TIMER);
         table.end(ticket).expect("inert ticket");
@@ -548,7 +543,7 @@ mod timer_tests {
 
         for at in [AfterCreate, AfterSettime, AfterPublish] {
             let table = table();
-            let slot = table.slots.0.as_slice().get(0).expect("slot");
+            let slot = table.slots.as_slice().get(0).expect("slot");
             let timer = TimerId(-1);
             let active = Cell::new(false);
             let deleted = Cell::new(false);
@@ -588,7 +583,7 @@ mod timer_tests {
     #[test]
     fn settime_failure_deletes_unpublished_timer() {
         let table = table();
-        let slot = table.slots.0.as_slice().get(0).expect("slot");
+        let slot = table.slots.as_slice().get(0).expect("slot");
         let deleted = Cell::new(None);
         let result = table.arm_with(slot, TimerId(0), |_| Err(Errno::INVAL), |id| {
             deleted.set(Some(id));

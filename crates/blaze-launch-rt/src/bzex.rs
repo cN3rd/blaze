@@ -20,7 +20,6 @@ use blaze_ids::extent::{
 #[cfg(target_os = "linux")]
 use blaze_ids::extent::ExtentId;
 
-use blaze_own::blaze_int::{Cast, idx};
 use blaze_code::tls::{CAP as TLS_CAP, DESC_BYTES as TLS_DESC_BYTES, ROW_BYTES as TLS_ROW_BYTES};
 
 use crate::wide;
@@ -367,8 +366,8 @@ pub(crate) fn validate_eh_run(
     // followed by the augmentation length and at least 8 bytes of CFI.
     if fde < 24 || !fde.is_multiple_of(8) || word(4) != Some(0)
         || len.checked_sub(fde).is_none_or(|rest| rest < 40 + 4 || rest % 8 != 4)
-        || word(fde).map(idx) != Some(len - fde - 8)
-        || word(fde + 4).map(idx) != Some(fde + 4)
+        || word(fde).map(|word| word as usize) != Some(len - fde - 8)
+        || word(fde + 4).map(|word| word as usize) != Some(fde + 4)
         || (u64::from(word(fde + 8).ok_or(invalid)?)
             | (u64::from(word(fde + 12).ok_or(invalid)?) << 32)) != code_at
         || word(fde + 16) != Some(code_len)
@@ -1487,10 +1486,10 @@ mod sealed {
         let start = (view.header.geometry.area_start as usize);
         let base = start / page;
         let pages = (start + view.area_bytes().len()).div_ceil(page) - base;
-        let alloc = crate::PROCESS_ALLOC.handle();
-        let bits = { blaze_own::cap::BitCol::try_from_elem(false, pages) }
+        let words = pages.div_ceil(64);
+        let mut marked = Vec::try_with_capacity(words)
             .map_err(|_| BzexError::BadSection { what: "cannot allocate patch page bitmap" })?;
-        let mut marked = bits;
+        marked.resize(words, 0u64);
         for i in 0..view.fix_count() {
             let fix = view.fix_entry(i)?;
             if fix.slab == Slab::Area {
@@ -1501,11 +1500,12 @@ mod sealed {
                     return Err(BzexError::BadSection { what: "fix outside marked pages" });
                 }
                 for index in at / page - base..=last {
-                    marked.set(index, true);
+                    marked[index / 64] |= 1 << (index % 64);
                 }
             }
         }
-        Ok(marked.ones().map(|i| (base + i) * page).collect())
+        Ok((0..pages).filter(|i| marked[i / 64] & (1 << (i % 64)) != 0)
+            .map(|i| (base + i) * page).collect())
     }
 
     /// Source and destination have identical page phase. Exclude both partial pages so
@@ -1709,8 +1709,8 @@ mod extent_tests {
         let data = page + 8;
         let count = 6 * page / ARCH_STUB;
         let slots = HEADER_LEN + area + data;
-        let mut bytes = { let alloc = blaze_own::testing::heap().alloc();
-            GuardedVec::from_elem(0u8, slots + count * SLOT_ROW_LEN, alloc)
+        let mut bytes = {
+            GuardedVec::from_elem(0u8, slots + count * SLOT_ROW_LEN)
         };
         for (off, word) in [
             (36, g.page_size), (40, g.area_start),
@@ -1782,7 +1782,6 @@ mod extent_tests {
     #[test]
     fn unwind_run_matches_its_slot_and_ends_before_the_lsda() {
         use blaze_code::{eh, unwind::{Action, Frame, Row, of_rows, of_rows_x86_64}};
-        let alloc = blaze_own::testing::heap().alloc();
         let cleanup = [Row { start: 8, len: 4, landing: 12, action: Action::Cleanup }];
         for rows in [&cleanup[..], &[][..]] {
             for decode in [of_rows, of_rows_x86_64] {
@@ -1791,7 +1790,7 @@ mod extent_tests {
                 let area = u64::from(Geometry::for_page_size(4096).expect("geometry").area_start);
                 let placed = eh::Placed { entry_at: area + 8192, code_at: area, personality: Some(128) };
                 let mut out = std::vec::Vec::new();
-                let entry = eh::entry(&unwind, placed, &mut (&mut out, alloc)).expect("entry");
+                let entry = eh::entry(&unwind, placed, &mut out).expect("entry");
                 let out = out.as_mut_slice();
                 let len = entry.lsda.unwrap_or(out.len());
                 let start = HEADER_LEN + 8192;
@@ -2080,8 +2079,8 @@ mod extent_tests {
         assert!(!sealed.contains(&PageMapping { access: ExtentAccess::Execute, ..rw }));
         let [stubs, thunks] = sealed.slot_extents();
         let g = sealed.view().expect("sealed sections").header.geometry;
-        assert!(stubs.target_offset >= idx(g.stubs) + ARCH_STUB_HEAD);
-        assert!(stubs.target_offset + stubs.len <= idx(g.thunks));
+        assert!(stubs.target_offset >= g.stubs as usize + ARCH_STUB_HEAD);
+        assert!(stubs.target_offset + stubs.len <= g.thunks as usize);
         for extent in [rx, ro, rw, stubs, thunks] {
             assert!(extent.len > 0 && extent.len.is_multiple_of(page));
             assert!(extent.file_offset.is_multiple_of(page));

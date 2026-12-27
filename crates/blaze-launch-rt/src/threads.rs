@@ -365,7 +365,7 @@ pub unsafe extern "C" fn create(
 #[cfg(all(test, unix))]
 #[test]
 fn inherited_run_outlives_parent_until_child_teardown() {
-    let run = crate::unwind_reg::RunRegistry::install(1, blaze_own::testing::heap().shared()).expect("run");
+    let run = crate::unwind_reg::RunRegistry::install(1).expect("run");
     let weak = Arc::downgrade(&run);
     let parent = RunScope::enter(run);
     // The child has been announced but has not begun when the parent returns.

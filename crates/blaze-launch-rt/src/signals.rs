@@ -46,14 +46,12 @@ use crate::sys::{self, SysError};
 
 mod row;
 
-#[cfg(all(test, blaze_check))]
-mod row_model;
 
-#[cfg(all(test, not(blaze_check)))]
+#[cfg(test)]
 #[path = "signals_tests.rs"]
 mod tests;
 
-use row::{Busy, Plant, Row, Value};
+use row::{Busy, Row, Value};
 
 // The program calls the C library's ABI. macOS uses that same layout in libc;
 // glibc's action and 1024-bit set are larger than the Linux kernel's forms.
@@ -248,7 +246,7 @@ pub unsafe fn install<const N: usize>(table: &'static Table<N>, area: Range<usiz
         #[cfg(target_os = "macos")]
         { mask[0] = u64::from(before.sa_mask); }
         let value = Value { handler: before.sa_sigaction, flags: flags_word(before.sa_flags), mask };
-        if previous.replace(&value, TRIES, Plant::None).is_err() {
+        if previous.replace(&value, TRIES).is_err() {
             // Only this call writes `PREVIOUS`, once: a busy row is a second writer.
             return Err(failed("signals::install (the previous-action row was busy)", Errno::BUSY));
         }
@@ -763,7 +761,7 @@ pub(crate) fn is_fault(code: c_int) -> bool {
 /// Any guest signal handler can call sigaction and spin on this thread's
 /// own odd sequence. Block all catchable signals until publication.
 fn record(sig: c_int, program: &Row<MASK_WORDS>, value: &Value<MASK_WORDS>) -> Result<Value<MASK_WORDS>, Busy> {
-    with_blocked(sig, &full_set(), || program.replace(value, TRIES, Plant::None))
+    with_blocked(sig, &full_set(), || program.replace(value, TRIES))
 }
 
 fn with_blocked<T>(sig: c_int, mask: &os::sigset_t, body: impl FnOnce() -> T) -> T {

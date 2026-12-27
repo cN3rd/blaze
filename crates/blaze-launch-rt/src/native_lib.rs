@@ -115,7 +115,7 @@ impl Said {
             len -= 1;
         }
         let mut bytes = [0u8; SAID_MOST];
-        const { assert!(SAID_MOST <= blaze_own::blaze_int::Cast::<u16, usize>::widen(u16::MAX)) };
+        const { assert!(SAID_MOST <= u16::MAX as usize) };
         let mut copied = 0u16;
         for (dst, &src) in bytes.iter_mut().zip(text.as_bytes()).take(len) {
             *dst = src;

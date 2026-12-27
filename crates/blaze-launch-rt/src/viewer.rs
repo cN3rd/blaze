@@ -44,14 +44,8 @@ use std::{ffi::OsStr, fs, io::{self, Read, Write}, net::{Shutdown, SocketAddr, T
 
 use blaze_core::wait::{Clock, Deadline, Monotonic, WaitError, Waited};
 use self::watch::{PollEvents, PollFd};
-use blaze_own::Alloc;
 use std::sync::Arc;
-use blaze_own::Share;
-use blaze_own::SharedAlloc;
-use std::string::String as CapString;
-use std::vec::Vec as CapVec;
 
-use crate::guarded::format as format_guarded;
 use crate::telemetry::{Event, MappedRing};
 
 use self::pump::{Action, ConnId, Listed, Pump, Ring, RingStats, RunMeta};
@@ -213,11 +207,11 @@ fn joined(thread: JoinHandle<Result<(), ViewerError>>) -> Result<(), ViewerError
 /// it hands its own (`start_in(cfg, shared, Monotonic::new())` with the `SharedAlloc` its
 /// `main` holds); then this goes.
 pub fn start(config: ViewerConfig) -> Result<ViewerHandle, ViewerError> {
-    start_in(config, crate::PROCESS_ALLOC.shared(), Monotonic::new())
+    start_in(config, Monotonic::new())
 }
 
 /// Starts the loopback viewer server on `127.0.0.1:<config.port>`, its memory from `alloc` and
-fn watch_runs_dir(runs_dir: &Path, local_alloc: Alloc<'_>) -> Result<Watch, Result<io::Error, WatchError>> {
+fn watch_runs_dir(runs_dir: &Path) -> Result<Watch, Result<io::Error, WatchError>> {
     let mut dir = { <[_]>::to_vec(runs_dir.as_os_str().as_bytes()) };
     dir.push(0);
     match CStr::from_bytes_with_nul(dir.as_slice()) {
@@ -229,7 +223,6 @@ fn watch_runs_dir(runs_dir: &Path, local_alloc: Alloc<'_>) -> Result<Watch, Resu
 /// its time from `clock`.
 pub fn start_in<C: Clock + Send + 'static>(
     config: ViewerConfig,
-    alloc: SharedAlloc<'static>,
     clock: C,
 ) -> Result<ViewerHandle, ViewerError> {
     if let Err(io) = fs::create_dir_all(&config.runs_dir) {
@@ -238,7 +231,7 @@ pub fn start_in<C: Clock + Send + 'static>(
     // Hold a shared advisory lock (`LOCK_SH`) on `<runs_dir>/viewer.lock` for the viewer's exact
     // lifetime so `blaze run` and `blaze gc` can probe non-blocking `LOCK_EX` to detect a live
     // viewer without racing a fast-exiting child's `.telem`/`.meta` cleanup.
-    let viewer_lock = acquire_viewer_lock(&config.runs_dir, alloc.local())
+    let viewer_lock = acquire_viewer_lock(&config.runs_dir)
         .map_err(|io| ViewerError::RunsDir { path: config.runs_dir.join(blaze_launch::telemetry::VIEWER_LOCK_LEAF), io })?;
     let bind_addr = SocketAddr::from(([127, 0, 0, 1], config.port));
     let listener = TcpListener::bind(bind_addr).map_err(|io| ViewerError::Bind { addr: bind_addr, io })?;
@@ -247,17 +240,17 @@ pub fn start_in<C: Clock + Send + 'static>(
         .set_nonblocking(true)
         .map_err(|io| ViewerError::Listener { call: "fcntl(O_NONBLOCK) on the listener", io })?;
     // Made here, so a directory that cannot be watched is this call's error.
-    let watch = match watch_runs_dir(&config.runs_dir, alloc.local()) {
+    let watch = match watch_runs_dir(&config.runs_dir) {
         Ok(watch) => watch,
         Err(Ok(io)) => return Err(ViewerError::RunsDir { path: config.runs_dir, io }),
         Err(Err(error)) => return Err(ViewerError::Watch { path: config.runs_dir, error }),
     };
-    let shared = Arc::new_in(Shared { active_viewers: AtomicU32::new(0), stop: AtomicBool::new(false) }, alloc);
-    let theirs = shared.share();
+    let shared = Arc::new(Shared { active_viewers: AtomicU32::new(0), stop: AtomicBool::new(false) });
+    let theirs = shared.clone();
     let thread = thread::Builder::new()
         .name(String::from("blaze-viewer"))
         .spawn(move || {
-            let mut served = Loop::new(&config, listener, watch, viewer_lock, alloc.local(), clock.now());
+            let mut served = Loop::new(&config, listener, watch, viewer_lock, clock.now());
             let ended = served.run(&theirs, &clock);
             drop(served);
             theirs.active_viewers.store(0, Ordering::Release);
@@ -296,7 +289,7 @@ const _: () = assert!(core::mem::size_of::<Event>() == pump::EVENT_BYTES);
 
 /// `event`'s bytes as it lies in memory (`#[repr(C)]`, no padding: the page reads them so),
 /// appended to `into`.
-fn push_event(into: &mut CapVec<u8>, event: &Event) {
+fn push_event(into: &mut Vec<u8>, event: &Event) {
     into.push(event.kind);
     into.push(event.flags);
     into.extend_from_slice(&event.cpu.to_ne_bytes());
@@ -309,7 +302,7 @@ fn push_event(into: &mut CapVec<u8>, event: &Event) {
 }
 
 impl Ring for Mapped {
-    fn drain_into(&mut self, most: usize, into: &mut CapVec<u8>) -> usize {
+    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>) -> usize {
         self.0.ring().drain(most, |event| { push_event(into, &event) })
     }
 
@@ -341,8 +334,8 @@ struct Conn {
     id: ConnId,
     stream: TcpStream,
     phase: Phase,
-    inbox: CapVec<u8>,
-    outbox: CapVec<u8>,
+    inbox: Vec<u8>,
+    outbox: Vec<u8>,
     /// What of `outbox` is written.
     sent: usize,
     /// Closed past this unless it moves on ([`REQUEST_WAIT`]); none for a viewer.
@@ -352,10 +345,10 @@ struct Conn {
 }
 
 /// Advisory shared flock on `<runs_dir>/viewer.lock`, released automatically when `OwnedFd` drops.
-fn acquire_viewer_lock(runs_dir: &Path, alloc: Alloc<'_>) -> io::Result<std::os::fd::OwnedFd> {
+fn acquire_viewer_lock(runs_dir: &Path) -> io::Result<std::os::fd::OwnedFd> {
     let dir_bytes = runs_dir.as_os_str().as_bytes();
     let leaf = blaze_launch::telemetry::VIEWER_LOCK_LEAF.as_bytes();
-    let mut path = { CapVec::with_capacity(dir_bytes.len() + 1 + leaf.len() + 1) };
+    let mut path = { Vec::with_capacity(dir_bytes.len() + 1 + leaf.len() + 1) };
     path.extend_from_slice(dir_bytes);
     path.push(b'/');
     path.extend_from_slice(leaf);
@@ -370,36 +363,34 @@ fn acquire_viewer_lock(runs_dir: &Path, alloc: Alloc<'_>) -> io::Result<std::os:
 }
 
 /// The viewer's thread: the core, and what it waits on.
-struct Loop<'a> {
-    alloc: Alloc<'a>,
+struct Loop {
     idle_expiry: Duration,
     /// The runs directory's path, as bytes.
-    runs_dir: CapVec<u8>,
+    runs_dir: Vec<u8>,
     listener: TcpListener,
     watch: Watch,
-    pump: Pump<'a, Mapped>,
-    conns: CapVec<Conn>,
+    pump: Pump<Mapped>,
+    conns: Vec<Conn>,
     next_conn: u64,
-    fds: CapVec<PollFd>,
-    seen: CapVec<Seen>,
+    fds: Vec<PollFd>,
+    seen: Vec<Seen>,
     /// Fields drop in declaration order. Release the lock after the ring mappings and sockets.
     _viewer_lock: std::os::fd::OwnedFd,
 }
 
-impl<'a> Loop<'a> {
-    fn new(config: &ViewerConfig, listener: TcpListener, watch: Watch, viewer_lock: std::os::fd::OwnedFd, alloc: Alloc<'a>, now: Duration) -> Loop<'a> {
+impl<'a> Loop {
+    fn new(config: &ViewerConfig, listener: TcpListener, watch: Watch, viewer_lock: std::os::fd::OwnedFd, now: Duration) -> Loop {
         Loop {
-            alloc,
             idle_expiry: config.idle_expiry,
             runs_dir: { <[_]>::to_vec(config.runs_dir.as_os_str().as_bytes()) },
             listener,
             watch,
             _viewer_lock: viewer_lock,
-            pump: Pump::new(pump::Config::new(config.idle_expiry), now, alloc),
-            conns: CapVec::new(),
+            pump: Pump::new(pump::Config::new(config.idle_expiry), now),
+            conns: Vec::new(),
             next_conn: 0,
-            fds: CapVec::new(),
-            seen: CapVec::new(),
+            fds: Vec::new(),
+            seen: Vec::new(),
         }
     }
 
@@ -531,7 +522,7 @@ impl<'a> Loop<'a> {
     fn list(&mut self) -> io::Result<()> {
         let entries = fs::read_dir(Path::new(OsStr::from_bytes(self.runs_dir.as_slice())))?;
         { 
-            let mut names = CapVec::new();
+            let mut names = Vec::new();
             let mut over = 0usize;
             for entry in entries {
                 let entry = entry?;
@@ -558,12 +549,12 @@ impl<'a> Loop<'a> {
                 } else {
                     0
                 };
-                names.push((CapString::from(name), modified));
+                names.push((String::from(name), modified));
             }
             if over > 0 {
                 report(format_args!("blaze viewer: {over} entries of the runs directory past the bound of {MOST_LISTED}: not read"));
             }
-            let mut listed = CapVec::with_capacity(names.as_slice().len());
+            let mut listed = Vec::with_capacity(names.as_slice().len());
             for (name, modified) in names.as_slice().iter() {
                 listed.push(Listed { name: name.as_str(), modified: *modified });
             }
@@ -573,7 +564,7 @@ impl<'a> Loop<'a> {
     }
 
     fn attach(&mut self, stem: &str) {
-        let telem = file_path(self.runs_dir.as_slice(), stem, ".telem", self.alloc);
+        let telem = file_path(self.runs_dir.as_slice(), stem, ".telem");
         let Ok(path) = CStr::from_bytes_with_nul(telem.as_slice()) else {
             self.pump.attach_failed(stem, "its path holds a NUL byte");
             return;
@@ -581,7 +572,7 @@ impl<'a> Loop<'a> {
         let ring = match MappedRing::attach_file(path) {
             Ok(ring) => ring,
             Err(error) => {
-                let why = format_guarded(self.alloc, format_args!("{error}"));
+                let why = format_diagnostic(format_args!("{error}"));
                 self.pump.attach_failed(stem, why.as_str());
                 return;
             }
@@ -591,8 +582,8 @@ impl<'a> Loop<'a> {
         let started_ms = fs::metadata(path_of(telem.as_slice()))
             .and_then(|meta| meta.modified())
             .map_or(0, |at| nanos_since_epoch(at) / 1_000_000);
-        let meta = file_path(self.runs_dir.as_slice(), stem, ".meta", self.alloc);
-        let bytes = match read_bounded(path_of(meta.as_slice()), MOST_META_BYTES, self.alloc) {
+        let meta = file_path(self.runs_dir.as_slice(), stem, ".meta");
+        let bytes = match read_bounded(path_of(meta.as_slice()), MOST_META_BYTES) {
             Ok(bytes) => Some(bytes),
             // No meta: the run is listed by its stem, with no process to watch.
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -609,13 +600,13 @@ impl<'a> Loop<'a> {
             }
             None => None,
         };
-        let meta = RunMeta::parse(text, stem, started_ms, self.alloc);
+        let meta = RunMeta::parse(text, stem, started_ms);
         self.pump.attached(stem, Mapped(ring), meta);
     }
 
     fn read_build(&mut self, name: &str, modified: u64) {
-        let path = file_path(self.runs_dir.as_slice(), name, "", self.alloc);
-        match read_bounded(path_of(path.as_slice()), MOST_BUILD_BYTES, self.alloc) {
+        let path = file_path(self.runs_dir.as_slice(), name, "");
+        match read_bounded(path_of(path.as_slice()), MOST_BUILD_BYTES) {
             Ok(bytes) => self.pump.build_read(name, modified, bytes.as_slice()),
             // Deleted since the listing: not there.
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -625,7 +616,7 @@ impl<'a> Loop<'a> {
 
     fn remove(&mut self, stem: &str) {
         for suffix in [".telem", ".meta"] {
-            let path = file_path(self.runs_dir.as_slice(), stem, suffix, self.alloc);
+            let path = file_path(self.runs_dir.as_slice(), stem, suffix);
             match fs::remove_file(path_of(path.as_slice())) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -665,7 +656,7 @@ impl<'a> Loop<'a> {
                 continue;
             }
             if found.contains(PollEvents::IN) || found.contains(PollEvents::HUP) || found.contains(PollEvents::ERR) {
-                read_conn(conn, &mut self.pump, self.alloc, now);
+                read_conn(conn, &mut self.pump, now);
             }
             if found.contains(PollEvents::OUT) && !conn.gone {
                 flush(conn);
@@ -702,8 +693,8 @@ impl<'a> Loop<'a> {
                     id,
                     stream,
                     phase: Phase::Reading,
-                    inbox: CapVec::new(),
-                    outbox: CapVec::new(),
+                    inbox: Vec::new(),
+                    outbox: Vec::new(),
                     sent: 0,
                     deadline: Some(now.saturating_add(REQUEST_WAIT)),
                     gone: false,
@@ -715,7 +706,7 @@ impl<'a> Loop<'a> {
 }
 
 /// What `conn` sent, read without waiting, then taken: a request answered, a viewer's frames.
-fn read_conn<'a>(conn: &mut Conn, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>, now: Duration) {
+fn read_conn<'a>(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
     let room = match conn.phase {
         Phase::Reading => MAX_HTTP_HEADER_BYTES,
         Phase::Ws => MOST_CLIENT_FRAME + MOST_FRAME_HEADER,
@@ -756,7 +747,7 @@ fn read_conn<'a>(conn: &mut Conn, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>,
         }
     }
     match conn.phase {
-        Phase::Reading => answer(conn, pump, alloc, now),
+        Phase::Reading => answer(conn, pump, now),
         Phase::Ws => take_frames(conn, pump, now),
         Phase::Closing { .. } => {}
     }
@@ -764,7 +755,7 @@ fn read_conn<'a>(conn: &mut Conn, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>,
 
 /// `conn`'s request answered once its headers are in: a viewer's upgrade, or one answer and
 /// the close.
-fn answer<'a>(conn: &mut Conn, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>, now: Duration) {
+fn answer<'a>(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
     let Some(end) = find_header_end(conn.inbox.as_slice()) else {
         if conn.inbox.len() >= MAX_HTTP_HEADER_BYTES {
             conn.gone = true;
@@ -806,7 +797,7 @@ fn answer<'a>(conn: &mut Conn, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>, no
                     conn.gone = true;
                     return;
                 };
-                let reply = format_guarded(alloc, format_args!(
+                let reply = format_diagnostic(format_args!(
                     "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
                 ));
                 conn.outbox.extend_from_slice(reply.as_str().as_bytes());
@@ -822,11 +813,11 @@ fn answer<'a>(conn: &mut Conn, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>, no
                 take_frames(conn, pump, now);
                 return;
             }
-            Some(_) => push_http(&mut conn.outbox, "503 Service Unavailable", "text/plain", cors, b"viewer client cap reached", alloc),
-            None => push_http(&mut conn.outbox, "400 Bad Request", "text/plain", cors, b"missing Sec-WebSocket-Key", alloc),
+            Some(_) => push_http(&mut conn.outbox, "503 Service Unavailable", "text/plain", cors, b"viewer client cap reached"),
+            None => push_http(&mut conn.outbox, "400 Bad Request", "text/plain", cors, b"missing Sec-WebSocket-Key"),
         }
     } else {
-        route(method, path, query, cors, &mut conn.outbox, pump, alloc);
+        route(method, path, query, cors, &mut conn.outbox, pump);
     }
     close(conn, now);
 }
@@ -837,57 +828,56 @@ fn route<'a>(
     path: &str,
     query: &str,
     cors: &str,
-    out: &mut CapVec<u8>,
-    pump: &Pump<'a, Mapped>,
-    alloc: Alloc<'a>,
+    out: &mut Vec<u8>,
+    pump: &Pump<Mapped>,
 ) {
     match (method, path) {
         ("OPTIONS", _) => {
-            let head = format_guarded(alloc, format_args!(
+            let head = format_diagnostic(format_args!(
                 "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {cors}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: content-type\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             ));
             out.extend_from_slice(head.as_str().as_bytes());
         }
         ("GET", "/api/info") => {
-            let body = format_guarded(alloc, format_args!(r#"{{"version":1,"active_viewers":{}}}"#, pump.viewers()));
-            push_http(out, "200 OK", "application/json", cors, body.as_str().as_bytes(), alloc);
+            let body = format_diagnostic(format_args!(r#"{{"version":1,"active_viewers":{}}}"#, pump.viewers()));
+            push_http(out, "200 OK", "application/json", cors, body.as_str().as_bytes());
         }
-        ("GET", "/api/runs") => push_http(out, "200 OK", "application/json", cors, pump.runs_json().as_str().as_bytes(), alloc),
-        ("GET", "/api/builds") => push_http(out, "200 OK", "application/json", cors, pump.builds_json().as_str().as_bytes(), alloc),
+        ("GET", "/api/runs") => push_http(out, "200 OK", "application/json", cors, pump.runs_json().as_str().as_bytes()),
+        ("GET", "/api/builds") => push_http(out, "200 OK", "application/json", cors, pump.builds_json().as_str().as_bytes()),
         ("GET", "/api/topology") => {
-            let mut body = CapString::new();
-            host_topology_json(&mut body, alloc);
-            push_http(out, "200 OK", "application/json", cors, body.as_str().as_bytes(), alloc);
+            let mut body = String::new();
+            host_topology_json(&mut body);
+            push_http(out, "200 OK", "application/json", cors, body.as_str().as_bytes());
         }
-        ("GET", "/api/source") => match read_source_snippet_json(query, alloc) {
-            Some(body) => push_http(out, "200 OK", "application/json", cors, body.as_bytes(), alloc),
-            None => push_http(out, "404 Not Found", "application/json", cors, br#"{"error":"source unavailable"}"#, alloc),
+        ("GET", "/api/source") => match read_source_snippet_json(query) {
+            Some(body) => push_http(out, "200 OK", "application/json", cors, body.as_bytes()),
+            None => push_http(out, "404 Not Found", "application/json", cors, br#"{"error":"source unavailable"}"#),
         },
         ("GET", "/api/resources") => {
-            let mut body = CapString::new();
-            let status = match resources::query_pid(query).and_then(|pid| procfd::gather(pid, alloc)) {
+            let mut body = String::new();
+            let status = match resources::query_pid(query).and_then(|pid| procfd::gather(pid)) {
                 Ok(facts) => {
-                    facts.write_json(&mut body, alloc);
+                    facts.write_json(&mut body);
                     "200 OK"
                 }
                 Err(error) => {
-                    error.write_json(&mut body, alloc);
+                    error.write_json(&mut body);
                     error.status()
                 }
             };
-            push_http(out, status, "application/json", cors, body.as_str().as_bytes(), alloc);
+            push_http(out, status, "application/json", cors, body.as_str().as_bytes());
         }
-        ("POST", "/api/toggle") => push_http(out, "200 OK", "application/json", cors, br#"{"ok":true}"#, alloc),
+        ("POST", "/api/toggle") => push_http(out, "200 OK", "application/json", cors, br#"{"ok":true}"#),
         ("GET", "/" | "/explore") => {
-            push_http(out, "200 OK", "text/html; charset=utf-8", cors, LOCAL_EXPLORE_HTML.as_bytes(), alloc);
+            push_http(out, "200 OK", "text/html; charset=utf-8", cors, LOCAL_EXPLORE_HTML.as_bytes());
         }
-        _ => push_http(out, "404 Not Found", "text/plain", cors, b"not found", alloc),
+        _ => push_http(out, "404 Not Found", "text/plain", cors, b"not found"),
     }
 }
 
 /// One HTTP answer, closing its connection, queued in `out`.
-fn push_http(out: &mut CapVec<u8>, status: &str, content_type: &str, cors_origin: &str, body: &[u8], alloc: Alloc<'_>) {
-    let head = format_guarded(alloc, format_args!(
+fn push_http(out: &mut Vec<u8>, status: &str, content_type: &str, cors_origin: &str, body: &[u8]) {
+    let head = format_diagnostic(format_args!(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nAccess-Control-Allow-Private-Network: true\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     ));
@@ -904,7 +894,7 @@ fn close(conn: &mut Conn, now: Duration) {
 
 /// A viewer's whole frames taken from the front of its inbox: a close answered and the
 /// connection closed, a ping answered with its pong, the rest passed over.
-fn take_frames<'a>(conn: &mut Conn, pump: &mut Pump<'a, Mapped>, now: Duration) {
+fn take_frames<'a>(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
     let mut at = 0;
     while let Some(rest) = conn.inbox.get(at..) {
         let (opcode, size, start, len, mask) = match client_frame(rest) {
@@ -1007,7 +997,7 @@ fn unmask(masked: &[u8], mask: [u8; 4], into: &mut [u8]) -> usize {
 }
 
 /// A server-to-client (unmasked) RFC 6455 frame (`0x81` text, `0x82` binary), appended to `out`.
-fn push_ws_frame(out: &mut CapVec<u8>, sent: usize, fin_opcode: u8, payload: &[u8]) -> bool {
+fn push_ws_frame(out: &mut Vec<u8>, sent: usize, fin_opcode: u8, payload: &[u8]) -> bool {
     let len = payload.len();
     let header = if len <= 125 { 2 } else if len <= 65535 { 4 } else { 10 };
     let room = MOST_QUEUED.saturating_sub(out.len().saturating_sub(sent));
@@ -1088,9 +1078,9 @@ fn report(what: core::fmt::Arguments<'_>) {
 }
 
 /// `<dir>/<name><suffix>` and a NUL: a `CStr`, or (without the NUL, [`path_of`]) a `Path`.
-fn file_path<'a>(dir: &[u8], name: &str, suffix: &str, alloc: Alloc<'a>) -> CapVec<u8> {
+fn file_path<'a>(dir: &[u8], name: &str, suffix: &str) -> Vec<u8> {
     {
-        let mut path = CapVec::with_capacity(dir.len() + name.len() + suffix.len() + 2);
+        let mut path = Vec::with_capacity(dir.len() + name.len() + suffix.len() + 2);
         path.extend_from_slice(dir);
         path.push(b'/');
         path.extend_from_slice(name.as_bytes());
@@ -1110,7 +1100,7 @@ fn nanos_since_epoch(at: SystemTime) -> u64 {
 }
 
 /// The file at `path`, refused (`FileTooLarge`) past `most` bytes.
-fn read_bounded<P: AsRef<Path> + ?Sized>(path: &P, most: usize, alloc: Alloc<'_>) -> io::Result<CapVec<u8>> {
+fn read_bounded<P: AsRef<Path> + ?Sized>(path: &P, most: usize) -> io::Result<Vec<u8>> {
     use std::os::unix::fs::OpenOptionsExt;
 
     // The viewer has one event loop. A FIFO must not wait for a writer on open.
@@ -1120,7 +1110,7 @@ fn read_bounded<P: AsRef<Path> + ?Sized>(path: &P, most: usize, alloc: Alloc<'_>
     if !file.metadata()?.is_file() {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
-    let mut bytes = CapVec::new();
+    let mut bytes = Vec::new();
     let mut chunk = [0u8; 8192];
     // Bounded by `most`: each read adds to `bytes` or ends the loop.
     loop {
@@ -1168,7 +1158,7 @@ fn escape_json(s: &str) -> String {
 }
 
 /// Appends live host CPU, cache, memory and NUMA topology to the response.
-pub fn host_topology_json(out: &mut CapString, alloc: Alloc<'_>) {
+pub fn host_topology_json(out: &mut String) {
     #[cfg(target_os = "macos")]
     {
         fn sysctl_bytes(name: &CStr, bytes: &mut [u8]) -> io::Result<Option<usize>> {
@@ -1215,11 +1205,10 @@ pub fn host_topology_json(out: &mut CapString, alloc: Alloc<'_>) {
         let l1d = sysctl_u64(c"hw.perflevel0.l1dcachesize").max(sysctl_u64(c"hw.l1dcachesize"));
         let l2 = sysctl_u64(c"hw.perflevel0.l2cachesize").max(sysctl_u64(c"hw.l2cachesize"));
         let mem = sysctl_u64(c"hw.memsize");
-        crate::guarded::write_fmt(out, format_args!(
+        write_fmt(out, format_args!(
             r#"{{"arch":"aarch64","os":"macos","brand":"{}","ncpu":{ncpu},"p_cores":{p_cores},"e_cores":{e_cores},"numa_nodes":1,"l1d_bytes":{l1d},"l2_bytes":{l2},"mem_bytes":{mem}}}"#,
             escape_json(&brand),
-        ),
-        alloc);
+        ));
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -1233,18 +1222,17 @@ pub fn host_topology_json(out: &mut CapString, alloc: Alloc<'_>) {
                     .max(1)
             })
             .unwrap_or(1);
-        crate::guarded::write_fmt(out, format_args!(
+        write_fmt(out, format_args!(
             r#"{{"arch":"{}","os":"linux","brand":"Linux Host","ncpu":{ncpu},"p_cores":{ncpu},"e_cores":0,"numa_nodes":{numa_nodes},"l1d_bytes":0,"l2_bytes":0,"mem_bytes":0}}"#,
             std::env::consts::ARCH,
-        ),
-        alloc);
+        ));
     }
 }
 
 fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
     {
-        let mut out = CapVec::with_capacity(bytes.len());
+        let mut out = Vec::with_capacity(bytes.len());
         let mut rest = bytes;
         while let Some((&byte, tail)) = rest.split_first() {
             rest = tail;
@@ -1269,7 +1257,7 @@ fn percent_decode(input: &str) -> String {
 }
 
 /// Reads up to 2500 lines of a regular source file of at most 512 KiB.
-fn read_source_snippet_json(query: &str, alloc: Alloc<'_>) -> Option<String> {
+fn read_source_snippet_json(query: &str) -> Option<String> {
     let mut file: Option<String> = None;
     let mut line: usize = 1;
     for pair in query.split('&') {
@@ -1293,7 +1281,7 @@ fn read_source_snippet_json(query: &str, alloc: Alloc<'_>) -> Option<String> {
     if !matches!(ext, "rs" | "ts" | "js" | "c" | "h" | "cpp" | "toml") {
         return None;
     }
-    let bytes = read_bounded(path, 512 * 1024, alloc).ok()?;
+    let bytes = read_bounded(path, 512 * 1024).ok()?;
     let content = core::str::from_utf8(bytes.as_slice()).ok()?;
     let mut out = format!(r#"{{"file":"{}","line":{line},"full":true,"lines":["#, escape_json(&path_str));
     let mut first = true;
@@ -1348,7 +1336,7 @@ pub fn open_browser_url(url: &str) -> bool {
 
 /// RFC 6455 `Sec-WebSocket-Accept = base64(SHA-1(key || GUID))`.
 /// An invalid encoder result refuses the upgrade.
-pub fn ws_accept_key(key: &str) -> Option<blaze_own::FixedString<28>> {
+pub fn ws_accept_key(key: &str) -> Option<arrayvec::ArrayString<28>> {
     let mut sha1 = sha1::Sha1::default();
     sha1::Digest::update(&mut sha1, key.as_bytes());
     sha1::Digest::update(&mut sha1, WS_GUID.as_bytes());
@@ -1359,10 +1347,19 @@ pub fn ws_accept_key(key: &str) -> Option<blaze_own::FixedString<28>> {
         report(format_args!("blaze viewer: expected a 28-byte WebSocket accept key, got {encoded:?}"));
         return None;
     };
-    let mut accept = blaze_own::FixedString::new();
-    let Ok(text) = core::str::from_utf8(&out) else { return None };
-    if accept.try_push_str(text).is_err() { return None; }
-    Some(accept)
+    arrayvec::ArrayString::from(core::str::from_utf8(&out).ok()?).ok()
+}
+
+fn write_fmt(out: &mut String, args: core::fmt::Arguments<'_>) {
+    if out.write_fmt(args).is_err() {
+        out.push_str("<formatting failed>");
+    }
+}
+
+fn format_diagnostic(args: core::fmt::Arguments<'_>) -> String {
+    let mut text = String::new();
+    write_fmt(&mut text, args);
+    text
 }
 
 const LOCAL_EXPLORE_HTML: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>blaze explore (local)</title>
@@ -1409,10 +1406,9 @@ mod tests {
         assert_eq!(client_frame(&[0x89, 0x80 | 126, 0x00, 126]), ClientFrame::Refused);
         assert_eq!(client_frame(&[0x82, 0x80 | 127, 0, 0, 0, 0, 0, 0x10, 0, 0]), ClientFrame::Refused);
         // Each length form of a server's frame.
-        let alloc = blaze_own::testing::heap().alloc();
         for (len, header) in [(0usize, 2usize), (125, 2), (126, 4), (65535, 4), (65536, 10)] {
-            let mut out = CapVec::new();
-            let payload = CapVec::from_iter(core::iter::repeat_n(7u8, len));
+            let mut out = Vec::new();
+            let payload = Vec::from_iter(core::iter::repeat_n(7u8, len));
             assert!(push_ws_frame(&mut out, 0, 0x82, payload.as_slice()));
             assert_eq!(out.as_slice().len(), header + len, "a frame of {len} bytes");
         }
@@ -1420,35 +1416,33 @@ mod tests {
 
     #[test]
     fn viewer_bounds_the_open_file_and_rejects_nonregular_input() {
-        let alloc = blaze_own::testing::heap().alloc();
         let dir = env::temp_dir();
-        assert!(matches!(read_bounded(&dir, 10, alloc), Err(error) if error.kind() == io::ErrorKind::InvalidInput));
+        assert!(matches!(read_bounded(&dir, 10), Err(error) if error.kind() == io::ErrorKind::InvalidInput));
         let path = dir.join(format!("blaze-viewer-source-{}.rs", process::id()));
         fs::write(&path, b"abcd").expect("write source");
-        assert_eq!(read_bounded(&path, 4, alloc).expect("source at limit").as_slice(), b"abcd");
-        assert!(matches!(read_bounded(&path, 3, alloc), Err(error) if error.kind() == io::ErrorKind::FileTooLarge));
+        assert_eq!(read_bounded(&path, 4).expect("source at limit").as_slice(), b"abcd");
+        assert!(matches!(read_bounded(&path, 3), Err(error) if error.kind() == io::ErrorKind::FileTooLarge));
         fs::remove_file(path).expect("remove source");
     }
 
     #[test]
     fn a_close_already_buffered_with_the_upgrade_needs_no_second_wake() {
-        let alloc = blaze_own::testing::heap().alloc();
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let _peer = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
         let (stream, _) = listener.accept().expect("accept");
-        let mut pump: Pump<'_, Mapped> = Pump::new(pump::Config::new(DEFAULT_IDLE_EXPIRY), Duration::ZERO, alloc);
+        let mut pump: Pump<Mapped> = Pump::new(pump::Config::new(DEFAULT_IDLE_EXPIRY), Duration::ZERO);
         let request = b"GET /ws HTTP/1.1\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n\x88\x80abcd";
         let mut conn = Conn {
             id: ConnId(1),
             stream,
             phase: Phase::Reading,
             inbox: { <[_]>::to_vec(request) },
-            outbox: CapVec::new(),
+            outbox: Vec::new(),
             sent: 0,
             deadline: None,
             gone: false,
         };
-        answer(&mut conn, &mut pump, alloc, Duration::ZERO);
+        answer(&mut conn, &mut pump, Duration::ZERO);
         assert_eq!(pump.viewers(), 0);
         assert_eq!(conn.phase, Phase::Closing { shut: false });
         assert!(conn.outbox.as_slice().ends_with(&[0x88, 0]));
@@ -1456,9 +1450,8 @@ mod tests {
 
     #[test]
     fn control_frames_count_their_headers_against_the_queue_limit() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut out = CapVec::from_iter(core::iter::repeat_n(0u8, MOST_QUEUED - 3));
+            let mut out = Vec::from_iter(core::iter::repeat_n(0u8, MOST_QUEUED - 3));
             assert!(!push_ws_frame(&mut out, 0, 0x8a, b"hi"));
             assert_eq!(out.as_slice().len(), MOST_QUEUED - 3);
             assert!(push_ws_frame(&mut out, 1, 0x8a, b"hi"));
@@ -1472,7 +1465,7 @@ mod tests {
         let lock = dir.join(blaze_launch::telemetry::VIEWER_LOCK_LEAF);
         fs::create_dir_all(&lock).expect("a directory cannot be opened read-write as the lock file");
         let config = ViewerConfig { runs_dir: dir.clone(), port: 0, idle_expiry: DEFAULT_IDLE_EXPIRY };
-        let result = start_in(config, blaze_own::testing::heap().shared(), Monotonic::new());
+        let result = start_in(config, Monotonic::new());
         assert!(matches!(result, Err(ViewerError::RunsDir { path, .. }) if path == lock));
         fs::remove_dir(lock).expect("remove lock directory");
         fs::remove_dir(dir).expect("remove runs directory");
@@ -1483,14 +1476,13 @@ mod tests {
     fn directory_notifications_coalesce_and_leave_the_next_batch_pollable() {
         let dir = env::temp_dir().join(format!("blaze-viewer-watch-test-{}", process::id()));
         fs::create_dir(&dir).expect("create runs directory");
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut watch = watch_runs_dir(&dir, alloc).expect("watch runs directory");
+        let mut watch = watch_runs_dir(&dir).expect("watch runs directory");
         for i in 0..150 {
             fs::write(dir.join(i.to_string()), b"").expect("create entry");
         }
         {
-            let mut fds = CapVec::new();
-            let mut seen = CapVec::new();
+            let mut fds = Vec::new();
+            let mut seen = Vec::new();
             watch.poll_fds(&mut fds);
             for _ in 0..2 {
                 assert!(matches!(watch::readable(WAITING_FOR, fds.as_mut_slice(), Deadline::PASSED, &Monotonic::new()), Ok(Waited::Ready(1))));
@@ -1510,7 +1502,7 @@ mod tests {
         fs::create_dir_all(&dir).expect("create runs dir");
 
         let config = ViewerConfig { runs_dir: dir.to_path_buf(), port: 0, idle_expiry: Duration::from_secs(30) };
-        let mut handle = start_in(config, blaze_own::testing::heap().shared(), Monotonic::new()).expect("start viewer");
+        let mut handle = start_in(config, Monotonic::new()).expect("start viewer");
         let port = handle.addr().port();
 
         // 1. Before any tab connects: active_viewers == 0 -> `blaze run --open` would open browser.
@@ -1578,9 +1570,8 @@ mod tests {
         // 5. Read WebSocket frames until we see both the live build snapshot and the packed
         //    binary event batch frame (`0x82`, magic `'B'`, version `1`, 2 x 64B Events). Each
         //    read waits at most the stream's 3 s timeout, and at most 256 are made.
-        let stream_alloc = blaze_own::testing::heap().alloc();
         {
-            let mut raw_stream = CapVec::new();
+            let mut raw_stream = Vec::new();
             let mut buf = [0u8; 4096];
             let mut saw_binary_events = false;
             let mut saw_builds = false;

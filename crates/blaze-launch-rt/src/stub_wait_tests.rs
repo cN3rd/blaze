@@ -16,10 +16,6 @@ use blaze_core::wait::{Clock, Deadline, Monotonic};
 
 use super::{Answer, Overran, Waiters, Waiting};
 
-/// Counts each test thread's allocations: test 3's measure.
-#[global_allocator]
-static ALLOC: blaze_alloc_count::Counting = blaze_alloc_count::Counting;
-
 /// The launcher's start chooses blaze-core's direct driver (a program thread has no wait
 /// ring); this binary does the same, once, before its first wait.
 pub(crate) fn direct() {
@@ -180,45 +176,4 @@ fn an_unanswered_stub_overruns_its_deadline() {
         other => panic!("an unanswered wait ended {other:?}, not at its deadline"),
     }
     assert_eq!(waiters.popped(), Some(Waiting { row, slot: SLOT, thread: 0 }), "the waiting row was not on the ring");
-}
-
-/// The cause D6 removes: the stub's path allocates. On a fresh thread, `claim` (the ring's
-/// push inside it) and a `wait` that really sleeps in the kernel until another thread
-/// answers allocate nothing at all (the old `resolve` made an `Arc` and a queue node for
-/// each first call). Doc: "the stub path allocates nothing".
-/// Prints `test stub_wait::tests::the_stub_path_allocates_nothing ... ok`.
-#[test]
-fn the_stub_path_allocates_nothing() {
-    const SLOT: u32 = 9;
-    direct();
-    assert!(blaze_alloc_count::installed(), "the counting allocator is not this binary's: the count would be vacuous");
-    let waiters = rows(4);
-    let claimed = AtomicBool::new(false);
-    let (answer, used) = in_scope(|scope| {
-        let waiter = scope.spawn(|| {
-            blaze_alloc_count::measure(|| {
-                let clock = Monotonic::new();
-                let deadline = Deadline::after(clock.now(), LONG);
-                let row = waiters.claim(SLOT, 0).expect("a free row");
-                claimed.store(true, Ordering::Release);
-                let answer = waiters.wait(row, deadline, &clock);
-                waiters.release(row);
-                answer
-            })
-        });
-        // The answer comes after the waiter is (most likely) asleep in the kernel: the
-        // measured path includes the kernel wait, not only the first look.
-        let popped: [Waiting; 1] = pop_all(&waiters);
-        let clock = Monotonic::new();
-        let deadline = Deadline::after(clock.now(), LONG);
-        while !claimed.load(Ordering::Acquire) {
-            assert!(!deadline.passed(clock.now()), "the claim did not return within {LONG:?}");
-            std::thread::yield_now();
-        }
-        std::thread::sleep(Duration::from_millis(50));
-        waiters.answer(popped[0].row, Answer::Bound);
-        waiter.join().expect("the waiting thread")
-    });
-    assert_eq!(answer, Ok(Answer::Bound));
-    assert_eq!(used.allocations, 0, "the stub path allocates nothing: it allocated {used:?}");
 }

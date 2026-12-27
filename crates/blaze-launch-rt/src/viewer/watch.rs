@@ -105,7 +105,6 @@ pub(super) use self::linux::Watch;
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use blaze_own::Alloc;
     use std::vec::Vec;
     use rustix::{fs, io::Errno};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -157,7 +156,7 @@ mod macos {
 
         /// The descriptors to poll for reads: the kqueue's alone (it polls readable while it
         /// holds an event).
-        pub fn poll_fds(&self, into: &mut Vec<PollFd>, alloc: Alloc<'_>) {
+        pub fn poll_fds(&self, into: &mut Vec<PollFd>) {
             into.push(pollin(self.kq.as_raw_fd()));
         }
 
@@ -182,7 +181,7 @@ mod macos {
 
         /// What the kqueue holds, read without waiting, appended to `seen`; `polled` is what
         /// [`Watch::poll_fds`] pushed, after the poll.
-        pub fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>, alloc: Alloc<'_>) -> Result<(), WatchError> {
+        pub fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>) -> Result<(), WatchError> {
             if !polled.iter().any(|fd| fd.found() != PollEvents::empty()) {
                 return Ok(());
             }

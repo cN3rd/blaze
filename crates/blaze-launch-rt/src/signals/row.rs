@@ -18,20 +18,8 @@
 //! No lock, no allocation, atomics only: async-signal-safe. A handler on the WRITER's own thread
 //! cannot interrupt a write (signals.rs blocks the owned signals on the writing thread around
 //! it); a handler on another thread spins at most `tries` times.
-//!
-//! Every atomic here, the fences and `spin_loop` are blaze-check's under `--cfg blaze_check`
-//! (the `use` lines below), so the interleaving checker sees each load, store, fence and retry
-//! as one step. Proven by the checker (`row_model.rs`) with two planted bugs it must catch:
-//! [`Plant::BumpOnce`] (a writer with no odd claim) and [`Plant::NoRecheck`] (a reader that does
-//! not load the sequence again).
 
-#[cfg(blaze_check)]
-use blaze_check::hint::spin_loop;
-#[cfg(blaze_check)]
-use blaze_check::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
-#[cfg(not(blaze_check))]
 use core::hint::spin_loop;
-#[cfg(not(blaze_check))]
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
 
 /// One recorded action, as plain words: `handler` is the `sa_sigaction` word (`SIG_DFL` is 0),
@@ -47,28 +35,6 @@ pub(super) struct Value<const W: usize> {
 /// took turns) for that long. The caller stops the process naming the signal (rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Busy;
-
-/// How a write or a read is carried out. `None` in every build; the other two are the
-/// interleaving test's planted bugs (row_model.rs), each one half of the protocol removed.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Plant {
-    None,
-    /// A writer that bumps the sequence once: no odd claim and no fence, the fields stored
-    /// first and `seq + 2` stored `Release` after. A reader can return a half-written value
-    /// and two writers can interleave. [`Row::read_with`] ignores it.
-    #[cfg_attr(
-        not(all(test, blaze_check)),
-        expect(dead_code, reason = "the seqlock's planted writer bug (signals/row_model.rs)")
-    )]
-    BumpOnce,
-    /// A reader that returns the fields after its first even sequence load, with no fence and
-    /// no second load: a write between its loads goes unseen. [`Row::replace`] ignores it.
-    #[cfg_attr(
-        not(all(test, blaze_check)),
-        expect(dead_code, reason = "the seqlock's planted reader bug (signals/row_model.rs)")
-    )]
-    NoRecheck,
-}
 
 /// The seqlocked row: a sequence and the fields of one [`Value`].
 pub(super) struct Row<const W: usize> {
@@ -90,15 +56,7 @@ impl<const W: usize> Row<W> {
     }
 
     /// Writes `value` and answers the value it replaced. `tries` bounds the claim.
-    pub(super) fn replace(&self, value: &Value<W>, tries: u32, plant: Plant) -> Result<Value<W>, Busy> {
-        if let Plant::BumpOnce = plant {
-            // The planted bug: no claim, fields first, the sequence after.
-            let before = self.fields();
-            self.store(value);
-            let seq = self.seq.load(Ordering::Relaxed);
-            self.seq.store(seq.wrapping_add(2), Ordering::Release);
-            return Ok(before);
-        }
+    pub(super) fn replace(&self, value: &Value<W>, tries: u32) -> Result<Value<W>, Busy> {
         let mut tried = 0u32;
         let claimed = loop {
             let seq = self.seq.load(Ordering::Relaxed);
@@ -128,27 +86,16 @@ impl<const W: usize> Row<W> {
 
     /// Reads one whole value. `tries` bounds the attempts.
     pub(super) fn read(&self, tries: u32) -> Result<Value<W>, Busy> {
-        self.read_with(tries, Plant::None).map(|(value, _attempts)| value)
-    }
-
-    /// [`Row::read`], answering also the attempts it took (1: the first settled; more: the
-    /// sequence was odd or moved between the two loads, and the read went again). The model
-    /// test counts retries with it and passes [`Plant::NoRecheck`] as its control.
-    pub(super) fn read_with(&self, tries: u32, plant: Plant) -> Result<(Value<W>, u32), Busy> {
         let mut tried = 0u32;
         loop {
             let first = self.seq.load(Ordering::Acquire);
             if first & 1 == 0 {
                 let value = self.fields();
-                if let Plant::NoRecheck = plant {
-                    // The planted bug: no fence, no second load.
-                    return Ok((value, tried + 1));
-                }
                 // Acquire fence: a field load that read a later write's store synchronizes with
                 // that write's Release fence, so the load below sees its claim.
                 fence(Ordering::Acquire);
                 if self.seq.load(Ordering::Relaxed) == first {
-                    return Ok((value, tried + 1));
+                    return Ok(value);
                 }
             }
             tried += 1;

@@ -34,7 +34,7 @@ fn push_old_lsof_record<'t>(
 /// per line, a record flushed at each `f`, a numeric `f` counted, an `IPv4`/`IPv6` record a
 /// socket split at `->`, its port the local end's last `:` segment, an empty state `LISTEN`
 /// unconnected and `ESTABLISHED` connected, an empty protocol `TCP`; `REG`/`VREG` a file.
-fn old_lsof_json<'a>(pid: u32, text: &str, alloc: Alloc<'a>) -> String {
+fn old_lsof_json<'a>(pid: u32, text: &str) -> String {
     {
         let mut fd_count: u32 = 0;
         let mut sockets = Vec::<OldLsofRow<'_>>::new();
@@ -69,20 +69,20 @@ fn old_lsof_json<'a>(pid: u32, text: &str, alloc: Alloc<'a>) -> String {
             push_old_lsof_record(ty, proto, name, state, &mut sockets, &mut files);
         }
         let mut out = String::new();
-        write_fmt(&mut out, format_args!(r#"{{"pid":{pid},"fd_count":{fd_count},"sockets":["#), alloc);
+        write_fmt(&mut out, format_args!(r#"{{"pid":{pid},"fd_count":{fd_count},"sockets":["#));
         for (i, (proto, local, remote, state, port)) in sockets.as_slice().iter().enumerate() {
             if i > 0 {
                 out.push(',');
             }
             out.push_str(r#"{"proto":""#);
-            push_json_text(&mut out, proto, alloc);
+            push_json_text(&mut out, proto);
             out.push_str(r#"","local":""#);
-            push_json_text(&mut out, local, alloc);
+            push_json_text(&mut out, local);
             out.push_str(r#"","remote":""#);
-            push_json_text(&mut out, remote, alloc);
+            push_json_text(&mut out, remote);
             out.push_str(r#"","state":""#);
-            push_json_text(&mut out, state, alloc);
-            write_fmt(&mut out, format_args!(r#"","port":{port}}}"#), alloc);
+            push_json_text(&mut out, state);
+            write_fmt(&mut out, format_args!(r#"","port":{port}}}"#));
         }
         out.push_str(r#"],"files":["#);
         for (i, f) in files.as_slice().iter().enumerate() {
@@ -90,7 +90,7 @@ fn old_lsof_json<'a>(pid: u32, text: &str, alloc: Alloc<'a>) -> String {
                 out.push(',');
             }
             out.push('"');
-            push_json_text(&mut out, f, alloc);
+            push_json_text(&mut out, f);
             out.push('"');
         }
         out.push_str("]}");
@@ -152,8 +152,8 @@ fn v6(words: [u16; 8], port: u16) -> End {
 const UNSET: End = End { ip: Ip::V4([0; 4]), port: 0 };
 
 /// The facts `LSOF` says, as the drivers gather them: descriptors 0 (a terminal) and 3..=9.
-fn facts(alloc: Alloc<'_>) -> Resources<'_> {
-    let mut facts = Resources::new_in(4242, alloc);
+fn facts() -> Resources {
+    let mut facts = Resources::new_in(4242);
     facts.fd_count = 8;
     let tcp = |local, remote, state| Socket { proto: Proto::Tcp, local, remote, state: Some(state) };
     let udp = |local, remote| Socket { proto: Proto::Udp, local, remote, state: None };
@@ -173,10 +173,9 @@ fn facts(alloc: Alloc<'_>) -> Resources<'_> {
 
 #[test]
 fn the_answer_is_the_old_parsers_for_the_same_facts() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let old = old_lsof_json(4242, LSOF, alloc);
+    let old = old_lsof_json(4242, LSOF);
     let mut new = String::new();
-    facts(alloc).write_json(&mut new, alloc);
+    facts().write_json(&mut new);
     assert_eq!(new.as_str(), old.as_str());
     assert!(old.as_str().contains(r#"{"proto":"UDP","local":"*:5353","remote":"","state":"LISTEN","port":5353}"#), "{}", old.as_str());
     assert!(old.as_str().contains(r#""local":"*:*","remote":"","state":"CLOSED","port":0"#), "{}", old.as_str());
@@ -184,9 +183,8 @@ fn the_answer_is_the_old_parsers_for_the_same_facts() {
 
 #[test]
 fn no_process_is_the_old_empty_answer() {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut out = String::new();
-    Resources::new_in(0, alloc).write_json(&mut out, alloc);
+    Resources::new_in(0).write_json(&mut out);
     assert_eq!(out.as_str(), r#"{"pid":0,"fd_count":0,"sockets":[],"files":[]}"#);
     assert_eq!(query_pid(""), Ok(0));
     assert_eq!(query_pid("pid=42"), Ok(42));
@@ -196,8 +194,7 @@ fn no_process_is_the_old_empty_answer() {
 
 #[test]
 fn the_caps_are_the_old_ones() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut facts = Resources::new_in(1, alloc);
+    let mut facts = Resources::new_in(1);
     for port in 1..=60 {
         facts.push_socket(Socket { proto: Proto::Tcp, local: v4(127, 0, 0, 1, port), remote: UNSET, state: Some(TcpState::Listen) });
         facts.push_file(b"/f");
@@ -207,7 +204,6 @@ fn the_caps_are_the_old_ones() {
 
 #[test]
 fn v6_addresses_are_written_as_inet_ntop_writes_them() {
-    let alloc = blaze_own::testing::heap().alloc();
     let cases: [([u16; 8], &str); 8] = [
         ([0, 0, 0, 0, 0, 0, 0, 1], "[::1]:1"),
         ([0x2001, 0xdb8, 0, 0, 1, 0, 0, 1], "[2001:db8::1:0:0:1]:1"),
@@ -220,11 +216,11 @@ fn v6_addresses_are_written_as_inet_ntop_writes_them() {
     ];
     for (words, text) in cases {
         let mut out = String::new();
-        write_end(&mut out, v6(words, 1), alloc);
+        write_end(&mut out, v6(words, 1));
         assert_eq!(out.as_str(), text, "{words:x?}");
     }
     let mut out = String::new();
-    write_end(&mut out, v6([0; 8], 443), alloc);
+    write_end(&mut out, v6([0; 8], 443));
     assert_eq!(out.as_str(), "*:443");
 }
 
@@ -245,7 +241,6 @@ const UDP: &[u8] = b"   sl  local_address rem_address   st tx_queue rx_queue tr 
 #[cfg(target_endian = "little")]
 #[test]
 fn the_linux_tables_are_read_by_inode_in_descriptor_order() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let links: [&[u8]; 7] =
             [b"socket:[111]", b"/tmp/x.log", b"pipe:[5]", b"socket:[444]", b"socket:[333]", b"socket:[999]", b"socket:[222]"];
@@ -262,12 +257,12 @@ fn the_linux_tables_are_read_by_inode_in_descriptor_order() {
         proc_net_sockets(UDP, Proto::Udp, false, wanted.as_slice(), &mut sockets).unwrap();
         assert_eq!(sockets.as_slice().len(), 4, "inode 555 is not the process's, 999 is no IP socket");
         sockets.as_mut_slice().sort_unstable_by_key(|&(inode, _)| inode);
-        let mut facts = Resources::new_in(7, alloc);
+        let mut facts = Resources::new_in(7);
         for link in links {
             facts.add_linux_fd(link, sockets.as_slice());
         }
         let mut out = String::new();
-        facts.write_json(&mut out, alloc);
+        facts.write_json(&mut out);
         assert_eq!(
             out.as_str(),
             concat!(
@@ -284,7 +279,6 @@ fn the_linux_tables_are_read_by_inode_in_descriptor_order() {
 
 #[test]
 fn a_malformed_table_line_is_refused_by_line_and_column() {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut sockets = Vec::new();
     let table = b"header\n   0: 0100007F:A3D1 00000000:0000 0A 0:0 0:0 0 1000 0 111\n   1: 0100007G:A3D1 00000000:0000 0A 0:0 0:0 0 1000 0 222\n";
     assert_eq!(
@@ -300,7 +294,6 @@ fn a_malformed_table_line_is_refused_by_line_and_column() {
 
 #[test]
 fn a_refusal_names_the_call_the_pid_and_the_errno() {
-    let alloc = blaze_own::testing::heap().alloc();
     let error = ResourcesError {
         call: "proc_pidinfo(PROC_PIDLISTFDS)",
         pid: 99,
@@ -309,15 +302,14 @@ fn a_refusal_names_the_call_the_pid_and_the_errno() {
         refused: Refused::Gone,
     };
     let mut out = String::new();
-    error.write_json(&mut out, alloc);
+    error.write_json(&mut out);
     assert_eq!(out.as_str(), r#"{"error":{"call":"proc_pidinfo(PROC_PIDLISTFDS)","pid":99,"errno":3,"name":"ESRCH"}}"#);
     assert_eq!(error.status(), "404 Not Found");
 }
 
 #[test]
 fn a_path_that_is_not_utf8_is_written_lossily() {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut out = String::new();
-    push_json_bytes(&mut out, b"/a\xffb\n", alloc);
+    push_json_bytes(&mut out, b"/a\xffb\n");
     assert_eq!(out.as_str(), "/a\u{FFFD}b\\n");
 }

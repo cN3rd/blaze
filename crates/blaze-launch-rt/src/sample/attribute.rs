@@ -34,14 +34,10 @@
 //! sorted by symbol and edges by (caller, callee), each unique: a function of the multiset of
 //! entries, whatever order the rings gave them in.
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::Symbol;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::cap;
+use std::collections::TryReserveError;
 use blaze_tier::sample::{EdgeRow, Profile, ProfileRow, SampleEntry, Startup};
 
 
@@ -114,7 +110,7 @@ pub(crate) enum Plant {
     None,
     /// The link register taken as the caller everywhere (D100 point 3 as first written): in a
     /// non-leaf body it names the function itself.
-    #[cfg_attr(not(all(test, not(blaze_check))), expect(dead_code, reason = "the attribution's planted-bug control (sample/attribute_tests.rs)"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "the attribution's planted-bug control (sample/attribute_tests.rs)"))]
     LrAlways,
 }
 
@@ -166,21 +162,19 @@ pub struct Summary {
 pub fn attribute<'a>(
     entries: &[SampleEntry],
     placed: &Placed<'_>,
-    alloc: Alloc<'a>,
-) -> Result<(Profile<'a>, Summary), AttributeError> {
-    attribute_with(entries, placed, alloc, Plant::None)
+) -> Result<(Profile, Summary), AttributeError> {
+    attribute_with(entries, placed, Plant::None)
 }
 
 pub(crate) fn attribute_with<'a>(
     entries: &[SampleEntry],
     placed: &Placed<'_>,
-    alloc: Alloc<'a>,
     plant: Plant,
-) -> Result<(Profile<'a>, Summary), AttributeError> {
+) -> Result<(Profile, Summary), AttributeError> {
     {
     let mut summary = Summary::default();
-    let mut leaves = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?;
-    let mut pairs = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?;
+    let mut leaves = Vec::try_with_capacity(entries.len()).map_err(AttributeError::Alloc)?;
+    let mut pairs = Vec::try_with_capacity(entries.len()).map_err(AttributeError::Alloc)?;
     for entry in entries {
         let Some(leaf) = placed.find(entry.pc) else {
             summary.outside += 1;
@@ -204,7 +198,7 @@ pub(crate) fn attribute_with<'a>(
             None => summary.caller_outside += 1,
         }
     }
-    let mut profile = Profile::new_in(alloc);
+    let mut profile = Profile::new();
     leaves.as_mut_slice().sort_unstable();
     for run in leaves.as_slice().chunk_by(|a, b| a == b) {
         if let Some(&symbol) = run.first() {
@@ -230,21 +224,21 @@ fn count(len: usize, symbol: Symbol, caller: Option<Symbol>) -> Result<u32, Attr
 
 /// The startup record as the parent's first-call machine sees calls come: each symbol's first
 /// call, in order, until the program's entry has returned control ([`FirstCalls::close`]).
-pub struct FirstCalls<'a> {
-    startup: Startup<'a>,
+pub struct FirstCalls {
+    startup: Startup,
     /// Membership only. Inserting an early key must not shift every later symbol.
-    seen: cap::BTreeMap<Symbol, ()>,
+    seen: std::collections::BTreeMap<Symbol, ()>,
     closed: bool,
 }
 
-impl<'a> FirstCalls<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> FirstCalls<'a> {
-        FirstCalls { startup: Startup::new_in(alloc), seen: cap::BTreeMap::new(), closed: false }
+impl<'a> FirstCalls {
+    pub fn new_in() -> FirstCalls {
+        FirstCalls { startup: Startup::new(), seen: std::collections::BTreeMap::new(), closed: false }
     }
 
     /// `symbol` was called for the first time in this run, as far as the caller knows; a symbol
     /// already recorded is nothing, and so is any call after [`FirstCalls::close`].
-    pub fn called(&mut self, symbol: Symbol) -> Result<(), AllocFailure> {
+    pub fn called(&mut self, symbol: Symbol) -> Result<(), TryReserveError> {
         if self.closed || self.seen.contains_key(&symbol) {
             return Ok(());
         }
@@ -262,15 +256,15 @@ impl<'a> FirstCalls<'a> {
     }
 
     /// The record.
-    pub fn record(self) -> Startup<'a> {
+    pub fn record(self) -> Startup {
         self.startup
     }
 }
 
 /// Why attribution refused, naming the thing (rule 19); the design point is D100 point 4.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum AttributeError {
-    Alloc(AllocFailure),
+    Alloc(TryReserveError),
     /// A placed range of no bytes.
     EmptyRange { symbol: Symbol, low: u64, high: u64 },
     /// Two placed ranges overlap: `second` begins at `at`, inside `first`.
@@ -282,7 +276,7 @@ pub enum AttributeError {
 impl fmt::Display for AttributeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            AttributeError::Alloc(error) => write!(f, "sample attribution allocation failed: {error}"),
+            AttributeError::Alloc(ref error) => write!(f, "sample attribution allocation failed: {error}"),
             AttributeError::EmptyRange { symbol, low, high } => write!(
                 f,
                 "attribution (D100 point 4): the placed range of {:02x?} is empty ({low:#x}..{high:#x})",

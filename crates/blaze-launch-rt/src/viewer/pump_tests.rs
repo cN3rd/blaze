@@ -4,10 +4,8 @@
 //! directory event: the runs list read once), then the timer's rule as a property over random
 //! histories.
 
-use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_sim::{Config as SimConfig, Tape};
 
@@ -45,22 +43,19 @@ impl Queue {
 
 const MS: Duration = Duration::from_millis(1);
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 fn config() -> Config {
     Config::new(Duration::from_secs(60))
 }
 
 /// A pump that has listed `run-a.telem` and attached it (process 7, `waiting` events).
-fn with_run(waiting: u64) -> Pump<'static, Queue> {
-    let mut pump = Pump::new(config(), Duration::ZERO, alloc());
+fn with_run(waiting: u64) -> Pump<Queue> {
+    let mut pump = Pump::new(config(), Duration::ZERO);
     pump.take_actions();
     pump.listed(&[Listed { name: "run-a.telem", modified: 1 }, Listed { name: "run-a.meta", modified: 1 }]);
     let asked = pump.take_actions();
     assert!(matches!(asked.as_slice(), [Action::Attach { stem }] if stem.as_str() == "run-a"));
-    let meta = RunMeta::parse(Some("pid=7\npackage=demo\nstarted_ms=5\nslot=2:old\nslot=1:a\nslot=2:b\n"), "run-a", 0, alloc());
+    let meta = RunMeta::parse(Some("pid=7\npackage=demo\nstarted_ms=5\nslot=2:old\nslot=1:a\nslot=2:b\n"), "run-a", 0);
     pump.attached("run-a", Queue { waiting, pushed: waiting }, meta);
     pump
 }
@@ -96,7 +91,7 @@ fn a_viewer_arms_the_timer_and_is_sent_the_snapshots() {
     assert!(pump.ticking());
     assert_eq!(pump.next_deadline(), Some(MS * 3), "armed at once: the first drain is now");
     let asked = pump.take_actions();
-    { let alloc = alloc();
+    {
         let mut texts = Vec::new();
         for action in asked.as_slice().iter() {
             if let Action::SendText { to: ConnId(1), text } = action {
@@ -164,7 +159,7 @@ fn the_last_viewer_leaving_disarms_the_timer() {
 
 #[test]
 fn directory_events_read_the_runs_list_once() {
-    let mut pump: Pump<'_, Queue> = Pump::new(config(), Duration::ZERO, alloc());
+    let mut pump: Pump<Queue> = Pump::new(config(), Duration::ZERO);
     assert_eq!(listings(pump.take_actions().as_slice()), 1, "the first listing");
     // Three changes while that listing is out: one more listing after it, not three.
     pump.dir_changed();
@@ -188,7 +183,7 @@ fn directory_events_read_the_runs_list_once() {
 
 #[test]
 fn a_listing_reserves_build_slots_and_broadcasts_only_the_final_snapshots() {
-    let mut pump: Pump<'_, Queue> = Pump::new(Config { builds_most: 2, ..config() }, Duration::ZERO, alloc());
+    let mut pump: Pump<Queue> = Pump::new(Config { builds_most: 2, ..config() }, Duration::ZERO);
     pump.take_actions();
     pump.listed(&[
         Listed { name: "a.build.json", modified: 1 },
@@ -216,7 +211,7 @@ fn a_listing_reserves_build_slots_and_broadcasts_only_the_final_snapshots() {
         [Action::Report { error: PumpError::TooManyBuilds { .. } }]
     ));
     for stem in ["a", "b"] {
-        pump.attached(stem, Queue { waiting: 0, pushed: 0 }, RunMeta::parse(None, stem, 0, alloc()));
+        pump.attached(stem, Queue { waiting: 0, pushed: 0 }, RunMeta::parse(None, stem, 0));
     }
     let actions = pump.take_actions();
     assert_eq!(actions.as_slice().len(), 3, "two starts and one runs snapshot");
@@ -260,9 +255,9 @@ fn an_exit_ends_the_run_and_idle_stops_the_viewer() {
 
 #[test]
 fn collected_runs_and_survivors_keep_id_order() {
-    let mut pump = Pump::new(config(), Duration::ZERO, alloc());
+    let mut pump = Pump::new(config(), Duration::ZERO);
     for (stem, pid) in [("d", "pid=4"), ("b", "pid=2"), ("a", "pid=1"), ("c", "pid=3")] {
-        let meta = RunMeta::parse(Some(pid), stem, 0, alloc());
+        let meta = RunMeta::parse(Some(pid), stem, 0);
         pump.attached(stem, Queue { waiting: 0, pushed: 0 }, meta);
     }
     pump.exited(3);
@@ -280,7 +275,7 @@ fn collected_runs_and_survivors_keep_id_order() {
 
 #[test]
 fn a_ring_that_does_not_attach_is_retried_then_reported() {
-    let mut pump: Pump<'_, Queue> = Pump::new(config(), Duration::ZERO, alloc());
+    let mut pump: Pump<Queue> = Pump::new(config(), Duration::ZERO);
     pump.take_actions();
     pump.listed(&[Listed { name: "x.telem", modified: 1 }]);
     pump.take_actions();
@@ -302,8 +297,8 @@ fn a_ring_that_does_not_attach_is_retried_then_reported() {
 /// and a run is not ended; nothing sent to viewers while there are none; no deadline before
 /// the clock.
 fn history(tape: &Tape) {
-    { let alloc = alloc();
-        let mut pump: Pump<'_, Queue> = Pump::new(config(), Duration::ZERO, alloc);
+    {
+        let mut pump: Pump<Queue> = Pump::new(config(), Duration::ZERO);
         let mut now = Duration::ZERO;
         let mut next_conn = 0u64;
         let mut conns = Vec::<ConnId>::new();
@@ -325,9 +320,9 @@ fn history(tape: &Tape) {
                 }
                 2 => {
                     pids += 1;
-                    let name = crate::guarded::format(alloc, format_args!("r{pids}"));
-                    let text = crate::guarded::format(alloc, format_args!("pid={pids}\n"));
-                    let meta = RunMeta::parse(Some(text.as_str()), name.as_str(), 0, alloc);
+                    let name = format!("r{pids}");
+                    let text = format!("pid={pids}\n");
+                    let meta = RunMeta::parse(Some(text.as_str()), name.as_str(), 0);
                     pump.attached(name.as_str(), Queue { waiting: 0, pushed: 0 }, meta);
                 }
                 3 => {

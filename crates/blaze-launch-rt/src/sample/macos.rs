@@ -21,7 +21,6 @@
 //! why, and sample/tests.rs resolves each at run time. The launcher is an arm64 process, not
 //! arm64e, so the registers `thread_get_state` gives carry no pointer signature.
 
-use blaze_own::SharedAlloc;
 use core::ffi::{CStr, c_int};
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
@@ -124,7 +123,7 @@ pub const SYMBOLS: [(&CStr, &str); 6] = [
     (c"thread_get_state", "reads the stopped thread's pc, fp and lr"),
 ];
 
-#[cfg(all(test, not(blaze_check)))]
+#[cfg(test)]
 pub(super) const READ_SYMBOL: (&CStr, &str) =
     (c"mach_vm_read_overwrite", "reads a sample word only if mapped and readable");
 
@@ -150,9 +149,9 @@ struct Slot {
 }
 
 /// The program threads the control thread samples: a fixed table, allocated once.
-pub struct Threads<'a> {
+pub struct Threads {
     id: u64,
-    slots: super::Slots<'a, Slot>,
+    slots: Vec<Slot>,
     cursor: AtomicUsize,
 }
 
@@ -175,13 +174,13 @@ fn current_port(thread: u32) -> Result<Port, SampleError> {
     Ok(port)
 }
 
-impl<'a> Threads<'a> {
+impl<'a> Threads {
     /// A table for at most `capacity` live threads, allocated now in `alloc`.
-    pub fn try_new_in(capacity: u32, alloc: SharedAlloc<'a>) -> Result<Threads<'a>, SampleError> {
+    pub fn try_new_in(capacity: u32) -> Result<Threads, SampleError> {
         if capacity == 0 {
             return Err(SampleError::Zero { what: "the sampler's thread table" });
         }
-        let slots = super::slots(capacity, "the sampler's thread table", alloc, || {
+        let slots = super::slots(capacity, "the sampler's thread table", || {
             Ok(Slot {
                 phase: AtomicU32::new(FREE),
                 port: AtomicU32::new(0),
@@ -200,10 +199,10 @@ impl<'a> Threads<'a> {
     pub fn register_current(&self, index: u32) -> Result<Ticket, SampleError> {
         let (low, high) = crate::sys::stack()
             .map_err(|error| SampleError::Kernel { call: error.call, code: error.errno, thread: index })?;
-        let Some((at, slot)) = super::claim_slot(self.slots.0.as_slice(), &self.cursor, |slot| {
+        let Some((at, slot)) = super::claim_slot(self.slots.as_slice(), &self.cursor, |slot| {
             slot.phase.compare_exchange(FREE, WRITING, Ordering::Acquire, Ordering::Relaxed).is_ok()
         }) else {
-            return Err(super::full(self.slots.0.len()));
+            return Err(super::full(self.slots.len()));
         };
         let port = current_port(index).inspect_err(|_| slot.phase.store(FREE, Ordering::Release))?;
         slot.port.store(port, Ordering::Relaxed);
@@ -223,7 +222,7 @@ impl<'a> Threads<'a> {
         if ticket.table != self.id {
             return Err(SampleError::WrongTable);
         }
-        let Some(slot) = self.slots.0.as_slice().get(ticket.slot) else { return Err(SampleError::WrongTable) };
+        let Some(slot) = self.slots.as_slice().get(ticket.slot) else { return Err(SampleError::WrongTable) };
         if slot.phase.swap(GONE, Ordering::AcqRel) == LIVE {
             self.reap(slot)?;
         }
@@ -235,7 +234,7 @@ impl<'a> Threads<'a> {
         at: usize,
         read: impl FnOnce(Port, Bounds, u32) -> Result<T, SampleError>,
     ) -> Result<Option<T>, SampleError> {
-        let Some(slot) = self.slots.0.as_slice().get(at) else { return Ok(None) };
+        let Some(slot) = self.slots.as_slice().get(at) else { return Ok(None) };
         if slot.phase.compare_exchange(LIVE, PINNED, Ordering::Acquire, Ordering::Relaxed).is_err() {
             return Ok(None);
         }
@@ -260,11 +259,11 @@ impl<'a> Threads<'a> {
     }
 }
 
-impl Drop for Threads<'_> {
+impl Drop for Threads {
     fn drop(&mut self) {
         // Exclusive access rules out a concurrent pass or registration. A
         // ticket can outlive a non-static table, so reclaim live ports too.
-        for slot in self.slots.0.as_slice().iter() {
+        for slot in self.slots.as_slice().iter() {
             if slot.phase.load(Ordering::Acquire) == LIVE {
                 super::register::record_leave(self.reap(slot));
             }
@@ -296,8 +295,8 @@ fn release_port(port: Port, thread: u32) -> Result<(), SampleError> {
 /// until `plan`'s deadline or maximum. Runs on the calling thread, which must not be registered in
 /// `threads` (it is skipped by port if it is) and is `ring`'s only producer.
 pub fn run<C: Clock>(
-    threads: &Threads<'_>,
-    ring: &Ring<'_>,
+    threads: &Threads,
+    ring: &Ring,
     code: CodeRange,
     plan: Plan,
     clock: &C,
@@ -311,8 +310,8 @@ pub fn run<C: Clock>(
 }
 
 fn passes<C: Clock>(
-    threads: &Threads<'_>,
-    ring: &Ring<'_>,
+    threads: &Threads,
+    ring: &Ring,
     code: CodeRange,
     plan: Plan,
     clock: &C,
@@ -328,7 +327,7 @@ fn passes<C: Clock>(
             Step::Sleep { until_ns } => clock.sleep_until_ns(until_ns)?,
             Step::Sample { budget } => {
                 let mut count = 0u64;
-                for at in rotation.pass(threads.slots.0.len()) {
+                for at in rotation.pass(threads.slots.len()) {
                     if count >= budget {
                         rotation.resume_at(at);
                         break;
@@ -368,7 +367,7 @@ fn sample_one(
     bounds: Bounds,
     code: CodeRange,
     thread: u32,
-    ring: &Ring<'_>,
+    ring: &Ring,
 ) -> Result<Sampled, SampleError> {
     let state_words = size_of::<State>() / size_of::<u32>();
     let Ok(words) = u32::try_from(state_words) else {

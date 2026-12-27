@@ -15,7 +15,6 @@
 
 #![cfg(all(any(target_os = "macos", target_os = "linux"), target_arch = "aarch64"))]
 
-use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol as CodeSymbol;
 #[cfg(target_os = "macos")]
 use blaze_export::native_dylib::write;
@@ -31,10 +30,6 @@ use blaze_launch_rt::run_mode::{Act, CName, Event, Memory, Outside, Placing, Roo
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region};
 use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
-use std::vec::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 use blaze_run::SlotId;
 
 const LIBRARY: RecordId = RecordId([0x5c; 32]);
@@ -59,9 +54,6 @@ const ZERO_AT: u64 = DATA_AT + 0x40;
 const MOV_W0_7: u32 = 0x5280_00E0;
 const RET: u32 = 0xd65f_03c0;
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 fn thunk_of(slot: SlotId) -> u64 {
     0x7000_0000 + 16 * u64::from(slot.0)
@@ -147,7 +139,7 @@ fn lib_system() -> Linked<'static> {
 /// one GOT cell bound to libc's `puts`, the BNL2 descriptor at `DATA_AT` (one Rust word at
 /// `WORDS_AT`, one initializer cell at `INITS_AT` rebased to `c_ret`, no pointer rows, the names
 /// table at `ZERO_AT` in the zero fill: the child reads no name), 16 bytes of zero fill.
-fn image(alloc: Alloc<'_>) -> Image<'static> {
+fn image() -> Image<'static> {
     let rows: [(Region, u64, u64, u8); 12] = [
         (Region::Text, START, 12, 2),
         (Region::Const, START + 12, 0, 0),
@@ -162,9 +154,9 @@ fn image(alloc: Alloc<'_>) -> Image<'static> {
         (Region::ThreadZero, ZERO_AT, 0, 0),
         (Region::Zero, ZERO_AT, 16, 3),
     ];
-    let mut regions = CapVec::new();
+    let mut regions = Vec::new();
     regions.extend(rows.map(|(region, at, len, align_log2)| Placed { region, at, len, align_log2 }));
-    let mut bytes = CapVec::from_iter(core::iter::repeat_n(0u8, (ZERO_AT - START) as usize));
+    let mut bytes = Vec::from_iter(core::iter::repeat_n(0u8, (ZERO_AT - START) as usize));
     put32(&mut bytes, START, MOV_W0_7);
     put32(&mut bytes, START + 4, RET);
     put32(&mut bytes, START + 8, RET);
@@ -196,26 +188,25 @@ fn image(alloc: Alloc<'_>) -> Image<'static> {
         file_start: START,
         end: ZERO_AT + 16,
         fixups: <[_]>::to_vec(&fixups),
-        tls: CapVec::new(),
+        tls: Vec::new(),
         imports: <[_]>::to_vec(&[Import { name: puts, weak: false }]),
         exports: <[_]>::to_vec(&[(descriptor, DATA_AT), (ret, START + 8), (seven, START)]),
         words: <[_]>::to_vec(&[word]),
         inits: 1,
         descriptor_at: DATA_AT,
         libraries: <[_]>::to_vec(&[lib_system()]),
-        unwind: CapVec::new(),
-        frames: CapVec::new(),
-        eh_pointers: CapVec::new(),
+        unwind: Vec::new(),
+        frames: Vec::new(),
+        eh_pointers: Vec::new(),
     }
 }
 
 /// The library record filed as the parent files it: `<folder>/<the record's 64 hex>`, in a
 /// folder of this test's own under the system's temporary folder.
 fn filed(test: &str) -> std::path::PathBuf {
-    let a = alloc();
-    let img = { let alloc = a; image(alloc) };
-    let mut file = CapVec::new();
-    ({ let alloc = a; write(&img, IDENT, &mut file, alloc) }).expect("the writer accepts the image");
+    let img = { let alloc = a; image() };
+    let mut file = Vec::new();
+    ({ let alloc = a; write(&img, IDENT, &mut file) }).expect("the writer accepts the image");
     let folder = std::env::temp_dir().join(format!("blaze-native-load-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
     let mut path = [0u8; PATH_MOST];
@@ -227,15 +218,14 @@ fn filed(test: &str) -> std::path::PathBuf {
 
 /// Run mode told the parent's `Native { LIBRARY, [RUST_WORD at slot 1] }` after the entry: the
 /// act it asks the driver to carry.
-fn told(mode: &mut RunMode<'static>) {
-    let a = alloc();
-    let mut acts = CapVec::<Act>::new();
-    mode.start(ENTRY, &mut (&mut *acts, a)).expect("the entry is numbered");
-    let mut frame = CapVec::<u8>::new();
+fn told(mode: &mut RunMode) {
+    let mut acts = Vec::<Act>::new();
+    mode.start(ENTRY, &mut *acts).expect("the entry is numbered");
+    let mut frame = Vec::<u8>::new();
     let pairs = [Declared { symbol: RUST_WORD, slot: Slot(1) }];
-    Down::Native { library: LIBRARY, words: List::of(&pairs) }.encode(1, &mut (&mut *frame, a)).expect("Native encodes");
+    Down::Native { library: LIBRARY, words: List::of(&pairs) }.encode(1, &mut *frame).expect("Native encodes");
     acts.clear();
-    mode.on(Event::Frame(&frame), &mut (&mut *acts, a)).expect("Native is read");
+    mode.on(Event::Frame(&frame), &mut *acts).expect("Native is read");
     assert!(acts.iter().any(|act| matches!(act, Act::Native { record } if *record == LIBRARY)), "the driver is asked to load it: {:?}", acts.as_slice());
 }
 
@@ -244,7 +234,7 @@ fn told(mode: &mut RunMode<'static>) {
 #[test]
 fn a_c_function_of_the_loaded_library_returns_its_value() {
     let folder = filed("value");
-    let mut mode = RunMode::new(alloc());
+    let mut mode = RunMode::new();
     told(&mut mode);
     let mut natives = DlNatives::new(folder.as_os_str().as_encoded_bytes()).expect("the folder fits");
     let loaded = match mode.load_native(&mut natives, &mut SlotsOnly) {
@@ -311,7 +301,7 @@ fn run_inits_invokes_initializers_and_refuses_null_cell() {
     );
 
     let folder = filed("preopen");
-    let mut mode = RunMode::new(alloc());
+    let mut mode = RunMode::new();
     told(&mut mode);
     let mut preopened = DlNatives::open_record(folder.as_os_str().as_encoded_bytes(), LIBRARY)
         .unwrap_or_else(|e| panic!("preopen failed: {e}"));
@@ -376,7 +366,7 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
     // 1. Control: a hand-laid `.so` that does NOT link/export `pthread_atfork` MUST fail
     //    `native_lib::bind` — proving `DlNatives::lookup` has NO silent fallback to launcher stubs.
     let plain_folder = filed("nonshared-control");
-    let mut plain_mode = RunMode::new(alloc());
+    let mut plain_mode = RunMode::new();
     told(&mut plain_mode);
     let mut plain_natives = DlNatives::new(plain_folder.as_os_str().as_encoded_bytes()).expect("folder fits");
     plain_mode
@@ -396,7 +386,6 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
     //    containing the synthesized glibc `libc_nonshared.a` stubs bound to this guest `.so`'s own `__dso_handle`.
     const GUEST_LIB: RecordId = RecordId([0x6d; 32]);
     const GUEST_IDENT: &str = "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d";
-    let a = alloc();
     let imports: [&[u8]; 4] = [b"__cxa_at_quick_exit", b"__cxa_atexit", b"__register_atfork", b"__stack_chk_fail"];
     let names: [(&[u8], Resolution); 9] = [
         (imports[0], Resolution::Import { index: 0, weak: false }),
@@ -411,17 +400,17 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
     ];
     let plan = { let alloc = a;
         Plan {
-            objects: CapVec::new(),
-            names: CapVec::from_slice(&names),
-            words: CapVec::new(),
-            imports: CapVec::from_slice(&imports),
-            dropped: CapVec::new(),
-            libraries: CapVec::from_slice(&[lib_system()]),
+            objects: Vec::new(),
+            names: (&names).to_vec(),
+            words: Vec::new(),
+            imports: (&imports).to_vec(),
+            dropped: Vec::new(),
+            libraries: (&[lib_system()]).to_vec(),
         }
     };
-    let laid = lay(&plan, &[], Layout::LINUX_ARM64, a).expect("blaze-native layout::lay with nonshared stubs");
+    let laid = lay(&plan, &[], Layout::LINUX_ARM64).expect("blaze-native layout::lay with nonshared stubs");
     let laid = laid;
-    let mut file = CapVec::new();
+    let mut file = Vec::new();
     ({ let alloc = a; write(&laid, GUEST_IDENT, &mut file) }).expect("native_so::write");
 
     let guest_folder = std::env::temp_dir().join(format!("blaze-native-load-{}-guest-nonshared", std::process::id()));

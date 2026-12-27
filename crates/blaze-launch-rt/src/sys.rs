@@ -11,10 +11,8 @@
 //! at one address, no thread's state decides which it is, and nothing is `mprotect`ed after
 //! the views are made. (The JITs of V8, JavaScriptCore and LuaJIT document the same layout.)
 //!
-//! Writes to code go through [`WxWriteGuard`] / [`TypedCodeWindow`], which enforces the W^X
-//! typestate transition `Writable -> flush_icache() -> Executable` at compile time so un-flushed
-//! bytes cannot be exposed as executable and executable windows cannot be written without
-//! transitioning state.
+//! [`WxWriteGuard`] borrows the writable view exclusively. The normal write path consumes the
+//! guard and flushes the executable view before the caller publishes the address.
 //!
 //! - **Linux**: a `memfd` mapped twice, `MAP_SHARED`. On AArch64 a write is followed by the
 //!   cache maintenance (`dc cvau`, `ic ivau`) and by `membarrier(PRIVATE_EXPEDITED_SYNC_CORE)`,
@@ -69,7 +67,6 @@ use self::alloc::collections::BTreeMap;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use blaze_own::perm_token::{Executable, TypedCodeWindow, WindowBoundsError, Writable};
 use rustix::io::Errno;
 
 #[cfg(test)]
@@ -128,16 +125,6 @@ fn retry_interrupted<T, E>(
     }
 }
 
-/// Maps a [`WindowBoundsError`] onto [`SysError`] (`EFAULT`).
-fn window_bounds_err(call: &'static str, base_at: usize, err: WindowBoundsError) -> SysError {
-    SysError {
-        call,
-        errno: Errno::FAULT.raw_os_error().into(),
-        at: base_at.saturating_add(err.offset),
-        len: err.write_len,
-    }
-}
-
 /// The page size.
 pub fn page() -> Result<usize, SysError> {
     #[cfg(unix)]
@@ -164,78 +151,79 @@ pub fn page() -> Result<usize, SysError> {
 
 /// Scoped W^X write guard over a sub-range `at..at + len` of a [`Code`] mapping.
 ///
-/// Wraps [`TypedCodeWindow<'a, Writable>`] so bytes may only be mutated through the read/write
-/// view while this guard is live. Transitioning to [`TypedCodeWindow<'a, Executable>`] requires
-/// calling [`WxWriteGuard::flush_to_exec`] (or [`WxWriteGuard::flush_icache_only`] before a
-/// batched [`Code::settle`]), which runs the platform instruction-cache maintenance on the
-/// aliased run view. Dropping the guard without flushing leaves the bytes written for
-/// non-executable data or a later batched [`Code::flush_range`].
+/// Flushing consumes the writable borrow and maintains the instruction cache on the aliased
+/// run view. Drop without flushing only for non-code data or a later [`Code::flush_range`].
 pub struct WxWriteGuard<'a> {
     call: &'static str,
     at: usize,
-    window: TypedCodeWindow<'a, Writable>,
+    write: &'a mut [u8],
+    exec: NonNull<u8>,
 }
 
-impl<'a> WxWriteGuard<'a> {
+impl WxWriteGuard<'_> {
     /// Length of this write window in bytes.
     #[inline]
     pub const fn len(&self) -> usize {
-        self.window.len()
+        self.write.len()
     }
 
     /// Returns `true` if the window covers zero bytes.
     #[inline]
     pub const fn is_empty(&self) -> bool {
-        self.window.is_empty()
+        self.write.is_empty()
     }
 
     /// Shared view of the bytes currently in the writable window.
     #[inline]
     pub const fn as_bytes(&self) -> &[u8] {
-        self.window.as_bytes()
+        self.write
     }
 
     /// Exclusive view of the bytes in the writable window.
     #[inline]
     pub const fn as_mut_bytes(&mut self) -> &mut [u8] {
-        self.window.as_mut_bytes()
+        self.write
+    }
+
+    fn range_mut(&mut self, offset: usize, len: usize) -> Result<&mut [u8], SysError> {
+        offset.checked_add(len).and_then(|end| self.write.get_mut(offset..end))
+            .ok_or(SysError {
+                call: self.call,
+                errno: Errno::FAULT.raw_os_error().into(),
+                at: self.at.saturating_add(offset),
+                len,
+            })
     }
 
     /// Copies `bytes` to `offset` inside this writable window without flushing instruction caches.
     #[inline]
     pub fn write_at(&mut self, offset: usize, bytes: &[u8]) -> Result<(), SysError> {
-        self.window
-            .write_at(offset, bytes)
-            .map_err(|err| window_bounds_err(self.call, self.at, err))
+        self.range_mut(offset, bytes.len())?.copy_from_slice(bytes);
+        Ok(())
     }
 
     /// Adds `delta` (wrapping) to the little-endian 64-bit word at `offset` (supports unaligned
     /// offsets such as `.eh_frame` `ABSPTR` fields).
     #[inline]
     pub fn add_u64_le(&mut self, offset: usize, delta: u64) -> Result<(), SysError> {
-        self.window
-            .add_u64_le(offset, delta)
-            .map_err(|err| window_bounds_err(self.call, self.at, err))
+        let dst = self.range_mut(offset, 8)?;
+        let mut raw = [0; 8];
+        raw.copy_from_slice(dst);
+        dst.copy_from_slice(&u64::from_le_bytes(raw).wrapping_add(delta).to_le_bytes());
+        Ok(())
     }
 
-    /// Invalidates instruction caches over this window's run view and settles all cores,
-    /// transitioning the typestate from [`Writable`] to [`Executable`].
+    /// Invalidates instruction caches over this window's run view and settles all cores.
     #[inline]
-    pub fn flush_to_exec(self) -> Result<TypedCodeWindow<'a, Executable>, SysError> {
-        self.window.flush_icache(flush_exec_and_settle)
+    pub fn flush_to_exec(self) -> Result<(), SysError> {
+        flush_exec_and_settle(self.exec, self.write.len())
     }
 
     /// Invalidates instruction caches over this window's run view without issuing a core-sync
-    /// barrier (caller calls [`Code::settle`] after a batch), transitioning to [`Executable`].
+    /// barrier (caller calls [`Code::settle`] after a batch).
     #[inline]
-    pub fn flush_icache_only(self) -> Result<TypedCodeWindow<'a, Executable>, SysError> {
-        self.window.flush_icache(flush_exec_icache)
-    }
-
-    /// Unwraps the underlying [`TypedCodeWindow<'a, Writable>`].
-    #[inline]
-    pub fn into_window(self) -> TypedCodeWindow<'a, Writable> {
-        self.window
+    pub fn flush_icache_only(self) -> Result<(), SysError> {
+        flush_exec_icache(self.exec, self.write.len())
     }
 }
 
@@ -415,18 +403,18 @@ impl Code {
         Ok(WxWriteGuard {
             call,
             at,
-            window: TypedCodeWindow::from_dual_view(write_slice, exec_ptr),
+            write: write_slice,
+            exec: exec_ptr,
         })
     }
 
-    /// Opens a [`WxWriteGuard`] over `at..at + len` in the [`Writable`] typestate.
+    /// Opens a [`WxWriteGuard`] over `at..at + len`.
     pub fn write_window(&mut self, at: usize, len: usize) -> Result<WxWriteGuard<'_>, SysError> {
         self.open_write_window("write", at, len)
     }
 
     /// Opens a [`WxWriteGuard`] over `at..at + len`, runs `f` to write bytes through the RW view,
-    /// and transitions `Writable -> flush_icache() -> Executable` (invalidating instruction caches
-    /// and settling all cores) before returning.
+    /// and invalidates instruction caches and settles all cores before returning.
     pub fn with_write_window<R>(
         &mut self,
         at: usize,
@@ -435,7 +423,7 @@ impl Code {
     ) -> Result<R, SysError> {
         let mut guard = self.open_write_window("write", at, len)?;
         let out = f(&mut guard)?;
-        let _exec: TypedCodeWindow<'_, Executable> = guard.flush_to_exec()?;
+        guard.flush_to_exec()?;
         Ok(out)
     }
 
@@ -493,8 +481,7 @@ impl Code {
     pub fn copy(&mut self, at: usize, bytes: &[u8]) -> Result<(), SysError> {
         let mut guard = self.open_write_window("write", at, bytes.len())?;
         guard.write_at(0, bytes)?;
-        let _exec = guard.flush_icache_only()?;
-        Ok(())
+        guard.flush_icache_only()
     }
 
     /// Every core runs what [`Code::copy`] wrote from here on: on AArch64 Linux,

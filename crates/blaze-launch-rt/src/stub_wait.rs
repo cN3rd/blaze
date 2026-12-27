@@ -32,16 +32,8 @@
 //! **Stops.** No free row ([`Full`]) and no answer by the deadline ([`Overran`]) stop the
 //! process (rule 18) with one `write` of a line built on the stack and `_exit(101)`.
 //!
-//! **Proof.** stub_wait_tests.rs (threads on the real kernel wait, the deadline, and the
-//! allocation count of the stub's path) and stub_wait_model.rs (the claim, ring and answer
-//! under the interleaving checker, `--cfg blaze_check`, with the planted bug
-//! [`Plant::PushBeforeSlot`] its oracle catches). Under `blaze_check` the atomics are the
-//! checker's and the kernel wait is a yield loop to the same deadline: the model checks the
-//! order of the stores and loads; the kernel's compare-and-block is the one step it does not.
+//! The tests exercise the real kernel wait and its deadline.
 
-#[cfg(blaze_check)]
-use blaze_check::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-#[cfg(not(blaze_check))]
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use core::{num::NonZeroU32, ptr, time::Duration};
 
@@ -182,7 +174,6 @@ pub const MOST_WAITERS: NonZeroU32 = NonZeroU32::MIN.saturating_add(MOST_WAITERS
 pub const STUB_BOUND: Duration = Duration::from_nanos(ASK_BOUND_NS.saturating_add(1_000_000_000));
 
 /// What [`Waiters::wait`] names as the wait it is (rule 15).
-#[cfg(not(blaze_check))]
 const WHAT: &str = "a stub's wait for its slot's code (stub_wait::Waiters::wait)";
 
 /// The status the process ends with when a stub stops it.
@@ -420,16 +411,6 @@ impl Overran {
     }
 }
 
-/// Where a stub's claim is wrong on purpose: the model test's control (rule 53).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Plant {
-    None,
-    /// The row's index is pushed before its slot and thread are written: the control thread
-    /// can pop it and answer BOUND for a slot the row does not hold yet.
-    #[cfg_attr(not(all(test, blaze_check)), expect(dead_code, reason = "the claim's planted-bug control (stub_wait_model.rs)"))]
-    PushBeforeSlot,
-}
-
 /// The rows and the ring: see the module's documentation.
 pub struct Waiters {
     most: NonZeroU32,
@@ -517,11 +498,6 @@ impl Waiters {
     ///
     /// Every row is claimed: [`Full`], which the stub stops the process with.
     pub fn claim(&self, slot: u32, thread: u64) -> Result<u32, Full> {
-        self.claim_with(slot, thread, Plant::None)
-    }
-
-    /// [`Waiters::claim`], with `plant` for the model test's control.
-    pub(crate) fn claim_with(&self, slot: u32, thread: u64, plant: Plant) -> Result<u32, Full> {
         let full = Full { slot, most: self.most() };
         // Spread a burst across distinct cache lines instead of contending on
         // every occupied prefix. The ticket is only a hint, even when it wraps.
@@ -532,22 +508,11 @@ impl Waiters {
             if row.state.compare_exchange(FREE, WAITING, Ordering::Acquire, Ordering::Relaxed).is_err() {
                 continue;
             }
-            let pushed = match plant {
-                Plant::None => {
-                    row.slot.store(slot, Ordering::Relaxed);
-                    row.thread.store(thread, Ordering::Relaxed);
-                    self.ring.push(index)
-                }
-                Plant::PushBeforeSlot => {
-                    let pushed = self.ring.push(index);
-                    row.slot.store(slot, Ordering::Relaxed);
-                    row.thread.store(thread, Ordering::Relaxed);
-                    pushed
-                }
-            };
+            row.slot.store(slot, Ordering::Relaxed);
+            row.thread.store(thread, Ordering::Relaxed);
             // A ring that refuses a claimed row's index is past the capacity the module's
             // "Capacity" proves: as full as no free row, and named the same way.
-            return match pushed {
+            return match self.ring.push(index) {
                 Ok(()) => Ok(index),
                 Err(RingRefused) => {
                     // No index was published, so only this claimer can see the row.
@@ -580,7 +545,6 @@ impl Waiters {
         let at = self.row(row);
         let slot = at.slot.load(Ordering::Relaxed);
         let bound = deadline.left(clock.now());
-        #[cfg(not(blaze_check))]
         loop {
             // Acquire: the control thread's answer released what it did before (the word's
             // store, for BOUND).
@@ -605,17 +569,6 @@ impl Waiters {
                 }
             }
         }
-        #[cfg(blaze_check)]
-        loop {
-            let state = at.state.load(Ordering::Acquire);
-            if state != WAITING {
-                return Ok(answered(row, state));
-            }
-            if deadline.passed(clock.now()) {
-                return Err(Overran::Deadline { slot, bound });
-            }
-            blaze_check::thread::yield_now();
-        }
     }
 
     /// Answers row `row`: stores the answer, then wakes its thread. The control thread's call,
@@ -628,7 +581,6 @@ impl Waiters {
         if let Err(was) = at.state.compare_exchange(WAITING, answer.state(), Ordering::Release, Ordering::Relaxed) {
             fault(row, "was answered while no thread waited in it", was);
         }
-        #[cfg(not(blaze_check))]
         wake_word(&at.state);
     }
 
@@ -831,10 +783,6 @@ impl core::fmt::Write for Line {
     }
 }
 
-#[cfg(all(test, not(blaze_check)))]
+#[cfg(test)]
 #[path = "stub_wait_tests.rs"]
 pub(crate) mod tests;
-
-#[cfg(all(test, blaze_check))]
-#[path = "stub_wait_model.rs"]
-mod model;

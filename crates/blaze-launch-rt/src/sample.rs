@@ -23,8 +23,6 @@ use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use std::vec::Vec;
-use blaze_own::DropWith;
-use blaze_own::SharedAlloc;
 use blaze_tier::sample::SampleEntry;
 
 pub mod clock;
@@ -37,39 +35,23 @@ pub mod attribute;
 pub mod register;
 pub mod ring;
 
-#[cfg(all(test, not(blaze_check)))]
+#[cfg(test)]
 mod tests;
 
-#[cfg(all(test, not(blaze_check)))]
+#[cfg(test)]
 mod attribute_tests;
 
-#[cfg(all(test, blaze_check))]
-mod ring_wait;
-
-/// The ring and thread tables can cross threads. Keep their shared allocation
-/// grant with the cleanup obligation, including during partial initialization.
-type Slots<'a, T> = (Vec<T>, SharedAlloc<'a>);
-
-fn slots<'a, T>(
+fn slots<T>(
     count: u32,
     what: &'static str,
-    shared: SharedAlloc<'a>,
     mut init: impl FnMut() -> Result<T, SampleError>,
-) -> Result<Slots<'a, T>, SampleError> {
-    fn release<T>( (values, shared): (Vec<T>, SharedAlloc<'_>)) {
-        drop(values);
+) -> Result<Vec<T>, SampleError> {
+    let mut values = Vec::try_with_capacity(count as usize)
+        .map_err(|_| SampleError::Alloc { what, count: u64::from(count) })?;
+    for _ in 0..count {
+        values.push(init()?);
     }
-    let cleanup: for<'b> fn((Vec<T>, SharedAlloc<'b>)) = release::<T>;
-    { 
-        let values = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved((count as usize))
-            .map_err(|_| SampleError::Alloc { what, count: u64::from(count) })?;
-        let mut slots = values;
-        for _ in 0..count {
-            // Reserved exactly count entries before the first fallible initializer.
-            slots.push(init()?);
-        }
-        Ok((slots, shared))
-    }
+    Ok(values)
 }
 
 fn full(len: usize) -> SampleError {
@@ -209,7 +191,7 @@ pub(crate) enum FramePlant {
     None,
     /// Checks only that `fp` is in `low..high`, not that the whole frame record is, nor its
     /// alignment: a frame pointer in the stack's last 8 bytes reads past `high`.
-    #[cfg_attr(not(all(test, not(blaze_check))), expect(dead_code, reason = "the frame check's planted-bug control (sample/tests.rs)"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "the frame check's planted-bug control (sample/tests.rs)"))]
     LowOnly,
 }
 

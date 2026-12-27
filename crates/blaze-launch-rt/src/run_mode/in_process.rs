@@ -17,7 +17,6 @@
 //!   (waking `control_in_process` via futex/ulock in microseconds), and `control_in_process` uses
 //!   `Shared::wait_timeout(TICK_MS)` for periodic hot-counter and eager-native checks.
 
-use core::alloc::Allocator;
 use core::ffi::{c_char, c_int};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -34,8 +33,6 @@ use blaze_launch::wire::RecordId;
 use blaze_launch::wire::run::Symbol as WireSymbol;
 use blaze_launch::wire::tier_up::{TierUpRequest, TierUpUp};
 use blaze_launch::Slot;
-use std::vec::Vec as OwnVec;
-use blaze_own::cap;
 use blaze_run::{SlotId, Why};
 
 use crate::native_lib::RecordFiles;
@@ -265,9 +262,9 @@ impl InProcessBridge {
 
     /// Waits up to `timeout` until guest bytes, a [`ShmPromoteRing`] hot-promotion request, or
     /// guest close is observed, then appends all available bytes into `into`.
-    pub fn recv_into<A: Allocator>(
+    pub fn recv_into(
         &self,
-        into: &mut OwnVec<u8, A>,
+        into: &mut Vec<u8>,
         timeout: Duration,
     ) -> InProcessRecv {
         self.recv_into_sink(into, timeout)
@@ -438,8 +435,7 @@ pub(super) fn build_guest_args(guest_args: &[&str]) -> Result<(c_int, *const *co
     if guest_args.iter().any(|arg| arg.as_bytes().contains(&0)) {
         return Err(RunModeError::BootImage { why: "guest argument contains a NUL byte" });
     }
-    let alloc = super::PROCESS_ALLOC.handle();
-    let mut args = { cap::Vec::with_capacity(guest_args.len() + 1) };
+    let mut args = { Vec::with_capacity(guest_args.len() + 1) };
     for arg in guest_args {
         let cstr = CString::new(arg.as_bytes())
             .map_err(|_| RunModeError::BootImage { why: "guest argument contains a NUL byte" })?;
@@ -483,7 +479,6 @@ pub fn run_in_process<S, B, F, O, T>(
     guest_args: &[&str],
     handed: InProcessHanded<F>,
     bind: B,
-    alloc: blaze_own::SharedAlloc<'static>,
 ) -> Result<i32, RunModeError>
 where
     S: RecordSource + RecordFiles + Sync,
@@ -527,7 +522,7 @@ where
 
     // A stop request or control failure can precede the guest's last frame. Keep its
     // entries until the scope has joined both threads, including guest TLS destruction.
-    let registry = personality::run_registry(alloc)?;
+    let registry = personality::run_registry()?;
     thread::scope(|scope| {
         let control = thread::Builder::new()
             .name("blaze-run-inproc-control".to_owned())
@@ -542,7 +537,6 @@ where
                     bind,
                     #[cfg(target_os = "macos")]
                     darwin_args,
-                    alloc,
                     open_bridge,
                     &ready,
                 );
@@ -680,7 +674,6 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
     boot_image: Option<(&[u8], Option<&[u8]>)>,
     bind: B,
     #[cfg(target_os = "macos")] darwin_args: (c_int, usize),
-    alloc: blaze_own::SharedAlloc<'static>,
     open_bridge: Option<(
         &crate::sys::Handoff<Option<RecordId>>,
         &crate::sys::Handoff<Result<crate::native_lib::DlNatives, RunModeError>>,
@@ -695,11 +688,9 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
         Ok(unwind) => unwind,
         Err(why) => return ready.send(Err(RunModeError::Unwinder(why))),
     };
-    let queue = alloc;
-    let alloc = alloc.local();
     #[cfg(target_os = "macos")]
     let bind = super::DarwinArgs { inner: bind, getters: None };
-    let mut memory = match NativeMemory::new(bind, alloc, queue, unwind) {
+    let mut memory = match NativeMemory::new(bind, unwind) {
         Ok(memory) => memory,
         Err(why) => return ready.send(Err(why)),
     };
@@ -711,8 +702,8 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
     _exit_guard = Some(shared.enter_control_thread());
     bridge.attach_guest_shared(Arc::clone(&shared));
 
-    let mut mode = RunMode::new(alloc);
-    let mut acts = cap::Vec::new();
+    let mut mode = RunMode::new();
+    let mut acts = Vec::new();
     let entry_symbol = entry;
     let entry = match mode.start(entry_symbol, &mut acts) {
         Ok(entry) => entry,
@@ -951,27 +942,22 @@ mod tests {
     use super::*;
     use crate::shm_jit_ring::PromoteKind;
 
-    #[cfg(not(blaze_check))]
     #[test]
     fn invalid_last_guest_arg_aborts_before_handoff() {
-        assert!(blaze_alloc_count::installed());
-        let result = blaze_alloc_count::assert_at_most(0, "invalid guest arguments", || {
-            build_guest_args(&["guest", "first", "bad\0last"])
-        });
+        let result = build_guest_args(&["guest", "first", "bad\0last"]);
         assert!(matches!(
             result,
             Err(RunModeError::BootImage { why: "guest argument contains a NUL byte" })
         ));
     }
 
-    #[cfg(all(unix, not(blaze_check)))]
+    #[cfg(unix)]
     #[test]
     fn hosted_setup_error_defers_mutator_end_until_tls_cleanup() {
         use crate::table::Told;
         crate::stub_wait::tests::direct();
-        let heap = blaze_own::testing::heap();
         let waiters = crate::stub_wait::Waiters::reserve(core::num::NonZeroU32::MIN).expect("reserve");
-        let shared = Arc::new(Shared::new(0, 0, 0, 0, 0..0, waiters, heap.shared()));
+        let shared = Arc::new(Shared::new(0, 0, 0, 0, 0..0, waiters));
         let thread = entry_thread::run(JIT_ENTRY_STACK_BYTES, || {
             let setup = || -> Result<(), &'static str> {
                 let adopted = crate::threads::adopt_scoped(&shared).expect("adopt");
@@ -988,7 +974,6 @@ mod tests {
         assert!(matches!(shared.wait_timeout(Duration::from_millis(1)), Some(Queued::Thread(Told::Ended { thread: id })) if id == thread));
     }
 
-    #[cfg(not(blaze_check))]
     #[test]
     fn in_process_serves_tls_first_call_before_stop() {
         use blaze_core::wait::{Clock, Deadline, Monotonic};
@@ -1017,10 +1002,9 @@ mod tests {
         }
 
         crate::stub_wait::tests::direct();
-        let heap = blaze_own::testing::heap();
         for exit in [EntryExit::Returned(7), EntryExit::Unwound] {
             let waiters = crate::stub_wait::Waiters::reserve(NonZeroU32::new(2).expect("two rows")).expect("reserve");
-            let shared = Arc::new(Shared::new(0, 0, 0, 0, 0..0, waiters, heap.shared()));
+            let shared = Arc::new(Shared::new(0, 0, 0, 0, 0..0, waiters));
             let bound = Arc::new(AtomicBool::new(false));
             thread::scope(|scope| {
                 let control = scope.spawn(|| {
@@ -1077,9 +1061,8 @@ mod tests {
         bridge.notify_parent_promote();
         assert!(bridge.has_parent_readable());
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut inbox = cap::Vec::new();
-        let recv = bridge.recv_into_sink(&mut (&mut inbox, alloc), Duration::from_millis(50));
+        let mut inbox = Vec::new();
+        let recv = bridge.recv_into_sink(&mut inbox, Duration::from_millis(50));
         assert!(matches!(recv, InProcessRecv::Bytes(n) if n > 0));
         let (item, consumed) = blaze_launch::wire::split(inbox.as_slice())
             .expect("valid frame")
@@ -1102,13 +1085,12 @@ mod tests {
         })
         .expect("bridge");
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut inbox = cap::Vec::new();
-        assert_eq!(bridge.recv_into_sink(&mut (&mut inbox, alloc), Duration::ZERO), InProcessRecv::TimedOut);
+        let mut inbox = Vec::new();
+        assert_eq!(bridge.recv_into_sink(&mut inbox, Duration::ZERO), InProcessRecv::TimedOut);
 
         bridge.close_guest();
         assert!(!bridge.send_to_guest(b"after-close"));
-        assert_eq!(bridge.recv_into_sink(&mut (&mut inbox, alloc), Duration::from_millis(50)), InProcessRecv::Closed);
+        assert_eq!(bridge.recv_into_sink(&mut inbox, Duration::from_millis(50)), InProcessRecv::Closed);
     }
 
     #[test]
@@ -1128,9 +1110,8 @@ mod tests {
         assert!(bridge.has_parent_readable());
         assert!(bridge.wait_parent_readable(Duration::from_millis(10)));
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut inbox = cap::Vec::new();
-        assert_eq!(bridge.recv_into_sink(&mut (&mut inbox, alloc), Duration::from_millis(10)), InProcessRecv::Bytes(4));
+        let mut inbox = Vec::new();
+        assert_eq!(bridge.recv_into_sink(&mut inbox, Duration::from_millis(10)), InProcessRecv::Bytes(4));
         assert_eq!(inbox.as_slice(), b"ping");
         assert!(!bridge.has_parent_readable());
 
@@ -1139,7 +1120,6 @@ mod tests {
         assert_eq!(bridge.take_runtime_error(), None);
     }
 
-    #[cfg(not(blaze_check))]
     #[test]
     fn in_process_teardown_serves_need_before_flush_completes() {
         use blaze_core::wait::{Clock as _, Deadline, Monotonic};
@@ -1154,7 +1134,6 @@ mod tests {
             0..0,
             crate::stub_wait::Waiters::reserve(core::num::NonZeroU32::new(16).expect("non-zero"))
                 .expect("waiters"),
-            blaze_own::testing::heap().shared(),
         ));
         let control_shared = Arc::clone(&shared);
         let control = thread::spawn(move || {

@@ -724,12 +724,9 @@ pub fn load_bundle_natives(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use super::*;
     use blaze_launch::bundle_archive::{NativeArtifactInput, encode_into, host_target_triple};
-    use blaze_own::cap;
 
-    use crate::guarded::guard;
 
     fn temp_dir_for(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -772,7 +769,6 @@ use super::*;
         use std::os::unix::ffi::OsStrExt as _;
         use std::os::unix::fs::PermissionsExt as _;
 
-        let alloc = blaze_own::testing::heap().alloc();
         let target = host_target_triple();
         let boot = b"BZEX01\0\0synthetic-boot";
         let payload = b"\xcf\xfa\xed\xfesynthetic-native-payload-for-round-trip-extraction";
@@ -785,8 +781,8 @@ use super::*;
             words: &[[0x44; 32]],
             payload,
         }];
-        let mut wire = cap::Vec::new();
-        encode_into(boot, &input, &mut (&mut wire, alloc)).expect("encode archive");
+        let mut wire = Vec::new();
+        encode_into(boot, &input, &mut wire).expect("encode archive");
 
         let view = BundleArchiveView::decode(wire.as_slice()).expect("decode archive");
         let entry = view.native(0).expect("native entry");
@@ -1005,7 +1001,6 @@ use super::*;
             }
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
         let rows = [
             (Region::Text, START, 24, 2),
             (Region::Const, START + 24, 0, 0),
@@ -1020,7 +1015,7 @@ use super::*;
             (Region::ThreadZero, ZERO_AT, 0, 0),
             (Region::Zero, ZERO_AT, 16, 3),
         ].map(|(region, at, len, align_log2)| Placed { region, at, len, align_log2 });
-        let mut bytes = { cap::Vec::from_iter(core::iter::repeat_n(0u8, usize::from_ne_bytes((ZERO_AT - START).to_ne_bytes()))) };
+        let mut bytes = { Vec::from_iter(core::iter::repeat_n(0u8, usize::from_ne_bytes((ZERO_AT - START).to_ne_bytes()))) };
         let put32 = |buf: &mut [u8], at: u64, v: u32| {
             let i = usize::from_ne_bytes((at - START).to_ne_bytes());
             buf[i..i + 4].copy_from_slice(&v.to_le_bytes());
@@ -1081,29 +1076,29 @@ use super::*;
         };
 
         let image = {
-            let mut regions = cap::Vec::new();
+            let mut regions = Vec::new();
             regions.extend(rows);
-            guard(Image {
+            Image {
                 platform,
                 regions,
                 bytes,
                 file_start: START,
                 end: ZERO_AT + 16,
                 fixups: <[_]>::to_vec(&fixups),
-                tls: cap::Vec::new(),
+                tls: Vec::new(),
                 imports: <[_]>::to_vec(&[Import { name: puts, weak: false }]),
                 exports: <[_]>::to_vec(&exports),
                 words: <[_]>::to_vec(&[word]),
                 inits: 1,
                 descriptor_at: DATA_AT,
                 libraries: <[_]>::to_vec(&[libc]),
-                unwind: cap::Vec::new(),
-                frames: cap::Vec::new(),
-                eh_pointers: cap::Vec::new(),
-            }, alloc)
+                unwind: Vec::new(),
+                frames: Vec::new(),
+                eh_pointers: Vec::new(),
+            }
         };
-        let mut bnl2_file = cap::Vec::new();
-        ({ write_bnl2(&image.get().0, IDENT, &mut bnl2_file, alloc) }).expect("write synthetic BNL2");
+        let mut bnl2_file = Vec::new();
+        ({ write_bnl2(&image, IDENT, &mut bnl2_file) }).expect("write synthetic BNL2");
 
         let target = host_target_triple();
         let archive_name = if cfg!(target_os = "macos") {
@@ -1120,8 +1115,8 @@ use super::*;
             words: &[RUST_WORD_SYM],
             payload: bnl2_file.as_slice(),
         }];
-        let mut archive_bytes = cap::Vec::new();
-        encode_into(b"BZEX01\0\0placeholder", &inputs, &mut (&mut archive_bytes, alloc)).expect("encode BZBA01");
+        let mut archive_bytes = Vec::new();
+        encode_into(b"BZEX01\0\0placeholder", &inputs, &mut archive_bytes).expect("encode BZBA01");
 
         let view = BundleArchiveView::decode(archive_bytes.as_slice()).expect("decode BZBA01");
         let entry = view.native(0).expect("bnl2 entry");

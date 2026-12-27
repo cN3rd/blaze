@@ -41,7 +41,6 @@
 //! `SeqCst`, which is what makes "the reader saw `current == side` after counting itself" mean
 //! "the writer's drain will see the count".
 
-use blaze_own::cap::VecCompat;
 use core::cell::UnsafeCell;
 use core::fmt;
 use core::marker::PhantomData;
@@ -50,10 +49,6 @@ use std::sync::Arc;
 
 use blaze_code::eh::{self, EhError, Entry, Placed};
 use blaze_code::unwind::{self, UnwindError};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::SharedAlloc;
-use blaze_own::cap;
 use blaze_tier::Emitted;
 
 
@@ -151,12 +146,12 @@ impl core::error::Error for RegError {}
 /// Writes `record`'s unwind entry into `out` (cleared first) for the address `at` says, from the
 /// record's rows: blaze-code eh.rs's bytes, through `unwind::of_rows`, so every tier's record is
 /// unwound by the one entry writer. `out`'s bytes are then copied to `at.entry_at` by the placer.
-pub fn eh_bytes(record: &Emitted<'_>, at: Placed, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<Made, RegError> {
+pub fn eh_bytes(record: &Emitted, at: Placed, out: &mut Vec<u8>) -> Result<Made, RegError> {
     let len = record.code.len();
     let code_len = u32::try_from(len).map_err(|_| RegError::CodeTooLarge { len })?;
     let of_rows = if record.is_x86_64 { unwind::of_rows_x86_64 } else { unwind::of_rows };
     let rows = of_rows(record.unwind_frame, record.unwind.as_slice(), code_len).map_err(RegError::Rows)?;
-    let entry = eh::entry(&rows, at, &mut (&mut *out, alloc)).map_err(RegError::Eh)?;
+    let entry = eh::entry(&rows, at, &mut *out).map_err(RegError::Eh)?;
     let eh_len = crate::wide(entry.lsda.unwrap_or(out.len()));
     Ok(Made { entry, eh_len })
 }
@@ -171,7 +166,7 @@ pub fn find(spans: &[Span], pc: u64) -> Option<Span> {
 
 /// Puts `span` in `spans` at its place: refused when it is empty, overlaps a neighbour, or the
 /// array is at its capacity (it never grows: the reader's side must not move).
-pub fn insert(spans: &mut cap::Vec<Span>, span: Span) -> Result<(), RegError> {
+pub fn insert(spans: &mut Vec<Span>, span: Span) -> Result<(), RegError> {
     let at = insertion_at(spans.as_slice(), spans.capacity(), span)?;
     if at == spans.len() {
         spans.push(span);
@@ -206,7 +201,7 @@ fn insertion_at(spans: &[Span], capacity: usize, span: Span) -> Result<usize, Re
 }
 
 /// Takes the span starting at `code_lo` out of `spans`.
-pub fn remove(spans: &mut cap::Vec<Span>, code_lo: u64) -> Result<Span, RegError> {
+pub fn remove(spans: &mut Vec<Span>, code_lo: u64) -> Result<Span, RegError> {
     match spans.binary_search_by_key(&code_lo, |span| span.code_lo) {
         Ok(at) => Ok(spans.remove(at)),
         Err(_) => Err(RegError::NotRegistered { code_lo }),
@@ -235,9 +230,7 @@ enum SpareState {
 pub struct Registry {
     #[cfg(any(target_os = "macos", test))]
     next: core::sync::atomic::AtomicPtr<Registry>,
-    sides: [UnsafeCell<core::mem::ManuallyDrop<cap::Vec<Span>>>; 2],
-    /// A shared capability preserves the registry's `Send` contract across allocator teardown.
-    alloc: SharedAlloc<'static>,
+    sides: [UnsafeCell<Vec<Span>>; 2],
     /// State of the non-live side relative to the live side; only accessed by the one writer.
     spare_state: UnsafeCell<SpareState>,
     /// The side readers read: 0 or 1.
@@ -254,24 +247,8 @@ pub struct Registry {
 // and only the side no reader is on (the module's protocol: a reader reads a side only after
 // counting itself on it and seeing `current` still name it, and the writer edits the side
 // `current` does not name and drains a side before its next edit of it); everything else is
-// atomics. The vectors and the shared allocator are themselves `Send + Sync`.
+// atomics.
 unsafe impl Sync for Registry {}
-
-impl Drop for Registry {
-    fn drop(&mut self) {
-        for side in &mut self.sides {
-            // SAFETY: `Drop::drop` runs at most once; each side's `cap::Vec<Span>` is taken once
-            // and torn down via `DropWith<Alloc>`.
-            let spans = unsafe { core::mem::ManuallyDrop::take(side.get_mut()) };
-            drop(spans);
-        }
-    }
-}
-
-#[inline]
-fn wrap_side<T>( value: T) -> core::mem::ManuallyDrop<T> {
-    core::mem::ManuallyDrop::new(value)
-}
 
 // Both selectors start at zero and only toggle the low bit.
 #[inline]
@@ -280,23 +257,14 @@ fn side_of<T>([left, right]: &[T; 2], index: usize) -> &T {
 }
 
 impl Registry {
-    /// A registry for at most `cap` records, its two arrays in `alloc`.
-    pub fn new_in(cap: usize, alloc: SharedAlloc<'static>) -> Result<Registry, RegError> {
-        let shared = alloc;
-        let local = alloc.local();
-        {
-        let first = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?;
-        let second = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?;
-        let first = first;
-        let second = second;
+    /// A registry for at most `cap` records.
+    pub fn new_in(cap: usize) -> Result<Registry, RegError> {
+        let first = Vec::try_with_capacity(cap).map_err(|_| RegError::Alloc { cap })?;
+        let second = Vec::try_with_capacity(cap).map_err(|_| RegError::Alloc { cap })?;
         Ok(Registry {
             #[cfg(any(target_os = "macos", test))]
             next: core::sync::atomic::AtomicPtr::new(core::ptr::null_mut()),
-            sides: [
-                UnsafeCell::new(wrap_side(first)),
-                UnsafeCell::new(wrap_side(second)),
-            ],
-            alloc: shared,
+            sides: [UnsafeCell::new(first), UnsafeCell::new(second)],
             spare_state: UnsafeCell::new(SpareState::Synced),
             current: AtomicUsize::new(0),
             readers: [AtomicUsize::new(0), AtomicUsize::new(0)],
@@ -304,7 +272,6 @@ impl Registry {
             missed: AtomicU64::new(0),
             cap,
         })
-        }
     }
 
     pub fn cap(&self) -> usize {
@@ -346,23 +313,16 @@ impl Registry {
 /// A run keeps its entries until both control and the guest (including TLS destructors)
 /// have finished. Only the finder itself survives the last run.
 pub(crate) struct RunRegistry {
-    registry: cap::Box<Registry>,
+    registry: Registry,
 }
 
 impl RunRegistry {
-    pub(crate) fn install(cap: usize, alloc: SharedAlloc<'static>) -> Result<Arc<Self>, RegError> {
-        fn release( registry: cap::Box<Registry>) {
-            let local = registry.alloc.local();
-            drop(registry);
-        }
+    pub(crate) fn install(cap: usize) -> Result<Arc<Self>, RegError> {
         #[cfg(target_os = "macos")]
         macos::install()?;
-        let made = Registry::new_in(cap, alloc)?;
-        let registry = { let alloc = alloc.local(); cap::Box::try_new(made, alloc) }
-            .map_err(|_| RegError::Alloc { cap })?;
-        let run = Arc::new(Self { registry: registry });
+        let run = Arc::new(Self { registry: Registry::new_in(cap)? });
         #[cfg(any(target_os = "macos", test))]
-        // SAFETY: the box stays at a stable address until Drop detaches it and drains readers.
+        // SAFETY: the Arc keeps the registry stationary until Drop detaches it and drains readers.
         unsafe { active::attach(&run.registry) };
         Ok(run)
     }
@@ -429,7 +389,7 @@ impl<'r> Writer<'r> {
         &mut self,
         code_lo: u64,
         next_state: SpareState,
-        change: impl FnOnce(&mut cap::Vec<Span>, Alloc<'static>) -> Result<T, RegError>,
+        change: impl FnOnce(&mut Vec<Span>) -> Result<T, RegError>,
     ) -> Result<T, RegError> {
         let registry = self.owner.registry();
         { 
@@ -464,7 +424,7 @@ impl<'r> Writer<'r> {
             }
         }
         *spare_state = SpareState::Synced;
-        let out = change(next, registry.alloc.local())?;
+        let out = change(next)?;
         *spare_state = next_state;
         registry.current.store(spare, Ordering::SeqCst);
         if matches!(next_state, SpareState::Behind(PendingEdit::Remove(_))) {
@@ -477,12 +437,12 @@ impl<'r> Writer<'r> {
 
     /// Internal table-only add (without calling OS unwinder registration).
     fn add_table(&mut self, span: Span) -> Result<(), RegError> {
-        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans, alloc| { insert(spans, span) })
+        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans| insert(spans, span))
     }
 
     /// Internal table-only remove (without calling OS unwinder deregistration).
     fn remove_table(&mut self, code_lo: u64) -> Result<Span, RegError> {
-        self.run_edit(code_lo, SpareState::Behind(PendingEdit::Remove(code_lo)), |spans, _| remove(spans, code_lo))
+        self.run_edit(code_lo, SpareState::Behind(PendingEdit::Remove(code_lo)), |spans| remove(spans, code_lo))
     }
 
     /// Registers `span`: from the return, a throw through its code finds its entry.

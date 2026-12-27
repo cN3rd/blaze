@@ -31,7 +31,7 @@ fn stack_value(at: u64) -> u64 {
 }
 
 fn code_value(at: u64) -> u32 {
-    blaze_own::blaze_int::Cast::<u64, u32>::truncate(at) ^ 0x5a5a_5a5b
+    (at as u32) ^ 0x5a5a_5a5b
 }
 
 impl Memory for Model {
@@ -138,7 +138,12 @@ fn a_frame_is_read_only_inside_its_bounds() {
 /// on standard error, "plant LowOnly: caught at case k of 512".
 #[test]
 fn the_frame_check_control_catches_a_check_of_fp_alone() {
-    blaze_sim::control(Config::cases(512), FramePlant::None, FramePlant::LowOnly, "outside the stack bounds", frame_case);
+    {
+        let config = Config::cases(512);
+        blaze_sim::check(config.clone(), |tape| frame_case(tape, FramePlant::None));
+        let verdict = blaze_sim::search(config, |tape| frame_case(tape, FramePlant::LowOnly));
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failure) if failure.failure.origin == blaze_sim::Origin::Oracle && failure.failure.text.contains("outside the stack bounds")), "unexpected verdict: {verdict:?}");
+    };
 }
 
 /// The pace: no pass at or past the deadline, at most one pass a period (by the period window of
@@ -235,7 +240,7 @@ fn the_rotation_samples_every_thread_in_turn() {
 /// ring wraps. Expected: passes.
 #[test]
 fn the_ring_keeps_order_and_counts_what_it_drops() {
-    let ring = Ring::try_new_in(3, blaze_own::testing::heap().shared()).expect("a ring of three");
+    let ring = Ring::try_new_in(3).expect("a ring of three");
     let entry = |k: u64| SampleEntry { pc: k, lr: k, fp: k, frame_ret: k, word: u32::try_from(k).expect("small test word"), thread: 1 };
     for round in 0..5u64 {
         for k in 0..3 {
@@ -248,12 +253,12 @@ fn the_ring_keeps_order_and_counts_what_it_drops() {
         assert_eq!(ring.pop(), None);
     }
     assert_eq!(ring.dropped(), 5);
-    assert_eq!(Ring::try_new_in(0, blaze_own::testing::heap().shared()).err(), Some(SampleError::Zero { what: "the sample ring's capacity" }));
+    assert_eq!(Ring::try_new_in(0).err(), Some(SampleError::Zero { what: "the sample ring's capacity" }));
 }
 
 #[test]
 fn drain_leaves_samples_published_by_its_callback_for_the_next_pass() {
-    let ring = Ring::try_new_in(1, blaze_own::testing::heap().shared()).expect("one slot");
+    let ring = Ring::try_new_in(1).expect("one slot");
     let entry = || SampleEntry { pc: 1, lr: 0, fp: 0, frame_ret: 0, word: 0, thread: 1 };
     assert!(ring.push(entry()));
     assert_eq!(ring.drain(|sample| {
@@ -262,7 +267,7 @@ fn drain_leaves_samples_published_by_its_callback_for_the_next_pass() {
     }), 1);
     assert_eq!(ring.pop().expect("next pass").pc, 2);
 
-    let ring = Ring::try_new_in(2, blaze_own::testing::heap().shared()).expect("two slots");
+    let ring = Ring::try_new_in(2).expect("two slots");
     assert!(ring.push(entry()));
     assert!(ring.push(entry()));
     assert_eq!(ring.drain(|sample| {
@@ -303,7 +308,7 @@ fn every_sampler_symbol_resolves() {
 #[cfg(target_os = "macos")]
 #[test]
 fn ended_threads_return_their_ports_without_another_pass() {
-    let threads = super::macos::Threads::try_new_in(1, blaze_own::testing::heap().shared()).expect("one thread slot");
+    let threads = super::macos::Threads::try_new_in(1).expect("one thread slot");
     for index in 0..16 {
         let ticket = threads.register_current(index).expect("previous slot was released");
         threads.try_end(ticket).expect("give the thread port back");
@@ -313,8 +318,8 @@ fn ended_threads_return_their_ports_without_another_pass() {
 #[cfg(target_os = "macos")]
 #[test]
 fn foreign_ticket_cannot_reap_a_pinned_port() {
-    let first = super::macos::Threads::try_new_in(1, blaze_own::testing::heap().shared()).expect("first table");
-    let second = super::macos::Threads::try_new_in(1, blaze_own::testing::heap().shared()).expect("second table");
+    let first = super::macos::Threads::try_new_in(1).expect("first table");
+    let second = super::macos::Threads::try_new_in(1).expect("second table");
     let foreign = first.register_current(1).expect("slot zero in first table");
     let local = second.register_current(2).expect("slot zero in second table");
     let result = second.with_pinned_port(0, |_, _, index| {
@@ -329,7 +334,7 @@ fn foreign_ticket_cannot_reap_a_pinned_port() {
 #[cfg(target_os = "macos")]
 #[test]
 fn ending_during_a_failed_sample_defers_reuse_until_unpin() {
-    let threads = super::macos::Threads::try_new_in(1, blaze_own::testing::heap().shared()).expect("one thread slot");
+    let threads = super::macos::Threads::try_new_in(1).expect("one thread slot");
     let ticket = threads.register_current(1).expect("first registration");
     let failure = SampleError::Kernel { call: "thread_get_state", code: 5, thread: 1 };
     let result = threads.with_pinned_port(0, |_, _, index| {
@@ -355,8 +360,8 @@ fn macos_sampler_samples_a_running_thread_and_resumes_it() {
     use super::clock::Monotonic;
     use super::macos::{Threads, run};
 
-    let threads = Threads::try_new_in(4, blaze_own::testing::heap().shared()).expect("a thread table");
-    let ring = Ring::try_new_in(256, blaze_own::testing::heap().shared()).expect("a ring");
+    let threads = Threads::try_new_in(4).expect("a thread table");
+    let ring = Ring::try_new_in(256).expect("a ring");
     let registered = AtomicBool::new(false);
     let finish = AtomicBool::new(false);
     let spins = AtomicU64::new(0);
@@ -423,7 +428,7 @@ fn linux_timer_samples_its_own_thread() {
     use super::linux::Table;
 
     let plan = Plan { period_ns: 1_000_000, deadline_ns: 10_000_000_000, max_samples: 20 };
-    let table = Table::try_new_in(4, 256, CodeRange::default(), plan, SIGPROF, blaze_own::testing::heap().shared()).expect("a table");
+    let table = Table::try_new_in(4, 256, CodeRange::default(), plan, SIGPROF).expect("a table");
     let table: &'static Table = std::boxed::Box::leak(std::boxed::Box::new(table));
     table.start().expect("the sampler starts");
     let bounds = std::thread::spawn(move || {

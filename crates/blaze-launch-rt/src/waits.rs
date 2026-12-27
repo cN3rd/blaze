@@ -242,7 +242,7 @@ impl<'r> Waits<'r> {
     /// The bytes a region needs for `rows` rows.
     pub const fn bytes_for(rows: u32) -> usize {
         const {
-            assert!(blaze_own::blaze_int::idx(u32::MAX) <= (isize::MAX.cast_unsigned() - size_of::<Header>()) / size_of::<RawRow>());
+            assert!(u32::MAX as usize <= (isize::MAX.cast_unsigned() - size_of::<Header>()) / size_of::<RawRow>());
         }
         size_of::<Header>() + (rows as usize) * size_of::<RawRow>()
     }

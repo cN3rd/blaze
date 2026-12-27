@@ -16,7 +16,6 @@
 //! Built for AArch64. On x86-64 [`thunk`] is absent and a thread-local static is refused by
 //! name when it is defined (`records`): nothing here has run on x86-64.
 
-use blaze_own::cap::VecCompat;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -128,11 +127,10 @@ unsafe extern "C" fn get(var: *const Var) -> *mut u8 {
             stop("thread-local index exceeds address space");
         };
         let none = (core::ptr::null(), core::ptr::null_mut(), core::alloc::Layout::new::<u8>());
-        { 
-            if table.copies.try_resize(len, none).is_err() {
-                stop("cannot grow thread-local table");
-            }
+        if table.copies.try_reserve(len - table.copies.len()).is_err() {
+            stop("cannot grow thread-local table");
         }
+        table.copies.resize(len, none);
     }
     let Some(slot) = table.copies.as_mut_slice().get_mut(var.index) else {
         stop("thread-local index outside the resized table");

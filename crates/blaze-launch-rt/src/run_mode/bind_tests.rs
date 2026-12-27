@@ -108,7 +108,6 @@ fn observed_bind_traces_malloc_and_free_without_user_instrumentation() {
     // SAFETY: this test owns the successful allocation from the paired allocator.
     unsafe { my_free(ptr) };
 
-    let alloc = blaze_own::testing::heap().alloc();
     let mut events = std::vec::Vec::new();
     ring.drain(16, |e| events.extend([e]));
     let events = events.as_slice();

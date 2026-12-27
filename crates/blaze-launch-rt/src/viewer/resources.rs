@@ -22,11 +22,10 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::Alloc;
 use std::string::String;
 use std::vec::Vec;
 
-use crate::guarded::write_fmt;
+use super::write_fmt;
 
 /// The most sockets an answer lists (the page draws at most 48).
 pub(super) const MOST_SOCKETS: usize = 48;
@@ -179,7 +178,7 @@ impl Socket {
 }
 
 /// A process's descriptors as the page reads them.
-pub(super) struct Resources<'a> {
+pub(super) struct Resources {
     pub pid: u32,
     /// Every open descriptor.
     pub fd_count: u32,
@@ -187,13 +186,12 @@ pub(super) struct Resources<'a> {
     /// The paths of the regular files open, as the kernel gave them (bytes; written lossily
     /// as UTF-8).
     pub files: Vec<Vec<u8>>,
-    alloc: Alloc<'a>,
 }
 
-impl<'a> Resources<'a> {
+impl<'a> Resources {
     /// No descriptor yet, of `pid` (0: the answer for no process, all empty).
-    pub(super) fn new_in(pid: u32, alloc: Alloc<'a>) -> Resources<'a> {
-        Resources { pid, fd_count: 0, sockets: Vec::new(), files: Vec::new(), alloc }
+    pub(super) fn new_in(pid: u32) -> Resources {
+        Resources { pid, fd_count: 0, sockets: Vec::new(), files: Vec::new() }
     }
 
     /// Whether another socket would be listed.
@@ -221,8 +219,8 @@ impl<'a> Resources<'a> {
     }
 
     /// The answer, appended to `out`.
-    pub(super) fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
-        write_fmt(out, format_args!(r#"{{"pid":{},"fd_count":{},"sockets":["#, self.pid, self.fd_count), alloc);
+    pub(super) fn write_json(&self, out: &mut String) {
+        write_fmt(out, format_args!(r#"{{"pid":{},"fd_count":{},"sockets":["#, self.pid, self.fd_count));
         for (at, socket) in self.sockets.as_slice().iter().enumerate() {
             if at > 0 {
                 out.push(',');
@@ -230,14 +228,14 @@ impl<'a> Resources<'a> {
             out.push_str(r#"{"proto":""#);
             out.push_str(socket.proto.name());
             out.push_str(r#"","local":""#);
-            write_end(out, socket.local, alloc);
+            write_end(out, socket.local);
             out.push_str(r#"","remote":""#);
             if !socket.remote.is_unset() {
-                write_end(out, socket.remote, alloc);
+                write_end(out, socket.remote);
             }
             out.push_str(r#"","state":""#);
             out.push_str(socket.state_name());
-            write_fmt(out, format_args!(r#"","port":{}}}"#, socket.local.port), alloc);
+            write_fmt(out, format_args!(r#"","port":{}}}"#, socket.local.port));
         }
         out.push_str(r#"],"files":["#);
         for (at, file) in self.files.as_slice().iter().enumerate() {
@@ -245,7 +243,7 @@ impl<'a> Resources<'a> {
                 out.push(',');
             }
             out.push('"');
-            push_json_bytes(out, file.as_slice(), alloc);
+            push_json_bytes(out, file.as_slice());
             out.push('"');
         }
         out.push_str("]}");
@@ -275,15 +273,15 @@ impl<'a> Resources<'a> {
 
 /// `addr:port` as lsof writes it: `*` for a wildcard address or a zero port, a v6 address in
 /// brackets.
-fn write_end(out: &mut String, end: End, alloc: Alloc<'_>) {
+fn write_end(out: &mut String, end: End) {
     if end.ip.is_unspecified() {
         out.push('*');
     } else {
         match end.ip {
-            Ip::V4(bytes) => write_v4(out, bytes, alloc),
+            Ip::V4(bytes) => write_v4(out, bytes),
             Ip::V6(bytes) => {
                 out.push('[');
-                write_v6(out, bytes, alloc);
+                write_v6(out, bytes);
                 out.push(']');
             }
         }
@@ -292,18 +290,18 @@ fn write_end(out: &mut String, end: End, alloc: Alloc<'_>) {
     if end.port == 0 {
         out.push('*');
     } else {
-        write_fmt(out, format_args!("{}", end.port), alloc);
+        write_fmt(out, format_args!("{}", end.port));
     }
 }
 
-fn write_v4(out: &mut String, [a, b, c, d]: [u8; 4], alloc: Alloc<'_>) {
-    write_fmt(out, format_args!("{a}.{b}.{c}.{d}"), alloc);
+fn write_v4(out: &mut String, [a, b, c, d]: [u8; 4]) {
+    write_fmt(out, format_args!("{a}.{b}.{c}.{d}"));
 }
 
 /// A v6 address as BSD's `inet_ntop` writes it (RFC 5952): lowercase hex words, the longest
 /// run of two or more zero words (the first of equals) as `::`, and a v4-mapped
 /// (`::ffff:a.b.c.d`) or v4-compatible (`::a.b.c.d`) address with its last four bytes dotted.
-fn write_v6(out: &mut String, bytes: [u8; 16], alloc: Alloc<'_>) {
+fn write_v6(out: &mut String, bytes: [u8; 16]) {
     let mut words = [0u16; 8];
     for (word, pair) in words.iter_mut().zip(bytes.chunks_exact(2)) {
         if let [high, low] = *pair {
@@ -335,11 +333,11 @@ fn write_v6(out: &mut String, bytes: [u8; 16], alloc: Alloc<'_>) {
         }
         if at == 6 && mapped {
             if let [.., a, b, c, d] = bytes {
-                write_v4(out, [a, b, c, d], alloc);
+                write_v4(out, [a, b, c, d]);
             }
             return;
         }
-        write_fmt(out, format_args!("{word:x}"), alloc);
+        write_fmt(out, format_args!("{word:x}"));
     }
     if best_len > 0 && best_at + best_len == words.len() {
         out.push(':');
@@ -348,7 +346,7 @@ fn write_v6(out: &mut String, bytes: [u8; 16], alloc: Alloc<'_>) {
 
 /// `text` as the inside of a JSON string: `"`, `\` and the control characters escaped as the
 /// viewer has always written them.
-pub(super) fn push_json_text(out: &mut String, text: &str, alloc: Alloc<'_>) {
+pub(super) fn push_json_text(out: &mut String, text: &str) {
     for ch in text.chars() {
         match ch {
             '"' => out.push_str(r#"\""#),
@@ -357,7 +355,7 @@ pub(super) fn push_json_text(out: &mut String, text: &str, alloc: Alloc<'_>) {
             '\r' => out.push_str(r"\r"),
             '\t' => out.push_str(r"\t"),
             ch if u32::from(ch) < 0x20 => {
-                write_fmt(out, format_args!("\\u{:04x}", u32::from(ch)), alloc);
+                write_fmt(out, format_args!("\\u{:04x}", u32::from(ch)));
             }
             ch => out.push(ch),
         }
@@ -366,9 +364,9 @@ pub(super) fn push_json_text(out: &mut String, text: &str, alloc: Alloc<'_>) {
 
 /// `bytes` as the inside of a JSON string, read as UTF-8 with each invalid sequence one
 /// U+FFFD (what `String::from_utf8_lossy` makes).
-pub(super) fn push_json_bytes(out: &mut String, bytes: &[u8], alloc: Alloc<'_>) {
+pub(super) fn push_json_bytes(out: &mut String, bytes: &[u8]) {
     for chunk in bytes.utf8_chunks() {
-        push_json_text(out, chunk.valid(), alloc);
+        push_json_text(out, chunk.valid());
         if !chunk.invalid().is_empty() {
             out.push('\u{FFFD}');
         }
@@ -412,11 +410,11 @@ impl ResourcesError {
     }
 
     /// `{"error":{"call":"..","pid":P,"errno":E,"name":".."}}`, appended to `out`.
-    pub(super) fn write_json(&self, out: &mut String, alloc: Alloc<'_>) {
+    pub(super) fn write_json(&self, out: &mut String) {
         out.push_str(r#"{"error":{"call":""#);
-        push_json_text(out, self.call, alloc);
-        write_fmt(out, format_args!(r#"","pid":{},"errno":{},"name":""#, self.pid, self.errno), alloc);
-        push_json_text(out, self.name, alloc);
+        push_json_text(out, self.call);
+        write_fmt(out, format_args!(r#"","pid":{},"errno":{},"name":""#, self.pid, self.errno));
+        push_json_text(out, self.name);
         out.push_str(r#""}}"#);
     }
 }

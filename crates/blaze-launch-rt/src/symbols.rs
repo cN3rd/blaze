@@ -29,14 +29,11 @@ use rustix::fs::{MemfdFlags, memfd_create};
 use libc::{Elf64_Phdr, PF_R, PF_X, PT_LOAD, dl_iterate_phdr, dl_phdr_info, c_int, c_void, size_t};
 use std::os::fd::IntoRawFd;
 use parking_lot::Mutex;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::cap;
+use std::collections::TryReserveError;
 use core::ffi::CStr;
 use core::fmt::Write as _;
 
 use crate::stub_wait::Line;
-use crate::table::SharedBuffer;
 
 const SYMBOL: usize = 24;
 const NAMES: &[u8] = b"\0.symtab\0.strtab\0.shstrtab\0\0\0\0\0\0";
@@ -51,7 +48,7 @@ struct Table {
     base: usize,
     len: usize,
     /// Each placed body: its offset in the mapping, its length, its name.
-    bodies: SharedBuffer<(u64, u64, Box<str>)>,
+    bodies: Vec<(u64, u64, Box<str>)>,
     /// The file of the bodies there were when it was made: its descriptor, and how many.
     file: Option<(i32, usize)>,
     /// Why no symbol file can be made, once one could not: said once, then not tried again.
@@ -64,31 +61,29 @@ static TABLE: Mutex<Option<Table>> = Mutex::new(None);
 
 /// One more placed body. `mapping` is the reach limit, which may exceed the actual reservation.
 pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Result<(), SymbolsError> {
-    let range = SymbolsError::Range { base, mapping, offset, len };
-    let end = usize::try_from(offset.checked_add(len).ok_or(range)?).map_err(|_| range)?;
+    let range = || SymbolsError::Range { base, mapping, offset, len };
+    let end = usize::try_from(offset.checked_add(len).ok_or_else(range)?).map_err(|_| range())?;
     if len == 0 || end > mapping || base.checked_add(end).is_none() {
-        return Err(range);
+        return Err(range());
     }
-    // This process-wide table outlives individual launches. The callback may run on
-    // another thread, so borrow a local handle to the process heap at each access.
     let mut table = TABLE.lock();
     let table = table.get_or_insert_with(|| Table {
         base, len: 0, file: None, off: None,
-        bodies: SharedBuffer::new(crate::PROCESS_ALLOC.shared()),
+        bodies: Vec::new(),
     });
     if table.base != base {
         // A backtrace sees only the first launcher's image.
         return Ok(());
     }
     { 
-        table.bodies.get_mut().push((offset, len, name.into()));
+        table.bodies.push((offset, len, name.into()));
     }
     table.len = table.len.max(end);
     Ok(())
 }
 
 /// One section header.
-fn section(out: &mut cap::Vec<u8>, name: u32, kind: u32, offset: u64, size: u64, link: u32, info: u32, entry: u64) {
+fn section(out: &mut Vec<u8>, name: u32, kind: u32, offset: u64, size: u64, link: u32, info: u32, entry: u64) {
     out.extend_from_slice(&name.to_le_bytes());
     out.extend_from_slice(&kind.to_le_bytes());
     out.extend_from_slice(&[0; 16]); // flags and virtual address
@@ -103,19 +98,19 @@ fn section(out: &mut cap::Vec<u8>, name: u32, kind: u32, offset: u64, size: u64,
 /// The ELF file of `bodies`: a header, four section headers (null, `.symtab`, `.strtab`,
 /// `.shstrtab`), then the three sections' bytes. Validate the full layout before
 /// allocating so the symbol and name sections can go directly into the final file.
-pub fn file(bodies: &[(u64, u64, Box<str>)], alloc: Alloc<'_>) -> Result<cap::Vec<u8>, SymbolsError> {
+pub fn file(bodies: &[(u64, u64, Box<str>)]) -> Result<Vec<u8>, SymbolsError> {
     let symbols = 64 + 4 * 64 + NAMES.len();
-    let overflow = SymbolsError::Create { errno: Errno::OVERFLOW };
+    let overflow = || SymbolsError::Create { errno: Errno::OVERFLOW };
     let names = bodies.len().checked_add(1)
         .and_then(|count| count.checked_mul(SYMBOL))
         .and_then(|bytes| symbols.checked_add(bytes))
-        .ok_or(overflow)?;
+        .ok_or_else(overflow)?;
     let mut strings = 1usize;
     for (_, _, name) in bodies {
-        strings = strings.checked_add(name.len()).and_then(|n| n.checked_add(1)).ok_or(overflow)?;
+        strings = strings.checked_add(name.len()).and_then(|n| n.checked_add(1)).ok_or_else(overflow)?;
     }
-    let total = names.checked_add(strings).ok_or(overflow)?;
-    let mut owner = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(SymbolsError::Allocation)?;
+    let total = names.checked_add(strings).ok_or_else(overflow)?;
+    let mut owner = Vec::try_with_capacity(total).map_err(SymbolsError::Allocation)?;
     let out = &mut owner;
     out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0]);
     out.extend_from_slice(&[0; 8]);
@@ -136,7 +131,7 @@ pub fn file(bodies: &[(u64, u64, Box<str>)], alloc: Alloc<'_>) -> Result<cap::Ve
     out.extend_from_slice(&[0; SYMBOL]); // null symbol
     let mut name_at = 1usize;
     for (offset, len, name) in bodies {
-        out.extend_from_slice(&u32::try_from(name_at).map_err(|_| overflow)?.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(name_at).map_err(|_| overflow())?.to_le_bytes());
         out.extend_from_slice(&[0x12, 0]); // global function, default visibility
         out.extend_from_slice(&0xfff1u16.to_le_bytes()); // SHN_ABS
         out.extend_from_slice(&offset.to_le_bytes());
@@ -153,10 +148,10 @@ pub fn file(bodies: &[(u64, u64, Box<str>)], alloc: Alloc<'_>) -> Result<cap::Ve
 
 /// Why the symbol file of placed code could not be made: the program's frames are then
 /// `<unknown>`, and the launcher says so once (`symbols: off`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SymbolsError {
     Range { base: usize, mapping: usize, offset: u64, len: u64 },
-    Allocation(AllocFailure),
+    Allocation(TryReserveError),
     /// The symbol file could not be represented or created.
     Create { errno: Errno },
     /// `write` to the memfd refused after `done` of `of` bytes.
@@ -172,7 +167,7 @@ impl core::fmt::Display for SymbolsError {
             SymbolsError::Range { base, mapping, offset, len } => {
                 write!(f, "invalid symbol range {offset}+{len} in mapping {base:#x}+{mapping} {at}")
             }
-            SymbolsError::Allocation(why) => write!(f, "symbol allocation failed: {why} {at}"),
+            SymbolsError::Allocation(ref why) => write!(f, "symbol allocation failed: {why} {at}"),
             SymbolsError::Create { errno } => write!(f, "cannot create symbol file: {errno} {at}"),
             SymbolsError::Write { done, of, errno } => {
                 write!(f, "writing the symbol file refused after {done} of {of} bytes: {errno} {at}")
@@ -187,9 +182,8 @@ impl core::fmt::Display for SymbolsError {
 impl core::error::Error for SymbolsError {}
 
 /// A memfd that holds the symbol file, left open for the life of the process.
-fn kept(bodies: &SharedBuffer<(u64, u64, Box<str>)>) -> Result<i32, SymbolsError> {
-    let alloc = bodies.alloc();
-    let image = { file(bodies.as_slice(), alloc)? };
+fn kept(bodies: &Vec<(u64, u64, Box<str>)>) -> Result<i32, SymbolsError> {
+    let image = { file(bodies.as_slice())? };
     let bytes = image.as_slice();
     let file = memfd_create(c"blaze-launch-symbols", MemfdFlags::CLOEXEC)
         .map_err(|errno| SymbolsError::Create { errno })?;
@@ -243,7 +237,7 @@ pub unsafe extern "C" fn iterate(
                     fd
                 }
                 Err(why) => {
-                    table.off = Some(why);
+                    table.off = Some(why.clone());
                     // A full stderr pipe must not block code placement in add().
                     drop(guard);
                     // The process goes on whether or not this line could be written; the
@@ -313,8 +307,7 @@ mod tests {
     #[test]
     fn the_symbol_file_names_each_body_at_its_offset() {
         let bodies = [(0x40u64, 0x20u64, Box::<str>::from("app::first")), (0x80, 0x10, "app::second".into())];
-        let alloc = blaze_own::testing::heap().alloc();
-        let image = { file(&bodies, alloc).expect("symbol file") };
+        let image = { file(&bodies).expect("symbol file") };
         let bytes = image.as_slice();
         assert_eq!(&bytes[..4], b"\x7fELF");
         let sections = usize::from_ne_bytes(word(bytes, 40).to_ne_bytes());

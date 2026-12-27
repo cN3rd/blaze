@@ -29,7 +29,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_code::eh::Placed;
 use blaze_code::unwind::{Action, Frame, Row};
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_tier::Emitted;
 
@@ -50,9 +49,6 @@ const KNOWN: [u64; 4] = [0xA19, 0xA20, 0xA21, 0xA22];
 static SEEN: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 
 /// The test's root allocator capability (D102).
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 /// `outer`'s personality: no handler in the search phase; in the cleanup phase, x19..x22 as
 /// the unwinder restored them for this frame are kept in [`SEEN`], and unwinding goes on.
@@ -122,7 +118,6 @@ const LANDING: u32 = 52;
 /// One run: `inner` placed with the old order when `old`, both entries in the one frame form.
 /// Gives x19..x22 as the unwinder restored them in `outer`'s frame.
 fn run(old: bool) -> [u64; 4] {
-    let alloc = alloc();
     let mut area = crate::unwind::code_area();
     let base = crate::wide(area.base());
     let outer = function([0xA19, 0xA20, 0xA21, 0xA22], 1, false);
@@ -131,25 +126,25 @@ fn run(old: bool) -> [u64; 4] {
     let frame = Frame { x_pairs: 0b11, d_pairs: 0 };
 
     let (outer_eh, inner_eh, outer_eh_at, inner_eh_at, outer_made, inner_made) = {
-        let mut outer_rec = Emitted::new_in(alloc);
+        let mut outer_rec = Emitted::new();
         outer_rec.code.extend_from_slice(&outer);
         outer_rec.unwind_frame = Some(frame);
         outer_rec.unwind.push(Row { start: CALL, len: 4, landing: LANDING, action: Action::Cleanup });
-        let mut inner_rec = Emitted::new_in(alloc);
+        let mut inner_rec = Emitted::new();
         inner_rec.code.extend_from_slice(&inner);
         inner_rec.unwind_frame = Some(frame);
         inner_rec.unwind.push(Row { start: CALL, len: 4, landing: 0, action: Action::Continue });
 
         // Fixed capacity: the entries' addresses are absolute, so their bytes never move.
-        let mut outer_eh = crate::guarded::guard(Vec::<u8>::with_capacity(1024), alloc);
-        let mut inner_eh = crate::guarded::guard(Vec::<u8>::with_capacity(1024), alloc);
+        let mut outer_eh = Vec::<u8>::with_capacity(1024);
+        let mut inner_eh = Vec::<u8>::with_capacity(1024);
         let (outer_eh_at, inner_eh_at) = (crate::wide(outer_eh.as_slice().as_ptr().expose_provenance()), crate::wide(inner_eh.as_slice().as_ptr().expose_provenance()));
         let routine: unsafe extern "C" fn(c_int, c_int, u64, *mut c_void, *mut c_void) -> c_int = personality;
         // SAFETY: the typed binding coerces the routine to a thin C function pointer.
         let at = Placed { entry_at: outer_eh_at, code_at: base, personality: Some(unsafe { crate::fn_address(routine) }) };
-        let outer_made = eh_bytes(&outer_rec, at, &mut outer_eh.get_mut().0, alloc).expect("outer's entry");
+        let outer_made = eh_bytes(&outer_rec, at, &mut outer_eh).expect("outer's entry");
         let at = Placed { entry_at: inner_eh_at, code_at: base + crate::wide(INNER_AT), personality: None };
-        let inner_made = eh_bytes(&inner_rec, at, &mut inner_eh.get_mut().0, alloc).expect("inner's entry");
+        let inner_made = eh_bytes(&inner_rec, at, &mut inner_eh).expect("inner's entry");
         (outer_eh, inner_eh, outer_eh_at, inner_eh_at, outer_made, inner_made)
     };
     assert_eq!((crate::wide(outer_eh.as_slice().as_ptr().expose_provenance()), crate::wide(inner_eh.as_slice().as_ptr().expose_provenance())), (outer_eh_at, inner_eh_at), "the entries stayed where they were made for");

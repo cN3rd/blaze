@@ -161,11 +161,8 @@ fn the_callers_are_named_by_the_rows_and_fit_the_room() {
     let regs = Regs::Arm64(Arm64 { x: [u64::MAX; 31], sp: u64::MAX, pc: u64::MAX, pstate: u64::MAX });
     let code = Around { start: u64::MAX - crate::wide(AROUND), len: u8::try_from(AROUND).expect("code window length"), bytes: [0xff; AROUND] };
     let fault = Fault { signal: Signal::Trap, pc: Some(u64::MAX - 1), at, code: Some(code), regs: Some(regs), address: u64::MAX, touched: at, write: Some(true), callers: Some(walked) };
-    let room = blaze_own::Inline::<4096>::new();
-    let erased = blaze_own::Erased::new(&room);
-    let alloc = erased.handle();
     let mut frame = { std::vec::Vec::with_capacity(4096) };
-    fault_frame(&fault, &mut (&mut frame, alloc)).expect("the longest frame fits the handler's room");
+    fault_frame(&fault, &mut frame).expect("the longest frame fits the handler's room");
     let (item, _) = split(frame.as_slice()).expect("a frame").expect("a whole frame");
     assert_eq!(Up::decode(item), Ok((0, Up::Fault { fault })));
     std::println!("fault walk: the longest frame is {} bytes", frame.as_slice().len());

@@ -24,7 +24,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 #[test]
 fn registration_keeps_slot_words_readable_after_runtime_drop() {
-    let mut opts = crate::EmbedOpts::new(blaze_own::testing::heap().shared());
+    let mut opts = crate::EmbedOpts::new();
     opts.slots = 1;
     opts.area_bytes = crate::wide(sys::page().expect("system page size"));
     let runtime = crate::EmbeddedRuntime::empty(opts).expect("empty runtime");
@@ -39,7 +39,7 @@ fn mapping_includes_table_even_when_area_alone_fits_u64() {
     let page = crate::wide(sys::page().expect("system page size"));
     let area = u64::MAX & !(page - 1);
     let config = Config { slots: 1, area };
-    let result = Driver::new_in(config, blaze_own::testing::heap().shared());
+    let result = Driver::new(config);
     assert!(matches!(result, Err(Error::Reach(_))));
 }
 
@@ -53,7 +53,7 @@ fn explicit_layout_rejects_slots_overlapping_stub_writes() {
         area: page,
         area_len: crate::wide(page),
     };
-    let result = Driver::new_with_layout(layout, blaze_own::testing::heap().shared());
+    let result = Driver::new_with_layout(layout);
     assert!(matches!(result, Err(Error::Reach(_))));
 }
 
@@ -67,7 +67,7 @@ fn failed_stub_installation_preserves_the_write_error() {
         area: page,
         area_len: crate::wide(page),
     };
-    let result = Driver::new_with_layout(layout, blaze_own::testing::heap().shared());
+    let result = Driver::new_with_layout(layout);
     assert!(matches!(result, Err(Error::Sys(why)) if why.call == "write" && why.at == layout.stubs));
 }
 
@@ -174,7 +174,7 @@ impl Records for Table {
 /// A driver of a few slots and 64 pages of area.
 fn driver(slots: u32) -> Driver {
     let page = crate::wide(sys::page().expect("a page size"));
-    Driver::new_in(Config { slots, area: 64 * page }, blaze_own::testing::heap().shared()).expect("a driver")
+    Driver::new(Config { slots, area: 64 * page }).expect("a driver")
 }
 
 /// Yields until `done`, or fails naming `what` after [`PATIENCE`].
@@ -488,9 +488,8 @@ fn a_walk_of_a_threads_own_stack_reaches_its_end_and_finds_no_frame_in_an_area_i
     let code = Code::map(page).expect("a mapping");
     let area = code.base()..code.base() + page;
     let walked = std::thread::spawn(move || {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut frames = crate::guarded::guard(std::vec::Vec::new(), alloc);
-        let complete = { crate::table::walk(&area, &mut frames.get_mut().0, alloc) };
+        let mut frames = std::vec::Vec::new();
+        let complete = { crate::table::walk(&area, &mut frames) };
         (complete, frames.as_slice().len())
     });
     assert_eq!(walked.join().expect("walked"), (true, 0));
