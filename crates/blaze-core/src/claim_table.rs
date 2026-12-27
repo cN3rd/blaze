@@ -70,7 +70,7 @@ use crate::atomic::{AtomicU64, Ordering::SeqCst};
 
 /// The most rounds a claim spins on a slot whose key is being written, and the most times a
 /// push onto a waiter stack is retried after losing a race.
-pub const SPIN_MOST: u32 = 1 << 10;
+pub(crate) const SPIN_MOST: u32 = 1 << 10;
 
 /// A record's key: the 32 bytes of its digest, as four words. The first word picks the probe's
 /// start, so a key is expected to be a hash.
@@ -145,7 +145,7 @@ impl<'t, A: Allocator> Claim<'t, A> {
     }
 
     /// The owning task.
-    pub fn owner(&self) -> TaskId {
+    pub(crate) fn owner(&self) -> TaskId {
         self.owned.me
     }
 
@@ -507,7 +507,7 @@ impl<A: Allocator> ClaimTable<A> {
     /// [`Woken`]), each taken once: the driver that caught a panic calls it and re-enters each
     /// (their re-claim finds [`Claimed::Abandoned`] or the published value). One pass over the
     /// slots.
-    pub fn orphans(&self) -> Woken<'_, A> {
+    pub(crate) fn orphans(&self) -> Woken<'_, A> {
         Woken { rest: Rest { table: self, slot: None, next: NO_WAITER, scan: Some(0) } }
     }
 

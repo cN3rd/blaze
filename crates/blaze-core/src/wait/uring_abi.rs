@@ -12,8 +12,8 @@ use rustix::io::Errno;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub(super) struct Timespec {
-    pub sec: i64,
-    pub nsec: i64,
+    pub(crate) sec: i64,
+    pub(crate) nsec: i64,
 }
 
 impl Timespec {
@@ -27,44 +27,44 @@ impl Timespec {
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 pub(super) struct SqOffsets {
-    pub head: u32,
-    pub tail: u32,
-    pub ring_mask: u32,
-    pub ring_entries: u32,
-    pub flags: u32,
-    pub dropped: u32,
-    pub array: u32,
-    pub resv1: u32,
-    pub user_addr: u64,
+    pub(crate) head: u32,
+    pub(crate) tail: u32,
+    pub(crate) ring_mask: u32,
+    pub(crate) ring_entries: u32,
+    pub(crate) flags: u32,
+    pub(crate) dropped: u32,
+    pub(crate) array: u32,
+    pub(crate) resv1: u32,
+    pub(crate) user_addr: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 pub(super) struct CqOffsets {
-    pub head: u32,
-    pub tail: u32,
-    pub ring_mask: u32,
-    pub ring_entries: u32,
-    pub overflow: u32,
-    pub cqes: u32,
-    pub flags: u32,
-    pub resv1: u32,
-    pub user_addr: u64,
+    pub(crate) head: u32,
+    pub(crate) tail: u32,
+    pub(crate) ring_mask: u32,
+    pub(crate) ring_entries: u32,
+    pub(crate) overflow: u32,
+    pub(crate) cqes: u32,
+    pub(crate) flags: u32,
+    pub(crate) resv1: u32,
+    pub(crate) user_addr: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 pub(super) struct UringParams {
-    pub sq_entries: u32,
-    pub cq_entries: u32,
-    pub flags: u32,
-    pub sq_thread_cpu: u32,
-    pub sq_thread_idle: u32,
-    pub features: u32,
-    pub wq_fd: u32,
-    pub resv: [u32; 3],
-    pub sq_off: SqOffsets,
-    pub cq_off: CqOffsets,
+    pub(crate) sq_entries: u32,
+    pub(crate) cq_entries: u32,
+    pub(crate) flags: u32,
+    pub(crate) sq_thread_cpu: u32,
+    pub(crate) sq_thread_idle: u32,
+    pub(crate) features: u32,
+    pub(crate) wq_fd: u32,
+    pub(crate) resv: [u32; 3],
+    pub(crate) sq_off: SqOffsets,
+    pub(crate) cq_off: CqOffsets,
 }
 
 #[derive(Clone, Copy)]
@@ -103,8 +103,8 @@ pub(super) struct SigSet(pub u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct EnterWait {
-    pub left: Option<Timespec>,
-    pub mask: Option<SigSet>,
+    pub(crate) left: Option<Timespec>,
+    pub(crate) mask: Option<SigSet>,
 }
 
 #[repr(C)]
@@ -123,32 +123,32 @@ pub(super) const REG_WAIT_TS: u32 = 1;
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
 pub(super) struct RegionDesc {
-    pub user_addr: u64,
-    pub size: u64,
-    pub flags: u32,
-    pub id: u32,
-    pub mmap_offset: u64,
-    pub resv: [u64; 4],
+    pub(crate) user_addr: u64,
+    pub(crate) size: u64,
+    pub(crate) flags: u32,
+    pub(crate) id: u32,
+    pub(crate) mmap_offset: u64,
+    pub(crate) resv: [u64; 4],
 }
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
 pub(super) struct MemRegionReg {
-    pub region_uptr: u64,
-    pub flags: u64,
-    pub resv: [u64; 2],
+    pub(crate) region_uptr: u64,
+    pub(crate) flags: u64,
+    pub(crate) resv: [u64; 2],
 }
 
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(super) struct RegWait {
-    pub ts: Timespec,
-    pub min_wait_usec: u32,
-    pub flags: u32,
-    pub sigmask: u64,
-    pub sigmask_sz: u32,
-    pub pad: [u32; 3],
-    pub pad2: [u64; 2],
+    pub(crate) ts: Timespec,
+    pub(crate) min_wait_usec: u32,
+    pub(crate) flags: u32,
+    pub(crate) sigmask: u64,
+    pub(crate) sigmask_sz: u32,
+    pub(crate) pad: [u32; 3],
+    pub(crate) pad2: [u64; 2],
 }
 
 impl RegWait {

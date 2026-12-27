@@ -236,11 +236,6 @@ impl core::fmt::Display for CgroupLeft {
 /// span naming it.
 static LEFT: AtomicU64 = AtomicU64::new(0);
 
-/// How many cgroups this process could not remove at their end: a report's row, and a test's
-/// check that a run left none.
-pub fn left_behind() -> u64 {
-    LEFT.load(Ordering::Relaxed)
-}
 
 impl Cgroup {
     /// Kills what is left in it, waits (to [`EMPTYING`]) until it is empty, and removes it;
@@ -294,86 +289,7 @@ impl Drop for Cgroup {
     }
 }
 
-/// How the daemon's own cgroup holds it to its ceiling ([`hold_own`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum OwnHeld {
-    /// Its cgroup's `memory.max` is the ceiling and `memory.high` what [`hold_own`] was given
-    /// (with `memory.swap.max` 0 where swap is accounted): the cgroup's directory.
-    Held { dir: PathBuf },
-    /// No cgroup v2 is delegated to it, or its own is the root's, which has no `memory.max`:
-    /// why. Nothing of the kernel's holds it; the daemon's own watch does.
-    NotDelegated(String),
-}
 
-/// Holds this process (the daemon) to `ceiling` bytes with its own cgroup v2, where one is
-/// delegated to it: the cgroup each process's cgroup is made beside ([`parent`], which moves
-/// the daemon into its leaf `daemon`, as the first spawn with a limit does) is readied, and the
-/// cgroup the daemon is then in gets `memory.max` = `ceiling`, `memory.high` = `throttle` and
-/// `memory.swap.max` = 0, so it can't pass the ceiling by swapping. Its spawns' cgroups are that
-/// leaf's siblings, each held to its own limit, so they are not counted against this one.
-///
-/// `throttle` is where the kernel slows every thread of the cgroup that allocates; `None`
-/// writes `max`, no throttle, and is written every time, so a cgroup that an earlier daemon
-/// left a `memory.high` in loses it. This module is the mechanism: which line the kernel is
-/// told, and why it is under no typed failure of the daemon's, is `blaze_graph::lines`, the
-/// one caller's source for both numbers.
-///
-/// Delegation is what [`parent`] decides: where it can't ready a cgroup (no cgroup v2, the
-/// memory controller not delegated, others' processes in it), or the daemon's cgroup is the
-/// root (no `memory.max`), [`OwnHeld::NotDelegated`] says why. Once one is readied a write that
-/// fails is an error naming the file: a cgroup the daemon may write that does not take its
-/// limit is no limit. Call it again with a new ceiling to move the limit.
-pub fn hold_own(ceiling: u64, throttle: Option<u64>) -> io::Result<OwnHeld> {
-    if let Err(why) = parent() {
-        // alloc: once a ceiling is set
-        return Ok(OwnHeld::NotDelegated(why.to_string()));
-    }
-    let cgroups = read(Path::new("/proc/self/cgroup"))?;
-    let mountinfo = read(Path::new("/proc/self/mountinfo"))?;
-    let own = own_dir(&cgroups, &mountinfo)
-        .map_err(|why| io::Error::new(io::ErrorKind::Unsupported, why))?;
-    // alloc: once a ceiling is set
-    let max = own.join("memory.max");
-    if !max.exists() {
-        return Ok(OwnHeld::NotDelegated(
-            // alloc: once a ceiling is set
-            format!(
-                "{} has no memory.max: it is the root cgroup, or the memory controller is not \
-                 enabled for it",
-                own.display()
-            ),
-        ));
-    }
-    let mut digits = [0u8; 20];
-    // High first: a lowered ceiling never has a `memory.high` above `memory.max`, even for a
-    // moment.
-    let high = match throttle {
-        Some(high) => decimal(high, &mut digits)?,
-        None => b"max".as_slice(),
-    };
-    // alloc: once a ceiling is set
-    write(&own.join("memory.high"), high)?;
-    write(&max, decimal(ceiling, &mut digits)?)?;
-    // alloc: once a ceiling is set
-    match write(&own.join("memory.swap.max"), b"0") {
-        Ok(()) => {}
-        // Swap accounting is off: with no swap on there is nothing to pass the ceiling by.
-        Err(error) if error.kind() == io::ErrorKind::NotFound && !swap_in_use()? => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                // alloc: an error's message, made as it fails.
-                format!(
-                    "{}/memory.swap.max is missing (swap accounting is off) while swap is on: \
-                     the daemon could pass its ceiling by swapping",
-                    own.display()
-                ),
-            ));
-        }
-        Err(error) => return Err(error),
-    }
-    Ok(OwnHeld::Held { dir: own })
-}
 
 /// `value` in decimal, written into `digits` (room for `u64::MAX`'s 20).
 fn decimal(value: u64, digits: &mut [u8; 20]) -> io::Result<&[u8]> {
@@ -453,33 +369,7 @@ impl PressureSource {
     }
 }
 
-/// The source of the process's memory pressure, decided once and kept.
-static PRESSURE: OnceLock<PressureSource> = OnceLock::new();
 
-/// The file whose memory pressure an [`crate::Effect::Pressure`] arms its PSI trigger on, as
-/// [`PressureSource`] says: decided the first time, from the stated facts (a cgroup v2 this
-/// process is in, the memory controller listed in its `cgroup.controllers`), and said once
-/// under a span naming the source and why. Reading a file those facts are read from failing
-/// is the error, never the system's file in its place. Read without readying the cgroup:
-/// watching pressure moves no process.
-pub(crate) fn pressure_file() -> io::Result<PathBuf> {
-    if let Some(source) = PRESSURE.get() {
-        // alloc: the path, once per watch of memory pressure (one per daemon).
-        return Ok(source.path().to_path_buf());
-    }
-    let source = match PARENT.get() {
-        // alloc: the path, once per watch of memory pressure (one per daemon).
-        Some(own) => PressureSource::Cgroup(own.join("memory.pressure")),
-        None => {
-            let cgroups = read(Path::new("/proc/self/cgroup"))?;
-            let mountinfo = read(Path::new("/proc/self/mountinfo"))?;
-            pressure_source(&cgroups, &mountinfo, read)?
-        }
-    };
-    let source = PRESSURE.get_or_init(|| source);
-    // alloc: the path, once per watch of memory pressure (one per daemon).
-    Ok(source.path().to_path_buf())
-}
 
 /// The [`PressureSource`] of a process whose /proc/self/cgroup is `cgroups` and mountinfo
 /// `mountinfo`, reading its cgroup's controllers with `read`: the system's only where no cgroup

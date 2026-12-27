@@ -17,7 +17,7 @@ use super::{Looked, MOST_FILE, Place, Places, Roots, TrustError, Why, pem};
 
 /// The standard bundles, in the order looked: Debian and Ubuntu, Fedora and RHEL, openSUSE,
 /// OpenELEC, CentOS and RHEL's extracted store, Alpine.
-pub const BUNDLES: [&str; 6] = [
+pub(crate) const BUNDLES: [&str; 6] = [
     "/etc/ssl/certs/ca-certificates.crt",
     "/etc/pki/tls/certs/ca-bundle.crt",
     "/etc/ssl/ca-bundle.pem",
@@ -27,13 +27,13 @@ pub const BUNDLES: [&str; 6] = [
 ];
 
 /// The standard directory, read when no bundle exists.
-pub const DIR: &str = "/etc/ssl/certs";
+pub(crate) const DIR: &str = "/etc/ssl/certs";
 
 /// The most entries of one directory read.
 const MOST_ENTRIES: usize = 100_000;
 
 /// The roots of `places`, or of the standard places when neither is set.
-pub fn roots<A: Allocator + Clone>(places: Places<'_>, alloc: A) -> Result<Roots<A>, TrustError> {
+pub(crate) fn roots<A: Allocator + Clone>(places: Places<'_>, alloc: A) -> Result<Roots<A>, TrustError> {
     // The asker's allocator holds the roots and is the scratch of each file read.
     let mut roots = Roots::new_in(alloc.clone());
     let alloc = &alloc;

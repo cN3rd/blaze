@@ -606,6 +606,7 @@ dependencies = [
  "blaze-paths",
  "blaze-sim",
  "const-hex",
+ "crossbeam-channel",
  "crossbeam-queue",
  "foldhash",
  "getrandom 0.4.4",
@@ -1933,6 +1934,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "crossbeam-channel"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1"
+dependencies = [
+ "crossbeam-utils",
 ]
 
 [[package]]

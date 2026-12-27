@@ -70,7 +70,7 @@ fn take(port: RawHandle, entries: &mut [OVERLAPPED_ENTRY], room: u32, got: &mut 
 
 /// Waits for `handle` (a process, an event) to be signaled, until `deadline` on `clock`
 /// (forever for `None`). An abandoned mutex counts as signaled.
-pub fn signaled(
+pub(crate) fn signaled(
     what: &'static str,
     handle: RawHandle,
     deadline: Option<Deadline>,
@@ -98,7 +98,7 @@ fn wait_one(handle: RawHandle, ms: u32) -> u32 {
 
 /// Sleeps until `deadline` on `clock`, each call a `Sleep` of what is left, rounded up to a
 /// millisecond; one that ends before the deadline on `clock` sleeps again for what is left.
-pub fn sleep_until(
+pub(crate) fn sleep_until(
     what: &'static str,
     deadline: Deadline,
     clock: &impl Clock,

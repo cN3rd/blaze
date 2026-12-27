@@ -6,7 +6,7 @@ use super::{Clock, Deadline, Once, WaitError, Waited, until};
 
 /// Sleeps until `deadline` on `clock`, each call a sleep of what is left; one that ends before
 /// the deadline on `clock` sleeps again for what is left.
-pub fn sleep_until(
+pub(crate) fn sleep_until(
     what: &'static str,
     deadline: Deadline,
     clock: &impl Clock,

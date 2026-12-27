@@ -64,17 +64,17 @@ pub const SECTOR: usize = 512;
 /// below speak of ([`Disk::small`]), and the most changes a file may have not synced. Far
 /// under what a `usize` holds (a file is at most `MOST_BYTES + MOST_CHANGES * 2 * MOST_BYTES`
 /// long, under 2^58), so no length the world computes overflows.
-pub const MOST_BYTES: usize = 1 << 40;
+pub(crate) const MOST_BYTES: usize = 1 << 40;
 /// The most changes not synced a file may have, the most barriers no sync has covered, and
 /// the most files a disk may have, where the theorems below speak of it: no list the world
 /// adds to is ever full. The barriers' bound was missing at first; the proof of
 /// `a_crash_keeps_what_a_barrier_ordered` found that the theorem was false without it (a
 /// file with `usize::MAX` barriers, on which one more barrier panics), which no run could.
-pub const MOST_CHANGES: usize = 1 << 16;
+pub(crate) const MOST_CHANGES: usize = 1 << 16;
 
 /// A change to a file's bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Change {
+pub(crate) enum Change {
     /// Bytes added at the end. A power cut leaves any of their [`SECTOR`]s ([`Torn`]).
     Append(Vec<u8>),
     /// Bytes written at an offset, the file grown with zeros to hold them. A power cut leaves
@@ -91,25 +91,25 @@ pub enum Change {
 
 /// A change no sync has covered yet, and when it was made.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Made {
-    pub change: Change,
+pub(crate) struct Made {
+    pub(crate) change: Change,
     /// The epoch it was made in: how many barriers had completed.
-    pub epoch: u64,
+    pub(crate) epoch: u64,
 }
 
 /// A barrier no sync has covered yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Barrier {
+pub(crate) struct Barrier {
     /// How many of its file's changes, from the first, it covers.
-    pub covers: usize,
+    pub(crate) covers: usize,
     /// The epoch it completed in: a change of a later epoch was made after it.
-    pub epoch: u64,
+    pub(crate) epoch: u64,
 }
 
 /// A change of a name no sync of its directory has covered yet: a crash may undo it, and
 /// what it says is what the undo puts back.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Named {
+pub(crate) enum Named {
     /// A file put under `file`: made where none was (`was` none), or written whole in place
     /// of the file that was, whose durable bytes `was` holds. Undone, the file goes and `was`
     /// is back.
@@ -123,19 +123,19 @@ pub enum Named {
 
 /// One file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct File {
-    pub name: u64,
+pub(crate) struct File {
+    pub(crate) name: u64,
     /// The bytes every crash keeps.
-    pub durable: Vec<u8>,
+    pub(crate) durable: Vec<u8>,
     /// What changed it since the last sync that covered them, oldest first.
-    pub changes: Vec<Made>,
+    pub(crate) changes: Vec<Made>,
     /// The barriers of it no sync has covered yet.
-    pub barriers: Vec<Barrier>,
+    pub(crate) barriers: Vec<Barrier>,
 }
 
 /// Of the changes a crash does not keep whole, what landed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Torn {
+pub(crate) enum Torn {
     Nothing,
     /// Let `old` be the file with the changes kept whole made, and `new` with its first `upto`
     /// changes made (more than are kept whole, at most all). The file after the crash is `len`
@@ -148,36 +148,36 @@ pub enum Torn {
 
 /// What a crash keeps of one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Kept {
+pub(crate) struct Kept {
     /// How many of its changes, from the first, are whole on the disk.
-    pub whole: usize,
+    pub(crate) whole: usize,
     /// What landed of the change after them.
-    pub torn: Torn,
+    pub(crate) torn: Torn,
 }
 
 /// What a crash keeps: one [`Kept`] for each file in the disk's order, and for each change of
 /// a name not synced ([`Disk::names`], in its order) whether it is undone.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Crash {
-    pub kept: Vec<Kept>,
-    pub undone: Vec<bool>,
+pub(crate) struct Crash {
+    pub(crate) kept: Vec<Kept>,
+    pub(crate) undone: Vec<bool>,
 }
 
 /// The reference model: every file of a disk, the changes of names no sync of the directory
 /// has covered, and how many barriers have completed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Disk {
+pub(crate) struct Disk {
     /// The files in the order of their names, each name once.
-    pub files: Vec<File>,
+    pub(crate) files: Vec<File>,
     /// The changes of names not synced, oldest first.
-    pub names: Vec<Named>,
+    pub(crate) names: Vec<Named>,
     /// How many barriers have completed.
-    pub epoch: u64,
+    pub(crate) epoch: u64,
 }
 
 impl Named {
     /// Whether it changes the name `name`.
-    pub fn touches(&self, name: u64) -> bool {
+    pub(crate) fn touches(&self, name: u64) -> bool {
         match self {
             Named::Put { file, .. } | Named::Gone { file, .. } => *file == name,
             Named::Moved { from, to, .. } => *from == name || *to == name,
@@ -186,7 +186,7 @@ impl Named {
 
     /// Whether it and `other` change a name in common: undoing the earlier of the two undoes
     /// the later.
-    pub fn shares(&self, other: &Named) -> bool {
+    pub(crate) fn shares(&self, other: &Named) -> bool {
         match self {
             Named::Put { file, .. } | Named::Gone { file, .. } => other.touches(*file),
             Named::Moved { from, to, .. } => other.touches(*from) || other.touches(*to),
@@ -206,7 +206,7 @@ impl Named {
 }
 
 /// How many [`SECTOR`]s `len` bytes take.
-pub const fn sectors(len: usize) -> usize {
+pub(crate) const fn sectors(len: usize) -> usize {
     len / SECTOR + if len % SECTOR == 0 { 0 } else { 1 }
 }
 
@@ -246,7 +246,7 @@ fn take(out: &mut Vec<u8>, source: &[u8], from: usize, to: usize) {
 
 /// The bytes a crash that tears by [`Torn::Sectors`] leaves: `len` of them, each [`SECTOR`]
 /// `new`'s where `landed` says so and `old`'s where not, zeros past a source's end.
-pub fn mixed(old: &[u8], new: &[u8], len: usize, landed: &[bool]) -> Vec<u8> {
+pub(crate) fn mixed(old: &[u8], new: &[u8], len: usize, landed: &[bool]) -> Vec<u8> {
     let mut out = Vec::new_in(Global);
     let mut sector = 0;
     let mut from = 0;
@@ -272,13 +272,13 @@ fn copy(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// Whether `bytes` begins with `prefix`.
-pub fn starts_with(bytes: &[u8], prefix: &[u8]) -> bool {
+pub(crate) fn starts_with(bytes: &[u8], prefix: &[u8]) -> bool {
     bytes.starts_with(prefix)
 }
 
 /// Whether `after`, what a file reads as after a crash, is all of `read`, what it read as
 /// before: the file is there, with those bytes and no others.
-pub fn kept(read: &[u8], after: &Option<Vec<u8>>) -> bool {
+pub(crate) fn kept(read: &[u8], after: &Option<Vec<u8>>) -> bool {
     match after {
         Some(bytes) => bytes.len() == read.len() && starts_with(bytes, read),
         None => false,
@@ -290,7 +290,7 @@ pub fn kept(read: &[u8], after: &Option<Vec<u8>>) -> bool {
 /// `read`, and each byte past `durable` is `read`'s in that place or a zero (a hole where a
 /// sector did not land). Nothing durable is gone and nothing is in it that was not written in
 /// that place; a middle may be missing while the end is there.
-pub fn keeps_what_was_synced(durable: &[u8], read: &[u8], after: &Option<Vec<u8>>) -> bool {
+pub(crate) fn keeps_what_was_synced(durable: &[u8], read: &[u8], after: &Option<Vec<u8>>) -> bool {
     match after {
         Some(bytes) => {
             if !starts_with(bytes, durable) || bytes.len() > read.len() {
@@ -311,7 +311,7 @@ pub fn keeps_what_was_synced(durable: &[u8], read: &[u8], after: &Option<Vec<u8>
 
 impl Change {
     /// `bytes` after the change.
-    pub fn apply(&self, bytes: &mut Vec<u8>) {
+    pub(crate) fn apply(&self, bytes: &mut Vec<u8>) {
         match self {
             Change::Append(more) => bytes.extend_from_slice(more),
             Change::At(at, more) | Change::Sectors(at, more) => {
@@ -324,7 +324,7 @@ impl Change {
 
 impl File {
     /// A file whose bytes are all on the disk.
-    pub fn whole(name: u64, bytes: Vec<u8>) -> File {
+    pub(crate) fn whole(name: u64, bytes: Vec<u8>) -> File {
         File {
             name,
             durable: bytes,
@@ -334,12 +334,12 @@ impl File {
     }
 
     /// What a read of the whole file sees: its durable bytes with every change made.
-    pub fn contents(&self) -> Vec<u8> {
+    pub(crate) fn contents(&self) -> Vec<u8> {
         self.after(self.changes.len())
     }
 
     /// Its durable bytes with its first `count` changes made: all of them when it has fewer.
-    pub fn after(&self, count: usize) -> Vec<u8> {
+    pub(crate) fn after(&self, count: usize) -> Vec<u8> {
         let mut bytes = Vec::new_in(Global);
         bytes.extend_from_slice(&self.durable);
         let mut i = 0;
@@ -354,7 +354,7 @@ impl File {
     /// Its first `covers` changes made durable: all of them when it has fewer. A barrier of
     /// what is durable now says nothing more, and one of more covers the rest. Its name is
     /// its directory's to make durable ([`Disk::sync_names`]), never this.
-    pub fn sync(&mut self, covers: usize) {
+    pub(crate) fn sync(&mut self, covers: usize) {
         let covered = if covers < self.changes.len() { covers } else { self.changes.len() };
         let mut done = 0;
         while done < covered {
@@ -374,7 +374,7 @@ impl File {
     }
 
     /// How many of its changes its barriers cover: the most any one of them does.
-    pub fn ordered(&self) -> usize {
+    pub(crate) fn ordered(&self) -> usize {
         let mut most = 0;
         let mut i = 0;
         while let Some(barrier) = self.barriers.get(i) {
@@ -388,7 +388,7 @@ impl File {
 
     /// How many of its changes a crash that keeps `kept` of it leaves on the disk in whole or
     /// in part: a torn change is there in part, whether or not a sector of it landed.
-    pub fn reach(&self, kept: &Kept) -> usize {
+    pub(crate) fn reach(&self, kept: &Kept) -> usize {
         let all = self.changes.len();
         let whole = if kept.whole < all { kept.whole } else { all };
         match &kept.torn {
@@ -406,7 +406,7 @@ impl File {
     /// Whether a crash may keep `kept` of this file, looked at alone: no more changes than it
     /// has, and a tear of more changes than are kept whole, at most all, to a length between
     /// the two files they leave, with one landed-or-not for each [`SECTOR`] of that length.
-    pub fn fits(&self, kept: &Kept) -> bool {
+    pub(crate) fn fits(&self, kept: &Kept) -> bool {
         if kept.whole > self.changes.len() {
             return false;
         }
@@ -499,7 +499,7 @@ impl File {
     }
 
     /// Whether every change of it not synced is an append.
-    pub fn only_appended(&self) -> bool {
+    pub(crate) fn only_appended(&self) -> bool {
         let mut i = 0;
         while let Some(made) = self.changes.get(i) {
             match &made.change {
@@ -534,12 +534,12 @@ impl File {
 
 impl Disk {
     /// A disk with no file.
-    pub fn new() -> Disk {
+    pub(crate) fn new() -> Disk {
         Disk { files: Vec::new_in(Global), names: Vec::new_in(Global), epoch: 0 }
     }
 
     /// Whether a change of `file`'s name is not synced: a crash may undo it.
-    pub fn named(&self, file: u64) -> bool {
+    pub(crate) fn named(&self, file: u64) -> bool {
         let mut i = 0;
         while let Some(named) = self.names.get(i) {
             if named.touches(file) {
@@ -553,13 +553,13 @@ impl Disk {
     /// A sync of the directory completed: every change of a name is durable, and the drive
     /// is flushed. The native drivers' `Effect::SyncDir`: `fsync` of the directory,
     /// `F_FULLFSYNC` on Apple's systems.
-    pub fn sync_names(&mut self) {
+    pub(crate) fn sync_names(&mut self) {
         self.names.clear();
         self.flush();
     }
 
     /// Where the file named `name` is in [`Disk::files`].
-    pub fn find(&self, name: u64) -> Option<usize> {
+    pub(crate) fn find(&self, name: u64) -> Option<usize> {
         let mut i = 0;
         while let Some(file) = self.files.get(i) {
             if file.name == name {
@@ -620,21 +620,21 @@ impl Disk {
     }
 
     /// What a read of the whole of `file` sees; none when there is no such file.
-    pub fn contents(&self, file: u64) -> Option<Vec<u8>> {
+    pub(crate) fn contents(&self, file: u64) -> Option<Vec<u8>> {
         let at = self.find(file)?;
         Some(self.files.get(at)?.contents())
     }
 
     /// An append completed: `bytes` are at the end of `file`, which is made where there was
     /// none. An append that failed is this with the bytes that landed, a prefix of them.
-    pub fn append(&mut self, file: u64, bytes: Vec<u8>) {
+    pub(crate) fn append(&mut self, file: u64, bytes: Vec<u8>) {
         let at = self.open(file);
         self.change(at, Change::Append(bytes));
     }
 
     /// A write at an offset completed. `false`, and nothing changed, where there is no such
     /// file or the extent cannot fit a byte vector.
-    pub fn write_at(&mut self, file: u64, at: usize, bytes: Vec<u8>) -> bool {
+    pub(crate) fn write_at(&mut self, file: u64, at: usize, bytes: Vec<u8>) -> bool {
         if extent(at, bytes.len()).is_none() { return false; }
         match self.find(file) {
             Some(found) => {
@@ -647,7 +647,7 @@ impl Disk {
 
     /// A write from memory completed. `false`, and nothing changed, where there is no such
     /// file or the extent cannot fit a byte vector.
-    pub fn write_from(&mut self, file: u64, at: usize, bytes: Vec<u8>) -> bool {
+    pub(crate) fn write_from(&mut self, file: u64, at: usize, bytes: Vec<u8>) -> bool {
         if extent(at, bytes.len()).is_none() { return false; }
         match self.find(file) {
             Some(found) => {
@@ -661,7 +661,7 @@ impl Disk {
     /// A write from memory failed, or was in flight when the power went: each [`SECTOR`] of
     /// `bytes` that `landed` says is written, as a write from memory of its own. `false`, and
     /// nothing changed, where there is no such file or the extent cannot fit a byte vector.
-    pub fn land(&mut self, file: u64, at: usize, bytes: &[u8], landed: &[bool]) -> bool {
+    pub(crate) fn land(&mut self, file: u64, at: usize, bytes: &[u8], landed: &[bool]) -> bool {
         let Some(found) = self.find(file) else { return false };
         if extent(at, bytes.len()).is_none() { return false; }
         let mut sector = 0;
@@ -679,7 +679,7 @@ impl Disk {
     }
 
     /// A truncation completed: `file`, made where there was none, is `len` long.
-    pub fn truncate(&mut self, file: u64, len: usize) {
+    pub(crate) fn truncate(&mut self, file: u64, len: usize) {
         let at = self.open(file);
         self.change(at, Change::Cut(len));
     }
@@ -687,7 +687,7 @@ impl Disk {
     /// A sync of `file` completed: its first `covers` changes are durable, as many as had
     /// been made when the sync was asked and are still not durable, and the drive is flushed.
     /// The file is made, empty, where there was none.
-    pub fn sync(&mut self, file: u64, covers: usize) {
+    pub(crate) fn sync(&mut self, file: u64, covers: usize) {
         let at = self.open(file);
         if let Some(opened) = self.files.get_mut(at) {
             opened.sync(covers);
@@ -698,7 +698,7 @@ impl Disk {
     /// A barrier of `file` completed: nothing is durable, and its first `covers` changes, as
     /// many as had been made when the barrier was asked, are ordered before every change
     /// made from now on, of any file. The file is made, empty, where there was none.
-    pub fn barrier(&mut self, file: u64, covers: usize) {
+    pub(crate) fn barrier(&mut self, file: u64, covers: usize) {
         let at = self.open(file);
         let Some(opened) = self.files.get_mut(at) else { return };
         let all = opened.changes.len();
@@ -714,7 +714,7 @@ impl Disk {
 
     /// The drive's cache flushed, as a sync, a sync of a directory, a whole-file write and a
     /// rename that wait for the drive all do: what each file's barriers cover is durable.
-    pub fn flush(&mut self) {
+    pub(crate) fn flush(&mut self) {
         let mut i = 0;
         while let Some(file) = self.files.get_mut(i) {
             if !file.barriers.is_empty() {
@@ -728,14 +728,14 @@ impl Disk {
     /// A whole-file write that waited for the drive completed: `file` is `bytes`, durable,
     /// in place of whatever the name held, and the directory synced, so every change of a
     /// name is durable and the drive is flushed.
-    pub fn write(&mut self, file: u64, bytes: Vec<u8>) {
+    pub(crate) fn write(&mut self, file: u64, bytes: Vec<u8>) {
         self.put(File::whole(file, bytes));
         self.sync_names();
     }
 
     /// A whole-file write that waited for no sync completed: `file` reads as `bytes`, none
     /// of them durable, and a crash may put back what the name held.
-    pub fn write_unsynced(&mut self, file: u64, bytes: Vec<u8>) {
+    pub(crate) fn write_unsynced(&mut self, file: u64, bytes: Vec<u8>) {
         let was = match self.take(file) {
             Some(old) => Some(old.durable),
             None => None,
@@ -751,7 +751,7 @@ impl Disk {
     /// whatever that name held, the directory is synced, so every change of a name is
     /// durable (the file's changes are as durable as they were), and the drive is flushed.
     /// `false`, and nothing changed, where there is no file under `from`.
-    pub fn rename(&mut self, from: u64, to: u64) -> bool {
+    pub(crate) fn rename(&mut self, from: u64, to: u64) -> bool {
         if from == to {
             if self.find(from).is_none() {
                 return false;
@@ -773,7 +773,7 @@ impl Disk {
     /// A rename that waited for no sync completed: the file is under `to`, and a crash may
     /// put it back under `from` and what `to` held back under `to`. `false`, and nothing
     /// changed, where there is no file under `from`.
-    pub fn rename_unsynced(&mut self, from: u64, to: u64) -> bool {
+    pub(crate) fn rename_unsynced(&mut self, from: u64, to: u64) -> bool {
         if from == to {
             return self.find(from).is_some();
         }
@@ -794,7 +794,7 @@ impl Disk {
 
     /// A removal completed: no file is under the name, and a crash may put back its durable
     /// bytes. `false` where none was.
-    pub fn remove(&mut self, file: u64) -> bool {
+    pub(crate) fn remove(&mut self, file: u64) -> bool {
         match self.take(file) {
             Some(gone) => {
                 self.names.push(Named::Gone { file, was: gone.durable });
@@ -846,7 +846,7 @@ impl Disk {
     /// Whether a crash may make `crash`: it keeps of the files what [`Disk::keeps`] allows,
     /// and says of each change of a name not synced whether it is undone, undoing each later
     /// change that shares a name with one it undoes (a name's changes are kept in order).
-    pub fn allows(&self, crash: &Crash) -> bool {
+    pub(crate) fn allows(&self, crash: &Crash) -> bool {
         if crash.undone.len() != self.names.len() {
             return false;
         }
@@ -870,7 +870,7 @@ impl Disk {
     /// order, each fitting its file ([`File::fits`]), and no change kept, whole or in part,
     /// that was made after a barrier completed unless every change that barrier covers is
     /// kept whole.
-    pub fn keeps(&self, cut: &[Kept]) -> bool {
+    pub(crate) fn keeps(&self, cut: &[Kept]) -> bool {
         if cut.len() != self.files.len() {
             return false;
         }
@@ -898,7 +898,7 @@ impl Disk {
     /// all of them durable; then each change of a name undone is undone, the newest first
     /// ([`Named`] says what it puts back, as far as it was durable), and what is left of the
     /// names is durable. The barriers completed stay counted.
-    pub fn crash(&mut self, crash: &Crash) {
+    pub(crate) fn crash(&mut self, crash: &Crash) {
         let mut i = 0;
         while let Some(file) = self.files.get_mut(i) {
             let Some(kept) = crash.kept.get(i) else { break };
@@ -919,7 +919,7 @@ impl Disk {
     /// Whether the disk is within the bounds the theorems below speak of: at most
     /// [`MOST_CHANGES`] files and changes of names, each within [`MOST_BYTES`] and
     /// [`MOST_CHANGES`].
-    pub fn small(&self) -> bool {
+    pub(crate) fn small(&self) -> bool {
         if self.files.len() > MOST_CHANGES || self.names.len() > MOST_CHANGES {
             return false;
         }
@@ -943,7 +943,7 @@ impl Disk {
     /// Whether the disk is well formed, which every function here keeps: the files are in
     /// the order of their names, each name once, and each is well formed at the disk's epoch
     /// (`File::wf`).
-    pub fn wf(&self) -> bool {
+    pub(crate) fn wf(&self) -> bool {
         let mut i = 0;
         while let Some(file) = self.files.get(i) {
             if !file.wf(self.epoch) {
@@ -976,7 +976,7 @@ impl Default for Disk {
 /// `the_oracle_catches_a_file_that_lost_what_was_not_synced` and
 /// `a_synced_file_whose_name_was_not_synced_may_be_gone`.
 // #[blaze::theorem]
-pub fn a_crash_keeps_a_synced_file(disk: Disk, file: u64, cut: Crash) -> bool {
+pub(crate) fn a_crash_keeps_a_synced_file(disk: Disk, file: u64, cut: Crash) -> bool {
     let mut disk = disk;
     if !disk.wf() || !disk.small() {
         return true;
@@ -1007,7 +1007,7 @@ pub fn a_crash_keeps_a_synced_file(disk: Disk, file: u64, cut: Crash) -> bool {
 /// why a reader checks each record. Its control is
 /// `the_oracle_catches_a_file_that_lost_what_was_synced`.
 // #[blaze::theorem]
-pub fn a_crash_keeps_what_was_synced_of_an_appended_file(disk: Disk, file: u64, cut: Crash) -> bool {
+pub(crate) fn a_crash_keeps_what_was_synced_of_an_appended_file(disk: Disk, file: u64, cut: Crash) -> bool {
     let mut disk = disk;
     if !disk.wf() || !disk.small() {
         return true;
@@ -1035,7 +1035,7 @@ pub fn a_crash_keeps_what_was_synced_of_an_appended_file(disk: Disk, file: u64, 
 /// data is, without a sync between them. Its control is
 /// `the_oracle_catches_a_later_append_kept_without_what_was_ordered`.
 // #[blaze::theorem]
-pub fn a_crash_keeps_what_a_barrier_ordered(
+pub(crate) fn a_crash_keeps_what_a_barrier_ordered(
     disk: Disk,
     file: u64,
     later: u64,
@@ -1068,7 +1068,7 @@ pub fn a_crash_keeps_what_a_barrier_ordered(
 /// part, the append after the barrier being its change `last`, and keeps `whole` changes of
 /// the ordered file whole, keeps the barrier's order: none of the append, or all `covers`
 /// changes the barrier covered.
-pub const fn ordered_first(reach: usize, last: usize, whole: usize, covers: usize) -> bool {
+pub(crate) const fn ordered_first(reach: usize, last: usize, whole: usize, covers: usize) -> bool {
     reach <= last || whole >= covers
 }
 

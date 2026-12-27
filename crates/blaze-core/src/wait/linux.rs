@@ -27,42 +27,6 @@ pub(super) const WAITING_MASK: u64 = !(bit(libc::SIGINT)
     | bit(libc::SIGTRAP)
     | bit(libc::SIGSYS));
 
-/// How long ago this process began: `starttime`, field 22 of `/proc/self/stat`, is clock ticks
-/// (`sysconf(_SC_CLK_TCK)`, 100 on every kernel blaze runs on, so 10 ms steps) since boot, on
-/// `CLOCK_BOOTTIME`, which is read beside it. Linux has no finer public record of an exec's
-/// instant; the drivers' `CLOCK_MONOTONIC` differs from `CLOCK_BOOTTIME` only by time
-/// suspended, none in the moment between a start and its first stamp.
-pub(crate) fn process_age() -> io::Result<Duration> {
-    // alloc: once per process, the stat line.
-    let line = std::fs::read_to_string("/proc/self/stat")
-        .map_err(|error| io::Error::new(error.kind(), format!("/proc/self/stat: {error}")))?;
-    // The command name, field 2, is in parentheses and may hold spaces: fields count after
-    // its last `)`, the state being field 3.
-    let after = line.rsplit_once(')').map(|(_, rest)| rest);
-    let ticks = after.and_then(|rest| rest.split_ascii_whitespace().nth(22 - 3)).and_then(|it| it.parse::<u64>().ok());
-    let Some(ticks) = ticks else {
-        // alloc: an error.
-        return Err(io::Error::other(format!("/proc/self/stat: no starttime in {line:?}")));
-    };
-    // SAFETY: sysconf reads only the standard clock-ticks selector.
-    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    let hz = u64::try_from(hz).ok().filter(|&hz| hz > 0)
-        .ok_or_else(|| io::Error::other("sysconf(_SC_CLK_TCK): invalid clock rate"))?;
-    let now = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
-    let now = Duration::new(
-        u64::try_from(now.tv_sec).map_err(|_| io::Error::other("clock_gettime(CLOCK_BOOTTIME): negative seconds"))?,
-        u32::try_from(now.tv_nsec).ok().filter(|&ns| ns < 1_000_000_000)
-            .ok_or_else(|| io::Error::other("clock_gettime(CLOCK_BOOTTIME): invalid nanoseconds"))?,
-    );
-    // Aux validates that hz is nonzero. Scale only the fractional second, in wide arithmetic.
-    let nanos = u128::from(ticks % hz) * 1_000_000_000 / u128::from(hz);
-    let nanos = u32::try_from(nanos).map_err(|_| io::Error::other("/proc/self/stat: invalid starttime fraction"))?;
-    let began = Duration::new(ticks / hz, nanos);
-    now.checked_sub(began).ok_or_else(|| {
-        // alloc: an error.
-        io::Error::other(format!("/proc/self/stat: the process began at {began:?} after boot, after now ({now:?})"))
-    })
-}
 
 /// Sleeps until `deadline` on `clock`: a ring timeout (`IORING_OP_TIMEOUT` to an absolute
 /// `CLOCK_MONOTONIC` time) on this thread's wait ring, its deadline in the ring's registered

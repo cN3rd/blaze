@@ -322,11 +322,11 @@ pub(crate) trait Tell: Send + Sync + 'static {
 
 /// A bounded channel waits up to `wait` for room and allocates nothing per completion; an
 /// unbounded one always has room, and allocates a block per 31 completions.
-impl Tell for crate::chan::Sender<Completion> {
+impl Tell for crossbeam_channel::Sender<Completion> {
     fn tell(&self, completion: Completion, wait: Duration) -> Result<(), Option<Completion>> {
         self.send_timeout(completion, wait).map_err(|error| match error {
-            crate::chan::SendTimeoutError::Timeout(completion) => Some(completion),
-            crate::chan::SendTimeoutError::Disconnected(_) => None,
+            crossbeam_channel::SendTimeoutError::Timeout(completion) => Some(completion),
+            crossbeam_channel::SendTimeoutError::Disconnected(_) => None,
         })
     }
 }
@@ -1721,12 +1721,12 @@ mod tests {
     }
 
     /// A bounded channel, as the driver's: no allocation per completion.
-    type Sink = crate::chan::Sender<Completion>;
+    type Sink = crossbeam_channel::Sender<Completion>;
 
-    type Heard = crate::chan::Receiver<Completion>;
+    type Heard = crossbeam_channel::Receiver<Completion>;
 
     fn watch(root: &Path) -> (Watch<Sink>, Heard) {
-        let (send, heard) = crate::chan::bounded(1024);
+        let (send, heard) = crossbeam_channel::bounded(1024);
         (ok(Watch::new(send, root)), heard)
     }
 

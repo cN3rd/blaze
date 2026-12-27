@@ -24,7 +24,7 @@ use core::time::Duration;
 /// How a call ended, as the kernel says it: `blaze_core::wait::Once` without the value a
 /// ready call carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ended {
+pub(crate) enum Ended {
     /// The event has come.
     Ready,
     /// A signal ended the call (EINTR).
@@ -37,32 +37,32 @@ pub enum Ended {
 
 /// One answer of the kernel's to a blocking call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Answer {
+pub(crate) struct Answer {
     /// How the call ended.
-    pub ended: Ended,
+    pub(crate) ended: Ended,
     /// When it ended in the kernel, on the caller's clock: the last moment the kernel looked
     /// for the event.
-    pub at: Duration,
+    pub(crate) at: Duration,
     /// How long after that the caller reads the clock.
-    pub after: Duration,
+    pub(crate) after: Duration,
 }
 
 /// The reference model: the kernel of one wait, as the clock at the caller's last reading,
 /// when the awaited event comes, and how late a call is read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Blocking {
+pub(crate) struct Blocking {
     /// The clock at the caller's last reading, where its next call is made.
-    pub now: Duration,
+    pub(crate) now: Duration,
     /// When the event the calls wait for comes; `None`: never.
-    pub event: Option<Duration>,
+    pub(crate) event: Option<Duration>,
     /// The longest a call's end is read after it, and a limited call's return after its limit.
-    pub late: Duration,
+    pub(crate) late: Duration,
 }
 
 impl Blocking {
     /// Whether the kernel may give `answer` to a call made now with `left` to wait (`None`:
     /// no limit).
-    pub fn allows(&self, left: Option<Duration>, answer: &Answer) -> bool {
+    pub(crate) fn allows(&self, left: Option<Duration>, answer: &Answer) -> bool {
         // The caller's next reading, which the clock has room for.
         let Some(read) = answer.at.checked_add(answer.after) else {
             return false;
@@ -91,7 +91,7 @@ impl Blocking {
 
     /// The kernel after it gave `answer`, one that [`Blocking::allows`] said it may: the clock
     /// at the caller's next reading.
-    pub fn answer(&mut self, answer: &Answer) {
+    pub(crate) fn answer(&mut self, answer: &Answer) {
         self.now = answer.at.saturating_add(answer.after);
     }
 }

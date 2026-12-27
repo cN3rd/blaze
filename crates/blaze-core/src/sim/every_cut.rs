@@ -157,10 +157,10 @@ impl Kind {
 
 impl Inject {
     /// No kind on: every existing caller's.
-    pub const NONE: Inject = Inject { bits: 0 };
+    pub(crate) const NONE: Inject = Inject { bits: 0 };
 
     /// Whether `kind` is on.
-    pub fn has(self, kind: Kind) -> bool {
+    pub(crate) fn has(self, kind: Kind) -> bool {
         self.bits & kind.bit() != 0
     }
 }
@@ -168,7 +168,7 @@ impl Inject {
 /// A kind name [`Sim::inject`] does not know: refused by name, never ignored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnknownKind {
-    pub name: &'static str,
+    pub(crate) name: &'static str,
 }
 
 impl fmt::Display for UnknownKind {
@@ -180,7 +180,7 @@ impl fmt::Display for UnknownKind {
 impl Sim {
     /// The opt-in fault kinds named in `kinds` ([`KINDS`]) are on from now on, beside the ones
     /// on already. A name it does not know is refused, naming it, and nothing is switched.
-    pub fn inject(&mut self, kinds: &[&'static str]) -> Result<(), UnknownKind> {
+    pub(crate) fn inject(&mut self, kinds: &[&'static str]) -> Result<(), UnknownKind> {
         let mut bits = self.inject.bits;
         for name in kinds.iter().copied() {
             match Kind::named(name) {
@@ -215,8 +215,8 @@ pub(super) fn jump_clock(sim: &mut Sim) {
 /// One file a crash left: its name, whether it is a symbolic link, and its bytes.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Left {
-    pub name: FileName,
-    pub link: bool,
+    pub(crate) name: FileName,
+    pub(crate) link: bool,
     bytes: cap::Vec<u8>,
 }
 
@@ -233,7 +233,7 @@ impl Left {
         Ok(Self { name: name.share(), link, bytes })
     }
 
-    pub fn bytes(&self) -> &[u8] {
+    pub(crate) fn bytes(&self) -> &[u8] {
         self.bytes.as_slice()
     }
 }
@@ -266,22 +266,22 @@ impl AfterCrash {
         Self { files: cap::Vec::new(), dirs: cap::Vec::new() }
     }
 
-    pub fn files(&self) -> &[Left] {
+    pub(crate) fn files(&self) -> &[Left] {
         self.files.as_slice()
     }
 
-    pub fn dirs(&self) -> &[FileName] {
+    pub(crate) fn dirs(&self) -> &[FileName] {
         self.dirs.as_slice()
     }
 
     /// The bytes of `name`, if it is there.
-    pub fn file(&self, name: &FileName) -> Option<&[u8]> {
+    pub(crate) fn file(&self, name: &FileName) -> Option<&[u8]> {
         let Ok(at) = self.files.binary_search_by(|it| it.name.cmp(name)) else { return None };
         Some(self.files.get(at)?.bytes())
     }
 
     /// The disk `sim` holds now, every change made: after [`Sim::crash`], what the crash left.
-    pub fn of(sim: &Sim) -> Result<AfterCrash, AllocFailure> {
+    pub(crate) fn of(sim: &Sim) -> Result<AfterCrash, AllocFailure> {
         let mut disk = Self::empty();
         { 
             disk.files.try_reserve_exact(sim.files.len())?;
@@ -300,15 +300,15 @@ impl AfterCrash {
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Tear {
     /// Its first `upto` changes made is the file the landed sectors are taken from.
-    pub upto: usize,
+    pub(crate) upto: usize,
     /// The file's length after the crash.
-    pub len: usize,
+    pub(crate) len: usize,
     /// Each sector under `len`, in order: the new bytes, or the old.
     landed: cap::Vec<bool>,
 }
 
 impl Tear {
-    pub fn landed(&self) -> &[bool] {
+    pub(crate) fn landed(&self) -> &[bool] {
         self.landed.as_slice()
     }
 }
@@ -322,22 +322,22 @@ impl Drop for Tear {
 /// What a crash point keeps of one file.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FileCut {
-    pub name: FileName,
+    pub(crate) name: FileName,
     /// Its changes not synced at the moment.
-    pub changes: usize,
+    pub(crate) changes: usize,
     /// How many of them, from the first, the crash keeps whole.
-    pub whole: usize,
+    pub(crate) whole: usize,
     /// What landed of the ones after, if any may have.
-    pub tear: Option<Tear>,
+    pub(crate) tear: Option<Tear>,
 }
 
 /// One crash point, by name: the moment, and what the crash kept there.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CrashPoint {
     /// After how many steps of the run (0: before the first).
-    pub after: usize,
+    pub(crate) after: usize,
     /// The step that ended the moment, as the program named it ("start" for none).
-    pub step: &'static str,
+    pub(crate) step: &'static str,
     /// Of each file, in the order of the names.
     files: cap::Vec<FileCut>,
     /// Of each change of a name not synced, in its order, whether the crash undid it.
@@ -345,11 +345,11 @@ pub struct CrashPoint {
 }
 
 impl CrashPoint {
-    pub fn files(&self) -> &[FileCut] {
+    pub(crate) fn files(&self) -> &[FileCut] {
         self.files.as_slice()
     }
 
-    pub fn undone(&self) -> &[bool] {
+    pub(crate) fn undone(&self) -> &[bool] {
         self.undone.as_slice()
     }
 }
@@ -578,13 +578,13 @@ pub struct Steps<'s> {
 impl Steps<'_> {
     /// The simulation, for a look or a change of the world between steps (a change made here
     /// is in the next moment's disk).
-    pub fn sim(&mut self) -> &mut Sim {
+    pub(crate) fn sim(&mut self) -> &mut Sim {
         &mut *self.sim
     }
 
     /// `effect` given to the simulation alone and waited for: its completion. The moment after
     /// it is kept. A write from memory and a mapping for writing are refused by name.
-    pub fn step(&mut self, what: &'static str, effect: Effect) -> Result<Done, Refused> {
+    pub(crate) fn step(&mut self, what: &'static str, effect: Effect) -> Result<Done, Refused> {
         if let Effect::WriteFrom { .. } = &effect {
             return Err(Refused::NotEnumerated { step: what, effect: "write from memory" });
         }
@@ -636,26 +636,26 @@ impl Steps<'_> {
 /// recovery runs on (rule nothing-ambient: the caller's).
 #[derive(Clone, Copy, Debug)]
 pub struct Sweep {
-    pub cap: usize,
-    pub recovery_seed: u64,
+    pub(crate) cap: usize,
+    pub(crate) recovery_seed: u64,
 }
 
 /// What a sweep did.
 #[derive(Debug)]
 pub struct Swept<E> {
     /// Moments of the run (one more than its steps).
-    pub moments: usize,
+    pub(crate) moments: usize,
     /// Crash points enumerated: every cut at every moment.
-    pub cuts: u128,
+    pub(crate) cuts: u128,
     /// Recovery runs, one per distinct disk at each moment.
-    pub points: usize,
+    pub(crate) points: usize,
     /// Each failed run: the first crash point that left the disk at that moment, and
     /// the recovery's error.
     failures: cap::Vec<(CrashPoint, E)>,
 }
 
 impl<E> Swept<E> {
-    pub fn failures(&self) -> &[(CrashPoint, E)] {
+    pub(crate) fn failures(&self) -> &[(CrashPoint, E)] {
         self.failures.as_slice()
     }
 }

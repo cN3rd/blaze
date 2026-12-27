@@ -65,14 +65,14 @@ use crate::{
 /// The most descriptors a linked child is given beyond its standard three: a socket and a few
 /// more; past it the start is refused by name ([`LinkOp::TooManyDescriptors`]), so the copies
 /// sit in an array on the stack.
-pub const MOST_INHERITED: usize = 8;
+pub(crate) const MOST_INHERITED: usize = 8;
 
 /// How a linked child is started: each `(descriptor, target)` of `inherit` is the child's
 /// descriptor `target` (3 and up, each once), a copy of the parent's; with `own_group` it leads
 /// a process group of its own, which [`LinkedChild::kill_group`] ends.
-pub struct Link<'a> {
-    pub inherit: &'a [(BorrowedFd<'a>, u32)],
-    pub own_group: bool,
+pub(crate) struct Link<'a> {
+    pub(crate) inherit: &'a [(BorrowedFd<'a>, u32)],
+    pub(crate) own_group: bool,
 }
 
 pub use crate::linked_types::{Exit, LinkError, LinkOp, OsError, Waited};
@@ -85,10 +85,10 @@ pub struct Started {
 }
 
 /// A child [`start_linked`] started: both its output and its error are pipes.
-pub struct Piped {
-    pub child: LinkedChild,
-    pub stdout: OwnedFd,
-    pub stderr: OwnedFd,
+pub(crate) struct Piped {
+    pub(crate) child: LinkedChild,
+    pub(crate) stdout: OwnedFd,
+    pub(crate) stderr: OwnedFd,
 }
 
 /// Which bug a test plants in [`LinkedChild::kill_group`]: [`LinkPlant::None`] but in the
@@ -130,7 +130,7 @@ pub struct LinkedChild {
 /// in [`Piped`]). [`run::start_run`] with [`run::Streams::PIPED`]: its refusals are that
 /// function's.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub fn start_linked(command: &Command, link: &Link<'_>) -> Result<Piped, LinkError> {
+pub(crate) fn start_linked(command: &Command, link: &Link<'_>) -> Result<Piped, LinkError> {
     let run = run::RunLink {
         inherit: link.inherit,
         own_group: link.own_group,
@@ -148,7 +148,7 @@ pub fn start_linked(command: &Command, link: &Link<'_>) -> Result<Piped, LinkErr
 
 /// Linked spawning is unavailable on this system.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn start_linked(command: &Command, _link: &Link<'_>) -> Result<Piped, LinkError> {
+pub(crate) fn start_linked(command: &Command, _link: &Link<'_>) -> Result<Piped, LinkError> {
     Err(LinkError {
         // clone: an error path, the program's path.
         program: command.program.clone(),
@@ -159,7 +159,7 @@ pub fn start_linked(command: &Command, _link: &Link<'_>) -> Result<Piped, LinkEr
 
 impl LinkedChild {
     /// Its process id; also its group's id where it leads one.
-    pub fn pid(&self) -> u32 {
+    pub(crate) fn pid(&self) -> u32 {
         u32::from_ne_bytes(self.pid.to_ne_bytes())
     }
 
@@ -177,7 +177,7 @@ impl LinkedChild {
 
     /// As [`LinkedChild::wait_until`], `deadline` on `clock` (a driver's own, so a task's
     /// deadline and this wait agree).
-    pub fn wait_until_on(self, deadline: Deadline, clock: &impl Clock) -> Result<Waited<LinkedChild>, LinkError> {
+    pub(crate) fn wait_until_on(self, deadline: Deadline, clock: &impl Clock) -> Result<Waited<LinkedChild>, LinkError> {
         match self.exited_by(deadline, clock)? {
             true => {
                 if self.own_group {

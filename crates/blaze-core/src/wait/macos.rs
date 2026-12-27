@@ -374,7 +374,7 @@ unsafe fn kevent_once(
 /// Sleeps until `deadline` on `clock`. Each call is a `mach_wait_until` to what is left on
 /// `clock` from Mach's now, an absolute time the kernel holds, so an interrupted sleep sleeps
 /// again for only what is left.
-pub fn sleep_until(
+pub(crate) fn sleep_until(
     what: &'static str,
     deadline: Deadline,
     clock: &impl Clock,

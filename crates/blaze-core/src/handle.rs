@@ -28,35 +28,35 @@ use blaze_own::{Alloc, Brand, DropWith, cap::Vec};
 
 /// Handle kind marker: an open file.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct FileKind;
+pub(crate) struct FileKind;
 /// Handle kind marker: an open directory.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct DirKind;
+pub(crate) struct DirKind;
 /// Handle kind marker: a stream network connection.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct ConnKind;
+pub(crate) struct ConnKind;
 /// Handle kind marker: a bound listener.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct ListenerKind;
+pub(crate) struct ListenerKind;
 /// Handle kind marker: a datagram socket.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct SocketKind;
+pub(crate) struct SocketKind;
 /// Handle kind marker: a spawned child process.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct ChildKind;
+pub(crate) struct ChildKind;
 /// Handle kind marker: a filesystem watch.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct WatchKind;
+pub(crate) struct WatchKind;
 /// Handle kind marker: a memory mapping.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct MapKind;
+pub(crate) struct MapKind;
 /// Handle kind marker: an advisory file lock.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct LockKind;
+pub(crate) struct LockKind;
 
 /// Registered `io_uring` fixed-file table slot (`IORING_REGISTER_FILES`, rule 73).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct FixedFileSlot(pub u32);
+pub(crate) struct FixedFileSlot(pub u32);
 
 /// Inert 8-byte generational handle branded to driver scope `'io`.
 ///
@@ -64,7 +64,7 @@ pub struct FixedFileSlot(pub u32);
 /// authority and cannot be serialized to cache records.
 // #[blaze::handle]
 #[derive(PartialEq, Eq, Hash, Debug)]
-pub struct Handle<'io, K> {
+pub(crate) struct Handle<'io, K> {
     slot: u32,
     generation: NonZeroU32,
     _brand: Brand<'io>,
@@ -89,36 +89,36 @@ impl<'io, K> Handle<'io, K> {
     }
 
     #[inline]
-    pub const fn slot(self) -> u32 {
+    pub(crate) const fn slot(self) -> u32 {
         self.slot
     }
 
     /// Returns the registered `io_uring` fixed-file slot corresponding to this handle's slot index.
     #[inline]
-    pub const fn fixed_file_slot(self) -> FixedFileSlot {
+    pub(crate) const fn fixed_file_slot(self) -> FixedFileSlot {
         FixedFileSlot(self.slot)
     }
 
     #[inline]
-    pub const fn generation(self) -> NonZeroU32 {
+    pub(crate) const fn generation(self) -> NonZeroU32 {
         self.generation
     }
 
     #[inline]
-    pub const fn brand(self) -> Brand<'io> {
+    pub(crate) const fn brand(self) -> Brand<'io> {
         self._brand
     }
 }
 
-pub type FileId<'io> = Handle<'io, FileKind>;
-pub type DirId<'io> = Handle<'io, DirKind>;
-pub type ConnId<'io> = Handle<'io, ConnKind>;
-pub type ListenerId<'io> = Handle<'io, ListenerKind>;
-pub type SocketId<'io> = Handle<'io, SocketKind>;
-pub type ChildId<'io> = Handle<'io, ChildKind>;
-pub type WatchId<'io> = Handle<'io, WatchKind>;
-pub type MapId<'io> = Handle<'io, MapKind>;
-pub type LockId<'io> = Handle<'io, LockKind>;
+pub(crate) type FileId<'io> = Handle<'io, FileKind>;
+pub(crate) type DirId<'io> = Handle<'io, DirKind>;
+pub(crate) type ConnId<'io> = Handle<'io, ConnKind>;
+pub(crate) type ListenerId<'io> = Handle<'io, ListenerKind>;
+pub(crate) type SocketId<'io> = Handle<'io, SocketKind>;
+pub(crate) type ChildId<'io> = Handle<'io, ChildKind>;
+pub(crate) type WatchId<'io> = Handle<'io, WatchKind>;
+pub(crate) type MapId<'io> = Handle<'io, MapKind>;
+pub(crate) type LockId<'io> = Handle<'io, LockKind>;
 
 // ---------------------------------------------------------------------------
 // Typestate handle tokens (`#[blaze::handle]`, `` where closable)
@@ -159,12 +159,12 @@ impl<'io, Mode> File<'io, Mode> {
     }
 
     #[inline]
-    pub const fn id(&self) -> FileId<'io> {
+    pub(crate) const fn id(&self) -> FileId<'io> {
         self.id
     }
 
     #[inline]
-    pub const fn fixed_file_slot(&self) -> FixedFileSlot {
+    pub(crate) const fn fixed_file_slot(&self) -> FixedFileSlot {
         self.id.fixed_file_slot()
     }
 
@@ -206,13 +206,13 @@ impl<'io, Mode> Dir<'io, Mode> {
     }
 
     #[inline]
-    pub const fn id(&self) -> DirId<'io> {
+    pub(crate) const fn id(&self) -> DirId<'io> {
         self.id
     }
 
     /// Monotonically narrows any directory handle to read-only (rule 73).
     #[inline]
-    pub const fn narrow_read_only(self) -> Dir<'io, ReadOnly> {
+    pub(crate) const fn narrow_read_only(self) -> Dir<'io, ReadOnly> {
         Dir { id: self.id, _mode: PhantomData }
     }
 }
@@ -234,12 +234,12 @@ impl<'io> Conn<'io> {
     }
 
     #[inline]
-    pub const fn id(&self) -> ConnId<'io> {
+    pub(crate) const fn id(&self) -> ConnId<'io> {
         self.id
     }
 
     #[inline]
-    pub const fn fixed_file_slot(&self) -> FixedFileSlot {
+    pub(crate) const fn fixed_file_slot(&self) -> FixedFileSlot {
         self.id.fixed_file_slot()
     }
 
@@ -269,12 +269,12 @@ impl<'io> Listener<'io> {
     }
 
     #[inline]
-    pub const fn id(&self) -> ListenerId<'io> {
+    pub(crate) const fn id(&self) -> ListenerId<'io> {
         self.id
     }
 
     #[inline]
-    pub const fn fixed_file_slot(&self) -> FixedFileSlot {
+    pub(crate) const fn fixed_file_slot(&self) -> FixedFileSlot {
         self.id.fixed_file_slot()
     }
 
@@ -288,7 +288,7 @@ impl<'io> Listener<'io> {
 /// Linear handle to a bound datagram socket in driver scope `'io`.
 // #[blaze::handle]
 #[derive(Debug)]
-pub struct Socket<'io> {
+pub(crate) struct Socket<'io> {
     id: SocketId<'io>,
 }
 
@@ -302,12 +302,12 @@ impl<'io> Socket<'io> {
     }
 
     #[inline]
-    pub const fn id(&self) -> SocketId<'io> {
+    pub(crate) const fn id(&self) -> SocketId<'io> {
         self.id
     }
 
     #[inline]
-    pub const fn fixed_file_slot(&self) -> FixedFileSlot {
+    pub(crate) const fn fixed_file_slot(&self) -> FixedFileSlot {
         self.id.fixed_file_slot()
     }
 
@@ -337,7 +337,7 @@ impl<'io> Lock<'io> {
     }
 
     #[inline]
-    pub const fn id(&self) -> LockId<'io> {
+    pub(crate) const fn id(&self) -> LockId<'io> {
         self.id
     }
 
@@ -351,7 +351,7 @@ impl<'io> Lock<'io> {
 /// Linear handle to a spawned child process in driver scope `'io`.
 // #[blaze::handle]
 #[derive(Debug)]
-pub struct Child<'io> {
+pub(crate) struct Child<'io> {
     id: ChildId<'io>,
 }
 
@@ -365,7 +365,7 @@ impl<'io> Child<'io> {
     }
 
     #[inline]
-    pub const fn id(&self) -> ChildId<'io> {
+    pub(crate) const fn id(&self) -> ChildId<'io> {
         self.id
     }
 
@@ -396,7 +396,7 @@ pub enum ExitKind {
 
 /// Typed refusal for stale, invalid, or wrong-owner handle operations.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HandleError {
+pub(crate) enum HandleError {
     /// Slot index is outside the table's allocated range.
     InvalidSlot { slot: u32 },
     /// Handle refers to a closed, retired, or reused slot (generation mismatch).
@@ -444,7 +444,7 @@ impl fmt::Display for LeakedHandles {
 
 /// Planted-bug switches for `HandleTable` DST controls (rule 43 & 53).
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub enum HandleTablePlant {
+pub(crate) enum HandleTablePlant {
     #[default]
     None,
     /// Planted bug: wrap generation `u32::MAX -> 1` instead of retiring the slot (allows a stale
@@ -459,10 +459,10 @@ impl Plants for HandleTablePlant {}
 
 /// Options for [`HandleTable::new`] (`#[blaze::args]`, rule 83 `options-struct`).
 // #[blaze::args]
-pub struct HandleTableOpts<'io, 'a> {
-    pub brand: Brand<'io>,
-    pub max_slots: u32,
-    pub alloc: Alloc<'a>,
+pub(crate) struct HandleTableOpts<'io, 'a> {
+    pub(crate) brand: Brand<'io>,
+    pub(crate) max_slots: u32,
+    pub(crate) alloc: Alloc<'a>,
 }
 
 enum SlotState<V> {
@@ -480,7 +480,7 @@ struct Slot<V> {
 }
 
 /// Sans-IO generational handle table branded to driver `'io` and backed by an explicit allocator.
-pub struct HandleTable<'io, K, V, P: Planted<HandleTablePlant> = NoPlant> {
+pub(crate) struct HandleTable<'io, K, V, P: Planted<HandleTablePlant> = NoPlant> {
     brand: Brand<'io>,
     max_slots: u32,
     alloc: Alloc<'io>,
@@ -511,7 +511,7 @@ impl<K, V, P: Planted<HandleTablePlant>> Drop for HandleTable<'_, K, V, P> {
 
 impl<'io, K, V> HandleTable<'io, K, V, NoPlant> {
     /// Creates a bounded, empty handle table.
-    pub fn new(opts: HandleTableOpts<'io, 'io>) -> Self {
+    pub(crate) fn new(opts: HandleTableOpts<'io, 'io>) -> Self {
         Self::with_plant(opts, NoPlant)
     }
 
@@ -536,7 +536,7 @@ impl<'io, K, V> HandleTable<'io, K, V, NoPlant> {
 
 impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
     /// Creates a handle table with an explicit planted-bug seam for DST controls.
-    pub fn with_plant(opts: HandleTableOpts<'io, 'io>, plant: P) -> Self {
+    pub(crate) fn with_plant(opts: HandleTableOpts<'io, 'io>, plant: P) -> Self {
         Self {
             brand: opts.brand,
             alloc: opts.alloc,
@@ -552,17 +552,17 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
     }
 
     #[inline]
-    pub const fn brand(&self) -> Brand<'io> {
+    pub(crate) const fn brand(&self) -> Brand<'io> {
         self.brand
     }
 
     #[inline]
-    pub const fn live_count(&self) -> u32 {
+    pub(crate) const fn live_count(&self) -> u32 {
         self.live_count
     }
 
     #[inline]
-    pub const fn retired_count(&self) -> u32 {
+    pub(crate) const fn retired_count(&self) -> u32 {
         self.retired_count
     }
 
@@ -584,7 +584,7 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
     }
 
     /// Inserts `value` owned by `owner`, issuing a deterministic branded [`Handle<'io, K>`].
-    pub fn insert(&mut self, owner: TaskId, value: V) -> Result<Handle<'io, K>, HandleError> {
+    pub(crate) fn insert(&mut self, owner: TaskId, value: V) -> Result<Handle<'io, K>, HandleError> {
         self.insert_with_initial_gen(owner, value, NonZeroU32::MIN)
     }
 
@@ -642,7 +642,7 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
     }
 
     /// Resolves `handle` immutably, rejecting stale or invalid handles by name.
-    pub fn get(&self, handle: Handle<'io, K>) -> Result<&V, HandleError> {
+    pub(crate) fn get(&self, handle: Handle<'io, K>) -> Result<&V, HandleError> {
         let Some(entry) = slot_index(handle.slot).and_then(|i| self.slots.get(i)) else {
             return Err(HandleError::InvalidSlot { slot: handle.slot });
         };
@@ -658,7 +658,7 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
     }
 
     /// Resolves `handle` mutably, rejecting stale or invalid handles by name.
-    pub fn get_mut(&mut self, handle: Handle<'io, K>) -> Result<&mut V, HandleError> {
+    pub(crate) fn get_mut(&mut self, handle: Handle<'io, K>) -> Result<&mut V, HandleError> {
         let Some(entry) = slot_index(handle.slot).and_then(|i| self.slots.get_mut(i)) else {
             return Err(HandleError::InvalidSlot { slot: handle.slot });
         };
@@ -675,7 +675,7 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
 
     /// Removes and returns the value for `handle`, verifying ownership and bumping (or retiring
     /// at `u32::MAX`) the slot's generation.
-    pub fn remove(&mut self, handle: Handle<'io, K>, caller: TaskId) -> Result<V, HandleError> {
+    pub(crate) fn remove(&mut self, handle: Handle<'io, K>, caller: TaskId) -> Result<V, HandleError> {
         let Some(entry) = slot_index(handle.slot).and_then(|i| self.slots.get_mut(i)) else {
             return Err(HandleError::InvalidSlot { slot: handle.slot });
         };
@@ -726,7 +726,7 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
 
     /// Reclaims every handle currently owned by `task` as a cancellation sweep, returning the
     /// number of reclaimed handles without failing.
-    pub fn reclaim_cancelled(
+    pub(crate) fn reclaim_cancelled(
         &mut self,
         task: TaskId,
         mut on_reclaim: impl FnMut(V),
@@ -770,7 +770,7 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
     /// - On [`ExitKind::Cancelled`]: returns `Ok(reclaimed_count)`.
     /// - On [`ExitKind::Normal`]: returns `Ok(0)` if the task closed everything cleanly, or
     ///   `Err(LeakedHandles { task, count })` if the driver had to reclaim any leaked handle.
-    pub fn reclaim_task(
+    pub(crate) fn reclaim_task(
         &mut self,
         task: TaskId,
         exit: ExitKind,

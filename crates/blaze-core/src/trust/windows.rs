@@ -24,7 +24,7 @@ use super::{Looked, Place, Roots, TrustError, Why};
 const STORE_NAME: &str = "Windows CryptoAPI ROOT store";
 
 /// Reads valid X.509 root certificates from Windows' system `"ROOT"` store into `alloc`.
-pub fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustError> {
+pub(crate) fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustError> {
     let fail = |why: Why| {
         Err(TrustError { looked: [Looked { place: Place::System(STORE_NAME), why }].into() })
     };

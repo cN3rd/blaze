@@ -33,7 +33,7 @@
 //! 5. The record at its key, whole or not at all, then [`Outcome::Fetched`]. A small record
 //!    (stated below [`Limits::reserve_from`]) is made in the heap and kept by [`Effect::Put`];
 //!    a large one, and every git commit's, is made in place: [`Effect::Reserve`] asks the store
-//!    for a file of the record's largest length, mapped (`blaze_core::reserve` in the
+//!    for a file of the record's largest length, mapped (`blaze_session::reserve` in the
 //!    driver), [`Machine::reserved`] writes the record into it, and the driver finishes it at
 //!    the length made. Never the whole record in memory.
 
@@ -107,7 +107,7 @@ impl Limits {
         crate_most: 256 << 20,
         advert_most: 1 << 20,
         git_most: 1 << 30,
-        // From blaze-core's `examples/reserve_cost.rs` on an M-series Mac (2026-11-16): a
+        // From blaze-session's `examples/reserve_cost.rs` on an M-series Mac (2026-11-16): a
         // reservation costs a `Put` of the same bytes, 0.88 to 1.01 of it, from 16 KiB to 16 MiB
         // (the two syncs dominate both), so from 16 KiB a record is never whole in the heap.
         reserve_from: 16 << 10,
@@ -214,7 +214,7 @@ pub enum Effect<'a> {
     /// Keep `record` at `key`, whole or not at all: answer with [`Machine::stored`].
     Put { unit: u32, key: ContentId, record: Vec<u8, Alloc<'a>> },
     /// Reserve `room` bytes in place for `unit`'s record at `key` (a writable mapping of a
-    /// scratch file, `blaze_core::reserve::Reserve`), keeping the body of the answer last
+    /// scratch file, `blaze_session::reserve::Reserve`), keeping the body of the answer last
     /// given for `unit`: answer with [`Machine::reserved`], then finish the reservation at the
     /// length it gives (or abandon it at `None`), then [`Machine::stored`].
     Reserve { unit: u32, key: ContentId, room: u64 },

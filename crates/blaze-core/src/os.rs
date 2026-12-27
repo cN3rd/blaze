@@ -40,7 +40,7 @@ impl Os {
     /// `fn main`, per crate), not by a flag at run time, as `blaze_own::Heap::process` is:
     /// taking it costs nothing.
     #[inline]
-    pub const fn process() -> &'static Os {
+    pub(crate) const fn process() -> &'static Os {
         &OS
     }
 }
@@ -77,7 +77,7 @@ pub fn system_wall_ns_in(_os: &Os) -> u64 {
 #[cfg(any(test, feature = "testing"))]
 pub mod testing {
     /// The root, for a test.
-    pub fn os() -> &'static super::Os {
+    pub(crate) fn os() -> &'static super::Os {
         &super::OS
     }
 }

@@ -13,15 +13,15 @@ use std::io;
 use crate::wait::Clock as _;
 
 /// The first wait: about what the process holding the file takes to reach its exec.
-pub const FIRST_NS: u64 = 50_000;
+pub(crate) const FIRST_NS: u64 = 50_000;
 /// The longest single wait.
-pub const CAP_NS: u64 = 50_000_000;
+pub(crate) const CAP_NS: u64 = 50_000_000;
 /// All the waits of one exec, together: past them the spawn fails.
-pub const MOST_NS: u64 = 1_000_000_000;
+pub(crate) const MOST_NS: u64 = 1_000_000_000;
 
 /// The wait before the next exec, after `tried` waits that came to `waited` nanoseconds; `None`
 /// once they have come to [`MOST_NS`].
-pub const fn next(tried: u32, waited: u64) -> Option<u64> {
+pub(crate) const fn next(tried: u32, waited: u64) -> Option<u64> {
     if waited >= MOST_NS {
         return None;
     }
@@ -35,7 +35,7 @@ pub const fn next(tried: u32, waited: u64) -> Option<u64> {
 /// nanoseconds: nothing once they have come to [`MOST_NS`]; else a wait that is positive, at
 /// most [`CAP_NS`], at most what is left of [`MOST_NS`], and at least [`FIRST_NS`] unless it
 /// is the last one, cut to end on the bound exactly.
-pub const fn bounded(waited: u64, wait: Option<u64>) -> bool {
+pub(crate) const fn bounded(waited: u64, wait: Option<u64>) -> bool {
     match wait {
         None => waited >= MOST_NS,
         Some(wait) => {
@@ -56,14 +56,14 @@ pub const fn bounded(waited: u64, wait: Option<u64>) -> bool {
 /// the test it stands beside followed one run from the start. Its control is
 /// `the_oracle_catches_a_last_wait_not_cut`.
 // #[blaze::theorem]
-pub fn next_is_bounded(tried: u32, waited: u64) -> bool {
+pub(crate) fn next_is_bounded(tried: u32, waited: u64) -> bool {
     bounded(waited, next(tried, waited))
 }
 
 /// The reference model: the schedule as the loop its words describe, the first wait doubled
 /// once for each wait made, kept to the cap each time, and cut to what is left of the bound.
 /// [`next`] is this with the doubling done by one shift.
-pub const fn doubling(tried: u32, waited: u64) -> Option<u64> {
+pub(crate) const fn doubling(tried: u32, waited: u64) -> Option<u64> {
     if waited >= MOST_NS {
         return None;
     }
@@ -78,7 +78,7 @@ pub const fn doubling(tried: u32, waited: u64) -> Option<u64> {
 }
 
 /// Whether two schedules give the same wait.
-pub const fn same(wait: Option<u64>, reference: Option<u64>) -> bool {
+pub(crate) const fn same(wait: Option<u64>, reference: Option<u64>) -> bool {
     match wait {
         None => match reference {
             None => true,
@@ -95,7 +95,7 @@ pub const fn same(wait: Option<u64>, reference: Option<u64>) -> bool {
 /// [`doubling`], for every number of tries (past the shift's limit of 20 too) and every time
 /// waited (past the bound too). Its control is `the_oracle_catches_a_doubling_never_capped`.
 // #[blaze::theorem]
-pub fn next_is_the_doubling_schedule(tried: u32, waited: u64) -> bool {
+pub(crate) fn next_is_the_doubling_schedule(tried: u32, waited: u64) -> bool {
     same(next(tried, waited), doubling(tried, waited))
 }
 
@@ -113,7 +113,7 @@ pub fn wait(ns: u64) {
 /// would keep the copy of the writer's descriptor it was made with, and never run. The
 /// calling thread waits, as it waits for the spawn anyway: at most [`MOST_NS`] in all,
 /// and only while the file is busy.
-pub fn while_busy<T>(mut start: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn while_busy<T>(mut start: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let (mut tried, mut waited) = (0, 0);
     loop {
         let error = match start() {

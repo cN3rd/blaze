@@ -29,7 +29,7 @@ pub fn base_in(tmpdir: Option<&Path>, platform: &Path) -> PathBuf {
 /// filesystem operation fails with InvalidInput, without entering a shared directory.
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "confstr into a stack buffer it is told the length of")]
-pub fn platform() -> PathBuf {
+pub(crate) fn platform() -> PathBuf {
     use libc::{_CS_DARWIN_USER_TEMP_DIR, confstr};
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 

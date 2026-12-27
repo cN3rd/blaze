@@ -29,7 +29,7 @@ blaze-mem.workspace = true
 # `SortedTexts`: a listing's names as one buffer and its ends (`listing`). Already under
 # blaze-mem, so no new crate in the graph.
 blaze-own.workspace = true
-# The channel's queues (`chan`), and the queues the drivers hand work through.
+crossbeam-channel.workspace = true
 crossbeam-queue.workspace = true
 rand_xoshiro.workspace = true
 blaze-int.workspace = true

@@ -58,7 +58,7 @@ pub enum TrapCode {
 
 impl TrapCode {
     /// All assigned trap reasons in ascending code order.
-    pub const ALL_KNOWN: [TrapCode; 11] = [
+    pub(crate) const ALL_KNOWN: [TrapCode; 11] = [
         Self::Abort,
         Self::NoMemory,
         Self::SetFailed,
@@ -72,7 +72,7 @@ impl TrapCode {
         Self::Unreachable,
     ];
 
-    pub const fn decode(code: u32) -> TrapCode {
+    pub(crate) const fn decode(code: u32) -> TrapCode {
         match code {
             TRAP_ABORT => Self::Abort,
             TRAP_NO_MEMORY => Self::NoMemory,
@@ -89,7 +89,7 @@ impl TrapCode {
         }
     }
 
-    pub const fn code(self) -> u32 {
+    pub(crate) const fn code(self) -> u32 {
         match self {
             Self::Abort => TRAP_ABORT,
             Self::NoMemory => TRAP_NO_MEMORY,
@@ -106,7 +106,7 @@ impl TrapCode {
         }
     }
 
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Abort => "ABORT",
             Self::NoMemory => "NO_MEMORY",
@@ -183,15 +183,15 @@ pub enum DecodedTrap {
 /// Pure sans-IO snapshot of a fatal signal delivery formatted by [`format_fault_line`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FaultContext {
-    pub sig_name: &'static [u8],
-    pub pc: u64,
-    pub lr: u64,
-    pub sp: u64,
-    pub x0: u64,
-    pub si_addr: u64,
-    pub trap: Option<DecodedTrap>,
-    pub frame_count: usize,
-    pub frames: [u64; MAX_FAULT_FRAMES],
+    pub(crate) sig_name: &'static [u8],
+    pub(crate) pc: u64,
+    pub(crate) lr: u64,
+    pub(crate) sp: u64,
+    pub(crate) x0: u64,
+    pub(crate) si_addr: u64,
+    pub(crate) trap: Option<DecodedTrap>,
+    pub(crate) frame_count: usize,
+    pub(crate) frames: [u64; MAX_FAULT_FRAMES],
 }
 
 /// Fixed stack buffer for formatting one fatal signal line with zero allocations.
@@ -201,11 +201,11 @@ pub struct FaultLine {
 }
 
 impl FaultLine {
-    pub const fn new() -> FaultLine {
+    pub(crate) const fn new() -> FaultLine {
         FaultLine { bytes: [0; 1024], len: 0 }
     }
 
-    pub fn as_bytes(&self) -> &[u8] {
+    pub(crate) fn as_bytes(&self) -> &[u8] {
         self.bytes.get(..self.len).unwrap_or(&self.bytes)
     }
 
@@ -601,7 +601,7 @@ mod native {
     impl FaultReport {
         /// Installs the fatal signal self-report handler if not already installed in this process.
         /// Idempotent and infallible: nested calls return an inert no-op guard.
-        pub fn install() -> FaultReport {
+        pub(crate) fn install() -> FaultReport {
             if FAULT
                 .installed
                 .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -664,11 +664,11 @@ mod native {
 pub use self::native::FaultReport;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub struct FaultReport;
+pub(crate) struct FaultReport;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 impl FaultReport {
-    pub fn install() -> FaultReport {
+    pub(crate) fn install() -> FaultReport {
         FaultReport
     }
 }

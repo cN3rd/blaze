@@ -10,7 +10,7 @@
 //!   Whichever place gave the bytes (cargo's archive or the registry), the record is written
 //!   whole under a temporary name and renamed onto its key.
 //!   - A small record (a crate) is published unsynced.
-//!   - A large one (a git commit) is written in place through `blaze_core::reserve`, synced:
+//!   - A large one (a git commit) is written in place through `crate::reserve`, synced:
 //!     the fetch is the cold path, its wait the network's.
 //! - **What a record proves.** Nothing until it is checked. `lookup` reads the record whole
 //!   and checks its BLAKE3 (`PackView::open_source`). One that fails is removed, and the unit
@@ -71,7 +71,7 @@ pub(crate) fn sources_dir(env: &FetchEnv<'_>) -> Result<PathBuf, SourcesDirError
         let entry = entry.map_err(SourcesDirError::Io)?;
         let name = entry.file_name();
         let Some((pid, true)) = name.to_str()
-            .and_then(blaze_core::reserve::part_tag)
+            .and_then(crate::reserve::part_tag)
             .map(|tag| (u32::try_from(tag >> 32).unwrap_or(0), entry.file_type().map(|kind| kind.is_file()).unwrap_or(false)))
         else { continue };
         if pid != 0 && crate::gc::PidProbe::probe(&crate::gc::OsPidProbe, pid) == crate::gc::PidState::Dead {
@@ -770,7 +770,7 @@ mod net {
     use std::collections::HashMap;
     use std::{path::Path, process, time::{Duration, Instant}};
 
-    use blaze_core::reserve::{Next, Reserve, Step as Reserving};
+    use crate::reserve::{Next, Reserve, Step as Reserving};
     use blaze_core::{Done, FileName, Tag};
     use blaze_drive::fetch_task;
     use blaze_drive::{Kind as TaskKind, Name};

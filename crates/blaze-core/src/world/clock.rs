@@ -10,37 +10,37 @@
 /// The reference model: a monotonic clock, as the last reading a core was given, in
 /// nanoseconds since the clock's start.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Clock {
+pub(crate) struct Clock {
     /// The last reading.
-    pub now: u64,
+    pub(crate) now: u64,
 }
 
 impl Clock {
     /// A clock at its start.
-    pub const fn new() -> Clock {
+    pub(crate) const fn new() -> Clock {
         Clock { now: 0 }
     }
 
     /// Whether the clock may read `reading` next: any time that is not before the last one.
     /// The same reading twice is allowed; a clock's grain is coarser than a core's steps.
-    pub const fn allows(&self, reading: u64) -> bool {
+    pub(crate) const fn allows(&self, reading: u64) -> bool {
         reading >= self.now
     }
 
     /// The clock after it read `reading`.
-    pub const fn read(&mut self, reading: u64) {
+    pub(crate) const fn read(&mut self, reading: u64) {
         self.now = reading;
     }
 
     /// Whether a timer set for `deadline` may be told fired at `reading`: at a time the clock
     /// may read that is not before the deadline. Nothing bounds how late.
-    pub const fn fires(&self, deadline: u64, reading: u64) -> bool {
+    pub(crate) const fn fires(&self, deadline: u64, reading: u64) -> bool {
         self.allows(reading) && reading >= deadline
     }
 
     /// The deadline of a timer set now for `after` nanoseconds: `u64::MAX`, which no reading
     /// passes, where the sum does not fit.
-    pub const fn deadline(&self, after: u64) -> u64 {
+    pub(crate) const fn deadline(&self, after: u64) -> u64 {
         self.now.saturating_add(after)
     }
 }
@@ -59,7 +59,7 @@ impl Default for Clock {
 /// arithmetic of the clock's overflows or panics. Its control is
 /// `the_oracle_catches_a_timer_fired_before_its_deadline`.
 // #[blaze::theorem]
-pub fn a_timer_never_fires_early(now: u64, after: u64, reading: u64, later: u64) -> bool {
+pub(crate) fn a_timer_never_fires_early(now: u64, after: u64, reading: u64, later: u64) -> bool {
     let mut clock = Clock { now };
     let deadline = clock.deadline(after);
     if !clock.fires(deadline, reading) {

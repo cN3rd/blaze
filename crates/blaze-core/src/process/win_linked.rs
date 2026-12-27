@@ -50,7 +50,7 @@ fn wide_buf(_alloc: Alloc<'_>) -> cap::Vec<u16> {
 }
 
 /// How a Windows linked child is started.
-pub struct RunLink<'a> {
+pub(crate) struct RunLink<'a> {
     pub own_group: bool,
     pub streams: Streams,
     pub arg0: Option<&'a OsStr>,
@@ -58,21 +58,21 @@ pub struct RunLink<'a> {
 }
 
 /// The parent's non-inheritable read end of a child's piped stdout or stderr, read by deadline.
-pub struct DeadlinePipe {
+pub(crate) struct DeadlinePipe {
     handle: OwnedHandle,
     what: &'static str,
 }
 
 impl DeadlinePipe {
     /// Wraps an owned non-inheritable read-end pipe handle.
-    pub fn new(handle: OwnedHandle, what: &'static str) -> DeadlinePipe {
+    pub(crate) fn new(handle: OwnedHandle, what: &'static str) -> DeadlinePipe {
         DeadlinePipe { handle, what }
     }
 
     /// Reads up to `into.len()` bytes before `deadline` on `clock` without ever blocking past the
     /// deadline: uses `PeekNamedPipe` before `ReadFile` so `ReadFile` only reads bytes already
     /// buffered in the pipe.
-    pub fn read_some(
+    pub(crate) fn read_some(
         &self,
         into: &mut [u8],
         deadline: Deadline,
@@ -130,7 +130,7 @@ impl DeadlinePipe {
 
 /// A Windows linked child just started: the child handle (bound to a `KILL_ON_JOB_CLOSE` Job
 /// Object) and the parent read ends of any [`Output::Pipe`] streams.
-pub struct Started {
+pub(crate) struct Started {
     pub child: LinkedChild,
     pub stdout: Option<DeadlinePipe>,
     pub stderr: Option<DeadlinePipe>,
@@ -140,7 +140,7 @@ pub struct Started {
 ///
 /// Dropping this handle before the child is waited/killed terminates the Job Object and closes
 /// all handles, ensuring no child or grandchild outlives it.
-pub struct LinkedChild {
+pub(crate) struct LinkedChild {
     pid: u32,
     program: PathBuf,
     own_group: bool,
@@ -151,12 +151,12 @@ pub struct LinkedChild {
 
 impl LinkedChild {
     /// The child's Win32 process ID.
-    pub fn pid(&self) -> u32 {
+    pub(crate) fn pid(&self) -> u32 {
         self.pid
     }
 
     /// Waits until the child ends or `deadline` passes on `clock`.
-    pub fn wait_until_on(
+    pub(crate) fn wait_until_on(
         mut self,
         deadline: Deadline,
         clock: &impl Clock,
@@ -184,7 +184,7 @@ impl LinkedChild {
 
     /// Terminates every process in the child's Job Object and returns its exit status.
     /// Refused with [`LinkOp::NotOwnGroup`] when started with `own_group: false`.
-    pub fn kill_group(self) -> Result<Exit, LinkError> {
+    pub(crate) fn kill_group(self) -> Result<Exit, LinkError> {
         if !self.own_group {
             return Err(self.error(LinkOp::NotOwnGroup, 0));
         }
@@ -193,13 +193,13 @@ impl LinkedChild {
     }
 
     /// Forcibly terminates the child process (and closes its Job Object) and returns its exit.
-    pub fn kill_now(self) -> Result<Exit, LinkError> {
+    pub(crate) fn kill_now(self) -> Result<Exit, LinkError> {
         self.terminate_leader(LinkOp::KillGroup)?;
         self.wait_and_read_after_kill(LinkOp::KillGroup)
     }
 
     /// Asks the child (and its job when `own_group` is set) to terminate.
-    pub fn terminate(&self) -> Result<(), LinkError> {
+    pub(crate) fn terminate(&self) -> Result<(), LinkError> {
         if self.own_group {
             self.terminate_job(LinkOp::Terminate)
         } else {
@@ -458,7 +458,7 @@ fn validate_command(command: &Command) -> Result<(), LinkError> {
 
 /// Starts `command` as a linked Windows child bound to a `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
 /// Job Object with explicit standard streams and zero leaked parent handles.
-pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkError> {
+pub(crate) fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkError> {
     validate_command(command)?;
     // On Windows the Job Object with `KILL_ON_JOB_CLOSE` enforces kernel-level parent-death
     // cleanup for all `ParentDeath` modes.
@@ -584,7 +584,7 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
 
 /// Starts `command` detached (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW`)
 /// with `NUL` stdio and no Job Object so the child outlives the parent.
-pub fn start_detached(command: &Command) -> Result<u32, LinkError> {
+pub(crate) fn start_detached(command: &Command) -> Result<u32, LinkError> {
     validate_command(command)?;
     let map_win = |err: WinError| refuse_command(command, LinkOp::Spawn, i32::from_ne_bytes(err.code().to_ne_bytes()));
     let map_io = |err| encoding_error(command, err);

@@ -102,9 +102,9 @@ pub(crate) const MOST: usize = 1024;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Opens {
     /// Files opened for reads into memory.
-    pub opened: u64,
+    pub(crate) opened: u64,
     /// Opens released by the table. A reader may still hold its own reference.
-    pub closed: u64,
+    pub(crate) closed: u64,
 }
 
 /// The descriptors kept open, shared by a driver's file threads.

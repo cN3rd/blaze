@@ -21,7 +21,7 @@ fn allocation(why: blaze_own::AllocFailure) -> io::Error {
 
 /// The command line of `program` and `args`, ending in NUL.
 #[cfg(windows)]
-pub fn command_line<'a>(
+pub(crate) fn command_line<'a>(
     program: &std::path::Path,
     args: &[std::ffi::OsString],
     alloc: Alloc<'a>,
@@ -38,7 +38,7 @@ pub fn command_line<'a>(
 
 /// The environment block of `env`, ending in two NULs.
 #[cfg(windows)]
-pub fn environment<'a>(
+pub(crate) fn environment<'a>(
     env: &[(std::ffi::OsString, std::ffi::OsString)],
     alloc: Alloc<'a>,
 ) -> io::Result<cap::Vec<u16>>
@@ -53,7 +53,7 @@ pub fn environment<'a>(
 }
 
 /// [`command_line`] of a program and arguments in code units.
-pub fn wide_command_line(
+pub(crate) fn wide_command_line(
     program: &[u16],
     args: &[impl AsRef<[u16]>],
     alloc: Alloc<'_>,
@@ -116,7 +116,7 @@ fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16]) -> io::Result<()>
 }
 
 /// [`environment`] of names and values in code units.
-pub fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)], alloc: Alloc<'_>) -> io::Result<cap::Vec<u16>>
+pub(crate) fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)], alloc: Alloc<'_>) -> io::Result<cap::Vec<u16>>
 {
     let mut by_name = Vec::with_capacity(env.len().min(512));
     for (given, (name, value)) in env.iter().enumerate() {

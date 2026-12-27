@@ -27,7 +27,7 @@ use libc as sys_thread;
 /// A QoS class (`qos_class_t`), each its value in `sys/qos.h`; a higher value is served first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
-pub enum Qos {
+pub(crate) enum Qos {
     UserInteractive = 0x21,
     UserInitiated = 0x19,
     Default = 0x15,
@@ -40,15 +40,15 @@ pub enum Qos {
 
 /// The class the work after the answer runs at: compaction, sealing, the segment digests
 /// (blaze-cli store/plain_place.rs `after_answer`). The module doc says why `utility`.
-pub const AFTER_ANSWER: Qos = Qos::Utility;
+pub(crate) const AFTER_ANSWER: Qos = Qos::Utility;
 
 /// A QoS call the system refused: which call, and its error number.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct QosError {
-    pub call: &'static str,
-    pub errno: i32,
+pub(crate) struct QosError {
+    pub(crate) call: &'static str,
+    pub(crate) errno: i32,
     /// The class the call was about (`Unspecified` for a read).
-    pub class: Qos,
+    pub(crate) class: Qos,
 }
 
 impl core::fmt::Display for QosError {
@@ -69,13 +69,13 @@ impl From<QosError> for std::io::Error {
 
 impl Qos {
     /// Its `qos_class_t` value.
-    pub const fn raw(self) -> u32 {
+    pub(crate) const fn raw(self) -> u32 {
         self as u32
     }
 
     /// The class of a `qos_class_t` the system reported; `None` for a value `sys/qos.h` does
     /// not list.
-    pub const fn of_raw(raw: u32) -> Option<Qos> {
+    pub(crate) const fn of_raw(raw: u32) -> Option<Qos> {
         match raw {
             0x21 => Some(Qos::UserInteractive),
             0x19 => Some(Qos::UserInitiated),
@@ -92,7 +92,7 @@ impl Qos {
     /// `pthread/qos.h` lists the five classes asked for: "EINVAL will be returned if any other
     /// value is provided"; read 2026-11-21) and which the
     /// system serves at `default` in a process with no class of its own, as blaze's are.
-    pub const fn settable(self) -> Qos {
+    pub(crate) const fn settable(self) -> Qos {
         match self {
             Qos::Unspecified => Qos::Default,
             Qos::UserInteractive | Qos::UserInitiated | Qos::Default | Qos::Utility | Qos::Background => self,
@@ -102,7 +102,7 @@ impl Qos {
     /// Whether a thread at `self` is served before one at `other`. `Unspecified` counts as
     /// above every class asked for: the system serves it at `default` or the process's own,
     /// so a thread at it is lowered by any class below `default`.
-    pub const fn above(self, other: Qos) -> bool {
+    pub(crate) const fn above(self, other: Qos) -> bool {
         const fn rank(class: Qos) -> u32 {
             match class {
                 Qos::Unspecified => u32::MAX,
@@ -114,7 +114,7 @@ impl Qos {
 }
 
 /// The calling thread's class and relative priority (`pthread_get_qos_class_np`).
-pub fn this_thread() -> Result<(Qos, i32), QosError> {
+pub(crate) fn this_thread() -> Result<(Qos, i32), QosError> {
     let mut class = sys_thread::qos_class_t::QOS_CLASS_UNSPECIFIED;
     let mut relative = 0;
     // SAFETY: the calling thread's own handle; the two locals are written by the call.
@@ -129,7 +129,7 @@ pub fn this_thread() -> Result<(Qos, i32), QosError> {
 
 /// The calling thread set to `class` at relative priority `relative` (0 or below)
 /// (`pthread_set_qos_class_self_np`). A thread's class is inherited by the threads it starts.
-pub fn set_this_thread(class: Qos, relative: i32) -> Result<(), QosError> {
+pub(crate) fn set_this_thread(class: Qos, relative: i32) -> Result<(), QosError> {
     // SAFETY: sets the calling thread's own class; no memory is passed.
     // SAFETY: Qos values mirror the six valid libc qos_class_t discriminants.
     let native: sys_thread::qos_class_t = unsafe { core::mem::transmute(class.raw()) };
@@ -144,7 +144,7 @@ pub fn set_this_thread(class: Qos, relative: i32) -> Result<(), QosError> {
 /// and relative priority it had, on every way out of the stretch: a return, an early `?`, and a
 /// panic's unwinding. Not `Send`: it is about the thread that made it.
 #[must_use = "the class is given back when this is dropped"]
-pub struct Lowered {
+pub(crate) struct Lowered {
     /// What the thread had, given back at the drop; `None` where it was at or below the class
     /// already and nothing was changed.
     was: Option<(Qos, i32)>,
@@ -154,7 +154,7 @@ pub struct Lowered {
 impl Lowered {
     /// The calling thread at `class` where it is above it; left as it is where it is at or
     /// below it (never raised: "at most").
-    pub fn at_most(class: Qos) -> Result<Lowered, QosError> {
+    pub(crate) fn at_most(class: Qos) -> Result<Lowered, QosError> {
         let (now, relative) = this_thread()?;
         if !now.above(class) {
             return Ok(Lowered { was: None, _thread: PhantomData });
@@ -165,7 +165,7 @@ impl Lowered {
     }
 
     /// The class it gives back at its drop, if it changed the thread's.
-    pub fn was(&self) -> Option<Qos> {
+    pub(crate) fn was(&self) -> Option<Qos> {
         self.was.map(|(class, _)| class)
     }
 }
@@ -185,6 +185,10 @@ impl Drop for Lowered {
 #[cfg(test)]
 mod tests {
     use super::{AFTER_ANSWER, Lowered, Qos, set_this_thread, this_thread};
+
+    fn ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+        result.expect("macOS QoS test fixture")
+    }
 
     /// The after-answer class is `utility` (0x11); an unspecified thread is given back `default`.
     #[test]
@@ -206,30 +210,30 @@ mod tests {
         std::thread::scope(|scope| {
             let joined = scope
                 .spawn(|| {
-                    crate::ok(set_this_thread(Qos::UserInitiated, 0));
+                    ok(set_this_thread(Qos::UserInitiated, 0));
                     {
-                        let lowered = crate::ok(Lowered::at_most(Qos::Utility));
+                        let lowered = ok(Lowered::at_most(Qos::Utility));
                         assert_eq!(lowered.was(), Some(Qos::UserInitiated));
-                        assert_eq!(crate::ok(this_thread()).0, Qos::Utility, "lowered inside the stretch");
+                        assert_eq!(ok(this_thread()).0, Qos::Utility, "lowered inside the stretch");
                     }
-                    assert_eq!(crate::ok(this_thread()).0, Qos::UserInitiated, "given back on a return");
+                    assert_eq!(ok(this_thread()).0, Qos::UserInitiated, "given back on a return");
                     let unwound = std::panic::catch_unwind(|| {
-                        let _lowered = crate::ok(Lowered::at_most(Qos::Utility));
-                        assert_eq!(crate::ok(this_thread()).0, Qos::Utility);
+                        let _lowered = ok(Lowered::at_most(Qos::Utility));
+                        assert_eq!(ok(this_thread()).0, Qos::Utility);
                         panic!("a job that fails inside the stretch");
                     });
                     assert!(unwound.is_err());
-                    assert_eq!(crate::ok(this_thread()).0, Qos::UserInitiated, "given back on a panic");
-                    crate::ok(set_this_thread(Qos::Background, 0));
+                    assert_eq!(ok(this_thread()).0, Qos::UserInitiated, "given back on a panic");
+                    ok(set_this_thread(Qos::Background, 0));
                     {
-                        let lowered = crate::ok(Lowered::at_most(Qos::Utility));
+                        let lowered = ok(Lowered::at_most(Qos::Utility));
                         assert_eq!(lowered.was(), None);
-                        assert_eq!(crate::ok(this_thread()).0, Qos::Background, "never raised");
+                        assert_eq!(ok(this_thread()).0, Qos::Background, "never raised");
                     }
-                    assert_eq!(crate::ok(this_thread()).0, Qos::Background);
+                    assert_eq!(ok(this_thread()).0, Qos::Background);
                 })
                 .join();
-            crate::ok(joined);
+            ok(joined);
         });
     }
 }

@@ -121,22 +121,22 @@ use crate::{
 
 /// What a simulated program does when spawned: how it ends, and how long it runs.
 #[derive(Clone, Debug)]
-pub struct Ran {
-    pub exit: Exit,
-    pub takes: Duration,
+pub(crate) struct Ran {
+    pub(crate) exit: Exit,
+    pub(crate) takes: Duration,
 }
 
 /// A simulated program: given the command it was spawned with and the simulation's random
 /// numbers, what its run is.
 // dyn: a test's program, given once per path and called once per spawn of it. `Send`: a
 // simulated world is an `Io` like a native one, and an `Io` crosses to bstd's pool workers.
-pub type Program = Box<dyn FnMut(&Command, &mut Rng) -> Ran + Send>;
+pub(crate) type Program = Box<dyn FnMut(&Command, &mut Rng) -> Ran + Send>;
 
 /// The signal a kill or a passed memory limit ends a process with.
-pub const KILLED: i32 = 9;
+pub(crate) const KILLED: i32 = 9;
 
 /// The simulated process's user: the one uid its Unix listens answer ([`Sim::dial_as`]).
-pub const SIM_USER: u32 = 501;
+pub(crate) const SIM_USER: u32 = 501;
 
 /// The most ends of connections at once: their slab's reservation, committed as used.
 const MAX_ENDS: u32 = 1 << 20;
@@ -151,7 +151,7 @@ const RACE_ONE_IN: u64 = 3;
 /// What a read into memory writes over its span as it is submitted: the bytes an asker sees
 /// that reads a span while the read is in flight (the kernel may be writing it), and what a
 /// failed read leaves.
-pub const SCRIBBLE: u8 = 0x5A;
+pub(crate) const SCRIBBLE: u8 = 0x5A;
 
 /// What a write from memory lands, or is torn, in: a drive's sector, each written whole or
 /// not at all, in any order, when the power goes or the write fails. The disk world's, which
@@ -162,7 +162,6 @@ type EndId = blaze_mem::Handle<End>;
 
 // The simulation owns its recording and crash reports. Keep their allocator alive
 // even when a report outlives the driver that produced it.
-static SIM_ALLOC: Erased<Global> = Erased::new(Global);
 
 #[derive(Debug)]
 struct Ends(Result<Slab<End>, blaze_mem::MemError>);
@@ -605,29 +604,6 @@ impl Op {
 
 }
 
-/// Whether `after`, a file read after a crash, is one the crash may leave of a file whose bytes
-/// `durable` were synced and to which `appended` was then appended, unsynced, in one or more
-/// appends: a test's oracle. It begins with all of `durable` and is no longer than both; each
-/// [`SECTOR`] of it past `durable` holds `appended`'s bytes in their places up to some point
-/// (an append kept whole may end inside a sector), then zeros (a hole) — a later sector may be
-/// whole while an earlier one is zeros.
-pub fn appended_and_torn(durable: &[u8], appended: &[u8], after: &[u8]) -> bool {
-    if !after.starts_with(durable) || after.len() > durable.len() + appended.len() {
-        return false;
-    }
-    let mut from = durable.len();
-    while from < after.len() {
-        let to = ((from / SECTOR + 1) * SECTOR).min(after.len());
-        let Some(new) = appended.get(from - durable.len()..to - durable.len()) else { return false };
-        let Some(sector) = after.get(from..to) else { return false };
-        let landed = sector.iter().zip(new).take_while(|(a, b)| a == b).count();
-        if sector.iter().skip(landed).any(|it| *it != 0) {
-            return false;
-        }
-        from = to;
-    }
-    true
-}
 
 /// Any of the [`SECTOR`]s of `bytes` at `at`, each kept or not, as writes at their offsets: what
 /// a write from memory leaves that failed or was cut by a crash. One kept past the file's end
@@ -976,19 +952,19 @@ impl Sim {
 
     /// How many files reads into memory opened, and how many descriptors closed, as a real
     /// driver's table counts them ([`crate::Threads::opens`]).
-    pub fn opens(&self) -> crate::Opens {
+    pub(crate) fn opens(&self) -> crate::Opens {
         self.descriptors.opens()
     }
 
     /// How many descriptors the modelled table keeps open now.
-    pub fn descriptors_kept(&self) -> usize {
+    pub(crate) fn descriptors_kept(&self) -> usize {
         self.descriptors.len()
     }
 
     /// The table of descriptors keeps at most `bound` from now on (a real driver's is
     /// `blaze_core`'s 1024, or a quarter of `RLIMIT_NOFILE`): for a test of what happens at
     /// the bound. Past it the least recently read closes; a read is never refused.
-    pub fn bound_descriptors(&mut self, bound: usize) {
+    pub(crate) fn bound_descriptors(&mut self, bound: usize) {
         self.descriptors.bound(bound);
     }
 
@@ -1004,19 +980,19 @@ impl Sim {
     /// write those bytes to the device before it shares the blocks, and waits for them. For a
     /// test that a path clones only files whose write-back completed (0 here), with no real
     /// disk: on one, that forced write is what the path would have waited for.
-    pub fn bytes_forced(&self) -> u64 {
+    pub(crate) fn bytes_forced(&self) -> u64 {
         self.bytes_forced
     }
 
     /// The bytes every effect that completed read from files, ever: reads, reads into memory
     /// and whole files mapped (whose asker reads them). A clone reads none.
-    pub fn bytes_read(&self) -> u64 {
+    pub(crate) fn bytes_read(&self) -> u64 {
         self.bytes_read
     }
 
     /// The system says memory is short: each [`Effect::Pressure`] in flight is told
     /// [`Done::Pressed`], `critical` as given, after a delay drawn as any completion's.
-    pub fn press(&mut self, critical: bool) {
+    pub(crate) fn press(&mut self, critical: bool) {
         for at in 0..self.pressures.len() {
             let Some(&tag) = self.pressures.get(at) else { break };
             self.tell(tag, Done::Pressed { critical }, Of::Op);
@@ -1030,7 +1006,7 @@ impl Sim {
     }
 
     /// What a spawn of `path` does. A spawn of a program not given fails, as one not on disk.
-    pub fn program(
+    pub(crate) fn program(
         &mut self,
         path: impl Into<PathBuf>,
         program: impl FnMut(&Command, &mut Rng) -> Ran + Send + 'static,
@@ -1041,7 +1017,7 @@ impl Sim {
 
     /// A peer outside the simulation connects to `at`: the listen there accepts the end this
     /// returns, which the test plays the other side of.
-    pub fn dial(&mut self, at: &Address) -> Result<Conn, IoError> {
+    pub(crate) fn dial(&mut self, at: &Address) -> Result<Conn, IoError> {
         self.dial_as(at, SIM_USER)
     }
 
@@ -1050,7 +1026,7 @@ impl Sim {
     /// refused at its accept, closed unread, and the listen is told nothing; the real accept
     /// loop goes on past it the same way (kqueue.rs, threads.rs: `ConnectionAborted`). A TCP
     /// peer has no uid to check.
-    pub fn dial_as(&mut self, at: &Address, uid: u32) -> Result<Conn, IoError> {
+    pub(crate) fn dial_as(&mut self, at: &Address, uid: u32) -> Result<Conn, IoError> {
         let Some(listen) = self.listening_at(at) else {
             // alloc: an error's message.
             return Err(IoError(format!("{at:?}: nothing listens there: connection refused")));
@@ -1067,7 +1043,7 @@ impl Sim {
     }
 
     /// The peer outside sends `bytes` to the end `conn` of the simulation's.
-    pub fn peer_send(&mut self, conn: Conn, bytes: &[u8]) {
+    pub(crate) fn peer_send(&mut self, conn: Conn, bytes: &[u8]) {
         if let Some(end) = self.ends.get_mut(end_of(conn)) {
             if end.peer.is_none() && !end.peer_closed {
                 end.inbox.extend_from_slice(bytes);
@@ -1077,17 +1053,17 @@ impl Sim {
     }
 
     /// What the end `conn` sent to the peer outside since the last time the test asked.
-    pub fn peer_received(&mut self, conn: Conn) -> Vec<u8> {
+    pub(crate) fn peer_received(&mut self, conn: Conn) -> Vec<u8> {
         self.ends.get_mut(end_of(conn)).map(|end| mem::take(&mut end.outbox)).unwrap_or_default()
     }
 
     /// Whether the end `conn` has hung up on the peer outside.
-    pub fn peer_hung_up_on(&self, conn: Conn) -> bool {
+    pub(crate) fn peer_hung_up_on(&self, conn: Conn) -> bool {
         self.ends.get(end_of(conn)).map_or(true, |end| end.closed)
     }
 
     /// The peer outside hangs up: a receive of `conn` then gets nothing.
-    pub fn peer_hangup(&mut self, conn: Conn) {
+    pub(crate) fn peer_hangup(&mut self, conn: Conn) {
         let end = end_of(conn);
         if let Some(it) = self.ends.get_mut(end) {
             if it.peer.is_none() {
@@ -1105,7 +1081,7 @@ impl Sim {
     /// Completions told for an op that had ended by the time they were due, and so detected
     /// as stale: changes of a watch whose end came first (dropped), and bytes a receive got
     /// on an end that hung up before they were told (told with nothing appended).
-    pub fn stale(&self) -> u64 {
+    pub(crate) fn stale(&self) -> u64 {
         self.stale
     }
 
@@ -1359,38 +1335,38 @@ impl Sim {
     ///
     /// From now on, a sync of any file under `dir` is taken and never completes, until a crash:
     /// what the sync covers stays unsynced. For a test of a store whose commit hangs.
-    pub fn hold_syncs(&mut self, dir: FileName) {
+    pub(crate) fn hold_syncs(&mut self, dir: FileName) {
         self.hold_syncs = Some(dir);
     }
 
     /// From now on, each send on the simulation's end `conn` is taken and stays in flight,
     /// never done, until that end hangs up, when it fails: a peer that stopped reading with
     /// its socket's buffer full. For a test of what a send that never ends holds up.
-    pub fn hold_sends(&mut self, conn: Conn) {
+    pub(crate) fn hold_sends(&mut self, conn: Conn) {
         if let Some(end) = self.ends.get_mut(end_of(conn)) {
             end.holds_sends = true;
         }
     }
 
     /// The sends held so far and still in flight ([`Sim::hold_sends`]).
-    pub fn held_sends(&self) -> usize {
+    pub(crate) fn held_sends(&self) -> usize {
         self.held_sends.len()
     }
 
     /// From now on, a list of `dir` is taken and waits, not in flight, until
     /// [`Sim::release_lists`]: a slow walk of a large directory, for a test of what may happen
     /// while it runs.
-    pub fn hold_lists(&mut self, dir: FileName) {
+    pub(crate) fn hold_lists(&mut self, dir: FileName) {
         self.hold_lists = Some(dir);
     }
 
     /// The lists held so far ([`Sim::hold_lists`]).
-    pub fn lists_held(&self) -> usize {
+    pub(crate) fn lists_held(&self) -> usize {
         self.held_lists.len()
     }
 
     /// Each held list answered with the directory as it is now, and lists no longer held.
-    pub fn release_lists(&mut self) {
+    pub(crate) fn release_lists(&mut self) {
         self.hold_lists = None;
         for (dir, tag) in mem::take(&mut self.held_lists) {
             let done = self.list(&dir);
@@ -1400,7 +1376,7 @@ impl Sim {
 
     /// The next `times` lists of `dir` fail, as a directory the user may not read does, until a
     /// crash. For a test of a look that is asked again, and of one that never succeeds.
-    pub fn fail_lists(&mut self, dir: FileName, times: u32) {
+    pub(crate) fn fail_lists(&mut self, dir: FileName, times: u32) {
         self.fail_lists = Some((dir, times));
     }
 
@@ -1428,18 +1404,18 @@ impl Sim {
     /// its span scribbled, and not done until [`Sim::release_reads`] or a crash: a load the
     /// test keeps in flight while other actors step (a pool's page `Loading` while a reader and
     /// the evictor look at it). As held syncs are, a held read is not counted in flight.
-    pub fn hold_reads(&mut self, dir: FileName) {
+    pub(crate) fn hold_reads(&mut self, dir: FileName) {
         self.hold_reads = Some(dir);
     }
 
     /// The reads held so far ([`Sim::hold_reads`]).
-    pub fn reads_held(&self) -> usize {
+    pub(crate) fn reads_held(&self) -> usize {
         self.held_reads.len()
     }
 
     /// Lets the reads held so far go, each done `after` from now against the file as it is
     /// then, and holds no more.
-    pub fn release_reads(&mut self, after: Duration) {
+    pub(crate) fn release_reads(&mut self, after: Duration) {
         self.hold_reads = None;
         for effect in mem::take(&mut self.held_reads) {
             self.pend(after, effect, Coverage::default());
@@ -1449,7 +1425,7 @@ impl Sim {
     /// From now on, once in `one_in` (at least 1), a read into memory of a file under `dir`
     /// fails with EIO, its span left scribbled, until a crash: a drive that cannot read a
     /// block. For a test that a failed load is an error for its reader and leaves nothing kept.
-    pub fn fail_reads(&mut self, dir: FileName, one_in: u32) {
+    pub(crate) fn fail_reads(&mut self, dir: FileName, one_in: u32) {
         self.fail_reads = Some((dir, one_in.max(1)));
     }
 
@@ -1457,7 +1433,7 @@ impl Sim {
     /// ends short of what the file holds, a drawn part of it read and the rest of its span left
     /// scribbled, until a crash: a file cut by something other than blaze, as its reader sees
     /// it. For a test that a short read inside what was committed is refused as corrupt.
-    pub fn short_reads(&mut self, dir: FileName, one_in: u32) {
+    pub(crate) fn short_reads(&mut self, dir: FileName, one_in: u32) {
         self.short_reads = Some((dir, one_in.max(1)));
     }
 
@@ -1489,13 +1465,13 @@ impl Sim {
     /// From now on, each write, truncate and sync of a file under `dir` completes `by` after it
     /// is submitted, until a crash: a slow disk that still moves. For a test that a store's
     /// commit taking long, step by step, is waited for.
-    pub fn slow_writes(&mut self, dir: FileName, by: Duration) {
+    pub(crate) fn slow_writes(&mut self, dir: FileName, by: Duration) {
         self.slow = Some((dir, by));
     }
 
     /// Lets the syncs held so far go, each completing `after` from now, and holds no more: a
     /// disk that stopped and came back.
-    pub fn release_held(&mut self, after: Duration) {
+    pub(crate) fn release_held(&mut self, after: Duration) {
         self.hold_syncs = None;
         for (effect, covers) in mem::take(&mut self.held) {
             // What it covers is what it covered as it was held, never the writes after it.
@@ -1507,7 +1483,7 @@ impl Sim {
     /// `dirs`, in the order it is told: the clock then, the file, and whether it was a sync.
     /// For a test that two completions of one tick came in an order it means to test.
     /// A failed allocation leaves the current filter in place.
-    pub fn record(&mut self, dirs: &[FileName]) -> Result<(), AllocFailure> {
+    pub(crate) fn record(&mut self, dirs: &[FileName]) -> Result<(), AllocFailure> {
         { 
             let next = blaze_own::cap::try_to_vec(dirs)?;
             drop(core::mem::replace(&mut self.recording, next));
@@ -1516,12 +1492,12 @@ impl Sim {
     }
 
     /// What [`Sim::record`] recorded so far.
-    pub fn recorded(&self) -> &[(Duration, FileName, bool)] {
+    pub(crate) fn recorded(&self) -> &[(Duration, FileName, bool)] {
         &self.recorded
     }
 
     /// The syncs held so far ([`Sim::hold_syncs`]).
-    pub fn held_syncs(&self) -> usize {
+    pub(crate) fn held_syncs(&self) -> usize {
         self.held.len()
     }
 
@@ -1531,7 +1507,7 @@ impl Sim {
     /// paging or preempted by a signal handler while it holds the lock. For a test that a slow
     /// holder never holds up what must not wait on it (a turn loop), and that its waiters say
     /// who they waited behind.
-    pub fn stall_holders(&mut self, one_in: u32, most: Duration) {
+    pub(crate) fn stall_holders(&mut self, one_in: u32, most: Duration) {
         self.stall_holders = (one_in > 0).then_some((one_in, most));
     }
 
@@ -1540,7 +1516,7 @@ impl Sim {
     /// actors while the holder holds, and lets it go at the virtual time this returns past its
     /// start. Draws from the seed only while stalls are on, so a test that never turns them on
     /// sees the same numbers it did before.
-    pub fn hold_for(&mut self, work: Duration) -> Duration {
+    pub(crate) fn hold_for(&mut self, work: Duration) -> Duration {
         let Some((one_in, most)) = self.stall_holders else { return work };
         if self.rng.below(u64::from(one_in)) != 0 {
             return work;
@@ -1553,7 +1529,7 @@ impl Sim {
     /// A lock holder's critical section of `work`, run now: the clock moves on by
     /// [`Sim::hold_for`]`(work)` (a stall included, once in a while), which it returns. The
     /// holder lets go after it, at the clock's new now.
-    pub fn critical_section(&mut self, work: Duration) -> Duration {
+    pub(crate) fn critical_section(&mut self, work: Duration) -> Duration {
         let took = self.hold_for(work);
         self.advance(took);
         took
@@ -1580,7 +1556,7 @@ impl Sim {
     }
 
     /// The file's permission bits, if it is there.
-    pub fn mode(&self, file: &FileName) -> Option<u32> {
+    pub(crate) fn mode(&self, file: &FileName) -> Option<u32> {
         self.files.get(file).map(|it| it.mode)
     }
 
@@ -1603,7 +1579,7 @@ impl Sim {
     /// machine: its stamp says `len` and watches of it hear of it, and nothing is allocated
     /// until something reads it. Not durable: a crash takes the change back. For a file larger
     /// than a test can hold (one past the 4 GiB a VFS file may be).
-    pub fn grow(&mut self, file: &FileName, len: u64) {
+    pub(crate) fn grow(&mut self, file: &FileName, len: u64) {
         self.make_parents(file, host::Maker::Outside);
         file_mut(&mut self.files, file).push_op(Op::Cut(len));
         self.changed(file);
@@ -1611,7 +1587,7 @@ impl Sim {
 
     /// `file` made a symbolic link to `target`, durably, by something outside the state
     /// machine (a checkout): watches of it hear of it.
-    pub fn symlink(&mut self, file: &FileName, target: &str) {
+    pub(crate) fn symlink(&mut self, file: &FileName, target: &str) {
         self.make_parents(file, host::Maker::Outside);
         // alloc: the world changed by the test, not an op.
         *file_mut(&mut self.files, file) =
@@ -1636,13 +1612,13 @@ impl Sim {
     /// The bytes of `file` that hold blocks: its sectors a write covered, less what a cut
     /// dropped; a hole (a cut that grew it, a run no write covered) holds none. 0 for a file
     /// that is not there. For a test that a place keeps a file's holes holes.
-    pub fn allocated(&self, file: &FileName) -> u64 {
+    pub(crate) fn allocated(&self, file: &FileName) -> u64 {
         self.files.get(file).map_or(0, |it| wide_len(it.blocks.len()) * wide_len(SECTOR))
     }
 
     /// The data bytes copies made by the kernel copied, ever ([`Effect::CopyData`]): not in
     /// [`Sim::bytes_written`], as no byte of them passed through the asker.
-    pub fn bytes_copied(&self) -> u64 {
+    pub(crate) fn bytes_copied(&self) -> u64 {
         self.bytes_copied
     }
 
@@ -1750,7 +1726,7 @@ impl Sim {
     /// The folders above the root, nearest first, each the name in it of the folder on the way
     /// down and its other files (names relative to it, which must not start with that name:
     /// that is the root's side). Read by [`Effect::Ancestors`] and [`Effect::Above`].
-    pub fn set_above(&mut self, levels: Vec<SimAbove>) {
+    pub(crate) fn set_above(&mut self, levels: Vec<SimAbove>) {
         // A conflicting entry belongs to the simulated root, never to the folders above it.
         let mut levels = levels;
         for level in &mut levels {
@@ -1904,7 +1880,7 @@ impl Sim {
         self.names.retain(|change| !change.named.touches(file));
     }
 
-    pub fn rng(&mut self) -> &mut Rng {
+    pub(crate) fn rng(&mut self) -> &mut Rng {
         &mut self.rng
     }
 
@@ -1978,31 +1954,31 @@ impl Sim {
     }
 
     /// Which system's journal of changes the simulation plays from now on.
-    pub fn set_journal(&mut self, journal: Journal) {
+    pub(crate) fn set_journal(&mut self, journal: Journal) {
         self.disk.kind = journal;
     }
 
     /// Which system's journal of changes the simulation plays: [`Journal::None`] keeps none
     /// across a restart, as Linux.
-    pub fn journal(&self) -> Journal {
+    pub(crate) fn journal(&self) -> Journal {
         self.disk.kind
     }
 
     /// The journal of changes made again, with a new ID: a cursor into the old one is
     /// [`crate::Lost::Reset`].
-    pub fn reset_journal(&mut self) {
+    pub(crate) fn reset_journal(&mut self) {
         self.disk.reset();
     }
 
     /// The journal of changes keeps nothing from before now: a cursor before now is
     /// [`crate::Lost::Truncated`].
-    pub fn truncate_journal(&mut self) {
+    pub(crate) fn truncate_journal(&mut self) {
         self.disk.truncate();
     }
 
     /// The system loses the changes under `dir`, as FSEvents' `MustScanSubDirs` says: journal
     /// watches of it, and journals read from before now, are told so.
-    pub fn lose_changes(&mut self, dir: &FileName, why: crate::Lost) {
+    pub(crate) fn lose_changes(&mut self, dir: &FileName, why: crate::Lost) {
         self.disk.lose(dir, why);
         self.tell_journals();
     }
@@ -2014,7 +1990,7 @@ impl Sim {
 
     /// The file's permission bits set by something outside the state machine: its change time
     /// moves, its bytes and mtime do not.
-    pub fn chmod(&mut self, file: &FileName, mode: u32) {
+    pub(crate) fn chmod(&mut self, file: &FileName, mode: u32) {
         if let Some(sim) = self.files.get_mut(file) {
             sim.mode = mode;
             self.disk.attributes(file);
@@ -2025,7 +2001,7 @@ impl Sim {
     /// The file or directory made another user's, or writable by others, by something outside
     /// the state machine, for [`Effect::Private`] to find; [`Access::Alone`] makes it the
     /// user's again.
-    pub fn set_access(&mut self, file: &FileName, access: Access) {
+    pub(crate) fn set_access(&mut self, file: &FileName, access: Access) {
         match access {
             Access::Alone => self.access.remove(file),
             // clone: the world changed by the test, not an op.
@@ -2034,7 +2010,7 @@ impl Sim {
     }
 
     /// `from` renamed over `to` by something outside the state machine.
-    pub fn rename(&mut self, from: &FileName, to: &FileName) {
+    pub(crate) fn rename(&mut self, from: &FileName, to: &FileName) {
         if from == to {
             return;
         }

@@ -40,11 +40,11 @@ fn first_unordered(bytes: &[u8], ends: &[u32]) -> Option<usize> {
 
 /// Entries one listing holds at most: 2^20. A directory past it is a tree to split, not one to
 /// list in one answer; the cap keeps a listing's columns under 64 MiB of stamps.
-pub const MOST_ENTRIES: usize = 1 << 20;
+pub(crate) const MOST_ENTRIES: usize = 1 << 20;
 
 /// Bytes of names one listing holds at most: 64 MiB (a name is at most 255 bytes on APFS, ext4
 /// and XFS, so 2^20 names average 64 bytes at the cap). Under `u32::MAX`, which the ends allow.
-pub const MOST_NAME_BYTES: usize = 64 << 20;
+pub(crate) const MOST_NAME_BYTES: usize = 64 << 20;
 
 /// What an entry is, from its stamp's type bits: a column of its own, one byte an entry, so
 /// a walk that wants the directories (or the files) reads one byte each and no stamp.
@@ -65,7 +65,7 @@ pub enum Kind {
 
 impl Kind {
     /// Of `stamp`, by its type bits.
-    pub fn of(stamp: &Stamp) -> Kind {
+    pub(crate) fn of(stamp: &Stamp) -> Kind {
         if stamp.is_unknown() {
             Kind::Unknown
         } else if stamp.is_gone() {
@@ -89,7 +89,7 @@ impl Kind {
 pub struct Leaf<'a>(&'a str);
 
 impl<'a> Leaf<'a> {
-    pub fn as_str(self) -> &'a str {
+    pub(crate) fn as_str(self) -> &'a str {
         self.0
     }
 }
@@ -169,7 +169,7 @@ pub struct ListingBuilder {
 
 impl ListingBuilder {
     /// For the directory `dir`, the driver's root or a directory named under it.
-    pub fn new(dir: impl Into<DirName>) -> ListingBuilder {
+    pub(crate) fn new(dir: impl Into<DirName>) -> ListingBuilder {
         ListingBuilder {
             dir: dir.into(),
             name_bytes: Vec::new_in(Global),
@@ -180,7 +180,7 @@ impl ListingBuilder {
 
     /// The entry `name`, as the system gave its bytes, with its stamp. `.` and `..` are left
     /// out; anything else that is not a name, and a name past a cap, fails ([module](self)).
-    pub fn push(&mut self, name: &[u8], stamp: Stamp) -> Result<(), ListingError> {
+    pub(crate) fn push(&mut self, name: &[u8], stamp: Stamp) -> Result<(), ListingError> {
         if name == b"." || name == b".." {
             return Ok(());
         }
@@ -216,7 +216,7 @@ impl ListingBuilder {
     /// The listing, sorted by the names' bytes: one sort of a `u32` index and one copy of the
     /// names in order, or none when they came sorted (the simulation's, and many file
     /// systems'). Fails on a name listed twice.
-    pub fn finish(self) -> Result<Listing, ListingError> {
+    pub(crate) fn finish(self) -> Result<Listing, ListingError> {
         let ListingBuilder { dir, name_bytes, name_ends, stamps } = self;
         let (name_bytes, name_ends, stamps) = if first_unordered(&name_bytes, &name_ends).is_none() {
             (name_bytes, name_ends, stamps)
@@ -286,15 +286,15 @@ pub struct Listing {
 
 impl Listing {
     /// The directory listed: the driver's root, or one named under it.
-    pub fn dir(&self) -> &DirName {
+    pub(crate) fn dir(&self) -> &DirName {
         &self.dir
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.stamps.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.stamps.is_empty()
     }
 
@@ -305,32 +305,32 @@ impl Listing {
 
     /// Entry `i`'s own name, or empty for an absent row.
     #[track_caller]
-    pub fn leaf(&self, i: usize) -> Leaf<'_> {
+    pub(crate) fn leaf(&self, i: usize) -> Leaf<'_> {
         Leaf(self.name_at(i))
     }
 
     #[track_caller]
-    pub fn stamp(&self, i: usize) -> Stamp {
+    pub(crate) fn stamp(&self, i: usize) -> Stamp {
         self.stamps.get(i).copied().unwrap_or(Stamp::UNKNOWN)
     }
 
     #[track_caller]
-    pub fn kind(&self, i: usize) -> Kind {
+    pub(crate) fn kind(&self, i: usize) -> Kind {
         self.kinds.get(i).copied().unwrap_or(Kind::Unknown)
     }
 
     /// The stamps, in the names' order.
-    pub fn stamps(&self) -> &[Stamp] {
+    pub(crate) fn stamps(&self) -> &[Stamp] {
         &self.stamps
     }
 
     /// The kinds, in the names' order.
-    pub fn kinds(&self) -> &[Kind] {
+    pub(crate) fn kinds(&self) -> &[Kind] {
         &self.kinds
     }
 
     /// The index of the entry named `leaf` (one part), by binary search.
-    pub fn find(&self, leaf: &str) -> Option<usize> {
+    pub(crate) fn find(&self, leaf: &str) -> Option<usize> {
         let mut lo = 0usize;
         let mut hi = self.name_ends.len();
         while lo < hi {
@@ -346,7 +346,7 @@ impl Listing {
 
     /// The index of the entry whose name under the root is `file` (`dir/leaf`, or `leaf` in
     /// the root); `None` for a name not directly in this directory.
-    pub fn find_file(&self, file: &str) -> Option<usize> {
+    pub(crate) fn find_file(&self, file: &str) -> Option<usize> {
         let leaf = match self.dir.name() {
             Some(dir) => file.strip_prefix(dir.as_str())?.strip_prefix('/')?,
             None => file,
@@ -357,7 +357,7 @@ impl Listing {
     /// Entry `i`'s name under the root (`dir/leaf`, or `leaf` in the root), made: for an
     /// effect, which takes it owned. Missing rows yield an overlength, unopenable component.
     #[track_caller]
-    pub fn file(&self, i: usize) -> FileName {
+    pub(crate) fn file(&self, i: usize) -> FileName {
         // alloc: one name made, the effect's.
         let mut joined = String::new();
         self.file_into(i, &mut joined);
@@ -368,7 +368,7 @@ impl Listing {
     /// Entry `i`'s name under the root (`dir/leaf`, or `leaf` in the root), written into
     /// `into` (cleared first). Missing rows leave the buffer empty.
     #[track_caller]
-    pub fn file_into<'s>(&self, i: usize, into: &'s mut String) -> &'s str {
+    pub(crate) fn file_into<'s>(&self, i: usize, into: &'s mut String) -> &'s str {
         into.clear();
         let leaf = self.name_at(i);
         if leaf.is_empty() {
@@ -383,13 +383,13 @@ impl Listing {
     }
 
     /// Each entry's own name and stamp, in order.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (Leaf<'_>, Stamp)> + '_ {
+    pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = (Leaf<'_>, Stamp)> + '_ {
         (0..self.name_ends.len()).map(|i| Leaf(self.name_at(i))).zip(self.stamps.iter().copied())
     }
 
     /// Keeps the entries `keep` says to, in order: one copy of the kept names, and none when
     /// all are kept.
-    pub fn retain(&mut self, mut keep: impl FnMut(Leaf<'_>, &Stamp) -> bool) {
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(Leaf<'_>, &Stamp) -> bool) {
         let kept: Vec<bool, Global> = {
             let mut kept = Vec::with_capacity_in(self.len(), Global);
             kept.extend(self.iter().map(|(leaf, stamp)| keep(leaf, &stamp)));
@@ -423,7 +423,7 @@ impl Listing {
     }
 
     /// Each stamp passed through `change` (a test that floors times): the kinds follow.
-    pub fn map_stamps(&mut self, mut change: impl FnMut(&mut Stamp)) {
+    pub(crate) fn map_stamps(&mut self, mut change: impl FnMut(&mut Stamp)) {
         for (stamp, kind) in self.stamps.iter_mut().zip(self.kinds.iter_mut()) {
             change(stamp);
             *kind = Kind::of(stamp);
@@ -431,7 +431,7 @@ impl Listing {
     }
 
     /// The bytes this holds from its allocator.
-    pub fn heap_bytes(&self) -> usize {
+    pub(crate) fn heap_bytes(&self) -> usize {
         self.name_bytes.capacity()
             + self.name_ends.capacity() * size_of::<u32>()
             + self.stamps.capacity() * size_of::<Stamp>()

@@ -22,46 +22,44 @@ use crate::Tag;
 /// What a spawner says of a child it asks for: what it is, for which unit, and where in the
 /// build it was asked for.
 #[derive(Clone, Debug, PartialEq, Eq)] // clone: none; taken by value once per reap
-pub struct Label {
+pub(crate) struct Label {
     /// `build_script`, `test`, `run`, `proc_macro_host`, `linker`, `wrapper`.
-    pub kind: &'static str,
+    pub(crate) kind: &'static str,
     /// The unit or test binary it runs for, as the spawner names it.
-    pub unit: Option<String>,
+    pub(crate) unit: Option<String>,
     /// The build it works for, 0 for none: what the installed context said as it was labelled.
-    pub build: u64,
+    pub(crate) build: u64,
     /// The span it was asked for inside, 0 for none: as the build.
-    pub span: u64,
+    pub(crate) span: u64,
 }
 
 /// A child, reaped: what it was and what the OS says it cost.
 #[derive(Debug)]
-pub struct Reaped<'a> {
-    pub pid: u32,
-    pub program: &'a std::path::Path,
+pub(crate) struct Reaped<'a> {
+    pub(crate) pid: u32,
+    pub(crate) program: &'a std::path::Path,
     /// What its spawner said of it; `None` for a spawn no one labelled.
-    pub label: Option<Label>,
+    pub(crate) label: Option<Label>,
     /// When the driver began to start it, before its sandbox was made.
-    pub spawned: Instant,
+    pub(crate) spawned: Instant,
     /// When the spawn call returned, the child having exec'd.
-    pub executed: Instant,
+    pub(crate) executed: Instant,
     /// When it was reaped.
-    pub exited: Instant,
+    pub(crate) exited: Instant,
     /// How long making its sandbox took; `None` for a child run without one.
-    pub sandbox: Option<Duration>,
-    pub user: Duration,
-    pub system: Duration,
+    pub(crate) sandbox: Option<Duration>,
+    pub(crate) user: Duration,
+    pub(crate) system: Duration,
     /// Its peak resident set, in bytes.
-    pub peak_rss: u64,
-    pub minor_faults: u64,
-    pub major_faults: u64,
-    pub voluntary_switches: u64,
-    pub involuntary_switches: u64,
-    pub code: Option<i32>,
-    pub signal: Option<i32>,
+    pub(crate) peak_rss: u64,
+    pub(crate) minor_faults: u64,
+    pub(crate) major_faults: u64,
+    pub(crate) voluntary_switches: u64,
+    pub(crate) involuntary_switches: u64,
+    pub(crate) code: Option<i32>,
+    pub(crate) signal: Option<i32>,
 }
 
-/// The most labels held at once: thousands of spawns in flight is past any build's.
-pub const MOST_LABELS: usize = 4096;
 
 /// The labels no reap has taken yet, oldest first: each a field update under the lock.
 // #[expect(
@@ -78,31 +76,12 @@ struct Observer {
 
 static OBSERVER: OnceLock<Observer> = OnceLock::new();
 
-/// Hands every child reaped from now on to `reaped`, and asks `context` for the build and span
-/// each [`label`] is made in. Once a process; a second call is ignored, the first observer
-/// keeping every child (it is the profiler's, installed at start-up).
-pub fn observe(context: fn() -> (u64, u64), reaped: fn(&Reaped<'_>)) {
-    _ = OBSERVER.set(Observer { context, reaped });
-}
 
 /// Whether an observer is installed: a reap reads its child's label only then.
 pub(crate) fn observed() -> bool {
     OBSERVER.get().is_some()
 }
 
-/// Names the child the spawn effect `tag` will start: a `kind` of child, for `unit`. Call it
-/// before the effect goes to the driver. Does nothing with no observer installed.
-pub fn label(tag: Tag, kind: &'static str, unit: Option<&str>) {
-    let Some(observer) = OBSERVER.get() else { return };
-    let (build, span) = (observer.context)();
-    let unit = unit.map(str::to_owned); // alloc: the unit's name, once per labelled spawn, kept until its reap
-    let mut labels = LABELS.lock();
-    labels.retain(|it| it.0 != tag);
-    if labels.len() >= MOST_LABELS {
-        labels.remove(0);
-    }
-    labels.push((tag, Label { kind, unit, build, span })); // alloc: the list grows to the spawns in flight at once
-}
 
 /// The label of `tag`, taken: `None` when it has none.
 pub(crate) fn take(tag: Tag) -> Option<Label> {

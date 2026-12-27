@@ -136,19 +136,6 @@ fn futex_once<S: FutexCalls>(
     }
 }
 
-/// The wait of a lock's word ([`super::word_wait`]), on either driver: a direct
-/// `FUTEX_WAIT_BITSET`, never the thread's ring, so a lock waited for while the ring is in use
-/// (or in a thread that has none) needs no ring; and no row of its own in the wait-for graph
-/// (the lock's is the row).
-pub(crate) fn word_wait(
-    what: &'static str,
-    word: &AtomicU32,
-    expected: u32,
-    deadline: Option<Deadline>,
-    clock: &impl Clock,
-) -> Result<Waited<()>, WaitError> {
-    super::unlisted(what, clock, deadline, |left| futex_once(&Kernel, word, expected, left))
-}
 
 /// The wake of a lock's word: one `FUTEX_WAKE | FUTEX_PRIVATE_FLAG` of one waiter, or of every
 /// one (`all`).

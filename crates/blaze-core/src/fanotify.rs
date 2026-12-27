@@ -87,27 +87,7 @@ static OUTSIDE: AtomicU64 = AtomicU64::new(0);
 /// is cached as outside after): what the module's invariant drops.
 static GONE: AtomicU64 = AtomicU64::new(0);
 
-/// What the process's fanotify watches have read: with one group per watch, each write on a
-/// marked file system is read once per watch on it, so `outside` against `events` is what that
-/// costs (the module's floor).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct WatchCounts {
-    /// Events read, by every watch.
-    pub events: u64,
-    /// Events dropped as outside their watch's directory.
-    pub outside: u64,
-    /// Directories named by an event that were gone and never learned.
-    pub gone: u64,
-}
 
-/// The process's fanotify counts so far.
-pub fn watch_counts() -> WatchCounts {
-    WatchCounts {
-        events: EVENTS.load(Ordering::Relaxed),
-        outside: OUTSIDE.load(Ordering::Relaxed),
-        gone: GONE.load(Ordering::Relaxed),
-    }
-}
 
 /// The most bytes of `/proc/self/mountinfo` a watch's start reads: about 16 000 mounts. Past
 /// it the start fails, naming the file, rather than mark the file systems of part of it.

@@ -138,7 +138,7 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
 /// with `/dev/null` for stdin, stdout and stderr and every other descriptor closed on exec, so the
 /// parent never blocks on inherited pipes or descriptors and the child outlives the parent. Not
 /// registered among linked/reaped children; returns the started process id.
-pub fn start_detached(command: &Command) -> Result<u32, LinkError> {
+pub(crate) fn start_detached(command: &Command) -> Result<u32, LinkError> {
     let refuse = |op: LinkOp, os: i32| refuse_command(command, op, os);
     if !matches!(command.sandbox, Sandbox::Off) {
         return Err(refuse(LinkOp::SandboxNotJoined, 0));

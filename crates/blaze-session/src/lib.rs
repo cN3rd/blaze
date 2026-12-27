@@ -32,6 +32,12 @@ mod legacy_spec;
 #[cfg(test)]
 pub(crate) use legacy_spec::{blaze_app, clap_app, FLAG_WORKSPACE};
 mod env;
+pub mod cpu_slots;
+pub mod reserve;
+pub mod cores;
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "pthread_get_qos_class_np and pthread_set_qos_class_self_np of the calling thread")]
+mod qos;
 pub(crate) use blaze_cli_source::item_name;
 pub(crate) use blaze_cli_records::list_name;
 pub(crate) mod proc_callers;
@@ -246,7 +252,7 @@ pub(crate) fn user_home() -> Result<Option<String>, CliError> {
 #[derive(Debug)]
 pub enum CliError {
     Usage(&'static str),
-    CpuSlots(blaze_core::cpu_slots::SlotBackendError),
+    CpuSlots(crate::cpu_slots::SlotBackendError),
     /// Dynamic usage refusal from clap (unknown flag/command,
     /// invalid value, missing value, or disallowed passthrough), kept inline without heap allocation.
     UsageText(blaze_own::fixed::FixedString<160>),
@@ -502,7 +508,7 @@ pub struct CheckOpts<'a> {
     pub color: Choice,
     pub workers: Option<core::num::NonZeroU32>,
     pub status_every: Option<core::num::NonZeroU32>,
-    pub power: blaze_core::cores::PowerMode,
+    pub power: crate::cores::PowerMode,
     pub fix: Option<std::vec::Vec<&'a str>>,
     pub driver: Option<CheckDriver>,
     pub block_scopes: blaze_scope::surface::BlockScopes,
@@ -525,7 +531,7 @@ pub enum CheckDriver {
 pub struct WarmToolchainOpts<'a> {
     pub target: Option<&'a str>,
     pub workers: Option<core::num::NonZeroU32>,
-    pub power: blaze_core::cores::PowerMode,
+    pub power: crate::cores::PowerMode,
     pub offline: bool,
     pub stats: bool,
     pub fresh: bool,
@@ -536,7 +542,7 @@ impl Default for WarmToolchainOpts<'_> {
         Self {
             target: None,
             workers: None,
-            power: blaze_core::cores::PowerMode::Auto,
+            power: crate::cores::PowerMode::Auto,
             offline: false,
             stats: false,
             fresh: false,
@@ -557,7 +563,7 @@ impl Default for CheckOpts<'_> {
             color: Choice::Auto,
             workers: None,
             status_every: None,
-            power: blaze_core::cores::PowerMode::Auto,
+            power: crate::cores::PowerMode::Auto,
             fix: None,
             driver: None,
             block_scopes: blaze_scope::surface::BlockScopes::Modules,
@@ -852,7 +858,7 @@ pub(crate) struct Flags<'a> {
     /// `--workers N`: at most N of a batch's tasks at once, within the power and CPU slot budget.
     /// It never changes a record.
     workers: Option<core::num::NonZeroU32>,
-    pub(crate) power: blaze_core::cores::PowerMode,
+    pub(crate) power: crate::cores::PowerMode,
     /// `--status-every <seconds>`: `engine-check` writes one line of where it stands to stderr
     /// each interval (engine_status.rs `line`).
     status_every: Option<core::num::NonZeroU32>,
@@ -973,7 +979,7 @@ impl<'a> Flags<'a> {
             raw_grants: std::vec::Vec::new(),
             program: std::vec::Vec::new(),
             workers: None,
-            power: blaze_core::cores::PowerMode::Auto,
+            power: crate::cores::PowerMode::Auto,
             status_every: None,
             subcommand: "check",
             packages: std::vec::Vec::new(),
@@ -1165,7 +1171,7 @@ impl<'a> Flags<'a> {
     }
 }
 
-pub(crate) fn parse_power(word: &str) -> Result<blaze_core::cores::PowerMode, CliError> {
+pub(crate) fn parse_power(word: &str) -> Result<crate::cores::PowerMode, CliError> {
     blaze_cli_core::env::parse_power(word).map_err(CliError::Usage)
 }
 
@@ -1173,7 +1179,7 @@ pub(crate) fn acquire_swarm_workers(
     flags: &Flags<'_>,
     home: Option<&std::path::Path>,
 ) -> Result<SwarmWorkerLease, CliError> {
-    use blaze_core::cores;
+    use crate::cores;
     use core::num::{NonZeroU32, NonZeroUsize};
 
     let total = std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
@@ -1184,8 +1190,8 @@ pub(crate) fn acquire_swarm_workers(
     let setting = cores::parse(env_var(cores::VAR)?.as_deref().map(std::ffi::OsStr::new))
         .map_err(|_| CliError::Usage("BLAZE_CORES takes all or a positive integer"))?;
     let host_env = cores::detect_host_environment(total, is_ci, has_display);
-    let plan = blaze_core::cores::Cores::resolve_power(flags.power, host_env, setting);
-    let _ = blaze_core::cores::apply_power_plan(&plan);
+    let plan = crate::cores::Cores::resolve_power(flags.power, host_env, setting);
+    let _ = crate::cores::apply_power_plan(&plan);
     let budget = NonZeroU32::new(u32::try_from(plan.budget.get()).unwrap_or(u32::MAX))
         .unwrap_or(NonZeroU32::MIN);
     let requested = flags.workers.unwrap_or(budget).min(budget);
@@ -1194,9 +1200,9 @@ pub(crate) fn acquire_swarm_workers(
     }
     let Some(home) = home else { return Err(CliError::Store(crate::store::StoreFailure::NoHome)) };
     std::fs::create_dir_all(home).map_err(CliError::Fs)?;
-    let slots = blaze_core::cpu_slots::MachineCpuSlots::acquire_up_to(
+    let slots = crate::cpu_slots::MachineCpuSlots::acquire_up_to(
         home,
-        blaze_core::cpu_slots::SlotLimits {
+        crate::cpu_slots::SlotLimits {
             max_slots: u32::try_from(host_env.total_cores.get()).unwrap_or(u32::MAX),
             max_poll_rounds: 100,
         },

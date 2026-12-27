@@ -65,7 +65,7 @@ pub(crate) fn parse_uuid(source: &'static str, text: &[u8]) -> Result<Boot, NoBo
 /// The running machine's boot, read once by a native driver or bundle launcher.
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "sysctlbyname writes into a bounded stack buffer")]
-pub fn system() -> Result<Boot, NoBoot> {
+pub(crate) fn system() -> Result<Boot, NoBoot> {
     const SOURCE: &str = "sysctl kern.bootsessionuuid";
     let refused = |error: std::io::Error| NoBoot {
         source: SOURCE,
@@ -97,7 +97,7 @@ pub fn system() -> Result<Boot, NoBoot> {
 
 /// No boot fact on this host: the drivers here say so.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub fn system() -> Result<Boot, NoBoot> {
+pub(crate) fn system() -> Result<Boot, NoBoot> {
     Err(NoBoot { source: "this target", why: "it has no boot id the drivers read".to_owned() })
 }
 

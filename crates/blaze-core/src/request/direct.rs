@@ -62,31 +62,31 @@ pub enum SqeOpcode {
 pub struct SqeFlags(pub u8);
 
 impl SqeFlags {
-    pub const NONE: Self = Self(0);
+    pub(crate) const NONE: Self = Self(0);
     /// `IOSQE_FIXED_FILE`: target `fd_slot` is a registered fixed-file table index.
-    pub const FIXED_FILE: Self = Self(1 << 0);
+    pub(crate) const FIXED_FILE: Self = Self(1 << 0);
     /// `IOSQE_IO_LINK`: link this SQE sequentially to the next SQE in the submission ring.
-    pub const IO_LINK: Self = Self(1 << 1);
+    pub(crate) const IO_LINK: Self = Self(1 << 1);
     /// `IOSQE_BUFFER_SELECT`: select a registered buffer group on completion.
-    pub const BUFFER_SELECT: Self = Self(1 << 2);
+    pub(crate) const BUFFER_SELECT: Self = Self(1 << 2);
 
     #[inline]
-    pub const fn bits(self) -> u8 {
+    pub(crate) const fn bits(self) -> u8 {
         self.0
     }
 
     #[inline]
-    pub const fn is_empty(self) -> bool {
+    pub(crate) const fn is_empty(self) -> bool {
         self.0 == 0
     }
 
     #[inline]
-    pub const fn contains(self, flag: Self) -> bool {
+    pub(crate) const fn contains(self, flag: Self) -> bool {
         (self.0 & flag.0) == flag.0
     }
 
     #[inline]
-    pub const fn with(self, flag: Self) -> Self {
+    pub(crate) const fn with(self, flag: Self) -> Self {
         Self(self.0 | flag.0)
     }
 }
@@ -112,12 +112,12 @@ impl BitAnd for SqeFlags {
 /// Pure, platform-independent `io_uring` SQE plan produced from a typed linear request.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct PlannedSqe {
-    pub opcode: SqeOpcode,
-    pub flags: SqeFlags,
-    pub fd_slot: Option<FixedFileSlot>,
-    pub buf_index: Option<FixedBufIndex>,
-    pub offset: u64,
-    pub len: u32,
+    pub(crate) opcode: SqeOpcode,
+    pub(crate) flags: SqeFlags,
+    pub(crate) fd_slot: Option<FixedFileSlot>,
+    pub(crate) buf_index: Option<FixedBufIndex>,
+    pub(crate) offset: u64,
+    pub(crate) len: u32,
 }
 
 /// Planted-bug switches for `UringSqePlan` oracle controls (rule 43 & 78).
@@ -142,12 +142,12 @@ pub struct UringSqePlan;
 
 impl UringSqePlan {
     #[inline]
-    pub fn plan_read_into(req: &ReadInto<'_, '_>) -> PlannedSqe {
+    pub(crate) fn plan_read_into(req: &ReadInto<'_, '_>) -> PlannedSqe {
         plan_read_into(req)
     }
 
     #[inline]
-    pub fn plan_read_into_with<P: Planted<SqePlanPlant>>(
+    pub(crate) fn plan_read_into_with<P: Planted<SqePlanPlant>>(
         req: &ReadInto<'_, '_>,
         plant: P,
     ) -> PlannedSqe {
@@ -155,12 +155,12 @@ impl UringSqePlan {
     }
 
     #[inline]
-    pub fn plan_write_from(req: &WriteFrom<'_, '_>) -> PlannedSqe {
+    pub(crate) fn plan_write_from(req: &WriteFrom<'_, '_>) -> PlannedSqe {
         plan_write_from(req)
     }
 
     #[inline]
-    pub fn plan_write_from_with<P: Planted<SqePlanPlant>>(
+    pub(crate) fn plan_write_from_with<P: Planted<SqePlanPlant>>(
         req: &WriteFrom<'_, '_>,
         plant: P,
     ) -> PlannedSqe {
@@ -168,22 +168,22 @@ impl UringSqePlan {
     }
 
     #[inline]
-    pub fn plan_flush(req: &Flush<'_>) -> PlannedSqe {
+    pub(crate) fn plan_flush(req: &Flush<'_>) -> PlannedSqe {
         plan_flush(req)
     }
 
     #[inline]
-    pub fn plan_flush_with<P: Planted<SqePlanPlant>>(req: &Flush<'_>, plant: P) -> PlannedSqe {
+    pub(crate) fn plan_flush_with<P: Planted<SqePlanPlant>>(req: &Flush<'_>, plant: P) -> PlannedSqe {
         plan_flush_with(req, plant)
     }
 
     #[inline]
-    pub fn plan_chain_write_flush(req: &Chain<WriteFrom<'_, '_>, Flush<'_>>) -> [PlannedSqe; 2] {
+    pub(crate) fn plan_chain_write_flush(req: &Chain<WriteFrom<'_, '_>, Flush<'_>>) -> [PlannedSqe; 2] {
         plan_chain_write_flush(req)
     }
 
     #[inline]
-    pub fn plan_chain_write_flush_with<P: Planted<SqePlanPlant>>(
+    pub(crate) fn plan_chain_write_flush_with<P: Planted<SqePlanPlant>>(
         req: &Chain<WriteFrom<'_, '_>, Flush<'_>>,
         plant: P,
     ) -> [PlannedSqe; 2] {
@@ -191,12 +191,12 @@ impl UringSqePlan {
     }
 
     #[inline]
-    pub fn plan_sync_dir(req: &SyncDir<'_>) -> PlannedSqe {
+    pub(crate) fn plan_sync_dir(req: &SyncDir<'_>) -> PlannedSqe {
         plan_sync_dir(req)
     }
 
     #[inline]
-    pub fn plan_sync_dir_with<P: Planted<SqePlanPlant>>(
+    pub(crate) fn plan_sync_dir_with<P: Planted<SqePlanPlant>>(
         req: &SyncDir<'_>,
         plant: P,
     ) -> PlannedSqe {
@@ -204,12 +204,12 @@ impl UringSqePlan {
     }
 
     #[inline]
-    pub fn plan_rename_flushed(req: &RenameFlushed<'_>) -> PlannedSqe {
+    pub(crate) fn plan_rename_flushed(req: &RenameFlushed<'_>) -> PlannedSqe {
         plan_rename_flushed(req)
     }
 
     #[inline]
-    pub fn plan_rename_flushed_with<P: Planted<SqePlanPlant>>(
+    pub(crate) fn plan_rename_flushed_with<P: Planted<SqePlanPlant>>(
         req: &RenameFlushed<'_>,
         plant: P,
     ) -> PlannedSqe {
@@ -217,12 +217,12 @@ impl UringSqePlan {
     }
 
     #[inline]
-    pub fn plan_chain_flush_sync_dir(req: &Chain<Flush<'_>, SyncDir<'_>>) -> [PlannedSqe; 2] {
+    pub(crate) fn plan_chain_flush_sync_dir(req: &Chain<Flush<'_>, SyncDir<'_>>) -> [PlannedSqe; 2] {
         plan_chain_flush_sync_dir(req)
     }
 
     #[inline]
-    pub fn plan_chain_flush_sync_dir_with<P: Planted<SqePlanPlant>>(
+    pub(crate) fn plan_chain_flush_sync_dir_with<P: Planted<SqePlanPlant>>(
         req: &Chain<Flush<'_>, SyncDir<'_>>,
         plant: P,
     ) -> [PlannedSqe; 2] {
@@ -230,14 +230,14 @@ impl UringSqePlan {
     }
 
     #[inline]
-    pub fn plan_chain_rename_sync_dir(
+    pub(crate) fn plan_chain_rename_sync_dir(
         req: &Chain<RenameFlushed<'_>, SyncDir<'_>>,
     ) -> [PlannedSqe; 2] {
         plan_chain_rename_sync_dir(req)
     }
 
     #[inline]
-    pub fn plan_chain_rename_sync_dir_with<P: Planted<SqePlanPlant>>(
+    pub(crate) fn plan_chain_rename_sync_dir_with<P: Planted<SqePlanPlant>>(
         req: &Chain<RenameFlushed<'_>, SyncDir<'_>>,
         plant: P,
     ) -> [PlannedSqe; 2] {
@@ -245,24 +245,24 @@ impl UringSqePlan {
     }
 
     #[inline]
-    pub fn plan_stat(req: &Stat<'_>) -> PlannedSqe {
+    pub(crate) fn plan_stat(req: &Stat<'_>) -> PlannedSqe {
         plan_stat(req)
     }
 
     #[inline]
-    pub fn plan_stat_with<P: Planted<SqePlanPlant>>(req: &Stat<'_>, plant: P) -> PlannedSqe {
+    pub(crate) fn plan_stat_with<P: Planted<SqePlanPlant>>(req: &Stat<'_>, plant: P) -> PlannedSqe {
         plan_stat_with(req, plant)
     }
 
     #[inline]
-    pub fn plan_batch_stat<const CAP: usize>(
+    pub(crate) fn plan_batch_stat<const CAP: usize>(
         batch: &Batch<Stat<'_>, CAP>,
     ) -> FixedVec<PlannedSqe, CAP> {
         plan_batch_stat(batch)
     }
 
     #[inline]
-    pub fn plan_batch_stat_with<const CAP: usize, P: Planted<SqePlanPlant>>(
+    pub(crate) fn plan_batch_stat_with<const CAP: usize, P: Planted<SqePlanPlant>>(
         batch: &Batch<Stat<'_>, CAP>,
         plant: P,
     ) -> FixedVec<PlannedSqe, CAP> {
@@ -563,7 +563,7 @@ impl Drop for InMemoryDirectFs<'_> {
 
 impl<'a> InMemoryDirectFs<'a> {
     /// Creates an empty crash-simulable in-memory filesystem in `alloc`.
-    pub fn new(alloc: Alloc<'a>) -> Self {
+    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
         Self {
             alloc,
             live: Vec::new(),
@@ -575,7 +575,7 @@ impl<'a> InMemoryDirectFs<'a> {
 
     /// Simulates a sudden power loss: discards all volatile state and restores only flushed bytes
     /// whose names were made durable via [`DirectFsBackend::sync_dir`].
-    pub fn crash(&mut self) {
+    pub(crate) fn crash(&mut self) {
         while let Some(old) = self.live.pop() {
             drop(old);
         }
@@ -598,12 +598,12 @@ impl<'a> InMemoryDirectFs<'a> {
     }
 
     /// Returns whether `path` currently exists in the live filesystem view.
-    pub fn exists(&self, path: &FileName) -> bool {
+    pub(crate) fn exists(&self, path: &FileName) -> bool {
         self.find_live(path).is_some()
     }
 
     /// Returns the live bytes of `path`, if present.
-    pub fn contents(&self, path: &FileName) -> Option<&[u8]> {
+    pub(crate) fn contents(&self, path: &FileName) -> Option<&[u8]> {
         self.live.as_slice().iter().find(|e| &e.path == path).map(|e| e.live_bytes.as_slice())
     }
 
@@ -888,13 +888,13 @@ pub struct NativeDirectFs {
 impl NativeDirectFs {
     /// Creates a native direct filesystem backend scoped beneath `root`.
     #[inline]
-    pub fn new(root: PathBuf) -> Self {
+    pub(crate) fn new(root: PathBuf) -> Self {
         Self { root }
     }
 
     /// Returns the root directory path this backend is scoped beneath.
     #[inline]
-    pub fn root(&self) -> &Path {
+    pub(crate) fn root(&self) -> &Path {
         &self.root
     }
 
@@ -1025,7 +1025,7 @@ pub struct DirectFsHandler<'io, 'b, B: DirectFsBackend> {
 
 impl<'io, 'b, B: DirectFsBackend> DirectFsHandler<'io, 'b, B> {
     /// Creates a `DirectFsHandler` bound to `backend`, branded with `brand`, and backed by `alloc`.
-    pub fn new(
+    pub(crate) fn new(
         backend: &'b mut B,
         task: TaskId,
         brand: Brand<'io>,
@@ -1042,23 +1042,23 @@ impl<'io, 'b, B: DirectFsBackend> DirectFsHandler<'io, 'b, B> {
     }
 
     #[inline]
-    pub const fn root(&self) -> Dir<'io, ReadWrite> {
+    pub(crate) const fn root(&self) -> Dir<'io, ReadWrite> {
         self.root_dir
     }
 
     #[inline]
-    pub fn backend(&self) -> &B {
+    pub(crate) fn backend(&self) -> &B {
         self.backend
     }
 
     #[inline]
-    pub fn backend_mut(&mut self) -> &mut B {
+    pub(crate) fn backend_mut(&mut self) -> &mut B {
         self.backend
     }
 
     /// Reclaims any open file handles for this task; fails loudly with
     /// [`DirectFsHandlerError::LeakedHandles`] if any handle remained open on [`ExitKind::Normal`].
-    pub fn finish_task(&mut self, exit: ExitKind) -> Result<u32, DirectFsHandlerError> {
+    pub(crate) fn finish_task(&mut self, exit: ExitKind) -> Result<u32, DirectFsHandlerError> {
         let count = self.files.reclaim_cancelled(self.task, |_| {});
         match exit {
             ExitKind::Cancelled => Ok(count),
@@ -1072,7 +1072,7 @@ impl<'io, 'b, B: DirectFsBackend> DirectFsHandler<'io, 'b, B> {
 
     /// Asserts normal task completion with zero leaked handles (`finish_task(ExitKind::Normal)`).
     #[inline]
-    pub fn finish_checked(&mut self) -> Result<(), DirectFsHandlerError> {
+    pub(crate) fn finish_checked(&mut self) -> Result<(), DirectFsHandlerError> {
         self.finish_task(ExitKind::Normal).map(|_| ())
     }
 

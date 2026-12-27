@@ -40,22 +40,22 @@ const UNPLACED: u32 = u32::MAX;
 const NONE: u64 = u64::MAX;
 
 /// The most timers one wheel holds at once: its slab's reservation, committed only as used.
-pub const MAX_TIMERS: u32 = 1 << 22;
+pub(crate) const MAX_TIMERS: u32 = 1 << 22;
 
 /// A tick count for `duration`: nanoseconds, the last tick for one past what `u64` holds
 /// (some 584 years).
-pub fn ticks(duration: Duration) -> u64 {
+pub(crate) fn ticks(duration: Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }
 
 /// Names a timer in the wheel until it fires or is cancelled; a stale one names nothing, even
 /// after its slot is reused.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Handle(u64);
+pub(crate) struct Handle(u64);
 
 /// A timer in the wheel: its deadline, its place and the links of its slot's list, in
 /// insertion order.
-pub struct Timer<T> {
+pub(crate) struct Timer<T> {
     deadline: u64,
     prev: u64,
     next: u64,
@@ -74,7 +74,7 @@ struct List {
 
 const EMPTY: List = List { head: NONE, tail: NONE };
 
-pub struct Wheel<T> {
+pub(crate) struct Wheel<T> {
     /// Every timer due at or before this has fired.
     now: u64,
     /// Bit `slot` of level `level`: that slot's list is not empty.
@@ -100,7 +100,7 @@ impl<T> Wheel<T> {
     /// A wheel of at most [`MAX_TIMERS`] timers. If reservation fails, [`Wheel::take_error`]
     /// reports why and the next insertion retries the reservation.
     #[track_caller]
-    pub fn new() -> Wheel<T> {
+    pub(crate) fn new() -> Wheel<T> {
         match Self::try_new(MAX_TIMERS) {
             Ok(wheel) => wheel,
             Err(error) => Self::empty(MAX_TIMERS, Err(error)),
@@ -108,7 +108,7 @@ impl<T> Wheel<T> {
     }
 
     /// A wheel of at most `max` timers, reserving their room and committing none.
-    pub fn try_new(max: u32) -> Result<Wheel<T>, MemError> {
+    pub(crate) fn try_new(max: u32) -> Result<Wheel<T>, MemError> {
         let timers = Slab::new(max, MemTag::Io)?;
         Ok(Self::empty(max, Ok(timers)))
     }
@@ -129,22 +129,22 @@ impl<T> Wheel<T> {
         }
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.timers.as_ref().map_or(0, Slab::len)
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// The timers made so far, set or free: what the slab holds, which a steady stream of
     /// timers does not grow.
-    pub fn slots(&self) -> usize {
+    pub(crate) fn slots(&self) -> usize {
         self.timers.as_ref().map_or(0, Slab::slots)
     }
 
     /// The wheel's time: what the last [`Wheel::advance`] went to.
-    pub fn now(&self) -> u64 {
+    pub(crate) fn now(&self) -> u64 {
         self.now
     }
 
@@ -152,7 +152,7 @@ impl<T> Wheel<T> {
     /// the value is dropped and the returned handle names no timer, even after slot reuse.
     /// Use [`Wheel::take_error`] for the last failure or [`Wheel::try_insert`] for each result.
     #[track_caller]
-    pub fn insert(&mut self, deadline: u64, value: T) -> Handle {
+    pub(crate) fn insert(&mut self, deadline: u64, value: T) -> Handle {
         match self.try_insert(deadline, value) {
             Ok(handle) => handle,
             Err(error) => {
@@ -164,12 +164,12 @@ impl<T> Wheel<T> {
     }
 
     /// Take the most recent reservation, insertion or cascade failure, if any.
-    pub fn take_error(&mut self) -> Option<MemError> {
+    pub(crate) fn take_error(&mut self) -> Option<MemError> {
         self.last_error.take()
     }
 
     /// As [`Wheel::insert`], or the error naming the subsystem when the wheel is full.
-    pub fn try_insert(&mut self, deadline: u64, value: T) -> Result<Handle, MemError> {
+    pub(crate) fn try_insert(&mut self, deadline: u64, value: T) -> Result<Handle, MemError> {
         let deadline = deadline.max(self.now);
         if self.len() >= self.max.to_usize() {
             return Err(MemError::TooLarge {
@@ -202,16 +202,16 @@ impl<T> Wheel<T> {
     }
 
     /// The timer's deadline, while it is in the wheel.
-    pub fn deadline(&self, handle: Handle) -> Option<u64> {
+    pub(crate) fn deadline(&self, handle: Handle) -> Option<u64> {
         self.timers.as_ref()?.get(Id::from_bits(handle.0)).map(|timer| timer.deadline)
     }
 
-    pub fn get_mut(&mut self, handle: Handle) -> Option<&mut T> {
+    pub(crate) fn get_mut(&mut self, handle: Handle) -> Option<&mut T> {
         self.timers.as_mut()?.get_mut(Id::from_bits(handle.0)).map(|timer| &mut timer.value)
     }
 
     /// The timer taken out before it fires; `None` once it has fired or been cancelled.
-    pub fn cancel(&mut self, handle: Handle) -> Option<T> {
+    pub(crate) fn cancel(&mut self, handle: Handle) -> Option<T> {
         let id = Id::from_bits(handle.0);
         let deadline = self.timers.as_ref()?.get(id)?.deadline;
         self.unlink(id)?;
@@ -222,7 +222,7 @@ impl<T> Wheel<T> {
     }
 
     /// The soonest deadline of a timer in the wheel.
-    pub fn next_deadline(&mut self) -> Option<u64> {
+    pub(crate) fn next_deadline(&mut self) -> Option<u64> {
         if self.is_empty() {
             return None;
         }
@@ -251,7 +251,7 @@ impl<T> Wheel<T> {
     /// Time moved on to `to`: each timer due by then handed to `fire` with its deadline, in
     /// deadline order and, for one deadline, in the order they were inserted. A `to` behind the
     /// wheel's time fires nothing.
-    pub fn advance(&mut self, to: u64, mut fire: impl FnMut(u64, T)) {
+    pub(crate) fn advance(&mut self, to: u64, mut fire: impl FnMut(u64, T)) {
         while let Some((level, slot, start)) = self.first() {
             if start > to {
                 break;
@@ -292,7 +292,7 @@ impl<T> Wheel<T> {
     }
 
     /// Every timer taken out, in deadline order, the wheel's time left as it is.
-    pub fn drain(&mut self, mut each: impl FnMut(u64, T)) {
+    pub(crate) fn drain(&mut self, mut each: impl FnMut(u64, T)) {
         let now = self.now;
         self.advance(u64::MAX, &mut each);
         self.now = now;

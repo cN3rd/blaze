@@ -100,7 +100,7 @@ impl Default for MapOptions {
 impl MapOptions {
     /// Huge pages where the system makes them for a file, nothing faulted in ahead, the
     /// system's own read-ahead.
-    pub const fn new() -> MapOptions {
+    pub(crate) const fn new() -> MapOptions {
         MapOptions {
             populate: false,
             #[cfg(target_os = "linux")]
@@ -112,14 +112,14 @@ impl MapOptions {
     /// Every page faulted in before the map returns (`MAP_POPULATE` on Linux; elsewhere the
     /// whole is read ahead, without waiting): for a file read whole at once, which then takes
     /// no page fault per page.
-    pub const fn populate(self, populate: bool) -> MapOptions {
+    pub(crate) const fn populate(self, populate: bool) -> MapOptions {
         MapOptions { populate, ..self }
     }
 
     /// Page-cache huge pages (`MADV_HUGEPAGE`) for a file of 2 MiB or more, on Linux where the
     /// file system makes them: the TLB then covers a pack in hundreds of entries rather than
     /// hundreds of thousands. Nothing elsewhere. On by default.
-    pub const fn huge_pages(self, huge: bool) -> MapOptions {
+    pub(crate) const fn huge_pages(self, huge: bool) -> MapOptions {
         #[cfg(target_os = "linux")]
         {
             MapOptions { huge, ..self }
@@ -133,7 +133,7 @@ impl MapOptions {
 
     /// How the mapping will be read (`madvise` on Linux and macOS; on Windows only
     /// [`Advice::WillNeed`] does something, a `PrefetchVirtualMemory`).
-    pub const fn advise(self, advice: Advice) -> MapOptions {
+    pub(crate) const fn advise(self, advice: Advice) -> MapOptions {
         MapOptions { advice, ..self }
     }
 
@@ -142,7 +142,7 @@ impl MapOptions {
     /// # Safety
     ///
     /// As [`Mapped::map`].
-    pub unsafe fn open(self, path: &Path) -> io::Result<Mapped> {
+    pub(crate) unsafe fn open(self, path: &Path) -> io::Result<Mapped> {
         let file = File::open(path)?;
         // SAFETY: the caller's contract, which `map` states.
         unsafe { self.map(&file) }
@@ -159,7 +159,7 @@ impl MapOptions {
     /// the image do. A write below that length would change bytes under a live `&[u8]`, and a
     /// truncate would fault on the next read of the pages cut. (Windows refuses to cut a file
     /// a view of which is open, but not to write it.)
-    pub unsafe fn map(self, file: &File) -> io::Result<Mapped> {
+    pub(crate) unsafe fn map(self, file: &File) -> io::Result<Mapped> {
         // `fstat` of the descriptor mapped: the one length every read is bounded by.
         let len = file.metadata()?.len();
         // SAFETY: the caller's contract, which `map_range_known`'s is.
@@ -175,7 +175,7 @@ impl MapOptions {
     /// # Safety
     ///
     /// As [`MapOptions::map`].
-    pub unsafe fn map_range(self, file: &File, at: u64, len: u64) -> io::Result<Mapped> {
+    pub(crate) unsafe fn map_range(self, file: &File, at: u64, len: u64) -> io::Result<Mapped> {
         let file_len = file.metadata()?.len();
         // SAFETY: the caller's contract.
         unsafe { self.map_range_known(file, at, len, file_len) }
@@ -247,14 +247,14 @@ unsafe impl Sync for Mapped {}
 
 impl Mapped {
     /// No bytes, and nothing to unmap: what an empty file maps.
-    pub const EMPTY: Mapped = Mapped { base: NonNull::dangling(), slack: 0, len: 0 };
+    pub(crate) const EMPTY: Mapped = Mapped { base: NonNull::dangling(), slack: 0, len: 0 };
 
     /// The file at `path` mapped whole, with [`MapOptions::new`].
     ///
     /// # Safety
     ///
     /// As [`Mapped::map`].
-    pub unsafe fn open(path: &Path) -> io::Result<Mapped> {
+    pub(crate) unsafe fn open(path: &Path) -> io::Result<Mapped> {
         // SAFETY: the caller's contract.
         unsafe { MapOptions::new().open(path) }
     }
@@ -265,12 +265,12 @@ impl Mapped {
     ///
     /// While the [`Mapped`] lives, nothing writes the bytes below the length the file had when
     /// mapped or truncates it; it may be appended to ([`MapOptions::map`]).
-    pub unsafe fn map(file: &File) -> io::Result<Mapped> {
+    pub(crate) unsafe fn map(file: &File) -> io::Result<Mapped> {
         // SAFETY: the caller's contract.
         unsafe { MapOptions::new().map(file) }
     }
 
-    pub fn bytes(&self) -> &[u8] {
+    pub(crate) fn bytes(&self) -> &[u8] {
         // SAFETY: `slack + len` bytes mapped readable at `base` for as long as `self` lives (or
         // none, at a dangling, aligned `base` with no slack), never written or cut short
         // meanwhile by `MapOptions::map`'s contract; if they were, this slice would see a data
@@ -280,13 +280,13 @@ impl Mapped {
 
     /// The bytes mapped before the first one shown: how far the range's offset was past the
     /// granularity it was mapped from. 0 for a whole file.
-    pub fn slack(&self) -> usize {
+    pub(crate) fn slack(&self) -> usize {
         self.slack
     }
 
     /// Advise the kernel about how this mapping will be accessed (`madvise` on Unix;
     /// `PrefetchVirtualMemory` for [`Advice::WillNeed`] on Windows). No-op on empty mappings.
-    pub fn advise(&self, advice: Advice) -> io::Result<()> {
+    pub(crate) fn advise(&self, advice: Advice) -> io::Result<()> {
         if self.len == 0 {
             return Ok(());
         }
@@ -341,15 +341,15 @@ pub struct MappedWrite {
 unsafe impl Send for MappedWrite {}
 
 impl MappedWrite {
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.len
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len == 0
     }
 
-    pub fn bytes(&self) -> &[u8] {
+    pub(crate) fn bytes(&self) -> &[u8] {
         if self.len == 0 {
             return &[];
         }
@@ -357,7 +357,7 @@ impl MappedWrite {
         unsafe { slice::from_raw_parts(self.base.as_ptr(), self.len) }
     }
 
-    pub fn bytes_mut(&mut self) -> &mut [u8] {
+    pub(crate) fn bytes_mut(&mut self) -> &mut [u8] {
         if self.len == 0 {
             return &mut [];
         }

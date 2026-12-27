@@ -163,7 +163,7 @@ impl<'s> Scripted<'s> {
     }
 
     /// When the parent first took a SIGTERM (its loop's clock), if it did.
-    pub fn terminate_taken(&self) -> Option<Duration> {
+    pub(crate) fn terminate_taken(&self) -> Option<Duration> {
         self.terminate_taken
     }
 }
@@ -405,7 +405,7 @@ mod native {
     impl Held {
         /// SIGINT and SIGQUIT ignored and SIGTERM caught, until the drop. Refused while another
         /// lives in this process; a `sigaction` that fails puts back what this one changed.
-        pub fn hold() -> Result<Held, SignalError> {
+        pub(crate) fn hold() -> Result<Held, SignalError> {
             Held::hold_with(Plant::None)
         }
 
@@ -557,7 +557,7 @@ mod native {
         /// The stop and status signals caught until the drop. Refused while a [`Held`] or
         /// another [`Asked`] lives; a `sigaction` that fails puts back what this one changed
         /// (the drop of the part made).
-        pub fn hold() -> Result<Asked, SignalError> {
+        pub(crate) fn hold() -> Result<Asked, SignalError> {
             if HELD.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
                 return Err(SignalError::AlreadyHeld);
             }
@@ -581,7 +581,7 @@ mod native {
 
         /// What the signals asked: handed to the command's driver, which reads it at its
         /// scheduling points.
-        pub fn requests(&self) -> &'static Requests {
+        pub(crate) fn requests(&self) -> &'static Requests {
             &ASKED
         }
     }

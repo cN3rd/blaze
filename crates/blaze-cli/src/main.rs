@@ -359,9 +359,9 @@ fn check_opts<'a>(args: &'a CheckArgs) -> blaze_session::CheckOpts<'a> {
         Some("auto") | Some(_) | None => blaze_report::frame::Choice::Auto,
     };
     options.power = match args.power.as_deref() {
-        Some("eco") => blaze_core::cores::PowerMode::Eco,
-        Some("max") => blaze_core::cores::PowerMode::Max,
-        Some("auto") | Some(_) | None => blaze_core::cores::PowerMode::Auto,
+        Some("eco") => blaze_session::cores::PowerMode::Eco,
+        Some("max") => blaze_session::cores::PowerMode::Max,
+        Some("auto") | Some(_) | None => blaze_session::cores::PowerMode::Auto,
     };
     options.fix = args.fix.as_ref().map(|fix| fix.iter().map(String::as_str).collect());
     options.driver = match args.driver.as_deref() {
@@ -579,9 +579,9 @@ fn warm_toolchain(args: WarmArgs) -> u8 {
         opts.target = args.target.as_deref();
         opts.workers = args.workers;
         opts.power = match args.power.as_deref() {
-            Some("eco") => blaze_core::cores::PowerMode::Eco,
-            Some("max") => blaze_core::cores::PowerMode::Max,
-            Some("auto") | Some(_) | None => blaze_core::cores::PowerMode::Auto,
+            Some("eco") => blaze_session::cores::PowerMode::Eco,
+            Some("max") => blaze_session::cores::PowerMode::Max,
+            Some("auto") | Some(_) | None => blaze_session::cores::PowerMode::Auto,
         };
         opts.offline = args.offline;
         opts.stats = args.stats;

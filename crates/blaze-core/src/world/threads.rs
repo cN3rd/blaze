@@ -95,16 +95,16 @@ use parking_lot::{Mutex, MutexGuard, Condvar};
 /// One step of a run: which thread goes, and the world's pick at the step. The model is
 /// `Blaze.Threads.Step`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Step {
+pub(crate) struct Step {
     /// Thread 2 (`second`) goes; else thread 1 (`first`).
-    pub second: bool,
+    pub(crate) second: bool,
     /// The world's free choice at the step (see the module's doc).
-    pub pick: u8,
+    pub(crate) pick: u8,
 }
 
 /// How a thread stood when the schedule ended. The model is `Blaze.Threads.Ended`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ended<T> {
+pub(crate) enum Ended<T> {
     /// It returned this.
     Done(T),
     /// It had more to do and could go on.
@@ -117,7 +117,7 @@ pub enum Ended<T> {
 
 /// Why a wait returned. The model is `Blaze.Threads.Woke`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Woke {
+pub(crate) enum Woke {
     /// A wake took it.
     Woken,
     /// The word did not hold what was expected: the thread never slept.
@@ -172,7 +172,7 @@ const NOT_SCHEDULED: &str = "a schedule is only run where the atomics are the sc
 /// unwind, so no caller can mistake a refusal for an observed execution.
 /// A caller of `catch_unwind` can downcast its payload to this type.
 #[derive(Debug)]
-pub struct ScheduleError(pub String);
+pub(crate) struct ScheduleError(pub String);
 
 #[cold]
 fn reject(message: String) -> ! {
@@ -261,7 +261,6 @@ enum Why {
 
 // The scheduler's world crosses worker threads and is dropped after both join. Its
 // private columns all grow and release through this one process-lifetime provider.
-pub(super) static WORLD_ALLOC: blaze_own::Erased<Global> = blaze_own::Erased::new(Global);
 
 /// The weak world of a run of [`two_weak`], and the word each of its cells is.
 struct Weakly {
@@ -873,7 +872,7 @@ fn ended<T>(exit: Exit<T>, stood: Stood, who: Who) -> Ended<T> {
 /// to the scheduler within 10 s (it blocks on something that is not a scheduled operation);
 /// called from one of a run's threads; and in any build but blaze-core's tests, where the
 /// atomics are std's.
-pub fn two<A: Send, B: Send>(
+pub(crate) fn two<A: Send, B: Send>(
     schedule: &[Step],
      first: impl FnOnce() -> A + Send,
      second: impl FnOnce() -> B + Send,
@@ -914,7 +913,7 @@ pub fn two<A: Send, B: Send>(
 /// buffering), naming the rule and the word; where a word holds a value that no step wrote (it
 /// was written outside the schedule, or is a new word at a dropped one's address); and as
 /// [`two`] does otherwise.
-pub fn two_weak<A: Send, B: Send>(
+pub(crate) fn two_weak<A: Send, B: Send>(
     schedule: &[Step],
      first: impl FnOnce() -> A + Send,
      second: impl FnOnce() -> B + Send,
@@ -1015,7 +1014,7 @@ fn refuse(Refused { who, cell, why }: Refused) -> ! {
 ///
 /// Only a thread of a run of [`two`] waits here, and only in blaze-core's tests: anywhere
 /// else it panics. A real thread's park is `blaze_core::wait`.
-pub fn wait(word: &crate::atomic::AtomicU32, expected: u32, timed: bool) -> Woke {
+pub(crate) fn wait(word: &crate::atomic::AtomicU32, expected: u32, timed: bool) -> Woke {
     if cfg!(not(test)) {
         reject(format!("blaze_core::world::threads::wait: {NOT_SCHEDULED}"));
     }
@@ -1039,7 +1038,7 @@ pub fn wait(word: &crate::atomic::AtomicU32, expected: u32, timed: bool) -> Woke
 ///
 /// Only a thread of a run of [`two`] waits here, and only in blaze-core's tests: anywhere
 /// else it panics. A real thread's deadline wait is `blaze_core::wait`.
-pub fn wait_until(word: &crate::atomic::AtomicU32, expected: u32, deadline: Option<Duration>) -> Woke {
+pub(crate) fn wait_until(word: &crate::atomic::AtomicU32, expected: u32, deadline: Option<Duration>) -> Woke {
     if cfg!(not(test)) {
         reject(format!("blaze_core::world::threads::wait_until: {NOT_SCHEDULED}"));
     }
@@ -1064,7 +1063,7 @@ pub fn wait_until(word: &crate::atomic::AtomicU32, expected: u32, deadline: Opti
 ///
 /// Panics on a thread of a run (the script is the caller's of [`two`], not a step), and in
 /// any build but blaze-core's tests.
-pub fn clock(readings: &[Duration]) {
+pub(crate) fn clock(readings: &[Duration]) {
     if cfg!(not(test)) {
         reject(format!("blaze_core::world::threads::clock: {NOT_SCHEDULED}"));
     }
@@ -1087,7 +1086,7 @@ pub fn clock(readings: &[Duration]) {
 ///
 /// Only a thread of a run of [`two`] reads the clock here, and only in blaze-core's tests:
 /// anywhere else it panics.
-pub fn now() -> Duration {
+pub(crate) fn now() -> Duration {
     if cfg!(not(test)) {
         reject(format!("blaze_core::world::threads::now: {NOT_SCHEDULED}"));
     }
@@ -1117,7 +1116,7 @@ pub fn now() -> Duration {
 ///
 /// Panics on a run's thread that unwinds (the model has no steps after a thread ends), and in
 /// any build but blaze-core's tests.
-pub fn time() -> Duration {
+pub(crate) fn time() -> Duration {
     if cfg!(not(test)) {
         reject(format!("blaze_core::world::threads::time: {NOT_SCHEDULED}"));
     }
@@ -1146,7 +1145,7 @@ pub fn time() -> Duration {
 ///
 /// Only a thread of a run of [`two`] wakes here, and only in blaze-core's tests: anywhere
 /// else it panics.
-pub fn wake(word: &crate::atomic::AtomicU32) -> bool {
+pub(crate) fn wake(word: &crate::atomic::AtomicU32) -> bool {
     if cfg!(not(test)) {
         reject(format!("blaze_core::world::threads::wake: {NOT_SCHEDULED}"));
     }
@@ -1423,31 +1422,31 @@ pub mod scheduled {
     pub struct AtomicU32(pub(super) core::sync::atomic::AtomicU32);
 
     impl AtomicU32 {
-        pub const fn new(value: u32) -> Self {
+        pub(crate) const fn new(value: u32) -> Self {
             Self(core::sync::atomic::AtomicU32::new(value))
         }
 
-        pub const fn as_ptr(&self) -> *mut u32 {
+        pub(crate) const fn as_ptr(&self) -> *mut u32 {
             self.0.as_ptr()
         }
 
-        pub fn get_mut(&mut self) -> &mut u32 {
+        pub(crate) fn get_mut(&mut self) -> &mut u32 {
             self.0.get_mut()
         }
 
-        pub fn into_inner(self) -> u32 {
+        pub(crate) fn into_inner(self) -> u32 {
             self.0.into_inner()
         }
 
-        pub fn load(&self, order: Ordering) -> u32 {
+        pub(crate) fn load(&self, order: Ordering) -> u32 {
             load(&self.0, order, || self.0.load(order))
         }
 
-        pub fn store(&self, value: u32, order: Ordering) {
+        pub(crate) fn store(&self, value: u32, order: Ordering) {
             store(&self.0, value, order, || self.0.store(value, order))
         }
 
-        pub fn compare_exchange(
+        pub(crate) fn compare_exchange(
             &self,
             current: u32,
             new: u32,
@@ -1458,7 +1457,7 @@ pub mod scheduled {
             compare(&self.0, current, new, [success, failure], false, |_| real(), real)
         }
 
-        pub fn compare_exchange_weak(
+        pub(crate) fn compare_exchange_weak(
             &self,
             current: u32,
             new: u32,
@@ -1482,39 +1481,39 @@ pub mod scheduled {
             )
         }
 
-        pub fn swap(&self, value: u32, order: Ordering) -> u32 {
+        pub(crate) fn swap(&self, value: u32, order: Ordering) -> u32 {
             fetch(&self.0, order, |_| value, || self.0.swap(value, order))
         }
 
-        pub fn fetch_and(&self, value: u32, order: Ordering) -> u32 {
+        pub(crate) fn fetch_and(&self, value: u32, order: Ordering) -> u32 {
             fetch(&self.0, order, |old: u32| old & value, || self.0.fetch_and(value, order))
         }
 
-        pub fn fetch_or(&self, value: u32, order: Ordering) -> u32 {
+        pub(crate) fn fetch_or(&self, value: u32, order: Ordering) -> u32 {
             fetch(&self.0, order, |old: u32| old | value, || self.0.fetch_or(value, order))
         }
 
-        pub fn fetch_xor(&self, value: u32, order: Ordering) -> u32 {
+        pub(crate) fn fetch_xor(&self, value: u32, order: Ordering) -> u32 {
             fetch(&self.0, order, |old: u32| old ^ value, || self.0.fetch_xor(value, order))
         }
 
-        pub fn fetch_nand(&self, value: u32, order: Ordering) -> u32 {
+        pub(crate) fn fetch_nand(&self, value: u32, order: Ordering) -> u32 {
             fetch(&self.0, order, |old: u32| !(old & value), || self.0.fetch_nand(value, order))
         }
 
-        pub fn fetch_add(&self, value: u32, order: Ordering) -> u32 {
+        pub(crate) fn fetch_add(&self, value: u32, order: Ordering) -> u32 {
             fetch(&self.0, order, |old: u32| old.wrapping_add(value), || self.0.fetch_add(value, order))
         }
 
-        pub fn fetch_sub(&self, value: u32, order: Ordering) -> u32 {
+        pub(crate) fn fetch_sub(&self, value: u32, order: Ordering) -> u32 {
             fetch(&self.0, order, |old: u32| old.wrapping_sub(value), || self.0.fetch_sub(value, order))
         }
 
-        pub fn fetch_max(&self, value: u32, order: Ordering) -> u32 {
+        pub(crate) fn fetch_max(&self, value: u32, order: Ordering) -> u32 {
             fetch(&self.0, order, |old: u32| old.max(value), || self.0.fetch_max(value, order))
         }
 
-        pub fn fetch_min(&self, value: u32, order: Ordering) -> u32 {
+        pub(crate) fn fetch_min(&self, value: u32, order: Ordering) -> u32 {
             fetch(&self.0, order, |old: u32| old.min(value), || self.0.fetch_min(value, order))
         }
     }
@@ -1537,31 +1536,31 @@ pub mod scheduled {
     pub struct AtomicU64(pub(super) core::sync::atomic::AtomicU64);
 
     impl AtomicU64 {
-        pub const fn new(value: u64) -> Self {
+        pub(crate) const fn new(value: u64) -> Self {
             Self(core::sync::atomic::AtomicU64::new(value))
         }
 
-        pub const fn as_ptr(&self) -> *mut u64 {
+        pub(crate) const fn as_ptr(&self) -> *mut u64 {
             self.0.as_ptr()
         }
 
-        pub fn get_mut(&mut self) -> &mut u64 {
+        pub(crate) fn get_mut(&mut self) -> &mut u64 {
             self.0.get_mut()
         }
 
-        pub fn into_inner(self) -> u64 {
+        pub(crate) fn into_inner(self) -> u64 {
             self.0.into_inner()
         }
 
-        pub fn load(&self, order: Ordering) -> u64 {
+        pub(crate) fn load(&self, order: Ordering) -> u64 {
             load(&self.0, order, || self.0.load(order))
         }
 
-        pub fn store(&self, value: u64, order: Ordering) {
+        pub(crate) fn store(&self, value: u64, order: Ordering) {
             store(&self.0, value, order, || self.0.store(value, order))
         }
 
-        pub fn compare_exchange(
+        pub(crate) fn compare_exchange(
             &self,
             current: u64,
             new: u64,
@@ -1572,7 +1571,7 @@ pub mod scheduled {
             compare(&self.0, current, new, [success, failure], false, |_| real(), real)
         }
 
-        pub fn compare_exchange_weak(
+        pub(crate) fn compare_exchange_weak(
             &self,
             current: u64,
             new: u64,
@@ -1596,39 +1595,39 @@ pub mod scheduled {
             )
         }
 
-        pub fn swap(&self, value: u64, order: Ordering) -> u64 {
+        pub(crate) fn swap(&self, value: u64, order: Ordering) -> u64 {
             fetch(&self.0, order, |_| value, || self.0.swap(value, order))
         }
 
-        pub fn fetch_and(&self, value: u64, order: Ordering) -> u64 {
+        pub(crate) fn fetch_and(&self, value: u64, order: Ordering) -> u64 {
             fetch(&self.0, order, |old: u64| old & value, || self.0.fetch_and(value, order))
         }
 
-        pub fn fetch_or(&self, value: u64, order: Ordering) -> u64 {
+        pub(crate) fn fetch_or(&self, value: u64, order: Ordering) -> u64 {
             fetch(&self.0, order, |old: u64| old | value, || self.0.fetch_or(value, order))
         }
 
-        pub fn fetch_xor(&self, value: u64, order: Ordering) -> u64 {
+        pub(crate) fn fetch_xor(&self, value: u64, order: Ordering) -> u64 {
             fetch(&self.0, order, |old: u64| old ^ value, || self.0.fetch_xor(value, order))
         }
 
-        pub fn fetch_nand(&self, value: u64, order: Ordering) -> u64 {
+        pub(crate) fn fetch_nand(&self, value: u64, order: Ordering) -> u64 {
             fetch(&self.0, order, |old: u64| !(old & value), || self.0.fetch_nand(value, order))
         }
 
-        pub fn fetch_add(&self, value: u64, order: Ordering) -> u64 {
+        pub(crate) fn fetch_add(&self, value: u64, order: Ordering) -> u64 {
             fetch(&self.0, order, |old: u64| old.wrapping_add(value), || self.0.fetch_add(value, order))
         }
 
-        pub fn fetch_sub(&self, value: u64, order: Ordering) -> u64 {
+        pub(crate) fn fetch_sub(&self, value: u64, order: Ordering) -> u64 {
             fetch(&self.0, order, |old: u64| old.wrapping_sub(value), || self.0.fetch_sub(value, order))
         }
 
-        pub fn fetch_max(&self, value: u64, order: Ordering) -> u64 {
+        pub(crate) fn fetch_max(&self, value: u64, order: Ordering) -> u64 {
             fetch(&self.0, order, |old: u64| old.max(value), || self.0.fetch_max(value, order))
         }
 
-        pub fn fetch_min(&self, value: u64, order: Ordering) -> u64 {
+        pub(crate) fn fetch_min(&self, value: u64, order: Ordering) -> u64 {
             fetch(&self.0, order, |old: u64| old.min(value), || self.0.fetch_min(value, order))
         }
     }
@@ -1651,31 +1650,31 @@ pub mod scheduled {
     pub struct AtomicUsize(pub(super) core::sync::atomic::AtomicUsize);
 
     impl AtomicUsize {
-        pub const fn new(value: usize) -> Self {
+        pub(crate) const fn new(value: usize) -> Self {
             Self(core::sync::atomic::AtomicUsize::new(value))
         }
 
-        pub const fn as_ptr(&self) -> *mut usize {
+        pub(crate) const fn as_ptr(&self) -> *mut usize {
             self.0.as_ptr()
         }
 
-        pub fn get_mut(&mut self) -> &mut usize {
+        pub(crate) fn get_mut(&mut self) -> &mut usize {
             self.0.get_mut()
         }
 
-        pub fn into_inner(self) -> usize {
+        pub(crate) fn into_inner(self) -> usize {
             self.0.into_inner()
         }
 
-        pub fn load(&self, order: Ordering) -> usize {
+        pub(crate) fn load(&self, order: Ordering) -> usize {
             load(&self.0, order, || self.0.load(order))
         }
 
-        pub fn store(&self, value: usize, order: Ordering) {
+        pub(crate) fn store(&self, value: usize, order: Ordering) {
             store(&self.0, value, order, || self.0.store(value, order))
         }
 
-        pub fn compare_exchange(
+        pub(crate) fn compare_exchange(
             &self,
             current: usize,
             new: usize,
@@ -1686,7 +1685,7 @@ pub mod scheduled {
             compare(&self.0, current, new, [success, failure], false, |_| real(), real)
         }
 
-        pub fn compare_exchange_weak(
+        pub(crate) fn compare_exchange_weak(
             &self,
             current: usize,
             new: usize,
@@ -1710,39 +1709,39 @@ pub mod scheduled {
             )
         }
 
-        pub fn swap(&self, value: usize, order: Ordering) -> usize {
+        pub(crate) fn swap(&self, value: usize, order: Ordering) -> usize {
             fetch(&self.0, order, |_| value, || self.0.swap(value, order))
         }
 
-        pub fn fetch_and(&self, value: usize, order: Ordering) -> usize {
+        pub(crate) fn fetch_and(&self, value: usize, order: Ordering) -> usize {
             fetch(&self.0, order, |old: usize| old & value, || self.0.fetch_and(value, order))
         }
 
-        pub fn fetch_or(&self, value: usize, order: Ordering) -> usize {
+        pub(crate) fn fetch_or(&self, value: usize, order: Ordering) -> usize {
             fetch(&self.0, order, |old: usize| old | value, || self.0.fetch_or(value, order))
         }
 
-        pub fn fetch_xor(&self, value: usize, order: Ordering) -> usize {
+        pub(crate) fn fetch_xor(&self, value: usize, order: Ordering) -> usize {
             fetch(&self.0, order, |old: usize| old ^ value, || self.0.fetch_xor(value, order))
         }
 
-        pub fn fetch_nand(&self, value: usize, order: Ordering) -> usize {
+        pub(crate) fn fetch_nand(&self, value: usize, order: Ordering) -> usize {
             fetch(&self.0, order, |old: usize| !(old & value), || self.0.fetch_nand(value, order))
         }
 
-        pub fn fetch_add(&self, value: usize, order: Ordering) -> usize {
+        pub(crate) fn fetch_add(&self, value: usize, order: Ordering) -> usize {
             fetch(&self.0, order, |old: usize| old.wrapping_add(value), || self.0.fetch_add(value, order))
         }
 
-        pub fn fetch_sub(&self, value: usize, order: Ordering) -> usize {
+        pub(crate) fn fetch_sub(&self, value: usize, order: Ordering) -> usize {
             fetch(&self.0, order, |old: usize| old.wrapping_sub(value), || self.0.fetch_sub(value, order))
         }
 
-        pub fn fetch_max(&self, value: usize, order: Ordering) -> usize {
+        pub(crate) fn fetch_max(&self, value: usize, order: Ordering) -> usize {
             fetch(&self.0, order, |old: usize| old.max(value), || self.0.fetch_max(value, order))
         }
 
-        pub fn fetch_min(&self, value: usize, order: Ordering) -> usize {
+        pub(crate) fn fetch_min(&self, value: usize, order: Ordering) -> usize {
             fetch(&self.0, order, |old: usize| old.min(value), || self.0.fetch_min(value, order))
         }
     }
@@ -1765,31 +1764,31 @@ pub mod scheduled {
     pub struct AtomicBool(core::sync::atomic::AtomicBool);
 
     impl AtomicBool {
-        pub const fn new(value: bool) -> Self {
+        pub(crate) const fn new(value: bool) -> Self {
             Self(core::sync::atomic::AtomicBool::new(value))
         }
 
-        pub const fn as_ptr(&self) -> *mut bool {
+        pub(crate) const fn as_ptr(&self) -> *mut bool {
             self.0.as_ptr()
         }
 
-        pub fn get_mut(&mut self) -> &mut bool {
+        pub(crate) fn get_mut(&mut self) -> &mut bool {
             self.0.get_mut()
         }
 
-        pub fn into_inner(self) -> bool {
+        pub(crate) fn into_inner(self) -> bool {
             self.0.into_inner()
         }
 
-        pub fn load(&self, order: Ordering) -> bool {
+        pub(crate) fn load(&self, order: Ordering) -> bool {
             load(&self.0, order, || self.0.load(order))
         }
 
-        pub fn store(&self, value: bool, order: Ordering) {
+        pub(crate) fn store(&self, value: bool, order: Ordering) {
             store(&self.0, value, order, || self.0.store(value, order))
         }
 
-        pub fn compare_exchange(
+        pub(crate) fn compare_exchange(
             &self,
             current: bool,
             new: bool,
@@ -1800,7 +1799,7 @@ pub mod scheduled {
             compare(&self.0, current, new, [success, failure], false, |_| real(), real)
         }
 
-        pub fn compare_exchange_weak(
+        pub(crate) fn compare_exchange_weak(
             &self,
             current: bool,
             new: bool,
@@ -1824,27 +1823,27 @@ pub mod scheduled {
             )
         }
 
-        pub fn swap(&self, value: bool, order: Ordering) -> bool {
+        pub(crate) fn swap(&self, value: bool, order: Ordering) -> bool {
             fetch(&self.0, order, |_| value, || self.0.swap(value, order))
         }
 
-        pub fn fetch_and(&self, value: bool, order: Ordering) -> bool {
+        pub(crate) fn fetch_and(&self, value: bool, order: Ordering) -> bool {
             fetch(&self.0, order, |old: bool| old & value, || self.0.fetch_and(value, order))
         }
 
-        pub fn fetch_or(&self, value: bool, order: Ordering) -> bool {
+        pub(crate) fn fetch_or(&self, value: bool, order: Ordering) -> bool {
             fetch(&self.0, order, |old: bool| old | value, || self.0.fetch_or(value, order))
         }
 
-        pub fn fetch_xor(&self, value: bool, order: Ordering) -> bool {
+        pub(crate) fn fetch_xor(&self, value: bool, order: Ordering) -> bool {
             fetch(&self.0, order, |old: bool| old ^ value, || self.0.fetch_xor(value, order))
         }
 
-        pub fn fetch_nand(&self, value: bool, order: Ordering) -> bool {
+        pub(crate) fn fetch_nand(&self, value: bool, order: Ordering) -> bool {
             fetch(&self.0, order, |old: bool| !(old & value), || self.0.fetch_nand(value, order))
         }
 
-        pub fn fetch_not(&self, order: Ordering) -> bool {
+        pub(crate) fn fetch_not(&self, order: Ordering) -> bool {
             fetch(&self.0, order, |old: bool| !old, || self.0.fetch_not(order))
         }
     }

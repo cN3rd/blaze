@@ -3,9 +3,10 @@
 
 use core::{fmt, num::NonZero};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File, OpenOptions, TryLockError},
     io,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,7 +18,7 @@ pub struct SlotLimits {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SlotTry {
+pub(crate) enum SlotTry {
     Acquired,
     Contended,
 }
@@ -51,7 +52,7 @@ impl core::error::Error for SlotBackendError {
 }
 
 /// One process's view of the shared locks. Start each acquisition with no locks held.
-pub trait SlotBackend {
+pub(crate) trait SlotBackend {
     /// Attempts the lock without waiting. Contention and errors leave ownership unchanged.
     fn try_lock_slot(&mut self, slot: u32) -> Result<SlotTry, SlotBackendError>;
     /// Releases the slot if held by this backend.
@@ -61,7 +62,7 @@ pub trait SlotBackend {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CpuSlotPlant {
+pub(crate) enum CpuSlotPlant {
     None,
     IgnoreLockContention,
 }
@@ -224,8 +225,7 @@ impl SlotBackend for FileBackend {
     }
 
     fn sleep_poll(&mut self, _round: u32) {
-        const POLL_INTERVAL_NS: u64 = 10_000_000;
-        crate::busy::wait(POLL_INTERVAL_NS);
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -238,52 +238,17 @@ impl Drop for LockedFile {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn try_lock(file: &File) -> io::Result<SlotTry> {
-    match crate::raw::retry_io(|| rustix::fs::flock(file, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(io::Error::from)) {
+    match file.try_lock() {
         Ok(()) => Ok(SlotTry::Acquired),
-        Err(error) if error.raw_os_error() == Some(libc::EWOULDBLOCK) => Ok(SlotTry::Contended),
-        Err(error) => Err(error),
+        Err(TryLockError::WouldBlock) => Ok(SlotTry::Contended),
+        Err(TryLockError::Error(error)) => Err(error),
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn unlock(file: &File) {
-    let _ = crate::raw::retry_io(|| rustix::fs::flock(file, rustix::fs::FlockOperation::Unlock).map_err(io::Error::from));
+    let _ = file.unlock();
 }
-
-#[cfg(windows)]
-#[expect(unsafe_code, reason = "Windows file locks use synchronous Win32 calls")]
-fn try_lock(file: &File) -> io::Result<SlotTry> {
-    use std::os::windows::io::AsRawHandle;
-
-    use windows_sys::Win32::{Foundation::ERROR_LOCK_VIOLATION, Storage::FileSystem::LockFile};
-
-    // SAFETY: the file remains live for this synchronous one-byte lock.
-    match unsafe { LockFile(file.as_raw_handle(), 0, 0, 1, 0) } {
-        0 if io::Error::last_os_error().raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) => Ok(SlotTry::Contended),
-        0 => Err(io::Error::last_os_error()),
-        _ => Ok(SlotTry::Acquired),
-    }
-}
-
-#[cfg(windows)]
-#[expect(unsafe_code, reason = "Windows file locks use synchronous Win32 calls")]
-fn unlock(file: &File) {
-    use std::os::windows::io::AsRawHandle;
-
-    use windows_sys::Win32::Storage::FileSystem::UnlockFile;
-    // SAFETY: the file owns the same byte range acquired by try_lock.
-    let _ = unsafe { UnlockFile(file.as_raw_handle(), 0, 0, 1, 0) };
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn try_lock(_file: &File) -> io::Result<SlotTry> {
-    Err(io::Error::from(io::ErrorKind::Unsupported))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn unlock(_file: &File) {}
 
 #[cfg(test)]
 mod tests {
@@ -295,6 +260,10 @@ mod tests {
     };
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     use super::MachineCpuSlots;
+
+    fn ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+        result.expect("CPU slot test fixture")
+    }
 
     #[derive(Default)]
     struct Script {
@@ -334,7 +303,7 @@ mod tests {
     fn returns_partial_capacity_without_waiting_for_more() {
         let limits = SlotLimits { max_slots: 3, max_poll_rounds: 2 };
         let mut backend = Script::default();
-        let count = crate::ok(acquire_slots_with_backend(&mut backend, limits, CpuSlotPlant::None));
+        let count = ok(acquire_slots_with_backend(&mut backend, limits, CpuSlotPlant::None));
         assert_eq!(count.get(), 2);
         assert_eq!(backend.held, [0, 2]);
         assert!(backend.sleeps.is_empty());
@@ -344,7 +313,7 @@ mod tests {
     fn retries_only_when_empty_and_stops_at_the_bound() {
         let limits = SlotLimits { max_slots: 2, max_poll_rounds: 2 };
         let mut backend = Script { ready_after: 2, ..Script::default() };
-        let count = crate::ok(acquire_slots_with_backend(&mut backend, limits, CpuSlotPlant::None));
+        let count = ok(acquire_slots_with_backend(&mut backend, limits, CpuSlotPlant::None));
         assert_eq!(count.get(), 1);
         assert_eq!(backend.attempts, [0, 1, 0, 1, 0, 1]);
         assert_eq!(backend.sleeps, [1, 2]);
@@ -376,16 +345,19 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     #[test]
     fn kernel_guard_excludes_separate_opens_and_releases_on_drop() {
-        let home = crate::temp::TempDir::for_test("blaze-cpu-slots-");
+        let home = tempfile::Builder::new()
+            .prefix("blaze-cpu-slots-")
+            .tempdir_in(".")
+            .expect("CPU slot test home");
         let limits = SlotLimits { max_slots: 2, max_poll_rounds: 0 };
-        let guard = crate::ok(MachineCpuSlots::acquire(home.path(), limits));
+        let guard = ok(MachineCpuSlots::acquire(home.path(), limits));
         assert_eq!(guard.count().get(), 2);
         assert!(matches!(
             MachineCpuSlots::acquire(home.path(), limits),
             Err(SlotBackendError::Busy { max_slots: 2, poll_rounds: 0 }),
         ));
         drop(guard);
-        assert_eq!(crate::ok(MachineCpuSlots::acquire(home.path(), limits)).count().get(), 2);
+        assert_eq!(ok(MachineCpuSlots::acquire(home.path(), limits)).count().get(), 2);
     }
 
     points! {
@@ -404,7 +376,7 @@ mod tests {
 
     impl SlotBackend for SimBackend<'_> {
         fn try_lock_slot(&mut self, slot: u32) -> Result<SlotTry, SlotBackendError> {
-            let owner = &mut self.owners[crate::ok(usize::try_from(slot))];
+            let owner = &mut self.owners[ok(usize::try_from(slot))];
             if owner.is_some() {
                 self.tape.reach(SlotPoint::Contention);
                 return Ok(SlotTry::Contended);
@@ -414,7 +386,7 @@ mod tests {
         }
 
         fn unlock_slot(&mut self, slot: u32) {
-            let owner = &mut self.owners[crate::ok(usize::try_from(slot))];
+            let owner = &mut self.owners[ok(usize::try_from(slot))];
             if *owner == Some(self.process) {
                 *owner = None;
             }
@@ -430,9 +402,9 @@ mod tests {
         let limits =
             SlotLimits { max_slots: tape.tiny_cap(1u32, 4, "machine slots"), max_poll_rounds: 2 };
         let mut owners = [None; 4];
-        let owners = &mut owners[..crate::ok(usize::try_from(limits.max_slots))];
+        let owners = &mut owners[..ok(usize::try_from(limits.max_slots))];
         let mut planners: [Option<CpuSlotPlanner>; PROCESSES] =
-            core::array::from_fn(|_| Some(crate::ok(CpuSlotPlanner::new(limits, plant))));
+            core::array::from_fn(|_| Some(ok(CpuSlotPlanner::new(limits, plant))));
         let mut grants = [0; PROCESSES];
 
         // Fill the machine and contend once before drawing an interleaved schedule. This
@@ -451,7 +423,7 @@ mod tests {
                     }
                 }
                 grants[process] = 0;
-                planners[process] = Some(crate::ok(CpuSlotPlanner::new(limits, plant)));
+                planners[process] = Some(ok(CpuSlotPlanner::new(limits, plant)));
             } else if let Some(planner) = &mut planners[process] {
                 let mut backend = SimBackend { owners: &mut *owners, process, tape };
                 match planner.step(&mut backend) {
@@ -461,7 +433,7 @@ mod tests {
                     }
                     Ok(None) => {}
                     Err(SlotBackendError::Busy { .. }) => {
-                        planners[process] = Some(crate::ok(CpuSlotPlanner::new(limits, plant)));
+                        planners[process] = Some(ok(CpuSlotPlanner::new(limits, plant)));
                     }
                     Err(error) => return Err(Broke::Harness(error.to_string())),
                 }
@@ -470,7 +442,7 @@ mod tests {
                 return Err(Broke::oracle(OVER_CAP));
             }
             for (id, &grant) in grants.iter().enumerate() {
-                let held = crate::ok(u32::try_from(owners.iter().filter(|&&owner| owner == Some(id)).count()));
+                let held = ok(u32::try_from(owners.iter().filter(|&&owner| owner == Some(id)).count()));
                 if grant > held {
                     return Err(Broke::oracle(
                         "granted a CPU slot without holding its kernel lock",

@@ -28,7 +28,7 @@ use crate::world::disk::{Barrier, Change, Crash, Disk, File, Made, Named, sector
 
 /// An effect on the disk, as it was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Ask {
+pub(crate) enum Ask {
     /// Bytes added at the end of a file, made where there is none.
     Append { file: u64, bytes: Vec<u8> },
     /// Bytes written at an offset of a file that is there.
@@ -57,18 +57,18 @@ pub enum Ask {
 
 /// An effect in flight.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Asked {
+pub(crate) struct Asked {
     /// The caller's name for it, one per effect in flight.
-    pub tag: u64,
-    pub ask: Ask,
+    pub(crate) tag: u64,
+    pub(crate) ask: Ask,
     /// For a sync and a barrier, what the kernel must cover at least: how many of its file's
     /// changes were not synced when it was asked and are still not durable. 0 for any other.
-    pub owed: usize,
+    pub(crate) owed: usize,
 }
 
 /// How an effect ended, as the kernel told it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Told {
+pub(crate) enum Told {
     /// It did what was asked.
     Done,
     /// A sync or a barrier did what was asked, covering this many of its file's changes.
@@ -85,23 +85,23 @@ pub enum Told {
 
 /// One sector of a write from memory in flight that a crash landed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Landing {
+pub(crate) struct Landing {
     /// Where the write is in [`World::asked`].
-    pub ask: usize,
+    pub(crate) ask: usize,
     /// Which of its [`SECTOR`](crate::world::disk::SECTOR)s, from the first.
-    pub sector: usize,
+    pub(crate) sector: usize,
 }
 
 /// The disk and what has been asked of it and not answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct World {
-    pub disk: Disk,
+pub(crate) struct World {
+    pub(crate) disk: Disk,
     /// The effects in flight, in the order they were asked.
-    pub asked: Vec<Asked>,
+    pub(crate) asked: Vec<Asked>,
 }
 
 /// How many changes not synced the file named `name` has: 0 when there is none.
-pub fn unsynced(disk: &Disk, name: u64) -> usize {
+pub(crate) fn unsynced(disk: &Disk, name: u64) -> usize {
     match disk.find(name) {
         Some(at) => match disk.files.get(at) {
             Some(file) => file.changes.len(),
@@ -310,12 +310,12 @@ fn copy_disk(disk: &Disk) -> Disk {
 
 impl World {
     /// A world with no file and nothing asked.
-    pub fn new() -> World {
+    pub(crate) fn new() -> World {
         World { disk: Disk::new(), asked: Vec::new_in(Global) }
     }
 
     /// Where the effect `tag` is in [`World::asked`]; none when it is not in flight.
-    pub fn find(&self, tag: u64) -> Option<usize> {
+    pub(crate) fn find(&self, tag: u64) -> Option<usize> {
         let mut i = 0;
         while let Some(pending) = self.asked.get(i) {
             if pending.tag == tag {
@@ -329,7 +329,7 @@ impl World {
     /// `ask` is in flight under `tag`. A sync or a barrier owes every change not synced of
     /// the file under its name now. `false`, and nothing changed, where `tag` is in flight
     /// already.
-    pub fn ask(&mut self, tag: u64, ask: Ask) -> bool {
+    pub(crate) fn ask(&mut self, tag: u64, ask: Ask) -> bool {
         if self.find(tag).is_some() {
             return false;
         }
@@ -342,7 +342,7 @@ impl World {
     }
 
     /// Whether `tag` is in flight and `told` is an answer the kernel may give it now.
-    pub fn allows(&self, tag: u64, told: &Told) -> bool {
+    pub(crate) fn allows(&self, tag: u64, told: &Told) -> bool {
         let Some(at) = self.find(tag) else { return false };
         let Some(asked) = self.asked.get(at) else { return false };
         match &asked.ask {
@@ -392,7 +392,7 @@ impl World {
     /// completion leaves it, and what each sync and barrier still in flight owes is lowered
     /// by what was made durable of its name, or is nothing where its name's file changed.
     /// `false`, and nothing changed, where the world does not allow the answer.
-    pub fn tell(&mut self, tag: u64, told: &Told) -> bool {
+    pub(crate) fn tell(&mut self, tag: u64, told: &Told) -> bool {
         if !self.allows(tag, told) {
             return false;
         }
@@ -544,7 +544,7 @@ impl World {
     /// The disk after a crash landed `landings`, in their order: each sector written as a
     /// change of its own where a file is under its write's name, nothing where none is. None
     /// where `landings` is not a landing of sectors of writes in flight ([`World::lands`]).
-    pub fn landed(&self, landings: &[Landing]) -> Option<Disk> {
+    pub(crate) fn landed(&self, landings: &[Landing]) -> Option<Disk> {
         if !self.lands(landings) {
             return None;
         }
@@ -570,7 +570,7 @@ impl World {
 
     /// Whether a crash may land `landings`, sectors of the writes from memory in flight in
     /// the order they land, and then keep `cut` of the disk they leave ([`Disk::allows`]).
-    pub fn allows_crash(&self, landings: &[Landing], cut: &Crash) -> bool {
+    pub(crate) fn allows_crash(&self, landings: &[Landing], cut: &Crash) -> bool {
         match self.landed(landings) {
             Some(disk) => disk.allows(cut),
             None => false,
@@ -580,7 +580,7 @@ impl World {
     /// A crash the world allows ([`World::allows_crash`]): the sectors `landings` names land
     /// in its order, the disk keeps `cut` ([`Disk::crash`]), and nothing is in flight, none
     /// of it answered. Where the world does not allow it, nothing changes.
-    pub fn crash(&mut self, landings: &[Landing], cut: &Crash) {
+    pub(crate) fn crash(&mut self, landings: &[Landing], cut: &Crash) {
         let Some(mut disk) = self.landed(landings) else { return };
         if !disk.allows(cut) {
             return;
@@ -593,7 +593,7 @@ impl World {
     /// Whether the world is well formed, which every function here keeps: the disk is
     /// ([`Disk::wf`]), no two effects in flight have one tag, and no sync or barrier owes
     /// more than its file under its name has not synced.
-    pub fn wf(&self) -> bool {
+    pub(crate) fn wf(&self) -> bool {
         if !self.disk.wf() {
             return false;
         }
@@ -628,7 +628,7 @@ impl Default for World {
 /// One effect asked of a file and answered while a sync of it is in flight, in the run of
 /// [`a_synced_append_survives_a_crash`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Between {
+pub(crate) enum Between {
     /// More bytes appended, told done, or told failed after this many of them landed.
     Append { bytes: Vec<u8>, failed_after: Option<usize> },
     /// Another sync of the file, told it covered this many of its changes.
@@ -738,7 +738,7 @@ fn synced_append(
 /// bytes a crash can take, whatever else it has in flight to that file. Its control is
 /// `the_oracle_catches_an_append_lost_before_its_sync_was_told`.
 // #[blaze::theorem]
-pub fn a_synced_append_survives_a_crash(
+pub(crate) fn a_synced_append_survives_a_crash(
     disk: Disk,
     file: u64,
     bytes: Vec<u8>,

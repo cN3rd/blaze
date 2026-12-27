@@ -23,15 +23,15 @@ use std::{ffi::OsString, fmt, path::PathBuf};
 
 /// The variables that override the system's record, first to last.
 #[cfg(not(windows))]
-pub const VARS: &[&str] = &["HOME"];
+pub(crate) const VARS: &[&str] = &["HOME"];
 /// The variables that override the system's record, first to last: `HOME` where a shell set
 /// one, then `USERPROFILE`, which Windows itself sets.
 #[cfg(windows)]
-pub const VARS: &[&str] = &["HOME", "USERPROFILE"];
+pub(crate) const VARS: &[&str] = &["HOME", "USERPROFILE"];
 
 /// Why the operating system's own record gave no home directory ([`record`]).
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: plain data, on an error path
-pub enum NoRecord {
+pub(crate) enum NoRecord {
     /// Unix: the user database has no entry for the process's effective uid (a container
     /// started with a uid no `/etc/passwd` or directory service knows).
     NoEntry { uid: u32 },
@@ -79,9 +79,9 @@ impl fmt::Display for NoRecord {
 /// No home directory: no variable of [`VARS`] is set, and the system's record gave none.
 /// Its text says both, so whoever reads it knows what to set.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: plain data, on an error path
-pub struct NoHome {
+pub(crate) struct NoHome {
     /// Why the system's record gave none.
-    pub record: NoRecord,
+    pub(crate) record: NoRecord,
 }
 
 impl fmt::Display for NoHome {
@@ -103,7 +103,7 @@ impl core::error::Error for NoHome {}
 /// # Errors
 ///
 /// [`NoHome`] with `record`'s reason when no variable is set and `record` has none.
-pub fn decide(
+pub(crate) fn decide(
     var: impl Fn(&str) -> Option<OsString>,
     record: impl FnOnce() -> Result<PathBuf, NoRecord>,
 ) -> Result<PathBuf, NoHome> {
@@ -115,25 +115,7 @@ pub fn decide(
     record().map_err(|record| NoHome { record })
 }
 
-/// The home directory of the user this process runs as: [`decide`] over the process's
-/// environment and the system's [`record`].
-///
-/// # Errors
-///
-/// [`NoHome`], saying what was tried.
-pub fn user() -> Result<PathBuf, NoHome> {
-    decide(|name| std::env::var_os(name), record)
-}
 
-/// [`user`] for an environment that is not this process's own (a request's, captured by the
-/// client of the same user): [`decide`] over `var` and the system's [`record`].
-///
-/// # Errors
-///
-/// [`NoHome`], saying what was tried.
-pub fn user_in(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, NoHome> {
-    decide(var, record)
-}
 
 /// The operating system's own record of the home directory of the user this process runs as,
 /// with no variable read.
@@ -141,7 +123,7 @@ pub fn user_in(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, NoHome
 /// # Errors
 ///
 /// [`NoRecord`], naming the call and what it said.
-pub fn record() -> Result<PathBuf, NoRecord> {
+pub(crate) fn record() -> Result<PathBuf, NoRecord> {
     os::record()
 }
 

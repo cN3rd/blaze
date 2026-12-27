@@ -92,9 +92,9 @@ pub(super) struct Wakes {
 /// so a test can say each point was reached.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Landed {
-    pub before_look: u64,
-    pub before_park: u64,
-    pub parked: u64,
+    pub(crate) before_look: u64,
+    pub(crate) before_park: u64,
+    pub(crate) parked: u64,
 }
 
 /// Where a wake lands relative to a poll.
@@ -149,7 +149,7 @@ impl Sim {
     /// native one would never return), and a wake at any point ends that poll or the next.
     /// Opt-in: a simulation not asked keeps no waker ([`crate::Driver::waker`] is `None`), so
     /// a loop that would hand it to real threads stays deterministic.
-    pub fn give_wakers(&mut self) {
+    pub(crate) fn give_wakers(&mut self) {
         self.wakes_mut();
     }
 
@@ -163,7 +163,7 @@ impl Sim {
     /// rule: before the poll looks or between the look and the park (drawn from the seed), or
     /// while it is parked. Every act runs once, in the order due, the order given among those
     /// due at once.
-    pub fn wake_at(&mut self, at: Duration, post: impl FnOnce() + Send + 'static) {
+    pub(crate) fn wake_at(&mut self, at: Duration, post: impl FnOnce() + Send + 'static) {
         let at = at.max(self.now);
         let posts = &mut self.wakes_mut().posts;
         let place = posts.partition_point(|it| it.at <= at);
@@ -173,7 +173,7 @@ impl Sim {
     /// The planted fault of the io_uring driver before its fix: a wake that lands while the
     /// poll is parked is lost, so the poll sleeps on to its next completion or deadline. The
     /// message the wake was for stays queued, read at the loop's next turn, whenever that is.
-    pub fn lose_wakes_while_parked(&mut self) {
+    pub(crate) fn lose_wakes_while_parked(&mut self) {
         self.wakes_mut().lose_parked = true;
     }
 
@@ -184,7 +184,7 @@ impl Sim {
     /// count in [`crate::Driver::in_flight`]. A process with deadlines of its own (a QUIC
     /// endpoint) arms them as timers, whose completions step it. A crash ends it with the
     /// machine. Earlier registrations own overlapping tags.
-    pub fn other_process(
+    pub(crate) fn other_process(
         &mut self,
         tags: Range<u64>,
         step: impl FnMut(Duration, Completion, &mut Vec<Effect>) + Send + 'static,
@@ -262,7 +262,7 @@ impl Sim {
     }
 
     /// How many other threads' acts ([`Sim::wake_at`]) landed at each point of a poll so far.
-    pub fn wakes_landed(&self) -> Landed {
+    pub(crate) fn wakes_landed(&self) -> Landed {
         self.wakes.as_deref().map_or(Landed::default(), |it| it.landed)
     }
 }

@@ -142,13 +142,13 @@ pub(super) fn read_file_sync(file: Handle, bytes: &mut [u8]) -> Result<usize, Wi
 }
 
 pub(super) struct JobLimits {
-    pub kill_on_close: bool,
-    pub die_on_unhandled_exception: bool,
-    pub active_process_limit: Option<u32>,
-    pub job_memory_limit: Option<usize>,
-    pub process_memory_limit: Option<usize>,
-    pub job_time_limit_100ns: Option<i64>,
-    pub restrict_ui: bool,
+    pub(crate) kill_on_close: bool,
+    pub(crate) die_on_unhandled_exception: bool,
+    pub(crate) active_process_limit: Option<u32>,
+    pub(crate) job_memory_limit: Option<usize>,
+    pub(crate) process_memory_limit: Option<usize>,
+    pub(crate) job_time_limit_100ns: Option<i64>,
+    pub(crate) restrict_ui: bool,
 }
 pub(super) struct JobObject(OwnedHandle);
 impl JobObject {
@@ -242,18 +242,18 @@ pub(super) fn is_process_alive(pid: u32) -> Result<bool, WinError> {
 }
 
 pub(super) struct SpawnStdio<'a> {
-    pub application: Option<WideCStr<'a>>,
-    pub command_line: &'a mut [u16],
-    pub environment: Option<&'a [u16]>,
-    pub current_dir: Option<WideCStr<'a>>,
-    pub flags: u32,
-    pub std_handles: Option<[Handle; 3]>,
-    pub inherit_handles: &'a [Handle],
+    pub(crate) application: Option<WideCStr<'a>>,
+    pub(crate) command_line: &'a mut [u16],
+    pub(crate) environment: Option<&'a [u16]>,
+    pub(crate) current_dir: Option<WideCStr<'a>>,
+    pub(crate) flags: u32,
+    pub(crate) std_handles: Option<[Handle; 3]>,
+    pub(crate) inherit_handles: &'a [Handle],
 }
 pub(super) struct SpawnedProcess {
-    pub process: OwnedHandle,
-    pub thread: OwnedHandle,
-    pub pid: u32,
+    pub(crate) process: OwnedHandle,
+    pub(crate) thread: OwnedHandle,
+    pub(crate) pid: u32,
 }
 struct AttrGuard(th::LPPROC_THREAD_ATTRIBUTE_LIST);
 impl Drop for AttrGuard {

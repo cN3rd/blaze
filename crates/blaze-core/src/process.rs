@@ -158,12 +158,12 @@ pub enum State {
 /// A child started and not reaped, as [`unreaped`] says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unreaped {
-    pub pid: pid_t,
-    pub program: PathBuf,
-    pub waiter: Waiter,
+    pub(crate) pid: pid_t,
+    pub(crate) program: PathBuf,
+    pub(crate) waiter: Waiter,
     /// How long ago it started.
-    pub age: Duration,
-    pub state: State,
+    pub(crate) age: Duration,
+    pub(crate) state: State,
 }
 
 impl fmt::Display for Unreaped {

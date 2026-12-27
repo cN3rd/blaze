@@ -86,12 +86,12 @@ use super::threads::Woke;
 use crate::atomic::Ordering;
 
 /// A thread: 0 the program alone, 1 and 2 a run's.
-pub type Who = u8;
+pub(crate) type Who = u8;
 
 /// Per cell number, the id of the newest message of that cell seen. A cell not listed: its
 /// first message.
 #[derive(Debug, PartialEq, Eq)]
-pub struct View {
+pub(crate) struct View {
     entries: Vec<(usize, u64)>,
 }
 
@@ -114,36 +114,36 @@ impl Drop for View {
 
 /// A read-modify-write and the two orderings of its possible outcomes.
 #[derive(Clone, Copy)]
-pub struct Update<'a> {
-    pub change: &'a dyn Fn(u64) -> Option<u64>,
-    pub weak: bool,
-    pub success: Ordering,
-    pub failure: Ordering,
+pub(crate) struct Update<'a> {
+    pub(crate) change: &'a dyn Fn(u64) -> Option<u64>,
+    pub(crate) weak: bool,
+    pub(crate) success: Ordering,
+    pub(crate) failure: Ordering,
 }
 
 /// One write to a cell.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Msg {
+pub(crate) struct Msg {
     /// Unique, in order of creation.
-    pub id: u64,
-    pub value: u64,
+    pub(crate) id: u64,
+    pub(crate) value: u64,
     /// What its writer published with it.
-    pub view: View,
+    pub(crate) view: View,
     /// An update wrote the message right after this one in the step it read this one.
-    pub glued: bool,
+    pub(crate) glued: bool,
 }
 
 /// What an atomic operation answers: a value, and a flag whose meaning is the operation's (an
 /// update: whether it wrote). Lean's `Got`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Got {
-    pub value: u64,
-    pub flag: bool,
+pub(crate) struct Got {
+    pub(crate) value: u64,
+    pub(crate) flag: bool,
 }
 
 /// What a wait's step answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Waited {
+pub(crate) enum Waited {
     /// It returned, for this reason.
     Returned(Woke),
     /// The thread sleeps in it still (or went to sleep in this step).
@@ -152,7 +152,7 @@ pub enum Waited {
 
 /// Why the world refuses an operation: Lean's `none`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refusal {
+pub(crate) enum Refusal {
     /// A cell number that is not a cell.
     NotACell,
     /// A place of a cell's list with no message: never, for a world made by its own rules.
@@ -162,7 +162,7 @@ pub enum Refusal {
 }
 
 /// The value under `key` in an association list (Lean's `getAt`).
-pub fn get_at<'a, K: PartialEq, V>(list: &'a [(K, V)], key: &K) -> Option<&'a V> {
+pub(crate) fn get_at<'a, K: PartialEq, V>(list: &'a [(K, V)], key: &K) -> Option<&'a V> {
     list.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
@@ -176,12 +176,12 @@ fn put_at<K: PartialEq, V>(list: &mut Vec<(K, V)>, key: K, value: V) {
 }
 
 /// The place of the message `id` in `msgs` (Lean's `idxOf`).
-pub fn idx_of(msgs: &[Msg], id: u64) -> Option<usize> {
+pub(crate) fn idx_of(msgs: &[Msg], id: u64) -> Option<usize> {
     msgs.iter().position(|m| m.id == id)
 }
 
 /// The place a view's entry names in `msgs`: 0 where it names none (Lean's `placeIn`).
-pub fn place_in(msgs: &[Msg], id: Option<u64>) -> usize {
+pub(crate) fn place_in(msgs: &[Msg], id: Option<u64>) -> usize {
     match id {
         Some(id) => idx_of(msgs, id).unwrap_or(0),
         None => 0,
@@ -189,7 +189,7 @@ pub fn place_in(msgs: &[Msg], id: Option<u64>) -> usize {
 }
 
 /// `view` joined with `other`: per cell, the newer message (Lean's `joinView`).
-pub fn join_view(cells: &[Vec<Msg>], view: &mut View, other: &[(usize, u64)]) {
+pub(crate) fn join_view(cells: &[Vec<Msg>], view: &mut View, other: &[(usize, u64)]) {
     for &(cell, id) in other {
         let msgs: &[Msg] = cells.get(cell).map_or(&[], |msgs| msgs);
         let mine = place_in(msgs, get_at(&view.entries, &cell).copied());
@@ -202,14 +202,14 @@ pub fn join_view(cells: &[Vec<Msg>], view: &mut View, other: &[(usize, u64)]) {
 
 /// The place `k` back from the newest of `len` messages, never before `floor`. The
 /// subtractions stop at 0, as Lean's `Nat`'s do.
-pub fn back(len: usize, k: usize, floor: usize) -> usize {
+pub(crate) fn back(len: usize, k: usize, floor: usize) -> usize {
     let place = len.saturating_sub(1).saturating_sub(k);
     if place < floor { floor } else { place }
 }
 
 /// The first place from `place` on whose message is not glued (`msgs.len()` where every one
 /// from there is; `place` where it is past the end).
-pub fn unglued(msgs: &[Msg], place: usize) -> usize {
+pub(crate) fn unglued(msgs: &[Msg], place: usize) -> usize {
     let mut at = place;
     while msgs.get(at).is_some_and(|msg| msg.glued) {
         at += 1;
@@ -225,22 +225,22 @@ fn insert_at(msgs: &mut Vec<Msg>, n: usize, m: Msg) -> usize {
 }
 
 /// A weak update's pick `n` as `(k, odd)`, `n = 2k + (odd ? 1 : 0)`.
-pub fn halve(n: usize) -> (usize, bool) {
+pub(crate) fn halve(n: usize) -> (usize, bool) {
     (n / 2, n % 2 == 1)
 }
 
 /// A read with `order` acquires.
-pub fn acquires(order: Ordering) -> bool {
+pub(crate) fn acquires(order: Ordering) -> bool {
     matches!(order, Ordering::Acquire | Ordering::AcqRel | Ordering::SeqCst)
 }
 
 /// A write with `order` releases.
-pub fn releases(order: Ordering) -> bool {
+pub(crate) fn releases(order: Ordering) -> bool {
     matches!(order, Ordering::Release | Ordering::AcqRel | Ordering::SeqCst)
 }
 
 /// Whether the clock at `clock` has reached `deadline` (`None`: no deadline, never).
-pub fn passed(clock: u128, deadline: Option<u128>) -> bool {
+pub(crate) fn passed(clock: u128, deadline: Option<u128>) -> bool {
     match deadline {
         Some(deadline) => deadline <= clock,
         None => false,
@@ -250,7 +250,7 @@ pub fn passed(clock: u128, deadline: Option<u128>) -> bool {
 /// What threads share: messages per cell, each thread's view, and what rule R1, the futex and
 /// the clock need.
 #[derive(Debug, PartialEq, Eq)]
-pub struct World {
+pub(crate) struct World {
     /// Per cell, its messages oldest first; a cell's number is its place.
     cells: Vec<Vec<Msg>>,
     /// Thread to its view.
@@ -266,7 +266,7 @@ pub struct World {
     /// (thread, cell): woken by a wake, its wait not yet returned, newest first.
     woken: Vec<(Who, usize)>,
     /// The clock's last reading, in nanoseconds.
-    pub clock: u128,
+    pub(crate) clock: u128,
     /// The clock's script: the readings still to come, the next one last.
     readings: Vec<u128>,
 }
@@ -288,7 +288,7 @@ impl Drop for World {
 
 impl World {
     /// Nothing shared yet.
-    pub fn new() -> World {
+    pub(crate) fn new() -> World {
         World {
             cells: Vec::new(),
             views: Vec::new(),
@@ -303,7 +303,7 @@ impl World {
     }
 
     /// Thread `who`'s view: thread 0's where it has none yet.
-    pub fn view_of(&self, who: Who) -> &[(usize, u64)] {
+    pub(crate) fn view_of(&self, who: Who) -> &[(usize, u64)] {
         match get_at(&self.views, &who) {
             Some(view) => &view.entries,
             None => get_at(&self.views, &0).map_or(&[], |view| view.entries.as_slice()),
@@ -311,12 +311,12 @@ impl World {
     }
 
     /// The value of `cell`'s newest message.
-    pub fn newest(&self, cell: usize) -> Option<u64> {
+    pub(crate) fn newest(&self, cell: usize) -> Option<u64> {
         self.cells.get(cell).and_then(|msgs| msgs.last()).map(|m| m.value)
     }
 
     /// Thread 0's view becomes the join of every thread's; the others' and `loaded` are dropped.
-    pub fn rejoin(&mut self) {
+    pub(crate) fn rejoin(&mut self) {
         let mut all = View::from_entries(&[]);
         for (_, view) in self.views.iter() {
             join_view(&self.cells, &mut all, &view.entries);
@@ -335,7 +335,7 @@ impl World {
 
     /// Rule R1: a write by `who` to `cell` with `order` is refused; `Some` of the other cell
     /// the thread read relaxed (the newest such read).
-    pub fn refused(&self, who: Who, cell: usize, order: Ordering) -> Option<usize> {
+    pub(crate) fn refused(&self, who: Who, cell: usize, order: Ordering) -> Option<usize> {
         if who == 0 || releases(order) {
             return None;
         }
@@ -396,7 +396,7 @@ impl World {
     /// The place of the message a futex look by `who` of `cell` reads with `pick`: by the
     /// pick, never older than the newer of the thread's view and `futex`'s entry (Lean's
     /// `look`).
-    pub fn look(&self, who: Who, cell: usize, pick: usize) -> Option<usize> {
+    pub(crate) fn look(&self, who: Who, cell: usize, pick: usize) -> Option<usize> {
         let msgs = self.cells.get(cell)?;
         let mine = place_in(msgs, get_at(self.view_of(who), &cell).copied());
         let woke = place_in(msgs, get_at(&self.futex.entries, &cell).copied());
@@ -428,7 +428,7 @@ impl World {
 
     /// A new cell holding `value`, made by `who`, whose view names its one message. Answers its
     /// number (Lean's `.new`).
-    pub fn make(&mut self, who: Who, value: u64) -> usize {
+    pub(crate) fn make(&mut self, who: Who, value: u64) -> usize {
         self.enter(who);
         let cell = self.cells.len();
         let id = self.next;
@@ -444,7 +444,7 @@ impl World {
     /// message, which every view names (thread 0's made where it had none, so a thread with no
     /// view yet starts from it). Answers its number. Not a step: what a runner does where a
     /// run's thread first touches a word made outside the world.
-    pub fn seen(&mut self, value: u64) -> usize {
+    pub(crate) fn seen(&mut self, value: u64) -> usize {
         let cell = self.cells.len();
         let id = self.next;
         self.push_first(cell, id, value);
@@ -470,7 +470,7 @@ impl World {
     }
 
     /// A load of `cell` with `order` by `who` with `pick`. Answers the value, flagged.
-    pub fn load(&mut self, who: Who, pick: usize, cell: usize, order: Ordering) -> Result<Got, Refusal> {
+    pub(crate) fn load(&mut self, who: Who, pick: usize, cell: usize, order: Ordering) -> Result<Got, Refusal> {
         self.enter(who);
         let msgs = self.cells.get(cell).ok_or(Refusal::NotACell)?;
         let place = back(msgs.len(), pick, place_in(msgs, get_at(self.view_of(who), &cell).copied()));
@@ -480,7 +480,7 @@ impl World {
     }
 
     /// A store of `value` to `cell` with `order` by `who` with `pick`. Answers 0, flagged.
-    pub fn store(&mut self, who: Who, pick: usize, cell: usize, value: u64, order: Ordering) -> Result<Got, Refusal> {
+    pub(crate) fn store(&mut self, who: Who, pick: usize, cell: usize, value: u64, order: Ordering) -> Result<Got, Refusal> {
         self.enter(who);
         let msgs = self.cells.get(cell).ok_or(Refusal::NotACell)?;
         if let Some(read) = self.refused(who, cell, order) {
@@ -495,7 +495,7 @@ impl World {
     /// `Some(new)`, writes `new` right after it in the same step. `weak`: a
     /// `compare_exchange_weak`, whose odd picks fail for nothing. Answers what it read, flagged
     /// with whether it wrote.
-    pub fn update(
+    pub(crate) fn update(
         &mut self,
         who: Who,
         pick: usize,
@@ -540,7 +540,7 @@ impl World {
 
     /// A futex wait of `cell` while it holds `expected` by `who` with `pick`; `timed`: the
     /// kernel may say its time ran out (pick 2).
-    pub fn wait(&mut self, who: Who, pick: usize, cell: usize, expected: u64, timed: bool) -> Result<Waited, Refusal> {
+    pub(crate) fn wait(&mut self, who: Who, pick: usize, cell: usize, expected: u64, timed: bool) -> Result<Waited, Refusal> {
         self.enter(who);
         if cell >= self.cells.len() {
             return Err(Refusal::NotACell);
@@ -569,7 +569,7 @@ impl World {
 
     /// A futex wake of one sleeper of `cell` (`all`: of every one) by `who` with `pick`.
     /// Answers how many it woke.
-    pub fn wake(&mut self, who: Who, pick: usize, cell: usize, all: bool) -> Result<usize, Refusal> {
+    pub(crate) fn wake(&mut self, who: Who, pick: usize, cell: usize, all: bool) -> Result<usize, Refusal> {
         self.enter(who);
         if cell >= self.cells.len() {
             return Err(Refusal::NotACell);
@@ -599,12 +599,12 @@ impl World {
 
     /// Not an operation of a program: whether `who`'s wait of `cell` for `expected` would not
     /// return, asked with `pick` (a run's end asks with 0).
-    pub fn asleep(&mut self, who: Who, pick: usize, cell: usize, expected: u64) -> Result<bool, Refusal> {
+    pub(crate) fn asleep(&mut self, who: Who, pick: usize, cell: usize, expected: u64) -> Result<bool, Refusal> {
         self.asleep_until(who, pick, cell, expected, None)
     }
 
     /// Installs the clock's script: the readings still to come, the next one last.
-    pub fn clock(&mut self, who: Who, readings: &[u128]) {
+    pub(crate) fn clock(&mut self, who: Who, readings: &[u128]) {
         self.enter(who);
         self.install_readings(readings);
     }
@@ -616,7 +616,7 @@ impl World {
 
     /// Reads the clock. `moves`: it first becomes the later of itself and the script's next
     /// reading, which it takes (with the script empty it stays).
-    pub fn now(&mut self, who: Who, moves: bool) -> u128 {
+    pub(crate) fn now(&mut self, who: Who, moves: bool) -> u128 {
         self.enter(who);
         if moves {
             if let Some(reading) = self.readings.pop() {
@@ -627,7 +627,7 @@ impl World {
     }
 
     /// A futex wait with a deadline on the clock (`None`: none), by `who` with `pick`.
-    pub fn wait_until(
+    pub(crate) fn wait_until(
         &mut self,
         who: Who,
         pick: usize,
@@ -674,7 +674,7 @@ impl World {
     /// Not an operation of a program: whether `who`'s `wait_until` of `cell` for `expected`
     /// would not return, asked with `pick` (a run's end asks with 0). Changes nothing but
     /// thread 0's rejoin.
-    pub fn asleep_until(
+    pub(crate) fn asleep_until(
         &mut self,
         who: Who,
         pick: usize,

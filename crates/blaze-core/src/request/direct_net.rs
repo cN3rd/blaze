@@ -105,7 +105,7 @@ impl Drop for InMemoryDirectNet<'_> {
 
 impl<'a> InMemoryDirectNet<'a> {
     /// Creates an empty deterministic in-memory loopback network in `alloc`.
-    pub fn new(alloc: Alloc<'a>) -> Self {
+    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
         Self {
             alloc,
             listeners: Vec::new(),
@@ -120,7 +120,7 @@ impl<'a> InMemoryDirectNet<'a> {
     /// Caps each [`DirectNetBackend::send`] call to at most `max_bytes.max(1)` bytes to exercise
     /// partial-write loops and TCP framing.
     #[inline]
-    pub fn with_max_write_chunk(mut self, max_bytes: usize) -> Self {
+    pub(crate) fn with_max_write_chunk(mut self, max_bytes: usize) -> Self {
         self.max_write_chunk = Some(max_bytes.max(1));
         self
     }
@@ -128,26 +128,26 @@ impl<'a> InMemoryDirectNet<'a> {
     /// Caps each [`DirectNetBackend::recv`] call to at most `max_bytes.max(1)` bytes to exercise
     /// partial-read loops and TCP framing.
     #[inline]
-    pub fn with_max_read_chunk(mut self, max_bytes: usize) -> Self {
+    pub(crate) fn with_max_read_chunk(mut self, max_bytes: usize) -> Self {
         self.max_read_chunk = Some(max_bytes.max(1));
         self
     }
 
     /// Returns the bound address of a live listener token, if present.
     #[inline]
-    pub fn local_addr(&self, listener: u64) -> Option<&Address> {
+    pub(crate) fn local_addr(&self, listener: u64) -> Option<&Address> {
         self.listeners.as_slice().iter().find(|l| l.token == listener).map(|l| &l.addr)
     }
 
     /// Number of currently open connections.
     #[inline]
-    pub fn open_conn_count(&self) -> usize {
+    pub(crate) fn open_conn_count(&self) -> usize {
         self.conns.len()
     }
 
     /// Number of currently open listeners.
     #[inline]
-    pub fn open_listener_count(&self) -> usize {
+    pub(crate) fn open_listener_count(&self) -> usize {
         self.listeners.len()
     }
 
@@ -403,12 +403,12 @@ impl Default for NativeDirectNet {
 
 impl NativeDirectNet {
     /// Creates a native OS TCP backend with default bounded slot limits.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_limits(DEFAULT_MAX_LISTENERS, DEFAULT_MAX_CONNS)
     }
 
     /// Creates a native OS TCP backend with explicit listener and connection table caps.
-    pub fn with_limits(max_listeners: usize, max_conns: usize) -> Self {
+    pub(crate) fn with_limits(max_listeners: usize, max_conns: usize) -> Self {
         Self {
             listeners: DriverVec::default(),
             conns: DriverVec::default(),
@@ -420,13 +420,13 @@ impl NativeDirectNet {
 
     /// Number of currently open OS connections in this backend.
     #[inline]
-    pub fn open_conn_count(&self) -> usize {
+    pub(crate) fn open_conn_count(&self) -> usize {
         self.conns.iter().filter(|slot| slot.is_some()).count()
     }
 
     /// Number of currently open OS listeners in this backend.
     #[inline]
-    pub fn open_listener_count(&self) -> usize {
+    pub(crate) fn open_listener_count(&self) -> usize {
         self.listeners.iter().filter(|slot| slot.is_some()).count()
     }
 
@@ -705,7 +705,7 @@ impl<B: DirectNetBackend> Drop for DirectNetHandler<'_, '_, B> {
 impl<'io, 'b, B: DirectNetBackend> DirectNetHandler<'io, 'b, B> {
     /// Creates a `DirectNetHandler` bound to `backend`, branded with `brand`, and backed by
     /// `alloc`.
-    pub fn new(
+    pub(crate) fn new(
         backend: &'b mut B,
         task: TaskId,
         brand: Brand<'io>,
@@ -724,18 +724,18 @@ impl<'io, 'b, B: DirectNetBackend> DirectNetHandler<'io, 'b, B> {
     }
 
     #[inline]
-    pub fn backend(&self) -> &B {
+    pub(crate) fn backend(&self) -> &B {
         self.backend
     }
 
     #[inline]
-    pub fn backend_mut(&mut self) -> &mut B {
+    pub(crate) fn backend_mut(&mut self) -> &mut B {
         self.backend
     }
 
     /// Returns the bound [`Address`] of a live [`Listener`] handle (useful after binding an
     /// ephemeral port such as `127.0.0.1:0`).
-    pub fn listener_addr(&self, listener: &Listener<'io>) -> Result<&Address, NetError> {
+    pub(crate) fn listener_addr(&self, listener: &Listener<'io>) -> Result<&Address, NetError> {
         let &token = self.listeners.get(listener.id()).map_err(NetError::StaleHandle)?;
         self.listener_addrs
             .as_slice()
@@ -748,7 +748,7 @@ impl<'io, 'b, B: DirectNetBackend> DirectNetHandler<'io, 'b, B> {
     /// Reclaims any open connection and listener handles for this task and closes their backend
     /// sockets. [`DirectNetHandlerError::LeakedHandles`] counts all open handles on normal
     /// exit and only unconfirmed backend closes on cancellation.
-    pub fn finish_task(&mut self, exit: ExitKind) -> Result<u32, DirectNetHandlerError> {
+    pub(crate) fn finish_task(&mut self, exit: ExitKind) -> Result<u32, DirectNetHandlerError> {
         let backend = &mut *self.backend;
         let mut unconfirmed = 0u32;
         let conn_count = self.conns.reclaim_cancelled(self.task, |tok| {
@@ -777,7 +777,7 @@ impl<'io, 'b, B: DirectNetBackend> DirectNetHandler<'io, 'b, B> {
 
     /// Asserts normal task completion with zero leaked handles (`finish_task(ExitKind::Normal)`).
     #[inline]
-    pub fn finish_checked(&mut self) -> Result<(), DirectNetHandlerError> {
+    pub(crate) fn finish_checked(&mut self) -> Result<(), DirectNetHandlerError> {
         self.finish_task(ExitKind::Normal).map(|_| ())
     }
 

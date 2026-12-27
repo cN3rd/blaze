@@ -33,7 +33,7 @@ use crate::{
 
 /// A lane of file threads, and the class of an effect by what it waits on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Lane {
+pub(crate) enum Lane {
     /// What the page cache and the file system's metadata answer: reads, maps, writes into the
     /// page cache, renames with no sync, stats, listings.
     Fast,
@@ -43,13 +43,13 @@ pub enum Lane {
 }
 
 /// The lanes, by [`Lane::index`].
-pub const LANES: usize = 2;
+pub(crate) const LANES: usize = 2;
 
 impl Lane {
     /// Every lane, in index order.
-    pub const ALL: [Lane; LANES] = [Lane::Fast, Lane::Device];
+    pub(crate) const ALL: [Lane; LANES] = [Lane::Fast, Lane::Device];
 
-    pub const fn index(self) -> usize {
+    pub(crate) const fn index(self) -> usize {
         match self {
             Lane::Fast => 0,
             Lane::Device => 1,
@@ -71,7 +71,7 @@ impl Lane {
     }
 
     /// Its name in a thread's name, a span or an error.
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Lane::Fast => "fast",
             Lane::Device => "device",
@@ -79,92 +79,9 @@ impl Lane {
     }
 }
 
-/// The class of `effect`: [`Lane::Device`] where its call waits on the drive, [`Lane::Fast`]
-/// for every other file effect, `None` for an effect no file thread runs (locks, timers,
-/// watches, processes, sockets and the host's, which the driver keeps on its polling thread).
-/// One `match` over every effect, with no wildcard arm: a new effect is classed here as it is
-/// added. What each call does is in crate::fs (the module's `sync`, `barrier`, `write_back`,
-/// `write_atomically`, `rename`, `copy_data`, `prewarm`).
-pub fn lane_of(effect: &Effect) -> Option<Lane> {
-    match effect {
-        // `F_FULLFSYNC`, `F_BARRIERFSYNC`, `fsync` of a file or a directory.
-        Effect::Sync { .. }
-        | Effect::SyncExisting { .. }
-        | Effect::SyncDir { .. }
-        | Effect::Barrier { .. }
-        | Effect::WriteBack { .. } => Some(Lane::Device),
-        // A durable write is a temporary file synced, then a rename and its directory synced;
-        // a durable rename syncs the directories it touched.
-        Effect::Write { .. } | Effect::Rename { .. } => Some(Lane::Device),
-        // As long as the file: every byte read and written.
-        Effect::CopyData { .. } | Effect::Prewarm { .. } => Some(Lane::Device),
-        Effect::ReadAll { .. }
-        | Effect::Read { .. }
-        | Effect::ReadInto { .. }
-        | Effect::ReadMany { .. }
-        | Effect::WriteFrom { .. }
-        | Effect::ReadLink { .. }
-        | Effect::Append { .. }
-        | Effect::Truncate { .. }
-        | Effect::TruncateExisting { .. }
-        | Effect::WriteUnsynced { .. }
-        | Effect::WriteAt { .. }
-        | Effect::RenameUnsynced { .. }
-        | Effect::Mode { .. }
-        | Effect::Seal { .. }
-        | Effect::Private { .. }
-        | Effect::Times { .. }
-        // `clonefile`: the extents shared, no byte copied.
-        | Effect::Clone { .. }
-        | Effect::Link { .. }
-        | Effect::Stat { .. }
-        | Effect::Lstat { .. }
-        | Effect::List { .. }
-        | Effect::Remove { .. }
-        | Effect::MakeDir { .. }
-        | Effect::RemoveDir { .. }
-        | Effect::Ancestors { .. }
-        | Effect::Above { .. }
-        | Effect::Stamp { .. }
-        | Effect::Entries { .. }
-        | Effect::Map { .. }
-        | Effect::MapWrite { .. }
-        | Effect::Allocate { .. }
-        | Effect::Discard { .. }
-        | Effect::ReadAdvise { .. }
-        | Effect::Swap { .. }
-        | Effect::WriteMany { .. } => Some(Lane::Fast),
-        Effect::Lock { .. }
-        | Effect::Unlock { .. }
-        | Effect::Timer { .. }
-        | Effect::Watch { .. }
-        | Effect::Journal { .. }
-        | Effect::Unwatch { .. }
-        | Effect::Flush { .. }
-        | Effect::Spawn { .. }
-        | Effect::Kill { .. }
-        | Effect::Listen { .. }
-        | Effect::Unlisten { .. }
-        | Effect::Connect { .. }
-        | Effect::Recv { .. }
-        | Effect::Send { .. }
-        | Effect::Hangup { .. }
-        | Effect::Pressure { .. }
-        | Effect::Bind { .. }
-        | Effect::SendTo { .. }
-        | Effect::RecvFrom { .. }
-        | Effect::Unbind { .. }
-        | Effect::Resolve { .. }
-        | Effect::ReadStdin { .. }
-        | Effect::WriteOut { .. }
-        | Effect::Now { .. }
-        | Effect::Random { .. }
-        | Effect::Roots { .. } => None,
-    }
-}
 
 /// The seam (rule 78): which lane an effect of each class waits in.
-pub trait Split: Send + Sync + 'static {
+pub(crate) trait Split: Send + Sync + 'static {
     /// The lane an effect of `class` ([`lane_of`]) waits in.
     fn lane(class: Lane) -> Lane;
     /// Whether the [`Lane::Device`] lane is used: its threads, queue and channel are made only
@@ -175,7 +92,7 @@ pub trait Split: Send + Sync + 'static {
 /// Every file effect in one lane, [`Lane::Fast`]'s, its threads at the class of the thread that
 /// made the driver: the driver before 2026-11-21, the tested control.
 #[derive(Clone, Copy, Debug)]
-pub struct OneLane;
+pub(crate) struct OneLane;
 
 impl Split for OneLane {
     fn lane(_class: Lane) -> Lane {
@@ -187,7 +104,7 @@ impl Split for OneLane {
 /// Each class in its own lane. The lane picks no QoS class: each effect runs at its asker's
 /// (kqueue.rs `work_on`).
 #[derive(Clone, Copy, Debug)]
-pub struct TwoLanes;
+pub(crate) struct TwoLanes;
 
 impl Split for TwoLanes {
     fn lane(class: Lane) -> Lane {
@@ -198,19 +115,19 @@ impl Split for TwoLanes {
 
 /// A lane's caps.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Limits {
+pub(crate) struct Limits {
     /// The most threads it starts (at least one).
-    pub threads: usize,
+    pub(crate) threads: usize,
     /// The most effects at its threads at once, queued, running, or done and not yet taken: the
     /// room of the channel between the driver and them.
-    pub at_threads: usize,
+    pub(crate) at_threads: usize,
     /// The most effects waiting in its backlog past those.
-    pub backlog: usize,
+    pub(crate) backlog: usize,
 }
 
 /// The planted bugs of [`Dispatch`], for its simulation's controls (rule 43).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum LanePlant {
+pub(crate) enum LanePlant {
     /// The code as it is.
     None,
     /// A device effect queued in the fast lane: the classification's result ignored for it.
@@ -225,15 +142,15 @@ impl Plants for LanePlant {}
 /// it in that lane (queued, running, or in the backlog) when it was asked. It goes with the
 /// effect to the thread and comes back with its completion.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Ticket {
-    pub lane: Lane,
-    pub class: Lane,
-    pub behind_device: bool,
+pub(crate) struct Ticket {
+    pub(crate) lane: Lane,
+    pub(crate) class: Lane,
+    pub(crate) behind_device: bool,
 }
 
 /// Where a placed effect goes now.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Placed {
+pub(crate) enum Placed {
     /// Onto its lane's threads; with `start`, one more thread is started first (every one
     /// started is busy, and fewer than its cap are).
     Threads { start: bool },
@@ -243,9 +160,9 @@ pub enum Placed {
 
 /// An effect refused: its lane's threads and backlog are at their caps.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Full {
-    pub lane: Lane,
-    pub limits: Limits,
+pub(crate) struct Full {
+    pub(crate) lane: Lane,
+    pub(crate) limits: Limits,
 }
 
 impl core::fmt::Display for Full {
@@ -266,24 +183,24 @@ impl core::error::Error for Full {}
 /// One lane's waits in its queue: how many effects a thread took, their waits summed, the
 /// longest; and how many were refused.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct LaneWaits {
-    pub taken: u64,
-    pub waited_ns: u64,
-    pub most_ns: u64,
-    pub refused: u64,
+pub(crate) struct LaneWaits {
+    pub(crate) taken: u64,
+    pub(crate) waited_ns: u64,
+    pub(crate) most_ns: u64,
+    pub(crate) refused: u64,
     /// The most threads it had started.
-    pub threads: usize,
+    pub(crate) threads: usize,
 }
 
 /// The lanes' waits ([`Dispatch::waits`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Waits {
+pub(crate) struct Waits {
     /// By [`Lane::index`].
-    pub lanes: [LaneWaits; LANES],
+    pub(crate) lanes: [LaneWaits; LANES],
     /// Fast effects asked while a device effect was ahead of them in their lane.
-    pub fast_behind_device: u64,
+    pub(crate) fast_behind_device: u64,
     /// The longest wait of one of those.
-    pub fast_behind_device_most_ns: u64,
+    pub(crate) fast_behind_device_most_ns: u64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -299,7 +216,7 @@ struct LaneState {
 /// The dispatcher: which lane each file effect waits in, when a lane starts a thread, when an
 /// effect waits in a backlog or is refused, and the waits.
 #[derive(Debug)]
-pub struct Dispatch<S: Split, P: Planted<LanePlant> = NoPlant> {
+pub(crate) struct Dispatch<S: Split, P: Planted<LanePlant> = NoPlant> {
     lanes: [LaneState; LANES],
     waits: Waits,
     plant: P,
@@ -308,14 +225,14 @@ pub struct Dispatch<S: Split, P: Planted<LanePlant> = NoPlant> {
 
 impl<S: Split> Dispatch<S> {
     /// A dispatcher with each lane's caps, by [`Lane::index`].
-    pub fn new(limits: [Limits; LANES]) -> Dispatch<S> {
+    pub(crate) fn new(limits: [Limits; LANES]) -> Dispatch<S> {
         Dispatch::planted(limits, NoPlant)
     }
 }
 
 impl<S: Split, P: Planted<LanePlant>> Dispatch<S, P> {
     /// [`Dispatch::new`] with `plant`: the simulation's.
-    pub fn planted(limits: [Limits; LANES], plant: P) -> Dispatch<S, P> {
+    pub(crate) fn planted(limits: [Limits; LANES], plant: P) -> Dispatch<S, P> {
         let lane = |limits: Limits| LaneState {
             limits: Limits { threads: limits.threads.max(1), ..limits },
             started: 0,
@@ -327,7 +244,7 @@ impl<S: Split, P: Planted<LanePlant>> Dispatch<S, P> {
     }
 
     /// The lane an effect of `class` waits in.
-    pub fn lane(&self, class: Lane) -> Lane {
+    pub(crate) fn lane(&self, class: Lane) -> Lane {
         match class {
             Lane::Device if self.plant.has(LanePlant::DeviceOnFast) => Lane::Fast,
             Lane::Fast | Lane::Device => S::lane(class),
@@ -337,7 +254,7 @@ impl<S: Split, P: Planted<LanePlant>> Dispatch<S, P> {
     /// An effect of `class` asked: onto its lane's threads where they have room and its backlog
     /// is empty (so effects of a lane start in the order asked), else into its backlog, else
     /// refused.
-    pub fn place(&mut self, class: Lane) -> Result<(Ticket, Placed), Full> {
+    pub(crate) fn place(&mut self, class: Lane) -> Result<(Ticket, Placed), Full> {
         let lane = self.lane(class);
         let unbounded = self.plant.has(LanePlant::BacklogUnbounded);
         let state = lane.select_mut(&mut self.lanes);
@@ -377,7 +294,7 @@ impl<S: Split, P: Planted<LanePlant>> Dispatch<S, P> {
 
     /// The first effect of `lane`'s backlog onto its threads, where they have room: whether a
     /// thread is started for it. `None` with nothing in the backlog or no room.
-    pub fn promote(&mut self, lane: Lane) -> Option<bool> {
+    pub(crate) fn promote(&mut self, lane: Lane) -> Option<bool> {
         let state = lane.select_mut(&mut self.lanes);
         if state.backlog == 0 || state.at_threads >= state.limits.at_threads {
             return None;
@@ -392,7 +309,7 @@ impl<S: Split, P: Planted<LanePlant>> Dispatch<S, P> {
 
     /// The thread `placed` or [`Dispatch::promote`] said to start could not be: its room and
     /// the thread given back; the effect fails, naming why (the driver's).
-    pub fn not_started(&mut self, ticket: Ticket) {
+    pub(crate) fn not_started(&mut self, ticket: Ticket) {
         let state = ticket.lane.select_mut(&mut self.lanes);
         state.started -= 1;
         state.at_threads -= 1;
@@ -402,7 +319,7 @@ impl<S: Split, P: Planted<LanePlant>> Dispatch<S, P> {
     }
 
     /// An effect's completion taken, the thread having taken it `waited_ns` after it was asked.
-    pub fn ended(&mut self, ticket: Ticket, waited_ns: u64) {
+    pub(crate) fn ended(&mut self, ticket: Ticket, waited_ns: u64) {
         let state = ticket.lane.select_mut(&mut self.lanes);
         state.at_threads -= 1;
         if ticket.class == Lane::Device {
@@ -418,17 +335,17 @@ impl<S: Split, P: Planted<LanePlant>> Dispatch<S, P> {
     }
 
     /// The waits so far.
-    pub fn waits(&self) -> Waits {
+    pub(crate) fn waits(&self) -> Waits {
         self.waits
     }
 
     /// The threads `lane` has started.
-    pub fn started(&self, lane: Lane) -> usize {
+    pub(crate) fn started(&self, lane: Lane) -> usize {
         lane.select(&self.lanes).started
     }
 
     /// Effects at `lane`'s threads and in its backlog.
-    pub fn held(&self, lane: Lane) -> (usize, usize) {
+    pub(crate) fn held(&self, lane: Lane) -> (usize, usize) {
         let state = lane.select(&self.lanes);
         (state.at_threads, state.backlog)
     }

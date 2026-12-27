@@ -36,7 +36,7 @@ compile_error!("the shared file's words are little-endian, and a wait reads a wo
 const WORD: usize = size_of::<u64>();
 
 /// A file of words mapped shared: what every process that opened it reads and writes.
-pub struct Shared {
+pub(crate) struct Shared {
     words: NonNull<AtomicU64>,
     layout: core::alloc::Layout,
     path: PathBuf,
@@ -53,7 +53,7 @@ impl Shared {
     /// a name of this process's (`initial`, then zeros, mode 0600), then linked into place. Its
     /// first `identity` words must be `initial`'s, its length `len` words and its owner this
     /// user; otherwise a typed error names the file, which is left as it is.
-    pub fn open_or_create(
+    pub(crate) fn open_or_create(
         path: &Path,
         initial: &[u64],
         len: usize,
@@ -107,19 +107,19 @@ impl Shared {
     }
 
     /// The mapped words.
-    pub fn words(&self) -> &[AtomicU64] {
+    pub(crate) fn words(&self) -> &[AtomicU64] {
         // SAFETY: the checked array layout is mapped read/write until Drop, page aligned.
         unsafe { core::slice::from_raw_parts(self.words.as_ptr(), self.layout.size() / WORD) }
     }
 
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.path
     }
 
     /// Sleeps while word `index`'s low 32 bits hold `expected`, until a [`Shared::wake_all`] of
     /// it from any process that mapped the file, or `deadline` on `clock`. `Ready` when woken or
     /// when the word no longer held `expected`; the caller looks at it again either way.
-    pub fn wait(
+    pub(crate) fn wait(
         &self,
         what: &'static str,
         index: usize,
@@ -135,7 +135,7 @@ impl Shared {
 
     /// Wakes every thread of every process sleeping on word `index`. An index
     /// outside this mapping has no waiters.
-    pub fn wake_all(&self, index: usize) {
+    pub(crate) fn wake_all(&self, index: usize) {
         if let Some(word) = self.words().get(index) {
             crate::wait::wake_shared(word);
         }
@@ -217,13 +217,13 @@ fn map(file: &File, layout: core::alloc::Layout) -> io::Result<NonNull<AtomicU64
 
 /// What went wrong with which shared file.
 #[derive(Debug)]
-pub struct SharedError {
-    pub path: PathBuf,
-    pub why: SharedWhy,
+pub(crate) struct SharedError {
+    pub(crate) path: PathBuf,
+    pub(crate) why: SharedWhy,
 }
 
 #[derive(Debug)]
-pub enum SharedWhy {
+pub(crate) enum SharedWhy {
     Io { op: &'static str, source: io::Error },
     /// The file is not the length asked: another layout's, or no ledger.
     Length { bytes: u64, want: u64 },

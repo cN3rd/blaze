@@ -57,7 +57,7 @@ impl Deadline {
     }
 
     /// `None` for [`Deadline::NEVER`]: the form a wait takes (`None` waits with no limit).
-    pub fn finite(self) -> Option<Deadline> {
+    pub(crate) fn finite(self) -> Option<Deadline> {
         (self != Deadline::NEVER).then_some(self)
     }
 }
@@ -118,12 +118,12 @@ impl WaitError {
     }
 
     /// The wait for child `pid`'s exit said it exited, and the reap after it found it running.
-    pub fn ran(what: &'static str, pid: i32) -> WaitError {
+    pub(crate) fn ran(what: &'static str, pid: i32) -> WaitError {
         WaitError { what, why: Why::Ran { pid } }
     }
 
     /// What the wait was for.
-    pub fn what(&self) -> &'static str {
+    pub(crate) fn what(&self) -> &'static str {
         self.what
     }
 }

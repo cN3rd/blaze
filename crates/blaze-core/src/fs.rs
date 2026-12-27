@@ -465,7 +465,7 @@ impl RenamedPath<'_> {
 /// sees the old file or the new; a crash may leave either, or the new name over any part of
 /// the bytes.
 #[cfg(unix)]
-pub fn write_unsynced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_unsynced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     blaze_mem::scratch::with_path(|temporary| {
         temporary_into(path, temporary);
         write_unsynced_via_temporary(path, temporary, bytes)
@@ -1991,20 +1991,6 @@ pub(crate) fn no_file_after_open(from: &Path, code: i32) -> Option<&'static str>
     (!kind.is_file()).then(|| kind_of(kind))
 }
 
-/// What a file is from its `st_mode` type bits (`S_IFMT`), for an error (uring's clone, which
-/// keeps only those bits).
-#[cfg(target_os = "linux")]
-pub(crate) fn kind_of_mode(mode: u32) -> &'static str {
-    match mode & libc::S_IFMT {
-        libc::S_IFREG => "a regular file",
-        libc::S_IFDIR => "a directory",
-        libc::S_IFLNK => "a symbolic link",
-        libc::S_IFIFO => "a FIFO",
-        libc::S_IFSOCK => "a socket",
-        libc::S_IFBLK | libc::S_IFCHR => "a device",
-        _ => "an unknown kind of file",
-    }
-}
 
 /// What a file that is no regular file is, for an error.
 #[cfg(unix)]
@@ -2199,78 +2185,6 @@ pub(crate) fn entries(dir: &Path, name: &crate::DirName) -> io::Result<crate::Li
     Ok(found.finish()?)
 }
 
-/// Invariant: a sync and a barrier of a file sealed read-only (mode 0444, as the store
-/// seals a placed output) succeed on the real file system through `driver`, which runs at
-/// `root`, a directory of the test's own; a sync or a barrier of a missing file makes it, as
-/// before; and a file a sync kept (`uring.rs`'s `Kept::read_only`) is appended to after it.
-/// The control: the open the drivers made before, for writing, of the sealed file is refused
-/// with permission denied, and so is an append to it through `driver` (an open for writing,
-/// as a sync's was before). As root, whom the kernel lets write any file, both are granted, and asserted so.
-/// For each driver's own test (`kqueue.rs`, `uring.rs`, `threads.rs` through either).
-#[cfg(all(test, unix))]
-pub(crate) fn assert_syncs_a_sealed_file(driver: &mut impl crate::Driver, root: &Path) {
-    use crate::{Done, Effect, IoError, Tag};
-    let name = |it: &str| some(FileName::new(it));
-    let mut one = |effect: Effect| {
-        let mut seen = Vec::new();
-        if let Err(error) = crate::run_until_idle(&mut *driver, &mut vec![effect], |done, _| {
-            seen.push(done.done)
-        }) {
-            panic!("the effect ends: {error:?}");
-        }
-        let [done] = &seen[..] else { panic!("{seen:?}") };
-        done.clone()
-    };
-    ok(std::fs::create_dir_all(root.join("sealed")));
-    let sealed = root.join("sealed/out");
-    ok(std::fs::write(&sealed, b"placed"));
-    ok(seal(&sealed, 0o444));
-    let out = name("sealed/out");
-    assert_eq!(one(Effect::Sync { file: out.clone(), tag: Tag(1) }), Done::Synced);
-    assert_eq!(one(Effect::Barrier { file: out.clone(), tag: Tag(2) }), Done::Ordered);
-    assert_eq!(one(Effect::Sync { file: out.clone(), tag: Tag(3) }), Done::Synced);
-
-    let root_user = crate::raw::euid() == 0;
-    let before = OpenOptions::new().append(true).create(true).open(&sealed);
-    match root_user {
-        false => assert_eq!(
-            before.as_ref().map(|_| ()).map_err(io::Error::kind),
-            Err(io::ErrorKind::PermissionDenied),
-            "the control: the write-open a sync made before is refused"
-        ),
-        true => assert!(before.is_ok(), "root opens a read-only file for writing: {before:?}"),
-    }
-    drop(before);
-    let append = one(Effect::Append { file: out.clone(), bytes: b"!".to_vec(), tag: Tag(4) });
-    match root_user {
-        false => assert!(
-            matches!(&append, Done::Failed(IoError(why)) if why.contains("Permission denied")),
-            "the control: an append to the sealed file is refused: {append:?}"
-        ),
-        true => assert_eq!(append, Done::Appended),
-    }
-    if !root_user {
-        assert_eq!(ok(std::fs::read(&sealed)), b"placed");
-    }
-
-    // Missing: made, as a sync and a barrier always made it.
-    assert_eq!(one(Effect::Sync { file: name("sealed/new"), tag: Tag(5) }), Done::Synced);
-    assert_eq!(ok(std::fs::read(root.join("sealed/new"))), b"");
-    assert_eq!(one(Effect::Barrier { file: name("sealed/barrier"), tag: Tag(6) }), Done::Ordered);
-    assert!(root.join("sealed/barrier").is_file());
-
-    // A writable file a sync opened first is appended to after it, through a descriptor that
-    // can write.
-    ok(std::fs::write(root.join("sealed/plain"), b"plain"));
-    let plain = name("sealed/plain");
-    assert_eq!(one(Effect::Sync { file: plain.clone(), tag: Tag(7) }), Done::Synced);
-    let more = Effect::Append { file: plain.clone(), bytes: b" more".to_vec(), tag: Tag(8) };
-    assert_eq!(one(more), Done::Appended);
-    assert_eq!(one(Effect::Sync { file: plain, tag: Tag(9) }), Done::Synced);
-    assert_eq!(ok(std::fs::read(root.join("sealed/plain"))), b"plain more");
-    // Writable again, so the test's directory can be removed.
-    ok(set_mode(&sealed, 0o644));
-}
 
 #[cfg(all(test, unix))]
 mod tests {

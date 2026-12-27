@@ -24,7 +24,7 @@ pub use given::platform;
 /// Ambient (rule 75): reads this process's environment from nowhere. The capability form is
 /// [`base_in`] of the `TMPDIR` its caller read from its `Env`. Deleted by batch P5-temp once
 /// its callers have moved.
-pub fn base() -> PathBuf {
+pub(crate) fn base() -> PathBuf {
     #[cfg(unix)]
     {
         base_in(env::var_os("TMPDIR").as_deref().map(Path::new), &platform())
@@ -37,7 +37,7 @@ pub fn base() -> PathBuf {
 
 /// A new directory under [`base`], removed with all it holds when this drops.
 #[derive(Debug)]
-pub struct TempDir {
+pub(crate) struct TempDir {
     path: PathBuf,
 }
 
@@ -45,7 +45,7 @@ impl TempDir {
     /// Exclusively create an empty directory with a process id, counter and random suffix.
     /// A collision leaves the existing entry untouched. The prefix must be a filename
     /// fragment without separators, NUL or `..`.
-    pub fn new(prefix: &str) -> io::Result<TempDir> {
+    pub(crate) fn new(prefix: &str) -> io::Result<TempDir> {
         TempDir::new_in(&base(), prefix, false)
     }
 
@@ -54,7 +54,7 @@ impl TempDir {
     /// fit in its address (104 bytes on macOS, 108 on Linux), which a long `TMPDIR` (macOS's
     /// `/var/folders/...`, a Nix shell's) leaves no room for. Reserve at least nine bytes
     /// on Unix for the separator, socket filename and terminating NUL.
-    pub fn for_socket(prefix: &str) -> io::Result<TempDir> {
+    pub(crate) fn for_socket(prefix: &str) -> io::Result<TempDir> {
         let short = Path::new("/tmp");
         match short.is_dir() {
             true => TempDir::new_in(short, prefix, true),
@@ -64,7 +64,7 @@ impl TempDir {
 
     /// [`TempDir::for_socket`] for a test: a failure to make it fails the test, naming the
     /// directory.
-    pub fn for_test_socket(prefix: &str) -> TempDir {
+    pub(crate) fn for_test_socket(prefix: &str) -> TempDir {
         match TempDir::for_socket(prefix) {
             Ok(dir) => dir,
             Err(e) => std::panic::resume_unwind(Box::new_in(
@@ -145,7 +145,7 @@ impl TempDir {
 
     /// A new directory as [`TempDir::new`] makes it, for a test: a failure to make it fails
     /// the test, naming the directory.
-    pub fn for_test(prefix: &str) -> TempDir {
+    pub(crate) fn for_test(prefix: &str) -> TempDir {
         match TempDir::new(prefix) {
             Ok(dir) => dir,
             Err(e) => std::panic::resume_unwind(Box::new_in(
@@ -155,12 +155,12 @@ impl TempDir {
         }
     }
 
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.path
     }
 
     /// `path` joined to the directory.
-    pub fn join(&self, path: impl AsRef<Path>) -> PathBuf {
+    pub(crate) fn join(&self, path: impl AsRef<Path>) -> PathBuf {
         self.path.join(path)
     }
 }

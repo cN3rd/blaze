@@ -55,14 +55,14 @@ use std::{
 use crate::{Cache, Done, Effect, FileName, descriptors::Descriptors};
 
 /// The seam: how a file thread opens the file of an effect a kept descriptor can serve.
-pub trait Opening: Send + Sync + 'static {
+pub(crate) trait Opening: Send + Sync + 'static {
     /// Whether through the table of kept descriptors.
     const KEPT: bool;
 }
 
 /// By its name, for each effect: the control.
 #[derive(Clone, Copy, Debug)]
-pub struct ByName;
+pub(crate) struct ByName;
 
 impl Opening for ByName {
     const KEPT: bool = false;
@@ -70,7 +70,7 @@ impl Opening for ByName {
 
 /// Through the driver's kept descriptors: a file opened at its first such effect or read.
 #[derive(Clone, Copy, Debug)]
-pub struct Kept;
+pub(crate) struct Kept;
 
 impl Opening for Kept {
     const KEPT: bool = true;
@@ -79,12 +79,12 @@ impl Opening for Kept {
 /// The opens by name of the effects [`Kept`] covers, made since the driver started: one each
 /// under [`ByName`]; under [`Kept`] only those that made a missing file (the module's rule).
 #[derive(Debug, Default)]
-pub struct OpenCount {
+pub(crate) struct OpenCount {
     by_name: AtomicU64,
 }
 
 impl OpenCount {
-    pub fn by_name(&self) -> u64 {
+    pub(crate) fn by_name(&self) -> u64 {
         self.by_name.load(Relaxed)
     }
 }

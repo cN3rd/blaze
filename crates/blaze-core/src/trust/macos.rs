@@ -235,7 +235,7 @@ struct Keys<'f> {
 }
 
 /// The system's roots, as the user and the admin left them.
-pub fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustError> {
+pub(crate) fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustError> {
     let f = Frameworks::get().map_err(|looked| TrustError { looked: vec![looked] })?;
     let mut looked = Vec::new();
     let fail = |looked: Vec<Looked>| Err(TrustError { looked });

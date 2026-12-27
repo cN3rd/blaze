@@ -65,7 +65,7 @@ impl Names {
     }
 
     /// Adds `name` if it is a [`FileName`]'s text; `false`, adding nothing, if not.
-    pub fn push_str(&mut self, name: &str) -> bool {
+    pub(crate) fn push_str(&mut self, name: &str) -> bool {
         let ok = FileName::is_valid(name);
         if ok {
             self.push_unchecked(name);
@@ -75,7 +75,7 @@ impl Names {
 
     /// Adds a required row. Invalid text never enters the column and causes the whole
     /// [`crate::Effect::Stamp`] to fail until [`Self::clear`].
-    pub fn push_checked(&mut self, name: &str) {
+    pub(crate) fn push_checked(&mut self, name: &str) {
         match FileName::validate(name) {
             Ok(()) => self.push_unchecked(name),
             Err(why) => {
@@ -88,7 +88,7 @@ impl Names {
 
     /// Copy a column after checking that its offsets partition the bytes into valid
     /// NUL-terminated file names.
-    pub fn from_checked(bytes: &[u8], starts: &[u32]) -> Option<Names> {
+    pub(crate) fn from_checked(bytes: &[u8], starts: &[u32]) -> Option<Names> {
         if starts.is_empty() != bytes.is_empty() || starts.first().is_some_and(|&at| at != 0) {
             return None;
         }
@@ -104,7 +104,7 @@ impl Names {
     }
 
     /// `dir`, a `/`, then `rest`, if that is a name.
-    pub fn push_joined(&mut self, dir: &str, rest: &str) -> bool {
+    pub(crate) fn push_joined(&mut self, dir: &str, rest: &str) -> bool {
         let start = self.bytes.len();
         self.bytes.extend_from_slice(dir.as_bytes());
         if !dir.is_empty() {
@@ -136,15 +136,15 @@ impl Names {
         self.record_start(start);
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.starts.len() + self.wide.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.starts.is_empty() && self.wide.is_empty()
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.bytes.clear();
         self.starts.clear();
         self.wide.clear();
@@ -153,7 +153,7 @@ impl Names {
 
     /// The name at `at` with its NUL. An absent row is the empty C string,
     /// which cannot be a valid file name.
-    pub fn with_nul(&self, at: usize) -> &[u8] {
+    pub(crate) fn with_nul(&self, at: usize) -> &[u8] {
         if at >= self.len() {
             return b"\0";
         }
@@ -167,17 +167,17 @@ impl Names {
     }
 
     /// The name at `at`, or the empty string for an absent row.
-    pub fn get(&self, at: usize) -> &str {
+    pub(crate) fn get(&self, at: usize) -> &str {
         let bytes = self.with_nul(at);
         core::str::from_utf8(bytes.strip_suffix(b"\0").unwrap_or_default()).unwrap_or_default()
     }
 
     /// The name at `at` as a C string, or the empty C string for an absent row.
-    pub fn c_str(&self, at: usize) -> &core::ffi::CStr {
+    pub(crate) fn c_str(&self, at: usize) -> &core::ffi::CStr {
         core::ffi::CStr::from_bytes_with_nul(self.with_nul(at)).unwrap_or_default()
     }
 
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = &str> + '_ {
+    pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = &str> + '_ {
         (0..self.len()).map(|at| self.get(at))
     }
 }
@@ -191,18 +191,18 @@ impl Names {
 #[repr(C)]
 pub struct Stamp {
     /// The inode (NTFS: the file reference number): a file replaced by a rename has another.
-    pub ino: u64,
-    pub size: u64,
-    pub mtime_ns: u64,
+    pub(crate) ino: u64,
+    pub(crate) size: u64,
+    pub(crate) mtime_ns: u64,
     /// The inode's change time (NTFS: `ChangeTime`): moves on a chmod, a rename or a link too.
-    pub ctime_ns: u64,
+    pub(crate) ctime_ns: u64,
     /// The device the inode is on, as [`crate::Meta::dev`] of the same driver says it
     /// (`st_dev`; Linux `makedev(stx_dev_major, stx_dev_minor)`; macOS `ATTR_CMN_DEVID`, an
     /// `i32` widened as `st_dev` is; 0 where the driver's `Meta` says 0: Windows and WASI): a
     /// file on another mount with the same inode number is another file. A batched stamp
     /// proves exactly what a stat's `Meta` does (blaze-cli sweep.rs, "batched looks").
-    pub dev: u64,
-    pub mode: u32,
+    pub(crate) dev: u64,
+    pub(crate) mode: u32,
 }
 
 const _: () = assert!(core::mem::size_of::<Stamp>() == 48);
@@ -220,11 +220,11 @@ pub(crate) fn word<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
 
 impl Stamp {
     /// Of a name with nothing there.
-    pub const GONE: Stamp = Stamp { ino: 0, size: 0, mtime_ns: 0, ctime_ns: 0, dev: 0, mode: 0 };
+    pub(crate) const GONE: Stamp = Stamp { ino: 0, size: 0, mtime_ns: 0, ctime_ns: 0, dev: 0, mode: 0 };
 
     /// Of a name the system would not say anything of (no permission, an I/O error): moved
     /// from any stamp a file had, so the asker looks at it and meets the error itself.
-    pub const UNKNOWN: Stamp = Stamp {
+    pub(crate) const UNKNOWN: Stamp = Stamp {
         ino: u64::MAX,
         size: u64::MAX,
         mtime_ns: u64::MAX,
@@ -233,41 +233,41 @@ impl Stamp {
         mode: u32::MAX,
     };
 
-    pub fn is_unknown(&self) -> bool {
+    pub(crate) fn is_unknown(&self) -> bool {
         *self == Stamp::UNKNOWN
     }
 
     /// Bytes of one in [`Stamp::encode`].
-    pub const BYTES: usize = 44;
+    pub(crate) const BYTES: usize = 44;
 
-    pub fn is_gone(&self) -> bool {
+    pub(crate) fn is_gone(&self) -> bool {
         self.mode == 0
     }
 
-    pub fn is_dir(&self) -> bool {
+    pub(crate) fn is_dir(&self) -> bool {
         !self.is_unknown() && self.mode & S_IFMT == S_IFDIR
     }
 
-    pub fn is_link(&self) -> bool {
+    pub(crate) fn is_link(&self) -> bool {
         !self.is_unknown() && self.mode & S_IFMT == S_IFLNK
     }
 
-    pub fn is_file(&self) -> bool {
+    pub(crate) fn is_file(&self) -> bool {
         !self.is_unknown() && self.mode & S_IFMT == S_IFREG
     }
 
-    pub fn executable(&self) -> bool {
+    pub(crate) fn executable(&self) -> bool {
         self.mode & 0o111 != 0
     }
 
     /// Whether the file changed between `self` and `now`: anything a write, a replace, a
     /// chmod, a rename over it or a removal moves.
-    pub fn moved(&self, now: &Stamp) -> bool {
+    pub(crate) fn moved(&self, now: &Stamp) -> bool {
         self != now
     }
 
     /// Little-endian, `BYTES` long, as an image keeps it.
-    pub fn encode(&self, out: &mut cap::Vec<u8>) -> Result<(), AllocFailure>
+    pub(crate) fn encode(&self, out: &mut cap::Vec<u8>) -> Result<(), AllocFailure>
     {
         out.try_reserve(Self::BYTES)?;
         out.try_extend_from_slice(&self.ino.to_le_bytes())?;
@@ -279,7 +279,7 @@ impl Stamp {
     }
 
     /// Of [`Stamp::encode`]'s bytes, read in place; `None` when fewer than `BYTES`.
-    pub fn decode(bytes: &[u8]) -> Option<Stamp> {
+    pub(crate) fn decode(bytes: &[u8]) -> Option<Stamp> {
         Some(Stamp {
             ino: u64::from_le_bytes(word(bytes, 0)?),
             size: u64::from_le_bytes(word(bytes, 8)?),
@@ -311,16 +311,16 @@ pub enum Cursor {
 
 impl Cursor {
     /// Bytes of one in [`Cursor::encode`].
-    pub const BYTES: usize = 25;
+    pub(crate) const BYTES: usize = 25;
 
     /// A kind byte and three words, little-endian, as an image keeps it.
-    pub fn encode(&self, out: &mut Vec<u8>) {
+    pub(crate) fn encode(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.to_bytes());
     }
 
     /// [`Cursor::encode`]'s bytes, with no allocation: the one encoder of the form (the
     /// journal helper's wire carries them opaque, blaze-watch helper.rs `JournalAt`).
-    pub fn to_bytes(&self) -> [u8; Cursor::BYTES] {
+    pub(crate) fn to_bytes(&self) -> [u8; Cursor::BYTES] {
         let mut out = [0u8; Cursor::BYTES];
         let [kind, payload @ ..] = &mut out;
         let mut rest = payload.iter_mut();
@@ -352,7 +352,7 @@ impl Cursor {
     }
 
     /// Of [`Cursor::encode`]'s bytes; `None` for fewer than `BYTES` or an unknown kind.
-    pub fn decode(bytes: &[u8]) -> Option<Cursor> {
+    pub(crate) fn decode(bytes: &[u8]) -> Option<Cursor> {
         let bytes = bytes.get(..Self::BYTES)?;
         let first = u64::from_le_bytes(word(bytes, 1)?);
         let second = u64::from_le_bytes(word(bytes, 9)?);
@@ -418,23 +418,23 @@ pub struct Journaled {
     /// Files and directories strictly beneath the watched one the journal names as made,
     /// written, removed or renamed (from or to), each once, sorted. Never the watched
     /// directory itself: that is [`Journaled::itself`].
-    pub files: Vec<FileName>,
+    pub(crate) files: Vec<FileName>,
     /// Subtrees strictly beneath the watched directory whose changes the journal could not
     /// name, each with why. All of the watched directory is [`Journaled::whole`].
-    pub lost: Vec<(FileName, Lost)>,
+    pub(crate) lost: Vec<(FileName, Lost)>,
     /// All of the watched directory lost, and why (a reset, dropped events, a rescan of it, a
     /// move of it): every name beneath it may have changed. One field for any directory, so
     /// the driver's root ([`crate::DirName::Root`], which no [`FileName`] names) is said as a
     /// named one is.
-    pub whole: Option<Lost>,
+    pub(crate) whole: Option<Lost>,
     /// An event named the watched directory itself, not a loss (its own metadata: a mode, a
     /// time). Each entry made, removed or renamed beneath it is a name of its own in `files`.
-    pub itself: bool,
+    pub(crate) itself: bool,
     /// Where the journal is once these are taken: a watch from it is told only what is after.
-    pub cursor: Cursor,
+    pub(crate) cursor: Cursor,
     /// Every change made before the watch started is in this batch or an earlier one; every
     /// batch after it is live.
-    pub caught_up: bool,
+    pub(crate) caught_up: bool,
 }
 
 /// The first batch of an [`crate::Effect::Journal`] where the system keeps no journal across
@@ -459,16 +459,6 @@ pub(crate) fn first_on_linux(since: &Cursor) -> crate::Done {
     }))
 }
 
-/// The refusal of an [`crate::Effect::Journal`] of the driver's root by a driver that watches
-/// named directories only (io_uring's inotify walk; the threads driver and IOCP refuse as their
-/// own `io::Error`s): a typed failure naming the driver, never a narrower watch. bstd asks no
-/// journal where the system keeps none (Linux), so this is reached only by a direct caller; the
-/// native driver of macOS (kqueue.rs, through fsevents.rs) journals the root.
-#[cfg(target_os = "linux")]
-pub(crate) fn root_not_journaled(driver: &'static str) -> crate::Done {
-    // alloc: an error path.
-    crate::Done::Failed(crate::IoError(format!("a journal of the driver's root: the {driver} driver journals named directories only")))
-}
 
 /// A watch's batch as a journal's on a system with no journal (Linux): changes it dropped
 /// are the whole watched directory lost. Anything but [`crate::Done::Changed`] is as it was.

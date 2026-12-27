@@ -48,7 +48,7 @@ const CHUNKS: usize = 1024;
 
 /// The most regions registered at once: a store's pool registers one, and a test binary holds
 /// hundreds of stores. The table grows to this a chunk at a time.
-pub const REGIONS: usize = CHUNK * CHUNKS;
+pub(crate) const REGIONS: usize = CHUNK * CHUNKS;
 
 /// What a read or write that bypasses the page cache ([`Cache::Bypassed`]) must be a whole
 /// number of: its file offset, its span's address and its span's length. 4 KiB: every NVMe
@@ -70,15 +70,15 @@ pub struct SpanRegion {
 /// from.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct Span {
-    pub region: SpanRegion,
-    pub offset: u64,
-    pub len: u32,
+    pub(crate) region: SpanRegion,
+    pub(crate) offset: u64,
+    pub(crate) len: u32,
 }
 
 impl Span {
     /// The offset one past its last byte, saturated for malformed spans so even
     /// a refusal can display them. No registered allocation reaches u64::MAX.
-    pub fn end(&self) -> u64 {
+    pub(crate) fn end(&self) -> u64 {
         self.offset.saturating_add(u64::from(self.len))
     }
 }
@@ -198,8 +198,8 @@ pub struct Spans;
 
 /// No capacity for a region, in the registry or in the backing allocation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct SpansFull {
-    pub name: &'static str,
+pub(crate) struct SpansFull {
+    pub(crate) name: &'static str,
 }
 
 impl fmt::Display for SpansFull {
@@ -229,7 +229,7 @@ impl Spans {
     /// Dropping the guard must happen before any later use of stale spans for IO. A driver
     /// writes into the bytes from another thread (the threads driver, the kernel), so a read
     /// of them that races a read in flight is a data race.
-    pub unsafe fn register(
+    pub(crate) unsafe fn register(
         name: &'static str,
         base: NonNull<u8>,
         len: usize,
@@ -271,7 +271,7 @@ impl Spans {
     }
 
     /// How many regions are registered now.
-    pub fn registered() -> usize {
+    pub(crate) fn registered() -> usize {
         (0..CHUNKS)
             .map_while(chunk)
             .flatten()
@@ -290,25 +290,25 @@ pub struct Registered {
 }
 
 impl Registered {
-    pub fn region(&self) -> SpanRegion {
+    pub(crate) fn region(&self) -> SpanRegion {
         self.region
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.len
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len == 0
     }
 
-    pub fn name(&self) -> &'static str {
+    pub(crate) fn name(&self) -> &'static str {
         self.name
     }
 
     /// `len` bytes at `offset` of the region. Not checked here: a driver refuses a span past
     /// the region's end, naming it.
-    pub fn span(&self, offset: u64, len: u32) -> Span {
+    pub(crate) fn span(&self, offset: u64, len: u32) -> Span {
         Span { region: self.region, offset, len }
     }
 }
@@ -517,32 +517,11 @@ pub(crate) fn resolve(
     }
 }
 
-/// A read into `span` carried out by a driver outside this crate (a model's file system, which
-/// holds its files' bytes itself): `bytes`, what the file holds from `at` on, copied into the
-/// span's first bytes, as many as fit, and how many that was. The span's bytes past them are
-/// left as they were. Refused as every driver refuses a span ([`resolve`]).
-pub fn read_into(
-    span: &Span,
-    file: &FileName,
-    at: u64,
-    cache: Cache,
-    bytes: &[u8],
-) -> Result<u32, IoError> {
-    let resolved = resolve(span, file, at, cache, "reading")?;
-    resolved.with_mut(|into| {
-        let len = into.len().min(bytes.len());
-        let invalid = || refusal(span, file, at, "reading", format_args!("invalid read length {len}"));
-        let count = u32::try_from(len).map_err(|_| invalid())?;
-        let target = into.get_mut(..len).ok_or_else(invalid)?;
-        target.copy_from_slice(bytes.get(..len).ok_or_else(invalid)?);
-        Ok(count)
-    })
-}
 
 /// A write from `span` carried out by a driver outside this crate: the span's bytes as they
 /// are now, copied, for the driver to put at `at` of `file`. Refused as every driver refuses a
 /// span ([`resolve`]).
-pub fn written_from(
+pub(crate) fn written_from(
     span: &Span,
     file: &FileName,
     at: u64,
@@ -589,7 +568,7 @@ impl Memory {
     /// [`crate::sim::Sim`], which touches the memory only inside its `poll` and `crash` on the
     /// calling thread, no call is a data race; one that breaks the contract reads what the
     /// simulation scribbled, which is what a test of the asker's contract looks for.
-    pub unsafe fn new(name: &'static str, len: usize) -> Result<Memory, SpansFull> {
+    pub(crate) unsafe fn new(name: &'static str, len: usize) -> Result<Memory, SpansFull> {
         let align = usize::try_from(DIRECT_ALIGN).map_err(|_| SpansFull { name })?;
         let layout = Layout::from_size_align(len.max(1), align).map_err(|_| SpansFull { name })?;
         // SAFETY: the layout's size is at least one byte (`layout`).
@@ -603,20 +582,20 @@ impl Memory {
         Ok(Memory { registered, allocation })
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.registered.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.registered.is_empty()
     }
 
-    pub fn region(&self) -> SpanRegion {
+    pub(crate) fn region(&self) -> SpanRegion {
         self.registered.region()
     }
 
     /// `len` bytes at `offset`.
-    pub fn span(&self, offset: u64, len: u32) -> Span {
+    pub(crate) fn span(&self, offset: u64, len: u32) -> Span {
         Span { region: self.region(), offset, len }
     }
 
@@ -625,7 +604,7 @@ impl Memory {
     }
 
     /// Copy into `into`, refusing a range outside this memory before touching either buffer.
-    pub fn read(&self, offset: usize, into: &mut [u8]) -> Result<(), IoError> {
+    pub(crate) fn read(&self, offset: usize, into: &mut [u8]) -> Result<(), IoError> {
         if !self.contains(offset, into.len()) {
             return Err(IoError(format!("read {} bytes at {offset} outside {self:?}", into.len())));
         }
@@ -637,7 +616,7 @@ impl Memory {
     }
 
     /// Copy `bytes` at `offset`, refusing a range outside this memory before writing.
-    pub fn write(&mut self, offset: usize, bytes: &[u8]) -> Result<(), IoError> {
+    pub(crate) fn write(&mut self, offset: usize, bytes: &[u8]) -> Result<(), IoError> {
         if !self.contains(offset, bytes.len()) {
             return Err(IoError(format!("write {} bytes at {offset} outside {self:?}", bytes.len())));
         }
@@ -650,7 +629,7 @@ impl Memory {
 
     /// `len` bytes at `offset` set to `byte`: memory given back to the system and not to be read
     /// (the pool's DST poisons evicted pages with `0xDB`). Refuses a range outside this memory.
-    pub fn fill(&mut self, offset: usize, len: usize, byte: u8) -> Result<(), IoError> {
+    pub(crate) fn fill(&mut self, offset: usize, len: usize, byte: u8) -> Result<(), IoError> {
         if !self.contains(offset, len) {
             return Err(IoError(format!("fill {len} bytes at {offset} outside {self:?}")));
         }

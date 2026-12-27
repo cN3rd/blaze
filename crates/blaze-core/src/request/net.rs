@@ -74,25 +74,25 @@ impl fmt::Display for NetError {
 /// Options for binding a stream listener (`Effect::Listen`).
 // #[blaze::args]
 pub struct ListenOpts {
-    pub addr: Address,
+    pub(crate) addr: Address,
 }
 
 /// Options for connecting a stream socket (`Effect::Connect`).
 // #[blaze::args]
 pub struct ConnectOpts {
-    pub addr: Address,
+    pub(crate) addr: Address,
 }
 
 /// Options for sending caller-owned DMA bytes over a connection (`Effect::Send`).
 // #[blaze::args]
 pub struct SendFromOpts<'a> {
-    pub buf: DmaBuf<'a>,
+    pub(crate) buf: DmaBuf<'a>,
 }
 
 /// Options for receiving bytes into a caller-owned DMA buffer (`Effect::Recv`).
 // #[blaze::args]
 pub struct RecvIntoOpts<'a> {
-    pub buf: DmaBuf<'a>,
+    pub(crate) buf: DmaBuf<'a>,
 }
 
 // ---------------------------------------------------------------------------
@@ -107,7 +107,7 @@ pub struct Listen<'io> {
 
 impl<'io> Listen<'io> {
     #[inline]
-    pub fn new(opts: ListenOpts) -> Self {
+    pub(crate) fn new(opts: ListenOpts) -> Self {
         Self { addr: opts.addr, _brand: PhantomData }
     }
 }
@@ -141,7 +141,7 @@ pub struct Connect<'io> {
 
 impl<'io> Connect<'io> {
     #[inline]
-    pub fn new(opts: ConnectOpts) -> Self {
+    pub(crate) fn new(opts: ConnectOpts) -> Self {
         Self { addr: opts.addr, _brand: PhantomData }
     }
 }
@@ -210,33 +210,33 @@ impl<'io> Request for Unlisten<'io> {
 
 impl<'io> Listener<'io> {
     #[inline]
-    pub fn accept(&self) -> Accept<'io> {
+    pub(crate) fn accept(&self) -> Accept<'io> {
         Accept { listener: self.id() }
     }
 
     /// Consumes this linear listener handle into an [`Unlisten`] request.
     
     #[inline]
-    pub fn unlisten(self) -> Unlisten<'io> {
+    pub(crate) fn unlisten(self) -> Unlisten<'io> {
         Unlisten { listener: self.into_id() }
     }
 }
 
 impl<'io> ConnHandle<'io> {
     #[inline]
-    pub fn send_from<'a>(&self, opts: SendFromOpts<'a>) -> SendFrom<'io, 'a> {
+    pub(crate) fn send_from<'a>(&self, opts: SendFromOpts<'a>) -> SendFrom<'io, 'a> {
         SendFrom { conn: self.id(), buf: opts.buf }
     }
 
     #[inline]
-    pub fn recv_into<'a>(&self, opts: RecvIntoOpts<'a>) -> RecvInto<'io, 'a> {
+    pub(crate) fn recv_into<'a>(&self, opts: RecvIntoOpts<'a>) -> RecvInto<'io, 'a> {
         RecvInto { conn: self.id(), buf: opts.buf }
     }
 
     /// Consumes this linear connection handle into a [`CloseConn`] request.
     
     #[inline]
-    pub fn close(self) -> CloseConn<'io> {
+    pub(crate) fn close(self) -> CloseConn<'io> {
         CloseConn { conn: self.into_id() }
     }
 }

@@ -871,7 +871,7 @@ mod termination {
     #[test]
     fn every_entry_point_finishes_on_every_input() {
         let done = Arc::new(AtomicUsize::new(0));
-        let (finished, wait) = blaze_core::chan::unbounded();
+        let (finished, wait) = std::sync::mpsc::channel();
         let worker = {
             let done = Arc::clone(&done);
             std::thread::spawn(move || {
@@ -885,11 +885,11 @@ mod termination {
                     std::panic::resume_unwind(panic);
                 }
             }
-            Err(blaze_core::chan::RecvTimeoutError::Disconnected) => match worker.join() {
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => match worker.join() {
                 Ok(()) => unreachable!("the runs end by sending"),
                 Err(panic) => std::panic::resume_unwind(panic),
             },
-            Err(blaze_core::chan::RecvTimeoutError::Timeout) => panic!(
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!(
                 "run {} did not finish within {DEADLINE:?}: the grammar loops without starting \
                  a node, making an error or consuming a token",
                 done.load(Ordering::Relaxed)

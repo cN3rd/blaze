@@ -13,13 +13,13 @@ const END: &[u8] = b"-----END CERTIFICATE-----";
 
 /// Why a PEM text was refused, at byte `at` of it.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct PemError {
-    pub at: usize,
-    pub why: PemWhy,
+pub(crate) struct PemError {
+    pub(crate) at: usize,
+    pub(crate) why: PemWhy,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum PemWhy {
+pub(crate) enum PemWhy {
     /// A `BEGIN CERTIFICATE` line with no `END CERTIFICATE` after it.
     Unterminated,
     /// A block whose base64 is past what [`MOST_DER`] bytes encode to.
@@ -50,7 +50,7 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 
 /// Adds each certificate of `text` to `out`; how many blocks it held (a root already held is
 /// counted, not added twice). `scratch` holds one block's symbols and bytes at a time.
-pub fn certificates<A: Allocator, S: Allocator>(text: &[u8], out: &mut Roots<A>, scratch: S) -> Result<u32, PemError> {
+pub(crate) fn certificates<A: Allocator, S: Allocator>(text: &[u8], out: &mut Roots<A>, scratch: S) -> Result<u32, PemError> {
     // The base64 of MOST_DER bytes, padded.
     const MOST_SYMBOLS: usize = crate::chunks_for(MOST_DER, 3) * 4;
     let mut symbols: Vec<u8, &S> = Vec::new_in(&scratch);

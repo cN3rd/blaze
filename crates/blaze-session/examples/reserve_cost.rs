@@ -2,7 +2,7 @@
 //! against `reserve` (written in place through `Effect::MapWrite`, then cut, synced and
 //! renamed), on this machine's driver, under a directory of the disk to measure:
 //!
-//!     examplerun.sh blaze-core reserve_cost DIR
+//!     cargo run -p blaze-session --example reserve_cost -- DIR
 //!
 //! For each size, the median wall time of each form over several records, each under a key of
 //! its own, the bytes filled the same way in both. The size at which a task reserves rather
@@ -14,9 +14,9 @@ use std::time::Instant;
 
 use blaze_core::{
     Completion, Done, Driver, Effect, FileName, Tag,
-    reserve::{Next, Reserve},
     run_until_idle,
 };
+use blaze_session::reserve::{Next, Reserve};
 
 fn ask(driver: &mut impl Driver, effect: Effect) -> Done {
     let mut effects = vec![effect];

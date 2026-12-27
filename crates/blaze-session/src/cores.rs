@@ -1,20 +1,17 @@
-//! How many cores blaze's work runs on, and at what priority: the one home of both.
+//! Session worker budgets and process priority.
 //!
 //! A build sized to every core, at the priority of the terminal that started it, takes the
 //! machine from whoever sits at it: on 2026-11-03 a `blaze build --release` of blaze-engine ran
 //! 22 minutes at ~1,500% CPU on an 18-core Mac, load 154, and the GUI froze. So by default
-//! blaze leaves [`RESERVED`] cores free ([`Cores::budget`]) and lowers its own priority
-//! ([`lower`]); `BLAZE_CORES` ([`VAR`]) says otherwise:
+//! blaze leaves [`RESERVED`] cores free and lowers its own priority
+//! ([`apply_power_plan`]); `BLAZE_CORES` ([`VAR`]) says otherwise:
 //!
 //! - unset (or empty): [`default_budget`], at background priority;
 //! - `all`: every core, at normal priority (CI and ix VMs, where no one sits at the machine);
 //! - a whole number `n` of 1 or more: exactly `n`, at background priority.
 //!
-//! Every site that sizes job-level parallelism reads [`get`]: the daemon's plane, the process's
-//! worker pool (`blaze_graph::exec::shared`), test runs, the `NUM_JOBS` a build script is told.
-//! Where a child starts parallel work of its own (a build script's `cc`, a test binary's
-//! libtest threads) it is given a share of the budget ([`Cores::split`]), so the product stays
-//! near the budget rather than its square.
+//! [`Cores::resolve_power`] combines the observed host and the requested setting into
+//! the worker budget and priority applied when a session starts.
 
 use core::{fmt, num::NonZero};
 
@@ -23,14 +20,14 @@ pub const VAR: &str = "BLAZE_CORES";
 
 /// The cores the default budget leaves to the rest of the machine (the GUI, the terminal, the
 /// editor): two, enough for a window server and one app to stay responsive under a full build.
-pub const RESERVED: usize = 2;
+pub(crate) const RESERVED: usize = 2;
 
 /// How many ways the budget is split where each child runs parallel work of its own and
 /// blaze does not know how many such children run at once: a build script's `cc` (`NUM_JOBS`,
 /// with no shared jobserver), the test binaries `blaze test`'s live view runs at once. Four:
 /// the -sys build scripts of a workspace mostly run in a burst of a handful, and four children
 /// at a quarter each fill the budget; a lone one on the critical path still gets a quarter.
-pub const NESTED: usize = 4;
+pub(crate) const NESTED: usize = 4;
 
 /// What `BLAZE_CORES` says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +59,7 @@ impl PowerMode {
         }
     }
 
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Auto => "auto",
             Self::Eco => "eco",
@@ -72,7 +69,7 @@ impl PowerMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QosPolicy {
+pub(crate) enum QosPolicy {
     Full,
     Default,
     Utility,
@@ -81,28 +78,28 @@ pub enum QosPolicy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostEnvironment {
     pub total_cores: NonZero<usize>,
-    pub perf_cores: Option<NonZero<usize>>,
-    pub is_headless_or_ci: bool,
-    pub is_macos: bool,
+    pub(crate) perf_cores: Option<NonZero<usize>>,
+    pub(crate) is_headless_or_ci: bool,
+    pub(crate) is_macos: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PowerPlan {
-    pub mode: PowerMode,
+    pub(crate) mode: PowerMode,
     pub budget: NonZero<usize>,
-    pub qos: QosPolicy,
-    pub nice: Option<i32>,
+    pub(crate) qos: QosPolicy,
+    pub(crate) nice: Option<i32>,
 }
 
 /// The process's budget: how many cores its work runs on, and whether it runs at background
 /// priority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cores {
-    pub setting: Setting,
+    pub(crate) setting: Setting,
     /// The cores this machine lets the process use (`std::thread::available_parallelism`).
-    pub machine: NonZero<usize>,
+    pub(crate) machine: NonZero<usize>,
     /// How many cores job-level parallelism is sized to.
-    pub budget: NonZero<usize>,
+    pub(crate) budget: NonZero<usize>,
 }
 
 impl Cores {
@@ -130,7 +127,7 @@ impl Cores {
     }
 
     /// The budget `setting` gives on a machine of `machine` cores.
-    pub fn resolve(setting: Setting, machine: NonZero<usize>) -> Cores {
+    pub(crate) fn resolve(setting: Setting, machine: NonZero<usize>) -> Cores {
         let budget = match setting {
             Setting::Default => default_budget(machine),
             Setting::All => machine,
@@ -140,19 +137,19 @@ impl Cores {
     }
 
     /// Whether the process runs at background priority: every setting but `all`.
-    pub fn lowered(&self) -> bool {
+    pub(crate) fn lowered(&self) -> bool {
         !matches!(self.setting, Setting::All)
     }
 
     /// One of `parts` equal shares of the budget, at least 1: what each of `parts` children
     /// that run at once gets for parallel work of its own.
-    pub fn split(&self, parts: usize) -> NonZero<usize> {
+    pub(crate) fn split(&self, parts: usize) -> NonZero<usize> {
         split(self.budget, parts)
     }
 
     /// Whether a process with `other` runs work the same way: the same budget at the same
     /// priority (`BLAZE_CORES` unset and `BLAZE_CORES=<the default budget>` agree).
-    pub fn agrees(&self, other: &Cores) -> bool {
+    pub(crate) fn agrees(&self, other: &Cores) -> bool {
         self.budget == other.budget && self.lowered() == other.lowered()
     }
 }
@@ -176,12 +173,12 @@ impl fmt::Display for Cores {
 }
 
 /// The default budget on a machine of `machine` cores: [`RESERVED`] fewer, at least 1.
-pub fn default_budget(machine: NonZero<usize>) -> NonZero<usize> {
+pub(crate) fn default_budget(machine: NonZero<usize>) -> NonZero<usize> {
     NonZero::new(machine.get().saturating_sub(RESERVED)).unwrap_or(NonZero::<usize>::MIN)
 }
 
 /// One of `parts` equal shares of `budget`, rounded down, at least 1 (`parts` of 0 is 1).
-pub fn split(budget: NonZero<usize>, parts: usize) -> NonZero<usize> {
+pub(crate) fn split(budget: NonZero<usize>, parts: usize) -> NonZero<usize> {
     NonZero::new(budget.get() / parts.max(1)).unwrap_or(NonZero::<usize>::MIN)
 }
 
@@ -244,19 +241,10 @@ impl core::error::Error for CoresError {}
 /// # Errors
 ///
 /// As [`parse`].
-pub fn of(value: Option<&std::ffi::OsStr>, machine: NonZero<usize>) -> Result<Cores, CoresError> {
+pub(crate) fn of(value: Option<&std::ffi::OsStr>, machine: NonZero<usize>) -> Result<Cores, CoresError> {
     parse(value).map(|setting| Cores::resolve(setting, machine))
 }
 
-/// The cores this machine lets the process use.
-///
-/// # Errors
-///
-/// When the OS can't say, naming the call.
-pub fn machine() -> Result<NonZero<usize>, CoresError> {
-    // alloc: error path, once
-    std::thread::available_parallelism().map_err(|why| CoresError::Machine { why: why.to_string() })
-}
 
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "sysctlbyname writes the count into a stack integer")]
@@ -294,29 +282,12 @@ pub fn detect_host_environment(
     }
 }
 
-/// This process's budget, from its own `BLAZE_CORES` and the machine, read once: every site
-/// that sizes parallelism asks this, so one process never runs two budgets.
-///
-/// # Errors
-///
-/// As [`of`] and [`machine`]; the same error on every call.
-pub fn get() -> Result<Cores, CoresError> {
-    #[expect(
-        clippy::disallowed_types,
-        reason = "the process's one budget: its priority is the process's, and the process-wide worker pool is \
-                  sized by it before anything could pass it there"
-    )]
-    static CORES: std::sync::OnceLock<Result<Cores, CoresError>> = std::sync::OnceLock::new();
-    CORES
-        .get_or_init(|| machine().and_then(|machine| of(std::env::var_os(VAR).as_deref(), machine)))
-        .clone() // clone: an error's text at most, once per site
-}
 
 /// Why the process's priority was not lowered: the call, and what the OS said.
 #[derive(Debug)]
 pub struct PriorityError {
-    pub call: &'static str,
-    pub why: std::io::Error,
+    pub(crate) call: &'static str,
+    pub(crate) why: std::io::Error,
 }
 
 impl fmt::Display for PriorityError {
@@ -333,7 +304,7 @@ impl fmt::Display for PriorityError {
 impl core::error::Error for PriorityError {}
 
 /// The nice value a lowered process runs at.
-pub const NICE: i32 = 10;
+pub(crate) const NICE: i32 = 10;
 
 /// Applies the plan on the calling thread, before it starts workers.
 pub fn apply_power_plan(plan: &PowerPlan) -> Result<(), PriorityError> {
@@ -342,7 +313,7 @@ pub fn apply_power_plan(plan: &PowerPlan) -> Result<(), PriorityError> {
     }
     #[cfg(target_os = "macos")]
     {
-        use crate::threads::qos::{Qos, set_this_thread};
+        use crate::qos::{Qos, set_this_thread};
 
         let class = match plan.qos {
             QosPolicy::Full => return Ok(()),
@@ -355,39 +326,6 @@ pub fn apply_power_plan(plan: &PowerPlan) -> Result<(), PriorityError> {
     Ok(())
 }
 
-/// Lowers this process to background priority when `cores` says so ([`Cores::lowered`]), so
-/// every thread it starts and every process it spawns (linkers, build scripts, tests, the
-/// daemon a CLI starts) inherits it. Call it on the main thread before any other thread
-/// starts: on Linux a nice value is a thread's, inherited by the threads and processes it
-/// starts.
-///
-/// The mechanism, on Linux and macOS alike, is `setpriority(PRIO_PROCESS, 0, 10)`: nice 10,
-/// which a child inherits across fork and exec. On macOS `setpriority(PRIO_DARWIN_PROCESS, 0,
-/// PRIO_DARWIN_BG)` is not used: getpriority(2) says it sets the scheduling priority "to the
-/// lowest value", throttles disk IO as `setiopolicy_np` does and throttles network IO, and on
-/// Apple silicon background threads run on the efficiency cores alone. A build reads and
-/// writes its store all the time and fetches packages, so that would make it several times
-/// slower, not just polite. `QOS_CLASS_UTILITY` is not used either: blaze's worker pool
-/// measured utility workers starved to ~2% of a core each on a loaded host (2026-11-02,
-/// `blaze_graph::pool`), so its workers instead drop from `user-initiated` to `default` when
-/// the process is lowered, below every GUI's interactive work.
-///
-/// Idempotent: a process already at nice 10 or lower priority (a daemon started by a lowered
-/// CLI inherits it) is left as it is; it is never raised, which an unprivileged process can't.
-///
-/// # Errors
-///
-/// The call that failed and the errno. The caller logs it as a warning and goes on: this is the
-/// one refusal that would be worse than continuing. A build at normal priority is what blaze
-/// did before; refusing to build because politeness failed (a sandbox that forbids
-/// `setpriority`, a platform without it) would stop work no one asked to stop, and the warning
-/// names what happened and how to say it is meant.
-pub fn lower(cores: &Cores) -> Result<(), PriorityError> {
-    if !cores.lowered() {
-        return Ok(());
-    }
-    nice_at_least(NICE)
-}
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn nice_at_least(nice: i32) -> Result<(), PriorityError> {
@@ -423,8 +361,16 @@ mod tests {
         QosPolicy, Setting, default_budget, of, parse, split,
     };
 
+    fn ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+        result.expect("power policy test fixture")
+    }
+
+    fn some<T>(value: Option<T>) -> T {
+        value.expect("power policy test fixture")
+    }
+
     fn n(it: usize) -> NonZero<usize> {
-        crate::some(NonZero::new(it))
+        some(NonZero::new(it))
     }
 
     #[test]
@@ -443,9 +389,9 @@ mod tests {
         use PowerMode::{Auto, Eco, Max};
         use QosPolicy::{Default, Full, Utility};
 
-        let all = crate::ok(parse(Some(OsStr::new("all"))));
-        let exact = crate::ok(parse(Some(OsStr::new("40"))));
-        let unset = crate::ok(parse(None));
+        let all = ok(parse(Some(OsStr::new("all"))));
+        let exact = ok(parse(Some(OsStr::new("40"))));
+        let unset = ok(parse(None));
         for (macos, headless, perf_cores, auto, eco) in [
             (true, false, Some(n(8)), (16, Default, Some(NICE)), 4),
             (true, true, Some(n(8)), (18, Full, None), 4),
@@ -540,15 +486,15 @@ mod tests {
     #[test]
     fn budgets_agree_by_budget_and_priority() {
         let daemon = Cores::resolve(Setting::Default, n(18));
-        assert!(daemon.agrees(&crate::ok(of(None, n(18)))));
-        assert!(daemon.agrees(&crate::ok(of(Some("16".as_ref()), n(18)))));
-        assert!(!daemon.agrees(&crate::ok(of(Some("all".as_ref()), n(18)))));
+        assert!(daemon.agrees(&ok(of(None, n(18)))));
+        assert!(daemon.agrees(&ok(of(Some("16".as_ref()), n(18)))));
+        assert!(!daemon.agrees(&ok(of(Some("all".as_ref()), n(18)))));
         assert_eq!(
             of(Some("x".as_ref()), n(18)),
             Err(CoresError::Invalid { value: "x".to_owned() })
         );
         // `all` on a machine the default would also give every core still differs: priority.
         let all = Cores::resolve(Setting::All, n(18));
-        assert!(!all.agrees(&crate::ok(of(Some("18".as_ref()), n(18)))));
+        assert!(!all.agrees(&ok(of(Some("18".as_ref()), n(18)))));
     }
 }

@@ -9,7 +9,7 @@ use libc as sig;
 /// `exit_status_to_string` writes after `signal: {signal}`. Empty for a signal it does not
 /// name, and off Unix, where no signal ends a process.
 #[cfg(unix)]
-pub fn described(signal: i32) -> &'static str {
+pub(crate) fn described(signal: i32) -> &'static str {
     match signal {
         sig::SIGABRT => ", SIGABRT: process abort signal",
         sig::SIGALRM => ", SIGALRM: alarm clock",
@@ -30,7 +30,7 @@ pub fn described(signal: i32) -> &'static str {
 }
 
 #[cfg(not(unix))]
-pub fn described(_: i32) -> &'static str {
+pub(crate) fn described(_: i32) -> &'static str {
     ""
 }
 

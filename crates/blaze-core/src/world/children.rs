@@ -15,7 +15,7 @@
 
 /// Where a child is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Life {
+pub(crate) enum Life {
     /// It runs.
     Running,
     /// It exited with this status and is not yet reaped: a zombie.
@@ -26,17 +26,17 @@ pub enum Life {
 
 /// One child of the calling process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Child {
-    pub life: Life,
+pub(crate) struct Child {
+    pub(crate) life: Life,
 }
 
 /// What `ECHILD` says: no child by that pid, or one reaped already.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NoChild;
+pub(crate) struct NoChild;
 
 impl Child {
     /// `wait4(WNOHANG)`: reaps it if it has exited, and gives its status; `None` while it runs.
-    pub fn reap_now(&mut self) -> Result<Option<i32>, NoChild> {
+    pub(crate) fn reap_now(&mut self) -> Result<Option<i32>, NoChild> {
         match self.life {
             Life::Running => Ok(None),
             Life::Exited(status) => {
@@ -48,7 +48,7 @@ impl Child {
     }
 
     /// The child exits with `status`, where it runs; nothing otherwise.
-    pub fn exit(&mut self, status: i32) {
+    pub(crate) fn exit(&mut self, status: i32) {
         match self.life {
             Life::Running => self.life = Life::Exited(status),
             Life::Exited(_) | Life::Reaped => {}
@@ -58,7 +58,7 @@ impl Child {
     /// What a wait for its exit finds when it looks: `true` where it has exited, and then,
     /// without `keep` (no `WNOWAIT`), the wait reaps it; `false` where it runs; [`NoChild`]
     /// where there is no child.
-    pub fn waited(&mut self, keep: bool) -> Result<bool, NoChild> {
+    pub(crate) fn waited(&mut self, keep: bool) -> Result<bool, NoChild> {
         match self.life {
             Life::Running => Ok(false),
             Life::Exited(_) => {

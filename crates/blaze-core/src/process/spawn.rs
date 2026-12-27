@@ -500,7 +500,8 @@ fn run(child: &mut Child<'_>) -> i32 {
         child.failed = errno.raw_os_error();
         child.step = step;
         // SAFETY: the failed child must not return into its parent's shared address space.
-        unsafe { libc::_exit(crate::exit::Exit::ExecFailed.code()) }
+        // A shell's "command could not execute" status.
+        unsafe { libc::_exit(127) }
     };
     for sig in 1..65 {
         // SAFETY: signal action records are plain C values valid when zeroed.

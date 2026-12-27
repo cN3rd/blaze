@@ -136,7 +136,7 @@ pub const LAYOUT: [Row; 23] = [
     CHECKOUT,
     STORE,
     home(blaze_paths::home::BINS, "immutable CAS blaze binary snapshots with atomic current/previous symlinks (bin_shelf.rs)", true, Scope::Kept(Why::Bootstrap)),
-    home(blaze_paths::home::SLOTS, "kernel-locked CPU slot files `<0..N>.lock` shared across worktrees (blaze-core cpu_slots.rs)", true, Scope::Kept(Why::LiveHelper)),
+    home(blaze_paths::home::SLOTS, "kernel-locked CPU slot files `<0..N>.lock` shared across worktrees (blaze-session cpu_slots.rs)", true, Scope::Kept(Why::LiveHelper)),
     home(blaze_paths::home::INFLIGHT, "per-key compiler lock files (single_flight.rs)", true, Scope::Kept(Why::LiveHelper)),
     home(crate::toolchain::SHELF, "the toolchain shelf: the pinned std records and clang (toolchain.rs; blaze-proc-macro native_setting.rs `SHELF_DIR`)", true, Scope::Kept(Why::Fetched)),
     home(crate::fetch::SOURCES, "the locked dependency sources, one record a unit (fetch.rs)", true, Scope::Kept(Why::Fetched)),

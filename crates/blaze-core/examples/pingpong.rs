@@ -36,7 +36,7 @@ fn spun(a: usize, b: usize, rounds: u64) -> Duration {
     std::thread::scope(|scope| {
         // Neither side should spin forever if the other fails to pin.
         pin(a);
-        let (ready, started) = blaze_core::chan::bounded(1);
+        let (ready, started) = crossbeam_channel::bounded(1);
         let line = &line;
         scope.spawn(move || {
             pin(b);
@@ -65,8 +65,8 @@ fn spun(a: usize, b: usize, rounds: u64) -> Duration {
 }
 
 fn slept(a: usize, b: usize, rounds: u64) -> Duration {
-    let (there, from_here) = blaze_core::chan::unbounded::<u64>();
-    let (back, from_there) = blaze_core::chan::unbounded::<u64>();
+    let (there, from_here) = crossbeam_channel::unbounded::<u64>();
+    let (back, from_there) = crossbeam_channel::unbounded::<u64>();
     pin(a);
     std::thread::scope(|scope| {
         scope.spawn(move || {

@@ -2,7 +2,7 @@
 //! allocated past the `String` the caller keeps.
 
 /// `bytes` added to `into` as [`String::from_utf8_lossy`] reads them, with nothing allocated.
-pub fn push_lossy(into: &mut String, bytes: &[u8]) {
+pub(crate) fn push_lossy(into: &mut String, bytes: &[u8]) {
     for chunk in bytes.utf8_chunks() {
         into.push_str(chunk.valid());
         if !chunk.invalid().is_empty() {

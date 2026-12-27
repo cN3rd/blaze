@@ -46,37 +46,37 @@ use crate::wide_len;
 
 /// The most logical blocks a simulated device has: a table has a cap (rule bounded-progress).
 /// 4,096 blocks of at most 4 KiB is 16 MiB per image, two images: what a test may hold.
-pub const MOST_BLOCKS: u64 = 4096;
+pub(crate) const MOST_BLOCKS: u64 = 4096;
 
 /// The deepest queue a simulated device has: NVMe allows 65,535 per queue; a test reaches every
 /// reordering of a queue of 32 within its cases.
-pub const MOST_QUEUE: u32 = 32;
+pub(crate) const MOST_QUEUE: u32 = 32;
 
 /// A device's shape: what bstd's `DeviceFacts` say of it, in bytes and counts, so blaze-core
 /// needs nothing of bstd.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Shape {
+pub(crate) struct Shape {
     /// The logical block: a power of two, 512 to 65,536 bytes.
-    pub logical: u32,
+    pub(crate) logical: u32,
     /// The physical block: a power-of-two multiple of `logical`, what a write of less costs a
     /// read-modify-write of.
-    pub physical: u32,
+    pub(crate) physical: u32,
     /// The atomic write unit, in logical blocks (a power of two, at least 1): what a crash never
     /// tears.
-    pub atomic: u32,
+    pub(crate) atomic: u32,
     /// How many writes may be in flight at once, 1 to [`MOST_QUEUE`].
-    pub queue_depth: u32,
+    pub(crate) queue_depth: u32,
     /// Whether a completed write may be lost at a crash until a flush.
-    pub volatile_cache: bool,
+    pub(crate) volatile_cache: bool,
     /// How many logical blocks, 1 to [`MOST_BLOCKS`].
-    pub blocks: u64,
+    pub(crate) blocks: u64,
     /// The one block a read fails on, if any.
-    pub bad: Option<u64>,
+    pub(crate) bad: Option<u64>,
 }
 
 /// A shape that cannot be a device's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ShapeError {
+pub(crate) enum ShapeError {
     /// `logical` is not a power of two from 512 to 65,536.
     Logical { logical: u32 },
     /// `physical` is not a power-of-two multiple of `logical`.
@@ -122,7 +122,7 @@ impl core::error::Error for ShapeError {}
 
 impl Shape {
     /// The shape, checked.
-    pub fn checked(self) -> Result<Shape, ShapeError> {
+    pub(crate) fn checked(self) -> Result<Shape, ShapeError> {
         let Shape { logical, physical, atomic, queue_depth, blocks, bad, .. } = self;
         if !logical.is_power_of_two() || !(512..=65_536).contains(&logical) {
             return Err(ShapeError::Logical { logical });
@@ -146,12 +146,12 @@ impl Shape {
     }
 
     /// The device's bytes.
-    pub const fn bytes(&self) -> u64 {
+    pub(crate) const fn bytes(&self) -> u64 {
         self.blocks.saturating_mul(blaze_int::Cast::<u32, u64>::widen(self.logical))
     }
 
     /// The atomic unit's bytes.
-    pub const fn unit(&self) -> u64 {
+    pub(crate) const fn unit(&self) -> u64 {
         blaze_int::Cast::<u32, u64>::widen(self.atomic)
             * blaze_int::Cast::<u32, u64>::widen(self.logical)
     }
@@ -159,7 +159,7 @@ impl Shape {
     /// A shape drawn by `below(n)` (a number under `n`): every field over its whole range, the
     /// device at most `most_blocks` (a test's own cap, at most [`MOST_BLOCKS`]). What the D182
     /// limits were sized by: see `docs/plan/design/store-next.md`, "D182".
-    pub fn drawn(mut below: impl FnMut(u64) -> u64, most_blocks: u64) -> Shape {
+    pub(crate) fn drawn(mut below: impl FnMut(u64) -> u64, most_blocks: u64) -> Shape {
         // All draw bounds are positive. Contain out-of-range draws before shifts and products.
         let mut below = |bound: u64| below(bound).min(bound - 1);
         let logical = 512u32 << below(4); // 512 to 4096: the sizes devices ship.
@@ -179,7 +179,7 @@ impl Shape {
 
 /// The bugs a control can plant in the simulated device.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum BlockModelPlant {
+pub(crate) enum BlockModelPlant {
     /// The device as it is.
     None,
     /// A crash tears a write by halves of the atomic unit: what a model that accepted a tear
@@ -192,11 +192,11 @@ impl Plants for BlockModelPlant {}
 
 /// A write handed to the device and not yet completed: its ticket.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Ticket(u64);
+pub(crate) struct Ticket(u64);
 
 /// Why the simulated device refused an operation. Each names the range in blocks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SimBlockError {
+pub(crate) enum SimBlockError {
     /// An offset or length that is not a whole number of logical blocks.
     Unaligned { at: u64, len: u64, logical: u32 },
     /// A range past the device's end.
@@ -246,7 +246,7 @@ const IN_FLIGHT: u64 = u64::MAX;
 
 /// The simulated device. Its memory is `alloc`'s, named by its maker (rule bump-allocate):
 /// two images of the device and the writes held.
-pub struct SimBlock<A: Allocator + Clone, P: Planted<BlockModelPlant>> {
+pub(crate) struct SimBlock<A: Allocator + Clone, P: Planted<BlockModelPlant>> {
     shape: Shape,
     /// What survives a crash.
     durable: Vec<u8, A>,
@@ -272,7 +272,7 @@ pub struct SimBlock<A: Allocator + Clone, P: Planted<BlockModelPlant>> {
 impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
     /// A device of `shape`, all zeros, its choices (completion order, what a crash keeps) drawn
     /// from `seed`.
-    pub fn new(shape: Shape, seed: u64, alloc: A, plant: P) -> Result<SimBlock<A, P>, ShapeError> {
+    pub(crate) fn new(shape: Shape, seed: u64, alloc: A, plant: P) -> Result<SimBlock<A, P>, ShapeError> {
         let shape = shape.checked()?;
         let invalid = ShapeError::Blocks { blocks: shape.blocks };
         let len = usize::try_from(shape.bytes()).map_err(|_| invalid)?;
@@ -300,12 +300,12 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
     }
 
     /// Its shape.
-    pub fn shape(&self) -> Shape {
+    pub(crate) fn shape(&self) -> Shape {
         self.shape
     }
 
     /// How many writes are in flight.
-    pub fn in_flight(&self) -> usize {
+    pub(crate) fn in_flight(&self) -> usize {
         self.flight.len()
     }
 
@@ -322,7 +322,7 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
 
     /// `bytes` handed to the device at byte `at`, in flight: [`SimBlock::complete_any`] or
     /// [`SimBlock::complete`] completes it. `fua`: durable once it completes.
-    pub fn submit(&mut self, at: u64, bytes: &[u8], fua: bool) -> Result<Ticket, SimBlockError> {
+    pub(crate) fn submit(&mut self, at: u64, bytes: &[u8], fua: bool) -> Result<Ticket, SimBlockError> {
         let at = self.range(at, wide_len(bytes.len()))?.start;
         if self.flight.len() >= self.shape.queue_depth.to_usize() {
             return Err(SimBlockError::QueueFull { queue_depth: self.shape.queue_depth });
@@ -337,7 +337,7 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
 
     /// Any one write in flight completed, the device's choice: which, or `None` with none in
     /// flight.
-    pub fn complete_any(&mut self) -> Option<Ticket> {
+    pub(crate) fn complete_any(&mut self) -> Option<Ticket> {
         if self.flight.is_empty() {
             return None;
         }
@@ -349,7 +349,7 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
     }
 
     /// The write `ticket` completed.
-    pub fn complete(&mut self, ticket: Ticket) -> Result<(), SimBlockError> {
+    pub(crate) fn complete(&mut self, ticket: Ticket) -> Result<(), SimBlockError> {
         let Some(at) = self.flight.iter().position(|held| held.ticket == ticket) else {
             return Err(SimBlockError::NoTicket { ticket });
         };
@@ -396,14 +396,14 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
     }
 
     /// `bytes` written at `at` and completed: a submit and its own completion.
-    pub fn write(&mut self, at: u64, bytes: &[u8], fua: bool) -> Result<(), SimBlockError> {
+    pub(crate) fn write(&mut self, at: u64, bytes: &[u8], fua: bool) -> Result<(), SimBlockError> {
         let ticket = self.submit(at, bytes, fua)?;
         self.complete(ticket)
     }
 
     /// `len` zero bytes at `at`, as a write that is not forced: a discard reads as zeros
     /// (RZAT) and is durable at the next flush.
-    pub fn discard(&mut self, at: u64, len: u64) -> Result<(), SimBlockError> {
+    pub(crate) fn discard(&mut self, at: u64, len: u64) -> Result<(), SimBlockError> {
         let range = self.range(at, len)?;
         let at = range.start;
         let mut zeros = Vec::with_capacity_in(range.len(), self.alloc.clone());
@@ -415,7 +415,7 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
     }
 
     /// Every write completed before this made durable. Writes in flight are not covered.
-    pub fn flush(&mut self) {
+    pub(crate) fn flush(&mut self) {
         let cached = core::mem::replace(&mut self.cached, Vec::new_in(self.alloc.clone()));
         for held in cached.iter() {
             self.made_durable(held, held.at, held.at + held.bytes.len());
@@ -423,7 +423,7 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
     }
 
     /// `into.len()` bytes at `at` into `into`, as the device holds them now.
-    pub fn read(&self, at: u64, into: &mut [u8]) -> Result<(), SimBlockError> {
+    pub(crate) fn read(&self, at: u64, into: &mut [u8]) -> Result<(), SimBlockError> {
         let len = wide_len(into.len());
         let range = self.range(at, len)?;
         let logical = u64::from(self.shape.logical);
@@ -440,7 +440,7 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
     /// The power lost: every write not durable lands or not by atomic units, each unit on its
     /// own, cached writes oldest first and then those in flight in an order drawn; nothing is
     /// in flight or cached after, and a read sees what is durable.
-    pub fn crash(&mut self) {
+    pub(crate) fn crash(&mut self) {
         // An atomic unit divides the checked image exactly.
         let whole = self.shape.atomic.to_usize() * self.shape.logical.to_usize();
         let unit = match self.plant.has(BlockModelPlant::TearsBelowAtomic) {
@@ -484,14 +484,14 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
     }
 
     /// What survives a crash now: the durable image.
-    pub fn durable(&self) -> &[u8] {
+    pub(crate) fn durable(&self) -> &[u8] {
         &self.durable
     }
 }
 
 /// What a reader saw that the oracle does not allow: the invariant broken, by atomic unit.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Seen {
+pub(crate) enum Seen {
     /// A read with no crash between gave other bytes than the last written.
     ReadDiffers { unit: u64 },
     /// After a crash, a unit whose every write was acknowledged durable holds other bytes:
@@ -522,7 +522,7 @@ impl fmt::Display for Seen {
 /// The oracle: per atomic unit, its durable bytes and each version written since, oldest
 /// first. Writes it is told of are whole atomic units (a write of part of a unit is not a
 /// version of the unit and the oracle refuses it: [`History::write`]).
-pub struct History<A: Allocator + Copy> {
+pub(crate) struct History<A: Allocator + Copy> {
     unit: usize,
     /// For each unit, its versions: the first durable, the rest since.
     units: Vec<Vec<Vec<u8, A>, A>, A>,
@@ -556,15 +556,15 @@ impl<A: Allocator + Copy> RecoveredImage<'_, A> {
 
 /// A write the oracle cannot judge: not whole atomic units of its device.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct NotWholeUnits {
-    pub at: u64,
-    pub len: u64,
-    pub unit: u64,
+pub(crate) struct NotWholeUnits {
+    pub(crate) at: u64,
+    pub(crate) len: u64,
+    pub(crate) unit: u64,
 }
 
 impl<A: Allocator + Copy> History<A> {
     /// The oracle of a device of `bytes` bytes, all zeros, torn at most by `unit` bytes.
-    pub fn new(bytes: u64, unit: u64, alloc: A) -> History<A> {
+    pub(crate) fn new(bytes: u64, unit: u64, alloc: A) -> History<A> {
         // Invalid geometry leaves a rejecting oracle. There is no fallible constructor.
         let (Ok(unit), Ok(bytes)) = (usize::try_from(unit), usize::try_from(bytes)) else {
             return History { unit: 0, units: Vec::new_in(alloc), alloc };
@@ -590,7 +590,7 @@ impl<A: Allocator + Copy> History<A> {
 
     /// `bytes` written at `at`; `durable`: acknowledged durable, so its units have no other
     /// version a crash may leave.
-    pub fn write(&mut self, at: u64, bytes: &[u8], durable: bool) -> Result<(), NotWholeUnits> {
+    pub(crate) fn write(&mut self, at: u64, bytes: &[u8], durable: bool) -> Result<(), NotWholeUnits> {
         let unit = wide_len(self.unit);
         let len = wide_len(bytes.len());
         let invalid = NotWholeUnits { at, len, unit };
@@ -612,7 +612,7 @@ impl<A: Allocator + Copy> History<A> {
     }
 
     /// Everything written before made durable.
-    pub fn flush(&mut self) {
+    pub(crate) fn flush(&mut self) {
         for versions in self.units.iter_mut() {
             // Keep the newest version alone. Not `drain(..last)`: on the pinned nightly `Vec::drain`
             // asks more of the allocator than a handed `A` gives; the newest is moved to the front.
@@ -626,13 +626,13 @@ impl<A: Allocator + Copy> History<A> {
     /// That `image` (the whole device, as a read gives it) is what a reader may see: after a
     /// crash (`crashed`) each unit holds one of its versions whole; with none, each holds its
     /// last. A crash's image becomes the durable state.
-    pub fn seen(&mut self, image: &[u8], crashed: bool) -> Result<(), Seen> {
+    pub(crate) fn seen(&mut self, image: &[u8], crashed: bool) -> Result<(), Seen> {
         self.seen_but(image, crashed, None)
     }
 
     /// As [`History::seen`], unit `unreadable` not judged (a latent error kept the reader from
     /// it; its bytes in `image` are anything): it keeps every version it had.
-    pub fn seen_but(&mut self, image: &[u8], crashed: bool, unreadable: Option<u64>) -> Result<(), Seen> {
+    pub(crate) fn seen_but(&mut self, image: &[u8], crashed: bool, unreadable: Option<u64>) -> Result<(), Seen> {
         if let Some(recovered) = self.validate_image(image, crashed, unreadable)? {
             recovered.commit();
         }

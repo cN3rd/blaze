@@ -322,17 +322,17 @@ fn wait_channel(
 
 impl Channel {
     /// Wraps an already-prepared non-blocking descriptor as a [`Channel`].
-    pub fn from_end(end: DeadlineFd) -> Channel {
+    pub(crate) fn from_end(end: DeadlineFd) -> Channel {
         Channel { end }
     }
 
     /// The underlying non-blocking descriptor.
-    pub fn end(&self) -> &DeadlineFd {
+    pub(crate) fn end(&self) -> &DeadlineFd {
         &self.end
     }
 
     /// The parent's end, for a wait on several descriptors at once.
-    pub fn as_fd(&self) -> BorrowedFd<'_> {
+    pub(crate) fn as_fd(&self) -> BorrowedFd<'_> {
         self.end.fd.as_fd()
     }
 
@@ -467,7 +467,7 @@ impl Channel {
     /// `want_write`), an optional [`WakePipe`] (`PollEvents::IN` on its read end), and the
     /// process's active [`crate::interrupt::CommandInterrupt`] self-pipe (`wake_fd`). Returns
     /// `(ready, woken)` where `woken` is `true` when `wake` or the command interrupt pipe signaled.
-    pub fn wait_ready_or_wake(
+    pub(crate) fn wait_ready_or_wake(
         &self,
         want_read: bool,
         want_write: bool,
@@ -551,7 +551,7 @@ impl Channel {
     }
 
     /// All of `bytes`, which are whole messages, written by `deadline` on `clock`.
-    pub fn send(&mut self, bytes: &[u8], deadline: Deadline, clock: &impl Clock) -> Result<(), ChannelError> {
+    pub(crate) fn send(&mut self, bytes: &[u8], deadline: Deadline, clock: &impl Clock) -> Result<(), ChannelError> {
         let whole = whole_messages(bytes);
         if whole != bytes.len() {
             return Err(ChannelError::NotWhole { at: whole, of: bytes.len() });

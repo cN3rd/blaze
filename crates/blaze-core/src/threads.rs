@@ -72,11 +72,6 @@ pub mod lanes;
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "mmap of a kept descriptor, under Effect::Map's contract")]
 pub mod opening;
-/// A thread's QoS class on macOS, and the guard that holds a stretch of work at one.
-#[cfg(target_os = "macos")]
-#[expect(unsafe_code, reason = "pthread_get_qos_class_np and pthread_set_qos_class_self_np of the calling thread")]
-pub mod qos;
-
 pub(crate) mod tagged {
     use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -583,7 +578,7 @@ impl Threads {
     }
 
     /// How many files the threads opened for reads into memory, and closed.
-    pub fn opens(&self) -> crate::Opens {
+    pub(crate) fn opens(&self) -> crate::Opens {
         self.shared.descriptors.opens()
     }
 
@@ -595,14 +590,14 @@ impl Threads {
 
     /// The same driver, making the sandbox of each spawn whose sandbox is on with `confine`.
     // dyn: as `Threads::confine`.
-    pub fn confined(mut self, confine: Arc<dyn Confine>) -> Threads {
+    pub(crate) fn confined(mut self, confine: Arc<dyn Confine>) -> Threads {
         self.confine = Some(confine);
         self
     }
 
     /// The same driver, making each sandboxed spawn's own directory under `dir`, made here,
     /// as [`crate::Native`]'s other drivers do.
-    pub fn scratch(mut self, dir: impl Into<PathBuf>) -> io::Result<Threads> {
+    pub(crate) fn scratch(mut self, dir: impl Into<PathBuf>) -> io::Result<Threads> {
         let dir = dir.into();
         std::fs::create_dir_all(&dir)?;
         // alloc: once per driver.
@@ -613,7 +608,7 @@ impl Threads {
     /// The address the TCP listen `listen` was given (its port, where it asked for port 0);
     /// `None` for a Unix socket or a listen not in flight.
     #[cfg(unix)]
-    pub fn local_addr(&self, listen: Tag) -> Option<core::net::SocketAddr> {
+    pub(crate) fn local_addr(&self, listen: Tag) -> Option<core::net::SocketAddr> {
         self.listens.get(listen)?.local
     }
 
@@ -2119,7 +2114,7 @@ struct Watching {
 #[cfg(all(test, target_os = "linux"))]
 impl Threads {
     /// Each watch's start from here waits at `gate` ([`crate::watch::Gate`]).
-    pub(crate) fn gate_walks(&mut self, gate: crate::chan::Receiver<()>) {
+    pub(crate) fn gate_walks(&mut self, gate: crossbeam_channel::Receiver<()>) {
         self.walk_gate = Some(gate);
     }
 
@@ -2139,7 +2134,7 @@ impl Threads {
 fn failed_watch_replacement_releases_looks_and_ends_each_flush_once() {
     let root = crate::temp::TempDir::for_test("threads-replaced-watch-");
     let mut driver = Threads::new(root.path(), 1);
-    let (open, gate) = crate::chan::unbounded();
+    let (open, gate) = crossbeam_channel::unbounded();
     driver.gate_walks(gate);
     let name = || crate::some(crate::FileName::new("missing"));
     driver.submit(&mut vec![
@@ -2471,7 +2466,7 @@ fn no_watch(watch: Tag) -> String {
 
 impl Threads {
     /// [`Driver::now`]'s clock as a value read with no `&self` (`Kqueue::clock`'s doc).
-    pub fn clock(&self) -> crate::wait::Monotonic {
+    pub(crate) fn clock(&self) -> crate::wait::Monotonic {
         crate::wait::Monotonic::since(self.start)
     }
 }

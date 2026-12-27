@@ -12,13 +12,13 @@ pub struct Tags {
 }
 
 impl Tags {
-    pub fn new(base: u64) -> Tags {
+    pub(crate) fn new(base: u64) -> Tags {
         Tags { base, next: 0 }
     }
 
     /// The next tag of the range.
     #[inline]
-    pub fn next(&mut self) -> Tag {
+    pub(crate) fn next(&mut self) -> Tag {
         let tag = Tag(self.base.wrapping_add(self.next & 0xffff_ffff));
         self.next = self.next.wrapping_add(1);
         tag
@@ -26,7 +26,7 @@ impl Tags {
 
     /// Whether `tag` is in the range.
     #[inline]
-    pub fn owns(&self, tag: Tag) -> bool {
+    pub(crate) fn owns(&self, tag: Tag) -> bool {
         tag.0.wrapping_sub(self.base) < 1 << 32
     }
 }

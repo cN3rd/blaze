@@ -60,7 +60,7 @@ pub struct Inline {
 
 /// What [`Inline::perform_now`] did with an effect.
 #[derive(Debug)]
-pub enum Now {
+pub(crate) enum Now {
     /// Made inline, ended: the `Done` the queue would have delivered.
     Done(Done),
     /// Not one for the asker's thread (the module's table): handed back whole, for the queue.
@@ -69,7 +69,7 @@ pub enum Now {
 
 /// Where a lent write ([`Inline::write_lent`]) puts its bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Lent {
+pub(crate) enum Lent {
     /// At the file's end, making it: an [`Effect::Append`]'s place.
     End,
     /// At this offset of the file, which exists, past its end making it longer: an
@@ -78,7 +78,7 @@ pub enum Lent {
 }
 
 /// Outcome of [`Inline::entries_confined`], preserving `OutOfMemory` separately from I/O errors.
-pub enum ConfinedEntries {
+pub(crate) enum ConfinedEntries {
     Listed(crate::Listing),
     NotFound,
     OutOfMemory,
@@ -87,7 +87,7 @@ pub enum ConfinedEntries {
 
 /// What a lent whole-file read ([`Inline::read_all_lent`]) found.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: an outcome with an error's text
-pub enum LentRead {
+pub(crate) enum LentRead {
     /// The file's `len` bytes, in the first `len` bytes of the room (`0` for a missing file, as
     /// the queued `ReadAll` answers it); the room's last byte is unused.
     Read { len: u64 },
@@ -104,14 +104,7 @@ pub enum LentRead {
     Failed(IoError),
 }
 
-/// The span name an inline effect's call opens, or `None` for one that keeps its queue.
-pub fn inline_op(effect: &Effect) -> Option<&'static str> {
-    inline_span(effect).map(|(op, _)| op)
-}
 
-/// What an inline call's span names when its effect names no one file: a column of names
-/// ([`Effect::Stamp`]) or the root's listing.
-const NO_ONE_FILE: &str = "a column of names, or the root";
 
 /// Decide the route and borrow the span's file in one exhaustive match.
 fn inline_span(effect: &Effect) -> Option<(&'static str, Option<&FileName>)> {
@@ -206,7 +199,7 @@ impl Inline {
     /// the one the driver's threads would have delivered; otherwise handed back for the queue.
     /// Asked before the effect is submitted; an effect made here never reaches the driver, so
     /// its `in_flight` does not count it.
-    pub fn perform_now(&self, effect: Effect) -> Now {
+    pub(crate) fn perform_now(&self, effect: Effect) -> Now {
         let Some((op, file)) = inline_span(&effect) else { return Now::Queue(effect) };
         // Keep the span's name alive while the effect moves into the call.
         let file = file.map(|name| name.share());
@@ -244,7 +237,7 @@ impl Inline {
     /// them (the page cache), so the borrow outlives every use of them. Ends as the queued
     /// [`Effect::Append`] (`Done::Appended`) or [`Effect::WriteAt`] (`Done::Written`) of the
     /// same bytes would: the same system call through the same path join, the same error text.
-    pub fn write_lent(&self, file: &FileName, place: Lent, bytes: &[u8]) -> Done {
+    pub(crate) fn write_lent(&self, file: &FileName, place: Lent, bytes: &[u8]) -> Done {
         let done = match place {
             Lent::End => (|| {
                 super::at(&self.root, file, |path| {
@@ -269,7 +262,7 @@ impl Inline {
     /// `read_whole_into`). Positional reads continue until EOF or the extra byte,
     /// even when a positive read ends exactly at the stated length. A length
     /// that moved is [`LentRead::Moved`].
-    pub fn read_all_lent<'b>(&self, file: &FileName, room: impl FnOnce(u64) -> Option<&'b mut [u8]>) -> LentRead {
+    pub(crate) fn read_all_lent<'b>(&self, file: &FileName, room: impl FnOnce(u64) -> Option<&'b mut [u8]>) -> LentRead {
         let done = (|| {
             super::at(&self.root, file, |path| crate::fs::read_whole_into(path, room))
         })();
@@ -285,7 +278,7 @@ impl Inline {
     /// Zero-memset [`Effect::ReadAll`] straight into `into`'s uninitialized spare capacity:
     /// `open`, `fstat`, `try_reserve(len + 1)` (NO zero-fill), `pread` into `spare_capacity_mut`,
     /// `set_len(old + len)`.
-    pub fn read_all_into_vec<A: Allocator>(&self, file: &FileName, into: &mut blaze_own::Vec<u8, A>) -> LentRead {
+    pub(crate) fn read_all_into_vec<A: Allocator>(&self, file: &FileName, into: &mut blaze_own::Vec<u8, A>) -> LentRead {
         let done = (|| {
             super::at(&self.root, file, |path| crate::fs::beneath::read_whole_into_vec(path, into))
         })();
@@ -301,7 +294,7 @@ impl Inline {
     /// Kernel-confined, zero-memset read (whole file when `range` is `None`, or positional
     /// `[at..at+len]` when `Some((at, len))`) strictly beneath this driver's cached root `dirfd`
     /// via `openat`/`O_NOFOLLOW` (Linux: `openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)`).
-    pub fn read_confined_into_vec<A: Allocator>(
+    pub(crate) fn read_confined_into_vec<A: Allocator>(
         &self,
         file: &FileName,
         range: Option<(u64, usize)>,
@@ -321,7 +314,7 @@ impl Inline {
 
     /// Kernel-confined directory listing strictly beneath this driver's root `dirfd` (never follows
     /// symlinks along any path component; preserves `NotFound` and `OutOfMemory`).
-    pub fn entries_confined(&self, rel: &FileName, name: &crate::DirName) -> ConfinedEntries {
+    pub(crate) fn entries_confined(&self, rel: &FileName, name: &crate::DirName) -> ConfinedEntries {
         let done = (|| {
             crate::fs::beneath::entries_confined(&self.root_dir, &self.root, rel, name)
         })();
@@ -335,7 +328,7 @@ impl Inline {
 
     /// Streams `readdir` over `rel` (or this driver's root when `None`) in O(1) memory, unlinking
     /// regular `.part-<tag>` scratch files matching `should_remove`.
-    pub fn sweep_parts_confined(
+    pub(crate) fn sweep_parts_confined(
         &self,
         rel: Option<&FileName>,
         should_remove: impl FnMut(&str, u64) -> bool,

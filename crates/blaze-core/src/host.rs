@@ -162,7 +162,7 @@ mod unix {
 
     use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-    use crate::chan::{Receiver, Sender};
+    use crossbeam_channel::{Receiver, Sender};
     use crossbeam_queue::SegQueue;
 
     use parking_lot::Mutex;
@@ -538,7 +538,7 @@ use hashbrown::HashMap as Map;
             };
             let queue = match queue {
                 // clone: a channel's handle.
-                Some(queue) => blaze_own::Share::share(queue),
+                Some(queue) => queue.clone(),
                 None => match self.stream_thread(stream) {
                     Ok(queue) => queue,
                     Err(error) => {
@@ -550,7 +550,7 @@ use hashbrown::HashMap as Map;
                     }
                 },
             };
-            if let Err(crate::chan::SendError(write)) = queue.send(Write { tag, bytes }) {
+            if let Err(crossbeam_channel::SendError(write)) = queue.send(Write { tag, bytes }) {
                 let done = Done::unsent(
                     write.bytes,
                     format_args!("writing {stream}: its thread has ended"),
@@ -563,7 +563,7 @@ use hashbrown::HashMap as Map;
         fn stream_thread(&mut self, stream: Stream) -> io::Result<Sender<Write>> {
             let shared = self.shared()?;
             // alloc: once per stream written, the queue of its writes.
-            let (send, take): (Sender<Write>, Receiver<Write>) = crate::chan::unbounded();
+            let (send, take): (Sender<Write>, Receiver<Write>) = crossbeam_channel::unbounded();
             spawn("blaze-host-out", move || {
                 while let Ok(Write { tag, bytes }) = take.recv() {
                     let done = write_all(&shared, stream, bytes);
@@ -575,7 +575,7 @@ use hashbrown::HashMap as Map;
                 Stream::Stderr => &mut self.stderr,
             };
             // clone: a channel's handle, kept.
-            *kept = Some(blaze_own::Share::share(&send));
+            *kept = Some(send.clone());
             Ok(send)
         }
 
@@ -586,7 +586,7 @@ use hashbrown::HashMap as Map;
                 let started = self.shared().and_then(|shared| {
                     // alloc: once per host that reads its input, the queue of its reads.
                     let (send, take): (Sender<Read>, Receiver<Read>) =
-                        crate::chan::unbounded();
+                        crossbeam_channel::unbounded();
                     spawn("blaze-host-in", move || {
                         while let Ok(Read { tag, most, into }) = take.recv() {
                             let done = read_input(&shared, most, into);
@@ -608,7 +608,7 @@ use hashbrown::HashMap as Map;
                     }
                 }
             };
-            if let Err(crate::chan::SendError(read)) = queue.send(Read { tag, most, into }) {
+            if let Err(crossbeam_channel::SendError(read)) = queue.send(Read { tag, most, into }) {
                 let why = "reading the standard input: its thread has ended";
                 self.tell(tag, Done::unread(read.into, why));
             }

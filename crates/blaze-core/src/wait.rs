@@ -170,21 +170,6 @@ pub use self::windows::{signaled, sleep_until};
 #[cfg(test)]
 mod tests;
 
-/// How long ago this process began, on the clock a driver's `now()` reads, so that a stamp on
-/// it can say time since the process started: macOS asks `proc_pid_rusage` (`wait/macos.rs`,
-/// exact), Linux `/proc/self/stat` (`wait/linux.rs`, in 10 ms steps). Another system says
-/// it cannot.
-pub fn process_age() -> std::io::Result<Duration> {
-    #[cfg(target_os = "macos")]
-    return macos::process_age();
-    #[cfg(target_os = "linux")]
-    return linux::process_age();
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "blaze_core::wait::process_age: this system's process start is not asked yet",
-    ))
-}
 
 /// The system's monotonic clock, counted from an origin: for code that has no driver to ask
 /// for `now()`. A driver's own clock is one of these on the instant it began
@@ -232,7 +217,7 @@ impl Clock for Monotonic {
 /// wait; [`Once::Interrupted`], [`Once::Spurious`] and [`Once::TimedOut`] are retried until the
 /// deadline has passed on `clock`, so a call that returned early waits again for what is left.
 /// An error of `once` ends the wait, named by `what`; so does a clock that does not move.
-pub fn until<T>(
+pub(crate) fn until<T>(
     what: &'static str,
     clock: &impl Clock,
     deadline: Option<Deadline>,
@@ -261,39 +246,7 @@ pub(crate) fn unlisted<T>(
     retry::drive(retry, &mut (clock, once))
 }
 
-/// Sleeps while `word` holds `expected`, until a [`word_wake`] of it or `deadline` on `clock`
-/// (forever for `None`): the futex of a parking word, which any number of
-/// threads of this process wait on at once. `Ready` when woken, when the word no longer held
-/// `expected` or on a return with nothing (the caller looks at the word again), `Deadline`
-/// once it passed. The kernel compares the word and blocks in one step, so a wake between the
-/// caller's look and its wait is not lost. No row in the wait-for graph: the lock's is the row.
-///
-/// - Linux: `futex(FUTEX_WAIT_BITSET | FUTEX_PRIVATE_FLAG)` directly, on either driver
-///   ([`choose`]): a lock is waited for by threads that have no ring, and by a thread whose
-///   ring is in use, so it needs none.
-/// - macOS: `os_sync_wait_on_address_with_deadline` (`wait/macos.rs`), as a park.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn word_wait(
-    what: &'static str,
-    word: &crate::atomic::AtomicU32,
-    expected: u32,
-    deadline: Option<Deadline>,
-    clock: &impl Clock,
-) -> Result<Waited<()>, WaitError> {
-    #[cfg(target_os = "linux")]
-    return direct::word_wait(what, word, expected, deadline, clock);
-    #[cfg(target_os = "macos")]
-    return macos::word_wait(what, word, expected, deadline, clock);
-}
 
-/// Wakes one thread sleeping in [`word_wait`] on `word`, or every one (`all`).
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn word_wake(word: &crate::atomic::AtomicU32, all: bool) {
-    #[cfg(target_os = "linux")]
-    direct::word_wake(word, all);
-    #[cfg(target_os = "macos")]
-    macos::word_wake(word, all);
-}
 
 /// Sleeps while the low 32 bits of `word` hold `expected`, until a [`wake_shared`] of it from
 /// any process that maps the same memory (a file mapped shared, [`crate::shared`]) or
@@ -377,7 +330,7 @@ impl Parker {
     }
 
     /// Parks for at most `within`, measured from the same instant as the park meter.
-    pub fn park_for(
+    pub(crate) fn park_for(
         &self,
         what: &'static str,
         within: Duration,
@@ -468,7 +421,7 @@ impl std::task::Wake for Parker {
 
 /// How [`block_on`] ended without the future's output.
 #[derive(Debug)]
-pub enum Unfinished {
+pub(crate) enum Unfinished {
     /// `within` passed first: the future is dropped, which cancels what it asked.
     TimedOut { what: &'static str, within: Duration },
     /// The wait itself failed.
@@ -500,7 +453,7 @@ impl core::error::Error for Unfinished {
 /// on a [`Monotonic`] clock begun at the call. `None` is for a future whose every wait is
 /// bounded by deadlines of its own (an HTTP request's, which its client ends by its timeout),
 /// and says so in `what`. The tree's one "poll a future on this thread": no runtime under it.
-pub fn block_on<F: core::future::Future>(
+pub(crate) fn block_on<F: core::future::Future>(
     what: &'static str,
     within: Option<Duration>,
     future: F,
@@ -581,7 +534,7 @@ impl parking::Futex for ThreadPark<'_> {
 /// or, on the direct driver, a `ppoll` of its pidfd between two `waitid(WNOHANG | WNOWAIT)`.
 /// A pid that is no child of this process (or one reaped already) fails with `ECHILD`.
 #[cfg(target_os = "linux")]
-pub fn exited(
+pub(crate) fn exited(
     what: &'static str,
     pid: libc::pid_t,
     deadline: Option<Deadline>,
@@ -616,7 +569,7 @@ pub(crate) fn reap(
 /// (forever for `None`): its `revents`. One `IORING_OP_POLL_ADD` on this thread's wait ring, or
 /// `ppoll` on the direct driver.
 #[cfg(target_os = "linux")]
-pub fn pollable(
+pub(crate) fn pollable(
     what: &'static str,
     fd: std::os::fd::RawFd,
     events: core::ffi::c_short,

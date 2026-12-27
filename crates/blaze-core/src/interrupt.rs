@@ -43,13 +43,13 @@ use crate::run_signals::{By, Requests};
 
 /// Bounded lock-free table of active child process groups / PIDs tracked for signal propagation
 /// and double-Ctrl-C `SIGKILL` cleanup (Rule 18).
-pub const MAX_CHILD_PGIDS: usize = 256;
+pub(crate) const MAX_CHILD_PGIDS: usize = 256;
 
 /// Async-signal-safe terminal restore sequence written directly to fd 2 on 2nd `SIGINT` when
 /// stderr is a terminal (or explicitly enabled via [`CommandInterruptOpts::tty_restore`]):
 /// leaves alt-screen (`\x1b[?1049l`), resets scroll region (`\x1b[r`), clears OSC 9;4 progress
 /// (`\x1b]9;4;0\x07`), shows cursor (`\x1b[?25h`), and moves to a fresh line (`\r\n`).
-pub const EMERGENCY_TTY_RESTORE: &[u8] = b"\x1b[?1049l\x1b[r\x1b]9;4;0\x07\x1b[?25h\r\n";
+pub(crate) const EMERGENCY_TTY_RESTORE: &[u8] = b"\x1b[?1049l\x1b[r\x1b]9;4;0\x07\x1b[?25h\r\n";
 
 // Bit zero of the mode word, disjoint from TERMINATE and WINCH.
 const COMMAND_MODE: u8 = 0;
@@ -58,7 +58,7 @@ const FOREGROUND_MODE: u8 = 1;
 /// Signal handling mode for the active [`CommandInterrupt`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-pub enum SignalMode {
+pub(crate) enum SignalMode {
     /// Normal command execution (`check`, `build`, `test`, `warm-toolchain`, `gc`, `store`,
     /// `ci`, `prof`, `codemod`, and `run` before its interactive child starts):
     /// 1st `SIGINT` cancels immediately + signals children; 2nd `SIGINT` force-aborts.
@@ -81,7 +81,7 @@ impl SignalMode {
 
 /// Sans-IO signal input for [`InterruptCore::on_signal`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SignalEvent {
+pub(crate) enum SignalEvent {
     Interrupt,
     Terminate,
     Quit,
@@ -91,7 +91,7 @@ pub enum SignalEvent {
 
 /// Sans-IO decision returned by [`InterruptCore::on_signal`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SignalDecision {
+pub(crate) enum SignalDecision {
     /// Nothing to do in the parent (e.g. `SIGINT`/`SIGQUIT` while foreground child owns terminal).
     Ignore,
     /// Record a non-fatal status request (`SIGUSR1` / `SIGINFO`).
@@ -108,34 +108,34 @@ pub enum SignalDecision {
 
 /// Pure sans-IO state machine governing [`CommandInterrupt`] signal decisions (Rule 14).
 #[derive(Clone, Copy, Debug)]
-pub struct InterruptCore {
+pub(crate) struct InterruptCore {
     mode: SignalMode,
     sigint_count: u32,
     stop: Option<By>,
 }
 
 impl InterruptCore {
-    pub const fn new() -> InterruptCore {
+    pub(crate) const fn new() -> InterruptCore {
         InterruptCore { mode: SignalMode::Command, sigint_count: 0, stop: None }
     }
 
-    pub const fn mode(&self) -> SignalMode {
+    pub(crate) const fn mode(&self) -> SignalMode {
         self.mode
     }
 
-    pub const fn stop(&self) -> Option<By> {
+    pub(crate) const fn stop(&self) -> Option<By> {
         self.stop
     }
 
-    pub const fn sigint_count(&self) -> u32 {
+    pub(crate) const fn sigint_count(&self) -> u32 {
         self.sigint_count
     }
 
-    pub fn set_mode(&mut self, mode: SignalMode) {
+    pub(crate) fn set_mode(&mut self, mode: SignalMode) {
         self.mode = mode;
     }
 
-    pub fn on_signal(&mut self, event: SignalEvent) -> SignalDecision {
+    pub(crate) fn on_signal(&mut self, event: SignalEvent) -> SignalDecision {
         match event {
             SignalEvent::User1 => SignalDecision::Status(By::User1),
             SignalEvent::Info => SignalDecision::Status(By::Info),
@@ -183,7 +183,7 @@ pub struct CommandInterruptOpts {
 }
 
 impl CommandInterruptOpts {
-    pub const DEFAULT: CommandInterruptOpts = CommandInterruptOpts { tty_restore: None };
+    pub(crate) const DEFAULT: CommandInterruptOpts = CommandInterruptOpts { tty_restore: None };
 }
 
 /// Readers enter before loading an fd or child target, then leave after the
@@ -377,17 +377,17 @@ static INTERRUPT: InterruptGlobal = InterruptGlobal::new();
 /// [`CommandInterrupt`]'s bounded child table. Automatically unregisters on [`Drop`] (before the
 /// child is reaped so a reused PID is never signalled).
 #[derive(Debug)]
-pub struct ChildPgidGuard {
+pub(crate) struct ChildPgidGuard {
     slot: Option<usize>,
     target: i32,
 }
 
 impl ChildPgidGuard {
     /// Inert guard holding no table slot.
-    pub const NONE: ChildPgidGuard = ChildPgidGuard { slot: None, target: 0 };
+    pub(crate) const NONE: ChildPgidGuard = ChildPgidGuard { slot: None, target: 0 };
 
     /// Explicitly removes the entry before reaping (idempotent).
-    pub fn unregister(&mut self) {
+    pub(crate) fn unregister(&mut self) {
         if let Some(idx) = self.slot.take() {
             if let Some(slot) = INTERRUPT.child_targets.get(idx) {
                 if slot.compare_exchange(self.target, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
@@ -410,22 +410,22 @@ impl Drop for ChildPgidGuard {
 /// for every pin after closing the writer to wake cross-thread pollers.
 #[cfg(unix)]
 #[must_use]
-pub struct WakeFdGuard {
+pub(crate) struct WakeFdGuard {
     fd: RawFd,
     _reading: Reading<'static>,
 }
 
 #[cfg(unix)]
 impl WakeFdGuard {
-    pub fn fd(&self) -> RawFd {
+    pub(crate) fn fd(&self) -> RawFd {
         self.fd
     }
 
-    pub fn as_raw_fd(&self) -> RawFd {
+    pub(crate) fn as_raw_fd(&self) -> RawFd {
         self.fd
     }
 
-    pub fn as_fd(&self) -> BorrowedFd<'_> {
+    pub(crate) fn as_fd(&self) -> BorrowedFd<'_> {
         // SAFETY: only pin_wake_fd constructs this guard. Its reader was
         // counted before loading the live fd and prevents close until drop.
         unsafe { BorrowedFd::borrow_raw(self.fd) }
@@ -480,7 +480,7 @@ impl CancelToken {
 
     /// Returns a token bound to the process-wide interrupt state regardless of installation state.
     #[inline]
-    pub const fn global() -> CancelToken {
+    pub(crate) const fn global() -> CancelToken {
         CancelToken {
             active: true,
             wake_generation: 0,
@@ -533,7 +533,7 @@ impl CancelToken {
     /// borrow a replacement pipe, even if its descriptor number is identical.
     #[cfg(unix)]
     #[inline]
-    pub fn pin_wake_fd(self) -> Option<WakeFdGuard> {
+    pub(crate) fn pin_wake_fd(self) -> Option<WakeFdGuard> {
         let reading = INTERRUPT.wake_readers.enter();
         if !self.is_current_generation()
             || (self.wake_generation == 0 && !INTERRUPT.installed.load(Ordering::SeqCst))
@@ -555,7 +555,7 @@ impl CancelToken {
     /// Drains any pending bytes from the self-pipe after observing wakeup.
     #[cfg(unix)]
     #[inline]
-    pub fn drain_wake(self) {
+    pub(crate) fn drain_wake(self) {
         if let Some(_pin) = self.pin_wake_fd() {
             INTERRUPT.drain_wake();
         }
@@ -576,7 +576,7 @@ impl CancelToken {
 
     /// Registers a child process group (`pgid > 1`, signalled as `-pgid`) so 1st `SIGINT`/`SIGTERM`
     /// sends `SIGTERM` and 2nd `SIGINT` sends `SIGKILL` to the entire group.
-    pub fn register_child_pgid(self, pgid: i32) -> ChildPgidGuard {
+    pub(crate) fn register_child_pgid(self, pgid: i32) -> ChildPgidGuard {
         #[cfg(unix)]
         let _pin = INTERRUPT.wake_readers.enter();
         if !self.is_current_generation() || pgid <= 1 {
@@ -586,7 +586,7 @@ impl CancelToken {
     }
 
     /// Registers a single child PID (`pid > 0`) for signal propagation and 2nd-`SIGINT` cleanup.
-    pub fn register_child_pid(self, pid: i32) -> ChildPgidGuard {
+    pub(crate) fn register_child_pid(self, pid: i32) -> ChildPgidGuard {
         #[cfg(unix)]
         let _pin = INTERRUPT.wake_readers.enter();
         if !self.is_current_generation() || pid <= 0 {
@@ -863,18 +863,18 @@ mod native {
 
         /// Returns the unified [`Requests`] board read by `engine_status::Board`.
         #[inline]
-        pub fn requests(&self) -> &'static Requests {
+        pub(crate) fn requests(&self) -> &'static Requests {
             &INTERRUPT.requests
         }
 
         /// Returns the read end of the self-pipe woken on `SIGINT`/`SIGTERM`.
         #[inline]
-        pub fn wake_fd(&self) -> RawFd {
+        pub(crate) fn wake_fd(&self) -> RawFd {
             self.wake_read.as_ref().map_or(-1, |fd| fd.as_raw_fd())
         }
 
         /// Borrow the read end directly for the lifetime of this command.
-        pub fn wake_borrowed_fd(&self) -> Option<BorrowedFd<'_>> {
+        pub(crate) fn wake_borrowed_fd(&self) -> Option<BorrowedFd<'_>> {
             self.wake_read.as_ref().map(|fd| fd.as_fd())
         }
     }
@@ -1040,14 +1040,14 @@ mod fallback {
     use super::{CancelToken, CommandInterruptOpts, COMMAND_MODE, FOREGROUND_MODE, INTERRUPT};
     use crate::run_signals::{ParentSignals, Requests, SignalError};
 
-    pub struct CommandInterrupt(());
+    pub(crate) struct CommandInterrupt(());
 
     impl CommandInterrupt {
-        pub fn install() -> Result<CommandInterrupt, SignalError> {
+        pub(crate) fn install() -> Result<CommandInterrupt, SignalError> {
             Self::install_with(CommandInterruptOpts::DEFAULT)
         }
 
-        pub fn install_with(_opts: CommandInterruptOpts) -> Result<CommandInterrupt, SignalError> {
+        pub(crate) fn install_with(_opts: CommandInterruptOpts) -> Result<CommandInterrupt, SignalError> {
             if INTERRUPT.held.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
                 return Err(SignalError::AlreadyHeld);
             }
@@ -1062,11 +1062,11 @@ mod fallback {
             Ok(CommandInterrupt(()))
         }
 
-        pub fn token(&self) -> CancelToken {
+        pub(crate) fn token(&self) -> CancelToken {
             CancelToken::active()
         }
 
-        pub fn requests(&self) -> &'static Requests {
+        pub(crate) fn requests(&self) -> &'static Requests {
             &INTERRUPT.requests
         }
     }
@@ -1079,10 +1079,10 @@ mod fallback {
         }
     }
 
-    pub struct ForegroundGuard;
+    pub(crate) struct ForegroundGuard;
 
     impl ForegroundGuard {
-        pub fn enter() -> Result<ForegroundGuard, SignalError> {
+        pub(crate) fn enter() -> Result<ForegroundGuard, SignalError> {
             INTERRUPT.mode.store(FOREGROUND_MODE, Ordering::SeqCst);
             Ok(ForegroundGuard)
         }

@@ -34,20 +34,20 @@ use super::{Clock as _, Deadline, Monotonic, Waited, Waits};
 
 /// The variable that makes a test binary, run again, a process that runs the case it names
 /// under the filter and ends.
-pub const CASE: &str = "__BLAZE_TEST_CASE_UNDER_FILTER";
+pub(crate) const CASE: &str = "__BLAZE_TEST_CASE_UNDER_FILTER";
 
 /// One case of a test binary: what runs in the process under the filter.
 #[derive(Clone, Copy)] // clone: a name and a function pointer
-pub struct Case {
-    pub name: &'static str,
+pub(crate) struct Case {
+    pub(crate) name: &'static str,
     /// Given the driver the process chose from its environment, as blaze's `main` chooses it;
     /// what it returns is said on the process's stdout. A panic fails the case.
-    pub run: fn(Waits) -> String,
+    pub(crate) run: fn(Waits) -> String,
 }
 
 /// How a case run under the filter ended.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: a test's outcome
-pub enum Ended {
+pub(crate) enum Ended {
     /// The case returned: what it and the process wrote.
     Passed { said: String },
     /// The case panicked, or the process ended otherwise than by its case's end.
@@ -61,7 +61,7 @@ pub enum Ended {
 /// `io_uring_setup` with `ENOSYS` and allows every other call.
 ///
 /// Ends the test subprocess with failure if the filter cannot be installed.
-pub fn refuse_io_uring() {
+pub(crate) fn refuse_io_uring() {
     if let Err(why) = install_filter() {
         use std::io::Write as _;
         _ = writeln!(std::io::stderr(), "failed: {why}");
@@ -102,7 +102,7 @@ fn install_filter() -> Result<(), String> {
 ///
 /// Returns `None` if the call unexpectedly makes a ring.
 #[expect(unsafe_code, reason = "a null io_uring probe with no user buffers")]
-pub fn io_uring_setup_errno() -> Option<i32> {
+pub(crate) fn io_uring_setup_errno() -> Option<i32> {
     // SAFETY: a null parameters pointer is rejected before the kernel can create a ring.
     let result = unsafe { libc::syscall(libc::SYS_io_uring_setup, 8, core::ptr::null::<u8>()) };
     if result == -1 { std::io::Error::last_os_error().raw_os_error() } else {
@@ -125,7 +125,7 @@ fn message(panic: &(dyn core::any::Any + Send)) -> &str {
 /// what the case returned, 3 having said its panic, 4 for a name that is no case of `cases`.
 /// In any other process it returns at once. Called from an entry of the test binary's
 /// `.init_array`, before any other thread exists.
-pub fn take_over(cases: &[Case]) {
+pub(crate) fn take_over(cases: &[Case]) {
     use std::io::Write as _;
 
     let Some(name) = std::env::var_os(CASE) else { return };
@@ -171,7 +171,7 @@ fn run_case(case: impl FnOnce() -> Result<String, String> + UnwindSafe) -> Resul
 /// within `within`. A process still running then is killed and is [`Ended::Hung`].
 ///
 /// Reports launch and wait errors as [`Ended::Failed`].
-pub fn run(case: &'static str, marked: bool, within: Duration) -> Ended {
+pub(crate) fn run(case: &'static str, marked: bool, within: Duration) -> Ended {
     let failed = |said| Ended::Failed { code: None, said };
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,

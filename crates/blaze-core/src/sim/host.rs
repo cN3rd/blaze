@@ -56,11 +56,11 @@ const FIRST_PORT: u16 = 40_000;
 #[derive(Clone, Copy, Debug)]
 pub struct Datagrams {
     /// A datagram is lost once in this many sends (0: never).
-    pub lose_one_in: u32,
+    pub(crate) lose_one_in: u32,
     /// A datagram not lost arrives twice once in this many (0: never).
-    pub duplicate_one_in: u32,
+    pub(crate) duplicate_one_in: u32,
     /// Each copy of a datagram arrives after a delay drawn up to this, on its own.
-    pub max_delay: Duration,
+    pub(crate) max_delay: Duration,
 }
 
 impl Default for Datagrams {
@@ -293,25 +293,25 @@ fn seen_from(local: SocketAddr) -> SocketAddr {
 
 impl Sim {
     /// From now on, datagrams between the simulation's sockets cross `net`.
-    pub fn datagrams(&mut self, net: Datagrams) {
+    pub(crate) fn datagrams(&mut self, net: Datagrams) {
         self.host.net = net;
     }
 
     /// From now on every datagram sent to `to` is lost: a path that drops everything.
-    pub fn black_hole(&mut self, to: SocketAddr) {
+    pub(crate) fn black_hole(&mut self, to: SocketAddr) {
         if !self.host.holes.contains(&to) {
             self.host.holes.push(to);
         }
     }
 
     /// From now on datagrams to `to` cross the network again.
-    pub fn clear_black_hole(&mut self, to: SocketAddr) {
+    pub(crate) fn clear_black_hole(&mut self, to: SocketAddr) {
         self.host.holes.retain(|it| *it != to);
     }
 
     /// From now on [`Effect::Resolve`] of `name` answers `addresses`, in their order; none
     /// makes it a name that has no address.
-    pub fn name(&mut self, name: &str, addresses: &[IpAddr]) {
+    pub(crate) fn name(&mut self, name: &str, addresses: &[IpAddr]) {
         self.host.names.retain(|(it, _)| it != name);
         let mut kept = Vec::with_capacity_in(addresses.len().min(4096), std::alloc::Global);
         kept.extend_from_slice(addresses);
@@ -320,30 +320,30 @@ impl Sim {
 
     /// From now on [`Effect::Roots`] answers `roots`; until a test calls this, the world's
     /// store has none, and the effect is told [`Done::Untrusted`].
-    pub fn roots(&mut self, roots: crate::trust::Roots<std::alloc::Global>) {
+    pub(crate) fn roots(&mut self, roots: crate::trust::Roots<std::alloc::Global>) {
         self.host.roots = Some(roots);
     }
 
     /// How many times [`Effect::Roots`] has been asked: a client reads the roots on its first
     /// connection only.
-    pub fn roots_read(&self) -> u32 {
+    pub(crate) fn roots_read(&self) -> u32 {
         self.host.roots_read
     }
 
     /// `bytes` come next on the standard input, after what the test gave before.
-    pub fn stdin(&mut self, bytes: &[u8]) {
+    pub(crate) fn stdin(&mut self, bytes: &[u8]) {
         self.host.input.extend_from_slice(bytes);
         self.serve_input();
     }
 
     /// The standard input ends after what the test gave: a read then gets nothing.
-    pub fn stdin_ends(&mut self) {
+    pub(crate) fn stdin_ends(&mut self) {
         self.host.input_ended = true;
         self.serve_input();
     }
 
     /// Everything written to `stream`, in the order written.
-    pub fn output(&self, stream: Stream) -> &[u8] {
+    pub(crate) fn output(&self, stream: Stream) -> &[u8] {
         match stream {
             Stream::Stdout => &self.host.stdout,
             Stream::Stderr => &self.host.stderr,
@@ -352,7 +352,7 @@ impl Sim {
 
     /// The wall clock as the virtual clock started: [`Effect::Now`] is it plus the virtual
     /// clock.
-    pub fn wall_start(&self) -> Duration {
+    pub(crate) fn wall_start(&self) -> Duration {
         self.host.wall
     }
 

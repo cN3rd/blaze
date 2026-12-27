@@ -1,7 +1,7 @@
 //! Shared command-line parsing, diagnostics and environment access.
 
 use std::boxed::Box;
-use blaze_core::cpu_slots::MachineCpuSlots;
+use crate::cpu_slots::MachineCpuSlots;
 use blaze_report::frame::Choice;
 use blaze_mem::Frame;
 use core::fmt;
@@ -67,8 +67,8 @@ pub fn push_shell_arg(out: &mut blaze_own::String<&Frame>, word: &str) {
     push_shell_word(out, word);
 }
 
-pub fn parse_power(word: &str) -> Result<blaze_core::cores::PowerMode, &'static str> {
-    blaze_core::cores::PowerMode::parse(word).ok_or("--power takes auto, eco, or max")
+pub fn parse_power(word: &str) -> Result<crate::cores::PowerMode, &'static str> {
+    crate::cores::PowerMode::parse(word).ok_or("--power takes auto, eco, or max")
 }
 
 /// The worker budget and any machine CPU slots held for its lifetime.

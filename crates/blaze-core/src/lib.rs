@@ -1,35 +1,9 @@
-//! blaze's sans-IO core (docs/plan.md section 3, docs/plan.md).
+//! Shared IO driver contracts and process helpers.
 //!
-//! A state machine of blaze's (the build's plane, a journal, the store's index) does no IO,
-//! reads no clock and starts no thread. It asks for IO by pushing [`Effect`]s, each with a
-//! [`Tag`], and is told how each went by a [`Completion`] with the same tag. A [`Driver`] runs
-//! the effects: [`sim::Sim`] in one thread under a seeded scheduler that reorders, fails and
-//! crashes (deterministic simulation tests), and [`threads::Threads`] on the real file system.
-//!
-//! Files are named relative to the driver's root, so the same state machine runs in a
-//! simulation, a temporary directory or the daemon's state directory unchanged.
-//!
-//! A process of [`Effect::Spawn`] in a sandbox is made
-//! by the [`Confine`] a driver is given; a driver given none refuses it.
-//!
-//! [`threads::Threads`] is the [`Native`] driver on every target.
-//!
-//! Unsafe code is the kernel's and the mappings' only (docs/plan/design/unsafe.md): each
-//! driver of a kernel interface is one module allowed it below, as are `fs::mapped`,
-//! `process::spawn` and `raw`'s single calls; the rest of the crate, the threads driver and
-//! the simulation with it, is safe Rust.
-//!
-//! **Decision (2026-11-27): how the effect types leave the global heap.** One allocator
-//! parameter threads through the boundary: `Effect<A>`, `Done<A>`, `Completion<A>`,
-//! `FileName<A>` (over `blaze_own::Arc<str, A>`) and every payload buffer a
-//! `blaze_own::Vec<u8, A>`, with `A: Allocator + Clone + Send` (in practice the asker's
-//! `SharedAlloc` handle) and no default, so a driver and the simulation are generic over the
-//! asker's `A` and a buffer moves to its owner as it does today. Lost: payload handles into a
-//! caller-owned arena, which would make every completion borrow an arena across driver
-//! threads and lose the move of a filled buffer to its owner (`Done::Read` hands the bytes
-//! over). Not yet done: today's types are std's (`Vec`, `Box`, `std::sync::Arc<str>`), and
-//! the switch is one cross-crate batch (every driver, the simulation and the 27 dependents).
-//! [`IoFault`] is the typed failure `Done::Failed` is to carry in place of [`IoError`]'s text.
+//! Storage state machines submit [`Effect`]s tagged with [`Tag`] and receive [`Completion`]s
+//! from a [`Driver`]. [`sim::Sim`] runs deterministic fault-injection tests;
+//! [`threads::Threads`] is the native driver. File names are relative to the driver's root.
+//! Other modules implement process and operating-system boundaries used across Blaze.
 
 #![deny(unsafe_code)]
 #![feature(allocator_ext)]
@@ -41,51 +15,22 @@ use blaze_own::cap::VecCompat;
 pub mod atomic;
 pub mod boot;
 pub mod busy;
-pub mod chan;
 extern crate alloc;
-pub mod host_port;
-pub mod url;
-#[cfg(test)]
-mod url_tests;
 
-/// Implementation source bytes of linked process spawning, confinement entry, and the async
-/// read/wait driver stack reached by hermetic verification, hashed into content-addressed runner
-/// keys (AGENTS.md rule 69).
-pub const SPAWN_SOURCE: &[&[u8]] = &[
-    include_bytes!("linked_types.rs"),
-    include_bytes!("process.rs"),
-    include_bytes!("process/linked.rs"),
-    include_bytes!("process/linked/channel.rs"),
-    include_bytes!("process/linked/run.rs"),
-    include_bytes!("process/spawn.rs"),
-    include_bytes!("process/spawn/streams.rs"),
-    include_bytes!("region_alloc.rs"),
-    include_bytes!("threads.rs"),
-    include_bytes!("threads/inline.rs"),
-    include_bytes!("threads/opening.rs"),
-    include_bytes!("wait.rs"),
-    include_bytes!("wait/ring.rs"),
-    include_bytes!("wait/direct.rs"),
-    include_bytes!("wait/retry.rs"),
-];
 /// Safe plain-old-data (`Pod`), `Zeroable`, `CheckedBitPattern`, and `TransparentWrapper`
 /// conversions (`blaze_own::pod`): Blaze's safe replacement for `core::mem::transmute`.
 pub use blaze_own::pod;
 // The records in flight: a per-key claim, its waiters, the cycle walk (parallel.md, end state).
 pub mod claim_table;
-pub mod claim_watch;
 /// The conformance suites (D167 part c): each model held against what it models.
 #[cfg(test)]
 mod conform;
 #[cfg(target_os = "linux")]
 pub mod cgroup;
-pub mod cores;
-pub mod cpu_slots;
 pub mod create_process;
 pub mod decimal;
 mod descriptors;
 pub mod dgram;
-pub mod exit;
 pub mod sockopt;
 #[cfg(target_os = "linux")]
 #[expect(unsafe_code, reason = "fanotify file handles and mount syscalls need libc")]
@@ -167,13 +112,11 @@ mod region_alloc;
     reason = "a file mapped shared as atomic words; its waits are blaze_core::wait::wait_shared's"
 )]
 pub mod shared;
-pub mod reserve;
 pub mod run_signals;
 #[cfg_attr(unix, expect(unsafe_code, reason = "borrowed wake descriptor and signal handler state"))]
 pub mod interrupt;
 pub mod signal;
 pub mod sim;
-pub mod site;
 #[expect(
     unsafe_code,
     reason = "registered memory the drivers read into and write from by address, behind safe accessors"
@@ -217,7 +160,7 @@ pub use crate::os::testing;
 /// Makes the sandbox of a process: given to a driver by whoever owns the platform's sandbox
 /// (`blaze-usercode`), so the driver starts what it says in place of the program. A driver
 /// given none fails every spawn whose [`Sandbox`] is on.
-pub trait Confine: Send + Sync {
+pub(crate) trait Confine: Send + Sync {
     /// What to start so that `command` runs in its sandbox, usually a launcher with the
     /// program after it. `scratch` is a directory of this run's own, empty, made by the
     /// driver and removed once [`Confine::traced`] has been asked: where the launcher keeps
@@ -257,7 +200,7 @@ pub trait Confine: Send + Sync {
 /// Why a [`Confine`] made no sandbox, handed no run, or read no record. A driver writes it
 /// after the program's name.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: an error
-pub enum ConfineError {
+pub(crate) enum ConfineError {
     /// The launch arguments, frame or trace could not be allocated.
     Allocation(AllocFailure),
     /// This machine can make no sandbox of the kind asked: `what` names what it lacks.
@@ -294,38 +237,38 @@ impl core::error::Error for ConfineError {}
 /// each is the place, from 1, of its descriptor in the `SCM_RIGHTS` message the frame is sent
 /// with. 0 is none.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Handed {
+pub(crate) struct Handed {
     /// The driver's name for the run, unique among its launcher's runs in flight, which the
     /// run's [`Answer`] carries back.
-    pub run: u64,
-    pub stdin: u64,
-    pub stdout: u64,
-    pub stderr: u64,
+    pub(crate) run: u64,
+    pub(crate) stdin: u64,
+    pub(crate) stdout: u64,
+    pub(crate) stderr: u64,
     /// The job its processes go in (Windows): made by the driver as for a spawn it starts
     /// itself (killed on close, a crash ending a process, the command's memory limit), and
     /// followed, killed and measured by the driver as that spawn's job is.
-    pub job: u64,
+    pub(crate) job: u64,
 }
 
 /// What a warm launcher writes on its standard output as each run ends: [`Answer::LEN`]
 /// bytes, the run and the code it ended with.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Answer {
-    pub run: u64,
-    pub code: i32,
+pub(crate) struct Answer {
+    pub(crate) run: u64,
+    pub(crate) code: i32,
 }
 
 impl Answer {
-    pub const LEN: usize = 12;
+    pub(crate) const LEN: usize = 12;
 
     /// The run, then the code, little-endian.
-    pub fn to_bytes(self) -> [u8; Answer::LEN] {
+    pub(crate) fn to_bytes(self) -> [u8; Answer::LEN] {
         let [a, b, c, d, e, f, g, h] = self.run.to_le_bytes();
         let [i, j, k, l] = self.code.to_le_bytes();
         [a, b, c, d, e, f, g, h, i, j, k, l]
     }
 
-    pub fn from_bytes(bytes: [u8; Answer::LEN]) -> Answer {
+    pub(crate) fn from_bytes(bytes: [u8; Answer::LEN]) -> Answer {
         let [a, b, c, d, e, f, g, h, i, j, k, l] = bytes;
         Answer {
             run: u64::from_le_bytes([a, b, c, d, e, f, g, h]),
@@ -336,16 +279,16 @@ impl Answer {
 
 /// The process a [`Confine`] starts for a command: its whole environment is this one.
 #[derive(PartialEq, Eq, Debug)]
-pub struct Confined {
-    pub program: std::path::PathBuf,
+pub(crate) struct Confined {
+    pub(crate) program: std::path::PathBuf,
     args: cap::Vec<std::ffi::OsString>,
     env: cap::Vec<(std::ffi::OsString, std::ffi::OsString)>,
-    pub dir: std::path::PathBuf,
+    pub(crate) dir: std::path::PathBuf,
 }
 
 impl Confined {
     /// Own the launch data across driver threads. Only this constructor grows the buffers.
-    pub fn try_new(
+    pub(crate) fn try_new(
         program: std::path::PathBuf,
         args: impl IntoIterator<Item = std::ffi::OsString>,
         env: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
@@ -398,18 +341,18 @@ impl FileName {
     }
 
     /// Whether `self` is `dir` or under it.
-    pub fn is_under(&self, dir: &FileName) -> bool {
+    pub(crate) fn is_under(&self, dir: &FileName) -> bool {
         self.0 == dir.0 || self.0.strip_prefix(&*dir.0).is_some_and(|rest| rest.starts_with('/'))
     }
 
     /// The most bytes a joined name holds: Linux's `PATH_MAX`. A name relative to a driver's
     /// root past it can't be opened on any system blaze runs on, so [`FileName::join`] refuses
     /// it by name rather than leaving the open to fail.
-    pub const JOINED_MOST: usize = 4096;
+    pub(crate) const JOINED_MOST: usize = 4096;
 
     /// `rest` beneath `self`: `self/rest`. Both are names already (relative, no `.` or `..`),
     /// so only a result past [`FileName::JOINED_MOST`] is refused.
-    pub fn join(&self, rest: &FileName) -> Result<FileName, JoinError> {
+    pub(crate) fn join(&self, rest: &FileName) -> Result<FileName, JoinError> {
         self.join_text(rest.as_str())
     }
 
@@ -417,7 +360,7 @@ impl FileName {
     /// `self`. Refused by name: an absolute `rest`, a `..` in it (it would climb out of
     /// `self`), an empty part or `.`, a NUL, Windows path syntax on Windows, and a result
     /// past [`FileName::JOINED_MOST`].
-    pub fn join_text(&self, rest: &str) -> Result<FileName, JoinError> {
+    pub(crate) fn join_text(&self, rest: &str) -> Result<FileName, JoinError> {
         Self::validate(rest)?;
         let len = self.0.len() + 1 + rest.len();
         if len > FileName::JOINED_MOST {
@@ -452,7 +395,7 @@ impl FileName {
 
 /// Why [`FileName::join`] or [`FileName::join_text`] made no name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum JoinError {
+pub(crate) enum JoinError {
     /// The rest starts with `/`: a name is relative to the driver's root.
     Absolute,
     /// A part of the rest is `..`, which would leave the name it is joined to.
@@ -499,7 +442,7 @@ impl FileName {
     /// how a driver writes a name for a person. A core prints its names as they are, relative
     /// to that root, which it does not know; where a core's message becomes one a person
     /// reads, the driver writes each name through this.
-    pub fn under<'a>(&'a self, root: &'a std::path::Path) -> Under<'a> {
+    pub(crate) fn under<'a>(&'a self, root: &'a std::path::Path) -> Under<'a> {
         Under { name: self, root }
     }
 }
@@ -526,7 +469,7 @@ impl DirName {
     }
 
     /// Whether `file` is beneath this directory, or is it.
-    pub fn holds(&self, file: &FileName) -> bool {
+    pub(crate) fn holds(&self, file: &FileName) -> bool {
         match self {
             DirName::Root => true,
             DirName::Named(dir) => file.is_under(dir),
@@ -535,7 +478,7 @@ impl DirName {
 
     /// Where, in the name of a file beneath it, the part relative to it starts: past the
     /// directory's name and its `/`, or 0 for the root.
-    pub fn start(&self) -> usize {
+    pub(crate) fn start(&self) -> usize {
         match self {
             DirName::Root => 0,
             DirName::Named(dir) => dir.as_str().len() + 1,
@@ -544,7 +487,7 @@ impl DirName {
 
     /// The name of `child`, one part, directly in this directory; `None` where it is no part
     /// of a name (an invalid [`FileName`] or a name containing a slash).
-    pub fn child(&self, child: &str) -> Option<FileName> {
+    pub(crate) fn child(&self, child: &str) -> Option<FileName> {
         if child.contains('/') {
             return None;
         }
@@ -559,7 +502,7 @@ impl DirName {
     }
 
     /// The directory as a path under `root`: `root` itself for [`DirName::Root`].
-    pub fn path_under(&self, root: &std::path::Path) -> std::path::PathBuf {
+    pub(crate) fn path_under(&self, root: &std::path::Path) -> std::path::PathBuf {
         match self {
             DirName::Root => root.to_path_buf(),
             DirName::Named(dir) => root.join(dir.as_str()),
@@ -587,7 +530,7 @@ impl blaze_own::Share for DirName {}
 
 /// A [`FileName`] written as a path under a root ([`FileName::under`]).
 #[derive(Clone, Copy, Debug)]
-pub struct Under<'a> {
+pub(crate) struct Under<'a> {
     name: &'a FileName,
     root: &'a std::path::Path,
 }
@@ -601,41 +544,36 @@ impl fmt::Display for Under<'_> {
 /// The most bytes one [`Effect::Prewarm`] asks the system to read ahead: what a program's last
 /// run held of its image is a few MiB to tens; a file held whole (one just written) is asked
 /// for up to this from its start, so no prewarm reads a large image from the disk whole.
-pub const PREWARM_MOST: u64 = 256 << 20;
+pub(crate) const PREWARM_MOST: u64 = 256 << 20;
 
 /// What an [`Effect::Clone`] whose source is a symbolic link fails with, after the source's
 /// name: a clone is made of a file, never through a link. Every driver says it the same, so an
 /// asker can tell this refusal (the name is something other than the file it made) from a file
 /// system that cannot share blocks.
-pub const CLONE_THROUGH_A_LINK: &str =
+pub(crate) const CLONE_THROUGH_A_LINK: &str =
     "is a symbolic link: blaze clones a file, never through a link";
 
 /// What a failed [`Effect::Clone`] says after its source's name (and what it is, where known)
 /// when the source is no regular file: a FIFO, a socket or a device, or on Windows a reparse
 /// point that is no link (data deduplication, a cloud placeholder). Refused as it is opened,
 /// never reported as a file system that cannot share blocks.
-pub const CLONE_OF_NO_FILE: &str = "is no regular file: blaze clones a regular file";
+pub(crate) const CLONE_OF_NO_FILE: &str = "is no regular file: blaze clones a regular file";
 
 /// What an [`Effect::Seal`] whose file is a symbolic link (on Windows, a junction too) fails
 /// with, after the name: a seal is never set through a link. Every driver says it the same, so
 /// an asker can tell this refusal (the name is something other than the file it wrote) from a
 /// seal that could not be set.
-pub const SEAL_THROUGH_A_LINK: &str = "is a symbolic link: a seal is never set through one";
+pub(crate) const SEAL_THROUGH_A_LINK: &str = "is a symbolic link: a seal is never set through one";
 
 /// What an [`Effect::Seal`] says after the name (and what it is) when the file is no regular
 /// file: a FIFO, a socket, a device or a directory.
-pub const SEAL_OF_NO_FILE: &str = "is no regular file: only a regular file is sealed";
+pub(crate) const SEAL_OF_NO_FILE: &str = "is no regular file: only a regular file is sealed";
 
-/// What a failed [`Effect::ReadInto`] or [`Effect::WriteFrom`] says when the driver itself failed
-/// with it in flight (io_uring's ring): the kernel may still write or read its span, which its
-/// asker must never use again (the store's pool keeps that page from every later load).
-pub const ABANDONED_SPAN: &str =
-    "the span is abandoned to the kernel, which may still read or write it: never use it again";
 
 /// The most bytes one [`Effect::Recv`] appends, whatever its `most`: a receive reserves its
 /// room before the bytes come, so an asker of a long frame grows its buffer by this much a
 /// receive, not by the frame's length at once.
-pub const RECV_MOST: usize = 64 << 10;
+pub(crate) const RECV_MOST: usize = 64 << 10;
 
 struct EffectMeta {
     kind: EffectKind,
@@ -1271,13 +1209,13 @@ impl Effect {
     }
 
     /// The meter's kind of this effect: the file calls by name, the rest as [`Call::Other`].
-    pub fn metered(&self) -> Call {
+    pub(crate) fn metered(&self) -> Call {
         self.meta().metered
     }
 
     /// A lent driver (bstd `io::LentDriver`) uses this to assign the backend's tag
     /// to each effect and map its completion back to the original tag.
-    pub fn tag_mut(&mut self) -> &mut Tag {
+    pub(crate) fn tag_mut(&mut self) -> &mut Tag {
         match self {
             Self::ReadAll { tag, .. } => tag,
             Self::Read { tag, .. } => tag,
@@ -1435,7 +1373,7 @@ impl EffectKind {
 /// input and saturates for nonempty input, which no finite number of chunks can hold.
 // #[blaze::pure]
 #[inline]
-pub const fn chunks_for(len: usize, chunk: usize) -> usize {
+pub(crate) const fn chunks_for(len: usize, chunk: usize) -> usize {
     if len == 0 {
         0
     } else if chunk == 0 {
@@ -1455,7 +1393,7 @@ const fn wide_len(n: usize) -> u64 {
 /// Both ends of a positional transfer must fit a signed file offset. In particular,
 /// an empty transfer must never pass the kernel's append or current-position sentinel.
 #[inline]
-pub fn valid_positional_span(at: u64, len: usize) -> bool {
+pub(crate) fn valid_positional_span(at: u64, len: usize) -> bool {
     at.checked_add(wide_len(len)).is_some_and(|end| i64::try_from(end).is_ok())
 }
 
@@ -1469,7 +1407,7 @@ pub(crate) fn valid_write_many(at: u64, chunks: &[Vec<u8>]) -> bool {
 
 /// What an [`Effect::Above`] reads.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum AboveOp {
+pub(crate) enum AboveOp {
     /// Its [`Meta`], not following a link at the last name: [`Done::Stat`], `None` when not
     /// there.
     Stat,
@@ -1485,24 +1423,24 @@ pub enum AboveOp {
 /// granted and `rest` never walks back down into the root (one file has one name); taken only
 /// by [`Effect::Above`], which reads. Nothing of an absolute path is in it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)] // clone: a refcount at most
-pub struct Above {
+pub(crate) struct Above {
     up: core::num::NonZeroU8,
     rest: Option<FileName>,
 }
 
 impl Above {
     /// How many folders above the root.
-    pub fn up(&self) -> core::num::NonZeroU8 {
+    pub(crate) fn up(&self) -> core::num::NonZeroU8 {
         self.up
     }
 
     /// The file beneath that folder, or `None` for the folder itself.
-    pub fn rest(&self) -> Option<&FileName> {
+    pub(crate) fn rest(&self) -> Option<&FileName> {
         self.rest.as_ref()
     }
 
     /// As a path relative to the root: `..` steps, then `rest`.
-    pub fn relative(&self) -> std::path::PathBuf {
+    pub(crate) fn relative(&self) -> std::path::PathBuf {
         let mut path = std::path::PathBuf::new();
         for _ in 0..self.up.get() {
             path.push("..");
@@ -1530,13 +1468,13 @@ impl fmt::Display for Above {
 /// first: for each, the name in it of the folder on the way down to the root. Its length is
 /// the granted depth. Made only by a driver.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: a refcount
-pub struct Ancestors {
+pub(crate) struct Ancestors {
     toward: std::sync::Arc<[std::sync::Arc<str>]>,
 }
 
 /// Why [`Ancestors::above`] made no name.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: an error
-pub enum AboveRefused {
+pub(crate) enum AboveRefused {
     /// `up` is 0: the root itself is no folder above it.
     Root,
     /// `up` is past the granted top, which is `depth` folders above the root.
@@ -1572,19 +1510,19 @@ impl Ancestors {
     }
 
     /// How many folders above the root were granted.
-    pub fn depth(&self) -> u8 {
+    pub(crate) fn depth(&self) -> u8 {
         u8::try_from(self.toward.len()).unwrap_or(u8::MAX)
     }
 
     /// The name, in the folder `up` above the root, of the folder on the way down to it.
-    pub fn toward(&self, up: core::num::NonZeroU8) -> Option<&str> {
+    pub(crate) fn toward(&self, up: core::num::NonZeroU8) -> Option<&str> {
         self.toward.get(usize::from(up.get()) - 1).map(|it| &**it)
     }
 
     /// The folder `up` above the root, or the file `rest` beneath it: refused past the granted
     /// top, and where `rest` starts with the folder on the way down (that file's name is
     /// shorter: fewer steps up).
-    pub fn above(&self, up: u8, rest: Option<FileName>) -> Result<Above, AboveRefused> {
+    pub(crate) fn above(&self, up: u8, rest: Option<FileName>) -> Result<Above, AboveRefused> {
         let Some(up) = core::num::NonZeroU8::new(up) else { return Err(AboveRefused::Root) };
         let Some(toward) = self.toward.get(usize::from(up.get()) - 1) else {
             return Err(AboveRefused::PastTop { up: up.get(), depth: self.depth() });
@@ -1601,19 +1539,19 @@ impl Ancestors {
 
 /// The most bytes one datagram of [`Effect::SendTo`] carries: UDP's most over IPv4 (65,535
 /// less its 8-byte header and IPv4's 20-byte one), which [`dgram::Slots::ONE`]'s slot is.
-pub const DATAGRAM_MOST: usize = 65_507;
+pub(crate) const DATAGRAM_MOST: usize = 65_507;
 
 /// The most bytes one [`Effect::Random`] draws.
-pub const RANDOM_MOST: usize = 1 << 16;
+pub(crate) const RANDOM_MOST: usize = 1 << 16;
 
 /// A UDP socket an [`Effect::Bind`] bound, named by the driver: never named again once
 /// unbound.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub struct Dgram(pub u64);
+pub(crate) struct Dgram(pub u64);
 
 /// Which of the process's standard streams an [`Effect::WriteOut`] writes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Stream {
+pub(crate) enum Stream {
     Stdout,
     Stderr,
 }
@@ -1627,16 +1565,10 @@ impl fmt::Display for Stream {
     }
 }
 
-/// The PSI trigger an [`Effect::Pressure`] arms on Linux: some task stalled on memory for 300
-/// ms of a 2 s window, 15%. The window is 2 s, not 1, because the kernel lets a process without
-/// `CAP_SYS_RESOURCE` arm only windows that are whole multiples of 2 s (Linux 6.5, "sched/psi:
-/// allow unprivileged polling of N*2s period"), and the daemon runs as its user. The trailing
-/// NUL is written too: the kernel ends the trigger's text at the last byte written.
-pub const PSI_TRIGGER: &[u8] = b"some 300000 2000000\0";
 
 /// Whether an [`Effect::ReadInto`] or [`Effect::WriteFrom`] goes through the system's page cache.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Cache {
+pub(crate) enum Cache {
     /// Through it, as every other effect's bytes go.
     Kept,
     /// Around it: `O_DIRECT` on Linux, `F_NOCACHE` on macOS, `FILE_FLAG_NO_BUFFERING` on
@@ -1650,7 +1582,7 @@ pub enum Cache {
 
 /// How soon an [`Effect::ReadInto`] is wanted, against other reads of the disk.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Priority {
+pub(crate) enum Priority {
     /// A task waits for it.
     Demand,
     /// Nobody waits for it yet (a prefetch): read when the disk is otherwise idle. Linux's
@@ -1662,24 +1594,24 @@ pub enum Priority {
 /// One part of an [`Effect::ReadMany`]: `into.len` bytes at `at` of `file` read into the
 /// registered span `into`, and how that went.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: as `Effect`'s, tests' logs
-pub struct ReadPart {
-    pub file: FileName,
-    pub at: u64,
-    pub into: Span,
+pub(crate) struct ReadPart {
+    pub(crate) file: FileName,
+    pub(crate) at: u64,
+    pub(crate) into: Span,
     /// [`Got::Asked`] as asked; set by the driver.
-    pub got: Got,
+    pub(crate) got: Got,
 }
 
 impl ReadPart {
     /// A part asked: `into.len` bytes at `at` of `file`.
-    pub fn asked(file: FileName, at: u64, into: Span) -> ReadPart {
+    pub(crate) fn asked(file: FileName, at: u64, into: Span) -> ReadPart {
         ReadPart { file, at, into, got: Got::Asked }
     }
 }
 
 /// How one [`ReadPart`] went.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: an error's message, in tests' logs
-pub enum Got {
+pub(crate) enum Got {
     /// Not read yet: as the asker hands it in.
     Asked,
     /// How many bytes of its span were read, from its first: fewer than the span only at the
@@ -1712,7 +1644,7 @@ pub enum LockMode {
 /// reachable by its owner only; a TCP address listened on is for a webhook behind the VM's
 /// own proxy. TLS is above this, in whoever speaks it.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Address {
+pub(crate) enum Address {
     /// A Unix socket under the driver's root, made with mode 0600.
     Unix(FileName),
     /// The listening Unix socket a service manager (systemd, launchd) passed the process as
@@ -1741,7 +1673,7 @@ impl fmt::Display for Address {
 
 /// A connection a listen accepted or a connect made, named by the driver.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub struct Conn(pub u64);
+pub(crate) struct Conn(pub u64);
 
 /// A process to run. Paths outside the driver's root (a toolchain's, the C compiler's) are
 /// absolute; everything the process may touch is in its [`Sandbox`].
@@ -1784,7 +1716,7 @@ pub enum Sandbox {
 /// What a sandboxed process read, recorded by its sandbox: its result is keyed by exactly
 /// these (docs/plan.md section 6.5), so the paths are as the process named them.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
-pub struct Traced(std::sync::Arc<TraceData>);
+pub(crate) struct Traced(std::sync::Arc<TraceData>);
 
 #[derive(PartialEq, Eq, Debug)]
 struct TraceData {
@@ -1817,7 +1749,7 @@ impl Drop for TraceData {
 
 impl Traced {
     /// Freeze a record for sharing across copies of a completed run.
-    pub fn try_new(
+    pub(crate) fn try_new(
         files: impl IntoIterator<Item = (std::path::PathBuf, Option<[u8; 32]>)>,
         dirs: impl IntoIterator<Item = (std::path::PathBuf, [u8; 32])>,
         env: impl IntoIterator<Item = (std::ffi::OsString, Option<std::ffi::OsString>)>,
@@ -1834,28 +1766,28 @@ impl Traced {
     }
 
     /// Files read and their BLAKE3 hashes, or no hash for a missing file.
-    pub fn files(&self) -> &[(std::path::PathBuf, Option<[u8; 32]>)] {
+    pub(crate) fn files(&self) -> &[(std::path::PathBuf, Option<[u8; 32]>)] {
         &self.0.files
     }
 
     /// Directories listed and the hashes of their sorted names.
-    pub fn dirs(&self) -> &[(std::path::PathBuf, [u8; 32])] {
+    pub(crate) fn dirs(&self) -> &[(std::path::PathBuf, [u8; 32])] {
         &self.0.dirs
     }
 
     /// Environment variables read and their values.
-    pub fn env(&self) -> &[(std::ffi::OsString, Option<std::ffi::OsString>)] {
+    pub(crate) fn env(&self) -> &[(std::ffi::OsString, Option<std::ffi::OsString>)] {
         &self.0.env
     }
 
     /// Observations such as the clock or network that prevent complete tracing.
-    pub fn untraceable(&self) -> &[Untraceable] {
+    pub(crate) fn untraceable(&self) -> &[Untraceable] {
         &self.0.untraceable
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub enum Untraceable {
+pub(crate) enum Untraceable {
     Clock,
     Random,
     Network,
@@ -1865,16 +1797,16 @@ pub enum Untraceable {
 
 /// How a spawned process ended.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: the simulator's programs and blaze-usercode's pool events, once per spawn
-pub struct Exit {
+pub(crate) struct Exit {
     /// Its exit code, or `None` when a signal ended it ([`Exit::signal`]).
-    pub code: Option<i32>,
-    pub signal: Option<i32>,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
+    pub(crate) code: Option<i32>,
+    pub(crate) signal: Option<i32>,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
     /// Of a sandbox that traces.
-    pub traced: Option<Traced>,
+    pub(crate) traced: Option<Traced>,
     /// The most memory it held, as the system measured it.
-    pub peak_memory: u64,
+    pub(crate) peak_memory: u64,
 }
 
 /// A file, or a range of one, mapped read-only by [`Effect::Map`]: its bytes, which stay as
@@ -1928,7 +1860,7 @@ impl Mapping {
     /// The bytes mapped before the first of [`Mapping::bytes`]: a range's offset past the
     /// system's mapping granularity (`blaze_core::fs::granularity`), which the mapping holds in
     /// memory too. 0 for a whole file and for bytes copied.
-    pub fn slack(&self) -> usize {
+    pub(crate) fn slack(&self) -> usize {
         match &*self.0 {
             Held::File(mapped) => mapped.slack(),
             Held::Copied(_) => 0,
@@ -1936,13 +1868,13 @@ impl Mapping {
     }
 
     /// Whether `other` is a clone of this mapping, not just the same bytes.
-    pub fn same(&self, other: &Mapping) -> bool {
+    pub(crate) fn same(&self, other: &Mapping) -> bool {
         std::sync::Arc::ptr_eq(&self.0, &other.0)
     }
 
     /// Advise the kernel about how this mapping will be accessed (`madvise` on Unix).
     /// On in-memory / simulated mappings, returns `Ok(())`.
-    pub fn advise(&self, advice: MapAdvice) -> std::io::Result<()> {
+    pub(crate) fn advise(&self, advice: MapAdvice) -> std::io::Result<()> {
         match &*self.0 {
             Held::File(mapped) => mapped.advise(advice),
             Held::Copied(_) => Ok(()),
@@ -1987,14 +1919,14 @@ impl MappingWrite {
         }
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         match &self.0 {
             Writable::File(mapped) => mapped.len(),
             Writable::Sim { bytes, .. } => bytes.len(),
         }
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
@@ -2066,7 +1998,7 @@ pub struct Meta {
 
 impl Meta {
     /// Of a [`Stamp`] of a file that is there, on the device `dev`.
-    pub fn of(stamp: &Stamp, dev: u64) -> Meta {
+    pub(crate) fn of(stamp: &Stamp, dev: u64) -> Meta {
         Meta {
             len: stamp.size,
             dir: stamp.is_dir(),
@@ -2082,7 +2014,7 @@ impl Meta {
 /// On Windows the system and the administrators count as the user: they may change every file
 /// of the user's whatever its access list says, and a file an elevated process made is theirs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Access {
+pub(crate) enum Access {
     /// The user's, and no one else may write it.
     Alone,
     /// Another user's.
@@ -2110,27 +2042,6 @@ impl fmt::Display for Access {
     }
 }
 
-/// How far a file's bytes are to be taken toward the disk by what writes, renames or publishes
-/// them: an argument with no default wherever blaze's own file API takes one (the store's
-/// `publish`, and its handles of the files it wrote), so that what a caller waits for is
-/// written at the call. Only [`Durable::Yes`] waits for the device.
-///
-/// The effects themselves still say it in their names ([`Effect::Write`] and
-/// [`Effect::Rename`] are `Yes`, [`Effect::WriteUnsynced`] and [`Effect::RenameUnsynced`]
-/// `No`, [`Effect::WriteBack`] after either `Started`); one argument on each is bstd's shape
-/// (docs/plan/design/std.md, "Files: whether bytes reached the disk is in the type"), and
-/// folding the variants is a port of every constructor in the workspace of its own.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Durable {
-    /// Derived data: lost at a power failure and made again. Nothing is synced or waited for.
-    No,
-    /// Write-back begun, nothing waits ([`Effect::WriteBack`]): the bytes are on their way to
-    /// the device and the file is clean once they are there, which is what a clone of it
-    /// needs to be cheap. Not durable.
-    Started,
-    /// Synced: the one that waits for the device.
-    Yes,
-}
 
 /// How an [`Effect`] went.
 #[derive(PartialEq, Eq, Debug)]
@@ -2420,7 +2331,7 @@ impl Done {
 
 impl DoneKind {
     /// The variant's name, as `Done`'s source spells it.
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Read => "Read",
             Self::ReadInto => "ReadInto",
@@ -2534,17 +2445,17 @@ impl fmt::Display for EffectKind {
 /// Windows): the crate's own, as `rustix::io::Errno` is not on every target blaze-core builds
 /// for (WASI).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct OsCode(pub i32);
+pub(crate) struct OsCode(pub i32);
 
 /// How an effect failed, typed: the operation, the system's code where the system gave one,
 /// and the file where the effect named one. What [`Done::Failed`] is to carry in place of
 /// [`IoError`]'s text (the decision at the top of this file); until then a driver that has one
 /// makes the text with `IoError::from`.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: an error
-pub struct IoFault {
-    pub op: EffectKind,
-    pub code: Option<OsCode>,
-    pub path: Option<FileName>,
+pub(crate) struct IoFault {
+    pub(crate) op: EffectKind,
+    pub(crate) code: Option<OsCode>,
+    pub(crate) path: Option<FileName>,
 }
 
 impl fmt::Display for IoFault {
@@ -2674,17 +2585,17 @@ pub fn system_wall_ns() -> u64 {
 pub struct Waker(std::sync::Arc<dyn Wake>); // dyn: one call a task's end, to whichever driver the daemon runs on
 
 /// What a driver gives a [`Waker`]: its own way to end its wait.
-pub trait Wake: Send + Sync {
+pub(crate) trait Wake: Send + Sync {
     fn wake(&self);
 }
 
 impl Waker {
-    pub fn new(wake: std::sync::Arc<dyn Wake>) -> Waker {
+    pub(crate) fn new(wake: std::sync::Arc<dyn Wake>) -> Waker {
         Waker(wake)
     }
 
     /// Ends the driver's wait under way, or its next.
-    pub fn wake(&self) {
+    pub(crate) fn wake(&self) {
         self.0.wake();
     }
 }
@@ -2698,16 +2609,16 @@ impl fmt::Debug for Waker {
 /// How long [`run_until_idle`] waits, on the driver's clock, for its next completion before it
 /// gives up: the bound of its loop (rule bounded-progress). A minute, as the 60-second poll it
 /// replaced; on [`sim::Sim`] it is virtual time.
-pub const IDLE_STALL: Duration = Duration::from_secs(60);
+pub(crate) const IDLE_STALL: Duration = Duration::from_secs(60);
 
 /// [`run_until_idle`] stopped with effects still in flight: none completed for
 /// [`IDLE_STALL`] on the driver's clock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stalled {
     /// Effects submitted and not completed when it stopped.
-    pub in_flight: usize,
+    pub(crate) in_flight: usize,
     /// How long it waited with nothing completing, on the driver's clock.
-    pub waited: Duration,
+    pub(crate) waited: Duration,
 }
 
 impl fmt::Display for Stalled {

@@ -46,11 +46,11 @@ use crate::{Completion, Effect};
 
 /// The variable a seed is given in: `BLAZE_SIM_SEED=41` runs seed 41 alone (decimal, or hex
 /// after `0x`).
-pub const SEED_VAR: &str = "BLAZE_SIM_SEED";
+pub(crate) const SEED_VAR: &str = "BLAZE_SIM_SEED";
 
 /// The variable a count of seeds is given in: `BLAZE_SIM_SEEDS=10000` runs that many from the
 /// test's first, for a long run.
-pub const SEEDS_VAR: &str = "BLAZE_SIM_SEEDS";
+pub(crate) const SEEDS_VAR: &str = "BLAZE_SIM_SEEDS";
 
 /// What a plan's draws start from, besides the seed: so they are other numbers than the
 /// simulation's own, which start from the seed itself.
@@ -69,7 +69,7 @@ const TAIL_LINES: usize = 24;
 /// A kind of fault the default run injects. A test leaves one out by name
 /// ([`Seeds::without`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Fault {
+pub(crate) enum Fault {
     /// An effect fails, once in a number of the seed's ([`Plan::fail_one_in`]): a failed append
     /// writes a part of its bytes, a failed sync makes nothing durable, a failed write leaves
     /// the file as it was.
@@ -85,7 +85,7 @@ pub enum Fault {
 
 impl Fault {
     /// Every kind.
-    pub const ALL: [Fault; 3] = [Fault::IoFailures, Fault::Delays, Fault::Crashes];
+    pub(crate) const ALL: [Fault; 3] = [Fault::IoFailures, Fault::Delays, Fault::Crashes];
 
     const fn bit(self) -> u8 {
         match self {
@@ -98,60 +98,60 @@ impl Fault {
 
 /// Which seeds a test runs, and which faults it leaves out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Seeds {
+pub(crate) struct Seeds {
     /// The first seed.
-    pub first: u64,
+    pub(crate) first: u64,
     /// How many seeds, from the first.
-    pub count: u32,
+    pub(crate) count: u32,
     /// The most times one seed's program is started again, after a power cut or an error it
     /// gave up with, before its faults are healed: the bound of a seed's run.
-    pub restarts_most: u32,
+    pub(crate) restarts_most: u32,
     /// The kinds left out, a bit each.
     without: u8,
 }
 
 impl Seeds {
     /// 256 seeds from 0, six restarts, every kind of fault on.
-    pub const DEFAULT: Seeds = Seeds { first: 0, count: 256, restarts_most: 6, without: 0 };
+    pub(crate) const DEFAULT: Seeds = Seeds { first: 0, count: 256, restarts_most: 6, without: 0 };
 
     /// The same seeds with `fault` never injected.
     #[must_use]
-    pub const fn without(mut self, fault: Fault) -> Seeds {
+    pub(crate) const fn without(mut self, fault: Fault) -> Seeds {
         self.without |= fault.bit();
         self
     }
 
     /// `count` seeds from `first`.
     #[must_use]
-    pub const fn from(mut self, first: u64, count: u32) -> Seeds {
+    pub(crate) const fn from(mut self, first: u64, count: u32) -> Seeds {
         self.first = first;
         self.count = count;
         self
     }
 
     /// Whether these seeds may inject `fault`.
-    pub const fn injects(&self, fault: Fault) -> bool {
+    pub(crate) const fn injects(&self, fault: Fault) -> bool {
         self.without & fault.bit() == 0
     }
 }
 
 /// The seed and the count the person running a test gave, outside the test's own code.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Given {
+pub(crate) struct Given {
     /// Run this seed alone.
-    pub seed: Option<u64>,
+    pub(crate) seed: Option<u64>,
     /// Run this many seeds from the test's first.
-    pub count: Option<u32>,
+    pub(crate) count: Option<u32>,
 }
 
 impl Given {
     /// Nothing given: the test's own seeds.
-    pub const NOTHING: Given = Given { seed: None, count: None };
+    pub(crate) const NOTHING: Given = Given { seed: None, count: None };
 
     /// What [`SEED_VAR`] and [`SEEDS_VAR`] hold, typed, as the caller read them from its own
     /// `Env` (nothing here reads an environment). A value that is no number is refused, naming
     /// the variable and the value: a seed misread would be another run that passes.
-    pub fn read<'a>(seed: Option<&'a str>, count: Option<&'a str>) -> Result<Given, GivenError<'a>> {
+    pub(crate) fn read<'a>(seed: Option<&'a str>, count: Option<&'a str>) -> Result<Given, GivenError<'a>> {
         let seed = match seed {
             None => None,
             Some(raw) => {
@@ -175,7 +175,7 @@ impl Given {
     /// [`Given::read`] with its error made text: the old form, kept while its callers outside
     /// blaze-core (blaze-std `simtest`) take a `String`; delete it once they take
     /// [`GivenError`].
-    pub fn parse(seed: Option<&str>, count: Option<&str>) -> Result<Given, String> {
+    pub(crate) fn parse(seed: Option<&str>, count: Option<&str>) -> Result<Given, String> {
         // alloc: an error's message.
         Given::read(seed, count).map_err(|why| why.to_string())
     }
@@ -183,7 +183,7 @@ impl Given {
 
 /// Why [`Given::read`] refused what the person running a test gave.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum GivenError<'a> {
+pub(crate) enum GivenError<'a> {
     /// [`SEED_VAR`] holds `raw`, which is no seed (decimal, or hex after `0x`).
     NotASeed { raw: &'a str, why: core::num::ParseIntError },
     /// [`SEEDS_VAR`] holds `raw`, which is no count of seeds (1 or more).
@@ -203,22 +203,22 @@ impl core::error::Error for GivenError<'_> {}
 
 /// What one seed injects.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Plan {
-    pub seed: u64,
+pub(crate) struct Plan {
+    pub(crate) seed: u64,
     /// An effect fails once in this many; 0: this seed fails none.
-    pub fail_one_in: u32,
+    pub(crate) fail_one_in: u32,
     /// Each completion is ready after a delay drawn up to this.
-    pub max_latency: Duration,
+    pub(crate) max_latency: Duration,
     /// Power is lost at an effect once in this many; 0: this seed cuts none.
-    pub crash_one_in: u32,
+    pub(crate) crash_one_in: u32,
     /// The most power cuts drawn at effects. The cut at the program's end is one more.
-    pub cuts_most: u32,
+    pub(crate) cuts_most: u32,
 }
 
 impl Plan {
     /// The plan of `seed` under `seeds`. Every kind is drawn, in one order, and a kind the
     /// seeds leave out is zeroed after: leaving one out changes nothing else of a seed.
-    pub fn of(seed: u64, seeds: &Seeds) -> Plan {
+    pub(crate) fn of(seed: u64, seeds: &Seeds) -> Plan {
         let mut rng = Rng::new(seed ^ PLAN_SALT);
         let fail_one_in = [0, 0, 4, 16, 64].get(rng.index(5)).copied().unwrap_or(0);
         let latency_us = [0, 50, 200, 2_000, 50_000].get(rng.index(5)).copied().unwrap_or(0);
@@ -237,15 +237,15 @@ impl Plan {
 
 /// What an armed simulation did so far.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Counts {
+pub(crate) struct Counts {
     /// Effects it was handed while it was on.
-    pub effects: u64,
+    pub(crate) effects: u64,
     /// Effects handed to it while it was off, and dropped.
-    pub dropped: u64,
+    pub(crate) dropped: u64,
     /// Failures it injected.
-    pub failures: u64,
+    pub(crate) failures: u64,
     /// Times its power was cut: at an effect, and by its world's own crashes.
-    pub cuts: u64,
+    pub(crate) cuts: u64,
 }
 
 /// The trace: text, a line an event, each starting with the virtual clock in nanoseconds.
@@ -376,7 +376,7 @@ impl Sim {
     /// Arms the simulation with `plan`: its failure rate and latency become the plan's, and
     /// from here it counts its effects, draws the plan's power cuts and writes the trace
     /// ([`Sim::trace`]). Arming again starts a new trace and a new count.
-    pub fn arm(&mut self, plan: &Plan) {
+    pub(crate) fn arm(&mut self, plan: &Plan) {
         self.faults.fail_one_in = plan.fail_one_in;
         self.faults.max_latency = plan.max_latency;
         let mut trace = Trace::default();
@@ -398,7 +398,7 @@ impl Sim {
     /// cut: the asker then crashes its world, [`Sim::crash`] and whatever it keeps beside the
     /// simulation, which turns the machine off, and ends its program's run. Never `true` of a
     /// simulation that is not armed.
-    pub fn cut_due(&mut self) -> bool {
+    pub(crate) fn cut_due(&mut self) -> bool {
         let Some(armed) = self.armed.as_deref_mut() else { return false };
         let due = core::mem::take(&mut armed.due);
         armed.cutting |= due;
@@ -406,12 +406,12 @@ impl Sim {
     }
 
     /// Whether the machine is off: its power was cut at an effect and not turned on since.
-    pub fn is_off(&self) -> bool {
+    pub(crate) fn is_off(&self) -> bool {
         off(self)
     }
 
     /// The machine comes back on, for its program's next start.
-    pub fn power_on(&mut self) {
+    pub(crate) fn power_on(&mut self) {
         let now = self.now;
         if let Some(armed) = self.armed.as_deref_mut() {
             armed.off = false;
@@ -431,7 +431,7 @@ impl Sim {
     }
 
     /// A line of the runner's own in the trace: a start, an end.
-    pub fn note(&mut self, what: fmt::Arguments<'_>) {
+    pub(crate) fn note(&mut self, what: fmt::Arguments<'_>) {
         let now = self.now;
         if let Some(armed) = self.armed.as_deref_mut() {
             armed.trace.line(now, what);
@@ -439,19 +439,19 @@ impl Sim {
     }
 
     /// The trace since it was armed; empty when it is not.
-    pub fn trace(&self) -> &str {
+    pub(crate) fn trace(&self) -> &str {
         self.armed.as_deref().map_or("", |armed| &armed.trace.text)
     }
 
     /// What it did since it was armed.
-    pub fn counts(&self) -> Counts {
+    pub(crate) fn counts(&self) -> Counts {
         self.armed.as_deref().map(|armed| armed.counts).unwrap_or_default()
     }
 }
 
 /// How one start of a program ended.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Ended {
+pub(crate) enum Ended {
     /// It ran to its end and says all is well.
     Well,
     /// It gave up with an error: under a fault, a program that stops loudly is restarted.
@@ -474,7 +474,7 @@ impl fmt::Display for Ended {
 }
 
 /// A simulated world and the program in it: what [`one`] runs a seed on.
-pub trait World {
+pub(crate) trait World {
     /// The program run once, from its start, in the world as it is, to its end. A world asks
     /// [`Sim::cut_due`] after each submit; on a cut it crashes itself and ends the run with
     /// [`Ended::PowerLost`], and nothing of the program reaches the machine after.
@@ -490,28 +490,28 @@ pub trait World {
 
 /// Why a seed's run broke.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Broke {
+pub(crate) struct Broke {
     /// Which start of the program, from 1.
-    pub start: u32,
-    pub why: String,
+    pub(crate) start: u32,
+    pub(crate) why: String,
 }
 
 /// One seed's run.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Run {
-    pub plan: Plan,
-    pub verdict: Result<(), Broke>,
+pub(crate) struct Run {
+    pub(crate) plan: Plan,
+    pub(crate) verdict: Result<(), Broke>,
     /// How many times the program was started.
-    pub starts: u32,
-    pub counts: Counts,
+    pub(crate) starts: u32,
+    pub(crate) counts: Counts,
     /// Every effect, completion, cut and start of the run, a line each.
-    pub trace: String,
+    pub(crate) trace: String,
 }
 
 /// Runs `seed`: a world of it from `boot`, armed with its plan under `seeds`, and the program
 /// started until it ends well with nothing left to survive, or breaks (the module's doc has
 /// the rule). At most `restarts_most + 2` starts.
-pub fn one<W: World>(seed: u64, seeds: &Seeds, boot: &mut impl FnMut(u64) -> W) -> Run {
+pub(crate) fn one<W: World>(seed: u64, seeds: &Seeds, boot: &mut impl FnMut(u64) -> W) -> Run {
     let plan = Plan::of(seed, seeds);
     let mut world = boot(seed);
     world.with_sim(|sim| sim.arm(&plan));
@@ -576,26 +576,26 @@ pub fn one<W: World>(seed: u64, seeds: &Seeds, boot: &mut impl FnMut(u64) -> W) 
 
 /// A test's name, for what a failure says and the line that replays it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Name<'a> {
+pub(crate) struct Name<'a> {
     /// The package the test is in, as `-p` takes it.
-    pub package: &'a str,
+    pub(crate) package: &'a str,
     /// The test's path, as the test harness lists it.
-    pub test: &'a str,
+    pub(crate) test: &'a str,
 }
 
 /// Every seed passed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Passed {
-    pub seeds: u32,
+pub(crate) struct Passed {
+    pub(crate) seeds: u32,
     /// Starts of the program, over every seed.
-    pub starts: u64,
+    pub(crate) starts: u64,
     /// What the simulations did, over every seed.
-    pub counts: Counts,
+    pub(crate) counts: Counts,
 }
 
 /// What the second run of a broken seed showed.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Replay {
+pub(crate) enum Replay {
     /// The same verdict and the same trace, byte for byte.
     Same,
     /// Another run: the program, or its world, takes a choice from outside the seed.
@@ -609,7 +609,7 @@ pub enum Replay {
 
 /// A test under seeds failed.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Failed {
+pub(crate) enum Failed {
     /// A seed's run broke.
     Seed {
         package: String,
@@ -629,7 +629,7 @@ pub enum Failed {
 
 impl Failed {
     /// The run that broke, when one did.
-    pub fn broke(&self) -> Option<&Run> {
+    pub(crate) fn broke(&self) -> Option<&Run> {
         match self {
             Failed::Seed { run, .. } => Some(run),
             Failed::Idle { .. } | Failed::Given(_) => None,
@@ -707,7 +707,7 @@ fn diverged(first: &str, second: &str) -> Replay {
 /// Runs the test `name` under `seeds`, or under what was `given` from outside in their place:
 /// each seed a world from `boot` ([`one`]). The first seed that breaks is run again and
 /// compared, then reported; when all pass, what they did is counted.
-pub fn run<W: World>(
+pub(crate) fn run<W: World>(
     seeds: Seeds,
     given: Given,
     name: Name<'_>,

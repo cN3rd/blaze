@@ -625,7 +625,7 @@ pub(crate) fn sweep_parts_confined(
         let Ok(name) = cname.to_str() else {
             return Ok(());
         };
-        let Some(tag) = crate::reserve::part_tag(name) else {
+        let Some(tag) = name.rsplit_once(".part-").and_then(|(_, tag)| tag.parse::<u64>().ok()) else {
             return Ok(());
         };
         if !should_remove(name, tag) {

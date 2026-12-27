@@ -30,7 +30,7 @@ use std::{alloc::Global, fmt};
 
 /// How one option is asked.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub enum Ask<T> {
+pub(crate) enum Ask<T> {
     /// Not set: the system's own value.
     #[default]
     Leave,
@@ -43,7 +43,7 @@ pub enum Ask<T> {
 
 impl<T: Copy> Ask<T> {
     /// The value asked, if any.
-    pub fn value(&self) -> Option<T> {
+    pub(crate) fn value(&self) -> Option<T> {
         match *self {
             Ask::Leave => None,
             Ask::Must(value) | Ask::WhereAvailable(value) => Some(value),
@@ -51,22 +51,22 @@ impl<T: Copy> Ask<T> {
     }
 
     /// Whether the caller said it may go without it.
-    pub fn may_skip(&self) -> bool {
+    pub(crate) fn may_skip(&self) -> bool {
         matches!(self, Ask::WhereAvailable(_))
     }
 }
 
 /// A count of bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub struct Bytes(pub u32);
+pub(crate) struct Bytes(pub u32);
 
 /// A count of whole seconds.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub struct Seconds(pub u32);
+pub(crate) struct Seconds(pub u32);
 
 /// Keep-alive probes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum KeepAlive {
+pub(crate) enum KeepAlive {
     /// `SO_KEEPALIVE` off.
     Off,
     /// `SO_KEEPALIVE` on: the first probe after `idle` without traffic, then one each
@@ -76,7 +76,7 @@ pub enum KeepAlive {
 
 /// What a hang-up does with bytes not yet sent.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Linger {
+pub(crate) enum Linger {
     /// `SO_LINGER` off: the close returns at once and the system sends what is left.
     Off,
     /// `SO_LINGER` on with no time: the close drops what is left and resets the connection
@@ -89,7 +89,7 @@ pub enum Linger {
 
 /// A listen's TCP Fast Open (`TCP_FASTOPEN`): the two systems take different values.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum FastOpen {
+pub(crate) enum FastOpen {
     /// On, the system's queue: macOS's form (an int 1). Linux refuses it: it takes a queue.
     On,
     /// On with at most this many fast-open requests pending: Linux's form. macOS refuses it.
@@ -98,18 +98,18 @@ pub enum FastOpen {
 
 /// The longest congestion-control name this type holds. A name the kernel does not know fails
 /// the call naming `TCP_CONGESTION`.
-pub const CONGESTION_MOST: usize = 15;
+pub(crate) const CONGESTION_MOST: usize = 15;
 
 /// A congestion-control algorithm, by the name the kernel knows it by (`cubic`, `bbr`, `reno`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Congestion {
+pub(crate) struct Congestion {
     len: u8,
     name: [u8; CONGESTION_MOST],
 }
 
 impl Congestion {
     /// `name`, if it is 1 to [`CONGESTION_MOST`] bytes of ASCII letters, digits, `_` or `-`.
-    pub const fn new(name: &str) -> Option<Congestion> {
+    pub(crate) const fn new(name: &str) -> Option<Congestion> {
         let bytes = name.as_bytes();
         if bytes.is_empty() || bytes.len() > CONGESTION_MOST {
             return None;
@@ -132,11 +132,11 @@ impl Congestion {
         Some(Congestion { len, name: out })
     }
 
-    pub fn as_bytes(&self) -> &[u8] {
+    pub(crate) fn as_bytes(&self) -> &[u8] {
         self.name.get(..usize::from(self.len)).unwrap_or_default()
     }
 
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         // Only ASCII is admitted by `new`.
         core::str::from_utf8(self.as_bytes()).unwrap_or_default()
     }
@@ -152,23 +152,23 @@ impl fmt::Debug for Congestion {
 /// IPv6's traffic class. The low two are ECN's (RFC 3168), which the kernel keeps for TCP and
 /// a datagram's [`crate::dgram::Head::ecn`] says for UDP, so this type cannot set them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Dscp(u8);
+pub(crate) struct Dscp(u8);
 
 impl Dscp {
     /// `codepoint`, if it is below 64.
-    pub const fn new(codepoint: u8) -> Option<Dscp> {
+    pub(crate) const fn new(codepoint: u8) -> Option<Dscp> {
         match codepoint < 64 {
             true => Some(Dscp(codepoint)),
             false => None,
         }
     }
 
-    pub const fn codepoint(self) -> u8 {
+    pub(crate) const fn codepoint(self) -> u8 {
         self.0
     }
 
     /// The TOS byte or traffic class it is, its ECN bits zero.
-    pub const fn tos(self) -> u8 {
+    pub(crate) const fn tos(self) -> u8 {
         self.0 << 2
     }
 }
@@ -177,7 +177,7 @@ impl Dscp {
 /// [`Pmtu::Probe`]). macOS has only the don't-fragment bit: [`Pmtu::Do`] sets it, [`Pmtu::Dont`]
 /// clears it, and the rest are refused there by name.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Pmtu {
+pub(crate) enum Pmtu {
     /// Never set DF; fragment locally.
     Dont,
     /// The route's discovery: DF set, fragmented where the path's MTU is known smaller.
@@ -195,14 +195,14 @@ pub enum Pmtu {
 /// An IPv4 multicast group and local interface address (`IP_ADD_MEMBERSHIP`, `ip_mreq`).
 /// `interface` is typically `Ipv4Addr::UNSPECIFIED` (`0.0.0.0`) for the default interface.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct MulticastV4 {
-    pub group: core::net::Ipv4Addr,
-    pub interface: core::net::Ipv4Addr,
+pub(crate) struct MulticastV4 {
+    pub(crate) group: core::net::Ipv4Addr,
+    pub(crate) interface: core::net::Ipv4Addr,
 }
 
 /// Every option, by what it does; [`Opt::name`] is the system's name for it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub enum Opt {
+pub(crate) enum Opt {
     /// `TCP_NODELAY`. macOS tcp(4): "Under most circumstances, TCP sends data when it is
     /// presented; when outstanding data has not yet been acknowledged, it gathers small
     /// amounts of output to be sent in a single packet once an acknowledgement is received.
@@ -272,7 +272,7 @@ pub enum Opt {
 
 impl Opt {
     /// Every option, in order.
-    pub const ALL: [Opt; 19] = [
+    pub(crate) const ALL: [Opt; 19] = [
         Opt::NoDelay,
         Opt::RecvBuffer,
         Opt::SendBuffer,
@@ -295,7 +295,7 @@ impl Opt {
     ];
 
     /// The system's name for it.
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         self.name_and_bit().0
     }
 
@@ -326,7 +326,7 @@ impl Opt {
 
     /// Whether `platform` has it. The simulation has every option; a platform that is not
     /// Linux or macOS has none (Windows sets its no-delay itself and takes no options).
-    pub const fn on(self, platform: Platform) -> bool {
+    pub(crate) const fn on(self, platform: Platform) -> bool {
         match platform {
             Platform::Simulated => true,
             Platform::Other => false,
@@ -342,7 +342,7 @@ impl Opt {
 
 /// The system a check is made for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Platform {
+pub(crate) enum Platform {
     Linux,
     Macos,
     /// [`crate::sim::Sim`]: every option, none with an effect but what the model reads.
@@ -353,7 +353,7 @@ pub enum Platform {
 
 impl Platform {
     /// The system this was built for.
-    pub const HOST: Platform = if cfg!(target_os = "linux") {
+    pub(crate) const HOST: Platform = if cfg!(target_os = "linux") {
         Platform::Linux
     } else if cfg!(target_os = "macos") {
         Platform::Macos
@@ -375,7 +375,7 @@ impl fmt::Display for Platform {
 
 /// Where options are set.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Side {
+pub(crate) enum Side {
     /// A connect's socket, before it connects.
     Connect,
     /// A listen's socket, before it binds.
@@ -399,7 +399,7 @@ impl fmt::Display for Side {
 
 /// Why an option was refused.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Why {
+pub(crate) enum Why {
     /// The platform has no such option.
     NotOnPlatform,
     /// It does not act on this side (a listen's fast open asked of a connect).
@@ -412,10 +412,10 @@ pub enum Why {
 
 /// An option refused before any socket was made: which, on which platform, and why.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Unavailable {
-    pub option: Opt,
-    pub platform: Platform,
-    pub why: Why,
+pub(crate) struct Unavailable {
+    pub(crate) option: Opt,
+    pub(crate) platform: Platform,
+    pub(crate) why: Why,
 }
 
 impl fmt::Display for Unavailable {
@@ -442,16 +442,16 @@ impl core::error::Error for Unavailable {}
 
 /// The options asked [`Ask::WhereAvailable`] that the platform lacks, and so were not set.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct Skipped(u32);
+pub(crate) struct Skipped(u32);
 
 impl Skipped {
-    pub const NONE: Skipped = Skipped(0);
+    pub(crate) const NONE: Skipped = Skipped(0);
 
-    pub fn contains(self, opt: Opt) -> bool {
+    pub(crate) fn contains(self, opt: Opt) -> bool {
         self.0 & opt.bit() != 0
     }
 
-    pub fn is_empty(self) -> bool {
+    pub(crate) fn is_empty(self) -> bool {
         self.0 == 0
     }
 
@@ -460,7 +460,7 @@ impl Skipped {
     }
 
     /// Each option skipped, in [`Opt::ALL`]'s order.
-    pub fn iter(self) -> impl Iterator<Item = Opt> {
+    pub(crate) fn iter(self) -> impl Iterator<Item = Opt> {
         Opt::ALL.into_iter().filter(move |it| self.contains(*it))
     }
 }
@@ -474,17 +474,17 @@ impl fmt::Debug for Skipped {
 /// A socket's buffer sizes as the kernel says them after every option was set
 /// (`getsockopt` of `SO_RCVBUF` and `SO_SNDBUF`): what a buffer asked became.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Buffers {
-    pub recv: Bytes,
-    pub send: Bytes,
+pub(crate) struct Buffers {
+    pub(crate) recv: Bytes,
+    pub(crate) send: Bytes,
 }
 
 /// What the simulation says a buffer is that was not asked: it has no kernel to ask.
-pub const SIMULATED_BUFFER: Bytes = Bytes(1 << 18);
+pub(crate) const SIMULATED_BUFFER: Bytes = Bytes(1 << 18);
 
 impl Buffers {
     /// The simulation's: the sizes asked, else [`SIMULATED_BUFFER`].
-    pub fn simulated(recv: Ask<Bytes>, send: Ask<Bytes>) -> Buffers {
+    pub(crate) fn simulated(recv: Ask<Bytes>, send: Ask<Bytes>) -> Buffers {
         Buffers {
             recv: recv.value().unwrap_or(SIMULATED_BUFFER),
             send: send.value().unwrap_or(SIMULATED_BUFFER),
@@ -492,40 +492,33 @@ impl Buffers {
     }
 }
 
-/// What a caller sees of its options once the socket is made: the buffers the kernel kept and
-/// the options it went without.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Applied {
-    pub buffers: Buffers,
-    pub skipped: Skipped,
-}
 
 /// A TCP socket's options: one value for a connect and for a listen. An option that acts on
 /// one side only ([`Opt::FastOpenConnect`], [`Opt::QuickAck`] on a connect;
 /// [`Opt::FastOpenListen`] on a listen) asked [`Ask::Must`] of the other is refused there.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct TcpOptions {
-    pub no_delay: Ask<bool>,
-    pub recv_buffer: Ask<Bytes>,
-    pub send_buffer: Ask<Bytes>,
-    pub keep_alive: Ask<KeepAlive>,
-    pub linger: Ask<Linger>,
-    pub reuse_address: Ask<bool>,
-    pub reuse_port: Ask<bool>,
-    pub not_sent_low_water: Ask<Bytes>,
-    pub quick_ack: Ask<bool>,
-    pub fast_open_connect: Ask<bool>,
-    pub fast_open_listen: Ask<FastOpen>,
-    pub congestion: Ask<Congestion>,
-    pub dscp: Ask<Dscp>,
-    pub ecn: Ask<bool>,
+pub(crate) struct TcpOptions {
+    pub(crate) no_delay: Ask<bool>,
+    pub(crate) recv_buffer: Ask<Bytes>,
+    pub(crate) send_buffer: Ask<Bytes>,
+    pub(crate) keep_alive: Ask<KeepAlive>,
+    pub(crate) linger: Ask<Linger>,
+    pub(crate) reuse_address: Ask<bool>,
+    pub(crate) reuse_port: Ask<bool>,
+    pub(crate) not_sent_low_water: Ask<Bytes>,
+    pub(crate) quick_ack: Ask<bool>,
+    pub(crate) fast_open_connect: Ask<bool>,
+    pub(crate) fast_open_listen: Ask<FastOpen>,
+    pub(crate) congestion: Ask<Congestion>,
+    pub(crate) dscp: Ask<Dscp>,
+    pub(crate) ecn: Ask<bool>,
 }
 
 impl TcpOptions {
     /// What blaze-core did before it took options: writes sent at once (`TCP_NODELAY` on) and
     /// a local address reusable (`SO_REUSEADDR` on, as std's `TcpListener::bind` sets it, so a
     /// listen restarted while its old connections wait out TIME_WAIT binds). Nothing else set.
-    pub const DEFAULT: TcpOptions = TcpOptions {
+    pub(crate) const DEFAULT: TcpOptions = TcpOptions {
         no_delay: Ask::Must(true),
         recv_buffer: Ask::Leave,
         send_buffer: Ask::Leave,
@@ -554,12 +547,12 @@ static DEFAULT_TCP: TcpOptions = TcpOptions::DEFAULT;
 /// A TCP effect's options: [`TcpOptions::DEFAULT`] unboxed, any other value boxed, so an
 /// [`crate::Effect`] grows by one pointer and a connect with the default allocates nothing.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)] // clone: an effect's, as `Effect` is
-pub struct Tcp(Option<Box<TcpOptions>>);
+pub(crate) struct Tcp(Option<Box<TcpOptions>>);
 
 impl Tcp {
-    pub const DEFAULT: Tcp = Tcp(None);
+    pub(crate) const DEFAULT: Tcp = Tcp(None);
 
-    pub fn new(options: TcpOptions) -> Tcp {
+    pub(crate) fn new(options: TcpOptions) -> Tcp {
         match options == TcpOptions::DEFAULT {
             true => Tcp(None),
             // alloc: a connect's or listen's options, once per call that names them.
@@ -567,14 +560,14 @@ impl Tcp {
         }
     }
 
-    pub fn get(&self) -> &TcpOptions {
+    pub(crate) fn get(&self) -> &TcpOptions {
         match &self.0 {
             Some(options) => options,
             None => &DEFAULT_TCP,
         }
     }
 
-    pub fn is_default(&self) -> bool {
+    pub(crate) fn is_default(&self) -> bool {
         self.0.is_none()
     }
 }
@@ -583,22 +576,22 @@ impl Tcp {
 /// ([`crate::dgram::Options`]'s `ecn`, `local_address`, `dont_fragment`, `coalesce`) are its
 /// neighbours there, this value one field of it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct UdpOptions {
-    pub recv_buffer: Ask<Bytes>,
-    pub send_buffer: Ask<Bytes>,
-    pub reuse_address: Ask<bool>,
-    pub reuse_port: Ask<bool>,
-    pub dscp: Ask<Dscp>,
-    pub pmtu: Ask<Pmtu>,
-    pub broadcast: Ask<bool>,
-    pub multicast_ttl: Ask<u8>,
-    pub multicast_loop: Ask<bool>,
-    pub multicast_join: Ask<MulticastV4>,
+pub(crate) struct UdpOptions {
+    pub(crate) recv_buffer: Ask<Bytes>,
+    pub(crate) send_buffer: Ask<Bytes>,
+    pub(crate) reuse_address: Ask<bool>,
+    pub(crate) reuse_port: Ask<bool>,
+    pub(crate) dscp: Ask<Dscp>,
+    pub(crate) pmtu: Ask<Pmtu>,
+    pub(crate) broadcast: Ask<bool>,
+    pub(crate) multicast_ttl: Ask<u8>,
+    pub(crate) multicast_loop: Ask<bool>,
+    pub(crate) multicast_join: Ask<MulticastV4>,
 }
 
 impl UdpOptions {
     /// Nothing set: what std's `UdpSocket::bind` did, which blaze-core used before.
-    pub const DEFAULT: UdpOptions = UdpOptions {
+    pub(crate) const DEFAULT: UdpOptions = UdpOptions {
         recv_buffer: Ask::Leave,
         send_buffer: Ask::Leave,
         reuse_address: Ask::Leave,
@@ -671,7 +664,7 @@ fn bytes_form(ask: &Ask<Bytes>) -> Option<Why> {
 
 /// Which of `options` are set on `side` of `platform`, or the first refused, in [`Opt::ALL`]'s
 /// order. Pure: bstd calls it before it asks, every driver before it makes a socket.
-pub fn check_tcp(options: &TcpOptions, side: Side, platform: Platform) -> Result<Skipped, Unavailable> {
+pub(crate) fn check_tcp(options: &TcpOptions, side: Side, platform: Platform) -> Result<Skipped, Unavailable> {
     let mut skipped = Skipped::NONE;
     let o = options;
     let side_is = |want: Side| match side == want || (side == Side::Accepted && want == Side::Listen) {
@@ -717,7 +710,7 @@ pub fn check_tcp(options: &TcpOptions, side: Side, platform: Platform) -> Result
 /// together: `dont_fragment` and a [`UdpOptions::pmtu`] both name the path-MTU mode, and a
 /// [`UdpOptions::dscp`] with `ecn` would be cleared by each datagram's ECN mark (a send's
 /// `IP_TOS` message carries the whole byte): each pair is refused, not resolved for the caller.
-pub fn check_udp(options: &crate::dgram::Options, platform: Platform) -> Result<Skipped, Unavailable> {
+pub(crate) fn check_udp(options: &crate::dgram::Options, platform: Platform) -> Result<Skipped, Unavailable> {
     let mut skipped = Skipped::NONE;
     let t = &options.tuning;
     let s = &mut skipped;
@@ -792,9 +785,9 @@ pub(crate) mod native {
     /// One `setsockopt` call's level and name, and the name printed in its errors.
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     pub(crate) struct Knob {
-        pub level: c_int,
-        pub name: c_int,
-        pub text: &'static str,
+        pub(crate) level: c_int,
+        pub(crate) name: c_int,
+        pub(crate) text: &'static str,
     }
 
     /// Each system call an option is made of.
@@ -869,7 +862,7 @@ pub(crate) mod native {
 
     /// As Linux's [`knob`], for macOS.
     #[cfg(target_os = "macos")]
-    pub fn knob(call: Call, v6: bool) -> Option<Knob> {
+    pub(crate) fn knob(call: Call, v6: bool) -> Option<Knob> {
         use net::{IPPROTO_IP, IPPROTO_IPV6, IPPROTO_TCP, SOL_SOCKET};
         match (call, v6) {
             (Call::NoDelay, _) => k(IPPROTO_TCP, net::TCP_NODELAY, "TCP_NODELAY"),

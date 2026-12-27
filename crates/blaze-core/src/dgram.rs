@@ -23,20 +23,20 @@ use crate::{DATAGRAM_MOST, Dgram};
 /// at most `UIO_MAXIOV` (1024) messages a call; 64 is what one QUIC connection's congestion
 /// window sends at once on a fast path (64 datagrams of 1,200 bytes, 75 KiB), so a send of a
 /// whole flight is one system call, and the stack's arrays of message headers stay small.
-pub const BATCH_MOST: usize = 64;
+pub(crate) const BATCH_MOST: usize = 64;
 
 /// The most datagrams one run carries: Linux's `UDP_MAX_SEGMENTS` (64 before Linux 6.9), the
 /// most a `UDP_SEGMENT` send may cut one buffer into.
-pub const SEGMENTS_MOST: usize = 64;
+pub(crate) const SEGMENTS_MOST: usize = 64;
 
 /// The most bytes one run carries: a coalesced receive's buffer (UDP's most less its header),
 /// and the most a segmented send may hand the kernel at once.
-pub const RUN_MOST: usize = 65_527;
+pub(crate) const RUN_MOST: usize = 65_527;
 
 /// A datagram's ECN codepoint (RFC 3168): the low two bits of IPv4's TOS byte or IPv6's
 /// traffic class. QUIC reads them from what it receives and sets them on what it sends.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub enum Ecn {
+pub(crate) enum Ecn {
     /// Not ECN-capable.
     #[default]
     NotEct,
@@ -50,7 +50,7 @@ pub enum Ecn {
 
 impl Ecn {
     /// The codepoint in the low two bits of `tos`.
-    pub fn of_tos(tos: u8) -> Ecn {
+    pub(crate) fn of_tos(tos: u8) -> Ecn {
         match tos & 0b11 {
             0b01 => Ecn::Ect1,
             0b10 => Ecn::Ect0,
@@ -60,7 +60,7 @@ impl Ecn {
     }
 
     /// The two bits, as the TOS byte or traffic class carries them.
-    pub fn bits(self) -> u8 {
+    pub(crate) fn bits(self) -> u8 {
         match self {
             Ecn::NotEct => 0b00,
             Ecn::Ect1 => 0b01,
@@ -73,35 +73,35 @@ impl Ecn {
 /// How a socket of [`Effect::Bind`](crate::Effect::Bind) is set up. Each option asked is set
 /// or the bind fails naming it: none is skipped where the system lacks it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct Options {
+pub(crate) struct Options {
     /// Each datagram received says its ECN codepoint ([`Head::ecn`]), and each sent carries
     /// its head's: `IP_RECVTOS` and `IPV6_RECVTCLASS`, and a `IP_TOS` or `IPV6_TCLASS` message
     /// with each send. Without it every head received says [`Ecn::NotEct`], and a send of any
     /// other codepoint fails naming it.
-    pub ecn: bool,
+    pub(crate) ecn: bool,
     /// Each datagram received says the address it arrived at ([`Head::local`]): `IP_PKTINFO`
     /// on Linux, `IP_RECVDSTADDR` on macOS, `IPV6_RECVPKTINFO` on both. For a socket bound at
     /// the unspecified address that answers from the address it was asked at.
-    pub local_address: bool,
+    pub(crate) local_address: bool,
     /// Datagrams sent are never fragmented, so a path's MTU is found by what arrives (QUIC's
     /// DPLPMTUD, RFC 8899): `IP_MTU_DISCOVER` and `IPV6_MTU_DISCOVER` of `IP_PMTUDISC_PROBE` on
     /// Linux, `IP_DONTFRAG` and `IPV6_DONTFRAG` on macOS.
-    pub dont_fragment: bool,
+    pub(crate) dont_fragment: bool,
     /// The asker takes runs on a receive ([`Head::segment`] less than [`Head::len`]): on Linux
     /// `UDP_GRO`, which hands datagrams of one length from one peer up as one run. A system
     /// without it (macOS) receives each datagram as its own run, as it would with this off:
     /// the option permits runs, it does not ask for them. A receive on a socket with it must
     /// give each slot [`RUN_MOST`] bytes, as the kernel's runs fill one, or it is refused.
-    pub coalesce: bool,
+    pub(crate) coalesce: bool,
     /// The socket's tuning (buffers, reuse, DSCP, path-MTU mode), set before its bind:
     /// [`crate::sockopt::UdpOptions`]; [`crate::sockopt::check_udp`] refuses an option the
     /// system lacks by name, and a pair of this value's options that contradict.
-    pub tuning: crate::sockopt::UdpOptions,
+    pub(crate) tuning: crate::sockopt::UdpOptions,
 }
 
 impl Options {
     /// What QUIC wants of its socket: every option on, the tuning the system's.
-    pub const QUIC: Options = Options {
+    pub(crate) const QUIC: Options = Options {
         ecn: true,
         local_address: true,
         dont_fragment: true,
@@ -112,27 +112,27 @@ impl Options {
 
 /// A run's head: who it is to or from, and where its bytes are in the batch.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Head {
+pub(crate) struct Head {
     /// Whom it is sent to; on a receive, who sent it.
-    pub peer: SocketAddr,
+    pub(crate) peer: SocketAddr,
     /// On a send, the address to send from (`None`: the system's choice), which must be one of
     /// the host's; on a receive, the address it arrived at, where the socket was bound with
     /// [`Options::local_address`] (else `None`).
-    pub local: Option<IpAddr>,
-    pub ecn: Ecn,
+    pub(crate) local: Option<IpAddr>,
+    pub(crate) ecn: Ecn,
     /// The run's bytes in [`Batch::bytes`]: the next `len` after the runs before it.
-    pub len: u32,
+    pub(crate) len: u32,
     /// Each datagram's length within the run, the last's at most this: `len` for a run of one
     /// datagram.
-    pub segment: u32,
+    pub(crate) segment: u32,
     /// On a receive: the datagram was longer than its slot, and its end is lost. Never set on
     /// a send.
-    pub truncated: bool,
+    pub(crate) truncated: bool,
 }
 
 impl Head {
     /// How many datagrams the run carries.
-    pub fn datagrams(&self) -> usize {
+    pub(crate) fn datagrams(&self) -> usize {
         match self.segment {
             0 => 0,
             segment => crate::chunks_for(self.len.to_usize(), segment.to_usize()),
@@ -142,9 +142,9 @@ impl Head {
 
 /// Datagrams: one buffer of bytes and a head per run, in order.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: an effect's, as `Effect` is
-pub struct Batch {
-    pub bytes: Vec<u8>,
-    pub heads: Vec<Head>,
+pub(crate) struct Batch {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) heads: Vec<Head>,
 }
 
 impl Default for Batch {
@@ -155,12 +155,12 @@ impl Default for Batch {
 
 impl Batch {
     /// An empty batch, which allocates nothing until a datagram is pushed.
-    pub fn new() -> Batch {
+    pub(crate) fn new() -> Batch {
         Batch { bytes: Vec::new_in(Global), heads: Vec::new_in(Global) }
     }
 
     /// An empty batch with initial space capped at one full batch.
-    pub fn with_capacity(runs: usize, bytes: usize) -> Batch {
+    pub(crate) fn with_capacity(runs: usize, bytes: usize) -> Batch {
         Batch {
             bytes: Vec::with_capacity_in(bytes.min(BATCH_MOST * RUN_MOST), Global),
             heads: Vec::with_capacity_in(runs.min(BATCH_MOST), Global),
@@ -170,7 +170,7 @@ impl Batch {
     /// `datagram` to `peer` as a run of its own, with `ecn`, from the system's choice of
     /// address. An unrepresentable length records an invalid empty run so
     /// [`Batch::refused`] rejects the entire batch before sending any bytes.
-    pub fn push(&mut self, peer: SocketAddr, ecn: Ecn, datagram: &[u8]) {
+    pub(crate) fn push(&mut self, peer: SocketAddr, ecn: Ecn, datagram: &[u8]) {
         let len = u32::try_from(datagram.len()).unwrap_or(0);
         if len != 0 {
             self.bytes.extend_from_slice(datagram);
@@ -179,22 +179,22 @@ impl Batch {
     }
 
     /// Empties it, keeping both buffers' capacity.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.bytes.clear();
         self.heads.clear();
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.heads.is_empty()
     }
 
     /// How many datagrams it carries, every run's counted.
-    pub fn datagrams(&self) -> usize {
+    pub(crate) fn datagrams(&self) -> usize {
         self.heads.iter().map(Head::datagrams).fold(0, usize::saturating_add)
     }
 
     /// Each complete run in order, stopping at the first incomplete run.
-    pub fn runs(&self) -> impl Iterator<Item = (&Head, &[u8])> + '_ {
+    pub(crate) fn runs(&self) -> impl Iterator<Item = (&Head, &[u8])> + '_ {
         let mut remaining = self.bytes.as_slice();
         self.heads.iter().map_while(move |head| {
             let len = head.len.to_usize();
@@ -208,7 +208,7 @@ impl Batch {
     }
 
     /// Each datagram's head and bytes, in order, a run's cut at its segment length.
-    pub fn each(&self) -> impl Iterator<Item = (&Head, &[u8])> + '_ {
+    pub(crate) fn each(&self) -> impl Iterator<Item = (&Head, &[u8])> + '_ {
         self.runs().flat_map(|(head, bytes)| {
             bytes.chunks(head.segment.max(1).to_usize()).map(move |datagram| (head, datagram))
         })
@@ -218,7 +218,7 @@ impl Batch {
     /// [`BATCH_MOST`], heads whose lengths do not add up to its bytes, a run longer than
     /// [`RUN_MOST`] or cut into more than [`SEGMENTS_MOST`], or a datagram longer than
     /// [`DATAGRAM_MOST`].
-    pub fn refused(&self) -> Option<Refused> {
+    pub(crate) fn refused(&self) -> Option<Refused> {
         if self.heads.is_empty() {
             return Some(Refused::Empty);
         }
@@ -248,7 +248,7 @@ impl Batch {
 
 /// Why a batch's send is refused before the system sees it ([`Batch::refused`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Refused {
+pub(crate) enum Refused {
     Empty,
     Runs { runs: usize },
     Lengths { heads: usize, bytes: usize },
@@ -284,20 +284,20 @@ impl fmt::Display for Refused {
 /// runs (1 to [`BATCH_MOST`]), each of at most `size` bytes (1 to [`RUN_MOST`]). The batch's
 /// bytes are grown once to `most * size` and kept.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Slots {
-    pub most: u16,
-    pub size: u32,
+pub(crate) struct Slots {
+    pub(crate) most: u16,
+    pub(crate) size: u32,
 }
 
 impl Slots {
     /// One datagram of any length: what a receive that wants one at a time asks.
-    pub const ONE: Slots = {
+    pub(crate) const ONE: Slots = {
         // The protocol maximum fits in one u32 slot.
         Slots { most: 1, size: blaze_own::blaze_int::Cast::<usize, u32>::narrow_or_stop(DATAGRAM_MOST) }
     };
 
     /// Why a receive into these is refused, if it is.
-    pub fn refused(&self, coalesce: bool) -> Option<String> {
+    pub(crate) fn refused(&self, coalesce: bool) -> Option<String> {
         let (most, size) = (usize::from(self.most), self.size.to_usize());
         if most == 0 || most > BATCH_MOST {
             return Some(format!(
@@ -322,14 +322,14 @@ impl Slots {
 /// What failed of a datagram socket's effect: which socket, at which address, with which
 /// peer where it was about one, the system's error number where the system said it, and why.
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: an error
-pub struct DgramError {
-    pub sock: Dgram,
+pub(crate) struct DgramError {
+    pub(crate) sock: Dgram,
     /// The address it is bound at, where it is bound.
-    pub local: Option<SocketAddr>,
-    pub peer: Option<SocketAddr>,
+    pub(crate) local: Option<SocketAddr>,
+    pub(crate) peer: Option<SocketAddr>,
     /// `errno`, where the system refused it.
-    pub errno: Option<i32>,
-    pub why: String,
+    pub(crate) errno: Option<i32>,
+    pub(crate) why: String,
 }
 
 impl fmt::Display for DgramError {
@@ -351,10 +351,10 @@ impl fmt::Display for DgramError {
 
 /// Why a name did not resolve ([`Effect::Resolve`](crate::Effect::Resolve)).
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: an error
-pub struct Unresolved {
-    pub name: String,
-    pub port: u16,
-    pub why: String,
+pub(crate) struct Unresolved {
+    pub(crate) name: String,
+    pub(crate) port: u16,
+    pub(crate) why: String,
 }
 
 impl fmt::Display for Unresolved {
@@ -365,13 +365,13 @@ impl fmt::Display for Unresolved {
 
 /// The longest a name of [`Effect::Resolve`](crate::Effect::Resolve) may be: DNS's most for a
 /// whole name (RFC 1035 section 2.3.4), less its trailing dot.
-pub const NAME_MOST: usize = 253;
+pub(crate) const NAME_MOST: usize = 253;
 
 /// How long a native driver lets `getaddrinfo` take before the resolve fails naming the
 /// name: the system resolver's own default is five seconds a try and two tries a server
 /// (`resolv.conf`'s `timeout` and `attempts`), so a resolve that has not ended in this has no
 /// answer coming.
-pub const RESOLVE_WAIT: core::time::Duration = core::time::Duration::from_secs(15);
+pub(crate) const RESOLVE_WAIT: core::time::Duration = core::time::Duration::from_secs(15);
 
 #[cfg(test)]
 mod tests {

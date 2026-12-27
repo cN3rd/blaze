@@ -181,12 +181,12 @@ impl<'io, 'd, D: Driver> DriverHandler<'io, 'd, D> {
     }
 
     #[inline]
-    pub fn driver(&self) -> &D {
+    pub(crate) fn driver(&self) -> &D {
         self.driver
     }
 
     #[inline]
-    pub fn driver_mut(&mut self) -> &mut D {
+    pub(crate) fn driver_mut(&mut self) -> &mut D {
         self.driver
     }
 

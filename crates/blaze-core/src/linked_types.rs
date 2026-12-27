@@ -77,7 +77,7 @@ pub enum LinkOp {
 
 impl LinkOp {
     /// What the step is, in words.
-    pub fn what(self) -> &'static str {
+    pub(crate) fn what(self) -> &'static str {
         match self {
             LinkOp::SandboxNotJoined => {
                 "a sandbox is asked for, and a linked start joins none (Sandbox::On is refused, never run outside it)"
@@ -308,12 +308,12 @@ impl Streams {
     /// outputs piped.
     pub const PIPED: Streams = Streams { stdin: Input::Null, stdout: Output::Pipe, stderr: Output::Pipe };
     /// Attaches all three standard streams to a PTY slave descriptor.
-    pub const fn pty(slave: RawFd) -> Streams {
+    pub(crate) const fn pty(slave: RawFd) -> Streams {
         Streams { stdin: Input::Fd(slave), stdout: Output::Fd(slave), stderr: Output::Fd(slave) }
     }
     /// Inherits stdin (preserving piped stdin or host TTY job control) while routing stdout and
     /// stderr through a PTY slave descriptor for split-pane rendering.
-    pub const fn pty_outputs(slave: RawFd) -> Streams {
+    pub(crate) const fn pty_outputs(slave: RawFd) -> Streams {
         Streams { stdin: Input::Inherit, stdout: Output::Fd(slave), stderr: Output::Fd(slave) }
     }
 }
@@ -338,20 +338,20 @@ impl ParentDeath {
     /// The strongest this system gives: [`ParentDeath::Kernel`] on Linux and Windows,
     /// [`ParentDeath::Channel`] elsewhere.
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-    pub const STRONGEST: ParentDeath = ParentDeath::Channel;
+    pub(crate) const STRONGEST: ParentDeath = ParentDeath::Channel;
 }
 
 /// Coalesced cross-thread wake pipe handle on non-Unix targets: unconstructible until IOCP wake
 /// integration lands (`#1389`), refusing construction loudly with [`ChannelError::Unsupported`].
 #[cfg(not(unix))]
-pub struct WakePipe {
+pub(crate) struct WakePipe {
     never: core::convert::Infallible,
 }
 
 #[cfg(not(unix))]
 impl WakePipe {
     /// Refuses loudly on non-Unix targets until IOCP wake integration is implemented (`#1389`).
-    pub fn new() -> Result<WakePipe, ChannelError> {
+    pub(crate) fn new() -> Result<WakePipe, ChannelError> {
         Err(ChannelError::Unsupported {
             op: ChannelOp::Pair,
             what: "the channel's Pair is unsupported on this OS: WakePipe requires Unix pipe/poll or Windows IOCP wake integration (issue #1389)",
@@ -360,13 +360,13 @@ impl WakePipe {
 
     /// Unreachable because [`WakePipe::new`] never constructs a value on non-Unix targets.
     #[inline]
-    pub fn notify(&self) {
+    pub(crate) fn notify(&self) {
         match self.never {}
     }
 
     /// Unreachable because [`WakePipe::new`] never constructs a value on non-Unix targets.
     #[inline]
-    pub fn clear_if_armed(&self) -> bool {
+    pub(crate) fn clear_if_armed(&self) -> bool {
         match self.never {}
     }
 }

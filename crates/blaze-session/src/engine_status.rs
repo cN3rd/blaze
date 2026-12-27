@@ -1328,7 +1328,8 @@ fn act_on(root: &Path, err: &mut std::vec::Vec<u8>, board: &Board<'_>, act: Act,
     }
     if let Heading::Stopped { .. } = heading {
         let _ = std::io::stderr().write_all(err);
-        std::process::exit(blaze_core::exit::Exit::StopStalled.code().into());
+        // Preserve the published stop-stalled exit status.
+        std::process::exit(75);
     }
 }
 
