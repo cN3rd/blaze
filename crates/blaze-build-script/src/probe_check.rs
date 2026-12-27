@@ -35,10 +35,8 @@
 // #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 use blaze_pins::{COMMIT_HASH, RUSTC_V};
 
-use crate::guarded::{GuardedString, GuardedVec};
 use crate::probe_ask::{self, Ask, Compile, Snippet, classify};
 
 const QUESTION_DOMAIN: &str = "blaze build-script probe question 2";
@@ -160,13 +158,13 @@ impl core::fmt::Display for Why {
 
 /// A spawn of `rustc` read as a question, before its snippet's bytes are read.
 #[derive(Debug)]
-pub enum Line<'a, 's> {
+pub enum Line<'s> {
     /// `--version`, `-V`, `-vV`, `--version --verbose`.
     Version { verbose: bool },
     /// `--print <what>`, with its `--target`.
     Print { what: PrintKind<'s>, target: Option<&'s str> },
     /// A try-compile: its line, its flags held to what blaze models.
-    Compile(Compile<'a, 's>),
+    Compile(Compile<'s>),
 }
 
 /// What a `--print` asks.
@@ -204,8 +202,8 @@ fn at_of(args: &[&str], value: &str) -> usize {
 
 /// Reads a spawn of `rustc` as a [`Line`]: probe_ask's reader, then every flag held to what
 /// blaze models (module docs).
-pub fn read_line<'a, 's>(args: &[&'s str], alloc: Alloc<'a>) -> Result<Line<'a, 's>, Refused> {
-    let ask = classify(args, alloc).map_err(|refused| {
+pub fn read_line<'s>(args: &[&'s str]) -> Result<Line<'s>, Refused> {
+    let ask = classify(args).map_err(|refused| {
         let at = refused.at;
         let why = if refused.why == probe_ask::Why::Repeated && args.get(at).is_some_and(|arg| *arg == "--print" || arg.starts_with("--print=")) {
             Why::PrintTwice
@@ -330,9 +328,9 @@ impl<'s> CrateName<'s> {
 
 /// A try-compile with everything its answer depends on.
 #[derive(Debug)]
-pub struct CompileProbe<'a, 's> {
+pub struct CompileProbe<'s> {
     /// The line, its flags held to what blaze models ([`read_line`]).
-    pub line: Compile<'a, 's>,
+    pub line: Compile<'s>,
     /// The snippet's bytes: stdin's, or the file the script named (in `OUT_DIR` or its package).
     pub source: &'s [u8],
     /// The target asked: the line's `--target`, else the host.
@@ -344,7 +342,7 @@ pub struct CompileProbe<'a, 's> {
     /// Each name the snippet holds in quotes, sorted, once, with the child's value (`None`:
     /// unset): every variable `env!` or `option_env!` of a literal can read. A read of another
     /// (a name built by `concat!`) is [`Cause::EnvOutsideKey`], found by [`answer`].
-    pub env: GuardedVec<'a, (&'s str, Option<&'s str>)>,
+    pub env: Vec<(&'s str, Option<&'s str>)>,
 }
 
 /// A `--print` with everything its answer depends on.
@@ -359,21 +357,21 @@ pub struct PrintProbe<'s> {
 
 /// What the checker is asked.
 #[derive(Debug)]
-pub enum Question<'a, 's> {
-    Compile(CompileProbe<'a, 's>),
+pub enum Question<'s> {
+    Compile(CompileProbe<'s>),
     Print(PrintProbe<'s>),
 }
 
 /// What a spawn of `rustc` asks, read whole.
 #[derive(Debug)]
-pub enum Probe<'a, 's> {
+pub enum Probe<'s> {
     /// The pin's version text ([`crate::probe::version`]): a fact of the pin, never stored.
     Version { verbose: bool, host: &'s str },
     /// rustc refuses the line itself (an edition it lacks, an invalid crate name): exit 1 and
     /// its first error's line, decided from the line, never stored.
-    Rejected { stderr: GuardedString<'a> },
+    Rejected { stderr: String },
     /// A question for the checker, answered through its record.
-    Asks(Question<'a, 's>),
+    Asks(Question<'s>),
 }
 
 /// Whether `name` is a crate name rustc takes: not empty, each character alphanumeric or `_`.
@@ -393,8 +391,8 @@ fn stem(path: &str) -> &str {
 /// The names the snippet holds in quotes (`"NAME"`, an identifier between two quotes), sorted,
 /// each once: a superset of the literal names `env!` and `option_env!` read. Returns `None` when
 /// the snippet holds more than [`MOST_NAMES`] quoted names.
-pub fn needed_env_names<'a, 's>(source: &'s [u8], alloc: Alloc<'a>) -> Option<GuardedVec<'a, &'s str>> {
-    let mut names = GuardedVec::new(alloc);
+pub fn needed_env_names<'s>(source: &'s [u8]) -> Option<Vec<&'s str>> {
+    let mut names = Vec::new();
     for (at, _) in source.iter().enumerate().filter(|(_, b)| **b == b'"') {
         let start = at + 1;
         let mut end = start;
@@ -417,7 +415,7 @@ pub fn needed_env_names<'a, 's>(source: &'s [u8], alloc: Alloc<'a>) -> Option<Gu
 
 /// The line made a [`Probe`] with what its child sees and the snippet's bytes (`source`: empty
 /// for a version or a print, which read none).
-pub fn probe<'a, 's>(line: Line<'a, 's>, args: &[&'s str], source: &'s [u8], child: &Child<'s>, alloc: Alloc<'a>) -> Result<Probe<'a, 's>, Refused> {
+pub fn probe<'s>(line: Line<'s>, args: &[&'s str], source: &'s [u8], child: &Child<'s>) -> Result<Probe<'s>, Refused> {
     let bootstrap = child.var("RUSTC_BOOTSTRAP");
     let line = match line {
         Line::Version { verbose } => return Ok(Probe::Version { verbose, host: child.host }),
@@ -430,7 +428,7 @@ pub fn probe<'a, 's>(line: Line<'a, 's>, args: &[&'s str], source: &'s [u8], chi
         Some("2021") => Edition::E2021,
         Some("2024") => Edition::E2024,
         Some(future @ "future") => return Err(Refused { at: at_of(args, future), why: Why::FutureEdition }),
-        Some(_) => return Ok(Probe::Rejected { stderr: probe_ask::Rejection::Edition.stderr(&line, b"", alloc) }),
+        Some(_) => return Ok(Probe::Rejected { stderr: probe_ask::Rejection::Edition.stderr(&line, b"") }),
     };
     if child.stdout_read {
         if let Some(out @ "-") = line.out {
@@ -455,7 +453,7 @@ pub fn probe<'a, 's>(line: Line<'a, 's>, args: &[&'s str], source: &'s [u8], chi
     let valid = if explicit { valid_name(name) } else { !name.is_empty() && !name.starts_with('-') && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') };
     if !valid {
         let stderr = {
-            let mut text = GuardedString::new(alloc);
+            let mut text = String::new();
             text.push_str("error: invalid crate name: `");
             text.push_str(name);
             text.push_str("`\n");
@@ -464,10 +462,10 @@ pub fn probe<'a, 's>(line: Line<'a, 's>, args: &[&'s str], source: &'s [u8], chi
         return Ok(Probe::Rejected { stderr });
     }
     let crate_name = if source.windows(b"crate_name".len()).any(|w| w == b"crate_name") { CrateName::Keyed(name) } else { CrateName::Plain(name) };
-    let Some(names) = ({ needed_env_names(source, alloc) }) else {
+    let Some(names) = ({ needed_env_names(source) }) else {
         return Err(Refused { at: line.input_at, why: Why::Names });
     };
-    let env = { GuardedVec::from_iter(names.iter().map(|&name| (name, child.var(name))), alloc) };
+    let env = { Vec::from_iter(names.iter().map(|&name| (name, child.var(name)))) };
     let target = line.target_or(child.host);
     Ok(Probe::Asks(Question::Compile(CompileProbe { line, source, target, edition, crate_name, bootstrap, env })))
 }
@@ -501,7 +499,7 @@ impl ProbeKey {
     }
 }
 
-impl Question<'_, '_> {
+impl Question<'_> {
     /// What the answer is a function of, normalized (module docs).
     pub fn key(&self, checker: &CheckerId) -> ProbeKey {
         let mut h = Hasher::new(QUESTION_DOMAIN);
@@ -536,59 +534,59 @@ impl Question<'_, '_> {
 
 /// A compile checked to the end by the front end.
 #[derive(Debug)]
-pub struct Checked<'a> {
+pub struct Checked {
     /// The errors found: hard errors, and lint findings at `deny` or `forbid` after the line's
     /// levels (`-A`/`-W`/`-D`/`-F` in order), the source's attributes and the line's
     /// `--cap-lints` (rustc's order); a finding below `deny` is no error.
     pub errors: u32,
     /// The first error's line, as the check words it (`error[E0599]: no method named ..`).
-    pub first: Option<GuardedString<'a>>,
+    pub first: Option<String>,
     /// The variables the check read (`env!`, `option_env!`), by name.
-    pub env_read: GuardedVec<'a, GuardedString<'a>>,
+    pub env_read: Vec<String>,
 }
 
 /// What the checker says.
 #[derive(Debug)]
-pub enum ProbeAnswer<'a> {
+pub enum ProbeAnswer {
     /// A compile checked to the end: every body taken to its end, every name it uses found or
     /// known absent (D193 point 5).
-    Checked(Checked<'a>),
+    Checked(Checked),
     /// A print answered: rustc's standard output for it.
-    Printed(GuardedString<'a>),
+    Printed(String),
     /// The checker cannot say, and why: neither success nor failure. Stops the script by name;
     /// never stored.
-    Unknown(Cause<'a>),
+    Unknown(Cause),
 }
 
 /// Why a question has no answer.
 #[derive(PartialEq, Eq, Debug)]
-pub enum Cause<'a> {
+pub enum Cause {
     /// A body or item the check could not take to its end: the item, and the front end's why.
-    Incomplete { item: GuardedString<'a>, why: GuardedString<'a> },
+    Incomplete { item: String, why: String },
     /// The toolchain's crate `krate` for the target has no records here.
-    Sysroot { krate: GuardedString<'a> },
+    Sysroot { krate: String },
     /// `extern crate name` (or a path through it) of a crate that is not the toolchain's.
-    ExternCrate { name: GuardedString<'a> },
+    ExternCrate { name: String },
     /// `#![feature(name)]` of a language feature the checker's list says neither that blaze
     /// implements nor that it does not.
-    Feature { name: GuardedString<'a> },
+    Feature { name: String },
     /// The target is none blaze defines.
     Target,
     /// A compile that generates code (`--emit=llvm-ir`, `obj`, `link`), whose
     /// post-monomorphization errors (a constant of an instance) the check could not rule out:
     /// the item.
-    PostMono { item: GuardedString<'a> },
+    PostMono { item: String },
     /// The snippet reads a file (`include!`, `include_str!`): its path as written.
-    FileRead { path: GuardedString<'a> },
+    FileRead { path: String },
     /// A print blaze does not answer (`sysroot`, `target-libdir`: paths of a machine).
     Print,
     /// The checker's answer is not of the question's kind (a print for a compile).
     Mismatched,
     /// The check read a variable the key does not hold (a name not in quotes in the snippet).
-    EnvOutsideKey { name: GuardedString<'a> },
+    EnvOutsideKey { name: String },
 }
 
-impl core::fmt::Display for Cause<'_> {
+impl core::fmt::Display for Cause {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Cause::Incomplete { item, why } => write!(f, "blaze's check of the snippet did not reach the end of `{item}`: {why}"),
@@ -614,7 +612,7 @@ pub trait ProbeChecker {
     /// The question checked (a compile) or printed (a print): [`ProbeAnswer::Checked`] or
     /// [`ProbeAnswer::Printed`] only for an answer it is sure of; anything else is
     /// [`ProbeAnswer::Unknown`] with its cause, never a guess (rule 3).
-    fn check<'a>(&self, question: &Question<'_, '_>, alloc: Alloc<'a>) -> ProbeAnswer<'a>;
+    fn check(&self, question: &Question<'_>) -> ProbeAnswer;
 }
 
 /// The records of answers, by key: written once, read by the next script asking.
@@ -622,7 +620,7 @@ pub trait ProbeRecords {
     /// The store's refusal, naming what failed.
     type Error: core::fmt::Debug + core::fmt::Display;
     /// The record under `key`, read into `alloc`, if one was written.
-    fn get<'a>(&self, key: &ProbeKey, alloc: Alloc<'a>) -> Result<Option<GuardedVec<'a, u8>>, Self::Error>;
+    fn get(&self, key: &ProbeKey) -> Result<Option<Vec<u8>>, Self::Error>;
     /// Writes `bytes` under `key`. Equal bytes again are no write (rule 25: two builders of a
     /// key write equal bytes); other bytes under a written key are refused (rule 21).
     fn put(&mut self, key: &ProbeKey, bytes: &[u8]) -> Result<(), Self::Error>;
@@ -647,17 +645,17 @@ pub struct Malformed {
 
 /// A record: the kind (0 accepted, 1 rejected, 2 printed), then for 1 and 2 the text's length
 /// (u64 little-endian) and its UTF-8 bytes. Nothing else: the key names the question.
-pub fn encode<'a>(stored: &Stored<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
-    encode_record(stored, alloc)
+pub fn encode(stored: &Stored<'_>) -> Vec<u8> {
+    encode_record(stored)
 }
 
-fn encode_record<'a>(stored: &Stored<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
+fn encode_record(stored: &Stored<'_>) -> Vec<u8> {
     let (kind, text) = match stored {
         Stored::Accepted => (0u8, None),
         Stored::Rejected { first } => (1, Some(*first)),
         Stored::Printed { text } => (2, Some(*text)),
     };
-    let mut out = GuardedVec::with_capacity(text.map_or(0, str::len).saturating_add(9), alloc);
+    let mut out = crate::initial_vec(text.map_or(0, str::len).saturating_add(9));
     out.push(kind);
     if let Some(text) = text {
         out.extend_from_slice(&crate::wire_len(text.len()).to_le_bytes());
@@ -687,37 +685,37 @@ pub fn decode(bytes: &[u8]) -> Result<Stored<'_>, Malformed> {
 
 /// What the script's child does: its exit code and its two outputs.
 #[derive(PartialEq, Eq, Debug)]
-pub struct Exit<'a> {
+pub struct Exit {
     pub code: i32,
-    pub stdout: GuardedVec<'a, u8>,
-    pub stderr: GuardedVec<'a, u8>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
 }
 
-fn exit<'a>(code: i32, stdout: &[u8], stderr: &[u8], alloc: Alloc<'a>) -> Exit<'a> {
+fn exit(code: i32, stdout: &[u8], stderr: &[u8]) -> Exit {
     let newline = !stderr.is_empty() && !stderr.ends_with(b"\n");
-    let mut error = GuardedVec::with_capacity(stderr.len().saturating_add(usize::from(newline)), alloc);
+    let mut error = crate::initial_vec(stderr.len().saturating_add(usize::from(newline)));
     error.extend_from_slice(stderr);
     if newline {
         error.push(b'\n');
     }
-    Exit { code, stdout: GuardedVec::from_slice(stdout, alloc), stderr: error }
+    Exit { code, stdout: <[_]>::to_vec(stdout), stderr: error }
 }
 
 impl Stored<'_> {
-    pub fn exit<'a>(&self, alloc: Alloc<'a>) -> Exit<'a> {
+    pub fn exit(&self) -> Exit {
         match self {
-            Stored::Accepted => exit(0, b"", b"", alloc),
-            Stored::Rejected { first } => exit(1, b"", first.as_bytes(), alloc),
-            Stored::Printed { text } => exit(0, text.as_bytes(), b"", alloc),
+            Stored::Accepted => exit(0, b"", b""),
+            Stored::Rejected { first } => exit(1, b"", first.as_bytes()),
+            Stored::Printed { text } => exit(0, text.as_bytes(), b""),
         }
     }
 }
 
 /// Why [`answer`] stops the script: never an exit a script could swallow.
 #[derive(Debug)]
-pub enum Stop<'a, E> {
+pub enum Stop<E> {
     /// The checker cannot say (or read a variable the key lacks): the cause.
-    Unknown { key: ProbeKey, cause: Cause<'a> },
+    Unknown { key: ProbeKey, cause: Cause },
     /// The store refused a read.
     Read { key: ProbeKey, why: E },
     /// The store refused a write.
@@ -726,7 +724,7 @@ pub enum Stop<'a, E> {
     Malformed { key: ProbeKey, at: usize },
 }
 
-impl<E: core::fmt::Display> core::fmt::Display for Stop<'_, E> {
+impl<E: core::fmt::Display> core::fmt::Display for Stop<E> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Stop::Unknown { key, cause } => write!(f, "blaze cannot answer this probe (key {:02x?}): {cause}", key.display_prefix()?),
@@ -740,32 +738,32 @@ impl<E: core::fmt::Display> core::fmt::Display for Stop<'_, E> {
 /// The one place a probe is answered (module docs): a version from the pin, a line rustc
 /// refuses from its text, else the question's record, else the checker, whose known answer is
 /// stored once and whose [`ProbeAnswer::Unknown`] stops the script, stored never.
-pub fn answer<'a, C: ProbeChecker + ?Sized, R: ProbeRecords + ?Sized>(probe: &Probe<'_, '_>, checker: &C, records: &mut R, alloc: Alloc<'a>) -> Result<Exit<'a>, Stop<'a, R::Error>> {
+pub fn answer<C: ProbeChecker + ?Sized, R: ProbeRecords + ?Sized>(probe: &Probe<'_>, checker: &C, records: &mut R) -> Result<Exit, Stop<R::Error>> {
     let question = match probe {
         Probe::Version { verbose, host } => {
-            let text = crate::probe::version(*verbose, host, alloc);
-            return Ok(Stored::Printed { text: text.as_str() }.exit(alloc));
+            let text = crate::probe::version(*verbose, host);
+            return Ok(Stored::Printed { text: text.as_str() }.exit());
         }
-        Probe::Rejected { stderr } => return Ok(Stored::Rejected { first: stderr.as_str() }.exit(alloc)),
+        Probe::Rejected { stderr } => return Ok(Stored::Rejected { first: stderr.as_str() }.exit()),
         Probe::Asks(question) => question,
     };
     let key = question.key(&checker.id());
-    if let Some(bytes) = records.get(&key, alloc).map_err(|why| Stop::Read { key, why })? {
+    if let Some(bytes) = records.get(&key).map_err(|why| Stop::Read { key, why })? {
         let stored = decode(&bytes).map_err(|bad| Stop::Malformed { key, at: bad.at })?;
         return match (question, stored) {
             (Question::Compile(_), Stored::Accepted | Stored::Rejected { .. })
-            | (Question::Print(_), Stored::Printed { .. }) => Ok(stored.exit(alloc)),
+            | (Question::Print(_), Stored::Printed { .. }) => Ok(stored.exit()),
             (Question::Compile(_), Stored::Printed { .. })
             | (Question::Print(_), Stored::Accepted | Stored::Rejected { .. }) => Err(Stop::Malformed { key, at: 0 }),
         };
     }
     let stored_text;
-    let stored = match (question, checker.check(question, alloc)) {
+    let stored = match (question, checker.check(question)) {
         (Question::Compile(_) | Question::Print(_), ProbeAnswer::Unknown(cause)) => return Err(Stop::Unknown { key, cause }),
         (Question::Compile(c), ProbeAnswer::Checked(checked)) => {
             // `RUSTC_BOOTSTRAP` is keyed on its own; every other read must be a held name.
             if let Some(name) = checked.env_read.iter().find(|name| name.as_str() != "RUSTC_BOOTSTRAP" && !c.env.iter().any(|(held, _)| *held == name.as_str())) {
-                return Err(Stop::Unknown { key, cause: Cause::EnvOutsideKey { name: GuardedString::from_str_in(name.as_str(), alloc) } });
+                return Err(Stop::Unknown { key, cause: Cause::EnvOutsideKey { name: String::from(name.as_str()) } });
             }
             match (checked.errors, checked.first) {
                 (0, _) => Stored::Accepted,
@@ -782,9 +780,9 @@ pub fn answer<'a, C: ProbeChecker + ?Sized, R: ProbeRecords + ?Sized>(probe: &Pr
         }
         (Question::Compile(_), ProbeAnswer::Printed(_)) | (Question::Print(_), ProbeAnswer::Checked(_)) => return Err(Stop::Unknown { key, cause: Cause::Mismatched }),
     };
-    let bytes = { encode_record(&stored, alloc) };
+    let bytes = { encode_record(&stored) };
     records.put(&key, bytes.as_slice()).map_err(|why| Stop::Write { key, why })?;
-    Ok(stored.exit(alloc))
+    Ok(stored.exit())
 }
 
 /// A checker and a store for tests: rows in, calls counted.
@@ -792,9 +790,7 @@ pub mod fake {
     use core::cell::Cell;
 
     use std::vec::Vec as CapVec;
-    use blaze_own::Alloc;
 
-    use crate::guarded::{Guarded, GuardedString, GuardedVec, Scratch, guard};
     use super::{Cause, CheckerId, Checked, ProbeAnswer, ProbeChecker, ProbeKey, ProbeRecords, Question};
 
     /// What a fake row answers.
@@ -830,24 +826,24 @@ pub mod fake {
             self.id
         }
 
-        fn check<'a>(&self, question: &Question<'_, '_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
+        fn check(&self, question: &Question<'_>) -> ProbeAnswer {
             self.calls.set(self.calls.get() + 1);
             let (source, target): (&[u8], &str) = match question {
                 Question::Compile(c) => (c.source, c.target),
                 Question::Print(p) => (p.what.text().as_bytes(), p.target),
             };
-            let incomplete = |why: &str| ProbeAnswer::Unknown(Cause::Incomplete { item: GuardedString::from_str_in("the snippet", alloc), why: GuardedString::from_str_in(why, alloc) });
+            let incomplete = |why: &str| ProbeAnswer::Unknown(Cause::Incomplete { item: String::from("the snippet"), why: String::from(why) });
             let Some(row) = self.rows.iter().find(|row| row.source == source && row.target == target) else {
                 return incomplete("no fake row");
             };
             let checked = |errors: u32, first: Option<&str>, read: Option<&str>| {
-                let env_read = { GuardedVec::from_iter(read.map(|name| GuardedString::from_str_in(name, alloc)), alloc) };
-                ProbeAnswer::Checked(Checked { errors, first: first.map(|first| GuardedString::from_str_in(first, alloc)), env_read })
+                let env_read = { Vec::from_iter(read.map(|name| String::from(name))) };
+                ProbeAnswer::Checked(Checked { errors, first: first.map(|first| String::from(first)), env_read })
             };
             match row.verdict {
                 FakeVerdict::Accepted => checked(0, None, None),
                 FakeVerdict::Rejected(first) => checked(1, Some(first), None),
-                FakeVerdict::Printed(text) => ProbeAnswer::Printed(GuardedString::from_str_in(text, alloc)),
+                FakeVerdict::Printed(text) => ProbeAnswer::Printed(String::from(text)),
                 FakeVerdict::Incomplete => incomplete("a planted gap"),
                 FakeVerdict::ReadsEnv(name) => checked(0, None, Some(name)),
             }
@@ -865,37 +861,36 @@ pub mod fake {
     }
 
     /// Records in memory, counted: `hits` reads that found a record, `writes` records written.
-    pub struct MemRecords<'a> {
-        rows: Guarded<'a, CapVec<(ProbeKey, Scratch<'a, u8>)>>,
+    pub struct MemRecords {
+        rows: CapVec<(ProbeKey, Vec<u8>)>,
         pub hits: Cell<u32>,
         pub writes: u32,
     }
 
-    impl<'a> MemRecords<'a> {
-        pub fn new(alloc: Alloc<'a>) -> MemRecords<'a> {
-            MemRecords { rows: guard(CapVec::new(), alloc), hits: Cell::new(0), writes: 0 }
+    impl MemRecords {
+        pub fn new() -> MemRecords {
+            MemRecords { rows: CapVec::new(), hits: Cell::new(0), writes: 0 }
         }
     }
 
-    impl ProbeRecords for MemRecords<'_> {
+    impl ProbeRecords for MemRecords {
         type Error = Twice;
 
-        fn get<'b>(&self, key: &ProbeKey, alloc: Alloc<'b>) -> Result<Option<GuardedVec<'b, u8>>, Twice> {
-            Ok(self.rows.0.iter().find(|(have, _)| have == key).map(|(_, bytes)| {
+        fn get(&self, key: &ProbeKey) -> Result<Option<Vec<u8>>, Twice> {
+            Ok(self.rows.iter().find(|(have, _)| have == key).map(|(_, bytes)| {
                 self.hits.set(self.hits.get() + 1);
-                GuardedVec::from_slice_in(bytes.as_slice(), alloc)
+                <[_]>::to_vec(bytes.as_slice())
             }))
         }
 
         fn put(&mut self, key: &ProbeKey, bytes: &[u8]) -> Result<(), Twice> {
-            if let Some((_, held)) = self.rows.0.iter().find(|(have, _)| have == key) {
+            if let Some((_, held)) = self.rows.iter().find(|(have, _)| have == key) {
                 return if held.as_slice() == bytes { Ok(()) } else { Err(Twice(*key)) };
             }
-            let alloc = self.rows.allocator();
             {
-                let mut held = Scratch::with_capacity(bytes.len(), alloc);
+                let mut held = crate::initial_vec(bytes.len());
                 held.extend_from_slice(bytes);
-                self.rows.0.push((*key, held));
+                self.rows.push((*key, held));
             }
             self.writes += 1;
             Ok(())

@@ -19,11 +19,9 @@
 //! ([`ShelfPlacer`]).
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
 
 use blaze_pins::CLANG_PATH;
 
-use crate::guarded::GuardedVec;
 use crate::toolchain::{PinWhy, SHELF_MEMBERS, SHELF_MEMBERS_LINUX, object, scalar};
 
 /// One program's row: the archive member and its SHA-256.
@@ -142,13 +140,13 @@ fn program_row<'t>(row: &'t str, target: &'t str, program: &'t str) -> Result<Sh
 
 /// Every row of `target`'s table in `text` ([`blaze_pins::CLANG_JSON`]), in `names`' (sorted)
 /// order; a name out of order or given twice is refused (field `names`).
-pub fn shelf_programs<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) -> Result<GuardedVec<'a, ShelfProgram<'t>>, ShelfPinError<'t>> {
-    read_programs(text, target, alloc)
+pub fn shelf_programs<'t>(text: &'t str, target: &'t str) -> Result<Vec<ShelfProgram<'t>>, ShelfPinError<'t>> {
+    read_programs(text, target)
 }
 
-fn read_programs<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) -> Result<GuardedVec<'a, ShelfProgram<'t>>, ShelfPinError<'t>> {
+fn read_programs<'t>(text: &'t str, target: &'t str) -> Result<Vec<ShelfProgram<'t>>, ShelfPinError<'t>> {
     let (row, names) = table(text, target)?;
-    let mut out = GuardedVec::new(alloc);
+    let mut out = Vec::new();
     for name in names.split(' ') {
         out.push(program_row(row, target, name)?);
     }

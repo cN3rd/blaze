@@ -8,8 +8,6 @@ use core::str::FromStr;
 use core::fmt;
 
 use std::string::String;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 
 use super::{SpawnAnswer, SpawnRequest};
 
@@ -28,7 +26,6 @@ pub trait Executor {
         &self,
         request: &SpawnRequest,
         files: &dyn Files,
-        alloc: Alloc<'_>,
     ) -> Result<SpawnAnswer, SpawnRefused>;
 }
 
@@ -117,7 +114,6 @@ impl Executor for Off {
         &self,
         request: &SpawnRequest,
         _files: &dyn Files,
-        alloc: Alloc<'_>,
     ) -> Result<SpawnAnswer, SpawnRefused> {
         Err(SpawnRefused::NoSandbox { program: String::from(&request.program.name), why: self.why })
     }

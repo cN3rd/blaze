@@ -20,10 +20,7 @@
 // #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::OnceCell;
-use blaze_own::OnceCellError;
-use blaze_own::OnceCellOpts;
-use blaze_own::Yield;
+use std::sync::OnceLock;
 
 use crate::env::Env;
 
@@ -63,7 +60,7 @@ impl RunLimits {
 pub struct KeyInputs<'k> {
     /// The SHA-256 of the module's bytes.
     pub module: [u8; 32],
-    pub env: &'k Env<'k>,
+    pub env: &'k Env,
     pub answers: ContentId,
     pub c_mode: CMode,
     pub limits: RunLimits,
@@ -104,35 +101,12 @@ impl<'k> HostToolKey<'k> {
     }
 }
 
-// No scheduler capability in the key builder. With zero yield rounds a racing
-// reader can use its own identical digest while another reader publishes.
-struct NoPark;
-
-impl Yield for NoPark {
-    fn yield_now(&self) {
-        core::hint::spin_loop();
-    }
-}
-
-fn table_id(cell: &OnceCell<ContentId, NoPark>, hash: impl FnOnce() -> ContentId) -> ContentId {
-    if let Some(id) = cell.get() {
-        return *id;
-    }
-    let id = hash();
-    match cell.get_or_try_init(|| Ok::<_, core::convert::Infallible>(id)) {
-        Ok(published) => *published,
-        Err(OnceCellError::Stuck(_)) => id,
-        Err(OnceCellError::Failed(never)) => match never {},
-    }
-}
-
 /// Native scripts and deferred trees use the same host-tool policy. A change to a
 /// read grant, PATH placement or exported variable can change the result while
 /// leaving every binary byte intact. Both runners select rows from CLANG_JSON.
 pub(crate) fn host_tool_policy() -> ContentId {
-    static POLICY: OnceCell<ContentId, NoPark> =
-        OnceCell::new(OnceCellOpts { name: "host tool pins", yielder: NoPark, rounds: 0 });
-    table_id(&POLICY, || ContentId::of("blaze host tool pins 1", blaze_pins::CLANG_JSON.as_bytes()))
+    static POLICY: OnceLock<ContentId> = OnceLock::new();
+    *POLICY.get_or_init(|| ContentId::of("blaze host tool pins 1", blaze_pins::CLANG_JSON.as_bytes()))
 }
 
 pub(crate) fn hash_host_tools(hasher: &mut Hasher, tools: &[HostToolKey<'_>]) {
@@ -153,9 +127,8 @@ pub const OWN_TARGET_ANSWERS: &str = include_str!("../../../pins/answers/own_tar
 /// A script can explicitly query a triple other than HOST or TARGET. Bind every
 /// answer it can observe, caching the immutable tables' digest per process.
 fn print_answers() -> ContentId {
-    static ID: OnceCell<ContentId, NoPark> =
-        OnceCell::new(OnceCellOpts { name: "rustc print answers", yielder: NoPark, rounds: 0 });
-    table_id(&ID, || {
+    static ID: OnceLock<ContentId> = OnceLock::new();
+    *ID.get_or_init(|| {
         let mut hasher = Hasher::new("blaze build-script rustc print answers 1");
         hasher
             .part(RUSTC_ANSWERS.as_bytes())
@@ -183,7 +156,7 @@ fn print_answers() -> ContentId {
 pub const DOMAIN: &str = "blaze v2 build-script run 7";
 
 /// The base key.
-pub fn base(inputs: &KeyInputs<'_>, scratch: &mut crate::guarded::GuardedVec<'_, u8>) -> ContentId {
+pub fn base(inputs: &KeyInputs<'_>, scratch: &mut Vec<u8>) -> ContentId {
     scratch.clear();
     inputs.env.encode(scratch);
     let l = inputs.limits;

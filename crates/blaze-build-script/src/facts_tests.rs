@@ -21,9 +21,7 @@
 //! `test blaze-build-script: exit 0; 15 passed, 0 failed`.
 
 use crate::tests::Required;
-use blaze_own::Alloc;
 
-use crate::guarded::GuardedString;
 use crate::facts::{Fact, FactAnswer, FactRefused, Pins, answer, question, subject};
 
 const PINS: Pins<'static> = Pins {
@@ -33,8 +31,8 @@ const PINS: Pins<'static> = Pins {
 };
 
 /// The not-found message of pkg-config 0.29.2 for `module` (the module doc's quotes).
-fn message(module: &str) -> GuardedString<'static> {
-    let mut out = GuardedString::new_in(Alloc::global());
+fn message(module: &str) -> String {
+    let mut out = String::new();
     for piece in [
         "Package ",
         module,
@@ -49,9 +47,9 @@ fn message(module: &str) -> GuardedString<'static> {
     out
 }
 
-fn ask<'s>(program: &'s str, args: &'s [&'s str]) -> FactAnswer<'static> {
+fn ask<'s>(program: &'s str, args: &'s [&'s str]) -> FactAnswer {
     let fact = question(program, args).required("a derived fact");
-    answer(&fact, &PINS, Alloc::global()).required("answered")
+    answer(&fact, &PINS).required("answered")
 }
 
 /// libusb1-sys 0.7.0's build.rs, in order: `pkg-config --libs --cflags libusb-1.0` (with
@@ -104,13 +102,13 @@ fn facts_pkg_config_version() {
 fn facts_pkg_config_unknown_flag_is_refused_by_name() {
     let args: &[&str] = &["--frobnicate", "libusb-1.0"];
     let fact = question("pkg-config", args).required("pkg-config is always a fact question");
-    let refused = answer(&fact, &PINS, Alloc::global()).expect_err("refused");
-    assert_eq!(refused, FactRefused::PkgConfigArgs { arg: GuardedString::from_str_in("--frobnicate", Alloc::global()) });
+    let refused = answer(&fact, &PINS).expect_err("refused");
+    assert_eq!(refused, FactRefused::PkgConfigArgs { arg: String::from("--frobnicate") });
 }
 
-fn refuse(args: &[&str]) -> FactRefused<'static> {
+fn refuse(args: &[&str]) -> FactRefused {
     let fact = question("pkg-config", args).required("pkg-config is always a fact question");
-    answer(&fact, &PINS, Alloc::global()).expect_err("refused")
+    answer(&fact, &PINS).expect_err("refused")
 }
 
 /// 0-arg `pkg-config` (as `openssl-sys` spawns to probe availability) and flag-only queries with
@@ -261,23 +259,23 @@ fn facts_pkg_config_malformed_constraints_refused_by_name() {
         (&["--libs", "   "], "   "),
     ];
     for (args, bad) in cases {
-        assert_eq!(refuse(args), FactRefused::PkgConfigArgs { arg: GuardedString::from_str_in(bad, Alloc::global()) }, "{args:?}");
+        assert_eq!(refuse(args), FactRefused::PkgConfigArgs { arg: String::from(bad) }, "{args:?}");
     }
     assert_eq!(
         refuse(&["--libs", "foo", ">=", "--print-errors", "1.0"]),
-        FactRefused::PkgConfigArgs { arg: GuardedString::from_str_in("--print-errors", Alloc::global()) }
+        FactRefused::PkgConfigArgs { arg: String::from("--print-errors") }
     );
     assert_eq!(
         refuse(&["--libs", "foo", "--static", ">=", "1.0"]),
-        FactRefused::PkgConfigArgs { arg: GuardedString::from_str_in(">=", Alloc::global()) }
+        FactRefused::PkgConfigArgs { arg: String::from(">=") }
     );
     assert_eq!(
         refuse(&["--libs", "foo", ","]),
-        FactRefused::PkgConfigArgs { arg: GuardedString::from_str_in(",", Alloc::global()) }
+        FactRefused::PkgConfigArgs { arg: String::from(",") }
     );
     assert_eq!(
         refuse(&["--libs", "foo >= 1.0,"]),
-        FactRefused::PkgConfigArgs { arg: GuardedString::from_str_in("foo >= 1.0,", Alloc::global()) }
+        FactRefused::PkgConfigArgs { arg: String::from("foo >= 1.0,") }
     );
 }
 
@@ -294,7 +292,7 @@ fn facts_pkg_config_newlines_refused_by_name() {
         (&["--libs", "foo\rbar"], "foo\rbar"),
     ];
     for (args, bad) in cases {
-        assert_eq!(refuse(args), FactRefused::PkgConfigArgs { arg: GuardedString::from_str_in(bad, Alloc::global()) }, "{args:?}");
+        assert_eq!(refuse(args), FactRefused::PkgConfigArgs { arg: String::from(bad) }, "{args:?}");
     }
 }
 
@@ -302,10 +300,10 @@ fn facts_pkg_config_newlines_refused_by_name() {
 fn facts_preserve_host_abi_and_reject_ambiguous_targets() {
     let pins = Pins { clang_version_text: "Target: x86_64-unknown-linux-gnux32\n", ..PINS };
     let fact = Fact::RustcVersion { verbose: true };
-    let got = answer(&fact, &pins, Alloc::global()).required("host with an ABI suffix");
+    let got = answer(&fact, &pins).required("host with an ABI suffix");
     assert!(got.stdout.as_str().contains("host: x86_64-unknown-linux-gnux32\n"));
     let ambiguous = Pins { clang_version_text: "Target: aarch64-apple-darwin\nTarget: x86_64-unknown-linux-gnu\n", ..PINS };
-    assert_eq!(answer(&fact, &ambiguous, Alloc::global()), Err(FactRefused::RustcNoHost));
+    assert_eq!(answer(&fact, &ambiguous), Err(FactRefused::RustcNoHost));
     for bad in ["aarch64-unknown-linux-gnu\0", "aarch64-unknown-linux-gnu\r", "--verbose"] {
         assert!(question("rustc", &["--print=target-features", "--target", bad]).is_none());
     }
@@ -314,29 +312,26 @@ fn facts_preserve_host_abi_and_reject_ambiguous_targets() {
 #[test]
 fn fact_shim_requires_searchable_probe_rows() {
     use crate::fact_shim::{ShimError, decode_probes, encode_probes};
-    use crate::guarded::GuardedVec;
     use crate::probe::{Row, Table};
-    let alloc = Alloc::global();
-    let mut empty = GuardedVec::new_in(alloc);
+    let mut empty = Vec::new();
     encode_probes("", &Table::EMPTY, &mut empty);
-    let (host, rows) = ({ decode_probes(empty.as_slice(), alloc) }).required("no-probe run");
+    let (host, rows) = ({ decode_probes(empty.as_slice()) }).required("no-probe run");
     assert!(host.is_empty() && rows.is_empty());
     let first = Row { key: blaze_ids::ContentId([1; 32]), accepted: true };
     for second in [
         Row { key: blaze_ids::ContentId([0; 32]), accepted: true },
         Row { accepted: false, ..first },
     ] {
-        let mut bytes = GuardedVec::new_in(alloc);
+        let mut bytes = Vec::new();
         encode_probes("aarch64-apple-darwin", &Table { rows: &[first, second] }, &mut bytes);
-        assert_eq!(({ decode_probes(bytes.as_slice(), alloc) }).err(), Some(ShimError::Probes));
+        assert_eq!(({ decode_probes(bytes.as_slice()) }).err(), Some(ShimError::Probes));
     }
 }
 
 #[test]
 fn fact_shim_over_limit_request_leaves_the_existing_frame_unchanged() {
     use crate::fact_shim::{MAX_RPC_ARGS, MAX_RPC_REQ_BYTES, RPC_TOKEN_LEN, ShimError, encode_probe_rpc_request};
-    use crate::guarded::GuardedVec;
-    let mut out = GuardedVec::new_in(Alloc::global());
+    let mut out = Vec::new();
     out.push(42u8);
     // The payload alone fills the cap, before length words and the header.
     let data = [b'x'; MAX_RPC_REQ_BYTES / MAX_RPC_ARGS];
@@ -365,10 +360,10 @@ fn facts_sw_vers_answers_the_pins() {
     for opt in ["-productVersion", "-buildVersion", "-productName"] {
         let args = [opt];
         let fact = question("sw_vers", &args).required("a derived fact");
-        assert_eq!(answer(&fact, &linux_pins, Alloc::global()), Err(FactRefused::NoAppleUserland));
+        assert_eq!(answer(&fact, &linux_pins), Err(FactRefused::NoAppleUserland));
     }
     let cc = question("cc", &["--version"]).required("a derived fact");
-    assert_eq!(answer(&cc, &linux_pins, Alloc::global()).required("answered").stdout.as_str(), linux_pins.clang_version_text);
+    assert_eq!(answer(&cc, &linux_pins).required("answered").stdout.as_str(), linux_pins.clang_version_text);
 }
 
 /// `clang --version` is the pin's text exactly; `cc -dumpversion` is the pinned LLVM's version;
@@ -387,22 +382,22 @@ fn facts_compiler_identity() {
 /// The record subjects: the whole question, one field per line, the program by name.
 #[test]
 fn facts_subjects() {
-    { let alloc = blaze_own::testing::heap().alloc();
+    {
         let pkg: &[&str] = &["--modversion", "libusb-1.0"];
-        assert_eq!(subject(&Fact::PkgConfig { args: pkg }, alloc).as_str(), "pkg-config\n--modversion\nlibusb-1.0");
-        assert_eq!(subject(&Fact::PkgConfig { args: &[] }, alloc).as_str(), "pkg-config");
+        assert_eq!(subject(&Fact::PkgConfig { args: pkg }).as_str(), "pkg-config\n--modversion\nlibusb-1.0");
+        assert_eq!(subject(&Fact::PkgConfig { args: &[] }).as_str(), "pkg-config");
         assert_eq!(
-            subject(&Fact::PkgConfig { args: &["--libs", "glib-2.0 >= 2.56"] }, alloc).as_str(),
+            subject(&Fact::PkgConfig { args: &["--libs", "glib-2.0 >= 2.56"] }).as_str(),
             "pkg-config\n--libs\nglib-2.0 >= 2.56"
         );
-        assert_eq!(subject(&Fact::SwVers { args: &["-productVersion"] }, alloc).as_str(), "sw_vers\n-productVersion");
-        assert_eq!(subject(&Fact::CompilerVersion { program: "/usr/bin/clang", arg: "--version" }, alloc).as_str(), "cc-version\nclang\n--version");
+        assert_eq!(subject(&Fact::SwVers { args: &["-productVersion"] }).as_str(), "sw_vers\n-productVersion");
+        assert_eq!(subject(&Fact::CompilerVersion { program: "/usr/bin/clang", arg: "--version" }).as_str(), "cc-version\nclang\n--version");
         assert_eq!(
-            subject(&Fact::RustcPrintTargetFeatures { target: Some("aarch64-unknown-linux-gnu") }, alloc).as_str(),
+            subject(&Fact::RustcPrintTargetFeatures { target: Some("aarch64-unknown-linux-gnu") }).as_str(),
             "rustc\n--print\ntarget-features\n--target\naarch64-unknown-linux-gnu"
         );
         assert_eq!(
-            subject(&Fact::RustcPrintTargetFeatures { target: None }, alloc).as_str(),
+            subject(&Fact::RustcPrintTargetFeatures { target: None }).as_str(),
             "rustc\n--print\ntarget-features"
         );
     }
@@ -448,6 +443,6 @@ fn facts_rustc_print_target_features_cpufeatures() {
 
     // Controls: unknown target refused loudly; unknown --print not claimed as a derived fact.
     let bad_target = question("rustc", &["--print", "target-features", "--target", "mysteryarch-unknown-none"]).required("recognized form");
-    assert!(matches!(answer(&bad_target, &PINS, Alloc::global()), Err(FactRefused::RustcTargetFeatures { .. })));
+    assert!(matches!(answer(&bad_target, &PINS), Err(FactRefused::RustcTargetFeatures { .. })));
     assert_eq!(question("rustc", &["--print", "unknown-kind"]), None);
 }

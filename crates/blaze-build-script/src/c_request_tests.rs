@@ -8,9 +8,6 @@ use core::ops::Deref;
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::ContentId;
 use std::string::String;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 use crate::spawn::{Input, SpawnRequest, Tool, fixed_env};
 
 use crate::c_request::{CContext, CRequestError, to_spawn};
@@ -21,12 +18,10 @@ fn tool(name: &str, byte: u8, guest_path: &str) -> Tool {
 
 /// The pinned tools besides `clang`, sorted by name.
 fn others() -> [Tool; 2] {
-    let alloc = blaze_own::testing::heap().alloc();
     [tool("clang++", 2, "/toolchain/bin/clang++"), tool("llvm-ar", 3, "/toolchain/bin/llvm-ar")]
 }
 
 fn context<'c>(tools: &'c [Tool], present: &'c [(&'c str, ContentId)]) -> CContext<'c> {
-    let alloc = blaze_own::testing::heap().alloc();
     let at = {
         CContext {
             step: ContentId::of("c_request test step", b"zstd-sys build script"),
@@ -72,8 +67,7 @@ fn joined(argv: &[&str]) -> std::string::String {
 }
 
 fn request(argv: &str, at: &CContext<'_>) -> SpawnRequest {
-    let alloc = blaze_own::testing::heap().alloc();
-    let result = { to_spawn(argv, at, alloc) };
+    let result = { to_spawn(argv, at) };
     match result {
         Ok(request) => request,
         Err(error) => panic!("{}", error.show(argv)),
@@ -81,8 +75,7 @@ fn request(argv: &str, at: &CContext<'_>) -> SpawnRequest {
 }
 
 fn refused(argv: &str, at: &CContext<'_>) -> CRequestError {
-    let alloc = blaze_own::testing::heap().alloc();
-    let result = { to_spawn(argv, at, alloc) };
+    let result = { to_spawn(argv, at) };
     match result {
         Err(error) => error,
         Ok(request) => {
@@ -127,13 +120,12 @@ fn two_runs_give_one_key() {
     let tools = others();
     let at = context(tools.as_slice(), &[]);
     let text = joined(ZSTD);
-    let alloc = blaze_own::testing::heap().alloc();
-    let first = request(&text, &at).key(alloc);
-    let second = request(&text, &at).key(alloc);
+    let first = request(&text, &at).key();
+    let second = request(&text, &at).key();
     assert_eq!(first, second);
     let mut changed: std::vec::Vec<&str> = ZSTD.to_vec();
     changed[1] = "-O2";
-    let control = request(&joined(&changed), &at).key(alloc);
+    let control = request(&joined(&changed), &at).key();
     assert_ne!(first, control, "PLANTED: a different argument must give another key");
 }
 

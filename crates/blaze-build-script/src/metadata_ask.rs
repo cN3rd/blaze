@@ -26,9 +26,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
 
-use crate::guarded::GuardedVec;
 
 /// The `--format-version` `cargo metadata` has (cargo's `metadata.rs`: "only version 1 is
 /// supported").
@@ -45,28 +43,28 @@ pub fn is_cargo_metadata(program: &str, args: &[&str]) -> bool {
 /// Which features are on in the packages the question selects (the manifest's package, or
 /// every workspace member when it is a virtual manifest's).
 #[derive(Debug, PartialEq, Eq)]
-pub struct FeatureAsk<'a, 's> {
+pub struct FeatureAsk<'s> {
     /// `--all-features`.
     pub all: bool,
     /// `--no-default-features`.
     pub no_default: bool,
     /// `--features` / `-F` values, split at commas and spaces, sorted, each once.
-    pub listed: GuardedVec<'a, &'s str>,
+    pub listed: Vec<&'s str>,
 }
 
 /// What a `cargo metadata` asks: everything its answer is a function of besides the workspace's
 /// manifests and lock.
 #[derive(Debug, PartialEq, Eq)]
-pub struct MetadataAsk<'a, 's> {
+pub struct MetadataAsk<'s> {
     /// `--manifest-path`: the manifest whose workspace is described. `None`: the working
     /// directory's (a script runs in its package's directory, `CARGO_MANIFEST_DIR`).
     pub manifest_path: Option<&'s str>,
-    pub features: FeatureAsk<'a, 's>,
+    pub features: FeatureAsk<'s>,
     /// `--no-deps`: the workspace members alone, and no `resolve`.
     pub no_deps: bool,
     /// `--filter-platform` values, sorted, each once: only the dependencies that build for one of
     /// them are in `packages` and `resolve`. Empty: every platform's.
-    pub platforms: GuardedVec<'a, &'s str>,
+    pub platforms: Vec<&'s str>,
     /// `--format-version` was given. Not given, cargo writes version 1 and warns on stderr
     /// ("please specify `--format-version` flag explicitly to avoid compatibility problems"),
     /// which the answer writes too.
@@ -197,11 +195,11 @@ fn read<'s>(args: &[&'s str], at: usize) -> Result<(Flag, &'s str, usize), Refus
 }
 
 /// Reads a spawn of `cargo` with `args` (after the program) as one `cargo metadata` question.
-pub fn classify<'a, 's>(program: &str, args: &[&'s str], alloc: Alloc<'a>) -> Result<MetadataAsk<'a, 's>, Refused> {
-    classify_args(program, args, alloc)
+pub fn classify<'s>(program: &str, args: &[&'s str]) -> Result<MetadataAsk<'s>, Refused> {
+    classify_args(program, args)
 }
 
-fn classify_args<'a, 's>(program: &str, args: &[&'s str], alloc: Alloc<'a>) -> Result<MetadataAsk<'a, 's>, Refused> {
+fn classify_args<'s>(program: &str, args: &[&'s str]) -> Result<MetadataAsk<'s>, Refused> {
     if !is_cargo_metadata(program, args) {
         return Err(Refused { at: 0, why: Why::NotMetadata });
     }
@@ -210,8 +208,8 @@ fn classify_args<'a, 's>(program: &str, args: &[&'s str], alloc: Alloc<'a>) -> R
     }
     let mut manifest_path = None;
     let (mut all, mut no_default, mut no_deps, mut format_given) = (false, false, false, false);
-    let mut listed = GuardedVec::new(alloc);
-    let mut platforms = GuardedVec::new(alloc);
+    let mut listed = Vec::new();
+    let mut platforms = Vec::new();
     let mut at = 1;
     while at < args.len() {
         let (flag, value, took) = read(args, at)?;
@@ -219,7 +217,7 @@ fn classify_args<'a, 's>(program: &str, args: &[&'s str], alloc: Alloc<'a>) -> R
             Flag::AllFeatures => all = true,
             Flag::NoDefault => no_default = true,
             // Cargo's `--features`: "space or comma separated list of features".
-            Flag::Features => listed.extend_from_iter(value.split(|c: char| c == ',' || c.is_whitespace()).filter(|one| !one.is_empty())),
+            Flag::Features => listed.extend(value.split(|c: char| c == ',' || c.is_whitespace()).filter(|one| !one.is_empty())),
             Flag::NoDeps => no_deps = true,
             Flag::Platform | Flag::ManifestPath | Flag::Color if value.is_empty() => return Err(Refused { at, why: Why::NoValue }),
             Flag::Platform => platforms.push(value),

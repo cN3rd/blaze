@@ -30,10 +30,8 @@
 use core::fmt;
 
 use blaze_expand::seen::SeenRoot;
-use blaze_own::Alloc;
 
 use crate::env::DepMetadata;
-use crate::guarded::{GuardedString, GuardedVec};
 
 /// Where a reading script finds the tree a producer was served: `/deps/<links>`.
 pub const DEPS_ROOT: &str = "/deps";
@@ -53,7 +51,7 @@ pub enum Sight<'r> {
 
 impl<'r> Sight<'r> {
     /// Writes where this run sees the tree `mount` names (no trailing `/`).
-    pub fn seen_at(&self, mount: DepMount<'_>, out: &mut GuardedString<'_>) {
+    pub fn seen_at(&self, mount: DepMount<'_>, out: &mut String) {
         for part in self.parts(mount) {
             out.push_str(part);
         }
@@ -125,27 +123,27 @@ impl core::error::Error for DepPathError<'_> {}
 /// What the reading script is given: each pair's value as it sees it (in the order of `deps`)
 /// and the mounts its sandbox adds, sorted, each once.
 #[derive(Debug)]
-pub struct DepPlan<'s, 'a> {
-    pub values: GuardedVec<'a, GuardedString<'a>>,
-    pub mounts: GuardedVec<'a, DepMount<'s>>,
+pub struct DepPlan<'s> {
+    pub values: Vec<String>,
+    pub mounts: Vec<DepMount<'s>>,
 }
 
 /// Plans `deps` (the reading script's metadata pairs) against `producers` for a wasm run: see
 /// the module's doc.
-pub fn plan<'s, 'a>(producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {
-    plan_seen(Sight::Wasm, producers, deps, alloc)
+pub fn plan<'s>(producers: &[Producer<'s>], deps: &[DepMetadata<'s>]) -> Result<DepPlan<'s>, DepPathError<'s>> {
+    plan_seen(Sight::Wasm, producers, deps)
 }
 
 /// Plans `deps` against `producers` for a run that sees the producers' trees by `sight`: THE
 /// one resolution of a `links` metadata value (D112, brief N8); [`plan`] is its wasm form. The
 /// mounts are the same for every sight; only the values' text differs.
-pub fn plan_seen<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {
-    plan_with_alloc(sight, producers, deps, alloc)
+pub fn plan_seen<'s>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>]) -> Result<DepPlan<'s>, DepPathError<'s>> {
+    plan_with_alloc(sight, producers, deps)
 }
 
-fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {
-    let mut values = GuardedVec::with_capacity(deps.len(), alloc);
-    let mut mounts = GuardedVec::new(alloc);
+fn plan_with_alloc<'s>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>]) -> Result<DepPlan<'s>, DepPathError<'s>> {
+    let mut values = crate::initial_vec(deps.len());
+    let mut mounts = Vec::new();
     for dep in deps {
         let producer = producers
             .iter()
@@ -158,7 +156,7 @@ fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &
             if dep.value.split(['/', '\\']).any(|part| part == "..") {
                 return Err(DepPathError::Climbs { links: dep.links, key: dep.key, path: dep.value });
             }
-            values.push(GuardedString::from_str(dep.value, alloc));
+            values.push(String::from(dep.value));
             continue;
         }
         // A mount name must stay one component in both views. In particular,
@@ -172,7 +170,7 @@ fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &
         {
             return Err(DepPathError::Outside { links: dep.links, key: dep.key, path: dep.value });
         }
-        let mut out = GuardedString::new(alloc);
+        let mut out = String::new();
         let joined = dep.value.split(':').all(|part| part.starts_with('/'));
         for (index, part) in dep.value.split(':').enumerate() {
             // A `:` inside one absolute path (`/a:b`) is part of the path.
@@ -194,7 +192,7 @@ fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &
 
 /// Writes the one absolute `path` of `dep` as a run of `sight` sees it and says what serves
 /// it: its tree, and its place in that tree kept as written.
-fn one_path<'s>(sight: Sight<'_>, producer: &Producer<'s>, dep: &DepMetadata<'s>, path: &'s str, out: &mut GuardedString<'_>) -> Result<DepMount<'s>, DepPathError<'s>> {
+fn one_path<'s>(sight: Sight<'_>, producer: &Producer<'s>, dep: &DepMetadata<'s>, path: &'s str, out: &mut String) -> Result<DepMount<'s>, DepPathError<'s>> {
     let climbs = |rest: &str| rest.split('/').any(|part| part == "..");
     let (mount, rest) = if let Some(rest) = under(path, producer.out_dir) {
         (DepMount::Out { links: producer.links, at: producer.out_dir }, rest)
@@ -228,8 +226,7 @@ fn under<'w>(path: &'w str, root: &str) -> Option<&'w str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DepMetadata, DepMount, DepPathError, GuardedString, Producer, SeenRoot, plan};
-
+use super::{DepMetadata, DepMount, DepPathError, Producer, SeenRoot, plan};
     const ZSTD_OUT: &str = "/target/debug/build/zstd-sys-0123456789abcdef/out";
 
     /// The cargo book, "The links Manifest Key": "the values [of `cargo::metadata`] are passed
@@ -241,10 +238,9 @@ mod tests {
     /// `test dep_paths::tests::a_dependency_s_paths_are_served_where_the_reader_looks ... ok`.
     #[test]
     fn a_dependency_s_paths_are_served_where_the_reader_looks() {
-        let alloc = blaze_own::testing::heap().alloc();
         let producers = [Producer { links: "zstd", seen: SeenRoot::Package, out_dir: ZSTD_OUT }];
         let include = {
-            let mut include = GuardedString::from_str(ZSTD_OUT, alloc);
+            let mut include = String::from(ZSTD_OUT);
             include.push_str("/include");
             include
         };
@@ -254,17 +250,17 @@ mod tests {
             DepMetadata { links: "zstd", key: "root", value: "/package/zstd/lib" },
             DepMetadata { links: "zstd", key: "conf", value: "fips" },
         ];
-        let plan = plan(&producers, &deps, alloc).unwrap_or_else(|e| panic!("{e}"));
+        let plan = plan(&producers, &deps).unwrap_or_else(|e| panic!("{e}"));
         assert!(plan.values.iter().map(|v| v.as_str()).eq([include, "/deps/zstd/zstd/lib", "fips"]));
         assert_eq!(plan.mounts[..], [DepMount::Out { links: "zstd", at: ZSTD_OUT }, DepMount::Tree { links: "zstd" }]);
 
         let system = [DepMetadata { links: "zstd", key: "include", value: "/usr/include" }];
         assert_eq!(
-            super::plan(&producers, &system, alloc).map(|_| ()),
+            super::plan(&producers, &system).map(|_| ()),
             Err(DepPathError::Outside { links: "zstd", key: "include", path: "/usr/include" })
         );
         let climbing = [DepMetadata { links: "zstd", key: "root", value: "/package/../etc" }];
-        assert!(matches!(super::plan(&producers, &climbing, alloc), Err(DepPathError::Climbs { .. })));
+        assert!(matches!(super::plan(&producers, &climbing), Err(DepPathError::Climbs { .. })));
     }
 
     /// A member producer was served its workspace at `/workspace`: its `/workspace/crates/sys/x`
@@ -274,15 +270,14 @@ mod tests {
     /// `test dep_paths::tests::a_member_producer_s_tree_and_joined_paths ... ok`.
     #[test]
     fn a_member_producer_s_tree_and_joined_paths() {
-        let alloc = blaze_own::testing::heap().alloc();
         let seen = SeenRoot::member("crates/sys").unwrap_or_else(|e| panic!("{e}"));
         let producers = [Producer { links: "sys", seen, out_dir: "/target/debug/build/sys-00/out" }];
         let deps = [DepMetadata { links: "sys", key: "include", value: "/workspace/crates/sys/a:/workspace/crates/sys/b" }];
-        let plan = plan(&producers, &deps, alloc).unwrap_or_else(|e| panic!("{e}"));
+        let plan = plan(&producers, &deps).unwrap_or_else(|e| panic!("{e}"));
         assert!(plan.values.iter().map(|v| v.as_str()).eq(["/deps/sys/crates/sys/a:/deps/sys/crates/sys/b"]));
         assert_eq!(plan.mounts[..], [DepMount::Tree { links: "sys" }]);
         // A dependency's `/package` is not a member's tree.
         let wrong = [DepMetadata { links: "sys", key: "root", value: "/package/x" }];
-        assert!(matches!(super::plan(&producers, &wrong, alloc), Err(DepPathError::Outside { .. })));
+        assert!(matches!(super::plan(&producers, &wrong), Err(DepPathError::Outside { .. })));
     }
 }

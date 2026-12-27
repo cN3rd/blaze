@@ -27,10 +27,8 @@
 //! folder is not on `PATH` ([`path_folders`]); a shelf row must have one.
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
 use blaze_pins::CLANG_PATH;
 
-use crate::guarded::{GuardedString, GuardedVec};
 use crate::toolchain::{PinWhy, object, optional_string, scalar};
 
 /// The mark's name, as reports and the origin's refusal print it.
@@ -115,8 +113,8 @@ impl<'t> HostTool<'t> {
     }
 
     /// Its own program at its real path: `path`, or `<shelf>/<path>` for a shelf row.
-    pub fn program_in<'a>(&self, shelf: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-        let mut out = GuardedString::new_in(alloc);
+    pub fn program_in(&self, shelf: &str) -> String {
+        let mut out = String::new();
         if self.place == Place::Shelf {
             out.push_str(shelf);
             out.push('/');
@@ -127,11 +125,11 @@ impl<'t> HostTool<'t> {
 
     /// Every program granted for it at its real path, its own first ([`HostTool::program_in`]),
     /// then those it starts: what the sandbox may start and the key digests.
-    pub fn programs_in<'a>(&self, shelf: &str, alloc: Alloc<'a>) -> GuardedVec<'a, GuardedString<'a>> {
-        let mut out = GuardedVec::new_in(alloc);
-        out.push(self.program_in(shelf, alloc));
+    pub fn programs_in(&self, shelf: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        out.push(self.program_in(shelf));
         for run in self.run_paths() {
-            out.push(GuardedString::from_str_in(run, alloc));
+            out.push(String::from(run));
         }
         out
     }
@@ -166,15 +164,14 @@ impl core::fmt::Display for HostToolError<'_> {
 }
 
 /// `target`'s host tools in the table `text`, in `names`' (sorted) order.
-pub fn host_tools<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) -> Result<GuardedVec<'a, HostTool<'t>>, HostToolError<'t>> {
-    parse_tools(text, target, alloc)
+pub fn host_tools<'t>(text: &'t str, target: &'t str) -> Result<Vec<HostTool<'t>>, HostToolError<'t>> {
+    parse_tools(text, target)
 }
 
-fn parse_tools<'t, 'a>(
+fn parse_tools<'t>(
     text: &'t str,
     target: &'t str,
-    alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, HostTool<'t>>, HostToolError<'t>> {
+) -> Result<Vec<HostTool<'t>>, HostToolError<'t>> {
     let (rows, _) = object(text, "host_tools", 0)
         .map_err(|source| HostToolError::Invalid { target, tool: "", field: "host_tools", source })?
         .ok_or(HostToolError::NoRow { target })?;
@@ -182,7 +179,7 @@ fn parse_tools<'t, 'a>(
         .map_err(|source| HostToolError::Invalid { target, tool: "", field: "target", source })?
         .ok_or(HostToolError::NoRow { target })?;
     let names = scalar(row, "names").ok_or(HostToolError::Malformed { target, tool: "", field: "names" })?;
-    let mut out = GuardedVec::new(alloc);
+    let mut out = Vec::new();
     let mut last: Option<&str> = None;
     // The same spelling is both a grant and a key input. Never grant the
     // filesystem root or accept aliases through dot components or PATH lists.
@@ -263,11 +260,11 @@ pub fn runs_out_dir(tools: &[HostTool<'_>]) -> bool {
 /// The variables that name `tools`' (one script's grant) programs to it, each row's `env` set to
 /// its program at its real path under `shelf` (nm-row: `NM=<shelf>/bin/llvm-nm` for
 /// tikv-jemalloc-sys's configure), sorted by variable. Rows without `env` give nothing.
-pub fn tool_env<'a>(tools: &[HostTool<'_>], shelf: &str, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> {
-    let mut out = GuardedVec::new_in(alloc);
+pub fn tool_env(tools: &[HostTool<'_>], shelf: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
     for tool in tools {
         if let Some(var) = tool.env {
-            out.push((GuardedString::from_str_in(var, alloc), tool.program_in(shelf, alloc)));
+            out.push((String::from(var), tool.program_in(shelf)));
         }
     }
     out.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
@@ -278,8 +275,8 @@ pub fn tool_env<'a>(tools: &[HostTool<'_>], shelf: &str, alloc: Alloc<'a>) -> Gu
 /// the folder of each row found by search (no `env`; sha3-asm starts `Command::new("perl")` and
 /// reads no variable). A row named by a variable, and so every shelf row, adds none: nothing
 /// else in its folder is found by name.
-pub fn path_folders<'t, 'a>(tools: &[HostTool<'t>], alloc: Alloc<'a>) -> GuardedVec<'a, &'t str> {
-    let mut out = GuardedVec::new_in(alloc);
+pub fn path_folders<'t>(tools: &[HostTool<'t>]) -> Vec<&'t str> {
+    let mut out = Vec::new();
     for tool in tools.iter().filter(|tool| tool.env.is_none()) {
         let (folder, _) = tool.path.rsplit_once('/').unwrap_or(("", tool.path));
         out.push(if folder.is_empty() { "/" } else { folder });
@@ -290,8 +287,8 @@ pub fn path_folders<'t, 'a>(tools: &[HostTool<'t>], alloc: Alloc<'a>) -> Guarded
 }
 
 /// The tools `package`'s script is granted, from `tools` (one target's rows), in order.
-pub fn granted<'t, 'a>(tools: &[HostTool<'t>], package: &str, alloc: Alloc<'a>) -> GuardedVec<'a, HostTool<'t>> {
-    let mut out = GuardedVec::new_in(alloc);
+pub fn granted<'t>(tools: &[HostTool<'t>], package: &str) -> Vec<HostTool<'t>> {
+    let mut out = Vec::new();
     for tool in tools {
         if tool.needed_by(package) {
             out.push(*tool);
@@ -302,8 +299,8 @@ pub fn granted<'t, 'a>(tools: &[HostTool<'t>], package: &str, alloc: Alloc<'a>) 
 
 /// Top-level JSON object key names inside `{ ... }`, in order. Sans-IO helper for scanning every
 /// target row in `pins/clang.json`'s `host_tools` table without hardcoding target triples.
-fn top_level_keys<'t, 'a>(obj: &'t str, alloc: Alloc<'a>) -> GuardedVec<'a, &'t str> {
-    let mut keys = GuardedVec::new(alloc);
+fn top_level_keys<'t>(obj: &'t str) -> Vec<&'t str> {
+    let mut keys = Vec::new();
     let bytes = obj.as_bytes();
     let mut depth = 0usize;
     let mut i = 0usize;
@@ -353,22 +350,21 @@ fn top_level_keys<'t, 'a>(obj: &'t str, alloc: Alloc<'a>) -> GuardedVec<'a, &'t 
 /// `tikv-jemalloc-sys` (`hostname`/`make`/`nm`/`sh`/`uname`), and any future `needed_by` tool
 /// without special-casing package names). Returns `Ok(None)` when `target` grants every tool
 /// declared for `package`.
-pub fn missing_for_target<'t: 'h, 'h, 'a>(
+pub fn missing_for_target<'t: 'h, 'h>(
     text: &'t str,
     target: &'h str,
     package: &str,
-    alloc: Alloc<'a>,
 ) -> Result<Option<&'t str>, HostToolError<'h>> {
     let (rows, _) = object(text, "host_tools", 0)
         .map_err(|source| HostToolError::Invalid { target, tool: "", field: "host_tools", source })?
         .ok_or(HostToolError::NoRow { target })?;
-    let target_tools = { parse_tools(text, target, alloc) }?;
-    let keys = { top_level_keys(rows, alloc) };
+    let target_tools = { parse_tools(text, target) }?;
+    let keys = { top_level_keys(rows) };
     for &other_target in keys.iter() {
         if other_target == target {
             continue;
         }
-        let other_tools = { parse_tools(text, other_target, alloc) }?;
+        let other_tools = { parse_tools(text, other_target) }?;
         for tool in other_tools.iter().filter(|tool| tool.needed_by(package)) {
             if !target_tools.iter().any(|g| g.name == tool.name && g.needed_by(package)) {
                 return Ok(Some(tool.name));
@@ -390,20 +386,19 @@ mod tests {
     /// for sha3-asm".
     #[test]
     fn the_pin_table_grants_perl_to_sha3_asm_only() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mac = host_tools(PIN, "aarch64-apple-darwin", alloc).required("the macOS row");
+        let mac = host_tools(PIN, "aarch64-apple-darwin").required("the macOS row");
         assert_eq!(mac.iter().map(|t| t.name).collect::<std::vec::Vec<_>>(), ["hostname", "make", "nm", "perl", "sh", "uname"]);
         let perl = *mac.iter().find(|t| t.name == "perl").required("perl's row");
         assert_eq!((perl.name, perl.path), ("perl", "/usr/bin/perl"));
         assert!(!perl.runs_out_dir);
         assert_eq!(perl.read_folders().collect::<std::vec::Vec<_>>(), ["/System/Library/Perl", "/private/var/select/sh"]);
-        assert_eq!(perl.programs_in("/shelf", alloc).iter().map(|p| p.as_str()).collect::<std::vec::Vec<_>>(), ["/usr/bin/perl", "/bin/bash", "/bin/sh"]);
-        assert_eq!(granted(&mac, "sha3-asm", alloc).len(), 1);
-        assert_eq!(granted(&mac, "zstd-sys", alloc).len(), 0);
+        assert_eq!(perl.programs_in("/shelf").iter().map(|p| p.as_str()).collect::<std::vec::Vec<_>>(), ["/usr/bin/perl", "/bin/bash", "/bin/sh"]);
+        assert_eq!(granted(&mac, "sha3-asm").len(), 1);
+        assert_eq!(granted(&mac, "zstd-sys").len(), 0);
         // A prefix of a listed package is not the package.
-        assert_eq!(granted(&mac, "sha3", alloc).len(), 0);
-        assert_eq!(host_tools(PIN, "aarch64-unknown-linux-gnu", alloc).required("the Linux row").len(), 0);
-        assert_eq!(host_tools(PIN, "x86_64-pc-windows-msvc", alloc).err(), Some(HostToolError::NoRow { target: "x86_64-pc-windows-msvc" }));
+        assert_eq!(granted(&mac, "sha3").len(), 0);
+        assert_eq!(host_tools(PIN, "aarch64-unknown-linux-gnu").required("the Linux row").len(), 0);
+        assert_eq!(host_tools(PIN, "x86_64-pc-windows-msvc").err(), Some(HostToolError::NoRow { target: "x86_64-pc-windows-msvc" }));
         println!("host tools: {} {} reads {} for {}", perl.name, perl.path, perl.reads, perl.needed_by);
     }
 
@@ -422,21 +417,20 @@ mod tests {
     #[test]
     fn unsorted_names_are_refused() {
         let text = r#"{"host_tools": {"t": {"names": "perl make", "make": {"path": "/usr/bin/make", "reads": "", "runs": "", "needed_by": "x", "runs_out_dir": "no"}, "perl": {"path": "/usr/bin/perl", "reads": "", "runs": "", "needed_by": "y", "runs_out_dir": "no"}}}}"#;
-        assert_eq!(host_tools(text, "t", blaze_own::testing::heap().alloc()).err(), Some(HostToolError::Unsorted { target: "t" }));
+        assert_eq!(host_tools(text, "t").err(), Some(HostToolError::Unsorted { target: "t" }));
     }
 
     /// D112: a row without `runs_out_dir`, or with a value other than yes or no, is refused by
     /// name; nothing is assumed for it. Prints "runs_out_dir refused: missing and maybe".
     #[test]
     fn a_row_must_say_whether_it_runs_out_dir() {
-        let alloc = blaze_own::testing::heap().alloc();
         let missing = r#"{"host_tools": {"t": {"sh": {"path": "/bin/sh", "reads": "", "runs": "", "needed_by": "x"}, "names": "sh"}}}"#;
         let maybe = r#"{"host_tools": {"t": {"sh": {"path": "/bin/sh", "reads": "", "runs": "", "needed_by": "x", "runs_out_dir": "maybe"}, "names": "sh"}}}"#;
         let want = Some(HostToolError::Malformed { target: "t", tool: "sh", field: "runs_out_dir" });
-        assert_eq!(host_tools(missing, "t", alloc).err(), want);
-        assert_eq!(host_tools(maybe, "t", alloc).err(), want);
+        assert_eq!(host_tools(missing, "t").err(), want);
+        assert_eq!(host_tools(maybe, "t").err(), want);
         let yes = r#"{"host_tools": {"t": {"sh": {"path": "/bin/sh", "reads": "", "runs": "", "needed_by": "x", "runs_out_dir": "yes"}, "names": "sh"}}}"#;
-        assert!(host_tools(yes, "t", alloc).required("a whole row")[0].runs_out_dir);
+        assert!(host_tools(yes, "t").required("a whole row")[0].runs_out_dir);
         println!("runs_out_dir refused: missing and maybe");
     }
 
@@ -447,8 +441,7 @@ mod tests {
     /// "runs_out_dir rows say interim: sh".
     #[test]
     fn a_row_that_runs_out_dir_says_it_is_d112_interim() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mac = host_tools(PIN, "aarch64-apple-darwin", alloc).required("the macOS row");
+        let mac = host_tools(PIN, "aarch64-apple-darwin").required("the macOS row");
         let (rows, _) = crate::toolchain::object(PIN, "host_tools", 0).expect("valid pin").required("the table");
         let (row, _) = crate::toolchain::object(rows, "aarch64-apple-darwin", 0).expect("valid pin").required("the macOS row");
         let mut said: std::vec::Vec<&str> = std::vec::Vec::new();
@@ -469,9 +462,8 @@ mod tests {
     /// "jemalloc tools: hostname make sh uname; runs out dir: sh".
     #[test]
     fn the_pin_table_grants_tikv_jemalloc_sys_its_shell_tools() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mac = host_tools(PIN, "aarch64-apple-darwin", alloc).required("the macOS row");
-        let jemalloc = granted(&mac, "tikv-jemalloc-sys", alloc);
+        let mac = host_tools(PIN, "aarch64-apple-darwin").required("the macOS row");
+        let jemalloc = granted(&mac, "tikv-jemalloc-sys");
         let names: std::vec::Vec<&str> = jemalloc.iter().map(|t| t.name).collect();
         assert_eq!(names, ["hostname", "make", "nm", "sh", "uname"]);
         let row = |name: &str| *jemalloc.iter().find(|t| t.name == name).required("a granted row");
@@ -481,7 +473,7 @@ mod tests {
         assert_eq!(row("uname").path, "/usr/bin/uname");
         for tool in jemalloc.iter() {
             assert!(
-                tool.programs_in("/shelf", alloc).iter().all(|p| p.as_str() != "/usr/bin/make" && !p.as_str().ends_with("/xcrun")),
+                tool.programs_in("/shelf").iter().all(|p| p.as_str() != "/usr/bin/make" && !p.as_str().ends_with("/xcrun")),
                 "{}: no shim, no xcrun",
                 tool.name
             );
@@ -499,7 +491,7 @@ mod tests {
         let out_dir: std::vec::Vec<&str> = jemalloc.iter().filter(|t| t.runs_out_dir).map(|t| t.name).collect();
         assert_eq!(out_dir, ["sh"]);
         assert!(runs_out_dir(&jemalloc));
-        let sha3 = granted(&mac, "sha3-asm", alloc);
+        let sha3 = granted(&mac, "sha3-asm");
         assert_eq!(sha3.iter().map(|t| t.name).collect::<std::vec::Vec<_>>(), ["perl"]);
         assert!(!runs_out_dir(&sha3));
         println!("jemalloc tools: {}; runs out dir: {}", names.join(" "), out_dir.join(" "));
@@ -507,28 +499,27 @@ mod tests {
 
     #[test]
     fn missing_for_target_covers_all_needed_by_packages() {
-        let alloc = blaze_own::testing::heap().alloc();
         // Linux grants no host tools, so every package declared in macOS's `needed_by` is reported
         // missing on Linux while clean on macOS.
         assert_eq!(
-            super::missing_for_target(PIN, "aarch64-unknown-linux-gnu", "tikv-jemalloc-sys", alloc),
+            super::missing_for_target(PIN, "aarch64-unknown-linux-gnu", "tikv-jemalloc-sys"),
             Ok(Some("hostname"))
         );
         assert_eq!(
-            super::missing_for_target(PIN, "aarch64-unknown-linux-gnu", "sha3-asm", alloc),
+            super::missing_for_target(PIN, "aarch64-unknown-linux-gnu", "sha3-asm"),
             Ok(Some("perl"))
         );
         assert_eq!(
-            super::missing_for_target(PIN, "aarch64-apple-darwin", "tikv-jemalloc-sys", alloc),
+            super::missing_for_target(PIN, "aarch64-apple-darwin", "tikv-jemalloc-sys"),
             Ok(None)
         );
         assert_eq!(
-            super::missing_for_target(PIN, "aarch64-apple-darwin", "sha3-asm", alloc),
+            super::missing_for_target(PIN, "aarch64-apple-darwin", "sha3-asm"),
             Ok(None)
         );
         // Control: crates with no `needed_by` entry need no extra host tools on either platform.
         assert_eq!(
-            super::missing_for_target(PIN, "aarch64-unknown-linux-gnu", "zstd-sys", alloc),
+            super::missing_for_target(PIN, "aarch64-unknown-linux-gnu", "zstd-sys"),
             Ok(None)
         );
     }

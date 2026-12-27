@@ -21,7 +21,6 @@ pub mod answer;
 /// The digests a request and an answer hold: one home for the proc-macro route and the sandbox.
 pub mod digest;
 pub mod executor;
-pub mod guarded;
 pub mod request;
 #[cfg(test)]
 mod tests;
@@ -36,17 +35,15 @@ pub use request::{
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
+use std::collections::TryReserveError;
 use std::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
 
-use guarded::GuardedVec;
 
 /// Why a canonical record could not be decoded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Malformed {
-    /// The caller's allocator could not hold the decoded record.
-    Allocation(AllocFailure),
+    /// The decoded record could not be reserved.
+    Allocation(TryReserveError),
     /// The first eight bytes are not the record's layout word (they are given, little-endian).
     Layout(u64),
     /// The bytes end inside a field that starts at this offset.
@@ -97,8 +94,8 @@ impl RecordBytes for Hasher {
 
 /// Each transaction owns only the suffix appended to its caller's buffer.
 pub(crate) struct RecordAppend<'o> {
-    out: &'o mut GuardedVec<u8>,
-    failure: Option<AllocFailure>,
+    out: &'o mut Vec<u8>,
+    failure: Option<TryReserveError>,
 }
 
 impl RecordBytes for RecordAppend<'_> {
@@ -106,16 +103,16 @@ impl RecordBytes for RecordAppend<'_> {
         if self.failure.is_some() {
             return;
         }
-        if let Err(why) = self.out.try_extend_from_slice(bytes) {
+        if let Err(why) = extend_bytes(self.out, bytes) {
             self.failure = Some(why);
         }
     }
 }
 
 pub(crate) fn append_record(
-    out: &mut GuardedVec<u8>,
+    out: &mut Vec<u8>,
     write: impl FnOnce(&mut RecordAppend<'_>),
-) -> Result<(), AllocFailure> {
+) -> Result<(), TryReserveError> {
     let start = out.len();
     let mut sink = RecordAppend { out, failure: None };
     write(&mut sink);
@@ -127,10 +124,29 @@ pub(crate) fn append_record(
 }
 
 // The proc-macro record cache supplies its own output buffer.
-impl RecordBytes for (&mut Vec<u8>, Alloc<'_>) {
+impl RecordBytes for Vec<u8> {
     fn append_bytes(&mut self, bytes: &[u8]) {
-        {  self.0.extend_from_slice(bytes) }
+        self.extend_from_slice(bytes);
     }
+}
+
+fn extend_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), TryReserveError> {
+    out.try_reserve(bytes.len())?;
+    out.extend_from_slice(bytes);
+    Ok(())
+}
+
+fn copy_bytes(bytes: &[u8]) -> Result<Vec<u8>, TryReserveError> {
+    let mut out = Vec::new();
+    extend_bytes(&mut out, bytes)?;
+    Ok(out)
+}
+
+fn own_text(text: &str) -> Result<String, TryReserveError> {
+    let mut out = String::new();
+    out.try_reserve(text.len())?;
+    out.push_str(text);
+    Ok(out)
 }
 
 /// The writer half of the one encoding: numbers little-endian, a string or byte list as a `u32`
@@ -300,9 +316,7 @@ impl<'b> Take<'b> {
         mut item: impl FnMut(&mut Self) -> Result<T, Malformed>
     ) -> Result<(), Malformed> {
         for _ in 0..self.count()? {
-            // Acquire a slot before the decoder hands us an owned linear value.
-            // The callback cannot touch this vector, so push cannot grow it.
-            items.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(Malformed::Allocation)?;
+            items.try_reserve(1).map_err(Malformed::Allocation)?;
             items.push(item(self)?);
         }
         Ok(())
@@ -346,9 +360,8 @@ fn list_count_must_fit_the_remaining_record() {
 #[cfg(all(test, target_pointer_width = "64"))]
 #[test]
 fn oversized_counts_cannot_alias_or_decode_as_canonical_records() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut first = GuardedVec::new_in(alloc);
-    let mut second = GuardedVec::new_in(alloc);
+    let mut first = Vec::new();
+    let mut second = Vec::new();
     append_record(&mut first, |sink| Put::record(sink, |put| put.count(usize::MAX, "args"))).unwrap();
     append_record(&mut second, |sink| Put::record(sink, |put| put.count(usize::MAX - 1, "args"))).unwrap();
     assert!(first.as_slice().starts_with(b"bzspbad1"));

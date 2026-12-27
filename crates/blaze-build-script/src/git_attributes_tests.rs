@@ -16,12 +16,10 @@
 
 use crate::tests::Required;
 use crate::git_store::{Kind, Oid, oid_of};
-use blaze_own::Alloc;
 use std::vec::Vec;
 use crate::git::{FileKind, FileStat, GitFiles, Refused};
 use crate::git_attributes::{Attribute, AttributesFile, TextStats, sets_text_auto, text_stats};
 use crate::git_objects::status;
-use crate::guarded::{GuardedString, Scratch};
 
 /// The tree HEAD names; the index's cache tree records the same, so no staged change is seen.
 const TREE: Oid = Oid([0x33; 20]);
@@ -76,8 +74,8 @@ struct Node {
 }
 
 /// A served copy: `.git/index`, the loose blobs, and the worktree in index order.
-struct Served<'a> {
-    index: Scratch<'a, u8>,
+struct Served {
+    index: Vec<u8>,
     nodes: [Node; 3],
 }
 
@@ -90,14 +88,14 @@ fn tree(attributes: &'static [u8], text_work: &'static [u8], text_blob: &'static
     ]
 }
 
-impl<'a> Served<'a> {
+impl Served {
     /// The index (version 2, index-format.txt) as in git_link_tests: each entry's ctime, mtime,
     /// dev, ino, mode, uid, gid, size, blob id, flags (name length) and NUL-padded path; a
     /// `TREE` extension whose root is [`TREE`]; the SHA-1 of all before it. The size is the
     /// worktree file's, as `git add` records it; the inode is `at + 1`, and the worktree serves
     /// `at + 101`, so every stat differs (a copy).
-    fn new(nodes: [Node; 3], alloc: Alloc<'a>) -> Self {
-        let mut index = Scratch::new(alloc);
+    fn new(nodes: [Node; 3]) -> Self {
+        let mut index = Vec::new();
         index.extend_from_slice(b"DIRC");
         index.extend_from_slice(&2u32.to_be_bytes());
         index.extend_from_slice(&u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes());
@@ -154,8 +152,8 @@ fn put_loose(body: &[u8], into: &mut Vec<u8>) {
     into.extend_from_slice(&((b << 16) | a).to_be_bytes());
 }
 
-impl GitFiles for Served<'_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+impl GitFiles for Served {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool {
         if rel == ".git/index" {
             into.extend_from_slice(&self.index);
             return true;
@@ -169,7 +167,7 @@ impl GitFiles for Served<'_> {
         true
     }
 
-    fn read_range(&mut self, _rel: &str, _at: u64, _len: u64, _into: &mut Vec<u8>, _alloc: Alloc<'_>) -> bool {
+    fn read_range(&mut self, _rel: &str, _at: u64, _len: u64, _into: &mut Vec<u8>) -> bool {
         false
     }
 
@@ -182,30 +180,29 @@ impl GitFiles for Served<'_> {
         Some(stat(crate::wire_len(self.nodes[at].work.len()), NODE_TIME, crate::wire_len(at) + 101))
     }
 
-    fn list<'b>(&mut self, _rel: &str, _into: &mut Vec<GuardedString<'b>>, _alloc: Alloc<'b>) {}
+    fn list(&mut self, _rel: &str, _into: &mut Vec<String>) {}
 
     fn within<'p>(&self, _path: &'p str) -> Option<&'p str> {
         None
     }
 }
 
-fn porcelain(nodes: [Node; 3], alloc: Alloc<'_>) -> Result<std::string::String, Refused> {
-    let mut served = { Served::new(nodes, alloc) };
-    let text = { status(".git", ".git", "", false, false, TREE, &mut served, alloc) }?;
-    Ok(text.0.as_str().to_owned())
+fn porcelain(nodes: [Node; 3]) -> Result<std::string::String, Refused> {
+    let mut served = { Served::new(nodes) };
+    let text = { status(".git", ".git", "", false, false, TREE, &mut served) }?;
+    Ok(text.as_str().to_owned())
 }
 
 #[test]
 fn untracked_and_deleted_attributes_change_the_status_inputs() {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut nodes = tree(TEMPO_ATTRIBUTES, b"a\n", b"a\n");
     nodes[2].path = "sub/header.png";
-    let mut served = { Served::new(nodes, alloc) };
+    let mut served = { Served::new(nodes) };
     served.nodes[2] = Node { path: "sub/.gitattributes", work: b"* -text\n", blob: PNG };
-    let nested = { status(".git", ".git", "", false, false, TREE, &mut served, alloc) };
+    let nested = { status(".git", ".git", "", false, false, TREE, &mut served) };
     assert_eq!(nested.err(), Some(Refused::AttributeNotBuilt(Attribute::Text)));
     served.nodes[0].path = "removed";
-    let missing = { status(".git", ".git", "", false, false, TREE, &mut served, alloc) };
+    let missing = { status(".git", ".git", "", false, false, TREE, &mut served) };
     assert_eq!(missing.err(), Some(Refused::AttributeNotBuilt(Attribute::IndexFallback)));
 }
 
@@ -213,17 +210,15 @@ fn untracked_and_deleted_attributes_change_the_status_inputs() {
 /// raw bytes are hashed and equal its blob: clean. This is tempo-node's and zone-node's case.
 #[test]
 fn a_binary_file_with_cr_is_hashed_raw() {
-    let alloc = blaze_own::testing::heap().alloc();
-    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\n", b"a\n"), alloc).required("Git status"), "");
+    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\n", b"a\n")).required("Git status"), "");
 }
 
 /// A text file checked out with CRLF whose blob is LF: clean converts CRLF to LF, which hashes
 /// to the blob: clean. A blob of other text is ` M`.
 #[test]
 fn a_crlf_text_file_whose_blob_is_lf_is_clean() {
-    let alloc = blaze_own::testing::heap().alloc();
-    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\nb\n"), alloc).required("Git status"), "");
-    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"x\n"), alloc).required("Git status"), " M a.txt\n");
+    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\nb\n")).required("Git status"), "");
+    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"x\n")).required("Git status"), " M a.txt\n");
 }
 
 /// A text file whose index blob itself holds CRLF ("already in Git with CRLF endings") is
@@ -231,24 +226,21 @@ fn a_crlf_text_file_whose_blob_is_lf_is_clean() {
 /// it changed), and other bytes are ` M`.
 #[test]
 fn a_text_file_whose_blob_has_crlf_is_compared_raw() {
-    let alloc = blaze_own::testing::heap().alloc();
-    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\r\nb\r\n"), alloc).required("Git status"), "");
-    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\r\nb\n"), alloc).required("Git status"), " M a.txt\n");
+    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\r\nb\r\n")).required("Git status"), "");
+    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\r\nb\n")).required("Git status"), " M a.txt\n");
 }
 
 /// With no `text` attribute, git asks `core.autocrlf`, which blaze does not read (a global
 /// config may set it): a CR is still refused by name, never hashed raw on a guess.
 #[test]
 fn a_cr_with_no_text_attribute_is_refused() {
-    let alloc = blaze_own::testing::heap().alloc();
-    assert_eq!(porcelain(tree(b"*.md diff\n", b"a\n", b"a\n"), alloc), Err(Refused::AttributesNotApplied));
+    assert_eq!(porcelain(tree(b"*.md diff\n", b"a\n", b"a\n")), Err(Refused::AttributesNotApplied));
 }
 
 /// Each byte-changing form blaze does not apply is refused by its name; tempo's own files
 /// (top and `zones/`) are read through.
 #[test]
 fn an_unbuilt_attribute_is_refused_by_name() {
-    let alloc = blaze_own::testing::heap().alloc();
     assert_eq!(sets_text_auto(TEMPO_ATTRIBUTES, AttributesFile::Top), Ok(true));
     assert_eq!(sets_text_auto(b".env.example linguist-language=Dotenv\ndocker/Dockerfile.chef linguist-language=Dockerfile\n", AttributesFile::Nested { top_sets_auto: false }), Ok(false));
     assert_eq!(sets_text_auto(b"\"a b\" -text\n", AttributesFile::Top), Err(Refused::AttributeNotBuilt(Attribute::Text)));
@@ -272,7 +264,7 @@ fn an_unbuilt_attribute_is_refused_by_name() {
     // widened.
     assert_eq!(sets_text_auto(b"* text=auto\n", AttributesFile::Nested { top_sets_auto: false }), Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere)));
     // Through `status`: the refusal reaches the script by name.
-    assert_eq!(porcelain(tree(b"* text=auto\n*.txt eol=lf\n", b"a\n", b"a\n"), alloc), Err(Refused::AttributeNotBuilt(Attribute::Eol)));
+    assert_eq!(porcelain(tree(b"* text=auto\n*.txt eol=lf\n", b"a\n", b"a\n")), Err(Refused::AttributeNotBuilt(Attribute::Eol)));
 }
 
 /// tempo's shape: the top `.gitattributes` and `sub/.gitattributes` (tempo's `zones/`) both hold
@@ -283,7 +275,6 @@ fn an_unbuilt_attribute_is_refused_by_name() {
 /// `-text` would override the top rule for its folder, and that is refused by name too.
 #[test]
 fn a_nested_text_auto_under_the_top_rule_is_accepted() {
-    let alloc = blaze_own::testing::heap().alloc();
     let nodes = |top: &'static [u8], sub: &'static [u8]| {
         [
             Node { path: ".gitattributes", work: top, blob: top },
@@ -291,10 +282,10 @@ fn a_nested_text_auto_under_the_top_rule_is_accepted() {
             Node { path: "sub/.gitattributes", work: sub, blob: sub },
         ]
     };
-    assert_eq!(porcelain(nodes(TEMPO_ATTRIBUTES, b"* text=auto\n.env.example linguist-language=Dotenv\n"), alloc).required("Git status"), "");
-    assert_eq!(porcelain(nodes(b"*.md diff\n", b"* text=auto\n"), alloc), Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere)));
-    assert_eq!(porcelain(nodes(TEMPO_ATTRIBUTES, b"* -text\n"), alloc), Err(Refused::AttributeNotBuilt(Attribute::Text)));
-    assert_eq!(porcelain(nodes(TEMPO_ATTRIBUTES, b"*.txt text=auto\n"), alloc), Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere)));
+    assert_eq!(porcelain(nodes(TEMPO_ATTRIBUTES, b"* text=auto\n.env.example linguist-language=Dotenv\n")).required("Git status"), "");
+    assert_eq!(porcelain(nodes(b"*.md diff\n", b"* text=auto\n")), Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere)));
+    assert_eq!(porcelain(nodes(TEMPO_ATTRIBUTES, b"* -text\n")), Err(Refused::AttributeNotBuilt(Attribute::Text)));
+    assert_eq!(porcelain(nodes(TEMPO_ATTRIBUTES, b"*.txt text=auto\n")), Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere)));
 }
 
 /// convert.c `gather_stats` and `convert_is_binary` at their edges: one non-printable byte in

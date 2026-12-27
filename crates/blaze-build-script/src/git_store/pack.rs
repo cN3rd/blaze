@@ -4,12 +4,11 @@
 // #![blaze::sans_io]
 
 use std::io::Read as _;
-use blaze_own::AllocFailure;
-use blaze_own::Int;
+use std::collections::TryReserveError;
 use crate::git_store::oid::Oid;
 
 /// Why a pack was refused.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PackWhy {
     /// Shorter than a header and a trailer.
     Short,
@@ -27,7 +26,7 @@ pub enum PackWhy {
     Delta(DeltaWhy),
     /// A reference delta's base is not in the pack (a thin pack, never asked for).
     MissingBase { base: Oid },
-    Alloc(AllocFailure),
+    Alloc(TryReserveError),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -83,13 +82,13 @@ pub enum DeltaWhy {
 fn object_len(size: u64) -> Result<usize, PackWhy> {
     match usize::try_from(size) {
         Ok(len) => Ok(len),
-        Err(_) => Err(PackWhy::ObjectOver { size, most: usize::MAX.widen_to::<u64>() }),
+        Err(_) => Err(PackWhy::ObjectOver { size, most: (usize::MAX as u64) }),
     }
 }
 
 /// Validate the declared size before either caller allocates an output buffer.
 pub(crate) fn inflated_len(input: &[u8], raw: u64) -> Result<usize, PackWhy> {
-    if raw > input.len().widen_to::<u64>().saturating_mul(1032) {
+    if raw > (input.len() as u64).saturating_mul(1032) {
         return Err(PackWhy::Header);
     }
     object_len(raw)
@@ -98,7 +97,7 @@ pub(crate) fn inflated_len(input: &[u8], raw: u64) -> Result<usize, PackWhy> {
 /// The zlib stream at the start of `input` inflated into all of `out`, no byte more or fewer:
 /// returns the stream's length.
 pub fn inflate_into(input: &[u8], out: &mut [u8]) -> Result<usize, PackWhy> {
-    let declared = out.len().widen_to::<u64>();
+    let declared = out.len() as u64;
     let mut zlib = flate2::bufread::ZlibDecoder::new(input);
     let mut got = 0;
     {
@@ -119,7 +118,7 @@ pub fn inflate_into(input: &[u8], out: &mut [u8]) -> Result<usize, PackWhy> {
         }
     }
     if got != out.len() {
-        return Err(PackWhy::Size { declared, got: got.widen_to::<u64>() });
+        return Err(PackWhy::Size { declared, got: (got as u64) });
     }
     let used = input.len().checked_sub(zlib.into_inner().len()).ok_or(PackWhy::Header)?;
     if used == 0 || used > input.len() {
@@ -177,12 +176,12 @@ pub(crate) fn apply(
     base: &[u8],
     delta: &[u8],
     most: u64,
-    mut emit: impl FnMut(&[u8]) -> Result<(), AllocFailure>,
+    mut emit: impl FnMut(&[u8]) -> Result<(), TryReserveError>,
 ) -> Result<(), PackWhy> {
     let delta_why = PackWhy::Delta;
     let mut pos = 0;
     let declared = delta_size(delta, &mut pos)?;
-    let base_len = base.len().widen_to::<u64>();
+    let base_len = base.len() as u64;
     if declared != base_len {
         return Err(delta_why(DeltaWhy::BaseSize { declared, base: base_len }));
     }
@@ -191,7 +190,7 @@ pub(crate) fn apply(
         return Err(PackWhy::ObjectOver { size, most });
     }
     // Grow only as validated instructions emit bytes.
-    let max_len = isize::MAX.cast_unsigned().widen_to::<u64>();
+    let max_len = isize::MAX.cast_unsigned() as u64;
     if size > max_len {
         return Err(PackWhy::ObjectOver { size, most: max_len });
     }
@@ -232,7 +231,7 @@ pub(crate) fn apply(
         } else {
             return Err(delta_why(DeltaWhy::Reserved));
         };
-        got += chunk.len().widen_to::<u64>();
+        got += chunk.len() as u64;
         if got > size {
             return Err(delta_why(DeltaWhy::Result { declared: size, got }));
         }

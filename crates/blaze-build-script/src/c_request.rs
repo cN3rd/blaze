@@ -21,10 +21,8 @@
 
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::ContentId;
-use blaze_own::cap::{String, Vec};
-use blaze_own::blaze_int::{Narrowed, idx, len32};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
+use std::string::String;
+use std::vec::Vec;
 use crate::spawn::{Input, MACHINE_V1, Personality, RequestError, SpawnRequest, Tool};
 
 use crate::probe::is_c_tool;
@@ -88,7 +86,7 @@ pub enum RequestRule {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CRequestError {
     /// Argument offsets must fit the record's u32 byte ranges.
-    TooLong(Narrowed),
+    TooLong(core::num::TryFromIntError),
     /// Response-file contents are not part of the recorded argument list.
     ResponseFile { arg: ArgAt },
     /// The request text holds no program.
@@ -218,8 +216,8 @@ fn rule(error: &RequestError) -> RequestRule {
 
 /// Makes one `Outputs::c_requests` entry (argv joined by NUL) a spawn request for the
 /// deterministic sandbox. Pure: the same text and context give the same request, so one key.
-pub fn to_spawn(argv_nul: &str, at: &CContext<'_>, alloc: Alloc<'_>) -> Result<SpawnRequest, CRequestError> {
-    let offset = |n| len32(n).map_err(CRequestError::TooLong);
+pub fn to_spawn(argv_nul: &str, at: &CContext<'_>) -> Result<SpawnRequest, CRequestError> {
+    let offset = |n| u32::try_from(n).map_err(CRequestError::TooLong);
     offset(argv_nul.len())?;
     let mut start = 0usize;
     let mut argument_count = 0usize;
@@ -312,7 +310,6 @@ pub fn to_spawn(argv_nul: &str, at: &CContext<'_>, alloc: Alloc<'_>) -> Result<S
         reads,
         writes,
         present,
-        alloc,
     )
     .map_err(|error| {
         let refused = CRequestError::Request(rule(&error));

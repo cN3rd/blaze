@@ -30,7 +30,6 @@
 // #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 
 use crate::c_tasks::{FORM, Toolchain};
 
@@ -52,7 +51,7 @@ pub fn built_key(script_out: ContentId, toolchain: &Toolchain<'_>, pinned: Pinne
     hasher
         .part(b"built")
         .id(&script_out)
-        .id(&crate::c_tasks::compiler_key(toolchain, blaze_own::planted::NoPlant))
+        .id(&crate::c_tasks::compiler_key(toolchain))
         .part(&pinned.source)
         .part(&pinned.files)
         .update(&crate::wire_len(demand.len()).to_le_bytes());

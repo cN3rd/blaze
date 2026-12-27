@@ -6,20 +6,16 @@
 //! script's answer depend on who served the same checkout. The served answer therefore follows
 //! the checkout-only subset by design.
 
-use blaze_own::Alloc;
 use std::collections::BTreeMap;
 
 use crate::git::{GitFiles, Refused, join};
-use crate::guarded::{Guarded, GuardedString, Scratch, guard};
 
 /// One rule of an ignore file, parsed once.
-struct Rule<'a> {
+struct Rule {
     negated: bool,
     only_directory: bool,
-    pattern: Scratch<'a, u8>,
+    pattern: Vec<u8>,
 }
-
-type Folders<'a> = BTreeMap<GuardedString<'a>, Scratch<'a, Rule<'a>>>;
 
 /// The ignore rules of one status computation (E2, 2026-11-20): `info/exclude` and each folder's
 /// `.gitignore`, every file read through [`GitFiles::read`] and parsed on its first ask, then
@@ -31,30 +27,30 @@ type Folders<'a> = BTreeMap<GuardedString<'a>, Scratch<'a, Rule<'a>>>;
 /// down to the path's folder, a later file overriding an earlier one and, within a file, the
 /// last matching line winning. A missing file is still asked (the reader records the absence)
 /// and kept as no rule. Held for one computation only: it is never a cache between commands.
-pub(crate) struct Ignores<'a> {
+pub(crate) struct Ignores {
     /// `info/exclude`'s rules; `None` until first asked.
-    exclude: Option<Scratch<'a, Rule<'a>>>,
+    exclude: Option<Vec<Rule>>,
     /// Each folder's `.gitignore` rules (empty: absent, or no rule), by the folder's path from
     /// the worktree's root (`""` the root), sorted by bytes.
-    folders: Guarded<'a, Folders<'a>>,
+    folders: BTreeMap<String, Vec<Rule>>,
     /// The ignore files read (a file absent counts): what the tests count.
     pub(crate) files_read: u32,
 }
 
-impl<'a> Ignores<'a> {
-    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
-        Ignores { exclude: None, folders: guard(BTreeMap::new(), alloc), files_read: 0 }
+impl Ignores {
+    pub(crate) fn new() -> Self {
+        Ignores { exclude: None, folders: BTreeMap::new(), files_read: 0 }
     }
 
     /// The rules of the file `path`, read and parsed.
-    fn parse(&mut self, path: &str, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Scratch<'a, Rule<'a>> {
-        let mut bytes = Scratch::new(alloc);
-        let mut rules = Scratch::new(alloc);
+    fn parse(&mut self, path: &str, files: &mut impl GitFiles) -> Vec<Rule> {
+        let mut bytes = Vec::new();
+        let mut rules = Vec::new();
         self.files_read = self.files_read.saturating_add(1);
-        if files.read(path, &mut bytes, alloc) {
+        if files.read(path, &mut bytes) {
             for line in lines(&bytes) {
                 if let Some((negated, pattern, only_directory)) = rule(line) {
-                    let mut owned = Scratch::with_capacity(pattern.len(), alloc);
+                    let mut owned = crate::initial_vec(pattern.len());
                     owned.extend_from_slice(pattern);
                     rules.push(Rule { negated, only_directory, pattern: owned });
                 }
@@ -65,24 +61,24 @@ impl<'a> Ignores<'a> {
 
     /// A lookup never shifts previously cached folders, even when incremental
     /// status visits them in reverse order.
-    fn folder_rule(&mut self, work: &str, base: &str, path: &str, directory: bool, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Option<bool>, Refused> {
-        if let Some(rules) = self.folders.0.get(base) {
+    fn folder_rule(&mut self, work: &str, base: &str, path: &str, directory: bool, files: &mut impl GitFiles) -> Result<Option<bool>, Refused> {
+        if let Some(rules) = self.folders.get(base) {
             return last_of(rules, base, path, directory);
         }
-        let ignore = join(&join(work, base, alloc).0, ".gitignore", alloc);
-        let rules = self.parse(&ignore.0, files, alloc);
+        let ignore = join(&join(work, base), ".gitignore");
+        let rules = self.parse(&ignore, files);
         let result = last_of(&rules, base, path, directory)?;
-        drop(self.folders.0.insert(GuardedString::from_str(base, alloc), rules));
+        drop(self.folders.insert(String::from(base), rules));
         Ok(result)
     }
 
     /// Whether `path` (from the worktree's root) is ignored by the repository's served ignore
     /// files, in git's precedence (the type's docs).
-    pub(crate) fn ignored(&mut self, work: &str, common: &str, path: &str, directory: bool, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<bool, Refused> {
+    pub(crate) fn ignored(&mut self, work: &str, common: &str, path: &str, directory: bool, files: &mut impl GitFiles) -> Result<bool, Refused> {
         let mut answer = false;
         if self.exclude.is_none() {
-            let info = join(common, "info/exclude", alloc);
-            let rules = self.parse(&info.0, files, alloc);
+            let info = join(common, "info/exclude");
+            let rules = self.parse(&info, files);
             self.exclude = Some(rules);
         }
         if let Some(rules) = &self.exclude {
@@ -93,7 +89,7 @@ impl<'a> Ignores<'a> {
         let ends = core::iter::once(0).chain(parent.match_indices('/').map(|(at, _)| at)).chain((!parent.is_empty()).then_some(parent.len()));
         for end in ends {
             let base = parent.get(..end).ok_or(Refused::QuotedPath)?;
-            if let Some(value) = self.folder_rule(work, base, path, directory, files, alloc)? {
+            if let Some(value) = self.folder_rule(work, base, path, directory, files)? {
                 answer = value;
             }
         }
@@ -102,7 +98,7 @@ impl<'a> Ignores<'a> {
 }
 
 /// The last rule of `rules` (one file's, relative to `base`) that matches `path`.
-fn last_of(rules: &[Rule<'_>], base: &str, path: &str, directory: bool) -> Result<Option<bool>, Refused> {
+fn last_of(rules: &[Rule], base: &str, path: &str, directory: bool) -> Result<Option<bool>, Refused> {
     for rule in rules.iter().rev() {
         if rule.only_directory && !directory {
             continue;

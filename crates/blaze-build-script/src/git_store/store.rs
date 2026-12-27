@@ -16,13 +16,9 @@
 
 // #![blaze::sans_io]
 
-use core::alloc::Allocator;
 
 use std::io::Read as _;
-use blaze_own::cap::VecCompat;
-use blaze_own::Int;
 use std::vec::Vec;
-use blaze_own::blaze_int::idx;
 
 use crate::git_store::{
     oid::{Kind, Oid},
@@ -30,7 +26,7 @@ use crate::git_store::{
 };
 
 /// Why an object-store file was refused, at which byte.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum StoreWhy {
     /// The pack index is shorter than its header, fan-out and tables say.
     IdxShort,
@@ -83,12 +79,12 @@ impl<'i> Idx<'i> {
                 let at = FANOUT + usize::from(byte) * 4;
                 let count = be32(bytes, at);
                 if count < last {
-                    return Err((at.widen_to::<u64>(), StoreWhy::IdxFanout { byte }));
+                    return Err(((at as u64), StoreWhy::IdxFanout { byte }));
                 }
                 last = count;
             }
             if last > most {
-                return Err(((IDS - 4).widen_to::<u64>(), StoreWhy::IdxOver { count: last, most }));
+                return Err((((IDS - 4) as u64), StoreWhy::IdxOver { count: last, most }));
             }
             // Each row requires a 20-byte id, 4-byte CRC and 4-byte offset.
             let rows = (last as usize).checked_mul(28).ok_or((0, StoreWhy::IdxShort))?;
@@ -112,10 +108,10 @@ impl<'i> Idx<'i> {
             last = count;
         }
         if last > most {
-            return Err(((V1_IDS - 4).widen_to::<u64>(), StoreWhy::IdxOver { count: last, most }));
+            return Err((((V1_IDS - 4) as u64), StoreWhy::IdxOver { count: last, most }));
         }
-        let expected = V1_IDS.widen_to::<u64>() + u64::from(last) * 24 + 40;
-        if bytes.len().widen_to::<u64>() != expected {
+        let expected = (V1_IDS as u64) + u64::from(last) * 24 + 40;
+        if (bytes.len() as u64) != expected {
             return Err((0, StoreWhy::IdxMagic));
         }
         Ok(Idx { bytes, count: last, large: 0, version: 1 })
@@ -137,7 +133,7 @@ impl<'i> Idx<'i> {
             return Err((0, StoreWhy::IdxShort));
         };
         if <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(body)) != want {
-            return Err((body_len.widen_to::<u64>(), StoreWhy::Id { want: Oid(want) }));
+            return Err(((body_len as u64), StoreWhy::Id { want: Oid(want) }));
         }
         Ok(())
     }
@@ -155,11 +151,11 @@ impl<'i> Idx<'i> {
             for at in low..high {
                 let id = self.id(at);
                 if id.first() != Some(&expected) {
-                    let off = (fanout + byte * 4).widen_to::<u64>();
+                    let off = (fanout + byte * 4) as u64;
                     return Err((off, StoreWhy::IdxFanout { byte: expected }));
                 }
                 if prev.is_some_and(|last| id <= last) {
-                    let off = (fanout + byte * 4).widen_to::<u64>();
+                    let off = (fanout + byte * 4) as u64;
                     return Err((off, StoreWhy::IdxFanout { byte: expected }));
                 }
                 prev = Some(id);
@@ -207,7 +203,7 @@ impl<'i> Idx<'i> {
             let off_at = V1_IDS + (at as usize) * 24;
             let offset = u64::from(be32(self.bytes, off_at));
             if offset < 12 || offset >= pack_end {
-                return Err((off_at.widen_to::<u64>(), StoreWhy::IdxOffset { entry: at }));
+                return Err(((off_at as u64), StoreWhy::IdxOffset { entry: at }));
             }
             return Ok(offset);
         }
@@ -216,17 +212,17 @@ impl<'i> Idx<'i> {
         let offset = if small & 0x8000_0000 == 0 {
             u64::from(small)
         } else {
-            let entry = ((small & 0x7fff_ffff) as usize);
+            let entry = (small & 0x7fff_ffff) as usize;
             if entry >= self.large {
-                return Err((small_at.widen_to::<u64>(), StoreWhy::IdxOffset { entry: at }));
+                return Err(((small_at as u64), StoreWhy::IdxOffset { entry: at }));
             }
             let big_at = IDS + (self.count as usize) * 28 + entry * 8;
             let bytes = self.bytes.get(big_at..).and_then(|rest| rest.first_chunk::<8>())
-                .ok_or((big_at.widen_to::<u64>(), StoreWhy::IdxShort))?;
+                .ok_or(((big_at as u64), StoreWhy::IdxShort))?;
             u64::from_be_bytes(*bytes)
         };
         if offset < 12 || offset >= pack_end {
-            return Err((small_at.widen_to::<u64>(), StoreWhy::IdxOffset { entry: at }));
+            return Err(((small_at as u64), StoreWhy::IdxOffset { entry: at }));
         }
         Ok(offset)
     }
@@ -286,11 +282,11 @@ pub fn entry_head(window: &[u8]) -> Result<EntryHead, StoreWhy> {
 }
 
 /// The entry's body (or delta) inflated into `out`, refused past `most` bytes.
-pub fn inflate_entry<B: Allocator>(window: &[u8], head: &EntryHead, most: u64, out: &mut Vec<u8, B>) -> Result<(), StoreWhy> {
+pub fn inflate_entry(window: &[u8], head: &EntryHead, most: u64, out: &mut Vec<u8>) -> Result<(), StoreWhy> {
     let input = entry_input(window, head, most)?;
     out.clear();
     let size = pack::inflated_len(input, head.size).map_err(StoreWhy::Entry)?;
-    out.try_reserve(size).map_err(|e| StoreWhy::Entry(PackWhy::Alloc(blaze_own::AllocFailure::from(e))))?;
+    out.try_reserve(size).map_err(|e| StoreWhy::Entry(PackWhy::Alloc(e)))?;
     out.resize(size, 0);
     let result = pack::inflate_into(input, out.as_mut_slice())
         .map_err(StoreWhy::Entry)
@@ -311,17 +307,21 @@ fn entry_input<'a>(window: &'a [u8], head: &EntryHead, most: u64) -> Result<&'a 
 fn check_consumed(input: &[u8], used: usize) -> Result<(), StoreWhy> {
     if used != input.len() {
         return Err(StoreWhy::Entry(PackWhy::Size {
-            declared: input.len().widen_to::<u64>(),
-            got: used.widen_to::<u64>(),
+            declared: (input.len() as u64),
+            got: (used as u64),
         }));
     }
     Ok(())
 }
 
 /// `delta` applied to `base` into `out`, the result refused past `most` bytes.
-pub fn apply_delta<B: Allocator>(base: &[u8], delta: &[u8], most: u64, out: &mut Vec<u8, B>) -> Result<(), StoreWhy> {
+pub fn apply_delta(base: &[u8], delta: &[u8], most: u64, out: &mut Vec<u8>) -> Result<(), StoreWhy> {
     out.clear();
-    let result = pack::apply(base, delta, most, |chunk| out.try_extend_from_slice(chunk));
+    let result = pack::apply(base, delta, most, |chunk| {
+        out.try_reserve(chunk.len())?;
+        out.extend_from_slice(chunk);
+        Ok(())
+    });
     if result.is_err() {
         out.clear();
     }
@@ -330,19 +330,20 @@ pub fn apply_delta<B: Allocator>(base: &[u8], delta: &[u8], most: u64, out: &mut
 
 /// A loose object's file inflated into `out` (header and body), refused past `most` bytes:
 /// returns its kind and where its body starts. The bytes are checked to hash to `want`.
-pub fn loose<A: Allocator + Clone>(file: &[u8], want: &Oid, most: u64, _alloc: A, out: &mut Vec<u8, A>) -> Result<(Kind, usize), (u64, StoreWhy)> {
+pub fn loose(file: &[u8], want: &Oid, most: u64, out: &mut Vec<u8>) -> Result<(Kind, usize), (u64, StoreWhy)> {
     out.clear();
-    let most_out = most.saturating_add(32).min(file.len().widen_to::<u64>().saturating_mul(1032).saturating_add(4096));
+    let most_out = most.saturating_add(32).min((file.len() as u64).saturating_mul(1032).saturating_add(4096));
     let mut zlib = flate2::bufread::ZlibDecoder::new(file);
     let mut inflated = std::vec::Vec::new();
     zlib.by_ref().take(most_out.saturating_add(1)).read_to_end(&mut inflated)
         .map_err(|error| (0, StoreWhy::Loose(pack::inflate_io_failure(&error))))?;
-    if inflated.len().widen_to::<u64>() > most_out {
-        return Err((file.len().widen_to::<u64>(), StoreWhy::Loose(InflateFailure::OutputOver { most: most_out })));
+    if (inflated.len() as u64) > most_out {
+        return Err(((file.len() as u64), StoreWhy::Loose(InflateFailure::OutputOver { most: most_out })));
     }
-    out.try_extend_from_slice(&inflated).map_err(|failure| (0, StoreWhy::Entry(PackWhy::Alloc(failure.into()))))?;
-    let file_len = file.len().widen_to::<u64>();
-    let stream_len = file.len().saturating_sub(zlib.into_inner().len()).widen_to::<u64>();
+    out.try_reserve(inflated.len()).map_err(|failure| (0, StoreWhy::Entry(PackWhy::Alloc(failure))))?;
+    out.extend_from_slice(&inflated);
+    let file_len = file.len() as u64;
+    let stream_len = file.len().saturating_sub(zlib.into_inner().len()) as u64;
     if stream_len != file_len {
         out.clear();
         return Err((stream_len, StoreWhy::Entry(PackWhy::Size {
@@ -350,17 +351,17 @@ pub fn loose<A: Allocator + Clone>(file: &[u8], want: &Oid, most: u64, _alloc: A
             got: stream_len,
         })));
     }
-    let bad = (0, StoreWhy::LooseHeader);
-    let nul = out.iter().take(32).position(|b| *b == 0).ok_or(bad)?;
+    const BAD_HEADER: (u64, StoreWhy) = (0, StoreWhy::LooseHeader);
+    let nul = out.iter().take(32).position(|b| *b == 0).ok_or(BAD_HEADER)?;
     let header = core::str::from_utf8(&out[..nul])
-        .map_err(|e| (e.valid_up_to().widen_to::<u64>(), StoreWhy::LooseHeader))?;
-    let (name, size) = header.split_once(' ').ok_or(bad)?;
-    let kind = [Kind::Commit, Kind::Tree, Kind::Blob, Kind::Tag].into_iter().find(|kind| kind.name() == name).ok_or(bad)?;
+        .map_err(|e| ((e.valid_up_to() as u64), StoreWhy::LooseHeader))?;
+    let (name, size) = header.split_once(' ').ok_or(BAD_HEADER)?;
+    let kind = [Kind::Commit, Kind::Tree, Kind::Blob, Kind::Tag].into_iter().find(|kind| kind.name() == name).ok_or(BAD_HEADER)?;
     if size.is_empty() || (size.len() > 1 && size.starts_with('0')) {
-        return Err(bad);
+        return Err(BAD_HEADER);
     }
     let size = size.bytes().enumerate().try_fold(0u64, |n, (at, digit)| {
-        let invalid = ((name.len() + 1 + at).widen_to::<u64>(), StoreWhy::LooseHeader);
+        let invalid = (((name.len() + 1 + at) as u64), StoreWhy::LooseHeader);
         if !digit.is_ascii_digit() {
             return Err(invalid);
         }
@@ -370,7 +371,7 @@ pub fn loose<A: Allocator + Clone>(file: &[u8], want: &Oid, most: u64, _alloc: A
     if size > most {
         return Err((0, StoreWhy::Entry(PackWhy::ObjectOver { size, most })));
     }
-    let got = (out.len() - nul - 1).widen_to::<u64>();
+    let got = (out.len() - nul - 1) as u64;
     if size != got {
         return Err((0, StoreWhy::Entry(PackWhy::Size { declared: size, got })));
     }
@@ -432,7 +433,7 @@ impl<'c> Commit<'c> {
             let end = rest.iter().position(|b| *b == b'\n')?;
             Some((&rest[..end], at + end + 1))
         };
-        let header = |at: usize| (at.widen_to::<u64>(), CommitWhy::Header);
+        let header = |at: usize| ((at as u64), CommitWhy::Header);
         let (line, mut at) = line_at(0).ok_or(header(0))?;
         let tree = line.strip_prefix(b"tree ").and_then(Oid::parse_hex).ok_or(header(0))?;
         loop {
@@ -447,9 +448,9 @@ impl<'c> Commit<'c> {
         if !line.starts_with(b"author ") {
             return Err(header(at));
         }
-        let (authored, author_zone) = parse_identity_date(line, b"author ").ok_or((at.widen_to::<u64>(), CommitWhy::Author))?;
+        let (authored, author_zone) = parse_identity_date(line, b"author ").ok_or(((at as u64), CommitWhy::Author))?;
         let committer_at = next;
-        let bad = (committer_at.widen_to::<u64>(), CommitWhy::Committer);
+        let bad = ((committer_at as u64), CommitWhy::Committer);
         let (line, _) = line_at(committer_at).ok_or(bad)?;
         let (committed, zone) = parse_identity_date(line, b"committer ").ok_or(bad)?;
         Ok(Commit { tree, _body: core::marker::PhantomData, authored, author_zone, committed, zone })

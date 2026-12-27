@@ -7,9 +7,7 @@
 //!
 //! No allocation but the scratch the caller passes; no host.
 
-use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 /// The domain of a file's digest (`Input::File`, `present`, `Seen::Read`).
@@ -45,14 +43,14 @@ pub fn env_digest_keyed(secret: &[u8; 32], value: &[u8]) -> ContentId {
 }
 
 /// Why a tree digest was not made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TreeError {
     /// The files were not strictly sorted by path: the one at `at` is not after the one before.
     Unsorted { at: usize },
     /// A path longer than `u32::MAX` bytes (`at`).
     PathTooLong { at: usize },
-    /// The scratch allocator had no room.
-    NoRoom(blaze_own::AllocFailure),
+    /// The scratch buffer could not reserve more room.
+    NoRoom(std::collections::TryReserveError),
 }
 
 /// A tree's digest, the coarse proof covering every file under it: for each file in path
@@ -72,17 +70,15 @@ where
         }
         prev = Some(path);
         let Ok(len) = u32::try_from(path.len()) else { return Err(TreeError::PathTooLong { at }) };
-        scratch.try_extend_from_slice(&len.to_le_bytes()).map_err(TreeError::NoRoom)?;
-        scratch.try_extend_from_slice(path).map_err(TreeError::NoRoom)?;
-        scratch.try_extend_from_slice(&file_digest(bytes).0).map_err(TreeError::NoRoom)?;
+        super::extend_bytes(scratch, &len.to_le_bytes()).map_err(TreeError::NoRoom)?;
+        super::extend_bytes(scratch, path).map_err(TreeError::NoRoom)?;
+        super::extend_bytes(scratch, &file_digest(bytes).0).map_err(TreeError::NoRoom)?;
     }
     Ok(ContentId::of(TREE_DOMAIN, scratch.as_slice()))
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::DropWith;
-    use blaze_own::LinearGuard;
 
     use super::*;
 
@@ -90,7 +86,6 @@ mod tests {
     /// changes every key, and this test names it.
     #[test]
     fn tree_digest_is_the_proc_macro_routes_encoding() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = Vec::new();
         let files: [(&[u8], &[u8]); 2] = [(b"a.rs", b"fn a() {}"), (b"src/b.rs", b"")];
         let got = { tree_digest(files, &mut scratch) }.unwrap();
@@ -106,7 +101,6 @@ mod tests {
 
     #[test]
     fn an_unsorted_tree_is_refused() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = Vec::new();
         let files: [(&[u8], &[u8]); 2] = [(b"b", b""), (b"a", b"")];
         let result = { tree_digest(files, &mut scratch) };

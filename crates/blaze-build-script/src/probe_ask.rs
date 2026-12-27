@@ -40,11 +40,9 @@
 // #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 use blaze_pins::{COMMIT_HASH, RUSTC_V};
 use blaze_surface::lang_features::Lang;
 
-use crate::guarded::{GuardedString, GuardedVec};
 use crate::probe::{Row, Table};
 
 /// The identity of [`decide`]: held in the answers' identity (`probe::answers_id`), so a
@@ -219,19 +217,19 @@ impl core::fmt::Display for Why {
 
 /// What a spawn of `rustc` asks.
 #[derive(Debug)]
-pub enum Ask<'a, 's> {
+pub enum Ask<'s> {
     /// `--version`, `-V`, `-vV`, `--version --verbose`: `verbose` for the long form.
     Version { verbose: bool },
     /// `--print <what>` (exactly one), with the line's `--target` (rustc prints the
     /// host's when none).
     Print { what: &'s str, target: Option<&'s str> },
     /// A try-compile.
-    Compile(Compile<'a, 's>),
+    Compile(Compile<'s>),
 }
 
 /// A try-compile, read: what its verdict depends on.
 #[derive(Debug)]
-pub struct Compile<'a, 's> {
+pub struct Compile<'s> {
     pub input: Snippet<'s>,
     /// The input's index in the arguments.
     pub input_at: usize,
@@ -239,12 +237,12 @@ pub struct Compile<'a, 's> {
     pub edition: Option<&'s str>,
     pub cap_lints: Option<&'s str>,
     /// The crate types, sorted, each once (none given: rustc's `bin`).
-    pub crate_types: GuardedVec<'a, &'s str>,
+    pub crate_types: Vec<&'s str>,
     /// `--cfg` and `--check-cfg` values, sorted, each once.
-    pub cfgs: GuardedVec<'a, &'s str>,
-    pub check_cfgs: GuardedVec<'a, &'s str>,
+    pub cfgs: Vec<&'s str>,
+    pub check_cfgs: Vec<&'s str>,
     /// Every other flag that can move the verdict, in order: (its letter, its value).
-    pub flags: GuardedVec<'a, (u8, &'s str)>,
+    pub flags: Vec<(u8, &'s str)>,
     /// Code is generated: an `--emit` kind past `metadata` and `dep-info`, or no `--emit`.
     pub codegen: bool,
     /// `--test`: the test harness's crate.
@@ -326,25 +324,25 @@ fn read<'s>(args: &[&'s str], at: usize) -> Result<(Arg<'s>, usize), Refused> {
 }
 
 /// Sort `values` and keep each distinct value once.
-fn sort_set(values: &mut GuardedVec<'_, &str>) {
+fn sort_set(values: &mut Vec<&str>) {
     values.sort_unstable();
     values.dedup();
 }
 
 /// Reads the arguments of a spawn of `rustc` as one ask.
-pub fn classify<'a, 's>(args: &[&'s str], alloc: Alloc<'a>) -> Result<Ask<'a, 's>, Refused> {
-    classify_args(args, alloc)
+pub fn classify<'s>(args: &[&'s str]) -> Result<Ask<'s>, Refused> {
+    classify_args(args)
 }
 
-fn classify_args<'a, 's>(args: &[&'s str], alloc: Alloc<'a>) -> Result<Ask<'a, 's>, Refused> {
+fn classify_args<'s>(args: &[&'s str]) -> Result<Ask<'s>, Refused> {
     let mut print: Option<&'s str> = None;
     let (mut version, mut verbose) = (false, false);
     let mut input: Option<(usize, Snippet<'s>)> = None;
     let (mut target, mut edition, mut cap_lints) = (None, None, None);
-    let mut crate_types = GuardedVec::new(alloc);
-    let mut cfgs = GuardedVec::new(alloc);
-    let mut check_cfgs = GuardedVec::new(alloc);
-    let mut flags = GuardedVec::new(alloc);
+    let mut crate_types = Vec::new();
+    let mut cfgs = Vec::new();
+    let mut check_cfgs = Vec::new();
+    let mut flags = Vec::new();
     let (mut emitted, mut codegen, mut test) = (false, false, false);
     let mut emits = Emits(0);
     let (mut crate_name, mut out, mut out_dir): (Option<&'s str>, Option<&'s str>, Option<&'s str>) = (None, None, None);
@@ -400,7 +398,7 @@ fn classify_args<'a, 's>(args: &[&'s str], alloc: Alloc<'a>) -> Result<Ask<'a, '
                     Some(_) => return Err(Refused { at, why: Why::Differs }),
                     None => cap_lints = Some(value),
                 },
-                Flag::CrateType => crate_types.extend_from_iter(value.split(',').filter(|kind| !kind.is_empty())),
+                Flag::CrateType => crate_types.extend(value.split(',').filter(|kind| !kind.is_empty())),
                 Flag::Cfg => cfgs.push(value),
                 Flag::CheckCfg => check_cfgs.push(value),
                 Flag::Emit => {
@@ -464,7 +462,7 @@ fn classify_args<'a, 's>(args: &[&'s str], alloc: Alloc<'a>) -> Result<Ask<'a, '
     }))
 }
 
-impl<'s> Compile<'_, 's> {
+impl<'s> Compile<'s> {
     /// The target the probe asks about: its `--target`, else the host (rustc's default).
     pub fn target_or<'t>(&self, host: &'t str) -> &'t str
     where
@@ -511,8 +509,8 @@ pub fn ships_key(target: &str, krate: &str) -> ContentId {
 
 /// The [`ships_key`] rows of `target` for each crate of `crates` (unsorted: the caller sorts
 /// the whole table).
-pub fn ships_rows<'a, 'c>(target: &str, crates: impl IntoIterator<Item = &'c str>, alloc: Alloc<'a>) -> GuardedVec<'a, Row> {
-    GuardedVec::from_iter(crates.into_iter().map(|krate| Row { key: ships_key(target, krate), accepted: true }), alloc)
+pub fn ships_rows<'c>(target: &str, crates: impl IntoIterator<Item = &'c str>) -> Vec<Row> {
+    Vec::from_iter(crates.into_iter().map(|krate| Row { key: ships_key(target, krate), accepted: true }))
 }
 
 /// The key of the fact "the crates a probe of `needs` loads for `target` declare the library
@@ -536,11 +534,11 @@ pub fn features_listed_key(target: &str, needs: Needs) -> ContentId {
 
 /// The rows of one listing (unsorted: the caller sorts the whole table): the listed fact, each
 /// `declared` name accepted, each `mentioned` one (never declared) rejected.
-pub fn feature_rows<'a, 'n>(target: &str, needs: Needs, declared: &[&'n str], mentioned: &[&'n str], alloc: Alloc<'a>) -> GuardedVec<'a, Row> {
+pub fn feature_rows<'n>(target: &str, needs: Needs, declared: &[&'n str], mentioned: &[&'n str]) -> Vec<Row> {
     let listed = Row { key: features_listed_key(target, needs), accepted: true };
     let declared = declared.iter().map(|name| Row { key: feature_key(target, needs, name), accepted: true });
     let mentioned = mentioned.iter().map(|name| Row { key: feature_key(target, needs, name), accepted: false });
-    GuardedVec::from_iter(core::iter::once(listed).chain(declared).chain(mentioned), alloc)
+    Vec::from_iter(core::iter::once(listed).chain(declared).chain(mentioned))
 }
 
 /// The crate a snippet with no items needs from the toolchain.
@@ -581,12 +579,12 @@ pub enum Rejection {
 impl Rejection {
     /// A short stderr naming the first error, as rustc's first line says it. `snippet` is the
     /// probe's, which a feature's range is in.
-    pub fn stderr<'a>(self, compile: &Compile<'_, '_>, snippet: &[u8], alloc: Alloc<'a>) -> GuardedString<'a> {
-        self.write_stderr(compile, snippet, alloc)
+    pub fn stderr(self, compile: &Compile<'_>, snippet: &[u8]) -> String {
+        self.write_stderr(compile, snippet)
     }
 
-    fn write_stderr<'a>(self, compile: &Compile<'_, '_>, snippet: &[u8], alloc: Alloc<'a>) -> GuardedString<'a> {
-        let mut out = GuardedString::new(alloc);
+    fn write_stderr(self, compile: &Compile<'_>, snippet: &[u8]) -> String {
+        let mut out = String::new();
         match self {
             Rejection::Edition => {
                 out.push_str("error: argument for `--edition` must be one of: 2015|2018|2021|2024. (instead was `");
@@ -597,7 +595,6 @@ impl Rejection {
             Rejection::Table => out.push_str("error: the pinned nightly rejects this probe (blaze's table of answers)\n"),
             Rejection::RemovedFeature { .. } => out.push_str("error[E0557]: feature has been removed\n"),
             Rejection::UnknownFeature { at, len } => {
-                use blaze_own::blaze_int::idx;
                 let Some(bytes) = snippet.get((at as usize)..).and_then(|rest| rest.get(..(len as usize))) else {
                     out.push_str("error[E0635]: unknown feature (range outside probe source)\n");
                     return out;
@@ -681,7 +678,7 @@ pub enum Decided {
 const HARMLESS: &[&str] = &["allow", "expect", "warn"];
 
 /// The probe's verdict from its own text, where that is enough (module docs).
-pub fn decide(compile: &Compile<'_, '_>, snippet: &[u8]) -> Decided {
+pub fn decide(compile: &Compile<'_>, snippet: &[u8]) -> Decided {
     // The edition is read with the options, before any input.
     match compile.edition {
         None | Some("2015" | "2018" | "2021" | "2024") => {}
@@ -928,7 +925,7 @@ pub struct Answered<'t> {
 
 /// The one place a try-compile is answered (module docs): `host` is the run's host, `table`
 /// its answers (the pinned rows and the [`ships_key`] facts of its side).
-pub fn answer<'s: 't, 't>(compile: &Compile<'_, 's>, host: &'t str, snippet: &[u8], table: &Table<'_>) -> Answered<'t> {
+pub fn answer<'s: 't, 't>(compile: &Compile<'s>, host: &'t str, snippet: &[u8], table: &Table<'_>) -> Answered<'t> {
     let target = compile.target_or(host);
     let key = compile.key(host, snippet);
     let open = match decide(compile, snippet) {

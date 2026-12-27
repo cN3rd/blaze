@@ -16,43 +16,42 @@ const HEGELTEST_C: &[&str] = &["metadata", "--all-features", "--format-version",
 /// format other than 1, a second `--manifest-path`, a positional word, a value missing.
 #[test]
 fn metadata_ask_reads_cbindgens_line_and_refuses_what_it_does_not_read() {
-    let alloc = blaze_own::testing::heap().alloc();
     assert!(is_cargo_metadata("cargo", HEGELTEST_C) && is_cargo_metadata("/usr/bin/cargo", HEGELTEST_C));
-    let ask = classify("cargo", HEGELTEST_C, alloc.clone()).required("hegeltest-c's line reads");
+    let ask = classify("cargo", HEGELTEST_C).required("hegeltest-c's line reads");
     assert_eq!(ask.manifest_path, Some("/package/Cargo.toml"));
     assert_eq!((ask.features.all, ask.features.no_default, ask.features.listed.len()), (true, false, 0));
     assert!(!ask.no_deps && ask.platforms.is_empty() && ask.format_given, "every package, every platform, format 1: {ask:?}");
 
     let mut with_target: std::vec::Vec<&str> = HEGELTEST_C.to_vec();
     with_target.extend(["--filter-platform", "aarch64-apple-darwin", "--features", "a,b", "-Fc", "-q"]);
-    let twin = classify("cargo", &with_target, alloc.clone()).required("TWIN: the platform form reads");
+    let twin = classify("cargo", &with_target).required("TWIN: the platform form reads");
     assert_eq!(twin.platforms.as_slice(), ["aarch64-apple-darwin"]);
     assert_eq!(twin.features.listed.as_slice(), ["a", "b", "c"]);
     assert_eq!(twin.manifest_path, ask.manifest_path, "TWIN: the same manifest");
 
-    let refused = |args: &[&str]| classify("cargo", args, alloc.clone()).map(|_| ()).unwrap_err();
-    assert_eq!(classify("cargo", &["build"], alloc.clone()).map(|_| ()), Err(Refused { at: 0, why: Why::NotMetadata }), "CONTROL: not `cargo metadata`");
+    let refused = |args: &[&str]| classify("cargo", args).map(|_| ()).unwrap_err();
+    assert_eq!(classify("cargo", &["build"]).map(|_| ()), Err(Refused { at: 0, why: Why::NotMetadata }), "CONTROL: not `cargo metadata`");
     assert_eq!(refused(&["metadata", "--config", "x=1"]), Refused { at: 1, why: Why::UnknownFlag }, "CONTROL: `--config` can move the answer");
     assert_eq!(refused(&["metadata", "-Zunstable-options"]), Refused { at: 1, why: Why::UnknownFlag });
     assert_eq!(refused(&["metadata", "--format-version", "2"]), Refused { at: 1, why: Why::FormatVersion });
     assert_eq!(refused(&["metadata", "--manifest-path", "a", "--manifest-path=b"]), Refused { at: 3, why: Why::Repeated });
     assert_eq!(refused(&["metadata", "extra"]), Refused { at: 1, why: Why::Positional });
     assert_eq!(refused(&["metadata", "--manifest-path"]), Refused { at: 1, why: Why::NoValue });
-    assert!(classify("cargo", &["metadata", "--manifest-path", "/repo/pkg/Cargo.toml"], alloc).is_ok());
+    assert!(classify("cargo", &["metadata", "--manifest-path", "/repo/pkg/Cargo.toml"]).is_ok());
     for path in ["../Cargo.toml", "/package/../Cargo.toml", "/home/Cargo.toml", "C:/Cargo.toml"] {
         assert_eq!(refused(&["metadata", "--manifest-path", path]), Refused { at: 1, why: Why::ManifestPath });
     }
     assert_eq!(refused(&["metadata", "--color", "--no-deps"]), Refused { at: 1, why: Why::NoValue });
     assert_eq!(refused(&["metadata", "--color="]), Refused { at: 1, why: Why::NoValue });
     assert_eq!(refused(&["metadata", "--color=bogus"]), Refused { at: 1, why: Why::UnknownFlag });
-    assert!(classify("cargo", &["metadata", "--color", "never"], alloc).is_ok());
+    assert!(classify("cargo", &["metadata", "--color", "never"]).is_ok());
     assert_eq!(refused(&["metadata", "--manifest-path="]), Refused { at: 1, why: Why::NoValue });
-    let compact = classify("cargo", &["metadata", "-F=left\tright"], alloc).required("joined features");
+    let compact = classify("cargo", &["metadata", "-F=left\tright"]).required("joined features");
     assert_eq!(compact.features.listed.as_slice(), ["left", "right"]);
     assert!(format!("{}", refused(&["metadata", "--config", "x=1"])).contains("argument 1"), "a refusal names its argument");
 
     // No `--format-version`: read, and cargo's warning is the answer's to write.
-    let bare = classify("cargo", &["metadata"], alloc).required("a bare line reads");
+    let bare = classify("cargo", &["metadata"]).required("a bare line reads");
     let MetadataAsk { manifest_path, features: FeatureAsk { all, no_default, listed }, no_deps, platforms, format_given } = bare;
     assert_eq!((manifest_path, all, no_default, listed.len(), no_deps, platforms.len(), format_given), (None, false, false, 0, false, 0, false));
 }

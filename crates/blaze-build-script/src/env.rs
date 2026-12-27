@@ -44,10 +44,7 @@
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::Hasher;
 use std::string::String as CapString;
-use blaze_own::Alloc;
-use blaze_unit_graph::{CfgAtom, PackageMetaVars, Text};
-
-use crate::guarded::{GuardedString, GuardedVec, guard};
+use blaze_unit_graph::{CfgAtom, PackageMetaVars};
 
 /// The manifest's package facts a script is told (`CARGO_PKG_*`); an absent value is `""`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -72,15 +69,15 @@ pub struct DepMetadata<'s> {
 
 /// What the environment is computed from.
 #[derive(Clone, Copy, Debug)]
-pub struct Given<'s, 'u> {
+pub struct Given<'s> {
     pub package: PackageFacts<'s>,
     /// What the script sees as its package's root (D96): `SeenRoot::Package` for a dependency
     /// (`/package`), `SeenRoot::member(dir)` for a workspace member (`/workspace/<dir>`).
     pub seen: SeenRoot<'s>,
     /// The unit's features, sorted.
-    pub features: &'s [Text<'u>],
+    pub features: &'s [String],
     /// The cfgs of the target the crate is built for, sorted (the library unit's).
-    pub target_cfg: &'s [CfgAtom<'u>],
+    pub target_cfg: &'s [CfgAtom],
     pub target: &'s str,
     pub host: &'s str,
     pub deps: &'s [DepMetadata<'s>],
@@ -88,10 +85,8 @@ pub struct Given<'s, 'u> {
 
 /// The variables, sorted by name, each once.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Env<'a> {
-    // KeyInputs and script runners shorten the allocator lifetime to the
-    // borrow of Env. The outer vector must be covariant in its elements.
-    pub vars: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>,
+pub struct Env {
+    pub vars: Vec<(String, String)>,
 }
 
 /// A native input's variable that is already set (by blaze, or by another input): refused, never
@@ -107,10 +102,10 @@ impl core::fmt::Display for VarTaken<'_> {
     }
 }
 
-impl<'a> Env<'a> {
+impl Env {
     /// A native input given (native-inputs.md): `var` set to `guest`, the input's mount
     /// (`/native/<name>`), in its sorted place, so it is in the key as every variable is.
-    pub fn give_native<'v>(&mut self, var: &'v str, guest: &str, alloc: Alloc<'a>) -> Result<(), VarTaken<'v>> {
+    pub fn give_native<'v>(&mut self, var: &'v str, guest: &str) -> Result<(), VarTaken<'v>> {
         // These names belong to the jobserver even before for_run installs them.
         // Accepting them would key one mount and pass another value to the script.
         if matches!(var, "NUM_JOBS" | "CARGO_MAKEFLAGS") {
@@ -119,21 +114,21 @@ impl<'a> Env<'a> {
         match self.vars.binary_search_by(|(n, _)| n.as_str().cmp(var)) {
             Ok(_) => Err(VarTaken { var }),
             Err(at) => {
-                self.vars.insert_shift(at, (GuardedString::from_str_in(var, alloc), GuardedString::from_str_in(guest, alloc)));
+                self.vars.insert(at, (String::from(var), String::from(guest)));
                 Ok(())
             }
         }
     }
 }
 
-impl Env<'_> {
+impl Env {
     pub fn get(&self, name: &str) -> Option<&str> {
         let at = self.vars.binary_search_by(|(n, _)| n.as_str().cmp(name)).ok()?;
         Some(self.vars.get(at)?.1.as_str())
     }
 
     /// Appends the bytes the key hashes: a count, then each name and value length-prefixed.
-    pub fn encode(&self, out: &mut GuardedVec<'_, u8>) {
+    pub fn encode(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&crate::wire_len(self.vars.len()).to_le_bytes());
         for (name, value) in self.vars.iter() {
             out.extend_from_slice(&crate::wire_len(name.len()).to_le_bytes());
@@ -146,17 +141,17 @@ impl Env<'_> {
     /// The environment a run is given: these variables and the job variables of `jobs`
     /// ([`job_vars`]), sorted by name, each once. Never keyed: [`crate::key::KeyInputs`] takes an
     /// [`Env`], and this is a [`RunEnv`].
-    pub fn for_run<'a>(&self, jobs: Jobs<'_>, alloc: Alloc<'a>) -> RunEnv<'a> {
-        let mut vars = GuardedVec::with_capacity_in(self.vars.len() + 2, alloc);
+    pub fn for_run(&self, jobs: Jobs<'_>) -> RunEnv {
+        let mut vars = crate::initial_vec(self.vars.len() + 2);
         for (name, value) in self.vars.iter() {
-            vars.push((GuardedString::from_str_in(name, alloc), GuardedString::from_str_in(value, alloc)));
+            vars.push((String::from(name), String::from(value)));
         }
-        for (name, value) in job_vars(jobs, alloc) {
+        for (name, value) in job_vars(jobs) {
             let at = vars.partition_point(|(n, _)| n.as_str() < name);
             // Override any job variable supplied by the caller.
             match vars.get_mut(at) {
                 Some((n, previous)) if n.as_str() == name => *previous = value,
-                Some(_) | None => vars.insert_shift(at, (GuardedString::from_str_in(name, alloc), value)),
+                Some(_) | None => vars.insert(at, (String::from(name), value)),
             }
         }
         RunEnv { vars }
@@ -166,11 +161,11 @@ impl Env<'_> {
 /// The environment a run is given ([`Env::for_run`]): the keyed variables and the job
 /// variables, sorted by name, each once. A separate type so no key can hold it (rule 25).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RunEnv<'a> {
-    pub vars: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>,
+pub struct RunEnv {
+    pub vars: Vec<(String, String)>,
 }
 
-impl RunEnv<'_> {
+impl RunEnv {
     pub fn get(&self, name: &str) -> Option<&str> {
         let at = self.vars.binary_search_by(|(n, _)| n.as_str().cmp(name)).ok()?;
         Some(self.vars.get(at)?.1.as_str())
@@ -191,8 +186,8 @@ pub enum Jobs<'s> {
 /// `CARGO_MAKEFLAGS`' value for the jobserver fifo `fifo`, as cargo writes it (the `jobserver`
 /// crate's `Client::configure`: both spellings, for old and new make):
 /// `-j --jobserver-fds=fifo:<fifo> --jobserver-auth=fifo:<fifo>`.
-pub fn makeflags<'a>(fifo: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut out = GuardedString::with_capacity_in(fifo.len().saturating_mul(2).saturating_add(48), alloc);
+pub fn makeflags(fifo: &str) -> String {
+    let mut out = crate::initial_text(fifo.len().saturating_mul(2).saturating_add(48));
     out.push_str("-j --jobserver-fds=fifo:");
     out.push_str(fifo);
     out.push_str(" --jobserver-auth=fifo:");
@@ -202,13 +197,13 @@ pub fn makeflags<'a>(fifo: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
 
 /// The job variables of `jobs`, sorted by name: `NUM_JOBS` (`1`, or the worker count) and, for a
 /// shared jobserver, `CARGO_MAKEFLAGS` ([`makeflags`]).
-pub fn job_vars<'a>(jobs: Jobs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (&'static str, GuardedString<'a>)> {
-    let mut out = GuardedVec::with_capacity_in(2, alloc);
+pub fn job_vars(jobs: Jobs<'_>) -> Vec<(&'static str, String)> {
+    let mut out = crate::initial_vec(2);
     match jobs {
-        Jobs::One => out.push(("NUM_JOBS", GuardedString::from_str_in("1", alloc))),
+        Jobs::One => out.push(("NUM_JOBS", String::from("1"))),
         Jobs::Shared { workers, fifo } => {
-            out.push(("CARGO_MAKEFLAGS", makeflags(fifo, alloc)));
-            let mut count = GuardedString::with_capacity_in(10, alloc);
+            out.push(("CARGO_MAKEFLAGS", makeflags(fifo)));
+            let mut count = crate::initial_text(10);
             // Writing into a string cannot fail (`GuardedString`'s `fmt::Write` never errs).
             _ = core::fmt::Write::write_fmt(&mut count, format_args!("{workers}"));
             out.push(("NUM_JOBS", count));
@@ -226,7 +221,7 @@ fn shout(out: &mut CapString, name: &str) {
 
 /// The 16 hex digits naming a configuration in `OUT_DIR`'s path. Frame features
 /// and cfgs separately and use the guest root so host checkout paths stay private.
-fn config<'a>(given: &Given<'_, '_>, digits: &'a mut [u8; 16]) -> &'a str {
+fn config<'a>(given: &Given<'_>, digits: &'a mut [u8; 16]) -> &'a str {
     let mut hasher = Hasher::new("blaze v2 build-script out-dir 2");
     hasher
         .part(given.package.name.as_bytes())
@@ -257,36 +252,36 @@ fn version_parts(version: &str) -> (&str, &str, &str, &str) {
 }
 
 /// The script's environment.
-pub fn env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
-    build_env(given, alloc)
+pub fn env(given: &Given<'_>) -> Env {
+    build_env(given)
 }
 
-fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
-    let mut entries = GuardedVec::new(alloc);
+fn build_env(given: &Given<'_>) -> Env {
+    let mut entries = Vec::new();
     let mut set = |name: &str, value: &str| {
         let order = entries.len();
-        entries.push((GuardedString::from_str(name, alloc), order, GuardedString::from_str(value, alloc)));
+        entries.push((String::from(name), order, String::from(value)));
     };
-    let mut text = guard(CapString::from(given.seen.mount()), alloc);
-    let mut name = guard(CapString::new(), alloc);
+    let mut text = CapString::from(given.seen.mount());
+    let mut name = CapString::new();
 
     // D96: the mount and the folder in it come from `SeenRoot`, their one home.
     if !given.seen.folder().is_empty() {
-        text.0.push('/');
-        text.0.push_str(given.seen.folder());
+        text.push('/');
+        text.push_str(given.seen.folder());
     }
-    set("CARGO_MANIFEST_DIR", text.0.as_str());
-    text.0.push_str("/Cargo.toml");
-    set("CARGO_MANIFEST_PATH", text.0.as_str());
+    set("CARGO_MANIFEST_DIR", text.as_str());
+    text.push_str("/Cargo.toml");
+    set("CARGO_MANIFEST_PATH", text.as_str());
     if let Some(links) = given.package.links {
         set("CARGO_MANIFEST_LINKS", links);
     }
 
     for feature in given.features {
-        name.0.clear();
-        name.0.push_str("CARGO_FEATURE_");
-        shout(&mut name.0, feature);
-        set(name.0.as_str(), "1");
+        name.clear();
+        name.push_str("CARGO_FEATURE_");
+        shout(&mut name, feature);
+        set(name.as_str(), "1");
     }
 
     // `CARGO_CFG_*`: atoms of one name joined; the atoms are sorted, so a name's are adjacent.
@@ -296,32 +291,32 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
         let cfg_name = first.name.as_str();
         let mut end = at;
         let mut separator = "";
-        text.0.clear();
+        text.clear();
         while let Some(atom) = cfg.get(end).filter(|atom| atom.name.as_str() == cfg_name) {
             if let Some(value) = &atom.value {
                 // An empty string is a value too, including in the first position.
-                text.0.push_str(separator);
-                text.0.push_str(value);
+                text.push_str(separator);
+                text.push_str(value);
                 separator = ",";
             }
             end += 1;
         }
         if cfg_name != "test" && cfg_name != "proc_macro" {
-            name.0.clear();
-            name.0.push_str("CARGO_CFG_");
-            shout(&mut name.0, cfg_name);
-            set(name.0.as_str(), text.0.as_str());
+            name.clear();
+            name.push_str("CARGO_CFG_");
+            shout(&mut name, cfg_name);
+            set(name.as_str(), text.as_str());
         }
         at = end;
     }
 
-    text.0.clear();
-    text.0.push_str("/target/debug/build/");
-    text.0.push_str(given.package.name);
-    text.0.push('-');
-    text.0.push_str(config(given, &mut [0; 16]));
-    text.0.push_str("/out");
-    set("OUT_DIR", text.0.as_str());
+    text.clear();
+    text.push_str("/target/debug/build/");
+    text.push_str(given.package.name);
+    text.push('-');
+    text.push_str(config(given, &mut [0; 16]));
+    text.push_str("/out");
+    set("OUT_DIR", text.as_str());
     set("TARGET", given.target);
     set("HOST", given.host);
     // No `NUM_JOBS` here: a job count is the machine's, never keyed (`Env::for_run` adds it).
@@ -355,17 +350,17 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
     }
 
     for dep in given.deps {
-        name.0.clear();
-        name.0.push_str("DEP_");
-        shout(&mut name.0, dep.links);
-        name.0.push('_');
-        shout(&mut name.0, dep.key);
-        set(name.0.as_str(), dep.value);
+        name.clear();
+        name.push_str("DEP_");
+        shout(&mut name, dep.links);
+        name.push('_');
+        shout(&mut name, dep.key);
+        set(name.as_str(), dep.value);
     }
 
     // Sorted by name; a later value of one name (a `DEP_` pair printed twice) wins, as the
     // last `export` would.
     entries.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)));
     entries.dedup_by(|a, b| a.0 == b.0);
-    Env { vars: GuardedVec::from_iter(entries.into_iter().map(|(name, _, value)| (name, value)), alloc) }
+    Env { vars: Vec::from_iter(entries.into_iter().map(|(name, _, value)| (name, value))) }
 }

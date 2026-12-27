@@ -10,11 +10,9 @@
 
 use crate::tests::Required;
 use crate::git_store::{Kind, Oid, oid_of};
-use blaze_own::Alloc;
 use std::vec::Vec;
 use crate::git::{FileKind, FileStat, GitFiles, LinkUnread, Refused};
 use crate::git_objects::status;
-use crate::guarded::{GuardedString, Scratch};
 
 /// The tree HEAD names; the index's cache tree records the same, so no staged change is seen.
 const TREE: Oid = Oid([0x22; 20]);
@@ -41,8 +39,8 @@ impl Node {
 }
 
 /// A served checkout: `.git/index`, and the worktree's nodes in index order (sorted by bytes).
-struct Served<'a> {
-    index: Scratch<'a, u8>,
+struct Served {
+    index: Vec<u8>,
     nodes: [(&'static str, Node); 3],
     /// Added to every node's inode: nonzero is a copy, whose stats all differ from the index.
     ino_shift: u64,
@@ -55,13 +53,13 @@ const TEMPO_LIKE: [(&str, Node); 3] = [
     ("a.txt", Node::File(b"hello\n")),
 ];
 
-impl<'a> Served<'a> {
+impl Served {
     /// The index written from `nodes` (version 2, index-format.txt): per entry ctime, mtime,
     /// dev, ino, mode, uid, gid, size (four bytes each), the blob id, 16 bits of flags (the name
     /// length), the path NUL-padded to a multiple of 8; then a `TREE` extension whose root line
     /// is `\0<entries> 0\n` and the root id; then the SHA-1 of all before it.
-    fn new(nodes: [(&'static str, Node); 3], ino_shift: u64, alloc: Alloc<'a>) -> Self {
-        let mut index = Scratch::new(alloc);
+    fn new(nodes: [(&'static str, Node); 3], ino_shift: u64) -> Self {
+        let mut index = Vec::new();
         index.extend_from_slice(b"DIRC");
         index.extend_from_slice(&2u32.to_be_bytes());
         index.extend_from_slice(&u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes());
@@ -100,8 +98,8 @@ impl<'a> Served<'a> {
     }
 }
 
-impl GitFiles for Served<'_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+impl GitFiles for Served {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool {
         if rel == ".git/index" {
             into.extend_from_slice(&self.index);
             return true;
@@ -112,7 +110,7 @@ impl GitFiles for Served<'_> {
         true
     }
 
-    fn read_range(&mut self, _rel: &str, _at: u64, _len: u64, _into: &mut Vec<u8>, _alloc: Alloc<'_>) -> bool {
+    fn read_range(&mut self, _rel: &str, _at: u64, _len: u64, _into: &mut Vec<u8>) -> bool {
         false
     }
 
@@ -129,7 +127,7 @@ impl GitFiles for Served<'_> {
         Some(stat(kind, crate::wire_len(node.blob().len()), NODE_TIME, crate::wire_len(at) + 1 + self.ino_shift))
     }
 
-    fn list<'b>(&mut self, _rel: &str, _into: &mut Vec<GuardedString<'b>>, _alloc: Alloc<'b>) {}
+    fn list(&mut self, _rel: &str, _into: &mut Vec<String>) {}
 
     fn within<'p>(&self, _path: &'p str) -> Option<&'p str> {
         None
@@ -143,29 +141,29 @@ impl GitFiles for Served<'_> {
 }
 
 /// A reader that does not serve `read_link`: the trait's default answers for it.
-struct NoLinks<'s, 'a>(&'s mut Served<'a>);
+struct NoLinks<'s>(&'s mut Served);
 
-impl GitFiles for NoLinks<'_, '_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
-        self.0.read(rel, into, alloc)
+impl GitFiles for NoLinks<'_> {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool {
+        self.0.read(rel, into)
     }
-    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
-        self.0.read_range(rel, at, len, into, alloc)
+    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool {
+        self.0.read_range(rel, at, len, into)
     }
     fn stat(&mut self, rel: &str) -> Option<FileStat> {
         self.0.stat(rel)
     }
-    fn list<'b>(&mut self, rel: &str, into: &mut Vec<GuardedString<'b>>, alloc: Alloc<'b>) {
-        self.0.list(rel, into, alloc)
+    fn list(&mut self, rel: &str, into: &mut Vec<String>) {
+        self.0.list(rel, into)
     }
     fn within<'p>(&self, path: &'p str) -> Option<&'p str> {
         self.0.within(path)
     }
 }
 
-fn porcelain(files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<std::string::String, Refused> {
-    let text = { status(".git", ".git", "", false, false, TREE, files, alloc) }?;
-    Ok(text.0.as_str().to_owned())
+fn porcelain(files: &mut impl GitFiles) -> Result<std::string::String, Refused> {
+    let text = { status(".git", ".git", "", false, false, TREE, files) }?;
+    Ok(text.as_str().to_owned())
 }
 
 /// In a copy every stat differs; links whose target text equals their blob are clean, the one
@@ -173,48 +171,44 @@ fn porcelain(files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<std::string:
 /// tree with stats equal to the index (not a copy) is clean without reading a link.
 #[test]
 fn a_copied_link_is_compared_by_its_target_text() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut copy = { Served::new(TEMPO_LIKE, 100, alloc) };
-    assert_eq!(porcelain(&mut copy, alloc).required("Git status"), "");
+    let mut copy = { Served::new(TEMPO_LIKE, 100) };
+    assert_eq!(porcelain(&mut copy).required("Git status"), "");
     copy.nodes[1].1 = Node::Link(b"README.md");
-    assert_eq!(porcelain(&mut copy, alloc).required("Git status"), " M CLAUDE.md\n");
+    assert_eq!(porcelain(&mut copy).required("Git status"), " M CLAUDE.md\n");
     // Same length, other bytes: the comparison is of the text, not the size.
     copy.nodes[1].1 = Node::Link(b"AGENTS.mD");
-    assert_eq!(porcelain(&mut copy, alloc).required("Git status"), " M CLAUDE.md\n");
-    let mut original = { Served::new(TEMPO_LIKE, 0, alloc) };
-    assert_eq!(porcelain(&mut NoLinks(&mut original), alloc).required("Git status"), "");
+    assert_eq!(porcelain(&mut copy).required("Git status"), " M CLAUDE.md\n");
+    let mut original = { Served::new(TEMPO_LIKE, 0) };
+    assert_eq!(porcelain(&mut NoLinks(&mut original)).required("Git status"), "");
 }
 
 /// A link replaced by a file keeps git's own answer refused by name (a type change).
 #[test]
 fn a_link_become_a_file_is_a_type_change() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut copy = { Served::new(TEMPO_LIKE, 100, alloc) };
+    let mut copy = { Served::new(TEMPO_LIKE, 100) };
     copy.nodes[1].1 = Node::File(b"AGENTS.md");
-    assert!(matches!(porcelain(&mut copy, alloc), Err(Refused::TypeChanged)));
+    assert!(matches!(porcelain(&mut copy), Err(Refused::TypeChanged)));
 }
 
 /// A reader that cannot read a link's target is refused by name, never answered clean.
 #[test]
 fn a_reader_without_read_link_is_refused_by_name() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut copy = { Served::new(TEMPO_LIKE, 100, alloc) };
-    assert!(matches!(porcelain(&mut NoLinks(&mut copy), alloc), Err(Refused::LinkUnread(LinkUnread::ReaderCannot))));
+    let mut copy = { Served::new(TEMPO_LIKE, 100) };
+    assert!(matches!(porcelain(&mut NoLinks(&mut copy)), Err(Refused::LinkUnread(LinkUnread::ReaderCannot))));
 }
 
 #[test]
 fn a_sibling_before_the_slash_cannot_hide_a_changed_subtree() {
-    use crate::git_objects::{CoveredSince, Gen, Made, StatusPlant, status_after};
-    let alloc = blaze_own::testing::heap().alloc();
+    use crate::git_objects::{CoveredSince, Gen, Made, status_after};
     let nodes = [("a-b", Node::File(b"x")), ("a/c", Node::File(b"y")), ("z", Node::File(b"z"))];
     {
-        let mut files = Served::new(nodes, 100, alloc);
+        let mut files = Served::new(nodes, 100);
         let start = Gen { journal: [0; 24], at: 1 };
-        let old = status_after(None, None, false, false, ".git", ".git", "", |_, _| Ok(TREE), start, &mut files, StatusPlant::None, alloc).required("status after changes");
+        let old = status_after(None, None, false, false, ".git", ".git", "", |_| Ok(TREE), start, &mut files).required("status after changes");
         files.nodes[1].1 = Node::File(b"changed");
         let covered = CoveredSince::replayed(start, &["a"]);
         let now = Gen { at: 2, ..start };
-        let new = status_after(Some(&old.answer), Some(&covered), false, false, ".git", ".git", "", |_, _| Ok(TREE), now, &mut files, StatusPlant::None, alloc).required("status after changes");
+        let new = status_after(Some(&old.answer), Some(&covered), false, false, ".git", ".git", "", |_| Ok(TREE), now, &mut files).required("status after changes");
         assert_eq!(new.made, Made::Incremental { regions: 1 });
         assert_eq!(new.answer.text.as_str(), " M a/c\n");
     }
@@ -222,9 +216,8 @@ fn a_sibling_before_the_slash_cannot_hide_a_changed_subtree() {
 
 #[test]
 fn binary_search_requires_a_strictly_sorted_index() {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut nodes = TEMPO_LIKE;
     nodes.swap(1, 2);
-    let mut files = { Served::new(nodes, 100, alloc) };
-    assert!(matches!(porcelain(&mut files, alloc), Err(Refused::IndexMalformed { .. })));
+    let mut files = { Served::new(nodes, 100) };
+    assert!(matches!(porcelain(&mut files), Err(Refused::IndexMalformed { .. })));
 }

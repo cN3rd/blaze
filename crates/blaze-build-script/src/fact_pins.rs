@@ -30,10 +30,9 @@
 //! `updateTripleOSVersion`), so it is the declared userland's, never the build machine's.
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
 use blaze_pins::{CLANG_PATH, RUSTC_LLVM};
 
-use crate::{facts::Pins, guarded::GuardedString, toolchain::scalar};
+use crate::{facts::Pins, toolchain::scalar};
 
 /// Where the guest sees the pinned C toolchain (`clang`, `clang++`, `llvm-ar`): the folder cc-rs
 /// and a script's `cc` find a C compiler in on macOS. It is the `InstalledDir` the fact prints.
@@ -105,13 +104,13 @@ impl core::fmt::Display for FactPinsError<'_> {
 
 /// The derived facts' pins, owned.
 #[derive(Debug, PartialEq, Eq)]
-pub struct OwnedPins<'a> {
-    pub clang_version_text: GuardedString<'a>,
-    pub macos_product_version: GuardedString<'a>,
-    pub macos_build_version: GuardedString<'a>,
+pub struct OwnedPins {
+    pub clang_version_text: String,
+    pub macos_product_version: String,
+    pub macos_build_version: String,
 }
 
-impl OwnedPins<'_> {
+impl OwnedPins {
     /// Borrowed, as [`crate::facts::answer`] takes them.
     pub fn pins(&self) -> Pins<'_> {
         Pins {
@@ -209,21 +208,20 @@ fn clang_header<'t>(pin: &'t str) -> Result<(&'t str, &'t str, &'t str), FactPin
 /// The derived facts' pins for a script whose guest is `target` (its host): `clang --version`
 /// composed from the pin table `pin` ([`blaze_pins::CLANG_JSON`]) and `userland`, the clang seen in
 /// `clang_dir` ([`CLANG_GUEST_DIR`]); the `sw_vers` values from `userland`.
-pub fn fact_pins<'a, 't>(
+pub fn fact_pins<'t>(
     pin: &'t str,
     target: &'t str,
     userland: &AppleUserland<'_>,
     clang_dir: &str,
-    alloc: Alloc<'a>,
-) -> Result<OwnedPins<'a>, FactPinsError<'t>> {
+) -> Result<OwnedPins, FactPinsError<'t>> {
     let (version, repository, revision) = clang_header(pin)?;
     let stem = triple_stem(target).ok_or(FactPinsError::NoTriple { target })?;
 
-    let text = { clang_version_text(version, repository, revision, stem, userland.darwin_release, clang_dir, alloc) };
+    let text = { clang_version_text(version, repository, revision, stem, userland.darwin_release, clang_dir) };
     Ok(OwnedPins {
         clang_version_text: text,
-        macos_product_version: GuardedString::from_str_in(userland.product_version, alloc),
-        macos_build_version: GuardedString::from_str_in(userland.build_version, alloc),
+        macos_product_version: String::from(userland.product_version),
+        macos_build_version: String::from(userland.build_version),
     })
 }
 
@@ -231,28 +229,27 @@ pub fn fact_pins<'a, 't>(
 /// composed from the pin table `pin` ([`blaze_pins::CLANG_JSON`]), the clang seen in `clang_dir`
 /// ([`CLANG_GUEST_DIR`]). Linux declares no Apple userland, so the macOS version fields stay empty
 /// and [`crate::facts::answer`] refuses `sw_vers` by name.
-pub fn linux_fact_pins<'a, 't>(pin: &'t str, target: &'t str, clang_dir: &str, alloc: Alloc<'a>) -> Result<OwnedPins<'a>, FactPinsError<'t>> {
+pub fn linux_fact_pins<'t>(pin: &'t str, target: &'t str, clang_dir: &str) -> Result<OwnedPins, FactPinsError<'t>> {
     let (version, repository, revision) = clang_header(pin)?;
     let triple = linux_triple(target).ok_or(FactPinsError::NoTriple { target })?;
 
-    let text = { clang_version_text(version, repository, revision, triple, "", clang_dir, alloc) };
+    let text = { clang_version_text(version, repository, revision, triple, "", clang_dir) };
     Ok(OwnedPins {
         clang_version_text: text,
-        macos_product_version: GuardedString::new_in(alloc),
-        macos_build_version: GuardedString::new_in(alloc),
+        macos_product_version: String::new(),
+        macos_build_version: String::new(),
     })
 }
 
-fn clang_version_text<'a>(
+fn clang_version_text(
     version: &str,
     repository: &str,
     revision: &str,
     target: &str,
     release: &str,
     clang_dir: &str,
-    alloc: Alloc<'a>,
-) -> GuardedString<'a> {
-    let mut text = GuardedString::new(alloc);
+) -> String {
+    let mut text = String::new();
     for part in [
         "clang version ", version, " (", repository, " ", revision, ")\nTarget: ", target, release,
         "\nThread model: posix\nInstalledDir: ", clang_dir, "\n",

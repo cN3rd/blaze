@@ -84,9 +84,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
 
-use crate::guarded::{GuardedString, GuardedVec};
 
 use crate::instr::{self, Instr, Line, LinkTo, Malformed, OutputError, OutputLimits, SearchKind};
 
@@ -118,8 +116,8 @@ pub(crate) fn valid_output_name(name: &str) -> bool {
 
 /// One deferred request: its argv joined by NUL, and the `OUT_DIR` state it saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CRequest<'a> {
-    pub argv: GuardedString<'a>,
+pub struct CRequest {
+    pub argv: String,
     /// An index of [`Outputs::c_states`].
     pub state: u32,
 }
@@ -127,12 +125,12 @@ pub struct CRequest<'a> {
 /// What a process-tree request was spawned with beyond its argv (the module's A PROCESS
 /// TREE): the guest folder it ran in and its environment, sorted by name, each name once.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CTree<'a> {
+pub struct CTree {
     /// An index of [`Outputs::c_requests`].
     pub request: u32,
     /// The guest folder it was spawned in, absolute.
-    pub cwd: GuardedString<'a>,
-    pub env: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>,
+    pub cwd: String,
+    pub env: Vec<(String, String)>,
 }
 
 /// A [`CTree`] read in place ([`OutputsRef::c_trees`]).
@@ -180,8 +178,8 @@ impl Snap {
 
 /// `OUT_DIR` at one deferred spawn: its entries by name from it, sorted.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CState<'a> {
-    pub entries: GuardedVec<'a, (GuardedString<'a>, Snap)>,
+pub struct CState {
+    pub entries: Vec<(String, Snap)>,
 }
 
 /// The home's file area, under `<home>/.blaze`: each stored file at `<this>/<sha256 hex>`,
@@ -220,9 +218,9 @@ impl FileMode {
 /// One file the record names and does not hold: its bytes are in the [`FILE_AREA`] under
 /// `sha256`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StoredFile<'a> {
+pub struct StoredFile {
     /// Relative to `OUT_DIR`, `/`-separated.
-    pub name: GuardedString<'a>,
+    pub name: String,
     pub len: u64,
     pub mode: FileMode,
     pub sha256: [u8; 32],
@@ -287,12 +285,12 @@ impl core::fmt::Display for StoredError {
 
 /// A link argument as kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LinkArg<'a> {
+pub struct LinkArg {
     /// [`LinkTo::code`].
     pub to: u8,
     /// The binary of `rustc-link-arg-bin`, else empty.
-    pub bin: GuardedString<'a>,
-    pub arg: GuardedString<'a>,
+    pub bin: String,
+    pub arg: String,
 }
 
 /// A line that was read and not kept as an instruction.
@@ -335,51 +333,51 @@ impl NoteKind {
 
 /// A typed warning about one line of output.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Note<'a> {
+pub struct Note {
     /// From 1.
     pub line: u32,
     pub kind: NoteKind,
-    pub key: GuardedString<'a>,
+    pub key: String,
 }
 
 /// One file the script wrote into `OUT_DIR`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OutFile<'a> {
+pub struct OutFile {
     /// Relative to `OUT_DIR`, `/`-separated.
-    pub name: GuardedString<'a>,
-    pub bytes: GuardedVec<'a, u8>,
+    pub name: String,
+    pub bytes: Vec<u8>,
 }
 
 /// What one run gave.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Outputs<'a> {
+pub struct Outputs {
     /// The `OUT_DIR` the script ran with: an absolute path of the sandbox, never empty.
-    pub out_dir: GuardedString<'a>,
-    pub cfgs: GuardedVec<'a, (GuardedString<'a>, Option<GuardedString<'a>>)>,
-    pub check_cfgs: GuardedVec<'a, GuardedString<'a>>,
-    pub env: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>,
-    pub link_libs: GuardedVec<'a, GuardedString<'a>>,
-    pub link_search: GuardedVec<'a, (SearchKind, GuardedString<'a>)>,
-    pub link_args: GuardedVec<'a, LinkArg<'a>>,
-    pub metadata: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>,
-    pub warnings: GuardedVec<'a, GuardedString<'a>>,
-    pub errors: GuardedVec<'a, GuardedString<'a>>,
-    pub notes: GuardedVec<'a, Note<'a>>,
+    pub out_dir: String,
+    pub cfgs: Vec<(String, Option<String>)>,
+    pub check_cfgs: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub link_libs: Vec<String>,
+    pub link_search: Vec<(SearchKind, String)>,
+    pub link_args: Vec<LinkArg>,
+    pub metadata: Vec<(String, String)>,
+    pub warnings: Vec<String>,
+    pub errors: Vec<String>,
+    pub notes: Vec<Note>,
     /// Sorted by name.
-    pub files: GuardedVec<'a, OutFile<'a>>,
+    pub files: Vec<OutFile>,
     /// The native tool spawns a `check` run deferred (the C toolchain, `perl`, `make`, a
     /// `configure`: `probe::is_deferred_tool`), in spawn order, each with the `OUT_DIR` state
     /// it saw.
-    pub c_requests: GuardedVec<'a, CRequest<'a>>,
+    pub c_requests: Vec<CRequest>,
     /// Sorted by name; no name of `files` among them.
-    pub stored: GuardedVec<'a, StoredFile<'a>>,
+    pub stored: Vec<StoredFile>,
     /// The `OUT_DIR` states the requests saw (the module's THE C INPUTS).
-    pub c_states: GuardedVec<'a, CState<'a>>,
+    pub c_states: Vec<CState>,
     /// The bytes of each [`Snap::Held`] file, by digest: sorted, distinct
     /// ([`Outputs::hold_c_bytes`]).
-    pub c_bytes: GuardedVec<'a, ([u8; 32], GuardedVec<'a, u8>)>,
+    pub c_bytes: Vec<([u8; 32], Vec<u8>)>,
     /// Each process-tree request's folder and environment, by ascending request.
-    pub c_trees: GuardedVec<'a, CTree<'a>>,
+    pub c_trees: Vec<CTree>,
 }
 
 /// How much a script may write into `OUT_DIR`.
@@ -411,48 +409,48 @@ pub enum FileError {
     Twice,
 }
 
-impl<'a> Outputs<'a> {
+impl Outputs {
     /// No outputs yet of a script run with `OUT_DIR` at `out_dir`.
-    pub fn new_in(out_dir: &str, alloc: Alloc<'a>) -> Outputs<'a> {
-        Self::empty(out_dir, alloc)
+    pub fn new_in(out_dir: &str) -> Outputs {
+        Self::empty(out_dir)
     }
 
-    fn empty(out_dir: &str, alloc: Alloc<'a>) -> Self {
+    fn empty(out_dir: &str) -> Self {
         Outputs {
-            out_dir: GuardedString::from_str(out_dir, alloc),
-            cfgs: GuardedVec::new(alloc),
-            check_cfgs: GuardedVec::new(alloc),
-            env: GuardedVec::new(alloc),
-            link_libs: GuardedVec::new(alloc),
-            link_search: GuardedVec::new(alloc),
-            link_args: GuardedVec::new(alloc),
-            metadata: GuardedVec::new(alloc),
-            warnings: GuardedVec::new(alloc),
-            errors: GuardedVec::new(alloc),
-            notes: GuardedVec::new(alloc),
-            files: GuardedVec::new(alloc),
-            c_requests: GuardedVec::new(alloc),
-            stored: GuardedVec::new(alloc),
-            c_states: GuardedVec::new(alloc),
-            c_bytes: GuardedVec::new(alloc),
-            c_trees: GuardedVec::new(alloc),
+            out_dir: String::from(out_dir),
+            cfgs: Vec::new(),
+            check_cfgs: Vec::new(),
+            env: Vec::new(),
+            link_libs: Vec::new(),
+            link_search: Vec::new(),
+            link_args: Vec::new(),
+            metadata: Vec::new(),
+            warnings: Vec::new(),
+            errors: Vec::new(),
+            notes: Vec::new(),
+            files: Vec::new(),
+            c_requests: Vec::new(),
+            stored: Vec::new(),
+            c_states: Vec::new(),
+            c_bytes: Vec::new(),
+            c_trees: Vec::new(),
         }
     }
 
     /// `bytes`, whose digest is `digest` ([`snap_digest`]), held once in [`Outputs::c_bytes`].
-    pub fn hold_c_bytes(&mut self, digest: [u8; 32], bytes: &[u8], alloc: Alloc<'a>) {
+    pub fn hold_c_bytes(&mut self, digest: [u8; 32], bytes: &[u8]) {
         if let Err(at) = self.c_bytes.binary_search_by(|(held, _)| held.cmp(&digest)) {
-            self.c_bytes.insert_shift(at, (digest, GuardedVec::from_slice_in(bytes, alloc)));
+            self.c_bytes.insert(at, (digest, <[_]>::to_vec(bytes)));
         }
     }
 
     /// The instructions of a script's whole standard output, run with `OUT_DIR` at `out_dir`.
-    pub fn read(output: &[u8], out_dir: &str, limits: OutputLimits, alloc: Alloc<'a>) -> Result<Outputs<'a>, OutputError> {
-        Self::parse_output(output, out_dir, limits, alloc)
+    pub fn read(output: &[u8], out_dir: &str, limits: OutputLimits) -> Result<Outputs, OutputError> {
+        Self::parse_output(output, out_dir, limits)
     }
 
-    fn parse_output(output: &[u8], out_dir: &str, limits: OutputLimits, alloc: Alloc<'a>) -> Result<Self, OutputError> {
-        let mut out = Self::empty(out_dir, alloc);
+    fn parse_output(output: &[u8], out_dir: &str, limits: OutputLimits) -> Result<Self, OutputError> {
+        let mut out = Self::empty(out_dir);
         let mut remaining = MAX_DIRECTIVES;
         for (at, line) in instr::lines(output, limits)? {
             // Dropping a damaged directive as a note could suppress a cargo::error.
@@ -472,27 +470,27 @@ impl<'a> Outputs<'a> {
             let at = u32::try_from(at).unwrap_or(u32::MAX);
             match line {
                 Line::Plain => {}
-                Line::Instr(_, instr) => out.take(instr, alloc),
+                Line::Instr(_, instr) => out.take(instr),
                 Line::Flags(_, value) => {
                     for flag in instr::flags(value) {
                         charge()?;
                         match flag {
-                            Ok(instr) => out.take(instr, alloc),
+                            Ok(instr) => out.take(instr),
                             Err(why) => {
                                 // Retain the parsed prefix for diagnostics, but never
                                 // report a successful run with only some of its flags.
-                                out.notes.push(Note { line: at, kind: NoteKind::Malformed(why), key: GuardedString::from_str("rustc-flags", alloc) });
-                                out.errors.push(GuardedString::from_str("invalid rustc-flags directive: expected -l NAME or -L PATH", alloc));
+                                out.notes.push(Note { line: at, kind: NoteKind::Malformed(why), key: String::from("rustc-flags") });
+                                out.errors.push(String::from("invalid rustc-flags directive: expected -l NAME or -L PATH"));
                                 break;
                             }
                         }
                     }
                 }
-                Line::Unknown { key } => out.notes.push(Note { line: at, kind: NoteKind::Unknown, key: GuardedString::from_str(key, alloc) }),
+                Line::Unknown { key } => out.notes.push(Note { line: at, kind: NoteKind::Unknown, key: String::from(key) }),
                 Line::Malformed { key, why } => {
-                    out.notes.push(Note { line: at, kind: NoteKind::Malformed(why), key: GuardedString::from_str(key, alloc) });
+                    out.notes.push(Note { line: at, kind: NoteKind::Malformed(why), key: String::from(key) });
                     if why == Malformed::LinkLib {
-                        out.errors.push(GuardedString::from_str("invalid rustc-link-lib directive", alloc));
+                        out.errors.push(String::from("invalid rustc-link-lib directive"));
                     }
                 }
             }
@@ -500,29 +498,29 @@ impl<'a> Outputs<'a> {
         Ok(out)
     }
 
-    fn take(&mut self, instr: Instr<'_>, alloc: Alloc<'a>) {
+    fn take(&mut self, instr: Instr<'_>) {
         match instr {
-            Instr::Cfg { name, value } => self.cfgs.push((GuardedString::from_str(name, alloc), value.map(|v| GuardedString::from_str_in(v, alloc)))),
-            Instr::CheckCfg(spec) => self.check_cfgs.push(GuardedString::from_str(spec, alloc)),
-            Instr::Env { name, value } => self.env.push((GuardedString::from_str(name, alloc), GuardedString::from_str(value, alloc))),
-            Instr::LinkLib(lib) => self.link_libs.push(GuardedString::from_str(lib, alloc)),
-            Instr::LinkSearch { kind, path } => self.link_search.push((kind, GuardedString::from_str(path, alloc))),
+            Instr::Cfg { name, value } => self.cfgs.push((String::from(name), value.map(|v| String::from(v)))),
+            Instr::CheckCfg(spec) => self.check_cfgs.push(String::from(spec)),
+            Instr::Env { name, value } => self.env.push((String::from(name), String::from(value))),
+            Instr::LinkLib(lib) => self.link_libs.push(String::from(lib)),
+            Instr::LinkSearch { kind, path } => self.link_search.push((kind, String::from(path))),
             Instr::LinkArg { to, arg } => {
                 let bin = match to {
                     LinkTo::Bin(bin) => bin,
                     LinkTo::All | LinkTo::Cdylib | LinkTo::Bins | LinkTo::Tests | LinkTo::Examples | LinkTo::Benches => "",
                 };
-                self.link_args.push(LinkArg { to: to.code(), bin: GuardedString::from_str(bin, alloc), arg: GuardedString::from_str(arg, alloc) })
+                self.link_args.push(LinkArg { to: to.code(), bin: String::from(bin), arg: String::from(arg) })
             }
-            Instr::Metadata { key, value } => self.metadata.push((GuardedString::from_str(key, alloc), GuardedString::from_str(value, alloc))),
+            Instr::Metadata { key, value } => self.metadata.push((String::from(key), String::from(value))),
             Instr::RerunIfChanged(_) | Instr::RerunIfEnvChanged(_) => {}
-            Instr::Warning(message) => self.warnings.push(GuardedString::from_str(message, alloc)),
-            Instr::Error(message) => self.errors.push(GuardedString::from_str(message, alloc)),
+            Instr::Warning(message) => self.warnings.push(String::from(message)),
+            Instr::Error(message) => self.errors.push(String::from(message)),
         }
     }
 
     /// Takes a file the script left in `OUT_DIR`, kept sorted by name, within `limits`.
-    pub fn add_file(&mut self, name: &str, bytes: &[u8], limits: FileLimits, alloc: Alloc<'a>) -> Result<(), FileError> {
+    pub fn add_file(&mut self, name: &str, bytes: &[u8], limits: FileLimits) -> Result<(), FileError> {
         self.room_for(name, limits)?;
         let total = self.files.iter().map(|f| crate::wire_len(f.bytes.len())).sum::<u64>() + crate::wire_len(bytes.len());
         if total > limits.bytes {
@@ -532,19 +530,19 @@ impl<'a> Outputs<'a> {
             Ok(_) => return Err(FileError::Twice),
             Err(at) => at,
         };
-        self.files.insert_shift(at, OutFile { name: GuardedString::from_str_in(name, alloc), bytes: GuardedVec::from_slice_in(bytes, alloc) });
+        self.files.insert(at, OutFile { name: String::from(name), bytes: <[_]>::to_vec(bytes) });
         Ok(())
     }
 
     /// Takes a file the script left in `OUT_DIR` whose bytes are in the [`FILE_AREA`] under
     /// `sha256`, kept sorted by name; only the count of files is limited, never its length.
-    pub fn add_stored(&mut self, name: &str, len: u64, mode: FileMode, sha256: [u8; 32], limits: FileLimits, alloc: Alloc<'a>) -> Result<(), FileError> {
+    pub fn add_stored(&mut self, name: &str, len: u64, mode: FileMode, sha256: [u8; 32], limits: FileLimits) -> Result<(), FileError> {
         self.room_for(name, limits)?;
         let at = match self.stored.binary_search_by(|f| f.name.as_str().cmp(name)) {
             Ok(_) => return Err(FileError::Twice),
             Err(at) => at,
         };
-        self.stored.insert_shift(at, StoredFile { name: GuardedString::from_str_in(name, alloc), len, mode, sha256 });
+        self.stored.insert(at, StoredFile { name: String::from(name), len, mode, sha256 });
         Ok(())
     }
 
@@ -572,7 +570,7 @@ impl<'a> Outputs<'a> {
     }
 
     /// The stored file `name` (relative to `OUT_DIR`).
-    pub fn stored_file(&self, name: &str) -> Option<&StoredFile<'a>> {
+    pub fn stored_file(&self, name: &str) -> Option<&StoredFile> {
         let at = self.stored.binary_search_by(|f| f.name.as_str().cmp(name)).ok()?;
         self.stored.get(at)
     }
@@ -583,7 +581,7 @@ impl<'a> Outputs<'a> {
     }
 
     /// Append the same record directly to guarded storage.
-    pub fn encode_into(&self, out: &mut GuardedVec<'_, u8>) {
+    pub fn encode_into(&self, out: &mut Vec<u8>) {
         self.write_record(&mut |bytes| out.extend_from_slice(bytes));
     }
 
@@ -701,7 +699,7 @@ fn text(out: &mut impl FnMut(&[u8]), text: &str) {
     out(text.as_bytes());
 }
 
-fn pairs(out: &mut impl FnMut(&[u8]), pairs: &[(GuardedString<'_>, GuardedString<'_>)]) {
+fn pairs(out: &mut impl FnMut(&[u8]), pairs: &[(String, String)]) {
     count(out, pairs.len());
     for (a, b) in pairs {
         text(out, a);
@@ -764,7 +762,7 @@ impl<'b> Cursor<'b> {
 
     pub(crate) fn text(&mut self) -> Result<&'b str, RecordError> {
         let at = self.at;
-        let len = ((self.u32()?) as usize);
+        let len = (self.u32()?) as usize;
         core::str::from_utf8(self.take(len)?).map_err(|source| RecordError::NotUtf8 { at, source })
     }
 
@@ -1043,7 +1041,7 @@ impl<'b> OutputsRef<'b> {
         // Walk the fixed-width index and the payload together. Verify each distinct
         // blob once, even if many states refer to it by digest.
         let mut index = cur;
-        let count = (n as usize);
+        let count = n as usize;
         let size = count.checked_mul(C_BYTES_ENTRY).ok_or(RecordError::Short { at: cur.at })?;
         let c_bytes = cur.take(size)?;
         let c_blobs = cur.at;
@@ -1320,9 +1318,9 @@ impl<'b> OutputsRef<'b> {
     }
 
     /// The instructions and files after the deferred requests have been discharged.
-    pub(crate) fn owned_without_requests<'a>(&self, alloc: Alloc<'a>) -> Outputs<'a> {
-        let own = |text: &str| GuardedString::from_str_in(text, alloc);
-        let mut out = Outputs::new_in(self.out_dir, alloc);
+    pub(crate) fn owned_without_requests(&self) -> Outputs {
+        let own = |text: &str| String::from(text);
+        let mut out = Outputs::new_in(self.out_dir);
         for (name, value) in self.cfgs() {
             out.cfgs.push((own(name), value.map(own)));
         }
@@ -1336,7 +1334,7 @@ impl<'b> OutputsRef<'b> {
         self.errors().for_each(|it| out.errors.push(own(it)));
         self.notes().for_each(|(line, kind, key)| out.notes.push(Note { line, kind, key: own(key) }));
         for (name, bytes) in self.files() {
-            out.files.push(OutFile { name: own(name), bytes: GuardedVec::from_slice_in(bytes, alloc) });
+            out.files.push(OutFile { name: own(name), bytes: <[_]>::to_vec(bytes) });
         }
         for stored in self.stored() {
             out.stored.push(StoredFile { name: own(stored.name), len: stored.len, mode: stored.mode, sha256: *stored.sha256 });
@@ -1345,21 +1343,21 @@ impl<'b> OutputsRef<'b> {
     }
 
     /// The record owned in `alloc`.
-    pub fn to_owned<'a>(&self, alloc: Alloc<'a>) -> Outputs<'a> {
-        let mut out = self.owned_without_requests(alloc);
-        let own = |text: &str| GuardedString::from_str_in(text, alloc);
+    pub fn to_owned(&self) -> Outputs {
+        let mut out = self.owned_without_requests();
+        let own = |text: &str| String::from(text);
         for (argv, state) in self.c_requests().zip(self.c_request_states()) {
             out.c_requests.push(CRequest { argv: own(argv), state });
         }
         for state in 0..self.c_state_count() {
             let entries = {
-                GuardedVec::from_iter(self.c_state(state).into_iter().flatten().map(|(name, snap)| (own(name), snap)), alloc)
+                Vec::from_iter(self.c_state(state).into_iter().flatten().map(|(name, snap)| (own(name), snap)))
             };
             out.c_states.push(CState { entries });
         }
         for tree in self.c_trees() {
-            let mut env = GuardedVec::new_in(alloc);
-            env.extend_from_iter(tree.env().map(|(a, b)| (own(a), own(b))));
+            let mut env = Vec::new();
+            env.extend(tree.env().map(|(a, b)| (own(a), own(b))));
             out.c_trees.push(CTree { request: tree.request, cwd: own(tree.cwd), env });
         }
         for entry in self.c_bytes.chunks_exact(C_BYTES_ENTRY) {
@@ -1367,7 +1365,7 @@ impl<'b> OutputsRef<'b> {
                 let mut digest = [0; 32];
                 digest.copy_from_slice(prefix);
                 if let Some(bytes) = self.c_held(&digest) {
-                    out.hold_c_bytes(digest, bytes, alloc);
+                    out.hold_c_bytes(digest, bytes);
                 }
             }
         }

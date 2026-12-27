@@ -26,9 +26,7 @@ use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
 use std::vec::Vec;
-use blaze_own::Alloc;
 
-use crate::guarded::guard;
 
 /// BLAKE3 domain tag for [`ScriptSafety::VerifiedSafe`]'s `closure_proof` (Rule 21).
 pub const CLOSURE_PROOF_DOMAIN: &str = "blaze v2 build-script safety proof 2";
@@ -417,10 +415,10 @@ pub fn verify_closure_safety(input: &ClosureSafetyInput<'_>) -> ScriptSafety {
 
 /// Scans a Rust source file for all 13 [`UnsafeConstruct`] classes, returning every finding
 /// with exact 1-based `(line, col)` coordinates in `alloc`.
-pub fn scan_source_for_unsafe(src: &str, alloc: Alloc<'_>) -> Vec<SourceFinding> {
-    let mut out = guard(Vec::new(), alloc);
-    scan_source_for_unsafe_into(src, |hit| { out.0.push(hit) });
-    out.dismiss().0
+pub fn scan_source_for_unsafe(src: &str) -> Vec<SourceFinding> {
+    let mut out = Vec::new();
+    scan_source_for_unsafe_into(src, |hit| { out.push(hit) });
+    out
 }
 
 /// Zero-allocation streaming form of [`scan_source_for_unsafe`]: invokes `on_finding` for each
@@ -1269,25 +1267,21 @@ impl TokenScan {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Alloc;
-    use blaze_own::blaze_int::idx;
-    use blaze_own::cap::{String, Vec};
-    use blaze_sim::Config;
+use std::string::String;
+use std::vec::Vec;    use blaze_sim::Config;
 
-    use crate::guarded::{Guarded, Scratch, guard};
 
     use super::{
         ClosureCrate, ClosureFile, ClosureSafetyInput, ScriptSafety, TargetKind, UnsafeClass,
         SourceFinding, UnsafeConstruct, scan_source_for_unsafe, verify_closure_safety,
     };
 
-    fn scan<'a>(src: &str, alloc: Alloc<'a>) -> Guarded<'a, Vec<SourceFinding>> {
-        guard(scan_source_for_unsafe(src, alloc), alloc)
+    fn scan(src: &str) -> Vec<SourceFinding> {
+        scan_source_for_unsafe(src)
     }
 
     #[test]
     fn scanner_detects_all_thirteen_unsafe_constructs_with_exact_coords() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         let cases: &[(&str, &[(u32, u32, UnsafeConstruct)])] = &[
             // 1. UnsafeBlock (normal + blaze scoped)
@@ -1410,17 +1404,17 @@ mod tests {
         ];
 
         for &(src, expected) in cases {
-            let hits = scan(src, alloc);
-            let mut got = { Scratch::with_capacity(hits.0.len(), alloc) };
-            for h in hits.0.iter() {
+            let hits = scan(src);
+            let mut got = { crate::initial_vec(hits.len()) };
+            for h in hits.iter() {
                 assert!(
-                    h.byte_start < h.byte_end && idx(h.byte_end) <= src.len(),
+                    h.byte_start < h.byte_end && h.byte_end as usize <= src.len(),
                     "invalid byte span {:?} for source {src:?}",
                     h
                 );
                 assert!(
-                    src.is_char_boundary(idx(h.byte_start))
-                        && src.is_char_boundary(idx(h.byte_end)),
+                    src.is_char_boundary(h.byte_start as usize)
+                        && src.is_char_boundary(h.byte_end as usize),
                     "non-UTF8 boundary span {:?} for source {src:?}",
                     h
                 );
@@ -1443,7 +1437,6 @@ mod tests {
 
     #[test]
     fn scanner_negative_controls_produce_zero_findings() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         let safe_sources: &[&str] = &[
             // Standard safe Rust + lint directives
@@ -1471,44 +1464,42 @@ mod tests {
         ];
 
         for &src in safe_sources {
-            let hits = scan(src, alloc);
+            let hits = scan(src);
             assert!(
-                hits.0.is_empty(),
-                "expected zero findings for safe source {src:?}, got {:?}", hits.0.as_slice()
+                hits.is_empty(),
+                "expected zero findings for safe source {src:?}, got {:?}", hits.as_slice()
             );
         }
     }
 
     #[test]
     fn scanner_ignores_token_macro_unsafe_but_flags_unsafe_block() {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn parse(input: S) { if input.peek(Token![unsafe]) { foo!(unsafe); bar!(unsafe(x)); } }";
-        assert!(scan(src, alloc).0.is_empty(), "Token![unsafe] and macro args must not be flagged");
-        let hits = scan("fn f() { unsafe { let _ = 1; } }", alloc);
-        let hits = hits.0.as_slice();
+        assert!(scan(src).is_empty(), "Token![unsafe] and macro args must not be flagged");
+        let hits = scan("fn f() { unsafe { let _ = 1; } }");
+        let hits = hits.as_slice();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].kind, UnsafeConstruct::UnsafeBlock);
     }
 
     #[test]
     fn scanner_handles_tricky_string_and_raw_string_escapes() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         // Trailing escaped backslash closes normal string, so `unsafe {}` after it IS live code.
         let src1 = "fn f() { let _ = \"foo\\\\\"; unsafe {} }";
-        let hits = scan(src1, alloc);
-        let hits = hits.0.as_slice();
+        let hits = scan(src1);
+        let hits = hits.as_slice();
         assert_eq!(hits.len(), 1);
         assert_eq!((hits[0].line, hits[0].col, hits[0].kind), (1, 27, UnsafeConstruct::UnsafeBlock));
-        assert_eq!(&src1[idx(hits[0].byte_start)..idx(hits[0].byte_end)], "unsafe");
+        assert_eq!(&src1[hits[0].byte_start as usize..hits[0].byte_end as usize], "unsafe");
 
         // Raw strings have no backslash escapes, so `r"foo\"` closes before `unsafe {}`.
         let src2 = "fn f() { let _ = r\"foo\\\"; unsafe {} }";
-        let hits = scan(src2, alloc);
-        let hits = hits.0.as_slice();
+        let hits = scan(src2);
+        let hits = hits.as_slice();
         assert_eq!(hits.len(), 1);
         assert_eq!((hits[0].line, hits[0].col, hits[0].kind), (1, 27, UnsafeConstruct::UnsafeBlock));
-        assert_eq!(&src2[idx(hits[0].byte_start)..idx(hits[0].byte_end)], "unsafe");
+        assert_eq!(&src2[hits[0].byte_start as usize..hits[0].byte_end as usize], "unsafe");
     }
 
     #[test]
@@ -1660,32 +1651,31 @@ mod tests {
     #[test]
     fn sim_verified_safe_never_returned_when_any_forbidden_construct_planted() {
         blaze_sim::check(Config::cases(256), |tape| {
-            let alloc = blaze_own::testing::heap().alloc();
             let untrusted_count = 1 + tape.index(3, "untrusted_count");
             let blessed_count = tape.index(3, "blessed_count");
             let plant_any = tape.coin("plant_forbidden");
 
             {
-                let mut file_texts = Scratch::with_capacity(untrusted_count + blessed_count, alloc);
+                let mut file_texts = crate::initial_vec(untrusted_count + blessed_count);
                 let mut planted_total: usize = 0;
                 let mut planted_ffi: usize = 0;
 
                 for krate_idx in 0..untrusted_count {
                     let n_files = 1 + tape.index(2, "files_in_crate");
-                    let mut texts = Scratch::with_capacity(n_files, alloc);
+                    let mut texts = crate::initial_vec(n_files);
                     for file_idx in 0..n_files {
-                        let mut src = guard(String::new(), alloc);
+                        let mut src = String::new();
                         let n_frags = 1 + tape.index(3, "safe_frags");
                         for _ in 0..n_frags {
                             let frag = *tape.pick(SAFE_FRAGMENTS, "safe_frag").unwrap_or(&SAFE_FRAGMENTS[0]);
-                            src.0.push_str(frag);
+                            src.push_str(frag);
                         }
                         let must_plant = plant_any && krate_idx + 1 == untrusted_count && file_idx + 1 == n_files && planted_total == 0;
                         if must_plant || (plant_any && tape.coin("plant_here")) {
                             let (kind, snippet) = *tape
                                 .pick(FORBIDDEN_SNIPPETS, "forbidden_snippet")
                                 .unwrap_or(&FORBIDDEN_SNIPPETS[0]);
-                            src.0.push_str(snippet);
+                            src.push_str(snippet);
                             planted_total += 1;
                             if kind.is_native_ffi() {
                                 planted_ffi += 1;
@@ -1698,26 +1688,26 @@ mod tests {
 
                 // Blessed crates (indices >= untrusted_count) contain unsafe/FFI constructs that MUST be ignored.
                 for _ in 0..blessed_count {
-                    let mut texts = Scratch::with_capacity(1, alloc);
-                    let mut src = guard(String::new(), alloc);
+                    let mut texts = crate::initial_vec(1);
+                    let mut src = String::new();
                     for &(_, snippet) in FORBIDDEN_SNIPPETS {
-                        src.0.push_str(snippet);
+                        src.push_str(snippet);
                     }
                     texts.push(src);
                     file_texts.push(texts);
                 }
 
-                let mut file_vecs = Scratch::with_capacity(file_texts.len(), alloc);
+                let mut file_vecs = crate::initial_vec(file_texts.len());
                 for texts in file_texts.iter() {
-                    let mut files = Scratch::with_capacity(texts.len(), alloc);
+                    let mut files = crate::initial_vec(texts.len());
                     for (i, text) in texts.iter().enumerate() {
                         let path = if i == 0 { "src/lib.rs" } else { "src/extra.rs" };
-                        files.push(ClosureFile { path, source: text.0.as_str() });
+                        files.push(ClosureFile { path, source: text.as_str() });
                     }
                     file_vecs.push(files);
                 }
 
-                let mut crates = Scratch::with_capacity(file_vecs.len(), alloc);
+                let mut crates = crate::initial_vec(file_vecs.len());
                 for (idx, files) in file_vecs.iter().enumerate() {
                     let (pkg, crate_name) = if idx < untrusted_count {
                         (PKG_NAMES[idx], PKG_NAMES[idx])

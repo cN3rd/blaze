@@ -1,17 +1,11 @@
 //! `SpawnRequest`: a spawned command as a canonical record keyed from text (READINESS.md 1a, S1;
 //! 1d's time zone, locale and `SOURCE_DATE_EPOCH` rows).
 
-use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 
-use super::guarded::GuardedVec;
 use super::{Malformed, Put, RecordBytes, Take, guest_path_ok};
 
 /// The request record's layout word.
@@ -235,7 +229,6 @@ impl SpawnRequest {
          reads: Vec<Input>,
          writes: Vec<String>,
          present: Vec<(String, ContentId)>,
-        alloc: Alloc<'_>,
     ) -> Result<SpawnRequest, RequestError> {
         let mut request = Self { step, personality, machine, userland, program, tools, args, env, cwd, stdin, reads, writes, present };
         if !request.machine.is_valid() {
@@ -325,7 +318,7 @@ impl SpawnRequest {
 
     /// Append the layout word and fields in declared order. On allocation
     /// refusal the caller's original bytes are unchanged.
-    pub fn encode(&self, out: &mut GuardedVec<u8>) -> Result<(), blaze_own::AllocFailure> {
+    pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), std::collections::TryReserveError> {
         super::append_record(out, |sink| self.write_record(sink))
     }
 
@@ -373,7 +366,7 @@ impl SpawnRequest {
     }
 
     /// The request's key: its encoding under the domain `"blaze v2 spawn request 1"`.
-    pub fn key(&self, _alloc: Alloc<'_>) -> ContentId {
+    pub fn key(&self) -> ContentId {
         let mut hash = Hasher::new(DOMAIN);
         self.write_record(&mut hash);
         hash.finish()
@@ -381,7 +374,7 @@ impl SpawnRequest {
 
     /// The request in `bytes`, refused unless canonical: every set strictly sorted, the fixed
     /// environment present with its values, every guest path well formed, nothing after the end.
-    pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<SpawnRequest, Malformed> {
+    pub fn decode(bytes: &[u8]) -> Result<SpawnRequest, Malformed> {
         let mut take = Take::new(bytes);
         let layout = take.u64()?;
         if layout != LAYOUT {
@@ -396,19 +389,19 @@ impl SpawnRequest {
             return Err(Malformed::NotCanonical { field: "machine" });
         }
         let userland = take.id()?;
-        let program = take_tool(&mut take, "program", alloc)?;
+        let program = take_tool(&mut take, "program")?;
         let mut request = Self {
             step, personality, machine, userland, program,
             tools: Vec::new(), args: Vec::new(), env: Vec::new(), cwd: String::new(),
             stdin: Vec::new(), reads: Vec::new(), writes: Vec::new(), present: Vec::new(),
         };
-        take.record_list(&mut request.tools, |take| { take_tool(take, "tools", alloc) })?;
+        take.record_list(&mut request.tools, |take| { take_tool(take, "tools") })?;
         take.record_list(&mut request.args, |take| {
             let arg = take.str("args")?;
             if arg.contains('\0') {
                 return Err(Malformed::NotCanonical { field: "args" });
             }
-            blaze_own::cap::try_to_owned(arg).map_err(Malformed::Allocation)
+            super::own_text(arg).map_err(Malformed::Allocation)
         })?;
         take.record_list(&mut request.env, |take| {
             let name = take.str("env")?;
@@ -416,27 +409,27 @@ impl SpawnRequest {
             if !valid_env_entry(name, value) {
                 return Err(Malformed::NotCanonical { field: "env" });
             }
-            decode_pair(name, value, alloc)
+            decode_pair(name, value)
         })?;
-        Ok::<_, blaze_own::AllocFailure>(request.cwd.push_str(take.str("cwd")?)).map_err(Malformed::Allocation)?;
-        request.stdin.try_extend_from_slice(take.bytes()?).map_err(Malformed::Allocation)?;
+        request.cwd = super::own_text(take.str("cwd")?).map_err(Malformed::Allocation)?;
+        super::extend_bytes(&mut request.stdin, take.bytes()?).map_err(Malformed::Allocation)?;
         take.record_list(&mut request.reads, |take| {
             let tag = take.u8()?;
             let path = take.str("reads")?;
             let digest = take.id()?;
             match tag {
-                1 => Ok(Input::File { path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest }),
-                2 => Ok(Input::Tree { path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest }),
+                1 => Ok(Input::File { path: super::own_text(path).map_err(Malformed::Allocation)?, digest }),
+                2 => Ok(Input::Tree { path: super::own_text(path).map_err(Malformed::Allocation)?, digest }),
                 0 | 3..=u8::MAX => Err(Malformed::NotCanonical { field: "reads" }),
             }
         })?;
         take.record_list(&mut request.writes, |take| {
-            blaze_own::cap::try_to_owned(take.str("writes")?).map_err(Malformed::Allocation)
+            super::own_text(take.str("writes")?).map_err(Malformed::Allocation)
         })?;
         take.record_list(&mut request.present, |take| {
             let path = take.str("present")?;
             let digest = take.id()?;
-            Ok((blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest))
+            Ok((super::own_text(path).map_err(Malformed::Allocation)?, digest))
         })?;
         take.end()?;
 
@@ -475,20 +468,20 @@ fn put_tool(put: &mut Put<'_, impl RecordBytes>, tool: &Tool) {
     put.str(&tool.guest_path, "tool guest path");
 }
 
-fn decode_pair(first: &str, second: &str, alloc: Alloc<'_>) -> Result<(String, String), Malformed> {
-    let first = blaze_own::cap::try_to_owned(first).map_err(Malformed::Allocation)?;
-    let second = blaze_own::cap::try_to_owned(second).map_err(Malformed::Allocation)?;
+fn decode_pair(first: &str, second: &str) -> Result<(String, String), Malformed> {
+    let first = super::own_text(first).map_err(Malformed::Allocation)?;
+    let second = super::own_text(second).map_err(Malformed::Allocation)?;
     Ok((first, second))
 }
 
-fn take_tool(take: &mut Take<'_>, field: &'static str, alloc: Alloc<'_>) -> Result<Tool, Malformed> {
+fn take_tool(take: &mut Take<'_>, field: &'static str) -> Result<Tool, Malformed> {
     let name = take.str(field)?;
     if !valid_tool_name(name) {
         return Err(Malformed::NotCanonical { field });
     }
     let digest = take.array::<32>()?;
     let guest_path = take.str(field)?;
-    let (name, guest_path) = decode_pair(name, guest_path, alloc)?;
+    let (name, guest_path) = decode_pair(name, guest_path)?;
     Ok(Tool { name, digest, guest_path })
 }
 

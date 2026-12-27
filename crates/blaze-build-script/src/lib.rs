@@ -17,8 +17,6 @@
 //! `examples/census.rs` is the census of a workspace's scripts by reading alone.
 
 #![forbid(unsafe_code)]
-#![feature(btreemap_alloc)]
-#![feature(allocator_ext)]
 
 #[cfg(feature = "runner")]
 pub mod c_request;
@@ -50,7 +48,6 @@ mod git_attributes;
 mod git_ignore;
 #[cfg(feature = "runner")]
 mod git_objects;
-pub mod guarded;
 #[cfg(feature = "runner")]
 pub mod host_tools;
 pub mod instr;
@@ -120,8 +117,19 @@ pub use instr::{Instr, Line, parse};
 pub use key::{CMode, KeyInputs, base};
 pub use outputs::{Outputs, OutputsRef};
 
+const INITIAL_BYTES: usize = 64 * 1024;
+
+fn initial_vec<T>(capacity: usize) -> Vec<T> {
+    let limit = INITIAL_BYTES / core::mem::size_of::<T>().max(1);
+    Vec::with_capacity(capacity.min(limit))
+}
+
+fn initial_text(capacity: usize) -> String {
+    String::with_capacity(capacity.min(INITIAL_BYTES))
+}
+
 /// Wire lengths and key counts are always 64 bits, even on 32-bit hosts.
 #[inline]
 fn wire_len(n: usize) -> u64 {
-    blaze_own::blaze_int::Cast::<usize, u64>::widen(n)
+    n as u64
 }

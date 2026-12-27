@@ -3,8 +3,6 @@
 //! (a planted missing input caught), and the compiler's answers.
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use crate::guarded::{GuardedString, GuardedVec};
 use blaze_unit_graph::CfgAtom;
 
 use blaze_expand::seen::SeenRoot;
@@ -138,7 +136,7 @@ fn cfg_escapes_use_the_literal_grammar_and_preserve_spelling() {
     for value in [r#""\q""#, r#""\x80""#, r#""\u{D800}""#, r#""x" "y""#] {
         assert!(matches!(parse(format!("cargo::rustc-cfg=k={value}").as_bytes()), Line::Malformed { why: Malformed::Cfg, .. }));
     }
-    let out = Outputs::read(br#"cargo:rustc-cfg=k="a\"=\x41\u{df}""#, OUT, OutputLimits::DEFAULT, Alloc::global()).required("valid cfg");
+    let out = Outputs::read(br#"cargo:rustc-cfg=k="a\"=\x41\u{df}""#, OUT, OutputLimits::DEFAULT).required("valid cfg");
     assert_eq!(out.cfgs[0].1.as_ref().map(|value| value.as_str()), Some(r#"a\"=\x41\u{df}"#));
     round_trip(&out);
 }
@@ -157,7 +155,7 @@ fn library_shape_is_shared_by_directives_and_flags() {
         assert_eq!(flags(bad).next(), Some(Err(Malformed::Flags)), "{bad}");
     }
     assert_eq!(flags("-L\u{a0} -lz").next(), Some(Err(Malformed::LinkSearch)));
-    let out = Outputs::read(b"cargo:rustc-flags=-lz -lstatic=\ncargo::rustc-link-lib=static=", OUT, OutputLimits::DEFAULT, Alloc::global()).required("diagnostics");
+    let out = Outputs::read(b"cargo:rustc-flags=-lz -lstatic=\ncargo::rustc-link-lib=static=", OUT, OutputLimits::DEFAULT).required("diagnostics");
     assert_eq!(out.link_libs.len(), 1);
     assert_eq!(out.errors.len(), 2);
     round_trip(&out);
@@ -168,13 +166,12 @@ fn directive_limit_counts_expanded_flags_but_ignores_plain_output() {
     let limit = crate::outputs::MAX_DIRECTIVES;
     let mut printed = "cargo:rerun-if-changed=x\n".repeat(limit - 1);
     printed.push_str("plain\ncargo::rustc-flags=-lz");
-    let alloc = Alloc::global();
-    assert!(Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT, alloc).is_ok());
+    assert!(Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT).is_ok());
     printed.push_str(" -Lm");
-    assert_eq!(Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT, alloc).err(), Some(OutputError::TooManyDirectives { line: limit + 1, limit }));
+    assert_eq!(Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT).err(), Some(OutputError::TooManyDirectives { line: limit + 1, limit }));
 
-    let mut bytes = GuardedVec::new_in(alloc);
-    Outputs::new_in(OUT, alloc).encode_into(&mut bytes);
+    let mut bytes = Vec::new();
+    Outputs::new_in(OUT).encode_into(&mut bytes);
     let at = 8 + 4 + OUT.len();
     let count = u32::try_from(limit + 1).required("wire count");
     bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
@@ -219,24 +216,23 @@ fn output_limits_stop_a_hostile_script() {
 
 #[test]
 fn files_out_of_out_dir_or_too_large_are_refused() {
-    let alloc = Alloc::global();
-    let mut out = Outputs::new_in(OUT, alloc);
+    let mut out = Outputs::new_in(OUT);
     let limits = FileLimits { bytes: 10, files: 2 };
     for bad in ["", "/etc/passwd", "../x.rs", "a/../../x", "a//b", "./x", "..\\x", "dir/C:x", "a\rb", "a\nb"] {
-        assert_eq!(out.add_file(bad, b"", limits, alloc), Err(FileError::BadName), "{bad:?}");
-        assert_eq!(out.add_stored(bad, 0, FileMode::Plain, [0; 32], limits, alloc), Err(FileError::BadName), "{bad:?}");
+        assert_eq!(out.add_file(bad, b"", limits), Err(FileError::BadName), "{bad:?}");
+        assert_eq!(out.add_stored(bad, 0, FileMode::Plain, [0; 32], limits), Err(FileError::BadName), "{bad:?}");
     }
-    assert_eq!(out.add_file("b.rs", b"12345", limits, alloc), Ok(()));
-    assert_eq!(out.add_file("b.rs", b"1", limits, alloc), Err(FileError::Twice));
-    assert_eq!(out.add_file("a/x.rs", b"123456", limits, alloc), Err(FileError::TooLarge { bytes: 11, limit: 10 }));
-    assert_eq!(out.add_file("a/x.rs", b"12345", limits, alloc), Ok(()));
-    assert_eq!(out.add_file("c.rs", b"", limits, alloc), Err(FileError::TooMany { limit: 2 }));
+    assert_eq!(out.add_file("b.rs", b"12345", limits), Ok(()));
+    assert_eq!(out.add_file("b.rs", b"1", limits), Err(FileError::Twice));
+    assert_eq!(out.add_file("a/x.rs", b"123456", limits), Err(FileError::TooLarge { bytes: 11, limit: 10 }));
+    assert_eq!(out.add_file("a/x.rs", b"12345", limits), Ok(()));
+    assert_eq!(out.add_file("c.rs", b"", limits), Err(FileError::TooMany { limit: 2 }));
     let names: std::vec::Vec<&str> = out.files.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, ["a/x.rs", "b.rs"]);
     assert_eq!(out.file("b.rs"), Some(&b"12345"[..]));
     // A record arriving from storage must pass the same name check as a producer.
-    out.files[0].name = GuardedString::from_str_in("..\\x.rs", alloc);
-    let mut bytes = GuardedVec::new_in(alloc);
+    out.files[0].name = String::from("..\\x.rs");
+    let mut bytes = Vec::new();
     out.encode_into(&mut bytes);
     assert!(matches!(OutputsRef::open(&bytes), Err(RecordError::OutDir { .. })));
 }
@@ -245,9 +241,8 @@ fn files_out_of_out_dir_or_too_large_are_refused() {
 /// tempo-chainspec's (`rustc-env`), with unknown and malformed lines kept as notes.
 #[test]
 fn outputs_of_a_whole_run() {
-    let alloc = Alloc::global();
     let printed = b"cargo:rerun-if-changed=build.rs\ncargo:rustc-check-cfg=cfg(no_core_net)\ncargo:rustc-cfg=no_diagnostic_namespace\nsome text\ncargo::rustc-env=TEMPO_MAINNET_NETWORK_IDENTITY={\"a\":1}\ncargo::bogus=1\ncargo:rustc-flags=-l z -O\ncargo:warning=w\n";
-    let out = Outputs::read(printed, OUT, OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
+    let out = Outputs::read(printed, OUT, OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(out.cfgs.len(), 1);
     assert_eq!(out.cfgs[0].0.as_str(), "no_diagnostic_namespace");
     assert_eq!(out.check_cfgs[0].as_str(), "cfg(no_core_net)");
@@ -258,17 +253,16 @@ fn outputs_of_a_whole_run() {
     assert_eq!(out.warnings.len(), 1);
 }
 
-fn round_trip(out: &Outputs<'_>) {
-    let alloc = Alloc::global();
-    let mut bytes = GuardedVec::new_in(alloc);
+fn round_trip(out: &Outputs) {
+    let mut bytes = Vec::new();
     out.encode_into(&mut bytes);
     let read = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
-    let owned = read.to_owned(alloc);
+    let owned = read.to_owned();
     assert_eq!(&owned, out);
     // External consumers supply their own buffer. Both encoders must agree.
-    let mut again = crate::guarded::guard(std::vec::Vec::new(), alloc);
-    owned.encode(&mut again.0);
-    assert_eq!(&bytes[..], &again.0[..]);
+    let mut again = std::vec::Vec::new();
+    owned.encode(&mut again);
+    assert_eq!(&bytes[..], &again[..]);
     // Every proper prefix is refused, never read past its end.
     for cut in [0, 7, 8, bytes.len() / 2, bytes.len() - 1] {
         if cut < bytes.len() {
@@ -299,36 +293,34 @@ fn the_record_round_trips_byte_for_byte() {
         "rerun-if-changed=x",
     ];
     for prefix in ["cargo:", "cargo::"] {
-        let alloc = Alloc::global();
         let printed = KEYS.iter().map(|key| format!("{prefix}{key}\n")).collect::<String>();
-        let mut out = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT, alloc).unwrap();
-        out.add_file("f0/x.rs", b"contents", FileLimits::DEFAULT, alloc).unwrap();
-        assert!(matches!(out.add_file("f0/x.rs", b"other", FileLimits::DEFAULT, alloc), Err(FileError::Twice)));
-        out.add_stored("f1/lib.a", 4096, FileMode::Executable, [7; 32], FileLimits::DEFAULT, alloc).unwrap();
+        let mut out = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT).unwrap();
+        out.add_file("f0/x.rs", b"contents", FileLimits::DEFAULT).unwrap();
+        assert!(matches!(out.add_file("f0/x.rs", b"other", FileLimits::DEFAULT), Err(FileError::Twice)));
+        out.add_stored("f1/lib.a", 4096, FileMode::Executable, [7; 32], FileLimits::DEFAULT).unwrap();
         round_trip(&out);
     }
 }
 
 #[test]
 fn records_reject_fields_that_cannot_come_from_directives() {
-    let alloc = Alloc::global();
-    let mut out = Outputs::read(b"cargo:rustc-cfg=k=\"v\"\ncargo:rustc-link-lib=z\ncargo:rustc-link-search=/o\ncargo:rustc-link-arg-bin=b=-x", OUT, OutputLimits::DEFAULT, alloc)
+    let mut out = Outputs::read(b"cargo:rustc-cfg=k=\"v\"\ncargo:rustc-link-lib=z\ncargo:rustc-link-search=/o\ncargo:rustc-link-arg-bin=b=-x", OUT, OutputLimits::DEFAULT)
         .required("valid directives");
-    let refused = |out: &Outputs<'_>| {
-        let mut bytes = GuardedVec::new_in(alloc);
+    let refused = |out: &Outputs| {
+        let mut bytes = Vec::new();
         out.encode_into(&mut bytes);
         assert!(matches!(OutputsRef::open(&bytes), Err(RecordError::Kind { .. })));
     };
     round_trip(&out);
-    out.cfgs[0].1 = Some(GuardedString::from_str_in(r"\q", alloc));
+    out.cfgs[0].1 = Some(String::from(r"\q"));
     refused(&out);
-    out.cfgs[0].1 = Some(GuardedString::from_str_in("v\\", alloc));
+    out.cfgs[0].1 = Some(String::from("v\\"));
     refused(&out);
     out.cfgs[0].1 = None;
-    out.cfgs[0].0 = GuardedString::from_str_in("1k", alloc);
+    out.cfgs[0].0 = String::from("1k");
     refused(&out);
     out.cfgs.clear();
-    out.link_libs[0] = GuardedString::from_str_in("static=", alloc);
+    out.link_libs[0] = String::from("static=");
     refused(&out);
     out.link_libs[0].truncate(0);
     refused(&out);
@@ -345,10 +337,9 @@ fn records_reject_fields_that_cannot_come_from_directives() {
 
 #[test]
 fn a_record_with_a_bad_kind_or_layout_is_refused() {
-    let alloc = Alloc::global();
-    let mut out = Outputs::new_in(OUT, alloc);
-    out.link_search.push((SearchKind::Native, GuardedString::from_str_in("/o", alloc)));
-    let mut bytes = GuardedVec::new_in(alloc);
+    let mut out = Outputs::new_in(OUT);
+    out.link_search.push((SearchKind::Native, String::from("/o")));
+    let mut bytes = Vec::new();
     out.encode_into(&mut bytes);
     // The kind byte follows the layout word, the `OUT_DIR` and four counts, then this
     // section's count.
@@ -359,8 +350,8 @@ fn a_record_with_a_bad_kind_or_layout_is_refused() {
     bytes[0] ^= 1;
     assert_eq!(OutputsRef::open(&bytes).err(), Some(RecordError::Layout));
     // An `OUT_DIR` that is not absolute would let any path name a file of the record.
-    let mut relative = GuardedVec::new_in(alloc);
-    Outputs::new_in("out", alloc).encode_into(&mut relative);
+    let mut relative = Vec::new();
+    Outputs::new_in("out").encode_into(&mut relative);
     assert_eq!(OutputsRef::open(&relative).err(), Some(RecordError::OutDir { at: 8 }));
 }
 
@@ -375,7 +366,7 @@ impl blaze_expand::ExpandCx for TestHost {
         Ok(None)
     }
 
-    fn cfg(&self, _: &blaze_expand::TokenStream<'_>) -> Result<bool, blaze_expand::HostError> {
+    fn cfg(&self, _: &blaze_expand::TokenStream) -> Result<bool, blaze_expand::HostError> {
         Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::Cfg, why: blaze_expand::HostWhy::Refused })
     }
 
@@ -387,12 +378,11 @@ impl blaze_expand::ExpandCx for TestHost {
         Ok(blaze_expand::Place::Number(1))
     }
 
-    fn run_proc_macro<'a>(
+    fn run_proc_macro(
         &self,
-        _: &blaze_expand::MacroDefinition<'_>,
+        _: &blaze_expand::MacroDefinition,
         _: blaze_expand::ProcCall<'_>,
-        _: Alloc<'a>,
-    ) -> Result<blaze_expand::Produced<'a>, blaze_expand::HostError> {
+    ) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
         Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Refused })
     }
 }
@@ -404,11 +394,10 @@ impl blaze_expand::ExpandCx for TestHost {
 #[test]
 fn a_path_the_script_printed_into_out_dir_names_the_records_file() {
     use blaze_expand::{ExpandCx, IncludeAs, Included};
-    let alloc = Alloc::global();
     let printed = format!("cargo:rustc-env=MIME_TYPES_GENERATED_PATH={OUT}/mime_types_generated.rs\n");
-    let mut out = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-    out.add_file("mime_types_generated.rs", b"static X: u8 = 1;", FileLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-    let mut bytes = GuardedVec::new_in(alloc);
+    let mut out = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+    out.add_file("mime_types_generated.rs", b"static X: u8 = 1;", FileLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut bytes = Vec::new();
     out.encode_into(&mut bytes);
     let cx = crate::cx::ScriptCx { inner: TestHost, out: OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}")) };
     assert_eq!(cx.env("OUT_DIR").ok(), Some(Some(OUT)));
@@ -443,18 +432,17 @@ impl StoredBytes for OneFile {
 #[test]
 fn a_stored_file_is_read_through_the_area_only_when_asked() {
     use blaze_expand::{ExpandCx, HostWhy, IncludeAs, Included};
-    let alloc = Alloc::global();
     let text: &'static [u8] = b"pub const BINDINGS: u8 = 7;";
     let sha256 = [7u8; 32];
-    let mut out = Outputs::new_in(OUT, alloc);
-    out.add_stored("bindings.rs", crate::wire_len(text.len()), FileMode::Plain, sha256, FileLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(out.add_file("bindings.rs", b"", FileLimits::DEFAULT, alloc), Err(FileError::Twice));
-    assert_eq!(out.add_stored("bindings.rs", 1, FileMode::Plain, sha256, FileLimits::DEFAULT, alloc), Err(FileError::Twice));
+    let mut out = Outputs::new_in(OUT);
+    out.add_stored("bindings.rs", crate::wire_len(text.len()), FileMode::Plain, sha256, FileLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(out.add_file("bindings.rs", b"", FileLimits::DEFAULT), Err(FileError::Twice));
+    assert_eq!(out.add_stored("bindings.rs", 1, FileMode::Plain, sha256, FileLimits::DEFAULT), Err(FileError::Twice));
     // Only the count of files is limited: a stored file of any length is taken.
-    out.add_stored("lib/librocksdb.a", 810_375_632 << 4, FileMode::Plain, [9u8; 32], FileLimits { bytes: 10, files: 3 }, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(out.add_stored("x.a", 1, FileMode::Plain, [1u8; 32], FileLimits { bytes: 10, files: 2 }, alloc), Err(FileError::TooMany { limit: 2 }));
+    out.add_stored("lib/librocksdb.a", 810_375_632 << 4, FileMode::Plain, [9u8; 32], FileLimits { bytes: 10, files: 3 }).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(out.add_stored("x.a", 1, FileMode::Plain, [1u8; 32], FileLimits { bytes: 10, files: 2 }), Err(FileError::TooMany { limit: 2 }));
     round_trip(&out);
-    let mut bytes = GuardedVec::new_in(alloc);
+    let mut bytes = Vec::new();
     out.encode_into(&mut bytes);
     let read = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
     let bindings = read.file("bindings.rs").unwrap_or_else(|| panic!("the record names bindings.rs"));
@@ -473,12 +461,12 @@ fn a_stored_file_is_read_through_the_area_only_when_asked() {
     let archive = read.file("lib/librocksdb.a").unwrap_or_else(|| panic!("the record names the archive"));
     assert_eq!(read.with_area(&area).bytes_of(archive).err().map(|e| e.why), Some(StoredWhy::NotThere));
     // The crate's digest covers the stored entry (control: one byte of its digest moved).
-    let mut other = Outputs::new_in(OUT, alloc);
-    other.add_stored("bindings.rs", crate::wire_len(text.len()), FileMode::Plain, [8u8; 32], FileLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-    let mut same = Outputs::new_in(OUT, alloc);
-    same.add_stored("bindings.rs", crate::wire_len(text.len()), FileMode::Plain, sha256, FileLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-    let digest = |o: &Outputs<'_>| {
-        let mut b = GuardedVec::new_in(alloc);
+    let mut other = Outputs::new_in(OUT);
+    other.add_stored("bindings.rs", crate::wire_len(text.len()), FileMode::Plain, [8u8; 32], FileLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut same = Outputs::new_in(OUT);
+    same.add_stored("bindings.rs", crate::wire_len(text.len()), FileMode::Plain, sha256, FileLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+    let digest = |o: &Outputs| {
+        let mut b = Vec::new();
         o.encode_into(&mut b);
         OutputsRef::open(&b).map(|r| r.crate_digest()).unwrap_or_else(|e| panic!("{e:?}"))
     };
@@ -486,7 +474,7 @@ fn a_stored_file_is_read_through_the_area_only_when_asked() {
     assert_eq!(digest(&same), digest(&same));
 }
 
-fn given_env<'a>(features: &'a [blaze_unit_graph::Text<'a>], cfg: &'a [CfgAtom<'a>], deps: &'a [DepMetadata<'a>]) -> Given<'a, 'a> {
+fn given_env<'a>(features: &'a [String], cfg: &'a [CfgAtom], deps: &'a [DepMetadata<'a>]) -> Given<'a> {
     Given {
         package: PackageFacts {
             name: "zstd-sys",
@@ -507,36 +495,34 @@ fn given_env<'a>(features: &'a [blaze_unit_graph::Text<'a>], cfg: &'a [CfgAtom<'
 /// and so in the key; a variable blaze already set is refused, never overwritten.
 #[test]
 fn a_native_input_s_variable_is_its_guest_path_and_never_overwrites() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let features: [blaze_unit_graph::Text<'_>; 0] = [];
-    let cfg: [CfgAtom<'_>; 0] = [];
+    let features: [String; 0] = [];
+    let cfg: [CfgAtom; 0] = [];
     let given = given_env(&features, &cfg, &[]);
-    let plain = env(&given, alloc);
+    let plain = env(&given);
     let mut given_cef = plain.clone();
-    given_cef.give_native("CEF_PATH", "/native/cef", alloc).required("unset before");
+    given_cef.give_native("CEF_PATH", "/native/cef").required("unset before");
     assert_eq!(given_cef.get("CEF_PATH"), Some("/native/cef"));
     assert!(given_cef.vars.windows(2).all(|w| w[0].0.as_str() < w[1].0.as_str()), "still sorted, each once");
-    let (mut a, mut b) = (GuardedVec::new_in(alloc), GuardedVec::new_in(alloc));
+    let (mut a, mut b) = (Vec::new(), Vec::new());
     plain.encode(&mut a);
     given_cef.encode(&mut b);
     assert_ne!(a, b, "the variable is keyed");
-    assert_eq!(given_cef.give_native("OUT_DIR", "/native/cef", alloc), Err(crate::env::VarTaken { var: "OUT_DIR" }));
-    assert_eq!(given_cef.give_native("CEF_PATH", "/native/other", alloc), Err(crate::env::VarTaken { var: "CEF_PATH" }));
+    assert_eq!(given_cef.give_native("OUT_DIR", "/native/cef"), Err(crate::env::VarTaken { var: "OUT_DIR" }));
+    assert_eq!(given_cef.give_native("CEF_PATH", "/native/other"), Err(crate::env::VarTaken { var: "CEF_PATH" }));
     assert_eq!(given_cef.get("CEF_PATH"), Some("/native/cef"));
 }
 
 #[test]
 fn the_environment_of_a_unit() {
-    let alloc = Alloc::global();
-    let features = [blaze_unit_graph::Text::from_str_in("legacy", alloc), blaze_unit_graph::Text::from_str_in("zdict-builder", alloc)];
+    let features = [String::from("legacy"), String::from("zdict-builder")];
     let mut cfg = [
-        CfgAtom::pair("target_feature", "aes", alloc),
-        CfgAtom::pair("target_feature", "neon", alloc),
-        CfgAtom::pair("target_os", "macos", alloc),
-        CfgAtom::flag("unix", alloc),
-        CfgAtom::flag("debug_assertions", alloc),
-        CfgAtom::flag("test", alloc),
-        CfgAtom::pair("feature", "legacy", alloc),
+        CfgAtom::pair("target_feature", "aes"),
+        CfgAtom::pair("target_feature", "neon"),
+        CfgAtom::pair("target_os", "macos"),
+        CfgAtom::flag("unix"),
+        CfgAtom::flag("debug_assertions"),
+        CfgAtom::flag("test"),
+        CfgAtom::pair("feature", "legacy"),
     ];
     cfg.sort();
     let deps = [
@@ -544,14 +530,14 @@ fn the_environment_of_a_unit() {
         DepMetadata { links: "z-lib", key: "include", value: "/workspace/x" },
     ];
     let given = given_env(&features, &cfg, &deps);
-    let env = env(&given, alloc);
+    let env = env(&given);
     let get = |name: &str| env.get(name).unwrap_or_else(|| panic!("{name} unset"));
     // D96 (2): a dependency's script sees the one package root, never `/workspace`.
     assert_eq!(get("CARGO_MANIFEST_DIR"), "/package");
     assert_eq!(get("CARGO_MANIFEST_PATH"), "/package/Cargo.toml");
     // D96 (3): a member's sees its dir under its workspace.
     let member = Given { seen: SeenRoot::member("crates/zstd").required("a plain dir"), ..given };
-    assert_eq!(crate::env::env(&member, alloc).get("CARGO_MANIFEST_DIR"), Some("/workspace/crates/zstd"));
+    assert_eq!(crate::env::env(&member).get("CARGO_MANIFEST_DIR"), Some("/workspace/crates/zstd"));
     assert_eq!(get("CARGO_MANIFEST_LINKS"), "zstd");
     assert_eq!(get("CARGO_FEATURE_ZDICT_BUILDER"), "1");
     assert_eq!(get("CARGO_CFG_TARGET_FEATURE"), "aes,neon");
@@ -572,17 +558,17 @@ fn the_environment_of_a_unit() {
     // is given one.
     assert_eq!(get("MACOSX_DEPLOYMENT_TARGET"), crate::toolchain::MACOS_MIN);
     let linux = Given { target: "aarch64-unknown-linux-gnu", ..given };
-    assert_eq!(crate::env::env(&linux, alloc).get("MACOSX_DEPLOYMENT_TARGET"), None);
+    assert_eq!(crate::env::env(&linux).get("MACOSX_DEPLOYMENT_TARGET"), None);
     // tempo-node reads the profile as the fourth part from the end of `OUT_DIR`.
     let out_dir = get("OUT_DIR");
     assert_eq!(out_dir.rsplit('/').nth(3), Some("debug"));
     assert!(out_dir.starts_with("/target/debug/build/zstd-sys-") && out_dir.ends_with("/out"), "{out_dir}");
     // Sorted, each once; and a function of its inputs alone.
     assert!(env.vars.windows(2).all(|w| w[0].0.as_str() < w[1].0.as_str()));
-    assert_eq!(env, crate::env::env(&given, alloc));
+    assert_eq!(env, crate::env::env(&given));
     // Another feature set is another `OUT_DIR`.
-    let fewer = [blaze_unit_graph::Text::from_str_in("legacy", alloc)];
-    let other = crate::env::env(&given_env(&fewer, &cfg, &deps), alloc);
+    let fewer = [String::from("legacy")];
+    let other = crate::env::env(&given_env(&fewer, &cfg, &deps));
     assert_ne!(other.get("OUT_DIR"), Some(out_dir));
 }
 
@@ -594,13 +580,12 @@ fn the_environment_of_a_unit() {
 #[test]
 fn script_jobs_are_told_to_the_run_and_never_keyed() {
     use crate::env::{Env, Jobs, job_vars, makeflags};
-    let alloc = Alloc::global();
-    let cfg = [CfgAtom::flag("unix", alloc)];
-    let keyed = env(&given_env(&[], &cfg, &[]), alloc);
+    let cfg = [CfgAtom::flag("unix")];
+    let keyed = env(&given_env(&[], &cfg, &[]));
     assert_eq!(keyed.get("NUM_JOBS"), None);
     assert_eq!(keyed.get("CARGO_MAKEFLAGS"), None);
 
-    let wasm = keyed.for_run(Jobs::One, alloc);
+    let wasm = keyed.for_run(Jobs::One);
     assert_eq!(wasm.get("NUM_JOBS"), Some("1"));
     assert_eq!(wasm.get("CARGO_MAKEFLAGS"), None);
     assert_eq!(wasm.vars.len(), keyed.vars.len() + 1);
@@ -608,22 +593,22 @@ fn script_jobs_are_told_to_the_run_and_never_keyed() {
     let fifo_owned = std::format!("/h/{}/blaze/jobs/4242", blaze_paths::home::NATIVE_WORK);
     let fifo = fifo_owned.as_str();
     let want_flags = std::format!("-j --jobserver-fds=fifo:{fifo} --jobserver-auth=fifo:{fifo}");
-    assert_eq!(makeflags(fifo, alloc).as_str(), want_flags.as_str());
+    assert_eq!(makeflags(fifo).as_str(), want_flags.as_str());
     let shared = |n: u32| Jobs::Shared { workers: core::num::NonZeroU32::new(n).required("a count"), fifo };
-    let native = keyed.for_run(shared(12), alloc);
+    let native = keyed.for_run(shared(12));
     assert_eq!(native.get("NUM_JOBS"), Some("12"));
-    assert_eq!(native.get("CARGO_MAKEFLAGS"), Some(makeflags(fifo, alloc).as_str()));
+    assert_eq!(native.get("CARGO_MAKEFLAGS"), Some(makeflags(fifo).as_str()));
     assert_eq!(native.vars.len(), keyed.vars.len() + 2);
     assert!(native.vars.windows(2).all(|w| w[0].0.as_str() < w[1].0.as_str()), "sorted, each once");
     // Every keyed variable reaches the run as it was.
     for (name, value) in keyed.vars.iter() {
         assert_eq!(native.get(name), Some(value.as_str()));
     }
-    let names: std::vec::Vec<&str> = job_vars(shared(128), alloc).iter().map(|(n, _)| *n).collect();
+    let names: std::vec::Vec<&str> = job_vars(shared(128)).iter().map(|(n, _)| *n).collect();
     assert_eq!(names, ["CARGO_MAKEFLAGS", "NUM_JOBS"]);
 
     // One key for two job counts: the key is made of `keyed`, which no count touches.
-    let key = |e: &Env<'_>| {
+    let key = |e: &Env| {
         base(
             &KeyInputs {
                 module: [1; 32],
@@ -633,29 +618,28 @@ fn script_jobs_are_told_to_the_run_and_never_keyed() {
                 limits: LIMITS,
                 runner: RunnerKey::Native { compiler: [4; 32], target: "aarch64-apple-darwin", sysroot: "macos-sdk 27.2", host_tools: &[] },
             },
-            &mut GuardedVec::new_in(alloc),
+            &mut Vec::new(),
         )
     };
-    let (two, many) = (keyed.for_run(shared(2), alloc), keyed.for_run(shared(64), alloc));
+    let (two, many) = (keyed.for_run(shared(2)), keyed.for_run(shared(64)));
     assert_ne!(two, many, "the runs are told different counts");
     assert_eq!(key(&keyed), key(&keyed.clone()));
     // Control: had the count been keyed (an `Env` holding the run's variables), the keys differ.
-    fn as_keyed<'a>(run: &crate::env::RunEnv<'a>, alloc: Alloc<'a>) -> Env<'a> {
-        Env { vars: GuardedVec::from_slice_in(run.vars.as_slice(), alloc) }
+    fn as_keyed(run: &crate::env::RunEnv) -> Env {
+        Env { vars: <[_]>::to_vec(run.vars.as_slice()) }
     }
-    assert_ne!(key(&as_keyed(&two, alloc)), key(&as_keyed(&many, alloc)));
-    println!("jobs: wasm NUM_JOBS=1; native NUM_JOBS=12 and CARGO_MAKEFLAGS={}; one key for 2 and 64", makeflags(fifo, alloc).as_str());
+    assert_ne!(key(&as_keyed(&two)), key(&as_keyed(&many)));
+    println!("jobs: wasm NUM_JOBS=1; native NUM_JOBS=12 and CARGO_MAKEFLAGS={}; one key for 2 and 64", makeflags(fifo).as_str());
 }
 
 const LIMITS: RunLimits = RunLimits { fuel: 1 << 30, memory: 1 << 28, out_dir_bytes: 64 << 20, out_dir_files: 4096, output: 16 << 20, line: 256 << 10 };
 
 /// Which input of the key `key` misses, if any: each input changed alone must change the key.
 fn missed(key: impl Fn(&KeyInputs<'_>) -> ContentId) -> Option<&'static str> {
-    let alloc = Alloc::global();
-    let features = [blaze_unit_graph::Text::from_str_in("std", alloc)];
-    let cfg = [CfgAtom::flag("unix", alloc)];
-    let env_a = env(&given_env(&features, &cfg, &[]), alloc);
-    let env_b = env(&given_env(&[], &cfg, &[]), alloc);
+    let features = [String::from("std")];
+    let cfg = [CfgAtom::flag("unix")];
+    let env_a = env(&given_env(&features, &cfg, &[]));
+    let env_b = env(&given_env(&[], &cfg, &[]));
     const SDK: &str = "macos-sdk 27.2";
     let native = KeyInputs {
         module: [1; 32],
@@ -704,13 +688,12 @@ fn missed(key: impl Fn(&KeyInputs<'_>) -> ContentId) -> Option<&'static str> {
 /// Prints "runs_out_dir keyed: two rows, two keys".
 #[test]
 fn a_row_changed_only_in_runs_out_dir_changes_the_key() {
-    let alloc = blaze_own::testing::heap().alloc();
     let yes = r#"{"host_tools": {"t": {"sh": {"path": "/bin/sh", "reads": "", "runs": "", "needed_by": "x", "runs_out_dir": "yes"}, "names": "sh"}}}"#;
     let no = r#"{"host_tools": {"t": {"sh": {"path": "/bin/sh", "reads": "", "runs": "", "needed_by": "x", "runs_out_dir": "no"}, "names": "sh"}}}"#;
-    let features = [blaze_unit_graph::Text::from_str_in("std", alloc)];
-    let e = env(&given_env(&features, &[], &[]), alloc);
+    let features = [String::from("std")];
+    let e = env(&given_env(&features, &[], &[]));
     let key_of = |text: &str| -> ContentId {
-        let tools = crate::host_tools::host_tools(text, "t", alloc).required("a whole row");
+        let tools = crate::host_tools::host_tools(text, "t").required("a whole row");
         let keys = [crate::key::HostToolKey::of(&tools[0], "sh", [8; 32])];
         let inputs = KeyInputs {
             module: [1; 32],
@@ -720,7 +703,7 @@ fn a_row_changed_only_in_runs_out_dir_changes_the_key() {
             limits: LIMITS,
             runner: RunnerKey::Native { compiler: [4; 32], target: "aarch64-apple-darwin", sysroot: "macos-sdk 27.2", host_tools: &keys },
         };
-        base(&inputs, &mut GuardedVec::new_in(alloc))
+        base(&inputs, &mut Vec::new())
     };
     assert_eq!(key_of(yes), key_of(yes), "one row, one key");
     assert_ne!(key_of(yes), key_of(no), "rows differing only in runs_out_dir share a key (rule 21)");
@@ -729,19 +712,18 @@ fn a_row_changed_only_in_runs_out_dir_changes_the_key() {
 
 #[test]
 fn the_key_covers_every_input() {
-    let alloc = Alloc::global();
-    let mut scratch = GuardedVec::new_in(alloc);
-    assert_eq!(missed(|inputs| base(inputs, &mut GuardedVec::new_in(Alloc::global()))), None);
+    let mut scratch = Vec::new();
+    assert_eq!(missed(|inputs| base(inputs, &mut Vec::new())), None);
     // A planted key that forgets the environment is caught by the same check.
     let planted = |inputs: &KeyInputs<'_>| {
-        let empty = crate::env::Env { vars: GuardedVec::new_in(Alloc::global()) };
-        base(&KeyInputs { env: &empty, ..*inputs }, &mut GuardedVec::new_in(Alloc::global()))
+        let empty = crate::env::Env { vars: Vec::new() };
+        base(&KeyInputs { env: &empty, ..*inputs }, &mut Vec::new())
     };
     assert_eq!(missed(planted), Some("env"));
     // Equal inputs, equal keys, whatever the scratch held.
     scratch.extend_from_slice(b"junk");
-    let features = [blaze_unit_graph::Text::from_str_in("std", alloc)];
-    let e = env(&given_env(&features, &[], &[]), alloc);
+    let features = [String::from("std")];
+    let e = env(&given_env(&features, &[], &[]));
     let inputs = KeyInputs {
         module: [3; 32],
         env: &e,
@@ -750,14 +732,13 @@ fn the_key_covers_every_input() {
         limits: LIMITS,
         runner: RunnerKey::Native { compiler: [4; 32], target: "aarch64-apple-darwin", sysroot: "macos-sdk 27.2", host_tools: &[] },
     };
-    assert_eq!(base(&inputs, &mut scratch), base(&inputs, &mut GuardedVec::new_in(alloc)));
+    assert_eq!(base(&inputs, &mut scratch), base(&inputs, &mut Vec::new()));
 }
 
 #[test]
 fn the_compiler_answers_its_version_and_refuses_the_rest() {
-    let alloc = Alloc::global();
     let ask = |args: &[&str]| -> Result<std::string::String, crate::probe_ask::Refused> {
-        Ok(match crate::probe_ask::classify(args, alloc)? {
+        Ok(match crate::probe_ask::classify(args)? {
             Ask::Version { verbose } => std::format!("version verbose={verbose}"),
             Ask::Print { what, .. } => std::format!("print {what}"),
             Ask::Compile(_) => std::format!("compile"),
@@ -769,12 +750,12 @@ fn the_compiler_answers_its_version_and_refuses_the_rest() {
     assert_eq!(ask(&["--version", "--verbose"]).as_deref(), Ok("version verbose=true"));
     assert_eq!(ask(&["--verbose", "--version"]).as_deref(), Ok("version verbose=true"));
     assert_eq!(ask(&["--crate-type=lib", "--emit=metadata", "-"]).as_deref(), Ok("compile"));
-    assert_eq!(probe::version(false, "aarch64-apple-darwin", alloc).as_str(), format!("{}\n", blaze_pins::RUSTC_V));
-    let verbose = probe::version(true, "aarch64-apple-darwin", alloc);
+    assert_eq!(probe::version(false, "aarch64-apple-darwin").as_str(), format!("{}\n", blaze_pins::RUSTC_V));
+    let verbose = probe::version(true, "aarch64-apple-darwin");
     let tail = format!("\nhost: aarch64-apple-darwin\nrelease: {}\nLLVM version: {}\n", blaze_pins::RELEASE, blaze_pins::RUSTC_LLVM);
     assert!(verbose.as_str().contains(&tail), "{}", verbose.as_str());
     // A try-compile is keyed without its path, by its snippet; the empty table answers none.
-    let key = |args: &[&str], snippet: &[u8]| match crate::probe_ask::classify(args, alloc) {
+    let key = |args: &[&str], snippet: &[u8]| match crate::probe_ask::classify(args) {
         Ok(Ask::Compile(compile)) => compile.key("aarch64-apple-darwin", snippet),
         other => panic!("not a compile: {other:?}"),
     };

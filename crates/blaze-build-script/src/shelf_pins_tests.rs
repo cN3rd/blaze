@@ -52,8 +52,7 @@ impl ShelfPlacer for Fake {
 /// pins: clang-23 libclang.dylib lld llvm-ar llvm-nm".
 #[test]
 fn the_table_pins_the_five_programs() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let rows = shelf_programs(PIN, MAC, alloc).required("the macOS rows");
+    let rows = shelf_programs(PIN, MAC).required("the macOS rows");
     let names: std::vec::Vec<&str> = rows.iter().map(|r| r.name).collect();
     assert_eq!(names, ["clang-23", "libclang.dylib", "lld", "llvm-ar", "llvm-nm"]);
     let places: std::vec::Vec<&str> = rows.iter().map(|r| r.shelf_path).collect();
@@ -69,14 +68,13 @@ fn the_table_pins_the_five_programs() {
 /// (matching macOS `lib/libclang.dylib` parity, #3110).
 #[test]
 fn the_table_pins_the_five_linux_programs() {
-    let alloc = blaze_own::testing::heap().alloc();
     let want_names = ["clang-23", "libclang.so", "lld", "llvm-ar", "llvm-nm"];
     let want_places = ["bin/clang-23", "lib/libclang.so", "bin/lld", "bin/llvm-ar", "bin/llvm-nm"];
     for (target, member, head, tail) in [
         ("aarch64-unknown-linux-gnu", "LLVM-23.1.4-Linux-ARM64/lib/libclang.so", [0xaf, 0x19, 0x07, 0xfd], [0xfb, 0x39, 0x0c, 0x4b]),
         ("x86_64-unknown-linux-gnu", "LLVM-23.1.4-Linux-X64/lib/libclang.so", [0x8a, 0x03, 0xb2, 0x01], [0x91, 0x88, 0x2b, 0xf7]),
     ] {
-        let rows = shelf_programs(PIN, target, alloc).required("the Linux rows");
+        let rows = shelf_programs(PIN, target).required("the Linux rows");
         assert_eq!(rows.len(), want_names.len());
         for (row, (name, place)) in rows.iter().zip(want_names.into_iter().zip(want_places)) {
             assert_eq!((row.name, row.shelf_path), (name, place));
@@ -130,12 +128,11 @@ fn a_member_with_no_row_is_refused() {
 /// granted. Prints "shelf grants: nm is bin/llvm-nm; no row, not a program: refused".
 #[test]
 fn a_tool_with_no_row_cannot_be_granted() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mac = host_tools(PIN, MAC, alloc).required("the macOS row");
+    let mac = host_tools(PIN, MAC).required("the macOS row");
     let nm = *mac.iter().find(|t| t.name == "nm").required("nm's row");
     assert_eq!((nm.place, nm.path), (Place::Shelf, "bin/llvm-nm"));
     let table = |shelf: &str| {
-        let mut text = blaze_own::String::new_in(alloc);
+        let mut text = String::new();
         text.push_str(r#"{"shelf_programs": {"t": {"libclang.dylib": {"member": "L/lib/libclang.dylib", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}, "llvm-nm": {"member": "L/bin/llvm-nm", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}, "names": "libclang.dylib llvm-nm"}}, "host_tools": {"t": {"nm": {"shelf": ""#);
         text.push_str(shelf);
         text.push_str(r#"", "env": "NM", "reads": "", "runs": "", "needed_by": "x", "runs_out_dir": "no"}, "names": "nm"}}}"#);
@@ -143,10 +140,10 @@ fn a_tool_with_no_row_cannot_be_granted() {
     };
     let refused = Some(HostToolError::Malformed { target: "t", tool: "nm", field: "shelf" });
     let pinned = table("llvm-nm");
-    assert_eq!(host_tools(pinned.as_str(), "t", alloc).required("a pinned row")[0].path, "bin/llvm-nm");
+    assert_eq!(host_tools(pinned.as_str(), "t").required("a pinned row")[0].path, "bin/llvm-nm");
     let no_row = table("llvm-objdump");
-    assert_eq!(host_tools(no_row.as_str(), "t", alloc).err(), refused);
+    assert_eq!(host_tools(no_row.as_str(), "t").err(), refused);
     let not_program = table("libclang.dylib");
-    assert_eq!(host_tools(not_program.as_str(), "t", alloc).err(), refused);
+    assert_eq!(host_tools(not_program.as_str(), "t").err(), refused);
     println!("shelf grants: nm is bin/llvm-nm; no row, not a program: refused");
 }

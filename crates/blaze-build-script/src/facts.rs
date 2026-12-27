@@ -18,9 +18,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
 
-use crate::guarded::{GuardedString, Scratch};
 
 use crate::probe;
 
@@ -63,35 +61,35 @@ pub struct Pins<'p> {
 
 /// A fact's answer, as the spawned program would have exited and printed.
 #[derive(Debug, PartialEq, Eq)]
-pub struct FactAnswer<'a> {
+pub struct FactAnswer {
     pub code: i32,
-    pub stdout: GuardedString<'a>,
-    pub stderr: GuardedString<'a>,
+    pub stdout: String,
+    pub stderr: String,
 }
 
 /// Why a fact is not answered: the script stops naming the spawn and this (rule: a form not
 /// handled is refused by name, never guessed).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FactRefused<'a> {
+pub enum FactRefused {
     /// A `pkg-config` argument the derived fact does not know (an unknown flag, a newline, an
     /// empty or whitespace-only argument, or a malformed version constraint), carried as given.
-    PkgConfigArgs { arg: GuardedString<'a> },
+    PkgConfigArgs { arg: String },
     /// `sw_vers` with arguments other than exactly one of `-productVersion`, `-buildVersion`,
     /// `-productName`: the arguments joined by spaces.
-    SwVersArgs { args: GuardedString<'a> },
+    SwVersArgs { args: String },
     /// `sw_vers` asked on a host that declares no Apple userland (empty macOS version pins).
     NoAppleUserland,
     /// A compiler probe whose argument is not `--version`, `-dumpversion` or `-dumpfullversion`.
-    CompilerArgs { program: GuardedString<'a>, arg: GuardedString<'a> },
+    CompilerArgs { program: String, arg: String },
     /// A compiler probe asked of [`answer`]: its answer is the table's (`c_tasks_probe`).
     TableProbe,
     /// `rustc -vV` asked with pins whose `clang_version_text` declares no `Target:` triple.
     RustcNoHost,
     /// `rustc --print target-features` asked for an unrecognized target triple.
-    RustcTargetFeatures { target: GuardedString<'a> },
+    RustcTargetFeatures { target: String },
 }
 
-impl core::fmt::Display for FactRefused<'_> {
+impl core::fmt::Display for FactRefused {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             FactRefused::PkgConfigArgs { arg } => {
@@ -295,19 +293,19 @@ enum ModuleParse {
 /// `>`, `>=`, `!=`), comma- or space-separated, in single-arg (`"glib-2.0 >= 2.56"`) or
 /// split-arg (`"glib-2.0"`, `">="`, `"2.56"`) form. Newlines and malformed constraints are
 /// refused by name.
-fn pkg_config<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<FactAnswer<'a>, FactRefused<'a>> {
+fn pkg_config(args: &[&str]) -> Result<FactAnswer, FactRefused> {
     let (mut version, mut exists, mut output, mut print_errors) = (false, false, false, false);
-    let mut modules = Scratch::new(alloc);
+    let mut modules = Vec::new();
     let mut state = ModuleParse::Ready;
     let mut last_arg = "";
 
     for &arg in args {
         if arg.chars().any(|c| c.is_control() && c != '\t') {
-            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
+            return Err(FactRefused::PkgConfigArgs { arg: String::from(arg) });
         }
         if arg.starts_with('-') {
             if matches!(state, ModuleParse::ExpectVersion | ModuleParse::AfterComma) {
-                return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
+                return Err(FactRefused::PkgConfigArgs { arg: String::from(arg) });
             }
             match arg {
                 "--version" => version = true,
@@ -315,7 +313,7 @@ fn pkg_config<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<FactAnswer<'a>, Fac
                 "--libs" | "--cflags" | "--modversion" => output = true,
                 "--static" => {}
                 "--print-errors" => print_errors = true,
-                _ => return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) }),
+                _ => return Err(FactRefused::PkgConfigArgs { arg: String::from(arg) }),
             }
             state = ModuleParse::Ready;
             continue;
@@ -329,7 +327,7 @@ fn pkg_config<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<FactAnswer<'a>, Fac
                 match state {
                     ModuleParse::AfterModule | ModuleParse::AfterVersion => state = ModuleParse::AfterComma,
                     ModuleParse::Ready | ModuleParse::AfterComma | ModuleParse::ExpectVersion => {
-                        return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
+                        return Err(FactRefused::PkgConfigArgs { arg: String::from(arg) });
                     }
                 }
             }
@@ -338,7 +336,7 @@ fn pkg_config<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<FactAnswer<'a>, Fac
                 match state {
                     ModuleParse::Ready | ModuleParse::AfterComma | ModuleParse::AfterVersion => {
                         if !is_module_or_version(word) {
-                            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
+                            return Err(FactRefused::PkgConfigArgs { arg: String::from(arg) });
                         }
                         modules.push(word);
                         state = ModuleParse::AfterModule;
@@ -350,12 +348,12 @@ fn pkg_config<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<FactAnswer<'a>, Fac
                             modules.push(word);
                             state = ModuleParse::AfterModule;
                         } else {
-                            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
+                            return Err(FactRefused::PkgConfigArgs { arg: String::from(arg) });
                         }
                     }
                     ModuleParse::ExpectVersion => {
                         if !is_module_or_version(word) {
-                            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
+                            return Err(FactRefused::PkgConfigArgs { arg: String::from(arg) });
                         }
                         state = ModuleParse::AfterVersion;
                     }
@@ -363,33 +361,33 @@ fn pkg_config<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<FactAnswer<'a>, Fac
             }
         }
         if !saw_token {
-            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
+            return Err(FactRefused::PkgConfigArgs { arg: String::from(arg) });
         }
     }
 
     if matches!(state, ModuleParse::ExpectVersion | ModuleParse::AfterComma) {
-        return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(last_arg, alloc) });
+        return Err(FactRefused::PkgConfigArgs { arg: String::from(last_arg) });
     }
     if version {
         // main.c answers `--version` before it reads any module.
-        let mut stdout = GuardedString::from_str(PKG_CONFIG_VERSION, alloc);
+        let mut stdout = String::from(PKG_CONFIG_VERSION);
         stdout.push('\n');
-        return Ok(FactAnswer { code: 0, stdout, stderr: GuardedString::new(alloc) });
+        return Ok(FactAnswer { code: 0, stdout, stderr: String::new() });
     }
     if modules.is_empty() {
         // main.c: with no package names (including 0-arg `pkg-config`), pkg-config always prints
         // this message to stderr (even under `--exists`) and exits 1.
-        return Ok(FactAnswer { code: 1, stdout: GuardedString::new(alloc), stderr: GuardedString::from_str(NO_MODULES_STDERR, alloc) });
+        return Ok(FactAnswer { code: 1, stdout: String::new(), stderr: String::from(NO_MODULES_STDERR) });
     }
     // main.c: errors are off by default for `--exists` and for no output option at all
     // (`--print-errors` turns them on), on for every output option.
     let loud = print_errors || (output && !exists);
-    let mut stderr = GuardedString::new(alloc);
+    let mut stderr = String::new();
     if loud {
         for &module in modules.iter() {
             // pkg-config 0.29.2 prints the internal_get_package diagnostic followed by
             // the virtual:world package's requirement check.
-            blaze_own::text::format_into(
+            core::fmt::write(
                 &mut stderr,
                 core::format_args!(
                     "Package {module} was not found in the pkg-config search path.\n\
@@ -397,14 +395,14 @@ fn pkg_config<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<FactAnswer<'a>, Fac
                      to the PKG_CONFIG_PATH environment variable\n\
                      Package '{module}', required by 'virtual:world', not found\n",
                 ),
-            );
+            ).expect("writing to String cannot fail");
         }
     }
-    Ok(FactAnswer { code: 1, stdout: GuardedString::new(alloc), stderr })
+    Ok(FactAnswer { code: 1, stdout: String::new(), stderr })
 }
 
-fn joined<'a>(args: &[&str], by: char, alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut out = GuardedString::new(alloc);
+fn joined(args: &[&str], by: char) -> String {
+    let mut out = String::new();
     for (at, arg) in args.iter().enumerate() {
         if at > 0 {
             out.push(by);
@@ -415,9 +413,9 @@ fn joined<'a>(args: &[&str], by: char, alloc: Alloc<'a>) -> GuardedString<'a> {
 }
 
 /// Answers a derived fact from the pins.
-pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<FactAnswer<'a>, FactRefused<'a>> {
+pub fn answer(fact: &Fact<'_>, pins: &Pins<'_>) -> Result<FactAnswer, FactRefused> {
     match *fact {
-        Fact::PkgConfig { args } => { pkg_config(args, alloc) },
+        Fact::PkgConfig { args } => { pkg_config(args) },
         Fact::SwVers { args } => {
             if pins.macos_product_version.is_empty() || pins.macos_build_version.is_empty() {
                 return Err(FactRefused::NoAppleUserland);
@@ -426,28 +424,28 @@ pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<
                 ["-productVersion"] => pins.macos_product_version,
                 ["-buildVersion"] => pins.macos_build_version,
                 ["-productName"] => MACOS_PRODUCT_NAME,
-                _ => return Err(FactRefused::SwVersArgs { args: { joined(args, ' ', alloc) } }),
+                _ => return Err(FactRefused::SwVersArgs { args: { joined(args, ' ') } }),
             };
-            let mut stdout = GuardedString::from_str_in(value, alloc);
+            let mut stdout = String::from(value);
             stdout.push('\n');
-            Ok(FactAnswer { code: 0, stdout, stderr: GuardedString::new_in(alloc) })
+            Ok(FactAnswer { code: 0, stdout, stderr: String::new() })
         }
         Fact::CompilerVersion { program, arg } => {
             let stdout = match arg {
-                "--version" => GuardedString::from_str_in(pins.clang_version_text, alloc),
+                "--version" => String::from(pins.clang_version_text),
                 "-dumpversion" | "-dumpfullversion" => {
-                    let mut out = GuardedString::from_str_in(blaze_pins::RUSTC_LLVM, alloc);
+                    let mut out = String::from(blaze_pins::RUSTC_LLVM);
                     out.push('\n');
                     out
                 }
                 _ => {
                     return Err(FactRefused::CompilerArgs {
-                        program: GuardedString::from_str_in(program, alloc),
-                        arg: GuardedString::from_str_in(arg, alloc),
+                        program: String::from(program),
+                        arg: String::from(arg),
                     });
                 }
             };
-            Ok(FactAnswer { code: 0, stdout, stderr: GuardedString::new_in(alloc) })
+            Ok(FactAnswer { code: 0, stdout, stderr: String::new() })
         }
         Fact::CcProbe { .. } => Err(FactRefused::TableProbe),
         Fact::RustcVersion { verbose } => {
@@ -458,8 +456,8 @@ pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<
             };
             Ok(FactAnswer {
                 code: 0,
-                stdout: probe::version(verbose, host, alloc),
-                stderr: GuardedString::new_in(alloc),
+                stdout: probe::version(verbose, host),
+                stderr: String::new(),
             })
         }
         Fact::RustcPrintTargetFeatures { target } => {
@@ -467,14 +465,14 @@ pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<
                 Some(t) => t,
                 None => rustc_host_from_pins(pins).ok_or(FactRefused::RustcNoHost)?,
             };
-            let stdout = ({ probe::target_features(eff_target, alloc) })
-                .ok_or_else(|| FactRefused::RustcTargetFeatures { target: GuardedString::from_str_in(eff_target, alloc) })?;
-            Ok(FactAnswer { code: 0, stdout, stderr: GuardedString::new_in(alloc) })
+            let stdout = ({ probe::target_features(eff_target) })
+                .ok_or_else(|| FactRefused::RustcTargetFeatures { target: String::from(eff_target) })?;
+            Ok(FactAnswer { code: 0, stdout, stderr: String::new() })
         }
         Fact::CargoVersion => Ok(FactAnswer {
             code: 0,
-            stdout: probe::cargo_version(alloc),
-            stderr: GuardedString::new_in(alloc),
+            stdout: probe::cargo_version(),
+            stderr: String::new(),
         }),
     }
 }
@@ -501,14 +499,13 @@ pub struct CcProbeSubject {
 
 /// The read subject for a resolved compiler probe, binding the active answerer strategy, pinned
 /// clang archive SHA-256, active SDK identity digest, and canonical [`crate::c_tasks_probe::ProbeKey`].
-pub fn cc_probe_subject<'a>(
+pub fn cc_probe_subject(
     answerer: &blaze_ids::ContentId,
     clang: &[u8; 32],
     sdk: &[u8; 32],
     key: &crate::c_tasks_probe::ProbeKey,
-    alloc: Alloc<'a>,
-) -> GuardedString<'a> {
-    let mut out = GuardedString::with_capacity(CC_PROBE_HEAD.len() + 4 * 65, alloc);
+) -> String {
+    let mut out = crate::initial_text(CC_PROBE_HEAD.len() + 4 * 65);
     out.push_str(CC_PROBE_HEAD);
     let mut hex = [0u8; 64];
     for bytes in [&answerer.0, clang, sdk, &key.0.0] {
@@ -545,8 +542,8 @@ pub fn parse_cc_probe_subject(subject: &str) -> Option<CcProbeSubject> {
 
 /// The fact's record subject for the script's read list (as D54's `git:` subjects): the whole
 /// question, one field per line. `pkgconf` is recorded as `pkg-config`: both are answered alike.
-pub fn subject<'a>(fact: &Fact<'_>, alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut out = GuardedString::new(alloc);
+pub fn subject(fact: &Fact<'_>) -> String {
+    let mut out = String::new();
     match *fact {
         Fact::PkgConfig { args } => {
             out.push_str("pkg-config");

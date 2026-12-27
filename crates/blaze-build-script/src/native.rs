@@ -11,10 +11,8 @@
 //! macOS Seatbelt profile and the Linux Landlock ruleset from one [`bstd::procs::hermetic::HermeticSpec`].
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
 use blaze_unit_graph::{UnitGraph, UnitId};
 
-use crate::guarded::Scratch;
 
 /// The crates that make a build script start a compiler or load libclang: `cc` (a C or C++
 /// compiler and `ar`), `cmake` (cmake, then the compiler), `bindgen` and `clang-sys` (libclang
@@ -52,25 +50,25 @@ pub enum Runner {
 }
 
 /// Where `script` (a build-script unit) runs: [`closure`]'s runner.
-pub fn runner(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Runner {
-    closure(graph, script, alloc).runner
+pub fn runner(graph: &UnitGraph, script: UnitId) -> Runner {
+    closure(graph, script).runner
 }
 
 /// What `script`'s dependency closure says: native when a unit of a package named in
 /// [`TOOLCHAIN_CLASS`] or [`NO_WASM_CLASS`] is in it, else wasm; and its least
 /// [`NO_WASM_CLASS`] unit. The walk keeps its own stack (no recursion) and visits each unit once.
-pub fn closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Closure {
-    classify_closure(graph, script, alloc)
+pub fn closure(graph: &UnitGraph, script: UnitId) -> Closure {
+    classify_closure(graph, script)
 }
 
-fn classify_closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Closure {
+fn classify_closure(graph: &UnitGraph, script: UnitId) -> Closure {
     let Some(root) = graph.units.get(script.index()) else {
         return Closure { runner: Runner::Native { because: script }, no_wasm: None };
     };
     let count = graph.units.len();
-    let mut seen = Scratch::with_capacity(count, alloc);
+    let mut seen = crate::initial_vec(count);
     seen.resize(count, false);
-    let mut stack = Scratch::new(alloc);
+    let mut stack = Vec::new();
     for dep in root.deps.iter() {
         stack.push(dep.unit);
     }
@@ -109,18 +107,18 @@ fn classify_closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> 
 
 /// Whether `script`'s transitive dependency closure contains a unit of package `target_name`
 /// (e.g. `"cmake"`). Iterative walk with a visited set; sans-IO.
-pub fn closure_has_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str, alloc: Alloc<'_>) -> bool {
-    contains_crate(graph, script, target_name, alloc)
+pub fn closure_has_crate(graph: &UnitGraph, script: UnitId, target_name: &str) -> bool {
+    contains_crate(graph, script, target_name)
 }
 
-fn contains_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str, alloc: Alloc<'_>) -> bool {
+fn contains_crate(graph: &UnitGraph, script: UnitId, target_name: &str) -> bool {
     let Some(root) = graph.units.get(script.index()) else {
         return false;
     };
     let count = graph.units.len();
-    let mut seen = Scratch::with_capacity(count, alloc);
+    let mut seen = crate::initial_vec(count);
     seen.resize(count, false);
-    let mut stack = Scratch::new(alloc);
+    let mut stack = Vec::new();
     for dep in root.deps.iter() {
         stack.push(dep.unit);
     }

@@ -30,9 +30,6 @@
 // #![blaze::sans_io]
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::blaze_int::{Cast, Narrowed, idx, len32};
-use crate::guarded::{GuardedString, GuardedVec};
 
 use crate::{
     facts::{self, Pins},
@@ -92,7 +89,7 @@ const FIELDS: [&str; 3] = ["clang_version_text", "macos_product_version", "macos
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShimError {
     Utf8 { field: &'static str, at: usize, source: core::str::Utf8Error },
-    Length { field: &'static str, source: Narrowed },
+    Length { field: &'static str, source: core::num::TryFromIntError },
     PinsLengthOverflow { field: &'static str },
     /// The pins file does not start with either head.
     PinsHead,
@@ -142,7 +139,7 @@ fn probe_host(host: &str, count: usize) -> bool {
 
 /// Encodes `host` and `table` (the sorted keyed `rustc` probe table from `ScriptSetup`) for
 /// `blaze-fact-shim` to answer `autocfg` and try-compile probes without host `rustc` (Rule 1).
-pub fn encode_probes(host: &str, table: &Table<'_>, out: &mut GuardedVec<'_, u8>) {
+pub fn encode_probes(host: &str, table: &Table<'_>, out: &mut Vec<u8>) {
     out.extend_from_slice(PROBES_HEAD);
     // The infallible writer's invalid frame is the header alone. The decoder
     // must reject it, never accept a truncated table or a second host line.
@@ -160,7 +157,7 @@ pub fn encode_probes(host: &str, table: &Table<'_>, out: &mut GuardedVec<'_, u8>
 }
 
 /// Decodes a `probes` file written by [`encode_probes`].
-pub fn decode_probes<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<(&'b str, GuardedVec<'a, Row>), ShimError> {
+pub fn decode_probes<'b>(bytes: &'b [u8]) -> Result<(&'b str, Vec<Row>), ShimError> {
     let rest = bytes.strip_prefix(PROBES_HEAD).ok_or(ShimError::Probes)?;
     let nl = rest.iter().position(|&b| b == b'\n').ok_or(ShimError::Probes)?;
     let host_bytes = rest.get(..nl).ok_or(ShimError::Probes)?;
@@ -172,7 +169,7 @@ pub fn decode_probes<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<(&'b s
     if body.len() != expected || !probe_host(host, count) {
         return Err(ShimError::Probes);
     }
-    let mut rows: GuardedVec<'a, Row> = GuardedVec::with_capacity(count, alloc);
+    let mut rows: Vec<Row> = crate::initial_vec(count);
     for mut chunk in body.chunks_exact(33) {
         let key = read_array(&mut chunk, ShimError::Probes)?;
         let accepted = match chunk.first().copied() {
@@ -206,7 +203,7 @@ pub fn decode_probes<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<(&'b s
 /// Returns `Some(reason)` when the invocation asks for a real artifact the shim does not
 /// materialize so it is refused loudly with [`REFUSED_CODE`] instead of returning exit 0 without
 /// creating output files (Rule 3).
-fn compile_output_refusal(args: &[&str], compile: &probe_ask::Compile<'_, '_>) -> Option<&'static str> {
+fn compile_output_refusal(args: &[&str], compile: &probe_ask::Compile<'_>) -> Option<&'static str> {
     if compile.test {
         return Some("`--test` builds a test executable the fact shim does not materialize");
     }
@@ -246,9 +243,9 @@ fn compile_output_refusal(args: &[&str], compile: &probe_ask::Compile<'_, '_>) -
     None
 }
 
-fn refuse_rustc_probe<'a>(args: &[&str], why_parts: &[&str], alloc: Alloc<'a>) -> Reply<'a> {
-    let mut subject = GuardedString::from_str_in("rustc", alloc);
-    let mut stderr = GuardedString::from_str_in(SHIM_NAME, alloc);
+fn refuse_rustc_probe(args: &[&str], why_parts: &[&str]) -> Reply {
+    let mut subject = String::from("rustc");
+    let mut stderr = String::from(SHIM_NAME);
     stderr.push_str(": `rustc");
     for arg in args {
         subject.push('\n');
@@ -261,47 +258,46 @@ fn refuse_rustc_probe<'a>(args: &[&str], why_parts: &[&str], alloc: Alloc<'a>) -
         stderr.push_str(part);
     }
     stderr.push('\n');
-    Reply { code: REFUSED_CODE, stdout: GuardedString::new_in(alloc), stderr, answered: false, subject }
+    Reply { code: REFUSED_CODE, stdout: String::new(), stderr, answered: false, subject }
 }
 
 /// Answers a `rustc` probe (`autocfg` / try-compile / version) using the exact same keyed probe
 /// machinery ([`probe_ask::classify`] + [`probe_ask::answer`]) as the Wasm runner (Rule 1, Rule 30).
 /// Refuses artifact-producing compiles, unknown flags, `--print`, and unanswered probes loudly
 /// with [`REFUSED_CODE`] (Rule 3).
-pub fn ask_rustc_probe<'a>(
+pub fn ask_rustc_probe(
     args: &[&str],
     snippet: &[u8],
     host: &str,
     table: &Table<'_>,
-    alloc: Alloc<'a>,
-) -> Reply<'a> {
-    match probe_ask::classify(args, alloc) {
+) -> Reply {
+    match probe_ask::classify(args) {
         Err(refused) => {
-            let mut at = GuardedString::new_in(alloc);
+            let mut at = String::new();
             decimal(refused.at, &mut at);
-            refuse_rustc_probe(args, &["argument ", at.as_str(), ": ", refused.why.words()], alloc)
+            refuse_rustc_probe(args, &["argument ", at.as_str(), ": ", refused.why.words()])
         }
         Ok(Ask::Version { verbose }) => {
-            let subject = { facts::subject(&facts::Fact::RustcVersion { verbose }, alloc) };
-            let stdout = probe::version(verbose, host, alloc);
-            Reply { code: 0, stdout, stderr: GuardedString::new_in(alloc), answered: true, subject }
+            let subject = { facts::subject(&facts::Fact::RustcVersion { verbose }) };
+            let stdout = probe::version(verbose, host);
+            Reply { code: 0, stdout, stderr: String::new(), answered: true, subject }
         }
         Ok(Ask::Print { what: "target-features", target }) => {
             let eff = target.unwrap_or(host);
-            match { probe::target_features(eff, alloc) } {
+            match { probe::target_features(eff) } {
                 Some(stdout) => {
-                    let subject = { facts::subject(&facts::Fact::RustcPrintTargetFeatures { target }, alloc) };
-                    Reply { code: 0, stdout, stderr: GuardedString::new_in(alloc), answered: true, subject }
+                    let subject = { facts::subject(&facts::Fact::RustcPrintTargetFeatures { target }) };
+                    Reply { code: 0, stdout, stderr: String::new(), answered: true, subject }
                 }
-                None => refuse_rustc_probe(args, &["`--print target-features` for `", eff, "` is not in the pinned feature table"], alloc),
+                None => refuse_rustc_probe(args, &["`--print target-features` for `", eff, "` is not in the pinned feature table"]),
             }
         }
         Ok(Ask::Print { what, .. }) => {
-            refuse_rustc_probe(args, &["`--print ", what, "` is not answered by the keyed probe table"], alloc)
+            refuse_rustc_probe(args, &["`--print ", what, "` is not answered by the keyed probe table"])
         }
         Ok(Ask::Compile(compile)) => {
             if let Some(why) = compile_output_refusal(args, &compile) {
-                return refuse_rustc_probe(args, &[why], alloc);
+                return refuse_rustc_probe(args, &[why]);
             }
             let answered = probe_ask::answer(&compile, host, snippet, table);
             let mut hex = [0; 64];
@@ -309,17 +305,17 @@ pub fn ask_rustc_probe<'a>(
             match answered.verdict {
                 Verdict::Accepted(_) => Reply {
                     code: 0,
-                    stdout: GuardedString::new_in(alloc),
-                    stderr: GuardedString::new_in(alloc),
+                    stdout: String::new(),
+                    stderr: String::new(),
                     answered: true,
-                    subject: probe_subject(key_hex, alloc),
+                    subject: probe_subject(key_hex),
                 },
                 Verdict::Rejected(rejection) => Reply {
                     code: 1,
-                    stdout: GuardedString::new_in(alloc),
-                    stderr: rejection.stderr(&compile, snippet, alloc),
+                    stdout: String::new(),
+                    stderr: rejection.stderr(&compile, snippet),
                     answered: true,
-                    subject: probe_subject(key_hex, alloc),
+                    subject: probe_subject(key_hex),
                 },
                 Verdict::Unanswered(open) => refuse_rustc_probe(
                     args,
@@ -332,15 +328,14 @@ pub fn ask_rustc_probe<'a>(
                         open.words(),
                         ")",
                     ],
-                    alloc,
                 ),
             }
         }
     }
 }
 
-fn probe_subject<'a>(key_hex: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut out = GuardedString::with_capacity_in(RUSTC_PROBE_PREFIX.len() + key_hex.len(), alloc);
+fn probe_subject(key_hex: &str) -> String {
+    let mut out = crate::initial_text(RUSTC_PROBE_PREFIX.len() + key_hex.len());
     out.push_str(RUSTC_PROBE_PREFIX);
     out.push_str(key_hex);
     out
@@ -348,7 +343,7 @@ fn probe_subject<'a>(key_hex: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
 
 /// The pins file's text: [`NO_PINS`] when the command has none (each question is then refused
 /// by name), else the head and each field as `<name> <byte length>\n<value>\n`.
-pub fn encode_pins(pins: Option<&Pins<'_>>, out: &mut GuardedString<'_>) {
+pub fn encode_pins(pins: Option<&Pins<'_>>, out: &mut String) {
     let Some(pins) = pins else {
         out.push_str(NO_PINS);
         return;
@@ -365,7 +360,7 @@ pub fn encode_pins(pins: Option<&Pins<'_>>, out: &mut GuardedString<'_>) {
     }
 }
 
-fn decimal(n: usize, out: &mut GuardedString<'_>) {
+fn decimal(n: usize, out: &mut String) {
     let mut place = 1;
     while place <= n / 10 {
         place *= 10;
@@ -410,15 +405,15 @@ pub fn decode_pins(text: &str) -> Result<Option<Pins<'_>>, ShimError> {
 
 /// What the shim prints and exits with for one question, and the log's subject.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Reply<'a> {
+pub struct Reply {
     pub code: i32,
-    pub stdout: GuardedString<'a>,
-    pub stderr: GuardedString<'a>,
+    pub stdout: String,
+    pub stderr: String,
     /// Whether it was answered from the pins (else refused with [`REFUSED_CODE`]).
     pub answered: bool,
     /// The question in [`facts::subject`]'s form (a form `question` does not read: the
     /// program's name, then one argument per line).
-    pub subject: GuardedString<'a>,
+    pub subject: String,
 }
 
 /// The program's name as the shim dispatches on it: `argv[0]`'s last component.
@@ -427,13 +422,13 @@ pub fn program_name(argv0: &str) -> &str {
 }
 
 /// The shim's answer to `argv0 args..` from `pins` (the run's pins file, decoded).
-pub fn ask<'a>(argv0: &str, args: &[&str], pins: Option<&Pins<'_>>, alloc: Alloc<'a>) -> Reply<'a> {
+pub fn ask(argv0: &str, args: &[&str], pins: Option<&Pins<'_>>) -> Reply {
     let name = program_name(argv0);
     let question = if PROGRAMS.contains(&name) { facts::question(name, args) } else { None };
     let subject = match &question {
-        Some(fact) => { facts::subject(fact, alloc) },
+        Some(fact) => { facts::subject(fact) },
         None => {
-            let mut s = GuardedString::from_str_in(name, alloc);
+            let mut s = String::from(name);
             for arg in args {
                 s.push('\n');
                 s.push_str(arg);
@@ -441,9 +436,9 @@ pub fn ask<'a>(argv0: &str, args: &[&str], pins: Option<&Pins<'_>>, alloc: Alloc
             s
         }
     };
-    let refuse = |why: core::fmt::Arguments<'_>, subject| -> Reply<'a> {
+    let refuse = |why: core::fmt::Arguments<'_>, subject| -> Reply {
         use core::fmt::Write;
-        let mut stderr = GuardedString::from_str_in(SHIM_NAME, alloc);
+        let mut stderr = String::from(SHIM_NAME);
         stderr.push_str(": `");
         stderr.push_str(name);
         for arg in args {
@@ -455,14 +450,14 @@ pub fn ask<'a>(argv0: &str, args: &[&str], pins: Option<&Pins<'_>>, alloc: Alloc
             stderr.push_str(" [could not format refusal]");
         }
         stderr.push('\n');
-        Reply { code: REFUSED_CODE, stdout: GuardedString::new_in(alloc), stderr, answered: false, subject }
+        Reply { code: REFUSED_CODE, stdout: String::new(), stderr, answered: false, subject }
     };
     let Some(fact) = question else {
         if !PROGRAMS.contains(&name) {
             return refuse(format_args!("`{name}` is not a program the fact shim answers (fact_shim::PROGRAMS)"), subject);
         }
         if name == "cargo" && args.first().copied() == Some("metadata") {
-            let mut stderr = GuardedString::from_str_in(SHIM_NAME, alloc);
+            let mut stderr = String::from(SHIM_NAME);
             stderr.push_str(": `cargo");
             for arg in args {
                 stderr.push(' ');
@@ -471,29 +466,29 @@ pub fn ask<'a>(argv0: &str, args: &[&str], pins: Option<&Pins<'_>>, alloc: Alloc
             stderr.push_str("` refused (D112 interim, rule 3): `cargo metadata` is not supported yet by ");
             stderr.push_str(SHIM_NAME);
             stderr.push('\n');
-            return Reply { code: REFUSED_CODE, stdout: GuardedString::new_in(alloc), stderr, answered: false, subject };
+            return Reply { code: REFUSED_CODE, stdout: String::new(), stderr, answered: false, subject };
         }
         return refuse(format_args!("not a question the pinned facts table answers (blaze_build_script::facts)"), subject);
     };
     let Some(pins) = pins else {
         return refuse(format_args!("no pinned fact: the command gave no fact pins (brief P)"), subject);
     };
-    match facts::answer(&fact, pins, alloc) {
+    match facts::answer(&fact, pins) {
         Ok(answer) => Reply { code: answer.code, stdout: answer.stdout, stderr: answer.stderr, answered: true, subject },
         Err(refused) => refuse(format_args!("{refused}"), subject),
     }
 }
 
 /// One log entry: `a` (answered) or `r` (refused), the subject, a NUL (an argument holds none).
-pub fn log_entry(reply: &Reply<'_>, out: &mut GuardedVec<'_, u8>) {
+pub fn log_entry(reply: &Reply, out: &mut Vec<u8>) {
     out.push(if reply.answered { b'a' } else { b'r' });
     out.extend_from_slice(reply.subject.as_bytes());
     out.push(0);
 }
 
 /// The log's entries in the order written: (answered, subject).
-pub fn log_entries<'l, 'a>(log: &'l [u8], alloc: Alloc<'a>) -> Result<GuardedVec<'a, (bool, &'l str)>, ShimError> {
-    let mut out = GuardedVec::new_in(alloc);
+pub fn log_entries<'l>(log: &'l [u8]) -> Result<Vec<(bool, &'l str)>, ShimError> {
+    let mut out = Vec::new();
     let mut rest = log;
     while let Some((&tag, body)) = rest.split_first() {
         let bad = ShimError::LogEntry { at: log.len() - rest.len() };
@@ -523,7 +518,7 @@ pub struct RpcReady {
 }
 
 /// Encodes [`RpcReady`] into `out`.
-pub fn encode_rpc_ready(ready: &RpcReady, out: &mut GuardedVec<'_, u8>) {
+pub fn encode_rpc_ready(ready: &RpcReady, out: &mut Vec<u8>) {
     out.extend_from_slice(RPC_READY_HEAD);
     out.extend_from_slice(&ready.token);
     out.extend_from_slice(&ready.timeout_ms.to_le_bytes());
@@ -558,11 +553,11 @@ pub enum RpcDoorbell<'b> {
 }
 
 /// Encodes a probe doorbell message (`<= 67` bytes, strictly below POSIX 512-byte `PIPE_BUF`).
-pub fn encode_rpc_doorbell(token: &[u8; RPC_TOKEN_LEN], id: &str, out: &mut GuardedVec<'_, u8>) -> Result<(), ShimError> {
+pub fn encode_rpc_doorbell(token: &[u8; RPC_TOKEN_LEN], id: &str, out: &mut Vec<u8>) -> Result<(), ShimError> {
     if !valid_rpc_id(id) {
         return Err(ShimError::RpcDoorbell);
     }
-    let id_len = Cast::<usize, u8>::narrow(id.len()).map_err(|source| ShimError::Length { field: "doorbell id", source })?;
+    let id_len = u8::try_from(id.len()).map_err(|source| ShimError::Length { field: "doorbell id", source })?;
     out.push(DOORBELL_PROBE);
     out.extend_from_slice(token);
     out.push(id_len);
@@ -610,16 +605,16 @@ pub fn decode_rpc_doorbell(buf: &[u8]) -> Result<Option<(RpcDoorbell<'_>, usize)
 
 /// Decoded probe RPC request sent by `blaze-fact-shim` to the parent `ProbeRpcServer`.
 #[derive(Debug, PartialEq, Eq)]
-pub struct ProbeRpcRequest<'a, 'b> {
+pub struct ProbeRpcRequest<'b> {
     pub token: [u8; RPC_TOKEN_LEN],
     pub stdout_read: bool,
-    pub args: GuardedVec<'a, &'b str>,
-    pub env: GuardedVec<'a, (&'b str, &'b str)>,
+    pub args: Vec<&'b str>,
+    pub env: Vec<(&'b str, &'b str)>,
     pub snippet: &'b [u8],
 }
 
-fn push_bytes_u32(bytes: &[u8], out: &mut GuardedVec<'_, u8>) -> Result<(), ShimError> {
-    let len = len32(bytes.len()).map_err(|source| ShimError::Length { field: "request payload", source })?;
+fn push_bytes_u32(bytes: &[u8], out: &mut Vec<u8>) -> Result<(), ShimError> {
+    let len = u32::try_from(bytes.len()).map_err(|source| ShimError::Length { field: "request payload", source })?;
     out.extend_from_slice(&len.to_le_bytes());
     out.extend_from_slice(bytes);
     Ok(())
@@ -633,7 +628,7 @@ fn read_array<const N: usize>(cur: &mut &[u8], err: ShimError) -> Result<[u8; N]
 }
 
 fn read_u32(cur: &mut &[u8], err: ShimError) -> Result<usize, ShimError> {
-    Ok((u32::from_le_bytes(read_array(cur, err)?) as usize))
+    Ok(u32::from_le_bytes(read_array(cur, err)?) as usize)
 }
 
 fn read_bytes_u32<'b>(cur: &mut &'b [u8], err: ShimError) -> Result<&'b [u8], ShimError> {
@@ -656,7 +651,7 @@ pub fn encode_probe_rpc_request(
     args: &[&str],
     env: &[(&str, &str)],
     snippet: &[u8],
-    out: &mut GuardedVec<'_, u8>,
+    out: &mut Vec<u8>,
 ) -> Result<(), ShimError> {
     if args.len() > MAX_RPC_ARGS || env.len() > MAX_RPC_ENV {
         return Err(ShimError::RpcRequest);
@@ -676,12 +671,12 @@ pub fn encode_probe_rpc_request(
     out.extend_from_slice(RPC_REQ_MAGIC);
     out.extend_from_slice(token);
     out.push(u8::from(stdout_read));
-    let argc = len32(args.len()).map_err(|source| ShimError::Length { field: "arguments", source })?;
+    let argc = u32::try_from(args.len()).map_err(|source| ShimError::Length { field: "arguments", source })?;
     out.extend_from_slice(&argc.to_le_bytes());
     for arg in args {
         push_bytes_u32(arg.as_bytes(), out)?;
     }
-    let envc = len32(env.len()).map_err(|source| ShimError::Length { field: "environment", source })?;
+    let envc = u32::try_from(env.len()).map_err(|source| ShimError::Length { field: "environment", source })?;
     out.extend_from_slice(&envc.to_le_bytes());
     for (k, v) in env {
         push_bytes_u32(k.as_bytes(), out)?;
@@ -691,10 +686,9 @@ pub fn encode_probe_rpc_request(
 }
 
 /// Decodes a probe RPC request written by [`encode_probe_rpc_request`].
-pub fn decode_probe_rpc_request<'a, 'b>(
+pub fn decode_probe_rpc_request<'b>(
     bytes: &'b [u8],
-    alloc: Alloc<'a>,
-) -> Result<ProbeRpcRequest<'a, 'b>, ShimError> {
+) -> Result<ProbeRpcRequest<'b>, ShimError> {
     if bytes.len() > MAX_RPC_REQ_BYTES {
         return Err(ShimError::RpcRequest);
     }
@@ -710,7 +704,7 @@ pub fn decode_probe_rpc_request<'a, 'b>(
     if argc > MAX_RPC_ARGS || argc > cur.len().saturating_sub(8) / 4 {
         return Err(ShimError::RpcRequest);
     }
-    let mut args = GuardedVec::with_capacity_in(argc, alloc);
+    let mut args = crate::initial_vec(argc);
     for _ in 0..argc {
         args.push(read_str_u32(&mut cur, bytes.len(), "argument")?);
     }
@@ -718,7 +712,7 @@ pub fn decode_probe_rpc_request<'a, 'b>(
     if envc > MAX_RPC_ENV || envc > cur.len().saturating_sub(4) / 8 {
         return Err(ShimError::RpcRequest);
     }
-    let mut env = GuardedVec::with_capacity_in(envc, alloc);
+    let mut env = crate::initial_vec(envc);
     for _ in 0..envc {
         let k = read_str_u32(&mut cur, bytes.len(), "environment key")?;
         let v = read_str_u32(&mut cur, bytes.len(), "environment value")?;
@@ -743,15 +737,15 @@ pub struct ProbeRpcResponse<'b> {
 }
 
 /// Encodes a [`ProbeRpcResponse`] into `out`.
-pub fn encode_probe_rpc_response(resp: &ProbeRpcResponse<'_>, out: &mut GuardedVec<'_, u8>) -> Result<(), ShimError> {
+pub fn encode_probe_rpc_response(resp: &ProbeRpcResponse<'_>, out: &mut Vec<u8>) -> Result<(), ShimError> {
     let header = RPC_RES_MAGIC.len() + 1 + 4 + resp.probe_key.len() + resp.digest.len() + 4 + 4;
     let size = header.checked_add(resp.stdout.len())
         .and_then(|n| n.checked_add(resp.stderr.len())).ok_or(ShimError::RpcResponse)?;
     if size > MAX_RPC_RES_BYTES {
         return Err(ShimError::RpcResponse);
     }
-    let out_len = len32(resp.stdout.len()).map_err(|source| ShimError::Length { field: "stdout", source })?;
-    let err_len = len32(resp.stderr.len()).map_err(|source| ShimError::Length { field: "stderr", source })?;
+    let out_len = u32::try_from(resp.stdout.len()).map_err(|source| ShimError::Length { field: "stdout", source })?;
+    let err_len = u32::try_from(resp.stderr.len()).map_err(|source| ShimError::Length { field: "stderr", source })?;
     out.extend_from_slice(RPC_RES_MAGIC);
     out.push(u8::from(resp.answered));
     out.extend_from_slice(&resp.code.to_le_bytes());
@@ -790,7 +784,6 @@ pub fn decode_probe_rpc_response(bytes: &[u8]) -> Result<ProbeRpcResponse<'_>, S
 #[cfg(test)]
 mod tests {
     use crate::tests::Required;
-    use crate::guarded::{GuardedString, GuardedVec};
 
     use super::{PROGRAMS, REFUSED_CODE, ShimError, ask, decode_pins, encode_pins, log_entries, log_entry};
     use crate::facts::{Pins, question};
@@ -801,11 +794,10 @@ mod tests {
     /// none, and a damaged file is refused naming its field. Prints "pins file: round trip".
     #[test]
     fn the_pins_file_round_trips() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut text = GuardedString::new_in(alloc);
+        let mut text = String::new();
         encode_pins(Some(&PINS), &mut text);
         assert_eq!(decode_pins(text.as_str()), Ok(Some(PINS)));
-        let mut none = GuardedString::new_in(alloc);
+        let mut none = String::new();
         encode_pins(None, &mut none);
         assert_eq!(decode_pins(none.as_str()), Ok(None));
         let cut = &text.as_str()[..text.len() - 3];
@@ -819,26 +811,25 @@ mod tests {
     /// no pins: 127 by name".
     #[test]
     fn sw_vers_is_answered_from_the_pins_and_refused_without_them() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let reply = ask("/run/bin/sw_vers", &["-productVersion"], Some(&PINS), alloc);
+        let reply = ask("/run/bin/sw_vers", &["-productVersion"], Some(&PINS));
         assert_eq!((reply.code, reply.stdout.as_str(), reply.answered), (0, "27.0.1\n", true));
         assert_eq!(reply.subject.as_str(), "sw_vers\n-productVersion");
-        let refused = ask("sw_vers", &["-productVersion"], None, alloc);
+        let refused = ask("sw_vers", &["-productVersion"], None);
         assert_eq!((refused.code, refused.answered, refused.stdout.as_str()), (REFUSED_CODE, false, ""));
         assert!(refused.stderr.as_str().contains("`sw_vers -productVersion` refused"), "{}", refused.stderr.as_str());
-        let odd = ask("sw_vers", &["-productVersion", "-buildVersion"], Some(&PINS), alloc);
+        let odd = ask("sw_vers", &["-productVersion", "-buildVersion"], Some(&PINS));
         assert_eq!(odd.code, REFUSED_CODE);
-        let uname = ask("uname", &["-r"], Some(&PINS), alloc);
+        let uname = ask("uname", &["-r"], Some(&PINS));
         assert!(uname.stderr.as_str().contains("not a program the fact shim answers"), "{}", uname.stderr.as_str());
 
-        let mut log = GuardedVec::new_in(alloc);
+        let mut log = Vec::new();
         log_entry(&reply, &mut log);
         log_entry(&refused, &mut log);
-        let entries = log_entries(&log, alloc).required("a whole log");
+        let entries = log_entries(&log).required("a whole log");
         assert_eq!(&*entries, &[(true, "sw_vers\n-productVersion"), (false, "sw_vers\n-productVersion")]);
-        assert_eq!(log_entries(b"xsw_vers\0", alloc).err(), Some(ShimError::LogEntry { at: 0 }));
+        assert_eq!(log_entries(b"xsw_vers\0").err(), Some(ShimError::LogEntry { at: 0 }));
         assert!(matches!(
-            log_entries(b"aok\0rbad\xff\0", alloc).err(),
+            log_entries(b"aok\0rbad\xff\0").err(),
             Some(ShimError::Utf8 { field: "log subject", at: 5, source }) if source.valid_up_to() == 3
         ));
         println!("fact shim: sw_vers answered 27.0.1; no pins: 127 by name");
@@ -865,7 +856,6 @@ mod tests {
     /// and refuses try-compiles or unknown invocations with exit 127 naming them.
     #[test]
     fn rustc_and_cargo_version_probes_are_answered_and_compiles_refused() {
-        let alloc = blaze_own::testing::heap().alloc();
         let linux_pins = Pins {
             clang_version_text: "clang version 23.1.4\nTarget: aarch64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /usr/bin\n",
             macos_product_version: "",
@@ -873,54 +863,54 @@ mod tests {
         };
 
         // Short `rustc -V` and `rustc --version` match `probe::version(false, ...)`.
-        let expected_short = crate::probe::version(false, "", alloc);
+        let expected_short = crate::probe::version(false, "");
         for args in [&["-V"][..], &["--version"][..]] {
-            let reply = ask("/run/bin/rustc", args, Some(&linux_pins), alloc);
+            let reply = ask("/run/bin/rustc", args, Some(&linux_pins));
             assert_eq!((reply.code, reply.answered, reply.stderr.as_str()), (0, true, ""), "{args:?}");
             assert_eq!(reply.stdout.as_str(), expected_short.as_str(), "{args:?}");
             assert_eq!(reply.subject.as_str(), "rustc\n--version");
         }
 
         // Verbose `rustc -vV` and `--version --verbose` include the host triple from the pins.
-        let expected_linux_v = crate::probe::version(true, "aarch64-unknown-linux-gnu", alloc);
+        let expected_linux_v = crate::probe::version(true, "aarch64-unknown-linux-gnu");
         for args in [&["-vV"][..], &["--version", "--verbose"][..]] {
-            let reply = ask("rustc", args, Some(&linux_pins), alloc);
+            let reply = ask("rustc", args, Some(&linux_pins));
             assert_eq!((reply.code, reply.answered, reply.stderr.as_str()), (0, true, ""), "{args:?}");
             assert_eq!(reply.stdout.as_str(), expected_linux_v.as_str(), "{args:?}");
             assert_eq!(reply.subject.as_str(), "rustc\n--version\n--verbose");
         }
-        let mac_v = ask("rustc", &["-vV"], Some(&PINS), alloc);
+        let mac_v = ask("rustc", &["-vV"], Some(&PINS));
         assert_eq!(mac_v.code, 0);
         assert!(mac_v.stdout.as_str().contains("host: aarch64-apple-darwin\n"), "{}", mac_v.stdout.as_str());
 
         // Verbose `rustc -vV` with pins lacking a `Target:` line is refused loudly (Rule 75, no ambient #[cfg]).
         let no_host_pins = Pins { clang_version_text: "clang version 23.1.4\n", macos_product_version: "", macos_build_version: "" };
-        let missing_host = ask("rustc", &["-vV"], Some(&no_host_pins), alloc);
+        let missing_host = ask("rustc", &["-vV"], Some(&no_host_pins));
         assert_eq!((missing_host.code, missing_host.answered), (REFUSED_CODE, false));
         assert!(missing_host.stderr.as_str().contains("Target:"), "{}", missing_host.stderr.as_str());
 
         // `cargo -V`, `--version`, and `version` match `probe::cargo_version`.
-        let expected_cargo = crate::probe::cargo_version(alloc);
+        let expected_cargo = crate::probe::cargo_version();
         for args in [&["-V"][..], &["--version"][..], &["version"][..]] {
-            let reply = ask("/run/bin/cargo", args, Some(&linux_pins), alloc);
+            let reply = ask("/run/bin/cargo", args, Some(&linux_pins));
             assert_eq!((reply.code, reply.answered, reply.stderr.as_str()), (0, true, ""), "{args:?}");
             assert_eq!(reply.stdout.as_str(), expected_cargo.as_str(), "{args:?}");
             assert_eq!(reply.subject.as_str(), "cargo\n--version");
         }
 
         // Try-compile and unknown invocations MUST be refused with exit 127 naming them.
-        let compile = ask("rustc", &["--crate-type", "lib", "foo.rs"], Some(&linux_pins), alloc);
+        let compile = ask("rustc", &["--crate-type", "lib", "foo.rs"], Some(&linux_pins));
         assert_eq!((compile.code, compile.answered, compile.stdout.as_str()), (REFUSED_CODE, false, ""));
         assert!(
             compile.stderr.as_str().contains("`rustc --crate-type lib foo.rs` refused"),
             "{}",
             compile.stderr.as_str()
         );
-        let stdin_compile = ask("rustc", &["--crate-type=rlib", "-"], Some(&linux_pins), alloc);
+        let stdin_compile = ask("rustc", &["--crate-type=rlib", "-"], Some(&linux_pins));
         assert_eq!((stdin_compile.code, stdin_compile.answered), (REFUSED_CODE, false));
-        let print_cfg = ask("rustc", &["--print", "cfg"], Some(&linux_pins), alloc);
+        let print_cfg = ask("rustc", &["--print", "cfg"], Some(&linux_pins));
         assert_eq!((print_cfg.code, print_cfg.answered), (REFUSED_CODE, false));
-        let cargo_build = ask("cargo", &["build"], Some(&linux_pins), alloc);
+        let cargo_build = ask("cargo", &["build"], Some(&linux_pins));
         assert_eq!((cargo_build.code, cargo_build.answered), (REFUSED_CODE, false));
         assert!(cargo_build.stderr.as_str().contains("`cargo build` refused"), "{}", cargo_build.stderr.as_str());
     }
@@ -930,21 +920,20 @@ mod tests {
     #[test]
     fn rustc_probe_table_round_trip_and_autocfg_answers() {
         const HOST: &str = "aarch64-unknown-linux-gnu";
-        let alloc = blaze_own::testing::heap().alloc();
 
-        let mut rows = { crate::probe::pinned_rows(HOST, crate::pinned::TEMPO, alloc) };
-        let ships = { crate::probe_ask::ships_rows(HOST, ["core", "std"], alloc) };
+        let mut rows = { crate::probe::pinned_rows(HOST, crate::pinned::TEMPO) };
+        let ships = { crate::probe_ask::ships_rows(HOST, ["core", "std"]) };
         rows.extend_from_slice(ships.as_slice());
         rows.sort_unstable_by_key(|row| row.key);
         let table = crate::probe::Table { rows: rows.as_slice() };
 
         // Round-trip probe table encoding/decoding (and reject truncated/corrupt payloads).
-        let mut encoded = GuardedVec::new_in(alloc);
+        let mut encoded = Vec::new();
         super::encode_probes(HOST, &table, &mut encoded);
-        let (decoded_host, decoded_rows) = ({ super::decode_probes(encoded.as_slice(), alloc) }).required("decode probes");
+        let (decoded_host, decoded_rows) = ({ super::decode_probes(encoded.as_slice()) }).required("decode probes");
         assert_eq!(decoded_host, HOST);
         assert_eq!(decoded_rows.len(), table.rows.len());
-        assert_eq!(({ super::decode_probes(&encoded.as_slice()[..encoded.len() - 1], alloc) }).err(), Some(ShimError::Probes));
+        assert_eq!(({ super::decode_probes(&encoded.as_slice()[..encoded.len() - 1]) }).err(), Some(ShimError::Probes));
 
         let decoded_table = crate::probe::Table { rows: decoded_rows.as_slice() };
 
@@ -954,7 +943,6 @@ mod tests {
             b"#![no_std]\n",
             HOST,
             &decoded_table,
-            alloc,
         );
         assert_eq!((autocfg_empty.code, autocfg_empty.answered, autocfg_empty.stderr.as_str()), (0, true, ""));
         assert!(autocfg_empty.subject.as_str().starts_with(super::RUSTC_PROBE_PREFIX), "{}", autocfg_empty.subject.as_str());
@@ -965,7 +953,6 @@ mod tests {
             b"pub fn probe() { let _ = 1f64.total_cmp(&2f64); }",
             HOST,
             &decoded_table,
-            alloc,
         );
         assert_eq!((num_traits.code, num_traits.answered), (0, true));
 
@@ -975,7 +962,6 @@ mod tests {
             b"#![feature(no_debug)]\n",
             HOST,
             &decoded_table,
-            alloc,
         );
         assert_eq!((bad_feat.code, bad_feat.answered), (1, true));
         assert!(bad_feat.stderr.as_str().contains("E0557"), "{}", bad_feat.stderr.as_str());
@@ -986,12 +972,11 @@ mod tests {
             b"pub fn definitely_unknown_probe_item_xyz() {}",
             HOST,
             &decoded_table,
-            alloc,
         );
         assert_eq!((unknown.code, unknown.answered), (REFUSED_CODE, false));
         assert!(unknown.stderr.as_str().contains("not answered by the pinned probe table"), "{}", unknown.stderr.as_str());
 
-        let print_cfg = super::ask_rustc_probe(&["--print", "cfg"], b"", HOST, &decoded_table, alloc);
+        let print_cfg = super::ask_rustc_probe(&["--print", "cfg"], b"", HOST, &decoded_table);
         assert_eq!((print_cfg.code, print_cfg.answered), (REFUSED_CODE, false));
         assert!(print_cfg.stderr.as_str().contains("--print cfg"), "{}", print_cfg.stderr.as_str());
 
@@ -1005,7 +990,7 @@ mod tests {
             &["--crate-type=lib", "--emit=metadata=/out/foo.rmeta", "-"][..],
             &["--crate-type=bin", "--emit=metadata", "-"][..],
         ] {
-            let refused = super::ask_rustc_probe(artifact_args, b"#![no_std]\n", HOST, &decoded_table, alloc);
+            let refused = super::ask_rustc_probe(artifact_args, b"#![no_std]\n", HOST, &decoded_table);
             assert_eq!(
                 (refused.code, refused.answered),
                 (REFUSED_CODE, false),
@@ -1021,28 +1006,27 @@ mod tests {
             &["--crate-type=lib", "--emit=dep-info,metadata", "--out-dir=/tmp/out", "--cfg=anyhow_build_probe", "-"][..],
             &["--crate-type=lib", "--emit=llvm-ir", "--out-dir", "/tmp/out", "-"][..],
         ] {
-            let ok = super::ask_rustc_probe(ok_probe_args, b"#![no_std]\n", HOST, &decoded_table, alloc);
+            let ok = super::ask_rustc_probe(ok_probe_args, b"#![no_std]\n", HOST, &decoded_table);
             assert_eq!((ok.code, ok.answered), (0, true), "probe args should be accepted: {ok_probe_args:?}");
         }
     }
 
     #[test]
     fn probe_rpc_wire_codecs_round_trip_and_reject_malformed_frames() {
-        let alloc = blaze_own::testing::heap().alloc();
         let token = [0x5au8; super::RPC_TOKEN_LEN];
 
         // 1. RpcReady round-trip + truncation + zero timeout rejected.
         let ready = super::RpcReady { token, timeout_ms: 45_000 };
-        let mut ready_buf = GuardedVec::new_in(alloc);
+        let mut ready_buf = Vec::new();
         super::encode_rpc_ready(&ready, &mut ready_buf);
         assert_eq!(super::decode_rpc_ready(ready_buf.as_slice()), Ok(ready));
         assert_eq!(super::decode_rpc_ready(&ready_buf.as_slice()[..ready_buf.len() - 1]), Err(ShimError::RpcReady));
-        let mut zero_timeout = GuardedVec::new_in(alloc);
+        let mut zero_timeout = Vec::new();
         super::encode_rpc_ready(&super::RpcReady { token, timeout_ms: 0 }, &mut zero_timeout);
         assert_eq!(super::decode_rpc_ready(zero_timeout.as_slice()), Err(ShimError::RpcReady));
 
         // 2. Doorbell round-trip (Probe + Quit) + path-traversal id rejected.
-        let mut db_buf = GuardedVec::new_in(alloc);
+        let mut db_buf = Vec::new();
         super::encode_rpc_doorbell(&token, "1234-0", &mut db_buf).required("encode probe doorbell");
         assert!(db_buf.len() < 512, "doorbell must stay strictly under POSIX PIPE_BUF");
         db_buf.push(super::DOORBELL_QUIT);
@@ -1052,23 +1036,23 @@ mod tests {
         assert_eq!(msg2, super::RpcDoorbell::Quit);
         assert_eq!(used1 + used2, db_buf.len());
         assert_eq!(super::decode_rpc_doorbell(&db_buf.as_slice()[..used1 - 1]), Ok(None));
-        let mut bad_db = GuardedVec::new_in(alloc);
+        let mut bad_db = Vec::new();
         assert_eq!(super::encode_rpc_doorbell(&token, "../escape", &mut bad_db), Err(ShimError::RpcDoorbell));
 
         // 3. ProbeRpcRequest round-trip + trailing/truncated bytes rejected.
         let args = ["--cfg=anyhow_build_probe", "--edition=2018", "--crate-type=lib", "--emit=dep-info,metadata", "nightly.rs"];
         let env = [("RUSTC_BOOTSTRAP", "-1")];
         let snippet = b"#![feature(error_generic_member_access)]\n";
-        let mut req_buf = GuardedVec::new_in(alloc);
+        let mut req_buf = Vec::new();
         super::encode_probe_rpc_request(&token, false, &args, &env, snippet, &mut req_buf).required("encode request");
-        let req = super::decode_probe_rpc_request(req_buf.as_slice(), alloc).required("decode request");
+        let req = super::decode_probe_rpc_request(req_buf.as_slice()).required("decode request");
         assert_eq!(req.token, token);
         assert!(!req.stdout_read);
         assert_eq!(req.args.as_slice(), &args);
         assert_eq!(req.env.as_slice(), &env);
         assert_eq!(req.snippet, snippet);
         assert_eq!(
-            super::decode_probe_rpc_request(&req_buf.as_slice()[..req_buf.len() - 1], alloc),
+            super::decode_probe_rpc_request(&req_buf.as_slice()[..req_buf.len() - 1]),
             Err(ShimError::RpcRequest)
         );
 
@@ -1081,7 +1065,7 @@ mod tests {
             stdout: b"",
             stderr: b"error[E0554]: `#![feature]` may not be used on the stable release channel\n",
         };
-        let mut res_buf = GuardedVec::new_in(alloc);
+        let mut res_buf = Vec::new();
         super::encode_probe_rpc_response(&resp_in, &mut res_buf).required("encode response");
         let resp_out = super::decode_probe_rpc_response(res_buf.as_slice()).required("decode response");
         assert_eq!(resp_out, resp_in);
@@ -1090,13 +1074,12 @@ mod tests {
 
     #[test]
     fn cargo_metadata_is_refused_honestly_with_exit_127() {
-        let alloc = blaze_own::testing::heap().alloc();
         for args in [
             &["metadata", "--all-features", "--format-version", "1", "--manifest-path", "/work/pkg/Cargo.toml"][..],
             &["metadata", "--no-deps", "--format-version=1"][..],
             &["metadata"][..],
         ] {
-            let reply = ask("/run/bin/cargo", args, Some(&PINS), alloc);
+            let reply = ask("/run/bin/cargo", args, Some(&PINS));
             assert_eq!((reply.code, reply.answered), (REFUSED_CODE, false), "must refuse {args:?}");
             assert!(reply.stdout.is_empty());
             assert!(

@@ -9,7 +9,6 @@ use crate::tests::Required;
 use core::cell::Cell;
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 
 use crate::probe_ask::Snippet;
 use crate::probe_check::fake::{FakeChecker, FakeRow, FakeVerdict, MemRecords, Twice};
@@ -101,20 +100,20 @@ fn id() -> CheckerId {
     checker_id(&ContentId([1; 32]), &["default_field_values", "never_type"], &ContentId([2; 32]))
 }
 
-fn asked<'a, 's>(args: &[&'s str], source: &'s str, child: &Child<'s>, alloc: Alloc<'a>) -> Result<Probe<'a, 's>, Refused> {
-    let line = read_line(args, alloc)?;
-    probe(line, args, source.as_bytes(), child, alloc)
+fn asked<'s>(args: &[&'s str], source: &'s str, child: &Child<'s>) -> Result<Probe<'s>, Refused> {
+    let line = read_line(args)?;
+    probe(line, args, source.as_bytes(), child)
 }
 
-fn compile<'a, 's>(args: &[&'s str], source: &'s str, child: &Child<'s>, alloc: Alloc<'a>) -> CompileProbe<'a, 's> {
-    match asked(args, source, child, alloc) {
+fn compile<'s>(args: &[&'s str], source: &'s str, child: &Child<'s>) -> CompileProbe<'s> {
+    match asked(args, source, child) {
         Ok(Probe::Asks(Question::Compile(c))) => c,
         other => panic!("{args:?} is not a try-compile: {other:?}"),
     }
 }
 
-fn key_of(args: &[&str], source: &str, child: &Child<'_>, checker: &CheckerId, alloc: Alloc<'_>) -> ProbeKey {
-    match asked(args, source, child, alloc) {
+fn key_of(args: &[&str], source: &str, child: &Child<'_>, checker: &CheckerId) -> ProbeKey {
+    match asked(args, source, child) {
         Ok(Probe::Asks(question)) => question.key(checker),
         other => panic!("{args:?} asks the checker nothing: {other:?}"),
     }
@@ -128,8 +127,7 @@ fn key_of(args: &[&str], source: &str, child: &Child<'_>, checker: &CheckerId, a
 /// proc-macro2's targets are the host.
 #[test]
 fn probe_check_the_real_lines_read_as_their_questions() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let rustix = compile(RUSTIX_038, RUSTIX_038_SNIPPET, &QUIET, alloc);
+    let rustix = compile(RUSTIX_038, RUSTIX_038_SNIPPET, &QUIET);
     assert_eq!((rustix.target, rustix.edition, rustix.line.input), (HOST, Edition::E2015, Snippet::Stdin));
     assert_eq!(&rustix.line.crate_types[..], ["rlib"]);
     assert!(!rustix.line.codegen && rustix.line.emits.has("metadata") && !rustix.line.emits.has("link"));
@@ -138,7 +136,7 @@ fn probe_check_the_real_lines_read_as_their_questions() {
     assert!(rustix.env.is_empty() && rustix.bootstrap.is_none());
 
     for (args, snippet) in [(INDEXMAP, INDEXMAP_SNIPPET), (BIGDECIMAL, BIGDECIMAL_SNIPPET)] {
-        let c = compile(args, snippet, &QUIET, alloc);
+        let c = compile(args, snippet, &QUIET);
         assert_eq!((c.target, c.edition), (HOST, Edition::E2015));
         assert_eq!(&c.line.crate_types[..], ["lib"]);
         assert!(c.line.codegen && c.line.emits.has("llvm-ir"), "autocfg's --emit=llvm-ir generates code");
@@ -147,24 +145,24 @@ fn probe_check_the_real_lines_read_as_their_questions() {
 
     let env = [("RUSTC_BOOTSTRAP", "1"), ("OUT_DIR", "/out")];
     let bootstrapped = Child { host: HOST, env: &env, stdout_read: false };
-    let pm2 = compile(PROC_MACRO2, PROC_MACRO2_SNIPPET, &bootstrapped, alloc);
+    let pm2 = compile(PROC_MACRO2, PROC_MACRO2_SNIPPET, &bootstrapped);
     assert_eq!((pm2.target, pm2.edition, pm2.line.input), (WASM, Edition::E2021, Snippet::File("build/probe.rs")));
     assert_eq!(pm2.line.cap_lints, Some("allow"));
     assert!(!pm2.line.codegen && pm2.line.emits.has("dep-info") && pm2.line.emits.has("metadata"));
     assert_eq!(pm2.crate_name, CrateName::Plain("proc_macro2"));
     assert_eq!(pm2.bootstrap, Some("1"));
     assert_eq!(&pm2.env[..], [("RUSTC_BOOTSTRAP", Some("1"))], "its `option_env!(\"RUSTC_BOOTSTRAP\")` is held");
-    let unset = compile(PROC_MACRO2, PROC_MACRO2_SNIPPET, &QUIET, alloc);
+    let unset = compile(PROC_MACRO2, PROC_MACRO2_SNIPPET, &QUIET);
     assert_eq!(&unset.env[..], [("RUSTC_BOOTSTRAP", None)]);
 
-    let thiserror = compile(THISERROR_2016, "", &QUIET, alloc);
+    let thiserror = compile(THISERROR_2016, "", &QUIET);
     assert_eq!((thiserror.target, thiserror.edition, thiserror.line.cap_lints), (WASM, Edition::E2018, Some("allow")));
 
-    assert!(matches!(asked(&["--version"], "", &QUIET, alloc), Ok(Probe::Version { verbose: false, host: HOST })));
-    assert!(matches!(asked(&["-vV"], "", &QUIET, alloc), Ok(Probe::Version { verbose: true, host: HOST })));
-    let Ok(Probe::Asks(Question::Print(cfg))) = asked(&["--print", "cfg", "--target", WASM], "", &QUIET, alloc) else { panic!("--print cfg") };
+    assert!(matches!(asked(&["--version"], "", &QUIET), Ok(Probe::Version { verbose: false, host: HOST })));
+    assert!(matches!(asked(&["-vV"], "", &QUIET), Ok(Probe::Version { verbose: true, host: HOST })));
+    let Ok(Probe::Asks(Question::Print(cfg))) = asked(&["--print", "cfg", "--target", WASM], "", &QUIET) else { panic!("--print cfg") };
     assert_eq!((cfg.what, cfg.target), (PrintKind::Cfg, WASM));
-    let Ok(Probe::Asks(Question::Print(list))) = asked(&["--print=target-list"], "", &QUIET, alloc) else { panic!("--print target-list") };
+    let Ok(Probe::Asks(Question::Print(list))) = asked(&["--print=target-list"], "", &QUIET) else { panic!("--print target-list") };
     assert_eq!((list.what, list.target), (PrintKind::Other("target-list"), HOST));
     println!("probe_check: real lines read");
 }
@@ -177,9 +175,8 @@ fn probe_check_the_real_lines_read_as_their_questions() {
 /// Control: hash `c.crate_name.name()` in `Question::key` and the first assertion fails.
 #[test]
 fn probe_check_two_spellings_share_a_key() {
-    let alloc = blaze_own::testing::heap().alloc();
     let checker = id();
-    let key = |args: &[&str], source: &str, child: &Child<'_>| key_of(args, source, child, &checker, alloc);
+    let key = |args: &[&str], source: &str, child: &Child<'_>| key_of(args, source, child, &checker);
     let base = key(INDEXMAP, INDEXMAP_SNIPPET, &QUIET);
     let respelled = ["--target=aarch64-apple-darwin", "--emit=llvm-ir", "--crate-type", "lib", "--crate-name=autocfg_ffff_0", "--out-dir=/elsewhere", "-"];
     assert_eq!(base, key(&respelled, INDEXMAP_SNIPPET, &QUIET), "names, folders, order or spelling split one question");
@@ -198,7 +195,7 @@ fn probe_check_two_spellings_share_a_key() {
     assert_ne!(base, key(&opt, INDEXMAP_SNIPPET, &QUIET), "-C opt-level (debug_assertions) is not keyed");
     assert_ne!(base, key(INDEXMAP, BIGDECIMAL_SNIPPET, &QUIET), "the snippet is not keyed");
     let other = checker_id(&ContentId([1; 32]), &["default_field_values"], &ContentId([2; 32]));
-    assert_ne!(base, key_of(INDEXMAP, INDEXMAP_SNIPPET, &QUIET, &other, alloc), "the implemented features are not keyed");
+    assert_ne!(base, key_of(INDEXMAP, INDEXMAP_SNIPPET, &QUIET, &other), "the implemented features are not keyed");
     let named = [("CARGO_PKG_NAME", "a")];
     let renamed = [("CARGO_PKG_NAME", "b")];
     let reads = "pub fn probe() { let _ = env!(\"CARGO_PKG_NAME\"); }";
@@ -216,8 +213,7 @@ fn probe_check_two_spellings_share_a_key() {
 /// Control: add `made-up` to `CODEGEN_DROPPED` and the first assertion fails.
 #[test]
 fn probe_check_a_flag_not_understood_is_refused_by_name() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let refused = |args: &[&str], child: &Child<'_>| asked(args, "", child, alloc).err();
+    let refused = |args: &[&str], child: &Child<'_>| asked(args, "", child).err();
     assert_eq!(refused(&["--crate-type=lib", "-C", "made-up=1", "-"], &QUIET), Some(Refused { at: 2, why: Why::Codegen }));
     assert_eq!(refused(&["-Cmade-up=1", "--crate-type=lib", "-"], &QUIET), Some(Refused { at: 0, why: Why::Codegen }));
     assert_eq!(refused(&["--crate-type=lib", "-Z", "treat-err-as-bug", "-"], &QUIET), Some(Refused { at: 2, why: Why::Unstable }));
@@ -237,11 +233,11 @@ fn probe_check_a_flag_not_understood_is_refused_by_name() {
     // rustc's own refusals of the line: answered exit 1 with no checker.
     let rows: [FakeRow<'_>; 0] = [];
     let checker = FakeChecker { id: id(), rows: &rows, calls: Cell::new(0) };
-    let mut records = MemRecords::new(alloc);
+    let mut records = MemRecords::new();
     for args in [&["--edition=2017", "--crate-type=lib", "-"][..], &["--crate-name=a-b", "--crate-type=lib", "-"][..]] {
-        let p = asked(args, "", &QUIET, alloc).required("a line rustc refuses itself");
+        let p = asked(args, "", &QUIET).required("a line rustc refuses itself");
         assert!(matches!(p, Probe::Rejected { .. }), "{args:?}: {p:?}");
-        let exit = answer(&p, &checker, &mut records, alloc).required("answered from the line");
+        let exit = answer(&p, &checker, &mut records).required("answered from the line");
         assert_eq!(exit.code, 1);
         assert!(exit.stderr.starts_with(b"error"), "{args:?}");
     }
@@ -256,17 +252,16 @@ fn probe_check_a_flag_not_understood_is_refused_by_name() {
 /// Control: skip `records.put` in `answer` and the second ask calls the checker again.
 #[test]
 fn probe_check_an_answer_is_stored_once_and_read_by_the_next_script() {
-    let alloc = blaze_own::testing::heap().alloc();
     let rows = [
         FakeRow { source: INDEXMAP_SNIPPET.as_bytes(), target: HOST, verdict: FakeVerdict::Accepted },
         FakeRow { source: THUMB_SNIPPET.as_bytes(), target: HOST, verdict: FakeVerdict::Rejected("error: invalid register `r7`: unknown register") },
         FakeRow { source: b"cfg", target: WASM, verdict: FakeVerdict::Printed("panic=\"abort\"\ntarget_arch=\"wasm32\"\n") },
     ];
     let checker = FakeChecker { id: id(), rows: &rows, calls: Cell::new(0) };
-    let mut records = MemRecords::new(alloc);
-    let ask = |args: &[&str], source: &str, records: &mut MemRecords<'_>| {
-        let p = asked(args, source, &QUIET, alloc).required("a question");
-        answer(&p, &checker, records, alloc).required("answered")
+    let mut records = MemRecords::new();
+    let ask = |args: &[&str], source: &str, records: &mut MemRecords| {
+        let p = asked(args, source, &QUIET).required("a question");
+        answer(&p, &checker, records).required("answered")
     };
     let first = ask(INDEXMAP, INDEXMAP_SNIPPET, &mut records);
     assert_eq!((first.code, &first.stdout[..], &first.stderr[..]), (0, &b""[..], &b""[..]));
@@ -284,7 +279,7 @@ fn probe_check_an_answer_is_stored_once_and_read_by_the_next_script() {
     let cfg = ask(&["--print", "cfg", "--target", WASM], "", &mut records);
     assert_eq!((cfg.code, &cfg.stdout[..]), (0, &b"panic=\"abort\"\ntarget_arch=\"wasm32\"\n"[..]));
     let version = ask(&["-vV"], "", &mut records);
-    assert_eq!(&version.stdout[..], crate::probe::version(true, HOST, alloc).as_bytes());
+    assert_eq!(&version.stdout[..], crate::probe::version(true, HOST).as_bytes());
     assert_eq!((checker.calls.get(), records.writes), (3, 3), "a version is the pin's, asked of no checker");
     println!("probe_check: answered once");
 }
@@ -297,18 +292,17 @@ fn probe_check_an_answer_is_stored_once_and_read_by_the_next_script() {
 /// ask is exit 1 from the record.
 #[test]
 fn probe_check_unknown_stops_the_script_and_is_not_stored() {
-    let alloc = blaze_own::testing::heap().alloc();
     let gap = [FakeRow { source: PROC_MACRO2_SNIPPET.as_bytes(), target: WASM, verdict: FakeVerdict::Incomplete }];
     let checker = FakeChecker { id: id(), rows: &gap, calls: Cell::new(0) };
-    let mut records = MemRecords::new(alloc);
-    let p = asked(PROC_MACRO2, PROC_MACRO2_SNIPPET, &QUIET, alloc).required("a question");
-    let Err(Stop::Unknown { key, cause: Cause::Incomplete { .. } }) = answer(&p, &checker, &mut records, alloc) else { panic!("an incomplete check answered") };
+    let mut records = MemRecords::new();
+    let p = asked(PROC_MACRO2, PROC_MACRO2_SNIPPET, &QUIET).required("a question");
+    let Err(Stop::Unknown { key, cause: Cause::Incomplete { .. } }) = answer(&p, &checker, &mut records) else { panic!("an incomplete check answered") };
     assert_eq!(records.writes, 0, "an unknown was stored");
-    assert_eq!(records.get(&key, alloc).map(|found| found.is_none()), Ok(true));
+    assert_eq!(records.get(&key).map(|found| found.is_none()), Ok(true));
 
     let fixed = [FakeRow { source: PROC_MACRO2_SNIPPET.as_bytes(), target: WASM, verdict: FakeVerdict::Accepted }];
     let fixed = FakeChecker { id: id(), rows: &fixed, calls: Cell::new(0) };
-    let exit = answer(&p, &fixed, &mut records, alloc).required("answered once the checker can");
+    let exit = answer(&p, &fixed, &mut records).required("answered once the checker can");
     assert_eq!(exit.code, 0);
     assert_eq!((fixed.calls.get(), records.writes), (1, 1));
 
@@ -319,11 +313,11 @@ fn probe_check_unknown_stops_the_script_and_is_not_stored() {
         FakeRow { source: INDEXMAP_SNIPPET.as_bytes(), target: HOST, verdict: FakeVerdict::ReadsEnv("RUSTC_BOOTSTRAP") },
     ];
     let reader = FakeChecker { id: id(), rows: &reads, calls: Cell::new(0) };
-    let p = asked(INDEXMAP, built, &QUIET, alloc).required("a question");
-    let Err(Stop::Unknown { cause: Cause::EnvOutsideKey { name }, .. }) = answer(&p, &reader, &mut records, alloc) else { panic!("a read outside the key answered") };
+    let p = asked(INDEXMAP, built, &QUIET).required("a question");
+    let Err(Stop::Unknown { cause: Cause::EnvOutsideKey { name }, .. }) = answer(&p, &reader, &mut records) else { panic!("a read outside the key answered") };
     assert_eq!(name.as_str(), "CARGO_PKG_NAME");
-    let p = asked(INDEXMAP, INDEXMAP_SNIPPET, &QUIET, alloc).required("a question");
-    assert_eq!(answer(&p, &reader, &mut records, alloc).required("RUSTC_BOOTSTRAP is keyed on its own").code, 0);
+    let p = asked(INDEXMAP, INDEXMAP_SNIPPET, &QUIET).required("a question");
+    assert_eq!(answer(&p, &reader, &mut records).required("RUSTC_BOOTSTRAP is keyed on its own").code, 0);
     assert_eq!(records.writes, 2);
     println!("probe_check: unknown stops, never stored");
 }
@@ -333,33 +327,31 @@ fn probe_check_unknown_stops_the_script_and_is_not_stored() {
 /// Prints "probe_check: records round-trip".
 #[test]
 fn probe_check_records_round_trip() {
-    let alloc = blaze_own::testing::heap().alloc();
     for stored in [Stored::Accepted, Stored::Rejected { first: "error[E0599]: no method" }, Stored::Printed { text: "unix\n" }] {
-        let bytes = encode(&stored, alloc);
+        let bytes = encode(&stored);
         assert_eq!(decode(&bytes), Ok(stored));
         assert!(decode(&bytes[..bytes.len() - 1]).is_err() || matches!(stored, Stored::Accepted));
         let mut longer = bytes;
         longer.push(0);
         assert!(decode(&longer).is_err(), "{stored:?} with a byte more");
     }
-    let mut records = MemRecords::new(alloc);
+    let mut records = MemRecords::new();
     let key = ProbeKey(ContentId([9; 32]));
-    assert_eq!(records.put(&key, &encode(&Stored::Accepted, alloc)), Ok(()));
-    assert_eq!(records.put(&key, &encode(&Stored::Accepted, alloc)), Ok(()));
-    assert_eq!(records.put(&key, &encode(&Stored::Rejected { first: "error" }, alloc)), Err(Twice(key)));
+    assert_eq!(records.put(&key, &encode(&Stored::Accepted)), Ok(()));
+    assert_eq!(records.put(&key, &encode(&Stored::Accepted)), Ok(()));
+    assert_eq!(records.put(&key, &encode(&Stored::Rejected { first: "error" })), Err(Twice(key)));
     assert_eq!(records.writes, 1);
     println!("probe_check: records round-trip");
 }
 
 #[test]
 fn stored_answer_must_match_the_question_kind() {
-    let alloc = blaze_own::testing::heap().alloc();
     let checker = FakeChecker { id: id(), rows: &[], calls: Cell::new(0) };
-    let mut records = MemRecords::new(alloc);
+    let mut records = MemRecords::new();
     let args = ["--print=cfg"];
-    let key = key_of(&args, "", &QUIET, &checker.id, alloc);
-    records.put(&key, &encode(&Stored::Accepted, alloc)).required("planted compile record");
-    let print = asked(&args, "", &QUIET, alloc).required("print probe");
-    assert!(matches!(answer(&print, &checker, &mut records, alloc), Err(Stop::Malformed { at: 0, .. })));
+    let key = key_of(&args, "", &QUIET, &checker.id);
+    records.put(&key, &encode(&Stored::Accepted)).required("planted compile record");
+    let print = asked(&args, "", &QUIET).required("print probe");
+    assert!(matches!(answer(&print, &checker, &mut records), Err(Stop::Malformed { at: 0, .. })));
     assert_eq!(checker.calls.get(), 0);
 }

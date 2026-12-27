@@ -8,17 +8,13 @@
 //! recomputing `log -1` costs one read of HEAD and its ref, plus the object only when HEAD moved
 //! or the record is new.
 
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
 use crate::git_store::{
     Kind, Oid, oid_of,
     store::{self, Base, Commit, Idx},
 };
-use blaze_own::Alloc;
-use blaze_own::cap::{String as CapString, Vec};
-
+use std::string::String as CapString;
+use std::vec::Vec;
 use crate::git::{FileKind, GitFile, GitFiles, LinkUnread, Refused, StoreFile};
-use crate::guarded::{Guarded, GuardedString, Scratch, dedup_sorted, guard};
 
 /// The most bytes of one object, inflated; a larger one is refused.
 pub(crate) const MOST_OBJECT: u64 = 64 << 20;
@@ -38,33 +34,33 @@ const MOST_INDEX_PATH: usize = 4096;
 const MOST_INDEX_PATH_BYTES: usize = 256 << 20;
 
 /// The object folders: the repository's, then each alternate's.
-pub(crate) struct Store<'a> {
-    dirs: Scratch<'a, Guarded<'a, CapString>>,
-    packs: Option<Scratch<'a, Pack<'a>>>,
+pub(crate) struct Store {
+    dirs: Vec<CapString>,
+    packs: Option<Vec<Pack>>,
 }
 
 /// One snapshot per store. Only open packs reached by a lookup, and share their
 /// verified bytes and reverse index across every blob compared by status.
-struct Pack<'a> {
+struct Pack {
     id: Oid,
-    index_path: Guarded<'a, CapString>,
-    path: Guarded<'a, CapString>,
-    index: Option<Scratch<'a, u8>>,
-    offsets: Option<ReverseIndex<'a>>,
+    index_path: CapString,
+    path: CapString,
+    index: Option<Vec<u8>>,
+    offsets: Option<ReverseIndex>,
 }
 
-struct ReverseIndex<'a> {
+struct ReverseIndex {
     end: u64,
-    starts: Scratch<'a, u64>,
+    starts: Vec<u64>,
 }
 
-impl<'a> Pack<'a> {
-    fn index(&mut self, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<(Idx<'_>, &str, &mut Option<ReverseIndex<'a>>), Refused> {
+impl Pack {
+    fn index(&mut self, files: &mut impl GitFiles) -> Result<(Idx<'_>, &str, &mut Option<ReverseIndex>), Refused> {
         let file = StoreFile::Idx(self.id);
         let refuse = |(at, why)| Refused::Store { file, at, why };
         if self.index.is_none() {
-            let mut bytes = Scratch::new(alloc);
-            if !files.read(&self.index_path.0, &mut bytes, alloc) {
+            let mut bytes = Vec::new();
+            if !files.read(&self.index_path, &mut bytes) {
                 return Err(refuse((0, store::StoreWhy::IdxShort)));
             }
             let idx = Idx::parse(&bytes, MOST_IDX_OBJECTS).map_err(refuse)?;
@@ -74,22 +70,22 @@ impl<'a> Pack<'a> {
         }
         let bytes = self.index.as_ref().ok_or(refuse((0, store::StoreWhy::IdxShort)))?;
         let idx = Idx::parse(bytes, MOST_IDX_OBJECTS).map_err(refuse)?;
-        Ok((idx, self.path.0.as_str(), &mut self.offsets))
+        Ok((idx, self.path.as_str(), &mut self.offsets))
     }
 }
 
-impl<'a> Store<'a> {
+impl Store {
     /// `common/objects` and its `info/alternates` (one level; an alternate with its own
     /// alternates is refused rather than followed).
-    pub(crate) fn open(common: &str, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Self, Refused> {
-        let mut objects = guard(CapString::from(common), alloc);
+    pub(crate) fn open(common: &str, files: &mut impl GitFiles) -> Result<Self, Refused> {
+        let mut objects = CapString::from(common);
         if !common.is_empty() {
-            objects.0.push('/');
+            objects.push('/');
         }
-        objects.0.push_str("objects");
-        let mut dirs = Scratch::new(alloc);
-        let mut bytes = Scratch::new(alloc);
-        if files.read(&crate::git::join(&objects.0, "info/alternates", alloc).0, &mut bytes, alloc) {
+        objects.push_str("objects");
+        let mut dirs = Vec::new();
+        let mut bytes = Vec::new();
+        if files.read(&crate::git::join(&objects, "info/alternates"), &mut bytes) {
             let text = core::str::from_utf8(&bytes)
                 .map_err(|why| Refused::FileUtf8 { file: GitFile::Alternates, at: 0, why })?;
             for line in text.lines() {
@@ -99,9 +95,9 @@ impl<'a> Store<'a> {
                 if dirs.len() == MOST_ALTERNATES {
                     return Err(Refused::Malformed(GitFile::Alternates));
                 }
-                let dir = crate::git::locate(&objects.0, line, GitFile::Alternates, files, alloc)?;
-                let mut nested = Scratch::new(alloc);
-                if files.read(&crate::git::join(&dir.0, "info/alternates", alloc).0, &mut nested, alloc) {
+                let dir = crate::git::locate(&objects, line, GitFile::Alternates, files)?;
+                let mut nested = Vec::new();
+                if files.read(&crate::git::join(&dir, "info/alternates"), &mut nested) {
                     return Err(Refused::NestedAlternates);
                 }
                 dirs.push(dir);
@@ -109,7 +105,7 @@ impl<'a> Store<'a> {
         }
         dirs.insert(0, objects);
         for dir in dirs.iter() {
-            if files.stat(&crate::git::join(&dir.0, "pack/multi-pack-index", alloc).0).is_some() {
+            if files.stat(&crate::git::join(&dir, "pack/multi-pack-index")).is_some() {
                 return Err(Refused::MultiPackIndex);
             }
         }
@@ -117,14 +113,14 @@ impl<'a> Store<'a> {
     }
 
     /// The `pack-<id>` names under each folder, sorted.
-    fn packs(&mut self, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<&mut [Pack<'a>], Refused> {
+    fn packs(&mut self, files: &mut impl GitFiles) -> Result<&mut [Pack], Refused> {
         if let Some(ref mut packs) = self.packs {
             return Ok(packs.as_mut_slice());
         }
-        let mut out = Scratch::new(alloc);
+        let mut out = Vec::new();
         for dir in self.dirs.iter() {
-            let mut names = Scratch::new(alloc);
-            files.list(&crate::git::join(&dir.0, "pack", alloc).0, &mut names, alloc);
+            let mut names = Vec::new();
+            files.list(&crate::git::join(&dir, "pack"), &mut names);
             for name in names.iter() {
                 let Some(id) = name.strip_prefix("pack-").and_then(|rest| rest.strip_suffix(".idx")) else { continue };
                 let id = Oid::parse_hex(id.as_bytes()).ok_or(Refused::Malformed(GitFile::PackName))?;
@@ -133,8 +129,8 @@ impl<'a> Store<'a> {
                 }
                 out.push(Pack {
                     id,
-                    index_path: Self::pack_path(&dir.0, &id, ".idx", alloc),
-                    path: Self::pack_path(&dir.0, &id, ".pack", alloc),
+                    index_path: Self::pack_path(&dir, &id, ".idx"),
+                    path: Self::pack_path(&dir, &id, ".pack"),
                     index: None,
                     offsets: None,
                 });
@@ -143,10 +139,10 @@ impl<'a> Store<'a> {
         Ok(self.packs.insert(out).as_mut_slice())
     }
 
-    fn pack_path(dir: &str, id: &Oid, ext: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
-        let mut out = crate::git::join(dir, "pack/pack-", alloc);
-        out.0.push_str(const_hex::encode_to_str(&id.0, &mut [0; 40]).expect("exact hex output buffer"));
-        out.0.push_str(ext);
+    fn pack_path(dir: &str, id: &Oid, ext: &str) -> CapString {
+        let mut out = crate::git::join(dir, "pack/pack-");
+        out.push_str(const_hex::encode_to_str(&id.0, &mut [0; 40]).expect("exact hex output buffer"));
+        out.push_str(ext);
         out
     }
 
@@ -154,31 +150,30 @@ impl<'a> Store<'a> {
     /// decoder owns its output format, so neither loose nor packed bytes need a copy.
     pub(crate) fn read<R>(
         &mut self, oid: &Oid, files: &mut impl GitFiles, inspect: impl FnOnce(Kind, &[u8]) -> R,
-        alloc: Alloc<'a>,
     ) -> Result<R, Refused> {
         let mut digits = [0; 40];
         let hex = const_hex::encode_to_str(&oid.0, &mut digits).expect("exact hex output buffer");
         let prefix = hex.get(..2).ok_or(Refused::Malformed(GitFile::Head))?;
         let suffix = hex.get(2..).ok_or(Refused::Malformed(GitFile::Head))?;
-        let mut file = Scratch::new(alloc);
+        let mut file = Vec::new();
         for dir in self.dirs.iter() {
             file.clear();
-            let mut path = crate::git::join(&dir.0, prefix, alloc);
-            path.0.push('/');
-            path.0.push_str(suffix);
-            if files.read(&path.0, &mut file, alloc) {
+            let mut path = crate::git::join(&dir, prefix);
+            path.push('/');
+            path.push_str(suffix);
+            if files.read(&path, &mut file) {
                 let mut whole = std::vec::Vec::new();
-                let (kind, body) = store::loose(&file, oid, MOST_OBJECT, alloc, &mut whole)
+                let (kind, body) = store::loose(&file, oid, MOST_OBJECT, &mut whole)
                     .map_err(|(at, why)| Refused::Store { file: StoreFile::Loose(*oid), at, why })?;
                 return Ok(inspect(kind, whole.get(body..).ok_or(Refused::ObjectMissing(*oid))?));
             }
         }
-        let packs = self.packs(files, alloc)?;
+        let packs = self.packs(files)?;
         for pack in packs.iter_mut() {
             let id = pack.id;
-            let (idx, path, offsets) = pack.index(files, alloc)?;
+            let (idx, path, offsets) = pack.index(files)?;
             let Ok(found) = idx.search(oid) else { continue };
-            return read_packed(&idx, found, id, path, oid, files, inspect, offsets, alloc);
+            return read_packed(&idx, found, id, path, oid, files, inspect, offsets);
         }
         Err(Refused::ObjectMissing(*oid))
     }
@@ -186,19 +181,19 @@ impl<'a> Store<'a> {
     /// git's abbreviation of `oid` (`find_unique_abbrev` in git 2.51's object-name.c): at least
     /// `ceil((msb(n) + 1) / 2)` and at least 7 hex digits, `n` the objects of every pack index,
     /// then lengthened until no other object (packed or loose) shares the prefix.
-    pub(crate) fn abbrev(&mut self, oid: &Oid, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<usize, Refused> {
-        self.abbrev_min(oid, None, files, alloc)
+    pub(crate) fn abbrev(&mut self, oid: &Oid, files: &mut impl GitFiles) -> Result<usize, Refused> {
+        self.abbrev_min(oid, None, files)
     }
 
     /// git's abbreviation of `oid` with an optional explicit minimum length (`--short=N` clamps
     /// `N` to `4..=40`; `None` uses git's auto length `max(7, ceil((msb(n) + 1) / 2))`), lengthened
     /// until unique across every pack index and loose object in the object store.
-    pub(crate) fn abbrev_min(&mut self, oid: &Oid, min_len: Option<usize>, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<usize, Refused> {
+    pub(crate) fn abbrev_min(&mut self, oid: &Oid, min_len: Option<usize>, files: &mut impl GitFiles) -> Result<usize, Refused> {
         let mut count: u64 = 0;
         let mut shared = 0;
-        let packs = self.packs(files, alloc)?;
+        let packs = self.packs(files)?;
         for pack in packs.iter_mut() {
-            let (idx, _, _) = pack.index(files, alloc)?;
+            let (idx, _, _) = pack.index(files)?;
             count += u64::from(idx.len());
             shared = shared.max(idx.shared_hex(oid));
         }
@@ -207,9 +202,9 @@ impl<'a> Store<'a> {
         let prefix = hex_text.get(..2).ok_or(Refused::Malformed(GitFile::Head))?;
         let suffix = hex_text.get(2..).ok_or(Refused::Malformed(GitFile::Head))?;
         for dir in self.dirs.iter() {
-            let mut names = Scratch::new(alloc);
-            let path = crate::git::join(&dir.0, prefix, alloc);
-            files.list(&path.0, &mut names, alloc);
+            let mut names = Vec::new();
+            let path = crate::git::join(&dir, prefix);
+            files.list(&path, &mut names);
             for name in names.iter() {
                 if name.len() == 38 && name.bytes().all(|b| b.is_ascii_hexdigit()) && !name.as_bytes().eq_ignore_ascii_case(suffix.as_bytes()) {
                     let same = name.bytes().zip(suffix.as_bytes().iter()).take_while(|(a, b)| a.eq_ignore_ascii_case(*b)).count();
@@ -233,11 +228,10 @@ impl<'a> Store<'a> {
 /// The packed object at `found` in `idx`: its chain of deltas walked back to a whole object
 /// (each step a ranged read of the entry), then applied forward. Iterative, capped at
 /// [`MOST_DEPTH`].
-fn read_packed<'a, R>(
+fn read_packed<R>(
     idx: &Idx<'_>, found: u32, pack: Oid, path: &str, oid: &Oid,
     files: &mut impl GitFiles, inspect: impl FnOnce(Kind, &[u8]) -> R,
-    reverse: &mut Option<ReverseIndex<'a>>,
-    alloc: Alloc<'a>,
+    reverse: &mut Option<ReverseIndex>,
 ) -> Result<R, Refused> {
     let mut out = std::vec::Vec::new();
     let refuse = |at: u64, why| Refused::Store { file: StoreFile::Pack(pack), at, why };
@@ -247,9 +241,9 @@ fn read_packed<'a, R>(
         Some(_) | None => return Err(refuse(0, store::StoreWhy::Entry(crate::git_store::PackWhy::Short))),
     };
     let pack_end = size - 20;
-    let mut window = Scratch::new(alloc);
+    let mut window = Vec::new();
     use crate::git_store::PackWhy;
-    if !files.read_range(path, 0, 12, &mut window, alloc) || window.len() != 12 {
+    if !files.read_range(path, 0, 12, &mut window) || window.len() != 12 {
         return Err(refuse(0, store::StoreWhy::Entry(PackWhy::Short)));
     }
     if !window.starts_with(b"PACK") {
@@ -267,7 +261,7 @@ fn read_packed<'a, R>(
         Some(table) if table.end == pack_end => &table.starts,
         Some(_) => return Err(refuse(0, store::StoreWhy::Entry(PackWhy::Header))),
         None => {
-            let mut offsets = Scratch::new(alloc);
+            let mut offsets = Vec::new();
             for entry in 0..idx.len() {
                 let offset = idx.offset(entry, pack_end).map_err(idx_refuse)?;
                 if !(12..pack_end).contains(&offset) {
@@ -297,13 +291,13 @@ fn read_packed<'a, R>(
             return Err(refuse(at, store::StoreWhy::Entry(crate::git_store::PackWhy::ObjectOver { size: end - at, most: MOST_OBJECT * 2 + 64 })));
         }
         window.clear();
-        let read = { files.read_range(path, at, end - at, window, alloc) };
+        let read = { files.read_range(path, at, end - at, window) };
         if !read || crate::wire_len(window.len()) != end - at {
             return Err(refuse(at, store::StoreWhy::Entry(crate::git_store::PackWhy::Header)));
         }
         store::entry_head(window).map_err(|why| refuse(at, why))
     };
-    let mut chain = Scratch::new(alloc);
+    let mut chain = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut at = idx.offset(found, pack_end).map_err(idx_refuse)?;
     let kind = loop {
@@ -341,16 +335,15 @@ fn read_packed<'a, R>(
         store::apply_delta(&out, &delta, MOST_OBJECT, &mut next).map_err(|why| refuse(delta_at, why))?;
         core::mem::swap(&mut out, &mut next);
     }
-    if oid_of(kind, &out) != *oid && !planted(Plant::NoObjectHashCheck) {
+    if oid_of(kind, &out) != *oid {
         return Err(refuse(0, store::StoreWhy::Id { want: *oid }));
     }
     Ok(inspect(kind, &out))
 }
 
-pub(crate) fn read_commit<'a, R>(
-    store: &mut Store<'a>, oid: &Oid, files: &mut impl GitFiles,
+pub(crate) fn read_commit<R>(
+    store: &mut Store, oid: &Oid, files: &mut impl GitFiles,
     inspect: impl FnOnce(&Commit<'_>) -> Result<R, Refused>,
-    alloc: Alloc<'a>,
 ) -> Result<R, Refused> {
     store.read(oid, files, |kind, body| {
         if kind != Kind::Commit {
@@ -358,8 +351,7 @@ pub(crate) fn read_commit<'a, R>(
         }
         let parsed = Commit::parse(body).map_err(|(at, why)| Refused::Commit { commit: *oid, at, why })?;
         inspect(&parsed)
-    },
-    alloc)?
+    })?
 }
 
 /// Days since 1970-01-01 as (year, month, day) in the proleptic Gregorian calendar (the
@@ -501,7 +493,7 @@ impl BrokenDate {
         self.write_zone(out, false);
     }
 
-    fn write_date_format(&self, out: &mut CapString, run: &mut Scratch<'_, u8>, fmt: crate::git::DateFormat) -> Result<(), Refused> {
+    fn write_date_format(&self, out: &mut CapString, run: &mut Vec<u8>, fmt: crate::git::DateFormat) -> Result<(), Refused> {
         use crate::git::{DateFormat, StrftimePiece, flush_literal};
         match fmt {
             DateFormat::Default => self.write_default(out),
@@ -556,7 +548,7 @@ impl BrokenDate {
 /// prints it in the commit's stored author or committer timezone offset (deterministic, rule 25).
 pub(crate) fn placeholder(
     out: &mut CapString,
-    run: &mut Scratch<'_, u8>,
+    run: &mut Vec<u8>,
     which: crate::git::Placeholder,
     date_format: crate::git::DateFormat,
     commit: &Commit<'_>,
@@ -584,39 +576,9 @@ pub(crate) fn placeholder(
     Ok(())
 }
 
-/// A bug planted on purpose, so the property tests' controls can show their oracles catch it
-/// (rule dst-not-review). Only a test build can plant one; elsewhere [`planted`] is `false`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Plant {
-    #[cfg(test)]
-    None,
-    /// An object read back is returned without its SHA-1 checked against its id.
-    NoObjectHashCheck,
-    /// An index entry's fixed 62 bytes are read before their length is checked.
-    #[cfg(test)]
-    IndexEntryLengthUnchecked,
-}
-
-#[cfg(test)]
-thread_local! {
-    /// The bug planted in this thread's reads; set by a control, `None` otherwise.
-    pub(crate) static PLANT: core::cell::Cell<Plant> = const { core::cell::Cell::new(Plant::None) };
-}
-
-#[cfg(test)]
-fn planted(plant: Plant) -> bool {
-    PLANT.with(|it| it.get() == plant)
-}
-
-#[cfg(not(test))]
-#[inline(always)]
-const fn planted(_: Plant) -> bool {
-    false
-}
-
 /// One entry of `.git/index` that `status` compares.
-pub(crate) struct Entry<'i> {
-    pub path: GuardedString<'i>,
+pub(crate) struct Entry {
+    pub path: String,
     pub ctime: (u32, u32),
     pub mtime: (u32, u32),
     pub ino: u32,
@@ -629,8 +591,8 @@ pub(crate) struct Entry<'i> {
 }
 
 /// `.git/index` read: its entries in order, and the cache tree's root when valid.
-pub(crate) struct Index<'i> {
-    pub entries: Scratch<'i, Entry<'i>>,
+pub(crate) struct Index {
+    pub entries: Vec<Entry>,
     pub root_tree: Option<Oid>,
 }
 
@@ -652,7 +614,7 @@ fn be(bytes: &[u8], at: usize) -> Option<u32> {
 /// root. Unknown optional extensions start with an uppercase letter and can be skipped.
 /// Mandatory extensions are refused. The trailing checksum is not verified per read: git verifies it
 /// itself only on `fsck`, and a hostile index can lie in its entries just as well.
-pub(crate) fn parse_index<'i>(bytes: &[u8], alloc: Alloc<'i>) -> Result<Index<'i>, Refused> {
+pub(crate) fn parse_index(bytes: &[u8]) -> Result<Index, Refused> {
     let bad = |at: usize| Refused::IndexMalformed { at: crate::wire_len(at) };
     if bytes.len() < 12 + 20 || !bytes.starts_with(b"DIRC") {
         return Err(bad(0));
@@ -666,17 +628,13 @@ pub(crate) fn parse_index<'i>(bytes: &[u8], alloc: Alloc<'i>) -> Result<Index<'i
         return Err(Refused::TooManyEntries);
     }
     let end = bytes.len() - 20;
-    let mut entries: Scratch<'i, Entry<'i>> = Scratch::new(alloc);
+    let mut entries: Vec<Entry> = Vec::new();
     let mut remaining_paths = MOST_INDEX_PATH_BYTES;
     let mut at = 12;
-    let mut previous = Scratch::new(alloc);
+    let mut previous = Vec::new();
     for _ in 0..count {
         let start = at;
         let field = |n: usize| be(bytes, start + n * 4).ok_or(bad(start));
-        #[cfg(test)]
-        if planted(Plant::IndexEntryLengthUnchecked) {
-            let _flags = [bytes[start + 60], bytes[start + 61]];
-        }
         if start + 62 > end {
             return Err(bad(start));
         }
@@ -750,7 +708,7 @@ pub(crate) fn parse_index<'i>(bytes: &[u8], alloc: Alloc<'i>) -> Result<Index<'i
         }
         remaining_paths = remaining_paths.checked_sub(path.len()).ok_or(Refused::TooManyEntries)?;
         entries.push(Entry {
-            path: GuardedString::from_str(path, alloc),
+            path: String::from(path),
             ctime: (field(0)?, field(1)?),
             mtime: (field(2)?, field(3)?),
             ino: field(5)?,
@@ -850,7 +808,7 @@ fn index_path_ok(path: &str) -> bool {
 
 /// Index entries are leaves, including links and gitlinks. An ancestor sorts
 /// before its child but need not be adjacent (`a`, `a-b`, `a/c`).
-fn tracked_parent(entries: &[Entry<'_>], path: &str, shared: usize) -> Option<usize> {
+fn tracked_parent(entries: &[Entry], path: &str, shared: usize) -> Option<usize> {
     path.match_indices('/').map(|(end, _)| end).find(|&end| {
         end >= shared && path.get(..end).is_some_and(|parent| entries.binary_search_by(|entry| entry.path.as_str().cmp(parent)).is_ok())
     })
@@ -878,41 +836,41 @@ fn plain(path: &str) -> Result<&str, Refused> {
 /// tree root must equal HEAD's tree, else refused (walking HEAD's tree is not built).
 /// Cost: one index read, one stat per entry, a hash per file whose stat differs; with
 /// `untracked`, a listing of every folder and a stat per name. Floor: the stats.
-pub(crate) fn status<'a>(gitdir: &str, common: &str, work: &str, untracked: bool, all: bool, head_tree: Oid, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Refused> {
-    Ok(whole(gitdir, common, work, untracked, all, head_tree, files, alloc)?.text)
+pub(crate) fn status(gitdir: &str, common: &str, work: &str, untracked: bool, all: bool, head_tree: Oid, files: &mut impl GitFiles) -> Result<CapString, Refused> {
+    Ok(whole(gitdir, common, work, untracked, all, head_tree, files)?.text)
 }
 
 /// [`status`] whole, with what a record keeps of it for [`status_after`].
-pub(crate) fn whole<'a>(gitdir: &str, common: &str, work: &str, untracked: bool, all: bool, head_tree: Oid, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Computed<'a>, Refused> {
-    let prepared = prepare(gitdir, common, work, head_tree, files, alloc)?;
-    let mut store: Option<Store<'a>> = None;
-    let mut out = guard(CapString::new(), alloc);
+pub(crate) fn whole(gitdir: &str, common: &str, work: &str, untracked: bool, all: bool, head_tree: Oid, files: &mut impl GitFiles) -> Result<Computed, Refused> {
+    let prepared = prepare(gitdir, common, work, head_tree, files)?;
+    let mut store: Option<Store> = None;
+    let mut out = CapString::new();
     for entry in prepared.index.entries.iter() {
-        tracked_line(entry, work, common, &prepared, files, &mut store, &mut out.0, alloc)?;
+        tracked_line(entry, work, common, &prepared, files, &mut store, &mut out)?;
     }
     if untracked {
         let walk = Walk { work, common, index: &prepared.index, all };
-        let mut ignores = crate::git_ignore::Ignores::new(alloc);
-        let mut found = Scratch::new(alloc);
+        let mut ignores = crate::git_ignore::Ignores::new();
+        let mut found = Vec::new();
         let mut seen = 0u32;
-        walk.untracked("", false, files, &mut ignores, &mut found, &mut seen, alloc)?;
-        found.sort_unstable_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+        walk.untracked("", false, files, &mut ignores, &mut found, &mut seen)?;
+        found.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
         for path in found.iter() {
-            push_line(&mut out.0, "?? ", &path.0)?;
+            push_line(&mut out, "?? ", &path)?;
         }
     }
     Ok(Computed { text: out, text_auto: prepared.text_auto })
 }
 
 /// A status computed: its porcelain text, and whether `* text=auto` was in force.
-pub(crate) struct Computed<'a> {
-    pub(crate) text: Guarded<'a, CapString>,
+pub(crate) struct Computed {
+    pub(crate) text: CapString,
     pub(crate) text_auto: bool,
 }
 
 /// What a status reads before its first entry.
-struct Prepared<'a> {
-    index: Index<'a>,
+struct Prepared {
+    index: Index,
     /// The index file's mtime: git's racy rule compares each entry's with it.
     index_time: (i64, u32),
     text_auto: bool,
@@ -928,31 +886,31 @@ fn push_line(out: &mut CapString, prefix: &str, path: &str) -> Result<(), Refuse
 
 /// The index read (its cache tree proven HEAD's), the config's check, and the attributes'
 /// `text=auto`: what [`status`] reads before its first entry.
-fn prepare<'a>(gitdir: &str, common: &str, work: &str, head_tree: Oid, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Prepared<'a>, Refused> {
-    let index_path = crate::git::join(gitdir, "index", alloc);
-    let mut bytes = Scratch::new(alloc);
-    if !files.read(&index_path.0, &mut bytes, alloc) {
+fn prepare(gitdir: &str, common: &str, work: &str, head_tree: Oid, files: &mut impl GitFiles) -> Result<Prepared, Refused> {
+    let index_path = crate::git::join(gitdir, "index");
+    let mut bytes = Vec::new();
+    if !files.read(&index_path, &mut bytes) {
         return Err(Refused::Malformed(GitFile::Index));
     }
-    let index_time = files.stat(&index_path.0).ok_or(Refused::Malformed(GitFile::Index))?.mtime;
-    let index = parse_index(&bytes, alloc)?;
+    let index_time = files.stat(&index_path).ok_or(Refused::Malformed(GitFile::Index))?.mtime;
+    let index = parse_index(&bytes)?;
     if index.root_tree != Some(head_tree) {
         return Err(Refused::StagedUnproven);
     }
-    let mut config = Scratch::new(alloc);
-    if files.read(&crate::git::join(common, "config", alloc).0, &mut config, alloc) && config_changes_status(&config) {
+    let mut config = Vec::new();
+    if files.read(&crate::git::join(common, "config"), &mut config) && config_changes_status(&config) {
         return Err(Refused::ConfigNotRead);
     }
-    let text_auto = crate::git_attributes::checkout_text_auto(&index, work, common, files, alloc)?;
+    let text_auto = crate::git_attributes::checkout_text_auto(&index, work, common, files)?;
     Ok(Prepared { index, index_time, text_auto })
 }
 
 /// One tracked entry's line of the status, appended to `out` (none when it is clean): ` D` for
 /// a file gone, ` M` for one whose bytes or mode differ. The object store is opened at the first
 /// file whose clean asks its index blob, and kept in `store` for the next.
-fn tracked_line<'a>(entry: &Entry<'_>, work: &str, common: &str, prepared: &Prepared<'_>, files: &mut impl GitFiles, store: &mut Option<Store<'a>>, out: &mut CapString, alloc: Alloc<'a>) -> Result<(), Refused> {
-    let path = crate::git::join(work, &entry.path, alloc);
-    let path = path.0.as_str();
+fn tracked_line(entry: &Entry, work: &str, common: &str, prepared: &Prepared, files: &mut impl GitFiles, store: &mut Option<Store>, out: &mut CapString) -> Result<(), Refused> {
+    let path = crate::git::join(work, &entry.path);
+    let path = path.as_str();
     let stat = files.stat(path);
     match entry.mode & 0o170000 {
         0o160000 => {
@@ -960,8 +918,8 @@ fn tracked_line<'a>(entry: &Entry<'_>, work: &str, common: &str, prepared: &Prep
             if stat.is_some_and(|s| s.kind != FileKind::Dir) {
                 return Err(Refused::TypeChanged);
             }
-            let mut names = Scratch::new(alloc);
-            files.list(path, &mut names, alloc);
+            let mut names = Vec::new();
+            files.list(path, &mut names);
             if !names.is_empty() {
                 return Err(Refused::Submodule);
             }
@@ -995,7 +953,7 @@ fn tracked_line<'a>(entry: &Entry<'_>, work: &str, common: &str, prepared: &Prep
     let changed = if mode_differs {
         true
     } else {
-        let mut content = Scratch::new(alloc);
+        let mut content = Vec::new();
         if want_kind == FileKind::Symlink {
             // A link's blob is its target text (git's `ce_compare_link`); no attribute applies
             // to it, and it is never followed.
@@ -1004,7 +962,7 @@ fn tracked_line<'a>(entry: &Entry<'_>, work: &str, common: &str, prepared: &Prep
                 LinkUnread::Unreadable | LinkUnread::ReaderCannot => Refused::LinkUnread(why),
             })?;
         } else {
-            if !files.read(path, &mut content, alloc) {
+            if !files.read(path, &mut content) {
                 return Err(Refused::TypeChanged);
             }
             if prepared.text_auto {
@@ -1013,13 +971,12 @@ fn tracked_line<'a>(entry: &Entry<'_>, work: &str, common: &str, prepared: &Prep
                 if crate::git_attributes::auto_may_convert(&content) {
                     let mut opened = match store.take() {
                         Some(opened) => opened,
-                        None => Store::open(common, files, alloc)?,
+                        None => Store::open(common, files)?,
                     };
                     // `has_crlf_in_index` reads a blob; another kind reads as none.
                     let has_crlf = opened.read(&entry.id, files, |kind, blob| {
                         kind == Kind::Blob && crate::git_attributes::blob_has_crlf(blob)
-                    },
-                    alloc)?;
+                    })?;
                     *store = Some(opened);
                     if !has_crlf {
                         // Text under `auto` has no lone CR: every CR starts a CR LF pair.
@@ -1045,14 +1002,14 @@ fn within(region: &str, path: &str) -> bool {
 
 /// The untracked walk of one status computation: the worktree, the git folder (its
 /// `info/exclude`), the index and the mode (`all`: every file; else git's default collapse).
-struct Walk<'w, 'a> {
+struct Walk<'w> {
     work: &'w str,
     common: &'w str,
-    index: &'w Index<'a>,
+    index: &'w Index,
     all: bool,
 }
 
-impl<'a> Walk<'_, 'a> {
+impl Walk<'_> {
     /// Whether the index tracks `path` itself.
     fn tracked(&self, path: &str) -> bool {
         self.index.entries.binary_search_by(|entry| entry.path.as_bytes().cmp(path.as_bytes())).is_ok()
@@ -1066,7 +1023,7 @@ impl<'a> Walk<'_, 'a> {
         self.below(dir).first().is_some_and(|entry| within(dir, &entry.path))
     }
 
-    fn below(&self, dir: &str) -> &[Entry<'a>] {
+    fn below(&self, dir: &str) -> &[Entry] {
         // The paths under `dir/` are together in byte order: the first path not before `dir/`
         // (compared without making it) is under it, or none is.
         let d = dir.as_bytes();
@@ -1086,12 +1043,12 @@ impl<'a> Walk<'_, 'a> {
     /// such folder, never one with a tracked file below). With `first`, nothing is pushed and
     /// the walk ends at the first such file: whether there is one. Bounded by [`MOST_ENTRIES`]
     /// names; ignore files are read once each per walk (`ignores`).
-    fn untracked(&self, rel: &str, first: bool, files: &mut impl GitFiles, ignores: &mut crate::git_ignore::Ignores<'a>, found: &mut Scratch<'a, Guarded<'a, CapString>>, seen: &mut u32, alloc: Alloc<'a>) -> Result<bool, Refused> {
+    fn untracked(&self, rel: &str, first: bool, files: &mut impl GitFiles, ignores: &mut crate::git_ignore::Ignores, found: &mut Vec<CapString>, seen: &mut u32) -> Result<bool, Refused> {
         if rel.bytes().filter(|&b| b == b'/').count() >= MOST_WORKTREE_DEPTH {
             return Err(Refused::WorktreeDepth);
         }
-        let mut names = Scratch::new(alloc);
-        files.list(&crate::git::join(self.work, rel, alloc).0, &mut names, alloc);
+        let mut names = Vec::new();
+        files.list(&crate::git::join(self.work, rel), &mut names);
         let mut any = false;
         for name in names.iter() {
             *seen += 1;
@@ -1104,11 +1061,11 @@ impl<'a> Walk<'_, 'a> {
             if name.contains('/') || !index_path_ok(name) {
                 return Err(Refused::QuotedPath);
             }
-            let child = crate::git::join(rel, name, alloc);
-            if self.tracked(&child.0) {
+            let child = crate::git::join(rel, name);
+            if self.tracked(&child) {
                 continue;
             }
-            if self.one(&child.0, first, files, ignores, found, seen, alloc)? {
+            if self.one(&child, first, files, ignores, found, seen)? {
                 any = true;
                 if first {
                     return Ok(true);
@@ -1120,34 +1077,34 @@ impl<'a> Walk<'_, 'a> {
 
     /// One untracked name `child` (not tracked itself): a folder walked (or collapsed), a file
     /// kept unless a rule ignores it. Whether it holds or is an untracked file.
-    fn one(&self, child: &str, first: bool, files: &mut impl GitFiles, ignores: &mut crate::git_ignore::Ignores<'a>, found: &mut Scratch<'a, Guarded<'a, CapString>>, seen: &mut u32, alloc: Alloc<'a>) -> Result<bool, Refused> {
-        match files.stat(&crate::git::join(self.work, child, alloc).0).map(|stat| stat.kind) {
+    fn one(&self, child: &str, first: bool, files: &mut impl GitFiles, ignores: &mut crate::git_ignore::Ignores, found: &mut Vec<CapString>, seen: &mut u32) -> Result<bool, Refused> {
+        match files.stat(&crate::git::join(self.work, child)).map(|stat| stat.kind) {
             Some(FileKind::Dir) => {
-                let ignored = ignores.ignored(self.work, self.common, child, true, files, alloc)?;
+                let ignored = ignores.ignored(self.work, self.common, child, true, files)?;
                 if ignored {
                     return Ok(false);
                 }
                 if first {
-                    return self.untracked(child, true, files, ignores, found, seen, alloc);
+                    return self.untracked(child, true, files, ignores, found, seen);
                 }
                 if !self.all && !self.tracked_below(child) {
-                    let holds = self.untracked(child, true, files, ignores, found, seen, alloc)?;
+                    let holds = self.untracked(child, true, files, ignores, found, seen)?;
                     if holds {
-                        let mut dir = guard(CapString::from(child), alloc);
-                        dir.0.push('/');
+                        let mut dir = CapString::from(child);
+                        dir.push('/');
                         found.push(dir);
                     }
                     return Ok(holds);
                 }
-                self.untracked(child, false, files, ignores, found, seen, alloc)
+                self.untracked(child, false, files, ignores, found, seen)
             }
             Some(FileKind::File | FileKind::Symlink | FileKind::Other) => {
-                let ignored = ignores.ignored(self.work, self.common, child, false, files, alloc)?;
+                let ignored = ignores.ignored(self.work, self.common, child, false, files)?;
                 if ignored {
                     return Ok(false);
                 }
                 if !first {
-                    found.push(guard(CapString::from(child), alloc));
+                    found.push(CapString::from(child));
                 }
                 Ok(true)
             }
@@ -1156,18 +1113,13 @@ impl<'a> Walk<'_, 'a> {
     }
 }
 
-pub use after::{After, CoveredSince, Gen, Made, StatusAnswer, StatusPlant, WholeWhy};
+pub use after::{After, CoveredSince, Gen, Made, StatusAnswer, WholeWhy};
 pub(crate) use after::status_after;
 
 /// The status after a change (E3, 2026-11-20): from the previous answer and the journal's
 /// changed paths, byte-equal to [`whole`]. Its entry is git.rs `status_after`.
 mod after {
-    use blaze_own::cap::VecCompat;
-use super::{
-        Alloc, CapString, GitFile, GitFiles, Guarded, GuardedString, MOST_WORKTREE_DEPTH, Oid, Prepared, Refused, Scratch,
-        Store, Walk, dedup_sorted, guard, index_path_ok, parse_index, push_line, tracked_line, tracked_parent, whole, within,
-    };
-
+use super::{CapString, GitFile, GitFiles, MOST_WORKTREE_DEPTH, Oid, Prepared, Refused, Store, Walk, index_path_ok, parse_index, push_line, tracked_line, tracked_parent, whole, within};
 /// A place in a journal of changes: which journal (its identity, as bytes: the volume's event
 /// store, a USN journal, the simulation's) and how far into it. Opaque here; blaze-cli
 /// journal_sweep.rs makes it from the journal's cursor.
@@ -1256,8 +1208,8 @@ impl<'c> CoveredSince<'c> {
 ///   and the journal's `place` (taken before any file was read), a small record hashed into no
 ///   cell.
 #[derive(Debug, PartialEq, Eq)]
-pub struct StatusAnswer<'a> {
-    pub text: GuardedString<'a>,
+pub struct StatusAnswer {
+    pub text: String,
     pub untracked: bool,
     pub all: bool,
     pub text_auto: bool,
@@ -1316,15 +1268,15 @@ pub enum Made {
 
 /// What [`status_after`] answers: the status now, at the place `covered` reached, and how.
 #[derive(Debug)]
-pub struct After<'a> {
-    pub answer: StatusAnswer<'a>,
+pub struct After {
+    pub answer: StatusAnswer,
     pub made: Made,
 }
 
 /// The decision [`status_after`] makes before any fact is read: the regions to recompute (each
 /// worktree-relative, none under another, sorted), or why the status is computed whole.
-fn decide<'a>(
-    previous: &StatusAnswer<'_>,
+fn decide(
+    previous: &StatusAnswer,
     covered: Option<&CoveredSince<'_>>,
     untracked: bool,
     all: bool,
@@ -1332,9 +1284,7 @@ fn decide<'a>(
     common: &str,
     work: &str,
     now: Gen,
-    plant: impl blaze_own::planted::Planted<StatusPlant>,
-    alloc: Alloc<'a>,
-) -> Result<Scratch<'a, Guarded<'a, CapString>>, WholeWhy> {
+) -> Result<Vec<CapString>, WholeWhy> {
     if previous.untracked != untracked || (previous.all != all && untracked) {
         return Err(WholeWhy::OtherQuestion);
     }
@@ -1343,7 +1293,7 @@ fn decide<'a>(
     // checkpoint) hides the changes between, which a certificate proved left the answer's text
     // alone but not its `text=auto` (an attributes edit that changes no line).
     let reached = previous.place == covered.since && covered.since.reaches(now);
-    if !reached && !plant.has(StatusPlant::CoverageIgnored) {
+    if !reached {
         return Err(WholeWhy::NotCovered);
     }
     // The journal is the worktree's: a git folder outside it (a linked worktree's, a separate
@@ -1356,7 +1306,7 @@ fn decide<'a>(
     if !inside(gitdir) || !inside(common) {
         return Err(WholeWhy::GitFolderOutside);
     }
-    let mut regions = Scratch::new(alloc);
+    let mut regions = Vec::new();
     for &rel in covered.changed {
         if rel.is_empty() {
             return Err(WholeWhy::WorkNamed);
@@ -1367,26 +1317,26 @@ fn decide<'a>(
         if !index_path_ok(rel) {
             return Err(WholeWhy::GitFolder);
         }
-        let full = crate::git::join(work, rel, alloc);
-        if within(gitdir, &full.0) || within(common, &full.0) {
+        let full = crate::git::join(work, rel);
+        if within(gitdir, &full) || within(common, &full) {
             return Err(WholeWhy::GitFolder);
         }
         let name = rel.rsplit('/').next().unwrap_or(rel);
         if name == ".gitignore" || name == ".gitattributes" {
             return Err(WholeWhy::RulesChanged);
         }
-        regions.push(guard(CapString::from(rel), alloc));
+        regions.push(CapString::from(rel));
     }
-    Ok(outermost(regions, alloc))
+    Ok(outermost(regions))
 }
 
 /// `paths` sorted, each kept unless it is under another (`a/c` is under `a`, though `a-b`
 /// sorts between them).
-fn outermost<'a>(mut paths: Scratch<'a, Guarded<'a, CapString>>, alloc: Alloc<'a>) -> Scratch<'a, Guarded<'a, CapString>> {
-    paths.sort_unstable_by(|a, b| b.0.as_bytes().cmp(a.0.as_bytes()));
-    let mut kept: Scratch<'a, Guarded<'a, CapString>> = Scratch::new(alloc);
+fn outermost(mut paths: Vec<CapString>) -> Vec<CapString> {
+    paths.sort_unstable_by(|a, b| b.as_bytes().cmp(a.as_bytes()));
+    let mut kept: Vec<CapString> = Vec::new();
     while let Some(path) = paths.pop() {
-        if !covered_path(&kept, &path.0) {
+        if !covered_path(&kept, &path) {
             kept.push(path);
         }
     }
@@ -1395,9 +1345,9 @@ fn outermost<'a>(mut paths: Scratch<'a, Guarded<'a, CapString>>, alloc: Alloc<'a
 
 /// Only exact component prefixes can cover a path. Names like a-b sort between
 /// a and a/c, so checking the immediate predecessor would lose coverage.
-fn covered_path(regions: &[Guarded<'_, CapString>], path: &str) -> bool {
+fn covered_path(regions: &[CapString], path: &str) -> bool {
     path.match_indices('/').map(|(end, _)| end).chain(core::iter::once(path.len())).any(|end| {
-        path.get(..end).is_some_and(|prefix| regions.binary_search_by(|region| region.0.as_str().cmp(prefix)).is_ok())
+        path.get(..end).is_some_and(|prefix| regions.binary_search_by(|region| region.as_str().cmp(prefix)).is_ok())
     })
 }
 
@@ -1422,31 +1372,29 @@ fn line_path(line: &str) -> &str {
 /// and no read of HEAD or the commit: `head_tree` (which may read a pack) is asked only for a
 /// whole computation; after a change the previous answer's tree stands, as no path under the
 /// git folder changed since it (else the decision is [`WholeWhy::GitFolder`]).
-pub(crate) fn status_after<'a, F: GitFiles>(
-    previous: Option<&StatusAnswer<'_>>,
+pub(crate) fn status_after<F: GitFiles>(
+    previous: Option<&StatusAnswer>,
     covered: Option<&CoveredSince<'_>>,
     untracked: bool,
     all: bool,
     gitdir: &str,
     common: &str,
     work: &str,
-    head_tree: impl FnOnce(&mut F, Alloc<'a>) -> Result<Oid, Refused>,
+    head_tree: impl FnOnce(&mut F) -> Result<Oid, Refused>,
     now: Gen,
     files: &mut F,
-    plant: impl blaze_own::planted::Planted<StatusPlant>,
-    alloc: Alloc<'a>,
-) -> Result<After<'a>, Refused> {
+) -> Result<After, Refused> {
     let all = all && untracked;
     // The folder the proof says ignores every untracked name beneath it (`CoveredSince::ignoring`).
     let ignored = covered.and_then(|covered| covered.ignored());
     let decided = match previous {
-        Some(previous) => decide(previous, covered, untracked, all, gitdir, common, work, now, plant, alloc).map(|regions| (previous, regions)),
+        Some(previous) => decide(previous, covered, untracked, all, gitdir, common, work, now).map(|regions| (previous, regions)),
         None => Err(WholeWhy::NoPrevious),
     };
-    let recompute = |why, files: &mut F| -> Result<After<'a>, Refused> {
-        let tree = head_tree(files, alloc)?;
-        let computed = whole(gitdir, common, work, untracked, all, tree, files, alloc)?;
-        let text = GuardedString::from_guarded(computed.text);
+    let recompute = |why, files: &mut F| -> Result<After, Refused> {
+        let tree = head_tree(files)?;
+        let computed = whole(gitdir, common, work, untracked, all, tree, files)?;
+        let text = computed.text;
         Ok(After { answer: StatusAnswer { text, untracked, all, text_auto: computed.text_auto, tree, place: now }, made: Made::Whole(why) })
     };
     let (previous, mut regions) = match decided {
@@ -1456,13 +1404,13 @@ pub(crate) fn status_after<'a, F: GitFiles>(
     let head_tree = previous.tree;
     // The index and its time: the racy rule's. Config and attributes are as the previous
     // answer read them (a change to any is a whole computation, above).
-    let index_path = crate::git::join(gitdir, "index", alloc);
-    let mut bytes = Scratch::new(alloc);
-    if !files.read(&index_path.0, &mut bytes, alloc) {
+    let index_path = crate::git::join(gitdir, "index");
+    let mut bytes = Vec::new();
+    if !files.read(&index_path, &mut bytes) {
         return Err(Refused::Malformed(GitFile::Index));
     }
-    let index_time = files.stat(&index_path.0).ok_or(Refused::Malformed(GitFile::Index))?.mtime;
-    let index = parse_index(&bytes, alloc)?;
+    let index_time = files.stat(&index_path).ok_or(Refused::Malformed(GitFile::Index))?.mtime;
+    let index = parse_index(&bytes)?;
     if index.root_tree != Some(head_tree) {
         return Err(Refused::StagedUnproven);
     }
@@ -1472,9 +1420,9 @@ pub(crate) fn status_after<'a, F: GitFiles>(
     // spelling agreement before any untracked walk could descend through an
     // alias of a tracked link. Outside ASCII the host's rules are unknown.
     if !regions.is_empty() {
-        let mut prefixes = Scratch::new(alloc);
+        let mut prefixes = Vec::new();
         for region in regions.iter() {
-            let path = region.0.as_str();
+            let path = region.as_str();
             if !path.is_ascii() {
                 return recompute(WholeWhy::PathAlias, files);
             }
@@ -1508,21 +1456,21 @@ pub(crate) fn status_after<'a, F: GitFiles>(
     // replaced file. Recheck the tracked leaf as the whole walk would.
     let mut widened = false;
     for region in regions.iter_mut() {
-        if let Some(end) = tracked_parent(&prepared.index.entries, &region.0, 0) {
-            region.0.truncate(end);
+        if let Some(end) = tracked_parent(&prepared.index.entries, &region, 0) {
+            region.truncate(end);
             widened = true;
         }
     }
     if widened {
-        regions = outermost(regions, alloc);
+        regions = outermost(regions);
     }
     // Each region's untracked unit: itself in `-uall`; else the highest folder on its way the
     // index tracks nothing under (the whole's collapse), or itself.
-    let mut units = Scratch::new(alloc);
+    let mut units = Vec::new();
     for region in regions.iter() {
-        let region = &region.0;
+        let region = &region;
         let mut unit = region.as_str();
-        if !all && !plant.has(StatusPlant::NoCollapseUnit) {
+        if !all {
             let ends = region.match_indices('/').map(|(at, _)| at).chain(core::iter::once(region.len()));
             for end in ends {
                 let folder = region.as_str().get(..end).ok_or(Refused::QuotedPath)?;
@@ -1532,12 +1480,11 @@ pub(crate) fn status_after<'a, F: GitFiles>(
                 }
             }
         }
-        units.push(guard(CapString::from(unit), alloc));
+        units.push(CapString::from(unit));
     }
-    let units = outermost(units, alloc);
-    let keep_stale = plant.has(StatusPlant::KeepRevertedLine);
-    let mut tracked = Scratch::new(alloc);
-    let mut kept_untracked = Scratch::new(alloc);
+    let units = outermost(units);
+    let mut tracked = Vec::new();
+    let mut kept_untracked = Vec::new();
     for line in previous.text.split_terminator('\n') {
         let path = line_path(line);
         let bare = path.strip_suffix('/').unwrap_or(path);
@@ -1545,43 +1492,40 @@ pub(crate) fn status_after<'a, F: GitFiles>(
             if !covered_path(&units, bare) {
                 kept_untracked.push(line);
             }
-        } else if !covered_path(&regions, path) || keep_stale {
-            let mut kept = guard(CapString::from(line), alloc);
-            kept.0.push('\n');
+        } else if !covered_path(&regions, path) {
+            let mut kept = CapString::from(line);
+            kept.push('\n');
             let at = tracked.len();
             tracked.push((at, kept));
         }
     }
     // Each region's tracked entries, as the whole computes them.
-    let mut store: Option<Store<'a>> = None;
+    let mut store: Option<Store> = None;
     for region in regions.iter() {
-        let region = &region.0;
+        let region = &region;
         let entries = &prepared.index.entries;
         let exact = entries.binary_search_by(|entry| entry.path.as_bytes().cmp(region.as_bytes()));
         let children = walk.below(region).iter().take_while(|entry| within(region, &entry.path));
         for entry in exact.into_iter().filter_map(|at| entries.get(at)).chain(children) {
-            let mut line = guard(CapString::new(), alloc);
-            tracked_line(entry, work, common, &prepared, files, &mut store, &mut line.0, alloc)?;
-            // With the line kept above (a planted bug), the region's own is not added twice.
-            let twice = keep_stale && tracked.iter().any(|(_, it)| it.0.as_str() == line.0.as_str());
-            if !line.0.is_empty() && !twice {
+            let mut line = CapString::new();
+            tracked_line(entry, work, common, &prepared, files, &mut store, &mut line)?;
+            if !line.is_empty() {
                 let at = tracked.len();
                 tracked.push((at, line));
             }
         }
     }
-    // Break ties by insertion order when the planted bug keeps an older line for a path.
     tracked.sort_unstable_by(|(a_at, a), (b_at, b)| {
-        line_path(&a.0).as_bytes().cmp(line_path(&b.0).as_bytes()).then_with(|| a_at.cmp(b_at))
+        line_path(&a).as_bytes().cmp(line_path(&b).as_bytes()).then_with(|| a_at.cmp(b_at))
     });
     // Each unit's untracked lines, as the whole computes them: the unit's folders above it
     // proven unignored (the whole's walk reaches it only through them), then the unit itself.
-    let mut found = Scratch::new(alloc);
+    let mut found = Vec::new();
     if untracked {
-        let mut ignores = crate::git_ignore::Ignores::new(alloc);
+        let mut ignores = crate::git_ignore::Ignores::new();
         let mut seen = 0u32;
         for unit in units.iter() {
-            let unit = &unit.0;
+            let unit = &unit;
             // A unit in a folder that ignored every untracked name all through the window (the
             // proof's, `CoveredSince::ignoring`: blaze's own, written by every command) has no
             // untracked line, then or now: neither listed nor its ignore files read.
@@ -1595,7 +1539,7 @@ pub(crate) fn status_after<'a, F: GitFiles>(
             }
             let mut hidden = false;
             for (end, _) in unit.match_indices('/') {
-                if ignores.ignored(work, common, unit.as_str().get(..end).ok_or(Refused::QuotedPath)?, true, files, alloc)? {
+                if ignores.ignored(work, common, unit.as_str().get(..end).ok_or(Refused::QuotedPath)?, true, files)? {
                     hidden = true;
                     break;
                 }
@@ -1603,58 +1547,38 @@ pub(crate) fn status_after<'a, F: GitFiles>(
             if hidden {
                 continue;
             }
-            walk.one(unit, false, files, &mut ignores, &mut found, &mut seen, alloc)?;
+            walk.one(unit, false, files, &mut ignores, &mut found, &mut seen)?;
         }
     }
-    let mut out = guard(CapString::new(), alloc);
+    let mut out = CapString::new();
     for (_, line) in tracked.iter() {
-        out.0.push_str(&line.0);
+        out.push_str(&line);
     }
-    let mut lines = Scratch::new(alloc);
+    let mut lines = Vec::new();
     lines.extend(kept_untracked.iter().copied().map(line_path));
-    lines.extend(found.iter().map(|path| path.0.as_str()));
+    lines.extend(found.iter().map(|path| path.as_str()));
     lines.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    dedup_sorted(&mut lines);
+    lines.dedup();
     for path in lines.iter() {
-        push_line(&mut out.0, "?? ", path)?;
+        push_line(&mut out, "?? ", path)?;
     }
     let regions = u32::try_from(regions.len()).unwrap_or(u32::MAX);
-    let text = GuardedString::from_guarded(out);
+    let text = out;
     Ok(After { answer: StatusAnswer { text, untracked, all, text_auto: prepared.text_auto, tree: head_tree, place: now }, made: Made::Incremental { regions } })
 }
 
-/// The bugs a control plants in [`status_after`] (blaze_own::planted, D165).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum StatusPlant {
-    /// The status as it is.
-    None,
-    /// A previous tracked line in a named region is kept: a reverted edit keeps its ` M`.
-    KeepRevertedLine,
-    /// A region's untracked unit is the region itself: a new file in a folder already shown
-    /// as `?? dir/` adds its own line.
-    NoCollapseUnit,
-    /// Lost coverage is taken as covered: the change-driven answer from a place the journal
-    /// does not reach.
-    CoverageIgnored,
-    /// The proof claims a folder ignores every untracked name (`CoveredSince::ignoring`)
-    /// without its ignore file read: planted where the claim is made (the tests' model), as
-    /// blaze-cli journal_sweep.rs would be with its read skipped.
-    IgnoringUnchecked,
-}
-
-impl blaze_own::planted::Plants for StatusPlant {}
 }
 
 /// Whether the repository has any tag: a name under `refs/tags/` or a `refs/tags/` line of
 /// `packed-refs`.
-pub(crate) fn has_tags(common: &str, files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<bool, Refused> {
-    let mut names = Scratch::new(alloc);
-    files.list(&crate::git::join(common, "refs/tags", alloc).0, &mut names, alloc);
+pub(crate) fn has_tags(common: &str, files: &mut impl GitFiles) -> Result<bool, Refused> {
+    let mut names = Vec::new();
+    files.list(&crate::git::join(common, "refs/tags"), &mut names);
     if !names.is_empty() {
         return Ok(true);
     }
-    let mut packed = Scratch::new(alloc);
-    if files.read(&crate::git::join(common, "packed-refs", alloc).0, &mut packed, alloc) {
+    let mut packed = Vec::new();
+    if files.read(&crate::git::join(common, "packed-refs"), &mut packed) {
         return crate::git::packed_has_tags(&packed);
     }
     Ok(false)

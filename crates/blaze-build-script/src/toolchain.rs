@@ -12,9 +12,7 @@
 
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 
-use crate::guarded::{GuardedString, GuardedVec};
 
 use crate::native::Runner;
 
@@ -502,10 +500,9 @@ pub fn cross_sysroot_pin<'t>(text: &'t str, target: &'t str) -> Result<CrossSysr
 
 /// Computes the canonical environment variable name `BLAZE_SYSROOT_<TRIPLE>` for `target`
 /// (ASCII upper-cased with `-` mapped to `_`). Sans-IO.
-pub fn pinned_sysroot_env_var<'a>(target: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut out = GuardedString::with_capacity(
+pub fn pinned_sysroot_env_var(target: &str) -> String {
+    let mut out = crate::initial_text(
         PINNED_SYSROOT_ENV_PREFIX.len().saturating_add(target.len()),
-        alloc,
     );
     out.extend(pinned_sysroot_env_chars(target));
     out
@@ -516,14 +513,13 @@ fn pinned_sysroot_env_chars(target: &str) -> impl Iterator<Item = char> + '_ {
 }
 
 /// Computes the default pinned sysroot path `<home>/.blaze/sysroots/<target>`. Sans-IO.
-pub fn default_pinned_sysroot_dir<'a>(home: &str, target: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
+pub fn default_pinned_sysroot_dir(home: &str, target: &str) -> String {
     let base = home.trim_end_matches('/');
-    let mut out = GuardedString::with_capacity_in(
+    let mut out = crate::initial_text(
         base.len()
             .saturating_add(PINNED_SYSROOT_HOME_SUBDIR.len())
             .saturating_add(target.len())
             .saturating_add(2),
-        alloc,
     );
     out.push_str(base);
     out.push('/');
@@ -600,8 +596,8 @@ pub enum PinnedSysrootError<'a> {
 impl PinnedSysrootError<'_> {
     /// Formats an exact, actionable error message naming the missing/mismatched sysroot,
     /// `BLAZE_SYSROOT_<TRIPLE>`, and `~/.blaze/sysroots/<triple>` without `core::fmt` (Rule 3, Rule 19).
-    pub fn format_message<'a>(&self, alloc: Alloc<'a>) -> GuardedString<'a> {
-        let mut out = GuardedString::new(alloc);
+    pub fn format_message(&self) -> String {
+        let mut out = String::new();
         match *self {
             PinnedSysrootError::NoLocation { target } => {
                 out.push_str("missing pinned sysroot for `");
@@ -668,12 +664,11 @@ impl PinnedSysrootError<'_> {
 /// prefers a non-empty `env_override` (`BLAZE_SYSROOT_<TRIPLE>`), otherwise
 /// `<home>/.blaze/sysroots/<target>`. Refuses loudly with [`PinnedSysrootError::NoLocation`] when
 /// neither is provided or the target or selected path is invalid.
-pub fn resolve_pinned_sysroot_path<'t, 'a>(
+pub fn resolve_pinned_sysroot_path<'t>(
     target: &'t str,
     env_override: Option<&str>,
     home: Option<&str>,
-    alloc: Alloc<'a>,
-) -> Result<(GuardedString<'a>, PinnedSysrootSource), PinnedSysrootError<'t>> {
+) -> Result<(String, PinnedSysrootSource), PinnedSysrootError<'t>> {
     if !crate::outputs::valid_output_name(target) || target.contains(['/', ':']) || target.chars().any(char::is_control) {
         return Err(PinnedSysrootError::NoLocation { target });
     }
@@ -683,7 +678,7 @@ pub fn resolve_pinned_sysroot_path<'t, 'a>(
             if !trimmed.strip_prefix('/').is_some_and(crate::outputs::valid_output_name) {
                 return Err(PinnedSysrootError::NoLocation { target });
             }
-            return Ok((GuardedString::from_str_in(trimmed, alloc), PinnedSysrootSource::EnvVar));
+            return Ok((String::from(trimmed), PinnedSysrootSource::EnvVar));
         }
     }
     let Some(home) = home else {
@@ -693,7 +688,7 @@ pub fn resolve_pinned_sysroot_path<'t, 'a>(
     if !trimmed_home.strip_prefix('/').is_some_and(crate::outputs::valid_output_name) {
         return Err(PinnedSysrootError::NoLocation { target });
     }
-    Ok((default_pinned_sysroot_dir(trimmed_home, target, alloc), PinnedSysrootSource::HomeDefault))
+    Ok((default_pinned_sysroot_dir(trimmed_home, target), PinnedSysrootSource::HomeDefault))
 }
 
 /// Verifies a resolved [`Sysroot::Pinned`] directory once against `expected_sha256` (Rule 74),
@@ -729,22 +724,20 @@ pub const DARWIN_CROSS_MIN: &str = "13.0";
 /// Formats a Clang `--config=<path>` file for cross-compilation using a verified
 /// [`VerifiedPinnedSysroot`] proof token (Rule 74: cannot emit cross-compile flags without prior
 /// SHA-256 verification). Sans-IO.
-pub fn format_pinned_cross_clang_cfg<'a>(
+pub fn format_pinned_cross_clang_cfg(
     verified: &VerifiedPinnedSysroot<'_>,
     shown: &[(&str, &str)],
     shelf: Shelf<'_>,
-    alloc: Alloc<'a>,
-) -> GuardedString<'a> {
-    pinned_cross_clang_cfg(verified, shown, shelf, alloc)
+) -> String {
+    pinned_cross_clang_cfg(verified, shown, shelf)
 }
 
-fn pinned_cross_clang_cfg<'a>(
+fn pinned_cross_clang_cfg(
     verified: &VerifiedPinnedSysroot<'_>,
     shown: &[(&str, &str)],
     shelf: Shelf<'_>,
-    alloc: Alloc<'a>,
-) -> GuardedString<'a> {
-    let mut cfg = GuardedString::new(alloc);
+) -> String {
+    let mut cfg = String::new();
 
     push_cfg_quoted(&mut cfg, &["--target=", verified.target()]);
 
@@ -792,14 +785,14 @@ pub struct Shelf<'s> {
 
 impl<'s> Shelf<'s> {
     /// The programs a native script may start: `clang` (also as `clang++`) and `llvm-ar`.
-    pub fn programs<'a>(&self, alloc: Alloc<'a>) -> [GuardedString<'a>; 3] {
-        ["bin/clang", "bin/clang++", "bin/llvm-ar"].map(|program| { join_output(&[self.dir, "/", program], alloc) })
+    pub fn programs(&self) -> [String; 3] {
+        ["bin/clang", "bin/clang++", "bin/llvm-ar"].map(|program| { join_output(&[self.dir, "/", program]) })
     }
     /// clang's resource dir (builtin headers such as `stdarg.h`): `<dir>/lib/clang/<major>`,
     /// what the shelf's `clang -print-resource-dir` prints. The shelf's clang binary finds it
     /// itself; libclang loaded in a script's process (bindgen) does not, so it is named.
-    pub fn resource_dir<'a>(&self, alloc: Alloc<'a>) -> GuardedString<'a> {
-        join_output(&[self.dir, "/lib/clang/", self.clang_major], alloc)
+    pub fn resource_dir(&self) -> String {
+        join_output(&[self.dir, "/lib/clang/", self.clang_major])
     }
 }
 
@@ -873,7 +866,7 @@ pub fn linux_sysroot_prefix(sdk: &str) -> &str {
 
 /// Appends `text` as a double-quoted Clang config-file token (escaping `\` and `"`), followed by
 /// a newline.
-fn push_cfg_quoted(out: &mut GuardedString<'_>, parts: &[&str]) {
+fn push_cfg_quoted(out: &mut String, parts: &[&str]) {
     out.push('"');
     for ch in parts.iter().flat_map(|part| part.chars()) {
         if ch == '\\' || ch == '"' {
@@ -898,24 +891,22 @@ fn push_cfg_quoted(out: &mut GuardedString<'_>, parts: &[&str]) {
 ///   `--unwindlib=none` when no GCC runtime is present);
 /// - When `link.ld_lld` is `Some(ld_lld)`, `-fuse-ld=<ld_lld>`;
 /// - `-Wno-unused-command-line-argument` so link-only options in the config never warn on `-c`.
-pub fn format_linux_clang_cfg<'a>(
+pub fn format_linux_clang_cfg(
     sdk: &str,
     link: LinuxClangLink<'_>,
     shown: &[(&str, &str)],
     shelf: Shelf<'_>,
-    alloc: Alloc<'a>,
-) -> GuardedString<'a> {
-    linux_clang_cfg(sdk, link, shown, shelf, alloc)
+) -> String {
+    linux_clang_cfg(sdk, link, shown, shelf)
 }
 
-fn linux_clang_cfg<'a>(
+fn linux_clang_cfg(
     sdk: &str,
     link: LinuxClangLink<'_>,
     shown: &[(&str, &str)],
     shelf: Shelf<'_>,
-    alloc: Alloc<'a>,
-) -> GuardedString<'a> {
-    let mut cfg = GuardedString::new(alloc);
+) -> String {
+    let mut cfg = String::new();
 
     cfg.push_str("-resource-dir\n");
     push_cfg_quoted(&mut cfg, &[shelf.dir, "/lib/clang/", shelf.clang_major]);
@@ -965,8 +956,8 @@ fn linux_clang_cfg<'a>(
 /// Formats the base `CCC_OVERRIDE_OPTIONS` value for loading a staged Linux Clang config file
 /// (`--config=<cfg_path>`) before per-invocation flags and rewriting any per-invocation
 /// `-isysroot` to `--sysroot` (Rule 30: shared by native scripts and process trees).
-pub fn linux_clang_override_options<'a>(cfg_path: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut override_val = GuardedString::from_str_in("#^--config=", alloc);
+pub fn linux_clang_override_options(cfg_path: &str) -> String {
+    let mut override_val = String::from("#^--config=");
     override_val.push_str(cfg_path);
     override_val.push_str(" s/^-isysroot$/--sysroot/ s/^-isysroot(.+)/--sysroot=\\1/");
     override_val
@@ -1027,12 +1018,12 @@ pub const DETERMINISTIC_SCRIPT_ENV: [(&str, &str); 5] = [
 /// The flags make the outputs the same bytes from any folder (rule 25): `OUT_DIR` and the
 /// package are mapped, the debug folder is `.`; `-MD` leaves each object's header list beside
 /// it ([`depfile_reads`]), which the runner reads into the read list and removes. Sorted by name.
-pub fn c_env<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> {
-    let text = |parts: &[&str]| { join_output(parts, alloc) };
+pub fn c_env(c: &CInputs<'_>) -> Vec<(String, String)> {
+    let text = |parts: &[&str]| { join_output(parts) };
     // bindgen reads shlex words. cc reads them only with CC_SHELL_ESCAPED_FLAGS.
     // Leave ordinary paths verbatim, including for consumers of the raw env.
     let word = |path: &str| {
-        let mut out = GuardedString::new_in(alloc);
+        let mut out = String::new();
         if !path.is_empty() && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-+:".contains(&b)) {
             out.push_str(path);
         } else {
@@ -1048,11 +1039,11 @@ pub fn c_env<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedSt
         }
         out
     };
-    let mut env = GuardedVec::new_in(alloc);
-    let mut put = |k: &str, v: GuardedString<'a>| env.push((text(&[k]), v));
+    let mut env = Vec::new();
+    let mut put = |k: &str, v: String| env.push((text(&[k]), v));
     if !c.shelf.dir.is_empty() {
-        let [clang, clangxx, ar] = c.shelf.programs(alloc);
-        let resource = word(c.shelf.resource_dir(alloc).as_str());
+        let [clang, clangxx, ar] = c.shelf.programs();
+        let resource = word(c.shelf.resource_dir().as_str());
         match c.sysroot_kind {
             Sysroot::MacosSdk => {
                 let sdk = word(c.sysroot);
@@ -1094,7 +1085,7 @@ pub fn c_env<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedSt
                 put("BINDGEN_EXTRA_CLANG_ARGS", text(&["--sysroot=", sysroot_prefix.as_str(), " -resource-dir ", resource.as_str()]));
                 put("CC", clang);
                 if let Some(cfg_path) = c.linux_clang_cfg {
-                    put("CCC_OVERRIDE_OPTIONS", linux_clang_override_options(cfg_path, alloc));
+                    put("CCC_OVERRIDE_OPTIONS", linux_clang_override_options(cfg_path));
                 }
                 put("CFLAGS", flags.clone());
                 put("CXX", clangxx);
@@ -1116,9 +1107,9 @@ pub fn c_env<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedSt
 }
 
 // Assemble strings directly in the representation the public toolchain APIs return.
-fn join_output<'a>(parts: &[&str], alloc: Alloc<'a>) -> GuardedString<'a> {
+fn join_output(parts: &[&str]) -> String {
     let capacity = parts.iter().fold(0usize, |size, part| size.saturating_add(part.len()));
-    let mut out = GuardedString::with_capacity(capacity, alloc);
+    let mut out = crate::initial_text(capacity);
     for part in parts {
         out.push_str(part);
     }
@@ -1131,11 +1122,11 @@ fn join_output<'a>(parts: &[&str], alloc: Alloc<'a>) -> GuardedString<'a> {
 /// read inside the script's own process (bindgen); those are covered by the SDK's version in
 /// the key.
 /// Skip invalid guest paths individually and leave prior reads intact.
-pub fn depfile_reads<'a>(text: &str, out: &mut GuardedVec<'a, GuardedString<'a>>, alloc: Alloc<'a>) {
+pub fn depfile_reads(text: &str, out: &mut Vec<String>) {
     let Some(deps) = text.match_indices(':').find_map(|(at, _)| {
         text.get(at + 1..).filter(|rest| rest.as_bytes().first().is_some_and(u8::is_ascii_whitespace))
     }) else { return };
-    let mut word = GuardedString::new_in(alloc);
+    let mut word = String::new();
     {
         let mut chars = deps.chars().peekable();
         while let Some(c) = chars.next() {
@@ -1149,7 +1140,7 @@ pub fn depfile_reads<'a>(text: &str, out: &mut GuardedVec<'a, GuardedString<'a>>
                             if crate::instr::valid_guest_path(word.as_str()) {
                                 out.push(word);
                             }
-                            word = GuardedString::new(alloc);
+                            word = String::new();
                         }
                     }
                     Some(other @ (' ' | '\t' | '#' | ':')) => {
@@ -1163,7 +1154,7 @@ pub fn depfile_reads<'a>(text: &str, out: &mut GuardedVec<'a, GuardedString<'a>>
                         if crate::instr::valid_guest_path(word.as_str()) {
                             out.push(word);
                         }
-                        word = GuardedString::new(alloc);
+                        word = String::new();
                     }
                 }
                 other => word.push(other),
@@ -1179,8 +1170,8 @@ pub fn depfile_reads<'a>(text: &str, out: &mut GuardedVec<'a, GuardedString<'a>>
 /// first pair that matches at a position taken: a native script prints its real `OUT_DIR` and
 /// package folder, and its record holds the names every run of its key gives (rule 25), as the
 /// compiler's `-ffile-prefix-map` does for the objects.
-pub fn map_paths<'a>(text: &[u8], pairs: &[(&str, &str)], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
-    let mut out = GuardedVec::with_capacity_in(text.len(), alloc);
+pub fn map_paths(text: &[u8], pairs: &[(&str, &str)]) -> Vec<u8> {
+    let mut out = crate::initial_vec(text.len());
     let mut remaining = text;
     'scan: while let Some((&byte, tail)) = remaining.split_first() {
         for (real, shown) in pairs {

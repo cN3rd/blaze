@@ -21,11 +21,9 @@
 // #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 
 use blaze_pins::{CARGO_V, COMMIT_DATE, COMMIT_HASH, RELEASE, RUSTC_LLVM, RUSTC_V};
 
-use crate::guarded::{GuardedString, GuardedVec, Scratch};
 use crate::probe_ask::{Ask, classify};
 
 // The version answers are the pin's facts (pins/rust.txt and the recorded `rustc -vV` in
@@ -43,9 +41,9 @@ pub fn is_cargo_version(program: &str, args: &[&str]) -> bool {
 }
 
 /// The text `cargo -V` prints.
-pub fn cargo_version<'a>(alloc: Alloc<'a>) -> GuardedString<'a> {
+pub fn cargo_version() -> String {
     {
-        let mut out = GuardedString::from_str(CARGO_V, alloc);
+        let mut out = String::from(CARGO_V);
         out.push('\n');
         out
     }
@@ -78,12 +76,12 @@ pub fn is_deferred_tool(program: &str, args: &[&str]) -> bool {
 }
 
 /// The text `rustc` prints for a version request.
-pub fn version<'a>(verbose: bool, host: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    version_text(verbose, host, alloc)
+pub fn version(verbose: bool, host: &str) -> String {
+    version_text(verbose, host)
 }
 
-fn version_text<'a>(verbose: bool, host: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut out = GuardedString::from_str(RUSTC_V, alloc);
+fn version_text(verbose: bool, host: &str) -> String {
+    let mut out = String::from(RUSTC_V);
     out.push('\n');
     if verbose {
         for (key, value) in [
@@ -236,9 +234,9 @@ pub fn target_features_list(target: &str) -> Option<&'static [&'static str]> {
 
 /// Returns the deterministic `rustc --print target-features --target <target>` output for the
 /// pinned nightly compiler, or `None` for an unrecognized target architecture (Rule 3: never guess).
-pub fn target_features<'a>(target: &str, alloc: Alloc<'a>) -> Option<GuardedString<'a>> {
+pub fn target_features(target: &str) -> Option<String> {
     let features = target_features_list(target)?;
-    let mut out = GuardedString::from_str(TARGET_FEATURES_HEADER, alloc);
+    let mut out = String::from(TARGET_FEATURES_HEADER);
     for &feat in features {
         out.push_str("    ");
         out.push_str(feat);
@@ -278,17 +276,17 @@ pub struct Known {
 ///
 /// Arguments that do not describe a try-compile contribute no answer. The shipped rows
 /// are checked by `pinned_rows_read_as_try_compiles` (tests.rs).
-pub fn pinned_rows<'a>(target: &str, known: &[Known], alloc: Alloc<'a>) -> GuardedVec<'a, Row> {
-    let mut rows = GuardedVec::from_iter(known.iter().filter_map(|k| pinned_row(target, k, alloc)), alloc);
+pub fn pinned_rows(target: &str, known: &[Known]) -> Vec<Row> {
+    let mut rows = Vec::from_iter(known.iter().filter_map(|k| pinned_row(target, k)));
     rows.sort_unstable_by_key(|row| row.key);
     rows
 }
 
-fn pinned_row(target: &str, known: &Known, alloc: Alloc<'_>) -> Option<Row> {
-    let mut args = Scratch::with_capacity(known.args.len().saturating_add(1), alloc);
+fn pinned_row(target: &str, known: &Known) -> Option<Row> {
+    let mut args = crate::initial_vec(known.args.len().saturating_add(1));
     args.extend_from_slice(known.args);
     args.push("-");
-    let Ok(Ask::Compile(compile)) = classify(args.as_slice(), alloc) else { return None };
+    let Ok(Ask::Compile(compile)) = classify(args.as_slice()) else { return None };
     let key = compile.key(target, known.snippet.as_bytes());
     Some(Row { key, accepted: known.accepted })
 }

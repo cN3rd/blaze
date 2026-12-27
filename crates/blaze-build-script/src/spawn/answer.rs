@@ -1,15 +1,10 @@
 //! `SpawnAnswer`: what the sandbox gave back for one request, as a canonical record (READINESS.md
 //! 1a, S1; 1d's "outputs" row: files sorted by path, the read list sorted and once).
 
-use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 
 use super::{Malformed, Put, RecordBytes, Take, guest_path_ok};
 
@@ -153,7 +148,6 @@ impl SpawnAnswer {
          stderr: Vec<u8>,
          written: Vec<Written>,
          seen: Vec<Seen>,
-        alloc: Alloc<'_>,
     ) -> Result<SpawnAnswer, AnswerError> {
         let mut answer = Self { status, stdout, stderr, written, seen };
         let written = &mut answer.written;
@@ -186,8 +180,8 @@ impl SpawnAnswer {
     }
 
     /// The one encoding: the layout word, then every field in declared order.
-    pub fn encode(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
-        self.write_record(&mut (out, alloc));
+    pub fn encode(&self, out: &mut Vec<u8>) {
+        self.write_record(out);
     }
 
     pub(crate) fn write_record(&self, out: &mut impl RecordBytes) {
@@ -229,8 +223,8 @@ impl SpawnAnswer {
     }
 
     /// The answer in `bytes`, refused unless canonical.
-    /// Each field is copied into the answer's allocator, so replay can release the input immediately.
-    pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<SpawnAnswer, Malformed> {
+    /// The answer owns its fields, so replay can release the input immediately.
+    pub fn decode(bytes: &[u8]) -> Result<SpawnAnswer, Malformed> {
         let mut take = Take::new(bytes);
         let layout = take.u64()?;
         if layout != LAYOUT {
@@ -250,8 +244,8 @@ impl SpawnAnswer {
             written: Vec::new(),
             seen: Vec::new(),
         };
-        answer.stdout.try_extend_from_slice(stdout).map_err(Malformed::Allocation)?;
-        answer.stderr.try_extend_from_slice(stderr).map_err(Malformed::Allocation)?;
+        super::extend_bytes(&mut answer.stdout, stdout).map_err(Malformed::Allocation)?;
+        super::extend_bytes(&mut answer.stderr, stderr).map_err(Malformed::Allocation)?;
         take.record_list(&mut answer.written, |take| {
             let path = take.str("written")?;
             let bytes = match take.u8()? {
@@ -259,9 +253,9 @@ impl SpawnAnswer {
                 1 => Some(take.bytes()?),
                 2..=u8::MAX => return Err(Malformed::NotCanonical { field: "written" }),
             };
-            let path = blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?;
+            let path = super::own_text(path).map_err(Malformed::Allocation)?;
             let bytes = match bytes {
-                Some(data) => Some(blaze_own::cap::try_to_vec(data).map_err(Malformed::Allocation)?),
+                Some(data) => Some(super::copy_bytes(data).map_err(Malformed::Allocation)?),
                 None => None,
             };
             Ok(Written { path: path, bytes })
@@ -270,9 +264,9 @@ impl SpawnAnswer {
             let kind = take.u8()?;
             let path = take.str("seen")?;
             match kind {
-                1 => Ok(Seen::Read { digest: take.id()?, path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)? }),
-                2 => Ok(Seen::Miss { path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)? }),
-                3 => Ok(Seen::List { digest: take.id()?, path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)? }),
+                1 => Ok(Seen::Read { digest: take.id()?, path: super::own_text(path).map_err(Malformed::Allocation)? }),
+                2 => Ok(Seen::Miss { path: super::own_text(path).map_err(Malformed::Allocation)? }),
+                3 => Ok(Seen::List { digest: take.id()?, path: super::own_text(path).map_err(Malformed::Allocation)? }),
                 0 | 4..=u8::MAX => Err(Malformed::NotCanonical { field: "seen" }),
             }
         })?;
@@ -290,7 +284,7 @@ impl SpawnAnswer {
     }
 
     /// The answer's digest: its encoding under the domain `"blaze v2 spawn answer 1"`.
-    pub fn digest(&self, _alloc: Alloc<'_>) -> ContentId {
+    pub fn digest(&self) -> ContentId {
         let mut hash = Hasher::new(DOMAIN);
         self.write_record(&mut hash);
         hash.finish()

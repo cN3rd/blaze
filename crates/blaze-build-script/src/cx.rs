@@ -12,7 +12,6 @@ use blaze_expand::{
     ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included,
     MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream,
 };
-use blaze_own::Alloc;
 
 /// `inner` with the outputs of the crate's build script `out` laid over it, read in place from
 /// the script's record.
@@ -33,7 +32,7 @@ impl<C: ExpandCx> ExpandCx for ScriptCx<'_, C> {
         }
     }
 
-    fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, predicate: &TokenStream) -> Result<bool, HostError> {
         self.inner.cfg(predicate)
     }
 
@@ -70,7 +69,7 @@ impl<C: ExpandCx> ExpandCx for ScriptCx<'_, C> {
         self.inner.place_of_call(what, call)
     }
 
-    fn run_proc_macro<'a>(&self, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'a>) -> Result<Produced<'a>, HostError> {
-        self.inner.run_proc_macro(def, call, alloc)
+    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+        self.inner.run_proc_macro(def, call)
     }
 }

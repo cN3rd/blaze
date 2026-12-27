@@ -27,8 +27,7 @@ use std::path::{Path, PathBuf};
 use blaze_fetch::{PackView, SourceId};
 use blaze_manifest::layout::{Entry, Layout, Need, Pass as LayoutPass};
 use blaze_manifest::lock::{Lock, LockId, LockSource};
-use blaze_own::Alloc;
-use blaze_unit_graph::{Ask, CfgAtom, Package, Pass, Records, Resolution, Resolver, StoreSources, TargetDesc, UnitKind, scratch};
+use blaze_unit_graph::{Ask, CfgAtom, Package, Pass, Records, Resolution, Resolver, StoreSources, TargetDesc, UnitKind};
 
 /// `rustc --print cfg` for aarch64-apple-darwin, as blaze-unit-graph's example passes it.
 const MAC_CFG: &[(&str, Option<&str>)] = &[
@@ -78,17 +77,17 @@ const MAC_CFG: &[(&str, Option<&str>)] = &[
     ("unix", None),
 ];
 
-fn mac(alloc: Alloc<'static>) -> TargetDesc<'static> {
+fn mac() -> TargetDesc {
     let cfg = MAC_CFG.iter().map(|(name, value)| match value {
-        Some(v) => CfgAtom::pair(name, v, alloc),
-        None => CfgAtom::flag(name, alloc),
+        Some(v) => CfgAtom::pair(name, v),
+        None => CfgAtom::flag(name),
     });
-    TargetDesc::new("aarch64-apple-darwin", cfg, alloc)
+    TargetDesc::new("aarch64-apple-darwin", cfg)
 }
 
 /// The workspace's layout, read from the checkout.
-fn layout(anchor: &Path, alloc: Alloc<'static>) -> Result<blaze_manifest::layout::Units<'static>, String> {
-    let mut reader = Layout::new("", alloc).map_err(|e| e.to_string())?;
+fn layout(anchor: &Path) -> Result<blaze_manifest::layout::Units, String> {
+    let mut reader = Layout::new("").map_err(|e| e.to_string())?;
     for _ in 0..64 {
         let needs = match reader.pass() {
             Ok(LayoutPass::Done(units)) => return Ok(units),
@@ -179,7 +178,7 @@ impl Records<'static> for Folder {
 enum Src<'p> {
     Dir(&'p Path),
     /// The record and the package's directory in it (`""` for a crate's own record).
-    Pack(PackView<'static>, &'p str, Alloc<'p>),
+    Pack(PackView<'static>, &'p str),
 }
 
 /// `a/b/../c` as `a/c`; `None` when it climbs above the root.
@@ -210,7 +209,7 @@ impl Src<'_> {
         let rel = normal(rel)?;
         match self {
             Src::Dir(dir) => std::fs::read_to_string(dir.join(&rel)).ok(),
-            Src::Pack(view, dir, alloc) => view.read(&join(dir, &rel), *alloc).ok().flatten().and_then(|f| String::from_utf8(f.bytes.as_slice().to_vec()).ok()),
+            Src::Pack(view, dir) => view.read(&join(dir, &rel)).ok().flatten().and_then(|f| String::from_utf8(f.bytes.as_slice().to_vec()).ok()),
         }
     }
 
@@ -234,7 +233,7 @@ impl Src<'_> {
                     }
                 }
             }
-            Src::Pack(view, dir, _) => {
+            Src::Pack(view, dir) => {
                 let prefix = join(dir, &rel);
                 for entry in view.entries() {
                     let Some(below) = entry.path.strip_prefix(prefix.as_str()) else { continue };
@@ -607,61 +606,47 @@ fn class(seen: &Seen) -> char {
 }
 
 fn main() {
-    #[cfg(target_pointer_width = "64")]
-    const FRAME_RESERVE: usize = 1 << 36;
-    #[cfg(not(target_pointer_width = "64"))]
-    const FRAME_RESERVE: usize = 1 << 30;
-
     let args: Vec<String> = std::env::args().collect();
     let (Some(root), Some(store)) = (args.get(1).map(PathBuf::from), args.get(2).map(PathBuf::from)) else {
         eprintln!("usage: census <workspace dir> <blaze-fetch store folder> [--detail]");
         std::process::exit(2);
     };
     let detail = args.iter().any(|a| a == "--detail");
-    // An entry that takes no grant yet (a plain `fn main`): the run's memory is one frame
-    // taken from the OS here, kept for the process's life since the lock and the resolution
-    // below are `'static`, and handed down.
-    let frame: &'static blaze_mem::Frame = match blaze_mem::Frame::with_reserve(FRAME_RESERVE, blaze_mem::Tag::Other) {
-        Ok(frame) => Box::leak(Box::new(frame)),
-        Err(error) => panic!("the entry's frame: {error:?}"),
-    };
-    let erased: &'static blaze_own::Erased<&'static blaze_mem::Frame> = Box::leak(Box::new(blaze_own::Erased::new(frame)));
-    let alloc = erased.handle();
-
     let bytes = std::fs::read(root.join("Cargo.lock")).unwrap_or_else(|e| panic!("{}: {e}", root.join("Cargo.lock").display()));
-    let lock: &'static Lock<'static> = match Lock::read(&bytes, alloc) {
-        Ok(lock) => Box::leak(Box::new(lock)),
+    let lock = match Lock::read(&bytes) {
+        Ok(lock) => lock,
         Err(e) => panic!("Cargo.lock: {e}"),
     };
-    let ws = layout(&root, alloc).unwrap_or_else(|e| panic!("workspace layout: {e}"));
+    let ws = layout(&root).unwrap_or_else(|e| panic!("workspace layout: {e}"));
     let written = ws.resolver.as_ref().map(|(r, _)| r.as_str());
     let resolver = Resolver::of(written, ws.root_edition).unwrap_or_else(|_| panic!("unknown resolver {written:?}"));
 
     // Members: their directories in the checkout.
     let mut member_dirs: BTreeMap<LockId, PathBuf> = BTreeMap::new();
-    let mut packages: BTreeMap<LockId, Package<'static>> = BTreeMap::new();
+    let mut packages: BTreeMap<LockId, Package> = BTreeMap::new();
     let mut members = Vec::new();
     for m in ws.members.iter() {
         if let Some(id) = lock.named(&m.name).find(|id| matches!(lock.package(*id).source, LockSource::Path)) {
-            let package = Package::from_member(m, alloc);
+            let package = Package::from_member(m);
             member_dirs.insert(id, root.join(m.dir.as_str()));
             packages.insert(id, package.clone());
             members.push((id, package));
         }
     }
-    let mut roots = scratch(alloc);
-    for (id, _) in &members {
-        roots.push(*id);
-    }
-    let ask: &'static Ask<'static> =
-        Box::leak(Box::new(Ask { roots, features: scratch(alloc), all_features: false, no_default_features: false, tests: false }));
-    let target: &'static TargetDesc<'static> = Box::leak(Box::new(mac(alloc)));
-    let mut res = Resolution::new(lock, target, target, ask, resolver, alloc);
+    let ask = Ask {
+        roots: members.iter().map(|(id, _)| *id).collect(),
+        features: Vec::new(),
+        all_features: false,
+        no_default_features: false,
+        tests: false,
+    };
+    let target = mac();
+    let mut res = Resolution::new(&lock, &target, &target, &ask, resolver);
     for (id, p) in members {
         res.member(id, p).unwrap_or_else(|e| panic!("{e}"));
     }
     let folder = Folder { records: store.join("records") };
-    let mut sources = StoreSources::new(lock, folder.clone(), PackView::open_source_put, alloc).unwrap_or_else(|e| panic!("{e}"));
+    let mut sources = StoreSources::new(&lock, folder.clone(), PackView::open_source_put).unwrap_or_else(|e| panic!("{e}"));
     let mut passes = 0;
     let graph = loop {
         passes += 1;
@@ -727,7 +712,7 @@ fn main() {
     for at in &scripts {
         let Ok(index) = u32::try_from(*at) else { panic!("unit graph index {at} exceeds UnitId") };
         let id = blaze_unit_graph::UnitId(index);
-        let runner = blaze_build_script::native::runner(&graph, id, alloc);
+        let runner = blaze_build_script::native::runner(&graph, id);
         let blaze_build_script::native::Runner::Native { because } = runner else { continue };
         let mut seen = vec![false; units.len()];
         let mut stack = vec![*at];
@@ -771,7 +756,7 @@ fn main() {
         };
         let src = match (member_dirs.get(&unit.package), dirs.get(&unit.package)) {
             (Some(dir), _) => Src::Dir(dir),
-            (None, Some((view, dir))) => Src::Pack(*view, dir, alloc),
+            (None, Some((view, dir))) => Src::Pack(*view, dir),
             (None, None) => {
                 println!("  {key}: no files (not in the store)");
                 continue;
@@ -842,7 +827,7 @@ fn main() {
         }
         let src = match (member_dirs.get(&id), dirs.get(&id)) {
             (Some(dir), _) => Src::Dir(dir),
-            (None, Some((view, dir))) => Src::Pack(*view, dir, alloc),
+            (None, Some((view, dir))) => Src::Pack(*view, dir),
             (None, None) => {
                 absent += 1;
                 continue;

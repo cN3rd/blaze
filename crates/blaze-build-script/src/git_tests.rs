@@ -7,13 +7,11 @@ use crate::tests::Required;
 use std::collections::BTreeMap;
 
 use crate::git_store::{DeltaWhy, Kind, Oid, PackWhy, oid_of, store::StoreWhy};
-use blaze_own::Alloc;
 use std::vec::Vec;
-use crate::guarded::GuardedString;
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::git::{FileKind, FileStat, GitFile, GitFiles, Refused, StoreFile, Vcs, answer, question};
-use crate::git_objects::{MOST_DEPTH, PLANT, Plant, Store, parse_index, status};
+use crate::git_objects::{MOST_DEPTH, Store, parse_index, status};
 
 /// A served tree in memory; absolute paths name it from `/served`.
 #[derive(Clone, Default)]
@@ -34,17 +32,20 @@ impl Mem {
         }
         // Stable per-path inode (a real filesystem does not renumber unrelated files when another
         // file is created or deleted).
-        u64::from(blaze_fnv::fnv1a_32(rel.as_bytes()).max(1))
+        let hash = rel.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+        });
+        u64::from(hash.max(1))
     }
 }
 
 impl GitFiles for Mem {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool {
         let Some((bytes, _)) = self.files.get(rel) else { return false };
         into.extend_from_slice(bytes);
         true
     }
-    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool {
         let Some((bytes, _)) = self.files.get(rel) else { return false };
         let (Ok(at), Ok(len)) = (usize::try_from(at), usize::try_from(len)) else { return false };
         let Some(range) = bytes.get(at..).and_then(|rest| rest.get(..len)) else { return false };
@@ -59,14 +60,14 @@ impl GitFiles for Mem {
         let prefix = format!("{rel}/");
         self.files.keys().any(|k| rel.is_empty() || k.starts_with(&prefix)).then(|| FileStat { kind: FileKind::Dir, ..file(0, 1000, 0) })
     }
-    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
+    fn list(&mut self, rel: &str, into: &mut Vec<String>) {
         let prefix = if rel.is_empty() { std::string::String::new() } else { format!("{rel}/") };
         let mut last: Option<&str> = None;
         for key in self.files.keys() {
             let Some(rest) = key.strip_prefix(&prefix) else { continue };
             let name = rest.split('/').next().unwrap_or(rest);
             if last != Some(name) {
-                into.push(GuardedString::from_str(name, alloc));
+                into.push(String::from(name));
                 last = Some(name);
             }
         }
@@ -263,15 +264,15 @@ fn install(mem: &mut Mem, pack: &[u8], idx: &[u8], sum: [u8; 20]) {
 }
 
 fn read(mem: &mut Mem, oid: &Oid) -> Result<(Kind, std::vec::Vec<u8>), Refused> {
-    { let alloc = blaze_own::testing::heap().alloc();
-        let mut store = Store::open(".git", mem, alloc)?;
-        store.read(oid, mem, |kind, body| (kind, body.to_vec()), alloc)
+    {
+        let mut store = Store::open(".git", mem)?;
+        store.read(oid, mem, |kind, body| (kind, body.to_vec()))
     }
 }
 
 fn ask(mem: &mut Mem, folder: &str, args: &[&str]) -> Result<std::string::String, Refused> {
-    { let alloc = blaze_own::testing::heap().alloc();
-        answer(question(args), folder, Vcs::Served, mem, alloc).map(|a| a.stdout.as_str().to_string())
+    {
+        answer(question(args), folder, Vcs::Served, mem).map(|a| a.stdout.as_str().to_string())
     }
 }
 
@@ -642,9 +643,9 @@ fn corrupt_pack_index_cannot_answer_a_lookup_or_abbreviation() {
     let mut mem = Mem::default();
     install(&mut mem, &pack, &bytes, sum);
     assert!(matches!(refused_why(read(&mut mem, &ids[0].0)), (StoreFile::Idx(_), StoreWhy::Id { .. })));
-    { let alloc = blaze_own::testing::heap().alloc();
-        let mut store = Store::open(".git", &mut mem, alloc).required("open object store");
-        assert!(matches!(store.abbrev(&ids[0].0, &mut mem, alloc), Err(Refused::Store { file: StoreFile::Idx(_), .. })));
+    {
+        let mut store = Store::open(".git", &mut mem).required("open object store");
+        assert!(matches!(store.abbrev(&ids[0].0, &mut mem), Err(Refused::Store { file: StoreFile::Idx(_), .. })));
     }
 }
 
@@ -807,9 +808,8 @@ fn write_index(mem: &mut Mem, version: u32, entries: &[(&str, &[u8], i64)], at_t
 }
 
 fn porcelain(mem: &mut Mem, untracked: bool) -> Result<std::string::String, Refused> {
-    let alloc = Alloc::global();
-    let text = { status(".git", ".git", "", untracked, false, TREE, mem, alloc) }?;
-    Ok(text.0.as_str().to_string())
+    let text = { status(".git", ".git", "", untracked, false, TREE, mem) }?;
+    Ok(text.as_str().to_string())
 }
 
 /// A file whose stat equals its entry's, older than the index, is clean without being read.
@@ -839,7 +839,7 @@ fn index_the_racy_case_is_hashed_and_a_deleted_file_shows() {
 #[test]
 fn index_version_four_paths() {
     let entries: &[(&str, &[u8], i64)] = &[("src/lib.rs", b"a\n", 1000), ("src/main.rs", b"b\n", 1000), ("zz", b"c\n", 1000)];
-    let paths = crate::git::index_paths(&index(4, entries), blaze_own::testing::heap().alloc()).required("decode index paths");
+    let paths = crate::git::index_paths(&index(4, entries)).required("decode index paths");
     assert!(paths.iter().map(|path| path.as_str()).eq(entries.iter().map(|entry| entry.0)));
     let mut mem = worktree(4, entries);
     assert_eq!(porcelain(&mut mem, false).required("Git status"), "");
@@ -870,10 +870,9 @@ fn index_untracked_uses_negation_nested_and_info_exclude_rules() {
     mem.put(".git/info/exclude", b"excluded.txt\n");
     mem.put("excluded.txt", b"x");
     assert_eq!(porcelain(&mut mem, true).required("Git status"), "?? important.tmp\n?? nested/\n");
-    let alloc = Alloc::global();
-    let text = { status(".git", ".git", "", true, true, TREE, &mut mem, alloc) };
+    let text = { status(".git", ".git", "", true, true, TREE, &mut mem) };
     let text = text.required("Git status");
-    assert_eq!(text.0.as_str(), "?? important.tmp\n?? nested/kept.txt\n?? nested/other.txt\n");
+    assert_eq!(text.as_str(), "?? important.tmp\n?? nested/kept.txt\n?? nested/other.txt\n");
 }
 
 /// An entry path git would never write (`verify_path`): `..`, absolute, `.git` inside.
@@ -881,23 +880,21 @@ fn index_untracked_uses_negation_nested_and_info_exclude_rules() {
 fn hostile_index_paths_outside_the_worktree() {
     for path in ["../x", "/etc/passwd", "a/../../x", ".git/config", "a//b", "A/.GIT/x", "a\rb", "a\nb", "a\\b", "dir/C:x"] {
         let bytes = index(2, &[(path, b"x", 1000)]);
-        let alloc = Alloc::global();
-        assert!(matches!({ parse_index(&bytes, alloc) }, Err(Refused::IndexPath { at: 12 })), "{path}");
+        assert!(matches!({ parse_index(&bytes) }, Err(Refused::IndexPath { at: 12 })), "{path}");
     }
 }
 
 #[test]
 fn index_leaves_cannot_also_be_directories() {
-    let alloc = Alloc::global();
     for version in [2, 4] {
         let bytes = index(version, &[("a", b"x", 1000), ("a-b", b"y", 1000), ("a/c", b"z", 1000)]);
-        assert!(matches!({ parse_index(&bytes, alloc) }, Err(Refused::IndexPath { .. })));
+        assert!(matches!({ parse_index(&bytes) }, Err(Refused::IndexPath { .. })));
     }
 }
 
 #[test]
 fn gitlink_replacements_and_child_changes_cannot_answer_clean() {
-    use crate::git_objects::{CoveredSince, Gen, StatusPlant, status_after};
+    use crate::git_objects::{CoveredSince, Gen, status_after};
     let mut mem = Mem::default();
     let mut bytes = index(2, &[("Dep", b"", 1000)]);
     bytes[36..40].copy_from_slice(&0o160000u32.to_be_bytes());
@@ -905,10 +902,9 @@ fn gitlink_replacements_and_child_changes_cannot_answer_clean() {
     let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(&bytes[..end]));
     bytes[end..].copy_from_slice(&sum);
     mem.put(".git/index", &bytes);
-    let alloc = Alloc::global();
     {
         let start = Gen { journal: [0; 24], at: 1 };
-        let old = status_after(None, None, false, false, ".git", ".git", "", |_, _| Ok(TREE), start, &mut mem, StatusPlant::None, alloc).required("status after changes");
+        let old = status_after(None, None, false, false, ".git", ".git", "", |_| Ok(TREE), start, &mut mem).required("status after changes");
         assert!(old.answer.text.is_empty());
         mem.put("Dep/file", b"child");
         let now = Gen { at: 2, ..start };
@@ -916,7 +912,7 @@ fn gitlink_replacements_and_child_changes_cannot_answer_clean() {
         for event in ["Dep/file", "dep/file", "dep"] {
             let changed = [event];
             let covered = CoveredSince::replayed(start, &changed);
-            let new = status_after(Some(&old.answer), Some(&covered), false, false, ".git", ".git", "", |_, _| Ok(TREE), now, &mut mem, StatusPlant::None, alloc);
+            let new = status_after(Some(&old.answer), Some(&covered), false, false, ".git", ".git", "", |_| Ok(TREE), now, &mut mem);
             assert!(matches!(new, Err(Refused::Submodule)), "{event}");
         }
     }
@@ -933,8 +929,7 @@ fn hostile_index_v4_entry_ending_at_the_checksum() {
     let mut bytes = b"DIRC\0\0\0\x04\0\0\0\x01".to_vec();
     bytes.extend_from_slice(&[0u8; 62]);
     bytes.extend_from_slice(&[0x80u8; 20]);
-    let alloc = Alloc::global();
-    assert!(matches!({ parse_index(&bytes, alloc) }, Err(Refused::IndexMalformed { .. })));
+    assert!(matches!({ parse_index(&bytes) }, Err(Refused::IndexMalformed { .. })));
 }
 
 // ---- (c) property ----
@@ -943,29 +938,13 @@ fn hostile_index_v4_entry_ending_at_the_checksum() {
 /// its index and a `.git/index`, never panic, and an object read back always hashes to its id.
 #[test]
 fn mutated_packs_and_indexes_never_panic_nor_lie() {
-    blaze_sim::check(Config::DEFAULT, |tape| mutated_case(tape, Plant::None));
+    blaze_sim::check(Config::DEFAULT, mutated_case);
 }
 
-/// The control of the object oracle: with the hash check of a returned object removed, a
-/// mutated pack gives an object that does not hash to its id, and the property says so.
-#[test]
-fn the_mutation_property_catches_an_unchecked_object_hash() {
-    blaze_sim::control(Config::DEFAULT, Plant::None, Plant::NoObjectHashCheck, "does not hash to its id", mutated_case);
-}
-
-/// The control of the panic oracle: with an index entry's length used before it is checked,
-/// a mutated `.git/index` makes the reader panic, and the property says so.
-#[test]
-fn the_mutation_property_catches_an_index_length_used_unchecked() {
-    blaze_sim::control(Config::DEFAULT, Plant::None, Plant::IndexEntryLengthUnchecked, "panicked", mutated_case);
-}
-
-/// One case of the mutation property with `plant` planted: `Broke::Oracle` names an object
+/// One case of the mutation property: `Broke::Oracle` names an object
 /// that does not hash to its id, or a reader that panicked.
-fn mutated_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-    PLANT.with(|it| it.set(plant));
+fn mutated_case(tape: &Tape) -> Result<(), Broke> {
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| mutated_reads(tape)));
-    PLANT.with(|it| it.set(Plant::None));
     match caught {
         Ok(Ok(())) => Ok(()),
         Ok(Err(id)) => Err(Broke::Oracle(format!("object {id:?} read back does not hash to its id"))),
@@ -1024,9 +1003,8 @@ fn mutated_reads(tape: &Tape) -> Result<(), Oid> {
                 }
             }
         }
-        let alloc = Alloc::global();
         // Mutations may be refused. Any accepted index must still be strictly ordered.
-        let parsed = { parse_index(&files[2], alloc) };
+        let parsed = { parse_index(&files[2]) };
         if let Ok(index) = parsed {
             assert!(index.entries.windows(2).all(|pair| {
                 matches!(pair, [a, b] if a.path.as_bytes() < b.path.as_bytes())
@@ -1048,14 +1026,12 @@ mod after {
     use std::collections::{BTreeMap, BTreeSet};
     use core::fmt;
 
-    use blaze_own::Alloc;
     use std::vec::Vec;
-    use crate::guarded::GuardedString;
     use blaze_sim::{Broken, Config, Tape};
 
     use super::{Mem, TREE, write_index};
     use crate::git::{FileStat, GitFiles};
-    use crate::git_objects::{CoveredSince, Gen, Made, StatusAnswer, StatusPlant, WholeWhy, status, status_after, whole};
+    use crate::git_objects::{CoveredSince, Gen, Made, StatusAnswer, WholeWhy, status, status_after, whole};
     use crate::tests::Required;
 
     /// A fact asked of the reader.
@@ -1083,21 +1059,21 @@ mod after {
     }
 
     impl GitFiles for Counting<'_> {
-        fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+        fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool {
             self.asked.push((Fact::Read, rel.to_owned()));
-            self.mem.read(rel, into, alloc)
+            self.mem.read(rel, into)
         }
-        fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+        fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool {
             self.asked.push((Fact::Read, rel.to_owned()));
-            self.mem.read_range(rel, at, len, into, alloc)
+            self.mem.read_range(rel, at, len, into)
         }
         fn stat(&mut self, rel: &str) -> Option<FileStat> {
             self.asked.push((Fact::Stat, rel.to_owned()));
             self.mem.stat(rel)
         }
-        fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
+        fn list(&mut self, rel: &str, into: &mut Vec<String>) {
             self.asked.push((Fact::List, rel.to_owned()));
-            self.mem.list(rel, into, alloc);
+            self.mem.list(rel, into);
         }
         fn within<'p>(&self, path: &'p str) -> Option<&'p str> {
             self.mem.within(path)
@@ -1108,7 +1084,6 @@ mod after {
     /// and `info/exclude` once (each was read once per path before).
     #[test]
     fn each_ignore_file_is_read_once_per_status() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut mem = super::worktree(2, &[("a.txt", b"hello\n", 1000)]);
         mem.put(".gitignore", b"*.tmp\n");
         mem.put("d/.gitignore", b"skip.txt\n");
@@ -1119,9 +1094,9 @@ mod after {
             mem.put(&format!("d/e/g{at:02}.txt"), b"x");
         }
         let mut counting = Counting::new(&mut mem);
-        let status_text = { status(".git", ".git", "", true, true, TREE, &mut counting, alloc) };
+        let status_text = { status(".git", ".git", "", true, true, TREE, &mut counting) };
         let status_text = status_text.required("the status");
-        let text = status_text.0.as_str();
+        let text = status_text.as_str();
         assert!(text.contains("?? d/f00.txt\n") && text.contains("?? d/e/g31.txt\n"), "{text}");
         assert!(!text.contains("skip.txt") && !text.contains("deep.tmp"), "{text}");
         for file in [".git/info/exclude", ".gitignore", "d/.gitignore", "d/e/.gitignore"] {
@@ -1153,15 +1128,6 @@ mod after {
         }
     }
 
-    blaze_sim::plants! {
-        impl StatusPlant breaks StatusBroken {
-            None,
-            KeepRevertedLine => StatusBroken::Differs { .. },
-            NoCollapseUnit => StatusBroken::Differs { .. },
-            CoverageIgnored => StatusBroken::ReasonIgnored { .. },
-            IgnoringUnchecked => StatusBroken::Differs { .. },
-        }
-    }
 
     const BULK: usize = 8;
     const STORE_SAMPLE_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::STORE.join("s");
@@ -1199,7 +1165,7 @@ mod after {
         changed: BTreeSet<std::string::String>,
         /// The journal overflowed since the previous answer: what it named before is lost.
         lost: bool,
-        previous: Option<StatusAnswer<'static>>,
+        previous: Option<StatusAnswer>,
     }
 
     impl Model {
@@ -1397,7 +1363,7 @@ mod after {
             near(path)
         }
 
-        fn answer(&mut self, all: bool, plant: StatusPlant, alloc: Alloc<'static>) -> Result<(), Broken<StatusBroken>> {
+        fn answer(&mut self, all: bool) -> Result<(), Broken<StatusBroken>> {
             let now = Gen { journal: [self.journal; 24], at: self.at };
             let mut expected = std::vec::Vec::new();
             if self.previous.is_none() {
@@ -1420,28 +1386,28 @@ mod after {
                 (Some(previous), false) => Some(CoveredSince::replayed(previous.place, &changed)),
             };
             // The claim blaze-cli makes before its replay: blaze's folder ignores all, its ignore
-            // file read now (the model's place). Planted: claimed unread.
+            // file read now (the model's place).
             let blazes_ignored = self.mem.files.get(BLAZES_IGNORE).is_some_and(|(bytes, _)| bytes.as_slice() == IGNORE_ALL);
-            let covered = covered.map(|covered| match blazes_ignored || plant == StatusPlant::IgnoringUnchecked {
+            let covered = covered.map(|covered| match blazes_ignored {
                 true => covered.ignoring(BLAZES),
                 false => covered,
             });
             let mut counting = Counting::new(&mut self.mem);
             let after = {
-                status_after(self.previous.as_ref(), covered.as_ref(), true, all, ".git", ".git", "", |_, _| Ok(TREE), now, &mut counting, plant, alloc)
+                status_after(self.previous.as_ref(), covered.as_ref(), true, all, ".git", ".git", "", |_| Ok(TREE), now, &mut counting)
             };
             let after = after
                 .map_err(|why| Broken::Harness(format!("the status after refused: {why:?}")))?;
             let asked = core::mem::take(&mut counting.asked);
-            let whole = { whole(".git", ".git", "", true, all, TREE, &mut self.mem, alloc) };
+            let whole = { whole(".git", ".git", "", true, all, TREE, &mut self.mem) };
             let whole = whole.map_err(|why| Broken::Harness(format!("the whole status refused: {why:?}")))?;
             match after.made {
                 Made::Whole(why) if !expected.contains(&why) => return Err(Broken::Oracle(StatusBroken::WholeWithoutReason { why })),
                 Made::Incremental { .. } if !expected.is_empty() => return Err(Broken::Oracle(StatusBroken::ReasonIgnored { expected: format!("{expected:?}") })),
                 Made::Whole(_) | Made::Incremental { .. } => {}
             }
-            if after.answer.text.as_str() != whole.text.0.as_str() {
-                return Err(Broken::Oracle(StatusBroken::Differs { after: after.answer.text.as_str().to_owned(), whole: whole.text.0.as_str().to_owned() }));
+            if after.answer.text.as_str() != whole.text.as_str() {
+                return Err(Broken::Oracle(StatusBroken::Differs { after: after.answer.text.as_str().to_owned(), whole: whole.text.as_str().to_owned() }));
             }
             if let Made::Incremental { .. } = after.made {
                 if let Some((_, path)) = asked.iter().find(|(_, path)| !self.reached(path, all)) {
@@ -1457,27 +1423,24 @@ mod after {
 
     /// A case: a model repository, its first answer whole, then steps (edit, revert, create,
     /// delete, rename, an ignore rule, a stage, a commit, a journal overflow), answered after
-    /// some and at the end. Controls: a reverted edit that keeps its ` M` line, a new file in a
-    /// folder already shown `?? dir/` adding its own line, and lost journal coverage taken as
-    /// covered.
-    fn case(tape: &Tape, plant: StatusPlant) -> Result<(), Broken<StatusBroken>> {
-        let alloc = blaze_own::testing::heap().alloc();
+    /// some and at the end.
+    fn case(tape: &Tape) -> Result<(), Broken<StatusBroken>> {
         let all = tape.coin("-uall");
         let mut model = Model::new(tape.coin("blaze's folder ignored at the start"));
-        model.answer(all, plant, alloc)?;
+        model.answer(all)?;
         let steps = tape.below(16, "steps") + 1;
         for _ in 0..steps {
             model.step(tape);
             if tape.coin("answer now") {
-                model.answer(all, plant, alloc)?;
+                model.answer(all)?;
             }
         }
-        model.answer(all, plant, alloc)
+        model.answer(all)
     }
 
     #[test]
     fn the_status_after_a_change_is_the_whole_status() {
-        blaze_sim::controls(Config::cases(256), case);
+        blaze_sim::check(Config::cases(256), case);
     }
 
     /// The proof's two parts read back as made.
