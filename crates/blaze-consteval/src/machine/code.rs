@@ -12,18 +12,11 @@
 //! evaluation that asks for it compiles that body again (machine/late.rs).
 //! The compiler is an explicit work stack, as the run is: no recursion on the input.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cell::Cell;
 
 use hashbrown::HashMap;
 use blaze_ids::ContentId;
-use blaze_own::DropWith;
-use blaze_own::Erased;
-use blaze_own::LenIdx;
-use blaze_own::LinearGuard;
-use blaze_own::cap;
-use blaze_own::replace_linear;
 use blaze_ty::unified::{ConstValId, InternPool, MonoKeyId};
 use blaze_typeck::{
     AdjustKind, AdtKind, BinOp, Def, Expr, ExprId, FloatTy, ItemKey, Lit, List, Mutbl, Name, PNode, PTy, PTys, Pat, PatId,
@@ -32,7 +25,7 @@ use blaze_typeck::{
 
 use super::late::Late;
 use super::portable::{Imports, ValueKind, intern_bits, intern_portable_args, intern_portable_ty, list_range, node, type_list, value_kind};
-use super::{Machine, Mode, Need, NeedKind, R, Repr, Stop, Work, malformed, mask, scratch_vec, unsupported};
+use super::{Machine, Mode, Need, NeedKind, R, Repr, Stop, Work, malformed, mask, unsupported};
 use crate::arith::int_info_for_layout;
 use crate::error::Refusal;
 use crate::layout::{self, Layout, TargetLayout};
@@ -321,16 +314,16 @@ pub(super) struct Call {
 
 
 /// One body compiled at one instance.
-pub(super) struct Code<A: Allocator + Clone> {
-    alloc: Erased<A>,
+pub(super) struct Code {
+
     pub(super) item: ItemKey,
     /// The body text's hash: what every evaluation that runs it read.
     pub(super) hash: ContentId,
     /// The item's code identity: part of its record key.
     pub(super) code_id: ContentId,
-    pub(super) ops: cap::Vec<Op>,
+    pub(super) ops: alloc::vec::Vec<Op>,
     /// Each operation's site: the item-relative range of its expression (rule 71).
-    pub(super) at: cap::Vec<Range>,
+    pub(super) at: alloc::vec::Vec<Range>,
     pub(super) regs: u32,
     /// Parameters: the first registers, each an argument.
     pub(super) params: u32,
@@ -338,38 +331,38 @@ pub(super) struct Code<A: Allocator + Clone> {
     pub(super) slots: u32,
     /// The body's value's type.
     pub(super) ret: PTy,
-    pub(super) tys: cap::Vec<TyInfo>,
-    pub(super) casts: cap::Vec<(PTy, PTy)>,
-    pub(super) discr_ops: cap::Vec<DiscrOp>,
-    pub(super) indexes: cap::Vec<IndexOp>,
-    pub(super) if_variants: cap::Vec<(u32, u32)>,
-    pub(super) if_sames: cap::Vec<IfSameOp>,
-    pub(super) if_lens: cap::Vec<(u64, bool)>,
-    pub(super) slice_ops: cap::Vec<SliceOp>,
-    pub(super) u64s: cap::Vec<u64>,
-    pub(super) statics: cap::Vec<(ItemKey, bool, PTy)>,
+    pub(super) tys: alloc::vec::Vec<TyInfo>,
+    pub(super) casts: alloc::vec::Vec<(PTy, PTy)>,
+    pub(super) discr_ops: alloc::vec::Vec<DiscrOp>,
+    pub(super) indexes: alloc::vec::Vec<IndexOp>,
+    pub(super) if_variants: alloc::vec::Vec<(u32, u32)>,
+    pub(super) if_sames: alloc::vec::Vec<IfSameOp>,
+    pub(super) if_lens: alloc::vec::Vec<(u64, bool)>,
+    pub(super) slice_ops: alloc::vec::Vec<SliceOp>,
+    pub(super) u64s: alloc::vec::Vec<u64>,
+    pub(super) statics: alloc::vec::Vec<(ItemKey, bool, PTy)>,
     /// The constants it reads: item, arguments, record key.
-    pub(super) consts: cap::Vec<(ItemKey, List, RecordKey)>,
+    pub(super) consts: alloc::vec::Vec<(ItemKey, List, RecordKey)>,
     /// The fn pointers it makes: each one's key and the instance it was made from.
-    pub(super) fns: cap::Vec<ConstFn>,
+    pub(super) fns: alloc::vec::Vec<ConstFn>,
     /// The trait-object vtables it names (`Op::UnsizeDyn`).
-    pub(super) vtables: cap::Vec<ConstVtable>,
+    pub(super) vtables: alloc::vec::Vec<ConstVtable>,
     /// Source and target objects, including all bounds (`Op::UnsizeDynUpcast`).
-    pub(super) dyn_upcasts: cap::Vec<(PTy, PTy)>,
-    pub(super) calls: cap::Vec<Call>,
+    pub(super) dyn_upcasts: alloc::vec::Vec<(PTy, PTy)>,
+    pub(super) calls: alloc::vec::Vec<Call>,
     /// Argument registers of calls and their types.
-    pub(super) regs_of: cap::Vec<(Reg, PTy)>,
-    pub(super) builds: cap::Vec<Build>,
-    pub(super) parts: cap::Vec<Part>,
-    pub(super) repeats: cap::Vec<Repeat>,
-    pub(super) lates: cap::Vec<Late>,
+    pub(super) regs_of: alloc::vec::Vec<(Reg, PTy)>,
+    pub(super) builds: alloc::vec::Vec<Build>,
+    pub(super) parts: alloc::vec::Vec<Part>,
+    pub(super) repeats: alloc::vec::Vec<Repeat>,
+    pub(super) lates: alloc::vec::Vec<Late>,
     /// The enums its operations read, each checked once when compiled (`Op::Discr`,
     /// `Op::IfVariant`).
-    pub(super) enums: cap::Vec<EnumFacts>,
+    pub(super) enums: alloc::vec::Vec<EnumFacts>,
     /// Their discriminants: `EnumFacts::at` indexes it.
-    pub(super) discrs: cap::Vec<i128>,
+    pub(super) discrs: alloc::vec::Vec<i128>,
     /// The records compiling read (explicit discriminants): every run reads them too.
-    pub(super) reads: cap::Vec<ContentId>,
+    pub(super) reads: alloc::vec::Vec<ContentId>,
     /// No `Late::Pending` in it (machine/late.rs): kept for every later evaluation. Incomplete
     /// code is compiled again by the first later evaluation that asks for it.
     pub(super) complete: bool,
@@ -381,36 +374,6 @@ pub(super) struct Code<A: Allocator + Clone> {
     pub(super) compiles: u32,
 }
 
-impl<A: Allocator + Clone> Drop for Code<A> {
-    fn drop(&mut self) {
-        let alloc = self.alloc.handle();
-        drop(core::mem::replace(&mut self.reads, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.discrs, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.enums, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.lates, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.repeats, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.parts, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.builds, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.regs_of, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.calls, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.dyn_upcasts, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.vtables, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.fns, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.consts, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.statics, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.u64s, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.slice_ops, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.if_lens, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.if_sames, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.if_variants, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.indexes, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.discr_ops, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.casts, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.tys, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.at, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.ops, cap::Vec::new()));
-    }
-}
 
 /// What a run needs to know of an enum, found once when its code is compiled (rule 74): where
 /// its tag is and how the tag decodes (the layout's [`layout::Tag`]), and its discriminants,
@@ -433,7 +396,7 @@ impl EnumFacts {
     }
 
     /// The variant whose tag reads `bits`.
-    pub(super) fn variant(&self, bits: u128, discrs: &[i128]) -> Result<u32, Refusal<'static>> {
+    pub(super) fn variant(&self, bits: u128, discrs: &[i128]) -> Result<u32, Refusal> {
         self.tag.variant(bits, self.discrs(discrs)?)
     }
 
@@ -443,14 +406,14 @@ impl EnumFacts {
     }
 
     /// Variant `v`'s discriminant.
-    pub(super) fn discriminant(&self, v: u32, discrs: &[i128]) -> Result<i128, Refusal<'static>> {
+    pub(super) fn discriminant(&self, v: u32, discrs: &[i128]) -> Result<i128, Refusal> {
         if self.n == 0 {
             return Ok(0);
         }
         self.discrs(discrs)?.get(host_index(v)).copied().ok_or(Refusal::Malformed { what: "a variant past its enum" })
     }
 
-    fn discrs<'d>(&self, discrs: &'d [i128]) -> Result<&'d [i128], Refusal<'static>> {
+    fn discrs<'d>(&self, discrs: &'d [i128]) -> Result<&'d [i128], Refusal> {
         let end = self.at.checked_add(self.n).ok_or(Refusal::Malformed { what: "an enum's discriminant range overflows" })?;
         discrs.get(host_index(self.at)..host_index(end)).ok_or(Refusal::Malformed { what: "an enum's discriminants past their code" })
     }
@@ -459,23 +422,17 @@ impl EnumFacts {
 /// The compiled bodies of a unit, separated from `Work` so `Machine` can borrow `&mut Work`
 /// and `&mut CodeTable` simultaneously with zero moves.
 pub(super) struct CodeTable<A: Allocator + Copy> {
-    pub(super) list: cap::Vec<Code<A>>,
+    pub(super) list: alloc::vec::Vec<Code>,
     pub(super) by: HashMap<MonoKeyId, u32, foldhash::fast::FixedState, A>,
-    pub(super) pool: InternPool<A>,
+    pub(super) pool: InternPool,
     imports: Imports<A>,
-    pub(super) alloc: A,
+
     /// Compiled operations embed the target's pointer width.
     pub(super) target: Option<TargetLayout>,
     /// The evaluations begun on this table.
     pub(super) evaluation: u64,
 }
 
-impl<A: Allocator + Copy> Drop for CodeTable<A> {
-    fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        drop(core::mem::replace(&mut self.list, cap::Vec::new()));
-    }
-}
 
 /// The code of a unit's bodies, by item and ground arguments: compiled once, run by every
 /// evaluation in the unit. It lives as long as the unit's ground table and layouts, whose ids
@@ -491,11 +448,11 @@ impl<A: Allocator + Copy> Codes<A> {
     pub fn new_in(alloc: A) -> Codes<A> {
         Codes {
             table: CodeTable {
-                list: cap::Vec::new(),
+                list: alloc::vec::Vec::new(),
                 by: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-                pool: InternPool::new_in(alloc),
+                pool: InternPool::new_in(),
                 imports: Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-                alloc: alloc.clone(),
+
                 target: None,
                 evaluation: 0,
             },
@@ -656,11 +613,11 @@ enum Constant<'a> {
 
 // Cc borrows the unit pool for one compile, independently of the scratch allocator.
 trait Constants {
-    fn intern(&mut self, tys: PTys<'_>, t: PTy, value: Constant<'_>) -> Result<ConstValId, Refusal<'static>>;
+    fn intern(&mut self, tys: PTys<'_>, t: PTy, value: Constant<'_>) -> Result<ConstValId, Refusal>;
 }
 
 impl<A: Allocator + Copy> Constants for CodeTable<A> {
-    fn intern(&mut self, tys: PTys<'_>, t: PTy, value: Constant<'_>) -> Result<ConstValId, Refusal<'static>> {
+    fn intern(&mut self, tys: PTys<'_>, t: PTy, value: Constant<'_>) -> Result<ConstValId, Refusal> {
         let ty = intern_portable_ty(&mut self.pool, tys, t, &mut self.imports)?;
         let node = node(tys, t)?;
         Ok(match value {
@@ -699,11 +656,11 @@ mod pooled_tests {
 
     #[test]
     fn immutable_values_share_rows_and_retain_exact_bits() -> Result<(), alloc::string::String> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut codes = Codes::new_in(alloc);
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let setup = |err: blaze_typeck::CheckError| alloc::format!("{err:?}");
-        let refusal = |err: Refusal<'static>| alloc::format!("{err:?}");
+        let refusal = |err: Refusal| alloc::format!("{err:?}");
         let int = ground.intern(PNode::Uint(UintTy::U128)).map_err(setup)?;
         let float = ground.intern(PNode::Float(FloatTy::F64)).map_err(setup)?;
         let boolean = ground.intern(PNode::Bool).map_err(setup)?;
@@ -741,7 +698,7 @@ mod pooled_tests {
         check(tuple, Constant::Aggregate(0, &fields), InternTag::Tuple)?;
         check(array, Constant::Aggregate(0, &[wide, wide]), InternTag::Array)?;
 
-        let (bytes, remap) = table.pool.encode_snapshot_with_remap(alloc);
+        let (bytes, remap) = table.pool.encode_snapshot_with_remap();
         let view = InternPoolView::from_bytes(&bytes).map_err(|err| alloc::format!("{err:?}"))?;
         let mapped = |id: ConstValId| ConstValId::from_raw(remap[id.index()].raw());
         for (id, v) in [(wide, Val::int(u128::MAX)), (yes, Val::Int(1)),
@@ -753,7 +710,7 @@ mod pooled_tests {
         assert_eq!(view.const_list(fields).get(0), Some(mapped(wide).raw()));
         assert_eq!(view.const_list(fields).get(1), Some(mapped(yes).raw()));
         let ConstValRef::Bytes { bytes, .. } = view.const_val(mapped(blob)) else { panic!("expected bytes") };
-        let mut mem = crate::mem::Memory::new_in(10, alloc);
+        let mut mem = crate::mem::Memory::new(10);
         let first = mem.literal(bytes).map_err(refusal)?;
         let second = mem.literal(bytes).map_err(refusal)?;
         assert_ne!(first, second);
@@ -769,23 +726,23 @@ struct Cc<'w, 's> {
     typed: Typed<'w>,
     args: &'s [PTy],
     /// By body type: its ground type, once made (`u32::MAX`: not yet).
-    tys: &'s mut cap::Vec<u32>,
+    tys: &'s mut alloc::vec::Vec<u32>,
     /// By pattern.
     homes: &'s mut [Home],
     /// Secondary `Pat::Bind` inside a `Pat::Or` -> the first binding of the same name in that
     /// outermost `Pat::Or` (empty until a `Pat::Or` is met).
-    or_canon: &'s mut cap::Vec<PatId>,
+    or_canon: &'s mut alloc::vec::Vec<PatId>,
     /// By pattern: a local whose address is taken, held in memory.
     addressed: &'s [bool],
     /// By expression: a resolved const fn or constructor call, or a checked shared reference.
     promotion: &'s mut [bool],
     /// By register.
-    kinds: &'s mut cap::Vec<Kind>,
-    tasks: &'s mut cap::Vec<C>,
-    rs: &'s mut cap::Vec<Reg>,
-    targets: &'s mut cap::Vec<Target>,
+    kinds: &'s mut alloc::vec::Vec<Kind>,
+    tasks: &'s mut alloc::vec::Vec<C>,
+    rs: &'s mut alloc::vec::Vec<Reg>,
+    targets: &'s mut alloc::vec::Vec<Target>,
     /// Jumps to patch: fixup list, operation.
-    fix: &'s mut cap::Vec<(u32, u32)>,
+    fix: &'s mut alloc::vec::Vec<(u32, u32)>,
     lists: u32,
     /// Operations that make a temporary, so far.
     temps: usize,
@@ -833,10 +790,10 @@ fn numeric_node(n: PNode, target: TargetLayout) -> Num {
 }
 
 
-impl Refusal<'_> {
+impl Refusal {
     /// A refusal with no owned parts, as code keeps it; one with parts never arises while
     /// compiling.
-    pub(super) fn detach<'b>(self) -> Refusal<'b> {
+    pub(super) fn detach(self) -> Refusal {
         match self {
             Refusal::Overflow { op } => Refusal::Overflow { op },
             Refusal::DivByZero => Refusal::DivByZero,
@@ -881,7 +838,7 @@ impl Refusal<'_> {
     }
 
     /// A kept refusal, for a run.
-    pub(super) fn attach<'b>(&self) -> Refusal<'b> {
+    pub(super) fn attach(&self) -> Refusal {
         match self {
             Refusal::Unsupported { what } => Refusal::Unsupported { what },
             Refusal::Malformed { what } => Refusal::Malformed { what },
@@ -927,9 +884,9 @@ impl Refusal<'_> {
     }
 }
 
-impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, 'a, W, L, K> {
+impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, W, L, K> {
     /// The code of `item` at ground arguments `args`: the unit's, or compiled now.
-    pub(super) fn code<A: Allocator + Copy>(&mut self, codes: &mut CodeTable<A>, item: ItemKey, args: List, param_tys: &[PTy]) -> R<'a, u32> {
+    pub(super) fn code<A: Allocator + Copy>(&mut self, codes: &mut CodeTable<A>, item: ItemKey, args: List, param_tys: &[PTy]) -> R<u32> {
         let key = intern_portable_args(&mut codes.pool, self.ground.view(), item, args, &mut codes.imports)?;
         let old = codes.by.get(&key).copied();
         if let Some(i) = old {
@@ -947,65 +904,65 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         if !typed.columns_valid() {
             return Err(malformed("checked body columns have different lengths"));
         }
-        let params = u32::from_usize(typed.body.params.len()).ok_or(malformed("too many parameters"))?;
+        let params = u32::try_from(typed.body.params.len()).ok().ok_or(malformed("too many parameters"))?;
         let alloc = self.alloc;
-        let addressed = { blaze_own::cap::try_from_elem(false, typed.body.pats.len()) }?;
+        let addressed = { crate::machine::filled(false, typed.body.pats.len()) }?;
         let mut addressed = addressed;
         // Grounding can move the table. Keep one snapshot across all restarts.
         let args = type_list(self.ground.view(), args).ok_or(malformed("arguments past the ground table"))?;
-        let args = { blaze_own::cap::try_to_vec(args) }?;
+        let args = { { let source = args; let mut copy = alloc::vec::Vec::new(); copy.try_reserve_exact(source.len()).map(|()| { copy.extend_from_slice(source); copy }) } }?;
         let args = args;
         let code = loop {
             let mut code = Code {
-                alloc: Erased::new(codes.alloc),
+
                 item,
                 hash: typed.hash,
                 code_id: world.code_id(item),
-                ops: cap::Vec::new(),
-                at: cap::Vec::new(),
+                ops: alloc::vec::Vec::new(),
+                at: alloc::vec::Vec::new(),
                 regs: 0,
                 params,
                 slots: 0,
                 ret: PTy(0),
-                tys: cap::Vec::new(),
-                casts: cap::Vec::new(),
-                discr_ops: cap::Vec::new(),
-                indexes: cap::Vec::new(),
-                if_variants: cap::Vec::new(),
-                if_sames: cap::Vec::new(),
-                if_lens: cap::Vec::new(),
-                slice_ops: cap::Vec::new(),
-                u64s: cap::Vec::new(),
-                statics: cap::Vec::new(),
-                consts: cap::Vec::new(),
-                fns: cap::Vec::new(),
-                vtables: cap::Vec::new(),
-                dyn_upcasts: cap::Vec::new(),
-                calls: cap::Vec::new(),
-                regs_of: cap::Vec::new(),
-                builds: cap::Vec::new(),
-                parts: cap::Vec::new(),
-                repeats: cap::Vec::new(),
-                lates: cap::Vec::new(),
-                enums: cap::Vec::new(),
-                discrs: cap::Vec::new(),
-                reads: cap::Vec::new(),
+                tys: alloc::vec::Vec::new(),
+                casts: alloc::vec::Vec::new(),
+                discr_ops: alloc::vec::Vec::new(),
+                indexes: alloc::vec::Vec::new(),
+                if_variants: alloc::vec::Vec::new(),
+                if_sames: alloc::vec::Vec::new(),
+                if_lens: alloc::vec::Vec::new(),
+                slice_ops: alloc::vec::Vec::new(),
+                u64s: alloc::vec::Vec::new(),
+                statics: alloc::vec::Vec::new(),
+                consts: alloc::vec::Vec::new(),
+                fns: alloc::vec::Vec::new(),
+                vtables: alloc::vec::Vec::new(),
+                dyn_upcasts: alloc::vec::Vec::new(),
+                calls: alloc::vec::Vec::new(),
+                regs_of: alloc::vec::Vec::new(),
+                builds: alloc::vec::Vec::new(),
+                parts: alloc::vec::Vec::new(),
+                repeats: alloc::vec::Vec::new(),
+                lates: alloc::vec::Vec::new(),
+                enums: alloc::vec::Vec::new(),
+                discrs: alloc::vec::Vec::new(),
+                reads: alloc::vec::Vec::new(),
                 complete: true,
                 compiled_in: codes.evaluation,
                 #[cfg(test)]
                 compiles: 1,
             };
-            let homes = { blaze_own::cap::try_from_elem(Home::None, typed.body.pats.len()) }?;
+            let homes = { crate::machine::filled(Home::None, typed.body.pats.len()) }?;
             let mut homes = homes;
-            let promotion = { blaze_own::cap::try_from_elem(false, typed.body.exprs.len()) }?;
+            let promotion = { crate::machine::filled(false, typed.body.exprs.len()) }?;
             let mut promotion = promotion;
-            let mut tys = scratch_vec::<u32>(alloc);
-            let mut or_canon = scratch_vec::<PatId>(alloc);
-            let mut targets = scratch_vec::<Target>(alloc);
-            let mut kinds = scratch_vec(alloc);
-            let mut tasks = scratch_vec(alloc);
-            let mut rs = scratch_vec(alloc);
-            let mut fix = scratch_vec(alloc);
+            let mut tys = alloc::vec::Vec::<u32>::new();
+            let mut or_canon = alloc::vec::Vec::<PatId>::new();
+            let mut targets = alloc::vec::Vec::<Target>::new();
+            let mut kinds = alloc::vec::Vec::new();
+            let mut tasks = alloc::vec::Vec::new();
+            let mut rs = alloc::vec::Vec::new();
+            let mut fix = alloc::vec::Vec::new();
             let mut cc = Cc {
                 constants: codes,
                 typed,
@@ -1056,7 +1013,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             }
             None => {
                 // u32::MAX is the unlinked sentinel in Call::link.
-                let i = u32::from_usize(codes.list.len()).ok_or(malformed("the code table is full"))?;
+                let i = u32::try_from(codes.list.len()).ok().ok_or(malformed("the code table is full"))?;
                 if i == u32::MAX {
                     return Err(malformed("the code table is full"));
                 }
@@ -1075,7 +1032,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// (the unpeeled type for default-binding-mode patterns like `fn f(Label(a, b): &Label)` or
     /// `let Label(a, b) = &label;`, where `typeck` records `pat_ty` at the peeled type);
     /// otherwise returns `peeled`.
-    fn unpeeled_ref_ty(&self, cand: PTy, peeled: PTy) -> R<'a, PTy> {
+    fn unpeeled_ref_ty(&self, cand: PTy, peeled: PTy) -> R<PTy> {
         let mut cur = cand;
         // Acyclic reference chains visit each ground type at most once.
         for _ in 0..self.ground.len() {
@@ -1089,7 +1046,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// Compiles the whole body: the parameters' bindings, then its expression, then `Ret`.
-    fn body<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, param_tys: &[PTy]) -> R<'a, ()> {
+    fn body(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, param_tys: &[PTy]) -> R<()> {
         let typed = cc.typed;
         let body = typed.body;
         // The arguments arrive in registers 0..n.
@@ -1118,7 +1075,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     continue;
                 }
             }
-            let r = (|| -> R<'a, ()> {
+            let r = (|| -> R<()> {
                 let ty = self.ty(code, t)?;
                 let place = self.reg(cc, Kind::P)?;
                 self.emit(code, cc, Op::Spill { dst: place, src: i, ty })?;
@@ -1190,16 +1147,16 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 
     // ---- Compile helpers ----
 
-    fn reg(&self, cc: &mut Cc<'w, '_>, k: Kind) -> R<'a, Reg> {
+    fn reg(&self, cc: &mut Cc<'w, '_>, k: Kind) -> R<Reg> {
         let i = code_index(cc.kinds.len())?;
         {  cc.kinds.push(k); }
         Ok(i)
     }
 
-    fn emit<A: Allocator + Clone>(&self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, op: Op) -> R<'a, u32> {
+    fn emit(&self, code: &mut Code, cc: &mut Cc<'w, '_>, op: Op) -> R<u32> {
         let i = code_index(code.ops.len())?;
         { 
-            code.at.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            code.at.try_reserve(1)?;
             code.ops.push(op);
             code.at.push(cc.at);
         }
@@ -1209,19 +1166,19 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         Ok(i)
     }
 
-    fn emit_imm<A: Allocator + Clone>(&self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, dst: Reg, t: PTy, input: Constant<'_>) -> R<'a, ()> {
+    fn emit_imm(&self, code: &mut Code, cc: &mut Cc<'w, '_>, dst: Reg, t: PTy, input: Constant<'_>) -> R<()> {
         let value = cc.constants.intern(self.ground.view(), t, input)?;
         *cc.kinds.get_mut(host_index(dst)).ok_or(malformed("a missing destination register"))? = Kind::Constant(value);
         self.emit(code, cc, Op::Imm { dst, value })?;
         Ok(())
     }
 
-    fn emit_unit<A: Allocator + Clone>(&mut self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, dst: Reg) -> R<'a, ()> {
+    fn emit_unit(&mut self, code: &mut Code, cc: &mut Cc<'w, '_>, dst: Reg) -> R<()> {
         let unit = self.ground.intern(PNode::Tuple(List::EMPTY)).map_err(super::ground_failure)?;
         self.emit_imm(code, cc, dst, unit, Constant::Zst)
     }
 
-    fn emit_field<A: Allocator + Clone>(&self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, dst: Reg, src: Reg, off: u64, tail: bool) -> R<'a, u32> {
+    fn emit_field(&self, code: &mut Code, cc: &mut Cc<'w, '_>, dst: Reg, src: Reg, off: u64, tail: bool) -> R<u32> {
         let op = match u32::try_from(off) {
             Ok(off) => Op::Field { dst, src, off, tail },
             Err(_) => {
@@ -1233,7 +1190,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         self.emit(code, cc, op)
     }
 
-    fn emit_unsize<A: Allocator + Clone>(&self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, dst: Reg, src: Reg, n: u64) -> R<'a, u32> {
+    fn emit_unsize(&self, code: &mut Code, cc: &mut Cc<'w, '_>, dst: Reg, src: Reg, n: u64) -> R<u32> {
         let op = match u32::try_from(n) {
             Ok(n) => Op::Unsize { dst, src, n },
             Err(_) => {
@@ -1245,13 +1202,13 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         self.emit(code, cc, op)
     }
 
-    pub(super) fn vtable_predicate(&self, t: PTy) -> R<'a, (ItemKey, List, List)> {
+    pub(super) fn vtable_predicate(&self, t: PTy) -> R<(ItemKey, List, List)> {
         self.object_principal(t)?.ok_or(unsupported("a trait object without a principal trait"))
     }
 
     /// PortableTys orders the principal before projections and auto traits.
     /// An auto-only object is a valid reflection query but has no table.
-    pub(super) fn object_principal(&self, t: PTy) -> R<'a, Option<(ItemKey, List, List)>> {
+    pub(super) fn object_principal(&self, t: PTy) -> R<Option<(ItemKey, List, List)>> {
         let view = self.ground.view();
         let PNode::Dynamic(l) = view.get(t).copied().ok_or(malformed("a type past the ground table"))? else {
             return Err(malformed("a trait object's principal asked of another type"));
@@ -1279,7 +1236,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// Walks pointees `f` and `g` through matching struct tails (the Reference, "Unsized
     /// coercions": a struct whose last field involves `T`), returning the pair whose metadata
     /// the unsized wide pointer carries.
-    fn unsize_tails_c(&mut self, mut f: PTy, mut g: PTy) -> R<'a, (PTy, PTy)> {
+    fn unsize_tails_c(&mut self, mut f: PTy, mut g: PTy) -> R<(PTy, PTy)> {
         const UNSIZE_DEPTH: u32 = 16;
         for _ in 0..UNSIZE_DEPTH {
             if f == g {
@@ -1306,14 +1263,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// Unsizing coercion from ground type `ty` to `next` (array-to-slice, concrete-to-`dyn`,
     /// `dyn` upcast, pointee struct-tail unsizing, and nested `CoerceUnsized` structs such as
     /// `NonNull<T>` or `Pin<&T>`), peeled iteratively up to `UNSIZE_DEPTH` wrappers.
-    fn unsize_c<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, mut out: Reg, mut ty: PTy, mut next: PTy) -> R<'a, Reg> {
+    fn unsize_c(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, mut out: Reg, mut ty: PTy, mut next: PTy) -> R<Reg> {
         const UNSIZE_DEPTH: u32 = 16;
         enum Wrap {
             Pat(PTy),
             Adt { next: PTy, coerced_fi: u32, coerced_ty: PTy, start: usize },
         }
-        let mut wraps = scratch_vec::<Wrap>(self.alloc);
-        let mut parts = scratch_vec::<(u32, Reg, PTy)>(self.alloc);
+        let mut wraps = alloc::vec::Vec::<Wrap>::new();
+        let mut parts = alloc::vec::Vec::<(u32, Reg, PTy)>::new();
         let mut cur = None;
         for _ in 0..UNSIZE_DEPTH {
             if ty == next {
@@ -1332,14 +1289,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     dst
                 } else if let (PNode::Dynamic(_), PNode::Dynamic(_)) = tails {
                     let src = self.as_value(cc, code, out, ty)?;
-                    let k = u32::from_usize(code.dyn_upcasts.len()).ok_or(malformed("more trait-object upcasts than fit u32"))?;
+                    let k = u32::try_from(code.dyn_upcasts.len()).ok().ok_or(malformed("more trait-object upcasts than fit u32"))?;
                     {  code.dyn_upcasts.push((from, to)); }
                     let dst = self.reg(cc, Kind::V)?;
                     self.emit(code, cc, Op::UnsizeDynUpcast { dst, src, k })?;
                     dst
                 } else if matches!(tails.1, PNode::Dynamic(_)) {
                     let src = self.as_value(cc, code, out, ty)?;
-                    let k = u32::from_usize(code.vtables.len()).ok_or(malformed("more trait-object vtables than fit u32"))?;
+                    let k = u32::try_from(code.vtables.len()).ok().ok_or(malformed("more trait-object vtables than fit u32"))?;
                     {  code.vtables.push(self.const_vtable(from, to)?); }
                     let dst = self.reg(cc, Kind::V)?;
                     self.emit(code, cc, Op::UnsizeDyn { dst, src, k })?;
@@ -1430,18 +1387,18 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// Fn item type `ty`'s value as a fn pointer: the one reification, for the checker's
     /// `ReifyFnPointer` adjustment and for an `as` cast of a fn item (`id::<T> as fn(T) -> T`)
     /// alike. The record names the instance ([`ConstFn`]).
-    fn reify<A: Allocator + Clone>(&mut self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, ty: PTy) -> R<'a, Reg> {
+    fn reify(&mut self, code: &mut Code, cc: &mut Cc<'w, '_>, ty: PTy) -> R<Reg> {
         let PNode::FnDef(item, args) = self.node(ty)? else { return Err(malformed("a fn pointer made of a value that is not a fn item")) };
         let (item, args) = self.resolve(item, args)?;
         let key = self.instance(item, args)?;
-        let k = u32::from_usize(code.fns.len()).ok_or(malformed("too many reified functions"))?;
+        let k = u32::try_from(code.fns.len()).ok().ok_or(malformed("too many reified functions"))?;
         {  code.fns.push(ConstFn { key, instance: blaze_build::Instance { item, args } }); }
         let dst = self.reg(cc, Kind::V)?;
         self.emit(code, cc, Op::FnPtr { dst, k })?;
         Ok(dst)
     }
 
-    fn late<A: Allocator + Clone>(&self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, s: Stop<'a>) -> R<'a, ()> {
+    fn late(&self, code: &mut Code, cc: &mut Cc<'w, '_>, s: Stop) -> R<()> {
         // Storage availability is transient. Never publish it as an instruction
         // in a cached body, even if the current path would skip that instruction.
         if matches!(&s, Stop::Refused(Refusal::Unsupported {
@@ -1455,7 +1412,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// Keeps a stop in the code; a pending one makes the code incomplete (machine/late.rs).
-    fn keep_late<A: Allocator + Clone>(&self, code: &mut Code<A>, l: Late) -> R<'a, u32> {
+    fn keep_late(&self, code: &mut Code, l: Late) -> R<u32> {
         let i = code_index(code.lates.len())?;
         if l.makes_incomplete(self.plant) {
             code.complete = false;
@@ -1470,18 +1427,18 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// A jump to be patched later: its operation's index.
-    fn jump<A: Allocator + Clone>(&self, code: &mut Code<A>, cc: &mut Cc<'w, '_>) -> R<'a, u32> {
+    fn jump(&self, code: &mut Code, cc: &mut Cc<'w, '_>) -> R<u32> {
         self.emit(code, cc, Op::Jump { to: u32::MAX })
     }
 
     /// Adds jump `op` to fixup list `list`.
-    fn to_list(&self, cc: &mut Cc<'w, '_>, list: u32, op: u32) -> R<'a, ()> {
+    fn to_list(&self, cc: &mut Cc<'w, '_>, list: u32, op: u32) -> R<()> {
         {  cc.fix.push((list, op)); }
         Ok(())
     }
 
     /// Points every jump of `list` here.
-    fn patch<A: Allocator + Clone>(&self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, list: u32) -> R<'a, ()> {
+    fn patch(&self, code: &mut Code, cc: &mut Cc<'w, '_>, list: u32) -> R<()> {
         let mut i = 0;
         while let Some(&(owner, op)) = cc.fix.get(i) {
             if owner == list {
@@ -1494,7 +1451,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         Ok(())
     }
 
-    fn patch_one<A: Allocator + Clone>(&self, code: &mut Code<A>, op: u32) -> R<'a, ()> {
+    fn patch_one(&self, code: &mut Code, op: u32) -> R<()> {
         let here = code_index(code.ops.len())?;
         let jump = code.ops.get_mut(host_index(op)).ok_or(malformed("a jump past the code"))?;
         set_target(jump, here);
@@ -1502,7 +1459,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// `t` of the body's type table, at the instance's arguments, in the ground table.
-    fn cg(&mut self, cc: &mut Cc<'w, '_>, t: PTy) -> R<'a, PTy> {
+    fn cg(&mut self, cc: &mut Cc<'w, '_>, t: PTy) -> R<PTy> {
         if let Some(&c) = cc.tys.get(host_index(t.0)) {
             if c != u32::MAX {
                 return Ok(PTy(c));
@@ -1516,18 +1473,18 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         })?;
         if cc.tys.len() <= host_index(t.0) {
             let len = host_index(t.0).checked_add(1).ok_or(malformed("type index overflows host size"))?;
-            {  cc.tys.try_resize(len, u32::MAX)?; }
+            {  { let length = len; let values = &mut cc.tys; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, u32::MAX)) }?; }
         }
         *cc.tys.get_mut(host_index(t.0)).ok_or(malformed("a type past the ground cache"))? = out.0;
         Ok(out)
     }
 
-    fn ety_c(&mut self, cc: &mut Cc<'w, '_>, e: ExprId) -> R<'a, PTy> {
+    fn ety_c(&mut self, cc: &mut Cc<'w, '_>, e: ExprId) -> R<PTy> {
         let t = *cc.typed.expr_ty.get(e.ix()).ok_or(malformed("an expression with no type"))?;
         self.cg(cc, t)
     }
 
-    fn final_ty_c(&mut self, cc: &mut Cc<'w, '_>, e: ExprId) -> R<'a, PTy> {
+    fn final_ty_c(&mut self, cc: &mut Cc<'w, '_>, e: ExprId) -> R<PTy> {
         let typed = cc.typed;
         let r = typed.adjust_rows(e);
         match r.end.checked_sub(1).filter(|&l| l >= r.start) {
@@ -1536,11 +1493,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         }
     }
 
-    fn expr_c(&self, cc: &Cc<'w, '_>, e: ExprId) -> R<'a, Expr> {
+    fn expr_c(&self, cc: &Cc<'w, '_>, e: ExprId) -> R<Expr> {
         cc.typed.body.exprs.get(e.ix()).copied().ok_or(malformed("an expression past the body"))
     }
 
-    fn expr_def_c(&self, cc: &Cc<'w, '_>, e: ExprId) -> R<'a, Option<Def>> {
+    fn expr_def_c(&self, cc: &Cc<'w, '_>, e: ExprId) -> R<Option<Def>> {
         let t = &cc.typed;
         rows(t.expr_defs.0, e).next()
             .map(|i| t.expr_defs.1.get(i).copied().ok_or(malformed("a missing expression definition")))
@@ -1562,7 +1519,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// A trait parameter after `Self` that the path does not write (a default, or one the
     /// checker inferred) is not in the list: the world's `resolve` is asked with what is
     /// written and refuses a list it cannot select by, never a guessed impl.
-    fn qualified_const_args(&mut self, cc: &Cc<'w, '_>, p: blaze_typeck::PathIdx) -> R<'a, List> {
+    fn qualified_const_args(&mut self, cc: &Cc<'w, '_>, p: blaze_typeck::PathIdx) -> R<List> {
         let body = cc.typed.body;
         let bp = body.paths.get(p.ix()).copied().ok_or(malformed("a path past the body"))?;
         let Some(anchor) = bp.anchor else { return Ok(List::EMPTY) };
@@ -1577,7 +1534,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             None => &[],
         };
         let no_ground = "a qualified constant path `<T as Trait>::NAME` whose type has no ground form (a hole `_`, an alias, an opaque type)";
-        let mut all = scratch_vec::<PTy>(self.alloc);
+        let mut all = alloc::vec::Vec::<PTy>::new();
         {  all.push(blaze_build::ground(body.types, anchor.ty, cc.args, self.ground, self.alloc, self.world)
             .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?); }
         for &t in written {
@@ -1589,17 +1546,17 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 
     /// Expression and pattern paths must name the same instance after substitution.
     /// The checker records inferred arguments as well as those written on the path.
-    fn const_path<A: Allocator + Clone>(
-        &mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, item: ItemKey,
+    fn const_path(
+        &mut self, cc: &mut Cc<'w, '_>, code: &mut Code, item: ItemKey,
         path: blaze_typeck::PathIdx, recorded: List, ty: PTy,
-    ) -> R<'a, Reg> {
+    ) -> R<Reg> {
         let args = if recorded.len == 0 {
             self.qualified_const_args(cc, path)?
         } else {
             let types = cc.typed.types;
             let recorded = type_list(types, recorded).ok_or(malformed("a constant path's arguments past the record's types"))?;
             let no_ground = "a constant path's recorded arguments with no ground form (a hole `_`, an alias, an opaque type)";
-            let mut all = scratch_vec::<PTy>(self.alloc);
+            let mut all = alloc::vec::Vec::<PTy>::new();
             for &arg in recorded {
                 {  all.push(blaze_build::ground(types, arg, cc.args, self.ground, self.alloc, self.world)
                     .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?); }
@@ -1620,7 +1577,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// this evaluator writes them). An argument that is not a value is malformed: the
     /// evaluation runs at ground arguments, and the checker typed the path as a value only
     /// for a const parameter.
-    fn const_param_value(&mut self, cc: &Cc<'w, '_>, i: u32) -> R<'a, u128> {
+    fn const_param_value(&mut self, cc: &Cc<'w, '_>, i: u32) -> R<u128> {
         let arg = *cc.args.get(host_index(i)).ok_or(malformed("a const parameter past the instance's arguments"))?;
         let PNode::ConstValue { ty, bits } = self.node(arg)? else {
             return Err(malformed("a const parameter whose argument at the instance is not a value"));
@@ -1646,7 +1603,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         })
     }
 
-    fn pat_def_c(&self, cc: &Cc<'w, '_>, p: PatId) -> R<'a, Option<Def>> {
+    fn pat_def_c(&self, cc: &Cc<'w, '_>, p: PatId) -> R<Option<Def>> {
         let t = &cc.typed;
         rows(t.pat_defs.0, p).next()
             .map(|i| t.pat_defs.1.get(i).copied().ok_or(malformed("a missing pattern definition")))
@@ -1659,17 +1616,17 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         t.union_pats.1.get(i).copied()
     }
 
-    fn record_names_c(&self, cc: &Cc<'w, '_>, schema: RecordSchema) -> R<'a, cap::Vec<Name>> {
+    fn record_names_c(&self, cc: &Cc<'w, '_>, schema: RecordSchema) -> R<alloc::vec::Vec<Name>> {
         let names = self
             .ground
             .view()
             .record_names(schema)
             .or_else(|| cc.typed.types.record_names(schema))
             .ok_or(malformed("a structural record schema missing its field names"))?;
-        Ok({  blaze_own::cap::try_to_vec(names) }?)
+        Ok({  { let source = names; let mut copy = alloc::vec::Vec::new(); copy.try_reserve_exact(source.len()).map(|()| { copy.extend_from_slice(source); copy }) } }?)
     }
 
-    fn record_field_index_c(&self, cc: &Cc<'w, '_>, schema: RecordSchema, name: Name) -> R<'a, u32> {
+    fn record_field_index_c(&self, cc: &Cc<'w, '_>, schema: RecordSchema, name: Name) -> R<u32> {
         self.ground
             .view()
             .record_field_index(schema, name)
@@ -1678,7 +1635,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// Binds pattern `p` (of binding type `lt`, by reference when `by_ref`) from place `pl`.
-    fn bind_at<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, p: PatId, pl: Reg, lt: PTy, by_ref: bool) -> R<'a, ()> {
+    fn bind_at(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, p: PatId, pl: Reg, lt: PTy, by_ref: bool) -> R<()> {
         let target = if by_ref {
             let PNode::Ref(mutbl, pointee) = self.node(lt)? else {
                 return Err(malformed("a by-reference binding without a reference type"));
@@ -1722,15 +1679,15 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// `Some(fail)`, a source variant absent from `dst_ty` jumps to fixup list `fail`
     /// (`UnionPat::Residual`); when `None`, it stops with `Refusal::Unreachable`
     /// (`AdjustKind::UnionWiden`).
-    fn remap_union<A: Allocator + Clone>(
+    fn remap_union(
         &mut self,
         cc: &mut Cc<'w, '_>,
-        code: &mut Code<A>,
+        code: &mut Code,
         src_pl: Reg,
         src_ty: PTy,
         dst_ty: PTy,
         on_miss: Option<u32>,
-    ) -> R<'a, Reg> {
+    ) -> R<Reg> {
         if src_ty == dst_ty {
             return self.as_value(cc, code, src_pl, src_ty);
         }
@@ -1744,9 +1701,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let view = self.ground.view();
         let src = type_list(view, src_l).ok_or(malformed("a source union's members past the ground table"))?;
         let dst = type_list(view, dst_l).ok_or(malformed("a target union's members past the ground table"))?;
-        let src_members = { blaze_own::cap::try_to_vec(src) }?;
+        let src_members = { { let source = src; let mut copy = alloc::vec::Vec::new(); copy.try_reserve_exact(source.len()).map(|()| { copy.extend_from_slice(source); copy }) } }?;
         let src_members = src_members;
-        let dst_members = { blaze_own::cap::try_to_vec(dst) }?;
+        let dst_members = { { let source = dst; let mut copy = alloc::vec::Vec::new(); copy.try_reserve_exact(source.len()).map(|()| { copy.extend_from_slice(source); copy }) } }?;
         let dst_members = dst_members;
         if let [only] = src_members.as_slice() {
             let Some(j_idx) = dst_members.iter().position(|dm| dm == only) else {
@@ -1763,7 +1720,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 }
                 return Ok(dst);
             };
-            let j = u32::from_usize(j_idx).ok_or(malformed("a union variant index past `u32`"))?;
+            let j = u32::try_from(j_idx).ok().ok_or(malformed("a union variant index past `u32`"))?;
             let soff = self.field_offset(src_ty, 0, 0)?;
             let fpl = self.reg(cc, Kind::P)?;
             self.emit_field(code, cc, fpl, src_pl, soff, false)?;
@@ -1795,7 +1752,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 }
                 return Ok(dst);
             };
-            let j = u32::from_usize(j_idx).ok_or(malformed("a union variant index past `u32`"))?;
+            let j = u32::try_from(j_idx).ok().ok_or(malformed("a union variant index past `u32`"))?;
             let soff = self.field_offset(src_ty, index, 0)?;
             let fpl = self.reg(cc, Kind::P)?;
             self.emit_field(code, cc, fpl, src_pl, soff, false)?;
@@ -1805,8 +1762,8 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let done = self.list(cc);
         for (i_idx, &sm) in src_members.iter().enumerate() {
             let Some(j_idx) = dst_members.iter().position(|&dm| dm == sm) else { continue };
-            let i = u32::from_usize(i_idx).ok_or(malformed("a union variant index past `u32`"))?;
-            let j = u32::from_usize(j_idx).ok_or(malformed("a union variant index past `u32`"))?;
+            let i = u32::try_from(i_idx).ok().ok_or(malformed("a union variant index past `u32`"))?;
+            let j = u32::try_from(j_idx).ok().ok_or(malformed("a union variant index past `u32`"))?;
             let next_arm = self.list(cc);
             self.if_variant(cc, code, src_pl, src_ty, i, next_arm)?;
             let soff = self.field_offset(src_ty, i, 0)?;
@@ -1832,7 +1789,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         Ok(dst)
     }
 
-    pub(super) fn pointee_align(&mut self, pointee: PTy) -> R<'a, u8> {
+    pub(super) fn pointee_align(&mut self, pointee: PTy) -> R<u8> {
         if matches!(self.node(pointee)?, PNode::Foreign(..)) {
             return Ok(0);
         }
@@ -1840,25 +1797,25 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         Ok(layout.place_align(pointee, &mut cx)?)
     }
 
-    fn emit_borrow<A: Allocator + Clone>(
-        &mut self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, dst: Reg, src: Reg, meta: Meta, pointee: PTy, kind: BorrowKind,
-    ) -> R<'a, ()> {
+    fn emit_borrow(
+        &mut self, code: &mut Code, cc: &mut Cc<'w, '_>, dst: Reg, src: Reg, meta: Meta, pointee: PTy, kind: BorrowKind,
+    ) -> R<()> {
         let align = self.pointee_align(pointee)?;
         self.emit(code, cc, Op::Borrow { dst, src, meta, pointee, align, kind })?;
         Ok(())
     }
 
     /// A projection must retain the alignment of the dereferenced type.
-    fn emit_deref<A: Allocator + Clone>(
-        &mut self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, dst: Reg, src: Reg, pointee: PTy,
-    ) -> R<'a, ()> {
+    fn emit_deref(
+        &mut self, code: &mut Code, cc: &mut Cc<'w, '_>, dst: Reg, src: Reg, pointee: PTy,
+    ) -> R<()> {
         let align = self.pointee_align(pointee)?;
         self.emit(code, cc, Op::Deref { dst, src, align })?;
         Ok(())
     }
 
     /// The type facts of `t`, kept in the code's table.
-    fn ty<A: Allocator + Clone>(&mut self, code: &mut Code<A>, t: PTy) -> R<'a, u32> {
+    fn ty(&mut self, code: &mut Code, t: PTy) -> R<u32> {
         let info = self.tyinfo(t)?;
         if let Some(i) = code.tys.iter().position(|x| *x == info) {
             return code_index(i);
@@ -1870,7 +1827,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 
     /// Whether binding `p` of type `t` can be a register: never taken by address, and not an
     /// aggregate.
-    fn reg_home(&mut self, cc: &mut Cc<'w, '_>, p: PatId, t: PTy) -> R<'a, bool> {
+    fn reg_home(&mut self, cc: &mut Cc<'w, '_>, p: PatId, t: PTy) -> R<bool> {
         if cc.addressed.get(p.ix()).copied().unwrap_or(true) {
             return Ok(false);
         }
@@ -1886,11 +1843,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// Maps every secondary `Pat::Bind` inside any `Pat::Or` under `top` to the first binding
     /// of the same name within its enclosing outermost `Pat::Or` (pre-order, left to right),
     /// matching Rust's rule that every alternative of an or-pattern binds the same variable.
-    fn record_or_bindings(&self, cc: &mut Cc<'w, '_>, top: PatId) -> R<'a, ()> {
+    fn record_or_bindings(&self, cc: &mut Cc<'w, '_>, top: PatId) -> R<()> {
         let body = cc.typed.body;
-        let mut todo = scratch_vec::<PatId>(self.alloc);
+        let mut todo = alloc::vec::Vec::<PatId>::new();
         {  todo.push(top); }
-        let push_children = |pat: Pat, out: &mut cap::Vec<PatId>| -> R<'a, ()> {
+        let push_children = |pat: Pat, out: &mut alloc::vec::Vec<PatId>| -> R<()> {
             match pat {
                 Pat::Bind { sub: Some(s), .. } => {  out.push(s); },
                 Pat::Ref { inner, .. } => {  out.push(inner); },
@@ -1920,13 +1877,13 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             let pat = body.pats.get(q.ix()).copied().ok_or(malformed("a pattern past the body"))?;
             if matches!(pat, Pat::Or { .. }) {
                 if cc.or_canon.is_empty() {
-                    {  cc.or_canon.try_reserve(body.pats.len()).map_err(blaze_own::AllocFailure::from)?; }
+                    {  cc.or_canon.try_reserve(body.pats.len())?; }
                     for i in 0..body.pats.len() {
-                        {  cc.or_canon.push(PatId(u32::from_usize(i).ok_or(malformed("pattern count past u32"))?)); }
+                        {  cc.or_canon.push(PatId(u32::try_from(i).ok().ok_or(malformed("pattern count past u32"))?)); }
                     }
                 }
-                let mut firsts = scratch_vec::<(Name, PatId)>(self.alloc);
-                let mut or_todo = scratch_vec::<PatId>(self.alloc);
+                let mut firsts = alloc::vec::Vec::<(Name, PatId)>::new();
+                let mut or_todo = alloc::vec::Vec::<PatId>::new();
                 {  or_todo.push(q); }
                 let mut or_steps = 0usize;
                 while let Some(oq) = or_todo.pop() {
@@ -1955,7 +1912,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// Binding `p`'s home, made when first asked.
-    fn home(&mut self, cc: &mut Cc<'w, '_>, code_slots: &mut u32, p: PatId) -> R<'a, Home> {
+    fn home(&mut self, cc: &mut Cc<'w, '_>, code_slots: &mut u32, p: PatId) -> R<Home> {
         let p = Self::canon(cc, p);
         let h = *cc.homes.get(p.ix()).ok_or(malformed("a pattern past the body"))?;
         if h != Home::None {
@@ -1976,7 +1933,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// The place of a memory local, or a restart when it is a register.
-    fn local_place<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, p: PatId) -> R<'a, Reg> {
+    fn local_place(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, p: PatId) -> R<Reg> {
         let p = Self::canon(cc, p);
         match self.home(cc, &mut code.slots, p)? {
             Home::Slot(slot) => {
@@ -1995,7 +1952,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// Register `r` as a value (a copy of a register local's).
-    fn as_value<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, r: Reg, t: PTy) -> R<'a, Reg> {
+    fn as_value(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, r: Reg, t: PTy) -> R<Reg> {
         Ok(match *cc.kinds.get(host_index(r)).ok_or(malformed("a value register past the frame"))? {
             Kind::V | Kind::Constant(_) => r,
             Kind::Local(_) => {
@@ -2013,7 +1970,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// Register `r` as a place.
-    fn as_place<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, r: Reg, t: PTy) -> R<'a, Reg> {
+    fn as_place(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, r: Reg, t: PTy) -> R<Reg> {
         Ok(match *cc.kinds.get(host_index(r)).ok_or(malformed("a place register past the frame"))? {
             Kind::P => r,
             Kind::Local(p) => {
@@ -2029,7 +1986,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         })
     }
 
-    fn pop_r(&self, cc: &mut Cc<'w, '_>) -> R<'a, Reg> {
+    fn pop_r(&self, cc: &mut Cc<'w, '_>) -> R<Reg> {
         cc.rs.pop().ok_or(malformed("the value stack ran out"))
     }
 
@@ -2056,12 +2013,12 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 
     /// Check the operand before allowing a temporary to outlive its frame. An inline const
     /// cannot capture locals. Nested references and call targets were checked during lowering.
-    fn borrow_kind(&self, cc: &Cc<'w, '_>, operand: ExprId, mutbl: Mutbl) -> R<'a, BorrowKind> {
+    fn borrow_kind(&self, cc: &Cc<'w, '_>, operand: ExprId, mutbl: Mutbl) -> R<BorrowKind> {
         if mutbl == Mutbl::Mut {
             return Ok(BorrowKind::Mutable);
         }
         let body = cc.typed.body;
-        let mut work = scratch_vec::<ExprId>(self.alloc);
+        let mut work = alloc::vec::Vec::<ExprId>::new();
         {  work.push(operand); }
         let mut fuel = body.exprs.len();
         while let Some(e) = work.pop() {
@@ -2105,7 +2062,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         } else if let Expr::MethodCall { receiver, .. } = expr {
                             work.push(receiver);
                         }
-                        work.try_extend_from_slice(body.expr_lists.get(checked_range(elems)?).ok_or(malformed("a list past `expr_lists`"))?)?;
+                        { let source = body.expr_lists.get(checked_range(elems)?).ok_or(malformed("a list past `expr_lists`"))?; work.try_reserve_exact(source.len()).map(|()| work.extend_from_slice(source)) }?;
                     }
                     Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                         if let Some(b) = base.expr() {
@@ -2132,7 +2089,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// Whether `e` is a place expression (the Reference, "Place Expressions and Value Expressions").
-    fn natural_c(&self, cc: &Cc<'w, '_>, mut e: ExprId) -> R<'a, Mode> {
+    fn natural_c(&self, cc: &Cc<'w, '_>, mut e: ExprId) -> R<Mode> {
         for _ in 0..cc.typed.body.exprs.len() {
             let expr = self.expr_c(cc, e)?;
             if let Expr::Paren(i) = expr {
@@ -2148,7 +2105,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// A literal's value at type `t` as an operation; `neg`: under a unary minus.
-    fn lit_op<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, l: Lit, src: &str, t: PTy, neg: bool) -> R<'a, Reg> {
+    fn lit_op(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, l: Lit, src: &str, t: PTy, neg: bool) -> R<Reg> {
         let dst = self.reg(cc, Kind::V)?;
         let node = self.node(t)?;
         let v = match l {
@@ -2206,7 +2163,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// The parts of a value of `t` (variant `variant`) built of `(field, register)` pairs.
-    fn build<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, t: PTy, variant: u32, fields: &[(u32, Reg, PTy)], array: bool) -> R<'a, Reg> {
+    fn build(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, t: PTy, variant: u32, fields: &[(u32, Reg, PTy)], array: bool) -> R<Reg> {
         let ty = self.ty(code, t)?;
         let dst = self.reg(cc, Kind::V)?;
         let repr = code.tys.get(host_index(ty)).ok_or(malformed("a type past the code"))?.repr;
@@ -2217,8 +2174,8 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         if !matches!(repr, Repr::Mem(_)) {
             return Err(malformed("an ADT held as a scalar"));
         }
-        let first = u32::from_usize(code.parts.len()).ok_or(malformed("an aggregate part index past u32"))?;
-        let count = u32::from_usize(fields.len()).ok_or(malformed("an aggregate field count past u32"))?;
+        let first = u32::try_from(code.parts.len()).ok().ok_or(malformed("an aggregate part index past u32"))?;
+        let count = u32::try_from(fields.len()).ok().ok_or(malformed("an aggregate field count past u32"))?;
         if first.checked_add(count).is_none() {
             return Err(malformed("an aggregate part range past u32"));
         }
@@ -2252,7 +2209,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             // The pool reserves u32::MAX, so every slot must be filled exactly once.
             let vacant = ConstValId::from_raw(u32::MAX);
             let alloc = self.alloc;
-            let ids = { blaze_own::cap::try_from_elem(vacant, parts.len()) }?;
+            let ids = { crate::machine::filled(vacant, parts.len()) }?;
             let mut ids = ids;
             // Scatter from the original registers, so named fields can occur in
             // any order without reordering stores. Only scalar fields read the list.
@@ -2276,14 +2233,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         } else {
             None
         };
-        let k = u32::from_usize(code.builds.len()).ok_or(malformed("an aggregate index past u32"))?;
+        let k = u32::try_from(code.builds.len()).ok().ok_or(malformed("an aggregate index past u32"))?;
         {  code.builds.push(Build { ty, value, parts: (first, count), tag }); }
         self.emit(code, cc, Op::Build { dst, k })?;
         Ok(dst)
     }
 
     /// A call's argument registers as values, kept in the code: their range.
-    fn arg_regs<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, regs: &[(Reg, PTy)]) -> R<'a, (u32, u32)> {
+    fn arg_regs(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, regs: &[(Reg, PTy)]) -> R<(u32, u32)> {
         let first = code_index(code.regs_of.len())?;
         let count = code_index(regs.len())?;
         first.checked_add(count).ok_or(malformed("argument register range overflow"))?;
@@ -2296,7 +2253,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 
     // ---- Compile steps ----
 
-    fn c<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, task: C) -> R<'a, ()> {
+    fn c(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, task: C) -> R<()> {
         let typed = cc.typed;
         let body = typed.body;
         match task {
@@ -2467,7 +2424,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let t = self.ety_c(cc, e)?;
                 let n = host_index(elems.len);
                 let at = cc.rs.len().checked_sub(n).ok_or(malformed("the value stack ran out"))?;
-                let mut fields = scratch_vec::<(u32, Reg, PTy)>(self.alloc);
+                let mut fields = alloc::vec::Vec::<(u32, Reg, PTy)>::new();
                 let array = matches!(self.node(t)?, PNode::Array(..));
                 let regs = cc.rs.get(at..).ok_or(malformed("the value stack ran out"))?;
                 for (k, &r) in regs.iter().enumerate() {
@@ -2512,7 +2469,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 };
                 let inits = body.field_inits.get(checked_range(fields)?).ok_or(malformed("field inits past their column"))?;
                 let at = cc.rs.len().checked_sub(inits.len()).ok_or(malformed("the value stack ran out"))?;
-                let mut vals = scratch_vec::<(u32, Reg, PTy)>(self.alloc);
+                let mut vals = alloc::vec::Vec::<(u32, Reg, PTy)>::new();
                 let (variant, field_count, default_args) = match self.node(t)? {
                     PNode::Record(schema, flist) => {
                         let slice = cc.rs.get(at..).ok_or(malformed("the value stack ran out"))?;
@@ -2538,7 +2495,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         let slice = cc.rs.get(at..).ok_or(malformed("the value stack ran out"))?;
                         for (fi, &r) in inits.iter().zip(slice.iter()) {
                             let idx = names.iter().position(|f| f.name == fi.name).ok_or(malformed("a field name its variant lacks"))?;
-                            let idx = u32::from_usize(idx).ok_or(malformed("a field index past `u32`"))?;
+                            let idx = u32::try_from(idx).ok().ok_or(malformed("a field index past `u32`"))?;
                             {  vals.push((idx, r, PTy(0))); }
                         }
                         (variant, names.len(), args)
@@ -2568,7 +2525,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         let key = RecordKey::for_target_layout(self.instance(k, default_args)?, self.target);
                         {  code.consts.push((k, default_args, key)); }
                         let dst = self.reg(cc, Kind::P)?;
-                        let ck = u32::from_usize(code.consts.len() - 1).ok_or(malformed("const table past `u32`"))?;
+                        let ck = u32::try_from(code.consts.len() - 1).ok().ok_or(malformed("const table past `u32`"))?;
                         let ty = self.field_ty(t, variant, idx)?;
                         self.emit(code, cc, Op::Const { dst, k: ck, ty })?;
                         {  vals.push((idx, dst, PTy(0))); }
@@ -2897,7 +2854,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// Starts expression `e` in its natural mode: its operation, or the tasks that make it.
-    fn raw<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, e: ExprId) -> R<'a, ()> {
+    fn raw(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, e: ExprId) -> R<()> {
         let typed = cc.typed;
         let body = typed.body;
         let list = |l: List| body.expr_lists.get(checked_range(l)?).ok_or(malformed("a list past `expr_lists`"));
@@ -3261,7 +3218,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// (`a.0.b`). A tuple's or tuple struct's step is named by its digits (`Name::of_index`), a
     /// struct's or union's by its field name, and an enum variant (`offset_of_enum`) by the
     /// variant's name followed by its field name or tuple index.
-    fn offset_of(&mut self, cc: &mut Cc<'w, '_>, ty: PTy, fields: List) -> R<'a, u64> {
+    fn offset_of(&mut self, cc: &mut Cc<'w, '_>, ty: PTy, fields: List) -> R<u64> {
         let body = cc.typed.body;
         let steps = body.segments.get(checked_range(fields)?).ok_or(malformed("an `offset_of!` path past the body's segments"))?;
         if steps.is_empty() {
@@ -3302,7 +3259,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             .iter()
                             .position(|v| v.name == step.name)
                             .ok_or(malformed("an `offset_of!` step naming a variant its enum lacks"))?;
-                        variant = Some(u32::from_usize(vi).ok_or(malformed("an `offset_of!` variant past `u32`"))?);
+                        variant = Some(u32::try_from(vi).ok().ok_or(malformed("an `offset_of!` variant past `u32`"))?);
                         continue;
                     }
                     let vi = variant.take().unwrap_or(0);
@@ -3346,16 +3303,16 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// `DerefMut::deref_mut`): borrows `out` (of ground type `ty`) as `&Self` / `&mut Self`,
     /// resolves the trait method at `[Self]` and calls it, then dereferences the returned
     /// `&Target` / `&mut Target` into a place of type `next`.
-    fn overloaded_deref<A: Allocator + Clone>(
+    fn overloaded_deref(
         &mut self,
         cc: &mut Cc<'w, '_>,
-        code: &mut Code<A>,
+        code: &mut Code,
         e: ExprId,
         out: Reg,
         ty: PTy,
         next: PTy,
         mutbl: Mutbl,
-    ) -> R<'a, Reg> {
+    ) -> R<Reg> {
         let method = match self.world.deref_method(mutbl) {
             FnTraitMethod::Found(item) => item,
             FnTraitMethod::Absent => {
@@ -3412,7 +3369,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let kind = self.borrow_kind(cc, e, mutbl)?;
         self.emit_borrow(code, cc, self_ref, place, meta, ty, kind)?;
         let regs = self.arg_regs(cc, code, &[(self_ref, self_ref_ty)])?;
-        let k = u32::from_usize(code.calls.len()).ok_or(malformed("too many calls in a constant"))?;
+        let k = u32::try_from(code.calls.len()).ok().ok_or(malformed("too many calls in a constant"))?;
         let ret_ref = match call_kind {
             DerefCall::Const => {
                 {  code.calls.push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: None, ret: ret_ref_ty }); }
@@ -3447,7 +3404,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// Applies `e`'s adjustments to its raw result and gives it in `mode`.
-    fn adjust<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, e: ExprId, mode: Mode) -> R<'a, ()> {
+    fn adjust(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, e: ExprId, mode: Mode) -> R<()> {
         let typed = cc.typed;
         let mut out = self.pop_r(cc)?;
         let mut ty = self.ety_c(cc, e)?;
@@ -3516,7 +3473,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let all = type_list(self.ground.view(), sig).ok_or(malformed("a list past the ground table"))?;
                     let (_, ins) = all.split_last().ok_or(malformed("a fn pointer type without its output"))?;
                     let alloc = self.alloc;
-                    let inputs = { blaze_own::cap::try_to_vec(ins) }?;
+                    let inputs = { { let source = ins; let mut copy = alloc::vec::Vec::new(); copy.try_reserve_exact(source.len()).map(|()| { copy.extend_from_slice(source); copy }) } }?;
                     let inputs = inputs;
                     let list = self.ground.intern_list(inputs.as_slice()).map_err(super::ground_failure)?;
                     let tuple = self.ground.intern(PNode::Tuple(list)).map_err(super::ground_failure)?;
@@ -3579,14 +3536,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             let alloc = self.alloc;
                             let src_names = self.record_names_c(cc, src_schema)?;
                             let dst_names = self.record_names_c(cc, dst_schema)?;
-                            let mut parts = scratch_vec::<(u32, Reg, PTy)>(self.alloc);
+                            let mut parts = alloc::vec::Vec::<(u32, Reg, PTy)>::new();
                             for (di_idx, &nm) in dst_names.iter().enumerate() {
                                 let si_idx = src_names
                                     .iter()
                                     .position(|&sn| sn == nm)
                                     .ok_or(malformed("a projected record missing a target field in source"))?;
-                                let di = u32::from_usize(di_idx).ok_or(malformed("a record field index past `u32`"))?;
-                                let si = u32::from_usize(si_idx).ok_or(malformed("a record field index past `u32`"))?;
+                                let di = u32::try_from(di_idx).ok().ok_or(malformed("a record field index past `u32`"))?;
+                                let si = u32::try_from(si_idx).ok().ok_or(malformed("a record field index past `u32`"))?;
                                 let ft = self.field_ty(ty, 0, si)?;
                                 let soff = self.field_offset(ty, 0, si)?;
                                 let fpl = self.reg(cc, Kind::P)?;
@@ -3609,14 +3566,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// A call: a `const fn`, a constructor, a panic entry or an intrinsic.
-    fn call_c<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, e: ExprId) -> R<'a, ()> {
+    fn call_c(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, e: ExprId) -> R<()> {
         let typed = cc.typed;
         let body = typed.body;
-        let mut exprs = scratch_vec::<ExprId>(self.alloc);
-        let mut vals = scratch_vec::<(Reg, PTy)>(self.alloc);
+        let mut exprs = alloc::vec::Vec::<ExprId>::new();
+        let mut vals = alloc::vec::Vec::<(Reg, PTy)>::new();
         match self.expr_c(cc, e)? {
             Expr::Call { args, .. } => {
-                {  exprs.try_extend_from_slice(body.expr_lists.get(checked_range(args)?).ok_or(malformed("a list past `expr_lists`"))?)?; }
+                {  { let source = body.expr_lists.get(checked_range(args)?).ok_or(malformed("a list past `expr_lists`"))?; exprs.try_reserve_exact(source.len()).map(|()| exprs.extend_from_slice(source)) }?; }
                 let at = cc.rs.len().checked_sub(exprs.len()).ok_or(malformed("the value stack ran out"))?;
                 for (k, &x) in exprs.iter().enumerate() {
                     let r = *cc.rs.get(at + k).ok_or(malformed("the value stack ran out"))?;
@@ -3626,7 +3583,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             }
             Expr::MethodCall { receiver, args, .. } => {
                 {  exprs.push(receiver); }
-                {  exprs.try_extend_from_slice(body.expr_lists.get(checked_range(args)?).ok_or(malformed("a list past `expr_lists`"))?)?; }
+                {  { let source = body.expr_lists.get(checked_range(args)?).ok_or(malformed("a list past `expr_lists`"))?; exprs.try_reserve_exact(source.len()).map(|()| exprs.extend_from_slice(source)) }?; }
                 let at = cc.rs.len().checked_sub(exprs.len()).ok_or(malformed("the value stack ran out"))?;
                 for (k, &x) in exprs.iter().enumerate() {
                     let r = *cc.rs.get(at + k).ok_or(malformed("the value stack ran out"))?;
@@ -3678,7 +3635,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             Some(i) => {
                 let args = *typed.callees.2.get(i).ok_or(malformed("missing callee arguments"))?;
                 let src = type_list(typed.types, args).ok_or(malformed("a list past the body's types"))?;
-                let mut out = scratch_vec::<PTy>(self.alloc);
+                let mut out = alloc::vec::Vec::<PTy>::new();
                 for &t in src {
                     {  out.push(self.cg(cc, t)?); }
                 }
@@ -3723,7 +3680,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             FnKind::UnknownIntrinsic => return Err(Stop::Refused(Refusal::UnknownIntrinsic { item })),
             FnKind::Missing(fact) => return Err(Stop::Refused(Refusal::FnFact { item, fact })),
             FnKind::Ctor { variant, .. } => {
-                let mut fields = scratch_vec::<(u32, Reg, PTy)>(self.alloc);
+                let mut fields = alloc::vec::Vec::<(u32, Reg, PTy)>::new();
                 for (k, &(r, t)) in vals.iter().enumerate() {
                     {  fields.push((code_index(k)?, r, t)); }
                 }
@@ -3747,7 +3704,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let PNode::FnDef(k, l) = self.node(ft)? else { return Err(malformed("`const_eval_select` of a value that is not a fn item")) };
                 let PNode::Tuple(parts) = self.node(tt)? else { return Err(malformed("`const_eval_select` arguments that are not a tuple")) };
                 let place = self.as_place(cc, code, tuple, tt)?;
-                let mut inner = scratch_vec::<(Reg, PTy)>(self.alloc);
+                let mut inner = alloc::vec::Vec::<(Reg, PTy)>::new();
                 for k in 0..parts.len {
                     let ft = self.field_ty(tt, 0, k)?;
                     let off = self.field_offset(tt, 0, k)?;
@@ -3810,11 +3767,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// Compiles a match of `top` against the value at `place` of type `ty`, binding its
     /// bindings; a mismatch jumps to fixup list `fail`. An explicit work list; an or-pattern
     /// tries its alternatives in order, the first that matches binds.
-    fn pattern<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, top: PatId, place: Reg, ty: PTy, fail: u32) -> R<'a, ()> {
+    fn pattern(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, top: PatId, place: Reg, ty: PTy, fail: u32) -> R<()> {
         self.record_or_bindings(cc, top)?;
         let typed = cc.typed;
         let body = typed.body;
-        let mut work = scratch_vec::<P>(self.alloc);
+        let mut work = alloc::vec::Vec::<P>::new();
         {  work.push(P::Pat { p: top, place, ty, fail }); }
         // Allow alternative fixups. The budget
         // belongs to compilation, independent of whether a body is cached.
@@ -4116,7 +4073,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 
     /// The value a literal, negated literal or constant pattern `p` of type `t` stands for: a
     /// literal or constant pattern's, and each bound of a range pattern.
-    fn pat_value<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, p: PatId, t: PTy) -> R<'a, Reg> {
+    fn pat_value(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, p: PatId, t: PTy) -> R<Reg> {
         let typed = cc.typed;
         match typed.body.pats.get(p.ix()).copied().ok_or(malformed("a pattern past the body"))? {
             pat @ (Pat::Lit(l) | Pat::NegLit(l)) => {
@@ -4144,7 +4101,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 
     /// A jump to `fail` unless the value at `place` is variant `variant` (a type with one
     /// variant and no tag is variant 0).
-    fn if_variant<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, place: Reg, ty: PTy, variant: u32, fail: u32) -> R<'a, ()> {
+    fn if_variant(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, place: Reg, ty: PTy, variant: u32, fail: u32) -> R<()> {
         let e = self.enum_facts(code, ty)?;
         let facts = *code.enums.get(host_index(e)).ok_or(malformed("missing enum facts"))?;
         let j = match facts.tag_at() {
@@ -4164,7 +4121,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     /// The index in `code.enums` of type `t`'s facts, found and checked the first time this
     /// code asks ([`EnumFacts`]); the explicit discriminants' records it reads join
     /// `code.reads`.
-    fn enum_facts<A: Allocator + Clone>(&mut self, code: &mut Code<A>, t: PTy) -> R<'a, u32> {
+    fn enum_facts(&mut self, code: &mut Code, t: PTy) -> R<u32> {
         if let Some(k) = code.enums.iter().position(|f| f.ty == t) {
             return code_index(k);
         }
@@ -4178,12 +4135,12 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let def = self.world.adt(adt).ok_or(Stop::Refused(Refusal::Missing { what: "ADT definition", item: adt }))?;
                 if def.kind == AdtKind::Enum {
                     let n = code_index(def.variants.len())?;
-                    let mut reads = scratch_vec::<ContentId>(self.alloc);
+                    let mut reads = alloc::vec::Vec::<ContentId>::new();
                     super::discriminants_planted(self.world, self.target, adt, n, |d| {
                         {  code.discrs.push(d); }
                         Ok(())
                     }, &mut reads, self.alloc, self.plant)?;
-                    {  code.reads.try_extend_from_slice(&reads)?; }
+                    {  { let source = &reads; code.reads.try_reserve_exact(source.len()).map(|()| code.reads.extend_from_slice(source)) }?; }
                     n
                 } else {
                     0
@@ -4209,11 +4166,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     /// The patterns of a row (a tuple's or a variant's fields) with an optional `..` at `rest`.
-    fn row<A: Allocator + Clone>(
+    fn row(
         &mut self,
         cc: &mut Cc<'w, '_>,
-        code: &mut Code<A>,
-        work: &mut cap::Vec<P>,
+        code: &mut Code,
+        work: &mut alloc::vec::Vec<P>,
         pats: &[PatId],
         rest: Option<u32>,
         count: u32,
@@ -4221,7 +4178,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         t: PTy,
         variant: u32,
         fail: u32,
-    ) -> R<'a, ()> {
+    ) -> R<()> {
         let n = code_index(pats.len())?;
         if n > count || rest.is_some_and(|r| r > n) {
             return Err(malformed("tuple patterns past their fields"));
@@ -4244,13 +4201,13 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 }
 
 /// Validate a side column before adding its 32-bit start and length.
-fn checked_range<'a>(list: List) -> R<'a, core::ops::Range<usize>> {
+fn checked_range(list: List) -> R<core::ops::Range<usize>> {
     list_range(list).ok_or(malformed("a side column range past u32"))
 }
 
 /// Code columns encode both positions and lengths in 32 bits.
-fn code_index<'a>(index: usize) -> R<'a, u32> {
-    u32::from_usize(index).ok_or(malformed("a code column past `u32`"))
+fn code_index(index: usize) -> R<u32> {
+    u32::try_from(index).ok().ok_or(malformed("a code column past `u32`"))
 }
 
 /// Points a jump at `to`.
@@ -4274,7 +4231,7 @@ fn set_target(op: &mut Op, to: u32) {
 }
 
 /// How many results a task takes from the stack, and whether it leaves one.
-fn shape<'a>(task: C, typed: &Typed<'_>) -> R<'a, (u32, bool)> {
+fn shape(task: C, typed: &Typed<'_>) -> R<(u32, bool)> {
     let body = typed.body;
     let expr = |e: ExprId| body.exprs.get(e.ix()).copied().ok_or(malformed("an expression past the body"));
     Ok(match task {
@@ -4344,7 +4301,7 @@ fn shape<'a>(task: C, typed: &Typed<'_>) -> R<'a, (u32, bool)> {
 }
 
 /// Whether `e`, through parentheses, is a local (a register local's assignment takes no place).
-fn lhs_is_local<'a>(body: blaze_typeck::BodyView<'_>, mut e: ExprId) -> R<'a, bool> {
+fn lhs_is_local(body: blaze_typeck::BodyView<'_>, mut e: ExprId) -> R<bool> {
     for _ in 0..body.exprs.len() {
         let expr = body.exprs.get(e.ix()).ok_or(malformed("an assignment target past the body"))?;
         if let Expr::Paren(i) = expr {

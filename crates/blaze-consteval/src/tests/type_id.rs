@@ -12,7 +12,6 @@
 //! `other => unsupported(..)`), every constant here is refused with `Unsupported { what:
 //! "type_id" }`.
 
-use blaze_own::Alloc;
 use blaze_typeck::{PNode, PortableTys, UintTy};
 
 use super::{eval_int, world};
@@ -22,8 +21,8 @@ use crate::fixture::World;
 /// The hash of `u8`, `u32` and `(u8, u32)` from a table of their own: the one function's value,
 /// independent of the table (and so of the world) the type is interned in.
 fn expected() -> Result<[u128; 3], alloc::string::String> {
-    let heap: Alloc<'static> = blaze_own::testing::heap().alloc();
-    let mut t = PortableTys::new_in(heap);
+    let heap: alloc::alloc::Global = alloc::alloc::Global;
+    let mut t = PortableTys::new_in();
     let filler = t.intern(PNode::Bool).map_err(|e| alloc::format!("{e:?}"))?;
     let u32_ = t.intern(PNode::Uint(UintTy::U32)).map_err(|e| alloc::format!("{e:?}"))?;
     let u8_ = t.intern(PNode::Uint(UintTy::U8)).map_err(|e| alloc::format!("{e:?}"))?;

@@ -6,7 +6,6 @@
 
 use blaze_build::BuildError;
 use blaze_build::drop_facts::{self, NeedsDropError};
-use blaze_own::Alloc;
 use blaze_typeck::{ItemKey, PNode, PTy, PortableTys};
 
 use crate::{ConstWorld, LayoutFacts, Refusal};
@@ -23,7 +22,7 @@ enum Ask {
 /// Whether ground type `ty` (of `ground`) needs drop, as `core::intrinsics::needs_drop::<ty>()`.
 /// A world that answers neither fact still answers every type that reaches no ADT (`u8`, a
 /// tuple of scalars, a reference); the first ADT met is then refused naming it.
-pub(crate) fn needs_drop<W: ConstWorld>(world: &W, ty: PTy, ground: &mut PortableTys<'_>, alloc: Alloc<'_>) -> Result<bool, Refusal<'static>> {
+pub(crate) fn needs_drop<W: ConstWorld>(world: &W, ty: PTy, ground: &mut PortableTys<'_>, alloc: alloc::alloc::Global) -> Result<bool, Refusal> {
     let manually_drop = world.manually_drop();
     let mut ask = |t: PTy, g: &mut PortableTys<'_>| -> Result<Option<ItemKey>, Ask> {
         let Ok(PNode::Adt(adt, _)) = g.view().node(t) else {
@@ -47,7 +46,7 @@ pub(crate) fn needs_drop<W: ConstWorld>(world: &W, ty: PTy, ground: &mut Portabl
 /// [`NeedsDropError`] as the evaluator's refusal: a projection as the evaluator refuses one
 /// elsewhere (pending: the front end makes the impls and asks again), a missing definition or
 /// answer as [`Refusal::Missing`], the rest by name as [`Refusal::NeedsDrop`].
-fn refusal(e: NeedsDropError<Ask>) -> Refusal<'static> {
+fn refusal(e: NeedsDropError<Ask>) -> Refusal {
     let build = |e: BuildError, what: &'static str| {
         crate::layout::ground_refusal(&e, None, Refusal::NeedsDrop { what })
     };

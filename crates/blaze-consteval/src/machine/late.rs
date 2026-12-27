@@ -38,7 +38,7 @@ use crate::ConstWorld;
 #[derive(Debug)]
 pub(super) enum Late {
     /// The same on any retry: the code holding it stays complete.
-    Final(Refusal<'static>),
+    Final(Refusal),
     /// Names what a later step can supply: the code holding it is not complete.
     Pending(Wait),
 }
@@ -66,7 +66,7 @@ pub(crate) enum Wait {
 impl Wait {
     /// The pending part of a refusal; `None`: the refusal is final. Every variant is named
     /// (no wildcard): a new refusal must be decided here.
-    pub(crate) fn of(r: &Refusal<'_>) -> Option<Wait> {
+    pub(crate) fn of(r: &Refusal) -> Option<Wait> {
         match r {
             Refusal::Missing { what, item } => Some(Wait::Missing { what: *what, item: *item }),
             Refusal::Projection { trait_, name } => Some(Wait::Projection { trait_: *trait_, name: *name }),
@@ -118,7 +118,7 @@ impl Wait {
 
     /// The stop a run raises when it reaches this wait: the same need or refusal as when it
     /// was met, so the caller makes what is named and asks again.
-    fn stop<'b>(&self) -> Stop<'b> {
+    fn stop(&self) -> Stop {
         match *self {
             Wait::Need(n) => Stop::Need(n),
             Wait::Missing { what, item } => Stop::Refused(Refusal::Missing { what, item }),
@@ -133,7 +133,7 @@ impl Wait {
 
 impl Late {
     /// What a stop met while compiling becomes.
-    pub(super) fn of(s: Stop<'_>) -> Late {
+    pub(super) fn of(s: Stop) -> Late {
         match s {
             Stop::Need(n) => Late::Pending(Wait::Need(n)),
             Stop::Refused(r) => match Wait::of(&r) {
@@ -156,7 +156,7 @@ impl Late {
     }
 
     /// The stop a run raises when it reaches this.
-    pub(super) fn stop<'b>(&self) -> Stop<'b> {
+    pub(super) fn stop(&self) -> Stop {
         match self {
             Late::Final(r) => Stop::Refused(r.attach()),
             Late::Pending(w) => w.stop(),
@@ -187,10 +187,10 @@ impl<A: Allocator + Copy> Codes<A> {
     }
 }
 
-impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, 'a, W, L, K> {
+impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, W, L, K> {
     /// Charges a recompile of `item`'s body (`ops` operations) to the evaluation's step bound;
     /// past it, the refusal names the body recompiled.
-    pub(super) fn charge_recompile(&mut self, item: ItemKey, ops: usize) -> R<'a, ()> {
+    pub(super) fn charge_recompile(&mut self, item: ItemKey, ops: usize) -> R<()> {
         // The operation count is a host usize (at most 64 bits).
         if let Err(stop) = self.charge_steps(crate::host_count(ops)) {
             self.at = Some(At { body: item, range: Range::default() });

@@ -77,7 +77,7 @@ fn an_unknown_intrinsic_is_named_in_every_root() {
 }
 
 #[test]
-fn copied_constants_cannot_publish_writable_temporaries() -> Result<(), crate::ConstError<'static>> {
+fn copied_constants_cannot_publish_writable_temporaries() -> Result<(), crate::ConstError> {
     let mut w = world();
     let cell = w.strukt("UnsafeCell", &[("value", "u8")]);
     w.unsafe_cell_is(cell);

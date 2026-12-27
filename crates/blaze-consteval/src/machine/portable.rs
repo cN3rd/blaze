@@ -1,16 +1,12 @@
 //! Import only the reachable ground DAG. Ground indices live as long as Codes,
 //! but neither an index nor a list offset is part of a pool key.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use hashbrown::HashMap;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::Erased;
-use blaze_own::cap;
+use alloc::collections::TryReserveError;
 
-use super::{scratch_failure, scratch_vec};
+use super::scratch_failure;
 use blaze_ty::unified::{ConstValId, InternPool, MonoKeyId, PoolTyId};
 use blaze_typeck::infer::item_key;
 use blaze_typeck::{FloatTy, IntTy, ItemKey, List, Mutbl, PNode, PTy, PTys, UintTy};
@@ -18,7 +14,7 @@ use blaze_typeck::{FloatTy, IntTy, ItemKey, List, Mutbl, PNode, PTy, PTys, UintT
 use crate::Limits;
 use crate::error::Refusal;
 
-type Result<T> = core::result::Result<T, Refusal<'static>>;
+type Result<T> = core::result::Result<T, Refusal>;
 
 pub(super) type Imports<A> = HashMap<PTy, PoolTyId, foldhash::fast::FixedState, A>;
 
@@ -97,8 +93,8 @@ pub(super) fn value_kind(node: PNode) -> ValueKind {
     }
 }
 
-pub(super) fn intern_bits<A: Allocator + Copy>(
-    pool: &mut InternPool<A>, ty: PoolTyId, node: PNode, bits: u128,
+pub(super) fn intern_bits(
+    pool: &mut InternPool, ty: PoolTyId, node: PNode, bits: u128,
 ) -> ConstValId {
     match value_kind(node) {
         ValueKind::Bool if bits <= 1 => pool.intern_bool(ty, bits != 0),
@@ -110,7 +106,7 @@ pub(super) fn intern_bits<A: Allocator + Copy>(
 }
 
 pub(super) fn intern_portable_args<A: Allocator + Copy>(
-    pool: &mut InternPool<A>, tys: PTys<'_>, item: ItemKey, args: List, imports: &mut Imports<A>,
+    pool: &mut InternPool, tys: PTys<'_>, item: ItemKey, args: List, imports: &mut Imports<A>,
 ) -> Result<MonoKeyId> {
     let range = check_range(args)?;
     // Pool imports run outside the instruction loop. Share one work budget
@@ -118,11 +114,9 @@ pub(super) fn intern_portable_args<A: Allocator + Copy>(
     let mut fuel = Limits::DEFAULT.steps.checked_sub(u64::from(args.len))
         .ok_or(Refusal::StepLimit { limit: Limits::DEFAULT.steps })?;
     let args = tys.list_at(range).ok_or(Refusal::Malformed { what: "arguments past the ground table" })?;
-    let storage = Erased::new(*imports.allocator());
-    let alloc = storage.handle();
-    let mut types = scratch_vec(alloc);
-    let mut values = scratch_vec(alloc);
-    let mut order = scratch_vec(alloc);
+    let mut types = alloc::vec::Vec::new();
+    let mut values = alloc::vec::Vec::new();
+    let mut order = alloc::vec::Vec::new();
     for (i, &arg) in args.iter().enumerate() {
         let value = match node(tys, arg)? {
             PNode::ConstValue { ty, bits } => {
@@ -152,7 +146,7 @@ pub(super) fn intern_portable_args<A: Allocator + Copy>(
         };
         if order.is_empty() {
             let words = args.len() / 32 + usize::from(args.len() % 32 != 0);
-            order.try_resize(words, 0u32).map_err(scratch_failure)?;
+            { let length = words; let values = &mut order; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, 0u32)) }.map_err(scratch_failure)?;
         }
         let word = order.get_mut(i / 32).ok_or(Refusal::Malformed { what: "a short argument order bitmap" })?;
         *word |= 1u32 << (i % 32);
@@ -162,38 +156,39 @@ pub(super) fn intern_portable_args<A: Allocator + Copy>(
 }
 
 pub(super) fn intern_portable_ty<A: Allocator + Copy>(
-    pool: &mut InternPool<A>, tys: PTys<'_>, t: PTy, imports: &mut Imports<A>,
+    pool: &mut InternPool, tys: PTys<'_>, t: PTy, imports: &mut Imports<A>,
 ) -> Result<PoolTyId> {
     let mut fuel = Limits::DEFAULT.steps;
     import_ty(pool, tys, t, imports, &mut fuel)
 }
 
 fn import_ty<A: Allocator + Copy>(
-    pool: &mut InternPool<A>, tys: PTys<'_>, t: PTy, imports: &mut Imports<A>, fuel: &mut u64,
+    pool: &mut InternPool, tys: PTys<'_>, t: PTy, imports: &mut Imports<A>, fuel: &mut u64,
 ) -> Result<PoolTyId> {
     if let Some(&id) = imports.get(&t) {
         return Ok(id);
     }
     // children_of provides an infallible Extend sink. Queue edges directly
     // on the traversal stack, retaining any initial allocation refusal.
-    struct Children<'a, 'b> {
-        stack: &'b mut cap::Vec<(PTy, Option<usize>)>,
-        alloc: Alloc<'a>,
-        status: core::result::Result<(), AllocFailure>,
+    struct Children<'b> {
+        stack: &'b mut alloc::vec::Vec<(PTy, Option<usize>)>,
+        status: core::result::Result<(), TryReserveError>,
     }
-    impl Extend<PTy> for Children<'_, '_> {
+    impl Extend<PTy> for Children<'_> {
         fn extend<I: IntoIterator<Item = PTy>>(&mut self, items: I) {
-            if self.status.is_ok() {
-                self.status = { 
-                    Ok(self.stack.extend(items.into_iter().map(|child| (child, None))))
-                };
+            for child in items {
+                if self.status.is_err() {
+                    break;
+                }
+                self.status = self.stack.try_reserve(1);
+                if self.status.is_ok() {
+                    self.stack.push((child, None));
+                }
             }
         }
     }
-    let storage = Erased::new(*imports.allocator());
-    let alloc = storage.handle();
-    let mut stack = scratch_vec::<(PTy, Option<usize>)>(alloc);
-    let mut ids = scratch_vec::<PoolTyId>(alloc);
+    let mut stack = alloc::vec::Vec::<(PTy, Option<usize>)>::new();
+    let mut ids = alloc::vec::Vec::<PoolTyId>::new();
     // A finish task replaces its ordered child results by the parent's ID.
     stack.push((t, None));
     while let Some((current, finish)) = stack.pop() {
@@ -207,7 +202,7 @@ fn import_ty<A: Allocator + Copy>(
         } else {
             *fuel = fuel.checked_sub(cost).ok_or(Refusal::StepLimit { limit: Limits::DEFAULT.steps })?;
             let start = stack.len();
-            let mut children = Children { stack: &mut stack, alloc, status: Ok(()) };
+            let mut children = Children { stack: &mut stack, status: Ok(()) };
             tys.children_of(n, &mut children).map_err(super::ground_failure)?;
             children.status.map_err(scratch_failure)?;
             if stack.len() != start {
@@ -240,11 +235,11 @@ fn import_ty<A: Allocator + Copy>(
 // handles, including the item of a nominal node. Enum tags fit in one word.
 // The byte conversions extract successive low-to-high words, retaining every
 // bit of the u64 names, schema hashes and defaults tags and u128 constants.
-fn intern_node<A: Allocator + Copy>(
-    pool: &mut InternPool<A>, tys: PTys<'_>, t: PTy, n: PNode, children: &[PoolTyId],
+fn intern_node(
+    pool: &mut InternPool, tys: PTys<'_>, t: PTy, n: PNode, children: &[PoolTyId],
 ) -> PoolTyId {
-    fn nominal<A: Allocator + Copy>(
-        pool: &mut InternPool<A>, kind: u32, item: ItemKey, args: &[PoolTyId], data: &[u32],
+    fn nominal(
+        pool: &mut InternPool, kind: u32, item: ItemKey, args: &[PoolTyId], data: &[u32],
     ) -> PoolTyId {
         let item = pool.intern_ty_item(item_key(item.0), args);
         pool.intern_ty_node(kind, &[item], data)
@@ -315,8 +310,8 @@ mod tests {
 
     #[test]
     fn malformed_arbitrary_widths_cannot_alias_standard_integers() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut pool = InternPool::new_in(alloc);
+        let alloc = alloc::alloc::Global;
+        let mut pool = InternPool::new_in();
         let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for bits in [8, 16, 32, 64, 128, 129, 255] {
             let Some(w) = core::num::NonZeroU8::new(bits) else { panic!("zero fixture width") };
@@ -331,8 +326,8 @@ mod tests {
 
     #[test]
     fn malformed_spans_and_forward_const_edges_are_refused_before_interning() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut pool = InternPool::new_in(alloc);
+        let alloc = alloc::alloc::Global;
+        let mut pool = InternPool::new_in();
         let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let overflow = List { start: u32::MAX, len: 1 };
         let nodes = [
@@ -352,8 +347,8 @@ mod tests {
 
     #[test]
     fn mono_keys_ignore_offsets_and_retain_order_and_high_bits() -> Result<()> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut pool = InternPool::new_in(alloc);
+        let alloc = alloc::alloc::Global;
+        let mut pool = InternPool::new_in();
         let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let nodes = [
             PNode::Uint(UintTy::U128),
@@ -378,10 +373,10 @@ mod tests {
 
     #[test]
     fn nested_types_distinguish_defaults_and_owner_kinds() -> core::result::Result<(), alloc::string::String> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut pool = InternPool::new_in(alloc);
+        let alloc = alloc::alloc::Global;
+        let mut pool = InternPool::new_in();
         let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let setup = |err: blaze_typeck::CheckError| alloc::format!("{err:?}");
         let a = tys.intern_record_with_defaults(RecordSchema::EMPTY, List::EMPTY, 1).map_err(setup)?;
         let b = tys.intern_record_with_defaults(RecordSchema::EMPTY, List::EMPTY, 1 | (1 << 63)).map_err(setup)?;

@@ -3,21 +3,15 @@
 //! resolved links, including implementations and initializers which need
 //! not have been type checked when the intrinsic runs.
 
-use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
-use blaze_own::replace_linear;
+use alloc::{string::String, vec::Vec};
 use blaze_typeck::ItemKey;
-use core::marker::PhantomData;
 use core::ops::Deref;
 
-/// The containing read list owns the grant for all of its decoded literals.
-pub struct MacroText<'a>(String, PhantomData<&'a str>);
+/// An owned decoded literal.
+pub struct MacroText(String);
 
-impl Deref for MacroText<'_> {
+impl Deref for MacroText {
     type Target = String;
 
     fn deref(&self) -> &String {
@@ -26,32 +20,22 @@ impl Deref for MacroText<'_> {
 }
 
 /// Inputs of an active item's body before the compiler requests its lowering.
-pub enum MacroInput<'a> {
-    Include(MacroText<'a>),
-    Source(MacroText<'a>),
-    Env(MacroText<'a>),
+pub enum MacroInput {
+    Include(MacroText),
+    Source(MacroText),
+    Env(MacroText),
 }
 
-/// Immutable so individual literals cannot be removed from their teardown context.
-pub struct MacroInputs<'a>(Vec<MacroInput<'a>>, Alloc<'a>);
+pub struct MacroInputs(Vec<MacroInput>);
 
-impl<'a> Deref for MacroInputs<'a> {
-    type Target = [MacroInput<'a>];
+impl Deref for MacroInputs {
+    type Target = [MacroInput];
 
     fn deref(&self) -> &Self::Target {
         self.0.as_slice()
     }
 }
 
-impl Drop for MacroInputs<'_> {
-    fn drop(&mut self) {
-        let reads = core::mem::replace(&mut self.0, Vec::new());
-        reads.into_iter().rev().for_each(|read| {
-            let (MacroInput::Include(text) | MacroInput::Source(text) | MacroInput::Env(text)) = read;
-            drop(text.0);
-        });
-    }
-}
 
 /// Only a matcher can turn an arbitrary identifier into a call. Once inside
 /// one, even apparent builtins and attributes are tokens it can recapture.
@@ -321,27 +305,16 @@ impl MacroNesting {
 /// body call can demand a deferred expansion. References in a template or
 /// renamed import carry that demand transitively, including through cycles.
 /// Equal spellings in unrelated scopes can cause a refusal, never a hit.
-pub struct DeferredReads<'a> {
-    callers: hashbrown::HashMap<ContentId, Vec<ContentId>, foldhash::fast::FixedState, Alloc<'a>>,
-    deferred: hashbrown::HashSet<ContentId, foldhash::fast::FixedState, Alloc<'a>>,
-    opaque: hashbrown::HashSet<ContentId, foldhash::fast::FixedState, Alloc<'a>>,
+pub struct DeferredReads {
+    callers: hashbrown::HashMap<ContentId, Vec<ContentId>, foldhash::fast::FixedState, alloc::alloc::Global>,
+    deferred: hashbrown::HashSet<ContentId, foldhash::fast::FixedState, alloc::alloc::Global>,
+    opaque: hashbrown::HashSet<ContentId, foldhash::fast::FixedState, alloc::alloc::Global>,
     pending: Vec<ContentId>,
 }
 
-impl Drop for DeferredReads<'_> {
-    fn drop(&mut self) {
-        // The graph can be discarded before complete(). Its table owns the
-        // allocator shared by the worklist and every adjacency list.
-        let alloc = *self.callers.allocator();
-        drop(core::mem::replace(&mut self.pending, Vec::new()));
-        for (_, aliases) in self.callers.drain() {
-            drop(aliases);
-        }
-    }
-}
 
-impl<'a> DeferredReads<'a> {
-    pub fn new(alloc: Alloc<'a>) -> Self {
+impl DeferredReads {
+    pub fn new(alloc: alloc::alloc::Global) -> Self {
         Self {
             callers: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             deferred: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
@@ -385,7 +358,7 @@ impl<'a> DeferredReads<'a> {
 
     /// Merge only units in the requested closure. Imported templates can
     /// expand in another crate whose environment or include root differs.
-    pub fn merge(&mut self, other: &DeferredReads<'_>) -> Option<()> {
+    pub fn merge(&mut self, other: &DeferredReads) -> Option<()> {
         self.deferred.try_reserve(other.deferred.len()).ok()?;
         for &name in other.deferred.iter() {
             self.deferred.insert(name);
@@ -536,14 +509,14 @@ impl<'a> DeferredReads<'a> {
 /// The front end supplies significant tokens (including each literal as a
 /// single token) from a file item or expansion. A computed path that cannot
 /// be resolved here must not silently disappear from the reflection key.
-pub fn macro_inputs<'t, 'a>(
+pub fn macro_inputs<'t>(
     tokens: impl Iterator<Item = &'t str>,
-    alloc: Alloc<'a>,
-) -> Option<MacroInputs<'a>> {
+    alloc: alloc::alloc::Global,
+) -> Option<MacroInputs> {
     // Charge nested concat! arguments and doc attributes to this same scan.
     let mut source = tokens.fuse();
     let mut tokens = source.by_ref().take(usize::try_from(crate::Limits::DEFAULT.steps).ok()?).peekable();
-    let mut reads = MacroInputs(Vec::new(), alloc);
+    let mut reads = MacroInputs(Vec::new());
     let mut nesting = MacroNesting::new();
     while let Some(Word { text: word, call, dynamic, .. }) = nesting.next(&mut tokens)? {
         let name = word.strip_prefix("r#").unwrap_or(word);
@@ -567,7 +540,8 @@ pub fn macro_inputs<'t, 'a>(
             }
             let bytes = crate::lit::bytes(part, alloc, false).ok()?;
             let decoded = core::str::from_utf8(&bytes).ok()?;
-            ({ Ok::<_, blaze_own::AllocFailure>(value.push_str(decoded)) }).ok()?;
+            value.try_reserve(decoded.len()).ok()?;
+            value.push_str(decoded);
             if !concat {
                 break;
             }
@@ -602,7 +576,7 @@ pub fn macro_inputs<'t, 'a>(
             return None;
         }
         ({ reads.0.try_reserve(1) }).ok()?;
-        let value = MacroText(value, PhantomData);
+        let value = MacroText(value);
         let input = if name == "include" {
             MacroInput::Source(value)
         } else if matches!(name, "include_str" | "include_bytes") {
@@ -689,7 +663,7 @@ impl CrateInputs {
     }
 
     /// In-memory names expose complete expansion outputs by macro call.
-    pub fn expansions(&mut self, rows: &mut [(ContentId, ContentId)], alloc: Alloc<'_>) -> Option<()> {
+    pub fn expansions(&mut self, rows: &mut [(ContentId, ContentId)], alloc: alloc::alloc::Global) -> Option<()> {
         self.hash.update(b"x");
         let result = { write_rows(&mut self.hash, rows, alloc) };
         self.valid &= result.is_some();
@@ -712,7 +686,7 @@ pub fn closure(
     definition: &str,
     home: ContentId,
     crates: &mut [(ContentId, ContentId)],
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Option<ContentId> {
     if owner.0 == 0 || definition.is_empty() || !crates.iter().any(|&(key, _)| key == home) {
         return None;
@@ -729,10 +703,11 @@ pub fn closure(
 fn write_rows(
     hash: &mut Hasher,
     rows: &mut [(ContentId, ContentId)],
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Option<()> {
     if rows.len() > 1 {
-        let mut scratch = blaze_own::cap::try_to_vec(rows).ok()?;
+        let mut scratch = Vec::try_with_capacity(rows.len()).ok()?;
+        scratch.extend_from_slice(rows);
         // ContentId has 32 bytes, each selecting one of 256 buckets.
         // Counts, prefix sums and cursors never exceed rows.len().
         for byte in (0..32).rev() {
@@ -771,29 +746,8 @@ mod tests {
     use super::{ContentId, CrateInputs, DeferredReads, ItemKey, MacroInput, closure, macro_inputs};
 
     #[test]
-    fn deferred_graph_and_radix_scratch_release_every_allocation_on_refusal() -> Result<(), blaze_own::testing::EveryFailure<()>> {
-        let base = blaze_own::testing::heap().alloc();
-        let events = blaze_own::testing::every_failure(&base, |failing| {
-            let erased = blaze_own::Erased::new(failing);
-            let alloc = erased.handle();
-            let mut lib = DeferredReads::new(alloc);
-            lib.opaque("read").ok_or(())?;
-            lib.alias("read", "load").ok_or(())?;
-            let mut app = DeferredReads::new(alloc);
-            app.merge(&lib).ok_or(())?;
-            app.complete().ok_or(())?;
-            let a = ContentId([1; 32]);
-            let b = ContentId([2; 32]);
-            let mut inputs = CrateInputs::new(a, &[]).ok_or(())?;
-            inputs.expansions(&mut [(b, a), (a, b)], alloc).ok_or(())
-        })?;
-        assert!(events > 0);
-        Ok(())
-    }
-
-    #[test]
     fn deferred_inputs_decode_literal_calls_and_refuse_unknown_paths() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let words = [
             "#", "[", "doc", "=", "include_str", "!", "(", "$", "doc", ")", "]",
             "env", "!", "(", "\"FEATURE\"", ")", "include_bytes", "!", "(",
@@ -811,7 +765,7 @@ mod tests {
 
     #[test]
     fn incomplete_reads_never_publish_a_prefix() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let call = ["include_str", "!", "[", "concat", "!", "(", "\"a\"", ",", "\"b\"", ",", ")", "]"];
         for end in 2..call.len() {
             assert!(macro_inputs(call[..end].iter().copied(), alloc).is_none());
@@ -827,7 +781,7 @@ mod tests {
 
     #[test]
     fn cfg_predicates_and_quoted_tokens_never_demand_templates() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         for source in [
             "cfg ! ( test )",
             "Flags { enabled : cfg ! ( test ) }",
@@ -867,7 +821,7 @@ mod tests {
 
     #[test]
     fn conditional_doc_reads_do_not_invoke_predicate_names() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let source = "# [ cfg_attr ( test , doc = include_str ! ( \"foo\" ) ) ]";
         let mut graph = DeferredReads::new(alloc);
         graph.template("test", "include_str ! ( \"x\" )".split_whitespace()).ok_or("test macro")?;
@@ -880,7 +834,7 @@ mod tests {
 
     #[test]
     fn unresolved_macro_paths_and_cfg_calls_preserve_nested_reads() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         for source in [
             "( $ stringify : ident ) => { $ stringify ! ( include_str ! ( \"secret\" ) ) }",
             "core :: stringify ! ( include_str ! ( \"secret\" ) )",
@@ -908,7 +862,7 @@ mod tests {
 
     #[test]
     fn unicode_and_edition_specific_names_demand_templates() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         for name in ["℘", "async", "await", "dyn", "try"] {
             for call in [[name, "!", "(", ")"].as_slice(), &["invoke", "!", "(", name, ")"]] {
                 let mut graph = DeferredReads::new(alloc);
@@ -922,7 +876,7 @@ mod tests {
 
     #[test]
     fn substituted_bang_demands_only_host_read_templates() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         for name in ["include_str", "r#include_str", "include", "include_bytes", "env", "option_env"] {
             let mut graph = DeferredReads::new(alloc);
             let template = ["(", "$", "bang", ":", "tt", ")", "=>", "{", name, "$", "bang", "(", "\"secret\"", ")", "}"];
@@ -950,19 +904,17 @@ mod tests {
     }
 
     #[test]
-    fn ten_thousand_nested_delimiters_need_no_allocation() -> Result<(), &'static str> {
-        let empty = blaze_own::Inline::<0>::new();
-        let erased = blaze_own::Erased::new(&empty);
+    fn ten_thousand_nested_delimiters_produce_no_reads() -> Result<(), &'static str> {
         let tokens = ["(", "{"].into_iter().cycle().take(10_000)
             .chain(["}", ")"].into_iter().cycle().take(10_000));
-        let inputs = macro_inputs(tokens, erased.handle()).ok_or("delimiter scan")?;
+        let inputs = macro_inputs(tokens, alloc::alloc::Global).ok_or("delimiter scan")?;
         assert!(inputs.is_empty());
         Ok(())
     }
 
     #[test]
     fn ordinary_delimiters_share_one_mode_at_depth_ten_thousand() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let tokens = ["(", "{"].into_iter().cycle().take(10_000)
             .chain(["include_str", "!", "[", "\"deep\"", "]"])
             .chain(["}", ")"].into_iter().cycle().take(10_000));
@@ -976,7 +928,7 @@ mod tests {
 
     #[test]
     fn only_the_predicate_or_quoted_group_is_inert() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         for source in [
             "cfg ! ( test ) ; test ! ( )",
             "cfg ! ( test ! ( ) )",
@@ -1009,7 +961,7 @@ mod tests {
 
     #[test]
     fn late_shadows_cannot_authorize_skipped_arguments() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         for name in ["cfg", "stringify", "concat"] {
             let mut app = DeferredReads::new(alloc);
             app.body([name, "!", "(", "test", ")"].into_iter()).ok_or("call")?;
@@ -1027,7 +979,7 @@ mod tests {
 
     #[test]
     fn mode_changes_still_have_a_hard_limit() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let tokens = ["#", "[", "custom", "("].into_iter().cycle().take(4 * 257)
             .chain([")", "]"].into_iter().cycle().take(2 * 257));
         assert!(DeferredReads::new(alloc).body(tokens.clone()).is_none());
@@ -1036,7 +988,7 @@ mod tests {
 
     #[test]
     fn malformed_skipped_groups_refuse_both_scans() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         for source in [
             "cfg !", "cfg ! ( )", "cfg ! ( test", "cfg ! ( not ( test ] )",
             "stringify ! [ ( ] )", "# [ cfg ( test )", "# [ cfg_attr ( test ) ]",
@@ -1048,7 +1000,7 @@ mod tests {
 
     #[test]
     fn held_imports_propagate_host_reads_even_after_the_call() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         for original in ["r#include_str", "wrapper"] {
             let mut reads = DeferredReads::new(alloc);
             assert!(reads.template("wrapper", ["env", "!", "(", "\"NAME\"", ")"].into_iter()).is_some());
@@ -1064,7 +1016,7 @@ mod tests {
 
     #[test]
     fn imported_template_forwarding_a_host_read_refuses_only_on_demand() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut lib = DeferredReads::new(alloc);
         assert!(lib.template("read", ["include_str", "!", "(", "$", "path", ")"].into_iter()).is_some());
         assert!(lib.template("wrapper", ["read", "!", "(", "$", "path", ")"].into_iter()).is_some());
@@ -1082,7 +1034,7 @@ mod tests {
 
     #[test]
     fn forwarded_names_do_not_depend_on_matcher_separators() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         for separator in [";", "=>", "=", "@", "|", "::"] {
             let tokens = ["invoke", "!", "(", "include_str", separator, "\"data.txt\"", ")"];
             assert!(DeferredReads::new(alloc).body(tokens.into_iter()).is_none());
@@ -1111,7 +1063,7 @@ mod tests {
 
     #[test]
     fn nested_invocations_and_doc_attributes_are_matcher_input() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let nested = ["m", "!", "(", "include_str", "!", "(", "\"a\"", ")", ";", "\"b\"", ")"];
         assert!(DeferredReads::new(alloc).body(nested.into_iter()).is_none());
         let alias = ["m", "!", "(", "load", "!", "(", "\"a\"", ")", ";", "\"b\"", ")"];
@@ -1128,14 +1080,14 @@ mod tests {
 
     #[test]
     fn weak_keyword_macro_names_can_forward_includes() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let tokens = ["union", "!", "(", "include_str", ",", "\"x\"", ")"];
         assert!(DeferredReads::new(alloc).body(tokens.into_iter()).is_none());
     }
 
     #[test]
     fn unary_negation_does_not_start_macro_arguments() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let tokens = [
             "let", "include_str", "=", "false", ";",
             "let", "result", "=", "!", "(", "include_str", "&&", "true", ")", ";",
@@ -1149,7 +1101,7 @@ mod tests {
 
     #[test]
     fn forwarded_environment_names_require_an_inventory_and_keep_alias_edges() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut inputs = CrateInputs::new(ContentId([1; 32]), &[]).ok_or("invalid crate inputs")?;
         let proof = inputs.environment_inventory([("NAME", "value")].into_iter(), ["UNKNOWN"].into_iter());
         for name in ["env", "option_env"] {
@@ -1191,7 +1143,7 @@ mod tests {
 
     #[test]
     fn template_tokens_and_generated_items_keep_source_reads_distinct() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let doc = ["#", "!", "[", "doc", "=", "include_str", "!", "(", "\"readme\"", ")", "]"];
         assert!(macro_inputs(doc.into_iter(), alloc).ok_or("expected complete macro inputs")?.is_empty());
         assert!(macro_inputs(doc[..doc.len() - 1].iter().copied(), alloc).is_none());
@@ -1220,7 +1172,7 @@ mod tests {
 
     #[test]
     fn source_closure_is_order_independent_and_refuses_partial_inputs() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let home = ContentId([1; 32]);
         let dep = ContentId([2; 32]);
         let root = |rows: &mut [(ContentId, ContentId)]| {

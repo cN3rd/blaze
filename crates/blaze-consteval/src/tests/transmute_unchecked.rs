@@ -72,7 +72,7 @@ fn transmute_unchecked_checks_as_transmute() {
 
 /// The invalid results are discarded so publication of the final integer cannot catch them.
 #[test]
-fn transmute_checks_aggregate_fields_before_returning() -> Result<(), crate::ConstError<'static>> {
+fn transmute_checks_aggregate_fields_before_returning() -> Result<(), crate::ConstError> {
     let mut w = world_unchecked();
     w.konst("BAD_ARRAY", "u8", "{ let _a = transmute::<[u8; 1], [bool; 1]>([2]); 7 }");
     w.konst("BAD_PAIR", "u8", "{ let _p = transmute_unchecked::<(u8, u8), (bool, u8)>((2, 1)); 7 }");
@@ -91,7 +91,7 @@ fn transmute_checks_aggregate_fields_before_returning() -> Result<(), crate::Con
 }
 
 #[test]
-fn transmute_skips_padding_but_checks_struct_fields() -> Result<(), crate::ConstError<'static>> {
+fn transmute_skips_padding_but_checks_struct_fields() -> Result<(), crate::ConstError> {
     let mut w = world();
     w.strukt("Source", &[("a", "u8"), ("b", "u16")]);
     w.strukt("Target", &[("flag", "bool"), ("n", "u16")]);
@@ -110,7 +110,7 @@ fn transmute_skips_padding_but_checks_struct_fields() -> Result<(), crate::Const
 }
 
 #[test]
-fn transmute_checks_explicit_tags_and_only_the_active_payload() -> Result<(), crate::ConstError<'static>> {
+fn transmute_checks_explicit_tags_and_only_the_active_payload() -> Result<(), crate::ConstError> {
     let mut w = world();
     w.enum_("E", Some("u8"), &[("A", &["bool"], Some("5")), ("B", &["u8"], None)]);
     w.konst("BAD_TAG", "E", "transmute::<[u8; 2], E>([0, 1])");
@@ -128,7 +128,7 @@ fn transmute_checks_explicit_tags_and_only_the_active_payload() -> Result<(), cr
 }
 
 #[test]
-fn niche_tags_select_the_payload_before_validating_it() -> Result<(), crate::ConstError<'static>> {
+fn niche_tags_select_the_payload_before_validating_it() -> Result<(), crate::ConstError> {
     let mut w = world();
     w.enum_("MaybeFlag", None, &[("Absent", &[], None), ("Flag", &["bool"], None)]);
     w.enum_("MaybeRef", None, &[("Empty", &[], None), ("Borrowed", &["&u8"], None)]);
@@ -146,7 +146,7 @@ fn niche_tags_select_the_payload_before_validating_it() -> Result<(), crate::Con
 }
 
 #[test]
-fn transmute_checks_pointer_data_and_metadata_separately() -> Result<(), crate::ConstError<'static>> {
+fn transmute_checks_pointer_data_and_metadata_separately() -> Result<(), crate::ConstError> {
     let mut w = world();
     w.konst("NULL", "&u8", "transmute::<usize, &u8>(0)");
     w.konst("NULL_FN", "fn()", "transmute::<usize, fn()>(0)");
@@ -169,7 +169,7 @@ fn transmute_checks_pointer_data_and_metadata_separately() -> Result<(), crate::
 }
 
 #[test]
-fn function_pointers_require_function_provenance() -> Result<(), crate::ConstError<'static>> {
+fn function_pointers_require_function_provenance() -> Result<(), crate::ConstError> {
     let mut w = world();
     let f = w.plain_fn("f", &[], "()", "{}");
     w.konst("INTEGER", "fn()", "transmute::<usize, fn()>(1)");
@@ -200,7 +200,7 @@ fn function_pointers_require_function_provenance() -> Result<(), crate::ConstErr
 }
 
 #[test]
-fn mutual_static_field_addresses_need_no_initializer_reads() -> Result<(), crate::ConstError<'static>> {
+fn mutual_static_field_addresses_need_no_initializer_reads() -> Result<(), crate::ConstError> {
     let mut w = world();
     w.strukt("S", &[("n", "u8"), ("p", "&u8")]);
     let a = w.stat("A", "S", "S { n: 1, p: &B.n }");
@@ -219,7 +219,7 @@ fn mutual_static_field_addresses_need_no_initializer_reads() -> Result<(), crate
 }
 
 #[test]
-fn reading_an_immutable_static_does_not_force_revalidation_on_reborrow() -> Result<(), crate::ConstError<'static>> {
+fn reading_an_immutable_static_does_not_force_revalidation_on_reborrow() -> Result<(), crate::ConstError> {
     let mut w = world();
     let big = w.stat("BIG", "[u8; 4096]", "[1u8; 4096]");
     w.konst("BORROW", "&[u8; 4096]", "{ let _x = BIG[0]; &BIG }");
@@ -304,7 +304,7 @@ fn shared_borrows_stop_at_unsafe_cell_but_mutable_borrows_and_values_do_not() {
 }
 
 #[test]
-fn wide_references_validate_elements_and_utf8_through_dst_tails() -> Result<(), crate::ConstError<'static>> {
+fn wide_references_validate_elements_and_utf8_through_dst_tails() -> Result<(), crate::ConstError> {
     let mut w = world();
     w.strukt("Flags", &[("head", "u8"), ("tail", "[bool]")]);
     w.strukt("Text", &[("head", "u8"), ("tail", "str")]);
@@ -331,7 +331,7 @@ fn wide_references_validate_elements_and_utf8_through_dst_tails() -> Result<(), 
 }
 
 #[test]
-fn integer_addresses_do_not_make_uninhabited_zero_sized_referents_valid() -> Result<(), crate::ConstError<'static>> {
+fn integer_addresses_do_not_make_uninhabited_zero_sized_referents_valid() -> Result<(), crate::ConstError> {
     let mut w = world();
     w.konst("NEVER", "&!", "transmute::<usize, &!>(1)");
     w.konst("ONE", "&[!; 1]", "transmute::<usize, &[!; 1]>(1)");
@@ -351,7 +351,7 @@ fn integer_addresses_do_not_make_uninhabited_zero_sized_referents_valid() -> Res
 }
 
 #[test]
-fn zero_sized_arrays_need_a_valid_element_only_when_nonempty() -> Result<(), crate::ConstError<'static>> {
+fn zero_sized_arrays_need_a_valid_element_only_when_nonempty() -> Result<(), crate::ConstError> {
     let mut w = world();
     w.konst("EMPTY", "[!; 0]", "transmute::<(), [!; 0]>(())");
     w.konst("ONE", "[!; 1]", "transmute::<(), [!; 1]>(())");
@@ -366,7 +366,7 @@ fn zero_sized_arrays_need_a_valid_element_only_when_nonempty() -> Result<(), cra
 
 /// Copy a whole array through a raw pointer. No transmute or scalar bool load intervenes.
 #[test]
-fn publishing_an_aggregate_checks_the_copied_bytes() -> Result<(), crate::ConstError<'static>> {
+fn publishing_an_aggregate_checks_the_copied_bytes() -> Result<(), crate::ConstError> {
     let mut w = world();
     w.konst("BAD", "[bool; 2]", "{ let a = [1u8, 2]; unsafe { *(&raw const a as *const [bool; 2]) } }");
     w.konst("GOOD", "[bool; 2]", "{ let a = [1u8, 0]; unsafe { *(&raw const a as *const [bool; 2]) } }");
@@ -380,9 +380,8 @@ fn publishing_an_aggregate_checks_the_copied_bytes() -> Result<(), crate::ConstE
 
 /// Supply the union kind, recursive field and scalar ranges at the layout seam.
 #[test]
-fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<(), Refusal<'static>> {
+fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<(), Refusal> {
     use blaze_ids::ContentId;
-    use blaze_own::Alloc;
     use blaze_typeck::{Adt, AdtKind, Fetch, ItemKey, List, PortableTys};
 
     use crate::layout::{LayoutFacts, Layouts, Missing, ReprAttrs, ValidRange};
@@ -392,7 +391,7 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
 
     struct Facts {
         world: crate::fixture::World,
-        shifted: ConstRecord<Alloc<'static>>,
+        shifted: ConstRecord<alloc::alloc::Global>,
         raw: ItemKey,
         nonzero: ItemKey,
         nonnull: ItemKey,
@@ -437,7 +436,7 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
         fn code_id(&self, item: ItemKey) -> ContentId { self.world.code_id(item) }
         fn code_signature(&self, item: ItemKey) -> Option<blaze_typeck::FnSig<'_>> { self.world.code_signature(item) }
         fn is_static(&self, item: ItemKey) -> bool { self.world.is_static(item) }
-        fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<Alloc<'_>>> {
+        fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<alloc::alloc::Global>> {
             if key == self.shifted.key { Ok(&self.shifted) } else { self.world.record(key) }
         }
         fn explicit_discriminant(&self, item: ItemKey, variant: u32) -> Option<ItemKey> {
@@ -477,8 +476,8 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
     let unknown = w.konst("UNKNOWN", "Bounded", "transmute::<&u8, Bounded>(&1u8)");
     let past = w.konst("PAST", "Bounded", "transmute::<usize, Bounded>(43)");
     w.assert_build();
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let alloc = alloc::alloc::Global;
+    let mut ground = PortableTys::new_in();
     let mut layouts = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
     // Function allocations have size zero, so pointer arithmetic would reject the

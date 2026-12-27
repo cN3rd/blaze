@@ -12,23 +12,20 @@
 //! `COST_ONLY=<name>`: that row alone, run 20 times longer (for a profiler to attach).
 
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 use core::time::Duration;
 use std::{io::Write, time::Instant};
 
 use blaze_build::instance_key;
 use blaze_consteval::fixture::World;
 use blaze_consteval::{Answer, Codes, Intrinsic, Layouts, Limits, RecordKey, value_of};
-use blaze_mem::{Frame, Tag};
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::format_in;
 use blaze_typeck::{ItemKey, List, PTys, PortableTys};
 
 type Error = Box<dyn std::error::Error>;
 
 const STEP_FLOOR_NS: f64 = 5.0;
 
-fn world(alloc: Alloc<'static>) -> Result<World, Error> {
+fn world() -> Result<World, Error> {
     let mut w = World::new();
     let usize_ = w.fx.usize();
     w.intrinsic("size_of", 1, &[], usize_, Intrinsic::SizeOf);
@@ -53,8 +50,7 @@ fn world(alloc: Alloc<'static>) -> Result<World, Error> {
         "{ let mut t = [0u32; 256]; let mut i = 0; while i < 256 { let mut c = i as u32; let mut k = 0; while k < 8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 }; k += 1; } t[i] = c; i += 1; } t }",
     );
     w.build().map_err(|(key, why)| {
-        let message = format_in!(alloc, "fixture body {:#x}: {why:?}", key.0);
-        std::io::Error::other(message.as_str().to_owned())
+        std::io::Error::other(format!("fixture body {:#x}: {why:?}", key.0))
     })?;
     Ok(w)
 }
@@ -62,20 +58,17 @@ fn world(alloc: Alloc<'static>) -> Result<World, Error> {
 /// A unit: its ground table and layouts, which live as long as it (one per world here).
 struct Unit {
     ground: PortableTys<'static>,
-    layout: Layouts<Alloc<'static>>,
-    codes: Codes<Alloc<'static>>,
-    /// The task's frame each evaluation runs in.
-    frame: Frame,
+    layout: Layouts<std::alloc::Global>,
+    codes: Codes<std::alloc::Global>,
 }
 
 impl Unit {
-    fn new(alloc: Alloc<'static>) -> Result<Unit, Error> {
-        Ok(Unit {
-            ground: PortableTys::new_in(alloc),
+    fn new(alloc: std::alloc::Global) -> Unit {
+        Unit {
+            ground: PortableTys::new_in(),
             layout: Layouts::new_in(alloc),
             codes: Codes::new_in(alloc),
-            frame: Frame::new(Tag::Mir)?,
-        })
+        }
     }
 }
 
@@ -84,14 +77,10 @@ fn since(from: Instant) -> Duration {
     from.elapsed()
 }
 
-/// One evaluation in a task's frame, rolled back after it, as the builder runs one (rule 11):
-/// the machine's memory and the record's bytes are bump allocations.
+/// One evaluation with the unit's reused machine storage.
 fn eval(w: &World, unit: &mut Unit, item: ItemKey, limits: Limits) -> bool {
-    let Unit { ground, layout, codes, frame } = unit;
-    frame.scope(|f| {
-        let erased = Erased::new(f);
-        matches!(value_of(w, layout, codes, item, List::EMPTY, ground, limits, erased.handle()), Ok(Answer::Done(_)))
-    })
+    let Unit { ground, layout, codes } = unit;
+    matches!(value_of(w, layout, codes, item, List::EMPTY, ground, limits, std::alloc::Global), Ok(Answer::Done(_)))
 }
 
 /// The exact step count: the smallest step bound the evaluation passes.
@@ -105,32 +94,28 @@ fn steps(w: &World, unit: &mut Unit, item: ItemKey) -> u64 {
 }
 
 fn main() -> Result<(), Error> {
-    let alloc = Alloc::global();
+    let alloc = std::alloc::Global;
     let mut out = std::io::stdout().lock();
-    let mut w = world(alloc)?;
+    let mut w = world()?;
     for name in ["MAX", "MASK", "LEN", "DEFAULT", "POW", "LVL", "CRC", "Level_Off_DISC"] {
         w.eval(name).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
-    // The key floor: what computing one record key costs, in a frame as an evaluation is.
+    // The key floor: what computing one record key costs.
     let max = w.key("MAX");
     let code = blaze_consteval::ConstWorld::code_id(&w, max);
     let n = 200_000u32;
-    let mut frame = Frame::new(Tag::Mir)?;
     let t = Instant::now();
     let mut sink = 0u8;
     for _ in 0..n {
-        sink ^= frame.scope(|f| {
-            let erased = Erased::new(f);
-            let k = instance_key(code, List::EMPTY, PTys::EMPTY, erased.handle()).expect("key");
-            RecordKey::of(k).0.0[0]
-        });
+        let k = instance_key(code, List::EMPTY, PTys::EMPTY, alloc).expect("key");
+        sink ^= RecordKey::of(k).0.0[0];
     }
     let key_ns = since(t).as_nanos() as f64 / f64::from(n);
     writeln!(out, "floor: one record key {key_ns:.0} ns (sink {sink})")?;
     writeln!(out, "{:<10} {:>8} {:>12} {:>10} {:>10} {:>8}", "constant", "steps", "evals/s", "ns/eval", "floor ns", "ratio")?;
     let mut total = 0.0;
     let mut count = 0;
-    let mut unit = Unit::new(alloc)?;
+    let mut unit = Unit::new(alloc);
     let only = std::env::var("COST_ONLY").ok();
     for name in ["MAX", "MASK", "LEN", "DEFAULT", "POW", "LVL", "CRC"] {
         if only.as_deref().is_some_and(|o| o != name) {

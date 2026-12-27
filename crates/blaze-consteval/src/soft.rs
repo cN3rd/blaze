@@ -22,12 +22,8 @@
 //! decimal conversion in blaze-ladder's `front2/program/half_quad_text.rs`, both private to
 //! their crates; the three belong in one home (named in the lane's report).
 
-use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 use alloc::vec::Vec;
 use blaze_typeck::FloatTy;
 
@@ -346,7 +342,7 @@ impl Format {
     /// bits before scaling by a power of two. Negative exponents need at most 16,495
     /// factors of five, so even the longest midpoint has fewer than 12,000 significant
     /// decimal digits. A discarded nonzero tail can only break a tie upward.
-    pub(crate) fn parse(self, text: &str, alloc: Alloc<'_>) -> Result<u128, Refusal<'static>> {
+    pub(crate) fn parse(self, text: &str, alloc: alloc::alloc::Global) -> Result<u128, Refusal> {
         let text = text.trim();
         // A float suffix, if any (none is a tail of another).
         let digits_text = ["f128", "f16", "f32", "f64"].iter().find_map(|s| text.strip_suffix(*s)).unwrap_or(text);
@@ -523,7 +519,7 @@ const EXP_CAP: i64 = 5_000_000_000;
 
 /// `(q, k, sticky)` with `d * 10^e10 = (q + f) * 2^-k`, `0 <= f < 1`, `sticky` = `f != 0`,
 /// and `2^(Q_BITS - 2) <= q < 2^Q_BITS`. `d` is nonzero.
-fn quotient(n: &mut Big, e10: i64, alloc: Alloc<'_>) -> Result<(u128, i64, bool), Refusal<'static>> {
+fn quotient(n: &mut Big, e10: i64, alloc: alloc::alloc::Global) -> Result<(u128, i64, bool), Refusal> {
     let mut m = Big::new();
     m.mul_add_small(1, 1)?;
     let power = u32::try_from(e10.unsigned_abs()).map_err(LitError::from)?;
@@ -571,7 +567,7 @@ impl Big {
     }
 
     /// `self = self * mul + add` (`mul` nonzero).
-    fn mul_add_small(&mut self, mul: u32, add: u32) -> Result<(), Refusal<'static>> {
+    fn mul_add_small(&mut self, mul: u32, add: u32) -> Result<(), Refusal> {
         let mut carry = add;
         for limb in self.limbs.iter_mut() {
             let x = u64::from(*limb) * u64::from(mul) + u64::from(carry);
@@ -583,7 +579,7 @@ impl Big {
         self.push_carry(carry)
     }
 
-    fn push_carry(&mut self, carry: u32) -> Result<(), Refusal<'static>> {
+    fn push_carry(&mut self, carry: u32) -> Result<(), Refusal> {
         if carry != 0 {
             self.limbs.push(carry);
         }
@@ -591,7 +587,7 @@ impl Big {
     }
 
     /// `self = self * 10^n`.
-    fn mul_pow10(&mut self, mut n: u32) -> Result<(), Refusal<'static>> {
+    fn mul_pow10(&mut self, mut n: u32) -> Result<(), Refusal> {
         while n >= 9 {
             self.mul_add_small(1_000_000_000, 0)?;
             n -= 9;
@@ -603,7 +599,7 @@ impl Big {
     }
 
     /// The number of significant bits (0 for zero).
-    fn bits(&self) -> Result<i64, Refusal<'static>> {
+    fn bits(&self) -> Result<i64, Refusal> {
         match self.limbs.last() {
             None => Ok(0),
             Some(&top) => {
@@ -614,7 +610,7 @@ impl Big {
     }
 
     /// `self = self << n`.
-    fn shl(&mut self, n: u64) -> Result<(), Refusal<'static>> {
+    fn shl(&mut self, n: u64) -> Result<(), Refusal> {
         if self.is_zero() || n == 0 {
             return Ok(());
         }
@@ -632,7 +628,7 @@ impl Big {
         if words != 0 {
             let old = self.limbs.len();
             let len = old.checked_add(words).ok_or(LitError::TooLarge)?;
-            self.limbs.try_resize(len, 0).map_err(scratch_failure)?;
+            { let length = len; let values = &mut self.limbs; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, 0)) }.map_err(scratch_failure)?;
             self.limbs.copy_within(0..old, words);
             self.limbs.get_mut(..words).ok_or(LitError::TooLarge)?.fill(0);
         }
@@ -695,7 +691,7 @@ mod tests {
     const D: Format = Format::of(FloatTy::F64);
 
     fn parse(f: Format, text: &str) -> u128 {
-        f.parse(text, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
+        f.parse(text, alloc::alloc::Global).unwrap_or_else(|e| panic!("{text}: {e:?}"))
     }
 
     /// The literals of the pinned library's core/src/num/f128.rs and f16.rs round to the bit
@@ -731,8 +727,8 @@ mod tests {
         assert_eq!(parse(H, "65520"), 0x7c00, "a tie with an odd significand rounds up, past MAX: infinity");
         assert_eq!(parse(H, "3.14159265358979323846264338327950288_f16"), 0x4248);
         assert_eq!(parse(D, "0.1"), u128::from(0.1f64.to_bits()));
-        assert!(Q.parse(".5", blaze_own::testing::heap().alloc()).is_err());
-        assert!(Q.parse("1e", blaze_own::testing::heap().alloc()).is_err());
+        assert!(Q.parse(".5", alloc::alloc::Global).is_err());
+        assert!(Q.parse("1e", alloc::alloc::Global).is_err());
     }
 
     /// The arithmetic the constants of core/src/num/f128.rs and f16.rs use: `NAN = 0.0 / 0.0`

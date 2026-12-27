@@ -25,7 +25,6 @@
 //! lengths `const MAX_DEC_N: usize = $T::MAX.ilog10() as usize + 1;` (core/src/fmt/num.rs) and
 //! `const SIZE: usize = $unsigned::MAX.ilog10() as usize + 1;` (alloc/src/string.rs) call it.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_typeck::{BinOp, Expr, ExprId};
@@ -35,15 +34,15 @@ use super::{C, Cc, Code, Kind, Op};
 use crate::ConstWorld;
 use crate::layout::Layout;
 
-impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, 'a, W, L, K> {
+impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, W, L, K> {
     /// Whether `if` condition `cond` is compiled by links: a `let`, or an `&&` chain.
-    pub(super) fn cond_by_links(&self, cc: &Cc<'w, '_>, cond: ExprId) -> R<'a, bool> {
+    pub(super) fn cond_by_links(&self, cc: &Cc<'w, '_>, cond: ExprId) -> R<bool> {
         Ok(matches!(self.expr_c(cc, cond)?, Expr::Let { .. } | Expr::Binary { op: BinOp::And, .. }))
     }
 
     /// `if` expression `e` whose condition `cond` is compiled by links: the links, then the
     /// consequent, then the end (`C::IfLetEnd`), which places the `else` block at the fail list.
-    pub(super) fn if_let(&mut self, cc: &mut Cc<'w, '_>, e: ExprId, cond: ExprId) -> R<'a, ()> {
+    pub(super) fn if_let(&mut self, cc: &mut Cc<'w, '_>, e: ExprId, cond: ExprId) -> R<()> {
         let Expr::If { then, .. } = self.expr_c(cc, e)? else { return Err(malformed("an `if let` that is not an `if`")) };
         let dst = self.reg(cc, Kind::V)?;
         let fail = self.list(cc);
@@ -57,7 +56,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 
     /// One task of a condition by links (`C::CondLink`, `C::CondLet`, `C::CondBool`,
     /// `C::IfLetEnd`).
-    pub(super) fn let_c<A: Allocator + Clone>(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code<A>, task: C) -> R<'a, ()> {
+    pub(super) fn let_c(&mut self, cc: &mut Cc<'w, '_>, code: &mut Code, task: C) -> R<()> {
         match task {
             C::CondLink { e, fail } => match self.expr_c(cc, e)? {
                 // Left before right: the right is pushed first, so it is taken after.

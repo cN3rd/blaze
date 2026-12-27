@@ -4,7 +4,6 @@
 use core::fmt;
 
 use blaze_air::const_eval_seam::ConstTryFailure;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_typeck::{ItemKey, Range};
 
@@ -33,7 +32,7 @@ pub enum Op {
 
 /// One part of a panic's message, in order: a string argument, or an integer one.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PanicPart<'a> {
+pub enum PanicPart {
     /// A discharged `?` stopped evaluation before any runtime conversion.
     ConstTry(ConstTryFailure),
     Str(Vec<u8>),
@@ -45,7 +44,7 @@ pub enum PanicPart<'a> {
 
 /// What refused the constant.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Refusal<'a> {
+pub enum Refusal {
     // The language's refusals (the Reference, "Constant evaluation": an error at compile time
     // where the same operation at run time would panic or be undefined).
     /// Arithmetic overflow: an error in a constant context whatever `overflow-checks` says.
@@ -105,7 +104,7 @@ pub enum Refusal<'a> {
     /// evaluator, interpret/intrinsics.rs, throws "`{name}` called on 0").
     NonzeroOnZero { name: &'static str },
     /// The constant panicked: the message's parts.
-    Panic { parts: Vec<PanicPart<'a>> },
+    Panic { parts: Vec<PanicPart> },
     /// A discriminant outside the range of its representation.
     DiscriminantOverflow { variant: u32 },
 
@@ -145,15 +144,15 @@ pub enum Refusal<'a> {
 
 /// A refusal of one constant: the constant, where, and what.
 #[derive(Debug, PartialEq, Eq)]
-pub struct ConstError<'a> {
+pub struct ConstError {
     /// The constant being evaluated (a const, static, inline const or discriminant).
     pub constant: ItemKey,
     /// Where it happened: `None` for a limit of the whole evaluation.
     pub at: Option<At>,
-    pub refusal: Refusal<'a>,
+    pub refusal: Refusal,
 }
 
-impl ConstError<'_> {
+impl ConstError {
     pub fn as_const_try_failure(&self) -> Option<ConstTryFailure> {
         let Refusal::Panic { parts } = &self.refusal else { return None };
         let PanicPart::ConstTry(failure) = parts.first()? else { return None };
@@ -161,7 +160,7 @@ impl ConstError<'_> {
     }
 }
 
-impl fmt::Display for ConstError<'_> {
+impl fmt::Display for ConstError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(failure) = self.as_const_try_failure() {
             return write!(f, "{failure}");
@@ -256,4 +255,4 @@ impl fmt::Display for ConstError<'_> {
     }
 }
 
-impl core::error::Error for ConstError<'_> {}
+impl core::error::Error for ConstError {}

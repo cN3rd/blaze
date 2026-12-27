@@ -21,7 +21,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(allocator_ext)]
+#![feature(allocator_ext, try_reserve_kind, try_with_capacity)]
 
 extern crate alloc;
 
@@ -46,7 +46,6 @@ pub mod fixture;
 mod tests;
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use blaze_typeck::{
     AdjustKind, BodyView, Checked, Def, ExprId, Fetch, ItemKey, List, PTy, PTys, PatId, PortableTys, Range, UnionPat,
 };
@@ -325,7 +324,7 @@ pub trait ConstWorld: LayoutFacts {
         false
     }
     /// Resolve a precondition to its predicate body, never by spelling.
-    fn requires_predicate(&self, _callee: ItemKey, _pred_expr: ExprId) -> Option<const_requires::RequiresPredicate<'_>> {
+    fn requires_predicate(&self, _callee: ItemKey, _pred_expr: ExprId) -> Option<const_requires::RequiresPredicate> {
         None
     }
     /// Checks `#[rustc_const_unstable]` stability when `caller` calls `callee` in const-eval.
@@ -338,7 +337,7 @@ pub trait ConstWorld: LayoutFacts {
     }
     /// The item that runs for an associated fn or const at ground arguments `args` (impl
     /// selection: `blaze_typeck::resolve_instance`); an inherent item resolves to itself.
-    fn resolve(&self, item: ItemKey, args: List, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Option<(ItemKey, List)> {
+    fn resolve(&self, item: ItemKey, args: List, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global) -> Option<(ItemKey, List)> {
         let _ = (ground, scratch);
         Some((item, args))
     }
@@ -360,7 +359,7 @@ pub trait ConstWorld: LayoutFacts {
     /// memory, and the allocations written through it are marked so (`DataAlloc::mutable`).
     fn is_static(&self, item: ItemKey) -> bool;
     /// The record of value `key`, if it has been made.
-    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<Alloc<'_>>>;
+    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<alloc::alloc::Global>>;
     /// The body of variant `variant`'s explicit discriminant (`A = expr`), if it has one.
     fn explicit_discriminant(&self, adt: ItemKey, variant: u32) -> Option<ItemKey>;
 

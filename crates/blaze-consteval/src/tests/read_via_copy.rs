@@ -15,10 +15,10 @@ use super::{eval_int, world};
 use crate::{Intrinsic, Refusal};
 
 #[test]
-fn relocations_follow_the_target_pointer_width() -> Result<(), Refusal<'static>> {
+fn relocations_follow_the_target_pointer_width() -> Result<(), Refusal> {
     use crate::mem::{Memory, Origin, Pointer, Scalar};
     let layout = crate::TargetLayout::new(crate::PtrBytes::B4);
-    let mut mem = Memory::new_for_layout_in(8, layout, blaze_own::testing::heap().alloc());
+    let mut mem = Memory::with_layout(8, layout);
     let id = mem.allocate(8, 2, true, Origin::Local)?;
     let p = Pointer { alloc: id, offset: 0 };
     let ptr = Scalar::Ptr(p.at(7));
@@ -37,9 +37,9 @@ fn relocations_follow_the_target_pointer_width() -> Result<(), Refusal<'static>>
 }
 
 #[test]
-fn empty_memory_ranges_require_live_in_bounds_endpoints() -> Result<(), Refusal<'static>> {
+fn empty_memory_ranges_require_live_in_bounds_endpoints() -> Result<(), Refusal> {
     use crate::mem::{Memory, Origin, Pointer};
-    let mut mem = Memory::new_in(8, blaze_own::testing::heap().alloc());
+    let mut mem = Memory::new(8);
     let id = mem.allocate(8, 3, true, Origin::Local)?;
     // Model a register retaining p past the local's death in the same frame.
     mem.mark_addr_taken(id);

@@ -58,7 +58,7 @@ fn no_call_once_is_refused_by_name() {
 }
 
 #[test]
-fn pending_call_once_names_the_trait_and_resolves_when_loaded() -> Result<(), crate::ConstError<'static>> {
+fn pending_call_once_names_the_trait_and_resolves_when_loaded() -> Result<(), crate::ConstError> {
     let mut w = world();
     let trait_ = w.fx.tr("FnOnce", 2, alloc::vec![], &[]);
     let self_ty = w.fx.param(0);

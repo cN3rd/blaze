@@ -12,7 +12,7 @@ use crate::soft::Format;
 
 /// Integer narrowing has just one failure, with no payload. Name the range
 /// that failed in the evaluator's vocabulary at each conversion.
-pub(crate) fn integer_overflow(reason: Refusal<'static>) -> impl FnOnce(core::num::TryFromIntError) -> Refusal<'static> {
+pub(crate) fn integer_overflow(reason: Refusal) -> impl FnOnce(core::num::TryFromIntError) -> Refusal {
     move |_| reason
 }
 
@@ -98,11 +98,11 @@ pub(crate) fn umax(bits: u32) -> u128 {
 /// Binary Operators" and "Constant evaluation"): overflow, division by zero and a shift past
 /// the width are errors, not wraps. `plant` is the tests' control ([`Plant`]); `Plant::None`
 /// outside them.
-pub fn int_binop<'a>(op: BinOp, a: u128, b: u128, bits: u32, signed: bool, rhs: (u32, bool), plant: Plant) -> Result<u128, Refusal<'a>> {
+pub fn int_binop(op: BinOp, a: u128, b: u128, bits: u32, signed: bool, rhs: (u32, bool), plant: Plant) -> Result<u128, Refusal> {
     if !(1..=128).contains(&bits) || !(1..=128).contains(&rhs.0) {
         return Err(Refusal::Malformed { what: "an integer width outside 1..=128" });
     }
-    let fit_s = |op, r: Option<i128>| -> Result<u128, Refusal<'a>> {
+    let fit_s = |op, r: Option<i128>| -> Result<u128, Refusal> {
         match r {
             Some(r) if plant == Plant::WrapOnOverflow || (r >= smin(bits) && r <= smax(bits)) => {
                 Ok(mask(u128::from_ne_bytes(r.to_ne_bytes()), bits))
@@ -110,7 +110,7 @@ pub fn int_binop<'a>(op: BinOp, a: u128, b: u128, bits: u32, signed: bool, rhs: 
             Some(_) | None => Err(Refusal::Overflow { op }),
         }
     };
-    let fit_u = |op, r: Option<u128>| -> Result<u128, Refusal<'a>> {
+    let fit_u = |op, r: Option<u128>| -> Result<u128, Refusal> {
         match r {
             Some(r) if r <= umax(bits) => Ok(r),
             Some(r) if plant == Plant::WrapOnOverflow => Ok(mask(r, bits)),
@@ -201,7 +201,7 @@ pub fn float_cmp(ty: FloatTy, a: u128, b: u128) -> Option<Ordering> {
 /// Float arithmetic: IEEE 754 with round-to-nearest, as the host's are and as run time's are
 /// (the Reference: floats follow IEEE 754-2008); `f32`/`f64` on the host's, `f16`/`f128` on
 /// their bits. A comparison gives `0` or `1` ([`float_cmp`]: a NaN compares unequal to all).
-pub fn float_binop(op: BinOp, ty: FloatTy, a: u128, b: u128) -> Result<u128, Refusal<'static>> {
+pub fn float_binop(op: BinOp, ty: FloatTy, a: u128, b: u128) -> Result<u128, Refusal> {
     let width = Format::of(ty).width();
     if mask(a | b, width) != (a | b) {
         return Err(Refusal::Malformed { what: "an oversized float operand" });
@@ -253,12 +253,12 @@ pub fn float_binop(op: BinOp, ty: FloatTy, a: u128, b: u128) -> Result<u128, Ref
 /// (sign-extended or cut), floats (a float to an integer saturates, NaN to 0), `u8` to `char`,
 /// and an integer to a raw pointer (as through `usize`). `bits` is the value of type `from`; the result
 /// is of type `to`. A pointer, reference or enum source is the caller's (it is no number).
-pub fn num_cast(from: PNode, to: PNode, bits: u128) -> Result<u128, Refusal<'static>> {
+pub fn num_cast(from: PNode, to: PNode, bits: u128) -> Result<u128, Refusal> {
     num_cast_for_layout(from, to, bits, TargetLayout::new(PtrBytes::B8))
 }
 
 /// Cast scalar bits using the target width for both word integers and raw pointers.
-pub fn num_cast_for_layout(from: PNode, to: PNode, value: u128, layout: TargetLayout) -> Result<u128, Refusal<'static>> {
+pub fn num_cast_for_layout(from: PNode, to: PNode, value: u128, layout: TargetLayout) -> Result<u128, Refusal> {
     let malformed = |what: &'static str| Refusal::Malformed { what };
     let a = value;
     if from != to && (to == PNode::Bool || (to == PNode::Char && from != PNode::Uint(UintTy::U8))) {

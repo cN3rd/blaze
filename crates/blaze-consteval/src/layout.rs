@@ -12,10 +12,6 @@
 use core::alloc::Allocator;
 
 pub use blaze_build::layout::{IntRepr, LayoutCx, LayoutFacts, Layouts, Missing, ReprAttrs, ValidRange};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::blaze_int::Cast;
-use alloc::vec::Vec;
 pub use blaze_ty::{PtrBytes, TargetLayout};
 use blaze_typeck::{Adt, IntTy, ItemKey, List, PNode, PTy, PortableTys, UintTy};
 
@@ -35,13 +31,13 @@ pub struct TagWrite {
 #[derive(Debug)]
 pub enum Stop {
     /// The type has no layout: refused by name.
-    Refused(Refusal<'static>),
+    Refused(Refusal),
     /// The value of this item (an explicit discriminant) is read and its record is not made.
     Need(ItemKey),
 }
 
-impl From<Refusal<'static>> for Stop {
-    fn from(r: Refusal<'static>) -> Stop {
+impl From<Refusal> for Stop {
+    fn from(r: Refusal) -> Stop {
         Stop::Refused(r)
     }
 }
@@ -105,7 +101,7 @@ fn stop(e: &blaze_build::layout::LayoutError) -> Stop {
     })
 }
 
-const NO_ROW: Refusal<'static> = Refusal::Malformed { what: "a layout row its type does not have" };
+const NO_ROW: Refusal = Refusal::Malformed { what: "a layout row its type does not have" };
 
 // Layouts detects repeated ground types. A recursive definition can also
 // instantiate a fresh type on each descent, e.g. A<T> containing A<(T,)>.
@@ -337,7 +333,7 @@ impl Tag {
 
     /// The variant whose tag reads `bits` (blaze-build's `Layouts::variant_of_tag`); a direct
     /// tag is matched against `discrs`, the enum's discriminants by variant.
-    pub fn variant(&self, bits: u128, discrs: &[i128]) -> Result<u32, Refusal<'static>> {
+    pub fn variant(&self, bits: u128, discrs: &[i128]) -> Result<u32, Refusal> {
         match self.decode {
             Decode::Single(v) => Ok(v),
             Decode::Direct { mask } => {
@@ -407,8 +403,8 @@ pub(crate) const fn int_size(n: PNode, ptr_bytes: u64) -> Option<u64> {
         PNode::Int(IntTy::Isize) | PNode::Uint(UintTy::Usize) => ptr_bytes,
         PNode::Int(IntTy::I128) | PNode::Uint(UintTy::U128) => 16,
         PNode::Int(IntTy::Bits(w)) | PNode::Uint(UintTy::Bits(w)) if w.get() > 128 => return None,
-        PNode::Int(IntTy::Bits(w)) => (IntTy::Bits(w).storage_bytes(64) as u64),
-        PNode::Uint(UintTy::Bits(w)) => (UintTy::Bits(w).storage_bytes(64) as u64),
+        PNode::Int(IntTy::Bits(w)) => IntTy::Bits(w).storage_bytes(64) as u64,
+        PNode::Uint(UintTy::Bits(w)) => UintTy::Bits(w).storage_bytes(64) as u64,
         PNode::Float(_) | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..)
         | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
         | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
@@ -426,12 +422,12 @@ const TAIL_DEPTH: usize = 1024;
 /// slice, `str`, trait object (`dyn Trait`), or a struct, tuple or record ending in one.
 /// Foreign tails are thin. A safe borrow still needs a layout, so an unknown
 /// foreign extent is refused by the layout provider instead of assuming zero.
-pub fn is_unsized<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, pointee: PTy, scratch: Alloc<'_>) -> Result<bool, Refusal<'static>> {
+pub fn is_unsized<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, pointee: PTy, scratch: alloc::alloc::Global) -> Result<bool, Refusal> {
     Ok(wide_tail(world, g, pointee, scratch)?.is_some())
 }
 
 /// Keep pointer width and the type that interprets metadata in agreement.
-pub(crate) fn wide_tail<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, pointee: PTy, scratch: Alloc<'_>) -> Result<Option<PTy>, Refusal<'static>> {
+pub(crate) fn wide_tail<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, pointee: PTy, scratch: alloc::alloc::Global) -> Result<Option<PTy>, Refusal> {
     let mut t = pointee;
     for _ in 0..TAIL_DEPTH {
         match g.view().get(t).copied().ok_or_else(bad)? {
@@ -464,7 +460,7 @@ pub(crate) fn wide_tail<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, poin
     Err(Refusal::Unsupported { what: "a type tail nested past the evaluator's depth bound" })
 }
 
-fn bad() -> Refusal<'static> {
+fn bad() -> Refusal {
     Refusal::Malformed { what: "a type past the ground table" }
 }
 
@@ -474,8 +470,8 @@ fn bad() -> Refusal<'static> {
 pub(crate) fn ground_refusal(
     error: &blaze_build::BuildError,
     field_site: Option<(ItemKey, u32, blaze_typeck::Name)>,
-    otherwise: Refusal<'static>,
-) -> Refusal<'static> {
+    otherwise: Refusal,
+) -> Refusal {
     use blaze_build::BuildError;
     if let BuildError::OpaqueOwnerUnchecked { owner, .. } = *error {
         return Refusal::Missing { what: "opaque defining body", item: owner };
@@ -502,11 +498,11 @@ pub(crate) fn ground_refusal(
 
 /// The ground type of field `field` (its row in `adt.fields`) of ADT `key` (`adt`) at `args`;
 /// a type with no ground form is refused naming the field ([`Refusal::FieldGround`]).
-pub(crate) fn field_ty(key: ItemKey, adt: &Adt<'_>, field: u32, args: List, ground: &mut PortableTys<'_>, scratch: Alloc<'_>, facts: &dyn LayoutFacts) -> Result<PTy, Refusal<'static>> {
+pub(crate) fn field_ty(key: ItemKey, adt: &Adt<'_>, field: u32, args: List, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global, facts: &dyn LayoutFacts) -> Result<PTy, Refusal> {
     let f = adt.fields.get(crate::host_index(field)).ok_or(Refusal::Malformed { what: "a field past its ADT" })?;
     // Grounding can move the type table that owns the argument list.
     let source = type_list(ground.view(), args).ok_or_else(bad)?;
-    let args = {  blaze_own::cap::try_to_vec(source) }
+    let args = {  { let source = source; let mut copy = alloc::vec::Vec::new(); copy.try_reserve_exact(source.len()).map(|()| { copy.extend_from_slice(source); copy }) } }
         .map_err(crate::machine::scratch_failure)?;
     let result = blaze_build::ground(adt.types, f.ty, args.as_slice(), ground, scratch, facts);
     drop(args);
@@ -527,20 +523,20 @@ fn integer_storage_rejects_widths_above_128_bits() {
 
 #[cfg(test)]
 #[test]
-fn target_width_agrees_across_layout_memory_predicates_and_records() -> Result<(), Refusal<'static>> {
+fn target_width_agrees_across_layout_memory_predicates_and_records() -> Result<(), Refusal> {
     use blaze_build::{InstanceKey, layout::LayoutArch};
     use blaze_ids::ContentId;
     use crate::RecordKey;
     use crate::const_requires::RequiresPredicate;
     use crate::mem::{Memory, Origin, Pointer, Scalar};
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let key = InstanceKey(ContentId([9; 32]));
     let wide = TargetLayout::new(PtrBytes::B8);
     assert_eq!(Layouts::with_ptr_bytes_in(0, alloc).target_layout(), None);
     let invalid = RequiresPredicate { item: ItemKey(0), alloc, ptr_bytes: 0, arch: LayoutArch::Other };
     assert_eq!(invalid.target_layout(), None);
-    assert_eq!(Memory::new_in(8, alloc).target_layout(), wide);
+    assert_eq!(Memory::new(8).target_layout(), wide);
     assert_eq!(RecordKey::of(key), RecordKey::for_target_layout(key, wide));
     for (width, bytes, wrong_size) in [(PtrBytes::B4, 4, 8), (PtrBytes::B8, 8, 4)] {
         let target = TargetLayout::new(width);
@@ -559,7 +555,7 @@ fn target_width_agrees_across_layout_memory_predicates_and_records() -> Result<(
         assert_eq!(int_size_for_layout(PNode::Str, target), None);
         assert_eq!(RecordKey::for_target_layout(key, target), RecordKey::for_ptr_bytes(key, size));
 
-        let mut mem = Memory::new_for_layout_in(8, target, alloc);
+        let mut mem = Memory::with_layout(8, target);
         assert_eq!(mem.target_layout(), target);
         let ptr = Pointer { alloc: mem.allocate(8, 3, true, Origin::Local)?, offset: 0 };
         let value = Scalar::Ptr(ptr.at(7));
@@ -587,11 +583,11 @@ fn niche_interval_wraps_at_the_target_word() {
 #[cfg(test)]
 #[test]
 fn null_niche_uses_one_target_word() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut world = crate::fixture::World::new();
     let key = world.enum_("Option", None, &[("None", &[], None), ("Some", &["&u8"], None)]);
     world.assert_build();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let type_error = |e: blaze_typeck::CheckError| alloc::format!("{e:?}");
     let ty = ground.intern(PNode::Adt(key, List::EMPTY)).map_err(type_error)?;
     let mut cx = LayoutCx { ground: &mut ground, facts: &world, scratch: alloc };
@@ -613,10 +609,10 @@ fn null_niche_uses_one_target_word() -> Result<(), alloc::string::String> {
 #[test]
 fn wasm32_validity_and_slice_metadata_respect_target_bounds() -> Result<(), alloc::string::String> {
     use blaze_build::intrinsics::validity::Check;
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let world = crate::fixture::World::new();
     let mut layouts = Layouts::with_ptr_bytes_in(4, alloc);
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let type_error = |e: blaze_typeck::CheckError| alloc::format!("{e:?}");
     let byte = ground.intern(PNode::Uint(UintTy::U8)).map_err(type_error)?;
     let huge = ground.array_n(byte, 1u64 << 31).map_err(type_error)?;

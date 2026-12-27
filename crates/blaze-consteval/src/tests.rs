@@ -6,7 +6,7 @@
 use alloc::string::String;
 use alloc::vec::Vec as AllocVec;
 
-use blaze_sim::{Broke, Config, Tape, control};
+use blaze_sim::{Broke, Config, Origin, Tape, Verdict};
 use blaze_typeck::{ItemKey, PNode, PortableTys};
 
 use crate::fixture::{World, int_of};
@@ -74,7 +74,7 @@ fn eval_int(w: &mut World, name: &str) -> Result<u128, String> {
 }
 
 #[test]
-fn fixture_integer_width_is_checked() -> Result<(), ConstError<'static>> {
+fn fixture_integer_width_is_checked() -> Result<(), ConstError> {
     let mut w = world();
     w.konst("FULL", "[u8; 16]", "[255u8; 16]");
     w.konst("WIDE", "[u8; 17]", "[255u8; 17]");
@@ -84,7 +84,7 @@ fn fixture_integer_width_is_checked() -> Result<(), ConstError<'static>> {
     Ok(())
 }
 
-fn eval_refusal(w: &mut World, name: &str) -> Result<ConstError<'static>, String> {
+fn eval_refusal(w: &mut World, name: &str) -> Result<ConstError, String> {
     match w.eval(name) {
         Err(e) => Ok(e),
         Ok(r) => Err(alloc::format!("expected a refusal for {name}, got {r:?}")),
@@ -271,10 +271,10 @@ fn wasm32_casts_use_target_pointer_width() {
     // Widen again so the final store cannot hide a missing truncation.
     let narrow = w.konst("NARROW", "u64", "0x1_0000_002au64 as usize as u64");
     w.assert_build();
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut layouts = Layouts::with_ptr_bytes_in(4, alloc);
     let mut codes = Codes::new_in(alloc);
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     for (item, expected) in [(signed, u128::from(u64::MAX)), (narrow, 42)] {
         match crate::value_of(&w, &mut layouts, &mut codes, item, blaze_typeck::List::EMPTY, &mut ground, Limits::DEFAULT, alloc) {
             Ok(Answer::Done(record)) => assert_eq!(int_of(&record), Ok(expected)),
@@ -291,11 +291,11 @@ fn wasm32_casts_use_target_pointer_width() {
 }
 
 #[test]
-fn cached_str_records_are_specific_to_pointer_width() -> Result<(), ConstError<'static>> {
+fn cached_str_records_are_specific_to_pointer_width() -> Result<(), ConstError> {
     use blaze_typeck::List;
     use crate::{Need, NeedKind};
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut w = world();
     let source = w.konst("SOURCE", "&str", "\"abc\"");
     let copy = w.konst("COPY", "&str", "SOURCE");
@@ -312,7 +312,7 @@ fn cached_str_records_are_specific_to_pointer_width() -> Result<(), ConstError<'
         let read = |width| {
             let mut layouts = Layouts::with_ptr_bytes_in(width, alloc);
             let mut codes = Codes::new_in(alloc);
-            let mut ground = PortableTys::new_in(alloc);
+            let mut ground = PortableTys::new_in();
             crate::value_of(&w, &mut layouts, &mut codes, copy, List::EMPTY, &mut ground, Limits::DEFAULT, alloc)
         };
         let Answer::Need(need) = read(other)? else { panic!("reused a foreign string record") };
@@ -324,7 +324,7 @@ fn cached_str_records_are_specific_to_pointer_width() -> Result<(), ConstError<'
 }
 
 #[test]
-fn wasm32_references_round_trip_through_records() -> Result<(), ConstError<'static>> {
+fn wasm32_references_round_trip_through_records() -> Result<(), ConstError> {
     let mut w = world();
     w.konst("WIDE", "&str", "\"h\\u{e9}\"");
     w.konst("THIN", "&u16", "&0x1234u16");
@@ -459,7 +459,7 @@ fn cold_table_reads_each_taken_constant_once_after_its_miss() -> Result<(), Stri
 /// reference to a constant's value points into its record ("constant promotion"), and a read
 /// through it gives the value.
 #[test]
-fn references_into_constants() -> Result<(), ConstError<'static>> {
+fn references_into_constants() -> Result<(), ConstError> {
     let mut w = world();
     w.konst("A", "[u8; 3]", "[5, 6, 7]");
     w.konst("R", "&[u8; 3]", "&A");
@@ -628,7 +628,7 @@ fn hostile_constants_stop_by_their_bound() -> Result<(), String> {
     }
     let me = w.key("SELF_REF");
     let e = eval_refusal(&mut w, "SELF_REF")?;
-    assert_eq!(alloc::format!("{:?}", e.refusal), alloc::format!("{:?}", Refusal::Cycle { chain: { let mut v = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc()); v.extend_from_slice(&[me, me]); v } }));
+    assert_eq!(alloc::format!("{:?}", e.refusal), alloc::format!("{:?}", Refusal::Cycle { chain: alloc::vec![me, me] }));
     assert_eq!(e.constant, me);
     Ok(())
 }
@@ -636,7 +636,7 @@ fn hostile_constants_stop_by_their_bound() -> Result<(), String> {
 /// A static's initialiser is a constant context (the Reference, "Static items"): a table
 /// built by a loop, as real libraries build CRC and lookup tables.
 #[test]
-fn static_table_built_by_a_loop() -> Result<(), ConstError<'static>> {
+fn static_table_built_by_a_loop() -> Result<(), ConstError> {
     let mut w = world();
     w.stat(
         "CRC",
@@ -670,7 +670,7 @@ fn static_table_built_by_a_loop() -> Result<(), ConstError<'static>> {
 /// (copied from, never written) stay read-only. Removing the cause (the cell marked as a cell)
 /// makes every mark false: the last assertion.
 #[test]
-fn a_static_is_written_in_place_exactly_where_its_type_is_not_freeze() -> Result<(), ConstError<'static>> {
+fn a_static_is_written_in_place_exactly_where_its_type_is_not_freeze() -> Result<(), ConstError> {
     let build = |cells: bool| {
         let mut w = world();
         let cell = w.strukt("UnsafeCell", &[("value", "u8")]);
@@ -695,7 +695,7 @@ fn a_static_is_written_in_place_exactly_where_its_type_is_not_freeze() -> Result
         w.assert_build();
         w
     };
-    let marks = |w: &mut World, name: &str| -> Result<AllocVec<bool>, ConstError<'static>> {
+    let marks = |w: &mut World, name: &str| -> Result<AllocVec<bool>, ConstError> {
         Ok(w.eval(name)?.data.allocs.iter().map(|a| a.mutable).collect())
     };
     let mut w = build(true);
@@ -734,7 +734,7 @@ fn discriminants() -> Result<(), String> {
     w.konst("PZ", "i64", "Plain::Z as i64");
     w.assert_build();
     // The explicit discriminants' records first: the seam returns `Need` until they exist.
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let layouts = Layouts::new_in(alloc);
     assert!(matches!(eval_discriminant(&w, &layouts, e, 0, alloc), Ok(Answer::Need(_))), "an explicit discriminant not evaluated yet is a need");
     w.eval("E_A_DISC").map_err(|e| alloc::format!("A: {e:?}"))?;
@@ -755,7 +755,7 @@ fn discriminants() -> Result<(), String> {
 }
 
 #[test]
-fn unsigned_discriminants_cross_the_sign_bit_and_reset_after_max() -> Result<(), ConstError<'static>> {
+fn unsigned_discriminants_cross_the_sign_bit_and_reset_after_max() -> Result<(), ConstError> {
     let mut w = world();
     let mid = max_text(128, true);
     let max = max_text(128, false);
@@ -775,7 +775,7 @@ fn unsigned_discriminants_cross_the_sign_bit_and_reset_after_max() -> Result<(),
     for name in ["Wide_Low_DISC", "Wide_Max_DISC", "Wide_Reset_DISC"] {
         w.eval(name)?;
     }
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let layouts = Layouts::new_in(alloc);
     for (variant, expected) in [(1, i128::MIN), (2, i128::MIN + 1), (3, -1), (5, 1)] {
         assert!(matches!(eval_discriminant(&w, &layouts, wide, variant, alloc), Ok(Answer::Done(d)) if d == expected));
@@ -788,8 +788,8 @@ fn unsigned_discriminants_cross_the_sign_bit_and_reset_after_max() -> Result<(),
 }
 
 #[test]
-fn implicit_discriminants_stop_at_each_repr_maximum() -> Result<(), ConstError<'static>> {
-    let alloc = blaze_own::testing::heap().alloc();
+fn implicit_discriminants_stop_at_each_repr_maximum() -> Result<(), ConstError> {
+    let alloc = alloc::alloc::Global;
     let layouts = Layouts::new_in(alloc);
     for (ty, bits, signed) in INTS {
         let mut w = world();
@@ -808,7 +808,7 @@ fn implicit_discriminants_stop_at_each_repr_maximum() -> Result<(), ConstError<'
 /// The Reference, "Slice types" and "Slice patterns": a reference to a constant array
 /// coerces to a slice (a pointer and a length); indexing it and matching it read the array.
 #[test]
-fn slice_of_a_constant_array() -> Result<(), ConstError<'static>> {
+fn slice_of_a_constant_array() -> Result<(), ConstError> {
     let mut w = world();
     w.konst("A", "[u16; 4]", "[1, 2, 3, 4]");
     w.konst("S", "&[u16]", "&A");
@@ -923,7 +923,7 @@ fn refused_by_name() {
     assert_eq!(refusal(&mut w, "IB"), alloc::format!("{:?}", Refusal::InvalidBool { value: 2 }));
     assert_eq!(refusal(&mut w, "IC"), alloc::format!("{:?}", Refusal::InvalidChar { value: 0xD800 }));
     let (c1, c2) = (w.key("CY1"), w.key("CY2"));
-    assert_eq!(refusal(&mut w, "CY1"), alloc::format!("{:?}", Refusal::Cycle { chain: { let mut v = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc()); v.extend_from_slice(&[c1, c2, c1]); v } }));
+    assert_eq!(refusal(&mut w, "CY1"), alloc::format!("{:?}", Refusal::Cycle { chain: alloc::vec![c1, c2, c1] }));
     w.limits.memory = 1 << 20;
     assert_eq!(refusal(&mut w, "MEM"), alloc::format!("{:?}", Refusal::MemoryLimit { limit: 1 << 20 }));
 }
@@ -1123,14 +1123,14 @@ fn emitted_code_reads_constants_back() {
 /// Rule 25: two evaluations of one key write equal bytes, and the record's key and reads are
 /// a function of the text.
 #[test]
-fn records_are_deterministic() -> Result<(), ConstError<'static>> {
+fn records_are_deterministic() -> Result<(), ConstError> {
     let build = || {
         let mut w = world();
         w.konst("A", "[u8; 3]", "[5, 6, 7]");
         w.konst("R", "&[u8]", "&A");
         w.assert_build();
         let r = w.eval("R")?;
-        Ok::<_, ConstError<'static>>((r.key, alloc::format!("{r:?}"), r.reads.len()))
+        Ok::<_, ConstError>((r.key, alloc::format!("{r:?}"), r.reads.len()))
     };
     let (a, b) = (build()?, build()?);
     assert_eq!(a, b);
@@ -1236,8 +1236,8 @@ fn eval_case(c: &Case, plant: Plant) -> Result<u128, String> {
     let mut w = world();
     let k = w.konst("C", c.ty, &case_text(c));
     w.assert_build();
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let alloc = alloc::alloc::Global;
+    let mut ground = PortableTys::new_in();
     let mut layout = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
     match value_of_planted(&w, &mut layout, &mut codes, k, &mut ground, plant, alloc) {
@@ -1269,10 +1269,27 @@ fn evaluator_equals_direct_computation() {
     blaze_sim::check(Config::cases(300), |tape: &Tape| arithmetic_oracle(tape, Plant::None));
 }
 
+#[track_caller]
+fn expect_caught_mutation(
+    config: Config,
+    plant: Plant,
+    expected: &str,
+    run: impl Fn(&Tape, Plant) -> Result<(), Broke>,
+) {
+    blaze_sim::check(config.clone(), |tape: &Tape| run(tape, Plant::None));
+    let verdict = blaze_sim::search(config, |tape: &Tape| match run(tape, plant) {
+        Err(Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+        result => result,
+    });
+    assert!(matches!(&verdict, Verdict::Failed(failure)
+        if failure.failure.origin == Origin::Oracle && failure.failure.text.contains(expected)),
+        "expected oracle failure {expected:?}, got {verdict:?}");
+}
+
 /// Control: arithmetic that wraps where it must error is caught by the property's oracle.
 #[test]
 fn control_overflow_that_wraps_is_caught() {
-    control(Config::cases(300), Plant::None, Plant::WrapOnOverflow, "where the language makes it an error", arithmetic_oracle);
+    expect_caught_mutation(Config::cases(300), Plant::WrapOnOverflow, "where the language makes it an error", arithmetic_oracle);
 }
 
 /// Control: comparing pointers of two allocations by their offsets, instead of refusing, is
@@ -1280,7 +1297,7 @@ fn control_overflow_that_wraps_is_caught() {
 /// operation; rustc refuses it).
 #[test]
 fn control_pointer_comparison_answered_is_caught() {
-    control(Config::cases(40), Plant::None, Plant::ComparePointers, "pointer comparison answered", |tape, plant| {
+    expect_caught_mutation(Config::cases(40), Plant::ComparePointers, "pointer comparison answered", |tape, plant| {
         let mut w = world();
         let n = tape.below(3, "statics") + 2;
         for i in 0..n {
@@ -1290,8 +1307,8 @@ fn control_pointer_comparison_answered_is_caught() {
         let op = *tape.pick(&["==", "!=", "<"], "op").ok_or_else(|| Broke::Harness("empty op list".into()))?;
         let k = w.konst("C", "bool", &alloc::format!("(&K{i} as *const u8) {op} (&K{j} as *const u8)"));
         w.assert_build();
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut ground = PortableTys::new_in(alloc);
+        let alloc = alloc::alloc::Global;
+        let mut ground = PortableTys::new_in();
         let mut layout = Layouts::new_in(alloc);
         let mut codes = Codes::new_in(alloc);
         // The two constants' records first.
@@ -1310,7 +1327,7 @@ fn control_pointer_comparison_answered_is_caught() {
 /// variant's discriminant with the rule worked by hand.
 #[test]
 fn control_discriminant_of_the_wrong_variant_is_caught() {
-    control(Config::cases(60), Plant::None, Plant::DiscriminantOffByOne, "wrong discriminant", |tape, plant| {
+    expect_caught_mutation(Config::cases(60), Plant::DiscriminantOffByOne, "wrong discriminant", |tape, plant| {
         let mut w = world();
         let n = tape.below(5, "variants") + 1;
         let mut model = AllocVec::new();
@@ -1331,7 +1348,7 @@ fn control_discriminant_of_the_wrong_variant_is_caught() {
                 w.eval(&alloc::format!("E_V{v}_DISC")).map_err(|e| Broke::Harness(alloc::format!("{e}")))?;
             }
         }
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let layouts = Layouts::new_in(alloc);
         for (v, &want) in (0u32..).zip(&model) {
             match discriminant_with_plant(&w, &layouts, e, v, plant, alloc) {
@@ -1357,10 +1374,10 @@ fn int_binop_names_the_operator() {
 /// bitmask and relocations without clobbering source bits before reading them, and recycled
 /// regions after `kill` must still report `Uninit` on unwritten bytes (zero-memset safety).
 #[test]
-fn overlapping_memory_copy_preserves_init_and_relocs() -> Result<(), Refusal<'static>> {
+fn overlapping_memory_copy_preserves_init_and_relocs() -> Result<(), Refusal> {
     use crate::mem::{Memory, Origin, Pointer, Scalar};
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut mem = Memory::new_in(4096, alloc);
+    let alloc = alloc::alloc::Global;
+    let mut mem = Memory::new(4096);
 
     // 1. Overlapping forward copy (to > from && to < from + size) with init/uninit holes.
     // Layout of 16 bytes: init at offsets 0, 2, 4; uninit at 1, 3, 5..16.
@@ -1475,10 +1492,10 @@ fn repeated_calls_share_one_promotion_per_site() -> Result<(), String> {
 
 fn assert_integer_and_alloc_count(w: &mut World, item: ItemKey, expected: u128, alloc_count: usize) -> Result<(), String> {
     w.assert_build();
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut layouts = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     match crate::value_of(&*w, &mut layouts, &mut codes, item, blaze_typeck::List::EMPTY, &mut ground, w.limits, alloc) {
         Ok(Answer::Done(record)) => assert_eq!(int_of(&record), Ok(expected)),
         Ok(Answer::Need(need)) => return Err(alloc::format!("unexpected dependency: {need:?}")),
@@ -2313,7 +2330,6 @@ fn raw_borrows_of_statics_in_static_initializers() -> Result<(), String> {
 #[test]
 fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     use blaze_ids::ContentId;
-    use blaze_own::Alloc;
     use blaze_typeck::fixture::{Bb, Fx};
     use blaze_typeck::{
         Adt, Checked, Expr, Fetch, InferCtx, IntSuffix, LangItem, List, Mutbl, Needs, Outcome, Range, UintTy, UnOp, check,
@@ -2324,7 +2340,7 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     use crate::record::{ConstRecord, RecordKey};
     use crate::{ConstWorld, FnKind, Lits, Typed};
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut fx = Fx::new();
     let sized = fx.tr("Sized", 0, AllocVec::new(), &[]);
     fx.lang(LangItem::Sized, sized);
@@ -2481,14 +2497,14 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
         fn is_static(&self, item: ItemKey) -> bool {
             self.statics.contains(&item) || (self.is_root_static && item == self.item)
         }
-        fn record(&self, _: RecordKey) -> Fetch<&ConstRecord<Alloc<'_>>> { Err(blaze_typeck::Missing) }
+        fn record(&self, _: RecordKey) -> Fetch<&ConstRecord<alloc::alloc::Global>> { Err(blaze_typeck::Missing) }
         fn explicit_discriminant(&self, _: ItemKey, _: u32) -> Option<ItemKey> { None }
     }
 
-    let eval_case = |owner: ItemKey, bb: &Bb, root: blaze_typeck::ExprId, lit_text: &str, lit_exprs: (&[blaze_typeck::ExprId], &[Range]), is_root_static: bool, ground: &mut PortableTys<'static>| -> Result<ConstRecord<Alloc<'static>>, Refusal<'static>> {
+    let eval_case = |owner: ItemKey, bb: &Bb, root: blaze_typeck::ExprId, lit_text: &str, lit_exprs: (&[blaze_typeck::ExprId], &[Range]), is_root_static: bool, ground: &mut PortableTys<'static>| -> Result<ConstRecord<alloc::alloc::Global>, Refusal> {
         let bv = bb.view(owner, root);
-        let mut cx = InferCtx::new_in(alloc);
-        let checked: Checked<'static> = match check(&bv, &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+        let mut cx = InferCtx::new_in();
+        let checked: Checked<'static> = match check(&bv, &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => {
                 assert!(c.diags.is_empty(), "check diags for {owner:?}: {:?}", c.diags);
                 c
@@ -2509,7 +2525,7 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
         }
     };
 
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let u32_suf = Some(IntSuffix::Uint(UintTy::U32));
     // Bb's general expression builder is private to typeck.
     let expr = |bb: &mut Bb, node| {
@@ -3082,12 +3098,12 @@ fn missing_literal_ranges_are_absent() {
 }
 
 #[test]
-fn discriminant_successors_use_target_word_width() -> Result<(), ConstError<'static>> {
+fn discriminant_successors_use_target_word_width() -> Result<(), ConstError> {
     let mut w = world();
     let signed = w.enum_("Signed", None, &[("A", &[], Some("2147483647")), ("B", &[], None)]);
     let unsigned = w.enum_("Unsigned", Some("usize"), &[("A", &[], Some("4294967295")), ("B", &[], None)]);
     w.assert_build();
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     for width in [4, 8] {
         w.reset_with_ptr_bytes(width);
         w.eval("Signed_A_DISC")?;
@@ -3107,11 +3123,11 @@ fn discriminant_successors_use_target_word_width() -> Result<(), ConstError<'sta
 }
 
 #[test]
-fn discriminant_reads_require_the_target_record() -> Result<(), ConstError<'static>> {
+fn discriminant_reads_require_the_target_record() -> Result<(), ConstError> {
     use blaze_typeck::List;
     use crate::{Need, NeedKind};
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut w = world();
     let adt = w.enum_("Word", Some("usize"), &[("Bytes", &[], Some("size_of::<usize>()")), ("Next", &[], None)]);
     w.konst("IS_BYTES", "bool", "match Word::Bytes { Word::Bytes => true, Word::Next => false }");

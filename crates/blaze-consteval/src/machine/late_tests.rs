@@ -20,7 +20,6 @@ use alloc::format;
 use alloc::string::String;
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use blaze_typeck::{Adt, Fetch, ItemKey, PortableTys};
 
 use super::{Answer, Codes, Plant, value_of_planted};
@@ -77,7 +76,7 @@ impl ConstWorld for Withheld<'_> {
         self.w.is_static(item)
     }
 
-    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<Alloc<'_>>> {
+    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<alloc::alloc::Global>> {
         self.w.record(key)
     }
 
@@ -96,7 +95,7 @@ struct Retried {
     p: ItemKey,
 }
 
-fn answer(out: Result<super::Outcome<'_>, ConstError<'_>>) -> Result<u128, String> {
+fn answer(out: Result<super::Outcome, ConstError>) -> Result<u128, String> {
     match out {
         Ok(Answer::Done(r)) => int_of(&r).map_err(|e| format!("{e:?}")),
         Ok(Answer::Need(n)) => Err(format!("need {n:?}")),
@@ -113,8 +112,8 @@ fn retry(plant: Plant, rollover: bool) -> Retried {
     let c = w.konst("C", "i32", "mk() + one()");
     w.assert_build();
     let (p, mk, one) = (w.key("P"), w.key("mk"), w.key("one"));
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let alloc = alloc::alloc::Global;
+    let mut ground = PortableTys::new_in();
     let mut layout = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
     let withheld = Withheld { w: &w, adt: p };
@@ -140,13 +139,13 @@ fn retry(plant: Plant, rollover: bool) -> Retried {
 }
 
 #[test]
-fn repeated_evaluations_rebuild_literal_provenance_and_reads() -> Result<(), ConstError<'static>> {
+fn repeated_evaluations_rebuild_literal_provenance_and_reads() -> Result<(), ConstError> {
     let mut world = World::new();
     let text = world.konst("TEXT", "&str", "\"abcde\"");
     let number = world.konst("N", "i32", "37");
     world.assert_build();
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let alloc = alloc::alloc::Global;
+    let mut ground = PortableTys::new_in();
     let mut layout = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
     for item in [text, number, text, text] {
@@ -173,8 +172,8 @@ fn named_fields_share_a_value_in_declaration_order() {
     let a = world.konst("A", "i32", "{ let p = P { x: 3, y: 4 }; p.x * 10 + p.y }");
     let b = world.konst("B", "i32", "{ let p = P { y: 4, x: 3 }; p.x * 10 + p.y }");
     world.assert_build();
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let alloc = alloc::alloc::Global;
+    let mut ground = PortableTys::new_in();
     let mut layout = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
     for item in [a, b] {
@@ -194,8 +193,8 @@ fn mixed_instances_keep_their_order_and_wide_bits_in_the_live_pool() -> Result<(
     // The body ignores its arguments so only instance identity can distinguish the slots.
     let item = world.konst("C", "i32", "37");
     world.assert_build();
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let alloc = alloc::alloc::Global;
+    let mut ground = PortableTys::new_in();
     let mut layout = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
     let t = ground.intern(PNode::Bool)?;
@@ -215,7 +214,7 @@ fn mixed_instances_keep_their_order_and_wide_bits_in_the_live_pool() -> Result<(
     assert_eq!(codes.compiles(item), 3);
 
     let pool = &codes.table.pool;
-    let (bytes, remap) = pool.encode_snapshot_with_remap(alloc);
+    let (bytes, remap) = pool.encode_snapshot_with_remap();
     let Ok(view) = InternPoolView::from_bytes(&bytes) else { panic!("invalid pool snapshot") };
     assert_eq!(view.len(), pool.len());
     for (&key, &slot) in codes.table.by.iter() {
@@ -231,8 +230,8 @@ fn mixed_instances_keep_their_order_and_wide_bits_in_the_live_pool() -> Result<(
         };
         assert_eq!(bits, if slot == 2 { 9 } else { wide });
     }
-    let restored = InternPool::from_snapshot(view, alloc);
-    assert_eq!(restored.encode_snapshot(alloc).as_slice(), bytes.as_slice());
+    let restored = InternPool::from_snapshot(view);
+    assert_eq!(restored.encode_snapshot().as_slice(), bytes.as_slice());
     Ok(())
 }
 

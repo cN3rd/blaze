@@ -19,8 +19,6 @@
 #![forbid(unsafe_code)]
 #![feature(btreemap_alloc)]
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VecCompat;
 use core::time::Duration;
 use std::{io::Write, path::PathBuf, time::Instant};
 
@@ -39,11 +37,8 @@ use blaze_zir::body::{
     InputMarks, NoModule, ZirBody, ZirBodyView, head, lower_anon_const_expanding,
 };
 use blaze_zir::{Bodies, ZirFile, ZirView, outline_auto_extensions};
-use blaze_own::Alloc;
 use std::collections::BTreeMap;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
-use blaze_own::cap::{String, Vec};
+use std::{string::String, vec::Vec};
 use blaze_surface::{ItemDetail, Range};
 use blaze_typeck::{ItemKey, Mutbl, PNode, UintTy};
 
@@ -76,7 +71,7 @@ impl ExpandCx for NoHost {
     fn env(&self, _: &str) -> Result<Option<&str>, HostError> {
         Ok(None)
     }
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
         Err(HostError { ask: HostAsk::Cfg, why: HostWhy::Refused })
     }
     fn include(&self, _: &str, _: IncludeAs) -> Result<Included<'_>, HostError> {
@@ -85,7 +80,7 @@ impl ExpandCx for NoHost {
     fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
         Err(HostError { ask: HostAsk::Place, why: HostWhy::Refused })
     }
-    fn run_proc_macro<'a>(&self, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>) -> Result<Produced<'a>, HostError> {
+    fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused })
     }
 }
@@ -100,12 +95,12 @@ fn def_at() -> DefAt {
     }
 }
 
-fn guarded<T>( value: T, _alloc: Alloc<'static>) -> T
+fn guarded<T>( value: T, _alloc: std::alloc::Global) -> T
 {
     value
 }
 
-struct Writer<'s>(&'s mut String, Alloc<'static>);
+struct Writer<'s>(&'s mut String, std::alloc::Global);
 
 impl core::fmt::Write for Writer<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
@@ -114,17 +109,17 @@ impl core::fmt::Write for Writer<'_> {
     }
 }
 
-fn render(args: core::fmt::Arguments<'_>, alloc: Alloc<'static>) -> String {
+fn render(args: core::fmt::Arguments<'_>, alloc: std::alloc::Global) -> String {
     let mut text = String::new();
     core::fmt::write(&mut Writer(&mut text, alloc), args).expect("census formatting failed");
     text
 }
 
 /// Each text's tokens (a text that does not lex has none): what the definitions borrow.
-fn streams(texts: &[String], alloc: Alloc<'static>) -> Vec<TokenStream<'static>> {
+fn streams(texts: &[String], alloc: std::alloc::Global) -> Vec<TokenStream> {
     let mut streams = Vec::new();
     for text in texts {
-        if let Ok(stream) = lex(text, Edition::E2024, alloc) {
+        if let Ok(stream) = lex(text, Edition::E2024) {
             streams.push(stream);
         }
     }
@@ -132,20 +127,20 @@ fn streams(texts: &[String], alloc: Alloc<'static>) -> Vec<TokenStream<'static>>
 }
 
 /// Every `macro_rules!` and `macro` definition of `streams`, by the name it is called by.
-fn definitions<'s>(streams: &'s [TokenStream<'static>], alloc: Alloc<'static>) -> Vec<(&'s str, MacroDefinition<'static>)> {
+fn definitions<'s>(streams: &'s [TokenStream], alloc: std::alloc::Global) -> Vec<(&'s str, MacroDefinition)> {
     let mut defs = Vec::new();
     for stream in streams {
-        let Ok(found) = find_calls(stream, alloc) else { continue };
+        let Ok(found) = find_calls(stream) else { continue };
         for call in found.iter() {
             let Some(name_at) = call.name else { continue };
             let inner = call.inner();
-            let Ok(body) = stream.copy_in(inner.start as usize..inner.end as usize, alloc) else { continue };
+            let Ok(body) = stream.copy(inner.start as usize..inner.end as usize) else { continue };
             let def = match call.kind {
                 NestedKind::MacroRules => MacroDefinition::rules(body, def_at()),
                 NestedKind::Macro2 => {
                     let params = match call.params {
                         None => None,
-                        Some(p) => match stream.copy_in(p.start as usize + 1..p.end as usize - 1, alloc) {
+                        Some(p) => match stream.copy(p.start as usize + 1..p.end as usize - 1) {
                             Ok(params) => Some(params),
                             Err(_) => continue,
                         },
@@ -161,7 +156,7 @@ fn definitions<'s>(streams: &'s [TokenStream<'static>], alloc: Alloc<'static>) -
 }
 
 /// The definitions that prepare, by name: the rules `ByName` expands by.
-fn prepared<'d>(defs: &'d [(&'d str, MacroDefinition<'static>)], alloc: Alloc<'static>) -> Vec<(&'d str, Prepared<'d>)> {
+fn prepared<'d>(defs: &'d [(&'d str, MacroDefinition)], alloc: std::alloc::Global) -> Vec<(&'d str, Prepared<'d>)> {
     let mut rules = Vec::new();
     rules.extend(defs.iter().filter_map(|(name, def)| prepare(def).ok().map(|p| (*name, p))));
     rules
@@ -186,7 +181,7 @@ struct Rec<'z> {
     name: &'z str,
     what: What,
     /// Signature or body columns borrowing a source file retained for this census world.
-    lowered: Option<ZirBody<'static, 'z>>,
+    lowered: Option<ZirBody<'z>>,
     /// The lowering met a cfg atom not answered.
     need: bool,
     text: String,
@@ -211,11 +206,11 @@ fn cursor_index(zir: ZirView<'_>, range: Range) -> Option<usize> {
 
 /// Keep every source alive while the census borrows its ZIR bodies. Item expansions are
 /// bounded independently of body expansion and use the same by-name resolver and cfg set.
-fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc: Alloc<'static>)
+fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc: std::alloc::Global)
     -> Result<Vec<ZirFile>, blaze_zir::ParseError>
 {
     let mut files = Vec::with_capacity(1);
-    let first = outline_auto_extensions(text, blaze_zir::Edition::CURRENT, Bodies::Parsed, alloc)?;
+    let first = outline_auto_extensions(text, blaze_zir::Edition::CURRENT, Bodies::Parsed)?;
     files.push(first);
     let mut depths = Vec::new();
     depths.push(0u32);
@@ -231,7 +226,7 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
             let Some(index) = cursor_index(zir, item.range) else { continue };
             // A disabled module, impl, trait or item suppresses all its descendants.
             if zir.item_flags[index] & blaze_zir::item_flags::CFG_GATED != 0 {
-                let live = zir.lower_item_signature(index, &mut Host, alloc).ok().is_some_and(|s| !s.view().cfg_out());
+                let live = zir.lower_item_signature(index, &mut Host).ok().is_some_and(|s| !s.view().cfg_out());
                 if !live {
                     past = item.end.0 as usize;
                     continue;
@@ -253,8 +248,8 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
                 locals: &[], expansions: Expansions { text, item_len, starts: &[], calls: &[] },
             };
             expand.begin_body();
-            let mut out = BodyOut::new_in(alloc);
-            match expand.expand_body(call, &mut Host, &mut out, alloc) {
+            let mut out = BodyOut::new();
+            match expand.expand_body(call, &mut Host, &mut out) {
                 Expansion::Expanded => {
                     let mut rendered = String::new();
                     for word in out.words.words.as_ref().iter() {
@@ -264,7 +259,7 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
                         rendered.push_str(&out.words.text[word.text.0 as usize..word.text.1 as usize]);
                     }
                     added.reserve(1);
-                    match outline_auto_extensions(&rendered, blaze_zir::Edition::CURRENT, Bodies::Parsed, alloc) {
+                    match outline_auto_extensions(&rendered, blaze_zir::Edition::CURRENT, Bodies::Parsed) {
                         Ok(file) => added.push(file),
                         Err(why) => {
                             refused.reserve(1);
@@ -301,7 +296,7 @@ impl<'z> Keep<'z> {
         what: What,
         text: &str,
         view: Option<&ZirBodyView<'_>>,
-        alloc: Alloc<'static>,
+        alloc: std::alloc::Global,
     ) -> usize {
         self.recs.reserve(1);
         let text = String::from(text);
@@ -323,7 +318,7 @@ impl<'z> Keep<'z> {
         at
     }
 
-    fn collect(&mut self, source: usize, from_file: bool, zir: ZirView<'z>, expand: &mut dyn Expand, alloc: Alloc<'static>) {
+    fn collect(&mut self, source: usize, from_file: bool, zir: ZirView<'z>, expand: &mut dyn Expand, alloc: std::alloc::Global) {
         let mut past = 0;
         for (surface_index, item) in zir.outline().surface_items().enumerate() {
             if surface_index < past || matches!(item.detail, ItemDetail::Field { .. } | ItemDetail::Variant { .. }
@@ -337,7 +332,7 @@ impl<'z> Keep<'z> {
                 continue;
             };
             let text = zir.item_source_text(index).expect("ZIR directory item");
-            let sig = zir.lower_item_signature(index, &mut Host, alloc).ok();
+            let sig = zir.lower_item_signature(index, &mut Host).ok();
             let live = sig.as_ref().is_some_and(|s| !s.view().cfg_out());
             let at = self.record(source, from_file, surface_index, item, What::Signature, text, sig.as_ref().map(ZirBody::view).as_ref(), alloc);
             let mut consts = Vec::new();
@@ -350,7 +345,7 @@ impl<'z> Keep<'z> {
                 continue;
             }
             if item.body.is_some() && matches!(item.detail, ItemDetail::Fn { .. } | ItemDetail::Const { .. } | ItemDetail::Static { .. }) {
-                let body = zir.lower_item_body_expanding(index, &mut Host, &mut NoModule, expand, alloc).ok();
+                let body = zir.lower_item_body_expanding(index, &mut Host, &mut NoModule, expand).ok();
                 let at = self.record(source, from_file, surface_index, item, What::Body, text, body.as_ref().map(ZirBody::view).as_ref(), alloc);
                 if let Some(body) = &body {
                     queue_consts(&body.view(), &mut consts, alloc);
@@ -359,7 +354,7 @@ impl<'z> Keep<'z> {
             }
             while let Some((range, text)) = consts.pop() {
                 let text = text;
-                let body = lower_anon_const_expanding(&text, range, Edition::E2024, &mut Host, &mut NoModule, expand, alloc).ok();
+                let body = lower_anon_const_expanding(&text, range, Edition::E2024, &mut Host, &mut NoModule, expand).ok();
                 self.record(source, from_file, surface_index, item, What::AnonConst(range), &text, body.as_ref().map(ZirBody::view).as_ref(), alloc);
                 if let Some(body) = body {
                     queue_consts(&body.view(), &mut consts, alloc);
@@ -369,7 +364,7 @@ impl<'z> Keep<'z> {
     }
 }
 
-fn queue_consts(view: &ZirBodyView<'_>, consts: &mut Vec<(Range, String)>, alloc: Alloc<'static>) {
+fn queue_consts(view: &ZirBodyView<'_>, consts: &mut Vec<(Range, String)>, alloc: std::alloc::Global) {
     let expanded = view.expanded_text().expect("ZIR expansion text is UTF-8");
     for range in view.consts() {
         consts.reserve(1);
@@ -387,7 +382,7 @@ type Why = (&'static str, String, &'static str);
 /// A site's outcome: `Ok` evaluated, or why not.
 type Verdict = Result<(), Why>;
 
-fn skip(s: &Skip, alloc: Alloc<'static>) -> Why {
+fn skip(s: &Skip, alloc: std::alloc::Global) -> Why {
     let said = |text: &str| String::from(text);
     match s {
         Skip::Open => ("lower", said("a malformed ZIR row or text range"), "expansion lane"),
@@ -402,7 +397,7 @@ fn skip(s: &Skip, alloc: Alloc<'static>) -> Why {
     }
 }
 
-fn refusal_name(r: &blaze_consteval::Refusal<'_>, alloc: Alloc<'static>) -> String {
+fn refusal_name(r: &blaze_consteval::Refusal, alloc: std::alloc::Global) -> String {
     let s = render(format_args!("{r:?}"), alloc);
     let end = s.find([' ', '{', '(']).unwrap_or(s.len());
     if let blaze_consteval::Refusal::Missing { what, .. } | blaze_consteval::Refusal::Unsupported { what } | blaze_consteval::Refusal::Malformed { what } = r {
@@ -447,7 +442,7 @@ fn line_of(text: &str, at: u32) -> usize {
 }
 
 /// `file` (of tree `tree`) as printed: the tree's last part, then the path within the tree.
-fn shown_path(tree: &str, file: &str, alloc: Alloc<'static>) -> String {
+fn shown_path(tree: &str, file: &str, alloc: std::alloc::Global) -> String {
     if tree == "." {
         return String::from(file);
     }
@@ -462,10 +457,10 @@ fn since(from: Instant) -> Duration {
 }
 
 fn main() -> Result<(), Error> {
-    census(&mut std::io::stdout().lock(), Alloc::global())
+    census(&mut std::io::stdout().lock(), std::alloc::Global)
 }
 
-fn census(out: &mut impl Write, alloc: Alloc<'static>)
+fn census(out: &mut impl Write, alloc: std::alloc::Global)
     -> Result<(), Error>
 {
     let trees: Vec<_> = std::env::args().skip(1).collect();
@@ -492,7 +487,7 @@ fn census(out: &mut impl Write, alloc: Alloc<'static>)
     let mut eval_ns = 0u128;
     let mut evals = 0u64;
     for (fi, text) in texts.iter().enumerate() {
-        let mut by_name = ByName::new(&rules, def_at(), NoHost, alloc);
+        let mut by_name = ByName::new(&rules, def_at(), NoHost);
         let mut refused = Vec::new();
         let sources = match sources(text, &mut by_name, &mut refused, alloc) {
             Ok(sources) => sources,
@@ -523,7 +518,7 @@ fn census(out: &mut impl Write, alloc: Alloc<'static>)
                 render(format_args!("{shown} (in an expansion)  `{snippet}`"), alloc)
             }
         };
-        let mut details: HashMap<(usize, u32), ItemDetail, foldhash::fast::FixedState, Alloc<'static>> =
+        let mut details: HashMap<(usize, u32), ItemDetail, foldhash::fast::FixedState, std::alloc::Global> =
             HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         details.extend(recs.iter().map(|r| (r.id, r.detail)));
         // An item inside an impl or a trait is associated: no impl selection here.
@@ -531,8 +526,8 @@ fn census(out: &mut impl Write, alloc: Alloc<'static>)
             r.parent.and_then(|p| details.get(&p)).is_some_and(|d| matches!(d, ItemDetail::Impl | ItemDetail::Trait))
         };
         let mut w = World::new();
-        let mut declared: HashMap<(usize, u32), Result<ItemKey, Skip>, foldhash::fast::FixedState, Alloc<'static>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let mut discs: HashMap<((usize, u32), Range), ItemKey, foldhash::fast::FixedState, Alloc<'static>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut declared: HashMap<(usize, u32), Result<ItemKey, Skip>, foldhash::fast::FixedState, std::alloc::Global> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut discs: HashMap<((usize, u32), Range), ItemKey, foldhash::fast::FixedState, std::alloc::Global> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         // Types first, then values and fns, which name them.
         for pass in 0..2 {
             for r in recs.iter().filter(|r| r.what == What::Signature) {
@@ -669,7 +664,7 @@ fn census(out: &mut impl Write, alloc: Alloc<'static>)
                 },
             };
             if let What::AnonConst(range) = r.what {
-                let body = lower_anon_const_expanding(&r.text, range, Edition::E2024, &mut Host, &mut NoModule, &mut by_name, alloc);
+                let body = lower_anon_const_expanding(&r.text, range, Edition::E2024, &mut Host, &mut NoModule, &mut by_name);
                 match body {
                     Ok(body) => w.attach(key, &body.view()),
                     Err(_) => {
@@ -684,7 +679,7 @@ fn census(out: &mut impl Write, alloc: Alloc<'static>)
             todo.reserve(1);
             todo.push((kind, key, at));
         }
-        let mut failed: HashMap<ItemKey, Skip, foldhash::fast::FixedState, Alloc<'static>> =
+        let mut failed: HashMap<ItemKey, Skip, foldhash::fast::FixedState, std::alloc::Global> =
             HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         failed.extend(w.try_build());
         todo.reverse();

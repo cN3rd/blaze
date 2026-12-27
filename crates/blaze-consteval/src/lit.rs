@@ -2,13 +2,10 @@
 //! keeps the literal's kind and suffix. The evaluator reads its value from the token text
 //! at the expression's item-relative range.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
-use blaze_own::LinearGuard;
 use alloc::vec::Vec;
 
 use crate::Refusal;
-use crate::machine::{scratch_failure, scratch_vec};
+use crate::machine::scratch_failure;
 
 /// Why a literal's text gave no value. The checker has accepted the token, so each is a
 /// mismatch between the text and the body (a wrong range), or a form not built here.
@@ -109,7 +106,7 @@ pub(crate) fn char(text: &str) -> Result<u32, LitError> {
     Ok(c)
 }
 
-impl From<LitError> for Refusal<'_> {
+impl From<LitError> for Refusal {
     fn from(error: LitError) -> Self {
         Self::Literal(error)
     }
@@ -118,9 +115,9 @@ impl From<LitError> for Refusal<'_> {
 /// String, byte string and C string tokens share raw bodies, continuations and escapes.
 /// In a C string, a hex escape denotes one byte, Unicode scalars use UTF-8, and only
 /// the terminator may be zero. Preserve its source offset even for escaped NULs.
-pub(crate) fn bytes<'a>(
-    text: &str, alloc: Alloc<'a>, c: bool,
-) -> Result<Vec<u8>, Refusal<'a>> {
+pub(crate) fn bytes(
+    text: &str, alloc: alloc::alloc::Global, c: bool,
+) -> Result<Vec<u8>, Refusal> {
     let (byte, rest) = if c {
         u32::try_from(text.len()).map_err(LitError::from)?;
         (false, text.strip_prefix('c').ok_or(LitError::NotThatKind)?)
@@ -129,7 +126,7 @@ pub(crate) fn bytes<'a>(
     } else {
         (false, text)
     };
-    let mut out = scratch_vec::<u8>(alloc);
+    let mut out = alloc::vec::Vec::<u8>::new();
     {
         if let Some(raw) = rest.strip_prefix('r') {
             let hashes = raw.bytes().take_while(|&b| b == b'#').count();
@@ -141,7 +138,7 @@ pub(crate) fn bytes<'a>(
                     return Err(Refusal::Literal(LitError::InteriorNul { at }));
                 }
             }
-            out.try_extend_from_slice(body.as_bytes()).map_err(scratch_failure)?;
+            { let source = body.as_bytes(); out.try_reserve_exact(source.len()).map(|()| out.extend_from_slice(source)) }.map_err(scratch_failure)?;
         } else {
             let body = rest.strip_prefix('"').and_then(|b| b.strip_suffix('"')).ok_or(LitError::NotThatKind)?.as_bytes();
             let mut at = 0;
@@ -169,7 +166,7 @@ pub(crate) fn bytes<'a>(
                 } else {
                     let ch = core::char::from_u32(value).ok_or(LitError::NotThatKind)?;
                     let mut b = [0u8; 4];
-                    out.try_extend_from_slice(ch.encode_utf8(&mut b).as_bytes()).map_err(scratch_failure)?;
+                    { let source = ch.encode_utf8(&mut b).as_bytes(); out.try_reserve_exact(source.len()).map(|()| out.extend_from_slice(source)) }.map_err(scratch_failure)?;
                 }
                 at += used;
             }

@@ -13,14 +13,14 @@ use crate::{ConstWorld, PtrBytes, TargetLayout};
 
 /// A resolved function with one parameter per binding, in binding order.
 /// The caller provides scratch storage and the target for this evaluation.
-pub struct RequiresPredicate<'a> {
+pub struct RequiresPredicate {
     pub item: ItemKey,
-    pub alloc: blaze_own::Alloc<'a>,
+    pub alloc: alloc::alloc::Global,
     pub ptr_bytes: u8,
     pub arch: blaze_build::layout::LayoutArch,
 }
 
-impl RequiresPredicate<'_> {
+impl RequiresPredicate {
     /// Unsupported predicate widths have no target layout.
     pub fn target_layout(&self) -> Option<TargetLayout> {
         PtrBytes::from_bytes(self.ptr_bytes).map(TargetLayout::new)
