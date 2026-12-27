@@ -17,13 +17,12 @@
 //! `super let .. else`, and a `super let` with no temporary scope around its block, are refused
 //! by name ([`Form::SuperLet`]).
 
-use core::alloc::Allocator;
 
 use blaze_typeck::{Expr, ExprId, StmtId};
 
 use crate::lower::{Facts, Form, Lower, Refusal};
 
-impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
     /// `mark_extended` met block `e` as an extending expression of the `let` being lowered:
     /// the drop scope its `super let` bindings join is the one opened after the `let`'s block
     /// (`scope_marks[d]` with `d` the count open now, while that block is the innermost).

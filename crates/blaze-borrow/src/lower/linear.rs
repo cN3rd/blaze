@@ -71,14 +71,11 @@
 //! rows (local, parent, projection, the bits its type gives) and, per statement of the last
 //! pass, the rows whose bits are set after it ([`Pass::show_rows`]): what the pass saw.
 
-use blaze_own::cap::VecCompat;
 use blaze_flow::flow::{Block, BorrowKind, Flow, Local, Operand, Origin, Place, Proj, Stmt, StmtKind, Value};
-use blaze_flow::{LocalBorrowState, ScratchVec};
-use blaze_own::blaze_int::Cast;
+use blaze_flow::LocalBorrowState;
 use alloc::vec::Vec;
 use blaze_typeck::drop_with::{BindingForm, BorrowState};
 use blaze_typeck::{BodyView, CaptureKind, Checked, ClosureKind, Def, Expr, ExprId, ItemKey, Mutbl, PNode, PTy, PTys, Pat, PatId};
-use core::alloc::Allocator;
 use core::fmt::Write;
 
 use crate::lower::identity::{Identity, Role};
@@ -337,11 +334,11 @@ pub struct LinearFinding {
 }
 
 /// What the check found.
-pub enum LinearOutcome<A: Allocator> {
+pub enum LinearOutcome {
     /// No type of the body holds a marked value: there was nothing to check.
     NoLinear,
     /// The check ran to the end of the body's flow; empty findings is a clean body.
-    Checked(Vec<LinearFinding, A>),
+    Checked(Vec<LinearFinding>),
 }
 
 /// Why the check did not run to the end: the body is "not checked", never a pass.
@@ -379,19 +376,19 @@ enum Slot {
 }
 
 /// The lowering's tables for the check, filled only when [`check_linear`] lowers.
-pub(crate) struct Hooks<A: Allocator + Copy> {
-    place_ty: Vec<Slot, A>,
-    aggs: Vec<(Stmt, ExprId, bool), A>,
-    arms: Vec<(Stmt, ExprId), A>,
-    lets: Vec<(Stmt, PatId), A>,
+pub(crate) struct Hooks {
+    place_ty: Vec<Slot>,
+    aggs: Vec<(Stmt, ExprId, bool)>,
+    arms: Vec<(Stmt, ExprId)>,
+    lets: Vec<(Stmt, PatId)>,
     /// The switch an or-pattern that binds makes to bind each alternative (pattern_forms.rs
     /// `or_alternatives`), and the or-pattern: edge `i` is alternative `i`.
-    ors: Vec<(Stmt, PatId), A>,
+    ors: Vec<(Stmt, PatId)>,
 }
 
-impl<A: Allocator + Copy> Hooks<A> {
-    pub(crate) fn new_in(alloc: A) -> Self {
-        Hooks { place_ty: Vec::new_in(alloc), aggs: Vec::new_in(alloc), arms: Vec::new_in(alloc), lets: Vec::new_in(alloc), ors: Vec::new_in(alloc) }
+impl Hooks {
+    pub(crate) fn new_in() -> Self {
+        Hooks { place_ty: Vec::new(), aggs: Vec::new(), arms: Vec::new(), lets: Vec::new(), ors: Vec::new() }
     }
 
     /// Row `p`'s type (`None`: a reference the lowering made).
@@ -469,8 +466,8 @@ const INDEX_BOUND: NotChecked = NotChecked::Bound {
 };
 
 fn table_index(body: &BodyView<'_>, i: usize) -> Result<u32, NotChecked> {
-    blaze_own::blaze_int::len32(i).map_err(|cause| {
-        NotChecked::Lowering(Refusal::failure(body.owner, crate::lower::range_of(body, body.root), crate::lower::LowerCause::LinearIndex(cause)))
+    u32::try_from(i).map_err(|cause| {
+        NotChecked::Lowering(Refusal::failure(body.owner, crate::lower::range_of(body, body.root), crate::lower::LowerCause::LinearIndex { index: i, cause }))
     })
 }
 
@@ -481,11 +478,10 @@ fn linear_index_keeps_the_rejected_value() {
     let root = b.block(&[], None);
     let body = b.view(ItemKey(1), root);
     let Err(NotChecked::Lowering(Refusal {
-        form: Form::OneRule { why: crate::lower::OneRuleWhy::FactRefused(crate::lower::LowerCause::LinearIndex(cause)), .. },
+        form: Form::OneRule { why: crate::lower::OneRuleWhy::FactRefused(crate::lower::LowerCause::LinearIndex { index, .. }), .. },
         ..
     })) = table_index(&body, usize::MAX) else { panic!("missing index cause") };
-    assert_eq!(cause.value, blaze_own::blaze_int::Value::Unsigned(u128::from(u64::MAX)));
-    assert_eq!((cause.from, cause.to), ("usize", "u32"));
+    assert_eq!(index, usize::MAX);
 }
 
 /// The most projections a path between two rows has (rule 18).
@@ -495,11 +491,11 @@ const PATH_LEN: usize = crate::index32(MOST_PATH);
 const CANCEL: u32 = u32::MAX;
 
 /// Each type's marked kinds, asked once.
-struct Types<'t, 'l, A: Allocator + Copy> {
+struct Types<'t, 'l> {
     tys: PTys<'t>,
     lin: &'l dyn LinearFacts,
     /// Dense memo indexed by `PTy::0` (`MEMO_UNSET` = uncomputed), eliminating O(N^2) linear scans.
-    memo: Vec<u8, A>,
+    memo: Vec<u8>,
     /// The first type summary we cannot read or represent.
     unread: Option<NotChecked>,
     /// Where the check is now (what an unread ADT is met at).
@@ -510,19 +506,19 @@ struct Types<'t, 'l, A: Allocator + Copy> {
     owner: ItemKey,
     /// Per closure of the body, by ordinal (`Checked::closures` row), each by-value capture's
     /// type: `(ordinal, type)`, sorted. For a foreign closure we only have its substitutions.
-    caps: Vec<(u32, PTy), A>,
+    caps: Vec<(u32, PTy)>,
     /// Per `async` block of the body (not an `async fn`'s root), each by-value capture's type:
     /// `(block, coroutine ordinal, type)`. Its future (`PNode::Future(block, ..)`, or
     /// `PNode::Coroutine { owner, ordinal, .. }` of this owner) holds what they hold: a future
     /// holding a linear capture is linear until it is run or handed on (linear.md rule 5).
-    futs: Vec<(ExprId, u32, PTy), A>,
+    futs: Vec<(ExprId, u32, PTy)>,
     /// Binding depths in the source body, shared by the owner and nested flows.
-    capabilities: Vec<(PatId, u32), A>,
+    capabilities: Vec<(PatId, u32)>,
     /// Immutable direct aliases. Each flow still checks Copy and current loan state.
-    aliases: Vec<(PatId, PatId, ExprId), A>,
+    aliases: Vec<(PatId, PatId, ExprId)>,
 }
 
-impl<A: Allocator + Copy> Types<'_, '_, A> {
+impl Types<'_, '_> {
     fn note_unread(&mut self, k: ItemKey) {
         self.unread.get_or_insert(NotChecked::Fact { adt: k, at: self.here });
     }
@@ -773,10 +769,10 @@ enum FieldTypes<'a> {
 type SavedRow = (Place, u8, Option<blaze_flow::flow::Span>);
 
 /// A flow and its lowering tables, kept until every required body lowers successfully.
-struct Checkable<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone> {
-    lower: alloc::boxed::Box<crate::lower::Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A>,
-    flow: Flow<A>,
-    hooks: Hooks<A>,
+struct Checkable<'b, 'c, F: Facts> {
+    lower: alloc::boxed::Box<crate::lower::Lower<'b, 'c, F, crate::lower::one_call::Production>>,
+    flow: Flow,
+    hooks: Hooks,
     of: Of,
 }
 
@@ -800,17 +796,16 @@ enum Of {
 /// whose ADTs are in owned or pointee positions of an expression's or pattern's type. One
 /// asked past that is [`NotChecked::Fact`], never an answer. `show`: each flow checked writes
 /// its rows there, and its bits after each statement ([`Pass::show_rows`]).
-pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>(
+pub fn check_linear<F: Facts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
     lin: &dyn LinearFacts,
     mut show: Option<&mut (dyn Write + '_)>,
-    alloc: A,
-) -> Result<LinearOutcome<A>, NotChecked> {
+) -> Result<LinearOutcome, NotChecked> {
     // Each closure's by-value captures, by ordinal: what its type holds in the owner.
     let closures = ck.closures.column::<0>();
-    let mut caps: Vec<(u32, PTy), A> = Vec::new_in(alloc);
+    let mut caps: Vec<(u32, PTy)> = Vec::new();
     for (ordinal, &ce) in closures.iter().enumerate() {
         for f in ck.env_fields_by::<blaze_typeck::Places>(ce) {
             if f.how != CaptureKind::ByValue {
@@ -823,9 +818,9 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
         }
     }
     // Each nested `async` block's by-value captures: what its future holds in the owner.
-    let mut futs: Vec<(ExprId, u32, PTy), A> = Vec::new_in(alloc);
-    let mut nested = Vec::new_in(alloc);
-    let mut async_ranges = Vec::new_in(alloc);
+    let mut futs: Vec<(ExprId, u32, PTy)> = Vec::new();
+    let mut nested = Vec::new();
+    let mut async_ranges = Vec::new();
     // Count all async blocks in ExprId order, including an async fn's root
     // (coroutine_id::async_ordinal). Only nested ones contribute captures.
     let mut next_ordinal = 0;
@@ -875,7 +870,7 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
     };
     // The checked types' table, as the lowering reads it (`Lower::new`).
     let tys = ck.types.view();
-    let mut memo = Vec::with_capacity_in(tys.len(), alloc);
+    let mut memo = Vec::with_capacity(tys.len());
     memo.resize(tys.len(), MEMO_UNSET);
     let mut types = Types {
         tys,
@@ -887,13 +882,13 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
         owner: body.owner,
         caps,
         futs,
-        capabilities: Vec::new_in(alloc),
-        aliases: Vec::new_in(alloc),
+        capabilities: Vec::new(),
+        aliases: Vec::new(),
     };
     // The gate, and the kinds the flow does not follow.
-    let mut out: Vec<LinearFinding, A> = Vec::new_in(alloc);
+    let mut out: Vec<LinearFinding> = Vec::new();
     let mut any = false;
-    let mut marked = Vec::new_in(alloc);
+    let mut marked = Vec::new();
     // A pattern (e.g. a closure parameter) can be a nested body's only marked site.
     let sites = ck.expr_ty.iter().enumerate().map(|(i, &t)| (t, body.expr_ranges.get(i), Some(i)))
         .chain(ck.pat_ty.iter().enumerate().map(|(i, &t)| (t, body.pat_ranges.get(i), None)));
@@ -955,8 +950,8 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
     // A region pins its own values in resolve_binding. It must not shadow
     // providers for unrelated, unpinned values in the same block.
     if !body.with_stmts.is_empty() {
-        let mut stack = Vec::new_in(alloc);
-        let mut seen = Vec::new_in(alloc);
+        let mut stack = Vec::new();
+        let mut seen = Vec::new();
         seen.resize(body.exprs.len(), false);
         stack.push((body.root, 1u32));
         while let Some((id, mut depth)) = stack.pop() {
@@ -985,10 +980,10 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
     // The body lowered again, its tables kept (the same lowering the borrow check ran); an
     // `async fn`'s root block as borrows.rs lowers it (coroutine.rs `lower_async`).
     let (mut l, flow) = if body.coroutine.is_some() {
-        crate::lower::coroutine::lower_async_linear(body, ck, body.root, facts, alloc).map_err(NotChecked::Lowering)?
+        crate::lower::coroutine::lower_async_linear(body, ck, body.root, facts).map_err(NotChecked::Lowering)?
     } else {
-        let mut l: alloc::boxed::Box<crate::lower::Lower<'_, '_, F, A, crate::lower::one_call::Production>, A> = crate::lower::Lower::new(body, ck, facts, alloc);
-        l.lin = Some(Hooks::new_in(alloc));
+        let mut l: alloc::boxed::Box<crate::lower::Lower<'_, '_, F, crate::lower::one_call::Production>> = crate::lower::Lower::new(body, ck, facts);
+        l.lin = Some(Hooks::new_in());
         l.run().map_err(NotChecked::Lowering)?;
         let flow = l.take_flow(crate::lower::range_of(body, body.root)).map_err(NotChecked::Lowering)?;
         (l, flow)
@@ -996,7 +991,7 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
     let Some(hooks) = l.lin.take() else {
         return Err(NotChecked::Bound { what: "the lowering's linearity tables (not kept)", limit: 0 });
     };
-    let mut flows = Vec::new_in(alloc);
+    let mut flows = Vec::new();
     flows.push(Checkable { lower: l, flow, hooks, of: Of::Owner });
     // Each closure and each nested `async` block that names a marked value, lowered as its own
     // flow (rule 8; an `async` block as an `async fn`'s root is, coroutine.rs
@@ -1014,10 +1009,10 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
             continue;
         }
         let (of, lowered, what) = if let Some(Expr::AsyncBlock { .. }) = body.exprs.get(ce.ix()) {
-            (Of::AsyncBlock(ce), crate::lower::coroutine::lower_async_linear(body, ck, ce, facts, alloc),
+            (Of::AsyncBlock(ce), crate::lower::coroutine::lower_async_linear(body, ck, ce, facts),
                 "the async block lowering's linearity tables (not kept)")
         } else if let Some(Expr::ConstBlock { .. }) = body.exprs.get(ce.ix()) {
-            (Of::ConstBlock(ce), crate::lower::const_block::lower_const_block_linear(body, ck, ce, facts, alloc),
+            (Of::ConstBlock(ce), crate::lower::const_block::lower_const_block_linear(body, ck, ce, facts),
                 "the const block lowering's linearity tables (not kept)")
         } else {
             let malformed = NotChecked::Lowering(Refusal { form: Form::Malformed, range: crate::lower::range_of(body, ce) });
@@ -1025,7 +1020,7 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
             if ck.closures.column::<1>().get(row).is_none() {
                 return Err(malformed);
             }
-            (Of::Closure(ce), crate::lower::closure::lower_closure_linear(body, ck, ce, facts, alloc),
+            (Of::Closure(ce), crate::lower::closure::lower_closure_linear(body, ck, ce, facts),
                 "the closure lowering's linearity tables (not kept)")
         };
         let (mut lower, flow) = lowered.map_err(NotChecked::Lowering)?;
@@ -1038,7 +1033,7 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
 
     // A marked type that is `Copy`: a copy is a second value that must be ended, made where no
     // move is (linear.md "Copy"), so no flow can hold it to one end.
-    let mut copied = alloc::collections::BTreeSet::new_in(alloc);
+    let mut copied = alloc::collections::BTreeSet::new();
     let sites = ck.expr_ty.iter().zip(body.expr_ranges.iter()).chain(ck.pat_ty.iter().zip(body.pat_ranges.iter()));
     for (&t, r) in sites {
         let Ok(PNode::Adt(k, _)) = types.tys.node(t) else { continue };
@@ -1046,7 +1041,7 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
             continue;
         }
         types.here = MetAt::Range { lo: r.start, hi: r.end };
-        let own = types.adt(k).map_or(0, |a| Types::<A>::mark_bits(a.mark));
+        let own = types.adt(k).map_or(0, |a| Types::mark_bits(a.mark));
         if own != 0 && facts.adt(k).is_some_and(|a| a.copy) {
             copied.insert(k);
             out.push(LinearFinding { lo: r.start, hi: r.end, kind: LinearKind::CopyMarked, must_handle: own & L == 0 });
@@ -1059,7 +1054,7 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
             Of::ConstBlock(e) => (Some(e), false, 0),
             Of::Closure(ce) => (Some(ce), true, 0),
         };
-        let mut pass = Pass::new(&c.flow, &c.hooks, &c.lower, &mut types, alloc)?;
+        let mut pass = Pass::new(&c.flow, &c.hooks, &c.lower, &mut types)?;
         pass.run(args_live, consumes_params, &mut out, show.as_deref_mut(), of)?;
     }
     if let Some(why) = types.unread {
@@ -1121,13 +1116,13 @@ enum EdgeFact {
 /// Brand matching follows subset edges in both directions, independent of statement.
 /// Two locals reach a common placeholder exactly when they share a component
 /// containing one. Keep just those components, once per local.
-pub(crate) struct Brands<A: Allocator> {
-    rows: Vec<(Local, Origin), A>,
+pub(crate) struct Brands {
+    rows: Vec<(Local, Origin)>,
 }
 
-impl<A: Allocator + Copy> Brands<A> {
-    pub(crate) fn new(flow: &Flow<A>, alloc: A) -> Self {
-        let mut rows = Vec::new_in(alloc);
+impl Brands {
+    pub(crate) fn new(flow: &Flow) -> Self {
+        let mut rows = Vec::new();
         let n = crate::index32(flow.origins);
         if n == 0 || flow.local_origins.is_empty() || !flow.placeholder.iter().take(n).any(|&p| p) {
             return Self { rows };
@@ -1143,7 +1138,7 @@ impl<A: Allocator + Copy> Brands<A> {
             }
             o
         }
-        let mut nodes = Vec::with_capacity_in(n, alloc);
+        let mut nodes = Vec::with_capacity(n);
         for i in 0..flow.origins {
             let o = Origin(i);
             nodes.push((o, 0u8, flow.placeholder.get(o.index()).copied().unwrap_or(false)));
@@ -1210,49 +1205,49 @@ impl<A: Allocator + Copy> Brands<A> {
 /// Lazily computed move-init, active-loan, and lexical-scope-liveness facts for `DropWith<C>`
 /// context resolution inside [`Pass`]. Allocated only when a body actually drops a `DropWith<C>`
 /// linear value.
-pub(crate) struct DropWithFlowEnv<'p, A: Allocator> {
-    loan_facts: blaze_flow::loans::Facts<A>,
-    queries: Option<blaze_flow::LocalBorrowQueries<'p, A>>,
-    brands: Brands<A>,
+pub(crate) struct DropWithFlowEnv<'p> {
+    loan_facts: blaze_flow::loans::Facts,
+    queries: Option<blaze_flow::LocalBorrowQueries<'p>>,
+    brands: Brands,
     /// Per block: bitset (`words` u64s) of locals lexically in scope at block entry.
-    live_in: Vec<Vec<u64, A>, A>,
+    live_in: Vec<Vec<u64>>,
     /// Whether each block was reached during the forward scope-liveness dataflow.
-    reached: Vec<bool, A>,
+    reached: Vec<bool>,
     /// Scratch reused across drops and overwrites, including several drops at a return.
-    live_bits: Vec<u64, A>,
+    live_bits: Vec<u64>,
     /// Statement whose entry state is in `live_bits`.
     live_position: Option<(Block, Stmt)>,
-    candidates: Vec<DropWithCandidate, A>,
-    depths: Vec<u32, A>,
+    candidates: Vec<DropWithCandidate>,
+    depths: Vec<u32>,
     /// (Local, parent index) in candidate order, empty when there are no copies.
-    aliases: Vec<(u32, usize), A>,
+    aliases: Vec<(u32, usize)>,
 }
 
-impl<'p, A: Allocator + Copy> DropWithFlowEnv<'p, A> {
-    pub(crate) fn build(flow: &'p Flow<A>, identity: &[Identity], alloc: A) -> Option<Self> {
+impl<'p> DropWithFlowEnv<'p> {
+    pub(crate) fn build(flow: &'p Flow, identity: &[Identity]) -> Option<Self> {
         let max_steps = flow.blocks.len().saturating_mul(crate::index32(flow.locals).saturating_add(4)).saturating_add(16);
-        Self::build_with_limit(flow, identity, alloc, max_steps)
+        Self::build_with_limit(flow, identity, max_steps)
     }
 
-    pub(super) fn build_with_limit(flow: &'p Flow<A>, identity: &[Identity], alloc: A, max_steps: usize) -> Option<Self> {
-        let loan_facts = blaze_flow::loans::facts(flow, alloc).ok()?;
-        let brands = Brands::new(flow, alloc);
+    pub(super) fn build_with_limit(flow: &'p Flow, identity: &[Identity], max_steps: usize) -> Option<Self> {
+        let loan_facts = blaze_flow::loans::facts(flow).ok()?;
+        let brands = Brands::new(flow);
         let nb = flow.blocks.len();
         let n_locals = crate::index32(flow.locals);
         let words = n_locals.div_ceil(64);
-        let mut live_in: Vec<Vec<u64, A>, A> = Vec::with_capacity_in(nb, alloc);
+        let mut live_in: Vec<Vec<u64>> = Vec::with_capacity(nb);
         for _ in 0..nb {
-            let mut row = Vec::with_capacity_in(words, alloc);
+            let mut row = Vec::with_capacity(words);
             row.resize(words, 0u64);
             live_in.push(row);
         }
-        let mut reached = Vec::with_capacity_in(nb, alloc);
+        let mut reached = Vec::with_capacity(nb);
         reached.resize(nb, false);
-        let candidates = Vec::new_in(alloc);
-        let depths = Vec::new_in(alloc);
-        let aliases = Vec::new_in(alloc);
+        let candidates = Vec::new();
+        let depths = Vec::new();
+        let aliases = Vec::new();
         if nb == 0 {
-            return Some(Self { loan_facts, queries: None, brands, live_in, reached, live_bits: Vec::new_in(alloc), live_position: None, candidates, depths, aliases });
+            return Some(Self { loan_facts, queries: None, brands, live_in, reached, live_bits: Vec::new(), live_position: None, candidates, depths, aliases });
         }
         // Entry block: all argument locals (`1..=flow.args`, including params renamed to
         // `Identity::Binding(p)` without an explicit `StorageLive`) are lexically in scope at entry.
@@ -1269,11 +1264,11 @@ impl<'p, A: Allocator + Copy> DropWithFlowEnv<'p, A> {
             }
             reached[entry_b] = true;
         }
-        let mut work = Vec::with_capacity_in(nb, alloc);
+        let mut work = Vec::with_capacity(nb);
         if entry_b < nb {
             work.push(entry_b);
         }
-        let mut cur = Vec::with_capacity_in(words, alloc);
+        let mut cur = Vec::with_capacity(words);
         cur.resize(words, 0u64);
         let mut steps = 0usize;
         while let Some(b) = work.pop() {
@@ -1314,7 +1309,7 @@ impl<'p, A: Allocator + Copy> DropWithFlowEnv<'p, A> {
         Some(Self { loan_facts, queries: None, brands, live_in, reached, live_bits: cur, live_position: None, candidates, depths, aliases })
     }
 
-    fn apply_storage(flow: &Flow<A>, range: core::ops::Range<u32>, out: &mut [u64]) {
+    fn apply_storage(flow: &Flow, range: core::ops::Range<u32>, out: &mut [u64]) {
         let n_locals = crate::index32(flow.locals);
         for s_idx in range {
             match flow.stmt(Stmt(s_idx)).kind {
@@ -1338,7 +1333,7 @@ impl<'p, A: Allocator + Copy> DropWithFlowEnv<'p, A> {
     }
 
     /// Computes the bitset of locals lexically in scope at the entry of statement `s`.
-    pub(crate) fn live_at(&mut self, flow: &Flow<A>, blk: Block, s: Stmt) -> &[u64] {
+    pub(crate) fn live_at(&mut self, flow: &Flow, blk: Block, s: Stmt) -> &[u64] {
         let b = blk.index();
         if !self.reached.get(b).copied().unwrap_or(false) {
             self.live_bits.fill(0);
@@ -1358,39 +1353,39 @@ impl<'p, A: Allocator + Copy> DropWithFlowEnv<'p, A> {
     }
 }
 
-struct Pass<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts> {
-    flow: &'p Flow<A>,
-    lower: &'p crate::lower::Lower<'b, 'c, F, A, crate::lower::one_call::Production>,
-    types: &'p mut Types<'t, 'l, A>,
+struct Pass<'p, 'b, 'c, 't, 'l, F: Facts> {
+    flow: &'p Flow,
+    lower: &'p crate::lower::Lower<'b, 'c, F, crate::lower::one_call::Production>,
+    types: &'p mut Types<'t, 'l>,
     /// Per row: its type, whether it is behind a `Deref`, its own and its uncovered bits.
-    ty: Vec<Option<PTy>, A>,
-    deref: Vec<bool, A>,
+    ty: Vec<Option<PTy>>,
+    deref: Vec<bool>,
     /// Only these projected places can lose an obligation on an untracked overwrite.
-    open_rows: Vec<usize, A>,
-    own: Vec<u8, A>,
-    rest: Vec<u8, A>,
+    open_rows: Vec<usize>,
+    own: Vec<u8>,
+    rest: Vec<u8>,
     /// Per row, the bits it may carry: a row under a struct's field carries no must-handle bit
     /// (errors-must-be-handled.md phase 2: the move into the field consumed the error).
-    mmask: Vec<u8, A>,
+    mmask: Vec<u8>,
     /// Per local, its rows.
-    rows: Vec<Vec<u32, A>, A>,
+    rows: Vec<Vec<u32>>,
     /// Projected rows sorted by parent, projection, then row (first occurrence wins).
-    children: Vec<Place, A>,
+    children: Vec<Place>,
     /// Per switch statement and target index, its facts: `(stmt, target, fact)`, sorted.
-    edges: Vec<(Stmt, u32, EdgeFact), A>,
+    edges: Vec<(Stmt, u32, EdgeFact)>,
     /// The last binding of a complete by-value constructor pattern and its source.
-    destructures: Vec<(Stmt, Place), A>,
+    destructures: Vec<(Stmt, Place)>,
     /// Per aggregate statement: its variant (an enum's) and each operand's field.
-    aggs: Vec<(Stmt, Option<u32>, ScratchVec<u32, A>), A>,
+    aggs: Vec<(Stmt, Option<u32>, Vec<u32>)>,
     /// Per lowered call statement, in flow order. Source ranges can be shared.
-    calls: Vec<(Stmt, Callee), A>,
+    calls: Vec<(Stmt, Callee)>,
     /// Keep each unmarked input substitution until its call's live contexts are known.
-    generic_sinks: Vec<(Stmt, PTy, u8), A>,
+    generic_sinks: Vec<(Stmt, PTy, u8)>,
     /// Sorted (local, target) may-loans, including references carried in projections.
-    lends: Vec<(u32, Place), A>,
+    lends: Vec<(u32, Place)>,
     /// Only a single-write borrow temporary proves a specific target for a
     /// generic sink. Absence of other may-loans is not such proof.
-    fresh_mut: Vec<(Local, Place), A>,
+    fresh_mut: Vec<(Local, Place)>,
     /// What a row of reference type refers to, when the flow says so for its whole life: the
     /// local is assigned once, a shared borrow `l = &q` (or a copy of such a local, or a tuple
     /// field built from one: `(&due, ..)`): `(row, None, q)`, or `(tuple row, Some(j), q)` for
@@ -1398,31 +1393,30 @@ struct Pass<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClon
     /// writes or moves `q` while it lives, so a pattern proved through the reference at a
     /// switch is proved of `q` there ([`Pass::narrow`]).
     /// `direct_ref[place.index()]` = direct referent of `place` (`O(1)` lookup, replacing linear scan over `refs`).
-    direct_ref: Vec<Option<Place>, A>,
+    direct_ref: Vec<Option<Place>>,
     /// Sorted `(tuple_place, field_index, target)` for tuple fields without their own place row (`O(log F)` lookup).
-    field_refs: Vec<(u32, u32, Place), A>,
+    field_refs: Vec<(u32, u32, Place)>,
     /// Per row: behind a reference, every `Deref` on its path is through a `&mut` (`DerefBox`
     /// is owned), so while the owner's flow still uses its root local no other path to it is
     /// usable (the borrow check), and only code given a way to that local can write it
     /// ([`Pass::touched`]). A row through a `&`, a raw pointer or an overloaded deref's
     /// reference is reached by any code ([`Pass::reopen_reached`]).
-    unique: Vec<bool, A>,
+    unique: Vec<bool>,
     /// Per row: its path names one place (no `Index` or `Subslice`: `Proj::Index` is any
     /// index, so `a[i]` and `a[j]` share the row), so a proof about it is a proof about the
     /// place written later ([`Pass::shut`]).
-    exact: Vec<bool, A>,
+    exact: Vec<bool>,
     /// Per call and drop statement, `(stmt, local)` for each local whose referents the code it
     /// runs may reach (the locals it is given, and every local those may have taken a way to:
     /// [`Pass::find_reach`]), sorted; a lone `(stmt, u32::MAX)`: every local (past
     /// [`MOST_TOUCHED`]).
-    touched: Vec<(u32, u32), A>,
+    touched: Vec<(u32, u32)>,
     /// Single-write temporary move provenance: `moved_temp[t] = Some(src)` when
     /// temporary `t` is written once by `t = move src` from a whole local `src`
     /// (for example, settling a pinned binding before two-phase borrow activation).
-    moved_temp: Vec<Option<Local>, A>,
+    moved_temp: Vec<Option<Local>>,
     /// Lazily initialized move-init + active-loan + scope-liveness environment for `DropWith<C>`.
-    drop_with_env: Option<Option<DropWithFlowEnv<'p, A>>>,
-    alloc: A,
+    drop_with_env: Option<Option<DropWithFlowEnv<'p>>>,
 }
 
 /// The most `(stmt, local)` rows [`Pass::touched`] holds; past it, a statement reaches every
@@ -1464,20 +1458,20 @@ impl Row {
 /// Keep direct place indexing during a transfer. Every write, including a
 /// REST bit deposited on an otherwise unmarked ancestor by a move, registers
 /// its row. Clearing, copying and joining visit only those registered rows.
-struct State<A: Allocator> {
-    rows: Vec<Row, A>,
-    dirty: Vec<Place, A>,
-    listed: Vec<bool, A>,
+struct State {
+    rows: Vec<Row>,
+    dirty: Vec<Place>,
+    listed: Vec<bool>,
 }
 
 /// A structural query may fail partway through, then try projected
 /// destructors. Commit its moves only after the entire query succeeds.
-struct ContextUses<'a, A: Allocator> {
-    state: &'a State<A>,
-    pending: Vec<Place, A>,
+struct ContextUses<'a> {
+    state: &'a State,
+    pending: Vec<Place>,
 }
 
-impl<A: Allocator> core::ops::Index<usize> for State<A> {
+impl core::ops::Index<usize> for State {
     type Output = Row;
 
     fn index(&self, q: usize) -> &Row {
@@ -1485,7 +1479,7 @@ impl<A: Allocator> core::ops::Index<usize> for State<A> {
     }
 }
 
-impl<A: Allocator> core::ops::IndexMut<usize> for State<A> {
+impl core::ops::IndexMut<usize> for State {
     fn index_mut(&mut self, q: usize) -> &mut Row {
         if !self.listed[q] {
             // Pass::new checks the place count before constructing any state.
@@ -1496,13 +1490,13 @@ impl<A: Allocator> core::ops::IndexMut<usize> for State<A> {
     }
 }
 
-impl<A: Allocator + Copy> State<A> {
-    fn new_in(count: usize, alloc: A) -> Self {
-        let mut rows = Vec::new_in(alloc);
+impl State {
+    fn new_in(count: usize) -> Self {
+        let mut rows = Vec::new();
         rows.resize(count, Row::default());
-        let mut listed = Vec::new_in(alloc);
+        let mut listed = Vec::new();
         listed.resize(count, false);
-        Self { rows, dirty: Vec::new_in(alloc), listed }
+        Self { rows, dirty: Vec::new(), listed }
     }
 
     fn clear(&mut self) {
@@ -1526,7 +1520,7 @@ impl<A: Allocator + Copy> State<A> {
 
     /// Entry rows grow monotonically. Build the inverse place map in shared
     /// scratch for this join only. Charge each new row once, including its key.
-    fn join_into(&self, entry: &mut Vec<(Place, Row), A>, slots: &mut [Option<usize>], budget: &mut usize) -> Result<bool, NotChecked> {
+    fn join_into(&self, entry: &mut Vec<(Place, Row)>, slots: &mut [Option<usize>], budget: &mut usize) -> Result<bool, NotChecked> {
         for (i, &(place, _)) in entry.iter().enumerate() {
             slots[place.index()] = Some(i);
         }
@@ -1552,13 +1546,12 @@ impl<A: Allocator + Copy> State<A> {
     }
 }
 
-impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts> Pass<'p, 'b, 'c, 't, 'l, A, F> {
+impl<'p, 'b, 'c, 't, 'l, F: Facts> Pass<'p, 'b, 'c, 't, 'l, F> {
     fn new(
-        flow: &'p Flow<A>,
-        hooks: &Hooks<A>,
-        lower: &'p crate::lower::Lower<'b, 'c, F, A, crate::lower::one_call::Production>,
-        types: &'p mut Types<'t, 'l, A>,
-        alloc: A,
+        flow: &'p Flow,
+        hooks: &Hooks,
+        lower: &'p crate::lower::Lower<'b, 'c, F, crate::lower::one_call::Production>,
+        types: &'p mut Types<'t, 'l>,
     ) -> Result<Self, NotChecked> {
         let m = flow.places.len();
         let places = table_index(lower.body, m)?;
@@ -1566,40 +1559,39 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             flow,
             lower,
             types,
-            ty: Vec::new_in(alloc),
-            deref: Vec::new_in(alloc),
-            open_rows: Vec::new_in(alloc),
-            own: Vec::new_in(alloc),
-            rest: Vec::new_in(alloc),
-            mmask: Vec::new_in(alloc),
-            rows: Vec::new_in(alloc),
-            children: Vec::new_in(alloc),
-            edges: Vec::new_in(alloc),
-            destructures: Vec::new_in(alloc),
-            aggs: Vec::new_in(alloc),
-            calls: Vec::new_in(alloc),
-            generic_sinks: Vec::new_in(alloc),
-            lends: Vec::new_in(alloc),
-            fresh_mut: Vec::new_in(alloc),
+            ty: Vec::new(),
+            deref: Vec::new(),
+            open_rows: Vec::new(),
+            own: Vec::new(),
+            rest: Vec::new(),
+            mmask: Vec::new(),
+            rows: Vec::new(),
+            children: Vec::new(),
+            edges: Vec::new(),
+            destructures: Vec::new(),
+            aggs: Vec::new(),
+            calls: Vec::new(),
+            generic_sinks: Vec::new(),
+            lends: Vec::new(),
+            fresh_mut: Vec::new(),
             direct_ref: {
-                let mut v = Vec::with_capacity_in(m, alloc);
+                let mut v = Vec::with_capacity(m);
                 v.resize(m, None);
                 v
             },
-            field_refs: Vec::new_in(alloc),
-            unique: Vec::new_in(alloc),
-            exact: Vec::new_in(alloc),
-            touched: Vec::new_in(alloc),
+            field_refs: Vec::new(),
+            unique: Vec::new(),
+            exact: Vec::new(),
+            touched: Vec::new(),
             moved_temp: {
-                let mut v = Vec::with_capacity_in(crate::index32(flow.locals), alloc);
+                let mut v = Vec::with_capacity(crate::index32(flow.locals));
                 v.resize(crate::index32(flow.locals), None);
                 v
             },
             drop_with_env: None,
-            alloc,
         };
         for _ in 0..flow.locals {
-            p.rows.push(Vec::new_in(alloc));
+            p.rows.push(Vec::new());
         }
         for (place, &row) in (0..places).map(Place).zip(flow.places.iter()) {
             let q = place.index();
@@ -1709,7 +1701,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             p.at_stmt(s);
             if let Some(on) = p.switch_on(s) {
                 p.edges.push((s, 0, EdgeFact::Is { at: on, pat, unguarded: true }));
-                let mut nots: Vec<EdgeFact, A> = Vec::new_in(alloc);
+                let mut nots: Vec<EdgeFact> = Vec::new();
                 p.not_facts(on, pat, 0, &mut nots);
                 for &f in nots.iter() {
                     p.edges.push((s, 1, f));
@@ -1810,10 +1802,10 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// arguments needs every possible target, regardless of statement order.
     fn find_refs(&mut self) -> Result<(), NotChecked> {
         let flow = self.flow;
-        let mut writes: Vec<(u32, Option<Place>), A> = Vec::new_in(self.alloc);
-        let mut seeds: Vec<(Place, u32), A> = Vec::new_in(self.alloc);
-        let mut forwards: Vec<(u32, u32), A> = Vec::new_in(self.alloc);
-        let mut indirect = Vec::new_in(self.alloc);
+        let mut writes: Vec<(u32, Option<Place>)> = Vec::new();
+        let mut seeds: Vec<(Place, u32)> = Vec::new();
+        let mut forwards: Vec<(u32, u32)> = Vec::new();
+        let mut indirect = Vec::new();
         let bound = NotChecked::Bound {
             what: "the linearity check's mutable loan propagation", limit: (MOST_TOUCHED as u64),
         };
@@ -1943,9 +1935,9 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         seeds.dedup();
         forwards.sort_unstable();
         forwards.dedup();
-        let mut seen: Vec<Option<Place>, A> = Vec::new_in(self.alloc);
+        let mut seen: Vec<Option<Place>> = Vec::new();
         seen.resize(writes.len().checked_add(indirect.len()).ok_or(bound)?, None);
-        let mut stack = Vec::new_in(self.alloc);
+        let mut stack = Vec::new();
         let mut budget = MOST_TOUCHED;
         loop {
             for &(target, start) in seeds.iter() {
@@ -1998,7 +1990,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     fn find_reach(&mut self) -> Result<(), NotChecked> {
         let flow = self.flow;
         let local = |p: Place| flow.places[p.index()].local.0;
-        let mut edges: Vec<(u32, u32), A> = Vec::new_in(self.alloc);
+        let mut edges: Vec<(u32, u32)> = Vec::new();
         let operand = |&x: &Operand| match x {
             Operand::Copy(p) | Operand::Move(p) => Some(local(p)),
             Operand::Const => None,
@@ -2035,10 +2027,10 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         edges.sort_unstable();
         edges.dedup();
         let n = crate::index32(flow.locals);
-        let mut seen: Vec<u32, A> = Vec::new_in(self.alloc);
+        let mut seen: Vec<u32> = Vec::new();
         seen.resize(n, 0);
-        let mut stack: Vec<u32, A> = Vec::new_in(self.alloc);
-        let mut reached: Vec<u32, A> = Vec::new_in(self.alloc);
+        let mut stack: Vec<u32> = Vec::new();
+        let mut reached: Vec<u32> = Vec::new();
         for (i, row) in flow.stmts.iter().enumerate() {
             stack.clear();
             if let StmtKind::Call { args, .. } = row.kind {
@@ -2075,7 +2067,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// After call or drop `s`: each row behind a reference that the code it ran may have written
     /// may hold what its type holds again ([`OPEN`]): a row not [`Pass::unique`], or one whose
     /// local `s` reached ([`Pass::touched`]).
-    fn reopen_reached(&self, st: &mut State<A>, s: Stmt) {
+    fn reopen_reached(&self, st: &mut State, s: Stmt) {
         let lo = self.touched.partition_point(|&(x, _)| x < s.0);
         let hi = self.touched.partition_point(|&(x, _)| x <= s.0);
         let reached = &self.touched[lo..hi];
@@ -2114,7 +2106,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         &self.lends[lo..hi]
     }
 
-    fn generic_sink_at(&mut self, st: &State<A>, s: Stmt, args: blaze_flow::flow::Ops) -> u8 {
+    fn generic_sink_at(&mut self, st: &State, s: Stmt, args: blaze_flow::flow::Ops) -> u8 {
         let flow = self.flow;
         let start = self.generic_sinks.partition_point(|&(stmt, ..)| stmt < s);
         let mut bad = 0;
@@ -2160,7 +2152,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
                     q
                 };
                 let local = flow.places[source.index()].local;
-                if self.resolve_at(&mut ContextUses { state: st, pending: Vec::new_in(self.alloc) }, ty, Some(local), s) != Some(Ok(())) {
+                if self.resolve_at(&mut ContextUses { state: st, pending: Vec::new() }, ty, Some(local), s) != Some(Ok(())) {
                     bad |= bits;
                     break;
                 }
@@ -2169,7 +2161,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             // cannot discharge an unresolved &mut T. Loans alone suffice
             // only when each input has its own proven source.
             let ambient = loans != mutable_inputs || (!direct && (loans == 0 || loans != flow.ops(args).len()));
-            if ambient && self.resolve_at(&mut ContextUses { state: st, pending: Vec::new_in(self.alloc) }, ty, None, s) != Some(Ok(())) {
+            if ambient && self.resolve_at(&mut ContextUses { state: st, pending: Vec::new() }, ty, None, s) != Some(Ok(())) {
                 bad |= bits;
             }
         }
@@ -2214,7 +2206,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         self.flow.places[q].parent.is_some_and(|p| self.mmask[p.index()] & L == 0)
     }
 
-    fn ending_content(&mut self, st: &State<A>, p: Place) -> u8 {
+    fn ending_content(&mut self, st: &State, p: Place) -> u8 {
         let mut bits = self.content(st, p);
         if self.guarded_field(p.index()) && st[p.index()].open != 0 {
             bits |= self.type_holds(p) & L;
@@ -2223,7 +2215,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     }
 
     /// Every row behind a reference or inside a guard may hold its type again.
-    fn reopen_all(&self, st: &mut State<A>) {
+    fn reopen_all(&self, st: &mut State) {
         for &q in self.open_rows.iter() {
             st[q].open = OPEN;
         }
@@ -2231,7 +2223,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
 
     /// The rows behind a reference under `p` (a reference local written anew) may hold what
     /// their types hold again.
-    fn reopen_under(&self, st: &mut State<A>, p: Place) {
+    fn reopen_under(&self, st: &mut State, p: Place) {
         for q in self.subtree(p) {
             if (self.deref[q] || self.guarded_field(q)) && self.open_rows.binary_search(&q).is_ok() {
                 st[q].open = OPEN;
@@ -2241,7 +2233,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
 
     /// Row `at` behind a reference, and every row under it, proved to hold nothing; a row that
     /// is not [`Pass::exact`] (`a[i]`, standing for every element) is not.
-    fn shut(&self, st: &mut State<A>, at: Place) {
+    fn shut(&self, st: &mut State, at: Place) {
         for q in self.subtree(at) {
             if self.deref[q] && self.exact[q] {
                 st[q].open = 0;
@@ -2252,7 +2244,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// Row `at` behind a reference just dropped, and every row under it: nothing is there until
     /// the write that follows the drop (an assignment's), exact or not, since that write is to
     /// the same place.
-    fn shut_dropped(&self, st: &mut State<A>, at: Place) {
+    fn shut_dropped(&self, st: &mut State, at: Place) {
         for q in self.subtree(at) {
             if self.deref[q] || self.guarded_field(q) {
                 st[q].open = 0;
@@ -2264,7 +2256,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// no holder, and no field of `v` holding one (`Option::None`).
     fn variant_empty(&mut self, k: ItemKey, args: &[PTy], v: u32) -> bool {
         let Some(a) = self.types.adt(k) else { return false };
-        if !a.is_enum || a.boxed || a.holder || Types::<A>::mark_bits(a.mark) != 0 {
+        if !a.is_enum || a.boxed || a.holder || Types::mark_bits(a.mark) != 0 {
             return false;
         }
         for f in 0..self.types.field_count(k, v) {
@@ -2329,7 +2321,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     }
 
     /// Each row of `p` kept to the bits it may carry ([`Pass::mmask`]).
-    fn masked(&self, st: &mut State<A>, p: Place) {
+    fn masked(&self, st: &mut State, p: Place) {
         for q in self.subtree(p) {
             st[q].bits &= self.mmask[q];
         }
@@ -2359,7 +2351,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             Ok(PNode::Adt(k, args)) => {
                 let Some(a) = self.types.adt(k) else { return (0, 0) };
                 let args = tys.list(args).unwrap_or(&[]);
-                let own = if downcast.is_some() { 0 } else { Types::<A>::mark_bits(a.mark) };
+                let own = if downcast.is_some() { 0 } else { Types::mark_bits(a.mark) };
                 let mut rest = 0;
                 if a.boxed {
                     if self.child(q, Proj::DerefBox).is_none() {
@@ -2453,7 +2445,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         let n = ops.end - ops.start;
         let node = self.types.tys.node(t);
         if matches!(node, Ok(PNode::Tuple(_) | PNode::Record(..))) {
-            let mut fields = ScratchVec::with_capacity_in(crate::index32(n), self.alloc);
+            let mut fields = Vec::with_capacity(crate::index32(n));
             fields.extend(0..n);
             self.aggs.push((s, None, fields));
         } else if let Ok(PNode::Adt(k, _)) = node {
@@ -2467,7 +2459,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// subpattern with the field it matches. `None`: not a constructor's pattern (a constant's
     /// path, a literal), more subpatterns than fields, or a field the facts do not name: no
     /// narrowing by it (stricter).
-    fn ctor_fields(&mut self, p: PatId) -> Option<(ItemKey, u32, Vec<(u32, PatId), A>)> {
+    fn ctor_fields(&mut self, p: PatId) -> Option<(ItemKey, u32, Vec<(u32, PatId)>)> {
         let body = self.lower.body;
         let shape = *body.pats.get(p.ix())?;
         let Ok((adt, v)) = self.lower.variant_of(p) else { return None };
@@ -2476,7 +2468,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             self.tuple_fields(elems, rest, crate::index32(n))?
         } else if let Pat::Struct { fields, .. } = shape {
             let fields = body.field_pats.get(fields.range()).unwrap_or(&[]);
-            let mut list = Vec::with_capacity_in(fields.len(), self.alloc);
+            let mut list = Vec::with_capacity(fields.len());
             for fp in fields {
                 // An unnamed field makes the whole pattern unusable for narrowing.
                 list.push((self.lower.facts.field(adt, v, fp.name)?, fp.pat));
@@ -2484,7 +2476,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             list.sort_by(|a, b| a.0.cmp(&b.0));
             list
         } else if matches!(shape, Pat::Path(_)) {
-            Vec::new_in(self.alloc)
+            Vec::new()
         } else {
             return None;
         };
@@ -2492,12 +2484,12 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     }
 
     /// Tuple and tuple-struct subpatterns indexed around an optional rest.
-    fn tuple_fields(&self, elems: blaze_typeck::List, rest: Option<u32>, n: usize) -> Option<Vec<(u32, PatId), A>> {
+    fn tuple_fields(&self, elems: blaze_typeck::List, rest: Option<u32>, n: usize) -> Option<Vec<(u32, PatId)>> {
         let subs = self.lower.body.pat_lists.get(elems.range()).unwrap_or(&[]);
         if subs.len() > n {
             return None;
         }
-        let mut list = Vec::with_capacity_in(subs.len(), self.alloc);
+        let mut list = Vec::with_capacity(subs.len());
         for (j, &sp) in subs.iter().enumerate() {
             list.push((crate::lower::field_index(j, subs.len(), n, rest)?, sp));
         }
@@ -2545,7 +2537,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
                 let mut b = if unguarded && a.mark == Mark::MustHandle && a.is_enum {
                     0
                 } else {
-                    Types::<A>::mark_bits(a.mark)
+                    Types::mark_bits(a.mark)
                 };
                 if a.holder {
                     b |= self.types.apply(Holds::ALL_ARGS, args);
@@ -2564,7 +2556,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// variant of an enum ruled out when the pattern is that variant with irrefutable
     /// subpatterns; each alternative's when it is an or-pattern; at a tuple's element row when
     /// one element alone is refutable.
-    fn not_facts(&mut self, on: Place, pat: PatId, depth: u32, out: &mut Vec<EdgeFact, A>) {
+    fn not_facts(&mut self, on: Place, pat: PatId, depth: u32, out: &mut Vec<EdgeFact>) {
         if depth > MOST_PATH || self.untracked(on) {
             return;
         }
@@ -2625,7 +2617,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         let Some(Expr::Match { arms, .. }) = body.exprs.get(e.ix()).copied() else { return };
         let arm_ids = 0..arms.len;
         let arms = body.arms.get(arms.range()).unwrap_or(&[]);
-        let mut nots: Vec<EdgeFact, A> = Vec::new_in(self.alloc);
+        let mut nots: Vec<EdgeFact> = Vec::new();
         for (i, arm) in arm_ids.zip(arms) {
             let unguarded = arm.guard.is_none();
             for &n in nots.iter() {
@@ -2638,7 +2630,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         }
     }
 
-    fn content(&self, st: &State<A>, p: Place) -> u8 {
+    fn content(&self, st: &State, p: Place) -> u8 {
         let mut b = 0;
         for q in self.subtree(p) {
             b |= (st[q].bits & OWN) | (st[q].bits >> REST_SHIFT);
@@ -2656,7 +2648,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         self.subtree_places(p).map(Place::index)
     }
 
-    fn zero(&self, st: &mut State<A>, p: Place) {
+    fn zero(&self, st: &mut State, p: Place) {
         for q in self.subtree(p) {
             st[q].bits = 0;
             st[q].origin = None;
@@ -2665,7 +2657,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
 
     /// A call may store anything of the target's type or leave it untouched.
     /// Its result, unlike a loan target, is cleared first by the caller.
-    fn fill(&self, st: &mut State<A>, p: Place) {
+    fn fill(&self, st: &mut State, p: Place) {
         for q in self.subtree(p) {
             st[q].bits |= self.own[q] | (self.rest[q] << REST_SHIFT);
         }
@@ -2709,7 +2701,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// temporary the pattern splits into `.0`, `.1`, `.2` (blaze-cli peer.rs `run`, check-13).
     /// A source row with no counterpart under `dest` puts its bits into the deepest one (the
     /// second loop), so nothing the source may hold is lost.
-    fn write_from(&self, st: &mut State<A>, dest: Place, src: Place, snap: &[SavedRow]) {
+    fn write_from(&self, st: &mut State, dest: Place, src: Place, snap: &[SavedRow]) {
         for place in self.subtree_places(dest) {
             let q = place.index();
             let Some((path, n)) = self.path(dest, place) else {
@@ -2767,7 +2759,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         self.masked(st, dest);
     }
 
-    fn snapshot(&self, st: &State<A>, p: Place, v: &mut Vec<SavedRow, A>) {
+    fn snapshot(&self, st: &State, p: Place, v: &mut Vec<SavedRow>) {
         for place in self.subtree_places(p) {
             let row = st[place.index()];
             v.push((place, row.bits, row.origin));
@@ -2795,7 +2787,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             return Ok(());
         }
         let flow = self.flow;
-        let mut initializers = Vec::new_in(self.alloc);
+        let mut initializers = Vec::new();
         initializers.resize(crate::index32(flow.locals), (0u32, None));
         for (i, pair) in flow.stmts.windows(2).enumerate() {
             let [first, second] = pair else { continue };
@@ -2864,7 +2856,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
 
     /// A projection move does not discharge its enclosing linear obligations.
     /// Must-handle values retain their existing payload-consumption rule.
-    fn moved(&self, st: &mut State<A>, p: Place) {
+    fn moved(&self, st: &mut State, p: Place) {
         self.zero(st, p);
         let mut cur = self.flow.places[p.index()].parent;
         while let Some(a) = cur {
@@ -2873,14 +2865,14 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         }
     }
 
-    fn found(out: &mut Vec<LinearFinding, A>, s: blaze_flow::flow::Span, kind: LinearKind, bits: u8) {
+    fn found(out: &mut Vec<LinearFinding>, s: blaze_flow::flow::Span, kind: LinearKind, bits: u8) {
         out.push(LinearFinding { lo: s.lo, hi: s.hi, kind, must_handle: bits & L == 0 });
     }
 
     /// Resolve the old value at a drop or overwrite. A partially moved aggregate may
     /// have only projected rows left. Never excuse a live own mark or uncovered field
     /// on the strength of a different field's destructor.
-    fn drop_finding(&mut self, st: &mut State<A>, p: Place, s: Stmt, bits: u8, ordinary: LinearKind) -> Option<LinearKind> {
+    fn drop_finding(&mut self, st: &mut State, p: Place, s: Stmt, bits: u8, ordinary: LinearKind) -> Option<LinearKind> {
         if bits == 0 {
             return None;
         }
@@ -2889,7 +2881,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         }
         let local = self.flow.places[p.index()].local;
         let Some(ty) = self.ty[p.index()] else { return Some(ordinary) };
-        let mut uses = ContextUses { state: st, pending: Vec::new_in(self.alloc) };
+        let mut uses = ContextUses { state: st, pending: Vec::new() };
         let finding = self.drop_error(&mut uses, p, ty, local, s, ordinary);
         let ContextUses { pending, .. } = uses;
         if finding.is_none() && ordinary != LinearKind::HeldByFnClosure {
@@ -2906,7 +2898,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         finding
     }
 
-    fn drop_error(&mut self, uses: &mut ContextUses<'_, A>, p: Place, ty: PTy, local: Local, s: Stmt, ordinary: LinearKind) -> Option<LinearKind> {
+    fn drop_error(&mut self, uses: &mut ContextUses<'_>, p: Place, ty: PTy, local: Local, s: Stmt, ordinary: LinearKind) -> Option<LinearKind> {
         let whole = self.resolve_at(uses, ty, Some(local), s);
         let st = uses.state;
         if whole == Some(Ok(())) {
@@ -2934,13 +2926,13 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         None
     }
 
-    fn resolve_at(&mut self, uses: &mut ContextUses<'_, A>, ty: PTy, source: Option<Local>, s: Stmt) -> Option<Result<(), LinearKind>> {
+    fn resolve_at(&mut self, uses: &mut ContextUses<'_>, ty: PTy, source: Option<Local>, s: Stmt) -> Option<Result<(), LinearKind>> {
         self.resolve_captures(uses, ty, source, s, 0)
     }
 
     // Closure environments have no nominal ADT head. Discharge every owned capture
     // in the enclosing flow, without lending its capabilities to the closure body.
-    fn resolve_captures(&mut self, uses: &mut ContextUses<'_, A>, ty: PTy, source: Option<Local>, s: Stmt, depth: u32) -> Option<Result<(), LinearKind>> {
+    fn resolve_captures(&mut self, uses: &mut ContextUses<'_>, ty: PTy, source: Option<Local>, s: Stmt, depth: u32) -> Option<Result<(), LinearKind>> {
         if depth >= MOST_TY_DEPTH {
             return None;
         }
@@ -3011,7 +3003,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         resolved.then_some(Ok(()))
     }
 
-    fn resolve_elements(&mut self, uses: &mut ContextUses<'_, A>, elems: &[PTy], held: u64, source: Option<Local>, s: Stmt, depth: u32) -> Option<Result<(), LinearKind>> {
+    fn resolve_elements(&mut self, uses: &mut ContextUses<'_>, elems: &[PTy], held: u64, source: Option<Local>, s: Stmt, depth: u32) -> Option<Result<(), LinearKind>> {
         if elems.len() > 64 {
             return None;
         }
@@ -3026,7 +3018,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         Some(Ok(()))
     }
 
-    fn resolve_binding(&mut self, uses: &mut ContextUses<'_, A>, p_ty: PTy, source: Option<Local>, s: Stmt) -> Option<Result<(), LinearKind>> {
+    fn resolve_binding(&mut self, uses: &mut ContextUses<'_>, p_ty: PTy, source: Option<Local>, s: Stmt) -> Option<Result<(), LinearKind>> {
         if !self.types.lin.may_have_drop_with(self.types.tys, p_ty) {
             return None;
         }
@@ -3036,7 +3028,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         // order. ABI position alone cannot tell when a capability goes out of scope.
 
         if self.drop_with_env.is_none() {
-            self.drop_with_env = Some(DropWithFlowEnv::build(flow, &lower.identity, self.alloc));
+            self.drop_with_env = Some(DropWithFlowEnv::build(flow, &lower.identity));
         }
         let Some(env) = self.drop_with_env.as_mut().and_then(|o| o.as_mut()) else {
             return Some(Err(LinearKind::DropWithMissing));
@@ -3142,7 +3134,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             let borrow = if flow.loans.is_empty() {
                 BorrowState::Unborrowed
             } else {
-                let queries = env.queries.get_or_insert_with(|| blaze_flow::LocalBorrowQueries::new(flow, self.alloc));
+                let queries = env.queries.get_or_insert_with(|| blaze_flow::LocalBorrowQueries::new(flow));
                 match queries.local_borrow_state(&env.loan_facts, s, l) {
                     LocalBorrowState::Unborrowed => BorrowState::Unborrowed,
                     LocalBorrowState::SharedBorrowed => BorrowState::SharedBorrowed,
@@ -3266,7 +3258,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// A drop point: what `p` still holds is reported (when `out` is given) and cleared.
     /// If any live row in `p`'s subtree came from a partial `{ .. }` match-arm pattern
     /// (`Row::origin`), reports that exact pattern span instead of the enclosing scope's `{`.
-    fn ends(&mut self, st: &mut State<A>, p: Place, s: Stmt, out: Option<&mut Vec<LinearFinding, A>>) {
+    fn ends(&mut self, st: &mut State, p: Place, s: Stmt, out: Option<&mut Vec<LinearFinding>>) {
         if self.untracked(p) {
             if self.deref[p.index()] {
                 self.check_referent(st, p, s, out);
@@ -3284,7 +3276,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         self.zero(st, p);
     }
 
-    fn check_referent(&mut self, st: &mut State<A>, p: Place, s: Stmt, out: Option<&mut Vec<LinearFinding, A>>) {
+    fn check_referent(&mut self, st: &mut State, p: Place, s: Stmt, out: Option<&mut Vec<LinearFinding>>) {
         if st[p.index()].open == 0 {
             return;
         }
@@ -3297,7 +3289,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     }
 
     /// One statement on `st`; findings go to `out` when it is given (the last pass).
-    fn step(&mut self, s: Stmt, st: &mut State<A>, mut out: Option<&mut Vec<LinearFinding, A>>) {
+    fn step(&mut self, s: Stmt, st: &mut State, mut out: Option<&mut Vec<LinearFinding>>) {
         self.at_stmt(s);
         let row = self.flow.stmt(s);
         // Replay from the fixed point sees every use reachable from a
@@ -3319,7 +3311,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             StmtKind::Assign { dest, value } => {
                 match value {
                     Value::Use(Operand::Move(src) | Operand::Copy(src)) => {
-                        let mut snap = Vec::new_in(self.alloc);
+                        let mut snap = Vec::new();
                         self.snapshot(st, src, &mut snap);
                         if matches!(value, Value::Use(Operand::Move(_))) {
                             self.moved(st, src);
@@ -3450,7 +3442,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
 
     /// A write to `dest`: an overwrite of what it holds is reported; through a reference, the
     /// old value behind it is dropped untracked.
-    fn write_dest(&mut self, st: &mut State<A>, dest: Place, s: Stmt, out: Option<&mut Vec<LinearFinding, A>>) {
+    fn write_dest(&mut self, st: &mut State, dest: Place, s: Stmt, out: Option<&mut Vec<LinearFinding>>) {
         if self.flow.places[dest.index()].local == Local(0) {
             return;
         }
@@ -3480,7 +3472,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         self.reopen_under(st, dest);
     }
 
-    fn aggregate(&mut self, st: &mut State<A>, dest: Place, s: Stmt, ops: blaze_flow::flow::Ops, mut out: Option<&mut Vec<LinearFinding, A>>) {
+    fn aggregate(&mut self, st: &mut State, dest: Place, s: Stmt, ops: blaze_flow::flow::Ops, mut out: Option<&mut Vec<LinearFinding>>) {
         let flow = self.flow;
         let operands = flow.ops(ops);
         // Fn and FnMut cannot consume a by-value capture through their receiver.
@@ -3499,8 +3491,8 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             }
         }
         // One flat snapshot, with an end offset per operand. Moves affect later reads.
-        let mut saved = Vec::new_in(self.alloc);
-        let mut ends = Vec::with_capacity_in(operands.len(), self.alloc);
+        let mut saved = Vec::new();
+        let mut ends = Vec::with_capacity(operands.len());
         for &o in operands {
             if let Operand::Move(p) | Operand::Copy(p) = o {
                 self.snapshot(st, p, &mut saved);
@@ -3588,7 +3580,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// ([`CANCEL`]) is followed holding nothing: the future is dropped by its owner there, as an
     /// unwind is (rule 3: neither is walked; a linear value live there was the `Suspend`'s
     /// finding).
-    fn edge(&mut self, s: Stmt, k: u32, st: &mut State<A>) {
+    fn edge(&mut self, s: Stmt, k: u32, st: &mut State) {
         if k == CANCEL {
             st.clear();
             self.reopen_all(st);
@@ -3603,7 +3595,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         }
     }
 
-    fn apply_fact(&mut self, st: &mut State<A>, fact: EdgeFact) {
+    fn apply_fact(&mut self, st: &mut State, fact: EdgeFact) {
         match fact {
             EdgeFact::Is { at, pat, unguarded } => self.narrow(st, at, pat, unguarded, 0),
             EdgeFact::Pending { at } => {
@@ -3664,7 +3656,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// alone or as a tuple's field) passes the pattern on to that place (default binding modes
     /// match `None` against `&Option<_>` as against the option), never as a consuming test
     /// (`unguarded` false: a test through a shared reference ends no error).
-    fn narrow(&mut self, st: &mut State<A>, at: Place, pat: PatId, unguarded: bool, depth: u32) {
+    fn narrow(&mut self, st: &mut State, at: Place, pat: PatId, unguarded: bool, depth: u32) {
         if depth > MOST_PATH {
             return;
         }
@@ -3700,7 +3692,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
                 }
                 // Narrowing can only clear existing bits or give a live
                 // row a pattern origin. No alternative creates a new row.
-                let mut saved = Vec::new_in(self.alloc);
+                let mut saved = Vec::new();
                 saved.extend(st.occupied().map(|(p, row)| (p, row, Row::default())));
                 for &a in body.pat_lists.get(alts.range()).unwrap_or(&[]) {
                     st.restore(saved.iter().map(|&(p, row, _)| (p, row)));
@@ -3736,7 +3728,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     #[expect(clippy::too_many_arguments, reason = "state, row, field types, subpatterns, pattern span, guard and depth")]
     fn narrow_fields(
         &mut self,
-        st: &mut State<A>,
+        st: &mut State,
         at: Place,
         fields: FieldTypes<'_>,
         subs: &[(u32, PatId)],
@@ -3898,7 +3890,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
     /// After statement `s` of the last pass: each row with a bit set in `st`, as
     /// `p<row>=<own>/<rest>` (`L` linear, `M` must-handle, `-` none), and each row behind a
     /// reference proved empty as `p<row>=shut` ([`OPEN`]).
-    fn show_rows(&self, w: &mut (dyn Write + '_), s: u32, st: &State<A>) -> core::fmt::Result {
+    fn show_rows(&self, w: &mut (dyn Write + '_), s: u32, st: &State) -> core::fmt::Result {
         let row = self.flow.stmt(Stmt(s));
         write!(w, "  s{s} {} {}..{}:", stmt_word(&row.kind), row.span.lo, row.span.hi)?;
         let m = self.flow.places.len();
@@ -3914,7 +3906,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         writeln!(w)
     }
 
-    fn run(&mut self, args_live: bool, consumes_params: u64, out: &mut Vec<LinearFinding, A>, mut show: Option<&mut (dyn Write + '_)>, of: Option<ExprId>) -> Result<(), NotChecked> {
+    fn run(&mut self, args_live: bool, consumes_params: u64, out: &mut Vec<LinearFinding>, mut show: Option<&mut (dyn Write + '_)>, of: Option<ExprId>) -> Result<(), NotChecked> {
         let (nb, m) = (self.flow.blocks.len(), self.flow.places.len());
         // The dump is a test's and a debugging lane's view (`show`); a failed write to it loses
         // only the view, never a finding, so its `fmt::Result` is not the check's.
@@ -3927,14 +3919,14 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         // Two reusable transfer buffers use place indices directly. Only the
         // nonempty rows survive at a block entry, including across back edges.
         let mut budget = MOST_STATE_BYTES;
-        let mut slots = Vec::new_in(self.alloc);
+        let mut slots = Vec::new();
         slots.resize(m, None);
-        let mut entry = Vec::with_capacity_in(nb, self.alloc);
+        let mut entry = Vec::with_capacity(nb);
         for _ in 0..nb {
-            entry.push(Vec::new_in(self.alloc));
+            entry.push(Vec::new());
         }
-        let mut cur = State::new_in(m, self.alloc);
-        let mut reached: Vec<bool, A> = Vec::new_in(self.alloc);
+        let mut cur = State::new_in(m);
+        let mut reached: Vec<bool> = Vec::new();
         reached.resize(nb, false);
         let start = self.flow.stmt_block[self.flow.entry().index()];
         if args_live {
@@ -3952,14 +3944,14 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         cur.join_into(&mut entry[start.index()], &mut slots, &mut budget)?;
         reached[start.index()] = true;
         let dirty_wlen = nb.div_ceil(64);
-        let mut dirty_words: Vec<u64, A> = Vec::with_capacity_in(dirty_wlen, self.alloc);
+        let mut dirty_words: Vec<u64> = Vec::with_capacity(dirty_wlen);
         dirty_words.resize(dirty_wlen, 0u64);
         dirty_words[start.index() / 64] |= 1u64 << (start.index() % 64);
-        let mut edge = State::new_in(m, self.alloc);
-        let mut targets: Vec<(Block, Option<(Stmt, u32)>), A> = Vec::new_in(self.alloc);
+        let mut edge = State::new_in(m);
+        let mut targets: Vec<(Block, Option<(Stmt, u32)>)> = Vec::new();
         // Each row's bits only grow: four row bits, OPEN, origin and context move.
-        let blocks = (nb as u64);
-        let limit = blocks.saturating_mul((m as u64)).saturating_mul(7)
+        let blocks = nb as u64;
+        let limit = blocks.saturating_mul(m as u64).saturating_mul(7)
             .saturating_add(blocks).saturating_add(1);
         let mut pops = 0u64;
         // Word-parallel 64-block bitset pop preserving exact lowest-block-index order.

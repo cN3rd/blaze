@@ -24,10 +24,10 @@
 //! (the other side is not the same alias).
 // #![blaze::sans_io]
 
-use core::alloc::Allocator;
 
-use blaze_flow::{ScratchVec, flow::Origin};
-use blaze_own::FixedVec;
+use alloc::vec::Vec;
+use blaze_flow::flow::Origin;
+use arrayvec::ArrayVec;
 use blaze_query::Answer;
 use blaze_typeck::region_facts::{ClauseView, ColView, Outlives, ParamsView, RegionsUnread};
 use blaze_typeck::regions::Region;
@@ -330,16 +330,16 @@ pub(crate) enum TypeAt<'c> {
 }
 
 /// Contiguous inline-first buffer: zero heap allocation up to `N` items, spilling to a single
-/// `ScratchVec<T, A>` only past `N`. Always exposes a contiguous slice for `env_types`, inputs, clauses.
-pub(crate) enum SmallBuf<T, const N: usize, A: Allocator> {
-    Inline { buf: FixedVec<T, N>, alloc: A },
-    Heap(ScratchVec<T, A>),
+/// `Vec<T>` only past `N`. Always exposes a contiguous slice for `env_types`, inputs, clauses.
+pub(crate) enum SmallBuf<T, const N: usize> {
+    Inline { buf: ArrayVec<T, N> },
+    Heap(Vec<T>),
 }
 
-impl<T, const N: usize, A: Allocator + Copy> SmallBuf<T, N, A> {
+impl<T, const N: usize> SmallBuf<T, N> {
     #[inline]
-    pub(crate) fn new_in(alloc: A) -> Self {
-        Self::Inline { buf: FixedVec::new(), alloc }
+    pub(crate) fn new_in() -> Self {
+        Self::Inline { buf: ArrayVec::new() }
     }
 
     #[inline]
@@ -384,11 +384,10 @@ impl<T, const N: usize, A: Allocator + Copy> SmallBuf<T, N, A> {
 
     #[cold]
     fn spill(&mut self, extra: usize) {
-        let Self::Inline { buf, alloc } = self else { return };
-        let alloc = *alloc;
+        let Self::Inline { buf, .. } = self else { return };
         let cap = N.saturating_mul(2).max(buf.len().saturating_add(extra));
-        let mut v = ScratchVec::with_capacity_in(cap, alloc);
-        v.extend(core::mem::replace(buf, FixedVec::new()));
+        let mut v = Vec::with_capacity(cap);
+        v.extend(core::mem::replace(buf, ArrayVec::new()));
         *self = Self::Heap(v);
     }
 
@@ -408,10 +407,10 @@ impl<T, const N: usize, A: Allocator + Copy> SmallBuf<T, N, A> {
     pub(crate) fn push(&mut self, value: T) {
         match self {
             Self::Inline { buf, .. } => {
-                if let Err(full) = buf.push(value) {
+                if let Err(full) = buf.try_push(value) {
                     self.spill(1);
                     if let Self::Heap(v) = self {
-                        v.push(full.value);
+                        v.push(full.element());
                     }
                 }
             }
@@ -425,7 +424,7 @@ impl<T, const N: usize, A: Allocator + Copy> SmallBuf<T, N, A> {
     }
 }
 
-impl<T: Copy, const N: usize, A: Allocator + Copy> SmallBuf<T, N, A> {
+impl<T: Copy, const N: usize> SmallBuf<T, N> {
     #[inline]
     pub(crate) fn resize(&mut self, new_len: usize, value: T) {
         let cur = self.len();
@@ -452,34 +451,38 @@ impl<T: Copy, const N: usize, A: Allocator + Copy> SmallBuf<T, N, A> {
 /// Four LIFO pools (`envs`, `regs`, `late`, `types`) and a shared change pool let
 /// `truncate` and `clear` reclaim space without per-environment allocation.
 /// `types` stays inline up to 16 entries so typical calls never allocate on the heap for it.
-pub struct Envs<'c, A: Allocator> {
-    envs: ScratchVec<EnvMeta, A>,
-    regs: ScratchVec<Option<Reg>, A>,
-    late: ScratchVec<(u32, u32, Origin), A>,
-    types: SmallBuf<Option<Side<'c>>, 16, A>,
-    changes: SmallBuf<Change<'c>, 4, A>,
+pub struct Envs<'c> {
+    envs: Vec<EnvMeta>,
+    regs: Vec<Option<Reg>>,
+    late: Vec<(u32, u32, Origin)>,
+    types: SmallBuf<Option<Side<'c>>, 16>,
+    changes: SmallBuf<Change<'c>, 4>,
     free_change: usize,
     epoch: u64,
     owner: Option<EnvId>,
-    alloc: A,
 }
 
 /// Lifetime-free storage pools of [`Envs`], moved in and out of [`crate::CallScratch`].
-pub(crate) struct EnvPools<A: Allocator> {
-    envs: ScratchVec<EnvMeta, A>,
-    regs: ScratchVec<Option<Reg>, A>,
-    late: ScratchVec<(u32, u32, Origin), A>,
+pub(crate) struct EnvPools {
+    envs: Vec<EnvMeta>,
+    regs: Vec<Option<Reg>>,
+    late: Vec<(u32, u32, Origin)>,
 }
 
-impl<A: Allocator + Copy> EnvPools<A> {
-    pub(crate) fn new_in(alloc: A) -> Self {
-        Self { envs: ScratchVec::new_in(alloc), regs: ScratchVec::new_in(alloc), late: ScratchVec::new_in(alloc) }
+impl EnvPools {
+    pub(crate) fn new_in() -> Self {
+        Self { envs: Vec::new(), regs: Vec::new(), late: Vec::new() }
     }
 
     pub(crate) fn clear(&mut self) {
         self.envs.clear();
         self.regs.clear();
         self.late.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn storage(&self) -> [*const (); 3] {
+        [self.envs.as_ptr().cast(), self.regs.as_ptr().cast(), self.late.as_ptr().cast()]
     }
 }
 
@@ -520,37 +523,35 @@ fn late_origin(late: &[(u32, u32, Origin)], binder: u32, var: u32) -> Option<Ori
     }
 }
 
-impl<'c, A: Allocator + Copy> Envs<'c, A> {
-    pub fn new_in(alloc: A) -> Envs<'c, A> {
+impl<'c> Envs<'c> {
+    pub fn new_in() -> Envs<'c> {
         Envs {
-            envs: ScratchVec::new_in(alloc),
-            regs: ScratchVec::new_in(alloc),
-            late: ScratchVec::new_in(alloc),
-            types: SmallBuf::new_in(alloc),
-            changes: SmallBuf::new_in(alloc),
+            envs: Vec::new(),
+            regs: Vec::new(),
+            late: Vec::new(),
+            types: SmallBuf::new_in(),
+            changes: SmallBuf::new_in(),
             free_change: END_CHANGE,
             epoch: 0,
             owner: None,
-            alloc,
         }
     }
 
-    pub(crate) fn from_pools(mut pools: EnvPools<A>, alloc: A) -> Envs<'c, A> {
+    pub(crate) fn from_pools(mut pools: EnvPools) -> Envs<'c> {
         pools.clear();
         Envs {
             envs: pools.envs,
             regs: pools.regs,
             late: pools.late,
-            types: SmallBuf::new_in(alloc),
-            changes: SmallBuf::new_in(alloc),
+            types: SmallBuf::new_in(),
+            changes: SmallBuf::new_in(),
             free_change: END_CHANGE,
             epoch: 0,
             owner: None,
-            alloc,
         }
     }
 
-    pub(crate) fn into_pools(self) -> EnvPools<A> {
+    pub(crate) fn into_pools(self) -> EnvPools {
         EnvPools { envs: self.envs, regs: self.regs, late: self.late }
     }
 
@@ -566,9 +567,6 @@ impl<'c, A: Allocator + Copy> Envs<'c, A> {
         self.owner = None;
     }
 
-    pub(crate) fn alloc(&self) -> A {
-        self.alloc
-    }
 
     pub(crate) fn len(&self) -> usize {
         self.envs.len()
@@ -957,12 +955,12 @@ impl<'c, A: Allocator + Copy> Envs<'c, A> {
 
 /// A callee's signature at one call: its inputs, output and clauses as sides and instantiated
 /// clauses, over its environments.
-pub struct Inst<'c, A: Allocator> {
+pub struct Inst<'c> {
     pub item: ItemKey,
-    pub inputs: ScratchVec<Side<'c>, A>,
+    pub inputs: Vec<Side<'c>>,
     pub output: Side<'c>,
-    pub clauses: ScratchVec<Clause<'c>, A>,
-    pub envs: Envs<'c, A>,
+    pub clauses: Vec<Clause<'c>>,
+    pub envs: Envs<'c>,
 }
 
 /// The lifetime parameters a callee is instantiated over.
@@ -981,7 +979,7 @@ pub(crate) trait PushBuf<T> {
     fn push_buf(&mut self, value: T);
 }
 
-impl<T, A: Allocator> PushBuf<T> for ScratchVec<T, A> {
+impl<T> PushBuf<T> for Vec<T> {
     #[inline]
     fn clear_buf(&mut self) {
         self.clear();
@@ -996,7 +994,7 @@ impl<T, A: Allocator> PushBuf<T> for ScratchVec<T, A> {
     }
 }
 
-impl<T, const N: usize, A: Allocator + Copy> PushBuf<T> for SmallBuf<T, N, A> {
+impl<T, const N: usize> PushBuf<T> for SmallBuf<T, N> {
     #[inline]
     fn clear_buf(&mut self) {
         self.clear();
@@ -1013,22 +1011,22 @@ impl<T, const N: usize, A: Allocator + Copy> PushBuf<T> for SmallBuf<T, N, A> {
 
 /// Instantiates `callee` into reusable `envs`, `inputs_out`, and `clauses_out` buffers (clearing
 /// them first so their capacities are reused across calls), returning the instantiated output.
-pub fn instantiate_into<'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn instantiate_into<'c>(
     callee: Callee<'c>,
     generics: GenericArgs<'_>,
     fresh: &mut impl FnMut(Late) -> Origin,
-    envs: &mut Envs<'c, A>,
-    inputs_out: &mut ScratchVec<Side<'c>, A>,
-    clauses_out: &mut ScratchVec<Clause<'c>, A>,
+    envs: &mut Envs<'c>,
+    inputs_out: &mut Vec<Side<'c>>,
+    clauses_out: &mut Vec<Clause<'c>>,
 ) -> Result<Side<'c>, Refused> {
     instantiate_into_buf(callee, generics, fresh, envs, inputs_out, clauses_out)
 }
 
-pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn instantiate_into_buf<'c>(
     callee: Callee<'c>,
     generics: GenericArgs<'_>,
     fresh: &mut impl FnMut(Late) -> Origin,
-    envs: &mut Envs<'c, A>,
+    envs: &mut Envs<'c>,
     inputs_out: &mut impl PushBuf<Side<'c>>,
     clauses_out: &mut impl PushBuf<Clause<'c>>,
 ) -> Result<Side<'c>, Refused> {
@@ -1045,7 +1043,7 @@ pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy + core::alloc::Alloca
     };
     let malformed = |node: PTy, what: Bad| Refused::Malformed { item, node, what };
     let step_bound = || malformed(output.ty, Bad::StepBound);
-    let types_len = blaze_own::blaze_int::len32(generics.types.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed(cause)))?;
+    let types_len = u32::try_from(generics.types.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: generics.types.len(), cause }))?;
     pool_end(0, types_len).ok_or_else(step_bound)?;
     // This is the first environment after clear. No pool has a prefix.
     let (regs_start, late_start, types_start) = (0, 0, 0);
@@ -1084,7 +1082,7 @@ pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy + core::alloc::Alloca
             for a in generics.types {
                 envs.types.push(Some(Side::caller(*a)));
             }
-            let id = EnvId(blaze_own::blaze_int::len32(envs.envs.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed(cause)))?);
+            let id = EnvId(u32::try_from(envs.envs.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: envs.envs.len(), cause }))?);
             envs.envs.push(EnvMeta {
                 mode: Mode::Item { bindable: false, gat_base: count },
                 delta: None,
@@ -1116,15 +1114,15 @@ pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy + core::alloc::Alloca
             // The binder's variables, fresh once each, in column order (inputs, then output).
             // Freeze the dense prefix on the first gap. Allocate fresh origins on first
             // encounter, but append the sparse suffix in key order for binary search.
-            let mut sparse = alloc::collections::BTreeMap::new_in(envs.alloc);
+            let mut sparse = alloc::collections::BTreeMap::new();
             for t in inputs.iter().chain(core::iter::once(&output)) {
                 for r in t.col {
                     if let Region::Late { binder: b, var } = *r {
-                        let dense = blaze_own::blaze_int::len32(envs.late.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed(cause)))?;
+                        let dense = u32::try_from(envs.late.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: envs.late.len(), cause }))?;
                         if b != binder || var < dense {
                             continue;
                         }
-                        let suffix = blaze_own::blaze_int::len32(sparse.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed(cause)))?;
+                        let suffix = u32::try_from(sparse.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: sparse.len(), cause }))?;
                         if dense.saturating_add(suffix) >= MOST_WALK_STEPS {
                             if sparse.contains_key(&var) {
                                 continue;
@@ -1142,8 +1140,8 @@ pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy + core::alloc::Alloca
             for (var, origin) in sparse {
                 envs.late.push((binder, var, origin));
             }
-            let late_len = blaze_own::blaze_int::len32(envs.late.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed(cause)))?;
-            let id = EnvId(blaze_own::blaze_int::len32(envs.envs.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed(cause)))?);
+            let late_len = u32::try_from(envs.late.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: envs.late.len(), cause }))?;
+            let id = EnvId(u32::try_from(envs.envs.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: envs.envs.len(), cause }))?);
             envs.envs.push(EnvMeta {
                 mode: Mode::Owner { binder: Some(binder) },
                 delta: None,
@@ -1167,7 +1165,7 @@ pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy + core::alloc::Alloca
     for t in inputs {
         inputs_out.push_buf(sig_side(*t));
     }
-    let known = |envs: &Envs<'c, A>, r: Region| -> Result<Reg, Refused> {
+    let known = |envs: &Envs<'c>, r: Region| -> Result<Reg, Refused> {
         match envs.reg(e0, r).map_err(|w| malformed(output.ty, w))? {
             RegAt::Known(reg) => Ok(reg),
             RegAt::Unbound { param, .. } => Err(malformed(output.ty, Bad::Unconstrained { index: param })),
@@ -1194,26 +1192,25 @@ pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy + core::alloc::Alloca
 /// the instantiated binder's fresh (`fresh`, called once per region in `Param` order, then per
 /// binder variable in column order), its clauses instantiated. Normalization is done as the
 /// relation meets an alias (relate.rs `normalize`), with the same environments.
-pub fn instantiate<'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn instantiate<'c>(
     callee: Callee<'c>,
     generics: GenericArgs<'_>,
     fresh: &mut impl FnMut(Late) -> Origin,
-    alloc: A,
-) -> Result<Inst<'c, A>, Refused> {
+) -> Result<Inst<'c>, Refused> {
     let item = callee.item();
-    let mut envs: Envs<'c, A> = Envs::new_in(alloc);
-    let mut inputs = ScratchVec::new_in(alloc);
-    let mut clauses = ScratchVec::new_in(alloc);
+    let mut envs: Envs<'c> = Envs::new_in();
+    let mut inputs = Vec::new();
+    let mut clauses = Vec::new();
     let output = instantiate_into(callee, generics, fresh, &mut envs, &mut inputs, &mut clauses)?;
     Ok(Inst { item, inputs, output, clauses, envs })
 }
 
 /// [`split_fn_col`], writing the inputs into a reusable `inputs_out` buffer (cleared first).
-pub fn split_fn_col_into<'c, A: Allocator>(
+pub fn split_fn_col_into<'c>(
     types: &dyn RegionTypes,
     item: ItemKey,
     col: ColView<'c>,
-    inputs_out: &mut ScratchVec<Typed<'c>, A>,
+    inputs_out: &mut Vec<Typed<'c>>,
 ) -> Result<Typed<'c>, Refused> {
     inputs_out.clear();
     let root = col.ty();
@@ -1240,13 +1237,12 @@ pub fn split_fn_col_into<'c, A: Allocator>(
 
 /// A fn's signature column (laid over `fn(inputs..) -> output`, D148) split into its inputs and
 /// output, each with its own slots.
-pub fn split_fn_col<'c, A: Allocator>(
+pub fn split_fn_col<'c>(
     types: &dyn RegionTypes,
     item: ItemKey,
     col: ColView<'c>,
-    alloc: A,
-) -> Result<(ScratchVec<Typed<'c>, A>, Typed<'c>), Refused> {
-    let mut inputs = ScratchVec::new_in(alloc);
+) -> Result<(Vec<Typed<'c>>, Typed<'c>), Refused> {
+    let mut inputs = Vec::new();
     let output = split_fn_col_into(types, item, col, &mut inputs)?;
     Ok((inputs, output))
 }

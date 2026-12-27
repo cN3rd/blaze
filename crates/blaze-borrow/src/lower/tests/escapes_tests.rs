@@ -11,7 +11,6 @@
 use blaze_flow::flow::Origin;
 
 use crate::lower::{External, escapes_closure};
-use super::region_fixture::alloc;
 
 const EXTERNALS: &[(Origin, External)] = &[(Origin(0), External::Late), (Origin(1), External::Capture(1)), (Origin(2), External::SigOwner(0))];
 
@@ -19,7 +18,7 @@ const EXTERNALS: &[(Origin, External)] = &[(Origin(0), External::Late), (Origin(
 /// `user_keeps`). Prints "late into capture, nothing known: true".
 #[test]
 fn a_late_region_into_a_capture_with_nothing_known_escapes() {
-    let got = escapes_closure(EXTERNALS, &[], Origin(0), Origin(1), alloc());
+    let got = escapes_closure(EXTERNALS, &[], Origin(0), Origin(1));
     std::println!("late into capture, nothing known: {got}");
     assert!(got);
 }
@@ -30,7 +29,7 @@ fn a_late_region_into_a_capture_with_nothing_known_escapes() {
 /// region: false".
 #[test]
 fn a_late_region_known_to_outlive_an_owner_region_does_not_escape() {
-    let got = escapes_closure(EXTERNALS, &[(Origin(0), Origin(2))], Origin(0), Origin(1), alloc());
+    let got = escapes_closure(EXTERNALS, &[(Origin(0), Origin(2))], Origin(0), Origin(1));
     std::println!("late into capture, known to outlive an owner region: {got}");
     assert!(!got);
 }
@@ -39,7 +38,7 @@ fn a_late_region_known_to_outlive_an_owner_region_does_not_escape() {
 /// escape: the owner can be asked for it. Prints "capture into late: false".
 #[test]
 fn a_capture_into_a_late_region_is_no_escape() {
-    let got = escapes_closure(EXTERNALS, &[], Origin(1), Origin(0), alloc());
+    let got = escapes_closure(EXTERNALS, &[], Origin(1), Origin(0));
     std::println!("capture into late: {got}");
     assert!(!got);
 }

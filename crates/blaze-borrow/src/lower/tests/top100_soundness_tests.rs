@@ -11,9 +11,6 @@
 //!    `ExProj` equalities and transitive supertrait `'static` on associated items, with strict
 //!    negative controls for unproven `'static` / unrelated lifetimes.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
-use blaze_own::LinearGuard;
 use std::vec::Vec;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{ItemKey, LangItem, Mutbl, Name, PNode, PTy};
@@ -22,7 +19,7 @@ use crate::lower::{
     AdtFacts, CallBounds, CalleeFacts, Facts, FieldLead, FieldRegion, Form, InstCopy, MalformedWhy,
     NoRegions, OneRuleWhy, Plant, Refusal, Region, RegionFacts, Requirement, Shape, Ties, Variance,
 };
-use super::region_fixture::{self, Decls, FnHead, ImplHead, P0, P1, P2, Run, alloc as test_alloc};
+use super::region_fixture::{self, Decls, FnHead, ImplHead, P0, P1, P2, Run};
 
 const P3: Region = Region::Param(3);
 

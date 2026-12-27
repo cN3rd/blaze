@@ -26,13 +26,11 @@
 //! caller's own bound when `S` is the caller's parameter.
 // #![blaze::sans_io]
 
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
-use core::alloc::Allocator;
+use alloc::vec::Vec;
 use core::cell::Cell;
 use core::hash::{Hash, Hasher};
 
-use blaze_flow::{ScratchVec, flow::Origin};
+use blaze_flow::flow::Origin;
 use blaze_typeck::region_facts::Outlives;
 use blaze_typeck::regions::Region;
 use blaze_typeck::{ItemKey, PNode, PTy};
@@ -180,9 +178,9 @@ const WALK_STACK_CAP: usize = 512;
 const COMP_STACK_CAP: usize = 512;
 
 // Pair ordering groups each source's distinct outgoing edges together.
-type FnEdges<A> = alloc::collections::BTreeSet<(At, At), A>;
+type FnEdges = alloc::collections::BTreeSet<(At, At)>;
 
-fn outgoing<A: core::alloc::AllocatorClone>(edges: &FnEdges<A>, src: At) -> impl Iterator<Item = At> + '_ {
+fn outgoing(edges: &FnEdges, src: At) -> impl Iterator<Item = At> + '_ {
     edges.range((src, At::O(Origin(0)))..=(src, At::Static)).map(|&(_, dst)| dst)
 }
 
@@ -241,14 +239,14 @@ struct CompFrame<'c> {
     depth: u32,
 }
 
-struct Walk<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> {
+struct Walk<'w, 'c> {
     types: &'c dyn RegionTypes,
     sig_types: &'c dyn RegionTypes,
     selected: &'c dyn Selected,
     owner: &'c dyn Owner,
     origins: &'w [Origin],
     out: &'w mut dyn Constraints,
-    envs: &'w mut Envs<'c, A>,
+    envs: &'w mut Envs<'c>,
     item: ItemKey,
     budget: u32,
     /// ALPHA RENAMING: the bound variables met in step in this relation, paired one to one
@@ -269,7 +267,7 @@ struct Walk<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> {
     /// alpha-renaming so callable binders always become `Existential` and goal binders become
     /// `Placeholder`.
     no_bound_pair: bool,
-    outlives_log: FnEdges<A>,
+    outlives_log: FnEdges,
     /// How many impls' where-clauses are being related around this point ([`Walk::impl_where`]).
     nested: u32,
     // Alias bounds can re-enter normalization at local depth zero.
@@ -281,7 +279,7 @@ struct Walk<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> {
     /// Active and already-proven `(imp, env)` pairs whose impl parameters are all bound,
     /// preventing coinductive self-referential `impl_where` cycles and redundant re-proofs
     /// across giant trait stacks.
-    impl_seen: &'w mut ScratchVec<(ItemKey, EnvId), A>,
+    impl_seen: &'w mut Vec<(ItemKey, EnvId)>,
     walk_stack: [Option<WalkFrame<'c>>; WALK_STACK_CAP],
     walk_sp: usize,
     comp_stack: [Option<CompFrame<'c>>; COMP_STACK_CAP],
@@ -310,8 +308,8 @@ enum AskAt<'c> {
 
 /// [`AskArgs`] over a walk: each argument followed through its environment and compared with a
 /// row's type erased (`Walk::erased`), within one step budget per candidate.
-struct Keyer<'k, 'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> {
-    walk: &'k Walk<'w, 'c, A>,
+struct Keyer<'k, 'w, 'c> {
+    walk: &'k Walk<'w, 'c>,
     at: AskAt<'c>,
     budget: Cell<u32>,
     /// The first malformed input a comparison met (`Walk::erased`). [`AskArgs::compare`]
@@ -321,8 +319,8 @@ struct Keyer<'k, 'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> {
     fault: Cell<Option<Refused>>,
 }
 
-impl<'k, 'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Keyer<'k, 'w, 'c, A> {
-    fn new(walk: &'k Walk<'w, 'c, A>, at: AskAt<'c>) -> Self {
+impl<'k, 'w, 'c> Keyer<'k, 'w, 'c> {
+    fn new(walk: &'k Walk<'w, 'c>, at: AskAt<'c>) -> Self {
         Keyer { walk, at, budget: Cell::new(MOST_WALK_STEPS), fault: Cell::new(None) }
     }
 
@@ -335,7 +333,7 @@ impl<'k, 'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Keyer<'k, 'w
     }
 }
 
-impl<'c, A: Allocator + Copy + core::alloc::AllocatorClone> Keyer<'_, '_, 'c, A> {
+impl<'c> Keyer<'_, '_, 'c> {
     /// The `k`-th argument.
     fn arg(&self, k: u32) -> Option<Side<'c>> {
         match self.at {
@@ -477,7 +475,7 @@ impl SelectionKey {
     }
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> AskArgs for Keyer<'_, '_, '_, A> {
+impl AskArgs for Keyer<'_, '_, '_> {
     fn prefix_key(&self, n: u32) -> Option<(u64, bool)> {
         let mut key = SelectionKey::new();
         for k in 0..n {
@@ -577,7 +575,7 @@ enum Resolved<'c> {
     Unbound { env: crate::inst::EnvId, param: u32 },
 }
 
-impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> {
+impl<'w, 'c> Walk<'w, 'c> {
     fn malformed(&self, node: PTy, what: Bad) -> Refused {
         Refused::Malformed { item: self.item, node, what }
     }
@@ -1711,7 +1709,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
             let saved = (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v);
             let env_mark = self.envs.len();
             let seen_mark = self.impl_seen.len();
-            let depth = blaze_own::blaze_int::len32(seen_len).map_err(|cause| self.malformed(s.ty, Bad::Narrowed(cause)))?;
+            let depth = u32::try_from(seen_len).map_err(|cause| self.malformed(s.ty, Bad::Narrowed { value: seen_len, cause }))?;
             match self.normalize(s, n, depth) {
                 Ok(next) => {
                     (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v) = saved;
@@ -1883,7 +1881,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
     /// Walk syntactic occurrences, without normalization. Only exhaustion
     /// establishes absence. Charge children before growing the work stack.
     fn any_node(&self, tab: &dyn RegionTypes, root: PTy, mut visit: impl FnMut(PNode) -> bool) -> Result<bool, Refused> {
-        let mut stack = crate::lower::SmallStack::<PTy, 64, A>::new_in(self.envs.alloc());
+        let mut stack = crate::lower::SmallStack::<PTy, 64>::new_in();
         stack.push(root);
         let mut budget = crate::types::MOST_COUNT_STEPS - 1;
         while let Some(ty) = stack.pop() {
@@ -3192,8 +3190,8 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
     }
 
     /// Index parameter bounds separately so duplicate probes never reorder emission.
-    fn param_index(&self, params: &[(Region, Region)]) -> SmallBuf<(Region, Region), 4, A> {
-        let mut index = SmallBuf::new_in(self.envs.alloc());
+    fn param_index(&self, params: &[(Region, Region)]) -> SmallBuf<(Region, Region), 4> {
+        let mut index = SmallBuf::new_in();
         index.reserve(params.len());
         for &pair in params {
             index.push(pair);
@@ -3443,7 +3441,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
 
     /// Count occurrences, including the projection term itself. A partial walk
     /// cannot establish that the term is the only use of an impl parameter.
-    fn index_param_uses(&self, root: PTy, uses: &mut ScratchVec<u32, A>) -> Result<(), Refused> {
+    fn index_param_uses(&self, root: PTy, uses: &mut Vec<u32>) -> Result<(), Refused> {
         self.any_node(self.sig_types, root, |node| {
             if let PNode::Param(p) = node {
                 uses.push(p);
@@ -3501,8 +3499,8 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
     fn impl_where_in(&mut self, w: crate::inst::ImplWhere<'c>, trait_: ItemKey, node: PTy, env: EnvId, extra_ty: Option<PTy>) -> Result<(), Refused> {
         // Clause ordinals can be sparse and views need not be in ordinal order.
         // Join once, keeping the original order of every pass over the clauses.
-        let mut views = SmallBuf::<(u32, usize), 8, A>::new_in(self.envs.alloc());
-        let mut subjects = SmallBuf::<u32, 8, A>::new_in(self.envs.alloc());
+        let mut views = SmallBuf::<(u32, usize), 8>::new_in();
+        let mut subjects = SmallBuf::<u32, 8>::new_in();
         for o in w.outlives {
             if let Outlives::Type { clause, .. } = *o {
                 subjects.push(clause);
@@ -3548,7 +3546,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
                         return Err(err);
                     }
                     if param_uses.is_none() {
-                        let mut uses = ScratchVec::new_in(self.envs.alloc());
+                        let mut uses = Vec::new();
                         for other in w.views {
                             self.index_param_uses(other.col.ty(), &mut uses)?;
                         }
@@ -4325,7 +4323,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
                     srest = r;
                     self.envs.bind_type(fn_env, k, kid).map_err(|w| self.malformed(node, w))?;
                 }
-                let mut fn_existentials = alloc::vec::Vec::new_in(self.envs.alloc());
+                let mut fn_existentials = Vec::new();
                 let mut early = 0u32;
                 for i in 0..params.count() {
                     let is_late = params.is_late(i).map_err(|cause| self.malformed(node, Bad::LifetimeRead { index: i, cause }))?;
@@ -4394,12 +4392,11 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
             Callable::Closure => Variance::In,
             Callable::Item(_) | Callable::Pointer => Variance::Co,
         };
-        let alloc = self.envs.alloc();
         let saved_log = (
             self.outlives_mode,
             self.resolve_hr_in_wf,
             self.no_bound_pair,
-            core::mem::replace(&mut self.outlives_log, FnEdges::new_in(alloc)),
+            core::mem::take(&mut self.outlives_log),
         );
         let hr_before = self.hr_len;
         let result = (|| -> Result<Option<Side<'c>>, Refused> {
@@ -4419,8 +4416,8 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
                 // Associated-type equality `<F as FnOnce<Args>>::Output == term` is invariant.
                 self.walk_with_binder(fn_out, term, Variance::In, BinderCtx::FnPtr(Variance::Co), 1)?;
             }
-            let e_arg = core::mem::replace(&mut self.outlives_log, FnEdges::new_in(alloc));
-            let mut fresh = alloc::vec::Vec::new_in(alloc);
+            let e_arg = core::mem::take(&mut self.outlives_log);
+            let mut fresh = Vec::new();
             let fn_existentials = match callable {
                 Callable::Item(origins) => origins,
                 Callable::Pointer | Callable::Closure => {
@@ -4438,7 +4435,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
             self.outlives_mode = OutlivesMode::RecordOnly;
             self.resolve_hr_in_wf = true;
             self.wf(args_tuple, 1)?;
-            let a_goal = core::mem::replace(&mut self.outlives_log, FnEdges::new_in(alloc));
+            let a_goal = core::mem::take(&mut self.outlives_log);
 
             // Collect required implied bounds from the callable's own inputs and output.
             let mut f_wf_rest = fn_ptr.slots;
@@ -4448,7 +4445,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
                 self.wf(fin, 1)?;
             }
             self.wf(fn_out, 1)?;
-            let required = core::mem::replace(&mut self.outlives_log, FnEdges::new_in(alloc));
+            let required = core::mem::take(&mut self.outlives_log);
             self.outlives_mode = OutlivesMode::Emit;
             self.emit_undischarged_fn_bounds(
                 fn_ptr.ty,
@@ -4476,20 +4473,19 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
     fn emit_undischarged_fn_bounds(
         &mut self,
         node: PTy,
-        required: &FnEdges<A>,
+        required: &FnEdges,
         fn_existentials: &[Origin],
-        e_arg: &FnEdges<A>,
-        a_goal: &FnEdges<A>,
+        e_arg: &FnEdges,
+        a_goal: &FnEdges,
         closure: bool,
     ) -> Result<(), Refused> {
         if required.is_empty() {
             return Ok(());
         }
-        let alloc = self.envs.alloc();
         let item = self.item;
         let failed = |cause| Refused::Malformed { item, node, what: Bad::CallableStorage(cause) };
-        let mut incoming = FnEdges::new_in(alloc);
-        let mut goal_incoming = FnEdges::new_in(alloc);
+        let mut incoming = FnEdges::new();
+        let mut goal_incoming = FnEdges::new();
         for &(upper, lower) in e_arg {
             incoming.insert((lower, upper));
         }
@@ -4501,16 +4497,18 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
 
         // A reflexive entry marks a source whose search has started. Finish
         // that search before answering any query, or discard the cache on error.
-        let mut reached = FnEdges::new_in(alloc);
-        let mut work = alloc::vec::Vec::new_in(alloc);
+        let mut reached = FnEdges::new();
+        let mut work = Vec::new();
         let mut reaches = |walk: &mut Self, src: At, dst: At| -> Result<bool, Refused> {
             if reached.insert((src, src)) {
+                work.try_reserve(1).map_err(|e| failed(e.into()))?;
                 work.push(src);
                 while let Some(cur) = work.pop() {
                     let goals = outgoing(a_goal, cur).filter(|&next| !e_arg.contains(&(cur, next)));
                     for next in outgoing(e_arg, cur).chain(goals) {
                         walk.step(node, 0)?;
                         if reached.insert((src, next)) {
+                            work.try_reserve(1).map_err(|e| failed(e.into()))?;
                             work.push(next);
                         }
                     }
@@ -5746,13 +5744,12 @@ fn is_const(n: PNode) -> bool {
     matches!(n, PNode::ConstValue { .. } | PNode::ConstParam(_))
 }
 
-fn walker<'w, 'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
+fn walker<'w, 'c, 'k: 'c>(
     cx: &'w mut Cx<'k, '_>,
-    envs: &'w mut Envs<'c, A>,
-    impl_seen: &'w mut ScratchVec<(ItemKey, EnvId), A>,
+    envs: &'w mut Envs<'c>,
+    impl_seen: &'w mut Vec<(ItemKey, EnvId)>,
     item: ItemKey,
-) -> Walk<'w, 'c, A> {
-    let alloc = envs.alloc();
+) -> Walk<'w, 'c> {
     Walk {
         types: cx.types,
         sig_types: cx.sig_types,
@@ -5771,7 +5768,7 @@ fn walker<'w, 'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
         outlives_mode: OutlivesMode::Emit,
         resolve_hr_in_wf: false,
         no_bound_pair: false,
-        outlives_log: FnEdges::new_in(alloc),
+        outlives_log: FnEdges::new(),
         nested: 0,
         normalizing: 0,
         erased_norm_depth: 0,
@@ -5786,14 +5783,13 @@ fn walker<'w, 'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
 /// A place operator has a selected impl but no ordinary method call node.
 /// Match its subject-first header in one environment, then discharge that
 /// same instance's clauses, even when the projected result has no regions.
-pub(crate) fn prove_operator_impl<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn prove_operator_impl<'c, 'k: 'c>(
     cx: &mut Cx<'k, '_>,
     head: crate::ImplHead<'c>,
     args: &[Arg],
-    alloc: A,
 ) -> Result<(), Refused> {
-    let mut envs = Envs::new_in(alloc);
-    let mut seen = ScratchVec::new_in(alloc);
+    let mut envs = Envs::new_in();
+    let mut seen = Vec::new();
     let mut w = walker(cx, &mut envs, &mut seen, head.imp);
     let ty = head.trait_ref.ty;
     let env = w.envs.impl_env(head.lifetimes, head.types).ok_or(w.malformed(ty, Bad::StepBound))?;
@@ -5801,7 +5797,7 @@ pub(crate) fn prove_operator_impl<'c, 'k: 'c, A: Allocator + Copy + core::alloc:
     let PNode::ExTrait(trait_, _) = w.node(header)? else { return Err(w.malformed(ty, Bad::NotOfKind)) };
     w.fits(header)?;
     let kids = w.kids_of(header)?;
-    let alias = blaze_own::blaze_int::len32(args.len()).map_err(|cause| w.malformed(ty, Bad::Narrowed(cause)))?;
+    let alias = u32::try_from(args.len()).map_err(|cause| w.malformed(ty, Bad::Narrowed { value: args.len(), cause }))?;
     if w.own(header)? != SlotCount::ZERO {
         return Err(w.malformed(ty, Bad::NotOfKind));
     }
@@ -5824,7 +5820,7 @@ pub(crate) fn prove_operator_impl<'c, 'k: 'c, A: Allocator + Copy + core::alloc:
 
 /// Runs a full call relation (arguments, output, clauses, and well-formedness) using one shared
 /// [`Walk`] and reusable `envs` / `impl_seen` buffers.
-pub(crate) fn run_call<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn run_call<'c, 'k: 'c>(
     cx: &mut Cx<'k, '_>,
     item: ItemKey,
     args: &[Arg],
@@ -5832,8 +5828,8 @@ pub(crate) fn run_call<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorC
     output: Side<'c>,
     dest: Arg,
     clauses: &[Clause<'c>],
-    envs: &mut Envs<'c, A>,
-    impl_seen: &mut ScratchVec<(ItemKey, EnvId), A>,
+    envs: &mut Envs<'c>,
+    impl_seen: &mut Vec<(ItemKey, EnvId)>,
 ) -> Result<(), Refused> {
     impl_seen.clear();
     let mut w = walker(cx, envs, impl_seen, item);
@@ -5854,30 +5850,30 @@ pub(crate) fn run_call<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorC
 
 /// `a` flows where `b` is wanted, under `v`, over the call's environments `envs`; `item` the
 /// item a refusal names.
-pub fn relate_sides<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn relate_sides<'c, 'k: 'c>(
     cx: &mut Cx<'k, '_>,
-    envs: &mut Envs<'c, A>,
+    envs: &mut Envs<'c>,
     item: ItemKey,
     a: Side<'c>,
     b: Side<'c>,
     v: Variance,
 ) -> Result<(), Refused> {
-    let mut impl_seen = ScratchVec::new_in(envs.alloc());
+    let mut impl_seen = Vec::new();
     walker(cx, envs, &mut impl_seen, item).walk(a, b, v, 0)
 }
 
 /// Two of the caller's values related under `v` (an assignment, a coercion site's subtyping).
-pub fn relate<A: Allocator + Copy + core::alloc::AllocatorClone>(cx: &mut Cx<'_, '_>, a: Arg, b: Arg, v: Variance, item: ItemKey, alloc: A) -> Result<(), Refused> {
-    let mut envs: Envs<'_, A> = Envs::new_in(alloc);
+pub fn relate(cx: &mut Cx<'_, '_>, a: Arg, b: Arg, v: Variance, item: ItemKey) -> Result<(), Refused> {
+    let mut envs: Envs<'_> = Envs::new_in();
     relate_sides(cx, &mut envs, item, Side::caller(a), Side::caller(b), v)
 }
 
 /// The well-formedness of each of `inst`'s inputs and its output at the call ([`Walk::wf`]):
 /// a call's instance of `&'a &'b T` makes `'b: 'a` hold, as the declaration's implied bound
 /// promised the callee.
-pub fn well_formed<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(cx: &mut Cx<'k, '_>, inst: &mut Inst<'c, A>) -> Result<(), Refused> {
+pub fn well_formed<'c, 'k: 'c>(cx: &mut Cx<'k, '_>, inst: &mut Inst<'c>) -> Result<(), Refused> {
     let item = inst.item;
-    let mut impl_seen = ScratchVec::new_in(inst.envs.alloc());
+    let mut impl_seen = Vec::new();
     let mut w = walker(cx, &mut inst.envs, &mut impl_seen, item);
     for &input in inst.inputs.iter() {
         w.wf(input, 0)?;
@@ -5886,9 +5882,9 @@ pub fn well_formed<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone
 }
 
 /// The instantiated clauses of `inst` turned into outlives constraints.
-pub fn clauses<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(cx: &mut Cx<'k, '_>, inst: &mut Inst<'c, A>) -> Result<(), Refused> {
+pub fn clauses<'c, 'k: 'c>(cx: &mut Cx<'k, '_>, inst: &mut Inst<'c>) -> Result<(), Refused> {
     let item = inst.item;
-    let mut impl_seen = ScratchVec::new_in(inst.envs.alloc());
+    let mut impl_seen = Vec::new();
     let mut w = walker(cx, &mut inst.envs, &mut impl_seen, item);
     w.clauses(inst.clauses.as_slice())
 }

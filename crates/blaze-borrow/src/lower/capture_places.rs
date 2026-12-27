@@ -17,7 +17,6 @@ use blaze_flow::flow::{Local, Place, Proj};
 use alloc::collections::BTreeMap;
 use blaze_typeck::env_fields::{Cover, Step, UsePath, use_path};
 use blaze_typeck::{AdjustKind, CaptureKind, CaptureProj, ClosureKind, EnvField, ExprId, Mutbl, PNode, PatId};
-use core::alloc::Allocator;
 
 use crate::lower::{Facts, Form, Lower, Refusal, TyD};
 
@@ -35,11 +34,11 @@ enum Node {
     Leaf(usize),
 }
 
-pub(super) struct CaptureIndex<A: core::alloc::AllocatorClone>(BTreeMap<Edge, Node, A>);
+pub(super) struct CaptureIndex(BTreeMap<Edge, Node>);
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> CaptureIndex<A> {
-    pub(super) fn new_in(alloc: A) -> Self {
-        Self(BTreeMap::new_in(alloc))
+impl CaptureIndex {
+    pub(super) fn new_in() -> Self {
+        Self(BTreeMap::new())
     }
 
     pub(super) fn clear(&mut self) {
@@ -65,7 +64,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> CaptureIndex<A> {
     }
 }
 
-impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
     /// How a closure of `kind` reaches field `how` (closure.rs `run_closure`'s table): owned
     /// (`None`), or through a reference of this mutability, the environment's own when the bool
     /// is set.

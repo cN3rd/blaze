@@ -31,8 +31,6 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 use alloc::vec::Vec;
 use blaze_typeck::{FieldSet, FieldView};
 
@@ -124,7 +122,7 @@ pub struct SelfRefStructSpec<'s> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SelfRefError {
     /// Allocation of the bounded drop schedule failed.
-    DropOrderAllocation { count: usize, cause: blaze_own::AllocFailure },
+    DropOrderAllocation { count: usize, cause: blaze_typeck::AllocationCause },
     /// Struct has more fields than [`FieldSet::MAX_FIELDS`] (256).
     TooManyFields { count: usize, max: u16 },
     /// Field index in [`SelfRefStructSpec::fields`] is duplicated or out of range `0..len`.
@@ -257,9 +255,8 @@ pub enum SelfFieldAccess {
 ///
 /// Shared access keeps the drop schedule paired with its original allocator. Callers
 /// cannot dismiss the guard or swap schedules between plans from different allocators.
-pub fn verify_self_ref_struct<'a>(
+pub fn verify_self_ref_struct(
     spec: &SelfRefStructSpec<'_>,
-    alloc: Alloc<'a>,
 ) -> Result<VerifiedSelfRefPlan, SelfRefError> {
     const MAX_FIELDS_USIZE: usize = 256;
     let n = spec.fields.len();
@@ -326,9 +323,9 @@ pub fn verify_self_ref_struct<'a>(
     // A field with `in_degree == 0` has no remaining live dependents and is safe to drop next.
     let mut remaining = seen;
     let mut ready = seen.difference(owner_fields);
-    let order = { <Vec::<FieldIdx> as blaze_own::cap::TryAlloc>::try_reserved(n) }
-        .map_err(|cause| SelfRefError::DropOrderAllocation { count: n, cause: blaze_own::AllocFailure::from(cause) })?;
-    let mut drop_order = order;
+    let mut drop_order = Vec::new();
+    drop_order.try_reserve_exact(n)
+        .map_err(|cause| SelfRefError::DropOrderAllocation { count: n, cause: cause.into() })?;
 
     while let Some(field) = ready.first_set() {
         let bit = FieldSet::singleton(field);
@@ -442,7 +439,6 @@ pub fn check_self_field_access(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
     use blaze_typeck::{FieldSet, FieldView};
 
     use super::{
@@ -452,7 +448,6 @@ mod tests {
 
     #[test]
     fn parsed_file_with_heap_stable_bytes_is_movable_and_drops_tokens_before_bytes() {
-        let h = heap();
         // struct ParsedFile { bytes: Box<[u8]>, tokens: Vec<&'self str> }
         let fields = [
             SelfRefFieldSpec {
@@ -474,7 +469,7 @@ mod tests {
         let spec = SelfRefStructSpec { struct_id: 42, fields: &fields, edges: &edges };
 
         let plan = crate::must_ok(
-            verify_self_ref_struct(&spec, h.alloc()),
+            verify_self_ref_struct(&spec),
             "ParsedFile with Box<[u8]> backing must verify",
         );
         assert!(plan.is_movable);
@@ -487,7 +482,6 @@ mod tests {
 
     #[test]
     fn inline_array_with_raw_self_ref_rejected_while_rel_ptr_on_slab_accepted() {
-        let h = heap();
         // Negative: inline `[u8; 64]` with raw `&'self str` MUST be rejected!
         let inline_fields = [
             SelfRefFieldSpec {
@@ -509,7 +503,7 @@ mod tests {
         let bad_spec =
             SelfRefStructSpec { struct_id: 1, fields: &inline_fields, edges: &raw_edges };
         assert_eq!(
-            verify_self_ref_struct(&bad_spec, h.alloc()).err(),
+            verify_self_ref_struct(&bad_spec).err(),
             Some(SelfRefError::UnstableInlineBacking {
                 dependent: FieldIdx::new(1),
                 owner: FieldIdx::new(0),
@@ -538,7 +532,7 @@ mod tests {
         }];
         let ok_spec = SelfRefStructSpec { struct_id: 2, fields: &slab_fields, edges: &rel_edges };
         let plan = crate::must_ok(
-            verify_self_ref_struct(&ok_spec, h.alloc()),
+            verify_self_ref_struct(&ok_spec),
             "RelPtr<'self, T> into RelPtrSlab must verify",
         );
         assert!(plan.is_movable);
@@ -548,7 +542,7 @@ mod tests {
         let raw_on_slab =
             SelfRefStructSpec { struct_id: 3, fields: &slab_fields, edges: &raw_edges };
         assert_eq!(
-            verify_self_ref_struct(&raw_on_slab, h.alloc()).err(),
+            verify_self_ref_struct(&raw_on_slab).err(),
             Some(SelfRefError::UnstableInlineBacking {
                 dependent: FieldIdx::new(1),
                 owner: FieldIdx::new(0),
@@ -560,7 +554,6 @@ mod tests {
 
     #[test]
     fn owner_mutation_refused_while_unrelated_cursor_mutation_and_shared_reads_allowed() {
-        let h = heap();
         // struct Lexer { bytes: Box<[u8]> (0), tokens: Vec<&'self str> (1), cursor: usize (2) }
         let fields = [
             SelfRefFieldSpec {
@@ -585,7 +578,7 @@ mod tests {
             borrow_kind: SelfBorrowKind::RawRef,
         }];
         let spec = SelfRefStructSpec { struct_id: 9, fields: &fields, edges: &edges };
-        let plan = crate::must_ok(verify_self_ref_struct(&spec, h.alloc()), "Lexer must verify");
+        let plan = crate::must_ok(verify_self_ref_struct(&spec), "Lexer must verify");
 
         // Shared reads on owner, dependent, and unrelated fields all succeed.
         assert_eq!(check_self_field_access(&plan, SelfFieldAccess::SharedField(FieldIdx(0))), Ok(()));
@@ -674,7 +667,6 @@ mod tests {
 
     #[test]
     fn cyclic_self_dependencies_rejected_and_three_level_chain_drops_in_order() {
-        let h = heap();
         let fields = [
             SelfRefFieldSpec {
                 index: FieldIdx::new(0),
@@ -703,7 +695,7 @@ mod tests {
         let cyclic_spec =
             SelfRefStructSpec { struct_id: 77, fields: &fields, edges: &cyclic_edges };
         assert_eq!(
-            verify_self_ref_struct(&cyclic_spec, h.alloc()).err(),
+            verify_self_ref_struct(&cyclic_spec).err(),
             Some(SelfRefError::CyclicSelfDependency { cycle_field: FieldIdx::new(0) })
         );
 
@@ -739,7 +731,7 @@ mod tests {
         ];
         let chain_spec =
             SelfRefStructSpec { struct_id: 78, fields: &chain_fields, edges: &chain_edges };
-        let plan = crate::must_ok(verify_self_ref_struct(&chain_spec, h.alloc()), "chain must verify");
+        let plan = crate::must_ok(verify_self_ref_struct(&chain_spec), "chain must verify");
         assert_eq!(
             plan.drop_order.as_slice(),
             &[FieldIdx::new(2), FieldIdx::new(1), FieldIdx::new(0)]

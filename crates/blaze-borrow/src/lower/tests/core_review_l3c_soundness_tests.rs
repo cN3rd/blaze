@@ -7,7 +7,7 @@ mod linear_cases {
     use blaze_typeck::{Expr, ExprId, ItemKey, LangItem, Lit, Mutbl, PNode, PTy};
 
     use super::super::adversarial_soundness_tests::AdvFacts;
-    use super::super::region_fixture::{Decls, FnHead, P0, WithRegions, alloc, checked};
+    use super::super::region_fixture::{Decls, FnHead, P0, WithRegions, checked};
     use crate::lower::linear::{
         Callee, HOLDS_LINEAR, Holds, LinearAdt, LinearFacts, LinearKind, LinearOutcome, Mark, check_linear,
     };
@@ -128,7 +128,7 @@ mod linear_cases {
             let mut facts = AdvFacts::default();
             facts.s_adt = Some(self.shell);
             let with = WithRegions { base: &facts, regions: &regions };
-            let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, self, None, alloc()), "linear flow") else {
+            let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, self, None), "linear flow") else {
                 panic!("skipped a body containing a linear type");
             };
             assert!(fs.iter().map(|f| f.kind).eq(expected), "expected {expected:?}, got {fs:?}");
@@ -377,7 +377,7 @@ mod await_cases {
     use blaze_typeck::{List, Mutbl, Name, PNode};
 
     use super::super::coroutine_tests::{await_value::ValueFacts, declare};
-    use super::super::region_fixture::{Decls, P0, WithRegions, alloc, checked};
+    use super::super::region_fixture::{Decls, P0, WithRegions, checked};
     use crate::lower::{AwaitUnrelated, Facts, Lower, Region, one_call::Production};
 
     #[derive(Clone, Copy)]
@@ -463,7 +463,7 @@ mod await_cases {
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let base = ValueFacts { future, pin: Some(pin), owned_box: Some(owned_box) };
         let facts = WithRegions { base: &base, regions: &regions };
-        let lower = Lower::<_, _, Production>::new(&view, &ck, &facts, alloc());
+        let lower = Lower::<_, Production>::new(&view, &ck, &facts);
         let sig = crate::must_ok(facts.sig(open), "declared return type");
         crate::must_ok(lower.opaque_output(sig, root), "readable head").map(|(_, slots)| slots.to_vec())
     }
@@ -493,7 +493,7 @@ mod closure_cases {
     use blaze_typeck::{CaptureKind, ClosureKind, Mutbl};
     use crate::lower::{External, lower_closure_with_kind};
     use super::super::adversarial_soundness_tests::AdvFacts;
-    use super::super::region_fixture::{Decls, FnHead, P0, WithRegions, alloc, checked};
+    use super::super::region_fixture::{Decls, FnHead, P0, WithRegions, checked};
 
     // fn f<'a>(p: (&'a u8,)) { [move] || { &p; }; }
     // Compare the actual checked tuple with several possible input columns. An associated
@@ -535,7 +535,7 @@ mod closure_cases {
             heads.func(owner, FnHead { lifetimes: 1, late: &[], outlives: &[], inputs: &[declared], output: unit, slots: &[P0] });
             let regions = heads.lay(fx.t.view(), &mut ck.types);
             let facts = WithRegions { base: &AdvFacts::default(), regions: &regions };
-            let flow = crate::must_ok(lower_closure_with_kind(&view, &ck, closure, kind, &facts, alloc()), "lower closure");
+            let flow = crate::must_ok(lower_closure_with_kind(&view, &ck, closure, kind, &facts), "lower closure");
             let origin = |what| flow.externals.iter().find_map(|&(o, w)| (w == what).then_some(o));
             let known = flow.lowered.flow.known.as_slice();
             let tied = |o| origin(External::OwnerParam(0)).is_some_and(|u| known.contains(&(o, u)) && known.contains(&(u, o)));
@@ -580,16 +580,15 @@ mod context_cases {
     #[test]
     fn incomplete_scope_intersection_is_not_a_drop_environment() {
         use blaze_flow::flow::{FlowBuilder, Operand, Place, Span};
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = FlowBuilder::new_in(1, 0, alloc);
+        let mut b = FlowBuilder::new(1, 0);
         let bb = b.block();
         b.start(bb);
         let span = Span { lo: 0, hi: 1 };
         b.assign(Place(0), Operand::Const, span);
         b.ret(span);
         let flow = crate::must_ok(b.finish(), "single block");
-        assert!(DropWithFlowEnv::build_with_limit(&flow, &[], alloc, 1).is_some());
-        assert!(DropWithFlowEnv::build_with_limit(&flow, &[], alloc, 0).is_none());
+        assert!(DropWithFlowEnv::build_with_limit(&flow, &[], 1).is_some());
+        assert!(DropWithFlowEnv::build_with_limit(&flow, &[], 0).is_none());
     }
 
     struct Heads {
@@ -761,8 +760,7 @@ mod context_cases {
             let regions = decls.lay(fx.t.view(), &mut ck.types);
             let with = WithRegions { base: &facts, regions: &regions };
             let heads = Heads { token, context, by_value, linear_context: case == ConditionalDrop };
-            let alloc = blaze_own::testing::heap().alloc();
-            let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &heads, None, alloc), "context flow") else { panic!("unchecked context flow") };
+            let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &heads, None), "context flow") else { panic!("unchecked context flow") };
             if case == ConditionalDrop {
                 assert!(fs.iter().any(|f| f.kind == LinearKind::DropWithMissing), "{case:?}: {fs:?}");
                 assert!(fs.iter().any(|f| f.kind == LinearKind::Dropped), "{case:?}: {fs:?}");
@@ -782,7 +780,7 @@ mod payload_cases {
         Callee, Holds, LinearAdt, LinearFacts, LinearKind, LinearOutcome, Mark, NotChecked, check_linear,
     };
     use super::super::adversarial_soundness_tests::AdvFacts;
-    use super::super::region_fixture::{Decls, FnHead, WithRegions, alloc, checked};
+    use super::super::region_fixture::{Decls, FnHead, WithRegions, checked};
 
     struct Token(Option<ItemKey>);
 
@@ -840,11 +838,11 @@ mod payload_cases {
             PNode::Closure { owner: key, ordinal: 0, args },
         ] {
             ck.expr_ty[root.ix()] = crate::must_ok(ck.types.intern(node), "intern fixture type");
-            assert!(matches!(check_linear(&view, &ck, &facts, &Token(None), None, alloc()),
+            assert!(matches!(check_linear(&view, &ck, &facts, &Token(None), None),
                 Err(NotChecked::Fact { adt, .. }) if adt == tok), "{node:?}");
         }
         ck.expr_ty[root.ix()] = crate::must_ok(ck.types.intern(PNode::Future(root, value, plain)), "intern fixture type");
-        assert!(matches!(check_linear(&view, &ck, &facts, &Token(None), None, alloc()),
+        assert!(matches!(check_linear(&view, &ck, &facts, &Token(None), None),
             Ok(LinearOutcome::NoLinear)), "an output is not a capture");
 
         let mut deep = value;
@@ -853,7 +851,7 @@ mod payload_cases {
             deep = crate::must_ok(ck.types.intern(PNode::Opaque(key, list)), "intern fixture type");
         }
         ck.expr_ty[root.ix()] = deep;
-        assert!(matches!(check_linear(&view, &ck, &facts, &Token(Some(tok)), None, alloc()),
+        assert!(matches!(check_linear(&view, &ck, &facts, &Token(Some(tok)), None),
             Err(NotChecked::Bound { limit: 128, .. })));
     }
 
@@ -892,7 +890,7 @@ mod payload_cases {
             let regions = decls.lay(fx.t.view(), &mut ck.types);
             let facts = AdvFacts::default();
             let with = WithRegions { base: &facts, regions: &regions };
-            let result = crate::must_ok(check_linear(&view, &ck, &with, &Token(Some(tok)), None, alloc()), "erase");
+            let result = crate::must_ok(check_linear(&view, &ck, &with, &Token(Some(tok)), None), "erase");
             let LinearOutcome::Checked(fs) = result else { panic!("skipped {node:?}") };
             assert!(fs.iter().any(|f| f.kind == LinearKind::Dropped), "{node:?}: {fs:?}");
         }
@@ -928,7 +926,7 @@ mod payload_cases {
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let facts = AdvFacts::default();
         let with = WithRegions { base: &facts, regions: &regions };
-        let result = crate::must_ok(check_linear(&view, &ck, &with, &Token(Some(tok)), None, alloc()), "tuple transfer");
+        let result = crate::must_ok(check_linear(&view, &ck, &with, &Token(Some(tok)), None), "tuple transfer");
         let LinearOutcome::Checked(fs) = result else { panic!("skipped linear tuple") };
         assert!(fs.is_empty(), "both fields were returned: {fs:?}");
     }
@@ -989,7 +987,7 @@ mod payload_cases {
             let regions = decls.lay(fx.t.view(), &mut ck.types);
             let facts = AdvFacts::default();
             let with = WithRegions { base: &facts, regions: &regions };
-            let result = crate::must_ok(check_linear(&view, &ck, &with, &Token(Some(tok)), None, alloc()), "deep transfer");
+            let result = crate::must_ok(check_linear(&view, &ck, &with, &Token(Some(tok)), None), "deep transfer");
             let LinearOutcome::Checked(fs) = result else { panic!("skipped deep projection") };
             assert!(fs.iter().any(|f| f.kind == LinearKind::Dropped), "project_source={project_source}: {fs:?}");
         }

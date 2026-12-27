@@ -8,7 +8,6 @@ use std::string::String;
 use std::vec;
 
 use blaze_flow::record::check;
-use blaze_own::Alloc;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
     Capture, Checked, Def, ExprId, IntSuffix, IntTy, InferCtx, ItemKey, LangItem, Mutbl, Name, Needs, Outcome, PNode, PTy,
@@ -17,7 +16,7 @@ use blaze_typeck::{
 
 use crate::lower::coroutine::{InteriorPlant, interior_planted};
 use crate::lower::{AdtFacts, CalleeFacts, Facts, LoweredAsync, Region, lower_async, lower_async_witness};
-use super::region_fixture::{Decls, FnHead, Regions, WithRegions, alloc};
+use super::region_fixture::{Decls, FnHead, Regions, WithRegions};
 use super::test_support::{lower_async_checked, witness_differs};
 
 /// Fn `item`'s region head as its world declares it: `slots.len()` lifetimes, each elided
@@ -187,8 +186,8 @@ fn world(read_laid: bool) -> (Fx, Items, Decls) {
 }
 
 fn checked(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId) -> Checked<'static> {
-    let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
-    match blaze_typeck::check(&b.view(owner, root), fx, &mut cx, &Needs::new_in(blaze_own::testing::heap().alloc()), blaze_own::testing::heap().alloc()) {
+    let mut cx = InferCtx::new_in();
+    match blaze_typeck::check(&b.view(owner, root), fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "the fixture type-checks clean: {:?}", c.diags);
             c
@@ -237,11 +236,11 @@ fn case_with(inner: fn(&mut Bb) -> ExprId, read_laid: bool) -> Case {
     Case { b, c, block, facts, regions, it }
 }
 
-fn lowered(k: &Case) -> LoweredAsync<Alloc<'static>> {
+fn lowered(k: &Case) -> LoweredAsync {
     let root = k.block;
     let view = k.b.view(k.it.owner, root);
     let with = WithRegions { base: &k.facts, regions: &k.regions };
-    match lower_async_checked(&view, &k.c, k.block, &with, alloc()) {
+    match lower_async_checked(&view, &k.c, k.block, &with) {
         Ok(l) => l,
         Err(r) => panic!("refused: {r:?}"),
     }
@@ -250,8 +249,8 @@ fn lowered(k: &Case) -> LoweredAsync<Alloc<'static>> {
 /// The interior's elements, under `plant`.
 fn interior_of(k: &Case, plant: InteriorPlant) -> vec::Vec<PTy> {
     let l = lowered(k);
-    let mut out = crate::must_ok(k.c.types.fork_in(blaze_own::testing::heap().alloc()), "fork");
-    let t = crate::must_ok(interior_planted(&l, &k.c, k.block, &mut out, plant, blaze_own::testing::heap().alloc()), "interior");
+    let mut out = crate::must_ok(k.c.types.fork_in(), "fork");
+    let t = crate::must_ok(interior_planted(&l, &k.c, k.block, &mut out, plant), "interior");
     match out.view().node(t) {
         Ok(PNode::Tuple(list)) => crate::must_ok(out.view().list(list), "list").to_vec(),
         other => panic!("the interior is a tuple, got {other:?}"),
@@ -279,7 +278,7 @@ fn uninitialized_super_let_ends_before_the_next_statement() {
     let mut view = k.b.view(k.it.owner, k.block);
     view.super_lets = &[blaze_typeck::StmtId(0)];
     let with = WithRegions { base: &k.facts, regions: &k.regions };
-    let l = crate::must_ok(lower_async_checked(&view, &k.c, k.block, &with, alloc()), "super let");
+    let l = crate::must_ok(lower_async_checked(&view, &k.c, k.block, &with), "super let");
     let end = crate::must_some(l.flow.stmts.iter().position(|row| {
         matches!(row.kind, StmtKind::StorageDead(local) if matches!(l.identity[local.index()], Identity::Binding(_)))
     }), "binding storage ends");
@@ -407,7 +406,7 @@ fn live_across(b: &mut Bb) -> ExprId {
 fn a_borrow_held_across_an_await_is_accepted() {
     let k = case(borrow_across);
     let l = lowered(&k);
-    let rec = crate::must_ok(check(&l.flow, blaze_own::testing::heap().alloc()), "bounded");
+    let rec = crate::must_ok(check(&l.flow), "bounded");
     let mut found: vec::Vec<String> = vec::Vec::new();
     for m in rec.moves.iter() {
         found.push(format!("move {:?} at {:?}", m.kind, m.at));
@@ -486,18 +485,18 @@ fn a_region_refusal_leaves_the_witness() {
     let unlaid = case_with(borrow_across, false);
     let view = unlaid.b.view(unlaid.it.owner, unlaid.block);
     let with = WithRegions { base: &unlaid.facts, regions: &unlaid.regions };
-    let refused = lower_async(&view, &unlaid.c, unlaid.block, &with, alloc());
+    let refused = lower_async(&view, &unlaid.c, unlaid.block, &with);
     match refused {
         Err(r) => assert!(matches!(r.form, crate::lower::Form::RegionsUnread { .. }), "the borrow check's lowering refuses by region: {r:?}"),
         Ok(_) => panic!("the borrow check's lowering must refuse a call of an unlaid head with a reference"),
     }
-    let w = match lower_async_witness(&view, &unlaid.c, unlaid.block, &with, alloc()) {
+    let w = match lower_async_witness(&view, &unlaid.c, unlaid.block, &with) {
         Ok(w) => w,
         Err(r) => panic!("the witness lowering must not refuse for a region: {r:?}"),
     };
     let laid = case(borrow_across);
     let production = lowered(&laid);
-    witness_differs(&production, w.lowered_for_oracle(), alloc(), |d| {
+    witness_differs(&production, w.lowered_for_oracle(), |d| {
         panic!("the witness despite RegionsUnread differs from production's lowering: {d}");
     });
     assert_eq!(w.point_of().len(), 1, "one `.await`, one suspension");
@@ -511,7 +510,7 @@ fn a_region_refusal_leaves_the_witness() {
         planted.flow.stmts[at].kind = blaze_flow::flow::StmtKind::StorageLive(l);
     }
     let mut detected = false;
-    witness_differs(&planted, w.lowered_for_oracle(), alloc(), |_| detected = true);
+    witness_differs(&planted, w.lowered_for_oracle(), |_| detected = true);
     assert!(detected, "CONTROL: a lowering with one StorageDead changed must differ from the witness");
 }
 

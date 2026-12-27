@@ -5,7 +5,7 @@ use blaze_typeck::{Expr, FnPtrHeader, Mutbl, PNode, PatId};
 
 use crate::lower::{Form, Lower, LowerCause, OneRuleWhy, Plant, Refusal, Region, one_call::Production};
 use super::adversarial_soundness_tests::AdvFacts;
-use super::region_fixture::{Decls, FnHead, P0, WithRegions, alloc, checked, run};
+use super::region_fixture::{Decls, FnHead, P0, WithRegions, checked, run};
 
 #[test]
 fn repeated_empty_spans_preserve_the_exact_associated_field() -> Result<(), Refusal> {
@@ -39,7 +39,7 @@ fn repeated_empty_spans_preserve_the_exact_associated_field() -> Result<(), Refu
     decls.impl_assoc(imp, "Target", target, &[]);
     let regions = decls.lay(fx.t.view(), &mut ck.types);
     let facts = WithRegions { base: &AdvFacts::default(), regions: &regions };
-    let lower = Lower::<_, _, Production>::new(&view, &ck, &facts, alloc());
+    let lower = Lower::<_, Production>::new(&view, &ck, &facts);
     let name = blaze_typeck::Name::of("Target");
     let slots = lower.map_impl_assoc_slots(imp, name, empty, 2, 1, root)?;
     assert!(matches!(slots.as_deref(), Some([ImplAssocSlot::SelfPos(1)])));
@@ -79,7 +79,7 @@ fn straight_line_parameter_calls_leave_field_sources_lazy() {
     let mut ck = checked(&fx, &view);
     let regions = decls.lay(fx.t.view(), &mut ck.types);
     let facts = WithRegions { base: &AdvFacts::default(), regions: &regions };
-    let mut lower = Lower::<_, _, Production>::new(&view, &ck, &facts, alloc());
+    let mut lower = Lower::<_, Production>::new(&view, &ck, &facts);
     crate::must_ok(lower.run(), "lower parameter calls");
     assert_eq!(lower.stats.calls_by_signature, 128);
     assert_eq!(lower.stats.calls_unified, 0);
@@ -95,7 +95,7 @@ fn straight_line_parameter_calls_leave_field_sources_lazy() {
     };
     assert_eq!(lower.take_flow(range).err(), Some(Refusal { form, range }));
     crate::must_ok(lower.verify_copy_unknown(&flow), "copyable arguments");
-    let record = crate::must_ok(blaze_flow::record::check(&flow, alloc()), "bounded flow");
+    let record = crate::must_ok(blaze_flow::record::check(&flow), "bounded flow");
     assert!(record.moves.is_empty() && record.borrows.is_empty());
 }
 
@@ -130,14 +130,14 @@ fn named_and_positional_fields_require_one_source() {
     let mut view = b.view(owner, root);
     let ck = checked(&fx, &view);
     {
-        let lower = Lower::<_, _, Production>::new(&view, &ck, &facts, alloc());
+        let lower = Lower::<_, Production>::new(&view, &ck, &facts);
         assert_eq!(lower.pat_field_source(a), Ok(Some((named, 0, 0))));
         assert_eq!(lower.pat_field_source(y), Ok(Some((pair, 0, 1))));
     }
     // Plant a second source for the same binding without changing either parent definition.
     let shared = [a, y];
     view.pat_lists = &shared;
-    let lower = Lower::<_, _, Production>::new(&view, &ck, &facts, alloc());
+    let lower = Lower::<_, Production>::new(&view, &ck, &facts);
     assert_eq!(lower.pat_field_source(a), Ok(None));
     assert_eq!(lower.binding_tuple_init(a, true), Ok(None));
     assert_eq!(lower.pat_field_source(y), Ok(Some((pair, 0, 1))));
@@ -169,7 +169,7 @@ fn binding_sources_distinguish_annotations_tuple_positions_and_invalid_patterns(
     view.types = fx.t.view();
     let ck = checked(&fx, &view);
     {
-        let lower = Lower::<_, _, Production>::new(&view, &ck, &facts, alloc());
+        let lower = Lower::<_, Production>::new(&view, &ck, &facts);
         assert_eq!(lower.binding_tuple_init(a, false), Ok(Some((va, None))));
         assert_eq!(lower.binding_tuple_init(c, false), Ok(None));
         assert_eq!(lower.binding_tuple_init(c, true), Ok(Some((vc, None))));
@@ -180,7 +180,7 @@ fn binding_sources_distinguish_annotations_tuple_positions_and_invalid_patterns(
         let planted = [x, bad];
         let mut broken = b.view(owner, root);
         broken.pat_lists = &planted;
-        let lower = Lower::<_, _, Production>::new(&broken, &ck, &facts, alloc());
+        let lower = Lower::<_, Production>::new(&broken, &ck, &facts);
         assert_eq!(crate::must_err(lower.binding_tuple_init(y, true), "invalid pattern").form, form);
         assert_eq!(lower.binding_tuple_init(c, false), Ok(None));
     }
@@ -268,7 +268,7 @@ fn match_and_closure_queries_keep_distinct_uniqueness_rules() {
     b.method(head, "later", &[closure]);
     {
         let view = b.view(owner, root);
-        let lower = Lower::<_, _, Production>::new(&view, &ck, &facts, alloc());
+        let lower = Lower::<_, Production>::new(&view, &ck, &facts);
         assert_eq!(lower.binding_tuple_init(iter, true), Ok(None));
         assert_eq!(lower.for_loop_iter_head(borrow), Ok(Some(head)));
         let site = crate::must_ok(lower.callable_index().closure(p), "valid callable index");
@@ -278,7 +278,7 @@ fn match_and_closure_queries_keep_distinct_uniqueness_rules() {
     }
     b.match_(init, &[(iter, root)]);
     let view = b.view(owner, root);
-    let lower = Lower::<_, _, Production>::new(&view, &ck, &facts, alloc());
+    let lower = Lower::<_, Production>::new(&view, &ck, &facts);
     assert_eq!(lower.for_loop_iter_head(borrow), Ok(None));
 }
 
@@ -303,7 +303,7 @@ fn nested_wildcard_mentions_distinguish_deep_places_dereferences_and_cycles() {
     b.exprs[crate::index32(cycle.0)] = Expr::Paren(cycle);
     let view = b.view(owner, root);
     let facts = AdvFacts::default();
-    let lower = Lower::<_, _, Production>::new(&view, &ck, &facts, alloc());
+    let lower = Lower::<_, Production>::new(&view, &ck, &facts);
     assert_eq!(lower.is_uncaptured_place_no_deref(place), Ok(true));
     assert_eq!(lower.is_uncaptured_place_no_deref(deref), Ok(false));
     assert_eq!(crate::must_err(lower.is_uncaptured_place_no_deref(cycle), "cyclic place").form, Form::Bound);

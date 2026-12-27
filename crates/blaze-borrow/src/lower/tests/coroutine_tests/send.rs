@@ -12,7 +12,6 @@
 
 use std::vec;
 
-use blaze_own::Alloc;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
     Capture, Checked, Def, DiagCode, ExprId, IntTy, InferCtx, ItemKey, LangItem, Mutbl, Needs, Outcome, PNode,
@@ -91,7 +90,6 @@ fn send_world() -> (Fx, ItemKey, ItemKey, Decls) {
 /// `fn owner() { spawn(async { inner }); }` through the whole path: the stalled rows' count
 /// and the findings `decide_stalled` gives on the exact interior.
 fn send_findings(inner: fn(&mut Bb) -> ExprId) -> (usize, vec::Vec<DiagCode>) {
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
     let (fx, owner, _, decls) = send_world();
     let mut b = Bb::new();
     let e0 = b.path(&["spawn"]);
@@ -101,8 +99,8 @@ fn send_findings(inner: fn(&mut Bb) -> ExprId) -> (usize, vec::Vec<DiagCode>) {
     let s = b.semi(call);
     let root = b.block(&[s], None);
     let view = b.view(owner, root);
-    let mut cx = InferCtx::new_in(alloc);
-    let mut c: Checked<'static> = match check_deferring(&view, &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let mut c: Checked<'static> = match check_deferring(&view, &fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -111,16 +109,16 @@ fn send_findings(inner: fn(&mut Bb) -> ExprId) -> (usize, vec::Vec<DiagCode>) {
     // The heads laid in the record's own table, as the lowering reads them.
     let regions = decls.lay(fx.t.view(), &mut c.types);
     let facts = WithRegions { base: &AsyncFacts, regions: &regions };
-    let lowered = match lower_async_checked(&view, &c, block, &facts, alloc) {
+    let lowered = match lower_async_checked(&view, &c, block, &facts) {
         Ok(l) => l,
         Err(r) => panic!("lower_async refused: {r:?}"),
     };
-    let mut out = crate::must_ok(c.types.fork_in(alloc), "fork the record's table");
-    let exact = match interior(&lowered, &c, block, &mut out, alloc) {
+    let mut out = crate::must_ok(c.types.fork_in(), "fork the record's table");
+    let exact = match interior(&lowered, &c, block, &mut out) {
         Ok(t) => t,
         Err(r) => panic!("interior refused: {r:?}"),
     };
-    let got = match decide_stalled(&view, &c, out.view(), &[(block, exact)], &fx, alloc) {
+    let got = match decide_stalled(&view, &c, out.view(), &[(block, exact)], &fx) {
         Ok(d) => d,
         Err(e) => panic!("decide_stalled refused: {e:?}"),
     };

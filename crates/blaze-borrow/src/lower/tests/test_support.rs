@@ -1,26 +1,24 @@
 //! Differential checks for coroutine lowering fixtures.
 
 use blaze_typeck::{BodyView, Checked, ExprId};
-use core::alloc::Allocator;
 
 use crate::lower::{LowerFacts, LoweredAsync, Refusal, lower_async, lower_async_witness};
 
 /// Production lowering for async block `block` ([`crate::lower::lower_async`]), cross-checked against
 /// the region-erased witness lowering ([`crate::lower::coroutine::lower_async_witness`]).
-pub(crate) fn lower_async_checked<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
+pub(crate) fn lower_async_checked<F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     block: ExprId,
     facts: &F,
-    alloc: A,
-) -> Result<LoweredAsync<A>, Refusal> {
-    let production = lower_async(body, ck, block, facts, alloc);
+) -> Result<LoweredAsync, Refusal> {
+    let production = lower_async(body, ck, block, facts);
     if let Ok(p) = &production {
-        let w = match lower_async_witness(body, ck, block, facts, alloc) {
+        let w = match lower_async_witness(body, ck, block, facts) {
             Ok(w) => w,
             Err(r) => panic!("the witness lowering refused {r:?} where production's lowered async block {block:?}"),
         };
-        witness_differs(p, w.lowered_for_oracle(), alloc, |d| {
+        witness_differs(p, w.lowered_for_oracle(), |d| {
             panic!("the witness of async block {block:?} differs from production's lowering: {d}");
         });
     }
@@ -31,10 +29,9 @@ pub(crate) fn lower_async_checked<A: Allocator + Copy + core::alloc::AllocatorCl
 /// block, origins dropped: the locals and their types, wraps and identities, the statements,
 /// blocks, operands, successors, places, raw addresses, loans (place, kind, statement) and suspensions, and
 /// the saved bits. Equal lowerings never call `report`.
-pub(crate) fn witness_differs<A: Allocator + Copy>(
-    p: &LoweredAsync<A>,
-    w: &LoweredAsync<A>,
-    alloc: A,
+pub(crate) fn witness_differs(
+    p: &LoweredAsync,
+    w: &LoweredAsync,
     report: impl FnOnce(core::fmt::Arguments<'_>),
 ) {
     let (pf, wf) = (&p.flow, &w.flow);
@@ -70,7 +67,7 @@ pub(crate) fn witness_differs<A: Allocator + Copy>(
     {
         return report(format_args!("the loans"));
     }
-    let (ps, ws) = match (blaze_flow::saved(pf, alloc), blaze_flow::saved(wf, alloc)) {
+    let (ps, ws) = match (blaze_flow::saved(pf), blaze_flow::saved(wf)) {
         (Ok(a), Ok(b)) => (a, b),
         (Err(_), Ok(_)) | (Ok(_), Err(_)) | (Err(_), Err(_)) => {
             return report(format_args!("the saved analysis past its bound"));

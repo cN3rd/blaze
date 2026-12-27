@@ -45,9 +45,9 @@
 //! The linearity check (linear.rs) asks for a const block's flow with its tables kept by
 //! [`lower_const_block_linear`], as for a closure's (closure.rs `lower_closure_linear`).
 
+use alloc::vec::Vec;
 use blaze_flow::flow::Local;
 use blaze_typeck::{BodyView, Checked, Expr, ExprId, ItemKey, List};
-use core::alloc::Allocator;
 
 use crate::lower::{Facts, Form, Lower, LowerFacts, Lowered, Refusal, Region, Task, TyD, range_of};
 
@@ -55,63 +55,60 @@ use crate::lower::{Facts, Form, Lower, LowerFacts, Lowered, Refusal, Region, Tas
 /// no argument, its return place the block's type with each position `'static` (module doc).
 /// The owner's flow takes the block's value as a constant only under facts that say every such
 /// body is checked ([`Facts::const_block_bodies_checked`]); this is the check.
-pub fn lower_const_block<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
+pub fn lower_const_block<F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     block: ExprId,
     facts: &F,
-    alloc: A,
-) -> Result<Lowered<A>, Refusal> {
+) -> Result<Lowered, Refusal> {
     let range = range_of(body, block);
-    let mut l = const_block_walk::<A, F, crate::lower::one_call::Production>(body, ck, block, facts, facts.from_trait(), false, alloc)?;
+    let mut l = const_block_walk::<F, crate::lower::one_call::Production>(body, ck, block, facts, facts.from_trait(), false)?;
     let stats = l.stats;
     let flow = l.take_flow(range)?;
     l.verify_copy_unknown(&flow)?;
-    let params = core::mem::replace(&mut l.param_origs, alloc::vec::Vec::new_in(alloc));
+    let params = core::mem::replace(&mut l.param_origs, Vec::new());
     Ok(Lowered { flow, stats, params, coarse: l.coarse.get() })
 }
 
 /// Const block `block`'s body lowered as [`lower_const_block`] lowers it, with the linearity
 /// check's tables kept (linear.rs `check_linear`, as closure.rs `lower_closure_linear` keeps a
 /// closure's): the lowering and its flow.
-pub(crate) fn lower_const_block_linear<'b, 'c, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>(
+pub(crate) fn lower_const_block_linear<'b, 'c, F: Facts>(
     body: &'b BodyView<'b>,
     ck: &'c Checked<'c>,
     block: ExprId,
     facts: &'b F,
-    alloc: A,
-) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A>, blaze_flow::flow::Flow<A>), Refusal> {
+) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, crate::lower::one_call::Production>>, blaze_flow::flow::Flow), Refusal> {
     let range = range_of(body, block);
-    let mut l = const_block_walk::<A, F, crate::lower::one_call::Production>(body, ck, block, facts, None, true, alloc)?;
+    let mut l = const_block_walk::<F, crate::lower::one_call::Production>(body, ck, block, facts, None, true)?;
     let flow = l.take_flow(range)?;
     Ok((l, flow))
 }
 
 /// The walk of const block `block`'s body (`Lower::run_const_block`), the lowering kept with its
 /// flow still in its builder. `lin`: the linearity check's tables on (`Lower::lin`).
-fn const_block_walk<'b, 'c, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts, R: crate::lower::one_call::CallRule>(
+fn const_block_walk<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule>(
     body: &'b BodyView<'b>,
     ck: &'c Checked<'c>,
     block: ExprId,
     facts: &'b F,
     from_trait: Option<ItemKey>,
     lin: bool,
-    alloc: A,
-) -> Result<alloc::boxed::Box<Lower<'b, 'c, F, A, R>, A>, Refusal> {
+) -> Result<alloc::boxed::Box<Lower<'b, 'c, F, R>>, Refusal> {
     let range = range_of(body, block);
     let Some(&Expr::ConstBlock { stmts, tail, .. }) = body.exprs.get(block.ix()) else {
         return Err(Refusal { form: Form::Malformed, range });
     };
-    let mut l: alloc::boxed::Box<Lower<'b, 'c, F, A, R>, A> = Lower::new_nested(body, ck, facts, block, alloc);
+    let mut l: alloc::boxed::Box<Lower<'b, 'c, F, R>> = Lower::new_nested(body, ck, facts, block);
     l.from_trait = from_trait;
     if lin {
-        l.lin = Some(crate::lower::linear::Hooks::new_in(alloc));
+        l.lin = Some(crate::lower::linear::Hooks::new_in());
     }
     l.run_const_block(block, stmts, tail)?;
     Ok(l)
 }
 
-impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
     /// The flow of const block `block` (`stmts`, then `tail`): entry, the return place of the
     /// block's own (unadjusted) type with every position `'static`, the constant-initializer
     /// temporary rules on, the block lowered as a block, its value assigned to the return place

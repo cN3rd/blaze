@@ -39,14 +39,14 @@
 //! opaque / closure / coroutine whose hidden implied bounds are not read. Any bound that IS read
 //! is strictly additive and sound: invalid outlives still fail `UnprovenOutlives`.
 
+use alloc::vec::Vec;
 use blaze_flow::flow::Origin;
-use blaze_flow::ScratchVec;
+
 use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
 use blaze_typeck::region_facts::{ClauseView, Outlives, RegionFacts, UnreadWhy};
 use blaze_typeck::regions::{NotKnown, Region, Unknown, region_arity};
 use blaze_typeck::{ExprId, ItemKey, List, Name, PNode, PTy, PTys};
-use core::alloc::Allocator;
 use core::hash::{Hash, Hasher};
 
 use crate::lower::{CallBounds, Facts, Form, Lower, MOST_POSITIONS, OutlivesType, Plant, Refusal, SigLife, TyD};
@@ -76,19 +76,19 @@ impl ArgumentSlots<'_> {
 
 /// Read bounds in discovery order per parameter. Precomputed facts retain their
 /// multiplicity, while additional walks only contribute previously unseen pairs.
-pub(super) struct ParamBounds<A: core::alloc::AllocatorClone> {
-    by_param: BTreeMap<u32, ScratchVec<Origin, A>, A>,
-    seen: BTreeSet<(u32, Origin), A>,
-    declared: Option<BTreeMap<u32, ScratchVec<Region, A>, A>>,
-    projections: core::cell::OnceCell<BTreeMap<(ItemKey, Name, u32), ProjectionGroup<A>, A>>,
+pub(super) struct ParamBounds {
+    by_param: BTreeMap<u32, Vec<Origin>>,
+    seen: BTreeSet<(u32, Origin)>,
+    declared: Option<BTreeMap<u32, Vec<Region>>>,
+    projections: core::cell::OnceCell<BTreeMap<(ItemKey, Name, u32), ProjectionGroup>>,
 }
 
 /// Rigid inputs use the complete region key. A clause that binds an input
 /// lifetime must still be unified against the actual slots in grain.rs.
-pub(super) struct ProjectionGroup<A: core::alloc::AllocatorClone> {
+pub(super) struct ProjectionGroup {
     // Each erased argument class is identified by its first clause row.
-    shapes: BTreeMap<u64, ScratchVec<(List, usize), A>, A>,
-    rows: BTreeMap<(usize, Option<u64>), ScratchVec<usize, A>, A>,
+    shapes: BTreeMap<u64, Vec<(List, usize)>>,
+    rows: BTreeMap<(usize, Option<u64>), Vec<usize>>,
     // Before comparing argument types, implied bounds validate each plain
     // column and, at the first valid one, the body's slot range. Keep that
     // refusal order even for columns the structural index rules out.
@@ -104,7 +104,7 @@ fn region_key(regions: impl Iterator<Item = Option<Region>>) -> u64 {
     h.finish()
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> ProjectionGroup<A> {
+impl ProjectionGroup {
     fn class(&self, hash: u64, heads: PTys<'_>, tys: PTys<'_>, args: &[PTy]) -> Option<usize> {
         for &(list, first) in self.shapes.get(&hash)?.iter() {
             // Only readable lists enter the index.
@@ -116,7 +116,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> ProjectionGroup<A> {
         None
     }
 
-    fn add(&mut self, tys: PTys<'_>, args: List, cv: ClauseView<'_>, row: usize, alloc: A) {
+    fn add(&mut self, tys: PTys<'_>, args: List, cv: ClauseView<'_>, row: usize) {
         let inputs = cv.col.child(args.len)
             .and_then(|rhs| cv.col.as_slice().len().checked_sub(rhs.len()))
             .and_then(|n| cv.col.as_slice().get(..n));
@@ -135,7 +135,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> ProjectionGroup<A> {
         let shape = match self.class(hash, tys, tys, types) {
             Some(first) => first,
             None => {
-                self.shapes.entry(hash).or_insert_with(|| ScratchVec::new_in(alloc)).push((args, row));
+                self.shapes.entry(hash).or_insert_with(|| Vec::new()).push((args, row));
                 row
             }
         };
@@ -144,7 +144,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> ProjectionGroup<A> {
         } else {
             Some(region_key(inputs.iter().copied().map(Some)))
         };
-        self.rows.entry((shape, regions)).or_insert_with(|| ScratchVec::new_in(alloc)).push(row);
+        self.rows.entry((shape, regions)).or_insert_with(|| Vec::new()).push(row);
     }
 
     fn bucket(&self, shape: usize, regions: Option<u64>) -> &[usize] {
@@ -184,11 +184,11 @@ impl Iterator for ProjectionRows<'_> {
     }
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> ParamBounds<A> {
-    pub(super) fn new_in(alloc: A) -> Self {
+impl ParamBounds {
+    pub(super) fn new_in() -> Self {
         Self {
-            by_param: BTreeMap::new_in(alloc),
-            seen: BTreeSet::new_in(alloc),
+            by_param: BTreeMap::new(),
+            seen: BTreeSet::new(),
             declared: None,
             projections: core::cell::OnceCell::new(),
         }
@@ -196,19 +196,18 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> ParamBounds<A> {
 
     /// Index this owner's clauses once. The structural and region checks at
     /// each use still distinguish different instances of the same projection.
-    pub(super) fn projection_group(&self, views: &[ClauseView<'_>], tys: PTys<'_>, key: (ItemKey, Name, u32)) -> Option<&ProjectionGroup<A>> {
+    pub(super) fn projection_group(&self, views: &[ClauseView<'_>], tys: PTys<'_>, key: (ItemKey, Name, u32)) -> Option<&ProjectionGroup> {
         let rows = self.projections.get_or_init(|| {
-            let alloc = *self.by_param.allocator();
-            let mut index = BTreeMap::new_in(alloc);
+            let mut index = BTreeMap::new();
             for (i, cv) in views.iter().enumerate() {
                 if let Ok(PNode::ExProj { trait_, name, args, .. }) = tys.node(cv.col.ty()) {
                     let group = index.entry((trait_, name, args.len)).or_insert_with(|| ProjectionGroup {
-                        shapes: BTreeMap::new_in(alloc),
-                        rows: BTreeMap::new_in(alloc),
+                        shapes: BTreeMap::new(),
+                        rows: BTreeMap::new(),
                         plain_before_error: false,
                         error: None,
                     });
-                    group.add(tys, args, *cv, i, alloc);
+                    group.add(tys, args, *cv, i);
                 }
             }
             index
@@ -218,8 +217,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> ParamBounds<A> {
 
     fn record(&mut self, param: u32, outer: Origin, precomputed: bool) {
         if self.seen.insert((param, outer)) || precomputed {
-            let alloc = *self.by_param.allocator();
-            self.by_param.entry(param).or_insert_with(|| ScratchVec::new_in(alloc)).push(outer);
+            self.by_param.entry(param).or_insert_with(|| Vec::new()).push(outer);
         }
     }
 
@@ -228,15 +226,15 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> ParamBounds<A> {
     }
 }
 
-impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, A, R> {
+impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> {
     /// The body's type parameters `t` holds (pushed to `params`; unsorted, may repeat), and
     /// whether it holds another type whose lifetimes the lowering does not count as positions:
     /// an alias, an unresolved closure or coroutine, a trait object, an inference variable,
     /// an error, or a function item whose generic arguments hold a reference.
     ///
     /// For a bound on the value itself, open captures only with an exact witness.
-    pub(crate) fn outlives_components(&self, t: PTy, e: ExprId, params: &mut ScratchVec<u32, A>) -> Result<bool, Refusal> {
-        let mut stack = super::TypeWalk::new(t, self.alloc, super::range_of(self.body, e));
+    pub(crate) fn outlives_components(&self, t: PTy, e: ExprId, params: &mut Vec<u32>) -> Result<bool, Refusal> {
+        let mut stack = super::TypeWalk::new(t, super::range_of(self.body, e));
         while let Some(t) = stack.pop() {
             match self.node(t, e)? {
                 PNode::Param(u) => params.push(u),
@@ -309,7 +307,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
     pub(crate) fn sig_param_bounds(&mut self, t: TyD, start: u32, e: ExprId) -> Result<(), Refusal> {
         // (type, its first position, the position of the nearest enclosing reference or
         // `u32::MAX`, under an ADT with lifetimes)
-        let mut stack: crate::lower::SmallStack<(PTy, u32, u32, bool), 16, A> = crate::lower::SmallStack::new_in(self.alloc);
+        let mut stack: crate::lower::SmallStack<(PTy, u32, u32, bool), 16> = crate::lower::SmallStack::new_in();
         if t.wrap.is_some() {
             stack.push((t.ty, 1, 0, false));
         } else {
@@ -522,12 +520,11 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
                 if known {
                     // Each parameter creates its placeholder once. Consume its rows in
                     // declaration order without rescanning every other parameter's rows.
-                    let alloc = self.alloc;
                     let declared = self.param_implied.declared.get_or_insert_with(|| {
-                        let mut index = BTreeMap::new_in(alloc);
+                        let mut index = BTreeMap::new();
                         for &(subject, r) in b.outlives {
                             if let OutlivesType::Param(p) = subject {
-                                index.entry(p).or_insert_with(|| ScratchVec::new_in(alloc)).push(r);
+                                index.entry(p).or_insert_with(|| Vec::new()).push(r);
                             }
                         }
                         index
@@ -625,11 +622,11 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
         };
         let tys = facts.region_tys().unwrap_or(self.tys);
         let arity = crate::lower::one_call::FactsArity { facts };
-        let mut stack = ScratchVec::new_in(self.alloc);
-        let mut regs = ScratchVec::new_in(self.alloc);
-        let mut params = ScratchVec::new_in(self.alloc);
+        let mut stack = Vec::new();
+        let mut regs = Vec::new();
+        let mut params = Vec::new();
         if has_type_outlives {
-            let index = clause_index(views, self.alloc);
+            let index = clause_index(views);
             for o in outs.iter() {
                 let Outlives::Type { clause, region: target } = *o else { continue };
                 if !matches!(target, Region::Param(_) | Region::Static) {
@@ -654,17 +651,17 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
         // - non-`Self` trait parameter outlives (`where U: Tr<'a, V>` where `trait Tr<'x, X: 'x>`
         //   -> `V: 'a`).
         // Additive only: unread or non-outlives supertraits leave `param_origin`'s `certain` intact.
-        let mut super_regs: ScratchVec<Region, A> = ScratchVec::new_in(self.alloc);
-        let mut non_self_outs: ScratchVec<(u32, Region), A> = ScratchVec::new_in(self.alloc);
+        let mut super_regs: Vec<Region> = Vec::new();
+        let mut non_self_outs: Vec<(u32, Region)> = Vec::new();
         for cv in views.iter() {
             let Ok(PNode::ExTrait(tr, args_list)) = tys.node(cv.col.ty()) else { continue };
             let Ok(args) = tys.list(args_list) else { continue };
             let Some(&first) = args.first() else { continue };
             let own_lts = cv.col.own();
             super_regs.clear();
-            collect_supertrait_self_outlives(regions, tys, tr, own_lts, &mut super_regs, self.alloc);
+            collect_supertrait_self_outlives(regions, tys, tr, own_lts, &mut super_regs);
             non_self_outs.clear();
-            collect_trait_non_self_param_outlives(regions, tys, tr, |r| map_free_region(r, own_lts), &mut non_self_outs, self.alloc);
+            collect_trait_non_self_param_outlives(regions, tys, tr, |r| map_free_region(r, own_lts), &mut non_self_outs);
             if super_regs.is_empty() && non_self_outs.is_empty() {
                 continue;
             }
@@ -718,13 +715,13 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
         let facts: &'b F = self.facts;
         let regions = facts.regions();
         let tys = facts.region_tys().unwrap_or(self.tys);
-        let mut extracted = ScratchVec::new_in(self.alloc);
+        let mut extracted = Vec::new();
         let identity = |r: Region| match r {
             Region::Static => Some(r),
             Region::Param(i) if i < lifetimes => Some(r),
             Region::Param(_) | Region::Late { .. } => None,
         };
-        collect_trait_non_self_param_outlives(regions, tys, tr, identity, &mut extracted, self.alloc);
+        collect_trait_non_self_param_outlives(regions, tys, tr, identity, &mut extracted);
         self.apply_implied_bounds(args, &extracted, 1, lifetimes, lt_start, e)
     }
 
@@ -750,8 +747,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
             return Ok(());
         }
         let facts: &'b F = self.facts;
-        let mut extracted: ScratchVec<(u32, Region), A> = ScratchVec::new_in(self.alloc);
-        if let Err(form) = extract_adt_param_outlives(facts, self.tys, adt, is_enum, &mut extracted, self.alloc) {
+        let mut extracted: Vec<(u32, Region)> = Vec::new();
+        if let Err(form) = extract_adt_param_outlives(facts, self.tys, adt, is_enum, &mut extracted) {
             return self.refuse(form, e);
         }
 
@@ -771,7 +768,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
             return Ok(());
         }
         let Some(mut next) = lt_start.checked_add(lifetimes) else { return self.refuse(Form::Bound, e) };
-        let mut starts = ScratchVec::with_capacity_in(args.len(), self.alloc);
+        let mut starts = Vec::with_capacity(args.len());
         for &arg in args {
             starts.push(next);
             let Some(end) = next.checked_add(self.npos(arg, e)?) else { return self.refuse(Form::Bound, e) };
@@ -815,10 +812,10 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
             Err(blaze_typeck::region_facts::RegionsUnread { .. }) => None,
         };
         let arity = crate::lower::one_call::FactsArity { facts };
-        let mut stack: crate::lower::SmallStack<(PTy, ArgumentSlots<'_>), 16, A> = crate::lower::SmallStack::new_in(self.alloc);
+        let mut stack: crate::lower::SmallStack<(PTy, ArgumentSlots<'_>), 16> = crate::lower::SmallStack::new_in();
         stack.push((arg, ArgumentSlots::Body(start)));
         // An equality may feed itself. Expand each distinct RHS once for this outer origin.
-        let mut followed = BTreeSet::new_in(self.alloc);
+        let mut followed = BTreeSet::new();
         let mut steps = 0u32;
         while let Some((t, slots)) = stack.pop() {
             steps += 1;
@@ -853,7 +850,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
                                 children = ArgumentSlots::Body(next);
                             }
                             ArgumentSlots::Clause(rs) => {
-                                let Ok(n) = blaze_typeck::regions::slots(head_tys, x, &arity, self.alloc) else {
+                                let Ok(n) = blaze_typeck::regions::slots(head_tys, x, &arity) else {
                                     return self.refuse(Form::SigColumnType, e);
                                 };
                                 let Ok(n) = usize::try_from(n) else { return self.refuse(Form::Bound, e) };
@@ -964,8 +961,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
 }
 
 /// Index sparse clause numbers, retaining the first column for each number.
-fn clause_index<'a, A: core::alloc::AllocatorClone>(views: &[ClauseView<'a>], alloc: A) -> BTreeMap<u32, ClauseView<'a>, A> {
-    let mut index = BTreeMap::new_in(alloc);
+fn clause_index<'a>(views: &[ClauseView<'a>]) -> BTreeMap<u32, ClauseView<'a>> {
+    let mut index = BTreeMap::new();
     for &cv in views {
         index.entry(cv.nth).or_insert(cv);
     }
@@ -974,15 +971,14 @@ fn clause_index<'a, A: core::alloc::AllocatorClone>(views: &[ClauseView<'a>], al
 
 /// Supplemental bounds are additive. Read the explicit rows first and then
 /// the inline right-hand regions, even when the former are unavailable.
-fn supplemental_bounds<'a, A: core::alloc::AllocatorClone>(
+fn supplemental_bounds<'a>(
     regions: &dyn RegionFacts,
     owner: ItemKey,
     views: &[ClauseView<'a>],
-    alloc: A,
     mut visit: impl FnMut(ClauseView<'a>, Region),
 ) {
     if let Ok(outs) = regions.outlives(owner) && !outs.is_empty() {
-        let index = clause_index(views, alloc);
+        let index = clause_index(views);
         for &o in outs {
             if let Outlives::Type { clause, region } = o {
                 if let Some(&cv) = index.get(&clause) {
@@ -1013,13 +1009,12 @@ fn map_free_region(r: Region, own: &[Region]) -> Option<Region> {
 ///    nested structs whose own extracted bounds imply `P: 'r` (bounded iterative worklist +
 ///    fixed-point propagation; zero recursion).
 /// Commit to `extracted` only after every structural walk succeeds.
-pub(crate) fn extract_adt_param_outlives<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn extract_adt_param_outlives<F: Facts>(
     facts: &F,
     fallback_tys: blaze_typeck::PTys<'_>,
     adt: ItemKey,
     is_enum: bool,
-    extracted: &mut ScratchVec<(u32, Region), A>,
-    alloc: A,
+    extracted: &mut Vec<(u32, Region)>,
 ) -> Result<(), Form> {
     const MAX_ADT_DEPTH: u8 = 4;
     const MAX_VISITED_ADTS: usize = 16;
@@ -1036,31 +1031,31 @@ pub(crate) fn extract_adt_param_outlives<F: Facts, A: Allocator + Copy + core::a
     let tys = facts.region_tys().unwrap_or(fallback_tys);
     let arity = crate::lower::one_call::FactsArity { facts };
 
-    let mut nodes = ScratchVec::new_in(alloc);
-    let mut nested_indices = BTreeMap::new_in(alloc);
-    let mut per_node: ScratchVec<ScratchVec<(u32, Region), A>, A> = ScratchVec::new_in(alloc);
-    let mut edges: ScratchVec<NestedEdge<'_>, A> = ScratchVec::new_in(alloc);
+    let mut nodes = Vec::new();
+    let mut nested_indices = BTreeMap::new();
+    let mut per_node: Vec<Vec<(u32, Region)>> = Vec::new();
+    let mut edges: Vec<NestedEdge<'_>> = Vec::new();
 
     nodes.push((adt, is_enum, 0u8));
-    per_node.push(ScratchVec::new_in(alloc));
+    per_node.push(Vec::new());
 
-    let mut stack: ScratchVec<(PTy, bool), A> = ScratchVec::new_in(alloc);
-    let mut regs: ScratchVec<Region, A> = ScratchVec::new_in(alloc);
-    let mut params: ScratchVec<u32, A> = ScratchVec::new_in(alloc);
-    let mut super_regs: ScratchVec<Region, A> = ScratchVec::new_in(alloc);
-    let mut fstack: ScratchVec<(PTy, Option<Region>), A> = ScratchVec::new_in(alloc);
-    let mut fparams: ScratchVec<(u32, Region), A> = ScratchVec::new_in(alloc);
-    let mut fnested: ScratchVec<(ItemKey, bool, List, &[Region]), A> = ScratchVec::new_in(alloc);
+    let mut stack: Vec<(PTy, bool)> = Vec::new();
+    let mut regs: Vec<Region> = Vec::new();
+    let mut params: Vec<u32> = Vec::new();
+    let mut super_regs: Vec<Region> = Vec::new();
+    let mut fstack: Vec<(PTy, Option<Region>)> = Vec::new();
+    let mut fparams: Vec<(u32, Region)> = Vec::new();
+    let mut fnested: Vec<(ItemKey, bool, List, &[Region])> = Vec::new();
 
-    let mut seen = BTreeSet::new_in(alloc);
+    let mut seen = BTreeSet::new();
     let mut idx = 0usize;
     while idx < nodes.len() {
         let Some(&(cur_adt, cur_is_enum, depth)) = nodes.get(idx) else { break };
-        let mut cur_out: ScratchVec<(u32, Region), A> = ScratchVec::new_in(alloc);
+        let mut cur_out: Vec<(u32, Region)> = Vec::new();
 
         if let Ok(views) = regions.clauses(cur_adt) {
             let mut declared = Ok(());
-            supplemental_bounds(regions, cur_adt, views, alloc, |cv, target| {
+            supplemental_bounds(regions, cur_adt, views, |cv, target| {
                 if declared.is_err() || !matches!(target, Region::Param(_) | Region::Static) {
                     return;
                 }
@@ -1082,7 +1077,7 @@ pub(crate) fn extract_adt_param_outlives<F: Facts, A: Allocator + Copy + core::a
                 let Some(&first) = args.first() else { continue };
                 let Ok(PNode::Param(p)) = tys.node(first) else { continue };
                 super_regs.clear();
-                collect_supertrait_self_outlives(regions, tys, tr, cv.col.own(), &mut super_regs, alloc);
+                collect_supertrait_self_outlives(regions, tys, tr, cv.col.own(), &mut super_regs);
                 for &r in super_regs.iter() {
                     if seen.insert((idx, p, r)) {
                         cur_out.push((p, r));
@@ -1135,7 +1130,7 @@ pub(crate) fn extract_adt_param_outlives<F: Facts, A: Allocator + Copy + core::a
                         let pos = nodes.len();
                         let _ = nested_indices.insert(inner_adt, pos);
                         nodes.push((inner_adt, inner_is_enum, depth + 1));
-                        per_node.push(ScratchVec::new_in(alloc));
+                        per_node.push(Vec::new());
                         pos
                     } else {
                         continue;
@@ -1152,7 +1147,7 @@ pub(crate) fn extract_adt_param_outlives<F: Facts, A: Allocator + Copy + core::a
     }
 
     // Bounded bottom-up fixed-point propagation over discovered nested struct edges.
-    let mut additions: ScratchVec<(u32, Region), A> = ScratchVec::new_in(alloc);
+    let mut additions: Vec<(u32, Region)> = Vec::new();
     for _ in 0..MAX_ADT_DEPTH {
         let mut changed = false;
         for edge in edges.iter() {
@@ -1185,7 +1180,7 @@ pub(crate) fn extract_adt_param_outlives<F: Facts, A: Allocator + Copy + core::a
             extracted.extend_from_slice(root_out);
             return Ok(());
         }
-        let mut existing = BTreeSet::new_in(alloc);
+        let mut existing = BTreeSet::new();
         for &pair in extracted.iter() {
             existing.insert(pair);
         }
@@ -1292,13 +1287,12 @@ const MAX_SUPERTRAITS: usize = 64;
 /// Walks `trait_` and its transitive supertraits (`Self: SuperTr<...>`) in `regions`, collecting
 /// every free region (`Region::Static` or `Region::Param(_)`) that `Self` (`PNode::Param(0)`) is
 /// declared to outlive, instantiated into the caller's region numbering via `own_lts`.
-pub(crate) fn collect_supertrait_self_outlives<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn collect_supertrait_self_outlives(
     regions: &dyn blaze_typeck::region_facts::RegionFacts,
     tys: blaze_typeck::PTys<'_>,
     trait_: ItemKey,
     own_lts: &[Region],
-    out: &mut ScratchVec<Region, A>,
-    alloc: A,
+    out: &mut Vec<Region>,
 ) {
     type LtMap = [Option<Region>; MAX_TRAIT_LTS];
     let map_region = |r: Region, map: &LtMap, len: usize| -> Option<Region> {
@@ -1322,9 +1316,9 @@ pub(crate) fn collect_supertrait_self_outlives<A: Allocator + Copy + core::alloc
         };
     }
 
-    let mut queue: ScratchVec<(ItemKey, LtMap, usize), A> = ScratchVec::new_in(alloc);
-    let mut visited = BTreeSet::new_in(alloc);
-    let mut seen = BTreeSet::new_in(alloc);
+    let mut queue: Vec<(ItemKey, LtMap, usize)> = Vec::new();
+    let mut visited = BTreeSet::new();
+    let mut seen = BTreeSet::new();
     for &r in out.iter() {
         seen.insert(r);
     }
@@ -1336,7 +1330,7 @@ pub(crate) fn collect_supertrait_self_outlives<A: Allocator + Copy + core::alloc
         let (cur_tr, cur_map, cur_len) = queue[head];
         head += 1;
         let Ok(cur_views) = regions.clauses(cur_tr) else { continue };
-        supplemental_bounds(regions, cur_tr, cur_views, alloc, |cv, target| {
+        supplemental_bounds(regions, cur_tr, cur_views, |cv, target| {
             if matches!(tys.node(cv.col.ty()), Ok(PNode::Param(0))) {
                 if let Some(mapped) = map_region(target, &cur_map, cur_len).filter(|&r| seen.insert(r)) {
                     out.push(mapped);
@@ -1373,17 +1367,16 @@ pub(crate) fn collect_supertrait_self_outlives<A: Allocator + Copy + core::alloc
 /// Collects declared `(param_index, mapped_region)` outlives bounds on non-`Self` (`Param(p)`
 /// with `p >= 1`) type parameters of `trait_` (e.g. `trait Tr<'x, X: 'x>` -> `(1, own_lts[0])`),
 /// reading both `regions.outlives(trait_)` and `ClauseView::outlives`.
-fn collect_trait_non_self_param_outlives<A: Allocator + Copy + core::alloc::AllocatorClone>(
+fn collect_trait_non_self_param_outlives(
     regions: &dyn RegionFacts,
     tys: PTys<'_>,
     trait_: ItemKey,
     map: impl Fn(Region) -> Option<Region>,
-    out: &mut ScratchVec<(u32, Region), A>,
-    alloc: A,
+    out: &mut Vec<(u32, Region)>,
 ) {
     let Ok(views) = regions.clauses(trait_) else { return };
-    let mut seen = BTreeSet::new_in(alloc);
-    supplemental_bounds(regions, trait_, views, alloc, |cv, target| {
+    let mut seen = BTreeSet::new();
+    supplemental_bounds(regions, trait_, views, |cv, target| {
         let Ok(PNode::Param(p)) = tys.node(cv.col.ty()) else { return };
         let Some(mapped) = map(target) else { return };
         if p >= 1 && seen.insert((p, mapped)) {
@@ -1394,15 +1387,15 @@ fn collect_trait_non_self_param_outlives<A: Allocator + Copy + core::alloc::Allo
 
 /// Collects every `PNode::Param(p)` occurring structurally inside `root` (stopping at `Alias`,
 /// `Opaque`, `Dynamic`, and `FnDef`) into `out` paired with `region`.
-fn push_structural_params<A: Allocator + Copy>(
+fn push_structural_params(
     tys: PTys<'_>,
     root: PTy,
     region: Region,
-    out: &mut ScratchVec<(u32, Region), A>,
+    out: &mut Vec<(u32, Region)>,
 ) -> Result<(), Form> {
     // Queue whole child lists. A fixed array silently dropped every sibling
     // after the 32nd even when the complete column fit the walk budget.
-    let mut stack = crate::lower::TyStack::new(root, *out.allocator());
+    let mut stack = crate::lower::TyStack::new(root);
     let mut remaining = crate::index32(MOST_POSITIONS - 1);
     while let Some(t) = stack.pop() {
         let Ok(node) = tys.node(t) else { return Err(Form::SigColumnType) };
@@ -1454,15 +1447,15 @@ fn push_structural_params<A: Allocator + Copy>(
 /// (`(dyn Tr<'a> + 'o): 'k` implies only `'o: 'k`, never `'a: 'k`) while still advancing `cursor`
 /// over their subtrees, and ignores `Region::Late` bound regions inside `for<..>` binders.
 #[expect(clippy::too_many_arguments, reason = "pre-order region column walk with reusable scratch buffers")]
-fn decompose_type_outlives<F: blaze_typeck::regions::Arity, A: Allocator>(
+fn decompose_type_outlives<F: blaze_typeck::regions::Arity>(
     tys: PTys<'_>,
     arity: &F,
     root: PTy,
     slots: &[Region],
     target: Region,
-    stack: &mut ScratchVec<(PTy, bool), A>,
-    regs: &mut ScratchVec<Region, A>,
-    params: &mut ScratchVec<u32, A>,
+    stack: &mut Vec<(PTy, bool)>,
+    regs: &mut Vec<Region>,
+    params: &mut Vec<u32>,
 ) -> Result<(), Form> {
     regs.clear();
     params.clear();
@@ -1484,13 +1477,13 @@ fn decompose_type_outlives<F: blaze_typeck::regions::Arity, A: Allocator>(
 
 /// Visit every node in slot order, passing the visitor's result to each child.
 /// The caller commits its scratch output only after the whole column aligns.
-pub(super) fn walk_column<'s, F: blaze_typeck::regions::Arity, A: Allocator, S: Copy>(
+pub(super) fn walk_column<'s, F: blaze_typeck::regions::Arity, S: Copy>(
     tys: PTys<'_>,
     arity: &F,
     root: PTy,
     slots: &'s [Region],
     initial: S,
-    stack: &mut ScratchVec<(PTy, S), A>,
+    stack: &mut Vec<(PTy, S)>,
     mut visit: impl FnMut(PNode, &'s [Region], S) -> S,
 ) -> Result<(), Form> {
     stack.clear();

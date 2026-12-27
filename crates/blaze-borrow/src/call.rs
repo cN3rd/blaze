@@ -15,9 +15,9 @@
 //! paths (today's nine in borrow lowering's mod.rs `call_done` are what this replaces).
 // #![blaze::sans_io]
 
-use core::alloc::Allocator;
 
-use blaze_flow::ScratchVec;
+
+use alloc::vec::Vec;
 use blaze_typeck::ItemKey;
 
 use crate::inst::{Arg, Callee, Clause, EnvId, EnvPools, Envs, GenericArgs, Side, SmallBuf, instantiate_into_buf};
@@ -26,19 +26,17 @@ use crate::{Bad, Refused};
 
 /// Lifetime-free reusable scratch buffers for [`call_in`], retaining pool capacities across calls
 /// so repeated calls in one body do not re-allocate environments, region slots, late-bound
-/// regions, or seen-impl sets in a bump frame.
-pub struct CallScratch<A: Allocator> {
-    pools: Option<EnvPools<A>>,
-    impl_seen: ScratchVec<(ItemKey, EnvId), A>,
-    alloc: A,
+/// regions, or seen-impl sets.
+pub struct CallScratch {
+    pools: Option<EnvPools>,
+    impl_seen: Vec<(ItemKey, EnvId)>,
 }
 
-impl<A: Allocator + Copy> CallScratch<A> {
-    pub fn new_in(alloc: A) -> CallScratch<A> {
+impl CallScratch {
+    pub fn new_in() -> CallScratch {
         CallScratch {
-            pools: Some(EnvPools::new_in(alloc)),
-            impl_seen: ScratchVec::new_in(alloc),
-            alloc,
+            pools: Some(EnvPools::new_in()),
+            impl_seen: Vec::new(),
         }
     }
 
@@ -48,23 +46,30 @@ impl<A: Allocator + Copy> CallScratch<A> {
         }
         self.impl_seen.clear();
     }
+
+    #[cfg(test)]
+    pub(crate) fn storage(&self) -> ([*const (); 3], *const ()) {
+        (
+            self.pools.as_ref().expect("pools returned after call").storage(),
+            self.impl_seen.as_ptr().cast(),
+        )
+    }
 }
 
 /// [`call`], reusing `scratch`'s allocations across calls.
-pub fn call_in<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn call_in<'c, 'k: 'c>(
     cx: &mut Cx<'k, '_>,
     callee: Callee<'c>,
     generics: GenericArgs<'_>,
     args: &[Arg],
     dest: Arg,
-    scratch: &mut CallScratch<A>,
+    scratch: &mut CallScratch,
 ) -> Result<(), Refused> {
     let item = callee.item();
-    let alloc = scratch.alloc;
-    let pools = scratch.pools.take().unwrap_or_else(|| EnvPools::new_in(alloc));
-    let mut envs = Envs::from_pools(pools, alloc);
-    let mut inputs: SmallBuf<Side<'c>, 8, A> = SmallBuf::new_in(alloc);
-    let mut clauses: SmallBuf<Clause<'c>, 8, A> = SmallBuf::new_in(alloc);
+    let pools = scratch.pools.take().unwrap_or_else(|| EnvPools::new_in());
+    let mut envs = Envs::from_pools(pools);
+    let mut inputs: SmallBuf<Side<'c>, 8> = SmallBuf::new_in();
+    let mut clauses: SmallBuf<Clause<'c>, 8> = SmallBuf::new_in();
     let res = (|| -> Result<(), Refused> {
         let output = {
             let out = &mut *cx.out;
@@ -101,14 +106,13 @@ pub fn call_in<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
 /// The call of `callee` with `generics`, the values `args` (in input order: a method's
 /// receiver first) and the destination `dest`; its constraints go to `cx.out`. The caller has
 /// pushed the call's statement to the flow first (the constraints hold at its Mid).
-pub fn call<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn call<'c, 'k: 'c>(
     cx: &mut Cx<'k, '_>,
     callee: Callee<'c>,
     generics: GenericArgs<'_>,
     args: &[Arg],
     dest: Arg,
-    alloc: A,
 ) -> Result<(), Refused> {
-    let mut scratch = CallScratch::new_in(alloc);
+    let mut scratch = CallScratch::new_in();
     call_in(cx, callee, generics, args, dest, &mut scratch)
 }

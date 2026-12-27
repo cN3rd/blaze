@@ -28,7 +28,6 @@
 
 use std::vec;
 
-use blaze_own::Alloc;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
     Capture, Checked, Def, DiagCode, ExprId, InferCtx, ItemKey, LangItem, Mutbl, Name, Needs, Outcome, PNode, PTy, check_deferring,
@@ -259,7 +258,6 @@ struct Run {
 /// The whole path; `drop_rows` empties the record's `awaited` column first (the test of a
 /// missing row). `Err` is the lowering's refusal.
 fn run(lib_body: fn(&mut Bb) -> ExprId, drop_rows: bool) -> (Lib, Result<Run, Form>) {
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
     let (fx, lib, decls) = lib_world();
     let mut b = Bb::new();
     let e0 = b.path(&["spawn"]);
@@ -269,8 +267,8 @@ fn run(lib_body: fn(&mut Bb) -> ExprId, drop_rows: bool) -> (Lib, Result<Run, Fo
     let s = b.semi(call);
     let root = b.block(&[s], None);
     let view = b.view(lib.owner, root);
-    let mut cx = InferCtx::new_in(alloc);
-    let mut c: Checked<'static> = match check_deferring(&view, &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let mut c: Checked<'static> = match check_deferring(&view, &fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -283,12 +281,12 @@ fn run(lib_body: fn(&mut Bb) -> ExprId, drop_rows: bool) -> (Lib, Result<Run, Fo
     // The heads laid in the record's own table, as the lowering reads them.
     let regions = decls.lay(fx.t.view(), &mut c.types);
     let facts = WithRegions { base: &LibFacts, regions: &regions };
-    let lowered = match lower_async_checked(&view, &c, block, &facts, alloc) {
+    let lowered = match lower_async_checked(&view, &c, block, &facts) {
         Ok(l) => l,
         Err(r) => return (lib, Err(r.form)),
     };
-    let mut out = crate::must_ok(c.types.fork_in(alloc), "fork the record's table");
-    let exact = match interior(&lowered, &c, block, &mut out, alloc) {
+    let mut out = crate::must_ok(c.types.fork_in(), "fork the record's table");
+    let exact = match interior(&lowered, &c, block, &mut out) {
         Ok(t) => t,
         Err(r) => panic!("interior refused: {r:?}"),
     };
@@ -296,7 +294,7 @@ fn run(lib_body: fn(&mut Bb) -> ExprId, drop_rows: bool) -> (Lib, Result<Run, Fo
         Ok(PNode::Tuple(list)) => crate::must_ok(out.view().list(list), "the interior's list").to_vec(),
         other => panic!("the interior is a tuple, got {other:?}"),
     };
-    let got = match decide_stalled(&view, &c, out.view(), &[(block, exact)], &fx, alloc) {
+    let got = match decide_stalled(&view, &c, out.view(), &[(block, exact)], &fx) {
         Ok(d) => d,
         Err(e) => panic!("decide_stalled refused: {e:?}"),
     };

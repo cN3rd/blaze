@@ -145,6 +145,7 @@ dependencies = [
 name = "blaze-borrow"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-flow",
  "blaze-query",
  "blaze-typeck",

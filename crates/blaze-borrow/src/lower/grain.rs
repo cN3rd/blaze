@@ -25,10 +25,10 @@
 //! `OneRuleWhy::Count { at: CountAt::Place }`, the body's own item as its `callee` (no call
 //! made it), never a guessed number (rule 3).
 
-use core::alloc::Allocator;
 
+use alloc::vec::Vec;
 use crate::{Columns, Kids, RegionTypes, SlotCount, Unknown, Variance, Why};
-use blaze_flow::ScratchVec;
+
 use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
 use blaze_typeck::region_facts::ColView;
@@ -45,14 +45,14 @@ pub(crate) const MOST_BODY_NEST: usize = 64;
 /// Sharing a completed capture count across siblings avoids re-expanding
 /// zero-width diamonds. Depth is part of the key because the remaining
 /// nesting budget is observable, and an active ancestor is never a hit.
-struct CaptureWalk<A: core::alloc::AllocatorClone> {
-    active: BTreeSet<ExprId, A>,
-    widths: BTreeMap<(PTy, usize), u32, A>,
+struct CaptureWalk {
+    active: BTreeSet<ExprId>,
+    widths: BTreeMap<(PTy, usize), u32>,
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> CaptureWalk<A> {
-    fn new_in(alloc: A) -> Self {
-        Self { active: BTreeSet::new_in(alloc), widths: BTreeMap::new_in(alloc) }
+impl CaptureWalk {
+    fn new_in() -> Self {
+        Self { active: BTreeSet::new(), widths: BTreeMap::new() }
     }
 }
 
@@ -69,15 +69,15 @@ pub(super) fn whole_fields<'a, 'c>(ck: &'a Checked<'c>, expr: ExprId) -> blaze_t
 /// Captured lifetime groups recorded by [`Lower::lay_slots`] for return-position `impl Trait`
 /// opaques nested inside a signature output (e.g. `Result<impl Trait, E>`). Each entry in
 /// `slots` maps a laid output slot index to its group index in `groups`, which slices `caps`.
-pub(crate) struct RpitLaid<A: Allocator> {
-    pub(crate) slots: ScratchVec<(u32, u32), A>,
-    pub(crate) groups: ScratchVec<(u32, u32, ItemKey), A>,
-    pub(crate) caps: ScratchVec<Region, A>,
+pub(crate) struct RpitLaid {
+    pub(crate) slots: Vec<(u32, u32)>,
+    pub(crate) groups: Vec<(u32, u32, ItemKey)>,
+    pub(crate) caps: Vec<Region>,
 }
 
-impl<A: Allocator + Copy> RpitLaid<A> {
-    pub(crate) fn new_in(alloc: A) -> Self {
-        RpitLaid { slots: ScratchVec::new_in(alloc), groups: ScratchVec::new_in(alloc), caps: ScratchVec::new_in(alloc) }
+impl RpitLaid {
+    pub(crate) fn new_in() -> Self {
+        RpitLaid { slots: Vec::new(), groups: Vec::new(), caps: Vec::new() }
     }
     pub(crate) fn clear(&mut self) {
         self.slots.clear();
@@ -91,19 +91,19 @@ pub(crate) trait Grain {
     /// `true` for [`RegionSlots`].
     const SLOTS: bool;
     /// How many origins a value of type `t` has.
-    fn count<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: PTy, e: ExprId) -> Result<u32, Refusal>;
+    fn count<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: PTy, e: ExprId) -> Result<u32, Refusal>;
     /// The variance of each origin of `t`, in its order, relative to the whole at covariant.
-    fn variances<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: TyD, out: &mut ScratchVec<Variance, A>, e: ExprId) -> Result<(), Refusal>;
+    fn variances<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: TyD, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal>;
     /// The column `slots` of the body's own declared type `declared` laid over the body's type
     /// `body_t` of the same value: one entry per origin of `body_t`, its region, or `None` for a
     /// placeholder. `false` where the two do not walk in step (the caller refuses by name).
-    fn lay<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(
-        l: &Lower<'_, '_, F, A, R>,
+    fn lay<F: Facts, R: CallRule>(
+        l: &Lower<'_, '_, F, R>,
         declared: PTy,
         body_t: PTy,
         slots: &[Region],
-        out: &mut ScratchVec<Option<Region>, A>,
-        rpit: Option<&mut RpitLaid<A>>,
+        out: &mut Vec<Option<Region>>,
+        rpit: Option<&mut RpitLaid>,
         e: ExprId,
     ) -> Result<bool, Refusal>;
 }
@@ -113,19 +113,19 @@ pub(crate) struct Positions;
 
 impl Grain for Positions {
     const SLOTS: bool = false;
-    fn count<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: PTy, e: ExprId) -> Result<u32, Refusal> {
+    fn count<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: PTy, e: ExprId) -> Result<u32, Refusal> {
         l.npos_positions(t, e)
     }
-    fn variances<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: TyD, out: &mut ScratchVec<Variance, A>, e: ExprId) -> Result<(), Refusal> {
+    fn variances<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: TyD, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal> {
         l.variances_by_positions(t, out, e)
     }
-    fn lay<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(
-        l: &Lower<'_, '_, F, A, R>,
+    fn lay<F: Facts, R: CallRule>(
+        l: &Lower<'_, '_, F, R>,
         declared: PTy,
         body_t: PTy,
         slots: &[Region],
-        out: &mut ScratchVec<Option<Region>, A>,
-        _rpit: Option<&mut RpitLaid<A>>,
+        out: &mut Vec<Option<Region>>,
+        _rpit: Option<&mut RpitLaid>,
         e: ExprId,
     ) -> Result<bool, Refusal> {
         l.lay_over_in(declared, body_t, slots, out, true, e)
@@ -137,19 +137,19 @@ pub(crate) struct RegionSlots;
 
 impl Grain for RegionSlots {
     const SLOTS: bool = true;
-    fn count<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: PTy, e: ExprId) -> Result<u32, Refusal> {
+    fn count<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: PTy, e: ExprId) -> Result<u32, Refusal> {
         l.region_slots(t, e)
     }
-    fn variances<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: TyD, out: &mut ScratchVec<Variance, A>, e: ExprId) -> Result<(), Refusal> {
+    fn variances<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: TyD, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal> {
         l.variances_by_slots(t, out, e)
     }
-    fn lay<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(
-        l: &Lower<'_, '_, F, A, R>,
+    fn lay<F: Facts, R: CallRule>(
+        l: &Lower<'_, '_, F, R>,
         declared: PTy,
         body_t: PTy,
         slots: &[Region],
-        out: &mut ScratchVec<Option<Region>, A>,
-        rpit: Option<&mut RpitLaid<A>>,
+        out: &mut Vec<Option<Region>>,
+        rpit: Option<&mut RpitLaid>,
         e: ExprId,
     ) -> Result<bool, Refusal> {
         l.lay_slots(declared, body_t, slots, out, rpit, e)
@@ -204,14 +204,14 @@ impl RegionTypes for BodyTypes<'_> {
 /// `regs[..gat_base]` holds the impl's own `Param(i)` bindings; `regs[gat_base..]` holds the GAT's
 /// own lifetime arguments (`Region::Late { binder: u32::MAX, var }`). `tys[p]` maps impl type
 /// parameter `Param(p)` to `(declared_ty_in_heads, start, len)` slicing `ty_slots`.
-struct ImplBinds<A: Allocator> {
-    regs: ScratchVec<Option<Region>, A>,
+struct ImplBinds {
+    regs: Vec<Option<Region>>,
     gat_base: usize,
-    tys: ScratchVec<Option<(PTy, usize, usize)>, A>,
-    ty_slots: ScratchVec<Option<Region>, A>,
+    tys: Vec<Option<(PTy, usize, usize)>>,
+    ty_slots: Vec<Option<Region>>,
 }
 
-impl<A: Allocator> ImplBinds<A> {
+impl ImplBinds {
     fn region(&self, r: Region) -> Option<Region> {
         match r {
             Region::Param(i) => {
@@ -235,22 +235,22 @@ impl<A: Allocator> ImplBinds<A> {
     }
 }
 
-struct ProjectionHeader<'s, A: Allocator> {
+struct ProjectionHeader<'s> {
     self_col: ColView<'s>,
     trait_col: Option<ColView<'s>>,
     value: ColView<'s>,
-    regs: ScratchVec<Option<Region>, A>,
+    regs: Vec<Option<Region>>,
     gat_base: usize,
 }
 
 /// Slot backing for a `lay_slots` frame: either raw `Region`s from a signature / impl column
 /// (mapped through `frame.binds`), or pre-mapped `Option<Region>`s from a substituted type param.
-enum FrameSlots<'s, A: Allocator> {
+enum FrameSlots<'s> {
     Borrowed(&'s [Region]),
-    Owned(ScratchVec<Option<Region>, A>),
+    Owned(Vec<Option<Region>>),
 }
 
-impl<A: Allocator> FrameSlots<'_, A> {
+impl FrameSlots<'_> {
     fn len(&self) -> usize {
         match self {
             FrameSlots::Borrowed(s) => s.len(),
@@ -258,7 +258,7 @@ impl<A: Allocator> FrameSlots<'_, A> {
         }
     }
 
-    fn push_mapped(&self, at: usize, count: usize, binds: Option<&ImplBinds<A>>, out: &mut ScratchVec<Option<Region>, A>) -> bool {
+    fn push_mapped(&self, at: usize, count: usize, binds: Option<&ImplBinds>, out: &mut Vec<Option<Region>>) -> bool {
         let Some(end) = at.checked_add(count) else { return false };
         match self {
             FrameSlots::Borrowed(s) => {
@@ -287,9 +287,9 @@ const MAX_IMPL_PROJ_DEPTH: usize = 8;
 
 /// What a declared projection laid through its selected impl gives (`Lower::through_impl`):
 /// the impl's value, its column, and its lifetime + type bindings.
-type ThroughImpl<'b, A> = Option<(PTy, FrameSlots<'b, A>, Option<ImplBinds<A>>)>;
+type ThroughImpl<'b> = Option<(PTy, FrameSlots<'b>, Option<ImplBinds>)>;
 
-impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule> Lower<'b, 'c, F, A, R> {
+impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// The region slots of `t` (the module doc), bounded.
     pub(crate) fn region_slots(&self, t: PTy, e: ExprId) -> Result<u32, Refusal> {
         if let Some(cached) = self.npos_cached(t) {
@@ -304,17 +304,17 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
             self.npos_cache_set(t, 0);
             return Ok(0);
         }
-        self.region_slots_in(t, &mut CaptureWalk::new_in(self.alloc), e)
+        self.region_slots_in(t, &mut CaptureWalk::new_in(), e)
     }
 
     /// [`Lower::region_slots`] inside the bodies `path` (the body expressions whose captures
     /// are being counted).
-    fn region_slots_in(&self, t: PTy, path: &mut CaptureWalk<A>, e: ExprId) -> Result<u32, Refusal> {
+    fn region_slots_in(&self, t: PTy, path: &mut CaptureWalk, e: ExprId) -> Result<u32, Refusal> {
         if let Some(cached) = self.npos_cached(t) {
             return Ok(cached);
         }
-        let mut table: ScratchVec<(PTy, SlotCount), A> = ScratchVec::new_in(self.alloc);
-        self.body_slots_in(t, &mut table, &mut BTreeSet::new_in(self.alloc), path, e)?;
+        let mut table: Vec<(PTy, SlotCount)> = Vec::new();
+        self.body_slots_in(t, &mut table, &mut BTreeSet::new(), path, e)?;
         table.sort_unstable_by_key(|&(ty, _)| ty);
         let facts: &'b F = self.facts;
         let arity = FactsArity { facts };
@@ -336,8 +336,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
     /// Into `table`, each body type of this body `t` holds (not already there) and its own
     /// slots ([`BodyTypes`]). A node whose children are not known is left to the count, which
     /// names it.
-    pub(crate) fn body_slots(&self, t: PTy, table: &mut ScratchVec<(PTy, SlotCount), A>, e: ExprId) -> Result<(), Refusal> {
-        let mut seen = BTreeSet::new_in(self.alloc);
+    pub(crate) fn body_slots(&self, t: PTy, table: &mut Vec<(PTy, SlotCount)>, e: ExprId) -> Result<(), Refusal> {
+        let mut seen = BTreeSet::new();
         for &(ty, _) in table.iter() {
             seen.insert(ty);
         }
@@ -350,11 +350,11 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
     pub(super) fn body_slots_indexed(
         &self,
         t: PTy,
-        table: &mut ScratchVec<(PTy, SlotCount), A>,
-        seen: &mut BTreeSet<PTy, A>,
+        table: &mut Vec<(PTy, SlotCount)>,
+        seen: &mut BTreeSet<PTy>,
         e: ExprId,
     ) -> Result<(), Refusal> {
-        self.body_slots_in(t, table, seen, &mut CaptureWalk::new_in(self.alloc), e)
+        self.body_slots_in(t, table, seen, &mut CaptureWalk::new_in(), e)
     }
 
     /// [`Lower::body_slots`] inside the bodies `path`. The walk recurses through captures
@@ -366,15 +366,15 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
     fn body_slots_in(
         &self,
         t: PTy,
-        table: &mut ScratchVec<(PTy, SlotCount), A>,
-        seen: &mut BTreeSet<PTy, A>,
-        path: &mut CaptureWalk<A>,
+        table: &mut Vec<(PTy, SlotCount)>,
+        seen: &mut BTreeSet<PTy>,
+        path: &mut CaptureWalk,
         e: ExprId,
     ) -> Result<(), Refusal> {
         let facts: &'b F = self.facts;
         let arity = FactsArity { facts };
         let cols = Columns::new(self.tys, &arity, &arity);
-        let mut stack = crate::lower::TyStack::new(t, self.alloc);
+        let mut stack = crate::lower::TyStack::new(t);
         // Charge each visit before enqueueing it. A cyclic list with many
         // siblings can otherwise fill the arena before the pop limit fires.
         let mut remaining = MOST_POSITIONS - 1;
@@ -433,7 +433,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
     /// `Checked::closures`, or an async block): each capture in row order, by reference its
     /// reference's slot then the captured variable's type's slots (`Checked::local_ty`, as
     /// lib.rs `closure_value` lays them), then a closure's owner-bound signature slots.
-    fn captured_slots(&self, expr: ExprId, row: Option<usize>, future_out: Option<PTy>, path: &mut CaptureWalk<A>, e: ExprId) -> Result<u32, Refusal> {
+    fn captured_slots(&self, expr: ExprId, row: Option<usize>, future_out: Option<PTy>, path: &mut CaptureWalk, e: ExprId) -> Result<u32, Refusal> {
         let ck: &'c Checked<'c> = self.ck;
         let mut n = match row {
             Some(r) => self.owner_sig_count(r, e)?,
@@ -493,8 +493,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         declared: PTy,
         body_t: PTy,
         slots: &[Region],
-        out: &mut ScratchVec<Option<Region>, A>,
-        mut rpit: Option<&mut RpitLaid<A>>,
+        out: &mut Vec<Option<Region>>,
+        mut rpit: Option<&mut RpitLaid>,
         e: ExprId,
     ) -> Result<bool, Refusal> {
         out.clear();
@@ -504,7 +504,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         let facts: &'b F = self.facts;
         let arity = FactsArity { facts };
         let heads = Columns::new(facts.region_tys().unwrap_or(self.tys), &arity, &arity);
-        let mut table: ScratchVec<(PTy, SlotCount), A> = ScratchVec::new_in(self.alloc);
+        let mut table: Vec<(PTy, SlotCount)> = Vec::new();
         self.body_slots(body_t, &mut table, e)?;
         let body = BodyTypes::new(Columns::new(self.tys, &arity, &arity), &table);
 
@@ -519,18 +519,18 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
             ImplProj { trait_: ItemKey, body_ty: PTy, before: usize, rpit_before: (usize, usize, usize) },
         }
 
-        struct Frame<'s, Al: Allocator> {
-            slots: FrameSlots<'s, Al>,
+        struct Frame<'s> {
+            slots: FrameSlots<'s>,
             at: usize,
-            binds: Option<ImplBinds<Al>>,
-            stack: ScratchVec<(PTy, PTy), Al>,
+            binds: Option<ImplBinds>,
+            stack: Vec<(PTy, PTy)>,
             failed: bool,
             kind: FrameKind,
         }
 
-        let mut root_stack: ScratchVec<(PTy, PTy), A> = ScratchVec::new_in(self.alloc);
+        let mut root_stack: Vec<(PTy, PTy)> = Vec::new();
         root_stack.push((declared, body_t));
-        let mut frames: ScratchVec<Frame<'_, A>, A> = ScratchVec::new_in(self.alloc);
+        let mut frames: Vec<Frame<'_>> = Vec::new();
         frames.push(Frame { slots: FrameSlots::Borrowed(slots), at: 0, binds: None, stack: root_stack, failed: false, kind: FrameKind::Root });
         // Charge the whole expansion, including substitutions and speculative
         // projections. A fresh budget per frame permits exponential fanout.
@@ -563,8 +563,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
                     // owner's unrelated parameter with the same number.
                     let Some(left) = remaining.checked_sub(1) else { return self.refuse(Form::Bound, e) };
                     remaining = left;
-                    let owned = ScratchVec::from_slice_in(sub_slots, self.alloc);
-                    let mut child_stack = ScratchVec::new_in(self.alloc);
+                    let owned = sub_slots.to_vec();
+                    let mut child_stack = Vec::new();
                     child_stack.push((sub_ty, b));
                     frames.push(frame);
                     frames.push(Frame {
@@ -613,7 +613,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
                     aligned = false;
                     break;
                 };
-                let mut mine_mapped: ScratchVec<Option<Region>, A> = ScratchVec::with_capacity_in(dc.len(), self.alloc);
+                let mut mine_mapped: Vec<Option<Region>> = Vec::with_capacity(dc.len());
                 if !frame.slots.push_mapped(frame.at, dc.len(), frame.binds.as_ref(), &mut mine_mapped) {
                     aligned = false;
                     break;
@@ -632,7 +632,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
                                 Some(rp) => (rp.slots.len(), rp.groups.len(), rp.caps.len()),
                                 None => (0, 0, 0),
                             };
-                            let mut child_stack: ScratchVec<(PTy, PTy), A> = ScratchVec::new_in(self.alloc);
+                            let mut child_stack: Vec<(PTy, PTy)> = Vec::new();
                             child_stack.push((vty, b));
                             frames.push(frame);
                             frames.push(Frame {
@@ -744,7 +744,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         &self,
         heads: &Columns<'_>,
         body: &impl RegionTypes,
-        binds: Option<&ImplBinds<A>>,
+        binds: Option<&ImplBinds>,
         d: PTy,
         b: PTy,
         e: ExprId,
@@ -829,11 +829,11 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         name: Name,
         d: PTy,
         mine: &[Option<Region>],
-        outer: Option<&ImplBinds<A>>,
+        outer: Option<&ImplBinds>,
         depth: usize,
         e: ExprId,
-    ) -> Result<ThroughImpl<'b, A>, Refusal> {
-        let note = |why: ProjectionUnbound| -> Result<ThroughImpl<'b, A>, Refusal> {
+    ) -> Result<ThroughImpl<'b>, Refusal> {
+        let note = |why: ProjectionUnbound| -> Result<ThroughImpl<'b>, Refusal> {
             self.coarse_step(Form::ProjectionUnbound { trait_, why, cause: None }, e);
             Ok(None)
         };
@@ -844,9 +844,9 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         // Resolve each argument of `d` through `outer`'s type bindings (and if an argument is
         // itself a concrete outer projection like `Self::Parameters<'a>`, normalize it one step
         // so both `sig_impl` disambiguation and impl-header matching see its normalized head).
-        let mut arg_tys: ScratchVec<PTy, A> = ScratchVec::with_capacity_in(raw_args.len(), self.alloc);
-        let mut arg_spans: ScratchVec<core::ops::Range<usize>, A> = ScratchVec::with_capacity_in(raw_args.len(), self.alloc);
-        let mut arg_slots: ScratchVec<Option<Region>, A> = ScratchVec::new_in(self.alloc);
+        let mut arg_tys: Vec<PTy> = Vec::with_capacity(raw_args.len());
+        let mut arg_spans: Vec<core::ops::Range<usize>> = Vec::with_capacity(raw_args.len());
+        let mut arg_slots: Vec<Option<Region>> = Vec::new();
         let mut cursor = 0usize;
         for &raw_arg in raw_args {
             let Ok(raw_n) = heads.count(raw_arg) else { return note(ProjectionUnbound::SelfTypeUnread) };
@@ -891,7 +891,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         // An owner equality must match the normalized arguments and their
         // corresponding slots together, including outer parameter substitutions.
         let owner_equality = || {
-            let mut normalized = ScratchVec::new_in(self.alloc);
+            let mut normalized = Vec::new();
             normalized.extend_from_slice(mine.get(..own_len)?);
             for span in arg_spans.iter() {
                 normalized.extend_from_slice(arg_slots.get(span.clone())?);
@@ -922,8 +922,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
                     return Ok(None);
                 }
             };
-        let mut ty_binds: ScratchVec<Option<(PTy, usize, usize)>, A> = ScratchVec::new_in(self.alloc);
-        let mut ty_slots: ScratchVec<Option<Region>, A> = ScratchVec::new_in(self.alloc);
+        let mut ty_binds: Vec<Option<(PTy, usize, usize)>> = Vec::new();
+        let mut ty_slots: Vec<Option<Region>> = Vec::new();
         // Bind `Self` (`self_col` against `arg_tys[0]`), structurally so generic impls like
         // `impl<T0, T1> SolType for (T0, T1)` bind both lifetimes and type parameters `T0, T1`.
         let Some(&self_ty) = arg_tys.first() else { return note(ProjectionUnbound::SelfTypeUnread) };
@@ -994,12 +994,12 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         arg_tys: &[PTy],
         own_len: usize,
         mine: &[Option<Region>],
-    ) -> Option<(PTy, ScratchVec<Option<Region>, A>)> {
+    ) -> Option<(PTy, Vec<Option<Region>>)> {
         let Ok(owner_clauses) = self.facts.regions().clauses(self.body.owner) else {
             return None;
         };
         let tys = self.facts.region_tys().unwrap_or(self.tys);
-        let mut matched: Option<(PTy, ScratchVec<Option<Region>, A>)> = None;
+        let mut matched: Option<(PTy, Vec<Option<Region>>)> = None;
         let Ok(arity) = u32::try_from(arg_tys.len()) else { return None };
         let group = self.param_implied.projection_group(owner_clauses, tys, (trait_, name, arity))?;
         for row in group.matching(tys, arg_tys, mine) {
@@ -1032,7 +1032,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
             if cv_input_slots.len() != mine.len() {
                 continue;
             }
-            let mut late_map = BTreeMap::new_in(self.alloc);
+            let mut late_map = BTreeMap::new();
             let mut binder_ok = true;
             for (&clause_r, &arg_r_opt) in cv_input_slots.iter().zip(mine.iter()) {
                 match clause_r {
@@ -1053,7 +1053,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
             if !binder_ok {
                 continue;
             }
-            let mut resolved: ScratchVec<Option<Region>, A> = ScratchVec::with_capacity_in(c_term_slots.len(), self.alloc);
+            let mut resolved: Vec<Option<Region>> = Vec::with_capacity(c_term_slots.len());
             let mut term_ok = true;
             for &r in c_term_slots {
                 match r {
@@ -1089,7 +1089,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         name: Name,
         own_len: usize,
         mine: &[Option<Region>],
-    ) -> Result<ProjectionHeader<'b, A>, (ProjectionUnbound, Option<ProjectionCause>)> {
+    ) -> Result<ProjectionHeader<'b>, (ProjectionUnbound, Option<ProjectionCause>)> {
         let facts: &'b F = self.facts;
         let regions = facts.regions();
         let (self_col, trait_col) = regions.impl_header(imp).map_err(|cause| {
@@ -1116,7 +1116,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         if count > crate::index32(MOST_POSITIONS) {
             return Err((ProjectionUnbound::GatLifetimes, None));
         }
-        let mut regs = ScratchVec::with_capacity_in(count, self.alloc);
+        let mut regs = Vec::with_capacity(count);
         regs.resize(gat_base, None);
         for (&ir, &dr) in trait_own.iter().zip(mine.iter()) {
             bind_one_region(&mut regs, ir, dr).map_err(|why| (why, None))?;
@@ -1135,7 +1135,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         d: PTy,
         mine: &[Option<Region>],
         e: ExprId,
-    ) -> Result<ThroughImpl<'b, A>, Refusal> {
+    ) -> Result<ThroughImpl<'b>, Refusal> {
         let Ok(Kids::List(raw_args)) = heads.kids(d) else { return Ok(None) };
         let Ok(own) = heads.own(d) else { return Ok(None) };
         let own_len = own.len();
@@ -1147,8 +1147,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         let Some(&self_ty) = raw_args.first() else { return Ok(None) };
         let Ok(self_n) = heads.count(self_ty) else { return Ok(None) };
         let Some(decl_self) = after_own.get(..self_n.len()) else { return Ok(None) };
-        let mut ty_binds: ScratchVec<Option<(PTy, usize, usize)>, A> = ScratchVec::new_in(self.alloc);
-        let mut ty_slots: ScratchVec<Option<Region>, A> = ScratchVec::new_in(self.alloc);
+        let mut ty_binds: Vec<Option<(PTy, usize, usize)>> = Vec::new();
+        let mut ty_slots: Vec<Option<Region>> = Vec::new();
         let Some(param_regs) = regs.get_mut(..gat_base) else { return Ok(None) };
         if self.bind_header_ty(heads, self_col.ty(), self_col.as_slice(), self_ty, decl_self, param_regs, &mut ty_binds, &mut ty_slots, e)?.is_err() {
             return Ok(None);
@@ -1168,8 +1168,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
         a_ty: PTy,
         a_slots: &[Option<Region>],
         reg_binds: &mut [Option<Region>],
-        ty_binds: &mut ScratchVec<Option<(PTy, usize, usize)>, A>,
-        ty_slots: &mut ScratchVec<Option<Region>, A>,
+        ty_binds: &mut Vec<Option<(PTy, usize, usize)>>,
+        ty_slots: &mut Vec<Option<Region>>,
         e: ExprId,
     ) -> Result<Result<(), ProjectionUnbound>, Refusal> {
         let differ = || {
@@ -1177,7 +1177,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: Cal
             let declared = u32::try_from(a_slots.len()).unwrap_or(u32::MAX);
             ProjectionUnbound::SelfSlotsDiffer { imp, declared }
         };
-        let mut stack: crate::lower::SmallStack<(PTy, PTy), 16, A> = crate::lower::SmallStack::new_in(self.alloc);
+        let mut stack: crate::lower::SmallStack<(PTy, PTy), 16> = crate::lower::SmallStack::new_in();
         stack.push((h_ty, a_ty));
         let mut hat = 0usize;
         let mut aat = 0usize;

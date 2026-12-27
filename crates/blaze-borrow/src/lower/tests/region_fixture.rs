@@ -34,7 +34,6 @@ use std::string::String;
 use std::vec;
 
 use blaze_flow::record::check;
-use blaze_own::Alloc;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::region_facts::{ClauseRegions, ClauseView, ColView, HeadRegions, Outlives, ParamsView, RegionFacts, RegionsUnread, SigRegions, UnreadWhy};
 use blaze_typeck::regions::{Arity, Count, LifetimeParams, Region, RegionCol};
@@ -43,9 +42,6 @@ use blaze_typeck::{BodyView, Checked, ExprId, FnPtrHeader, InferCtx, ItemKey, Na
 use crate::lower::{AdtFacts, CallBounds, CalleeFacts, Facts, FieldLead, FieldRegion, LowerFacts, Plant, Refusal, Requirement, Shape, Stats, Ties, Variance};
 
 /// The fixtures' allocator: the test heap.
-pub(crate) fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 /// `'0`, `'1`, `'2` of a head's numbering.
 pub(crate) const P0: Region = Region::Param(0);
@@ -243,10 +239,9 @@ impl Decls {
     /// types imported from `from` (the world's, `Fx::t`). A column that does not fit its type is
     /// a broken fixture: it panics naming the item.
     pub(crate) fn lay(&self, from: PTys<'_>, into: &mut PortableTys<'_>) -> Regions {
-        let a = alloc();
-        let mut heads: vec::Vec<(ItemKey, &'static HeadRegions<Alloc<'static>>, &'static [ClauseView<'static>])> = vec::Vec::new();
+        let mut heads: vec::Vec<(ItemKey, &'static HeadRegions, &'static [ClauseView<'static>])> = vec::Vec::new();
         let params_of = move |item: ItemKey, count: u32, late: &[u32], outlives: &[Outlives]| {
-            let mut params = LifetimeParams::new_in(count, a);
+            let mut params = LifetimeParams::new_in(count);
             for &i in late {
                 params.set_late(i).unwrap_or_else(|e| panic!("{item:?}'s late lifetime {i}: {e:?}"));
             }
@@ -262,7 +257,7 @@ impl Decls {
             io.push(import(from, f.output, into));
             let io = into.intern_list(&io).unwrap_or_else(|e| panic!("{:?}'s inputs: {e:?}", f.item));
             let root = into.intern(PNode::FnPtr(io, FnPtrHeader::RUST)).unwrap_or_else(|e| panic!("{:?}'s signature: {e:?}", f.item));
-            let mut head = HeadRegions::new_in(params_of(f.item, f.lifetimes, &f.late, &f.outlives), a);
+            let mut head = HeadRegions::new_in(params_of(f.item, f.lifetimes, &f.late, &f.outlives));
             head.outlives.extend_from_slice(&f.outlives);
             head.sig = Some(self.col(into, root, &f.slots, f.item));
             if let Some((ty, slots)) = &f.written {
@@ -276,7 +271,7 @@ impl Decls {
             heads.push(leak(f.item, head));
         }
         for i in self.impls.iter() {
-            let mut head = HeadRegions::new_in(params_of(i.item, i.lifetimes, &[], &i.outlives), a);
+            let mut head = HeadRegions::new_in(params_of(i.item, i.lifetimes, &[], &i.outlives));
             head.outlives.extend_from_slice(&i.outlives);
             let self_ty = import(from, i.self_ty, into);
             let self_col = self.col(into, self_ty, &i.self_slots, i.item);
@@ -316,7 +311,7 @@ impl Decls {
             }
         }
         for (opaque, lifetimes) in opaques {
-            let mut head = HeadRegions::new_in(params_of(opaque, lifetimes, &[], &[]), a);
+            let mut head = HeadRegions::new_in(params_of(opaque, lifetimes, &[], &[]));
             for (_, _, nth, binders, ty, slots) in self.opaque_clauses.iter().filter(|r| r.0 == opaque) {
                 let t = import(from, *ty, into);
                 head.clauses.push(ClauseRegions { nth: *nth, binders: *binders, col: self.col(into, t, slots, opaque) });
@@ -338,7 +333,7 @@ impl Decls {
                 Count::Known(n) => n,
                 Count::NotKnown => panic!("{adt:?}'s lifetimes are not declared"),
             };
-            let mut head = HeadRegions::new_in(params_of(adt, count, &[], &[]), a);
+            let mut head = HeadRegions::new_in(params_of(adt, count, &[], &[]));
             for (_, variant, field, ty, slots) in self.fields.iter().filter(|r| r.0 == adt) {
                 let t = import(from, *ty, into);
                 head.fields.push((*variant, *field, self.col(into, t, slots, adt)));
@@ -347,27 +342,27 @@ impl Decls {
         }
         for &(tr, count) in self.traits.iter() {
             if !self.refused.contains(&tr) && !heads.iter().any(|r| r.0 == tr) {
-                let head = HeadRegions::new_in(params_of(tr, count, &[], &[]), a);
+                let head = HeadRegions::new_in(params_of(tr, count, &[], &[]));
                 heads.push(leak(tr, head));
             }
         }
         for &(opaque, captures) in self.opaques.iter() {
             if !self.refused.contains(&opaque) && !heads.iter().any(|r| r.0 == opaque) {
-                let head = HeadRegions::new_in(params_of(opaque, captures, &[], &[]), a);
+                let head = HeadRegions::new_in(params_of(opaque, captures, &[], &[]));
                 heads.push(leak(opaque, head));
             }
         }
-        let mut assocs: vec::Vec<(ItemKey, Name, &'static RegionCol<Alloc<'static>>)> = vec::Vec::new();
+        let mut assocs: vec::Vec<(ItemKey, Name, &'static RegionCol)> = vec::Vec::new();
         for (imp, name, ty, slots) in self.assocs.iter() {
             let t = import(from, *ty, into);
-            let col: &'static RegionCol<Alloc<'static>> = Box::leak(Box::new(self.col(into, t, slots, *imp)));
+            let col: &'static RegionCol = Box::leak(Box::new(self.col(into, t, slots, *imp)));
             assocs.push((*imp, *name, col));
         }
         Regions { heads, assocs, refused: self.refused.clone(), opaques: self.opaques.clone(), traits: self.traits.clone(), aliases: self.aliases.clone() }
     }
 
-    fn col(&self, into: &PortableTys<'_>, ty: PTy, slots: &[Region], item: ItemKey) -> RegionCol<Alloc<'static>> {
-        RegionCol::lay(&into.view(), ty, self, slots, alloc()).unwrap_or_else(|e| panic!("{item:?}'s column {slots:?} does not fit its type: {e:?}"))
+    fn col(&self, into: &PortableTys<'_>, ty: PTy, slots: &[Region], item: ItemKey) -> RegionCol {
+        RegionCol::lay(&into.view(), ty, self, slots).unwrap_or_else(|e| panic!("{item:?}'s column {slots:?} does not fit its type: {e:?}"))
     }
 }
 
@@ -388,8 +383,8 @@ impl Arity for Decls {
 
 /// A laid head kept for the rest of the test process: its clause views borrow its columns, so
 /// both live as long as the views handed out (`RegionFacts::clauses` returns a slice of views).
-fn leak(item: ItemKey, head: HeadRegions<Alloc<'static>>) -> (ItemKey, &'static HeadRegions<Alloc<'static>>, &'static [ClauseView<'static>]) {
-    let head: &'static HeadRegions<Alloc<'static>> = Box::leak(Box::new(head));
+fn leak(item: ItemKey, head: HeadRegions) -> (ItemKey, &'static HeadRegions, &'static [ClauseView<'static>]) {
+    let head: &'static HeadRegions = Box::leak(Box::new(head));
     let views: vec::Vec<ClauseView<'static>> = head.clauses.iter().map(|c| ClauseView::of_in(c, &head.outlives)).collect();
     (item, head, Box::leak(views.into_boxed_slice()))
 }
@@ -401,8 +396,8 @@ fn import(from: PTys<'_>, t: PTy, into: &mut PortableTys<'_>) -> PTy {
 
 /// The laid heads of one test ([`Decls::lay`]): what `Facts::regions` answers under [`run`].
 pub(crate) struct Regions {
-    heads: vec::Vec<(ItemKey, &'static HeadRegions<Alloc<'static>>, &'static [ClauseView<'static>])>,
-    assocs: vec::Vec<(ItemKey, Name, &'static RegionCol<Alloc<'static>>)>,
+    heads: vec::Vec<(ItemKey, &'static HeadRegions, &'static [ClauseView<'static>])>,
+    assocs: vec::Vec<(ItemKey, Name, &'static RegionCol)>,
     refused: vec::Vec<ItemKey>,
     opaques: vec::Vec<(ItemKey, u32)>,
     /// The declared counts the one call rule reads ([`Facts::trait_lifetimes`],
@@ -412,7 +407,7 @@ pub(crate) struct Regions {
 }
 
 impl Regions {
-    fn head(&self, item: ItemKey) -> Result<(&HeadRegions<Alloc<'static>>, &[ClauseView<'static>]), RegionsUnread> {
+    fn head(&self, item: ItemKey) -> Result<(&HeadRegions, &[ClauseView<'static>]), RegionsUnread> {
         if self.refused.contains(&item) {
             return Err(RegionsUnread { item, why: UnreadWhy::HeadRefused });
         }
@@ -637,9 +632,8 @@ pub(crate) struct Run {
 
 /// `view` checked by the real type checker, which must find it clean.
 pub(crate) fn checked(fx: &Fx, view: &BodyView<'_>) -> Checked<'static> {
-    let a = alloc();
-    let mut cx = InferCtx::new_in(a);
-    match blaze_typeck::check(view, fx, &mut cx, &Needs::new_in(a), a) {
+    let mut cx = InferCtx::new_in();
+    match blaze_typeck::check(view, fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "the fixture type-checks clean: {:?}", c.diags);
             c
@@ -654,10 +648,10 @@ pub(crate) fn checked(fx: &Fx, view: &BodyView<'_>) -> Checked<'static> {
 pub(crate) fn lower<F: LowerFacts>(fx: &Fx, view: &BodyView<'_>, c: &mut Checked<'static>, facts: &F, decls: &Decls, plant: Plant) -> Result<Run, Refusal> {
     let regions = decls.lay(fx.t.view(), &mut c.types);
     let with = WithRegions { base: facts, regions: &regions };
-    let lowered = crate::lower::lower_planted(view, c, &with, plant, alloc())?;
+    let lowered = crate::lower::lower_planted(view, c, &with, plant)?;
     let mut flow = String::new();
     crate::must_ok(lowered.flow.print(&mut flow), "print");
-    let rec = crate::must_ok(check(&lowered.flow, alloc()), "bounded");
+    let rec = crate::must_ok(check(&lowered.flow), "bounded");
     // STRICT RELATIONS REFUSE ONLY ON A FINDING (`Lowered::coarse`), as blaze-ladder's
     // borrows.rs applies it: a region finding (any borrow finding; a move reads no region)
     // under a stricter relation refuses the body by that relation's name.
@@ -691,7 +685,7 @@ pub(crate) fn findings<F: LowerFacts>(fx: &Fx, b: &Bb, owner: ItemKey, root: Exp
 mod checks {
     use blaze_typeck::{FnPtrHeader, Mutbl, Name, RecordSchema};
 
-    use super::{Decls, FnHead, Fx, P0, P1, PNode, PortableTys, RegionFacts, RegionsUnread, UnreadWhy, alloc, vec};
+    use super::{Decls, FnHead, Fx, P0, P1, PNode, PortableTys, RegionFacts, RegionsUnread, UnreadWhy, vec};
 
     #[test]
     fn nested_field_outlives_reaches_a_wide_function_argument() {
@@ -717,27 +711,27 @@ mod checks {
         decls.field(child, 0, 1, value, &[]);
         decls.field(parent, 0, 0, nested, &[]);
         decls.field(parent, 0, 1, value, &[]);
-        let mut types = PortableTys::new_in(alloc());
+        let mut types = PortableTys::new_in();
         let regions = decls.lay(fx.t.view(), &mut types);
         let mut base = AdvFacts::default();
         base.s_adt = Some(child);
         base.pair_adt = Some(parent);
         let facts = super::WithRegions { base: &base, regions: &regions };
-        let mut implied = blaze_flow::ScratchVec::new_in(alloc());
-        assert_eq!(extract_adt_param_outlives(&facts, types.view(), parent, false, &mut implied, alloc()), Ok(()));
+        let mut implied = vec::Vec::new();
+        assert_eq!(extract_adt_param_outlives(&facts, types.view(), parent, false, &mut implied), Ok(()));
         assert_eq!(implied.as_slice(), &[(0, Region::Static)]);
     }
 
     #[test]
     fn importing_a_record_preserves_field_names_and_defaults() {
-        let mut src = PortableTys::new_in(alloc());
+        let mut src = PortableTys::new_in();
         let field = Name::of("enabled");
         let schema = RecordSchema::of_sorted_names(&[field]);
         crate::must_ok(src.register_record_schema(schema, &[field]), "register record");
         let ty = crate::must_ok(src.intern(PNode::Bool), "field type");
         let fields = crate::must_ok(src.intern_list(&[ty]), "record fields");
         let record = crate::must_ok(src.intern_record_with_defaults(schema, fields, 7), "record defaults");
-        let mut dst = PortableTys::new_in(alloc());
+        let mut dst = PortableTys::new_in();
         let copied = super::import(src.view(), record, &mut dst);
         assert_eq!(dst.view().record_field_index(schema, field), Some(0));
         assert_eq!(dst.view().record_defaults_tag(copied), 7);
@@ -757,7 +751,7 @@ mod checks {
         fx.finish();
         let mut decls = Decls::new();
         decls.func(pick, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rs, rs], output: rs, slots: &[P0, P1, P0] });
-        let mut into = PortableTys::new_in(alloc());
+        let mut into = PortableTys::new_in();
         // A node of the record's own before the import: the two tables' numberings differ.
         let _ = into.intern(PNode::Bool);
         let regions = decls.lay(fx.t.view(), &mut into);
@@ -774,7 +768,7 @@ mod checks {
         std::println!("a_declared_head_is_laid_in_the_record_table: {:?}", sig.col);
         let mut short = Decls::new();
         short.func(pick, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rs, rs], output: rs, slots: &[P0, P1] });
-        let mut into = PortableTys::new_in(alloc());
+        let mut into = PortableTys::new_in();
         let control = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| short.lay(fx.t.view(), &mut into).heads.len()));
         assert!(control.is_err(), "CONTROL: a column one slot short was laid");
     }
@@ -793,12 +787,12 @@ mod checks {
         fx.finish();
         let mut decls = Decls::new();
         decls.refuse(mk_ref);
-        let regions = decls.lay(fx.t.view(), &mut PortableTys::new_in(alloc()));
+        let regions = decls.lay(fx.t.view(), &mut PortableTys::new_in());
         assert_eq!(regions.sig(mk_ref).map(|s| s.col.len()), Err(RegionsUnread { item: mk_ref, why: UnreadWhy::HeadRefused }));
         assert_eq!(regions.sig(other).map(|s| s.col.len()), Err(RegionsUnread { item: other, why: UnreadWhy::NoHead }));
         let mut control = Decls::new();
         control.func(mk_ref, FnHead { lifetimes: 1, late: &[], outlives: &[], inputs: &[u8_], output: rs, slots: &[P0] });
-        let regions = control.lay(fx.t.view(), &mut PortableTys::new_in(alloc()));
+        let regions = control.lay(fx.t.view(), &mut PortableTys::new_in());
         assert_eq!(regions.sig(mk_ref).map(|s| s.col.len()), Ok(1), "CONTROL: a declared head is laid");
         std::println!("a_refused_head_is_refused_by_name: ok");
     }

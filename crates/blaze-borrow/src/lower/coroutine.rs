@@ -67,9 +67,8 @@
 //! The cancel path returns no value; the move check reads the return place at every `Return`,
 //! so `_0` is set to a constant (no loan, no move) before it.
 
-use blaze_flow::ScratchVec;
+
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 use blaze_flow::flow::{Block, BorrowKind, Flow, FlowBuilder, Local, Operand, Origin, Place, StmtKind};
 use blaze_typeck::{BodyView, CaptureKind, Checked, ClosureKind, Expr, ExprId, ItemKey, List, Mutbl, PNode, PTy, PatId, PortableTys, Range};
@@ -85,12 +84,12 @@ enum Run {
     Temporaries(usize),
 }
 
-struct CancelRun<A: Allocator> {
+struct CancelRun {
     run: Run,
     outer: Block,
     /// Increasing exclusive ends. Each block drops just the suffix after
     /// the preceding checkpoint and jumps to it (or to outer).
-    checkpoints: ScratchVec<(usize, Block), A>,
+    checkpoints: Vec<(usize, Block)>,
 }
 
 struct Delta {
@@ -100,20 +99,20 @@ struct Delta {
     tail: Block,
 }
 
-pub(super) struct Cancellation<A: Allocator> {
+pub(super) struct Cancellation {
     end: Option<Block>,
-    runs: ScratchVec<CancelRun<A>, A>,
-    pending: ScratchVec<Delta, A>,
+    runs: Vec<CancelRun>,
+    pending: Vec<Delta>,
     vars_prefix: usize,
     tails_depth: usize,
 }
 
-impl<A: Allocator + Copy> Cancellation<A> {
-    pub(super) fn new_in(alloc: A) -> Self {
+impl Cancellation {
+    pub(super) fn new_in() -> Self {
         Self {
             end: None,
-            runs: ScratchVec::new_in(alloc),
-            pending: ScratchVec::new_in(alloc),
+            runs: Vec::new(),
+            pending: Vec::new(),
             vars_prefix: 0,
             tails_depth: 0,
         }
@@ -128,20 +127,20 @@ impl<A: Allocator + Copy> Cancellation<A> {
 }
 
 /// An async block's body lowered as its own flow.
-pub struct LoweredAsync<A: Allocator + Copy> {
+pub struct LoweredAsync {
     pub owner: ItemKey,
-    pub flow: Flow<A>,
+    pub flow: Flow,
     /// Per local of `flow`, its type in `ck.types` (`PTy`).
-    pub local_ty: Vec<PTy, A>,
+    pub local_ty: Vec<PTy>,
     /// Per suspension, in statement order, the `Expr::Await` it came from.
-    pub point_of: Vec<ExprId, A>,
+    pub point_of: Vec<ExprId>,
     /// Per local of `flow`: `Some(m)` when the local is a reference `&m T` to its `local_ty`
     /// that the record does not name (a capture's reference argument, an `.await`'s pin, a
     /// guard's fake borrow, an overloaded deref's result); `None` when `local_ty` is its type.
-    pub local_wrap: Vec<Option<Mutbl>, A>,
+    pub local_wrap: Vec<Option<Mutbl>>,
     /// Per local of `flow`: what it stands for (identity.rs), the ONE table of identities the
     /// builder looks the locals it keeps across a suspension up in (ASYNC.md P8, async-P8-4).
-    pub identity: Vec<crate::lower::identity::Identity, A>,
+    pub identity: Vec<crate::lower::identity::Identity>,
     /// The block's item-relative range (what a refusal of [`interior`] names).
     pub range: Range,
     /// What each placeholder of `flow` stands for in the flow that makes the block (lane B14,
@@ -155,19 +154,19 @@ pub struct LoweredAsync<A: Allocator + Copy> {
     /// expression), as a closure's is. The root block of an `async fn` has its placeholders
     /// laid by the signature (`async_fn_root`): its rows are made the same way and never read
     /// (its outlives results are the fn's own findings).
-    pub externals: Vec<(blaze_flow::flow::Origin, External), A>,
+    pub externals: Vec<(blaze_flow::flow::Origin, External)>,
     /// The placeholders standing for what each of the body's type parameters outlives
     /// (`param_outlives.rs`, as [`crate::lower::Lowered::params`]).
-    pub params: Vec<crate::lower::ParamOrigin, A>,
+    pub params: Vec<crate::lower::ParamOrigin>,
     /// The first stricter relation this flow used ([`crate::lower::Lowered::coarse`]): the body is
     /// refused by it only if it has a finding.
     pub coarse: Option<Refusal>,
 }
 
-impl<A: Allocator + Copy> LoweredAsync<A> {
+impl LoweredAsync {
     /// Both suspension analyses size their bitsets from this public flow's local count.
     /// Check it against the actual columns before allocating those bitsets.
-    pub(super) fn flow_for_suspension(&self) -> Result<&Flow<A>, Refusal> {
+    pub(super) fn flow_for_suspension(&self) -> Result<&Flow, Refusal> {
         let malformed = Refusal { form: Form::Malformed, range: self.range };
         let locals = usize::try_from(self.flow.locals).map_err(|cause| {
             Refusal::failure(self.owner, self.range, crate::lower::LowerCause::LocalCount { count: self.flow.locals, cause })
@@ -180,25 +179,23 @@ impl<A: Allocator + Copy> LoweredAsync<A> {
 }
 
 /// The body of async block `block` (an `Expr::AsyncBlock` of `body`) as its own flow.
-pub fn lower_async<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
+pub fn lower_async<F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     block: ExprId,
     facts: &F,
-    alloc: A,
-) -> Result<LoweredAsync<A>, Refusal> {
-    lower_async_with::<A, F, crate::lower::one_call::Production>(body, ck, block, facts, facts.from_trait(), alloc)
+) -> Result<LoweredAsync, Refusal> {
+    lower_async_with::<F, crate::lower::one_call::Production>(body, ck, block, facts, facts.from_trait())
 }
 
 /// [`lower_async`] under the call rule `R`.
-fn lower_async_with<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts, R: crate::lower::one_call::CallRule>(
+fn lower_async_with<F: Facts, R: crate::lower::one_call::CallRule>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     block: ExprId,
     facts: &F,
     from_trait: Option<ItemKey>,
-    alloc: A,
-) -> Result<LoweredAsync<A>, Refusal> {
+) -> Result<LoweredAsync, Refusal> {
     let range = range_of(body, block);
     let malformed = Refusal { form: Form::Malformed, range };
     let expr = body.exprs.get(block.ix()).ok_or(malformed)?;
@@ -210,7 +207,7 @@ fn lower_async_with<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts,
         }
         // Async closure witnesses include the call future's parameters as well as its
         // captures so the exact Send/Sync interior only keeps those crossing an await.
-        let params = Lower::<F, A, R>::indexed_slice(body.pat_lists, *params).ok_or(malformed)?;
+        let params = Lower::<F, R>::indexed_slice(body.pat_lists, *params).ok_or(malformed)?;
         let row = crate::lower::first_row(ck.closures.column::<0>(), block).ok_or(malformed)?;
         let sig = *ck.closures.column::<2>().get(row).ok_or(malformed)?;
         let tys = ck.types.view();
@@ -228,10 +225,10 @@ fn lower_async_with<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts,
     };
     // Only expressions evaluated by this block contribute suspension points. Evaluating a
     // closure or nested async block constructs its captures; its body has a flow of its own.
-    let mut l: alloc::boxed::Box<Lower<'_, '_, F, A, R>, A> = Lower::new_nested(body, ck, facts, inner, alloc);
+    let mut l: alloc::boxed::Box<Lower<'_, '_, F, R>> = Lower::new_nested(body, ck, facts, inner);
     l.from_trait = from_trait;
     l.async_root = Some(block);
-    let mut externals: Vec<(Origin, External), A> = Vec::new_in(alloc);
+    let mut externals: Vec<(Origin, External)> = Vec::new();
     l.run_async(block, inner, closure_params, |pair| externals.push(pair))?;
     l.export_universals(&mut externals);
     let flow = l.take_flow(range)?;
@@ -241,33 +238,32 @@ fn lower_async_with<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts,
     if l.local_ty.len() != locals || l.identity.len() != locals || suspends != l.points.len() {
         return Err(Refusal { form: Form::Malformed, range });
     }
-    let mut local_ty = Vec::with_capacity_in(locals, alloc);
-    let mut local_wrap = Vec::with_capacity_in(locals, alloc);
+    let mut local_ty = Vec::with_capacity(locals);
+    let mut local_wrap = Vec::with_capacity(locals);
     for t in l.local_ty.iter() {
         local_ty.push(t.ty);
         local_wrap.push(t.wrap);
     }
-    let point_of = core::mem::replace(&mut l.points, Vec::new_in(alloc));
-    let identity = core::mem::replace(&mut l.identity, Vec::new_in(alloc));
-    let params = core::mem::replace(&mut l.param_origs, Vec::new_in(alloc));
+    let point_of = core::mem::replace(&mut l.points, Vec::new());
+    let identity = core::mem::replace(&mut l.identity, Vec::new());
+    let params = core::mem::replace(&mut l.param_origs, Vec::new());
     Ok(LoweredAsync { owner: body.owner, flow, local_ty, point_of, local_wrap, identity, range, externals, params, coarse: l.coarse.get() })
 }
 
 /// An `async fn`'s root block (`body.root`) lowered as [`lower_async`] lowers it, with the
 /// linearity check's tables kept (linear.rs `check_linear`): the lowering and its flow.
-pub(crate) fn lower_async_linear<'b, 'c, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>(
+pub(crate) fn lower_async_linear<'b, 'c, F: Facts>(
     body: &'b BodyView<'b>,
     ck: &'c Checked<'c>,
     block: ExprId,
     facts: &'b F,
-    alloc: A,
-) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A>, Flow<A>), Refusal> {
+) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, crate::lower::one_call::Production>>, Flow), Refusal> {
     let range = range_of(body, block);
     let Some(&Expr::AsyncBlock { body: inner, .. }) = body.exprs.get(block.ix()) else {
         return Err(Refusal { form: Form::Malformed, range });
     };
-    let mut l: alloc::boxed::Box<Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A> = Lower::new_nested(body, ck, facts, inner, alloc);
-    l.lin = Some(crate::lower::linear::Hooks::new_in(alloc));
+    let mut l: alloc::boxed::Box<Lower<'b, 'c, F, crate::lower::one_call::Production>> = Lower::new_nested(body, ck, facts, inner);
+    l.lin = Some(crate::lower::linear::Hooks::new_in());
     l.async_root = Some(block);
     // Linearity needs only the body and its flow, not the exported origins.
     l.run_async(block, inner, None, |_| {})?;
@@ -285,11 +281,11 @@ pub(crate) fn lower_async_linear<'b, 'c, A: Allocator + Copy + core::alloc::Allo
 /// related, so a borrow check over it would pass what it must refuse. Only the facts a witness
 /// is read for leave it: [`AsyncWitness::interior_parts`], [`AsyncWitness::state_recipe`],
 /// [`AsyncWitness::saved`] and the per-local columns.
-pub struct AsyncWitness<A: Allocator + Copy> {
-    lowered: LoweredAsync<A>,
+pub struct AsyncWitness {
+    lowered: LoweredAsync,
 }
 
-impl<A: Allocator + Copy> AsyncWitness<A> {
+impl AsyncWitness {
     /// Per local, its type in `ck.types` ([`LoweredAsync::local_ty`]).
     pub fn local_ty(&self) -> &[PTy] {
         &self.lowered.local_ty
@@ -320,23 +316,23 @@ impl<A: Allocator + Copy> AsyncWitness<A> {
     }
     /// The locals saved at some suspension: `blaze_flow::saved`, the one rule of what a state
     /// stores. The refusal retains the flow bound in `LowerCause::Saved`.
-    pub fn saved(&self, alloc: A) -> Result<blaze_flow::Saved<A>, Refusal> {
-        blaze_flow::suspend::saved(&self.lowered.flow, alloc).map_err(|cause| {
+    pub fn saved(&self) -> Result<blaze_flow::Saved, Refusal> {
+        blaze_flow::suspend::saved(&self.lowered.flow).map_err(|cause| {
             Refusal::failure(self.lowered.owner, self.lowered.range, crate::lower::LowerCause::Saved(cause))
         })
     }
     /// The exact interior's elements ([`interior_parts`] over the witness).
-    pub fn interior_parts(&self, ck: &Checked<'_>, block: ExprId, alloc: A) -> Result<Vec<InteriorPart, A>, Refusal> {
-        parts_with(&self.lowered, ck, block, false, alloc)
+    pub fn interior_parts(&self, ck: &Checked<'_>, block: ExprId) -> Result<Vec<InteriorPart>, Refusal> {
+        parts_with(&self.lowered, ck, block, false)
     }
     /// The state recipe (state_recipe.rs over the witness).
-    pub fn state_recipe<B: core::alloc::AllocatorClone>(&self, body: &BodyView<'_>, alloc: B) -> Result<crate::lower::state_recipe::StateRecipe<B>, Refusal> {
-        crate::lower::state_recipe::state_recipe(body, &self.lowered, alloc)
+    pub fn state_recipe(&self, body: &BodyView<'_>) -> Result<crate::lower::state_recipe::StateRecipe, Refusal> {
+        crate::lower::state_recipe::state_recipe(body, &self.lowered)
     }
     /// The witness's lowering, for the oracle's differential (test_support.rs `witness_differs`)
     /// alone: never outside a test (the type's doc).
     #[cfg(test)]
-    pub(crate) fn lowered_for_oracle(&self) -> &LoweredAsync<A> {
+    pub(crate) fn lowered_for_oracle(&self) -> &LoweredAsync {
         &self.lowered
     }
 }
@@ -347,14 +343,13 @@ impl<A: Allocator + Copy> AsyncWitness<A> {
 /// not know (`InlineAsm`, `UnknownAdt`, `TypeNode`, `Bound`, `Malformed`), each by name; never a
 /// region reason (`CallHiddenInput`, `CallOutlivesUnread`, `RegionsUnread`, a `OneRule` count,
 /// `ClosureSigUnaligned`). The borrow check keeps [`lower_async`].
-pub fn lower_async_witness<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>(
+pub fn lower_async_witness<F: Facts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     block: ExprId,
     facts: &F,
-    alloc: A,
-) -> Result<AsyncWitness<A>, Refusal> {
-    let lowered = lower_async_with::<A, F, crate::lower::one_call::Erased>(body, ck, block, facts, None, alloc)?;
+) -> Result<AsyncWitness, Refusal> {
+    let lowered = lower_async_with::<F, crate::lower::one_call::Erased>(body, ck, block, facts, None)?;
     Ok(AsyncWitness { lowered })
 }
 
@@ -377,26 +372,24 @@ pub(crate) enum InteriorPlant {
 /// `out` does not hold as the record does is refused by name ([`Form::InteriorTable`]). The
 /// Reference's rule (typeck's rules/coroutine.rs doc lines 11-12): "Its auto traits (`Send`,
 /// `Sync`) are its interior's: its captures and every value live across an `.await`."
-pub fn interior<A: Allocator + Copy + core::alloc::AllocatorClone>(
-    lowered: &LoweredAsync<A>,
+pub fn interior(
+    lowered: &LoweredAsync,
     ck: &Checked<'_>,
     block: ExprId,
     out: &mut PortableTys<'_>,
-    alloc: A,
 ) -> Result<PTy, Refusal> {
-    interior_with(lowered, ck, block, out, false, alloc)
+    interior_with(lowered, ck, block, out, false)
 }
 
 #[cfg(test)]
-pub(crate) fn interior_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
-    lowered: &LoweredAsync<A>,
+pub(crate) fn interior_planted(
+    lowered: &LoweredAsync,
     ck: &Checked<'_>,
     block: ExprId,
     out: &mut PortableTys<'_>,
     plant: InteriorPlant,
-    alloc: A,
 ) -> Result<PTy, Refusal> {
-    interior_with(lowered, ck, block, out, plant == InteriorPlant::EveryLocal, alloc)
+    interior_with(lowered, ck, block, out, plant == InteriorPlant::EveryLocal)
 }
 
 /// One element of an exact interior ([`interior_parts`]): a type of the block's record
@@ -414,25 +407,24 @@ pub struct InteriorPart {
 /// with a table of its own (front2 opaque_auto.rs) copies each `ty` and makes the wraps there.
 /// A local or capture whose type the record does not hold is refused by name
 /// ([`Form::Malformed`]).
-pub fn interior_parts<A: Allocator + Copy>(lowered: &LoweredAsync<A>, ck: &Checked<'_>, block: ExprId, alloc: A) -> Result<Vec<InteriorPart, A>, Refusal> {
-    parts_with(lowered, ck, block, false, alloc)
+pub fn interior_parts(lowered: &LoweredAsync, ck: &Checked<'_>, block: ExprId) -> Result<Vec<InteriorPart>, Refusal> {
+    parts_with(lowered, ck, block, false)
 }
 
-fn parts_with<A: Allocator + Copy>(
-    lowered: &LoweredAsync<A>,
+fn parts_with(
+    lowered: &LoweredAsync,
     ck: &Checked<'_>,
     block: ExprId,
     every_local: bool,
-    alloc: A,
-) -> Result<Vec<InteriorPart, A>, Refusal> {
+) -> Result<Vec<InteriorPart>, Refusal> {
     let range = lowered.range;
     let refuse = |form: Form| Refusal { form, range };
     let flow = lowered.flow_for_suspension()?;
-    let saved = blaze_flow::suspend::saved(flow, alloc).map_err(|cause| {
+    let saved = blaze_flow::suspend::saved(flow).map_err(|cause| {
         Refusal::failure(lowered.owner, range, crate::lower::LowerCause::Saved(cause))
     })?;
     let record = ck.types.view();
-    let mut parts: Vec<InteriorPart, A> = Vec::new_in(alloc);
+    let mut parts: Vec<InteriorPart> = Vec::new();
     // run_async lays the Places captures as arguments with exactly the wrap
     // dictated by their mode. The unpolled state holds every one of them.
     for l in 1..flow.locals {
@@ -460,17 +452,16 @@ fn parts_with<A: Allocator + Copy>(
     Ok(parts)
 }
 
-fn interior_with<A: Allocator + Copy + core::alloc::AllocatorClone>(
-    lowered: &LoweredAsync<A>,
+fn interior_with(
+    lowered: &LoweredAsync,
     ck: &Checked<'_>,
     block: ExprId,
     out: &mut PortableTys<'_>,
     every_local: bool,
-    alloc: A,
 ) -> Result<PTy, Refusal> {
     let range = lowered.range;
     let refuse = |form: Form| Refusal { form, range };
-    let parts = parts_with(lowered, ck, block, every_local, alloc)?;
+    let parts = parts_with(lowered, ck, block, every_local)?;
     let record = ck.types.view();
     if out.view().len() < record.len() {
         return Err(refuse(Form::InteriorTable));
@@ -479,10 +470,10 @@ fn interior_with<A: Allocator + Copy + core::alloc::AllocatorClone>(
     // contents at the same offset). Validate only the reachable DAG, once, before
     // interning any wrappers that could occupy a missing child index.
     let target = out.view();
-    let mut todo: ScratchVec<PTy, A> = ScratchVec::new_in(alloc);
+    let mut todo: Vec<PTy> = Vec::new();
     todo.extend(parts.iter().map(|p| p.ty));
-    let mut seen = alloc::collections::BTreeSet::new_in(alloc);
-    let mut children: ScratchVec<PTy, A> = ScratchVec::new_in(alloc);
+    let mut seen = alloc::collections::BTreeSet::new();
+    let mut children: Vec<PTy> = Vec::new();
     while let Some(ty) = todo.pop() {
         if !seen.insert(ty) {
             continue;
@@ -505,7 +496,7 @@ fn interior_with<A: Allocator + Copy + core::alloc::AllocatorClone>(
             return Err(refuse(Form::InteriorTable));
         }
     }
-    let mut tys: ScratchVec<PTy, A> = ScratchVec::with_capacity_in(parts.len(), alloc);
+    let mut tys: Vec<PTy> = Vec::with_capacity(parts.len());
     for p in parts.iter() {
         let t = match p.wrap {
             Some(m) => out.intern(PNode::Ref(m, p.ty)).map_err(|cause| {
@@ -525,9 +516,9 @@ fn interior_with<A: Allocator + Copy + core::alloc::AllocatorClone>(
     })
 }
 
-impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
     /// Expose enclosing lifetimes and type parameters mentioned by a nested flow.
-    pub(super) fn export_universals(&self, externals: &mut Vec<(Origin, External), A>) {
+    pub(super) fn export_universals(&self, externals: &mut Vec<(Origin, External)>) {
         for &(r, o) in self.uni.iter() {
             match r {
                 Region::Static => externals.push((o, External::Static)),
@@ -561,7 +552,7 @@ impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lowe
         let is_async_fn_root = block == self.body.root && self.body.coroutine.is_some();
         let Ok(nu) = u32::try_from(self.env_now.len()) else { return self.refuse(Form::Bound, block) };
         let Some(locals) = nu.checked_add(1) else { return self.refuse(Form::Bound, block) };
-        self.b = FlowBuilder::new_in(locals, nu, self.alloc);
+        self.b = FlowBuilder::new(locals, nu);
         self.nargs = nu;
         self.start_body();
         // The next position of the future value (`External::Capture`): a capture by reference
@@ -672,7 +663,7 @@ impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lowe
             return outer;
         }
         if *slot == self.cancel.runs.len() {
-            self.cancel.runs.push(CancelRun { run, outer, checkpoints: ScratchVec::new_in(self.alloc) });
+            self.cancel.runs.push(CancelRun { run, outer, checkpoints: Vec::new() });
         }
         let saved = &mut self.cancel.runs[*slot];
         *slot += 1;
@@ -919,7 +910,7 @@ impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lowe
     }
 }
 
-impl<'b, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'b, '_, F, A, R> {
+impl<'b, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, '_, F, R> {
     /// The root block of an `async fn`, its captures (arguments `1..`) and return place
     /// (its value) laid: the Reference, "Async functions": `async fn f(x: &u8) -> T` is "roughly
     /// equivalent to" `fn f<'a>(x: &'a u8) -> impl Future<Output = T> + 'a`, its body an `async
@@ -966,10 +957,10 @@ impl<'b, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::
         // Mirror `Lower::signature`: load the signature's and impl header's RFC 1214 implied
         // bounds so `&'0 Lock<T>` records `T: '0` and per-parameter outlives checks stay certain.
         self.load_implied_bounds();
-        let mut laid: ScratchVec<Option<Region>, A> = ScratchVec::new_in(self.alloc);
+        let mut laid: Vec<Option<Region>> = Vec::new();
         // The written return type's column over the block's value's own type (`lay_over`); a
         // hidden position is a placeholder of its own below.
-        let mut written: ScratchVec<Option<Region>, A> = ScratchVec::new_in(self.alloc);
+        let mut written: Vec<Option<Region>> = Vec::new();
         let out_ty = self.local_ty[0].ty;
         if !self.lay_over(written_col.ty(), out_ty, written_col.as_slice(), &mut written, block)? {
             return self.refuse(Form::SigUnaligned, block);
@@ -982,7 +973,7 @@ impl<'b, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::
         // Parameters usually occur in pattern order. Index reordered lists once, retaining
         // the first occurrence if a pattern is repeated.
         let ordered = body.params.windows(2).all(|w| w[0] <= w[1]);
-        let mut index: alloc::collections::BTreeMap<PatId, usize, A> = alloc::collections::BTreeMap::new_in(self.alloc);
+        let mut index: alloc::collections::BTreeMap<PatId, usize> = alloc::collections::BTreeMap::new();
         if !ordered {
             for (i, &p) in body.params.iter().enumerate().rev() {
                 index.insert(p, i);
@@ -1018,7 +1009,7 @@ impl<'b, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::
         }
         self.bind_async_regions(out_start, &written, true, block)?;
         // The implied bounds of the captures' and the value's types (`&'a T`: `T: 'a`).
-        let mut ranges: ScratchVec<(u32, u32), A> = ScratchVec::new_in(self.alloc);
+        let mut ranges: Vec<(u32, u32)> = Vec::new();
         for l in 0..=self.env_now.len() {
             let (start, len) = self.local_origs[l];
             let t = self.local_ty[l];
@@ -1036,7 +1027,7 @@ impl<'b, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::
         let origins = self.origin_range(start, laid.len(), block)?;
         // As in signature(), a higher-ranked result is universally quantified.
         // Its bound lifetimes must not share an input's existential with the same index.
-        let mut late = alloc::collections::BTreeMap::new_in(self.alloc);
+        let mut late = alloc::collections::BTreeMap::new();
         for (j, &r) in origins.zip(laid.iter()) {
             let u = match r {
                 Some(r @ Region::Late { .. }) if output && self.facts.fn_binders() => {

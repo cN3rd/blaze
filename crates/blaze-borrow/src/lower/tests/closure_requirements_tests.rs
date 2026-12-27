@@ -195,13 +195,8 @@ fn a_closure_requirement_is_the_owners_finding_at_the_closure() {
             continue;
         }
         let range = crate::lower::range_of(&b.view(f, root), cl);
-        let mut at: blaze_own::FixedString<64> = blaze_own::FixedString::new();
-        crate::must_ok(
-            core::fmt::Write::write_fmt(&mut at, format_args!("span: Span {{ lo: {}, hi: {} }}", range.start, range.end)),
-            "fits",
-        );
-        let at = crate::must_ok(at.text(), "fits");
-        assert!(got.iter().any(|l| l.starts_with("borrow UnprovenOutlives") && l.contains(at)), "{got:?}; the closure at {at}");
+        let at = std::format!("span: Span {{ lo: {}, hi: {} }}", range.start, range.end);
+        assert!(got.iter().any(|l| l.starts_with("borrow UnprovenOutlives") && l.contains(&at)), "{got:?}; the closure at {at}");
         let planted = findings(&fx, &b, f, root, &facts, &heads, Plant::NoRequirements);
         std::println!("requirement unstated, planted NoRequirements: {planted:?}");
         assert!(planted.as_ref().is_ok_and(|p| p.is_empty()), "{planted:?}");
@@ -245,7 +240,7 @@ fn repeated_calls_can_shorten_independent_references() {
 #[test]
 fn only_signature_requirements_force_an_impl_proof_for_wrapped_closures() {
     use crate::lower::{Form, Lower, one_call::Production};
-    use super::region_fixture::{alloc, checked};
+    use super::region_fixture::{checked};
     use blaze_typeck::PNode;
 
     let (fx, _, _, _, owner) = world();
@@ -269,7 +264,7 @@ fn only_signature_requirements_force_an_impl_proof_for_wrapped_closures() {
     const RETURN: [Requirement; 1] = [Requirement { from: Need::Capture(0), into: Need::Sig(0) }];
     for (needs, proof) in [(&RETURN, true), (&A_STATIC, false)] {
         let facts = ClosureFacts(closure, needs);
-        let lower = Lower::<_, _, Production>::new(&view, &ck, &facts, alloc());
+        let lower = Lower::<_, Production>::new(&view, &ck, &facts);
         assert_eq!(lower.needs_closure_sig_tie(borrowed, closure), Ok(proof));
         assert_eq!(lower.needs_closure_sig_tie(out, closure), Ok(proof));
         let result = lower.closure_sig_kept(borrowed, closure);

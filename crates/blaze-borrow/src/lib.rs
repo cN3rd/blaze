@@ -32,8 +32,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 // #![deny(blaze::std_use)]
-#![feature(allocator_ext)]
-#![feature(btreemap_alloc)]
 extern crate alloc;
 
 #[cfg(test)]
@@ -91,10 +89,7 @@ pub use self_ref::{
 pub use types::{Columns, Kids, Pos, RegionTypes, Slot, SlotCount, SlotRange, Unknown, Variances, Why};
 
 use blaze_flow::flow::Origin;
-#[cfg(target_pointer_width = "16")]
 use blaze_flow::wide as index32;
-#[cfg(not(target_pointer_width = "16"))]
-use blaze_own::blaze_int::idx as index32;
 use blaze_typeck::regions::Region;
 use blaze_typeck::{ItemKey, Name, PTy};
 
@@ -124,8 +119,8 @@ pub enum Reg {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bad {
     /// Storage for callable constraints or their reachability index was refused.
-    CallableStorage(blaze_own::AllocFailure),
-    Narrowed(blaze_own::blaze_int::Narrowed),
+    CallableStorage(blaze_typeck::AllocationCause),
+    Narrowed { value: usize, cause: core::num::TryFromIntError },
     Index { value: u32, cause: core::num::TryFromIntError },
     LifetimeRead { index: u32, cause: blaze_typeck::regions::RegionError },
     /// A column or a slot range of `got` slots over a type with `want`.

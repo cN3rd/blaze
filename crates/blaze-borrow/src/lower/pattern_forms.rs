@@ -51,11 +51,10 @@
 //! mark), so a move out of it is refused (E0508; blaze-flow moves.rs `move_out`).
 
 use blaze_flow::flow::{Block, BorrowKind, Local, Place, Proj, StmtKind};
-use blaze_flow::ScratchVec;
+
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use blaze_typeck::{ExprId, List, Mutbl, Name, PNode, PTy, Pat, PatId};
-use core::alloc::Allocator;
 
 use crate::lower::identity::Identity;
 use crate::lower::{Facts, Form, Lower, Plant, Refusal, TyD};
@@ -87,7 +86,7 @@ pub(crate) enum BindItem {
     Goto(Block, PatId),
 }
 
-impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
     /// For every secondary `Pat::Bind` inside a `Pat::Or`, maps that binding's `PatId` to the
     /// first binding `PatId` of the same name within the same enclosing outermost `Pat::Or`
     /// (pre-order, left to right). Bindings outside any `Pat::Or` (such as synthetic
@@ -100,7 +99,7 @@ impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lowe
         &self,
         root: PatId,
         out: &mut Vec<(PatId, PatId, usize)>
-    ) -> Result<(BTreeSet<PatId, A>, BTreeSet<PatId, A>), Refusal> {
+    ) -> Result<(BTreeSet<PatId>, BTreeSet<PatId>), Refusal> {
         struct Subtree {
             pat: PatId,
             siblings: usize,
@@ -108,15 +107,15 @@ impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lowe
             no_peel: bool,
             explicit_ref: bool,
         }
-        let mut todo: ScratchVec<PatId, A> = ScratchVec::new_in(self.alloc);
-        let mut binds = BTreeSet::new_in(self.alloc);
-        let mut no_peel = BTreeSet::new_in(self.alloc);
+        let mut todo: Vec<PatId> = Vec::new();
+        let mut binds = BTreeSet::new();
+        let mut no_peel = BTreeSet::new();
         // A standalone binding has neither alternatives nor projections to index.
         if matches!(self.pattern(root)?, Pat::Bind { sub: None, .. } | Pat::Wild) {
             return Ok((binds, no_peel));
         }
-        let mut pending: ScratchVec<Subtree, A> = ScratchVec::new_in(self.alloc);
-        let mut firsts: alloc::collections::BTreeMap<Name, PatId, A> = alloc::collections::BTreeMap::new_in(self.alloc);
+        let mut pending: Vec<Subtree> = Vec::new();
+        let mut firsts: alloc::collections::BTreeMap<Name, PatId> = alloc::collections::BTreeMap::new();
         // Pending siblings below this depth are outside the outermost or-pattern.
         let mut outside = None;
         let mut steps = 0usize;
@@ -258,8 +257,8 @@ impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lowe
         ty: TyD,
         mode: u8,
         source_union: Option<PTy>,
-        stack: &mut ScratchVec<BindItem, A>,
-        binds: &BTreeSet<PatId, A>,
+        stack: &mut Vec<BindItem>,
+        binds: &BTreeSet<PatId>,
     ) -> Result<(), Refusal> {
         let body = self.body;
         let Some(list) = Self::indexed_slice(body.pat_lists, alts) else {
@@ -268,7 +267,7 @@ impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lowe
         if !binds.contains(&p) {
             return Ok(());
         }
-        let mut blocks: ScratchVec<Block, A> = ScratchVec::with_capacity_in(list.len(), self.alloc);
+        let mut blocks: Vec<Block> = Vec::with_capacity(list.len());
         for _ in list {
             blocks.push(self.b.block());
         }
@@ -301,8 +300,8 @@ impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lowe
         place: Place,
         ty: TyD,
         mode: u8,
-        stack: &mut ScratchVec<BindItem, A>,
-        binds: &BTreeSet<PatId, A>,
+        stack: &mut Vec<BindItem>,
+        binds: &BTreeSet<PatId>,
     ) -> Result<(), Refusal> {
         let root = self.body.root;
         let node = self.node(ty.ty, root)?;

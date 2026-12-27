@@ -19,13 +19,10 @@
 //!    - Passing `` to `mem::forget` -> `LinearKind::Forgotten`.
 //!    - Capturing `` by value in an `Fn` / `FnMut` closure -> `LinearKind::HeldByFnClosure`.
 
-use blaze_own::cap::VecCompat;
+use alloc::vec::Vec;
 use std::string::String;
 use std::vec;
 
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
-use blaze_own::cap;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{ExprId, FnPtrHeader, IntSuffix, ItemKey, LangItem, List, Mutbl, Name, PNode, PTy, UintTy};
 
@@ -36,12 +33,8 @@ use crate::lower::{AdtFacts, CalleeFacts, Facts, Plant, Region, Variance};
 use super::region_fixture::{Decls, FnHead, P0, P1, WithRegions, checked, findings};
 
 /// Own the patched column until the fixture's borrowed view is finished.
-fn fixture_copy<T: Clone>(values: &[T]) -> cap::Vec<T> {
-    let copy = crate::must_ok(
-        {  blaze_own::cap::try_to_vec(values) },
-        "fixture column",
-    );
-    copy
+fn fixture_copy<T: Clone>(values: &[T]) -> Vec<T> {
+    values.to_vec()
 }
 
 #[derive(Default)]
@@ -937,9 +930,8 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
                 b.ty(PNode::Ref(Mutbl::Not, array))
             }
         };
-        let heap = blaze_own::testing::heap().alloc();
-        let mut arms = cap::Vec::new();
-        let mut ranges = cap::Vec::new();
+        let mut arms = Vec::new();
+        let mut ranges = Vec::new();
         {
             let mut push_literal = |b: &mut Bb, point| {
                 let pat = b.bind_typed_sub("n", ty, Some(point));
@@ -1417,12 +1409,11 @@ fn adversarial_linear_drops_overwrites_generic_sink_forget_and_fn_closure_reject
     }
     let run_marked = |owner: ItemKey, b: &Bb, root: ExprId, mark: Mark| -> vec::Vec<LinearKind> {
         let lin = LinF { tok_k, f_forget, f_sink, mark };
-        let alloc = blaze_own::testing::heap().alloc();
         let view = b.view(owner, root);
         let mut ck = checked(&fx, &view);
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let with = WithRegions { base: &facts, regions: &regions };
-        match crate::must_ok(check_linear(&view, &ck, &with, &lin, None, alloc), "check_linear") {
+        match crate::must_ok(check_linear(&view, &ck, &with, &lin, None), "check_linear") {
             LinearOutcome::Checked(fs) => {
                 assert!(fs.iter().all(|f| f.must_handle == (mark == Mark::MustHandle)));
                 fs.iter().map(|f| f.kind).collect()
@@ -2064,7 +2055,6 @@ fn linear_drop_with_requires_the_capability_at_exit_and_generic_calls() {
                 b.assign_expr(lhs, rhs)
             }
         };
-        let heap = blaze_own::testing::heap().alloc();
         let mut view = b.view(owner, root);
         let mut ranges = fixture_copy(&[]);
         if let Some((init, call)) = shared_span {
@@ -2075,7 +2065,7 @@ fn linear_drop_with_requires_the_capability_at_exit_and_generic_calls() {
         let mut ck = checked(&fx, &view);
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let with = WithRegions { base: &facts, regions: &regions };
-        let outcome = crate::must_ok(check_linear(&view, &ck, &with, &heads, None, heap), "check_linear");
+        let outcome = crate::must_ok(check_linear(&view, &ck, &with, &heads, None), "check_linear");
         if action != ReplaceField && (ty == guarded_vec || ty == guarded_option || ty == guarded_row) {
             assert!(matches!(outcome, LinearOutcome::NoLinear), "{name} inherited its guarded field");
         } else {
@@ -2129,8 +2119,7 @@ fn linear_drop_with_requires_the_capability_at_exit_and_generic_calls() {
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let facts = AdvFacts { copy_adts: [alloc].into(), ..AdvFacts::default() };
         let with = WithRegions { base: &facts, regions: &regions };
-        let heap = blaze_own::testing::heap().alloc();
-        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &heads, None, heap), "region flow") else {
+        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &heads, None), "region flow") else {
             panic!("skipped region flow");
         };
         if pin_x && replacement != Some(false) {
@@ -2174,7 +2163,6 @@ fn linear_drop_with_requires_the_capability_at_exit_and_generic_calls() {
                 (Some(stmt), &alias_first[..])
             }
         };
-        let heap = blaze_own::testing::heap().alloc();
         let mut statements = fixture_copy(&[]);
         for &handle in handles {
             let local = b.local(handle);
@@ -2207,7 +2195,7 @@ fn linear_drop_with_requires_the_capability_at_exit_and_generic_calls() {
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let facts = AdvFacts { copy_adts: [alloc].into(), ..AdvFacts::default() };
         let with = WithRegions { base: &facts, regions: &regions };
-        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &heads, None, heap), "closure flow") else {
+        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &heads, None), "closure flow") else {
             panic!("skipped linear closure body");
         };
         assert!(fs.iter().map(|f| f.kind).eq(expected), "{maker} captures={captures:?} pass={pass}: expected {expected:?}, got {fs:?}");
@@ -2279,12 +2267,11 @@ fn linear_union_and_linear_type_param_drops_are_caught() {
         let mut b = Bb::new();
         let _x = b.param("x");
         let root = b.block(&[], None);
-        let alloc = blaze_own::testing::heap().alloc();
         let view = b.view(f_drop_param, root);
         let mut ck = checked(&fx, &view);
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let with = WithRegions { base: &facts, regions: &regions };
-        let ks: vec::Vec<LinearKind> = match crate::must_ok(check_linear(&view, &ck, &with, &lin, None, alloc), "check_linear") {
+        let ks: vec::Vec<LinearKind> = match crate::must_ok(check_linear(&view, &ck, &with, &lin, None), "check_linear") {
             LinearOutcome::Checked(fs) => fs.iter().map(|f| f.kind).collect(),
             LinearOutcome::NoLinear => panic!("expected linear check to run for linear type param"),
         };
@@ -2300,12 +2287,11 @@ fn linear_union_and_linear_type_param_drops_are_caught() {
         let mut b = Bb::new();
         let _u = b.param("u");
         let root = b.block(&[], None);
-        let alloc = blaze_own::testing::heap().alloc();
         let view = b.view(f_drop_union, root);
         let mut ck = checked(&fx, &view);
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let with = WithRegions { base: &facts, regions: &regions };
-        let ks: vec::Vec<LinearKind> = match crate::must_ok(check_linear(&view, &ck, &with, &lin, None, alloc), "check_linear") {
+        let ks: vec::Vec<LinearKind> = match crate::must_ok(check_linear(&view, &ck, &with, &lin, None), "check_linear") {
             LinearOutcome::Checked(fs) => fs.iter().map(|f| f.kind).collect(),
             LinearOutcome::NoLinear => panic!("expected linear check to run for union holding linear token"),
         };
@@ -2407,8 +2393,7 @@ fn linear_enum_temporary_requires_full_by_value_destructuring() {
         let mut ck = checked(&fx, &view);
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let with = WithRegions { base: &facts, regions: &regions };
-        let heap = blaze_own::testing::heap().alloc();
-        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &lin, None, heap), "check_linear") else {
+        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &lin, None), "check_linear") else {
             panic!("marked SolveResult was skipped");
         };
         let expected = (!bind_steps || !take_order).then_some(LinearKind::Dropped);
@@ -2511,7 +2496,6 @@ fn a_captured_empty_variant_stays_empty_only_across_unrelated_calls() {
         let invoke = b.semi(call);
         let result = b.local(s);
         let root = b.block(&[def, invoke], Some(result));
-        let heap = blaze_own::testing::heap().alloc();
         let mut view = b.view(owner, root);
         // Bb's default single-byte ranges do not express lexical containment.
         let mut ranges = fixture_copy(view.expr_ranges);
@@ -2521,7 +2505,7 @@ fn a_captured_empty_variant_stays_empty_only_across_unrelated_calls() {
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let with = WithRegions { base: &facts, regions: &regions };
         let lin = SlotFacts { slot, test, on_true };
-        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &lin, None, heap), "check_linear") else {
+        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &lin, None), "check_linear") else {
             panic!("marked slot was skipped");
         };
         let expected = (on_true != 0 || reaches).then_some(LinearKind::BehindRef);
@@ -2584,7 +2568,6 @@ fn labeled_block_without_tail_break_value_moves_and_tracks_linear() {
     decls.func(f_leak, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[tok_ty], output: unit, slots: &[] });
     let facts = AdvFacts::default();
     let lin = TokFacts { tok };
-    let heap = blaze_own::testing::heap().alloc();
 
     let break_block = |b: &mut Bb, value: ExprId| {
         let brk = b.break_(ExprId(0));
@@ -2637,7 +2620,7 @@ fn labeled_block_without_tail_break_value_moves_and_tracks_linear() {
         let mut ck = checked(&fx, &view);
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let with = WithRegions { base: &facts, regions: &regions };
-        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &lin, None, heap), "check_linear") else {
+        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &lin, None), "check_linear") else {
             panic!("linear token was skipped");
         };
         assert!(
@@ -2665,7 +2648,7 @@ fn labeled_block_without_tail_break_value_moves_and_tracks_linear() {
         let mut ck = checked(&fx, &view);
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let with = WithRegions { base: &facts, regions: &regions };
-        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &lin, None, heap), "check_linear") else {
+        let LinearOutcome::Checked(fs) = crate::must_ok(check_linear(&view, &ck, &with, &lin, None), "check_linear") else {
             panic!("linear token was skipped");
         };
         assert!(fs.is_empty(), "consumed linear value through tail-less labeled block must pass linear: {fs:?}");

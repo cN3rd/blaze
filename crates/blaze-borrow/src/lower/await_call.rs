@@ -13,14 +13,13 @@
 
 use crate::{Columns, RegionTypes, SlotCount};
 use blaze_flow::flow::{Local, Place};
-use core::alloc::Allocator;
 
 use blaze_typeck::{ExprId, ItemKey, List, Name, PNode, PTy};
 
 use crate::lower::one_call::{CallSite, FactsArity, OneRuleWhy};
 use crate::lower::{AwaitUnrelated, Facts, Form, Lower, Refusal, Region, SigLife, TyD, Val};
 
-impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, A, R> {
+impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> {
     /// Relates `dest = into_future(v)` (the call statement just added) through the callee the
     /// record names at the `.await` `e` via D156's unified [`crate::lower::one_call::CallRule`] seam.
     pub(crate) fn relate_into_future(&mut self, v: Val, dest: Place, dest_ty: TyD, e: ExprId) -> Result<(), Refusal> {

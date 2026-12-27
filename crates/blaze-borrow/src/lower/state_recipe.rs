@@ -36,9 +36,8 @@
 //! rustc's layout.rs `compute_storage_conflicts` does, owed with a size comparison on tempo's
 //! largest futures.
 
-use blaze_flow::ScratchVec;
+
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 use blaze_typeck::{BodyView, Mutbl, PTy};
 
@@ -58,13 +57,13 @@ pub struct SavedLocal {
 }
 
 /// The saved locals of one async block, as types: the state's fields past the upvars.
-pub struct StateRecipe<A: Allocator> {
+pub struct StateRecipe {
     /// Per saved local past the arguments, in local order.
-    pub saved: Vec<SavedLocal, A>,
+    pub saved: Vec<SavedLocal>,
     /// Pairwise storage-conflict bit matrix over `saved` (`saved.len() * ceil(saved.len() / 64)`
     /// words): row `i` holds bit `j` when `saved[i]` and `saved[j]` may be storage-live
     /// simultaneously. Empty when `saved` is empty or exceeded the conflict matrix cap.
-    pub conflicts: Vec<u64, A>,
+    pub conflicts: Vec<u64>,
     /// The number of suspensions (`.await`s) of the body: the tag holds `3 + points` values.
     pub points: u32,
 }
@@ -73,7 +72,7 @@ pub struct StateRecipe<A: Allocator> {
 /// A refusal keeps the saved plan's bound (`LowerCause::SavedPlan`), identifies a missing
 /// type or identity row (`Form::Malformed`), or reports two saved locals with the same
 /// identity at the expression that produced them (`Form::IdentityTwice`).
-pub fn state_recipe<A: Allocator + Copy, B: core::alloc::AllocatorClone>(body: &BodyView<'_>, lowered: &LoweredAsync<A>, alloc: B) -> Result<StateRecipe<B>, Refusal> {
+pub fn state_recipe(body: &BodyView<'_>, lowered: &LoweredAsync) -> Result<StateRecipe, Refusal> {
     let range = lowered.range;
     let flow = lowered.flow_for_suspension()?;
     let malformed = Refusal { form: Form::Malformed, range };
@@ -81,13 +80,13 @@ pub fn state_recipe<A: Allocator + Copy, B: core::alloc::AllocatorClone>(body: &
         return Err(malformed);
     }
     // `saved_plan` takes the flow's own allocator `A` (its answer is read here and dropped).
-    let plan = blaze_flow::saved_plan(flow, *flow.stmts.allocator()).map_err(|cause| {
+    let plan = blaze_flow::saved_plan(flow).map_err(|cause| {
         Refusal::failure(body.owner, range, crate::lower::LowerCause::SavedPlan(cause))
     })?;
     if usize::try_from(plan.saved.suspends) != Ok(lowered.point_of.len()) {
         return Err(malformed);
     }
-    let mut out = Vec::with_capacity_in(plan.locals.len(), alloc);
+    let mut out = Vec::with_capacity(plan.locals.len());
     for &local in plan.locals.iter() {
         let row = local.index();
         let &ty = lowered.local_ty.get(row).ok_or(malformed)?;
@@ -106,14 +105,14 @@ pub fn state_recipe<A: Allocator + Copy, B: core::alloc::AllocatorClone>(body: &
         out.push(SavedLocal { ty, wrap, identity });
     }
     // One saved local per key (identity.rs): sorted keys, a neighbour equal is the second.
-    let mut keys: ScratchVec<Identity, B> = ScratchVec::with_capacity_in(out.len(), out.allocator().clone());
+    let mut keys: Vec<Identity> = Vec::with_capacity(out.len());
     keys.extend(out.iter().map(|s| s.identity));
     keys.sort_unstable();
     if let Some(w) = keys.windows(2).find(|w| w[0] == w[1]) {
         let at = w[0].expr().map_or(range, |e| range_of(body, e));
         return Err(Refusal { form: Form::IdentityTwice, range: at });
     }
-    let mut conflicts = Vec::with_capacity_in(plan.conflicts.len(), out.allocator().clone());
+    let mut conflicts = Vec::with_capacity(plan.conflicts.len());
     conflicts.extend_from_slice(&plan.conflicts);
     Ok(StateRecipe { saved: out, conflicts, points: plan.saved.suspends })
 }

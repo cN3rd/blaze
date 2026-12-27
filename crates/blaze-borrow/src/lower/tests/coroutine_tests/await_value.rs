@@ -26,12 +26,11 @@ use std::string::String;
 use std::vec;
 
 use blaze_flow::record::check;
-use blaze_own::Alloc;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{Capture, Checked, Def, ExprId, InferCtx, ItemKey, LangItem, Mutbl, Name, Needs, Outcome, PNode};
 
 use super::declare;
-use super::super::region_fixture::{Decls, WithRegions, alloc};
+use super::super::region_fixture::{Decls, WithRegions};
 use super::super::test_support::lower_async_checked;
 use crate::lower::{AdtFacts, CalleeFacts, Facts, Region};
 
@@ -266,7 +265,6 @@ fn findings(written: Region) -> vec::Vec<String> {
 /// `opaque_out` ([`world`]); and `open`'s key. A borrow finding of a flow that used a stricter
 /// relation (`LoweredAsync::coarse`) is that relation's refusal, as blaze-ladder applies it.
 fn lowered(written: Option<Region>, opaque_out: Option<Region>, touch: bool) -> (Result<vec::Vec<String>, crate::lower::Refusal>, ItemKey) {
-    let alloc: Alloc<'static> = alloc();
     let (fx, w, decls) = world(written, opaque_out);
     let mut b = Bb::new();
     let e0 = b.path(&["spawn"]);
@@ -276,8 +274,8 @@ fn lowered(written: Option<Region>, opaque_out: Option<Region>, touch: bool) -> 
     let st = b.semi(call);
     let root = b.block(&[st], None);
     let view = b.view(w.owner, root);
-    let mut cx = InferCtx::new_in(alloc);
-    let mut c: Checked<'static> = match blaze_typeck::check(&view, &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let mut c: Checked<'static> = match blaze_typeck::check(&view, &fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check refused: {e:?}"),
@@ -287,14 +285,14 @@ fn lowered(written: Option<Region>, opaque_out: Option<Region>, touch: bool) -> 
     let regions = decls.lay(fx.t.view(), &mut c.types);
     let base = ValueFacts { future: w.future, pin: None, owned_box: None };
     let facts = WithRegions { base: &base, regions: &regions };
-    let lowered = match lower_async_checked(&view, &c, block, &facts, alloc) {
+    let lowered = match lower_async_checked(&view, &c, block, &facts) {
         Ok(l) => l,
         Err(r) => {
             std::println!("written {written:?}: refused {r:?}");
             return (Err(r), w.open);
         }
     };
-    let rec = crate::must_ok(check(&lowered.flow, alloc), "bounded");
+    let rec = crate::must_ok(check(&lowered.flow), "bounded");
     if let Some(coarse) = lowered.coarse {
         if !rec.borrows.is_empty() {
             std::println!("written {written:?}: a finding under a stricter relation: refused {coarse:?}");
