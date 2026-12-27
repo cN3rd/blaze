@@ -395,11 +395,11 @@ fn strip_raw_ident(text: &str) -> &str {
 }
 
 fn words(args: &str) -> impl Iterator<Item = &str> {
-    use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
+    use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
     // Token lengths are u32. Reject oversized lists before starting the lexer.
     let mut offset = 0usize;
-    tokenize(args, FrontmatterAllowed::No, Cpu::BASELINE).filter_map(move |token| {
+    tokenize(args, FrontmatterAllowed::No).filter_map(move |token| {
         let start = offset;
         let Ok(len) = usize::try_from(token.len) else { return Some("") };
         let Some(end) = offset.checked_add(len) else { return Some("") };

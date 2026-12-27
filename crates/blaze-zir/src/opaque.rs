@@ -1,7 +1,22 @@
 //! Literal boundaries shared by the item splitter and format lowering.
-//! Keep the frame transitions in sync with blaze-lex/src/opaque.rs.
 
-use blaze_lex::{Cpu, FrontmatterAllowed, SkipOptions, Token, TokenKind, tokenize};
+use rustc_lexer::{FrontmatterAllowed, Token, TokenKind, tokenize};
+
+/// Literal rules that affect structural scanning at token boundaries.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SkipOptions {
+    /// The 2021 gate also keeps raw lifetimes whole.
+    pub c_strings: bool,
+    pub f_strings: bool,
+    /// The 2024 gate also consumes reserved `#"` and `##` prefixes whole.
+    pub regex_literals: bool,
+}
+
+impl SkipOptions {
+    pub const RUST_2015: Self = Self { c_strings: false, f_strings: false, regex_literals: false };
+    pub const RUST_2021: Self = Self { c_strings: true, f_strings: true, regex_literals: false };
+    pub const CURRENT: Self = Self { c_strings: true, f_strings: true, regex_literals: true };
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Error {
@@ -51,7 +66,7 @@ pub(crate) fn token(text: &str, options: SkipOptions) -> Option<Token> {
         return Some(Token { kind: TokenKind::Ident, len: u32::try_from(len).ok()? });
     }
     u32::try_from(text.len()).ok()?;
-    let next = tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE).next()?;
+    let next = tokenize(text, FrontmatterAllowed::No).next()?;
     Some(token_prefix(next.kind, options).unwrap_or(next))
 }
 
@@ -186,7 +201,7 @@ fn interpolated(text: &str, options: SkipOptions, limit: usize) -> Literal {
                     }
                     let Some(rest) = text.get(at..) else { return incomplete(Error::NoProgress) };
                     if u32::try_from(rest.len()).is_err() { return incomplete(Error::NoProgress); }
-                    let Some(next) = tokenize(rest, FrontmatterAllowed::No, Cpu::BASELINE).next() else {
+                    let Some(next) = tokenize(rest, FrontmatterAllowed::No).next() else {
                         return incomplete(Error::NoProgress);
                     };
                     let Ok(len) = usize::try_from(next.len) else {

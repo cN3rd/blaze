@@ -22,7 +22,6 @@
 //! [`reads_hold`] asks each again.
 
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use parser::SyntaxKind::USE;
 
@@ -30,7 +29,6 @@ use crate::body::form::{BadRow, LocalItem, NameIdx, Node, ScopeId};
 use crate::body::resolve_local;
 use crate::body::view::{TextAt, ZirBodyView};
 use crate::body::{ValueName, ValueNames};
-use crate::scratch::vector;
 
 /// A read-list row's flag: the name was asked through the `use`s of the blocks around the
 /// pattern; `b` is the pattern's block. A row with no flag is the module's answer.
@@ -93,16 +91,15 @@ pub(super) fn scoped_item(v: &ZirBodyView<'_>, row: Node, scope: ScopeId) -> Res
 
 /// The `use`s and item names of the blocks around `scope`. With `own_item`, only those inside
 /// the nearest block that declares `name` in the value namespace.
-pub fn in_scope<'a, 'b>(
+pub fn in_scope<'b>(
     v: &ZirBodyView<'b>,
     scope: ScopeId,
     name: u64,
     own_item: bool,
-    alloc: Alloc<'a>,
 ) -> Result<InScope<'b>, TextAt> {
     let mut found = InScope {
-        uses: vector::<BlockUse<'b>>(alloc),
-        locals: vector::<&'b str>(alloc),
+        uses: alloc::vec::Vec::<BlockUse<'b>>::new(),
+        locals: alloc::vec::Vec::<&'b str>::new(),
     };
     let mut at = Some(scope);
     let mut depth = 0u32;
@@ -148,9 +145,8 @@ pub fn ask(
     name: NameIdx,
     own_item: bool,
     names: &mut dyn ValueNames,
-    alloc: Alloc<'_>,
 ) -> Result<Asked, TextAt> {
-    let found = in_scope(v, scope, v.name(name)?, own_item, alloc)?;
+    let found = in_scope(v, scope, v.name(name)?, own_item)?;
     ask_found(v, name, &found, names)
 }
 
@@ -168,32 +164,31 @@ fn ask_found(
 
 /// Each visible import list depends only on the starting block and the nearest
 /// block declaring the value. Share it across names, including during replay.
-pub(super) struct Lookup<'a, 'b> {
-    items: resolve_local::Items<'a>,
-    lists: crate::scratch::Guarded<'a, Map<(u32, Option<u32>), InScope<'b>, foldhash::fast::FixedState>>,
+pub(super) struct Lookup<'b> {
+    items: resolve_local::Items,
+    lists: Map<(u32, Option<u32>), InScope<'b>, foldhash::fast::FixedState>,
 }
 
-impl<'a, 'b> Lookup<'a, 'b> {
-    pub(super) fn new(alloc: Alloc<'a>) -> Self {
+impl<'b> Lookup<'b> {
+    pub(super) fn new() -> Self {
         Self {
-            items: resolve_local::Items::new(alloc),
-            lists: crate::scratch::guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            items: resolve_local::Items::new(),
+            lists: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }
     }
 
     pub(super) fn resolve(
         &mut self, v: &ZirBodyView<'b>, scope: ScopeId, name: NameIdx, names: &mut dyn ValueNames,
-        alloc: Alloc<'a>,
     ) -> Result<(Option<ValueName>, Asked), TextAt> {
         let hash = v.name(name)?;
-        let (owner, uses) = self.items.lookup(v, scope, hash, alloc)?;
+        let (owner, uses) = self.items.lookup(v, scope, hash)?;
         let local = owner.map(|(_, answer)| answer);
         if !uses {
             return Ok((local, Asked::NoUses));
         }
         let key = (scope.0, owner.map(|(s, _)| s.0));
         if !self.lists.contains_key(&key) {
-            let found = in_scope(v, scope, hash, owner.is_some(), alloc)?;
+            let found = in_scope(v, scope, hash, owner.is_some())?;
             self.lists.insert(key, found);
         }
         let found = self.lists.get(&key).ok_or(TextAt::Row(BadRow { column: "scopes", tag: u16::MAX }))?;
@@ -224,9 +219,8 @@ pub fn read_row(name: NameIdx, scope: ScopeId, own_item: bool, asked: Asked) -> 
 pub fn reads_hold(
     view: &ZirBodyView<'_>,
     names: &mut dyn ValueNames,
-    alloc: Alloc<'_>,
 ) -> Result<bool, TextAt> {
-    let mut blocks = Lookup::new(alloc);
+    let mut blocks = Lookup::new();
     for row in view.value_reads.iter() {
         let Some(answer) = ValueName::of_code(row.tag) else {
             return Err(TextAt::Row(BadRow { column: "value_reads", tag: row.tag }));
@@ -239,7 +233,7 @@ pub fn reads_hold(
             continue;
         }
         let was = if row.flags & UNBOUND != 0 { Asked::Unbound } else { Asked::Bound(answer) };
-        let (local, asked) = blocks.resolve(view, ScopeId(row.b), name, names, alloc)?;
+        let (local, asked) = blocks.resolve(view, ScopeId(row.b), name, names)?;
         if local.is_some() != (row.flags & OWN_ITEM != 0) || asked != was {
             return Ok(false);
         }
@@ -254,7 +248,6 @@ mod tests {
 
     #[test]
     fn pattern_lookup_skips_type_items_and_lexes_constructor_trivia() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         for text in [
             "fn f() { type C = u8; const C: u8 = 1; let C = 1; }",
             "fn f() { const C: u8 = 1; { type C = u8; let C = 1; } }",
@@ -262,7 +255,7 @@ mod tests {
             "fn f() { struct S /* comment */; let S = (); }",
             "fn f() { struct/**/r#S /* nested /* ; */ */ // line\n; let S = (); }",
         ] {
-            let body = lower_body(text, Edition::E2024, &mut TestCfg, &mut NoModule, alloc)
+            let body = lower_body(text, Edition::E2024, &mut TestCfg, &mut NoModule)
                 .map_err(|_| text)?;
             let view = body.view();
             assert!(matches!(view.pat(PatId(0)), Ok(Pat::Path(_))), "{text}");
@@ -273,24 +266,23 @@ mod tests {
 
     #[test]
     fn inner_imports_survive_type_names_and_share_one_list_on_replay() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let body = lower_body(
             "fn f() { const C: u8 = 1; const D: u8 = 2; { type C = u8; use m::*; let C = 1; let D = 2; } }",
-            Edition::E2024, &mut TestCfg, &mut NoModule, alloc,
+            Edition::E2024, &mut TestCfg, &mut NoModule,
         ).map_err(|_| "lower inner imports")?;
         let view = body.view();
         assert_eq!(view.value_reads.len(), 2);
-        let mut blocks = Lookup::new(alloc);
+        let mut blocks = Lookup::new();
         for row in view.value_reads {
             assert_eq!(row.flags, BY_USES | OWN_ITEM | UNBOUND);
             let (local, asked) = {
-                blocks.resolve(&view, ScopeId(row.b), NameIdx(row.a), &mut NoModule, alloc)
+                blocks.resolve(&view, ScopeId(row.b), NameIdx(row.a), &mut NoModule)
             }.map_err(|_| "resolve block import")?;
             assert_eq!(local, Some(ValueName::Const));
             assert_eq!(asked, Asked::Unbound);
         }
         assert_eq!(blocks.lists.len(), 1);
-        let held = { reads_hold(&view, &mut NoModule, alloc) }
+        let held = { reads_hold(&view, &mut NoModule) }
             .map_err(|_| "replay block reads")?;
         assert!(held);
         Ok(())

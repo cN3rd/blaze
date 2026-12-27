@@ -41,8 +41,17 @@ impl Name {
     }
 
     const fn of_bytes(bytes: &[u8]) -> Name {
-        Name(blaze_fnv::Fnv1a64::new().str("name").byte(0xff).bytes(bytes).get())
+        const PREFIX: u64 = fnv_name_bytes(0xcbf2_9ce4_8422_2325, b"name\xff");
+        Name(fnv_name_bytes(PREFIX, bytes))
     }
+}
+
+const fn fnv_name_bytes(mut hash: u64, mut bytes: &[u8]) -> u64 {
+    while let Some((&byte, tail)) = bytes.split_first() {
+        hash = (hash ^ byte as u64).wrapping_mul(0x0000_0100_0000_01b3);
+        bytes = tail;
+    }
+    hash
 }
 
 /// Widen a column index in const contexts, where TryFrom is unavailable.

@@ -1,14 +1,10 @@
 // #![blaze::spelling_table = "builtin attribute names read directly from tokens"]
 
-use blaze_own::cap::VecCompat;
 use crate::syntax::wide;
-use blaze_lex::simd::for_each_newline;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use parser::{LexedStr, OutlineStep, Step, SyntaxKind as K, Tokens, TopEntryPoint};
 
 use crate::record::opaque::{ENDS_IN_DOT, FLOAT_SPLIT, OpaqueEvent, PARSE_ERROR};
-use crate::scratch::vector;
 use crate::{
     ByTokens, Compress, Edition, Extensions, Feed, ItemKind, ItemMetadata, ItemSpan, MacroPlace, NONE,
     ParseError, RangeU32, SideBySide, ZirFile, ZirTag, blaze_flags, repr_flags,
@@ -22,15 +18,12 @@ impl ParseError {
         Self::TooLarge
     }
 
-    pub(super) fn allocation(error: blaze_own::AllocFailure) -> Self {
-        match error {
-            blaze_own::AllocFailure::CapacityOverflow { .. } => Self::TooLarge,
-            blaze_own::AllocFailure::Refused { .. } => Self::BadExpansion("allocator refused ZIR storage"),
+    pub(super) fn allocation(error: alloc::collections::TryReserveError) -> Self {
+        use alloc::collections::TryReserveErrorKind;
+        match error.kind() {
+            TryReserveErrorKind::CapacityOverflow => Self::TooLarge,
+            TryReserveErrorKind::AllocError { .. } => Self::BadExpansion("allocator refused ZIR storage"),
         }
-    }
-
-    pub(super) fn refused<T: Copy>(error: blaze_own::Refused<T>) -> Self {
-        Self::allocation(error.why)
     }
 
     pub(super) fn topology(error: crate::BpTreeError) -> Self {
@@ -235,26 +228,26 @@ fn shorthand_exit(output: &parser::Output, mut at: usize) -> Option<usize> {
 }
 
 /// Parser lowering's reusable temporary storage. The resulting file owns its own columns.
-pub struct OutlineScratch<'a> {
+pub struct OutlineScratch {
     stack: Vec<Frame>,
     spans: Vec<ItemSpan>,
     opaque_events: Vec<u32>,
-    pub(crate) surface: crate::file_items::OutlineScratch<'a>,
+    pub(crate) surface: crate::file_items::OutlineScratch,
 }
 
-impl<'a> OutlineScratch<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Self {
+impl OutlineScratch {
+    pub fn new() -> Self {
         Self {
-            stack: vector(alloc),
-            spans: vector(alloc),
-            opaque_events: vector(alloc),
-            surface: crate::file_items::OutlineScratch::new_in(alloc),
+            stack: alloc::vec::Vec::new(),
+            spans: alloc::vec::Vec::new(),
+            opaque_events: alloc::vec::Vec::new(),
+            surface: crate::file_items::OutlineScratch::new(),
         }
     }
 
     /// Copy the projected declaration rows of the successful item outline made in this scratch.
-    pub fn copy_surface_outline<'out>(&self, alloc: Alloc<'out>) -> crate::file_items::Outline {
-        self.surface.out.copy_in(alloc)
+    pub fn copy_surface_outline(&self) -> crate::file_items::Outline {
+        self.surface.out.copy_with_topology()
     }
 
     /// Whether the projected declaration rows contain a syntax error.
@@ -263,29 +256,26 @@ impl<'a> OutlineScratch<'a> {
     }
 }
 
-pub(crate) fn parse(text: &str, edition: Edition, ext: Extensions, verification: parser::VerificationEnabled, outline: bool, alloc: Alloc<'_>)
+pub(crate) fn parse(text: &str, edition: Edition, ext: Extensions, verification: parser::VerificationEnabled, outline: bool)
     -> Result<ZirFile, ParseError>
 {
     parse_entry_in::<SideBySide, ByTokens>(text, edition, ext, verification, TopEntryPoint::SourceFile,
-        outline, outline, &mut OutlineScratch::new_in(alloc),
-        alloc)
+        outline, outline, &mut OutlineScratch::new())
 }
 
 /// Return ownership only once every requested column has been filled.
 pub(crate) fn fill_file(
      file: ZirFile, fill: impl FnOnce(&mut ZirFile) -> Result<(), ParseError>,
-    alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
-    let mut file = crate::scratch::guard(file, alloc);
+    let mut file = file;
     fill(&mut file)?;
-    Ok(file.into_inner())
+    Ok(file)
 }
 
 pub(crate) fn parse_entry_in<C: Compress, F: Feed>(
     text: &str, edition: Edition, ext: Extensions, verification: parser::VerificationEnabled,
     entry: TopEntryPoint, outline: bool, recover: bool,
-    scratch: &mut OutlineScratch<'_>,
-    alloc: Alloc<'_>,
+    scratch: &mut OutlineScratch,
 ) -> Result<ZirFile, ParseError> {
     let source_len = offset(text.len())?;
     let lexed = LexedStr::new(edition, text);
@@ -298,11 +288,10 @@ pub(crate) fn parse_entry_in<C: Compress, F: Feed>(
     let file = fill_file(ZirFile::empty(edition, ext, verification), |file| {
         file.source_len = source_len;
         // Keep original spellings at the start of the pool for macro token ranges.
-        file.strings.try_extend_from_slice(text.as_bytes()).map_err(ParseError::allocation)?;
+        crate::scratch::try_extend(&mut file.strings, text.as_bytes()).map_err(ParseError::allocation)?;
         append_lexed_tokens(file, &lexed)
-    },
-    alloc)?;
-    lower_tokens_in::<C, F>(file, entry, outline, recover, Some(&lexed), false, scratch, alloc)
+    })?;
+    lower_tokens_in::<C, F>(file, entry, outline, recover, Some(&lexed), false, scratch)
 }
 
 pub(crate) fn append_lexed_tokens(
@@ -311,8 +300,8 @@ pub(crate) fn append_lexed_tokens(
     // Upper bound on non-trivia tokens (+ 4 EOF pad words for parsing): avoids interleaved
     // bump-arena doubling reallocations on `raw_tokens` and `token_ranges`.
     let est = lexed.len();
-    file.raw_tokens.try_reserve(est.saturating_add(Tokens::PAD)).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.token_ranges.try_reserve(est).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
+    file.raw_tokens.try_reserve(est.saturating_add(Tokens::PAD)).map_err(ParseError::allocation)?;
+    file.token_ranges.try_reserve(est).map_err(ParseError::allocation)?;
     lexed.each_input_token(file.edition, &mut parser::Joiner::new(), |word, range, joint| {
         // LexedStr guarantees every endpoint fits in its u32 source coordinate space.
         let (Ok(start), Ok(end)) = (u32::try_from(range.start), u32::try_from(range.end)) else {
@@ -333,11 +322,9 @@ pub(crate) fn append_lexed_tokens(
 /// Lower a slab holding spellings and parser words, before any parser events are consumed.
 pub(crate) fn lower_tokens(
      file: ZirFile, entry: TopEntryPoint, in_comptime: bool,
-    alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
     lower_tokens_in::<SideBySide, ByTokens>(
-        file, entry, false, entry == TopEntryPoint::MacroItems, None, in_comptime, &mut OutlineScratch::new_in(alloc),
-        alloc,
+        file, entry, false, entry == TopEntryPoint::MacroItems, None, in_comptime, &mut OutlineScratch::new(),
     )
 }
 
@@ -345,21 +332,18 @@ pub(crate) fn lower_tokens_in<C: Compress, F: Feed>(
      file: ZirFile, entry: TopEntryPoint, outline: bool, recover: bool,
     lexed: Option<&LexedStr<'_>>,
     in_comptime: bool,
-    scratch: &mut OutlineScratch<'_>,
-    alloc: Alloc<'_>,
+    scratch: &mut OutlineScratch,
 ) -> Result<ZirFile, ParseError> {
     fill_file(file, |file| {
-        lower_columns::<C, F>(file, entry, outline, recover, lexed, in_comptime, scratch, alloc)
-    },
-    alloc)
+        lower_columns::<C, F>(file, entry, outline, recover, lexed, in_comptime, scratch)
+    })
 }
 
 fn lower_columns<C: Compress, F: Feed>(
     file: &mut ZirFile, entry: TopEntryPoint, outline: bool, recover: bool,
     lexed: Option<&LexedStr<'_>>,
     in_comptime: bool,
-    scratch: &mut OutlineScratch<'_>,
-    alloc: Alloc<'_>,
+    scratch: &mut OutlineScratch,
 ) -> Result<(), ParseError> {
     let token_count = file.raw_tokens.len();
     let token_limit = offset(token_count)?;
@@ -375,25 +359,16 @@ fn lower_columns<C: Compress, F: Feed>(
     }
     let source = file.strings.get(..wide(file.source_len)).ok_or(INVALID_ROW)?;
     let line_starts = &mut file.line_starts;
-    line_starts.try_reserve((source.len() / 32).max(16)).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
+    line_starts.try_reserve((source.len() / 32).max(16)).map_err(ParseError::allocation)?;
     line_starts.push(0);
-    let mut lines: Result<(), ParseError> = Ok(());
-    for_each_newline(source, |newline| {
-        match offset(newline.saturating_add(1)) {
-            Ok(start) => {
-                if lines.is_ok() {
-                    lines = Ok(line_starts.push(start));
-                }
-            }
-            Err(err) => lines = Err(err),
-        }
-    });
-    lines?;
+    for newline in memchr::memchr_iter(b'\n', source) {
+        line_starts.push(offset(newline + 1)?);
+    }
     let advance = |at: u32, count: u32| {
         at.checked_add(count).filter(|&end| end <= token_limit)
             .ok_or(ParseError::BadExpansion("parser event exceeds token stream"))
     };
-    file.raw_tokens.try_extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]).map_err(ParseError::allocation)?;
+    crate::scratch::try_extend(&mut file.raw_tokens, &[Tokens::EOF_WORD; Tokens::PAD]).map_err(ParseError::allocation)?;
     let (output, surface) = if matches!(entry, TopEntryPoint::SourceFile | TopEntryPoint::MacroItems) {
         let bodies = if outline { crate::Bodies::Skipped } else { crate::Bodies::Parsed };
         let (output, surface) = crate::file_items::project::<C, F>(file, entry, bodies, lexed, &mut scratch.surface);
@@ -402,7 +377,7 @@ fn lower_columns<C: Compress, F: Feed>(
         // A direct expansion is one parser stream. A block sliced out of a source
         // or rendered item keeps the fragment boundaries of its enclosing parse.
         let fragments = file.rendered_expansion || file.token_contexts.is_empty();
-        let mut adapted = crate::scratch::vector::<u32>(alloc);
+        let mut adapted = alloc::vec::Vec::<u32>::new();
         let tokens = crate::syntax::metatype_tokens(
             Tokens::new(&file.raw_tokens, fragments), &file.raw_tokens, fragments,
             file.extensions, in_comptime, &mut adapted,
@@ -423,19 +398,18 @@ fn lower_columns<C: Compress, F: Feed>(
     } else {
         token_count.saturating_mul(2).saturating_add(16)
     };
-    file.tags.try_reserve(est_insts).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.flags.try_reserve(est_insts).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.data.try_reserve(est_insts).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.inst_tokens.try_reserve(est_insts).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.inst_item.try_reserve(est_insts).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    // Scratch can be reused with a different output allocator.
+    file.tags.try_reserve(est_insts).map_err(ParseError::allocation)?;
+    file.flags.try_reserve(est_insts).map_err(ParseError::allocation)?;
+    file.data.try_reserve(est_insts).map_err(ParseError::allocation)?;
+    file.inst_tokens.try_reserve(est_insts).map_err(ParseError::allocation)?;
+    file.inst_item.try_reserve(est_insts).map_err(ParseError::allocation)?;
     let reserved = {  spans.try_reserve(est_insts) };
-    reserved.map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
+    reserved.map_err(ParseError::allocation)?;
     let mut at = 0u32;
     let mut current_item = NONE;
     let mut record_opaque = false;
     // BPT1 encodes a forest. Node zero is the first actual item, if any.
-    let mut topology = crate::BpTreeBuilder::new(alloc);
+    let mut topology = crate::BpTreeBuilder::new();
     {
         let mut steps = BindingStream::default();
         while let Some(step) = steps.next(&output) {
@@ -664,24 +638,24 @@ fn lower_columns<C: Compress, F: Feed>(
             return Err(ParseError::BadExpansion("parser did not consume the complete token stream"));
         }
         let tree = topology.finish().map_err(ParseError::topology)?;
-        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes()).map_err(ParseError::allocation)?;
+        crate::scratch::try_extend(&mut file.item_bp_bytes, tree.as_bytes()).map_err(ParseError::allocation)?;
     }
     // Rendered expansions hand the projected rows from this scratch directly to their
     // consumer. Persisting a second copy of those same rows would do no work for that path.
     if let Some(surface) = surface.filter(|_| !file.rendered_expansion) {
         let text = source_text(file)?;
         let id = blaze_ids::ContentId::of(crate::FILE_ITEMS_DOMAIN, text.as_bytes());
-        let encoded = surface.to_file_items(text, id, alloc).map_err(ParseError::Surface)?;
+        let encoded = surface.to_file_items(text, id).map_err(ParseError::Surface)?;
         file.surface_digest = surface.surface().0;
-        file.surface_names.try_reserve(surface.len()).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
+        file.surface_names.try_reserve(surface.len()).map_err(ParseError::allocation)?;
         for index in 0..offset(surface.len())? {
             file.surface_names.push(surface.names_digest(blaze_surface::ItemIndex(index)).0);
         }
-        let record = blaze_surface::OwnedFileItems::copy_from(&encoded, alloc).map_err(ParseError::SurfaceRecord)?;
+        let record = blaze_surface::OwnedFileItems::copy_from(&encoded).map_err(ParseError::SurfaceRecord)?;
         drop(core::mem::replace(&mut file.surface_record, Some(record)));
     }
     finish_spans(file, spans)?;
-    crate::fingerprint::compute_file_fingerprints_with::<crate::fingerprint::CanonicalPolicy>(file, alloc);
+    crate::fingerprint::compute_file_fingerprints_with::<crate::fingerprint::CanonicalPolicy>(file);
     Ok(())
 }
 
@@ -722,19 +696,19 @@ fn push_inst(file: &mut ZirFile, spans: &mut Vec<ItemSpan>, tag: ZirTag, flag: u
 }
 
 fn reserve_items(file: &mut ZirFile, count: usize) -> Result<(), ParseError> {
-    file.item_kind.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.item_flags.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.item_parent.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.item_metadata.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.item_name.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.item_disambig.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.item_sig_range.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.item_body_range.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.item_tokens.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.item_sig_tokens.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
-    file.item_file_starts.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
+    file.item_kind.try_reserve(count).map_err(ParseError::allocation)?;
+    file.item_flags.try_reserve(count).map_err(ParseError::allocation)?;
+    file.item_parent.try_reserve(count).map_err(ParseError::allocation)?;
+    file.item_metadata.try_reserve(count).map_err(ParseError::allocation)?;
+    file.item_name.try_reserve(count).map_err(ParseError::allocation)?;
+    file.item_disambig.try_reserve(count).map_err(ParseError::allocation)?;
+    file.item_sig_range.try_reserve(count).map_err(ParseError::allocation)?;
+    file.item_body_range.try_reserve(count).map_err(ParseError::allocation)?;
+    file.item_tokens.try_reserve(count).map_err(ParseError::allocation)?;
+    file.item_sig_tokens.try_reserve(count).map_err(ParseError::allocation)?;
+    file.item_file_starts.try_reserve(count).map_err(ParseError::allocation)?;
     let words = count.checked_mul(2).ok_or(ParseError::TooLarge)?;
-    file.extra.try_reserve(words).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)
+    file.extra.try_reserve(words).map_err(ParseError::allocation)
 }
 
 // #[blaze::max_complexity(O(1))]
@@ -868,9 +842,9 @@ fn finish_node(file: &mut ZirFile, spans: &mut [ItemSpan], frame: &Frame,
             MacroPlace::Pattern => 3, MacroPlace::Type => 4, MacroPlace::Attribute => 5,
             MacroPlace::Derive => 6,
         };
-        file.extra.try_extend_from_slice(&[frame.inst, place, delim, input.start, input.len(), ctx])
+        crate::scratch::try_extend(&mut file.extra, &[frame.inst, place, delim, input.start, input.len(), ctx])
             .map_err(ParseError::allocation)?;
-        file.extra.try_extend_from_slice(opaque_events).map_err(ParseError::allocation)?;
+        crate::scratch::try_extend(&mut file.extra, opaque_events).map_err(ParseError::allocation)?;
         *file.data.get_mut(i).ok_or(INVALID_ROW)? = u64::from(extra) | (u64::from(event_count) << 32);
     } else {
         // A structural row packs exact syntax kind and its subtree's instruction count.
@@ -892,7 +866,7 @@ fn finish_node(file: &mut ZirFile, spans: &mut [ItemSpan], frame: &Frame,
 // #[blaze::max_complexity(O(N))]
 fn finish_spans(file: &mut ZirFile, spans: &[ItemSpan]) -> Result<(), ParseError> {
     let words = spans.len().checked_mul(2).ok_or(ParseError::TooLarge)?;
-    file.inst_span_delta.try_reserve(words).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
+    file.inst_span_delta.try_reserve(words).map_err(ParseError::allocation)?;
     for (i, span) in spans.iter().enumerate() {
         let item = *file.inst_item.get(i).ok_or(INVALID_ROW)?;
         let base = if item == NONE { 0 } else { *file.item_file_starts.get(wide(item)).ok_or(INVALID_ROW)? };

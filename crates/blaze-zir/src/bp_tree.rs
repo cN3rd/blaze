@@ -10,9 +10,6 @@
 //! the final excess and the minimum and maximum over all boundaries, relative to its start.
 //! The span length and final excess also give the open count used by rank and select.
 
-use crate::scratch::{Guarded, guard};
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::Item;
 use core::{fmt, ops::RangeInclusive};
@@ -218,9 +215,9 @@ pub struct BpTreeBuilder {
     depth: u32,
 }
 
-impl<'a> BpTreeBuilder {
-    /// Start an empty forest in the caller's allocator.
-    pub fn new(alloc: Alloc<'a>) -> Self {
+impl BpTreeBuilder {
+    /// Start an empty forest.
+    pub fn new() -> Self {
         let bytes = <[_]>::to_vec(EMPTY_FOREST);
         Self { bytes, bits: 0, nodes: 0, depth: 0 }
     }
@@ -267,10 +264,9 @@ impl<'a> BpTreeBuilder {
         // Both constructors seed the magic from EMPTY_FOREST.
         self.bytes.get_mut(4..HEADER).ok_or(BpTreeError::InvalidEncoding)?
             .copy_from_slice(&self.nodes.to_le_bytes());
-        let resized = {  self.bytes.try_resize(layout.len, 0) };
-        if resized.is_err() {
-            return Err(BpTreeError::TooManyNodes);
-        }
+        self.bytes.try_reserve(layout.len.saturating_sub(self.bytes.len()))
+            .map_err(|_| BpTreeError::TooManyNodes)?;
+        self.bytes.resize(layout.len, 0);
         if self.nodes != 0 {
             layout.root().write(layout, &mut self.bytes).ok_or(BpTreeError::InvalidEncoding)?;
         }
@@ -279,17 +275,18 @@ impl<'a> BpTreeBuilder {
 }
 
 /// Owned bytes of a balanced-parentheses forest.
+#[derive(Clone)]
 pub struct BpTree {
     bytes: Vec<u8>,
     layout: Layout,
 }
 
-impl<'a> BpTree {
+impl BpTree {
     /// Encode the topology of a preorder item slice whose subtree ends are exclusive.
     /// Malformed or unrepresentable directories yield an empty forest, so a
     /// nonempty directory cannot pass the topology length check.
-    pub fn from_items(items: &[Item], alloc: Alloc<'a>) -> Self {
-        match Self::try_from_items(items, alloc) {
+    pub fn from_items(items: &[Item]) -> Self {
+        match Self::try_from_items(items) {
             Ok(tree) => tree,
             Err(BpTreeError::Unbalanced | BpTreeError::TooManyNodes | BpTreeError::InvalidEncoding) => {
                 Self { bytes: <[_]>::to_vec(EMPTY_FOREST), layout: Layout::EMPTY }
@@ -297,12 +294,12 @@ impl<'a> BpTree {
         }
     }
 
-    fn try_from_items(items: &[Item], alloc: Alloc<'a>) -> Result<Self, BpTreeError> {
+    fn try_from_items(items: &[Item]) -> Result<Self, BpTreeError> {
         let Ok(nodes) = u32::try_from(items.len()) else {
             return Err(BpTreeError::TooManyNodes);
         };
         let layout = Layout::new(nodes)?;
-        let Ok(buffer) = <Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(layout.len) else {
+        let Ok(buffer) = crate::scratch::try_reserved::<u8>(layout.len) else {
             return Err(BpTreeError::TooManyNodes);
         };
         let mut bytes = buffer;
@@ -327,12 +324,6 @@ impl<'a> BpTree {
             }
         }
         builder.finish()
-    }
-
-    /// Copy the encoded forest into the caller's allocator.
-    pub fn copy_in<'b>(&self, alloc: Alloc<'b>) -> BpTree {
-        let bytes = <[_]>::to_vec(&self.bytes);
-        BpTree { bytes, layout: self.layout }
     }
 
     /// The serialized topology and range summaries, including the header.
@@ -683,12 +674,9 @@ fn word(bytes: &[u8], index: usize) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Alloc, BpTree, BpTreeBuilder, BpTreeError, BpTreeView, Guarded, HEADER, Layout, MAGIC, Vec,
-        guard,
+    use super::{ BpTree, BpTreeBuilder, BpTreeError, BpTreeView, HEADER, Layout, MAGIC, Vec,
     };
     use crate::syntax::wide;
-    use crate::scratch::vector;
 
     #[derive(Clone, Copy, Debug)]
     enum Shape {
@@ -727,15 +715,15 @@ mod tests {
     }
 
     fn verify(nodes: u32, shape: Shape, seed: u64) -> Result<BpTree, BpTreeError> {
-        { let alloc = blaze_own::testing::heap().alloc(); verify_tree(nodes, shape, seed, alloc) }
+        verify_tree(nodes, shape, seed)
     }
 
-    fn verify_tree<'a>(nodes: u32, shape: Shape, mut seed: u64, alloc: Alloc<'a>) -> Result<BpTree, BpTreeError> {
+    fn verify_tree(nodes: u32, shape: Shape, mut seed: u64) -> Result<BpTree, BpTreeError> {
         // Generate a pointer-style tree in insertion order, then number it in DFS preorder.
         // The extra adjacency list is a virtual root for the forest.
         let mut children = Vec::<Vec<u32>>::with_capacity(wide(nodes) + 1);
         for _ in 0..=nodes {
-            children.push(vector::<u32>(alloc));
+            children.push(alloc::vec::Vec::<u32>::new());
         }
         for node in 0..nodes {
             let parent = match (shape, node) {
@@ -749,10 +737,10 @@ mod tests {
             };
             children[wide(parent)].push(node);
         }
-        let mut builder = BpTreeBuilder::new(alloc);
-        let mut rows = vector::<Reference>(alloc);
+        let mut builder = BpTreeBuilder::new();
+        let mut rows = alloc::vec::Vec::<Reference>::new();
         let mut last_child = Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, wide(nodes) + 1));
-        let mut stack = vector::<(u32, Option<u32>, core::slice::Iter<'_, u32>)>(alloc);
+        let mut stack = alloc::vec::Vec::<(u32, Option<u32>, core::slice::Iter<'_, u32>)>::new();
         stack.push((nodes, None, children[wide(nodes)].iter()));
         while let Some((old_parent, parent, siblings)) = stack.last_mut() {
             if let Some(&child) = siblings.next() {
@@ -828,7 +816,7 @@ mod tests {
     #[test]
     fn bp_tree_metrics_and_range_pruning() -> Result<(), BpTreeError> {
         const NODES: u32 = 50_000;
-        let mut builder = { let alloc = blaze_own::testing::heap().alloc(); BpTreeBuilder::new(alloc) };
+        let mut builder = {  BpTreeBuilder::new() };
         for _ in 0..NODES {
             builder.open()?;
         }
@@ -858,10 +846,9 @@ mod tests {
     fn bp_tree_rejects_malformed_bytes() -> Result<(), BpTreeError> {
         let tree = verify(1025, Shape::Forest, 2)?;
         let bytes = tree.as_bytes();
-        let alloc = blaze_own::testing::heap().alloc();
-        let copied = { tree.copy_in(alloc).into_bytes() };
+        let copied = { tree.clone().into_bytes() };
         assert_eq!(copied.as_slice(), bytes);
-        let mut unaligned = vector::<u8>(alloc);
+        let mut unaligned = alloc::vec::Vec::<u8>::new();
         unaligned.push(0);
         unaligned.extend_from_slice(bytes);
         assert_eq!(BpTreeView::from_bytes(&unaligned[1..])?.len(), 1025);
@@ -894,7 +881,7 @@ mod tests {
             layout.root().write(layout, &mut unbalanced);
             assert!(matches!(BpTreeView::from_bytes(&unbalanced), Err(BpTreeError::Unbalanced)));
         }
-        let mut builder = { BpTreeBuilder::new(alloc) };
+        let mut builder = { BpTreeBuilder::new() };
         assert_eq!(builder.close(), Err(BpTreeError::Unbalanced));
         builder.open()?;
         assert!(matches!(builder.finish(), Err(BpTreeError::Unbalanced)));

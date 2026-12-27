@@ -1,8 +1,7 @@
 //! A literal token's form: its kind, its suffix's type, a byte string's length. The value
 //! itself stays the token's text, read by whoever needs it (const evaluation, codegen).
 
-use blaze_lex::{Base, Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-use blaze_own::cap;
+use rustc_lexer::{Base, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use parser::SyntaxKind::{
     self, BYTE, BYTE_STRING, CHAR, C_STRING, FALSE_KW, FLOAT_NUMBER, INT_NUMBER, STRING, TRUE_KW,
 };
@@ -118,7 +117,7 @@ fn int(text: &str) -> Option<Lit> {
 fn float_suffix(text: &str) -> Option<Option<FloatTy>> {
     // Let the lexer consume the fraction and signed exponent before validating the whole suffix.
     let expected_len = u32::try_from(text.len()).ok()?;
-    let token = tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE).next()?;
+    let token = tokenize(text, FrontmatterAllowed::No).next()?;
     let TokenKind::Literal {
         kind: LiteralKind::Float { base: Base::Decimal, empty_exponent: false },
         suffix_start,
@@ -188,7 +187,7 @@ pub(crate) fn str_contents(text: &str) -> Option<(usize, usize, bool)> {
 /// Decodes a `STRING` token (`"..."` or `r#"..."#`) into `out` via the canonical parser
 /// unescaper (`parser::unescape`). Returns `false` for unclosed, suffixed, or invalid-escape
 /// literals without panicking.
-pub(crate) fn decode_str_lit(text: &str, out: &mut cap::String) -> bool {
+pub(crate) fn decode_str_lit(text: &str, out: &mut alloc::string::String) -> bool {
     let Some((start, end, raw)) = str_contents(text) else {
         return false;
     };

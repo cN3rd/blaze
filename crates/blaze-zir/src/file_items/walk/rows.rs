@@ -13,9 +13,7 @@
 //! parent's list, an abandoned node's children are its parent's, and the children of an
 //! abandoned entry are entries themselves, made from the nodes each kept below it.
 
-use crate::scratch::{Guarded, vector};
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::{
     Attr, AttrKind, AttrSpan, ErrorOrigin, Item, ItemDetail, ItemFlags, ItemIndex, Range, Rename,
@@ -99,10 +97,10 @@ struct Frame {
 
 /// Why tokens handed over with their text are not outlined ([`TokenColumns::push`],
 /// `outline_tokens`): the token, counted from 0, and the rule it breaks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TokensRefused {
     /// Storage for the token words or their source ranges could not grow.
-    Allocation(blaze_own::AllocFailure),
+    Allocation(alloc::collections::TryReserveError),
     /// A token holds no byte: `end` is not after `start`.
     Empty { token: u32, start: u32, end: u32 },
     /// A token starts before the one given before it ends: tokens are given in the order of
@@ -124,7 +122,7 @@ pub enum TokensRefused {
 impl core::fmt::Display for TokensRefused {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
-            TokensRefused::Allocation(cause) => write!(f, "allocating token columns: {cause}"),
+            TokensRefused::Allocation(ref cause) => write!(f, "allocating token columns: {cause}"),
             TokensRefused::Empty { token, start, end } => {
                 write!(f, "token {token} is bytes {start}..{end} of its text: a token holds at least one byte")
             }
@@ -183,23 +181,23 @@ pub struct TokenColumns {
     ranges: Vec<RangeU32>,
 }
 
-impl<'a> TokenColumns {
+impl TokenColumns {
     /// No token: nothing is allocated until the first.
-    pub fn new(alloc: Alloc<'a>) -> TokenColumns {
-        TokenColumns { words: vector(alloc), ranges: vector(alloc) }
+    pub fn new() -> TokenColumns {
+        TokenColumns { words: alloc::vec::Vec::new(), ranges: alloc::vec::Vec::new() }
     }
 
     /// Bound the initial hint to 768 KiB across both columns. Grow beyond it
     /// only as tokens arrive, even if a producer supplied an inflated count.
-    pub fn with_capacity_in(cap: usize, alloc: Alloc<'a>) -> TokenColumns {
+    pub fn with_capacity_in(cap: usize) -> TokenColumns {
         {
-            let mut columns = Self::new(alloc);
+            let mut columns = Self::new();
             let cap = cap.min(65_536);
             if columns.ranges.try_reserve_exact(cap).is_err()
                 || columns.words.try_reserve_exact(cap).is_err()
             {
                 // Release any partial reservation and grow on actual token demand.
-                Self::new(alloc)
+                Self::new()
             } else {
                 columns
             }
@@ -247,8 +245,8 @@ impl<'a> TokenColumns {
             return Err(TokensRefused::NotAToken { token, syntax: u16::from(kind) });
         }
         { 
-            self.words.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
-            self.ranges.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
+            self.words.try_reserve(1).map_err(TokensRefused::Allocation)?;
+            self.ranges.try_reserve(1).map_err(TokensRefused::Allocation)?;
             self.words.push(word);
             self.ranges.push(RangeU32 { start, end });
         }
@@ -376,8 +374,8 @@ impl<'a> TokenColumns {
             }
             // Commit the expansion as one unit even if growing either column fails.
             { 
-                self.words.try_reserve(2).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
-                self.ranges.try_reserve(2).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
+                self.words.try_reserve(2).map_err(TokensRefused::Allocation)?;
+                self.ranges.try_reserve(2).map_err(TokensRefused::Allocation)?;
             }
             self.push(parser::word(DOLLAR, EOF, ed), start, dollar_end)?;
             self.push(parser::word(CRATE_KW, EOF, ed), dollar_end, end)
@@ -412,11 +410,11 @@ fn put(words: &mut Vec<u32>, word: u32, joins: bool) {
     words.push(word);
 }
 
-impl<'a> Columns {
-    pub(super) fn new(alloc: Alloc<'a>) -> Columns {
+impl Columns {
+    pub(super) fn new() -> Columns {
         Columns {
-            words: vector(alloc),
-            ranges: vector(alloc),
+            words: alloc::vec::Vec::new(),
+            ranges: alloc::vec::Vec::new(),
         }
     }
 
@@ -456,7 +454,7 @@ impl<'a> Columns {
             return Err(TokensRefused::TextTooLong { len: text.len() });
         };
         { 
-            words.try_reserve(tokens.len().saturating_add(Tokens::PAD)).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
+            words.try_reserve(tokens.len().saturating_add(Tokens::PAD)).map_err(TokensRefused::Allocation)?;
         }
         let mut joiner = Joiner::new();
         let mut before = 0;
@@ -485,12 +483,12 @@ impl<'a> Columns {
 }
 
 pub(crate) fn copy_rendered_tokens(
-    file: &mut ZirFile, text: &str, tokens: &TokenColumns, scratch: &mut OutlineScratch<'_>
+    file: &mut ZirFile, text: &str, tokens: &TokenColumns, scratch: &mut OutlineScratch
 ) -> Result<(), TokensRefused> {
     let columns = &mut scratch.working.columns;
     columns.mark(text, tokens)?;
-    file.raw_tokens.try_reserve(tokens.len()).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
-    file.token_ranges.try_reserve(tokens.len()).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
+    file.raw_tokens.try_reserve(tokens.len()).map_err(TokensRefused::Allocation)?;
+    file.token_ranges.try_reserve(tokens.len()).map_err(TokensRefused::Allocation)?;
     if let Some(words) = columns.words.get(..tokens.len()) {
         file.raw_tokens.extend_from_slice(words);
     } else {
@@ -512,15 +510,15 @@ pub(super) struct Stacks {
     body: Vec<u32>,
 }
 
-impl<'a> Stacks {
-    pub(super) fn new(alloc: Alloc<'a>) -> Stacks {
+impl Stacks {
+    pub(super) fn new() -> Stacks {
         Stacks {
-            frames: vector(alloc),
-            nodes: vector(alloc),
-            flagged: vector(alloc),
-            tokens: vector(alloc),
-            order: vector(alloc),
-            body: vector(alloc),
+            frames: alloc::vec::Vec::new(),
+            nodes: alloc::vec::Vec::new(),
+            flagged: alloc::vec::Vec::new(),
+            tokens: alloc::vec::Vec::new(),
+            order: alloc::vec::Vec::new(),
+            body: alloc::vec::Vec::new(),
         }
     }
 
@@ -550,7 +548,7 @@ pub(crate) fn outline<C: Compress, F: Feed>(
     bodies: Bodies,
     extensions: parser::Extensions,
     verification: parser::VerificationEnabled,
-    scratch: &mut OutlineScratch<'_>,
+    scratch: &mut OutlineScratch,
 ) {
     if outline_source_part::<C, F>(
         text, edition, bodies, extensions, verification, true, scratch,
@@ -574,7 +572,7 @@ pub(crate) fn outline_source_part<C: Compress, F: Feed>(
     extensions: parser::Extensions,
     verification: parser::VerificationEnabled,
     file_start: bool,
-    scratch: &mut OutlineScratch<'_>,
+    scratch: &mut OutlineScratch,
 ) -> Option<u32> {
     scratch.empty();
     if u32::try_from(text.len()).is_err() {
@@ -590,7 +588,7 @@ pub(crate) fn outline_source_part<C: Compress, F: Feed>(
     out.extensions = extensions;
     out.verification = verification;
     let input = Lexed { words, ranges };
-    sink_rows(text, input, &mut working.rows, out, true, working.digest.alloc(), |tokens, rows| {
+    sink_rows(text, input, &mut working.rows, out, true, |tokens, rows| {
         ((), parser::source_file_into(tokens, bodies == Bodies::Skipped, rows))
     });
     finish::<C, F>(text, edition, input, Some(&lexed), out, &mut working.digest);
@@ -609,14 +607,14 @@ pub(crate) fn outline_tokens<C: Compress, F: Feed>(
     text: &str,
     tokens: &TokenColumns,
     edition: Edition,
-    scratch: &mut OutlineScratch<'_>,
+    scratch: &mut OutlineScratch,
 ) -> Result<(), TokensRefused> {
     scratch.empty();
     let OutlineScratch { out, working } = scratch;
     working.columns.mark(text, tokens)?;
     out.verification = crate::detect_verification_enabled(text);
     let input = Lexed { words: &working.columns.words, ranges: &tokens.ranges };
-    sink_rows(text, input, &mut working.rows, out, true, working.digest.alloc(), |tokens, rows| ((), parser::source_file_into(tokens, true, rows)));
+    sink_rows(text, input, &mut working.rows, out, true, |tokens, rows| ((), parser::source_file_into(tokens, true, rows)));
     finish::<C, F>(text, edition, input, None, out, &mut working.digest);
     Ok(())
 }
@@ -627,7 +625,7 @@ fn narrow(at: usize) -> u32 {
 
 fn finish<C: Compress, F: Feed>(
     text: &str, edition: Edition, input: Lexed<'_>, lexed: Option<&LexedStr<'_>>,
-    out: &mut Outline, scratch: &mut digest::Scratch<'_>,
+    out: &mut Outline, scratch: &mut digest::Scratch,
 ) {
     if let Some(lexed) = lexed {
         for (token, message) in lexed.errors() {
@@ -644,12 +642,12 @@ fn finish<C: Compress, F: Feed>(
 
 /// Project the FileItems rows while the parser emits ZIR's events. The rows stay
 /// in scratch for serialization. ZIR owns the topology of the finished slab.
-pub(crate) fn project<'s, 'a, C: Compress, F: Feed>(
+pub(crate) fn project<'s, C: Compress, F: Feed>(
     file: &ZirFile,
     entry: TopEntryPoint,
     bodies: Bodies,
     lexed: Option<&LexedStr<'_>>,
-    scratch: &'s mut OutlineScratch<'a>,
+    scratch: &'s mut OutlineScratch,
 ) -> (Output, &'s Outline) {
     scratch.empty();
     let input = Lexed { words: &file.raw_tokens, ranges: &file.token_ranges };
@@ -671,7 +669,7 @@ pub(crate) fn project<'s, 'a, C: Compress, F: Feed>(
     out.extensions = file.extensions;
     out.verification = file.verification;
     let fragments = entry != TopEntryPoint::MacroItems;
-    let output = sink_rows(text, input, &mut working.rows, out, fragments, working.digest.alloc(), |tokens, rows| {
+    let output = sink_rows(text, input, &mut working.rows, out, fragments, |tokens, rows| {
         entry.parse_with_sink(tokens, bodies == Bodies::Skipped, rows)
     });
     finish::<C, F>(text, file.edition, input, lexed, out, &mut working.digest);
@@ -687,7 +685,6 @@ fn sink_rows<R>(
     stacks: &mut Stacks,
     out: &mut Outline,
     fragments: bool,
-    alloc: Alloc<'_>,
     drive: impl for<'t, 'o> FnOnce(Tokens<'t>, Rows<'t, 'o>) -> (R, Rows<'t, 'o>),
 ) -> R {
     let Lexed { words, ranges } = input;
@@ -698,7 +695,7 @@ fn sink_rows<R>(
     } else {
         (&[Tokens::EOF_WORD; Tokens::PAD], &[])
     };
-    let mut adapted = crate::scratch::vector::<u32>(alloc);
+    let mut adapted = alloc::vec::Vec::<u32>::new();
     let raw = Tokens::new(words, fragments);
     let tokens = crate::syntax::metatype_tokens(
         raw, words, fragments, out.extensions, false, &mut adapted,
@@ -1539,11 +1536,10 @@ mod tests {
     //! attributes, a visibility or a restriction, each directly in it), and the sink reads all of
     //! it: nothing the trait allows is refused.
 
-    use blaze_own::cap::VecCompat;
 use parser::SyntaxKind::{ATTR, NAME, SOURCE_FILE, STRUCT};
     use super::{
-        Columns, Edition, Guarded, ItemDetail, Lexed, LexedStr, OutlineScratch, Rows, Sink, Vec,
-        sink_rows, vector,
+    Columns, Edition, ItemDetail, Lexed, LexedStr, OutlineScratch, Rows, Sink, Vec,
+        sink_rows,
     };
 
     /// Each row `drive` leaves of `text`: its detail, its name and how many attributes it has.
@@ -1551,17 +1547,16 @@ use parser::SyntaxKind::{ATTR, NAME, SOURCE_FILE, STRUCT};
         text: &'static str,
         drive: impl for<'t, 'o> FnOnce(&mut Rows<'t, 'o>),
     ) -> Vec<(ItemDetail, Option<&'static str>, usize)> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut scratch = OutlineScratch::new_in(alloc);
+        let mut scratch = OutlineScratch::new();
         let OutlineScratch { out, working } = &mut scratch;
         let edition = Edition::Edition2024;
         working.columns.fill(&LexedStr::new(edition, text), edition);
         let Columns { words, ranges } = &working.columns;
-        sink_rows(text, Lexed { words, ranges }, &mut working.rows, out, true, working.digest.alloc(), |_, mut rows| {
+        sink_rows(text, Lexed { words, ranges }, &mut working.rows, out, true, |_, mut rows| {
             drive(&mut rows);
             ((), rows)
         });
-        let mut result = vector::<(ItemDetail, Option<&'static str>, usize)>(alloc);
+        let mut result = alloc::vec::Vec::<(ItemDetail, Option<&'static str>, usize)>::new();
         result.extend(out.items.iter().map(|item| {
             (item.detail, item.name.map(|name| item.text(text, name)), item.attrs.to_usize().len())
         }));

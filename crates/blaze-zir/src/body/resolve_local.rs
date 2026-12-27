@@ -1,13 +1,11 @@
 //! Lookup through the items declared in a body's own block scopes.
 
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use parser::SyntaxKind::{CONST, FN, STATIC, STRUCT, USE};
 
 use super::ValueName;
 use super::form::{BadRow, LocalItem, NameIdx, ScopeId};
 use super::view::{TextAt, ZirBodyView};
-use crate::scratch::{Guarded, guard};
 
 /// Only declarations in the value namespace can stop a pattern's lookup. A function
 /// shadows outer values too, though its name remains a binding in a pattern.
@@ -35,14 +33,14 @@ pub(super) fn value(
 }
 
 fn struct_shape(tail: &str) -> Option<ValueName> {
-    use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind as T, tokenize};
+    use rustc_lexer::{FrontmatterAllowed, TokenKind as T, tokenize};
 
     let mut angles = 0u32;
     let mut groups = 0u32;
     let mut minus = false;
     let mut in_where = false;
     let mut semi = false;
-    for token in tokenize(tail, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for token in tokenize(tail, FrontmatterAllowed::No) {
         let k = token.kind;
         if matches!(k, T::Whitespace | T::LineComment { .. } | T::BlockComment { .. }) {
             continue;
@@ -72,20 +70,19 @@ fn struct_shape(tail: &str) -> Option<ValueName> {
 
 /// Built lazily once per visited block while settling patterns or replaying their reads.
 /// The second table records whether the indexed block contains imports.
-pub(super) struct Items<'a> {
-    values: Guarded<'a, Map<(u32, u64), ValueName, foldhash::fast::FixedState>>,
-    imports: Guarded<'a, Map<u32, bool, foldhash::fast::FixedState>>,
+pub(super) struct Items {
+    values: Map<(u32, u64), ValueName, foldhash::fast::FixedState>,
+    imports: Map<u32, bool, foldhash::fast::FixedState>,
 }
 
-impl<'a> Items<'a> {
-    pub(super) fn new(alloc: Alloc<'a>) -> Self {
-        Self { values: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), imports: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc) }
+impl Items {
+    pub(super) fn new() -> Self {
+        Self { values: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), imports: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
     /// Nearest value and whether any strictly inner block can shadow it by import.
     pub(super) fn lookup(
         &mut self, v: &ZirBodyView<'_>, scope: ScopeId, name: u64,
-        alloc: Alloc<'a>,
     ) -> Result<(Option<(ScopeId, ValueName)>, bool), TextAt> {
         let mut at = Some(scope);
         let mut uses = false;

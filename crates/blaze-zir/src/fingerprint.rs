@@ -5,13 +5,11 @@ use blake3::Hasher;
 use blake3::hazmat::HasherExt;
 use blaze_expand::HoleOf;
 use blaze_ids::Domain;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use parser::SyntaxKind as K;
 
 use crate::file_items::INITIAL_ROWS;
 use crate::record::opaque::{ENDS_IN_DOT, FLOAT_SPLIT};
-use crate::scratch::guard;
 use crate::syntax::{edition_byte, wide};
 use crate::{Edition, ItemIdx, ItemKind, ItemSpan, NONE, RangeU32, ZirFile, ZirTag, ZirView,
     inst_flags};
@@ -770,11 +768,11 @@ pub fn normalized_token_hash(text: &str, edition: Edition, domain: &str) -> [u8;
 
 // Context numbers are local to an expansion. Roots precede nodes in Ctx numbering,
 // and each parent is a root or an earlier node, so a single forward pass suffices.
-fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Vec<[u8; 32]> {
+fn context_digests(view: ZirView<'_>) -> Vec<[u8; 32]> {
     use blaze_tokens::MarkOf;
 
     if view.item_kind.is_empty() || view.token_contexts.is_empty() {
-        return crate::scratch::vector(alloc);
+        return alloc::vec::Vec::new();
     }
     let roots = blaze_surface::Edition::ALL;
     let capacity = roots.len().saturating_add(view.hygiene.len()).min(INITIAL_ROWS);
@@ -812,8 +810,8 @@ struct HashKeys {
     body: [u8; 32],
 }
 
-impl<'a> HashKeys {
-    fn new(view: ZirView<'_>, alloc: Alloc<'a>) -> Self {
+impl HashKeys {
+    fn new(view: ZirView<'_>) -> Self {
         let mut owner_generic = Vec::<u8>::with_capacity(view.item_kind.len());
         for item in 0..view.item_kind.len() {
             let generic = matches!(kind(view, item), ItemKind::Impl | ItemKind::Trait)
@@ -826,7 +824,7 @@ impl<'a> HashKeys {
             (FINGERPRINT_EXPANSION_SIG_DOMAIN, FINGERPRINT_EXPANSION_BODY_DOMAIN)
         };
         Self {
-            contexts: context_digests(view, alloc),
+            contexts: context_digests(view),
             owner_generic,
             signature: blake3::hazmat::hash_derive_key_context(signature),
             body: blake3::hazmat::hash_derive_key_context(body),
@@ -883,7 +881,7 @@ pub(crate) fn item_fingerprint(view: ZirView<'_>, item: usize) -> ItemFingerprin
 }
 
 /// Populate digests and assign sibling disambiguators without reordering the item directory.
-pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile, alloc: Alloc<'_>) {
+pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile) {
     let item_count = file.item_count();
     // Keep the previous columns intact until all fallible growth has finished.
     file.item_sig_hash.reserve(item_count.saturating_sub(file.item_sig_hash.len()));
@@ -892,7 +890,7 @@ pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile, 
     for item in 0..item_count {
         order.push(item);
     }
-    let keys = HashKeys::new(file.view(), alloc);
+    let keys = HashKeys::new(file.view());
     file.item_sig_hash.clear();
     file.item_body_hash.clear();
     for item in 0..item_count {
@@ -1033,14 +1031,14 @@ impl<'a> SpanMapView<'a> {
 }
 
 impl SpanMap {
-    pub fn from_view(view: ZirView<'_>, alloc: Alloc<'_>) -> Self {
+    pub fn from_view(view: ZirView<'_>) -> Self {
         let spans = SpanMapView::from_view(view);
-        let mut map = guard(Self {
+        let mut map = Self {
             item_file_starts: Vec::new(),
             item_byte_ranges: Vec::new(),
             line_starts: Vec::new(),
             source_len: spans.source_len,
-        }, alloc);
+        };
         let count = spans.item_file_starts.len();
         map.item_file_starts.reserve_exact(count);
         map.item_file_starts.extend_from_slice(spans.item_file_starts);
@@ -1050,7 +1048,7 @@ impl SpanMap {
         }));
         map.line_starts.reserve_exact(spans.line_starts.len());
         map.line_starts.extend_from_slice(spans.line_starts);
-        map.into_inner()
+        map
     }
 
     pub fn item_file_starts(&self) -> &[u32] { &self.item_file_starts }
@@ -1204,16 +1202,15 @@ fn join_cutoff(old: &mut [CutoffRow], new: &mut [CutoffRow], mut emit: impl FnMu
     }
 }
 
-pub fn verify_early_cutoff(old: ZirView<'_>, new: ZirView<'_>, alloc: Alloc<'_>) -> CutoffPlan {
-    verify_early_cutoff_with::<CanonicalPolicy>(old, new, alloc)
+pub fn verify_early_cutoff(old: ZirView<'_>, new: ZirView<'_>) -> CutoffPlan {
+    verify_early_cutoff_with::<CanonicalPolicy>(old, new)
 }
 
 pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
     old: ZirView<'_>, new: ZirView<'_>,
-    alloc: Alloc<'_>,
 ) -> CutoffPlan {
-    let mut before = cutoff_rows::<P>(old, alloc);
-    let mut after = cutoff_rows::<P>(new, alloc);
+    let mut before = cutoff_rows::<P>(old);
+    let mut after = cutoff_rows::<P>(new);
     let mut stats = EarlyCutoffStats::default();
     let capacity = before.len().max(after.len()).min(INITIAL_ROWS);
     let mut decisions = Vec::<ItemDecision>::with_capacity(capacity);
@@ -1236,11 +1233,11 @@ pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
     CutoffPlan { stats, decisions: decisions }
 }
 
-fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>, alloc: Alloc<'a>) -> Vec<CutoffRow>
+fn cutoff_rows<P: FingerprintPolicy>(view: ZirView<'_>) -> Vec<CutoffRow>
 {
     // Only planted policies rehash. The canonical join needs no exports-body query.
     let keys = if P::OMIT_EXPORTED_BODY_FROM_SIG {
-        Some(HashKeys::new(view, alloc))
+        Some(HashKeys::new(view))
     } else {
         None
     };
@@ -1260,13 +1257,12 @@ fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>, alloc: Alloc<'a>) ->
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Alloc, CanonicalPolicy, Edition, Hasher, ItemCutoff, OmitInlineBodyFromSigPolicy, RangeU32,
-        ZirFile, ZirView, cutoff_rows, guard, hash_normalized_tokens, normalized_token_hash,
+    use super::{ CanonicalPolicy, Edition, Hasher, ItemCutoff, OmitInlineBodyFromSigPolicy, RangeU32,
+        ZirFile, ZirView, cutoff_rows, hash_normalized_tokens, normalized_token_hash,
         verify_early_cutoff,
     };
 
-    fn expansion_body(site: u8, renumber: bool, alloc: Alloc<'_>) -> Result<[u8; 32], alloc::string::String> {
+    fn expansion_body(site: u8, renumber: bool) -> Result<[u8; 32], alloc::string::String> {
         use blaze_expand::{Ctx, CtxNode, DefSite, Delim, Fragment, Mark, MarkOf, TokenOrigin,
             TokenStream, Transparency};
         use blaze_surface::{ContentId, CrateItemKey};
@@ -1278,7 +1274,7 @@ mod tests {
             site: DefSite { krate: CrateItemKey(ContentId([byte; 32])), module: None },
         };
         let stream_error = |err| std::format!("build marked function: {err:?}");
-        let mut stream = TokenStream::new_in(alloc);
+        let mut stream = TokenStream::new();
         if renumber {
             stream.context(CtxNode { parent: root, mark: mark(9) }).map_err(stream_error)?;
         }
@@ -1293,42 +1289,38 @@ mod tests {
         stream.close(Delim::Brace, root).map_err(stream_error)?;
         let count = u32::try_from(stream.len()).map_err(|err| std::format!("token count: {err}"))?;
         let origins = (0..count).map(TokenOrigin::Def);
-        let expansion = crate::expand::test_expansion(stream, origins, None, alloc);
-        let slab = guard(crate::ZirSlab::from_expansion(
+        let expansion = crate::expand::test_expansion(stream, origins, None);
+        let slab = crate::ZirSlab::from_expansion(
             &expansion, Edition::Edition2021, crate::Extensions::NONE,
             crate::VerificationEnabled::Disabled, Fragment::Items,
-            alloc,
-        ).map_err(|err| std::format!("lower marked function: {err:?}"))?, alloc);
+        ).map_err(|err| std::format!("lower marked function: {err:?}"))?;
         Ok(slab.view().item_body_hash[0])
     }
 
     #[test]
     fn closure_parameter_in_array_length_does_not_qualify_the_function() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let file = guard(crate::lower_file(
+            let file = crate::lower_file(
                 b"fn f(_: [u8; { let _ = |comptime x: u32| x; 1 }]) { type::make(); }",
                 Edition::CURRENT, crate::Extensions::NONE,
-                alloc,
-            ).map_err(|_| "outline function with closure")?, alloc);
+            ).map_err(|_| "outline function with closure")?;
             let view = file.view();
             assert_eq!(super::signature_nodes(view, 0, |inst, _, _| {
                 view.flags.get(inst).is_some_and(|&flags| flags & crate::inst_flags::COMPTIME != 0)
             }), Some(true));
             assert!(!super::has_comptime_qualifier(view, 0));
             assert!(!view.item_exports_body(0));
-            let body = guard(file.lower_body(crate::ItemIdx(0), alloc), alloc);
-            assert!(matches!(&*body, Err(crate::ParseError::Syntax { .. })));
+            let body = file.lower_body(crate::ItemIdx(0));
+            assert!(matches!(&body, Err(crate::ParseError::Syntax { .. })));
 
             for (source, comptime) in [
                 ("comptime fn f() {}", true),
                 ("fn f(comptime T: type) {}", true),
                 ("const fn f() {}", false),
             ] {
-                let file = guard(crate::lower_file(
+                let file = crate::lower_file(
                     source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
-                    alloc,
-                ).map_err(|_| "outline qualified function")?, alloc);
+                ).map_err(|_| "outline qualified function")?;
                 assert_eq!(super::has_comptime_qualifier(file.view(), 0), comptime, "{source}");
                 assert!(file.view().item_exports_body(0), "{source}");
             }
@@ -1338,12 +1330,10 @@ mod tests {
 
     #[test]
     fn truncated_attribute_keeps_body_dependencies() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let file = guard(crate::lower_file(
+            let file = crate::lower_file(
                 b"#[inline] fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
-                alloc,
-            ).map_err(|_| "lower inline function")?, alloc);
+            ).map_err(|_| "lower inline function")?;
             let view = file.view();
             assert!(view.item_exports_body(0));
             let mut short = view;
@@ -1353,10 +1343,9 @@ mod tests {
             short.strings = view.strings.get(..4).ok_or("missing attribute text")?;
             assert!(short.item_exports_body(0));
 
-            let ordinary = guard(crate::lower_file(
+            let ordinary = crate::lower_file(
                 b"#[doc = \"text\"] fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
-                alloc,
-            ).map_err(|_| "lower documented function")?, alloc);
+            ).map_err(|_| "lower documented function")?;
             let mut short = ordinary.view();
             assert!(!short.item_exports_body(0));
             short.source_len = 4;
@@ -1369,16 +1358,14 @@ mod tests {
     fn missing_function_qualifier_flag_keeps_body_dependencies() -> Result<(), &'static str> {
         use crate::inst_flags;
 
-        let alloc = blaze_own::testing::heap().alloc();
         for (source, flag, comptime) in [
             ("comptime fn f() {}", inst_flags::COMPTIME, true),
             ("const fn f() {}", inst_flags::CONST, false),
             ("async fn f() {}", inst_flags::ASYNC, false),
         ] {
-            let mut file = guard(crate::lower_file(
+            let mut file = crate::lower_file(
                 source.as_bytes(), Edition::Edition2024, crate::Extensions::ALL_BLAZE,
-                alloc,
-            ).map_err(|_| "lower qualified function")?, alloc);
+            ).map_err(|_| "lower qualified function")?;
             assert_eq!(super::comptime_qualifier(file.view(), 0), Some(comptime), "{source}");
             let root = file.item_sig_range.first().ok_or("missing signature")?.start;
             let flags = file.flags.get_mut(super::wide(root)).ok_or("missing function flags")?;
@@ -1392,12 +1379,10 @@ mod tests {
 
     #[test]
     fn missing_comptime_parameter_flag_keeps_body_dependencies() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut file = guard(crate::lower_file(
+            let mut file = crate::lower_file(
                 b"fn f(comptime x: u32) {}", Edition::CURRENT, crate::Extensions::NONE,
-                alloc,
-            ).map_err(|_| "lower comptime parameter")?, alloc);
+            ).map_err(|_| "lower comptime parameter")?;
             assert_eq!(super::comptime_qualifier(file.view(), 0), Some(true));
             let row = file.data.iter().position(|&data| data & 0xffff == u64::from(u16::from(super::K::PARAM)))
                 .ok_or("missing parameter")?;
@@ -1410,12 +1395,10 @@ mod tests {
 
     #[test]
     fn split_payload_on_a_name_keeps_body_dependencies() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut file = guard(crate::lower_file(
+            let mut file = crate::lower_file(
                 b"fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
-                alloc,
-            ).map_err(|_| "lower ordinary function")?, alloc);
+            ).map_err(|_| "lower ordinary function")?;
             assert!(!file.view().item_exports_body(0));
             let row = file.data.iter().position(|&data| data == u64::from(u16::from(super::K::IDENT)))
                 .ok_or("missing name token")?;
@@ -1430,16 +1413,14 @@ mod tests {
     fn incomplete_parameter_or_signature_walk_keeps_body_dependencies() -> Result<(), &'static str> {
         use super::K;
 
-        let alloc = blaze_own::testing::heap().alloc();
         for (source, kind, qualified) in [
             ("fn f(comptime x: u32) {}", K::PARAM_LIST, true),
             ("fn f(x: u32) {}", K::PARAM, false),
             ("fn f() -> u32 { 0 }", K::RET_TYPE, false),
         ] {
-            let mut file = guard(crate::lower_file(
+            let mut file = crate::lower_file(
                 source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
-                alloc,
-            ).map_err(|_| "lower function signature")?, alloc);
+            ).map_err(|_| "lower function signature")?;
             assert_eq!(super::comptime_qualifier(file.view(), 0), Some(qualified), "{source}");
             assert_eq!(file.view().item_exports_body(0), qualified, "{source}");
             let syntax = u64::from(u16::from(kind));
@@ -1459,12 +1440,10 @@ mod tests {
     fn damaged_nested_signature_rows_keep_body_dependencies() -> Result<(), &'static str> {
         use super::{K, ZirTag, signature_nodes};
 
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut file = guard(crate::lower_file(
+            let mut file = crate::lower_file(
                 b"fn f<T>() {}", Edition::CURRENT, crate::Extensions::NONE,
-                alloc,
-            ).map_err(|_| "lower generic function")?, alloc);
+            ).map_err(|_| "lower generic function")?;
             let signature = file.item_sig_range.first().ok_or("missing signature")?;
             let row = signature.as_range().find(|&inst| file.data.get(inst)
                 .is_some_and(|&data| data & 0xffff == u64::from(u16::from(K::TYPE_PARAM))))
@@ -1512,12 +1491,10 @@ mod tests {
 
     #[test]
     fn recovered_duplicate_qualifier_keeps_body_dependencies() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let file = guard(crate::lower_file(
+            let file = crate::lower_file(
                 b"ghost proof fn f() {}", Edition::Edition2024, crate::Extensions::ALL_BLAZE,
-                alloc,
-            ).map_err(|_| "lower recovered function")?, alloc);
+            ).map_err(|_| "lower recovered function")?;
             let view = file.view();
             assert_eq!(view.item_kind, &[crate::ItemKind::Fn.byte()]);
             assert_eq!(super::generator_header(view, 0), None);
@@ -1530,7 +1507,6 @@ mod tests {
     fn header_subtrees_cannot_hide_qualifiers() -> Result<(), &'static str> {
         use super::K;
 
-        let alloc = blaze_own::testing::heap().alloc();
         for (source, kind, generator) in [
             ("pub gen fn f() {}", K::VISIBILITY, true),
             ("pub(crate) gen fn f() {}", K::VISIBILITY, true),
@@ -1538,10 +1514,9 @@ mod tests {
             ("extern fn f() {}", K::ABI, false),
             ("extern \"C\" fn f() {}", K::ABI, false),
         ] {
-            let mut file = guard(crate::lower_file(
+            let mut file = crate::lower_file(
                 source.as_bytes(), Edition::Edition2024, crate::Extensions::NONE,
-                alloc,
-            ).map_err(|_| "lower function")?, alloc);
+            ).map_err(|_| "lower function")?;
             assert_eq!(super::generator_header(file.view(), 0), Some(generator), "{source}");
             assert_eq!(file.view().item_exports_body(0), generator, "{source}");
             let syntax = u64::from(u16::from(kind));
@@ -1564,12 +1539,10 @@ mod tests {
 
     #[test]
     fn damaged_hazard_separator_keeps_body_dependencies() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut file = guard(crate::lower_file(
+            let mut file = crate::lower_file(
                 b"unsafe(bounds | ptr) fn f() {}", Edition::CURRENT, crate::Extensions::BLAZE_2027,
-                alloc,
-            ).map_err(|_| "lower scoped function")?, alloc);
+            ).map_err(|_| "lower scoped function")?;
             assert_eq!(super::generator_header(file.view(), 0), Some(false));
             assert!(!file.view().item_exports_body(0));
             let pipe = file.data.iter().position(|&data| data == u64::from(u16::from(super::K::PIPE)))
@@ -1583,12 +1556,10 @@ mod tests {
 
     #[test]
     fn only_a_unit_fn_token_can_end_a_source_header() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut file = guard(crate::lower_file(
+            let mut file = crate::lower_file(
                 b"fn f() {}", Edition::Edition2024, crate::Extensions::NONE,
-                alloc,
-            ).map_err(|_| "lower function")?, alloc);
+            ).map_err(|_| "lower function")?;
             let keyword = file.tags.iter().position(|&tag| tag == crate::ZirTag::Token.byte())
                 .ok_or("missing fn token")?;
             assert_eq!(super::generator_header(file.view(), 0), Some(false));
@@ -1611,12 +1582,10 @@ mod tests {
 
     #[test]
     fn truncated_source_function_header_keeps_body_dependencies() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let file = guard(crate::lower_file(
+            let file = crate::lower_file(
                 b"impl S { fn f() {} }", Edition::Edition2024, crate::Extensions::NONE,
-                alloc,
-            ).map_err(|_| "lower associated function")?, alloc);
+            ).map_err(|_| "lower associated function")?;
             let mut view = file.view();
             assert!(!view.item_exports_body(1));
             let [owner, method] = view.item_sig_range else { return Err("expected impl and method") };
@@ -1634,19 +1603,17 @@ mod tests {
     fn expansion_fingerprints_distinguish_location_holes() -> Result<(), &'static str> {
         use blaze_expand::{Fragment, Hole, HoleOf, TokenOrigin};
 
-        let alloc = blaze_own::testing::heap().alloc();
         for (text, left, right) in [
             ("const fn f(){0u32}", HoleOf::Line, HoleOf::Column),
             ("const fn f(){\"\"}", HoleOf::File, HoleOf::ModulePath),
         ] {
-            let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021, alloc)
+            let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021)
                 .map_err(|_| "lex location placeholder")?;
             let origins = (0..8).map(TokenOrigin::Def);
-            let mut expansion = crate::expand::test_expansion(tokens, origins, None, alloc);
-            let lower = |expansion: &blaze_expand::Expansion<'_>| crate::ZirSlab::from_expansion(
+            let mut expansion = crate::expand::test_expansion(tokens, origins, None);
+            let lower = |expansion: &blaze_expand::Expansion| crate::ZirSlab::from_expansion(
                 expansion, Edition::Edition2021, crate::Extensions::NONE,
                 crate::VerificationEnabled::Disabled, Fragment::Items,
-                alloc,
             );
             let mut previous = None;
             for kind in [None, Some(left), Some(right)] {
@@ -1654,7 +1621,7 @@ mod tests {
                 if let Some(of) = kind {
                     expansion.holes.push(Hole { token: 6, of });
                 }
-                let slab = guard(lower(&expansion).map_err(|_| "lower location placeholder")?, alloc);
+                let slab = lower(&expansion).map_err(|_| "lower location placeholder")?;
                 let fingerprint = slab.view().item_fingerprint(0);
                 if let Some((sig, body)) = previous {
                     assert_ne!(fingerprint.sig_hash, sig);
@@ -1670,25 +1637,23 @@ mod tests {
 
     #[test]
     fn expansion_fingerprints_follow_parent_marks_and_ignore_context_numbers() -> Result<(), alloc::string::String> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let original = expansion_body(1, false, alloc)?;
-            assert_ne!(original, expansion_body(2, false, alloc)?);
-            assert_eq!(original, expansion_body(1, true, alloc)?);
+            let original = expansion_body(1, false)?;
+            assert_ne!(original, expansion_body(2, false)?);
+            assert_eq!(original, expansion_body(1, true)?);
         }
         Ok(())
     }
 
     #[test]
     fn attribute_spacing_is_inert_but_macro_input_spacing_matters() -> Result<(), crate::ParseError> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let a = "#[repr(C, align(16))] fn f() {}";
             let b = "#[repr ( C , align (16) )] fn f() {}";
             let c = "#[repr(C, align(16))]fn f() {}";
-            let first = guard(ZirFile::parse(a, alloc)?, alloc);
-            let second = guard(ZirFile::parse(b, alloc)?, alloc);
-            let adjacent = guard(ZirFile::parse(c, alloc)?, alloc);
+            let first = ZirFile::parse(a)?;
+            let second = ZirFile::parse(b)?;
+            let adjacent = ZirFile::parse(c)?;
             assert_eq!(first.item_sig_hash[0], second.item_sig_hash[0]);
             let hash = |text: &str| normalized_token_hash(text, Edition::CURRENT, "test");
             assert_eq!(hash(a), hash(b));
@@ -1711,8 +1676,8 @@ mod tests {
                 expanded(first.view(), first.item_sig_tokens[0]),
                 expanded(adjacent.view(), adjacent.item_sig_tokens[0]),
             );
-            let tight = guard(ZirFile::parse("fn f() { stringify!(a+b); }", alloc)?, alloc);
-            let spaced = guard(ZirFile::parse("fn f() { stringify!(a + b); }", alloc)?, alloc);
+            let tight = ZirFile::parse("fn f() { stringify!(a+b); }")?;
+            let spaced = ZirFile::parse("fn f() { stringify!(a + b); }")?;
             assert_ne!(tight.item_body_hash[0], spaced.item_body_hash[0]);
             assert_ne!(
                 expanded(tight.view(), tight.item_tokens[0]),
@@ -1724,12 +1689,11 @@ mod tests {
 
     #[test]
     fn nested_macro_adjacency_affects_bodies_and_fragments() -> Result<(), crate::ParseError> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let a = "fn f() -> &'static str { stringify!(a+b) }";
             let b = "fn f() -> &'static str { stringify!(a + b) }";
-            let first = guard(ZirFile::parse(a, alloc)?, alloc);
-            let second = guard(ZirFile::parse(b, alloc)?, alloc);
+            let first = ZirFile::parse(a)?;
+            let second = ZirFile::parse(b)?;
             assert_ne!(first.item_body_hash[0], second.item_body_hash[0]);
             assert_eq!(first.item_sig_hash[0], second.item_sig_hash[0]);
             let hash = |text: &str| normalized_token_hash(text, Edition::CURRENT, "test");
@@ -1741,7 +1705,6 @@ mod tests {
 
     #[test]
     fn signature_placeholders_export_bodies_but_patterns_and_docs_do_not() -> Result<(), crate::ParseError> {
-        let alloc = blaze_own::testing::heap().alloc();
         for (source, exports) in [
             ("fn f() -> Result<Config, _> { x }", true),
             ("fn f() -> core::result::Result<Config, _> { x }", true),
@@ -1767,10 +1730,9 @@ mod tests {
             ("#[cfg_attr(all(), doc = \"-> Result<Config, _>\")] fn f() -> Result<Config, ErrA> { x }", false),
             ("static X: u8 = 1;", false),
         ] {
-            let file = guard(crate::lower_file(
+            let file = crate::lower_file(
                 source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
-                alloc,
-            )?, alloc);
+            )?;
             assert_eq!(file.item_count(), 1, "{source}");
             assert_eq!(file.view().item_exports_body(0), exports, "{source}");
         }
@@ -1779,11 +1741,9 @@ mod tests {
 
     #[test]
     fn signature_edits_change_the_item_digest() -> Result<(), crate::ParseError> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let lower = |source: &str| crate::lower_file(
                 source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
-                alloc,
             );
             for (before, after) in [
                 ("fn f(x: u64 = 5000) {}", "fn f(x: u64 = 6000) {}"),
@@ -1815,8 +1775,8 @@ mod tests {
                 ("type Port = u16 where |p| p >= 1;", "type Port = u16 where |p| p > 1;"),
                 ("type Port = u16 is 1..=65535;", "type Port = u16 is 1..=1024;"),
             ] {
-                let old = guard(lower(before)?, alloc);
-                let new = guard(lower(after)?, alloc);
+                let old = lower(before)?;
+                let new = lower(after)?;
                 assert_eq!(old.item_count(), 1, "{before}");
                 assert_eq!(new.item_count(), 1, "{after}");
                 assert_ne!(old.view().item_sig_hash_typed(0), new.view().item_sig_hash_typed(0), "{before}");
@@ -1827,16 +1787,14 @@ mod tests {
 
     #[test]
     fn inferred_and_macro_returns_propagate_body_edits() -> Result<(), crate::ParseError> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let lower = |source: &str| crate::lower_file(
                 source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
-                alloc,
             );
             let inferred = "fn f() -> Result<Config, _> { a() }";
             let explicit = "fn f() -> Result<Config, ErrA | ErrB> { a() }";
-            let a = guard(lower(inferred)?, alloc);
-            let b = guard(lower(explicit)?, alloc);
+            let a = lower(inferred)?;
+            let b = lower(explicit)?;
             let left = a.view().item_fingerprint(0);
             let right = b.view().item_fingerprint(0);
             assert_ne!(left.sig_hash, right.sig_hash);
@@ -1861,13 +1819,13 @@ mod tests {
                 ("fn f() { let x: A | B; }", "fn f() { let x: A | C; }", false),
                 ("fn f() { let x: 1u8 | 2u8; }", "fn f() { let x: 1u8 | 3u8; }", false),
             ] {
-                let old = guard(lower(before)?, alloc);
-                let new = guard(lower(after)?, alloc);
+                let old = lower(before)?;
+                let new = lower(after)?;
                 assert_ne!(old.view().item_body_hash_typed(0), new.view().item_body_hash_typed(0), "{before}");
                 let old_sig = old.view().item_sig_hash_typed(0);
                 let new_sig = new.view().item_sig_hash_typed(0);
                 assert_eq!(old_sig != new_sig, exports, "{before}");
-                let plan = guard(verify_early_cutoff(old.view(), new.view(), alloc), alloc);
+                let plan = verify_early_cutoff(old.view(), new.view());
                 let verdict = if exports { ItemCutoff::SignatureChanged } else { ItemCutoff::BodyOnly };
                 assert_eq!(plan.decisions.len(), 1, "{before}");
                 for decision in plan.decisions.iter() {
@@ -1881,16 +1839,15 @@ mod tests {
 
     #[test]
     fn coroutine_body_changes_propagate() -> Result<(), crate::ParseError> {
-        let alloc = blaze_own::testing::heap().alloc();
         for (before, after) in [
             ("async fn f() { a(); }", "async fn f() { b(); }"),
             ("gen fn f() -> u8 { yield 1; }", "gen fn f() -> u8 { yield 2; }"),
             ("gen unsafe fn f() -> u8 { yield 1; }", "gen unsafe fn f() -> u8 { yield 2; }"),
             ("async gen fn f() -> u8 { yield 1; }", "async gen fn f() -> u8 { yield 2; }"),
         ] {
-            let old = guard(ZirFile::parse(before, alloc)?, alloc);
-            let new = guard(ZirFile::parse(after, alloc)?, alloc);
-            let plan = guard(verify_early_cutoff(old.view(), new.view(), alloc), alloc);
+            let old = ZirFile::parse(before)?;
+            let new = ZirFile::parse(after)?;
+            let plan = verify_early_cutoff(old.view(), new.view());
             assert_eq!(plan.decisions[0].verdict, ItemCutoff::SignatureChanged, "{before}");
             assert!(plan.decisions[0].propagates_to_dependents, "{before}");
         }
@@ -1899,12 +1856,11 @@ mod tests {
 
     #[test]
     fn cutoff_reuses_generic_owner_for_sibling_methods() -> Result<(), crate::ParseError> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let file = guard(ZirFile::parse("impl<T> S<T> { fn a() {} fn b() {} }", alloc)?, alloc);
+            let file = ZirFile::parse("impl<T> S<T> { fn a() {} fn b() {} }")?;
             let view = file.view();
-            let canonical = cutoff_rows::<CanonicalPolicy>(view, alloc);
-            let omitted = cutoff_rows::<OmitInlineBodyFromSigPolicy>(view, alloc);
+            let canonical = cutoff_rows::<CanonicalPolicy>(view);
+            let omitted = cutoff_rows::<OmitInlineBodyFromSigPolicy>(view);
             for method in [1usize, 2] {
                 assert_eq!(canonical[method].sig, view.item_sig_hash[method]);
                 assert_ne!(canonical[method].sig, omitted[method].sig);

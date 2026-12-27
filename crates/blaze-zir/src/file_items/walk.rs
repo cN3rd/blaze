@@ -4,7 +4,6 @@
 //! worker's scratch the making grows in.
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::{
     AttrKind, AttrSpan, ErrorOrigin, Item, ItemDetail, ItemFlags, ItemIndex, Range, Rename,
@@ -21,7 +20,6 @@ use parser::SyntaxKind::{
 };
 
 use crate::lower::MAX_OPEN_NODES;
-use crate::scratch::vector;
 use self::rows::is_error_entry;
 use super::{Outline, digest};
 
@@ -42,43 +40,33 @@ pub(super) const PLACEHOLDER: Item = Item {
     flags: ItemFlags::NONE,
 };
 
-/// What an outline's making grows and no caller keeps, owned by the caller (one per worker,
-/// made once in the worker's allocator and handed to every outline it makes; D170 C1 and C3:
-/// the allocator is named by the caller, nothing is per-thread): the outline as the sink
-/// appends to it and the sink's working vectors. In a bump frame two vectors that grow by
-/// turns copy each other at every step, and a working vector is never freed while a kept one
-/// is above it, so the frame would hold twice the outline and the working set beside it; here
-/// the caller's frame takes the outline once, at its exact size ([`Outline::copy_in`]), and the
-/// scratch stops growing once warm, at the most one outline ever needed.
-///
-/// Each outline starts by emptying it ([`OutlineScratch::empty`]), so what an earlier outline
-/// left is never read; its capacity is kept.
-pub struct OutlineScratch<'s> {
+/// Reusable outline rows and working buffers. Each outline clears the previous rows
+/// without releasing their capacity; parallel jobs reuse one scratch across their parts.
+pub struct OutlineScratch {
     pub(crate) out: Outline,
-    pub(crate) working: Working<'s>,
+    pub(crate) working: Working,
 }
 
-impl<'s> OutlineScratch<'s> {
-    /// Empty, in `alloc` (the worker's allocator, which it grows in for its whole life): nothing
-    /// is allocated until the first outline.
-    pub fn new_in(alloc: Alloc<'s>) -> OutlineScratch<'s> {
+impl OutlineScratch {
+    /// Empty; no buffers are allocated until the first outline.
+    pub fn new() -> OutlineScratch {
         OutlineScratch {
             out: Outline {
-                items: vector(alloc),
+                items: alloc::vec::Vec::new(),
                 topology: None,
-                attrs: vector(alloc),
+                attrs: alloc::vec::Vec::new(),
                 file_attrs: AttrSpan::default(),
-                errors: vector(alloc),
-                messages: vector(alloc),
-                keys: vector(alloc),
-                names: vector(alloc),
+                errors: alloc::vec::Vec::new(),
+                messages: alloc::vec::Vec::new(),
+                keys: alloc::vec::Vec::new(),
+                names: alloc::vec::Vec::new(),
                 file_names: crate::names_digest::file_names_digest("", &[]),
                 own_flags: ItemFlags::NONE,
                 flags: ItemFlags::NONE,
                 extensions: parser::Extensions::NONE,
                 verification: parser::VerificationEnabled::Disabled,
             },
-            working: { Working::new(alloc) },
+            working: { Working::new() },
         }
     }
 
@@ -121,10 +109,10 @@ impl<'s> OutlineScratch<'s> {
         self.out.items.capacity().saturating_add(self.working.columns.held())
     }
 
-    pub(super) fn into_outline(self, alloc: Alloc<'s>) -> Outline {
+    pub(super) fn into_outline(self) -> Outline {
         let Self { mut out, working } = self;
         drop(working);
-        out.topology = Some(crate::BpTree::from_items(&out.items, alloc));
+        out.topology = Some(crate::BpTree::from_items(&out.items));
         out
     }
 }
@@ -133,22 +121,22 @@ impl<'s> OutlineScratch<'s> {
 /// grammar and its sink read, the sink's stacks, and the digests' scratch. One set serves text
 /// after text, cleared and never freed (rule 11; docs/plan/design/memory.md, the frame
 /// reset per item).
-pub(crate) struct Working<'a> {
+pub(crate) struct Working {
     rows: rows::Stacks,
     columns: rows::Columns,
-    digest: digest::Scratch<'a>,
+    digest: digest::Scratch,
 }
 
 pub(crate) mod rows;
 pub(crate) mod token_outline;
 
-impl<'a> Working<'a> {
+impl Working {
     /// Empty: nothing is allocated until the first outline.
-    fn new(alloc: Alloc<'a>) -> Working<'a> {
+    fn new() -> Working {
         Working {
-            rows: rows::Stacks::new(alloc),
-            columns: rows::Columns::new(alloc),
-            digest: digest::Scratch::new(alloc),
+            rows: rows::Stacks::new(),
+            columns: rows::Columns::new(),
+            digest: digest::Scratch::new(),
         }
     }
 }
@@ -348,13 +336,13 @@ fn attr_of(kind: SyntaxKind, tokens: &[Tok], text: &str) -> (bool, AttrKind) {
 #[cfg(test)]
 mod tests {
     use blaze_surface::{AttrKind, Edition};
-    use crate::{ZirFile, ZirTag, blaze_flags, file_items, item_flags, repr_flags, scratch::guard};
+    use crate::{ZirFile, ZirTag, blaze_flags, file_items, item_flags, repr_flags};
 
     #[test]
     fn raw_attribute_names_preserve_outline_kinds_and_qualification() -> Result<(), &'static str> {
         let text = r#"#[r#cfg(any())] #[r#cfg_attr(all(), inline)] #[r#doc = "doc"]
             #[r#macro_export] #[r#path = "m.rs"] #[r#cfg::other] mod m;"#;
-        let outline = file_items::outline(text, Edition::E2024, blaze_own::testing::heap().alloc());
+        let outline = file_items::outline(text, Edition::E2024);
         let item = &outline.items()[0];
         let attrs = outline.attrs(item);
         assert_eq!(attrs.len(), 6);
@@ -372,8 +360,7 @@ mod tests {
     fn raw_attribute_names_lower_as_builtins_without_rewriting_tokens() -> Result<(), crate::ParseError> {
         let text = r#"#[r#cfg(any())] #[r#cfg_attr(all(), inline)] #[r#doc = "doc"]
             #[r#repr(r#C)] #[r#blaze::r#linear] struct S;"#;
-        let alloc = blaze_own::testing::heap().alloc();
-        let file = guard({ ZirFile::parse(text, alloc) }?, alloc);
+        let file = { ZirFile::parse(text) }?;
         assert_eq!(file.tags.iter().filter(|&&tag| tag == ZirTag::CfgGate.byte()).count(), 2);
         assert_eq!(file.item_flags[0], item_flags::CFG_GATED);
         assert_eq!(file.item_metadata(0).repr.flags, repr_flags::C);

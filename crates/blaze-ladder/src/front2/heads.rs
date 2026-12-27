@@ -4477,8 +4477,8 @@ fn lower_in_with_scratch<'a, 's, 'n, S: super::source::NamesSource<'n>>(
     let (cfg, edition, extensions) = signature_settings(names, key)?;
     let mut cfg = cfg.for_parser();
     HeadLowerings::starting(names);
-    let low = blaze_zir::body::lower_signature_in_context_with_extensions_and_scratch(
-        text, edition, context, extensions, &mut cfg, alloc, scratch,
+    let low = blaze_zir::body::lower_signature_in_context_with_extensions(
+        text, edition, context, extensions, &mut cfg,
     ).map_err(|need| HeadError::lowering(key, need.atoms.as_slice()))?;
     // Functions retain malformed rows for the effect checker. Reject them on other
     // signatures here, before alias recovery or member lowering can lose the row.

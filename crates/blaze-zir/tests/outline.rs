@@ -8,11 +8,9 @@
 
 mod support;
 
-use support::guarded;
 use std::fmt::Write as _;
 
 use blaze_format::AlignedIn;
-use blaze_own::Int;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_surface::{
     AttrKind, ContentId, Edition, FileItemsView, Item, ItemDetail, ItemIndex, Range, Rename,
@@ -27,8 +25,7 @@ fn parse(text: &str) -> Outline {
 /// The outline of `text` in `edition`, each entry fed to its digests as `F` says
 /// (`outline_fed_by`; [`parse`] is `ByTokens` in 2024, what `outline` makes).
 fn parse_as<F: blaze_zir::file_items::Feed>(text: &str, edition: Edition) -> Outline {
-    let alloc = blaze_own::testing::heap().alloc();
-    OutlineScratch::new_in(alloc).outline_fed_by::<F>(text, edition, alloc)
+    OutlineScratch::new().outline_fed_by::<F>(text, edition)
 }
 
 /// Keys from tokens: what moves an entry's digests and what does not.
@@ -415,7 +412,7 @@ fn a_syntax_error_in_one_item_leaves_the_others() -> Result<(), String> {
     let outline = parse(text);
     assert!(!outline.errors().is_empty(), "the fixture has syntax errors");
     for error in outline.errors() {
-        assert!(error.range.end.widen_to::<usize>() <= text.len(), "{error:?} is a range of the file");
+        assert!(error.range.end as usize <= text.len(), "{error:?} is a range of the file");
         assert!(!outline.message(error).is_empty());
     }
     for name in ["before", "broken", "after", "last"] {
@@ -541,9 +538,9 @@ fn record_answers_as_outline(text: &str) -> Result<(), Broke> {
     let made = parse(text);
     let broke = |what: &str| Broke::Oracle(format!("{what}:\n{text}"));
     let bytes = made
-        .to_file_items(text, ContentId([7; 32]), blaze_own::testing::heap().alloc())
+        .to_file_items(text, ContentId([7; 32]))
         .map_err(|error| broke(&error.to_string()))?;
-    let buffer = AlignedIn::copy_from(&bytes, blaze_own::testing::heap().alloc());
+    let buffer = AlignedIn::copy_from(&bytes);
     let view = FileItemsView::read(&buffer).map_err(|error| broke(&error.to_string()))?;
     let entries = view.file() == ContentId([7; 32])
         && view.items().map(|entry| entry.item).eq(made.items().iter().copied())
@@ -612,8 +609,8 @@ fn n() { let r#unsafe = 1; let unsafe_code = r#\"unsafe\"#; }
     for bodies in [None, Some(Bodies::Skipped), Some(Bodies::Parsed)] {
         let made = match bodies {
             None => parse(TEXT),
-            Some(bodies) => OutlineScratch::new_in(blaze_own::testing::heap().alloc())
-                .outline_with(TEXT, Edition::E2024, bodies, blaze_own::testing::heap().alloc()),
+            Some(bodies) => OutlineScratch::new()
+                .outline_with(TEXT, Edition::E2024, bodies),
         };
         for (name, flags) in want {
             assert_eq!(
@@ -634,9 +631,9 @@ fn n() { let r#unsafe = 1; let unsafe_code = r#\"unsafe\"#; }
     }
     let made = parse(TEXT);
     let bytes = made
-        .to_file_items(TEXT, ContentId([7; 32]), blaze_own::testing::heap().alloc())
+        .to_file_items(TEXT, ContentId([7; 32]))
         .map_err(|e| format!("writing the outline record: {e:?}"))?;
-    let buffer = AlignedIn::copy_from(&bytes, blaze_own::testing::heap().alloc());
+    let buffer = AlignedIn::copy_from(&bytes);
     let view = FileItemsView::read(&buffer).map_err(|e| format!("reading the outline record: {e:?}"))?;
     let mut flagged = Vec::new();
     for (at, flags) in view.flagged() {
@@ -659,17 +656,15 @@ fn n() { let r#unsafe = 1; let unsafe_code = r#\"unsafe\"#; }
 /// Whether the outline that skips bodies equals the one that parses them, apart from the
 /// syntax errors the parse of a skipped body finds, which are not the skipping outline's.
 fn skipping_equals_parsing(what: &str, text: &str) -> Result<(), String> {
-    let skipped = OutlineScratch::new_in(blaze_own::testing::heap().alloc()).outline_with(
+    let skipped = OutlineScratch::new().outline_with(
         text,
         Edition::E2024,
         Bodies::Skipped,
-        blaze_own::testing::heap().alloc(),
     );
-    let parsed = OutlineScratch::new_in(blaze_own::testing::heap().alloc()).outline_with(
+    let parsed = OutlineScratch::new().outline_with(
         text,
         Edition::E2024,
         Bodies::Parsed,
-        blaze_own::testing::heap().alloc(),
     );
     let first = |ours: &[Item], theirs: &[Item]| ours.iter().zip(theirs).position(|(a, b)| a != b);
     if skipped.items() != parsed.items() {
@@ -757,11 +752,10 @@ fn skipping_bodies_outlines_as_parsing_them() -> Result<(), String> {
 fn extensions_change_batched_and_streamed_digests() -> Result<(), String> {
     use blaze_zir::Extensions;
     let text = format!("fn short() {{}} fn long() {{ {} }}", "0;".repeat(600));
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scratch = OutlineScratch::new_in(alloc);
+    let mut scratch = OutlineScratch::new();
     let plain = parse(&text);
     let extended = {
-        scratch.outline_with_extensions(&text, Edition::E2024, Bodies::Skipped, Extensions::UNIQ, alloc)
+        scratch.outline_with_extensions(&text, Edition::E2024, Bodies::Skipped, Extensions::UNIQ)
     };
     for name in ["short", "long"] {
         let (_, before) = named(&plain, &text, name)?;
@@ -778,12 +772,11 @@ fn extensions_change_batched_and_streamed_digests() -> Result<(), String> {
 /// from the deepest entry up, sharing no code with the crate's.
 fn digests_are_the_definition(what: &str, text: &str) -> Result<(), String> {
     use blaze_zir::file_items::{OneByOne, SideBySide};
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scratch = OutlineScratch::new_in(alloc);
+    let mut scratch = OutlineScratch::new();
     let (side, one) = {
         (
-            scratch.outline_hashed_by::<SideBySide>(text, Edition::E2024, Bodies::Skipped, alloc),
-            scratch.outline_hashed_by::<OneByOne>(text, Edition::E2024, Bodies::Skipped, alloc),
+            scratch.outline_hashed_by::<SideBySide>(text, Edition::E2024, Bodies::Skipped),
+            scratch.outline_hashed_by::<OneByOne>(text, Edition::E2024, Bodies::Skipped),
         )
     };
     if side != one {
@@ -858,7 +851,7 @@ fn digests_are_the_definition(what: &str, text: &str) -> Result<(), String> {
             return Err(format!("{what}: entry {at}'s digests are not the definition's"));
         }
     }
-    let parts = { let alloc = blaze_own::testing::heap().alloc(); split_top_level(text, alloc) };
+    let parts = {  split_top_level(text) };
     let mut digests = vec![ContentId([0; 32]); parts.len()];
     blaze_zir::file_items::part_digests::<SideBySide>(bytes, &parts, &mut digests);
     if !parts.iter().zip(&digests).all(|(range, digest)| {
@@ -892,7 +885,7 @@ fn defined_tokens(
     let inside = |at: usize| token(at).filter(|&(_, start, end)| from <= start && end <= to);
     let leb = |digest: &mut blaze_ids::Hasher, value: usize| {
         let mut bytes = [0u8; 10];
-        let len = leb128::write::unsigned(&mut &mut bytes[..], value.widen_to::<u64>()).expect("ten bytes hold u64 LEB128");
+        let len = leb128::write::unsigned(&mut &mut bytes[..], value as u64).expect("ten bytes hold u64 LEB128");
         digest.update(&bytes[..len]);
     };
     let left = |kind: parser::SyntaxKind| {
@@ -940,7 +933,7 @@ fn defined_tokens(
 /// the file's one outline), and the parts each outlined alone and put together by `Assembled`,
 /// equal the walk of the whole file, and the parts cover the file in order.
 fn parts_equal_whole(what: &str, text: &str) -> Result<usize, String> {
-    let parts = { let alloc = blaze_own::testing::heap().alloc(); split_top_level(text, alloc) };
+    let parts = {  split_top_level(text) };
     let mut from = 0;
     for part in parts.iter() {
         if part.start != from || part.end < part.start {
@@ -955,16 +948,14 @@ fn parts_equal_whole(what: &str, text: &str) -> Result<usize, String> {
     if end != text.len() {
         return Err(format!("{what}: the parts end at {from}, the file at {}", text.len()));
     }
-    let whole = OutlineScratch::new_in(blaze_own::testing::heap().alloc()).outline_with(
+    let whole = OutlineScratch::new().outline_with(
         text,
         Edition::E2024,
         Bodies::Skipped,
-        blaze_own::testing::heap().alloc(),
     );
-    let assembled = OutlineScratch::new_in(blaze_own::testing::heap().alloc()).outline(
+    let assembled = OutlineScratch::new().outline(
         text,
         Edition::E2024,
-        blaze_own::testing::heap().alloc(),
     );
     if whole != assembled {
         let at = whole.items().iter().zip(assembled.items()).position(|(a, b)| a != b);
@@ -980,20 +971,18 @@ fn parts_equal_whole(what: &str, text: &str) -> Result<usize, String> {
         ));
     }
     // The incremental path: each part outlined alone, put together by `Assembled`.
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scratch = OutlineScratch::new_in(alloc);
+    let mut scratch = OutlineScratch::new();
     let alone: Vec<Outline> = parts
         .iter()
         .map(|part| {
             scratch.outline_with_syntax(
                 &text[part.to_usize()], Edition::E2024, Bodies::Skipped,
                 whole.extensions(), whole.verification(),
-                alloc,
             )
         })
         .collect();
     let put = {
-        Assembled::new(parts.iter().zip(&alone).map(|(part, it)| (part.start, it)), alloc).to_outline(alloc)
+        Assembled::new(parts.iter().zip(&alone).map(|(part, it)| (part.start, it))).to_outline()
     };
     if put != whole {
         return Err(format!(
@@ -1196,13 +1185,10 @@ fn inserting_at_the_top_changes_no_hash_or_disambiguator() {
 /// oracle must say so.
 #[test]
 fn the_oracle_catches_a_hash_of_file_positions() {
-    blaze_sim::control(
-        Config::cases(200),
-        Plant::None,
-        Plant::HashOfFilePlace,
-        "changed entry",
-        insert_at_top_moves_only_places,
-    );
+    use blaze_sim::{Origin, Verdict};
+    let verdict = blaze_sim::search(Config::cases(200), |tape| insert_at_top_moves_only_places(tape, Plant::HashOfFilePlace));
+    assert!(matches!(&verdict, Verdict::Failed(f)
+        if f.failure.origin == Origin::Oracle && f.failure.text.contains("changed entry")), "{verdict:?}");
 }
 
 /// The surface is a digest of what a file's entries name, not of their types
@@ -1301,22 +1287,13 @@ fn a_type_edit_keeps_the_surface_and_a_name_edit_moves_it() {
 
 /// `text` lexed and written as a token record, every token made (an expansion's form, with no
 /// source): what `outline_token_record` reads.
-fn token_record_of<'a>(
-    text: &str,
-    arena: blaze_own::Arena<'a>,
-) -> Result<blaze_tokens::Tokens<'a>, String> {
-    use std::vec::Vec;
-
-    let alloc = arena.alloc();
-    let stream = blaze_expand::lex(text, Edition::E2024, alloc)
+fn token_record_of(text: &str) -> Result<Vec<u8>, String> {
+    let stream = blaze_expand::lex(text, Edition::E2024)
         .map_err(|err| format!("lexing fixture: {err:?}"))?;
     let made = blaze_expand::TokenOrigin::Made(blaze_expand::Transparency::Transparent);
-    {
-        let origins = Vec::from_iter(core::iter::repeat_n(made, stream.len()));
-        let record = blaze_expand::token_record(arena, &stream, &origins, &blaze_expand::OriginMaps::NONE)
-            .map_err(|err| format!("writing token record: {err:?}"))?;
-        blaze_tokens::Tokens::open(record).map_err(|err| format!("opening token record: {err:?}"))
-    }
+    let origins = vec![made; stream.len()];
+    blaze_expand::token_record(&stream, &origins, &blaze_expand::OriginMaps::NONE)
+        .map_err(|err| format!("writing token record: {err:?}"))
 }
 
 /// Each named entry as its name and its parent's name, in order; then, for every entry, its
@@ -1336,12 +1313,10 @@ fn text_shape(text: &str) -> (Shape, bool) {
 }
 
 fn token_shape(text: &str) -> Result<Shape, String> {
-    let arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { .. });
-    let tokens = token_record_of(text, arena.arena())?;
-    let outline = { let alloc = arena.arena().alloc();
-        blaze_zir::file_items::outline_token_record(tokens, blaze_zir::detect_verification_enabled(text), alloc)
-            .map_err(|err| format!("outlining token record: {err:?}"))?
-    };
+    let record = token_record_of(text)?;
+    let tokens = blaze_tokens::Tokens::open(&record).map_err(|err| format!("opening token record: {err:?}"))?;
+    let outline = blaze_zir::file_items::outline_token_record(tokens, blaze_zir::detect_verification_enabled(text))
+        .map_err(|err| format!("outlining token record: {err:?}"))?;
     let entries = outline.entries();
     let name =
         |entry: &blaze_zir::file_items::TokenEntry| outline.name(entry, tokens).map(str::to_owned);
@@ -1397,12 +1372,10 @@ fn a_token_outline_names_the_items_of_the_text_outline() -> Result<(), String> {
 
 /// Each entry's token digest in order.
 fn token_digests(text: &str) -> Result<Vec<ContentId>, String> {
-    let arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { .. });
-    let tokens = token_record_of(text, arena.arena())?;
-    let outline = { let alloc = arena.arena().alloc();
-        blaze_zir::file_items::outline_token_record(tokens, blaze_zir::detect_verification_enabled(text), alloc)
-            .map_err(|err| format!("outlining token record: {err:?}"))?
-    };
+    let record = token_record_of(text)?;
+    let tokens = blaze_tokens::Tokens::open(&record).map_err(|err| format!("opening token record: {err:?}"))?;
+    let outline = blaze_zir::file_items::outline_token_record(tokens, blaze_zir::detect_verification_enabled(text))
+        .map_err(|err| format!("outlining token record: {err:?}"))?;
     Ok(outline.entries().iter().map(|entry| entry.digest).collect())
 }
 

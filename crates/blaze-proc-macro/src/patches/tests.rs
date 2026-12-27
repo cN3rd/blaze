@@ -115,7 +115,7 @@ const MACROS: &[MacroCase] = &[
 #[test]
 fn ecosystem_expansions_route_and_outline() {
     let alloc = heap().alloc();
-    let mut scratch = OutlineScratch::new_in(alloc);
+    let mut scratch = OutlineScratch::new();
     for case in MACROS {
         let (input, args) = case.input(false);
         let tokens = lex(&input, Edition::E2021, alloc).required("item must lex");

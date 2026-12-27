@@ -8,9 +8,7 @@
 //! format specs' meaning (kept as ranges).
 
 use hashbrown::HashMap as Map;
-use blaze_lex::SkipOptions;
-use blaze_own::Alloc;
-use blaze_own::cap;
+use crate::SkipOptions;
 use blaze_surface::Range;
 use parser::{LexedStr, OutlineStep, PrefixEntryPoint, Step, SyntaxKind};
 
@@ -21,7 +19,6 @@ use crate::body::form::{
 use crate::body::lit;
 use crate::body::machine::{Machine, V, idx};
 use crate::body::mark_site::offset_in;
-use crate::scratch::{guard, string, vector};
 
 /// A template literal's VALUE, the string a format string is (the Reference, "String
 /// literals": a non-raw literal's escapes applied, a raw literal's value its text), with the
@@ -29,9 +26,9 @@ use crate::scratch::{guard, string, vector};
 /// (rustc_builtin_macros format.rs, `rustc_parse_format::Parser`) and maps it back to the
 /// snippet only for spans. So `\u{e9}` is one char, and `\x7b` is a brace.
 pub(crate) struct TemplateValue {
-    value: cap::String,
+    value: alloc::string::String,
     /// Each decoded byte maps to its character's source span, followed by an empty EOF span.
-    src: cap::Vec<(u32, u32)>,
+    src: alloc::vec::Vec<(u32, u32)>,
     /// The first escape the literal's rules refuse, by its range in the contents (its value
     /// is left out of `value`).
     pub(crate) bad: Option<core::ops::Range<usize>>,
@@ -57,9 +54,9 @@ impl TemplateValue {
 
 /// [`TemplateValue`] of a string literal's `contents` (between its quotes); `raw` for
 /// `r".."` and `r#".."#`.
-pub(crate) fn template_value<'a>(contents: &str, raw: bool, alloc: blaze_own::Alloc<'a>) -> TemplateValue {
-    let mut value = string(alloc);
-    let mut src = vector(alloc);
+pub(crate) fn template_value(contents: &str, raw: bool) -> TemplateValue {
+    let mut value = alloc::string::String::new();
+    let mut src = alloc::vec::Vec::new();
     if u32::try_from(contents.len()).is_err() {
         src.push((0, 0));
         return TemplateValue { value, src, bad: Some(0..contents.len()) };
@@ -97,7 +94,7 @@ fn non_trivia(lexed: &LexedStr<'_>, from: usize) -> Option<usize> {
 /// Scan only to this interpolation's end. Comments and literals are single lexer
 /// tokens. After a format colon, fill characters obey string rules again.
 fn interpolation(text: &str, start: usize, options: SkipOptions) -> Option<(Option<usize>, usize)> {
-    use blaze_lex::TokenKind as K;
+    use rustc_lexer::TokenKind as K;
 
     let mut pos = start;
     let mut braces = 0usize;
@@ -170,7 +167,7 @@ fn consumed(output: &parser::Output) -> usize {
 // Both entry points feed parsed expressions back into this machine on the native stack.
 const MAX_FORMAT_DEPTH: u32 = 32;
 
-impl Machine<'_, '_, '_, '_> {
+impl Machine<'_, '_> {
     /// Lowers `builtin # format_args(template, args..)`, the form the expander's
     /// `format_args!` gives back once its template is expanded: the same node as
     /// `format_args!(..)`. Its template and arguments are already lowered (`template` the
@@ -184,13 +181,13 @@ impl Machine<'_, '_, '_, '_> {
     ) -> Result<ExprId, Why> {
         let Some((t, tr)) = template else { return Err(Why::NonStringTemplate) };
         let index = crate::wide(t.0);
-        let node = *self.out.buffers.0.exprs.get(index).ok_or(Why::NonStringTemplate)?;
+        let node = *self.out.buffers.exprs.get(index).ok_or(Why::NonStringTemplate)?;
         if !matches!(Expr::decode(node), Ok(Expr::Lit(_))) {
             return Err(Why::NonStringTemplate);
         }
         let Some((cs, ce, raw)) = lit::str_contents(tr.get(self.text()).ok_or(Why::NonStringTemplate)?) else { return Err(Why::NonStringTemplate) };
         let template = Range::new(tr.start + idx(cs), tr.start + idx(ce));
-        { let alloc = self.scratch_allocator(); self.format_args_of(template, raw, args, r, alloc) }
+        self.format_args_of(template, raw, args, r)
     }
 
     /// Lowers `format_args!(input)` (`input` the token tree's range, delimiters included).
@@ -199,7 +196,7 @@ impl Machine<'_, '_, '_, '_> {
         if self.format_depth() >= MAX_FORMAT_DEPTH {
             return Err(Why::TooDeep);
         }
-        { let alloc = self.scratch_allocator(); self.format_args_in(newline, input, r, alloc) }
+        self.format_args_in(newline, input, r)
     }
 
     /// The container owns only values produced by this expression. Closing it
@@ -217,7 +214,7 @@ impl Machine<'_, '_, '_, '_> {
         expr
     }
 
-    fn format_args_in(&mut self, newline: bool, input: Range, r: Range, alloc: Alloc<'_>) -> Result<ExprId, Why> {
+    fn format_args_in(&mut self, newline: bool, input: Range, r: Range) -> Result<ExprId, Why> {
         let pe = crate::body::parser_edition(self.edition);
         let start = input.start.checked_add(1).ok_or(Why::NonStringTemplate)?;
         let end = input.end.checked_sub(1).ok_or(Why::NonStringTemplate)?;
@@ -243,8 +240,8 @@ impl Machine<'_, '_, '_, '_> {
         let padded = slots.checked_add(parser::Tokens::PAD).ok_or(Why::TooMany)?;
         // Trivia contributes to the lexer length but never reaches the parser.
         // Bound the initial reservation and grow only for actual input tokens.
-        let mut words = cap::Vec::with_capacity(padded.min(1024));
-        let mut ranges = cap::Vec::with_capacity(slots.min(1024));
+        let mut words = alloc::vec::Vec::with_capacity(padded.min(1024));
+        let mut ranges = alloc::vec::Vec::with_capacity(slots.min(1024));
         for (kind, contextual) in [(IDENT, BUILTIN_KW), (POUND, EOF), (IDENT, FORMAT_ARGS_KW), (L_PAREN, EOF)] {
             words.push(parser::word(kind, contextual, pe));
             ranges.push(Range::new(r.start, r.start));
@@ -274,10 +271,10 @@ impl Machine<'_, '_, '_, '_> {
         let expr = expr.ok_or(Why::NonStringTemplate)?;
         if newline {
             let index = crate::wide(expr.0);
-            let node = *self.out.buffers.0.exprs.get(index).ok_or(Why::NonStringTemplate)?;
+            let node = *self.out.buffers.exprs.get(index).ok_or(Why::NonStringTemplate)?;
             if let Ok(Expr::FormatArgs { row }) = Expr::decode(node) {
                 let index = crate::wide(row.0);
-                let slot = self.out.buffers.0.rows.get_mut(index).ok_or(Why::NonStringTemplate)?;
+                let slot = self.out.buffers.rows.get_mut(index).ok_or(Why::NonStringTemplate)?;
                 let Ok(mut format) = FormatArgs::decode(*slot, crate::body::view::Lens::BUILDING) else {
                     return Err(Why::NonStringTemplate);
                 };
@@ -295,10 +292,6 @@ impl Machine<'_, '_, '_, '_> {
     /// `\u{...}`), arbitrary Rust expressions inside `{...}` (including nested blocks, strings,
     /// `::` paths, `?:`, and `|>`), and optional `:fmt` format specifiers.
     pub(crate) fn f_string_expr(&mut self, tok_range: Range, r: Range) -> ExprId {
-        { let alloc = self.scratch_allocator(); self.f_string_expr_in(tok_range, r, alloc) }
-    }
-
-    fn f_string_expr_in(&mut self, tok_range: Range, r: Range, alloc: Alloc<'_>) -> ExprId {
         if self.format_depth() >= MAX_FORMAT_DEPTH {
             self.unhandled(SyntaxKind::F_STRING, tok_range, Why::TooDeep);
             return self.put_expr(Expr::Missing, r);
@@ -314,7 +307,7 @@ impl Machine<'_, '_, '_, '_> {
         let template = Range::new(tok_range.start + 2, tok_range.end - 1);
         // Copy out of `self.text()` because lowering interpolated expressions may expand macros
         // and append to `self.text()`.
-        let mut owned = string(alloc);
+        let mut owned = alloc::string::String::new();
         let Some(contents) = template.get(self.text()) else {
             self.diag(DiagKind::Syntax, tok_range);
             return self.put_expr(Expr::Missing, r);
@@ -325,10 +318,10 @@ impl Machine<'_, '_, '_, '_> {
         let bytes = owned.as_bytes();
         let base = template.start;
 
-        let mut pieces = vector::<(Node, Range)>(alloc);
-        let mut args = vector::<(Node, Range)>(alloc);
-        let mut captured = vector::<(Node, Range)>(alloc);
-        let mut names = guard(Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut pieces = alloc::vec::Vec::<(Node, Range)>::new();
+        let mut args = alloc::vec::Vec::<(Node, Range)>::new();
+        let mut captured = alloc::vec::Vec::<(Node, Range)>::new();
+        let mut names = Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut i = 0usize;
         let mut run = 0usize;
         while let Some(&byte) = bytes.get(i) {
@@ -407,7 +400,7 @@ impl Machine<'_, '_, '_, '_> {
                                             return self.put_expr(Expr::Missing, r);
                                         };
                                         let we = ws + idx(word.len());
-                                        self.fmt_named(&mut names, &mut captured, word, Range::new(base + ws, base + we), alloc);
+                                        self.fmt_named(&mut names, &mut captured, word, Range::new(base + ws, base + we));
                                     }
                                 }
                             }
@@ -449,8 +442,8 @@ impl Machine<'_, '_, '_, '_> {
     /// `{` of an escape `\u{e9}` is no brace, and `\x7b` is one. The pieces keep the record's
     /// ranges in the template's SOURCE (front2 fmt_template.rs unescapes them), through the
     /// value's map back to the source.
-    fn format_args_of(&mut self, template: Range, raw: bool, written: &[(Node, Range)], r: Range, alloc: Alloc<'_>) -> Result<ExprId, Why> {
-        let tv = template_value(template.get(self.text()).ok_or(Why::NonStringTemplate)?, raw, alloc);
+    fn format_args_of(&mut self, template: Range, raw: bool, written: &[(Node, Range)], r: Range) -> Result<ExprId, Why> {
+        let tv = template_value(template.get(self.text()).ok_or(Why::NonStringTemplate)?, raw);
         let base = template.start;
         if let Some(bad) = &tv.bad {
             // The literal's rules refuse the escape (the Reference, "String literals"); its
@@ -464,16 +457,16 @@ impl Machine<'_, '_, '_, '_> {
         let text = tv.text();
         let bytes = text.as_bytes();
         // The template's pieces, and the arguments it captures.
-        let mut pieces = vector::<(Node, Range)>(alloc);
+        let mut pieces = alloc::vec::Vec::<(Node, Range)>::new();
         // Position the written arguments first. The first spelling wins, and new captures
         // append in template order, so the map never determines the order of the rows.
-        let mut args = vector::<(Node, Range)>(alloc);
-        let mut names = guard(Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut args = alloc::vec::Vec::<(Node, Range)>::new();
+        let mut names = Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for &(node, range) in written {
             let Ok(arg) = FmtArg::decode(node) else { return Err(Why::NonStringTemplate) };
             if let Some(name) = arg.name {
                 let index = crate::wide(name.0);
-                let hash = *self.out.buffers.0.names.get(index).ok_or(Why::NonStringTemplate)?;
+                let hash = *self.out.buffers.names.get(index).ok_or(Why::NonStringTemplate)?;
                 names.entry(hash).or_insert(idx(args.len()));
             }
             args.push((node, range));
@@ -517,7 +510,7 @@ impl Machine<'_, '_, '_, '_> {
                                     // offset_in measured the byte offset in this very string.
                                     let ws = crate::wide(start);
                                     let we = ws + word.len();
-                                    self.fmt_named(&mut names, &mut args, word, Range::new(at(ws), end(we)), alloc);
+                                    self.fmt_named(&mut names, &mut args, word, Range::new(at(ws), end(we)));
                                 }
                                 Count::Star => next = next.checked_add(1).ok_or(Why::TooMany)?,
                                 Count::Index(_) => {}
@@ -540,7 +533,7 @@ impl Machine<'_, '_, '_, '_> {
                             let Some(word) = before.get(start..) else { continue };
                             if word.chars().next().is_some_and(|c| !c.is_ascii_digit()) {
                                 let (ws, we) = (spec_v.start + start, spec_v.start + d);
-                                self.fmt_named(&mut names, &mut args, word, Range::new(at(ws), end(we)), alloc);
+                                self.fmt_named(&mut names, &mut args, word, Range::new(at(ws), end(we)));
                             }
                         }
                         if spec_text.contains(".*") {
@@ -565,7 +558,7 @@ impl Machine<'_, '_, '_, '_> {
                     } else {
                         let ws = i + 1 + (arg.len() - arg.trim_start().len());
                         let we = ws + arg_text.len();
-                        self.fmt_named(&mut names, &mut args, arg_text, Range::new(at(ws), end(we)), alloc)
+                        self.fmt_named(&mut names, &mut args, arg_text, Range::new(at(ws), end(we)))
                     };
                     let piece = FmtPiece::Arg { arg: index, spec: BodyRange::building(spec) };
                     pieces.push((piece.encode(), Range::new(at(i), end(close + 1))));
@@ -598,10 +591,9 @@ impl Machine<'_, '_, '_, '_> {
     fn fmt_named(
         &mut self,
         names: &mut Map<u64, u32, foldhash::fast::FixedState>,
-        args: &mut cap::Vec<(Node, Range)>,
+        args: &mut alloc::vec::Vec<(Node, Range)>,
         text: &str,
         wr: Range,
-        alloc: Alloc<'_>,
     ) -> u32 {
         let spelled = text.strip_prefix("r#").unwrap_or(text);
         let hash = crate::body::form::Name::of(spelled).0;
@@ -805,8 +797,7 @@ mod tests {
             let _ = format_args_nl!("{0}{1}{n:width$}{x}{n}{width}{x}",
                 g::<u8, u16>(1, 2), (|a, b| a + b)(3, 4), /* , */ n = 5,);
         }"#;
-        let alloc = blaze_own::testing::heap().alloc();
-        let body = lower_body(src, Edition::E2024, &mut Enabled, &mut NoModule, alloc)
+        let body = lower_body(src, Edition::E2024, &mut Enabled, &mut NoModule)
             .map_err(|_| "failed to lower format_args_nl!")?;
         let v = body.view();
         assert!(v.diags.is_empty(), "{:?}", v.diags);
@@ -855,8 +846,7 @@ mod tests {
             r##"f"{re#"["}]"#}""##,
             r##"f"{k#re#"x"}"#}""##,
         ] {
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut text = crate::scratch::string(alloc);
+            let mut text = alloc::string::String::new();
             text.push_str(expr);
             text.push_str(":x}more");
             assert_eq!(interpolation(text.as_str(), 0, SkipOptions::CURRENT), Some((Some(expr.len()), expr.len() + 2)), "{expr}");
@@ -899,8 +889,7 @@ mod tests {
     #[test]
     fn nesting_limit_counts_the_enclosing_string() {
         for depth in [127, 128] {
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut text = crate::scratch::string(alloc);
+            let mut text = alloc::string::String::new();
             for _ in 0..depth {
                 text.push_str("f\"{");
             }

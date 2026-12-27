@@ -40,8 +40,6 @@
 //!      (the parameters move into the future; their drop order is the `let`s')
 //! ```
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::Range;
 
@@ -61,11 +59,11 @@ pub(crate) struct ForParts {
     pub(crate) inner_loop: ExprId,
 }
 
-impl Machine<'_, '_, '_, '_> {
+impl Machine<'_, '_> {
     /// A path to a lang item, read by the body.
     fn lang_path(&mut self, lang: LangItem, r: Range) -> PathIdx {
         self.out.langs |= lang.bit();
-        let segments = List { start: idx(self.out.buffers.0.rows.len()), len: 0 };
+        let segments = List { start: idx(self.out.buffers.rows.len()), len: 0 };
         let p = PathRef { segments, absolute: false, scope: Some(self.scope()), lang: Some(lang) };
         self.put_path(p, r)
     }
@@ -73,14 +71,14 @@ impl Machine<'_, '_, '_, '_> {
     fn lang_call(&mut self, lang: LangItem, args: &[ExprId], r: Range) -> ExprId {
         let path = self.lang_path(lang, r);
         let callee = self.put_expr(Expr::Path(path), r);
-        let start = idx(self.out.buffers.0.ids.len());
-        {  self.out.buffers.0.ids.extend(args.iter().map(|a| a.0)) };
+        let start = idx(self.out.buffers.ids.len());
+        {  self.out.buffers.ids.extend(args.iter().map(|a| a.0)) };
         self.put_expr(Expr::Call { callee, args: List { start, len: idx(args.len()) } }, r)
     }
 
     /// An expression naming a binding made here: a local with a path of no segments.
     pub(crate) fn hygienic_local(&mut self, pat: PatId, r: Range) -> ExprId {
-        let segments = List { start: idx(self.out.buffers.0.rows.len()), len: 0 };
+        let segments = List { start: idx(self.out.buffers.rows.len()), len: 0 };
         let path = self.put_path(PathRef { segments, absolute: false, scope: Some(self.scope()), lang: None }, r);
         self.put_expr(Expr::Local { pat, path }, r)
     }
@@ -97,37 +95,37 @@ impl Machine<'_, '_, '_, '_> {
         if elems.is_empty() {
             return self.put_pat(Pat::Path(path), r);
         }
-        let start = idx(self.out.buffers.0.ids.len());
-        {  self.out.buffers.0.ids.extend(elems.iter().map(|p| p.0)) };
+        let start = idx(self.out.buffers.ids.len());
+        {  self.out.buffers.ids.extend(elems.iter().map(|p| p.0)) };
         self.put_pat(Pat::TupleStruct { path, elems: List { start, len: idx(elems.len()) }, rest: None }, r)
     }
 
     fn arms(&mut self, arms: &[Arm], r: Range) -> List {
-        let start = idx(self.out.buffers.0.rows.len());
+        let start = idx(self.out.buffers.rows.len());
         for a in arms {
             { 
-                self.out.buffers.0.rows.push(a.encode());
-                self.out.buffers.0.row_ranges.push(r);
+                self.out.buffers.rows.push(a.encode());
+                self.out.buffers.row_ranges.push(r);
             }
         }
         List { start, len: idx(arms.len()) }
     }
 
     pub(crate) fn block_of(&mut self, stmts: &[StmtId], tail: Option<ExprId>, kind: BlockKind, r: Range) -> ExprId {
-        let start = idx(self.out.buffers.0.ids.len());
-        {  self.out.buffers.0.ids.extend(stmts.iter().map(|s| s.0)) };
+        let start = idx(self.out.buffers.ids.len());
+        {  self.out.buffers.ids.extend(stmts.iter().map(|s| s.0)) };
         let scope = self.scope();
         self.put_expr(Expr::Block { stmts: List { start, len: idx(stmts.len()) }, tail, scope, kind }, r)
     }
 
     /// `for PAT in HEAD BODY`; the user's `break`s and `continue`s target `inner_loop`.
     pub(crate) fn for_loop(&mut self, pat: PatId, head: ExprId, body: ExprId, cost: LoopCost, r: Range) -> ForParts {
-        let head_r = self.out.buffers.0.expr_ranges.get(head.ix()).copied().unwrap_or(r);
+        let head_r = self.out.buffers.expr_ranges.get(head.ix()).copied().unwrap_or(r);
         // `None => break`
         let break_ = self.put_expr(Expr::Break { value: None, target: None }, r);
         let none = self.lang_variant_pat(LangItem::OptionNone, &[], r);
         // `Some(PAT) => BODY`
-        let pat_r = self.out.buffers.0.pat_ranges.get(pat.ix()).copied().unwrap_or(r);
+        let pat_r = self.out.buffers.pat_ranges.get(pat.ix()).copied().unwrap_or(r);
         let some = self.lang_variant_pat(LangItem::OptionSome, &[pat], pat_r);
         // `mut iter`
         let iter = self.hygienic_bind("iter", true, head_r);
@@ -142,7 +140,7 @@ impl Machine<'_, '_, '_, '_> {
         // ForIndices authorizes bounds elision. Only method resolution can prove
         // that indices() is the compiler-provided method on this container.
         let inner_loop = self.put_expr(Expr::Loop { body: loop_body, source: LoopSource::ForLoop, cost }, r);
-        if let Some(slot) = self.out.buffers.0.exprs.get_mut(break_.ix()) {
+        if let Some(slot) = self.out.buffers.exprs.get_mut(break_.ix()) {
             *slot = Expr::Break { value: None, target: Some(inner_loop) }.encode();
         } else {
             self.parse_error();
@@ -162,7 +160,7 @@ impl Machine<'_, '_, '_, '_> {
         let if_ = self.put_expr(Expr::If { cond, then: body, else_: Some(else_) }, r);
         let block = self.block_of(&[], Some(if_), BlockKind::Plain, r);
         let lp = self.put_expr(Expr::Loop { body: block, source: LoopSource::While, cost }, r);
-        if let Some(slot) = self.out.buffers.0.exprs.get_mut(break_.ix()) {
+        if let Some(slot) = self.out.buffers.exprs.get_mut(break_.ix()) {
             *slot = Expr::Break { value: None, target: Some(lp) }.encode();
         } else {
             self.parse_error();
@@ -222,10 +220,10 @@ impl Machine<'_, '_, '_, '_> {
             }
         };
         let path = self.lang_path(lang, r);
-        let start = idx(self.out.buffers.0.rows.len());
+        let start = idx(self.out.buffers.rows.len());
         for (field, e) in [("start", lo), ("end", hi)] {
             if let Some(e) = e {
-                let er = self.out.buffers.0.expr_ranges.get(e.ix()).copied().unwrap_or(r);
+                let er = self.out.buffers.expr_ranges.get(e.ix()).copied().unwrap_or(r);
                 let init = FieldInit { name: self.synth_name(field, er), expr: e, shorthand: false };
                 self.put_row(init.encode(), r);
             }
@@ -283,7 +281,7 @@ impl Machine<'_, '_, '_, '_> {
     /// A stage consumes its outer call. Only a bare argument of that call can
     /// select the insertion point. In particular, parentheses are real nodes.
     pub(crate) fn pipe_op(&mut self, lhs: ExprId, rhs: ExprId, r: Range) -> Expr {
-        let result = { let alloc = self.scratch_allocator(); self.pipe_op_in(lhs, rhs, r, alloc) };
+        let result = {  self.pipe_op_in(lhs, rhs, r) };
         match result {
             Ok(expr) => expr,
             Err(BadRow { .. }) => {
@@ -293,7 +291,7 @@ impl Machine<'_, '_, '_, '_> {
         }
     }
 
-    fn pipe_op_in(&mut self, lhs: ExprId, rhs: ExprId, r: Range, alloc: Alloc<'_>) -> Result<Expr, BadRow> {
+    fn pipe_op_in(&mut self, lhs: ExprId, rhs: ExprId, r: Range) -> Result<Expr, BadRow> {
         let view = self.out.view(self.text());
         let stage = view.expr(rhs)?;
         let mut method = None;
@@ -330,24 +328,24 @@ impl Machine<'_, '_, '_, '_> {
 
         // The walk reports every other underscore (including additional direct
         // arguments). Collect before mutating the columns borrowed by the view.
-        let mut invalid = crate::scratch::vector::<ExprId>(alloc);
+        let mut invalid = alloc::vec::Vec::<ExprId>::new();
         if walk {
-            Self::find_nested_underscores(&view, rhs, hole.map(|(_, id)| id), &mut invalid, alloc)?;
+            Self::find_nested_underscores(&view, rhs, hole.map(|(_, id)| id), &mut invalid)?;
         }
         let lhs_r = view.expr_range(lhs)?.raw();
         let labels = if hole.is_none() { view.call_arg_labels(args) } else { List::EMPTY };
         let bad_expr = BadRow { column: "pipe expressions", tag: u16::MAX };
         let bad_ids = BadRow { column: "pipe arguments", tag: u16::MAX };
         if matches!(stage, Expr::Call { .. } | Expr::MethodCall { .. }) {
-            *self.out.buffers.0.exprs.get_mut(rhs.ix()).ok_or(bad_expr)? = Expr::Missing.encode();
+            *self.out.buffers.exprs.get_mut(rhs.ix()).ok_or(bad_expr)? = Expr::Missing.encode();
         }
         if let Some((_, id)) = hole {
-            *self.out.buffers.0.exprs.get_mut(id.ix()).ok_or(bad_expr)? = Expr::Missing.encode();
+            *self.out.buffers.exprs.get_mut(id.ix()).ok_or(bad_expr)? = Expr::Missing.encode();
         }
         for &id in invalid.iter() {
-            let at = *self.out.buffers.0.expr_ranges.get(id.ix()).ok_or(bad_expr)?;
+            let at = *self.out.buffers.expr_ranges.get(id.ix()).ok_or(bad_expr)?;
             self.diag(DiagKind::Syntax, at);
-            *self.out.buffers.0.exprs.get_mut(id.ix()).ok_or(bad_expr)? = Expr::Missing.encode();
+            *self.out.buffers.exprs.get_mut(id.ix()).ok_or(bad_expr)? = Expr::Missing.encode();
         }
         if !invalid.is_empty() {
             return Ok(Expr::Missing);
@@ -355,7 +353,7 @@ impl Machine<'_, '_, '_, '_> {
 
         // Reserve the index space for both the rebuilt argument list and the
         // optional one-statement block. Substitution reuses the existing list.
-        let start = idx(self.out.buffers.0.ids.len());
+        let start = idx(self.out.buffers.ids.len());
         let added = if hole.is_some() { 0 } else { args.len.checked_add(1).ok_or(bad_ids)? };
         start.checked_add(added).and_then(|n| n.checked_add(u32::from(hoist))).ok_or(bad_ids)?;
 
@@ -370,31 +368,31 @@ impl Machine<'_, '_, '_, '_> {
         };
         let args = if let Some((index, _)) = hole {
             // The consumed call owned this list exclusively. Labels keep their indices.
-            let ids = self.out.buffers.0.ids.get_mut(args.range()).ok_or(bad_ids)?;
+            let ids = self.out.buffers.ids.get_mut(args.range()).ok_or(bad_ids)?;
             *ids.get_mut(index).ok_or(bad_ids)? = input.0;
             args
         } else {
             { 
-                self.out.buffers.0.ids.push(input.0);
+                self.out.buffers.ids.push(input.0);
                 for i in args.range() {
-                    let id = *self.out.buffers.0.ids.get(i).ok_or(bad_ids)?;
-                    self.out.buffers.0.ids.push(id);
+                    let id = *self.out.buffers.ids.get(i).ok_or(bad_ids)?;
+                    self.out.buffers.ids.push(id);
                 }
             }
             // Prepending creates a fresh list after all existing argument lists.
             // Copy the written label spans, shifting only their argument indices.
             if labels.len != 0 {
                 let bad_labels = BadRow { column: "pipe argument labels", tag: u16::MAX };
-                let first = idx(self.out.buffers.0.rows.len());
+                let first = idx(self.out.buffers.rows.len());
                 first.checked_add(labels.len).ok_or(bad_labels)?;
                 for i in labels.range() {
-                    let mut label = CallArgLabel::decode(*self.out.buffers.0.rows.get(i).ok_or(bad_labels)?)?;
-                    let range = *self.out.buffers.0.row_ranges.get(i).ok_or(bad_labels)?;
+                    let mut label = CallArgLabel::decode(*self.out.buffers.rows.get(i).ok_or(bad_labels)?)?;
+                    let range = *self.out.buffers.row_ranges.get(i).ok_or(bad_labels)?;
                     label.arg_index = label.arg_index.checked_add(1).ok_or(bad_labels)?;
                     self.put_row(label.encode(), range);
                 }
                 let shifted = List { start: first, len: labels.len };
-                {  self.out.buffers.0.call_arg_labels.push((start, shifted)) };
+                {  self.out.buffers.call_arg_labels.push((start, shifted)) };
             }
             List { start, len: added }
         };
@@ -419,7 +417,6 @@ impl Machine<'_, '_, '_, '_> {
         rhs: ExprId,
         allowed: Option<ExprId>,
         invalid: &mut Vec<ExprId>,
-        alloc: Alloc<'_>,
     ) -> Result<(), BadRow> {
         let limit = view.exprs.len();
         let bad = BadRow { column: "pipe expression tree", tag: u16::MAX };
@@ -436,7 +433,7 @@ impl Machine<'_, '_, '_, '_> {
             }
             Ok(matches!(expr, Expr::Underscore))
         };
-        let mut work = crate::scratch::vector::<ExprId>(alloc);
+        let mut work = alloc::vec::Vec::<ExprId>::new();
         work.push(rhs);
         let mut next = 0usize;
         while let Some(&id) = work.get(next) {
@@ -632,13 +629,13 @@ impl Machine<'_, '_, '_, '_> {
         r: Range,
     ) -> Expr {
         let Some(val) = val else {
-            let start = idx(self.out.buffers.0.ids.len());
+            let start = idx(self.out.buffers.ids.len());
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                {  self.out.buffers.0.ids.push(stmt.0) };
+                {  self.out.buffers.ids.push(stmt.0) };
             }
             let ret = self.put_expr(Expr::Return { value: None }, r);
             return Expr::Block {
@@ -671,13 +668,13 @@ impl Machine<'_, '_, '_, '_> {
         // `ControlFlow::Continue(ok) => { flag0 = false; ...; return Try::from_output(ok) }`
         let ok_pat = self.hygienic_bind("ok", false, r);
         let cont_pat = self.lang_variant_pat(LangItem::ControlFlowContinue, &[ok_pat], r);
-        let disarm_start = idx(self.out.buffers.0.ids.len());
+        let disarm_start = idx(self.out.buffers.ids.len());
         for &flag in flags {
             let lhs = self.hygienic_local(flag, r);
             let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
             let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
             let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-            {  self.out.buffers.0.ids.push(stmt.0) };
+            {  self.out.buffers.ids.push(stmt.0) };
         }
         let ok_ref = self.hygienic_local(ok_pat, r);
         let from_ok = self.lang_call(LangItem::TryTraitFromOutput, &[ok_ref], r);
@@ -705,10 +702,10 @@ impl Machine<'_, '_, '_, '_> {
             r,
         );
         let matched = self.put_expr(Expr::Match { scrutinee: branch, arms, source: MatchSource::Try }, r);
-        let outer_start = idx(self.out.buffers.0.ids.len());
+        let outer_start = idx(self.out.buffers.ids.len());
         { 
-            self.out.buffers.0.ids.push(bind_stmt.0);
-            self.out.buffers.0.ids.push(constrain_stmt.0);
+            self.out.buffers.ids.push(bind_stmt.0);
+            self.out.buffers.ids.push(constrain_stmt.0);
         }
         Expr::Block {
             stmts: List { start: outer_start, len: 2 },
@@ -750,13 +747,13 @@ impl Machine<'_, '_, '_, '_> {
             let branch = self.lang_call(LangItem::TryTraitBranch, &[ret_branch_ref], r);
             let ok_pat = self.hygienic_bind("ok", false, r);
             let cont_pat = self.lang_variant_pat(LangItem::ControlFlowContinue, &[ok_pat], r);
-            let disarm_start = idx(self.out.buffers.0.ids.len());
+            let disarm_start = idx(self.out.buffers.ids.len());
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                {  self.out.buffers.0.ids.push(stmt.0) };
+                {  self.out.buffers.ids.push(stmt.0) };
             }
             let ok_ref = self.hygienic_local(ok_pat, r);
             let from_ok = self.lang_call(LangItem::TryTraitFromOutput, &[ok_ref], r);
@@ -790,14 +787,14 @@ impl Machine<'_, '_, '_, '_> {
                 init: Some(tail),
                 else_: None,
             });
-            let start = idx(self.out.buffers.0.ids.len());
-            {  self.out.buffers.0.ids.push(bind_stmt.0) };
+            let start = idx(self.out.buffers.ids.len());
+            {  self.out.buffers.ids.push(bind_stmt.0) };
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                {  self.out.buffers.0.ids.push(stmt.0) };
+                {  self.out.buffers.ids.push(stmt.0) };
             }
             let val_ref = self.hygienic_local(val_pat, r);
             self.put_expr(
@@ -831,14 +828,14 @@ impl Machine<'_, '_, '_, '_> {
                 init: Some(val),
                 else_: None,
             });
-            let start = idx(self.out.buffers.0.ids.len());
-            {  self.out.buffers.0.ids.push(bind_stmt.0) };
+            let start = idx(self.out.buffers.ids.len());
+            {  self.out.buffers.ids.push(bind_stmt.0) };
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                {  self.out.buffers.0.ids.push(stmt.0) };
+                {  self.out.buffers.ids.push(stmt.0) };
             }
             let val_ref = self.hygienic_local(val_pat, r);
             let jump = self.put_expr(Expr::Break { value: Some(val_ref), target: None }, r);
@@ -853,13 +850,13 @@ impl Machine<'_, '_, '_, '_> {
             );
             (outer, jump)
         } else {
-            let start = idx(self.out.buffers.0.ids.len());
+            let start = idx(self.out.buffers.ids.len());
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                {  self.out.buffers.0.ids.push(stmt.0) };
+                {  self.out.buffers.ids.push(stmt.0) };
             }
             let jump = if want_loop {
                 self.put_expr(Expr::Continue { target: None }, r)
@@ -882,19 +879,15 @@ impl Machine<'_, '_, '_, '_> {
     /// An async or generator function's parameters (`pats`, the written patterns) become the coroutine's
     /// moved arguments. Returns the body's root and the fn's parameter patterns, in `ids`.
     pub(crate) fn coroutine_fn(&mut self, kind: CoroutineKind, pats: &[u32], body: ExprId, r: Range) -> (ExprId, List) {
-        { let alloc = self.scratch_allocator(); self.coroutine_fn_in(kind, pats, body, r, alloc) }
-    }
-
-    fn coroutine_fn_in(&mut self, kind: CoroutineKind, pats: &[u32], body: ExprId, r: Range, alloc: Alloc<'_>) -> (ExprId, List) {
-        let mut stmts = crate::scratch::vector::<StmtId>(alloc);
-        let mut params = crate::scratch::vector::<u32>(alloc);
+        let mut stmts = alloc::vec::Vec::<StmtId>::new();
+        let mut params = alloc::vec::Vec::<u32>::new();
         for (n, &orig) in pats.iter().enumerate() {
             let Some(orig) = unopt(orig).map(PatId) else {
                 params.push(NONE);
                 continue;
             };
             let (Some(&pr), Some(&row)) = (
-                self.out.buffers.0.pat_ranges.get(orig.ix()), self.out.buffers.0.pats.get(orig.ix()),
+                self.out.buffers.pat_ranges.get(orig.ix()), self.out.buffers.pats.get(orig.ix()),
             ) else {
                 self.parse_error();
                 params.push(NONE);
@@ -917,7 +910,7 @@ impl Machine<'_, '_, '_, '_> {
                 }
                 // `PAT: T` => `__argN: T`, then `let mut __argN = __argN; let PAT = __argN;`.
                 None => {
-                    let mut text = crate::scratch::string(self.scratch_allocator());
+                    let mut text = alloc::string::String::new();
                     if core::fmt::Write::write_fmt(&mut text, format_args!("__arg{n}")).is_err() {
                         self.parse_error();
                         params.push(NONE);
@@ -964,7 +957,7 @@ impl Machine<'_, '_, '_, '_> {
     /// walked breadth first (a node's children consecutive), the patterns made from the last
     /// node back, so every pattern is written after its children.
     pub(crate) fn destructuring_assign(&mut self, lhs: ExprId, rhs: ExprId) -> Expr {
-        let result = { let alloc = self.scratch_allocator(); self.destructuring_assign_in(lhs, rhs, alloc) };
+        let result = {  self.destructuring_assign_in(lhs, rhs) };
         match result {
             Some(expr) => expr,
             None => {
@@ -974,8 +967,8 @@ impl Machine<'_, '_, '_, '_> {
         }
     }
 
-    fn destructuring_assign_in(&mut self, lhs: ExprId, rhs: ExprId, alloc: Alloc<'_>) -> Option<Expr> {
-        let mut nodes = crate::scratch::vector::<Assignee>(alloc);
+    fn destructuring_assign_in(&mut self, lhs: ExprId, rhs: ExprId) -> Option<Expr> {
+        let mut nodes = alloc::vec::Vec::<Assignee>::new();
         nodes.push(self.assignee(lhs, Within::Other)?);
         let mut i = 0;
         while i < nodes.len() {
@@ -986,7 +979,7 @@ impl Machine<'_, '_, '_, '_> {
             };
             let first = u32::try_from(nodes.len()).ok()?;
             // A written assignee is a tree, with at most one visit per expression.
-            if usize::try_from(first.checked_add(n.src.len)?).ok()? > self.out.buffers.0.exprs.len() {
+            if usize::try_from(first.checked_add(n.src.len)?).ok()? > self.out.buffers.exprs.len() {
                 return None;
             }
             for k in 0..n.src.len {
@@ -994,9 +987,9 @@ impl Machine<'_, '_, '_, '_> {
                 let kid = match n.shape {
                     // The struct expression's field rows (`put_rows(f, ROW_FIELD_INIT)`): one that
                     // does not read back is a bug of the lowering, never a field skipped.
-                    Shape::Struct { .. } => FieldInit::decode(*self.out.buffers.0.rows.get(at)?).ok()?.expr,
+                    Shape::Struct { .. } => FieldInit::decode(*self.out.buffers.rows.get(at)?).ok()?.expr,
                     Shape::Place | Shape::Rest | Shape::Wild | Shape::Tuple | Shape::Slice
-                    | Shape::TupleStruct(_) => ExprId(*self.out.buffers.0.ids.get(at)?),
+                    | Shape::TupleStruct(_) => ExprId(*self.out.buffers.ids.get(at)?),
                 };
                 let mut a = self.assignee(kid, within)?;
                 a.index = k;
@@ -1007,12 +1000,12 @@ impl Machine<'_, '_, '_, '_> {
             node.kids = n.src.len;
             i += 1;
         }
-        let mut pats = crate::scratch::vector::<PatId>(alloc);
+        let mut pats = alloc::vec::Vec::<PatId>::new();
         pats.resize(nodes.len(), PatId(0));
-        let mut kids = crate::scratch::vector::<u32>(alloc);
+        let mut kids = alloc::vec::Vec::<u32>::new();
         for i in (0..nodes.len()).rev() {
             let n = *nodes.get(i)?;
-            let er = *self.out.buffers.0.expr_ranges.get(n.expr.ix())?;
+            let er = *self.out.buffers.expr_ranges.get(n.expr.ix())?;
             let first = usize::try_from(n.first).ok()?;
             let end = usize::try_from(n.first.checked_add(n.kids)?).ok()?;
             let below = nodes.get(first..end)?;
@@ -1025,7 +1018,7 @@ impl Machine<'_, '_, '_, '_> {
                     // in its list, while tuples store only its position.
                     Shape::Rest => {
                         if rest.is_some() {
-                            let at = *self.out.buffers.0.expr_ranges.get(k.expr.ix())?;
+                            let at = *self.out.buffers.expr_ranges.get(k.expr.ix())?;
                             self.diag(DiagKind::Syntax, at);
                         } else {
                             rest = Some(idx(kids.len()));
@@ -1055,32 +1048,32 @@ impl Machine<'_, '_, '_, '_> {
                     self.put_pat(Pat::TupleStruct { path, elems, rest }, er)
                 }
                 Shape::Struct { path, rest } => {
-                    let start = idx(self.out.buffers.0.rows.len());
+                    let start = idx(self.out.buffers.rows.len());
                     for (k, p) in below.iter().zip(below_pats) {
                         let at = usize::try_from(n.src.start.checked_add(k.index)?).ok()?;
-                        let init = FieldInit::decode(*self.out.buffers.0.rows.get(at)?).ok()?;
-                        let kr = *self.out.buffers.0.expr_ranges.get(k.expr.ix())?;
+                        let init = FieldInit::decode(*self.out.buffers.rows.get(at)?).ok()?;
+                        let kr = *self.out.buffers.expr_ranges.get(k.expr.ix())?;
                         { 
-                            self.out.buffers.0.rows.push(FieldPat { name: init.name, pat: *p, shorthand: false }.encode());
-                            self.out.buffers.0.row_ranges.push(kr);
+                            self.out.buffers.rows.push(FieldPat { name: init.name, pat: *p, shorthand: false }.encode());
+                            self.out.buffers.row_ranges.push(kr);
                         }
                     }
-                    let fields = List { start, len: u32::try_from(self.out.buffers.0.rows.len()).ok()?.checked_sub(start)? };
+                    let fields = List { start, len: u32::try_from(self.out.buffers.rows.len()).ok()?.checked_sub(start)? };
                     self.put_pat(Pat::Struct { path, fields, rest }, er)
                 }
             };
             *pats.get_mut(i)? = pat;
         }
         // The `let`, then each place's assignment, in the order written: a preorder walk.
-        let mut stmts = crate::scratch::vector::<u32>(alloc);
+        let mut stmts = alloc::vec::Vec::<u32>::new();
         stmts.push(self.put_stmt(Stmt::Let { pat: *pats.first()?, ty: None, init: Some(rhs), else_: None }).0);
-        let mut stack = crate::scratch::vector::<u32>(alloc);
+        let mut stack = alloc::vec::Vec::<u32>::new();
         stack.push(0);
         while let Some(i) = stack.pop() {
             let i = usize::try_from(i).ok()?;
             let n = *nodes.get(i)?;
             if let Shape::Place = n.shape {
-                let er = *self.out.buffers.0.expr_ranges.get(n.expr.ix())?;
+                let er = *self.out.buffers.expr_ranges.get(n.expr.ix())?;
                 let value = self.hygienic_local(*pats.get(i)?, er);
                 let assign = self.put_expr(Expr::Assign { lhs: n.expr, rhs: value }, er);
                 stmts.push(self.put_stmt(Stmt::Expr { expr: assign, semi: true }).0);
@@ -1095,20 +1088,20 @@ impl Machine<'_, '_, '_, '_> {
         for n in nodes.iter() {
             let mut cur = n.outer;
             while cur != n.expr {
-                let Ok(Expr::Paren(inner)) = Expr::decode(*self.out.buffers.0.exprs.get(cur.ix())?) else { return None };
+                let Ok(Expr::Paren(inner)) = Expr::decode(*self.out.buffers.exprs.get(cur.ix())?) else { return None };
                 if inner.0 >= cur.0 {
                     return None;
                 }
-                *self.out.buffers.0.exprs.get_mut(cur.ix())? = Expr::Missing.encode();
+                *self.out.buffers.exprs.get_mut(cur.ix())? = Expr::Missing.encode();
                 cur = inner;
             }
             if matches!(n.shape, Shape::Place) {
                 continue;
             }
-            if let Ok(Expr::Call { callee, .. }) = Expr::decode(*self.out.buffers.0.exprs.get(n.expr.ix())?) {
-                *self.out.buffers.0.exprs.get_mut(callee.ix())? = Expr::Missing.encode();
+            if let Ok(Expr::Call { callee, .. }) = Expr::decode(*self.out.buffers.exprs.get(n.expr.ix())?) {
+                *self.out.buffers.exprs.get_mut(callee.ix())? = Expr::Missing.encode();
             }
-            *self.out.buffers.0.exprs.get_mut(n.expr.ix())? = Expr::Missing.encode();
+            *self.out.buffers.exprs.get_mut(n.expr.ix())? = Expr::Missing.encode();
         }
         let stmts = self.put_ids_of(&stmts);
         Some(Expr::Block { stmts, tail: None, scope: self.scope(), kind: BlockKind::Plain })
@@ -1120,7 +1113,7 @@ impl Machine<'_, '_, '_, '_> {
         let mut shape = Shape::Place;
         let mut src = List { start: 0, len: 0 };
         loop {
-            match Expr::decode(*self.out.buffers.0.exprs.get(cur.ix())?) {
+            match Expr::decode(*self.out.buffers.exprs.get(cur.ix())?) {
                 Ok(Expr::Paren(inner)) => {
                     // Parentheses are emitted after their operand. Reject cycles
                     // instead of interpreting an exhausted walk as a place.
@@ -1133,13 +1126,13 @@ impl Machine<'_, '_, '_, '_> {
                 Ok(Expr::Tuple { elems }) => (shape, src) = (Shape::Tuple, elems),
                 Ok(Expr::Array { elems }) => (shape, src) = (Shape::Slice, elems),
                 Ok(Expr::Call { callee, args }) => {
-                    if let Ok(Expr::Path(path)) = Expr::decode(*self.out.buffers.0.exprs.get(callee.ix())?) {
+                    if let Ok(Expr::Path(path)) = Expr::decode(*self.out.buffers.exprs.get(callee.ix())?) {
                         (shape, src) = (Shape::TupleStruct(path), args);
                     }
                 }
                 Ok(Expr::Underscore) => shape = Shape::Wild,
                 Ok(Expr::Struct { path, fields, base }) => {
-                    let range_full = PathRef::decode(*self.out.buffers.0.paths.get(path.ix())?)
+                    let range_full = PathRef::decode(*self.out.buffers.paths.get(path.ix())?)
                         .is_ok_and(|p| p.lang == Some(LangItem::RangeFull));
                     if range_full && fields.len == 0 {
                         // `..`: a rest only among a tuple's, a slice's or a tuple struct's.
@@ -1153,20 +1146,20 @@ impl Machine<'_, '_, '_, '_> {
                             StructBase::Expr(b) => {
                                 // rustc: "functional record updates are not allowed in
                                 // destructuring assignments".
-                                let br = *self.out.buffers.0.expr_ranges.get(b.ix())?;
+                                let br = *self.out.buffers.expr_ranges.get(b.ix())?;
                                 self.diag(DiagKind::FruInDestructuringAssignment, br);
                                 true
                             }
                             StructBase::Spreads(s) => {
                                 let br = usize::try_from(s.start)
                                     .ok()
-                                    .and_then(|i| self.out.buffers.0.ids.get(i).copied())
+                                    .and_then(|i| self.out.buffers.ids.get(i).copied())
                                     .and_then(|id| usize::try_from(id).ok())
-                                    .and_then(|i| self.out.buffers.0.expr_ranges.get(i).copied())
+                                    .and_then(|i| self.out.buffers.expr_ranges.get(i).copied())
                                     .or_else(|| {
                                         usize::try_from(cur.0)
                                             .ok()
-                                            .and_then(|i| self.out.buffers.0.expr_ranges.get(i).copied())
+                                            .and_then(|i| self.out.buffers.expr_ranges.get(i).copied())
                                     })
                                     .unwrap_or(Range::new(0, 0));
                                 self.diag(DiagKind::FruInDestructuringAssignment, br);
@@ -1236,14 +1229,13 @@ mod tests {
 
     #[test]
     fn only_one_direct_pipe_placeholder_is_accepted() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         for (src, reject_last) in [
             ("fn p() { x |> f(a, _) }", false),
             ("fn p() { x |> f(_, _) }", true),
             ("fn p() { x |> f((_)) }", true),
             ("fn p() { x |> f(_, g(_)) }", true),
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(|_| "body")?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "body")?;
             let v = body.view();
             let mut diags = v.diags();
             if reject_last {
@@ -1260,9 +1252,8 @@ mod tests {
 
     #[test]
     fn nested_pipe_bindings_do_not_capture_pipe_parameter() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn p(pipe: i32) { left() |> f(right() |> g(pipe, _), _, pipe) }";
-        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(|_| "body")?;
+        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "body")?;
         let v = body.view();
         assert!(v.diags.is_empty());
         let (_, &[param]) = v.body().ok_or("body root")? else { return Err("one parameter") };
@@ -1295,10 +1286,9 @@ mod tests {
 
     #[test]
     fn deep_pipe_stage_walk_reaches_a_closure_placeholder() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let chain = " |> g(_)".repeat(1024);
         let src = std::format!("fn f() {{ x |> stage((|| bad(_)){chain}, _) }}");
-        let body = lower_body(&src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(|_| "body")?;
+        let body = lower_body(&src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "body")?;
         let v = body.view();
         let mut diags = v.diags();
         let diag = diags.next().ok_or("nested placeholder")?.map_err(|_| "diagnostic")?;
@@ -1310,13 +1300,12 @@ mod tests {
 
     #[test]
     fn indices_spelling_never_proves_bounds() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         for src in [
             "fn f(a: [u8; 1]) { for i in a.indices() { let _ = a[i]; } }",
             "fn f(a: &[u8]) { for i in ((&a).indices()) { let _ = a[i]; } }",
             "fn f(a: Soa<Row>) { for i in a.indices() {} }",
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(|_| "lower body")?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "lower body")?;
             let view = body.view();
             assert!(view.diags.is_empty(), "{src}");
             let mut loops = 0;
@@ -1334,13 +1323,12 @@ mod tests {
 
     #[test]
     fn assignment_rest_is_unique_per_sequence() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         for src in [
             "fn f() { (.., x, ..) = (1, 2); }",
             "fn f() { S(.., x, ..) = S(1, 2); }",
             "fn f() { [.., x, ..] = [1, 2]; }",
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(|_| "lower body")?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "lower body")?;
             let view = body.view();
             let mut diags = view.diags();
             let diag = diags.next().ok_or("missing diagnostic")?.map_err(|_| "diagnostic")?;
@@ -1349,7 +1337,7 @@ mod tests {
             assert!(diags.next().is_none());
         }
         let src = "fn f() { (.., S(x, ..), [.., y]) = (1, S(2), [3]); }";
-        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(|_| "lower body")?;
+        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "lower body")?;
         assert!(body.view().diags.is_empty());
         Ok(())
     }

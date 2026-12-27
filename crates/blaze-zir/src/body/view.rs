@@ -1,9 +1,6 @@
 //! Owned in-memory columns and their borrowed body view.
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::cap;
 pub use blaze_surface::Range;
 
 use crate::body::form::{
@@ -95,97 +92,97 @@ pub mod head {
 }
 
 /// A finished lowering and the item text used to interpret its ranges.
-pub struct ZirBody<'a, 't> {
-    pub columns: Columns<'a>,
+pub struct ZirBody<'t> {
+    pub columns: Columns,
     pub(crate) item: &'t str,
 }
 
-impl ZirBody<'_, '_> {
+impl ZirBody<'_> {
     /// Borrow the columns alongside their original item text.
     pub fn view(&self) -> ZirBodyView<'_> {
         self.columns.view(self.item)
     }
 }
 
-/// The columns while they are written: plain vectors in the lowering's allocator.
-pub struct Columns<'a> {
-    pub(crate) buffers: crate::scratch::Storage<'a, ColumnBuffers>,
+/// The owned columns while they are written.
+pub struct Columns {
+    pub(crate) buffers: ColumnBuffers,
     pub(crate) langs: u64,
     pub(crate) head: Head,
 }
 
 pub(crate) struct ColumnBuffers {
-    pub(crate) exprs: cap::Vec<Node>,
-    pub(crate) expr_ranges: cap::Vec<Range>,
-    pub(crate) pats: cap::Vec<Node>,
-    pub(crate) pat_ranges: cap::Vec<Range>,
-    pub(crate) stmts: cap::Vec<Node>,
-    pub(crate) types: cap::Vec<Node>,
-    pub(crate) type_ranges: cap::Vec<Range>,
-    pub(crate) type_scopes: cap::Vec<u32>,
-    pub(crate) paths: cap::Vec<Node>,
-    pub(crate) path_ranges: cap::Vec<Range>,
-    pub(crate) rows: cap::Vec<Node>,
-    pub(crate) row_ranges: cap::Vec<Range>,
-    pub(crate) ids: cap::Vec<u32>,
+    pub(crate) exprs: alloc::vec::Vec<Node>,
+    pub(crate) expr_ranges: alloc::vec::Vec<Range>,
+    pub(crate) pats: alloc::vec::Vec<Node>,
+    pub(crate) pat_ranges: alloc::vec::Vec<Range>,
+    pub(crate) stmts: alloc::vec::Vec<Node>,
+    pub(crate) types: alloc::vec::Vec<Node>,
+    pub(crate) type_ranges: alloc::vec::Vec<Range>,
+    pub(crate) type_scopes: alloc::vec::Vec<u32>,
+    pub(crate) paths: alloc::vec::Vec<Node>,
+    pub(crate) path_ranges: alloc::vec::Vec<Range>,
+    pub(crate) rows: alloc::vec::Vec<Node>,
+    pub(crate) row_ranges: alloc::vec::Vec<Range>,
+    pub(crate) ids: alloc::vec::Vec<u32>,
     // Only nonempty argument lists with labels, ordered by start in ids.
-    pub(crate) call_arg_labels: cap::Vec<(u32, List)>,
-    pub(crate) names: cap::Vec<u64>,
-    pub(crate) name_ranges: cap::Vec<Range>,
+    pub(crate) call_arg_labels: alloc::vec::Vec<(u32, List)>,
+    pub(crate) names: alloc::vec::Vec<u64>,
+    pub(crate) name_ranges: alloc::vec::Vec<Range>,
     // Sparse, ordered by NameIdx. Keep synthesized bytes outside the source
     // and expansion coordinate space used by diagnostics and hygiene.
-    pub(crate) synthetic_names: cap::Vec<(NameIdx, usize, usize)>,
-    pub(crate) synthetic_text: cap::Vec<u8>,
-    pub(crate) scopes: cap::Vec<Node>,
-    pub(crate) consts: cap::Vec<Range>,
-    pub(crate) unhandled: cap::Vec<Node>,
-    pub(crate) diags: cap::Vec<Node>,
-    pub(crate) value_reads: cap::Vec<Node>,
-    pub(crate) cfg: cap::Vec<Node>,
-    pub(crate) expanded: cap::Vec<u8>,
-    pub(crate) expansion_calls: cap::Vec<Range>,
-    pub(crate) expansion_keys: cap::Vec<ContentId>,
-    pub(crate) expansion_starts: cap::Vec<u32>,
-    pub(crate) mark_starts: cap::Vec<u32>,
-    pub(crate) mark_bytes: cap::Vec<u8>,
+    pub(crate) synthetic_names: alloc::vec::Vec<(NameIdx, usize, usize)>,
+    pub(crate) synthetic_text: alloc::vec::Vec<u8>,
+    pub(crate) scopes: alloc::vec::Vec<Node>,
+    pub(crate) consts: alloc::vec::Vec<Range>,
+    pub(crate) unhandled: alloc::vec::Vec<Node>,
+    pub(crate) diags: alloc::vec::Vec<Node>,
+    pub(crate) value_reads: alloc::vec::Vec<Node>,
+    pub(crate) cfg: alloc::vec::Vec<Node>,
+    pub(crate) expanded: alloc::vec::Vec<u8>,
+    pub(crate) expansion_calls: alloc::vec::Vec<Range>,
+    pub(crate) expansion_keys: alloc::vec::Vec<ContentId>,
+    pub(crate) expansion_starts: alloc::vec::Vec<u32>,
+    pub(crate) mark_starts: alloc::vec::Vec<u32>,
+    pub(crate) mark_bytes: alloc::vec::Vec<u8>,
 }
 
-impl<'a> Columns<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Columns<'a> {
+impl Columns {
+    pub(crate) fn new() -> Columns {
         let buffers = ColumnBuffers {
-            exprs: cap::Vec::new(),
-            expr_ranges: cap::Vec::new(),
-            pats: cap::Vec::new(),
-            pat_ranges: cap::Vec::new(),
-            stmts: cap::Vec::new(),
-            types: cap::Vec::new(),
-            type_ranges: cap::Vec::new(),
-            type_scopes: cap::Vec::new(),
-            paths: cap::Vec::new(),
-            path_ranges: cap::Vec::new(),
-            rows: cap::Vec::new(),
-            row_ranges: cap::Vec::new(),
-            ids: cap::Vec::new(),
-            call_arg_labels: cap::Vec::new(),
-            names: cap::Vec::new(),
-            name_ranges: cap::Vec::new(),
-            synthetic_names: cap::Vec::new(),
-            synthetic_text: cap::Vec::new(),
-            scopes: cap::Vec::new(),
-            consts: cap::Vec::new(),
-            unhandled: cap::Vec::new(),
-            diags: cap::Vec::new(),
-            value_reads: cap::Vec::new(),
-            cfg: cap::Vec::new(),
-            expanded: cap::Vec::new(),
-            expansion_calls: cap::Vec::new(),
-            expansion_keys: cap::Vec::new(),
-            expansion_starts: cap::Vec::new(),
-            mark_starts: cap::Vec::new(),
-            mark_bytes: cap::Vec::new(),
+            exprs: alloc::vec::Vec::new(),
+            expr_ranges: alloc::vec::Vec::new(),
+            pats: alloc::vec::Vec::new(),
+            pat_ranges: alloc::vec::Vec::new(),
+            stmts: alloc::vec::Vec::new(),
+            types: alloc::vec::Vec::new(),
+            type_ranges: alloc::vec::Vec::new(),
+            type_scopes: alloc::vec::Vec::new(),
+            paths: alloc::vec::Vec::new(),
+            path_ranges: alloc::vec::Vec::new(),
+            rows: alloc::vec::Vec::new(),
+            row_ranges: alloc::vec::Vec::new(),
+            ids: alloc::vec::Vec::new(),
+            call_arg_labels: alloc::vec::Vec::new(),
+            names: alloc::vec::Vec::new(),
+            name_ranges: alloc::vec::Vec::new(),
+            synthetic_names: alloc::vec::Vec::new(),
+            synthetic_text: alloc::vec::Vec::new(),
+            scopes: alloc::vec::Vec::new(),
+            consts: alloc::vec::Vec::new(),
+            unhandled: alloc::vec::Vec::new(),
+            diags: alloc::vec::Vec::new(),
+            value_reads: alloc::vec::Vec::new(),
+            cfg: alloc::vec::Vec::new(),
+            expanded: alloc::vec::Vec::new(),
+            expansion_calls: alloc::vec::Vec::new(),
+            expansion_keys: alloc::vec::Vec::new(),
+            expansion_starts: alloc::vec::Vec::new(),
+            mark_starts: alloc::vec::Vec::new(),
+            mark_bytes: alloc::vec::Vec::new(),
         };
         Columns {
-            buffers: crate::scratch::storage(buffers, alloc),
+            buffers: buffers,
             langs: 0,
             head: [NONE; HEAD_WORDS],
         }
@@ -196,37 +193,37 @@ impl<'a> Columns<'a> {
     pub(crate) fn view<'s>(&'s self, item: &'s str) -> ZirBodyView<'s> {
         ZirBodyView {
             item,
-            lens: Lens::of(item.len(), self.buffers.0.expanded.len()),
-            expansion_starts: &self.buffers.0.expansion_starts,
-            exprs: &self.buffers.0.exprs,
-            expr_ranges: &self.buffers.0.expr_ranges,
-            pats: &self.buffers.0.pats,
-            pat_ranges: &self.buffers.0.pat_ranges,
-            stmts: &self.buffers.0.stmts,
-            types: &self.buffers.0.types,
-            type_ranges: &self.buffers.0.type_ranges,
-            type_scopes: &self.buffers.0.type_scopes,
-            paths: &self.buffers.0.paths,
-            path_ranges: &self.buffers.0.path_ranges,
-            rows: &self.buffers.0.rows,
-            row_ranges: &self.buffers.0.row_ranges,
-            ids: &self.buffers.0.ids,
-            call_arg_labels: &self.buffers.0.call_arg_labels,
-            names: &self.buffers.0.names,
-            name_ranges: &self.buffers.0.name_ranges,
-            synthetic_names: &self.buffers.0.synthetic_names,
-            synthetic_text: &self.buffers.0.synthetic_text,
-            scopes: &self.buffers.0.scopes,
-            consts: &self.buffers.0.consts,
-            unhandled: &self.buffers.0.unhandled,
-            diags: &self.buffers.0.diags,
-            value_reads: &self.buffers.0.value_reads,
-            cfg: &self.buffers.0.cfg,
-            expanded: &self.buffers.0.expanded,
-            expansion_calls: &self.buffers.0.expansion_calls,
-            expansion_keys: &self.buffers.0.expansion_keys,
-            mark_starts: &self.buffers.0.mark_starts,
-            mark_bytes: &self.buffers.0.mark_bytes,
+            lens: Lens::of(item.len(), self.buffers.expanded.len()),
+            expansion_starts: &self.buffers.expansion_starts,
+            exprs: &self.buffers.exprs,
+            expr_ranges: &self.buffers.expr_ranges,
+            pats: &self.buffers.pats,
+            pat_ranges: &self.buffers.pat_ranges,
+            stmts: &self.buffers.stmts,
+            types: &self.buffers.types,
+            type_ranges: &self.buffers.type_ranges,
+            type_scopes: &self.buffers.type_scopes,
+            paths: &self.buffers.paths,
+            path_ranges: &self.buffers.path_ranges,
+            rows: &self.buffers.rows,
+            row_ranges: &self.buffers.row_ranges,
+            ids: &self.buffers.ids,
+            call_arg_labels: &self.buffers.call_arg_labels,
+            names: &self.buffers.names,
+            name_ranges: &self.buffers.name_ranges,
+            synthetic_names: &self.buffers.synthetic_names,
+            synthetic_text: &self.buffers.synthetic_text,
+            scopes: &self.buffers.scopes,
+            consts: &self.buffers.consts,
+            unhandled: &self.buffers.unhandled,
+            diags: &self.buffers.diags,
+            value_reads: &self.buffers.value_reads,
+            cfg: &self.buffers.cfg,
+            expanded: &self.buffers.expanded,
+            expansion_calls: &self.buffers.expansion_calls,
+            expansion_keys: &self.buffers.expansion_keys,
+            mark_starts: &self.buffers.mark_starts,
+            mark_bytes: &self.buffers.mark_bytes,
             langs: self.langs,
             head: self.head,
         }
@@ -640,11 +637,10 @@ impl<'b> ZirBodyView<'b> {
     /// locals.rs: a local item a call in the body wrote; [`crate::body::mark_site::column_of_copy`]).
     /// A range of another view is `TextAt::OtherView`; a mark row whose bytes are no mark a
     /// `TextAt::Row`.
-    pub fn marks_in<'x>(
+    pub fn marks_in(
         &self,
         r: BodyRange,
-        alloc: Alloc<'x>,
-    ) -> Result<cap::Vec<(u32, crate::body::mark_site::TextMark)>, TextAt> {
+    ) -> Result<alloc::vec::Vec<(u32, crate::body::mark_site::TextMark)>, TextAt> {
         use blaze_expand::origin_column::MARK;
         if r.lens != self.lens {
             return Err(TextAt::OtherView(r));
@@ -657,7 +653,7 @@ impl<'b> ZirBodyView<'b> {
             return Err(bad);
         }
         let count = past.checked_sub(first).ok_or(bad)?;
-        let mut out = cap::Vec::with_capacity(count.min(1024));
+        let mut out = alloc::vec::Vec::with_capacity(count.min(1024));
         for i in first..past {
             let bytes = self.mark_bytes.chunks_exact(MARK).nth(i).ok_or(bad)?;
             let mark = crate::body::mark_site::TextMark::from_bytes(bytes).ok_or(bad)?;
@@ -670,10 +666,9 @@ impl<'b> ZirBodyView<'b> {
     /// The concatenated UTF-8 text of all expansions appended to this view (`expansion_text(0..)`),
     /// paired with every mark row inside that buffer (offsets relative to the start of the
     /// expanded buffer). Returns `Ok(None)` when the view recorded no marked expansion tokens.
-    pub fn expanded_marks<'x>(
+    pub fn expanded_marks(
         &self,
-        alloc: Alloc<'x>,
-    ) -> Result<Option<(&'b str, cap::Vec<(u32, crate::body::mark_site::TextMark)>)>, TextAt> {
+    ) -> Result<Option<(&'b str, alloc::vec::Vec<(u32, crate::body::mark_site::TextMark)>)>, TextAt> {
         use blaze_expand::origin_column::{MARK, TextMark};
         if self.mark_starts.is_empty() {
             return Ok(None);
@@ -685,7 +680,7 @@ impl<'b> ZirBodyView<'b> {
         if first == self.mark_starts.len() { return Ok(None); }
         if self.mark_starts.len() > self.mark_bytes.len() / MARK { return Err(bad); }
         let count = self.mark_starts.len() - first;
-        let mut out = cap::Vec::<(u32, TextMark)>::with_capacity(count.min(1024));
+        let mut out = alloc::vec::Vec::<(u32, TextMark)>::with_capacity(count.min(1024));
         for (i, &start) in self.mark_starts.iter().enumerate().skip(first) {
             let rel = start.checked_sub(item_len).ok_or(bad)?;
             if rel >= self.lens.expanded_len { return Err(bad); }
@@ -947,7 +942,7 @@ impl<'b> ZirBodyView<'b> {
     }
 
     fn result_prefix_name(&self, segment: Segment, next: Segment) -> Result<Option<&'b str>, TextAt> {
-        use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
+        use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
         if segment.has_args || segment.args.len != 0 {
             return Ok(None);
@@ -964,7 +959,7 @@ impl<'b> ZirBodyView<'b> {
                     TokenKind::Whitespace | TokenKind::LineComment { .. }
                     | TokenKind::BlockComment { terminated: true, .. }
                 );
-                let mut kinds = tokenize(gap, FrontmatterAllowed::No, Cpu::BASELINE).map(|t| t.kind);
+                let mut kinds = tokenize(gap, FrontmatterAllowed::No).map(|t| t.kind);
                 if kinds.find(|&kind| !trivia(kind)) != Some(TokenKind::Colon)
                     || kinds.next() != Some(TokenKind::Colon) || !kinds.all(trivia)
                 {
@@ -1431,9 +1426,8 @@ mod tests {
     fn signature_metadata_rejects_mismatched_rows() -> Result<(), &'static str> {
         use crate::body::{CallableCapture, GenericParam, Param, RowIdx, TypeRef, NONE};
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f<'a, out T, comptime N: usize>(x: fn[move](T) = fallback) {}";
-        let mut sig = lower_signature_with_extensions(src, Edition::E2024, Extensions::ALL_BLAZE, &mut TestCfg, alloc)
+        let mut sig = lower_signature_with_extensions(src, Edition::E2024, Extensions::ALL_BLAZE, &mut TestCfg)
             .map_err(|_| "lower signature metadata")?;
         let param = RowIdx(sig.view().list(head::PARAMS).start);
         let row = sig.view().row(param).map_err(|_| "parameter row")?;
@@ -1444,7 +1438,7 @@ mod tests {
             assert!(Param::decode(super::Node { flags, ..row }).is_err());
         }
         assert!(Param::decode(super::Node { c: NONE, ..row }).is_err());
-        let slot = sig.columns.buffers.0.rows.get_mut(crate::wide(param.0)).ok_or("param")?;
+        let slot = sig.columns.buffers.rows.get_mut(crate::wide(param.0)).ok_or("param")?;
         slot.c = NONE - 1;
         assert_eq!(sig.view().param_default(param), None);
 
@@ -1452,16 +1446,16 @@ mod tests {
         let Ok(TypeRef::FnPtr { params, .. }) = sig.view().ty(ty) else { return Err("fn pointer type") };
         assert_eq!(sig.view().fn_ptr_capture(ty), Some(CallableCapture::Move));
         let index = crate::wide(params.start);
-        let slot = sig.columns.buffers.0.rows.get_mut(index).ok_or("pointer parameter")?;
+        let slot = sig.columns.buffers.rows.get_mut(index).ok_or("pointer parameter")?;
         let original = slot.b;
         slot.b = NONE;
         assert_eq!(sig.view().fn_ptr_capture(ty), None);
-        let slot = sig.columns.buffers.0.rows.get_mut(index).ok_or("pointer parameter")?;
+        let slot = sig.columns.buffers.rows.get_mut(index).ok_or("pointer parameter")?;
         slot.b = NONE - 1;
         assert_eq!(sig.view().fn_ptr_capture(ty), None);
-        sig.columns.buffers.0.rows.get_mut(index).ok_or("restore pointer parameter")?.b = original;
+        sig.columns.buffers.rows.get_mut(index).ok_or("restore pointer parameter")?.b = original;
         assert_eq!(sig.view().fn_ptr_capture(ty), Some(CallableCapture::Move));
-        let slot = sig.columns.buffers.0.types.get_mut(crate::wide(ty.0)).ok_or("type")?;
+        let slot = sig.columns.buffers.types.get_mut(crate::wide(ty.0)).ok_or("type")?;
         slot.flags |= 1 << 14;
         assert!(sig.view().ty(ty).is_err());
         assert_eq!(sig.view().fn_ptr_capture(ty), None);
@@ -1471,7 +1465,7 @@ mod tests {
         assert!(matches!(GenericParam::decode(lifetime), Ok(GenericParam::Lifetime { .. })));
         assert!(GenericParam::decode(super::Node { flags: 1 << 8, ..lifetime }).is_err());
         let constant = RowIdx(generics.start.checked_add(2).ok_or("generic offset")?);
-        let slot = sig.columns.buffers.0.rows.get_mut(crate::wide(constant.0)).ok_or("const")?;
+        let slot = sig.columns.buffers.rows.get_mut(crate::wide(constant.0)).ok_or("const")?;
         assert!(matches!(GenericParam::decode(*slot), Ok(GenericParam::Const { .. })));
         slot.flags |= 1 << 8;
         assert!(GenericParam::decode(*slot).is_err());
@@ -1481,9 +1475,8 @@ mod tests {
 
     #[test]
     fn package_marker_requires_crate_visibility() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut sig = lower_signature_with_extensions(
-            "pub(pkg) struct S(pub(pkg) u8);", Edition::E2024, Extensions::ALL_BLAZE, &mut TestCfg, alloc,
+            "pub(pkg) struct S(pub(pkg) u8);", Edition::E2024, Extensions::ALL_BLAZE, &mut TestCfg,
         ).map_err(|_| "lower package visibility")?;
         let view = sig.view();
         assert_eq!(view.vis_is_pkg(), Some(true));
@@ -1502,10 +1495,9 @@ mod tests {
     fn body_metadata_rejects_bad_hazards_and_is_arms() -> Result<(), &'static str> {
         use crate::body::{ExprId, machine::sig};
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "unsafe(ffi) fn f() { unsafe(ptr) { x is Some(v) } }";
         let mut body = lower_body_with_extensions(
-            src, Edition::E2024, Extensions::ALL_BLAZE, &mut TestCfg, &mut NoModule, alloc,
+            src, Edition::E2024, Extensions::ALL_BLAZE, &mut TestCfg, &mut NoModule,
         )
             .map_err(|_| "lower body metadata")?;
         let view = body.view();
@@ -1518,26 +1510,25 @@ mod tests {
         for invalid in [1, 0x100, 0x201, 0x300] {
             body.columns.head[head::FLAGS] = flags | (invalid << sig::HAZARD_SHIFT);
             assert_eq!(body.view().fn_hazards(), None);
-            body.columns.buffers.0.exprs.get_mut(block.ix()).ok_or("block")?.e = invalid;
+            body.columns.buffers.exprs.get_mut(block.ix()).ok_or("block")?.e = invalid;
             assert!(body.view().expr(block).is_err());
             assert_eq!(body.view().block_hazards(block), None);
         }
-        body.columns.buffers.0.exprs.get_mut(boolean.ix()).ok_or("match")?.c = 1;
+        body.columns.buffers.exprs.get_mut(boolean.ix()).ok_or("match")?.c = 1;
         assert_eq!(body.view().is_pattern_expr(boolean), None);
         Ok(())
     }
 
     #[test]
     fn result_error_rejects_invalid_ok_type_id() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f() -> Result<u8, _> { todo!() }";
-        let mut sig = lower_signature(src, Edition::E2024, &mut TestCfg, alloc)
+        let mut sig = lower_signature(src, Edition::E2024, &mut TestCfg)
             .map_err(|_| "lower signature")?;
         let Ok(FnResultError::Inferred { ok, .. }) = sig.view().fn_result_error() else {
             return Err("expected inferred error");
         };
         let valid = GenericArg::Type(ok).encode();
-        let rows = &mut sig.columns.buffers.0.rows;
+        let rows = &mut sig.columns.buffers.rows;
         let first = rows.iter_mut().find(|row| **row == valid).ok_or("missing ok argument")?;
         *first = GenericArg::Type(TypeId(u32::MAX)).encode();
         assert_eq!(
@@ -1549,8 +1540,7 @@ mod tests {
 
     #[test]
     fn delegation_reads_only_valid_view_ranges() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut columns = Columns::new_in(alloc);
+        let mut columns = Columns::new();
         let text = "by self.inner";
         assert_eq!(columns.view(text).delegate_expr(), None);
         columns.head[head::DELEGATE] = 3;
@@ -1562,9 +1552,8 @@ mod tests {
 
     #[test]
     fn type_scope_tracks_nested_blocks_even_without_paths() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f() { let a: [u8; A]; { let b: [_; B]; } let c: [u8; C]; }";
-        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc)
+        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule)
             .map_err(|_| "lower nested blocks")?;
         let view = body.view();
         let count = u32::try_from(view.types.len()).map_err(|_| "type count overflow")?;

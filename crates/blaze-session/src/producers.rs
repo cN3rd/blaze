@@ -333,7 +333,7 @@ fn compiled_subsystem_code_ids_with(inputs: &ProducerInputs) -> Result<Subsystem
             ] }),
             Row::Lowering => roots(row, &const { [
                 code_id_of(blaze_zir::body::lower_body_expanding_marked_in_context_with_extensions),
-                code_id_of(blaze_zir::body::lower_signature_in_context_with_extensions_and_scratch),
+                code_id_of(blaze_zir::body::lower_signature_in_context_with_extensions),
                 code_id_of(blaze_zir::body::lower_anon_const_expanding_with_marks_and_extensions),
             ] }),
             Row::BodyChecker => roots(row, &const { [

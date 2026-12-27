@@ -1,8 +1,3 @@
-//! Keep test allocations tied to their original grant through assertions and unwinding.
-
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 
 #[allow(dead_code)]
 pub(crate) fn pinned_library(workspace: &std::path::Path) -> Result<std::path::PathBuf, String> {
@@ -40,8 +35,14 @@ pub(crate) fn pinned_library(workspace: &std::path::Path) -> Result<std::path::P
     Err(format!("no cached or installed rust-src for {nightly}"))
 }
 
-pub(crate) fn guarded<T>(
-     value: T, _alloc: Alloc<'_>,
-) -> T {
-    value
+#[allow(dead_code)]
+pub(crate) fn assert_oracle_failure<O: blaze_sim::Outcome>(
+    config: blaze_sim::Config,
+    run: impl FnMut(&blaze_sim::Tape) -> O,
+    expected: &str,
+) {
+    use blaze_sim::{Origin, Verdict};
+    let verdict = blaze_sim::search(config, run);
+    assert!(matches!(&verdict, Verdict::Failed(f)
+        if f.failure.origin == Origin::Oracle && f.failure.text.starts_with(expected)), "{verdict:?}");
 }

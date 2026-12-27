@@ -182,13 +182,13 @@ pub fn detect_verification_enabled(text: &str) -> VerificationEnabled {
 
 /// The file scanner and syntax detection must agree about where Rust tokens can begin.
 pub(super) fn after_shebang(text: &str) -> &str {
-    use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind as K, tokenize};
+    use rustc_lexer::{FrontmatterAllowed, TokenKind as K, tokenize};
 
     let source = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     // A script's shebang is absent when the first non-trivia token after #! is [.
     if let Some(tail) = source.strip_prefix("#!") {
         if !tail.starts_with('[') {
-            let first = tokenize(tail, FrontmatterAllowed::No, Cpu::BASELINE).find(|t| !matches!(
+            let first = tokenize(tail, FrontmatterAllowed::No).find(|t| !matches!(
                 t.kind, K::Whitespace | K::LineComment { doc_style: None }
                     | K::BlockComment { doc_style: None, .. }
             ));
@@ -202,7 +202,7 @@ pub(super) fn after_shebang(text: &str) -> &str {
 
 /// Read the file-level verification setting without enabling syntax extensions.
 pub fn syntax_settings(text: &str) -> (Extensions, VerificationEnabled) {
-    use blaze_lex::{Cpu, DocStyle, FrontmatterAllowed, TokenKind as K, tokenize};
+    use rustc_lexer::{DocStyle, FrontmatterAllowed, TokenKind as K, tokenize};
 
     let mut verification = VerificationEnabled::Disabled;
     if u32::try_from(text.len()).is_err() { return (Extensions::NONE, verification); }
@@ -215,7 +215,7 @@ pub fn syntax_settings(text: &str) -> (Extensions, VerificationEnabled) {
     // Brackets inside strings and commas inside comments do not delimit attributes
     // or features. Read just the leading tokens, without materializing a token list.
     let mut offset = 0usize;
-    let mut words = tokenize(source, FrontmatterAllowed::Yes, Cpu::BASELINE).filter_map(|token| {
+    let mut words = tokenize(source, FrontmatterAllowed::Yes).filter_map(|token| {
         let start = offset;
         offset = offset.checked_add(wide(token.len))?;
         if matches!(
@@ -294,8 +294,8 @@ pub fn place_bytes(
 }
 
 /// Literal forms recognized at token boundaries and inside skipped bodies.
-pub const fn skip_options(edition: Edition) -> blaze_lex::SkipOptions {
-    use blaze_lex::SkipOptions;
+pub const fn skip_options(edition: Edition) -> crate::SkipOptions {
+    use crate::SkipOptions;
     match edition {
         Edition::E2015 | Edition::E2018 => SkipOptions::RUST_2015,
         Edition::E2021 => SkipOptions::RUST_2021,
@@ -337,8 +337,7 @@ mod tests {
 
     #[test]
     fn comptime_patterns_enable_metatype_values_in_eager_and_deferred_bodies() -> Result<(), &'static str> {
-        use crate::{ItemIdx, ZirFile, lower_file, scratch::guard};
-        let alloc = blaze_own::testing::heap().alloc();
+        use crate::{ItemIdx, ZirFile, lower_file};
         for source in [
             "fn discard(comptime _: u8) -> type { type }",
             "fn borrow(comptime ref x: u8) -> type { type }",
@@ -350,11 +349,11 @@ mod tests {
             "comptime fn generic<T = u8>(x: T) -> type where T: Copy { type }",
         ] {
             {
-                let eager = guard(ZirFile::parse(source, alloc).map_err(|_| "parse comptime function")?, alloc);
+                let eager = ZirFile::parse(source).map_err(|_| "parse comptime function")?;
                 assert_eq!(eager.item_count(), 1, "{source}");
-                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE, alloc)
-                    .map_err(|_| "outline comptime function")?, alloc);
-                let body = guard(outline.lower_body(ItemIdx(0), alloc).map_err(|_| "parse deferred body")?, alloc);
+                let outline = lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE)
+                    .map_err(|_| "outline comptime function")?;
+                let body = outline.lower_body(ItemIdx(0)).map_err(|_| "parse deferred body")?;
                 assert!(!body.view().tags.is_empty(), "{source}");
             }
         }
@@ -363,20 +362,19 @@ mod tests {
 
     #[test]
     fn error_unions_preserve_comptime_parameter_scope() -> Result<(), &'static str> {
-        use crate::{ItemIdx, lower, lower_file, scratch::guard};
-        let alloc = blaze_own::testing::heap().alloc();
+        use crate::{ItemIdx, lower, lower_file};
         for source in [
             "fn f(a: A | B, comptime x: u32) { let _ = type::make(); }",
             "fn f(a: (A) | B, comptime x: u32) { let _ = type::make(); }",
             "fn f(a: Foo<A> | B, comptime x: u32) { let _ = type::make(); }",
         ] {
             {
-                let eager = guard(lower::parse(source, parser::Edition::CURRENT, Extensions::ERROR_UNIONS, Disabled, false, alloc)
-                    .map_err(|_| "parse function with error union")?, alloc);
+                let eager = lower::parse(source, parser::Edition::CURRENT, Extensions::ERROR_UNIONS, Disabled, false)
+                    .map_err(|_| "parse function with error union")?;
                 assert_eq!(eager.item_count(), 1, "{source}");
-                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::ERROR_UNIONS, alloc)
-                    .map_err(|_| "outline function with error union")?, alloc);
-                let body = guard(outline.lower_body(ItemIdx(0), alloc).map_err(|_| "parse deferred body")?, alloc);
+                let outline = lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::ERROR_UNIONS)
+                    .map_err(|_| "outline function with error union")?;
+                let body = outline.lower_body(ItemIdx(0)).map_err(|_| "parse deferred body")?;
                 assert!(!body.view().tags.is_empty(), "{source}");
             }
         }
@@ -385,8 +383,7 @@ mod tests {
 
     #[test]
     fn comptime_closure_parameters_do_not_qualify_the_enclosing_body() -> Result<(), &'static str> {
-        use crate::{ItemIdx, ParseError, ZirFile, lower_file, scratch::guard};
-        let alloc = blaze_own::testing::heap().alloc();
+        use crate::{ItemIdx, ParseError, ZirFile, lower_file};
         for source in [
             "fn f(_: [u8; (|comptime x: u32| x)(1)]) { let _ = type::make(); }",
             "fn f(_: [u8; (move |comptime x: u32| x)(1)]) { let _ = type::make(); }",
@@ -394,12 +391,12 @@ mod tests {
             "fn f(_: [u8; { let _ = |comptime x: u32| x; 1 }]) { let _ = type::make(); }",
         ] {
             {
-                let eager = guard(ZirFile::parse(source, alloc), alloc);
-                assert!(matches!(&*eager, Err(ParseError::Syntax { .. })), "{source}");
-                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE, alloc)
-                    .map_err(|_| "outline function with closure in array length")?, alloc);
-                let body = guard(outline.lower_body(ItemIdx(0), alloc), alloc);
-                assert!(matches!(&*body, Err(ParseError::Syntax { .. })), "{source}");
+                let eager = ZirFile::parse(source);
+                assert!(matches!(&eager, Err(ParseError::Syntax { .. })), "{source}");
+                let outline = lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE)
+                    .map_err(|_| "outline function with closure in array length")?;
+                let body = outline.lower_body(ItemIdx(0));
+                assert!(matches!(&body, Err(ParseError::Syntax { .. })), "{source}");
             }
         }
         Ok(())
@@ -407,17 +404,16 @@ mod tests {
 
     #[test]
     fn missing_comptime_return_type_preserves_next_alias() -> Result<(), &'static str> {
-        use crate::{ZirFile, ParseError, lower_file, scratch::guard};
-        let alloc = blaze_own::testing::heap().alloc();
+        use crate::{ZirFile, ParseError, lower_file};
         for source in [
             "comptime fn broken() -> ; type Next = u8;",
             "comptime fn broken() -> type Next = u8;",
         ] {
             {
-                let eager = guard(ZirFile::parse(source, alloc), alloc);
-                assert!(matches!(&*eager, Err(ParseError::Syntax { .. })), "{source}");
-                let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE, alloc)
-                    .map_err(|_| "recover after missing return type")?, alloc);
+                let eager = ZirFile::parse(source);
+                assert!(matches!(&eager, Err(ParseError::Syntax { .. })), "{source}");
+                let outline = lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE)
+                    .map_err(|_| "recover after missing return type")?;
                 assert_eq!(outline.item_name_text(1), "Next", "{source}");
             }
         }

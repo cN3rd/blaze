@@ -1,24 +1,22 @@
 #[cfg(test)]
 mod tests {
-    use blaze_own::Alloc;
     use alloc::string::String;
     use blaze_surface::{Edition, ItemIndex};
 
     use crate::names_digest::{lowered_one_by_one, names_digest};
-    use crate::scratch::{Guarded, string};
 
     use crate::file_items::digest::{BATCH, BATCH_BYTES};
     use crate::file_items::{self, Outline, OutlineScratch};
 
     /// The outline of `text` (edition 2024) in `alloc`, grown in a scratch of its own.
-    fn outline<'a>(text: &str, alloc: Alloc<'a>) -> Outline {
-        OutlineScratch::new_in(alloc).outline(text, Edition::E2024, alloc)
+    fn outline(text: &str) -> Outline {
+        OutlineScratch::new().outline(text, Edition::E2024)
     }
 
     /// Every form the names-message encoder has an arm for, then enough entries to fill more than one batch,
     /// one of them with an attribute longer than a batch's bytes.
-    fn fixture<'a>(alloc: Alloc<'a>) -> String {
-        let mut text = string(alloc);
+    fn fixture() -> String {
+        let mut text = alloc::string::String::new();
         text.push_str(
             "#![no_std]\n\
              extern crate alloc as a;\nextern crate core as _;\nextern crate std;\n\
@@ -40,7 +38,8 @@ mod tests {
         }
         text.push_str("\")] fn long() {}\n");
         for at in 0..3 * BATCH + 5 {
-            blaze_own::format_into!(&mut text, "pub fn f{at}(a: u8) -> u8 {{ a }}\n");
+            use core::fmt::Write;
+            writeln!(text, "pub fn f{at}(a: u8) -> u8 {{ a }}").unwrap();
         }
         text
     }
@@ -51,16 +50,15 @@ mod tests {
     /// the last entry; the fixture crosses each of the three.
     #[test]
     fn side_by_side_is_one_hasher_an_entry() -> Result<(), core::num::TryFromIntError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let text = { fixture(alloc) };
-        let outline = outline(&text, alloc);
+        let text = { fixture() };
+        let outline = outline(&text);
         assert!(outline.items().len() > 3 * BATCH + 40, "{} entries", outline.items().len());
         assert!(outline.errors().is_empty(), "{:?}", outline.errors());
         for (at, item) in outline.items().iter().enumerate() {
             let calls_macros =
                 item.parent.map_or(true, |parent| lowered_one_by_one(outline.item(parent).detail));
             let one = {
-                names_digest(&text, Edition::E2024.byte(), item, outline.attrs(item), calls_macros, alloc)
+                names_digest(&text, Edition::E2024.byte(), item, outline.attrs(item), calls_macros)
             };
             let index = ItemIndex(u32::try_from(at)?);
             assert_eq!(outline.names_digest(index), one, "entry {at}: {item:?}");
@@ -70,13 +68,12 @@ mod tests {
 
     #[test]
     fn bare_test_and_bench_fn_body_edits_do_not_move_surface() {
-        let alloc = blaze_own::testing::heap().alloc();
         let before =
             "#[test]\nfn my_test() { let x = 1; }\n#[bench]\nfn my_bench() { let y = 2; }\n";
         let after =
             "#[test]\nfn my_test() { let x = 999; }\n#[bench]\nfn my_bench() { let y = 888; }\n";
-        let o_before = outline(before, alloc);
-        let o_after = outline(after, alloc);
+        let o_before = outline(before);
+        let o_after = outline(after);
         assert_eq!(
             o_before.surface(),
             o_after.surface(),
@@ -86,7 +83,7 @@ mod tests {
         // Changing the attribute itself MUST still move Outline::surface().
         let attr_changed =
             "#[inline]\nfn my_test() { let x = 1; }\n#[bench]\nfn my_bench() { let y = 2; }\n";
-        let o_attr = outline(attr_changed, alloc);
+        let o_attr = outline(attr_changed);
         assert_ne!(
             o_before.surface(),
             o_attr.surface(),
@@ -96,7 +93,7 @@ mod tests {
         // Adding an item/macro inside the body (`body_holds_items = true`) MUST move surface.
         let with_item =
             "#[test]\nfn my_test() { struct Inner; }\n#[bench]\nfn my_bench() { let y = 2; }\n";
-        let o_item = outline(with_item, alloc);
+        let o_item = outline(with_item);
         assert_ne!(
             o_before.surface(),
             o_item.surface(),
@@ -107,26 +104,25 @@ mod tests {
         let param_before = "#[test(foo)]\nfn p() { let x = 1; }\n";
         let param_after = "#[test(foo)]\nfn p() { let x = 2; }\n";
         assert_ne!(
-            outline(param_before, alloc).surface(),
-            outline(param_after, alloc).surface(),
+            outline(param_before).surface(),
+            outline(param_after).surface(),
             "#[test(args)] must hash the whole item into Outline::surface()"
         );
         let struct_before = "#[test]\nstruct S { a: u8 }\n";
         let struct_after = "#[test]\nstruct S { a: u16 }\n";
         assert_ne!(
-            outline(struct_before, alloc).surface(),
-            outline(struct_after, alloc).surface(),
+            outline(struct_before).surface(),
+            outline(struct_after).surface(),
             "#[test] on non-fn item must hash the whole item into Outline::surface()"
         );
     }
 
     #[test]
     fn std_expr_macros_in_fn_body_edits_do_not_move_surface() {
-        let alloc = blaze_own::testing::heap().alloc();
         let before = "#[test]\nfn test_19_9() {\n    let x = 1;\n    assert_eq!(x, 1);\n    assert!(x != 2);\n    let s = format!(\"v={}\", x);\n    let v = vec![1, 2];\n    println!(\"{} {:?}\", s, v);\n}\n";
         let after = "#[test]\nfn test_19_9() {\n    let x = 42;\n    assert_eq!(x, 42);\n    assert!(x != 99);\n    let s = format!(\"val={} {}\", x, x + 1);\n    let v = vec![10, 20, 30];\n    println!(\"out={} {:?}\", s, v);\n}\n";
-        let o_before = outline(before, alloc);
-        let o_after = outline(after, alloc);
+        let o_before = outline(before);
+        let o_after = outline(after);
         assert_eq!(
             o_before.surface(),
             o_after.surface(),
@@ -137,8 +133,8 @@ mod tests {
         let qual_before = "#[test]\nfn q() { std::assert_eq!(1, 1); }\n";
         let qual_after = "#[test]\nfn q() { std::assert_eq!(1, 2); }\n";
         assert_ne!(
-            outline(qual_before, alloc).surface(),
-            outline(qual_after, alloc).surface(),
+            outline(qual_before).surface(),
+            outline(qual_after).surface(),
             "path-qualified std::assert_eq! must hash whole into Outline::surface()"
         );
 
@@ -146,8 +142,8 @@ mod tests {
         let custom_before = "fn c() { my_macro!(1); }\n";
         let custom_after = "fn c() { my_macro!(2); }\n";
         assert_ne!(
-            outline(custom_before, alloc).surface(),
-            outline(custom_after, alloc).surface(),
+            outline(custom_before).surface(),
+            outline(custom_after).surface(),
             "unknown macro call must hash whole into Outline::surface()"
         );
 
@@ -155,23 +151,22 @@ mod tests {
         let arg_item_before = "fn a() { assert_eq!({ struct S; 1 }, 1); }\n";
         let arg_item_after = "fn a() { assert_eq!({ struct S; 2 }, 1); }\n";
         assert_ne!(
-            outline(arg_item_before, alloc).surface(),
-            outline(arg_item_after, alloc).surface(),
+            outline(arg_item_before).surface(),
+            outline(arg_item_after).surface(),
             "nested item inside std macro arg must hash whole into Outline::surface()"
         );
     }
 
     #[test]
     fn head_block_and_call_cfg_gates_move_names_digest() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         // Changing `#[cfg(any())]` -> `#[cfg(all())]` on a fn param around a scanned head block
         // (whose only macro is a bare std expr macro) MUST change `Outline::surface()`.
         let fn_off = "fn f(#[cfg(any())] _: [u8; { matches!(0, 0) as usize }]) {}\n";
         let fn_on = "fn f(#[cfg(all())] _: [u8; { matches!(0, 0) as usize }]) {}\n";
         assert_ne!(
-            file_items::outline(fn_off, Edition::E2024, alloc).surface(),
-            file_items::outline(fn_on, Edition::E2024, alloc).surface(),
+            file_items::outline(fn_off, Edition::E2024).surface(),
+            file_items::outline(fn_on, Edition::E2024).surface(),
             "changing #[cfg] on a fn param around a scanned head block must move Outline::surface()"
         );
 
@@ -179,8 +174,8 @@ mod tests {
         let fn_param0 = "fn f(#[cfg(any())] _: u8, _: [u8; { matches!(0, 0) as usize }]) {}\n";
         let fn_param1 = "fn f(_: u8, #[cfg(any())] _: [u8; { matches!(0, 0) as usize }]) {}\n";
         assert_ne!(
-            file_items::outline(fn_param0, Edition::E2024, alloc).surface(),
-            file_items::outline(fn_param1, Edition::E2024, alloc).surface(),
+            file_items::outline(fn_param0, Edition::E2024).surface(),
+            file_items::outline(fn_param1, Edition::E2024).surface(),
             "moving #[cfg] from an unrelated param onto the scanned head block param must move Outline::surface()"
         );
 
@@ -190,8 +185,8 @@ mod tests {
         let tup_on =
             "struct T(#[cfg_attr(all(), cfg(all()))] [u8; { matches!(0, 0) as usize }]);\n";
         assert_ne!(
-            file_items::outline(tup_off, Edition::E2024, alloc).surface(),
-            file_items::outline(tup_on, Edition::E2024, alloc).surface(),
+            file_items::outline(tup_off, Edition::E2024).surface(),
+            file_items::outline(tup_on, Edition::E2024).surface(),
             "changing #[cfg_attr(..., cfg(...))] on a tuple field around a scanned head block must move Outline::surface()"
         );
 
@@ -199,15 +194,15 @@ mod tests {
         let call_off = "fn f(#[cfg(any())] _: [u8; make_len!()]) {}\n";
         let call_on = "fn f(#[cfg(all())] _: [u8; make_len!()]) {}\n";
         assert_ne!(
-            file_items::outline(call_off, Edition::E2024, alloc).surface(),
-            file_items::outline(call_on, Edition::E2024, alloc).surface(),
+            file_items::outline(call_off, Edition::E2024).surface(),
+            file_items::outline(call_on, Edition::E2024).surface(),
             "changing #[cfg] on a direct head macro call must move Outline::surface()"
         );
         let raw_off = "fn f(#[r#cfg(any())] _: [u8; { matches!(0, 0) as usize }]) {}\n";
         let raw_on = "fn f(#[r#cfg(all())] _: [u8; { matches!(0, 0) as usize }]) {}\n";
         assert_ne!(
-            file_items::outline(raw_off, Edition::E2024, alloc).surface(),
-            file_items::outline(raw_on, Edition::E2024, alloc).surface(),
+            file_items::outline(raw_off, Edition::E2024).surface(),
+            file_items::outline(raw_on, Edition::E2024).surface(),
             "changing #[r#cfg] on a scanned head block param must move Outline::surface()"
         );
 
@@ -229,8 +224,8 @@ mod tests {
             ("fn signature", "fn f(_: [u8; line!(A)]) {}\n", "fn f(_: [u8; line!(B)]) {}\n"),
         ] {
             assert_ne!(
-                file_items::outline(before, Edition::E2024, alloc).surface(),
-                file_items::outline(after, Edition::E2024, alloc).surface(),
+                file_items::outline(before, Edition::E2024).surface(),
+                file_items::outline(after, Edition::E2024).surface(),
                 "changing shadowed `line!(A)` -> `line!(B)` in {what} must move Outline::surface()"
             );
         }
@@ -238,7 +233,6 @@ mod tests {
 
     #[test]
     fn body_elided_surface_digest_ignores_ordinary_stmts_around_inner_items_and_macros() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
 
         // 1. Plain fn body edit (including byte-length shift before downstream items) keeps
         //    `Outline::surface()` equal and preserves live item body span lookup in `FileItemsView`.
@@ -256,8 +250,8 @@ mod tests {
                 match op { _ => Some(\"y\") }\n\
             }\n\
             pub(super) fn inbounds_step(offset: i128) -> i128 { offset }\n";
-        let o_plain_before = outline(plain_before, alloc);
-        let o_plain_after = outline(plain_after, alloc);
+        let o_plain_before = outline(plain_before);
+        let o_plain_after = outline(plain_after);
         assert_eq!(
             o_plain_before.surface(),
             o_plain_after.surface(),
@@ -315,15 +309,15 @@ mod tests {
                 extra_hint + LIMIT + COUNT + (f(1) as usize) + (p as usize)\n\
             }\n";
         assert_eq!(
-            outline(rich_before, alloc).surface(),
-            outline(rich_after, alloc).surface(),
+            outline(rich_before).surface(),
+            outline(rich_after).surface(),
             "editing ordinary statements around inner items, custom macros, and #[allow] must not move Outline::surface()"
         );
 
         // 3. Large function with > 128 non-written blocks + a custom macro call still elides
         //    ordinary statements without hitting any fixed block cap.
         let make_many_blocks = |val: &str| {
-            let mut s = string(alloc);
+            let mut s = alloc::string::String::new();
             s.push_str("pub fn big() {\n");
             for _ in 0..140 {
                 s.push_str("    if true { let _ = ");
@@ -336,8 +330,8 @@ mod tests {
         let big_before = make_many_blocks("1");
         let big_after = make_many_blocks("2");
         assert_eq!(
-            outline(big_before.as_str(), alloc).surface(),
-            outline(big_after.as_str(), alloc).surface(),
+            outline(big_before.as_str()).surface(),
+            outline(big_after.as_str()).surface(),
             "editing ordinary statements across > 128 non-written blocks must not move Outline::surface()"
         );
         Ok(())
@@ -345,7 +339,6 @@ mod tests {
 
     #[test]
     fn body_elided_surface_digest_invalidates_on_every_name_affecting_edit() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         for (what, before, after) in [
             ("visibility pub", "fn f() { let x = 1; }\n", "pub fn f() { let x = 1; }\n"),
@@ -463,8 +456,8 @@ mod tests {
             ),
         ] {
             assert_ne!(
-                outline(before, alloc).surface(),
-                outline(after, alloc).surface(),
+                outline(before).surface(),
+                outline(after).surface(),
                 "editing {what} MUST move Outline::surface()"
             );
         }

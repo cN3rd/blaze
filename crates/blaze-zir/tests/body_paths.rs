@@ -7,15 +7,11 @@ mod tests {
     };
     use blaze_zir::nested::{NestedKind, scan};
 
-    fn alloc() -> blaze_own::Alloc<'static> {
-        blaze_own::testing::heap().alloc()
-    }
-
     type Row<'t> = (PathKind, &'t [&'t str], Option<&'t str>);
 
     fn check_bindings(item: &str, kind: NestedKind, expected: &[Row<'_>]) {
         let mut seen = 0;
-        let whole = use_bindings(item, kind, alloc(), &mut |b: UseBinding<'_>| {
+        let whole = use_bindings(item, kind, &mut |b: UseBinding<'_>| {
             assert_eq!((b.path.kind, b.path.segments(), b.binds), expected[seen]);
             seen += 1;
         });
@@ -47,7 +43,7 @@ mod tests {
             "extern crate serde as _serde;", NestedKind::ExternCrate,
             &[(PathKind::Abs, &["serde"], Some("_serde"))],
         );
-        assert!(!use_bindings("use a::b c;", NestedKind::Use, alloc(), &mut |_| {}));
+        assert!(!use_bindings("use a::b c;", NestedKind::Use, &mut |_| {}));
     }
 
     /// A call's path after its attributes, and whether they are inert; its input's first mark,
@@ -55,21 +51,20 @@ mod tests {
     #[test]
     fn a_call_s_path_and_input() -> Result<(), &'static str> {
         let text = "fn f() { #[cfg(x)] a::m!(1); n!(g!(2) + 3); p!(impl X for Y {}); q!(h!(4)); r!(x.union(y)); }";
-        let heap = alloc();
-        let nested = { let alloc = heap; scan(text, alloc) };
+        let nested = {  scan(text) };
         let calls = &nested.calls;
-        let (path, inert) = call_path(text, &calls[0], heap).ok_or("missing path for a::m!")?;
+        let (path, inert) = call_path(text, &calls[0]).ok_or("missing path for a::m!")?;
         assert_eq!((path.kind, path.segments()), (PathKind::Plain, &["a", "m"][..]));
         assert!(inert, "a cfg is inert");
         let safe = &mut |p: WrittenPath<'_>, _: blaze_surface::Range| p.segments() != ["h"];
-        assert_eq!(input_mark(text, &calls[1], safe, heap), None, "g! is proven safe");
-        assert_eq!(input_mark(text, &calls[2], safe, heap), Some(InputMark::ItemWord("impl")));
+        assert_eq!(input_mark(text, &calls[1], safe), None, "g! is proven safe");
+        assert_eq!(input_mark(text, &calls[2], safe), Some(InputMark::ItemWord("impl")));
         assert!(
-            matches!(input_mark(text, &calls[3], safe, heap), Some(InputMark::Call(_))),
+            matches!(input_mark(text, &calls[3], safe), Some(InputMark::Call(_))),
             "h! is not proven"
         );
         assert_eq!(
-            input_mark(text, &calls[4], safe, heap),
+            input_mark(text, &calls[4], safe),
             None,
             "a method named union is no item"
         );
@@ -78,15 +73,14 @@ mod tests {
 
     #[test]
     fn a_block_item_s_name() {
-        let heap = alloc();
         assert_eq!(
-            item_name("#[derive(Clone)] pub(crate) struct S { a: u8 }", NestedKind::Struct, heap),
+            item_name("#[derive(Clone)] pub(crate) struct S { a: u8 }", NestedKind::Struct),
             Some("S")
         );
-        assert_eq!(item_name("pub const unsafe fn g() {}", NestedKind::Fn, heap), Some("g"));
-        assert_eq!(item_name("static mut N: u8 = 0;", NestedKind::Static, heap), Some("N"));
+        assert_eq!(item_name("pub const unsafe fn g() {}", NestedKind::Fn), Some("g"));
+        assert_eq!(item_name("static mut N: u8 = 0;", NestedKind::Static), Some("N"));
         assert_eq!(
-            macro_rules_parts("macro_rules! local { () => {} }", heap),
+            macro_rules_parts("macro_rules! local { () => {} }"),
             Some(("local", "{ () => {} }"))
         );
     }

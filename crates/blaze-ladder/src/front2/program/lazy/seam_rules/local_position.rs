@@ -42,7 +42,7 @@ fn find(
     let mut bodies = Vec::new();
     bodies.push((top, 0u32, text));
     let mut found = None;
-    let mut scratch = OutlineScratch::new_in(alloc);
+    let mut scratch = OutlineScratch::new();
     while let Some((parent, base, body)) = bodies.pop() {
         let nested = { blaze_zir::nested::scan(body, alloc) };
         if nested.end != NestedEnd::Whole {
@@ -205,7 +205,7 @@ impl<'n> crate::front2::source::Records<'n> {
         let mut out = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), map_alloc);
         // Written locals have no FileItems rows. Reuse one parser's columns
         // across all declaration fragments, independent of both reset frames.
-        let mut scratch = OutlineScratch::new_in(map_alloc);
+        let mut scratch = OutlineScratch::new();
         let mut scan_frame = Frame::new(Tag::Parse).map_err(|_| PositionGap::NoItem)?;
         let mut outline_frame = Frame::new(Tag::Parse).map_err(|_| PositionGap::NoItem)?;
         names.enclosing_keys(krate, |lib| {

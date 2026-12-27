@@ -8,14 +8,13 @@
 //! Standard scratch columns release themselves on parser recovery and unwinding.
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(fn_traits, unboxed_closures)]
 // Tests build `TestArenaOpts { .. }` from its field defaults.
 #![cfg_attr(test, feature(default_field_values))]
+#![feature(allocator_ext, try_reserve_kind)]
 extern crate alloc;
 // #![blaze::sans_io]
 // #![deny(blaze::std_use)]
 
-use blaze_own::cap::VecCompat;
 #[cfg(test)]
 extern crate std;
 
@@ -49,14 +48,11 @@ mod syntax;
 #[cfg(test)]
 mod tests;
 
-pub use blaze_lex::SkipOptions;
+pub use opaque::SkipOptions;
 use crate::syntax::wide;
 use blaze_format::{Part as WirePart, Record, SchemaHash, declared::Reflected, schema_of};
 use core::mem::size_of;
 use alloc::vec::Vec;
-pub use blaze_own::Alloc;
-pub use blaze_own::DropWith;
-pub use blaze_own::LinearGuard;
 pub use blaze_tokens::{Ctx, CtxNode, NodeRow};
 pub use bp_tree::{BpTree, BpTreeBuilder, BpTreeError, BpTreeView};
 pub use comptime::{
@@ -135,8 +131,6 @@ const fn syntax_table<T: Copy>(default: T, mut entries: &[(SyntaxKind, T)]) -> [
     table
 }
 
-/// A result whose storage stays paired with the allocator that releases it.
-pub type Guarded<'a, T> = scratch::Guarded<'a, T, false>;
 pub use split::{
     Compress, OneByOne, PART_DOMAIN, Part, Resplit, SideBySide, Speculated, chunk_starts,
     common_prefix, common_suffix, join, join_with, part_digest, part_digests, resplit, resplit_with,
@@ -167,7 +161,7 @@ pub struct InstRef {
 }
 
 const fn wire_size(n: usize) -> u64 {
-    blaze_own::blaze_int::Cast::<usize, u64>::widen(n)
+    n as u64
 }
 
 /// Half-open local instruction, token or string range (according to its column).
@@ -833,8 +827,8 @@ pub struct ZirFile {
 
 impl ZirFile {
     /// Eagerly lower a source file, including its function bodies.
-    pub fn parse(text: &str, alloc: Alloc<'_>) -> Result<Self, ParseError> {
-        lower::parse(text, Edition::CURRENT, Extensions::NONE, detect_verification_enabled(text), false, alloc)
+    pub fn parse(text: &str) -> Result<Self, ParseError> {
+        lower::parse(text, Edition::CURRENT, Extensions::NONE, detect_verification_enabled(text), false)
     }
 
     pub fn token_text(&self, index: usize) -> &str { self.view().token_text(index) }
@@ -845,7 +839,7 @@ impl ZirFile {
 
     /// Lower only the requested outlined function body. The parent remains byte-identical.
     /// A body slab has the same record schema as a file or macro expansion slab.
-    pub fn lower_body(&self, item: ItemIdx, alloc: Alloc<'_>) -> Result<ZirSlab, ParseError> {
+    pub fn lower_body(&self, item: ItemIdx) -> Result<ZirSlab, ParseError> {
         let i = wide(item.0);
         if self.item_kind.get(i) != Some(&ItemKind::Fn.byte())
             || self.item_flags.get(i).copied().unwrap_or_default() & item_flags::LAZY_BODY == 0 {
@@ -891,14 +885,14 @@ impl ZirFile {
                 previous = local.end;
                 file.token_ranges.push(local);
             }
-            file.strings.try_extend_from_slice(bytes).map_err(ParseError::allocation)?;
-            file.raw_tokens.try_extend_from_slice(words).map_err(ParseError::allocation)?;
+            crate::scratch::try_extend(&mut file.strings, bytes).map_err(ParseError::allocation)?;
+            crate::scratch::try_extend(&mut file.raw_tokens, words).map_err(ParseError::allocation)?;
             if self.rendered_expansion {
-                file.hygiene.try_extend_from_slice(&self.hygiene).map_err(ParseError::allocation)?;
+                crate::scratch::try_extend(&mut file.hygiene, &self.hygiene).map_err(ParseError::allocation)?;
                 // These indexes are relative to the original expansion stream. Keep that coordinate
                 // space even though the body owns only its slice of parser words.
-                file.token_contexts.try_extend_from_slice(&self.token_contexts).map_err(ParseError::allocation)?;
-                file.origin_map.try_extend_from_slice(&self.origin_map).map_err(ParseError::allocation)?;
+                crate::scratch::try_extend(&mut file.token_contexts, &self.token_contexts).map_err(ParseError::allocation)?;
+                crate::scratch::try_extend(&mut file.origin_map, &self.origin_map).map_err(ParseError::allocation)?;
                 for token in tokens.start..tokens.end {
                     file.token_inputs.push(parent.token_input(token)
                         .ok_or(ParseError::BadExpansion("missing body token provenance"))?);
@@ -912,10 +906,9 @@ impl ZirFile {
                 }
             }
             Ok(())
-        },
-        alloc)?;
+        })?;
         let comptime = self.extensions != Extensions::ALL_BLAZE && fingerprint::has_comptime_qualifier(parent, i);
-        let file = lower::lower_tokens(file, parser::TopEntryPoint::Expr, comptime, alloc)?;
+        let file = lower::lower_tokens(file, parser::TopEntryPoint::Expr, comptime)?;
         Ok(ZirSlab { file })
     }
 
@@ -942,9 +935,7 @@ impl ZirFile {
 #[test]
 fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static str> {
     use blaze_expand::{HoleOf, TokenOrigin};
-    use crate::scratch::guard;
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let text = "fn a(){0u32} fn b(){} fn c(){0u32}";
         let places = [
@@ -953,20 +944,19 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
             (22, 24, 13), (25, 26, 14), (26, 27, 15), (27, 28, 16), (28, 29, 17),
             (29, 33, 18), (33, 34, 19),
         ];
-        let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021, alloc)
+        let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021)
             .map_err(|_| "lex rendered holes")?;
         let origins = places.iter().map(|&(_, _, index)| TokenOrigin::Def(index));
-        let mut expansion = expand::test_expansion(tokens, origins, Some(18), alloc);
+        let mut expansion = expand::test_expansion(tokens, origins, Some(18));
         expansion.holes.push(blaze_expand::Hole { token: 5, of: HoleOf::Column });
-        let mut scratch = OutlineScratch::new_in(alloc);
-        let slab = guard(ZirSlab::from_expansion(
+        let mut scratch = OutlineScratch::new();
+        let slab = ZirSlab::from_expansion(
             &expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Disabled,
             RenderedItems { text, columns: None, places: &places, scratch: &mut scratch },
-            alloc,
-        ).map_err(|_| "lower rendered expansion")?, alloc);
-        let first = guard(slab.file.lower_body(ItemIdx(0), alloc).map_err(|_| "lower first body")?, alloc);
-        let middle = guard(slab.file.lower_body(ItemIdx(1), alloc).map_err(|_| "lower middle body")?, alloc);
-        let last = guard(slab.file.lower_body(ItemIdx(2), alloc).map_err(|_| "lower last body")?, alloc);
+        ).map_err(|_| "lower rendered expansion")?;
+        let first = slab.file.lower_body(ItemIdx(0)).map_err(|_| "lower first body")?;
+        let middle = slab.file.lower_body(ItemIdx(1)).map_err(|_| "lower middle body")?;
+        let last = slab.file.lower_body(ItemIdx(2)).map_err(|_| "lower last body")?;
         assert_eq!(first.view().holes, &[Hole::new(1, HoleOf::Column)]);
         assert!(middle.view().holes.is_empty());
         assert_eq!(last.view().holes, &[Hole::new(1, HoleOf::Line)]);
@@ -975,11 +965,11 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
 }
 
 /// The outlining entry point: function bodies stay token slices until requested.
-pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions, alloc: Alloc<'_>) -> Result<ZirFile, ParseError>
+pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions) -> Result<ZirFile, ParseError>
 {
     if u32::try_from(bytes.len()).is_err() { return Err(ParseError::TooLarge); }
     let text = core::str::from_utf8(bytes).map_err(ParseError::Utf8)?;
-    lower::parse(text, edition, ext, detect_verification_enabled(text), true, alloc)
+    lower::parse(text, edition, ext, detect_verification_enabled(text), true)
 }
 
 /// An expansion or deferred body is a side slab, never a splice into the parent.

@@ -13,7 +13,7 @@ use super::{CfgAnswer, CfgRead, Machine, Name, Range};
 const ARCHES: [(&str, crate::body::asm::AsmArch); 2] =
     [("aarch64", crate::body::asm::AsmArch::Aarch64), ("x86_64", crate::body::asm::AsmArch::X86_64)];
 
-impl Machine<'_, '_, '_, '_> {
+impl Machine<'_, '_> {
     /// `target_arch` for the `asm!` at `r`: each atom asked is a read of the record (its
     /// answer kept as a written atom's is, `cfg_atom`); an atom not known yet is a need at `r`
     /// and the pass's result is not kept (`Need`), so `None` then is never filed.
@@ -31,7 +31,7 @@ impl Machine<'_, '_, '_, '_> {
                         value: Name::of(value).0,
                         answer: answer == CfgAnswer::Yes,
                     };
-                    {  self.out.buffers.0.cfg.push(read.encode()) };
+                    {  self.out.buffers.cfg.push(read.encode()) };
                     if answer == CfgAnswer::Yes {
                         return Some(arch);
                     }

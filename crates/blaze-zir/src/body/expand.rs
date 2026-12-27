@@ -1,7 +1,6 @@
 //! Caller-supplied expansion of body macro calls.
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use blaze_surface::{Edition, Range};
 
 /// Maximum nested body expansion depth.
@@ -226,9 +225,9 @@ pub(super) fn call_origin(
 }
 
 /// A `macro_rules!` or `macro` written in a body: its name and its definition's text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalMacro<'s> {
-    pub name: &'s str,
+    pub name: alloc::borrow::Cow<'s, str>,
     pub form: LocalForm<'s>,
 }
 
@@ -263,11 +262,11 @@ pub struct BodyOut {
     pub non_local: bool,
 }
 
-impl<'a> BodyOut {
-    pub fn new_in(alloc: Alloc<'a>) -> BodyOut {
+impl BodyOut {
+    pub fn new() -> BodyOut {
         BodyOut {
             key: ContentId([0; 32]),
-            words: blaze_expand::BodyWords::new_in(alloc),
+            words: blaze_expand::BodyWords::new(),
             non_local: false,
         }
     }
@@ -284,12 +283,11 @@ pub trait Expand {
     /// [`Expand::begin_body`] is called. `cfg` is the set the body is lowered under: a `cfg!`
     /// of the call (or of its eager input) is answered by it, as the body's `#[cfg]`s are
     /// ([`crate::body::cfg_outcome`]), never by the expander's host.
-    fn expand_body<'out>(
+    fn expand_body(
         &mut self,
         call: BodyCall<'_>,
         cfg: &mut dyn crate::body::Cfg,
         out: &mut BodyOut,
-        alloc: Alloc<'out>,
     ) -> Expansion;
 
     /// A new body's lowering starts: the expansions of the last are no longer asked for.

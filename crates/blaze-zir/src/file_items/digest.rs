@@ -24,12 +24,10 @@
 //! ([`Lexed`]) with no second pass over the text; or its bytes, for an entry a macro may read the
 //! layout of, and for every entry under the planted [`ByBytes`].
 
-use crate::scratch::{Guarded, guard, vector};
 use crate::{Compress, RangeU32};
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, Domain, Hasher};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::{Item, ItemFlags, ItemIndex, Range};
 
@@ -174,14 +172,14 @@ pub(crate) fn digest<C: Compress, F: Feed>(
     edition: u8,
     lexed: Lexed<'_>,
     out: &mut Outline,
-    scratch: &mut Scratch<'_>,
+    scratch: &mut Scratch,
 ) {
     let Scratch { bytes, siblings, held, by_bytes } = scratch;
     bytes.clear();
     siblings.clear();
     let own = Own { bytes: text.as_bytes(), lexed };
-    { let alloc = siblings.alloc();
-        sibling_keys::<C>(own, out, bytes, siblings, alloc);
+    {
+        sibling_keys::<C>(own, out, bytes, siblings);
         // Editions use only bits 0..=1. The signature prefixes the item digest,
         // so a gate change invalidates both without changing sibling identities.
         let syntax = [edition | (u8::from(out.verification.is_enabled()) << 2), out.extensions.bits()];
@@ -202,7 +200,6 @@ pub(crate) fn digest<C: Compress, F: Feed>(
             &out.attrs,
             &mut out.names,
             bytes,
-            alloc,
         );
     }
     out.file_names =
@@ -212,25 +209,22 @@ pub(crate) fn digest<C: Compress, F: Feed>(
 /// What [`digest`] works in and no outline keeps: the counts of the sibling keys seen, the
 /// feeds, messages of one batch, and a long entry's [`Buffered`] bytes. Cleared on each use, never
 /// freed.
-pub(crate) struct Scratch<'a> {
+pub(crate) struct Scratch {
     bytes: Vec<u8>,
     by_bytes: Vec<bool>,
-    siblings: Guarded<'a, Map<ContentId, u32, BuildKeyHasher>>,
+    siblings: Map<ContentId, u32, BuildKeyHasher>,
     /// [`HELD`] bytes from the first entry longer than [`SHORT`], empty until then.
     held: Vec<u8>,
 }
 
-impl<'a> Scratch<'a> {
-    pub(super) fn alloc(&self) -> Alloc<'a> {
-        self.siblings.alloc()
-    }
+impl Scratch {
     /// Empty: nothing is allocated until the first digest.
-    pub(crate) fn new(alloc: Alloc<'a>) -> Scratch<'a> {
+    pub(crate) fn new() -> Scratch {
         Scratch {
-            bytes: vector(alloc),
-            by_bytes: vector(alloc),
-            siblings: guard(Map::<ContentId, u32, BuildKeyHasher>::with_hasher(BuildKeyHasher::default()), alloc),
-            held: vector(alloc),
+            bytes: alloc::vec::Vec::new(),
+            by_bytes: alloc::vec::Vec::new(),
+            siblings: Map::<ContentId, u32, BuildKeyHasher>::with_hasher(BuildKeyHasher::default()),
+            held: alloc::vec::Vec::new(),
         }
     }
 }
@@ -243,12 +237,11 @@ fn sibling_keys<C: Compress>(
     out: &mut Outline,
     scratch: &mut Vec<u8>,
     siblings: &mut Map<ContentId, u32, BuildKeyHasher>,
-    alloc: Alloc<'_>,
 ) {
     let mut from = 0usize;
     while from < out.items.len() {
         let to = from.saturating_add(BATCH).min(out.items.len());
-        key_batch::<C>(own, out, from..to, scratch, siblings, alloc);
+        key_batch::<C>(own, out, from..to, scratch, siblings);
         from = to;
     }
 }
@@ -281,7 +274,6 @@ fn key_batch<C: Compress>(
     batch: core::ops::Range<usize>,
     scratch: &mut Vec<u8>,
     siblings: &mut Map<ContentId, u32, BuildKeyHasher>,
-    alloc: Alloc<'_>,
 ) {
     let bytes = own.bytes;
     let mut keyed = [Keyed { tag: 0, by: By::Position }; BATCH];
@@ -467,7 +459,7 @@ pub(crate) trait Sink {
 
 impl Sink for Vec<u8> {
     fn put(&mut self, bytes: &[u8]) {
-        {  self.extend_from_slice(bytes) }
+        self.extend_from_slice(bytes)
     }
 }
 
@@ -678,10 +670,9 @@ fn leb128(sink: &mut impl Sink, value: u64) {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use blaze_sim::{Broke, Config};
 
-    use super::{Buffered, ContentId, HELD, Hasher, ITEM, Sink, vector};
+    use super::{Buffered, ContentId, HELD, Hasher, ITEM, Sink};
 
     /// Put lengths where a [`Buffered`] changes path: nothing, a byte, a feed's edges, past two.
     const EDGES: [usize; 6] = [0, 1, HELD - 1, HELD, HELD + 1, 2 * HELD + 5];
@@ -691,8 +682,7 @@ use blaze_sim::{Broke, Config};
     /// digests are the streaming definition's whatever the puts.
     #[test]
     fn buffered_is_the_hasher() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut data = vector::<u8>(alloc);
+        let mut data = alloc::vec::Vec::<u8>::new();
         data.extend((0..4 * HELD).map(|n: usize| n.wrapping_mul(31).to_le_bytes()[0]));
         let mut held = [0u8; HELD];
         blaze_sim::check(Config::cases(if cfg!(miri) { 8 } else { 256 }), |tape| {
@@ -725,8 +715,7 @@ use blaze_sim::{Broke, Config};
     #[test]
     fn buffered_across_chunk_edges_is_one_shot() {
         let chunk = blaze_ids::b3::CHUNK_LEN;
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut data = vector::<u8>(alloc);
+        let mut data = alloc::vec::Vec::<u8>::new();
         data.extend(
             (0..32 * chunk + 1).map(|n: usize| n.wrapping_mul(131).to_le_bytes()[0]),
         );

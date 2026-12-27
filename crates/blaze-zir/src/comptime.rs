@@ -14,14 +14,12 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use blake3::Hasher;
 use blaze_comptime_sys::comptime::{
     AssocItemKind, ComptimeTypeArena, ExistingAssocItem, ExpandedAssocList, FieldVis, StructRepr,
     SynthesizedStructEntry,
 };
-use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::WrittenVis;
 use parser::{Edition, Extensions, SyntaxKind as K};
 
@@ -54,7 +52,6 @@ pub fn synthesize_struct_slab(
     arena: &ComptimeTypeArena,
     edition: Edition,
     extensions: Extensions,
-    alloc: Alloc<'_>,
 ) -> Result<ZirSlab, ParseError> {
     let empty = ZirFile::empty(edition, extensions, parser::VerificationEnabled::Disabled);
     let file = crate::lower::fill_file(empty, |file| {
@@ -64,7 +61,7 @@ pub fn synthesize_struct_slab(
         let field_count = u32::try_from(fields.len()).map_err(ParseError::size_limit)?;
         let total_insts = 1u32.checked_add(field_count).ok_or(ParseError::TooLarge)?;
 
-        let mut topology = BpTreeBuilder::new(alloc);
+        let mut topology = BpTreeBuilder::new();
         topology.open().map_err(ParseError::topology)?;
 
         // Struct item (item 0, instruction 0).
@@ -86,7 +83,7 @@ pub fn synthesize_struct_slab(
         )?;
 
         // Child fields (items 1..=field_count, instructions 1..=field_count).
-        let mut ty_buf = crate::scratch::vector::<u8>(alloc);
+        let mut ty_buf = alloc::vec::Vec::<u8>::new();
         for (idx, field) in fields.iter().enumerate() {
             let field_item = u32::try_from(idx + 1).map_err(ParseError::size_limit)?;
             topology.open().map_err(ParseError::topology)?;
@@ -94,7 +91,7 @@ pub fn synthesize_struct_slab(
 
             ty_buf.clear();
             arena
-                .format_type_name(field.ty, &mut ty_buf, alloc)
+                .format_type_name(field.ty, &mut ty_buf)
                 .map_err(ParseError::allocation)?;
             let ty_spelling = core::str::from_utf8(ty_buf.as_slice()).map_err(ParseError::Utf8)?;
             let fname = arena.str_at(field.name);
@@ -123,11 +120,10 @@ pub fn synthesize_struct_slab(
 
         topology.close().map_err(ParseError::topology)?;
         let tree = topology.finish().map_err(ParseError::topology)?;
-        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes()).map_err(ParseError::allocation)?;
+        crate::scratch::try_extend(&mut file.item_bp_bytes, tree.as_bytes()).map_err(ParseError::allocation)?;
 
         file.view().validate().map_err(ParseError::record)
-    },
-    alloc)?;
+    })?;
     Ok(ZirSlab { file })
 }
 
@@ -143,7 +139,6 @@ pub fn expand_impl_for_to_slab(
     expanded: &ExpandedAssocList,
     edition: Edition,
     extensions: Extensions,
-    alloc: Alloc<'_>,
 ) -> Result<ZirSlab, ParseError> {
     // Each block stores its snippets once in order, then reuses their spans for every field.
     let mut verification = parser::VerificationEnabled::Disabled;
@@ -158,7 +153,7 @@ pub fn expand_impl_for_to_slab(
             }
         }
     }
-    expand_impl_for_to_slab_with_verification(impl_target_name, expanded, edition, extensions, verification, alloc)
+    expand_impl_for_to_slab_with_verification(impl_target_name, expanded, edition, extensions, verification)
 }
 
 /// Lower an expanded impl using the source file's verification mode for every template
@@ -169,7 +164,6 @@ pub fn expand_impl_for_to_slab_with_verification(
     edition: Edition,
     extensions: Extensions,
     verification: parser::VerificationEnabled,
-    alloc: Alloc<'_>,
 ) -> Result<ZirSlab, ParseError> {
     let file = crate::lower::fill_file(ZirFile::empty(edition, extensions, verification), |file| {
         file.line_starts.push(0);
@@ -178,7 +172,7 @@ pub fn expand_impl_for_to_slab_with_verification(
         let count = u32::try_from(items.len()).map_err(ParseError::size_limit)?;
         let total_insts = 1u32.checked_add(count).ok_or(ParseError::TooLarge)?;
 
-        let mut topology = BpTreeBuilder::new(alloc);
+        let mut topology = BpTreeBuilder::new();
         topology.open().map_err(ParseError::topology)?;
 
         let impl_name_ptr = push_zir_name_with_detail(file, impl_target_name, "")?;
@@ -208,7 +202,7 @@ pub fn expand_impl_for_to_slab_with_verification(
 
         // Expansion visits each block field-first. The first field introduces
         // its templates in span order, then every field repeats those spans.
-        let mut modifiers = crate::scratch::vector::<((u32, u32), u8)>(alloc);
+        let mut modifiers = alloc::vec::Vec::<((u32, u32), u8)>::new();
         for (idx, item) in items.iter().enumerate() {
             let child_idx = u32::try_from(idx + 1).map_err(ParseError::size_limit)?;
             topology.open().map_err(ParseError::topology)?;
@@ -224,7 +218,7 @@ pub fn expand_impl_for_to_slab_with_verification(
                         Ok(slot) => modifiers.get(slot).ok_or(ParseError::TooLarge)?.1,
                         Err(slot) if slot == modifiers.len() => {
                             let flags = template_fn_modifiers(
-                                body_snippet, file.edition, file.extensions, file.verification, alloc,
+                                body_snippet, file.edition, file.extensions, file.verification,
                             ).ok_or(ParseError::BadExpansion("invalid function template header"))?;
                             modifiers.push((span, flags));
                             flags
@@ -262,11 +256,10 @@ pub fn expand_impl_for_to_slab_with_verification(
 
         topology.close().map_err(ParseError::topology)?;
         let tree = topology.finish().map_err(ParseError::topology)?;
-        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes()).map_err(ParseError::allocation)?;
+        crate::scratch::try_extend(&mut file.item_bp_bytes, tree.as_bytes()).map_err(ParseError::allocation)?;
 
         file.view().validate().map_err(ParseError::record)
-    },
-    alloc)?;
+    })?;
     Ok(ZirSlab { file })
 }
 
@@ -435,19 +428,18 @@ pub struct ZirComptimeForBlock<'a> {
 pub fn extract_comptime_for_blocks<'a>(
     view: ZirView<'a>,
     impl_item: ItemIdx,
-    alloc: Alloc<'_>,
-) -> CapVec<ZirComptimeForBlock<'a>> {
+) -> Vec<ZirComptimeForBlock<'a>> {
     if view.extensions.is_none() {
-        return CapVec::new();
+        return Vec::new();
     }
-    let Ok(idx) = usize::try_from(impl_item.0) else { return CapVec::new() };
+    let Ok(idx) = usize::try_from(impl_item.0) else { return Vec::new() };
     if view.item_kind.get(idx).copied() != Some(ItemKind::Impl.byte()) {
-        return CapVec::new();
+        return Vec::new();
     }
-    let Some(body) = view.item_body_range.get(idx) else { return CapVec::new() };
-    let mut out = CapVec::<ZirComptimeForBlock<'a>>::new();
+    let Some(body) = view.item_body_range.get(idx) else { return Vec::new() };
+    let mut out = Vec::<ZirComptimeForBlock<'a>>::new();
     for inst in body.start..body.end {
-        let Ok(i) = usize::try_from(inst) else { return CapVec::new() };
+        let Ok(i) = usize::try_from(inst) else { return Vec::new() };
         let Some(&tag) = view.tags.get(i) else { break };
         // A nested method or local impl owns its own loops.
         if tag != ZirTag::Loop.byte() || view.inst_item.get(i) != Some(&impl_item.0) {
@@ -458,8 +450,8 @@ pub fn extract_comptime_for_blocks<'a>(
             continue;
         }
         let Some(&toks) = view.inst_tokens.get(i) else { break };
-        let Ok(start) = usize::try_from(toks.start) else { return CapVec::new() };
-        let Ok(end) = usize::try_from(toks.end) else { return CapVec::new() };
+        let Ok(start) = usize::try_from(toks.start) else { return Vec::new() };
+        let Ok(end) = usize::try_from(toks.end) else { return Vec::new() };
         let Some(words) = view.raw_tokens.get(start..end) else { continue };
         let [_, for_word, _, in_word, rest @ ..] = words else { continue };
         if parser::token_word(*for_word).is_err() || parser::token_word(*in_word).is_err() {
@@ -478,7 +470,7 @@ pub fn extract_comptime_for_blocks<'a>(
         let mut len = 0usize;
         for &w in rest {
             if parser::token_word(w).is_err() {
-                return CapVec::new();
+                return Vec::new();
             }
             if parser::word_kind(w) == K::L_CURLY {
                 break;
@@ -490,8 +482,8 @@ pub fn extract_comptime_for_blocks<'a>(
         }
         let Some(iter) = view.token_ranges.get(start + 4..start + 4 + len) else { continue };
         let (Some(first), Some(last)) = (iter.first(), iter.last()) else { continue };
-        let Ok(iter_lo) = usize::try_from(first.start) else { return CapVec::new() };
-        let Ok(iter_hi) = usize::try_from(last.end) else { return CapVec::new() };
+        let Ok(iter_lo) = usize::try_from(first.start) else { return Vec::new() };
+        let Ok(iter_hi) = usize::try_from(last.end) else { return Vec::new() };
         let Some(iter_target) =
             view.strings.get(iter_lo..iter_hi).and_then(|b| core::str::from_utf8(b).ok())
         else {
@@ -512,7 +504,7 @@ pub fn extract_comptime_for_blocks<'a>(
 // A suffix has no function header. Body diagnostics cannot change written modifiers.
 fn template_fn_modifiers(
     text: &str, edition: Edition, extensions: Extensions,
-    verification: parser::VerificationEnabled, alloc: Alloc<'_>,
+    verification: parser::VerificationEnabled,
 ) -> Option<u8> {
     let lexed = parser::LexedStr::new(edition, text);
     let input = lexed.to_input(edition);
@@ -550,7 +542,7 @@ fn template_fn_modifiers(
     }
     let words = input.words().get(start..)?;
     let tokens = if start == 0 { tokens } else { parser::Tokens::new(words, true) };
-    let mut adapted = crate::scratch::vector::<u32>(alloc);
+    let mut adapted = alloc::vec::Vec::<u32>::new();
     let tokens = crate::syntax::metatype_tokens(
         tokens, words, true, extensions, false, &mut adapted,
     ).with_verification(verification);
@@ -580,64 +572,63 @@ fn assoc_kind(byte: u8) -> Option<AssocItemKind> {
 pub fn extract_comptime_for_template_items<'a>(
     view: ZirView<'a>,
     block: ZirComptimeForBlock<'a>,
-    alloc: Alloc<'_>,
-) -> CapVec<ZirComptimeForTemplateItem<'a>> {
+) -> Vec<ZirComptimeForTemplateItem<'a>> {
     // The loop's preorder instruction range indexes only its own declarations.
     // Jump over each child subtree, including any items nested in its body.
-    let Ok(root) = usize::try_from(block.for_inst.0) else { return CapVec::new() };
+    let Ok(root) = usize::try_from(block.for_inst.0) else { return Vec::new() };
     if view.tags.get(root).copied() != Some(ZirTag::Loop.byte()) {
-        return CapVec::new();
+        return Vec::new();
     }
-    let Some(&data) = view.data.get(root) else { return CapVec::new() };
-    let Ok(width) = usize::try_from(data >> 32) else { return CapVec::new() };
+    let Some(&data) = view.data.get(root) else { return Vec::new() };
+    let Ok(width) = usize::try_from(data >> 32) else { return Vec::new() };
     let Some(end) = root.checked_add(width).filter(|&n| n <= view.tags.len()) else {
-        return CapVec::new();
+        return Vec::new();
     };
-    let mut out = CapVec::<ZirComptimeForTemplateItem<'a>>::new();
+    let mut out = Vec::<ZirComptimeForTemplateItem<'a>>::new();
     let mut cursor = root + 1;
     let outline = view.outline();
     while cursor < end {
         let inst = cursor;
         cursor += 1;
-        let Some(&owner) = view.inst_item.get(inst) else { return CapVec::new() };
+        let Some(&owner) = view.inst_item.get(inst) else { return Vec::new() };
         let item = ItemIdx(owner);
-        let Ok(i) = usize::try_from(item.0) else { return CapVec::new() };
+        let Ok(i) = usize::try_from(item.0) else { return Vec::new() };
         if view.item_parent.get(i) != Some(&block.impl_item.0)
             || view.item_sig_range.get(i).and_then(|sig| usize::try_from(sig.start).ok()) != Some(inst)
         {
             continue;
         }
-        let Some(body) = view.item_body_range.get(i) else { return CapVec::new() };
-        let Ok(body_end) = usize::try_from(body.end) else { return CapVec::new() };
+        let Some(body) = view.item_body_range.get(i) else { return Vec::new() };
+        let Ok(body_end) = usize::try_from(body.end) else { return Vec::new() };
         cursor = cursor.max(body_end);
-        let Some(toks) = view.item_tokens.get(i) else { return CapVec::new() };
+        let Some(toks) = view.item_tokens.get(i) else { return Vec::new() };
         if toks.start < block.token_range.start || toks.end > block.token_range.end {
             continue;
         }
         let Some(kind) = view.item_kind.get(i).copied().and_then(assoc_kind) else { continue };
         // PUBLIC on parsed instructions means a `pub` token was present.
         // Only an unrestricted declaration may export a synthetic PUBLIC bit.
-        let Some(child) = outline.item(item) else { return CapVec::new() };
+        let Some(child) = outline.item(item) else { return Vec::new() };
         let vis = match child.visibility() {
             WrittenVis::Pub => FieldVis::Pub,
             WrittenVis::Crate => FieldVis::PubCrate,
             WrittenVis::Super => FieldVis::PubSuper,
             WrittenVis::In(path) => {
-                let Ok(start) = usize::try_from(path.start) else { return CapVec::new() };
-                let Ok(end) = usize::try_from(path.end) else { return CapVec::new() };
+                let Ok(start) = usize::try_from(path.start) else { return Vec::new() };
+                let Ok(end) = usize::try_from(path.end) else { return Vec::new() };
                 match view.strings.get(start..end) {
                     Some(b"crate") => FieldVis::PubCrate,
                     Some(b"super") => FieldVis::PubSuper,
                     // FieldVis cannot encode arbitrary paths. Keep the original
                     // spelling in the snippet and never widen its visibility.
                     Some(_) => FieldVis::Private,
-                    None => return CapVec::new(),
+                    None => return Vec::new(),
                 }
             }
             WrittenVis::Private | WrittenVis::SelfOnly | WrittenVis::WithoutIn(_) => FieldVis::Private,
         };
         let name_template = view.item_name_text(i);
-        let Some(body_snippet) = view.item_source_text(i) else { return CapVec::new() };
+        let Some(body_snippet) = view.item_source_text(i) else { return Vec::new() };
         out.push(ZirComptimeForTemplateItem {
             item,
             kind,
@@ -718,16 +709,15 @@ pub fn extract_explicit_impl_items<'a>(
     view: ZirView<'a>,
     impl_item: ItemIdx,
     for_blocks: &[ZirComptimeForBlock<'_>],
-    alloc: Alloc<'_>,
-) -> CapVec<ExistingAssocItem<'a>> {
-    let Ok(idx) = usize::try_from(impl_item.0) else { return CapVec::new() };
+) -> Vec<ExistingAssocItem<'a>> {
+    let Ok(idx) = usize::try_from(impl_item.0) else { return Vec::new() };
     if view.item_kind.get(idx).copied() != Some(ItemKind::Impl.byte()) {
-        return CapVec::new();
+        return Vec::new();
     }
     // An item belongs to a loop iff a loop starting no later than the item
     // reaches its end. Prefix maxima cover nested and unordered loop ranges.
-    let Ok(storage) = <CapVec::<RangeU32> as blaze_own::cap::TryAlloc>::try_reserved(for_blocks.len()) else {
-        return CapVec::new();
+    let Ok(storage) = crate::scratch::try_reserved::<RangeU32>(for_blocks.len()) else {
+        return Vec::new();
     };
     let mut ranges = storage;
     for block in for_blocks {
@@ -742,18 +732,18 @@ pub fn extract_explicit_impl_items<'a>(
     // this impl, retaining the furthest enclosing end for nested loops.
     let first = idx + 1;
     let Ok(size) = usize::try_from(view.item_subtree_size(impl_item.0)) else {
-        return CapVec::new();
+        return Vec::new();
     };
     let Some(end) = idx.checked_add(size)
         .filter(|&n| n <= view.item_kind.len()) else {
-        return CapVec::new();
+        return Vec::new();
     };
-    let mut out = CapVec::<ExistingAssocItem<'a>>::new();
+    let mut out = Vec::<ExistingAssocItem<'a>>::new();
     for i in first..end {
         if view.item_parent.get(i) != Some(&impl_item.0) {
             continue;
         }
-        let Some(toks) = view.item_tokens.get(i) else { return CapVec::new() };
+        let Some(toks) = view.item_tokens.get(i) else { return Vec::new() };
         while let Some(range) = ranges.get(past) {
             if range.start > toks.start {
                 break;
@@ -766,8 +756,8 @@ pub fn extract_explicit_impl_items<'a>(
         }
         let Some(kind) = view.item_kind.get(i).copied().and_then(assoc_kind) else { continue };
         let name = view.item_name_text(i);
-        if !name.is_empty() && ({ out.push(ExistingAssocItem { kind, name }); false }) {
-            return CapVec::new();
+        if !name.is_empty() && crate::scratch::try_push(&mut out, ExistingAssocItem { kind, name }).is_err() {
+            return Vec::new();
         }
     }
     drop(ranges);
@@ -786,9 +776,9 @@ fn push_zir_name_with_detail(
     detail_start.checked_add(detail_len).ok_or(ParseError::TooLarge)?;
     let ptr = u32::try_from(file.extra.len()).map_err(ParseError::size_limit)?;
     ptr.checked_add(4).ok_or(ParseError::TooLarge)?;
-    file.strings.try_extend_from_slice(name.as_bytes()).map_err(ParseError::allocation)?;
-    file.strings.try_extend_from_slice(detail.as_bytes()).map_err(ParseError::allocation)?;
-    file.extra.try_extend_from_slice(&[name_start, name_len, detail_start, detail_len])
+    crate::scratch::try_extend(&mut file.strings, name.as_bytes()).map_err(ParseError::allocation)?;
+    crate::scratch::try_extend(&mut file.strings, detail.as_bytes()).map_err(ParseError::allocation)?;
+    crate::scratch::try_extend(&mut file.extra, &[name_start, name_len, detail_start, detail_len])
         .map_err(ParseError::allocation)?;
     Ok(ptr)
 }
@@ -866,18 +856,16 @@ mod tests {
         template_fn_modifiers,
     };
     use crate::lower_file;
-    use crate::scratch::guard;
 
     #[test]
     fn impl_receiver_uses_parsed_types_across_arrows() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = br#"
             impl<F: Fn() -> u8> W<F> {}
             impl<F: Fn() -> u8> Trait<fn() -> u8> for W<F> where F: Copy {}
             impl Trait for W<fn() -> u8> {}
         "#;
         {
-            let file = guard(lower_file(src, Edition::Edition2024, Extensions::NONE, alloc).map_err(|_| "lower impls")?, alloc);
+            let file = lower_file(src, Edition::Edition2024, Extensions::NONE).map_err(|_| "lower impls")?;
             let view = file.view();
             assert_eq!(extract_impl_receiver_name(view, ItemIdx(0)), Some("W<F>"));
             assert_eq!(extract_impl_receiver_name(view, ItemIdx(1)), Some("W<F>"));
@@ -888,9 +876,8 @@ mod tests {
 
     #[test]
     fn template_modifiers_stop_before_suffix_types() {
-        let alloc = blaze_own::testing::heap().alloc();
         let classify = |text: &str| template_fn_modifiers(
-            text, Edition::Edition2024, Extensions::ALL_BLAZE, parser::VerificationEnabled::Enabled, alloc,
+            text, Edition::Edition2024, Extensions::ALL_BLAZE, parser::VerificationEnabled::Enabled,
         );
         for (text, flags) in [
             ("pub comptime fn Pair(T: type, U: type) -> type { T }", inst_flags::COMPTIME),
@@ -932,7 +919,6 @@ mod tests {
 
     #[test]
     fn extracted_templates_inherit_file_verification() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = br#"
             #![feature(blaze_verify)]
             impl S {
@@ -942,15 +928,12 @@ mod tests {
             }
         "#;
         {
-            let file = guard(
-                lower_file(src, Edition::Edition2024, Extensions::ALL_BLAZE, alloc).map_err(|_| "lower source")?,
-                alloc,
-            );
+            let file = lower_file(src, Edition::Edition2024, Extensions::ALL_BLAZE).map_err(|_| "lower source")?;
             let view = file.view();
             assert!(view.verification.is_enabled());
-            let blocks = extract_comptime_for_blocks(view, ItemIdx(0), alloc);
+            let blocks = extract_comptime_for_blocks(view, ItemIdx(0));
             let [block] = blocks.as_slice() else { return Err("expected one loop") };
-            let items = extract_comptime_for_template_items(view, *block, alloc);
+            let items = extract_comptime_for_template_items(view, *block);
             let [item] = items.as_slice() else { return Err("expected one template") };
             let template = AssocItemTemplate {
                 kind: item.kind,
@@ -958,31 +941,20 @@ mod tests {
                 name_template: item.name_template,
                 body_snippet: item.body_snippet,
             };
-            let mut arena = guard(ComptimeTypeArena::new(), alloc);
-            let ty = arena.prim(PrimType::U64, alloc).map_err(|_| "intern primitive")?;
+            let mut arena = ComptimeTypeArena::new();
+            let ty = arena.prim(PrimType::U64).map_err(|_| "intern primitive")?;
             let source = arena.register_source_struct(
                 "S", TypeKey::of_named("S"), StructRepr::Rust, &[FieldDesc::pub_field("id", ty)],
-                alloc,
             ).map_err(|_| "register struct")?;
-            let expanded = guard(
-                expand_impl_for(&arena, source, block.loop_var, &[template], &[], alloc).map_err(|_| "expand")?,
-                alloc,
-            );
+            let expanded = expand_impl_for(&arena, source, block.loop_var, &[template], &[]).map_err(|_| "expand")?;
             // File attributes are outside the extracted template. Hold the expansion
             // constant so only the verification mode can change the impl fingerprint.
-            let inferred = guard(
-                expand_impl_for_to_slab("S", &expanded, view.edition, view.extensions, alloc)
-                    .map_err(|_| "lower snippet")?,
-                alloc,
-            );
+            let inferred = expand_impl_for_to_slab("S", &expanded, view.edition, view.extensions)
+                    .map_err(|_| "lower snippet")?;
             assert!(!inferred.view().verification.is_enabled());
-            let slab = guard(
-                expand_impl_for_to_slab_with_verification(
+            let slab = expand_impl_for_to_slab_with_verification(
                     "S", &expanded, view.edition, view.extensions, view.verification,
-                    alloc,
-                ).map_err(|_| "lower with source settings")?,
-                alloc,
-            );
+                ).map_err(|_| "lower with source settings")?;
             assert_eq!(slab.view().verification, view.verification);
             assert_eq!(slab.view().item_name_text(1), "get_id");
             assert_eq!(slab.view().flags.get(1), Some(&(inst_flags::PUBLIC | inst_flags::ASYNC)));

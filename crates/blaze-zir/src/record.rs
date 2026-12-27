@@ -857,10 +857,9 @@ impl<'a> ZirView<'a> {
         }
         let mut lines = self.line_starts.iter().copied();
         if lines.next() != Some(0) { return Err(bad("line table")); }
-        blaze_lex::simd::try_for_each_newline(source.as_bytes(), |newline| {
+        for newline in memchr::memchr_iter(b'\n', source.as_bytes()) {
             if lines.next().map(wide) != Some(newline + 1) { return Err(bad("line table")); }
-            Ok(())
-        })?;
+        }
         if lines.next().is_some() { return Err(bad("line table")); }
         if self.span_overflow_inst.len() != self.span_overflow.len() ||
             self.span_overflow_inst.windows(2).any(|p| matches!(p, [a, b] if a >= b)) {

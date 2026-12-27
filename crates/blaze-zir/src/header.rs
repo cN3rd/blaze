@@ -6,9 +6,7 @@
 //! `where` on their own lines) and the forms of the pinned nightly read as the plain ones:
 //! `const impl<T> Trait for T` and `impl<T> const Trait for T` are both a const impl.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-use crate::scratch::vector;
 use blaze_surface::{Edition, ImplFlags};
 use parser::SyntaxKind::{
     self, COMMA, CONST_KW, ENUM_KW, FOR_KW, IDENT, IMPL_KW, IN_KW, L_ANGLE, L_BRACK, L_CURLY, L_PAREN,
@@ -299,11 +297,10 @@ fn starts_generic_list(mut prefix: impl Iterator<Item = Tok> + Clone) -> bool {
     true
 }
 
-/// The header `text` of an impl item read in `edition`, its parameter names in `alloc`.
-pub fn impl_header<'t, 'a>(
+/// The header `text` of an impl item read in `edition`.
+pub fn impl_header<'t>(
     text: &'t str,
     edition: Edition,
-    alloc: Alloc<'a>,
 ) -> Result<ImplHeader<'t>, HeaderError> {
     if u32::try_from(text.len()).is_err() {
         return Err(HeaderError::Lex);
@@ -312,14 +309,15 @@ pub fn impl_header<'t, 'a>(
     if lexed.errors().next().is_some() {
         return Err(HeaderError::Lex);
     }
-    let mut toks = vector::<Tok>(alloc);
+    let mut toks = alloc::vec::Vec::<Tok>::new();
     let mut offset = 0usize;
     for i in 0..lexed.len() {
         let start = offset;
         offset = offset.checked_add(lexed.text_len(i)).ok_or(HeaderError::Lex)?;
         let kind = lexed.kind(i);
-        if !kind.is_trivia() && ({ toks.push(Tok { kind, start, end: offset }); false }) {
-            return Err(HeaderError::Lex);
+        if !kind.is_trivia() {
+            crate::scratch::try_push(&mut toks, Tok { kind, start, end: offset })
+                .map_err(|_| HeaderError::Lex)?;
         }
     }
     let word = |tok: &Tok| text.get(tok.start..tok.end).unwrap_or("");
@@ -341,7 +339,7 @@ pub fn impl_header<'t, 'a>(
         return Err(HeaderError::NoImpl);
     }
     at += 1;
-    let mut params = vector::<&'t str>(alloc);
+    let mut params = alloc::vec::Vec::<&'t str>::new();
     if starts_generic_list(toks.iter().skip(at).copied()) {
         // Params tracks the inner delimiters, so its End is the list's own '>'.
         let mut walk = Params::new();
@@ -915,14 +913,13 @@ mod tests {
 
     #[test]
     fn refined_qualified_self_type_is_not_a_generic_list() -> Result<(), HeaderError> {
-        let alloc = blaze_own::testing::heap().alloc();
         for (src, ty) in [
             ("impl <T as Tr>::Assoc {}", "<T as Tr>::Assoc"),
             ("impl <fn() -> Vec<T> as Tr>::Assoc {}", "<fn() -> Vec<T> as Tr>::Assoc"),
             ("impl <u8 is 1 as Tr>::Assoc {}", "<u8 is 1 as Tr>::Assoc"),
             ("impl <u8 is ::m::LIMIT as Tr>::Assoc {}", "<u8 is ::m::LIMIT as Tr>::Assoc"),
         ] {
-            let header = { impl_header(src, Edition::E2024, alloc)? };
+            let header = { impl_header(src, Edition::E2024)? };
             assert!(header.params.is_empty(), "{src}");
             assert_eq!(header.self_ty, ty, "{src}");
             assert_eq!(impl_may_dangle_params(src, Edition::E2024), Ok(0), "{src}");
@@ -932,12 +929,11 @@ mod tests {
 
     #[test]
     fn impl_generics_precede_absolute_paths() -> Result<(), HeaderError> {
-        let alloc = blaze_own::testing::heap().alloc();
         for (src, trait_path, self_ty, mask) in [
             ("impl<T> ::m::Holder<T> {}", None, "::m::Holder<T>", 0),
             ("unsafe impl<#[may_dangle] T> ::m::Drop for S<T>", Some("::m::Drop"), "S<T>", 1),
         ] {
-            let header = { impl_header(src, Edition::E2024, alloc)? };
+            let header = { impl_header(src, Edition::E2024)? };
             assert_eq!(header.params.as_slice(), &["T"], "{src}");
             assert_eq!(header.trait_, trait_path, "{src}");
             assert_eq!(header.self_ty, self_ty, "{src}");
@@ -948,9 +944,8 @@ mod tests {
 
     #[test]
     fn generic_bound_can_start_with_an_absolute_path() -> Result<(), HeaderError> {
-        let alloc = blaze_own::testing::heap().alloc();
         for src in ["impl<T: ::m::Tr> Holder<T>", "impl<out T: ::m::Tr> Holder<T>"] {
-            let header = { impl_header(src, Edition::E2024, alloc)? };
+            let header = { impl_header(src, Edition::E2024)? };
             assert_eq!(header.params.as_slice(), &["T"], "{src}");
             assert_eq!(header.self_ty, "Holder<T>", "{src}");
         }
@@ -959,9 +954,8 @@ mod tests {
 
     #[test]
     fn impl_readers_reject_truncated_generic_lists() {
-        let alloc = blaze_own::testing::heap().alloc();
         for src in ["impl<", "impl<T", "impl<'a", "impl<out T"] {
-            let header = { impl_header(src, Edition::E2024, alloc) };
+            let header = { impl_header(src, Edition::E2024) };
             assert_eq!(header.err(), Some(HeaderError::Unclosed), "{src}");
             assert_eq!(
                 impl_may_dangle_params(src, Edition::E2024),
@@ -973,7 +967,6 @@ mod tests {
 
     #[test]
     fn may_dangle_validates_modifiers_before_granting_exemptions() {
-        let alloc = blaze_own::testing::heap().alloc();
         for src in [
             "impl<foo T> Holder<T>",
             "impl<out inv T> Holder<T>",
@@ -992,7 +985,7 @@ mod tests {
             "unsafe impl<#[may_dangle] T, mut U> Drop for S<T, U>",
             "unsafe impl<#[may_dangle] T, 'a foo U> Drop for S<T, U>",
         ] {
-            let header = { impl_header(src, Edition::E2024, alloc) };
+            let header = { impl_header(src, Edition::E2024) };
             assert_eq!(header.err(), Some(HeaderError::Lex), "{src}");
             assert_eq!(impl_may_dangle_params(src, Edition::E2024), Err(GenericsError::Lex), "{src}");
         }
@@ -1002,7 +995,7 @@ mod tests {
             "unsafe impl<#[may_dangle] T: ::m::Bound> Drop for S<T>",
             "unsafe impl<#[may_dangle] out T: ::m::Bound> Drop for S<T>",
         ] {
-            let header = { impl_header(src, Edition::E2024, alloc) };
+            let header = { impl_header(src, Edition::E2024) };
             assert!(header.is_ok(), "{src}");
             assert_eq!(impl_may_dangle_params(src, Edition::E2024), Ok(1), "{src}");
         }
@@ -1038,7 +1031,6 @@ mod tests {
 
     #[test]
     fn delegation_rejects_unclosed_turbofish_and_recovered_expressions() {
-        let alloc = blaze_own::testing::heap().alloc();
         for src in [
             "impl Tr for S by self.get::<T;",
             "impl Tr for S by self.get::<T>>;",
@@ -1048,7 +1040,7 @@ mod tests {
             "impl Tr for S by self.get::<fn() -> T;",
             "impl Tr for S by self.inner unexpected {}",
         ] {
-            let result = { impl_header(src, Edition::E2024, alloc) };
+            let result = { impl_header(src, Edition::E2024) };
             assert_eq!(result.err(), Some(HeaderError::Unclosed), "{src}");
             assert_eq!(impl_delegate_expr(src, Edition::E2024), None, "{src}");
         }
@@ -1056,13 +1048,12 @@ mod tests {
 
     #[test]
     fn higher_ranked_binders_do_not_split_impl_headers() -> Result<(), HeaderError> {
-        let alloc = blaze_own::testing::heap().alloc();
         for (src, trait_, ty) in [
             ("impl dyn for<'a> Trait<'a> {}", None, "dyn for<'a> Trait<'a>"),
             ("impl Tr for for<'a> fn(&'a str) {}", Some("Tr"), "for<'a> fn(&'a str)"),
             ("impl Tr for dyn for<'a> Trait<'a> {}", Some("Tr"), "dyn for<'a> Trait<'a>"),
         ] {
-            let header = { impl_header(src, Edition::E2024, alloc)? };
+            let header = { impl_header(src, Edition::E2024)? };
             assert_eq!(header.trait_, trait_, "{src}");
             assert_eq!(header.self_ty, ty, "{src}");
         }
@@ -1071,7 +1062,6 @@ mod tests {
 
     #[test]
     fn delegation_requires_a_complete_type_or_bound() -> Result<(), HeaderError> {
-        let alloc = blaze_own::testing::heap().alloc();
         for (src, ty, target) in [
             ("impl Tr for crate::by::S {}", "crate::by::S", None),
             ("impl Tr for ::by::S {}", "::by::S", None),
@@ -1122,7 +1112,7 @@ mod tests {
                 Some("if self.n < 2 { self.x } else { self.y }"),
             ),
         ] {
-            let header = { impl_header(src, Edition::E2024, alloc)? };
+            let header = { impl_header(src, Edition::E2024)? };
             assert_eq!(header.self_ty, ty, "{src}");
             assert_eq!(header.delegate_expr, target, "{src}");
             assert_eq!(impl_delegate_expr(src, Edition::E2024), target, "{src}");

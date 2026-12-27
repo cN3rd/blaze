@@ -139,9 +139,8 @@ fn rooted_attributes_require_byte_sensitive_digests() {
         ("#[rustfmt::skip] #[inline] fn f() {}", NONE),
         ("#[doc(alias = crate::NAME)] fn f() {}", NONE),
     ]);
-    let alloc = blaze_own::testing::heap().alloc();
-    let tight = outline("#[::m::stamp(a+b)] fn f() {}", E2024, alloc);
-    let spaced = outline("#[::m::stamp(a + b)] fn f() {}", E2024, alloc);
+    let tight = outline("#[::m::stamp(a+b)] fn f() {}", E2024);
+    let spaced = outline("#[::m::stamp(a + b)] fn f() {}", E2024);
     assert_ne!(tight.items()[0].hash, spaced.items()[0].hash);
 }
 

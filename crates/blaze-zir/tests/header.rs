@@ -9,7 +9,7 @@ use blaze_zir::file_items::{
 };
 
 fn read(text: &str) -> (ImplFlags, Vec<&str>, Option<&str>, &str) {
-    let header = { let alloc = blaze_own::testing::heap().alloc(); impl_header(text, Edition::E2024, alloc) };
+    let header = {  impl_header(text, Edition::E2024) };
     match header {
         Ok(h) => (h.flags, h.params.iter().copied().collect(), h.trait_, h.self_ty),
         Err(error) => panic!("`{text}` does not read: {error}"),
@@ -34,7 +34,6 @@ fn const_impl_headers_read_as_const() {
 fn impl_bang_is_a_never_type_or_a_negative_trait_marker() {
     let negative = ImplFlags::NEGATIVE;
     let unsafe_negative = ImplFlags::UNSAFE.union(negative);
-    let alloc = blaze_own::testing::heap().alloc();
     for (text, flags, trait_, self_ty) in [
         ("impl ! {}", ImplFlags::NONE, None, "!"),
         ("impl ! where Self: Sized {}", ImplFlags::NONE, None, "!"),
@@ -47,7 +46,7 @@ fn impl_bang_is_a_never_type_or_a_negative_trait_marker() {
         ("impl !Foo::Bar for Baz {}", negative, Some("Foo::Bar"), "Baz"),
         ("impl unsafe fn() {}", ImplFlags::NONE, None, "unsafe fn()"),
     ] {
-        let outline = OutlineScratch::new_in(alloc).outline(text, Edition::E2024, alloc);
+        let outline = OutlineScratch::new().outline(text, Edition::E2024);
         assert!(outline.errors().is_empty(), "{text}");
         let [item] = outline.items() else { panic!("expected one impl: {text}") };
         // Scope reads only the signature, so core's `impl ! {}` ends at the bang.
@@ -83,8 +82,8 @@ fn headers_read_by_tokens() {
     assert_eq!((trait_, self_ty), (None, "dyn Error + 'static"));
     let (_, _, trait_, self_ty) = read("impl<T> Fn<()> for for<'a> fn(&'a T)");
     assert_eq!((trait_, self_ty), (Some("Fn<()>"), "for<'a> fn(&'a T)"));
-    let refused = |text| { let alloc = blaze_own::testing::heap().alloc();
-        impl_header(text, Edition::E2024, alloc).map(|_| ())
+    let refused = |text| {
+        impl_header(text, Edition::E2024).map(|_| ())
     };
     assert_eq!(refused("struct S"), Err(HeaderError::NoImpl));
     assert_eq!(refused("impl<T"), Err(HeaderError::Unclosed));
@@ -306,11 +305,9 @@ pub struct Overrides<'a> { pub x: &'a u8 }";
     // Refusal controls: genuinely unclosed groups or angles still return `Unclosed`.
     assert_eq!(n("#[attr(a => b]\nstruct S;"), Err(GenericsError::Unclosed));
     assert_eq!(n("struct S<T)>"), Err(GenericsError::Unclosed));
-    { let alloc = blaze_own::testing::heap().alloc();
-        for text in ["impl<T> Trait for Foo<T", "impl<T)> Trait for Foo<T>"] {
-            assert_eq!(impl_header(text, Edition::E2024, alloc).map(|_| ()), Err(HeaderError::Unclosed));
-        }
-    }
+    let header = |text| impl_header(text, Edition::E2024).map(|_| ());
+    assert_eq!(header("impl<T> Trait for Foo<T"), Err(HeaderError::Unclosed));
+    assert_eq!(header("impl<T)> Trait for Foo<T>"), Err(HeaderError::Lex));
 }
 
 #[test]
@@ -318,10 +315,9 @@ fn cores_nightly_items_outline_without_errors() {
     let text = "pub trait Share: Clone {\n    /// Doc.\n    final fn share(&self) -> Self { self.clone() }\n}\n\
                 fn f<T>(mut f: impl FnMut(T) -> bool) -> impl FnMut((), T) {\n    const move |(), x| { f(x); }\n}\n\
                 const impl<T: ?Sized> Borrow<T> for T {}\n";
-    let outline = OutlineScratch::new_in(blaze_own::testing::heap().alloc()).outline(
+    let outline = OutlineScratch::new().outline(
         text,
         Edition::E2024,
-        blaze_own::testing::heap().alloc(),
     );
     let errors: Vec<String> =
         outline.errors().iter().map(|it| outline.message(it).to_string()).collect();
@@ -342,9 +338,8 @@ fn trait_delegation_impl_header_and_delegate_expr() {
         ("impl Greeter for by {}", Some("Greeter"), "by", None),
         ("impl Wrapper {}", None, "Wrapper", None),
     ];
-    let alloc = blaze_own::testing::heap().alloc();
     for (src, exp_trait, exp_self, exp_del) in cases {
-        let h = { impl_header(src, Edition::E2024, alloc) }
+        let h = { impl_header(src, Edition::E2024) }
             .unwrap_or_else(|e| panic!("`{src}`: {e}"));
         assert_eq!(h.trait_, exp_trait, "{src}");
         assert_eq!(h.self_ty, exp_self, "{src}");

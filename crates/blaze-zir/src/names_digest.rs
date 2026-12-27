@@ -51,9 +51,7 @@
 
 // #![blaze::spelling_table = "builtin attribute names classified before computing the names digest"]
 
-use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Domain};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::{Extensions, split::Compress};
@@ -96,12 +94,10 @@ pub(crate) fn names_digests<C: Compress>(
     attrs: &[Attr],
     out: &mut Vec<ContentId>,
     scratch: &mut Vec<u8>,
-    alloc: Alloc<'_>,
 ) {
     // The outline can outlive the scratch that batches its messages.
-    let output = alloc;
     let additional = items.len().saturating_sub(out.len());
-    {  out.reserve(additional) }
+    out.reserve(additional);
     out.clear();
     scratch.clear();
     let mut ends = [0usize; BATCH + 1];
@@ -111,7 +107,7 @@ pub(crate) fn names_digests<C: Compress>(
             item.parent.map_or(true, |parent| items.get(parent.at()).map_or(true, |owner| lowered_one_by_one(owner.detail)));
         let mut sink = Message(|bytes: &[u8]| { scratch.extend_from_slice(bytes) });
         if let Some(attrs) = attrs.get(item.attrs.to_usize()) {
-            message(&mut sink, text, edition, item, attrs, calls_macros, alloc);
+            message(&mut sink, text, edition, item, attrs, calls_macros);
         } else {
             sink.part(b"invalid attribute span").id(&item.hash);
             if let Some(source) = item.range.get(text) {
@@ -181,13 +177,12 @@ pub fn names_digest(
     item: &Item,
     attrs: &[Attr],
     calls_macros: bool,
-    alloc: Alloc<'_>,
 ) -> ContentId {
     let mut hasher = blaze_ids::Hasher::of(&NAMES);
     let mut sink = Message(|bytes: &[u8]| {
         hasher.update(bytes);
     });
-    message(&mut sink, text, edition, item, attrs, calls_macros, alloc);
+    message(&mut sink, text, edition, item, attrs, calls_macros);
     hasher.finish()
 }
 
@@ -200,7 +195,6 @@ fn message(
     item: &Item,
     attrs: &[Attr],
     calls_macros: bool,
-    alloc: Alloc<'_>,
 ) {
     let Some(source) = item.range.get(text) else {
         sink.part(b"invalid item range").id(&item.hash);
@@ -258,8 +252,7 @@ fn message(
                 whole |=
                     crate::nested::digest_body_blocks(source, &mut |bytes| {
                         sink.part(bytes);
-                    },
-                    alloc);
+                    });
             }
         }
         ItemDetail::Struct => {
@@ -479,9 +472,8 @@ pub fn surface_digest(
 fn names_digest_tracks_field_layout_for_macro_inputs() {
     use blaze_surface::{Edition, ItemIndex};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let digest = |text: &str| {
-        let outline = crate::file_items::outline(text, Edition::E2024, alloc);
+        let outline = crate::file_items::outline(text, Edition::E2024);
         assert!(outline.errors().is_empty());
         outline.names_digest(ItemIndex(0))
     };

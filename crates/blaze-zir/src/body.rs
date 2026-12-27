@@ -19,7 +19,6 @@ pub mod super_let;
 mod type_text;
 pub mod view;
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 pub use blaze_surface::{Edition, Range};
 pub(crate) use crate::parser_edition;
@@ -211,7 +210,7 @@ fn verification(text: &str, cfg: &dyn Cfg) -> parser::VerificationEnabled {
 /// The outcome of a `cfg!` predicate (an expander host's `ExpandCx::cfg`) under `cfg`, the
 /// cfg set the body is lowered under: the one home of that answer for every host. An atom
 /// not known yet, or tokens that are no predicate, are refused by name, never guessed.
-pub fn cfg_outcome(predicate: &blaze_expand::TokenStream<'_>, cfg: &mut dyn Cfg, alloc: Alloc<'_>) -> Result<bool, blaze_expand::HostError> {
+pub fn cfg_outcome(predicate: &blaze_expand::TokenStream, cfg: &mut dyn Cfg) -> Result<bool, blaze_expand::HostError> {
     let refused = blaze_expand::HostError { ask: blaze_expand::HostAsk::Cfg, why: blaze_expand::HostWhy::Refused };
     let cfg_version = cfg.cfg_version_enabled();
     let mut atom = |name: &str, value: Option<&str>| match cfg.atom(name, value) {
@@ -220,7 +219,7 @@ pub fn cfg_outcome(predicate: &blaze_expand::TokenStream<'_>, cfg: &mut dyn Cfg,
         CfgAnswer::Need => Err(refused),
     };
     use blaze_expand::CfgPredicateError;
-    blaze_expand::cfg_predicate_with_version(predicate, cfg_version, alloc, &mut atom).map_err(|error| match error {
+    blaze_expand::cfg_predicate_with_version(predicate, cfg_version, &mut atom).map_err(|error| match error {
         CfgPredicateError::Atom(cause) => cause,
         CfgPredicateError::Malformed { .. } | CfgPredicateError::NotTakesOne { .. }
         | CfgPredicateError::UnstableCfgVersion { .. } => refused,
@@ -235,15 +234,15 @@ pub struct Need {
 }
 
 // Malformed input has no cfg or name whose answer could complete the pass.
-fn refused_input<'a>(alloc: Alloc<'a>) -> Need {
-    Need { atoms: crate::scratch::vector::<Range>(alloc) }
+fn refused_input() -> Need {
+    Need { atoms: alloc::vec::Vec::<Range>::new() }
 }
 
-fn item_end<'a>(text: &str, alloc: Alloc<'a>) -> Result<u32, Need> {
+fn item_end(text: &str) -> Result<u32, Need> {
     // NONE marks an absent offset in the head and an unopened machine frame.
     match u32::try_from(text.len()) {
         Ok(end) if end != NONE => Ok(end),
-        Ok(_) | Err(_) => Err(refused_input(alloc)),
+        Ok(_) | Err(_) => Err(refused_input()),
     }
 }
 
@@ -255,59 +254,32 @@ fn item_end<'a>(text: &str, alloc: Alloc<'a>) -> Result<u32, Need> {
 /// ([`feed::feed_input`]).
 ///
 /// Returns an empty `Need` if the input cannot be represented by the parser.
-pub fn lower_signature<'a, 't>(
+pub fn lower_signature<'t>(
     text: &'t str,
     edition: Edition,
     cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_signature_in_context_with_scratch(text, edition, ItemContext::TopLevel, cfg, alloc, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_signature_in_context(text, edition, ItemContext::TopLevel, cfg)
 }
 
 /// [`lower_signature`] in an explicit [`ItemContext`] (e.g. [`ItemContext::Trait`] for
 /// associated items of a trait, where Rust 2015 allows anonymous method parameters).
-pub fn lower_signature_in_context<'a, 't>(
+pub fn lower_signature_in_context<'t>(
     text: &'t str,
     edition: Edition,
     context: ItemContext,
     cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_signature_in_context_with_scratch(text, edition, context, cfg, alloc, alloc)
-}
-
-/// [`lower_signature`] separating the output allocator `alloc` (kept in [`ZirBody`]) from
-/// `scratch` (used for temporary token/range columns and machine stacks, dropped before return).
-pub fn lower_signature_with_scratch<'a, 's, 't>(
-    text: &'t str,
-    edition: Edition,
-    cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-    scratch: Alloc<'s>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_signature_in_context_with_scratch(text, edition, ItemContext::TopLevel, cfg, alloc, scratch)
-}
-
-/// [`lower_signature_with_scratch`] in an explicit [`ItemContext`].
-pub fn lower_signature_in_context_with_scratch<'a, 's, 't>(
-    text: &'t str,
-    edition: Edition,
-    context: ItemContext,
-    cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-    scratch: Alloc<'s>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_signature_in_context_with_extensions_and_scratch(
-        text, edition, context, parser::Extensions::NONE, cfg, alloc, scratch,
+) -> Result<ZirBody<'t>, Need> {
+    lower_signature_in_context_with_extensions(
+        text, edition, context, parser::Extensions::NONE, cfg,
     )
 }
 
 /// The parser's words of `lexed` (its tokens that are not trivia, then [`parser::Tokens::PAD`]
 /// `EOF` words: [`parser::LexedStr::to_input`]'s) and each word's range in its text, in one
 /// pass ([`parser::LexedStr::each_input_token`]).
-pub(super) fn input_columns<'a>(
+pub(super) fn input_columns(
     lexed: &parser::LexedStr<'_>, pe: parser::Edition,
-    alloc: Alloc<'a>,
 ) -> (Vec<u32>, Vec<Range>) {
     // Trivia has no input row. Grow beyond the initial reservation only for
     // tokens the lexer actually sends to the parser.
@@ -335,51 +307,36 @@ pub(super) fn input_columns<'a>(
 
 /// Lowers one item's signature with the given Blaze syntax [`parser::Extensions`] enabled
 /// (e.g. `Extensions::UNIQ.with(Extensions::RECORDS)` for `#![blaze::uniq]` and `#![blaze::records]`).
-pub fn lower_signature_with_extensions<'a, 't>(
+pub fn lower_signature_with_extensions<'t>(
     text: &'t str,
     edition: Edition,
     extensions: parser::Extensions,
     cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_signature_with_extensions_and_scratch(text, edition, extensions, cfg, alloc, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_signature_in_context_with_extensions(text, edition, ItemContext::TopLevel, extensions, cfg)
 }
 
-/// [`lower_signature_with_extensions`] separating output allocator `alloc` from temporary `scratch`.
-pub fn lower_signature_with_extensions_and_scratch<'a, 's, 't>(
-    text: &'t str,
-    edition: Edition,
-    extensions: parser::Extensions,
-    cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-    scratch: Alloc<'s>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_signature_in_context_with_extensions_and_scratch(text, edition, ItemContext::TopLevel, extensions, cfg, alloc, scratch)
-}
-
-/// [`lower_signature_with_extensions_and_scratch`] in an explicit [`ItemContext`].
-pub fn lower_signature_in_context_with_extensions_and_scratch<'a, 's, 't>(
+/// [`lower_signature_with_extensions`] in an explicit [`ItemContext`].
+pub fn lower_signature_in_context_with_extensions<'t>(
     text: &'t str,
     edition: Edition,
     context: ItemContext,
     extensions: parser::Extensions,
     cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-    scratch: Alloc<'s>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    let end = item_end(text, alloc)?;
+) -> Result<ZirBody<'t>, Need> {
+    let end = item_end(text)?;
     // A copied macro item spells `$crate` as one word regardless of its syntax gates.
-    let spelled = { let alloc = scratch; spelled_words(text, edition, alloc) };
+    let spelled = {  spelled_words(text, edition) };
     if let Some(w) = spelled {
-        return lower_signature_from_words(text, w.item_words(), edition, context, extensions, cfg, alloc, scratch);
+        return lower_signature_from_words(text, w.item_words(), edition, context, extensions, cfg);
     }
     let pe = parser_edition(edition);
     let lexed = parser::LexedStr::new_outline(pe, text);
-    let (words, ranges) = { let alloc = scratch; input_columns(&lexed, pe, alloc) };
-    let mut m = machine::Machine::new_with_scratch(
-        text, Mode::Signature, edition, extensions, verification(text, cfg), cfg, None, alloc, scratch,
+    let (words, ranges) = {  input_columns(&lexed, pe) };
+    let mut m = machine::Machine::with_verification(
+        text, Mode::Signature, edition, extensions, verification(text, cfg), cfg, None,
     );
-    let mut adapted = crate::scratch::vector::<u32>(scratch);
+    let mut adapted = alloc::vec::Vec::<u32>::new();
     let tokens = crate::syntax::item_tokens(&words, true, extensions, &mut adapted);
     let output = context.reparser().parse_outline(tokens.with_verification(m.verification()));
     feed::feed_input(&mut m, &output, ranges, end);
@@ -388,15 +345,14 @@ pub fn lower_signature_in_context_with_extensions_and_scratch<'a, 's, 't>(
 
 /// Lowers one item's body with the given Blaze syntax [`parser::Extensions`] enabled
 /// (e.g. `Extensions::UNIQ.with(Extensions::RECORDS)`).
-pub fn lower_body_with_extensions<'a, 't>(
+pub fn lower_body_with_extensions<'t>(
     text: &'t str,
     edition: Edition,
     extensions: parser::Extensions,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_text(text, None, edition, ItemContext::TopLevel, extensions, cfg, values, None, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_text(text, None, edition, ItemContext::TopLevel, extensions, cfg, values, None)
 }
 
 /// Owns the parser words and ranges borrowed by the feed for a folded `$crate` item.
@@ -430,19 +386,19 @@ impl SpelledWords {
 /// then the tokens are made words as an expansion's are (blaze-expand `parser_words`). A text
 /// blaze-expand's lexer refuses (an unterminated literal) is `None` too: the parser's lexer then
 /// reads it, and its error tokens are the parse's, exactly as for any text that does not lex.
-fn spelled_words<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Option<SpelledWords> {
+fn spelled_words(text: &str, edition: Edition) -> Option<SpelledWords> {
     if !text.contains("$crate") {
         return None;
     }
-    let lexed = blaze_expand::lex(text, edition, alloc).ok()?;
+    let lexed = blaze_expand::lex(text, edition).ok()?;
     let mut places = blaze_expand::origin_column::input_places(
-        text, blaze_expand::origin_column::InputShape::Whole, edition, alloc,
+        text, blaze_expand::origin_column::InputShape::Whole, edition,
     ).ok()?;
     let tokens = lexed.tokens();
     if places.len() != tokens.len() {
         return None;
     }
-    let mut folded = blaze_expand::TokenStream::new_in(alloc);
+    let mut folded = blaze_expand::TokenStream::new();
     let mut folded_any = false;
     // Compact places in the same order. Folding only consumes tokens, so
     // the next output slot never overtakes the unread input.
@@ -471,7 +427,7 @@ fn spelled_words<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Option<S
     if !folded_any {
         return None;
     }
-    let pw = blaze_expand::parser_words(&folded, alloc);
+    let pw = blaze_expand::parser_words(&folded);
     let n = pw.words.len().checked_sub(parser::Tokens::PAD)?;
     let mut ranges = Vec::<Range>::with_capacity(n);
     for source in pw.source_tokens(&folded) {
@@ -488,87 +444,81 @@ fn spelled_words<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Option<S
 /// (a trait method without a default) is represented by the item's head.
 ///
 /// Returns an empty `Need` if the input cannot be represented by the parser.
-pub fn lower_body<'a, 't>(
+pub fn lower_body<'t>(
     text: &'t str,
     edition: Edition,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_with_extensions(text, edition, parser::Extensions::NONE, cfg, values, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_with_extensions(text, edition, parser::Extensions::NONE, cfg, values)
 }
 
 /// As [`lower_body`], with each macro call in the body expanded through `expand` and its
 /// expansion lowered in place: ranges past the item's text are of
 /// [`ZirBodyView::expanded`], and its read list holds each call's range and expansion key
 /// ([`ZirBodyView::expansion_calls`], [`ZirBodyView::expansion_keys`]).
-pub fn lower_body_expanding<'a, 't>(
+pub fn lower_body_expanding<'t>(
     text: &'t str,
     edition: Edition,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_expanding_in_context(text, edition, ItemContext::TopLevel, cfg, values, expand, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_expanding_in_context(text, edition, ItemContext::TopLevel, cfg, values, expand)
 }
 
 /// [`lower_body_expanding`] in an explicit [`ItemContext`].
-pub fn lower_body_expanding_in_context<'a, 't>(
+pub fn lower_body_expanding_in_context<'t>(
     text: &'t str,
     edition: Edition,
     context: ItemContext,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_expanding_in_context_with_extensions(text, edition, context, parser::Extensions::NONE, cfg, values, expand, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_expanding_in_context_with_extensions(text, edition, context, parser::Extensions::NONE, cfg, values, expand)
 }
 
 /// [`lower_body_expanding`] of an item a macro wrote, its text `marks.text()`: each of its own
 /// words keeps its mark beside the text ([`ZirBodyView::mark_of_path`]), so a path of it, and a macro
 /// call's name ([`BodyCall::path_mark`]), resolves where its mark says (`$crate`, written
 /// `crate` in an item text, as the crate its mark names; drive.md, "A token keeps its mark").
-pub fn lower_body_expanding_marked<'a, 't>(
+pub fn lower_body_expanding_marked<'t>(
     marks: mark_site::ItemMarks<'t>,
     edition: Edition,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_expanding_marked_in_context(marks, edition, ItemContext::TopLevel, cfg, values, expand, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_expanding_marked_in_context(marks, edition, ItemContext::TopLevel, cfg, values, expand)
 }
 
 /// [`lower_body_expanding_marked`] in an explicit [`ItemContext`].
-pub fn lower_body_expanding_marked_in_context<'a, 't>(
+pub fn lower_body_expanding_marked_in_context<'t>(
     marks: mark_site::ItemMarks<'t>,
     edition: Edition,
     context: ItemContext,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_expanding_marked_in_context_with_extensions(marks, edition, context, parser::Extensions::NONE, cfg, values, expand, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_expanding_marked_in_context_with_extensions(marks, edition, context, parser::Extensions::NONE, cfg, values, expand)
 }
 
 /// As [`lower_body_expanding`], with explicit Blaze syntax [`parser::Extensions`] enabled.
-pub fn lower_body_expanding_with_extensions<'a, 't>(
+pub fn lower_body_expanding_with_extensions<'t>(
     text: &'t str,
     edition: Edition,
     extensions: parser::Extensions,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_expanding_in_context_with_extensions(text, edition, ItemContext::TopLevel, extensions, cfg, values, expand, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_expanding_in_context_with_extensions(text, edition, ItemContext::TopLevel, extensions, cfg, values, expand)
 }
 
 /// [`lower_body_expanding_with_extensions`] in an explicit [`ItemContext`].
-pub fn lower_body_expanding_in_context_with_extensions<'a, 't>(
+pub fn lower_body_expanding_in_context_with_extensions<'t>(
     text: &'t str,
     edition: Edition,
     context: ItemContext,
@@ -576,26 +526,24 @@ pub fn lower_body_expanding_in_context_with_extensions<'a, 't>(
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_text(text, None, edition, context, extensions, cfg, values, Some(expand), alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_text(text, None, edition, context, extensions, cfg, values, Some(expand))
 }
 
 /// As [`lower_body_expanding_marked`], with explicit Blaze syntax [`parser::Extensions`] enabled.
-pub fn lower_body_expanding_marked_with_extensions<'a, 't>(
+pub fn lower_body_expanding_marked_with_extensions<'t>(
     marks: mark_site::ItemMarks<'t>,
     edition: Edition,
     extensions: parser::Extensions,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_expanding_marked_in_context_with_extensions(marks, edition, ItemContext::TopLevel, extensions, cfg, values, expand, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_expanding_marked_in_context_with_extensions(marks, edition, ItemContext::TopLevel, extensions, cfg, values, expand)
 }
 
 /// [`lower_body_expanding_marked_with_extensions`] in an explicit [`ItemContext`].
-pub fn lower_body_expanding_marked_in_context_with_extensions<'a, 't>(
+pub fn lower_body_expanding_marked_in_context_with_extensions<'t>(
     marks: mark_site::ItemMarks<'t>,
     edition: Edition,
     context: ItemContext,
@@ -603,12 +551,11 @@ pub fn lower_body_expanding_marked_in_context_with_extensions<'a, 't>(
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_text(marks.text(), Some(marks), edition, context, extensions, cfg, values, Some(expand), alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_text(marks.text(), Some(marks), edition, context, extensions, cfg, values, Some(expand))
 }
 
-fn lower_body_text<'a, 't>(
+fn lower_body_text<'t>(
     text: &'t str,
     marks: Option<mark_site::ItemMarks<'t>>,
     edition: Edition,
@@ -617,26 +564,25 @@ fn lower_body_text<'a, 't>(
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: Option<&mut dyn Expand>,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    item_end(text, alloc)?;
-    let spelled = { spelled_words(text, edition, alloc) };
+) -> Result<ZirBody<'t>, Need> {
+    item_end(text)?;
+    let spelled = { spelled_words(text, edition) };
     if let Some(w) = spelled {
         return lower_body_from_words(
-            text, w.item_words(), marks, edition, context, extensions, cfg, values, expand, alloc,
+            text, w.item_words(), marks, edition, context, extensions, cfg, values, expand,
         );
     }
     let pe = parser_edition(edition);
     let lexed = parser::LexedStr::new(pe, text);
     if text.contains("type") {
-        let (words, ranges) = { input_columns(&lexed, pe, alloc) };
+        let (words, ranges) = { input_columns(&lexed, pe) };
         return lower_body_from_words(
             text, ItemWords { words: &words, ranges: &ranges }, marks, edition, context,
-            extensions, cfg, values, expand, alloc,
+            extensions, cfg, values, expand,
         );
     }
     let input = lexed.to_input(pe);
-    let mut m = machine::Machine::new(text, Mode::Body, edition, extensions, cfg, Some(values), alloc);
+    let mut m = machine::Machine::new(text, Mode::Body, edition, extensions, cfg, Some(values));
     let tokens = input.tokens().with_extensions(extensions).with_verification(m.verification());
     let output = context.reparser().parse(tokens);
     if let Some(marks) = marks {
@@ -712,71 +658,42 @@ impl ItemWords<'_> {
 }
 
 /// [`lower_signature`] of an item written by a macro, read from its words.
-pub fn lower_signature_words<'a, 't>(
+pub fn lower_signature_words<'t>(
     text: &'t str,
     words: ItemWords<'_>,
     edition: Edition,
     cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_signature_words_in_context_with_scratch(text, words, edition, ItemContext::TopLevel, cfg, alloc, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_signature_words_in_context(text, words, edition, ItemContext::TopLevel, cfg)
 }
 
 /// [`lower_signature_words`] in an explicit [`ItemContext`].
-pub fn lower_signature_words_in_context<'a, 't>(
+pub fn lower_signature_words_in_context<'t>(
     text: &'t str,
     words: ItemWords<'_>,
     edition: Edition,
     context: ItemContext,
     cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_signature_words_in_context_with_scratch(text, words, edition, context, cfg, alloc, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_signature_from_words(text, words, edition, context, parser::Extensions::NONE, cfg)
 }
 
-/// [`lower_signature_words`] separating output allocator `alloc` from temporary `scratch`.
-pub fn lower_signature_words_with_scratch<'a, 's, 't>(
-    text: &'t str,
-    words: ItemWords<'_>,
-    edition: Edition,
-    cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-    scratch: Alloc<'s>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_signature_words_in_context_with_scratch(text, words, edition, ItemContext::TopLevel, cfg, alloc, scratch)
-}
-
-/// [`lower_signature_words_with_scratch`] in an explicit [`ItemContext`].
-pub fn lower_signature_words_in_context_with_scratch<'a, 's, 't>(
-    text: &'t str,
-    words: ItemWords<'_>,
-    edition: Edition,
-    context: ItemContext,
-    cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-    scratch: Alloc<'s>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_signature_from_words(text, words, edition, context, parser::Extensions::NONE, cfg, alloc, scratch)
-}
-
-fn lower_signature_from_words<'a, 's, 't>(
+fn lower_signature_from_words<'t>(
     text: &'t str,
     words: ItemWords<'_>,
     edition: Edition,
     context: ItemContext,
     extensions: parser::Extensions,
     cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-    scratch: Alloc<'s>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    item_end(text, alloc)?;
+) -> Result<ZirBody<'t>, Need> {
+    item_end(text)?;
     if !words.valid_for(text) {
-        return Err(refused_input(alloc));
+        return Err(refused_input());
     }
-    let mut m = machine::Machine::new_with_scratch(
-        text, Mode::Signature, edition, extensions, verification(text, cfg), cfg, None, alloc, scratch,
+    let mut m = machine::Machine::with_verification(
+        text, Mode::Signature, edition, extensions, verification(text, cfg), cfg, None,
     );
-    let mut adapted = crate::scratch::vector::<u32>(scratch);
+    let mut adapted = alloc::vec::Vec::<u32>::new();
     let tokens = crate::syntax::item_tokens(words.words, false, extensions, &mut adapted);
     let output = context.reparser().parse_outline(tokens.with_verification(m.verification()));
     feed::feed_words(&mut m, &output, words, None);
@@ -784,20 +701,19 @@ fn lower_signature_from_words<'a, 's, 't>(
 }
 
 /// [`lower_body_expanding`] of an item written by a macro, read from its words.
-pub fn lower_body_words_expanding<'a, 't>(
+pub fn lower_body_words_expanding<'t>(
     text: &'t str,
     words: ItemWords<'_>,
     edition: Edition,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_body_words_expanding_in_context(text, words, edition, ItemContext::TopLevel, cfg, values, expand, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_body_words_expanding_in_context(text, words, edition, ItemContext::TopLevel, cfg, values, expand)
 }
 
 /// [`lower_body_words_expanding`] in an explicit [`ItemContext`].
-pub fn lower_body_words_expanding_in_context<'a, 't>(
+pub fn lower_body_words_expanding_in_context<'t>(
     text: &'t str,
     words: ItemWords<'_>,
     edition: Edition,
@@ -805,14 +721,13 @@ pub fn lower_body_words_expanding_in_context<'a, 't>(
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
+) -> Result<ZirBody<'t>, Need> {
     lower_body_from_words(
-        text, words, None, edition, context, parser::Extensions::NONE, cfg, values, Some(expand), alloc,
+        text, words, None, edition, context, parser::Extensions::NONE, cfg, values, Some(expand),
     )
 }
 
-fn lower_body_from_words<'a, 't>(
+fn lower_body_from_words<'t>(
     text: &'t str,
     words: ItemWords<'_>,
     marks: Option<mark_site::ItemMarks<'t>>,
@@ -822,14 +737,13 @@ fn lower_body_from_words<'a, 't>(
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     mut expand: Option<&mut dyn Expand>,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    item_end(text, alloc)?;
+) -> Result<ZirBody<'t>, Need> {
+    item_end(text)?;
     if !words.valid_for(text) {
-        return Err(refused_input(alloc));
+        return Err(refused_input());
     }
-    let mut m = machine::Machine::new(text, Mode::Body, edition, extensions, cfg, Some(values), alloc);
-    let mut adapted = crate::scratch::vector::<u32>(alloc);
+    let mut m = machine::Machine::new(text, Mode::Body, edition, extensions, cfg, Some(values));
+    let mut adapted = alloc::vec::Vec::<u32>::new();
     let tokens = crate::syntax::item_tokens(words.words, false, extensions, &mut adapted);
     let output = context.reparser().parse(tokens.with_verification(m.verification()));
     if let Some(marks) = marks {
@@ -844,46 +758,43 @@ fn lower_body_from_words<'a, 't>(
 
 /// Lowers the anonymous constant at `range` of the item `text` (a [`ConstIdx`]'s range) as a
 /// body of its own, its ranges still the item's.
-pub fn lower_anon_const<'a, 't>(
+pub fn lower_anon_const<'t>(
     text: &'t str,
     range: Range,
     edition: Edition,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_anon_const_with_extensions(text, range, edition, parser::Extensions::NONE, cfg, values, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_anon_const_with_extensions(text, range, edition, parser::Extensions::NONE, cfg, values)
 }
 
 /// [`lower_anon_const`] with the enclosing item's syntax extensions.
-pub fn lower_anon_const_with_extensions<'a, 't>(
+pub fn lower_anon_const_with_extensions<'t>(
     text: &'t str,
     range: Range,
     edition: Edition,
     extensions: parser::Extensions,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_const_text(text, range, None, edition, extensions, cfg, values, None, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_const_text(text, range, None, edition, extensions, cfg, values, None)
 }
 
 /// [`lower_anon_const`] with its macro calls expanded through `expand`, as
 /// [`lower_body_expanding`] expands a body's (`[u8; size_of!(T)]`, a discriminant `concat!`).
-pub fn lower_anon_const_expanding<'a, 't>(
+pub fn lower_anon_const_expanding<'t>(
     text: &'t str,
     range: Range,
     edition: Edition,
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_anon_const_expanding_with_extensions(text, range, edition, parser::Extensions::NONE, cfg, values, expand, alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_anon_const_expanding_with_extensions(text, range, edition, parser::Extensions::NONE, cfg, values, expand)
 }
 
 /// [`lower_anon_const_expanding`] with the enclosing item's syntax extensions.
-pub fn lower_anon_const_expanding_with_extensions<'a, 't>(
+pub fn lower_anon_const_expanding_with_extensions<'t>(
     text: &'t str,
     range: Range,
     edition: Edition,
@@ -891,14 +802,13 @@ pub fn lower_anon_const_expanding_with_extensions<'a, 't>(
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_const_text(text, range, None, edition, extensions, cfg, values, Some(expand), alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_const_text(text, range, None, edition, extensions, cfg, values, Some(expand))
 }
 
 /// As [`lower_anon_const_expanding`], preserving the text's token origins
 /// when the anonymous constant was written by a macro.
-pub fn lower_anon_const_expanding_with_marks<'a, 't>(
+pub fn lower_anon_const_expanding_with_marks<'t>(
     text: &'t str,
     range: Range,
     marks: Option<mark_site::ItemMarks<'t>>,
@@ -906,15 +816,14 @@ pub fn lower_anon_const_expanding_with_marks<'a, 't>(
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
+) -> Result<ZirBody<'t>, Need> {
     lower_anon_const_expanding_with_marks_and_extensions(
-        text, range, marks, edition, parser::Extensions::NONE, cfg, values, expand, alloc,
+        text, range, marks, edition, parser::Extensions::NONE, cfg, values, expand,
     )
 }
 
 /// [`lower_anon_const_expanding_with_marks`] with the enclosing item's syntax extensions.
-pub fn lower_anon_const_expanding_with_marks_and_extensions<'a, 't>(
+pub fn lower_anon_const_expanding_with_marks_and_extensions<'t>(
     text: &'t str,
     range: Range,
     marks: Option<mark_site::ItemMarks<'t>>,
@@ -923,12 +832,11 @@ pub fn lower_anon_const_expanding_with_marks_and_extensions<'a, 't>(
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
-    lower_const_text(text, range, marks, edition, extensions, cfg, values, Some(expand), alloc)
+) -> Result<ZirBody<'t>, Need> {
+    lower_const_text(text, range, marks, edition, extensions, cfg, values, Some(expand))
 }
 
-fn lower_const_text<'a, 't>(
+fn lower_const_text<'t>(
     text: &'t str,
     range: Range,
     marks: Option<mark_site::ItemMarks<'t>>,
@@ -937,14 +845,13 @@ fn lower_const_text<'a, 't>(
     cfg: &mut dyn Cfg,
     values: &mut dyn ValueNames,
     expand: Option<&mut dyn Expand>,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, Need> {
+) -> Result<ZirBody<'t>, Need> {
     let pe = parser_edition(edition);
-    item_end(text, alloc)?;
-    let sub = range.get(text).ok_or_else(|| refused_input(alloc))?;
+    item_end(text)?;
+    let sub = range.get(text).ok_or_else(|| refused_input())?;
     let lexed = parser::LexedStr::new(pe, sub);
     let input = lexed.to_input(pe);
-    let mut m = machine::Machine::new(text, Mode::AnonConst, edition, extensions, cfg, Some(values), alloc);
+    let mut m = machine::Machine::new(text, Mode::AnonConst, edition, extensions, cfg, Some(values));
     // A syntax error before the first token still belongs to the constant.
     m.last_end = range.start;
     let tokens = input.tokens().with_extensions(extensions).with_verification(m.verification());
@@ -974,18 +881,16 @@ impl Cfg for TestCfg {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Alloc, BodyCall, BodyOut, Cfg, CfgAnswer, Edition, Expand, Expansion, Expr, ExprId, Mutbl,
+    use super::{ BodyCall, BodyOut, Cfg, CfgAnswer, Edition, Expand, Expansion, Expr, ExprId, Mutbl,
         NoModule, TestCfg, TypeId, TypeRef, lower_body_expanding_with_extensions,
         lower_body_with_extensions, lower_signature_with_extensions, spelled_words,
     };
 
     #[test]
     fn copied_signature_folds_crate_before_parsing() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let text = "fn inner(_: &$crate::T) {}";
         let lowered = lower_signature_with_extensions(
-            text, Edition::E2024, parser::Extensions::NONE, &mut TestCfg, alloc,
+            text, Edition::E2024, parser::Extensions::NONE, &mut TestCfg,
         ).map_err(|_| "could not lower copied signature")?;
         let view = lowered.view();
         assert!(view.diags.is_empty(), "{text}: {:?}", view.diags().collect::<alloc::vec::Vec<_>>());
@@ -1005,7 +910,6 @@ mod tests {
 
     #[test]
     fn spelled_words_requires_a_folded_path_root() {
-        let alloc = blaze_own::testing::heap().alloc();
         for text in [
             r#"fn f() { let s = "$crate"; }"#,
             r##"fn f() { let s = r#"$crate"#; }"##,
@@ -1014,9 +918,9 @@ mod tests {
             "fn f() { /* $crate */ }",
             "fn f() { $crate_name(); }",
         ] {
-            assert!(spelled_words(text, Edition::E2024, alloc).is_none(), "{text}");
+            assert!(spelled_words(text, Edition::E2024).is_none(), "{text}");
         }
-        assert!(spelled_words("fn f() { $crate::foo(); }", Edition::E2024, alloc).is_some());
+        assert!(spelled_words("fn f() { $crate::foo(); }", Edition::E2024).is_some());
     }
 
     #[test]
@@ -1029,15 +933,13 @@ mod tests {
         }
         struct NoCalls;
         impl Expand for NoCalls {
-            fn expand_body<'out>(
+            fn expand_body(
                 &mut self, _: BodyCall<'_>, _: &mut dyn Cfg, _: &mut BodyOut,
-                alloc: Alloc<'out>,
             ) -> Expansion {
                 panic!("unexpected macro call")
             }
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
         let extensions = parser::Extensions::RECORDS;
         for text in [
             r#"fn f() { let s = "$crate"; .{ a: 1 } }"#,
@@ -1048,10 +950,10 @@ mod tests {
             "fn f() { $crate::foo(); .{ a: 1 } }",
         ] {
             let plain = lower_body_with_extensions(
-                text, Edition::E2024, extensions, &mut NoCfg, &mut NoModule, alloc,
+                text, Edition::E2024, extensions, &mut NoCfg, &mut NoModule,
             ).map_err(|_| "could not lower body")?;
             let expanded = lower_body_expanding_with_extensions(
-                text, Edition::E2024, extensions, &mut NoCfg, &mut NoModule, &mut NoCalls, alloc,
+                text, Edition::E2024, extensions, &mut NoCfg, &mut NoModule, &mut NoCalls,
             ).map_err(|_| "could not lower expanding body")?;
             for view in [plain.view(), expanded.view()] {
                 assert!(view.diags.is_empty(), "{text}: {:?}", view.diags);

@@ -40,7 +40,7 @@
 //! is skipped by its `prev` link. The same holds for `entries` and labels.
 
 use super::{
-    DiagKind, Machine, MacroBody, NONE, NameIdx, PatId, Range, cap, u32_to_usize,
+    DiagKind, Machine, MacroBody, NONE, NameIdx, PatId, Range,  u32_to_usize,
 };
 
 /// One local hygiene's definition: what a template of that hygiene sees.
@@ -65,7 +65,7 @@ pub(super) fn keyed(hash: u64, hygiene: u64) -> u64 {
     }
 }
 
-impl<'t, 's> Machine<'t, '_, '_, 's> {
+impl<'t> Machine<'t, '_> {
     /// Exclude the optional trailing semicolon and, for a written rules macro,
     /// the outer delimiters. Generated definitions use token coordinates.
     pub(super) fn macro_body(&self, name: Range, item: Range, macro2: bool) -> Option<MacroBody> {
@@ -79,7 +79,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
             return None;
         }
         if u32_to_usize(end) > self.text.len() {
-            let words = &self.buffers.0.words;
+            let words = &self.buffers.words;
             let first = words.partition_point(|w| w.text.start < start);
             let past = words.partition_point(|w| w.text.start < end);
             let span = words.get(first..past)?;
@@ -96,19 +96,20 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
         Some(MacroBody::Written(Range::new(start.checked_add(1)?, end.checked_sub(1)?)))
     }
 
-    /// Build a visible definition once. Only the item's immutable text and the feed's
-    /// stable copies may be borrowed across growth of the expansion and mark columns.
+    /// Build a visible definition once. An expanded name owns its text because
+    /// the machine may grow the expansion columns before the next call.
     pub(in crate::body) fn local_macro<'b>(
-        &self, index: usize, generated: &'b cap::SharedSegs<cap::String>,
+        &self, index: usize,
         starts: &'b [u32], bytes: &'b [u8],
     ) -> crate::body::LocalMacro<'b>
     where
         't: 'b,
     {
+        use alloc::borrow::Cow;
         use crate::body::{InputMarks, LocalForm, LocalMacro};
         use blaze_expand::origin_column::MARK;
-        let invalid = || LocalMacro { name: "", form: LocalForm::Rules { text: "", marks: InputMarks::NONE } };
-        let Some(&l) = self.buffers.0.local_macros.get(index) else { return invalid() };
+        let invalid = || LocalMacro { name: Cow::Borrowed(""), form: LocalForm::Rules { text: "", marks: InputMarks::NONE } };
+        let Some(&l) = self.buffers.local_macros.get(index) else { return invalid() };
         match l.body {
             MacroBody::Written(r) => {
                 let first = starts.partition_point(|&s| s < r.start);
@@ -119,7 +120,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
                 let Some(text) = r.get(self.text) else { return invalid() };
                 let Some(name) = l.name.get(self.text) else { return invalid() };
                 let form = if l.macro2 { LocalForm::Macro2 { text, marks } } else { LocalForm::Rules { text, marks } };
-                LocalMacro { name, form }
+                LocalMacro { name: Cow::Borrowed(name), form }
             }
             MacroBody::Generated { expansion, start, end } => {
                 let form = if l.macro2 {
@@ -128,13 +129,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
                     LocalForm::RulesExpanded { expansion, start, end }
                 };
                 let Some(text) = l.name.get(self.text()) else { return invalid() };
-                let Some(mut appender) = generated.appender() else { return invalid() };
-                let slot = { let alloc = self.scratch;
-                    let name = cap::String::from(text);
-                    appender.push(name, alloc)
-                };
-                let Some(name) = generated.get(slot) else { return invalid() };
-                LocalMacro { name: name.as_str(), form }
+                LocalMacro { name: Cow::Owned(alloc::string::String::from(text)), form }
             }
         }
     }
@@ -146,7 +141,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
     /// tokens and call-site substituted tokens (e.g. `matchit`'s `backtracker!` passing `'walk`
     /// and local idents into `macro_rules! try_backtrack`).
     pub(super) fn note_templates(&mut self, local: Option<usize>, words: &[blaze_expand::BodyWord]) {
-        let (locals, entries) = match local.and_then(|i| self.buffers.0.local_macros.get(i)) {
+        let (locals, entries) = match local.and_then(|i| self.buffers.local_macros.get(i)) {
             Some(l) => (l.locals, l.entries),
             None => (0, 0),
         };
@@ -159,11 +154,11 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
                 continue;
             };
             last = w.hygiene;
-            if self.buffers.0.template_sites.contains_key(&w.hygiene) {
+            if self.buffers.template_sites.contains_key(&w.hygiene) {
                 continue;
             }
-            { let alloc = self.scratch;
-                self.buffers.0.template_sites.insert(w.hygiene, TemplateSite { outer, locals, entries });
+            {
+                self.buffers.template_sites.insert(w.hygiene, TemplateSite { outer, locals, entries });
             }
         }
     }
@@ -171,20 +166,20 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
     #[inline]
     // #[blaze::max_complexity(O(1))]
     fn template_site(&self, hygiene: u64) -> Option<TemplateSite> {
-        self.buffers.0.template_sites.get(&hygiene).copied()
+        self.buffers.template_sites.get(&hygiene).copied()
     }
 
     /// The name `name`'s hash and its local hygiene.
     fn hash_and_hygiene(&self, name: NameIdx) -> Option<(u64, u64)> {
-        let hash = *self.out.buffers.0.names.get(u32_to_usize(name.0))?;
-        let range = self.out.buffers.0.name_ranges.get(u32_to_usize(name.0))?;
+        let hash = *self.out.buffers.names.get(u32_to_usize(name.0))?;
+        let range = self.out.buffers.name_ranges.get(u32_to_usize(name.0))?;
         Some((hash, self.hygiene_at(range.start)))
     }
 
     /// The innermost binding of key `key` among the first `below` of `locals`, inside the
     /// barrier.
     fn bound_below(&self, key: u64, below: usize) -> Option<PatId> {
-        let mut at = *self.buffers.0.top.get(&key)?;
+        let mut at = *self.buffers.top.get(&key)?;
         loop {
             if at == NONE {
                 return None;
@@ -192,13 +187,13 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
             if u32_to_usize(at) < below {
                 break;
             }
-            let prev = self.buffers.0.locals.get(u32_to_usize(at))?.prev;
+            let prev = self.buffers.locals.get(u32_to_usize(at))?.prev;
             if prev >= at {
                 return None;
             }
             at = prev;
         }
-        let local = self.buffers.0.locals.get(u32_to_usize(at))?;
+        let local = self.buffers.locals.get(u32_to_usize(at))?;
         (at >= self.barrier).then_some(PatId(local.pat))
     }
 
@@ -206,9 +201,9 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
     /// scope at the definition that wrote it (the module's doc).
     pub(crate) fn lookup_name(&self, name: NameIdx) -> Option<PatId> {
         let (hash, mut hygiene) = self.hash_and_hygiene(name)?;
-        let mut below = self.buffers.0.locals.len();
+        let mut below = self.buffers.locals.len();
         // Each step goes to an earlier definition's hygiene: at most one per site noted.
-        for _ in 0..=self.buffers.0.template_sites.len() {
+        for _ in 0..=self.buffers.template_sites.len() {
             if let Some(pat) = self.bound_below(keyed(hash, hygiene), below) {
                 return Some(pat);
             }
@@ -229,8 +224,8 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
     /// one open at the definition that wrote it (the module's doc).
     pub(super) fn find_label(&self, name: NameIdx, want_loop: bool) -> Result<usize, DiagKind> {
         let (hash, mut hygiene) = self.hash_and_hygiene(name).ok_or(DiagKind::UndeclaredLabel)?;
-        let mut below = self.buffers.0.entries.len();
-        for _ in 0..=self.buffers.0.template_sites.len() {
+        let mut below = self.buffers.entries.len();
+        for _ in 0..=self.buffers.template_sites.len() {
             match self.find_entry(keyed(hash, hygiene), want_loop, below) {
                 Err(DiagKind::UndeclaredLabel) => {}
                 Ok(entry) => return Ok(entry),

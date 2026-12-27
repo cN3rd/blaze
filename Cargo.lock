@@ -1390,6 +1390,7 @@ dependencies = [
 name = "blaze-zir"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blake3",
  "blaze-comptime-sys",
  "blaze-expand",
@@ -1403,6 +1404,7 @@ dependencies = [
  "leb128",
  "memchr",
  "parser",
+ "rustc_lexer",
 ]
 
 [[package]]

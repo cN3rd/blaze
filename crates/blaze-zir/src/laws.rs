@@ -11,8 +11,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
-use alloc::vec::Vec as CapVec;
+use alloc::vec::Vec;
 use parser::SyntaxKind as K;
 
 use crate::{ItemIdx, ItemKind, RangeU32, ZirInst, ZirTag, ZirView};
@@ -142,12 +141,11 @@ fn is_valid_lean_path(path: &str) -> bool {
 pub fn extract_trait_laws<'a>(
     view: ZirView<'a>,
     trait_item: ItemIdx,
-    alloc: Alloc<'_>,
-) -> CapVec<ZirTraitLaw<'a>> {
+) -> Vec<ZirTraitLaw<'a>> {
     if view.extensions.is_none() {
-        return CapVec::new();
+        return Vec::new();
     }
-    let mut out = crate::scratch::vector::<ZirTraitLaw<'a>>(alloc);
+    let mut out = alloc::vec::Vec::<ZirTraitLaw<'a>>::new();
     for (inst, toks, start, words) in clauses(view, trait_item, ItemKind::Trait) {
         let end = toks.as_range().end;
         if words.len() < 6 {
@@ -255,12 +253,11 @@ pub fn extract_trait_laws<'a>(
 pub fn extract_impl_proofs<'a>(
     view: ZirView<'a>,
     impl_item: ItemIdx,
-    alloc: Alloc<'_>,
-) -> CapVec<ZirImplProof<'a>> {
+) -> Vec<ZirImplProof<'a>> {
     if view.extensions.is_none() {
-        return CapVec::new();
+        return Vec::new();
     }
-    let mut out = crate::scratch::vector::<ZirImplProof<'a>>(alloc);
+    let mut out = alloc::vec::Vec::<ZirImplProof<'a>>::new();
     for (inst, toks, start, words) in clauses(view, impl_item, ItemKind::Impl) {
         let end = toks.as_range().end;
         if words.len() < 5 {
@@ -336,7 +333,6 @@ pub fn extract_impl_proofs<'a>(
 mod tests {
     use super::{ItemIdx, ItemKind, ZirProofKind, ZirView, extract_impl_proofs, extract_trait_laws};
     use crate::{Edition, Extensions, lower_file};
-    use crate::scratch::guard;
 
     fn item_index(view: ZirView<'_>, kind: ItemKind) -> Result<ItemIdx, alloc::string::String> {
         let index = view.item_kind.iter().position(|&byte| byte == kind.byte())

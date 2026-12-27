@@ -1,9 +1,7 @@
 
 mod support;
 
-use support::guarded;
 use std::vec::Vec;
-use blaze_own::testing::heap;
 use blaze_zir::{Speculated, chunk_starts, join, speculate, split_top_level};
 
 /// On every file of library/, joining speculative chunks gives the serial split.
@@ -14,7 +12,6 @@ fn join_equals_split_on_library() -> Result<(), String> {
         .nth(2)
         .ok_or("missing workspace root above blaze-zir")?;
     let root = support::pinned_library(workspace)?;
-    let alloc = heap().alloc();
     let mut stack = Vec::<std::path::PathBuf>::new();
     stack.push(root.clone());
     let mut files = 0usize;
@@ -29,16 +26,16 @@ fn join_equals_split_on_library() -> Result<(), String> {
                     .map_err(|e| format!("{}: {e}", path.display()))?;
                 let end = u32::try_from(text.len())
                     .map_err(|e| format!("{}: source length exceeds u32: {e}", path.display()))?;
-                let want = { split_top_level(&text, alloc) };
+                let want = { split_top_level(&text) };
                 for count in [2, 7, 18] {
-                    let starts = { chunk_starts(&text, count, alloc) };
+                    let starts = { chunk_starts(&text, count) };
                     let mut chunks = Vec::<Speculated>::new();
                     chunks.reserve(starts.len());
                     for (i, &start) in starts.iter().enumerate() {
                         let until = starts.get(i + 1).copied().unwrap_or(end);
-                        chunks.push(speculate(&text, start, until, alloc));
+                        chunks.push(speculate(&text, start, until));
                     }
-                    assert_eq!(join(&text, &chunks, alloc).0[..], want[..], "{}", path.display());
+                    assert_eq!(join(&text, &chunks).0[..], want[..], "{}", path.display());
                 }
                 files += 1;
             }

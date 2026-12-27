@@ -5,14 +5,12 @@
 //! expansion's parse fed next, its words' ranges those [`Machine::append_expansion`] gave.
 
 use blaze_expand::origin_column::OriginsRef;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::Range;
 use parser::{LexedStr, OutlineStep, Output, Reparser, Step, SyntaxKind, Tokens};
 
 use crate::record::opaque::{ENDS_IN_DOT, FLOAT_SPLIT, OpaqueEvent, PARSE_ERROR};
 use crate::lower::BindingStream;
-use crate::scratch::{guard, vector};
 use crate::{MacroPlace, RangeU32, ZirFile, ZirInst, ZirTag, ZirView, inst_flags};
 use super::expand::{BodyCall, BodyOut, EXPANSION_BUDGET, EXPANSION_DEPTH, Expand, Expansion, LocalMacro};
 use super::form::Why;
@@ -62,7 +60,7 @@ impl Cursor<'_, '_> {
 /// Feeds `output`, the parse of `lexed`, to `m`. A macro call met is kept as a macro call
 /// node: this feed has no expander (an expanding feed's own nested ones, `format_args!`'s
 /// arguments, are not expanded either).
-pub(crate) fn feed(m: &mut Machine<'_, '_, '_, '_>, lexed: &LexedStr<'_>, output: &Output, base: u32) {
+pub(crate) fn feed(m: &mut Machine<'_, '_>, lexed: &LexedStr<'_>, output: &Output, base: u32) {
     run(m, output, lexed_toks(lexed, base), None);
 }
 
@@ -75,8 +73,8 @@ fn lexed_toks<'l, 't>(lexed: &'l LexedStr<'t>, base: u32) -> Toks<'l, 't> {
 /// and ranges in the machine's text, each body macro call in it expanded through
 /// `expand` when there is one: the expansion's `$crate` and its other words are read as the
 /// expander wrote them, never lexed again from text.
-pub(crate) fn feed_words<'s>(
-    m: &mut Machine<'_, '_, '_, 's>, output: &Output, item: super::ItemWords<'_>, expand: Option<&mut dyn Expand>,
+pub(crate) fn feed_words(
+    m: &mut Machine<'_, '_>, output: &Output, item: super::ItemWords<'_>, expand: Option<&mut dyn Expand>,
 ) {
     let Ok(end) = u32::try_from(m.text().len()) else {
         m.parse_error();
@@ -92,7 +90,7 @@ pub(crate) fn feed_words<'s>(
 /// text's length. A step takes its range from the column in one step, never walking the trivia
 /// between its tokens; what it takes is [`Cursor::take`]'s on the same text (a take of no token
 /// is where the next token starts, or the text's end past the last).
-pub(crate) fn feed_input<'s>(m: &mut Machine<'_, '_, '_, 's>, output: &Output, ranges: Vec<Range>, end: u32) {
+pub(crate) fn feed_input(m: &mut Machine<'_, '_>, output: &Output, ranges: Vec<Range>, end: u32) {
     run(m, output, Toks::Input { ranges, marked: None, pos: 0, end }, None);
 }
 
@@ -100,7 +98,7 @@ pub(crate) fn feed_input<'s>(m: &mut Machine<'_, '_, '_, 's>, output: &Output, r
 /// `expand` and feeding its expansion's parse in place: one stack of the parses open, the
 /// item's at the bottom, never a recursion.
 pub(crate) fn feed_expanding(
-    m: &mut Machine<'_, '_, '_, '_>,
+    m: &mut Machine<'_, '_>,
     lexed: &LexedStr<'_>,
     output: &Output,
     base: u32,
@@ -154,9 +152,8 @@ struct Level<'l, 't> {
     toks: Toks<'l, 't>,
 }
 
-// Both machine stacks use cap::Vec::push under the scratch allocator, which reserves
-// on growth. Feed each event once, including lazy replays and nested expansions.
-fn run<'s>(m: &mut Machine<'_, '_, '_, 's>, output: &Output, mut toks: Toks<'_, '_>, expand: Option<&mut dyn Expand>) {
+// Feed each event once, including lazy replays and nested expansions.
+fn run(m: &mut Machine<'_, '_>, output: &Output, mut toks: Toks<'_, '_>, expand: Option<&mut dyn Expand>) {
     let mut steps = BindingStream::default();
     run_events(m, expand, |m| {
         let Some(step) = steps.next(output) else { return false };
@@ -168,27 +165,24 @@ fn run<'s>(m: &mut Machine<'_, '_, '_, 's>, output: &Output, mut toks: Toks<'_, 
     });
 }
 
-fn run_events<'s>(
-    m: &mut Machine<'_, '_, '_, 's>,
+fn run_events(
+    m: &mut Machine<'_, '_>,
     mut expand: Option<&mut dyn Expand>,
-    mut base: impl FnMut(&mut Machine<'_, '_, '_, 's>) -> bool,
+    mut base: impl FnMut(&mut Machine<'_, '_>) -> bool,
 ) {
-    let scratch = m.scratch_allocator();
-    let alloc = m.allocator();
-    let mut levels = vector::<Level<'_, '_>>(scratch);
+    let mut levels = alloc::vec::Vec::<Level<'_, '_>>::new();
     // The public BodyCall borrows a contiguous stack. Keep its prefix across
-    // calls, borrowing item text directly. Marks and generated names need
-    // stable storage because expansion appends can move the machine's buffers.
-    let mut starts = vector::<u32>(scratch);
-    let mut bytes = vector::<u8>(scratch);
-    if expand.is_some() && !m.out.buffers.0.mark_starts.is_empty() {
+    // calls, borrowing item text directly. Keep item marks in a separate copy
+    // because expansion appends can move the machine's buffers.
+    let mut starts = alloc::vec::Vec::<u32>::new();
+    let mut bytes = alloc::vec::Vec::<u8>::new();
+    if expand.is_some() && !m.out.buffers.mark_starts.is_empty() {
         { 
-            starts.extend_from_slice(&m.out.buffers.0.mark_starts);
-            bytes.extend_from_slice(&m.out.buffers.0.mark_bytes);
+            starts.extend_from_slice(&m.out.buffers.mark_starts);
+            bytes.extend_from_slice(&m.out.buffers.mark_bytes);
         }
     }
-    let generated = guard(blaze_own::cap::SharedSegs::new(), scratch);
-    let mut locals = vector::<LocalMacro<'_>>(scratch);
+    let mut locals = alloc::vec::Vec::<LocalMacro<'_>>::new();
     // The calls this body has run, every nesting counted: past the budget, a call is refused.
     let mut spent = 0u32;
     loop {
@@ -224,11 +218,11 @@ fn run_events<'s>(
             continue;
         }
         spent += 1;
-        let mut out = BodyOut::new_in(alloc);
+        let mut out = BodyOut::new();
         // The body's cfg set answers the call's `cfg!`; it is back before the next step.
         let cfg = m.lend_cfg();
         while locals.len() < m.local_macro_count() {
-            let added = m.local_macro(locals.len(), &generated, &starts, &bytes);
+            let added = m.local_macro(locals.len(), &starts, &bytes);
             {  locals.push(added) };
         }
         let Some(path) = request.path_range.get(m.text()) else {
@@ -249,7 +243,7 @@ fn run_events<'s>(
             expansions: m.expansions(),
         };
         let local = super::by_name::local_index(call.path, call.path_mark, call.locals);
-        let expansion = { expand.expand_body(call, &mut *cfg, &mut out, alloc) };
+        let expansion = { expand.expand_body(call, &mut *cfg, &mut out) };
         m.return_cfg(cfg);
         match expansion {
             Expansion::Expanded => {
@@ -273,7 +267,7 @@ fn run_events<'s>(
                 if request.fragment == blaze_expand::Fragment::Expr && out.non_local {
                     strip_trailing_expr_semis(&mut out.words.parser, &mut ranges);
                 }
-                let mut adapted = crate::scratch::vector::<u32>(scratch);
+                let mut adapted = alloc::vec::Vec::<u32>::new();
                 let tokens = crate::syntax::item_tokens(
                     &out.words.parser.words, true, m.extensions, &mut adapted,
                 ).with_verification(m.verification());
@@ -398,7 +392,7 @@ fn strip_trailing_expr_semis(parser: &mut blaze_expand::ParserWords, ranges: &mu
 }
 
 /// One step to the machine.
-fn apply(m: &mut Machine<'_, '_, '_, '_>, step: OutlineStep<'_>, at: &mut Toks<'_, '_>) -> Option<()> {
+fn apply(m: &mut Machine<'_, '_>, step: OutlineStep<'_>, at: &mut Toks<'_, '_>) -> Option<()> {
     match step {
         OutlineStep::Step(Step::Token { kind, n_input_tokens }) => {
             let word = if matches!(kind, SyntaxKind::SLASH | SyntaxKind::IDENT) {
@@ -433,7 +427,7 @@ fn apply(m: &mut Machine<'_, '_, '_, '_>, step: OutlineStep<'_>, at: &mut Toks<'
     Some(())
 }
 
-fn float_split(m: &mut Machine<'_, '_, '_, '_>, whole: Range, ends_in_dot: bool) -> Option<()> {
+fn float_split(m: &mut Machine<'_, '_>, whole: Range, ends_in_dot: bool) -> Option<()> {
     let text = whole.get(m.text())?;
     let left = u32::try_from(text.find('.')?).ok()?;
     let dot_start = whole.start.checked_add(left)?;
@@ -516,7 +510,7 @@ impl<'z> ZirFeed<'z> {
         Some(ZirTokens { ranges, raw: self.zir.raw_tokens.get(range.as_range())?, at: 0, base: self.base, end })
     }
 
-    fn step(&mut self, m: &mut Machine<'_, '_, '_, '_>) -> Option<bool> {
+    fn step(&mut self, m: &mut Machine<'_, '_>) -> Option<bool> {
         match self.replay.as_mut() {
             Some(Replay::Opaque { events, tokens }) => {
                 if let Some(&word) = events.next() {
@@ -618,7 +612,6 @@ impl<'z> ZirFeed<'z> {
                     range.get(m.text())?;
                     m.lazy(kind, range);
                 } else {
-                    let scratch = m.scratch_allocator();
                     if kind != SyntaxKind::BLOCK_EXPR
                         || !tokens.raw.iter().copied().all(valid_word)
                         || parser::word_kind(*tokens.raw.first()?) != SyntaxKind::L_CURLY
@@ -634,7 +627,7 @@ impl<'z> ZirFeed<'z> {
                         words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
                         words
                     };
-                    let mut adapted = crate::scratch::vector::<u32>(scratch);
+                    let mut adapted = alloc::vec::Vec::<u32>::new();
                     let comptime = self.zir.extensions != parser::Extensions::ALL_BLAZE
                         && crate::fingerprint::has_comptime_qualifier(self.zir, usize::try_from(self.item).ok()?);
                     let input = crate::syntax::metatype_tokens(
@@ -724,7 +717,7 @@ fn valid_item_events(zir: ZirView<'_>, start: usize, end: usize, ends: &mut Vec<
 
 /// Feed an item straight from its pre-order instruction and raw token columns.
 fn feed_zir_item(
-    m: &mut Machine<'_, '_, '_, '_>, zir: ZirView<'_>, item: usize, mode: Mode, expand: Option<&mut dyn Expand>,
+    m: &mut Machine<'_, '_>, zir: ZirView<'_>, item: usize, mode: Mode, expand: Option<&mut dyn Expand>,
 ) {
     let (Some(sig), Some(&base), Ok(item_id)) = (
         zir.item_sig_range.get(item), zir.item_file_starts.get(item), u32::try_from(item),
@@ -750,8 +743,7 @@ fn feed_zir_item(
         m.parse_error();
         return;
     };
-    let scratch = m.scratch_allocator();
-    let mut ends = vector::<Close>(scratch);
+    let mut ends = alloc::vec::Vec::<Close>::new();
     let valid = {  valid_item_events(zir, start, end, &mut ends) };
     if !valid {
         m.parse_error();
@@ -778,50 +770,50 @@ fn feed_zir_item(
 impl<'z> ZirView<'z> {
     /// Lower the designated signature directly from ZIR. Deferred function bodies
     /// contribute their span without being parsed. `item` must index this view.
-    pub fn lower_item_signature<'a>(
-        self, item: usize, cfg: &mut dyn Cfg, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need> {
-        self.lower_item(item, Mode::Signature, cfg, None, None, None, alloc)
+    pub fn lower_item_signature(
+        self, item: usize, cfg: &mut dyn Cfg,
+    ) -> Result<ZirBody<'z>, Need> {
+        self.lower_item(item, Mode::Signature, cfg, None, None, None)
     }
 
     /// Lower a rendered item's signature with the origin column of this ZIR's source.
-    pub fn lower_item_signature_marked<'a>(
-        self, item: usize, origins: OriginsRef<'_>, cfg: &mut dyn Cfg, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need> {
-        self.lower_item(item, Mode::Signature, cfg, None, None, Some(origins), alloc)
+    pub fn lower_item_signature_marked(
+        self, item: usize, origins: OriginsRef<'_>, cfg: &mut dyn Cfg,
+    ) -> Result<ZirBody<'z>, Need> {
+        self.lower_item(item, Mode::Signature, cfg, None, None, Some(origins))
     }
 
     /// Lower the designated item directly from ZIR. A deferred block is parsed
     /// once from its existing token words. `item` must index this view.
-    pub fn lower_item_body<'a>(
-        self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need> {
-        self.lower_item(item, Mode::Body, cfg, Some(values), None, None, alloc)
+    pub fn lower_item_body(
+        self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
+    ) -> Result<ZirBody<'z>, Need> {
+        self.lower_item(item, Mode::Body, cfg, Some(values), None, None)
     }
 
     /// As [Self::lower_item_body], with body macros expanded in event order.
-    pub fn lower_item_body_expanding<'a>(
+    pub fn lower_item_body_expanding(
         self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
-        expand: &mut dyn Expand, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need> {
+        expand: &mut dyn Expand,
+    ) -> Result<ZirBody<'z>, Need> {
         expand.begin_body();
-        self.lower_item(item, Mode::Body, cfg, Some(values), Some(expand), None, alloc)
+        self.lower_item(item, Mode::Body, cfg, Some(values), Some(expand), None)
     }
 
     /// Lower a rendered body with the origin column in this ZIR's byte coordinates.
     /// This retains the renderer's marks, including marks for rewritten `$crate` tokens.
-    pub fn lower_item_body_expanding_marked<'a>(
+    pub fn lower_item_body_expanding_marked(
         self, item: usize, origins: OriginsRef<'_>, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
-        expand: &mut dyn Expand, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need> {
+        expand: &mut dyn Expand,
+    ) -> Result<ZirBody<'z>, Need> {
         expand.begin_body();
-        self.lower_item(item, Mode::Body, cfg, Some(values), Some(expand), Some(origins), alloc)
+        self.lower_item(item, Mode::Body, cfg, Some(values), Some(expand), Some(origins))
     }
 
-    fn lower_item<'a, 'c>(
+    fn lower_item<'c>(
         self, item: usize, mode: Mode, cfg: &'c mut dyn Cfg, values: Option<&'c mut dyn ValueNames>,
-        expand: Option<&mut dyn Expand>, origins: Option<OriginsRef<'_>>, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need> {
+        expand: Option<&mut dyn Expand>, origins: Option<OriginsRef<'_>>,
+    ) -> Result<ZirBody<'z>, Need> {
         let source = self.item_tokens.get(item)
             .filter(|tokens| tokens.start <= tokens.end)
             .and_then(|_| self.item_source_range(item))
@@ -838,15 +830,15 @@ impl<'z> ZirView<'z> {
         // The item slice has lost the file's leading attributes. Replay the
         // same grammar that produced the slab, including in nested expansions.
         let Some((range, text)) = source else {
-            let mut m = Machine::new_with_scratch(
-                "", mode, edition, self.extensions, self.verification, cfg, values, alloc, alloc,
+            let mut m = Machine::with_verification(
+                "", mode, edition, self.extensions, self.verification, cfg, values,
             );
             m.parse_error();
             return m.finish();
         };
-        super::item_end(text, alloc)?;
-        let mut m = Machine::new_with_scratch(
-            text, mode, edition, self.extensions, self.verification, cfg, values, alloc, alloc,
+        super::item_end(text)?;
+        let mut m = Machine::with_verification(
+            text, mode, edition, self.extensions, self.verification, cfg, values,
         );
         if let Some(origins) = origins {
             m.mark_item_words(super::mark_site::marks_in(origins, range.start, range.end));
@@ -858,40 +850,39 @@ impl<'z> ZirView<'z> {
 
 impl ZirFile {
     /// Lower an item signature through the file's borrowed ZIR columns.
-    pub fn lower_item_signature<'a>(
-        &self, item: usize, cfg: &mut dyn Cfg, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, '_>, Need> {
-        self.view().lower_item_signature(item, cfg, alloc)
+    pub fn lower_item_signature(
+        &self, item: usize, cfg: &mut dyn Cfg,
+    ) -> Result<ZirBody<'_>, Need> {
+        self.view().lower_item_signature(item, cfg)
     }
 
     /// Lower an item body through the file's borrowed ZIR columns.
-    pub fn lower_item_body<'a>(
-        &self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, '_>, Need> {
-        self.view().lower_item_body(item, cfg, values, alloc)
+    pub fn lower_item_body(
+        &self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
+    ) -> Result<ZirBody<'_>, Need> {
+        self.view().lower_item_body(item, cfg, values)
     }
 
     /// Lower an item body through the file's borrowed ZIR columns, expanding body macros.
-    pub fn lower_item_body_expanding<'a>(
+    pub fn lower_item_body_expanding(
         &self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
-        expand: &mut dyn Expand, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, '_>, Need> {
-        self.view().lower_item_body_expanding(item, cfg, values, expand, alloc)
+        expand: &mut dyn Expand,
+    ) -> Result<ZirBody<'_>, Need> {
+        self.view().lower_item_body_expanding(item, cfg, values, expand)
     }
 }
 
 #[cfg(test)]
 #[test]
 fn item_preflight_rejects_unknown_tags_and_conflicting_token_flags() -> Result<(), &'static str> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut file = guard({ ZirFile::parse("fn f() {}", alloc) }.map_err(|_| "parse failed")?, alloc);
+    let mut file = { ZirFile::parse("fn f() {}") }.map_err(|_| "parse failed")?;
     let root = file.item_sig_range.first().ok_or("missing item")?.start;
     let start = usize::try_from(root).map_err(|_| "invalid item index")?;
     let size = usize::try_from(*file.data.get(start).ok_or("missing item data")? >> 32)
         .map_err(|_| "invalid item size")?;
     let end = start.checked_add(size).ok_or("invalid item extent")?;
     let valid = |file: &ZirFile| {
-        let mut ends = vector::<Close>(alloc);
+        let mut ends = alloc::vec::Vec::<Close>::new();
         valid_item_events(file.view(), start, end, &mut ends)
     };
     assert!(valid(&file));
@@ -909,7 +900,6 @@ pub(super) mod macro_tests {
         DefAt, DefSite, ExpandCx, Export, HostError, IncludeAs, Included, LocalInner,
         MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream,
     };
-    use blaze_own::Alloc;
     use blaze_surface::{ContentId, CrateItemKey};
     use crate::body::{
         Edition, Expr, ExprId, NoModule, Pat, PatId, TestCfg, ZirBody, by_name::ByName,
@@ -923,7 +913,7 @@ pub(super) mod macro_tests {
             panic!("unexpected environment read")
         }
 
-        fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+        fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
             panic!("unexpected cfg query")
         }
 
@@ -935,9 +925,9 @@ pub(super) mod macro_tests {
             panic!("unexpected position query")
         }
 
-        fn run_proc_macro<'a>(
-            &self, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>,
-        ) -> Result<Produced<'a>, HostError> {
+        fn run_proc_macro(
+            &self, _: &MacroDefinition, _: ProcCall<'_>,
+        ) -> Result<Produced, HostError> {
             panic!("unexpected proc macro")
         }
     }
@@ -952,11 +942,10 @@ pub(super) mod macro_tests {
         }
     }
 
-    fn lower(text: &str) -> Result<ZirBody<'static, '_>, &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut expand = ByName::new(&[], def_at(), NoHost, alloc);
+    fn lower(text: &str) -> Result<ZirBody<'_>, &'static str> {
+        let mut expand = ByName::new(&[], def_at(), NoHost);
         let body = lower_body_expanding(
-            text, Edition::E2024, &mut TestCfg, &mut NoModule, &mut expand, alloc,
+            text, Edition::E2024, &mut TestCfg, &mut NoModule, &mut expand,
         ).map_err(|_| "could not lower local macro body")?;
         assert!(expand.findings().is_empty(), "{:?}", expand.findings());
         assert!(body.view().diags.is_empty(), "{:?}", body.view().diags);
@@ -1050,9 +1039,8 @@ pub(super) mod match_tests {
         TestCfg, ZirBody, ZirBodyView, lower_body,
     };
 
-    fn lower(src: &str) -> Result<ZirBody<'static, '_>, &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
-        lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(|_| "could not lower body")
+    fn lower(src: &str) -> Result<ZirBody<'_>, &'static str> {
+        lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "could not lower body")
     }
 
     fn expr_text<'a>(view: &ZirBodyView<'a>, id: ExprId) -> Result<&'a str, &'static str> {

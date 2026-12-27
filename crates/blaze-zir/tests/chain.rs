@@ -6,7 +6,6 @@
 
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Int;
 use blaze_surface::{Edition, Item, ItemIndex, ItemKind};
 use blaze_zir::file_items::{CHAIN_DOMAIN, Outline, OutlineScratch, chain_at, head_of, item_chain};
 
@@ -37,7 +36,7 @@ fn chain_without_parents(item: &Item, text: &str) -> ContentId {
     let mut h = Hasher::new(CHAIN_DOMAIN);
     let name = item.name.map_or("", |range| item.text(text, range));
     h.update(&[item.kind().byte()])
-        .update(&name.len().narrow_or_stop::<u32>().to_le_bytes())
+        .update(&u32::try_from(name.len()).expect("fixture integer fits").to_le_bytes())
         .update(name.as_bytes())
         .update(&item.disambiguator.to_le_bytes());
     if item.name.is_none() {
@@ -62,10 +61,9 @@ fn chains(outline: &Outline, text: &str) -> Vec<(ItemKind, String, ContentId)> {
 
 #[test]
 fn every_entry_has_its_own_chain_and_an_edit_elsewhere_moves_none() {
-    let made = OutlineScratch::new_in(blaze_own::testing::heap().alloc()).outline(
+    let made = OutlineScratch::new().outline(
         TEXT,
         Edition::E2024,
-        blaze_own::testing::heap().alloc(),
     );
     let now = chains(&made, TEXT);
     // Two `use`, two structs, two impls, their two members and the free fn.
@@ -73,7 +71,7 @@ fn every_entry_has_its_own_chain_and_an_edit_elsewhere_moves_none() {
     for (i, a) in now.iter().enumerate() {
         assert_eq!(
             a.2,
-            chain_at(&made, ItemIndex(i.narrow_or_stop::<u32>()), TEXT),
+            chain_at(&made, ItemIndex(u32::try_from(i).expect("fixture index fits")), TEXT),
             "entry {i}: by index and by reference"
         );
         for (j, b) in now.iter().enumerate().skip(i + 1) {
@@ -88,10 +86,9 @@ fn every_entry_has_its_own_chain_and_an_edit_elsewhere_moves_none() {
     // An edit elsewhere: a comment above everything and another body for the free fn. Every
     // entry keeps its chain (a chain holds no position and no body).
     let edited = format!("// a line above\n\n{}", TEXT.replace("    3\n", "    30 + 3\n"));
-    let made_edited = OutlineScratch::new_in(blaze_own::testing::heap().alloc()).outline(
+    let made_edited = OutlineScratch::new().outline(
         &edited,
         Edition::E2024,
-        blaze_own::testing::heap().alloc(),
     );
     let later = chains(&made_edited, &edited);
     assert_eq!(now, later, "an edit to a comment and to one body moved a chain");

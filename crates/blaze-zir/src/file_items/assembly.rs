@@ -1,12 +1,9 @@
 //! Putting retained top-level part outlines together.
 
-use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-use crate::scratch::{guard, vector};
 use blaze_surface::{Attr, AttrSpan, ErrorOrigin, Item, ItemFlags, ItemIndex, SyntaxError};
 
 use super::Outline;
@@ -50,7 +47,7 @@ pub struct Assembled<'o> {
     flags: ItemFlags,
 }
 
-impl<'o, 'a> Assembled<'o> {
+impl<'o> Assembled<'o> {
     /// The file whose parts' outlines are `parts`, each with the file offset its part starts
     /// at, in order.
     ///
@@ -58,27 +55,25 @@ impl<'o, 'a> Assembled<'o> {
     /// and a diagnostic. No partial assembly is published.
     pub fn new(
         parts: impl Iterator<Item = (u32, &'o Outline)>,
-        alloc: Alloc<'a>,
     ) -> Assembled<'o> {
-        if let Some(assembled) = Self::try_new(parts, alloc) {
+        if let Some(assembled) = Self::try_new(parts) {
             return assembled;
         }
         // A valid empty parts list has no flags.
         Self {
-            parts: vector(alloc), disambiguators: vector(alloc), items: 0, attrs: 0,
+            parts: alloc::vec::Vec::new(), disambiguators: alloc::vec::Vec::new(), items: 0, attrs: 0,
             flags: ItemFlags::UNSAFE | ItemFlags::FOREIGN | ItemFlags::ASM | ItemFlags::MACRO_CALL,
         }
     }
 
     fn try_new(
         parts: impl Iterator<Item = (u32, &'o Outline)>,
-        alloc: Alloc<'a>,
     ) -> Option<Self> {
-        let mut placed = vector::<Placed<'o>>(alloc);
-        let mut disambiguators = vector::<(ItemIndex, u32)>(alloc);
-        let mut siblings = guard(Map::<ContentId, u32, BuildKeyHasher>::with_hasher(
+        let mut placed = alloc::vec::Vec::<Placed<'o>>::new();
+        let mut disambiguators = alloc::vec::Vec::<(ItemIndex, u32)>::new();
+        let mut siblings = Map::<ContentId, u32, BuildKeyHasher>::with_hasher(
             BuildKeyHasher::default(),
-        ), alloc);
+        );
         let (mut items, mut attrs, mut flags) = (0u32, 0u32, ItemFlags::NONE);
         let mut messages = 0u32;
         let mut occupied_end = 0u32;
@@ -235,7 +230,7 @@ impl<'o, 'a> Assembled<'o> {
     }
 
     /// The outline of the whole file, copied out: equal to the whole file's walk.
-    pub fn to_outline<'b>(&self, alloc: Alloc<'b>) -> Outline {
+    pub fn to_outline(&self) -> Outline {
         let items = self.len().min(super::INITIAL_ROWS);
         let attrs = wide(self.attrs).min(super::INITIAL_ROWS);
         let mut out = Outline {
@@ -246,9 +241,9 @@ impl<'o, 'a> Assembled<'o> {
                 .parts
                 .first()
                 .map_or(AttrSpan::default(), |part| part.outline.file_attrs),
-            errors: vector(alloc),
-            messages: vector(alloc),
-            keys: vector(alloc),
+            errors: alloc::vec::Vec::new(),
+            messages: alloc::vec::Vec::new(),
+            keys: alloc::vec::Vec::new(),
             names: Vec::with_capacity(items),
             file_names: self.parts.first().map_or_else(
                 || crate::names_digest::file_names_digest("", &[]),
@@ -264,7 +259,7 @@ impl<'o, 'a> Assembled<'o> {
                 .map_or(parser::Extensions::NONE, |part| part.outline.extensions),
         };
         out.items.extend(self.items());
-        out.topology = Some(BpTree::from_items(&out.items, alloc));
+        out.topology = Some(BpTree::from_items(&out.items));
         for part in self.parts.iter() {
             out.attrs.extend_from_slice(&part.outline.attrs);
             // A names digest holds no position and no parent's place: a part's are the file's.

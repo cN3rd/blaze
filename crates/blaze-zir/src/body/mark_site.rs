@@ -20,7 +20,6 @@
 //! Sans-IO. [`column_of_copy`] allocates through the caller's capability.
 
 use blaze_expand::Transparency;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::{CrateItemKey, ItemKey};
 
@@ -209,9 +208,8 @@ pub(crate) fn marks_in(
 pub fn column_of_copy(
     text: &str,
     marked: &[(u32, TextMark)],
-    alloc: Alloc<'_>,
 ) -> Result<Vec<u8>, blaze_expand::origin_column::ColumnError> {
-    let mut column = blaze_expand::origin_column::OriginColumn::new_in(alloc);
+    let mut column = blaze_expand::origin_column::OriginColumn::new();
     for (i, &(start, mark)) in marked.iter().enumerate() {
         let bad = blaze_expand::origin_column::ColumnError::Mark { mark: start };
         let next = match marked.get(i + 1) {
@@ -238,8 +236,8 @@ pub fn column_of_copy(
             Some(mark),
         )?;
     }
-    let mut bytes = crate::scratch::vector::<u8>(alloc);
-    column.write(&mut bytes, alloc)?;
+    let mut bytes = alloc::vec::Vec::<u8>::new();
+    column.write(&mut bytes)?;
     Ok(bytes)
 }
 

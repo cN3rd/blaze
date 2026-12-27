@@ -20,10 +20,9 @@ use blaze_surface::Edition;
 use blaze_zir::file_items::{Outline, OutlineScratch};
 
 fn parse(text: &str) -> Outline {
-    OutlineScratch::new_in(blaze_own::testing::heap().alloc()).outline(
+    OutlineScratch::new().outline(
         text,
         Edition::E2024,
-        blaze_own::testing::heap().alloc(),
     )
 }
 

@@ -3,11 +3,7 @@
 
 use core::cell::Cell;
 
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
 use alloc::string::String;
-use blaze_own::testing::heap;
-use crate::scratch::{Guarded, guard};
 use blaze_surface::{Edition, ItemIndex, Range};
 
 use crate::{Bodies, Extensions, OutlinePar, file_items};
@@ -42,21 +38,17 @@ impl Reverse {
 }
 
 impl OutlinePar for Reverse {
-    fn shared_alloc(&self) -> SharedAlloc<'_> {
-        heap().shared()
-    }
-
     fn for_each_mut<T: Send>(
         &self,
         jobs: &mut [T],
-        work: impl Fn(&mut T, Alloc<'_>) + Sync,
+        work: impl Fn(&mut T) + Sync,
     ) {
         let phase = self.entered.get();
         assert!(phase < self.phases.len(), "unexpected third scheduling phase");
         self.entered.set(phase + 1);
         let mut observed = Phase { jobs: jobs.len(), callbacks: 0 };
         for job in jobs.iter_mut().rev() {
-            work(job, heap().alloc());
+            work(job);
             observed.callbacks += 1;
         }
         self.phases[phase].set(observed);
@@ -80,7 +72,6 @@ fn assert_parity(
     text: &str,
     serial: &file_items::Outline,
     parallel: &file_items::Outline,
-    alloc: Alloc<'_>,
 ) -> Result<(), alloc::string::String> {
     assert_eq!(parallel, serial, "all outline columns, including errors and messages");
     assert_eq!(parallel.surface(), serial.surface());
@@ -100,36 +91,35 @@ fn assert_parity(
     }
     assert!(parallel.children(None).eq(serial.children(None)));
     let file = crate::part_digest(text.as_bytes());
-    let expected = serial.to_file_items(text, file, alloc)
+    let expected = serial.to_file_items(text, file)
         .map_err(|err| std::format!("serial FileItems: {err:?}"))?;
-    let actual = parallel.to_file_items(text, file, alloc)
+    let actual = parallel.to_file_items(text, file)
         .map_err(|err| std::format!("parallel FileItems: {err:?}"))?;
     assert_eq!(&actual[..], &expected[..], "serialized FileItems must be byte-identical");
     Ok(())
 }
 
 fn check_case(text: &str, edition: Edition, bodies: Bodies, extensions: Extensions, chunks: &[usize]) -> Result<(), alloc::string::String> {
-    let alloc = heap().alloc();
-    let serial = file_items::outline_with_extensions(text, edition, bodies, extensions, alloc);
-    let serial_ranges = { crate::split_top_level(text, alloc) };
+    let serial = file_items::outline_with_extensions(text, edition, bodies, extensions);
+    let serial_ranges = { crate::split_top_level(text) };
     assert_ranges(text, &serial_ranges)?;
     for &chunks in chunks {
         let split_driver = Reverse::new();
-        let split = { crate::split_top_level_par(text, chunks, &split_driver, alloc) };
+        let split = { crate::split_top_level_par(text, chunks, &split_driver) };
         assert_eq!(&split[..], &serial_ranges[..], "split parity with {chunks} chunks");
         assert_ranges(text, &split)?;
 
         let driver = Reverse::new();
         let (parallel, ranges) = {
-            super::outline_parallel_with_ranges(text, edition, bodies, extensions, chunks, &driver, alloc)
+            super::outline_parallel_with_ranges(text, edition, bodies, extensions, chunks, &driver)
         };
         assert_eq!(&ranges[..], &serial_ranges[..], "outline returned the serial ranges");
         assert_ranges(text, &ranges)?;
-        assert_parity(text, &serial, &parallel, alloc)?;
+        assert_parity(text, &serial, &parallel)?;
     }
     let driver = Reverse::new();
-    let parallel = { super::outline_parallel(text, edition, bodies, extensions, 7, &driver, alloc) };
-    assert_parity(text, &serial, &parallel, alloc)?;
+    let parallel = { super::outline_parallel(text, edition, bodies, extensions, 7, &driver) };
+    assert_parity(text, &serial, &parallel)?;
     Ok(())
 }
 
@@ -140,20 +130,18 @@ fn trailing_trivia_at_a_part_boundary_allows_assembly() -> Result<(), alloc::str
     let split = u32::try_from(first.len()).map_err(|err| std::format!("{err}"))?;
     let end = u32::try_from(text.len()).map_err(|err| std::format!("{err}"))?;
     let ranges = [Range::new(0, split), Range::new(split, end)];
-    let alloc = heap().alloc();
-    let serial = file_items::outline(text, Edition::E2024, alloc);
+    let serial = file_items::outline(text, Edition::E2024);
     let parallel = {
         super::try_outline_parts(
             text, Edition::E2024, Bodies::Skipped, Extensions::NONE, 2, &Reverse::new(), &ranges,
-            alloc,
         )
     }
     .ok_or("trivia after a complete item is safe at a cut")?;
-    assert_parity(text, &serial, &parallel, alloc)?;
+    assert_parity(text, &serial, &parallel)?;
     Ok(())
 }
 
-fn huge_function<'a>(alloc: Alloc<'a>) -> String {
+fn huge_function() -> String {
     let mut text = String::from("fn huge() {\n");
     // Unindented lines deliberately attract speculative starts inside the body.
     for _ in 0..10_000 {
@@ -163,7 +151,7 @@ fn huge_function<'a>(alloc: Alloc<'a>) -> String {
     text
 }
 
-fn large_file<'a>(alloc: Alloc<'a>) -> String {
+fn large_file() -> String {
     let mut text = String::from(concat!(
         "//! Unicode crate docs: λ 🦀\n#![no_std]\n#![allow(dead_code)]\n",
         "use core::{fmt, mem as memory};\n",
@@ -184,7 +172,7 @@ fn large_file<'a>(alloc: Alloc<'a>) -> String {
             "\"###; let _ = s; }\n",
         ));
     }
-    let huge = huge_function(alloc);
+    let huge = huge_function();
     text.push_str(huge.as_str());
 
     text.push_str("mod tail { pub use super::Packet; fn duplicate() {} }\n");
@@ -193,9 +181,8 @@ fn large_file<'a>(alloc: Alloc<'a>) -> String {
 
 #[test]
 fn large_file_is_identical_in_reverse_completion_order_and_really_fans_out() -> Result<(), alloc::string::String> {
-    let alloc = heap().alloc();
-    let text = { large_file(alloc) };
-    let serial = file_items::outline(&text, Edition::E2024, alloc);
+    let text = { large_file() };
+    let serial = file_items::outline(&text, Edition::E2024);
     assert!(serial.errors().is_empty(), "{:?}", serial.errors());
     assert!(serial.children(None).count() > 600);
     assert!(serial.items().iter().any(|item| item.disambiguator >= 599));
@@ -205,30 +192,27 @@ fn large_file_is_identical_in_reverse_completion_order_and_really_fans_out() -> 
         let parallel = {
             super::outline_parallel(
                 &text, Edition::E2024, bodies, Extensions::NONE, 32, &driver,
-                alloc,
             )
         };
         assert!(driver.fans_out_both_phases(), "both scanning and outlining must fan out: {:?}",
             [driver.phases[0].get(), driver.phases[1].get()]);
-        let expected = file_items::outline_with(&text, Edition::E2024, bodies, alloc);
-        assert_parity(&text, &expected, &parallel, alloc)?;
+        let expected = file_items::outline_with(&text, Edition::E2024, bodies);
+        assert_parity(&text, &expected, &parallel)?;
     }
     Ok(())
 }
 
 #[test]
 fn serial_scheduling_plant_keeps_bytes_but_is_rejected_by_the_fan_out_oracle() -> Result<(), alloc::string::String> {
-    let alloc = heap().alloc();
-    let text = { large_file(alloc) };
-    let expected = file_items::outline(&text, Edition::E2024, alloc);
+    let text = { large_file() };
+    let expected = file_items::outline(&text, Edition::E2024);
     let healthy = Reverse::new();
     let good = {
         super::outline_parallel(
             &text, Edition::E2024, Bodies::Skipped, Extensions::NONE, 32, &healthy,
-            alloc,
         )
     };
-    assert_parity(&text, &expected, &good, alloc)?;
+    assert_parity(&text, &expected, &good)?;
     assert!(healthy.fans_out_both_phases());
 
     // Plant the scheduling regression at the real entry point, preserving all parse work.
@@ -236,17 +220,15 @@ fn serial_scheduling_plant_keeps_bytes_but_is_rejected_by_the_fan_out_oracle() -
     let bad = {
         super::outline_parallel(
             &text, Edition::E2024, Bodies::Skipped, Extensions::NONE, 1, &planted,
-            alloc,
         )
     };
-    assert_parity(&text, &expected, &bad, alloc)?;
+    assert_parity(&text, &expected, &bad)?;
     assert!(!planted.fans_out_both_phases(), "byte parity must not mask serial scheduling");
     Ok(())
 }
 
 #[test]
 fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts() -> Result<(), alloc::string::String> {
-    let alloc = heap().alloc();
     for (open, line, close) in [
         ("const RAW: &str = r###\"\n", "fn decoy_λ() { } ; 🦀\n", "\"###;\n"),
         ("/* outer block comment\n", "fn decoy_λ() { /* nested */ } ; 🦀\n", "*/\n"),
@@ -256,7 +238,7 @@ fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts() -> Result<(), 
         for _ in 0..128 { text.push_str(line); }
         let token_end = text.len();
         text.push_str(close); text.push_str("fn real_é() {}\n");
-        let starts = { crate::chunk_starts(&text, 16, alloc) };
+        let starts = { crate::chunk_starts(&text, 16) };
         let mut inside = false;
         for &start in starts.iter() {
             let start = usize::try_from(start).map_err(|err| std::format!("{err}"))?;
@@ -297,15 +279,14 @@ fn inner_attributes_errors_empty_and_single_huge_items_keep_serial_semantics() -
             }
         }
     }
-    let alloc = heap().alloc();
-    let malformed = file_items::outline("const BAD: u8 = ;\n", Edition::E2024, alloc);
+    let malformed = file_items::outline("const BAD: u8 = ;\n", Edition::E2024);
     assert!(!malformed.errors().is_empty(), "the malformed fixture must reach error recovery");
     let bad_body = "fn body() { let x = ; }\nfn sibling() {}\n";
-    let skipped = file_items::outline_with(bad_body, Edition::E2024, Bodies::Skipped, alloc);
-    let parsed = file_items::outline_with(bad_body, Edition::E2024, Bodies::Parsed, alloc);
+    let skipped = file_items::outline_with(bad_body, Edition::E2024, Bodies::Skipped);
+    let parsed = file_items::outline_with(bad_body, Edition::E2024, Bodies::Parsed);
     assert!(skipped.errors().is_empty(), "plain skipped body stays unread");
     assert!(!parsed.errors().is_empty(), "parsed mode must inspect the malformed body");
-    let huge = { huge_function(alloc) };
+    let huge = { huge_function() };
     for bodies in [Bodies::Skipped, Bodies::Parsed] {
         check_case(&huge, Edition::E2024, bodies, Extensions::NONE, &[0, 1, 2, 32])?;
     }
@@ -321,9 +302,8 @@ fn explicit_extensions_and_leading_extension_attributes_survive_assembly() -> Re
         "mod nested { fn second(ui: &mut Ui) {} }\n",
         "fn last(p: { open: bool = false }) {}\n",
     );
-    let alloc = heap().alloc();
     let serial = file_items::outline_with_extensions(
-        extended, Edition::E2024, Bodies::Skipped, extensions, alloc,
+        extended, Edition::E2024, Bodies::Skipped, extensions,
     );
     assert!(serial.errors().is_empty(), "{:?}",
         serial.errors().iter().map(|error| (error.range, serial.message(error))).collect::<alloc::vec::Vec<_>>());

@@ -5,7 +5,6 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
 use parser::{Extensions, LexedStr, Step, SyntaxKind};
 
 use crate::body::expand::Expand;
@@ -54,51 +53,47 @@ impl fmt::Display for TypeTextRefused<'_> {
 /// Oversized inputs are refused as syntax errors at the offset limit.
 ///
 /// [`TypeRef`]: crate::body::TypeRef
-pub fn lower_type_text<'a, 't>(
+pub fn lower_type_text<'t>(
     text: &'t str,
     edition: Edition,
     cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
-    lower_type_text_with_extensions(text, edition, Extensions::NONE, cfg, alloc)
+) -> Result<ZirBody<'t>, TypeTextRefused<'t>> {
+    lower_type_text_with_extensions(text, edition, Extensions::NONE, cfg)
 }
 
 /// [`lower_type_text`] with the enclosing item's syntax extensions.
-pub fn lower_type_text_with_extensions<'a, 't>(
+pub fn lower_type_text_with_extensions<'t>(
     text: &'t str,
     edition: Edition,
     extensions: Extensions,
     cfg: &mut dyn Cfg,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
-    lower_type(text, edition, extensions, cfg, None, None, alloc)
+) -> Result<ZirBody<'t>, TypeTextRefused<'t>> {
+    lower_type(text, edition, extensions, cfg, None, None)
 }
 
 /// As [`lower_type_text`], with each macro call in the type expanded through `expand` and its
 /// expansion lowered in place (core's `pattern_type!(T is PAT)` becomes a
 /// [`crate::body::TypeRef::Pat`]). A signature is lowered unexpanded; its reader expands a type
 /// macro's own text through this.
-pub fn lower_type_text_expanding<'a, 't>(
+pub fn lower_type_text_expanding<'t>(
     text: &'t str,
     edition: Edition,
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
-    lower_type_text_expanding_with_extensions(text, edition, Extensions::NONE, cfg, expand, alloc)
+) -> Result<ZirBody<'t>, TypeTextRefused<'t>> {
+    lower_type_text_expanding_with_extensions(text, edition, Extensions::NONE, cfg, expand)
 }
 
 /// [`lower_type_text_expanding`] with the enclosing item's syntax extensions.
-pub fn lower_type_text_expanding_with_extensions<'a, 't>(
+pub fn lower_type_text_expanding_with_extensions<'t>(
     text: &'t str,
     edition: Edition,
     extensions: Extensions,
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
+) -> Result<ZirBody<'t>, TypeTextRefused<'t>> {
     expand.begin_body();
-    lower_type(text, edition, extensions, cfg, Some(expand), None, alloc)
+    lower_type(text, edition, extensions, cfg, Some(expand), None)
 }
 
 /// [`lower_type_text_expanding`] of a type that is a slice of the text of an item a macro
@@ -112,38 +107,35 @@ pub fn lower_type_text_expanding_with_extensions<'a, 't>(
 /// in the marks alone. Lexed afresh with no marks, the expansion's `crate::ClassType` named the
 /// CALLING crate (blaze-shell), nothing was there, and the struct's head was refused ("a path
 /// did not resolve"): 2026-11-28, check-11, 1,322 heads behind it.
-pub fn lower_type_text_expanding_marked<'a, 't>(
+pub fn lower_type_text_expanding_marked<'t>(
     marks: crate::body::mark_site::ItemMarks<'t>,
     edition: Edition,
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
-    lower_type_text_expanding_marked_with_extensions(marks, edition, Extensions::NONE, cfg, expand, alloc)
+) -> Result<ZirBody<'t>, TypeTextRefused<'t>> {
+    lower_type_text_expanding_marked_with_extensions(marks, edition, Extensions::NONE, cfg, expand)
 }
 
 /// [`lower_type_text_expanding_marked`] with the enclosing item's syntax extensions.
-pub fn lower_type_text_expanding_marked_with_extensions<'a, 't>(
+pub fn lower_type_text_expanding_marked_with_extensions<'t>(
     marks: crate::body::mark_site::ItemMarks<'t>,
     edition: Edition,
     extensions: Extensions,
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
+) -> Result<ZirBody<'t>, TypeTextRefused<'t>> {
     expand.begin_body();
-    lower_type(marks.text(), edition, extensions, cfg, Some(expand), Some(marks), alloc)
+    lower_type(marks.text(), edition, extensions, cfg, Some(expand), Some(marks))
 }
 
-fn lower_type<'a, 't>(
+fn lower_type<'t>(
     text: &'t str,
     edition: Edition,
     extensions: Extensions,
     cfg: &mut dyn Cfg,
     expand: Option<&mut dyn Expand>,
     marks: Option<crate::body::mark_site::ItemMarks<'t>>,
-    alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
+) -> Result<ZirBody<'t>, TypeTextRefused<'t>> {
     let end = offset(text.len());
     let malformed = || TypeTextRefused::Syntax { offset: end, token: "" };
     if end == super::NONE {
@@ -206,7 +198,7 @@ fn lower_type<'a, 't>(
     if depth != 0 || consumed > lexed.len() {
         return Err(malformed());
     }
-    let mut m = Machine::new(text, Mode::Type, edition, extensions, cfg, None, alloc);
+    let mut m = Machine::new(text, Mode::Type, edition, extensions, cfg, None);
     if let Some(marks) = marks {
         m.mark_item(marks);
     }
@@ -255,15 +247,14 @@ fn offset(at: usize) -> u32 {
 fn standalone_type_and_constant_keep_enclosing_effect_policy() -> Result<(), &'static str> {
     use crate::body::{DiagKind, NoModule, Range, TestCfg, lower_anon_const_with_extensions};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let item = "N = || -> i32 / {r#AlLoC} { 1 }";
     let range = Range::new(4, offset(item.len()));
     for extensions in [Extensions::NONE, Extensions::BLAZE_2027] {
         let ty = lower_type_text_with_extensions(
-            "fn() / {r#AlLoC}", Edition::E2024, extensions, &mut TestCfg, alloc,
+            "fn() / {r#AlLoC}", Edition::E2024, extensions, &mut TestCfg,
         ).map_err(|_| "type refused")?;
         let constant = lower_anon_const_with_extensions(
-            item, range, Edition::E2024, extensions, &mut TestCfg, &mut NoModule, alloc,
+            item, range, Edition::E2024, extensions, &mut TestCfg, &mut NoModule,
         ).map_err(|_| "constant refused")?;
         for view in [ty.view(), constant.view()] {
             let mut diags = view.diags();
@@ -288,14 +279,13 @@ fn split_tuple_fields_preserve_the_type_boundary() -> Result<(), &'static str> {
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     for text in ["[u8; ((1usize,),).0.0] extra", "[u8; ((1usize,),).0. 0] extra"] {
         let ty = text.strip_suffix(" extra").ok_or("missing trailing text")?;
-        let body = lower_type_text(ty, Edition::E2024, &mut NoCfg, alloc)
+        let body = lower_type_text(ty, Edition::E2024, &mut NoCfg)
             .map_err(|_| "failed to lower tuple projection")?;
         assert!(body.view().type_root().is_some());
         assert!(matches!(
-            lower_type_text(text, Edition::E2024, &mut NoCfg, alloc),
+            lower_type_text(text, Edition::E2024, &mut NoCfg),
             Err(TypeTextRefused::Trailing { offset: at, token: "extra" })
                 if at == offset(ty.len() + 1)
         ), "{text}");

@@ -7077,7 +7077,7 @@ fn outline_expansion<'a>(
     verification: blaze_zir::VerificationEnabled,
     alloc: Alloc<'a>,
 ) -> Result<(Guarded<'a, ZirSlab>, blaze_zir::OutlineScratch<'a>), blaze_zir::ParseError> {
-    let mut scratch = blaze_zir::OutlineScratch::new_in(alloc);
+    let mut scratch = blaze_zir::OutlineScratch::new();
     let slab = {
         ZirSlab::from_expansion(
             expansion, blaze_zir::parser_edition(edition), blaze_zir::Extensions::NONE, verification,
@@ -8218,7 +8218,7 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
             let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = origin_column
                 .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column, alloc))
                 .map(|bytes| &*home_bump.alloc_slice_copy(&bytes));
-            let rendered_outline = included.map_or_else(|| projected.copy_surface_outline(home), |(_, source)| source.outline.copy_in(home));
+            let rendered_outline = included.map_or_else(|| projected.copy_surface_outline(), |(_, source)| source.outline.copy_with_topology());
             let made: &'a ExpansionText<'a> = home_bump.alloc_val(ExpansionText::new(rendered_text, rendered_outline, origins));
             part(ExpandPart::Lower, mac.name, rendered_text.len());
             let column = match made.column {

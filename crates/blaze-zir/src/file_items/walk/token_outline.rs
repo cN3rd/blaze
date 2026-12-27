@@ -20,9 +20,7 @@
 //! This path is for a record that has no text.
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-use crate::scratch::vector;
 use blaze_tokens::{TokenRange, Tokens};
 use parser::{
     Step,
@@ -50,7 +48,7 @@ pub struct TokenEntry {
     pub digest: ContentId,
 }
 
-/// What [`outline_token_record`] gives, in the allocator its caller names.
+/// Owned rows returned by [`outline_token_record`].
 pub struct TokenOutline {
     entries: Vec<TokenEntry>,
     attrs: Vec<TokenRange>,
@@ -121,10 +119,9 @@ struct Open {
 }
 
 /// The outline of `tokens`, a whole token record, in `alloc` (see the module's doc).
-pub fn outline_token_record<'a>(
+pub fn outline_token_record(
     tokens: Tokens<'_>,
     verification: parser::VerificationEnabled,
-    alloc: Alloc<'a>,
 ) -> Result<TokenOutline, TokenOutlineRefused> {
     let Ok(count) = u32::try_from(tokens.len()) else {
         return Err(TokenOutlineRefused::Steps { read: 0, tokens: u32::MAX });
@@ -134,17 +131,17 @@ pub fn outline_token_record<'a>(
         .ok_or(TokenOutlineRefused::NotWhole { offset: tokens.offset(), tokens: count })?;
     let words = tokens.words(TokenRange::new(0, count))
         .map_err(|range| TokenOutlineRefused::Steps { read: range.start, tokens: count })?;
-    let mut adapted = vector::<u32>(alloc);
+    let mut adapted = alloc::vec::Vec::<u32>::new();
     let input = crate::syntax::metatype_tokens(
         input, words, true, parser::Extensions::NONE, false, &mut adapted,
     );
     let output = TopEntryPoint::SourceFile.parse(input.with_verification(verification));
     let mut out = TokenOutline {
-        entries: vector(alloc),
-        attrs: vector(alloc),
-        errors: vector(alloc),
+        entries: alloc::vec::Vec::new(),
+        attrs: alloc::vec::Vec::new(),
+        errors: alloc::vec::Vec::new(),
     };
-    let mut open = vector::<Open>(alloc);
+    let mut open = alloc::vec::Vec::<Open>::new();
     let mut at = 0u32;
     let mut steps = crate::lower::BindingStream::default();
     while let Some(event) = steps.next(&output) {
@@ -238,7 +235,6 @@ pub fn outline_token_record<'a>(
 #[test]
 fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents() -> Result<(), alloc::string::String> {
     use blaze_expand::{OriginMaps, TokenOrigin, Transparency, lex, token_record};
-    use blaze_own::testing::{TestArena, TestArenaOpts};
 
     for text in [
         "fn first() { x.0.1 } fn next() {}",
@@ -246,18 +242,15 @@ fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents() -> 
         "fn first() using (alloc, in) {} fn next() {}",
         "comptime fn first(T: type) -> type { T } fn next() {}",
     ] {
-        let storage = TestArena::new(TestArenaOpts { .. });
-        let arena = storage.arena();
-        let alloc = arena.alloc();
-        let stream = lex(text, blaze_expand::Edition::E2024, alloc)
+        let stream = lex(text, blaze_expand::Edition::E2024)
             .map_err(|err| std::format!("fixture lexes: {err:?}"))?;
-        let mut origins = vector::<TokenOrigin>(alloc);
+        let mut origins = alloc::vec::Vec::<TokenOrigin>::new();
         {
             origins.resize(stream.len(), TokenOrigin::Made(Transparency::Transparent));
-            let record = token_record(arena, &stream, &origins, &OriginMaps::NONE)
+            let record = token_record(&stream, &origins, &OriginMaps::NONE)
                 .map_err(|err| std::format!("fixture token record: {err:?}"))?;
-            let tokens = Tokens::open(record).map_err(|err| std::format!("record opens: {err:?}"))?;
-            let outline = outline_token_record(tokens, crate::detect_verification_enabled(text), alloc)
+            let tokens = Tokens::open(&record).map_err(|err| std::format!("record opens: {err:?}"))?;
+            let outline = outline_token_record(tokens, crate::detect_verification_enabled(text))
                 .map_err(|err| std::format!("balanced item events: {err:?}"))?;
             assert!(outline.errors().is_empty(), "{text}");
             let entries = outline.entries();

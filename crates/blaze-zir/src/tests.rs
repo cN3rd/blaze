@@ -1,27 +1,24 @@
-use super::{
-    Alloc, Bodies, Edition, Extensions, HeaderError, ItemIdx, ItemKind, ItemMetadata, NONE,
+use super::{ Bodies, Edition, Extensions, HeaderError, ItemIdx, ItemKind, ItemMetadata, NONE,
     OutlineScratch, ParseError, RangeU32, RenderedItems, ReprMetadata, SyntaxKind,
     VerificationEnabled, ZirFile, ZirFlatView, ZirInst, ZirRecord, ZirRecordError, ZirSlab,
     ZirTag, ZirView, blaze_flags, body, body_paths, detect_verification_enabled, file_items,
     fingerprint, impl_header, inst_flags, item_flags, lower, lower_file, nested, outline, record,
     repr_flags, word_kind,
 };
-use crate::scratch::guard;
 
 fn check_replayed_signature(
     src: &str,
     check: impl Fn(body::ZirBodyView<'_>) -> Result<(), alloc::string::String>,
 ) -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     let ext = Extensions::BLAZE_2027;
     let direct = body::lower_signature_with_extensions(
-        src, body::Edition::E2024, ext, &mut TestCfg, alloc,
+        src, body::Edition::E2024, ext, &mut TestCfg,
     ).map_err(test_error)?;
-    let file = guard({
-        lower_file(src.as_bytes(), Edition::CURRENT, ext, alloc)
-    }.map_err(test_error)?, alloc);
+    let file = {
+        lower_file(src.as_bytes(), Edition::CURRENT, ext)
+    }.map_err(test_error)?;
     assert_eq!(file.view().outline().errors().count(), 0, "{src}");
-    let replay = file.lower_item_signature(0, &mut TestCfg, alloc).map_err(test_error)?;
+    let replay = file.lower_item_signature(0, &mut TestCfg).map_err(test_error)?;
     for view in [direct.view(), replay.view()] {
         assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
         check(view)?;
@@ -31,9 +28,8 @@ fn check_replayed_signature(
 
 #[test]
 fn typed_receiver_survives_skipped_body_parameter_type() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     let lowered = body::lower_body(
-        "fn f(self: &Self) {}", body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc,
+        "fn f(self: &Self) {}", body::Edition::E2024, &mut TestCfg, &mut body::NoModule,
     ).map_err(test_error)?;
     let view = lowered.view();
     assert!(view.diags.is_empty());
@@ -101,7 +97,6 @@ fn receiver_tuple_paths_replay_as_one_field_and_reject_duplicate_views() -> Resu
             Ok(())
         })?;
     }
-    let alloc = blaze_own::testing::heap().alloc();
     for src in [
         "fn f(&{cache.entries} self.{names}) {}",
         "fn f(&self.{pair.0.1e2}) {}",
@@ -110,7 +105,7 @@ fn receiver_tuple_paths_replay_as_one_field_and_reject_duplicate_views() -> Resu
         "fn f(&self.{4294967296}) {}",
     ] {
         let sig = body::lower_signature_with_extensions(
-            src, body::Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, alloc,
+            src, body::Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg,
         ).map_err(test_error)?;
         let diag = sig.view().diags().next().ok_or("missing view diagnostic")?.map_err(test_error)?;
         assert_eq!(diag.kind, body::DiagKind::Syntax, "{src}");
@@ -166,19 +161,18 @@ fn generic_modifiers_preserve_names_and_defaults_on_replay() -> Result<(), alloc
         })?;
     }
     let src = "unsafe impl<comptime N: usize, #[may_dangle] out T, in U, inv V> Drop for S<N, T, U, V>";
-    let alloc = blaze_own::testing::heap().alloc();
-    let header = { impl_header(src, body::Edition::E2024, alloc) }.map_err(test_error)?;
+    let header = { impl_header(src, body::Edition::E2024) }.map_err(test_error)?;
     assert_eq!(header.params.as_slice(), &["N", "T", "U", "V"]);
     assert_eq!(crate::impl_may_dangle_params(src, body::Edition::E2024), Ok(0b10));
     for modifier in ["foo", "r#inv", "r#out"] {
         let src = std::format!("struct Holder<{modifier} T>;");
         let invalid = body::lower_signature_with_extensions(
-            &src, body::Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, alloc,
+            &src, body::Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg,
         ).map_err(test_error)?;
         let diag = invalid.view().diags().next().ok_or("missing variance diagnostic")?.map_err(test_error)?;
         assert_eq!(diag.kind, body::DiagKind::Syntax, "{src}");
         let header = std::format!("impl<{modifier} T> Holder<T>");
-        let parsed = { impl_header(&header, body::Edition::E2024, alloc) };
+        let parsed = { impl_header(&header, body::Edition::E2024) };
         assert!(parsed.is_err(), "{header}");
     }
     Ok(())
@@ -186,14 +180,13 @@ fn generic_modifiers_preserve_names_and_defaults_on_replay() -> Result<(), alloc
 
 #[test]
 fn package_visibility_replays_on_items_and_fields() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     for (scope, pkg) in [
         ("pub(pkg)", true), ("pub(crate)", false), ("pub(in pkg)", false), ("pub(r#pkg)", false), ("pub", false),
     ] {
         let src = std::format!("{scope} struct S({scope} u32);");
-        let file = guard({
-            lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027, alloc)
-        }.map_err(test_error)?, alloc);
+        let file = {
+            lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027)
+        }.map_err(test_error)?;
         let item = file.view().outline().item(ItemIdx(0)).ok_or("missing struct")?;
         assert_eq!(item.vis_is_pkg(), pkg, "{src}");
         check_replayed_signature(&src, |view| {
@@ -432,7 +425,6 @@ fn alias_refinements_keep_predicates_separate_from_generic_bounds() -> Result<()
 
 #[test]
 fn alias_predicates_and_bounds_affect_signature_fingerprints() -> Result<(), ParseError> {
-    let alloc = blaze_own::testing::heap().alloc();
     for (alias, before, after) in [
         ("Positive = i32", "self > 0", "self > 1"),
         ("Enabled = bool", "!p", "!q"),
@@ -447,40 +439,13 @@ fn alias_predicates_and_bounds_affect_signature_fingerprints() -> Result<(), Par
     ] {
         let signature = |predicate: &str| {
             let src = std::format!("type {alias} where {predicate};");
-            let file = guard(lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027, alloc)?, alloc);
+            let file = lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027)?;
             assert_eq!(file.view().outline().errors().count(), 0, "{src}");
             Ok::<_, ParseError>(file.view().item_sig_hash_typed(0))
         };
         assert_ne!(signature(before)?, signature(after)?, "{alias}");
     }
     Ok(())
-}
-
-#[cfg(panic = "unwind")]
-#[test]
-fn unwinding_fill_releases_partial_file() {
-    use blaze_own::Erased;
-    use blaze_own::testing::Counting;
-    use blaze_own::testing::heap;
-    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-
-    let counting = Counting::new(heap().alloc());
-    let owner = Erased::new(&counting);
-    let alloc = owner.handle();
-    let outcome = catch_unwind(AssertUnwindSafe(|| {
-        {
-            let file = ZirFile::empty(Edition::Edition2024, Extensions::NONE, VerificationEnabled::Disabled);
-            let result = lower::fill_file(file, |file| {
-                file.strings.push(b'x');
-                file.line_starts.push(0);
-                resume_unwind(alloc::boxed::Box::new("fill interrupted"))
-            },
-            alloc);
-            drop(guard(result, alloc));
-        }
-    }));
-    assert!(matches!(outcome, Err(payload) if payload.downcast_ref::<&str>() == Some(&"fill interrupted")));
-    counting.assert_empty();
 }
 
 struct TestCfg;
@@ -510,18 +475,17 @@ fn verification_gate_reads_tokens_in_leading_attributes() {
 
 #[test]
 fn verification_is_inherited_by_deferred_bodies_and_record_replay() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     for src in [
         "#![feature(blaze_verify)]\nfn f() { ghost { 1 } proof {} }",
         "/* header */ #![no_std] #![feature(other, blaze_verify,)] fn f() { ghost { 1 } proof {} }",
     ] {
         assert_eq!(detect_verification_enabled(src), VerificationEnabled::Enabled);
         {
-            let file = guard(outline(src, Edition::CURRENT, alloc).map_err(test_error)?, alloc);
-            let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+            let file = outline(src, Edition::CURRENT).map_err(test_error)?;
+            let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
             let view = ZirView::read(&bytes).map_err(test_error)?;
             assert_eq!(view.outline().verification(), VerificationEnabled::Enabled);
-            let lowered = view.lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc)
+            let lowered = view.lower_item_body(0, &mut TestCfg, &mut body::NoModule)
                 .map_err(test_error)?;
             let body = lowered.view();
             assert!(body.verification().is_enabled());
@@ -545,15 +509,14 @@ fn verification_is_inherited_by_deferred_bodies_and_record_replay() -> Result<()
 #[test]
 fn item_hashes_include_inherited_verification_with_identical_item_bytes() -> Result<(), alloc::string::String> {
     let text = "fn f() { 42; }";
-    let alloc = blaze_own::testing::heap().alloc();
     let parse = |gate: VerificationEnabled| {
         let outline = file_items::outline_with_syntax(
-            text, body::Edition::E2024, Bodies::Skipped, Extensions::NONE, gate, alloc,
+            text, body::Edition::E2024, Bodies::Skipped, Extensions::NONE, gate,
         );
         let item = &outline.items()[0];
         let file = {
-            guard(lower::parse(text, Edition::Edition2024, Extensions::NONE, gate, true, alloc)
-                .map_err(test_error)?, alloc)
+            lower::parse(text, Edition::Edition2024, Extensions::NONE, gate, true)
+                .map_err(test_error)?
         };
         let fingerprint = file.view().item_fingerprint(0);
         Ok::<_, alloc::string::String>((
@@ -578,20 +541,18 @@ fn expanding_begins_once_for_lexed_and_folded_paths() -> Result<(), alloc::strin
             self.0 += 1;
         }
 
-        fn expand_body<'out>(
+        fn expand_body(
             &mut self, _: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut,
-            _alloc: Alloc<'out>,
         ) -> body::Expansion {
             panic!("a path is not a macro call")
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     for text in ["fn f() { crate::value }", "fn f() { $crate::value }"] {
         let mut begins = Begins(0);
-        let plain = body::lower_body(text, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc).map_err(test_error)?;
+        let plain = body::lower_body(text, body::Edition::E2024, &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
         let expanded = body::lower_body_expanding_with_extensions(
-            text, body::Edition::E2024, Extensions::RECORDS, &mut TestCfg, &mut body::NoModule, &mut begins, alloc,
+            text, body::Edition::E2024, Extensions::RECORDS, &mut TestCfg, &mut body::NoModule, &mut begins,
         ).map_err(test_error)?;
         assert_eq!(begins.0, 1);
         let (a, b) = (plain.view(), expanded.view());
@@ -613,10 +574,9 @@ fn expanding_begins_once_for_lexed_and_folded_paths() -> Result<(), alloc::strin
 
 #[test]
 fn associated_items_keep_source_ranges_out_of_rows() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     let signature = body::lower_signature(
         "trait T { type X; const K: u8; fn f(); }",
-        body::Edition::E2024, &mut TestCfg, alloc,
+        body::Edition::E2024, &mut TestCfg,
     ).map_err(test_error)?;
     let view = signature.view();
     let items = view.list(body::head::ITEMS);
@@ -653,14 +613,13 @@ fn pattern_reads_distinguish_module_and_block_constants() -> Result<(), alloc::s
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     for (text, start, imported) in [
         ("fn f() { match 1 { K => 0, other => other } }", 0, false),
         ("fn f() { const K: u8 = 1; match 1 { K => 0, other => other } }", 1, false),
         ("fn f() { use m::K; match 1 { K => 0, other => other } }", 1, true),
     ] {
         let mut answers = Answers(start);
-        let lowered = body::lower_body(text, body::Edition::E2024, &mut TestCfg, &mut answers, alloc)
+        let lowered = body::lower_body(text, body::Edition::E2024, &mut TestCfg, &mut answers)
             .map_err(test_error)?;
         let view = lowered.view();
         assert_eq!(answers.0, 2);
@@ -672,7 +631,7 @@ fn pattern_reads_distinguish_module_and_block_constants() -> Result<(), alloc::s
         } else {
             assert_eq!(view.value_reads.len(), 2 - start);
         }
-        assert!({ block_uses::reads_hold(&view, &mut Answers(start), alloc) }.map_err(test_error)?);
+        assert!({ block_uses::reads_hold(&view, &mut Answers(start)) }.map_err(test_error)?);
         let mut reads = view.value_reads().map(|read| {
             let (name, answer) = read.map_err(test_error)?;
             view.name_text(name).map(|text| (text, answer)).map_err(test_error)
@@ -691,10 +650,9 @@ fn pattern_reads_distinguish_module_and_block_constants() -> Result<(), alloc::s
 fn or_pattern_activates_first_binding_over_outer_local() -> Result<(), alloc::string::String> {
     use body::{Expr, Pat, PatId};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let lowered = body::lower_body(
         "fn f(x: u8) { match 0 { A(x) | B(x) => x } }",
-        body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc,
+        body::Edition::E2024, &mut TestCfg, &mut body::NoModule,
     ).map_err(test_error)?;
     let view = lowered.view();
     let mut bindings = (0..u32::try_from(view.pats.len()).map_err(test_error)?).filter_map(|i| {
@@ -722,10 +680,9 @@ fn or_pattern_activates_first_binding_over_outer_local() -> Result<(), alloc::st
 fn qualified_path_keeps_absolute_prefix_arguments_and_ranges() -> Result<(), alloc::string::String> {
     use body::{Expr, Segment};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let lowered = body::lower_body(
         "fn f() { ::a::b::c::d::e::f::g::<u8>::h::i::j::k::l::m::n::o::p }",
-        body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc,
+        body::Edition::E2024, &mut TestCfg, &mut body::NoModule,
     ).map_err(test_error)?;
     let view = lowered.view();
     let path = view.exprs.iter().find_map(|&row| match Expr::decode(row) {
@@ -755,21 +712,20 @@ fn qualified_path_keeps_absolute_prefix_arguments_and_ranges() -> Result<(), all
 
 #[test]
 fn pointer_qualifiers_do_not_enable_metatype_values_in_the_enclosing_body() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     for ext in [Extensions::NONE, Extensions::UNIQ] {
         {
             let valid = "fn good(f: comptime fn(type) -> type, g: fn(comptime x: u8)) {}";
-            let parsed = guard(lower::parse(valid, Edition::CURRENT, ext, VerificationEnabled::Disabled, false, alloc), alloc);
+            let parsed = lower::parse(valid, Edition::CURRENT, ext, VerificationEnabled::Disabled, false);
             assert!(parsed.is_ok(), "{valid}");
             for src in [
                 "fn bad(f: comptime fn()) { type::make(); }",
                 "fn bad(f: fn(comptime x: u8)) { type::make(); }",
             ] {
-                let eager = guard(lower::parse(src, Edition::CURRENT, ext, VerificationEnabled::Disabled, false, alloc), alloc);
-                assert!(matches!(&*eager, Err(ParseError::Syntax { .. })), "{src}");
-                let file = guard(lower_file(src.as_bytes(), Edition::CURRENT, ext, alloc).map_err(test_error)?, alloc);
-                let slab = guard(file.lower_body(ItemIdx(0), alloc), alloc);
-                assert!(matches!(&*slab, Err(ParseError::Syntax { .. })), "{src}");
+                let eager = lower::parse(src, Edition::CURRENT, ext, VerificationEnabled::Disabled, false);
+                assert!(matches!(&eager, Err(ParseError::Syntax { .. })), "{src}");
+                let file = lower_file(src.as_bytes(), Edition::CURRENT, ext).map_err(test_error)?;
+                let slab = file.lower_body(ItemIdx(0));
+                assert!(matches!(&slab, Err(ParseError::Syntax { .. })), "{src}");
             }
         }
     }
@@ -778,12 +734,11 @@ fn pointer_qualifiers_do_not_enable_metatype_values_in_the_enclosing_body() -> R
 
 #[test]
 fn deferred_metatype_value_inherits_the_function_qualifier() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     let src = "comptime fn Meta() -> type { type }";
-    let file = guard({
-        lower_file(src.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?
-    }, alloc);
-    let body = file.view().lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc).map_err(test_error)?;
+    let file = {
+        lower_file(src.as_bytes(), Edition::CURRENT, Extensions::NONE).map_err(test_error)?
+    };
+    let body = file.view().lower_item_body(0, &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
     let view = body.view();
     assert!(view.diags.is_empty(), "{:?}", view.diags);
     let mut found = false;
@@ -798,15 +753,15 @@ fn deferred_metatype_value_inherits_the_function_qualifier() -> Result<(), alloc
         }
     }
     assert!(found);
-    let slab = guard({ file.lower_body(ItemIdx(0), alloc).map_err(test_error)? }, alloc);
+    let slab = { file.lower_body(ItemIdx(0)).map_err(test_error)? };
     assert!(!slab.view().tags.is_empty());
 
-    let partial = guard({
-        lower_file(src.as_bytes(), Edition::CURRENT, Extensions::UNIQ, alloc).map_err(test_error)?
-    }, alloc);
-    let replay = partial.lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc).map_err(test_error)?;
+    let partial = {
+        lower_file(src.as_bytes(), Edition::CURRENT, Extensions::UNIQ).map_err(test_error)?
+    };
+    let replay = partial.lower_item_body(0, &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
     assert!(replay.view().diags.is_empty());
-    let slab = guard({ partial.lower_body(ItemIdx(0), alloc).map_err(test_error)? }, alloc);
+    let slab = { partial.lower_body(ItemIdx(0)).map_err(test_error)? };
     assert!(!slab.view().tags.is_empty());
     Ok(())
 }
@@ -816,9 +771,8 @@ fn item_body_feed_matches_eager_outlined_and_text_inputs() -> Result<(), alloc::
     #[derive(Default)]
     struct Calls(u32);
     impl body::Expand for Calls {
-        fn expand_body<'out>(
+        fn expand_body(
             &mut self, call: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut,
-            _alloc: Alloc<'out>,
         ) -> body::Expansion {
             assert_eq!(call.path, "add::one");
             assert!(matches!(call.input, body::CallInput::Text("({a [b]})")));
@@ -827,38 +781,37 @@ fn item_body_feed_matches_eager_outlined_and_text_inputs() -> Result<(), alloc::
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     let source = "fn prefix() {}\n    #[foreign::attr(key)] fn target(x: ((i32,),)) -> i32 { add::one!({a [b]}); x.0.0 + x.0. 0 + (1.0 as i32) }\n";
     let item = source.lines().nth(1).ok_or("missing target item")?.trim_start();
-    let eager = guard({ ZirFile::parse(source, alloc) }.map_err(test_error)?, alloc);
-    let outlined = guard({
-        lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
-    }.map_err(test_error)?, alloc);
+    let eager = { ZirFile::parse(source) }.map_err(test_error)?;
+    let outlined = {
+        lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE)
+    }.map_err(test_error)?;
     assert_eq!(eager.item_flags[1] & item_flags::LAZY_BODY, 0);
     assert_ne!(outlined.item_flags[1] & item_flags::LAZY_BODY, 0);
 
     let mut calls = Calls::default();
     let expected_body = body::lower_body_expanding(
-        item, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, &mut calls, alloc,
+        item, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, &mut calls,
     ).map_err(test_error)?;
     assert_eq!(calls.0, 1);
     let expected_body = expected_body.view();
-    let expected_signature = body::lower_signature(item, body::Edition::E2024, &mut TestCfg, alloc)
+    let expected_signature = body::lower_signature(item, body::Edition::E2024, &mut TestCfg)
         .map_err(test_error)?;
     let expected_signature = expected_signature.view();
-    for file in [&*eager, &*outlined] {
-        let bytes = blaze_format::to_bytes(file, blaze_format::Own(alloc));
+    for file in [&eager, &outlined] {
+        let bytes = blaze_format::to_bytes(file, blaze_format::Own);
         let zir = ZirView::read(&bytes).map_err(test_error)?;
         let range = zir.item_source_range(1).ok_or("item range")?;
         assert_eq!(&source[range.as_range()], item);
         assert_eq!(zir.item_source_text(1), Some(item));
-        let sig = zir.lower_item_signature(1, &mut TestCfg, alloc).map_err(test_error)?;
+        let sig = zir.lower_item_signature(1, &mut TestCfg).map_err(test_error)?;
         let sig = sig.view();
         assert_eq!(sig.head, expected_signature.head);
         assert_eq!(sig.rows, expected_signature.rows);
 
         calls.0 = 0;
-        let lowered = zir.lower_item_body_expanding(1, &mut TestCfg, &mut body::NoModule, &mut calls, alloc)
+        let lowered = zir.lower_item_body_expanding(1, &mut TestCfg, &mut body::NoModule, &mut calls)
             .map_err(test_error)?;
         let lowered = lowered.view();
         assert_eq!(calls.0, 1);
@@ -875,29 +828,28 @@ fn item_body_feed_matches_eager_outlined_and_text_inputs() -> Result<(), alloc::
 
 #[test]
 fn deferred_trait_item_replays_using_generics_closures_and_nested_items() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     let item = "fn f<T>(x: T) -> T using cap: u8 { fn local() {} let pass = |v| v; local(); pass(x) }";
     let source = std::format!("fn before() {{}}\ntrait Tr {{\n    {item}\n}}\n");
-    let eager = guard({ ZirFile::parse(&source, alloc) }.map_err(test_error)?, alloc);
-    let lazy = guard({ lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc) }
-        .map_err(test_error)?, alloc);
+    let eager = { ZirFile::parse(&source) }.map_err(test_error)?;
+    let lazy = { lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE) }
+        .map_err(test_error)?;
     let index = 2;
     assert_eq!(eager.item_name_text(index), "f");
     let method = u32::try_from(index).map_err(test_error)?;
     assert_eq!(eager.item_parent(method), Some(1));
     assert_eq!(eager.item_parent(method + 1), Some(method));
-    for file in [&*eager, &*lazy] {
-        let bytes = blaze_format::to_bytes(file, blaze_format::Own(alloc));
+    for file in [&eager, &lazy] {
+        let bytes = blaze_format::to_bytes(file, blaze_format::Own);
         let zir = ZirView::read(&bytes).map_err(test_error)?;
         assert_eq!(zir.item_source_text(index), Some(item));
-        let sig = zir.lower_item_signature(index, &mut TestCfg, alloc).map_err(test_error)?;
+        let sig = zir.lower_item_signature(index, &mut TestCfg).map_err(test_error)?;
         let text_sig = body::lower_signature_in_context(
-            item, body::Edition::E2024, body::ItemContext::Trait, &mut TestCfg, alloc,
+            item, body::Edition::E2024, body::ItemContext::Trait, &mut TestCfg,
         ).map_err(test_error)?;
         assert_eq!(sig.view().head, text_sig.view().head);
         assert_eq!(sig.view().rows, text_sig.view().rows);
-        let lowered = zir.lower_item_body(index, &mut TestCfg, &mut body::NoModule, alloc).map_err(test_error)?;
-        let text_body = body::lower_body(item, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc)
+        let lowered = zir.lower_item_body(index, &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
+        let text_body = body::lower_body(item, body::Edition::E2024, &mut TestCfg, &mut body::NoModule)
             .map_err(test_error)?;
         assert_eq!(lowered.view().head, text_body.view().head);
         assert_eq!(lowered.view().exprs, text_body.view().exprs);
@@ -908,25 +860,21 @@ fn deferred_trait_item_replays_using_generics_closures_and_nested_items() -> Res
 
 #[test]
 fn records_refuse_invalid_item_replay_roots() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut file = guard(
-            lower_file(b"fn valid() {}", Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?,
-            alloc,
-        );
+        let mut file = lower_file(b"fn valid() {}", Edition::CURRENT, Extensions::NONE).map_err(test_error)?;
         let root = file.item_sig_range[0];
         file.item_sig_range[0].start = root.end;
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         assert!(matches!(ZirView::read(&bytes), Err(ZirRecordError::Invalid("item instruction ranges"))));
         file.item_sig_range[0] = root;
         let lazy = usize::try_from(file.item_body_range[0].start).map_err(test_error)?;
         let first = file.inst_tokens[lazy + 1];
         file.inst_tokens[lazy + 1] = file.inst_tokens[lazy + 2];
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         assert!(matches!(ZirView::read(&bytes), Err(ZirRecordError::Invalid("deferred token row"))));
         file.inst_tokens[lazy + 1] = first;
         file.data[lazy] = (file.data[lazy] & !0xffff) | u64::from(u16::from(parser::SyntaxKind::IF_EXPR));
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         assert!(matches!(ZirView::read(&bytes), Err(ZirRecordError::Invalid("deferred function body"))));
     }
     Ok(())
@@ -934,16 +882,15 @@ fn records_refuse_invalid_item_replay_roots() -> Result<(), alloc::string::Strin
 
 #[test]
 fn item_body_feed_preserves_recovered_parser_errors() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     let source = b"fn before() {}\nfn broken(x: ) { let value = ; }";
-    let file = guard({ lower_file(source, Edition::CURRENT, Extensions::NONE, alloc) }
-        .map_err(test_error)?, alloc);
+    let file = { lower_file(source, Edition::CURRENT, Extensions::NONE) }
+        .map_err(test_error)?;
     assert!(file.data.iter().any(|&data| data & record::opaque::PARSE_ERROR != 0));
-    let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+    let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
     let view = ZirView::read(&bytes).map_err(test_error)?;
-    let lowered = view.lower_item_body(1, &mut TestCfg, &mut body::NoModule, alloc).map_err(test_error)?;
+    let lowered = view.lower_item_body(1, &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
     let text_lowered = body::lower_body(view.item_source_text(1).ok_or("item text")?, body::Edition::E2024,
-        &mut TestCfg, &mut body::NoModule, alloc).map_err(test_error)?;
+        &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
     assert!(!lowered.view().diags.is_empty());
     assert_eq!(lowered.view().diags, text_lowered.view().diags);
     Ok(())
@@ -951,24 +898,22 @@ fn item_body_feed_preserves_recovered_parser_errors() -> Result<(), alloc::strin
 
 #[test]
 fn machine_item_can_be_selected_for_direct_signature_lowering() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let file = guard({ ZirFile::parse("fn before() {}\nmachine State { state End; }", alloc) }
-        .map_err(test_error)?, alloc);
-    let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+    let file = { ZirFile::parse("fn before() {}\nmachine State { state End; }") }
+        .map_err(test_error)?;
+    let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
     let view = ZirView::read(&bytes).map_err(test_error)?;
     assert_eq!(view.item_kind[1], ItemKind::Machine.byte());
     assert_eq!(view.item_name_text(1), "State");
-    let signature = view.lower_item_signature(1, &mut TestCfg, alloc).map_err(test_error)?;
+    let signature = view.lower_item_signature(1, &mut TestCfg).map_err(test_error)?;
     assert_ne!(signature.view().head[body::head::MACHINE], body::NONE);
     Ok(())
 }
 
 #[test]
 fn item_topology_round_trips_as_a_preorder_forest() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(ZirFile::parse("mod nest { fn left() {} mod inner { fn leaf() {} } } fn right() {}", alloc)
-            .map_err(test_error)?, alloc);
+        let file = ZirFile::parse("mod nest { fn left() {} mod inner { fn leaf() {} } } fn right() {}")
+            .map_err(test_error)?;
         assert_eq!(file.item_parent.as_slice(), &[NONE, 0, 0, 2, NONE]);
         let tree = file.item_bp_tree();
         assert_eq!(tree.len(), 5);
@@ -980,7 +925,7 @@ fn item_topology_round_trips_as_a_preorder_forest() -> Result<(), alloc::string:
         assert_eq!(file.item_depth(3), 2);
         assert_eq!(file.item_lca(1, 3), Some(0));
         assert_eq!(file.item_lca(3, 4), None);
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         let view = ZirView::read(&bytes).map_err(test_error)?;
         assert!(view == file.view());
         let reopened = view.item_bp_tree();
@@ -1005,44 +950,40 @@ fn item_topology_round_trips_as_a_preorder_forest() -> Result<(), alloc::string:
 
 #[test]
 fn empty_files_and_deferred_bodies_have_independent_forests() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let empty = guard(ZirFile::parse("", alloc).map_err(test_error)?, alloc);
-        let bytes = blaze_format::to_bytes(&*empty, blaze_format::Own(alloc));
+        let empty = ZirFile::parse("").map_err(test_error)?;
+        let bytes = blaze_format::to_bytes(&empty, blaze_format::Own);
         let view = ZirView::read(&bytes).map_err(test_error)?;
         assert!(view == empty.view());
         assert!(view.item_bp_tree().is_empty());
         assert!(empty.item_bp_tree().is_empty());
 
-        let outlined = guard(lower_file(b"fn outer() { fn local() {} local(); } fn next() {} const VALUE: i64 = 3;",
-            Edition::CURRENT, Extensions::NONE,
-            alloc).map_err(test_error)?, alloc);
+        let outlined = lower_file(b"fn outer() { fn local() {} local(); } fn next() {} const VALUE: i64 = 3;",
+            Edition::CURRENT, Extensions::NONE).map_err(test_error)?;
         assert_eq!(outlined.item_parent.as_slice(), &[NONE, NONE, NONE]);
         assert_eq!(outlined.item_next_sibling(0), Some(1));
         assert_eq!(outlined.item_subtree_size(0), 1);
-        let body = guard(outlined.lower_body(ItemIdx(0), alloc).map_err(test_error)?, alloc);
+        let body = outlined.lower_body(ItemIdx(0)).map_err(test_error)?;
         assert_eq!(body.file.item_name_text(0), "local");
         assert_eq!(body.file.item_bp_tree().len(), 1);
         assert_eq!(body.file.item_parent(0), None);
-        let bytes = blaze_format::to_bytes(&body.file, blaze_format::Own(alloc));
+        let bytes = blaze_format::to_bytes(&body.file, blaze_format::Own);
         let view = ZirView::read(&bytes).map_err(test_error)?;
         assert!(view == body.file.view());
         assert_eq!(view.item_subtree_size(0), 1);
-        let result = guard(outlined.lower_body(ItemIdx(2), alloc), alloc);
-        assert!(matches!(&*result, Err(ParseError::NotBody(ItemIdx(2)))));
+        let result = outlined.lower_body(ItemIdx(2));
+        assert!(matches!(&result, Err(ParseError::NotBody(ItemIdx(2)))));
     }
     Ok(())
 }
 
 #[test]
 fn lazy_flags_are_local_to_each_deferred_body() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(lower_file(
+        let file = lower_file(
             b"fn outer() { fn nested() {} call!(); } fn next() { 1; }",
             Edition::CURRENT, Extensions::NONE,
-            alloc,
-        ).map_err(test_error)?, alloc);
+        ).map_err(test_error)?;
         let mask = item_flags::LAZY_BODY | item_flags::HAS_INNER_ITEMS | item_flags::HAS_MACRO_CALL;
         assert_eq!(file.item_flags[0] & mask, mask);
         assert_eq!(file.item_flags[1] & mask, item_flags::LAZY_BODY);
@@ -1053,10 +994,9 @@ fn lazy_flags_are_local_to_each_deferred_body() -> Result<(), alloc::string::Str
 
 #[test]
 fn topology_validation_checks_parents_between_metadata_and_ranges() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut file = guard(ZirFile::parse("mod a { mod b { fn c() {} } fn d() {} } fn e() {}", alloc)
-            .map_err(test_error)?, alloc);
+        let mut file = ZirFile::parse("mod a { mod b { fn c() {} } fn d() {} } fn e() {}")
+            .map_err(test_error)?;
         assert_eq!(file.item_parent.as_slice(), &[NONE, 0, 1, 0, NONE]);
         file.item_parent[3] = 1;
         file.item_metadata[3].repr.align = 3;
@@ -1074,16 +1014,15 @@ fn topology_validation_checks_parents_between_metadata_and_ranges() -> Result<()
 
 #[test]
 fn record_rejects_bad_bpt1_encoding_and_parent_disagreement() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut file = guard(ZirFile::parse("mod outer { fn nested() {} }", alloc).map_err(test_error)?, alloc);
+        let mut file = ZirFile::parse("mod outer { fn nested() {} }").map_err(test_error)?;
         file.item_parent[1] = NONE;
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         assert!(matches!(ZirView::read(&bytes),
             Err(ZirRecordError::Invalid("BPT1 parent disagrees with item directory"))));
         file.item_parent[1] = 0;
         file.item_bp_bytes[0] = 0;
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         assert!(matches!(ZirView::read(&bytes), Err(ZirRecordError::Invalid("BPT1 encoding"))));
     }
     Ok(())
@@ -1091,9 +1030,8 @@ fn record_rejects_bad_bpt1_encoding_and_parent_disagreement() -> Result<(), allo
 
 #[test]
 fn dispatch_syntax_survives_the_record() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(ZirFile::parse("
+        let file = ZirFile::parse("
             trait Measure {
                 fn required(&self) -> i64;
                 fn defaulted(&self) -> i64 { self.required() }
@@ -1107,9 +1045,8 @@ fn dispatch_syntax_survives_the_record() -> Result<(), alloc::string::String> {
                 let own = move |y| x - y;
                 borrow(own(1))
             }
-        ",
-        alloc).map_err(test_error)?, alloc);
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        ").map_err(test_error)?;
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         let view = ZirView::read(&bytes).map_err(test_error)?;
         assert!(view == file.view());
         let mut closures = view.tags.iter().zip(view.flags).filter_map(|(&tag, &flags)| {
@@ -1133,11 +1070,10 @@ fn record_view_borrows_the_encoded_columns() -> Result<(), alloc::string::String
     #[repr(align(16))]
     struct Page([u8; 16384]);
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(ZirFile::parse("const fn increment(n: i64) -> i64 {\n n + 1\n }", alloc)
-            .map_err(test_error)?, alloc);
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let file = ZirFile::parse("const fn increment(n: i64) -> i64 {\n n + 1\n }")
+            .map_err(test_error)?;
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         let mut page = Page([0; 16384]);
         let n = bytes.len();
         for shift in [1, 2, 3, 7, 8] {
@@ -1231,11 +1167,10 @@ fn record_view_borrows_the_encoded_columns() -> Result<(), alloc::string::String
 
 #[test]
 fn parse_errors_own_their_messages() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let error = guard({ ZirFile::parse("fn broken(", alloc) }, alloc);
-    assert!(matches!(&*error, Err(ParseError::Syntax { .. })));
-    let error = guard({ ZirFile::parse("fn broken() { \"unterminated }", alloc) }, alloc);
-    assert!(matches!(&*error, Err(ParseError::Syntax { .. })));
+    let error = { ZirFile::parse("fn broken(") };
+    assert!(matches!(&error, Err(ParseError::Syntax { .. })));
+    let error = { ZirFile::parse("fn broken() { \"unterminated }") };
+    assert!(matches!(&error, Err(ParseError::Syntax { .. })));
 }
 
 #[test]
@@ -1247,12 +1182,11 @@ fn native_entry_headers_preserve_bindings_and_outer_test_markers() -> Result<(),
         "fn ordinary(#[blaze::test] arg: u32) {}",
         "struct S;",
     );
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let eager = guard(ZirFile::parse(text, alloc).map_err(test_error)?, alloc);
-        let lazy = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
-            .map_err(test_error)?, alloc);
-        for file in [&*eager, &*lazy] {
+        let eager = ZirFile::parse(text).map_err(test_error)?;
+        let lazy = lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE)
+            .map_err(test_error)?;
+        for file in [&eager, &lazy] {
             assert_eq!(file.view().outline().errors().count(), 0);
             assert_eq!(file.view().outline().source(), text);
             assert!(file.using_capabilities(ItemIdx(0)).is_some_and(|caps|
@@ -1266,8 +1200,8 @@ fn native_entry_headers_preserve_bindings_and_outer_test_markers() -> Result<(),
                 assert!(!file.is_blaze_test(ItemIdx(idx)));
             }
         }
-        let malformed = guard(ZirFile::parse("fn bad() using (alloc:, clock) {}", alloc), alloc);
-        assert!(matches!(&*malformed, Err(ParseError::Syntax { .. })));
+        let malformed = ZirFile::parse("fn bad() using (alloc:, clock) {}");
+        assert!(matches!(&malformed, Err(ParseError::Syntax { .. })));
     }
     Ok(())
 }
@@ -1284,12 +1218,11 @@ fn absolute_native_tests_are_inert_in_eager_and_lazy_lowering() -> Result<(), al
         "#[blaze::r#test] fn relative() {}",
         "#[::blaze::r#test::other] fn raw_longer() {}",
     );
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let eager = guard(ZirFile::parse(text, alloc).map_err(test_error)?, alloc);
-        let lazy = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
-            .map_err(test_error)?, alloc);
-        for file in [&*eager, &*lazy] {
+        let eager = ZirFile::parse(text).map_err(test_error)?;
+        let lazy = lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE)
+            .map_err(test_error)?;
+        for file in [&eager, &lazy] {
             let outline = file.view().outline();
             assert_eq!(outline.errors().count(), 0);
             for idx in [ItemIdx(0), ItemIdx(1), ItemIdx(4), ItemIdx(5), ItemIdx(6)] {
@@ -1328,12 +1261,11 @@ fn native_using_replays_the_same_signature_and_body_from_text_and_zir() -> Resul
 }
 
 fn check_native_signature(text: &str, bindings: &[(&str, &str)]) -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let file = guard({
-        lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
-    }.map_err(test_error)?, alloc);
-    let sig = body::lower_signature(text, body::Edition::E2024, &mut TestCfg, alloc).map_err(test_error)?;
-    let replay = file.lower_item_signature(0, &mut TestCfg, alloc).map_err(test_error)?;
+    let file = {
+        lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE)
+    }.map_err(test_error)?;
+    let sig = body::lower_signature(text, body::Edition::E2024, &mut TestCfg).map_err(test_error)?;
+    let replay = file.lower_item_signature(0, &mut TestCfg).map_err(test_error)?;
     for view in [sig.view(), replay.view()] {
         assert!(view.diags.is_empty());
         let params = view.rows(view.list(body::head::PARAMS)).map_err(test_error)?;
@@ -1354,9 +1286,9 @@ fn check_native_signature(text: &str, bindings: &[(&str, &str)]) -> Result<(), a
             assert_eq!(view.name_text_of(body::Name::of(ty)).map_err(test_error)?, Some(ty));
         }
     }
-    let direct = body::lower_body(text, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc)
+    let direct = body::lower_body(text, body::Edition::E2024, &mut TestCfg, &mut body::NoModule)
         .map_err(test_error)?;
-    let loaded = file.lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc).map_err(test_error)?;
+    let loaded = file.lower_item_body(0, &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
     for view in [direct.view(), loaded.view()] {
         assert!(view.diags.is_empty());
         assert_eq!(usize::try_from(view.list(body::head::PARAMS).len).map_err(test_error)?, bindings.len());
@@ -1373,14 +1305,13 @@ fn capability_clauses_lower_in_source_order() -> Result<(), alloc::string::Strin
         "fn middle(x: i64) using { cap: Cap } -> i64 { x }",
         "fn end(x: i64) -> i64 using { cap: Cap } { x }",
     );
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let eager = guard(ZirFile::parse(text, alloc).map_err(test_error)?, alloc);
-        let outline = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
-            .map_err(test_error)?, alloc);
+        let eager = ZirFile::parse(text).map_err(test_error)?;
+        let outline = lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE)
+            .map_err(test_error)?;
         assert_eq!(eager.item_count(), 5);
         assert_eq!(eager.item_sig_tokens.as_slice(), outline.item_sig_tokens.as_slice());
-        for file in [&*eager, &*outline] {
+        for file in [&eager, &outline] {
             assert_eq!(file.tags.iter().filter(|&&tag| tag == ZirTag::UsingClause.byte()).count(), 3);
             assert_eq!(file.tags.iter().filter(|&&tag| tag == ZirTag::Capability.byte()).count(), 3);
         }
@@ -1391,14 +1322,13 @@ fn capability_clauses_lower_in_source_order() -> Result<(), alloc::string::Strin
 #[test]
 fn mapped_outline_keeps_exact_rows_and_deferred_diagnostics() -> Result<(), alloc::string::String> {
     let text = "fn first() {} fn deferred() { let x = ; } fn last() {}";
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?, alloc);
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let file = lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE).map_err(test_error)?;
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         let view = ZirView::read(&bytes).map_err(test_error)?;
         let outline = view.outline();
         assert!(outline.errors_exact().is_none());
-        let diagnostics = outline.errors_with_bodies_exact(alloc).ok_or("deferred syntax error")?;
+        let diagnostics = outline.errors_with_bodies_exact().ok_or("deferred syntax error")?;
         let let_start = u32::try_from(text.find("let").ok_or("let statement")?).map_err(test_error)?;
         assert!(diagnostics.errors().iter().all(|error| {
             error.range.start >= let_start && !diagnostics.message(error).is_empty()
@@ -1413,16 +1343,15 @@ fn mapped_outline_keeps_exact_rows_and_deferred_diagnostics() -> Result<(), allo
 
 #[test]
 fn outlines_lower_bodies_without_changing_parent_columns() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(lower_file(b"fn value(x: i64) -> i64 { x + 1 }", Edition::CURRENT, Extensions::NONE, alloc)
-            .map_err(test_error)?, alloc);
+        let file = lower_file(b"fn value(x: i64) -> i64 { x + 1 }", Edition::CURRENT, Extensions::NONE)
+            .map_err(test_error)?;
         assert_eq!(file.item_count(), 1);
         assert_eq!(file.item_name_text(0), "value");
         assert_ne!(file.item_flags[0] & item_flags::LAZY_BODY, 0);
         let tags = file.tags.as_ptr();
         let hash = file.item_body_hash[0];
-        let body = guard(file.lower_body(ItemIdx(0), alloc).map_err(test_error)?, alloc);
+        let body = file.lower_body(ItemIdx(0)).map_err(test_error)?;
         assert!(body.file.tags.contains(&ZirTag::Binary.byte()));
         assert_eq!(file.tags.as_ptr(), tags);
         assert_eq!(file.item_body_hash[0], hash);
@@ -1435,28 +1364,26 @@ fn deferred_expansion_body_preserves_token_provenance_and_holes() -> Result<(), 
     use blaze_expand::{HoleOf, TokenOrigin};
     use crate::Hole;
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let text = "fn f() -> u32 { 0u32 }";
         let places = [
             (0, 2, 0), (3, 4, 1), (4, 5, 2), (5, 6, 3), (7, 8, 4),
             (8, 9, 5), (10, 13, 6), (14, 15, 7), (16, 20, 8), (21, 22, 9),
         ];
-        let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021, alloc).map_err(test_error)?;
+        let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021).map_err(test_error)?;
         assert_eq!(tokens.len(), places.len());
         let origins = places.iter().map(|&(_, _, index)| TokenOrigin::Def(index));
-        let expansion = crate::expand::test_expansion(tokens, origins, Some(8), alloc);
-        let mut scratch = OutlineScratch::new_in(alloc);
-        let slab = guard(ZirSlab::from_expansion(
+        let expansion = crate::expand::test_expansion(tokens, origins, Some(8));
+        let mut scratch = OutlineScratch::new();
+        let slab = ZirSlab::from_expansion(
             &expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Enabled,
             RenderedItems { text, columns: None, places: &places, scratch: &mut scratch },
-            alloc,
-        ).map_err(test_error)?, alloc);
-        let replay = slab.view().lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc)
+        ).map_err(test_error)?;
+        let replay = slab.view().lower_item_body(0, &mut TestCfg, &mut body::NoModule)
             .map_err(test_error)?;
         assert_eq!(replay.view().verification(), VerificationEnabled::Enabled);
-        let body = guard(slab.file.lower_body(ItemIdx(0), alloc).map_err(test_error)?, alloc);
-        let bytes = blaze_format::to_bytes(&body.file, blaze_format::Own(alloc));
+        let body = slab.file.lower_body(ItemIdx(0)).map_err(test_error)?;
+        let bytes = blaze_format::to_bytes(&body.file, blaze_format::Own);
         let view = ZirView::read(&bytes).map_err(test_error)?;
         assert_eq!(view.verification, VerificationEnabled::Enabled);
         assert_eq!(view.raw_token_text(1), "0u32");
@@ -1470,12 +1397,11 @@ fn deferred_expansion_body_preserves_token_provenance_and_holes() -> Result<(), 
 
 #[test]
 fn records_refuse_empty_lazy_body_token_ranges() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut file = guard(lower_file(b"fn f() {}", Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?, alloc);
+        let mut file = lower_file(b"fn f() {}", Edition::CURRENT, Extensions::NONE).map_err(test_error)?;
         let lazy = usize::try_from(file.item_body_range[0].start).map_err(test_error)?;
         file.inst_tokens[lazy + 1].end = file.inst_tokens[lazy + 1].start;
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         assert!(matches!(ZirView::read(&bytes), Err(ZirRecordError::Invalid("deferred token row"))));
     }
     Ok(())
@@ -1483,7 +1409,6 @@ fn records_refuse_empty_lazy_body_token_ranges() -> Result<(), alloc::string::St
 
 #[test]
 fn macro_doc_comments_affect_bodies_and_exported_signatures() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         for (old, new, exported) in [
             ("d!(/**old*/);", "d!(/**new*/);", true),
@@ -1493,16 +1418,16 @@ fn macro_doc_comments_affect_bodies_and_exported_signatures() -> Result<(), allo
             ("fn f<T>() { d![{()} /*!old*/]; }", "fn f<T>() { d![{()} /*!new*/]; }", true),
             ("fn f() { macro_rules! d { () => { /**old*/ }; } }", "fn f() { macro_rules! d { () => { /**new*/ }; } }", false),
         ] {
-            let a = guard(ZirFile::parse(old, alloc).map_err(test_error)?, alloc);
-            let b = guard(ZirFile::parse(new, alloc).map_err(test_error)?, alloc);
+            let a = ZirFile::parse(old).map_err(test_error)?;
+            let b = ZirFile::parse(new).map_err(test_error)?;
             assert_ne!(a.item_body_hash[0], b.item_body_hash[0], "{old}");
             assert_eq!(a.item_sig_hash[0] != b.item_sig_hash[0], exported, "{old}");
         }
-        let a = guard(ZirFile::parse("#[d(/**old*/)] fn f() {}", alloc).map_err(test_error)?, alloc);
-        let b = guard(ZirFile::parse("#[d(/**new*/)] fn f() {}", alloc).map_err(test_error)?, alloc);
+        let a = ZirFile::parse("#[d(/**old*/)] fn f() {}").map_err(test_error)?;
+        let b = ZirFile::parse("#[d(/**new*/)] fn f() {}").map_err(test_error)?;
         assert_ne!(a.item_sig_hash[0], b.item_sig_hash[0]);
-        let a = guard(ZirFile::parse("d!(/* old */);", alloc).map_err(test_error)?, alloc);
-        let b = guard(ZirFile::parse("d!(/* new */);", alloc).map_err(test_error)?, alloc);
+        let a = ZirFile::parse("d!(/* old */);").map_err(test_error)?;
+        let b = ZirFile::parse("d!(/* new */);").map_err(test_error)?;
         assert_eq!(a.item_sig_hash[0], b.item_sig_hash[0]);
         assert_eq!(a.item_body_hash[0], b.item_body_hash[0]);
     }
@@ -1523,11 +1448,10 @@ fn fragment_hash_tracks_doc_comments_only_inside_macro_delimiters() {
 
 #[test]
 fn sibling_hashes_ignore_trivia_and_unrelated_items() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let a = guard(ZirFile::parse("fn value(x: i64) -> i64 { x + 1 }", alloc).map_err(test_error)?, alloc);
-        let b = guard(ZirFile::parse("fn other() {}\nfn value ( x : i64 ) -> i64 { /* comment */ x + 1 }", alloc)
-            .map_err(test_error)?, alloc);
+        let a = ZirFile::parse("fn value(x: i64) -> i64 { x + 1 }").map_err(test_error)?;
+        let b = ZirFile::parse("fn other() {}\nfn value ( x : i64 ) -> i64 { /* comment */ x + 1 }")
+            .map_err(test_error)?;
         assert_eq!(a.item_sig_hash[0], b.item_sig_hash[1]);
         assert_eq!(a.item_body_hash[0], b.item_body_hash[1]);
         assert_eq!(a.item_disambig[0], b.item_disambig[1]);
@@ -1537,18 +1461,16 @@ fn sibling_hashes_ignore_trivia_and_unrelated_items() -> Result<(), alloc::strin
 
 #[test]
 fn item_attributes_are_structured_and_borrowed_after_round_trip() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(ZirFile::parse(r#"
+        let file = ZirFile::parse(r#"
             #[repr(C, align(0x20), packed(2))]
             struct Packet { #[blaze::capability] value: u64 }
             #[repr(transparent)] struct Handle(u64);
             #[repr(u16)] enum Tag { First, Last }
             #[repr(soa, wire)] struct Columns { value: u32 }
             #[blaze::pure] #[blaze::noalloc] fn value() -> i64 { 7 }
-        "#,
-        alloc).map_err(test_error)?, alloc);
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        "#).map_err(test_error)?;
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         let view = ZirView::read(&bytes).map_err(test_error)?;
         assert!(bytes.as_ptr_range().contains(&view.item_metadata.as_ptr().cast::<u8>()));
         assert!(view == file.view());
@@ -1581,14 +1503,12 @@ fn item_attributes_are_structured_and_borrowed_after_round_trip() -> Result<(), 
 
 #[test]
 fn inner_attributes_belong_to_the_list_owner() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(ZirFile::parse(r#"
+        let file = ZirFile::parse(r#"
             #[blaze::reflect] trait T { #![blaze::linear] fn f(); }
             impl T for S { #![blaze::sans_io] #[blaze::pure] fn f() {} }
             unsafe extern "C" { #![blaze::noalloc] fn g(); }
-        "#,
-        alloc).map_err(test_error)?, alloc);
+        "#).map_err(test_error)?;
         let expected = [
             blaze_flags::REFLECT | blaze_flags::LINEAR, 0,
             blaze_flags::SANS_IO, blaze_flags::PURE,
@@ -1604,9 +1524,8 @@ fn inner_attributes_belong_to_the_list_owner() -> Result<(), alloc::string::Stri
 
 #[test]
 fn metadata_does_not_read_nested_or_conditional_attributes() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(ZirFile::parse(r#"
+        let file = ZirFile::parse(r#"
             #[cfg_attr(any(), repr(C), blaze::pure)]
             #[doc = "repr(transparent) blaze::linear"]
             struct Outer { #[repr(align(8))] value: u32 }
@@ -1615,8 +1534,7 @@ fn metadata_does_not_read_nested_or_conditional_attributes() -> Result<(), alloc
             #[repr::custom] struct Foreign;
             #[blaze::future(payload = "exact spelling")]
             struct Future;
-        "#,
-        alloc).map_err(test_error)?, alloc);
+        "#).map_err(test_error)?;
         for item in 0..file.item_count() {
             let metadata = file.item_metadata(item);
             match file.item_name_text(item) {
@@ -1643,16 +1561,14 @@ fn metadata_does_not_read_nested_or_conditional_attributes() -> Result<(), alloc
 
 #[test]
 fn repr_hints_retain_unknown_and_conflicting_syntax() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(ZirFile::parse(r#"
+        let file = ZirFile::parse(r#"
             #[repr(Rust, simd, i8, i16, i32, i64, i128, isize,
                    u8, u16, u32, u64, u128, usize)] struct Hints;
             #[repr(packed)] struct Packed;
             #[repr(align(0b1_000), align(0o20))] struct Conflict;
             #[repr(custom(C, align(64)), packed(3), align(4294967296))] struct Unknown;
-        "#,
-        alloc).map_err(test_error)?, alloc);
+        "#).map_err(test_error)?;
         assert_eq!(file.item_metadata(0).repr.flags,
             repr_flags::RUST | repr_flags::SIMD | repr_flags::I8 | repr_flags::I16 |
             repr_flags::I32 | repr_flags::I64 | repr_flags::I128 | repr_flags::ISIZE |
@@ -1670,18 +1586,16 @@ fn repr_hints_retain_unknown_and_conflicting_syntax() -> Result<(), alloc::strin
 
 #[test]
 fn repr_syntax_hints_round_trip_before_layout_validation() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let file = guard(ZirFile::parse(r#"
+        let file = ZirFile::parse(r#"
             #[repr(wire)] struct Bare;
             #[repr(wire(v1))] struct Versioned;
             #[repr(align(1073741824))] struct Aligned;
             #[repr(packed(1073741824))] struct Packed;
             #[repr(wire)] #[repr(wire(v1))] struct Mixed;
             #[repr(packed(4))] #[repr(packed(2))] struct Repeated;
-        "#,
-        alloc).map_err(test_error)?, alloc);
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        "#).map_err(test_error)?;
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         let view = ZirView::read(&bytes).map_err(test_error)?;
         use repr_flags::{OTHER, WIRE};
         let expected = [
@@ -1700,23 +1614,22 @@ fn repr_syntax_hints_round_trip_before_layout_validation() -> Result<(), alloc::
 
 #[test]
 fn metadata_and_digests_are_invariant_under_trivia_siblings_and_outlining() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let source = "#[repr(C, align(16))] struct S(u64); #[blaze::pure] fn value() -> i64 { 7 }";
-        let eager = guard(ZirFile::parse(source, alloc).map_err(test_error)?, alloc);
-        let outline = guard(lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?, alloc);
+        let eager = ZirFile::parse(source).map_err(test_error)?;
+        let outline = lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE).map_err(test_error)?;
         assert_eq!(&*eager.item_metadata, &*outline.item_metadata);
         assert_eq!(&*eager.item_sig_hash, &*outline.item_sig_hash);
         assert_eq!(&*eager.item_body_hash, &*outline.item_body_hash);
-        let shifted = guard(ZirFile::parse("fn unrelated() {}\n#[repr ( C , align (16) )] /* comment */ struct S (u64); #[blaze :: pure] fn value () -> i64 { /* comment */ 7 }", alloc)
-            .map_err(test_error)?, alloc);
+        let shifted = ZirFile::parse("fn unrelated() {}\n#[repr ( C , align (16) )] /* comment */ struct S (u64); #[blaze :: pure] fn value () -> i64 { /* comment */ 7 }")
+            .map_err(test_error)?;
         for item in 0..eager.item_count() {
             assert_eq!(eager.item_metadata(item), shifted.item_metadata(item + 1));
             assert_eq!(eager.item_sig_hash[item], shifted.item_sig_hash[item + 1]);
             assert_eq!(eager.item_body_hash[item], shifted.item_body_hash[item + 1]);
         }
-        let changed = guard(ZirFile::parse("struct S(u64); #[blaze::noalloc] fn value() -> i64 { 7 }", alloc)
-            .map_err(test_error)?, alloc);
+        let changed = ZirFile::parse("struct S(u64); #[blaze::noalloc] fn value() -> i64 { 7 }")
+            .map_err(test_error)?;
         let function = eager.item_count() - 1;
         assert_ne!(eager.item_sig_hash[function], changed.item_sig_hash[function]);
         assert_eq!(eager.item_body_hash[function], changed.item_body_hash[function]);
@@ -1726,9 +1639,8 @@ fn metadata_and_digests_are_invariant_under_trivia_siblings_and_outlining() -> R
 
 #[test]
 fn records_refuse_invalid_metadata_columns_and_values() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut file = guard(ZirFile::parse("struct S;", alloc).map_err(test_error)?, alloc);
+        let mut file = ZirFile::parse("struct S;").map_err(test_error)?;
         let invalid = [
             ItemMetadata { repr: ReprMetadata { flags: !repr_flags::ALL, align: 0, packed: 0 }, blaze: 0 },
             ItemMetadata { repr: ReprMetadata::default(), blaze: !blaze_flags::ALL },
@@ -1737,11 +1649,11 @@ fn records_refuse_invalid_metadata_columns_and_values() -> Result<(), alloc::str
         ];
         for metadata in invalid {
             file.item_metadata[0] = metadata;
-            let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+            let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
             assert!(matches!(ZirView::read(&bytes), Err(ZirRecordError::Invalid(_))));
         }
         file.item_metadata.clear();
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
         assert!(matches!(ZirView::read(&bytes), Err(ZirRecordError::Invalid("unequal item columns"))));
     }
     Ok(())
@@ -1751,15 +1663,14 @@ fn records_refuse_invalid_metadata_columns_and_values() -> Result<(), alloc::str
 /// Every real source must retain its metadata and normalized hashes after both
 /// publication and an unrelated source edit.
 fn corpus_records_and_digests(name: &str, min_files: usize) -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let cwd = std::env::current_dir().map_err(test_error)?;
         let root = cwd.ancestors()
             .find(|path| path.join("crates/blaze-zir/Cargo.toml").is_file())
             .ok_or("locate corpus workspace")?;
-        let mut pending = crate::scratch::vector(alloc);
+        let mut pending = alloc::vec::Vec::new();
         pending.push(root.join("crates").join(name));
-        let mut paths = crate::scratch::vector(alloc);
+        let mut paths = alloc::vec::Vec::new();
         while let Some(directory) = pending.pop() {
             let entries = std::fs::read_dir(&directory)
                 .map_err(|why| std::format!("{}: {why}", directory.display()))?;
@@ -1778,18 +1689,12 @@ fn corpus_records_and_digests(name: &str, min_files: usize) -> Result<(), alloc:
         for path in paths.as_slice() {
             let source = std::fs::read_to_string(path)
                 .map_err(|why| std::format!("{}: {why}", path.display()))?;
-            let file = guard(
-                ZirFile::parse(&source, alloc).map_err(|why| std::format!("{}: {why:?}", path.display()))?,
-                alloc,
-            );
-            let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+            let file = ZirFile::parse(&source).map_err(|why| std::format!("{}: {why:?}", path.display()))?;
+            let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
             let view = ZirView::read(&bytes).map_err(|why| std::format!("{}: {why:?}", path.display()))?;
             assert!(view == file.view(), "{}: record drift", path.display());
             let edited = std::format!("// shifted source\n{source}\nconst __ZIR_METADATA_PROBE: () = ();\n");
-            let shifted = guard(
-                ZirFile::parse(&edited, alloc).map_err(|why| std::format!("edited {}: {why:?}", path.display()))?,
-                alloc,
-            );
+            let shifted = ZirFile::parse(&edited).map_err(|why| std::format!("edited {}: {why:?}", path.display()))?;
             let count = file.item_count();
             assert_eq!(shifted.item_count(), count + 1, "{}", path.display());
             assert_eq!(&shifted.item_sig_hash[..count], view.item_sig_hash, "{}", path.display());
@@ -1855,11 +1760,10 @@ mod effects {
     fn result_error_requires_a_function_signature() -> Result<(), String> {
         use crate::{FnResultError, body::lower_type_text};
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let ty = lower_type_text("Result<Config, _>", Edition::E2024, &mut TestCfg, alloc)
+        let ty = lower_type_text("Result<Config, _>", Edition::E2024, &mut TestCfg)
             .map_err(test_error)?;
         let alias = lower_signature_with_extensions(
-            "type Out = Result<Config, _>;", Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, alloc,
+            "type Out = Result<Config, _>;", Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg,
         ).map_err(test_error)?;
         for view in [ty.view(), alias.view()] {
             assert!(view.diags.is_empty(), "{:?}", view.diags);
@@ -1871,9 +1775,8 @@ mod effects {
 
     #[test]
     fn result_error_and_effects_survive_signature_replay() -> Result<(), String> {
-        use crate::{FnResultError, lower_file, scratch::guard};
+        use crate::{FnResultError, lower_file};
 
-        let alloc = blaze_own::testing::heap().alloc();
         let ext = Extensions::BLAZE_2027;
         let inferred = Some(("Config", "_"));
         let union = Some(("Config", "ErrA | ErrB"));
@@ -1915,13 +1818,13 @@ mod effects {
         ] {
             let src = std::format!("fn f() {ret} {{ todo!() }}");
             let direct = lower_signature_with_extensions(
-                &src, Edition::E2024, ext, &mut TestCfg, alloc,
+                &src, Edition::E2024, ext, &mut TestCfg,
             ).map_err(test_error)?;
-            let file = guard({
-                lower_file(src.as_bytes(), crate::Edition::CURRENT, ext, alloc)
-            }.map_err(test_error)?, alloc);
+            let file = {
+                lower_file(src.as_bytes(), crate::Edition::CURRENT, ext)
+            }.map_err(test_error)?;
             assert_eq!(file.view().outline().errors().count(), 0, "{src}");
-            let replay = file.lower_item_signature(0, &mut TestCfg, alloc).map_err(test_error)?;
+            let replay = file.lower_item_signature(0, &mut TestCfg).map_err(test_error)?;
             for view in [direct.view(), replay.view()] {
                 assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
                 let row = view.fn_effect_row().map_err(test_error)?;
@@ -1951,7 +1854,6 @@ mod effects {
 
     #[test]
     fn function_pointer_and_closure_keep_effect_syntax_and_entries() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         let cases: &[(&str, &[&str])] = &[
             ("/ {}", &[]),
             ("/ {diverge, state, suspend}", &["diverge", "state", "suspend"]),
@@ -1965,7 +1867,7 @@ mod effects {
         for &(syntax, names) in cases {
             let src = std::format!("fn f(cb: fn() {syntax}) {syntax} {{ || -> i32 {syntax} {{ 1 }} }}");
             let sig = lower_signature_with_extensions(
-                &src, Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, alloc,
+                &src, Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg,
             ).map_err(test_error)?;
             let view = sig.view();
             assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
@@ -1978,7 +1880,7 @@ mod effects {
             check_row(view, view.effect_row(id).map_err(test_error)?, syntax, names)?;
 
             let body = lower_body_with_extensions(
-                &src, Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, &mut NoModule, alloc,
+                &src, Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, &mut NoModule,
             ).map_err(test_error)?;
             let view = body.view();
             assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
@@ -1998,12 +1900,11 @@ mod effects {
 
     #[test]
     fn nested_slash_rows_diagnose_only_concrete_capabilities() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         let ext = Extensions::ALL_BLAZE;
         let src = "fn f(cb: fn() / {r#AlLoC, allocate}) { || -> i32 / {fS, ..net} { 1 } }";
-        let sig = lower_signature_with_extensions(src, Edition::E2024, ext, &mut TestCfg, alloc)
+        let sig = lower_signature_with_extensions(src, Edition::E2024, ext, &mut TestCfg)
             .map_err(test_error)?;
-        let body = lower_body_with_extensions(src, Edition::E2024, ext, &mut TestCfg, &mut NoModule, alloc)
+        let body = lower_body_with_extensions(src, Edition::E2024, ext, &mut TestCfg, &mut NoModule)
             .map_err(test_error)?;
         for (view, word) in [(sig.view(), "r#AlLoC"), (body.view(), "fS")] {
             let mut diags = view.diags();
@@ -2018,31 +1919,28 @@ mod effects {
     #[test]
     fn marked_slash_only_enables_its_own_effect_row() -> Result<(), String> {
         use crate::body::{self, ItemWords, lower_body_words_expanding, lower_signature_words};
-        use blaze_own::Alloc;
 
         struct NoCalls;
         impl body::Expand for NoCalls {
-            fn expand_body<'out>(
+            fn expand_body(
                 &mut self, _: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut,
-                _alloc: Alloc<'out>,
             ) -> body::Expansion {
                 body::Expansion::Unsupported
             }
         }
 
         let src = "fn f(cb: fn() / {fs}) / {net} { || -> i32 / {alloc} { 1 } }";
-        let alloc = blaze_own::testing::heap().alloc();
         let pe = crate::parser_edition(Edition::E2024);
         let lexed = parser::LexedStr::new(pe, src);
         let mut input = lexed.to_input(pe);
-        let (_, ranges) = { body::input_columns(&lexed, pe, alloc) };
+        let (_, ranges) = { body::input_columns(&lexed, pe) };
         let (start, _) = ranges.iter().enumerate().filter(|(_, range)| range.get(src) == Some("/"))
             .nth(1).ok_or("missing marked slash")?;
         input.mark_extensions(start, Extensions::ALL_BLAZE);
         let item = ItemWords { words: input.words(), ranges: &ranges };
-        let sig = lower_signature_words(src, item, Edition::E2024, &mut TestCfg, alloc).map_err(test_error)?;
+        let sig = lower_signature_words(src, item, Edition::E2024, &mut TestCfg).map_err(test_error)?;
         let body = lower_body_words_expanding(
-            src, item, Edition::E2024, &mut TestCfg, &mut NoModule, &mut NoCalls, alloc,
+            src, item, Edition::E2024, &mut TestCfg, &mut NoModule, &mut NoCalls,
         ).map_err(test_error)?;
         for (view, word) in [(sig.view(), "net"), (body.view(), "alloc")] {
             let mut diags = view.diags();
@@ -2056,12 +1954,11 @@ mod effects {
 
     #[test]
     fn slash_capability_diagnostics_preserve_entries_and_exact_word_spans() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         let syntax = "/ {alloc, fs, net, Alloc, Fs, Net, r#AlLoC, panic, ..e}";
         let src = std::format!("fn f() {syntax} {{}}");
         let refused = ["alloc", "fs", "net", "Alloc", "Fs", "Net", "r#AlLoC"];
         for ext in [Extensions::NONE, Extensions::BLAZE_2027] {
-            let sig = lower_signature_with_extensions(&src, Edition::E2024, ext, &mut TestCfg, alloc)
+            let sig = lower_signature_with_extensions(&src, Edition::E2024, ext, &mut TestCfg)
                 .map_err(test_error)?;
             let view = sig.view();
             let row = view.fn_effect_row().map_err(test_error)?.ok_or("function row")?;
@@ -2157,7 +2054,6 @@ mod pipe {
 
     #[test]
     fn named_arguments_keep_values_and_source_ranges_through_pipes() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         let offset = (0, "offset", "offset: 1");
         let len = (1, "len", "len: 2");
         let cases: &[(&str, &[&str], &[(u32, &str, &str)])] = &[
@@ -2174,7 +2070,7 @@ mod pipe {
         ];
         for &(src, values, labels) in cases {
             let body = lower_body_with_extensions(
-                src, Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, &mut NoModule, alloc,
+                src, Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, &mut NoModule,
             ).map_err(test_error)?;
             let view = body.view();
             let expr = view.expr(clean_tail(view)?).map_err(test_error)?;
@@ -2196,10 +2092,9 @@ mod pipe {
 
     #[test]
     fn nested_named_arguments_have_independent_label_lists() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn p() { f(a: g(b: 1)) }";
         let body = lower_body_with_extensions(
-            src, Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, &mut NoModule, alloc,
+            src, Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, &mut NoModule,
         ).map_err(test_error)?;
         let view = body.view();
         let Expr::Call { args, .. } = view.expr(clean_tail(view)?).map_err(test_error)? else { return Err(src.into()) };
@@ -2213,7 +2108,7 @@ mod pipe {
     fn missing_named_argument_value_reports_syntax_error() -> Result<(), String> {
         let body = lower_body_with_extensions(
             "fn p() { foo(offset:) }", Edition::E2024, Extensions::BLAZE_2027,
-            &mut TestCfg, &mut NoModule, blaze_own::testing::heap().alloc(),
+            &mut TestCfg, &mut NoModule,
         ).map_err(test_error)?;
         assert!(body.view().diags().any(|d| matches!(d, Ok(d) if d.kind == DiagKind::Syntax)));
         Ok(())
@@ -2231,12 +2126,11 @@ mod pipe {
 
     #[test]
     fn chained_calls_feed_postfix_and_piped_match() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         for src in [
             "fn p() { (a |> f(1) |> g(2, _)).match { Some(v) => v, None => 0 } }",
             "fn p() { a |> f(1) |> g(2, _) |> match { Some(v) => v, None => 0 } }",
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(test_error)?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(test_error)?;
             let view = body.view();
             let Expr::Match { scrutinee, source: MatchSource::Normal, .. } =
                 view.expr(clean_tail(view)?).map_err(test_error)? else { return Err(src.into()) };
@@ -2258,7 +2152,6 @@ mod pipe {
 
     #[test]
     fn pure_targets_insert_or_substitute_without_a_block() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         for (src, target, expected) in [
             ("fn p() { x |> obj.m(a) }", "obj", ("x", "a")),
             ("fn p() { x |> obj.m(a, _) }", "obj", ("a", "x")),
@@ -2266,7 +2159,7 @@ mod pipe {
             ("fn p() { x |> f(a, _) }", "f", ("a", "x")),
             ("fn p() { x |> f(_, side()) }", "f", ("x", "side()")),
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(test_error)?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(test_error)?;
             let view = body.view();
             let &[a, b] = call_args(view, clean_tail(view)?, target, target == "obj")? else { return Err(src.into()) };
             assert_eq!((text(view, ExprId(a))?, text(view, ExprId(b))?), expected);
@@ -2279,12 +2172,11 @@ mod pipe {
 
     #[test]
     fn a_middle_placeholder_preserves_both_neighbors() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         for (src, target) in [
             ("fn p() { x |> f(a, _, b) }", "f"),
             ("fn p() { x |> obj.m(a, _, b) }", "obj"),
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(test_error)?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(test_error)?;
             let view = body.view();
             let &[a, x, b] = call_args(view, clean_tail(view)?, target, target == "obj")?
                 else { return Err(src.into()) };
@@ -2295,14 +2187,13 @@ mod pipe {
 
     #[test]
     fn effectful_predecessors_force_a_single_lhs_binding() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         for (src, target, other) in [
             ("fn p() { side1() |> f(side2(), _) }", "f", "side2()"),
             ("fn p(a: i32) { side1() |> f(a, _) }", "f", "a"),
             ("fn p() { side1() |> make_obj().m(a) }", "make_obj()", "a"),
             ("fn p() { side1() |> get_fn()(a) }", "get_fn()", "a"),
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(test_error)?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(test_error)?;
             let view = body.view();
             let (pat, lhs, call) = hoisted_call(view, clean_tail(view)?)?;
             assert!(call_args(view, lhs, "side1", false)?.is_empty());
@@ -2319,9 +2210,8 @@ mod pipe {
 
     #[test]
     fn static_path_read_follows_pipe_assignment() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn p() { { N = 1; 2 } |> pair(crate::N, _) }";
-        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(test_error)?;
+        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(test_error)?;
         let view = body.view();
         let (pat, lhs, call) = hoisted_call(view, clean_tail(view)?)?;
         assert_eq!(text(view, lhs)?, "{ N = 1; 2 }");
@@ -2333,7 +2223,6 @@ mod pipe {
 
     #[test]
     fn misplaced_placeholders_report_only_the_offending_bytes() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         for src in [
             "fn p() { x |> f(_, _) }",
             "fn p() { x |> obj.m(_, a, _) }",
@@ -2355,7 +2244,7 @@ mod pipe {
             "fn p() { x |> f(S { value: g(_) }) }",
             "fn p() { a |> f(1) |> g(2, _).match { Some(v) => v, None => 0 } }",
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(test_error)?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(test_error)?;
             let view = body.view();
             let mut diags = view.diags();
             let diag = diags.next().ok_or(src)?.map_err(test_error)?;
@@ -2370,9 +2259,8 @@ mod pipe {
 
     #[test]
     fn all_extra_and_nested_holes_are_diagnosed_and_cleared() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn p() { x |> f(_, _, _, g(_), h(_)) }";
-        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(test_error)?;
+        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(test_error)?;
         let view = body.view();
         assert_eq!(view.expr(tail(view)?).map_err(test_error)?, Expr::Missing);
         assert_eq!(view.diags().count(), 4);
@@ -2395,7 +2283,6 @@ mod pipe {
 
     #[test]
     fn assignment_places_patterns_and_inner_pipes_own_their_underscores() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
         for src in [
             "fn p() { x |> f({ _ = 1; 2 }) }",
             "fn p() { x |> f({ (_) = 1; 2 }) }",
@@ -2404,7 +2291,7 @@ mod pipe {
             "fn p() { x |> f(match y { _ => 2 }) }",
             "fn p() { x |> f(y |> g(_)) }",
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule, alloc).map_err(test_error)?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(test_error)?;
             let view = body.view();
             let &[x, arg] = call_args(view, clean_tail(view)?, "f", false)? else { return Err(src.into()) };
             assert_eq!(text(view, ExprId(x))?, "x");
@@ -2419,11 +2306,10 @@ mod pipe {
 
 #[test]
 fn pipe_errdefer_and_delegation_lower_cleanly_in_zir() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
 
     // Pipe `x |> double |> add(3)` binds double(x) before calling add with the result and 3.
     let pipe_src = "fn f(x: i32) -> i32 { x |> double |> add(3) }";
-    let pipe_body = body::lower_body(pipe_src, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc)
+    let pipe_body = body::lower_body(pipe_src, body::Edition::E2024, &mut TestCfg, &mut body::NoModule)
         .map_err(test_error)?;
     let pv = pipe_body.view();
     assert!(pv.diags.is_empty(), "pipe diags: {:?}", pv.diags);
@@ -2441,7 +2327,7 @@ fn pipe_errdefer_and_delegation_lower_cleanly_in_zir() -> Result<(), alloc::stri
     // `errdefer` emits `Stmt::Let` + `Stmt::Expr(Expr::Defer(..))` directly inside the block's
     //    statement list, plus `Try::branch` disarming on `Ok`/`Some` returns and root tail.
     let errdefer_src = "fn load() -> Result<i32, ()> { errdefer { cleanup(); } if fail() { return Err(()); } Ok(1) }";
-    let errdefer_body = body::lower_body(errdefer_src, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc)
+    let errdefer_body = body::lower_body(errdefer_src, body::Edition::E2024, &mut TestCfg, &mut body::NoModule)
         .map_err(test_error)?;
     let dv = errdefer_body.view();
     assert!(dv.diags.is_empty(), "errdefer diags: {:?}", dv.diags);
@@ -2469,7 +2355,7 @@ fn pipe_errdefer_and_delegation_lower_cleanly_in_zir() -> Result<(), alloc::stri
 
     // Trait delegation signature stores `delegate_expr` in `head::DELEGATE`.
     let del_src = "impl Greeter for Wrapper by self.inner;";
-    let del_sig = body::lower_signature(del_src, body::Edition::E2024, &mut TestCfg, alloc)
+    let del_sig = body::lower_signature(del_src, body::Edition::E2024, &mut TestCfg)
         .map_err(test_error)?;
     let sv = del_sig.view();
     assert!(sv.diags.is_empty(), "delegated impl diags: {:?}", sv.diags);
@@ -2479,10 +2365,9 @@ fn pipe_errdefer_and_delegation_lower_cleanly_in_zir() -> Result<(), alloc::stri
 
 #[test]
 fn impl_header_stops_at_the_outer_angle_only() -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     let edition = blaze_surface::Edition::E2024;
     let text = "impl<'a, #[attr(x => y)] F: Fn(&'a T) -> A<B<T>>, T, const N: usize = { 4 >> 1 },> const Trait<F> for S<T, N> where T: Copy";
-    let header = { impl_header(text, edition, alloc) }.map_err(test_error)?;
+    let header = { impl_header(text, edition) }.map_err(test_error)?;
     assert_eq!(header.params.as_slice(), &["F", "T", "N"]);
     assert_eq!(header.flags, blaze_surface::ImplFlags::CONST);
     assert_eq!(header.trait_, Some("Trait<F>"));
@@ -2492,7 +2377,7 @@ fn impl_header_stops_at_the_outer_angle_only() -> Result<(), alloc::string::Stri
         ("impl<T)> S", HeaderError::Lex),
         ("impl<#[a(>] T> S", HeaderError::Unclosed),
     ] {
-        let result = { impl_header(bad, edition, alloc) };
+        let result = { impl_header(bad, edition) };
         assert_eq!(result.err(), Some(expected), "{bad}");
     }
     Ok(())
@@ -2503,7 +2388,6 @@ fn input_mark_preserves_nested_call_order_and_ends() -> Result<(), alloc::string
     use blaze_surface::{PathKind, Range};
     use body_paths::{InputMark, input_mark};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let call = |end: u32| nested::NestedCall {
         block: 0,
         path: Range::new(0, 1),
@@ -2529,7 +2413,7 @@ fn input_mark_preserves_nested_call_order_and_ends() -> Result<(), alloc::string
         }
         seen += 1;
         true
-    }, alloc);
+    });
     assert_eq!(seen, depth + 1);
     assert_eq!(mark, Some(InputMark::ItemWord("fn")));
 
@@ -2542,7 +2426,7 @@ fn input_mark_preserves_nested_call_order_and_ends() -> Result<(), alloc::string
         } else {
             false
         }
-    }, alloc);
+    });
     assert_eq!(mark, Some(InputMark::Call(Range::new(6, 11))));
     Ok(())
 }
@@ -2565,13 +2449,12 @@ fn cfg_unescapes_string_values_and_refuses_malformed_raw_literals_without_panick
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
 
     // 1. Escaped string literal in #[cfg(target_os = "\x6dacos")] must decode to "macos"
     //    and keep the guarded `return 1;` statement.
     let mut cfg = MatchMacos { saw_macos: false, calls: 0 };
     let escaped_src = "fn f() -> u8 { #[cfg(target_os = \"\\x6dacos\")] return 1; 2 }";
-    let escaped_body = body::lower_body(escaped_src, body::Edition::E2024, &mut cfg, &mut body::NoModule, alloc)
+    let escaped_body = body::lower_body(escaped_src, body::Edition::E2024, &mut cfg, &mut body::NoModule)
         .map_err(test_error)?;
     assert!(cfg.saw_macos, "cfg predicate must receive unescaped value \"macos\"");
     let ev = escaped_body.view();
@@ -2585,14 +2468,14 @@ fn cfg_unescapes_string_values_and_refuses_malformed_raw_literals_without_panick
     //    boundary slicing nor query `cfg.atom` with bogus raw bytes.
     let mut bad_cfg = MatchMacos { saw_macos: false, calls: 0 };
     let bad_cfg_src = "fn f() { #[cfg(feature = r\"\"é)] let _ = 1; }";
-    let bad_cfg_body = body::lower_body(bad_cfg_src, body::Edition::E2024, &mut bad_cfg, &mut body::NoModule, alloc)
+    let bad_cfg_body = body::lower_body(bad_cfg_src, body::Edition::E2024, &mut bad_cfg, &mut body::NoModule)
         .map_err(test_error)?;
     assert_eq!(bad_cfg.calls, 0, "malformed raw cfg string must not invoke cfg.atom");
     assert!(!bad_cfg_body.view().diags.is_empty(), "malformed raw cfg string must emit a syntax diagnostic");
 
     // 3. Malformed raw string in `format_args!(r""é)` must also refuse without UTF-8 panic.
     let bad_fmt_src = "fn f() { let _ = format_args!(r\"\"é); }";
-    let _bad_fmt_body = body::lower_body(bad_fmt_src, body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc)
+    let _bad_fmt_body = body::lower_body(bad_fmt_src, body::Edition::E2024, &mut TestCfg, &mut body::NoModule)
         .map_err(test_error)?;
 
     // 4. Raw byte string length must reject suffixed raw literals instead of slicing unchecked.
@@ -2610,16 +2493,15 @@ fn check_replayed_body(
     src: &str,
     check: impl Fn(body::ZirBodyView<'_>) -> Result<(), alloc::string::String>,
 ) -> Result<(), alloc::string::String> {
-    let alloc = blaze_own::testing::heap().alloc();
     let ext = Extensions::BLAZE_2027;
     let direct = body::lower_body_with_extensions(
-        src, body::Edition::E2024, ext, &mut TestCfg, &mut body::NoModule, alloc,
+        src, body::Edition::E2024, ext, &mut TestCfg, &mut body::NoModule,
     ).map_err(test_error)?;
-    let file = guard({
-        lower_file(src.as_bytes(), Edition::CURRENT, ext, alloc)
-    }.map_err(test_error)?, alloc);
+    let file = {
+        lower_file(src.as_bytes(), Edition::CURRENT, ext)
+    }.map_err(test_error)?;
     assert_eq!(file.view().outline().errors().count(), 0, "{src}");
-    let replay = file.lower_item_body(0, &mut TestCfg, &mut body::NoModule, alloc)
+    let replay = file.lower_item_body(0, &mut TestCfg, &mut body::NoModule)
         .map_err(test_error)?;
     for view in [direct.view(), replay.view()] {
         assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
@@ -2641,10 +2523,9 @@ fn bare_pattern_paths_decode_every_segment() -> Result<(), alloc::string::String
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     for kind in [ValueName::Const, ValueName::UnitStruct, ValueName::UnitVariant] {
         let lowered = body::lower_body(
-            "fn f() { match x { K => 1 } }", body::Edition::E2024, &mut TestCfg, &mut Answer(kind), alloc,
+            "fn f() { match x { K => 1 } }", body::Edition::E2024, &mut TestCfg, &mut Answer(kind),
         ).map_err(test_error)?;
         let view = lowered.view();
         assert!(view.diags.is_empty(), "{:?}", view.diags);
@@ -2793,7 +2674,7 @@ fn nested_pattern_guards_emit_no_expressions_or_bindings() -> Result<(), alloc::
     let malformed = body::lower_body_with_extensions(
         "fn f() { let (a if x + , b) = (v, 2); }",
         body::Edition::E2024, Extensions::BLAZE_2027,
-        &mut TestCfg, &mut body::NoModule, blaze_own::testing::heap().alloc(),
+        &mut TestCfg, &mut body::NoModule,
     ).map_err(test_error)?;
     assert!(malformed.view().diags().any(|d| matches!(d, Ok(d) if d.kind == DiagKind::Syntax)));
     Ok(())
@@ -2918,13 +2799,12 @@ fn malformed_parameter_defaults_report_syntax_without_capturing_a_value() -> Res
     use body::{DiagKind, Expr, ExprId, Param, ParamFlags, RowIdx};
 
     let src = "fn f(x: u8 = 1 + ) {}";
-    let alloc = blaze_own::testing::heap().alloc();
     let ext = Extensions::BLAZE_2027;
     let signature = body::lower_signature_with_extensions(
-        src, body::Edition::E2024, ext, &mut TestCfg, alloc,
+        src, body::Edition::E2024, ext, &mut TestCfg,
     ).map_err(test_error)?;
     let lowered = body::lower_body_with_extensions(
-        src, body::Edition::E2024, ext, &mut TestCfg, &mut body::NoModule, alloc,
+        src, body::Edition::E2024, ext, &mut TestCfg, &mut body::NoModule,
     ).map_err(test_error)?;
     for view in [signature.view(), lowered.view()] {
         assert!(view.diags().any(|d| matches!(d, Ok(d) if d.kind == DiagKind::Syntax)));
@@ -3003,7 +2883,7 @@ fn scoped_unsafe_preserves_hazards_on_functions_and_blocks() -> Result<(), alloc
         ("unsafe(bad) proof fn f() {}", UnsafeHazards::Invalid),
     ] {
         let signature = body::lower_signature_with_extensions(
-            src, body::Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg, blaze_own::testing::heap().alloc(),
+            src, body::Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg,
         ).map_err(test_error)?;
         assert_eq!(signature.view().fn_hazards(), Some(hazards), "{src}");
         assert_eq!(signature.view().fn_mode(), FnMode::Proof, "{src}");
@@ -3012,7 +2892,7 @@ fn scoped_unsafe_preserves_hazards_on_functions_and_blocks() -> Result<(), alloc
     let invalid = body::lower_body_with_extensions(
         "unsafe(unknown) fn f() { unsafe(ptr | bogus) {} }",
         body::Edition::E2024, Extensions::BLAZE_2027,
-        &mut TestCfg, &mut body::NoModule, blaze_own::testing::heap().alloc(),
+        &mut TestCfg, &mut body::NoModule,
     ).map_err(test_error)?;
     let view = invalid.view();
     assert_eq!(view.fn_hazards(), Some(UnsafeHazards::Invalid));

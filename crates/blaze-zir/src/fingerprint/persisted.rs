@@ -1,6 +1,5 @@
 //! Cutoff observations over checked, persisted declaration rows.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::FileItemsView;
 
@@ -11,16 +10,15 @@ use crate::{ItemIdx, file_items::file_chain};
 pub fn verify_file_items_cutoff(
     old: FileItemsView<'_>,
     new: FileItemsView<'_>,
-    alloc: Alloc<'_>,
 ) -> EarlyCutoffStats {
-    let mut before = cutoff_rows(old, alloc);
-    let mut after = cutoff_rows(new, alloc);
+    let mut before = cutoff_rows(old);
+    let mut after = cutoff_rows(new);
     let mut stats = EarlyCutoffStats::default();
     join_cutoff(&mut before, &mut after, |decision| stats.record(decision.verdict));
     stats
 }
 
-fn cutoff_rows<'a>(file: FileItemsView<'_>, alloc: Alloc<'a>) -> Vec<CutoffRow> {
+fn cutoff_rows(file: FileItemsView<'_>) -> Vec<CutoffRow> {
     let mut rows = Vec::<CutoffRow>::with_capacity(file.len());
     // FileItemsView stores a u32 row count.
     for (index, entry) in (0u32..u32::MAX).zip(file.items()) {
