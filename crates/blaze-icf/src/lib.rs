@@ -9,10 +9,10 @@ extern crate alloc;
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 
-use blaze_own::cap::VecCompat;
-use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol, Target};
-use blaze_own::Alloc;
+
+use alloc::collections::TryReserveError;
 use alloc::vec::Vec as CapVec;
+use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol, Target};
 use blaze_tier::record::{RecordView, RelocKind};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,7 +75,6 @@ pub fn dedup_readonly_data<D: Datum>(
     is_init: &[bool],
     is_custom: &[bool],
     pinned_symbols: &[Symbol],
-    alloc: Alloc<'_>,
 ) -> Result<DataDedupPlan, FoldError> {
     let count = u32::try_from(data.len()).map_err(|cause| FoldError::Integer {
         what: "ICF datum count", len: usize_to_u64(data.len()), cause,
@@ -84,10 +83,10 @@ pub fn dedup_readonly_data<D: Datum>(
         return Err(FoldError::Incomplete("ICF datum tables"));
     }
     validate_pins(pinned_symbols)?;
-    let mut rep = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(data.len())
-        .map_err(|cause| FoldError::Allocation { what: "ICF datum representatives", cause: cause.into() })?;
-    let mut effective_align = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(data.len())
-        .map_err(|cause| FoldError::Allocation { what: "ICF datum alignments", cause: cause.into() })?;
+    let mut rep = reserved(data.len())
+        .map_err(|cause| FoldError::Allocation { what: "ICF datum representatives", cause })?;
+    let mut effective_align = reserved(data.len())
+        .map_err(|cause| FoldError::Allocation { what: "ICF datum alignments", cause })?;
     for i in 0..count {
         rep.push(i);
         effective_align.push(0);
@@ -167,7 +166,6 @@ mod datum_tests {
 
     #[test]
     fn rejects_invalid_alignment_permutations_and_search_order() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let first = Item { id: 1, byte: 0, align: 1 };
             let second = Item { id: 2, ..first };
@@ -182,7 +180,7 @@ mod datum_tests {
                 (first, [0, 1], none),
                 (second, [0, 1], reversed.as_slice()),
             ] {
-                let result = dedup_readonly_data(&[first, item], &order, &[false; 2], &[false; 2], pins, alloc);
+                let result = dedup_readonly_data(&[first, item], &order, &[false; 2], &[false; 2], pins);
                 assert!(result.map(|plan| plan.free()).is_err());
             }
         }
@@ -190,7 +188,6 @@ mod datum_tests {
 
     #[test]
     fn digest_collision_respects_exact_bytes_pins_and_target_rank() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let first = Item { id: 1, byte: 0, align: 4 };
             let items = [
@@ -201,7 +198,6 @@ mod datum_tests {
             ];
             let plan = match dedup_readonly_data(
                 &items, &[3, 2, 1, 0], &[false; 4], &[false; 4], &[Symbol([3; 32])],
-                alloc,
             ) {
                 Ok(plan) => plan,
                 Err(error) => panic!("deduplication failed: {error:?}"),
@@ -248,7 +244,7 @@ fn usize_to_u64(value: usize) -> u64 {
 // Internal partition indices are bounded by the checked order length. Site
 // indices and signature lengths are bounded by each checked record's use count.
 fn index(value: usize) -> u32 {
-    blaze_own::low_u32(usize_to_u64(value))
+    value as u32
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -388,10 +384,9 @@ fn equal_code_requires_matching_frame_pads_traps_and_position_slots() {
     use blaze_code::unwind::Action;
     use blaze_tier::record::{Emitted, encoded, read, seal};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let make = |frame, kind, site, action: Action| {
-            let mut record = Emitted::new_in(alloc);
+            let mut record = Emitted::new();
             record.frame = frame;
             record.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
             record.code.extend_from_slice(&0xd420_0000u32.to_le_bytes());
@@ -402,7 +397,7 @@ fn equal_code_requires_matching_frame_pads_traps_and_position_slots() {
                 part: PositionPart::Relro, at: 0, item: 1, site, field: PositionField::Line,
             });
             match seal(record) {
-                Ok(sealed) => encoded(&sealed, alloc),
+                Ok(sealed) => encoded(&sealed),
                 Err(error) => panic!("seal test record: {error:?}"),
             }
         };
@@ -432,11 +427,10 @@ fn equal_code_requires_matching_frame_pads_traps_and_position_slots() {
 fn record_admission_bounds_branch_fields_before_folding() {
     use blaze_tier::record::{Emitted, FormError, Reloc, seal};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let kind = RelocKind::Branch26;
         let admit = |at| {
-            let mut record = Emitted::new_in(alloc);
+            let mut record = Emitted::new();
             record.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
             record.relocs.push(Reloc { at, in_relro: false, kind, target: OWN_CODE, addend: 0 });
             seal(record)
@@ -534,16 +528,28 @@ fn hash_positions<J: HashJobs>(
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum FoldError {
-    Allocation { what: &'static str, cause: blaze_own::AllocFailure },
+    Allocation { what: &'static str, cause: TryReserveError },
     Integer { what: &'static str, len: u64, cause: core::num::TryFromIntError },
     Limit(&'static str, u64),
     Incomplete(&'static str),
 }
 
 impl FoldError {
-    fn allocation(cause: blaze_own::AllocFailure) -> Self {
+    fn allocation(cause: TryReserveError) -> Self {
         Self::Allocation { what: "ICF tables", cause }
     }
+}
+
+fn reserved<T>(len: usize) -> Result<CapVec<T>, TryReserveError> {
+    let mut values = CapVec::new();
+    values.try_reserve_exact(len)?;
+    Ok(values)
+}
+
+fn filled<T: Clone>(value: T, len: usize) -> Result<CapVec<T>, FoldError> {
+    let mut values = reserved(len).map_err(FoldError::allocation)?;
+    values.resize(len, value);
+    Ok(values)
 }
 
 fn at<T, I: core::slice::SliceIndex<[T]>>(table: &[T], index: I) -> Result<&I::Output, FoldError> {
@@ -839,10 +845,9 @@ fn discover_param_groups(
     pinned_symbols: &[Symbol],
     thunk_bytes: usize,
     stats: &mut IcfStats,
-    alloc: Alloc<'_>,
 ) -> Result<CapVec<ParamMergeGroup>, FoldError> {
     let mut groups = CapVec::new();
-    let mut claimed = blaze_own::cap::try_from_elem(false, rep.len()).map_err(FoldError::allocation)?;
+    let mut claimed = filled(false, rep.len())?;
     let eligible = |pos| -> Result<bool, FoldError> {
         let member = records.member(pos).ok_or(FoldError::Incomplete("ICF candidate"))?;
         Ok(*at(rep, idx(pos))? == pos
@@ -1018,7 +1023,8 @@ fn sort_words<T: Copy, const N: usize>(
         }
         return Ok(());
     }
-    scratch.try_resize(rows.len(), *at(rows, 0)?).map_err(FoldError::allocation)?;
+    scratch.try_reserve(rows.len().saturating_sub(scratch.len())).map_err(FoldError::allocation)?;
+    scratch.resize(rows.len(), *at(rows, 0)?);
     for word in (0..N).rev() {
         for byte in 0usize..4 {
             let digit = |row| -> Result<usize, FoldError> {
@@ -1189,14 +1195,13 @@ fn refine_splits(
     class_of: &mut [u32],
     stats: &mut IcfStats,
     _work: &mut RefinementWork,
-    alloc: Alloc<'_>,
 ) -> Result<(), FoldError> {
     let n = rep.len();
-    let mut elems = blaze_own::cap::try_from_elem(u32::MAX, n).map_err(FoldError::allocation)?;
-    let mut loc = blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?;
-    let mut classes = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(FoldError::allocation)?;
+    let mut elems = filled(u32::MAX, n)?;
+    let mut loc = filled(0u32, n)?;
+    let mut classes = reserved(n).map_err(FoldError::allocation)?;
     // Each initial class queues at most once. Each split queues one item per new class.
-    let mut worklist = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(FoldError::allocation)?;
+    let mut worklist = reserved(n).map_err(FoldError::allocation)?;
     let mut part = Partition {
         elems: elems.as_mut_slice(), loc: loc.as_mut_slice(), class_of,
         classes: &mut classes, worklist: &mut worklist,
@@ -1238,7 +1243,7 @@ fn refine_splits(
     }
 
     // Count into end offsets, then fill backwards to leave start offsets.
-    let mut rev_off = blaze_own::cap::try_from_elem(0usize, n + 1).map_err(FoldError::allocation)?;
+    let mut rev_off = filled(0usize, n + 1)?;
     part.reverse_edges(records, member_to_pos, |q, _| {
         *at_mut(rev_off.as_mut_slice(), q)? += 1;
         Ok(())
@@ -1248,7 +1253,7 @@ fn refine_splits(
         edges += *offset;
         *offset = edges;
     }
-    let mut rev_edges = blaze_own::cap::try_from_elem(RevEdge { caller: 0, use_idx: 0 }, edges).map_err(FoldError::allocation)?;
+    let mut rev_edges = filled(RevEdge { caller: 0, use_idx: 0 }, edges)?;
     part.reverse_edges(records, member_to_pos, |q, edge| {
         let offset = at_mut(rev_off.as_mut_slice(), q)?;
         *offset = offset.checked_sub(1).ok_or(FoldError::Incomplete("ICF edge offset"))?;
@@ -1337,7 +1342,6 @@ fn reversed_hash_jobs_choose_the_first_exact_match_even_on_collision() {
 #[cfg(test)]
 #[test]
 fn equal_sized_splits_queue_one_child_per_new_class() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut classes = CapVec::<ClassSpan>::with_capacity(3);
         classes.push(ClassSpan { start: 0, len: 3 });
@@ -1354,8 +1358,8 @@ fn equal_sized_splits_queue_one_child_per_new_class() {
     }
 }
 
-fn member_positions(records: &Records<'_, impl Source>, alloc: Alloc<'_>) -> Result<CapVec<u32>, FoldError> {
-    let mut positions = blaze_own::cap::try_from_elem(u32::MAX, records.source.members()).map_err(FoldError::allocation)?;
+fn member_positions(records: &Records<'_, impl Source>) -> Result<CapVec<u32>, FoldError> {
+    let mut positions = filled(u32::MAX, records.source.members())?;
     assign_positions(positions.as_mut_slice(), records.order)?;
     Ok(positions)
 }
@@ -1367,7 +1371,6 @@ pub fn fold_records<J: HashJobs>(
     runner: &J,
     refine: bool,
     work: &mut RefinementWork,
-    alloc: Alloc<'_>,
 ) -> Result<IcfPlan, J::Error> {
     // Only the exporter's planted-bug control may skip target equivalence.
     #[cfg(not(any(test, feature = "testing")))]
@@ -1377,10 +1380,10 @@ pub fn fold_records<J: HashJobs>(
     validate_pins(pinned_symbols)?;
     let n = records.order.len();
     records.validate()?;
-    let member_to_pos = member_positions(records, alloc)?;
+    let member_to_pos = member_positions(records)?;
     let member_to_pos = member_to_pos.as_slice();
-    let mut structures = blaze_own::cap::try_from_elem(Entry::default(), n).map_err(FoldError::allocation)?;
-    let mut rep = blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?;
+    let mut structures = filled(Entry::default(), n)?;
+    let mut rep = filled(0u32, n)?;
     let is_pinned = |symbol| pinned_symbols.binary_search(&symbol).is_ok();
     hash_positions(runner, structures.as_mut_slice(), |pos| {
         let member = records.member(pos)?;
@@ -1402,8 +1405,8 @@ pub fn fold_records<J: HashJobs>(
         stats.rodata_deduped_bytes = plan.deduped_bytes;
     }
     if refine && n != 0 {
-        let mut entries = blaze_own::cap::try_from_elem(Entry::default(), n).map_err(FoldError::allocation)?;
-        let mut next = blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?;
+        let mut entries = filled(Entry::default(), n)?;
+        let mut next = filled(0u32, n)?;
         let classes = rep.as_slice();
         let class_of = |member| function_class(member_to_pos, classes, member);
         hash_positions(runner, entries.as_mut_slice(), |pos| {
@@ -1428,7 +1431,6 @@ pub fn fold_records<J: HashJobs>(
         if refined != class_count {
             refine_splits(
                 records, member_to_pos, rep.as_mut_slice(), next.as_mut_slice(), &mut stats, work,
-                alloc,
             )?;
         }
     }
@@ -1439,7 +1441,6 @@ pub fn fold_records<J: HashJobs>(
     let param_groups = discover_param_groups(
         records, structures.as_slice(), rep.as_slice(), &class_of, pinned_symbols,
         thunk_bytes, &mut stats,
-        alloc,
     )?;
     Ok(IcfPlan { rep: rep, param_groups, stats })
 }
@@ -1456,13 +1457,12 @@ pub enum VerifyError {
 #[cfg(any(test, feature = "testing"))]
 pub fn verify(
     records: &Records<'_, impl Source>, rep: &[u32],
-    alloc: Alloc<'_>,
 ) -> Result<(), VerifyError> {
     if rep.len() != records.order.len() {
         return Err(VerifyError::Length { expected: records.order.len(), actual: rep.len() });
     }
     records.validate().map_err(VerifyError::Setup)?;
-    let member_to_pos = member_positions(records, alloc).map_err(VerifyError::Setup)?;
+    let member_to_pos = member_positions(records).map_err(VerifyError::Setup)?;
     let class_of = |member| function_class(member_to_pos.as_slice(), rep, member);
     for (pos, &canonical) in rep.iter().enumerate() {
         let pos = index(pos);
@@ -1510,7 +1510,6 @@ fn copied_hash_cannot_replace_a_missing_position() {
 #[cfg(test)]
 #[test]
 fn colliding_site_hashes_still_group_by_exact_positions() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut touches = CapVec::new();
         let mut signatures = CapVec::new();

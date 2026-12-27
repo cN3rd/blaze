@@ -1,7 +1,6 @@
 //! Scalar half and quad ABI locations and legalization decisions.
 
 use blaze_lir::{Op, Scalar, Ty, Value, View, flags::{FloatCond, IntCond}, func::{Conv, ParamKind, SigId, SigRec}, legalize::SoftFloat};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,7 +141,7 @@ fn next_reg(ty: Ty, target: FpAbiTarget, gprs: &[u8], fp_limit: u8, gpr: &mut us
 
 /// Classify a fixed signature of scalar values. Aggregate and indirect
 /// parameters require the enclosing ABI classifier.
-pub fn classify_fp_sig(target: FpAbiTarget, params: &[Ty], returns: &[Ty], alloc: Alloc<'_>) -> Option<FpSignature> {
+pub fn classify_fp_sig(target: FpAbiTarget, params: &[Ty], returns: &[Ty]) -> Option<FpSignature> {
     if returns.len() > 1 {
         return None;
     }
@@ -207,9 +206,9 @@ impl SoftFpHelper {
         }
     }
 
-    pub fn classify(self, target: FpAbiTarget, alloc: Alloc<'_>) -> Option<FpSignature> {
+    pub fn classify(self, target: FpAbiTarget) -> Option<FpSignature> {
         let (params, ret) = self.signature(target);
-        classify_fp_sig(target, params, &[ret], alloc)
+        classify_fp_sig(target, params, &[ret])
     }
 }
 
@@ -415,7 +414,7 @@ pub struct SoftFpPlan {
 
 /// Describes the helpers required by this lowering strategy. The existing LIR
 /// legalizer owns rewriting SSA and recording the routines it actually emits.
-pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp16: bool, alloc: Alloc<'_>) -> SoftFpPlan {
+pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp16: bool) -> SoftFpPlan {
     let sig = view.sig(SigId(view.head.sig));
     let carry = sig.is_blaze_result();
     let compatible = match Conv::from_byte(sig.conv) {
@@ -433,7 +432,7 @@ pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp
         let mut rets = Vec::<Ty>::with_capacity(sig.rets.len());
         params.extend(sig.params.iter().map(|p| Ty(p.ty)));
         rets.extend(sig.register_returns(carry).iter().map(|p| Ty(p.ty)));
-        let mut classified = classify_fp_sig(target, params.as_slice(), rets.as_slice(), alloc);
+        let mut classified = classify_fp_sig(target, params.as_slice(), rets.as_slice());
         if carry {
             if let Some(plan) = &mut classified {
                 plan.returns.push(AbiLocation::Carry);
@@ -505,7 +504,7 @@ mod tests {
         AbiLocation, Fp16Lowering, FpAbiTarget, NativeFp16Op, QuadSign, RegWidth,
         ScalarFpLowering, SoftFpHelper, classify_fp_sig, legalize_scalar_fp_op, plan_soft_fp_function,
     };
-    use blaze_own::Alloc;
+    use alloc::alloc::Global;
     use blaze_lir::{
         Flags, Op, Ty,
         builder::{Builder, Full, Param, Variadic},
@@ -514,10 +513,6 @@ mod tests {
         func::{BlockKind, Conv},
         legalize::SoftFloat,
     };
-
-    fn alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
-    }
 
     fn disjoint(locations: &[AbiLocation]) -> bool {
         for (i, &loc) in locations.iter().enumerate() {
@@ -553,9 +548,8 @@ mod tests {
 
     #[test]
     fn result_uses_carry_independently_of_cold_size() {
-        let heap = alloc();
         for void in [true, false] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, heap);
+            let mut b = Builder::<Global, Full>::new_in(64, Global);
             let mut cold = Param::of(Ty::PTR);
             cold.facts.deref = 65536;
             let returns = [Param::of(Ty::I32), Param::of(Ty::I1)];
@@ -573,7 +567,7 @@ mod tests {
                 (FpAbiTarget::Aapcs64 { apple: true }, 0),
                 (FpAbiTarget::SysVAmd64, 7),
             ] {
-                let plan = { plan_soft_fp_function(&f.view(), target, false, heap) };
+                let plan = { plan_soft_fp_function(&f.view(), target, false) };
                 let plan = plan;
                 let Some(layout) = plan.signature.as_ref() else { panic!("missing carry layout") };
                 assert_eq!(layout.params.as_slice(), &[AbiLocation::Gpr(arg)]);
@@ -599,8 +593,7 @@ mod tests {
             (FpAbiTarget::Aapcs64 { apple: true }, [0, 1], 2),
             (FpAbiTarget::SysVAmd64, [7, 6], 8),
         ] {
-            let heap = alloc();
-            let Some(sig) = ({ classify_fp_sig(target, &types, &[Ty::F128], heap) })
+            let Some(sig) = ({ classify_fp_sig(target, &types, &[Ty::F128]) })
                 else { panic!("expected a mixed scalar signature") };
             let mut sig = sig;
             assert_eq!(sig.params[0], AbiLocation::Gpr(gprs[0]));
@@ -642,8 +635,7 @@ mod tests {
             ),
         );
 
-        let alloc = alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F16)], &[Param::of(Ty::F16)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -653,11 +645,11 @@ mod tests {
         let round_trip = b.convert(Op::Fptrunc, Flags::NONE, Ty::F16, single);
         b.ret(&[round_trip]);
         let func = crate::must_ok(b.finish_checked());
-        let plan = { plan_soft_fp_function(&func.view(), FpAbiTarget::SysVAmd64, false, alloc) };
+        let plan = { plan_soft_fp_function(&func.view(), FpAbiTarget::SysVAmd64, false) };
         let plan = plan;
         assert_eq!(plan.required_symbols.as_slice(), &["__extendhfsf2", "__truncsfhf2"]);
         for bits in [0x3c00, 0x0001, 0x03ff, 0, 0x8000, 0x7c00, 0xfc00, 0x7e01] {
-            let Outcome::Returned(values) = crate::must_ok(run_in(func.view(), &[Val::Int(bits)], 32, alloc))
+            let Outcome::Returned(values) = crate::must_ok(run_in(func.view(), &[Val::Int(bits)], 32, Global))
                 else { panic!("half conversion failed"); };
             let [Val::Int(got)] = values.as_slice() else { panic!("expected half bits"); };
             if bits == 0x7e01 {
@@ -671,8 +663,7 @@ mod tests {
 
     #[test]
     fn single_to_half_rounds_ties_and_overflow() {
-        let alloc = alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F32)], &[Param::of(Ty::F16)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -691,7 +682,7 @@ mod tests {
             (0x477f_f000, 0x7c00), // Overflow threshold.
             (0xc77f_f000, 0xfc00),
         ] {
-            let Outcome::Returned(values) = crate::must_ok(run_in(func.view(), &[Val::Int(single)], 32, alloc))
+            let Outcome::Returned(values) = crate::must_ok(run_in(func.view(), &[Val::Int(single)], 32, Global))
                 else { panic!("expected half conversion result"); };
             assert_eq!(values.as_slice(), &[Val::Int(half)], "single bits {single:#x}");
         }
@@ -706,8 +697,7 @@ mod tests {
             let ScalarFpLowering::HelperCall(helper) = legalize_scalar_fp_op(op, Ty::F128, Ty::F128, None, false)
                 else { panic!("quad arithmetic needs a helper"); };
             assert_eq!(helper.symbol(), symbol);
-            let heap = alloc();
-            let Some(sig) = ({ helper.classify(FpAbiTarget::SysVAmd64, heap) })
+            let Some(sig) = ({ helper.classify(FpAbiTarget::SysVAmd64) })
                 else { panic!("expected a quad helper signature") };
             let sig = sig;
             assert_eq!(sig.params.as_slice(), &[

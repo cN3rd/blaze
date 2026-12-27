@@ -8,15 +8,12 @@
 //!   invariant both pre-RA (SSA) and post-RA.
 //! - Instruction metadata ([`MNote`]) stays attached through allocation for final encoding.
 
+use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
 
 use blaze_cfg_layout::scalar::{ceil_usize, to_idx, trunc_u32, u32_of};
 use blaze_enc_a64::enc::{self, Cond, Lse, Size};
-use blaze_own::Alloc;
-use blaze_own::blaze_int::Cast;
-use blaze_own::blaze_int::idx;
-use blaze_own::cap;
 use blaze_tier::{Os, RelocKind};
 
 /// Sentinel `vflag_def` / `vflag_use` value meaning "no virtual flag".
@@ -86,7 +83,7 @@ pub mod a64_abi {
 
     #[inline]
     const fn u32_to_u64(v: u32) -> u64 {
-        super::Cast::<u32, u64>::widen(v)
+        v as u64
     }
 
     /// True if GPR hardware number `r` is callee-saved (`X19..=X28`, plus `X29`/`X30` if `include_fp_lr`).
@@ -1334,7 +1331,7 @@ impl MOp {
     /// all variants so any new FP/NEON instruction must declare its scratch demand here).
     #[inline]
     pub const fn max_fp_uses(&self) -> usize {
-        (self.facts().max_fp_uses as usize)
+        self.facts().max_fp_uses as usize
     }
 }
 
@@ -1405,33 +1402,22 @@ pub struct MNote {
 }
 
 // -----------------------------------------------------------------------------
-// Flat SoA Machine Function (`MFunc<'a>`)
+// Flat SoA Machine Function (`MFunc`)
 // -----------------------------------------------------------------------------
 
 /// Construction options for [`MFunc::new`] (Rule 83).
-pub struct MFuncOpts<'a> {
+pub struct MFuncOpts {
     pub os: Os,
     pub is_ssa: bool,
     pub ret_live_gprs: u32,
-    pub alloc: Alloc<'a>,
 }
 
 /// Read-only metadata columns. Only their owner can grow or replace them.
-struct MFuncMetadata<'a> {
-    alloc: Alloc<'a>,
+struct MFuncMetadata {
     /// Side-band metadata pool (relocs, traps, unwind rows, volatile markers, jump-table anchors).
-    notes: cap::Vec<MNote>,
+    notes: Vec<MNote>,
     /// Register class for each [`VReg`] (index = `VReg.0`).
-    vreg_class: cap::Vec<VRegClass>,
-}
-
-impl Drop for MFuncMetadata<'_> {
-    fn drop(&mut self) {
-        { 
-            self.notes.clear(); self.notes.shrink_to_fit();
-            self.vreg_class.clear(); self.vreg_class.shrink_to_fit();
-        }
-    }
+    vreg_class: Vec<VRegClass>,
 }
 
 /// Flat Structure-of-Arrays (SoA) AArch64 Machine IR function.
@@ -1439,34 +1425,34 @@ impl Drop for MFuncMetadata<'_> {
 /// Builders reserve `u32::MAX` for missing IDs. On exhaustion they latch
 /// [`MVerifyError::BuilderLimit`] for verification and both allocation paths.
 /// A parallel copy must fit a `u16` pair count and a `u32` end offset.
-pub struct MFunc<'a> {
-    metadata: MFuncMetadata<'a>,
+pub struct MFunc {
+    metadata: MFuncMetadata,
     /// Typed machine operations (index = [`MInst`]).
-    pub ops: cap::Vec<MOp>,
+    pub ops: Vec<MOp>,
     /// Per-instruction attribute flags (parallel to `ops`).
-    pub flags: cap::Vec<MInstFlags>,
+    pub flags: Vec<MInstFlags>,
     /// Per-instruction defined virtual flag ID, or [`NO_VFLAG`] (parallel to `ops`).
-    pub vflag_def: cap::Vec<u32>,
+    pub vflag_def: Vec<u32>,
     /// Per-instruction consumed virtual flag ID, or [`NO_VFLAG`] (parallel to `ops`).
-    pub vflag_use: cap::Vec<u32>,
+    pub vflag_use: Vec<u32>,
     /// Per-instruction head index into `notes`, or [`NO_NOTE`] (parallel to `ops`).
-    pub note_idx: cap::Vec<u32>,
+    pub note_idx: Vec<u32>,
     /// Per-block half-open instruction range `(start, end)` into `ops` (index = [`MBlock`]).
-    pub block_insts: cap::Vec<(u32, u32)>,
+    pub block_insts: Vec<(u32, u32)>,
     /// Physical layout order of blocks for code emission.
-    pub block_order: cap::Vec<MBlock>,
+    pub block_order: Vec<MBlock>,
     /// Whether each block requires 16-byte instruction alignment (parallel to `block_insts`).
-    pub block_align16: cap::Vec<bool>,
+    pub block_align16: Vec<bool>,
     /// CSR offsets for CFG predecessors (`block_preds_off[b]..block_preds_off[b + 1]`).
-    pub block_preds_off: cap::Vec<u32>,
+    pub block_preds_off: Vec<u32>,
     /// CSR data for CFG predecessors.
-    pub block_preds_data: cap::Vec<MBlock>,
+    pub block_preds_data: Vec<MBlock>,
     /// CSR offsets for CFG successors (`block_succs_off[b]..block_succs_off[b + 1]`).
-    pub block_succs_off: cap::Vec<u32>,
+    pub block_succs_off: Vec<u32>,
     /// CSR data for CFG successors.
-    pub block_succs_data: cap::Vec<MBlock>,
+    pub block_succs_data: Vec<MBlock>,
     /// `(dst, src)` register pairs referenced by [`MOp::ParallelCopy`].
-    pub copy_pairs: cap::Vec<(MReg, MReg)>,
+    pub copy_pairs: Vec<(MReg, MReg)>,
     /// Incoming physical arguments forwarded implicitly to calls (X0..X8 in bits 0..8,
     /// V0..V7 in bits 32..39). Explicit entry and call copies need no declaration.
     pub entry_live_phys: u64,
@@ -1483,37 +1469,11 @@ pub struct MFunc<'a> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<MFunc<'static>>() <= 392);
+const _: () = assert!(core::mem::size_of::<MFunc>() <= 392);
 
-impl Drop for MFunc<'_> {
-    fn drop(&mut self) {
-        { 
-            self.ops.clear(); self.ops.shrink_to_fit();
-            self.flags.clear(); self.flags.shrink_to_fit();
-            self.vflag_def.clear(); self.vflag_def.shrink_to_fit();
-            self.vflag_use.clear(); self.vflag_use.shrink_to_fit();
-            self.note_idx.clear(); self.note_idx.shrink_to_fit();
-            self.block_insts.clear(); self.block_insts.shrink_to_fit();
-            self.block_order.clear(); self.block_order.shrink_to_fit();
-            self.block_align16.clear(); self.block_align16.shrink_to_fit();
-            self.block_preds_off.clear(); self.block_preds_off.shrink_to_fit();
-            self.block_preds_data.clear(); self.block_preds_data.shrink_to_fit();
-            self.block_succs_off.clear(); self.block_succs_off.shrink_to_fit();
-            self.block_succs_data.clear(); self.block_succs_data.shrink_to_fit();
-            self.copy_pairs.clear(); self.copy_pairs.shrink_to_fit();
-        }
-    }
-}
-
-impl<'a> MFunc<'a> {
-    /// Allocator shared by the instruction, block, and metadata columns.
-    #[inline]
-    pub fn allocator(&self) -> Alloc<'a> {
-        self.metadata.alloc
-    }
-
+impl MFunc {
     /// Side-band metadata shared by the per-instruction note chains.
-    pub fn notes(&self) -> &cap::Vec<MNote> {
+    pub fn notes(&self) -> &Vec<MNote> {
         &self.metadata.notes
     }
 
@@ -1531,7 +1491,7 @@ impl<'a> MFunc<'a> {
     }
 
     /// Copy shared tables before appending the source's instructions.
-    pub fn copy_metadata_from(&mut self, src: &MFunc<'_>) {
+    pub fn copy_metadata_from(&mut self, src: &MFunc) {
         self.build_limit_exceeded |= src.build_limit_exceeded;
         { 
             self.metadata.notes.extend_from_slice(src.notes());
@@ -1554,46 +1514,44 @@ impl<'a> MFunc<'a> {
         (u64::from(self.ret_live_gprs) | (u64::from(self.ret_live_fps) << 32)) & a64_abi::RET_VAL_PHYS_MASK
     }
 
-    /// Creates an empty [`MFunc`] backed by `opts.alloc`.
-    pub fn new(opts: MFuncOpts<'a>) -> Self {
+    /// Creates an empty [`MFunc`].
+    pub fn new(opts: MFuncOpts) -> Self {
         Self::with_capacity(opts, 0, 0, 0)
     }
 
     /// Creates an empty [`MFunc`] with pre-sized SoA instruction, block, and note columns so
-    /// lockstep `push_inst` calls on a bump `Frame` avoid interleaved geometric doubling leaks.
-    pub fn with_capacity(opts: MFuncOpts<'a>, inst_cap: usize, block_cap: usize, note_cap: usize) -> Self {
+    /// lockstep `push_inst` calls avoid interleaved geometric growth.
+    pub fn with_capacity(opts: MFuncOpts, inst_cap: usize, block_cap: usize, note_cap: usize) -> Self {
         Self::with_full_capacity(opts, inst_cap, block_cap, note_cap, 0, 0)
     }
 
     /// Creates an empty [`MFunc`] with pre-sized SoA instruction, block, note, `vreg_class`, and
-    /// `copy_pairs` columns so every lockstep push on a bump `Frame` performs zero reallocations.
+    /// `copy_pairs` columns so lockstep pushes within those capacities do not reallocate.
     pub fn with_full_capacity(
-        opts: MFuncOpts<'a>,
+        opts: MFuncOpts,
         inst_cap: usize,
         block_cap: usize,
         note_cap: usize,
         vreg_cap: usize,
         copy_pair_cap: usize,
     ) -> Self {
-        // Establish ownership of every column before the first fallible allocation.
         let mut func = Self {
-            ops: cap::Vec::new(),
-            flags: cap::Vec::new(),
-            vflag_def: cap::Vec::new(),
-            vflag_use: cap::Vec::new(),
-            note_idx: cap::Vec::new(),
-            block_insts: cap::Vec::new(),
-            block_order: cap::Vec::new(),
-            block_align16: cap::Vec::new(),
-            block_preds_off: cap::Vec::new(),
-            block_preds_data: cap::Vec::new(),
-            block_succs_off: cap::Vec::new(),
-            block_succs_data: cap::Vec::new(),
-            copy_pairs: cap::Vec::new(),
+            ops: Vec::new(),
+            flags: Vec::new(),
+            vflag_def: Vec::new(),
+            vflag_use: Vec::new(),
+            note_idx: Vec::new(),
+            block_insts: Vec::new(),
+            block_order: Vec::new(),
+            block_align16: Vec::new(),
+            block_preds_off: Vec::new(),
+            block_preds_data: Vec::new(),
+            block_succs_off: Vec::new(),
+            block_succs_data: Vec::new(),
+            copy_pairs: Vec::new(),
             metadata: MFuncMetadata {
-                alloc: opts.alloc,
-                notes: cap::Vec::new(),
-                vreg_class: cap::Vec::new(),
+                notes: Vec::new(),
+                vreg_class: Vec::new(),
             },
             build_limit_exceeded: false,
             os: opts.os,
@@ -1619,22 +1577,18 @@ impl<'a> MFunc<'a> {
     }
 
     /// Creates a pre-sized rebuild target matching `src` plus `extra_insts` / `extra_blocks`,
-    /// preserving the OS and ABI masks so rebuilding passes (`insert_prologue_epilogue`,
-    /// `lower_sfi_mfunc`, `edge_csel`, `shrink_wrap`, `direct_isel`) never leak via interleaved
-    /// multi-`Vec` geometric doubling on a bump `Frame`.
+    /// preserving the OS and ABI masks.
     pub fn with_rebuild_capacity(
-        src: &MFunc<'_>,
+        src: &MFunc,
         is_ssa: bool,
         extra_insts: usize,
         extra_blocks: usize,
-        alloc: Alloc<'a>,
     ) -> Self {
         let mut rebuilt = Self::with_full_capacity(
             MFuncOpts {
                 os: src.os,
                 is_ssa,
                 ret_live_gprs: src.ret_live_gprs,
-                alloc,
             },
             src.ops.len().saturating_add(extra_insts),
             src.block_align16.len().saturating_add(extra_blocks),
@@ -1651,7 +1605,7 @@ impl<'a> MFunc<'a> {
     /// Copies instruction `idx` from `src` into `self` with its flags, virtual-flag links, and
     /// side-band `note_idx` preserved verbatim.
     #[inline]
-    pub fn copy_inst_from(&mut self, src: &MFunc<'_>, idx: usize) -> Option<MInst> {
+    pub fn copy_inst_from(&mut self, src: &MFunc, idx: usize) -> Option<MInst> {
         let &op = src.ops.get(idx)?;
         let &fl = src.flags.get(idx)?;
         let &vdef = src.vflag_def.get(idx)?;
@@ -1828,7 +1782,7 @@ impl<'a> MFunc<'a> {
 
     /// Rebuilds `block_succs_*` and `block_preds_*` CSR arrays from `block_order` and terminators.
     // #[blaze::max_complexity(O(N))]
-    pub fn rebuild_cfg(&mut self, scratch: Alloc<'_>) {
+    pub fn rebuild_cfg(&mut self) {
         let num_blocks = self.block_insts.len();
         { 
             self.block_succs_off.clear();
@@ -1841,13 +1795,11 @@ impl<'a> MFunc<'a> {
             return;
         }
 
-        // Single-slab per-block scratch: `(fallthrough, pred_count -> pred_cursor, seen_stamp)`.
         // `seen_stamp` deduplicates each block's successors in O(1) per edge (no O(S^2) `.contains()`
         // on large jump-table/switch blocks).
-        let mut blk_scratch = { let alloc = scratch;
-            cap::Soa::<(u32, u32, u32)>::from_elem((u32::MAX, 0, u32::MAX), num_blocks, alloc)
-        };
-        let (fallthrough, pred_cursor, seen_stamp) = blk_scratch.columns_mut();
+        let mut fallthrough = alloc::vec![u32::MAX; num_blocks];
+        let mut pred_cursor = alloc::vec![0u32; num_blocks];
+        let mut seen_stamp = alloc::vec![u32::MAX; num_blocks];
         for pair in self.block_order.windows(2) {
             if let [cur, next] = *pair {
                 let b = to_idx(cur.0);
@@ -2024,7 +1976,7 @@ impl fmt::Display for MVerifyError {
 
 /// Verifies structural, ISA operand, register-class, platform-ABI, and single-live-`VFlag`
 /// invariants of `func` (works both pre-RA `is_ssa == true` and post-RA `is_ssa == false`).
-pub fn mverify(func: &MFunc<'_>) -> Result<(), MVerifyError> {
+pub fn mverify(func: &MFunc) -> Result<(), MVerifyError> {
     func.check_build()?;
     let n_ops = func.ops.len();
     let n_blocks = func.block_insts.len();
@@ -2061,9 +2013,7 @@ pub fn mverify(func: &MFunc<'_>) -> Result<(), MVerifyError> {
         local.as_mut_slice()
     } else {
         let words = ceil_usize(n_blocks, 64);
-        large = { let alloc = func.metadata.alloc;
-            crate::scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u64, words)), alloc)
-        };
+        large = alloc::vec![0u64; words];
         large.as_mut_slice()
     };
     for &blk in func.block_order.iter() {
@@ -2219,7 +2169,7 @@ fn verify_csr(off: &[u32], data: &[MBlock], n_blocks: usize) -> Result<(), MVeri
     Ok(())
 }
 
-fn verify_reg(func: &MFunc<'_>, inst: MInst, reg: MReg, role: OperandRole) -> Result<(), MVerifyError> {
+fn verify_reg(func: &MFunc, inst: MInst, reg: MReg, role: OperandRole) -> Result<(), MVerifyError> {
     match reg {
         MReg::V(vreg) => {
             if !func.is_ssa {
@@ -2293,7 +2243,7 @@ fn verify_shift(inst: MInst, shift: Option<MShift>, wide: bool) -> Result<(), MV
 }
 
 fn verify_addr_mode(
-    func: &MFunc<'_>,
+    func: &MFunc,
     inst: MInst,
     addr: AddrMode,
     size: MemSize,
@@ -2331,7 +2281,7 @@ fn verify_addr_mode(
 }
 
 fn verify_pair_mem(
-    func: &MFunc<'_>,
+    func: &MFunc,
     inst: MInst,
     r0: MReg,
     r1: MReg,
@@ -2368,7 +2318,7 @@ fn verify_pair_mem(
     Ok(())
 }
 
-fn verify_op(func: &MFunc<'_>, inst: MInst, op: &MOp) -> Result<(), MVerifyError> {
+fn verify_op(func: &MFunc, inst: MInst, op: &MOp) -> Result<(), MVerifyError> {
     match *op {
         MOp::Mov { dst: a, src: b, .. }
         | MOp::Rbit { dst: a, rn: b, .. }
@@ -2643,7 +2593,7 @@ fn verify_op(func: &MFunc<'_>, inst: MInst, op: &MOp) -> Result<(), MVerifyError
     Ok(())
 }
 
-fn verify_copy_reg(func: &MFunc<'_>, inst: MInst, reg: MReg) -> Result<(), MVerifyError> {
+fn verify_copy_reg(func: &MFunc, inst: MInst, reg: MReg) -> Result<(), MVerifyError> {
     match reg {
         MReg::V(vreg) => {
             if !func.is_ssa {
@@ -2682,7 +2632,7 @@ fn verify_copy_reg(func: &MFunc<'_>, inst: MInst, reg: MReg) -> Result<(), MVeri
 }
 
 fn verify_fp_alu(
-    func: &MFunc<'_>,
+    func: &MFunc,
     inst: MInst,
     fp_op: FpAluOp,
     dst: MReg,
@@ -2750,7 +2700,7 @@ fn verify_fp_alu(
 }
 
 fn verify_vec_alu(
-    func: &MFunc<'_>,
+    func: &MFunc,
     inst: MInst,
     vec_op: VecAluOp,
     dst: MReg,
@@ -3065,7 +3015,7 @@ mod tests {
     use super::{MBlock, MFunc, MInstFlags, MOp, MVerifyError, mverify};
     use crate::mra::fixtures::new_ssa;
 
-    fn single_block() -> MFunc<'static> {
+    fn single_block() -> MFunc {
         let mut func = new_ssa(Os::MacOs);
         let entry = func.new_block(false);
         func.begin_block(entry);

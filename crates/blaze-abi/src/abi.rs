@@ -27,7 +27,7 @@
 //!    parameters passed unchanged across internal SCCs and call chains and pins them to dedicated
 //!    callee-preserved registers (`x19..=x22`, descending) with zero argument moves or reloads.
 
-use core::alloc::Allocator;
+use alloc::{alloc::Global, vec, vec::Vec};
 
 use blaze_lir::{
     Block, BlockKind, Op, Ty, View,
@@ -35,9 +35,6 @@ use blaze_lir::{
     lto::{SccOrder, tarjan_sccs},
     ty::Form,
 };
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
-use blaze_own::cap;
 use blaze_tier::{CallClobbers, Reg, RegSet};
 
 /// AAPCS64 C-ABI argument GPR cap (`x0..x7`).
@@ -168,9 +165,9 @@ pub struct PinnedReg {
 /// Per-function calling convention and register-avoidance plan emitted by [`plan_module_abi`].
 #[derive(Debug)]
 pub struct CustomCallPlan {
-    pub param_slots: cap::Vec<ArgSlot>,
-    pub return_slots: cap::Vec<ArgSlot>,
-    pub pinned_globals: cap::Vec<PinnedReg>,
+    pub param_slots: Vec<ArgSlot>,
+    pub return_slots: Vec<ArgSlot>,
+    pub pinned_globals: Vec<PinnedReg>,
     pub preserved_regs: RegSet,
     pub scratch_gpr_order: [u8; 16],
     pub scratch_fp_order: [u8; 24],
@@ -198,17 +195,9 @@ pub struct ZeroAbiStats {
 
 /// Whole-module Zero-ABI plan indexed 1:1 with the input function slice.
 #[derive(Debug)]
-pub struct ModuleAbiPlan<'a> {
-    alloc: Alloc<'a>,
-    pub plans: cap::Vec<CustomCallPlan>,
+pub struct ModuleAbiPlan {
+    pub plans: Vec<CustomCallPlan>,
     pub stats: ZeroAbiStats,
-}
-
-impl Drop for ModuleAbiPlan<'_> {
-    fn drop(&mut self) {
-        let plans = core::mem::replace(&mut self.plans, cap::Vec::new());
-        drop(plans);
-    }
 }
 
 /// Configuration for [`plan_module_abi`] (Rule 83: one options struct).
@@ -311,31 +300,15 @@ pub fn is_internal_fast_eligible(input: &AbiFnInput<'_>, gpr_args: u8, fp_args: 
     gpr_args > C_ABI_MAX_GPR_ARGS || fp_args > C_ABI_MAX_FP_ARGS
 }
 
-/// Single-slab SoA backing per-function ABI planning state in [`plan_module_abi`].
-///
-/// Length is `n + 1`: indices `0..n` hold per-function data, and index `n` holds the trailing
-/// CSR sentinel offsets for `adj_offset` / `rev_offset`.
-type FnAbiRow = (
-    u32,   // adj_offset
-    usize, // rev_offset
-    usize, // rev_cursor (holds caller_count during Phase 2a, write cursor in 2b)
-    usize, // fn_scc
-);
-
 /// Plans whole-module AArch64 calling conventions, interprocedural register-avoidance ordering,
 /// global SCC pointer pinning, and cold `preserve_all` preservation sets.
 /// Slot estimates use standard AAPCS64. Only the selector has the target OS
 /// needed for Darwin's packed stack arguments and odd-start register pairs.
-pub fn plan_module_abi<'a>(
-    fns: &[AbiFnInput<'_>],
-    opts: ZeroAbiOpts,
-    alloc: Alloc<'a>,
-) -> ModuleAbiPlan<'a> {
+pub fn plan_module_abi(fns: &[AbiFnInput<'_>], opts: ZeroAbiOpts) -> ModuleAbiPlan {
     let n = fns.len();
     if n == 0 {
         return ModuleAbiPlan {
-            alloc,
-            plans: cap::Vec::new(),
+            plans: Vec::new(),
             stats: ZeroAbiStats::default(),
         };
     }
@@ -345,7 +318,7 @@ pub fn plan_module_abi<'a>(
     let max_fast_ret = opts.max_fast_returns.min(MAX_HW_FAST_RETS);
 
     // Own each row before populating any of its three buffers.
-    let mut plans = { cap::Vec::<CustomCallPlan>::with_capacity(n) };
+    let mut plans = { Vec::<CustomCallPlan>::with_capacity(n) };
 
     // Phase 1: Classify baseline convention per function (Rule 1 ABI safety + Rule 2 ColdPreserveAll).
     for input in fns {
@@ -364,9 +337,9 @@ pub fn plan_module_abi<'a>(
             CallConvKind::InternalFast
         };
         plans.push(CustomCallPlan {
-            param_slots: cap::Vec::new(),
-            return_slots: cap::Vec::new(),
-            pinned_globals: cap::Vec::new(),
+            param_slots: Vec::new(),
+            return_slots: Vec::new(),
+            pinned_globals: Vec::new(),
             preserved_regs: RegSet::EMPTY,
             scratch_gpr_order: DEFAULT_SCRATCH_GPR_ORDER,
             scratch_fp_order: DEFAULT_SCRATCH_FP_ORDER,
@@ -375,11 +348,11 @@ pub fn plan_module_abi<'a>(
     }
 
     // Phase 2: Build deterministic CSR forward call graph, reverse caller lists, and Tarjan SCCs.
-    let mut fn_abi = { cap::Soa::<FnAbiRow>::from_elem((0, 0, 0, usize::MAX), n + 1, alloc) };
-    let mut adj = { cap::Vec::with_capacity(n.saturating_mul(2)) };
-    let (adj_offsets, rev_offsets, rev_cursor, fn_scc) = fn_abi.columns_mut();
-    // Only the offset columns need the terminal row.
-    let (fn_scc, _) = fn_scc.split_at_mut(n);
+    let mut adj = { Vec::with_capacity(n.saturating_mul(2)) };
+    let mut adj_offsets = vec![0u32; n + 1];
+    let mut rev_offsets = vec![0usize; n + 1];
+    let mut rev_cursor = vec![0usize; n];
+    let mut fn_scc = vec![usize::MAX; n];
 
     let mut csr_valid = u32::try_from(n).is_ok();
     for (caller_idx, input) in fns.iter().enumerate() {
@@ -430,7 +403,7 @@ pub fn plan_module_abi<'a>(
             *off = total_edges;
         }
     }
-    let mut rev_adj = { cap::Vec::from_iter(core::iter::repeat_n(0usize, total_edges)) };
+    let mut rev_adj = { Vec::from_iter(core::iter::repeat_n(0usize, total_edges)) };
     for caller in 0..n {
         let start = adj_offsets.get(caller).copied().and_then(|v| usize::try_from(v).ok()).unwrap_or(0);
         let end = adj_offsets.get(caller + 1).copied().and_then(|v| usize::try_from(v).ok()).unwrap_or(start);
@@ -448,15 +421,15 @@ pub fn plan_module_abi<'a>(
 
     // Compute Tarjan SCC ID per function (deterministic reverse topological order).
     let complete = csr_valid && opts.enable_scc_pinning && total_edges != 0 && {
-        let sccs = tarjan_sccs(n, adj_offsets, &adj, alloc);
-        assign_scc_ids(&sccs, fn_scc)
+        let sccs = tarjan_sccs(n, &adj_offsets, &adj, Global);
+        assign_scc_ids(&sccs, &mut fn_scc)
     };
     drop(adj);
 
     // Phase 3: Rule 5 — Global SCC / call-chain pass-through pointer pinning.
     let mut stats = ZeroAbiStats::default();
     if complete {
-        stats.pinned_scc_params = compute_scc_pinned_params(fns, fn_scc, &mut plans, alloc);
+        stats.pinned_scc_params = compute_scc_pinned_params(fns, &fn_scc, &mut plans);
     }
 
     // Phase 4: Rule 4 — Interprocedural register-avoidance ordering per callee.
@@ -507,7 +480,7 @@ pub fn plan_module_abi<'a>(
         plan.preserved_regs = compute_preserved_regs(plan.conv, &plan.return_slots);
     }
 
-    ModuleAbiPlan { alloc, plans: plans, stats }
+    ModuleAbiPlan { plans, stats }
 }
 
 /// Accept only a partition visiting every function exactly once. The ID column
@@ -991,7 +964,7 @@ fn push_return_slot(
     total_ret_gprs: &mut u8,
     total_ret_fps: &mut u8,
     spilled: &mut bool,
-    out: &mut cap::Vec<ArgSlot>
+    out: &mut Vec<ArgSlot>
 ) {
     if is_fp_or_vec(ty) {
         *total_ret_fps = total_ret_fps.saturating_add(1);
@@ -1247,11 +1220,10 @@ struct CommonArgs {
 }
 
 impl CommonArgs {
-    fn merge<'id, A: Allocator>(
+    fn merge(
         group: &mut Option<Self>,
         args: &[u32],
-        words: &mut cap::BrandedVec<'id, Option<u32>>,
-        balloc: &BrandedAlloc<'id, A>,
+        words: &mut Vec<Option<u32>>,
     ) {
         if let Some(range) = group {
             range.len = range.len.min(args.len());
@@ -1267,7 +1239,7 @@ impl CommonArgs {
         } else {
             *group = Some(Self { start: words.len(), len: args.len() });
             for &arg in args {
-                words.push(balloc, Some(arg));
+                words.push(Some(arg));
             }
         }
     }
@@ -1295,12 +1267,11 @@ fn call_arg_types<'a>(tys: &'a [u16], args: &'a [u32]) -> impl Iterator<Item = O
 
 /// Unknown place numbering makes the entire caller use signature matching.
 /// Collapse equal signatures once, even when many callees share one signature.
-fn group_by_signature<'a, 'id, A: Allocator>(
+fn group_by_signature<'a>(
     view: View<'a>,
     sites: &mut [DirectCallSite<'a>],
-    groups: &mut cap::BrandedVec<'id, (&'a [u32], Option<CommonArgs>)>,
-    words: &mut cap::BrandedVec<'id, Option<u32>>,
-    balloc: &BrandedAlloc<'id, A>,
+    groups: &mut Vec<(&'a [u32], Option<CommonArgs>)>,
+    words: &mut Vec<Option<u32>>,
 ) {
     sites.sort_unstable_by(|a, b| call_arg_types(view.tys, a.args).cmp(call_arg_types(view.tys, b.args)));
     for site in sites {
@@ -1308,10 +1279,10 @@ fn group_by_signature<'a, 'id, A: Allocator>(
             call_arg_types(view.tys, args).eq(call_arg_types(view.tys, site.args))
         });
         if !same {
-            groups.push(balloc, (site.args, None));
+            groups.push((site.args, None));
         }
         if let Some((_, group)) = groups.last_mut() {
-            CommonArgs::merge(group, site.args, words, balloc);
+            CommonArgs::merge(group, site.args, words);
         }
     }
 }
@@ -1390,16 +1361,6 @@ impl PinFlags {
     }
 }
 
-blaze_own::soa! {
-    unmanaged
-    #[derive(Clone, Copy)]
-    struct PinNodeRow, PinNodeSoa, PinNodeRef {
-        parent: usize => parents / parents_mut,
-        comp_root: usize => comp_roots / comp_roots_mut,
-        flags: PinFlags => flags / flags_mut,
-    }
-}
-
 /// Rule 5: Detects invariant `Ty::PTR` parameters passed unchanged across internal SCCs and call
 /// chains and assigns dedicated callee-preserved registers from [`PINNED_SCC_GPRS`].
 ///
@@ -1408,14 +1369,11 @@ fn compute_scc_pinned_params(
     fns: &[AbiFnInput<'_>],
     fn_scc: &[usize],
     plans: &mut [CustomCallPlan],
-    alloc: Alloc<'_>,
 ) -> usize {
     let n = fns.len();
-    BrandedAlloc::scope(alloc, |balloc| {
-    use cap::BrandedVec;
-    let mut fn_node_base = BrandedVec::with_capacity_in(balloc, n + 1);
-    let mut nodes = BrandedVec::with_capacity_in(balloc, n.saturating_mul(2));
-    fn_node_base.push(balloc, 0usize);
+    let mut fn_node_base = Vec::with_capacity(n + 1);
+    let mut nodes = Vec::with_capacity(n.saturating_mul(2));
+    fn_node_base.push(0usize);
 
     for (fn_idx, input) in fns.iter().enumerate() {
         let eligible = plans.get(fn_idx).is_some_and(|plan| plan.conv == CallConvKind::InternalFast);
@@ -1426,11 +1384,11 @@ fn compute_scc_pinned_params(
                     continue;
                 }
                 if let Ok(p_u16) = u16::try_from(p_idx) {
-                    nodes.push(balloc, ParamNode { fn_idx, param_index: p_u16 });
+                    nodes.push(ParamNode { fn_idx, param_index: p_u16 });
                 }
             }
         }
-        fn_node_base.push(balloc, nodes.len());
+        fn_node_base.push(nodes.len());
     }
 
     let node_count = nodes.len();
@@ -1438,29 +1396,23 @@ fn compute_scc_pinned_params(
         return 0;
     }
 
-    // Single-slab per-node table: union-find parent, normalized root, and 6 packed boolean flags.
-    let mut pin_nodes = PinNodeSoa::from_elem_in(
-        balloc,
-        PinNodeRow { parent: 0, comp_root: 0, flags: PinFlags(PinFlags::VALID) },
-        node_count,
-    );
-    let (parents, comp_roots, flags) = pin_nodes.columns_mut();
-    for (i, slot) in parents.iter_mut().enumerate() {
-        *slot = i;
-    }
+    let mut parents: Vec<_> = (0..node_count).collect();
+    let parents = parents.as_mut_slice();
+    let mut comp_roots = vec![0usize; node_count];
+    let mut flags = vec![PinFlags(PinFlags::VALID); node_count];
 
     // Visit each caller once. Edges remain provisional until both endpoints
     // have passed validation for *all* callers. Union by minimum node ID
     // makes the final roots independent of edge discovery order.
-    let mut edges = BrandedVec::with_capacity_in(balloc, node_count.saturating_mul(2));
-    let mut stamp = BrandedVec::from_elem_in(balloc, 0usize, n);
-    let mut by_place = BrandedVec::from_elem_in(balloc, None, n);
-    let mut targets = BrandedVec::new();
-    let mut external = BrandedVec::new();
-    let mut sites = BrandedVec::new();
-    let mut groups = BrandedVec::new();
-    let mut words = BrandedVec::new();
-    let mut source_nodes = BrandedVec::new();
+    let mut edges = Vec::with_capacity(node_count.saturating_mul(2));
+    let mut stamp = vec![0usize; n];
+    let mut by_place = vec![None; n];
+    let mut targets = Vec::new();
+    let mut external = Vec::new();
+    let mut sites = Vec::new();
+    let mut groups = Vec::new();
+    let mut words = Vec::new();
+    let mut source_nodes = Vec::new();
     let node_range = |index: usize| {
         let &[start, end] = fn_node_base.get(index..)?.first_chunk::<2>()?;
         Some(start..end)
@@ -1472,7 +1424,7 @@ fn compute_scc_pinned_params(
         for &callee in input.direct_callees {
             if callee >= n {
                 // Non-module places still count for the caller-wide membership test.
-                external.push(balloc, callee);
+                external.push(callee);
             } else {
                 let Some(seen) = stamp.get_mut(callee) else { return 0 };
                 if *seen != caller + 1 {
@@ -1481,7 +1433,7 @@ fn compute_scc_pinned_params(
                     *group = None;
                     let Some(range) = node_range(callee) else { return 0 };
                     if !range.is_empty() {
-                        targets.push(balloc, callee);
+                        targets.push(callee);
                     }
                 }
             }
@@ -1500,25 +1452,25 @@ fn compute_scc_pinned_params(
                 direct &= usize::try_from(site.place).is_ok_and(|p| {
                     if p < n { stamp.get(p).copied() == Some(caller + 1) } else { external.binary_search(&p).is_ok() }
                 });
-                sites.push(balloc, site);
+                sites.push(site);
             }
         }
         if direct {
             for site in sites.iter() {
                 if let Ok(p) = usize::try_from(site.place) {
                     if let Some(group) = by_place.get_mut(p) {
-                        CommonArgs::merge(group, site.args, &mut words, balloc);
+                        CommonArgs::merge(group, site.args, &mut words);
                     }
                 }
             }
         } else {
-            group_by_signature(view, &mut sites, &mut groups, &mut words, balloc);
+            group_by_signature(view, &mut sites, &mut groups, &mut words);
         }
 
         let entry = entry_param_range(view);
         let (params, _) = sig_slices(view, view.head.sig);
         source_nodes.clear();
-        source_nodes.resize(balloc, params.len(), node_count);
+        source_nodes.resize(params.len(), node_count);
         let Some(caller_nodes) = node_range(caller) else { return 0 };
         for id in caller_nodes {
             let Some(node) = nodes.get(id) else { return 0 };
@@ -1549,7 +1501,7 @@ fn compute_scc_pinned_params(
                 };
                 let Some(&src_node) = source_nodes.get(src) else { return 0 };
                 if src_node != node_count {
-                    edges.push(balloc, (src_node, dst));
+                    edges.push((src_node, dst));
                 }
             }
         }
@@ -1618,7 +1570,7 @@ fn compute_scc_pinned_params(
     // Reuse both columns for intrusive lists. Prepending in reverse preserves node order.
     let comp_head = seen_fn_for_root;
     comp_head.fill(node_count);
-    let comp_next = comp_roots;
+    let mut comp_next = comp_roots;
     for (id, link) in comp_next.iter_mut().enumerate().rev() {
         if let Some(head) = comp_head.get_mut(*link) {
             *link = *head;
@@ -1628,7 +1580,7 @@ fn compute_scc_pinned_params(
 
     // Assign pinned registers deterministically, prioritizing cyclic
     // SCC components first and then acyclic pass-through call chains.
-    let mut fn_used_mask = BrandedVec::from_elem_in(balloc, 0u8, n);
+    let mut fn_used_mask = vec![0u8; n];
 
     let mut total_pinned = 0usize;
     for want_cycle in [true, false] {
@@ -1688,7 +1640,6 @@ fn compute_scc_pinned_params(
     }
 
     total_pinned
-    })
 }
 
 #[cfg(test)]
@@ -1699,8 +1650,7 @@ mod tests {
         func::{BlockKind, Conv, Ext, FnAttrs, Func, ParamKind, RefKind},
         lto::SccOrder,
     };
-    use blaze_own::Alloc;
-    use blaze_own::cap;
+    use alloc::{alloc::Global, vec::Vec};
     use blaze_tier::{CallClobbers, Reg, RegSet};
 
     use super::{
@@ -1710,27 +1660,22 @@ mod tests {
         plan_call_clobbers, plan_module_abi,
     };
 
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
-    }
-
     fn build_i64_fn_with_sig(
         n_params: usize,
         n_rets: usize,
         conv: Conv,
         variadic: Variadic,
         attrs: FnAttrs,
-    ) -> Func<Alloc<'static>> {
-        let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
-        let params = { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_params)) };
-        let rets = { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_rets)) };
+    ) -> Func<Global> {
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let params = { Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_params)) };
+        let rets = { Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_rets)) };
         let sig = b.sig(conv, variadic, &params, &rets);
         b.set_signature(sig);
         b.set_attrs(attrs);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
-        let mut ret_vals = { cap::Vec::with_capacity(n_rets) };
+        let mut ret_vals = { Vec::with_capacity(n_rets) };
         for i in 0..n_params {
             let value = b.param(Ty::I64);
             if i < n_rets {
@@ -1744,14 +1689,13 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_i64_fn(n_params: usize, n_rets: usize, attrs: FnAttrs) -> Func<Alloc<'static>> {
+    fn build_i64_fn(n_params: usize, n_rets: usize, attrs: FnAttrs) -> Func<Global> {
         build_i64_fn_with_sig(n_params, n_rets, Conv::C, Variadic::No, attrs)
     }
 
-    fn build_f64_fn(n_params: usize) -> Func<Alloc<'static>> {
-        let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
-        let params = { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::F64), n_params)) };
+    fn build_f64_fn(n_params: usize) -> Func<Global> {
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let params = { Vec::from_iter(core::iter::repeat_n(Param::of(Ty::F64), n_params)) };
         let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::F64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1768,16 +1712,15 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_sret_and_i64_fn(size_bytes: u32, n_i64_params: usize) -> Func<Alloc<'static>> {
-        let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+    fn build_sret_and_i64_fn(size_bytes: u32, n_i64_params: usize) -> Func<Global> {
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let sret = Param {
             ty: Ty::PTR,
             ext: Ext::None,
             kind: ParamKind::Sret,
             facts: Facts { size: size_bytes, align: 3, ..Facts::default() },
         };
-        let mut params = { cap::Vec::with_capacity(1 + n_i64_params) };
+        let mut params = { Vec::with_capacity(1 + n_i64_params) };
         params.push(sret);
         for _ in 0..n_i64_params {
             params.push(Param::of(Ty::I64));
@@ -1801,8 +1744,8 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_cold_trap_fn(attrs: FnAttrs) -> Func<Alloc<'static>> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+    fn build_cold_trap_fn(attrs: FnAttrs) -> Func<Global> {
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
         b.set_signature(sig);
         b.set_attrs(attrs);
@@ -1813,8 +1756,8 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_chain_caller_fn(callee_place: u32) -> Func<Alloc<'static>> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+    fn build_chain_caller_fn(callee_place: u32) -> Func<Global> {
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1832,8 +1775,8 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_chain_leaf_fn() -> Func<Alloc<'static>> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+    fn build_chain_leaf_fn() -> Func<Global> {
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1850,8 +1793,8 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_sret_fn(size_bytes: u32) -> Func<Alloc<'static>> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+    fn build_sret_fn(size_bytes: u32) -> Func<Global> {
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let sret = Param {
             ty: Ty::PTR,
             ext: Ext::None,
@@ -1872,7 +1815,7 @@ mod tests {
     #[test]
     fn carry_does_not_consume_a_return_register_or_promote_the_error_buffer() {
         for void in [false, true] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+            let mut b = Builder::<Global, Full>::new_in(64, Global);
             let mut cold = Param::of(Ty::PTR);
             cold.facts.deref = 65536;
             let returns = [Param::of(Ty::I64), Param::of(Ty::I1)];
@@ -1886,7 +1829,7 @@ mod tests {
             b.ret(&[value, flag][usize::from(void)..]);
             let f = crate::must_ok(b.finish_checked());
             let inputs = [pin_input(&f, &[])];
-            let plan = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+            let plan = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
             let Some(result) = plan.plans.first() else { panic!("missing result plan") };
             assert_eq!(result.param_slots.as_slice(), &[ArgSlot::Gpr(0)]);
             let expected = [ArgSlot::Gpr(0), ArgSlot::Carry];
@@ -1920,7 +1863,7 @@ mod tests {
             },
         ];
 
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         assert_eq!(out.plans.len(), 2);
         for plan in out.plans.iter() {
             assert_eq!(plan.conv, CallConvKind::CAbi);
@@ -1952,7 +1895,7 @@ mod tests {
             caller_live_pressure_fps: RegSet::EMPTY,
         }];
 
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         let plan = &out.plans[0];
         assert_eq!(plan.conv, CallConvKind::InternalFast);
         assert_eq!(plan.param_slots.len(), 12);
@@ -1989,7 +1932,7 @@ mod tests {
             },
         ];
 
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         for plan in out.plans.iter() {
             assert_eq!(plan.conv, CallConvKind::InternalFast);
             assert_eq!(
@@ -2002,7 +1945,6 @@ mod tests {
 
     #[test]
     fn scc_partition_requires_every_node_exactly_once() {
-        let alloc = test_alloc();
         for (nodes, offsets, valid) in [
             (&[][..], &[][..], false),
             (&[0][..], &[0, 1][..], false),
@@ -2031,7 +1973,7 @@ mod tests {
         let func = build_i64_fn(3, 3, FnAttrs::default());
         let mut input = pin_input(&func, &[]);
         input.is_cold = true;
-        let out = plan_module_abi(&[input], ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&[input], ZeroAbiOpts::arm64_export());
         let [plan] = &out.plans[..] else { panic!("expected one cold plan") };
         assert_eq!(plan.conv, CallConvKind::ColdPreserveAll);
         assert_eq!(&plan.return_slots[..], &[ArgSlot::Gpr(0), ArgSlot::Gpr(1), ArgSlot::Gpr(2)]);
@@ -2040,7 +1982,7 @@ mod tests {
 
     #[test]
     fn cold_five_fp_returns_clobber_v4() {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let params = [Param::of(Ty::F64); 5];
         let sig = b.sig(Conv::C, Variadic::No, &params, &params);
         b.set_signature(sig);
@@ -2051,7 +1993,7 @@ mod tests {
         let func = crate::must_ok(b.finish_checked());
         let mut input = pin_input(&func, &[]);
         input.is_cold = true;
-        let out = plan_module_abi(&[input], ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&[input], ZeroAbiOpts::arm64_export());
         let [plan] = &out.plans[..] else { panic!("expected one cold plan") };
         assert_eq!(plan.conv, CallConvKind::ColdPreserveAll);
         assert_eq!(
@@ -2063,7 +2005,7 @@ mod tests {
 
     #[test]
     fn cold_pair_reserves_both_words_on_entry_and_return() {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let params = [Param::of(Ty::I64), Param::of(Ty::I128), Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I128)]);
         b.set_signature(sig);
@@ -2076,7 +2018,7 @@ mod tests {
         let func = crate::must_ok(b.finish_checked());
         let mut input = pin_input(&func, &[]);
         input.is_cold = true;
-        let out = plan_module_abi(&[input], ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&[input], ZeroAbiOpts::arm64_export());
         let plan = &out.plans[0];
         assert_eq!(plan.conv, CallConvKind::ColdPreserveAll);
         assert_eq!(&plan.param_slots[..], &[ArgSlot::Gpr(0), ArgSlot::Gpr(2), ArgSlot::Gpr(4)]);
@@ -2109,7 +2051,7 @@ mod tests {
             },
         ];
 
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         assert_eq!(out.stats.cold_preserve_all_fns, 2);
 
         let touched_x9_x12 = RegSet::EMPTY
@@ -2172,7 +2114,7 @@ mod tests {
             },
         ];
 
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         let callee_plan = &out.plans[1];
         assert_eq!(&callee_plan.scratch_gpr_order[12..16], &[9, 10, 11, 12]);
         assert_eq!(&callee_plan.scratch_gpr_order[0..3], &[13, 14, 15]);
@@ -2181,7 +2123,7 @@ mod tests {
         assert_eq!(out.stats.avoided_clobber_regs, 6);
     }
 
-    fn pin_input<'a>(f: &'a Func<Alloc<'static>>, direct_callees: &'a [usize]) -> AbiFnInput<'a> {
+    fn pin_input<'a>(f: &'a Func<Global>, direct_callees: &'a [usize]) -> AbiFnInput<'a> {
         AbiFnInput {
             view: f.view(),
             is_exported: false,
@@ -2194,8 +2136,8 @@ mod tests {
     }
 
     // Each call selects its two arguments from [entry parameter 0, entry parameter 1, null].
-    fn pointer_calls(calls: &[(u32, [usize; 2])]) -> Func<Alloc<'static>> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+    fn pointer_calls(calls: &[(u32, [usize; 2])]) -> Func<Global> {
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2214,7 +2156,7 @@ mod tests {
         let caller = build_chain_caller_fn(1);
         let leaf = build_chain_leaf_fn();
         let inputs = [pin_input(&caller, &[1]), pin_input(&leaf, &[])];
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         assert_eq!(out.stats.pinned_scc_params, 2);
     }
 
@@ -2241,7 +2183,7 @@ mod tests {
             pin_input(&leaf, &[]),
             pin_input(&cycle_back, &[1]),
         ];
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         let chain_pin = PinnedReg { param_index: 0, reg: 21 };
         let cycle_pin = PinnedReg { param_index: 1, reg: 22 };
         assert_eq!(out.stats.pinned_scc_params, 5);
@@ -2256,7 +2198,7 @@ mod tests {
         let caller = pointer_calls(&[(1, [0, 0])]);
         let leaf = pointer_calls(&[]);
         let inputs = [pin_input(&caller, &[1]), pin_input(&leaf, &[])];
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         assert_eq!(out.stats.pinned_scc_params, 0);
         assert!(out.plans.iter().all(|plan| plan.pinned_globals.is_empty()));
     }
@@ -2268,7 +2210,7 @@ mod tests {
         for second_place in [1u32, 99] {
             let caller = pointer_calls(&[(1, [0, 1]), (second_place, [1, 1])]);
             let inputs = [pin_input(&caller, &[1]), pin_input(&leaf, &[])];
-            let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+            let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
             assert_eq!(out.stats.pinned_scc_params, 2);
             for plan in out.plans.iter() {
                 assert_eq!(&plan.pinned_globals[..], &[PinnedReg { param_index: 1, reg: 22 }]);
@@ -2287,7 +2229,7 @@ mod tests {
             pin_input(&leaf, &[]),
             pin_input(&other, &[]),
         ];
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         assert_eq!(out.stats.pinned_scc_params, 6);
         for plan in &out.plans[..3] {
             assert_eq!(
@@ -2301,18 +2243,17 @@ mod tests {
     #[test]
     fn independent_pointer_chains_reuse_registers_in_root_order() {
         const N: usize = 256;
-        let alloc = test_alloc();
         let leaf = pointer_calls(&[]);
-        let mut callers = { cap::Vec::with_capacity(N / 2) };
+        let mut callers = { Vec::with_capacity(N / 2) };
         for target in (1..N).step_by(2) {
             callers.push((pointer_calls(&[(crate::must_ok(u32::try_from(target)), [1, 0])]), [target]));
         }
-        let mut inputs = { cap::Vec::with_capacity(N) };
+        let mut inputs = { Vec::with_capacity(N) };
         for (caller, targets) in callers.iter() {
             inputs.push(pin_input(caller, targets));
             inputs.push(pin_input(&leaf, &[]));
         }
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), alloc);
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         assert_eq!(out.stats.pinned_scc_params, 2 * N);
         for (idx, plan) in out.plans.iter().enumerate() {
             let (first, second): (u8, u8) = if idx % 2 == 0 { (22, 21) } else { (21, 22) };
@@ -2334,7 +2275,7 @@ mod tests {
 
         let inputs = [pin_input(&f0, &[1]), pin_input(&f1, &[2]), pin_input(&f2, &[])];
 
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         assert_eq!(out.stats.pinned_scc_params, 3);
         for plan in out.plans.iter() {
             assert_eq!(plan.conv, CallConvKind::PinnedScc);
@@ -2348,7 +2289,7 @@ mod tests {
         let f_caller = build_chain_caller_fn(2);
         // Second caller passes `null` instead of its own `Op::Param(0)`.
         let f_bad_caller = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+            let mut b = Builder::<Global, Full>::new_in(64, Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2398,7 +2339,7 @@ mod tests {
             },
         ];
 
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         assert_eq!(out.stats.pinned_scc_params, 0);
         for plan in out.plans.iter() {
             assert_eq!(plan.conv, CallConvKind::InternalFast);
@@ -2532,7 +2473,7 @@ mod tests {
         assert!(!is_internal_fast_eligible(&inputs[4], 14, 0));
         assert!(!is_internal_fast_eligible(&inputs[5], 14, 0));
 
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         assert_eq!(out.plans[0].conv, CallConvKind::CAbi);
 
         // Private 14-arg leaf: upgraded to InternalFast with zero stack args and no X8 collision.
@@ -2599,7 +2540,7 @@ mod tests {
         assert!(is_internal_fast_eligible(&inputs[1], 0, 16));
         assert!(is_internal_fast_eligible(&inputs[2], 14, 0));
 
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
 
         let fp_plan = &out.plans[1];
         assert_eq!(fp_plan.conv, CallConvKind::InternalFast);
