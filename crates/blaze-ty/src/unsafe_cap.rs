@@ -13,12 +13,11 @@
 //!    [`ContractVerdict`])**: machine-checkable preconditions discharged in strict tier priority:
 //!    `TypeSystem > FastSmt > LeanTheorem(id) > RuntimeAssert`.
 
-use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt;
 use core::ops::{BitAnd, BitOr};
 
-use blaze_own::String;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::ids::Ty;
@@ -155,10 +154,10 @@ impl UnsafeCapSet {
         Ok(acc)
     }
 
-    /// Formats the capability names in canonical bit order into an explicit allocator `alloc`
+    /// Formats the capability names in canonical bit order
     /// (`"none"` when empty, otherwise e.g. `"bounds, init"`).
-    pub fn format_caps<A: Allocator>(self, alloc: A) -> String<A> {
-        let mut out = String::new_in(alloc);
+    pub fn format_caps(self) -> String {
+        let mut out = String::new();
         if self.is_empty() {
             out.push_str("none");
             return out;
@@ -284,10 +283,16 @@ pub enum UnsafeCapError {
     Denied(CapabilityDeniedError),
 }
 
-blaze_own::enum_from!(UnsafeCapError {
-    Parse(CapParseError),
-    Denied(CapabilityDeniedError),
-});
+impl From<CapParseError> for UnsafeCapError {
+    fn from(value: CapParseError) -> Self {
+        Self::Parse(value)
+    }
+}
+impl From<CapabilityDeniedError> for UnsafeCapError {
+    fn from(value: CapabilityDeniedError) -> Self {
+        Self::Denied(value)
+    }
+}
 
 impl fmt::Display for UnsafeCapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -508,14 +513,14 @@ impl fmt::Display for DischargeTier {
 /// Structured safety contract attached to an `unsafe(caps)` operation or callee: names the
 /// least-privilege [`UnsafeCapSet`] required and all [`SafetyPredicate`] preconditions that callers
 /// must discharge.
-pub struct SafetyContract<A: Allocator> {
+pub struct SafetyContract {
     /// Minimum capabilities required unless statically eliminated by Tier-1 type proofs.
     pub required_caps: UnsafeCapSet,
-    /// Structured `requires(...)` safety obligations allocated in `A`.
-    pub obligations: Vec<SafetyPredicate, A>,
+    /// Structured `requires(...)` safety obligations.
+    pub obligations: Vec<SafetyPredicate>,
 }
 
-impl<A: Allocator> fmt::Debug for SafetyContract<A> {
+impl fmt::Debug for SafetyContract {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SafetyContract")
             .field("required_caps", &self.required_caps)
@@ -524,33 +529,27 @@ impl<A: Allocator> fmt::Debug for SafetyContract<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator> PartialEq<SafetyContract<B>> for SafetyContract<A> {
+impl PartialEq for SafetyContract {
     #[inline]
-    fn eq(&self, other: &SafetyContract<B>) -> bool {
+    fn eq(&self, other: &Self) -> bool {
         self.required_caps == other.required_caps
             && self.obligations.as_slice() == other.obligations.as_slice()
     }
 }
 
-impl<A: Allocator> Eq for SafetyContract<A> {}
+impl Eq for SafetyContract {}
 
-impl<A: Allocator> SafetyContract<A> {
-    /// Constructs an empty [`SafetyContract`] requiring `required_caps` in `alloc`.
+impl SafetyContract {
+    /// Constructs an empty [`SafetyContract`] requiring `required_caps`.
     #[inline]
-    pub const fn new_in(required_caps: UnsafeCapSet, alloc: A) -> Self {
-        Self { required_caps, obligations: Vec::new_in(alloc) }
+    pub const fn new(required_caps: UnsafeCapSet) -> Self {
+        Self { required_caps, obligations: Vec::new() }
     }
 
-    /// Constructs a [`SafetyContract`] populated with `obligations` in `alloc`.
-    pub fn with_obligations_in(
-        required_caps: UnsafeCapSet,
-        obligations: &[SafetyPredicate],
-        alloc: A,
-    ) -> Self {
-        let mut contract = Self {
-            required_caps,
-            obligations: Vec::with_capacity_in(obligations.len(), alloc),
-        };
+    /// Constructs a [`SafetyContract`] populated with `obligations`.
+    pub fn with_obligations(required_caps: UnsafeCapSet, obligations: &[SafetyPredicate]) -> Self {
+        let mut contract =
+            Self { required_caps, obligations: Vec::with_capacity(obligations.len()) };
         for &predicate in obligations {
             contract.push_obligation(predicate);
         }
@@ -659,7 +658,6 @@ impl fmt::Display for ContractVerdict {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
 
     use crate::ids::{Ty, UintTy};
     use crate::pat_ty::SymLen;
@@ -670,11 +668,9 @@ mod tests {
 
     #[test]
     fn obligations_cannot_omit_their_hazards_from_declared_caps() {
-        let h = heap();
-        let mut contract = SafetyContract::with_obligations_in(
+        let mut contract = SafetyContract::with_obligations(
             UnsafeCapSet::FFI,
             &[SafetyPredicate::Initialized { place: SafetyPlace(1) }],
-            h.alloc(),
         );
         assert_eq!(contract.missing_caps(UnsafeCapSet::FFI), UnsafeCapSet::INIT);
         contract.push_obligation(SafetyPredicate::NonNull { ptr: SafetyPlace(2) });
@@ -692,9 +688,6 @@ mod tests {
 
     #[test]
     fn least_privilege_bounds_denies_ffi_transmute_asm_and_other_caps() {
-        let h = heap();
-        let alloc = h.alloc();
-
         let granted = UnsafeCapSet::BOUNDS;
         assert!(granted.contains(UnsafeCapSet::NONE));
         assert!(granted.contains(UnsafeCapSet::BOUNDS));
@@ -725,8 +718,8 @@ mod tests {
         let expected_missing = UnsafeCapSet::FFI.union(UnsafeCapSet::ASM);
         assert!(!granted.contains(needed));
         assert_eq!(granted.missing(needed), expected_missing);
-        assert_eq!(expected_missing.format_caps(alloc).as_str(), "ffi, asm");
-        assert_eq!(UnsafeCapSet::NONE.format_caps(alloc).as_str(), "none");
+        assert_eq!(expected_missing.format_caps().as_str(), "ffi, asm");
+        assert_eq!(UnsafeCapSet::NONE.format_caps().as_str(), "none");
         assert!(UnsafeCapSet::ALL.contains(needed));
 
         // Parsing single names and delimited lists.
@@ -746,7 +739,10 @@ mod tests {
             Ok(UnsafeCapSet::BOUNDS.union(UnsafeCapSet::INIT).union(UnsafeCapSet::RAW_PTR))
         );
         assert_eq!(UnsafeCapSet::parse_cap_list("  "), Err(CapParseError::EmptyList));
-        assert_eq!(UnsafeCapSet::parse_cap_list("bounds, nope"), Err(CapParseError::UnknownCapability));
+        assert_eq!(
+            UnsafeCapSet::parse_cap_list("bounds, nope"),
+            Err(CapParseError::UnknownCapability)
+        );
 
         // Verify Rule 93 `enum_from!` conversions into `UnsafeCapError`.
         let parse_err: UnsafeCapError = CapParseError::EmptyList.into();
@@ -787,18 +783,13 @@ mod tests {
 
     #[test]
     fn safety_contract_predicates_and_wx_invariant() {
-        let h = heap();
-        let alloc = h.alloc();
-
         let p_bounds = SafetyPredicate::InBounds { idx: SafetyPlace::new(1), len: SymLen(7) };
         let p_pod = SafetyPredicate::ValidPod { ty: Ty::uint(UintTy::U32) };
         let p_init = SafetyPredicate::Initialized { place: SafetyPlace::new(2) };
         let p_disjoint =
             SafetyPredicate::Disjoint { a: SafetyPlace::new(3), b: SafetyPlace::new(4) };
-        let p_wx = SafetyPredicate::WxState {
-            page: SafetyPlace::new(5),
-            required: WxPerm::ReadExec,
-        };
+        let p_wx =
+            SafetyPredicate::WxState { page: SafetyPlace::new(5), required: WxPerm::ReadExec };
         let p_lean = SafetyPredicate::CustomTheorem { lean_id: 42 };
 
         assert_eq!(p_bounds.required_cap(), UnsafeCapSet::BOUNDS);
@@ -813,10 +804,9 @@ mod tests {
             assert!(!(perm.is_writable() && perm.is_executable()));
         }
 
-        let mut contract = SafetyContract::with_obligations_in(
+        let mut contract = SafetyContract::with_obligations(
             UnsafeCapSet::BOUNDS.union(UnsafeCapSet::INIT),
             &[p_bounds],
-            alloc,
         );
         contract.push_obligation(p_init);
         assert_eq!(contract.obligations().len(), 2);

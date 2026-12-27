@@ -7,8 +7,6 @@
 //! Fold walks also require exact retention. Repeated evictions can double the work at
 //! every level of a shared DAG.
 
-use blaze_int::Int;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::hash;
@@ -20,22 +18,16 @@ struct Slot {
     generation: u32,
 }
 
-pub(crate) struct Memo<'a> {
+pub(crate) struct Memo {
     slots: Vec<Slot>,
-    alloc: Alloc<'a>,
+
     gen_now: u32,
     len: usize,
 }
 
-impl Drop for Memo<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.slots, Vec::new()));
-    }
-}
-
-impl<'a> Memo<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Memo<'a> {
-        Memo { slots: Vec::new(), alloc, gen_now: 1, len: 0 }
+impl Memo {
+    pub(crate) fn new_in() -> Memo {
+        Memo { slots: Vec::new(), gen_now: 1, len: 0 }
     }
 
     /// Forgets every entry.
@@ -60,7 +52,7 @@ impl<'a> Memo<'a> {
             return None;
         }
         let mask = self.slots.len() - 1;
-        let mut at = hash::key(key).truncate_to::<usize>() & mask;
+        let mut at = (hash::key(key) as usize) & mask;
         loop {
             let s = self.slots[at];
             if s.generation != self.gen_now {
@@ -80,7 +72,7 @@ impl<'a> Memo<'a> {
             self.grow();
         }
         let mask = self.slots.len() - 1;
-        let mut at = hash::key(key).truncate_to::<usize>() & mask;
+        let mut at = (hash::key(key) as usize) & mask;
         loop {
             let s = &mut self.slots[at];
             if s.generation != self.gen_now {
@@ -102,7 +94,7 @@ impl<'a> Memo<'a> {
     }
 }
 
-impl Memo<'_> {
+impl Memo {
     /// Moves every entry to a table of `cap` slots.
     #[cold]
     fn grow_to(&mut self, cap: usize) {
@@ -116,7 +108,7 @@ impl Memo<'_> {
             if s.generation != was {
                 continue;
             }
-            let mut at = hash::key(s.key).truncate_to::<usize>() & mask;
+            let mut at = (hash::key(s.key) as usize) & mask;
             while self.slots[at].generation == self.gen_now {
                 at = (at + 1) & mask;
             }

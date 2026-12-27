@@ -14,13 +14,14 @@
 
 use core::convert::Infallible;
 
-use blaze_own::Alloc;
-
 use alloc::vec::Vec;
 
 use crate::error::FoldError;
 use crate::flags::Flags;
-use crate::ids::{Arg, Const, Def, List, Node, TAG_CONST, TAG_LIST, TAG_REGION, TAG_TY, Ty, Universe, Variance, ix};
+use crate::ids::{
+    Arg, Const, Def, List, Node, TAG_CONST, TAG_LIST, TAG_REGION, TAG_TY, Ty, Universe, Variance,
+    ix,
+};
 use crate::infer::{Table, Vars};
 use crate::kind::{self, Role, ct, re, ty};
 use crate::memo::Memo;
@@ -86,7 +87,9 @@ pub(crate) const fn position(tag: u32, k: u8, b: bool) -> (Variance, u8) {
     match k {
         ty::ADT | ty::FN_DEF | ty::OPAQUE | ty::RIGID_OPAQUE => (Co, RULE_ITEM),
         ty::FN_PTR => (Co, RULE_SIG),
-        ty::TUPLE | ty::RECORD | ty::UNION | ty::ARRAY | ty::SLICE | ty::PTR | ty::REF => (Co, RULE_SAME),
+        ty::TUPLE | ty::RECORD | ty::UNION | ty::ARRAY | ty::SLICE | ty::PTR | ty::REF => {
+            (Co, RULE_SAME)
+        }
         ty::REF_MUT | ty::OUT_REF | ty::DYNAMIC => {
             if b {
                 (Co, RULE_SAME)
@@ -100,7 +103,14 @@ pub(crate) const fn position(tag: u32, k: u8, b: bool) -> (Variance, u8) {
 
 /// The variance of element `i` of `len` of a list in a position of variance `v`.
 #[inline]
-pub(crate) fn element(v: Variance, rule: u8, def: u32, i: u32, len: u32, vo: &mut dyn VarianceOf) -> Variance {
+pub(crate) fn element(
+    v: Variance,
+    rule: u8,
+    def: u32,
+    i: u32,
+    len: u32,
+    vo: &mut dyn VarianceOf,
+) -> Variance {
     match rule {
         RULE_ITEM if v != Variance::Invariant => v.xform(vo.variance(Def(def), i)),
         RULE_SIG if i + 1 < len => v.xform(Variance::Contravariant),
@@ -147,7 +157,14 @@ pub(crate) trait Hook {
     fn skip(&self, _flags: Flags, _depth: u32) -> bool {
         false
     }
-    fn pre(&mut self, tys: &mut Tys<'_>, vars: &mut Vars<'_>, n: Node, depth: u32, ctx: u8) -> Result<Step, Self::Error>;
+    fn pre(
+        &mut self,
+        tys: &mut Tys,
+        vars: &mut Vars,
+        n: Node,
+        depth: u32,
+        ctx: u8,
+    ) -> Result<Step, Self::Error>;
 }
 
 const ENTER: u8 = 0;
@@ -185,34 +202,22 @@ struct Pend {
 /// row's one or two children gain little from a batch, and deferring them measured slower on
 /// a deep chain. `want` and `pend` are the rows waiting, in result-stack order, so a list's
 /// elements' are a suffix.
-pub(crate) struct Stacks<'a> {
-    alloc: Alloc<'a>,
+pub(crate) struct Stacks {
     stack: Vec<Frame>,
     out: Vec<Node>,
     // Inside and outside aliases have independent answers. Splitting off this bit
     // leaves enough space in each key for the full binder depth.
-    memo: [Memo<'a>; 2],
+    memo: [Memo; 2],
     want: Vec<Want>,
     pend: Vec<Pend>,
 }
 
-impl Drop for Stacks<'_> {
-    fn drop(&mut self) {
-        let alloc = self.alloc;
-        let _pend = crate::GuardedVec::take_from(&mut self.pend, alloc);
-        let _want = crate::GuardedVec::take_from(&mut self.want, alloc);
-        let _out = crate::GuardedVec::take_from(&mut self.out, alloc);
-        let _stack = crate::GuardedVec::take_from(&mut self.stack, alloc);
-    }
-}
-
-impl<'a> Stacks<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Stacks<'a> {
+impl Stacks {
+    pub(crate) fn new_in() -> Stacks {
         Stacks {
-            alloc,
             stack: Vec::new(),
             out: Vec::new(),
-            memo: [Memo::new_in(alloc), Memo::new_in(alloc)],
+            memo: [Memo::new_in(), Memo::new_in()],
             want: Vec::new(),
             pend: Vec::new(),
         }
@@ -221,7 +226,7 @@ impl<'a> Stacks<'a> {
     /// Interns the waiting rows at result positions `at` and above, into their places and the
     /// memo.
     #[inline(always)]
-    fn resolve_from(&mut self, tys: &mut Tys<'_>, at: u32) {
+    fn resolve_from(&mut self, tys: &mut Tys, at: u32) {
         if !self.want.is_empty() {
             self.resolve_slow(tys, at);
         }
@@ -229,7 +234,7 @@ impl<'a> Stacks<'a> {
 
     /// [`Stacks::resolve_from`]'s batch, out of the walk's loop.
     #[inline(never)]
-    fn resolve_slow(&mut self, tys: &mut Tys<'_>, at: u32) {
+    fn resolve_slow(&mut self, tys: &mut Tys, at: u32) {
         let from = self.pend.partition_point(|p| p.at < at);
         if from == self.want.len() {
             return;
@@ -246,29 +251,27 @@ impl<'a> Stacks<'a> {
 }
 
 /// The engine: the stacks of a pass and a spare set for the shifts a pass asks for.
-pub(crate) struct Engine<'a> {
-    main: Stacks<'a>,
-    spare: Stacks<'a>,
+pub(crate) struct Engine {
+    main: Stacks,
+    spare: Stacks,
 }
 
-impl<'a> Engine<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Engine<'a> {
-        Engine { main: Stacks::new_in(alloc), spare: Stacks::new_in(alloc) }
+impl Engine {
+    pub(crate) fn new_in() -> Engine {
+        Engine { main: Stacks::new_in(), spare: Stacks::new_in() }
     }
 
     /// Folds `root` with `h`, starting in context `ctx`.
     pub(crate) fn run<H: Hook>(
         &mut self,
-        tys: &mut Tys<'_>,
-        vars: &mut Vars<'_>,
+        tys: &mut Tys,
+        vars: &mut Vars,
         vo: &mut dyn VarianceOf,
         h: &mut H,
         root: Node,
         ctx: u8,
     ) -> Result<Node, H::Error> {
-        { let alloc = self.main.alloc;
-            run_on(&mut self.main, Some(&mut self.spare), tys, vars, vo, h, root, ctx, alloc)
-        }
+        run_on(&mut self.main, Some(&mut self.spare), tys, vars, vo, h, root, ctx)
     }
 }
 
@@ -280,17 +283,19 @@ fn memo_key(n: Node, depth: u32, ctx: u8) -> u64 {
     u64::from(n.bits()) | u64::from(depth) << 32 | u64::from(ctx & 3) << 62
 }
 
-#[expect(clippy::too_many_arguments, reason = "the engine's one entry: its stacks, the arena and the hook's inputs")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the engine's one entry: its stacks, the arena and the hook's inputs"
+)]
 fn run_on<H: Hook>(
-    st: &mut Stacks<'_>,
-    mut spare: Option<&mut Stacks<'_>>,
-    tys: &mut Tys<'_>,
-    vars: &mut Vars<'_>,
+    st: &mut Stacks,
+    mut spare: Option<&mut Stacks>,
+    tys: &mut Tys,
+    vars: &mut Vars,
     vo: &mut dyn VarianceOf,
     h: &mut H,
     root: Node,
     ctx: u8,
-    alloc: Alloc<'_>,
 ) -> Result<Node, H::Error> {
     st.stack.clear();
     st.out.clear();
@@ -299,7 +304,16 @@ fn run_on<H: Hook>(
     }
     st.want.clear();
     st.pend.clear();
-    st.stack.push(Frame { node: root, depth: 0, def: 0, base: 0, ctx, op: ENTER, rule: RULE_SAME, in_list: false });
+    st.stack.push(Frame {
+        node: root,
+        depth: 0,
+        def: 0,
+        base: 0,
+        ctx,
+        op: ENTER,
+        rule: RULE_SAME,
+        in_list: false,
+    });
     while let Some(f) = st.stack.pop() {
         let alias = f.ctx & IN_ALIAS != 0;
         let bank = usize::from(alias);
@@ -324,10 +338,21 @@ fn run_on<H: Hook>(
                     }
                     Step::ShiftIn(n, by) => {
                         // Shift itself never requests another landing.
-                        let Some(sp) = spare.as_deref_mut() else { panic!("blaze-ty: nested argument shift") };
+                        let Some(sp) = spare.as_deref_mut() else {
+                            panic!("blaze-ty: nested argument shift")
+                        };
                         let mut shift = Shift { by, out: false };
-                        let r = run_on(sp, None, tys, vars, &mut AllInvariant, &mut shift, n, ctx_of(Variance::Invariant), alloc)
-                            .map_err(H::landing_error)?;
+                        let r = run_on(
+                            sp,
+                            None,
+                            tys,
+                            vars,
+                            &mut AllInvariant,
+                            &mut shift,
+                            n,
+                            ctx_of(Variance::Invariant),
+                        )
+                        .map_err(H::landing_error)?;
                         if let Some(k) = key {
                             st.memo[bank].insert(k, r.bits());
                         }
@@ -351,7 +376,8 @@ fn run_on<H: Hook>(
                     let same = {
                         let old = tys.list(l);
                         let new = &st.out[base..];
-                        old.len() == new.len() && old.iter().zip(new.iter()).all(|(o, r)| o.bits() == r.bits())
+                        old.len() == new.len()
+                            && old.iter().zip(new.iter()).all(|(o, r)| o.bits() == r.bits())
                     };
                     if same {
                         n
@@ -415,9 +441,11 @@ fn run_on<H: Hook>(
 
 /// Pushes `f`'s exit and its children's entries, last child first.
 #[inline]
-fn descend(st: &mut Stacks<'_>, tys: &Tys<'_>, vo: &mut dyn VarianceOf, f: Frame) {
+fn descend(st: &mut Stacks, tys: &Tys, vo: &mut dyn VarianceOf, f: Frame) {
     let n = f.node;
-    let Some(base) = crate::ids::row(st.out.len()) else { panic!("blaze-ty: a fold's result stack is full (rule 18)") };
+    let Some(base) = crate::ids::row(st.out.len()) else {
+        panic!("blaze-ty: a fold's result stack is full (rule 18)")
+    };
     st.stack.push(Frame { op: EXIT, base, ..f });
     let v = variance_of(f.ctx);
     let alias = f.ctx & IN_ALIAS;
@@ -449,12 +477,30 @@ fn descend(st: &mut Stacks<'_>, tys: &Tys<'_>, vo: &mut dyn VarianceOf, f: Frame
     if d.b == Role::Child {
         let (pv, rule) = position(n.tag(), k, true);
         let ctx = ctx_of(v.xform(pv)) | alias;
-        st.stack.push(Frame { node: Node(b), depth, def, base: 0, ctx, op: ENTER, rule, in_list: false });
+        st.stack.push(Frame {
+            node: Node(b),
+            depth,
+            def,
+            base: 0,
+            ctx,
+            op: ENTER,
+            rule,
+            in_list: false,
+        });
     }
     if d.a == Role::Child {
         let (pv, rule) = position(n.tag(), k, false);
         let ctx = ctx_of(v.xform(pv)) | alias;
-        st.stack.push(Frame { node: Node(a), depth, def, base: 0, ctx, op: ENTER, rule, in_list: false });
+        st.stack.push(Frame {
+            node: Node(a),
+            depth,
+            def,
+            base: 0,
+            ctx,
+            op: ENTER,
+            rule,
+            in_list: false,
+        });
     }
 }
 
@@ -476,7 +522,7 @@ enum At {
 }
 
 #[inline]
-fn bound_at(tys: &Tys<'_>, n: Node, depth: u32) -> At {
+fn bound_at(tys: &Tys, n: Node, depth: u32) -> At {
     if !tys.node_flags(n).escapes(depth) {
         return At::Keep;
     }
@@ -503,7 +549,14 @@ impl Hook for Shift {
     }
 
     #[inline]
-    fn pre(&mut self, tys: &mut Tys<'_>, _: &mut Vars<'_>, n: Node, depth: u32, _: u8) -> Result<Step, FoldError> {
+    fn pre(
+        &mut self,
+        tys: &mut Tys,
+        _: &mut Vars,
+        n: Node,
+        depth: u32,
+        _: u8,
+    ) -> Result<Step, FoldError> {
         match bound_at(tys, n, depth) {
             At::Keep => Ok(Step::Keep),
             At::Descend => Ok(Step::Descend),
@@ -526,8 +579,12 @@ impl Hook for Shift {
 
 /// The replacement of an argument landing `depth` binders down.
 #[inline]
-fn landing(tys: &Tys<'_>, x: Node, depth: u32) -> Step {
-    if depth > 0 && tys.node_flags(x).escapes(0) { Step::ShiftIn(x, depth) } else { Step::Replace(x) }
+fn landing(tys: &Tys, x: Node, depth: u32) -> Step {
+    if depth > 0 && tys.node_flags(x).escapes(0) {
+        Step::ShiftIn(x, depth)
+    } else {
+        Step::Replace(x)
+    }
 }
 
 /// Generic parameters to arguments (rustc_type_ir/src/binder.rs, `ArgFolder`).
@@ -538,7 +595,9 @@ pub(crate) struct Subst {
 impl Hook for Subst {
     type Error = FoldError;
 
-    fn landing_error(error: FoldError) -> FoldError { error }
+    fn landing_error(error: FoldError) -> FoldError {
+        error
+    }
 
     #[inline(always)]
     fn skip(&self, f: Flags, _: u32) -> bool {
@@ -546,7 +605,14 @@ impl Hook for Subst {
     }
 
     #[inline]
-    fn pre(&mut self, tys: &mut Tys<'_>, _: &mut Vars<'_>, n: Node, depth: u32, _: u8) -> Result<Step, FoldError> {
+    fn pre(
+        &mut self,
+        tys: &mut Tys,
+        _: &mut Vars,
+        n: Node,
+        depth: u32,
+        _: u8,
+    ) -> Result<Step, FoldError> {
         if !tys.node_flags(n).has(Flags::PARAM) {
             return Ok(Step::Keep);
         }
@@ -585,23 +651,32 @@ pub enum BoundTo {
 /// (rustc_type_ir/src/fold.rs, `BoundVarReplacer`). The variables bound by the binder just
 /// outside the root are those of De Bruijn index equal to the depth; variables of outer
 /// binders are left as they are, as rustc does (its callers instantiate outermost binders).
-pub(crate) struct ReplaceBound<'m, 'a> {
+pub(crate) struct ReplaceBound<'m> {
     pub(crate) to: BoundTo,
     /// Fresh variables made so far, by the bound variable's index.
-    pub(crate) made: &'m mut Memo<'a>,
+    pub(crate) made: &'m mut Memo,
 }
 
-impl Hook for ReplaceBound<'_, '_> {
+impl Hook for ReplaceBound<'_> {
     type Error = FoldError;
 
-    fn landing_error(error: FoldError) -> FoldError { error }
+    fn landing_error(error: FoldError) -> FoldError {
+        error
+    }
 
     #[inline(always)]
     fn skip(&self, f: Flags, depth: u32) -> bool {
         !f.escapes(depth)
     }
 
-    fn pre(&mut self, tys: &mut Tys<'_>, vars: &mut Vars<'_>, n: Node, depth: u32, _: u8) -> Result<Step, FoldError> {
+    fn pre(
+        &mut self,
+        tys: &mut Tys,
+        vars: &mut Vars,
+        n: Node,
+        depth: u32,
+        _: u8,
+    ) -> Result<Step, FoldError> {
         if !tys.node_flags(n).escapes(depth) {
             return Ok(Step::Keep);
         }
@@ -676,7 +751,14 @@ impl Hook for Resolve {
     }
 
     #[inline]
-    fn pre(&mut self, tys: &mut Tys<'_>, vars: &mut Vars<'_>, n: Node, _: u32, _: u8) -> Result<Step, Infallible> {
+    fn pre(
+        &mut self,
+        tys: &mut Tys,
+        vars: &mut Vars,
+        n: Node,
+        _: u32,
+        _: u8,
+    ) -> Result<Step, Infallible> {
         if !tys.node_flags(n).has(Flags::TY_INFER | Flags::CT_INFER) {
             return Ok(Step::Keep);
         }
@@ -705,7 +787,7 @@ impl Hook for Resolve {
 }
 
 /// The variable node of `v`'s root, or `Keep` when `v` is the root.
-pub(crate) fn root_var(tys: &mut Tys<'_>, vars: &Vars<'_>, t: Table, v: u32) -> Step {
+pub(crate) fn root_var(tys: &mut Tys, vars: &Vars, t: Table, v: u32) -> Step {
     let r = vars.root(t, v);
     if r == v {
         return Step::Keep;
@@ -714,7 +796,7 @@ pub(crate) fn root_var(tys: &mut Tys<'_>, vars: &Vars<'_>, t: Table, v: u32) -> 
 }
 
 /// The node of variable `v` of table `t`.
-pub(crate) fn var_node(tys: &mut Tys<'_>, t: Table, v: u32) -> Node {
+pub(crate) fn var_node(tys: &mut Tys, t: Table, v: u32) -> Node {
     match t {
         Table::Ty => tys.ty_var(v).node(),
         Table::Int => tys.int_var(v).node(),
@@ -726,7 +808,7 @@ pub(crate) fn var_node(tys: &mut Tys<'_>, t: Table, v: u32) -> Node {
 #[cfg(test)]
 #[test]
 fn shift_out_cannot_capture_a_variable_under_a_signature() {
-    let mut cx = crate::TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = crate::TyCx::new_in();
     let local = cx.tys.bound(0, 0);
     let outer = cx.tys.bound(1, 0);
     let sig = cx.tys.mk_ty_list(&[local, outer]);
@@ -740,7 +822,7 @@ fn shift_out_cannot_capture_a_variable_under_a_signature() {
 #[test]
 #[should_panic(expected = "bound variable index overflow")]
 fn shift_in_cannot_merge_distinct_debruijn_indices() {
-    let mut cx = crate::TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = crate::TyCx::new_in();
     let outer = cx.tys.bound(u32::MAX, 0);
     cx.shift_in(outer.node(), 1);
 }
@@ -748,7 +830,7 @@ fn shift_in_cannot_merge_distinct_debruijn_indices() {
 #[cfg(test)]
 #[test]
 fn landing_an_argument_reports_overflow_and_leaves_the_engine_reusable() {
-    let mut cx = crate::TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = crate::TyCx::new_in();
     let param = cx.tys.param(0);
     let outer = cx.tys.bound(1, 0);
     let sig = cx.tys.mk_ty_list(&[param, outer]);
@@ -768,7 +850,7 @@ fn landing_an_argument_reports_overflow_and_leaves_the_engine_reusable() {
 #[cfg(test)]
 #[test]
 fn shared_signatures_publish_substitutions_before_revisiting_siblings() {
-    let mut cx = crate::TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = crate::TyCx::new_in();
     let mut generic = cx.tys.param(0);
     let mut concrete = Ty::BOOL;
     for _ in 0..64 {
@@ -784,7 +866,7 @@ fn shared_signatures_publish_substitutions_before_revisiting_siblings() {
 #[cfg(test)]
 #[test]
 fn wide_fold_keeps_all_completed_keys_until_clear() {
-    let mut stacks = Stacks::new_in(blaze_own::testing::heap().alloc());
+    let mut stacks = Stacks::new_in();
     let memo = &mut stacks.memo[0];
     let node = Ty::BOOL.node();
     for depth in [0, 1 << 24, 1 << 29, crate::ids::MOST_ROWS] {
@@ -794,7 +876,10 @@ fn wide_fold_keeps_all_completed_keys_until_clear() {
     }
     for depth in [0, 1 << 24, 1 << 29, crate::ids::MOST_ROWS] {
         for variance in 0..4 {
-            assert_eq!(memo.get(memo_key(node, depth, variance)), Some(depth + u32::from(variance)));
+            assert_eq!(
+                memo.get(memo_key(node, depth, variance)),
+                Some(depth + u32::from(variance))
+            );
         }
     }
     memo.clear();

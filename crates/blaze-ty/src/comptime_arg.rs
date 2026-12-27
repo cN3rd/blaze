@@ -1,8 +1,6 @@
 //! A shared representation for `const` and `comptime` arguments after evaluation.
 //! Symbolic integer arithmetic is normalized separately, within one parameter scope.
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
 use alloc::vec::Vec;
 
 use crate::{ArgKind, ConstKind, Ty, TyCx};
@@ -22,7 +20,7 @@ pub enum ComptimeArg {
 
 impl ComptimeArg {
     /// Preserve type arguments verbatim. Only evaluated scalar constants have bits.
-    pub fn from_arg_kind(cx: &TyCx<'_>, arg: ArgKind) -> Option<Self> {
+    pub fn from_arg_kind(cx: &TyCx, arg: ArgKind) -> Option<Self> {
         match arg {
             ArgKind::Ty(ty) => Some(Self::Type(ty)),
             ArgKind::Region(_) => None,
@@ -40,7 +38,7 @@ impl ComptimeArg {
     }
 
     /// Intern the scalar in the arena that owns its type.
-    pub fn to_arg_kind(self, cx: &mut TyCx<'_>) -> ArgKind {
+    pub fn to_arg_kind(self, cx: &mut TyCx) -> ArgKind {
         match self {
             Self::Type(ty) => ArgKind::Ty(ty),
             Self::Value(value) => ArgKind::Const(cx.tys.const_value(value.ty, value.bits)),
@@ -57,24 +55,23 @@ pub struct LinearConstTerm {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinearConstError {
     Overflow,
-    Alloc(AllocFailure),
 }
 
 /// An offset plus one nonzero coefficient per parameter, in increasing parameter order.
 /// Arithmetic is exact within i128. Callers must check target bounds separately.
 #[derive(Debug, PartialEq, Eq, Hash)]
-pub struct LinearConstExpr<'a> {
+pub struct LinearConstExpr {
     offset: i128,
     terms: Vec<LinearConstTerm>,
 }
 
-impl<'a> LinearConstExpr<'a> {
-    pub const fn constant(offset: i128, alloc: Alloc<'a>) -> Self {
+impl LinearConstExpr {
+    pub const fn constant(offset: i128) -> Self {
         Self { offset, terms: Vec::new() }
     }
 
-    pub fn param(param: u32, alloc: Alloc<'a>) -> Result<Self, LinearConstError> {
-        let mut expr = Self::constant(0, alloc);
+    pub fn param(param: u32) -> Result<Self, LinearConstError> {
+        let mut expr = Self::constant(0);
         expr.push(param, 1)?;
         Ok(expr)
     }
@@ -94,22 +91,22 @@ impl<'a> LinearConstExpr<'a> {
         Ok(())
     }
 
-    pub fn add(&self, rhs: &LinearConstExpr<'_>) -> Result<Self, LinearConstError> {
+    pub fn add(&self, rhs: &LinearConstExpr) -> Result<Self, LinearConstError> {
         self.merge(rhs, i128::checked_add)
     }
 
-    pub fn sub(&self, rhs: &LinearConstExpr<'_>) -> Result<Self, LinearConstError> {
+    pub fn sub(&self, rhs: &LinearConstExpr) -> Result<Self, LinearConstError> {
         self.merge(rhs, i128::checked_sub)
     }
 
     // Merge in one pass. Subtract overlapping terms directly so MIN - MIN cancels.
     fn merge(
         &self,
-        rhs: &LinearConstExpr<'_>,
+        rhs: &LinearConstExpr,
         combine: impl Fn(i128, i128) -> Option<i128>,
     ) -> Result<Self, LinearConstError> {
         let offset = combine(self.offset, rhs.offset).ok_or(LinearConstError::Overflow)?;
-        let mut out = Self::constant(offset, *self.terms.allocator());
+        let mut out = Self::constant(offset);
         let (mut left, mut right) = (self.terms(), rhs.terms());
         loop {
             let (param, a, b) = match (left, right) {
@@ -139,7 +136,7 @@ impl<'a> LinearConstExpr<'a> {
 
     pub fn scale(&self, factor: i128) -> Result<Self, LinearConstError> {
         let offset = self.offset.checked_mul(factor).ok_or(LinearConstError::Overflow)?;
-        let mut out = Self::constant(offset, *self.terms.allocator());
+        let mut out = Self::constant(offset);
         if factor != 0 {
             for term in self.terms() {
                 let coeff = term.coeff.checked_mul(factor).ok_or(LinearConstError::Overflow)?;
@@ -153,14 +150,13 @@ impl<'a> LinearConstExpr<'a> {
 #[cfg(test)]
 mod tests {
     use blaze_id::{ContentId, ItemKey};
-    use blaze_own::testing::heap;
 
     use super::{ComptimeArg, ComptimeValue, LinearConstError, LinearConstExpr, LinearConstTerm};
     use crate::{ArgKind, Const, List, Region, Ty, TyCx, UintTy};
 
     #[test]
     fn type_and_evaluated_const_round_trip() {
-        let mut cx = TyCx::new_in(heap().alloc());
+        let mut cx = TyCx::new_in();
         let ty = Ty::uint(UintTy::U128);
         let scalar = cx.tys.const_value(ty, u128::MAX);
         let value = ComptimeValue { ty, bits: u128::MAX };
@@ -181,10 +177,9 @@ mod tests {
 
     #[test]
     fn normalized_array_lengths() -> Result<(), LinearConstError> {
-        let alloc = heap().alloc();
-        let n = LinearConstExpr::param(1, alloc)?;
-        let m = LinearConstExpr::param(0, alloc)?;
-        let c = |offset| LinearConstExpr::constant(offset, alloc);
+        let n = LinearConstExpr::param(1)?;
+        let m = LinearConstExpr::param(0)?;
+        let c = LinearConstExpr::constant;
         let sum = n.add(&m)?;
         assert_eq!(sum, m.add(&n)?);
         assert_eq!(

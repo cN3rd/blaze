@@ -1,36 +1,21 @@
+use alloc::vec::Vec;
 use core::mem::{offset_of, size_of};
 
+use crate::{
+    AlignedIn, FormatError, HEADER_LEN, Own, Part, Persist, Record, Rel, SchemaHash, Slice,
+    SpanRef, Str, Writer, WriterOpts, buffer_id, header, must_err, must_ok, must_some, open,
+    open_as, open_verified, read_verified, schema, schema_of, to_bytes,
+};
 use blaze_format_core::declared::{self, Fields, Reflected, assert_declared};
 use blaze_format_core::derive_record::usize_to_u64;
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
 
-use crate::test_writer::{TestBytes, TestHeap};
-use crate::{
-    AlignedIn, FormatError, HEADER_LEN, Part, Persist, Record, Rel, SchemaHash, Slice, SpanRef,
-    Str, WriteBuffer, Writer, WriterIn, WriterOpts, buffer_id, header, must_err, must_ok, must_some,
-    open, open_as, open_verified, read_verified, schema, schema_of, to_bytes,
-};
+type Spans = crate::Spans;
+type Aligned = AlignedIn;
 
-/// The test's allocator (D170 C1: a test names one too).
-fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
-
-/// The test's allocator that may cross threads: a [`Persist`] value's (`Spans`).
-fn shared() -> SharedAlloc<'static> {
-    blaze_own::testing::heap().shared()
-}
-
-/// A span table on the test's heap.
-type Spans = crate::Spans<SharedAlloc<'static>>;
-
-type Aligned = AlignedIn<Alloc<'static>>;
-
-/// `bytes` at the format's alignment, on the test's heap.
+/// `bytes` at the format's alignment.
 fn aligned(bytes: &[u8]) -> Aligned {
-    AlignedIn::copy_from(bytes, heap())
+    AlignedIn::copy_from(bytes)
 }
 
 #[test]
@@ -49,10 +34,7 @@ fn plain_records_are_checked_by_their_bounds() {
     let buffer = aligned(&written(1));
     let root = must_ok(open::<Root>(&buffer), "open");
     assert_eq!(root.numbers.get(&buffer), &[1, 2, 3]);
-    assert!(matches!(
-        open::<Root>(&aligned(&written(2))),
-        Err(FormatError::Invalid { .. })
-    ));
+    assert!(matches!(open::<Root>(&aligned(&written(2))), Err(FormatError::Invalid { .. })));
 }
 
 #[test]
@@ -76,11 +58,11 @@ fn a_verified_open_reads_only_the_buffer_its_key_names() {
         Err(FormatError::Schema { .. })
     ));
 
-    let mut spans = Spans::new_in(ContentId::of("blaze v2 test 1", b"fn main"), shared());
+    let mut spans = Spans::new(ContentId::of("blaze v2 test 1", b"fn main"));
     must_ok(spans.push(3, 4), "append span");
-    let bytes = aligned(&to_bytes(&spans, TestHeap));
+    let bytes = aligned(&to_bytes(&spans, Own));
     let read = must_ok(read_verified::<Spans>(&bytes, buffer_id(&bytes)), "read_verified");
-    assert_eq!(read.to_spans_in(shared()), spans);
+    assert_eq!(read.to_spans(), spans);
     assert!(matches!(read_verified::<Spans>(&bytes, key), Err(FormatError::Hash { .. })));
 }
 
@@ -134,18 +116,21 @@ struct Root {
 
 impl Root {
     const LEAF: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("leaf");
-    const NUMBERS: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("numbers");
+    const NUMBERS: usize =
+        Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("numbers");
     const NAME: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("name");
     const NONE: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("none");
-    const LEAVES: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("leaves");
+    const LEAVES: usize =
+        Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("leaves");
 }
 
 const _: () = assert!(
-    size_of::<Root>() == size_of::<Rel<Leaf>>()
-        + size_of::<Slice<u32>>()
-        + size_of::<Str>()
-        + size_of::<Rel<Leaf>>()
-        + size_of::<Slice<Leaf>>(),
+    size_of::<Root>()
+        == size_of::<Rel<Leaf>>()
+            + size_of::<Slice<u32>>()
+            + size_of::<Str>()
+            + size_of::<Rel<Leaf>>()
+            + size_of::<Slice<Leaf>>(),
     "Root has padding: order its fields by alignment",
 );
 
@@ -174,11 +159,11 @@ impl declared::Declared for Root {
 
 const _: () = assert_declared::<Root>();
 
-fn written(flag: u8) -> TestBytes {
-    written_by(Writer::new(WriterOpts { schema: Root::SCHEMA, alloc: TestHeap, capacity: None }), flag)
+fn written(flag: u8) -> Vec<u8> {
+    written_by(Writer::new(WriterOpts { schema: Root::SCHEMA, alloc: Own, capacity: None }), flag)
 }
 
-fn written_by(mut out: Writer<TestHeap>, flag: u8) -> TestBytes {
+fn written_by(mut out: Writer<Own>, flag: u8) -> Vec<u8> {
     let leaf = out.push(&Leaf { value: 7, flag: true, pad: [0; 7] });
     let numbers = out.push_slice(&[1u32, 2, 3]);
     let name = out.push_str("blaze");
@@ -328,7 +313,7 @@ const _: () = assert_declared::<Nodes>();
 #[test]
 fn a_get_after_open_checks_only_what_it_reaches_directly() {
     const NODES: usize = 50;
-    let mut out = Writer::new(WriterOpts { schema: Nodes::SCHEMA, alloc: TestHeap, capacity: None });
+    let mut out = Writer::new(WriterOpts { schema: Nodes::SCHEMA, alloc: Own, capacity: None });
     let parts: [(u64, u64); NODES] = core::array::from_fn(|n| {
         let n = must_ok(u32::try_from(n), "node index fits in u32");
         (
@@ -407,7 +392,7 @@ fn not_a_buffer_is_refused() {
     let mut longer = written(1);
     longer.extend_from_slice(&[0; 16]);
     assert!(matches!(open::<Root>(&aligned(&longer)), Err(FormatError::Header(_))));
-    let mut shifted = TestHeap.buffer(bytes.len() + 1);
+    let mut shifted = Vec::with_capacity(bytes.len() + 1);
     shifted.extend_from_slice(&[0]);
     shifted.extend_from_slice(&bytes);
     let shifted = aligned(&shifted);
@@ -423,9 +408,12 @@ fn an_invalid_value_is_refused() {
     assert!(matches!(open::<Root>(&buffer), Err(FormatError::Invalid { .. })));
 }
 
-fn with_root(edit: impl FnOnce(&mut TestBytes, usize)) -> Aligned {
+fn with_root(edit: impl FnOnce(&mut [u8], usize)) -> Aligned {
     let mut bytes = written(1);
-    let root = must_ok(usize::try_from(must_ok(header(&aligned(&bytes)), "read header").root), "root fits in buffer");
+    let root = must_ok(
+        usize::try_from(must_ok(header(&aligned(&bytes)), "read header").root),
+        "root fits in buffer",
+    );
     edit(&mut bytes, root);
     aligned(&bytes)
 }
@@ -485,11 +473,11 @@ fn following_into_another_buffer_is_refused() {
 #[test]
 fn spans_round_trip() {
     let anchor = ContentId::of("blaze v2 test 1", b"fn main");
-    let mut spans = Spans::new_in(anchor, shared());
+    let mut spans = Spans::new(anchor);
     let a = must_ok(spans.push(0, 7), "append span");
     let b = must_ok(spans.push(3, 2), "append span");
     assert_eq!(b, SpanRef { anchor, index: 1 });
-    let bytes = aligned(&to_bytes(&spans, TestHeap));
+    let bytes = aligned(&to_bytes(&spans, Own));
     let read = must_ok(Spans::read(&bytes), "read spans");
     assert_eq!(read.anchor, anchor);
     assert_eq!(read.spans, spans.as_slice());
@@ -497,9 +485,9 @@ fn spans_round_trip() {
     assert_eq!(read.get(b).map(|it| (it.start, it.len)), Some((3, 2)));
     let other = SpanRef { anchor: ContentId::of("blaze v2 test 1", b"fn other"), index: 0 };
     assert_eq!(read.get(other), None);
-    assert_eq!(read.to_spans_in(shared()), spans);
-    let empty = Spans::new_in(anchor, shared());
-    let bytes = aligned(&to_bytes(&empty, TestHeap));
+    assert_eq!(read.to_spans(), spans);
+    let empty = Spans::new(anchor);
+    let bytes = aligned(&to_bytes(&empty, Own));
     assert_eq!(must_ok(Spans::read(&bytes), "read spans").spans, &[]);
 }
 

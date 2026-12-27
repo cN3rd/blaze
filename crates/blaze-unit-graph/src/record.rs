@@ -18,20 +18,23 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
+use alloc::string::String;
+use alloc::vec::Vec;
 mod resolution;
 
 use core::fmt;
 
+use alloc::collections::TryReserveError;
 use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::layout::Entry;
 use blaze_manifest::lock::LockId;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
 use edition::{Edition, PackageEdition};
 
 use crate::resolve::unit_cfg;
-use crate::{Ask, CfgAtom, ExtraUnit, HostFeatureSide, LeftOut, LeftOutKind, PackageMeta, Resolver, Scratch, TargetDesc, Text, Unit, UnitDep, UnitGraph, UnitId, UnitKind, try_scratch_capacity};
+use crate::{
+    Ask, CfgAtom, ExtraUnit, HostFeatureSide, LeftOut, LeftOutKind, PackageMeta, Resolver,
+    TargetDesc, Unit, UnitDep, UnitGraph, UnitId, UnitKind,
+};
 
 /// The record's form. A change to it is a new magic; an older one is refused by it.
 /// `BUG2`: each package's `CARGO_PKG_*` metadata after the unavailable ids. `BUG3`: no
@@ -70,7 +73,11 @@ impl fmt::Display for NotItsCfg {
         if self.unit.0 == u32::MAX {
             return f.write_str("cannot represent or allocate the unit graph record");
         }
-        write!(f, "unit {}'s cfg set is not the one its platform, features and kind make", self.unit.0)
+        write!(
+            f,
+            "unit {}'s cfg set is not the one its platform, features and kind make",
+            self.unit.0
+        )
     }
 }
 
@@ -94,7 +101,9 @@ impl InvalidRow {
 impl From<InvalidRow> for NotItsCfg {
     fn from(error: InvalidRow) -> Self {
         match error {
-            InvalidRow::MetadataOrder | InvalidRow::OmissionOrder | InvalidRow::EmptyOmission => RECORD_FAILURE,
+            InvalidRow::MetadataOrder | InvalidRow::OmissionOrder | InvalidRow::EmptyOmission => {
+                RECORD_FAILURE
+            }
         }
     }
 }
@@ -116,7 +125,13 @@ impl<'a> RecordOrder<'a> {
         Ok(())
     }
 
-    fn omitted(&mut self, package: LockId, kind: LeftOutKind, name: &'a str, off: usize) -> Result<(), InvalidRow> {
+    fn omitted(
+        &mut self,
+        package: LockId,
+        kind: LeftOutKind,
+        name: &'a str,
+        off: usize,
+    ) -> Result<(), InvalidRow> {
         if off == 0 {
             return Err(InvalidRow::EmptyOmission);
         }
@@ -132,9 +147,14 @@ impl<'a> RecordOrder<'a> {
 /// The graph's bytes. Each unit's cfg set is not written: it is its platform's atoms (the two
 /// platforms are written once), its features and its kind's flags, remade on decode; a unit
 /// whose cfg is other than that is [`NotItsCfg`].
-pub fn encode<'g, 'r>(graph: &UnitGraph<'g>, target: &TargetDesc<'g>, host: &TargetDesc<'g>, alloc: Alloc<'r>) -> Result<Scratch<'r, u8>, NotItsCfg> {
+pub fn encode(
+    graph: &UnitGraph,
+    target: &TargetDesc,
+    host: &TargetDesc,
+) -> Result<Vec<u8>, NotItsCfg> {
     let refused = RECORD_FAILURE;
-    let bytes = try_scratch_capacity(1024, alloc)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve(1024)?;
     let mut w = Writer(bytes);
     w.bytes(MAGIC)?;
     w.u8(resolver_tag(graph.resolver))?;
@@ -152,7 +172,7 @@ pub fn encode<'g, 'r>(graph: &UnitGraph<'g>, target: &TargetDesc<'g>, host: &Tar
     w.count(graph.units.len())?;
     // The same walk as decode checks bounds on both dependency and script
     // edges before following them, including the reserved no-script sentinel.
-    if crate::cycle(graph.units.as_slice(), alloc)?.is_some() {
+    if crate::cycle(graph.units.as_slice())?.is_some() {
         return Err(refused);
     }
     // count has already established that every position fits a non-sentinel UnitId.
@@ -241,13 +261,13 @@ pub fn encode<'g, 'r>(graph: &UnitGraph<'g>, target: &TargetDesc<'g>, host: &Tar
     Ok(w.0)
 }
 
-fn is_test(kind: &UnitKind<'_>) -> bool {
+fn is_test(kind: &UnitKind) -> bool {
     crate::extra::has_test_cfg(kind)
 }
 
 /// Whether `unit`'s cfg is the exact sorted, deduplicated set [`crate::resolve::unit_cfg`] makes
 /// on `desc`, verified in-place with zero heap allocations.
-fn cfg_is<'a>(unit: &Unit<'a>, desc: &TargetDesc<'a>) -> bool {
+fn cfg_is(unit: &Unit, desc: &TargetDesc) -> bool {
     // `unit_cfg` always produces strictly sorted, deduplicated atoms.
     if !unit.cfg.as_slice().windows(2).all(|pair| matches!(pair, [a, b] if a < b)) {
         return false;
@@ -256,8 +276,11 @@ fn cfg_is<'a>(unit: &Unit<'a>, desc: &TargetDesc<'a>) -> bool {
     let unwinds = crate::resolve::ignores_profile_panic(&unit.kind);
     let proc_macro = unit.kind == UnitKind::ProcMacro;
     let has_unit_atom = |name: &str, value: Option<&str>| {
-        unit.cfg.as_slice()
-            .binary_search_by(|atom| atom.name.as_str().cmp(name).then_with(|| atom.value.as_deref().cmp(&value)))
+        unit.cfg
+            .as_slice()
+            .binary_search_by(|atom| {
+                atom.name.as_str().cmp(name).then_with(|| atom.value.as_deref().cmp(&value))
+            })
             .is_ok()
     };
     // 1. Every atom `unit_cfg` emits must be present in `unit.cfg`.
@@ -289,7 +312,10 @@ fn cfg_is<'a>(unit: &Unit<'a>, desc: &TargetDesc<'a>) -> bool {
     // 2. Every atom present in `unit.cfg` must be justified by one of the sources above.
     // Stage-0's structural slice comparison cannot use Text's lexical Ord.
     // Compare the same string views as the binary search below.
-    let features_sorted = unit.features.as_slice().windows(2)
+    let features_sorted = unit
+        .features
+        .as_slice()
+        .windows(2)
         .all(|pair| matches!(pair, [a, b] if a.as_str() <= b.as_str()));
     for atom in unit.cfg.iter() {
         let name = atom.name.as_str();
@@ -301,12 +327,16 @@ fn cfg_is<'a>(unit: &Unit<'a>, desc: &TargetDesc<'a>) -> bool {
             || (name == "feature"
                 && val.is_some_and(|f| {
                     if features_sorted {
-                        unit.features.as_slice().binary_search_by(|feat| feat.as_str().cmp(f)).is_ok()
+                        unit.features
+                            .as_slice()
+                            .binary_search_by(|feat| feat.as_str().cmp(f))
+                            .is_ok()
                     } else {
                         unit.features.iter().any(|feat| feat.as_str() == f)
                     }
                 }))
-            || (!(unwinds && name == crate::resolve::PANIC_KEY) && desc.cfg.as_slice().binary_search(atom).is_ok());
+            || (!(unwinds && name == crate::resolve::PANIC_KEY)
+                && desc.cfg.as_slice().binary_search(atom).is_ok());
         if !expected {
             return false;
         }
@@ -328,15 +358,15 @@ impl fmt::Display for RecordRefused {
 }
 
 /// A record read back: the graph and the two platforms it was made for.
-pub struct Decoded<'a> {
-    pub graph: UnitGraph<'a>,
-    pub target: TargetDesc<'a>,
-    pub host: TargetDesc<'a>,
+pub struct Decoded {
+    pub graph: UnitGraph,
+    pub target: TargetDesc,
+    pub host: TargetDesc,
 }
 
 /// The graph of a record's bytes, every length, tag and unit index checked.
-pub fn decode<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Decoded<'a>, RecordRefused> {
-    let mut r = Reader { bytes, at: 0, alloc };
+pub fn decode(bytes: &[u8]) -> Result<Decoded, RecordRefused> {
+    let mut r = Reader { bytes, at: 0 };
     if r.take(4)? != MAGIC {
         return Err(RecordRefused { at: 0, why: "another magic (an older form, or not a record)" });
     }
@@ -349,7 +379,7 @@ pub fn decode<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Decoded<'a>, RecordR
     let target = r.platform()?;
     let host = r.platform()?;
     let n = r.count(38)?;
-    let mut units: Scratch<'a, Unit<'a>> = r.column(n)?;
+    let mut units: Vec<Unit> = r.column(n)?;
     for _ in 0..n {
         let package = LockId(r.u32()?);
         let name = r.text()?;
@@ -368,11 +398,16 @@ pub fn decode<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Decoded<'a>, RecordR
                     return r.refuse("unknown target flags");
                 }
                 let nr = r.count(4)?;
-                let mut required_features: Scratch<'a, Text<'a>> = r.column(nr)?;
+                let mut required_features: Vec<String> = r.column(nr)?;
                 for _ in 0..nr {
                     required_features.push(r.text()?);
                 }
-                let extra = ExtraUnit { name, harness: flags & 1 != 0, test: flags & 2 != 0, required_features };
+                let extra = ExtraUnit {
+                    name,
+                    harness: flags & 1 != 0,
+                    test: flags & 2 != 0,
+                    required_features,
+                };
                 match tag {
                     6 => UnitKind::IntegrationTest(extra),
                     7 => UnitKind::Example(extra),
@@ -390,17 +425,24 @@ pub fn decode<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Decoded<'a>, RecordR
         let root = r.root()?;
         let root = r.owned(root)?;
         let nf = r.count(4)?;
-        let mut features: Scratch<'a, Text<'a>> = r.column(nf)?;
+        let mut features: Vec<String> = r.column(nf)?;
         for _ in 0..nf {
             features.push(r.text()?);
         }
         let for_host = flags & 1 != 0;
-        let feature_side = if flags & 2 != 0 { HostFeatureSide::Host } else { HostFeatureSide::Target };
+        let feature_side =
+            if flags & 2 != 0 { HostFeatureSide::Host } else { HostFeatureSide::Target };
         let desc = if for_host { &host } else { &target };
-        let cfg = unit_cfg(desc, features.as_slice(), is_test(&kind), crate::resolve::ignores_profile_panic(&kind), kind == UnitKind::ProcMacro, alloc)
-            .map_err(|error| r.allocation(error, "cannot allocate unit cfg"))?;
+        let cfg = unit_cfg(
+            desc,
+            features.as_slice(),
+            is_test(&kind),
+            crate::resolve::ignores_profile_panic(&kind),
+            kind == UnitKind::ProcMacro,
+        )
+        .map_err(|error| r.allocation(error, "cannot allocate unit cfg"))?;
         let nd = r.count(8)?;
-        let mut deps: Scratch<'a, UnitDep<'a>> = r.column(nd)?;
+        let mut deps: Vec<UnitDep> = r.column(nd)?;
         for _ in 0..nd {
             let name = r.text()?;
             let unit = r.unit(n)?;
@@ -435,18 +477,18 @@ pub fn decode<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Decoded<'a>, RecordR
     }
     let mut order = RecordOrder::default();
     let nm = r.count(36)?;
-    let mut meta: Scratch<'a, (LockId, PackageMeta<'a>)> = r.column(nm)?;
+    let mut meta: Vec<(LockId, PackageMeta)> = r.column(nm)?;
     for _ in 0..nm {
         let id = LockId(r.u32()?);
         order.metadata(id).map_err(|error| error.at(r.at))?;
-        let mut values: [Text<'a>; 8] = core::array::from_fn(|_| String::new());
+        let mut values: [String; 8] = core::array::from_fn(|_| String::new());
         for value in values.iter_mut() {
             *value = r.text()?;
         }
         meta.push((id, PackageMeta::new(values)));
     }
     let nl = r.count(21)?;
-    let mut left_out: Scratch<'a, LeftOut<'a>> = r.column(nl)?;
+    let mut left_out: Vec<LeftOut> = r.column(nl)?;
     for _ in 0..nl {
         let package = LockId(r.u32()?);
         let package_name = r.text()?;
@@ -461,7 +503,7 @@ pub fn decode<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Decoded<'a>, RecordR
         let no = r.count(4)?;
         order.omitted(package, kind, name, no).map_err(|error| error.at(r.at))?;
         let name = r.owned(name)?;
-        let mut off: Scratch<'a, Text<'a>> = r.column(no)?;
+        let mut off: Vec<String> = r.column(no)?;
         for _ in 0..no {
             off.push(r.text()?);
         }
@@ -470,7 +512,10 @@ pub fn decode<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Decoded<'a>, RecordR
     if r.at != bytes.len() {
         return r.refuse("bytes after the record");
     }
-    if crate::cycle(units.as_slice(), alloc).map_err(|error| r.allocation(error, "cannot allocate cycle walk"))?.is_some() {
+    if crate::cycle(units.as_slice())
+        .map_err(|error| r.allocation(error, "cannot allocate cycle walk"))?
+        .is_some()
+    {
         return r.refuse("cycle in unit dependencies");
     }
     Ok(Decoded { graph: UnitGraph { units, resolver, meta, left_out }, target, host })
@@ -494,8 +539,14 @@ impl ScannedKind<'_> {
     pub const fn has_test_cfg(&self) -> bool {
         match *self {
             ScannedKind::Test { .. } => true,
-            ScannedKind::IntegrationTest { harness, .. } | ScannedKind::Bench { harness, .. } => harness,
-            ScannedKind::Lib | ScannedKind::ProcMacro | ScannedKind::Bin(_) | ScannedKind::BuildScript | ScannedKind::Example { .. } => false,
+            ScannedKind::IntegrationTest { harness, .. } | ScannedKind::Bench { harness, .. } => {
+                harness
+            }
+            ScannedKind::Lib
+            | ScannedKind::ProcMacro
+            | ScannedKind::Bin(_)
+            | ScannedKind::BuildScript
+            | ScannedKind::Example { .. } => false,
         }
     }
 }
@@ -521,8 +572,8 @@ pub struct ScannedUnit<'b> {
 /// (magic, version, platforms, unit indices, UTF-8, metadata order, left-out order, trailing
 /// bytes) while borrowing every string directly from `bytes` and skipping `unit_cfg`, `deps`,
 /// `meta`, and `left_out` allocations. Only [`decode`] checks the graph for cycles.
-pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'a, ScannedUnit<'b>>, RecordRefused> {
-    let mut r = Reader { bytes, at: 0, alloc };
+pub fn scan_units<'b>(bytes: &'b [u8]) -> Result<Vec<ScannedUnit<'b>>, RecordRefused> {
+    let mut r = Reader { bytes, at: 0 };
     if r.take(4)? != MAGIC {
         return Err(RecordRefused { at: 0, why: "another magic (an older form, or not a record)" });
     }
@@ -533,9 +584,9 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
     let target_has_test = r.skip_platform()?;
     let host_has_test = r.skip_platform()?;
     let n = r.count(38)?;
-    let mut units: Scratch<'a, ScannedUnit<'b>> = r.column(n)?;
-    let mut req_scratch = crate::scratch(alloc);
-    let mut feat_scratch = crate::scratch(alloc);
+    let mut units: Vec<ScannedUnit<'b>> = r.column(n)?;
+    let mut req_scratch = Vec::new();
+    let mut feat_scratch = Vec::new();
     for index in 0..n {
         let _package = r.u32()?;
         let name = r.str_ref()?;
@@ -557,7 +608,9 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
                     return r.refuse("unknown target flags");
                 }
                 let nr = r.count(4)?;
-                req_scratch.values_mut().try_reserve(nr).map_err(|error| r.allocation(error.into(), "cannot allocate feature scan"))?;
+                req_scratch
+                    .try_reserve(nr)
+                    .map_err(|error| r.allocation(error.into(), "cannot allocate feature scan"))?;
                 for _ in 0..nr {
                     let required = r.str_ref()?;
                     // Resolution::required_off already checked dep/feature before
@@ -589,7 +642,9 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
             true
         } else {
             feat_scratch.clear();
-            feat_scratch.values_mut().try_reserve(nf).map_err(|error| r.allocation(error.into(), "cannot allocate feature scan"))?;
+            feat_scratch
+                .try_reserve(nf)
+                .map_err(|error| r.allocation(error.into(), "cannot allocate feature scan"))?;
             for _ in 0..nf {
                 feat_scratch.push(r.str_ref()?);
             }
@@ -603,12 +658,22 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
         let kind = match (simple_kind, extra_info) {
             (Some(k), None) => k,
             (Some(_), Some(_)) => return r.refuse("conflicting unit kinds"),
-            (None, Some((6, target_name, harness, test))) => ScannedKind::IntegrationTest { name: target_name, harness, test, required_features_met },
-            (None, Some((7, target_name, harness, test))) => ScannedKind::Example { name: target_name, harness, test, required_features_met },
-            (None, Some((_, target_name, harness, test))) => ScannedKind::Bench { name: target_name, harness, test, required_features_met },
+            (None, Some((6, target_name, harness, test))) => ScannedKind::IntegrationTest {
+                name: target_name,
+                harness,
+                test,
+                required_features_met,
+            },
+            (None, Some((7, target_name, harness, test))) => {
+                ScannedKind::Example { name: target_name, harness, test, required_features_met }
+            }
+            (None, Some((_, target_name, harness, test))) => {
+                ScannedKind::Bench { name: target_name, harness, test, required_features_met }
+            }
             (None, None) => return r.refuse("no such unit kind"),
         };
-        let has_test_cfg = (if for_host { host_has_test } else { target_has_test }) || kind.has_test_cfg();
+        let has_test_cfg =
+            (if for_host { host_has_test } else { target_has_test }) || kind.has_test_cfg();
         let nd = r.count(8)?;
         for _ in 0..nd {
             r.str_ref()?;
@@ -626,7 +691,18 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
             }
             _ => return r.refuse("a links tag"),
         }
-        units.push(ScannedUnit { index, name, version, kind, for_host, edition, crate_name, root, has_test_cfg, has_build_script });
+        units.push(ScannedUnit {
+            index,
+            name,
+            version,
+            kind,
+            for_host,
+            edition,
+            crate_name,
+            root,
+            has_test_cfg,
+            has_build_script,
+        });
     }
     let nm = r.count(36)?;
     let mut order = RecordOrder::default();
@@ -717,7 +793,7 @@ impl Source {
     }
 
     /// The target's or the host's description (`role`: `"target"` or `"host"`).
-    pub fn platform(&mut self, role: &str, desc: &TargetDesc<'_>) -> &mut Source {
+    pub fn platform(&mut self, role: &str, desc: &TargetDesc) -> &mut Source {
         let TargetDesc { triple, cfg } = desc;
         self.0.part(role.as_bytes()).part(triple.as_bytes());
         self.count(cfg.len());
@@ -733,7 +809,7 @@ impl Source {
 
     /// What was asked: the roots (positions in the lock, which the lock's bytes fix), the
     /// features and the flags.
-    pub fn ask(&mut self, ask: &Ask<'_>) -> &mut Source {
+    pub fn ask(&mut self, ask: &Ask) -> &mut Source {
         let Ask { roots, features, all_features, no_default_features, tests } = ask;
         self.0.part(b"ask");
         self.count(roots.len());
@@ -756,17 +832,15 @@ impl Source {
     }
 }
 
-struct Writer<'a>(Scratch<'a, u8>);
+struct Writer(Vec<u8>);
 
 const RECORD_FAILURE: NotItsCfg = NotItsCfg { unit: UnitId(u32::MAX) };
 
 // The public encoder reserves one ID for all failures outside a particular
 // unit's cfg. Keep that contract in one place, including allocation overflow.
-impl From<AllocFailure> for NotItsCfg {
-    fn from(error: AllocFailure) -> Self {
-        match error {
-            AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => RECORD_FAILURE,
-        }
+impl From<TryReserveError> for NotItsCfg {
+    fn from(_: TryReserveError) -> Self {
+        RECORD_FAILURE
     }
 }
 
@@ -776,12 +850,11 @@ impl From<core::num::TryFromIntError> for NotItsCfg {
     }
 }
 
-impl Writer<'_> {
+impl Writer {
     fn bytes(&mut self, bytes: &[u8]) -> Result<(), NotItsCfg> {
-        { 
-            self.0.values_mut().try_extend_from_slice(bytes)?;
-            Ok(())
-        }
+        self.0.try_reserve(bytes.len())?;
+        self.0.extend_from_slice(bytes);
+        Ok(())
     }
 
     fn u8(&mut self, v: u8) -> Result<(), NotItsCfg> {
@@ -805,7 +878,7 @@ impl Writer<'_> {
         self.bytes(s.as_bytes())
     }
 
-    fn atom(&mut self, atom: &CfgAtom<'_>) -> Result<(), NotItsCfg> {
+    fn atom(&mut self, atom: &CfgAtom) -> Result<(), NotItsCfg> {
         self.text(&atom.name)?;
         match &atom.value {
             None => self.u8(0),
@@ -816,7 +889,7 @@ impl Writer<'_> {
         }
     }
 
-    fn extra(&mut self, tag: u8, extra: &ExtraUnit<'_>) -> Result<(), NotItsCfg> {
+    fn extra(&mut self, tag: u8, extra: &ExtraUnit) -> Result<(), NotItsCfg> {
         self.u8(tag)?;
         self.text(&extra.name)?;
         self.u8(u8::from(extra.harness) | (u8::from(extra.test) << 1))?;
@@ -828,22 +901,17 @@ impl Writer<'_> {
     }
 }
 
-struct Reader<'b, 'a> {
+struct Reader<'b> {
     bytes: &'b [u8],
     at: usize,
-    alloc: Alloc<'a>,
 }
 
-impl<'b, 'a> Reader<'b, 'a> {
+impl<'b> Reader<'b> {
     fn refuse<T>(&self, why: &'static str) -> Result<T, RecordRefused> {
         Err(RecordRefused { at: self.at, why })
     }
 
-    fn allocation(&self, error: AllocFailure, refused: &'static str) -> RecordRefused {
-        let why = match error {
-            AllocFailure::CapacityOverflow { .. } => "record allocation exceeds addressable capacity",
-            AllocFailure::Refused { .. } => refused,
-        };
+    fn allocation(&self, _: TryReserveError, why: &'static str) -> RecordRefused {
         RecordRefused { at: self.at, why }
     }
 
@@ -879,24 +947,34 @@ impl<'b, 'a> Reader<'b, 'a> {
     /// Validate the minimum wire size of all elements before reserving a column.
     fn count(&mut self, min_bytes: usize) -> Result<usize, RecordRefused> {
         let Ok(n) = usize::try_from(self.u32()?) else { return self.refuse("a count past usize") };
-        if n.checked_mul(min_bytes).is_some_and(|size| size <= self.bytes.len().saturating_sub(self.at)) {
+        if n.checked_mul(min_bytes)
+            .is_some_and(|size| size <= self.bytes.len().saturating_sub(self.at))
+        {
             Ok(n)
         } else {
             self.refuse("a count past the record's end")
         }
     }
 
-    fn column<T>(&self, n: usize) -> Result<Scratch<'a, T>, RecordRefused> {
-        try_scratch_capacity(n, self.alloc).map_err(|error| self.allocation(error, "cannot allocate record column"))
+    fn column<T>(&self, n: usize) -> Result<Vec<T>, RecordRefused> {
+        let mut column = Vec::new();
+        column
+            .try_reserve(n)
+            .map_err(|error| self.allocation(error, "cannot allocate record column"))?;
+        Ok(column)
     }
 
     fn str_ref(&mut self) -> Result<&'b str, RecordRefused> {
-        let Ok(n) = usize::try_from(self.u32()?) else { return self.refuse("a string length past usize") };
+        let Ok(n) = usize::try_from(self.u32()?) else {
+            return self.refuse("a string length past usize");
+        };
         let at = self.at;
         let bytes = self.take(n)?;
         match core::str::from_utf8(bytes) {
             Ok(s) => Ok(s),
-            Err(error) => Err(RecordRefused { at: at + error.valid_up_to(), why: "text that is not UTF-8" }),
+            Err(error) => {
+                Err(RecordRefused { at: at + error.valid_up_to(), why: "text that is not UTF-8" })
+            }
         }
     }
 
@@ -909,13 +987,13 @@ impl<'b, 'a> Reader<'b, 'a> {
         Ok(path)
     }
 
-    fn text(&mut self) -> Result<Text<'a>, RecordRefused> {
+    fn text(&mut self) -> Result<String, RecordRefused> {
         let s = self.str_ref()?;
         self.owned(s)
     }
 
-    fn owned(&self, s: &str) -> Result<Text<'a>, RecordRefused> {
-        String::try_from_str_in(s, self.alloc).map_err(|error| self.allocation(error, "cannot allocate record text"))
+    fn owned(&self, s: &str) -> Result<String, RecordRefused> {
+        Ok(String::from(s))
     }
 
     /// Validates a platform section without allocating strings, returning whether the platform's
@@ -962,10 +1040,10 @@ impl<'b, 'a> Reader<'b, 'a> {
     }
 
     /// A platform: its triple and its atoms, which must be sorted and distinct.
-    fn platform(&mut self) -> Result<TargetDesc<'a>, RecordRefused> {
+    fn platform(&mut self) -> Result<TargetDesc, RecordRefused> {
         let triple = self.text()?;
         let n = self.count(5)?;
-        let mut cfg: Scratch<'a, CfgAtom<'a>> = self.column(n)?;
+        let mut cfg: Vec<CfgAtom> = self.column(n)?;
         for _ in 0..n {
             let name = self.text()?;
             let value = match self.u8()? {
@@ -998,77 +1076,98 @@ mod scan_tests {
 
     use super::{RecordRefused, ScannedKind, decode, encode, scan_units};
     use crate::resolve::unit_cfg;
-    use crate::{CfgAtom, ExtraUnit, HostFeatureSide, LeftOut, LeftOutKind, PackageMeta, Resolver, TargetDesc, Unit, UnitDep, UnitGraph, UnitId, UnitKind, scratch};
+    use crate::{
+        CfgAtom, ExtraUnit, HostFeatureSide, LeftOut, LeftOutKind, PackageMeta, Resolver,
+        TargetDesc, Unit, UnitDep, UnitGraph, UnitId, UnitKind,
+    };
+    use alloc::{string::String, vec::Vec};
 
     #[test]
     fn encode_requires_ordered_metadata_and_justified_omissions() {
-        let alloc = blaze_own::testing::heap().alloc();
         let s = |v: &str| String::from(v);
-        let desc = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: scratch(alloc) };
-        let mut graph = UnitGraph { units: scratch(alloc), resolver: Resolver::V3, meta: scratch(alloc), left_out: scratch(alloc) };
+        let desc = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: Vec::new() };
+        let mut graph = UnitGraph {
+            units: Vec::new(),
+            resolver: Resolver::V3,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
         for second in [LockId(0), LockId(1), LockId(2)] {
             graph.meta.clear();
-            graph.meta.push((LockId(1), PackageMeta::unstated(alloc)));
-            graph.meta.push((second, PackageMeta::unstated(alloc)));
-            assert_eq!(encode(&graph, &desc, &desc, alloc).is_ok(), second > LockId(1));
+            graph.meta.push((LockId(1), PackageMeta::unstated()));
+            graph.meta.push((second, PackageMeta::unstated()));
+            assert_eq!(encode(&graph, &desc, &desc).is_ok(), second > LockId(1));
         }
         let omitted = |name: &str, features: &[&str]| {
-            let mut off = scratch(alloc);
+            let mut off = Vec::new();
             for &feature in features {
                 off.push(s(feature));
             }
-            LeftOut { package: LockId(1), package_name: s("app"), kind: LeftOutKind::Bin, name: s(name), off }
+            LeftOut {
+                package: LockId(1),
+                package_name: s("app"),
+                kind: LeftOutKind::Bin,
+                name: s(name),
+                off,
+            }
         };
         graph.left_out.push(omitted("a", &[]));
-        assert!(encode(&graph, &desc, &desc, alloc).is_err());
+        assert!(encode(&graph, &desc, &desc).is_err());
         for second in ["a", "b", "c"] {
             graph.left_out.clear();
             graph.left_out.push(omitted("b", &["feature"]));
             graph.left_out.push(omitted(second, &["feature"]));
-            assert_eq!(encode(&graph, &desc, &desc, alloc).is_ok(), second > "b");
+            assert_eq!(encode(&graph, &desc, &desc).is_ok(), second > "b");
         }
-        let bytes = crate::must_ok(encode(&graph, &desc, &desc, alloc), "ordered rows");
-        assert!(decode(bytes.as_slice(), alloc).is_ok());
-        assert!(scan_units(bytes.as_slice(), alloc).is_ok());
+        let bytes = crate::must_ok(encode(&graph, &desc, &desc), "ordered rows");
+        assert!(decode(bytes.as_slice()).is_ok());
+        assert!(scan_units(bytes.as_slice()).is_ok());
     }
 
     #[test]
     fn record_text_identifies_the_first_invalid_byte() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut reader = super::Reader { bytes: b"\x03\0\0\0ab\xff", at: 0, alloc };
+        let mut reader = super::Reader { bytes: b"\x03\0\0\0ab\xff", at: 0 };
         assert_eq!(reader.str_ref(), Err(RecordRefused { at: 6, why: "text that is not UTF-8" }));
     }
 
     #[test]
     fn scan_units_matches_decode_and_refuses_corrupt_records() {
-        let alloc = blaze_own::testing::heap().alloc();
         let s = |v: &str| String::from(v);
         let target = TargetDesc {
             triple: s("aarch64-apple-darwin"),
             cfg: {
-                let mut c = scratch(alloc);
+                let mut c = Vec::new();
                 c.push(CfgAtom { name: s("target_arch"), value: Some(s("aarch64")) });
                 c.push(CfgAtom { name: s("unix"), value: None });
                 c
             },
         };
-        let host = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: scratch(alloc) };
+        let host = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: Vec::new() };
         let ed = PackageEdition { syntax: Edition::Edition2024 };
 
-        let make_unit = |kind, name: &str, crate_name: &str, root: &str, for_host: bool, feature_side: HostFeatureSide, feats: &[&str], build_script: Option<UnitId>| {
-            let mut features = scratch(alloc);
+        let make_unit = |kind,
+                         name: &str,
+                         crate_name: &str,
+                         root: &str,
+                         for_host: bool,
+                         feature_side: HostFeatureSide,
+                         feats: &[&str],
+                         build_script: Option<UnitId>| {
+            let mut features = Vec::new();
             for &f in feats {
                 features.push(s(f));
             }
             let desc = if for_host { &host } else { &target };
-            let cfg = crate::must_ok(unit_cfg(
-                desc,
-                features.as_slice(),
-                crate::extra::has_test_cfg(&kind),
-                crate::resolve::ignores_profile_panic(&kind),
-                kind == UnitKind::ProcMacro,
-                alloc,
-            ), "unit cfg");
+            let cfg = crate::must_ok(
+                unit_cfg(
+                    desc,
+                    features.as_slice(),
+                    crate::extra::has_test_cfg(&kind),
+                    crate::resolve::ignores_profile_panic(&kind),
+                    kind == UnitKind::ProcMacro,
+                ),
+                "unit cfg",
+            );
             Unit {
                 package: LockId(0),
                 name: s(name),
@@ -1081,24 +1180,60 @@ mod scan_tests {
                 root: s(root),
                 features,
                 cfg,
-                deps: scratch(alloc),
+                deps: Vec::new(),
                 build_script,
                 links: None,
             }
         };
 
-        let mut units = scratch(alloc);
-        units.push(make_unit(UnitKind::BuildScript, "app", "build_script_build", "build.rs", true, HostFeatureSide::Target, &[], None));
-        units.push(make_unit(UnitKind::Lib, "app", "app", "src/lib.rs", false, HostFeatureSide::Target, &["alpha"], Some(UnitId(0))));
-        units.push(make_unit(UnitKind::Bin(s("cli")), "app", "cli", "src/main.rs", false, HostFeatureSide::Target, &["alpha"], Some(UnitId(0))));
-        units.push(make_unit(UnitKind::Test { bin: None }, "app", "app", "src/lib.rs", false, HostFeatureSide::Target, &["alpha"], Some(UnitId(0))));
+        let mut units = Vec::new();
+        units.push(make_unit(
+            UnitKind::BuildScript,
+            "app",
+            "build_script_build",
+            "build.rs",
+            true,
+            HostFeatureSide::Target,
+            &[],
+            None,
+        ));
+        units.push(make_unit(
+            UnitKind::Lib,
+            "app",
+            "app",
+            "src/lib.rs",
+            false,
+            HostFeatureSide::Target,
+            &["alpha"],
+            Some(UnitId(0)),
+        ));
+        units.push(make_unit(
+            UnitKind::Bin(s("cli")),
+            "app",
+            "cli",
+            "src/main.rs",
+            false,
+            HostFeatureSide::Target,
+            &["alpha"],
+            Some(UnitId(0)),
+        ));
+        units.push(make_unit(
+            UnitKind::Test { bin: None },
+            "app",
+            "app",
+            "src/lib.rs",
+            false,
+            HostFeatureSide::Target,
+            &["alpha"],
+            Some(UnitId(0)),
+        ));
         units.push(make_unit(
             UnitKind::IntegrationTest(ExtraUnit {
                 name: s("it_ok"),
                 harness: true,
                 test: true,
                 required_features: {
-                    let mut r = scratch(alloc);
+                    let mut r = Vec::new();
                     r.push(s("alpha"));
                     r.push(s("beta"));
                     r
@@ -1118,7 +1253,7 @@ mod scan_tests {
                 harness: false,
                 test: true,
                 required_features: {
-                    let mut r = scratch(alloc);
+                    let mut r = Vec::new();
                     r.push(s("gamma"));
                     r
                 },
@@ -1132,14 +1267,24 @@ mod scan_tests {
             None,
         ));
         // Host-side orphan BuildScript (no server unit) exercises bit 1 (`HostFeatureSide::Host`) round-trip.
-        units.push(make_unit(UnitKind::BuildScript, "libc", "build_script_build", "build.rs", true, HostFeatureSide::Host, &["std"], None));
+        units.push(make_unit(
+            UnitKind::BuildScript,
+            "libc",
+            "build_script_build",
+            "build.rs",
+            true,
+            HostFeatureSide::Host,
+            &["std"],
+            None,
+        ));
         // Add a dependency edge on unit 1 -> unit 0 to exercise dep skipping.
         units[1].deps.push(UnitDep { name: s("bs"), unit: UnitId(0) });
 
-        let mut graph = UnitGraph { units, resolver: Resolver::V3, meta: scratch(alloc), left_out: scratch(alloc) };
-        let encoded = crate::must_ok(encode(&graph, &target, &host, alloc), "encode unit graph");
-        let full = crate::must_ok(decode(encoded.as_slice(), alloc), "full decode");
-        let scanned = crate::must_ok(scan_units(encoded.as_slice(), alloc), "scan_units");
+        let mut graph =
+            UnitGraph { units, resolver: Resolver::V3, meta: Vec::new(), left_out: Vec::new() };
+        let encoded = crate::must_ok(encode(&graph, &target, &host), "encode unit graph");
+        let full = crate::must_ok(decode(encoded.as_slice()), "full decode");
+        let scanned = crate::must_ok(scan_units(encoded.as_slice()), "scan_units");
 
         assert_eq!(scanned.len(), full.graph.units.len());
         assert_eq!(full.graph.units[0].feature_side, HostFeatureSide::Target);
@@ -1154,59 +1299,88 @@ mod scan_tests {
             assert_eq!(sc.for_host, u.for_host);
             assert_eq!(sc.edition, u.edition);
             assert_eq!(sc.has_build_script, u.build_script.is_some());
-            assert_eq!(sc.has_test_cfg, u.cfg.iter().any(|c| c.name == "test" && c.value.is_none()));
+            assert_eq!(
+                sc.has_test_cfg,
+                u.cfg.iter().any(|c| c.name == "test" && c.value.is_none())
+            );
         }
         assert_eq!(
             scanned[4].kind,
-            ScannedKind::IntegrationTest { name: "it_ok", harness: true, test: true, required_features_met: true }
+            ScannedKind::IntegrationTest {
+                name: "it_ok",
+                harness: true,
+                test: true,
+                required_features_met: true
+            }
         );
         assert_eq!(
             scanned[5].kind,
-            ScannedKind::IntegrationTest { name: "it_missing", harness: false, test: true, required_features_met: false }
+            ScannedKind::IntegrationTest {
+                name: "it_missing",
+                harness: false,
+                test: true,
+                required_features_met: false
+            }
         );
 
         // Reversing the written feature list changes neither cfg nor target selection.
         graph.units[4].features.as_mut_slice().reverse();
-        let reversed = crate::must_ok(encode(&graph, &target, &host, alloc), "unsorted features");
-        let rescanned = crate::must_ok(scan_units(reversed.as_slice(), alloc), "scan unsorted features");
+        let reversed = crate::must_ok(encode(&graph, &target, &host), "unsorted features");
+        let rescanned = crate::must_ok(scan_units(reversed.as_slice()), "scan unsorted features");
         assert_eq!(rescanned[4].kind, scanned[4].kind);
 
         graph.units[0].root = s("../../shared/build.rs");
-        let mut shared = crate::must_ok(encode(&graph, &target, &host, alloc), "shared build script");
+        let mut shared = crate::must_ok(encode(&graph, &target, &host), "shared build script");
         let path = b"../../shared/build.rs";
-        let at = crate::must_some(shared.as_slice().windows(path.len()).position(|part| part == path), "encoded root");
+        let at = crate::must_some(
+            shared.as_slice().windows(path.len()).position(|part| part == path),
+            "encoded root",
+        );
         shared[at] = b'/';
-        assert!(decode(shared.as_slice(), alloc).is_err());
-        assert!(scan_units(shared.as_slice(), alloc).is_err());
-        for bad in ["", "../", "src/../build.rs", "src//build.rs", "C:/build.rs", "src\\build.rs", "build\0.rs"] {
+        assert!(decode(shared.as_slice()).is_err());
+        assert!(scan_units(shared.as_slice()).is_err());
+        for bad in [
+            "",
+            "../",
+            "src/../build.rs",
+            "src//build.rs",
+            "C:/build.rs",
+            "src\\build.rs",
+            "build\0.rs",
+        ] {
             graph.units[0].root = s(bad);
-            assert!(encode(&graph, &target, &host, alloc).is_err());
+            assert!(encode(&graph, &target, &host).is_err());
         }
 
         // Corrupt magic and truncated payload must be refused identically.
-        let mut bad_magic = crate::scratch(alloc);
+        let mut bad_magic = Vec::new();
         bad_magic.extend_from_slice(encoded.as_slice());
         bad_magic[0] = b'X';
-        assert!(scan_units(bad_magic.as_slice(), alloc).is_err());
-        // Refuse after both feature columns have grown, then discard a successful scan.
-        let counting = blaze_own::testing::Counting::new(alloc);
-        let erased = blaze_own::Erased::new(&counting);
-        assert!(scan_units(&encoded[..encoded.len() - 1], erased.handle()).is_err());
-        counting.assert_empty();
-        assert!(scan_units(encoded.as_slice(), erased.handle()).is_ok());
-        counting.assert_empty();
+        assert!(scan_units(bad_magic.as_slice()).is_err());
+        assert!(scan_units(&encoded[..encoded.len() - 1]).is_err());
+        assert!(scan_units(encoded.as_slice()).is_ok());
     }
 
     #[test]
     fn previous_magic_bug4_is_refused() {
-        let alloc = blaze_own::testing::heap().alloc();
         let s = |v: &str| String::from(v);
-        let desc = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: scratch(alloc) };
-        let graph = UnitGraph { units: scratch(alloc), resolver: Resolver::V3, meta: scratch(alloc), left_out: scratch(alloc) };
-        let mut bytes = crate::must_ok(encode(&graph, &desc, &desc, alloc), "encode empty graph");
+        let desc = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: Vec::new() };
+        let graph = UnitGraph {
+            units: Vec::new(),
+            resolver: Resolver::V3,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
+        let mut bytes = crate::must_ok(encode(&graph, &desc, &desc), "encode empty graph");
         assert_eq!(&bytes[..4], b"BUG5");
         bytes[..4].copy_from_slice(b"BUG4");
-        assert_eq!(decode(bytes.as_slice(), alloc).err(), Some(RecordRefused { at: 0, why: "another magic (an older form, or not a record)" }));
-        assert_eq!(scan_units(bytes.as_slice(), alloc).err(), Some(RecordRefused { at: 0, why: "another magic (an older form, or not a record)" }));
+        assert_eq!(
+            decode(bytes.as_slice()).err(),
+            Some(RecordRefused { at: 0, why: "another magic (an older form, or not a record)" })
+        );
+        assert_eq!(
+            scan_units(bytes.as_slice()).err(),
+            Some(RecordRefused { at: 0, why: "another magic (an older form, or not a record)" })
+        );
     }
 }

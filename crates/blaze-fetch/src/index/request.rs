@@ -6,9 +6,10 @@
 
 // #![blaze::sans_io]
 
+use alloc::alloc::Global;
+use alloc::string::String;
 use alloc::string::ToString;
-use blaze_own::Alloc;
-use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
+use core::fmt::Write as _;
 
 use super::record::Validator;
 
@@ -16,7 +17,8 @@ use super::record::Validator;
 pub const CRATES_IO_INDEX: &str = "sparse+https://index.crates.io/";
 
 /// The headers of every index request (cargo's): the protocol's version, and plain text.
-pub const INDEX_HEADERS: [(&str, &str); 2] = [("cargo-protocol", "version=1"), ("accept", "text/plain")];
+pub const INDEX_HEADERS: [(&str, &str); 2] =
+    [("cargo-protocol", "version=1"), ("accept", "text/plain")];
 
 /// Whether an HTTP request to a registry at `index_url` should attach an `Authorization` header.
 ///
@@ -35,7 +37,8 @@ pub fn should_authenticate(index_url: &str, auth_required: bool, has_credential:
         return true;
     }
     let normalized = index_url.strip_prefix("sparse+").unwrap_or(index_url).trim_end_matches('/');
-    let crates_io = CRATES_IO_INDEX.strip_prefix("sparse+").unwrap_or(CRATES_IO_INDEX).trim_end_matches('/');
+    let crates_io =
+        CRATES_IO_INDEX.strip_prefix("sparse+").unwrap_or(CRATES_IO_INDEX).trim_end_matches('/');
     normalized != crates_io
 }
 
@@ -52,20 +55,32 @@ pub const INDEX_FOLDER: &str = "index";
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NameRefused {
     Empty,
-    TooLong { len: usize },
+    TooLong {
+        len: usize,
+    },
     UrlTooLong,
     /// A character no crate name has (only ASCII letters, digits, `-` and `_`).
-    Char { at: usize, ch: char },
+    Char {
+        at: usize,
+        ch: char,
+    },
 }
 
-impl Show for NameRefused {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl core::fmt::Display for NameRefused {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
-            NameRefused::Empty => out.str("an empty crate name"),
-            NameRefused::TooLong { len } => out.str("a crate name of ").int(len).str(" bytes, past ").int(MOST_NAME),
-            NameRefused::UrlTooLong => out.str("a crate download URL past ").int(MAX_URL_BYTES).str(" bytes"),
-            NameRefused::Char { at, ch } => out.str("a crate name with ").put_display(&ch.escape_debug()).str(" at byte ").int(at),
+            NameRefused::Empty => write!(out, "{}", "an empty crate name")?,
+            NameRefused::TooLong { len } => {
+                write!(out, "{}{}{}{}", "a crate name of ", len, " bytes, past ", MOST_NAME)?
+            }
+            NameRefused::UrlTooLong => {
+                write!(out, "{}{}{}", "a crate download URL past ", MAX_URL_BYTES, " bytes")?
+            }
+            NameRefused::Char { at, ch } => {
+                write!(out, "{}{}{}{}", "a crate name with ", &ch.escape_debug(), " at byte ", at)?
+            }
         };
+        Ok(())
     }
 }
 
@@ -77,7 +92,10 @@ pub fn check_name(name: &str) -> Result<(), NameRefused> {
     if name.len() > MOST_NAME {
         return Err(NameRefused::TooLong { len: name.len() });
     }
-    match name.char_indices().find(|(_, ch)| !(ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')) {
+    match name
+        .char_indices()
+        .find(|(_, ch)| !(ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_'))
+    {
         Some((at, ch)) => Err(NameRefused::Char { at, ch }),
         None => Ok(()),
     }
@@ -92,7 +110,7 @@ pub fn index_path_in(name: &str, out: &mut String) -> Result<(), NameRefused> {
     for part in dep_prefix(name) {
         out.push_str(part);
     }
-    out.str("/").str(name);
+    write!(out, "{}{}", "/", name).expect("writing formatted text");
     out.as_mut_str().get_mut(start..).ok_or(NameRefused::UrlTooLong)?.make_ascii_lowercase();
     Ok(())
 }
@@ -123,12 +141,18 @@ pub fn validator_of<'h>(etag: Option<&'h str>, last_modified: Option<&'h str>) -
     if let Some(tag) = etag.map(str::trim).filter(|tag| !tag.is_empty()) {
         return Validator::Etag(tag);
     }
-    last_modified.map(str::trim).filter(|time| !time.is_empty()).map_or(Validator::None, Validator::LastModified)
+    last_modified
+        .map(str::trim)
+        .filter(|time| !time.is_empty())
+        .map_or(Validator::None, Validator::LastModified)
 }
 
 /// An answer's header by its name, in any case (HTTP's names are caseless).
 pub fn header<'h, S: AsRef<str>>(headers: &'h [(S, S)], name: &str) -> Option<&'h str> {
-    headers.iter().find(|(it, _)| it.as_ref().eq_ignore_ascii_case(name)).map(|(_, value)| value.as_ref())
+    headers
+        .iter()
+        .find(|(it, _)| it.as_ref().eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_ref())
 }
 
 /// What an answer to an index request says, by its status (cargo's `http_remote.rs`).
@@ -192,13 +216,14 @@ pub fn cache_path_in(registry: &RegistryKey, index_path: &str, out: &mut String)
     if prefix.strip_prefix(a).and_then(|s| s.strip_prefix(b)) != Some(c) {
         return;
     }
-    out.str(INDEX_FOLDER).str("/").hex_bytes(&registry.0).str("/").str(index_path);
+    write!(out, "{}{}{}{}{}", INDEX_FOLDER, "/", const_hex::display(&registry.0), "/", index_path)
+        .expect("writing formatted text");
 }
 
 /// A registry's `config.json` (cargo's `RegistryConfig`): `dl`, `api` and `auth-required`;
 /// other keys are the registry's and let be.
 #[derive(Debug)]
-pub struct RegistryConfig<'a> {
+pub struct RegistryConfig {
     /// Where a `.crate` is: a template of `{crate}`, `{version}`, `{prefix}`, `{lowerprefix}`
     /// and `{sha256-checksum}`, or, with none of them, a URL that `/{crate}/{version}/download`
     /// is added to ([`crate_url_in`]).
@@ -207,7 +232,7 @@ pub struct RegistryConfig<'a> {
     pub auth_required: bool,
 }
 
-impl RegistryConfig<'_> {
+impl RegistryConfig {
     /// Its name at the index's root.
     pub const NAME: &'static str = "config.json";
 }
@@ -223,17 +248,24 @@ pub enum ConfigRefused {
     Twice { field: &'static str },
 }
 
-impl Show for ConfigRefused {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
-        out.str("the registry's config.json: ");
+impl core::fmt::Display for ConfigRefused {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(out, "{}", "the registry's config.json: ")?;
         match self {
-            ConfigRefused::Json(error) => out.str("not JSON: ").put_display(error),
-            ConfigRefused::TooLarge { len, most } => out.str("the JSON file is ").int(*len).str(" bytes, past ").int(*most),
-            ConfigRefused::NotAnObject => out.str("not a JSON object"),
-            ConfigRefused::Missing { field } => out.str("`").str(field).str("` is missing"),
-            ConfigRefused::WrongType { field } => out.str("`").str(field).str("` is not of its type"),
-            ConfigRefused::Twice { field } => out.str("`").str(field).str("` is given twice"),
+            ConfigRefused::Json(error) => write!(out, "{}{}", "not JSON: ", error)?,
+            ConfigRefused::TooLarge { len, most } => {
+                write!(out, "{}{}{}{}", "the JSON file is ", *len, " bytes, past ", *most)?
+            }
+            ConfigRefused::NotAnObject => write!(out, "{}", "not a JSON object")?,
+            ConfigRefused::Missing { field } => write!(out, "{}{}{}", "`", field, "` is missing")?,
+            ConfigRefused::WrongType { field } => {
+                write!(out, "{}{}{}", "`", field, "` is not of its type")?
+            }
+            ConfigRefused::Twice { field } => {
+                write!(out, "{}{}{}", "`", field, "` is given twice")?
+            }
         };
+        Ok(())
     }
 }
 
@@ -241,13 +273,14 @@ impl Show for ConfigRefused {
 const CONFIG_MAX_BYTES: usize = 1 << 20;
 
 /// `bytes`, a registry's `config.json`, read; its strings in `alloc`.
-pub fn config_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<RegistryConfig<'a>, ConfigRefused> {
+pub fn config_in(bytes: &[u8], alloc: Global) -> Result<RegistryConfig, ConfigRefused> {
     if bytes.len() > CONFIG_MAX_BYTES {
         return Err(ConfigRefused::TooLarge { len: bytes.len(), most: CONFIG_MAX_BYTES });
     }
     serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes).map_err(|error| {
         let message = error.to_string();
-        if let Some(quoted) = message.strip_prefix("a key the object already has: ")
+        if let Some(quoted) = message
+            .strip_prefix("a key the object already has: ")
             .and_then(|rest| rest.rsplit_once(" at line ").map(|(key, _)| key))
         {
             if let Ok(field) = serde_json::from_str::<alloc::string::String>(quoted) {
@@ -263,10 +296,16 @@ pub fn config_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<RegistryConfig<'a
     let data: serde_json::Value = serde_json::from_slice(bytes).map_err(ConfigRefused::Json)?;
     fn valid(value: &serde_json::Value, depth: usize) -> bool {
         match value {
-            serde_json::Value::Array(items) => depth < 32 && items.iter().all(|item| valid(item, depth + 1)),
-            serde_json::Value::Object(fields) => depth < 32 && fields.values().all(|item| valid(item, depth + 1)),
+            serde_json::Value::Array(items) => {
+                depth < 32 && items.iter().all(|item| valid(item, depth + 1))
+            }
+            serde_json::Value::Object(fields) => {
+                depth < 32 && fields.values().all(|item| valid(item, depth + 1))
+            }
             serde_json::Value::Number(number) => number.to_string().len() <= 40,
-            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::String(_) => true,
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::String(_) => {
+                true
+            }
         }
     }
     if !valid(&data, 0) {
@@ -280,11 +319,15 @@ pub fn config_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<RegistryConfig<'a
     let Some(dl) = map.get("dl") else { return Err(ConfigRefused::Missing { field: "dl" }) };
     let Some(dl) = dl.as_str() else { return Err(ConfigRefused::WrongType { field: "dl" }) };
     let api = match map.get("api") {
-        Some(value) if !value.is_null() => Some(String::from(value.as_str().ok_or(ConfigRefused::WrongType { field: "api" })?)),
+        Some(value) if !value.is_null() => {
+            Some(String::from(value.as_str().ok_or(ConfigRefused::WrongType { field: "api" })?))
+        }
         Some(_) | None => None,
     };
     let auth_required = match map.get("auth-required") {
-        Some(value) => value.as_bool().ok_or(ConfigRefused::WrongType { field: "auth-required" })?,
+        Some(value) => {
+            value.as_bool().ok_or(ConfigRefused::WrongType { field: "auth-required" })?
+        }
         None => false,
     };
     Ok(RegistryConfig { dl: String::from(dl), api, auth_required })
@@ -371,7 +414,11 @@ pub(crate) fn render_crate_url<'a, E>(
             }
             Marker::Sha256 => {
                 let mut encoded = [0; 64];
-                append(out, const_hex::encode_to_str(sha256, &mut encoded).expect("exact hex output buffer"))?;
+                append(
+                    out,
+                    const_hex::encode_to_str(sha256, &mut encoded)
+                        .expect("exact hex output buffer"),
+                )?;
             }
         }
         rest = tail;

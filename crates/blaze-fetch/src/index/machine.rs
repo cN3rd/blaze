@@ -32,22 +32,23 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use alloc::alloc::Global;
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
-use alloc::boxed::Box;
-use blaze_own::FixedString;
-use blaze_own::Int as _;
-use blaze_own::cap::{Vec as CapVec, VecDeque};
-use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
+use alloc::collections::TryReserveError;
+use alloc::string::String;
+use arrayvec::ArrayString;
+use core::fmt::Write as _;
+
+use alloc::{collections::VecDeque, vec::Vec as CapVec};
 
 use super::line::{self, IndexLimits, IndexRefused};
 use super::record::{IndexView, MAX_RECORD_BYTES, Validator, ViewRefused};
 use super::request::{self, AnswerKind, INDEX_HEADERS, NameRefused, RegistryKey};
-use crate::auth::{AuthToken, ResolveOutcome, ResolvedCredential, UnauthorizedInfo, fixed_truncate};
+use crate::auth::{
+    AuthToken, ResolveOutcome, ResolvedCredential, UnauthorizedInfo, fixed_truncate,
+};
 use crate::fetch::{Limits, NetFailure, StoreFailure};
 
 /// The most spellings of one name an [`QueryKind::AlternativeNames`] ask reads (cargo's bound
@@ -93,21 +94,21 @@ pub struct FileAsk {
 
 /// Authentication configuration for a sparse index batch (issue #315).
 ///
-/// [`blaze_text::DebugForm`] is guaranteed secret-free because [`AuthToken`] redacts itself.
+/// `Debug` is secret-free because [`AuthToken`] redacts itself.
 pub struct IndexAuth {
     /// Human-readable registry name (e.g. `"my-private"`, `"crates-io"`), used in 401 errors.
-    pub registry: FixedString<128>,
+    pub registry: ArrayString<128>,
     /// Whether `config.json` declared `"auth-required": true`.
     pub auth_required: bool,
     /// Resolved credential, attached when [`request::should_authenticate`] holds.
     pub credential: Option<ResolvedCredential>,
     /// Description of credential sources checked when `credential` is `None`.
-    pub checked_sources: FixedString<256>,
+    pub checked_sources: ArrayString<256>,
 }
 
 impl IndexAuth {
     /// Unauthenticated index access (default for anonymous public registries).
-    pub fn none(index_url: &str, _alloc: Alloc<'_>) -> IndexAuth {
+    pub fn none(index_url: &str, _alloc: Global) -> IndexAuth {
         IndexAuth {
             registry: fixed_truncate(index_url),
             auth_required: false,
@@ -117,26 +118,23 @@ impl IndexAuth {
     }
 
     /// Builds an [`IndexAuth`] from a [`ResolveOutcome`] and `config.json`'s `auth_required`.
-    pub fn from_outcome(outcome: ResolveOutcome, auth_required: bool, _alloc: Alloc<'_>) -> IndexAuth {
+    pub fn from_outcome(outcome: ResolveOutcome, auth_required: bool, _alloc: Global) -> IndexAuth {
         match outcome {
             ResolveOutcome::Found(cred) => IndexAuth {
                 registry: cred.registry,
                 auth_required,
                 credential: Some(cred),
-                checked_sources: FixedString::new(),
+                checked_sources: ArrayString::new(),
             },
-            ResolveOutcome::Missing { registry, checked_sources } => IndexAuth {
-                registry,
-                auth_required,
-                credential: None,
-                checked_sources,
-            },
+            ResolveOutcome::Missing { registry, checked_sources } => {
+                IndexAuth { registry, auth_required, credential: None, checked_sources }
+            }
         }
     }
 }
 
 /// What the machine asks its driver to do.
-pub enum IndexEffect<'a> {
+pub enum IndexEffect {
     /// Read the cache record of `file` ([`Index::path`] under the registry's folder): answer
     /// with [`Index::read`].
     Read { file: u32 },
@@ -162,7 +160,12 @@ pub enum IndexEffect<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IndexReply<'b> {
     /// The final answer, its whole body and the two headers the protocol reads.
-    Body { status: u16, etag: Option<&'b str>, last_modified: Option<&'b str>, bytes: &'b [u8] },
+    Body {
+        status: u16,
+        etag: Option<&'b str>,
+        last_modified: Option<&'b str>,
+        bytes: &'b [u8],
+    },
     Failed(NetFailure),
 }
 
@@ -188,19 +191,33 @@ pub enum IndexWhy {
     Store(StoreFailure),
 }
 
-impl Show for IndexWhy {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl core::fmt::Display for IndexWhy {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            IndexWhy::Status { status } => out.str("the registry answered ").int(*status),
-            IndexWhy::Net { failure } => out.str(failure.name()),
-            IndexWhy::Unauthorized(info) => out.show(info),
-            IndexWhy::TooBig { most, got } => out.str("an index file of ").byte_count(*got).str(", past its limit of ").byte_count(*most),
-            IndexWhy::NotModifiedUnasked => out.str("the registry answered 304 to a request with no validator"),
-            IndexWhy::Refused(why) => out.str("its index file: ").show(why),
-            IndexWhy::Cache(why) => out.str("its cache record: ").show(why),
-            IndexWhy::Store(StoreFailure::Io) => out.str("its cache record was not kept: a write failed"),
-            IndexWhy::Store(StoreFailure::Full) => out.str("its cache record was not kept: the disk is full"),
+            IndexWhy::Status { status } => write!(out, "{}{}", "the registry answered ", *status)?,
+            IndexWhy::Net { failure } => write!(out, "{}", failure.name())?,
+            IndexWhy::Unauthorized(info) => write!(out, "{}", info)?,
+            IndexWhy::TooBig { most, got } => write!(
+                out,
+                "{}{}{}{}",
+                "an index file of ",
+                format_args!("{} B", *got),
+                ", past its limit of ",
+                format_args!("{} B", *most)
+            )?,
+            IndexWhy::NotModifiedUnasked => {
+                write!(out, "{}", "the registry answered 304 to a request with no validator")?
+            }
+            IndexWhy::Refused(why) => write!(out, "{}{}", "its index file: ", why)?,
+            IndexWhy::Cache(why) => write!(out, "{}{}", "its cache record: ", why)?,
+            IndexWhy::Store(StoreFailure::Io) => {
+                write!(out, "{}", "its cache record was not kept: a write failed")?
+            }
+            IndexWhy::Store(StoreFailure::Full) => {
+                write!(out, "{}", "its cache record was not kept: the disk is full")?
+            }
         };
+        Ok(())
     }
 }
 
@@ -218,25 +235,35 @@ pub enum FileEnd {
 }
 
 /// A batch the machine refuses to start: the driver's mistake, named (rule 19).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Refused {
-    Alloc(AllocFailure),
+    Alloc(TryReserveError),
     /// The index URL is malformed or a request exceeds the URL limit.
     Url,
     /// Ask `ask`'s name has no index file.
-    Name { ask: u32, why: NameRefused },
+    Name {
+        ask: u32,
+        why: NameRefused,
+    },
     /// Too many asks or expanded spellings for one batch.
     TooManyFiles,
 }
 
-impl Show for Refused {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl core::fmt::Display for Refused {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Refused::Alloc(why) => out.put_display(why),
-            Refused::Url => out.str("expected `sparse+https://…/` with request URLs up to ").int(request::MAX_URL_BYTES).str(" bytes"),
-            Refused::Name { ask, why } => out.str("ask ").int(*ask).str(": ").show(why),
-            Refused::TooManyFiles => out.str("more index files than a batch counts"),
+            Refused::Alloc(why) => write!(out, "{}", why)?,
+            Refused::Url => write!(
+                out,
+                "{}{}{}",
+                "expected `sparse+https://…/` with request URLs up to ",
+                request::MAX_URL_BYTES,
+                " bytes"
+            )?,
+            Refused::Name { ask, why } => write!(out, "{}{}{}{}", "ask ", *ask, ": ", why)?,
+            Refused::TooManyFiles => write!(out, "{}", "more index files than a batch counts")?,
         };
+        Ok(())
     }
 }
 
@@ -274,7 +301,11 @@ enum Phase {
     /// Its cache record asked for.
     Reading,
     Ready,
-    Asked { seq: u32, deadline: u64, conditional: bool },
+    Asked {
+        seq: u32,
+        deadline: u64,
+        conditional: bool,
+    },
     WriteQueued,
     /// Its new record handed to the driver to keep.
     Writing,
@@ -282,18 +313,18 @@ enum Phase {
 }
 
 /// A validator kept from a cache record, in the machine's allocator.
-enum Held<'a> {
+enum Held {
     None,
     Etag(String),
     LastModified(String),
 }
 
-struct File<'a> {
+struct File {
     /// The name in lower case, as its file is named.
     spelling: String,
     /// Its index path (`se/rd/serde`).
     path: String,
-    held: Held<'a>,
+    held: Held,
     /// Whether the active HTTP request carried an `Authorization` header.
     token_sent: bool,
     phase: Phase,
@@ -301,7 +332,7 @@ struct File<'a> {
     end: FileEnd,
 }
 
-impl File<'_> {
+impl File {
     fn validator(&self) -> Validator<'_> {
         match &self.held {
             Held::None => Validator::None,
@@ -312,7 +343,7 @@ impl File<'_> {
 }
 
 /// The machine: see the module.
-pub struct Index<'a> {
+pub struct Index {
     /// The full sparse index URL (`sparse+https://.../`), used for auth scoping.
     index_url: String,
     /// The index's URL less `sparse+`, ending in `/`.
@@ -322,7 +353,7 @@ pub struct Index<'a> {
     update: Update,
     limits: Limits,
     file_limits: IndexLimits,
-    files: CapVec<File<'a>>,
+    files: CapVec<File>,
     /// Each ask's run in `ask_files`: its first and how many.
     asks: CapVec<(u32, u32)>,
     ask_files: CapVec<u32>,
@@ -337,26 +368,10 @@ pub struct Index<'a> {
     fetched_bytes: u64,
     parsed: u32,
     rebuilt: u32,
-    alloc: Alloc<'a>,
+    alloc: Global,
 }
 
-impl Drop for Index<'_> {
-    fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.files.clear(); self.files.shrink_to_fit();
-            self.asks.clear(); self.asks.shrink_to_fit();
-            self.ask_files.clear(); self.ask_files.shrink_to_fit();
-            core::mem::replace(&mut self.reads, VecDeque::new()).free(alloc);
-            core::mem::replace(&mut self.ready, VecDeque::new()).free(alloc);
-            while let Some((_, record)) = self.writes.pop_front() {
-                drop(record);
-            }
-            core::mem::replace(&mut self.writes, VecDeque::new()).free(alloc);
-        }
-    }
-}
-
-impl<'a> Index<'a> {
+impl Index {
     /// A machine over `asks` of the registry whose index is `index_url`
     /// (`sparse+https://index.crates.io/`, [`request::CRATES_IO_INDEX`]), without credentials.
     pub fn new(
@@ -365,8 +380,8 @@ impl<'a> Index<'a> {
         update: Update,
         limits: Limits,
         file_limits: IndexLimits,
-        alloc: Alloc<'a>,
-    ) -> Result<Index<'a>, Refused> {
+        alloc: Global,
+    ) -> Result<Index, Refused> {
         let auth = IndexAuth::none(index_url, alloc);
         Index::with_auth(index_url, asks, update, limits, file_limits, auth, alloc)
     }
@@ -380,22 +395,25 @@ impl<'a> Index<'a> {
         limits: Limits,
         file_limits: IndexLimits,
         auth: IndexAuth,
-        alloc: Alloc<'a>,
-    ) -> Result<Index<'a>, Refused> {
-        let Some(base) = index_url.strip_prefix("sparse+").filter(|it| it.starts_with("https://") && it.ends_with('/')) else {
+        alloc: Global,
+    ) -> Result<Index, Refused> {
+        let Some(base) = index_url
+            .strip_prefix("sparse+")
+            .filter(|it| it.starts_with("https://") && it.ends_with('/'))
+        else {
             return Err(Refused::Url);
         };
         if base.len() > request::MAX_URL_BYTES {
             return Err(Refused::Url);
         }
-        if asks.len() > MAX_BATCH_FILES.widen_to::<usize>() {
+        if asks.len() > (MAX_BATCH_FILES as usize) {
             return Err(Refused::TooManyFiles);
         }
         let mut index = Index {
-            index_url: String::try_from_str_in(index_url, alloc).map_err(Refused::Alloc)?,
-            base: String::try_from_str_in(base, alloc).map_err(Refused::Alloc)?,
+            index_url: String::from(index_url),
+            base: String::from(base),
             registry: RegistryKey::of(index_url),
-            auth: blaze_own::try_box_in(auth, alloc).map_err(|error| Refused::Alloc(error.why))?,
+            auth: Box::new(auth),
             update,
             limits,
             file_limits,
@@ -414,10 +432,18 @@ impl<'a> Index<'a> {
             rebuilt: 0,
             alloc,
         };
-        index.asks.try_reserve_exact(asks.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Alloc)?;
-        index.ask_files.try_reserve_exact(asks.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Alloc)?;
+        index
+            .asks
+            .try_reserve_exact(asks.len())
+            .map_err(TryReserveError::from)
+            .map_err(Refused::Alloc)?;
+        index
+            .ask_files
+            .try_reserve_exact(asks.len())
+            .map_err(TryReserveError::from)
+            .map_err(Refused::Alloc)?;
         // The lower-case spelling is the final path component and determines the prefix.
-        let mut by_spelling: BTreeMap<String, u32, Alloc<'a>> = BTreeMap::new();
+        let mut by_spelling: BTreeMap<String, u32> = BTreeMap::new();
         let mut spelling = String::new();
         // Each narrowing failure means a file or ask index exceeded the u32 batch limit.
         let batch_index = |n: usize| u32::try_from(n).map_err(|_overflow| Refused::TooManyFiles);
@@ -455,7 +481,7 @@ impl<'a> Index<'a> {
                     Some(file) => *file,
                     None => {
                         let next = batch_index(index.files.len())?;
-                        let name = String::try_from_str_in(spelling.as_str(), alloc).map_err(Refused::Alloc)?;
+                        let name = String::from(spelling.as_str());
                         let _prior = by_spelling.insert(name, next);
                         index.add_file(next, spelling.as_str(), ask_id)?;
                         next
@@ -464,7 +490,9 @@ impl<'a> Index<'a> {
                 // Different combos differ at a separator, so a single ask never repeats a file.
                 index.ask_files.push(file);
             }
-            { index.asks.push((first, spellings)); }
+            {
+                index.asks.push((first, spellings));
+            }
         }
         Ok(index)
     }
@@ -472,14 +500,16 @@ impl<'a> Index<'a> {
     /// Queue the first read in discovery order.
     fn add_file(&mut self, at: u32, spelling: &str, ask: u32) -> Result<(), Refused> {
         // The longest validated prefix is "ab/cd/".
-        let mut path = String::try_with_capacity(spelling.len() + 6).map_err(Refused::Alloc)?;
+        let mut path = String::new();
+        path.try_reserve_exact(spelling.len() + 6).map_err(Refused::Alloc)?;
         request::index_path_in(spelling, &mut path).map_err(|why| Refused::Name { ask, why })?;
         if path.len() > request::MAX_URL_BYTES - self.base.len() {
             return Err(Refused::Url);
         }
-        { let alloc = self.alloc;
+        {
+            let alloc = self.alloc;
             self.files.push(File {
-                spelling: String::try_from_str_in(spelling, self.alloc).map_err(Refused::Alloc)?,
+                spelling: String::from(spelling),
                 path,
                 held: Held::None,
                 token_sent: false,
@@ -487,7 +517,8 @@ impl<'a> Index<'a> {
                 seq: 0,
                 end: FileEnd::Pending,
             });
-            self.reads.try_push_back(at, alloc).map_err(|error| Refused::Alloc(error.why))?;
+            self.reads.try_reserve(1).map_err(Refused::Alloc)?;
+            self.reads.push_back(at);
         }
         self.reads_left += 1;
         self.left += 1;
@@ -496,21 +527,21 @@ impl<'a> Index<'a> {
 
     /// The next effect to do at `now`, or `None` until a completion comes or
     /// [`Index::next_deadline`] passes.
-    pub fn poll(&mut self, now: u64) -> Option<IndexEffect<'a>> {
+    pub fn poll(&mut self, now: u64) -> Option<IndexEffect> {
         self.expire(now);
         if let Some(file) = self.reads.pop_front() {
-            self.files.get_mut(file.widen_to::<usize>())?.phase = Phase::Reading;
+            self.files.get_mut((file as usize))?.phase = Phase::Reading;
             return Some(IndexEffect::Read { file });
         }
         let write = { self.writes.pop_front() };
         if let Some((file, record)) = write {
             let alloc = self.alloc;
             let record = record;
-            self.files.get_mut(file.widen_to::<usize>())?.phase = Phase::Writing;
+            self.files.get_mut((file as usize))?.phase = Phase::Writing;
             return Some(IndexEffect::Write { file, record });
         }
         // The requests go as one batch, once every cache record is read.
-        if self.reads_left != 0 || self.asked.len() >= self.limits.in_flight_most.widen_to::<usize>() {
+        if self.reads_left != 0 || self.asked.len() >= (self.limits.in_flight_most as usize) {
             return None;
         }
         // A refused request has no response to wake the driver. Keep polling the queue.
@@ -525,7 +556,7 @@ impl<'a> Index<'a> {
 
     /// The cache record of `file` as the driver read it: its bytes, or `None` when it has none.
     pub fn read(&mut self, file: u32, record: Option<&[u8]>) {
-        let Some(state) = self.files.get_mut(file.widen_to::<usize>()) else { return };
+        let Some(state) = self.files.get_mut((file as usize)) else { return };
         if state.phase != Phase::Reading {
             self.stale = self.stale.saturating_add(1);
             return;
@@ -534,8 +565,11 @@ impl<'a> Index<'a> {
         self.reads_left -= 1;
         state.phase = Phase::Ready;
         if let Some(bytes) = record {
-            if bytes.len().widen_to::<u64>() > MAX_RECORD_BYTES {
-                return self.fail(file, IndexWhy::TooBig { most: MAX_RECORD_BYTES, got: bytes.len().widen_to::<u64>() });
+            if (bytes.len() as u64) > MAX_RECORD_BYTES {
+                return self.fail(
+                    file,
+                    IndexWhy::TooBig { most: MAX_RECORD_BYTES, got: (bytes.len() as u64) },
+                );
             }
             match IndexView::open(bytes) {
                 Ok(view) if view.name() != state.spelling.as_str() => {
@@ -550,8 +584,8 @@ impl<'a> Index<'a> {
                     let alloc = self.alloc;
                     let held = match view.validator() {
                         Validator::None => Ok(Held::None),
-                        Validator::Etag(tag) => String::try_from_str_in(tag, alloc).map(Held::Etag),
-                        Validator::LastModified(time) => String::try_from_str_in(time, alloc).map(Held::LastModified),
+                        Validator::Etag(tag) => Ok(Held::Etag(String::from(tag))),
+                        Validator::LastModified(time) => Ok(Held::LastModified(String::from(time))),
                     };
                     state.held = match held {
                         Ok(held) => held,
@@ -571,22 +605,24 @@ impl<'a> Index<'a> {
             self.fail(file, IndexWhy::Net { failure: NetFailure::Refused });
             return;
         }
-        let queued = { let alloc = self.alloc; self.ready.try_push_back(file, alloc) };
-        if let Err(error) = queued {
-            self.fail_alloc(file, error.why);
+        if let Err(error) = self.ready.try_reserve(1) {
+            self.fail_alloc(file, error);
+        } else {
+            self.ready.push_back(file);
         }
     }
 
-    fn ask(&mut self, file: u32, now: u64) -> Result<Option<IndexEffect<'a>>, AllocFailure> {
+    fn ask(&mut self, file: u32, now: u64) -> Result<Option<IndexEffect>, TryReserveError> {
         let alloc = self.alloc;
-        let Some(state) = self.files.get_mut(file.widen_to::<usize>()) else { return Ok(None) };
-        let mut url = String::try_with_capacity(self.base.len() + state.path.len())?;
-        url.str(self.base.as_str()).str(state.path.as_str());
+        let Some(state) = self.files.get_mut((file as usize)) else { return Ok(None) };
+        let mut url = String::new();
+        url.try_reserve_exact(self.base.len() + state.path.len())?;
+        write!(url, "{}{}", self.base.as_str(), state.path.as_str())
+            .expect("writing formatted text");
         let condition = match index_planted(IndexPlant::NoValidator) {
             true => None,
             false => request::condition(state.validator())
-                .map(|(name, value)| String::try_from_str_in(value, alloc).map(|value| (name, value)))
-                .transpose()?,
+                .map(|(name, value)| (name, String::from(value))),
         };
         let authenticate = request::should_authenticate(
             self.index_url.as_str(),
@@ -595,7 +631,7 @@ impl<'a> Index<'a> {
         );
         let authorization = if !index_planted(IndexPlant::DropAuth) && authenticate {
             match self.auth.credential.as_ref() {
-                Some(cred) => Some(blaze_own::try_box_in(cred.token.clone(), alloc).map_err(|error| error.why)?),
+                Some(cred) => Some(Box::new(cred.token.clone())),
                 None => None,
             }
         } else {
@@ -622,7 +658,7 @@ impl<'a> Index<'a> {
     /// The answer to `ask`. No time is taken: nothing waits on an answer (no backoff, D172), and
     /// a deadline is checked at the next [`Index::poll`].
     pub fn answered(&mut self, ask: FileAsk, reply: IndexReply<'_>) {
-        let Some(state) = self.files.get_mut(ask.file.widen_to::<usize>()) else { return };
+        let Some(state) = self.files.get_mut((ask.file as usize)) else { return };
         let Phase::Asked { seq, deadline, conditional } = state.phase else {
             self.stale = self.stale.saturating_add(1);
             return;
@@ -636,27 +672,30 @@ impl<'a> Index<'a> {
         let (status, etag, last_modified, bytes) = match reply {
             // One try (D172): the network's failure is the file's end now.
             IndexReply::Failed(failure) => return self.fail(file, IndexWhy::Net { failure }),
-            IndexReply::Body { status, etag, last_modified, bytes } => (status, etag, last_modified, bytes),
+            IndexReply::Body { status, etag, last_modified, bytes } => {
+                (status, etag, last_modified, bytes)
+            }
         };
         match request::answer_kind(status) {
             AnswerKind::New => {
                 let most = self.file_limits.most_bytes.min(IndexLimits::REAL.most_bytes);
-                if bytes.len().widen_to::<u64>() > most {
-                    return self.fail(file, IndexWhy::TooBig { most, got: bytes.len().widen_to::<u64>() });
+                if (bytes.len() as u64) > most {
+                    return self.fail(file, IndexWhy::TooBig { most, got: (bytes.len() as u64) });
                 }
-                self.fetched_bytes = self.fetched_bytes.saturating_add(bytes.len().widen_to::<u64>());
+                self.fetched_bytes = self.fetched_bytes.saturating_add((bytes.len() as u64));
                 self.parsed += 1;
                 let validator = request::validator_of(etag, last_modified);
                 let spelling = state.spelling.as_str();
                 match line::parse_in(spelling, bytes, validator, self.file_limits, self.alloc) {
                     Ok(record) => {
                         let entry = (file, record);
-                        let queued = { let alloc = self.alloc; self.writes.try_push_back(entry, alloc) };
-                        match queued {
-                            Ok(()) => state.phase = Phase::WriteQueued,
+                        match self.writes.try_reserve(1) {
+                            Ok(()) => {
+                                self.writes.push_back(entry);
+                                state.phase = Phase::WriteQueued;
+                            }
                             Err(error) => {
-                                drop(error.value.1);
-                                self.fail_alloc(file, error.why);
+                                self.fail_alloc(file, error);
                             }
                         }
                     }
@@ -672,13 +711,15 @@ impl<'a> Index<'a> {
                 self.fail(file, IndexWhy::Unauthorized(info));
             }
             // A 429 or 5xx is the registry's word now, as any other status (one try, D172).
-            AnswerKind::Transient | AnswerKind::Other => self.fail(file, IndexWhy::Status { status }),
+            AnswerKind::Transient | AnswerKind::Other => {
+                self.fail(file, IndexWhy::Status { status })
+            }
         }
     }
 
     /// The cache kept `file`'s new record, or did not.
     pub fn written(&mut self, file: u32, kept: Result<(), StoreFailure>) {
-        let Some(state) = self.files.get(file.widen_to::<usize>()) else { return };
+        let Some(state) = self.files.get((file as usize)) else { return };
         if state.phase != Phase::Writing {
             self.stale = self.stale.saturating_add(1);
             return;
@@ -713,25 +754,25 @@ impl<'a> Index<'a> {
 
     /// Ask `ask`'s files, in its spellings' order, or an empty slice for an unknown ask.
     pub fn files_of(&self, ask: u32) -> &[u32] {
-        let Some(&(first, count)) = self.asks.get(ask.widen_to::<usize>()) else { return &[] };
+        let Some(&(first, count)) = self.asks.get((ask as usize)) else { return &[] };
         let Some(end) = first.checked_add(count) else { return &[] };
-        self.ask_files.as_slice().get(first.widen_to::<usize>()..end.widen_to::<usize>()).unwrap_or(&[])
+        self.ask_files.as_slice().get((first as usize)..(end as usize)).unwrap_or(&[])
     }
 
     /// `file`'s index path (`se/rd/serde`): the URL's tail, and its cache record's under the
     /// registry's folder ([`request::cache_path_in`]). Empty for an unknown file.
     pub fn path(&self, file: u32) -> &str {
-        self.files.get(file.widen_to::<usize>()).map(|state| state.path.as_str()).unwrap_or("")
+        self.files.get((file as usize)).map(|state| state.path.as_str()).unwrap_or("")
     }
 
     /// `file`'s name, in lower case, or empty for an unknown file.
     pub fn spelling(&self, file: u32) -> &str {
-        self.files.get(file.widen_to::<usize>()).map(|state| state.spelling.as_str()).unwrap_or("")
+        self.files.get((file as usize)).map(|state| state.spelling.as_str()).unwrap_or("")
     }
 
     /// Unknown files have no terminal outcome and report `Pending`.
     pub fn end(&self, file: u32) -> &FileEnd {
-        self.files.get(file.widen_to::<usize>()).map(|state| &state.end).unwrap_or(&FileEnd::Pending)
+        self.files.get((file as usize)).map(|state| &state.end).unwrap_or(&FileEnd::Pending)
     }
 
     /// The first of ask `ask`'s files that failed, and why.
@@ -780,25 +821,31 @@ impl<'a> Index<'a> {
             self.auth.registry.as_str()
         };
         // The longest source has a 256-byte program plus the provider label.
-        let mut source = FixedString::<320>::new();
+        let mut source = ArrayString::<320>::new();
         if token_sent {
             if let Some(cred) = self.auth.credential.as_ref() {
-                cred.source.show(&mut source);
+                write!(source, "{}", cred.source).expect("writing credential source");
             } else {
-                source.str("configured credentials");
+                write!(source, "{}", "configured credentials").expect("writing formatted text");
             }
         } else if !self.auth.checked_sources.is_empty() {
-            source.str(self.auth.checked_sources.as_str());
+            write!(source, "{}", self.auth.checked_sources.as_str())
+                .expect("writing formatted text");
         } else {
-            source.str("none configured");
+            write!(source, "{}", "none configured").expect("writing formatted text");
         }
         UnauthorizedInfo::new(registry, source.as_str(), token_sent)
     }
 
-    fn fail_alloc(&mut self, file: u32, why: AllocFailure) {
-        self.fail(file, IndexWhy::Refused(IndexRefused {
-            line: 0, field: line::Field::File, bad: line::Bad::Alloc(why),
-        }));
+    fn fail_alloc(&mut self, file: u32, why: TryReserveError) {
+        self.fail(
+            file,
+            IndexWhy::Refused(IndexRefused {
+                line: 0,
+                field: line::Field::File,
+                bad: line::Bad::Alloc(why),
+            }),
+        );
     }
 
     fn fail(&mut self, file: u32, why: IndexWhy) {
@@ -806,7 +853,7 @@ impl<'a> Index<'a> {
     }
 
     fn finish(&mut self, file: u32, end: FileEnd) {
-        let Some(state) = self.files.get_mut(file.widen_to::<usize>()) else { return };
+        let Some(state) = self.files.get_mut((file as usize)) else { return };
         state.phase = Phase::Done;
         state.end = end;
         self.left -= 1;
@@ -819,11 +866,19 @@ mod test_debug {
 
     use super::*;
 
-    impl fmt::Debug for IndexEffect<'_> {
+    impl fmt::Debug for IndexEffect {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
                 IndexEffect::Read { file } => f.debug_struct("Read").field("file", file).finish(),
-                IndexEffect::Http { ask, url, headers, condition, authorization, most, deadline_ns } => f
+                IndexEffect::Http {
+                    ask,
+                    url,
+                    headers,
+                    condition,
+                    authorization,
+                    most,
+                    deadline_ns,
+                } => f
                     .debug_struct("Http")
                     .field("ask", ask)
                     .field("url", &url.as_str())
@@ -833,9 +888,11 @@ mod test_debug {
                     .field("most", most)
                     .field("deadline_ns", deadline_ns)
                     .finish(),
-                IndexEffect::Write { file, record } => {
-                    f.debug_struct("Write").field("file", file).field("record_len", &record.len()).finish()
-                }
+                IndexEffect::Write { file, record } => f
+                    .debug_struct("Write")
+                    .field("file", file)
+                    .field("record_len", &record.len())
+                    .finish(),
             }
         }
     }
@@ -843,10 +900,16 @@ mod test_debug {
     impl fmt::Debug for IndexWhy {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
-                IndexWhy::Status { status } => f.debug_struct("Status").field("status", status).finish(),
-                IndexWhy::Net { failure } => f.debug_struct("Net").field("failure", failure).finish(),
+                IndexWhy::Status { status } => {
+                    f.debug_struct("Status").field("status", status).finish()
+                }
+                IndexWhy::Net { failure } => {
+                    f.debug_struct("Net").field("failure", failure).finish()
+                }
                 IndexWhy::Unauthorized(info) => f.debug_tuple("Unauthorized").field(info).finish(),
-                IndexWhy::TooBig { most, got } => f.debug_struct("TooBig").field("most", most).field("got", got).finish(),
+                IndexWhy::TooBig { most, got } => {
+                    f.debug_struct("TooBig").field("most", most).field("got", got).finish()
+                }
                 IndexWhy::NotModifiedUnasked => f.write_str("NotModifiedUnasked"),
                 IndexWhy::Refused(why) => f.debug_tuple("Refused").field(why).finish(),
                 IndexWhy::Cache(why) => f.debug_tuple("Cache").field(why).finish(),

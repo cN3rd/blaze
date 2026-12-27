@@ -5,8 +5,6 @@
 
 use blaze_id::{ContentId, ItemKey};
 
-use blaze_own::Alloc;
-use alloc::vec::Vec;
 use crate::ids::{MOST_ROWS, PRESETS, TAG_CONST, TAG_LIST, TAG_REGION, TAG_TY, ix};
 use crate::kind::{self, Role, ct, re, ty};
 use crate::properties::{Facts, PLANES, Summary, derive, primitive};
@@ -15,6 +13,7 @@ use crate::{
     Arg, Const, Def, Flags, FnHeader, InternPool, InternPoolView, List, Node, PoolSnapshotError,
     Prop, PropConflict, PropState, Region, SubByteInt, Ty, TyListId, Tys,
 };
+use alloc::vec::Vec;
 
 const MAGIC: &[u8; 8] = b"BZTY01\0\0";
 const VERSION: u32 = 1;
@@ -77,21 +76,15 @@ fn plane_bytes(types: usize) -> usize {
     types / 8 + usize::from(types % 8 != 0)
 }
 
-pub struct TySnapshot<'a>(Vec<u8>, Alloc<'a>);
-
-impl Drop for TySnapshot<'_> {
-    fn drop(&mut self) {
-        {  self.0.clear(); self.0.shrink_to_fit(); }
-    }
-}
+pub struct TySnapshot(Vec<u8>);
 
 // BZIN01 is a sibling extent of BZTY01. Local Ty leaves name the associated
 // arena, while portable nodes can be read independently of any Tys instance.
-impl<A: core::alloc::Allocator + Copy> InternPool<A> {
+impl InternPool {
     /// Canonical BZIN01 with 16-byte relative section offsets. The store
     /// supplies the aligned base. Use encode_snapshot_with_remap for local roots.
-    pub fn encode_flat_aligned(&self, alloc: A) -> alloc::vec::Vec<u8, A> {
-        self.encode_snapshot(alloc)
+    pub fn encode_flat_aligned(&self) -> Vec<u8> {
+        self.encode_snapshot()
     }
 }
 
@@ -104,7 +97,7 @@ impl<'a> InternPoolView<'a> {
     }
 }
 
-impl TySnapshot<'_> {
+impl TySnapshot {
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
@@ -120,26 +113,27 @@ impl TySnapshot<'_> {
         self.0[at + 4..at + 8].copy_from_slice(&narrow(count)?.to_le_bytes());
         let end = align(self.0.len())?;
         narrow(end)?;
-        {  self.0.resize(end, 0); }
+        {
+            self.0.resize(end, 0);
+        }
         Ok(end)
     }
 }
 
-impl<'a> Tys<'a> {
-    pub fn snapshot(&self) -> Result<TySnapshot<'a>, SnapshotError> {
+impl Tys {
+    pub fn snapshot(&self) -> Result<TySnapshot, SnapshotError> {
         let (image, _) = self.snapshot_with_remap()?;
         Ok(image)
     }
 
     /// Translate local handles before storing roots alongside the image.
-    pub fn snapshot_with_remap(&self) -> Result<(TySnapshot<'a>, crate::TyRemap<'a>), SnapshotError> {
-        { let alloc = self.allocator(); self.write_snapshot(alloc) }
+    pub fn snapshot_with_remap(&self) -> Result<(TySnapshot, crate::TyRemap), SnapshotError> {
+        self.write_snapshot()
     }
 
-    fn write_snapshot(&self, alloc: Alloc<'a>) -> Result<(TySnapshot<'a>, crate::TyRemap<'a>), SnapshotError>
-    {
+    fn write_snapshot(&self) -> Result<(TySnapshot, crate::TyRemap), SnapshotError> {
         let (arena, depths, remap) = self.canonical().map_err(SnapshotError::Conflict)?;
-        let mut out = TySnapshot(Vec::new(), alloc);
+        let mut out = TySnapshot(Vec::new());
         out.0.extend_from_slice(MAGIC);
         out.0.extend_from_slice(&VERSION.to_le_bytes());
         out.0.extend_from_slice(&narrow(WIDTH.len())?.to_le_bytes());
@@ -268,7 +262,9 @@ impl<'a> TySnapshotView<'a> {
             if start != cursor {
                 return Err(Bounds);
             }
-            let end = start.checked_add(count.checked_mul(WIDTH[section]).ok_or(Bounds)?).ok_or(Bounds)?;
+            let end = start
+                .checked_add(count.checked_mul(WIDTH[section]).ok_or(Bounds)?)
+                .ok_or(Bounds)?;
             sections[section] = body.get(start..end).ok_or(Bounds)?;
             cursor = align(end)?;
             if body.get(end..cursor).ok_or(Bounds)?.iter().any(|&b| b != 0) {
@@ -375,13 +371,27 @@ impl<'a> TySnapshotView<'a> {
         self.sections[BITS][plane * plane_bytes(self.type_count()) + i / 8] & (1 << (i % 8)) != 0
     }
 
-    pub fn has_params(&self, ty: Ty) -> bool { self.bit(0, ty) }
-    pub fn has_infer(&self, ty: Ty) -> bool { self.bit(1, ty) }
-    pub fn is_primitive(&self, ty: Ty) -> bool { self.bit(2, ty) }
-    pub fn is_copy(&self, ty: Ty) -> bool { self.bit(Prop::IS_COPY.plane(), ty) }
-    pub fn is_sized(&self, ty: Ty) -> bool { self.bit(Prop::IS_SIZED.plane(), ty) }
-    pub fn is_uninhabited(&self, ty: Ty) -> bool { self.bit(Prop::IS_UNINHABITED.plane(), ty) }
-    pub fn needs_drop(&self, ty: Ty) -> bool { self.bit(Prop::NEEDS_DROP.plane(), ty) }
+    pub fn has_params(&self, ty: Ty) -> bool {
+        self.bit(0, ty)
+    }
+    pub fn has_infer(&self, ty: Ty) -> bool {
+        self.bit(1, ty)
+    }
+    pub fn is_primitive(&self, ty: Ty) -> bool {
+        self.bit(2, ty)
+    }
+    pub fn is_copy(&self, ty: Ty) -> bool {
+        self.bit(Prop::IS_COPY.plane(), ty)
+    }
+    pub fn is_sized(&self, ty: Ty) -> bool {
+        self.bit(Prop::IS_SIZED.plane(), ty)
+    }
+    pub fn is_uninhabited(&self, ty: Ty) -> bool {
+        self.bit(Prop::IS_UNINHABITED.plane(), ty)
+    }
+    pub fn needs_drop(&self, ty: Ty) -> bool {
+        self.bit(Prop::NEEDS_DROP.plane(), ty)
+    }
 
     pub fn prop_state(&self, ty: Ty, prop: Prop) -> PropState {
         let p = prop.plane();
@@ -442,7 +452,8 @@ impl<'a> TySnapshotView<'a> {
                     TAG_CONST => (kind::ct_d(k), k == ct::BOUND, Const::PRESET),
                     _ => return Err(Kind),
                 };
-                let mut flags = if bound { Flags::bound(desc.flags, a) } else { Flags::of(desc.flags) };
+                let mut flags =
+                    if bound { Flags::bound(desc.flags, a) } else { Flags::of(desc.flags) };
                 let mut depth = 0;
                 for (role, value, second) in [(desc.a, a, false), (desc.b, b, true)] {
                     match role {
@@ -456,7 +467,9 @@ impl<'a> TySnapshotView<'a> {
                             }
                             if child.tag() == TAG_LIST {
                                 self.verify_list_use(tag, k, List(child.index()))?;
-                            } else if child.tag() == TAG_TY && arg_class(TAG_TY, self.row(child)[0]) != 1 << TAG_TY {
+                            } else if child.tag() == TAG_TY
+                                && arg_class(TAG_TY, self.row(child)[0]) != 1 << TAG_TY
+                            {
                                 return Err(Reference);
                             }
                             flags = flags.with_child(self.flags(child), desc.binder);
@@ -467,12 +480,21 @@ impl<'a> TySnapshotView<'a> {
                 }
                 // Aliases relate two terms of the same sort. Only WellFormed
                 // accepts an arbitrary argument (including a lifetime).
-                if tag == TAG_TY && matches!(k, ty::P_PROJECTION | ty::P_NORMALIZES_TO | ty::P_ALIAS_EQ | ty::P_ALIAS_SUB) {
+                if tag == TAG_TY
+                    && matches!(
+                        k,
+                        ty::P_PROJECTION | ty::P_NORMALIZES_TO | ty::P_ALIAS_EQ | ty::P_ALIAS_SUB
+                    )
+                {
                     let lhs = Node(a);
                     let rhs = Node(b);
                     let is_alias = |term: Node| {
                         let head = self.row(term)[0];
-                        if term.tag() == TAG_TY { kind::is_alias(head) } else { head == ct::UNEVALUATED }
+                        if term.tag() == TAG_TY {
+                            kind::is_alias(head)
+                        } else {
+                            head == ct::UNEVALUATED
+                        }
                     };
                     let either = matches!(k, ty::P_ALIAS_EQ | ty::P_ALIAS_SUB);
                     if lhs.tag() != rhs.tag() || !(is_alias(lhs) || (either && is_alias(rhs))) {
@@ -494,16 +516,27 @@ impl<'a> TySnapshotView<'a> {
                     previous = Some(key);
                     match tag {
                         TAG_TY => match k {
-                            ty::BOOL | ty::CHAR | ty::STR | ty::NEVER | ty::ERROR
-                            | ty::INT | ty::UINT | ty::FLOAT => return Err(Kind),
+                            ty::BOOL
+                            | ty::CHAR
+                            | ty::STR
+                            | ty::NEVER
+                            | ty::ERROR
+                            | ty::INT
+                            | ty::UINT
+                            | ty::FLOAT => return Err(Kind),
                             ty::TUPLE if a == List::EMPTY.node().bits() => return Err(Order),
-                            ty::SUB_BYTE_INT if SubByteInt::of_code(a).is_none() => return Err(Kind),
+                            ty::SUB_BYTE_INT if SubByteInt::of_code(a).is_none() => {
+                                return Err(Kind);
+                            }
                             ty::SMALL_FLOAT if !(1..=3).contains(&a) => return Err(Kind),
                             ty::FN_PTR => {
                                 let header = FnHeader(b);
                                 // bound_vars reads the 11-bit field, so it always fits.
                                 let plain = FnHeader::new(
-                                    header.abi(), header.is_unsafe(), header.c_variadic(), header.bound_vars(),
+                                    header.abi(),
+                                    header.is_unsafe(),
+                                    header.c_variadic(),
+                                    header.bound_vars(),
                                 );
                                 if header.declared_effects().is_none() && header != plain {
                                     return Err(SnapshotError::Padding);
@@ -511,7 +544,9 @@ impl<'a> TySnapshotView<'a> {
                             }
                             _ => {}
                         },
-                        TAG_REGION if matches!(k, re::STATIC | re::ERASED | re::ERROR) => return Err(Order),
+                        TAG_REGION if matches!(k, re::STATIC | re::ERASED | re::ERROR) => {
+                            return Err(Order);
+                        }
                         TAG_CONST if k == ct::ERROR => return Err(Order),
                         _ => {}
                     }
@@ -587,7 +622,9 @@ impl<'a> TySnapshotView<'a> {
             }
             (TAG_TY, ty::EX_PROJECTION) => {
                 let args = self.list(list);
-                if args.is_empty() || Node(args.get(args.len() - 1).ok_or(Reference)?).tag() == TAG_REGION {
+                if args.is_empty()
+                    || Node(args.get(args.len() - 1).ok_or(Reference)?).tag() == TAG_REGION
+                {
                     return Err(Reference);
                 }
                 generic
@@ -640,7 +677,9 @@ impl<'a> TySnapshotView<'a> {
                     flags = flags.with_child(self.flags(arg), false);
                 }
             }
-            if !homogeneous && (self.depth(n) != depth || self.flags(n) != flags || self.row(n)[1] != classes) {
+            if !homogeneous
+                && (self.depth(n) != depth || self.flags(n) != flags || self.row(n)[1] != classes)
+            {
                 return Err(Reference);
             }
             if let Some((d, prev)) = previous {
@@ -663,16 +702,50 @@ fn child_class(tag: u32, k: u8, second: bool, child: u32) -> bool {
         return child == if second { TAG_LIST } else { TAG_TY };
     }
     let expected = match k {
-        ty::ARRAY => if second { TAG_CONST } else { TAG_TY },
-        ty::REF | ty::REF_MUT | ty::OUT_REF | ty::P_TYPE_OUTLIVES => if second { TAG_REGION } else { TAG_TY },
-        ty::DYNAMIC => if second { TAG_REGION } else { TAG_LIST },
-        ty::PAT => if second { TAG_LIST } else { TAG_TY },
-        ty::SLICE | ty::PTR | ty::PTR_MUT | ty::P_SUBTYPE | ty::P_COERCE | ty::P_ALIAS_SUB => TAG_TY,
+        ty::ARRAY => {
+            if second {
+                TAG_CONST
+            } else {
+                TAG_TY
+            }
+        }
+        ty::REF | ty::REF_MUT | ty::OUT_REF | ty::P_TYPE_OUTLIVES => {
+            if second {
+                TAG_REGION
+            } else {
+                TAG_TY
+            }
+        }
+        ty::DYNAMIC => {
+            if second {
+                TAG_REGION
+            } else {
+                TAG_LIST
+            }
+        }
+        ty::PAT => {
+            if second {
+                TAG_LIST
+            } else {
+                TAG_TY
+            }
+        }
+        ty::SLICE | ty::PTR | ty::PTR_MUT | ty::P_SUBTYPE | ty::P_COERCE | ty::P_ALIAS_SUB => {
+            TAG_TY
+        }
         ty::P_REGION_OUTLIVES => TAG_REGION,
-        ty::P_CONST_HAS_TYPE => if second { TAG_TY } else { TAG_CONST },
+        ty::P_CONST_HAS_TYPE => {
+            if second {
+                TAG_TY
+            } else {
+                TAG_CONST
+            }
+        }
         ty::P_CONST_EVALUATABLE | ty::P_CONST_EQUATE => TAG_CONST,
         ty::P_WELL_FORMED => return child != TAG_LIST,
-        ty::P_PROJECTION | ty::P_ALIAS_EQ | ty::P_NORMALIZES_TO => return matches!(child, TAG_TY | TAG_CONST),
+        ty::P_PROJECTION | ty::P_ALIAS_EQ | ty::P_NORMALIZES_TO => {
+            return matches!(child, TAG_TY | TAG_CONST);
+        }
         _ => TAG_LIST,
     };
     child == expected
@@ -681,8 +754,8 @@ fn child_class(tag: u32, k: u8, second: bool, child: u32) -> bool {
 impl TySnapshotView<'_> {
     /// Materialize only when more interning is needed. Merge the four sorted
     /// classes by depth, preserving the image's ids without a relocation table.
-    pub fn to_tys_in<'b>(&self, alloc: blaze_own::Alloc<'b>) -> Result<Tys<'b>, SnapshotError> {
-        let mut out = Tys::with_capacity_in(self.type_count(), alloc);
+    pub fn to_tys(&self) -> Result<Tys, SnapshotError> {
+        let mut out = Tys::with_capacity_in(self.type_count());
         for i in 0..narrow(self.count(ITEMS))? {
             out.def(self.item_key(Def(i)));
         }
@@ -720,7 +793,8 @@ impl TySnapshotView<'_> {
                 for prop in Prop::ALL {
                     let answer = self.prop_state(t, prop);
                     if answer != PropState::Unknown && answer != out.prop_state(t, prop) {
-                        out.set_prop(t, prop, answer == PropState::True).map_err(SnapshotError::Conflict)?;
+                        out.set_prop(t, prop, answer == PropState::True)
+                            .map_err(SnapshotError::Conflict)?;
                     }
                 }
             }
@@ -743,34 +817,33 @@ impl TySnapshotView<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BITS, ContentId, Const, DOMAIN, FnHeader, HEADER, InternPool, InternPoolView, ItemKey,
+        BITS, Const, ContentId, DOMAIN, FnHeader, HEADER, InternPool, InternPoolView, ItemKey,
         List, PoolSnapshotError, Prop, Reference, Region, SnapshotError, TAG_TY, TYPES, Ty,
         TyListId, TySnapshotView, Tys, ix, plane_bytes, ty, word,
     };
     use crate::{Mutability, TyInterner};
-    use blaze_own::testing::heap;
 
     #[test]
     fn pool_snapshot_borrows_even_at_odd_addresses() -> Result<(), PoolSnapshotError> {
         use crate::unified::{PoolTyRef, WordsRef};
         #[repr(align(16))]
         struct Page([u8; 256]);
-        let alloc = heap().alloc();
-        let mut pool = InternPool::new_in(alloc);
-        let empty = pool.encode_flat_aligned(alloc);
+        let mut pool = InternPool::new_in();
+        let empty = pool.encode_flat_aligned();
         assert!(InternPoolView::open_verified(&empty)?.is_empty());
         let child = pool.intern_ty_primitive(7);
         let node = pool.intern_ty_node(9, &[child], &[0x1234_5678, u32::MAX]);
         pool.intern_bytes(child, b"abcde");
-        let (image, ids) = pool.encode_snapshot_with_remap(alloc);
-        assert_eq!(pool.encode_flat_aligned(alloc).as_slice(), image.as_slice());
+        let (image, ids) = pool.encode_snapshot_with_remap();
+        assert_eq!(pool.encode_flat_aligned().as_slice(), image.as_slice());
         let mut page = Page([0; 256]);
         for offset in [0, 1, 2, 3, 7] {
             let bytes = &mut page.0[offset..offset + image.len()];
             bytes.copy_from_slice(&image);
             let view = InternPoolView::open_verified(bytes)?;
             let id = crate::PoolTyId::from_raw(ids[node.index()].raw());
-            let PoolTyRef::Node { kind: 9, children, data: WordsRef::Le(data) } = view.ty(id) else {
+            let PoolTyRef::Node { kind: 9, children, data: WordsRef::Le(data) } = view.ty(id)
+            else {
                 panic!("expected mapped node");
             };
             assert_eq!(view.ty_list(children).get(0), Some(ids[child.index()].raw()));
@@ -778,11 +851,14 @@ mod tests {
             let start = ix(word(bytes, 40)) + (ix(view.payload(id.intern_id())) + 3) * 4;
             assert_eq!(data.as_ptr(), bytes[start..].as_ptr());
             assert_eq!(data, &[0x78, 0x56, 0x34, 0x12, 255, 255, 255, 255]);
-            let restored = InternPool::from_snapshot(view, alloc);
-            assert_eq!(restored.encode_flat_aligned(alloc).as_slice(), image.as_slice());
+            let restored = InternPool::from_snapshot(view);
+            assert_eq!(restored.encode_flat_aligned().as_slice(), image.as_slice());
             assert!(InternPoolView::open_verified(&bytes[..bytes.len() - 1]).is_err());
             bytes[8..12].copy_from_slice(&1u32.to_be_bytes());
-            assert_eq!(InternPoolView::open_verified(bytes).err(), Some(PoolSnapshotError::Version));
+            assert_eq!(
+                InternPoolView::open_verified(bytes).err(),
+                Some(PoolSnapshotError::Version)
+            );
             bytes[0] ^= 1;
             assert_eq!(InternPoolView::open_verified(bytes).err(), Some(PoolSnapshotError::Magic));
         }
@@ -810,8 +886,7 @@ mod tests {
 
     #[test]
     fn partition_order_does_not_change_the_image() -> Result<(), SnapshotError> {
-        let alloc = heap().alloc();
-        let mut all = Tys::new_in(alloc);
+        let mut all = Tys::new_in();
         assert_eq!(all.intern_ty_slice(&[]), TyListId::EMPTY);
         assert!(all.ty_slice(TyListId::EMPTY).is_empty());
         for key in 0..12 {
@@ -829,12 +904,12 @@ mod tests {
             assert_eq!(list.get(3), None);
             assert!(view.has_params(pair) && view.is_copy(pair));
         }
-        let restored = view.to_tys_in(alloc)?;
+        let restored = view.to_tys()?;
         assert_eq!(restored.snapshot()?.as_bytes(), image.as_bytes());
         for partitions in 1..=5 {
-            let mut target = TyInterner::new_in(alloc);
+            let mut target = TyInterner::new_in();
             for lane in (0..partitions).rev() {
-                let mut worker = TyInterner::new_in(alloc);
+                let mut worker = TyInterner::new_in();
                 for key in (0..12).rev() {
                     if key % partitions == lane {
                         add(&mut worker, key);
@@ -853,13 +928,14 @@ mod tests {
 
     #[test]
     fn worker_handles_translate_to_the_same_canonical_rows() -> Result<(), SnapshotError> {
-        let alloc = heap().alloc();
-        let mut left = Tys::new_in(alloc);
-        let mut right = Tys::new_in(alloc);
+        let mut left = Tys::new_in();
+        let mut right = Tys::new_in();
         let (pair, slice) = add(&mut left, 9);
         add(&mut right, 1);
-        let forward = Tys::merge_partitions_in(&[&left, &right], alloc).map_err(SnapshotError::Conflict)?;
-        let mut reverse = Tys::merge_partitions_in(&[&right, &left], alloc).map_err(SnapshotError::Conflict)?;
+        let forward =
+            Tys::merge_partitions_in(&[&left, &right]).map_err(SnapshotError::Conflict)?;
+        let mut reverse =
+            Tys::merge_partitions_in(&[&right, &left]).map_err(SnapshotError::Conflict)?;
         let map = left.merge_into(&mut reverse).map_err(SnapshotError::Conflict)?;
         let (image, remap) = reverse.snapshot_with_remap()?;
         let ty = map.ty(pair);
@@ -873,8 +949,7 @@ mod tests {
 
     #[test]
     fn deeply_shared_terms_use_no_recursive_walk() -> Result<(), SnapshotError> {
-        let alloc = heap().alloc();
-        let mut t = Tys::new_in(alloc);
+        let mut t = Tys::new_in();
         let mut root = t.param(0);
         for _ in 0..4096 {
             root = t.tuple_of(&[root, root]);
@@ -890,7 +965,7 @@ mod tests {
 
     #[test]
     fn alias_predicates_require_matching_terms_and_projection_heads() -> Result<(), SnapshotError> {
-        let mut t = Tys::new_in(heap().alloc());
+        let mut t = Tys::new_in();
         let def = t.def(ItemKey(ContentId([7; 32])));
         let alias = t.alias(crate::AliasKind::Projection, def, List::EMPTY);
         let konst = t.const_unevaluated(def, List::EMPTY);
@@ -903,7 +978,7 @@ mod tests {
 
         for k in [ty::P_PROJECTION, ty::P_NORMALIZES_TO, ty::P_ALIAS_EQ] {
             for rhs in [Const::ERROR.arg(), Region::STATIC.arg()] {
-                let mut bad = Tys::new_in(heap().alloc());
+                let mut bad = Tys::new_in();
                 let def = bad.def(ItemKey(ContentId([7; 32])));
                 let lhs = bad.alias(crate::AliasKind::Projection, def, List::EMPTY);
                 bad.intern_node(TAG_TY, k, lhs.node().bits(), rhs.bits());
@@ -911,7 +986,7 @@ mod tests {
             }
         }
         for k in [ty::P_PROJECTION, ty::P_NORMALIZES_TO, ty::P_ALIAS_EQ, ty::P_ALIAS_SUB] {
-            let mut bad = Tys::new_in(heap().alloc());
+            let mut bad = Tys::new_in();
             bad.intern_node(TAG_TY, k, Ty::BOOL.node().bits(), Ty::CHAR.node().bits());
             assert_eq!(bad.snapshot()?.view().err(), Some(Reference));
         }
@@ -920,7 +995,7 @@ mod tests {
 
     #[test]
     fn resealed_signatures_must_match_their_list_roles() -> Result<(), SnapshotError> {
-        let mut t = Tys::new_in(heap().alloc());
+        let mut t = Tys::new_in();
         let def = t.def(ItemKey(ContentId([8; 32])));
         let auto = t.ex_auto(def);
         let preds = t.mk_ty_list(&[auto]);
@@ -951,7 +1026,7 @@ mod tests {
 
     #[test]
     fn rejects_truncation_corruption_and_resealed_bad_sections() -> Result<(), SnapshotError> {
-        let mut t = Tys::new_in(heap().alloc());
+        let mut t = Tys::new_in();
         add(&mut t, 1);
         let mut image = t.snapshot()?;
         let bytes = &mut image.0[..];
@@ -965,8 +1040,15 @@ mod tests {
         let props = ix(word(bytes, 16 + BITS * 8));
         let stride = plane_bytes(t.type_count());
         for (at, mask) in [
-            (0, 1), (8, 1), (16, 1), (20, 128), (HEADER, 1), (HEADER + 1, 1),
-            (types + 3, 128), (types + 12, 1), (props, 1),
+            (0, 1),
+            (8, 1),
+            (16, 1),
+            (20, 128),
+            (HEADER, 1),
+            (HEADER + 1, 1),
+            (types + 3, 128),
+            (types + 12, 1),
+            (props, 1),
             (props + Prop::IS_COPY.plane() * stride, 1),
             (props + (Prop::IS_COPY.plane() + 1) * stride, 1),
         ] {

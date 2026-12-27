@@ -22,13 +22,10 @@
 //!    literal unions serialize to `"GET"` / `200` on the wire while comparing as a single 1-byte
 //!    integer in memory.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
-use crate::guarded::GuardedVec;
 use crate::union_ty::{NicheKind, UnionLayout};
 
 /// Maximum number of distinct literal atoms representable in a [`LiteralUnionSet`] (`u16` tag).
@@ -149,15 +146,23 @@ impl fmt::Display for LiteralUnionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LiteralUnionError::InvalidUtf8(cause) => write!(f, "invalid literal string: {cause}"),
-            LiteralUnionError::InvalidInteger(cause) => write!(f, "invalid literal integer: {cause}"),
+            LiteralUnionError::InvalidInteger(cause) => {
+                write!(f, "invalid literal integer: {cause}")
+            }
             LiteralUnionError::TooManyMembers { count } => {
-                write!(f, "literal union has {count} members, exceeding max {MAX_LITERAL_UNION_ATOMS}")
+                write!(
+                    f,
+                    "literal union has {count} members, exceeding max {MAX_LITERAL_UNION_ATOMS}"
+                )
             }
             LiteralUnionError::UnknownAtom => {
                 write!(f, "literal atom is not a member of this literal union")
             }
             LiteralUnionError::NotSubset { missing_index } => {
-                write!(f, "source literal union member at index {missing_index} is not in target union")
+                write!(
+                    f,
+                    "source literal union member at index {missing_index} is not in target union"
+                )
             }
             LiteralUnionError::InvalidWireValue => {
                 write!(f, "wire value does not match any member of this literal union")
@@ -319,54 +324,47 @@ impl LiteralUnionLayout {
 
 /// Compile-time coercion plan for widening a source [`LiteralUnionSet`] into a superset target.
 #[derive(Debug, PartialEq, Eq)]
-pub enum LiteralWidenPlan<'a> {
+pub enum LiteralWidenPlan {
     /// Source and target sets are canonically identical: zero runtime cost.
     Identity,
     /// Source is a 1-atom singleton ZST widened to a constant tag in target (zero memory read).
     ConstantTag(u16),
     /// Source is a 2+ atom subset widened via `remap[src_tag] = dst_tag`.
-    RemapTags(GuardedVec<'a, u16>),
+    RemapTags(Vec<u16>),
     /// Source is uninhabited (`0` atoms): unreachable coercion.
     Uninhabited,
 }
 
 /// Canonical, sorted, deduplicated set of compile-time literal singleton atoms
 /// (`"GET" | "POST" | "DELETE"`, `200 | 404 | 500`, `true | false`).
-pub struct LiteralUnionSet<'a, 's> {
+pub struct LiteralUnionSet<'s> {
     /// Strictly ascending canonical atoms. Index `i` is the runtime discriminant tag `i`.
     atoms: Vec<LiteralAtom<'s>>,
-    alloc: Alloc<'a>,
 }
 
-impl Drop for LiteralUnionSet<'_, '_> {
-    fn drop(&mut self) {
-        self.atoms.clear(); self.atoms.shrink_to_fit();
-    }
-}
-
-impl<'a, 's> LiteralUnionSet<'a, 's> {
+impl<'s> LiteralUnionSet<'s> {
     /// Constructs an empty (uninhabited `!`) literal union set.
     #[inline]
-    pub fn empty(alloc: Alloc<'a>) -> Self {
-        Self { atoms: Vec::new(), alloc }
+    pub fn empty() -> Self {
+        Self { atoms: Vec::new() }
     }
 
     /// Constructs a 1-atom literal singleton set (`"GET"`, `200`, `true`).
     #[inline]
-    pub fn singleton(atom: LiteralAtom<'s>, alloc: Alloc<'a>) -> Self {
-        Self { atoms: { <[_]>::to_vec(&[atom]) }, alloc }
+    pub fn singleton(atom: LiteralAtom<'s>) -> Self {
+        Self { atoms: { <[_]>::to_vec(&[atom]) } }
     }
 
     /// Canonicalizes an unordered slice of literal atoms into a sorted, deduplicated
     /// [`LiteralUnionSet`].
-    pub fn from_atoms(raw: &[LiteralAtom<'s>], alloc: Alloc<'a>) -> Result<Self, LiteralUnionError> {
+    pub fn from_atoms(raw: &[LiteralAtom<'s>]) -> Result<Self, LiteralUnionError> {
         let atoms = { <[_]>::to_vec(raw) };
-        Self { atoms, alloc }.canonicalize()
+        Self { atoms }.canonicalize()
     }
 
     /// Convenience constructor for string literal unions (`"GET" | "POST"`).
-    pub fn from_strs(raw: &[&'s str], alloc: Alloc<'a>) -> Result<Self, LiteralUnionError> {
-        let mut set = Self::empty(alloc);
+    pub fn from_strs(raw: &[&'s str]) -> Result<Self, LiteralUnionError> {
+        let mut set = Self::empty();
         set.atoms.reserve_exact(raw.len());
         for &s in raw {
             set.atoms.push(LiteralAtom::Str(s));
@@ -375,8 +373,8 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     }
 
     /// Convenience constructor for integer literal unions (`200 | 404 | 500`).
-    pub fn from_ints(raw: &[i128], alloc: Alloc<'a>) -> Result<Self, LiteralUnionError> {
-        let mut set = Self::empty(alloc);
+    pub fn from_ints(raw: &[i128]) -> Result<Self, LiteralUnionError> {
+        let mut set = Self::empty();
         set.atoms.reserve_exact(raw.len());
         for &v in raw {
             set.atoms.push(LiteralAtom::Int(v));
@@ -391,12 +389,6 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
             return Err(LiteralUnionError::TooManyMembers { count: self.len() });
         }
         Ok(self)
-    }
-
-    /// Clones this set into allocator `alloc`.
-    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> LiteralUnionSet<'b, 's> {
-        let atoms = { <[_]>::to_vec(self.atoms.as_slice()) };
-        LiteralUnionSet { atoms, alloc }
     }
 
     /// Canonical sorted slice of literal atoms.
@@ -425,7 +417,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
 
     /// Returns `true` iff `self` and `other` have identical canonical atom lists.
     #[inline]
-    pub fn eq_canonical(&self, other: &LiteralUnionSet<'_, 's>) -> bool {
+    pub fn eq_canonical(&self, other: &LiteralUnionSet<'s>) -> bool {
         self.atoms.as_slice() == other.atoms.as_slice()
     }
 
@@ -467,14 +459,13 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     /// Computes the canonical union `self ∪ other` in O(N + M) sorted merge.
     ///
     /// Example: `("GET" | "POST") | "DELETE" == "DELETE" | "GET" | "POST"`.
-    pub fn union<'b>(
+    pub fn union(
         &self,
-        other: &LiteralUnionSet<'_, 's>,
-        alloc: Alloc<'b>,
-    ) -> Result<LiteralUnionSet<'b, 's>, LiteralUnionError> {
+        other: &LiteralUnionSet<'s>,
+    ) -> Result<LiteralUnionSet<'s>, LiteralUnionError> {
         let a = self.atoms.as_slice();
         let b = other.atoms.as_slice();
-        let mut set = LiteralUnionSet::empty(alloc);
+        let mut set = LiteralUnionSet::empty();
         let out = &mut set.atoms;
         out.reserve_exact(a.len().saturating_add(b.len()));
         let (mut i, mut j) = (0usize, 0usize);
@@ -508,14 +499,10 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     }
 
     /// Computes the canonical intersection `self ∩ other` in O(N + M) sorted merge.
-    pub fn intersect<'b>(
-        &self,
-        other: &LiteralUnionSet<'_, 's>,
-        alloc: Alloc<'b>,
-    ) -> LiteralUnionSet<'b, 's> {
+    pub fn intersect(&self, other: &LiteralUnionSet<'s>) -> LiteralUnionSet<'s> {
         let a = self.atoms.as_slice();
         let b = other.atoms.as_slice();
-        let mut set = LiteralUnionSet::empty(alloc);
+        let mut set = LiteralUnionSet::empty();
         set.atoms.reserve_exact(a.len().min(b.len()));
         let (mut i, mut j) = (0usize, 0usize);
         while i < a.len() && j < b.len() {
@@ -535,14 +522,10 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     /// Computes the canonical set difference `self \ other` in O(N + M) sorted merge.
     ///
     /// Powers smartcast narrowing: `("GET" | "POST" | "DELETE") \ {"GET"} == "POST" | "DELETE"`.
-    pub fn subtract<'b>(
-        &self,
-        other: &LiteralUnionSet<'_, 's>,
-        alloc: Alloc<'b>,
-    ) -> LiteralUnionSet<'b, 's> {
+    pub fn subtract(&self, other: &LiteralUnionSet<'s>) -> LiteralUnionSet<'s> {
         let a = self.atoms.as_slice();
         let b = other.atoms.as_slice();
-        let mut set = LiteralUnionSet::empty(alloc);
+        let mut set = LiteralUnionSet::empty();
         set.atoms.reserve_exact(a.len());
         let (mut i, mut j) = (0usize, 0usize);
         while i < a.len() && j < b.len() {
@@ -567,12 +550,12 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     }
 
     /// Convenience for subtracting a single literal atom (`self \ {atom}`).
-    pub fn subtract_atom(&self, atom: LiteralAtom<'s>, alloc: Alloc<'a>) -> Self {
+    pub fn subtract_atom(&self, atom: LiteralAtom<'s>) -> Self {
         let a = self.atoms.as_slice();
         match a.binary_search(&atom) {
             Err(_) => self.clone(),
             Ok(pos) => {
-                let mut set = Self::empty(alloc);
+                let mut set = Self::empty();
                 {
                     set.atoms.reserve_exact(a.len().saturating_sub(1));
                     if let Some(head) = a.get(..pos) {
@@ -591,7 +574,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     /// computed in O(N + M) sorted scan.
     ///
     /// Powers zero-cost widening coercion: `"GET" <: "GET" | "POST"`.
-    pub fn is_subset_of(&self, superset: &LiteralUnionSet<'_, 's>) -> bool {
+    pub fn is_subset_of(&self, superset: &LiteralUnionSet<'s>) -> bool {
         let sub = self.atoms.as_slice();
         let sup = superset.atoms.as_slice();
         if sub.len() > sup.len() {
@@ -616,9 +599,8 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     /// Returns [`LiteralUnionError::NotSubset`] if any atom of `self` is absent from `target`.
     pub fn check_widen(
         &self,
-        target: &LiteralUnionSet<'_, 's>,
-        alloc: Alloc<'a>,
-    ) -> Result<LiteralWidenPlan<'a>, LiteralUnionError> {
+        target: &LiteralUnionSet<'s>,
+    ) -> Result<LiteralWidenPlan, LiteralUnionError> {
         let sub = self.atoms.as_slice();
         let sup = target.atoms.as_slice();
         if sub.is_empty() {
@@ -633,7 +615,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
             };
             return Ok(LiteralWidenPlan::ConstantTag(dst_tag));
         }
-        let mut remap = GuardedVec::with_capacity_in(sub.len(), alloc);
+        let mut remap = Vec::with_capacity(sub.len());
         let (mut i, mut j) = (0usize, 0usize);
         while i < sub.len() && j < sup.len() {
             match sub[i].cmp(&sup[j]) {
@@ -682,20 +664,26 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     /// O(log N) binary-search wire/JSON encode of a `&str` into its 1-byte `u8` tag.
     #[inline]
     pub fn str_to_tag(&self, value: &str) -> Option<u8> {
-        let idx = self.atoms.binary_search_by(|atom| match *atom {
-            LiteralAtom::Bool(_) | LiteralAtom::Int(_) => core::cmp::Ordering::Less,
-            LiteralAtom::Str(s) => s.cmp(value),
-        }).ok()?;
+        let idx = self
+            .atoms
+            .binary_search_by(|atom| match *atom {
+                LiteralAtom::Bool(_) | LiteralAtom::Int(_) => core::cmp::Ordering::Less,
+                LiteralAtom::Str(s) => s.cmp(value),
+            })
+            .ok()?;
         u8::try_from(idx).ok()
     }
 
     /// O(log N) binary-search wire/JSON encode of a `&str` into its `u16` tag.
     #[inline]
     pub fn str_to_tag_u16(&self, value: &str) -> Option<u16> {
-        let idx = self.atoms.binary_search_by(|atom| match *atom {
-            LiteralAtom::Bool(_) | LiteralAtom::Int(_) => core::cmp::Ordering::Less,
-            LiteralAtom::Str(s) => s.cmp(value),
-        }).ok()?;
+        let idx = self
+            .atoms
+            .binary_search_by(|atom| match *atom {
+                LiteralAtom::Bool(_) | LiteralAtom::Int(_) => core::cmp::Ordering::Less,
+                LiteralAtom::Str(s) => s.cmp(value),
+            })
+            .ok()?;
         u16::try_from(idx).ok()
     }
 
@@ -751,9 +739,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     pub fn decode_json_atom(&self, raw: &str) -> Result<u16, LiteralUnionError> {
         let trimmed = raw.trim_matches(|c| matches!(c, ' ' | '\n' | '\r' | '\t'));
         if trimmed == "true" {
-            return self
-                .tag_of(LiteralAtom::Bool(true))
-                .ok_or(LiteralUnionError::InvalidWireValue);
+            return self.tag_of(LiteralAtom::Bool(true)).ok_or(LiteralUnionError::InvalidWireValue);
         }
         if trimmed == "false" {
             return self
@@ -768,9 +754,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
                 if rest.contains('"') {
                     return Err(LiteralUnionError::InvalidWireValue);
                 }
-                return self
-                    .str_to_tag_u16(rest)
-                    .ok_or(LiteralUnionError::InvalidWireValue);
+                return self.str_to_tag_u16(rest).ok_or(LiteralUnionError::InvalidWireValue);
             }
             let mut decoded = { Vec::with_capacity(rest.len()) };
             return self.escaped_tag(rest.as_bytes(), &mut decoded);
@@ -779,13 +763,12 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
             return Err(LiteralUnionError::InvalidWireValue);
         }
         let parsed = trimmed.parse::<i128>().map_err(LiteralUnionError::InvalidInteger)?;
-        self.int_to_tag_u16(parsed)
-            .ok_or(LiteralUnionError::InvalidWireValue)
+        self.int_to_tag_u16(parsed).ok_or(LiteralUnionError::InvalidWireValue)
     }
 
     fn escaped_tag(&self, bytes: &[u8], decoded: &mut Vec<u8>) -> Result<u16, LiteralUnionError> {
         // Each escape produces at most as many bytes as it consumes.
-        { 
+        {
             let mut i = 0usize;
             while i < bytes.len() {
                 if bytes[i] == b'"' {
@@ -809,7 +792,8 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
                             let first = json_hex_unit(&bytes[i + 1..])?;
                             i += 4;
                             let scalar = if (0xd800..=0xdbff).contains(&first) {
-                                let pair = bytes[i + 1..].strip_prefix(b"\\u")
+                                let pair = bytes[i + 1..]
+                                    .strip_prefix(b"\\u")
                                     .ok_or(LiteralUnionError::InvalidWireValue)?;
                                 let second = json_hex_unit(pair)?;
                                 if !(0xdc00..=0xdfff).contains(&second) {
@@ -820,7 +804,8 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
                             } else {
                                 first
                             };
-                            let ch = char::from_u32(scalar).ok_or(LiteralUnionError::InvalidWireValue)?;
+                            let ch = char::from_u32(scalar)
+                                .ok_or(LiteralUnionError::InvalidWireValue)?;
                             decoded.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
                         }
                         _ => return Err(LiteralUnionError::InvalidWireValue),
@@ -830,35 +815,36 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
                 }
                 i += 1;
             }
-            let s = core::str::from_utf8(decoded.as_slice()).map_err(LiteralUnionError::InvalidUtf8)?;
+            let s =
+                core::str::from_utf8(decoded.as_slice()).map_err(LiteralUnionError::InvalidUtf8)?;
             self.str_to_tag_u16(s).ok_or(LiteralUnionError::InvalidWireValue)
         }
     }
 }
 
-impl<'a, 's> Clone for LiteralUnionSet<'a, 's> {
+impl<'s> Clone for LiteralUnionSet<'s> {
     #[inline]
     fn clone(&self) -> Self {
-        self.clone()
+        Self { atoms: self.atoms.clone() }
     }
 }
 
-impl<'a, 'b, 's> PartialEq<LiteralUnionSet<'b, 's>> for LiteralUnionSet<'a, 's> {
+impl<'s> PartialEq<LiteralUnionSet<'s>> for LiteralUnionSet<'s> {
     #[inline]
-    fn eq(&self, other: &LiteralUnionSet<'b, 's>) -> bool {
+    fn eq(&self, other: &LiteralUnionSet<'s>) -> bool {
         self.eq_canonical(other)
     }
 }
 
-impl Eq for LiteralUnionSet<'_, '_> {}
+impl Eq for LiteralUnionSet<'_> {}
 
-impl fmt::Debug for LiteralUnionSet<'_, '_> {
+impl fmt::Debug for LiteralUnionSet<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.atoms.iter()).finish()
     }
 }
 
-impl fmt::Display for LiteralUnionSet<'_, '_> {
+impl fmt::Display for LiteralUnionSet<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.atoms.is_empty() {
             return f.write_str("!");
@@ -916,8 +902,8 @@ fn write_json_str(s: &str, out: &mut impl fmt::Write) -> fmt::Result {
 #[cfg(test)]
 mod tests {
     use super::{
-        LiteralAtom, LiteralUnionError, LiteralUnionLayout, LiteralUnionSet, LiteralUnionTagWidth, LiteralWidenPlan,
-        NicheKind,
+        LiteralAtom, LiteralUnionError, LiteralUnionLayout, LiteralUnionSet, LiteralUnionTagWidth,
+        LiteralWidenPlan, NicheKind,
     };
     use std::string::String;
 
@@ -927,14 +913,16 @@ mod tests {
         assert_eq!((last.niche_start, last.niche_count), (Some(u16::MAX), 1));
         let full = LiteralUnionLayout::for_count(65_536)?;
         assert_eq!((full.niche_start, full.niche_count, full.option_size), (None, 0, 4));
-        assert_eq!(LiteralUnionLayout::for_count(65_537), Err(LiteralUnionError::TooManyMembers { count: 65_537 }));
+        assert_eq!(
+            LiteralUnionLayout::for_count(65_537),
+            Err(LiteralUnionError::TooManyMembers { count: 65_537 })
+        );
         Ok(())
     }
 
     #[test]
     fn wire_errors_preserve_conversion_causes() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let set = LiteralUnionSet::singleton(LiteralAtom::Int(0), alloc);
+        let set = LiteralUnionSet::singleton(LiteralAtom::Int(0));
         assert!(matches!(
             set.decode_json_atom("170141183460469231731687303715884105728"),
             Err(LiteralUnionError::InvalidInteger(cause))
@@ -951,10 +939,7 @@ mod tests {
 
     #[test]
     fn json_control_and_surrogate_escapes_preserve_tags() {
-        let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
-        let erased = blaze_own::Erased::new(&counting);
-        let alloc = erased.handle();
-        let set = LiteralUnionSet::singleton(LiteralAtom::Str("\0\u{10000}"), alloc);
+        let set = LiteralUnionSet::singleton(LiteralAtom::Str("\0\u{10000}"));
         let mut json = String::new();
         assert_eq!(set.encode_json_atom(0, &mut json), Ok(()));
         assert_eq!(set.decode_json_atom(&json), Ok(0));
@@ -963,36 +948,31 @@ mod tests {
             assert_eq!(set.decode_json_atom(invalid), Err(LiteralUnionError::InvalidWireValue));
         }
         drop(set);
-        counting.assert_empty();
-        let number = LiteralUnionSet::singleton(LiteralAtom::Int(1), alloc);
+        let number = LiteralUnionSet::singleton(LiteralAtom::Int(1));
         assert_eq!(number.decode_json_atom("\u{a0}1"), Err(LiteralUnionError::InvalidWireValue));
     }
 
     #[test]
     fn order_independent_canonicalization_and_dedup() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let Ok(a) = LiteralUnionSet::from_strs(&["GET", "POST", "DELETE"], alloc) else {
+        let Ok(a) = LiteralUnionSet::from_strs(&["GET", "POST", "DELETE"]) else {
             panic!("failed to build a");
         };
-        let Ok(b) = LiteralUnionSet::from_strs(&["DELETE", "POST", "GET", "POST"], alloc) else {
+        let Ok(b) = LiteralUnionSet::from_strs(&["DELETE", "POST", "GET", "POST"]) else {
             panic!("failed to build b");
         };
         assert_eq!(a, b);
+        assert_eq!(a.clone(), b);
         assert_eq!(
             a.atoms(),
-            &[
-                LiteralAtom::Str("DELETE"),
-                LiteralAtom::Str("GET"),
-                LiteralAtom::Str("POST"),
-            ]
+            &[LiteralAtom::Str("DELETE"), LiteralAtom::Str("GET"), LiteralAtom::Str("POST"),]
         );
 
         // ("GET" | "POST") | "DELETE" == "DELETE" | "GET" | "POST"
-        let Ok(gp) = LiteralUnionSet::from_strs(&["GET", "POST"], alloc) else {
+        let Ok(gp) = LiteralUnionSet::from_strs(&["GET", "POST"]) else {
             panic!("failed to build gp");
         };
-        let del = LiteralUnionSet::singleton(LiteralAtom::Str("DELETE"), alloc);
-        let Ok(merged) = gp.union(&del, alloc) else {
+        let del = LiteralUnionSet::singleton(LiteralAtom::Str("DELETE"));
+        let Ok(merged) = gp.union(&del) else {
             panic!("union failed");
         };
         assert_eq!(merged, a);
@@ -1000,8 +980,7 @@ mod tests {
 
     #[test]
     fn layout_is_one_byte_u8_tag_with_niche_for_option() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let Ok(methods) = LiteralUnionSet::from_strs(&["GET", "POST", "DELETE"], alloc) else {
+        let Ok(methods) = LiteralUnionSet::from_strs(&["GET", "POST", "DELETE"]) else {
             panic!("failed to build methods");
         };
         let layout = methods.layout();
@@ -1013,10 +992,7 @@ mod tests {
         assert_eq!(layout.niche_end, Some(255));
         assert_eq!(layout.niche_count, 253);
         assert_eq!(layout.option_size, 1);
-        assert_eq!(
-            layout.niche_kind(),
-            NicheKind::Range { offset: 0, invalid_values: 253 }
-        );
+        assert_eq!(layout.niche_kind(), NicheKind::Range { offset: 0, invalid_values: 253 });
 
         // Boundary checks: 1 (singleton ZST), 255 (still 1-byte Option), 256 (no u8 niche), 257 (u16 tag).
         let Ok(l1) = LiteralUnionLayout::for_count(1) else { panic!("l1") };
@@ -1044,30 +1020,29 @@ mod tests {
 
     #[test]
     fn widening_subset_and_rejection_causal_proofs() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let get = LiteralUnionSet::singleton(LiteralAtom::Str("GET"), alloc);
-        let patch = LiteralUnionSet::singleton(LiteralAtom::Str("PATCH"), alloc);
-        let Ok(get_post) = LiteralUnionSet::from_strs(&["GET", "POST"], alloc) else {
+        let get = LiteralUnionSet::singleton(LiteralAtom::Str("GET"));
+        let patch = LiteralUnionSet::singleton(LiteralAtom::Str("PATCH"));
+        let Ok(get_post) = LiteralUnionSet::from_strs(&["GET", "POST"]) else {
             panic!("get_post");
         };
-        let Ok(all) = LiteralUnionSet::from_strs(&["GET", "POST", "DELETE"], alloc) else {
+        let Ok(all) = LiteralUnionSet::from_strs(&["GET", "POST", "DELETE"]) else {
             panic!("all");
         };
 
         assert!(get.is_subset_of(&get_post));
         assert!(!patch.is_subset_of(&get_post));
 
-        let Ok(plan_singleton) = get.check_widen(&get_post, alloc) else {
+        let Ok(plan_singleton) = get.check_widen(&get_post) else {
             panic!("singleton widen should pass");
         };
         assert_eq!(plan_singleton, LiteralWidenPlan::ConstantTag(0));
 
         assert_eq!(
-            patch.check_widen(&get_post, alloc),
+            patch.check_widen(&get_post),
             Err(LiteralUnionError::NotSubset { missing_index: 0 })
         );
 
-        let Ok(plan_subset) = get_post.check_widen(&all, alloc) else {
+        let Ok(plan_subset) = get_post.check_widen(&all) else {
             panic!("subset widen should pass");
         };
         match plan_subset {
@@ -1083,23 +1058,21 @@ mod tests {
 
     #[test]
     fn subtract_narrows_literal_union_step_by_step() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let Ok(get_post) = LiteralUnionSet::from_strs(&["GET", "POST"], alloc) else {
+        let Ok(get_post) = LiteralUnionSet::from_strs(&["GET", "POST"]) else {
             panic!("get_post");
         };
-        let get = LiteralUnionSet::singleton(LiteralAtom::Str("GET"), alloc);
-        let narrowed = get_post.subtract(&get, alloc);
+        let get = LiteralUnionSet::singleton(LiteralAtom::Str("GET"));
+        let narrowed = get_post.subtract(&get);
         assert_eq!(narrowed.len(), 1);
         assert_eq!(narrowed.sole_atom(), Some(LiteralAtom::Str("POST")));
 
-        let empty = narrowed.subtract_atom(LiteralAtom::Str("POST"), alloc);
+        let empty = narrowed.subtract_atom(LiteralAtom::Str("POST"));
         assert!(empty.is_empty());
     }
 
     #[test]
     fn wire_and_json_round_trip_strings_and_ints() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let Ok(methods) = LiteralUnionSet::from_strs(&["GET", "POST", "DELETE"], alloc) else {
+        let Ok(methods) = LiteralUnionSet::from_strs(&["GET", "POST", "DELETE"]) else {
             panic!("methods");
         };
         let Some(post_tag) = methods.str_to_tag("POST") else {
@@ -1112,12 +1085,9 @@ mod tests {
         assert_eq!(methods.encode_json_atom(u16::from(post_tag), &mut json), Ok(()));
         assert_eq!(json, "\"POST\"");
         assert_eq!(methods.decode_json_atom(&json), Ok(u16::from(post_tag)));
-        assert_eq!(
-            methods.decode_json_atom("\"PATCH\""),
-            Err(LiteralUnionError::InvalidWireValue)
-        );
+        assert_eq!(methods.decode_json_atom("\"PATCH\""), Err(LiteralUnionError::InvalidWireValue));
 
-        let Ok(status) = LiteralUnionSet::from_ints(&[200, 404, 500], alloc) else {
+        let Ok(status) = LiteralUnionSet::from_ints(&[200, 404, 500]) else {
             panic!("status");
         };
         let Some(tag_404) = status.int_to_tag(404) else {

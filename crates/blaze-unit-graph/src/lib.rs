@@ -17,14 +17,14 @@
 //!
 //! ```compile_fail
 //! // A partial graph has no units to compile.
-//! fn units<'a>(partial: &blaze_unit_graph::PartialGraph<'a>) -> usize {
+//! fn units(partial: &blaze_unit_graph::PartialGraph) -> usize {
 //!     partial.units().len()
 //! }
 //! ```
 //!
 //! ```compile_fail
 //! // A whole graph holds no "unavailable" list: a graph that lacks a package is not one.
-//! fn lacking<'a>(graph: &blaze_unit_graph::UnitGraph<'a>) -> usize {
+//! fn lacking(graph: &blaze_unit_graph::UnitGraph) -> usize {
 //!     graph.unavailable.len()
 //! }
 //! ```
@@ -119,17 +119,16 @@
 #![no_std]
 #![deny(unsafe_code)]
 // #![deny(blaze::std_use)]
-#![feature(btreemap_alloc)]
-#![feature(allocator_ext)]
 extern crate alloc;
 
-use blaze_own::cap::VecCompat;
+use alloc::string::String;
+use alloc::vec::Vec;
 pub mod cfg_matrix;
 mod extra;
 pub mod implicit;
 pub mod input;
-mod resolve;
 pub mod record;
+mod resolve;
 pub mod sources;
 
 #[cfg(test)]
@@ -138,273 +137,26 @@ mod tests;
 use core::fmt;
 
 use blaze_manifest::lock::LockId;
-use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
 use edition::PackageEdition;
 
 /// A package's `CARGO_PKG_*` metadata and `-Z bindeps` artifact specs: their home is blaze-manifest's layout.
-pub use blaze_manifest::layout::{ArtifactKind, ArtifactSpec, DepKind, PackageMeta, PackageMetaVars};
+pub use blaze_manifest::layout::{
+    ArtifactKind, ArtifactSpec, DepKind, PackageMeta, PackageMetaVars,
+};
 pub use cfg_matrix::{
     CfgAtomSpec, CfgConstraints, CfgImplication, CfgMatrixError, CfgMatrixPlan, CfgSlice,
     OwnedCfgAtom, UnreachableCfg, plan_cfg_matrix,
 };
 pub use extra::{Extra, ExtraUnit};
 pub use implicit::{Implicit, Prelude, StdIs, Sysroot, ToolchainUnit, implicit};
-pub use input::{Ask, Bin, CfgAtom, Dep, DepSource, FeatureDef, FeatureValue, HostFeatureSide, HostUnitAsk, HostUnitKind, Lib, NoResolver, OutsidePatch, Package, Platform, Resolver, TargetDesc};
+pub use input::{
+    Ask, Bin, CfgAtom, Dep, DepSource, FeatureDef, FeatureValue, HostFeatureSide, HostUnitAsk,
+    HostUnitKind, Lib, NoResolver, OutsidePatch, Package, Platform, Resolver, TargetDesc,
+};
 pub use resolve::{Resolution, ignores_profile_panic};
 pub use sources::{ExternalRecords, Open, Records, SourceError, StoreSources};
 
-/// Text in the caller's allocator.
-pub type Text<'a> = String;
-
-use scoped::Scoped;
-
-// A partially constructed linear value must keep its grant through every
-// fallible operation. Only consuming the owner or dropping it empties the slot.
-mod scoped {
-    use blaze_own::Alloc;
-    use core::ops::{Deref, DerefMut};
-
-    pub(super) struct Scoped<'a, T>(Option<T>, Alloc<'a>);
-
-    impl<'a, T> Scoped<'a, T> {
-        pub(super) fn new( value: T, alloc: Alloc<'a>) -> Self {
-            Self(Some(value), alloc)
-        }
-
-        pub(super) fn into_inner(mut self) -> T {
-            let Some(value) = Option::take(&mut self.0) else { unreachable!() };
-            value
-        }
-    }
-
-    impl<'a, T> Drop for Scoped<'a, T> {
-        fn drop(&mut self) {
-            if let Some(value) = Option::take(&mut self.0) {
-                drop(value);
-            }
-        }
-    }
-
-    impl<'a, T> Deref for Scoped<'a, T> {
-        type Target = T;
-
-        fn deref(&self) -> &T {
-            let Some(value) = &self.0 else { unreachable!() };
-            value
-        }
-    }
-
-    impl<'a, T> DerefMut for Scoped<'a, T> {
-        fn deref_mut(&mut self) -> &mut T {
-            let Some(value) = &mut self.0 else { unreachable!() };
-            value
-        }
-    }
-}
-
-/// A guarded column of ordinary Drop values, including other guarded columns.
-/// The grant travels with the column across returns and partial passes. A stored
-/// fn(T) cleanup would make borrowed graph data invariant in its lifetime.
-pub struct Scratch<'a, T> {
-    values: CapVec<T>,
-    alloc: Alloc<'a>,
-}
-
-impl<T> Drop for Scratch<'_, T> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.values, CapVec::new()));
-    }
-}
-
-/// Start an empty graph column bound to its teardown grant.
-pub fn scratch<'a, T>(alloc: Alloc<'a>) -> Scratch<'a, T> {
-    Scratch { values: CapVec::new(), alloc }
-}
-
 const MAX_INITIAL_CAPACITY: usize = 4096;
-
-fn scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Scratch<'a, T> {
-    // Manifest and lock lengths are hints. Grow beyond the initial reservation
-    // only as entries are inserted.
-    Scratch { values: CapVec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY)), alloc }
-}
-
-fn try_scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, T>, blaze_own::AllocFailure> {
-    Ok(Scratch { values: <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?, alloc })
-}
-
-impl<'a, T> Scratch<'a, T> {
-    /// Collect a column using the grant that will release it.
-    pub fn from_iter(values: impl IntoIterator<Item = T>, alloc: Alloc<'a>) -> Self {
-        let mut column = scratch(alloc);
-        column.extend_from_iter(values);
-        column
-    }
-
-    fn alloc(&self) -> Alloc<'a> {
-        self.alloc
-    }
-
-    fn values_mut(&mut self) -> &mut CapVec<T> {
-        &mut self.values
-    }
-
-    pub fn as_slice(&self) -> &[T] {
-        self.values.as_slice()
-    }
-
-    pub fn as_mut_slice( &mut self) -> &mut [T] {
-        self.values_mut().as_mut_slice()
-    }
-
-    // Permute the guarded elements in place without transferring any ownership.
-    fn sort_unstable_by( &mut self, compare: impl FnMut(&T, &T) -> core::cmp::Ordering) {
-        self.as_mut_slice().sort_unstable_by(compare);
-    }
-
-    pub fn len(&self) -> usize {
-        self.as_slice().len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.as_slice().is_empty()
-    }
-
-    pub fn iter(&self) -> core::slice::Iter<'_, T> {
-        self.as_slice().iter()
-    }
-
-    pub fn iter_mut( &mut self) -> core::slice::IterMut<'_, T> {
-        self.as_mut_slice().iter_mut()
-    }
-
-    pub fn get(&self, index: usize) -> Option<&T> {
-        self.as_slice().get(index)
-    }
-
-    /// Transfer the buffer to another owner bound to this same grant.
-    fn into_inner(mut self) -> CapVec<T> {
-        core::mem::replace(&mut self.values, CapVec::new())
-    }
-
-    /// The column's values, moved into a vector in the column's allocator for a consumer that
-    /// owns its handle (`blaze-cli/src/graph.rs::hand_graph`). The column holds a std vector on
-    /// the global heap, so its buffer cannot be handed over: the values are moved, not copied.
-    pub fn into_vec(self) -> alloc::vec::Vec<T> {
-        let alloc = self.alloc;
-        let values = self.into_inner();
-        let mut out = alloc::vec::Vec::with_capacity(values.len());
-        out.extend(values);
-        out
-    }
-
-    /// Append a value with the column's own grant.
-    pub fn push(&mut self, value: T) {
-        {  self.values_mut().push(value); }
-    }
-
-    /// Drop all values while retaining the column's capacity.
-    pub fn clear(&mut self) {
-        self.values_mut().clear();
-    }
-
-    /// Keep matching values in their original order.
-    pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
-        self.values_mut().retain_mut(|item| keep(item));
-    }
-
-    fn remove_swap(&mut self, index: usize) -> T {
-        self.values_mut().swap_remove(index)
-    }
-
-    fn resize(&mut self, len: usize, value: T)
-    where
-        T: Clone,
-    {
-        {  self.values_mut().resize(len, value); }
-    }
-
-    fn extend_from_iter(&mut self, values: impl IntoIterator<Item = T>) {
-        {  self.values_mut().extend(values); }
-    }
-
-    fn extend_from_slice(&mut self, values: &[T])
-    where
-        T: Clone,
-    {
-        {  self.values_mut().extend_from_slice(values); }
-    }
-
-    /// Keep the first value of each consecutive run of equal values.
-    pub fn dedup(&mut self)
-    where
-        T: PartialEq,
-    {
-        self.dedup_by(|a, b| a == b);
-    }
-
-    fn dedup_by(&mut self, mut same: impl FnMut(&T, &T) -> bool) {
-        let values = self.as_mut_slice();
-        let mut kept = 0usize;
-        for i in 0..values.len() {
-            let previous = values.get(..kept).and_then(|prefix| prefix.last());
-            if let Some((current, last)) = values.get(i).zip(previous) {
-                if same(current, last) {
-                    continue;
-                }
-            }
-            // At most one value kept per prior iteration, so kept <= i < len.
-            values.swap(kept, i);
-            kept += 1;
-        }
-        self.values_mut().truncate(kept);
-    }
-}
-
-impl<T, I: core::slice::SliceIndex<[T]>> core::ops::Index<I> for Scratch<'_, T> {
-    type Output = I::Output;
-
-    fn index(&self, index: I) -> &Self::Output {
-        core::ops::Index::index(self.as_slice(), index)
-    }
-}
-
-impl<T, I: core::slice::SliceIndex<[T]>> core::ops::IndexMut<I> for Scratch<'_, T> {
-    fn index_mut(&mut self, index: I) -> &mut Self::Output {
-        core::ops::IndexMut::index_mut(self.as_mut_slice(), index)
-    }
-}
-
-impl<T: Clone> Clone for Scratch<'_, T> {
-    fn clone(&self) -> Self {
-        let alloc = self.alloc();
-        let mut copy = scratch_capacity(self.len(), alloc);
-        copy.extend_from_slice(self.as_slice());
-        copy
-    }
-}
-
-impl<T: fmt::Debug> fmt::Debug for Scratch<'_, T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self.as_slice(), f)
-    }
-}
-
-impl<T: PartialEq> PartialEq for Scratch<'_, T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_slice() == other.as_slice()
-    }
-}
-
-impl<T: Eq> Eq for Scratch<'_, T> {}
-
-/// Graph fixtures store the formatted string with its allocator grant.
-#[cfg(test)]
-#[track_caller]
-pub(crate) fn format_cap<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> Text<'a> {
-    blaze_own::text::format(alloc, args)
-}
 
 #[cfg(test)]
 #[track_caller]
@@ -451,26 +203,26 @@ impl UnitId {
 }
 
 /// What a pass gives.
-pub enum Pass<'a> {
+pub enum Pass {
     /// The locked packages whose facts are needed next (sorted).
-    Need(Scratch<'a, LockId>),
+    Need(Vec<LockId>),
     /// The graph, whole: every package it reached was read.
-    Done(UnitGraph<'a>),
+    Done(UnitGraph),
     /// No graph: packages it reached have no manifest. The caller refuses, naming them.
-    Partial(PartialGraph<'a>),
+    Partial(PartialGraph),
 }
 
 /// A resolution that reached packages whose manifests were answered `None`: the missing
 /// packages, sorted, each once, never empty. It offers no units: a graph without a dependency
 /// is not compiled (states.md, 35).
 #[derive(Debug)]
-pub struct PartialGraph<'a> {
-    missing: Scratch<'a, LockId>,
+pub struct PartialGraph {
+    missing: Vec<LockId>,
 }
 
-impl<'a> PartialGraph<'a> {
+impl PartialGraph {
     /// `missing` sorted and deduplicated; `None` when it is empty (the graph is whole).
-    pub(crate) fn of(mut missing: Scratch<'a, LockId>) -> Option<PartialGraph<'a>> {
+    pub(crate) fn of(mut missing: Vec<LockId>) -> Option<PartialGraph> {
         missing.as_mut_slice().sort_unstable();
         missing.dedup();
         (!missing.is_empty()).then_some(PartialGraph { missing })
@@ -484,36 +236,38 @@ impl<'a> PartialGraph<'a> {
 
 /// Which target of a package a unit compiles.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum UnitKind<'a> {
+pub enum UnitKind {
     Lib,
     ProcMacro,
-    Bin(Text<'a>),
+    Bin(String),
     BuildScript,
     /// The test harness of the library (`bin: None`) or of a binary.
-    Test { bin: Option<Text<'a>> },
+    Test {
+        bin: Option<String>,
+    },
     /// An integration test: `tests/<name>.rs`, `tests/<name>/main.rs` or a `[[test]]` table.
-    IntegrationTest(ExtraUnit<'a>),
+    IntegrationTest(ExtraUnit),
     /// An example: `examples/..` or an `[[example]]` table.
-    Example(ExtraUnit<'a>),
+    Example(ExtraUnit),
     /// A bench: `benches/..` or a `[[bench]]` table.
-    Bench(ExtraUnit<'a>),
+    Bench(ExtraUnit),
 }
 
 /// A dependency of a unit: the name the code calls it by, and the unit.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct UnitDep<'a> {
-    pub name: Text<'a>,
+pub struct UnitDep {
+    pub name: String,
     pub unit: UnitId,
 }
 
 /// One crate compiled once.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Unit<'a> {
+pub struct Unit {
     pub package: LockId,
     /// The package's name.
-    pub name: Text<'a>,
-    pub version: Text<'a>,
-    pub kind: UnitKind<'a>,
+    pub name: String,
+    pub version: String,
+    pub kind: UnitKind,
     /// Built for the host (a build script, a proc macro, or what they depend on).
     pub for_host: bool,
     /// Which feature namespace side (`Target` vs `Host`) this unit's features were resolved in:
@@ -523,35 +277,35 @@ pub struct Unit<'a> {
     pub feature_side: HostFeatureSide,
     pub edition: PackageEdition,
     /// The crate's name.
-    pub crate_name: Text<'a>,
+    pub crate_name: String,
     /// The root source file, relative to the package's directory.
-    pub root: Text<'a>,
+    pub root: String,
     /// Sorted.
-    pub features: Scratch<'a, Text<'a>>,
+    pub features: Vec<String>,
     /// Sorted: the platform's atoms, the features, and `debug_assertions`, `test`, `proc_macro`.
-    pub cfg: Scratch<'a, CfgAtom<'a>>,
+    pub cfg: Vec<CfgAtom>,
     /// Sorted by name.
-    pub deps: Scratch<'a, UnitDep<'a>>,
+    pub deps: Vec<UnitDep>,
     /// The package's build script, whose outputs (cfgs, env) join this unit when it has run.
     pub build_script: Option<UnitId>,
     /// The package's `links` (a build script's `CARGO_MANIFEST_LINKS`, and the `DEP_<LINKS>_*`
     /// its dependents' build scripts are given).
-    pub links: Option<Text<'a>>,
+    pub links: Option<String>,
 }
 
 /// The graph a request compiles: whole, every package it reached read ([`Pass::Partial`] is
 /// the one that is not).
-pub struct UnitGraph<'a> {
-    pub units: Scratch<'a, Unit<'a>>,
+pub struct UnitGraph {
+    pub units: Vec<Unit>,
     pub resolver: Resolver,
     /// Each package of a unit with its `[package]` metadata (`CARGO_PKG_*`, blaze-manifest
     /// meta.rs), sorted by id, each id once. A package with no row is one whose metadata this
     /// graph does not know: a crate of it reads those variables refused by name, never `""`.
-    pub meta: Scratch<'a, (LockId, PackageMeta<'a>)>,
+    pub meta: Vec<(LockId, PackageMeta)>,
     /// The roots' targets the request leaves out by their `required-features`, sorted by
     /// (package, kind, name), each once: no unit, and a note each (rule 3: never left out
     /// quietly). In the record, so `run --example x` can say why `x` is not there.
-    pub left_out: Scratch<'a, LeftOut<'a>>,
+    pub left_out: Vec<LeftOut>,
 }
 
 /// What kind of target a [`LeftOut`] is.
@@ -580,21 +334,27 @@ impl LeftOutKind {
 /// specifies which features the target needs in order to be built. If any of the required
 /// features are not enabled, the target will be skipped.").
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct LeftOut<'a> {
+pub struct LeftOut {
     pub package: LockId,
     /// The package's name (a unit's `name`), for the note.
-    pub package_name: Text<'a>,
+    pub package_name: String,
     pub kind: LeftOutKind,
     /// The target's name.
-    pub name: Text<'a>,
+    pub name: String,
     /// The entries of its `required-features` that are off, sorted, each once, never empty:
     /// a feature of the package (`bench`) or `dep/feature` as written.
-    pub off: Scratch<'a, Text<'a>>,
+    pub off: Vec<String>,
 }
 
-impl fmt::Display for LeftOut<'_> {
+impl fmt::Display for LeftOut {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the {} target `{}` of package `{}` is skipped: its required feature", self.kind.table(), self.name, self.package_name)?;
+        write!(
+            f,
+            "the {} target `{}` of package `{}` is skipped: its required feature",
+            self.kind.table(),
+            self.name,
+            self.package_name
+        )?;
         f.write_str(if self.off.len() == 1 { " " } else { "s " })?;
         for (i, feature) in self.off.iter().enumerate() {
             write!(f, "{}`{feature}`", if i == 0 { "" } else { ", " })?;
@@ -604,9 +364,9 @@ impl fmt::Display for LeftOut<'_> {
     }
 }
 
-impl<'a> UnitGraph<'a> {
+impl UnitGraph {
     /// The metadata of `package`, when the graph knows it ([`UnitGraph::meta`]).
-    pub fn meta_of(&self, package: LockId) -> Option<&PackageMeta<'a>> {
+    pub fn meta_of(&self, package: LockId) -> Option<&PackageMeta> {
         let Ok(at) = self.meta.as_slice().binary_search_by(|(id, _)| id.cmp(&package)) else {
             return None;
         };
@@ -630,7 +390,7 @@ impl<'a> UnitGraph<'a> {
 /// Walk resolved units, not packages. A test can depend on a helper that uses the
 /// plain library. Only an edge back into the current unit path closes a cycle.
 /// Also reject dangling edges, returning the offending child ID for either error.
-pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitId>, blaze_own::AllocFailure> {
+pub(crate) fn cycle(units: &[Unit]) -> Result<Option<UnitId>, alloc::collections::TryReserveError> {
     use core::cell::Cell;
 
     #[derive(Clone, Copy)]
@@ -639,25 +399,26 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
         Active,
         Done,
     }
-    let mut visits = try_scratch_capacity(units.len(), alloc)?;
-    visits.values_mut().try_resize(units.len(), Cell::new(Visit::Unseen))?;
-    let mut stack = scratch(alloc);
+    let mut visits = Vec::with_capacity((units.len()).min(crate::MAX_INITIAL_CAPACITY));
+    visits.resize(units.len(), Cell::new(Visit::Unseen));
+    let mut stack = Vec::new();
     for (unit, root) in units.iter().zip(visits.iter()) {
         if matches!(root.get(), Visit::Done) {
             continue;
         }
         root.set(Visit::Active);
-        stack.values_mut().push((root, unit.deps.iter(), unit.build_script));
+        stack.push((root, unit.deps.iter(), unit.build_script));
         while let Some((visit, deps, script)) = stack.as_mut_slice().last_mut() {
             let edge = deps.next().map(|dep| dep.unit).or_else(|| script.take());
             let Some(child) = edge else {
                 visit.set(Visit::Done);
                 // last_mut established a nonempty stack and this branch completes its top entry.
                 let remaining = stack.len() - 1;
-                stack.values_mut().truncate(remaining);
+                stack.truncate(remaining);
                 continue;
             };
-            let Some((unit, state)) = units.get(child.index()).zip(visits.get(child.index())) else {
+            let Some((unit, state)) = units.get(child.index()).zip(visits.get(child.index()))
+            else {
                 return Ok(Some(child));
             };
             match state.get() {
@@ -665,7 +426,7 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
                 Visit::Done => {}
                 Visit::Unseen => {
                     state.set(Visit::Active);
-                    stack.values_mut().push((state, unit.deps.iter(), unit.build_script));
+                    stack.push((state, unit.deps.iter(), unit.build_script));
                 }
             }
         }
@@ -675,67 +436,91 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
 
 /// Why no graph: each names the package and what of it.
 #[derive(Debug)]
-pub enum UnitError<'a> {
+pub enum UnitError {
     /// A package or unit index exceeds the graph's representation.
     IndexOverflow(core::num::TryFromIntError),
     /// The resolver could not allocate its working data.
-    Allocation(blaze_own::AllocFailure),
+    Allocation(alloc::collections::TryReserveError),
     /// A resolved unit depends on itself, directly or transitively.
-    Cycle { package: Text<'a> },
+    Cycle { package: String },
     /// A supplied manifest belongs to a different package than its lock slot.
-    PackageMismatch { id: LockId, locked: Text<'a>, supplied: Text<'a> },
+    PackageMismatch { id: LockId, locked: String, supplied: String },
     /// Numeric package IDs cannot be transferred between incompatible locks.
     IncompatibleLocks,
     /// Two definitions would give the same feature name distinct activation bits.
-    DuplicateFeature { package: Text<'a>, feature: Text<'a> },
+    DuplicateFeature { package: String, feature: String },
     /// A feature value names a feature the package lacks.
-    NoSuchFeature { package: Text<'a>, feature: Text<'a>, asked_by: Text<'a> },
+    NoSuchFeature { package: String, feature: String, asked_by: String },
     /// A feature value names a dependency the package lacks.
-    NoSuchDependency { package: Text<'a>, dep: Text<'a> },
+    NoSuchDependency { package: String, dep: String },
     /// A `--features` entry no root has.
-    NoRootHasFeature { feature: Text<'a> },
+    NoRootHasFeature { feature: String },
     /// The lock lists no package for a dependency entry.
-    NotLocked { package: Text<'a>, dep: Text<'a> },
+    NotLocked { package: String, dep: String },
     /// The lock lists two packages that fit a dependency entry.
-    AmbiguousLock { package: Text<'a>, dep: Text<'a> },
+    AmbiguousLock { package: String, dep: String },
     /// A dependency's version requirement does not parse.
-    Requirement { package: Text<'a>, dep: Text<'a>, req: Text<'a> },
+    Requirement { package: String, dep: String, req: String },
     /// A `[target.'cfg(..)']` predicate does not parse.
-    Platform { package: Text<'a>, platform: Text<'a>, error: blaze_cond::ParseError },
+    Platform { package: String, platform: String, error: blaze_cond::ParseError },
     /// A root was not answered with its facts.
     RootUnanswered { root: LockId },
     /// A dependency the graph reaches is by `path` to a directory outside the folder the
     /// layout reads the workspace under (`path` as `package`'s manifest writes it,
     /// [`DepSource::OutsideAnchor`]), and nothing answered the lock entry it names: the
     /// layout found that package nowhere it can read.
-    PathOutsideAnchor { package: Text<'a>, dep: Text<'a>, path: Text<'a> },
+    PathOutsideAnchor { package: String, dep: String, path: String },
     /// A selected unit depends on a `-Z bindeps` artifact dependency (`artifact = ...`), which
     /// blaze does not build yet. Unrelated workspace members still resolve and build cleanly;
     /// only a graph reaching this edge fails narrowly, naming the crate, dependency, and kind.
-    ArtifactDependency { package: Text<'a>, dep: Text<'a>, kind: DepKind, artifact: ArtifactSpec<'a> },
+    ArtifactDependency { package: String, dep: String, kind: DepKind, artifact: ArtifactSpec },
 }
 
-impl fmt::Display for UnitError<'_> {
+impl fmt::Display for UnitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             UnitError::IndexOverflow(error) => write!(f, "unit graph index out of range: {error}"),
             UnitError::Allocation(error) => write!(f, "unit graph allocation failed: {error}"),
-            UnitError::Cycle { package } => write!(f, "cyclic unit dependency involving package `{package}`"),
-            UnitError::PackageMismatch { id, locked, supplied } => {
-                write!(f, "lock entry {} names `{locked}`, but its manifest names `{supplied}`", id.0)
+            UnitError::Cycle { package } => {
+                write!(f, "cyclic unit dependency involving package `{package}`")
             }
-            UnitError::IncompatibleLocks => f.write_str("cannot move package answers between different lock tables"),
-            UnitError::DuplicateFeature { package, feature } => write!(f, "package `{package}` defines feature `{feature}` twice"),
+            UnitError::PackageMismatch { id, locked, supplied } => {
+                write!(
+                    f,
+                    "lock entry {} names `{locked}`, but its manifest names `{supplied}`",
+                    id.0
+                )
+            }
+            UnitError::IncompatibleLocks => {
+                f.write_str("cannot move package answers between different lock tables")
+            }
+            UnitError::DuplicateFeature { package, feature } => {
+                write!(f, "package `{package}` defines feature `{feature}` twice")
+            }
             UnitError::NoSuchFeature { package, feature, asked_by } => {
                 write!(f, "package `{package}` has no feature `{feature}` (asked by `{asked_by}`)")
             }
-            UnitError::NoSuchDependency { package, dep } => write!(f, "package `{package}` has no dependency `{dep}` that a feature names"),
-            UnitError::NoRootHasFeature { feature } => write!(f, "no package asked for has the feature `{feature}`"),
-            UnitError::NotLocked { package, dep } => write!(f, "`{package}`'s dependency `{dep}` is not in Cargo.lock"),
-            UnitError::AmbiguousLock { package, dep } => write!(f, "`{package}`'s dependency `{dep}` fits two packages of Cargo.lock"),
-            UnitError::Requirement { package, dep, req } => write!(f, "`{package}`'s dependency `{dep}`: requirement `{req}` does not parse"),
-            UnitError::Platform { package, platform, error } => write!(f, "`{package}`: platform `cfg({platform})`: {error}"),
-            UnitError::RootUnanswered { root } => write!(f, "the root package {} was not answered with its manifest", root.0),
+            UnitError::NoSuchDependency { package, dep } => {
+                write!(f, "package `{package}` has no dependency `{dep}` that a feature names")
+            }
+            UnitError::NoRootHasFeature { feature } => {
+                write!(f, "no package asked for has the feature `{feature}`")
+            }
+            UnitError::NotLocked { package, dep } => {
+                write!(f, "`{package}`'s dependency `{dep}` is not in Cargo.lock")
+            }
+            UnitError::AmbiguousLock { package, dep } => {
+                write!(f, "`{package}`'s dependency `{dep}` fits two packages of Cargo.lock")
+            }
+            UnitError::Requirement { package, dep, req } => {
+                write!(f, "`{package}`'s dependency `{dep}`: requirement `{req}` does not parse")
+            }
+            UnitError::Platform { package, platform, error } => {
+                write!(f, "`{package}`: platform `cfg({platform})`: {error}")
+            }
+            UnitError::RootUnanswered { root } => {
+                write!(f, "the root package {} was not answered with its manifest", root.0)
+            }
             UnitError::PathOutsideAnchor { package, dep, path } => write!(
                 f,
                 "`{package}`'s dependency `{dep}` is `path = \"{path}\"`, which leaves the anchor folder blaze reads under, \

@@ -8,7 +8,7 @@
 //! Rows are hash-consed through an open-addressed index probed 24 tags at a time with
 //! `core::simd`, so equal terms are equal ids and comparing types is comparing `u32`s. Every
 //! walk (relate, fold, print) runs on an explicit stack: no recursion,
-//! however deep a type. Everything is allocated in the `Alloc<'a>` the task names.
+//! however deep a type.
 //!
 //! The reference is the vendored rustc at this nightly: `vendor/rustc_type_ir` and
 //! `vendor/rustc_next_trait_solver`; each module names the files it follows.
@@ -32,104 +32,105 @@
 // Simulation tests use std formatting for blaze-sim's owned failure diagnostics.
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
-#![feature(allocator_ext)]
 extern crate alloc;
 
 #[cfg(test)]
 extern crate std;
 
+mod canonical;
+pub mod comptime_arg;
+pub mod context_ty;
 mod cx;
+pub mod effect_ty;
 mod error;
 mod flags;
 mod fold;
-mod guarded;
-mod canonical;
-mod impl_index;
-mod properties;
-mod snapshot;
 mod hash;
 mod ids;
+mod impl_index;
 mod index;
 mod infer;
+pub mod inline_closure;
 mod kind;
 mod layout;
-mod memo;
-mod print;
-mod relate;
-pub mod comptime_arg;
-pub mod context_ty;
-pub mod effect_ty;
-pub mod inline_closure;
 pub mod lit_union;
+mod memo;
 pub mod mode_ty;
 pub mod numeric_contract;
 pub mod out_ref_ty;
 pub mod pat_ty;
 pub mod pod_ty;
+mod print;
 pub mod product_row;
+mod properties;
 pub mod quant_ty;
 pub mod record_ty;
 pub mod region_lattice;
 pub mod region_ty;
+mod relate;
+mod snapshot;
 pub mod soa_ty;
 pub mod syscall_ty;
 pub mod type_desc;
 pub mod type_set;
+mod tys;
 pub mod unified;
 pub mod union_ty;
 pub mod unsafe_cap;
 pub mod view_ty;
-mod tys;
 
 #[cfg(test)]
 mod tests;
 
 pub use blaze_id::ItemKey;
-pub use comptime_arg::{ComptimeArg, ComptimeValue, LinearConstError, LinearConstExpr, LinearConstTerm};
+pub use canonical::TyRemap;
+pub use comptime_arg::{
+    ComptimeArg, ComptimeValue, LinearConstError, LinearConstExpr, LinearConstTerm,
+};
 pub use cx::{Outlives, Snapshot, TyCx};
 pub use effect_ty::{CallableCapture, CallableSpec};
 pub use error::{FoldError, TypeError};
 pub use flags::{Flags, markers};
-pub use guarded::GuardedVec;
+pub use fold::{AllInvariant, BoundTo, VarianceOf};
+pub use ids::{
+    Arg, ArgKind, Const, Def, FloatTy, InferTy, IntTy, List, Mutability, Node, Pred, Region, Ty,
+    TyId, TyListId, UintTy, Universe, VarKind, Variance,
+};
+pub use impl_index::{
+    FlatImplSlice, ImplId, ImplIds, ImplIndexError, ImplSlice, SelfShapeKey, TraitId,
+    TraitImplIndex, TraitImplIndexBuilder, TraitImplIndexView,
+};
+pub use index::ShardedIndex;
 pub use infer::{VarId, VarSnapshot, Vars};
 pub use layout::{PtrBytes, TargetLayout};
 pub use lit_union::{
     LiteralAtom, LiteralAtomKind, LiteralUnionError, LiteralUnionLayout, LiteralUnionSet,
     LiteralUnionTagWidth, LiteralWidenPlan, MAX_LITERAL_UNION_ATOMS, MAX_U8_LITERAL_UNION_ATOMS,
 };
-pub use fold::{AllInvariant, BoundTo, VarianceOf};
-pub use ids::{
-    Arg, ArgKind, Const, Def, FloatTy, InferTy, IntTy, List, Mutability, Node, Pred, Region, Ty, TyId, TyListId, UintTy, Universe,
-    VarKind, Variance,
-};
 pub use mode_ty::{
-    Aliasing, Contention, FieldModality, Linearity, Locality, ModalKind, Mode, ModeCrossBlockReason,
-    ModeCrossVerdict, Portability, can_cross_actor_spawn, can_escape_region,
+    Aliasing, Contention, FieldModality, Linearity, Locality, ModalKind, Mode,
+    ModeCrossBlockReason, ModeCrossVerdict, Portability, can_cross_actor_spawn, can_escape_region,
     can_project_field_escape_region,
 };
 pub use numeric_contract::{
-    AccumTy, MonoidKind, NumericContract, NumericContractError, NumericFlags, NumericProof, check_numeric_refinement,
+    AccumTy, MonoidKind, NumericContract, NumericContractError, NumericFlags, NumericProof,
+    check_numeric_refinement,
 };
 pub use print::{DefaultNames, Names, Out, decimal, print};
+pub use properties::{Prop, PropConflict, PropState, TyPropsView};
 pub use quant_ty::{CastKind, NumericTy, SmallFloat, SubByteInt, classify_cast};
 pub use region_lattice::{
     ActorRegionAlias, ActorScopeId, EditionRegionLint, MAX_LATTICE_DEPTH, ModuleRegionAlias,
-    ModuleScopeId, OwnedCheck, OwnershipClass, ParentRegion, RegionEscapeDiagnostic,
-    RegionLattice, RegionLatticeError, RegionName, RegionParseError, RegionTier,
-    StaticUsageContext,
+    ModuleScopeId, OwnedCheck, OwnershipClass, ParentRegion, RegionEscapeDiagnostic, RegionLattice,
+    RegionLatticeError, RegionName, RegionParseError, RegionTier, StaticUsageContext,
 };
-pub use tys::{AliasKind, BoundVarsOverflow, ConstKind, FnHeader, PredKind, RegionKind, TyKind, Tys};
-pub use canonical::TyRemap;
-pub use impl_index::{
-    FlatImplSlice, ImplId, ImplIds, ImplIndexError, ImplSlice, SelfShapeKey, TraitId,
-    TraitImplIndex, TraitImplIndexBuilder, TraitImplIndexView,
-};
-pub use index::ShardedIndex;
-pub use properties::{Prop, PropConflict, PropState, TyPropsView};
 pub use snapshot::{SnapshotError, SnapshotWords, TySnapshot, TySnapshotView};
+pub use tys::{
+    AliasKind, BoundVarsOverflow, ConstKind, FnHeader, PredKind, RegionKind, TyKind, Tys,
+};
 pub use unified::{
     ConstListId, ConstValId, ConstValRef, InternId, InternPool, InternPoolView, InternTag,
     MonoKeyId, MonoKeyRef, PoolSnapshotError, PoolTyId, PoolTyList, PoolTyListId, PoolTyRef,
 };
 /// Each worker owns one arena. Merge handles through the returned remapping.
-pub type TyInterner<'a> = Tys<'a>;
+pub type TyInterner<'a> = Tys;

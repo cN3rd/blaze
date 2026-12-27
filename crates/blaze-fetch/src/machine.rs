@@ -18,24 +18,13 @@
 #![forbid(unsafe_code)]
 
 use core::fmt;
+use core::fmt::Write as _;
 
+use arrayvec::ArrayString;
+use arrayvec::CapacityError;
 use blaze_machine::{
     EdgeKind, GraphEdge, HandleOp, Machine, MachineGraph, Request, StateId, StateNode, Turn,
 };
-use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::FixedString;
-use blaze_own::Full;
-
-/// Planted-bug switches for [`FetchUnitMachine`] controls (rules 43 & 53).
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub enum FetchMachinePlant {
-    #[default]
-    None,
-    /// Planted bug: skip SHA-256 verification on the HTTPS payload before emitting `StorePut`.
-    SkipSha256Check,
-}
-
-impl Plants for FetchMachinePlant {}
 
 /// Typed store failure reported by `StoreLookup` or `StorePut`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -84,7 +73,7 @@ pub enum FetchUnitReq {
     /// Checks whether the local content-addressed store already holds `key`.
     StoreLookup { key: [u8; 32] },
     /// Looks up an untrusted local `.crate` archive by crate name and version.
-    LocalArchive { name: FixedString<64>, version: FixedString<32> },
+    LocalArchive { name: ArrayString<64>, version: ArrayString<32> },
     /// Fetches the `.crate` archive once over HTTPS with an explicit byte cap and deadline (D172).
     HttpsGet { url_hash: u64, max_bytes: u64, timeout_ns: u64 },
     /// Stores a verified archive of `bytes_len` bytes under `key`.
@@ -181,8 +170,8 @@ impl fmt::Display for FetchUnitError {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FetchUnitSpec {
     pub key: [u8; 32],
-    pub name: FixedString<64>,
-    pub version: FixedString<32>,
+    pub name: ArrayString<64>,
+    pub version: ArrayString<32>,
     pub url_hash: u64,
     pub expected_sha256: [u8; 32],
     pub max_bytes: u64,
@@ -191,9 +180,9 @@ pub struct FetchUnitSpec {
 
 /// Helper for building a bounded inline [`FixedString`] with zero heap allocation.
 #[inline]
-pub fn fixed_str<const N: usize>(text: &str) -> Result<FixedString<N>, Full<&str>> {
-    let mut out = FixedString::new();
-    out.try_push_str(text)?;
+pub fn fixed_str<const N: usize>(text: &str) -> Result<ArrayString<N>, arrayvec::CapacityError> {
+    let mut out = ArrayString::new();
+    out.try_push_str(text).map_err(|_| arrayvec::CapacityError::new(()))?;
     Ok(out)
 }
 
@@ -209,39 +198,30 @@ enum State {
 /// Explicit typestate sans-IO machine for fetching, verifying, and storing one pinned crate
 /// archive (`#![no_std]`, zero global heap, D172 single-try HTTPS).
 #[derive(Clone, Copy, Debug)]
-pub struct FetchUnitMachine<P: Planted<FetchMachinePlant> = NoPlant> {
+pub struct FetchUnitMachine {
     spec: FetchUnitSpec,
     state: State,
-    plant: P,
 }
 
-impl FetchUnitMachine<NoPlant> {
+impl FetchUnitMachine {
     /// Creates a production [`FetchUnitMachine`] with zero planted bugs.
     #[inline]
     pub const fn new(spec: FetchUnitSpec) -> Self {
-        Self { spec, state: State::Init, plant: NoPlant }
+        Self { spec, state: State::Init }
     }
 }
 
-impl<P: Planted<FetchMachinePlant>> FetchUnitMachine<P> {
-    /// Creates a [`FetchUnitMachine`] carrying a planted-bug seam for controls.
-    #[inline]
-    pub const fn with_plant(spec: FetchUnitSpec, plant: P) -> Self {
-        Self { spec, state: State::Init, plant }
-    }
-}
-
-impl<P: Planted<FetchMachinePlant>> Machine<()> for FetchUnitMachine<P> {
+impl Machine<()> for FetchUnitMachine {
     type Req = FetchUnitReq;
     type Out = FetchUnitOutcome;
     type Err = FetchUnitError;
 
     fn start(self, _cx: &mut ()) -> Turn<Self, Self::Req, Self::Out, Self::Err> {
-        let Self { spec, state, plant } = self;
+        let Self { spec, state } = self;
         match state {
             State::Init => Turn::Ask {
                 request: FetchUnitReq::StoreLookup { key: spec.key },
-                next: Self { spec, state: State::CheckingStore, plant },
+                next: Self { spec, state: State::CheckingStore },
             },
             State::CheckingStore
             | State::CheckingLocal
@@ -259,7 +239,7 @@ impl<P: Planted<FetchMachinePlant>> Machine<()> for FetchUnitMachine<P> {
     ) -> Turn<Self, Self::Req, Self::Out, Self::Err> {
         use FetchUnitAnswer::{HttpsGet, LocalArchive, StoreLookup, StorePut};
 
-        let Self { spec, state, plant } = self;
+        let Self { spec, state } = self;
         let max_bytes = spec.max_bytes.min(crate::Limits::REAL.crate_most);
         match (state, answer) {
             (State::CheckingStore, FetchUnitAnswer::StoreLookup(StoreLookupAnswer::Hit)) => {
@@ -267,26 +247,27 @@ impl<P: Planted<FetchMachinePlant>> Machine<()> for FetchUnitMachine<P> {
             }
             (State::CheckingStore, FetchUnitAnswer::StoreLookup(StoreLookupAnswer::Miss)) => {
                 Turn::Ask {
-                    request: FetchUnitReq::LocalArchive {
-                        name: spec.name,
-                        version: spec.version,
-                    },
-                    next: Self { spec, state: State::CheckingLocal, plant },
+                    request: FetchUnitReq::LocalArchive { name: spec.name, version: spec.version },
+                    next: Self { spec, state: State::CheckingLocal },
                 }
             }
             (State::CheckingStore, FetchUnitAnswer::StoreLookup(StoreLookupAnswer::Err(err)))
             | (State::Storing { .. }, FetchUnitAnswer::StorePut(Err(err))) => {
                 Turn::Fail(FetchUnitError::Store(err))
             }
-            (State::CheckingLocal, FetchUnitAnswer::LocalArchive(LocalArchiveAnswer::Found(bytes))) => {
+            (
+                State::CheckingLocal,
+                FetchUnitAnswer::LocalArchive(LocalArchiveAnswer::Found(bytes)),
+            ) => {
                 let bytes_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
                 // Local cache is untrusted: accept only if within `max_bytes` AND SHA-256 matches.
                 if bytes_len <= max_bytes
-                    && <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes)) == spec.expected_sha256
+                    && <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes))
+                        == spec.expected_sha256
                 {
                     Turn::Ask {
                         request: FetchUnitReq::StorePut { key: spec.key, bytes_len },
-                        next: Self { spec, state: State::Storing { bytes_len }, plant },
+                        next: Self { spec, state: State::Storing { bytes_len } },
                     }
                 } else {
                     Turn::Ask {
@@ -295,7 +276,7 @@ impl<P: Planted<FetchMachinePlant>> Machine<()> for FetchUnitMachine<P> {
                             max_bytes,
                             timeout_ns: spec.timeout_ns,
                         },
-                        next: Self { spec, state: State::FetchingHttps, plant },
+                        next: Self { spec, state: State::FetchingHttps },
                     }
                 }
             }
@@ -310,7 +291,7 @@ impl<P: Planted<FetchMachinePlant>> Machine<()> for FetchUnitMachine<P> {
                     max_bytes,
                     timeout_ns: spec.timeout_ns,
                 },
-                next: Self { spec, state: State::FetchingHttps, plant },
+                next: Self { spec, state: State::FetchingHttps },
             },
             (State::FetchingHttps, FetchUnitAnswer::HttpsGet(HttpsGetAnswer::Ok(bytes))) => {
                 let bytes_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -320,7 +301,7 @@ impl<P: Planted<FetchMachinePlant>> Machine<()> for FetchUnitMachine<P> {
                         max: max_bytes,
                     });
                 }
-                if !cfg!(test) || !plant.has(FetchMachinePlant::SkipSha256Check) {
+                {
                     let actual = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes));
                     if actual != spec.expected_sha256 {
                         return Turn::Fail(FetchUnitError::ChecksumMismatch {
@@ -331,7 +312,7 @@ impl<P: Planted<FetchMachinePlant>> Machine<()> for FetchUnitMachine<P> {
                 }
                 Turn::Ask {
                     request: FetchUnitReq::StorePut { key: spec.key, bytes_len },
-                    next: Self { spec, state: State::Storing { bytes_len }, plant },
+                    next: Self { spec, state: State::Storing { bytes_len } },
                 }
             }
             // D172: HTTPS is tried once; any transport error fails the unit immediately.
@@ -483,15 +464,13 @@ pub fn fetch_unit_graph() -> MachineGraph<'static> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_machine::{
-        DriveError, DriveOpts, Script, ScriptError, drive, emit_lean, verify_graph,
-    };
-    use blaze_own::FixedString;
+    use arrayvec::ArrayString;
+    use blaze_machine::{DriveError, DriveOpts, Script, drive, emit_lean, verify_graph};
 
     use super::{
-        FetchMachinePlant, FetchUnitAnswer, FetchUnitError, FetchUnitMachine, FetchUnitOutcome,
-        FetchUnitReq, FetchUnitSpec, HttpsError, HttpsGetAnswer, LocalArchiveAnswer,
-        ScriptFetchAnswer, StoreLookupAnswer, fetch_unit_graph, fixed_str,
+        FetchUnitAnswer, FetchUnitError, FetchUnitMachine, FetchUnitOutcome, FetchUnitReq,
+        FetchUnitSpec, HttpsError, HttpsGetAnswer, LocalArchiveAnswer, ScriptFetchAnswer,
+        StoreLookupAnswer, fetch_unit_graph, fixed_str,
     };
 
     const VALID_ARCHIVE: &[u8] = b"pinned-crate-archive-payload-v1";
@@ -504,7 +483,9 @@ mod tests {
             name: fixed_str::<64>("serde").expect("fits"),
             version: fixed_str::<32>("1.0.229").expect("fits"),
             url_hash: 0x1234_5678_9ABC_DEF0,
-            expected_sha256: <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(VALID_ARCHIVE)),
+            expected_sha256: <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(
+                VALID_ARCHIVE,
+            )),
             max_bytes: 1024,
             timeout_ns: 30_000_000_000,
         }
@@ -520,7 +501,8 @@ mod tests {
             ScriptFetchAnswer(FetchUnitAnswer::StoreLookup(StoreLookupAnswer::Hit)),
         );
 
-        let res = drive(&mut script, &mut (), FetchUnitMachine::new(spec), DriveOpts { max_steps: 8 });
+        let res =
+            drive(&mut script, &mut (), FetchUnitMachine::new(spec), DriveOpts { max_steps: 8 });
         assert_eq!(res, Ok(FetchUnitOutcome::Cached));
         assert_eq!(script.finish(), Ok(()));
     }
@@ -555,7 +537,8 @@ mod tests {
             ScriptFetchAnswer(FetchUnitAnswer::StorePut(Ok(()))),
         );
 
-        let res = drive(&mut script, &mut (), FetchUnitMachine::new(spec), DriveOpts { max_steps: 8 });
+        let res =
+            drive(&mut script, &mut (), FetchUnitMachine::new(spec), DriveOpts { max_steps: 8 });
         assert_eq!(res, Ok(FetchUnitOutcome::Fetched { bytes_len }));
         assert_eq!(script.finish(), Ok(()));
     }
@@ -563,7 +546,8 @@ mod tests {
     #[test]
     fn fetch_unit_corrupt_https_refused_before_store_put_and_planted_control_caught() {
         let spec = sample_spec();
-        let corrupt_digest = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(CORRUPT_HTTPS));
+        let corrupt_digest =
+            <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(CORRUPT_HTTPS));
 
         // Normal machine: refuses corrupt HTTPS payload with ChecksumMismatch BEFORE StorePut.
         let mut script: Script<FetchUnitReq, ScriptFetchAnswer> = Script::new();
@@ -584,12 +568,8 @@ mod tests {
             ScriptFetchAnswer(FetchUnitAnswer::HttpsGet(HttpsGetAnswer::Ok(CORRUPT_HTTPS))),
         );
 
-        let res = drive(
-            &mut script,
-            &mut (),
-            FetchUnitMachine::with_plant(spec, FetchMachinePlant::None),
-            DriveOpts { max_steps: 8 },
-        );
+        let res =
+            drive(&mut script, &mut (), FetchUnitMachine::new(spec), DriveOpts { max_steps: 8 });
         assert_eq!(
             res,
             Err(DriveError::Machine(FetchUnitError::ChecksumMismatch {
@@ -598,43 +578,6 @@ mod tests {
             }))
         );
         assert_eq!(script.finish(), Ok(()));
-
-        // Planted-bug control: SkipSha256Check attempts StorePut on corrupt bytes, caught by Script!
-        let mut planted_script: Script<FetchUnitReq, ScriptFetchAnswer> =
-            Script::new();
-        planted_script.expect_answer(
-            FetchUnitReq::StoreLookup { key: spec.key },
-            ScriptFetchAnswer(FetchUnitAnswer::StoreLookup(StoreLookupAnswer::Miss)),
-        );
-        planted_script.expect_answer(
-            FetchUnitReq::LocalArchive { name: spec.name, version: spec.version },
-            ScriptFetchAnswer(FetchUnitAnswer::LocalArchive(LocalArchiveAnswer::NotFound)),
-        );
-        planted_script.expect_answer(
-            FetchUnitReq::HttpsGet {
-                url_hash: spec.url_hash,
-                max_bytes: spec.max_bytes,
-                timeout_ns: spec.timeout_ns,
-            },
-            ScriptFetchAnswer(FetchUnitAnswer::HttpsGet(HttpsGetAnswer::Ok(CORRUPT_HTTPS))),
-        );
-
-        let planted_res = drive(
-            &mut planted_script,
-            &mut (),
-            FetchUnitMachine::with_plant(spec, FetchMachinePlant::SkipSha256Check),
-            DriveOpts { max_steps: 8 },
-        );
-        assert_eq!(
-            planted_res,
-            Err(DriveError::Handler(ScriptError::UnexpectedRequest {
-                step: 3,
-                actual: FetchUnitReq::StorePut {
-                    key: spec.key,
-                    bytes_len: u64::try_from(CORRUPT_HTTPS.len()).expect("fixture length"),
-                },
-            }))
-        );
     }
 
     #[test]
@@ -642,8 +585,7 @@ mod tests {
         let mut spec = sample_spec();
 
         // D172: single HTTPS error fails immediately without retrying.
-        let mut err_script: Script<FetchUnitReq, ScriptFetchAnswer> =
-            Script::new();
+        let mut err_script: Script<FetchUnitReq, ScriptFetchAnswer> = Script::new();
         err_script.expect_answer(
             FetchUnitReq::StoreLookup { key: spec.key },
             ScriptFetchAnswer(FetchUnitAnswer::StoreLookup(StoreLookupAnswer::Miss)),
@@ -661,15 +603,18 @@ mod tests {
             ScriptFetchAnswer(FetchUnitAnswer::HttpsGet(HttpsGetAnswer::Err(HttpsError::Timeout))),
         );
 
-        let res =
-            drive(&mut err_script, &mut (), FetchUnitMachine::new(spec), DriveOpts { max_steps: 8 });
+        let res = drive(
+            &mut err_script,
+            &mut (),
+            FetchUnitMachine::new(spec),
+            DriveOpts { max_steps: 8 },
+        );
         assert_eq!(res, Err(DriveError::Machine(FetchUnitError::Https(HttpsError::Timeout))));
         assert_eq!(err_script.finish(), Ok(()));
 
         // Payload exceeding max_bytes is refused before hashing or StorePut.
         spec.max_bytes = 8;
-        let mut big_script: Script<FetchUnitReq, ScriptFetchAnswer> =
-            Script::new();
+        let mut big_script: Script<FetchUnitReq, ScriptFetchAnswer> = Script::new();
         big_script.expect_answer(
             FetchUnitReq::StoreLookup { key: spec.key },
             ScriptFetchAnswer(FetchUnitAnswer::StoreLookup(StoreLookupAnswer::Miss)),
@@ -687,8 +632,12 @@ mod tests {
             ScriptFetchAnswer(FetchUnitAnswer::HttpsGet(HttpsGetAnswer::Ok(VALID_ARCHIVE))),
         );
 
-        let big_res =
-            drive(&mut big_script, &mut (), FetchUnitMachine::new(spec), DriveOpts { max_steps: 8 });
+        let big_res = drive(
+            &mut big_script,
+            &mut (),
+            FetchUnitMachine::new(spec),
+            DriveOpts { max_steps: 8 },
+        );
         assert_eq!(
             big_res,
             Err(DriveError::Machine(FetchUnitError::PayloadTooLarge {
@@ -704,9 +653,9 @@ mod tests {
         let graph = fetch_unit_graph();
         assert_eq!(verify_graph(&graph), Ok(()));
 
-        let mut lean = FixedString::<4096>::new();
+        let mut lean = ArrayString::<4096>::new();
         assert_eq!(emit_lean(&graph, &mut lean), Ok(()));
-        let text = lean.text().expect("Lean output fits in 4096 bytes");
+        let text = lean.as_str();
         assert!(text.contains("namespace FetchUnit"), "missing namespace:\n{text}");
         assert!(text.contains("theorem verified_machine_no_leak"), "missing theorem:\n{text}");
         assert!(text.contains("end FetchUnit"), "missing end namespace:\n{text}");

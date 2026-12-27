@@ -249,7 +249,10 @@ impl core::error::Error for SyscallPolicyError {}
 
 /// Checks that every kernel authority domain in `required` is permitted by `allowed`.
 #[inline]
-pub const fn check_syscall_policy(required: SyscallSet, allowed: SyscallSet) -> Result<(), SyscallPolicyError> {
+pub const fn check_syscall_policy(
+    required: SyscallSet,
+    allowed: SyscallSet,
+) -> Result<(), SyscallPolicyError> {
     if required.is_subset_of(allowed) {
         Ok(())
     } else {
@@ -260,7 +263,10 @@ pub const fn check_syscall_policy(required: SyscallSet, allowed: SyscallSet) -> 
 /// Enforces `#![blaze::sans_io]`: rejects any syscall authority, `EffectSet::BLOCK`, or
 /// `EffectSet::SUSPEND`.
 #[inline]
-pub const fn check_sans_io(effects: EffectSet, syscalls: SyscallSet) -> Result<(), SyscallPolicyError> {
+pub const fn check_sans_io(
+    effects: EffectSet,
+    syscalls: SyscallSet,
+) -> Result<(), SyscallPolicyError> {
     if SyscallSet::is_sans_io_clean(effects, syscalls) {
         Ok(())
     } else {
@@ -340,7 +346,8 @@ pub const fn check_async_signal_safe(
     if effects.contains(EffectSet::SUSPEND) {
         return Err(AsyncSignalSafetyError::SuspendNotSignalSafe);
     }
-    let disallowed = syscalls.with_effect_authority(effects).difference(SyscallSet::ASYNC_SIGNAL_SAFE);
+    let disallowed =
+        syscalls.with_effect_authority(effects).difference(SyscallSet::ASYNC_SIGNAL_SAFE);
     if !disallowed.is_empty() {
         return Err(AsyncSignalSafetyError::DisallowedSyscalls { disallowed });
     }
@@ -354,7 +361,8 @@ pub const fn check_async_signal_safe(
 #[cfg(test)]
 mod tests {
     use super::{
-        AsyncSignalSafetyError, EffectSet, SyscallSet, check_async_signal_safe, check_sans_io, is_async_signal_safe,
+        AsyncSignalSafetyError, EffectSet, SyscallSet, check_async_signal_safe, check_sans_io,
+        is_async_signal_safe,
     };
 
     const ALL_DOMAINS: [SyscallSet; 8] = [
@@ -491,14 +499,16 @@ mod tests {
 
     #[test]
     fn async_signal_safety_error_display_names_the_violation() {
-        let mut buf = blaze_own::FixedString::<128>::new();
+        let mut buf = arrayvec::ArrayString::<128>::new();
 
         let cases = [
             (AsyncSignalSafetyError::AllocNotSignalSafe, "alloc"),
             (AsyncSignalSafetyError::BlockNotSignalSafe, "block"),
             (AsyncSignalSafetyError::SuspendNotSignalSafe, "suspend"),
             (
-                AsyncSignalSafetyError::DisallowedSyscalls { disallowed: SyscallSet::FS.union(SyscallSet::PROC) },
+                AsyncSignalSafetyError::DisallowedSyscalls {
+                    disallowed: SyscallSet::FS.union(SyscallSet::PROC),
+                },
                 "fs, proc",
             ),
         ];

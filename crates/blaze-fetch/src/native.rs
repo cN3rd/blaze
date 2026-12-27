@@ -21,12 +21,13 @@
 // #![blaze::sans_io]
 
 use crate::unpack::Inflate;
+use alloc::alloc::Global;
+use alloc::collections::TryReserveError;
+use alloc::string::String;
 use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::native::{Archive, TreePin};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::Int as _;
-use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
+use core::fmt::Write as _;
+
 use alloc::string::ToString as _;
 use std::io::{Cursor, Read as _};
 
@@ -75,7 +76,10 @@ impl Format {
             () if name.ends_with(".tar.zst") => Ok(Format::TarZst),
             () if name.ends_with(".tar") => Ok(Format::Tar),
             () if name.ends_with(".tar.bz2") => Ok(Format::TarBz2),
-            () if name.ends_with(".tar.xz") => Err(NativeError::NoDecoder { format: "xz", piece: "an xz/LZMA2 decoder beside flate2" }),
+            () if name.ends_with(".tar.xz") => Err(NativeError::NoDecoder {
+                format: "xz",
+                piece: "an xz/LZMA2 decoder beside flate2",
+            }),
             () => Err(NativeError::UnknownFormat),
         }
     }
@@ -85,65 +89,116 @@ impl Format {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum NativeError {
     /// The pin names an archive larger than [`Limits::most_archive`].
-    TooBig { pinned: u64, most: u64 },
+    TooBig {
+        pinned: u64,
+        most: u64,
+    },
     /// The bytes fetched are not the pin's size.
-    Size { pinned: u64, got: u64 },
+    Size {
+        pinned: u64,
+        got: u64,
+    },
     /// The bytes fetched do not hash to the pin's SHA-256.
-    Digest { pinned: [u8; 32], got: [u8; 32] },
+    Digest {
+        pinned: [u8; 32],
+        got: [u8; 32],
+    },
     /// A format the tree has no decoder for: which, and the piece that would add it.
-    NoDecoder { format: &'static str, piece: &'static str },
+    NoDecoder {
+        format: &'static str,
+        piece: &'static str,
+    },
     /// The name ends in none of `.tar`, `.tar.gz`, `.tgz`, `.tar.zst`, `.tar.bz2`, `.tar.xz`.
     UnknownFormat,
     /// Bytes after the one gzip member, or the zstd frames.
-    After { extra: u64 },
+    After {
+        extra: u64,
+    },
     Zstd(alloc::string::String),
     /// The bzip2 streams refused (bytes after the last stream among the causes).
     Bzip2(alloc::string::String),
     Unpack(UnpackError),
     /// The tree unpacked is not the one pinned.
-    Tree { pinned: [u8; 32], got: [u8; 32] },
+    Tree {
+        pinned: [u8; 32],
+        got: [u8; 32],
+    },
     /// The pin's tree is `PENDING`: the digest computed, to be pinned after a person checks it.
-    TreePending { got: [u8; 32] },
-    Alloc(AllocFailure),
+    TreePending {
+        got: [u8; 32],
+    },
+    Alloc(TryReserveError),
 }
 
-impl Show for NativeError {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl core::fmt::Display for NativeError {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             NativeError::TooBig { pinned, most } => {
-                out.str("the pin names an archive of ").int(*pinned).str(" bytes, past the most a native input may be (").int(*most).str(")");
+                write!(
+                    out,
+                    "{}{}{}{}{}",
+                    "the pin names an archive of ",
+                    *pinned,
+                    " bytes, past the most a native input may be (",
+                    *most,
+                    ")"
+                )?;
             }
             NativeError::Size { pinned, got } => {
-                out.str("the archive is ").int(*got).str(" bytes, the pin says ").int(*pinned).str(": refused before its digest or a byte of it is read");
+                write!(
+                    out,
+                    "{}{}{}{}{}",
+                    "the archive is ",
+                    *got,
+                    " bytes, the pin says ",
+                    *pinned,
+                    ": refused before its digest or a byte of it is read"
+                )?;
             }
             NativeError::Digest { pinned, got } => {
-                out.str("the archive's SHA-256 is ");
-                out.hex_bytes(got);
-                out.str(", the pin says ");
-                out.hex_bytes(pinned);
-                out.str(": refused before a byte of it is unpacked");
+                write!(out, "{}", "the archive's SHA-256 is ")?;
+                write!(out, "{}", const_hex::display(got))?;
+                write!(out, "{}", ", the pin says ")?;
+                write!(out, "{}", const_hex::display(pinned))?;
+                write!(out, "{}", ": refused before a byte of it is unpacked")?;
             }
             NativeError::NoDecoder { format, piece } => {
-                out.str("the archive is ").str(format).str("-compressed, which blaze cannot decode yet: the missing piece is ").str(piece);
+                write!(
+                    out,
+                    "{}{}{}{}",
+                    "the archive is ",
+                    format,
+                    "-compressed, which blaze cannot decode yet: the missing piece is ",
+                    piece
+                )?;
             }
-            NativeError::UnknownFormat => _ = out.str("the archive's name ends in none of .tar, .tar.gz, .tgz, .tar.zst, .tar.bz2, .tar.xz"),
-            NativeError::After { extra } => _ = out.int(*extra).str(" bytes after the archive's compressed stream"),
-            NativeError::Zstd(e) => _ = out.str("zstd: ").put_display(e),
-            NativeError::Bzip2(e) => _ = out.str(e.as_str()),
-            NativeError::Unpack(e) => _ = out.show(e),
+            NativeError::UnknownFormat => {
+                _ = write!(
+                    out,
+                    "{}",
+                    "the archive's name ends in none of .tar, .tar.gz, .tgz, .tar.zst, .tar.bz2, .tar.xz"
+                )?
+            }
+            NativeError::After { extra } => {
+                _ = write!(out, "{}{}", *extra, " bytes after the archive's compressed stream")?
+            }
+            NativeError::Zstd(e) => _ = write!(out, "{}{}", "zstd: ", e)?,
+            NativeError::Bzip2(e) => _ = write!(out, "{}", e.as_str())?,
+            NativeError::Unpack(e) => _ = write!(out, "{}", e)?,
             NativeError::Tree { pinned, got } => {
-                out.str("the unpacked tree's digest is ");
-                out.hex_bytes(got);
-                out.str(", the pin says ");
-                out.hex_bytes(pinned);
+                write!(out, "{}", "the unpacked tree's digest is ")?;
+                write!(out, "{}", const_hex::display(got))?;
+                write!(out, "{}", ", the pin says ")?;
+                write!(out, "{}", const_hex::display(pinned))?;
             }
             NativeError::TreePending { got } => {
-                out.str("the pin's tree is PENDING; the unpacked tree's digest is ");
-                out.hex_bytes(got);
-                out.str(" (check what it holds, then pin it as the archive's \"tree\")");
+                write!(out, "{}", "the pin's tree is PENDING; the unpacked tree's digest is ")?;
+                write!(out, "{}", const_hex::display(got))?;
+                write!(out, "{}", " (check what it holds, then pin it as the archive's \"tree\")")?;
             }
-            NativeError::Alloc(e) => _ = out.put_display(e),
-        }
+            NativeError::Alloc(e) => _ = write!(out, "{}", e)?,
+        };
+        Ok(())
     }
 }
 
@@ -156,29 +211,29 @@ pub fn unit_key(sha256: &[u8; 32]) -> ContentId {
     Hasher::new(NATIVE_DOMAIN).part(sha256).finish()
 }
 
-/// The archive's URL: `release` then the name percent-encoded (`+` as `%2B`), into `alloc`.
-pub fn url_in<'a>(release: &str, name: &str, alloc: Alloc<'a>) -> Result<String, AllocFailure> {
+/// The archive's URL: `release` then the name percent-encoded (`+` as `%2B`).
+pub fn url_in(release: &str, name: &str) -> Result<String, UrlRefused> {
     let mut capacity = release.len();
     // Each name byte expands to at most three ASCII bytes.
     for _ in 0..3 {
-        capacity = capacity.checked_add(name.len()).ok_or(AllocFailure::CapacityOverflow {
-            what: "native archive URL", len: capacity, additional: name.len(),
-        })?;
+        capacity = capacity.checked_add(name.len()).ok_or(UrlRefused::TooLong)?;
     }
     if capacity > 64 << 10 {
-        return Err(AllocFailure::CapacityOverflow {
-            what: "native archive URL", len: release.len(), additional: capacity - release.len(),
-        });
+        return Err(UrlRefused::TooLong);
     }
-    let mut url = String::try_with_capacity(capacity)?;
+    let mut url = String::new();
+    url.try_reserve_exact(capacity).map_err(UrlRefused::Reserve)?;
     url.push_str(release);
     for byte in name.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => url.push(char::from(byte)),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                url.push(char::from(byte))
+            }
             _ => {
                 url.push('%');
                 let mut digits = [0u8; 2];
-                const_hex::encode_to_slice_upper([byte], &mut digits).expect("one byte takes two hex digits");
+                const_hex::encode_to_slice_upper([byte], &mut digits)
+                    .expect("one byte takes two hex digits");
                 for digit in digits {
                     url.push(char::from(digit));
                 }
@@ -188,9 +243,26 @@ pub fn url_in<'a>(release: &str, name: &str, alloc: Alloc<'a>) -> Result<String,
     Ok(url)
 }
 
+#[derive(Debug)]
+pub enum UrlRefused {
+    TooLong,
+    Reserve(TryReserveError),
+}
+
+impl core::fmt::Display for UrlRefused {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::TooLong => f.write_str("native archive URL exceeds 64 KiB"),
+            Self::Reserve(error) => write!(f, "reserving native archive URL: {error}"),
+        }
+    }
+}
+
+impl core::error::Error for UrlRefused {}
+
 /// A pin's archive checked against `limits` before anything is fetched: the most a download of
 /// it may take is its pinned size.
-pub fn admit(archive: &Archive<'_>, limits: &Limits) -> Result<Format, NativeError> {
+pub fn admit(archive: &Archive, limits: &Limits) -> Result<Format, NativeError> {
     let most = limits.most_archive.min(Limits::REAL.most_archive);
     if archive.size > most {
         return Err(NativeError::TooBig { pinned: archive.size, most });
@@ -211,7 +283,7 @@ impl Verified<'_> {
 }
 
 fn check_size(bytes: &[u8], pinned: u64) -> Result<(), NativeError> {
-    let got = bytes.len().widen_to::<u64>();
+    let got = (bytes.len() as u64);
     if got != pinned {
         return Err(NativeError::Size { pinned, got });
     }
@@ -220,7 +292,11 @@ fn check_size(bytes: &[u8], pinned: u64) -> Result<(), NativeError> {
 
 /// `bytes` checked against `archive`'s pin: its format and limit ([`admit`]), then its exact
 /// length, then its SHA-256. Nothing of it is decoded here.
-pub fn verify<'b>(bytes: &'b [u8], archive: &Archive<'_>, limits: &Limits) -> Result<Verified<'b>, NativeError> {
+pub fn verify<'b>(
+    bytes: &'b [u8],
+    archive: &Archive,
+    limits: &Limits,
+) -> Result<Verified<'b>, NativeError> {
     admit(archive, limits)?;
     check_size(bytes, archive.size)?;
     let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes));
@@ -234,10 +310,10 @@ pub fn verify<'b>(bytes: &'b [u8], archive: &Archive<'_>, limits: &Limits) -> Re
 /// pin's.
 pub fn record_in<'a, S: Sink>(
     verified: Verified<'_>,
-    archive: &Archive<'_>,
+    archive: &Archive,
     limits: &Limits,
     out: S,
-    alloc: Alloc<'a>,
+    alloc: Global,
 ) -> Result<(S, Made), NativeError> {
     let bytes = verified.bytes;
     // The caller can supply a different pin or tighter limits after verification.
@@ -247,7 +323,9 @@ pub fn record_in<'a, S: Sink>(
         return Err(NativeError::Digest { pinned: archive.sha256, got: verified.sha256 });
     }
     let most_ratio = limits.most_ratio.min(Limits::REAL.most_ratio);
-    let most_unpacked = limits.most_unpacked.min(Limits::REAL.most_unpacked)
+    let most_unpacked = limits
+        .most_unpacked
+        .min(Limits::REAL.most_unpacked)
         .min(archive.size.saturating_mul(most_ratio));
     let pack = pack::Limits {
         most_files: limits.pack.most_files.min(Limits::REAL.pack.most_files),
@@ -255,9 +333,14 @@ pub fn record_in<'a, S: Sink>(
         most_path: limits.pack.most_path.min(Limits::REAL.pack.most_path),
     };
     let tar_limits = unpack::tar_limits(pack, pack.most_bytes, most_unpacked);
-    let builder = Builder::with_sink(pack::Kind::Tree, verified.sha256, pack, archive.size, out, alloc)
+    let builder = Builder::with_sink(pack::Kind::Tree, verified.sha256, pack, archive.size, out)
         .map_err(|e| NativeError::Unpack(UnpackError::Pack(e)))?;
-    let mut into = unpack::TarInto::new(tar_limits, builder, archive.top.as_ref().map(|top| top.as_str()), alloc);
+    let mut into = unpack::TarInto::new(
+        tar_limits,
+        builder,
+        archive.top.as_ref().map(|top| top.as_str()),
+        alloc,
+    );
     match format {
         Format::Tar if archive.size > most_unpacked => {
             return Err(NativeError::TooBig { pinned: archive.size, most: most_unpacked });
@@ -265,40 +348,53 @@ pub fn record_in<'a, S: Sink>(
         Format::Tar => into.take(bytes).map_err(NativeError::Unpack)?,
         Format::TarGz => {
             let inflate = Inflate { most_out: most_unpacked, most_ratio, most_header: 4096 };
-            unpack::gzip_member(bytes, inflate, |piece| into.take(piece), |why| why).map_err(|why| match why {
-                UnpackError::AfterGzip { extra } => NativeError::After { extra },
-                UnpackError::Gzip(_)
-                | UnpackError::Tar(_)
-                | UnpackError::Outside { .. }
-                | UnpackError::HardLink { .. }
-                | UnpackError::Pack(_)
-                | UnpackError::Alloc(_) => NativeError::Unpack(why),
-            })?;
+            unpack::gzip_member(bytes, inflate, |piece| into.take(piece), |why| why).map_err(
+                |why| match why {
+                    UnpackError::AfterGzip { extra } => NativeError::After { extra },
+                    UnpackError::Gzip(_)
+                    | UnpackError::Tar(_)
+                    | UnpackError::Outside { .. }
+                    | UnpackError::HardLink { .. }
+                    | UnpackError::Pack(_)
+                    | UnpackError::Alloc(_) => NativeError::Unpack(why),
+                },
+            )?;
         }
         Format::TarBz2 => {
             let mut bzip2 = bzip2::bufread::MultiBzDecoder::new(Cursor::new(bytes));
             let mut piece = [0u8; PIECE];
             let mut produced = 0u64;
             loop {
-                let n = bzip2.read(&mut piece).map_err(|error| NativeError::Bzip2(error.to_string()))?;
+                let n = bzip2
+                    .read(&mut piece)
+                    .map_err(|error| NativeError::Bzip2(error.to_string()))?;
                 if n == 0 {
                     break;
                 }
-                produced = produced.checked_add(u64::try_from(n).unwrap_or(u64::MAX))
-                    .ok_or_else(|| NativeError::Bzip2("bzip2 decoded length overflow".to_string()))?;
+                produced = produced.checked_add(u64::try_from(n).unwrap_or(u64::MAX)).ok_or_else(
+                    || NativeError::Bzip2("bzip2 decoded length overflow".to_string()),
+                )?;
                 if produced > most_unpacked {
-                    return Err(NativeError::Bzip2("bzip2 decoded output exceeds archive limit".to_string()));
+                    return Err(NativeError::Bzip2(
+                        "bzip2 decoded output exceeds archive limit".to_string(),
+                    ));
                 }
                 if let Err(error) = into.take(&piece[..n]) {
                     loop {
-                        let n = bzip2.read(&mut piece).map_err(|why| NativeError::Bzip2(why.to_string()))?;
+                        let n = bzip2
+                            .read(&mut piece)
+                            .map_err(|why| NativeError::Bzip2(why.to_string()))?;
                         if n == 0 {
                             break;
                         }
-                        produced = produced.checked_add(u64::try_from(n).unwrap_or(u64::MAX))
-                            .ok_or_else(|| NativeError::Bzip2("bzip2 decoded length overflow".to_string()))?;
+                        produced =
+                            produced.checked_add(u64::try_from(n).unwrap_or(u64::MAX)).ok_or_else(
+                                || NativeError::Bzip2("bzip2 decoded length overflow".to_string()),
+                            )?;
                         if produced > most_unpacked {
-                            return Err(NativeError::Bzip2("bzip2 decoded output exceeds archive limit".to_string()));
+                            return Err(NativeError::Bzip2(
+                                "bzip2 decoded output exceeds archive limit".to_string(),
+                            ));
                         }
                     }
                     return Err(NativeError::Unpack(error));
@@ -319,16 +415,22 @@ pub fn record_in<'a, S: Sink>(
                 if frames > 1_024 {
                     return Err(NativeError::Zstd("archive exceeds 1024 zstd frames".into()));
                 }
-                let len = zstd::zstd_safe::find_frame_compressed_size(remaining)
-                    .map_err(|error| NativeError::Zstd(zstd::zstd_safe::get_error_name(error).into()))?;
-                remaining = remaining.get(len..).ok_or_else(|| NativeError::Zstd("zstd frame exceeds archive".into()))?;
+                let len =
+                    zstd::zstd_safe::find_frame_compressed_size(remaining).map_err(|error| {
+                        NativeError::Zstd(zstd::zstd_safe::get_error_name(error).into())
+                    })?;
+                remaining = remaining
+                    .get(len..)
+                    .ok_or_else(|| NativeError::Zstd("zstd frame exceeds archive".into()))?;
             }
             let mut decoder = zstd::stream::read::Decoder::new(bytes)
                 .map_err(|error| NativeError::Zstd(error.to_string()))?;
             decoder.window_log_max(27).map_err(|error| NativeError::Zstd(error.to_string()))?;
             let mut tar = alloc::vec::Vec::new();
-            decoder.take(u64::try_from(most).unwrap_or(u64::MAX).saturating_add(1))
-                .read_to_end(&mut tar).map_err(|error| NativeError::Zstd(error.to_string()))?;
+            decoder
+                .take(u64::try_from(most).unwrap_or(u64::MAX).saturating_add(1))
+                .read_to_end(&mut tar)
+                .map_err(|error| NativeError::Zstd(error.to_string()))?;
             if tar.len() > most {
                 return Err(NativeError::Zstd("archive exceeds decoded size limit".into()));
             }
@@ -336,7 +438,8 @@ pub fn record_in<'a, S: Sink>(
         }
     }
     let (record, made) = into.finish().map_err(NativeError::Unpack)?;
-    let view = PackView::open(record.bytes()).map_err(|e: PackRefused| NativeError::Unpack(UnpackError::Pack(e)))?;
+    let view = PackView::open(record.bytes())
+        .map_err(|e: PackRefused| NativeError::Unpack(UnpackError::Pack(e)))?;
     let got = view.tree().0;
     match archive.tree {
         TreePin::Pending => return Err(NativeError::TreePending { got }),

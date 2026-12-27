@@ -11,9 +11,9 @@
 //! ([`crate::fetch`]).
 
 use core::fmt;
+use core::fmt::Write as _;
 
-use blaze_own::FixedString;
-use blaze_text::Writes;
+use arrayvec::ArrayString;
 use sha2::Digest as _;
 
 /// An algorithm a pin may be in.
@@ -44,7 +44,6 @@ impl Algo {
             Algo::Sha512 => 64,
         }
     }
-
 
     fn named(name: &str) -> Option<Algo> {
         Algo::ALL.into_iter().find(|it| it.name() == name)
@@ -115,9 +114,14 @@ impl fmt::Display for DigestRefused {
                 algo.name()
             ),
             DigestRefused::Unknown => {
-                write!(f, "its algorithm is not one blaze takes: the algo is {taken}, in lower case")
+                write!(
+                    f,
+                    "its algorithm is not one blaze takes: the algo is {taken}, in lower case"
+                )
             }
-            DigestRefused::NotHex { algo } => write!(f, "the part after `{}:` is not hex", algo.name()),
+            DigestRefused::NotHex { algo } => {
+                write!(f, "the part after `{}:` is not hex", algo.name())
+            }
             DigestRefused::Length { algo, digits } => write!(
                 f,
                 "it has {digits} hex digits, and a {} digest has {}",
@@ -167,12 +171,14 @@ impl Digest {
         }
         let refused = |error| match error {
             const_hex::FromHexError::InvalidHexCharacter { .. } => DigestRefused::NotHex { algo },
-            const_hex::FromHexError::InvalidStringLength | const_hex::FromHexError::OddLength =>
-                DigestRefused::Length { algo, digits },
+            const_hex::FromHexError::InvalidStringLength | const_hex::FromHexError::OddLength => {
+                DigestRefused::Length { algo, digits }
+            }
         };
         match algo {
             Algo::Sha256 | Algo::Blake3 => {
-                let decoded = const_hex::decode_to_array::<_, 32>(hex.as_bytes()).map_err(refused)?;
+                let decoded =
+                    const_hex::decode_to_array::<_, 32>(hex.as_bytes()).map_err(refused)?;
                 Self::new(algo, &decoded).ok_or(DigestRefused::Length { algo, digits })
             }
             Algo::Sha512 => {
@@ -196,7 +202,7 @@ impl Digest {
     }
 
     /// The hex digits, lower case, without the algo: inline, at most 128 (SHA-512's).
-    pub fn hex(&self) -> FixedString<128> {
+    pub fn hex(&self) -> ArrayString<128> {
         hex_inline(self.bytes())
     }
 }
@@ -233,10 +239,13 @@ pub(crate) fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 
 /// `bytes` as lower-case hex in an inline string of `N` digits; every caller passes at most
 /// `N / 2` bytes (a digest's length), so it always fits.
-pub(crate) fn hex_inline<const N: usize>(bytes: &[u8]) -> FixedString<N> {
-    let mut out = FixedString::new();
+pub(crate) fn hex_inline<const N: usize>(bytes: &[u8]) -> ArrayString<N> {
+    let mut out = ArrayString::new();
     for &byte in bytes {
-        out.hex_fixed(byte, 2);
+        out.try_push_str(
+            const_hex::encode_to_str([byte], &mut [0; 2]).expect("one byte takes two hex digits"),
+        )
+        .expect("digest hex fits");
     }
     out
 }

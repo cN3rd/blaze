@@ -10,13 +10,11 @@
 //!   - [`EscapeVerdict::StackPromotable`] when non-escaping and statically bounded `<= STACK_PROMOTE_CAP` (4096 B),
 //!   - [`EscapeVerdict::BumpResettable`] when non-escaping but dynamically sized or larger than the stack cap,
 //!   - [`EscapeVerdict::Escapes`] refusing any value parameterized by `'r` that leaves its lexical scope.
-//! - [`RegionAnalysis`]: explicit-allocator (`Alloc<'a>`), zero-recursion (`#![forbid(unsafe_code)]`,
+//! - [`RegionAnalysis`]: zero-recursion (`#![forbid(unsafe_code)]`,
 //!   `#![no_std]`) escape analyzer walking transitive `Struct` / `Tuple` / `Enum` / `Slice` / `Array` /
 //!   `Closure` type graphs bounded by [`MAX_WALK_DEPTH`] (Rule 18).
 
 use core::fmt;
-
-use blaze_own::Alloc;
 
 use alloc::vec::Vec;
 
@@ -123,9 +121,9 @@ impl fmt::Display for EscapeReason {
             EscapeReason::StoredInOuterPlace => {
                 f.write_str("region-allocated value cannot be stored into an enclosing place")
             }
-            EscapeReason::CapturedByEscapingClosure => {
-                f.write_str("region-allocated value cannot be captured by a closure that outlives the region")
-            }
+            EscapeReason::CapturedByEscapingClosure => f.write_str(
+                "region-allocated value cannot be captured by a closure that outlives the region",
+            ),
             EscapeReason::SentAcrossThread => {
                 f.write_str("region-allocated value cannot be sent across a thread boundary")
             }
@@ -196,10 +194,16 @@ pub enum RegionAnalysisError {
     StepLimit(StepLimitExceeded),
 }
 
-blaze_own::enum_from!(RegionAnalysisError {
-    DepthLimit(DepthLimitExceeded),
-    StepLimit(StepLimitExceeded),
-});
+impl From<DepthLimitExceeded> for RegionAnalysisError {
+    fn from(value: DepthLimitExceeded) -> Self {
+        Self::DepthLimit(value)
+    }
+}
+impl From<StepLimitExceeded> for RegionAnalysisError {
+    fn from(value: StepLimitExceeded) -> Self {
+        Self::StepLimit(value)
+    }
+}
 
 impl fmt::Display for RegionAnalysisError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -214,7 +218,10 @@ impl fmt::Display for RegionAnalysisError {
                 write!(f, "invalid region type node index {idx}")
             }
             RegionAnalysisError::ScopeCycle { region } => {
-                write!(f, "lexical region {region} parent chain exceeded {MAX_SCOPE_CHAIN} or cycled")
+                write!(
+                    f,
+                    "lexical region {region} parent chain exceeded {MAX_SCOPE_CHAIN} or cycled"
+                )
             }
             RegionAnalysisError::DepthLimit(DepthLimitExceeded { max_depth }) => {
                 write!(f, "region escape walk exceeded max depth of {max_depth}")
@@ -264,38 +271,22 @@ pub enum RegionUseSite {
     ThreadSend { ty: RegionTyId },
 }
 
-/// Lexical region escape analyzer over an explicit allocator `Alloc<'a>`.
+/// Lexical region escape analyzer.
 ///
 /// Tracks the registered lexical scope hierarchy and a compact pool of structural type nodes,
 /// proving whether values parameterized by a [`LexicalRegionId`] stay strictly within their
 /// lexical scope using an iterative work stack bounded by [`MAX_WALK_DEPTH`] and [`MAX_WALK_STEPS`].
-pub struct RegionAnalysis<'a> {
-    scope_rows: Memo<'a>,
+pub struct RegionAnalysis {
+    scope_rows: Memo,
     scopes: Vec<RegionScope>,
     nodes: Vec<RegionTyKind>,
     pool: Vec<RegionTyId>,
-    alloc: Alloc<'a>,
 }
 
-impl Drop for RegionAnalysis<'_> {
-    fn drop(&mut self) {
-        let alloc = self.alloc;
-        let _pool = crate::GuardedVec::take_from(&mut self.pool, alloc);
-        let _nodes = crate::GuardedVec::take_from(&mut self.nodes, alloc);
-        let _scopes = crate::GuardedVec::take_from(&mut self.scopes, alloc);
-    }
-}
-
-impl<'a> RegionAnalysis<'a> {
+impl RegionAnalysis {
     /// Creates an empty [`RegionAnalysis`] backed by `alloc`.
-    pub fn new_in(alloc: Alloc<'a>) -> Self {
-        Self {
-            scope_rows: Memo::new_in(alloc),
-            scopes: Vec::new(),
-            nodes: Vec::new(),
-            pool: Vec::new(),
-            alloc,
-        }
+    pub fn new_in() -> Self {
+        Self { scope_rows: Memo::new_in(), scopes: Vec::new(), nodes: Vec::new(), pool: Vec::new() }
     }
 
     /// Registers a new lexical [`RegionScope`], validating its parent exists and no duplicate id is added.
@@ -311,7 +302,9 @@ impl<'a> RegionAnalysis<'a> {
                 return Err(RegionAnalysisError::UnknownRegion(parent));
             }
         }
-        let Ok(row) = u32::try_from(self.scopes.len()) else { panic!("region scope table exhausted") };
+        let Ok(row) = u32::try_from(self.scopes.len()) else {
+            panic!("region scope table exhausted")
+        };
         self.scopes.push(scope);
         self.scope_rows.insert(u64::from(scope.id.0), row);
         Ok(())
@@ -324,7 +317,8 @@ impl<'a> RegionAnalysis<'a> {
         max_static_bytes: Option<u32>,
         no_alias: bool,
     ) -> Result<(), RegionAnalysisError> {
-        let row = self.scope_rows.get(u64::from(id.0)).ok_or(RegionAnalysisError::UnknownRegion(id))?;
+        let row =
+            self.scope_rows.get(u64::from(id.0)).ok_or(RegionAnalysisError::UnknownRegion(id))?;
         let scope = &mut self.scopes[ix(row)];
         scope.max_static_bytes = max_static_bytes;
         scope.no_alias = no_alias;
@@ -402,13 +396,21 @@ impl<'a> RegionAnalysis<'a> {
     }
 
     /// Interns a nominal `struct` with optional region parameter and field types.
-    pub fn struct_ty(&mut self, region: Option<LexicalRegionId>, fields: &[RegionTyId]) -> RegionTyId {
+    pub fn struct_ty(
+        &mut self,
+        region: Option<LexicalRegionId>,
+        fields: &[RegionTyId],
+    ) -> RegionTyId {
         let (start, len) = self.push_pool(fields);
         self.push_node(RegionTyKind::Struct { region, start, len })
     }
 
     /// Interns a nominal `enum` with optional region parameter and variant payload types.
-    pub fn enum_ty(&mut self, region: Option<LexicalRegionId>, payloads: &[RegionTyId]) -> RegionTyId {
+    pub fn enum_ty(
+        &mut self,
+        region: Option<LexicalRegionId>,
+        payloads: &[RegionTyId],
+    ) -> RegionTyId {
         let (start, len) = self.push_pool(payloads);
         self.push_node(RegionTyKind::Enum { region, start, len })
     }
@@ -551,7 +553,9 @@ impl<'a> RegionAnalysis<'a> {
                     if check_region(region)? {
                         return Ok(true);
                     }
-                    { stack.push((inner, next_depth)); }
+                    {
+                        stack.push((inner, next_depth));
+                    }
                 }
                 RegionTyKind::Slice { region, elem, .. } => {
                     if let Some(r) = region {
@@ -559,7 +563,9 @@ impl<'a> RegionAnalysis<'a> {
                             return Ok(true);
                         }
                     }
-                    { stack.push((elem, next_depth)); }
+                    {
+                        stack.push((elem, next_depth));
+                    }
                 }
                 RegionTyKind::Array { elem, .. } => {
                     stack.push((elem, next_depth));
@@ -612,7 +618,9 @@ impl<'a> RegionAnalysis<'a> {
     }
 
     fn push_node(&mut self, kind: RegionTyKind) -> RegionTyId {
-        let Ok(idx) = u32::try_from(self.nodes.len()) else { panic!("region type table exhausted") };
+        let Ok(idx) = u32::try_from(self.nodes.len()) else {
+            panic!("region type table exhausted")
+        };
         self.nodes.push(kind);
         RegionTyId(idx)
     }
@@ -630,14 +638,17 @@ impl<'a> RegionAnalysis<'a> {
 /// appears anywhere in `root` (references, `dyn` bounds, ADT/closure/alias generic arguments,
 /// tuples, records, unions, arrays, slices, or function signatures).
 pub fn mentions_region_in_tys(
-    tys: &Tys<'_>,
+    tys: &Tys,
     root: Ty,
     target: Region,
-    alloc: Alloc<'_>,
 ) -> Result<bool, RegionAnalysisError> {
-    walk_regions(tys, root, alloc, |region| region == target).map_err(|error| match error {
-        WalkLimit::Depth => RegionAnalysisError::DepthLimit(DepthLimitExceeded { max_depth: MAX_WALK_DEPTH }),
-        WalkLimit::Steps => RegionAnalysisError::StepLimit(StepLimitExceeded { max_steps: MAX_WALK_STEPS }),
+    walk_regions(tys, root, |region| region == target).map_err(|error| match error {
+        WalkLimit::Depth => {
+            RegionAnalysisError::DepthLimit(DepthLimitExceeded { max_depth: MAX_WALK_DEPTH })
+        }
+        WalkLimit::Steps => {
+            RegionAnalysisError::StepLimit(StepLimitExceeded { max_steps: MAX_WALK_STEPS })
+        }
     })
 }
 
@@ -649,9 +660,9 @@ pub(super) enum WalkLimit {
 // Follow the arena's authoritative child descriptors, including const types,
 // unevaluated const arguments, pattern bounds and existential predicates.
 pub(super) fn walk_regions(
-    tys: &Tys<'_>,
+    tys: &Tys,
     root: Ty,
-    alloc: Alloc<'_>,
+
     mut visit: impl FnMut(Region) -> bool,
 ) -> Result<bool, WalkLimit> {
     let mut owner = { Vec::with_capacity(16) };
@@ -684,7 +695,9 @@ pub(super) fn walk_regions(
                     if stack.len() == remaining {
                         return Err(WalkLimit::Steps);
                     }
-                    { stack.push((Node(bits), depth + 1)); }
+                    {
+                        stack.push((Node(bits), depth + 1));
+                    }
                 }
             }
         }
@@ -694,7 +707,6 @@ pub(super) fn walk_regions(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
 
     use super::{
         DepthLimitExceeded, EscapeReason, EscapeVerdict, LexicalRegionId, MAX_WALK_DEPTH,
@@ -706,8 +718,7 @@ mod tests {
 
     #[test]
     fn only_strict_ancestors_can_cross_a_block_and_none_can_leave_all_scopes() {
-        let h = heap();
-        let mut a = RegionAnalysis::new_in(h.alloc());
+        let mut a = RegionAnalysis::new_in();
         let outer = LexicalRegionId(1);
         let inner = LexicalRegionId(2);
         let sibling = LexicalRegionId(3);
@@ -728,8 +739,7 @@ mod tests {
 
     #[test]
     fn exact_chain_budget_and_wide_aggregate() {
-        let h = heap();
-        let mut a = RegionAnalysis::new_in(h.alloc());
+        let mut a = RegionAnalysis::new_in();
         let sibling = LexicalRegionId(0);
         assert_eq!(a.push_scope(RegionScope::new(sibling, None, None)), Ok(()));
         let mut parent = None;
@@ -748,20 +758,18 @@ mod tests {
 
     #[test]
     fn region_inside_an_unevaluated_length_is_visible() {
-        let h = heap();
-        let mut cx = TyCx::new_in(h.alloc());
+        let mut cx = TyCx::new_in();
         let r = cx.tys.re_early_param(0);
         let args = cx.tys.mk_list(&[r.arg()]);
         let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([1; 32])));
         let len = cx.tys.const_unevaluated(def, args);
         let array = cx.tys.array(Ty::BOOL, len);
-        assert_eq!(mentions_region_in_tys(&cx.tys, array, r, h.alloc()), Ok(true));
+        assert_eq!(mentions_region_in_tys(&cx.tys, array, r), Ok(true));
     }
 
     #[test]
     fn non_escaping_small_region_promotes_to_stack() {
-        let h = heap();
-        let mut analysis = RegionAnalysis::new_in(h.alloc());
+        let mut analysis = RegionAnalysis::new_in();
         let r0 = LexicalRegionId::new(1);
         assert_eq!(analysis.push_scope(RegionScope::new(r0, None, Some(1024))), Ok(()));
 
@@ -785,8 +793,7 @@ mod tests {
 
     #[test]
     fn non_escaping_large_or_dynamic_region_uses_bump_reset() {
-        let h = heap();
-        let mut analysis = RegionAnalysis::new_in(h.alloc());
+        let mut analysis = RegionAnalysis::new_in();
 
         let r_large = LexicalRegionId::new(1);
         assert_eq!(
@@ -812,8 +819,7 @@ mod tests {
 
     #[test]
     fn refuses_all_four_escape_reasons_including_transitive_aggregates() {
-        let h = heap();
-        let mut analysis = RegionAnalysis::new_in(h.alloc());
+        let mut analysis = RegionAnalysis::new_in();
         let r_outer = LexicalRegionId::new(1);
         let r_inner = LexicalRegionId::new(2);
         assert_eq!(analysis.push_scope(RegionScope::new(r_outer, None, Some(512))), Ok(()));
@@ -883,8 +889,7 @@ mod tests {
 
     #[test]
     fn depth_bound_stops_excessively_nested_type_walks() {
-        let h = heap();
-        let mut analysis = RegionAnalysis::new_in(h.alloc());
+        let mut analysis = RegionAnalysis::new_in();
         let r0 = LexicalRegionId::new(1);
         assert_eq!(analysis.push_scope(RegionScope::new(r0, None, Some(64))), Ok(()));
 
@@ -900,9 +905,7 @@ mod tests {
 
     #[test]
     fn tys_bridge_detects_region_in_references_and_tuples() {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let r_target = cx.tys.re_early_param(0);
         let r_other = cx.tys.re_early_param(1);
         let u32_ty = Ty::uint(UintTy::U32);
@@ -912,7 +915,7 @@ mod tests {
         let tup_with_target = cx.tys.tuple_of(&[u32_ty, ref_target]);
         let tup_without_target = cx.tys.tuple_of(&[u32_ty, ref_other]);
 
-        assert_eq!(mentions_region_in_tys(&cx.tys, tup_with_target, r_target, a), Ok(true));
-        assert_eq!(mentions_region_in_tys(&cx.tys, tup_without_target, r_target, a), Ok(false));
+        assert_eq!(mentions_region_in_tys(&cx.tys, tup_with_target, r_target), Ok(true));
+        assert_eq!(mentions_region_in_tys(&cx.tys, tup_without_target, r_target), Ok(false));
     }
 }

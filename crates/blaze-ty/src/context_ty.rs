@@ -14,18 +14,12 @@
 //!    satisfaction (`caller_clause ⊇ callee_clause`), ambiguity rejection, `&mut` aliasing
 //!    refusal, and non-escaping scope enforcement.
 
-use blaze_own::cap::VecCompat;
-use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_int::Cast;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::Erased;
 
 use crate::cx::TyCx;
-use crate::guarded::GuardedVec;
 use crate::ids::{Mutability, Region, Ty};
 use crate::type_set::erase_regions;
 use crate::tys::{TyKind, Tys};
@@ -37,8 +31,8 @@ pub const MAX_CONTEXT_PARAMS: usize = 64;
 pub const MAX_SCOPE_DEPTH: usize = 256;
 
 // Clause construction and frame entry enforce these bounds before storing entries.
-const _: () = assert!(MAX_CONTEXT_PARAMS <= Cast::<u32, usize>::widen(u32::MAX));
-const _: () = assert!(MAX_SCOPE_DEPTH <= Cast::<u32, usize>::widen(u32::MAX));
+const _: () = assert!(MAX_CONTEXT_PARAMS <= (u32::MAX as usize));
+const _: () = assert!(MAX_SCOPE_DEPTH <= (u32::MAX as usize));
 
 /// Number of general-purpose ABI argument registers before spilling to stack slots (AAPCS64 `x0..x7`).
 pub const ABI_REGISTER_SLOTS: u8 = 8;
@@ -210,55 +204,42 @@ pub enum ContextCoercion {
 /// Two signatures requiring the same context types in different source orders
 /// (`using cx: &Cx, alloc: Alloc` vs `using alloc: Alloc, cx: &Cx`) produce identical
 /// [`ContextClause`]s and identical [`ContextLoweringPlan`]s.
-pub struct ContextClause<A: Allocator> {
+pub struct ContextClause {
     /// Strictly ascending by `param.ty`, with no duplicate `ty`.
     params: Vec<ContextParam>,
-    storage: Erased<A>,
 }
 
-impl<A: Allocator> Drop for ContextClause<A> {
-    fn drop(&mut self) {
-        { 
-            self.params.clear(); self.params.shrink_to_fit();
-        }
-    }
-}
-
-impl<A: Allocator + fmt::Debug> fmt::Debug for ContextClause<A> {
+impl fmt::Debug for ContextClause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ContextClause")
-            .field("params", &self.params.as_slice())
-            .finish()
+        f.debug_struct("ContextClause").field("params", &self.params.as_slice()).finish()
     }
 }
 
-impl<A: Allocator> ContextClause<A> {
+impl ContextClause {
     /// Constructs an empty context clause (no `using` requirements).
     #[inline]
-    pub const fn empty_in(alloc: A) -> Self {
-        Self { params: Vec::new(), storage: Erased::new(alloc) }
+    pub const fn empty_in() -> Self {
+        Self { params: Vec::new() }
     }
 
     /// Canonicalizes an unordered slice of [`ContextParam`]s into a sorted, duplicate-free
     /// [`ContextClause`], rejecting duplicate types and clauses above [`MAX_CONTEXT_PARAMS`].
-    pub fn from_params_in(raw: &[ContextParam], alloc: A) -> Result<Self, ContextError> {
-        Self::canonicalize_in(raw, alloc, core::convert::identity)
+    pub fn from_params_in(raw: &[ContextParam]) -> Result<Self, ContextError> {
+        Self::canonicalize_in(raw, core::convert::identity)
     }
 
     /// Canonicalizes an unordered slice of [`ContextParam`]s after erasing all regions in each
     /// parameter's type via [`erase_regions`], so `&'a Cx` and `&'b Cx` collide as duplicates.
     pub fn from_params_erased_in(
-        cx: &mut TyCx<'_>,
+        cx: &mut TyCx,
         raw: &[ContextParam],
-        scratch: Alloc<'_>,
-        alloc: A,
     ) -> Result<Self, ContextError> {
-        Self::canonicalize_in(raw, alloc, |ty| erase_regions(cx, ty, scratch))
+        Self::canonicalize_in(raw, |ty| erase_regions(cx, ty))
     }
 
     fn canonicalize_in(
         raw: &[ContextParam],
-        alloc: A,
+
         mut canonical_ty: impl FnMut(Ty) -> Ty,
     ) -> Result<Self, ContextError> {
         if raw.len() > MAX_CONTEXT_PARAMS {
@@ -267,8 +248,8 @@ impl<A: Allocator> ContextClause<A> {
                 limit: MAX_CONTEXT_PARAMS,
             });
         }
-        let mut clause = Self::empty_in(alloc);
-        { 
+        let mut clause = Self::empty_in();
+        {
             clause.params.reserve_exact(raw.len());
             for &param in raw {
                 clause.params.push(ContextParam { ty: canonical_ty(param.ty), ..param });
@@ -294,7 +275,9 @@ impl<A: Allocator> ContextClause<A> {
                         limit: MAX_CONTEXT_PARAMS,
                     });
                 }
-                {  self.params.insert(idx, param); }
+                {
+                    self.params.insert(idx, param);
+                }
                 Ok(())
             }
         }
@@ -337,7 +320,7 @@ impl<A: Allocator> ContextClause<A> {
     /// parameter cannot be forwarded to an escaping callee parameter).
     ///
     /// Runs in O(|self| + |callee|) with zero allocation.
-    pub fn satisfies<B: Allocator>(&self, callee: &ContextClause<B>) -> Result<(), ContextError> {
+    pub fn satisfies(&self, callee: &ContextClause) -> Result<(), ContextError> {
         let caller_slice = self.params.as_slice();
         let callee_slice = callee.params.as_slice();
         let mut ci: usize = 0;
@@ -370,15 +353,11 @@ impl<A: Allocator> ContextClause<A> {
     /// Computes the canonical union (`self ∪ other`) in O(N + M), widening shared mutability to
     /// `Mutability::Mut` whenever either side requires mutable access, and preserving
     /// `non_escaping` only when both sides are non-escaping.
-    pub fn union_in<B: Allocator, C: Allocator>(
-        &self,
-        other: &ContextClause<B>,
-        alloc: C,
-    ) -> Result<ContextClause<C>, ContextError> {
+    pub fn union_in(&self, other: &ContextClause) -> Result<ContextClause, ContextError> {
         let a = self.params.as_slice();
         let b = other.params.as_slice();
-        let mut out = ContextClause::empty_in(alloc);
-        { 
+        let mut out = ContextClause::empty_in();
+        {
             out.params.reserve_exact(a.len().saturating_add(b.len()));
         }
         let mut i: usize = 0;
@@ -420,7 +399,9 @@ impl<A: Allocator> ContextClause<A> {
                     limit: MAX_CONTEXT_PARAMS,
                 });
             }
-            {  out.params.push(merged); }
+            {
+                out.params.push(merged);
+            }
         }
         while let Some(&pa) = a.get(i) {
             if out.len() >= MAX_CONTEXT_PARAMS {
@@ -429,7 +410,9 @@ impl<A: Allocator> ContextClause<A> {
                     limit: MAX_CONTEXT_PARAMS,
                 });
             }
-            {  out.params.push(pa); }
+            {
+                out.params.push(pa);
+            }
             i += 1;
         }
         while let Some(&pb) = b.get(j) {
@@ -439,7 +422,9 @@ impl<A: Allocator> ContextClause<A> {
                     limit: MAX_CONTEXT_PARAMS,
                 });
             }
-            {  out.params.push(pb); }
+            {
+                out.params.push(pb);
+            }
             j += 1;
         }
         Ok(out)
@@ -456,24 +441,23 @@ impl<A: Allocator> ContextClause<A> {
     }
 
     /// Builds the deterministic zero-TLS [`ContextLoweringPlan`] for this clause.
-    pub fn lowering_plan_in<B: Allocator>(
+    pub fn lowering_plan_in(
         &self,
         position: LoweringPosition,
         explicit_param_count: u32,
-        alloc: B,
-    ) -> ContextLoweringPlan<B> {
-        ContextLoweringPlan::from_clause_in(self, position, explicit_param_count, alloc)
+    ) -> ContextLoweringPlan {
+        ContextLoweringPlan::from_clause_in(self, position, explicit_param_count)
     }
 }
 
-impl<A: Allocator, B: Allocator> PartialEq<ContextClause<B>> for ContextClause<A> {
+impl PartialEq<ContextClause> for ContextClause {
     #[inline]
-    fn eq(&self, other: &ContextClause<B>) -> bool {
+    fn eq(&self, other: &ContextClause) -> bool {
         self.params.as_slice() == other.params.as_slice()
     }
 }
 
-impl<A: Allocator> Eq for ContextClause<A> {}
+impl Eq for ContextClause {}
 
 /// Where hidden context parameters are placed in the lowered function ABI signature.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -508,23 +492,14 @@ pub struct LoweredContextSlot {
 
 /// Deterministic ABI lowering plan mapping every [`ContextParam`] of a [`ContextClause`] to a
 /// hidden leading or trailing register/stack parameter index with **zero TLS overhead**.
-pub struct ContextLoweringPlan<A: Allocator> {
+pub struct ContextLoweringPlan {
     position: LoweringPosition,
     explicit_param_count: u32,
     /// Sorted strictly ascending by `slot.param.ty` (inheriting [`ContextClause`] order).
     slots: Vec<LoweredContextSlot>,
-    storage: Erased<A>,
 }
 
-impl<A: Allocator> Drop for ContextLoweringPlan<A> {
-    fn drop(&mut self) {
-        { 
-            self.slots.clear(); self.slots.shrink_to_fit();
-        }
-    }
-}
-
-impl<A: Allocator + fmt::Debug> fmt::Debug for ContextLoweringPlan<A> {
+impl fmt::Debug for ContextLoweringPlan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ContextLoweringPlan")
             .field("position", &self.position)
@@ -534,20 +509,24 @@ impl<A: Allocator + fmt::Debug> fmt::Debug for ContextLoweringPlan<A> {
     }
 }
 
-impl<A: Allocator> ContextLoweringPlan<A> {
+impl ContextLoweringPlan {
     /// Computes the deterministic lowering plan for `clause` given `position` and
     /// `explicit_param_count`.
-    pub fn from_clause_in<C: Allocator>(
-        clause: &ContextClause<C>,
+    pub fn from_clause_in(
+        clause: &ContextClause,
         position: LoweringPosition,
         explicit_param_count: u32,
-        alloc: A,
     ) -> Self {
         let params = clause.params();
         let hidden = params.len() as u32;
-        assert!(explicit_param_count <= u32::MAX - hidden, "context ABI parameter count exceeds u32");
-        let mut plan = Self { position, explicit_param_count, slots: Vec::new(), storage: Erased::new(alloc) };
-        {  plan.slots.reserve_exact(params.len()); }
+        assert!(
+            explicit_param_count <= u32::MAX - hidden,
+            "context ABI parameter count exceeds u32"
+        );
+        let mut plan = Self { position, explicit_param_count, slots: Vec::new() };
+        {
+            plan.slots.reserve_exact(params.len());
+        }
         let reg_limit = ABI_REGISTER_SLOTS as u32;
 
         for (ordinal, &param) in (0..hidden).zip(params) {
@@ -561,7 +540,7 @@ impl<A: Allocator> ContextLoweringPlan<A> {
             } else {
                 ContextPassMode::StackSlot(abi_param_index - reg_limit)
             };
-            { 
+            {
                 plan.slots.push(LoweredContextSlot { param, abi_param_index, passing_mode });
             }
         }
@@ -624,16 +603,16 @@ impl<A: Allocator> ContextLoweringPlan<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator> PartialEq<ContextLoweringPlan<B>> for ContextLoweringPlan<A> {
+impl PartialEq<ContextLoweringPlan> for ContextLoweringPlan {
     #[inline]
-    fn eq(&self, other: &ContextLoweringPlan<B>) -> bool {
+    fn eq(&self, other: &ContextLoweringPlan) -> bool {
         self.position == other.position
             && self.explicit_param_count == other.explicit_param_count
             && self.slots.as_slice() == other.slots.as_slice()
     }
 }
 
-impl<A: Allocator> Eq for ContextLoweringPlan<A> {}
+impl Eq for ContextLoweringPlan {}
 
 /// Unique dense identifier for one active binding in a [`ContextScope`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -662,25 +641,16 @@ pub struct ResolvedBinding {
 /// Lexical stack of active context bindings supporting `with(...)` shadowing, `&mut T -> &T`
 /// reborrow coercion, subset satisfaction (`caller_clause ⊇ callee_clause`), ambiguity detection,
 /// and `&mut` aliasing rejection.
-pub struct ContextScope<A: Allocator> {
+pub struct ContextScope {
     /// Flat stack of bindings across all open lexical frames.
     bindings: Vec<ScopeBinding>,
     /// Start index into `bindings` for each open lexical frame (frame `0` starts at `0`).
     frame_marks: Vec<usize>,
     /// Monotonic counter issuing [`BindingId`]s.
     next_id: u32,
-    storage: Erased<A>,
 }
 
-impl<A: Allocator> Drop for ContextScope<A> {
-    fn drop(&mut self) {
-        let alloc = self.storage.handle();
-        let _frame_marks = crate::GuardedVec::take_from(&mut self.frame_marks, alloc);
-        let _bindings = crate::GuardedVec::take_from(&mut self.bindings, alloc);
-    }
-}
-
-impl<A: Allocator + fmt::Debug> fmt::Debug for ContextScope<A> {
+impl fmt::Debug for ContextScope {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ContextScope")
             .field("bindings", &self.bindings.as_slice())
@@ -690,16 +660,11 @@ impl<A: Allocator + fmt::Debug> fmt::Debug for ContextScope<A> {
     }
 }
 
-impl<A: Allocator + Copy> ContextScope<A> {
+impl ContextScope {
     /// Creates an empty lexical context scope with root frame `0`.
-    pub fn new_in(alloc: A) -> Self {
-        let mut scope = Self {
-            bindings: Vec::new(),
-            frame_marks: Vec::new(),
-            next_id: 0,
-            storage: Erased::new(alloc),
-        };
-        { 
+    pub fn new_in() -> Self {
+        let mut scope = Self { bindings: Vec::new(), frame_marks: Vec::new(), next_id: 0 };
+        {
             scope.frame_marks.reserve_exact(8);
             scope.frame_marks.push(0);
         }
@@ -708,11 +673,8 @@ impl<A: Allocator + Copy> ContextScope<A> {
 
     /// Initializes a lexical context scope whose root frame `0` holds the enclosing function's
     /// canonical `using` [`ContextClause`].
-    pub fn from_clause_in<C: Allocator>(
-        clause: &ContextClause<C>,
-        alloc: A,
-    ) -> Result<Self, ContextError> {
-        let mut scope = Self::new_in(alloc);
+    pub fn from_clause_in(clause: &ContextClause) -> Result<Self, ContextError> {
+        let mut scope = Self::new_in();
         for &param in clause.params() {
             let _ = scope.bind(param)?;
         }
@@ -720,7 +682,7 @@ impl<A: Allocator + Copy> ContextScope<A> {
     }
 }
 
-impl<A: Allocator> ContextScope<A> {
+impl ContextScope {
     /// Number of currently active lexical frames (`>= 1`; `1` means root frame only).
     #[inline]
     pub fn depth(&self) -> u32 {
@@ -745,7 +707,9 @@ impl<A: Allocator> ContextScope<A> {
             return Err(ContextError::ScopeDepthExceeded { limit: MAX_SCOPE_DEPTH });
         }
         let new_depth = self.depth();
-        {  self.frame_marks.push(self.bindings.len()); }
+        {
+            self.frame_marks.push(self.bindings.len());
+        }
         Ok(new_depth)
     }
 
@@ -772,7 +736,9 @@ impl<A: Allocator> ContextScope<A> {
             limit: (u32::MAX as usize),
         })?;
         let depth = self.depth() - 1;
-        {  self.bindings.push(ScopeBinding { id, param, depth }); }
+        {
+            self.bindings.push(ScopeBinding { id, param, depth });
+        }
         Ok(id)
     }
 
@@ -793,7 +759,12 @@ impl<A: Allocator> ContextScope<A> {
     /// Returns the slice of bindings in lexical frame `frame_idx`.
     fn frame_slice(&self, frame_idx: usize) -> &[ScopeBinding] {
         let start = self.frame_marks.as_slice()[frame_idx];
-        let end = self.frame_marks.as_slice().get(frame_idx.saturating_add(1)).copied().unwrap_or(self.bindings.len());
+        let end = self
+            .frame_marks
+            .as_slice()
+            .get(frame_idx.saturating_add(1))
+            .copied()
+            .unwrap_or(self.bindings.len());
         &self.bindings.as_slice()[start..end]
     }
 
@@ -862,7 +833,7 @@ impl<A: Allocator> ContextScope<A> {
     /// `&'a mut T` satisfies a requirement of type `&'b T` via [`ContextCoercion::ReborrowMutToShared`].
     pub fn resolve_in_tys(
         &self,
-        tys: &Tys<'_>,
+        tys: &Tys,
         req: ContextParam,
     ) -> Result<ResolvedBinding, ContextError> {
         let (req_base, req_region, req_mut) = unwrap_ref_in_tys(tys, req);
@@ -941,23 +912,21 @@ impl<A: Allocator> ContextScope<A> {
 
     /// Resolves every required parameter in a canonical [`ContextClause`] and verifies that no
     /// active binding is borrowed simultaneously with conflicting `&mut` aliasing.
-    pub fn resolve_clause_in<'a, C: Allocator>(
+    pub fn resolve_clause_in(
         &self,
-        callee: &ContextClause<C>,
-        alloc: Alloc<'a>,
-    ) -> Result<GuardedVec<'a, ResolvedBinding>, ContextError> {
-        self.resolve_params_in(callee.params(), alloc)
+        callee: &ContextClause,
+    ) -> Result<Vec<ResolvedBinding>, ContextError> {
+        self.resolve_params_in(callee.params())
     }
 
     /// Resolves a list of (possibly non-deduplicated) [`ContextParam`] requirements at one call
     /// site, rejecting any simultaneous overlapping `&mut` borrow of the same [`BindingId`] with
     /// [`ContextError::MutAliasing`].
-    pub fn resolve_params_in<'a>(
+    pub fn resolve_params_in(
         &self,
         reqs: &[ContextParam],
-        alloc: Alloc<'a>,
-    ) -> Result<GuardedVec<'a, ResolvedBinding>, ContextError> {
-        let mut resolved = GuardedVec::<ResolvedBinding>::with_capacity_in(reqs.len(), alloc);
+    ) -> Result<Vec<ResolvedBinding>, ContextError> {
+        let mut resolved = Vec::<ResolvedBinding>::with_capacity(reqs.len());
         for &req in reqs {
             let hit = self.resolve(req)?;
             // Enforce Rust's XOR-aliasing rule across all resolved bindings at this call site:
@@ -977,10 +946,7 @@ impl<A: Allocator> ContextScope<A> {
 
     /// Checks without allocating whether the active lexical scope satisfies every requirement in
     /// `callee` (`scope ⊇ callee`).
-    pub fn satisfies_clause<C: Allocator>(
-        &self,
-        callee: &ContextClause<C>,
-    ) -> Result<(), ContextError> {
+    pub fn satisfies_clause(&self, callee: &ContextClause) -> Result<(), ContextError> {
         for &req in callee.params() {
             let _ = self.resolve(req)?;
         }
@@ -1011,11 +977,8 @@ impl<A: Allocator> ContextScope<A> {
 
     /// Materializes the flattened effective [`ContextClause`] currently visible from this scope
     /// (innermost bindings shadow outer ones; intra-frame duplicates are rejected as ambiguous).
-    pub fn effective_clause_in<B: Allocator>(
-        &self,
-        alloc: B,
-    ) -> Result<ContextClause<B>, ContextError> {
-        let mut out = ContextClause::empty_in(alloc);
+    pub fn effective_clause_in(&self) -> Result<ContextClause, ContextError> {
+        let mut out = ContextClause::empty_in();
         let mut frame_idx = self.frame_marks.len();
         while frame_idx > 0 {
             frame_idx -= 1;
@@ -1038,7 +1001,7 @@ impl<A: Allocator> ContextScope<A> {
 }
 
 /// Preserve reference shape and pointee authority independently of binding access.
-fn unwrap_ref_in_tys(tys: &Tys<'_>, param: ContextParam) -> (Ty, Option<Region>, Mutability) {
+fn unwrap_ref_in_tys(tys: &Tys, param: ContextParam) -> (Ty, Option<Region>, Mutability) {
     if let TyKind::Ref(region, inner, ref_mut) = tys.ty_kind(param.ty) {
         (inner, Some(region), ref_mut)
     } else {
@@ -1064,8 +1027,7 @@ mod tests {
 
     #[test]
     fn arena_resolution_never_upgrades_or_moves_shared_references() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
         let ty = Ty::uint(UintTy::U32);
         let local = cx.tys.re_early_param(0);
         let shared = cx.tys.reference(local, ty, Mutability::Not);
@@ -1073,7 +1035,7 @@ mod tests {
         let other = cx.tys.re_early_param(1);
         let unrelated = cx.tys.reference(other, ty, Mutability::Not);
         let static_ref = cx.tys.reference(Region::STATIC, ty, Mutability::Not);
-        let mut scope = ContextScope::new_in(alloc);
+        let mut scope = ContextScope::new_in();
         expect_ok(scope.bind(ContextParam::mutable(shared)), "mutable binding of &T");
         for req in [ContextParam::shared(ty), ContextParam::mutable(unique)] {
             assert_eq!(
@@ -1089,32 +1051,35 @@ mod tests {
             scope.resolve_in_tys(&cx.tys, ContextParam::shared(static_ref)),
             Err(ContextError::EscapesScope { ty: static_ref })
         );
-        let mut global = ContextScope::new_in(alloc);
+        let mut global = ContextScope::new_in();
         expect_ok(global.bind(ContextParam::shared(static_ref)), "static reference");
         assert!(global.resolve_in_tys(&cx.tys, ContextParam::shared(shared)).is_ok());
-        let mut restricted = ContextScope::new_in(alloc);
+        let mut restricted = ContextScope::new_in();
         expect_ok(restricted.bind(ContextParam::shared(unique)), "shared binding of &mut T");
         assert!(restricted.resolve_in_tys(&cx.tys, ContextParam::mutable(unique)).is_err());
     }
 
     #[test]
     fn conflicting_names_cannot_collapse_to_one_implicit_argument() {
-        let alloc = blaze_own::testing::heap().alloc();
         let ty = Ty::uint(UintTy::U32);
-        let clause = |name| expect_ok(
-            ContextClause::from_params_in(&[ContextParam::named(name, ty, Mutability::Not)], alloc),
-            "named parameter",
-        );
-        assert_eq!(clause(1).union_in(&clause(2), alloc), Err(ContextError::AmbiguousBinding { ty }));
+        let clause = |name| {
+            expect_ok(
+                ContextClause::from_params_in(&[ContextParam::named(name, ty, Mutability::Not)]),
+                "named parameter",
+            )
+        };
+        assert_eq!(clause(1).union_in(&clause(2)), Err(ContextError::AmbiguousBinding { ty }));
     }
 
     #[test]
     fn binding_exhaustion_does_not_publish_partial_frames() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut scope = ContextScope::new_in(alloc);
+        let mut scope = ContextScope::new_in();
         scope.next_id = u32::MAX - 1;
         let param = ContextParam::shared(Ty::uint(UintTy::U32));
-        assert!(matches!(scope.push_with_frame(&[param, param]), Err(ContextError::TooManyParams { .. })));
+        assert!(matches!(
+            scope.push_with_frame(&[param, param]),
+            Err(ContextError::TooManyParams { .. })
+        ));
         assert!(scope.is_empty());
         assert_eq!(scope.depth(), 1);
         assert_eq!(scope.next_id, u32::MAX - 1);
@@ -1123,18 +1088,16 @@ mod tests {
     #[test]
     #[should_panic(expected = "context ABI parameter count exceeds u32")]
     fn rejects_aliased_abi_slots() {
-        let alloc = blaze_own::testing::heap().alloc();
         let clause = expect_ok(
-            ContextClause::from_params_in(&[ContextParam::shared(Ty::uint(UintTy::U32))], alloc),
+            ContextClause::from_params_in(&[ContextParam::shared(Ty::uint(UintTy::U32))]),
             "context parameter",
         );
-        let _ = clause.lowering_plan_in(LoweringPosition::Trailing, u32::MAX, alloc);
+        let _ = clause.lowering_plan_in(LoweringPosition::Trailing, u32::MAX);
     }
 
     #[test]
     fn canonical_clause_order_independence_and_duplicate_rejection() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let cx_ty = cx.tys.adt(Def(10), List::EMPTY);
         let alloc_ty = cx.tys.adt(Def(11), List::EMPTY);
@@ -1144,14 +1107,10 @@ mod tests {
         let p_alloc = ContextParam::shared(alloc_ty);
         let p_clock = ContextParam::shared(clock_ty);
 
-        let clause_a = expect_ok(
-            ContextClause::from_params_in(&[p_clock, p_cx, p_alloc], alloc),
-            "clause_a",
-        );
-        let clause_b = expect_ok(
-            ContextClause::from_params_in(&[p_cx, p_alloc, p_clock], alloc),
-            "clause_b",
-        );
+        let clause_a =
+            expect_ok(ContextClause::from_params_in(&[p_clock, p_cx, p_alloc]), "clause_a");
+        let clause_b =
+            expect_ok(ContextClause::from_params_in(&[p_cx, p_alloc, p_clock]), "clause_b");
         assert_eq!(clause_a, clause_b);
         assert_eq!(clause_a.len(), 3);
         assert_eq!(clause_a.params()[0].ty, cx_ty);
@@ -1159,7 +1118,7 @@ mod tests {
         assert_eq!(clause_a.params()[2].ty, clock_ty);
 
         // Duplicate type in the same clause is rejected.
-        let dup = ContextClause::from_params_in(&[p_cx, ContextParam::mutable(cx_ty)], alloc);
+        let dup = ContextClause::from_params_in(&[p_cx, ContextParam::mutable(cx_ty)]);
         assert_eq!(dup, Err(ContextError::DuplicateType { ty: cx_ty }));
 
         // Region-erased canonicalization detects `&'static u32` vs `&'param0 u32` collision.
@@ -1170,23 +1129,24 @@ mod tests {
         let erased_dup = ContextClause::from_params_erased_in(
             &mut cx,
             &[ContextParam::shared(r_static), ContextParam::shared(r_param)],
-            alloc,
-            alloc,
         );
         assert!(matches!(erased_dup, Err(ContextError::DuplicateType { .. })));
     }
 
     #[test]
     fn lexical_shadowing_and_reborrow_coercion() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let frame_ty = cx.tys.adt(Def(20), List::EMPTY);
         let state_ty = cx.tys.adt(Def(21), List::EMPTY);
 
-        let mut scope = ContextScope::new_in(alloc);
-        let outer_frame = expect_ok(scope.bind(ContextParam::named(1, frame_ty, Mutability::Not)), "bind outer frame");
-        let outer_state = expect_ok(scope.bind(ContextParam::mutable(state_ty)), "bind outer state");
+        let mut scope = ContextScope::new_in();
+        let outer_frame = expect_ok(
+            scope.bind(ContextParam::named(1, frame_ty, Mutability::Not)),
+            "bind outer frame",
+        );
+        let outer_state =
+            expect_ok(scope.bind(ContextParam::mutable(state_ty)), "bind outer state");
 
         // Outer `&mut State` satisfies `&State` via `&mut T -> &T` reborrow coercion!
         let reborrowed = expect_ok(scope.resolve(ContextParam::shared(state_ty)), "reborrow state");
@@ -1194,23 +1154,29 @@ mod tests {
         assert_eq!(reborrowed.coercion, ContextCoercion::ReborrowMutToShared);
 
         // Exact match for `&mut State`.
-        let exact_mut = expect_ok(scope.resolve(ContextParam::mutable(state_ty)), "exact mut state");
+        let exact_mut =
+            expect_ok(scope.resolve(ContextParam::mutable(state_ty)), "exact mut state");
         assert_eq!(exact_mut.binding.id, outer_state);
         assert_eq!(exact_mut.coercion, ContextCoercion::Exact);
 
         // Push inner `with(frame = inner_frame)` frame: shadows `frame_ty`, preserves `state_ty`.
         let inner_depth = expect_ok(scope.push_frame(), "push inner frame");
         assert_eq!(inner_depth, 1);
-        let inner_frame = expect_ok(scope.bind(ContextParam::named(2, frame_ty, Mutability::Not)), "bind inner frame");
+        let inner_frame = expect_ok(
+            scope.bind(ContextParam::named(2, frame_ty, Mutability::Not)),
+            "bind inner frame",
+        );
 
-        let resolved_inner = expect_ok(scope.resolve(ContextParam::shared(frame_ty)), "resolve shadowed frame");
+        let resolved_inner =
+            expect_ok(scope.resolve(ContextParam::shared(frame_ty)), "resolve shadowed frame");
         assert_eq!(resolved_inner.binding.id, inner_frame);
         assert_eq!(resolved_inner.binding.depth, 1);
         assert_eq!(resolved_inner.coercion, ContextCoercion::Exact);
 
         // Shadowing `&mut State` with shared `&State` narrows authority: requiring `&mut State`
         // inside the inner scope must NOT silently bypass the inner shadow!
-        let _inner_ro_state = expect_ok(scope.bind(ContextParam::shared(state_ty)), "bind inner ro state");
+        let _inner_ro_state =
+            expect_ok(scope.bind(ContextParam::shared(state_ty)), "bind inner ro state");
         assert_eq!(
             scope.resolve(ContextParam::mutable(state_ty)),
             Err(ContextError::MissingContext { required: state_ty })
@@ -1219,17 +1185,18 @@ mod tests {
 
         // Pop inner frame: outer `frame_ty` and `&mut State` are restored!
         assert!(scope.pop_frame());
-        let restored_frame = expect_ok(scope.resolve(ContextParam::shared(frame_ty)), "resolve restored frame");
+        let restored_frame =
+            expect_ok(scope.resolve(ContextParam::shared(frame_ty)), "resolve restored frame");
         assert_eq!(restored_frame.binding.id, outer_frame);
         assert_eq!(restored_frame.binding.depth, 0);
-        let restored_mut = expect_ok(scope.resolve(ContextParam::mutable(state_ty)), "resolve restored mut");
+        let restored_mut =
+            expect_ok(scope.resolve(ContextParam::mutable(state_ty)), "resolve restored mut");
         assert_eq!(restored_mut.binding.id, outer_state);
     }
 
     #[test]
     fn arena_ref_mut_to_shared_reborrow_coercion() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let state_adt = cx.tys.adt(Def(30), List::EMPTY);
         let re_a = cx.tys.re_early_param(0);
@@ -1237,7 +1204,7 @@ mod tests {
         let ref_mut_state = cx.tys.reference(re_a, state_adt, Mutability::Mut);
         let ref_shared_state = cx.tys.reference(re_b, state_adt, Mutability::Not);
 
-        let mut scope = ContextScope::new_in(alloc);
+        let mut scope = ContextScope::new_in();
         let bid = expect_ok(scope.bind(ContextParam::mutable(ref_mut_state)), "bind &mut State");
 
         let hit = expect_ok(
@@ -1250,8 +1217,7 @@ mod tests {
 
     #[test]
     fn subset_satisfaction_and_escape_discipline() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let cx_ty = cx.tys.adt(Def(40), List::EMPTY);
         let alloc_ty = cx.tys.adt(Def(41), List::EMPTY);
@@ -1259,30 +1225,27 @@ mod tests {
         let net_ty = cx.tys.adt(Def(43), List::EMPTY);
 
         let caller = expect_ok(
-            ContextClause::from_params_in(
-                &[
-                    ContextParam::shared(cx_ty),
-                    ContextParam::mutable(alloc_ty),
-                    ContextParam::shared(clock_ty),
-                ],
-                alloc,
-            ),
+            ContextClause::from_params_in(&[
+                ContextParam::shared(cx_ty),
+                ContextParam::mutable(alloc_ty),
+                ContextParam::shared(clock_ty),
+            ]),
             "caller clause",
         );
 
         // Callee needs a subset (`cx` shared + `alloc` shared via reborrow).
         let callee_ok = expect_ok(
-            ContextClause::from_params_in(
-                &[ContextParam::shared(alloc_ty), ContextParam::shared(cx_ty)],
-                alloc,
-            ),
+            ContextClause::from_params_in(&[
+                ContextParam::shared(alloc_ty),
+                ContextParam::shared(cx_ty),
+            ]),
             "callee_ok",
         );
         assert_eq!(caller.satisfies(&callee_ok), Ok(()));
 
         // Callee needs `net_ty` which caller lacks -> MissingContext.
         let callee_missing = expect_ok(
-            ContextClause::from_params_in(&[ContextParam::shared(net_ty)], alloc),
+            ContextClause::from_params_in(&[ContextParam::shared(net_ty)]),
             "callee_missing",
         );
         assert_eq!(
@@ -1292,7 +1255,7 @@ mod tests {
 
         // Callee needs `&mut Cx`, caller only has `&Cx` -> MissingContext.
         let callee_needs_mut = expect_ok(
-            ContextClause::from_params_in(&[ContextParam::mutable(cx_ty)], alloc),
+            ContextClause::from_params_in(&[ContextParam::mutable(cx_ty)]),
             "callee_needs_mut",
         );
         assert_eq!(
@@ -1302,10 +1265,7 @@ mod tests {
 
         // Callee allows `cx` to escape (`non_escaping = false`), caller's `cx` is `non_escaping` -> EscapesScope.
         let callee_escapes = expect_ok(
-            ContextClause::from_params_in(
-                &[ContextParam::shared(cx_ty).with_non_escaping(false)],
-                alloc,
-            ),
+            ContextClause::from_params_in(&[ContextParam::shared(cx_ty).with_non_escaping(false)]),
             "callee_escapes",
         );
         assert_eq!(
@@ -1316,15 +1276,16 @@ mod tests {
 
     #[test]
     fn ambiguity_rejection_and_mut_aliasing_rejection() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let db_ty = cx.tys.adt(Def(50), List::EMPTY);
         let state_ty = cx.tys.adt(Def(51), List::EMPTY);
 
-        let mut scope = ContextScope::new_in(alloc);
-        let primary = expect_ok(scope.bind(ContextParam::named(101, db_ty, Mutability::Not)), "bind primary");
-        let _replica = expect_ok(scope.bind(ContextParam::named(102, db_ty, Mutability::Not)), "bind replica");
+        let mut scope = ContextScope::new_in();
+        let primary =
+            expect_ok(scope.bind(ContextParam::named(101, db_ty, Mutability::Not)), "bind primary");
+        let _replica =
+            expect_ok(scope.bind(ContextParam::named(102, db_ty, Mutability::Not)), "bind replica");
 
         // Unnamed lookup sees two `db_ty` bindings in the same frame -> AmbiguousBinding.
         assert_eq!(
@@ -1341,25 +1302,21 @@ mod tests {
 
         // `&mut` aliasing rejection when two call requirements borrow the same mutable binding.
         let _st = expect_ok(scope.bind(ContextParam::mutable(state_ty)), "bind mut state");
-        let double_mut = scope.resolve_params_in(
-            &[ContextParam::mutable(state_ty), ContextParam::mutable(state_ty)],
-            alloc,
-        );
+        let double_mut = scope
+            .resolve_params_in(&[ContextParam::mutable(state_ty), ContextParam::mutable(state_ty)]);
         assert_eq!(double_mut, Err(ContextError::MutAliasing { ty: state_ty }));
 
         // Mutable + shared simultaneous borrow of the same binding is also rejected.
-        let mut_and_shared = scope.resolve_params_in(
-            &[ContextParam::mutable(state_ty), ContextParam::shared(state_ty)],
-            alloc,
-        );
+        let mut_and_shared = scope
+            .resolve_params_in(&[ContextParam::mutable(state_ty), ContextParam::shared(state_ty)]);
         assert_eq!(mut_and_shared, Err(ContextError::MutAliasing { ty: state_ty }));
 
         // Two shared reborrows of the same binding are valid!
         let two_shared = expect_ok(
-            scope.resolve_params_in(
-                &[ContextParam::shared(state_ty), ContextParam::shared(state_ty)],
-                alloc,
-            ),
+            scope.resolve_params_in(&[
+                ContextParam::shared(state_ty),
+                ContextParam::shared(state_ty),
+            ]),
             "two shared reborrows",
         );
         let hits = two_shared.as_slice();
@@ -1369,8 +1326,7 @@ mod tests {
 
     #[test]
     fn deterministic_register_arg_lowering_plan_zero_tls() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let t0 = cx.tys.adt(Def(60), List::EMPTY);
         let t1 = cx.tys.adt(Def(61), List::EMPTY);
@@ -1378,24 +1334,26 @@ mod tests {
 
         // Two clauses written in opposite source orders produce identical lowering plans.
         let clause_a = expect_ok(
-            ContextClause::from_params_in(
-                &[ContextParam::shared(t2), ContextParam::shared(t0), ContextParam::mutable(t1)],
-                alloc,
-            ),
+            ContextClause::from_params_in(&[
+                ContextParam::shared(t2),
+                ContextParam::shared(t0),
+                ContextParam::mutable(t1),
+            ]),
             "clause_a",
         );
         let clause_b = expect_ok(
-            ContextClause::from_params_in(
-                &[ContextParam::mutable(t1), ContextParam::shared(t2), ContextParam::shared(t0)],
-                alloc,
-            ),
+            ContextClause::from_params_in(&[
+                ContextParam::mutable(t1),
+                ContextParam::shared(t2),
+                ContextParam::shared(t0),
+            ]),
             "clause_b",
         );
 
         let plan_lead_a =
-            ContextLoweringPlan::from_clause_in(&clause_a, LoweringPosition::Leading, 2, alloc);
+            ContextLoweringPlan::from_clause_in(&clause_a, LoweringPosition::Leading, 2);
         let plan_lead_b =
-            ContextLoweringPlan::from_clause_in(&clause_b, LoweringPosition::Leading, 2, alloc);
+            ContextLoweringPlan::from_clause_in(&clause_b, LoweringPosition::Leading, 2);
         assert_eq!(plan_lead_a, plan_lead_b);
         assert!(!plan_lead_a.uses_tls());
         assert_eq!(plan_lead_a.total_abi_params(), 5);
@@ -1406,14 +1364,23 @@ mod tests {
         let s0 = plan_lead_a.slot_for_ty(t0);
         let s1 = plan_lead_a.slot_for_ty(t1);
         let s2 = plan_lead_a.slot_for_ty(t2);
-        assert_eq!(s0.map(|s| (s.abi_param_index, s.passing_mode)), Some((0, ContextPassMode::Register(0))));
-        assert_eq!(s1.map(|s| (s.abi_param_index, s.passing_mode)), Some((1, ContextPassMode::Register(1))));
-        assert_eq!(s2.map(|s| (s.abi_param_index, s.passing_mode)), Some((2, ContextPassMode::Register(2))));
+        assert_eq!(
+            s0.map(|s| (s.abi_param_index, s.passing_mode)),
+            Some((0, ContextPassMode::Register(0)))
+        );
+        assert_eq!(
+            s1.map(|s| (s.abi_param_index, s.passing_mode)),
+            Some((1, ContextPassMode::Register(1)))
+        );
+        assert_eq!(
+            s2.map(|s| (s.abi_param_index, s.passing_mode)),
+            Some((2, ContextPassMode::Register(2)))
+        );
 
         // Trailing placement with 7 explicit params spills context slots past `ABI_REGISTER_SLOTS` (8)
         // deterministically to StackSlot(0), StackSlot(1).
         let plan_trail =
-            ContextLoweringPlan::from_clause_in(&clause_a, LoweringPosition::Trailing, 7, alloc);
+            ContextLoweringPlan::from_clause_in(&clause_a, LoweringPosition::Trailing, 7);
         assert_eq!(plan_trail.explicit_param_abi_index(0), Some(0));
         assert_eq!(plan_trail.explicit_param_abi_index(6), Some(6));
         assert_eq!(

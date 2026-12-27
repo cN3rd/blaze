@@ -6,10 +6,11 @@
 
 // #![blaze::driver]
 
+use arrayvec::ArrayVec;
 use core::net::SocketAddr;
 
-use blaze_ids::ContentId;
 use alloc::vec::Vec;
+use blaze_ids::ContentId;
 
 use crate::fetch::{Adopt, Ask, Effect, LocalArchive, Machine, Method, Reply, StoreFailure};
 use crate::peer::HasPacket;
@@ -52,7 +53,16 @@ pub trait FetchIo {
     /// Sends one HTTPS request; its answer comes from [`FetchIo::wait`] under `ask`. A body
     /// past `most` bytes is not read ([`crate::NetFailure::TooBig`]); an answer that has not come
     /// by `deadline_ns` may be dropped (the machine fails it at that time on its own).
-    fn send(&mut self, ask: Ask, method: Method, url: &str, headers: &[(&str, &str)], body: &[u8], most: u64, deadline_ns: u64);
+    fn send(
+        &mut self,
+        ask: Ask,
+        method: Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+        most: u64,
+        deadline_ns: u64,
+    );
     /// Fetches `commit` of `repo` with the `git` CLI and answers [`Machine::answered`] with the
     /// tar `git archive <commit>` writes (at most `most` bytes), as `send` answers a request.
     fn git(&mut self, ask: Ask, repo: &str, commit: crate::Oid, most: u64, deadline_ns: u64);
@@ -79,8 +89,7 @@ pub trait FetchIo {
     /// [`crate::local::archive_name`]) whole into `out`, and says what it found. Nothing found
     /// is trusted here: the machine adopts the bytes only by the lock's SHA-256. The default
     /// holds nothing, so an IO without the step goes straight to HTTPS.
-    fn local_archive(&mut self, _name: &str, _version: &str, _out: &mut Vec<u8>) -> LocalArchive
-{
+    fn local_archive(&mut self, _name: &str, _version: &str, _out: &mut Vec<u8>) -> LocalArchive {
         LocalArchive::Absent
     }
     /// Fire-and-forget LAN UDP `HAVE` probe for up to 32 crate SHA-256 digests. Drivers without
@@ -97,7 +106,7 @@ pub trait FetchIo {
 /// Carries out every effect `machine` has now, then, unless it is done, waits once: for an
 /// answer, for its next deadline, or for at most `wait_most_ns` when none is due. The caller
 /// calls it until [`Machine::is_done`] (and again after each [`Machine::want`]).
-pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_, '_, '_>, io: &mut I, wait_most_ns: u64) {
+pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_, '_>, io: &mut I, wait_most_ns: u64) {
     while let Some(effect) = machine.poll(io.now()) {
         match effect {
             Effect::Lookup { unit, key } => {
@@ -112,7 +121,9 @@ pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_, '_, '_>, io: &mut I, 
                 machine.stored(unit, kept);
             }
             Effect::Reserve { unit, key, room } => {
-                let reserved = io.reserve(unit, &key, room, &mut |body, room| machine.reserved(unit, body, room));
+                let reserved = io.reserve(unit, &key, room, &mut |body, room| {
+                    machine.reserved(unit, body, room)
+                });
                 match reserved {
                     Reserved::Kept => machine.stored(unit, Ok(())),
                     Reserved::Abandoned => {}
@@ -122,22 +133,47 @@ pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_, '_, '_>, io: &mut I, 
             Effect::Git { ask, repo, commit, most, deadline_ns } => {
                 io.git(ask, repo.as_str(), commit, most, deadline_ns);
             }
-            Effect::Http { ask, method, url, headers, authorization, body, most, deadline_ns, https_only, .. } => {
+            Effect::Http {
+                ask,
+                method,
+                url,
+                headers,
+                authorization,
+                body,
+                most,
+                deadline_ns,
+                https_only,
+                ..
+            } => {
                 if https_only {
                     if let Some(ref token) = authorization {
-                        let mut merged: blaze_own::FixedVec<(&str, &str), 8> = blaze_own::FixedVec::new();
+                        let mut merged: ArrayVec<(&str, &str), 8> = ArrayVec::new();
                         for &pair in headers.iter().take(7) {
-                            match merged.push(pair) {
-                                Ok(()) => {}
-                                Err(blaze_own::Full { value: _, cap: _ }) => break,
+                            if merged.try_push(pair).is_err() {
+                                break;
                             }
                         }
-                        match merged.push((crate::auth::AUTHORIZATION_HEADER, token.as_header_value())) {
-                            Ok(()) | Err(blaze_own::Full { value: _, cap: _ }) => {}
-                        }
-                        io.send(ask, method, url.as_str(), merged.as_slice(), body.as_slice(), most, deadline_ns);
+                        _ = merged
+                            .try_push((crate::auth::AUTHORIZATION_HEADER, token.as_header_value()));
+                        io.send(
+                            ask,
+                            method,
+                            url.as_str(),
+                            merged.as_slice(),
+                            body.as_slice(),
+                            most,
+                            deadline_ns,
+                        );
                     } else {
-                        io.send(ask, method, url.as_str(), headers, body.as_slice(), most, deadline_ns);
+                        io.send(
+                            ask,
+                            method,
+                            url.as_str(),
+                            headers,
+                            body.as_slice(),
+                            most,
+                            deadline_ns,
+                        );
                     }
                 } else {
                     // LAN peers NEVER receive `Authorization` credentials.
@@ -163,9 +199,12 @@ pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_, '_, '_>, io: &mut I, 
                 };
                 // A large record is reserved now, while the archive's bytes are still here: the
                 // IO kept no answer for this unit, so `write` is given these, not its own.
-                if let Adopt::Reserve { key, room } = machine.local_found(unit, found, archive.as_slice()) {
-                    let reserved =
-                        io.reserve(unit, &key, room, &mut |_kept, room| machine.adopt_into(unit, archive.as_slice(), room));
+                if let Adopt::Reserve { key, room } =
+                    machine.local_found(unit, found, archive.as_slice())
+                {
+                    let reserved = io.reserve(unit, &key, room, &mut |_kept, room| {
+                        machine.adopt_into(unit, archive.as_slice(), room)
+                    });
                     match reserved {
                         Reserved::Kept => machine.stored(unit, Ok(())),
                         Reserved::Abandoned => {}
@@ -178,7 +217,8 @@ pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_, '_, '_>, io: &mut I, 
     if machine.is_done() {
         return;
     }
-    let until = Some(machine.next_deadline().unwrap_or_else(|| io.now().saturating_add(wait_most_ns)));
+    let until =
+        Some(machine.next_deadline().unwrap_or_else(|| io.now().saturating_add(wait_most_ns)));
     match io.wait(until) {
         Woke::Answer { ask, reply } => {
             machine.answered(ask, reply);

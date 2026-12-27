@@ -24,15 +24,8 @@
 //! 6. **No implicit union inference**: unannotated heterogeneous branches (`if c { 1u8 } else { "x" }`)
 //!    never infer a union type ([`UnionError::NoImplicitUnion`]).
 
-use crate::guarded::guard;
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
-use core::alloc::Allocator;
-
-use blaze_own::Alloc;
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
-use blaze_own::cap;
-
 
 use crate::cx::TyCx;
 use crate::flags::Flags;
@@ -59,24 +52,16 @@ pub struct DisjointBound {
 
 impl DisjointBound {
     /// Constructs a canonicalized, symmetric `T != U` bound with lifetimes erased.
-    pub fn new(cx: &mut TyCx<'_>, a: Ty, b: Ty, scratch: Alloc<'_>) -> Self {
-        let ka = erase_regions(cx, a, scratch);
-        let kb = erase_regions(cx, b, scratch);
-        if ka <= kb {
-            Self { lhs: ka, rhs: kb }
-        } else {
-            Self { lhs: kb, rhs: ka }
-        }
+    pub fn new(cx: &mut TyCx, a: Ty, b: Ty) -> Self {
+        let ka = erase_regions(cx, a);
+        let kb = erase_regions(cx, b);
+        if ka <= kb { Self { lhs: ka, rhs: kb } } else { Self { lhs: kb, rhs: ka } }
     }
 
     /// Constructs a canonicalized `T != U` bound from already-erased keys.
     #[inline]
     pub const fn from_erased(a: Ty, b: Ty) -> Self {
-        if a.index() <= b.index() {
-            Self { lhs: a, rhs: b }
-        } else {
-            Self { lhs: b, rhs: a }
-        }
+        if a.index() <= b.index() { Self { lhs: a, rhs: b } } else { Self { lhs: b, rhs: a } }
     }
 }
 
@@ -104,8 +89,6 @@ pub enum WidenMode {
 /// Errors produced by union construction, widening, narrowing, impl checks, or branch inference.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UnionError {
-    /// Construction, retagging, narrowing or match checking could not allocate storage.
-    AllocationRefused(blaze_own::AllocFailure),
     /// The overlap walk exhausted its budget before reaching a decision.
     StepLimitExceeded,
     /// Local tags and widening maps can address at most 65,536 distinct members.
@@ -129,14 +112,6 @@ pub enum UnionError {
     /// Unannotated heterogeneous branches (`if c { 1u8 } else { "x" }`) do not implicitly infer a
     /// union type.
     NoImplicitUnion { lhs: Ty, rhs: Ty },
-}
-
-blaze_own::enum_from!(UnionError { AllocationRefused(blaze_own::AllocFailure) });
-
-impl<T: Copy> From<blaze_own::Refused<T>> for UnionError {
-    fn from(refused: blaze_own::Refused<T>) -> Self {
-        Self::AllocationRefused(refused.why)
-    }
 }
 
 /// Niche availability of a single union member payload.
@@ -166,7 +141,7 @@ impl NicheKind {
 }
 
 /// Infers the built-in [`NicheKind`] of a primitive or reference [`Ty`].
-pub fn niche_for_ty(tys: &Tys<'_>, ty: Ty) -> NicheKind {
+pub fn niche_for_ty(tys: &Tys, ty: Ty) -> NicheKind {
     match tys.ty_kind(ty) {
         TyKind::Bool => NicheKind::Bool,
         TyKind::Ref(..) | TyKind::OutRef(..) | TyKind::FnPtr(..) => NicheKind::NonZero,
@@ -218,7 +193,6 @@ pub struct MemberLayout {
 /// Failures specific to physical layout, separate from type-checking errors.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UnionLayoutError {
-    AllocationRefused(blaze_own::AllocFailure),
     InvalidAlignment { key: Ty, align: u32 },
     MissingMember { key: Ty },
     ConflictingMember { key: Ty },
@@ -229,7 +203,6 @@ pub enum UnionLayoutError {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UnionMaskError {
     Length { expected: usize, actual: usize },
-    AllocationRefused(blaze_own::AllocFailure),
 }
 
 /// Computed local-tag physical layout of a canonical [`UnionTy`].
@@ -315,13 +288,13 @@ impl AutoTrait {
 
 /// Result of removing one matched member `M` from a union `U` (`U \ {M}`).
 #[derive(Debug)]
-pub enum NarrowResult<'a> {
+pub enum NarrowResult {
     /// Removing the sole member leaves an uninhabited union (`!`).
     Empty,
     /// Removing a member from a 2-member union collapses to the single remaining [`Ty`].
     Single(Ty),
     /// Removing a member from a `>= 3`-member union produces the narrowed [`UnionTy`].
-    Union(UnionTy<'a>),
+    Union(UnionTy),
 }
 
 /// Outcome of checking two branches (`if c { lhs } else { rhs }`) against an optional expected
@@ -368,11 +341,10 @@ pub const fn infer_branch_union(lhs: Ty, rhs: Ty) -> Result<Ty, UnionError> {
 /// - When `expected` is `Some(u)`, verifies every non-diverging branch is a member of `u` and
 ///   returns its local tag index.
 pub fn check_branch_against_expected(
-    cx: &mut TyCx<'_>,
+    cx: &mut TyCx,
     lhs: Ty,
     rhs: Ty,
-    expected: Option<&UnionTy<'_>>,
-    scratch: Alloc<'_>,
+    expected: Option<&UnionTy>,
 ) -> Result<BranchCheck, UnionError> {
     let Some(union_ty) = expected else {
         return infer_branch_union(lhs, rhs).map(BranchCheck::Single);
@@ -380,14 +352,14 @@ pub fn check_branch_against_expected(
     let lhs_tag = if lhs == Ty::NEVER {
         None
     } else {
-        let key = erase_regions(cx, lhs, scratch);
+        let key = erase_regions(cx, lhs);
         let idx = union_ty.tag_of_key(key).ok_or(UnionError::UnknownMember { key })?;
         Some(idx)
     };
     let rhs_tag = if rhs == Ty::NEVER {
         None
     } else {
-        let key = erase_regions(cx, rhs, scratch);
+        let key = erase_regions(cx, rhs);
         let idx = union_ty.tag_of_key(key).ok_or(UnionError::UnknownMember { key })?;
         Some(idx)
     };
@@ -405,31 +377,36 @@ const MAX_OVERLAP_STEPS: usize = 4096;
 /// Returns `true` iff `ty` contains any generic parameter, inference variable, alias, placeholder,
 /// canonical/bound variable, or error that could cause two distinct erased keys to unify.
 #[inline]
-fn may_be_polymorphic(tys: &Tys<'_>, ty: Ty) -> bool {
+fn may_be_polymorphic(tys: &Tys, ty: Ty) -> bool {
     let f = tys.flags(ty);
-    f.has(Flags::PARAM | Flags::INFER | Flags::ALIAS | Flags::PLACEHOLDER | Flags::CANONICAL | Flags::ERROR)
-        || f.outer_binder() > 0
+    f.has(
+        Flags::PARAM
+            | Flags::INFER
+            | Flags::ALIAS
+            | Flags::PLACEHOLDER
+            | Flags::CANONICAL
+            | Flags::ERROR,
+    ) || f.outer_binder() > 0
 }
 
 /// Non-recursive check whether two distinct lifetime-erased types `a` and `b` might instantiate to
 /// the same concrete type given a sorted slice of `T != U` [`DisjointBound`]s.
 pub fn may_overlap(
-    tys: &Tys<'_>,
+    tys: &Tys,
     a: Ty,
     b: Ty,
     disjoint_bounds: &[DisjointBound],
-    scratch: Alloc<'_>,
 ) -> Result<bool, UnionError> {
-    let mut stack = cap::Vec::new();
+    let mut stack = Vec::new();
     may_overlap_with_stack(tys, a, b, disjoint_bounds, &mut stack)
 }
 
 fn may_overlap_with_stack(
-    tys: &Tys<'_>,
+    tys: &Tys,
     a: Ty,
     b: Ty,
     disjoint_bounds: &[DisjointBound],
-    stack: &mut cap::Vec<(Ty, Ty)>
+    stack: &mut Vec<(Ty, Ty)>,
 ) -> Result<bool, UnionError> {
     stack.clear();
     // Charge work when scheduled, including pending siblings. Each list slot
@@ -461,13 +438,18 @@ fn may_overlap_with_stack(
                 || (matches!(ky, TyKind::Union(_)) && may_be_polymorphic(tys, y))
             {
                 let other = if matches!(kx, TyKind::Union(_)) { y } else { x };
-                if !may_be_polymorphic(tys, other) && !matches!(tys.ty_kind(other), TyKind::Union(_)) {
+                if !may_be_polymorphic(tys, other)
+                    && !matches!(tys.ty_kind(other), TyKind::Union(_))
+                {
                     // Every rigid, inhabited alternative survives substitution.
                     let members = tys.list(args);
                     charge(members.len())?;
                     for arg in members {
                         if let Some(member) = arg.ty() {
-                            if member != Ty::NEVER && member != other && !may_be_polymorphic(tys, member) {
+                            if member != Ty::NEVER
+                                && member != other
+                                && !may_be_polymorphic(tys, member)
+                            {
                                 return Ok(false);
                             }
                         }
@@ -501,11 +483,17 @@ fn may_overlap_with_stack(
                 | TyKind::Error,
             ) => {}
 
-            (TyKind::IntVar(_), TyKind::Int(_) | TyKind::Uint(_) | TyKind::SubByteInt(_) | TyKind::IntVar(_))
+            (
+                TyKind::IntVar(_),
+                TyKind::Int(_) | TyKind::Uint(_) | TyKind::SubByteInt(_) | TyKind::IntVar(_),
+            )
             | (TyKind::Int(_) | TyKind::Uint(_) | TyKind::SubByteInt(_), TyKind::IntVar(_)) => {}
             (TyKind::IntVar(_), _) | (_, TyKind::IntVar(_)) => return Ok(false),
 
-            (TyKind::FloatVar(_), TyKind::Float(_) | TyKind::SmallFloat(_) | TyKind::FloatVar(_))
+            (
+                TyKind::FloatVar(_),
+                TyKind::Float(_) | TyKind::SmallFloat(_) | TyKind::FloatVar(_),
+            )
             | (TyKind::Float(_) | TyKind::SmallFloat(_), TyKind::FloatVar(_)) => {}
             (TyKind::FloatVar(_), _) | (_, TyKind::FloatVar(_)) => return Ok(false),
 
@@ -553,7 +541,8 @@ fn may_overlap_with_stack(
             }
             (TyKind::Pat(b1, r1), TyKind::Pat(b2, r2)) => {
                 let rigid = |f: Flags| f.is_ground() && !f.has(Flags::ALIAS | Flags::ERROR);
-                if r1 != r2 && rigid(tys.node_flags(r1.node())) && rigid(tys.node_flags(r2.node())) {
+                if r1 != r2 && rigid(tys.node_flags(r1.node())) && rigid(tys.node_flags(r2.node()))
+                {
                     return Ok(false);
                 }
                 charge(1)?;
@@ -589,10 +578,7 @@ fn may_overlap_with_stack(
                 }
             }
             (TyKind::Dynamic(p1, _), TyKind::Dynamic(p2, _)) => {
-                if p1 != p2
-                    && !may_be_polymorphic(tys, x)
-                    && !may_be_polymorphic(tys, y)
-                {
+                if p1 != p2 && !may_be_polymorphic(tys, x) && !may_be_polymorphic(tys, y) {
                     return Ok(false);
                 }
             }
@@ -663,71 +649,47 @@ fn may_overlap_with_stack(
 
 /// Canonical, order-independent, lifetime-erased union type (`A | B | C`).
 #[derive(Debug)]
-pub struct UnionTy<'a> {
+pub struct UnionTy {
     /// Sorted strictly ascending by `member.key` (each entry's index is its local tag).
-    members: cap::Vec<UnionMember>,
+    members: Vec<UnionMember>,
     /// Sorted, deduplicated `T != U` disjointness bounds in scope for this union.
-    disjoint_bounds: cap::Vec<DisjointBound>,
-    alloc: Alloc<'a>,
+    disjoint_bounds: Vec<DisjointBound>,
 }
 
-impl Drop for UnionTy<'_> {
-    fn drop(&mut self) {
-        let alloc = self.alloc;
-        let _disjoint_bounds = crate::GuardedVec::take_from(&mut self.disjoint_bounds, alloc);
-        let _members = crate::GuardedVec::take_from(&mut self.members, alloc);
-    }
-}
-
-impl<'a> UnionTy<'a> {
+impl UnionTy {
     /// Constructs an empty (uninhabited, `!`) union.
-    pub fn empty(alloc: Alloc<'a>) -> Self {
-        Self {
-            members: cap::Vec::new(),
-            disjoint_bounds: cap::Vec::new(),
-            alloc,
-        }
+    pub fn empty() -> Self {
+        Self { members: Vec::new(), disjoint_bounds: Vec::new() }
     }
 
     /// Flattens nested value unions in fields, locals, or returns, collapsing identical
     /// lifetime-erased keys (`&'a str | &'b str` becomes one member) and verifying that no pair
     /// of distinct members can overlap without a `T != U` bound.
-    pub fn from_members(
-        cx: &mut TyCx<'_>,
-        raw_members: &[Ty],
-        alloc: Alloc<'a>,
-    ) -> Result<Self, UnionError> {
-        Self::from_members_with_policy(
-            cx,
-            raw_members,
-            &[],
-            DuplicatePolicy::CollapseIdentical,
-            alloc,
-        )
+    pub fn from_members(cx: &mut TyCx, raw_members: &[Ty]) -> Result<Self, UnionError> {
+        Self::from_members_with_policy(cx, raw_members, &[], DuplicatePolicy::CollapseIdentical)
     }
 
     /// Canonicalizes member types with explicit `T != U` [`DisjointBound`]s and a chosen
     /// [`DuplicatePolicy`].
     pub fn from_members_with_policy(
-        cx: &mut TyCx<'_>,
+        cx: &mut TyCx,
         raw_members: &[Ty],
         raw_bounds: &[DisjointBound],
         policy: DuplicatePolicy,
-        alloc: Alloc<'a>,
     ) -> Result<Self, UnionError> {
-        let mut union = Self::empty(alloc);
+        let mut union = Self::empty();
         let disjoint_bounds = &mut union.disjoint_bounds;
-        ({ disjoint_bounds.try_reserve(raw_bounds.len()) }).map_err(blaze_own::AllocFailure::from)?;
+        disjoint_bounds.reserve(raw_bounds.len());
         for &b in raw_bounds {
-            disjoint_bounds.push(DisjointBound::new(cx, b.lhs, b.rhs, alloc));
+            disjoint_bounds.push(DisjointBound::new(cx, b.lhs, b.rhs));
         }
         disjoint_bounds.sort_unstable();
         disjoint_bounds.dedup();
 
         let members = &mut union.members;
-        ({ members.try_reserve(raw_members.len()) }).map_err(blaze_own::AllocFailure::from)?;
-        visit_union_members(cx, raw_members, policy, alloc, |cx, ty| {
-            let key = erase_regions(cx, ty, alloc);
+        members.reserve(raw_members.len());
+        visit_union_members(cx, raw_members, policy, |cx, ty| {
+            let key = erase_regions(cx, ty);
             members.push(UnionMember { key, ty });
             Ok(())
         })?;
@@ -755,12 +717,11 @@ impl<'a> UnionTy<'a> {
         Ok(union)
     }
 
-    fn check_disjointness(&self, tys: &Tys<'_>) -> Result<(), UnionError> {
+    fn check_disjointness(&self, tys: &Tys) -> Result<(), UnionError> {
         let members = &self.members;
-        let alloc = self.alloc;
         // Distinct concrete keys cannot overlap. Only polymorphic members need a scan,
         // even if a single generic appears in a large otherwise concrete union.
-        let mut stack = cap::Vec::new();
+        let mut stack = Vec::new();
         for ma in members.iter().filter(|m| may_be_polymorphic(tys, m.key)) {
             for mb in members.iter() {
                 if ma.key == mb.key || (mb.key < ma.key && may_be_polymorphic(tys, mb.key)) {
@@ -768,9 +729,8 @@ impl<'a> UnionTy<'a> {
                 }
                 let lhs = ma.key.min(mb.key);
                 let rhs = ma.key.max(mb.key);
-                let overlap = {
-                    may_overlap_with_stack(tys, lhs, rhs, &self.disjoint_bounds, &mut stack)
-                }?;
+                let overlap =
+                    { may_overlap_with_stack(tys, lhs, rhs, &self.disjoint_bounds, &mut stack) }?;
                 if overlap {
                     return Err(UnionError::ParamOverlap { lhs, rhs });
                 }
@@ -827,13 +787,9 @@ impl<'a> UnionTy<'a> {
 
     /// Returns `true` iff `self` and `other` represent the exact same canonical union (same
     /// lifetime-erased member keys, independent of declaration order).
-    pub fn eq_canonical(&self, other: &UnionTy<'_>) -> bool {
+    pub fn eq_canonical(&self, other: &UnionTy) -> bool {
         self.members.len() == other.members.len()
-            && self
-                .members
-                .iter()
-                .zip(other.members.iter())
-                .all(|(a, b)| a.key == b.key)
+            && self.members.iter().zip(other.members.iter()).all(|(a, b)| a.key == b.key)
     }
 
     fn member_index(&self, key: Ty) -> Result<usize, UnionError> {
@@ -852,29 +808,29 @@ impl<'a> UnionTy<'a> {
     }
 
     /// O(log N) lookup of a member's local tag index by [`Ty`] (erasing lifetimes automatically).
-    pub fn tag_of(&self, cx: &mut TyCx<'_>, ty: Ty, scratch: Alloc<'_>) -> Option<u16> {
-        let key = erase_regions(cx, ty, scratch);
+    pub fn tag_of(&self, cx: &mut TyCx, ty: Ty) -> Option<u16> {
+        let key = erase_regions(cx, ty);
         self.tag_of_key(key)
     }
 
     /// Tests membership of one alternative, ignoring lifetimes.
-    pub fn contains_ty(&self, cx: &mut TyCx<'_>, ty: Ty, scratch: Alloc<'_>) -> bool {
-        self.tag_of(cx, ty, scratch).is_some()
+    pub fn contains_ty(&self, cx: &mut TyCx, ty: Ty) -> bool {
+        self.tag_of(cx, ty).is_some()
     }
 
     /// Tests inclusion of every alternative, independent of local tag numbers.
-    pub fn is_subset_of(&self, target: &UnionTy<'_>) -> bool {
+    pub fn is_subset_of(&self, target: &UnionTy) -> bool {
         self.can_widen(target).is_ok()
     }
 
     /// Checks whether `self` can widen by value into `target` (`self ⊆ target`) in O(N + M) time.
-    pub fn can_widen(&self, target: &UnionTy<'_>) -> Result<(), UnionError> {
+    pub fn can_widen(&self, target: &UnionTy) -> Result<(), UnionError> {
         self.remap(target, |_| Ok(()))
     }
 
     fn remap(
         &self,
-        target: &UnionTy<'_>,
+        target: &UnionTy,
         mut emit: impl FnMut(u16) -> Result<(), UnionError>,
     ) -> Result<(), UnionError> {
         let (mut i, mut j) = (0, 0);
@@ -895,9 +851,7 @@ impl<'a> UnionTy<'a> {
             }
         }
         if let Some(sm) = self.members.get(i) {
-            return Err(UnionError::NotSubset {
-                missing_member: sm.key,
-            });
+            return Err(UnionError::NotSubset { missing_member: sm.key });
         }
         Ok(())
     }
@@ -908,11 +862,7 @@ impl<'a> UnionTy<'a> {
     /// - [`WidenMode::ByRef`]: only succeeds when `self` and `target` are canonically identical
     ///   (e.g., `&(A | B)` and `&(B | A)`). Any strict widening (`&(A | B)` -> `&(A | B | C)`)
     ///   fails with [`UnionError::RefCannotWiden`].
-    pub fn can_widen_in_mode(
-        &self,
-        target: &UnionTy<'_>,
-        mode: WidenMode,
-    ) -> Result<(), UnionError> {
+    pub fn can_widen_in_mode(&self, target: &UnionTy, mode: WidenMode) -> Result<(), UnionError> {
         self.can_widen(target)?;
         match mode {
             WidenMode::ByValue => Ok(()),
@@ -928,12 +878,8 @@ impl<'a> UnionTy<'a> {
 
     /// Computes the compile-time by-value re-tag mapping `map[source_tag] = target_tag` from
     /// subset `self` to superset `target` in O(N + M) sorted merge.
-    pub fn widen_tag_map<A: Allocator>(
-        &self,
-        target: &UnionTy<'_>,
-        alloc: A,
-    ) -> Result<Vec<u16, A>, UnionError> {
-        let mut map = Vec::try_with_capacity_in(self.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+    pub fn widen_tag_map(&self, target: &UnionTy) -> Result<Vec<u16>, UnionError> {
+        let mut map = Vec::with_capacity(self.len());
         self.remap(target, |tag| Ok(map.push(tag)))?;
         Ok(map)
     }
@@ -942,21 +888,16 @@ impl<'a> UnionTy<'a> {
     /// reference widening with [`UnionError::RefCannotWiden`].
     pub fn widen_tag_map_in_mode(
         &self,
-        target: &UnionTy<'_>,
+        target: &UnionTy,
         mode: WidenMode,
-        alloc: Alloc<'a>,
     ) -> Result<Vec<u16>, UnionError> {
         self.can_widen_in_mode(target, mode)?;
-        self.widen_tag_map(target, alloc)
+        self.widen_tag_map(target)
     }
 
     /// Narrows `self` by removing a matched member `erased_key`, returning `U \ {erased_key}` as
     /// [`NarrowResult::Empty`], [`NarrowResult::Single`], or [`NarrowResult::Union`].
-    pub fn narrow_remove_key(
-        &self,
-        erased_key: Ty,
-        alloc: Alloc<'a>,
-    ) -> Result<NarrowResult<'a>, UnionError> {
+    pub fn narrow_remove_key(&self, erased_key: Ty) -> Result<NarrowResult, UnionError> {
         let pos = self.member_index(erased_key)?;
 
         let rem_len = self.members.len() - 1;
@@ -967,37 +908,31 @@ impl<'a> UnionTy<'a> {
                 Ok(NarrowResult::Single(sole.ty))
             }
             _ => {
-                let head = self.members.get(..pos).ok_or(UnionError::UnknownMember { key: erased_key })?;
-                let rest = self.members.get(pos + 1..).ok_or(UnionError::UnknownMember { key: erased_key })?;
-                let mut residual = Self::empty(alloc);
-                residual.members.try_reserve(rem_len).map_err(blaze_own::AllocFailure::from)?;
-                residual.members.try_extend_from_slice(head)?;
-                residual.members.try_extend_from_slice(rest)?;
-                residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds)?;
+                let head =
+                    self.members.get(..pos).ok_or(UnionError::UnknownMember { key: erased_key })?;
+                let rest = self
+                    .members
+                    .get(pos + 1..)
+                    .ok_or(UnionError::UnknownMember { key: erased_key })?;
+                let mut residual = Self::empty();
+                residual.members.reserve(rem_len);
+                residual.members.extend_from_slice(head);
+                residual.members.extend_from_slice(rest);
+                residual.disjoint_bounds.extend_from_slice(&self.disjoint_bounds);
                 Ok(NarrowResult::Union(residual))
             }
         }
     }
 
     /// Narrows `self` by removing a matched member `ty` (erasing lifetimes automatically).
-    pub fn narrow_remove(
-        &self,
-        cx: &mut TyCx<'_>,
-        ty: Ty,
-        alloc: Alloc<'a>,
-    ) -> Result<NarrowResult<'a>, UnionError> {
-        self.narrow_without_member(cx, ty, alloc)
+    pub fn narrow_remove(&self, cx: &mut TyCx, ty: Ty) -> Result<NarrowResult, UnionError> {
+        self.narrow_without_member(cx, ty)
     }
 
     /// The value type remaining after a match covers `ty`. An empty result denotes `!`.
-    pub fn narrow_without_member(
-        &self,
-        cx: &mut TyCx<'_>,
-        ty: Ty,
-        alloc: Alloc<'a>,
-    ) -> Result<NarrowResult<'a>, UnionError> {
-        let key = erase_regions(cx, ty, alloc);
-        self.narrow_remove_key(key, alloc)
+    pub fn narrow_without_member(&self, cx: &mut TyCx, ty: Ty) -> Result<NarrowResult, UnionError> {
+        let key = erase_regions(cx, ty);
+        self.narrow_remove_key(key)
     }
 
     /// Narrows `self` by removing a sequence of matched member arms (`U \ {M1, M2, ...}`),
@@ -1007,15 +942,14 @@ impl<'a> UnionTy<'a> {
     /// with [`UnionError::RedundantArm`].
     pub fn narrow_remove_many(
         &self,
-        cx: &mut TyCx<'_>,
+        cx: &mut TyCx,
         matched: &[Ty],
-        alloc: Alloc<'a>,
-    ) -> Result<NarrowResult<'a>, UnionError> {
-        let mut keep = cap::Vec::new();
-        ({ keep.try_resize(self.members.len(), true) })?;
+    ) -> Result<NarrowResult, UnionError> {
+        let mut keep = Vec::new();
+        keep.resize(self.members.len(), true);
 
         for &ty in matched {
-            let key = erase_regions(cx, ty, alloc);
+            let key = erase_regions(cx, ty);
             let pos = self.member_index(key)?;
             let slot = keep.get_mut(pos).ok_or(UnionError::UnknownMember { key })?;
             if !*slot {
@@ -1023,7 +957,7 @@ impl<'a> UnionTy<'a> {
             }
             *slot = false;
         }
-        self.retain_members(&keep, alloc).map_err(UnionError::AllocationRefused)
+        Ok(self.retain_members(&keep))
     }
 
     /// Computes the optimal local-tag layout for this union given `(size, align, niche)` for each
@@ -1110,7 +1044,9 @@ impl<'a> UnionTy<'a> {
                         size: align_up(max_payload_size, max_payload_align)?,
                         align: max_payload_align,
                         niche_reused: true,
-                        niche_member: Some(u32::try_from(idx).map_err(|_| UnionLayoutError::Overflow)?),
+                        niche_member: Some(
+                            u32::try_from(idx).map_err(|_| UnionLayoutError::Overflow)?,
+                        ),
                     });
                 }
             }
@@ -1136,9 +1072,11 @@ impl<'a> UnionTy<'a> {
 
     /// Computes the optimal local-tag layout from a slice of [`MemberLayout`] descriptors (order
     /// independent). Rejects missing or conflicting descriptors and invalid layout arithmetic.
-    pub fn compute_layout(&self, layouts: &[MemberLayout]) -> Result<UnionLayout, UnionLayoutError> {
-        let copy = { blaze_own::cap::try_to_vec(layouts) }
-            .map_err(UnionLayoutError::AllocationRefused)?;
+    pub fn compute_layout(
+        &self,
+        layouts: &[MemberLayout],
+    ) -> Result<UnionLayout, UnionLayoutError> {
+        let copy = layouts.to_vec();
         let mut ordered = copy;
         ordered.sort_unstable_by_key(|l| l.key);
         for (a, b) in ordered.iter().zip(ordered.iter().skip(1)) {
@@ -1148,7 +1086,9 @@ impl<'a> UnionTy<'a> {
         }
         let mut descriptors = ordered.iter();
         self.layout_from(|key| {
-            let l = descriptors.find(|l| l.key == key).ok_or(UnionLayoutError::MissingMember { key })?;
+            let l = descriptors
+                .find(|l| l.key == key)
+                .ok_or(UnionLayoutError::MissingMember { key })?;
             Ok((l.size, l.align, l.niche))
         })
     }
@@ -1183,9 +1123,8 @@ impl<'a> UnionTy<'a> {
 
     /// Interns this canonical union as a [`TyKind::Union`] in `cx.tys`, preserving canonical
     /// sorted tag order.
-    pub fn to_ty(&self, cx: &mut TyCx<'_>) -> Ty {
-        let scratch = cx.tys.allocator();
-        let mut tys = { cap::Vec::with_capacity(self.members.len()) };
+    pub fn to_ty(&self, cx: &mut TyCx) -> Ty {
+        let mut tys = { Vec::with_capacity(self.members.len()) };
         for m in self.members.iter() {
             tys.push(m.ty);
         }
@@ -1195,45 +1134,38 @@ impl<'a> UnionTy<'a> {
 
     /// Narrows `self` by retaining only the members whose corresponding slot in `keep` is `true`,
     /// preserving canonical sorted order and disjointness bounds in O(N) without re-sorting.
-    pub fn try_narrow_keep_mask<'b>(
-        &self,
-        keep: &[bool],
-        alloc: Alloc<'b>,
-    ) -> Result<NarrowResult<'b>, UnionMaskError> {
+    pub fn try_narrow_keep_mask(&self, keep: &[bool]) -> Result<NarrowResult, UnionMaskError> {
         if keep.len() != self.len() {
             return Err(UnionMaskError::Length { expected: self.len(), actual: keep.len() });
         }
-        self.retain_members(keep, alloc).map_err(UnionMaskError::AllocationRefused)
+        Ok(self.retain_members(keep))
     }
 
     /// The type checker's test snapshots require a complete mask and successful allocation.
     /// Panics if either condition fails. Use [`Self::try_narrow_keep_mask`] for fallible narrowing.
-    pub fn narrow_keep_mask<'b>(&self, keep: &[bool], alloc: Alloc<'b>) -> NarrowResult<'b> {
-        match self.try_narrow_keep_mask(keep, alloc) {
+    pub fn narrow_keep_mask(&self, keep: &[bool]) -> NarrowResult {
+        match self.try_narrow_keep_mask(keep) {
             Ok(result) => result,
             Err(error) => panic!("union narrowing failed: {error:?}"),
         }
     }
 
     // Called only with a checked mask or one constructed at exactly self.len().
-    fn retain_members<'b>(
-        &self,
-        keep: &[bool],
-        alloc: Alloc<'b>,
-    ) -> Result<NarrowResult<'b>, blaze_own::AllocFailure> {
-        let mut retained = self.members.iter().zip(keep).filter_map(|(member, &yes)| yes.then_some(*member));
+    fn retain_members(&self, keep: &[bool]) -> NarrowResult {
+        let mut retained =
+            self.members.iter().zip(keep).filter_map(|(member, &yes)| yes.then_some(*member));
         let Some(first) = retained.next() else {
-            return Ok(NarrowResult::Empty);
+            return NarrowResult::Empty;
         };
         let Some(second) = retained.next() else {
-            return Ok(NarrowResult::Single(first.ty));
+            return NarrowResult::Single(first.ty);
         };
-        let mut residual = UnionTy::empty(alloc);
-        residual.members.try_reserve(2 + retained.clone().count())?;
-        residual.members.try_extend_from_slice(&[first, second])?;
+        let mut residual = UnionTy::empty();
+        residual.members.reserve(2 + retained.clone().count());
+        residual.members.extend_from_slice(&[first, second]);
         residual.members.extend(retained);
-        residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds)?;
-        Ok(NarrowResult::Union(residual))
+        residual.disjoint_bounds.extend_from_slice(&self.disjoint_bounds);
+        NarrowResult::Union(residual)
     }
 }
 
@@ -1244,23 +1176,20 @@ impl<'a> UnionTy<'a> {
 /// Compile-time coercion / re-tagging plan for `?` error propagation from an incoming error
 /// `src_err` into a target structural error union `dst_union`.
 #[derive(Debug)]
-pub enum TryWidenPlan<A: Allocator> {
+pub enum TryWidenPlan {
     /// Source error is already canonically identical to `dst_union` (or `!`): zero runtime work.
     Identity,
     /// Single concrete error member `A` is injected into `dst_union` at local tag `target_tag`.
     InjectMember { target_tag: u16 },
     /// Subset union `A | B` widens by value into `A | B | C` using `map[src_tag] = dst_tag`.
-    RemapTags(Vec<u16, A>),
+    RemapTags(Vec<u16>),
 }
 
-impl<A: Allocator> PartialEq for TryWidenPlan<A> {
+impl PartialEq for TryWidenPlan {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Identity, Self::Identity) => true,
-            (
-                Self::InjectMember { target_tag: a },
-                Self::InjectMember { target_tag: b },
-            ) => a == b,
+            (Self::InjectMember { target_tag: a }, Self::InjectMember { target_tag: b }) => a == b,
             (Self::RemapTags(a), Self::RemapTags(b)) => a.as_slice() == b.as_slice(),
             (Self::Identity, Self::InjectMember { .. } | Self::RemapTags(_))
             | (Self::InjectMember { .. }, Self::Identity | Self::RemapTags(_))
@@ -1269,7 +1198,7 @@ impl<A: Allocator> PartialEq for TryWidenPlan<A> {
     }
 }
 
-impl<A: Allocator> Eq for TryWidenPlan<A> {}
+impl Eq for TryWidenPlan {}
 
 /// Computes the compile-time `?` widening plan from a canonical source union `src_union` into
 /// `dst_union` under `mode` in O(N + M) sorted merge.
@@ -1277,12 +1206,11 @@ impl<A: Allocator> Eq for TryWidenPlan<A> {}
 /// - Refuses non-subsets with [`UnionError::NotSubset`].
 /// - Refuses strict reference widening (`&(A | B) -> &(A | B | C)`) with
 ///   [`UnionError::RefCannotWiden`].
-pub fn plan_try_widen_union<A: Allocator>(
-    src_union: &UnionTy<'_>,
-    dst_union: &UnionTy<'_>,
+pub fn plan_try_widen_union(
+    src_union: &UnionTy,
+    dst_union: &UnionTy,
     mode: WidenMode,
-    alloc: A,
-) -> Result<TryWidenPlan<A>, UnionError> {
+) -> Result<TryWidenPlan, UnionError> {
     src_union.can_widen_in_mode(dst_union, mode)?;
     if src_union.is_empty() || src_union.eq_canonical(dst_union) {
         return Ok(TryWidenPlan::Identity);
@@ -1294,30 +1222,30 @@ pub fn plan_try_widen_union<A: Allocator>(
         return Ok(TryWidenPlan::InjectMember { target_tag });
     }
 
-    src_union.widen_tag_map(dst_union, alloc).map(TryWidenPlan::RemapTags)
+    src_union.widen_tag_map(dst_union).map(TryWidenPlan::RemapTags)
 }
 
 /// Expand only direct union edges. A reference or aggregate remains a single alternative.
-fn visit_union_members<'cx>(
-    cx: &mut TyCx<'cx>,
+fn visit_union_members(
+    cx: &mut TyCx,
     raw: &[Ty],
     policy: DuplicatePolicy,
-    alloc: Alloc<'_>,
-    mut visit: impl FnMut(&mut TyCx<'cx>, Ty) -> Result<(), UnionError>,
+
+    mut visit: impl FnMut(&mut TyCx, Ty) -> Result<(), UnionError>,
 ) -> Result<(), UnionError> {
-    let mut pending = crate::GuardedVec::new_in(alloc);
-    let mut seen = cap::BTreeSet::new();
+    let mut pending = Vec::new();
+    let mut seen = BTreeSet::new();
     let mut roots = raw.iter().copied();
     while let Some(ty) = pending.pop().or_else(|| roots.next()) {
         if let TyKind::Union(list) = cx.tys.ty_kind(ty) {
             // Shared subgraphs need one visit for deduplication or two to witness
             // duplicates. Further expansion can cost exponentially many visits.
             let first = seen.insert((ty, false));
-            let repeat = !first && policy == DuplicatePolicy::RejectDuplicate
-                && seen.insert((ty, true));
+            let repeat =
+                !first && policy == DuplicatePolicy::RejectDuplicate && seen.insert((ty, true));
             if first || repeat {
                 for &arg in cx.tys.list(list) {
-                    pending.try_push(arg.ty().ok_or(UnionError::UnknownMember { key: ty })?)?;
+                    pending.push(arg.ty().ok_or(UnionError::UnknownMember { key: ty })?);
                 }
             }
         } else if ty != Ty::NEVER {
@@ -1337,29 +1265,25 @@ fn visit_union_members<'cx>(
 /// - A reference can be injected as a member, but the referent cannot be retagged.
 ///   The caller must still prove lifetime compatibility through `FromResidual`.
 /// - Refuses non-subset errors with [`UnionError::NotSubset`].
-pub fn plan_try_widen<A: Allocator>(
-    cx: &mut TyCx<'_>,
+pub fn plan_try_widen(
+    cx: &mut TyCx,
     src_err: Ty,
-    dst_union: &UnionTy<'_>,
-    alloc: A,
-) -> Result<TryWidenPlan<A>, UnionError> {
+    dst_union: &UnionTy,
+) -> Result<TryWidenPlan, UnionError> {
     if src_err == Ty::NEVER {
         return Ok(TryWidenPlan::Identity);
     }
-
-    let scratch = cx.tys.allocator();
     if let TyKind::Union(_) = cx.tys.ty_kind(src_err) {
         let src_union = UnionTy::from_members_with_policy(
             cx,
             &[src_err],
             dst_union.disjoint_bounds(),
             DuplicatePolicy::CollapseIdentical,
-            scratch,
         )?;
-        return plan_try_widen_union(&src_union, dst_union, WidenMode::ByValue, alloc);
+        return plan_try_widen_union(&src_union, dst_union, WidenMode::ByValue);
     }
 
-    let key = erase_regions(cx, src_err, scratch);
+    let key = erase_regions(cx, src_err);
     if let Some(target_tag) = dst_union.tag_of_key(key) {
         return if dst_union.members.len() == 1 {
             Ok(TryWidenPlan::Identity)
@@ -1371,10 +1295,10 @@ pub fn plan_try_widen<A: Allocator>(
     // Both reference keys already have regions erased. Their referents' member sets
     // can diagnose a strict subset, but cannot authorize a widening.
     if let TyKind::Ref(_, src, mutability) = cx.tys.ty_kind(key) {
-        let referent_keys = |cx: &mut TyCx<'_>, ty| {
-            let mut keys = crate::GuardedVec::new_in(scratch);
-            visit_union_members(cx, &[ty], DuplicatePolicy::CollapseIdentical, scratch, |_, key| {
-                keys.try_push(key)?;
+        let referent_keys = |cx: &mut TyCx, ty| {
+            let mut keys = Vec::new();
+            visit_union_members(cx, &[ty], DuplicatePolicy::CollapseIdentical, |_, key| {
+                keys.push(key);
                 Ok(())
             })?;
             keys.sort_unstable();
@@ -1450,18 +1374,18 @@ impl MatchArm {
 
 /// Exhaustiveness and reachability verdict for matching/narrowing a [`UnionTy`].
 #[derive(Debug)]
-pub enum MatchExhaustiveness<A: Allocator> {
+pub enum MatchExhaustiveness {
     /// Every union member is covered and every arm is reachable.
     Exhaustive,
     /// One or more union members are not covered; holds exact missing member witnesses in
     /// canonical sorted order.
-    MissingMembers(Vec<Ty, A>),
+    MissingMembers(Vec<Ty>),
     /// All union members are covered, and one or more arms are unreachable because earlier
     /// unguarded arms already covered their matched members; holds 0-based dead arm indices.
-    DeadArm(Vec<usize, A>),
+    DeadArm(Vec<usize>),
 }
 
-impl<A: Allocator> PartialEq for MatchExhaustiveness<A> {
+impl PartialEq for MatchExhaustiveness {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Exhaustive, Self::Exhaustive) => true,
@@ -1474,7 +1398,7 @@ impl<A: Allocator> PartialEq for MatchExhaustiveness<A> {
     }
 }
 
-impl<A: Allocator> Eq for MatchExhaustiveness<A> {}
+impl Eq for MatchExhaustiveness {}
 
 /// Checks exhaustiveness and arm reachability for a `match` expression over `union_ty`.
 ///
@@ -1484,25 +1408,23 @@ impl<A: Allocator> Eq for MatchExhaustiveness<A> {}
 /// - Returns [`MatchExhaustiveness::DeadArm`] with the 0-based indices of unreachable arms when
 ///   every member is covered but one or more arms were subsumed by earlier unguarded arms.
 /// - Returns [`MatchExhaustiveness::Exhaustive`] when every member is covered and no arm is dead.
-pub fn check_match_exhaustiveness<A: Allocator>(
-    cx: &mut TyCx<'_>,
-    union_ty: &UnionTy<'_>,
+pub fn check_match_exhaustiveness(
+    cx: &mut TyCx,
+    union_ty: &UnionTy,
     arms: &[MatchArm],
-    alloc: A,
-) -> Result<MatchExhaustiveness<A>, UnionError> {
-    let scratch = cx.tys.allocator();
+) -> Result<MatchExhaustiveness, UnionError> {
     let member_count = union_ty.members.len();
-    let mut coverage = cap::Vec::new();
+    let mut coverage = Vec::new();
     let covered = &mut coverage;
-    ({ covered.try_resize(member_count, false) })?;
+    covered.resize(member_count, false);
     let mut remaining = member_count;
-    let mut dead_arms = cap::Vec::new();
+    let mut dead_arms = Vec::new();
     let dead_scratch = &mut dead_arms;
 
     for (arm_idx, &arm) in arms.iter().enumerate() {
         match arm.kind {
             MatchArmKind::Member(ty) => {
-                let key = erase_regions(cx, ty, scratch);
+                let key = erase_regions(cx, ty);
                 let pos = union_ty.member_index(key)?;
                 let slot = covered.get_mut(pos).ok_or(UnionError::UnknownMember { key })?;
                 if *slot {
@@ -1526,7 +1448,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
     }
 
     if remaining > 0 {
-        let mut missing = Vec::try_with_capacity_in(remaining, alloc).map_err(blaze_own::AllocFailure::from)?;
+        let mut missing = Vec::with_capacity(remaining);
         for (m, &is_cov) in union_ty.members.iter().zip(covered.iter()) {
             if !is_cov {
                 missing.push(m.ty);
@@ -1536,8 +1458,8 @@ pub fn check_match_exhaustiveness<A: Allocator>(
     }
 
     if !dead_scratch.is_empty() {
-        let mut dead = Vec::try_with_capacity_in(dead_scratch.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
-        dead.try_extend_from_slice(dead_scratch)?;
+        let mut dead = Vec::with_capacity(dead_scratch.len());
+        dead.extend_from_slice(dead_scratch);
         return Ok(MatchExhaustiveness::DeadArm(dead));
     }
 
@@ -1560,24 +1482,17 @@ pub enum InstMember<'s> {
 /// An unnormalized parametric union (`E | Timeout`, `A | B`) that may contain unconstrained type
 /// parameters and normalizes, flattens, and deduplicates at monomorphization time.
 #[derive(Debug)]
-pub struct ParametricUnionTy<'a> {
-    members: cap::Vec<Ty>,
-    alloc: Alloc<'a>,
+pub struct ParametricUnionTy {
+    members: Vec<Ty>,
 }
 
-impl Drop for ParametricUnionTy<'_> {
-    fn drop(&mut self) {
-        self.members.clear(); self.members.shrink_to_fit();
-    }
-}
-
-impl<'a> ParametricUnionTy<'a> {
+impl ParametricUnionTy {
     /// Constructs a parametric union from raw member types (preserving type parameters without
     /// requiring `T != U` bounds up front; `!` is dropped immediately).
-    pub fn from_members(raw: &[Ty], alloc: Alloc<'a>) -> Self {
+    pub fn from_members(raw: &[Ty]) -> Self {
         let mut members = { <[_]>::to_vec(raw) };
         members.retain_mut(|ty| *ty != Ty::NEVER);
-        Self { members, alloc }
+        Self { members }
     }
 
     /// Raw parametric members before instantiation.
@@ -1589,24 +1504,23 @@ impl<'a> ParametricUnionTy<'a> {
     /// Instantiates this parametric union at monomorphization time: substitutes every member,
     /// flattens nested unions, drops `!`, deduplicates identical lifetime-erased keys, and
     /// collapses 0 -> [`NarrowResult::Empty`], 1 -> [`NarrowResult::Single`], or 2+ -> [`NarrowResult::Union`].
-    pub fn instantiate<'b, 's>(
+    pub fn instantiate<'s>(
         &self,
-        cx: &mut TyCx<'_>,
+        cx: &mut TyCx,
         mut subst: impl FnMut(Ty) -> InstMember<'s>,
-        alloc: Alloc<'b>,
-    ) -> Result<NarrowResult<'b>, UnionError> {
-        let mut raw = crate::GuardedVec::try_with_capacity_in(self.members.len(), alloc)?;
+    ) -> Result<NarrowResult, UnionError> {
+        let mut raw = Vec::with_capacity(self.members.len());
         for &m in self.members.iter() {
             match subst(m) {
-                InstMember::Single(ty) => raw.try_push(ty)?,
+                InstMember::Single(ty) => raw.push(ty),
                 InstMember::Flatten(nested) => {
                     for &ty in nested {
-                        raw.try_push(ty)?;
+                        raw.push(ty);
                     }
                 }
             }
         }
-        let u = UnionTy::from_members(cx, raw.as_slice(), alloc)?;
+        let u = UnionTy::from_members(cx, raw.as_slice())?;
         match u.members.as_slice() {
             [] => Ok(NarrowResult::Empty),
             [sole] => Ok(NarrowResult::Single(sole.ty)),
@@ -1618,21 +1532,14 @@ impl<'a> ParametricUnionTy<'a> {
 /// Accumulates error types returned by `?` / `Err(...)` / `return` sites in a private function
 /// whose signature writes `Result<T, _>` ("infer inside, declare at the border").
 #[derive(Debug)]
-pub struct ErrorSetInfer<'a> {
-    collected: cap::Vec<Ty>,
-    alloc: Alloc<'a>,
+pub struct ErrorSetInfer {
+    collected: Vec<Ty>,
 }
 
-impl Drop for ErrorSetInfer<'_> {
-    fn drop(&mut self) {
-        self.collected.clear(); self.collected.shrink_to_fit();
-    }
-}
-
-impl<'a> ErrorSetInfer<'a> {
+impl ErrorSetInfer {
     /// Creates an empty error-set inference accumulator.
-    pub fn new(alloc: Alloc<'a>) -> Self {
-        Self { collected: cap::Vec::new(), alloc }
+    pub fn new() -> Self {
+        Self { collected: Vec::new() }
     }
 
     /// Records a single error type produced by an expression (`?`, `Err(e)`).
@@ -1643,7 +1550,7 @@ impl<'a> ErrorSetInfer<'a> {
     }
 
     /// Records every member of a nested union error returned from a callee (`?` on a union).
-    pub fn record_union(&mut self, u: &UnionTy<'_>) {
+    pub fn record_union(&mut self, u: &UnionTy) {
         for m in u.members() {
             self.record_member(m.ty);
         }
@@ -1651,12 +1558,8 @@ impl<'a> ErrorSetInfer<'a> {
 
     /// Finalizes the inferred error set into `!` (`Empty`), a single error type (`Single`), or
     /// the minimal canonical [`UnionTy`].
-    pub fn finish<'b>(
-        &self,
-        cx: &mut TyCx<'_>,
-        alloc: Alloc<'b>,
-    ) -> Result<NarrowResult<'b>, UnionError> {
-        let u = UnionTy::from_members(cx, &self.collected, alloc)?;
+    pub fn finish(&self, cx: &mut TyCx) -> Result<NarrowResult, UnionError> {
+        let u = UnionTy::from_members(cx, &self.collected)?;
         match u.members.as_slice() {
             [] => Ok(NarrowResult::Empty),
             [sole] => Ok(NarrowResult::Single(sole.ty)),
@@ -1667,33 +1570,32 @@ impl<'a> ErrorSetInfer<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use super::{
-        AUTO_TRAITS, AutoTrait, BranchCheck, DisjointBound, DuplicatePolicy, ErrorSetInfer, InstMember,
-        MatchArm, MatchExhaustiveness, MemberLayout, NarrowResult, NicheKind,
+    use super::{
+        AUTO_TRAITS, AutoTrait, BranchCheck, DisjointBound, DuplicatePolicy, ErrorSetInfer,
+        InstMember, MatchArm, MatchExhaustiveness, MemberLayout, NarrowResult, NicheKind,
         ParametricUnionTy, TryWidenPlan, Ty, TyCx, UnionError, UnionLayout, UnionLayoutError,
-        UnionMaskError, UnionTy, WidenMode, cap,
-        check_branch_against_expected, check_impl_allowed, check_match_exhaustiveness, erase_regions,
-        guard, infer_branch_union, may_overlap, niche_for_ty, plan_try_widen, plan_try_widen_union,
+        UnionMaskError, UnionTy, WidenMode, check_branch_against_expected, check_impl_allowed,
+        check_match_exhaustiveness, erase_regions, infer_branch_union, may_overlap, niche_for_ty,
+        plan_try_widen, plan_try_widen_union,
     };
     use crate::ids::{Def, IntTy, List, Mutability, Region, UintTy};
+    use alloc::vec::Vec;
 
     #[test]
     fn tags_use_every_u16_value_once_after_deduplication() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
-        let mut storage = { <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(65_538) }.map_err(blaze_own::AllocFailure::from)?;
+        let mut cx = TyCx::new_in();
+        let mut storage = Vec::with_capacity(65_538);
         let raw = &mut storage;
         for id in 0..65_536u32 {
             raw.push(cx.tys.adt(Def(id), List::EMPTY));
         }
         let last = raw[65_535];
         raw.push(last);
-        let full = UnionTy::from_members(&mut cx, raw, alloc)?;
+        let full = UnionTy::from_members(&mut cx, raw)?;
         assert_eq!(full.tag_of_key(last), Some(u16::MAX));
         raw.push(cx.tys.adt(Def(65_536), List::EMPTY));
         assert_eq!(
-            UnionTy::from_members(&mut cx, raw, alloc).unwrap_err(),
+            UnionTy::from_members(&mut cx, raw).unwrap_err(),
             UnionError::TooManyMembers { count: 65_537 }
         );
         Ok(())
@@ -1701,9 +1603,8 @@ use super::{
 
     #[test]
     fn niche_must_fit_and_zero_sized_members_still_require_alignment() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
-        let u = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::UNIT], alloc)?;
+        let mut cx = TyCx::new_in();
+        let u = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::UNIT])?;
         let zsts = u.compute_layout_with(|_| (0, 8, NicheKind::Bool));
         assert_eq!(zsts.map(|l| (l.tag_bytes, l.payload_offset, l.size)), Ok((1, 8, 8)));
         for niche in [
@@ -1724,9 +1625,8 @@ use super::{
 
     #[test]
     fn invalid_union_layouts_preserve_the_cause() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
-        let u = UnionTy::from_members(&mut cx, &[Ty::BOOL], alloc)?;
+        let mut cx = TyCx::new_in();
+        let u = UnionTy::from_members(&mut cx, &[Ty::BOOL])?;
         for align in [0, 3] {
             assert_eq!(
                 u.compute_layout_with(|_| (1, align, NicheKind::None)),
@@ -1737,7 +1637,7 @@ use super::{
             u.compute_layout_with(|_| (u32::MAX, 2, NicheKind::None)),
             Err(UnionLayoutError::Overflow)
         );
-        let tagged = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::UNIT], alloc)?;
+        let tagged = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::UNIT])?;
         assert_eq!(
             tagged.compute_layout_with(|_| (u32::MAX, 1, NicheKind::None)),
             Err(UnionLayoutError::Overflow)
@@ -1754,49 +1654,53 @@ use super::{
 
     #[test]
     fn mask_length_must_match_the_union() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
-        let u = UnionTy::from_members(&mut cx, &[Ty::BOOL], alloc)?;
+        let mut cx = TyCx::new_in();
+        let u = UnionTy::from_members(&mut cx, &[Ty::BOOL])?;
         for mask in [&[][..], &[true, false][..]] {
             assert_eq!(
-                u.try_narrow_keep_mask(mask, alloc).err(),
+                u.try_narrow_keep_mask(mask).err(),
                 Some(UnionMaskError::Length { expected: 1, actual: mask.len() })
             );
         }
-        assert!(matches!(u.try_narrow_keep_mask(&[false], alloc), Ok(NarrowResult::Empty)));
-        assert!(matches!(u.try_narrow_keep_mask(&[true], alloc), Ok(NarrowResult::Single(ty)) if ty == Ty::BOOL));
+        assert!(matches!(u.try_narrow_keep_mask(&[false]), Ok(NarrowResult::Empty)));
+        assert!(
+            matches!(u.try_narrow_keep_mask(&[true]), Ok(NarrowResult::Single(ty)) if ty == Ty::BOOL)
+        );
         Ok(())
     }
 
     #[test]
-    fn reference_injection_distinguishes_exact_widening_and_unrelated_members() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
-        let ab = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::uint(UintTy::U8)], alloc)?;
+    fn reference_injection_distinguishes_exact_widening_and_unrelated_members()
+    -> Result<(), UnionError> {
+        let mut cx = TyCx::new_in();
+        let ab = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::uint(UintTy::U8)])?;
         let ab_ty = ab.to_ty(&mut cx);
         let ref_ab = cx.tys.reference(Region::STATIC, ab_ty, Mutability::Not);
         let ref_a = cx.tys.reference(Region::STATIC, Ty::BOOL, Mutability::Not);
         let ref_char = cx.tys.reference(Region::STATIC, Ty::CHAR, Mutability::Not);
         let mut_ref_a = cx.tys.reference(Region::STATIC, Ty::BOOL, Mutability::Mut);
-        let dst = UnionTy::from_members(&mut cx, &[ref_ab, Ty::int(IntTy::I32)], alloc)?;
-        let target_tag = dst.tag_of(&mut cx, ref_ab, alloc).ok_or(UnionError::UnknownMember { key: ref_ab })?;
+        let dst = UnionTy::from_members(&mut cx, &[ref_ab, Ty::int(IntTy::I32)])?;
+        let target_tag =
+            dst.tag_of(&mut cx, ref_ab).ok_or(UnionError::UnknownMember { key: ref_ab })?;
         assert_eq!(
-            plan_try_widen(&mut cx, ref_ab, &dst, alloc),
+            plan_try_widen(&mut cx, ref_ab, &dst),
             Ok(TryWidenPlan::InjectMember { target_tag })
         );
-        assert_eq!(plan_try_widen(&mut cx, ref_a, &dst, alloc), Err(UnionError::RefCannotWiden));
+        assert_eq!(plan_try_widen(&mut cx, ref_a, &dst), Err(UnionError::RefCannotWiden));
         for src in [ref_char, mut_ref_a] {
-            let missing_member = erase_regions(&mut cx, src, alloc);
-            assert_eq!(plan_try_widen(&mut cx, src, &dst, alloc), Err(UnionError::NotSubset { missing_member }));
+            let missing_member = erase_regions(&mut cx, src);
+            assert_eq!(
+                plan_try_widen(&mut cx, src, &dst),
+                Err(UnionError::NotSubset { missing_member })
+            );
         }
         Ok(())
     }
 
     #[test]
     fn widening_rejects_absent_references_and_non_type_arguments() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
-        let u = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::UNIT], alloc)?;
+        let mut cx = TyCx::new_in();
+        let u = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::UNIT])?;
         let ty = u.to_ty(&mut cx);
         let out = cx.tys.out_ref(Region::STATIC, ty);
         let mut deep = ty;
@@ -1804,33 +1708,31 @@ use super::{
             deep = cx.tys.reference(Region::STATIC, deep, Mutability::Not);
         }
         for src in [deep, out] {
-            let missing_member = erase_regions(&mut cx, src, alloc);
-            assert_eq!(plan_try_widen(&mut cx, src, &u, alloc), Err(UnionError::NotSubset { missing_member }));
+            let missing_member = erase_regions(&mut cx, src);
+            assert_eq!(
+                plan_try_widen(&mut cx, src, &u),
+                Err(UnionError::NotSubset { missing_member })
+            );
         }
         let list = cx.tys.mk_list(&[Region::STATIC.arg()]);
         let bad = cx.tys.union(list);
-        assert_eq!(plan_try_widen(&mut cx, bad, &u, alloc), Err(UnionError::UnknownMember { key: bad }));
+        assert_eq!(plan_try_widen(&mut cx, bad, &u), Err(UnionError::UnknownMember { key: bad }));
         Ok(())
     }
 
     #[test]
     fn wide_tuple_exhausts_overlap_budget_before_stack_growth() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
         let param = cx.tys.param(0);
         let generic = cx.tys.tuple_of(&[param; super::MAX_OVERLAP_STEPS]);
         let rigid = cx.tys.tuple_of(&[Ty::BOOL; super::MAX_OVERLAP_STEPS]);
 
-        assert_eq!(
-            may_overlap(&cx.tys, generic, rigid, &[], alloc),
-            Err(UnionError::StepLimitExceeded)
-        );
+        assert_eq!(may_overlap(&cx.tys, generic, rigid, &[]), Err(UnionError::StepLimitExceeded));
     }
 
     #[test]
     fn overlap_budget_exhaustion_is_not_param_overlap() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
         let mark = cx.tys.list_mark();
         for index in (0u32..).take(super::MAX_OVERLAP_STEPS) {
             let param = cx.tys.param(index);
@@ -1839,54 +1741,52 @@ use super::{
         let params = cx.tys.list_finish(mark);
         // The root comparison spends one step, leaving the final member unvisited.
         let poly = cx.tys.union(params);
-        assert_eq!(may_overlap(&cx.tys, poly, Ty::BOOL, &[], alloc), Err(UnionError::StepLimitExceeded));
+        assert_eq!(may_overlap(&cx.tys, poly, Ty::BOOL, &[]), Err(UnionError::StepLimitExceeded));
         let generic = cx.tys.tuple(params);
         let rigid = cx.tys.tuple_of(&[Ty::BOOL; super::MAX_OVERLAP_STEPS]);
         assert!(matches!(
-            UnionTy::from_members(&mut cx, &[generic, rigid], alloc),
+            UnionTy::from_members(&mut cx, &[generic, rigid]),
             Err(UnionError::StepLimitExceeded)
         ));
     }
 
     #[test]
     fn overlap_survives_reordering_and_const_substitution() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
         let t = cx.tys.param(0);
         let a = cx.tys.mk_ty_list(&[Ty::CHAR, t]);
         let b = cx.tys.mk_ty_list(&[Ty::BOOL, Ty::CHAR]);
         let poly = cx.tys.union(a);
         let concrete = cx.tys.union(b);
-        assert_eq!(may_overlap(&cx.tys, poly, concrete, &[], alloc), Ok(true));
-        assert_eq!(may_overlap(&cx.tys, poly, Ty::CHAR, &[], alloc), Ok(true));
-        assert_eq!(may_overlap(&cx.tys, Ty::CHAR, poly, &[], alloc), Ok(true));
-        assert_eq!(may_overlap(&cx.tys, Ty::BOOL, poly, &[], alloc), Ok(false));
+        assert_eq!(may_overlap(&cx.tys, poly, concrete, &[]), Ok(true));
+        assert_eq!(may_overlap(&cx.tys, poly, Ty::CHAR, &[]), Ok(true));
+        assert_eq!(may_overlap(&cx.tys, Ty::CHAR, poly, &[]), Ok(true));
+        assert_eq!(may_overlap(&cx.tys, Ty::BOOL, poly, &[]), Ok(false));
         let n = cx.tys.const_value(t, 1);
         let m = cx.tys.const_value(Ty::uint(UintTy::Usize), 1);
         let a = cx.tys.array(Ty::BOOL, n);
         let b = cx.tys.array(Ty::BOOL, m);
-        assert_eq!(may_overlap(&cx.tys, a, b, &[], alloc), Ok(true));
+        assert_eq!(may_overlap(&cx.tys, a, b, &[]), Ok(true));
         let n = cx.tys.const_bound(0, 0);
         let r1 = cx.tys.mk_list(&[n.arg(), n.arg()]);
         let r2 = cx.tys.mk_list(&[m.arg(), m.arg()]);
         let a = cx.tys.pat(Ty::uint(UintTy::Usize), r1);
         let b = cx.tys.pat(Ty::uint(UintTy::Usize), r2);
-        assert_eq!(may_overlap(&cx.tys, a, b, &[], alloc), Ok(true));
+        assert_eq!(may_overlap(&cx.tys, a, b, &[]), Ok(true));
     }
 
     #[test]
     fn identity_order_independence_and_lifetime_erasure_dedup() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let a = cx.tys.adt(Def(1), List::EMPTY);
         let b = cx.tys.adt(Def(2), List::EMPTY);
         let c = cx.tys.adt(Def(3), List::EMPTY);
 
         // 1. Order independence: A | B | C == C | A | B == B | C | A.
-        let u1 = UnionTy::from_members(&mut cx, &[a, b, c], alloc)?;
-        let u2 = UnionTy::from_members(&mut cx, &[c, a, b], alloc)?;
-        let u3 = UnionTy::from_members(&mut cx, &[b, c, a], alloc)?;
+        let u1 = UnionTy::from_members(&mut cx, &[a, b, c])?;
+        let u2 = UnionTy::from_members(&mut cx, &[c, a, b])?;
+        let u3 = UnionTy::from_members(&mut cx, &[b, c, a])?;
         assert!(u1.eq_canonical(&u2));
         assert!(u2.eq_canonical(&u3));
         assert_eq!(u1.len(), 3);
@@ -1896,11 +1796,11 @@ use super::{
         let re_b = cx.tys.re_early_param(1);
         let ref_a_str = cx.tys.reference(re_a, Ty::STR, Mutability::Not);
         let ref_b_str = cx.tys.reference(re_b, Ty::STR, Mutability::Not);
-        let collapsed = UnionTy::from_members(&mut cx, &[ref_a_str, ref_b_str], alloc)?;
+        let collapsed = UnionTy::from_members(&mut cx, &[ref_a_str, ref_b_str])?;
         assert_eq!(collapsed.len(), 1);
-        let erased_str_ref = erase_regions(&mut cx, ref_a_str, alloc);
+        let erased_str_ref = erase_regions(&mut cx, ref_a_str);
         assert_eq!(collapsed.members()[0].key, erased_str_ref);
-        let reversed = UnionTy::from_members(&mut cx, &[ref_b_str, ref_a_str], alloc)?;
+        let reversed = UnionTy::from_members(&mut cx, &[ref_b_str, ref_a_str])?;
         assert_eq!(collapsed.members(), reversed.members());
 
         // 3. RejectDuplicate policy explicitly rejects identical erased keys (&'a str | &'b str).
@@ -1910,23 +1810,21 @@ use super::{
                 &[ref_a_str, ref_b_str],
                 &[],
                 DuplicatePolicy::RejectDuplicate,
-                alloc,
             )
             .unwrap_err(),
             UnionError::DuplicateMember { key: erased_str_ref }
         );
 
         // 4. `!` is the identity element of union: A | ! == A.
-        let with_never = UnionTy::from_members(&mut cx, &[a, Ty::NEVER], alloc)?;
-        let just_a = UnionTy::from_members(&mut cx, &[a], alloc)?;
+        let with_never = UnionTy::from_members(&mut cx, &[a, Ty::NEVER])?;
+        let just_a = UnionTy::from_members(&mut cx, &[a])?;
         assert!(with_never.eq_canonical(&just_a));
         Ok(())
     }
 
     #[test]
     fn generic_param_disjoint_bounds_enforce_t_ne_u() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let t = cx.tys.param(0);
         let u = cx.tys.param(1);
@@ -1934,24 +1832,23 @@ use super::{
 
         // Without `T != U`, `T | U` is rejected as potentially identical.
         assert_eq!(
-            UnionTy::from_members(&mut cx, &[t, u], alloc).unwrap_err(),
+            UnionTy::from_members(&mut cx, &[t, u]).unwrap_err(),
             UnionError::ParamOverlap { lhs: t, rhs: u }
         );
 
         // Without `T != u32`, `T | u32` is also rejected.
         assert_eq!(
-            UnionTy::from_members(&mut cx, &[t, u32_ty], alloc).unwrap_err(),
+            UnionTy::from_members(&mut cx, &[t, u32_ty]).unwrap_err(),
             UnionError::ParamOverlap { lhs: u32_ty, rhs: t }
         );
 
         // With `T != U` bound (symmetric: `U != T` works too), `T | U` is accepted.
-        let t_ne_u = DisjointBound::new(&mut cx, u, t, alloc);
+        let t_ne_u = DisjointBound::new(&mut cx, u, t);
         let valid_tu = UnionTy::from_members_with_policy(
             &mut cx,
             &[t, u],
             &[t_ne_u],
             DuplicatePolicy::CollapseIdentical,
-            alloc,
         )?;
         assert_eq!(valid_tu.len(), 2);
 
@@ -1961,7 +1858,7 @@ use super::{
         let box_t = cx.tys.adt(Def(10), list_t);
         let box_u = cx.tys.adt(Def(10), list_u);
         assert_eq!(
-            UnionTy::from_members(&mut cx, &[box_t, box_u], alloc).unwrap_err(),
+            UnionTy::from_members(&mut cx, &[box_t, box_u]).unwrap_err(),
             UnionError::ParamOverlap { lhs: box_t, rhs: box_u }
         );
         let valid_boxes = UnionTy::from_members_with_policy(
@@ -1969,51 +1866,57 @@ use super::{
             &[box_t, box_u],
             &[t_ne_u],
             DuplicatePolicy::CollapseIdentical,
-            alloc,
         )?;
         assert_eq!(valid_boxes.len(), 2);
 
         // Generic ADTs with DIFFERENT heads (`Vec<T> | Option<U>`) are provably disjoint without bounds!
         let vec_t = cx.tys.adt(Def(11), list_t);
         let opt_u = cx.tys.adt(Def(12), list_u);
-        let disjoint_adts = UnionTy::from_members(&mut cx, &[vec_t, opt_u], alloc)?;
+        let disjoint_adts = UnionTy::from_members(&mut cx, &[vec_t, opt_u])?;
         assert_eq!(disjoint_adts.len(), 2);
         Ok(())
     }
 
     #[test]
     fn local_tag_layout_u8_u16_and_niche_reuse() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let u8_ty = Ty::uint(UintTy::U8);
         let u32_ty = Ty::uint(UintTy::U32);
         let i64_ty = Ty::int(IntTy::I64);
         let ref_str = cx.tys.reference(Region::STATIC, Ty::STR, Mutability::Not);
-        let ref_erased = erase_regions(&mut cx, ref_str, alloc);
+        let ref_erased = erase_regions(&mut cx, ref_str);
 
         // 1. Standard 3-member union: u8 tag (1 byte), align 8, payload_offset 8, total size 16.
-        let u = UnionTy::from_members(&mut cx, &[u8_ty, u32_ty, i64_ty], alloc)?;
+        let u = UnionTy::from_members(&mut cx, &[u8_ty, u32_ty, i64_ty])?;
         let lay = u.compute_layout(&[
             MemberLayout { key: u8_ty, size: 1, align: 1, niche: NicheKind::None },
             MemberLayout { key: u32_ty, size: 4, align: 4, niche: NicheKind::None },
             MemberLayout { key: i64_ty, size: 8, align: 8, niche: NicheKind::None },
         ]);
-        assert_eq!(lay, Ok(UnionLayout {
-            tag_bytes: 1,
-            payload_offset: 8,
-            payload_size: 8,
-            align: 8,
-            size: 16,
-            niche_reused: false,
-            niche_member: None,
-        }));
+        assert_eq!(
+            lay,
+            Ok(UnionLayout {
+                tag_bytes: 1,
+                payload_offset: 8,
+                payload_size: 8,
+                align: 8,
+                size: 16,
+                niche_reused: false,
+                niche_member: None,
+            })
+        );
 
         // 2. Niche reuse with `bool | () | UnitB`: 254 niche values absorb 2 ZST variants -> 1 byte total!
         let unit_b = cx.tys.adt(Def(99), List::EMPTY);
-        let bool_union = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::UNIT, unit_b], alloc)?;
+        let bool_union = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::UNIT, unit_b])?;
         let bool_lay = bool_union.compute_layout(&[
-            MemberLayout { key: Ty::BOOL, size: 1, align: 1, niche: niche_for_ty(&cx.tys, Ty::BOOL) },
+            MemberLayout {
+                key: Ty::BOOL,
+                size: 1,
+                align: 1,
+                niche: niche_for_ty(&cx.tys, Ty::BOOL),
+            },
             MemberLayout { key: Ty::UNIT, size: 0, align: 1, niche: NicheKind::None },
             MemberLayout { key: unit_b, size: 0, align: 1, niche: NicheKind::None },
         ]);
@@ -2023,9 +1926,14 @@ use super::{
         );
 
         // 3. Niche reuse with `&str | ()` (NonZero niche): 16 bytes instead of 24!
-        let opt_str = UnionTy::from_members(&mut cx, &[ref_str, Ty::UNIT], alloc)?;
+        let opt_str = UnionTy::from_members(&mut cx, &[ref_str, Ty::UNIT])?;
         let opt_lay = opt_str.compute_layout(&[
-            MemberLayout { key: ref_erased, size: 16, align: 8, niche: niche_for_ty(&cx.tys, ref_erased) },
+            MemberLayout {
+                key: ref_erased,
+                size: 16,
+                align: 8,
+                niche: niche_for_ty(&cx.tys, ref_erased),
+            },
             MemberLayout { key: Ty::UNIT, size: 0, align: 1, niche: NicheKind::None },
         ]);
         assert_eq!(
@@ -2043,7 +1951,7 @@ use super::{
         for (slot, id) in many.iter_mut().zip(1000..1257u32) {
             *slot = cx.tys.adt(Def(id), List::EMPTY);
         }
-        let big = UnionTy::from_members(&mut cx, &many, alloc)?;
+        let big = UnionTy::from_members(&mut cx, &many)?;
         assert_eq!(big.len(), 257);
         assert_eq!(big.local_tag_bytes(), 2);
         let big_lay = big.compute_layout_with(|_| (4, 4, NicheKind::None));
@@ -2053,22 +1961,21 @@ use super::{
 
     #[test]
     fn widening_retag_map_and_ref_widening_rejection() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let a = cx.tys.adt(Def(1), List::EMPTY);
         let b = cx.tys.adt(Def(2), List::EMPTY);
         let c = cx.tys.adt(Def(3), List::EMPTY);
         let d = cx.tys.adt(Def(4), List::EMPTY);
 
-        let ac = UnionTy::from_members(&mut cx, &[a, c], alloc)?;
-        let abc = UnionTy::from_members(&mut cx, &[c, b, a], alloc)?;
-        let ca = UnionTy::from_members(&mut cx, &[c, a], alloc)?;
-        let ad = UnionTy::from_members(&mut cx, &[a, d], alloc)?;
+        let ac = UnionTy::from_members(&mut cx, &[a, c])?;
+        let abc = UnionTy::from_members(&mut cx, &[c, b, a])?;
+        let ca = UnionTy::from_members(&mut cx, &[c, a])?;
+        let ad = UnionTy::from_members(&mut cx, &[a, d])?;
 
         // By-value widening `A | C` -> `A | B | C`: tag 0 (A) -> 0, tag 1 (C) -> 2.
         assert_eq!(ac.can_widen(&abc), Ok(()));
-        let map = ac.widen_tag_map(&abc, alloc)?;
+        let map = ac.widen_tag_map(&abc)?;
         assert_eq!(map.as_slice(), &[0, 2]);
         assert_eq!(abc.members()[usize::from(map[0])].key, ac.members()[0].key);
         assert_eq!(abc.members()[usize::from(map[1])].key, ac.members()[1].key);
@@ -2079,24 +1986,17 @@ use super::{
             Err(UnionError::RefCannotWiden)
         );
         assert_eq!(
-            ac.widen_tag_map_in_mode(&abc, WidenMode::ByRef(Mutability::Mut), alloc)
-                .unwrap_err(),
+            ac.widen_tag_map_in_mode(&abc, WidenMode::ByRef(Mutability::Mut)).unwrap_err(),
             UnionError::RefCannotWiden
         );
 
         // Same canonical union behind a reference (`&(A | C)` == `&(C | A)`) is identity (allowed).
-        assert_eq!(
-            ac.can_widen_in_mode(&ca, WidenMode::ByRef(Mutability::Not)),
-            Ok(())
-        );
+        assert_eq!(ac.can_widen_in_mode(&ca, WidenMode::ByRef(Mutability::Not)), Ok(()));
 
         // Non-subset widening (`A | D` -> `A | B | C`) fails with `NotSubset { missing_member: D }`.
+        assert_eq!(ad.can_widen(&abc), Err(UnionError::NotSubset { missing_member: d }));
         assert_eq!(
-            ad.can_widen(&abc),
-            Err(UnionError::NotSubset { missing_member: d })
-        );
-        assert_eq!(
-            ad.widen_tag_map(&abc, alloc).unwrap_err(),
+            ad.widen_tag_map(&abc).unwrap_err(),
             UnionError::NotSubset { missing_member: d }
         );
         Ok(())
@@ -2104,42 +2004,42 @@ use super::{
 
     #[test]
     fn nested_value_union_deduplicates_and_narrows_by_member() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
         let (a, b, c) = (Ty::BOOL, Ty::CHAR, Ty::uint(UintTy::U32));
-        let ab = UnionTy::from_members(&mut cx, &[b, a], alloc)?.to_ty(&mut cx);
+        let ab = UnionTy::from_members(&mut cx, &[b, a])?.to_ty(&mut cx);
         let nested = cx.tys.mk_ty_list(&[ab, Ty::NEVER, c]);
         let nested = cx.tys.union(nested);
-        let abc = UnionTy::from_members(&mut cx, &[nested, a, ab], alloc)?;
-        assert!(abc.eq_canonical(&UnionTy::from_members(&mut cx, &[a, b, c], alloc)?));
-        assert!(abc.contains_ty(&mut cx, a, alloc));
-        assert!(!abc.contains_ty(&mut cx, ab, alloc));
+        let abc = UnionTy::from_members(&mut cx, &[nested, a, ab])?;
+        assert!(abc.eq_canonical(&UnionTy::from_members(&mut cx, &[a, b, c])?));
+        assert!(abc.contains_ty(&mut cx, a));
+        assert!(!abc.contains_ty(&mut cx, ab));
         assert!(matches!(
             UnionTy::from_members_with_policy(
-                &mut cx, &[ab, ab], &[], DuplicatePolicy::RejectDuplicate, alloc,
+                &mut cx,
+                &[ab, ab],
+                &[],
+                DuplicatePolicy::RejectDuplicate,
             ),
             Err(UnionError::DuplicateMember { .. })
         ));
 
-        let NarrowResult::Union(bc) = abc.narrow_without_member(&mut cx, a, alloc)? else {
+        let NarrowResult::Union(bc) = abc.narrow_without_member(&mut cx, a)? else {
             panic!("expected B | C");
         };
-        assert!(bc.eq_canonical(&UnionTy::from_members(&mut cx, &[b, c], alloc)?));
+        assert!(bc.eq_canonical(&UnionTy::from_members(&mut cx, &[b, c])?));
         assert!(bc.is_subset_of(&abc));
         assert!(!abc.is_subset_of(&bc));
         assert!(matches!(
-            bc.narrow_without_member(&mut cx, b, alloc)?,
+            bc.narrow_without_member(&mut cx, b)?,
             NarrowResult::Single(remaining) if remaining == c
         ));
 
         let e = cx.tys.param(0);
-        let poly = ParametricUnionTy::from_members(&[e, c], alloc);
+        let poly = ParametricUnionTy::from_members(&[e, c]);
         for (argument, expected) in [(b, &bc), (ab, &abc)] {
-            let result = poly.instantiate(
-                &mut cx,
-                |ty| InstMember::Single(if ty == e { argument } else { ty }),
-                alloc,
-            )?;
+            let result = poly.instantiate(&mut cx, |ty| {
+                InstMember::Single(if ty == e { argument } else { ty })
+            })?;
             assert!(matches!(result, NarrowResult::Union(u) if u.eq_canonical(expected)));
         }
         Ok(())
@@ -2147,58 +2047,62 @@ use super::{
 
     #[test]
     fn narrowing_collapses_union_to_union_single_and_empty() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let io_err = cx.tys.adt(Def(1), List::EMPTY);
         let parse_err = cx.tys.adt(Def(2), List::EMPTY);
         let timeout_err = cx.tys.adt(Def(3), List::EMPTY);
         let other_err = cx.tys.adt(Def(4), List::EMPTY);
 
-        let u3 = UnionTy::from_members(&mut cx, &[io_err, parse_err, timeout_err], alloc)?;
+        let u3 = UnionTy::from_members(&mut cx, &[io_err, parse_err, timeout_err])?;
 
         // Removing an absent member returns `UnknownMember`.
         assert_eq!(
-            u3.narrow_remove(&mut cx, other_err, alloc).unwrap_err(),
+            u3.narrow_remove(&mut cx, other_err).unwrap_err(),
             UnionError::UnknownMember { key: other_err }
         );
 
         // 3 -> 2: `Io | Parse | Timeout` \ {Io} => `Parse | Timeout`.
-        let NarrowResult::Union(u2) = u3.narrow_remove(&mut cx, io_err, alloc)? else {
+        let NarrowResult::Union(u2) = u3.narrow_remove(&mut cx, io_err)? else {
             panic!("expected narrowed 2-member union");
         };
-        let expected_u2 = UnionTy::from_members(&mut cx, &[parse_err, timeout_err], alloc)?;
+        let expected_u2 = UnionTy::from_members(&mut cx, &[parse_err, timeout_err])?;
         assert!(u2.eq_canonical(&expected_u2));
 
         // 2 -> 1: `Parse | Timeout` \ {Parse} => `Single(Timeout)`.
-        let NarrowResult::Single(sole) = u2.narrow_remove(&mut cx, parse_err, alloc)? else {
+        let NarrowResult::Single(sole) = u2.narrow_remove(&mut cx, parse_err)? else {
             panic!("expected Single(timeout_err)");
         };
         assert_eq!(sole, timeout_err);
 
         // 1 -> 0: `Timeout` \ {Timeout} => `Empty`.
-        let u1 = UnionTy::from_members(&mut cx, &[timeout_err], alloc)?;
-        assert!(matches!(
-            u1.narrow_remove(&mut cx, timeout_err, alloc)?,
-            NarrowResult::Empty
-        ));
+        let u1 = UnionTy::from_members(&mut cx, &[timeout_err])?;
+        assert!(matches!(u1.narrow_remove(&mut cx, timeout_err)?, NarrowResult::Empty));
         Ok(())
     }
 
     #[test]
     fn fixed_auto_traits_impl_forbidden_and_no_implicit_inference() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let a = cx.tys.adt(Def(1), List::EMPTY);
         let b = cx.tys.adt(Def(2), List::EMPTY);
-        let u = UnionTy::from_members(&mut cx, &[a, b], alloc)?;
+        let u = UnionTy::from_members(&mut cx, &[a, b])?;
 
         // 1. Exact fixed allowlist of 11 traits.
         assert_eq!(AUTO_TRAITS.len(), 11);
         for name in [
-            "Debug", "Display", "Error", "Clone", "Copy", "PartialEq", "Eq", "Hash", "Send",
-            "Sync", "Unpin",
+            "Debug",
+            "Display",
+            "Error",
+            "Clone",
+            "Copy",
+            "PartialEq",
+            "Eq",
+            "Hash",
+            "Send",
+            "Sync",
+            "Unpin",
         ] {
             assert!(AutoTrait::is_allowed_name(name));
             assert!(u.supports_trait_by_name(name, |_, _| true));
@@ -2211,8 +2115,12 @@ use super::{
         }
 
         // If one member lacks a trait (e.g. `b` is not `Copy`), the union does NOT implement it.
-        assert!(!u.supports_auto_trait(AutoTrait::Copy, |ty, tr| !(ty == b && tr == AutoTrait::Copy)));
-        assert!(u.supports_auto_trait(AutoTrait::Debug, |ty, tr| !(ty == b && tr == AutoTrait::Copy)));
+        assert!(
+            !u.supports_auto_trait(AutoTrait::Copy, |ty, tr| !(ty == b && tr == AutoTrait::Copy))
+        );
+        assert!(
+            u.supports_auto_trait(AutoTrait::Debug, |ty, tr| !(ty == b && tr == AutoTrait::Copy))
+        );
 
         // 2. User-written `impl` blocks on unions are strictly forbidden.
         assert_eq!(check_impl_allowed(), Err(UnionError::ImplForbidden));
@@ -2226,7 +2134,7 @@ use super::{
             Err(UnionError::NoImplicitUnion { lhs: u8_ty, rhs: str_ref })
         );
         assert_eq!(
-            check_branch_against_expected(&mut cx, u8_ty, str_ref, None, alloc),
+            check_branch_against_expected(&mut cx, u8_ty, str_ref, None),
             Err(UnionError::NoImplicitUnion { lhs: u8_ty, rhs: str_ref })
         );
 
@@ -2236,22 +2144,22 @@ use super::{
         assert_eq!(infer_branch_union(Ty::NEVER, str_ref), Ok(str_ref));
 
         // Explicitly annotated union type accepts both branches and maps them to local tags.
-        let annotated = UnionTy::from_members(&mut cx, &[u8_ty, str_ref], alloc)?;
-        let checked = check_branch_against_expected(&mut cx, u8_ty, str_ref, Some(&annotated), alloc)?;
+        let annotated = UnionTy::from_members(&mut cx, &[u8_ty, str_ref])?;
+        let checked = check_branch_against_expected(&mut cx, u8_ty, str_ref, Some(&annotated))?;
         assert_eq!(
             checked,
             BranchCheck::AnnotatedUnion {
-                lhs_tag: annotated.tag_of(&mut cx, u8_ty, alloc),
-                rhs_tag: annotated.tag_of(&mut cx, str_ref, alloc),
+                lhs_tag: annotated.tag_of(&mut cx, u8_ty),
+                rhs_tag: annotated.tag_of(&mut cx, str_ref),
             }
         );
         Ok(())
     }
 
     #[test]
-    fn residual_narrowing_parametric_monomorphization_inferred_set_and_20_members() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+    fn residual_narrowing_parametric_monomorphization_inferred_set_and_20_members()
+    -> Result<(), UnionError> {
+        let mut cx = TyCx::new_in();
 
         let io_err = cx.tys.adt(Def(10), List::EMPTY);
         let parse_err = cx.tys.adt(Def(11), List::EMPTY);
@@ -2260,31 +2168,27 @@ use super::{
         let param_e = cx.tys.param(0);
 
         // 1. Multi-member residual narrowing: handle Io + Parse, forward remaining `Timeout | Stopped`.
-        let u4 = UnionTy::from_members(&mut cx, &[io_err, parse_err, timeout_err, stopped_err], alloc)?;
-        let NarrowResult::Union(residual) =
-            u4.narrow_remove_many(&mut cx, &[io_err, parse_err], alloc)?
+        let u4 = UnionTy::from_members(&mut cx, &[io_err, parse_err, timeout_err, stopped_err])?;
+        let NarrowResult::Union(residual) = u4.narrow_remove_many(&mut cx, &[io_err, parse_err])?
         else {
             panic!("expected 2-member residual union");
         };
-        let caller_ret = UnionTy::from_members(&mut cx, &[timeout_err, stopped_err], alloc)?;
+        let caller_ret = UnionTy::from_members(&mut cx, &[timeout_err, stopped_err])?;
         assert!(residual.eq_canonical(&caller_ret));
         assert!(residual.can_widen(&caller_ret).is_ok());
 
         // Redundant arm is rejected.
         assert_eq!(
-            u4.narrow_remove_many(&mut cx, &[io_err, io_err], alloc).unwrap_err(),
+            u4.narrow_remove_many(&mut cx, &[io_err, io_err]).unwrap_err(),
             UnionError::RedundantArm { key: io_err }
         );
 
         // 2. Parametric union `E | Timeout` instantiated at monomorphization time:
-        let poly = ParametricUnionTy::from_members(&[param_e, timeout_err], alloc);
+        let poly = ParametricUnionTy::from_members(&[param_e, timeout_err]);
         // 2a. E = Timeout -> collapses to Single(Timeout)!
-        let NarrowResult::Single(collapsed) = poly
-            .instantiate(
-                &mut cx,
-                |t| if t == param_e { InstMember::Single(timeout_err) } else { InstMember::Single(t) },
-                alloc,
-            )?
+        let NarrowResult::Single(collapsed) = poly.instantiate(&mut cx, |t| {
+            if t == param_e { InstMember::Single(timeout_err) } else { InstMember::Single(t) }
+        })?
         else {
             panic!("expected Single(Timeout)");
         };
@@ -2292,27 +2196,24 @@ use super::{
 
         // 2b. E = (Io | Parse) -> flattens into `Io | Parse | Timeout`!
         let inner = [io_err, parse_err];
-        let NarrowResult::Union(flattened) = poly
-            .instantiate(
-                &mut cx,
-                |t| if t == param_e { InstMember::Flatten(&inner) } else { InstMember::Single(t) },
-                alloc,
-            )?
+        let NarrowResult::Union(flattened) = poly.instantiate(&mut cx, |t| {
+            if t == param_e { InstMember::Flatten(&inner) } else { InstMember::Single(t) }
+        })?
         else {
             panic!("expected 3-member flattened union");
         };
-        let expected_flat = UnionTy::from_members(&mut cx, &[io_err, parse_err, timeout_err], alloc)?;
+        let expected_flat = UnionTy::from_members(&mut cx, &[io_err, parse_err, timeout_err])?;
         assert!(flattened.eq_canonical(&expected_flat));
 
         // 3. Inferred private error set (`Result<T, _>`):
-        let mut infer = ErrorSetInfer::new(alloc);
+        let mut infer = ErrorSetInfer::new();
         infer.record_member(io_err);
         infer.record_union(&caller_ret);
         infer.record_member(io_err); // duplicate collapsed
-        let NarrowResult::Union(inferred) = infer.finish(&mut cx, alloc)? else {
+        let NarrowResult::Union(inferred) = infer.finish(&mut cx)? else {
             panic!("expected 3-member inferred error set");
         };
-        let expected_inf = UnionTy::from_members(&mut cx, &[io_err, timeout_err, stopped_err], alloc)?;
+        let expected_inf = UnionTy::from_members(&mut cx, &[io_err, timeout_err, stopped_err])?;
         assert!(inferred.eq_canonical(&expected_inf));
 
         // 4. Arbitrary arity (> 12 members): 20-member union with u8 local tag & widening.
@@ -2320,45 +2221,37 @@ use super::{
         for (slot, d) in twenty.iter_mut().zip(100..120u32) {
             *slot = cx.tys.adt(Def(d), List::EMPTY);
         }
-        let u20 = UnionTy::from_members(&mut cx, &twenty, alloc)?;
+        let u20 = UnionTy::from_members(&mut cx, &twenty)?;
         assert_eq!(u20.len(), 20);
         assert_eq!(u20.local_tag_bytes(), 1);
-        let sub = UnionTy::from_members(&mut cx, &[twenty[3], twenty[17]], alloc)?;
-        let tag_map = sub.widen_tag_map(&u20, alloc)?;
+        let sub = UnionTy::from_members(&mut cx, &[twenty[3], twenty[17]])?;
+        let tag_map = sub.widen_tag_map(&u20)?;
         assert_eq!(tag_map.as_slice(), &[3, 17]);
         Ok(())
     }
 
-    fn verified_generic_unions<'a>(
-        cx: &mut TyCx<'_>,
-        alloc: super::Alloc<'a>,
-    ) -> Result<(UnionTy<'a>, UnionTy<'a>), UnionError> {
+    fn verified_generic_unions(cx: &mut TyCx) -> Result<(UnionTy, UnionTy), UnionError> {
         let t = cx.tys.param(0);
         let u = cx.tys.param(1);
         let word = Ty::uint(UintTy::U32);
-        let distinct = DisjointBound::new(cx, t, u, alloc);
+        let distinct = DisjointBound::new(cx, t, u);
         let policy = DuplicatePolicy::CollapseIdentical;
-        let pair = UnionTy::from_members_with_policy(cx, &[t, u], &[distinct], policy, alloc)?;
-        let bounds = [
-            distinct,
-            DisjointBound::new(cx, t, word, alloc),
-            DisjointBound::new(cx, u, word, alloc),
-        ];
-        let wider = UnionTy::from_members_with_policy(cx, &[t, u, word], &bounds, policy, alloc)?;
+        let pair = UnionTy::from_members_with_policy(cx, &[t, u], &[distinct], policy)?;
+        let bounds = [distinct, DisjointBound::new(cx, t, word), DisjointBound::new(cx, u, word)];
+        let wider = UnionTy::from_members_with_policy(cx, &[t, u, word], &bounds, policy)?;
         Ok((pair, wider))
     }
 
     #[test]
     fn try_widen_rejects_unproven_generic_source_before_subset_check() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
         let t = cx.tys.param(0);
         let u = cx.tys.param(1);
         let members = cx.tys.mk_list(&[t.arg(), u.arg()]);
         let src = cx.tys.union(members);
-        let dst = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::CHAR], alloc)?;
+        let dst = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::CHAR])?;
         assert_eq!(
-            plan_try_widen(&mut cx, src, &dst, alloc),
+            plan_try_widen(&mut cx, src, &dst),
             Err(UnionError::ParamOverlap { lhs: t, rhs: u })
         );
         Ok(())
@@ -2366,82 +2259,78 @@ use super::{
 
     #[test]
     fn try_widen_verified_generic_union_is_identity() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
-        let (pair, _) = verified_generic_unions(&mut cx, alloc)?;
+        let mut cx = TyCx::new_in();
+        let (pair, _) = verified_generic_unions(&mut cx)?;
         let src = pair.to_ty(&mut cx);
-        assert_eq!(plan_try_widen(&mut cx, src, &pair, alloc), Ok(TryWidenPlan::Identity));
+        assert_eq!(plan_try_widen(&mut cx, src, &pair), Ok(TryWidenPlan::Identity));
         Ok(())
     }
 
     #[test]
     fn try_widen_verified_generic_union_remaps_tags() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
-        let (pair, wider) = verified_generic_unions(&mut cx, alloc)?;
+        let mut cx = TyCx::new_in();
+        let (pair, wider) = verified_generic_unions(&mut cx)?;
         let src = pair.to_ty(&mut cx);
-        let plan = plan_try_widen(&mut cx, src, &wider, alloc)?;
+        let plan = plan_try_widen(&mut cx, src, &wider)?;
         assert!(matches!(plan, TryWidenPlan::RemapTags(tags) if tags.as_slice() == &[1, 2]));
         Ok(())
     }
 
     #[test]
     fn try_widen_verified_generic_union_rejects_reference_retagging() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
-        let (pair, wider) = verified_generic_unions(&mut cx, alloc)?;
+        let mut cx = TyCx::new_in();
+        let (pair, wider) = verified_generic_unions(&mut cx)?;
         let pair_ty = pair.to_ty(&mut cx);
         let wider_ty = wider.to_ty(&mut cx);
         let src = cx.tys.reference(Region::STATIC, pair_ty, Mutability::Not);
         let target = cx.tys.reference(Region::STATIC, wider_ty, Mutability::Not);
-        let dst = UnionTy::from_members(&mut cx, &[target], alloc)?;
-        assert_eq!(plan_try_widen(&mut cx, src, &dst, alloc), Err(UnionError::RefCannotWiden));
+        let dst = UnionTy::from_members(&mut cx, &[target])?;
+        assert_eq!(plan_try_widen(&mut cx, src, &dst), Err(UnionError::RefCannotWiden));
         Ok(())
     }
 
     #[test]
     fn plan_try_widen_identity_inject_remap_nonsubset_and_ref_rejection() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let a = cx.tys.adt(Def(201), List::EMPTY);
         let b = cx.tys.adt(Def(202), List::EMPTY);
         let c = cx.tys.adt(Def(203), List::EMPTY);
         let d = cx.tys.adt(Def(204), List::EMPTY);
 
-        let Ok(abc) = UnionTy::from_members(&mut cx, &[a, b, c], alloc) else {
+        let Ok(abc) = UnionTy::from_members(&mut cx, &[a, b, c]) else {
             panic!("failed to construct A | B | C");
         };
-        let Ok(ac) = UnionTy::from_members(&mut cx, &[a, c], alloc) else {
+        let Ok(ac) = UnionTy::from_members(&mut cx, &[a, c]) else {
             panic!("failed to construct A | C");
         };
-        let Ok(ad) = UnionTy::from_members(&mut cx, &[a, d], alloc) else {
+        let Ok(ad) = UnionTy::from_members(&mut cx, &[a, d]) else {
             panic!("failed to construct A | D");
         };
-        let Ok(solo_a) = UnionTy::from_members(&mut cx, &[a], alloc) else {
+        let Ok(solo_a) = UnionTy::from_members(&mut cx, &[a]) else {
             panic!("failed to construct solo A");
         };
 
         // 1. Identity: `!` (never), identical union, reordered union `C | A | B`, and solo `A -> { A }`.
-        assert_eq!(plan_try_widen(&mut cx, Ty::NEVER, &abc, alloc), Ok(TryWidenPlan::Identity));
+        assert_eq!(plan_try_widen(&mut cx, Ty::NEVER, &abc), Ok(TryWidenPlan::Identity));
         let abc_ty = abc.to_ty(&mut cx);
-        assert_eq!(plan_try_widen(&mut cx, abc_ty, &abc, alloc), Ok(TryWidenPlan::Identity));
+        assert_eq!(plan_try_widen(&mut cx, abc_ty, &abc), Ok(TryWidenPlan::Identity));
         let cab_list = cx.tys.mk_ty_list(&[c, a, b]);
         let cab_ty = cx.tys.union(cab_list);
-        assert_eq!(plan_try_widen(&mut cx, cab_ty, &abc, alloc), Ok(TryWidenPlan::Identity));
-        assert_eq!(plan_try_widen(&mut cx, a, &solo_a, alloc), Ok(TryWidenPlan::Identity));
+        assert_eq!(plan_try_widen(&mut cx, cab_ty, &abc), Ok(TryWidenPlan::Identity));
+        assert_eq!(plan_try_widen(&mut cx, a, &solo_a), Ok(TryWidenPlan::Identity));
 
         // 2. Single-member `?` injection: `A -> A | B | C`, `B -> A | B | C`, `C -> A | B | C`.
         assert_eq!(
-            plan_try_widen(&mut cx, a, &abc, alloc),
+            plan_try_widen(&mut cx, a, &abc),
             Ok(TryWidenPlan::InjectMember { target_tag: 0 })
         );
         assert_eq!(
-            plan_try_widen(&mut cx, b, &abc, alloc),
+            plan_try_widen(&mut cx, b, &abc),
             Ok(TryWidenPlan::InjectMember { target_tag: 1 })
         );
         assert_eq!(
-            plan_try_widen(&mut cx, c, &abc, alloc),
+            plan_try_widen(&mut cx, c, &abc),
             Ok(TryWidenPlan::InjectMember { target_tag: 2 })
         );
 
@@ -2450,20 +2339,20 @@ use super::{
         let re_b = cx.tys.re_early_param(1);
         let ref_a_str = cx.tys.reference(re_a, Ty::STR, Mutability::Not);
         let ref_b_str = cx.tys.reference(re_b, Ty::STR, Mutability::Not);
-        let Ok(str_or_a) = UnionTy::from_members(&mut cx, &[ref_b_str, a], alloc) else {
+        let Ok(str_or_a) = UnionTy::from_members(&mut cx, &[ref_b_str, a]) else {
             panic!("failed to construct &str | A");
         };
-        let Some(str_tag) = str_or_a.tag_of(&mut cx, ref_a_str, alloc) else {
+        let Some(str_tag) = str_or_a.tag_of(&mut cx, ref_a_str) else {
             panic!("expected &str member tag");
         };
         assert_eq!(
-            plan_try_widen(&mut cx, ref_a_str, &str_or_a, alloc),
+            plan_try_widen(&mut cx, ref_a_str, &str_or_a),
             Ok(TryWidenPlan::InjectMember { target_tag: str_tag })
         );
 
         // 3. Subset `?` widening tag-remap table: `A | C -> A | B | C` => `[0, 2]`.
         let ac_ty = ac.to_ty(&mut cx);
-        let Ok(TryWidenPlan::RemapTags(remap)) = plan_try_widen(&mut cx, ac_ty, &abc, alloc) else {
+        let Ok(TryWidenPlan::RemapTags(remap)) = plan_try_widen(&mut cx, ac_ty, &abc) else {
             panic!("expected RemapTags for A | C -> A | B | C");
         };
         assert_eq!(remap.as_slice(), &[0, 2]);
@@ -2471,19 +2360,19 @@ use super::{
         // Reordered subset `C | A` canonicalizes to `[A, C]` and produces the exact same table.
         let ca_list = cx.tys.mk_ty_list(&[c, a]);
         let ca_ty = cx.tys.union(ca_list);
-        let Ok(TryWidenPlan::RemapTags(remap_ca)) = plan_try_widen(&mut cx, ca_ty, &abc, alloc) else {
+        let Ok(TryWidenPlan::RemapTags(remap_ca)) = plan_try_widen(&mut cx, ca_ty, &abc) else {
             panic!("expected RemapTags for C | A -> A | B | C");
         };
         assert_eq!(remap_ca.as_slice(), &[0, 2]);
 
         // 4. Non-subset rejection for both single error `D` and non-subset union `A | D`.
         assert_eq!(
-            plan_try_widen(&mut cx, d, &abc, alloc),
+            plan_try_widen(&mut cx, d, &abc),
             Err(UnionError::NotSubset { missing_member: d })
         );
         let ad_ty = ad.to_ty(&mut cx);
         assert_eq!(
-            plan_try_widen(&mut cx, ad_ty, &abc, alloc),
+            plan_try_widen(&mut cx, ad_ty, &abc),
             Err(UnionError::NotSubset { missing_member: d })
         );
 
@@ -2493,52 +2382,48 @@ use super::{
         let ref_ref_ac = cx.tys.reference(Region::STATIC, ref_ac, Mutability::Not);
         let ref_abc = cx.tys.reference(Region::STATIC, abc_ty, Mutability::Not);
         let mut_ref_abc = cx.tys.reference(Region::STATIC, abc_ty, Mutability::Mut);
-        let Ok(refs) = UnionTy::from_members(&mut cx, &[ref_abc, mut_ref_abc], alloc) else {
+        let Ok(refs) = UnionTy::from_members(&mut cx, &[ref_abc, mut_ref_abc]) else {
             panic!("invalid reference union fixture");
         };
         for src in [ref_ac, mut_ref_ac] {
-            assert_eq!(plan_try_widen(&mut cx, src, &refs, alloc), Err(UnionError::RefCannotWiden));
+            assert_eq!(plan_try_widen(&mut cx, src, &refs), Err(UnionError::RefCannotWiden));
         }
-        let missing_member = erase_regions(&mut cx, ref_ref_ac, alloc);
+        let missing_member = erase_regions(&mut cx, ref_ref_ac);
         assert_eq!(
-            plan_try_widen(&mut cx, ref_ref_ac, &refs, alloc),
+            plan_try_widen(&mut cx, ref_ref_ac, &refs),
             Err(UnionError::NotSubset { missing_member })
         );
         assert_eq!(
-            plan_try_widen_union(&ac, &abc, WidenMode::ByRef(Mutability::Not), alloc),
+            plan_try_widen_union(&ac, &abc, WidenMode::ByRef(Mutability::Not)),
             Err(UnionError::RefCannotWiden)
         );
     }
 
     #[test]
     fn check_match_exhaustiveness_reports_exhaustive_missing_witnesses_and_dead_arms() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let io_err = cx.tys.adt(Def(301), List::EMPTY);
         let parse_err = cx.tys.adt(Def(302), List::EMPTY);
         let timeout_err = cx.tys.adt(Def(303), List::EMPTY);
         let unknown_err = cx.tys.adt(Def(304), List::EMPTY);
 
-        let Ok(u3) = UnionTy::from_members(&mut cx, &[io_err, parse_err, timeout_err], alloc) else {
+        let Ok(u3) = UnionTy::from_members(&mut cx, &[io_err, parse_err, timeout_err]) else {
             panic!("failed to construct 3-member union");
         };
 
         // 1. Exhaustive: all three concrete members matched explicitly (any order).
-        let arms_all = [
-            MatchArm::member(timeout_err),
-            MatchArm::member(io_err),
-            MatchArm::member(parse_err),
-        ];
+        let arms_all =
+            [MatchArm::member(timeout_err), MatchArm::member(io_err), MatchArm::member(parse_err)];
         assert_eq!(
-            check_match_exhaustiveness(&mut cx, &u3, &arms_all, alloc),
+            check_match_exhaustiveness(&mut cx, &u3, &arms_all),
             Ok(MatchExhaustiveness::Exhaustive)
         );
 
         // 2. Exhaustive: one member + unguarded catch-all residual arm.
         let arms_residual = [MatchArm::member(io_err), MatchArm::catch_all()];
         assert_eq!(
-            check_match_exhaustiveness(&mut cx, &u3, &arms_residual, alloc),
+            check_match_exhaustiveness(&mut cx, &u3, &arms_residual),
             Ok(MatchExhaustiveness::Exhaustive)
         );
 
@@ -2550,14 +2435,14 @@ use super::{
             MatchArm::member(timeout_err),
         ];
         assert_eq!(
-            check_match_exhaustiveness(&mut cx, &u3, &arms_guarded_ok, alloc),
+            check_match_exhaustiveness(&mut cx, &u3, &arms_guarded_ok),
             Ok(MatchExhaustiveness::Exhaustive)
         );
 
         // 4. Non-exhaustive: missing exact canonical witnesses `[ParseErr, TimeoutErr]`.
         let arms_missing = [MatchArm::member(io_err)];
         let Ok(MatchExhaustiveness::MissingMembers(missing)) =
-            check_match_exhaustiveness(&mut cx, &u3, &arms_missing, alloc)
+            check_match_exhaustiveness(&mut cx, &u3, &arms_missing)
         else {
             panic!("expected MissingMembers");
         };
@@ -2570,7 +2455,7 @@ use super::{
             MatchArm::member(timeout_err),
         ];
         let Ok(MatchExhaustiveness::MissingMembers(missing_g)) =
-            check_match_exhaustiveness(&mut cx, &u3, &arms_guarded_only, alloc)
+            check_match_exhaustiveness(&mut cx, &u3, &arms_guarded_only)
         else {
             panic!("expected MissingMembers for guarded-only IoErr arm");
         };
@@ -2584,7 +2469,7 @@ use super::{
             MatchArm::member(timeout_err),
         ];
         let Ok(MatchExhaustiveness::DeadArm(dead_dup)) =
-            check_match_exhaustiveness(&mut cx, &u3, &arms_dup, alloc)
+            check_match_exhaustiveness(&mut cx, &u3, &arms_dup)
         else {
             panic!("expected DeadArm for duplicate IoErr arm");
         };
@@ -2597,7 +2482,7 @@ use super::{
             MatchArm::catch_all(),
         ];
         let Ok(MatchExhaustiveness::DeadArm(dead_after)) =
-            check_match_exhaustiveness(&mut cx, &u3, &arms_after_catchall, alloc)
+            check_match_exhaustiveness(&mut cx, &u3, &arms_after_catchall)
         else {
             panic!("expected DeadArm for arms after catch-all");
         };
@@ -2606,18 +2491,18 @@ use super::{
         // 6. Unknown member arm is rejected with `UnionError::UnknownMember`.
         let arms_unknown = [MatchArm::member(unknown_err)];
         assert_eq!(
-            check_match_exhaustiveness(&mut cx, &u3, &arms_unknown, alloc),
+            check_match_exhaustiveness(&mut cx, &u3, &arms_unknown),
             Err(UnionError::UnknownMember { key: unknown_err })
         );
 
         // 7. Empty union (`!`): 0 arms is exhaustive; a catch-all arm is dead.
-        let empty = UnionTy::empty(alloc);
+        let empty = UnionTy::empty();
         assert_eq!(
-            check_match_exhaustiveness(&mut cx, &empty, &[], alloc),
+            check_match_exhaustiveness(&mut cx, &empty, &[]),
             Ok(MatchExhaustiveness::Exhaustive)
         );
         let Ok(MatchExhaustiveness::DeadArm(dead_empty)) =
-            check_match_exhaustiveness(&mut cx, &empty, &[MatchArm::catch_all()], alloc)
+            check_match_exhaustiveness(&mut cx, &empty, &[MatchArm::catch_all()])
         else {
             panic!("expected DeadArm on empty union catch-all");
         };
@@ -2626,8 +2511,7 @@ use super::{
 
     #[test]
     fn may_overlap_covers_out_ref_pat_and_fn_def_polymorphic_pairs() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
+        let mut cx = TyCx::new_in();
 
         let param_t = cx.tys.param(0);
         let u32_ty = Ty::uint(UintTy::U32);
@@ -2637,28 +2521,29 @@ use super::{
         let out_t = cx.tys.out_ref(Region::STATIC, param_t);
         let out_u32 = cx.tys.out_ref(Region::STATIC, u32_ty);
         let out_i32 = cx.tys.out_ref(Region::STATIC, i32_ty);
-        assert_eq!(may_overlap(&cx.tys, out_t, out_u32, &[], alloc), Ok(true));
-        assert_eq!(may_overlap(&cx.tys, out_u32, out_i32, &[], alloc), Ok(false));
+        assert_eq!(may_overlap(&cx.tys, out_t, out_u32, &[]), Ok(true));
+        assert_eq!(may_overlap(&cx.tys, out_u32, out_i32, &[]), Ok(false));
         assert!(matches!(
-            UnionTy::from_members(&mut cx, &[out_t, out_u32], alloc),
+            UnionTy::from_members(&mut cx, &[out_t, out_u32]),
             Err(UnionError::ParamOverlap { .. })
         ));
-        let bound = DisjointBound::new(&mut cx, param_t, u32_ty, alloc);
-        assert!(UnionTy::from_members_with_policy(
-            &mut cx,
-            &[out_t, out_u32],
-            &[bound],
-            DuplicatePolicy::CollapseIdentical,
-            alloc,
-        )
-        .is_ok());
+        let bound = DisjointBound::new(&mut cx, param_t, u32_ty);
+        assert!(
+            UnionTy::from_members_with_policy(
+                &mut cx,
+                &[out_t, out_u32],
+                &[bound],
+                DuplicatePolicy::CollapseIdentical,
+            )
+            .is_ok()
+        );
 
         // 2. Pattern types `T is ..` and `u32 is ..` with the same range list MAY overlap!
         let pat_t = cx.tys.pat(param_t, List::EMPTY);
         let pat_u32 = cx.tys.pat(u32_ty, List::EMPTY);
-        assert_eq!(may_overlap(&cx.tys, pat_t, pat_u32, &[], alloc), Ok(true));
+        assert_eq!(may_overlap(&cx.tys, pat_t, pat_u32, &[]), Ok(true));
         assert!(matches!(
-            UnionTy::from_members(&mut cx, &[pat_t, pat_u32], alloc),
+            UnionTy::from_members(&mut cx, &[pat_t, pat_u32]),
             Err(UnionError::ParamOverlap { .. })
         ));
 
@@ -2668,7 +2553,7 @@ use super::{
         let fn_t = cx.tys.fn_def(Def(700), args_t);
         let fn_u32 = cx.tys.fn_def(Def(700), args_u32);
         let fn_other = cx.tys.fn_def(Def(701), args_u32);
-        assert_eq!(may_overlap(&cx.tys, fn_t, fn_u32, &[], alloc), Ok(true));
-        assert_eq!(may_overlap(&cx.tys, fn_t, fn_other, &[], alloc), Ok(false));
+        assert_eq!(may_overlap(&cx.tys, fn_t, fn_u32, &[]), Ok(true));
+        assert_eq!(may_overlap(&cx.tys, fn_t, fn_other, &[]), Ok(false));
     }
 }

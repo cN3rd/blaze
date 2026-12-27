@@ -39,19 +39,22 @@
 
 // #![blaze::sans_io]
 
+use alloc::string::String;
+use core::fmt::Write as _;
 use core::net::{IpAddr, SocketAddr};
 
-use blaze_ids::ContentId;
-use blaze_own::Alloc;
+use alloc::alloc::Global;
 use alloc::boxed::Box;
-use blaze_own::FixedString;
-use blaze_own::FixedVec;
-use blaze_own::Int as _;
-use alloc::vec::Vec;
-use blaze_own::cap::{Vec as CapVec, VecDeque};
-use blaze_text::{Put, Show, Writes as _};
+use arrayvec::ArrayString;
+use arrayvec::ArrayVec;
+use blaze_ids::ContentId;
 
-use crate::auth::{AuthToken, ResolveOutcome, ResolvedCredential, UnauthorizedInfo, fixed_truncate};
+use alloc::vec::Vec;
+use alloc::{collections::VecDeque, vec::Vec as CapVec};
+
+use crate::auth::{
+    AuthToken, ResolveOutcome, ResolvedCredential, UnauthorizedInfo, fixed_truncate,
+};
 use crate::index::request;
 use crate::local::{self, AdoptRefused, Miss, Try};
 use crate::pack::{Fixed, Sink};
@@ -62,7 +65,6 @@ use crate::{Plant, planted};
 
 /// crates.io's static host for `.crate` files (its index's `dl`).
 pub const CRATES: &str = "https://static.crates.io/crates/";
-
 
 /// Every bound of a fetch (rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -138,20 +140,20 @@ pub enum Method {
 
 /// Download origin and optional credentials for registry `.crate` downloads (issue #315).
 ///
-/// [`blaze_text::DebugForm`] is guaranteed secret-free because [`AuthToken`] redacts itself.
+/// `Debug` is secret-free because [`AuthToken`] redacts itself.
 pub struct CrateOrigin {
     /// Human-readable registry name (e.g. `"my-private"`, `"crates-io"`), used in 401 errors.
-    pub registry: FixedString<128>,
+    pub registry: ArrayString<128>,
     /// Sparse index URL (e.g. `"sparse+https://registry.example.com/index/"`).
-    pub index_url: FixedString<512>,
+    pub index_url: ArrayString<512>,
     /// `dl` template from the registry's `config.json` (expanded via [`request::crate_url_in`]).
-    pub dl: FixedString<512>,
+    pub dl: ArrayString<512>,
     /// Whether `config.json` declared `"auth-required": true`.
     pub auth_required: bool,
     /// Resolved credential, sent when [`request::should_authenticate`] holds.
     pub credential: Option<ResolvedCredential>,
     /// Description of credential sources checked when `credential` is `None`.
-    pub checked_sources: FixedString<256>,
+    pub checked_sources: ArrayString<256>,
 }
 
 impl CrateOrigin {
@@ -162,7 +164,7 @@ impl CrateOrigin {
         dl: &str,
         auth_required: bool,
         outcome: ResolveOutcome,
-        _alloc: Alloc<'_>,
+        _alloc: Global,
     ) -> CrateOrigin {
         match outcome {
             ResolveOutcome::Found(cred) => CrateOrigin {
@@ -171,7 +173,7 @@ impl CrateOrigin {
                 dl: fixed_truncate(dl),
                 auth_required,
                 credential: Some(cred),
-                checked_sources: FixedString::new(),
+                checked_sources: ArrayString::new(),
             },
             ResolveOutcome::Missing { registry, checked_sources } => CrateOrigin {
                 registry,
@@ -186,7 +188,7 @@ impl CrateOrigin {
 }
 
 /// What the machine asks its driver to do.
-pub enum Effect<'a> {
+pub enum Effect {
     /// One commit of a git repository: fetch `commit` from `repo` with the `git` CLI and answer,
     /// with [`Machine::answered`], the tar `git archive <commit>` writes (at most `most` bytes).
     Git { ask: Ask, repo: String, commit: crate::Oid, most: u64, deadline_ns: u64 },
@@ -204,7 +206,7 @@ pub enum Effect<'a> {
         url: String,
         headers: &'static [(&'static str, &'static str)],
         authorization: Option<Box<AuthToken>>,
-        body: FixedVec<u8, 256>,
+        body: ArrayVec<u8, 256>,
         most: u64,
         deadline_ns: u64,
         https_only: bool,
@@ -213,7 +215,7 @@ pub enum Effect<'a> {
     /// Broadcast/multicast a `BLZP` `HAVE` datagram asking LAN peers which of `hashes`
     /// (at most 32 SHA-256 digests) they hold, tagged with `nonce`. Fire-and-forget at `t = 0`:
     /// never delays `static.crates.io`, and a driver without UDP simply ignores it.
-    PeerProbe { nonce: u64, hashes: FixedVec<[u8; 32], HAVE_MAX_HASHES> },
+    PeerProbe { nonce: u64, hashes: ArrayVec<[u8; 32], HAVE_MAX_HASHES> },
     /// Cancel an in-flight HTTP request (`ask`) after a race loss, a ban or a deadline.
     Cancel { ask: Ask },
     /// Keep `record` at `key`, whole or not at all: answer with [`Machine::stored`].
@@ -296,7 +298,10 @@ struct LocalTry {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reply<'b> {
     /// The final answer after redirects, its whole body.
-    Body { status: u16, bytes: &'b [u8] },
+    Body {
+        status: u16,
+        bytes: &'b [u8],
+    },
     Failed(NetFailure),
 }
 
@@ -339,13 +344,23 @@ pub enum StoreFailure {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Why {
     /// The server answered `status` to the one try (D172).
-    Status { status: u16 },
+    Status {
+        status: u16,
+    },
     /// The one try had no answer (D172).
-    Net { failure: NetFailure },
+    Net {
+        failure: NetFailure,
+    },
     /// A body longer than its limit came anyway.
-    TooBig { most: u64, got: u64 },
+    TooBig {
+        most: u64,
+        got: u64,
+    },
     /// The `.crate`'s SHA-256 is not the lock's.
-    Mismatch { want: [u8; 32], got: [u8; 32] },
+    Mismatch {
+        want: [u8; 32],
+        got: [u8; 32],
+    },
     Unpack(UnpackError),
     Store(StoreFailure),
 }
@@ -355,25 +370,46 @@ pub enum Why {
 fn request_refused(reason: request::NameRefused) -> Why {
     use request::NameRefused;
     match reason {
-        NameRefused::Empty | NameRefused::Char { .. } | NameRefused::TooLong { .. }
+        NameRefused::Empty
+        | NameRefused::Char { .. }
+        | NameRefused::TooLong { .. }
         | NameRefused::UrlTooLong => Why::Net { failure: NetFailure::Refused },
     }
 }
 
-impl Show for Why {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl core::fmt::Display for Why {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Why::Status { status: 401 } => out.str("401 Unauthorized: the registry requires valid credentials"),
-            Why::Status { status } => out.str("the server answered ").int(*status),
-            Why::Net { failure } => out.str(failure.name()),
-            Why::TooBig { most, got } => out.str("an answer of ").byte_count(*got).str(", past its limit of ").byte_count(*most),
-            Why::Mismatch { want, got } => {
-                out.str("its sha256 is ").hex_bytes(got).str(", not the lock's ").hex_bytes(want)
+            Why::Status { status: 401 } => {
+                write!(out, "{}", "401 Unauthorized: the registry requires valid credentials")?
             }
-            Why::Unpack(why) => out.show(why),
-            Why::Store(StoreFailure::Io) => out.str("the store did not keep it: a write failed"),
-            Why::Store(StoreFailure::Full) => out.str("the store did not keep it: the disk is full"),
+            Why::Status { status } => write!(out, "{}{}", "the server answered ", *status)?,
+            Why::Net { failure } => write!(out, "{}", failure.name())?,
+            Why::TooBig { most, got } => write!(
+                out,
+                "{}{}{}{}",
+                "an answer of ",
+                format_args!("{} B", *got),
+                ", past its limit of ",
+                format_args!("{} B", *most)
+            )?,
+            Why::Mismatch { want, got } => write!(
+                out,
+                "{}{}{}{}",
+                "its sha256 is ",
+                const_hex::display(got),
+                ", not the lock's ",
+                const_hex::display(want)
+            )?,
+            Why::Unpack(why) => write!(out, "{}", why)?,
+            Why::Store(StoreFailure::Io) => {
+                write!(out, "{}", "the store did not keep it: a write failed")?
+            }
+            Why::Store(StoreFailure::Full) => {
+                write!(out, "{}", "the store did not keep it: the disk is full")?
+            }
         };
+        Ok(())
     }
 }
 
@@ -384,19 +420,24 @@ pub enum Outcome {
     /// The store held its record: nothing was asked.
     Present,
     /// Fetched, checked and kept: `down` bytes downloaded, `files` and `bytes` in the record.
-    Fetched { down: u64, files: u32, bytes: u64 },
+    Fetched {
+        down: u64,
+        files: u32,
+        bytes: u64,
+    },
     Failed(Why),
 }
 
 /// A unit's failure and the unit, for printing.
-pub struct Failed<'u, 'l, 'a> {
-    pub unit: &'u Unit<'l, 'a>,
+pub struct Failed<'u, 'l> {
+    pub unit: &'u Unit<'l>,
     pub why: &'u Why,
 }
 
-impl Show for Failed<'_, '_, '_> {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
-        out.show(self.unit).str(": ").show(self.why);
+impl core::fmt::Display for Failed<'_, '_> {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(out, "{}{}{}", self.unit, ": ", self.why)?;
+        Ok(())
     }
 }
 
@@ -420,7 +461,11 @@ enum Phase {
     /// driver keeps the archive's bytes until [`Machine::adopt_into`].
     Adopting,
     Ready(Step),
-    Asked { step: Step, seq: u32, deadline: u64 },
+    Asked {
+        step: Step,
+        seq: u32,
+        deadline: u64,
+    },
     /// WAN request failed (deferred in `wan_deferred`), waiting on a queued or active LAN request.
     WaitingPeer,
     ReserveQueued,
@@ -435,9 +480,19 @@ impl Phase {
     fn wan_deadline(self) -> Option<u64> {
         match self {
             Self::Asked { deadline, .. } => Some(deadline),
-            Self::Idle | Self::Wanted | Self::Looking | Self::LocalQueued | Self::Local
-            | Self::Adopting | Self::Ready(_) | Self::WaitingPeer | Self::ReserveQueued
-            | Self::Reserving | Self::PutQueued | Self::Storing(_) | Self::Done => None,
+            Self::Idle
+            | Self::Wanted
+            | Self::Looking
+            | Self::LocalQueued
+            | Self::Local
+            | Self::Adopting
+            | Self::Ready(_)
+            | Self::WaitingPeer
+            | Self::ReserveQueued
+            | Self::Reserving
+            | Self::PutQueued
+            | Self::Storing(_)
+            | Self::Done => None,
         }
     }
 }
@@ -477,9 +532,9 @@ struct State {
 }
 
 /// The machine: see the module.
-pub struct Machine<'p, 'l, 'a> {
-    units: &'p [Unit<'l, 'a>],
-    buffers: Buffers<'a>,
+pub struct Machine<'p, 'l> {
+    units: &'p [Unit<'l>],
+    buffers: Buffers,
     limits: Limits,
     peer_wins: u64,
     rejected_peers: u64,
@@ -493,7 +548,7 @@ pub struct Machine<'p, 'l, 'a> {
 }
 
 // Keep teardown independent of the machine's borrowed plan.
-struct Buffers<'a> {
+struct Buffers {
     states: CapVec<State>,
     outcomes: CapVec<Outcome>,
     /// Optional per-unit registry download origin and credentials (for private/auth-required
@@ -529,40 +584,15 @@ struct Buffers<'a> {
     banned_peers: CapVec<IpAddr>,
     puts: VecDeque<(u32, Made, Vec<u8>)>,
     reserves: VecDeque<(u32, ContentId, u64)>,
-    alloc: Alloc<'a>,
+    alloc: Global,
 }
 
 // All internal buffers grow under this one grant. Queued records keep their
 // own allocator because ownership passes directly to Effect::Put.
-impl Drop for Buffers<'_> {
-    fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.states.clear(); self.states.shrink_to_fit();
-            self.outcomes.clear(); self.outcomes.shrink_to_fit();
-            self.crate_origins.clear(); self.crate_origins.shrink_to_fit();
-            self.unauthorized.clear(); self.unauthorized.shrink_to_fit();
-            self.tried.clear(); self.tried.shrink_to_fit();
-            self.wan_deferred.clear(); self.wan_deferred.shrink_to_fit();
-            self.asked.clear(); self.asked.shrink_to_fit();
-            self.peer_asked.clear(); self.peer_asked.shrink_to_fit();
-            self.probes.clear(); self.probes.shrink_to_fit();
-            self.banned_peers.clear(); self.banned_peers.shrink_to_fit();
-            self.probe_units.clear(); self.probe_units.shrink_to_fit();
-            core::mem::replace(&mut self.lookups, VecDeque::new()).free(alloc);
-            core::mem::replace(&mut self.locals, VecDeque::new()).free(alloc);
-            core::mem::replace(&mut self.ready, VecDeque::new()).free(alloc);
-            core::mem::replace(&mut self.peer_ready, VecDeque::new()).free(alloc);
-            core::mem::replace(&mut self.unprobed, VecDeque::new()).free(alloc);
-            core::mem::replace(&mut self.cancels, VecDeque::new()).free(alloc);
-            core::mem::replace(&mut self.puts, VecDeque::new()).free(alloc);
-            core::mem::replace(&mut self.reserves, VecDeque::new()).free(alloc);
-        }
-    }
-}
 
-impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
+impl<'p, 'l> Machine<'p, 'l> {
     /// A machine wanting every unit of `units`, in order: a whole lock's fetch.
-    pub fn new(units: &'p [Unit<'l, 'a>], limits: Limits, alloc: Alloc<'a>) -> Machine<'p, 'l, 'a> {
+    pub fn new(units: &'p [Unit<'l>], limits: Limits, alloc: Global) -> Machine<'p, 'l> {
         let mut machine = Machine::wanting(units, limits, alloc);
         for idx in 0..units.len() {
             if let Ok(unit) = u32::try_from(idx) {
@@ -582,7 +612,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     /// A machine over `units` wanting none yet: each is fetched once [`Machine::want`] names
     /// it, so a command whose `Fetch` tasks stand on their records asks for nothing, and one
     /// that runs a few shares one budget and one set of in-flight limits among them.
-    pub fn wanting(units: &'p [Unit<'l, 'a>], limits: Limits, alloc: Alloc<'a>) -> Machine<'p, 'l, 'a> {
+    pub fn wanting(units: &'p [Unit<'l>], limits: Limits, alloc: Global) -> Machine<'p, 'l> {
         let mut limits = limits;
         limits.crate_most = limits.crate_most.min(Limits::REAL.crate_most);
         limits.advert_most = limits.advert_most.min(Limits::REAL.advert_most);
@@ -652,7 +682,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     /// Configures a per-unit registry download origin and optional credentials for `unit`.
     pub fn set_crate_origin(&mut self, unit: u32, origin: CrateOrigin) {
-        let idx = unit.widen_to::<usize>();
+        let idx = (unit as usize);
         if let Some(slot) = self.buffers.crate_origins.get_mut(idx) {
             *slot = Some(Box::new(origin));
         }
@@ -666,12 +696,13 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     /// Structured, secret-free 401 diagnostic for `unit` when its request received HTTP 401.
     pub fn unauthorized(&self, unit: u32) -> Option<&UnauthorizedInfo> {
-        let idx = unit.widen_to::<usize>();
+        let idx = (unit as usize);
         self.buffers.unauthorized.get(idx)?.as_ref()
     }
 
     fn origin_for(&self, idx: usize) -> Option<&CrateOrigin> {
-        self.buffers.crate_origins
+        self.buffers
+            .crate_origins
             .get(idx)
             .and_then(|o| o.as_deref())
             .or(self.buffers.default_crate_origin.as_deref())
@@ -699,14 +730,15 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             let mut source = String::new();
             if token_sent {
                 if let Some(cred) = origin.credential.as_ref() {
-                    cred.source.show(&mut source);
+                    write!(source, "{}", cred.source).expect("writing credential source");
                 } else {
-                    source.str("configured credentials");
+                    write!(source, "{}", "configured credentials").expect("writing formatted text");
                 }
             } else if !origin.checked_sources.is_empty() {
-                source.str(origin.checked_sources.as_str());
+                write!(source, "{}", origin.checked_sources.as_str())
+                    .expect("writing formatted text");
             } else {
-                source.str("none configured");
+                write!(source, "{}", "none configured").expect("writing formatted text");
             }
             UnauthorizedInfo::new(registry, source.as_str(), token_sent)
         } else {
@@ -716,29 +748,29 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     /// The next effect to do at `now`, or `None` until a completion comes or
     /// [`Machine::next_deadline`] passes.
-    pub fn poll(&mut self, now: u64) -> Option<Effect<'a>> {
+    pub fn poll(&mut self, now: u64) -> Option<Effect> {
         self.expire(now);
         if let Some(ask) = self.buffers.cancels.pop_front() {
             return Some(Effect::Cancel { ask });
         }
         if let Some(unit) = self.buffers.lookups.pop_front() {
-            let idx = unit.widen_to::<usize>();
+            let idx = (unit as usize);
             let key = self.units.get(idx)?.key();
             self.buffers.states.get_mut(idx)?.phase = Phase::Looking;
             return Some(Effect::Lookup { unit, key });
         }
         if let Some(unit) = self.buffers.locals.pop_front() {
-            self.buffers.states.get_mut(unit.widen_to::<usize>())?.phase = Phase::Local;
+            self.buffers.states.get_mut((unit as usize))?.phase = Phase::Local;
             return Some(Effect::Local { unit });
         }
         if let Some((unit, made, record)) = self.buffers.puts.pop_front() {
-            let idx = unit.widen_to::<usize>();
+            let idx = (unit as usize);
             self.buffers.states.get_mut(idx)?.phase = Phase::Storing(made);
             let key = self.units.get(idx)?.key();
             return Some(Effect::Put { unit, key, record });
         }
         if let Some((unit, key, room)) = self.buffers.reserves.pop_front() {
-            self.buffers.states.get_mut(unit.widen_to::<usize>())?.phase = Phase::Reserving;
+            self.buffers.states.get_mut((unit as usize))?.phase = Phase::Reserving;
             return Some(Effect::Reserve { unit, key, room });
         }
         // Emit a fire-and-forget LAN UDP `HAVE` probe batch (at most 32 hashes) at `t = 0`
@@ -761,14 +793,16 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         while let Some(&unit) = self.buffers.ready.front() {
             // A peer can finish before this WAN request gets a slot. Discard that
             // entry once here instead of scanning the entire queue on each win.
-            let state = self.buffers.states.get(unit.widen_to::<usize>())?;
+            let state = self.buffers.states.get((unit as usize))?;
             let Phase::Ready(step) = state.phase else {
                 self.buffers.ready.pop_front();
                 continue;
             };
             let most = if state.most != 0 { state.most } else { self.first_most(step) };
             let alone = self.in_flight == 0;
-            if alone || self.in_flight.checked_add(most).is_some_and(|n| n <= self.limits.bytes_most) {
+            if alone
+                || self.in_flight.checked_add(most).is_some_and(|n| n <= self.limits.bytes_most)
+            {
                 self.buffers.ready.pop_front();
                 match self.ask(unit, step, most, now) {
                     Ok(effect) => return Some(effect),
@@ -785,34 +819,40 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     /// Batches up to [`HAVE_MAX_HASHES`] unprobed `Unit::Crate` units currently in `ready`
     /// into one [`Effect::PeerProbe`].
-    fn next_peer_probe(&mut self) -> Option<Effect<'a>> {
+    fn next_peer_probe(&mut self) -> Option<Effect> {
         let first = self.buffers.probe_units.len();
-        let mut hashes = FixedVec::<[u8; 32], HAVE_MAX_HASHES>::new();
+        let mut hashes = ArrayVec::<[u8; 32], HAVE_MAX_HASHES>::new();
         while !hashes.is_full() {
             let Some(unit) = self.buffers.unprobed.pop_front() else { break };
-            let idx = unit.widen_to::<usize>();
+            let idx = (unit as usize);
             // Never broadcast private / authenticated registry crate checksums over LAN UDP.
             if self.is_private_or_authenticated(idx) {
                 continue;
             }
             if let Some(&Unit::Crate { sha256, .. }) = self.units.get(idx) {
-                if hashes.try_push(sha256).is_err() { break; }
-                {  self.buffers.probe_units.push(unit); }
+                if hashes.try_push(sha256).is_err() {
+                    break;
+                }
+                {
+                    self.buffers.probe_units.push(unit);
+                }
             }
         }
         if hashes.is_empty() {
             return None;
         }
         // Batches are append-only and each consumes at least one distinct u32 unit.
-        {  self.buffers.probes.push(first..self.buffers.probe_units.len()); }
-        let nonce = self.buffers.probes.len().widen_to::<u64>();
+        {
+            self.buffers.probes.push(first..self.buffers.probe_units.len());
+        }
+        let nonce = (self.buffers.probes.len() as u64);
         Some(Effect::PeerProbe { nonce, hashes })
     }
 
     /// With a shared slot available, launch the next eligible peer request if its bytes fit.
-    fn next_peer_http(&mut self, now: u64) -> Option<Effect<'a>> {
+    fn next_peer_http(&mut self, now: u64) -> Option<Effect> {
         while let Some(&unit) = self.buffers.peer_ready.front() {
-            let idx = unit.widen_to::<usize>();
+            let idx = (unit as usize);
             let state = *self.buffers.states.get(idx)?;
             let Some(pending) = state.pending_peer else {
                 // The WAN request won before this candidate got a slot.
@@ -821,7 +861,9 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             };
             let eligible = matches!(
                 state.phase,
-                Phase::Ready(Step::Crate) | Phase::Asked { step: Step::Crate, .. } | Phase::WaitingPeer
+                Phase::Ready(Step::Crate)
+                    | Phase::Asked { step: Step::Crate, .. }
+                    | Phase::WaitingPeer
             ) && state.peer.is_none()
                 && !self.is_peer_banned(pending.peer.ip());
             // Repeated peer resizes must leave sequence numbers for all three WAN attempts.
@@ -833,7 +875,9 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             }
             let most = if pending.most != 0 { pending.most } else { self.first_most(Step::Crate) };
             let alone = self.in_flight == 0;
-            if !alone && !self.in_flight.checked_add(most).is_some_and(|n| n <= self.limits.bytes_most) {
+            if !alone
+                && !self.in_flight.checked_add(most).is_some_and(|n| n <= self.limits.bytes_most)
+            {
                 // Byte budget tight right now; wait without blocking WAN.
                 break;
             }
@@ -851,14 +895,16 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             let seq = st.seq;
             st.peer = Some(PeerFlight { seq, peer: pending.peer, most, deadline });
             self.hold(most);
-            {  self.buffers.peer_asked.push(unit); }
+            {
+                self.buffers.peer_asked.push(unit);
+            }
             return Some(Effect::Http {
                 ask: Ask { unit, seq },
                 method: Method::Get,
                 url,
                 headers: &[],
                 authorization: None,
-                body: FixedVec::new(),
+                body: ArrayVec::new(),
                 most,
                 deadline_ns: deadline,
                 https_only: false,
@@ -885,7 +931,11 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             return;
         }
         let probe = match usize::try_from(has.nonce) {
-            Ok(n) if n > 0 => self.buffers.probes.get(n - 1).and_then(|range| self.buffers.probe_units.get(range.clone())),
+            Ok(n) if n > 0 => self
+                .buffers
+                .probes
+                .get(n - 1)
+                .and_then(|range| self.buffers.probe_units.get(range.clone())),
             Ok(_) | Err(_) => None,
         };
         let Some(probe) = probe else {
@@ -902,7 +952,9 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             let Some(state) = self.buffers.states.get_mut(idx) else { continue };
             let eligible = matches!(
                 state.phase,
-                Phase::Ready(Step::Crate) | Phase::Asked { step: Step::Crate, .. } | Phase::WaitingPeer
+                Phase::Ready(Step::Crate)
+                    | Phase::Asked { step: Step::Crate, .. }
+                    | Phase::WaitingPeer
             ) && state.peer.is_none();
             if !eligible {
                 continue;
@@ -918,7 +970,10 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     most: 0,
                     active_transfers: has.active_transfers,
                 });
-                { let alloc = self.buffers.alloc; self.buffers.peer_ready.push_back(unit, alloc); }
+                {
+                    let alloc = self.buffers.alloc;
+                    self.buffers.peer_ready.push_back(unit);
+                }
             }
         }
     }
@@ -940,20 +995,25 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     fn ban_peer(&mut self, ip: IpAddr) {
         if !self.is_peer_banned(ip) {
-            {  self.buffers.banned_peers.push(ip); }
+            {
+                self.buffers.banned_peers.push(ip);
+            }
         }
         // A resized peer request can be the only remaining work for a unit.
         // Settle its deferred failure even if no further HTTP slot opens.
         for _ in 0..self.buffers.peer_ready.len() {
             let Some(unit) = self.buffers.peer_ready.pop_front() else { break };
-            let idx = unit.widen_to::<usize>();
+            let idx = (unit as usize);
             let Some(state) = self.buffers.states.get_mut(idx) else { return };
             if let Some(pending) = state.pending_peer {
                 if pending.peer.ip() == ip {
                     state.pending_peer = None;
                     self.finish_peer_failure(unit);
                 } else {
-                    { let alloc = self.buffers.alloc; self.buffers.peer_ready.push_back(unit, alloc); }
+                    {
+                        let alloc = self.buffers.alloc;
+                        self.buffers.peer_ready.push_back(unit);
+                    }
                 }
             }
         }
@@ -963,11 +1023,18 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 at += 1;
                 continue;
             };
-            let flight = self.buffers.states.get_mut(idx).and_then(|st| st.peer.take_if(|pf| pf.peer.ip() == ip));
+            let flight = self
+                .buffers
+                .states
+                .get_mut(idx)
+                .and_then(|st| st.peer.take_if(|pf| pf.peer.ip() == ip));
             if let Some(pf) = flight {
                 self.buffers.peer_asked.swap_remove(at);
                 self.in_flight -= pf.most;
-                { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }, alloc); }
+                {
+                    let alloc = self.buffers.alloc;
+                    self.buffers.cancels.push_back(Ask { unit, seq: pf.seq });
+                }
                 self.finish_peer_failure(unit);
             } else {
                 at += 1;
@@ -982,18 +1049,19 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         if let Some(pf) = state.peer.take() {
             self.buffers.peer_asked.retain_mut(|u| *u != unit);
             self.in_flight -= pf.most;
-            { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }, alloc); }
+            {
+                let alloc = self.buffers.alloc;
+                self.buffers.cancels.push_back(Ask { unit, seq: pf.seq });
+            }
         }
     }
 
     fn finish_peer_failure(&mut self, unit: u32) {
         let Ok(idx) = usize::try_from(unit) else { return };
         let Some(&st) = self.buffers.states.get(idx) else { return };
-        if st.phase == Phase::WaitingPeer
-            && st.peer.is_none()
-            && st.pending_peer.is_none()
-        {
-            let why = self.buffers
+        if st.phase == Phase::WaitingPeer && st.peer.is_none() && st.pending_peer.is_none() {
+            let why = self
+                .buffers
                 .wan_deferred
                 .get_mut(idx)
                 .and_then(Option::take)
@@ -1015,7 +1083,11 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     }
 
     fn first_most(&self, step: Step) -> u64 {
-        let first = if step == Step::GitFetch { self.limits.git_first_most } else { self.limits.first_most };
+        let first = if step == Step::GitFetch {
+            self.limits.git_first_most
+        } else {
+            self.limits.first_most
+        };
         self.most(step).min(first)
     }
 
@@ -1035,7 +1107,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             self.fail(unit, Why::TooBig { most: u64::MAX - self.in_flight, got: bytes });
             return None;
         }
-        let state = self.buffers.states.get_mut(unit.widen_to::<usize>())?;
+        let state = self.buffers.states.get_mut((unit as usize))?;
         state.held = bytes;
         state.phase = phase;
         self.hold(bytes);
@@ -1043,13 +1115,21 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     }
 
     fn queue_record(&mut self, unit: u32, record: Vec<u8>, made: Made) {
-        if self.hold_for(unit, record.len().widen_to::<u64>(), Phase::PutQueued).is_some() {
-            { let alloc = self.buffers.alloc; self.buffers.puts.push_back((unit, made, record), alloc); }
+        if self.hold_for(unit, (record.len() as u64), Phase::PutQueued).is_some() {
+            {
+                let alloc = self.buffers.alloc;
+                self.buffers.puts.push_back((unit, made, record));
+            }
         }
     }
 
-    fn take_room<'m>(&mut self, unit: u32, held: u64, room: Result<&'m mut [u8], StoreFailure>) -> Option<&'m mut [u8]> {
-        self.buffers.states.get_mut(unit.widen_to::<usize>())?.held = 0;
+    fn take_room<'m>(
+        &mut self,
+        unit: u32,
+        held: u64,
+        room: Result<&'m mut [u8], StoreFailure>,
+    ) -> Option<&'m mut [u8]> {
+        self.buffers.states.get_mut((unit as usize))?.held = 0;
         self.in_flight -= held;
         match room {
             Ok(room) => Some(room),
@@ -1064,10 +1144,13 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     /// outcome before [`Machine::is_done`] is true again. False, and nothing done, for a unit
     /// that is not one of the machine's or is wanted already.
     pub fn want(&mut self, unit: u32) -> bool {
-        match self.buffers.states.get_mut(unit.widen_to::<usize>()) {
+        match self.buffers.states.get_mut((unit as usize)) {
             Some(state) if state.phase == Phase::Idle => {
                 state.phase = Phase::Wanted;
-                { let alloc = self.buffers.alloc; self.buffers.lookups.push_back(unit, alloc); }
+                {
+                    let alloc = self.buffers.alloc;
+                    self.buffers.lookups.push_back(unit);
+                }
                 self.left += 1;
                 true
             }
@@ -1077,7 +1160,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     /// The store holds `unit`'s record, or not.
     pub fn looked(&mut self, unit: u32, held: bool) {
-        let Some(state) = self.buffers.states.get_mut(unit.widen_to::<usize>()) else { return };
+        let Some(state) = self.buffers.states.get_mut((unit as usize)) else { return };
         if state.phase != Phase::Looking {
             self.stale = self.stale.saturating_add(1);
             return;
@@ -1086,12 +1169,15 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             self.finish(unit, Outcome::Present);
             return;
         }
-        let Some(source) = self.units.get(unit.widen_to::<usize>()) else { return };
+        let Some(source) = self.units.get((unit as usize)) else { return };
         match source {
             // The order's second place before the network: this machine's archives.
             Unit::Crate { .. } => {
                 state.phase = Phase::LocalQueued;
-                { let alloc = self.buffers.alloc; self.buffers.locals.push_back(unit, alloc); }
+                {
+                    let alloc = self.buffers.alloc;
+                    self.buffers.locals.push_back(unit);
+                }
             }
             Unit::Git { .. } => {
                 if self.limits.in_flight_most == 0 {
@@ -1099,26 +1185,26 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     return;
                 }
                 state.phase = Phase::Ready(Step::GitFetch);
-                { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit, alloc); }
+                {
+                    let alloc = self.buffers.alloc;
+                    self.buffers.ready.push_back(unit);
+                }
             }
         }
     }
 
     /// The unit `unit` names: what [`Effect::Local`]'s driver looks for.
     /// An out-of-range id returns a Git unit with an empty repository, zero OID and no packages.
-    pub fn unit(&self, unit: u32) -> &'p Unit<'l, 'a> {
+    pub fn unit(&self, unit: u32) -> &'p Unit<'l> {
         // An invalid id must never alias a real dependency, even for an empty plan.
-        const INVALID: &Unit<'static, 'static> = &Unit::Git {
-            repo: "",
-            commit: crate::Oid([0; 20]),
-            packages: 0,
-        };
-        self.units.get(unit.widen_to::<usize>()).unwrap_or(INVALID)
+        const INVALID: &Unit<'static> =
+            &Unit::Git { repo: "", commit: crate::Oid([0; 20]), packages: 0 };
+        self.units.get((unit as usize)).unwrap_or(INVALID)
     }
 
     /// The allocator the machine's buffers come from: a driver's buffer for a local archive is
     /// made in it.
-    pub fn alloc(&self) -> Alloc<'a> {
+    pub fn alloc(&self) -> Global {
         self.buffers.alloc
     }
 
@@ -1128,7 +1214,9 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     /// driver to reserve it now ([`Adopt::Reserve`]). Absent, unreadable or refused, the try is
     /// kept ([`Machine::tried`]) and the unit goes on to HTTPS.
     pub fn local_found(&mut self, unit: u32, found: LocalArchive, archive: &[u8]) -> Adopt {
-        let Some(state) = self.buffers.states.get(unit.widen_to::<usize>()).copied() else { return Adopt::Done };
+        let Some(state) = self.buffers.states.get((unit as usize)).copied() else {
+            return Adopt::Done;
+        };
         if state.phase != Phase::Local {
             self.stale = self.stale.saturating_add(1);
             return Adopt::Done;
@@ -1136,24 +1224,30 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         match found {
             LocalArchive::Absent => self.to_network(unit, Miss::Absent, None),
             LocalArchive::Unreadable { why } => self.to_network(unit, Miss::Unreadable, Some(why)),
-            LocalArchive::Found if archive.len().widen_to::<u64>() > self.limits.crate_most => {
-                self.to_network(unit, Miss::Unreadable, Some("local archive exceeds download limit"));
+            LocalArchive::Found if (archive.len() as u64) > self.limits.crate_most => {
+                self.to_network(
+                    unit,
+                    Miss::Unreadable,
+                    Some("local archive exceeds download limit"),
+                );
             }
             LocalArchive::Found => {
                 let room = unpack::crate_room(archive, &self.limits.unpack);
                 if room.stated >= self.limits.reserve_from {
                     // Made in place: the archive's bytes, still the driver's, are held against
                     // the budget until `adopt_into`.
-                    let Some(source) = self.units.get(unit.widen_to::<usize>()) else { return Adopt::Done };
+                    let Some(source) = self.units.get((unit as usize)) else { return Adopt::Done };
                     let key = source.key();
-                    if self.hold_for(unit, archive.len().widen_to::<u64>(), Phase::Adopting).is_none() {
+                    if self.hold_for(unit, (archive.len() as u64), Phase::Adopting).is_none() {
                         return Adopt::Done;
                     }
                     return Adopt::Reserve { key, room: room.most };
                 }
                 match self.adopt(unit, archive, Vec::new()) {
                     Ok((record, made)) => {
-                        let Some(state) = self.buffers.states.get_mut(unit.widen_to::<usize>()) else { return Adopt::Done };
+                        let Some(state) = self.buffers.states.get_mut((unit as usize)) else {
+                            return Adopt::Done;
+                        };
                         state.adopted = true;
                         self.queue_record(unit, record, made);
                     }
@@ -1170,21 +1264,26 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     /// finish it at, then answer [`Machine::stored`]; `None`, the reservation is abandoned and
     /// the unit failed (the store's [`Why`]), went on to HTTPS (the archive refused, the try
     /// kept), or the call was stale.
-    pub fn adopt_into(&mut self, unit: u32, archive: &[u8], room: Result<&mut [u8], StoreFailure>) -> Option<u64> {
-        let state = self.buffers.states.get(unit.widen_to::<usize>()).copied()?;
+    pub fn adopt_into(
+        &mut self,
+        unit: u32,
+        archive: &[u8],
+        room: Result<&mut [u8], StoreFailure>,
+    ) -> Option<u64> {
+        let state = self.buffers.states.get((unit as usize)).copied()?;
         if state.phase != Phase::Adopting {
             self.stale = self.stale.saturating_add(1);
             return None;
         }
         let room = self.take_room(unit, state.held, room)?;
-        if archive.len().widen_to::<u64>() > state.held {
+        if (archive.len() as u64) > state.held {
             self.to_network(unit, Miss::Unreadable, Some("local archive grew after reservation"));
             return None;
         }
         match self.adopt(unit, archive, Fixed::new(room)) {
             Ok((out, made)) => {
                 let len = out.written();
-                self.buffers.states.get_mut(unit.widen_to::<usize>())?.adopted = true;
+                self.buffers.states.get_mut((unit as usize))?.adopted = true;
                 self.hold_for(unit, len, Phase::Storing(made))?;
                 Some(len)
             }
@@ -1199,44 +1298,50 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     /// [`local::adopt_in`] alone, which compares its SHA-256 with the lock's before a byte is
     /// inflated.
     fn adopt<S: Sink>(&self, unit: u32, archive: &[u8], out: S) -> Result<(S, Made), AdoptRefused> {
-        let unit = self.units.get(unit.widen_to::<usize>()).ok_or(AdoptRefused::NotACrate)?;
+        let unit = self.units.get((unit as usize)).ok_or(AdoptRefused::NotACrate)?;
         local::adopt_in(unit, archive, &self.limits.unpack, out, self.buffers.alloc)
     }
 
     /// The local step gave nothing adopted: the try is kept and `unit` goes on to the order's
     /// next place, the registry over HTTPS (never this place again).
     fn to_network(&mut self, unit: u32, miss: Miss, why: Option<&'static str>) {
-        let Some(tried) = self.buffers.tried.get_mut(unit.widen_to::<usize>()) else { return };
+        let Some(tried) = self.buffers.tried.get_mut((unit as usize)) else { return };
         *tried = Some(LocalTry { miss, why });
         if self.limits.in_flight_most == 0 {
             self.fail(unit, Why::Net { failure: NetFailure::Refused });
             return;
         }
         if self.limits.peer_race {
-            { let alloc = self.buffers.alloc; self.buffers.unprobed.push_back(unit, alloc); }
+            {
+                let alloc = self.buffers.alloc;
+                self.buffers.unprobed.push_back(unit);
+            }
         }
-        let Some(state) = self.buffers.states.get_mut(unit.widen_to::<usize>()) else { return };
+        let Some(state) = self.buffers.states.get_mut((unit as usize)) else { return };
         state.phase = Phase::Ready(Step::Crate);
-        { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit, alloc); }
+        {
+            let alloc = self.buffers.alloc;
+            self.buffers.ready.push_back(unit);
+        }
     }
 
     /// What the local step gave `unit` when it adopted nothing, as one try of the finding that
     /// names every place ([`local::Tried`]); `None` when it was not asked or adopted.
     pub fn tried(&self, unit: u32) -> Option<Try<'static>> {
-        let tried = self.buffers.tried.get(unit.widen_to::<usize>())?.as_ref()?;
+        let tried = self.buffers.tried.get((unit as usize))?.as_ref()?;
         Some(Try { place: local::CARGO_CACHE, miss: tried.miss.clone() })
     }
 
     /// Why `unit`'s local archive could not be read ([`LocalArchive::Unreadable`]), as the IO
     /// said.
     pub fn unreadable(&self, unit: u32) -> Option<&'static str> {
-        self.buffers.tried.get(unit.widen_to::<usize>())?.as_ref()?.why
+        self.buffers.tried.get((unit as usize))?.as_ref()?.why
     }
 
     /// Whether `unit`'s record was made from an archive found on this machine (its outcome is
     /// [`Outcome::Fetched`] with `down` 0) rather than downloaded.
     pub fn adopted(&self, unit: u32) -> bool {
-        self.buffers.states.get(unit.widen_to::<usize>()).is_some_and(|state| state.adopted)
+        self.buffers.states.get((unit as usize)).is_some_and(|state| state.adopted)
     }
 
     /// The answer to `ask`. No time is taken: nothing waits on an answer (no backoff, D172), and
@@ -1273,16 +1378,24 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                         return;
                     }
                     Some(said) if first && said > state.most => said,
-                    Some(_) | None if limit.min(self.limits.bytes_most) > state.most => limit.min(self.limits.bytes_most),
+                    Some(_) | None if limit.min(self.limits.bytes_most) > state.most => {
+                        limit.min(self.limits.bytes_most)
+                    }
                     Some(_) | None => {
-                        self.wan_fail_or_wait(unit, Why::Net { failure: NetFailure::TooBig { said } });
+                        self.wan_fail_or_wait(
+                            unit,
+                            Why::Net { failure: NetFailure::TooBig { said } },
+                        );
                         return;
                     }
                 };
                 let Some(state) = self.buffers.states.get_mut(idx) else { return };
                 state.most = most;
                 state.phase = Phase::Ready(step);
-                { let alloc = self.buffers.alloc; self.buffers.ready.push_back(unit, alloc); }
+                {
+                    let alloc = self.buffers.alloc;
+                    self.buffers.ready.push_back(unit);
+                }
             }
             // One try (D172): every other failure, the network's or the server's, is the unit's
             // outcome now, never a backoff and a second ask.
@@ -1294,7 +1407,9 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 }
                 self.wan_fail_or_wait(unit, Why::Status { status: 401 });
             }
-            Reply::Body { status, .. } if status != 200 => self.wan_fail_or_wait(unit, Why::Status { status }),
+            Reply::Body { status, .. } if status != 200 => {
+                self.wan_fail_or_wait(unit, Why::Status { status })
+            }
             Reply::Body { bytes, .. } => {
                 let most = state.most;
                 let got_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -1343,13 +1458,24 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                         let wan_most = st.most;
                         self.buffers.asked.retain_mut(|u| *u != unit);
                         self.in_flight -= wan_most;
-                        { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: wan_seq }, alloc); }
+                        {
+                            let alloc = self.buffers.alloc;
+                            self.buffers.cancels.push_back(Ask { unit, seq: wan_seq });
+                        }
                     }
                     Phase::Ready(Step::Crate) | Phase::WaitingPeer => {}
-                    Phase::Idle | Phase::Wanted | Phase::Looking | Phase::LocalQueued | Phase::Local
-                    | Phase::Adopting | Phase::Ready(Step::GitFetch)
-                    | Phase::ReserveQueued | Phase::Reserving | Phase::PutQueued
-                    | Phase::Storing(_) | Phase::Done => {
+                    Phase::Idle
+                    | Phase::Wanted
+                    | Phase::Looking
+                    | Phase::LocalQueued
+                    | Phase::Local
+                    | Phase::Adopting
+                    | Phase::Ready(Step::GitFetch)
+                    | Phase::ReserveQueued
+                    | Phase::Reserving
+                    | Phase::PutQueued
+                    | Phase::Storing(_)
+                    | Phase::Done => {
                         self.stale = self.stale.saturating_add(1);
                         return;
                     }
@@ -1374,16 +1500,18 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 self.finish_peer_failure(unit);
             }
             Reply::Failed(NetFailure::TooBig { said: Some(said) })
-                if pf.most == self.first_most(Step::Crate) && said > pf.most && said <= self.limits.crate_most =>
+                if pf.most == self.first_most(Step::Crate)
+                    && said > pf.most
+                    && said <= self.limits.crate_most =>
             {
                 if !self.is_peer_banned(pf.peer.ip()) {
                     let Some(state) = self.buffers.states.get_mut(idx) else { return };
-                    state.pending_peer = Some(PendingPeer {
-                        peer: pf.peer,
-                        most: said,
-                        active_transfers: 0,
-                    });
-                    { let alloc = self.buffers.alloc; self.buffers.peer_ready.push_back(unit, alloc); }
+                    state.pending_peer =
+                        Some(PendingPeer { peer: pf.peer, most: said, active_transfers: 0 });
+                    {
+                        let alloc = self.buffers.alloc;
+                        self.buffers.peer_ready.push_back(unit);
+                    }
                 }
                 self.finish_peer_failure(unit);
             }
@@ -1405,7 +1533,14 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             self.reserve(unit, body_len, room.most);
             return;
         }
-        match unpack::verified_record_in(name, version, verified, &limits, Vec::new(), self.buffers.alloc) {
+        match unpack::verified_record_in(
+            name,
+            version,
+            verified,
+            &limits,
+            Vec::new(),
+            self.buffers.alloc,
+        ) {
             Ok((record, made)) => self.queue_record(unit, record, made),
             Err(why) => self.fail(unit, Why::Unpack(why)),
         }
@@ -1413,18 +1548,19 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     /// The store kept `unit`'s record, or did not.
     pub fn stored(&mut self, unit: u32, kept: Result<(), StoreFailure>) {
-        let Some(state) = self.buffers.states.get(unit.widen_to::<usize>()).copied() else { return };
+        let Some(state) = self.buffers.states.get((unit as usize)).copied() else { return };
         let Phase::Storing(made) = state.phase else {
             self.stale = self.stale.saturating_add(1);
             return;
         };
         self.in_flight -= state.held;
-        let Some(slot) = self.buffers.states.get_mut(unit.widen_to::<usize>()) else { return };
+        let Some(slot) = self.buffers.states.get_mut((unit as usize)) else { return };
         slot.held = 0;
         match kept {
-            Ok(()) => {
-                self.finish(unit, Outcome::Fetched { down: state.down, files: made.files, bytes: made.bytes })
-            }
+            Ok(()) => self.finish(
+                unit,
+                Outcome::Fetched { down: state.down, files: made.files, bytes: made.bytes },
+            ),
             Err(failure) => self.fail(unit, Why::Store(failure)),
         }
     }
@@ -1432,9 +1568,12 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     /// The earliest time something is due without a completion: a request's deadline (there is
     /// no backoff: one try, D172).
     pub fn next_deadline(&self) -> Option<u64> {
-        let wan = self.buffers.asked.iter().filter_map(|unit| self.buffers.states.get((*unit).widen_to::<usize>())?.phase.wan_deadline());
+        let wan =
+            self.buffers.asked.iter().filter_map(|unit| {
+                self.buffers.states.get(((*unit) as usize))?.phase.wan_deadline()
+            });
         let peer = self.buffers.peer_asked.iter().filter_map(|unit| {
-            let idx = (*unit).widen_to::<usize>();
+            let idx = ((*unit) as usize);
             self.buffers.states.get(idx)?.peer.map(|pf| pf.deadline)
         });
         wan.chain(peer).min()
@@ -1453,7 +1592,10 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     /// An out-of-range id reports the same refusal as an unaddressable plan entry.
     pub fn outcome(&self, unit: u32) -> &Outcome {
-        self.buffers.outcomes.get(unit.widen_to::<usize>()).unwrap_or(&Outcome::Failed(Why::Net { failure: NetFailure::Refused }))
+        self.buffers
+            .outcomes
+            .get((unit as usize))
+            .unwrap_or(&Outcome::Failed(Why::Net { failure: NetFailure::Refused }))
     }
 
     pub fn outcomes(&self) -> &[Outcome] {
@@ -1476,7 +1618,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     fn expire(&mut self, now: u64) {
         let mut at = 0;
         while let Some(&unit) = self.buffers.asked.get(at) {
-            let Some(&state) = self.buffers.states.get(unit.widen_to::<usize>()) else { return };
+            let Some(&state) = self.buffers.states.get((unit as usize)) else { return };
             if let Phase::Asked { seq, deadline, .. } = state.phase {
                 if deadline > now {
                     at += 1;
@@ -1484,7 +1626,10 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 }
                 self.buffers.asked.swap_remove(at);
                 self.in_flight -= state.most;
-                { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq }, alloc); }
+                {
+                    let alloc = self.buffers.alloc;
+                    self.buffers.cancels.push_back(Ask { unit, seq });
+                }
                 self.wan_fail_or_wait(unit, Why::Net { failure: NetFailure::Timeout });
             } else {
                 at += 1;
@@ -1496,11 +1641,18 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 pat += 1;
                 continue;
             };
-            let expired = self.buffers.states.get_mut(idx).and_then(|st| st.peer.take_if(|pf| pf.deadline <= now));
+            let expired = self
+                .buffers
+                .states
+                .get_mut(idx)
+                .and_then(|st| st.peer.take_if(|pf| pf.deadline <= now));
             if let Some(pf) = expired {
                 self.buffers.peer_asked.swap_remove(pat);
                 self.in_flight -= pf.most;
-                { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }, alloc); }
+                {
+                    let alloc = self.buffers.alloc;
+                    self.buffers.cancels.push_back(Ask { unit, seq: pf.seq });
+                }
                 self.finish_peer_failure(unit);
             } else {
                 pat += 1;
@@ -1508,53 +1660,72 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
         }
     }
 
-    fn ask(&mut self, unit: u32, step: Step, most: u64, now: u64) -> Result<Effect<'a>, Why> {
+    fn ask(&mut self, unit: u32, step: Step, most: u64, now: u64) -> Result<Effect, Why> {
         let alloc = self.buffers.alloc;
-        let idx = unit.widen_to::<usize>();
+        let idx = (unit as usize);
         let mut url = String::new();
-        let mut body = FixedVec::new();
+        let mut body = ArrayVec::new();
         let mut authorization: Option<Box<AuthToken>> = None;
-        let (method, headers): (Method, &'static [(&'static str, &'static str)]) = match (self.units.get(idx), step) {
-            (Some(Unit::Crate { name, version, sha256, .. }), Step::Crate | Step::GitFetch) => {
-                if let Some(origin) = self.origin_for(idx) {
-                    request::crate_url_in(origin.dl.as_str(), name, version.as_str(), sha256, &mut url)
-                        .map_err(request_refused)?;
-                    if !planted(Plant::DropAuth)
-                        && request::should_authenticate(
-                            origin.index_url.as_str(),
-                            origin.auth_required,
-                            origin.credential.is_some(),
+        let (method, headers): (Method, &'static [(&'static str, &'static str)]) =
+            match (self.units.get(idx), step) {
+                (Some(Unit::Crate { name, version, sha256, .. }), Step::Crate | Step::GitFetch) => {
+                    if let Some(origin) = self.origin_for(idx) {
+                        request::crate_url_in(
+                            origin.dl.as_str(),
+                            name,
+                            version.as_str(),
+                            sha256,
+                            &mut url,
                         )
-                    {
-                        authorization = origin.credential.as_ref().map(|cred| Box::new_in(cred.token.clone(), alloc));
+                        .map_err(request_refused)?;
+                        if !planted(Plant::DropAuth)
+                            && request::should_authenticate(
+                                origin.index_url.as_str(),
+                                origin.auth_required,
+                                origin.credential.is_some(),
+                            )
+                        {
+                            authorization =
+                                origin.credential.as_ref().map(|cred| Box::new(cred.token.clone()));
+                        }
+                    } else {
+                        request::check_name(name).map_err(request_refused)?;
+                        let fixed = CRATES.len() + 2 * name.len() + "/-.crate".len();
+                        if version.len() > request::MAX_URL_BYTES.saturating_sub(fixed) {
+                            return Err(Why::Net { failure: NetFailure::Refused });
+                        }
+                        write!(
+                            url,
+                            "{}{}{}{}{}{}{}",
+                            CRATES, name, "/", name, "-", version, ".crate"
+                        )
+                        .expect("writing formatted text");
                     }
-                } else {
-                    request::check_name(name).map_err(request_refused)?;
-                    let fixed = CRATES.len() + 2 * name.len() + "/-.crate".len();
-                    if version.len() > request::MAX_URL_BYTES.saturating_sub(fixed) {
-                        return Err(Why::Net { failure: NetFailure::Refused });
+                    (Method::Get, &[])
+                }
+                (Some(Unit::Git { repo, commit, .. }), _) => {
+                    write!(url, "{}", repo).expect("writing formatted text");
+                    let deadline = now.saturating_add(self.limits.ask_ns);
+                    self.hold(most);
+                    let mut ask = Ask { unit, seq: 0 };
+                    if let Some(state) = self.buffers.states.get_mut(idx) {
+                        state.most = most;
+                        state.seq += 1;
+                        state.token_sent = false;
+                        state.phase = Phase::Asked { step, seq: state.seq, deadline };
+                        ask = Ask { unit, seq: state.seq };
                     }
-                    url.str(CRATES).str(name).str("/").str(name).str("-").str(version).str(".crate");
+                    self.buffers.asked.push(unit);
+                    return Ok(Effect::Git {
+                        ask,
+                        repo: url,
+                        commit: *commit,
+                        most,
+                        deadline_ns: deadline,
+                    });
                 }
-                (Method::Get, &[])
-            }
-            (Some(Unit::Git { repo, commit, .. }), _) => {
-                url.str(repo);
-                let deadline = now.saturating_add(self.limits.ask_ns);
-                self.hold(most);
-                let mut ask = Ask { unit, seq: 0 };
-                if let Some(state) = self.buffers.states.get_mut(idx) {
-                    state.most = most;
-                    state.seq += 1;
-                    state.token_sent = false;
-                    state.phase = Phase::Asked { step, seq: state.seq, deadline };
-                    ask = Ask { unit, seq: state.seq };
-                }
-                self.buffers.asked.push(unit);
-                return Ok(Effect::Git { ask, repo: url, commit: *commit, most, deadline_ns: deadline });
-            }
-            (None, Step::Crate | Step::GitFetch) => (Method::Get, &[]),
-        };
+                (None, Step::Crate | Step::GitFetch) => (Method::Get, &[]),
+            };
         let token_sent = authorization.is_some();
         let deadline = now.saturating_add(self.limits.ask_ns);
         self.hold(most);
@@ -1566,7 +1737,9 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             state.phase = Phase::Asked { step, seq: state.seq, deadline };
             ask = Ask { unit, seq: state.seq };
         }
-        {  self.buffers.asked.push(unit); }
+        {
+            self.buffers.asked.push(unit);
+        }
         Ok(Effect::Http {
             ask,
             method,
@@ -1583,7 +1756,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     /// A whole answer of `step`, its length checked: verified, then unpacked or followed.
     fn take(&mut self, unit: u32, step: Step, bytes: &[u8]) {
-        let Some(source) = self.units.get(unit.widen_to::<usize>()) else { return };
+        let Some(source) = self.units.get((unit as usize)) else { return };
         match (source, step) {
             (Unit::Crate { sha256, .. }, Step::Crate | Step::GitFetch) => {
                 let verified = match unpack::VerifiedCrate::verify(bytes, *sha256) {
@@ -1597,7 +1770,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 self.unpack_verified_crate(unit, verified);
             }
             (Unit::Git { .. }, Step::Crate | Step::GitFetch) => {
-                self.reserve(unit, bytes.len().widen_to::<u64>(), unpack::git_room(&self.limits.unpack))
+                self.reserve(unit, (bytes.len() as u64), unpack::git_room(&self.limits.unpack))
             }
         }
     }
@@ -1605,18 +1778,22 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     /// Whether `unit` waits for a reservation ([`Effect::Reserve`], asked or about to be): the
     /// answer last given for it is to be kept until [`Machine::reserved`], and no other is.
     pub fn reserving(&self, unit: u32) -> bool {
-        self.buffers.states.get(unit.widen_to::<usize>()).is_some_and(|state| {
-            matches!(state.phase, Phase::ReserveQueued | Phase::Reserving)
-        })
+        self.buffers
+            .states
+            .get((unit as usize))
+            .is_some_and(|state| matches!(state.phase, Phase::ReserveQueued | Phase::Reserving))
     }
 
     /// Asks for `unit`'s record to be made in place, in `room` bytes; the answer's `body`
     /// bytes, which the driver keeps until [`Machine::reserved`], are held against the budget.
     fn reserve(&mut self, unit: u32, body: u64, room: u64) {
-        let Some(source) = self.units.get(unit.widen_to::<usize>()) else { return };
+        let Some(source) = self.units.get((unit as usize)) else { return };
         let key = source.key();
         if self.hold_for(unit, body, Phase::ReserveQueued).is_some() {
-            { let alloc = self.buffers.alloc; self.buffers.reserves.push_back((unit, key, room), alloc); }
+            {
+                let alloc = self.buffers.alloc;
+                self.buffers.reserves.push_back((unit, key, room));
+            }
         }
     }
 
@@ -1624,23 +1801,34 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     /// `body`, the answer the driver kept. The record is written into the reservation's bytes:
     /// `Some(len)` is the length to finish it at, then answer [`Machine::stored`]; `None`, the
     /// unit failed (a typed [`Why`]) or the call was stale, and the reservation is abandoned.
-    pub fn reserved(&mut self, unit: u32, body: &[u8], room: Result<&mut [u8], StoreFailure>) -> Option<u64> {
-        let state = self.buffers.states.get(unit.widen_to::<usize>()).copied()?;
+    pub fn reserved(
+        &mut self,
+        unit: u32,
+        body: &[u8],
+        room: Result<&mut [u8], StoreFailure>,
+    ) -> Option<u64> {
+        let state = self.buffers.states.get((unit as usize)).copied()?;
         let Phase::Reserving = state.phase else {
             self.stale = self.stale.saturating_add(1);
             return None;
         };
         let room = self.take_room(unit, state.held, room)?;
-        if body.len().widen_to::<u64>() > state.held {
-            self.fail(unit, Why::TooBig { most: state.held, got: body.len().widen_to::<u64>() });
+        if (body.len() as u64) > state.held {
+            self.fail(unit, Why::TooBig { most: state.held, got: (body.len() as u64) });
             return None;
         }
         let limits = self.limits.unpack;
         let out = Fixed::new(room);
-        let made = match self.units.get(unit.widen_to::<usize>())? {
-            Unit::Crate { name, version, sha256, .. } => {
-                unpack::crate_record_in(name, version, *sha256, body, &limits, out, self.buffers.alloc)
-            }
+        let made = match self.units.get((unit as usize))? {
+            Unit::Crate { name, version, sha256, .. } => unpack::crate_record_in(
+                name,
+                version,
+                *sha256,
+                body,
+                &limits,
+                out,
+                self.buffers.alloc,
+            ),
             Unit::Git { commit, .. } => {
                 unpack::git_record_in(*commit, body, &limits, out, self.buffers.alloc)
             }
@@ -1663,8 +1851,8 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
     }
 
     fn finish(&mut self, unit: u32, outcome: Outcome) {
-        let Some(state) = self.buffers.states.get_mut(unit.widen_to::<usize>()) else { return };
-        let Some(slot) = self.buffers.outcomes.get_mut(unit.widen_to::<usize>()) else { return };
+        let Some(state) = self.buffers.states.get_mut((unit as usize)) else { return };
+        let Some(slot) = self.buffers.outcomes.get_mut((unit as usize)) else { return };
         state.phase = Phase::Done;
         *slot = outcome;
         self.left -= 1;
@@ -1674,22 +1862,24 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
 #[cfg(test)]
 mod test_debug {
-    use core::fmt;
     use blaze_manifest::lock::LockId;
+    use core::fmt;
 
     use super::*;
 
-    fn sample_unit(sha256: [u8; 32]) -> Unit<'static, 'static> {
-        let version = String::from_str_in("1.0.0", blaze_own::testing::heap().alloc());
+    fn sample_unit(sha256: [u8; 32]) -> Unit<'static> {
+        let version = "1.0.0".to_owned();
         Unit::Crate { package: LockId(0), name: "demo", version, sha256 }
     }
 
     #[test]
     fn local_and_put_completions_require_dispatch() {
         let archive = crate::tests::make_crate("demo", "1.0.0", b"pub fn demo() {}");
-        let units = [sample_unit(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(archive.as_slice())))];
+        let units = [sample_unit(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(
+            archive.as_slice(),
+        )))];
         let limits = Limits { reserve_from: u64::MAX, ..Limits::REAL };
-        let mut m = Machine::new(&units, limits, blaze_own::testing::heap().alloc());
+        let mut m = Machine::new(&units, limits, Global);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert_eq!(m.local_found(0, LocalArchive::Absent, &[]), Adopt::Done);
@@ -1715,7 +1905,7 @@ mod test_debug {
         let body = archive.as_slice();
         let units = [sample_unit(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(body)))];
         let limits = Limits { reserve_from: 0, peer_race: false, ..Limits::REAL };
-        let mut m = Machine::new(&units, limits, blaze_own::testing::heap().alloc());
+        let mut m = Machine::new(&units, limits, Global);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { .. })));
@@ -1741,7 +1931,7 @@ mod test_debug {
         let limits = Limits { in_flight_most: 1, ..Limits::REAL };
         let addr = SocketAddr::from(([192, 168, 1, 5], 5000));
         for peer_first in [false, true] {
-            let mut m = Machine::new(&units, limits, blaze_own::testing::heap().alloc());
+            let mut m = Machine::new(&units, limits, Global);
             assert!(matches!(m.poll(0), Some(Effect::Lookup { unit: 0, .. })));
             m.looked(0, false);
             assert!(matches!(m.poll(0), Some(Effect::Local { unit: 0 })));
@@ -1751,14 +1941,18 @@ mod test_debug {
             if peer_first {
                 m.peer_replied(addr, has, 0);
             }
-            let Some(Effect::Http { ask, https_only, .. }) = m.poll(0) else { panic!("missing first request") };
+            let Some(Effect::Http { ask, https_only, .. }) = m.poll(0) else {
+                panic!("missing first request")
+            };
             assert_eq!(https_only, !peer_first);
             if !peer_first {
                 m.peer_replied(addr, has, 0);
             }
             assert!(m.poll(0).is_none());
             m.answered(ask, Reply::Failed(NetFailure::Connect));
-            let Some(Effect::Http { https_only, .. }) = m.poll(0) else { panic!("slot was not reused") };
+            let Some(Effect::Http { https_only, .. }) = m.poll(0) else {
+                panic!("slot was not reused")
+            };
             assert_eq!(https_only, peer_first);
         }
     }
@@ -1766,16 +1960,20 @@ mod test_debug {
     #[test]
     fn queued_resize_losing_its_peer_preserves_wan_failure() {
         let units = [sample_unit([1; 32])];
-        let mut m = Machine::new(&units, Limits::REAL, blaze_own::testing::heap().alloc());
+        let mut m = Machine::new(&units, Limits::REAL, Global);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { unit: 0, .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { unit: 0 })));
         assert!(matches!(m.local_found(0, LocalArchive::Absent, &[]), Adopt::Done));
         let Some(Effect::PeerProbe { nonce, .. }) = m.poll(0) else { panic!("missing probe") };
-        let Some(Effect::Http { ask: wan, https_only: true, .. }) = m.poll(0) else { panic!("missing WAN") };
+        let Some(Effect::Http { ask: wan, https_only: true, .. }) = m.poll(0) else {
+            panic!("missing WAN")
+        };
         let addr = SocketAddr::from(([192, 168, 1, 5], 5000));
         m.peer_replied(addr, HasPacket { nonce, mask: 1, tcp_port: 5000, active_transfers: 0 }, 0);
-        let Some(Effect::Http { ask: lan, https_only: false, most, .. }) = m.poll(0) else { panic!("missing LAN") };
+        let Some(Effect::Http { ask: lan, https_only: false, most, .. }) = m.poll(0) else {
+            panic!("missing LAN")
+        };
         m.answered(wan, Reply::Failed(NetFailure::Connect));
         m.answered(lan, Reply::Failed(NetFailure::TooBig { said: Some(most + 1) }));
         assert!(!m.is_done());
@@ -1791,7 +1989,7 @@ mod test_debug {
     fn no_network_slots_settles_local_miss() {
         let units = [sample_unit([1; 32])];
         let limits = Limits { in_flight_most: 0, ..Limits::REAL };
-        let mut m = Machine::new(&units, limits, blaze_own::testing::heap().alloc());
+        let mut m = Machine::new(&units, limits, Global);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { .. })));
@@ -1805,7 +2003,7 @@ mod test_debug {
     fn timeout_cancels_wan_once_before_completion() {
         let units = [sample_unit([1; 32])];
         let limits = Limits { peer_race: false, ..Limits::REAL };
-        let mut m = Machine::new(&units, limits, blaze_own::testing::heap().alloc());
+        let mut m = Machine::new(&units, limits, Global);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { .. })));
@@ -1813,7 +2011,9 @@ mod test_debug {
         let Some(Effect::Http { ask, deadline_ns, .. }) = m.poll(0) else { panic!("missing WAN") };
         m.expire(deadline_ns);
         assert!(!m.is_done());
-        assert!(matches!(m.poll(deadline_ns), Some(Effect::Cancel { ask: cancelled }) if cancelled == ask));
+        assert!(
+            matches!(m.poll(deadline_ns), Some(Effect::Cancel { ask: cancelled }) if cancelled == ask)
+        );
         assert!(m.is_done());
         m.answered(ask, Reply::Failed(NetFailure::Reset));
         assert_eq!(m.outcome(0), &Outcome::Failed(Why::Net { failure: NetFailure::Timeout }));
@@ -1830,10 +2030,12 @@ mod test_debug {
         assert_eq!(Phase::Reserving.wan_deadline(), None);
     }
 
-    impl fmt::Debug for Effect<'_> {
+    impl fmt::Debug for Effect {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
-                Effect::Lookup { unit, key } => f.debug_struct("Lookup").field("unit", unit).field("key", key).finish(),
+                Effect::Lookup { unit, key } => {
+                    f.debug_struct("Lookup").field("unit", unit).field("key", key).finish()
+                }
                 Effect::Git { ask, repo, commit, most, deadline_ns } => f
                     .debug_struct("Git")
                     .field("ask", ask)
@@ -1866,16 +2068,24 @@ mod test_debug {
                     .field("https_only", https_only)
                     .field("redirects", redirects)
                     .finish(),
-                Effect::PeerProbe { nonce, hashes } => {
-                    f.debug_struct("PeerProbe").field("nonce", nonce).field("hashes_len", &hashes.len()).finish()
-                }
+                Effect::PeerProbe { nonce, hashes } => f
+                    .debug_struct("PeerProbe")
+                    .field("nonce", nonce)
+                    .field("hashes_len", &hashes.len())
+                    .finish(),
                 Effect::Cancel { ask } => f.debug_struct("Cancel").field("ask", ask).finish(),
-                Effect::Put { unit, key, record } => {
-                    f.debug_struct("Put").field("unit", unit).field("key", key).field("record_len", &record.len()).finish()
-                }
-                Effect::Reserve { unit, key, room } => {
-                    f.debug_struct("Reserve").field("unit", unit).field("key", key).field("room", room).finish()
-                }
+                Effect::Put { unit, key, record } => f
+                    .debug_struct("Put")
+                    .field("unit", unit)
+                    .field("key", key)
+                    .field("record_len", &record.len())
+                    .finish(),
+                Effect::Reserve { unit, key, room } => f
+                    .debug_struct("Reserve")
+                    .field("unit", unit)
+                    .field("key", key)
+                    .field("room", room)
+                    .finish(),
                 Effect::Local { unit } => f.debug_struct("Local").field("unit", unit).finish(),
             }
         }

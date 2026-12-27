@@ -2,11 +2,10 @@
 
 use blaze_sim::Config;
 
-use crate::test_writer::TestHeap;
-use crate::{Placed, Record, SchemaHash, Slice, Writer, WriterOpts};
+use crate::{Own, Placed, Record, SchemaHash, Slice, Writer, WriterOpts};
 
-/// A writer on the test's heap (D170 C1: a test names its allocator too).
-type Out = Writer<TestHeap>;
+/// A writer using the standard global-heap buffer.
+type Out = Writer<Own>;
 
 /// The copy `hir-ty`'s `consteval.rs`, `infer/persist.rs`, `lower/persist.rs`,
 /// `body_store/infer.rs`, `body_store/mir.rs` and `check_cache/part.rs` each had.
@@ -35,7 +34,7 @@ impl Reference {
 fn writer() -> Out {
     Writer::new(WriterOpts {
         schema: SchemaHash(blaze_ids::ContentId([0; 32])),
-        alloc: TestHeap,
+        alloc: Own,
         capacity: None,
     })
 }

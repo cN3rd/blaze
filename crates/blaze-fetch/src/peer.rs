@@ -14,10 +14,11 @@
 
 // #![blaze::sans_io]
 
+use alloc::string::String;
+use core::fmt::Write as _;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use blaze_own::Alloc;
-use blaze_text::Writes as _;
+use alloc::alloc::Global;
 
 /// Four-byte packet magic identifying the blaze LAN peer protocol.
 pub const MAGIC: [u8; 4] = *b"BLZP";
@@ -106,7 +107,11 @@ pub fn sha256(bytes: &[u8]) -> [u8; 32] {
 
 /// Encodes a `HAVE` datagram for `hashes` (`1..=HAVE_MAX_HASHES`) into `out`, returning the
 /// encoded byte length or `None` if `hashes` is empty or exceeds [`HAVE_MAX_HASHES`].
-pub fn encode_have(nonce: u64, hashes: &[[u8; 32]], out: &mut [u8; HAVE_MAX_BYTES]) -> Option<usize> {
+pub fn encode_have(
+    nonce: u64,
+    hashes: &[[u8; 32]],
+    out: &mut [u8; HAVE_MAX_BYTES],
+) -> Option<usize> {
     if hashes.is_empty() || hashes.len() > HAVE_MAX_HASHES {
         return None;
     }
@@ -153,13 +158,41 @@ pub fn encode_has(has: HasPacket) -> [u8; HAS_BYTES] {
     let [n0, n1, n2, n3, n4, n5, n6, n7] = has.nonce.to_le_bytes();
     let [k0, k1, k2, k3] = has.mask.to_le_bytes();
     let [a0, a1, a2, a3] = has.active_transfers.to_le_bytes();
-    [m0, m1, m2, m3, VERSION, KIND_HAS, p0, p1, n0, n1, n2, n3, n4, n5, n6, n7, k0, k1, k2, k3, a0, a1, a2, a3]
+    [
+        m0, m1, m2, m3, VERSION, KIND_HAS, p0, p1, n0, n1, n2, n3, n4, n5, n6, n7, k0, k1, k2, k3,
+        a0, a1, a2, a3,
+    ]
 }
 
 /// Decodes a `HAS` datagram, rejecting malformed packets, port 0, and empty match masks.
 pub fn decode_has(bytes: &[u8]) -> Option<HasPacket> {
     let arr: &[u8; HAS_BYTES] = bytes.try_into().ok()?;
-    let [m0, m1, m2, m3, ver, kind, p0, p1, n0, n1, n2, n3, n4, n5, n6, n7, k0, k1, k2, k3, a0, a1, a2, a3] = *arr;
+    let [
+        m0,
+        m1,
+        m2,
+        m3,
+        ver,
+        kind,
+        p0,
+        p1,
+        n0,
+        n1,
+        n2,
+        n3,
+        n4,
+        n5,
+        n6,
+        n7,
+        k0,
+        k1,
+        k2,
+        k3,
+        a0,
+        a1,
+        a2,
+        a3,
+    ] = *arr;
     if [m0, m1, m2, m3] != MAGIC || ver != VERSION || kind != KIND_HAS {
         return None;
     }
@@ -232,26 +265,28 @@ const fn is_lan_ipv6(ip: Ipv6Addr) -> bool {
 
 /// Formats `http://<peer-ip>:<port>/v1/crate/<64-lower-hex-sha256>` into `out`.
 pub fn format_crate_url<'a>(peer: SocketAddr, sha256: &[u8; 32], out: &mut String) {
-    out.str("http://");
+    write!(out, "{}", "http://").expect("writing formatted text");
     match peer {
         SocketAddr::V4(v4) => {
             let [o0, o1, o2, o3] = v4.ip().octets();
-            out.int(o0).str(".").int(o1).str(".").int(o2).str(".").int(o3);
-            out.str(":").int(v4.port());
+            write!(out, "{}{}{}{}{}{}{}", o0, ".", o1, ".", o2, ".", o3)
+                .expect("writing formatted text");
+            write!(out, "{}{}", ":", v4.port()).expect("writing formatted text");
         }
         SocketAddr::V6(v6) => {
             let s = v6.ip().segments();
-            out.str("[");
+            write!(out, "{}", "[").expect("writing formatted text");
             for (i, seg) in s.iter().enumerate() {
                 if i > 0 {
-                    out.str(":");
+                    write!(out, "{}", ":").expect("writing formatted text");
                 }
                 write_hex_u16(*seg, out);
             }
-            out.str("]:").int(v6.port());
+            write!(out, "{}{}", "]:", v6.port()).expect("writing formatted text");
         }
     }
-    out.str(CRATE_ROUTE_PREFIX).hex_bytes(sha256);
+    write!(out, "{}{}", CRATE_ROUTE_PREFIX, const_hex::display(sha256))
+        .expect("writing formatted text");
 }
 
 fn write_hex_u16<'a>(value: u16, out: &mut String) {
@@ -263,7 +298,7 @@ fn write_hex_u16<'a>(value: u16, out: &mut String) {
             let byte = if nibble < 10 { b'0' + nibble } else { b'a' + (nibble - 10) };
             let ch = [byte];
             if let Ok(s) = core::str::from_utf8(&ch) {
-                out.str(s);
+                write!(out, "{}", s).expect("writing formatted text");
             }
         }
     }
@@ -303,7 +338,8 @@ pub fn parse_http_request(buf: &[u8]) -> PeerRequest {
     };
 
     let mut fields = line.splitn(3, |&b| b == b' ');
-    let (Some(method), Some(target), Some(version)) = (fields.next(), fields.next(), fields.next()) else {
+    let (Some(method), Some(target), Some(version)) = (fields.next(), fields.next(), fields.next())
+    else {
         return PeerRequest::BadRequest;
     };
 
@@ -329,7 +365,8 @@ pub fn parse_http_request(buf: &[u8]) -> PeerRequest {
 /// Parses an exact 64-byte lowercase hexadecimal SHA-256 digest.
 pub fn parse_lower_hex_32(hex: &[u8]) -> Option<[u8; 32]> {
     (hex.len() == 64 && hex.iter().all(|&c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
-        .then(|| const_hex::decode_to_array::<_, 32>(hex).ok()).flatten()
+        .then(|| const_hex::decode_to_array::<_, 32>(hex).ok())
+        .flatten()
 }
 
 fn find_crlf(bytes: &[u8]) -> Option<usize> {
@@ -343,7 +380,8 @@ fn find_crlf_crlf(bytes: &[u8]) -> Option<usize> {
 /// Writes an HTTP/1.1 `200 OK` response head with exact `Content-Length` into `out`, returning
 /// the byte length written.
 pub fn write_ok_head(content_len: u64, out: &mut [u8; 160]) -> usize {
-    const PREFIX: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ";
+    const PREFIX: &[u8] =
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ";
     const SUFFIX: &[u8] = b"\r\nConnection: close\r\n\r\n";
 
     let mut at = 0;
@@ -477,14 +515,22 @@ mod tests {
     fn http_request_parser_and_url_formatter_are_strict() {
         let sha = [0x0au8; 32];
         let mut url = String::new();
-        format_crate_url(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 5), 41730)), &sha, &mut url);
+        format_crate_url(
+            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 5), 41730)),
+            &sha,
+            &mut url,
+        );
         assert_eq!(
             url.as_str(),
             "http://192.168.1.5:41730/v1/crate/0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
         );
 
         let mut url6 = String::new();
-        format_crate_url(SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 8080, 0, 0)), &sha, &mut url6);
+        format_crate_url(
+            SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 8080, 0, 0)),
+            &sha,
+            &mut url6,
+        );
         assert_eq!(
             url6.as_str(),
             "http://[0:0:0:0:0:0:0:1]:8080/v1/crate/0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"

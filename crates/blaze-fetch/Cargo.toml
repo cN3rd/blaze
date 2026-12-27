@@ -16,10 +16,8 @@ doctest = false
 [dependencies]
 # Content-addressed source packs (`PackView`, `Builder`, `SourceId`, `Plan`, `Blake3`, `Cut`).
 blaze-pack.workspace = true
-# The allocator as a value and the owning types every table here is kept in.
 # Explicit typestate sans-IO machine ABI, state-graph verifier, and Script test handler.
 blaze-machine.workspace = true
-# Text without `core::fmt`: URLs and every error's words.
 # The lock file's one reader (`lock`) and pinned native-input archive tables (`native`).
 blaze-manifest = { workspace = true, features = ["native"] }
 # A `.crate`'s check (SHA-256) and HMAC-free digests; SHA-512 for pins (`digest`).
@@ -39,20 +37,20 @@ zstd.workspace = true
 bzip2.workspace = true
 # A git commit: protocol v2's request and answer, the pack read and its tree walked.
 # Source corrections (`correct`, D58): the table read strictly, crate versions matched, files
-# lexed by the tree's lexer.
+# lexed by `rustc_lexer`; bounded strings use `arrayvec`.
 serde_json.workspace = true
 blaze-json-check.workspace = true
+arrayvec.workspace = true
+rustc_lexer.workspace = true
 serde.workspace = true
 semver.workspace = true
 
 [dev-dependencies]
-# The simulation: `check` and `control`.
+# The simulation: `check`.
 blaze-sim.workspace = true
 tempfile = "3"
 # The tests' git packs: their trailers and index checksums.
 sha1.workspace = true
-# `Alloc::global()`, at the example's top and in tests.
-# The examples' entry frame and each test's top frame: memory from the OS, handed down.
 
 [lints]
 workspace = true

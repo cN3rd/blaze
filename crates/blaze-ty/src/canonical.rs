@@ -2,9 +2,6 @@
 //! smaller depths participate in a sort key. Equal keys cannot occur within a worker
 //! because every source column is hash-consed, so even an unstable sort is deterministic.
 
-use blaze_own::cap::VecCompat;
-use blaze_int::len32;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
@@ -13,25 +10,18 @@ use crate::kind::Role;
 use crate::{PropConflict, Tys};
 
 /// One dense column over the four Node classes, packed without holes between classes.
-pub(crate) struct Depths<'a> {
+pub(crate) struct Depths {
     base: [usize; 5],
     values: Vec<u32>,
-    alloc: Alloc<'a>,
 }
 
-impl Drop for Depths<'_> {
-    fn drop(&mut self) {
-        {  self.values.clear(); self.values.shrink_to_fit(); }
-    }
-}
-
-impl<'a> Depths<'a> {
-    fn new(src: &Tys<'_>, alloc: Alloc<'a>) -> Self {
+impl Depths {
+    fn new(src: &Tys) -> Self {
         let r = src.type_count();
         let c = r + src.re.len();
         let l = c + src.ct.len();
         let total = l + src.list_start.len();
-        let mut rows = Self { base: [0, r, c, l, total], values: Vec::new(), alloc };
+        let mut rows = Self { base: [0, r, c, l, total], values: Vec::new() };
         rows.values.resize(total, 0);
         rows
     }
@@ -51,32 +41,22 @@ impl<'a> Depths<'a> {
 #[test]
 #[should_panic(expected = "index out of bounds")]
 fn remap_cannot_read_the_first_region_as_a_type() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let src = Tys::new_in(alloc);
-    let mut target = Tys::new_in(alloc);
+    let src = Tys::new_in();
+    let mut target = Tys::new_in();
     let Ok(map) = src.merge_into(&mut target) else { panic!("empty arenas disagree") };
     let first_extra_type = target.param(0);
     map.ty(first_extra_type);
 }
 
 /// Worker handles translated to the destination arena of [`Tys::merge_into`].
-pub struct TyRemap<'a> {
-    rows: Depths<'a>,
+pub struct TyRemap {
+    rows: Depths,
     defs: Vec<u32>,
     scalars: Vec<u32>,
     lists: Vec<u32>,
 }
 
-impl Drop for TyRemap<'_> {
-    fn drop(&mut self) {
-        let alloc = self.rows.alloc;
-        let _lists = crate::GuardedVec::take_from(&mut self.lists, alloc);
-        let _scalars = crate::GuardedVec::take_from(&mut self.scalars, alloc);
-        let _defs = crate::GuardedVec::take_from(&mut self.defs, alloc);
-    }
-}
-
-impl TyRemap<'_> {
+impl TyRemap {
     pub fn node(&self, old: Node) -> Node {
         Node(self.rows.get(old) << 2 | old.tag())
     }
@@ -102,13 +82,13 @@ impl TyRemap<'_> {
         }
     }
 
-    fn key(&self, src: &Tys<'_>, n: Node) -> (u8, u32, u32) {
+    fn key(&self, src: &Tys, n: Node) -> (u8, u32, u32) {
         let (k, a, b) = src.raw(n);
         let d = src.desc(n);
         (k, self.word(d.a, a), self.word(d.b, b))
     }
 
-    fn compare(&self, src: &Tys<'_>, a: Node, b: Node) -> Ordering {
+    fn compare(&self, src: &Tys, a: Node, b: Node) -> Ordering {
         match a.tag().cmp(&b.tag()) {
             Ordering::Equal if a.tag() == TAG_LIST => {
                 let mapped = |arg: &Arg| self.node(arg.node());
@@ -121,7 +101,7 @@ impl TyRemap<'_> {
 }
 
 fn indices(ids: &mut Vec<u32>, count: usize) {
-    let Ok(end) = len32(count) else { panic!("arena column exceeds u32") };
+    let Ok(end) = u32::try_from(count) else { panic!("arena column exceeds u32") };
     ids.clear();
     ids.reserve_exact(count);
     for i in 0..end {
@@ -129,7 +109,7 @@ fn indices(ids: &mut Vec<u32>, count: usize) {
     }
 }
 
-impl<'a> Tys<'a> {
+impl Tys {
     fn children(&self, n: Node, mut visit: impl FnMut(Node)) {
         if let Some(list) = n.as_list() {
             for arg in self.list(list) {
@@ -148,14 +128,15 @@ impl<'a> Tys<'a> {
     }
 
     /// Iterative postorder visits each edge twice even for shared, very deep terms.
-    fn by_depth(&self, rows: &mut Depths<'_>, order: &mut Vec<(u32, Node)>) {
-        let alloc = rows.alloc;
+    fn by_depth(&self, rows: &mut Depths, order: &mut Vec<(u32, Node)>) {
         let mut scratch = Vec::<(Node, bool)>::new();
         let stack = &mut scratch;
         order.reserve_exact(rows.values.len());
         let counts = [self.type_count(), self.re.len(), self.ct.len(), self.list_start.len()];
         for tag in 0..=TAG_LIST {
-            let Ok(count) = len32(counts[ix(tag)]) else { panic!("arena column exceeds u32") };
+            let Ok(count) = u32::try_from(counts[ix(tag)]) else {
+                panic!("arena column exceeds u32")
+            };
             for i in PRESETS[ix(tag)]..count {
                 stack.push((Node(i << 2 | tag), false));
                 while let Some((n, expanded)) = stack.pop() {
@@ -182,18 +163,17 @@ impl<'a> Tys<'a> {
     /// Append this worker's terms in canonical order, retaining existing destination ids.
     /// Workers must share a numbering domain for free variables. Solver marker caches stay
     /// local. A property contradiction stops the merge at the first conflicting fact.
-    pub fn merge_into<'b>(&self, target: &mut Tys<'b>) -> Result<TyRemap<'b>, PropConflict> {
+    pub fn merge_into(&self, target: &mut Tys) -> Result<TyRemap, PropConflict> {
         self.merge_recording(target, None)
     }
 
-    fn merge_recording<'b>(
+    fn merge_recording(
         &self,
-        target: &mut Tys<'b>,
-        mut depths: Option<&mut Depths<'_>>,
-    ) -> Result<TyRemap<'b>, PropConflict> {
-        let alloc = target.allocator();
+        target: &mut Tys,
+        mut depths: Option<&mut Depths>,
+    ) -> Result<TyRemap, PropConflict> {
         let mut map = TyRemap {
-            rows: Depths::new(self, alloc),
+            rows: Depths::new(self),
             defs: Vec::new(),
             scalars: Vec::new(),
             lists: Vec::new(),
@@ -262,7 +242,9 @@ impl<'a> Tys<'a> {
         map.lists.resize(ids.len(), 0);
         ids.sort_unstable_by(|a, b| {
             let mapped = |t: &Ty| map.ty(*t);
-            self.ty_slice(TyListId(*a)).iter().map(mapped)
+            self.ty_slice(TyListId(*a))
+                .iter()
+                .map(mapped)
                 .cmp(self.ty_slice(TyListId(*b)).iter().map(mapped))
         });
         let mut buffer = Vec::<Ty>::new();
@@ -279,19 +261,19 @@ impl<'a> Tys<'a> {
 
     /// Freeze worker-local numbering into a single partition-independent arena.
     /// Existing worker handles can be translated by merging into this arena again.
-    pub fn merge_partitions_in(workers: &[&Tys<'_>], alloc: Alloc<'a>) -> Result<Tys<'a>, PropConflict> {
-        let mut union = Tys::new_in(alloc);
+    pub fn merge_partitions_in(workers: &[&Tys]) -> Result<Tys, PropConflict> {
+        let mut union = Tys::new_in();
         for worker in workers {
             worker.merge_into(&mut union)?;
         }
-        let mut target = Tys::with_capacity_in(union.type_count(), alloc);
+        let mut target = Tys::with_capacity_in(union.type_count());
         union.merge_into(&mut target)?;
         Ok(target)
     }
 
-    pub(crate) fn canonical(&self) -> Result<(Tys<'a>, Depths<'a>, TyRemap<'a>), PropConflict> {
-        let mut target = Tys::with_capacity_in(self.type_count(), self.allocator());
-        let mut depths = Depths::new(self, self.allocator());
+    pub(crate) fn canonical(&self) -> Result<(Tys, Depths, TyRemap), PropConflict> {
+        let mut target = Tys::with_capacity_in(self.type_count());
+        let mut depths = Depths::new(self);
         let remap = self.merge_recording(&mut target, Some(&mut depths))?;
         Ok((target, depths, remap))
     }

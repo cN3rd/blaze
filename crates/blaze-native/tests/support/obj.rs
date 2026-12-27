@@ -3,7 +3,6 @@
 //! The layouts follow the same headers the readers cite: `<mach-o/loader.h>`, `<mach-o/nlist.h>`,
 //! `<mach-o/reloc.h>`; the gABI's `Elf64_Ehdr`/`Elf64_Shdr`/`Elf64_Sym`/`Elf64_Rela`; ar(5).
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 pub(crate) type Bytes = Vec<u8>;
@@ -63,8 +62,18 @@ pub(crate) struct MachSymbol<'t> {
 }
 
 /// `relocation_info`'s second word: `r_symbolnum:24 r_pcrel:1 r_length:2 r_extern:1 r_type:4`.
-pub(crate) fn reloc_word(symbolnum: u32, pcrel: bool, length: u32, external: bool, kind: u32) -> u32 {
-    (symbolnum & 0x00ff_ffff) | (u32::from(pcrel) << 24) | (length << 25) | (u32::from(external) << 27) | (kind << 28)
+pub(crate) fn reloc_word(
+    symbolnum: u32,
+    pcrel: bool,
+    length: u32,
+    external: bool,
+    kind: u32,
+) -> u32 {
+    (symbolnum & 0x00ff_ffff)
+        | (u32::from(pcrel) << 24)
+        | (length << 25)
+        | (u32::from(external) << 27)
+        | (kind << 28)
 }
 
 /// The address each section gets: in order from 0, each aligned to its alignment.
@@ -123,7 +132,11 @@ pub(crate) fn macho(sections: &[MachSection<'_>], symbols: &[MachSymbol<'_>]) ->
     put32(&mut v, (72 + 80 * n) as u32);
     name16(&mut v, b"");
     put64(&mut v, 0);
-    put64(&mut v, addresses.last().copied().unwrap_or(0) + sections.last().map_or(0, |s| s.bytes.len() as u64));
+    put64(
+        &mut v,
+        addresses.last().copied().unwrap_or(0)
+            + sections.last().map_or(0, |s| s.bytes.len() as u64),
+    );
     put64(&mut v, data_start as u64);
     put64(&mut v, (data_end - data_start) as u64);
     put32(&mut v, 7);
@@ -167,7 +180,11 @@ pub(crate) fn macho(sections: &[MachSection<'_>], symbols: &[MachSymbol<'_>]) ->
     // nlist_64 entries
     pad_to(&mut v, symoff);
     for (i, sym) in symbols.iter().enumerate() {
-        let n_value = if sym.n_type & 0x0e == 0x0e { addresses[usize::from(sym.n_sect) - 1] + sym.value } else { sym.value };
+        let n_value = if sym.n_type & 0x0e == 0x0e {
+            addresses[usize::from(sym.n_sect) - 1] + sym.value
+        } else {
+            sym.value
+        };
         put32(&mut v, strx[i]);
         v.push(sym.n_type);
         v.push(sym.n_sect);
@@ -296,7 +313,16 @@ pub(crate) fn elf(sections: &[ElfSection<'_>]) -> Bytes {
     pad_to(&mut v, shoff);
     // the null header
     v.extend_from_slice(&[0u8; 64]);
-    let header = |v: &mut Bytes, name: u32, kind: u32, flags: u64, offset: u64, size: u64, link: u32, info: u32, align: u64, entsize: u64| {
+    let header = |v: &mut Bytes,
+                  name: u32,
+                  kind: u32,
+                  flags: u64,
+                  offset: u64,
+                  size: u64,
+                  link: u32,
+                  info: u32,
+                  align: u64,
+                  entsize: u64| {
         put32(v, name);
         put32(v, kind);
         put64(v, flags);
@@ -309,7 +335,18 @@ pub(crate) fn elf(sections: &[ElfSection<'_>]) -> Bytes {
         put64(v, entsize);
     };
     for (i, s) in sections.iter().enumerate() {
-        header(&mut v, names[i], s.kind, s.flags, data_at[i] as u64, s.bytes.len() as u64, s.link, s.info, s.align, s.entsize);
+        header(
+            &mut v,
+            names[i],
+            s.kind,
+            s.flags,
+            data_at[i] as u64,
+            s.bytes.len() as u64,
+            s.link,
+            s.info,
+            s.align,
+            s.entsize,
+        );
     }
     header(&mut v, shstrtab_name, 3, 0, shstrtab_at as u64, shstrtab.len() as u64, 0, 0, 1, 0);
     v

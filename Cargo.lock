@@ -639,6 +639,7 @@ dependencies = [
 name = "blaze-fetch"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blake3",
  "blaze-ids",
  "blaze-json-check",
@@ -650,6 +651,7 @@ dependencies = [
  "const-hex",
  "ed25519-dalek",
  "flate2",
+ "rustc_lexer",
  "semver",
  "serde",
  "serde_json",
@@ -1304,6 +1306,7 @@ dependencies = [
 name = "blaze-ty"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-id",
  "blaze-sim",
 ]

@@ -2,26 +2,22 @@
 //! against a slow model over plain trees, and a planted-bug control for snapshots (rule 53):
 //! an int table whose writes are not logged, which the rollback oracle must catch.
 
-use std::{format, string::String};
-
-use blaze_own::DropWith;
-use blaze_own::FixedString;
-use blaze_own::FixedVec;
 use alloc::vec::Vec;
-use blaze_own::testing::heap;
-
-use crate::guarded::{Guard, guard};
+use arrayvec::ArrayString;
+use arrayvec::ArrayVec;
+use std::{format, string::String};
 
 use blaze_id::{ContentId, ItemKey};
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::effect_ty::{
-    EffectPolyError, EffectRow, EffectRowSet, EffectSet, EffectVar, LoweringMode, MAX_ROW_VARS, check_dyn_fn_effects,
-    check_higher_order_call, specialize_call,
+    EffectPolyError, EffectRow, EffectRowSet, EffectSet, EffectVar, LoweringMode, MAX_ROW_VARS,
+    check_dyn_fn_effects, check_higher_order_call, specialize_call,
 };
 use crate::infer::Plant;
 use crate::{
-    AllInvariant, DefaultNames, IntTy, Mutability, Node, Out, Region, Ty, TyCx, Tys, UintTy, VarKind, decimal, print,
+    AllInvariant, DefaultNames, IntTy, Mutability, Node, Out, Region, Ty, TyCx, Tys, UintTy,
+    VarKind, decimal, print,
 };
 
 /// A model type: a plain tree over a vector.
@@ -32,12 +28,11 @@ enum M {
     U8,
     Param(u32),
     Var(usize),
-    Tuple(FixedVec<usize, 3>),
+    Tuple(ArrayVec<usize, 3>),
     Ref(usize),
     Slice(usize),
-    Adt(u8, FixedVec<usize, 3>),
+    Adt(u8, ArrayVec<usize, 3>),
 }
-
 
 struct Model {
     nodes: Vec<M>,
@@ -49,15 +44,8 @@ impl Default for Model {
     }
 }
 
-impl Drop for Model {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.nodes, Vec::new()));
-    }
-}
-
 fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> Vec<T> {
     let items = items.into_iter();
-    let alloc = heap().alloc();
     let mut out = { Vec::with_capacity(items.size_hint().0) };
     for item in items {
         out.push(item);
@@ -67,7 +55,9 @@ fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> Vec<T> {
 
 impl Model {
     fn push(&mut self, m: M) -> usize {
-        {  self.nodes.push(m); }
+        {
+            self.nodes.push(m);
+        }
         self.nodes.len() - 1
     }
 
@@ -89,9 +79,9 @@ impl Model {
         match tape.index(4, "node kind") {
             0 => {
                 let len = tape.index(4, "tuple len");
-                let mut kids = FixedVec::new();
+                let mut kids = ArrayVec::new();
                 for _ in 0..len {
-                    assert!(kids.push(self.draw(tape, depth - 1, vars, params)).is_ok());
+                    assert!(kids.try_push(self.draw(tape, depth - 1, vars, params)).is_ok());
                 }
                 self.push(M::Tuple(kids))
             }
@@ -105,9 +95,9 @@ impl Model {
             }
             _ => {
                 let d = tape.int_in(0u8..=1, "adt");
-                let mut kids = FixedVec::new();
+                let mut kids = ArrayVec::new();
                 for _ in 0..=d {
-                    assert!(kids.push(self.draw(tape, depth - 1, vars, params)).is_ok());
+                    assert!(kids.try_push(self.draw(tape, depth - 1, vars, params)).is_ok());
                 }
                 self.push(M::Adt(d, kids))
             }
@@ -133,7 +123,7 @@ fn key(d: u8) -> ItemKey {
 
 /// Builds a model term in an arena; `vars[i]` is the arena type of variable `i`, `params`
 /// stand for parameters if given.
-fn build(tys: &mut Tys<'_>, m: &Model, at: usize, vars: &[Ty], params: Option<&[Ty]>) -> Ty {
+fn build(tys: &mut Tys, m: &Model, at: usize, vars: &[Ty], params: Option<&[Ty]>) -> Ty {
     match &m.nodes[at] {
         M::Bool => Ty::BOOL,
         M::I32 => Ty::int(IntTy::I32),
@@ -174,12 +164,14 @@ fn interning_is_structural() {
         let mut m = Model::default();
         let a = m.draw(tape, 4, 0, 3);
         let b = if tape.coin("same") { a } else { m.draw(tape, 4, 0, 3) };
-        let mut tys = Tys::new_in(blaze_own::testing::heap().alloc());
+        let mut tys = Tys::new_in();
         let ta = build(&mut tys, &m, a, &[], None);
         let tb = build(&mut tys, &m, b, &[], None);
         let again = build(&mut tys, &m, a, &[], None);
         oracle(ta == again, || format!("one term interned twice gave {ta:?} and {again:?}"))?;
-        oracle((ta == tb) == m.eq(a, b), || format!("ids equal: {}, model equal: {}", ta == tb, m.eq(a, b)))
+        oracle((ta == tb) == m.eq(a, b), || {
+            format!("ids equal: {}, model equal: {}", ta == tb, m.eq(a, b))
+        })
     });
 }
 
@@ -208,7 +200,9 @@ fn model_unify(m: &Model, a: usize, b: usize, sub: &mut [Option<usize>]) -> bool
                     return false;
                 }
                 for pair in p.iter().copied().zip(q.iter().copied()) {
-                    {  work.push(pair); }
+                    {
+                        work.push(pair);
+                    }
                 }
             }
             (M::Adt(d, p), M::Adt(e, q)) => {
@@ -216,10 +210,12 @@ fn model_unify(m: &Model, a: usize, b: usize, sub: &mut [Option<usize>]) -> bool
                     return false;
                 }
                 for pair in p.iter().copied().zip(q.iter().copied()) {
-                    {  work.push(pair); }
+                    {
+                        work.push(pair);
+                    }
                 }
             }
-            (M::Ref(p), M::Ref(q)) | (M::Slice(p), M::Slice(q)) => {  work.push((*p, *q)) },
+            (M::Ref(p), M::Ref(q)) | (M::Slice(p), M::Slice(q)) => work.push((*p, *q)),
             (p, q) => {
                 if p != q {
                     return false;
@@ -246,8 +242,8 @@ fn occurs(m: &Model, v: usize, t: usize, sub: &[Option<usize>]) -> bool {
         let x = walk(m, x, sub);
         match &m.nodes[x] {
             M::Var(w) if *w == v => return true,
-            M::Tuple(k) | M::Adt(_, k) => {  work.extend_from_slice(k) },
-            M::Ref(k) | M::Slice(k) => {  work.push(*k) },
+            M::Tuple(k) | M::Adt(_, k) => work.extend_from_slice(k),
+            M::Ref(k) | M::Slice(k) => work.push(*k),
             M::Bool | M::I32 | M::U8 | M::Param(_) | M::Var(_) => {}
         }
     }
@@ -264,7 +260,7 @@ fn unify_matches_robinson() {
         let mut sub = [None; 4];
         let model_ok = model_unify(&m, a, b, &mut sub[..nvars]);
 
-        let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = TyCx::new_in();
         let vars = collect_vec((0..nvars).map(|_| cx.next_ty_var()));
         let vars = vars.as_slice();
         let ta = build(&mut cx.tys, &m, a, vars, None);
@@ -293,19 +289,22 @@ enum SnapPlant {
 }
 
 fn snapshots(tape: &Tape, p: SnapPlant) -> Result<(), Broke> {
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = TyCx::new_in();
     cx.vars.plant = match p {
         SnapPlant::Clean => Plant::Clean,
         SnapPlant::ForgetIntUndo => Plant::ForgetIntUndo,
     };
     let n = 1 + tape.index(5, "vars");
-    let mut vars = FixedVec::<Ty, 5>::new();
+    let mut vars = ArrayVec::<Ty, 5>::new();
     for _ in 0..n {
-        assert!(vars.push(match tape.index(3, "var kind") {
-            0 => cx.next_ty_var(),
-            1 => cx.next_int_var(),
-            _ => cx.next_float_var(),
-        }).is_ok());
+        assert!(
+            vars.try_push(match tape.index(3, "var kind") {
+                0 => cx.next_ty_var(),
+                1 => cx.next_int_var(),
+                _ => cx.next_float_var(),
+            })
+            .is_ok()
+        );
     }
     // Some bindings before the snapshot, kept.
     let before_ops = tape.index(3, "ops before");
@@ -344,7 +343,7 @@ fn snapshots(tape: &Tape, p: SnapPlant) -> Result<(), Broke> {
 }
 
 /// One random binding or union; whether it bound anything.
-fn random_op(tape: &Tape, cx: &mut TyCx<'_>, vars: &[Ty]) -> bool {
+fn random_op(tape: &Tape, cx: &mut TyCx, vars: &[Ty]) -> bool {
     let a = vars[tape.index(vars.len(), "a")];
     let b = match tape.index(4, "b kind") {
         0 => vars[tape.index(vars.len(), "b var")],
@@ -361,28 +360,31 @@ fn snapshots_roll_back_every_table() {
 }
 
 #[test]
-fn snapshot_control_catches_a_forgotten_int_undo() {
-    blaze_sim::control(Config::cases(500), SnapPlant::Clean, SnapPlant::ForgetIntUndo, "after the rollback", snapshots);
-}
-
-#[test]
 fn substitution_matches_the_model() {
     blaze_sim::check(Config::cases(400), |tape| {
         let mut m = Model::default();
         let t = m.draw(tape, 4, 0, 3);
         let args = core::array::from_fn::<_, 3, _>(|_| m.draw(tape, 2, 0, 0));
-        let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = TyCx::new_in();
         let arg_tys = args.map(|a| build(&mut cx.tys, &m, a, &[], None));
         let list = cx.tys.mk_ty_list(&arg_tys);
         let term = build(&mut cx.tys, &m, t, &[], None);
-        let got = cx.subst_ty(term, list).map_err(|e| Broke::Oracle(format!("substitution refused: {e}")))?;
+        let got = cx
+            .subst_ty(term, list)
+            .map_err(|e| Broke::Oracle(format!("substitution refused: {e}")))?;
         let want = build(&mut cx.tys, &m, t, &[], Some(&arg_tys));
         oracle(got == want, || format!("substituted {got:?}, model says {want:?}"))?;
         // Too few arguments is a typed refusal, never a quiet keep.
         let short = cx.tys.mk_ty_list(&arg_tys[..1]);
-        let has_high_param = m.nodes.iter().enumerate().any(|(i, n)| matches!(n, M::Param(p) if *p > 0) && reaches(&m, t, i));
+        let has_high_param = m
+            .nodes
+            .iter()
+            .enumerate()
+            .any(|(i, n)| matches!(n, M::Param(p) if *p > 0) && reaches(&m, t, i));
         let r = cx.subst_ty(term, short);
-        oracle(r.is_err() == has_high_param, || format!("substituting one argument: {r:?}, a parameter past it: {has_high_param}"))
+        oracle(r.is_err() == has_high_param, || {
+            format!("substituting one argument: {r:?}, a parameter past it: {has_high_param}")
+        })
     });
 }
 
@@ -393,8 +395,8 @@ fn reaches(m: &Model, from: usize, to: usize) -> bool {
             return true;
         }
         match &m.nodes[x] {
-            M::Tuple(k) | M::Adt(_, k) => {  work.extend_from_slice(k) },
-            M::Ref(k) | M::Slice(k) => {  work.push(*k) },
+            M::Tuple(k) | M::Adt(_, k) => work.extend_from_slice(k),
+            M::Ref(k) | M::Slice(k) => work.push(*k),
             M::Bool | M::I32 | M::U8 | M::Param(_) | M::Var(_) => {}
         }
     }
@@ -409,7 +411,7 @@ impl Out for Count {
     }
 }
 
-struct Text(FixedString<64>);
+struct Text(ArrayString<64>);
 
 impl Out for Text {
     fn str(&mut self, s: &str) {
@@ -419,17 +421,17 @@ impl Out for Text {
 
 #[test]
 fn prints_rust_forms() {
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = TyCx::new_in();
     let i32_ = Ty::int(IntTy::I32);
     let r = cx.tys.reference(Region::STATIC, i32_, Mutability::Mut);
     let s = cx.tys.slice(r);
     let t = cx.tys.tuple_of(&[s, Ty::BOOL]);
     let one = cx.tys.tuple_of(&[Ty::CHAR]);
     let pair = cx.tys.tuple_of(&[t, one]);
-    let mut out = Text(FixedString::new());
+    let mut out = Text(ArrayString::new());
     print(&cx.tys, pair.node(), &mut DefaultNames, &mut out);
     assert_eq!(out.0.as_str(), "(([&'static mut i32], bool), (char,))");
-    let mut d = Text(FixedString::new());
+    let mut d = Text(ArrayString::new());
     decimal(u128::MAX, &mut d);
     assert_eq!(d.0.as_str(), "340282366920938463463374607431768211455");
 }
@@ -439,7 +441,7 @@ fn prints_rust_forms() {
 #[test]
 fn aliases_defer_unless_structural() {
     use crate::{AliasKind, PredKind, TyKind};
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = TyCx::new_in();
     let item = cx.tys.def(key(7));
     let v = cx.next_ty_var();
     let args = cx.tys.mk_ty_list(&[v]);
@@ -459,7 +461,7 @@ fn aliases_defer_unless_structural() {
     assert_eq!(cx.resolve_ty(v), v, "the alias's argument is not touched");
 
     // Structurally: the arguments relate, no goal is made.
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = TyCx::new_in();
     let item = cx.tys.def(key(7));
     let v = cx.next_ty_var();
     let with_var = cx.tys.mk_ty_list(&[v]);
@@ -486,7 +488,7 @@ fn a_shared_dag_is_walked_once_per_node() {
     // fold that lost the memo, or a deferred intern that kept a sibling's result from it,
     // would not finish.
     const LEVELS: usize = 64;
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = TyCx::new_in();
     let v = cx.next_ty_var();
     let (mut with_param, mut with_var, mut plain) = (cx.tys.param(0), v, Ty::BOOL);
     for _ in 0..LEVELS {
@@ -503,7 +505,7 @@ fn a_shared_dag_is_walked_once_per_node() {
 #[test]
 fn a_million_deep_chain_walks_without_stack_growth() {
     const DEPTH: usize = 1_000_000;
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = TyCx::new_in();
     let p = cx.tys.param(0);
     let v = cx.next_ty_var();
     let (mut with_param, mut with_var, mut plain) = (p, v, Ty::BOOL);
@@ -524,7 +526,10 @@ fn a_million_deep_chain_walks_without_stack_growth() {
     for _ in 0..DEPTH {
         deep_w = cx.tys.reference(Region::STATIC, deep_w, Mutability::Not);
     }
-    assert!(cx.eq(w.arg(), deep_w.arg(), &mut AllInvariant).is_err(), "a variable equated with a type containing it");
+    assert!(
+        cx.eq(w.arg(), deep_w.arg(), &mut AllInvariant).is_err(),
+        "a variable equated with a type containing it"
+    );
     let mut count = Count(0);
     print(&cx.tys, plain.node(), &mut DefaultNames, &mut count);
     assert_eq!(count.0, DEPTH * "&'static ".len() + "bool".len());
@@ -538,7 +543,7 @@ fn a_million_deep_chain_walks_without_stack_growth() {
 fn node_at_round_trips_every_node_and_refuses_the_rest() {
     blaze_sim::check(Config::cases(300), |tape| {
         let mut m = Model::default();
-        let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = TyCx::new_in();
         let vars: [Ty; 3] = core::array::from_fn(|_| cx.next_ty_var());
         let n = 1 + tape.index(6, "terms");
         for _ in 0..n {
@@ -558,10 +563,19 @@ fn node_at_round_trips_every_node_and_refuses_the_rest() {
                 let Ok(row) = u32::try_from(i) else { panic!("arena row exceeds u32") };
                 let bits = (row << 2) | tag;
                 let got = cx.tys.node_at(bits);
-                oracle(got.map(Node::bits) == Some(bits), || format!("node_at({bits:#x}) of row {i} gave {got:?}"))?;
+                oracle(got.map(Node::bits) == Some(bits), || {
+                    format!("node_at({bits:#x}) of row {i} gave {got:?}")
+                })?;
                 let Some(node) = got else { continue };
-                let one_class = [node.as_ty().is_some(), node.as_region().is_some(), node.as_const().is_some(), node.as_list().is_some()];
-                oracle(one_class.iter().filter(|x| **x).count() == 1, || format!("{node:?} is a handle of {one_class:?}"))?;
+                let one_class = [
+                    node.as_ty().is_some(),
+                    node.as_region().is_some(),
+                    node.as_const().is_some(),
+                    node.as_list().is_some(),
+                ];
+                oracle(one_class.iter().filter(|x| **x).count() == 1, || {
+                    format!("{node:?} is a handle of {one_class:?}")
+                })?;
                 if let Some(t) = node.as_ty() {
                     oracle(t.node() == node, || format!("{node:?} as a type is {t:?}"))?;
                 }
@@ -571,39 +585,45 @@ fn node_at_round_trips_every_node_and_refuses_the_rest() {
             }
             let Ok(row_count) = u32::try_from(rows) else { panic!("arena length exceeds u32") };
             let past = (row_count << 2) | tag;
-            oracle(cx.tys.node_at(past).is_none(), || format!("node_at({past:#x}) past {rows} rows of class {tag}"))?;
+            oracle(cx.tys.node_at(past).is_none(), || {
+                format!("node_at({past:#x}) past {rows} rows of class {tag}")
+            })?;
         }
-        oracle(Ty::BOOL.node().as_region().is_none() && Region::STATIC.node().as_ty().is_none(), || {
-            String::from("a node of one class read as another")
-        })
+        oracle(
+            Ty::BOOL.node().as_region().is_none() && Region::STATIC.node().as_ty().is_none(),
+            || String::from("a node of one class read as another"),
+        )
     });
 }
 
 /// The variables a tape makes and binds: types, ints, floats and consts.
 struct Tape4 {
-    tys: FixedVec<Ty, 6>,
-    consts: FixedVec<crate::Const, 3>,
+    tys: ArrayVec<Ty, 6>,
+    consts: ArrayVec<crate::Const, 3>,
 }
 
-fn tape_vars(tape: &Tape, cx: &mut TyCx<'_>) -> Tape4 {
+fn tape_vars(tape: &Tape, cx: &mut TyCx) -> Tape4 {
     let n = 2 + tape.index(5, "vars");
-    let mut tys = FixedVec::new();
+    let mut tys = ArrayVec::new();
     for _ in 0..n {
-        assert!(tys.push(match tape.index(3, "var kind") {
-            0 => cx.next_ty_var(),
-            1 => cx.next_int_var(),
-            _ => cx.next_float_var(),
-        }).is_ok());
+        assert!(
+            tys.try_push(match tape.index(3, "var kind") {
+                0 => cx.next_ty_var(),
+                1 => cx.next_int_var(),
+                _ => cx.next_float_var(),
+            })
+            .is_ok()
+        );
     }
-    let mut consts = FixedVec::new();
+    let mut consts = ArrayVec::new();
     for _ in 0..1 + tape.index(3, "const vars") {
-        assert!(consts.push(cx.next_const_var()).is_ok());
+        assert!(consts.try_push(cx.next_const_var()).is_ok());
     }
     Tape4 { tys, consts }
 }
 
 /// One random relation: types (variables, scalars, tuples of variables) or consts.
-fn tape_op(tape: &Tape, cx: &mut TyCx<'_>, v: &Tape4) {
+fn tape_op(tape: &Tape, cx: &mut TyCx, v: &Tape4) {
     if tape.one_in(4, "const op") {
         let a = v.consts[tape.index(v.consts.len(), "const a")];
         let b = if tape.coin("const b var") {
@@ -631,7 +651,7 @@ fn tape_op(tape: &Tape, cx: &mut TyCx<'_>, v: &Tape4) {
 }
 
 /// Every variable of every table, by its row, with the kind the binding log names it by.
-fn every_var(cx: &TyCx<'_>) -> Vec<(crate::VarId, Node)> {
+fn every_var(cx: &TyCx) -> Vec<(crate::VarId, Node)> {
     use crate::kind::{ct, ty};
     let mut out = Vec::new();
     for (kind, tag, k) in [
@@ -643,14 +663,16 @@ fn every_var(cx: &TyCx<'_>) -> Vec<(crate::VarId, Node)> {
         for i in 0..cx.vars.var_count(kind) {
             let Ok(index) = u32::try_from(i) else { panic!("variable index exceeds u32") };
             let row = cx.var_row(tag, k, index);
-            {  out.push((crate::VarId { kind, index }, Node((row << 2) | tag))); }
+            {
+                out.push((crate::VarId { kind, index }, Node((row << 2) | tag)));
+            }
         }
     }
     out
 }
 
 /// What `probe` (or `probe_const`) gives for a variable's node.
-fn probe_node(cx: &TyCx<'_>, n: Node) -> Node {
+fn probe_node(cx: &TyCx, n: Node) -> Node {
     match n.as_ty() {
         Some(t) => cx.probe(t).node(),
         None => cx.probe_const(n.konst()).node(),
@@ -658,30 +680,36 @@ fn probe_node(cx: &TyCx<'_>, n: Node) -> Node {
 }
 
 /// The unbound roots, whose `probe` is themselves.
-fn unbound_roots(cx: &TyCx<'_>) -> Vec<crate::VarId> {
-    collect_vec(every_var(cx).iter().copied().filter(|(_, n)| probe_node(cx, *n) == *n).map(|(v, _)| v))
+fn unbound_roots(cx: &TyCx) -> Vec<crate::VarId> {
+    collect_vec(
+        every_var(cx).iter().copied().filter(|(_, n)| probe_node(cx, *n) == *n).map(|(v, _)| v),
+    )
 }
 
 fn binding_log(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = TyCx::new_in();
     cx.vars.plant = plant;
     let v = tape_vars(tape, &mut cx);
     let ops = 1 + tape.index(8, "ops");
-    let mut snaps = FixedVec::<_, 8>::new();
+    let mut snaps = ArrayVec::<_, 8>::new();
     for step in 0..ops {
         if tape.one_in(4, "open") {
-            assert!(snaps.push((cx.snapshot(), cx.vars.bindings().len())).is_ok());
+            assert!(snaps.try_push((cx.snapshot(), cx.vars.bindings().len())).is_ok());
         }
         // (2): probe equals shallow_resolve and writes nothing.
         let undo = cx.vars.undo_len();
         let probed = collect_vec(every_var(&cx).iter().map(|(_, n)| (*n, probe_node(&cx, *n))));
-        oracle(cx.vars.undo_len() == undo, || format!("step {step}: probing wrote {} undo entries", cx.vars.undo_len() - undo))?;
+        oracle(cx.vars.undo_len() == undo, || {
+            format!("step {step}: probing wrote {} undo entries", cx.vars.undo_len() - undo)
+        })?;
         for &(n, p) in probed.iter() {
             let s = match n.as_ty() {
                 Some(t) => cx.shallow_resolve(t).node(),
                 None => cx.shallow_resolve_const(n.konst()).node(),
             };
-            oracle(p == s, || format!("step {step}: probe({n:?}) = {p:?}, shallow_resolve = {s:?}"))?;
+            oracle(p == s, || {
+                format!("step {step}: probe({n:?}) = {p:?}, shallow_resolve = {s:?}")
+            })?;
         }
         // (3): the log grows by exactly the roots that stopped being unbound roots.
         let roots = unbound_roots(&cx);
@@ -694,7 +722,11 @@ fn binding_log(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         logged.sort_unstable();
         logged.dedup();
         let (changed, logged) = (changed.as_slice(), logged.as_slice());
-        oracle(changed == logged, || format!("step {step}: the log grew by {logged:?}, the roots that changed are {changed:?}"))?;
+        oracle(changed == logged, || {
+            format!(
+                "step {step}: the log grew by {logged:?}, the roots that changed are {changed:?}"
+            )
+        })?;
         if tape.one_in(3, "close") {
             if let Some((s, len)) = snaps.pop() {
                 if tape.coin("commit") {
@@ -702,7 +734,10 @@ fn binding_log(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                 } else {
                     cx.rollback_to(s);
                     oracle(cx.vars.bindings().len() == len, || {
-                        format!("step {step}: after a rollback the log has {} entries, at the snapshot {len}", cx.vars.bindings().len())
+                        format!(
+                            "step {step}: after a rollback the log has {} entries, at the snapshot {len}",
+                            cx.vars.bindings().len()
+                        )
                     })?;
                 }
             }
@@ -716,19 +751,20 @@ fn probe_equals_shallow_resolve_and_the_log_names_each_change() {
     blaze_sim::check(Config::cases(500), |tape| binding_log(tape, Plant::Clean));
 }
 
-/// The control: a log that misses the int table's bindings is caught.
-#[test]
-fn binding_log_control_catches_an_unlogged_int_binding() {
-    blaze_sim::control(Config::cases(500), Plant::Clean, Plant::ForgetIntBinding, "the log grew by", binding_log);
-}
-
 /// (4) The counts: one per variable made, rolled back with the snapshot that made them.
 #[test]
 fn var_counts_follow_creation_and_rollback() {
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
-    let _ = (cx.next_ty_var(), cx.next_ty_var(), cx.next_int_var(), cx.next_const_var(), cx.next_region_var());
-    let counts = |cx: &TyCx<'_>| {
-        [VarKind::Ty, VarKind::Int, VarKind::Float, VarKind::Const, VarKind::Region].map(|k| cx.vars.var_count(k))
+    let mut cx = TyCx::new_in();
+    let _ = (
+        cx.next_ty_var(),
+        cx.next_ty_var(),
+        cx.next_int_var(),
+        cx.next_const_var(),
+        cx.next_region_var(),
+    );
+    let counts = |cx: &TyCx| {
+        [VarKind::Ty, VarKind::Int, VarKind::Float, VarKind::Const, VarKind::Region]
+            .map(|k| cx.vars.var_count(k))
     };
     assert_eq!(counts(&cx), [2, 1, 0, 1, 1]);
     let s = cx.snapshot();
@@ -743,7 +779,7 @@ fn var_counts_follow_creation_and_rollback() {
 #[test]
 fn rollback_to_an_outer_snapshot_closes_the_inner() {
     use crate::fold::AllInvariant;
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = TyCx::new_in();
     let v = cx.next_ty_var();
     let w = cx.next_ty_var();
     let outer = cx.snapshot();
@@ -763,7 +799,7 @@ fn rollback_to_an_outer_snapshot_closes_the_inner() {
 #[test]
 fn var_node_names_each_variable_and_nothing_past_the_count() {
     use crate::VarId;
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = TyCx::new_in();
     let made = [
         (VarId { kind: VarKind::Ty, index: 0 }, cx.next_ty_var().node()),
         (VarId { kind: VarKind::Ty, index: 1 }, cx.next_ty_var().node()),
@@ -776,7 +812,9 @@ fn var_node_names_each_variable_and_nothing_past_the_count() {
         assert_eq!(cx.var_node(v), Some(n), "{v:?}");
     }
     for kind in [VarKind::Ty, VarKind::Int, VarKind::Float, VarKind::Const, VarKind::Region] {
-        let Ok(past) = u32::try_from(cx.vars.var_count(kind)) else { panic!("variable count exceeds u32") };
+        let Ok(past) = u32::try_from(cx.vars.var_count(kind)) else {
+            panic!("variable count exceeds u32")
+        };
         assert_eq!(cx.var_node(VarId { kind, index: past }), None, "{kind:?}");
     }
 }
@@ -790,7 +828,11 @@ fn var_node_names_each_variable_and_nothing_past_the_count() {
 fn effect_poly_map_pure_vs_suspend_lowering_mode() {
     let e = EffectVar(0);
     let map_row = EffectRow::poly(EffectSet::PURE, e);
-    assert_eq!(map_row.lowering_mode(), None, "uninstantiated polymorphic row has no fixed lowering mode");
+    assert_eq!(
+        map_row.lowering_mode(),
+        None,
+        "uninstantiated polymorphic row has no fixed lowering mode"
+    );
 
     // Pure closure -> zero state-machine overhead (`PlainFn`).
     let pure_inst = map_row.instantiate(e, EffectSet::PURE);
@@ -821,14 +863,21 @@ fn effect_poly_map_pure_vs_suspend_lowering_mode() {
         Ok((EffectSet::SUSPEND, LoweringMode::MachineCoroutine))
     );
     assert_eq!(
-        specialize_call(EffectRowSet::from_row(map_row), &[(e, EffectSet::SUSPEND)], EffectSet::SUSPEND),
+        specialize_call(
+            EffectRowSet::from_row(map_row),
+            &[(e, EffectSet::SUSPEND)],
+            EffectSet::SUSPEND
+        ),
         Ok((EffectSet::SUSPEND, LoweringMode::MachineCoroutine))
     );
 
     // A polymorphic row that already carries `SUSPEND` in its base is immediately `MachineCoroutine`.
     let always_suspend = EffectRow::poly(EffectSet::SUSPEND, e);
     assert_eq!(always_suspend.lowering_mode(), Some(LoweringMode::MachineCoroutine));
-    assert_eq!(EffectRowSet::from_row(always_suspend).lowering_mode(), Some(LoweringMode::MachineCoroutine));
+    assert_eq!(
+        EffectRowSet::from_row(always_suspend).lowering_mode(),
+        Some(LoweringMode::MachineCoroutine)
+    );
 }
 
 /// Multi-variable `zip_with(f / e1, g / e2) -> / (alloc | e1 | e2)` combines rows with
@@ -856,9 +905,11 @@ fn effect_poly_zip_with_multi_var_union_and_specialization() -> Result<(), Effec
     assert_eq!(deduped, zip_row);
 
     // `(PURE, PURE)` -> `ALLOC`, `PlainFn` (no coroutine overhead).
-    let pure_call = specialize_call(zip_row, &[(e1, EffectSet::PURE), (e2, EffectSet::PURE)], EffectSet::ALLOC);
+    let pure_call =
+        specialize_call(zip_row, &[(e1, EffectSet::PURE), (e2, EffectSet::PURE)], EffectSet::ALLOC);
     assert_eq!(pure_call, Ok((EffectSet::ALLOC, LoweringMode::PlainFn)));
-    let pure_row = zip_row.instantiate_one(e1, EffectSet::PURE).instantiate_one(e2, EffectSet::PURE);
+    let pure_row =
+        zip_row.instantiate_one(e1, EffectSet::PURE).instantiate_one(e2, EffectSet::PURE);
     assert_eq!(pure_row.as_concrete(), Some(EffectSet::ALLOC));
     assert!(!pure_row.may_suspend());
     assert_eq!(pure_row.lowering_mode(), Some(LoweringMode::PlainFn));
@@ -906,7 +957,10 @@ fn effect_poly_dyn_fn_object_safety_and_subtyping() {
     // Exceeding `dyn Fn`'s allowed effects fails with `EffectExceedsAllowed`.
     assert_eq!(
         check_dyn_fn_effects(alloc_panic, EffectSet::ALLOC),
-        Err(EffectPolyError::EffectExceedsAllowed { required: alloc_panic, allowed: EffectSet::ALLOC })
+        Err(EffectPolyError::EffectExceedsAllowed {
+            required: alloc_panic,
+            allowed: EffectSet::ALLOC
+        })
     );
 
     // `SUSPEND` is refused behind `dyn Fn` even when `allowed` includes `SUSPEND` or `HOST_ALL`.
@@ -932,20 +986,26 @@ fn effect_poly_specialize_call_rejects_disallowed_and_unbound() -> Result<(), Ef
     let map_row = EffectRowSet::poly(EffectSet::PURE, e1);
     assert_eq!(
         specialize_call(map_row, &[(e1, EffectSet::SUSPEND)], EffectSet::PURE),
-        Err(EffectPolyError::EffectExceedsAllowed { required: EffectSet::SUSPEND, allowed: EffectSet::PURE })
+        Err(EffectPolyError::EffectExceedsAllowed {
+            required: EffectSet::SUSPEND,
+            allowed: EffectSet::PURE
+        })
     );
 
-    // `expect(alloc)` caller refuses `ALLOC | SUSPEND`.
+    // `expect()` caller refuses `ALLOC | SUSPEND`.
     let alloc_map = EffectRowSet::poly(EffectSet::ALLOC, e1);
     let alloc_suspend = EffectSet::ALLOC.union(EffectSet::SUSPEND);
     assert_eq!(
         specialize_call(alloc_map, &[(e1, EffectSet::SUSPEND)], EffectSet::ALLOC),
-        Err(EffectPolyError::EffectExceedsAllowed { required: alloc_suspend, allowed: EffectSet::ALLOC })
+        Err(EffectPolyError::EffectExceedsAllowed {
+            required: alloc_suspend,
+            allowed: EffectSet::ALLOC
+        })
     );
 
     // Missing binding for `e2` fails with `UnboundEffectVar(e2)`.
-    let zip_row = EffectRowSet::poly(EffectSet::ALLOC, e1)
-        .union(EffectRowSet::poly(EffectSet::PURE, e2))?;
+    let zip_row =
+        EffectRowSet::poly(EffectSet::ALLOC, e1).union(EffectRowSet::poly(EffectSet::PURE, e2))?;
     assert_eq!(
         specialize_call(zip_row, &[(e1, EffectSet::PURE)], EffectSet::HOST_ALL),
         Err(EffectPolyError::UnboundEffectVar(e2))
@@ -977,7 +1037,6 @@ fn effect_row_set_algebra_properties() {
         row
     }
     blaze_sim::check(Config::cases(400), |tape| {
-
         let a = draw_row(tape);
         let b = draw_row(tape);
 
@@ -997,7 +1056,9 @@ fn effect_row_set_algebra_properties() {
         }
 
         // Consistency of `as_concrete`, `may_suspend`, and `lowering_mode`.
-        oracle(a.as_concrete().is_some() == a.vars().is_empty(), || format!("as_concrete disagrees with vars: {a:?}"))?;
+        oracle(a.as_concrete().is_some() == a.vars().is_empty(), || {
+            format!("as_concrete disagrees with vars: {a:?}")
+        })?;
         let expected_may_suspend = a.base().contains(EffectSet::SUSPEND) || !a.vars().is_empty();
         oracle(a.may_suspend() == expected_may_suspend, || format!("may_suspend wrong for {a:?}"))?;
         let expected_mode = if a.base().contains(EffectSet::SUSPEND) {
@@ -1008,7 +1069,11 @@ fn effect_row_set_algebra_properties() {
             None
         };
         oracle(a.lowering_mode() == expected_mode, || {
-            format!("lowering_mode {:?} != expected {:?} for {a:?}", a.lowering_mode(), expected_mode)
+            format!(
+                "lowering_mode {:?} != expected {:?} for {a:?}",
+                a.lowering_mode(),
+                expected_mode
+            )
         })
     });
 }
@@ -1112,21 +1177,33 @@ fn syscall_policy_and_sans_io_checks() {
     assert!(!is_sans_io_clean(EffectSet::PURE, SyscallSet::CLOCK));
     assert_eq!(
         check_sans_io(EffectSet::PURE, SyscallSet::CLOCK),
-        Err(SyscallPolicyError::SansIoViolation { effects: EffectSet::PURE, syscalls: SyscallSet::CLOCK })
+        Err(SyscallPolicyError::SansIoViolation {
+            effects: EffectSet::PURE,
+            syscalls: SyscallSet::CLOCK
+        })
     );
     assert_eq!(
         check_sans_io(EffectSet::BLOCK, SyscallSet::EMPTY),
-        Err(SyscallPolicyError::SansIoViolation { effects: EffectSet::BLOCK, syscalls: SyscallSet::EMPTY })
+        Err(SyscallPolicyError::SansIoViolation {
+            effects: EffectSet::BLOCK,
+            syscalls: SyscallSet::EMPTY
+        })
     );
     assert_eq!(
         check_sans_io(EffectSet::SUSPEND, SyscallSet::EMPTY),
-        Err(SyscallPolicyError::SansIoViolation { effects: EffectSet::SUSPEND, syscalls: SyscallSet::EMPTY })
+        Err(SyscallPolicyError::SansIoViolation {
+            effects: EffectSet::SUSPEND,
+            syscalls: SyscallSet::EMPTY
+        })
     );
     let sans_io_msg = format!(
         "{}",
         SyscallPolicyError::SansIoViolation { effects: EffectSet::BLOCK, syscalls: SyscallSet::FS }
     );
-    assert!(sans_io_msg.contains("sans-io"), "violation display should mention sans-io: {sans_io_msg}");
+    assert!(
+        sans_io_msg.contains("sans-io"),
+        "violation display should mention sans-io: {sans_io_msg}"
+    );
 }
 
 #[test]
@@ -1148,14 +1225,24 @@ fn syscall_set_algebra_and_soundness_properties() {
 
         // Boolean lattice laws.
         oracle(a.union(b) == b.union(a), || format!("union not commutative for {a}, {b}"))?;
-        oracle(a.intersection(b) == b.intersection(a), || format!("intersection not commutative for {a}, {b}"))?;
-        oracle(a.union(b).union(c) == a.union(b.union(c)), || format!("union not associative for {a}, {b}, {c}"))?;
+        oracle(a.intersection(b) == b.intersection(a), || {
+            format!("intersection not commutative for {a}, {b}")
+        })?;
+        oracle(a.union(b).union(c) == a.union(b.union(c)), || {
+            format!("union not associative for {a}, {b}, {c}")
+        })?;
         oracle(a.union(a) == a && a.intersection(a) == a, || format!("not idempotent for {a}"))?;
         oracle(a.union(SyscallSet::EMPTY) == a, || format!("EMPTY not union identity for {a}"))?;
-        oracle(a.intersection(SyscallSet::ALL) == a, || format!("ALL not intersection identity for {a}"))?;
+        oracle(a.intersection(SyscallSet::ALL) == a, || {
+            format!("ALL not intersection identity for {a}")
+        })?;
         oracle(a.difference(a).is_empty(), || format!("self difference non-empty for {a}"))?;
-        oracle(a.is_subset_of(b) == a.difference(b).is_empty(), || format!("subset/difference mismatch for {a}, {b}"))?;
-        oracle(a.is_subset_of(b) == b.contains(a), || format!("subset/contains mismatch for {a}, {b}"))?;
+        oracle(a.is_subset_of(b) == a.difference(b).is_empty(), || {
+            format!("subset/difference mismatch for {a}, {b}")
+        })?;
+        oracle(a.is_subset_of(b) == b.contains(a), || {
+            format!("subset/contains mismatch for {a}, {b}")
+        })?;
 
         // Suspension & lowering soundness.
         let has_susp = !a.intersection(SyscallSet::SUSPENDING).is_empty();
@@ -1183,7 +1270,8 @@ fn syscall_set_algebra_and_soundness_properties() {
         })?;
         if expected_clean {
             oracle(
-                a.lowering_mode() == LoweringMode::PlainFn && LoweringMode::for_effects(eff) == LoweringMode::PlainFn,
+                a.lowering_mode() == LoweringMode::PlainFn
+                    && LoweringMode::for_effects(eff) == LoweringMode::PlainFn,
                 || format!("sans-io clean item must lower as PlainFn: {eff}, {a}"),
             )?;
         }

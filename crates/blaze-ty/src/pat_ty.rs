@@ -28,13 +28,9 @@
 //!    `Soa<C>`, statically discharging `0 <= i < Self::len(receiver)` into an unforgeable
 //!    [`IndexBoundProof`] for direct LIR `Op::Assume(i < len)` lowering with zero wrapper types.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-
-use crate::guarded::GuardedVec;
 
 use crate::cx::TyCx;
 use crate::ids::{Arg, Def, IntTy, Ty, UintTy};
@@ -50,11 +46,7 @@ impl IntInterval {
     /// Constructs a validated inclusive interval `[lo, hi]`, rejecting inverted bounds (`lo > hi`).
     #[inline]
     pub const fn new(lo: i128, hi: i128) -> Result<Self, PatTyError> {
-        if lo > hi {
-            Err(PatTyError::InvertedRange { lo, hi })
-        } else {
-            Ok(Self { lo, hi })
-        }
+        if lo > hi { Err(PatTyError::InvertedRange { lo, hi }) } else { Ok(Self { lo, hi }) }
     }
 
     /// Number of values in this interval, saturating at `u128::MAX`.
@@ -166,22 +158,15 @@ pub const fn domain_bounds(bit_width: u8, signed: bool) -> Result<IntInterval, P
 /// Canonical integer pattern type `base is R1 | R2 | ...` (replaces `Int<LO, HI>` with zero
 /// wrapper overhead, same layout as `base`, sorted merged disjoint intervals).
 #[derive(Debug)]
-pub struct IntPatTy<'a> {
+pub struct IntPatTy {
     base: Ty,
     bit_width: u8,
     signed: bool,
     /// Strictly ascending, non-overlapping, non-adjacent inclusive intervals.
     ranges: Vec<IntInterval>,
-    alloc: Alloc<'a>,
 }
 
-impl Drop for IntPatTy<'_> {
-    fn drop(&mut self) {
-        self.ranges.clear(); self.ranges.shrink_to_fit();
-    }
-}
-
-impl<'a> IntPatTy<'a> {
+impl IntPatTy {
     /// Canonicalizes an unordered slice of inclusive intervals over `base`, checking domain
     /// bounds, sorting, and coalescing overlapping or adjacent ranges (`0..=5 | 6..=10` → `0..=10`).
     pub fn from_ranges(
@@ -189,10 +174,11 @@ impl<'a> IntPatTy<'a> {
         bit_width: u8,
         signed: bool,
         raw: &[IntInterval],
-        alloc: Alloc<'a>,
     ) -> Result<Self, PatTyError> {
         let domain = domain_bounds(bit_width, signed)?;
-        if !IdxIntTy::from_ty(base).is_some_and(|k| k.bit_width() == bit_width && k.is_signed() == signed) {
+        if !IdxIntTy::from_ty(base)
+            .is_some_and(|k| k.bit_width() == bit_width && k.is_signed() == signed)
+        {
             return Err(PatTyError::InvalidIntegerBase { base, width: bit_width, signed });
         }
         for &iv in raw {
@@ -203,10 +189,7 @@ impl<'a> IntPatTy<'a> {
                 return Err(PatTyError::OutOfBaseDomain { lo: iv.lo, hi: iv.hi });
             }
         }
-        let mut pattern = Self {
-            base, bit_width, signed, alloc,
-            ranges: { <[_]>::to_vec(raw) },
-        };
+        let mut pattern = Self { base, bit_width, signed, ranges: { <[_]>::to_vec(raw) } };
         let ranges = &mut pattern.ranges;
         ranges.sort_unstable();
         let Some(mut pending) = ranges.first().copied() else {
@@ -259,8 +242,11 @@ impl<'a> IntPatTy<'a> {
 
     /// Free subtyping check: `self <: wider` iff both share the same base type and every interval
     /// of `self` is contained inside some interval of `wider` (`u32 is 1..=10 <: u32 is 1..`).
-    pub fn is_subset_of(&self, wider: &IntPatTy<'_>) -> bool {
-        if self.base != wider.base || self.bit_width != wider.bit_width || self.signed != wider.signed {
+    pub fn is_subset_of(&self, wider: &IntPatTy) -> bool {
+        if self.base != wider.base
+            || self.bit_width != wider.bit_width
+            || self.signed != wider.signed
+        {
             return false;
         }
         let mut j = 0usize;
@@ -327,11 +313,7 @@ impl<'a> IntPatTy<'a> {
     /// Interval addition of two pattern types on the same base: `(T is A..=B) + (T is C..=D)`
     /// produces `T is (A+C)..=(B+D)` when guaranteed not to overflow `base`'s domain, replacing
     /// `Int<A, B>::add` with zero wrapper types.
-    pub fn add_checked<'b>(
-        &self,
-        rhs: &IntPatTy<'_>,
-        alloc: Alloc<'b>,
-    ) -> Result<IntPatTy<'b>, PatTyError> {
+    pub fn add_checked(&self, rhs: &IntPatTy) -> Result<IntPatTy, PatTyError> {
         if self.base != rhs.base || self.bit_width != rhs.bit_width || self.signed != rhs.signed {
             return Err(PatTyError::OutOfBaseDomain { lo: 0, hi: 0 });
         }
@@ -344,12 +326,12 @@ impl<'a> IntPatTy<'a> {
         let (Some(lo), Some(hi)) = (a_lo.checked_add(b_lo), a_hi.checked_add(b_hi)) else {
             return Err(PatTyError::OutOfBaseDomain { lo: a_lo, hi: a_hi });
         };
-        IntPatTy::from_ranges(self.base, self.bit_width, self.signed, &[IntInterval { lo, hi }], alloc)
+        IntPatTy::from_ranges(self.base, self.bit_width, self.signed, &[IntInterval { lo, hi }])
     }
 
     /// Interns this integer pattern type directly into `cx.tys` as a first-class `ty::PAT` node
     /// (`TyKind::Pat(base, ranges)`).
-    pub fn intern_into(&self, cx: &mut TyCx<'_>, scratch: Alloc<'_>) -> Ty {
+    pub fn intern_into(&self, cx: &mut TyCx) -> Ty {
         let mut args = { Vec::<Arg>::with_capacity(self.ranges.len() * 2) };
         for r in self.ranges.iter() {
             let lo_bits = u128::from_ne_bytes(r.lo.to_ne_bytes());
@@ -382,7 +364,11 @@ pub struct VariantPatTy {
 
 impl VariantPatTy {
     /// Constructs a variant pattern type from the allowed variant indices (`0..total_variants`).
-    pub fn from_variants(base: Ty, total_variants: u8, variants: &[u8]) -> Result<Self, PatTyError> {
+    pub fn from_variants(
+        base: Ty,
+        total_variants: u8,
+        variants: &[u8],
+    ) -> Result<Self, PatTyError> {
         if total_variants == 0 || total_variants > 64 {
             return Err(PatTyError::VariantOutOfBounds { variant: total_variants, total: 64 });
         }
@@ -404,11 +390,8 @@ impl VariantPatTy {
         if total_variants == 0 || total_variants > 64 {
             return Err(PatTyError::VariantOutOfBounds { variant: total_variants, total: 64 });
         }
-        let mask = if total_variants == 64 {
-            u64::MAX
-        } else {
-            (1u64 << u32::from(total_variants)) - 1
-        };
+        let mask =
+            if total_variants == 64 { u64::MAX } else { (1u64 << u32::from(total_variants)) - 1 };
         Ok(Self { base, total_variants, allowed_mask: mask })
     }
 
@@ -427,8 +410,7 @@ impl VariantPatTy {
     /// Returns `true` iff `variant` is permitted in this pattern type.
     #[inline]
     pub const fn allows_variant(self, variant: u8) -> bool {
-        variant < self.total_variants
-            && (self.allowed_mask & (1u64 << (variant as u32))) != 0
+        variant < self.total_variants && (self.allowed_mask & (1u64 << (variant as u32))) != 0
     }
 
     /// Free subtyping check: `Conn is Open <: Conn is Open | Draining <: Conn`.
@@ -467,7 +449,11 @@ impl VariantPatTy {
         if next_mask == 0 {
             Ok(None)
         } else {
-            Ok(Some(VariantPatTy { base: self.base, total_variants: self.total_variants, allowed_mask: next_mask }))
+            Ok(Some(VariantPatTy {
+                base: self.base,
+                total_variants: self.total_variants,
+                allowed_mask: next_mask,
+            }))
         }
     }
 
@@ -613,19 +599,12 @@ pub enum ConstSetWriteKind {
 /// - Strict `&uniq` write guard: forbids both field writes and arbitrary whole-value overwrites
 ///   that could escape the finite set.
 #[derive(Debug)]
-pub struct ConstSetPatTy<'a, 's> {
+pub struct ConstSetPatTy<'s> {
     base: Ty,
     values: Vec<ConstPatMember<'s>>,
-    alloc: Alloc<'a>,
 }
 
-impl Drop for ConstSetPatTy<'_, '_> {
-    fn drop(&mut self) {
-        self.values.clear(); self.values.shrink_to_fit();
-    }
-}
-
-impl<'a, 's> ConstSetPatTy<'a, 's> {
+impl<'s> ConstSetPatTy<'s> {
     /// Constructs a canonical finite const value-set pattern type over `base`.
     ///
     /// Refuses non-`StructuralPartialEq` base types (`PatTyError::NotStructuralEq`) and empty
@@ -635,7 +614,6 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         base: Ty,
         structural_eq: bool,
         raw: &[ConstPatMember<'s>],
-        alloc: Alloc<'a>,
     ) -> Result<Self, PatTyError> {
         if !structural_eq {
             return Err(PatTyError::NotStructuralEq);
@@ -643,7 +621,7 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         if raw.is_empty() {
             return Err(PatTyError::EmptyPattern);
         }
-        let mut set = Self { base, alloc, values: { <[_]>::to_vec(raw) } };
+        let mut set = Self { base, values: { <[_]>::to_vec(raw) } };
         set.values.sort_unstable();
         set.values.dedup();
         Ok(set)
@@ -687,7 +665,7 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
 
     /// Free subtyping check: `self <: wider` iff both share `base` and every value in `self` is
     /// present in `wider` (`(SemVer is in OLD) <: (SemVer is in ALL) <: SemVer`).
-    pub fn is_subset_of(&self, wider: &ConstSetPatTy<'_, '_>) -> bool {
+    pub fn is_subset_of(&self, wider: &ConstSetPatTy<'_>) -> bool {
         if self.base != wider.base {
             return false;
         }
@@ -714,11 +692,10 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
     ///   with no `_` wildcard required).
     /// - Returns `Err(PatTyError::ValueNotInPattern)` if `handled` is not in `self` (unreachable
     ///   arm).
-    pub fn narrow_exclude<'b>(
+    pub fn narrow_exclude(
         &self,
         handled: &ConstPatMember<'_>,
-        alloc: Alloc<'b>,
-    ) -> Result<Option<ConstSetPatTy<'b, 's>>, PatTyError> {
+    ) -> Result<Option<ConstSetPatTy<'s>>, PatTyError> {
         let Ok(idx) = self.values.binary_search_by(|m| m.bytes.cmp(handled.bytes)) else {
             return Err(PatTyError::ValueNotInPattern);
         };
@@ -727,7 +704,7 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         }
         let mut rem = ConstSetPatTy {
             base: self.base,
-            alloc,
+
             values: { Vec::with_capacity(self.values.len() - 1) },
         };
         for (i, &m) in self.values.iter().enumerate() {
@@ -740,17 +717,13 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
 
     /// Returns every member of `self` not covered by `covered`, in canonical order, for
     /// non-exhaustive `match` diagnostics (e.g. `missing match arm: SemVer { 1, 2, 2 }`).
-    pub fn missing_members<'b>(
-        &self,
-        covered: &[ConstPatMember<'_>],
-        alloc: Alloc<'b>,
-    ) -> GuardedVec<'b, ConstPatMember<'s>> {
+    pub fn missing_members(&self, covered: &[ConstPatMember<'_>]) -> Vec<ConstPatMember<'s>> {
         let mut ordered = { Vec::with_capacity(covered.len()) };
         for c in covered {
             ordered.push(c.bytes);
         }
         ordered.sort_unstable();
-        let mut missing = GuardedVec::new_in(alloc);
+        let mut missing = Vec::new();
         for &m in self.values.iter() {
             if ordered.binary_search(&m.bytes).is_err() {
                 missing.push(m);
@@ -774,13 +747,16 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
     ///
     /// Because `self.values` is canonically sorted and deduplicated, two sets with the same
     /// members in different declaration orders intern to the exact same `Ty` id.
-    pub fn intern_into(&self, cx: &mut TyCx<'_>, scratch: Alloc<'_>) -> Ty {
+    pub fn intern_into(&self, cx: &mut TyCx) -> Ty {
         let mut digests = { Vec::with_capacity(self.values.len()) };
         for &m in self.values.iter() {
             digests.push(m.digest128());
         }
         digests.sort_unstable();
-        assert!(digests.windows(2).all(|w| w[0] != w[1]), "distinct pattern members share a digest");
+        assert!(
+            digests.windows(2).all(|w| w[0] != w[1]),
+            "distinct pattern members share a digest"
+        );
         let mut args = { Vec::with_capacity(digests.len() + 1) };
         args.push(Ty::NEVER.arg());
         for &digest in digests.iter() {
@@ -965,7 +941,7 @@ impl LenRefinedIdx {
     /// `InferCtx::mk`'s scalar `ConstValue` invariant) so it never collides with concrete
     /// [`IntPatTy`] ranges (even length `>= 2`) or [`ConstSetPatTy`] sets (leading `Never` tag,
     /// length `>= 2`).
-    pub fn intern_into(&self, cx: &mut TyCx<'_>) -> Ty {
+    pub fn intern_into(&self, cx: &mut TyCx) -> Ty {
         let sym_const = cx.tys.const_value(IdxIntTy::U32.to_ty(), u128::from(self.bound.0)).arg();
         let list = cx.tys.mk_list(&[sym_const]);
         cx.tys.pat(self.base.to_ty(), list)
@@ -973,7 +949,7 @@ impl LenRefinedIdx {
 
     /// Decodes a `TyKind::Pat(base, [ConstValue { ty: u32, bits }])` interned by
     /// [`Self::intern_into`] back into a [`LenRefinedIdx`].
-    pub fn decode_from_ty(cx: &TyCx<'_>, ty: Ty) -> Option<Self> {
+    pub fn decode_from_ty(cx: &TyCx, ty: Ty) -> Option<Self> {
         let crate::tys::TyKind::Pat(base_ty, list) = cx.tys.ty_kind(ty) else {
             return None;
         };
@@ -1037,26 +1013,18 @@ pub struct SoaColumnField<'s> {
 /// Any [`LenRefinedIdx`] bound to `soa.len` (or to any sibling column's length) therefore proves
 /// bounds-check elimination across **all** columns of `Soa<T>`.
 #[derive(Debug)]
-pub struct SoaColumnLayout<'a, 's> {
+pub struct SoaColumnLayout<'s> {
     row_ty: Ty,
     shared_len: SymLen,
     columns: Vec<SoaColumnField<'s>>,
-    alloc: Alloc<'a>,
 }
 
-impl Drop for SoaColumnLayout<'_, '_> {
-    fn drop(&mut self) {
-        self.columns.clear(); self.columns.shrink_to_fit();
-    }
-}
-
-impl<'a, 's> SoaColumnLayout<'a, 's> {
+impl<'s> SoaColumnLayout<'s> {
     /// Builds a `Soa<T>` column layout whose every column shares `shared_len`.
     pub fn new(
         row_ty: Ty,
         shared_len: SymLen,
         fields: &[(&'s str, Ty)],
-        alloc: Alloc<'a>,
     ) -> Result<Self, SoaLayoutError> {
         if fields.is_empty() {
             return Err(SoaLayoutError::EmptySoaLayout);
@@ -1064,11 +1032,8 @@ impl<'a, 's> SoaColumnLayout<'a, 's> {
         if fields.len() > usize::from(u16::MAX) {
             return Err(SoaLayoutError::TooManyColumns { count: fields.len() });
         }
-        let mut layout = Self {
-            row_ty, shared_len, alloc,
-            columns: { Vec::with_capacity(fields.len()) },
-        };
-        let mut names = GuardedVec::with_capacity_in(fields.len(), alloc);
+        let mut layout = Self { row_ty, shared_len, columns: { Vec::with_capacity(fields.len()) } };
+        let mut names = Vec::with_capacity(fields.len());
         for (&(name, elem_ty), ordinal) in fields.iter().zip(0u16..) {
             names.push((name, ordinal));
             layout.columns.push(SoaColumnField { name, ordinal, elem_ty, len: shared_len });
@@ -1234,7 +1199,7 @@ impl AssocRefinement {
 
     /// Associated length refinement `Self::len` for a `Soa<C>` layout (shared by every column).
     #[inline]
-    pub const fn soa(trait_def: Def, layout: &SoaColumnLayout<'_, '_>) -> Self {
+    pub const fn soa(trait_def: Def, layout: &SoaColumnLayout<'_>) -> Self {
         Self {
             trait_def,
             receiver_ty: layout.row_ty(),
@@ -1294,7 +1259,10 @@ impl AssocRefinement {
     /// returning `None` if `field.len != self.sym_len`.
     #[inline]
     pub const fn for_soa_column(&self, field: SoaColumnField<'_>) -> Option<Self> {
-        if !matches!(self.container, ContainerKind::Soa) || field.len.0 != self.sym_len.0 || !self.consistent_len() {
+        if !matches!(self.container, ContainerKind::Soa)
+            || field.len.0 != self.sym_len.0
+            || !self.consistent_len()
+        {
             return None;
         }
         Some(Self {
@@ -1435,11 +1403,11 @@ impl IndexBoundProof {
 
 /// Index refinement operand accepted by [`TraitIndexRefinement::discharge`].
 #[derive(Clone, Copy)]
-pub enum IndexRefinementArg<'r, 'a> {
+pub enum IndexRefinementArg<'r> {
     /// Symbolic length-refined index (`base is 0..LEN`).
     LenRefined(LenRefinedIdx),
     /// Concrete integer range pattern type (`base is lo..=hi`).
-    IntPat(&'r IntPatTy<'a>),
+    IntPat(&'r IntPatTy),
 }
 
 /// Trait-level indexing refinement contract (`Index<Idx>` / `IndexMut<Idx>`) generalizing
@@ -1478,7 +1446,7 @@ impl TraitIndexRefinement {
     /// [`IntPatTy`], returning an unforgeable [`IndexBoundProof`] for LIR `Op::Assume` lowering.
     pub fn discharge(
         &self,
-        idx: IndexRefinementArg<'_, '_>,
+        idx: IndexRefinementArg<'_>,
     ) -> Result<IndexBoundProof, IndexBoundError> {
         match idx {
             IndexRefinementArg::LenRefined(ref r) => self.discharge_len_refined(r),
@@ -1517,7 +1485,7 @@ impl TraitIndexRefinement {
     /// Statically discharges `0 <= idx < Self::len(receiver)` from an [`IntPatTy`]
     /// (`base is lo..=hi`), verifying `0 <= min(idx)` and `max(idx) < Self::len(receiver)`
     /// via `receiver.known_min_len`.
-    pub fn discharge_int_pat(&self, idx: &IntPatTy<'_>) -> Result<IndexBoundProof, IndexBoundError> {
+    pub fn discharge_int_pat(&self, idx: &IntPatTy) -> Result<IndexBoundProof, IndexBoundError> {
         if !self.receiver.consistent_len() {
             return Err(IndexBoundError::InconsistentLength);
         }
@@ -1554,7 +1522,7 @@ impl TraitIndexRefinement {
 
     fn column_contract(
         &self,
-        layout: &SoaColumnLayout<'_, '_>,
+        layout: &SoaColumnLayout<'_>,
         column_name: &str,
     ) -> Result<Self, IndexBoundError> {
         if !self.receiver.consistent_len() {
@@ -1564,7 +1532,8 @@ impl TraitIndexRefinement {
             return Err(IndexBoundError::UnknownSoaColumn);
         }
         let field = layout.column(column_name).ok_or(IndexBoundError::UnknownSoaColumn)?;
-        let receiver = self.receiver.for_soa_column(field).ok_or(IndexBoundError::UnknownSoaColumn)?;
+        let receiver =
+            self.receiver.for_soa_column(field).ok_or(IndexBoundError::UnknownSoaColumn)?;
         Ok(Self { kind: self.kind, receiver, output_ty: field.elem_ty })
     }
 
@@ -1572,7 +1541,7 @@ impl TraitIndexRefinement {
     /// [`LenRefinedIdx`], binding the proof's `output_ty` to the column's element type.
     pub fn discharge_soa_column(
         &self,
-        layout: &SoaColumnLayout<'_, '_>,
+        layout: &SoaColumnLayout<'_>,
         column_name: &str,
         idx: &LenRefinedIdx,
     ) -> Result<IndexBoundProof, IndexBoundError> {
@@ -1583,9 +1552,9 @@ impl TraitIndexRefinement {
     /// [`IntPatTy`] against the `Soa`'s statically known minimum length.
     pub fn discharge_soa_column_int_pat(
         &self,
-        layout: &SoaColumnLayout<'_, '_>,
+        layout: &SoaColumnLayout<'_>,
         column_name: &str,
-        idx: &IntPatTy<'_>,
+        idx: &IntPatTy,
     ) -> Result<IndexBoundProof, IndexBoundError> {
         self.column_contract(layout, column_name)?.discharge_int_pat(idx)
     }
@@ -1593,13 +1562,13 @@ impl TraitIndexRefinement {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
 
     use super::{
         AssocRefinement, BoundProofKind, ConstPatMember, ConstSetPatTy, ConstSetWriteKind,
-        ContainerKind, IdxIntTy, IndexBoundError, IndexBoundProof, IndexRefinementArg, IndexTraitKind,
-        IntInterval, IntPatTy, LenRefinedIdx, PatTyError, SoaColumnLayout, SoaLayoutError, SymLen,
-        TraitIndexRefinement, VariantPatTy, VariantWriteKind, domain_bounds, proves_in_bounds, widen_to_int,
+        ContainerKind, IdxIntTy, IndexBoundError, IndexBoundProof, IndexRefinementArg,
+        IndexTraitKind, IntInterval, IntPatTy, LenRefinedIdx, PatTyError, SoaColumnLayout,
+        SoaLayoutError, SymLen, TraitIndexRefinement, VariantPatTy, VariantWriteKind,
+        domain_bounds, proves_in_bounds, widen_to_int,
     };
     use crate::cx::TyCx;
     use crate::ids::{Def, IntTy, List, Ty, UintTy};
@@ -1662,9 +1631,6 @@ mod tests {
 
     #[test]
     fn pattern_buffers_release_on_success_and_duplicate_column() -> Result<(), PatTyError> {
-        let counting = blaze_own::testing::Counting::new(heap().alloc());
-        let erased = blaze_own::Erased::new(&counting);
-        let alloc = erased.handle();
         let base = IdxIntTy::U8.to_ty();
         let intervals = [
             IntInterval { lo: 8, hi: 10 },
@@ -1673,86 +1639,83 @@ mod tests {
             IntInterval { lo: 11, hi: 11 },
         ];
         {
-            let pattern = IntPatTy::from_ranges(base, 8, false, &intervals, alloc)?;
-            assert_eq!(pattern.ranges(), &[IntInterval { lo: 1, hi: 5 }, IntInterval { lo: 8, hi: 11 }]);
+            let pattern = IntPatTy::from_ranges(base, 8, false, &intervals)?;
+            assert_eq!(
+                pattern.ranges(),
+                &[IntInterval { lo: 1, hi: 5 }, IntInterval { lo: 8, hi: 11 }]
+            );
             let member = ConstPatMember::from_str("x");
-            let set = ConstSetPatTy::from_values(Ty::STR, true, &[member, member], alloc)?;
-            assert_eq!(set.missing_members(&[], alloc).as_slice(), &[member]);
+            let set = ConstSetPatTy::from_values(Ty::STR, true, &[member, member])?;
+            assert_eq!(set.missing_members(&[]).as_slice(), &[member]);
         }
-        counting.assert_empty();
         assert_eq!(
-            SoaColumnLayout::new(base, SymLen(1), &[("x", base), ("x", base)], alloc).err(),
+            SoaColumnLayout::new(base, SymLen(1), &[("x", base), ("x", base)]).err(),
             Some(SoaLayoutError::DuplicateColumn { index: 1 })
         );
-        counting.assert_empty();
         Ok(())
     }
 
     #[test]
     fn integer_patterns_validate_base_and_count_full_width_niches() -> Result<(), PatTyError> {
-        let h = heap();
-        let a = h.alloc();
         let zero = [IntInterval { lo: 0, hi: 0 }];
-        assert!(IntPatTy::from_ranges(Ty::BOOL, 8, false, &zero, a).is_err());
-        assert!(IntPatTy::from_ranges(IdxIntTy::U8.to_ty(), 16, false, &zero, a).is_err());
-        assert!(IntPatTy::from_ranges(IdxIntTy::I8.to_ty(), 8, false, &zero, a).is_err());
+        assert!(IntPatTy::from_ranges(Ty::BOOL, 8, false, &zero).is_err());
+        assert!(IntPatTy::from_ranges(IdxIntTy::U8.to_ty(), 16, false, &zero).is_err());
+        assert!(IntPatTy::from_ranges(IdxIntTy::I8.to_ty(), 8, false, &zero).is_err());
         let i = IdxIntTy::I128.to_ty();
         let u = IdxIntTy::U128.to_ty();
-        assert_eq!(IntPatTy::from_ranges(u, 128, false, &zero, a)?.niche_count(), u128::MAX);
+        assert_eq!(IntPatTy::from_ranges(u, 128, false, &zero)?.niche_count(), u128::MAX);
         let all = domain_bounds(128, true)?;
-        assert_eq!(IntPatTy::from_ranges(i, 128, true, &[all], a)?.niche_count(), 0);
+        assert_eq!(IntPatTy::from_ranges(i, 128, true, &[all])?.niche_count(), 0);
         let split = [IntInterval { lo: i128::MIN, hi: -1 }, IntInterval { lo: 1, hi: i128::MAX }];
-        let pat = IntPatTy::from_ranges(i, 128, true, &split, a)?;
+        let pat = IntPatTy::from_ranges(i, 128, true, &split)?;
         assert_eq!(pat.niche_count(), 1);
         assert!(!pat.contains_value(0));
         assert!(pat.contains_value(i128::MIN) && pat.contains_value(i128::MAX));
-        assert!(pat.add_checked(&pat, a).is_err());
+        assert!(pat.add_checked(&pat).is_err());
         Ok(())
     }
 
     #[test]
     fn const_sets_cannot_alias_integer_ranges() -> Result<(), PatTyError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let base = IdxIntTy::I128.to_ty();
         let members = [ConstPatMember::from_str("a"), ConstPatMember::from_str("b")];
-        let set = ConstSetPatTy::from_values(base, true, &members, a)?;
-        let ty = set.intern_into(&mut cx, a);
+        let set = ConstSetPatTy::from_values(base, true, &members)?;
+        let ty = set.intern_into(&mut cx);
         let TyKind::Pat(_, list) = cx.tys.ty_kind(ty) else { panic!("expected pattern") };
         let args = cx.tys.list(list);
         assert_eq!(args.len(), 3);
         assert_eq!(args[0], Ty::NEVER.arg());
-        assert_eq!(set.missing_members(&[members[1], members[1]], a).as_slice(), &members[..1]);
+        assert_eq!(set.missing_members(&[members[1], members[1]]).as_slice(), &members[..1]);
         Ok(())
     }
 
     #[test]
     fn contradictory_lengths_and_foreign_rows_cannot_prove_bounds() -> Result<(), SoaLayoutError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let elem = IdxIntTy::U8.to_ty();
         let len = SymLen(1);
         let symbolic = LenRefinedIdx::new(IdxIntTy::U8, len);
-        let Ok(idx) = IntPatTy::from_ranges(elem, 8, false, &[IntInterval { lo: 1, hi: 1 }], a) else {
+        let Ok(idx) = IntPatTy::from_ranges(elem, 8, false, &[IntInterval { lo: 1, hi: 1 }]) else {
             panic!("singleton u8 index must be valid");
         };
         let array = AssocRefinement::array(Def(1), cx.tys.array_n(elem, 1), len, 1);
         for invalid in [array.with_min_len(2), array.with_exact_len(2)] {
             let contract = TraitIndexRefinement::index(invalid, elem);
             assert_eq!(contract.discharge_int_pat(&idx), Err(IndexBoundError::InconsistentLength));
-            assert_eq!(contract.discharge_len_refined(&symbolic), Err(IndexBoundError::InconsistentLength));
+            assert_eq!(
+                contract.discharge_len_refined(&symbolic),
+                Err(IndexBoundError::InconsistentLength)
+            );
         }
         let row = cx.tys.adt(Def(2), List::EMPTY);
         let other = cx.tys.adt(Def(3), List::EMPTY);
-        let layout = SoaColumnLayout::new(row, len, &[("x", elem)], a)?;
-        let foreign = SoaColumnLayout::new(other, len, &[("x", elem)], a)?;
+        let layout = SoaColumnLayout::new(row, len, &[("x", elem)])?;
+        let foreign = SoaColumnLayout::new(other, len, &[("x", elem)])?;
         let soa = AssocRefinement::soa(Def(1), &layout).with_min_len(2);
         for (first, second) in [(1, 2), (2, 1)] {
-            let facts = AssocRefinement::soa(Def(1), &layout)
-                .with_exact_len(first)
-                .with_exact_len(second);
+            let facts =
+                AssocRefinement::soa(Def(1), &layout).with_exact_len(first).with_exact_len(second);
             let invalid = TraitIndexRefinement::index(facts, row);
             assert_eq!(invalid.discharge_int_pat(&idx), Err(IndexBoundError::InconsistentLength));
             assert_eq!(
@@ -1765,17 +1728,17 @@ mod tests {
         assert!(contract.discharge_soa_column_int_pat(&foreign, "x", &idx).is_err());
         assert!(array.for_soa_column(layout.columns()[0]).is_none());
         assert_eq!(
-            SoaColumnLayout::new(row, len, &[("z", elem), ("z", elem), ("a", elem), ("a", elem)], a).err(),
+            SoaColumnLayout::new(row, len, &[("z", elem), ("z", elem), ("a", elem), ("a", elem)])
+                .err(),
             Some(SoaLayoutError::DuplicateColumn { index: 1 })
         );
         Ok(())
     }
 
     #[test]
-    fn int_pattern_type_replaces_int_wrapper_with_niche_and_interval_math() -> Result<(), PatTyError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+    fn int_pattern_type_replaces_int_wrapper_with_niche_and_interval_math() -> Result<(), PatTyError>
+    {
+        let mut cx = TyCx::new_in();
         let u8_ty = Ty::uint(UintTy::U8);
         let i32_ty = Ty::int(IntTy::I32);
 
@@ -1785,13 +1748,12 @@ mod tests {
             8,
             false,
             &[IntInterval { lo: 51, hi: 100 }, IntInterval { lo: 0, hi: 50 }],
-            a,
         )?;
         assert_eq!(p.ranges(), &[IntInterval { lo: 0, hi: 100 }]);
         assert_eq!(p.niche_count(), 155); // 256 - 101 -> Option<u8 is 0..=100> = 1 byte!
 
         // Subtyping: `u8 is 10..=20 <: u8 is 0..=100` (free widening!).
-        let sub = IntPatTy::from_ranges(u8_ty, 8, false, &[IntInterval { lo: 10, hi: 20 }], a)?;
+        let sub = IntPatTy::from_ranges(u8_ty, 8, false, &[IntInterval { lo: 10, hi: 20 }])?;
         assert!(sub.is_subset_of(&p));
         assert!(!p.is_subset_of(&sub));
 
@@ -1801,31 +1763,33 @@ mod tests {
             32,
             true,
             &[IntInterval { lo: 0, hi: (1i128 << 30) - 1 }],
-            a,
         )?;
         assert_eq!(u30_range.exact_arbitrary_int(), Some((false, 30)));
 
         // Interval addition replaces `Int<A, B>::add`: `(i32 is 0..=10) + (i32 is 0..=20)` = `i32 is 0..=30`.
-        let r1 = IntPatTy::from_ranges(i32_ty, 32, true, &[IntInterval { lo: 0, hi: 10 }], a)?;
-        let r2 = IntPatTy::from_ranges(i32_ty, 32, true, &[IntInterval { lo: 0, hi: 20 }], a)?;
-        let sum = r1.add_checked(&r2, a)?;
+        let r1 = IntPatTy::from_ranges(i32_ty, 32, true, &[IntInterval { lo: 0, hi: 10 }])?;
+        let r2 = IntPatTy::from_ranges(i32_ty, 32, true, &[IntInterval { lo: 0, hi: 20 }])?;
+        let sum = r1.add_checked(&r2)?;
         assert_eq!(sum.ranges(), &[IntInterval { lo: 0, hi: 30 }]);
 
         // Overflowing interval addition is refused!
-        let big = IntPatTy::from_ranges(i32_ty, 32, true, &[IntInterval { lo: 0, hi: i128::from(i32::MAX) }], a)?;
-        assert!(matches!(big.add_checked(&r1, a), Err(PatTyError::OutOfBaseDomain { .. })));
+        let big = IntPatTy::from_ranges(
+            i32_ty,
+            32,
+            true,
+            &[IntInterval { lo: 0, hi: i128::from(i32::MAX) }],
+        )?;
+        assert!(matches!(big.add_checked(&r1), Err(PatTyError::OutOfBaseDomain { .. })));
 
         // Interns cleanly into first-class `TyKind::Pat(base, ranges)`.
-        let interned = sum.intern_into(&mut cx, a);
+        let interned = sum.intern_into(&mut cx);
         assert!(matches!(cx.tys.ty_kind(interned), TyKind::Pat(base, _) if base == i32_ty));
         Ok(())
     }
 
     #[test]
     fn variant_pattern_type_narrowing_sole_field_access_and_uniq_guard() -> Result<(), PatTyError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let conn = cx.tys.adt(Def(42), List::EMPTY);
 
         // Conn has 3 variants: 0=Closed, 1=Open, 2=Draining.
@@ -1856,13 +1820,13 @@ mod tests {
     }
 
     #[test]
-    fn const_set_pattern_type_semver_and_str_canonical_subtyping_narrowing_and_guards() -> Result<(), PatTyError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+    fn const_set_pattern_type_semver_and_str_canonical_subtyping_narrowing_and_guards()
+    -> Result<(), PatTyError> {
+        let mut cx = TyCx::new_in();
         let semver = cx.tys.adt(Def(77), List::EMPTY);
         let other_adt = cx.tys.adt(Def(78), List::EMPTY);
-        let str_ref = cx.tys.reference(crate::ids::Region::STATIC, Ty::STR, crate::ids::Mutability::Not);
+        let str_ref =
+            cx.tys.reference(crate::ids::Region::STATIC, Ty::STR, crate::ids::Mutability::Not);
 
         // Canonical structural bytes for `SemVer { major: u16, minor: u16, patch: u16 }`.
         let encode_semver = |major: u16, minor: u16, patch: u16| -> [u8; 6] {
@@ -1884,8 +1848,8 @@ mod tests {
 
         // Canonical sorting & deduplication: different input orders + duplicates produce
         // identical `values()` and identical interned `Ty`.
-        let all_a = ConstSetPatTy::from_values(semver, true, &[v345, v111, v122, v111], a)?;
-        let all_b = ConstSetPatTy::from_values(semver, true, &[v122, v345, v345, v111], a)?;
+        let all_a = ConstSetPatTy::from_values(semver, true, &[v345, v111, v122, v111])?;
+        let all_b = ConstSetPatTy::from_values(semver, true, &[v122, v345, v345, v111])?;
         assert_eq!(all_a.base(), semver);
         assert_eq!(all_a.len(), 3);
         assert!(!all_a.is_empty());
@@ -1896,8 +1860,8 @@ mod tests {
         assert!(all_a.contains(&v345));
         assert!(!all_a.contains(&v999));
 
-        let ty_a = all_a.intern_into(&mut cx, a);
-        let ty_b = all_b.intern_into(&mut cx, a);
+        let ty_a = all_a.intern_into(&mut cx);
+        let ty_b = all_b.intern_into(&mut cx);
         assert_eq!(ty_a, ty_b);
         assert!(matches!(cx.tys.ty_kind(ty_a), TyKind::Pat(base, _) if base == semver));
 
@@ -1905,15 +1869,15 @@ mod tests {
         let s111 = ConstPatMember::from_str("1.1.1");
         let s122 = ConstPatMember::from_str("1.2.2");
         let s345 = ConstPatMember::from_str("3.4.5");
-        let s_set_1 = ConstSetPatTy::from_values(str_ref, true, &[s345, s111, s122], a)?;
-        let s_set_2 = ConstSetPatTy::from_values(str_ref, true, &[s111, s122, s345, s122], a)?;
+        let s_set_1 = ConstSetPatTy::from_values(str_ref, true, &[s345, s111, s122])?;
+        let s_set_2 = ConstSetPatTy::from_values(str_ref, true, &[s111, s122, s345, s122])?;
         assert_eq!(s_set_1.values(), &[s111, s122, s345]);
-        assert_eq!(s_set_1.intern_into(&mut cx, a), s_set_2.intern_into(&mut cx, a));
+        assert_eq!(s_set_1.intern_into(&mut cx), s_set_2.intern_into(&mut cx));
         assert_eq!(s_set_1.values()[0].label(), "1.1.1");
 
         // Free subset subtyping: `OLD <: ALL`, `!ALL <: OLD`, different base rejected.
-        let old = ConstSetPatTy::from_values(semver, true, &[v111, v122], a)?;
-        let other_base = ConstSetPatTy::from_values(other_adt, true, &[v111, v122], a)?;
+        let old = ConstSetPatTy::from_values(semver, true, &[v111, v122])?;
+        let other_base = ConstSetPatTy::from_values(other_adt, true, &[v111, v122])?;
         assert!(old.is_subset_of(&all_a));
         assert!(all_a.is_subset_of(&all_b));
         assert!(!all_a.is_subset_of(&old));
@@ -1922,23 +1886,23 @@ mod tests {
 
         // Flow-sensitive narrowing: exclude arms down to `sole_value()` then `Ok(None)` (exhaustive).
         assert_eq!(all_a.sole_value(), None);
-        let Some(rem1) = all_a.narrow_exclude(&v111, a)? else { panic!("2 versions remain") };
+        let Some(rem1) = all_a.narrow_exclude(&v111)? else { panic!("2 versions remain") };
         assert_eq!(rem1.len(), 2);
         assert_eq!(rem1.sole_value(), None);
-        let Some(rem2) = rem1.narrow_exclude(&v345, a)? else { panic!("1 version remains") };
+        let Some(rem2) = rem1.narrow_exclude(&v345)? else { panic!("1 version remains") };
         assert_eq!(rem2.sole_value(), Some(v122));
-        assert!(rem2.narrow_exclude(&v122, a)?.is_none());
+        assert!(rem2.narrow_exclude(&v122)?.is_none());
 
         // Impossible arm (`v999` not in set, or already-handled `v111`) -> `ValueNotInPattern`.
-        assert_eq!(all_a.narrow_exclude(&v999, a).err(), Some(PatTyError::ValueNotInPattern));
-        assert_eq!(rem1.narrow_exclude(&v111, a).err(), Some(PatTyError::ValueNotInPattern));
+        assert_eq!(all_a.narrow_exclude(&v999).err(), Some(PatTyError::ValueNotInPattern));
+        assert_eq!(rem1.narrow_exclude(&v111).err(), Some(PatTyError::ValueNotInPattern));
 
         // Missing-member witnesses name uncovered versions in canonical order.
-        let missing = all_a.missing_members(&[v111], a);
+        let missing = all_a.missing_members(&[v111]);
         assert_eq!(missing.as_slice(), &[v122, v345]);
         assert_eq!(missing[0].label(), "SemVer { 1, 2, 2 }");
         assert_eq!(missing[1].label(), "SemVer { 3, 4, 5 }");
-        assert!(all_a.missing_members(&[v345, v111, v122], a).is_empty());
+        assert!(all_a.missing_members(&[v345, v111, v122]).is_empty());
 
         // `&uniq (SemVer is in VERSIONS)` write guards.
         assert_eq!(all_a.check_unique_write(ConstSetWriteKind::ProvenInSet), Ok(()));
@@ -1953,11 +1917,11 @@ mod tests {
 
         // Refusals: non-`StructuralPartialEq` base and empty slice.
         assert_eq!(
-            ConstSetPatTy::from_values(semver, false, &[v111], a).err(),
+            ConstSetPatTy::from_values(semver, false, &[v111]).err(),
             Some(PatTyError::NotStructuralEq)
         );
         assert_eq!(
-            ConstSetPatTy::from_values(semver, true, &[], a).err(),
+            ConstSetPatTy::from_values(semver, true, &[]).err(),
             Some(PatTyError::EmptyPattern)
         );
         Ok(())
@@ -1965,9 +1929,7 @@ mod tests {
 
     #[test]
     fn len_refined_idx_proves_cross_column_soa_bounds_and_refuses_other_vec() {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let dom_row = cx.tys.adt(Def(101), List::EMPTY);
         let u32_ty = Ty::uint(UintTy::U32);
         let u64_ty = Ty::uint(UintTy::U64);
@@ -1980,7 +1942,6 @@ mod tests {
             dom_row,
             soa_len,
             &[("col_a", u32_ty), ("col_b", u64_ty), ("idom", u32_ty)],
-            a,
         ) {
             Ok(l) => l,
             Err(err) => panic!("valid SoaColumnLayout must succeed: {err}"),
@@ -2047,20 +2008,19 @@ mod tests {
 
         // Layout validation refuses empty layouts and duplicate column names.
         assert_eq!(
-            SoaColumnLayout::new(dom_row, soa_len, &[], a).err(),
+            SoaColumnLayout::new(dom_row, soa_len, &[]).err(),
             Some(SoaLayoutError::EmptySoaLayout)
         );
         assert_eq!(
-            SoaColumnLayout::new(dom_row, soa_len, &[("x", u32_ty), ("x", u64_ty)], a).err(),
+            SoaColumnLayout::new(dom_row, soa_len, &[("x", u32_ty), ("x", u64_ty)]).err(),
             Some(SoaLayoutError::DuplicateColumn { index: 1 })
         );
     }
 
     #[test]
-    fn flux_assoc_refinement_proves_slice_vec_array_and_soa_index_bounds() -> Result<(), IndexBoundError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+    fn flux_assoc_refinement_proves_slice_vec_array_and_soa_index_bounds()
+    -> Result<(), IndexBoundError> {
+        let mut cx = TyCx::new_in();
 
         let index_trait = Def(200);
         let index_mut_trait = Def(201);
@@ -2096,7 +2056,9 @@ mod tests {
         let arr_u32_16 = cx.tys.array_n(u32_ty, 16);
         let arr_assoc = AssocRefinement::array(index_trait, arr_u32_16, arr_len, 16);
         let arr_contract = TraitIndexRefinement::index(arr_assoc, u32_ty);
-        let Ok(idx_0_15) = IntPatTy::from_ranges(u32_ty, 32, false, &[IntInterval { lo: 0, hi: 15 }], a) else {
+        let Ok(idx_0_15) =
+            IntPatTy::from_ranges(u32_ty, 32, false, &[IntInterval { lo: 0, hi: 15 }])
+        else {
             panic!("0..=15 fits u32");
         };
         let arr_proof = arr_contract.discharge(IndexRefinementArg::IntPat(&idx_0_15))?;
@@ -2119,9 +2081,14 @@ mod tests {
         assert_eq!(vec_sym_proof.container(), ContainerKind::Vec);
         assert_eq!(vec_sym_proof.index_ty(), u32_ty);
 
-        let Ok(idx_0_7) =
-            IntPatTy::from_ranges(usize_ty, IdxIntTy::USIZE.bit_width(), false, &[IntInterval { lo: 0, hi: 7 }], a)
-        else { panic!("0..=7 fits usize") };
+        let Ok(idx_0_7) = IntPatTy::from_ranges(
+            usize_ty,
+            IdxIntTy::USIZE.bit_width(),
+            false,
+            &[IntInterval { lo: 0, hi: 7 }],
+        ) else {
+            panic!("0..=7 fits usize")
+        };
         let vec_pat_proof = vec_mut_contract.discharge_int_pat(&idx_0_7)?;
         assert_eq!(vec_pat_proof.index_ty(), usize_ty);
         assert_eq!(vec_pat_proof.assume_bounds_hint().known_max_idx, Some(7));
@@ -2132,8 +2099,9 @@ mod tests {
             soa_row_ty,
             soa_len,
             &[("pos", u32_ty), ("vel", u64_ty), ("mass", u32_ty)],
-            a,
-        ) else { panic!("three distinct columns must form a valid layout") };
+        ) else {
+            panic!("three distinct columns must form a valid layout")
+        };
         let soa_assoc = AssocRefinement::soa(index_trait, &soa_layout).with_exact_len(32);
         let soa_index = TraitIndexRefinement::index(soa_assoc, soa_row_ty);
         let soa_index_mut = soa_index.as_index_mut();
@@ -2149,10 +2117,13 @@ mod tests {
         assert_eq!(vel_proof.output_ty(), u64_ty);
         assert_eq!(vel_proof.sym_len(), soa_len);
 
-        let Ok(idx_0_31) = IntPatTy::from_ranges(u32_ty, 32, false, &[IntInterval { lo: 0, hi: 31 }], a) else {
+        let Ok(idx_0_31) =
+            IntPatTy::from_ranges(u32_ty, 32, false, &[IntInterval { lo: 0, hi: 31 }])
+        else {
             panic!("0..=31 fits u32");
         };
-        let mass_pat_proof = soa_index_mut.discharge_soa_column_int_pat(&soa_layout, "mass", &idx_0_31)?;
+        let mass_pat_proof =
+            soa_index_mut.discharge_soa_column_int_pat(&soa_layout, "mass", &idx_0_31)?;
         assert_eq!(mass_pat_proof.output_ty(), u32_ty);
         assert_eq!(mass_pat_proof.assume_bounds_hint().known_max_idx, Some(31));
         assert_eq!(mass_pat_proof.assume_bounds_hint().known_min_len, 32);
@@ -2160,10 +2131,9 @@ mod tests {
     }
 
     #[test]
-    fn flux_assoc_refinement_rejects_out_of_bounds_and_mismatched_indices() -> Result<(), PatTyError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+    fn flux_assoc_refinement_rejects_out_of_bounds_and_mismatched_indices() -> Result<(), PatTyError>
+    {
+        let mut cx = TyCx::new_in();
 
         let index_trait = Def(220);
         let vec_ty = cx.tys.adt(Def(221), List::EMPTY);
@@ -2189,36 +2159,45 @@ mod tests {
         );
 
         // 2. Off-by-one static upper bound: `0..=8` rejected when `known_min_len == 8`.
-        let oob_pat =
-            IntPatTy::from_ranges(usize_ty, IdxIntTy::USIZE.bit_width(), false, &[IntInterval { lo: 0, hi: 8 }], a)?;
+        let oob_pat = IntPatTy::from_ranges(
+            usize_ty,
+            IdxIntTy::USIZE.bit_width(),
+            false,
+            &[IntInterval { lo: 0, hi: 8 }],
+        )?;
         assert_eq!(
             vec_contract.discharge_int_pat(&oob_pat),
             Err(IndexBoundError::StaticUpperOutOfBounds { max_value: 8, known_min_len: 8 })
         );
 
         // 3. Unbounded symbolic slice (`known_min_len == 0`) refuses even `0..=0` statically.
-        let slice_contract =
-            TraitIndexRefinement::index(AssocRefinement::slice(index_trait, slice_u32, len_a), u32_ty);
-        let zero_pat =
-            IntPatTy::from_ranges(usize_ty, IdxIntTy::USIZE.bit_width(), false, &[IntInterval { lo: 0, hi: 0 }], a)?;
+        let slice_contract = TraitIndexRefinement::index(
+            AssocRefinement::slice(index_trait, slice_u32, len_a),
+            u32_ty,
+        );
+        let zero_pat = IntPatTy::from_ranges(
+            usize_ty,
+            IdxIntTy::USIZE.bit_width(),
+            false,
+            &[IntInterval { lo: 0, hi: 0 }],
+        )?;
         assert_eq!(
             slice_contract.discharge_int_pat(&zero_pat),
             Err(IndexBoundError::StaticUpperOutOfBounds { max_value: 0, known_min_len: 0 })
         );
 
         // 4. Signed negative lower bound (`i32 is -1..=3`) rejected even when `3 < 8`.
-        let neg_pat =
-            IntPatTy::from_ranges(i32_ty, 32, true, &[IntInterval { lo: -1, hi: 3 }], a)?;
+        let neg_pat = IntPatTy::from_ranges(i32_ty, 32, true, &[IntInterval { lo: -1, hi: 3 }])?;
         assert_eq!(
             vec_contract.discharge_int_pat(&neg_pat),
             Err(IndexBoundError::NegativeIndex { min_value: -1 })
         );
 
         // 5. `Soa<C>` negative controls: nonexistent column, foreign index, and foreign layout.
-        let Ok(layout_a) = SoaColumnLayout::new(soa_row_a, len_a, &[("x", u32_ty)], a) else {
+        let Ok(layout_a) = SoaColumnLayout::new(soa_row_a, len_a, &[("x", u32_ty)]) else {
             panic!("row A must accept column x");
         };
-        let Ok(layout_b) = SoaColumnLayout::new(soa_row_b, len_b, &[("x", u32_ty)], a) else {
+        let Ok(layout_b) = SoaColumnLayout::new(soa_row_b, len_b, &[("x", u32_ty)]) else {
             panic!("row B must accept column x");
         };
         let soa_contract = TraitIndexRefinement::index(

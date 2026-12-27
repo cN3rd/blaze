@@ -3,15 +3,12 @@
 
 use alloc::vec::Vec;
 use blaze_id::ItemKey;
-use blaze_int::{Int, len32};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::cap::Soa;
 
-use crate::guarded::{Guard, guard};
 use crate::ids::ix;
 use crate::index::{Index, Probe};
-use crate::{Def, FloatTy, IntTy, Mutability, SmallFloat, SubByteInt, Ty, TyId, TyKind, Tys, UintTy, hash};
+use crate::{
+    Def, FloatTy, IntTy, Mutability, SmallFloat, SubByteInt, Ty, TyId, TyKind, Tys, UintTy, hash,
+};
 
 /// Ordinal within the trait database. Sparse ids are valid.
 #[repr(transparent)]
@@ -96,20 +93,20 @@ impl SelfShapeKey {
 
     pub fn record(schema: u64, arity: u32) -> Self {
         let key = hash::fold_mul(schema ^ 0x9e37_79b9_7f4a_7c15, u64::from(arity) * 2 + 1);
-        Self(0x4000_0000 | (key.truncate_to::<u32>() & 0x0fff_ffff))
+        Self(0x4000_0000 | ((key as u32) & 0x0fff_ffff))
     }
 
     /// Stable across workers even when their local Def ordinals differ.
     pub fn nominal(key: ItemKey) -> Self {
         let h = hash::words(key.0.0.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)));
-        Self(0x8000_0000 | h.truncate_to::<u32>())
+        Self(0x8000_0000 | (h as u32))
     }
 
-    pub fn from_def(tys: &Tys<'_>, def: Def) -> Self {
+    pub fn from_def(tys: &Tys, def: Def) -> Self {
         Self::nominal(tys.item_key(def))
     }
 
-    pub fn from_ty(tys: &Tys<'_>, ty: TyId) -> Self {
+    pub fn from_ty(tys: &Tys, ty: TyId) -> Self {
         match tys.ty_kind(ty) {
             TyKind::Bool => Self::BOOL,
             TyKind::Char => Self::CHAR,
@@ -133,12 +130,21 @@ impl SelfShapeKey {
             TyKind::Union(l) => Self::union(tys.list_len(l)),
             TyKind::Record(schema, l) => Self::record(schema, tys.list_len(l)),
             TyKind::FnPtr(l, _) => Self::fn_ptr(tys.list_len(l).saturating_sub(1)),
-            TyKind::Adt(d, _) | TyKind::Foreign(d) | TyKind::FnDef(d, _) | TyKind::Closure(d, _)
-            | TyKind::CoroutineClosure(d, _) | TyKind::Coroutine(d, _) | TyKind::CoroutineWitness(d, _) => {
-                Self::from_def(tys, d)
-            }
-            TyKind::Alias { .. } | TyKind::Param(_) | TyKind::Bound(..) | TyKind::Canonical(_)
-            | TyKind::Placeholder(..) | TyKind::TyVar(_) | TyKind::Error | TyKind::NotAType => Self::BLANKET,
+            TyKind::Adt(d, _)
+            | TyKind::Foreign(d)
+            | TyKind::FnDef(d, _)
+            | TyKind::Closure(d, _)
+            | TyKind::CoroutineClosure(d, _)
+            | TyKind::Coroutine(d, _)
+            | TyKind::CoroutineWitness(d, _) => Self::from_def(tys, d),
+            TyKind::Alias { .. }
+            | TyKind::Param(_)
+            | TyKind::Bound(..)
+            | TyKind::Canonical(_)
+            | TyKind::Placeholder(..)
+            | TyKind::TyVar(_)
+            | TyKind::Error
+            | TyKind::NotAType => Self::BLANKET,
         }
     }
 
@@ -171,20 +177,13 @@ pub struct ImplSlice<'a> {
     pub blanket: &'a [ImplId],
 }
 
-pub struct TraitImplIndexBuilder<'a> {
+pub struct TraitImplIndexBuilder {
     entries: Vec<(TraitId, SelfShapeKey, ImplId)>,
-    alloc: Alloc<'a>,
 }
 
-impl Drop for TraitImplIndexBuilder<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.entries, Vec::new()));
-    }
-}
-
-impl<'a> TraitImplIndexBuilder<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Self {
-        Self { entries: Vec::new(), alloc }
+impl TraitImplIndexBuilder {
+    pub fn new() -> Self {
+        Self { entries: Vec::new() }
     }
 
     /// Materialize numeric wildcard queries at build time so lookup never merges slices.
@@ -194,7 +193,7 @@ impl<'a> TraitImplIndexBuilder<'a> {
             shape != SelfShapeKey::ANY_INT && shape != SelfShapeKey::ANY_FLOAT,
             "numeric wildcard is a query-only shape"
         );
-        { 
+        {
             self.entries.push((trait_id, shape, id));
             if let Some(family) = shape.family() {
                 self.entries.push((trait_id, family, id));
@@ -206,8 +205,7 @@ impl<'a> TraitImplIndexBuilder<'a> {
         self.insert(trait_id, SelfShapeKey::BLANKET, id);
     }
 
-    pub fn build(mut self) -> TraitImplIndex<'a> {
-        let alloc = self.alloc;
+    pub fn build(mut self) -> TraitImplIndex {
         self.entries.sort_unstable();
         self.entries.dedup();
         let mut count = 0;
@@ -220,27 +218,30 @@ impl<'a> TraitImplIndexBuilder<'a> {
                 prev = Some((t, s));
             }
         }
-        let mut index = Index::with_capacity_in(count, alloc);
-        let rows = { Soa::<Bucket>::with_capacity(count, alloc) };
-        let mut rows = guard(rows, alloc);
+        let mut index = Index::with_capacity(count);
+        let mut rows = Vec::<Bucket>::with_capacity(count);
         let members = { Vec::<ImplId>::with_capacity(self.entries.len()) };
         let mut members = members;
         // Sorted runs give the prefix offsets directly, including blanket runs.
         let mut i = 0;
         while i < self.entries.len() {
             let (t, s, _) = self.entries[i];
-            let Ok(start) = len32(i) else { panic!("impl member offset") };
+            let Ok(start) = u32::try_from(i) else { panic!("impl member offset") };
             while i < self.entries.len() && (self.entries[i].0, self.entries[i].1) == (t, s) {
                 members.push(self.entries[i].2);
                 i += 1;
             }
-            let Ok(end) = len32(i) else { panic!("impl member offset") };
-            let Ok(id) = len32(rows.0.len()) else { panic!("impl bucket index") };
+            let Ok(end) = u32::try_from(i) else { panic!("impl member offset") };
+            let Ok(id) = u32::try_from(rows.len()) else { panic!("impl bucket index") };
             // Each (trait, shape) has exactly one run, so the key is known absent.
-            let Probe::Vacant(v) = index.probe(hash::row(0, t.0, s.0), |_| false) else { unreachable!() };
-            rows.0.push((t, s, start, end), alloc);
-            let (ts, ss, _, _) = rows.0.columns();
-            index.fill(v, id, |r| hash::row(0, ts[ix(r)].0, ss[ix(r)].0));
+            let Probe::Vacant(v) = index.probe(hash::row(0, t.0, s.0), |_| false) else {
+                unreachable!()
+            };
+            rows.push((t, s, start, end));
+            index.fill(v, id, |r| {
+                let (trait_id, shape, _, _) = rows[ix(r)];
+                hash::row(0, trait_id.0, shape.0)
+            });
         }
         TraitImplIndex { index, rows, has_blankets, members }
     }
@@ -248,22 +249,24 @@ impl<'a> TraitImplIndexBuilder<'a> {
 
 type Bucket = (TraitId, SelfShapeKey, u32, u32);
 
-pub struct TraitImplIndex<'a> {
-    index: Index<'a>,
-    rows: Guard<'a, Soa<Bucket>>,
+pub struct TraitImplIndex {
+    index: Index,
+    rows: Vec<Bucket>,
     has_blankets: bool,
     members: Vec<ImplId>,
 }
 
-impl TraitImplIndex<'_> {
+impl TraitImplIndex {
     pub fn lookup(&self, trait_id: TraitId, shape: SelfShapeKey) -> ImplSlice<'_> {
-        let (ts, ss, starts, ends) = self.rows.0.columns();
         let members = self.members.as_slice();
         let find = |key: SelfShapeKey| -> &[ImplId] {
             match self.index.probe(hash::row(0, trait_id.0, key.0), |r| {
-                ts[ix(r)] == trait_id && ss[ix(r)] == key
+                self.rows[ix(r)].0 == trait_id && self.rows[ix(r)].1 == key
             }) {
-                Probe::Found(r) => &members[ix(starts[ix(r)])..ix(ends[ix(r)])],
+                Probe::Found(r) => {
+                    let (_, _, start, end) = self.rows[ix(r)];
+                    &members[ix(start)..ix(end)]
+                }
                 Probe::Vacant(_) => &[],
             }
         };
@@ -273,7 +276,7 @@ impl TraitImplIndex<'_> {
         }
     }
 
-    pub fn lookup_ty(&self, tys: &Tys<'_>, trait_id: TraitId, self_ty: TyId) -> ImplSlice<'_> {
+    pub fn lookup_ty(&self, tys: &Tys, trait_id: TraitId, self_ty: TyId) -> ImplSlice<'_> {
         self.lookup(trait_id, SelfShapeKey::from_ty(tys, self_ty))
     }
 }
@@ -288,7 +291,15 @@ type LeWord = [u8; 4];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImplIndexError {
-    Magic, Version, Endian, Bounds, Overflow, Padding, Order, Radix, Allocation,
+    Magic,
+    Version,
+    Endian,
+    Bounds,
+    Overflow,
+    Padding,
+    Order,
+    Radix,
+    Allocation,
 }
 
 fn index_count(n: usize) -> Result<u32, ImplIndexError> {
@@ -313,11 +324,16 @@ fn index_end(start: usize, count: usize) -> Result<(usize, usize), ImplIndexErro
 // Both children agree on one more high bit, bounding the depth by 32. Across
 // a level the partition searches visit disjoint slices, even on skewed keys.
 fn radix_splits(
-    keys: &[LeWord], mut emit: impl FnMut(usize, LeWord) -> Result<(), ImplIndexError>,
+    keys: &[LeWord],
+    mut emit: impl FnMut(usize, LeWord) -> Result<(), ImplIndexError>,
 ) -> Result<(), ImplIndexError> {
-    if keys.is_empty() { return Ok(()); }
+    if keys.is_empty() {
+        return Ok(());
+    }
     emit(keys.len() - 1, [0; 4])?;
-    if keys.len() == 1 { return Ok(()); }
+    if keys.len() == 1 {
+        return Ok(());
+    }
     let mut pending = [(0usize, 0usize); 32];
     let mut depth = 0;
     let mut pos = 0;
@@ -325,17 +341,23 @@ fn radix_splits(
     loop {
         while hi - lo > 1 {
             let diff = u32::from_le_bytes(keys[lo]) ^ u32::from_le_bytes(keys[hi - 1]);
-            if diff == 0 || depth == pending.len() { return Err(ImplIndexError::Order); }
+            if diff == 0 || depth == pending.len() {
+                return Err(ImplIndexError::Order);
+            }
             let bit = 0x8000_0000u32 >> diff.leading_zeros();
             let mid = lo + keys[lo..hi].partition_point(|w| u32::from_le_bytes(*w) & bit == 0);
-            if mid == lo || mid == hi { return Err(ImplIndexError::Order); }
+            if mid == lo || mid == hi {
+                return Err(ImplIndexError::Order);
+            }
             emit(pos, index_count(mid)?.to_le_bytes())?;
             pos += 1;
             pending[depth] = (mid, hi);
             depth += 1;
             hi = mid;
         }
-        if depth == 0 { return Ok(()); }
+        if depth == 0 {
+            return Ok(());
+        }
         depth -= 1;
         (lo, hi) = pending[depth];
     }
@@ -356,14 +378,12 @@ fn radix_find(keys: &[LeWord], splits: &[LeWord], key: u32) -> Option<usize> {
     if keys.get(lo) == Some(&key.to_le_bytes()) { Some(lo) } else { None }
 }
 
-impl TraitImplIndex<'_> {
+impl TraitImplIndex {
     /// Serialize sorted runs, including blankets, without scanning gaps in trait ids.
-    pub fn encode_flat_aligned<A: core::alloc::Allocator>(
-        &self, alloc: A,
-    ) -> Result<alloc::vec::Vec<u8, A>, ImplIndexError> {
-        let (ids, keys, _, member_ends) = self.rows.0.columns();
-        let runs = ids.len();
-        let traits = ids.windows(2).filter(|p| p[0] != p[1]).count() + usize::from(runs != 0);
+    pub fn encode_flat_aligned(&self) -> Result<Vec<u8>, ImplIndexError> {
+        let runs = self.rows.len();
+        let traits =
+            self.rows.windows(2).filter(|p| p[0].0 != p[1].0).count() + usize::from(runs != 0);
         let members = self.members.as_slice();
         let splits = traits.checked_add(runs).ok_or(ImplIndexError::Overflow)?;
         let counts = [traits, traits, runs, runs, members.len(), splits];
@@ -373,11 +393,8 @@ impl TraitImplIndex<'_> {
             offsets[i] = size;
             size = index_end(size, count)?.1;
         }
-        let mut out = alloc::vec::Vec::new_in(alloc);
-        out.try_reserve_exact(size).map_err(AllocFailure::from).map_err(|cause| match cause {
-            AllocFailure::CapacityOverflow { .. } => ImplIndexError::Overflow,
-            AllocFailure::Refused { .. } => ImplIndexError::Allocation,
-        })?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(size).map_err(|_| ImplIndexError::Allocation)?;
         out.resize(size, 0u8);
         out[..8].copy_from_slice(INDEX_MAGIC);
         out[8..12].copy_from_slice(&1u32.to_le_bytes());
@@ -392,19 +409,22 @@ impl TraitImplIndex<'_> {
             out[at..at + 4].copy_from_slice(&value.to_le_bytes());
         };
         let mut ordinal = 0;
-        for (i, &id) in ids.iter().enumerate() {
-            if i + 1 == runs || ids[i + 1] != id {
+        for (i, &(id, key, _, member_end)) in self.rows.iter().enumerate() {
+            if i + 1 == runs || self.rows[i + 1].0 != id {
                 put(0, ordinal, id.0);
                 put(1, ordinal, index_count(i + 1)?);
                 ordinal += 1;
             }
-            put(2, i, keys[i].0);
-            put(3, i, member_ends[i]);
+            put(2, i, key.0);
+            put(3, i, member_end);
         }
-        for (i, id) in members.iter().enumerate() { put(4, i, id.0); }
+        for (i, id) in members.iter().enumerate() {
+            put(4, i, id.0);
+        }
         let (data, tree) = out.as_mut_slice().split_at_mut(offsets[5]);
         let data: &[u8] = data;
-        let words = |col: usize| data[offsets[col]..offsets[col] + counts[col] * 4].as_chunks::<4>().0;
+        let words =
+            |col: usize| data[offsets[col]..offsets[col] + counts[col] * 4].as_chunks::<4>().0;
         let mut put_split = |i: usize, w: LeWord| {
             tree[i * 4..i * 4 + 4].copy_from_slice(&w);
             Ok(())
@@ -425,8 +445,12 @@ impl TraitImplIndex<'_> {
 pub struct ImplIds<'a>(&'a [LeWord]);
 
 impl<'a> ImplIds<'a> {
-    pub fn len(self) -> usize { self.0.len() }
-    pub fn is_empty(self) -> bool { self.0.is_empty() }
+    pub fn len(self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(self) -> bool {
+        self.0.is_empty()
+    }
     pub fn get(self, i: usize) -> Option<ImplId> {
         self.0.get(i).map(|w| ImplId(u32::from_le_bytes(*w)))
     }
@@ -463,13 +487,18 @@ fn check_runs(ends: &[LeWord], keys: &[LeWord]) -> Result<(), ImplIndexError> {
     let mut start = 0;
     for word in ends {
         let end = ix(u32::from_le_bytes(*word));
-        if end <= start || end > keys.len() { return Err(ImplIndexError::Bounds); }
-        if keys[start..end].windows(2).any(|p| u32::from_le_bytes(p[0]) >= u32::from_le_bytes(p[1])) {
+        if end <= start || end > keys.len() {
+            return Err(ImplIndexError::Bounds);
+        }
+        if keys[start..end].windows(2).any(|p| u32::from_le_bytes(p[0]) >= u32::from_le_bytes(p[1]))
+        {
             return Err(ImplIndexError::Order);
         }
         start = end;
     }
-    if start != keys.len() { return Err(ImplIndexError::Bounds); }
+    if start != keys.len() {
+        return Err(ImplIndexError::Bounds);
+    }
     Ok(())
 }
 
@@ -484,7 +513,9 @@ impl<'a> TraitImplIndexView<'a> {
             let mut wildcard = &self.members[..0];
             for r in range.clone() {
                 let shape = SelfShapeKey(u32::from_le_bytes(self.shapes[r]));
-                if shape.0 >= 0x400 { break; }
+                if shape.0 >= 0x400 {
+                    break;
+                }
                 if shape == query {
                     wildcard = &self.members[csr_range(self.member_ends, r)];
                 } else if shape.family() == Some(query) {
@@ -493,7 +524,9 @@ impl<'a> TraitImplIndexView<'a> {
                     count += 1;
                 }
             }
-            if count == 0 && wildcard.is_empty() { continue; }
+            if count == 0 && wildcard.is_empty() {
+                continue;
+            }
             // Advance one cursor per contributing run. Equal members in
             // different runs must consume the same wildcard word.
             for &word in wildcard {
@@ -504,7 +537,9 @@ impl<'a> TraitImplIndexView<'a> {
                         *cursor += 1;
                     }
                 }
-                if !found { return Err(ImplIndexError::Order); }
+                if !found {
+                    return Err(ImplIndexError::Order);
+                }
             }
             if cursors[..count].iter().any(|(cursor, end)| cursor != end) {
                 return Err(ImplIndexError::Order);
@@ -516,10 +551,16 @@ impl<'a> TraitImplIndexView<'a> {
     /// Verify once at admission. The enclosing extent owns content integrity.
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, ImplIndexError> {
         let header = bytes.get(..INDEX_HEADER).ok_or(ImplIndexError::Bounds)?;
-        if &header[..8] != INDEX_MAGIC { return Err(ImplIndexError::Magic); }
+        if &header[..8] != INDEX_MAGIC {
+            return Err(ImplIndexError::Magic);
+        }
         let words = header.as_chunks::<4>().0;
-        if u32::from_le_bytes(words[2]) != 1 { return Err(ImplIndexError::Version); }
-        if u32::from_le_bytes(words[3]) != LE_MARKER { return Err(ImplIndexError::Endian); }
+        if u32::from_le_bytes(words[2]) != 1 {
+            return Err(ImplIndexError::Version);
+        }
+        if u32::from_le_bytes(words[3]) != LE_MARKER {
+            return Err(ImplIndexError::Endian);
+        }
         let mut columns: [&[LeWord]; 6] = [&[]; 6];
         let mut start = INDEX_HEADER;
         for (i, column) in columns.iter_mut().enumerate() {
@@ -528,13 +569,19 @@ impl<'a> TraitImplIndexView<'a> {
             }
             let count = ix(u32::from_le_bytes(words[5 + 2 * i]));
             let (end, aligned) = index_end(start, count)?;
-            if aligned > bytes.len() { return Err(ImplIndexError::Bounds); }
-            if bytes[end..aligned].iter().any(|&b| b != 0) { return Err(ImplIndexError::Padding); }
+            if aligned > bytes.len() {
+                return Err(ImplIndexError::Bounds);
+            }
+            if bytes[end..aligned].iter().any(|&b| b != 0) {
+                return Err(ImplIndexError::Padding);
+            }
             *column = bytes[start..end].as_chunks::<4>().0;
             start = aligned;
         }
         let [traits, trait_ends, shapes, member_ends, members, tree] = columns;
-        if start != bytes.len() || traits.len() != trait_ends.len() || shapes.len() != member_ends.len()
+        if start != bytes.len()
+            || traits.len() != trait_ends.len()
+            || shapes.len() != member_ends.len()
             || tree.len() != traits.len() + shapes.len()
         {
             return Err(ImplIndexError::Bounds);
@@ -551,12 +598,16 @@ impl<'a> TraitImplIndexView<'a> {
         // canonical splits computed from checked, strictly increasing keys.
         let (trait_splits, shape_splits) = tree.split_at(traits.len());
         let check = |keys: &[LeWord], splits: &[LeWord]| {
-            radix_splits(keys, |i, w| {
-                if splits[i] == w { Ok(()) } else { Err(ImplIndexError::Radix) }
-            })
+            radix_splits(
+                keys,
+                |i, w| {
+                    if splits[i] == w { Ok(()) } else { Err(ImplIndexError::Radix) }
+                },
+            )
         };
         check(traits, trait_splits)?;
-        let view = Self { traits, trait_ends, shapes, member_ends, members, trait_splits, shape_splits };
+        let view =
+            Self { traits, trait_ends, shapes, member_ends, members, trait_splits, shape_splits };
         for t in 0..traits.len() {
             let range = csr_range(trait_ends, t);
             check(&shapes[range.clone()], &shape_splits[range.clone()])?;
@@ -584,11 +635,13 @@ impl<'a> TraitImplIndexView<'a> {
         let Some(range) = self.trait_range(id) else {
             return FlatImplSlice { exact: ImplIds(&[]), blanket: ImplIds(&[]) };
         };
-        let find = |key: SelfShapeKey| {
-            match radix_find(&self.shapes[range.clone()], &self.shape_splits[range.clone()], key.0) {
-                Some(i) => ImplIds(&self.members[csr_range(self.member_ends, range.start + i)]),
-                None => ImplIds(&[]),
-            }
+        let find = |key: SelfShapeKey| match radix_find(
+            &self.shapes[range.clone()],
+            &self.shape_splits[range.clone()],
+            key.0,
+        ) {
+            Some(i) => ImplIds(&self.members[csr_range(self.member_ends, range.start + i)]),
+            None => ImplIds(&[]),
         };
         FlatImplSlice {
             exact: if shape == SelfShapeKey::BLANKET { ImplIds(&[]) } else { find(shape) },
@@ -596,29 +649,30 @@ impl<'a> TraitImplIndexView<'a> {
         }
     }
 
-    pub fn lookup_ty(&self, tys: &Tys<'_>, id: TraitId, self_ty: TyId) -> FlatImplSlice<'a> {
+    pub fn lookup_ty(&self, tys: &Tys, id: TraitId, self_ty: TyId) -> FlatImplSlice<'a> {
         self.lookup(id, SelfShapeKey::from_ty(tys, self_ty))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ImplId, ImplIndexError, ImplSlice, SelfShapeKey as Shape, TraitId,
-        TraitImplIndexBuilder, TraitImplIndexView};
+    use super::{
+        ImplId, ImplIndexError, ImplSlice, SelfShapeKey as Shape, TraitId, TraitImplIndexBuilder,
+        TraitImplIndexView,
+    };
     use crate::ids::ix;
     use crate::{FloatTy, IntTy, List, SmallFloat, SubByteInt, Ty, Tys, UintTy};
+    use arrayvec::ArrayVec;
     use blaze_id::{ContentId, ItemKey};
-    use blaze_own::FixedVec;
 
     #[test]
     fn sparse_directory_handles_all_32_branch_levels() -> Result<(), ImplIndexError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut builder = TraitImplIndexBuilder::new_in(alloc);
+        let mut builder = TraitImplIndexBuilder::new();
         builder.insert(TraitId(0), Shape::ARRAY, ImplId(0));
         for bit in 0..32 {
             builder.insert(TraitId(1u32 << bit), Shape::ARRAY, ImplId(bit + 1));
         }
-        let bytes = builder.build().encode_flat_aligned(alloc)?;
+        let bytes = builder.build().encode_flat_aligned()?;
         let view = TraitImplIndexView::from_bytes(&bytes)?;
         for bit in 0..32 {
             let hits = view.lookup(TraitId(1u32 << bit), Shape::ARRAY);
@@ -632,8 +686,7 @@ mod tests {
     fn flat_index_borrows_sparse_and_unaligned_pages() -> Result<(), ImplIndexError> {
         #[repr(align(16))]
         struct Page([u8; 512]);
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut builder = TraitImplIndexBuilder::new_in(alloc);
+        let mut builder = TraitImplIndexBuilder::new();
         builder.insert(TraitId(0), Shape::BOOL, ImplId(7));
         builder.insert(TraitId(0), Shape::BOOL, ImplId(1));
         builder.insert_blanket(TraitId(0), ImplId(99));
@@ -644,8 +697,8 @@ mod tests {
         let last = index.lookup(TraitId(u32::MAX), Shape::ARRAY);
         assert_eq!(last.exact, &[ImplId(u32::MAX)]);
         assert_eq!(last.blanket, &[ImplId(18)]);
-        let bytes = index.encode_flat_aligned(alloc)?;
-        assert_eq!(bytes.as_slice(), index.encode_flat_aligned(alloc)?.as_slice());
+        let bytes = index.encode_flat_aligned()?;
+        assert_eq!(bytes.as_slice(), index.encode_flat_aligned()?.as_slice());
         // The first trait's BOOL run starts at the fifth column's offset.
         let words = bytes.as_slice().as_chunks::<4>().0;
         let members = ix(u32::from_le_bytes(*words.get(12).ok_or(ImplIndexError::Bounds)?));
@@ -671,26 +724,34 @@ mod tests {
 
     #[test]
     fn flat_index_rejects_invalid_directories_and_runs() -> Result<(), ImplIndexError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut builder = TraitImplIndexBuilder::new_in(alloc);
+        let mut builder = TraitImplIndexBuilder::new();
         builder.insert(TraitId(0), Shape::BOOL, ImplId(1));
         builder.insert(TraitId(0), Shape::BOOL, ImplId(2));
         builder.insert(TraitId(0), Shape::CHAR, ImplId(3));
-        let mut bytes = builder.build().encode_flat_aligned(alloc)?;
+        let mut bytes = builder.build().encode_flat_aligned()?;
         for end in 0..bytes.len() {
             assert!(TraitImplIndexView::from_bytes(&bytes[..end]).is_err());
         }
         // All six columns fit in one 16-byte block each.
         for (at, value, error) in [
-            (0, 0, ImplIndexError::Magic), (8, 2, ImplIndexError::Version),
-            (12, 0, ImplIndexError::Endian), (16, u32::MAX, ImplIndexError::Bounds),
-            (20, u32::MAX, ImplIndexError::Overflow), (68, 1, ImplIndexError::Padding),
-            (80, 3, ImplIndexError::Bounds), (96, u32::MAX, ImplIndexError::Order),
-            (112, 0, ImplIndexError::Bounds), (116, 2, ImplIndexError::Bounds),
-            (116, u32::MAX, ImplIndexError::Bounds), (128, 2, ImplIndexError::Order),
+            (0, 0, ImplIndexError::Magic),
+            (8, 2, ImplIndexError::Version),
+            (12, 0, ImplIndexError::Endian),
+            (16, u32::MAX, ImplIndexError::Bounds),
+            (20, u32::MAX, ImplIndexError::Overflow),
+            (68, 1, ImplIndexError::Padding),
+            (80, 3, ImplIndexError::Bounds),
+            (96, u32::MAX, ImplIndexError::Order),
+            (112, 0, ImplIndexError::Bounds),
+            (116, 2, ImplIndexError::Bounds),
+            (116, u32::MAX, ImplIndexError::Bounds),
+            (128, 2, ImplIndexError::Order),
             (148, u32::MAX, ImplIndexError::Radix),
         ] {
-            let word = bytes.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>).ok_or(ImplIndexError::Bounds)?;
+            let word = bytes
+                .get_mut(at..)
+                .and_then(<[u8]>::first_chunk_mut::<4>)
+                .ok_or(ImplIndexError::Bounds)?;
             let saved = core::mem::replace(word, value.to_le_bytes());
             assert_eq!(TraitImplIndexView::from_bytes(&bytes).unwrap_err(), error);
             bytes[at..at + 4].copy_from_slice(&saved);
@@ -699,18 +760,18 @@ mod tests {
     }
 
     #[test]
-    fn flat_index_rejects_unreachable_shapes_and_inconsistent_family_members() -> Result<(), ImplIndexError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut builder = TraitImplIndexBuilder::new_in(alloc);
+    fn flat_index_rejects_unreachable_shapes_and_inconsistent_family_members()
+    -> Result<(), ImplIndexError> {
+        let mut builder = TraitImplIndexBuilder::new();
         builder.insert(TraitId(0), Shape::int(IntTy::I32), ImplId(7));
-        let mut bytes = builder.build().encode_flat_aligned(alloc)?;
+        let mut bytes = builder.build().encode_flat_aligned()?;
         let words = bytes.as_slice().as_chunks::<4>().0;
         let at = ix(u32::from_le_bytes(*words.get(12).ok_or(ImplIndexError::Bounds)?));
         bytes[at + 4..at + 8].copy_from_slice(&8u32.to_le_bytes());
         assert_eq!(TraitImplIndexView::from_bytes(&bytes).unwrap_err(), ImplIndexError::Order);
-        let mut builder = TraitImplIndexBuilder::new_in(alloc);
+        let mut builder = TraitImplIndexBuilder::new();
         builder.insert(TraitId(0), Shape::BOOL, ImplId(7));
-        let mut bytes = builder.build().encode_flat_aligned(alloc)?;
+        let mut bytes = builder.build().encode_flat_aligned()?;
         let words = bytes.as_slice().as_chunks::<4>().0;
         let at = ix(u32::from_le_bytes(*words.get(8).ok_or(ImplIndexError::Bounds)?));
         bytes[at..at + 4].copy_from_slice(&0x5000_0000u32.to_le_bytes());
@@ -727,24 +788,23 @@ mod tests {
     #[test]
     #[should_panic(expected = "query-only shape")]
     fn numeric_variables_cannot_define_impls() {
-        let mut builder = TraitImplIndexBuilder::new_in(blaze_own::testing::heap().alloc());
+        let mut builder = TraitImplIndexBuilder::new();
         builder.insert(TraitId(0), Shape::ANY_INT, ImplId(0));
     }
 
     #[test]
     fn empty_and_colliding_buckets() -> Result<(), ImplIndexError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let t = TraitId(0);
-        let empty = TraitImplIndexBuilder::new_in(alloc).build();
+        let empty = TraitImplIndexBuilder::new().build();
         assert_eq!(empty.lookup(t, Shape::BOOL), ImplSlice { exact: &[], blanket: &[] });
-        let bytes = empty.encode_flat_aligned(alloc)?;
+        let bytes = empty.encode_flat_aligned()?;
         let view = TraitImplIndexView::from_bytes(&bytes)?;
         assert_eq!(view.trait_range(t), None);
         let missing = view.lookup(t, Shape::BOOL);
         assert!(missing.exact.is_empty() && missing.blanket.is_empty());
         assert_eq!(missing.exact.get(usize::MAX), None);
         // Arity truncation intentionally coarsens these two heads to the same key.
-        let mut builder = TraitImplIndexBuilder::new_in(alloc);
+        let mut builder = TraitImplIndexBuilder::new();
         builder.insert(t, Shape::tuple(1), ImplId(9));
         builder.insert(t, Shape::tuple(0x1000_0001), ImplId(3));
         let db = builder.build();
@@ -755,12 +815,17 @@ mod tests {
 
     #[test]
     fn sorted_slices_match_linear_scan() -> Result<(), ImplIndexError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut builder = TraitImplIndexBuilder::new_in(alloc);
+        let mut builder = TraitImplIndexBuilder::new();
         let mut input = [(TraitId(0), Shape::BLANKET, ImplId(0)); 1024];
         let shapes = [
-            Shape::BLANKET, Shape::BOOL, Shape::MUT_REF, Shape::ARRAY, Shape::int(IntTy::I16),
-            Shape::uint(UintTy::U32), Shape::float(FloatTy::F64), Shape::tuple(3),
+            Shape::BLANKET,
+            Shape::BOOL,
+            Shape::MUT_REF,
+            Shape::ARRAY,
+            Shape::int(IntTy::I16),
+            Shape::uint(UintTy::U32),
+            Shape::float(FloatTy::F64),
+            Shape::tuple(3),
         ];
         for i in 0..1024u32 {
             let t = TraitId(i % 13);
@@ -771,23 +836,25 @@ mod tests {
             builder.insert(t, s, id);
         }
         let db = builder.build();
-        let bytes = db.encode_flat_aligned(alloc)?;
+        let bytes = db.encode_flat_aligned()?;
         let flat = TraitImplIndexView::from_bytes(&bytes)?;
         for t in 0..15 {
-            for query in shapes.into_iter().chain([Shape::ANY_INT, Shape::ANY_FLOAT, Shape::SLICE]) {
-                let mut exact = FixedVec::<ImplId, 71>::new();
-                let mut blanket = FixedVec::<ImplId, 71>::new();
+            for query in shapes.into_iter().chain([Shape::ANY_INT, Shape::ANY_FLOAT, Shape::SLICE])
+            {
+                let mut exact = ArrayVec::<ImplId, 71>::new();
+                let mut blanket = ArrayVec::<ImplId, 71>::new();
                 for &(tr, s, id) in input.iter() {
                     if tr == TraitId(t) {
                         if s == Shape::BLANKET {
                             if !blanket.contains(&id) {
-                                assert!(blanket.push(id).is_ok());
+                                assert!(blanket.try_push(id).is_ok());
                             }
-                        } else if query == s || (query == Shape::ANY_INT && (s == shapes[4] || s == shapes[5]))
+                        } else if query == s
+                            || (query == Shape::ANY_INT && (s == shapes[4] || s == shapes[5]))
                             || (query == Shape::ANY_FLOAT && s == shapes[6])
                         {
                             if !exact.contains(&id) {
-                                assert!(exact.push(id).is_ok());
+                                assert!(exact.try_push(id).is_ok());
                             }
                         }
                     }
@@ -806,14 +873,13 @@ mod tests {
 
     #[test]
     fn lookup_uses_item_keys_and_numeric_families() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut tys = Tys::new_in(alloc);
+        let mut tys = Tys::new_in();
         let key = ItemKey(ContentId([7; 32]));
         let _ = tys.def(ItemKey(ContentId([6; 32])));
         let def = tys.def(key);
         let adt = tys.adt(def, List::EMPTY);
         let t = TraitId(2);
-        let mut builder = TraitImplIndexBuilder::new_in(alloc);
+        let mut builder = TraitImplIndexBuilder::new();
         builder.insert(t, Shape::nominal(key), ImplId(9));
         builder.insert(t, Shape::int(IntTy::I32), ImplId(7));
         builder.insert(t, Shape::sub_byte_int(SubByteInt::I4), ImplId(8));
@@ -827,6 +893,9 @@ mod tests {
         let float = tys.float_var(0);
         assert_eq!(db.lookup_ty(&tys, t, float).exact, &[ImplId(1), ImplId(2)]);
         assert_eq!(db.lookup(t, Shape::float(FloatTy::F16)).exact, &[ImplId(1)]);
-        assert_eq!(db.lookup_ty(&tys, t, Ty::UNIT), ImplSlice { exact: &[], blanket: &[ImplId(4)] });
+        assert_eq!(
+            db.lookup_ty(&tys, t, Ty::UNIT),
+            ImplSlice { exact: &[], blanket: &[ImplId(4)] }
+        );
     }
 }

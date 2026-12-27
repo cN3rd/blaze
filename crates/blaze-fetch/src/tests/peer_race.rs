@@ -11,14 +11,14 @@
 //!    rejected before any HTTP request is emitted.
 //! Network failures are also exercised through a local HTTP server.
 
+use core::fmt::Write as _;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 
+use alloc::alloc::Global;
+use alloc::string::String as OwnString;
 use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;
-use blaze_own::Alloc;
 use std::collections::BTreeMap;
-use String as OwnString;
-use blaze_text::Writes as _;
 
 use super::{TestVec, make_crate, test_bytes, test_vec};
 use crate::fetch::{Ask, Effect, Limits, LocalArchive, Machine, NetFailure, Outcome, Reply};
@@ -27,9 +27,9 @@ use crate::peer::HasPacket;
 use crate::plan::Unit;
 use crate::unpack;
 
-fn make_unit<'l>(id: u32, name: &'l str, version: &str, sha256: [u8; 32]) -> Unit<'l, 'static> {
-    let mut ver = OwnString::new_in(blaze_own::testing::heap().alloc());
-    ver.str(version);
+fn make_unit<'l>(id: u32, name: &'l str, version: &str, sha256: [u8; 32]) -> Unit<'l> {
+    let mut ver = OwnString::new();
+    write!(ver, "{}", version).expect("writing formatted text");
     Unit::Crate { package: LockId(id), name, version: ver, sha256 }
 }
 
@@ -56,18 +56,13 @@ enum SimEventKind {
 }
 
 fn run_race<'p, 'l>(
-    units: &'p [Unit<'l, 'static>],
+    units: &'p [Unit<'l>],
     archives: &[&[u8]],
     peer_addr: SocketAddr,
     peer_mode: PeerMode,
     wan_latency_ns: u64,
-) -> (
-    Machine<'p, 'l, 'static>,
-    BTreeMap<ContentId, TestVec<u8>>,
-    TestVec<Ask>,
-    u64,
-) {
-    let alloc = blaze_own::testing::heap().alloc();
+) -> (Machine<'p, 'l>, BTreeMap<ContentId, TestVec<u8>>, TestVec<Ask>, u64) {
+    let alloc = Global;
     let mut limits = Limits::REAL;
     limits.reserve_from = u64::MAX; // keep in-heap Put simple for inspection
     let mut machine = Machine::new(units, limits, alloc);
@@ -96,66 +91,94 @@ fn run_race<'p, 'l>(
                 Effect::Reserve { .. } => unreachable!("reserve_from is u64::MAX in this test"),
                 Effect::Cancel { ask } => {
                     cancelled.push(ask);
-                    events.retain_mut(|ev| !matches!(ev.kind, SimEventKind::HttpReply { ask: a, .. } if a == ask));
+                    events.retain_mut(
+                        |ev| !matches!(ev.kind, SimEventKind::HttpReply { ask: a, .. } if a == ask),
+                    );
                 }
                 Effect::PeerProbe { nonce, hashes } => {
                     if !matches!(peer_mode, PeerMode::DeadUdp) {
-                        let mask = if hashes.len() == 32 { u32::MAX } else { (1u32 << hashes.len()) - 1 };
-                        schedule(&mut events, SimEvent {
-                            at_ns: now + 1_000_000, // 1 ms LAN RTT
-                            kind: SimEventKind::UdpHas {
-                                peer: peer_addr,
-                                has: HasPacket { tcp_port: peer_addr.port(), nonce, mask, active_transfers: 0 },
+                        let mask =
+                            if hashes.len() == 32 { u32::MAX } else { (1u32 << hashes.len()) - 1 };
+                        schedule(
+                            &mut events,
+                            SimEvent {
+                                at_ns: now + 1_000_000, // 1 ms LAN RTT
+                                kind: SimEventKind::UdpHas {
+                                    peer: peer_addr,
+                                    has: HasPacket {
+                                        tcp_port: peer_addr.port(),
+                                        nonce,
+                                        mask,
+                                        active_transfers: 0,
+                                    },
+                                },
                             },
-                        });
+                        );
                     }
                 }
                 Effect::Http { ask, url, https_only, redirects, .. } => {
                     let idx = usize::try_from(ask.unit).expect("unit index");
                     if https_only {
                         assert!(url.as_str().starts_with(crate::fetch::CRATES));
-                        schedule(&mut events, SimEvent {
-                            at_ns: now + wan_latency_ns,
-                            kind: SimEventKind::HttpReply {
-                                ask,
-                                status: 200,
-                                body: test_bytes(archives[idx]),
-                                failed: None,
+                        schedule(
+                            &mut events,
+                            SimEvent {
+                                at_ns: now + wan_latency_ns,
+                                kind: SimEventKind::HttpReply {
+                                    ask,
+                                    status: 200,
+                                    body: test_bytes(archives[idx]),
+                                    failed: None,
+                                },
                             },
-                        });
+                        );
                     } else {
                         assert_eq!(redirects, 0, "LAN peer requests must forbid redirects");
                         assert!(url.as_str().starts_with("http://"));
                         match peer_mode {
                             PeerMode::Honest { latency_ns } => {
-                                schedule(&mut events, SimEvent {
-                                    at_ns: now + latency_ns,
-                                    kind: SimEventKind::HttpReply {
-                                        ask,
-                                        status: 200,
-                                        body: test_bytes(archives[idx]),
-                                        failed: None,
+                                schedule(
+                                    &mut events,
+                                    SimEvent {
+                                        at_ns: now + latency_ns,
+                                        kind: SimEventKind::HttpReply {
+                                            ask,
+                                            status: 200,
+                                            body: test_bytes(archives[idx]),
+                                            failed: None,
+                                        },
                                     },
-                                });
+                                );
                             }
                             PeerMode::Corrupted { latency_ns } => {
                                 let mut bad = test_bytes(archives[idx]);
                                 bad[0] ^= 0xff;
-                                schedule(&mut events, SimEvent {
-                                    at_ns: now + latency_ns,
-                                    kind: SimEventKind::HttpReply { ask, status: 200, body: bad, failed: None },
-                                });
+                                schedule(
+                                    &mut events,
+                                    SimEvent {
+                                        at_ns: now + latency_ns,
+                                        kind: SimEventKind::HttpReply {
+                                            ask,
+                                            status: 200,
+                                            body: bad,
+                                            failed: None,
+                                        },
+                                    },
+                                );
                             }
                             PeerMode::Redirect { latency_ns } => {
-                                schedule(&mut events, SimEvent {
-                                    at_ns: now + latency_ns,
-                                    kind: SimEventKind::HttpReply {
-                                        ask,
-                                        status: 302,
-                                        body: test_vec(),
-                                        failed: None,
+                                schedule(
+                                    &mut events,
+                                    SimEvent {
+                                        at_ns: now + latency_ns,
+                                        kind: SimEventKind::HttpReply {
+                                            ask,
+                                            status: 302,
+                                            body: test_vec(),
+                                            failed: None,
+                                        },
                                     },
-                                });
+                                );
                             }
                             PeerMode::DeadUdp => unreachable!("no peer HTTP without HAS reply"),
                         }
@@ -198,14 +221,19 @@ fn run_race<'p, 'l>(
 
 #[test]
 fn fast_lan_peer_wins_cancels_wan_and_verifies_sha256() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = Global;
     let bytes = make_crate("alpha", "1.2.3", b"pub fn alpha() -> u32 { 42 }\n");
     let sha = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes.as_slice()));
     let units = [make_unit(0, "alpha", "1.2.3", sha)];
     let peer = SocketAddr::from(([192, 168, 1, 20], 41730));
 
-    let (machine, store, cancelled, finished_ns) =
-        run_race(&units, &[bytes.as_slice()], peer, PeerMode::Honest { latency_ns: 2_000_000 }, 500_000_000);
+    let (machine, store, cancelled, finished_ns) = run_race(
+        &units,
+        &[bytes.as_slice()],
+        peer,
+        PeerMode::Honest { latency_ns: 2_000_000 },
+        500_000_000,
+    );
 
     assert_eq!(machine.peer_wins(), 1, "LAN peer should win the race");
     assert_eq!(finished_ns, 3_000_000, "finished in 1ms UDP + 2ms LAN HTTP, not 500ms WAN");
@@ -214,7 +242,8 @@ fn fast_lan_peer_wins_cancels_wan_and_verifies_sha256() {
 
     // Record stored must match WAN's BLZFPK03 byte-for-byte.
     let (wan_record, _) =
-        unpack::crate_record("alpha", "1.2.3", sha, bytes.as_slice(), &Limits::REAL.unpack, alloc).expect("unpack");
+        unpack::crate_record("alpha", "1.2.3", sha, bytes.as_slice(), &Limits::REAL.unpack, alloc)
+            .expect("unpack");
     let stored = store.get(&units[0].key()).expect("stored record");
     assert_eq!(stored.as_slice(), wan_record.as_slice());
     assert!(PackView::open_source(&units[0].source(), stored.as_slice()).is_ok());
@@ -228,7 +257,8 @@ fn dead_udp_adds_zero_delay_and_wan_succeeds() {
     let peer = SocketAddr::from(([192, 168, 1, 20], 41730));
 
     let wan_ms = 50_000_000;
-    let (machine, store, cancelled, finished_ns) = run_race(&units, &[bytes.as_slice()], peer, PeerMode::DeadUdp, wan_ms);
+    let (machine, store, cancelled, finished_ns) =
+        run_race(&units, &[bytes.as_slice()], peer, PeerMode::DeadUdp, wan_ms);
 
     assert_eq!(machine.peer_wins(), 0);
     assert_eq!(finished_ns, wan_ms, "dead UDP must add 0 ns delay to WAN fetch");
@@ -242,8 +272,18 @@ fn byzantine_peer_corrupted_bytes_and_redirect_are_banned_and_wan_succeeds() {
     let b0 = make_crate("gamma", "1.0.0", b"pub fn gamma() {}\n");
     let b1 = make_crate("delta", "2.0.0", b"pub fn delta() {}\n");
     let units = [
-        make_unit(0, "gamma", "1.0.0", <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b0.as_slice()))),
-        make_unit(1, "delta", "2.0.0", <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b1.as_slice()))),
+        make_unit(
+            0,
+            "gamma",
+            "1.0.0",
+            <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b0.as_slice())),
+        ),
+        make_unit(
+            1,
+            "delta",
+            "2.0.0",
+            <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b1.as_slice())),
+        ),
     ];
     let peer = SocketAddr::from(([10, 0, 0, 99], 41730));
 
@@ -284,10 +324,9 @@ fn ssrf_public_and_metadata_peer_replies_are_rejected() {
     let sha = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes.as_slice()));
     let units = [make_unit(0, "epsilon", "0.5.0", sha)];
 
-    for evil_ip in [
-        IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)),
-        IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)),
-    ] {
+    for evil_ip in
+        [IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)), IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))]
+    {
         let evil = SocketAddr::new(evil_ip, 80);
         let (machine, store, _, finished_ns) = run_race(
             &units,
@@ -339,7 +378,7 @@ fn local_http_archive_is_checked_before_storing() {
         });
 
         let units = [make_unit(0, "local", "1.0.0", sha)];
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = Global;
         let mut limits = Limits::REAL;
         limits.reserve_from = u64::MAX;
         let mut machine = Machine::new(&units, limits, alloc);
@@ -354,7 +393,10 @@ fn local_http_archive_is_checked_before_storing() {
             match effect {
                 Effect::Lookup { unit, .. } => machine.looked(unit, false),
                 Effect::Local { unit } => {
-                    machine.local_found(unit, LocalArchive::Absent, &[]);
+                    assert_eq!(
+                        machine.local_found(unit, LocalArchive::Absent, &[]),
+                        crate::fetch::Adopt::Done
+                    );
                 }
                 Effect::PeerProbe { .. } => {}
                 Effect::Http { ask, .. } => {

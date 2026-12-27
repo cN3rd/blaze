@@ -14,7 +14,7 @@
 //! `std`, `alloy`, `account-ext` and `test-utils = ["std", "alloy"]`, and (in the real crate)
 //! an item a dependent's test reaches only where `feature = "test-utils"` holds on `codecs`.
 
-use super::{Opts, Own as _, P, a, dep, features_of, fixture, lines, ok, opts, pkg, solve, solve_by};
+use super::{Opts, Own as _, P, dep, features_of, fixture, lines, ok, opts, pkg, solve, solve_by};
 use crate::input::{CfgAtom, Resolver};
 use crate::{Plant, UnitGraph, UnitKind};
 
@@ -36,7 +36,7 @@ fn world() -> [P; 2] {
     ]
 }
 
-fn graph(world: &[P], o: &Opts) -> UnitGraph<'static> {
+fn graph(world: &[P], o: &Opts) -> UnitGraph {
     match solve(world, o) {
         Ok(g) => g,
         Err(e) => panic!("{e}"),
@@ -44,7 +44,7 @@ fn graph(world: &[P], o: &Opts) -> UnitGraph<'static> {
 }
 
 /// Whether the unit of package `name` and `kind` has the cfg atom `atom`.
-fn has_cfg(graph: &UnitGraph<'_>, name: &str, kind: &UnitKind<'_>, atom: &CfgAtom<'_>) -> bool {
+fn has_cfg(graph: &UnitGraph, name: &str, kind: &UnitKind, atom: &CfgAtom) -> bool {
     let Some(unit) = graph.units.iter().find(|u| u.name.as_str() == name && u.kind == *kind) else {
         panic!("no `{name}` {kind:?} unit in {:#?}", lines(graph))
     };
@@ -52,7 +52,13 @@ fn has_cfg(graph: &UnitGraph<'_>, name: &str, kind: &UnitKind<'_>, atom: &CfgAto
 }
 
 fn with(tests: bool, no_default_features: bool, features: &[&str], plant: Plant) -> Opts {
-    Opts { tests, no_default_features, features: features.iter().map(|f| (*f).own()).collect(), plant, ..opts(Resolver::V2) }
+    Opts {
+        tests,
+        no_default_features,
+        features: features.iter().map(|f| (*f).own()).collect(),
+        plant,
+        ..opts(Resolver::V2)
+    }
 }
 
 /// Rule 6 (resolver 2, "Feature resolver version 2": "Dev-dependencies do not activate features
@@ -75,7 +81,10 @@ fn a_test_unit_sees_the_dev_dependencys_features_and_the_library_build_does_not(
     let w = world();
     assert_eq!(
         ok(&w, &with(false, false, &[], Plant::None)),
-        fixture(["codecs 1.0.0 lib target [account-ext,alloy] -> ".own(), "prim 1.0.0 lib target [codec,default] -> codecs=codecs".own()])
+        fixture([
+            "codecs 1.0.0 lib target [account-ext,alloy] -> ".own(),
+            "prim 1.0.0 lib target [codec,default] -> codecs=codecs".own()
+        ])
     );
     let tests = with(true, false, &[], Plant::None);
     let want = fixture([
@@ -92,10 +101,26 @@ fn a_test_unit_sees_the_dev_dependencys_features_and_the_library_build_does_not(
     assert_eq!(first, want, "the order of the work changed the graph");
     let g = graph(&w, &tests);
     let test = UnitKind::Test { bin: None };
-    assert!(has_cfg(&g, "prim", &test, &CfgAtom::flag("test", a())), "the harness has `test`: {:#?}", lines(&g));
-    assert!(has_cfg(&g, "prim", &test, &CfgAtom::pair("feature", "codec", a())), "the harness has `feature = \"codec\"`: {:#?}", lines(&g));
-    assert!(!has_cfg(&g, "prim", &UnitKind::Lib, &CfgAtom::flag("test", a())), "the library has no `test`: {:#?}", lines(&g));
-    assert!(has_cfg(&g, "codecs", &UnitKind::Lib, &CfgAtom::pair("feature", "test-utils", a())), "`codecs` has `feature = \"test-utils\"`: {:#?}", lines(&g));
+    assert!(
+        has_cfg(&g, "prim", &test, &CfgAtom::flag("test")),
+        "the harness has `test`: {:#?}",
+        lines(&g)
+    );
+    assert!(
+        has_cfg(&g, "prim", &test, &CfgAtom::pair("feature", "codec")),
+        "the harness has `feature = \"codec\"`: {:#?}",
+        lines(&g)
+    );
+    assert!(
+        !has_cfg(&g, "prim", &UnitKind::Lib, &CfgAtom::flag("test")),
+        "the library has no `test`: {:#?}",
+        lines(&g)
+    );
+    assert!(
+        has_cfg(&g, "codecs", &UnitKind::Lib, &CfgAtom::pair("feature", "test-utils")),
+        "`codecs` has `feature = \"test-utils\"`: {:#?}",
+        lines(&g)
+    );
 }
 
 /// The optional normal entry off (`--no-default-features`: no `codec`): without tests `prim`'s
@@ -107,7 +132,10 @@ fn a_test_unit_sees_the_dev_dependencys_features_and_the_library_build_does_not(
 #[test]
 fn the_optional_entry_off_leaves_the_library_without_it_and_the_harness_with_it() {
     let w = world();
-    assert_eq!(ok(&w, &with(false, true, &[], Plant::None)), fixture(["prim 1.0.0 lib target [] -> ".own()]));
+    assert_eq!(
+        ok(&w, &with(false, true, &[], Plant::None)),
+        fixture(["prim 1.0.0 lib target [] -> ".own()])
+    );
     assert_eq!(
         ok(&w, &with(true, true, &[], Plant::None)),
         fixture([
@@ -127,7 +155,10 @@ fn the_optional_entry_off_leaves_the_library_without_it_and_the_harness_with_it(
 #[test]
 fn a_weak_feature_waits_for_dep_colon() {
     let w = world();
-    assert_eq!(ok(&w, &with(false, true, &["test-utils"], Plant::None)), fixture(["prim 1.0.0 lib target [test-utils] -> ".own()]));
+    assert_eq!(
+        ok(&w, &with(false, true, &["test-utils"], Plant::None)),
+        fixture(["prim 1.0.0 lib target [test-utils] -> ".own()])
+    );
     let on = with(false, false, &["test-utils"], Plant::None);
     let want = fixture([
         "codecs 1.0.0 lib target [account-ext,alloy,std,test-utils] -> ".own(),
@@ -160,9 +191,17 @@ fn control_without_dev_unification_the_harness_loses_the_feature() {
         ])
     );
     let g = graph(&w, &planted);
-    assert!(!has_cfg(&g, "codecs", &UnitKind::Lib, &CfgAtom::pair("feature", "test-utils", a())), "the plant took no effect: {:#?}", lines(&g));
+    assert!(
+        !has_cfg(&g, "codecs", &UnitKind::Lib, &CfgAtom::pair("feature", "test-utils")),
+        "the plant took no effect: {:#?}",
+        lines(&g)
+    );
     let fixed = graph(&w, &with(true, false, &[], Plant::None));
-    assert!(has_cfg(&fixed, "codecs", &UnitKind::Lib, &CfgAtom::pair("feature", "test-utils", a())), "unplanted, `test-utils` is on: {:#?}", lines(&fixed));
+    assert!(
+        has_cfg(&fixed, "codecs", &UnitKind::Lib, &CfgAtom::pair("feature", "test-utils")),
+        "unplanted, `test-utils` is on: {:#?}",
+        lines(&fixed)
+    );
 }
 
 /// Rule 5: two members asking different features of one package unify in one workspace build:
@@ -178,7 +217,11 @@ fn two_members_unify_one_dependency() {
     ];
     assert_eq!(
         ok(&w, &opts(Resolver::V2)),
-        fixture(["m1 1.0.0 lib target [] -> s=s".own(), "m2 1.0.0 lib target [] -> s=s".own(), "s 1.0.0 lib target [a,b] -> ".own()])
+        fixture([
+            "m1 1.0.0 lib target [] -> s=s".own(),
+            "m2 1.0.0 lib target [] -> s=s".own(),
+            "s 1.0.0 lib target [a,b] -> ".own()
+        ])
     );
 }
 
@@ -192,7 +235,12 @@ fn two_members_unify_one_dependency() {
 #[test]
 fn build_and_dev_dependency_features_do_not_cross() {
     let w = [
-        pkg("app").member().build().dep(dep("s")).dep(dep("s").build().features(&["host-only"])).dep(dep("s").dev().features(&["dev"])),
+        pkg("app")
+            .member()
+            .build()
+            .dep(dep("s"))
+            .dep(dep("s").build().features(&["host-only"]))
+            .dep(dep("s").dev().features(&["dev"])),
         pkg("s").feature("host-only", &[]).feature("dev", &[]),
     ];
     assert_eq!(
@@ -213,7 +261,10 @@ fn build_and_dev_dependency_features_do_not_cross() {
 /// Prints nothing; fails naming the lines.
 #[test]
 fn a_dev_dependency_for_another_platform_takes_no_part() {
-    let w = [pkg("app").member().dep(dep("s")).dep(dep("s").dev().on("cfg(windows)").features(&["win"])), pkg("s").feature("win", &[])];
+    let w = [
+        pkg("app").member().dep(dep("s")).dep(dep("s").dev().on("cfg(windows)").features(&["win"])),
+        pkg("s").feature("win", &[]),
+    ];
     assert_eq!(
         features_of(&ok(&w, &Opts { tests: true, ..opts(Resolver::V2) }), "s "),
         fixture(["s 1.0.0 lib target [] -> ".own()])

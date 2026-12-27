@@ -10,17 +10,14 @@
 //! A hit compares both words and the kind in one 12-byte row. A miss also publishes
 //! the marker slot and property planes. Variable-width summaries live with their lists.
 
+use alloc::vec::Vec;
 use blaze_id::ItemKey;
-use blaze_int::Cast;
-use blaze_own::Alloc;
-use blaze_own::cap::{Lists, Vec};
 
 use crate::flags::Flags;
-use crate::guarded::{Guard, guard};
 use crate::hash;
 use crate::ids::{
-    Arg, Const, Def, FloatTy, IntTy, List, MOST_ROWS, Mutability, Node, PRESETS, Pred, Region, TAG_CONST, TAG_REGION,
-    TAG_TY, Ty, TyId, TyListId, UintTy, Universe, ix, row,
+    Arg, Const, Def, FloatTy, IntTy, List, MOST_ROWS, Mutability, Node, PRESETS, Pred, Region,
+    TAG_CONST, TAG_REGION, TAG_TY, Ty, TyId, TyListId, UintTy, Universe, ix, row,
 };
 use crate::index::{Index, Probe, ShardedIndex};
 use crate::kind::{self, Desc, Role, ct, re, ty};
@@ -62,15 +59,15 @@ pub(crate) struct Want {
 pub(crate) const INTERN_BATCH: usize = 16;
 
 /// One class's rows.
-pub(crate) struct Rows<'a> {
+pub(crate) struct Rows {
     rows: Vec<Row>,
-    pub(crate) index: ShardedIndex<'a>,
+    pub(crate) index: ShardedIndex,
     name: &'static str,
 }
 
-impl<'a> Rows<'a> {
-    fn with_capacity_in(rows: usize, name: &'static str, alloc: Alloc<'a>) -> Rows<'a> {
-        Rows { rows: Vec::new(), index: ShardedIndex::with_capacity_in(rows, alloc), name }
+impl Rows {
+    fn with_capacity_in(rows: usize, name: &'static str) -> Rows {
+        Rows { rows: Vec::new(), index: ShardedIndex::with_capacity(rows), name }
     }
 
     #[inline(always)]
@@ -246,11 +243,15 @@ const BOUND_VARS_FIELD: u32 = (BOUND_VARS_MAX as u32) << BOUND_VARS_SHIFT;
 
 // The fields are disjoint and cover the word: an extra effect word would run into the bound
 // variables and stop the build here, not shift them silently.
-const _: () = assert!(EFFECTS_FIELD & (ABI_FIELD | UNSAFE_FIELD | VARIADIC_FIELD | BOUND_VARS_FIELD) == 0);
+const _: () =
+    assert!(EFFECTS_FIELD & (ABI_FIELD | UNSAFE_FIELD | VARIADIC_FIELD | BOUND_VARS_FIELD) == 0);
 const _: () = assert!(ABI_FIELD & (UNSAFE_FIELD | VARIADIC_FIELD | BOUND_VARS_FIELD) == 0);
 const _: () = assert!((UNSAFE_FIELD | VARIADIC_FIELD) & BOUND_VARS_FIELD == 0);
-const _: () = assert!(ABI_FIELD | UNSAFE_FIELD | VARIADIC_FIELD | EFFECTS_FIELD | BOUND_VARS_FIELD == u32::MAX);
-const _: () = assert!(EFFECTS_MASK == Cast::<u16, u32>::widen(crate::effect_ty::EffectSet::ALL_HOST_AND_DEVICE.bits()));
+const _: () = assert!(
+    ABI_FIELD | UNSAFE_FIELD | VARIADIC_FIELD | EFFECTS_FIELD | BOUND_VARS_FIELD == u32::MAX
+);
+const _: () =
+    assert!(EFFECTS_MASK == (crate::effect_ty::EffectSet::ALL_HOST_AND_DEVICE.bits() as u32));
 
 impl FnHeader {
     /// The safe, non-variadic Rust ABI with no bound variables.
@@ -266,7 +267,10 @@ impl FnHeader {
 
     /// Pack a header only if the complete binder count fits.
     pub const fn try_new(
-        abi: u8, is_unsafe: bool, c_variadic: bool, bound_vars: u16,
+        abi: u8,
+        is_unsafe: bool,
+        c_variadic: bool,
+        bound_vars: u16,
     ) -> Result<Self, BoundVarsOverflow> {
         if bound_vars > BOUND_VARS_MAX {
             return Err(BoundVarsOverflow { bound_vars });
@@ -361,7 +365,12 @@ pub enum TyKind {
     Tuple(List),
     Record(u64, List),
     Union(List),
-    Alias { kind: AliasKind, rigid: bool, def: Def, args: List },
+    Alias {
+        kind: AliasKind,
+        rigid: bool,
+        def: Def,
+        args: List,
+    },
     Param(u32),
     Bound(u32, u32),
     Canonical(u32),
@@ -429,40 +438,23 @@ pub enum PredKind {
 }
 
 /// The arena (see the module).
-pub struct Tys<'a> {
-    alloc: Alloc<'a>,
-    pub(crate) ty: Rows<'a>,
+pub struct Tys {
+    pub(crate) ty: Rows,
     markers: Vec<u32>,
-    pub(crate) re: Rows<'a>,
-    pub(crate) ct: Rows<'a>,
+    pub(crate) re: Rows,
+    pub(crate) ct: Rows,
     pub(crate) list_start: Vec<u32>,
     pub(crate) list_len: Vec<u32>,
     pub(crate) list_flags: Vec<Flags>,
     pub(crate) pool: Vec<Arg>,
-    list_index: Index<'a>,
-    pub(crate) props: TyProperties<'a>,
-    slices: Guard<'a, Lists<TyId>>,
-    slice_index: Index<'a>,
+    list_index: Index,
+    pub(crate) props: TyProperties,
+    slices: Vec<Vec<TyId>>,
+    slice_index: Index,
     pub(crate) items: Vec<ItemKey>,
-    item_index: Index<'a>,
+    item_index: Index,
     pub(crate) scalars: Vec<u128>,
-    scalar_index: Index<'a>,
-}
-
-impl Drop for Tys<'_> {
-    fn drop(&mut self) {
-        let alloc = self.alloc;
-        let _scalars = crate::GuardedVec::take_from(&mut self.scalars, alloc);
-        let _items = crate::GuardedVec::take_from(&mut self.items, alloc);
-        let _pool = crate::GuardedVec::take_from(&mut self.pool, alloc);
-        let _list_flags = crate::GuardedVec::take_from(&mut self.list_flags, alloc);
-        let _list_len = crate::GuardedVec::take_from(&mut self.list_len, alloc);
-        let _list_start = crate::GuardedVec::take_from(&mut self.list_start, alloc);
-        let _markers = crate::GuardedVec::take_from(&mut self.markers, alloc);
-        let _ct_rows = crate::GuardedVec::take_from(&mut self.ct.rows, alloc);
-        let _re_rows = crate::GuardedVec::take_from(&mut self.re.rows, alloc);
-        let _ty_rows = crate::GuardedVec::take_from(&mut self.ty.rows, alloc);
-    }
+    scalar_index: Index,
 }
 
 #[inline(always)]
@@ -470,36 +462,34 @@ fn item_hash(k: &ItemKey) -> u64 {
     hash::words(k.0.0.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])))
 }
 
-impl<'a> Tys<'a> {
+impl Tys {
     /// An arena with the preset rows (`Ty::BOOL` .. the floats, `Region::STATIC`, `ERASED`,
     /// `ERROR`, `Const::ERROR`, `List::EMPTY`), sized for a typical body.
-    pub fn new_in(alloc: Alloc<'a>) -> Tys<'a> {
-        Tys::with_capacity_in(256, alloc)
+    pub fn new_in() -> Tys {
+        Tys::with_capacity_in(256)
     }
 
     /// An arena with room for about `types` types before a column grows.
-    pub fn with_capacity_in(types: usize, alloc: Alloc<'a>) -> Tys<'a> {
+    pub fn with_capacity_in(types: usize) -> Tys {
         let types = types.max(64);
-        let mut slices = guard(Lists::new(), alloc);
-        slices.0.push_slice(&[], alloc);
+        let slices = alloc::vec![Vec::new()];
         let mut t = Tys {
-            alloc,
-            props: TyProperties::new_in(alloc),
+            props: TyProperties::new_in(),
             slices,
-            slice_index: Index::with_capacity_in(0, alloc),
-            ty: Rows::with_capacity_in(types, "type", alloc),
+            slice_index: Index::with_capacity(0),
+            ty: Rows::with_capacity_in(types, "type"),
             markers: Vec::new(),
-            re: Rows::with_capacity_in(types / 4, "region", alloc),
-            ct: Rows::with_capacity_in(16, "const", alloc),
+            re: Rows::with_capacity_in(types / 4, "region"),
+            ct: Rows::with_capacity_in(16, "const"),
             list_start: Vec::new(),
             list_len: Vec::new(),
             list_flags: Vec::new(),
             pool: Vec::new(),
-            list_index: Index::with_capacity_in(types / 2, alloc),
+            list_index: Index::with_capacity(types / 2),
             items: Vec::new(),
-            item_index: Index::with_capacity_in(types / 4, alloc),
+            item_index: Index::with_capacity(types / 4),
             scalars: Vec::new(),
-            scalar_index: Index::with_capacity_in(16, alloc),
+            scalar_index: Index::with_capacity(16),
         };
         // The empty list is row 0 and never in the index: `list_finish` answers it first.
         // Install the arena's destructor before the first fallible column allocation.
@@ -526,11 +516,6 @@ impl<'a> Tys<'a> {
         t
     }
 
-    /// The allocator every column is in.
-    pub fn allocator(&self) -> Alloc<'a> {
-        self.alloc
-    }
-
     // ---- interning -----------------------------------------------------------------------
 
     /// The flags of a row from its kind's descriptor and its children's flags.
@@ -553,7 +538,10 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => Ty(id),
             Probe::Vacant(v) => {
                 if kind == ty::SUB_BYTE_INT {
-                    assert!(crate::quant_ty::SubByteInt::of_code(a).is_some(), "blaze-ty: invalid integer payload");
+                    assert!(
+                        crate::quant_ty::SubByteInt::of_code(a).is_some(),
+                        "blaze-ty: invalid integer payload"
+                    );
                 }
                 let f = self.row_flags(kind::ty_d(kind), kind == ty::BOUND, a, b);
                 let id = { self.ty.push(v, kind, a, b, f) };
@@ -597,7 +585,7 @@ impl<'a> Tys<'a> {
     }
 
     #[inline(always)]
-    fn rows_of(&self, tag: u32) -> &Rows<'a> {
+    fn rows_of(&self, tag: u32) -> &Rows {
         match tag {
             TAG_TY => &self.ty,
             TAG_REGION => &self.re,
@@ -720,27 +708,29 @@ impl<'a> Tys<'a> {
         if tys.is_empty() {
             return TyListId::EMPTY;
         }
-        let lists = &mut self.slices.0;
+        let lists = &mut self.slices;
         let hash = |ts: &[TyId]| hash::words(ts.iter().map(|t| t.index()));
-        match self.slice_index.probe(hash(tys), |i| lists.row(ix(i)) == tys) {
+        match self.slice_index.probe(hash(tys), |i| lists[ix(i)] == tys) {
             Probe::Found(id) => TyListId(id),
             Probe::Vacant(slot) => {
                 let Some(id) = row(lists.len()) else { full("type slices") };
-                assert!(tys.iter().all(|ty| ix(ty.index()) < self.ty.len()), "blaze-ty: invalid type slice member");
-                let alloc = self.alloc;
-                lists.push_slice(tys, alloc);
-                self.slice_index.fill(slot, id, |i| hash(lists.row(ix(i))));
+                assert!(
+                    tys.iter().all(|ty| ix(ty.index()) < self.ty.len()),
+                    "blaze-ty: invalid type slice member"
+                );
+                lists.push(tys.to_vec());
+                self.slice_index.fill(slot, id, |i| hash(&lists[ix(i)]));
                 TyListId(id)
             }
         }
     }
 
     pub fn ty_slice(&self, id: TyListId) -> &[TyId] {
-        self.slices.0.row(ix(id.index()))
+        &self.slices[ix(id.index())]
     }
 
     pub fn ty_slice_count(&self) -> usize {
-        self.slices.0.len()
+        self.slices.len()
     }
 
     /// Interns a list of arguments.
@@ -933,7 +923,7 @@ impl<'a> Tys<'a> {
         self.ty.bytes()
             + self.props.bytes()
             + self.slice_index.bytes()
-            + (self.slices.0.items_len() + self.ty_slice_count()) * 4
+            + (self.slices.iter().map(Vec::len).sum::<usize>() + self.ty_slice_count()) * 4
             + self.markers.capacity() * 4
             + self.re.bytes()
             + self.ct.bytes()
@@ -1043,7 +1033,12 @@ impl<'a> Tys<'a> {
         Self::decode_const(k, a, b, |index| self.scalar_value(index))
     }
 
-    pub(crate) fn decode_const(k: u8, a: u32, b: u32, scalar: impl FnOnce(u32) -> u128) -> ConstKind {
+    pub(crate) fn decode_const(
+        k: u8,
+        a: u32,
+        b: u32,
+        scalar: impl FnOnce(u32) -> u128,
+    ) -> ConstKind {
         match k {
             ct::PARAM => ConstKind::Param(a),
             ct::VAR => ConstKind::Var(a),
@@ -1202,7 +1197,8 @@ impl<'a> Tys<'a> {
         if k != ty::RECORD {
             return 0;
         }
-        let [_, _, _, _, _, _, _, _, b8, b9, b10, b11, b12, b13, b14, b15] = self.scalar_value(b).to_le_bytes();
+        let [_, _, _, _, _, _, _, _, b8, b9, b10, b11, b12, b13, b14, b15] =
+            self.scalar_value(b).to_le_bytes();
         u64::from_le_bytes([b8, b9, b10, b11, b12, b13, b14, b15])
     }
 
@@ -1398,7 +1394,7 @@ impl<'a> Tys<'a> {
 #[test]
 #[should_panic(expected = "invalid integer payload")]
 fn raw_integer_rows_must_have_a_nonstandard_width() {
-    let mut tys = Tys::new_in(blaze_own::testing::heap().alloc());
+    let mut tys = Tys::new_in();
     tys.intern_ty(ty::SUB_BYTE_INT, 8, 0);
 }
 
@@ -1417,7 +1413,7 @@ fn item_hash_uses_the_crate_prefix_and_suffix() {
 #[test]
 #[should_panic(expected = "invalid type slice member")]
 fn homogeneous_slices_reject_missing_rows() {
-    let mut tys = Tys::new_in(blaze_own::testing::heap().alloc());
+    let mut tys = Tys::new_in();
     tys.intern_ty_slice(&[Ty(Ty::PRESET)]);
 }
 
@@ -1425,7 +1421,7 @@ fn homogeneous_slices_reject_missing_rows() {
 #[test]
 #[should_panic(expected = "blaze-ty: invalid list mark")]
 fn stale_mark_cannot_truncate_an_interned_list() {
-    let mut tys = Tys::new_in(blaze_own::testing::heap().alloc());
+    let mut tys = Tys::new_in();
     let mark = tys.list_mark();
     tys.list_push(Ty::BOOL.arg());
     tys.list_finish(mark);
@@ -1442,7 +1438,10 @@ mod fn_header_tests {
         const MAX: Result<FnHeader, BoundVarsOverflow> = FnHeader::try_new(0, false, false, 0x07ff);
         assert_eq!(MAX.map(FnHeader::bound_vars), Ok(0x07ff));
         for bound_vars in [0x0800, u16::MAX] {
-            assert_eq!(FnHeader::try_new(0, false, false, bound_vars), Err(BoundVarsOverflow { bound_vars }));
+            assert_eq!(
+                FnHeader::try_new(0, false, false, bound_vars),
+                Err(BoundVarsOverflow { bound_vars })
+            );
         }
     }
 
@@ -1455,7 +1454,10 @@ mod fn_header_tests {
             let row = EffectSet::from_bits(bits);
             let h = base.with_effects(EffectSet::ALL_HOST_AND_DEVICE).with_effects(row);
             assert_eq!(h.declared_effects(), Some(row), "row {bits:#012b}");
-            assert_eq!((h.abi(), h.is_unsafe(), h.c_variadic(), h.bound_vars()), (0xA5, true, true, 0x06EF));
+            assert_eq!(
+                (h.abi(), h.is_unsafe(), h.c_variadic(), h.bound_vars()),
+                (0xA5, true, true, 0x06EF)
+            );
         }
         // An unmarked header is the word it always was.
         assert_eq!(FnHeader::new(0xA5, true, true, 0x06EF).declared_effects(), None);

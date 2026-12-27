@@ -2,27 +2,19 @@
 //! values here (no bytes, no tool): what a reader (W1) gives and a plan (W2) resolves.
 //! Without the piece: "unresolved import `blaze_native::layout`".
 
-
 use blaze_native::image::{FixTo, Fixup, Image, Import, Region};
 use blaze_native::layout::{Layout, LayoutError, lay};
-use blaze_native::object::{Bind, Def, Object, Reloc, RelocKind, RelocTo, Section, SectionKind, Symbol};
+use blaze_native::object::{
+    Bind, Def, Object, Reloc, RelocKind, RelocTo, Section, SectionKind, Symbol,
+};
 use blaze_native::resolve::{Input, InputKind, Origin, Plan, Pulled, Resolution};
 use blaze_native::unwind::{Row, write_unwind_info};
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 const ORIGIN: Origin<'static> = Origin { package: "t@0.1.0", file: "libt.a" };
 
-fn a() -> Alloc<'static> {
-    Alloc::global()
-}
-
 fn rows<T, const N: usize>(array: [T; N]) -> Vec<T> {
-    { let alloc = a();
-        let mut out = Vec::with_capacity(N);
-        out.extend(array);
-        out
-    }
+    Vec::from(array)
 }
 
 macro_rules! le {
@@ -37,7 +29,14 @@ macro_rules! le {
     }};
 }
 
-fn section(segment: &'static [u8], name: &'static [u8], kind: SectionKind, align_log2: u8, bytes: &'static [u8], relocs: core::ops::Range<u32>) -> Section<'static> {
+fn section(
+    segment: &'static [u8],
+    name: &'static [u8],
+    kind: SectionKind,
+    align_log2: u8,
+    bytes: &'static [u8],
+    relocs: core::ops::Range<u32>,
+) -> Section<'static> {
     Section { segment, name, kind, align_log2, bytes, size: bytes.len() as u64, relocs }
 }
 
@@ -49,7 +48,11 @@ fn reloc(section: u32, offset: u32, kind: RelocKind, symbol: u32) -> Reloc {
     Reloc { section, offset, kind, to: RelocTo::Symbol(symbol), addend: 0 }
 }
 
-fn object<const S: usize, const Y: usize, const R: usize>(sections: [Section<'static>; S], symbols: [Symbol<'static>; Y], relocs: [Reloc; R]) -> Object<'static> {
+fn object<const S: usize, const Y: usize, const R: usize>(
+    sections: [Section<'static>; S],
+    symbols: [Symbol<'static>; Y],
+    relocs: [Reloc; R],
+) -> Object<'static> {
     Object {
         sections: rows(sections),
         symbols: rows(symbols),
@@ -59,7 +62,12 @@ fn object<const S: usize, const Y: usize, const R: usize>(sections: [Section<'st
     }
 }
 
-fn plan<const N: usize, const W: usize, const I: usize>(object: Object<'static>, names: [(&'static [u8], Resolution); N], words: [&'static [u8]; W], imports: [&'static [u8]; I]) -> Plan<'static> {
+fn plan<const N: usize, const W: usize, const I: usize>(
+    object: Object<'static>,
+    names: [(&'static [u8], Resolution); N],
+    words: [&'static [u8]; W],
+    imports: [&'static [u8]; I],
+) -> Plan<'static> {
     Plan {
         objects: rows([Pulled { input: 0, member: 0, name: b"one.o", object }]),
         names: rows(names),
@@ -75,7 +83,7 @@ fn inputs() -> [Input<'static>; 1] {
 }
 
 fn laid(plan: &Plan<'static>) -> Image<'static> {
-    match lay(plan, &inputs(), Layout::MACOS_ARM64, a()) {
+    match lay(plan, &inputs(), Layout::MACOS_ARM64) {
         Ok(image) => image,
         Err(e) => panic!("lay refused: {e:?}"),
     }
@@ -130,9 +138,11 @@ fn relocation_must_be_in_its_run_and_fit_its_own_section() {
                 [sym(b"value", Def::Absolute(42), Bind::Local)],
                 [reloc(0, offset, RelocKind::Abs64, 0)],
             ),
-            [], [], [],
+            [],
+            [],
+            [],
         );
-        let result = lay(&p, &inputs(), Layout::MACOS_ARM64, a());
+        let result = lay(&p, &inputs(), Layout::MACOS_ARM64);
         match result {
             Ok(image) => {
                 drop(image);
@@ -141,7 +151,10 @@ fn relocation_must_be_in_its_run_and_fit_its_own_section() {
             Err(error) if run.is_empty() => assert_eq!(error, LayoutError::Overflow),
             Err(error) => {
                 assert_eq!(offset, 1);
-                assert_eq!(error, LayoutError::Section { from: ORIGIN, segment: b"__DATA", name: b"__first" });
+                assert_eq!(
+                    error,
+                    LayoutError::Section { from: ORIGIN, segment: b"__DATA", name: b"__first" }
+                );
             }
         }
     }
@@ -156,9 +169,15 @@ fn adrp_add_resolved() {
     let code = le![0x9000_0000, 0x9100_0000];
     let p = plan(
         object(
-            [section(b"__TEXT", b"__text", SectionKind::Code, 2, code, 0..2), section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 0x20], 2..2)],
+            [
+                section(b"__TEXT", b"__text", SectionKind::Code, 2, code, 0..2),
+                section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 0x20], 2..2),
+            ],
             [sym(b"ltmp_k", Def::In { section: 1, offset: 0x10 }, Bind::Local)],
-            [reloc(0, 0, RelocKind::Page21, 0), reloc(0, 4, RelocKind::PageOff12 { scale_log2: 0 }, 0)],
+            [
+                reloc(0, 0, RelocKind::Page21, 0),
+                reloc(0, 4, RelocKind::PageOff12 { scale_log2: 0 }, 0),
+            ],
         ),
         [],
         [],
@@ -173,7 +192,10 @@ fn adrp_add_resolved() {
     assert_eq!(imm12(word(&image, text + 4)), target & 0xfff);
     assert_ne!(target & !0xfff, text & !0xfff, "the test wants a nonzero page delta");
     assert!(image.fixups.is_empty(), "a pc-relative pair needs no fixup");
-    println!("adrp_add_resolved: target {target:#x} page delta {:#x}", (target & !0xfff) - (text & !0xfff));
+    println!(
+        "adrp_add_resolved: target {target:#x} page delta {:#x}",
+        (target & !0xfff) - (text & !0xfff)
+    );
 }
 
 /// The same `adrp; add` pair, its name now an import (no object of the image defines it, as a
@@ -187,13 +209,16 @@ fn adrp_to_an_import_names_the_member_and_symbol() {
         object(
             [section(b"__TEXT", b"__text", SectionKind::Code, 2, code, 0..2)],
             [sym(b"_hidden_elsewhere", Def::Undefined, Bind::Global)],
-            [reloc(0, 4, RelocKind::Page21, 0), reloc(0, 8, RelocKind::PageOff12 { scale_log2: 0 }, 0)],
+            [
+                reloc(0, 4, RelocKind::Page21, 0),
+                reloc(0, 8, RelocKind::PageOff12 { scale_log2: 0 }, 0),
+            ],
         ),
         [(&b"_hidden_elsewhere"[..], Resolution::Import { index: 0, weak: false })],
         [],
         [&b"_hidden_elsewhere"[..]],
     );
-    let refused = match lay(&p, &inputs(), Layout::MACOS_ARM64, a()) {
+    let refused = match lay(&p, &inputs(), Layout::MACOS_ARM64) {
         Err(refused) => refused,
         Ok(_) => panic!("a direct page reference to an import was laid"),
     };
@@ -209,7 +234,12 @@ fn adrp_to_an_import_names_the_member_and_symbol() {
     };
     assert_eq!(refused, LayoutError::OutOfRange(want));
     let words = std::format!("{refused:?}");
-    assert!(words.contains("`one.o`") && words.contains("`_hidden_elsewhere`") && words.contains("__TEXT,__text"), "{words}");
+    assert!(
+        words.contains("`one.o`")
+            && words.contains("`_hidden_elsewhere`")
+            && words.contains("__TEXT,__text"),
+        "{words}"
+    );
     println!("adrp_to_an_import_names_the_member_and_symbol: {words}");
 }
 
@@ -226,9 +256,16 @@ fn dso_handle_is_the_header() {
     let code = le![0xd503_201f, 0x9000_0000, 0x9100_0000];
     let p = plan(
         object(
-            [section(b"__TEXT", b"__StaticInit", SectionKind::Code, 2, code, 0..2), section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 8], 2..3)],
+            [
+                section(b"__TEXT", b"__StaticInit", SectionKind::Code, 2, code, 0..2),
+                section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 8], 2..3),
+            ],
             [sym(b"___dso_handle", Def::Undefined, Bind::Global)],
-            [reloc(0, 4, RelocKind::Page21, 0), reloc(0, 8, RelocKind::PageOff12 { scale_log2: 0 }, 0), reloc(1, 0, RelocKind::Abs64, 0)],
+            [
+                reloc(0, 4, RelocKind::Page21, 0),
+                reloc(0, 8, RelocKind::PageOff12 { scale_log2: 0 }, 0),
+                reloc(1, 0, RelocKind::Abs64, 0),
+            ],
         ),
         [(&b"___dso_handle"[..], Resolution::Linker)],
         [],
@@ -246,7 +283,10 @@ fn dso_handle_is_the_header() {
     assert_eq!(dword(&image, pointer), header);
     assert!(image.fixups.contains(&Fixup { at: pointer, to: FixTo::DsoHandle }));
     assert_eq!(image.fixups.len(), 1, "the pc-relative pair needs no fixup");
-    println!("dso_handle_is_the_header: adrp page {page:#x} add {low:#x}, pointer {:#x} rebased", dword(&image, pointer));
+    println!(
+        "dso_handle_is_the_header: adrp page {page:#x} add {low:#x}, pointer {:#x} rebased",
+        dword(&image, pointer)
+    );
 }
 
 /// ld64's boundary names: `section$start$__DATA$__data` is the first byte of the laid
@@ -257,10 +297,16 @@ fn section_bounds_are_the_laid_section() {
     let p = plan(
         object(
             [section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 0x20], 0..2)],
-            [sym(b"section$start$__DATA$__data", Def::Undefined, Bind::Global), sym(b"section$end$__DATA$__data", Def::Undefined, Bind::Global)],
+            [
+                sym(b"section$start$__DATA$__data", Def::Undefined, Bind::Global),
+                sym(b"section$end$__DATA$__data", Def::Undefined, Bind::Global),
+            ],
             [reloc(0, 0, RelocKind::Abs64, 0), reloc(0, 8, RelocKind::Abs64, 1)],
         ),
-        [(&b"section$end$__DATA$__data"[..], Resolution::Linker), (&b"section$start$__DATA$__data"[..], Resolution::Linker)],
+        [
+            (&b"section$end$__DATA$__data"[..], Resolution::Linker),
+            (&b"section$start$__DATA$__data"[..], Resolution::Linker),
+        ],
         [],
         [],
     );
@@ -284,8 +330,19 @@ fn section_bounds_are_the_laid_section() {
 fn a_pointer_to_a_linker_name_with_an_addend_is_rebased_or_refused_by_name() {
     use blaze_native::image::Addr56;
     use blaze_native::layout::{Far, Reach};
-    let with = |offset: u32, symbol: u32, addend: i64| Reloc { section: 0, offset, kind: RelocKind::Abs64, to: RelocTo::Symbol(symbol), addend };
-    let names = || [(&b"___dso_handle"[..], Resolution::Linker), (&b"section$start$__DATA$__data"[..], Resolution::Linker)];
+    let with = |offset: u32, symbol: u32, addend: i64| Reloc {
+        section: 0,
+        offset,
+        kind: RelocKind::Abs64,
+        to: RelocTo::Symbol(symbol),
+        addend,
+    };
+    let names = || {
+        [
+            (&b"___dso_handle"[..], Resolution::Linker),
+            (&b"section$start$__DATA$__data"[..], Resolution::Linker),
+        ]
+    };
     let symbols = || {
         [
             sym(b"___dso_handle", Def::Undefined, Bind::Global),
@@ -293,26 +350,74 @@ fn a_pointer_to_a_linker_name_with_an_addend_is_rebased_or_refused_by_name() {
             sym(b"__ZTS1H", Def::In { section: 0, offset: 0 }, Bind::Local),
         ]
     };
-    let p = plan(object([section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 0x18], 0..3)], symbols(), [with(0, 0, 0x10), with(8, 1, 8), with(0x10, 2, i64::MIN)]), names(), [], []);
+    let p = plan(
+        object(
+            [section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 0x18], 0..3)],
+            symbols(),
+            [with(0, 0, 0x10), with(8, 1, 8), with(0x10, 2, i64::MIN)],
+        ),
+        names(),
+        [],
+        [],
+    );
     let image = laid(&p);
     let (data, _) = at(&image, Region::Data);
     let start = data + 48;
-    let rebase = |address: u64, high8: u8| FixTo::Rebase { address: Addr56::new(address).expect("an image address"), high8 };
-    assert!(image.fixups.contains(&Fixup { at: start, to: rebase(0x10, 0) }), "the header plus 0x10");
-    assert!(image.fixups.contains(&Fixup { at: start + 8, to: rebase(start + 8, 0) }), "control: the section's start plus 8, untagged");
-    assert!(image.fixups.contains(&Fixup { at: start + 0x10, to: rebase(start, 0x80) }), "the RTTI name pointer keeps bit 63 as its high8");
-    for (symbol, addend, name) in [(0u32, -8i64, &b"___dso_handle"[..]), (2, 0x0080_0000_0000_0000, &b"__ZTS1H"[..])] {
-        let far = plan(object([section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 8], 0..1)], symbols(), [with(0, symbol, addend)]), names(), [], []);
-        let refused = match lay(&far, &inputs(), Layout::MACOS_ARM64, a()) {
+    let rebase = |address: u64, high8: u8| FixTo::Rebase {
+        address: Addr56::new(address).expect("an image address"),
+        high8,
+    };
+    assert!(
+        image.fixups.contains(&Fixup { at: start, to: rebase(0x10, 0) }),
+        "the header plus 0x10"
+    );
+    assert!(
+        image.fixups.contains(&Fixup { at: start + 8, to: rebase(start + 8, 0) }),
+        "control: the section's start plus 8, untagged"
+    );
+    assert!(
+        image.fixups.contains(&Fixup { at: start + 0x10, to: rebase(start, 0x80) }),
+        "the RTTI name pointer keeps bit 63 as its high8"
+    );
+    for (symbol, addend, name) in
+        [(0u32, -8i64, &b"___dso_handle"[..]), (2, 0x0080_0000_0000_0000, &b"__ZTS1H"[..])]
+    {
+        let far = plan(
+            object(
+                [section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 8], 0..1)],
+                symbols(),
+                [with(0, symbol, addend)],
+            ),
+            names(),
+            [],
+            [],
+        );
+        let refused = match lay(&far, &inputs(), Layout::MACOS_ARM64) {
             Err(refused) => refused,
-            Ok(_) => panic!("a pointer {addend:#x} off `{}` was laid", core::str::from_utf8(name).unwrap_or("?")),
+            Ok(_) => panic!(
+                "a pointer {addend:#x} off `{}` was laid",
+                core::str::from_utf8(name).unwrap_or("?")
+            ),
         };
-        let &LayoutError::OutOfRange(Far { reach: Reach::Rebase { to, addend: said, end }, symbol: named, member, section, offset, .. }) = &refused else {
+        let &LayoutError::OutOfRange(Far {
+            reach: Reach::Rebase { to, addend: said, end },
+            symbol: named,
+            member,
+            section,
+            offset,
+            ..
+        }) = &refused
+        else {
             panic!("not refused as a rebase past the image: {refused:?}")
         };
-        assert_eq!((named, member, section, offset, said), (name, &b"one.o"[..], &b"__data"[..], 0, addend));
+        assert_eq!(
+            (named, member, section, offset, said),
+            (name, &b"one.o"[..], &b"__data"[..], 0, addend)
+        );
         assert!(to & Addr56::MASK > end, "{to:#x} is past {end:#x} below its top byte");
-        println!("a_pointer_to_a_linker_name_with_an_addend_is_rebased_or_refused_by_name: {refused:?}");
+        println!(
+            "a_pointer_to_a_linker_name_with_an_addend_is_rebased_or_refused_by_name: {refused:?}"
+        );
     }
 }
 
@@ -323,22 +428,43 @@ fn a_linker_name_with_no_address_is_refused_by_name() {
     use blaze_native::layout::{NoAddress, Unmade};
     let refused = |name: &'static [u8]| {
         let p = plan(
-            object([section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 8], 0..1)], [sym(name, Def::Undefined, Bind::Global)], [reloc(0, 0, RelocKind::Abs64, 0)]),
+            object(
+                [section(b"__DATA", b"__data", SectionKind::Data, 3, &[0; 8], 0..1)],
+                [sym(name, Def::Undefined, Bind::Global)],
+                [reloc(0, 0, RelocKind::Abs64, 0)],
+            ),
             [(name, Resolution::Linker)],
             [],
             [],
         );
-        match lay(&p, &inputs(), Layout::MACOS_ARM64, a()) {
+        match lay(&p, &inputs(), Layout::MACOS_ARM64) {
             Err(e) => e,
             Ok(_) => panic!("`{}` was laid", core::str::from_utf8(name).unwrap_or("?")),
         }
     };
     let none = refused(b"segment$start$__BOGUS");
-    assert_eq!(none, LayoutError::Linker(Unmade { name: b"segment$start$__BOGUS", from: ORIGIN, why: NoAddress::NoSegment }));
+    assert_eq!(
+        none,
+        LayoutError::Linker(Unmade {
+            name: b"segment$start$__BOGUS",
+            from: ORIGIN,
+            why: NoAddress::NoSegment
+        })
+    );
     let words = std::format!("{none:?}");
-    assert!(words.contains("segment$start$__BOGUS") && words.contains("no such segment"), "{words}");
+    assert!(
+        words.contains("segment$start$__BOGUS") && words.contains("no such segment"),
+        "{words}"
+    );
     let exe = refused(b"__mh_execute_header");
-    assert_eq!(exe, LayoutError::Linker(Unmade { name: b"__mh_execute_header", from: ORIGIN, why: NoAddress::OtherKind { kind: "an executable" } }));
+    assert_eq!(
+        exe,
+        LayoutError::Linker(Unmade {
+            name: b"__mh_execute_header",
+            from: ORIGIN,
+            why: NoAddress::OtherKind { kind: "an executable" }
+        })
+    );
     println!("a_linker_name_with_no_address_is_refused_by_name: {words}");
 }
 
@@ -368,8 +494,13 @@ fn branch_to_rust_goes_through_word_stub() {
     assert_eq!(word(&image, stub + 8), 0xd61f_0200, "br x16");
     assert_eq!(words_len, 8);
     assert_eq!(image.words.as_slice(), &[&b"_rust_cb"[..]]);
-    assert!(image.fixups.is_empty(), "a word is filled by the launcher through the descriptor, not by a fixup");
-    println!("branch_to_rust_goes_through_word_stub: bl -> stub {stub:#x}, stub -> word {words:#x}");
+    assert!(
+        image.fixups.is_empty(),
+        "a word is filled by the launcher through the descriptor, not by a fixup"
+    );
+    println!(
+        "branch_to_rust_goes_through_word_stub: bl -> stub {stub:#x}, stub -> word {words:#x}"
+    );
 }
 
 /// NATIVE.md 3.4: initializers (`__mod_init_func`) are not emitted as such; they go to
@@ -400,7 +531,10 @@ fn init_pointers_land_in_inits_region() {
     assert_eq!(image.descriptor_at, data, "the descriptor is Data's first item");
     let d = image.descriptor_at;
     // BNL2 (descriptor.rs): tag, words, inits, pointer rows.
-    assert_eq!((word(&image, d), word(&image, d + 4), word(&image, d + 8), word(&image, d + 12)), (0x424e_4c32, 0, 1, 0));
+    assert_eq!(
+        (word(&image, d), word(&image, d + 4), word(&image, d + 8), word(&image, d + 12)),
+        (0x424e_4c32, 0, 1, 0)
+    );
     assert_eq!(dword(&image, d + 24), inits);
     assert!(image.exports.iter().any(|e| *e == (&b"___blaze_native_v1"[..], d)));
     println!("init_pointers_land_in_inits_region: 1 init at {inits:#x}, descriptor at {d:#x}");
@@ -418,7 +552,10 @@ fn tlv_thunk_imports_tlv_bootstrap() {
                 section(b"__DATA", b"__thread_vars", SectionKind::ThreadVars, 3, &[0; 24], 0..2),
                 section(b"__DATA", b"__thread_data", SectionKind::ThreadData, 3, le![7, 0], 2..2),
             ],
-            [sym(b"__tlv_bootstrap", Def::Undefined, Bind::Global), sym(b"_v$tlv$init", Def::In { section: 1, offset: 0 }, Bind::Local)],
+            [
+                sym(b"__tlv_bootstrap", Def::Undefined, Bind::Global),
+                sym(b"_v$tlv$init", Def::In { section: 1, offset: 0 }, Bind::Local),
+            ],
             [reloc(0, 0, RelocKind::Abs64, 0), reloc(0, 16, RelocKind::Abs64, 1)],
         ),
         [(&b"__tlv_bootstrap"[..], Resolution::Import { index: 0, weak: false })],
@@ -445,12 +582,19 @@ fn tlv_thunk_imports_tlv_bootstrap() {
 #[test]
 fn unwind_info_round_trips() {
     let rows = [
-        Row { start: 0x4000, length: 0x20, encoding: 0x0400_0000, personality: Some(0x8000), lsda: Some(0x5000) },
+        Row {
+            start: 0x4000,
+            length: 0x20,
+            encoding: 0x0400_0000,
+            personality: Some(0x8000),
+            lsda: Some(0x5000),
+        },
         Row { start: 0x4020, length: 0x10, encoding: 0x0300_0040, personality: None, lsda: None },
     ];
     let mut out = Vec::new();
-    { 
-        write_unwind_info(&rows, |word| out.extend_from_slice(&word.to_le_bytes())).expect("two sorted rows");
+    {
+        write_unwind_info(&rows, |word| out.extend_from_slice(&word.to_le_bytes()))
+            .expect("two sorted rows");
     }
     let u = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().expect("in the section"));
     let h = |at: usize| u16::from_le_bytes(out[at..at + 2].try_into().expect("in the section"));
@@ -473,7 +617,13 @@ fn unwind_info_round_trips() {
     assert_eq!((u(entries), u(entries + 4)), (0x4000, 0x0400_0000 | 0x1000_0000 | 0x4000_0000));
     assert_eq!((u(entries + 8), u(entries + 12)), (0x4020, 0x0300_0040));
     assert_eq!(out.len(), page + 8 + 16, "nothing after the page");
-    println!("unwind_info_round_trips: 2 entries, personality {:#x}, lsda ({:#x}, {:#x}), end {:#x}", u(personalities), u(lsdas), u(lsdas + 4), u(end));
+    println!(
+        "unwind_info_round_trips: 2 entries, personality {:#x}, lsda ({:#x}, {:#x}), end {:#x}",
+        u(personalities),
+        u(lsdas),
+        u(lsdas + 4),
+        u(end)
+    );
 }
 
 /// NATIVE.md 3.4: `__mod_term_func`/`.fini_array` are refused `TermFunctions` (C++ registers
@@ -481,8 +631,17 @@ fn unwind_info_round_trips() {
 /// Prints "term_functions_refused: TermFunctions { from: Origin { package: "t@0.1.0", file: "libt.a" } }".
 #[test]
 fn term_functions_refused() {
-    let p = plan(object([section(b"__DATA", b"__mod_term_func", SectionKind::TermPointers, 3, &[0; 8], 0..0)], [], []), [], [], []);
-    let err = match lay(&p, &inputs(), Layout::MACOS_ARM64, a()) {
+    let p = plan(
+        object(
+            [section(b"__DATA", b"__mod_term_func", SectionKind::TermPointers, 3, &[0; 8], 0..0)],
+            [],
+            [],
+        ),
+        [],
+        [],
+        [],
+    );
+    let err = match lay(&p, &inputs(), Layout::MACOS_ARM64) {
         Ok(_) => panic!("a term function section was laid"),
         Err(e) => e,
     };
@@ -503,17 +662,22 @@ fn nonshared_atfork_exports_all_non_overridden_aliases() {
         objects: Vec::new(),
         names: rows([
             (b"__register_atfork".as_slice(), Resolution::Import { index: 0, weak: false }),
-            (b"pthread_atfork".as_slice(), Resolution::Nonshared { stub: NonsharedStub::PthreadAtfork }),
+            (
+                b"pthread_atfork".as_slice(),
+                Resolution::Nonshared { stub: NonsharedStub::PthreadAtfork },
+            ),
         ]),
         words: Vec::new(),
         imports: rows([b"__register_atfork".as_slice()]),
         dropped: Vec::new(),
         libraries: Vec::new(),
     };
-    let img = lay(&only_one, &[], Layout::LINUX_ARM64, a()).expect("lay single-alias plan");
+    let img = lay(&only_one, &[], Layout::LINUX_ARM64).expect("lay single-alias plan");
     let img = img;
-    let atfork: std::vec::Vec<u64> = img.exports.iter().filter(|&&(n, _)| n == b"pthread_atfork").map(|&(_, at)| at).collect();
-    let dunder: std::vec::Vec<u64> = img.exports.iter().filter(|&&(n, _)| n == b"__pthread_atfork").map(|&(_, at)| at).collect();
+    let atfork: std::vec::Vec<u64> =
+        img.exports.iter().filter(|&&(n, _)| n == b"pthread_atfork").map(|&(_, at)| at).collect();
+    let dunder: std::vec::Vec<u64> =
+        img.exports.iter().filter(|&&(n, _)| n == b"__pthread_atfork").map(|&(_, at)| at).collect();
     assert_eq!(atfork.len(), 1, "pthread_atfork must be exported once");
     assert_eq!(dunder, atfork, "__pthread_atfork must be exported at the same stub address");
 
@@ -533,12 +697,27 @@ fn nonshared_atfork_exports_all_non_overridden_aliases() {
         [],
         [&b"__register_atfork"[..]],
     );
-    let override_img = lay(&override_plan, &inputs(), Layout::LINUX_ARM64, a()).expect("lay overridden-alias plan");
+    let override_img =
+        lay(&override_plan, &inputs(), Layout::LINUX_ARM64).expect("lay overridden-alias plan");
     let override_img = override_img;
     let (text_at, _) = at(&override_img, Region::Text);
-    let ov_atfork: std::vec::Vec<u64> = override_img.exports.iter().filter(|&&(n, _)| n == b"pthread_atfork").map(|&(_, at)| at).collect();
-    let ov_dunder: std::vec::Vec<u64> = override_img.exports.iter().filter(|&&(n, _)| n == b"__pthread_atfork").map(|&(_, at)| at).collect();
-    assert_eq!(ov_dunder, vec![text_at], "explicit C override of __pthread_atfork must keep its own address");
+    let ov_atfork: std::vec::Vec<u64> = override_img
+        .exports
+        .iter()
+        .filter(|&&(n, _)| n == b"pthread_atfork")
+        .map(|&(_, at)| at)
+        .collect();
+    let ov_dunder: std::vec::Vec<u64> = override_img
+        .exports
+        .iter()
+        .filter(|&&(n, _)| n == b"__pthread_atfork")
+        .map(|&(_, at)| at)
+        .collect();
+    assert_eq!(
+        ov_dunder,
+        vec![text_at],
+        "explicit C override of __pthread_atfork must keep its own address"
+    );
     assert_eq!(ov_atfork.len(), 1, "pthread_atfork stub must still be exported");
     assert_ne!(ov_atfork[0], ov_dunder[0], "stub and C override must remain distinct");
 }
@@ -564,13 +743,23 @@ fn objc_selrefs_data_lays_out_aligned_and_rebased() {
             ],
             [
                 sym(b"L_OBJC_METH_VAR_NAME_0", Def::In { section: 1, offset: 0 }, Bind::Local),
-                sym(b"L_OBJC_SELECTOR_REFERENCES_0", Def::In { section: 3, offset: 0 }, Bind::Local),
+                sym(
+                    b"L_OBJC_SELECTOR_REFERENCES_0",
+                    Def::In { section: 3, offset: 0 },
+                    Bind::Local,
+                ),
             ],
             [
                 reloc(0, 0, RelocKind::Page21, 1),
                 reloc(0, 4, RelocKind::PageOff12 { scale_log2: 3 }, 1),
                 reloc(3, 0, RelocKind::Abs64, 0),
-                Reloc { section: 3, offset: 8, kind: RelocKind::Abs64, to: RelocTo::Section(1), addend: init_off },
+                Reloc {
+                    section: 3,
+                    offset: 8,
+                    kind: RelocKind::Abs64,
+                    to: RelocTo::Section(1),
+                    addend: init_off,
+                },
             ],
         ),
         [],
@@ -587,7 +776,11 @@ fn objc_selrefs_data_lays_out_aligned_and_rebased() {
     assert_eq!(dword(&image, selrefs_at), const_at);
     assert_eq!(dword(&image, selrefs_at + 8), const_at + init_off as u64);
     assert!(image.fixups.contains(&Fixup { at: selrefs_at, to: FixTo::rebase(const_at) }));
-    assert!(image.fixups.contains(&Fixup { at: selrefs_at + 8, to: FixTo::rebase(const_at + init_off as u64) }));
+    assert!(
+        image
+            .fixups
+            .contains(&Fixup { at: selrefs_at + 8, to: FixTo::rebase(const_at + init_off as u64) })
+    );
     let ldr = word(&image, text_at + 4);
     assert_eq!(adrp_page(word(&image, text_at), text_at) + imm12(ldr) * 8, selrefs_at);
 }
@@ -658,7 +851,7 @@ fn elf_start_stop_merges_multi_object_custom_sections_and_handles_empty() {
         dropped: Vec::new(),
         libraries: Vec::new(),
     };
-    let image = lay(&p, &inputs(), Layout::LINUX_ARM64, a()).expect("ELF custom sections lay out");
+    let image = lay(&p, &inputs(), Layout::LINUX_ARM64).expect("ELF custom sections lay out");
     let image = image;
     let (data_at, _) = at(&image, Region::Data);
     let table = data_at + 48; // obj0's .data starts right after BNL2 descriptor
@@ -679,7 +872,10 @@ fn elf_start_stop_merges_multi_object_custom_sections_and_handles_empty() {
     assert!(image.fixups.contains(&Fixup { at: table + 8, to: FixTo::rebase(items_stop) }));
 
     assert_eq!(empty_start, empty_stop, "empty distributed slice has start == stop");
-    assert!(empty_start > 0 && empty_start % 16 == 0, "empty slice pointer is non-null and aligned");
+    assert!(
+        empty_start > 0 && empty_start % 16 == 0,
+        "empty slice pointer is non-null and aligned"
+    );
     assert!(image.fixups.contains(&Fixup { at: table + 16, to: FixTo::rebase(empty_start) }));
     assert!(image.fixups.contains(&Fixup { at: table + 24, to: FixTo::rebase(empty_stop) }));
 }
@@ -740,7 +936,7 @@ fn macho_section_start_end_merges_multi_object_custom_sections_and_handles_empty
         dropped: Vec::new(),
         libraries: Vec::new(),
     };
-    let image = lay(&p, &inputs(), Layout::MACOS_ARM64, a()).expect("Mach-O custom sections lay out");
+    let image = lay(&p, &inputs(), Layout::MACOS_ARM64).expect("Mach-O custom sections lay out");
     let image = image;
     let (data_at, _) = at(&image, Region::Data);
     let table = data_at + 48;
@@ -751,7 +947,11 @@ fn macho_section_start_end_merges_multi_object_custom_sections_and_handles_empty
     let empty_start = dword(&image, table + 32);
     let empty_end = dword(&image, table + 40);
 
-    assert_eq!((start_v, end_v), (start_u, end_u), "verbatim \\x01 and leading-_ spellings resolve identically");
+    assert_eq!(
+        (start_v, end_v),
+        (start_u, end_u),
+        "verbatim \\x01 and leading-_ spellings resolve identically"
+    );
     assert_eq!(end_v - start_v, 16, "two 8-byte __DATA,__linkme entries merged contiguously");
     assert_eq!(dword(&image, start_v), 0x1122_3344_5566_7788);
     assert_eq!(dword(&image, start_v + 8), 0x99aa_bbcc_ddee_ff00);

@@ -10,7 +10,7 @@
 //!   polymorphism (`effect_poly`).
 //! - [`NonLocalTarget`]: typed destinations (`Return`, `Break`, `Continue`, `TryErr`) that a
 //!   non-local jump inside an inlined closure may target directly in the enclosing caller frame.
-//! - [`InlineFnSig`]: allocator-explicit signature carrying `base_effects`, return [`Ty`], and
+//! - [`InlineFnSig`]: signature carrying `base_effects`, return [`Ty`], and
 //!   inline closure parameter metadata.
 //! - [`propagate_inline_effects`]: exact effect-polymorphic propagation — calling a pure
 //!   `inline fn` with a pure closure keeps [`EffectSet::PURE`] with zero indirect call, while
@@ -19,13 +19,12 @@
 //!   inline parameters, struct storage, `fn`-pointer / `dyn Fn` coercion, non-local jumps from
 //!   non-inline closures, and effect mismatches.
 
+use alloc::vec::Vec;
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::Refused;
+use alloc::collections::TryReserveError;
 
 use crate::effect_ty::{EffectPolyError, EffectSet, LoweringMode};
-use crate::guarded::GuardedVec;
 use crate::ids::Ty;
 
 /// Metadata for a closure parameter of an `inline fn`.
@@ -86,9 +85,15 @@ impl InlineClosureParam {
         }
         match use_kind {
             InlineParamUse::DirectCall | InlineParamUse::ForwardedToInlineParam => Ok(()),
-            InlineParamUse::EscapesBody => Err(InlineClosureError::EscapesInlineParam { param_index }),
-            InlineParamUse::StoredInStruct => Err(InlineClosureError::StoredInStruct { param_index }),
-            InlineParamUse::CoercedToFnPtr => Err(InlineClosureError::CoercedToFnPtr { param_index }),
+            InlineParamUse::EscapesBody => {
+                Err(InlineClosureError::EscapesInlineParam { param_index })
+            }
+            InlineParamUse::StoredInStruct => {
+                Err(InlineClosureError::StoredInStruct { param_index })
+            }
+            InlineParamUse::CoercedToFnPtr => {
+                Err(InlineClosureError::CoercedToFnPtr { param_index })
+            }
         }
     }
 }
@@ -152,10 +157,7 @@ impl NonLocalTarget {
                 if found == ctx.caller_ret {
                     Ok(())
                 } else {
-                    Err(NonLocalTargetError::ReturnTypeMismatch {
-                        expected: ctx.caller_ret,
-                        found,
-                    })
+                    Err(NonLocalTargetError::ReturnTypeMismatch { expected: ctx.caller_ret, found })
                 }
             }
             NonLocalTarget::Break { loop_id, value } => {
@@ -230,21 +232,21 @@ pub struct InlineSigParam {
 
 /// Type signature of a guaranteed-inlined function (`inline fn`), carrying its base effects,
 /// return type, and per-parameter inline closure specifications in the caller's allocator.
-pub struct InlineFnSig<'a> {
+pub struct InlineFnSig {
     /// Effects performed by the `inline fn` body itself before instantiating closure parameters.
     pub base_effects: EffectSet,
     /// Return type of the `inline fn` when it completes normally.
     pub ret: Ty,
     /// Ordered parameter list (ordinary value parameters and inline closure parameters).
-    pub params: GuardedVec<'a, InlineSigParam>,
+    pub params: Vec<InlineSigParam>,
 }
 
-impl<'a> InlineFnSig<'a> {
+impl InlineFnSig {
     /// Creates an empty `inline fn` signature in `alloc` (zero heap allocation until params are
     /// pushed).
     #[inline]
-    pub const fn new_in(base_effects: EffectSet, ret: Ty, alloc: Alloc<'a>) -> Self {
-        Self { base_effects, ret, params: GuardedVec::new_in(alloc) }
+    pub const fn new_in(base_effects: EffectSet, ret: Ty) -> Self {
+        Self { base_effects, ret, params: Vec::new() }
     }
 
     /// Appends a regular non-inline value parameter.
@@ -255,8 +257,10 @@ impl<'a> InlineFnSig<'a> {
 
     /// Fallibly appends a regular non-inline value parameter.
     #[inline]
-    pub fn try_push_value_param(&mut self, ty: Ty) -> Result<(), Refused<InlineSigParam>> {
-        self.params.try_push(InlineSigParam { ty, inline_closure: None })
+    pub fn try_push_value_param(&mut self, ty: Ty) -> Result<(), TryReserveError> {
+        self.params.try_reserve(1)?;
+        self.push_value_param(ty);
+        Ok(())
     }
 
     /// Appends an inline closure parameter with specification `spec`.
@@ -271,8 +275,10 @@ impl<'a> InlineFnSig<'a> {
         &mut self,
         ty: Ty,
         spec: InlineClosureParam,
-    ) -> Result<(), Refused<InlineSigParam>> {
-        self.params.try_push(InlineSigParam { ty, inline_closure: Some(spec) })
+    ) -> Result<(), TryReserveError> {
+        self.params.try_reserve(1)?;
+        self.push_inline_closure_param(ty, spec);
+        Ok(())
     }
 
     /// Returns the inline closure specification for `param_index`, if that parameter is inline.
@@ -331,10 +337,7 @@ impl<'a> InlineFnSig<'a> {
         let closures = self.params.as_slice().iter().filter_map(|param| param.inline_closure);
         let expected = closures.clone().count();
         if expected != closure_effects.len() {
-            return Err(InlineClosureError::EffectArity {
-                expected,
-                found: closure_effects.len(),
-            });
+            return Err(InlineClosureError::EffectArity { expected, found: closure_effects.len() });
         }
         let mut acc = self.base_effects;
         for (spec, &eff) in closures.zip(closure_effects) {
@@ -357,7 +360,7 @@ impl<'a> InlineFnSig<'a> {
     }
 }
 
-impl fmt::Debug for InlineFnSig<'_> {
+impl fmt::Debug for InlineFnSig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("InlineFnSig")
             .field("base_effects", &self.base_effects)
@@ -367,15 +370,15 @@ impl fmt::Debug for InlineFnSig<'_> {
     }
 }
 
-impl<'a, 'b> PartialEq<InlineFnSig<'b>> for InlineFnSig<'a> {
-    fn eq(&self, other: &InlineFnSig<'b>) -> bool {
+impl PartialEq<InlineFnSig> for InlineFnSig {
+    fn eq(&self, other: &InlineFnSig) -> bool {
         self.base_effects == other.base_effects
             && self.ret == other.ret
             && self.params.as_slice() == other.params.as_slice()
     }
 }
 
-impl Eq for InlineFnSig<'_> {}
+impl Eq for InlineFnSig {}
 
 /// Errors produced when an `inline fn` closure violates non-escape, non-local, or effect rules.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -498,11 +501,21 @@ pub enum InlineCheckError {
     EffectPoly(EffectPolyError),
 }
 
-blaze_own::enum_from!(InlineCheckError {
-    Closure(InlineClosureError),
-    Target(NonLocalTargetError),
-    EffectPoly(EffectPolyError),
-});
+impl From<InlineClosureError> for InlineCheckError {
+    fn from(value: InlineClosureError) -> Self {
+        Self::Closure(value)
+    }
+}
+impl From<NonLocalTargetError> for InlineCheckError {
+    fn from(value: NonLocalTargetError) -> Self {
+        Self::Target(value)
+    }
+}
+impl From<EffectPolyError> for InlineCheckError {
+    fn from(value: EffectPolyError) -> Self {
+        Self::EffectPoly(value)
+    }
+}
 
 impl fmt::Display for InlineCheckError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -535,20 +548,17 @@ pub const fn propagate_inline_effects(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
 
     use crate::effect_ty::{EffectSet, LoweringMode};
     use crate::ids::{IntTy, Ty, UintTy};
     use crate::inline_closure::{
-        EnclosingControlCtx, InlineCheckError, InlineClosureError, InlineClosureParam,
-        InlineFnSig, InlineParamUse, NonLocalTarget, NonLocalTargetError,
-        propagate_inline_effects,
+        EnclosingControlCtx, InlineCheckError, InlineClosureError, InlineClosureParam, InlineFnSig,
+        InlineParamUse, NonLocalTarget, NonLocalTargetError, propagate_inline_effects,
     };
 
     #[test]
     fn closure_effects_must_cover_exactly_the_closure_slots() {
-        let h = heap();
-        let mut sig = InlineFnSig::new_in(EffectSet::PURE, Ty::UNIT, h.alloc());
+        let mut sig = InlineFnSig::new_in(EffectSet::PURE, Ty::UNIT);
         sig.push_inline_closure_param(Ty::UNIT, InlineClosureParam::non_local());
         sig.push_value_param(Ty::UNIT);
         sig.push_inline_closure_param(Ty::UNIT, InlineClosureParam::non_inline());
@@ -567,8 +577,7 @@ mod tests {
 
     #[test]
     fn unknown_parameter_cannot_bypass_escape_validation() {
-        let h = heap();
-        let mut sig = InlineFnSig::new_in(EffectSet::PURE, Ty::UNIT, h.alloc());
+        let mut sig = InlineFnSig::new_in(EffectSet::PURE, Ty::UNIT);
         sig.push_value_param(Ty::UNIT);
         assert_eq!(sig.check_param_use(0, InlineParamUse::EscapesBody), Ok(()));
         assert_eq!(
@@ -602,10 +611,8 @@ mod tests {
         assert_eq!(LoweringMode::for_effects(multi), LoweringMode::MachineCoroutine);
 
         // Signature-level instantiation verifies caller_allowed and `effect_poly`.
-        let h = heap();
-        let alloc = h.alloc();
         let u32_ty = Ty::uint(UintTy::U32);
-        let mut sig = InlineFnSig::new_in(EffectSet::PURE, Ty::UNIT, alloc);
+        let mut sig = InlineFnSig::new_in(EffectSet::PURE, Ty::UNIT);
         sig.push_value_param(u32_ty);
         sig.push_inline_closure_param(Ty::UNIT, InlineClosureParam::non_local());
 
@@ -628,13 +635,11 @@ mod tests {
 
     #[test]
     fn non_local_target_validation_accepts_matching_and_rejects_mismatched() {
-        let h = heap();
-        let alloc = h.alloc();
         let u32_ty = Ty::uint(UintTy::U32);
         let i32_ty = Ty::int(IntTy::I32);
         let u8_ty = Ty::uint(UintTy::U8);
 
-        let mut sig = InlineFnSig::new_in(EffectSet::PURE, Ty::UNIT, alloc);
+        let mut sig = InlineFnSig::new_in(EffectSet::PURE, Ty::UNIT);
         sig.push_inline_closure_param(Ty::UNIT, InlineClosureParam::non_local());
         sig.push_inline_closure_param(Ty::UNIT, InlineClosureParam::inline_local());
         sig.push_value_param(u32_ty);
@@ -691,9 +696,7 @@ mod tests {
         let no_try_ctx = EnclosingControlCtx { caller_try_err: None, ..ctx };
         assert_eq!(
             sig.check_non_local_jump(0, NonLocalTarget::TryErr(u8_ty), &no_try_ctx),
-            Err(InlineCheckError::Target(NonLocalTargetError::MissingTryCarrier {
-                err_ty: u8_ty,
-            }))
+            Err(InlineCheckError::Target(NonLocalTargetError::MissingTryCarrier { err_ty: u8_ty }))
         );
 
         // Param 1 (`inline_local`: `is_non_local = false`) and Param 2 (non-inline value) reject non-local jumps.
@@ -714,9 +717,7 @@ mod tests {
 
     #[test]
     fn refuses_escaping_stored_and_fn_ptr_coerced_inline_closures() {
-        let h = heap();
-        let alloc = h.alloc();
-        let mut sig = InlineFnSig::new_in(EffectSet::PURE, Ty::UNIT, alloc);
+        let mut sig = InlineFnSig::new_in(EffectSet::PURE, Ty::UNIT);
         sig.push_inline_closure_param(Ty::UNIT, InlineClosureParam::non_local());
         sig.push_inline_closure_param(Ty::UNIT, InlineClosureParam::non_inline());
 

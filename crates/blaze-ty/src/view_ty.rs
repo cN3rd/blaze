@@ -29,10 +29,7 @@
 
 use core::cmp::Ordering;
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-
-use crate::guarded::GuardedVec;
 
 use crate::ids::{Def, Mutability, Region};
 
@@ -76,7 +73,9 @@ impl FieldPerm {
     pub const fn join(self, other: Self) -> Self {
         match (self, other) {
             (Self::Shared, Self::Shared) => Self::Shared,
-            (Self::Unique, Self::Shared | Self::Unique) | (Self::Shared, Self::Unique) => Self::Unique,
+            (Self::Unique, Self::Shared | Self::Unique) | (Self::Shared, Self::Unique) => {
+                Self::Unique
+            }
         }
     }
 
@@ -85,7 +84,9 @@ impl FieldPerm {
     pub const fn meet(self, other: Self) -> Self {
         match (self, other) {
             (Self::Unique, Self::Unique) => Self::Unique,
-            (Self::Shared, Self::Shared | Self::Unique) | (Self::Unique, Self::Shared) => Self::Shared,
+            (Self::Shared, Self::Shared | Self::Unique) | (Self::Unique, Self::Shared) => {
+                Self::Shared
+            }
         }
     }
 
@@ -126,12 +127,12 @@ impl ViewEntry {
 }
 
 /// Canonical specification of which fields of a struct a view borrows and with what permission.
-#[derive(Debug, PartialEq, Eq)]
-pub enum ViewSpec<'a> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ViewSpec {
     /// `&self.{}` — borrows no fields at all (disjoint from every other view).
     Empty,
     /// Sorted, deduplicated list of `(FieldId, FieldPerm)` entries (non-empty).
-    Fields(GuardedVec<'a, ViewEntry>),
+    Fields(Vec<ViewEntry>),
     /// Un-narrowed whole-struct borrow (`&Self` or `&mut Self`).
     Whole(FieldPerm),
 }
@@ -173,7 +174,7 @@ pub struct ViewAbi {
     pub pointer_words: u8,
 }
 
-impl<'a> ViewSpec<'a> {
+impl ViewSpec {
     // Public Fields payloads are mutable. A merge walk over unsorted entries can
     // skip a unique borrow and incorrectly establish disjointness.
     fn assert_canonical(&self) {
@@ -189,11 +190,11 @@ impl<'a> ViewSpec<'a> {
     ///
     /// Order-independent and deduplicating: duplicate fields merge via [`FieldPerm::join`]
     /// (so `{a, mut a}` canonicalizes to `{mut a}`).
-    pub fn from_entries(entries: &[ViewEntry], alloc: Alloc<'a>) -> Self {
+    pub fn from_entries(entries: &[ViewEntry]) -> Self {
         if entries.is_empty() {
             return Self::Empty;
         }
-        let mut sorted: GuardedVec<'a, ViewEntry> = GuardedVec::with_capacity_in(entries.len(), alloc);
+        let mut sorted: Vec<ViewEntry> = Vec::with_capacity(entries.len());
         for &e in entries {
             sorted.push(e);
         }
@@ -211,42 +212,20 @@ impl<'a> ViewSpec<'a> {
 
     /// Construct a complement view (`&self.{.. - excluded}`) covering all fields `0..total_fields`
     /// not listed in `excluded`, each with permission `perm`.
-    pub fn from_complement(
-        total_fields: u32,
-        excluded: &[FieldId],
-        perm: FieldPerm,
-        alloc: Alloc<'a>,
-    ) -> Self {
+    pub fn from_complement(total_fields: u32, excluded: &[FieldId], perm: FieldPerm) -> Self {
         // Each exclusion clears one bit, including duplicate or unsorted exclusions.
-        let mut included = {
-            blaze_own::cap::BitCol::from_elem(true, total_fields as usize, alloc)
-        };
+        let mut included = alloc::vec![true; total_fields as usize];
         for &FieldId(idx) in excluded {
             if idx < total_fields {
-                included.set(idx as usize, false);
+                included[idx as usize] = false;
             }
         }
-        let mut out = GuardedVec::with_capacity_in(included.count_ones(), alloc);
-        for idx in included.ones() {
+        let mut out = Vec::with_capacity(included.iter().filter(|&&bit| bit).count());
+        for (idx, _) in included.iter().enumerate().filter(|(_, bit)| **bit) {
             // Every set bit is strictly below the u32 field count.
             out.push(ViewEntry { field: FieldId(idx as u32), perm });
         }
         if out.is_empty() { Self::Empty } else { Self::Fields(out) }
-    }
-
-    /// Clone this `ViewSpec` into `alloc`.
-    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> ViewSpec<'b> {
-        match self {
-            Self::Empty => ViewSpec::Empty,
-            Self::Whole(p) => ViewSpec::Whole(*p),
-            Self::Fields(fs) => {
-                let mut v = GuardedVec::with_capacity_in(fs.len(), alloc);
-                for &e in fs.as_slice() {
-                    v.push(e);
-                }
-                ViewSpec::Fields(v)
-            }
-        }
     }
 
     /// Canonical field entries slice (empty for `Empty` and `Whole`).
@@ -288,7 +267,7 @@ impl<'a> ViewSpec<'a> {
     }
 
     /// Least upper bound (`self ∪ other`): union of fields, joining permissions on overlap.
-    pub fn union(&self, other: &ViewSpec<'_>, alloc: Alloc<'a>) -> Self {
+    pub fn union(&self, other: &ViewSpec) -> Self {
         self.assert_canonical();
         other.assert_canonical();
         match (self, other) {
@@ -313,7 +292,7 @@ impl<'a> ViewSpec<'a> {
                 }
             }
             (ViewSpec::Fields(a), ViewSpec::Fields(b)) => {
-                let mut out = GuardedVec::with_capacity_in(a.len() + b.len(), alloc);
+                let mut out = Vec::with_capacity(a.len() + b.len());
                 let (mut i, mut j) = (0usize, 0usize);
                 let (sa, sb) = (a.as_slice(), b.as_slice());
                 while i < sa.len() && j < sb.len() {
@@ -350,28 +329,28 @@ impl<'a> ViewSpec<'a> {
     }
 
     /// Greatest lower bound (`self ∩ other`): fields present in both with `meet` of permissions.
-    pub fn intersect(&self, other: &ViewSpec<'_>, alloc: Alloc<'a>) -> Self {
+    pub fn intersect(&self, other: &ViewSpec) -> Self {
         self.assert_canonical();
         other.assert_canonical();
         match (self, other) {
             (ViewSpec::Empty, _) | (_, ViewSpec::Empty) => ViewSpec::Empty,
             (ViewSpec::Whole(a), ViewSpec::Whole(b)) => ViewSpec::Whole(a.meet(*b)),
             (ViewSpec::Whole(wp), ViewSpec::Fields(fs)) => {
-                let mut out = GuardedVec::with_capacity_in(fs.len(), alloc);
+                let mut out = Vec::with_capacity(fs.len());
                 for &e in fs.as_slice() {
                     out.push(ViewEntry { field: e.field, perm: e.perm.meet(*wp) });
                 }
                 if out.is_empty() { ViewSpec::Empty } else { ViewSpec::Fields(out) }
             }
             (ViewSpec::Fields(fs), ViewSpec::Whole(wp)) => {
-                let mut out = GuardedVec::with_capacity_in(fs.len(), alloc);
+                let mut out = Vec::with_capacity(fs.len());
                 for &e in fs.as_slice() {
                     out.push(ViewEntry { field: e.field, perm: e.perm.meet(*wp) });
                 }
                 if out.is_empty() { ViewSpec::Empty } else { ViewSpec::Fields(out) }
             }
             (ViewSpec::Fields(a), ViewSpec::Fields(b)) => {
-                let mut out = GuardedVec::new_in(alloc);
+                let mut out = Vec::new();
                 let (mut i, mut j) = (0usize, 0usize);
                 let (sa, sb) = (a.as_slice(), b.as_slice());
                 while i < sa.len() && j < sb.len() {
@@ -399,15 +378,10 @@ impl<'a> ViewSpec<'a> {
     /// Note: if `taken` only borrows field `f` as `Shared` and `self` holds `f`, `f` remains
     /// available as `Shared` in the residual view! If `taken` borrows `f` as `Unique`, `f` is
     /// removed completely from the residual view.
-    pub fn residual_after(
-        &self,
-        taken: &ViewSpec<'_>,
-        total_fields: u32,
-        alloc: Alloc<'a>,
-    ) -> Self {
+    pub fn residual_after(&self, taken: &ViewSpec, total_fields: u32) -> Self {
         self.assert_canonical();
         taken.assert_canonical();
-        let mut out = GuardedVec::new_in(alloc);
+        let mut out = Vec::new();
         match self {
             Self::Empty => return Self::Empty,
             Self::Whole(wp) => {
@@ -441,7 +415,7 @@ impl<'a> ViewSpec<'a> {
     ///
     /// `narrow.subview_of(wide)` holds iff every field required by `narrow` is available in `wide`
     /// with permission `>=` what `narrow` demands.
-    pub fn subview_of(&self, wider: &ViewSpec<'_>) -> Result<(), ViewError> {
+    pub fn subview_of(&self, wider: &ViewSpec) -> Result<(), ViewError> {
         self.assert_canonical();
         wider.assert_canonical();
         match (self, wider) {
@@ -492,7 +466,7 @@ impl<'a> ViewSpec<'a> {
     ///
     /// Returns `None` if compatible (disjoint on all unique fields, shared overlaps permitted),
     /// or `Some(ViewConflict)` naming the exact conflicting field.
-    pub fn conflicts_with(&self, other: &ViewSpec<'_>) -> Option<ViewConflict> {
+    pub fn conflicts_with(&self, other: &ViewSpec) -> Option<ViewConflict> {
         self.assert_canonical();
         other.assert_canonical();
         match (self, other) {
@@ -566,7 +540,7 @@ impl<'a> ViewSpec<'a> {
 
     /// Verify that all views in `simultaneous` are pairwise conflict-free (e.g. a multi-way
     /// simultaneous view split).
-    pub fn check_simultaneous_borrows(simultaneous: &[&ViewSpec<'_>]) -> Result<(), ViewConflict> {
+    pub fn check_simultaneous_borrows(simultaneous: &[&ViewSpec]) -> Result<(), ViewConflict> {
         for i in 0..simultaneous.len() {
             for j in (i + 1)..simultaneous.len() {
                 if let Some(conflict) = simultaneous[i].conflicts_with(simultaneous[j]) {
@@ -580,15 +554,15 @@ impl<'a> ViewSpec<'a> {
 
 /// Complete view reference type `&'r {fields} BaseDef`.
 #[derive(Debug, PartialEq, Eq)]
-pub struct ViewType<'a> {
+pub struct ViewType {
     pub base: Def,
     pub region: Region,
-    pub spec: ViewSpec<'a>,
+    pub spec: ViewSpec,
 }
 
-impl<'a> ViewType<'a> {
+impl ViewType {
     #[inline]
-    pub fn new(base: Def, region: Region, spec: ViewSpec<'a>) -> Self {
+    pub fn new(base: Def, region: Region, spec: ViewSpec) -> Self {
         Self { base, region, spec }
     }
 
@@ -616,7 +590,7 @@ pub enum MethodVis {
 pub struct MethodSummary<'a> {
     pub vis: MethodVis,
     /// Declared view (`Some` required for `Public`; optional annotation for `Private`).
-    pub declared: Option<ViewSpec<'a>>,
+    pub declared: Option<ViewSpec>,
     /// Direct field reads/writes on `self` in the method body.
     pub direct_accesses: &'a [ViewEntry],
     /// Whether the body passes `self` as a whole `&Self`/`&mut Self` to an un-viewed function.
@@ -626,9 +600,9 @@ pub struct MethodSummary<'a> {
 }
 
 /// Result of inferring and checking views across a set of methods on one struct.
-pub struct InferredViews<'a> {
+pub struct InferredViews {
     /// Effective view of each method (inferred for private, declared for `pub`).
-    pub views: GuardedVec<'a, ViewSpec<'a>>,
+    pub views: Vec<ViewSpec>,
 }
 
 /// Infer minimal views for all private methods via deterministic Kleene fixed-point iteration
@@ -636,8 +610,7 @@ pub struct InferredViews<'a> {
 /// view (especially all `pub` methods) against the body's actual accesses.
 pub fn infer_and_check_methods<'a>(
     methods: &[MethodSummary<'a>],
-    alloc: Alloc<'a>,
-) -> Result<InferredViews<'a>, (usize, ViewError)> {
+) -> Result<InferredViews, (usize, ViewError)> {
     let n = methods.len();
     for (i, m) in methods.iter().enumerate() {
         if m.vis == MethodVis::Public && m.declared.is_none() {
@@ -654,9 +627,9 @@ pub fn infer_and_check_methods<'a>(
     let mut current = { Vec::with_capacity(n) };
     let mut body_base = { Vec::with_capacity(n) };
     for m in methods {
-        let mut base = ViewSpec::from_entries(m.direct_accesses, alloc);
+        let mut base = ViewSpec::from_entries(m.direct_accesses);
         if let Some(wp) = m.whole_escape {
-            base = base.union(&ViewSpec::Whole(wp), alloc);
+            base = base.union(&ViewSpec::Whole(wp));
         }
         {
             current.push(base.clone());
@@ -677,7 +650,7 @@ pub fn infer_and_check_methods<'a>(
                     Some(decl) => decl,
                     None => &current[callee],
                 };
-                next = next.union(callee_view, alloc);
+                next = next.union(callee_view);
             }
             if next != current[i] {
                 current[i] = next;
@@ -687,7 +660,7 @@ pub fn infer_and_check_methods<'a>(
     }
 
     // Verify declared contracts (`pub` methods MUST NOT exceed their declared view!).
-    let mut effective: GuardedVec<'a, ViewSpec<'a>> = GuardedVec::with_capacity_in(n, alloc);
+    let mut effective: Vec<ViewSpec> = Vec::with_capacity(n);
     for (i, m) in methods.iter().enumerate() {
         if let Some(ref declared) = m.declared {
             if let Err(err) = current[i].subview_of(declared) {
@@ -710,7 +683,8 @@ pub fn infer_and_check_methods<'a>(
                             required: FieldPerm::Unique,
                         }
                     }
-                    ViewError::MissingPublicView | ViewError::UnknownCallee { .. }
+                    ViewError::MissingPublicView
+                    | ViewError::UnknownCallee { .. }
                     | ViewError::BodyExceedsDeclaredView { .. } => err,
                 };
                 return Err((i, mapped));
@@ -960,7 +934,8 @@ impl FieldView {
     /// True if this is an un-narrowed whole-struct borrow (`&S` or `&mut S`).
     #[inline]
     pub const fn is_whole(&self) -> bool {
-        let Self { readable: FieldSet([r0, r1, r2, r3]), writable: FieldSet([w0, w1, w2, w3]) } = *self;
+        let Self { readable: FieldSet([r0, r1, r2, r3]), writable: FieldSet([w0, w1, w2, w3]) } =
+            *self;
         let all_r = (r0 & r1 & r2 & r3) == u64::MAX;
         let all_w = (w0 & w1 & w2 & w3) == u64::MAX;
         let no_w = (w0 | w1 | w2 | w3) == 0;
@@ -989,7 +964,8 @@ impl FieldView {
     #[inline]
     pub const fn conflict_fields(&self, other: &Self) -> FieldSet {
         // Public struct literals can omit readable bits. Two writers still alias.
-        self.writable.intersect(other.readable.union(other.writable))
+        self.writable
+            .intersect(other.readable.union(other.writable))
             .union(other.writable.intersect(self.readable))
     }
 
@@ -1018,9 +994,7 @@ impl FieldView {
             });
         }
         if is_mut && !self.writable.contains(field) {
-            return Err(ViewError::MutatingSharedField {
-                field: FieldId(field as u32),
-            });
+            return Err(ViewError::MutatingSharedField { field: FieldId(field as u32) });
         }
         Ok(())
     }
@@ -1156,8 +1130,7 @@ impl PlaceViewTy {
     #[inline]
     pub const fn conflicts_with(&self, other: &Self) -> bool {
         self.struct_id == other.struct_id
-            && (matches!(self.mutability, ViewMut::Mut)
-                || matches!(other.mutability, ViewMut::Mut))
+            && (matches!(self.mutability, ViewMut::Mut) || matches!(other.mutability, ViewMut::Mut))
             && !self.fields.is_disjoint(&other.fields)
     }
 
@@ -1180,11 +1153,7 @@ impl PlaceViewTy {
         if !subset.is_subset_of(&self.fields) {
             return None;
         }
-        let left = Self {
-            struct_id: self.struct_id,
-            mutability: self.mutability,
-            fields: subset,
-        };
+        let left = Self { struct_id: self.struct_id, mutability: self.mutability, fields: subset };
         let right = Self {
             struct_id: self.struct_id,
             mutability: self.mutability,
@@ -1200,58 +1169,69 @@ impl PlaceViewTy {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
 
     use super::{
-        Alloc, FieldId, FieldPerm, FieldSet, FieldView, MethodSummary, MethodVis, Mutability,
-        PlaceViewTy, ViewAbi, ViewConflict, ViewEntry, ViewError, ViewSpec, infer_and_check_methods,
+        FieldId, FieldPerm, FieldSet, FieldView, MethodSummary, MethodVis, Mutability, PlaceViewTy,
+        ViewAbi, ViewConflict, ViewEntry, ViewError, ViewSpec, infer_and_check_methods,
     };
-
-    fn alloc() -> Alloc<'static> {
-        heap().alloc()
-    }
 
     #[test]
     #[should_panic(expected = "noncanonical view fields")]
     fn reordered_entries_cannot_hide_a_unique_borrow() {
-        let mut view = ViewSpec::from_entries(&[ViewEntry::unique(0), ViewEntry::shared(1)], alloc());
+        let mut view = ViewSpec::from_entries(&[ViewEntry::unique(0), ViewEntry::shared(1)]);
         if let ViewSpec::Fields(entries) = &mut view {
             entries.swap(0, 1);
         }
-        let read = ViewSpec::from_entries(&[ViewEntry::shared(0)], alloc());
+        let read = ViewSpec::from_entries(&[ViewEntry::shared(0)]);
         assert!(view.conflicts_with(&read).is_some());
     }
 
     #[test]
     fn incomplete_method_tables_cannot_infer_empty_borrows() {
         let mut method = MethodSummary {
-            vis: MethodVis::Public, declared: None, direct_accesses: &[],
-            whole_escape: None, self_callees: &[],
+            vis: MethodVis::Public,
+            declared: None,
+            direct_accesses: &[],
+            whole_escape: None,
+            self_callees: &[],
         };
-        assert_eq!(infer_and_check_methods(core::slice::from_ref(&method), alloc()).err(),
-                   Some((0, ViewError::MissingPublicView)));
+        assert_eq!(
+            infer_and_check_methods(core::slice::from_ref(&method)).err(),
+            Some((0, ViewError::MissingPublicView))
+        );
         method.vis = MethodVis::Private;
         method.self_callees = &[1];
-        assert_eq!(infer_and_check_methods(&[method], alloc()).err(),
-                   Some((0, ViewError::UnknownCallee { callee: 1 })));
+        assert_eq!(
+            infer_and_check_methods(&[method]).err(),
+            Some((0, ViewError::UnknownCallee { callee: 1 }))
+        );
     }
 
     #[test]
     fn caller_must_cover_declared_private_borrows() {
         let methods = [
             MethodSummary {
-                vis: MethodVis::Public, declared: Some(ViewSpec::Empty), direct_accesses: &[],
-                whole_escape: None, self_callees: &[1],
+                vis: MethodVis::Public,
+                declared: Some(ViewSpec::Empty),
+                direct_accesses: &[],
+                whole_escape: None,
+                self_callees: &[1],
             },
             MethodSummary {
-                vis: MethodVis::Private, declared: Some(ViewSpec::Whole(FieldPerm::Unique)),
-                direct_accesses: &[], whole_escape: None, self_callees: &[],
+                vis: MethodVis::Private,
+                declared: Some(ViewSpec::Whole(FieldPerm::Unique)),
+                direct_accesses: &[],
+                whole_escape: None,
+                self_callees: &[],
             },
         ];
-        assert_eq!(infer_and_check_methods(&methods, alloc()).err(),
-                   Some((0, ViewError::BodyExceedsDeclaredView {
-                       field: None, required: FieldPerm::Unique,
-                   })));
+        assert_eq!(
+            infer_and_check_methods(&methods).err(),
+            Some((
+                0,
+                ViewError::BodyExceedsDeclaredView { field: None, required: FieldPerm::Unique }
+            ))
+        );
     }
 
     #[test]
@@ -1270,19 +1250,20 @@ mod tests {
 
     #[test]
     fn disjoint_and_mixed_views_do_not_conflict_and_preserve_abi() {
-        let a = alloc();
         // struct Engine { 0: config, 1: cache, 2: metrics, 3: lru }
-        let cache_view = ViewSpec::from_entries(&[ViewEntry::shared(0), ViewEntry::unique(1)], a);
-        let metrics_view = ViewSpec::from_entries(&[ViewEntry::shared(0), ViewEntry::unique(2)], a);
-        let config_only = ViewSpec::from_entries(&[ViewEntry::shared(0)], a);
-        let lru_mut = ViewSpec::from_entries(&[ViewEntry::unique(3)], a);
+        let cache_view = ViewSpec::from_entries(&[ViewEntry::shared(0), ViewEntry::unique(1)]);
+        let metrics_view = ViewSpec::from_entries(&[ViewEntry::shared(0), ViewEntry::unique(2)]);
+        let config_only = ViewSpec::from_entries(&[ViewEntry::shared(0)]);
+        let lru_mut = ViewSpec::from_entries(&[ViewEntry::unique(3)]);
 
         // Disjoint unique fields + overlapping shared `config` -> ALL THREE coexist simultaneously!
-        assert!(ViewSpec::check_simultaneous_borrows(&[&cache_view, &metrics_view, &lru_mut]).is_ok());
+        assert!(
+            ViewSpec::check_simultaneous_borrows(&[&cache_view, &metrics_view, &lru_mut]).is_ok()
+        );
         assert!(cache_view.conflicts_with(&config_only).is_none());
 
         // Conflicting: unique cache vs shared cache!
-        let cache_read = ViewSpec::from_entries(&[ViewEntry::shared(1)], a);
+        let cache_read = ViewSpec::from_entries(&[ViewEntry::shared(1)]);
         assert_eq!(
             cache_view.conflicts_with(&cache_read),
             Some(ViewConflict {
@@ -1293,15 +1274,16 @@ mod tests {
         );
 
         // Order independence & deduplication: `{1, 0, mut 1}` == `{0, mut 1}`!
-        let unordered = ViewSpec::from_entries(
-            &[ViewEntry::shared(1), ViewEntry::shared(0), ViewEntry::unique(1)],
-            a,
-        );
+        let unordered = ViewSpec::from_entries(&[
+            ViewEntry::shared(1),
+            ViewEntry::shared(0),
+            ViewEntry::unique(1),
+        ]);
         assert_eq!(unordered, cache_view);
 
         // Residual after taking `cache_view` from Whole(Unique):
         // field 0 stays Shared, field 1 is gone, fields 2 & 3 stay Unique!
-        let residual = ViewSpec::Whole(FieldPerm::Unique).residual_after(&cache_view, 4, a);
+        let residual = ViewSpec::Whole(FieldPerm::Unique).residual_after(&cache_view, 4);
         assert_eq!(residual.perm_of(FieldId(0)), Some(FieldPerm::Shared));
         assert_eq!(residual.perm_of(FieldId(1)), None);
         assert_eq!(residual.perm_of(FieldId(2)), Some(FieldPerm::Unique));
@@ -1309,17 +1291,22 @@ mod tests {
         assert!(metrics_view.subview_of(&residual).is_ok());
 
         // ABI invariant: 1 pointer unchanged (`edition.md` §3).
-        assert_eq!(cache_view.abi(), ViewAbi { pointer_mutability: Mutability::Mut, pointer_words: 1 });
-        assert_eq!(config_only.abi(), ViewAbi { pointer_mutability: Mutability::Not, pointer_words: 1 });
+        assert_eq!(
+            cache_view.abi(),
+            ViewAbi { pointer_mutability: Mutability::Mut, pointer_words: 1 }
+        );
+        assert_eq!(
+            config_only.abi(),
+            ViewAbi { pointer_mutability: Mutability::Not, pointer_words: 1 }
+        );
     }
 
     #[test]
     fn subview_narrowing_complement_and_field_access_checks() {
-        let a = alloc();
-        let wide = ViewSpec::from_entries(&[ViewEntry::unique(0), ViewEntry::shared(1)], a);
-        let narrow_ok = ViewSpec::from_entries(&[ViewEntry::shared(0)], a);
-        let narrow_mut_shared = ViewSpec::from_entries(&[ViewEntry::unique(1)], a);
-        let narrow_outside = ViewSpec::from_entries(&[ViewEntry::shared(2)], a);
+        let wide = ViewSpec::from_entries(&[ViewEntry::unique(0), ViewEntry::shared(1)]);
+        let narrow_ok = ViewSpec::from_entries(&[ViewEntry::shared(0)]);
+        let narrow_mut_shared = ViewSpec::from_entries(&[ViewEntry::unique(1)]);
+        let narrow_outside = ViewSpec::from_entries(&[ViewEntry::shared(2)]);
 
         assert!(narrow_ok.subview_of(&wide).is_ok());
         assert_eq!(
@@ -1332,12 +1319,14 @@ mod tests {
         );
 
         // Complement view `&self.{.. - 1}` over 4 fields -> `{0, 2, 3}`!
-        let comp = ViewSpec::from_complement(4, &[FieldId(1)], FieldPerm::Unique, a);
+        let comp = ViewSpec::from_complement(4, &[FieldId(1)], FieldPerm::Unique);
         assert!(comp.check_field_access(FieldId(0), FieldPerm::Unique).is_ok());
         assert!(comp.check_field_access(FieldId(1), FieldPerm::Shared).is_err());
         assert!(comp.check_field_access(FieldId(3), FieldPerm::Unique).is_ok());
         let sparse = ViewSpec::from_complement(
-            65, &[FieldId(64), FieldId(1), FieldId(64), FieldId(66)], FieldPerm::Shared, a,
+            65,
+            &[FieldId(64), FieldId(1), FieldId(64), FieldId(66)],
+            FieldPerm::Shared,
         );
         assert_eq!(sparse.entries().len(), 63);
         assert_eq!(sparse.entries().last(), Some(&ViewEntry::shared(63)));
@@ -1346,10 +1335,6 @@ mod tests {
 
     #[test]
     fn private_scc_view_inference_and_pub_contract_enforcement() {
-        let counting = blaze_own::testing::Counting::new(heap().alloc());
-        let erased = blaze_own::Erased::new(&counting);
-        let a = erased.handle();
-
         // Method 0 (private): reads field 0, calls private method 1
         // Method 1 (private): mutates field 1, calls private method 0 (mutually recursive!)
         // Method 2 (pub): declared `&self.{0, mut 1}`, calls method 0 -> ACCEPTED!
@@ -1369,22 +1354,21 @@ mod tests {
         };
         let m2_ok = MethodSummary {
             vis: MethodVis::Public,
-            declared: Some(ViewSpec::from_entries(&[ViewEntry::shared(0), ViewEntry::unique(1)], a)),
+            declared: Some(ViewSpec::from_entries(&[ViewEntry::shared(0), ViewEntry::unique(1)])),
             direct_accesses: &[],
             whole_escape: None,
             self_callees: &[0],
         };
 
-        let Ok(inferred) = infer_and_check_methods(&[m0, m1, m2_ok], a) else {
+        let Ok(inferred) = infer_and_check_methods(&[m0, m1, m2_ok]) else {
             panic!("mutually recursive views must infer and check");
         };
-        let expected = ViewSpec::from_entries(&[ViewEntry::shared(0), ViewEntry::unique(1)], a);
+        let expected = ViewSpec::from_entries(&[ViewEntry::shared(0), ViewEntry::unique(1)]);
         assert_eq!(inferred.views[0], expected);
         assert_eq!(inferred.views[1], expected);
         assert_eq!(inferred.views[2], expected);
         drop(inferred);
         drop(expected);
-        assert_eq!(counting.live(), 0);
 
         // Now a `pub` method declaring only `&self.{0}` that calls private method 0 (which mutates field 1) -> REFUSED!
         let m0_b = MethodSummary {
@@ -1403,12 +1387,12 @@ mod tests {
         };
         let m2_bad = MethodSummary {
             vis: MethodVis::Public,
-            declared: Some(ViewSpec::from_entries(&[ViewEntry::shared(0)], a)),
+            declared: Some(ViewSpec::from_entries(&[ViewEntry::shared(0)])),
             direct_accesses: &[],
             whole_escape: None,
             self_callees: &[0],
         };
-        let err = infer_and_check_methods(&[m0_b, m1_b, m2_bad], a);
+        let err = infer_and_check_methods(&[m0_b, m1_b, m2_bad]);
         assert_eq!(
             err.err(),
             Some((
@@ -1419,7 +1403,6 @@ mod tests {
                 }
             ))
         );
-        assert_eq!(counting.live(), 0);
     }
 
     #[test]
@@ -1512,7 +1495,10 @@ mod tests {
 
         // Direct field access checks:
         assert_eq!(v_a_mut_b.check_field_access(0, false), Ok(()));
-        assert_eq!(v_a_mut_b.check_field_access(0, true), Err(ViewError::MutatingSharedField { field: FieldId(0) }));
+        assert_eq!(
+            v_a_mut_b.check_field_access(0, true),
+            Err(ViewError::MutatingSharedField { field: FieldId(0) })
+        );
         assert_eq!(v_a_mut_b.check_field_access(1, true), Ok(()));
         assert_eq!(
             v_a_mut_b.check_field_access(2, false),
@@ -1520,7 +1506,8 @@ mod tests {
         );
 
         // Complement view `&self.{.. - 1, mut 2}` over 4 fields -> readable {0, 2, 3}, writable {2}.
-        let comp = FieldView::from_complement(4, FieldSet::singleton(1), false, FieldSet::singleton(2));
+        let comp =
+            FieldView::from_complement(4, FieldSet::singleton(1), false, FieldSet::singleton(2));
         assert_eq!(comp.readable, FieldSet::from_fields(&[0, 2, 3]));
         assert_eq!(comp.writable, FieldSet::singleton(2));
         assert_eq!(comp.shared_only(), FieldSet::from_fields(&[0, 3]));

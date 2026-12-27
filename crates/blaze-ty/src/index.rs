@@ -20,10 +20,7 @@
 use core::simd::cmp::SimdPartialEq;
 use core::simd::{Select, Simd};
 
-use blaze_int::Int;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-
 
 /// Slots a group holds.
 const SLOTS: usize = 24;
@@ -57,7 +54,7 @@ const PREFIX_BITS: u32 = 2;
 /// Keeping the prefix out of the tag preserves all seven filter bits within a shard.
 #[inline(always)]
 fn tag(hash: u64) -> u8 {
-    0x80 | (hash >> (57 - PREFIX_BITS)).truncate_to::<u8>()
+    0x80 | ((hash >> (57 - PREFIX_BITS)) as u8)
 }
 
 /// A probe's answer.
@@ -75,33 +72,32 @@ pub(crate) struct Vacant {
     hash: u64,
 }
 
-pub(crate) struct Index<'a> {
+pub(crate) struct Index {
     groups: Vec<Group>,
-    alloc: Alloc<'a>,
     len: usize,
 }
 
-const _: () = assert!(core::mem::size_of::<Index<'static>>() <= 5 * core::mem::size_of::<usize>());
+const _: () = assert!(core::mem::size_of::<Index>() <= 5 * core::mem::size_of::<usize>());
 
 /// Independent probe tables over a shared row number space. A growth only
 /// rehashes the affected prefix. Row ids never contain the shard number.
-pub struct ShardedIndex<'a> {
-    shards: [Index<'a>; 1 << PREFIX_BITS],
+pub struct ShardedIndex {
+    shards: [Index; 1 << PREFIX_BITS],
 }
 
-const _: () = assert!(core::mem::size_of::<ShardedIndex<'static>>() <= 20 * core::mem::size_of::<usize>());
+const _: () = assert!(core::mem::size_of::<ShardedIndex>() <= 20 * core::mem::size_of::<usize>());
 
-impl<'a> ShardedIndex<'a> {
+impl ShardedIndex {
     pub const SHARDS: usize = 1 << PREFIX_BITS;
 
-    pub fn with_capacity_in(rows: usize, alloc: Alloc<'a>) -> Self {
+    pub fn with_capacity(rows: usize) -> Self {
         let per_shard = rows / Self::SHARDS + usize::from(rows % Self::SHARDS != 0);
-        Self { shards: core::array::from_fn(|_| Index::with_capacity_in(per_shard, alloc)) }
+        Self { shards: core::array::from_fn(|_| Index::with_capacity(per_shard)) }
     }
 
     #[inline(always)]
     pub fn shard(hash: u64) -> usize {
-        (hash >> (64 - PREFIX_BITS)).truncate_to::<usize>()
+        ((hash >> (64 - PREFIX_BITS)) as usize)
     }
 
     pub fn len(&self) -> usize {
@@ -148,9 +144,10 @@ impl<'a> ShardedIndex<'a> {
 #[cfg(test)]
 #[test]
 fn reservation_matches_the_growth_threshold() {
-    let alloc = blaze_own::testing::heap().alloc();
-    for (rows, mask) in [(0, 0), (LOAD_PER_GROUP, 0), (LOAD_PER_GROUP + 1, 1), (2 * LOAD_PER_GROUP, 1)] {
-        let index = Index::with_capacity_in(rows, alloc);
+    for (rows, mask) in
+        [(0, 0), (LOAD_PER_GROUP, 0), (LOAD_PER_GROUP + 1, 1), (2 * LOAD_PER_GROUP, 1)]
+    {
+        let index = Index::with_capacity(rows);
         assert_eq!(index.mask(), mask);
         assert!(matches!(index.probe(0, |_| false), Probe::Vacant(_)));
         assert_eq!(index.ahead(0), None);
@@ -163,7 +160,7 @@ fn equal_tags_and_home_groups_survive_shard_growth() {
     fn hash(id: u32) -> u64 {
         u64::from(id % 4) << 62
     }
-    let mut index = ShardedIndex::with_capacity_in(0, blaze_own::testing::heap().alloc());
+    let mut index = ShardedIndex::with_capacity(0);
     for id in 0..256 {
         let Probe::Vacant(slot) = index.probe(hash(id), |row| row == id) else {
             panic!("unexpected duplicate row");
@@ -187,7 +184,18 @@ fn equal_tags_and_home_groups_survive_shard_growth() {
 fn matches(g: &Group, byte: u8) -> [u64; 3] {
     let eq = Simd::<u8, 32>::from_array(g.tags).simd_eq(Simd::splat(byte));
     let m = eq.select(Simd::<u8, 32>::splat(0x80), Simd::splat(0)).to_array();
-    let w = |i: usize| u64::from_le_bytes([m[i], m[i + 1], m[i + 2], m[i + 3], m[i + 4], m[i + 5], m[i + 6], m[i + 7]]);
+    let w = |i: usize| {
+        u64::from_le_bytes([
+            m[i],
+            m[i + 1],
+            m[i + 2],
+            m[i + 3],
+            m[i + 4],
+            m[i + 5],
+            m[i + 6],
+            m[i + 7],
+        ])
+    };
     [w(0), w(8), w(16)]
 }
 
@@ -196,24 +204,19 @@ fn matches(g: &Group, byte: u8) -> [u64; 3] {
 fn first(m: &[u64; 3]) -> Option<usize> {
     for (k, w) in m.iter().enumerate() {
         if *w != 0 {
-            return Some(k * 8 + w.trailing_zeros().widen_to::<usize>() / 8);
+            return Some(k * 8 + (w.trailing_zeros() as usize) / 8);
         }
     }
     None
 }
 
-impl Drop for Index<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.groups, Vec::new()));
-    }
-}
-
-impl<'a> Index<'a> {
+impl Index {
     /// An index with room for about `rows` ids before it grows.
-    pub(crate) fn with_capacity_in(rows: usize, alloc: Alloc<'a>) -> Index<'a> {
+    pub(crate) fn with_capacity(rows: usize) -> Index {
         let count = rows / LOAD_PER_GROUP + usize::from(rows % LOAD_PER_GROUP != 0);
-        let groups = { Vec::from_iter(core::iter::repeat_n(BLANK, count.max(1).next_power_of_two())) };
-        Index { groups, alloc, len: 0 }
+        let groups =
+            { Vec::from_iter(core::iter::repeat_n(BLANK, count.max(1).next_power_of_two())) };
+        Index { groups, len: 0 }
     }
 
     /// Construction reserves a nonzero power of two and growth only doubles it.
@@ -235,7 +238,7 @@ impl<'a> Index<'a> {
     /// `Tys::intern_many`).
     #[inline(always)]
     pub(crate) fn prefetch(&self, hash: u64) {
-        if let Some(g) = self.groups.get(hash.truncate_to::<usize>() & self.mask()) {
+        if let Some(g) = self.groups.get((hash as usize) & self.mask()) {
             core::hint::prefetch_read(core::ptr::from_ref(g), core::hint::Locality::L1);
         }
     }
@@ -244,7 +247,7 @@ impl<'a> Index<'a> {
     /// before probing (a hint: another key's tag makes it wasted, never wrong).
     #[inline(always)]
     pub(crate) fn ahead(&self, hash: u64) -> Option<u32> {
-        let g = self.groups.get(hash.truncate_to::<usize>() & self.mask())?;
+        let g = self.groups.get((hash as usize) & self.mask())?;
         let at = first(&matches(g, tag(hash)))?;
         g.ids.get(at % SLOTS).copied()
     }
@@ -254,7 +257,7 @@ impl<'a> Index<'a> {
     pub(crate) fn probe(&self, hash: u64, mut is: impl FnMut(u32) -> bool) -> Probe {
         let t = tag(hash);
         let mask = self.mask();
-        let mut g = hash.truncate_to::<usize>() & mask;
+        let mut g = (hash as usize) & mask;
         let mut stride = 0;
         loop {
             let group = &self.groups[g];
@@ -263,7 +266,7 @@ impl<'a> Index<'a> {
                 let mut w = *w;
                 while w != 0 {
                     // A lane of the three words is under 24.
-                    let at = (k * 8 + w.trailing_zeros().widen_to::<usize>() / 8) % SLOTS;
+                    let at = (k * 8 + (w.trailing_zeros() as usize) / 8) % SLOTS;
                     let id = group.ids[at];
                     if is(id) {
                         return Probe::Found(id);
@@ -298,7 +301,7 @@ impl<'a> Index<'a> {
     /// Puts `id` in the first empty slot of `hash`'s probe path.
     fn place(&mut self, hash: u64, id: u32) {
         let mask = self.mask();
-        let mut g = hash.truncate_to::<usize>() & mask;
+        let mut g = (hash as usize) & mask;
         let mut stride = 0;
         loop {
             let group = &mut self.groups[g];
@@ -317,7 +320,7 @@ impl<'a> Index<'a> {
     #[cold]
     fn grow(&mut self, rehash: impl Fn(u32) -> u64) {
         let count = self.groups.len() * 2;
-        let groups = {  Vec::from_iter(core::iter::repeat_n(BLANK, count)) };
+        let groups = { Vec::from_iter(core::iter::repeat_n(BLANK, count)) };
         // The caller-supplied rehash function can unwind.
         let old = core::mem::replace(&mut self.groups, groups);
         for g in old.iter() {

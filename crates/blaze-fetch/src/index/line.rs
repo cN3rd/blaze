@@ -21,15 +21,15 @@
 
 // #![blaze::sans_io]
 
+use alloc::alloc::Global;
+use alloc::collections::TryReserveError;
 use alloc::string::ToString;
 use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::Int as _;
-use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
+use core::fmt::Write as _;
 
 use super::record::{
-    DRow, DepKind, FLAG_ARTIFACT, FLAG_DEFAULT_FEATURES, FLAG_OPTIONAL, FLAG_PUBLIC, FRow, Run, Span, Status, Table, VRow,
-    Validator,
+    DRow, DepKind, FLAG_ARTIFACT, FLAG_DEFAULT_FEATURES, FLAG_OPTIONAL, FLAG_PUBLIC, FRow, Run,
+    Span, Status, Table, VRow, Validator,
 };
 
 /// The newest schema (`v`) of an index line cargo 1.99 reads without `-Zbindeps`.
@@ -218,9 +218,12 @@ impl Field {
 /// What is wrong with a field.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Bad {
-    Alloc(blaze_own::AllocFailure),
+    Alloc(TryReserveError),
     /// Not JSON, at this column (in bytes, from 1).
-    Json { what: alloc::string::String, column: u32 },
+    Json {
+        what: alloc::string::String,
+        column: u32,
+    },
     NotAnObject,
     Missing,
     /// The key comes twice in one object, or different lines name the same exact version.
@@ -229,8 +232,13 @@ pub enum Bad {
     NotAVersion,
     /// The line is of another crate than the file's.
     OtherCrate,
-    TooLarge { len: u64, most: u64 },
-    TooManyLines { most: u32 },
+    TooLarge {
+        len: u64,
+        most: u64,
+    },
+    TooManyLines {
+        most: u32,
+    },
 }
 
 /// Why an index file was refused: the line (from 1; 0 for the file as a whole), the field and
@@ -242,24 +250,34 @@ pub struct IndexRefused {
     pub bad: Bad,
 }
 
-impl Show for IndexRefused {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl core::fmt::Display for IndexRefused {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         if self.line != 0 {
-            out.str("line ").int(self.line).str(", ");
+            write!(out, "{}{}{}", "line ", self.line, ", ")?;
         }
-        out.str("`").str(self.field.name()).str("`: ");
+        write!(out, "{}{}{}", "`", self.field.name(), "`: ")?;
         match &self.bad {
-            Bad::Alloc(why) => out.put_display(why),
-            Bad::Json { what, column } => out.str("not JSON at column ").int(*column).str(": ").put_display(what),
-            Bad::NotAnObject => out.str("not a JSON object"),
-            Bad::Missing => out.str("missing"),
-            Bad::Twice => out.str("given twice"),
-            Bad::WrongType => out.str("not of its type"),
-            Bad::NotAVersion => out.str("not a version"),
-            Bad::OtherCrate => out.str("of another crate than its file's"),
-            Bad::TooLarge { len, most } => out.str("of ").byte_count(*len).str(", past its limit of ").byte_count(*most),
-            Bad::TooManyLines { most } => out.str("more than ").int(*most).str(" lines"),
+            Bad::Alloc(why) => write!(out, "{}", why)?,
+            Bad::Json { what, column } => {
+                write!(out, "{}{}{}{}", "not JSON at column ", *column, ": ", what)?
+            }
+            Bad::NotAnObject => write!(out, "{}", "not a JSON object")?,
+            Bad::Missing => write!(out, "{}", "missing")?,
+            Bad::Twice => write!(out, "{}", "given twice")?,
+            Bad::WrongType => write!(out, "{}", "not of its type")?,
+            Bad::NotAVersion => write!(out, "{}", "not a version")?,
+            Bad::OtherCrate => write!(out, "{}", "of another crate than its file's")?,
+            Bad::TooLarge { len, most } => write!(
+                out,
+                "{}{}{}{}",
+                "of ",
+                format_args!("{} B", *len),
+                ", past its limit of ",
+                format_args!("{} B", *most)
+            )?,
+            Bad::TooManyLines { most } => write!(out, "{}{}{}", "more than ", *most, " lines")?,
         };
+        Ok(())
     }
 }
 
@@ -279,11 +297,11 @@ pub fn parse_in<'a>(
     bytes: &[u8],
     validator: Validator<'_>,
     limits: IndexLimits,
-    alloc: Alloc<'a>,
+    alloc: Global,
 ) -> Result<CapVec<u8>, IndexRefused> {
     let most = limits.most_bytes.min(IndexLimits::REAL.most_bytes);
-    if bytes.len().widen_to::<u64>() > most {
-        return Err(refused(0, Field::File, Bad::TooLarge { len: bytes.len().widen_to::<u64>(), most }));
+    if (bytes.len() as u64) > most {
+        return Err(refused(0, Field::File, Bad::TooLarge { len: (bytes.len() as u64), most }));
     }
     let most_lines = limits.most_lines.min(IndexLimits::REAL.most_lines);
     let mut table = Table::new_in(alloc);
@@ -296,16 +314,19 @@ pub fn parse_in<'a>(
         if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let row = u32::try_from(parsed.len())
-            .map_err(|_overflow| refused(no, Field::File, Bad::TooManyLines { most: most_lines }))?;
+        let row = u32::try_from(parsed.len()).map_err(|_overflow| {
+            refused(no, Field::File, Bad::TooManyLines { most: most_lines })
+        })?;
         if row >= most_lines {
             return Err(refused(no, Field::File, Bad::TooManyLines { most: most_lines }));
         }
         let version = Line { table: &mut table, no }.read(name, line)?;
         parsed.push((version, row, line));
     }
-    let mut order = { <CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(parsed.len()) }
-        .map_err(|why| refused(0, Field::File, Bad::Alloc(why.into())))?;
+    let mut order = CapVec::new();
+    order
+        .try_reserve_exact(parsed.len())
+        .map_err(|why| refused(0, Field::File, Bad::Alloc(why)))?;
     {
         let table = &table;
         let lookup = |row: u32| {
@@ -332,23 +353,25 @@ pub fn parse_in<'a>(
         }
     }
     drop(parsed);
-    table.into_record_in(order.as_slice(), name, validator, alloc)
+    table
+        .into_record_in(order.as_slice(), name, validator, alloc)
         .map_err(|bad| refused(0, Field::File, bad))
 }
 
 /// One line being read into the table.
-struct Line<'t, 'a> {
-    table: &'t mut Table<'a>,
+struct Line<'t> {
+    table: &'t mut Table,
     no: u32,
 }
 
-impl<'a> Line<'_, 'a> {
+impl Line<'_> {
     fn refused(&self, field: Field, bad: Bad) -> IndexRefused {
         refused(self.no, field, bad)
     }
 
     fn run(&self, field: Field, first: usize, end: usize) -> Result<Run, IndexRefused> {
-        let too_large = |_| self.refused(field, Bad::TooLarge { len: end.widen_to::<u64>(), most: u64::from(u32::MAX) });
+        let too_large =
+            |_| self.refused(field, Bad::TooLarge { len: (end as u64), most: u64::from(u32::MAX) });
         let first = u32::try_from(first).map_err(too_large)?;
         let end = u32::try_from(end).map_err(too_large)?;
         Ok(Run { first, count: end - first })
@@ -356,7 +379,9 @@ impl<'a> Line<'_, 'a> {
 
     fn parsed(&self, line: &[u8]) -> Result<serde_json::Value, IndexRefused> {
         serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(line).map_err(|error| {
-            if let Some(quoted) = error.to_string().strip_prefix("a key the object already has: ")
+            if let Some(quoted) = error
+                .to_string()
+                .strip_prefix("a key the object already has: ")
                 .and_then(|rest| rest.rsplit_once(" at line ").map(|(name, _)| name.to_string()))
             {
                 if let Ok(key) = serde_json::from_str::<alloc::string::String>(&quoted) {
@@ -367,19 +392,30 @@ impl<'a> Line<'_, 'a> {
             }
             json(self.no, error)
         })?;
-        let root: serde_json::Value = serde_json::from_slice(line).map_err(|error| json(self.no, error))?;
+        let root: serde_json::Value =
+            serde_json::from_slice(line).map_err(|error| json(self.no, error))?;
         fn valid(value: &serde_json::Value, depth: usize) -> bool {
             match value {
-                serde_json::Value::Array(items) => depth < MAX_LINE_DEPTH && items.iter().all(|item| valid(item, depth + 1)),
-                serde_json::Value::Object(fields) => depth < MAX_LINE_DEPTH && fields.values().all(|item| valid(item, depth + 1)),
+                serde_json::Value::Array(items) => {
+                    depth < MAX_LINE_DEPTH && items.iter().all(|item| valid(item, depth + 1))
+                }
+                serde_json::Value::Object(fields) => {
+                    depth < MAX_LINE_DEPTH && fields.values().all(|item| valid(item, depth + 1))
+                }
                 serde_json::Value::Number(number) => number.to_string().len() <= MAX_NUMBER_LEN,
-                serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::String(_) => true,
+                serde_json::Value::Null
+                | serde_json::Value::Bool(_)
+                | serde_json::Value::String(_) => true,
             }
         }
         if !valid(&root, 0) {
-            return Err(self.refused(Field::Json, Bad::Json {
-                what: "registry line exceeds JSON depth or number bound".into(), column: 0,
-            }));
+            return Err(self.refused(
+                Field::Json,
+                Bad::Json {
+                    what: "registry line exceeds JSON depth or number bound".into(),
+                    column: 0,
+                },
+            ));
         }
         Ok(root)
     }
@@ -415,7 +451,9 @@ impl<'a> Line<'_, 'a> {
             seen |= field.bit();
             match field {
                 Field::Name | Field::Vers => {
-                    let Some(text) = value.as_str() else { return Err(self.refused(field, Bad::WrongType)) };
+                    let Some(text) = value.as_str() else {
+                        return Err(self.refused(field, Bad::WrongType));
+                    };
                     let span = self.table.text(text).map_err(|bad| self.refused(field, bad))?;
                     if field == Field::Name { row.name = span } else { row.vers = span }
                 }
@@ -427,11 +465,15 @@ impl<'a> Line<'_, 'a> {
                     }
                 }
                 Field::Cksum => {
-                    let raw_fields: alloc::collections::BTreeMap<alloc::string::String, &serde_json::value::RawValue> =
-                        serde_json::from_slice(line).map_err(|error| json(self.no, error))?;
+                    let raw_fields: alloc::collections::BTreeMap<
+                        alloc::string::String,
+                        &serde_json::value::RawValue,
+                    > = serde_json::from_slice(line).map_err(|error| json(self.no, error))?;
                     let plain = value.as_str().is_some_and(|text| {
-                        raw_fields.get("cksum").is_some_and(|raw| raw.get().trim().strip_prefix('"')
-                            .and_then(|s| s.strip_suffix('"')) == Some(text))
+                        raw_fields.get("cksum").is_some_and(|raw| {
+                            raw.get().trim().strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+                                == Some(text)
+                        })
                     });
                     if let Some(sum) = value.as_str().filter(|_| plain).and_then(hex32) {
                         row.cksum = sum;
@@ -449,7 +491,9 @@ impl<'a> Line<'_, 'a> {
                 Field::Yanked => match value.as_bool() {
                     Some(on) => yanked = on,
                     None if value.is_null() => {}
-                    None => { invalid.get_or_insert(field); }
+                    None => {
+                        invalid.get_or_insert(field);
+                    }
                 },
                 Field::Links | Field::RustVersion | Field::Pubtime => {
                     if let Some(text) = value.as_str() {
@@ -458,15 +502,34 @@ impl<'a> Line<'_, 'a> {
                             Field::Links => row.links = span,
                             Field::RustVersion => row.rust_version = span,
                             Field::Pubtime => {
-                                if is_pubtime(self.table.str(span)) { row.pubtime = span }
-                                else { invalid.get_or_insert(field); }
+                                if is_pubtime(self.table.str(span)) {
+                                    row.pubtime = span
+                                } else {
+                                    invalid.get_or_insert(field);
+                                }
                             }
-                            Field::Json | Field::Name | Field::Vers | Field::Deps | Field::Cksum
-                            | Field::Features | Field::Features2 | Field::Yanked | Field::V
-                            | Field::Dep | Field::DepName | Field::DepReq | Field::DepFeatures
-                            | Field::DepOptional | Field::DepDefaultFeatures | Field::DepTarget
-                            | Field::DepKind | Field::DepRegistry | Field::DepPackage | Field::DepPublic
-                            | Field::DepArtifact | Field::File => {}
+                            Field::Json
+                            | Field::Name
+                            | Field::Vers
+                            | Field::Deps
+                            | Field::Cksum
+                            | Field::Features
+                            | Field::Features2
+                            | Field::Yanked
+                            | Field::V
+                            | Field::Dep
+                            | Field::DepName
+                            | Field::DepReq
+                            | Field::DepFeatures
+                            | Field::DepOptional
+                            | Field::DepDefaultFeatures
+                            | Field::DepTarget
+                            | Field::DepKind
+                            | Field::DepRegistry
+                            | Field::DepPackage
+                            | Field::DepPublic
+                            | Field::DepArtifact
+                            | Field::File => {}
                         }
                     } else if !value.is_null() {
                         invalid.get_or_insert(field);
@@ -475,11 +538,24 @@ impl<'a> Line<'_, 'a> {
                 Field::V => match value.as_u64().and_then(|n| u32::try_from(n).ok()) {
                     Some(v) => row.v = v,
                     None if value.is_null() => {}
-                    None => { invalid.get_or_insert(field); }
+                    None => {
+                        invalid.get_or_insert(field);
+                    }
                 },
-                Field::Json | Field::Dep | Field::DepName | Field::DepReq | Field::DepFeatures
-                | Field::DepOptional | Field::DepDefaultFeatures | Field::DepTarget | Field::DepKind
-                | Field::DepRegistry | Field::DepPackage | Field::DepPublic | Field::DepArtifact | Field::File => {
+                Field::Json
+                | Field::Dep
+                | Field::DepName
+                | Field::DepReq
+                | Field::DepFeatures
+                | Field::DepOptional
+                | Field::DepDefaultFeatures
+                | Field::DepTarget
+                | Field::DepKind
+                | Field::DepRegistry
+                | Field::DepPackage
+                | Field::DepPublic
+                | Field::DepArtifact
+                | Field::File => {
                     invalid.get_or_insert(field);
                 }
             }
@@ -528,7 +604,11 @@ impl<'a> Line<'_, 'a> {
         Ok(version)
     }
 
-    fn deps(&mut self, items: &[serde_json::Value], invalid: &mut Option<Field>) -> Result<(), IndexRefused> {
+    fn deps(
+        &mut self,
+        items: &[serde_json::Value],
+        invalid: &mut Option<Field>,
+    ) -> Result<(), IndexRefused> {
         for item in items {
             if let Some(fields) = item.as_object() {
                 self.dep(fields, invalid)?;
@@ -568,7 +648,11 @@ impl<'a> Line<'_, 'a> {
                 false => *flags &= !flag,
             };
             match field {
-                Field::DepName | Field::DepReq | Field::DepTarget | Field::DepRegistry | Field::DepPackage => {
+                Field::DepName
+                | Field::DepReq
+                | Field::DepTarget
+                | Field::DepRegistry
+                | Field::DepPackage => {
                     if let Some(text) = value.as_str() {
                         let span = self.table.text(text).map_err(|bad| self.refused(field, bad))?;
                         match field {
@@ -583,13 +667,33 @@ impl<'a> Line<'_, 'a> {
                             Field::DepTarget => dep.target = span,
                             Field::DepRegistry => dep.registry = span,
                             Field::DepPackage => dep.package = span,
-                            Field::Json | Field::Name | Field::Vers | Field::Deps | Field::Cksum
-                            | Field::Features | Field::Features2 | Field::Yanked | Field::Links
-                            | Field::RustVersion | Field::Pubtime | Field::V | Field::Dep
-                            | Field::DepFeatures | Field::DepOptional | Field::DepDefaultFeatures
-                            | Field::DepKind | Field::DepPublic | Field::DepArtifact | Field::File => {}
+                            Field::Json
+                            | Field::Name
+                            | Field::Vers
+                            | Field::Deps
+                            | Field::Cksum
+                            | Field::Features
+                            | Field::Features2
+                            | Field::Yanked
+                            | Field::Links
+                            | Field::RustVersion
+                            | Field::Pubtime
+                            | Field::V
+                            | Field::Dep
+                            | Field::DepFeatures
+                            | Field::DepOptional
+                            | Field::DepDefaultFeatures
+                            | Field::DepKind
+                            | Field::DepPublic
+                            | Field::DepArtifact
+                            | Field::File => {}
                         }
-                    } else if !(value.is_null() && matches!(field, Field::DepTarget | Field::DepRegistry | Field::DepPackage)) {
+                    } else if !(value.is_null()
+                        && matches!(
+                            field,
+                            Field::DepTarget | Field::DepRegistry | Field::DepPackage
+                        ))
+                    {
                         invalid.get_or_insert(field);
                         whole = false;
                     }
@@ -610,12 +714,28 @@ impl<'a> Line<'_, 'a> {
                             Field::DepOptional => FLAG_OPTIONAL,
                             Field::DepDefaultFeatures => FLAG_DEFAULT_FEATURES,
                             Field::DepPublic => FLAG_PUBLIC,
-                            Field::Json | Field::Name | Field::Vers | Field::Deps | Field::Cksum
-                            | Field::Features | Field::Features2 | Field::Yanked | Field::Links
-                            | Field::RustVersion | Field::Pubtime | Field::V | Field::Dep
-                            | Field::DepName | Field::DepReq | Field::DepFeatures | Field::DepTarget
-                            | Field::DepKind | Field::DepRegistry | Field::DepPackage
-                            | Field::DepArtifact | Field::File => 0,
+                            Field::Json
+                            | Field::Name
+                            | Field::Vers
+                            | Field::Deps
+                            | Field::Cksum
+                            | Field::Features
+                            | Field::Features2
+                            | Field::Yanked
+                            | Field::Links
+                            | Field::RustVersion
+                            | Field::Pubtime
+                            | Field::V
+                            | Field::Dep
+                            | Field::DepName
+                            | Field::DepReq
+                            | Field::DepFeatures
+                            | Field::DepTarget
+                            | Field::DepKind
+                            | Field::DepRegistry
+                            | Field::DepPackage
+                            | Field::DepArtifact
+                            | Field::File => 0,
                         };
                         set(&mut dep.flags, flag, on);
                     } else if !(field == Field::DepPublic && value.is_null()) {
@@ -643,9 +763,20 @@ impl<'a> Line<'_, 'a> {
                         whole = false;
                     }
                 }
-                Field::Json | Field::Name | Field::Vers | Field::Deps | Field::Cksum
-                | Field::Features | Field::Features2 | Field::Yanked | Field::Links
-                | Field::RustVersion | Field::Pubtime | Field::V | Field::Dep | Field::File => {
+                Field::Json
+                | Field::Name
+                | Field::Vers
+                | Field::Deps
+                | Field::Cksum
+                | Field::Features
+                | Field::Features2
+                | Field::Yanked
+                | Field::Links
+                | Field::RustVersion
+                | Field::Pubtime
+                | Field::V
+                | Field::Dep
+                | Field::File => {
                     invalid.get_or_insert(field);
                     whole = false;
                 }

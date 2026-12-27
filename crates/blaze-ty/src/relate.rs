@@ -18,8 +18,12 @@
 use crate::cx::{Outlives, RelFrame, TyCx};
 use crate::error::TypeError;
 use crate::flags::Flags;
-use crate::fold::{Hook, IN_ALIAS, RULE_SAME, Step, VarianceOf, ctx_of, element, position, var_node, variance_of};
-use crate::ids::{Arg, Const, Node, Region, TAG_CONST, TAG_LIST, TAG_REGION, TAG_TY, Ty, Universe, Variance, ix};
+use crate::fold::{
+    Hook, IN_ALIAS, RULE_SAME, Step, VarianceOf, ctx_of, element, position, var_node, variance_of,
+};
+use crate::ids::{
+    Arg, Const, Node, Region, TAG_CONST, TAG_LIST, TAG_REGION, TAG_TY, Ty, Universe, Variance, ix,
+};
 use crate::infer::{Table, Vars};
 use crate::kind::{self, Role, ct, re, ty};
 use crate::tys::Tys;
@@ -33,7 +37,7 @@ enum Aliases {
     Structural,
 }
 
-impl<'a> TyCx<'a> {
+impl TyCx {
     /// `a == b`. Binds variables and emits goals and region constraints; on an error, undoes
     /// everything it did. `Ok(false)`: nothing was bound.
     pub fn eq(&mut self, a: Arg, b: Arg, vo: &mut dyn VarianceOf) -> Result<bool, TypeError> {
@@ -46,7 +50,13 @@ impl<'a> TyCx<'a> {
     }
 
     /// `a` related to `b` with variance `v` (covariant: `a <: b`).
-    pub fn relate(&mut self, a: Arg, b: Arg, v: Variance, vo: &mut dyn VarianceOf) -> Result<bool, TypeError> {
+    pub fn relate(
+        &mut self,
+        a: Arg,
+        b: Arg,
+        v: Variance,
+        vo: &mut dyn VarianceOf,
+    ) -> Result<bool, TypeError> {
         self.relate_atomic(a.node(), b.node(), v, Aliases::Defer, vo)
     }
 
@@ -54,7 +64,12 @@ impl<'a> TyCx<'a> {
     /// and nothing deferred: no goal is emitted (rustc_type_ir/src/relate.rs,
     /// `StructurallyRelateAliases::Yes`, as solver_relating.rs's `relate_structurally` uses
     /// it). For the solver's alias code, which must not loop on its own goals.
-    pub fn unify_structurally(&mut self, a: Arg, b: Arg, vo: &mut dyn VarianceOf) -> Result<bool, TypeError> {
+    pub fn unify_structurally(
+        &mut self,
+        a: Arg,
+        b: Arg,
+        vo: &mut dyn VarianceOf,
+    ) -> Result<bool, TypeError> {
         self.relate_atomic(a.node(), b.node(), Variance::Invariant, Aliases::Structural, vo)
     }
 
@@ -84,7 +99,7 @@ impl<'a> TyCx<'a> {
     }
 
     fn push_rel(&mut self, a: Node, b: Node, v: Variance) {
-        { 
+        {
             self.rel.stack.push(RelFrame { a, b, def: 0, ctx: ctx_of(v), rule: RULE_SAME });
         }
     }
@@ -156,11 +171,15 @@ impl<'a> TyCx<'a> {
                 match v {
                     Variance::Covariant => {
                         let g = self.tys.pred_subtype(a, b);
-                        {  self.rel.goals.push(g); }
+                        {
+                            self.rel.goals.push(g);
+                        }
                     }
                     Variance::Contravariant => {
                         let g = self.tys.pred_subtype(b, a);
-                        {  self.rel.goals.push(g); }
+                        {
+                            self.rel.goals.push(g);
+                        }
                     }
                     Variance::Invariant => {
                         let (va, vb) = (self.var_of(a), self.var_of(b));
@@ -175,7 +194,9 @@ impl<'a> TyCx<'a> {
                 self.require_closed(a.node(), b.node())?;
                 let var = self.next_ty_var();
                 let g = self.tys.pred_projection(a.arg(), var.arg());
-                {  self.rel.goals.push(g); }
+                {
+                    self.rel.goals.push(g);
+                }
                 self.push_rel(var.node(), b.node(), v);
                 return Ok(());
             }
@@ -183,7 +204,9 @@ impl<'a> TyCx<'a> {
                 self.require_closed(b.node(), a.node())?;
                 let var = self.next_ty_var();
                 let g = self.tys.pred_projection(b.arg(), var.arg());
-                {  self.rel.goals.push(g); }
+                {
+                    self.rel.goals.push(g);
+                }
                 self.push_rel(a.node(), var.node(), v);
                 return Ok(());
             }
@@ -199,7 +222,14 @@ impl<'a> TyCx<'a> {
             }
             (_, ty::TY_VAR) => {
                 let vb = self.var_of(b);
-                let g = self.generalize(Table::Ty, vb, a.node(), v.xform(Variance::Contravariant), aliases, vo)?;
+                let g = self.generalize(
+                    Table::Ty,
+                    vb,
+                    a.node(),
+                    v.xform(Variance::Contravariant),
+                    aliases,
+                    vo,
+                )?;
                 self.vars.bind(Table::Ty, vb, g.index());
                 self.bound = true;
                 self.push_rel(a.node(), b.node(), v);
@@ -279,14 +309,26 @@ impl<'a> TyCx<'a> {
         let def = if d.a == Role::Def { a1 } else { 0 };
         if d.b == Role::Child {
             let (pv, rule) = position(a.tag(), k, true);
-            { 
-                self.rel.stack.push(RelFrame { a: Node(b1), b: Node(b2), def, ctx: ctx_of(v.xform(pv)), rule });
+            {
+                self.rel.stack.push(RelFrame {
+                    a: Node(b1),
+                    b: Node(b2),
+                    def,
+                    ctx: ctx_of(v.xform(pv)),
+                    rule,
+                });
             }
         }
         if d.a == Role::Child {
             let (pv, rule) = position(a.tag(), k, false);
-            { 
-                self.rel.stack.push(RelFrame { a: Node(a1), b: Node(a2), def, ctx: ctx_of(v.xform(pv)), rule });
+            {
+                self.rel.stack.push(RelFrame {
+                    a: Node(a1),
+                    b: Node(a2),
+                    def,
+                    ctx: ctx_of(v.xform(pv)),
+                    rule,
+                });
             }
         }
         Ok(())
@@ -302,11 +344,13 @@ impl<'a> TyCx<'a> {
             self.tainted = true;
             return Ok(());
         }
-        { 
+        {
             match v {
                 // `&'a u8 <: &'b u8` needs `'a: 'b`.
                 Variance::Covariant => self.rel.outlives.push(Outlives { longer: a, shorter: b }),
-                Variance::Contravariant => self.rel.outlives.push(Outlives { longer: b, shorter: a }),
+                Variance::Contravariant => {
+                    self.rel.outlives.push(Outlives { longer: b, shorter: a })
+                }
                 Variance::Invariant => {
                     self.rel.outlives.push(Outlives { longer: a, shorter: b });
                     self.rel.outlives.push(Outlives { longer: b, shorter: a });
@@ -318,7 +362,13 @@ impl<'a> TyCx<'a> {
     }
 
     /// `super_combine_consts`: consts are always equated.
-    fn relate_consts(&mut self, a: Const, b: Const, aliases: Aliases, vo: &mut dyn VarianceOf) -> Result<(), TypeError> {
+    fn relate_consts(
+        &mut self,
+        a: Const,
+        b: Const,
+        aliases: Aliases,
+        vo: &mut dyn VarianceOf,
+    ) -> Result<(), TypeError> {
         let a = self.shallow_resolve_const(a);
         let b = self.shallow_resolve_const(b);
         if a == b {
@@ -337,12 +387,15 @@ impl<'a> TyCx<'a> {
                 self.require_closed(b.node(), a.node())?;
                 let (alias, term) = if ka == ct::UNEVALUATED { (a, b) } else { (b, a) };
                 let g = self.tys.pred_projection(alias.arg(), term.arg());
-                {  self.rel.goals.push(g); }
+                {
+                    self.rel.goals.push(g);
+                }
                 return Ok(());
             }
             (ct::VAR, _) => {
                 let va = self.tys.ct.a(ix(a.0));
-                let g = self.generalize(Table::Const, va, b.node(), Variance::Invariant, aliases, vo)?;
+                let g =
+                    self.generalize(Table::Const, va, b.node(), Variance::Invariant, aliases, vo)?;
                 self.vars.bind(Table::Const, va, g.index());
                 self.bound = true;
                 self.push_rel(a.node(), b.node(), Variance::Invariant);
@@ -350,7 +403,8 @@ impl<'a> TyCx<'a> {
             }
             (_, ct::VAR) => {
                 let vb = self.tys.ct.a(ix(b.0));
-                let g = self.generalize(Table::Const, vb, a.node(), Variance::Invariant, aliases, vo)?;
+                let g =
+                    self.generalize(Table::Const, vb, a.node(), Variance::Invariant, aliases, vo)?;
                 self.vars.bind(Table::Const, vb, g.index());
                 self.bound = true;
                 self.push_rel(a.node(), b.node(), Variance::Invariant);
@@ -386,8 +440,12 @@ impl<'a> TyCx<'a> {
         }
         // Saturation can persist even past the binder that closes the term.
         self.eng.run(
-            &mut self.tys, &mut self.vars, &mut crate::AllInvariant, &mut Closed(mismatch),
-            term, ctx_of(Variance::Invariant),
+            &mut self.tys,
+            &mut self.vars,
+            &mut crate::AllInvariant,
+            &mut Closed(mismatch),
+            term,
+            ctx_of(Variance::Invariant),
         )?;
         Ok(())
     }
@@ -414,7 +472,8 @@ impl<'a> TyCx<'a> {
         }
         let root_node = var_node(&mut self.tys, table, root);
         self.require_closed(term, root_node)?;
-        let mut h = Generalize { table, root, root_node, u, structural: aliases == Aliases::Structural };
+        let mut h =
+            Generalize { table, root, root_node, u, structural: aliases == Aliases::Structural };
         self.eng.run(&mut self.tys, &mut self.vars, vo, &mut h, term, ctx_of(v))
     }
 }
@@ -428,7 +487,14 @@ impl Hook for Closed {
         !flags.escapes(depth)
     }
 
-    fn pre(&mut self, tys: &mut Tys<'_>, _: &mut Vars<'_>, n: Node, depth: u32, _: u8) -> Result<Step, TypeError> {
+    fn pre(
+        &mut self,
+        tys: &mut Tys,
+        _: &mut Vars,
+        n: Node,
+        depth: u32,
+        _: u8,
+    ) -> Result<Step, TypeError> {
         let (kind, index, _) = tys.raw(n);
         match (n.tag(), kind) {
             (TAG_TY, ty::BOUND) | (TAG_CONST, ct::BOUND) | (TAG_REGION, re::BOUND) => {
@@ -450,7 +516,15 @@ struct Generalize {
 
 impl Generalize {
     /// A variable of `t`: the occurs check, its value, or it kept or replaced.
-    fn var(&mut self, tys: &mut Tys<'_>, vars: &mut Vars<'_>, t: Table, w: u32, n: Node, ctx: u8) -> Result<Step, TypeError> {
+    fn var(
+        &mut self,
+        tys: &mut Tys,
+        vars: &mut Vars,
+        t: Table,
+        w: u32,
+        n: Node,
+        ctx: u8,
+    ) -> Result<Step, TypeError> {
         let r = vars.root(t, w);
         if t == self.table && r == self.root {
             return Err(TypeError::Cyclic { var: self.root_node, term: n });
@@ -484,9 +558,17 @@ impl Hook for Generalize {
         !f.has(Flags::INFER | Flags::PLACEHOLDER | Flags::FREE_REGIONS | Flags::NEEDS_NORMALIZE)
     }
 
-    fn pre(&mut self, tys: &mut Tys<'_>, vars: &mut Vars<'_>, n: Node, _depth: u32, ctx: u8) -> Result<Step, TypeError> {
+    fn pre(
+        &mut self,
+        tys: &mut Tys,
+        vars: &mut Vars,
+        n: Node,
+        _depth: u32,
+        ctx: u8,
+    ) -> Result<Step, TypeError> {
         let f = tys.node_flags(n);
-        if !f.has(Flags::INFER | Flags::PLACEHOLDER | Flags::FREE_REGIONS | Flags::NEEDS_NORMALIZE) {
+        if !f.has(Flags::INFER | Flags::PLACEHOLDER | Flags::FREE_REGIONS | Flags::NEEDS_NORMALIZE)
+        {
             return Ok(Step::Keep);
         }
         let (k, a, _) = tys.raw(n);
@@ -498,10 +580,18 @@ impl Hook for Generalize {
                     if self.u.can_name(Universe(a)) {
                         Ok(Step::Keep)
                     } else {
-                        Err(TypeError::Universe { var: self.root_node, placeholder: n, universe: self.u })
+                        Err(TypeError::Universe {
+                            var: self.root_node,
+                            placeholder: n,
+                            universe: self.u,
+                        })
                     }
                 }
-                _ if !self.structural && kind::is_unnormalized_alias(k) && ctx & IN_ALIAS == 0 && !f.escapes(0) => {
+                _ if !self.structural
+                    && kind::is_unnormalized_alias(k)
+                    && ctx & IN_ALIAS == 0
+                    && !f.escapes(0) =>
+                {
                     // The new solver replaces an alias by a variable, which relating then
                     // ties to the alias with a projection goal (`generalize_alias_ty`).
                     let nv = vars.new_var(Table::Ty, self.u);
@@ -528,7 +618,11 @@ impl Hook for Generalize {
                     if self.u.can_name(Universe(a)) {
                         Ok(Step::Keep)
                     } else {
-                        Err(TypeError::Universe { var: self.root_node, placeholder: n, universe: self.u })
+                        Err(TypeError::Universe {
+                            var: self.root_node,
+                            placeholder: n,
+                            universe: self.u,
+                        })
                     }
                 }
                 _ => Ok(Step::Descend),
@@ -545,7 +639,7 @@ impl Hook for Generalize {
 mod tests {
     #[test]
     fn structural_const_relation_visits_shared_pairs_once() {
-        let mut cx = crate::TyCx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = crate::TyCx::new_in();
         let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([2; 32])));
         let v = cx.next_const_var();
         let value = cx.tys.const_value(crate::Ty::BOOL, 1);
@@ -563,7 +657,7 @@ mod tests {
 
     #[test]
     fn inference_cannot_capture_a_signature_binder() {
-        let mut cx = crate::TyCx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = crate::TyCx::new_in();
         let v = cx.next_ty_var();
         let bound = cx.tys.bound(0, 0);
         let header = crate::FnHeader::new(0, false, false, 1);
@@ -586,7 +680,7 @@ mod tests {
 
     #[test]
     fn saturated_binder_flags_need_exact_depth() {
-        let mut cx = crate::TyCx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = crate::TyCx::new_in();
         let v = cx.next_ty_var();
         let mut t = cx.tys.bound(crate::Flags::OUTER_ANY, 0);
         let header = crate::FnHeader::new(0, false, false, 1);
@@ -602,7 +696,7 @@ mod tests {
 
     #[test]
     fn deferred_projections_cannot_escape_their_binder() {
-        let mut cx = crate::TyCx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = crate::TyCx::new_in();
         let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([1; 32])));
         let bound = cx.tys.bound(0, 0);
         let args = cx.tys.mk_ty_list(&[bound]);

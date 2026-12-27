@@ -4,8 +4,8 @@
 //! Reference for the forms: rustc_middle/src/ty/print/pretty.rs (cut to what a diagnostic
 //! needs; item names come from the caller, which knows them, through [`Names`]).
 
-use blaze_id::ItemKey;
 use alloc::vec::Vec;
+use blaze_id::ItemKey;
 
 use crate::ids::{Arg, Def, List, Mutability, Node, TAG_CONST, TAG_LIST, TAG_REGION, TAG_TY};
 use crate::tys::{AliasKind, ConstKind, PredKind, RegionKind, TyKind, Tys};
@@ -64,7 +64,7 @@ pub fn decimal(mut v: u128, out: &mut dyn Out) {
     loop {
         n -= 1;
         // `v % 10` is under 10.
-        buf[n] = b'0' + blaze_int::Int::truncate_to::<u8>(v % 10);
+        buf[n] = b'0' + ((v % 10) as u8);
         v /= 10;
         if v == 0 {
             break;
@@ -87,12 +87,12 @@ enum Item {
     ConstParam(u32),
 }
 
-struct Printer<'t, 'a> {
-    tys: &'t Tys<'a>,
+struct Printer<'t> {
+    tys: &'t Tys,
     stack: &'t mut Vec<Item>,
 }
 
-impl Printer<'_, '_> {
+impl Printer<'_> {
     fn push(&mut self, i: Item) {
         self.stack.push(i);
     }
@@ -140,9 +140,13 @@ impl Printer<'_, '_> {
         match self.tys.ty_kind(t) {
             TyKind::Bool => self.push(Text("bool")),
             TyKind::Char => self.push(Text("char")),
-            TyKind::Int(i) => self.push(Text(["isize", "i8", "i16", "i32", "i64", "i128"][crate::ids::ix(i.code())])),
-            TyKind::Uint(u) => self.push(Text(["usize", "u8", "u16", "u32", "u64", "u128"][crate::ids::ix(u.code())])),
-            TyKind::Float(f) => self.push(Text(["f16", "f32", "f64", "f128"][crate::ids::ix(f.code())])),
+            TyKind::Int(i) => self
+                .push(Text(["isize", "i8", "i16", "i32", "i64", "i128"][crate::ids::ix(i.code())])),
+            TyKind::Uint(u) => self
+                .push(Text(["usize", "u8", "u16", "u32", "u64", "u128"][crate::ids::ix(u.code())])),
+            TyKind::Float(f) => {
+                self.push(Text(["f16", "f32", "f64", "f128"][crate::ids::ix(f.code())]))
+            }
             TyKind::SubByteInt(sb) => {
                 self.seq(&[Text(if sb.signed { "i" } else { "u" }), Num(u128::from(sb.bits))]);
             }
@@ -151,9 +155,17 @@ impl Printer<'_, '_> {
             TyKind::Never => self.push(Text("!")),
             TyKind::Adt(d, l) | TyKind::FnDef(d, l) => self.path(d, l, 0),
             TyKind::Foreign(d) => self.push(Item::Def(d)),
-            TyKind::Array(e, c) => self.seq(&[Text("["), N(e.node()), Text("; "), N(c.node()), Text("]")]),
+            TyKind::Array(e, c) => {
+                self.seq(&[Text("["), N(e.node()), Text("; "), N(c.node()), Text("]")])
+            }
             TyKind::Slice(e) => self.seq(&[Text("["), N(e.node()), Text("]")]),
-            TyKind::Pat(b, l) => self.seq(&[Text("pattern_type!("), N(b.node()), Text(" is "), N(l.node()), Text(")")]),
+            TyKind::Pat(b, l) => self.seq(&[
+                Text("pattern_type!("),
+                N(b.node()),
+                Text(" is "),
+                N(l.node()),
+                Text(")"),
+            ]),
             TyKind::RawPtr(e, m) => {
                 let p = if m == Mutability::Mut { "*mut " } else { "*const " };
                 self.seq(&[Text(p), N(e.node())]);
@@ -225,9 +237,13 @@ impl Printer<'_, '_> {
                 }
             }
             TyKind::Param(i) => self.push(Item::TyParam(i)),
-            TyKind::Bound(d, v) => self.seq(&[Text("^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))]),
+            TyKind::Bound(d, v) => {
+                self.seq(&[Text("^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))])
+            }
             TyKind::Canonical(v) => self.seq(&[Text("^c"), Num(u128::from(v))]),
-            TyKind::Placeholder(u, v) => self.seq(&[Text("!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))]),
+            TyKind::Placeholder(u, v) => {
+                self.seq(&[Text("!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))])
+            }
             TyKind::TyVar(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("t")]),
             TyKind::IntVar(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("i")]),
             TyKind::FloatVar(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("f")]),
@@ -265,10 +281,16 @@ impl Printer<'_, '_> {
             PredKind::TypeOutlives(x, y) => self.seq(&[N(x.node()), Text(": "), N(y.node())]),
             PredKind::WellFormed(x) => self.seq(&[Text("wf("), a(x), Text(")")]),
             PredKind::ConstHasType(c, x) => self.seq(&[N(c.node()), Text(": "), N(x.node())]),
-            PredKind::ConstEvaluatable(c) => self.seq(&[Text("evaluatable("), N(c.node()), Text(")")]),
-            PredKind::Subtype(x, y) | PredKind::AliasSub(x, y) => self.seq(&[N(x.node()), Text(" <: "), N(y.node())]),
+            PredKind::ConstEvaluatable(c) => {
+                self.seq(&[Text("evaluatable("), N(c.node()), Text(")")])
+            }
+            PredKind::Subtype(x, y) | PredKind::AliasSub(x, y) => {
+                self.seq(&[N(x.node()), Text(" <: "), N(y.node())])
+            }
             PredKind::Coerce(x, y) => self.seq(&[N(x.node()), Text(" -> "), N(y.node())]),
-            PredKind::DynCompatible(d) => self.seq(&[Text("dyn-compatible("), Item::Def(d), Text(")")]),
+            PredKind::DynCompatible(d) => {
+                self.seq(&[Text("dyn-compatible("), Item::Def(d), Text(")")])
+            }
             PredKind::ConstEquate(x, y) => self.seq(&[N(x.node()), Text(" == "), N(y.node())]),
             PredKind::Ambiguous => self.push(Text("{ambiguous}")),
             PredKind::ExTrait(d, l) => self.path(d, l, 0),
@@ -295,8 +317,12 @@ impl Printer<'_, '_> {
         use Item::{Num, Text};
         match self.tys.region_kind(n.region()) {
             RegionKind::EarlyParam(i) => self.seq(&[Text("'"), Item::RegionParam(i)]),
-            RegionKind::Bound(d, v) => self.seq(&[Text("'^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))]),
-            RegionKind::LateParam(d, v) => self.seq(&[Text("'{"), Item::Def(d), Text(" "), Num(u128::from(v)), Text("}")]),
+            RegionKind::Bound(d, v) => {
+                self.seq(&[Text("'^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))])
+            }
+            RegionKind::LateParam(d, v) => {
+                self.seq(&[Text("'{"), Item::Def(d), Text(" "), Num(u128::from(v)), Text("}")])
+            }
             RegionKind::Static => self.push(Text("'static")),
             RegionKind::Var(v) => self.seq(&[Text("'?"), Num(u128::from(v))]),
             RegionKind::Placeholder(u, v) => {
@@ -313,8 +339,12 @@ impl Printer<'_, '_> {
         match self.tys.const_kind(n.konst()) {
             ConstKind::Param(i) => self.push(Item::ConstParam(i)),
             ConstKind::Var(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("c")]),
-            ConstKind::Bound(d, v) => self.seq(&[Text("^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))]),
-            ConstKind::Placeholder(u, v) => self.seq(&[Text("!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))]),
+            ConstKind::Bound(d, v) => {
+                self.seq(&[Text("^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))])
+            }
+            ConstKind::Placeholder(u, v) => {
+                self.seq(&[Text("!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))])
+            }
             ConstKind::Value(_, v) => self.push(Num(v)),
             ConstKind::Unevaluated(d, l) => self.wrapped("{const ", d, l),
             ConstKind::Error => self.push(Text("{const error}")),
@@ -324,8 +354,7 @@ impl Printer<'_, '_> {
 }
 
 /// Prints `n` (a type, region, const, predicate or list) to `out`.
-pub fn print(tys: &Tys<'_>, n: Node, names: &mut dyn Names, out: &mut dyn Out) {
-    let alloc = tys.allocator();
+pub fn print(tys: &Tys, n: Node, names: &mut dyn Names, out: &mut dyn Out) {
     // Names and Out are caller callbacks and may unwind during traversal.
     let mut stack = Vec::new();
     {

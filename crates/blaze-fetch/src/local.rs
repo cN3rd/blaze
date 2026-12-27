@@ -22,9 +22,9 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
+use alloc::alloc::Global;
 use alloc::vec::Vec;
-use blaze_text::{Put, Show, Writes as _};
+use core::fmt::Write as _;
 
 use crate::pack::Sink;
 use crate::plan::Unit;
@@ -48,7 +48,10 @@ fn is_lower_hex(text: &str, len: usize) -> bool {
 /// may share a crates.io crate's name and version, and blaze does not fetch other registries.
 /// The digest would refuse a wrong archive anyway; the rule keeps the tries few and named.
 pub fn crates_io_folder(folder: &str) -> bool {
-    let hash = match folder.strip_prefix("index.crates.io-").or_else(|| folder.strip_prefix("github.com-")) {
+    let hash = match folder
+        .strip_prefix("index.crates.io-")
+        .or_else(|| folder.strip_prefix("github.com-"))
+    {
         Some(hash) => hash,
         None => return false,
     };
@@ -71,7 +74,8 @@ pub struct ArchiveName {
 impl ArchiveName {
     pub fn as_str(&self) -> &str {
         // Only ASCII bytes are ever written (`archive_name`).
-        core::str::from_utf8(self.bytes.get(..usize::from(self.len)).unwrap_or_default()).unwrap_or("")
+        core::str::from_utf8(self.bytes.get(..usize::from(self.len)).unwrap_or_default())
+            .unwrap_or("")
     }
 }
 
@@ -106,29 +110,42 @@ impl AdoptRefused {
     }
 }
 
-impl Show for AdoptRefused {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl core::fmt::Display for AdoptRefused {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            AdoptRefused::NotACrate => out.str("a git commit is not a registry archive"),
-            AdoptRefused::NotGit => out.str("a registry crate is not a git commit"),
-            AdoptRefused::Name => out.str("its name or version is not one a file name is made of"),
-            AdoptRefused::Mismatch { want, got } => {
-                out.str("its sha256 is ").hex_bytes(got).str(", not the lock's ").hex_bytes(want)
+            AdoptRefused::NotACrate => write!(out, "{}", "a git commit is not a registry archive")?,
+            AdoptRefused::NotGit => write!(out, "{}", "a registry crate is not a git commit")?,
+            AdoptRefused::Name => {
+                write!(out, "{}", "its name or version is not one a file name is made of")?
             }
-            AdoptRefused::Unpack(why) => out.str("the lock's archive, refused unpacking: ").show(why),
+            AdoptRefused::Mismatch { want, got } => write!(
+                out,
+                "{}{}{}{}",
+                "its sha256 is ",
+                const_hex::display(got),
+                ", not the lock's ",
+                const_hex::display(want)
+            )?,
+            AdoptRefused::Unpack(why) => {
+                write!(out, "{}{}", "the lock's archive, refused unpacking: ", why)?
+            }
         };
+        Ok(())
     }
 }
 
 /// The file name of `unit`'s archive in cargo's cache.
-pub fn archive_name(unit: &Unit<'_, '_>) -> Result<ArchiveName, AdoptRefused> {
+pub fn archive_name(unit: &Unit<'_>) -> Result<ArchiveName, AdoptRefused> {
     let Unit::Crate { name, version, .. } = unit else {
         return Err(AdoptRefused::NotACrate);
     };
     let version = version.as_str();
-    let name_ok = (1..=PART_MOST).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    let name_ok = (1..=PART_MOST).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     let version_ok = (1..=PART_MOST).contains(&version.len())
-        && version.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'+' || b == b'-');
+        && version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'+' || b == b'-');
     if !name_ok || !version_ok {
         return Err(AdoptRefused::Name);
     }
@@ -150,26 +167,27 @@ pub fn archive_name(unit: &Unit<'_, '_>) -> Result<ArchiveName, AdoptRefused> {
 /// before a byte is inflated. The record equals, byte for byte, the one the network path makes of
 /// the same archive, and is filed at the same key.
 pub fn adopt_in<'a, S: Sink>(
-    unit: &Unit<'_, '_>,
+    unit: &Unit<'_>,
     archive: &[u8],
     limits: &Limits,
     out: S,
-    alloc: Alloc<'a>,
+    alloc: Global,
 ) -> Result<(S, Made), AdoptRefused> {
     let Unit::Crate { name, version, sha256, .. } = unit else {
         return Err(AdoptRefused::NotACrate);
     };
     let verified = unpack::VerifiedCrate::verify(archive, *sha256)
         .map_err(|got| AdoptRefused::Mismatch { want: *sha256, got })?;
-    unpack::verified_record_in(name, version.as_str(), verified, limits, out, alloc).map_err(AdoptRefused::Unpack)
+    unpack::verified_record_in(name, version.as_str(), verified, limits, out, alloc)
+        .map_err(AdoptRefused::Unpack)
 }
 
 /// [`adopt_in`], into the heap.
-pub fn adopt<'a>(
-    unit: &Unit<'_, '_>,
+pub fn adopt(
+    unit: &Unit<'_>,
     archive: &[u8],
     limits: &Limits,
-    alloc: Alloc<'a>,
+    alloc: Global,
 ) -> Result<(Vec<u8>, Made), AdoptRefused> {
     adopt_in(unit, archive, limits, Vec::new(), alloc)
 }
@@ -196,68 +214,74 @@ pub struct Try<'p> {
 }
 
 /// A unit and every place tried for it, for the finding that names them.
-pub struct Tried<'t, 'u, 'l, 'a> {
-    pub unit: &'u Unit<'l, 'a>,
+pub struct Tried<'t, 'u, 'l> {
+    pub unit: &'u Unit<'l>,
     pub tries: &'t [Try<'t>],
 }
 
-impl Show for Tried<'_, '_, '_, '_> {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
-        out.show(self.unit).str(": not on this machine");
+impl core::fmt::Display for Tried<'_, '_, '_> {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(out, "{}{}", self.unit, ": not on this machine")?;
         for (at, tried) in self.tries.iter().enumerate() {
-            out.str(if at == 0 { " (" } else { "; " }).str(tried.place).str(": ");
+            write!(out, "{}{}{}", if at == 0 { " (" } else { "; " }, tried.place, ": ")?;
             match &tried.miss {
-                Miss::Absent => out.str("absent"),
-                Miss::Unreadable => out.str("could not be read"),
-                Miss::Refused(why) => out.show(why),
+                Miss::Absent => write!(out, "{}", "absent")?,
+                Miss::Unreadable => write!(out, "{}", "could not be read")?,
+                Miss::Refused(why) => write!(out, "{}", why)?,
             };
         }
         if !self.tries.is_empty() {
-            out.str(")");
-        }
+            write!(out, "{}", ")")?;
+        };
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_manifest::lock::LockId;
-    use String as OwnString;
     use crate::tests::make_crate;
-    use blaze_text::Writes as _;
+    use alloc::alloc::Global;
+    use alloc::string::String as OwnString;
+    use blaze_manifest::lock::LockId;
+    use core::fmt::Write as _;
 
-    use super::{
-        AdoptRefused, Miss, Tried, Try, adopt, archive_name, crates_io_folder,
-    };
+    use super::{AdoptRefused, Miss, Tried, Try, adopt, archive_name, crates_io_folder};
     use crate::pack::PackView;
     use crate::plan::Unit;
     use crate::unpack::{self, Limits};
-
 
     #[test]
     fn an_archive_on_the_machine_is_adopted_only_by_the_locks_sha256() {
         let pinned = make_crate("c", "1.0.0", b"pub fn a() {}\n");
         let other = make_crate("c", "1.0.0", b"pub fn b() {}\n");
         let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(pinned.as_slice()));
-        let mut version = OwnString::new_in(blaze_own::testing::heap().alloc());
-        version.str("1.0.0");
+        let mut version = OwnString::new();
+        write!(version, "{}", "1.0.0").expect("writing formatted text");
         let unit = Unit::Crate { package: LockId(0), name: "c", version, sha256 };
         let limits = Limits::REAL;
 
         assert_eq!(archive_name(&unit).expect("a crate's file name").as_str(), "c-1.0.0.crate");
 
-        let (record, made) = adopt(&unit, pinned.as_slice(), &limits, blaze_own::testing::heap().alloc()).expect("the lock's archive is adopted");
-        let (network, _) = unpack::crate_record("c", "1.0.0", sha256, pinned.as_slice(), &limits, blaze_own::testing::heap().alloc())
-            .expect("the network path's record of the same bytes");
-        assert_eq!(record.as_slice(), network.as_slice(), "an adopted record is the network path's, byte for byte");
+        let (record, made) = adopt(&unit, pinned.as_slice(), &limits, Global)
+            .expect("the lock's archive is adopted");
+        let (network, _) =
+            unpack::crate_record("c", "1.0.0", sha256, pinned.as_slice(), &limits, Global)
+                .expect("the network path's record of the same bytes");
+        assert_eq!(
+            record.as_slice(),
+            network.as_slice(),
+            "an adopted record is the network path's, byte for byte"
+        );
         assert_eq!(made.files, 2);
-        let view = PackView::open_source(&unit.source(), record.as_slice()).expect("it opens under the lock's source id");
-        let file = view.read("src/lib.rs", blaze_own::testing::heap().alloc()).expect("reads src/lib.rs");
+        let view = PackView::open_source(&unit.source(), record.as_slice())
+            .expect("it opens under the lock's source id");
+        let file = view.read("src/lib.rs").expect("reads src/lib.rs");
         assert_eq!(file.expect("src/lib.rs present").bytes.as_slice(), b"pub fn a() {}\n");
 
         let got = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(other.as_slice()));
         assert_ne!(got, sha256);
         assert_eq!(
-            adopt(&unit, other.as_slice(), &limits, blaze_own::testing::heap().alloc()).map(|(_, made)| made),
+            adopt(&unit, other.as_slice(), &limits, Global).map(|(_, made)| made),
             Err(AdoptRefused::Mismatch { want: sha256, got }),
             "another archive under the lock's name is refused before it is inflated"
         );
@@ -265,10 +289,13 @@ mod tests {
         // The words a failure prints name the unit and every place tried.
         let tries = [
             Try { place: "index.crates.io-1949cf8c6b5b557f", miss: Miss::Absent },
-            Try { place: "github.com-1ecc6299db9ec823", miss: Miss::Refused(AdoptRefused::NotACrate) },
+            Try {
+                place: "github.com-1ecc6299db9ec823",
+                miss: Miss::Refused(AdoptRefused::NotACrate),
+            },
         ];
-        let mut words = OwnString::new_in(blaze_own::testing::heap().alloc());
-        words.show(&Tried { unit: &unit, tries: &tries });
+        let mut words = OwnString::new();
+        write!(words, "{}", &Tried { unit: &unit, tries: &tries }).expect("writing formatted text");
         assert_eq!(
             words.as_str(),
             "crate c 1.0.0: not on this machine (index.crates.io-1949cf8c6b5b557f: absent; github.com-1ecc6299db9ec823: a git commit is not a registry archive)"
@@ -289,15 +316,13 @@ mod tests {
         assert!(!crates_io_folder("index.crates.io-1949cf8c6b5b557"));
         assert!(!crates_io_folder("index.crates.io-1949cf8c6b5b557f/.."));
 
-        let git = Unit::Git { repo: "https://example.com/r", commit: crate::Oid([0; 20]), packages: 1 };
+        let git =
+            Unit::Git { repo: "https://example.com/r", commit: crate::Oid([0; 20]), packages: 1 };
         assert_eq!(archive_name(&git).map(|name| name.len), Err(AdoptRefused::NotACrate));
 
-        let mut version = OwnString::new_in(blaze_own::testing::heap().alloc());
-        version.str("1.0.0/../x");
+        let mut version = OwnString::new();
+        write!(version, "{}", "1.0.0/../x").expect("writing formatted text");
         let escape = Unit::Crate { package: LockId(0), name: "c", version, sha256: [0; 32] };
         assert_eq!(archive_name(&escape).map(|name| name.len), Err(AdoptRefused::Name));
-
-
     }
-
 }

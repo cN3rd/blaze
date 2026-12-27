@@ -6,8 +6,6 @@
 //! classes; a list's elements are `Arg`s. Child columns of every arena hold nodes, so one walk
 //! serves every class.
 
-use blaze_int::Int;
-
 /// The class of a node, in its two low bits.
 pub(crate) const TAG_TY: u32 = 0;
 /// A region.
@@ -460,7 +458,7 @@ pub(crate) fn ix(i: u32) -> usize {
 /// A column length as a row id, refused past [`MOST_ROWS`].
 #[inline(always)]
 pub(crate) fn row(len: usize) -> Option<u32> {
-    match blaze_int::len32(len) {
+    match u32::try_from(len) {
         Ok(n) if n <= MOST_ROWS => Some(n),
         Ok(_) | Err(_) => None,
     }
@@ -469,7 +467,7 @@ pub(crate) fn row(len: usize) -> Option<u32> {
 /// A small count as a `u8` (a rank, a kind), saturating.
 #[inline(always)]
 pub(crate) fn small(x: u32) -> u8 {
-    x.saturate::<u8>()
+    u8::try_from(x).unwrap_or(u8::MAX)
 }
 
 /// A `u8` as a column position.
@@ -499,7 +497,12 @@ pub(crate) const PRESETS: [u32; 4] = [Ty::PRESET, Region::PRESET, Const::PRESET,
 #[cfg(test)]
 #[test]
 fn largest_node_index_preserves_every_tag() {
-    for node in [Ty(MOST_ROWS).node(), Region(MOST_ROWS).node(), Const(MOST_ROWS).node(), List(MOST_ROWS).node()] {
+    for node in [
+        Ty(MOST_ROWS).node(),
+        Region(MOST_ROWS).node(),
+        Const(MOST_ROWS).node(),
+        List(MOST_ROWS).node(),
+    ] {
         assert_eq!(node.index(), MOST_ROWS);
     }
     assert_eq!(List(MOST_ROWS).node().bits(), u32::MAX);

@@ -31,12 +31,9 @@
 //!
 //! Iteration only: the worklist is a vector read from a cursor.
 
-use blaze_own::cap::VecCompat;
+use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
 
 use crate::Platform;
 use crate::ar::{self, ArError};
@@ -88,10 +85,23 @@ pub struct Pulled<'a> {
 /// symbols; `word` [`Plan::words`]; `index` [`Plan::imports`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Resolution {
-    Defined { object: u32, symbol: u32 },
-    Common { object: u32, symbol: u32, size: u64, align_log2: u8 },
-    Rust { word: u32 },
-    Import { index: u32, weak: bool },
+    Defined {
+        object: u32,
+        symbol: u32,
+    },
+    Common {
+        object: u32,
+        symbol: u32,
+        size: u64,
+        align_log2: u8,
+    },
+    Rust {
+        word: u32,
+    },
+    Import {
+        index: u32,
+        weak: bool,
+    },
     /// A name the linker defines (synthetic.rs: `___dso_handle`, a header, a boundary): no
     /// pulled member defines it and no Rust word is it; the layout gives its address from the
     /// name (layout.rs `Target::Linker`).
@@ -99,7 +109,9 @@ pub enum Resolution {
     /// A Linux glibc `libc_nonshared.a` stub synthesized into this image's `.text` so it passes
     /// this image's own `__dso_handle` and tail-calls its backing symbol (`stub.backing()`,
     /// resolved through `Plan::names` with normal object -> Rust word -> dynamic import order).
-    Nonshared { stub: crate::synthetic::NonsharedStub },
+    Nonshared {
+        stub: crate::synthetic::NonsharedStub,
+    },
 }
 
 /// The resolved link: what the layout (W3) and the record's builder (W7) take.
@@ -119,7 +131,7 @@ pub struct Plan<'a> {
 }
 
 /// Why the link was refused, naming the input, the member or the name, and the rule.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum ResolveError<'a> {
     /// The input is not an archive W1's reader takes.
     Ar { from: Origin<'a>, why: ArError },
@@ -131,8 +143,6 @@ pub enum ResolveError<'a> {
     RustAndNative { name: &'a [u8], from: Origin<'a> },
     /// A library resolved for another platform than the plan's (NATIVE.md 3.5).
     Library { name: &'a str, resolved_for: Platform },
-    /// An allocation was refused.
-    Alloc(AllocFailure),
     /// A length computation overflowed.
     Overflow { what: &'static str },
     /// A table index or count cannot be represented.
@@ -152,7 +162,7 @@ pub const VERBATIM: u8 = 0x01;
 
 /// `name` as the platform's symbol tables write it: a leading `_` on Mach-O, as is on ELF; a
 /// name that begins with [`VERBATIM`] is the rest, as is, on both.
-pub fn mangle<'a>(platform: Platform, name: &str, alloc: Alloc<'a>) -> Result<Vec<u8>, ResolveError<'a>> {
+pub fn mangle<'a>(platform: Platform, name: &str) -> Result<Vec<u8>, ResolveError<'a>> {
     let (prefix, rest): (&[u8], &[u8]) = match name.as_bytes().split_first() {
         Some((&VERBATIM, rest)) => (b"", rest),
         Some(_) | None => match platform {
@@ -161,11 +171,13 @@ pub fn mangle<'a>(platform: Platform, name: &str, alloc: Alloc<'a>) -> Result<Ve
         },
     };
     {
-        let len = prefix.len().checked_add(rest.len()).ok_or(ResolveError::Overflow { what: "mangled symbol length" })?;
-        let out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map_err(blaze_own::AllocFailure::from).map_err(ResolveError::Alloc)?;
-        let mut out = out;
-        out.try_extend_from_slice(prefix).map_err(ResolveError::Alloc)?;
-        out.try_extend_from_slice(rest).map_err(ResolveError::Alloc)?;
+        let len = prefix
+            .len()
+            .checked_add(rest.len())
+            .ok_or(ResolveError::Overflow { what: "mangled symbol length" })?;
+        let mut out = Vec::with_capacity(len);
+        out.extend_from_slice(prefix);
+        out.extend_from_slice(rest);
         Ok(out)
     }
 }
@@ -178,17 +190,18 @@ pub fn plan<'a>(
     inputs: &[Input<'a>],
     wanted: Wanted<'a>,
     seed: FixedState,
-    alloc: Alloc<'a>,
 ) -> Result<Plan<'a>, ResolveError<'a>> {
     for &library in wanted.libraries {
         if library.platform() != platform {
-            return Err(ResolveError::Library { name: library.library().name, resolved_for: library.platform() });
+            return Err(ResolveError::Library {
+                name: library.library().name,
+                resolved_for: library.platform(),
+            });
         }
     }
-    let libraries = { blaze_own::cap::try_to_vec(wanted.libraries) }.map_err(ResolveError::Alloc)?;
+    let libraries = wanted.libraries.to_vec();
 
-    // Only the plan escapes. Keep the worklist and the unpulled objects under
-    // guards for every refusal as well as the successful handoff.
+    // Only the plan escapes; the worklist and unpulled objects are local.
     let mut plan = Plan {
         libraries,
         objects: Vec::new(),
@@ -204,15 +217,15 @@ pub fn plan<'a>(
         platform,
         inputs,
         slots: &mut slots,
-        lazy: Map::with_hasher_in(seed.clone(), alloc),
-        rust: Map::with_hasher_in(seed.clone(), alloc),
-        names: Map::with_hasher_in(seed.clone(), alloc),
+        lazy: Map::with_hasher(seed.clone()),
+        rust: Map::with_hasher(seed.clone()),
+        names: Map::with_hasher(seed.clone()),
         name_order: &mut name_order,
-        groups: Map::with_hasher_in(seed, alloc),
+        groups: Map::with_hasher(seed),
         queue: &mut queue,
         plan: &mut plan,
     };
-    ({ resolver.resolve(wanted, alloc) })?;
+    ({ resolver.resolve(wanted) })?;
     Ok(plan)
 }
 
@@ -246,7 +259,8 @@ struct NameState<'a> {
     queued: bool,
 }
 
-const UNKNOWN: NameState<'static> = NameState { def: None, root_ref: false, member_ref: false, strong_ref: false, queued: false };
+const UNKNOWN: NameState<'static> =
+    NameState { def: None, root_ref: false, member_ref: false, strong_ref: false, queued: false };
 
 /// One readable object: an archive member or a plain object, not yet pulled while `object` is
 /// `Some`.
@@ -258,7 +272,7 @@ struct Slot<'a> {
     object: Option<Object<'a>>,
 }
 
-type Table<'a, V> = Map<&'a [u8], V, FixedState, Alloc<'a>>;
+type Table<'a, V> = Map<&'a [u8], V, FixedState>;
 
 struct Resolver<'i, 'a> {
     platform: Platform,
@@ -287,7 +301,7 @@ fn index_dropped(dropped: &mut [(u32, u32)], start: usize) -> Option<&[(u32, u32
 fn name_state<'m, 'a>(
     names: &'m mut Table<'a, NameState<'a>>,
     order: &mut Vec<&'a [u8]>,
-    name: &'a [u8]
+    name: &'a [u8],
 ) -> Result<&'m mut NameState<'a>, ResolveError<'a>> {
     let mut fresh = false;
     let state = names.entry(name).or_insert_with(|| {
@@ -306,27 +320,45 @@ fn weak_bind(bind: Bind) -> bool {
 }
 
 /// The ELF gABI gives a global tentative definition priority over a weak definition.
-fn merge<'a>(platform: Platform, name: &'a [u8], old: Definition<'a>, new: Definition<'a>) -> Result<Definition<'a>, ResolveError<'a>> {
+fn merge<'a>(
+    platform: Platform,
+    name: &'a [u8],
+    old: Definition<'a>,
+    new: Definition<'a>,
+) -> Result<Definition<'a>, ResolveError<'a>> {
     match (old.strength, new.strength) {
-        (Strength::Strong, Strength::Strong) => Err(ResolveError::Duplicate { name, first: old.from, second: new.from }),
-        (Strength::Strong, Strength::Weak | Strength::Common { .. }) | (Strength::Weak, Strength::Weak) => Ok(old),
+        (Strength::Strong, Strength::Strong) => {
+            Err(ResolveError::Duplicate { name, first: old.from, second: new.from })
+        }
+        (Strength::Strong, Strength::Weak | Strength::Common { .. })
+        | (Strength::Weak, Strength::Weak) => Ok(old),
         (Strength::Weak | Strength::Common { .. }, Strength::Strong) => Ok(new),
-        (Strength::Weak, Strength::Common { .. }) => Ok(if platform.is_linux() { new } else { old }),
-        (Strength::Common { .. }, Strength::Weak) => Ok(if platform.is_linux() { old } else { new }),
-        (Strength::Common { size: a, align_log2: x }, Strength::Common { size: b, align_log2: y }) => {
+        (Strength::Weak, Strength::Common { .. }) => {
+            Ok(if platform.is_linux() { new } else { old })
+        }
+        (Strength::Common { .. }, Strength::Weak) => {
+            Ok(if platform.is_linux() { old } else { new })
+        }
+        (
+            Strength::Common { size: a, align_log2: x },
+            Strength::Common { size: b, align_log2: y },
+        ) => {
             let keep = if b > a { new } else { old };
-            Ok(Definition { strength: Strength::Common { size: a.max(b), align_log2: x.max(y) }, ..keep })
+            Ok(Definition {
+                strength: Strength::Common { size: a.max(b), align_log2: x.max(y) },
+                ..keep
+            })
         }
     }
 }
 
 impl<'i, 'a> Resolver<'i, 'a> {
-    fn resolve(mut self, wanted: Wanted<'a>, alloc: Alloc<'a>) -> Result<(), ResolveError<'a>> {
+    fn resolve(mut self, wanted: Wanted<'a>) -> Result<(), ResolveError<'a>> {
         for &name in wanted.rust {
             self.rust.entry(name).or_insert(());
         }
         let mut eager = Vec::new();
-        self.read_inputs(&mut eager, alloc)?;
+        self.read_inputs(&mut eager)?;
         for &root in wanted.roots {
             let state = name_state(&mut self.names, self.name_order, root)?;
             state.root_ref = true;
@@ -336,39 +368,50 @@ impl<'i, 'a> Resolver<'i, 'a> {
             }
         }
         for &slot in eager.iter() {
-            self.pull(slot, alloc)?;
+            self.pull(slot)?;
         }
-        self.drain_queue(alloc)?;
-        self.pull_nonshared_backings(alloc)?;
-        self.finish(alloc)
+        self.drain_queue()?;
+        self.pull_nonshared_backings()?;
+        self.finish()
     }
 
     /// Reads every input in link order into slots; fills the lazy table from the members of the
     /// archives that are not whole; records the slots pulled whatever the roots (plain objects
     /// and whole archives' members), in link order.
-    fn read_inputs(&mut self, eager: &mut Vec<u32>, alloc: Alloc<'a>) -> Result<(), ResolveError<'a>> {
+    fn read_inputs(&mut self, eager: &mut Vec<u32>) -> Result<(), ResolveError<'a>> {
         let inputs = self.inputs;
         for (index, input) in inputs.iter().enumerate() {
-            let limit = |what| move |cause| ResolveError::InputOverflow { from: input.from, what, cause };
+            let limit =
+                |what| move |cause| ResolveError::InputOverflow { from: input.from, what, cause };
             let input_index = u32::try_from(index).map_err(limit("input index"))?;
             match input.kind {
                 InputKind::Object => {
-                    let object = object::read(self.platform, input.bytes, alloc).map_err(|why| ResolveError::Read {
-                        from: input.from,
-                        member: input.from.file.as_bytes(),
-                        why,
+                    let object = object::read(self.platform, input.bytes).map_err(|why| {
+                        ResolveError::Read {
+                            from: input.from,
+                            member: input.from.file.as_bytes(),
+                            why,
+                        }
                     })?;
-                    let slot = self.add_slot(Slot { input: input_index, member: u32::MAX, name: input.from.file.as_bytes(), object: Some(object) }, input.from, alloc)?;
+                    let slot = self.add_slot(
+                        Slot {
+                            input: input_index,
+                            member: u32::MAX,
+                            name: input.from.file.as_bytes(),
+                            object: Some(object),
+                        },
+                        input.from,
+                    )?;
                     eager.push(slot);
                 }
                 InputKind::Archive { whole } => {
-                    let archive = ar::read(input.bytes).map_err(|why| ResolveError::Ar { from: input.from, why })?;
+                    let archive = ar::read(input.bytes)
+                        .map_err(|why| ResolveError::Ar { from: input.from, why })?;
                     for (position, member) in archive.members.iter().enumerate() {
-                        let member_index = u32::try_from(position).map_err(limit("archive member index"))?;
-                        let object = object::read(self.platform, member.bytes, alloc).map_err(|why| ResolveError::Read {
-                            from: input.from,
-                            member: member.name,
-                            why,
+                        let member_index =
+                            u32::try_from(position).map_err(limit("archive member index"))?;
+                        let object = object::read(self.platform, member.bytes).map_err(|why| {
+                            ResolveError::Read { from: input.from, member: member.name, why }
                         })?;
                         let object = object;
                         let slot = u32::try_from(self.slots.len()).map_err(limit("slot index"))?;
@@ -376,14 +419,23 @@ impl<'i, 'a> Resolver<'i, 'a> {
                             eager.push(slot);
                         } else {
                             for symbol in object.symbols.iter() {
-                                let defines = matches!(symbol.def, Def::In { .. } | Def::Absolute(_));
+                                let defines =
+                                    matches!(symbol.def, Def::In { .. } | Def::Absolute(_));
                                 if defines && matches!(symbol.bind, Bind::Global | Bind::Weak) {
                                     // First archive in link order wins: an existing entry is kept.
                                     self.lazy.entry(symbol.name).or_insert(slot);
                                 }
                             }
                         }
-                        self.add_slot(Slot { input: input_index, member: member_index, name: member.name, object: Some(object) }, input.from, alloc)?;
+                        self.add_slot(
+                            Slot {
+                                input: input_index,
+                                member: member_index,
+                                name: member.name,
+                                object: Some(object),
+                            },
+                            input.from,
+                        )?;
                     }
                 }
             }
@@ -391,24 +443,27 @@ impl<'i, 'a> Resolver<'i, 'a> {
         Ok(())
     }
 
-    fn add_slot(&mut self, slot: Slot<'a>, from: Origin<'a>, alloc: Alloc<'_>) -> Result<u32, ResolveError<'a>> {
+    fn add_slot(&mut self, slot: Slot<'a>, from: Origin<'a>) -> Result<u32, ResolveError<'a>> {
         let slot = slot;
-        let index = u32::try_from(self.slots.len()).map_err(|cause| ResolveError::InputOverflow { from, what: "slot index", cause })?;
+        let index = u32::try_from(self.slots.len())
+            .map_err(|cause| ResolveError::InputOverflow { from, what: "slot index", cause })?;
         self.slots.push(slot);
         Ok(index)
     }
 
     /// Pops the worklist in FIFO order until it is empty; a name that is neither defined nor a
     /// Rust export and is lazy pulls its member.
-    fn drain_queue(&mut self, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
+    fn drain_queue(&mut self) -> Result<(), ResolveError<'a>> {
         let mut head = 0;
         while let Some(&name) = self.queue.get(head) {
             head += 1;
-            if matches!(self.names.get(&name), Some(state) if state.def.is_some()) || self.rust.contains_key(&name) {
+            if matches!(self.names.get(&name), Some(state) if state.def.is_some())
+                || self.rust.contains_key(&name)
+            {
                 continue;
             }
             if let Some(&slot) = self.lazy.get(&name) {
-                self.pull(slot, alloc)?;
+                self.pull(slot)?;
             }
         }
         Ok(())
@@ -416,14 +471,19 @@ impl<'i, 'a> Resolver<'i, 'a> {
 
     /// Pulls one slot (nothing when it is pulled already): its COMDAT groups first, then its
     /// global definitions, then its undefined references onto the worklist.
-    fn pull(&mut self, slot: u32, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
-        let Resolver { platform, inputs, slots, rust, names, name_order, groups, queue, plan, .. } = self;
+    fn pull(&mut self, slot: u32) -> Result<(), ResolveError<'a>> {
+        let Resolver {
+            platform, inputs, slots, rust, names, name_order, groups, queue, plan, ..
+        } = self;
         let Plan { objects, dropped, .. } = plan;
         // `slot` came from `add_slot` (the lazy table or the eager list): always in range.
-        let slot = usize::try_from(slot).map_err(|cause| ResolveError::Integer { what: "slot index", cause })?;
+        let slot = usize::try_from(slot)
+            .map_err(|cause| ResolveError::Integer { what: "slot index", cause })?;
         let entry = slots.get_mut(slot).ok_or(ResolveError::Inconsistent { table: "slots" })?;
-        let input_index = usize::try_from(entry.input).map_err(|cause| ResolveError::Integer { what: "input index", cause })?;
-        let from = inputs.get(input_index).ok_or(ResolveError::Inconsistent { table: "inputs" })?.from;
+        let input_index = usize::try_from(entry.input)
+            .map_err(|cause| ResolveError::Integer { what: "input index", cause })?;
+        let from =
+            inputs.get(input_index).ok_or(ResolveError::Inconsistent { table: "inputs" })?.from;
         let Some(object) = entry.object.take() else {
             return Ok(());
         };
@@ -436,14 +496,15 @@ impl<'i, 'a> Resolver<'i, 'a> {
             }
         };
         objects.push(Pulled { input, member, name, object });
-        let object = &objects.last().ok_or(ResolveError::Inconsistent { table: "pulled objects" })?.object;
+        let object =
+            &objects.last().ok_or(ResolveError::Inconsistent { table: "pulled objects" })?.object;
 
         let start = dropped.len();
         for group in object.groups.iter() {
             let mut fresh = false;
             groups.entry(group.signature).or_insert_with(|| {
-                    fresh = true;
-                });
+                fresh = true;
+            });
             if !fresh {
                 for &section in group.sections.iter() {
                     dropped.push((index, section));
@@ -454,13 +515,17 @@ impl<'i, 'a> Resolver<'i, 'a> {
         let here = index_dropped(dropped, start).ok_or(ResolveError::Read {
             from,
             member: name,
-            why: ReadError::Malformed { what: "COMDAT run starts past the dropped sections", at: 0 },
+            why: ReadError::Malformed {
+                what: "COMDAT run starts past the dropped sections",
+                at: 0,
+            },
         })?;
         for (position, symbol) in object.symbols.iter().enumerate() {
             if symbol.bind == Bind::Local {
                 continue;
             }
-            if matches!(symbol.def, Def::In { section, .. } if here.binary_search(&(index, section)).is_ok()) {
+            if matches!(symbol.def, Def::In { section, .. } if here.binary_search(&(index, section)).is_ok())
+            {
                 continue;
             }
             let name = symbol.name;
@@ -510,7 +575,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
     /// pulled object or Rust export), records a strong undefined reference to `stub.backing()`
     /// and drains the archive pull queue so backing symbols resolve through the exact same
     /// pulled-object -> Rust-export -> dynamic-import precedence as a real archive member.
-    fn pull_nonshared_backings(&mut self, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
+    fn pull_nonshared_backings(&mut self) -> Result<(), ResolveError<'a>> {
         use crate::synthetic::NonsharedStub;
 
         if !self.platform.is_linux() {
@@ -520,14 +585,16 @@ impl<'i, 'a> Resolver<'i, 'a> {
         loop {
             backings.clear();
             for &name in self.name_order.iter() {
-                let state = self.names.get(&name).ok_or(ResolveError::Inconsistent { table: "names" })?;
+                let state =
+                    self.names.get(&name).ok_or(ResolveError::Inconsistent { table: "names" })?;
                 if state.def.is_none()
                     && !self.rust.contains_key(&name)
                     && (state.strong_ref || state.root_ref)
                 {
                     let Some(stub) = NonsharedStub::of(self.platform, name) else { continue };
                     let backing = stub.backing();
-                    let already = matches!(self.names.get(&backing), Some(b) if b.member_ref && b.strong_ref);
+                    let already =
+                        matches!(self.names.get(&backing), Some(b) if b.member_ref && b.strong_ref);
                     if !already {
                         backings.push(backing);
                     }
@@ -547,13 +614,13 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     self.queue.push(backing);
                 }
             }
-            self.drain_queue(alloc)?;
+            self.drain_queue()?;
         }
     }
 
     /// The plan: names sorted, words and imports sorted, each name's index into them assigned by
     /// walking the sorted lists together (both are subsequences of the sorted names).
-    fn finish(self, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
+    fn finish(self) -> Result<(), ResolveError<'a>> {
         use crate::synthetic::NonsharedStub;
 
         // Layout always exports the descriptor. A second definition would give
@@ -569,7 +636,8 @@ impl<'i, 'a> Resolver<'i, 'a> {
 
         let mut active_stubs = Vec::new();
         for &name in self.name_order.iter() {
-            let state = self.names.get(&name).ok_or(ResolveError::Inconsistent { table: "names" })?;
+            let state =
+                self.names.get(&name).ok_or(ResolveError::Inconsistent { table: "names" })?;
             if state.def.is_none()
                 && !self.rust.contains_key(&name)
                 && (state.strong_ref || state.root_ref)
@@ -581,15 +649,24 @@ impl<'i, 'a> Resolver<'i, 'a> {
         active_stubs.sort_unstable();
         active_stubs.dedup();
         let Plan { names, words, imports, objects, dropped, .. } = self.plan;
-        let mut sections = Map::with_hasher_in(FixedState::default(), alloc);
+        let mut sections = Map::with_hasher(FixedState::default());
         let mut indexed = false;
         for &name in self.name_order.iter() {
-            let state = self.names.get(&name).ok_or(ResolveError::Inconsistent { table: "names" })?;
+            let state =
+                self.names.get(&name).ok_or(ResolveError::Inconsistent { table: "names" })?;
             let resolution = match state.def {
-                Some(Definition { object, symbol, strength: Strength::Common { size, align_log2 }, .. }) => {
-                    Resolution::Common { object, symbol, size, align_log2 }
-                }
-                Some(Definition { object, symbol, strength: Strength::Strong | Strength::Weak, .. }) => Resolution::Defined { object, symbol },
+                Some(Definition {
+                    object,
+                    symbol,
+                    strength: Strength::Common { size, align_log2 },
+                    ..
+                }) => Resolution::Common { object, symbol, size, align_log2 },
+                Some(Definition {
+                    object,
+                    symbol,
+                    strength: Strength::Strong | Strength::Weak,
+                    ..
+                }) => Resolution::Defined { object, symbol },
                 None if self.rust.contains_key(&name) => {
                     let overridden_alias = matches!(NonsharedStub::of(self.platform, name), Some(s) if active_stubs.binary_search(&s).is_ok());
                     if !state.member_ref && !overridden_alias {
@@ -603,7 +680,8 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 // or explicitly requested as a runtime root (preserving weak undefined probes
                 // like `if (pthread_atfork != NULL)` as unresolved weak imports). Once a member
                 // stub is active, every non-overridden alias resolves to it too.
-                None if matches!(NonsharedStub::of(self.platform, name), Some(s) if active_stubs.binary_search(&s).is_ok()) => {
+                None if matches!(NonsharedStub::of(self.platform, name), Some(s) if active_stubs.binary_search(&s).is_ok()) =>
+                {
                     let Some(stub) = NonsharedStub::of(self.platform, name) else {
                         continue;
                     };
@@ -615,16 +693,23 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 // image exports the boundary for Rust callers; otherwise bound through the image
                 // handle.
                 None if !state.member_ref => {
-                    let Some(crate::synthetic::Synthetic::Section { segment, section, .. }) = crate::synthetic::of(self.platform, name) else {
+                    let Some(crate::synthetic::Synthetic::Section { segment, section, .. }) =
+                        crate::synthetic::of(self.platform, name)
+                    else {
                         continue;
                     };
                     // Build once, only if a boundary root needs it. Both indices were
                     // bounded when the object and its section headers were read.
                     if !indexed {
                         for (o, pulled) in objects.iter().enumerate() {
-                            let o = u32::try_from(o).map_err(|cause| ResolveError::Integer { what: "object index", cause })?;
+                            let o = u32::try_from(o).map_err(|cause| ResolveError::Integer {
+                                what: "object index",
+                                cause,
+                            })?;
                             for (s, sec) in pulled.object.sections.iter().enumerate() {
-                                let s = u32::try_from(s).map_err(|cause| ResolveError::Integer { what: "section index", cause })?;
+                                let s = u32::try_from(s).map_err(|cause| {
+                                    ResolveError::Integer { what: "section index", cause }
+                                })?;
                                 if dropped.binary_search(&(o, s)).is_err() {
                                     let key = (sec.segment, sec.name);
                                     sections.entry(key).or_insert(());
@@ -665,7 +750,8 @@ impl<'i, 'a> Resolver<'i, 'a> {
             }
         }
         // Words and imports are disjoint subsequences of this 32-bit index space.
-        u32::try_from(names.len()).map_err(|cause| ResolveError::Integer { what: "name count", cause })?;
+        u32::try_from(names.len())
+            .map_err(|cause| ResolveError::Integer { what: "name count", cause })?;
         names.sort_unstable_by(|a, b| a.0.cmp(b.0));
         words.sort_unstable();
         imports.sort_unstable();
@@ -680,7 +766,10 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     *index = next_import;
                     next_import += 1;
                 }
-                Resolution::Defined { .. } | Resolution::Common { .. } | Resolution::Linker | Resolution::Nonshared { .. } => {}
+                Resolution::Defined { .. }
+                | Resolution::Common { .. }
+                | Resolution::Linker
+                | Resolution::Nonshared { .. } => {}
             }
         }
         Ok(())
@@ -695,11 +784,17 @@ mod tests {
     fn elf_common_beats_weak_in_either_order() {
         let from = Origin { package: "test", file: "defs.o" };
         let weak = Definition { object: 0, symbol: 0, strength: Strength::Weak, from };
-        let common = Definition { object: 1, strength: Strength::Common { size: 8, align_log2: 3 }, ..weak };
+        let common =
+            Definition { object: 1, strength: Strength::Common { size: 8, align_log2: 3 }, ..weak };
         let strong = Definition { object: 2, strength: Strength::Strong, ..weak };
         let other = Definition { object: 3, ..weak };
-        for (first, second, winner) in [(weak, common, 1), (common, weak, 1), (weak, strong, 2), (weak, other, 0)] {
-            assert_eq!(merge(Platform::LinuxX86_64, b"x", first, second).expect("winner").object, winner);
+        for (first, second, winner) in
+            [(weak, common, 1), (common, weak, 1), (weak, strong, 2), (weak, other, 0)]
+        {
+            assert_eq!(
+                merge(Platform::LinuxX86_64, b"x", first, second).expect("winner").object,
+                winner
+            );
         }
     }
 

@@ -332,27 +332,18 @@ impl NumericContract {
     pub const MAX_FAST_EXP_ULP: u8 = 8;
 
     /// Strict IEEE 754 deterministic contract: native precision, no relaxations, `0` ULP error.
-    pub const STRICT: Self = Self {
-        accum: AccumTy::Native,
-        flags: NumericFlags::STRICT,
-        fast_exp_ulp: 0,
-    };
+    pub const STRICT: Self =
+        Self { accum: AccumTy::Native, flags: NumericFlags::STRICT, fast_exp_ulp: 0 };
 
     /// Reassociative `f32`-accumulating contract enabling parallel/online tree reductions without
     /// FMA contraction or transcendental approximation.
-    pub const REASSOCIATIVE_F32: Self = Self {
-        accum: AccumTy::F32,
-        flags: NumericFlags::REASSOCIATE,
-        fast_exp_ulp: 0,
-    };
+    pub const REASSOCIATIVE_F32: Self =
+        Self { accum: AccumTy::F32, flags: NumericFlags::REASSOCIATE, fast_exp_ulp: 0 };
 
     /// Tensor-core / fast compute `f32`-accumulating contract permitting FMA contraction,
     /// reassociation, finite non-NaN arithmetic, and up to 2 ULP fast `exp`/`log`/trig error.
-    pub const TENSOR_CORE_F32: Self = Self {
-        accum: AccumTy::F32,
-        flags: NumericFlags::FAST_COMPUTE,
-        fast_exp_ulp: 2,
-    };
+    pub const TENSOR_CORE_F32: Self =
+        Self { accum: AccumTy::F32, flags: NumericFlags::FAST_COMPUTE, fast_exp_ulp: 2 };
 
     /// Returns `true` iff `self.fast_exp_ulp` is within the supported `0..=8` ULP range.
     #[inline]
@@ -597,15 +588,15 @@ pub const fn check_numeric_refinement(
 mod tests {
     use core::fmt::Write as _;
 
-    use blaze_own::FixedString;
+    use arrayvec::ArrayString;
 
     use super::{
         AccumTy, MonoidKind, NumericContract, NumericContractError, NumericFlags, NumericProof,
         check_numeric_refinement,
     };
 
-    fn fmt_display(v: &impl core::fmt::Display) -> FixedString<256> {
-        let mut out = FixedString::new();
+    fn fmt_display(v: &impl core::fmt::Display) -> ArrayString<256> {
+        let mut out = ArrayString::new();
         assert_eq!(write!(&mut out, "{v}"), Ok(()));
         out
     }
@@ -709,11 +700,8 @@ mod tests {
         assert!(!fast_native.refines(NumericContract::STRICT));
 
         // Strict F32 refines both REASSOCIATIVE_F32 and TENSOR_CORE_F32.
-        let strict_f32 = NumericContract {
-            accum: AccumTy::F32,
-            flags: NumericFlags::STRICT,
-            fast_exp_ulp: 0,
-        };
+        let strict_f32 =
+            NumericContract { accum: AccumTy::F32, flags: NumericFlags::STRICT, fast_exp_ulp: 0 };
         assert!(strict_f32.refines(NumericContract::REASSOCIATIVE_F32));
         assert!(strict_f32.refines(NumericContract::TENSOR_CORE_F32));
         assert!(NumericContract::REASSOCIATIVE_F32.refines(NumericContract::TENSOR_CORE_F32));
@@ -722,16 +710,10 @@ mod tests {
 
     #[test]
     fn lattice_reflexivity_antisymmetry_transitivity_and_bounds() {
-        let strict_f64 = NumericContract {
-            accum: AccumTy::F64,
-            flags: NumericFlags::STRICT,
-            fast_exp_ulp: 0,
-        };
-        let strict_f32 = NumericContract {
-            accum: AccumTy::F32,
-            flags: NumericFlags::STRICT,
-            fast_exp_ulp: 0,
-        };
+        let strict_f64 =
+            NumericContract { accum: AccumTy::F64, flags: NumericFlags::STRICT, fast_exp_ulp: 0 };
+        let strict_f32 =
+            NumericContract { accum: AccumTy::F32, flags: NumericFlags::STRICT, fast_exp_ulp: 0 };
         let fast_native = NumericContract {
             accum: AccumTy::Native,
             flags: NumericFlags::FAST_COMPUTE | NumericFlags::APPROX_RECIP,
@@ -805,13 +787,13 @@ mod tests {
     #[test]
     fn check_numeric_refinement_ok_and_every_error_variant() -> Result<(), NumericContractError> {
         // Ok: strict F64 refines TENSOR_CORE_F32.
-        let strict_f64 = NumericContract {
-            accum: AccumTy::F64,
-            flags: NumericFlags::STRICT,
-            fast_exp_ulp: 0,
-        };
+        let strict_f64 =
+            NumericContract { accum: AccumTy::F64, flags: NumericFlags::STRICT, fast_exp_ulp: 0 };
         let proof = check_numeric_refinement(strict_f64, NumericContract::TENSOR_CORE_F32)?;
-        assert_eq!(proof, check_numeric_refinement(NumericContract::STRICT, NumericContract::STRICT)?);
+        assert_eq!(
+            proof,
+            check_numeric_refinement(NumericContract::STRICT, NumericContract::STRICT)?
+        );
 
         // Error 1: AccumPrecisionTooLow (Native < F32).
         assert_eq!(
@@ -823,8 +805,7 @@ mod tests {
         );
 
         // Error 2: ExceedsAllowedRelaxation (TENSOR_CORE_F32 relaxes more than REASSOCIATIVE_F32).
-        let expected_disallowed =
-            NumericFlags::FAST_COMPUTE.difference(NumericFlags::REASSOCIATE);
+        let expected_disallowed = NumericFlags::FAST_COMPUTE.difference(NumericFlags::REASSOCIATE);
         assert_eq!(
             check_numeric_refinement(
                 NumericContract::TENSOR_CORE_F32,
@@ -837,11 +818,8 @@ mod tests {
         );
 
         // Error 3: RequiresDeterminism (non-deterministic contract where STRICT is required).
-        let nondet = NumericContract {
-            accum: AccumTy::Native,
-            flags: NumericFlags::NONE,
-            fast_exp_ulp: 0,
-        };
+        let nondet =
+            NumericContract { accum: AccumTy::Native, flags: NumericFlags::NONE, fast_exp_ulp: 0 };
         assert_eq!(
             check_numeric_refinement(nondet, NumericContract::STRICT),
             Err(NumericContractError::RequiresDeterminism {
@@ -877,11 +855,8 @@ mod tests {
             fmt_display(&NumericContract::TENSOR_CORE_F32).as_str(),
             "with numeric(accum = f32, reassociate, contract_fma, no_nan, no_inf, no_signed_zero, approx_fn, fast_exp_ulp = 2)"
         );
-        let bare = NumericContract {
-            accum: AccumTy::F64,
-            flags: NumericFlags::NONE,
-            fast_exp_ulp: 0,
-        };
+        let bare =
+            NumericContract { accum: AccumTy::F64, flags: NumericFlags::NONE, fast_exp_ulp: 0 };
         assert_eq!(fmt_display(&bare).as_str(), "with numeric(accum = f64)");
         assert_eq!(fmt_display(&NumericFlags::NONE).as_str(), "none");
         assert_eq!(

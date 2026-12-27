@@ -5,7 +5,6 @@
 
 use core::convert::Infallible;
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::error::FoldError;
@@ -82,53 +81,43 @@ pub(crate) struct RelFrame {
 }
 
 // Keep teardown on the relation buffers so callers can still move tys and vars out.
-pub(crate) struct Relations<'a> {
-    pub(crate) alloc: Alloc<'a>,
+pub(crate) struct Relations {
     pub(crate) outlives: Vec<Outlives>,
     pub(crate) goals: Vec<Pred>,
     pub(crate) stack: Vec<RelFrame>,
 }
 
-impl Drop for Relations<'_> {
-    fn drop(&mut self) {
-        let alloc = self.alloc;
-        let _stack = crate::GuardedVec::take_from(&mut self.stack, alloc);
-        let _goals = crate::GuardedVec::take_from(&mut self.goals, alloc);
-        let _outlives = crate::GuardedVec::take_from(&mut self.outlives, alloc);
-    }
-}
-
 /// The context (see the module).
-pub struct TyCx<'a> {
-    pub tys: Tys<'a>,
-    pub vars: Vars<'a>,
-    pub(crate) rel: Relations<'a>,
+pub struct TyCx {
+    pub tys: Tys,
+    pub vars: Vars,
+    pub(crate) rel: Relations,
     outlives_cursor: OutputCursor,
     goals_cursor: OutputCursor,
-    pub(crate) eng: Engine<'a>,
-    pub(crate) made: Memo<'a>,
-    pub(crate) rel_seen: Memo<'a>,
+    pub(crate) eng: Engine,
+    pub(crate) made: Memo,
+    pub(crate) rel_seen: Memo,
     pub(crate) tainted: bool,
     /// Set by relate when it binds or joins a variable.
     pub(crate) bound: bool,
 }
 
-impl<'a> TyCx<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> TyCx<'a> {
-        TyCx::with_tys(Tys::new_in(alloc), alloc)
+impl TyCx {
+    pub fn new_in() -> TyCx {
+        TyCx::with_tys(Tys::new_in())
     }
 
     /// A context over an arena the caller made (sized for its task).
-    pub fn with_tys(tys: Tys<'a>, alloc: Alloc<'a>) -> TyCx<'a> {
+    pub fn with_tys(tys: Tys) -> TyCx {
         TyCx {
             tys,
-            vars: Vars::new_in(alloc),
-            rel: Relations { alloc, outlives: Vec::new(), goals: Vec::new(), stack: Vec::new() },
+            vars: Vars::new_in(),
+            rel: Relations { outlives: Vec::new(), goals: Vec::new(), stack: Vec::new() },
             outlives_cursor: OutputCursor::default(),
             goals_cursor: OutputCursor::default(),
-            eng: Engine::new_in(alloc),
-            made: Memo::new_in(alloc),
-            rel_seen: Memo::new_in(alloc),
+            eng: Engine::new_in(),
+            made: Memo::new_in(),
+            rel_seen: Memo::new_in(),
             tainted: false,
             bound: false,
         }
@@ -266,7 +255,9 @@ impl<'a> TyCx<'a> {
         match rows.find(k, v, 0) {
             crate::index::Probe::Found(id) => id,
             crate::index::Probe::Vacant(_) => {
-                panic!("blaze-ty: variable {v} of kind {k} is a class's root but has no row (a variable made without its row)")
+                panic!(
+                    "blaze-ty: variable {v} of kind {k} is a class's root but has no row (a variable made without its row)"
+                )
             }
         }
     }
@@ -319,7 +310,8 @@ impl<'a> TyCx<'a> {
             (crate::ids::TAG_TY, ty::FLOAT_VAR) => Table::Float,
             (crate::ids::TAG_CONST, ct::VAR) => Table::Const,
             (crate::ids::TAG_REGION, crate::kind::re::VAR) => {
-                return (crate::ids::ix(v) < self.vars.region_var_count()).then(|| self.vars.region_universe(v));
+                return (crate::ids::ix(v) < self.vars.region_var_count())
+                    .then(|| self.vars.region_universe(v));
             }
             _ => return None,
         };
@@ -331,11 +323,21 @@ impl<'a> TyCx<'a> {
     /// Every variable in `n` to its value, unbound ones to their root
     /// (`resolve_vars_if_possible`). Walks only where the flags say there are variables.
     pub fn resolve(&mut self, n: Node) -> Node {
-        if !self.tys.node_flags(n).has(crate::flags::Flags::TY_INFER | crate::flags::Flags::CT_INFER) {
+        if !self
+            .tys
+            .node_flags(n)
+            .has(crate::flags::Flags::TY_INFER | crate::flags::Flags::CT_INFER)
+        {
             return n;
         }
-        let r: Result<Node, Infallible> =
-            self.eng.run(&mut self.tys, &mut self.vars, &mut AllInvariant, &mut Resolve, n, ctx_of(Variance::Invariant));
+        let r: Result<Node, Infallible> = self.eng.run(
+            &mut self.tys,
+            &mut self.vars,
+            &mut AllInvariant,
+            &mut Resolve,
+            n,
+            ctx_of(Variance::Invariant),
+        );
         match r {
             Ok(x) => x,
             Err(never) => match never {},
@@ -353,7 +355,14 @@ impl<'a> TyCx<'a> {
             return Ok(n);
         }
         let mut h = Subst { args };
-        self.eng.run(&mut self.tys, &mut self.vars, &mut AllInvariant, &mut h, n, ctx_of(Variance::Invariant))
+        self.eng.run(
+            &mut self.tys,
+            &mut self.vars,
+            &mut AllInvariant,
+            &mut h,
+            n,
+            ctx_of(Variance::Invariant),
+        )
     }
 
     pub fn subst_ty(&mut self, t: Ty, args: List) -> Result<Ty, FoldError> {
@@ -367,7 +376,14 @@ impl<'a> TyCx<'a> {
             return n;
         }
         let mut h = Shift { by, out: false };
-        match self.eng.run(&mut self.tys, &mut self.vars, &mut AllInvariant, &mut h, n, ctx_of(Variance::Invariant)) {
+        match self.eng.run(
+            &mut self.tys,
+            &mut self.vars,
+            &mut AllInvariant,
+            &mut h,
+            n,
+            ctx_of(Variance::Invariant),
+        ) {
             Ok(node) => node,
             Err(error) => panic!("blaze-ty: bound variable index overflow: {error:?}"),
         }
@@ -379,7 +395,14 @@ impl<'a> TyCx<'a> {
             return Ok(n);
         }
         let mut h = Shift { by, out: true };
-        self.eng.run(&mut self.tys, &mut self.vars, &mut AllInvariant, &mut h, n, ctx_of(Variance::Invariant))
+        self.eng.run(
+            &mut self.tys,
+            &mut self.vars,
+            &mut AllInvariant,
+            &mut h,
+            n,
+            ctx_of(Variance::Invariant),
+        )
     }
 
     /// The contents of a binder (the node's bound variables of De Bruijn index 0) with its
@@ -390,7 +413,14 @@ impl<'a> TyCx<'a> {
         }
         self.made.clear();
         let mut h = ReplaceBound { to, made: &mut self.made };
-        self.eng.run(&mut self.tys, &mut self.vars, &mut AllInvariant, &mut h, n, ctx_of(Variance::Invariant))
+        self.eng.run(
+            &mut self.tys,
+            &mut self.vars,
+            &mut AllInvariant,
+            &mut h,
+            n,
+            ctx_of(Variance::Invariant),
+        )
     }
 
     /// Enters a new universe and replaces the binder's variables with its placeholders
@@ -461,8 +491,7 @@ impl<'a> TyCx<'a> {
 #[cfg(test)]
 #[test]
 fn nested_drains_preserve_the_outputs_of_each_open_snapshot() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut cx = TyCx::new_in(alloc);
+    let mut cx = TyCx::new_in();
     let mut taken = alloc::vec::Vec::new();
     let a = cx.next_region_var();
     let b = cx.next_region_var();
@@ -506,7 +535,7 @@ fn nested_drains_preserve_the_outputs_of_each_open_snapshot() {
 #[cfg(test)]
 #[test]
 fn numeric_variables_have_root_universes_even_inside_forall() {
-    let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = TyCx::new_in();
     cx.vars.create_next_universe();
     let before = cx.snapshot();
     let i = cx.next_int_var();

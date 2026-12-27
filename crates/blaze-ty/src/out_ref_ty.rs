@@ -19,7 +19,6 @@
 
 use core::fmt;
 
-
 use crate::ids::Ty;
 
 /// Type of a write-only output reference parameter (`&out T` or `&out [T]`).
@@ -61,7 +60,7 @@ impl OutRefTy {
     /// Extracts an [`OutRefTy`] from an interned [`Ty`] if it is `TyKind::OutRef(_, inner)`.
     ///
     /// `&out [T]` becomes [`OutRefTy::Slice`]; any other `&out T` becomes [`OutRefTy::Single`].
-    pub fn from_ty(tys: &crate::Tys<'_>, ty: Ty) -> Option<Self> {
+    pub fn from_ty(tys: &crate::Tys, ty: Ty) -> Option<Self> {
         let crate::TyKind::OutRef(_, inner) = tys.ty_kind(ty) else {
             return None;
         };
@@ -73,7 +72,7 @@ impl OutRefTy {
     }
 
     /// Interns this [`OutRefTy`] back into `tys` at lifetime `region`.
-    pub fn to_ty(self, tys: &mut crate::Tys<'_>, region: crate::Region) -> Ty {
+    pub fn to_ty(self, tys: &mut crate::Tys, region: crate::Region) -> Ty {
         let inner = match self {
             OutRefTy::Single(t) => t,
             OutRefTy::Slice(elem) => tys.slice(elem),
@@ -118,11 +117,7 @@ impl FieldInitMask {
     /// `field_count > MAX_TRACKED_FIELDS`.
     #[inline]
     pub const fn empty(field_count: u8) -> Option<Self> {
-        if field_count > MAX_TRACKED_FIELDS {
-            None
-        } else {
-            Some(Self { bits: 0, field_count })
-        }
+        if field_count > MAX_TRACKED_FIELDS { None } else { Some(Self { bits: 0, field_count }) }
     }
 
     /// Creates a full mask (all `field_count` fields initialized), or `None` if
@@ -388,7 +383,9 @@ impl InitState {
                     InitState::PartialFields(mask)
                 }
             }
-            InitState::Init | InitState::Uninit | InitState::MovedOut
+            InitState::Init
+            | InitState::Uninit
+            | InitState::MovedOut
             | InitState::PartialSlice { .. } => self,
         }
     }
@@ -459,9 +456,11 @@ pub enum InitPathVerdict {
     Rejected(OutRefError),
 }
 
-blaze_own::enum_from!(InitPathVerdict {
-    Rejected(OutRefError),
-});
+impl From<OutRefError> for InitPathVerdict {
+    fn from(value: OutRefError) -> Self {
+        Self::Rejected(value)
+    }
+}
 
 impl InitPathVerdict {
     /// Returns `true` iff this verdict proves full initialization.
@@ -652,7 +651,11 @@ pub const fn transition_write_field(
     field: u8,
     field_count: u8,
 ) -> Result<InitState, OutRefError> {
-    if !ty.is_single() || field_count == 0 || field >= field_count || field_count > MAX_TRACKED_FIELDS {
+    if !ty.is_single()
+        || field_count == 0
+        || field >= field_count
+        || field_count > MAX_TRACKED_FIELDS
+    {
         return Err(OutRefError::DoubleInitWithoutDrop);
     }
     match state {
@@ -692,7 +695,11 @@ pub const fn transition_assign_field(
     field: u8,
     field_count: u8,
 ) -> Result<InitState, OutRefError> {
-    if !ty.is_single() || field_count == 0 || field >= field_count || field_count > MAX_TRACKED_FIELDS {
+    if !ty.is_single()
+        || field_count == 0
+        || field >= field_count
+        || field_count > MAX_TRACKED_FIELDS
+    {
         return Err(OutRefError::DoubleInitWithoutDrop);
     }
     if let InitState::PartialFields(mask) = state {
@@ -959,7 +966,11 @@ mod tests {
         assert!(slice.is_slice());
         let p1 = transition_write_slice_prefix(slice, slice.entry_state(), 2);
         assert_eq!(p1, Ok(InitState::PartialSlice { initialized_prefix: 2 }));
-        let p2 = transition_write_slice_prefix(slice, InitState::PartialSlice { initialized_prefix: 2 }, 3);
+        let p2 = transition_write_slice_prefix(
+            slice,
+            InitState::PartialSlice { initialized_prefix: 2 },
+            3,
+        );
         assert_eq!(p2, Ok(InitState::PartialSlice { initialized_prefix: 5 }));
         // Incomplete slice refused on exit.
         assert_eq!(
@@ -972,7 +983,8 @@ mod tests {
             Err(OutRefError::PartialSliceUninitOnExit)
         );
         // Exact finish length yields `Init`.
-        let done = transition_finish_slice(slice, InitState::PartialSlice { initialized_prefix: 5 }, 5);
+        let done =
+            transition_finish_slice(slice, InitState::PartialSlice { initialized_prefix: 5 }, 5);
         assert_eq!(done, Ok(InitState::Init));
         assert_eq!(check_exit_state(slice, InitState::Init), InitPathVerdict::DefinitelyInit);
     }
@@ -1088,7 +1100,8 @@ mod tests {
     }
 
     #[test]
-    fn field_init_mask_tracks_up_to_128_fields_and_rejects_double_init() -> Result<(), OutRefError> {
+    fn field_init_mask_tracks_up_to_128_fields_and_rejects_double_init() -> Result<(), OutRefError>
+    {
         use super::{
             FieldInitMask, MAX_TRACKED_FIELDS, check_read_field, transition_move_out_field,
             transition_write_field,
@@ -1165,7 +1178,8 @@ mod tests {
     }
 
     #[test]
-    fn placement_proof_certifies_whole_slice_and_piecewise_only_when_complete() -> Result<(), OutRefError> {
+    fn placement_proof_certifies_whole_slice_and_piecewise_only_when_complete()
+    -> Result<(), OutRefError> {
         use super::{FieldInitMask, PlacementKind, PlacementProof};
 
         let elem = Ty::uint(UintTy::U64);

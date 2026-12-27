@@ -14,7 +14,6 @@
 //! log2 in bits 8..12 of `n_desc` (`SET_COMM_ALIGN`).
 
 use std::vec::Vec;
-use blaze_own::Alloc;
 
 /// One global symbol of a built object.
 #[derive(Clone, Copy)]
@@ -52,7 +51,11 @@ fn align8(n: u32) -> u32 {
 
 fn sym_name<'s>(sym: Sym<'s>) -> &'s str {
     match sym {
-        Sym::Def(n) | Sym::WeakDef(n) | Sym::Undef(n) | Sym::WeakUndef(n) | Sym::Common(n, _, _) => n,
+        Sym::Def(n)
+        | Sym::WeakDef(n)
+        | Sym::Undef(n)
+        | Sym::WeakUndef(n)
+        | Sym::Common(n, _, _) => n,
     }
 }
 
@@ -66,11 +69,11 @@ fn bytes() -> Bytes {
 /// definition is a `ret` of its own in `__TEXT,__text`.
 pub(crate) fn macho(symbols: &[Sym<'_>]) -> Bytes {
     let mut out = bytes();
-    { let alloc = Alloc::global(); write_macho(&mut out, symbols, alloc) }
+    write_macho(&mut out, symbols);
     out
 }
 
-fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
+fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>]) {
     let defs = symbols.iter().filter(|s| matches!(s, Sym::Def(_) | Sym::WeakDef(_))).count() as u32;
     let text_size = 4 * defs.max(1);
     let text_off = 32 + 152 + 24;
@@ -150,7 +153,9 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
             }
             Sym::Undef(_) => (N_EXT, 0, 0, 0),
             Sym::WeakUndef(_) => (N_EXT, 0, N_WEAK_REF, 0),
-            Sym::Common(_, size, align_log2) => (N_EXT, 0, (u16::from(align_log2) & 0x0f) << 8, size),
+            Sym::Common(_, size, align_log2) => {
+                (N_EXT, 0, (u16::from(align_log2) & 0x0f) << 8, size)
+            }
         };
         u32le(out, strx[i]);
         out.push(n_type);
@@ -164,7 +169,7 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
 /// A GNU `ar` archive (`!<arch>\n`, 60-byte headers, short names ending in `/`) of `members`.
 pub(crate) fn archive(members: &[(&str, &[u8])]) -> Bytes {
     let mut out = bytes();
-    {  write_archive(&mut out, members) }
+    write_archive(&mut out, members);
     out
 }
 

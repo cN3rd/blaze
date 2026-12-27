@@ -25,14 +25,10 @@
 //! 4. **Deterministic layout**: computes exact field byte offsets, total size, and alignment in
 //!    either sorted-tuple order or alignment-descending minimal-padding order.
 
-use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-
-use crate::guarded::GuardedVec;
+use alloc::{string::String, vec::Vec};
 
 use crate::cx::TyCx;
 use crate::ids::{Const, Ty};
@@ -133,7 +129,10 @@ impl fmt::Display for RecordError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             RecordError::InvalidFieldName { name } => {
-                write!(f, "invalid record field name '{name}': must be non-empty and contain no `,`")
+                write!(
+                    f,
+                    "invalid record field name '{name}': must be non-empty and contain no `,`"
+                )
             }
             RecordError::DuplicateField { name } => {
                 write!(f, "duplicate record field '{name}'")
@@ -142,7 +141,10 @@ impl fmt::Display for RecordError<'_> {
                 write!(f, "record field '{field}' has a default outside a function parameter")
             }
             RecordError::ImplDeclaresDefault { field } => {
-                write!(f, "trait impl repeats default on record field '{field}'; defaults belong on the trait declaration")
+                write!(
+                    f,
+                    "trait impl repeats default on record field '{field}'; defaults belong on the trait declaration"
+                )
             }
             RecordError::UnknownField { field } => {
                 write!(f, "unknown record field '{field}'")
@@ -151,22 +153,34 @@ impl fmt::Display for RecordError<'_> {
                 write!(f, "missing required record field '{field}' (no default declared)")
             }
             RecordError::OmittedFieldWithoutDots { field } => {
-                write!(f, "record field '{field}' omitted without `..`; add `..` to use its default")
+                write!(
+                    f,
+                    "record field '{field}' omitted without `..`; add `..` to use its default"
+                )
             }
             RecordError::IndirectCallDefaults => {
-                write!(f, "`..` record defaults cannot be used through a function pointer, closure, or `Fn` value")
+                write!(
+                    f,
+                    "`..` record defaults cannot be used through a function pointer, closure, or `Fn` value"
+                )
             }
             RecordError::UpdateBaseMismatch { expected_field } => {
                 write!(f, "functional update base record is missing field '{expected_field}'")
             }
             RecordError::FieldTypeMismatch { field, expected, found } => {
-                write!(f, "record field '{field}' type mismatch: expected {expected:?}, found {found:?}")
+                write!(
+                    f,
+                    "record field '{field}' type mismatch: expected {expected:?}, found {found:?}"
+                )
             }
             RecordError::PatternMissingField { field } => {
                 write!(f, "record pattern omits field '{field}' without `..`")
             }
             RecordError::InherentImplForbidden => {
-                write!(f, "cannot define inherent impl on anonymous record type (name it with a `struct`)")
+                write!(
+                    f,
+                    "cannot define inherent impl on anonymous record type (name it with a `struct`)"
+                )
             }
             RecordError::ForeignTraitImplForbidden => {
                 write!(f, "cannot implement foreign trait on anonymous record type (orphan rule)")
@@ -189,45 +203,33 @@ fn validate_field_name(name: &str) -> Result<(), RecordError<'_>> {
 /// Fields are stored sorted by UTF-8 byte order of their names, matching
 /// `core::record::Record<FIELDS, Tuple>`.
 #[derive(Debug)]
-pub struct RecordTy<'a, 's> {
+pub struct RecordTy<'s> {
     fields: Vec<RecordField<'s>>,
-    alloc: Alloc<'a>,
 }
 
-impl Drop for RecordTy<'_, '_> {
-    fn drop(&mut self) {
-        self.fields.clear(); self.fields.shrink_to_fit();
-    }
-}
-
-impl<'a, 's> RecordTy<'a, 's> {
-    fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
+impl<'s> RecordTy<'s> {
+    fn with_capacity(capacity: usize) -> Self {
         let fields = { Vec::with_capacity(capacity) };
-        Self { fields, alloc }
+        Self { fields }
     }
 
     /// Builds a canonical [`RecordTy`] from an arbitrary-order slice of `(name, ty)` pairs,
     /// erasing lifetimes for canonical keys, sorting by field name bytes, and rejecting duplicates.
-    pub fn from_fields(
-        cx: &mut TyCx<'_>,
-        raw: &[(&'s str, Ty)],
-        alloc: Alloc<'a>,
-    ) -> Result<Self, RecordError<'s>> {
-        Self::build(raw.iter().copied(), |ty| erase_regions(cx, ty, alloc), alloc)
+    pub fn from_fields(cx: &mut TyCx, raw: &[(&'s str, Ty)]) -> Result<Self, RecordError<'s>> {
+        Self::build(raw.iter().copied(), |ty| erase_regions(cx, ty))
     }
 
     /// Builds a canonical [`RecordTy`] from already-erased `(name, ty)` pairs (useful when no
     /// regions need erasure).
-    pub fn from_erased(raw: &[(&'s str, Ty)], alloc: Alloc<'a>) -> Result<Self, RecordError<'s>> {
-        Self::build(raw.iter().copied(), |ty| ty, alloc)
+    pub fn from_erased(raw: &[(&'s str, Ty)]) -> Result<Self, RecordError<'s>> {
+        Self::build(raw.iter().copied(), |ty| ty)
     }
 
     fn build(
         raw: impl ExactSizeIterator<Item = (&'s str, Ty)>,
         mut erase: impl FnMut(Ty) -> Ty,
-        alloc: Alloc<'a>,
     ) -> Result<Self, RecordError<'s>> {
-        let mut record = Self::with_capacity(raw.len(), alloc);
+        let mut record = Self::with_capacity(raw.len());
         for (name, ty) in raw {
             validate_field_name(name)?;
             let key = erase(ty);
@@ -286,7 +288,7 @@ impl<'a, 's> RecordTy<'a, 's> {
 
     /// Produces the canonical `FIELDS` const string matching `core::record::Record<FIELDS, T>`,
     /// e.g. `"depth,name,open"`.
-    pub fn canonical_fields_str(&self, alloc: Alloc<'_>) -> String {
+    pub fn canonical_fields_str(&self) -> String {
         let cap: usize = self.fields.iter().map(|f| f.name.len() + 1).sum();
         let mut out = String::with_capacity(cap);
         for (i, field) in self.fields.iter().enumerate() {
@@ -299,23 +301,16 @@ impl<'a, 's> RecordTy<'a, 's> {
     }
 
     /// Structural type equality (order-independent, lifetime-erased, defaults excluded).
-    pub fn same_structure(&self, other: &RecordTy<'_, '_>) -> bool {
+    pub fn same_structure(&self, other: &RecordTy<'_>) -> bool {
         if self.fields.len() != other.fields.len() {
             return false;
         }
-        self.fields
-            .iter()
-            .zip(other.fields.iter())
-            .all(|(a, b)| a.name == b.name && a.key == b.key)
+        self.fields.iter().zip(other.fields.iter()).all(|(a, b)| a.name == b.name && a.key == b.key)
     }
 
     /// Extends `self` with disjoint `extra` fields (`{ ..Self, extra.. }`), rejecting any overlap.
-    pub fn extend<'b>(
-        &self,
-        extra: &RecordTy<'_, 's>,
-        alloc: Alloc<'b>,
-    ) -> Result<RecordTy<'b, 's>, RecordError<'s>> {
-        let mut merged = RecordTy::with_capacity(self.fields.len() + extra.fields.len(), alloc);
+    pub fn extend(&self, extra: &RecordTy<'s>) -> Result<RecordTy<'s>, RecordError<'s>> {
+        let mut merged = RecordTy::with_capacity(self.fields.len() + extra.fields.len());
         let (mut i, mut j) = (0, 0);
         while let (Some(&a), Some(&b)) = (self.fields.get(i), extra.fields.get(j)) {
             match a.name.as_bytes().cmp(b.name.as_bytes()) {
@@ -343,12 +338,8 @@ impl<'a, 's> RecordTy<'a, 's> {
 
     /// Merges `overrides` over `self`: fields in `overrides` replace matching names in `self`
     /// and add new names cleanly (used for record/prop inheritance like `ObjRow : Row`).
-    pub fn override_with<'b>(
-        &self,
-        overrides: &RecordTy<'_, 's>,
-        alloc: Alloc<'b>,
-    ) -> RecordTy<'b, 's> {
-        let mut merged = RecordTy::with_capacity(self.fields.len() + overrides.fields.len(), alloc);
+    pub fn override_with(&self, overrides: &RecordTy<'s>) -> RecordTy<'s> {
+        let mut merged = RecordTy::with_capacity(self.fields.len() + overrides.fields.len());
         let (mut i, mut j) = (0, 0);
         while let (Some(&a), Some(&b)) = (self.fields.get(i), overrides.fields.get(j)) {
             match a.name.as_bytes().cmp(b.name.as_bytes()) {
@@ -377,12 +368,8 @@ impl<'a, 's> RecordTy<'a, 's> {
     }
 
     /// Projects `self` onto the requested subset of field names (order-independent).
-    pub fn project<'b>(
-        &self,
-        names: &[&'s str],
-        alloc: Alloc<'b>,
-    ) -> Result<RecordTy<'b, 's>, RecordError<'s>> {
-        let mut out = RecordTy::with_capacity(names.len(), alloc);
+    pub fn project(&self, names: &[&'s str]) -> Result<RecordTy<'s>, RecordError<'s>> {
+        let mut out = RecordTy::with_capacity(names.len());
         for &name in names {
             let Some(f) = self.field(name) else {
                 return Err(RecordError::UnknownField { field: name });
@@ -395,7 +382,7 @@ impl<'a, 's> RecordTy<'a, 's> {
     /// Returns `true` iff `self` structurally covers every field of `target` with matching
     /// lifetime-erased types (`self` is a width-subrecord of `target`: `{ a, b, c } <: { a, c }`),
     /// in O(N + M) sorted merge.
-    pub fn is_subrecord_of(&self, target: &RecordTy<'_, '_>) -> bool {
+    pub fn is_subrecord_of(&self, target: &RecordTy<'_>) -> bool {
         let (mut i, mut j) = (0usize, 0usize);
         while i < self.fields.len() && j < target.fields.len() {
             let (Some(sf), Some(tf)) = (self.fields.get(i), target.fields.get(j)) else {
@@ -418,12 +405,8 @@ impl<'a, 's> RecordTy<'a, 's> {
 
     /// Computes the canonical source-field indices mapping `self` down to narrower `target`
     /// (`out[target_idx] = self_idx`), or returns the missing/mismatched field error.
-    pub fn project_indices<'b>(
-        &self,
-        target: &RecordTy<'_, 's>,
-        alloc: Alloc<'b>,
-    ) -> Result<GuardedVec<'b, usize>, RecordError<'s>> {
-        let mut out = GuardedVec::with_capacity_in(target.fields.len(), alloc);
+    pub fn project_indices(&self, target: &RecordTy<'s>) -> Result<Vec<usize>, RecordError<'s>> {
+        let mut out = Vec::with_capacity(target.fields.len());
         let (mut i, mut j) = (0usize, 0usize);
         while j < target.fields.len() {
             let Some(tf) = target.fields.get(j) else {
@@ -458,12 +441,11 @@ impl<'a, 's> RecordTy<'a, 's> {
     ///
     /// Per `records.md`, `base` must have the exact same structural field set as `self`, and
     /// every written field must exist with a matching type and no duplicates.
-    pub fn check_functional_update<'b>(
+    pub fn check_functional_update(
         &self,
         written: &[(&'s str, Ty)],
-        base: &RecordTy<'_, 's>,
-        alloc: Alloc<'b>,
-    ) -> Result<GuardedVec<'b, usize>, RecordError<'s>> {
+        base: &RecordTy<'s>,
+    ) -> Result<Vec<usize>, RecordError<'s>> {
         // O(N + M) sorted merge over canonical field lists, preserving error precedence
         // (`UpdateBaseMismatch` / `FieldTypeMismatch` on `self` fields before `UnknownField` on `base`).
         let mut first_extra: Option<&'s str> = None;
@@ -499,28 +481,26 @@ impl<'a, 's> RecordTy<'a, 's> {
             return Err(RecordError::UnknownField { field: extra });
         }
 
-        self.checked_indices(written.iter().map(|&(name, ty)| (name, Some(ty))), true, alloc)
+        self.checked_indices(written.iter().map(|&(name, ty)| (name, Some(ty))), true)
     }
 
     /// Validates a record pattern `{ a, b: p, .. }` against `self`, returning each bound field's
     /// canonical tuple index in pattern order.
-    pub fn check_pattern<'b>(
+    pub fn check_pattern(
         &self,
         bound_fields: &[&'s str],
         has_rest: bool,
-        alloc: Alloc<'b>,
-    ) -> Result<GuardedVec<'b, usize>, RecordError<'s>> {
-        self.checked_indices(bound_fields.iter().map(|&name| (name, None)), has_rest, alloc)
+    ) -> Result<Vec<usize>, RecordError<'s>> {
+        self.checked_indices(bound_fields.iter().map(|&name| (name, None)), has_rest)
     }
 
-    fn checked_indices<'b>(
+    fn checked_indices(
         &self,
         fields: impl ExactSizeIterator<Item = (&'s str, Option<Ty>)>,
         has_rest: bool,
-        alloc: Alloc<'b>,
-    ) -> Result<GuardedVec<'b, usize>, RecordError<'s>> {
-        let mut indices = GuardedVec::with_capacity_in(fields.len(), alloc);
-        let mut seen = GuardedVec::new_in(alloc);
+    ) -> Result<Vec<usize>, RecordError<'s>> {
+        let mut indices = Vec::with_capacity(fields.len());
+        let mut seen = Vec::new();
         seen.resize(self.len(), false);
         for (name, ty) in fields {
             let unknown = RecordError::UnknownField { field: name };
@@ -533,7 +513,11 @@ impl<'a, 's> RecordTy<'a, 's> {
             if let Some(found) = ty {
                 let field = self.fields.get(idx).ok_or(unknown)?;
                 if field.key != found && field.ty != found {
-                    return Err(RecordError::FieldTypeMismatch { field: name, expected: field.ty, found });
+                    return Err(RecordError::FieldTypeMismatch {
+                        field: name,
+                        expected: field.ty,
+                        found,
+                    });
                 }
             }
             indices.push(idx);
@@ -560,14 +544,9 @@ impl<'a, 's> RecordTy<'a, 's> {
 
     /// Computes a deterministic alignment-descending memory layout for `self` (zero wasted
     /// inter-field padding), given `(size, align)` per canonical field index.
-    pub fn compute_layout<'b>(
-        &self,
-        size_align: impl Fn(Ty) -> (u32, u32),
-        alloc: Alloc<'b>,
-    ) -> RecordLayout<'b> {
-        let layout = crate::product_row::layout_fields(
-            self.fields.iter().map(|field| size_align(field.ty)), alloc,
-        );
+    pub fn compute_layout(&self, size_align: impl Fn(Ty) -> (u32, u32)) -> RecordLayout {
+        let layout =
+            crate::product_row::layout_fields(self.fields.iter().map(|field| size_align(field.ty)));
         RecordLayout { offsets: layout.offsets, size: layout.size, align: layout.align }
     }
 }
@@ -575,9 +554,9 @@ impl<'a, 's> RecordTy<'a, 's> {
 /// Deterministic layout of a [`RecordTy`]: byte offset per canonical field index, total size,
 /// and alignment.
 #[derive(Debug)]
-pub struct RecordLayout<'a> {
+pub struct RecordLayout {
     /// Byte offset of canonical field `i` (`offsets[field_index]`).
-    pub offsets: GuardedVec<'a, u32>,
+    pub offsets: Vec<u32>,
     /// Total padded size in bytes.
     pub size: u32,
     /// Struct alignment in bytes (at least 1).
@@ -606,21 +585,13 @@ pub struct ParamFieldEntry<'s> {
 /// A function parameter's structural record signature with optional const defaults:
 /// e.g. `p: { name: &str, depth: u32 = 0, open: bool = false }`.
 #[derive(Debug)]
-pub struct RecordParamSig<'a, 's> {
+pub struct RecordParamSig<'s> {
     /// Underlying canonical record type (sorted by field name, defaults excluded from identity).
-    ty: RecordTy<'a, 's>,
+    ty: RecordTy<'s>,
     /// Entries in callee declaration order (for deterministic default evaluation order).
     decl_order: Vec<ParamFieldEntry<'s>>,
     /// Map from canonical tuple index -> declaration index.
     canon_to_decl: Vec<usize>,
-}
-
-impl Drop for RecordParamSig<'_, '_> {
-    fn drop(&mut self) {
-        let alloc = self.ty.alloc;
-        let _canon_to_decl = crate::GuardedVec::take_from(&mut self.canon_to_decl, alloc);
-        let _decl_order = crate::GuardedVec::take_from(&mut self.decl_order, alloc);
-    }
 }
 
 /// One named argument supplied at a call site (`{ name: expr, depth: expr, .. }`).
@@ -653,23 +624,22 @@ pub enum EvalStep<'s> {
 
 /// The resolved plan for lowering a call to a record parameter with named arguments & defaults.
 #[derive(Debug)]
-pub struct ResolvedCall<'a, 's> {
+pub struct ResolvedCall<'s> {
     /// Value source for each canonical sorted tuple slot `0..N`.
-    pub slots: GuardedVec<'a, SlotSource>,
+    pub slots: Vec<SlotSource>,
     /// Exact evaluation order (written args in source order, then omitted defaults in decl order).
-    pub eval_order: GuardedVec<'a, EvalStep<'s>>,
+    pub eval_order: Vec<EvalStep<'s>>,
     /// Field names whose callee defaults were actually omitted by this caller — exact input keys
     /// for incremental `record_param_default(callee, param, field)` invalidation.
-    pub used_defaults: GuardedVec<'a, &'s str>,
+    pub used_defaults: Vec<&'s str>,
 }
 
-impl<'a, 's> RecordParamSig<'a, 's> {
+impl<'s> RecordParamSig<'s> {
     /// Constructs and validates a record parameter signature in `ctx`.
     pub fn new(
-        cx: &mut TyCx<'_>,
+        cx: &mut TyCx,
         fields: &[RecordParamField<'s>],
         ctx: ParamContext,
-        alloc: Alloc<'a>,
     ) -> Result<Self, RecordError<'s>> {
         // Validate field names and default placement rules first.
         for f in fields {
@@ -689,18 +659,19 @@ impl<'a, 's> RecordParamSig<'a, 's> {
                 }
                 if let crate::ConstKind::Value(found, _) = cx.tys.const_kind(default) {
                     if found != f.ty {
-                        return Err(RecordError::FieldTypeMismatch { field: f.name, expected: f.ty, found });
+                        return Err(RecordError::FieldTypeMismatch {
+                            field: f.name,
+                            expected: f.ty,
+                            found,
+                        });
                     }
                 }
             }
         }
 
         // Build canonical RecordTy (checks duplicates and sorts by name bytes).
-        let ty = RecordTy::build(
-            fields.iter().map(|f| (f.name, f.ty)),
-            |ty| erase_regions(cx, ty, alloc),
-            alloc,
-        )?;
+        let ty =
+            RecordTy::build(fields.iter().map(|f| (f.name, f.ty)), |ty| erase_regions(cx, ty))?;
         let mut sig = Self { ty, decl_order: Vec::new(), canon_to_decl: Vec::new() };
         sig.decl_order.reserve(fields.len());
         sig.canon_to_decl.resize(fields.len(), 0);
@@ -726,7 +697,7 @@ impl<'a, 's> RecordParamSig<'a, 's> {
 
     /// The parameter's canonical structural record type (defaults excluded from identity).
     #[inline]
-    pub fn record_ty(&self) -> &RecordTy<'a, 's> {
+    pub fn record_ty(&self) -> &RecordTy<'s> {
         &self.ty
     }
 
@@ -750,12 +721,11 @@ impl<'a, 's> RecordParamSig<'a, 's> {
     }
 
     /// Resolves an all-defaults call (`open(p, { .. })` or omitted trailing all-default arg).
-    pub fn resolve_all_defaults<'b>(
+    pub fn resolve_all_defaults(
         &self,
         target: CallTargetKind,
-        alloc: Alloc<'b>,
-    ) -> Result<ResolvedCall<'b, 's>, RecordError<'s>> {
-        self.resolve_call(&[], true, target, alloc)
+    ) -> Result<ResolvedCall<'s>, RecordError<'s>> {
+        self.resolve_call(&[], true, target)
     }
 
     /// Resolves a call-site record argument list (`{ a: x, b: y }`, `{ a: x, .. }`, or `{ .. }`)
@@ -765,13 +735,12 @@ impl<'a, 's> RecordParamSig<'a, 's> {
     /// (`has_rest_dots` remains accepted as optional explicit syntax). Omitting a required field
     /// with no default is always rejected, and omitting any defaulted field through an indirect
     /// call (`fn(...)` / closure / `Fn`) is rejected with [`RecordError::IndirectCallDefaults`].
-    pub fn resolve_call<'b>(
+    pub fn resolve_call(
         &self,
         args: &[CallArg<'s>],
         has_rest_dots: bool,
         target: CallTargetKind,
-        alloc: Alloc<'b>,
-    ) -> Result<ResolvedCall<'b, 's>, RecordError<'s>> {
+    ) -> Result<ResolvedCall<'s>, RecordError<'s>> {
         if has_rest_dots && target == CallTargetKind::Indirect {
             return Err(RecordError::IndirectCallDefaults);
         }
@@ -780,9 +749,9 @@ impl<'a, 's> RecordParamSig<'a, 's> {
         // args.len() cannot be an explicit argument index. Every omitted slot
         // is replaced by a default or rejected before returning the plan.
         let omitted = SlotSource::ExplicitArg(args.len());
-        let mut slots = GuardedVec::with_capacity_in(n, alloc);
+        let mut slots = Vec::with_capacity(n);
         slots.resize(n, omitted);
-        let mut eval_order = GuardedVec::with_capacity_in(n, alloc);
+        let mut eval_order = Vec::with_capacity(n);
 
         // 1. Validate written arguments in source order.
         for (arg_index, arg) in args.iter().enumerate() {
@@ -805,9 +774,10 @@ impl<'a, 's> RecordParamSig<'a, 's> {
         }
 
         // 2. Fill omitted fields in callee declaration order (`records.md`).
-        let mut used_defaults = GuardedVec::new_in(alloc);
+        let mut used_defaults = Vec::new();
         for entry in self.decl_order.iter() {
-            let dest = slots.get_mut(entry.canon_index)
+            let dest = slots
+                .get_mut(entry.canon_index)
                 .ok_or(RecordError::UnknownField { field: entry.name })?;
             if *dest != omitted {
                 continue;
@@ -834,101 +804,101 @@ impl<'a, 's> RecordParamSig<'a, 's> {
 
 #[cfg(test)]
 mod tests {
-    use crate::guarded::guard;
-    use blaze_own::testing::heap;
 
     use super::{
-        CallArg, CallTargetKind, Const, EvalStep, ParamContext, RecordError,
-        RecordImplKind, RecordParamField, RecordParamSig, RecordTy, SlotSource, Ty, TyCx,
+        CallArg, CallTargetKind, Const, EvalStep, ParamContext, RecordError, RecordImplKind,
+        RecordParamField, RecordParamSig, RecordTy, SlotSource, Ty, TyCx,
     };
     use crate::ids::{IntTy, UintTy};
 
-    fn make_const(cx: &mut TyCx<'_>, ty: Ty, val: u128) -> Const {
+    fn make_const(cx: &mut TyCx, ty: Ty, val: u128) -> Const {
         cx.tys.const_value(ty, val)
     }
 
     #[test]
     fn typed_default_must_match_parameter() {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let found = Ty::uint(UintTy::U32);
         let default = Some(make_const(&mut cx, found, 0));
         let fields = [RecordParamField { name: "flag", ty: Ty::BOOL, default }];
-        assert_eq!(RecordParamSig::new(&mut cx, &fields, ParamContext::FnParam, a).unwrap_err(),
-            RecordError::FieldTypeMismatch { field: "flag", expected: Ty::BOOL, found });
+        assert_eq!(
+            RecordParamSig::new(&mut cx, &fields, ParamContext::FnParam).unwrap_err(),
+            RecordError::FieldTypeMismatch { field: "flag", expected: Ty::BOOL, found }
+        );
     }
 
     #[test]
     fn functional_update_cannot_lengthen_base_lifetime() -> Result<(), RecordError<'static>> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let expected = cx.tys.reference(crate::Region::STATIC, Ty::BOOL, crate::Mutability::Not);
         let region = cx.tys.re_early_param(0);
         let found = cx.tys.reference(region, Ty::BOOL, crate::Mutability::Not);
-        let target = RecordTy::from_fields(&mut cx, &[("x", expected)], a)?;
-        let base = RecordTy::from_fields(&mut cx, &[("x", found)], a)?;
+        let target = RecordTy::from_fields(&mut cx, &[("x", expected)])?;
+        let base = RecordTy::from_fields(&mut cx, &[("x", found)])?;
         assert!(target.same_structure(&base));
-        assert_eq!(target.check_functional_update(&[], &base, a).unwrap_err(),
-            RecordError::FieldTypeMismatch { field: "x", expected, found });
+        assert_eq!(
+            target.check_functional_update(&[], &base).unwrap_err(),
+            RecordError::FieldTypeMismatch { field: "x", expected, found }
+        );
         Ok(())
     }
 
     #[test]
     fn exact_reference_type_accepted_for_calls_and_updates() -> Result<(), RecordError<'static>> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let ty = cx.tys.reference(crate::Region::STATIC, Ty::BOOL, crate::Mutability::Not);
         let fields = [RecordParamField { name: "x", ty, default: None }];
-        let sig = RecordParamSig::new(&mut cx, &fields, ParamContext::FnParam, a)?;
+        let sig = RecordParamSig::new(&mut cx, &fields, ParamContext::FnParam)?;
         let rec = sig.record_ty();
-        assert!(rec.check_functional_update(&[("x", ty)], rec, a).is_ok());
-        assert!(sig.resolve_call(&[CallArg { name: "x", ty }], false, CallTargetKind::DirectOrTrait, a).is_ok());
+        assert!(rec.check_functional_update(&[("x", ty)], rec).is_ok());
+        assert!(
+            sig.resolve_call(&[CallArg { name: "x", ty }], false, CallTargetKind::DirectOrTrait)
+                .is_ok()
+        );
         let region = cx.tys.re_early_param(0);
         let found = cx.tys.reference(region, Ty::BOOL, crate::Mutability::Not);
         let mismatch = RecordError::FieldTypeMismatch { field: "x", expected: ty, found };
-        assert_eq!(rec.check_functional_update(&[("x", found)], rec, a).unwrap_err(), mismatch);
-        assert_eq!(sig.resolve_call(&[CallArg { name: "x", ty: found }], false,
-            CallTargetKind::DirectOrTrait, a).unwrap_err(), mismatch);
+        assert_eq!(rec.check_functional_update(&[("x", found)], rec).unwrap_err(), mismatch);
+        assert_eq!(
+            sig.resolve_call(
+                &[CallArg { name: "x", ty: found }],
+                false,
+                CallTargetKind::DirectOrTrait
+            )
+            .unwrap_err(),
+            mismatch
+        );
         Ok(())
     }
 
     #[test]
     #[should_panic(expected = "invalid product field alignment")]
     fn reject_zero_alignment() {
-        let h = heap();
-        let a = h.alloc();
-        let Ok(rec) = RecordTy::from_erased(&[("x", Ty::BOOL)], a) else { panic!("invalid record") };
-        rec.compute_layout(|_| (1, 0), a);
+        let Ok(rec) = RecordTy::from_erased(&[("x", Ty::BOOL)]) else { panic!("invalid record") };
+        rec.compute_layout(|_| (1, 0));
     }
 
     #[test]
     #[should_panic(expected = "padded product exceeds u32")]
     fn reject_tail_padding_overflow() {
-        let h = heap();
-        let a = h.alloc();
-        let Ok(rec) = RecordTy::from_erased(&[("x", Ty::BOOL), ("y", Ty::STR)], a)
-        else { panic!("invalid record") };
-        rec.compute_layout(|ty| if ty == Ty::BOOL { (2, 2) } else { (u32::MAX - 2, 1) }, a);
+        let Ok(rec) = RecordTy::from_erased(&[("x", Ty::BOOL), ("y", Ty::STR)]) else {
+            panic!("invalid record")
+        };
+        rec.compute_layout(|ty| if ty == Ty::BOOL { (2, 2) } else { (u32::MAX - 2, 1) });
     }
 
     #[test]
     #[should_panic(expected = "product offset exceeds u32")]
     fn reject_field_padding_overflow() {
-        let h = heap();
-        let a = h.alloc();
-        let Ok(rec) = RecordTy::from_erased(&[("x", Ty::BOOL), ("y", Ty::STR)], a)
-        else { panic!("invalid record") };
-        rec.compute_layout(|_| (u32::MAX, 2), a);
+        let Ok(rec) = RecordTy::from_erased(&[("x", Ty::BOOL), ("y", Ty::STR)]) else {
+            panic!("invalid record")
+        };
+        rec.compute_layout(|_| (u32::MAX, 2));
     }
 
     #[test]
     fn order_independent_canonical_identity_and_name_string() -> Result<(), RecordError<'static>> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let str_ty = Ty::STR;
         let u32_ty = Ty::uint(UintTy::U32);
         let bool_ty = Ty::BOOL;
@@ -936,17 +906,15 @@ mod tests {
         let r1 = RecordTy::from_fields(
             &mut cx,
             &[("name", str_ty), ("depth", u32_ty), ("open", bool_ty)],
-            a,
         )?;
         let r2 = RecordTy::from_fields(
             &mut cx,
             &[("open", bool_ty), ("name", str_ty), ("depth", u32_ty)],
-            a,
         )?;
 
         assert!(r1.same_structure(&r2));
         for record in [&r1, &r2] {
-            let fields = { record.canonical_fields_str(a) };
+            let fields = { record.canonical_fields_str() };
             assert_eq!(fields.as_str(), "depth,name,open");
         }
         assert_eq!(r1.field_index("depth"), Some(0));
@@ -957,28 +925,24 @@ mod tests {
 
     #[test]
     fn duplicate_and_invalid_field_names_rejected() {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         assert_eq!(
-            RecordTy::from_fields(&mut cx, &[("x", Ty::BOOL), ("x", Ty::BOOL)], a).unwrap_err(),
+            RecordTy::from_fields(&mut cx, &[("x", Ty::BOOL), ("x", Ty::BOOL)]).unwrap_err(),
             RecordError::DuplicateField { name: "x" }
         );
         assert_eq!(
-            RecordTy::from_fields(&mut cx, &[("", Ty::BOOL)], a).unwrap_err(),
+            RecordTy::from_fields(&mut cx, &[("", Ty::BOOL)]).unwrap_err(),
             RecordError::InvalidFieldName { name: "" }
         );
         assert_eq!(
-            RecordTy::from_fields(&mut cx, &[("a,b", Ty::BOOL)], a).unwrap_err(),
+            RecordTy::from_fields(&mut cx, &[("a,b", Ty::BOOL)]).unwrap_err(),
             RecordError::InvalidFieldName { name: "a,b" }
         );
     }
 
     #[test]
     fn named_args_with_defaults_obj_row_scenario() -> Result<(), RecordError<'static>> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let u32_ty = Ty::uint(UintTy::U32);
         let c_zero = make_const(&mut cx, u32_ty, 0);
         let c_false = make_const(&mut cx, Ty::BOOL, 0);
@@ -992,17 +956,14 @@ mod tests {
                 RecordParamField { name: "open", ty: Ty::BOOL, default: Some(c_false) },
             ],
             ParamContext::FnParam,
-            a,
         )?;
 
         // Call: obj_row(ui, { name: "agent-1", open: true, .. })
-        let resolved = param
-            .resolve_call(
-                &[CallArg { name: "name", ty: Ty::STR }, CallArg { name: "open", ty: Ty::BOOL }],
-                true,
-                CallTargetKind::DirectOrTrait,
-                a,
-            )?;
+        let resolved = param.resolve_call(
+            &[CallArg { name: "name", ty: Ty::STR }, CallArg { name: "open", ty: Ty::BOOL }],
+            true,
+            CallTargetKind::DirectOrTrait,
+        )?;
 
         // Canonical sorted slots: 0=depth (default), 1=name (arg 0), 2=open (arg 1)
         assert_eq!(resolved.slots[0], SlotSource::CalleeDefault(c_zero));
@@ -1028,13 +989,11 @@ mod tests {
         assert_eq!(resolved.used_defaults.as_slice(), &["depth"]);
 
         // Omitting `depth` WITHOUT `, ..` now auto-fills the default seamlessly!
-        let resolved_no_dots = param
-            .resolve_call(
-                &[CallArg { name: "name", ty: Ty::STR }, CallArg { name: "open", ty: Ty::BOOL }],
-                false,
-                CallTargetKind::DirectOrTrait,
-                a,
-            )?;
+        let resolved_no_dots = param.resolve_call(
+            &[CallArg { name: "name", ty: Ty::STR }, CallArg { name: "open", ty: Ty::BOOL }],
+            false,
+            CallTargetKind::DirectOrTrait,
+        )?;
         assert_eq!(resolved_no_dots.slots.as_slice(), resolved.slots.as_slice());
         assert_eq!(resolved_no_dots.used_defaults.as_slice(), &["depth"]);
 
@@ -1045,7 +1004,6 @@ mod tests {
                     &[CallArg { name: "name", ty: Ty::STR }],
                     false,
                     CallTargetKind::Indirect,
-                    a,
                 )
                 .unwrap_err(),
             RecordError::IndirectCallDefaults
@@ -1058,7 +1016,6 @@ mod tests {
                     &[CallArg { name: "depth", ty: u32_ty }],
                     true,
                     CallTargetKind::DirectOrTrait,
-                    a,
                 )
                 .unwrap_err(),
             RecordError::MissingRequiredField { field: "name" }
@@ -1071,7 +1028,6 @@ mod tests {
                     &[CallArg { name: "name", ty: Ty::STR }],
                     true,
                     CallTargetKind::Indirect,
-                    a,
                 )
                 .unwrap_err(),
             RecordError::IndirectCallDefaults
@@ -1087,7 +1043,6 @@ mod tests {
                     ],
                     true,
                     CallTargetKind::DirectOrTrait,
-                    a,
                 )
                 .unwrap_err(),
             RecordError::UnknownField { field: "bogus" }
@@ -1097,30 +1052,26 @@ mod tests {
 
     #[test]
     fn default_placement_and_orphan_rules() -> Result<(), RecordError<'static>> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let c0 = make_const(&mut cx, Ty::BOOL, 0);
         let fields = [RecordParamField { name: "open", ty: Ty::BOOL, default: Some(c0) }];
 
         assert_eq!(
-            RecordParamSig::new(&mut cx, &fields, ParamContext::NonParam, a).unwrap_err(),
+            RecordParamSig::new(&mut cx, &fields, ParamContext::NonParam).unwrap_err(),
             RecordError::DefaultOutsideParam { field: "open" }
         );
         assert_eq!(
-            RecordParamSig::new(&mut cx, &fields, ParamContext::TraitImplParam, a).unwrap_err(),
+            RecordParamSig::new(&mut cx, &fields, ParamContext::TraitImplParam).unwrap_err(),
             RecordError::ImplDeclaresDefault { field: "open" }
         );
-        assert!(RecordParamSig::new(&mut cx, &fields, ParamContext::TraitDeclParam, a).is_ok());
+        assert!(RecordParamSig::new(&mut cx, &fields, ParamContext::TraitDeclParam).is_ok());
         // Type-level defaults on reusable aliases and struct fields are permitted!
-        let alias_sig =
-            RecordParamSig::new(&mut cx, &fields, ParamContext::TypeAlias, a)?;
+        let alias_sig = RecordParamSig::new(&mut cx, &fields, ParamContext::TypeAlias)?;
         assert!(alias_sig.all_have_defaults());
-        let all_def = alias_sig
-            .resolve_all_defaults(CallTargetKind::DirectOrTrait, a)?;
+        let all_def = alias_sig.resolve_all_defaults(CallTargetKind::DirectOrTrait)?;
         assert_eq!(all_def.slots.as_slice(), &[SlotSource::CalleeDefault(c0)]);
         assert_eq!(all_def.used_defaults.as_slice(), &["open"]);
-        assert!(RecordParamSig::new(&mut cx, &fields, ParamContext::StructField, a).is_ok());
+        assert!(RecordParamSig::new(&mut cx, &fields, ParamContext::StructField).is_ok());
 
         assert_eq!(
             RecordTy::check_impl(RecordImplKind::Inherent),
@@ -1136,55 +1087,48 @@ mod tests {
 
     #[test]
     fn extend_override_update_pattern_and_layout() -> Result<(), RecordError<'static>> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+        let mut cx = TyCx::new_in();
         let u32_ty = Ty::uint(UintTy::U32);
         let i64_ty = Ty::int(IntTy::I64);
 
-        let base = RecordTy::from_fields(&mut cx, &[("name", Ty::STR), ("depth", u32_ty)], a)?;
-        let extra = RecordTy::from_fields(&mut cx, &[("open", Ty::BOOL)], a)?;
-        let extended = base.extend(&extra, a)?;
-        let fields = { extended.canonical_fields_str(a) };
+        let base = RecordTy::from_fields(&mut cx, &[("name", Ty::STR), ("depth", u32_ty)])?;
+        let extra = RecordTy::from_fields(&mut cx, &[("open", Ty::BOOL)])?;
+        let extended = base.extend(&extra)?;
+        let fields = { extended.canonical_fields_str() };
         assert_eq!(fields.as_str(), "depth,name,open");
 
         // Override replaces depth type and adds score.
-        let ov = RecordTy::from_fields(&mut cx, &[("depth", i64_ty), ("score", u32_ty)], a)?;
-        let merged = extended.override_with(&ov, a);
+        let ov = RecordTy::from_fields(&mut cx, &[("depth", i64_ty), ("score", u32_ty)])?;
+        let merged = extended.override_with(&ov);
         assert_eq!(merged.field("depth").map(|f| f.ty), Some(i64_ty));
         assert_eq!(merged.field("score").map(|f| f.ty), Some(u32_ty));
 
         // Functional update `{ depth: 2, ..base }`
-        let updated_idxs = base
-            .check_functional_update(&[("depth", u32_ty)], &base, a)?;
+        let updated_idxs = base.check_functional_update(&[("depth", u32_ty)], &base)?;
         assert_eq!(updated_idxs.as_slice(), &[0]);
 
         // Pattern checks
         assert_eq!(
-            extended.check_pattern(&["name"], false, a).unwrap_err(),
+            extended.check_pattern(&["name"], false).unwrap_err(),
             RecordError::PatternMissingField { field: "depth" }
         );
-        let bound = extended.check_pattern(&["open", "name"], true, a)?;
+        let bound = extended.check_pattern(&["open", "name"], true)?;
         assert_eq!(bound.as_slice(), &[2, 1]);
 
         // Layout: i64 (8/8), u32 (4/4), bool (1/1) -> offsets 0, 8, 12, total 16 align 8
         let r = RecordTy::from_fields(
             &mut cx,
             &[("flag", Ty::BOOL), ("count", u32_ty), ("big", i64_ty)],
-            a,
         )?;
-        let layout = r.compute_layout(
-            |t| {
-                if t == i64_ty {
-                    (8, 8)
-                } else if t == u32_ty {
-                    (4, 4)
-                } else {
-                    (1, 1)
-                }
-            },
-            a,
-        );
+        let layout = r.compute_layout(|t| {
+            if t == i64_ty {
+                (8, 8)
+            } else if t == u32_ty {
+                (4, 4)
+            } else {
+                (1, 1)
+            }
+        });
         // Canonical sorted order: 0=big (8), 1=count (4), 2=flag (1)
         assert_eq!(layout.offsets.as_slice(), &[0, 8, 12]);
         assert_eq!(layout.size, 16);
@@ -1193,33 +1137,36 @@ mod tests {
     }
 
     #[test]
-    fn subrecord_projection_and_arbitrary_arity_beyond_12_fields() -> Result<(), RecordError<'static>> {
-        let h = heap();
-        let a = h.alloc();
-        let mut cx = TyCx::new_in(a);
+    fn subrecord_projection_and_arbitrary_arity_beyond_12_fields()
+    -> Result<(), RecordError<'static>> {
+        let mut cx = TyCx::new_in();
         let u32_ty = Ty::uint(UintTy::U32);
         let c0 = make_const(&mut cx, u32_ty, 0);
 
         // 16 fields (past Rust's 12-tuple ceiling!) with defaults.
         let names = [
-            "f15", "f02", "f11", "f00", "f08", "f14", "f03", "f07",
-            "f12", "f01", "f09", "f05", "f13", "f04", "f10", "f06",
+            "f15", "f02", "f11", "f00", "f08", "f14", "f03", "f07", "f12", "f01", "f09", "f05",
+            "f13", "f04", "f10", "f06",
         ];
-        let param_fields = names.map(|name| RecordParamField { name, ty: u32_ty, default: Some(c0) });
-        let sig = RecordParamSig::new(&mut cx, &param_fields, ParamContext::TypeAlias, a)?;
+        let param_fields =
+            names.map(|name| RecordParamField { name, ty: u32_ty, default: Some(c0) });
+        let sig = RecordParamSig::new(&mut cx, &param_fields, ParamContext::TypeAlias)?;
         assert_eq!(sig.record_ty().len(), 16);
         assert!(sig.all_have_defaults());
 
-        let resolved = sig
-            .resolve_call(&[CallArg { name: "f07", ty: u32_ty }], false, CallTargetKind::DirectOrTrait, a)?;
+        let resolved = sig.resolve_call(
+            &[CallArg { name: "f07", ty: u32_ty }],
+            false,
+            CallTargetKind::DirectOrTrait,
+        )?;
         assert_eq!(resolved.used_defaults.len(), 15);
         assert_eq!(resolved.slots[7], SlotSource::ExplicitArg(0));
 
         // Width subrecord projection: 16-field record -> 2-field subrecord { f02, f13 }
-        let narrow = RecordTy::from_fields(&mut cx, &[("f13", u32_ty), ("f02", u32_ty)], a)?;
+        let narrow = RecordTy::from_fields(&mut cx, &[("f13", u32_ty), ("f02", u32_ty)])?;
         assert!(sig.record_ty().is_subrecord_of(&narrow));
         assert!(!narrow.is_subrecord_of(sig.record_ty()));
-        let idx = sig.record_ty().project_indices(&narrow, a)?;
+        let idx = sig.record_ty().project_indices(&narrow)?;
         assert_eq!(idx.as_slice(), &[2, 13]);
         Ok(())
     }

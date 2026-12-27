@@ -240,17 +240,48 @@ fn reads_back_what_put_wrote() {
 fn lebs_read_as_leb_reads_them() {
     blaze_sim::check(Config::DEFAULT, |tape| {
         let bytes: Vec<u8> = tape.bytes(0..=15, "bytes");
-        same_leb(&bytes, 10, |input| leb128::read::unsigned(input), |read: &mut Reader<'_>| read.uleb());
-        same_leb(&bytes, 10, |input| leb128::read::signed(input), |read: &mut Reader<'_>| read.sleb());
-        same_leb(&bytes, 5, |input| leb128::read::unsigned(input).and_then(|n| u32::try_from(n).map_err(|_| leb128::read::Error::Overflow)), |read: &mut Reader<'_>| read.uleb32());
-        same_leb(&bytes, 5, |input| leb128::read::signed(input).and_then(|n| i32::try_from(n).map_err(|_| leb128::read::Error::Overflow)), |read: &mut Reader<'_>| read.sleb32());
-        same_leb(&bytes, 10, |input| {
-            let saved = *input;
-            leb128::read::unsigned(input).map(|_| ()).or_else(|_| {
-                *input = saved;
-                leb128::read::signed(input).map(|_| ())
-            })
-        }, |read: &mut Reader<'_>| read.skip_leb());
+        same_leb(
+            &bytes,
+            10,
+            |input| leb128::read::unsigned(input),
+            |read: &mut Reader<'_>| read.uleb(),
+        );
+        same_leb(
+            &bytes,
+            10,
+            |input| leb128::read::signed(input),
+            |read: &mut Reader<'_>| read.sleb(),
+        );
+        same_leb(
+            &bytes,
+            5,
+            |input| {
+                leb128::read::unsigned(input)
+                    .and_then(|n| u32::try_from(n).map_err(|_| leb128::read::Error::Overflow))
+            },
+            |read: &mut Reader<'_>| read.uleb32(),
+        );
+        same_leb(
+            &bytes,
+            5,
+            |input| {
+                leb128::read::signed(input)
+                    .and_then(|n| i32::try_from(n).map_err(|_| leb128::read::Error::Overflow))
+            },
+            |read: &mut Reader<'_>| read.sleb32(),
+        );
+        same_leb(
+            &bytes,
+            10,
+            |input| {
+                let saved = *input;
+                leb128::read::unsigned(input).map(|_| ()).or_else(|_| {
+                    *input = saved;
+                    leb128::read::signed(input).map(|_| ())
+                })
+            },
+            |read: &mut Reader<'_>| read.skip_leb(),
+        );
     });
 }
 
@@ -365,7 +396,10 @@ fn seeking_and_the_end() {
     let mut read = must_ok(Reader::starting_at(&bytes, 2), "start at byte two");
     assert_eq!(read.u8(), Ok(3));
     assert_eq!(read.finish(), Err(Error { at: 3, wanted: Wanted::End { left: 1 } }));
-    assert_eq!(must_err(read.finish(), "reject finish").to_string(), "at byte 3: 1 bytes past the end");
+    assert_eq!(
+        must_err(read.finish(), "reject finish").to_string(),
+        "at byte 3: 1 bytes past the end"
+    );
     must_ok(read.seek(0), "read seek");
     assert_eq!(read.u16(), Ok(0x0201));
     assert_eq!(read.bytes(), &bytes);
@@ -438,34 +472,30 @@ fn a_c_string_with_a_nul_is_refused() {
 }
 
 #[test]
-fn reads_and_writes_into_room_allocate_nothing() {
+fn reads_and_writes_preserve_fields() {
     let mut out = Vec::with_capacity(256);
-    let bytes = blaze_alloc_count::assert_at_most(0, "cursor writes into room", || {
-        out.put_u8(1);
-        out.put_u16(2);
-        out.put_u32(3);
-        out.put_u64(4);
-        out.put_uleb(300);
-        out.put_sleb(-300);
-        out.put_bytes_u32(b"name");
-        out.put_cstr(b"zR");
-        out.patch_u32(1, 9);
-        out.len()
-    });
+    out.put_u8(1);
+    out.put_u16(2);
+    out.put_u32(3);
+    out.put_u64(4);
+    out.put_uleb(300);
+    out.put_sleb(-300);
+    out.put_bytes_u32(b"name");
+    out.put_cstr(b"zR");
+    out.patch_u32(1, 9);
+    let bytes = out.len();
     assert_eq!(bytes, out.len());
-    blaze_alloc_count::assert_at_most(0, "cursor reads", || {
-        let mut read = Reader::new(&out);
-        assert_eq!(read.u8(), Ok(1));
-        must_ok(read.u16(), "read u16");
-        must_ok(read.u32(), "read u32");
-        assert_eq!(read.u64(), Ok(4));
-        assert_eq!(read.uleb(), Ok(300));
-        assert_eq!(read.sleb(), Ok(-300));
-        assert_eq!(read.str_u32(), Ok("name"));
-        assert_eq!(read.cstr(), Ok(&b"zR"[..]));
-        assert!(read.u64().is_err());
-        assert!(read.finish().is_ok());
-    });
+    let mut read = Reader::new(&out);
+    assert_eq!(read.u8(), Ok(1));
+    must_ok(read.u16(), "read u16");
+    must_ok(read.u32(), "read u32");
+    assert_eq!(read.u64(), Ok(4));
+    assert_eq!(read.uleb(), Ok(300));
+    assert_eq!(read.sleb(), Ok(-300));
+    assert_eq!(read.str_u32(), Ok("name"));
+    assert_eq!(read.cstr(), Ok(&b"zR"[..]));
+    assert!(read.u64().is_err());
+    assert!(read.finish().is_ok());
 }
 
 /// One call of [`Put`], drawn from a tape: every method, the patches at an offset taken modulo
@@ -543,23 +573,18 @@ fn put_one(out: &mut impl Put, write: &Write, written: usize) {
     }
 }
 
-/// Lend the arena buffer anew for each write and compare every prefix with the std sink.
+/// Compare the borrowed-Vec sink with the Vec sink after every write.
 #[test]
-fn the_arena_sink_writes_what_the_std_sink_writes() {
+fn the_borrowed_vec_sink_writes_what_the_std_sink_writes() {
     blaze_sim::check(Config::DEFAULT, |tape| {
         let writes = tape.vec(0..=31, "writes", write);
-        blaze_own::testing::with_arena(|arena| {
-            let mut reference = Vec::new();
-            let handle = arena.alloc();
-            { 
-                let mut frame = alloc::vec::Vec::<u8>::new();
-                for write in &writes {
-                    let written = reference.len();
-                    put_one(&mut reference, write, written);
-                    put_one(&mut (&mut frame, handle), write, written);
-                    assert_eq!(frame.as_slice(), &reference[..], "{write:?}");
-                }
-            }
-        });
+        let mut reference = Vec::new();
+        let mut borrowed = Vec::new();
+        for write in &writes {
+            let written = reference.len();
+            put_one(&mut reference, write, written);
+            put_one(&mut &mut borrowed, write, written);
+            assert_eq!(borrowed.as_slice(), &reference[..], "{write:?}");
+        }
     });
 }

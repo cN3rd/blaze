@@ -1,8 +1,5 @@
 //! [`Put`] for byte buffers lent with their allocation capability for one call.
 
-use blaze_own::Alloc;
-use blaze_own::cap;
-
 use super::{Put, usize_to_u64};
 
 /// Both built-in sinks reserve the entire field before publishing any bytes.
@@ -21,10 +18,10 @@ pub(super) trait FrameSink: Put {
     }
 }
 
-impl FrameSink for (&mut cap::Vec<u8>, Alloc<'_>) {
+impl FrameSink for &mut alloc::vec::Vec<u8> {
     #[inline]
     fn reserve_frame(&mut self, additional: usize) {
-        {  self.0.reserve(additional) };
+        self.reserve(additional);
     }
 }
 
@@ -65,7 +62,7 @@ pub(super) fn patch(bytes: &mut [u8], at: usize, value: &[u8]) {
     dest.copy_from_slice(value);
 }
 
-impl Put for (&mut cap::Vec<u8>, Alloc<'_>) {
+impl Put for &mut alloc::vec::Vec<u8> {
     #[inline]
     fn put_u8(&mut self, value: u8) {
         self.put_bytes(&[value]);
@@ -114,20 +111,22 @@ impl Put for (&mut cap::Vec<u8>, Alloc<'_>) {
     #[inline]
     fn put_uleb(&mut self, value: u64) {
         let mut bytes = [0u8; 10];
-        let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+        let len =
+            leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
         self.put_bytes(&bytes[..len]);
     }
 
     #[inline]
     fn put_sleb(&mut self, value: i64) {
         let mut bytes = [0u8; 10];
-        let len = leb128::write::signed(&mut &mut bytes[..], value).expect("ten bytes hold i64 LEB128");
+        let len =
+            leb128::write::signed(&mut &mut bytes[..], value).expect("ten bytes hold i64 LEB128");
         self.put_bytes(&bytes[..len]);
     }
 
     #[inline]
     fn put_bytes(&mut self, bytes: &[u8]) {
-        {  self.0.extend_from_slice(bytes) };
+        self.extend_from_slice(bytes);
     }
 
     #[inline]
@@ -143,7 +142,8 @@ impl Put for (&mut cap::Vec<u8>, Alloc<'_>) {
     #[inline]
     fn put_bytes_uleb(&mut self, bytes: &[u8]) {
         let mut prefix = [0u8; 10];
-        let len = leb128::write::unsigned(&mut &mut prefix[..], usize_to_u64(bytes.len())).expect("ten bytes hold u64 LEB128");
+        let len = leb128::write::unsigned(&mut &mut prefix[..], usize_to_u64(bytes.len()))
+            .expect("ten bytes hold u64 LEB128");
         self.append_frame(&prefix[..len], bytes);
     }
 
@@ -155,17 +155,17 @@ impl Put for (&mut cap::Vec<u8>, Alloc<'_>) {
 
     #[inline]
     fn pad_to(&mut self, multiple: usize) {
-        let len = padded_len(self.0.len(), multiple);
-        {  self.0.resize(len, 0) };
+        let len = padded_len(self.len(), multiple);
+        self.resize(len, 0);
     }
 
     #[inline]
     fn patch_u32(&mut self, at: usize, value: u32) {
-        patch(self.0.as_mut_slice(), at, &value.to_le_bytes());
+        patch(self.as_mut_slice(), at, &value.to_le_bytes());
     }
 
     #[inline]
     fn patch_u64(&mut self, at: usize, value: u64) {
-        patch(self.0.as_mut_slice(), at, &value.to_le_bytes());
+        patch(self.as_mut_slice(), at, &value.to_le_bytes());
     }
 }

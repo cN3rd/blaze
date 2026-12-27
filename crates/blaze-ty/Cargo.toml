@@ -17,12 +17,9 @@ doctest = false
 [dependencies]
 # `ItemKey`: what an item is in the arena's item column (`Def` is a row of it).
 blaze-id.workspace = true
-# Integer conversions that say what they do, in place of `as`.
-# `Vec` and `Alloc<'a>`: every column, in the allocator the task names.
 
 [dev-dependencies]
-# `Alloc::global()`, for tests and the cost example.
-# `check` and `control`: the properties in `src/tests.rs`.
+arrayvec.workspace = true
 blaze-sim.workspace = true
 
 [lints]

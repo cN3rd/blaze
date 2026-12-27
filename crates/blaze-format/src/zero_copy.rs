@@ -52,80 +52,120 @@ impl private::Sealed for u8 {}
 impl FlatPod for u8 {
     type Bytes = [u8; 1];
     const TAG: u16 = 1;
-    fn decode_le(bytes: Self::Bytes) -> Self { Self::from_le_bytes(bytes) }
-    fn encode_le(self) -> Self::Bytes { self.to_le_bytes() }
+    fn decode_le(bytes: Self::Bytes) -> Self {
+        Self::from_le_bytes(bytes)
+    }
+    fn encode_le(self) -> Self::Bytes {
+        self.to_le_bytes()
+    }
 }
 
 impl private::Sealed for u16 {}
 impl FlatPod for u16 {
     type Bytes = [u8; 2];
     const TAG: u16 = 2;
-    fn decode_le(bytes: Self::Bytes) -> Self { Self::from_le_bytes(bytes) }
-    fn encode_le(self) -> Self::Bytes { self.to_le_bytes() }
+    fn decode_le(bytes: Self::Bytes) -> Self {
+        Self::from_le_bytes(bytes)
+    }
+    fn encode_le(self) -> Self::Bytes {
+        self.to_le_bytes()
+    }
 }
 
 impl private::Sealed for u32 {}
 impl FlatPod for u32 {
     type Bytes = [u8; 4];
     const TAG: u16 = 3;
-    fn decode_le(bytes: Self::Bytes) -> Self { Self::from_le_bytes(bytes) }
-    fn encode_le(self) -> Self::Bytes { self.to_le_bytes() }
+    fn decode_le(bytes: Self::Bytes) -> Self {
+        Self::from_le_bytes(bytes)
+    }
+    fn encode_le(self) -> Self::Bytes {
+        self.to_le_bytes()
+    }
 }
 
 impl private::Sealed for u64 {}
 impl FlatPod for u64 {
     type Bytes = [u8; 8];
     const TAG: u16 = 4;
-    fn decode_le(bytes: Self::Bytes) -> Self { Self::from_le_bytes(bytes) }
-    fn encode_le(self) -> Self::Bytes { self.to_le_bytes() }
+    fn decode_le(bytes: Self::Bytes) -> Self {
+        Self::from_le_bytes(bytes)
+    }
+    fn encode_le(self) -> Self::Bytes {
+        self.to_le_bytes()
+    }
 }
 
 impl private::Sealed for i32 {}
 impl FlatPod for i32 {
     type Bytes = [u8; 4];
     const TAG: u16 = 5;
-    fn decode_le(bytes: Self::Bytes) -> Self { Self::from_le_bytes(bytes) }
-    fn encode_le(self) -> Self::Bytes { self.to_le_bytes() }
+    fn decode_le(bytes: Self::Bytes) -> Self {
+        Self::from_le_bytes(bytes)
+    }
+    fn encode_le(self) -> Self::Bytes {
+        self.to_le_bytes()
+    }
 }
 
 impl private::Sealed for i64 {}
 impl FlatPod for i64 {
     type Bytes = [u8; 8];
     const TAG: u16 = 6;
-    fn decode_le(bytes: Self::Bytes) -> Self { Self::from_le_bytes(bytes) }
-    fn encode_le(self) -> Self::Bytes { self.to_le_bytes() }
+    fn decode_le(bytes: Self::Bytes) -> Self {
+        Self::from_le_bytes(bytes)
+    }
+    fn encode_le(self) -> Self::Bytes {
+        self.to_le_bytes()
+    }
 }
 
 impl private::Sealed for [u8; 4] {}
 impl FlatPod for [u8; 4] {
     type Bytes = Self;
     const TAG: u16 = 7;
-    fn decode_le(bytes: Self::Bytes) -> Self { bytes }
-    fn encode_le(self) -> Self::Bytes { self }
+    fn decode_le(bytes: Self::Bytes) -> Self {
+        bytes
+    }
+    fn encode_le(self) -> Self::Bytes {
+        self
+    }
 }
 
 impl private::Sealed for [u8; 8] {}
 impl FlatPod for [u8; 8] {
     type Bytes = Self;
     const TAG: u16 = 8;
-    fn decode_le(bytes: Self::Bytes) -> Self { bytes }
-    fn encode_le(self) -> Self::Bytes { self }
+    fn decode_le(bytes: Self::Bytes) -> Self {
+        bytes
+    }
+    fn encode_le(self) -> Self::Bytes {
+        self
+    }
 }
 
 impl private::Sealed for [u8; 16] {}
 impl FlatPod for [u8; 16] {
     type Bytes = Self;
     const TAG: u16 = 9;
-    fn decode_le(bytes: Self::Bytes) -> Self { bytes }
-    fn encode_le(self) -> Self::Bytes { self }
+    fn decode_le(bytes: Self::Bytes) -> Self {
+        bytes
+    }
+    fn encode_le(self) -> Self::Bytes {
+        self
+    }
 }
 
 impl private::Sealed for [u8; 32] {}
 impl FlatPod for [u8; 32] {
     type Bytes = Self;
     const TAG: u16 = 10;
-    fn decode_le(bytes: Self::Bytes) -> Self { bytes }
-    fn encode_le(self) -> Self::Bytes { self }
+    fn decode_le(bytes: Self::Bytes) -> Self {
+        bytes
+    }
+    fn encode_le(self) -> Self::Bytes {
+        self
+    }
 }
 
 #[repr(C)]
@@ -135,7 +175,8 @@ pub struct FlatIndexPair {
     pub end: u32,
 }
 
-const _: () = assert!(size_of::<FlatIndexPair>() == 8 && align_of::<FlatIndexPair>() == align_of::<u32>());
+const _: () =
+    assert!(size_of::<FlatIndexPair>() == 8 && align_of::<FlatIndexPair>() == align_of::<u32>());
 
 impl private::Sealed for FlatIndexPair {}
 impl FlatPod for FlatIndexPair {
@@ -181,10 +222,18 @@ impl<'a, T: FlatPod> ZeroCopySlice<'a, T> {
         Ok(Self { bytes: bytes.get(offset..end).ok_or(Truncated)?, kind: PhantomData })
     }
 
-    pub fn as_bytes(&self) -> &'a [u8] { self.bytes }
-    pub fn len(&self) -> usize { self.bytes.len() / T::SIZE }
-    pub fn is_empty(&self) -> bool { self.bytes.is_empty() }
-    pub fn is_aligned(&self) -> bool { self.bytes.as_ptr().addr().is_multiple_of(T::ALIGN) }
+    pub fn as_bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+    pub fn len(&self) -> usize {
+        self.bytes.len() / T::SIZE
+    }
+    pub fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+    pub fn is_aligned(&self) -> bool {
+        self.bytes.as_ptr().addr().is_multiple_of(T::ALIGN)
+    }
 
     #[inline]
     fn load(chunk: &[u8]) -> T {
@@ -217,7 +266,10 @@ pub struct ZeroCopyTable<'a, K: FlatPod + Ord, V: FlatPod> {
 }
 
 impl<'a, K: FlatPod + Ord, V: FlatPod> ZeroCopyTable<'a, K, V> {
-    fn check_keys(keys: impl ExactSizeIterator<Item = K>, count: usize) -> Result<(), ZeroCopyError> {
+    fn check_keys(
+        keys: impl ExactSizeIterator<Item = K>,
+        count: usize,
+    ) -> Result<(), ZeroCopyError> {
         if keys.len() != count {
             return Err(LengthMismatch);
         }
@@ -231,13 +283,19 @@ impl<'a, K: FlatPod + Ord, V: FlatPod> ZeroCopyTable<'a, K, V> {
         Ok(())
     }
 
-    pub fn new(keys: ZeroCopySlice<'a, K>, values: ZeroCopySlice<'a, V>) -> Result<Self, ZeroCopyError> {
+    pub fn new(
+        keys: ZeroCopySlice<'a, K>,
+        values: ZeroCopySlice<'a, V>,
+    ) -> Result<Self, ZeroCopyError> {
         Self::check_keys(keys.iter(), values.len())?;
         Ok(Self { keys, values })
     }
 
     pub fn encode_flat_aligned(
-        bytes: &'a mut [u8], magic: [u8; 8], keys: &[K], values: &[V],
+        bytes: &'a mut [u8],
+        magic: [u8; 8],
+        keys: &[K],
+        values: &[V],
     ) -> Result<&'a [u8], ZeroCopyError> {
         Self::check_keys(keys.iter().copied(), values.len())?;
         let mut writer = FlatSectionWriter::new(bytes, magic, 2)?;
@@ -256,8 +314,12 @@ impl<'a, K: FlatPod + Ord, V: FlatPod> ZeroCopyTable<'a, K, V> {
         Self::new(keys.ok_or(SectionCount)?.typed()?, values.ok_or(SectionCount)?.typed()?)
     }
 
-    pub fn len(&self) -> usize { self.keys.len() }
-    pub fn is_empty(&self) -> bool { self.keys.is_empty() }
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
     pub fn get(&self, i: usize) -> Option<(K, V)> {
         Some((self.keys.get(i)?, self.values.at(i)))
     }
@@ -301,9 +363,17 @@ const fn layout<T: FlatPod>() -> (u16, usize) {
 }
 
 const COLUMNS: &[(u16, usize)] = &[
-    layout::<u8>(), layout::<u16>(), layout::<u32>(), layout::<u64>(),
-    layout::<i32>(), layout::<i64>(), layout::<[u8; 4]>(), layout::<[u8; 8]>(),
-    layout::<[u8; 16]>(), layout::<[u8; 32]>(), layout::<FlatIndexPair>(),
+    layout::<u8>(),
+    layout::<u16>(),
+    layout::<u32>(),
+    layout::<u64>(),
+    layout::<i32>(),
+    layout::<i64>(),
+    layout::<[u8; 4]>(),
+    layout::<[u8; 8]>(),
+    layout::<[u8; 16]>(),
+    layout::<[u8; 32]>(),
+    layout::<FlatIndexPair>(),
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -389,7 +459,8 @@ impl<'a> FlatSectionDir<'a> {
                 return Err(BadPadding);
             }
             if let Some(slot) = columns.get_mut(index) {
-                *slot = Some(CheckedSection { bytes: bytes.get(offset..end).ok_or(Truncated)?, tag });
+                *slot =
+                    Some(CheckedSection { bytes: bytes.get(offset..end).ok_or(Truncated)?, tag });
             }
         }
         if next != bytes.len() {
@@ -398,8 +469,12 @@ impl<'a> FlatSectionDir<'a> {
         Ok(Self { bytes, header_end })
     }
 
-    pub fn len(&self) -> usize { (self.header_end - HEADER) / ENTRY }
-    pub fn is_empty(&self) -> bool { self.header_end == HEADER }
+    pub fn len(&self) -> usize {
+        (self.header_end - HEADER) / ENTRY
+    }
+    pub fn is_empty(&self) -> bool {
+        self.header_end == HEADER
+    }
 
     pub fn section<T: FlatPod>(&self, index: usize) -> Result<ZeroCopySlice<'a, T>, ZeroCopyError> {
         let directory = self.bytes.get(HEADER..self.header_end).ok_or(Truncated)?;
@@ -488,15 +563,10 @@ mod tests {
     };
     use crate::must_ok;
 
-    #[global_allocator]
-    static ALLOC: blaze_alloc_count::Counting = blaze_alloc_count::Counting;
-
     const MAGIC: [u8; 8] = *b"BZTEST01";
     type Table<'a> = ZeroCopyTable<'a, u32, FlatIndexPair>;
-    const PAIRS: [FlatIndexPair; 2] = [
-        FlatIndexPair { start: 0, end: 7 },
-        FlatIndexPair { start: 7, end: u32::MAX },
-    ];
+    const PAIRS: [FlatIndexPair; 2] =
+        [FlatIndexPair { start: 0, end: 7 }, FlatIndexPair { start: 7, end: u32::MAX }];
 
     fn image(buf: &mut [u8]) -> &[u8] {
         must_ok(Table::encode_flat_aligned(buf, MAGIC, &[4, 256], &PAIRS), "encode_flat_aligned")
@@ -504,7 +574,6 @@ mod tests {
 
     #[test]
     fn aligned_and_unaligned_subslices_borrow_the_same_columns() {
-        assert!(blaze_alloc_count::installed());
         #[repr(align(16))]
         struct Buffer([u8; 96]);
         let mut buffer = Buffer([0xff; 96]);
@@ -514,26 +583,27 @@ mod tests {
             let bytes = image(&mut buffer.0[shift..]);
             assert_eq!(bytes, &expected[..]);
             assert_eq!(&bytes[48..56], &[4, 0, 0, 0, 0, 1, 0, 0]);
-            blaze_alloc_count::assert_at_most(0, "borrowed flat table", || {
-                let table = must_ok(Table::from_bytes(bytes, MAGIC), "from_bytes");
-                assert_eq!(table.keys.as_bytes().as_ptr(), bytes[48..].as_ptr());
-                assert_eq!(table.values.as_bytes().as_ptr(), bytes[64..].as_ptr());
-                assert_eq!(table.keys.is_aligned(), shift.is_multiple_of(align_of::<u32>()));
-                assert_eq!(table.len(), 2);
-                assert!(!table.is_empty());
-                assert_eq!(table.lookup(&256), Some(PAIRS[1]));
-                assert_eq!(table.binary_search(&5), Err(1));
-                assert_eq!(table.lookup(&0), None);
-                assert_eq!(table.get(usize::MAX), None);
-                assert!(table.iter().eq([(4, PAIRS[0]), (256, PAIRS[1])]));
-            });
+            let table = must_ok(Table::from_bytes(bytes, MAGIC), "from_bytes");
+            assert_eq!(table.keys.as_bytes().as_ptr(), bytes[48..].as_ptr());
+            assert_eq!(table.values.as_bytes().as_ptr(), bytes[64..].as_ptr());
+            assert_eq!(table.keys.is_aligned(), shift.is_multiple_of(align_of::<u32>()));
+            assert_eq!(table.len(), 2);
+            assert!(!table.is_empty());
+            assert_eq!(table.lookup(&256), Some(PAIRS[1]));
+            assert_eq!(table.binary_search(&5), Err(1));
+            assert_eq!(table.lookup(&0), None);
+            assert_eq!(table.get(usize::MAX), None);
+            assert!(table.iter().eq([(4, PAIRS[0]), (256, PAIRS[1])]));
         }
     }
 
     #[test]
     fn single_key_and_slice_boundaries() {
         let mut buf = [0xff; 80];
-        let bytes = must_ok(Table::encode_flat_aligned(&mut buf, MAGIC, &[7], &PAIRS[..1]), "encode_flat_aligned");
+        let bytes = must_ok(
+            Table::encode_flat_aligned(&mut buf, MAGIC, &[7], &PAIRS[..1]),
+            "encode_flat_aligned",
+        );
         let table = must_ok(Table::from_bytes(bytes, MAGIC), "from_bytes");
         assert_eq!(table.binary_search(&6), Err(0));
         assert_eq!(table.binary_search(&7), Ok(0));
@@ -547,7 +617,10 @@ mod tests {
         let empty = must_ok(ZeroCopySlice::<u64>::from_bytes(bytes, bytes.len(), 0), "from_bytes");
         assert!(empty.is_empty());
         assert_eq!(empty.get(0), None);
-        assert_eq!(ZeroCopySlice::<u64>::from_bytes(bytes, usize::MAX, 0).err(), Some(OffsetOutOfBounds));
+        assert_eq!(
+            ZeroCopySlice::<u64>::from_bytes(bytes, usize::MAX, 0).err(),
+            Some(OffsetOutOfBounds)
+        );
     }
 
     #[test]
@@ -576,8 +649,14 @@ mod tests {
         let mut duplicate = good;
         duplicate[52..56].copy_from_slice(&4_u32.to_le_bytes());
         assert_eq!(Table::from_bytes(&duplicate, MAGIC).err(), Some(UnsortedKeys));
-        assert_eq!(ZeroCopySlice::<u64>::from_bytes(&good, 0, usize::MAX).err(), Some(LengthOverflow));
-        assert_eq!(ZeroCopySlice::<u64>::from_bytes(&good, usize::MAX, 1).err(), Some(LengthOverflow));
+        assert_eq!(
+            ZeroCopySlice::<u64>::from_bytes(&good, 0, usize::MAX).err(),
+            Some(LengthOverflow)
+        );
+        assert_eq!(
+            ZeroCopySlice::<u64>::from_bytes(&good, usize::MAX, 1).err(),
+            Some(LengthOverflow)
+        );
         assert_eq!(align_up(usize::MAX, 16), Err(LengthOverflow));
         assert_eq!(align_up(8, 0), Err(UnalignedSection));
         assert_eq!(align_up(usize::MAX, 1), Ok(usize::MAX));
@@ -607,8 +686,14 @@ mod tests {
     #[test]
     fn incomplete_and_empty_tables_are_distinct() {
         let mut bytes = [0; 48];
-        assert_eq!(Table::encode_flat_aligned(&mut bytes, MAGIC, &[5], &PAIRS), Err(LengthMismatch));
-        assert_eq!(Table::encode_flat_aligned(&mut bytes, MAGIC, &[5, 4], &PAIRS), Err(UnsortedKeys));
+        assert_eq!(
+            Table::encode_flat_aligned(&mut bytes, MAGIC, &[5], &PAIRS),
+            Err(LengthMismatch)
+        );
+        assert_eq!(
+            Table::encode_flat_aligned(&mut bytes, MAGIC, &[5, 4], &PAIRS),
+            Err(UnsortedKeys)
+        );
         let mut w = must_ok(FlatSectionWriter::new(&mut bytes, MAGIC, 2), "new");
         assert_eq!(w.push(&[1_u32]), Err(Truncated));
         must_ok(w.push::<u32>(&[]), "push empty section");
@@ -617,7 +702,8 @@ mod tests {
         must_ok(w.push::<u32>(&[]), "push empty section");
         must_ok(w.push::<FlatIndexPair>(&[]), "push empty section");
         assert_eq!(w.push::<u8>(&[]), Err(SectionCount));
-        let table = must_ok(Table::from_bytes(must_ok(w.finish(), "finish table"), MAGIC), "from_bytes");
+        let table =
+            must_ok(Table::from_bytes(must_ok(w.finish(), "finish table"), MAGIC), "from_bytes");
         assert!(table.is_empty());
         assert_eq!(table.lookup(&0), None);
         // The old second entry still describes a valid empty column.

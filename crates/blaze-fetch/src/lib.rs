@@ -35,7 +35,6 @@
 #![feature(allocator_ext)]
 #![feature(btreemap_alloc)]
 
-
 extern crate alloc;
 extern crate std;
 
@@ -47,8 +46,8 @@ pub mod fetch;
 pub mod index;
 pub mod local;
 // A pinned native input's archive verified, unpacked and checked against its tree pin.
-pub mod native;
 pub mod machine;
+pub mod native;
 pub use blaze_pack::pack;
 pub mod peer;
 pub mod pkg_index;
@@ -62,12 +61,15 @@ mod tests;
 
 pub use crate::{
     auth::{
-        AuthError, AuthToken, CredentialProcess, CredentialSource, CredentialsFiles, EnvLookup, ResolveInput,
-        ResolveOutcome, ResolvedCredential, UnauthorizedInfo,
+        AuthError, AuthToken, CredentialProcess, CredentialSource, CredentialsFiles, EnvLookup,
+        ResolveInput, ResolveOutcome, ResolvedCredential, UnauthorizedInfo,
     },
     digest::{Algo, Blake3, Digest, DigestRefused, Hashed, Hashing, WeakAlgo},
     drive::{FetchIo, Reserved, Woke},
-    fetch::{CrateOrigin, Effect, Failed, Limits, Machine, Method, NetFailure, Outcome, Reply, StoreFailure, Why},
+    fetch::{
+        CrateOrigin, Effect, Failed, Limits, Machine, Method, NetFailure, Outcome, Reply,
+        StoreFailure, Why,
+    },
     pack::{Codec, File, FileBytes, FileEntry, Mode, PackRefused, PackView},
     plan::{Plan, PlanRefused, PlannedWithRegistries, Skip, SourceId, Unit},
     unpack::UnpackError,

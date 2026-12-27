@@ -15,7 +15,6 @@
 
 use core::fmt;
 
-
 use crate::ids::{FloatTy, IntTy, UintTy};
 
 /// An arbitrary-width integer primitive outside the standard byte widths (`8, 16, 32, 64, 128`).
@@ -61,11 +60,7 @@ impl SubByteInt {
     /// standard machine width (`8, 16, 32, 64`).
     #[inline]
     pub const fn new(bits: u8, signed: bool) -> Option<Self> {
-        if Self::is_valid_width(bits) {
-            Some(Self { bits, signed })
-        } else {
-            None
-        }
+        if Self::is_valid_width(bits) { Some(Self { bits, signed }) } else { None }
     }
 
     /// Constructs an unsigned arbitrary-width integer `u<bits>`.
@@ -174,11 +169,7 @@ impl SubByteInt {
     #[inline]
     pub const fn min_value(self) -> i128 {
         let bits = self.bit_width();
-        if self.signed {
-            -(1i128 << (bits - 1))
-        } else {
-            0
-        }
+        if self.signed { -(1i128 << (bits - 1)) } else { 0 }
     }
 
     /// Maximum representable value as `i128`: `2^bits - 1` for unsigned, `2^(bits-1) - 1` for signed.
@@ -585,7 +576,10 @@ impl NumericTy {
     pub const fn canonical(self) -> Self {
         match self {
             Self::SmallFloat(SmallFloat::F16) => Self::Float(FloatTy::F16),
-            Self::Int(_) | Self::Uint(_) | Self::Float(_) | Self::SubByteInt(_)
+            Self::Int(_)
+            | Self::Uint(_)
+            | Self::Float(_)
+            | Self::SubByteInt(_)
             | Self::SmallFloat(SmallFloat::Bf16 | SmallFloat::F8E4M3 | SmallFloat::F8E5M2) => self,
         }
     }
@@ -672,11 +666,7 @@ pub const fn classify_cast(src: NumericTy, dst: NumericTy, ptr_bits: u8) -> Cast
         (Some((sb, s_signed)), Some((db, d_signed))) => match (s_signed, d_signed) {
             (false, false) | (true, true) => {
                 // usize/isize may have exactly the fixed-width destination's range.
-                if sb <= db {
-                    CastKind::LosslessWiden
-                } else {
-                    CastKind::ExplicitNarrow
-                }
+                if sb <= db { CastKind::LosslessWiden } else { CastKind::ExplicitNarrow }
             }
             // Unsigned `u<sb>` fits losslessly in signed `i<db>` iff `sb < db`.
             (false, true) => {
@@ -724,7 +714,6 @@ pub const fn classify_cast(src: NumericTy, dst: NumericTy, ptr_bits: u8) -> Cast
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
     use blaze_sim::{Config, check};
 
     use super::{CastKind, NumericTy, SmallFloat, SubByteInt, classify_cast};
@@ -732,7 +721,7 @@ mod tests {
     use crate::print::{DefaultNames, Out, print};
     use crate::tys::{TyKind, Tys};
 
-    struct StrOut(blaze_own::FixedString<16>);
+    struct StrOut(arrayvec::ArrayString<16>);
     impl Out for StrOut {
         fn str(&mut self, s: &str) {
             assert!(self.0.try_push_str(s).is_ok(), "printed type exceeds buffer");
@@ -754,8 +743,14 @@ mod tests {
         assert_eq!(classify_cast(word, fixed, 32), CastKind::LosslessWiden);
         assert_eq!(classify_cast(fixed, word, 32), CastKind::LosslessWiden);
         assert_eq!(classify_cast(word, fixed, 64), CastKind::ExplicitNarrow);
-        assert_eq!(classify_cast(word, NumericTy::Int(IntTy::I32), 32), CastKind::ExplicitSignChange);
-        assert!(classify_cast(NumericTy::Int(IntTy::I64), NumericTy::Int(IntTy::Isize), 64).is_lossless());
+        assert_eq!(
+            classify_cast(word, NumericTy::Int(IntTy::I32), 32),
+            CastKind::ExplicitSignChange
+        );
+        assert!(
+            classify_cast(NumericTy::Int(IntTy::I64), NumericTy::Int(IntTy::Isize), 64)
+                .is_lossless()
+        );
     }
 
     #[test]
@@ -801,7 +796,9 @@ mod tests {
         }
 
         // Standard widths and malformed spellings must be rejected by SubByteInt::from_name.
-        for bad in ["u0", "i0", "u8", "i8", "u16", "i32", "u64", "i128", "u128", "u04", "u256", "f16"] {
+        for bad in
+            ["u0", "i0", "u8", "i8", "u16", "i32", "u64", "i128", "u128", "u04", "u256", "f16"]
+        {
             assert_eq!(SubByteInt::from_name(bad), None, "{bad} must not parse as SubByteInt");
         }
     }
@@ -814,10 +811,34 @@ mod tests {
         assert_eq!(SmallFloat::from_name("f8e5m2"), Some(SmallFloat::F8E5M2));
         assert_eq!(SmallFloat::from_name("f32"), None);
 
-        assert_eq!((SmallFloat::F16.bit_width(), SmallFloat::F16.storage_bytes(), SmallFloat::F16.align()), (16, 2, 2));
-        assert_eq!((SmallFloat::Bf16.bit_width(), SmallFloat::Bf16.storage_bytes(), SmallFloat::Bf16.align()), (16, 2, 2));
-        assert_eq!((SmallFloat::F8E4M3.bit_width(), SmallFloat::F8E4M3.storage_bytes(), SmallFloat::F8E4M3.align()), (8, 1, 1));
-        assert_eq!((SmallFloat::F8E5M2.bit_width(), SmallFloat::F8E5M2.storage_bytes(), SmallFloat::F8E5M2.align()), (8, 1, 1));
+        assert_eq!(
+            (SmallFloat::F16.bit_width(), SmallFloat::F16.storage_bytes(), SmallFloat::F16.align()),
+            (16, 2, 2)
+        );
+        assert_eq!(
+            (
+                SmallFloat::Bf16.bit_width(),
+                SmallFloat::Bf16.storage_bytes(),
+                SmallFloat::Bf16.align()
+            ),
+            (16, 2, 2)
+        );
+        assert_eq!(
+            (
+                SmallFloat::F8E4M3.bit_width(),
+                SmallFloat::F8E4M3.storage_bytes(),
+                SmallFloat::F8E4M3.align()
+            ),
+            (8, 1, 1)
+        );
+        assert_eq!(
+            (
+                SmallFloat::F8E5M2.bit_width(),
+                SmallFloat::F8E5M2.storage_bytes(),
+                SmallFloat::F8E5M2.align()
+            ),
+            (8, 1, 1)
+        );
         assert!(!SmallFloat::F8E4M3.has_inf());
         assert!(SmallFloat::F8E5M2.has_inf());
         assert_eq!(SmallFloat::F8E4M3.max_finite_f32(), 448.0);
@@ -867,8 +888,7 @@ mod tests {
 
     #[test]
     fn arena_interning_printing_and_inference_unification() {
-        let h = heap();
-        let mut tys = Tys::new_in(h.alloc());
+        let mut tys = Tys::new_in();
 
         let t_u1 = tys.sub_byte_int(SubByteInt::U1);
         let t_i4 = tys.sub_byte_int(SubByteInt::I4);
@@ -900,7 +920,7 @@ mod tests {
             (t_e5m2, "f8e5m2"),
             (t_f16, "f16"),
         ] {
-            let mut out = StrOut(blaze_own::FixedString::new());
+            let mut out = StrOut(arrayvec::ArrayString::new());
             print(&tys, ty.node(), &mut DefaultNames, &mut out);
             assert_eq!(out.0.as_str(), expected);
         }
@@ -911,12 +931,15 @@ mod tests {
         use blaze_sim::Broke;
         check(Config::cases(256), |t| -> Result<(), Broke> {
             let width = t.range(1..128, "bits");
-            let bits = u8::try_from(width)
-                .map_err(|cause| Broke::Oracle(std::format!("out-of-range width {width}: {cause}")))?;
+            let bits = u8::try_from(width).map_err(|cause| {
+                Broke::Oracle(std::format!("out-of-range width {width}: {cause}"))
+            })?;
             let signed = t.coin("signed");
             if matches!(bits, 8 | 16 | 32 | 64) {
                 if SubByteInt::new(bits, signed).is_some() {
-                    return Err(Broke::Oracle(std::format!("standard width {bits} must be rejected")));
+                    return Err(Broke::Oracle(std::format!(
+                        "standard width {bits} must be rejected"
+                    )));
                 }
                 return Ok(());
             }
@@ -934,7 +957,9 @@ mod tests {
                 return Err(Broke::Oracle(std::format!("value domain count mismatch for {sb}")));
             }
             if sb.storage_bytes() != sb.align() || !sb.align().is_power_of_two() {
-                return Err(Broke::Oracle(std::format!("storage_bytes/align invariant broken for {sb}")));
+                return Err(Broke::Oracle(std::format!(
+                    "storage_bytes/align invariant broken for {sb}"
+                )));
             }
             Ok(())
         });

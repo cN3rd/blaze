@@ -32,13 +32,12 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt;
+use core::fmt::Write as _;
 
-use blaze_own::AllocFailure;
+use alloc::collections::TryReserveError;
 use alloc::vec::Vec as OwnVec;
-use blaze_text::{Put, Show, Writes as _};
 
 /// 6-byte magic header identifying a Blaze zero-copy package index.
 pub const MAGIC: &[u8; 6] = b"BZIX01";
@@ -110,10 +109,7 @@ pub struct PkgMatch<'a> {
 
 impl PkgMatch<'static> {
     /// Placeholder value for initializing stack arrays before passing to search functions.
-    pub const EMPTY: Self = Self {
-        entry: PkgEntry::new("", "", 0, ""),
-        score: 0,
-    };
+    pub const EMPTY: Self = Self { entry: PkgEntry::new("", "", 0, ""), score: 0 };
 }
 
 /// Why opening or encoding a `BZIX01` package index was refused (Rule 19).
@@ -146,79 +142,7 @@ pub enum PkgIndexError {
     /// While encoding, the combined string pool exceeded `u32::MAX` or [`MAX_INDEX_BYTES`].
     PoolTooLarge { bytes: usize },
     /// Allocator refused while encoding a `BZIX01` buffer.
-    Alloc(AllocFailure),
-}
-
-impl Show for PkgIndexError {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
-        match *self {
-            PkgIndexError::TooLarge { bytes } => {
-                out.str("BZIX01 package index too large (").int(bytes).str(" bytes)");
-            }
-            PkgIndexError::TruncatedHeader { got } => {
-                out.str("BZIX01 package index truncated header (got ").int(got).str(" bytes)");
-            }
-            PkgIndexError::InvalidMagic => {
-                out.str("BZIX01 package index has invalid magic header");
-            }
-            PkgIndexError::UnsupportedVersion { got } => {
-                out.str("BZIX01 package index has unsupported version ").int(got);
-            }
-            PkgIndexError::TooManyEntries { count } => {
-                out.str("BZIX01 package index exceeds max entries (").int(count).str(")");
-            }
-            PkgIndexError::OffsetOverflow => {
-                out.str("BZIX01 package index offset overflow");
-            }
-            PkgIndexError::LengthMismatch { expected, got } => {
-                out.str("BZIX01 package index length mismatch (expected ")
-                    .int(expected)
-                    .str(", got ")
-                    .int(got)
-                    .str(")");
-            }
-            PkgIndexError::InvalidUtf8Pool => {
-                out.str("BZIX01 package index string pool is not valid UTF-8");
-            }
-            PkgIndexError::NonZeroFlags { index, flags } => {
-                out.str("BZIX01 package index entry ")
-                    .int(index)
-                    .str(" has non-zero reserved flags ")
-                    .int(flags);
-            }
-            PkgIndexError::EntryOutOfBounds { index } => {
-                out.str("BZIX01 package index entry ")
-                    .int(index)
-                    .str(" points outside the UTF-8 pool");
-            }
-            PkgIndexError::EmptyTarget { index } => {
-                out.str("BZIX01 package index entry ")
-                    .int(index)
-                    .str(" has empty target");
-            }
-            PkgIndexError::FieldTooLong { index, len } => {
-                out.str("BZIX01 package index encode entry ")
-                    .int(index)
-                    .str(" field too long (")
-                    .int(len)
-                    .str(" bytes)");
-            }
-            PkgIndexError::PoolTooLarge { bytes } => {
-                out.str("BZIX01 package index encode pool too large (")
-                    .int(bytes)
-                    .str(" bytes)");
-            }
-            PkgIndexError::Alloc(_) => {
-                out.str("BZIX01 package index allocation failed");
-            }
-        }
-    }
-}
-
-impl blaze_text::DebugForm for PkgIndexError {
-    fn debug_form(&self, out: &mut dyn Put) {
-        self.show(out);
-    }
+    Alloc,
 }
 
 // The wire format's offset conversions can fail only when the value does
@@ -234,9 +158,14 @@ impl fmt::Display for PkgIndexError {
                 write!(f, "BZIX01 package index too large ({bytes} bytes, max {MAX_INDEX_BYTES})")
             }
             PkgIndexError::TruncatedHeader { got } => {
-                write!(f, "BZIX01 package index truncated header (got {got} bytes, need {HEADER_BYTES})")
+                write!(
+                    f,
+                    "BZIX01 package index truncated header (got {got} bytes, need {HEADER_BYTES})"
+                )
             }
-            PkgIndexError::InvalidMagic => f.write_str("BZIX01 package index has invalid magic header"),
+            PkgIndexError::InvalidMagic => {
+                f.write_str("BZIX01 package index has invalid magic header")
+            }
             PkgIndexError::UnsupportedVersion { got } => {
                 write!(f, "BZIX01 package index has unsupported version {got} (expected {VERSION})")
             }
@@ -245,13 +174,19 @@ impl fmt::Display for PkgIndexError {
             }
             PkgIndexError::OffsetOverflow => f.write_str("BZIX01 package index offset overflow"),
             PkgIndexError::LengthMismatch { expected, got } => {
-                write!(f, "BZIX01 package index length mismatch (expected {expected} bytes, got {got})")
+                write!(
+                    f,
+                    "BZIX01 package index length mismatch (expected {expected} bytes, got {got})"
+                )
             }
             PkgIndexError::InvalidUtf8Pool => {
                 f.write_str("BZIX01 package index string pool is not valid UTF-8")
             }
             PkgIndexError::NonZeroFlags { index, flags } => {
-                write!(f, "BZIX01 package index entry {index} has non-zero reserved flags {flags:#x}")
+                write!(
+                    f,
+                    "BZIX01 package index entry {index} has non-zero reserved flags {flags:#x}"
+                )
             }
             PkgIndexError::EntryOutOfBounds { index } => {
                 write!(f, "BZIX01 package index entry {index} points outside the UTF-8 pool")
@@ -265,7 +200,7 @@ impl fmt::Display for PkgIndexError {
             PkgIndexError::PoolTooLarge { bytes } => {
                 write!(f, "BZIX01 package index encode pool too large ({bytes} bytes)")
             }
-            PkgIndexError::Alloc(err) => write!(f, "BZIX01 package index allocation failed: {err:?}"),
+            PkgIndexError::Alloc => f.write_str("BZIX01 package index allocation failed"),
         }
     }
 }
@@ -290,27 +225,36 @@ impl<'a> PkgIndexView<'a> {
         if bytes.get(0..6) != Some(MAGIC.as_slice()) {
             return Err(PkgIndexError::InvalidMagic);
         }
-        let version = read_u16_le(bytes, 6).ok_or(PkgIndexError::TruncatedHeader { got: bytes.len() })?;
+        let version =
+            read_u16_le(bytes, 6).ok_or(PkgIndexError::TruncatedHeader { got: bytes.len() })?;
         if version != VERSION {
             return Err(PkgIndexError::UnsupportedVersion { got: version });
         }
-        let count_u32 = read_u32_le(bytes, 8).ok_or(PkgIndexError::TruncatedHeader { got: bytes.len() })?;
+        let count_u32 =
+            read_u32_le(bytes, 8).ok_or(PkgIndexError::TruncatedHeader { got: bytes.len() })?;
         if count_u32 > MAX_INDEX_ENTRIES {
             return Err(PkgIndexError::TooManyEntries { count: count_u32 });
         }
-        let pool_len_u32 = read_u32_le(bytes, 12).ok_or(PkgIndexError::TruncatedHeader { got: bytes.len() })?;
+        let pool_len_u32 =
+            read_u32_le(bytes, 12).ok_or(PkgIndexError::TruncatedHeader { got: bytes.len() })?;
         let count = usize::try_from(count_u32).map_err(offset_overflow)?;
         let pool_len = usize::try_from(pool_len_u32).map_err(offset_overflow)?;
 
         let table_bytes = count.checked_mul(ENTRY_BYTES).ok_or(PkgIndexError::OffsetOverflow)?;
-        let pool_start = HEADER_BYTES.checked_add(table_bytes).ok_or(PkgIndexError::OffsetOverflow)?;
-        let expected_total = pool_start.checked_add(pool_len).ok_or(PkgIndexError::OffsetOverflow)?;
+        let pool_start =
+            HEADER_BYTES.checked_add(table_bytes).ok_or(PkgIndexError::OffsetOverflow)?;
+        let expected_total =
+            pool_start.checked_add(pool_len).ok_or(PkgIndexError::OffsetOverflow)?;
         if expected_total != bytes.len() {
-            return Err(PkgIndexError::LengthMismatch { expected: expected_total, got: bytes.len() });
+            return Err(PkgIndexError::LengthMismatch {
+                expected: expected_total,
+                got: bytes.len(),
+            });
         }
 
         let table = bytes.get(HEADER_BYTES..pool_start).ok_or(PkgIndexError::OffsetOverflow)?;
-        let pool_bytes = bytes.get(pool_start..expected_total).ok_or(PkgIndexError::OffsetOverflow)?;
+        let pool_bytes =
+            bytes.get(pool_start..expected_total).ok_or(PkgIndexError::OffsetOverflow)?;
         // The public refusal identifies the pool as a whole, not a row. A
         // malformed byte may be shared by several rows or referenced by none.
         let Ok(pool) = core::str::from_utf8(pool_bytes) else {
@@ -381,11 +325,8 @@ impl<'a> PkgIndexView<'a> {
     }
 }
 
-/// Encodes `entries` into a verified `BZIX01` binary buffer in `alloc`.
-pub fn encode_pkg_index_in<A: Allocator + Copy>(
-    entries: &[PkgEntry<'_>],
-    alloc: A,
-) -> Result<OwnVec<u8, A>, PkgIndexError> {
+/// Encodes `entries` into a verified `BZIX01` binary buffer.
+pub fn encode_pkg_index(entries: &[PkgEntry<'_>]) -> Result<OwnVec<u8>, PkgIndexError> {
     // The public count field is u32. Saturation still exceeds MAX_INDEX_ENTRIES.
     let count_u32 = u32::try_from(entries.len()).unwrap_or(u32::MAX);
     if count_u32 > MAX_INDEX_ENTRIES {
@@ -396,7 +337,9 @@ pub fn encode_pkg_index_in<A: Allocator + Copy>(
     let mut pool_bytes: usize = 0;
     for (idx, entry) in entries.iter().enumerate() {
         if entry.target.is_empty() {
-            return Err(PkgIndexError::EmptyTarget { index: u32::try_from(idx).unwrap_or(u32::MAX) });
+            return Err(PkgIndexError::EmptyTarget {
+                index: u32::try_from(idx).unwrap_or(u32::MAX),
+            });
         }
         for field in [entry.alias, entry.target, entry.summary] {
             if field.len() > MAX_FIELD_BYTES {
@@ -410,10 +353,8 @@ pub fn encode_pkg_index_in<A: Allocator + Copy>(
     let Ok(pool_len_u32) = u32::try_from(pool_bytes) else {
         return Err(PkgIndexError::PoolTooLarge { bytes: pool_bytes });
     };
-    let table_bytes = entries
-        .len()
-        .checked_mul(ENTRY_BYTES)
-        .ok_or(PkgIndexError::OffsetOverflow)?;
+    let table_bytes =
+        entries.len().checked_mul(ENTRY_BYTES).ok_or(PkgIndexError::OffsetOverflow)?;
     let total_bytes = HEADER_BYTES
         .checked_add(table_bytes)
         .and_then(|n| n.checked_add(pool_bytes))
@@ -422,8 +363,8 @@ pub fn encode_pkg_index_in<A: Allocator + Copy>(
         return Err(PkgIndexError::PoolTooLarge { bytes: total_bytes });
     }
 
-    let mut out = OwnVec::new_in(alloc);
-    out.try_reserve_exact(total_bytes).map_err(blaze_own::AllocFailure::from).map_err(PkgIndexError::Alloc)?;
+    let mut out = OwnVec::new();
+    out.try_reserve_exact(total_bytes).map_err(|_| PkgIndexError::Alloc)?;
 
     // Header (16 bytes).
     out.extend_from_slice(MAGIC);
@@ -555,7 +496,10 @@ pub fn search_view<'a>(view: PkgIndexView<'a>, raw_query: &str, out: &mut [PkgMa
         let Some(hits) = out.get_mut(..len) else { return 0 };
         hits.sort_unstable_by(|a, b| {
             let folded = |byte: u8| byte.to_ascii_lowercase();
-            a.entry.target.bytes().map(folded)
+            a.entry
+                .target
+                .bytes()
+                .map(folded)
                 .cmp(b.entry.target.bytes().map(folded))
                 .then_with(|| rank_cmp(*a, *b))
         });
@@ -619,11 +563,7 @@ pub fn write_stars<W: fmt::Write>(stars: u32, out: &mut W) -> fmt::Result {
     } else if stars >= 1_000 {
         let k = stars / 1_000;
         let tenth = (stars % 1_000) / 100;
-        if tenth == 0 {
-            write!(out, "{k}k★")
-        } else {
-            write!(out, "{k}.{tenth}k★")
-        }
+        if tenth == 0 { write!(out, "{k}k★") } else { write!(out, "{k}.{tenth}k★") }
     } else {
         write!(out, "{stars}★")
     }
@@ -631,7 +571,10 @@ pub fn write_stars<W: fmt::Write>(stars: u32, out: &mut W) -> fmt::Result {
 
 /// Writes the canonical `<Tab>` completion description for `entry`:
 /// `52k★ fast regex search (rg)` (omits `(<alias>)` when `alias` equals the repo name).
-pub fn write_completion_description<W: fmt::Write>(entry: PkgEntry<'_>, out: &mut W) -> fmt::Result {
+pub fn write_completion_description<W: fmt::Write>(
+    entry: PkgEntry<'_>,
+    out: &mut W,
+) -> fmt::Result {
     write_stars(entry.stars, out)?;
     if !entry.summary.is_empty() {
         out.write_char(' ')?;
@@ -654,18 +597,43 @@ pub const BUILTIN_SEED: &[PkgEntry<'static>] = &[
     PkgEntry::new("rg", "github:BurntSushi/ripgrep", 52_000, "fast regex search"),
     PkgEntry::new("fd", "github:sharkdp/fd", 36_000, "fast find alternative"),
     PkgEntry::new("bat", "github:sharkdp/bat", 52_000, "cat clone with syntax highlighting"),
-    PkgEntry::new("hyperfine", "github:sharkdp/hyperfine", 24_000, "command-line benchmarking tool"),
+    PkgEntry::new(
+        "hyperfine",
+        "github:sharkdp/hyperfine",
+        24_000,
+        "command-line benchmarking tool",
+    ),
     PkgEntry::new("tokei", "github:XAMPPRocky/tokei", 13_000, "fast code statistics counter"),
     PkgEntry::new("eza", "github:eza-community/eza", 15_000, "modern ls replacement"),
     PkgEntry::new("delta", "github:dandavison/delta", 26_000, "syntax-highlighting pager for git"),
     PkgEntry::new("just", "github:casey/just", 25_000, "command runner"),
     PkgEntry::new("sd", "github:chmln/sd", 6_500, "intuitive find & replace CLI"),
-    PkgEntry::new("zellij", "github:zellij-org/zellij", 24_000, "terminal workspace and multiplexer"),
-    PkgEntry::new("starship", "github:starship/starship", 48_000, "cross-shell customizable prompt"),
+    PkgEntry::new(
+        "zellij",
+        "github:zellij-org/zellij",
+        24_000,
+        "terminal workspace and multiplexer",
+    ),
+    PkgEntry::new(
+        "starship",
+        "github:starship/starship",
+        48_000,
+        "cross-shell customizable prompt",
+    ),
     PkgEntry::new("atuin", "github:atuinsh/atuin", 24_000, "magical shell history sync & search"),
-    PkgEntry::new("alacritty", "github:alacritty/alacritty", 58_000, "GPU-accelerated terminal emulator"),
+    PkgEntry::new(
+        "alacritty",
+        "github:alacritty/alacritty",
+        58_000,
+        "GPU-accelerated terminal emulator",
+    ),
     PkgEntry::new("nu", "github:nushell/nushell", 35_000, "structured data shell"),
-    PkgEntry::new("btm", "github:ClementTsang/bottom", 11_000, "cross-platform graphical system monitor"),
+    PkgEntry::new(
+        "btm",
+        "github:ClementTsang/bottom",
+        11_000,
+        "cross-platform graphical system monitor",
+    ),
     PkgEntry::new("procs", "github:dalance/procs", 5_500, "modern replacement for ps"),
     PkgEntry::new("dust", "github:bootandy/dust", 10_000, "more intuitive version of du"),
     PkgEntry::new("broot", "github:Canop/broot", 12_000, "interactive directory tree navigator"),
@@ -674,7 +642,12 @@ pub const BUILTIN_SEED: &[PkgEntry<'static>] = &[
     PkgEntry::new("xh", "github:ducaale/xh", 6_500, "friendly and fast HTTP request tool"),
     PkgEntry::new("oha", "github:hatoo/oha", 8_000, "HTTP load generator with TUI"),
     PkgEntry::new("bacon", "github:Canop/bacon", 3_500, "background Rust code checker"),
-    PkgEntry::new("watchexec", "github:watchexec/watchexec", 6_500, "executes commands on file changes"),
+    PkgEntry::new(
+        "watchexec",
+        "github:watchexec/watchexec",
+        6_500,
+        "executes commands on file changes",
+    ),
     PkgEntry::new("sccache", "github:mozilla/sccache", 13_000, "shared compilation cache"),
     PkgEntry::new("typos", "github:crate-ci/typos", 3_500, "source code spell checker"),
     PkgEntry::new("taplo", "github:tamasfe/taplo", 2_500, "TOML toolkit, formatter and LSP"),
@@ -685,40 +658,125 @@ pub const BUILTIN_SEED: &[PkgEntry<'static>] = &[
     PkgEntry::new("gix", "github:Byron/gitoxide", 10_000, "pure-Rust git implementation"),
     PkgEntry::new("jaq", "github:01mf02/jaq", 2_500, "fast jq clone in Rust"),
     PkgEntry::new("qsv", "github:dathere/qsv", 3_000, "blazing-fast CSV data-wrangling toolkit"),
-    PkgEntry::new("bandwhich", "github:imsnif/bandwhich", 11_000, "terminal bandwidth utilization tool"),
+    PkgEntry::new(
+        "bandwhich",
+        "github:imsnif/bandwhich",
+        11_000,
+        "terminal bandwidth utilization tool",
+    ),
     PkgEntry::new("gping", "github:orf/gping", 11_000, "ping with a live graph"),
-    PkgEntry::new("trip", "github:fujiapple852/trippy", 5_500, "network diagnostic traceroute & ping"),
+    PkgEntry::new(
+        "trip",
+        "github:fujiapple852/trippy",
+        5_500,
+        "network diagnostic traceroute & ping",
+    ),
     PkgEntry::new("ouch", "github:ouch-org/ouch", 3_500, "painless compression and decompression"),
     PkgEntry::new("sk", "github:lotabout/skim", 5_500, "fuzzy finder in Rust"),
     PkgEntry::new("mdbook", "github:rust-lang/mdBook", 17_000, "create books from markdown files"),
-    PkgEntry::new("zola", "github:getzola/zola", 15_000, "fast single-binary static site generator"),
+    PkgEntry::new(
+        "zola",
+        "github:getzola/zola",
+        15_000,
+        "fast single-binary static site generator",
+    ),
     PkgEntry::new("uv", "github:astral-sh/uv", 48_000, "extremely fast Python package manager"),
-    PkgEntry::new("ruff", "github:astral-sh/ruff", 37_000, "extremely fast Python linter & formatter"),
+    PkgEntry::new(
+        "ruff",
+        "github:astral-sh/ruff",
+        37_000,
+        "extremely fast Python linter & formatter",
+    ),
     PkgEntry::new("deno", "github:denoland/deno", 102_000, "modern runtime for JS and TypeScript"),
-    PkgEntry::new("reth", "github:paradigmxyz/reth", 4_500, "modular contributor-friendly Ethereum node"),
-    PkgEntry::new("blaze", "github:indexable-inc/blaze", 2_000, "instant JIT-first Rust compiler & runtime"),
-    PkgEntry::new("nextest", "github:nextest-rs/nextest", 4_000, "next-generation test runner for Rust"),
-    PkgEntry::new("binstall", "github:cargo-bins/cargo-binstall", 3_500, "binary installation for Rust crates"),
-    PkgEntry::new("presenterm", "github:mfontanini/presenterm", 6_000, "markdown terminal slideshow tool"),
-    PkgEntry::new("wezterm", "github:wezterm/wezterm", 20_000, "GPU-accelerated cross-platform terminal"),
+    PkgEntry::new(
+        "reth",
+        "github:paradigmxyz/reth",
+        4_500,
+        "modular contributor-friendly Ethereum node",
+    ),
+    PkgEntry::new(
+        "blaze",
+        "github:indexable-inc/blaze",
+        2_000,
+        "instant JIT-first Rust compiler & runtime",
+    ),
+    PkgEntry::new(
+        "nextest",
+        "github:nextest-rs/nextest",
+        4_000,
+        "next-generation test runner for Rust",
+    ),
+    PkgEntry::new(
+        "binstall",
+        "github:cargo-bins/cargo-binstall",
+        3_500,
+        "binary installation for Rust crates",
+    ),
+    PkgEntry::new(
+        "presenterm",
+        "github:mfontanini/presenterm",
+        6_000,
+        "markdown terminal slideshow tool",
+    ),
+    PkgEntry::new(
+        "wezterm",
+        "github:wezterm/wezterm",
+        20_000,
+        "GPU-accelerated cross-platform terminal",
+    ),
     PkgEntry::new("neovide", "github:neovide/neovide", 14_000, "no-nonsense Neovim GUI"),
-    PkgEntry::new("vector", "github:vectordotdev/vector", 19_000, "high-performance observability pipeline"),
+    PkgEntry::new(
+        "vector",
+        "github:vectordotdev/vector",
+        19_000,
+        "high-performance observability pipeline",
+    ),
     PkgEntry::new("jj", "github:jj-vcs/jj", 15_000, "Git-compatible VCS (Jujutsu)"),
     PkgEntry::new("yazi", "github:sxyazi/yazi", 24_000, "blazing fast terminal file manager"),
     PkgEntry::new("fnm", "github:Schniz/fnm", 20_000, "fast and simple Node.js version manager"),
-    PkgEntry::new("sg", "github:ast-grep/ast-grep", 9_000, "structural code search, lint and rewrite"),
-    PkgEntry::new("difft", "github:Wilfred/difftastic", 22_000, "structural diff that understands syntax"),
+    PkgEntry::new(
+        "sg",
+        "github:ast-grep/ast-grep",
+        9_000,
+        "structural code search, lint and rewrite",
+    ),
+    PkgEntry::new(
+        "difft",
+        "github:Wilfred/difftastic",
+        22_000,
+        "structural diff that understands syntax",
+    ),
     PkgEntry::new("xsv", "github:BurntSushi/xsv", 9_500, "fast CSV command-line toolkit"),
     PkgEntry::new("hexyl", "github:sharkdp/hexyl", 9_500, "command-line hex viewer"),
-    PkgEntry::new("pastel", "github:sharkdp/pastel", 6_500, "CLI tool to generate & convert colors"),
-    PkgEntry::new("choose", "github:theryangeary/choose", 4_000, "human-friendly fast cut/awk alternative"),
+    PkgEntry::new(
+        "pastel",
+        "github:sharkdp/pastel",
+        6_500,
+        "CLI tool to generate & convert colors",
+    ),
+    PkgEntry::new(
+        "choose",
+        "github:theryangeary/choose",
+        4_000,
+        "human-friendly fast cut/awk alternative",
+    ),
     PkgEntry::new("tldr", "github:tealdeer-rs/tealdeer", 6_000, "very fast tldr client"),
     PkgEntry::new("dysk", "github:Canop/dysk", 2_500, "filesystem usage overview CLI"),
-    PkgEntry::new("miniserve", "github:svenstaro/miniserve", 6_500, "CLI tool to serve files over HTTP"),
+    PkgEntry::new(
+        "miniserve",
+        "github:svenstaro/miniserve",
+        6_500,
+        "CLI tool to serve files over HTTP",
+    ),
     PkgEntry::new("bore", "github:ekzhang/bore", 9_500, "modern simple TCP tunnel in Rust"),
     PkgEntry::new("mprocs", "github:pvolok/mprocs", 4_500, "run multiple commands in parallel TUI"),
     PkgEntry::new("pueue", "github:Nukesor/pueue", 5_500, "manage long-running shell commands"),
-    PkgEntry::new("kondo", "github:tbillington/kondo", 3_500, "clean build artifacts across projects"),
+    PkgEntry::new(
+        "kondo",
+        "github:tbillington/kondo",
+        3_500,
+        "clean build artifacts across projects",
+    ),
 ];
 
 // ---------------------------------------------------------------------------
@@ -746,11 +804,7 @@ fn slice_pool(pool: &str, off: u32, len: u16) -> Option<&str> {
 
 #[inline]
 fn strip_prefix_ascii_ci<'a>(haystack: &'a str, prefix: &str) -> Option<&'a str> {
-    if starts_with_ascii_ci(haystack, prefix) {
-        haystack.get(prefix.len()..)
-    } else {
-        None
-    }
+    if starts_with_ascii_ci(haystack, prefix) { haystack.get(prefix.len()..) } else { None }
 }
 
 #[inline]
@@ -795,7 +849,9 @@ fn insert_ranked<'a>(out: &mut [PkgMatch<'a>], len: &mut usize, item: PkgMatch<'
     // A later alias may match more strongly. Move it up in place, shifting
     // only the entries between its new rank and the previous match.
     let Some(ranked) = out.get(..*len) else { return };
-    let duplicate = ranked.iter().enumerate()
+    let duplicate = ranked
+        .iter()
+        .enumerate()
         .find(|(_, m)| m.entry.target.eq_ignore_ascii_case(item.entry.target));
     let end = if let Some((i, &existing)) = duplicate {
         if rank_cmp(item, existing) != Ordering::Less {
@@ -817,21 +873,19 @@ fn insert_ranked<'a>(out: &mut [PkgMatch<'a>], len: &mut usize, item: PkgMatch<'
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::String as OwnString;
-    use blaze_own::testing::heap;
+    use alloc::string::String as OwnString;
 
     use super::{
         BUILTIN_SEED, ENTRY_BYTES, HEADER_BYTES, MAGIC, PkgEntry, PkgIndexError, PkgIndexView,
-        PkgMatch, VERSION, encode_pkg_index_in, search_builtin, search_view, search_with_overlay,
+        PkgMatch, VERSION, encode_pkg_index, search_builtin, search_view, search_with_overlay,
         write_completion_description, write_stars,
     };
 
     #[test]
     fn bzix01_encode_decode_roundtrip_full_seed() {
-        let h = heap();
         assert!(BUILTIN_SEED.len() >= 60, "curated seed must contain >= 60 real Rust CLIs");
 
-        let encoded = encode_pkg_index_in(BUILTIN_SEED, h.alloc()).expect("encode seed");
+        let encoded = encode_pkg_index(BUILTIN_SEED).expect("encode seed");
         let view = PkgIndexView::open(encoded.as_slice()).expect("open verified BZIX01");
         assert_eq!(view.len(), BUILTIN_SEED.len());
 
@@ -842,7 +896,7 @@ mod tests {
         assert_eq!(view.get(BUILTIN_SEED.len()), None);
 
         // Empty index roundtrip.
-        let empty = encode_pkg_index_in(&[], h.alloc()).expect("encode empty");
+        let empty = encode_pkg_index(&[]).expect("encode empty");
         assert_eq!(empty.len(), HEADER_BYTES);
         let empty_view = PkgIndexView::open(empty.as_slice()).expect("open empty");
         assert!(empty_view.is_empty());
@@ -851,11 +905,12 @@ mod tests {
 
     #[test]
     fn bzix01_rejects_malformed_inputs_loudly() {
-        let h = heap();
-        let valid = encode_pkg_index_in(
-            &[PkgEntry::new("rg", "github:BurntSushi/ripgrep", 52_000, "fast regex search")],
-            h.alloc(),
-        )
+        let valid = encode_pkg_index(&[PkgEntry::new(
+            "rg",
+            "github:BurntSushi/ripgrep",
+            52_000,
+            "fast regex search",
+        )])
         .expect("encode");
 
         // 1. Truncated header.
@@ -908,11 +963,8 @@ mod tests {
         assert_eq!(PkgIndexView::open(&bad_utf8).err(), Some(PkgIndexError::InvalidUtf8Pool));
 
         // 8. Mid-UTF-8 char boundary slice (2-byte UTF-8 char '★' = 3 bytes E2 98 85).
-        let utf8_entry = encode_pkg_index_in(
-            &[PkgEntry::new("x", "github:a/b", 10, "★")],
-            h.alloc(),
-        )
-        .expect("encode utf8");
+        let utf8_entry =
+            encode_pkg_index(&[PkgEntry::new("x", "github:a/b", 10, "★")]).expect("encode utf8");
         let mut split_char = utf8_entry.as_slice().to_vec();
         // Summary len is 3 bytes ("★"); set summary_len = 1 so it splits mid-codepoint.
         split_char[HEADER_BYTES + 16..HEADER_BYTES + 18].copy_from_slice(&1u16.to_le_bytes());
@@ -923,7 +975,7 @@ mod tests {
 
         // 9. Empty target rejected both on encode and on decode.
         assert_eq!(
-            encode_pkg_index_in(&[PkgEntry::new("x", "", 1, "bad")], h.alloc()).err(),
+            encode_pkg_index(&[PkgEntry::new("x", "", 1, "bad")]).err(),
             Some(PkgIndexError::EmptyTarget { index: 0 })
         );
         let mut zero_target = valid.as_slice().to_vec();
@@ -1005,7 +1057,7 @@ mod tests {
             PkgEntry::new("tool", "github:USER/A", 1, ""),
             PkgEntry::new("toolkit", "github:user/c", 5, ""),
         ];
-        let encoded = encode_pkg_index_in(&entries, heap().alloc()).expect("encode aliases");
+        let encoded = encode_pkg_index(&entries).expect("encode aliases");
         let view = PkgIndexView::open(encoded.as_slice()).expect("open aliases");
         let mut full = [PkgMatch::EMPTY; 4];
         assert_eq!(search_view(view, "tool", &mut full), 3);
@@ -1021,14 +1073,13 @@ mod tests {
 
     #[test]
     fn overlay_merges_and_overrides_builtin_seed() {
-        let h = heap();
         let overlay_entries = [
             // Override ripgrep with higher star count & custom summary.
             PkgEntry::new("rg", "github:BurntSushi/ripgrep", 99_000, "live cdn ripgrep"),
             // Brand-new package not in built-in seed.
             PkgEntry::new("mycli", "github:acme/mycli", 7_700, "custom live tool"),
         ];
-        let buf = encode_pkg_index_in(&overlay_entries, h.alloc()).expect("encode overlay");
+        let buf = encode_pkg_index(&overlay_entries).expect("encode overlay");
         let view = PkgIndexView::open(buf.as_slice()).expect("open overlay");
 
         let mut out = [PkgMatch::EMPTY; 8];
@@ -1042,10 +1093,8 @@ mod tests {
         assert_eq!(out[0].entry.target, "github:BurntSushi/ripgrep");
         assert_eq!(out[0].entry.stars, 99_000);
         assert_eq!(out[0].entry.summary, "live cdn ripgrep");
-        let rg_count = out[..n]
-            .iter()
-            .filter(|m| m.entry.target == "github:BurntSushi/ripgrep")
-            .count();
+        let rg_count =
+            out[..n].iter().filter(|m| m.entry.target == "github:BurntSushi/ripgrep").count();
         assert_eq!(rg_count, 1, "overlay must override seed without duplicates");
 
         // Built-in seed entries not in overlay remain searchable.
@@ -1056,8 +1105,7 @@ mod tests {
 
     #[test]
     fn star_and_description_formatting() {
-        let h = heap();
-        let mut s = OwnString::new_in(h.alloc());
+        let mut s = OwnString::new();
         write_stars(52_000, &mut s).expect("fmt");
         assert_eq!(s.as_str(), "52k★");
 

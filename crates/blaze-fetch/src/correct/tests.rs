@@ -1,7 +1,6 @@
 //! Each rule of the correction has a fixture that fails without it.
 
-use blaze_lex::Cpu;
-use blaze_own::Alloc;
+use alloc::alloc::Global;
 use semver::Version;
 
 use super::{Refused, Row, TABLE, Table, Text};
@@ -45,33 +44,52 @@ fn sha256_hex(bytes: &[u8]) -> alloc::string::String {
 /// Prints each verdict.
 #[test]
 fn syn_1_parser_parse_is_kept_on_wasi_and_pinned_by_content() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = Global;
     let table = table();
     let row = table.find_text("syn", "1.0.109").expect("the syn row applies to syn 1.0.109");
-    assert!(table.find_text("syn", "1.0.108").is_none() && table.find_text("syn", "2.0.106").is_none());
-    let site = row.correct_text(SYN_PARSE_RS, Cpu::SCALAR, alloc).expect("correction allocation");
+    assert!(
+        table.find_text("syn", "1.0.108").is_none() && table.find_text("syn", "2.0.106").is_none()
+    );
+    let site = row.correct_text(SYN_PARSE_RS).expect("correction allocation");
     assert_eq!(site.replaced.len(), 1);
-    assert!(site.text.as_str().contains("not(any()),\n        feature = \"proc-macro\"\n    ))]\n    fn parse(self"), "{}", site.text.as_str());
+    assert!(
+        site.text
+            .as_str()
+            .contains("not(any()),\n        feature = \"proc-macro\"\n    ))]\n    fn parse(self"),
+        "{}",
+        site.text.as_str()
+    );
 
-    let refused = row.correct_crate("1.0.109", syn_file, Cpu::SCALAR, alloc).err().expect("refused: the fixtures are not syn's bytes");
-    assert!(matches!(refused, Refused::Changed { file: "src/buffer.rs", version: "1.0.109", .. }), "{refused}");
+    let refused = row
+        .correct_crate("1.0.109", syn_file)
+        .err()
+        .expect("refused: the fixtures are not syn's bytes");
+    assert!(
+        matches!(refused, Refused::Changed { file: "src/buffer.rs", version: "1.0.109", .. }),
+        "{refused}"
+    );
     println!("syn row on other bytes: {refused}");
 
     let mut text = alloc::string::String::from(TABLE);
     for (file, real) in SYN_DIGESTS {
         text = text.replace(real, &sha256_hex(syn_file(file).expect("a fixture")));
     }
-    let pinned = Table::read(&text, Cpu::SCALAR, alloc).unwrap_or_else(|error| panic!("{error}"));
+    let pinned = Table::read(&text).unwrap_or_else(|error| panic!("{error}"));
     let row = pinned.find_text("syn", "1.0.109").expect("the syn row");
-    let files = row.correct_crate("1.0.109", syn_file, Cpu::SCALAR, alloc).unwrap_or_else(|why| panic!("{why}"));
+    let files = row.correct_crate("1.0.109", syn_file).unwrap_or_else(|why| panic!("{why}"));
     let counts = files.iter().map(|(path, c)| (*path, c.replaced.len()));
-    assert!(counts.eq([("src/buffer.rs", 1), ("src/export.rs", 1), ("src/lib.rs", 1), ("src/parse.rs", 1)]));
+    assert!(counts.eq([
+        ("src/buffer.rs", 1),
+        ("src/export.rs", 1),
+        ("src/lib.rs", 1),
+        ("src/parse.rs", 1)
+    ]));
 
     let unlisted = TABLE.replace("\"file\": \"src/export.rs\"", "\"file\": \"src/token.rs\"");
-    let error = Table::read(&unlisted, Cpu::SCALAR, alloc).err().expect("refused");
+    let error = Table::read(&unlisted).err().expect("refused");
     assert!(std::format!("{error}").contains("src/token.rs"), "{error}");
     let short = TABLE.replace(SYN_DIGESTS[3].1, "7b2f8cad");
-    let error = Table::read(&short, Cpu::SCALAR, alloc).err().expect("refused");
+    let error = Table::read(&short).err().expect("refused");
     assert!(std::format!("{error}").contains("src/parse.rs"), "{error}");
 }
 
@@ -139,19 +157,23 @@ pub fn decl_derive() {}
 pub fn decl_attribute() {}
 "#;
 
-const GATE: &str = r#"not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "wasi")))"#;
+const GATE: &str =
+    r#"not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "wasi")))"#;
 
-fn table() -> Table<Alloc<'static>> {
-    Table::read(TABLE, Cpu::SCALAR, blaze_own::testing::heap().alloc()).expect("the checked-in table reads")
+fn table() -> Table {
+    Table::read(TABLE).expect("the checked-in table reads")
 }
 
-fn named(table: Table<Alloc<'static>>, name: &str) -> Row<Alloc<'static>> {
+fn named(table: Table, name: &str) -> Row {
     let mut rows = table.rows;
-    let at = rows.iter().position(|row| row.name.as_str() == name).unwrap_or_else(|| panic!("the {name} row"));
+    let at = rows
+        .iter()
+        .position(|row| row.name.as_str() == name)
+        .unwrap_or_else(|| panic!("the {name} row"));
     rows.swap_remove(at)
 }
 
-fn row() -> Row<Alloc<'static>> {
+fn row() -> Row {
     named(table(), "synstructure")
 }
 
@@ -172,7 +194,7 @@ fn synstructure_seven_sites() {
     assert!(table.find_text("synstructure", "0.14.0").is_some());
     assert!(table.find_text("synstructure", "0.15.0").is_none());
     assert!(table.find_text("syn", "0.13.2").is_none());
-    let files = row.correct_crate("0.13.2", file, Cpu::SCALAR, blaze_own::testing::heap().alloc()).expect("corrected");
+    let files = row.correct_crate("0.13.2", file).expect("corrected");
     let counts = files.iter().map(|(path, c)| (*path, c.replaced.len()));
     assert!(counts.eq([("src/lib.rs", 3), ("src/macros.rs", 4)]));
     for (path, corrected) in files.iter() {
@@ -191,7 +213,7 @@ fn synstructure_seven_sites() {
 #[test]
 fn split_over_lines_with_a_comment() {
     let text = "#[cfg(not(all(\n  target_arch = \"wasm32\", // the old gate\n  any(target_os = \"unknown\", /* or */ target_os=\"wasi\")\n)))]\nfn f() {}\n";
-    let corrected = row().correct_text(text, Cpu::SCALAR, blaze_own::testing::heap().alloc()).expect("correction allocation");
+    let corrected = row().correct_text(text).expect("correction allocation");
     assert_eq!(corrected.text.as_str(), "#[cfg(not(any()))]\nfn f() {}\n");
     assert_eq!(corrected.replaced.len(), 1);
 }
@@ -199,7 +221,7 @@ fn split_over_lines_with_a_comment() {
 #[test]
 fn cfg_attr_is_corrected() {
     let text = "#![cfg_attr(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"wasi\")), allow(x))]\n";
-    let corrected = row().correct_text(text, Cpu::SCALAR, blaze_own::testing::heap().alloc()).expect("correction allocation");
+    let corrected = row().correct_text(text).expect("correction allocation");
     assert_eq!(corrected.text.as_str(), "#![cfg_attr(any(), allow(x))]\n");
 }
 
@@ -209,7 +231,7 @@ fn only_complete_predicates_are_corrected_in_nested_attributes() {
     rule.find.truncate(0);
     rule.find.push_str("feature");
     let text = r#"#[cfg_attr(any(feature, feature = "x"), allow(feature), feature, cfg(feature), cfg_attr(feature, doc(feature)))]"#;
-    let corrected = rule.correct_text(text, Cpu::SCALAR, blaze_own::testing::heap().alloc()).expect("correction allocation");
+    let corrected = rule.correct_text(text).expect("correction allocation");
     assert_eq!(
         corrected.text.as_str(),
         r#"#[cfg_attr(any(any(), feature = "x"), allow(feature), feature, cfg(any()), cfg_attr(any(), doc(feature)))]"#,
@@ -222,7 +244,7 @@ fn mismatched_delimiters_are_refused_even_when_depth_returns_to_zero() {
     let mut rule = row();
     rule.replace.truncate(0);
     rule.replace.push_str("any([)]");
-    assert!(matches!(rule.check(Cpu::SCALAR), Err(Refused::Pattern { which: "replace", .. })));
+    assert!(matches!(rule.check(), Err(Refused::Pattern { which: "replace", .. })));
 }
 
 #[test]
@@ -239,7 +261,7 @@ fn near_misses_are_untouched() {
         "#[cfg(x::all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"wasi\")))]\n",
     ];
     for text in texts {
-        let corrected = row().correct_text(text, Cpu::SCALAR, blaze_own::testing::heap().alloc()).expect("correction allocation");
+        let corrected = row().correct_text(text).expect("correction allocation");
         assert!(matches!(corrected.text, Text::Same(same) if core::ptr::eq(same, text)), "{text}");
         assert!(corrected.replaced.is_empty());
     }
@@ -253,36 +275,39 @@ fn a_stale_row_is_refused() {
         "src/macros.rs" => Some(&b"pub use syn::parse;\n"[..]),
         _ => None,
     };
-    let refused = row.correct_crate("0.13.3", fixed, Cpu::SCALAR, blaze_own::testing::heap().alloc()).err().expect("refused");
-    assert!(matches!(refused, Refused::Stale { file: "src/macros.rs", version: "0.13.3", .. }), "{refused}");
-    let missing = row.correct_crate("0.13.3", |_| None, Cpu::SCALAR, blaze_own::testing::heap().alloc()).err().expect("refused");
+    let refused = row.correct_crate("0.13.3", fixed).err().expect("refused");
+    assert!(
+        matches!(refused, Refused::Stale { file: "src/macros.rs", version: "0.13.3", .. }),
+        "{refused}"
+    );
+    let missing = row.correct_crate("0.13.3", |_| None).err().expect("refused");
     assert!(matches!(missing, Refused::MissingFile { file: "src/lib.rs", .. }), "{missing}");
 }
 
 #[test]
 fn unknown_fields_are_refused() {
     let text = TABLE.replace("\"issue\": \"\"", "\"issue\": \"\", \"extra\": 1");
-    let error = Table::read(&text, Cpu::SCALAR, blaze_own::testing::heap().alloc()).err().expect("refused");
+    let error = Table::read(&text).err().expect("refused");
     assert!(std::format!("{error}").contains("extra"), "{error}");
     let duplicate = TABLE.replace("\"issue\": \"\"", "\"issue\": \"\", \"issue\": \"again\"");
-    let error = Table::read(&duplicate, Cpu::SCALAR, blaze_own::testing::heap().alloc()).err().expect("refused");
+    let error = Table::read(&duplicate).err().expect("refused");
     assert!(std::format!("{error}").contains("duplicate field"), "{error}");
     let unbalanced = TABLE.replace("\"replace\": \"any()\"", "\"replace\": \"any(\"");
-    let error = Table::read(&unbalanced, Cpu::SCALAR, blaze_own::testing::heap().alloc()).err().expect("refused");
+    let error = Table::read(&unbalanced).err().expect("refused");
     assert!(std::format!("{error}").contains("`replace`"), "{error}");
 }
 
 #[test]
 fn deterministic_bytes_and_digest() {
     let (ra, rb) = (row(), row());
-    let a = ra.correct_crate("0.13.2", file, Cpu::SCALAR, blaze_own::testing::heap().alloc()).unwrap();
-    let b = rb.correct_crate("0.13.2", file, Cpu::BASELINE, blaze_own::testing::heap().alloc()).unwrap();
+    let a = ra.correct_crate("0.13.2", file).unwrap();
+    let b = rb.correct_crate("0.13.2", file).unwrap();
     for ((pa, ca), (pb, cb)) in a.iter().zip(b.iter()) {
         assert_eq!(pa, pb);
         assert_eq!(ca.text.as_str(), cb.text.as_str());
     }
     assert_eq!(row().digest(), row().digest());
     let edited = TABLE.replace("\"replace\": \"any()\"", "\"replace\": \"all(any())\"");
-    let other = named(Table::read(&edited, Cpu::SCALAR, blaze_own::testing::heap().alloc()).unwrap(), "synstructure");
+    let other = named(Table::read(&edited).unwrap(), "synstructure");
     assert_ne!(row().digest(), other.digest(), "a row edit changes the derived source's key");
 }

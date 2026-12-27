@@ -1,15 +1,18 @@
 //! The readers against objects built byte by byte here (tests/support/obj.rs). Each
 //! expectation is what the format's own specification says the bytes mean.
 
-
 #[path = "support/obj.rs"]
 mod obj;
 
 use blaze_native::Platform;
 use blaze_native::ar::{self, ArError};
-use blaze_native::object::{self, Bind, Def, Point, ReadError, Reloc, RelocKind, RelocTo, SectionKind, UnwindRow};
-use blaze_own::Alloc;
-use obj::{Ar, ElfSection, ElfSymbol, MachSection, MachSymbol, elf, elf_group, elf_rela, elf_symtab, macho, reloc_word};
+use blaze_native::object::{
+    self, Bind, Def, Point, ReadError, Reloc, RelocKind, RelocTo, SectionKind, UnwindRow,
+};
+use obj::{
+    Ar, ElfSection, ElfSymbol, MachSection, MachSymbol, elf, elf_group, elf_rela, elf_symtab,
+    macho, reloc_word,
+};
 
 fn words(insns: &[u32]) -> obj::Bytes {
     let mut v = obj::bytes();
@@ -71,7 +74,6 @@ fn ar_bsd_and_gnu_members() {
 /// so `_weak_hidden` at address 8 in `__text` is offset 8; `N_PEXT` is hidden; `N_WEAK_DEF` weak.
 #[test]
 fn macho_reads_sections_symbols_relocs() {
-    let alloc = Alloc::global();
     // adrp x0, l_.str@PAGE; add x0, x0, l_.str@PAGEOFF; bl _callee+8; ldr x1, [x1, _data_sym@PAGEOFF]
     let text = words(&[0x9000_0000, 0x9100_0000, 0x9400_0000, 0xf940_0021]);
     let mut unwind = obj::bytes();
@@ -91,17 +93,48 @@ fn macho_reads_sections_symbols_relocs() {
         (4, reloc_word(0, false, 2, true, pageoff12)),
         (0, reloc_word(0, true, 2, true, page21)),
     ];
-    let unwind_relocs = [(16, reloc_word(4, false, 3, true, unsigned)), (0, reloc_word(2, false, 3, true, unsigned))];
+    let unwind_relocs = [
+        (16, reloc_word(4, false, 3, true, unsigned)),
+        (0, reloc_word(2, false, 3, true, unsigned)),
+    ];
     let data_relocs = [
         (8, reloc_word(2, false, 3, false, unsigned)),
         (0, reloc_word(1, false, 3, true, subtractor)),
         (0, reloc_word(2, false, 3, true, unsigned)),
     ];
     let sections = [
-        MachSection { segment: b"__TEXT", name: b"__text", flags: 0x8000_0400, align_log2: 2, bytes: &text, relocs: &text_relocs },
-        MachSection { segment: b"__TEXT", name: b"__cstring", flags: 0x2, align_log2: 0, bytes: b"hi\0", relocs: &[] },
-        MachSection { segment: b"__LD", name: b"__compact_unwind", flags: 0x0200_0000, align_log2: 3, bytes: &unwind, relocs: &unwind_relocs },
-        MachSection { segment: b"__DATA", name: b"__data", flags: 0, align_log2: 3, bytes: &data, relocs: &data_relocs },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__text",
+            flags: 0x8000_0400,
+            align_log2: 2,
+            bytes: &text,
+            relocs: &text_relocs,
+        },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__cstring",
+            flags: 0x2,
+            align_log2: 0,
+            bytes: b"hi\0",
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__LD",
+            name: b"__compact_unwind",
+            flags: 0x0200_0000,
+            align_log2: 3,
+            bytes: &unwind,
+            relocs: &unwind_relocs,
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__data",
+            flags: 0,
+            align_log2: 3,
+            bytes: &data,
+            relocs: &data_relocs,
+        },
     ];
     let symbols = [
         MachSymbol { name: b"l_.str", n_type: 0x0e, n_sect: 2, n_desc: 0, value: 0 },
@@ -113,11 +146,14 @@ fn macho_reads_sections_symbols_relocs() {
     ];
     assert_eq!(obj::macho_addresses(&sections)[1], 16, "the builder lays __cstring at 16");
     let file = macho(&sections, &symbols);
-    let object = { object::read(Platform::MacosArm64, &file, alloc).expect("the Mach-O object reads") };
+    let object = { object::read(Platform::MacosArm64, &file).expect("the Mach-O object reads") };
     let object = object;
 
     let kinds: std::vec::Vec<SectionKind> = object.sections.iter().map(|s| s.kind).collect();
-    assert_eq!(kinds, [SectionKind::Code, SectionKind::CStrings, SectionKind::CompactUnwind, SectionKind::Data]);
+    assert_eq!(
+        kinds,
+        [SectionKind::Code, SectionKind::CStrings, SectionKind::CompactUnwind, SectionKind::Data]
+    );
     assert_eq!(object.sections[0].name, &b"__text"[..]);
     assert_eq!(object.sections[0].segment, &b"__TEXT"[..]);
     assert_eq!(object.sections[2].align_log2, 3);
@@ -138,17 +174,32 @@ fn macho_reads_sections_symbols_relocs() {
     assert_eq!(&object.relocs[..], &want[..]);
 
     assert_eq!(object.symbols.len(), 6);
-    assert_eq!((object.symbols[0].def, object.symbols[0].bind), (Def::In { section: 1, offset: 0 }, Bind::Local));
-    assert_eq!((object.symbols[1].def, object.symbols[1].bind), (Def::In { section: 3, offset: 0 }, Bind::Global));
+    assert_eq!(
+        (object.symbols[0].def, object.symbols[0].bind),
+        (Def::In { section: 1, offset: 0 }, Bind::Local)
+    );
+    assert_eq!(
+        (object.symbols[1].def, object.symbols[1].bind),
+        (Def::In { section: 3, offset: 0 }, Bind::Global)
+    );
     assert_eq!(object.symbols[2].name, &b"_main"[..]);
     assert_eq!((object.symbols[3].def, object.symbols[3].bind), (Def::Undefined, Bind::Global));
     let weak = &object.symbols[5];
-    assert_eq!((weak.def, weak.bind, weak.hidden), (Def::In { section: 0, offset: 8 }, Bind::Weak, true));
+    assert_eq!(
+        (weak.def, weak.bind, weak.hidden),
+        (Def::In { section: 0, offset: 8 }, Bind::Weak, true)
+    );
     assert!(!object.symbols[2].hidden);
 
     assert_eq!(
         &object.unwind[..],
-        &[UnwindRow { function: Point { section: 0, offset: 0 }, length: 16, encoding: 0x0400_0000, personality: Some(RelocTo::Symbol(4)), lsda: None }][..]
+        &[UnwindRow {
+            function: Point { section: 0, offset: 0 },
+            length: 16,
+            encoding: 0x0400_0000,
+            personality: Some(RelocTo::Symbol(4)),
+            lsda: None
+        }][..]
     );
     assert!(object.groups.is_empty());
 }
@@ -163,7 +214,6 @@ fn macho_reads_sections_symbols_relocs() {
 /// Relocations come out sorted by (section, offset) whatever the file's order.
 #[test]
 fn elf_reads_rela_and_group() {
-    let alloc = Alloc::global();
     let symbols = [
         ElfSymbol { name: b"", info: 0x03, other: 0, shndx: 1, value: 0, size: 0 },
         ElfSymbol { name: b"f", info: 0x22, other: 0, shndx: 4, value: 0, size: 4 },
@@ -177,18 +227,99 @@ fn elf_reads_rela_and_group() {
     let rela_data = elf_rela(&[(8, 3, 257, 0), (0, 2, 261, -4)]);
     let group = elf_group(1, &[4]);
     let sections = [
-        ElfSection { name: b".text", kind: 1, flags: 0x6, align: 4, bytes: &[0u8; 16], link: 0, info: 0, entsize: 0 },
-        ElfSection { name: b".rela.text", kind: 4, flags: 0x40, align: 8, bytes: &rela_text, link: 7, info: 1, entsize: 24 },
-        ElfSection { name: b".group", kind: 17, flags: 0, align: 4, bytes: &group, link: 7, info: 2, entsize: 4 },
-        ElfSection { name: b".text.f", kind: 1, flags: 0x206, align: 4, bytes: &[0u8; 4], link: 0, info: 0, entsize: 0 },
-        ElfSection { name: b".data", kind: 1, flags: 0x3, align: 8, bytes: &[0u8; 16], link: 0, info: 0, entsize: 0 },
-        ElfSection { name: b".rela.data", kind: 4, flags: 0x40, align: 8, bytes: &rela_data, link: 7, info: 5, entsize: 24 },
-        ElfSection { name: b".symtab", kind: 2, flags: 0, align: 8, bytes: &symtab, link: 8, info: 2, entsize: 24 },
-        ElfSection { name: b".strtab", kind: 3, flags: 0, align: 1, bytes: &strtab, link: 0, info: 0, entsize: 0 },
-        ElfSection { name: b".note.GNU-stack", kind: 1, flags: 0, align: 1, bytes: &[], link: 0, info: 0, entsize: 0 },
+        ElfSection {
+            name: b".text",
+            kind: 1,
+            flags: 0x6,
+            align: 4,
+            bytes: &[0u8; 16],
+            link: 0,
+            info: 0,
+            entsize: 0,
+        },
+        ElfSection {
+            name: b".rela.text",
+            kind: 4,
+            flags: 0x40,
+            align: 8,
+            bytes: &rela_text,
+            link: 7,
+            info: 1,
+            entsize: 24,
+        },
+        ElfSection {
+            name: b".group",
+            kind: 17,
+            flags: 0,
+            align: 4,
+            bytes: &group,
+            link: 7,
+            info: 2,
+            entsize: 4,
+        },
+        ElfSection {
+            name: b".text.f",
+            kind: 1,
+            flags: 0x206,
+            align: 4,
+            bytes: &[0u8; 4],
+            link: 0,
+            info: 0,
+            entsize: 0,
+        },
+        ElfSection {
+            name: b".data",
+            kind: 1,
+            flags: 0x3,
+            align: 8,
+            bytes: &[0u8; 16],
+            link: 0,
+            info: 0,
+            entsize: 0,
+        },
+        ElfSection {
+            name: b".rela.data",
+            kind: 4,
+            flags: 0x40,
+            align: 8,
+            bytes: &rela_data,
+            link: 7,
+            info: 5,
+            entsize: 24,
+        },
+        ElfSection {
+            name: b".symtab",
+            kind: 2,
+            flags: 0,
+            align: 8,
+            bytes: &symtab,
+            link: 8,
+            info: 2,
+            entsize: 24,
+        },
+        ElfSection {
+            name: b".strtab",
+            kind: 3,
+            flags: 0,
+            align: 1,
+            bytes: &strtab,
+            link: 0,
+            info: 0,
+            entsize: 0,
+        },
+        ElfSection {
+            name: b".note.GNU-stack",
+            kind: 1,
+            flags: 0,
+            align: 1,
+            bytes: &[],
+            link: 0,
+            info: 0,
+            entsize: 0,
+        },
     ];
     let file = elf(&sections);
-    let object = { object::read(Platform::LinuxArm64, &file, alloc).expect("the ELF object reads") };
+    let object = { object::read(Platform::LinuxArm64, &file).expect("the ELF object reads") };
     let object = object;
 
     let kinds: std::vec::Vec<SectionKind> = object.sections.iter().map(|s| s.kind).collect();
@@ -212,11 +343,17 @@ fn elf_reads_rela_and_group() {
     assert_eq!(&object.relocs[..], &want[..]);
 
     assert_eq!(object.symbols.len(), 7);
-    assert_eq!((object.symbols[2].def, object.symbols[2].bind), (Def::In { section: 4, offset: 0 }, Bind::Weak));
+    assert_eq!(
+        (object.symbols[2].def, object.symbols[2].bind),
+        (Def::In { section: 4, offset: 0 }, Bind::Weak)
+    );
     let g = &object.symbols[3];
     assert_eq!((g.def, g.bind, g.hidden), (Def::In { section: 1, offset: 4 }, Bind::Global, true));
     assert_eq!((object.symbols[4].def, object.symbols[4].bind), (Def::Undefined, Bind::Global));
-    assert_eq!((object.symbols[5].def, object.symbols[5].bind), (Def::Undefined, Bind::WeakUndefined));
+    assert_eq!(
+        (object.symbols[5].def, object.symbols[5].bind),
+        (Def::Undefined, Bind::WeakUndefined)
+    );
     assert_eq!(object.symbols[6].def, Def::Common { size: 8, align_log2: 4 });
 
     assert_eq!(object.groups.len(), 1);
@@ -231,15 +368,24 @@ fn elf_reads_rela_and_group() {
 /// `Unsupported { what: "mach-o reloc", value: 15, .. }`.
 #[test]
 fn refuses_unknown_reloc() {
-    let alloc = Alloc::global();
     let text = words(&[0xd503_201f]); // nop
     let relocs = [(0, reloc_word(0, false, 2, true, 15))];
-    let sections = [MachSection { segment: b"__TEXT", name: b"__text", flags: 0x8000_0400, align_log2: 2, bytes: &text, relocs: &relocs }];
+    let sections = [MachSection {
+        segment: b"__TEXT",
+        name: b"__text",
+        flags: 0x8000_0400,
+        align_log2: 2,
+        bytes: &text,
+        relocs: &relocs,
+    }];
     let symbols = [MachSymbol { name: b"_x", n_type: 0x01, n_sect: 0, n_desc: 0, value: 0 }];
     let file = macho(&sections, &symbols);
-    let refused = { object::read(Platform::MacosArm64, &file, alloc).err().expect("type 15 is refused") };
+    let refused = { object::read(Platform::MacosArm64, &file).err().expect("type 15 is refused") };
     println!("{refused:?}");
-    assert!(matches!(refused, ReadError::Unsupported { what: "mach-o reloc", value: 15, .. }), "{refused:?}");
+    assert!(
+        matches!(refused, ReadError::Unsupported { what: "mach-o reloc", value: 15, .. }),
+        "{refused:?}"
+    );
 }
 
 /// ar(5)'s thin form (`!<thin>\n`) keeps members in other files by path; a record must hold its
@@ -281,7 +427,6 @@ fn archive_refuses_malformed_member_boundaries_and_names() {
 /// classify to their exact `SectionKind`.
 #[test]
 fn macho_reads_literal_pointers_and_sibling_literal_sections() {
-    let alloc = Alloc::global();
     // adrp x8, L_OBJC_SELECTOR_REFERENCES_0@PAGE; ldr x1, [x8, L_OBJC_SELECTOR_REFERENCES_0@PAGEOFF]
     let text = words(&[0x9000_0008, 0xf940_0101]);
     let methname = b"notify:\0init\0";
@@ -291,10 +436,8 @@ fn macho_reads_literal_pointers_and_sibling_literal_sections() {
     selrefs.extend_from_slice(&0u64.to_le_bytes()); // extern reloc to L_OBJC_METH_VAR_NAME_0 ("notify:")
     selrefs.extend_from_slice(&(methname_addr + 8).to_le_bytes()); // non-extern reloc to __objc_methname + 8 ("init")
     let (unsigned, page21, pageoff12) = (0, 3, 4);
-    let text_relocs = [
-        (0, reloc_word(1, true, 2, true, page21)),
-        (4, reloc_word(1, false, 2, true, pageoff12)),
-    ];
+    let text_relocs =
+        [(0, reloc_word(1, true, 2, true, page21)), (4, reloc_word(1, false, 2, true, pageoff12))];
     let selref_relocs = [
         (0, reloc_word(0, false, 3, true, unsigned)),
         (8, reloc_word(2, false, 3, false, unsigned)),
@@ -306,31 +449,163 @@ fn macho_reads_literal_pointers_and_sibling_literal_sections() {
     let z24 = [0u8; 24];
     let z32 = [0u8; 32];
     let sections = [
-        MachSection { segment: b"__TEXT", name: b"__text", flags: 0x8000_0400, align_log2: 2, bytes: &text, relocs: &text_relocs },
-        MachSection { segment: b"__TEXT", name: b"__objc_methname", flags: 0x2, align_log2: 0, bytes: methname, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__objc_selrefs", flags: 0x1000_0005, align_log2: 3, bytes: &selrefs, relocs: &selref_relocs },
-        MachSection { segment: b"__DATA_CONST", name: b"__objc_selrefs", flags: 0x1000_0005, align_log2: 3, bytes: &z8, relocs: &const_selref_relocs },
-        MachSection { segment: b"__TEXT", name: b"__literal4", flags: 0x3, align_log2: 2, bytes: &z4, relocs: &[] },
-        MachSection { segment: b"__TEXT", name: b"__literal8", flags: 0x4, align_log2: 3, bytes: &z8, relocs: &[] },
-        MachSection { segment: b"__TEXT", name: b"__literal16", flags: 0xe, align_log2: 4, bytes: &z16, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__literal8", flags: 0x4, align_log2: 3, bytes: &z8, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__objc_protolist", flags: 0x1000_000b, align_log2: 3, bytes: &z8, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__cfstring", flags: 0x0, align_log2: 3, bytes: &z32, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__bss", flags: 0x1, align_log2: 3, bytes: &z8, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__gb_bss", flags: 0xc, align_log2: 3, bytes: &z8, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__thread_data", flags: 0x11, align_log2: 2, bytes: &z4, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__thread_bss", flags: 0x12, align_log2: 2, bytes: &z4, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__thread_vars", flags: 0x13, align_log2: 3, bytes: &z24, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__mod_init_func", flags: 0x9, align_log2: 3, bytes: &z8, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__mod_term_func", flags: 0xa, align_log2: 3, bytes: &z8, relocs: &[] },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__text",
+            flags: 0x8000_0400,
+            align_log2: 2,
+            bytes: &text,
+            relocs: &text_relocs,
+        },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__objc_methname",
+            flags: 0x2,
+            align_log2: 0,
+            bytes: methname,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__objc_selrefs",
+            flags: 0x1000_0005,
+            align_log2: 3,
+            bytes: &selrefs,
+            relocs: &selref_relocs,
+        },
+        MachSection {
+            segment: b"__DATA_CONST",
+            name: b"__objc_selrefs",
+            flags: 0x1000_0005,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &const_selref_relocs,
+        },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__literal4",
+            flags: 0x3,
+            align_log2: 2,
+            bytes: &z4,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__literal8",
+            flags: 0x4,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__literal16",
+            flags: 0xe,
+            align_log2: 4,
+            bytes: &z16,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__literal8",
+            flags: 0x4,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__objc_protolist",
+            flags: 0x1000_000b,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__cfstring",
+            flags: 0x0,
+            align_log2: 3,
+            bytes: &z32,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__bss",
+            flags: 0x1,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__gb_bss",
+            flags: 0xc,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__thread_data",
+            flags: 0x11,
+            align_log2: 2,
+            bytes: &z4,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__thread_bss",
+            flags: 0x12,
+            align_log2: 2,
+            bytes: &z4,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__thread_vars",
+            flags: 0x13,
+            align_log2: 3,
+            bytes: &z24,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__mod_init_func",
+            flags: 0x9,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__mod_term_func",
+            flags: 0xa,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &[],
+        },
     ];
     let symbols = [
-        MachSymbol { name: b"L_OBJC_METH_VAR_NAME_0", n_type: 0x0e, n_sect: 2, n_desc: 0, value: 0 },
-        MachSymbol { name: b"L_OBJC_SELECTOR_REFERENCES_0", n_type: 0x0e, n_sect: 3, n_desc: 0, value: 0 },
+        MachSymbol {
+            name: b"L_OBJC_METH_VAR_NAME_0",
+            n_type: 0x0e,
+            n_sect: 2,
+            n_desc: 0,
+            value: 0,
+        },
+        MachSymbol {
+            name: b"L_OBJC_SELECTOR_REFERENCES_0",
+            n_type: 0x0e,
+            n_sect: 3,
+            n_desc: 0,
+            value: 0,
+        },
     ];
     assert_eq!(obj::macho_addresses(&sections)[1], methname_addr);
     let file = macho(&sections, &symbols);
-    let object = { object::read(Platform::MacosArm64, &file, alloc).expect("ObjC/literal Mach-O object reads") };
+    let object =
+        { object::read(Platform::MacosArm64, &file).expect("ObjC/literal Mach-O object reads") };
     let object = object;
 
     let kinds: std::vec::Vec<SectionKind> = object.sections.iter().map(|s| s.kind).collect();
@@ -362,7 +637,13 @@ fn macho_reads_literal_pointers_and_sibling_literal_sections() {
     assert_eq!(object.sections[3].relocs, 4..5);
     let want = [
         Reloc { section: 0, offset: 0, kind: RelocKind::Page21, to: RelocTo::Symbol(1), addend: 0 },
-        Reloc { section: 0, offset: 4, kind: RelocKind::PageOff12 { scale_log2: 3 }, to: RelocTo::Symbol(1), addend: 0 },
+        Reloc {
+            section: 0,
+            offset: 4,
+            kind: RelocKind::PageOff12 { scale_log2: 3 },
+            to: RelocTo::Symbol(1),
+            addend: 0,
+        },
         Reloc { section: 2, offset: 0, kind: RelocKind::Abs64, to: RelocTo::Symbol(0), addend: 0 },
         Reloc { section: 2, offset: 8, kind: RelocKind::Abs64, to: RelocTo::Section(1), addend: 8 },
         Reloc { section: 3, offset: 0, kind: RelocKind::Abs64, to: RelocTo::Symbol(0), addend: 0 },
@@ -375,12 +656,22 @@ fn macho_reads_literal_pointers_and_sibling_literal_sections() {
 /// type value (rule 3, `no-fallback`).
 #[test]
 fn refuses_unsupported_macho_section_types() {
-    let alloc = Alloc::global();
     let z8 = [0u8; 8];
     for ty in [0x6u32, 0x7, 0x8, 0xd, 0xf, 0x10, 0x14, 0x15, 0x16, 0x7f] {
-        let sections = [MachSection { segment: b"__DATA", name: b"__unsupported", flags: ty, align_log2: 3, bytes: &z8, relocs: &[] }];
+        let sections = [MachSection {
+            segment: b"__DATA",
+            name: b"__unsupported",
+            flags: ty,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &[],
+        }];
         let file = macho(&sections, &[]);
-        let refused = { object::read(Platform::MacosArm64, &file, alloc).err().expect("unsupported section type is refused") };
+        let refused = {
+            object::read(Platform::MacosArm64, &file)
+                .err()
+                .expect("unsupported section type is refused")
+        };
         assert!(
             matches!(refused, ReadError::Unsupported { what: "mach-o section type", value, .. } if value == ty),
             "type {ty:#x}: {refused:?}"
@@ -395,12 +686,11 @@ fn refuses_unsupported_macho_section_types() {
 /// `__objc_protolist` (`S_COALESCED`), and `__objc_imageinfo`.
 #[test]
 fn objc_archive_with_literal_pointers_resolves_and_lays_out() {
-    use foldhash::fast::FixedState;
     use blaze_native::image::{FixTo, Fixup, Import, Region};
     use blaze_native::layout::{Layout, lay};
     use blaze_native::resolve::{Input, InputKind, Origin, Wanted, plan};
+    use foldhash::fast::FixedState;
 
-    let alloc = Alloc::global();
     // adrp x8, L_OBJC_SELECTOR_REFERENCES_0@PAGE; ldr x1, [x8, ...@PAGEOFF]; bl _objc_msgSend
     let text = words(&[0x9000_0008, 0xf940_0101, 0x9400_0000]);
     let methname = b"deliverNotification:\0init\0";
@@ -426,22 +716,104 @@ fn objc_archive_with_literal_pointers_resolves_and_lays_out() {
     let z8 = [0u8; 8];
     let z16 = [0u8; 16];
     let sections = [
-        MachSection { segment: b"__TEXT", name: b"__text", flags: 0x8000_0400, align_log2: 2, bytes: &text, relocs: &text_relocs },
-        MachSection { segment: b"__TEXT", name: b"__objc_methname", flags: 0x2, align_log2: 0, bytes: methname, relocs: &[] },
-        MachSection { segment: b"__TEXT", name: b"__literal4", flags: 0x3, align_log2: 2, bytes: &z4, relocs: &[] },
-        MachSection { segment: b"__TEXT", name: b"__literal8", flags: 0x4, align_log2: 3, bytes: &z8, relocs: &[] },
-        MachSection { segment: b"__TEXT", name: b"__literal16", flags: 0xe, align_log2: 4, bytes: &z16, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__objc_ivar", flags: 0x0, align_log2: 2, bytes: &z4, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__objc_selrefs", flags: 0x1000_0005, align_log2: 3, bytes: &selrefs, relocs: &selref_relocs },
-        MachSection { segment: b"__DATA", name: b"__objc_protolist", flags: 0x1000_000b, align_log2: 3, bytes: &z8, relocs: &proto_relocs },
-        MachSection { segment: b"__DATA", name: b"__data", flags: 0x0, align_log2: 3, bytes: &z8, relocs: &[] },
-        MachSection { segment: b"__DATA", name: b"__objc_imageinfo", flags: 0x1000_0000, align_log2: 0, bytes: &z8, relocs: &[] },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__text",
+            flags: 0x8000_0400,
+            align_log2: 2,
+            bytes: &text,
+            relocs: &text_relocs,
+        },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__objc_methname",
+            flags: 0x2,
+            align_log2: 0,
+            bytes: methname,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__literal4",
+            flags: 0x3,
+            align_log2: 2,
+            bytes: &z4,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__literal8",
+            flags: 0x4,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__TEXT",
+            name: b"__literal16",
+            flags: 0xe,
+            align_log2: 4,
+            bytes: &z16,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__objc_ivar",
+            flags: 0x0,
+            align_log2: 2,
+            bytes: &z4,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__objc_selrefs",
+            flags: 0x1000_0005,
+            align_log2: 3,
+            bytes: &selrefs,
+            relocs: &selref_relocs,
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__objc_protolist",
+            flags: 0x1000_000b,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &proto_relocs,
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__data",
+            flags: 0x0,
+            align_log2: 3,
+            bytes: &z8,
+            relocs: &[],
+        },
+        MachSection {
+            segment: b"__DATA",
+            name: b"__objc_imageinfo",
+            flags: 0x1000_0000,
+            align_log2: 0,
+            bytes: &z8,
+            relocs: &[],
+        },
     ];
     let symbols = [
         MachSymbol { name: b"_send_notification", n_type: 0x0f, n_sect: 1, n_desc: 0, value: 0 },
         MachSymbol { name: b"_objc_msgSend", n_type: 0x01, n_sect: 0, n_desc: 0, value: 0 },
-        MachSymbol { name: b"L_OBJC_METH_VAR_NAME_0", n_type: 0x0e, n_sect: 2, n_desc: 0, value: 0 },
-        MachSymbol { name: b"L_OBJC_SELECTOR_REFERENCES_0", n_type: 0x0e, n_sect: 7, n_desc: 0, value: 0 },
+        MachSymbol {
+            name: b"L_OBJC_METH_VAR_NAME_0",
+            n_type: 0x0e,
+            n_sect: 2,
+            n_desc: 0,
+            value: 0,
+        },
+        MachSymbol {
+            name: b"L_OBJC_SELECTOR_REFERENCES_0",
+            n_type: 0x0e,
+            n_sect: 7,
+            n_desc: 0,
+            value: 0,
+        },
         MachSymbol { name: b"l__OBJC_PROTOCOL_0", n_type: 0x0e, n_sect: 9, n_desc: 0, value: 0 },
     ];
     assert_eq!(obj::macho_addresses(&sections)[1], methname_addr);
@@ -454,21 +826,25 @@ fn objc_archive_with_literal_pointers_resolves_and_lays_out() {
     ar.member(b"#1/28", &member_data);
 
     let notify_origin = Origin { package: "mac_notification_sys", file: "libnotify.a" };
-    let inputs = [Input { from: notify_origin, bytes: &ar.bytes, kind: InputKind::Archive { whole: false } }];
+    let inputs = [Input {
+        from: notify_origin,
+        bytes: &ar.bytes,
+        kind: InputKind::Archive { whole: false },
+    }];
     let roots = [b"_send_notification".as_slice()];
     let resolved = plan(
         Platform::MacosArm64,
         &inputs,
         Wanted { roots: &roots, rust: &[], libraries: &[] },
         FixedState::default(),
-        alloc,
     )
     .expect("ObjC archive resolves");
     let resolved = resolved;
     assert_eq!(resolved.objects.len(), 1);
     assert_eq!(resolved.objects[0].name, b"54532c69c7c8f551-notify.o");
 
-    let image = lay(&resolved, &inputs, Layout::MACOS_ARM64, alloc).expect("ObjC archive lays out cleanly");
+    let image =
+        lay(&resolved, &inputs, Layout::MACOS_ARM64).expect("ObjC archive lays out cleanly");
     let image = image;
     assert_eq!(image.imports.as_slice(), &[Import { name: b"_objc_msgSend", weak: false }]);
 
@@ -481,9 +857,17 @@ fn objc_archive_with_literal_pointers_resolves_and_lays_out() {
         let i = (addr - image.file_start) as usize;
         u64::from_le_bytes(image.bytes[i..i + 8].try_into().expect("8 bytes"))
     };
-    assert_eq!(&image.bytes[(const_at - image.file_start) as usize..(const_at - image.file_start) as usize + methname.len()], methname);
+    assert_eq!(
+        &image.bytes[(const_at - image.file_start) as usize
+            ..(const_at - image.file_start) as usize + methname.len()],
+        methname
+    );
     assert_eq!(read_u64(selrefs_at), const_at, "extern selref points to deliverNotification:");
     assert_eq!(read_u64(selrefs_at + 8), const_at + init_off, "non-extern selref points to init");
     assert!(image.fixups.contains(&Fixup { at: selrefs_at, to: FixTo::rebase(const_at) }));
-    assert!(image.fixups.contains(&Fixup { at: selrefs_at + 8, to: FixTo::rebase(const_at + init_off) }));
+    assert!(
+        image
+            .fixups
+            .contains(&Fixup { at: selrefs_at + 8, to: FixTo::rebase(const_at + init_off) })
+    );
 }

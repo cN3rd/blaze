@@ -10,11 +10,8 @@
 //! an integer type), a const for const variables. Writes are logged only while a snapshot is
 //! open; with none open, `find` halves paths (writes nobody can roll back to before).
 
-use blaze_own::Alloc;
-
 use alloc::vec::Vec;
 
-use crate::guarded::{GuardedVec, guard};
 use crate::ids::{Universe, VarKind, ix, row, small};
 
 /// An unbound variable's value.
@@ -81,7 +78,10 @@ impl Uf {
     }
 
     fn bytes(&self) -> usize {
-        self.parent.capacity() * 4 + self.rank.capacity() + self.value.capacity() * 4 + self.universe.capacity() * 4
+        self.parent.capacity() * 4
+            + self.rank.capacity()
+            + self.value.capacity() * 4
+            + self.universe.capacity() * 4
     }
 }
 
@@ -115,8 +115,7 @@ pub(crate) enum Plant {
 }
 
 /// The variable tables (see the module).
-pub struct Vars<'a> {
-    alloc: Alloc<'a>,
+pub struct Vars {
     t: [Uf; 4],
     re_universe: Vec<u32>,
     log: Vec<Undo>,
@@ -132,25 +131,9 @@ pub struct Vars<'a> {
     pub(crate) plant: Plant,
 }
 
-impl Drop for Vars<'_> {
-    fn drop(&mut self) {
-        let alloc = self.alloc;
-        let _open = GuardedVec::take_from(&mut self.open, alloc);
-        let _bound = GuardedVec::take_from(&mut self.bound, alloc);
-        let _log = GuardedVec::take_from(&mut self.log, alloc);
-        let _re_universe = GuardedVec::take_from(&mut self.re_universe, alloc);
-        let [ty, int, float, ct] = &mut self.t;
-        let _ct = guard(core::mem::replace(ct, Uf::new()), alloc);
-        let _float = guard(core::mem::replace(float, Uf::new()), alloc);
-        let _int = guard(core::mem::replace(int, Uf::new()), alloc);
-        let _ty = guard(core::mem::replace(ty, Uf::new()), alloc);
-    }
-}
-
-impl<'a> Vars<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Vars<'a> {
+impl Vars {
+    pub fn new_in() -> Vars {
         Vars {
-            alloc,
             t: [Uf::new(), Uf::new(), Uf::new(), Uf::new()],
             re_universe: Vec::new(),
             log: Vec::new(),
@@ -173,7 +156,9 @@ impl<'a> Vars<'a> {
         if self.plant == Plant::ForgetIntUndo && table == Table::Int {
             return;
         }
-        {  self.log.push(Undo { table: table.code(), op, at, was }); }
+        {
+            self.log.push(Undo { table: table.code(), op, at, was });
+        }
     }
 
     /// The current universe (`InferCtxtLike::universe`).
@@ -184,7 +169,9 @@ impl<'a> Vars<'a> {
     /// Enters a new universe (`InferCtxtLike::create_next_universe`); rolled back with the
     /// snapshot it was made in.
     pub fn create_next_universe(&mut self) -> Universe {
-        let Some(next) = self.universe.0.checked_add(1) else { panic!("blaze-ty: universe overflow") };
+        let Some(next) = self.universe.0.checked_add(1) else {
+            panic!("blaze-ty: universe overflow")
+        };
         self.universe = Universe(next);
         self.universe
     }
@@ -195,7 +182,7 @@ impl<'a> Vars<'a> {
         let Some(id) = row(t.parent.len()) else {
             panic!("blaze-ty: a task's variable table is full (rule 18)")
         };
-        { 
+        {
             t.parent.push(id);
             t.rank.push(0);
             t.value.push(NONE);
@@ -210,7 +197,7 @@ impl<'a> Vars<'a> {
         let Some(id) = row(self.re_universe.len()) else {
             panic!("blaze-ty: a task's region variable table is full (rule 18)")
         };
-        { 
+        {
             self.re_universe.push(u.0);
             if self.in_snapshot() {
                 self.log.push(Undo { table: 0, op: OP_NEW_REGION, at: id, was: 0 });
@@ -271,7 +258,9 @@ impl<'a> Vars<'a> {
             Table::Float => VarKind::Float,
             Table::Const => VarKind::Const,
         };
-        {  self.bound.push(VarId { kind, index: v }); }
+        {
+            self.bound.push(VarId { kind, index: v });
+        }
     }
 
     /// How many undo entries are logged: what a write-free read must leave unchanged.
@@ -383,30 +372,49 @@ impl<'a> Vars<'a> {
 
     /// Opens a snapshot (`InferCtxtLike::start_snapshot`).
     pub fn snapshot(&mut self) -> VarSnapshot {
-        let Some(log) = row(self.log.len()) else { panic!("blaze-ty: the undo log is full (rule 18)") };
-        let Some(bound) = row(self.bound.len()) else { panic!("blaze-ty: the binding log is full (rule 18)") };
+        let Some(log) = row(self.log.len()) else {
+            panic!("blaze-ty: the undo log is full (rule 18)")
+        };
+        let Some(bound) = row(self.bound.len()) else {
+            panic!("blaze-ty: the binding log is full (rule 18)")
+        };
         if self.owner == 0 {
             // A table can move, and a mark can outlive it. Reserve a unique
             // identity once. No table state is published through this counter.
-            static NEXT_OWNER: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(1);
+            static NEXT_OWNER: core::sync::atomic::AtomicUsize =
+                core::sync::atomic::AtomicUsize::new(1);
             let relaxed = core::sync::atomic::Ordering::Relaxed;
             let Ok(owner) = NEXT_OWNER.try_update(relaxed, relaxed, |id| id.checked_add(1)) else {
                 panic!("blaze-ty: snapshot owner overflow")
             };
             self.owner = owner;
         }
-        let Some(next) = self.generation.checked_add(1) else { panic!("blaze-ty: snapshot generation overflow") };
+        let Some(next) = self.generation.checked_add(1) else {
+            panic!("blaze-ty: snapshot generation overflow")
+        };
         self.generation = next;
         let depth = self.open.len();
-        {  self.open.push(self.generation); }
-        VarSnapshot { log, bound, universe: self.universe, depth, owner: self.owner, generation: self.generation }
+        {
+            self.open.push(self.generation);
+        }
+        VarSnapshot {
+            log,
+            bound,
+            universe: self.universe,
+            depth,
+            owner: self.owner,
+            generation: self.generation,
+        }
     }
 
     /// Undoes every write since `s` and closes it (`rollback_to`), with every snapshot opened
     /// inside it: a solver unwinding a stop rolls back to its root's snapshot in one step.
     pub fn rollback_to(&mut self, s: VarSnapshot) {
         assert!(s.owner == self.owner, "blaze-ty: rollback with a foreign snapshot");
-        assert!(self.open.get(s.depth) == Some(&s.generation), "blaze-ty: rollback to a snapshot already closed");
+        assert!(
+            self.open.get(s.depth) == Some(&s.generation),
+            "blaze-ty: rollback to a snapshot already closed"
+        );
         while self.log.len() > ix(s.log) {
             let Some(u) = self.log.pop() else { panic!("blaze-ty: missing undo record") };
             if u.op == OP_NEW_REGION {
@@ -432,7 +440,10 @@ impl<'a> Vars<'a> {
     /// Keeps every write since `s` and closes it.
     pub fn commit(&mut self, s: VarSnapshot) {
         assert!(s.owner == self.owner, "blaze-ty: commit with a foreign snapshot");
-        assert!(self.open.last() == Some(&s.generation) && self.open.len() == s.depth + 1, "snapshots commit innermost first");
+        assert!(
+            self.open.last() == Some(&s.generation) && self.open.len() == s.depth + 1,
+            "snapshots commit innermost first"
+        );
         self.open.truncate(s.depth);
         if self.open.is_empty() {
             self.log.clear();
@@ -445,7 +456,8 @@ impl<'a> Vars<'a> {
     }
 
     pub(crate) fn bytes(&self) -> usize {
-        self.t.iter().map(Uf::bytes).sum::<usize>() + self.re_universe.capacity() * 4
+        self.t.iter().map(Uf::bytes).sum::<usize>()
+            + self.re_universe.capacity() * 4
             + self.log.capacity() * 12
             + self.open.capacity() * core::mem::size_of::<u64>()
             + self.bound.capacity() * core::mem::size_of::<VarId>()
@@ -479,9 +491,8 @@ impl Table {
 #[test]
 #[should_panic(expected = "rollback with a foreign snapshot")]
 fn rollback_rejects_a_matching_generation_from_another_table() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut a = Vars::new_in(alloc);
-    let mut b = Vars::new_in(alloc);
+    let mut a = Vars::new_in();
+    let mut b = Vars::new_in();
     let foreign = a.snapshot();
     let local = b.snapshot();
     assert_ne!(foreign, local);
@@ -493,9 +504,8 @@ fn rollback_rejects_a_matching_generation_from_another_table() {
 #[test]
 #[should_panic(expected = "commit with a foreign snapshot")]
 fn commit_rejects_a_matching_generation_from_another_table() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut a = Vars::new_in(alloc);
-    let mut b = Vars::new_in(alloc);
+    let mut a = Vars::new_in();
+    let mut b = Vars::new_in();
     let foreign = a.snapshot();
     let _local = b.snapshot();
     b.commit(foreign);
@@ -505,7 +515,7 @@ fn commit_rejects_a_matching_generation_from_another_table() {
 #[test]
 #[should_panic(expected = "rollback to a snapshot already closed")]
 fn closed_snapshot_cannot_rewind_a_later_probe_at_the_same_depth() {
-    let mut vars = Vars::new_in(blaze_own::testing::heap().alloc());
+    let mut vars = Vars::new_in();
     let outer = vars.snapshot();
     let stale = vars.snapshot();
     vars.rollback_to(stale);
@@ -520,7 +530,7 @@ fn closed_snapshot_cannot_rewind_a_later_probe_at_the_same_depth() {
 #[test]
 #[should_panic(expected = "snapshots commit innermost first")]
 fn commit_cannot_skip_an_open_snapshot() {
-    let mut vars = Vars::new_in(blaze_own::testing::heap().alloc());
+    let mut vars = Vars::new_in();
     let outer = vars.snapshot();
     let _inner = vars.snapshot();
     vars.commit(outer);
@@ -530,7 +540,7 @@ fn commit_cannot_skip_an_open_snapshot() {
 #[test]
 #[should_panic(expected = "universe overflow")]
 fn fresh_universe_cannot_wrap_to_root() {
-    let mut vars = Vars::new_in(blaze_own::testing::heap().alloc());
+    let mut vars = Vars::new_in();
     vars.universe = Universe(u32::MAX);
     vars.create_next_universe();
 }

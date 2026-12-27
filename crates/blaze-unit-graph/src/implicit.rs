@@ -67,7 +67,7 @@ pub struct Implicit {
 }
 
 /// What a unit of `edition` and `kind` is given.
-pub fn implicit(edition: edition::PackageEdition, kind: &UnitKind<'_>) -> Implicit {
+pub fn implicit(edition: edition::PackageEdition, kind: &UnitKind) -> Implicit {
     let (std, prelude) = (StdIs::Rust, Prelude::Rust(edition.syntax));
     Implicit { std, prelude, proc_macro: matches!(kind, UnitKind::ProcMacro) }
 }
@@ -75,7 +75,10 @@ pub fn implicit(edition: edition::PackageEdition, kind: &UnitKind<'_>) -> Implic
 impl Implicit {
     /// The extern prelude it adds, sorted by name: (name, toolchain unit). `alloc` is not in
     /// it; [`Implicit::extern_crate`] gives it to `extern crate alloc;`.
-    pub fn externs(&self, sysroot: &Sysroot) -> impl Iterator<Item = (&'static str, ToolchainUnit)> {
+    pub fn externs(
+        &self,
+        sysroot: &Sysroot,
+    ) -> impl Iterator<Item = (&'static str, ToolchainUnit)> {
         let proc_macro = self.proc_macro.then_some(("proc_macro", sysroot.proc_macro));
         [Some(("core", sysroot.core)), proc_macro, Some(("std", sysroot.std))].into_iter().flatten()
     }
@@ -114,17 +117,23 @@ mod tests {
         proc_macro: ToolchainUnit(3),
     };
 
-    fn check_externs(edition: &str, kind: &UnitKind<'_>, expected: &[(&str, u32)]) {
+    fn check_externs(edition: &str, kind: &UnitKind, expected: &[(&str, u32)]) {
         let edition = package(edition);
         let it = implicit(edition, kind);
-        assert!(it.externs(&SYSROOT).map(|(name, unit)| (name, unit.0)).eq(expected.iter().copied()));
+        assert!(
+            it.externs(&SYSROOT).map(|(name, unit)| (name, unit.0)).eq(expected.iter().copied())
+        );
     }
 
     #[test]
     fn build_scripts_and_proc_macros_are_rust_units() {
         for written in ["2015", "2024"] {
             check_externs(written, &UnitKind::BuildScript, &[("core", 0), ("std", 2)]);
-            check_externs(written, &UnitKind::ProcMacro, &[("core", 0), ("proc_macro", 3), ("std", 2)]);
+            check_externs(
+                written,
+                &UnitKind::ProcMacro,
+                &[("core", 0), ("proc_macro", 3), ("std", 2)],
+            );
             for kind in [UnitKind::BuildScript, UnitKind::ProcMacro] {
                 check_rust(implicit(package(written), &kind), package(written).syntax);
             }
@@ -133,7 +142,12 @@ mod tests {
 
     #[test]
     fn rust_editions_get_rust_std_and_their_prelude() {
-        for (written, module) in [("2015", "rust_2015"), ("2018", "rust_2018"), ("2021", "rust_2021"), ("2024", "rust_2024")] {
+        for (written, module) in [
+            ("2015", "rust_2015"),
+            ("2018", "rust_2018"),
+            ("2021", "rust_2021"),
+            ("2024", "rust_2024"),
+        ] {
             check_externs(written, &UnitKind::Lib, &[("core", 0), ("std", 2)]);
             let edition = package(written);
             let it = implicit(edition, &UnitKind::Lib);

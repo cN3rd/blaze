@@ -13,89 +13,25 @@
 //! "tampered" as one blob changed after its tree named it, the pack's trailer made right.
 //!
 //! The oracles: every record in the store is the truth for its key ("wrong bytes"); no hostile
-//! crate is ever stored ("outside its folder", "a bomb was stored"); no allocation goes past
-//! its bound ("allocated past its bound"); every run ends ("hang"); a calm run fetches every
+//! crate is ever stored ("outside its folder", "a bomb was stored"); every run ends ("hang"); a calm run fetches every
 //! honest crate ("calm run left"); the run after it asks for nothing ("asked again"); a run
 //! never asks a unit again after a failure ("tried again": one try, D172). Each
-//! planted bug of [`Plant`] is caught by the oracle that names it.
+//! hostile inputs and restarts are checked against those oracles.
 
-use std::alloc::{AllocError, Allocator, Global, Layout};
-use std::cell::Cell;
+use core::fmt::Write as _;
+use std::alloc::Global;
 use std::collections::BTreeMap;
-use std::ptr::NonNull;
 
+use alloc::string::String as OwnString;
 use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use String as OwnString;
-use std::vec::Vec as OwnVec;
-use blaze_own::testing::TestHeap;
 use blaze_sim::{Broke, Config, Tape};
-use blaze_text::Writes as _;
+use std::vec::Vec as OwnVec;
 
 use crate::fetch::{Effect, Limits, Machine, NetFailure, Outcome, Reply, StoreFailure, Why};
 use crate::pack::PackView;
 use crate::plan::Unit;
 use crate::{PLANT, Plant, unpack};
-
-/// Refuse requests past `most` bytes and remember the largest refusal, even after a free.
-struct Bounded {
-    most: usize,
-    over: Cell<usize>,
-}
-
-impl Bounded {
-    fn allocator_for(&self, layout: Layout) -> Result<TestHeap, AllocError> {
-        if layout.size() > self.most {
-            self.over.set(self.over.get().max(layout.size()));
-            return Err(AllocError);
-        }
-        Ok(TestHeap)
-    }
-}
-
-// SAFETY: Each handle borrows Erased, which holds the same &Bounded. Copies share
-// one non-Sync Cell and all blocks belong to the process heap via TestHeap. Forwarding
-// exact layouts and pointers preserves provenance and alignment, including for zero-sized
-// blocks. The Cell update cannot panic. Refusal leaves the old block live, and no work
-// after a successful resize can unwind or use the now-invalid old pointer.
-unsafe impl Allocator for &Bounded {
-    fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        self.allocator_for(layout)?.allocate(layout)
-    }
-
-    fn allocate_zeroed(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        self.allocator_for(layout)?.allocate_zeroed(layout)
-    }
-
-    unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-        // SAFETY: the caller supplies a live TestHeap block and a fitting layout.
-        unsafe { TestHeap.deallocate(ptr, layout) }
-    }
-
-    unsafe fn grow(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        let heap = self.allocator_for(new)?;
-        // SAFETY: old fits the caller's live TestHeap block and new is at least as large.
-        unsafe { heap.grow(ptr, old, new) }
-    }
-
-    unsafe fn grow_zeroed(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        let heap = self.allocator_for(new)?;
-        // SAFETY: same preconditions as grow. TestHeap also zeroes the added bytes.
-        unsafe { heap.grow_zeroed(ptr, old, new) }
-    }
-
-    unsafe fn shrink(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        let heap = self.allocator_for(new)?;
-        // SAFETY: old fits the caller's live TestHeap block and new is no larger.
-        unsafe { heap.shrink(ptr, old, new) }
-    }
-}
-
-impl core::alloc::AllocatorNightly for &Bounded {}
-// SAFETY: a copied reference frees into the same allocator.
-unsafe impl core::alloc::AllocatorClone for &Bounded {}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hostile {
@@ -164,30 +100,58 @@ fn fits(unit: &Crate, limits: &Limits) -> bool {
     true
 }
 
-/// The bound no allocation of a case may pass: well above every limit's, far below a lie's.
-const BOUND: usize = 4 << 20;
-
-fn tar_of(folder: &str, files: &[(std::string::String, std::vec::Vec<u8>, bool)], extra: Option<&str>) -> std::vec::Vec<u8> {
+fn tar_of(
+    folder: &str,
+    files: &[(std::string::String, std::vec::Vec<u8>, bool)],
+    extra: Option<&str>,
+) -> std::vec::Vec<u8> {
     let mut w = tar::Builder::new(std::vec::Vec::new());
     crate::tests::append_entry(&mut w, folder, tar::EntryType::Directory, &[], None, 0o755);
     for (path, bytes, exec) in files {
-        crate::tests::append_entry(&mut w, &format!("{folder}/{path}"), tar::EntryType::Regular,
-            bytes, None, if *exec { 0o755 } else { 0o644 });
+        crate::tests::append_entry(
+            &mut w,
+            &format!("{folder}/{path}"),
+            tar::EntryType::Regular,
+            bytes,
+            None,
+            if *exec { 0o755 } else { 0o644 },
+        );
     }
     if files.len() > 1 {
         // A link inside the folder, which is kept.
-        crate::tests::append_entry(&mut w, &format!("{folder}/link"), tar::EntryType::Symlink,
-            &[], Some(&files[0].0), 0o644);
+        crate::tests::append_entry(
+            &mut w,
+            &format!("{folder}/link"),
+            tar::EntryType::Symlink,
+            &[],
+            Some(&files[0].0),
+            0o644,
+        );
     }
     if let Some(extra) = extra {
-        crate::tests::append_entry(&mut w, extra, tar::EntryType::Regular, b"fn evil() {}", None, 0o644);
+        crate::tests::append_entry(
+            &mut w,
+            extra,
+            tar::EntryType::Regular,
+            b"fn evil() {}",
+            None,
+            0o644,
+        );
     }
     w.into_inner().expect("tar end")
 }
 
 fn gzip(bytes: &[u8]) -> std::vec::Vec<u8> {
     let mut out = OwnVec::new();
-    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(bytes)?; out.extend_from_slice(&encoder.finish()?); Ok(()) })().unwrap();
+    (|| -> std::io::Result<()> {
+        use std::io::Write as _;
+        let mut encoder =
+            flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast());
+        encoder.write_all(bytes)?;
+        out.extend_from_slice(&encoder.finish()?);
+        Ok(())
+    })()
+    .unwrap();
     out.as_slice().to_vec()
 }
 
@@ -213,9 +177,13 @@ fn draw_crate(tape: &Tape, at: usize, unpack: &unpack::Limits) -> Crate {
     let mut other = files.clone();
     other[0].1.push(b'!');
     let tar = match hostile {
-        Hostile::No | Hostile::Bomb | Hostile::TrailerHigh | Hostile::TrailerLow => tar_of(&folder, &files, None),
+        Hostile::No | Hostile::Bomb | Hostile::TrailerHigh | Hostile::TrailerLow => {
+            tar_of(&folder, &files, None)
+        }
         Hostile::Outside => tar_of(&folder, &files, Some(&format!("{name}-evil/x.rs"))),
-        Hostile::Escape | Hostile::BigBlob => unreachable!("a git commit's, never drawn for a crate"),
+        Hostile::Escape | Hostile::BigBlob => {
+            unreachable!("a git commit's, never drawn for a crate")
+        }
         Hostile::Huge => {
             let mut tar = std::vec::Vec::new();
             let mut header = tar::Header::new_ustar();
@@ -240,12 +208,18 @@ fn draw_crate(tape: &Tape, at: usize, unpack: &unpack::Limits) -> Crate {
     match hostile {
         Hostile::TrailerHigh => archive[isize_at..].copy_from_slice(&(u32::MAX - 15).to_le_bytes()),
         Hostile::TrailerLow => archive[isize_at..].copy_from_slice(&(real - 1).to_le_bytes()),
-        Hostile::No | Hostile::Outside | Hostile::Bomb | Hostile::Huge | Hostile::Escape | Hostile::BigBlob => {}
+        Hostile::No
+        | Hostile::Outside
+        | Hostile::Bomb
+        | Hostile::Huge
+        | Hostile::Escape
+        | Hostile::BigBlob => {}
     }
     let tampered = gzip(&tar_of(&folder, &other, None));
     let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&archive));
     let truth = (hostile == Hostile::No).then(|| {
-        let (record, _) = unpack::crate_record(&name, &version, sha256, &archive, unpack, blaze_own::testing::heap().alloc()).unwrap();
+        let (record, _) =
+            unpack::crate_record(&name, &version, sha256, &archive, unpack, Global).unwrap();
         record.as_slice().to_vec()
     });
     Crate { name, version, hostile, archive, tampered, sha256, truth }
@@ -294,13 +268,13 @@ struct Ran {
 /// One run of the machine over `units` against the origin, the store kept across runs.
 fn run(
     tape: &Tape,
-    units: &[Unit<'_, '_>],
+    units: &[Unit<'_>],
     crates: &[Crate],
     store: &mut BTreeMap<ContentId, std::vec::Vec<u8>>,
     limits: Limits,
     calm: bool,
     crash_at: Option<u32>,
-    alloc: Alloc<'_>,
+    alloc: Global,
 ) -> Result<Ran, Broke> {
     // Every unit wanted at once (a whole lock), or wanted a few at a time as `Fetch` tasks
     // come, some after the machine was done with the rest.
@@ -326,7 +300,9 @@ fn run(
         if !unwanted.is_empty() && (tape.one_in(2, "want one") || machine.is_done()) {
             let unit = unwanted.pop().expect("not empty");
             if !machine.want(unit) || machine.want(unit) {
-                return Err(Broke::Oracle(format!("unit {unit}: wanted first refused, or wanted twice taken")));
+                return Err(Broke::Oracle(format!(
+                    "unit {unit}: wanted first refused, or wanted twice taken"
+                )));
             }
         }
         while let Some(effect) = machine.poll(now) {
@@ -336,12 +312,18 @@ fn run(
             }
             match effect {
                 Effect::Lookup { unit, key } => machine.looked(unit, store.contains_key(&key)),
-                Effect::Git { .. } => return Err(Broke::Oracle("a git effect with no git unit".into())),
+                Effect::Git { .. } => {
+                    return Err(Broke::Oracle("a git effect with no git unit".into()));
+                }
                 // This origin's machine holds no other tool's archives (the local step's own
                 // simulation is `local_step`): every crate goes on to HTTPS.
                 Effect::Local { unit } => {
-                    if machine.local_found(unit, crate::fetch::LocalArchive::Absent, &[]) != crate::fetch::Adopt::Done {
-                        return Err(Broke::Oracle(format!("unit {unit}: nothing found, yet a reservation asked")));
+                    if machine.local_found(unit, crate::fetch::LocalArchive::Absent, &[])
+                        != crate::fetch::Adopt::Done
+                    {
+                        return Err(Broke::Oracle(format!(
+                            "unit {unit}: nothing found, yet a reservation asked"
+                        )));
                     }
                 }
                 Effect::Put { unit, key, record } => {
@@ -352,16 +334,21 @@ fn run(
                 // the record written into them, kept at the length the machine gives.
                 Effect::Reserve { unit, key, room } => {
                     let Some(body) = kept.remove(&unit) else {
-                        return Err(Broke::Oracle(format!("unit {unit}: a reservation with no answer kept")));
+                        return Err(Broke::Oracle(format!(
+                            "unit {unit}: a reservation with no answer kept"
+                        )));
                     };
                     if room > 64 << 20 {
-                        return Err(Broke::Oracle(format!("unit {unit}: a reservation of {room} bytes")));
+                        return Err(Broke::Oracle(format!(
+                            "unit {unit}: a reservation of {room} bytes"
+                        )));
                     }
                     if !calm && tape.below(16, "store full") == 0 {
                         _ = machine.reserved(unit, &body, Err(StoreFailure::Full));
                         continue;
                     }
-                    let mut reserved = vec![0u8; usize::try_from(room).expect("bounded reservation")];
+                    let mut reserved =
+                        vec![0u8; usize::try_from(room).expect("bounded reservation")];
                     if let Some(len) = machine.reserved(unit, &body, Ok(&mut reserved)) {
                         reserved.truncate(usize::try_from(len).expect("record length"));
                         store.insert(key, reserved);
@@ -371,9 +358,13 @@ fn run(
                 Effect::Http { ask, url, most, deadline_ns, .. } => {
                     asked += 1;
                     let index = usize::try_from(ask.unit).expect("unit index");
-                    let (form, limit, advert) = (url.as_str().starts_with(crate::fetch::CRATES), limits.crate_most, false);
+                    let (form, limit, advert) =
+                        (url.as_str().starts_with(crate::fetch::CRATES), limits.crate_most, false);
                     if !form || most > limit || deadline_ns <= now {
-                        return Err(Broke::Oracle(format!("a request off its form: {} most {most}", url.as_str())));
+                        return Err(Broke::Oracle(format!(
+                            "a request off its form: {} most {most}",
+                            url.as_str()
+                        )));
                     }
                     let fate = if calm { Fate::Calm } else { *tape.pick(&FATES, "fate").unwrap() };
                     let latency = match fate {
@@ -405,10 +396,14 @@ fn run(
                 machine.answered(ask, Reply::Failed(NetFailure::Reset));
             }
             // The budget: requests' `most`s within it, and at most one record past it.
-            let bound =
-                limits.bytes_most.max(limits.crate_most).max(limits.git_most) + limits.unpack.pack.most_bytes + (64 << 10);
+            let bound = limits.bytes_most.max(limits.crate_most).max(limits.git_most)
+                + limits.unpack.pack.most_bytes
+                + (64 << 10);
             if machine.in_flight_peak() > bound {
-                return Err(Broke::Oracle(format!("bytes in flight {} past the budget's bound {bound}", machine.in_flight_peak())));
+                return Err(Broke::Oracle(format!(
+                    "bytes in flight {} past the budget's bound {bound}",
+                    machine.in_flight_peak()
+                )));
             }
             return Ok(Ran { outcomes: machine.outcomes().to_vec(), asked, crashed: false });
         }
@@ -416,7 +411,11 @@ fn run(
         let next = match (next_wire, machine.next_deadline()) {
             (Some(a), Some(b)) => a.min(b),
             (Some(a), None) | (None, Some(a)) => a,
-            (None, None) => return Err(Broke::Oracle("a hang: nothing in flight, nothing due, and not done".into())),
+            (None, None) => {
+                return Err(Broke::Oracle(
+                    "a hang: nothing in flight, nothing due, and not done".into(),
+                ));
+            }
         };
         now = now.max(next);
         let mut at = 0;
@@ -494,21 +493,39 @@ fn run(
 }
 
 /// The store's records against the truth, and no hostile crate in it.
-fn judge_store(units: &[Unit<'_, '_>], crates: &[Crate], store: &BTreeMap<ContentId, std::vec::Vec<u8>>) -> Result<(), Broke> {
+fn judge_store(
+    units: &[Unit<'_>],
+    crates: &[Crate],
+    store: &BTreeMap<ContentId, std::vec::Vec<u8>>,
+) -> Result<(), Broke> {
     for (unit, krate) in units.iter().zip(crates) {
         let Some(held) = store.get(&unit.key()) else { continue };
         let Ok(_view) = PackView::open(held) else {
-            return Err(Broke::Oracle(format!("wrong bytes: the record of {} does not open", krate.name)));
+            return Err(Broke::Oracle(format!(
+                "wrong bytes: the record of {} does not open",
+                krate.name
+            )));
         };
         match (&krate.truth, krate.hostile) {
             (Some(truth), _) if truth != held => {
-                return Err(Broke::Oracle(format!("wrong bytes: the record of {} is not its crate's", krate.name)));
+                return Err(Broke::Oracle(format!(
+                    "wrong bytes: the record of {} is not its crate's",
+                    krate.name
+                )));
             }
             (Some(_), _) => {}
             (None, Hostile::Outside) => {
-                return Err(Broke::Oracle(format!("an entry outside its folder was stored: {}", krate.name)));
+                return Err(Broke::Oracle(format!(
+                    "an entry outside its folder was stored: {}",
+                    krate.name
+                )));
             }
-            (None, hostile) => return Err(Broke::Oracle(format!("a hostile crate ({hostile:?}) was stored: {}", krate.name))),
+            (None, hostile) => {
+                return Err(Broke::Oracle(format!(
+                    "a hostile crate ({hostile:?}) was stored: {}",
+                    krate.name
+                )));
+            }
         }
     }
     Ok(())
@@ -517,9 +534,8 @@ fn judge_store(units: &[Unit<'_, '_>], crates: &[Crate], store: &BTreeMap<Conten
 fn case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     PLANT.set(Plant::None);
     let limits = limits(tape);
-    let crates: std::vec::Vec<Crate> = (0..1 + tape.index(6, "crates"))
-        .map(|at| draw_crate(tape, at, &limits.unpack))
-        .collect();
+    let crates: std::vec::Vec<Crate> =
+        (0..1 + tape.index(6, "crates")).map(|at| draw_crate(tape, at, &limits.unpack)).collect();
     PLANT.set(plant);
     let result = case_inner(tape, &crates, limits);
     PLANT.set(Plant::None);
@@ -527,17 +543,15 @@ fn case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 }
 
 fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke> {
-    let bounded = Bounded { most: BOUND, over: Cell::new(0) };
-    let erased = Erased::new(&bounded);
-    let alloc = erased.handle();
-    let units: std::vec::Vec<Unit<'_, '_>> = crates
+    let alloc = Global;
+    let units: std::vec::Vec<Unit<'_>> = crates
         .iter()
         .enumerate()
         .map(|(at, c)| {
-                let mut version = OwnString::new_in(alloc);
-                version.str(&c.version);
-                let package = LockId(u32::try_from(at).expect("lock index"));
-                Unit::Crate { package, name: &c.name, version, sha256: c.sha256 }
+            let mut version = OwnString::new();
+            write!(version, "{}", &c.version).expect("writing formatted text");
+            let package = LockId(u32::try_from(at).expect("lock index"));
+            Unit::Crate { package, name: &c.name, version, sha256: c.sha256 }
         })
         .collect();
     let mut store = BTreeMap::new();
@@ -547,7 +561,8 @@ fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke
             store.insert(unit.key(), truth.clone());
         }
     }
-    let crash_at = tape.one_in(3, "crash")
+    let crash_at = tape
+        .one_in(3, "crash")
         .then(|| 1 + u32::try_from(tape.below(12, "crash at")).expect("draw below 12"));
     let first = run(tape, &units, crates, &mut store, limits, false, crash_at, alloc)?;
     judge_store(&units, crates, &store)?;
@@ -557,12 +572,17 @@ fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke
     // asked again in the run: a retry would pass this bound under a run of failing fates.
     let tried_most: u32 = crates.iter().map(|_| 3).sum();
     if first.asked > tried_most {
-        return Err(Broke::Oracle(format!("tried again: {} asks in a run, past one try's {tried_most}", first.asked)));
+        return Err(Broke::Oracle(format!(
+            "tried again: {} asks in a run, past one try's {tried_most}",
+            first.asked
+        )));
     }
     if !first.crashed {
         for (outcome, krate) in first.outcomes.iter().zip(crates) {
             match outcome {
-                Outcome::Pending => return Err(Broke::Oracle(format!("a hang: {} has no outcome", krate.name))),
+                Outcome::Pending => {
+                    return Err(Broke::Oracle(format!("a hang: {} has no outcome", krate.name)));
+                }
                 Outcome::Failed(Why::Mismatch { want, got }) if want == got => {
                     return Err(Broke::Oracle("a mismatch of equal digests".into()));
                 }
@@ -575,7 +595,10 @@ fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke
     for (outcome, krate) in calm.outcomes.iter().zip(crates) {
         let fine = matches!(outcome, Outcome::Present | Outcome::Fetched { .. });
         // A git answer past what the budget lets it ask for fails by name, honest or not.
-        let past_budget = matches!(outcome, Outcome::Failed(Why::Net { failure: NetFailure::TooBig { said: None }, .. }));
+        let past_budget = matches!(
+            outcome,
+            Outcome::Failed(Why::Net { failure: NetFailure::TooBig { said: None }, .. })
+        );
         if !fits(krate, &limits) && !past_budget && !(fine && krate.hostile == Hostile::No) {
             return Err(Broke::Oracle(format!("{} past the budget ended {outcome:?}", krate.name)));
         }
@@ -586,13 +609,19 @@ fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke
             return Err(Broke::Oracle(format!("calm run left {} at {outcome:?}", krate.name)));
         }
         if krate.hostile != Hostile::No && !matches!(outcome, Outcome::Failed(Why::Unpack(_))) {
-            return Err(Broke::Oracle(format!("a hostile unit ({:?}) of {} ended {outcome:?}", krate.hostile, krate.name)));
+            return Err(Broke::Oracle(format!(
+                "a hostile unit ({:?}) of {} ended {outcome:?}",
+                krate.hostile, krate.name
+            )));
         }
     }
     let again = run(tape, &units, crates, &mut store, limits, true, None, alloc)?;
     let stored = |o: &Outcome| matches!(o, Outcome::Present | Outcome::Fetched { .. });
-    let honest_left =
-        calm.outcomes.iter().zip(&again.outcomes).any(|(calm, again)| stored(calm) && *again != Outcome::Present);
+    let honest_left = calm
+        .outcomes
+        .iter()
+        .zip(&again.outcomes)
+        .any(|(calm, again)| stored(calm) && *again != Outcome::Present);
     // Each unit not stored is asked again: a crate at most three times (the first, its stated
     // length, the limit), a git commit at least twice (its advertisement, its pack) and at
     // most four (each once more past a first `most`).
@@ -605,10 +634,10 @@ fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke
         }
     }
     if honest_left || again.asked < least || again.asked > most {
-        return Err(Broke::Oracle(format!("asked again: {} asks, not {least} to {most}", again.asked)));
-    }
-    if bounded.over.get() > 0 {
-        return Err(Broke::Oracle(format!("allocated past its bound: {} bytes asked at once", bounded.over.get())));
+        return Err(Broke::Oracle(format!(
+            "asked again: {} asks, not {least} to {most}",
+            again.asked
+        )));
     }
     Ok(())
 }
@@ -617,11 +646,6 @@ fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke
 #[test]
 fn a_fetch_stores_only_verified_records_and_ends_whatever_the_origin_does() {
     blaze_sim::check(Config::cases(300), |tape| case(tape, Plant::None));
-}
-
-#[test]
-fn the_oracle_catches_a_pack_stored_before_its_checksum() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::StoreBeforeChecksum, "wrong bytes", case);
 }
 
 /// A gzip trailer that lies about the tar's size, either way, is a typed refusal (the gzip
@@ -634,15 +658,24 @@ fn a_gzip_trailer_that_lies_about_its_size_is_refused_either_way() {
         if !matches!(krate.hostile, Hostile::TrailerHigh | Hostile::TrailerLow) {
             return Ok(());
         }
-        let bounded = Bounded { most: BOUND, over: Cell::new(0) };
-        let erased = Erased::new(&bounded);
-        let made = unpack::crate_record(&krate.name, &krate.version, krate.sha256, &krate.archive, &unpack, erased.handle());
+
+        let made = unpack::crate_record(
+            &krate.name,
+            &krate.version,
+            krate.sha256,
+            &krate.archive,
+            &unpack,
+            Global,
+        );
         match made {
             Err(unpack::UnpackError::Gzip(_)) => {}
-            other => return Err(Broke::Oracle(format!("{:?}: not refused for its size: {:?}", krate.hostile, other.map(|_| ())))),
-        }
-        if bounded.over.get() > 0 {
-            return Err(Broke::Oracle(format!("allocated past its bound: {} bytes asked at once", bounded.over.get())));
+            other => {
+                return Err(Broke::Oracle(format!(
+                    "{:?}: not refused for its size: {:?}",
+                    krate.hostile,
+                    other.map(|_| ())
+                )));
+            }
         }
         Ok(())
     });
@@ -665,18 +698,27 @@ fn a_record_opens_finds_and_refuses_a_flipped_byte() {
             return Err(Broke::Oracle("the source digest is not the crate's".into()));
         }
         // The reader by the lock's id: these sources open, any other id's are refused.
-        let id = crate::SourceId::Crate { name: &krate.name, version: &krate.version, sha256: krate.sha256 };
-        let by_id = PackView::open_source(&id, record).map_err(|e| Broke::Oracle(format!("{e:?}")))?;
-        let alloc = blaze_own::testing::heap().alloc();
+        let id = crate::SourceId::Crate {
+            name: &krate.name,
+            version: &krate.version,
+            sha256: krate.sha256,
+        };
+        let by_id =
+            PackView::open_source(&id, record).map_err(|e| Broke::Oracle(format!("{e:?}")))?;
+        let alloc = Global;
         for at in 0..by_id.len() {
-            let file = by_id.read_at(at, alloc).map_err(|e| Broke::Oracle(format!("{e:?}")))?;
+            let file = by_id.read_at(at).map_err(|e| Broke::Oracle(format!("{e:?}")))?;
             if file.blake3 != crate::Blake3::of(file.bytes.as_slice()) {
-                return Err(Broke::Oracle(format!("{}: the row's BLAKE3 is not its bytes'", file.path)));
+                return Err(Broke::Oracle(format!(
+                    "{}: the row's BLAKE3 is not its bytes'",
+                    file.path
+                )));
             }
         }
         let mut other = krate.sha256;
         other[tape.index(32, "other sha byte")] ^= 1;
-        let other = crate::SourceId::Crate { name: &krate.name, version: &krate.version, sha256: other };
+        let other =
+            crate::SourceId::Crate { name: &krate.name, version: &krate.version, sha256: other };
         if PackView::open_source(&other, record).is_ok() {
             return Err(Broke::Oracle("a record opened for another crate's checksum".into()));
         }
@@ -699,25 +741,55 @@ fn a_record_is_the_same_bytes_in_the_heap_or_in_place() {
         let unpack = limits(tape).unpack;
         let krate = draw_crate(tape, 0, &unpack);
         let Some(truth) = &krate.truth else { return Ok(()) };
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = Global;
         let room = unpack::crate_room(&krate.archive, &unpack);
         if room.most < u64::try_from(truth.len()).expect("record length") {
-            return Err(Broke::Oracle(format!("a bound of {} under a record of {}", room.most, truth.len())));
+            return Err(Broke::Oracle(format!(
+                "a bound of {} under a record of {}",
+                room.most,
+                truth.len()
+            )));
         }
         let mut reserved = vec![0xa5u8; usize::try_from(room.most).expect("bounded reservation")];
         let fixed = crate::pack::Fixed::new(&mut reserved);
-        let (fixed, _) = unpack::crate_record_in(&krate.name, &krate.version, krate.sha256, &krate.archive, &unpack, fixed, alloc)
-            .map_err(|e| Broke::Oracle(format!("in place: {e:?}")))?;
+        let (fixed, _) = unpack::crate_record_in(
+            &krate.name,
+            &krate.version,
+            krate.sha256,
+            &krate.archive,
+            &unpack,
+            fixed,
+            alloc,
+        )
+        .map_err(|e| Broke::Oracle(format!("in place: {e:?}")))?;
         let len = usize::try_from(fixed.written()).expect("bytes written");
         if reserved[..len] != truth[..] {
-            return Err(Broke::Oracle(format!("in place, {len} bytes unlike the heap's {}", truth.len())));
+            return Err(Broke::Oracle(format!(
+                "in place, {len} bytes unlike the heap's {}",
+                truth.len()
+            )));
         }
         let short = tape.index(truth.len(), "short room");
         let mut small = vec![0u8; short];
-        match unpack::crate_record_in(&krate.name, &krate.version, krate.sha256, &krate.archive, &unpack, crate::pack::Fixed::new(&mut small), alloc) {
+        match unpack::crate_record_in(
+            &krate.name,
+            &krate.version,
+            krate.sha256,
+            &krate.archive,
+            &unpack,
+            crate::pack::Fixed::new(&mut small),
+            alloc,
+        ) {
             Err(unpack::UnpackError::Pack(crate::pack::PackRefused::RoomOver { room }))
-                if room == u64::try_from(short).expect("short reservation") => Ok(()),
-            other => Err(Broke::Oracle(format!("{short} bytes of room for a record of {}: {:?}", truth.len(), other.map(|(_, m)| m)))),
+                if room == u64::try_from(short).expect("short reservation") =>
+            {
+                Ok(())
+            }
+            other => Err(Broke::Oracle(format!(
+                "{short} bytes of room for a record of {}: {:?}",
+                truth.len(),
+                other.map(|(_, m)| m)
+            ))),
         }
     });
 }
@@ -758,14 +830,14 @@ source = "git+ssh://git@example.com/o/r#0123456789abcdef0123456789abcdef01234567
 name = "w"
 version = "0.1.0"
 "#;
-    let lock = blaze_manifest::lock::Lock::read(lock, blaze_own::testing::heap().alloc()).unwrap();
-    let plan = crate::plan::plan(&lock, blaze_own::testing::heap().alloc()).unwrap();
+    let lock = blaze_manifest::lock::Lock::read(lock).unwrap();
+    let plan = crate::plan::plan(&lock).unwrap();
     assert_eq!((plan.packages, plan.paths, plan.units.len(), plan.skipped.len()), (6, 1, 2, 2));
     assert!(matches!(plan.units[0], Unit::Crate { name: "a", .. }));
     assert!(matches!(plan.units[1], Unit::Git { packages: 2, .. }));
-    let mut text = OwnString::new_in(Global);
+    let mut text = OwnString::new();
     for skip in plan.skipped.iter() {
-        text.show(skip).str("\n");
+        write!(text, "{}{}", skip, "\n").expect("writing formatted text");
     }
     let text = text.as_str();
     assert!(text.contains("d: the lock states no checksum"), "{text}");

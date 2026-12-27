@@ -27,7 +27,7 @@ fn per(start: Instant, n: usize) -> f64 {
     start.elapsed().as_secs_f64() * 1e9 / f(n)
 }
 
-fn chain(tys: &mut Tys<'_>, bottom: Ty, depth: usize) -> Ty {
+fn chain(tys: &mut Tys, bottom: Ty, depth: usize) -> Ty {
     let mut t = bottom;
     for _ in 0..depth {
         t = tys.reference(Region::STATIC, t, Mutability::Not);
@@ -38,9 +38,9 @@ fn chain(tys: &mut Tys<'_>, bottom: Ty, depth: usize) -> Ty {
 /// An intern hit with the working set in cache: a thousand types looked up a thousand times.
 /// (The hit's pieces were timed apart once, through a module that existed only for this; the
 /// findings are in `src/tys.rs` and `src/index.rs`, and the module is gone.)
-fn hot_hit(heap: &'static blaze_own::Heap) {
+fn hot_hit() {
     use std::hint::black_box;
-    let mut hot = Tys::new_in(heap.alloc());
+    let mut hot = Tys::new_in();
     let mut t = Ty::BOOL;
     for _ in 0..1000 {
         t = hot.slice(t);
@@ -57,12 +57,11 @@ fn hot_hit(heap: &'static blaze_own::Heap) {
 }
 
 fn main() {
-    let heap = blaze_own::Heap::process();
     const N: usize = 1_000_000;
     let i32_ = Ty::int(IntTy::I32);
 
     // Intern miss: a million new types (each a slice of the last).
-    let mut tys = Tys::new_in(heap.alloc());
+    let mut tys = Tys::new_in();
     let start = Instant::now();
     let mut t = Ty::BOOL;
     for _ in 0..N {
@@ -77,11 +76,13 @@ fn main() {
     }
     let hit = per(start, N);
     assert_eq!(t, u);
-    println!("intern miss: {miss:.1} ns/type; intern hit: {hit:.1} ns/type (1,000,000 rows, each lookup waiting on the last)");
-    hot_hit(heap);
+    println!(
+        "intern miss: {miss:.1} ns/type; intern hit: {hit:.1} ns/type (1,000,000 rows, each lookup waiting on the last)"
+    );
+    hot_hit();
 
     for n in [10_000usize, 1_000_000] {
-        let mut tys = Tys::new_in(heap.alloc());
+        let mut tys = Tys::new_in();
         let mut t = Ty::BOOL;
         for _ in 0..n {
             t = tys.slice(t);
@@ -91,7 +92,7 @@ fn main() {
     }
 
     // Unify small: a fresh variable with `(i32, bool)`, in one context.
-    let mut cx = TyCx::new_in(heap.alloc());
+    let mut cx = TyCx::new_in();
     let small = cx.tys.tuple_of(&[i32_, Ty::BOOL]);
     const SMALL: usize = 200_000;
     let start = Instant::now();
@@ -126,7 +127,10 @@ fn main() {
         let r = cx.subst_ty(with_param, args);
         assert!(r.is_ok());
     }
-    println!("subst: {:.1} ns/node (every node changes: each is re-interned, a hit)", per(start, DEEP * ROUNDS));
+    println!(
+        "subst: {:.1} ns/node (every node changes: each is re-interned, a hit)",
+        per(start, DEEP * ROUNDS)
+    );
     // Subst over a wide tuple where one field of 10,000 holds the parameter: the others are
     // skipped on their flags.
     let mut fields = vec![Ty::BOOL; DEEP];
@@ -158,5 +162,8 @@ fn main() {
         let r = cx.subst_ty(wide, args);
         assert!(r.is_ok());
     }
-    println!("subst, 1,000,000 fields all changed (siblings): {:.1} ns/field", per(start, WIDE * WIDE_ROUNDS));
+    println!(
+        "subst, 1,000,000 fields all changed (siblings): {:.1} ns/field",
+        per(start, WIDE * WIDE_ROUNDS)
+    );
 }
