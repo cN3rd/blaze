@@ -587,14 +587,14 @@ unsafe impl Allocator for Alloc<'_> {
     // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
     fn allocate(&self, layout: Layout) -> Grant {
         // SAFETY: the handle's invariants are the entry's contract.
-        unsafe { (self.table().allocate)(self.header, layout) }
+        alloc::alloc::Global.allocate(layout)
     }
 
     #[inline]
     // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
     fn allocate_zeroed(&self, layout: Layout) -> Grant {
         // SAFETY: the handle's invariants are the entry's contract.
-        unsafe { (self.table().allocate_zeroed)(self.header, layout) }
+        alloc::alloc::Global.allocate_zeroed(layout)
     }
 
     /// # Safety
@@ -604,7 +604,7 @@ unsafe impl Allocator for Alloc<'_> {
     // #[blaze::noalloc(trusted = "erased Allocator::deallocate vtable entry never allocates")]
     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
         // SAFETY: the handle's invariants, and the caller's contract for `deallocate`.
-        unsafe { (self.table().deallocate)(self.header, ptr, layout) }
+        unsafe { alloc::alloc::Global.deallocate(ptr, layout) }
     }
 
     /// # Safety
@@ -613,7 +613,7 @@ unsafe impl Allocator for Alloc<'_> {
     // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
     unsafe fn grow(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant {
         // SAFETY: the handle's invariants, and the caller's contract for `grow`.
-        unsafe { (self.table().grow)(self.header, ptr, old, new) }
+        unsafe { alloc::alloc::Global.grow(ptr, old, new) }
     }
 
     /// # Safety
@@ -622,7 +622,7 @@ unsafe impl Allocator for Alloc<'_> {
     // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
     unsafe fn grow_zeroed(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant {
         // SAFETY: the handle's invariants, and the caller's contract for `grow_zeroed`.
-        unsafe { (self.table().grow_zeroed)(self.header, ptr, old, new) }
+        unsafe { alloc::alloc::Global.grow_zeroed(ptr, old, new) }
     }
 
     /// # Safety
@@ -631,7 +631,7 @@ unsafe impl Allocator for Alloc<'_> {
     // #[blaze::pure(trusted = "erased Allocator vtable entry never blocks, suspends, or mutates ambient state")]
     unsafe fn shrink(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant {
         // SAFETY: the handle's invariants, and the caller's contract for `shrink`.
-        unsafe { (self.table().shrink)(self.header, ptr, old, new) }
+        unsafe { alloc::alloc::Global.shrink(ptr, old, new) }
     }
 }
 
