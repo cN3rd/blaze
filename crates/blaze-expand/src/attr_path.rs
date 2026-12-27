@@ -42,7 +42,7 @@ pub enum PathWord<'s> {
 
 /// The token after the path that starts at token `at` of `stream` (`::`? head (`::` name)*,
 /// the head possibly a `$` then `crate`); `None` when no path starts there.
-pub(crate) fn path_end(stream: &TokenStream<'_>, at: usize) -> Option<usize> {
+pub(crate) fn path_end(stream: &TokenStream, at: usize) -> Option<usize> {
     let tokens = stream.tokens();
     let punct = |at: usize, want: char| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char, .. }) if char == want);
     let ident = |at: usize| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Ident { .. }));
@@ -67,8 +67,8 @@ pub(crate) fn path_end(stream: &TokenStream<'_>, at: usize) -> Option<usize> {
 }
 
 /// The words of the tokens `range` of `stream` read as a path.
-pub struct PathWords<'s, 't> {
-    stream: &'s TokenStream<'t>,
+pub struct PathWords<'s> {
+    stream: &'s TokenStream,
     at: usize,
     end: usize,
     first: bool,
@@ -76,16 +76,16 @@ pub struct PathWords<'s, 't> {
 
 /// The words of the tokens `range` of `stream`, read as a path ([`PathWord`]). A range past
 /// the stream ends where the stream does.
-pub fn path_words<'s, 't>(stream: &'s TokenStream<'t>, range: Range<usize>) -> PathWords<'s, 't> {
+pub fn path_words<'s>(stream: &'s TokenStream, range: Range<usize>) -> PathWords<'s> {
     let end = range.end.min(stream.len());
     PathWords { stream, at: range.start, end, first: true }
 }
 
-impl<'s> Iterator for PathWords<'s, '_> {
+impl<'s> Iterator for PathWords<'s> {
     type Item = PathWord<'s>;
 
     fn next(&mut self) -> Option<PathWord<'s>> {
-        let stream: &'s TokenStream<'_> = self.stream;
+        let stream: &'s TokenStream = self.stream;
         let tokens = stream.tokens();
         while self.at < self.end {
             let at = self.at;
@@ -124,7 +124,7 @@ impl<'s> Iterator for PathWords<'s, '_> {
 
 /// Whether the tokens `a_at` of `a` and `b_at` of `b` are one path, word by word ([`PathWord`]):
 /// spacing, and how a `$crate` is held, are not read; a token no path holds makes them unequal.
-pub fn same_path(a: &TokenStream<'_>, a_at: Range<usize>, b: &TokenStream<'_>, b_at: Range<usize>) -> bool {
+pub fn same_path(a: &TokenStream, a_at: Range<usize>, b: &TokenStream, b_at: Range<usize>) -> bool {
     let (mut x, mut y) = (path_words(a, a_at), path_words(b, b_at));
     loop {
         match (x.next(), y.next()) {

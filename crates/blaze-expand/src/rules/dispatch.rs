@@ -2,7 +2,7 @@
 //! Links use arm + 1 so zero ends a list and also marks a vacant hash slot.
 
 use crate::atoms::wide;
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
 
 use super::{Arm, Def, First, Style, input::View};
@@ -83,8 +83,8 @@ pub(super) struct Index {
     styles: u8,
 }
 
-impl<'a> Index {
-    pub(super) fn new_in(alloc: Alloc<'a>) -> Self {
+impl Index {
+    pub(super) fn new() -> Self {
         Self {
             heads: Vec::new(),
             links: Vec::new(),
@@ -200,9 +200,9 @@ mod tests {
 
     #[test]
     fn colliding_spellings_keep_distinct_ordered_postings() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let edition = Edition::E2021;
-        let body = crate::ok(lex("a b c d e f g h i", edition, alloc));
+        let body = crate::ok(lex("a b c d e f g h i", edition));
         let def = Def { body: &body, params: None };
         let style = Style::FnLike;
         // Four arms use eight slots. Nine distinct spellings force a probe collision.
@@ -217,21 +217,21 @@ mod tests {
         };
         let fixed = |at| arm(First::Token(DefTok(index(at))));
         let arms = [fixed(a), arm(First::Any), fixed(b), fixed(a)];
-        let mut table = Index::new_in(alloc);
+        let mut table = Index::new();
         assert!(table.build(def, &arms));
         assert_eq!(table.heads.len(), seen.len());
         assert!(!table.has(Style::Derive));
-        crate::frame::task(crate::frame::Tag::Expand, |frame| {
+        (|| {
             for (at, expected) in [(a, &[0, 1, 3][..]), (b, &[1, 2][..])] {
-                let input = crate::ok(lex(body.text_at(at), edition, alloc));
+                let input = crate::ok(lex(body.text_at(at), edition));
                 let call = Call::fn_like(&input, CallSite::root(edition));
-                let view = crate::ok(View::new_in(&call, frame));
+                let view = crate::ok(View::new(&call));
                 let mut candidates = table.candidates(def, &arms, style, &view);
                 for &idx in expected {
                     assert_eq!(candidates.next(), Some(idx));
                 }
                 assert_eq!(candidates.next(), None);
             }
-        });
+        })();
     }
 }

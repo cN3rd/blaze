@@ -83,7 +83,7 @@ pub fn rules_copy_plant(plant: CopyPlant) {
 
 /// What a token's context is looked up by: its stream's role and its context there, as the
 /// transcriber's memo keys it.
-pub(super) fn source_key(out: &Out<'_, '_>, origin: TokenOrigin) -> Result<(u8, u32), ExpandError> {
+pub(super) fn source_key(out: &Out<'_>, origin: TokenOrigin) -> Result<(u8, u32), ExpandError> {
     let foreign = ExpandError::ForeignOrigin { origin };
     let (role, stream, at) = match origin {
         TokenOrigin::Input(at) => (0, out.call.input(), at),
@@ -129,7 +129,7 @@ pub(super) fn written_input(kind: TokenKind) -> TokenKind {
 /// never carry `JointHidden`, matching rustc's `mbe/quoted.rs` (which keeps only `Spacing::Joint`
 /// on glued punctuation). A fragment's last token, joint with the `,` after it in the call
 /// (`[u8, u16]`), is not joint with the `as` the template writes after it (`$Src as`).
-pub(super) fn joint(out: &Out<'_, '_>, a: TokenOrigin, b: TokenOrigin) -> bool {
+pub(super) fn joint(out: &Out<'_>, a: TokenOrigin, b: TokenOrigin) -> bool {
     let (stream, i, j) = match (a, b) {
         (TokenOrigin::Input(i), TokenOrigin::Input(j)) => (out.call.input(), i, j),
         (TokenOrigin::AttrArgs(i), TokenOrigin::AttrArgs(j)) => match out.call.attr_args() {
@@ -154,7 +154,7 @@ pub(super) fn joint(out: &Out<'_, '_>, a: TokenOrigin, b: TokenOrigin) -> bool {
 
 /// tt's `extend_with_tt_alone`: the last token written that is not a close, if punctuation,
 /// made `Alone`.
-pub(super) fn set_last_alone(out: &mut Out<'_, '_>) {
+pub(super) fn set_last_alone(out: &mut Out<'_>) {
     let tokens = out.exp.tokens.tokens();
     let last = tokens.iter().enumerate().rev().find(|(_, t)| !matches!(t.kind, TokenKind::Close(_)));
     if let Some((at, _)) = last.filter(|(_, t)| matches!(t.kind, TokenKind::Punct { .. })) {
@@ -167,12 +167,12 @@ pub(super) fn set_last_alone(out: &mut Out<'_, '_>) {
 /// first token to what was written before (`transcribe::join_prev`). `ctx_of` is the
 /// transcriber's memo: the context for a token of `origin`, whose [`source_key`] is given.
 pub(super) fn copy_frags(
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     view: &View<'_>,
     count: u32,
     frag: impl Fn(u32) -> Option<Toks>,
     alone: bool,
-    mut ctx_of: impl FnMut(&mut Out<'_, '_>, TokenOrigin, (u8, u32)) -> Result<Ctx, ExpandError>,
+    mut ctx_of: impl FnMut(&mut Out<'_>, TokenOrigin, (u8, u32)) -> Result<Ctx, ExpandError>,
 ) -> Result<(), ExpandError> {
     let plant = DROP_LAST.load(Ordering::Relaxed);
     // The context of the run so far: its source key, and the context made for it.

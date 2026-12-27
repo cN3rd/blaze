@@ -24,7 +24,7 @@
 
 use core::{fmt, ops::Range};
 
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
 use crate::atoms::wide;
 use parser::{PrefixEntryPoint, Step, SyntaxKind};
@@ -296,7 +296,7 @@ struct Boundary {
     visible: u32,
 }
 
-fn boundaries<'a>(tokens: &[Token], alloc: Alloc<'a>) -> Vec<Boundary> {
+fn boundaries(tokens: &[Token]) -> Vec<Boundary> {
     let count = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<Boundary>());
     let mut storage = Vec::<Boundary>::with_capacity(count + 1);
     let rows = &mut storage;
@@ -355,13 +355,13 @@ pub struct Words<'s> {
     invisible: Option<Vec<Boundary>>,
 }
 
-impl<'s, 'a> Words<'s> {
+impl<'s> Words<'s> {
     /// Prepare a token stream for repeated syntax extent reads.
-    pub fn new(stream: &'s TokenStream<'_>, alloc: Alloc<'a>) -> Words<'s> {
-        Self::read(stream, alloc)
+    pub fn new(stream: &'s TokenStream) -> Words<'s> {
+        Self::read(stream)
     }
 
-    fn read(stream: &'s TokenStream<'_>, alloc: Alloc<'a>) -> Self {
+    fn read(stream: &'s TokenStream) -> Self {
         let tokens = stream.tokens();
         let capacity = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
         let mut words = Vec::<u32>::with_capacity(capacity + parser::Tokens::PAD);
@@ -381,7 +381,7 @@ impl<'s, 'a> Words<'s> {
         let invisible = if count != tokens.len()
             && tokens.iter().any(|t| matches!(t.kind, TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)))
         {
-            Some(boundaries(tokens, alloc))
+            Some(boundaries(tokens))
         } else {
             None
         };
@@ -434,13 +434,13 @@ impl<'s, 'a> Words<'s> {
 
     /// Where the element `prefix` reads from the token `from` ends: the token past it, the
     /// invisible groups it opens closed.
-    pub(crate) fn extent(&self, prefix: Prefix, from: usize, alloc: Alloc<'_>) -> Result<usize, ExtentError> {
-        Ok(self.tree(prefix, from, alloc)?.end)
+    pub(crate) fn extent(&self, prefix: Prefix, from: usize) -> Result<usize, ExtentError> {
+        Ok(self.tree(prefix, from)?.end)
     }
 
     /// The token immediately after the Rust expression starting at `from`.
-    pub fn expression_end(&self, from: usize, alloc: Alloc<'_>) -> Result<usize, ExtentError> {
-        self.extent(Prefix::Expr, from, alloc)
+    pub fn expression_end(&self, from: usize) -> Result<usize, ExtentError> {
+        self.extent(Prefix::Expr, from)
     }
 
     /// What follows an element that ends at `end`: the stream's end, the `,` of a list, or
@@ -455,14 +455,13 @@ impl<'s, 'a> Words<'s> {
 
     /// The elements `prefix` of the `,`-separated list that is all of `range`, a trailing comma
     /// taken: each one's tokens, its invisible groups whole.
-    pub(crate) fn list<'b>(
+    pub(crate) fn list(
         &self,
         prefix: Prefix,
         range: Range<usize>,
-        alloc: Alloc<'b>,
     ) -> Result<Vec<Range<usize>>, ExtentError> {
         let mut out = Vec::<Range<usize>>::new();
-        self.visit_list(prefix, range, |piece, _| { out.push(piece) }, alloc)?;
+        self.visit_list(prefix, range, |piece, _| { out.push(piece) })?;
         Ok(out)
     }
 
@@ -473,7 +472,6 @@ impl<'s, 'a> Words<'s> {
         prefix: Prefix,
         range: Range<usize>,
         mut visit: impl FnMut(Range<usize>, &Tree),
-        alloc: Alloc<'_>,
     ) -> Result<(), ExtentError> {
         if range.start > range.end || range.end > self.tokens.len() {
             return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(self.tokens.len()) });
@@ -501,7 +499,7 @@ impl<'s, 'a> Words<'s> {
                 }
                 size = size.saturating_mul(2);
             };
-            let tree = self.tree_in(prefix, at, output, alloc)?;
+            let tree = self.tree_in(prefix, at, output)?;
             let end = tree.end();
             if end > range.end {
                 return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Trailing, token: index(range.end) });
@@ -518,8 +516,8 @@ impl<'s, 'a> Words<'s> {
         Ok(())
     }
 
-    /// The element `prefix` reads from the token `from`, parsed into a [`Tree`] in `alloc`.
-    pub(crate) fn tree<'b>(&self, prefix: Prefix, from: usize, alloc: Alloc<'b>) -> Result<Tree, ExtentError> {
+    /// The element `prefix` reads from the token `from`, parsed into an owned [`Tree`].
+    pub(crate) fn tree(&self, prefix: Prefix, from: usize) -> Result<Tree, ExtentError> {
         if from >= self.tokens.len() {
             return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(self.tokens.len()) });
         }
@@ -527,15 +525,14 @@ impl<'s, 'a> Words<'s> {
             .filter(|words| words.len() >= parser::Tokens::PAD)
             .ok_or(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(from) })?;
         let output = prefix.entry().parse(parser::Tokens::new(suffix, true));
-        self.tree_in(prefix, from, output, alloc)
+        self.tree_in(prefix, from, output)
     }
 
-    fn tree_in<'b>(
+    fn tree_in(
         &self,
         prefix: Prefix,
         from: usize,
         output: parser::Output,
-        alloc: Alloc<'b>,
     ) -> Result<Tree, ExtentError> {
         let base = self.word_of(from, prefix)?;
         let mut node_storage = Vec::<Node>::new();
@@ -661,7 +658,7 @@ impl<'s, 'a> Words<'s> {
 /// The meta of the attribute node `attr` of `tree`, a parse of `stream` (`cfg(x)` of
 /// `#[cfg(x)]`): its tokens without the invisible groups that are all of it, as `#[$attr]`
 /// writes a `$attr:meta` fragment; empty at the attribute's end when it holds no meta.
-pub(crate) fn meta_of(stream: &TokenStream<'_>, tree: &Tree, attr: usize) -> Range<usize> {
+pub(crate) fn meta_of(stream: &TokenStream, tree: &Tree, attr: usize) -> Range<usize> {
     let Some(meta) = tree.children(attr).find(|&c| !tree.is_token(c)) else {
         let end = tree.range(attr).end;
         return end..end;
@@ -669,11 +666,11 @@ pub(crate) fn meta_of(stream: &TokenStream<'_>, tree: &Tree, attr: usize) -> Ran
     stream.peel_invisible(tree.range(meta))
 }
 
-/// The item that is all of `stream`, parsed once into a [`Tree`] in `alloc`: its root is node
+/// The item that is all of `stream`, parsed once into an owned [`Tree`]: its root is node
 /// 0, and tokens left after it are refused.
-pub(crate) fn item<'b>(stream: &TokenStream<'_>, alloc: Alloc<'b>) -> Result<Tree, ExtentError> {
-    let words = Words::new(stream, alloc);
-    let tree = words.tree(Prefix::Item, 0, alloc)?;
+pub(crate) fn item(stream: &TokenStream) -> Result<Tree, ExtentError> {
+    let words = Words::new(stream);
+    let tree = words.tree(Prefix::Item, 0)?;
     if tree.end != stream.len() {
         return Err(ExtentError { what: Extent::Item, why: ExtentWhy::Trailing, token: index(tree.end) });
     }
@@ -687,10 +684,10 @@ mod tests {
 
     #[test]
     fn left_associated_nodes_keep_exact_token_ranges() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let ctx = Ctx::root(Edition::E2021);
         for wrapped in [false, true] {
-            let mut stream = TokenStream::new_in(alloc);
+            let mut stream = TokenStream::new();
             let terms = 4096;
             for i in 0..terms {
                 if i != 0 {
@@ -704,9 +701,9 @@ mod tests {
                     crate::ok(stream.close(Delim::Invisible, ctx));
                 }
             }
-            let words = Words::new(&stream, alloc);
+            let words = Words::new(&stream);
             assert_eq!(words.invisible.is_some(), wrapped);
-            let tree = crate::ok(words.tree(Prefix::Expr, 0, alloc));
+            let tree = crate::ok(words.tree(Prefix::Expr, 0));
             assert_eq!(tree.end(), stream.len());
             let mut n = terms;
             for node in 0..tree.len() {
@@ -721,9 +718,9 @@ mod tests {
 
     #[test]
     fn adjacent_fragments_at_equal_depth_have_distinct_parents() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let ctx = Ctx::root(Edition::E2021);
-        let mut stream = TokenStream::new_in(alloc);
+        let mut stream = TokenStream::new();
         let depth = 4096;
         for _ in 0..depth {
             crate::ok(stream.open(Delim::Invisible, ctx));
@@ -737,7 +734,7 @@ mod tests {
         for _ in 0..depth {
             crate::ok(stream.close(Delim::Invisible, ctx));
         }
-        let words = Words::new(&stream, alloc);
+        let words = Words::new(&stream);
         assert_eq!(stream.peel_invisible(0..stream.len()), depth..depth + 8);
         assert_eq!(words.node_range(0, 4, 0), Some(0..stream.len()));
         assert_eq!(words.node_range(0, 2, 0), Some(depth..depth + 4));

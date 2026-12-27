@@ -10,18 +10,17 @@ use crate::{
 /// The three kinds of macro call: the schema's one `CallShape`.
 pub use blaze_surface::CallShape;
 
-/// A call's tokens by its kind. A stream borrowed for `'a` is in an allocator that lives at
-/// least that long (a stream is covariant in its allocator's lifetime).
+/// A call's tokens by its kind, borrowed for `'a`.
 pub enum CallKind<'a> {
     /// `m!(args)`: the tokens inside the delimiters.
-    FnLike { args: &'a TokenStream<'a> },
+    FnLike { args: &'a TokenStream },
     /// `#[m]` (`args` `None`) or `#[m(args)]` on `item`: the item without this attribute.
-    Attr { args: Option<&'a TokenStream<'a>>, item: &'a TokenStream<'a> },
+    Attr { args: Option<&'a TokenStream>, item: &'a TokenStream },
     /// `#[derive(m)]` or `#[derive_const(m)]` on `item`. `item` is the item as the derive sees
     /// it: `#[cfg]` and `#[cfg_attr]` applied, the `#[derive]` attribute that names this macro
     /// removed, and every other attribute kept (helper attributes included), in source order.
     /// The caller builds it.
-    Derive { item: &'a TokenStream<'a>, facts: DeriveFacts },
+    Derive { item: &'a TokenStream, facts: DeriveFacts },
 }
 
 /// What a derive's output depends on besides the item: they are in the call's key.
@@ -80,9 +79,9 @@ impl CallSite {
     /// from the path token (`from.edition_of`), falling back to `fallback_edition` when `range`
     /// holds no visible token.
     pub fn from_path(
-        from: &TokenStream<'_>,
+        from: &TokenStream,
         range: core::ops::Range<usize>,
-        input: &mut TokenStream<'_>,
+        input: &mut TokenStream,
         fallback_edition: Edition,
     ) -> Result<CallSite, StreamError> {
         let Some(path_ctx) = path_ctx_in(from, range) else {
@@ -97,9 +96,9 @@ impl CallSite {
     /// `from` (`path!(...)`, walking backward from the `!` before `open` across `::` and
     /// invisible groups), imported into `input`.
     pub fn before_open(
-        from: &TokenStream<'_>,
+        from: &TokenStream,
         open: usize,
-        input: &mut TokenStream<'_>,
+        input: &mut TokenStream,
         fallback_edition: Edition,
     ) -> Result<CallSite, StreamError> {
         let Some(path_ctx) = path_ctx_before_open(from, open) else {
@@ -114,7 +113,7 @@ impl CallSite {
     /// expansion's text), imported into `input`.
     pub fn from_text_mark(
         mark: Option<TextMark>,
-        input: &mut TokenStream<'_>,
+        input: &mut TokenStream,
         fallback_edition: Edition,
     ) -> Result<CallSite, StreamError> {
         let Some(mark) = mark else {
@@ -130,7 +129,7 @@ impl CallSite {
 
 /// The context of the first identifier (or else first visible token) of the path in `range` of
 /// `stream`.
-pub(crate) fn path_ctx_in(stream: &TokenStream<'_>, range: core::ops::Range<usize>) -> Option<Ctx> {
+pub(crate) fn path_ctx_in(stream: &TokenStream, range: core::ops::Range<usize>) -> Option<Ctx> {
     let slice = stream.tokens().get(range)?;
     if let Some(ident) = slice.iter().find(|t| matches!(t.kind, TokenKind::Ident { .. })) {
         return Some(ident.ctx);
@@ -143,7 +142,7 @@ pub(crate) fn path_ctx_in(stream: &TokenStream<'_>, range: core::ops::Range<usiz
 
 /// The context of the first identifier of the macro path before the opening delimiter at `open`
 /// in `stream` (`path!(...)`, skipping invisible groups around `$p:path` fragments).
-fn path_ctx_before_open(stream: &TokenStream<'_>, open: usize) -> Option<Ctx> {
+fn path_ctx_before_open(stream: &TokenStream, open: usize) -> Option<Ctx> {
     let tokens = stream.tokens();
     let invisible = |i: usize| {
         matches!(tokens.get(i).map(|t| t.kind), Some(TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)))
@@ -192,7 +191,7 @@ pub struct Eager<'a> {
     pub inside: Inside,
     /// For an eager macro re-entered after [`crate::Expanded::NeedsExpanded`]: the tokens of
     /// each nested call it listed, in its order, each sealed ([`TokenStream::seal`]).
-    pub answers: &'a [&'a TokenStream<'a>],
+    pub answers: &'a [&'a TokenStream],
 }
 
 impl Eager<'_> {
@@ -211,18 +210,18 @@ pub struct Call<'a> {
 
 impl<'a> Call<'a> {
     /// `m!(args)` where it is written.
-    pub fn fn_like(args: &'a TokenStream<'a>, site: CallSite) -> Self {
+    pub fn fn_like(args: &'a TokenStream, site: CallSite) -> Self {
         Call { kind: CallKind::FnLike { args }, site, eager: Eager::plain() }
     }
 
     /// `#[m]` or `#[m(args)]` on `item` (the item without the attribute), as
     /// [`crate::ItemAttrs::attr_call`] gives them.
-    pub fn attr(args: Option<&'a TokenStream<'a>>, item: &'a TokenStream<'a>, site: CallSite) -> Self {
+    pub fn attr(args: Option<&'a TokenStream>, item: &'a TokenStream, site: CallSite) -> Self {
         Call { kind: CallKind::Attr { args, item }, site, eager: Eager::plain() }
     }
 
     /// `#[derive(m)]` on `item` (the item as a derive sees it), as [`crate::Derives`] gives it.
-    pub fn derive(item: &'a TokenStream<'a>, facts: DeriveFacts, site: CallSite) -> Self {
+    pub fn derive(item: &'a TokenStream, facts: DeriveFacts, site: CallSite) -> Self {
         Call { kind: CallKind::Derive { item, facts }, site, eager: Eager::plain() }
     }
 
@@ -235,7 +234,7 @@ impl<'a> Call<'a> {
     }
 
     /// The tokens the macro is given: the fn-like call's arguments, or the item.
-    pub fn input(&self) -> &'a TokenStream<'a> {
+    pub fn input(&self) -> &'a TokenStream {
         match self.kind {
             CallKind::FnLike { args } => args,
             CallKind::Attr { item, .. } | CallKind::Derive { item, .. } => item,
@@ -243,7 +242,7 @@ impl<'a> Call<'a> {
     }
 
     /// An attribute's arguments.
-    pub fn attr_args(&self) -> Option<&'a TokenStream<'a>> {
+    pub fn attr_args(&self) -> Option<&'a TokenStream> {
         match self.kind {
             CallKind::Attr { args, .. } => args,
             CallKind::FnLike { .. } | CallKind::Derive { .. } => None,
@@ -251,7 +250,7 @@ impl<'a> Call<'a> {
     }
 
     /// Every stream of the call, with its name.
-    pub(crate) fn streams(&self) -> impl Iterator<Item = (Stream, &'a TokenStream<'a>)> + '_ {
+    pub(crate) fn streams(&self) -> impl Iterator<Item = (Stream, &'a TokenStream)> + '_ {
         let answers = self
             .eager
             .answers
@@ -275,7 +274,7 @@ impl<'a> Call<'a> {
         &self,
         mut pair: impl FnMut(Stream, u32, u32),
     ) -> Result<Checked, ExpandError> {
-        crate::limit::check_table::<&TokenStream<'_>>(0, self.eager.answers.len(), crate::error::Table::Tokens)?;
+        crate::limit::check_table::<&TokenStream>(0, self.eager.answers.len(), crate::error::Table::Tokens)?;
         for (stream, tokens) in self.streams() {
             if let Some(token) = tokens.check_groups(|open, close| pair(stream, open, close)) {
                 return Err(ExpandError::Unbalanced { stream, token });

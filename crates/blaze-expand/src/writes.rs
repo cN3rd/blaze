@@ -53,7 +53,7 @@
 //!   `#[test]`, `#[bench]`, `#[test_case]`, `#[cfg_eval]`, `#[alloc_error_handler]`: `Any`.
 //! - A proc macro of any kind: `Any`.
 
-use blaze_own::Alloc;
+
 use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;
 
@@ -154,7 +154,7 @@ pub enum Callee<'d> {
 /// The definitions nested calls name: the caller's (a table in a test, the macro namespace in
 /// blaze-names-source). `None` when it cannot be known: the call is then `Any`.
 pub trait Callees<'d> {
-    fn callee(&self, callee: Callee<'d>) -> Option<&'d MacroDefinition<'d>>;
+    fn callee(&self, callee: Callee<'d>) -> Option<&'d MacroDefinition>;
 }
 
 /// A nested call not yet folded.
@@ -217,18 +217,17 @@ impl core::fmt::Debug for MacroWrites<'_> {
 }
 
 /// The summary of `def` with its nested calls folded through `callees`.
-pub fn macro_writes<'d, 'a, C: Callees<'d>>(
-    def: &'d MacroDefinition<'d>,
+pub fn macro_writes<'d, C: Callees<'d>>(
+    def: &'d MacroDefinition,
     callees: &C,
-    alloc: Alloc<'a>,
 ) -> Result<MacroWrites<'d>, ExpandError> {
-    let mut writes = MacroWrites::of(def, alloc)?;
-    writes.close(callees, alloc)?;
+    let mut writes = MacroWrites::of(def)?;
+    writes.close(callees)?;
     Ok(writes)
 }
 
-impl<'d, 'a> MacroWrites<'d> {
-    fn empty(content: MacroContent, alloc: Alloc<'a>) -> MacroWrites<'d> {
+impl<'d> MacroWrites<'d> {
+    fn empty(content: MacroContent) -> MacroWrites<'d> {
         MacroWrites {
             content,
             any: None,
@@ -261,15 +260,15 @@ impl<'d, 'a> MacroWrites<'d> {
     }
 
     /// The summary of `def` read from it alone: its nested calls listed, not folded.
-    pub fn of(def: &'d MacroDefinition<'d>, alloc: Alloc<'a>) -> Result<MacroWrites<'d>, ExpandError> {
-        Ok(Self::of_prepared(&prepare(def)?, alloc))
+    pub fn of(def: &'d MacroDefinition) -> Result<MacroWrites<'d>, ExpandError> {
+        Ok(Self::of_prepared(&prepare(def)?))
     }
 
     /// Like [`Self::of`], reusing the program compiled for expansion. The summary borrows
     /// names from the definition, so the prepared program can be dropped after the walk.
-    pub fn of_prepared(prepared: &Prepared<'d>, alloc: Alloc<'a>) -> MacroWrites<'d> {
+    pub fn of_prepared(prepared: &Prepared<'d>) -> MacroWrites<'d> {
         let def = prepared.def();
-        let mut out = MacroWrites::empty(def.content(), alloc);
+        let mut out = MacroWrites::empty(def.content());
         match def.kind() {
             MacroKind::Rules | MacroKind::Macro2 => {
                 let Some(program) = prepared.rules_program() else {
@@ -297,7 +296,7 @@ impl<'d, 'a> MacroWrites<'d> {
                         }
                         at += 1;
                     }
-                    let walk = Walk { p: program, d: Def::of(def), frags: &frags, local_inner, alloc };
+                    let walk = Walk { p: program, d: Def::of(def), frags: &frags, local_inner };
                     let atoms = walk.atoms(arm.ops, arm.ops_end, 0, &mut out);
                     walk.items(&atoms, 0, &mut out);
                 }
@@ -333,9 +332,9 @@ impl<'d, 'a> MacroWrites<'d> {
     }
 
     /// Folds every nested call through `callees`, bounded by [`MOST_NESTED`].
-    pub fn close<C: Callees<'d>>(&mut self, callees: &C, alloc: Alloc<'a>) -> Result<(), ExpandError> {
+    pub fn close<C: Callees<'d>>(&mut self, callees: &C) -> Result<(), ExpandError> {
         let mut remaining = rules::STEP_BOUND;
-        self.close_at(callees, 0, &mut remaining, alloc)
+        self.close_at(callees, 0, &mut remaining)
     }
 
     fn close_at<C: Callees<'d>>(
@@ -343,7 +342,6 @@ impl<'d, 'a> MacroWrites<'d> {
         callees: &C,
         depth: usize,
         remaining: &mut u64,
-        alloc: Alloc<'a>,
     ) -> Result<(), ExpandError> {
         let fresh = CapVec::<Nested<'d>>::new();
         let nested = core::mem::replace(&mut self.nested, fresh);
@@ -406,8 +404,8 @@ impl<'d, 'a> MacroWrites<'d> {
                 let cost = u64::try_from(bytes.max(1)).map_err(|_| bound)?;
                 *remaining = remaining.checked_sub(cost).ok_or(bound)?;
             }
-            let mut sub = MacroWrites::of(def, alloc)?;
-            sub.close_at(callees, depth + 1, remaining, alloc)?;
+            let mut sub = MacroWrites::of(def)?;
+            sub.close_at(callees, depth + 1, remaining)?;
             if let Some(why) = sub.any {
                 writes.set_any(why);
             }
@@ -477,7 +475,7 @@ impl<'d, 'a> MacroWrites<'d> {
 
     /// The summary of one call whose input is `input` (`None`: the definition's own summary): the
     /// names in `out`, sorted and each once.
-    pub fn for_call<'w>(&self, input: Option<&'w TokenStream<'w>>, out: &mut CapVec<&'w str>) -> CallWrites
+    pub fn for_call<'w>(&self, input: Option<&'w TokenStream>, out: &mut CapVec<&'w str>) -> CallWrites
     where
         'd: 'w,
     {
@@ -488,7 +486,7 @@ impl<'d, 'a> MacroWrites<'d> {
     /// control drops one kind of name at (`|w| w.by != By::Use`).
     pub fn for_call_keeping<'w>(
         &self,
-        input: Option<&'w TokenStream<'w>>,
+        input: Option<&'w TokenStream>,
         keep: &impl Fn(&Written<'d>) -> bool,
         out: &mut CapVec<&'w str>
     ) -> CallWrites
@@ -618,26 +616,25 @@ struct AttrFlags {
     macro_use: bool,
 }
 
-struct Walk<'p, 'd, 'a> {
-    p: &'p Program<'d>,
+struct Walk<'p, 'd> {
+    p: &'p Program,
     d: Def<'d>,
     /// Each binder's fragment (`None`: a specifier no edition has, read as a `tt`).
     frags: &'p [Option<Frag>],
     local_inner: bool,
-    alloc: Alloc<'a>,
 }
 
-impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
+impl<'p, 'd> Walk<'p, 'd> {
     /// The atoms of the template operations `from..to`.
     fn atoms(&self, from: u32, to: u32, depth: usize, out: &mut MacroWrites<'d>) -> CapVec<Atom> {
         let mut atoms = CapVec::<Atom>::new();
-        { let alloc = self.alloc;
-            self.atoms_into(from, to, depth, out, &mut atoms, alloc);
+        {
+            self.atoms_into(from, to, depth, out, &mut atoms);
         }
         atoms
     }
 
-    fn atoms_into(&self, from: u32, to: u32, depth: usize, out: &mut MacroWrites<'d>, atoms: &mut CapVec<Atom>, alloc: Alloc<'_>) {
+    fn atoms_into(&self, from: u32, to: u32, depth: usize, out: &mut MacroWrites<'d>, atoms: &mut CapVec<Atom>) {
         let mut storage = CapVec::<(usize, usize, usize)>::new();
         let stack = &mut storage;
         stack.push((wide(from), wide(to), depth));
@@ -1032,12 +1029,12 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
 
     /// One attribute's inside.
     fn attr(&self, atoms: &[Atom], depth: usize, flags: &mut AttrFlags, out: &mut MacroWrites<'d>) {
-        { let alloc = self.alloc;
-            self.attr_in(atoms, depth, flags, out, alloc);
+        {
+            self.attr_in(atoms, depth, flags, out);
         }
     }
 
-    fn attr_in(&self, atoms: &[Atom], depth: usize, flags: &mut AttrFlags, out: &mut MacroWrites<'d>, alloc: Alloc<'_>) {
+    fn attr_in(&self, atoms: &[Atom], depth: usize, flags: &mut AttrFlags, out: &mut MacroWrites<'d>) {
         let mut group_storage = CapVec::new();
         let groups: &mut CapVec<CapVec<Atom>> = &mut group_storage;
         let mut stack_storage = CapVec::new();
@@ -1159,8 +1156,8 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
 
     /// An inline `mod m { .. }`: what leaves its body.
     fn module(&self, from: u32, to: u32, depth: usize, flags: AttrFlags, out: &mut MacroWrites<'d>) {
-        let mut sub = { let alloc = self.alloc;
-            MacroWrites::empty(out.content, alloc)
+        let mut sub = {
+            MacroWrites::empty(out.content)
         };
         let inner = self.atoms(from, to, depth + 1, &mut sub);
         self.items(&inner, depth + 1, &mut sub);
@@ -1184,12 +1181,12 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
 
     /// A `use` tree (no `use`, no `;`); `parent`: the segment before its braces.
     fn use_tree(&self, atoms: &[Atom], parent: Option<Seg<'d>>, depth: usize, out: &mut MacroWrites<'d>) {
-        { let alloc = self.alloc;
-            self.use_tree_in(atoms, parent, depth, out, alloc);
+        {
+            self.use_tree_in(atoms, parent, depth, out);
         }
     }
 
-    fn use_tree_in(&self, atoms: &[Atom], parent: Option<Seg<'d>>, depth: usize, out: &mut MacroWrites<'d>, alloc: Alloc<'_>) {
+    fn use_tree_in(&self, atoms: &[Atom], parent: Option<Seg<'d>>, depth: usize, out: &mut MacroWrites<'d>) {
         struct Frame<'d> {
             owned: Option<CapVec<Atom>>,
             at: usize,

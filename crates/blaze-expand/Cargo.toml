@@ -34,10 +34,8 @@ unicode-normalization.workspace = true
 # `TokensBuilder`, `Tokens`: an expansion's tokens as its token record (drive.md D122), written
 # beside its columns and opened where it is.
 blaze-tokens.workspace = true
-# `Vec`: every owning collection, in the allocator the caller names.
 # `Hasher`: the keys and a definition's content hash.
 blaze-ids = { path = "../blaze-ids", default-features = false }
-# `frame::task`: the task frame a `macro_rules!` call's matcher lists live in.
 # `LexedStr`: the lexer's kinds and lengths, which `lex` reads straight into a stream; the
 # fragment entry points the matcher parses `expr`, `ty`, `pat` and the rest with.
 parser = { path = "../parser", default-features = false }
@@ -49,8 +47,6 @@ blaze-pins = { workspace = true, optional = true }
 
 [dev-dependencies]
 blaze-sim.workspace = true
-# The rules examples' baseline digests: 64-bit FNV-1a of each expansion's rendering.
-# `blaze_own::testing::heap().alloc()`: the tests' root allocator.
 
 [lints]
 workspace = true

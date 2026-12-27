@@ -5,23 +5,19 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
+
 use alloc::string::String;
 
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};
 use crate::tokens::LitKind;
 
-/// UTF-8 text built in an allocator the caller names.
+/// UTF-8 text built for a macro expansion.
 pub struct Buf(String);
 
-impl<'a> Buf {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Buf {
+impl Buf {
+    pub(crate) fn new() -> Buf {
         Buf(String::new())
-    }
-
-    pub(crate) fn allocator(&self) -> Alloc<'a> {
-        Alloc::global()
     }
 
     pub(crate) fn push_str(&mut self, text: &str) {
@@ -90,7 +86,7 @@ impl fmt::Write for Buf {
 #[cfg(test)]
 #[test]
 fn literal_preflight_rejects_growth_without_modifying_the_prefix() {
-    let mut out = Buf::new_in(blaze_own::testing::heap().alloc());
+    let mut out = Buf::new();
     crate::ok(out.push_output("a"));
     for additional in [crate::limit::OUTPUT_BYTES, usize::MAX] {
         assert_eq!(out.check_literal(additional), Err(LitError::OutputTooLarge));

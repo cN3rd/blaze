@@ -4,28 +4,27 @@
 //! The calling texts are real Rust and are lexed by the expander's own lexer (`lex_placed`);
 //! only the expansions' texts are written by hand, token by token, as a renderer writes them.
 
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
 use crate::atoms::wide;
-use crate::guarded::{Guarded, guard};
+
 
 use crate::literal::Buf;
 use crate::origin_column::{InputShape, Mapped, NotInput, OriginColumn, OriginsRef, TextOrigin, input_places, map_range};
 use crate::Edition;
 
-fn encode<'a>(column: &OriginColumn, alloc: Alloc<'a>) -> Vec<u8> {
+fn encode(column: &OriginColumn) -> Vec<u8> {
     let mut bytes = Vec::<u8>::new();
     crate::ok(column.write_in(|part| {
         bytes.extend_from_slice(part)
-    },
-    alloc));
+    }));
     bytes
 }
 
 /// An expansion's text from `tokens`, one space between two, and its column's bytes.
-fn render<'a>(tokens: &[(&str, TextOrigin)], alloc: Alloc<'a>) -> (Buf, Vec<u8>) {
-    let mut text = Buf::new_in(alloc);
-    let mut column = OriginColumn::new_in(alloc);
+fn render(tokens: &[(&str, TextOrigin)]) -> (Buf, Vec<u8>) {
+    let mut text = Buf::new();
+    let mut column = OriginColumn::new();
     for (i, (token, origin)) in tokens.iter().enumerate() {
         if i > 0 {
             text.push_char(' ');
@@ -34,7 +33,7 @@ fn render<'a>(tokens: &[(&str, TextOrigin)], alloc: Alloc<'a>) -> (Buf, Vec<u8>)
         text.push_str(token);
         crate::ok(column.push(start, text.as_str().len(), *origin, None));
     }
-    let bytes = encode(&column, alloc);
+    let bytes = encode(&column);
     (text, bytes)
 }
 
@@ -45,15 +44,15 @@ fn range_of(text: &str, needle: &str) -> (u32, u32) {
 }
 
 /// The input tokens' bytes in `input` for a mapped range.
-fn input_bytes(input: &str, shape: InputShape, mapped: Mapped, alloc: Alloc<'_>) -> (usize, usize) {
+fn input_bytes(input: &str, shape: InputShape, mapped: Mapped) -> (usize, usize) {
     let Mapped::Input { first, last } = mapped else { panic!("mapped to the call: {mapped:?}") };
-    let places = crate::ok(input_places(input, shape, Edition::E2021, alloc));
+    let places = crate::ok(input_places(input, shape, Edition::E2021));
     (wide(places[wide(first)].0), wide(places[wide(last)].1))
 }
 
 /// The index of the token `token` in `input` lexed as `shape`.
-fn index_of(input: &str, shape: InputShape, token: &str, alloc: Alloc<'_>) -> u32 {
-    let places = crate::ok(input_places(input, shape, Edition::E2021, alloc));
+fn index_of(input: &str, shape: InputShape, token: &str) -> u32 {
+    let places = crate::ok(input_places(input, shape, Edition::E2021));
     let position = crate::some(places.iter().position(|&(s, e)| &input[wide(s)..wide(e)] == token));
     crate::ok(u32::try_from(position))
 }
@@ -63,8 +62,8 @@ const MAIN: &str = "fn main(cx: &Cx, io: Io) {}";
 /// D104's refusal of `fn main(cx: &Cx, io: Io)`: the launcher's expansion copies the parameter
 /// `io: Io` from its input (the implicit `#[std::main]`'s input is the whole item); a finding on
 /// those tokens is filed at `io: Io` in the user's file, not at bytes of the launcher's text.
-fn launcher<'a>(alloc: Alloc<'a>) -> (Buf, Vec<u8>) {
-    let at = |t| TextOrigin::Input(index_of(MAIN, InputShape::Whole, t, alloc));
+fn launcher() -> (Buf, Vec<u8>) {
+    let at = |t| TextOrigin::Input(index_of(MAIN, InputShape::Whole, t));
     let made = TextOrigin::Made;
     render(
         &[
@@ -75,7 +74,7 @@ fn launcher<'a>(alloc: Alloc<'a>) -> (Buf, Vec<u8>) {
             ("{", made),
             ("let", made),
             ("io", at("io")),
-            (":", TextOrigin::Input(index_of(MAIN, InputShape::Whole, "io", alloc) + 1)),
+            (":", TextOrigin::Input(index_of(MAIN, InputShape::Whole, "io") + 1)),
             ("Io", at("Io")),
             ("=", made),
             ("grant", made),
@@ -84,19 +83,18 @@ fn launcher<'a>(alloc: Alloc<'a>) -> (Buf, Vec<u8>) {
             (";", made),
             ("}", made),
         ],
-        alloc,
     )
 }
 
 #[test]
 fn io_parameter_is_reported_at_io_io() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let (text, bytes) = launcher(alloc);
+
+    let (text, bytes) = launcher();
     let (column, rest) = crate::ok(OriginsRef::open(&bytes));
     assert!(rest.is_empty());
     let (start, end) = range_of(text.as_str(), "io : Io");
     let mapped = map_range(column, start, end);
-    let (s, e) = input_bytes(MAIN, InputShape::Whole, mapped, alloc);
+    let (s, e) = input_bytes(MAIN, InputShape::Whole, mapped);
     assert_eq!(&MAIN[s..e], "io: Io");
 }
 
@@ -110,9 +108,9 @@ fn sol_input() -> (&'static str, usize) {
 }
 
 /// A `sol!`-like expansion: the call's types and names copied into a struct the macro makes.
-fn sol_expansion<'a>(alloc: Alloc<'a>) -> (Buf, Vec<u8>) {
+fn sol_expansion() -> (Buf, Vec<u8>) {
     let (input, _) = sol_input();
-    let at = |t| TextOrigin::Input(index_of(input, InputShape::Inside, t, alloc));
+    let at = |t| TextOrigin::Input(index_of(input, InputShape::Inside, t));
     let made = TextOrigin::Made;
     render(
         &[
@@ -132,19 +130,18 @@ fn sol_expansion<'a>(alloc: Alloc<'a>) -> (Buf, Vec<u8>) {
             (",", made),
             ("}", made),
         ],
-        alloc,
     )
 }
 
 #[test]
 fn sol_input_error_is_reported_inside_the_braces() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let (text, bytes) = sol_expansion(alloc);
+
+    let (text, bytes) = sol_expansion();
     let (column, _) = crate::ok(OriginsRef::open(&bytes));
     let (start, end) = range_of(text.as_str(), "uint256");
     let mapped = map_range(column, start, end);
     let (input, input_at) = sol_input();
-    let (s, e) = input_bytes(input, InputShape::Inside, mapped, alloc);
+    let (s, e) = input_bytes(input, InputShape::Inside, mapped);
     let (s, e) = (input_at + s, input_at + e);
     let inside = crate::some(SOL.find('{')) < s && e < crate::some(SOL.rfind('}'));
     assert_eq!(&SOL[s..e], "uint256");
@@ -152,21 +149,21 @@ fn sol_input_error_is_reported_inside_the_braces() {
 }
 
 /// A macro whose finding is wholly in its own tokens: `-> u8` from the definition.
-fn def_expansion<'a>(alloc: Alloc<'a>) -> (Buf, Vec<u8>) {
+fn def_expansion() -> (Buf, Vec<u8>) {
     let made = TextOrigin::Made;
-    render(&[("fn", TextOrigin::Def(0)), ("helper", made), ("(", made), (")", made), ("->", TextOrigin::Def(3)), ("u8", TextOrigin::Def(4)), ("{", made), ("0", made), ("}", made)], alloc)
+    render(&[("fn", TextOrigin::Def(0)), ("helper", made), ("(", made), (")", made), ("->", TextOrigin::Def(3)), ("u8", TextOrigin::Def(4)), ("{", made), ("0", made), ("}", made)])
 }
 
 #[test]
 fn own_tokens_are_reported_at_the_call() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let (text, bytes) = def_expansion(alloc);
+
+    let (text, bytes) = def_expansion();
     let (column, _) = crate::ok(OriginsRef::open(&bytes));
     let (start, end) = range_of(text.as_str(), "u8");
     let mapped = map_range(column, start, end);
     assert_eq!(mapped, Mapped::Call(NotInput::Def));
     // A range of input and made tokens together is not wholly the user's: the call.
-    let (text, bytes) = launcher(alloc);
+    let (text, bytes) = launcher();
     let (column, _) = crate::ok(OriginsRef::open(&bytes));
     let (start, end) = range_of(text.as_str(), "let io : Io =");
     assert_eq!(map_range(column, start, end), Mapped::Call(NotInput::Made));
@@ -175,9 +172,9 @@ fn own_tokens_are_reported_at_the_call() {
 /// Control: with the origin column dropped, all three findings are filed at the call.
 #[test]
 fn control_without_the_column_all_three_are_at_the_call() {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let mut at_call = 0;
-    for (text, needle) in [(launcher(alloc).0, "io : Io"), (sol_expansion(alloc).0, "uint256"), (def_expansion(alloc).0, "u8")] {
+    for (text, needle) in [(launcher().0, "io : Io"), (sol_expansion().0, "uint256"), (def_expansion().0, "u8")] {
         let (start, end) = range_of(text.as_str(), needle);
         if map_range(OriginsRef::EMPTY, start, end) == Mapped::Call(NotInput::NoToken) {
             at_call += 1;
@@ -194,22 +191,22 @@ fn control_without_the_column_all_three_are_at_the_call() {
 #[test]
 fn shared_places_are_one_row_each() {
     use crate::origin_column::ColumnError;
-    let alloc = blaze_own::testing::heap().alloc();
+
     let text = "/// Doc.\n#[derive(Show)]\npub struct N<'a> { n: &'a u8 }";
-    let places = crate::ok(input_places(text, InputShape::Whole, Edition::E2021, alloc));
-    let column = crate::ok(OriginColumn::input_identity(&places, |_| None, alloc));
-    let bytes = encode(&column, alloc);
+    let places = crate::ok(input_places(text, InputShape::Whole, Edition::E2021));
+    let column = crate::ok(OriginColumn::input_identity(&places, |_| None));
+    let bytes = encode(&column);
     let (read, _) = crate::ok(OriginsRef::open(&bytes));
     assert!(read.len() < places.len(), "tokens share places: {} rows for {} tokens", read.len(), places.len());
     for (needle, from) in [("/// Doc.", 0), ("'a", crate::some(text.find("n:"))), ("#[derive(Show)]", 0)] {
         let at = from + crate::some(text[from..].find(needle));
         let start = crate::ok(u32::try_from(at));
         let end = crate::ok(u32::try_from(at + needle.len()));
-        let (s, e) = input_bytes(text, InputShape::Whole, map_range(read, start, end), alloc);
+        let (s, e) = input_bytes(text, InputShape::Whole, map_range(read, start, end));
         assert_eq!(&text[s..e], needle, "`{needle}` maps to its own bytes");
     }
     // Control: a row a token.
-    let mut per_token = OriginColumn::new_in(alloc);
+    let mut per_token = OriginColumn::new();
     let refused = places.iter().enumerate().try_for_each(|(i, &(s, e))| {
         per_token.push(wide(s), wide(e), TextOrigin::Input(crate::ok(u32::try_from(i))), None)
     });
@@ -224,16 +221,16 @@ fn marks_ride_in_the_same_column() {
     use crate::origin_column::TextMark;
     use crate::{DefSite, Transparency};
     use blaze_id::{ContentId, CrateItemKey, ItemKey};
-    let alloc = blaze_own::testing::heap().alloc();
+
     let site = DefSite { krate: CrateItemKey(ContentId([7; 32])), module: Some(ItemKey(ContentId([9; 32]))) };
     let opaque = TextMark { site, transparency: Transparency::Opaque, edition: Edition::E2021, local_inner: false, hygiene: 0x1111_2222_3333_4445 };
     let other = TextMark { site: DefSite { krate: CrateItemKey(ContentId([3; 32])), module: None }, transparency: Transparency::SemiOpaque, edition: Edition::E2024, local_inner: true, hygiene: 0x5555_6666_7777_8889 };
     let bytes_of = |marks: [Option<TextMark>; 3]| {
-        let mut column = OriginColumn::new_in(alloc);
+        let mut column = OriginColumn::new();
         crate::ok(column.push(0, 2, TextOrigin::Def(0), marks[0]));
         crate::ok(column.push(3, 9, TextOrigin::Input(4), marks[1]));
         crate::ok(column.push(10, 12, TextOrigin::Def(1), marks[2]));
-        encode(&column, alloc)
+        encode(&column)
     };
     let bytes = bytes_of([Some(opaque), None, Some(opaque)]);
     let (column, _) = crate::ok(OriginsRef::open(&bytes));

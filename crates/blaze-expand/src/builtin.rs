@@ -6,7 +6,7 @@
 //! the answers, they read the input with each call replaced by its answer, whose tokens take
 //! the origin of the call's path.
 
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
 use crate::atoms::wide;
 use crate::limit::reserve_table;
@@ -38,26 +38,26 @@ const MADE: Transparency = Transparency::SemiOpaque;
 /// Runs the builtin `which`. The expansion's reads go to a [`Recorder`] over `cx` for the run
 /// and back after it: the builtins below are given the recorder, never `cx`, so every answer
 /// they hold was recorded when it was asked.
-pub(crate) fn expand<'a>(
+pub(crate) fn expand(
     which: BuiltinFn,
-    out: &mut Out<'_, 'a>,
+    out: &mut Out<'_>,
     cx: &impl ExpandCx,
 ) -> Result<Step, ExpandError> {
-    let alloc = out.alloc;
-    let mut reads = core::mem::replace(&mut out.exp.reads, Reads::new_in(alloc));
+
+    let mut reads = core::mem::replace(&mut out.exp.reads, Reads::new());
     let edition = out.call.site.edition;
     let step = {
-        let mut rec = Recorder::new(RecorderOpts { cx, reads: &mut reads, edition, scratch: alloc });
+        let mut rec = Recorder::new(RecorderOpts { cx, reads: &mut reads, edition });
         run(which, out, &mut rec)
     };
     out.exp.reads = reads;
     step
 }
 
-fn run<'a>(
+fn run(
     which: BuiltinFn,
-    out: &mut Out<'_, 'a>,
-    rec: &mut Recorder<'_, '_, impl ExpandCx>,
+    out: &mut Out<'_>,
+    rec: &mut Recorder<'_, impl ExpandCx>,
 ) -> Result<Step, ExpandError> {
     match which {
         BuiltinFn::Concat
@@ -71,7 +71,7 @@ fn run<'a>(
         | BuiltinFn::FormatArgs
         | BuiltinFn::FormatArgsNl
         | BuiltinFn::ConstFormatArgs => {
-            return { let alloc = out.alloc; eager(which, out, rec, alloc) };
+            return eager(which, out, rec);
         }
         BuiltinFn::Stringify => stringify(out)?,
         BuiltinFn::Cfg => cfg(out, rec)?,
@@ -97,7 +97,7 @@ fn run<'a>(
 /// A builtin's input: a stream and, when nested calls were replaced by their answers, each
 /// token's origin.
 struct Args<'s> {
-    stream: &'s TokenStream<'s>,
+    stream: &'s TokenStream,
     from: Option<&'s [TokenOrigin]>,
 }
 
@@ -105,9 +105,9 @@ impl Args<'_> {
     /// The `,`-separated arguments, each an expression (rustc's `get_exprs_from_tts`) without
     /// the invisible groups around it, a trailing `,` taken: the parser's list
     /// ([`Words::list`]), so `f::<A, B>()` is one argument.
-    fn split<'b>(&self, alloc: Alloc<'b>) -> Result<Vec<core::ops::Range<usize>>, ExtentError> {
-        let words = Words::new(self.stream, alloc);
-        let mut pieces = words.list(Prefix::Expr, 0..self.stream.len(), alloc)?;
+    fn split(&self) -> Result<Vec<core::ops::Range<usize>>, ExtentError> {
+        let words = Words::new(self.stream);
+        let mut pieces = words.list(Prefix::Expr, 0..self.stream.len())?;
         for piece in pieces.iter_mut() {
             *piece = self.stream.peel_invisible(piece.clone());
         }
@@ -127,9 +127,9 @@ impl Args<'_> {
     /// `expand_assert` reads its condition): a comma in `f::<A, B>()` is in no delimiter but
     /// ends no argument. `None` when the input does not start with an expression, or it is
     /// followed by something other than a `,`.
-    fn expr_end(&self, alloc: Alloc<'_>) -> Option<usize> {
-        let words = Words::new(self.stream, alloc);
-        let end = words.extent(Prefix::Expr, 0, alloc).ok()?;
+    fn expr_end(&self) -> Option<usize> {
+        let words = Words::new(self.stream);
+        let end = words.extent(Prefix::Expr, 0).ok()?;
         match words.after(end) {
             After::End | After::Comma => Some(end),
             After::Other => None,
@@ -181,11 +181,10 @@ enum Atom<'s> {
 }
 
 /// An eager builtin: its nested calls first, then the builtin on the input with the answers.
-fn eager<'a>(
+fn eager(
     which: BuiltinFn,
-    out: &mut Out<'_, 'a>,
-    rec: &mut Recorder<'_, '_, impl ExpandCx>,
-    alloc: Alloc<'a>,
+    out: &mut Out<'_>,
+    rec: &mut Recorder<'_, impl ExpandCx>,
 ) -> Result<Step, ExpandError> {
     let call = out.call;
     let input = call.input();
@@ -193,7 +192,7 @@ fn eager<'a>(
     {
         // Only the template is expanded first (`format_args!(concat!(..), x)`): the first
         // argument, an expression; one that is none is refused here, where it stops.
-        match Words::new(input, alloc).extent(Prefix::Expr, 0, alloc) {
+        match Words::new(input).extent(Prefix::Expr, 0) {
             Ok(first) => first,
             Err(error) => {
                 let (message, at) = args_refused(&Args { stream: input, from: None }, error);
@@ -230,7 +229,7 @@ fn eager<'a>(
     if wanted != given {
         return Err(ExpandError::EagerAnswers { wanted, given });
     }
-    let mut stream = TokenStream::new_in(alloc);
+    let mut stream = TokenStream::new();
     let mut from = Vec::new();
     let mut at = 0;
     for (n, (nested, answer)) in calls.iter().zip(answers.iter()).enumerate() {
@@ -263,8 +262,8 @@ fn eager<'a>(
 fn run_eager(
     which: BuiltinFn,
     args: &Args<'_>,
-    out: &mut Out<'_, '_>,
-    rec: &mut Recorder<'_, '_, impl ExpandCx>,
+    out: &mut Out<'_>,
+    rec: &mut Recorder<'_, impl ExpandCx>,
 ) -> Result<(), ExpandError> {
     match which {
         BuiltinFn::Concat => concat(args, out),
@@ -288,7 +287,7 @@ fn run_eager(
 
 /// A builtin's own error about its arguments.
 fn refuse(
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     message: &str,
     at: Option<TokenOrigin>,
 ) -> Result<(), ExpandError> {
@@ -308,11 +307,11 @@ fn args_refused(args: &Args<'_>, error: ExtentError) -> (&'static str, Option<To
 }
 
 /// The builtin's arguments ([`Args::split`]), or `None` with their refusal diagnosed.
-fn arguments<'b>(
+fn arguments(
     args: &Args<'_>,
-    out: &mut Out<'_, 'b>,
+    out: &mut Out<'_>,
 ) -> Result<Option<Vec<core::ops::Range<usize>>>, ExpandError> {
-    let split = { let alloc = out.alloc; args.split(alloc) };
+    let split = {  args.split() };
     match split {
         Ok(pieces) => Ok(Some(pieces)),
         Err(error) => {
@@ -352,21 +351,21 @@ fn string_arg(
 
 /// Pushes a made string literal whose value is `value`.
 fn push_str_literal(
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     value: &str,
 ) -> Result<(), ExpandError> {
-    let mut text = Buf::new_in(out.alloc);
+    let mut text = Buf::new();
     literal::escape_str(value, &mut text)?;
     let kind = TokenKind::Literal { kind: LitKind::Str, suffix_len: 0, spacing: Spacing::Alone };
     out.made(kind, text.as_str(), MADE)
 }
 
-fn ident(out: &mut Out<'_, '_>, name: &str) -> Result<(), ExpandError> {
+fn ident(out: &mut Out<'_>, name: &str) -> Result<(), ExpandError> {
     out.made(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, name, MADE)
 }
 
 fn punct(
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     char: char,
     spacing: Spacing,
 ) -> Result<(), ExpandError> {
@@ -375,7 +374,7 @@ fn punct(
 
 /// `::name` for each name, after `$crate`.
 fn crate_path(
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     names: &[&str],
 ) -> Result<(), ExpandError> {
     ident(out, "$crate")?;
@@ -389,9 +388,9 @@ fn crate_path(
 
 fn concat(
     args: &Args<'_>,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
 ) -> Result<(), ExpandError> {
-    let mut value = Buf::new_in(out.alloc);
+    let mut value = Buf::new();
     let Some(pieces) = arguments(args, out)? else { return Ok(()) };
     for range in pieces.iter().cloned() {
         match args.atom(range) {
@@ -418,16 +417,16 @@ fn concat(
 /// byte and `u8` literals, as one byte string literal (rustc's `expand_concat_bytes`).
 fn concat_bytes(
     args: &Args<'_>,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
 ) -> Result<(), ExpandError> {
-    { let alloc = out.alloc;
-        concat_bytes_in(args, out, alloc)
+    {
+        concat_bytes_in(args, out)
     }
 }
 
-fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_, '_>, alloc: Alloc<'_>) -> Result<(), ExpandError> {
-    let mut value = Buf::new_in(alloc);
-    let words = Words::new(args.stream, alloc);
+fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_>) -> Result<(), ExpandError> {
+    let mut value = Buf::new();
+    let words = Words::new(args.stream);
     // Syntax errors anywhere in the argument list take priority over the first
     // invalid byte. Consume each expression's tree while the parser has it.
     let mut bytes = Ok(());
@@ -448,8 +447,7 @@ fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_, '_>, alloc: Alloc<'_>) -> 
                 Atom::Bool(_) => Err(("cannot concatenate a boolean literal", None)),
             }
         };
-    },
-    alloc);
+    });
     if let Err((message, at)) = parsed.map_err(|e| args_refused(args, e)).and(bytes) {
         return refuse(out, message, at);
     }
@@ -502,7 +500,7 @@ fn bytes_array(
         };
         let count = usize::try_from(count).map_err(|_| too_large)?;
         // Charge the entire escaped repeat before materializing any copies.
-        let mut escaped = Buf::new_in(value.allocator());
+        let mut escaped = Buf::new();
         literal::escape_bytes(&[byte], &mut escaped).map_err(|_| too_large)?;
         let additional = count.checked_mul(escaped.len()).ok_or(too_large)?;
         value.check_output(additional).map_err(|_| too_large)?;
@@ -527,8 +525,8 @@ enum Optional {
 
 fn env(
     args: &Args<'_>,
-    out: &mut Out<'_, '_>,
-    rec: &mut Recorder<'_, '_, impl ExpandCx>,
+    out: &mut Out<'_>,
+    rec: &mut Recorder<'_, impl ExpandCx>,
     optional: Optional,
 ) -> Result<(), ExpandError> {
     let Some(pieces) = arguments(args, out)? else { return Ok(()) };
@@ -544,11 +542,11 @@ fn env(
             return refuse(out, message, None);
         }
     };
-    let mut name = Buf::new_in(out.alloc);
+    let mut name = Buf::new();
     if let Err((error, at)) = string_arg(args, name_range.clone(), &mut name) {
         return refuse(out, error.message(), at);
     }
-    let mut message = Buf::new_in(out.alloc);
+    let mut message = Buf::new();
     if let Some(range) = message_range {
         if let Err((error, at)) = string_arg(args, range.clone(), &mut message) {
             return refuse(out, error.message(), at);
@@ -600,15 +598,15 @@ enum Inclusion {
 
 fn include(
     args: &Args<'_>,
-    out: &mut Out<'_, '_>,
-    rec: &mut Recorder<'_, '_, impl ExpandCx>,
+    out: &mut Out<'_>,
+    rec: &mut Recorder<'_, impl ExpandCx>,
     inclusion: Inclusion,
 ) -> Result<(), ExpandError> {
     let Some(pieces) = arguments(args, out)? else { return Ok(()) };
     let [range] = pieces.as_slice() else {
         return refuse(out, "expected one string literal: the path", None);
     };
-    let mut path = Buf::new_in(out.alloc);
+    let mut path = Buf::new();
     if let Err((error, at)) = string_arg(args, range.clone(), &mut path) {
         return refuse(out, error.message(), at);
     }
@@ -631,7 +629,7 @@ fn include(
             return Ok(());
         }
     };
-    let not_utf8 = |out: &mut Out<'_, '_>| -> Result<(), ExpandError> {
+    let not_utf8 = |out: &mut Out<'_>| -> Result<(), ExpandError> {
         let path = out.note(path.as_str())?;
         out.diagnose(Diagnostic::Include { path, why: IncludeFailure::NotUtf8 });
         Ok(())
@@ -646,7 +644,7 @@ fn include(
             Err(_) => not_utf8(out),
         },
         Inclusion::Bytes => {
-            let mut text = Buf::new_in(out.alloc);
+            let mut text = Buf::new();
             literal::escape_bytes(bytes, &mut text)?;
             let kind = TokenKind::Literal {
                 kind: LitKind::ByteStr,
@@ -664,14 +662,14 @@ fn include(
 /// `include!` expansion marks, so its names and any `macro_rules! { ... $crate ... }` inside it
 /// resolve where the call is.
 fn included_tokens(
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     path: &str,
     text: &str,
 ) -> Result<(), ExpandError> {
     // Match all three BOM bytes even during bootstrap. LexedStr already
     // distinguishes shebangs from inner attributes with intervening comments.
     let text = text.strip_prefix("\u{feff}").unwrap_or(text);
-    let tokens = match crate::tokens::lex(text, out.call.site.edition, out.alloc) {
+    let tokens = match crate::tokens::lex(text, out.call.site.edition) {
         Ok(tokens) => tokens,
         Err(crate::error::LexError::Refused { .. }) => {
             let path = out.note(path)?;
@@ -702,10 +700,10 @@ fn included_tokens(
 /// `assert!(cond)` as `if !(cond) { $crate::panicking::panic("assertion failed: cond") }`, and
 /// `assert!(cond, args..)` as `if !(cond) { $crate::panic::panic_2021!(args..) }` (or
 /// `panic_2015!` by the call's panic edition), as rustc's `expand_assert`.
-fn assert(out: &mut Out<'_, '_>) -> Result<(), ExpandError> {
+fn assert(out: &mut Out<'_>) -> Result<(), ExpandError> {
     let input = out.call.input();
     let args = Args { stream: input, from: None };
-    let Some(end) = args.expr_end(out.alloc) else {
+    let Some(end) = args.expr_end() else {
         return refuse(out, "`assert!` takes a boolean expression, then optionally `,` and a message", None);
     };
     let cond = args.stream.peel_invisible(0..end);
@@ -742,10 +740,10 @@ fn assert(out: &mut Out<'_, '_>) -> Result<(), ExpandError> {
             out.made(TokenKind::Close(Delim::Paren), "", MADE)?;
         }
         None => {
-            let cond = input.copy_in(cond, out.alloc)?;
-            let mut text = Buf::new_in(out.alloc);
+            let cond = input.copy(cond)?;
+            let mut text = Buf::new();
             text.push_str("assertion failed: ");
-            stringified(&cond, out.alloc, &mut text)?;
+            stringified(&cond, &mut text)?;
             crate_path(out, &["panicking", "panic"])?;
             out.made(TokenKind::Open(Delim::Paren), "", MADE)?;
             push_str_literal(out, text.as_str())?;
@@ -759,7 +757,7 @@ fn assert(out: &mut Out<'_, '_>) -> Result<(), ExpandError> {
 /// (rustc's `classify::expr_is_complete`: a block-like expression, `if`, `match`, `loop`,
 /// `while`, `for`, `unsafe { .. }`, a labeled block), read by its first token and its last
 /// being a `}`: such an arm of `cfg_select!` may be followed by the next arm with no `,`.
-fn block_like(stream: &TokenStream<'_>, range: &core::ops::Range<usize>) -> bool {
+fn block_like(stream: &TokenStream, range: &core::ops::Range<usize>) -> bool {
     let tokens = stream.tokens();
     let closes = range.end > range.start && matches!(tokens.get(range.end - 1).map(|t| t.kind), Some(TokenKind::Close(Delim::Brace)));
     let opens = match tokens.get(range.start).map(|t| t.kind) {
@@ -777,12 +775,12 @@ fn block_like(stream: &TokenStream<'_>, range: &core::ops::Range<usize>) -> bool
 /// arm is read; the predicates are evaluated in order up to the first that holds, each atom's
 /// outcome recorded ([`Recorder::cfg`]).
 fn cfg_select(
-    out: &mut Out<'_, '_>,
-    rec: &mut Recorder<'_, '_, impl ExpandCx>,
+    out: &mut Out<'_>,
+    rec: &mut Recorder<'_, impl ExpandCx>,
 ) -> Result<(), ExpandError> {
     let input = out.call.input();
     let tokens = input.tokens();
-    let words = Words::new(input, out.alloc);
+    let words = Words::new(input);
     let mut chosen = None;
     let mut at = 0;
     while at < tokens.len() {
@@ -837,7 +835,7 @@ fn cfg_select(
             },
             None => return refuse(out, "expected an arm after `=>` in `cfg_select!`", input_at(arrow)),
             Some(_) => {
-                let Ok(end) = words.extent(Prefix::Expr, open, out.alloc) else {
+                let Ok(end) = words.extent(Prefix::Expr, open) else {
                     return refuse(out, "expected an expression or a `{ .. }` arm after `=>` in `cfg_select!`", input_at(open));
                 };
                 let complete = block_like(input, &(open..end));
@@ -868,7 +866,7 @@ fn cfg_select(
             // The remaining arms still have to parse. Ignore feature gates and
             // atom values here so they add no dependencies to the expansion.
             if let Err(error) = crate::cfg::cfg_predicate_with_version_hook(
-                input, start..arrow, TrailingComma::Deny, true, out.alloc,
+                input, start..arrow, TrailingComma::Deny, true,
                 &mut |_, _, _| Ok(false), &mut || {},
             ) {
                 return refuse_predicate(out, error);
@@ -897,10 +895,10 @@ fn cfg_select(
 
 fn compile_error(
     args: &Args<'_>,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
 ) -> Result<(), ExpandError> {
     let Some(pieces) = arguments(args, out)? else { return Ok(()) };
-    let mut message = Buf::new_in(out.alloc);
+    let mut message = Buf::new();
     let [range] = pieces.as_slice() else {
         return refuse(out, "`compile_error!` takes 1 string literal", None);
     };
@@ -922,7 +920,7 @@ enum Newline {
 /// `format_args_nl!`, the template with `\n` added.
 fn format_args(
     args: &Args<'_>,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     newline: Newline,
 ) -> Result<(), ExpandError> {
     let template = if newline == Newline::Yes {
@@ -938,7 +936,7 @@ fn format_args(
                 negative: false,
                 at,
             } => {
-                let mut with_newline = Buf::new_in(out.alloc);
+                let mut with_newline = Buf::new();
                 if kind == LitKind::Str {
                     with_newline.push_output(text)?;
                 } else {
@@ -990,7 +988,7 @@ fn format_args(
 /// is written. The pinned core (library/core/src/arch.rs): "`pub macro asm("assembly
 /// template", $(operands,)* $(options($(option),*))?) { /* compiler built-in */ }`"; rustc
 /// refuses a call with no template ("requires at least a template string argument").
-fn asm(out: &mut Out<'_, '_>, keyword: &str) -> Result<(), ExpandError> {
+fn asm(out: &mut Out<'_>, keyword: &str) -> Result<(), ExpandError> {
     let input = out.call.input();
     if input.is_empty() {
         return refuse(out, "requires at least a template string argument", None);
@@ -1009,7 +1007,7 @@ fn asm(out: &mut Out<'_, '_>, keyword: &str) -> Result<(), ExpandError> {
 /// (`T is PAT`; library/core/src/pat.rs: "Creates a pattern type. `type Positive =
 /// std::pat::pattern_type!(i32 is 1..);`"): the input's tokens kept, each from its place, so
 /// the base and the pattern lower as written and the parser refuses what is no pattern type.
-fn pattern_type(out: &mut Out<'_, '_>) -> Result<(), ExpandError> {
+fn pattern_type(out: &mut Out<'_>) -> Result<(), ExpandError> {
     let input = out.call.input();
     if input.is_empty() {
         return refuse(out, "`pattern_type!` takes a type, `is` and a pattern", None);
@@ -1025,10 +1023,10 @@ fn pattern_type(out: &mut Out<'_, '_>) -> Result<(), ExpandError> {
 }
 
 /// `stringify!` prints NFC identifiers and preserves literal contents.
-fn stringify(out: &mut Out<'_, '_>) -> Result<(), ExpandError> {
+fn stringify(out: &mut Out<'_>) -> Result<(), ExpandError> {
     let input = out.call.input();
-    let mut text = Buf::new_in(out.alloc);
-    stringified(input, out.alloc, &mut text)?;
+    let mut text = Buf::new();
+    stringified(input, &mut text)?;
     push_str_literal(out, text.as_str())
 }
 
@@ -1041,8 +1039,7 @@ fn stringify(out: &mut Out<'_, '_>) -> Result<(), ExpandError> {
 /// between two trees is decided when the second one starts. Also what an attribute's
 /// `= stringify!(..)` value reads to ([`crate::attr_value`]).
 pub(crate) fn stringified(
-    stream: &TokenStream<'_>,
-    alloc: Alloc<'_>,
+    stream: &TokenStream,
     into: &mut Buf,
 ) -> Result<(), ExpandError> {
     if let Some(token) = stream.unbalanced() {
@@ -1052,7 +1049,7 @@ pub(crate) fn stringified(
     // Per open group: whether its brace was written spaced. The tree before a group is not
     // needed once the group starts, so it is not kept.
     let mut levels = Vec::<bool>::new();
-    let mut scratch = Buf::new_in(alloc);
+    let mut scratch = Buf::new();
     let mut prev: Option<Printed> = None;
     let mut prev_joint_dot = false;
     for (at, token) in tokens.iter().enumerate() {
@@ -1211,7 +1208,7 @@ impl Printed {
 }
 
 /// `cfg!(predicate)`: `true` or `false`, each atom's outcome read ([`Recorder::cfg`]).
-fn cfg(out: &mut Out<'_, '_>, rec: &mut Recorder<'_, '_, impl ExpandCx>) -> Result<(), ExpandError> {
+fn cfg(out: &mut Out<'_>, rec: &mut Recorder<'_, impl ExpandCx>) -> Result<(), ExpandError> {
     let input = out.call.input();
     if input.is_empty() {
         return refuse(out, "`cfg!` takes a cfg predicate", None);
@@ -1226,7 +1223,7 @@ fn cfg(out: &mut Out<'_, '_>, rec: &mut Recorder<'_, '_, impl ExpandCx>) -> Resu
 /// A cfg predicate that is none (`cfg!(unix windows)`, `not(a, b)`): the builtin's own error
 /// at its input token. A failed ask stops the expansion instead.
 fn refuse_predicate(
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     error: CfgPredicateError<ExpandError>,
 ) -> Result<(), ExpandError> {
     let token = match error {
@@ -1245,8 +1242,8 @@ fn refuse_predicate(
 /// `line!()`, `column!()`, `file!()`, `module_path!()`: a placeholder and a [`Hole`] where the
 /// call is written; inside eager input, the value read.
 fn place(
-    out: &mut Out<'_, '_>,
-    rec: &mut Recorder<'_, '_, impl ExpandCx>,
+    out: &mut Out<'_>,
+    rec: &mut Recorder<'_, impl ExpandCx>,
     of: HoleOf,
 ) -> Result<(), ExpandError> {
     if !out.call.input().is_empty() {
@@ -1278,7 +1275,7 @@ fn place(
     // Recorded by now; an answer of the wrong kind stops the expansion, its reads with it.
     match (rec.place(ask)?, number) {
         (Place::Number(value), true) => {
-            let mut text = Buf::new_in(out.alloc);
+            let mut text = Buf::new();
             text.format_output(format_args!("{value}u32"))?;
             let kind = TokenKind::Literal {
                 kind: LitKind::Integer,
@@ -1297,7 +1294,7 @@ fn place(
 
 /// `panic!(..)` as `$crate::panic::panic_2021!(..)` or `panic_2015!`, by the call's panic
 /// edition; `unreachable!` alike.
-fn panic(out: &mut Out<'_, '_>, name: &str) -> Result<(), ExpandError> {
+fn panic(out: &mut Out<'_>, name: &str) -> Result<(), ExpandError> {
     let edition = out.call.site.panic_edition;
     let which = match (name, edition >= crate::tokens::Edition::E2021) {
         ("panic", true) => "panic_2021",
@@ -1316,7 +1313,7 @@ fn panic(out: &mut Out<'_, '_>, name: &str) -> Result<(), ExpandError> {
 }
 
 #[cfg(test)]
-fn test_builtin(which: BuiltinFn, alloc: Alloc<'_>) -> crate::MacroDefinition<'_> {
+fn test_builtin(which: BuiltinFn) -> crate::MacroDefinition {
     use blaze_id::{ContentId, CrateItemKey};
     use crate::{DefAt, DefSite, Edition, Export, LocalInner, MacroDefinition};
 
@@ -1327,16 +1324,16 @@ fn test_builtin(which: BuiltinFn, alloc: Alloc<'_>) -> crate::MacroDefinition<'_
         local_inner: LocalInner::No,
         transparency: None,
     };
-    MacroDefinition::builtin_fn(which, at, alloc)
+    MacroDefinition::builtin_fn(which, at)
 }
 
 #[cfg(test)]
 #[test]
 fn stringify_normalizes_only_identifiers_and_retains_rawness() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let input = crate::ok(crate::lex("cafe\u{301} r#e\u{301} \"e\u{301}\"e\u{301}", crate::Edition::E2021, alloc));
-    let mut text = Buf::new_in(alloc);
-    crate::ok(stringified(&input, alloc, &mut text));
+
+    let input = crate::ok(crate::lex("cafe\u{301} r#e\u{301} \"e\u{301}\"e\u{301}", crate::Edition::E2021));
+    let mut text = Buf::new();
+    crate::ok(stringified(&input, &mut text));
     assert_eq!(text.as_str(), "café r#é \"e\u{301}\"é");
     assert_eq!(input.text_at(0), "cafe\u{301}");
 }
@@ -1346,15 +1343,15 @@ fn stringify_normalizes_only_identifiers_and_retains_rawness() {
 fn concat_bytes_charges_the_escaped_repeat_and_prior_arguments() {
     use crate::{Call, CallSite, Edition, Expansion};
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let edition = Edition::E2021;
-    let def = test_builtin(BuiltinFn::ConcatBytes, alloc);
+    let def = test_builtin(BuiltinFn::ConcatBytes);
     // A zero byte spells four bytes. The repeat alone would fit exactly.
-    let mut source = Buf::new_in(alloc);
+    let mut source = Buf::new();
     crate::ok(source.format_output(format_args!("b'A', [0; {}]", crate::limit::OUTPUT_BYTES / 4)));
-    let input = crate::ok(crate::lex(source.as_str(), edition, alloc));
+    let input = crate::ok(crate::lex(source.as_str(), edition));
     let call = Call::fn_like(&input, CallSite::root(edition));
-    let mut out = Out { exp: Expansion::new_in(alloc), def: &def, call: &call, alloc };
+    let mut out = Out { exp: Expansion::new(), def: &def, call: &call };
     crate::ok(concat_bytes(&Args { stream: &input, from: None }, &mut out));
     assert!(out.exp.tokens.is_empty());
     assert!(matches!(out.exp.diagnostics.as_slice(), [Diagnostic::Builtin { at: Some(_), .. }]));
@@ -1365,11 +1362,11 @@ fn concat_bytes_charges_the_escaped_repeat_and_prior_arguments() {
 fn concat_bytes_consumes_many_distinct_array_trees() {
     use crate::{Call, CallSite, Edition, Expansion};
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let edition = Edition::E2021;
-    let def = test_builtin(BuiltinFn::ConcatBytes, alloc);
-    let mut source = Buf::new_in(alloc);
-    let mut expected = Buf::new_in(alloc);
+    let def = test_builtin(BuiltinFn::ConcatBytes);
+    let mut source = Buf::new();
+    let mut expected = Buf::new();
     // The first array alone crosses both the 16- and 32-word parser windows.
     source.push_char('[');
     for _ in 0..24 {
@@ -1381,9 +1378,9 @@ fn concat_bytes_consumes_many_distinct_array_trees() {
         source.push_str("[65, b'B'], [], [67u8; 2usize], b'D', ");
         expected.push_str("ABCCD");
     }
-    let input = crate::ok(crate::lex(source.as_str(), edition, alloc));
+    let input = crate::ok(crate::lex(source.as_str(), edition));
     let call = Call::fn_like(&input, CallSite::root(edition));
-    let mut out = Out { exp: Expansion::new_in(alloc), def: &def, call: &call, alloc };
+    let mut out = Out { exp: Expansion::new(), def: &def, call: &call };
     crate::ok(concat_bytes(&Args { stream: &input, from: None }, &mut out));
     assert!(out.exp.diagnostics.is_empty());
     assert_eq!(out.exp.tokens.text_at(0), expected.as_str());
@@ -1392,9 +1389,9 @@ fn concat_bytes_consumes_many_distinct_array_trees() {
         "[1; 2bogus]", "[1; 2f32]", "[1; -1]", "[1; 2 + 1]", "[1; 340282366920938463463374607431768211456]",
         "[-1]", "[1i8]", "[1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10], b'a'",
     ] {
-        let input = crate::ok(crate::lex(rejected, edition, alloc));
+        let input = crate::ok(crate::lex(rejected, edition));
         let call = Call::fn_like(&input, CallSite::root(edition));
-        let mut out = Out { exp: Expansion::new_in(alloc), def: &def, call: &call, alloc };
+        let mut out = Out { exp: Expansion::new(), def: &def, call: &call };
         crate::ok(concat_bytes(&Args { stream: &input, from: None }, &mut out));
         assert!(matches!(out.exp.diagnostics[..], [Diagnostic::Builtin { .. }]), "{rejected}");
     }
@@ -1405,18 +1402,18 @@ fn concat_bytes_consumes_many_distinct_array_trees() {
 fn include_preserves_inner_attributes_after_a_bom() {
     use crate::{Call, CallSite, Edition, Expansion};
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let edition = Edition::E2021;
-    let def = test_builtin(BuiltinFn::Include, alloc);
-    let input = TokenStream::new_in(alloc);
+    let def = test_builtin(BuiltinFn::Include);
+    let input = TokenStream::new();
     let call = Call::fn_like(&input, CallSite::root(edition));
     for source in [
         "\u{feff}#! /* comment */ [test]\nfn f() {}",
         "\u{feff}#!/bin/blaze\n#! /* comment */ [test]\nfn f() {}",
     ] {
-        let mut out = Out { exp: Expansion::new_in(alloc), def: &def, call: &call, alloc };
+        let mut out = Out { exp: Expansion::new(), def: &def, call: &call };
         crate::ok(included_tokens(&mut out, "m.rs", source));
-        let expected = crate::ok(crate::lex("#! /* comment */ [test]\nfn f() {}", edition, alloc));
+        let expected = crate::ok(crate::lex("#! /* comment */ [test]\nfn f() {}", edition));
         assert_eq!(out.exp.tokens, expected);
         assert_eq!(out.exp.tokens.text_at(3), "test");
     }

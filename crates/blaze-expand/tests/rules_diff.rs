@@ -21,7 +21,7 @@ use blaze_expand::{
     expand_prepared, lex, prepare,
 };
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
+
 use compare::{Difference, compare};
 
 struct NoCx;
@@ -30,7 +30,7 @@ impl ExpandCx for NoCx {
     fn env(&self, _: &str) -> Result<Option<&str>, HostError> {
         Ok(None)
     }
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
         Ok(false)
     }
     fn include(&self, _: &str, _: IncludeAs) -> Result<Included<'_>, HostError> {
@@ -39,21 +39,20 @@ impl ExpandCx for NoCx {
     fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
         Ok(Place::Number(1))
     }
-    fn run_proc_macro<'a>(
+    fn run_proc_macro(
         &self,
-        _: &MacroDefinition<'_>,
+        _: &MacroDefinition,
         _: ProcCall<'_>,
-        _: Alloc<'a>,
-    ) -> Result<Produced<'a>, HostError> {
+    ) -> Result<Produced, HostError> {
         Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Failed })
     }
 }
 
-fn tokens(text: &str, edition: Edition) -> TokenStream<'static> {
-    ok(lex(text, edition, blaze_own::testing::heap().alloc()), "the test's text lexes")
+fn tokens(text: &str, edition: Edition) -> TokenStream {
+    ok(lex(text, edition), "the test's text lexes")
 }
 
-fn def(body: &str, edition: Edition) -> MacroDefinition<'static> {
+fn def(body: &str, edition: Edition) -> MacroDefinition {
     let at = DefAt {
         site: DefSite { krate: CrateItemKey(ContentId([7; 32])), module: None },
         edition,
@@ -69,12 +68,12 @@ fn site(edition: Edition) -> CallSite {
 }
 
 /// `m!(input)` of `body`.
-fn expanded(body: &str, input: &str, edition: Edition) -> Result<Expanded<'static>, ExpandError> {
+fn expanded(body: &str, input: &str, edition: Edition) -> Result<Expanded, ExpandError> {
     let def = Box::leak(Box::new(def(body, edition)));
     let prepared = prepare(def)?;
     let input = Box::leak(Box::new(tokens(input, edition)));
     let call = Call::fn_like(input, site(edition));
-    expand_prepared(&prepared, &call, &NoCx, blaze_own::testing::heap().alloc())
+    expand_prepared(&prepared, &call, &NoCx)
 }
 
 /// The recorded expansions: one block a case, `== <case>` and then its rendering
@@ -91,7 +90,7 @@ fn recorded(case: &str) -> Option<&'static str> {
 }
 
 /// `m!(input)` expands as recorded; its result.
-fn agree(body: &str, input: &str, edition: Edition) -> Result<Expanded<'static>, ExpandError> {
+fn agree(body: &str, input: &str, edition: Edition) -> Result<Expanded, ExpandError> {
     let case = format!("m!({input}) of {body} in {edition:?}");
     let now = expanded(body, input, edition);
     let Some(then) = recorded(&case) else { panic!("{case}: no recorded expansion") };
@@ -99,7 +98,7 @@ fn agree(body: &str, input: &str, edition: Edition) -> Result<Expanded<'static>,
     now
 }
 
-fn words(result: &Result<Expanded<'static>, ExpandError>) -> Vec<String> {
+fn words(result: &Result<Expanded, ExpandError>) -> Vec<String> {
     match result {
         Ok(Expanded::Expansion(exp)) => {
             exp.diagnostics.iter().map(|d| compare::diagnostic(exp, d)).collect()
@@ -108,7 +107,7 @@ fn words(result: &Result<Expanded<'static>, ExpandError>) -> Vec<String> {
     }
 }
 
-fn text(result: &Result<Expanded<'static>, ExpandError>) -> String {
+fn text(result: &Result<Expanded, ExpandError>) -> String {
     match result {
         Ok(Expanded::Expansion(exp)) => (0..exp.tokens.len())
             .map(|at| match exp.tokens.tokens()[at].kind {
@@ -137,13 +136,13 @@ fn rules_and_their_errors_agree() {
     let out = agree("(a) => {}", "c", E21);
     assert_eq!(words(&out).len(), 1);
     // Leftover tokens and an empty input.
-    agree("(a) => {}", "a b", E21);
-    agree("() => { x }", "", E21);
+    let _ = agree("(a) => {}", "a b", E21);
+    let _ = agree("() => { x }", "", E21);
     // A binding used at the wrong depth, and a repetition with no variable.
     let out = agree("($($a:ident)*) => { $a }", "x y", E21);
     assert_eq!(words(&out).len(), 1, "`$a` outside its repetition");
-    agree("($($a:ident)*) => { $(x)* }", "p q", E21);
-    agree("($($a:ident)*) => { $($a)+ }", "", E21);
+    let _ = agree("($($a:ident)*) => { $(x)* }", "p q", E21);
+    let _ = agree("($($a:ident)*) => { $($a)+ }", "", E21);
     // An undeclared name is written as it is.
     assert_eq!(text(&agree("() => { $nope }", "", E21)), "$ nope");
 }
@@ -153,7 +152,7 @@ fn crate_and_hygiene_agree() {
     let out = agree("($x:ident) => { $crate::f($x); let y = $x; }", "z", E21);
     assert!(text(&out).starts_with("$crate"));
     // A name the definition writes and one the call gives keep their contexts.
-    agree("($e:expr) => { { let x = 1; $e + x } }", "x * 2", E21);
+    let _ = agree("($e:expr) => { { let x = 1; $e + x } }", "x * 2", E21);
 }
 
 #[test]
@@ -162,31 +161,31 @@ fn repetitions_agree() {
     let out = agree(body, "f: 1, 2 + 3; g: ; h: x.y()", E21);
     assert!(text(&out).contains("fn h"));
     // Separators: punctuation, glued punctuation, a literal, a lifetime.
-    agree("($($a:ident)=>*) => { $($a)=>* }", "a => b => c", E21);
-    agree("($($a:ident)::*) => { $($a)::* }", "a::b::c", E21);
-    agree("($($a:ident)'x*) => { $($a)'x* }", "a 'x b", E21);
-    agree("($($a:literal);*) => { [$($a),*] }", "1; \"s\"; 'c'", E21);
-    agree("($($a:tt)?) => { $($a)? }", "", E21);
-    agree("($($a:tt)?) => { $($a)? }", "!", E21);
+    let _ = agree("($($a:ident)=>*) => { $($a)=>* }", "a => b => c", E21);
+    let _ = agree("($($a:ident)::*) => { $($a)::* }", "a::b::c", E21);
+    let _ = agree("($($a:ident)'x*) => { $($a)'x* }", "a 'x b", E21);
+    let _ = agree("($($a:literal);*) => { [$($a),*] }", "1; \"s\"; 'c'", E21);
+    let _ = agree("($($a:tt)?) => { $($a)? }", "", E21);
+    let _ = agree("($($a:tt)?) => { $($a)? }", "!", E21);
     // Nested repetitions of different lengths.
-    agree("($( ($($x:tt)*) )*) => { $( [$($x)*] )* }", "(a b) () (c)", E21);
+    let _ = agree("($( ($($x:tt)*) )*) => { $( [$($x)*] )* }", "(a b) () (c)", E21);
 }
 
 #[test]
 fn fragments_agree() {
     let body = "($v:vis $i:ident $t:ty, $p:pat, $e:expr, $s:stmt, $b:block, $l:lifetime, \
         $m:meta, $pa:path, $lit:literal, $it:item, $tt:tt) => { $v $i $t $p $e $s $b $l $m $pa $lit $it $tt }";
-    agree(body, "pub(crate) x Vec<u8>, Some(_), a + b * c, let y = 2, { 1 }, 'a, \
+    let _ = agree(body, "pub(crate) x Vec<u8>, Some(_), a + b * c, let y = 2, { 1 }, 'a, \
         derive(Debug), a::b::<C>, -1, fn f() {}, [z]", E21);
     // An expression put before a method call and a type before `<`.
-    agree("($e:expr) => { $e.len() }", "a + b", E21);
-    agree("($e:expr) => { $e.len() }", "-1", E21);
-    agree("($t:ty) => { <$t>::f() }", "Vec<u8>", E21);
-    agree("($p:path) => { $p::f() }", "Vec<u8>", E21);
+    let _ = agree("($e:expr) => { $e.len() }", "a + b", E21);
+    let _ = agree("($e:expr) => { $e.len() }", "-1", E21);
+    let _ = agree("($t:ty) => { <$t>::f() }", "Vec<u8>", E21);
+    let _ = agree("($p:path) => { $p::f() }", "Vec<u8>", E21);
     // 2021 `expr` refuses `_` and `const`; 2024 takes them.
-    agree("($e:expr) => { $e }", "_", E21);
-    agree("($e:expr) => { $e }", "const { 1 }", Edition::E2024);
-    agree("($e:expr_2021) => { $e }", "_", Edition::E2024);
+    let _ = agree("($e:expr) => { $e }", "_", E21);
+    let _ = agree("($e:expr) => { $e }", "const { 1 }", Edition::E2024);
+    let _ = agree("($e:expr_2021) => { $e }", "_", Edition::E2024);
     // A fragment that does not parse.
     let out = agree("($t:ty) => {}", "+", E21);
     assert_eq!(words(&out).len(), 1);
@@ -200,10 +199,10 @@ fn metavariable_expressions_agree() {
         E21,
     );
     assert!(text(&out).ends_with('3'), "`${{count}}` of three: {}", text(&out));
-    agree("($($a:ident)*;)*) => {}", "", E21);
-    agree("($( $($a:ident)* );*) => { ${count($a, 0)} ${count($a, 1)} }", "a b; c", E21);
-    agree("($a:ident) => { ${concat($a, _x, 1)} }", "f", E21);
-    agree("($a:ident) => { ${concat($a, -)} }", "f", E21);
+    let _ = agree("($($a:ident)*;)*) => {}", "", E21);
+    let _ = agree("($( $($a:ident)* );*) => { ${count($a, 0)} ${count($a, 1)} }", "a b; c", E21);
+    let _ = agree("($a:ident) => { ${concat($a, _x, 1)} }", "f", E21);
+    let _ = agree("($a:ident) => { ${concat($a, -)} }", "f", E21);
 }
 
 #[test]
@@ -227,19 +226,19 @@ fn the_oracle_catches_planted_differences() {
     let fresh = || agree(body, "x, y", E21);
     let base = fresh();
     assert_eq!(compare(&base, &fresh()), None);
-    type Plant = fn(&mut blaze_expand::Expansion<'static>);
+    type Plant = fn(&mut blaze_expand::Expansion);
     let plants: [(&str, Plant); 5] = [
         ("drop the last token", |exp| {
             let len = exp.tokens.len() - 1;
-            exp.tokens = ok(exp.tokens.copy_in(0..len, blaze_own::testing::heap().alloc()), "copies");
+            exp.tokens = ok(exp.tokens.copy(0..len), "copies");
             exp.origins.truncate(len);
         }),
         ("make a token joint", |exp| {
-            let mut copy = TokenStream::new_in(blaze_own::testing::heap().alloc());
+            let mut copy = TokenStream::new();
             for at in 0..exp.tokens.len() {
                 ok(copy.push_from(&exp.tokens, at), "copies");
             }
-            let mut out = TokenStream::new_in(blaze_own::testing::heap().alloc());
+            let mut out = TokenStream::new();
             for at in 0..copy.len() {
                 let token = copy.tokens()[at];
                 let kind = match (at, token.kind) {

@@ -30,7 +30,7 @@ use blaze_expand::{
     expand_prepared, find_calls, lex, prepare,
 };
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
+
 
 /// Counts the bytes the process allocates.
 struct Counting;
@@ -74,7 +74,7 @@ impl ExpandCx for NoCx {
     fn env(&self, _: &str) -> Result<Option<&str>, HostError> {
         Ok(None)
     }
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
         Ok(false)
     }
     fn include(&self, _: &str, _: IncludeAs) -> Result<Included<'_>, HostError> {
@@ -83,12 +83,11 @@ impl ExpandCx for NoCx {
     fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
         Ok(Place::Number(1))
     }
-    fn run_proc_macro<'a>(
+    fn run_proc_macro(
         &self,
-        _: &MacroDefinition<'_>,
+        _: &MacroDefinition,
         _: ProcCall<'_>,
-        _: Alloc<'a>,
-    ) -> Result<Produced<'a>, HostError> {
+    ) -> Result<Produced, HostError> {
         Err(REFUSED)
     }
 }
@@ -105,7 +104,7 @@ struct Def {
 struct CallAt {
     krate: usize,
     name: String,
-    input: &'static TokenStream<'static>,
+    input: &'static TokenStream,
     file: usize,
     depth: u32,
 }
@@ -139,7 +138,7 @@ enum Baseline {
 }
 
 /// The last identifier of a path.
-fn last_ident(stream: &TokenStream<'_>, start: u32, end: u32) -> Option<String> {
+fn last_ident(stream: &TokenStream, start: u32, end: u32) -> Option<String> {
     (start..end)
         .rev()
         .find(|&at| matches!(stream.tokens()[wide(at)].kind, TokenKind::Ident { .. }))
@@ -151,13 +150,6 @@ fn leak<T>(value: T) -> &'static T {
 }
 
 fn main() {
-    // An entry that takes no grant yet (a plain `fn main`): the run's memory is one frame
-    // taken from the OS here, kept for the process's life since the leaked rows below hold
-    // what it made, and handed down.
-    let frame: &'static blaze_mem::Frame =
-        leak(ok(blaze_mem::Frame::with_reserve(1 << 36, blaze_mem::Tag::Expand)));
-    let erased: &'static blaze_own::Erased<&'static blaze_mem::Frame> = leak(blaze_own::Erased::new(frame));
-    let alloc: Alloc<'static> = erased.handle();
     // The panic and its frames on stdout, which the run prints whole.
     std::panic::set_hook(Box::new(|info| {
         let trace = std::backtrace::Backtrace::force_capture().to_string();
@@ -202,14 +194,14 @@ fn main() {
         files(&library.join(name).join("src"), &mut list);
         for path in list {
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            let Ok(stream) = lex(&text, Edition::E2024, alloc) else { continue };
-            let stream: &'static TokenStream<'static> = leak(stream);
+            let Ok(stream) = lex(&text, Edition::E2024) else { continue };
+            let stream: &'static TokenStream = leak(stream);
             let file = paths.len();
             paths.push(path);
-            let found = ok(find_calls(stream, alloc));
+            let found = ok(find_calls(stream));
             for call in found.iter() {
                 let inner = call.inner();
-                let input = ok(stream.copy_in(wide(inner.start)..wide(inner.end), alloc));
+                let input = ok(stream.copy(wide(inner.start)..wide(inner.end)));
                 match call.kind {
                     NestedKind::MacroRules => {
                         let Some(name_at) = call.name else { continue };
@@ -223,7 +215,7 @@ fn main() {
                             local_inner: LocalInner::No,
                             transparency: None,
                         };
-                        let def: &'static MacroDefinition<'static> = leak(MacroDefinition::rules(input, at));
+                        let def: &'static MacroDefinition = leak(MacroDefinition::rules(input, at));
                         match prepare(def) {
                             Ok(prepared) => defs.push(Def {
                                 krate,
@@ -255,14 +247,14 @@ fn main() {
     };
 
     // The run, breadth first over nested calls.
-    let mut pairs: Vec<(usize, &'static TokenStream<'static>)> = Vec::new();
+    let mut pairs: Vec<(usize, &'static TokenStream)> = Vec::new();
     let mut expanded = 0usize;
     let mut diagnosed = 0usize;
     let mut refused = 0usize;
     let mut queue: std::collections::VecDeque<CallAt> = calls.into_iter().collect();
     let top_calls = queue.len();
     let mut unresolved = 0usize;
-    let mut digests = vec![blaze_fnv::Fnv1a64::new(); defs.len()];
+    let mut digests = vec![compare::Fnv1a64::new(); defs.len()];
     const MAX_PAIRS: usize = 400_000;
     while let Some(call) = queue.pop_front() {
         let targets = resolve(call.krate, &call.name);
@@ -276,7 +268,7 @@ fn main() {
             }
             let def = &defs[idx];
             let fn_call = Call::fn_like(call.input, site());
-            let result = expand_prepared(&def.prepared, &fn_call, &NoCx, alloc);
+            let result = expand_prepared(&def.prepared, &fn_call, &NoCx);
             pairs.push((idx, call.input));
             digests[idx] = digests[idx].bytes(compare::render(&result).as_bytes());
             if let Err(error) = &result {
@@ -308,7 +300,7 @@ fn main() {
                     let Some(name) = last_ident(&exp.tokens, nested.path.start, nested.path.end) else { continue };
                     let inner = nested.inner();
                     let Ok(mut input) =
-                        exp.tokens.copy_in(wide(inner.start)..wide(inner.end), alloc)
+                        exp.tokens.copy(wide(inner.start)..wide(inner.end))
                     else {
                         continue;
                     };
@@ -378,14 +370,14 @@ fn main() {
         eprintln!("rules_core: no calls to measure");
         return;
     }
-    let run = |pairs: &[(usize, &'static TokenStream<'static>)]| {
+    let run = |pairs: &[(usize, &'static TokenStream)]| {
         let bytes0 = BYTES.load(Ordering::Relaxed);
         let start = Instant::now();
         let mut n = 0u64;
         for _ in 0..reps {
             for &(idx, input) in pairs {
                 let call = Call::fn_like(input, site());
-                let result = expand_prepared(&defs[idx].prepared, &call, &NoCx, alloc);
+                let result = expand_prepared(&defs[idx].prepared, &call, &NoCx);
                 std::hint::black_box(&result);
                 drop(result);
                 n += 1;
@@ -405,11 +397,11 @@ fn main() {
     let (rate, bytes, secs) = run(&pairs);
     // The floor: the expansion's tokens and origins written once, token by token, per call;
     // and in bytes, the expansion's tables at their lengths.
-    let results: Vec<Result<Expanded<'static>, ExpandError>> = pairs
+    let results: Vec<Result<Expanded, ExpandError>> = pairs
         .iter()
         .map(|&(idx, input)| {
             let call = Call::fn_like(input, site());
-            expand_prepared(&defs[idx].prepared, &call, &NoCx, alloc)
+            expand_prepared(&defs[idx].prepared, &call, &NoCx)
         })
         .collect();
     let start = Instant::now();
@@ -417,7 +409,7 @@ fn main() {
     for _ in 0..reps {
         for result in &results {
             if let Ok(Expanded::Expansion(exp)) = result {
-                let tokens = exp.tokens.copy_in(0..exp.tokens.len(), alloc);
+                let tokens = exp.tokens.copy(0..exp.tokens.len());
                 let origins = exp.origins.clone();
                 std::hint::black_box((&tokens, &origins));
             }

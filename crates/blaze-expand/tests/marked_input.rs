@@ -34,7 +34,7 @@ use blaze_expand::{
     HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, MarkOf, Place, PlaceOf, ProcCall, Produced, Raw, TokenKind, TokenOrigin, TokenStream, Transparency, call_key, expand, lex, lex_marked,
 };
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
+
 
 /// The crate that defines the macros (tracing's place in the tests).
 const TRACING: u8 = 7;
@@ -154,7 +154,7 @@ impl ExpandCx for NoReads {
         Ok(None)
     }
 
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
         Ok(false)
     }
 
@@ -166,13 +166,9 @@ impl ExpandCx for NoReads {
         Ok(Place::Number(1))
     }
 
-    fn run_proc_macro<'a>(&self, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>) -> Result<Produced<'a>, HostError> {
+    fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(NOT_ASKED)
     }
-}
-
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
 }
 
 fn site() -> CallSite {
@@ -183,9 +179,9 @@ fn tracing_site() -> DefSite {
     DefSite { krate: CrateItemKey(ContentId([TRACING; 32])), module: None }
 }
 
-fn rules(body: &str) -> MacroDefinition<'static> {
+fn rules(body: &str) -> MacroDefinition {
     let at = DefAt { site: tracing_site(), edition: Edition::E2021, export: Export::Local, local_inner: LocalInner::No, transparency: None };
-    MacroDefinition::rules(ok(lex(body, Edition::E2021, alloc()), "the definition lexes"), at)
+    MacroDefinition::rules(ok(lex(body, Edition::E2021), "the definition lexes"), at)
 }
 
 /// The mark the expansion that wrote the copied text gave its `$crate` words.
@@ -195,15 +191,15 @@ fn tracing_mark() -> TextMark {
 
 /// The tokens inside the tree `text` (delimiters included), lexed as blaze-zir's `ByName::input`
 /// cuts a call's input: by `lex`, or by `lex_marked` with a mark at each offset of `marked`.
-fn input(text: &str, marked: Option<&[u32]>) -> TokenStream<'static> {
+fn input(text: &str, marked: Option<&[u32]>) -> TokenStream {
     let whole = match marked {
-        None => ok(lex(text, Edition::E2021, alloc()), "the input lexes"),
+        None => ok(lex(text, Edition::E2021), "the input lexes"),
         Some(marked) => {
             let mark_at = |at: u32| marked.contains(&at).then(tracing_mark);
-            ok(lex_marked(text, Edition::E2021, &mark_at, alloc()), "the input lexes")
+            ok(lex_marked(text, Edition::E2021, &mark_at), "the input lexes")
         }
     };
-    ok(whole.copy_in(1..whole.len() - 1, alloc()), "the inside copies")
+    ok(whole.copy(1..whole.len() - 1), "the inside copies")
 }
 
 /// The offsets of each `$crate` in `text`: where the copy's column starts its row.
@@ -211,15 +207,15 @@ fn dollar_crates(text: &str) -> Vec<u32> {
     text.match_indices("$crate").map(|(at, _)| ok(u32::try_from(at), "a short text")).collect()
 }
 
-fn call(def: &MacroDefinition<'static>, input: &TokenStream<'static>) -> Expansion<'static> {
-    match ok(expand(def, &Call::fn_like(input, site()), &NoReads, alloc()), "the call expands") {
+fn call(def: &MacroDefinition, input: &TokenStream) -> Expansion {
+    match ok(expand(def, &Call::fn_like(input, site()), &NoReads), "the call expands") {
         Expanded::Expansion(expansion) => expansion,
         Expanded::NeedsExpanded(nested) => panic!("a `macro_rules!` call needs {} nested calls", nested.len()),
     }
 }
 
 /// Each diagnostic as its kind and, for a binding error, its message.
-fn diags(exp: &Expansion<'_>) -> Vec<String> {
+fn diags(exp: &Expansion) -> Vec<String> {
     exp.diagnostics
         .iter()
         .map(|d| {
@@ -233,7 +229,7 @@ fn diags(exp: &Expansion<'_>) -> Vec<String> {
 }
 
 /// The tokens as text, one space between each; invisible groups not shown.
-fn show(stream: &TokenStream<'_>) -> String {
+fn show(stream: &TokenStream) -> String {
     let mut out = Vec::new();
     for token in stream.tokens() {
         let text = stream.text_of(token);
@@ -343,7 +339,7 @@ fn the_reduced_fields_reach_fieldsets_base_case() {
         }
         let open = some(bang, "a recursive step has its `!`") + 1;
         let close = some(tokens.close_of(open), "the step's group closes");
-        let mut next = ok(tokens.copy_in(open + 1..close, alloc()), "the step's input copies");
+        let mut next = ok(tokens.copy(open + 1..close), "the step's input copies");
         next.seal(key);
         args = next;
     }

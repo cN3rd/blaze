@@ -2,8 +2,7 @@
 //! straight into the expansion with its origin, its context made once per source context.
 
 use crate::atoms::wide;
-use crate::frame::Frame;
-use blaze_own::Alloc;
+
 use alloc::vec::Vec as CapVec;
 use parser::SyntaxKind;
 
@@ -78,16 +77,16 @@ pub(crate) struct Scratch {
     text: Buf,
 }
 
-impl<'f> Scratch {
-    pub(crate) fn new_in(frame: &'f Frame) -> Self {
-        let alloc = Alloc::of(frame);
+impl Scratch {
+    pub(crate) fn new() -> Self {
+
         Scratch {
             stack: CapVec::new(),
             nesting: CapVec::new(),
             memo: CapVec::new(),
             slots: CapVec::new(),
             last: 0,
-            text: Buf::new_in(alloc),
+            text: Buf::new(),
         }
     }
 
@@ -98,7 +97,7 @@ impl<'f> Scratch {
     }
 
     /// The expansion back to `mark`, and the contexts made since forgotten.
-    pub(crate) fn truncate(&mut self, out: &mut Out<'_, '_>, mark: StreamMark) {
+    pub(crate) fn truncate(&mut self, out: &mut Out<'_>, mark: StreamMark) {
         if mark.tokens >= out.exp.tokens.len() {
             return;
         }
@@ -137,7 +136,7 @@ impl<'f> Scratch {
 /// Writes a token from `origin`, its context made once per source context.
 fn push(
     scratch: &mut Scratch,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     kind: TokenKind,
     text: WholeText<'_>,
     origin: TokenOrigin,
@@ -152,7 +151,7 @@ fn push(
 /// ([`copy::source_key`]): made once per source context, then found in the memo.
 fn memo_ctx(
     scratch: &mut Scratch,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     origin: TokenOrigin,
     key: (u8, u32),
 ) -> Result<Ctx, ExpandError> {
@@ -188,8 +187,8 @@ fn memo_ctx(
 
 fn push_def(
     scratch: &mut Scratch,
-    out: &mut Out<'_, '_>,
-    engine: &Engine<'_, '_, '_>,
+    out: &mut Out<'_>,
+    engine: &Engine<'_, '_>,
     tok: DefTok,
 ) -> Result<(), ExpandError> {
     let def = engine.def;
@@ -201,7 +200,7 @@ fn push_def(
 /// token by token: the oracle's other side. Both write equal tokens, contexts and origins.
 fn push_view(
     scratch: &mut Scratch,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     view: &View<'_>,
     toks: Toks,
     alone: bool,
@@ -299,7 +298,7 @@ enum Follower {
     Other,
 }
 
-fn follower(engine: &Engine<'_, '_, '_>, next: Option<Op>) -> Follower {
+fn follower(engine: &Engine<'_, '_>, next: Option<Op>) -> Follower {
     let Some(Op::Puncts { at, len }) = next else { return Follower::Other };
     let def = engine.def;
     match (def.char(at), len) {
@@ -313,12 +312,12 @@ fn follower(engine: &Engine<'_, '_, '_>, next: Option<Op>) -> Follower {
 /// Transcribes `arm`'s template with `bindings` into `out`: `Ok(None)` when it is written,
 /// `Ok(Some(error))` for the template's first error (what was written is the caller's to
 /// truncate).
-pub(crate) fn transcribe<'f, B: Copying>(
-    engine: &mut Engine<'_, '_, 'f>,
+pub(crate) fn transcribe< B: Copying>(
+    engine: &mut Engine<'_, '_>,
     arm: &Arm,
     view: &View<'_>,
     bindings: &B,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     scratch: &mut Scratch,
 ) -> Result<Result<Option<CallError>, ExpandError>, Bound> {
     scratch.stack.clear();
@@ -488,9 +487,9 @@ pub(crate) fn transcribe<'f, B: Copying>(
                             "metavariable expression `${count}` depth exceeds repetition nesting",
                         )))));
                     }
-                    let alloc = scratch.text.allocator();
+
                     let value = {
-                        count(bindings, binding, depth, &mut engine.budget, alloc)?
+                        count(bindings, binding, depth, &mut engine.budget)?
                     };
                     if let Err(error) = integer(scratch, out, value) {
                         return Ok(Err(error));
@@ -588,11 +587,11 @@ fn tt_run<B: Copying>(bindings: &B, nesting: &[Nesting], binder: u32) -> Option<
 /// iteration one for `$x` and one for the iteration's end, plus two for sizing the body),
 /// then every iteration's fragment copied in one run, each made `Alone` at its end.
 fn repeat_run<B: Values>(
-    engine: &mut Engine<'_, '_, '_>,
+    engine: &mut Engine<'_, '_>,
     view: &View<'_>,
     bindings: &B,
     scratch: &mut Scratch,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     run: Run<B::Node>,
     len: u32,
 ) -> Result<Result<(), ExpandError>, Bound> {
@@ -616,9 +615,9 @@ fn repeat_run<B: Values>(
 }
 
 fn separator(
-    engine: &Engine<'_, '_, '_>,
+    engine: &Engine<'_, '_>,
     scratch: &mut Scratch,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     sep: Sep,
 ) -> Result<(), ExpandError> {
     match sep {
@@ -637,7 +636,7 @@ fn separator(
 }
 
 /// An integer literal made at the call site.
-fn integer(scratch: &mut Scratch, out: &mut Out<'_, '_>, value: u32) -> Result<(), ExpandError> {
+fn integer(scratch: &mut Scratch, out: &mut Out<'_>, value: u32) -> Result<(), ExpandError> {
     let invalid = StreamError::TooLarge { table: Table::Text };
     let mut digits = [0u8; 10];
     let mut at = digits.len();
@@ -661,7 +660,6 @@ fn count<B: Values>(
     binding: B::Node,
     max: u32,
     budget: &mut super::Budget,
-    alloc: Alloc<'_>,
 ) -> Result<u32, Bound> {
     let mut storage = CapVec::<(B::Node, u32, u32, u32)>::new();
     let stack = &mut storage;
@@ -792,11 +790,11 @@ fn get_fragment<B: Values>(
 /// `$name`.
 #[expect(clippy::too_many_arguments, reason = "the transcriber's state, passed as its parts")]
 fn var<B: Copying>(
-    engine: &Engine<'_, '_, '_>,
+    engine: &Engine<'_, '_>,
     view: &View<'_>,
     bindings: &B,
     scratch: &mut Scratch,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     binder: u32,
     name: DefTok,
     follower: Follower,
@@ -814,11 +812,11 @@ fn var<B: Copying>(
         }
         Err(error) => return Ok(Some(error)),
     };
-    let invisible = |scratch: &mut Scratch, out: &mut Out<'_, '_>, open: bool| {
+    let invisible = |scratch: &mut Scratch, out: &mut Out<'_>, open: bool| {
         let kind = if open { TokenKind::Open(Delim::Invisible) } else { TokenKind::Close(Delim::Invisible) };
         push(scratch, out, kind, WholeText::of(""), id)
     };
-    let paren = |scratch: &mut Scratch, out: &mut Out<'_, '_>, open: bool| {
+    let paren = |scratch: &mut Scratch, out: &mut Out<'_>, open: bool| {
         let kind = if open { TokenKind::Open(Delim::Paren) } else { TokenKind::Close(Delim::Paren) };
         push(scratch, out, kind, WholeText::of(""), id)
     };
@@ -924,19 +922,19 @@ fn var<B: Copying>(
 
 /// `${concat(..)}`: one identifier made at the expression.
 #[expect(clippy::too_many_arguments, reason = "the transcriber's state, passed as its parts")]
-fn concat<'f, B: Values>(
-    engine: &mut Engine<'_, '_, 'f>,
+fn concat< B: Values>(
+    engine: &mut Engine<'_, '_>,
     view: &View<'_>,
     bindings: &B,
     scratch: &mut Scratch,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     start: u32,
     len: u32,
     func: DefTok,
 ) -> Result<Result<Option<CallError>, ExpandError>, Bound> {
     let def = engine.def;
     let mut err = None;
-    let mut text = core::mem::replace(&mut scratch.text, Buf::new_in(Alloc::of(engine.frame)));
+    let mut text = core::mem::replace(&mut scratch.text, Buf::new());
     text.clear();
     let end = start.checked_add(len).ok_or(Bound::Invalid)?;
     let elems = engine.program.concat.get(wide(start)..wide(end)).ok_or(Bound::Invalid)?;
@@ -994,7 +992,7 @@ fn concat<'f, B: Values>(
         text.push_output(piece).map_err(Bound::Stream)?;
     }
     // Composition can cross element boundaries (e.g. two Hangul jamo).
-    let mut normalized = Buf::new_in(Alloc::of(engine.frame));
+    let mut normalized = Buf::new();
     let mut s = Ident(text.as_str()).nfc(&mut normalized).map_err(Bound::Stream)?;
     if !rustc_lexer::is_ident(s) {
         let msg = Msg::Static("`${concat(..)}` is not generating a valid identifier");
@@ -1027,7 +1025,7 @@ fn unsuffixed(kind: TokenKind, text: &str) -> Result<&str, Bound> {
 /// `Spacing::Joint` punctuation) is made `JointHidden` where [`copy::joint`] says the call's
 /// input had them joint, else `Alone`. Decided at each write, so a token written again after a
 /// truncation ([`Scratch::truncate`]) decides it again.
-fn join_prev(out: &mut Out<'_, '_>, next: TokenOrigin) {
+fn join_prev(out: &mut Out<'_>, next: TokenOrigin) {
     let Some(prev) = out.exp.tokens.len().checked_sub(1) else { return };
     let Some(token) = out.exp.tokens.tokens().last() else { return };
     let kind = token.kind;

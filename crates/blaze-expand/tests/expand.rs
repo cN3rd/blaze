@@ -22,7 +22,7 @@ use blaze_expand::{
 use blaze_expand::{DefinitionError, DefinitionRecords, GuardedVec, stream_record_id};
 use blaze_format::Aligned;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::Alloc;
+
 use blaze_surface::{BuildError, MacroDefView};
 use blaze_sim::{Broke, Config, Tape};
 
@@ -88,13 +88,13 @@ impl TestCx {
 
 const FAILED: HostError = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Failed };
 
-fn proc_output<'a>(tokens: TokenStream<'a>, alloc: Alloc<'a>) -> Produced<'a> {
+fn proc_output(tokens: TokenStream) -> Produced {
     Produced {
         tokens,
-        origins: GuardedVec::empty(alloc),
-        reads: Reads::new_in(alloc),
-        diagnostics: GuardedVec::empty(alloc),
-        text: GuardedVec::empty(alloc),
+        origins: GuardedVec::empty(),
+        reads: Reads::new(),
+        diagnostics: GuardedVec::empty(),
+        text: GuardedVec::empty(),
     }
 }
 
@@ -104,8 +104,8 @@ impl ExpandCx for TestCx {
     }
 
     /// Reparse recorded predicates so bare booleans and raw names stay distinct.
-    fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError> {
-        cfg_predicate(predicate, blaze_own::testing::heap().alloc(), &mut |name, _| {
+    fn cfg(&self, predicate: &TokenStream) -> Result<bool, HostError> {
+        cfg_predicate(predicate, &mut |name, _| {
             Ok::<bool, ()>(self.cfgs.contains(&name))
         }).map_err(|_| HostError { ask: HostAsk::Cfg, why: HostWhy::Unreadable })
     }
@@ -126,19 +126,18 @@ impl ExpandCx for TestCx {
         })
     }
 
-    fn run_proc_macro<'a>(
+    fn run_proc_macro(
         &self,
-        def: &MacroDefinition<'_>,
+        def: &MacroDefinition,
         call: ProcCall<'_>,
-        alloc: Alloc<'a>,
-    ) -> Result<Produced<'a>, HostError> {
+    ) -> Result<Produced, HostError> {
         // The call carries the file `file!()` is answered with here ([`TestCx::place`]): what
         // `Span::file` answers (blaze-proc-macro server.rs). Every proc-macro test below
         // passing through here checks it.
         if call.file != Ok("src/lib.rs") {
             return Err(FAILED);
         }
-        let mut out = proc_output(TokenStream::new_in(alloc), alloc);
+        let mut out = proc_output(TokenStream::new());
         for at in 0..call.input.len() {
             out.tokens.push_from(call.input, at).map_err(|_| FAILED)?;
             out.origins.push(TokenOrigin::Input(u32::try_from(at).map_err(|_| FAILED)?));
@@ -188,19 +187,19 @@ fn site() -> CallSite {
     }
 }
 
-fn tokens(text: &str) -> TokenStream<'static> {
-    ok(lex(text, Edition::E2021, blaze_own::testing::heap().alloc()), "the test's text lexes")
+fn tokens(text: &str) -> TokenStream {
+    ok(lex(text, Edition::E2021), "the test's text lexes")
 }
 
-fn rules(body: &str, krate: u8) -> MacroDefinition<'static> {
+fn rules(body: &str, krate: u8) -> MacroDefinition {
     MacroDefinition::rules(tokens(body), at(krate))
 }
 
-fn builtin(which: BuiltinFn) -> MacroDefinition<'static> {
-    MacroDefinition::builtin_fn(which, at(1), blaze_own::testing::heap().alloc())
+fn builtin(which: BuiltinFn) -> MacroDefinition {
+    MacroDefinition::builtin_fn(which, at(1))
 }
 
-fn done(expanded: Result<Expanded<'static>, ExpandError>) -> Expansion<'static> {
+fn done(expanded: Result<Expanded, ExpandError>) -> Expansion {
     match ok(expanded, "the call expands") {
         Expanded::Expansion(expansion) => expansion,
         Expanded::NeedsExpanded(nested) => {
@@ -210,14 +209,14 @@ fn done(expanded: Result<Expanded<'static>, ExpandError>) -> Expansion<'static> 
 }
 
 /// Expands `m!(args)` of `def` where it is written.
-fn call_fn(def: &MacroDefinition<'static>, args: &str, cx: &TestCx) -> Expansion<'static> {
+fn call_fn(def: &MacroDefinition, args: &str, cx: &TestCx) -> Expansion {
     let input = tokens(args);
-    done(expand(def, &Call::fn_like(&input, site()), cx, blaze_own::testing::heap().alloc()))
+    done(expand(def, &Call::fn_like(&input, site()), cx))
 }
 
 /// The tokens as text, one space between each but between a joint punct and the punct it is
 /// joined to (`::` is one operator, `: :` two tokens); invisible groups not shown.
-fn show(stream: &TokenStream<'_>) -> String {
+fn show(stream: &TokenStream) -> String {
     let mut out = String::new();
     let mut joined = false;
     for token in stream.tokens() {
@@ -289,7 +288,7 @@ fn dollar_crate_carries_the_defining_crate() {
     assert_eq!(mark.of, MarkOf::This);
 }
 
-fn same_encoding(one: &Expansion<'_>, two: &Expansion<'_>) -> bool {
+fn same_encoding(one: &Expansion, two: &Expansion) -> bool {
     struct Encoding(GuardedVec<u8>);
 
     impl blaze_expand::Sink for Encoding {
@@ -298,9 +297,9 @@ fn same_encoding(one: &Expansion<'_>, two: &Expansion<'_>) -> bool {
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut left = { Encoding(GuardedVec::empty(alloc)) };
-    let mut right = { Encoding(GuardedVec::empty(alloc)) };
+
+    let mut left = { Encoding(GuardedVec::empty()) };
+    let mut right = { Encoding(GuardedVec::empty()) };
     one.encode(&mut left);
     two.encode(&mut right);
     left.0 == right.0
@@ -308,16 +307,16 @@ fn same_encoding(one: &Expansion<'_>, two: &Expansion<'_>) -> bool {
 
 /// `m!(args)` in `source` at whatever offset, its args cut out as the reader would.
 fn expand_in_source(
-    def: &MacroDefinition<'static>,
+    def: &MacroDefinition,
     source: &str,
     cx: &TestCx,
-) -> (Expansion<'static>, blaze_expand::ExpansionKey) {
+) -> (Expansion, blaze_expand::ExpansionKey) {
     let file = tokens(source);
-    let calls = ok(find_calls(&file, blaze_own::testing::heap().alloc()), "the file's calls are found");
+    let calls = ok(find_calls(&file), "the file's calls are found");
     let call = some(calls.iter().find(|it| it.kind == NestedKind::FnLike), "one call");
-    let input = ok(file.copy_in(call.inner().to_usize(), blaze_own::testing::heap().alloc()), "the args copy");
+    let input = ok(file.copy(call.inner().to_usize()), "the args copy");
     let call = Call::fn_like(&input, site());
-    let exp = done(expand(def, &call, cx, blaze_own::testing::heap().alloc()));
+    let exp = done(expand(def, &call, cx));
     let key = expansion_key(def, &call, &exp.reads);
     (exp, key)
 }
@@ -348,7 +347,7 @@ fn the_same_call_at_two_offsets_expands_equal() {
 
 /// The tokens of `stream` as (kind letter, text, joint) triples: `i` ident, `p` punct, `l`
 /// literal, `(`/`)` a group.
-fn shape(stream: &TokenStream<'_>) -> Vec<(char, String, bool)> {
+fn shape(stream: &TokenStream) -> Vec<(char, String, bool)> {
     stream
         .tokens()
         .iter()
@@ -381,10 +380,10 @@ fn a_ty_fragment_followed_by_as_matches() {
     // `u8` was joint with the `,` after it in the call; it is not joint with the `as` after it
     // here (a printer would write `u8as`, which `impl_int_cast!` matches no rule of).
     assert_no_glued_words(&exp.tokens);
-    let calls = ok(find_calls(&exp.tokens, blaze_own::testing::heap().alloc()), "the expansion's calls are found");
+    let calls = ok(find_calls(&exp.tokens), "the expansion's calls are found");
     assert_eq!(calls.len(), 2);
     for call in calls.iter() {
-        let mut input = ok(exp.tokens.copy_in(call.inner().to_usize(), blaze_own::testing::heap().alloc()), "the args copy");
+        let mut input = ok(exp.tokens.copy(call.inner().to_usize()), "the args copy");
         input.seal(ContentId([7; 32]));
         let inner = call_fn_tokens(&def, &input, &cx);
         assert!(inner.diagnostics.is_empty(), "{:?}: {:?}", show(&input), inner.diagnostics);
@@ -393,7 +392,7 @@ fn a_ty_fragment_followed_by_as_matches() {
 
 /// No identifier or literal is joint with an identifier or literal after it: written glued,
 /// two words would read as one (`Debugfor`, `u8as`).
-fn assert_no_glued_words(stream: &TokenStream<'_>) {
+fn assert_no_glued_words(stream: &TokenStream) {
     let tokens = shape(stream);
     for pair in tokens.windows(2) {
         let word = |t: &(char, String, bool)| t.0 == 'i' || t.0 == 'l';
@@ -401,8 +400,8 @@ fn assert_no_glued_words(stream: &TokenStream<'_>) {
     }
 }
 
-fn call_fn_tokens(def: &MacroDefinition<'static>, input: &TokenStream<'_>, cx: &TestCx) -> Expansion<'static> {
-    done(expand(def, &Call::fn_like(input, site()), cx, blaze_own::testing::heap().alloc()))
+fn call_fn_tokens(def: &MacroDefinition, input: &TokenStream, cx: &TestCx) -> Expansion {
+    done(expand(def, &Call::fn_like(input, site()), cx))
 }
 
 /// `core`'s `fmt_refs!` and `bitop_impls!` (an anonymous lifetime `'_` in the transcribed
@@ -477,17 +476,17 @@ fn concat_is_eager() {
     let cx = TestCx::new();
     let def = builtin(BuiltinFn::Concat);
     let input = tokens("\"x\", stringify!(y z)");
-    let first = ok(expand(&def, &Call::fn_like(&input, site()), &cx, blaze_own::testing::heap().alloc()), "expands");
+    let first = ok(expand(&def, &Call::fn_like(&input, site()), &cx), "expands");
     let Expanded::NeedsExpanded(nested) = first else { panic!("concat! lists its nested call") };
     assert_eq!(nested.len(), 1);
-    let inner = ok(input.copy_in(nested[0].inner().to_usize(), blaze_own::testing::heap().alloc()), "copies");
+    let inner = ok(input.copy(nested[0].inner().to_usize()), "copies");
     let stringify = builtin(BuiltinFn::Stringify);
     let inner_call = Call {
         kind: CallKind::FnLike { args: &inner },
         site: site(),
         eager: Eager { inside: Inside::EagerInput, answers: &[] },
     };
-    let answer = done(expand(&stringify, &inner_call, &cx, blaze_own::testing::heap().alloc()));
+    let answer = done(expand(&stringify, &inner_call, &cx));
     let key = expansion_key(&stringify, &inner_call, &answer.reads);
     let mut sealed = answer.tokens.clone();
     sealed.seal(key.0);
@@ -498,14 +497,14 @@ fn concat_is_eager() {
         site: site(),
         eager: Eager { inside: Inside::Plain, answers: &unsealed },
     };
-    assert!(matches!(expand(&def, &refused, &cx, blaze_own::testing::heap().alloc()), Err(ExpandError::Unsealed { .. })));
+    assert!(matches!(expand(&def, &refused, &cx), Err(ExpandError::Unsealed { .. })));
     let answers = [&sealed];
     let again = Call {
         kind: CallKind::FnLike { args: &input },
         site: site(),
         eager: Eager { inside: Inside::Plain, answers: &answers },
     };
-    let exp = done(expand(&def, &again, &cx, blaze_own::testing::heap().alloc()));
+    let exp = done(expand(&def, &again, &cx));
     assert_eq!(show(&exp.tokens), "\"xy z\"");
 }
 
@@ -523,7 +522,7 @@ fn cfg_reads_its_outcome() {
 
 #[test]
 fn raw_cfg_flags_survive_recording_and_replay() {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let absent = TestCx::new();
     let enabled = TestCx { cfgs: &["true", "false", "type"], ..TestCx::new() };
     for raw in ["r#true", "r#false", "r#type"] {
@@ -533,8 +532,8 @@ fn raw_cfg_flags_survive_recording_and_replay() {
         assert_eq!(reads.list().len(), 1);
         let read = some(reads.list().first(), "a raw flag reads one atom");
         assert_eq!((read.kind, reads.subject(read), read.answer), (ReadKind::Cfg, raw, ReadAnswer::Bool(false)));
-        assert_eq!(reads.hold(&absent, site().edition, alloc), Ok(Held::Holds));
-        assert_eq!(reads.hold(&enabled, site().edition, alloc), Ok(Held::Moved { read: 0 }));
+        assert_eq!(reads.hold(&absent, site().edition), Ok(Held::Holds));
+        assert_eq!(reads.hold(&enabled, site().edition), Ok(Held::Moved { read: 0 }));
     }
 }
 
@@ -643,11 +642,10 @@ fn include_tokens_walk_past_transparent_mark_for_hygiene_and_edition() {
     let def = MacroDefinition::builtin_fn(
         BuiltinFn::Include,
         DefAt { edition: Edition::E2024, ..at(0xC0) },
-        blaze_own::testing::heap().alloc(),
     );
-    let input = ok(lex("\"triple.rs\"", Edition::E2018, blaze_own::testing::heap().alloc()), "lex");
+    let input = ok(lex("\"triple.rs\"", Edition::E2018), "lex");
     let call = Call::fn_like(&input, CallSite { edition: Edition::E2018, panic_edition: Edition::E2018, ctx: Ctx::root(Edition::E2018) });
-    let exp = done(expand(&def, &call, &cx, blaze_own::testing::heap().alloc()));
+    let exp = done(expand(&def, &call, &cx));
     assert!(exp.diagnostics.is_empty(), "{:?}", exp.diagnostics);
     for i in 0..exp.tokens.len() {
         let h = exp.hygiene(i);
@@ -658,7 +656,7 @@ fn include_tokens_walk_past_transparent_mark_for_hygiene_and_edition() {
     // Layered case: a Transparent mark on top of a SemiOpaque outer mark resolves to the outer
     // SemiOpaque mark (both mark and edition), not the Transparent mark and not None.
     let outer_krate = CrateItemKey(ContentId([0xAA; 32]));
-    let mut nested_input = TokenStream::new_in(blaze_own::testing::heap().alloc());
+    let mut nested_input = TokenStream::new();
     let outer_ctx = ok(nested_input
         .context(blaze_expand::CtxNode {
             parent: Ctx::root(Edition::E2018),
@@ -680,7 +678,7 @@ fn include_tokens_walk_past_transparent_mark_for_hygiene_and_edition() {
         &nested_input,
         CallSite { edition: Edition::E2018, panic_edition: Edition::E2018, ctx: outer_ctx },
     );
-    let nested_exp = done(expand(&def, &nested_call, &cx, blaze_own::testing::heap().alloc()));
+    let nested_exp = done(expand(&def, &nested_call, &cx));
     let h = nested_exp.hygiene(0);
     assert_eq!(h.mark.map(|m| m.site.krate), Some(outer_krate));
     assert_eq!(h.edition, Edition::E2021);
@@ -808,7 +806,7 @@ fn line_is_a_hole_or_a_read_in_eager_input() {
         site: site(),
         eager: Eager { inside: Inside::EagerInput, answers: &[] },
     };
-    let exp = done(expand(&builtin(BuiltinFn::Line), &call, &cx, blaze_own::testing::heap().alloc()));
+    let exp = done(expand(&builtin(BuiltinFn::Line), &call, &cx));
     assert_eq!(show(&exp.tokens), "12u32");
     assert!(exp.holes.is_empty());
     assert_eq!(exp.reads.list()[0].answer, ReadAnswer::Number(12));
@@ -829,7 +827,7 @@ fn format_args_is_the_builtin_form() {
     assert_eq!(show(&exp.tokens), "builtin # format_args ( \"{}\\n\" , x )");
 }
 
-fn derive(which: BuiltinDerive, item: &str) -> Expansion<'static> {
+fn derive(which: BuiltinDerive, item: &str) -> Expansion {
     derive_with(which, item, DeriveFacts::PLAIN)
 }
 
@@ -849,7 +847,7 @@ fn an_items_attributes_are_walked_in_order() {
     let mut walk = blaze_expand::ItemAttrs::new(tokens(
         "#[inline] #[derive(Debug)] #[cfg_attr(unix, m::at(x), repr(C))] #[cfg(unix)] fn f() {}",
     ));
-    let next = |walk: &mut blaze_expand::ItemAttrs<'static>, atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, ()>| {
+    let next = |walk: &mut blaze_expand::ItemAttrs, atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, ()>| {
         match ok(walk.next(atom), "the attributes read") {
             blaze_expand::NextAttr::Call { path, attr } => Some((String::from(path.as_str()), attr)),
             blaze_expand::NextAttr::End => None,
@@ -942,7 +940,7 @@ fn an_attribute_macro_sees_the_attributes_a_later_cfg_attr_leaves() {
     );
 }
 
-fn attribute_words(t: &TokenStream<'_>, range: &core::ops::Range<u32>) -> String {
+fn attribute_words(t: &TokenStream, range: &core::ops::Range<u32>) -> String {
     range.clone().map(|at| t.text_at(ok(usize::try_from(at), "attribute token index"))).collect()
 }
 
@@ -950,8 +948,8 @@ fn attribute_words(t: &TokenStream<'_>, range: &core::ops::Range<u32>) -> String
 fn a_derive_attribute_names_its_paths() {
     let names = |attr: &str| {
         let t = tokens(attr);
-        let derive = { let alloc = t.allocator();
-            blaze_expand::derive_attr(&t, alloc)
+        let derive = {
+            blaze_expand::derive_attr(&t)
         };
         derive.map(|(constness, paths)| {
             let named: Vec<String> = paths.iter().map(|r| attribute_words(&t, r)).collect();
@@ -972,11 +970,10 @@ fn a_derive_attribute_names_its_paths() {
 fn a_cfg_attr_leaves_its_attributes_when_its_predicate_holds() {
     let metas = |attr: &str| {
         let t = tokens(attr);
-        let got = { let alloc = t.allocator();
+        let got = {
             blaze_expand::cfg_attr_metas(&t, &mut |name, value| -> Result<bool, ()> {
                 Ok(matches!((name, value), ("unix", None) | ("feature", Some("serde"))))
-            },
-            alloc)
+            })
         };
         got.map(|ranges| ranges.iter().map(|r| attribute_words(&t, r)).collect::<Vec<String>>())
     };
@@ -991,9 +988,9 @@ fn a_cfg_attr_leaves_its_attributes_when_its_predicate_holds() {
     assert_eq!(metas("#[derive(Clone)]"), Err(blaze_expand::CfgAttrError::NotCfgAttr));
     // The derive it leaves, read in place.
     let t = tokens("#[cfg_attr(unix, derive(Debug, ::core::hash::Hash))]");
-    let (constness, paths) = { let alloc = t.allocator();
-        let ranges = ok(blaze_expand::cfg_attr_metas(&t, &mut |_, _| -> Result<bool, ()> { Ok(true) }, alloc), "the predicate holds");
-        some(blaze_expand::derive_meta(&t, ranges[0].clone(), alloc), "a derive")
+    let (constness, paths) = {
+        let ranges = ok(blaze_expand::cfg_attr_metas(&t, &mut |_, _| -> Result<bool, ()> { Ok(true) }), "the predicate holds");
+        some(blaze_expand::derive_meta(&t, ranges[0].clone()), "a derive")
     };
     assert_eq!(constness, Constness::NotConst);
     assert_eq!(paths.len(), 2);
@@ -1006,9 +1003,9 @@ fn a_cfg_attr_leaves_its_attributes_when_its_predicate_holds() {
 fn derive_named_by_its_prelude_path_is_a_derive() {
     let derives = |text: &str| {
         let t = tokens(text);
-        { let alloc = t.allocator();
+        {
             let end = ok(u32::try_from(t.tokens().len() - 1), "short attribute");
-            blaze_expand::derive_meta(&t, 2..end, alloc).map(|(c, paths)| (c, paths.len()))
+            blaze_expand::derive_meta(&t, 2..end).map(|(c, paths)| (c, paths.len()))
         }
     };
     assert_eq!(derives("#[::core::prelude::v1::derive(Clone)]"), Some((Constness::NotConst, 1)));
@@ -1018,13 +1015,13 @@ fn derive_named_by_its_prelude_path_is_a_derive() {
     assert_eq!(derives("#[core::derive(Clone)]"), None);
 }
 
-fn derive_with(which: BuiltinDerive, item: &str, facts: DeriveFacts) -> Expansion<'static> {
+fn derive_with(which: BuiltinDerive, item: &str, facts: DeriveFacts) -> Expansion {
     let cx = TestCx::new();
-    let def = MacroDefinition::builtin_derive(which, at(1), blaze_own::testing::heap().alloc());
+    let def = MacroDefinition::builtin_derive(which, at(1));
     let item = tokens(item);
     let call =
         Call { kind: CallKind::Derive { item: &item, facts }, site: site(), eager: Eager::plain() };
-    done(expand(&def, &call, &cx, blaze_own::testing::heap().alloc()))
+    done(expand(&def, &call, &cx))
 }
 
 /// `#[global_allocator]` keeps the static as written and writes beside it the four symbols of
@@ -1036,9 +1033,9 @@ fn derive_with(which: BuiltinDerive, item: &str, facts: DeriveFacts) -> Expansio
 #[test]
 fn global_allocator_keeps_the_static_and_writes_the_four_symbols() {
     let cx = TestCx::new();
-    let def = MacroDefinition::builtin_attr(BuiltinAttr::GlobalAllocator, at(1), blaze_own::testing::heap().alloc());
+    let def = MacroDefinition::builtin_attr(BuiltinAttr::GlobalAllocator, at(1));
     let item = tokens("static A: T = T;");
-    let exp = done(expand(&def, &Call::attr(None, &item, site()), &cx, blaze_own::testing::heap().alloc()));
+    let exp = done(expand(&def, &Call::attr(None, &item, site()), &cx));
     assert!(exp.diagnostics.is_empty());
     let text = show(&exp.tokens);
     let layout = "$crate :: alloc :: Layout :: from_size_alignment_unchecked";
@@ -1079,7 +1076,7 @@ fn global_allocator_keeps_the_static_and_writes_the_four_symbols() {
     assert_eq!(a_inputs, 5, "the static's name and the four `&A`: {text}");
     // A fn is no allocator.
     let item = tokens("fn f() {}");
-    let exp = done(expand(&def, &Call::attr(None, &item, site()), &cx, blaze_own::testing::heap().alloc()));
+    let exp = done(expand(&def, &Call::attr(None, &item, site()), &cx));
     assert!(exp.tokens.tokens().is_empty());
     assert_eq!(exp.diagnostics.len(), 1);
     assert!(matches!(exp.diagnostics[0], Diagnostic::Builtin { .. }));
@@ -1100,7 +1097,7 @@ fn clone_of_a_copy_type_without_type_parameters_is_star_self() {
     assert!(text.contains("$crate :: clone :: Clone :: clone ( a_self )"), "{text}");
     // The facts are in the key.
     let item = tokens("struct S { a: u8 }");
-    let def = MacroDefinition::builtin_derive(BuiltinDerive::Clone, at(1), blaze_own::testing::heap().alloc());
+    let def = MacroDefinition::builtin_derive(BuiltinDerive::Clone, at(1));
     let call = |facts| Call {
         kind: CallKind::Derive { item: &item, facts },
         site: site(),
@@ -1222,7 +1219,7 @@ fn concat_reads_escapes() {
     assert_eq!(show(&exp.tokens), "\"aAB\\n'\"");
     // `"\x80"` is no Rust text (rustc's lexer refuses an escape past `\x7f` in a `str`), so
     // `lex` refuses it too; what `concat!` itself refuses is a byte string.
-    assert!(lex("\"\\x80\"", Edition::E2021, blaze_own::testing::heap().alloc()).is_err());
+    assert!(lex("\"\\x80\"", Edition::E2021).is_err());
     let bad = call_fn(&builtin(BuiltinFn::Concat), "b\"x\"", &cx);
     assert!(matches!(bad.diagnostics[..], [Diagnostic::Builtin { .. }]), "{:?}", bad.diagnostics);
 }
@@ -1241,17 +1238,17 @@ fn a_cfg_predicate_is_read_from_its_tokens() {
         })
     };
     let eval = |text: &str| {
-        let tokens = ok(lex(text, Edition::E2021, blaze_own::testing::heap().alloc()), "the predicate lexes");
+        let tokens = ok(lex(text, Edition::E2021), "the predicate lexes");
         let mut asked = Vec::new();
-        let out = cfg_predicate(&tokens, blaze_own::testing::heap().alloc(), &mut |n, v| {
+        let out = cfg_predicate(&tokens, &mut |n, v| {
             asked.push(n.to_string());
             set(n, v)
         });
         (out, asked)
     };
     let eval_ver = |text: &str| {
-        let tokens = ok(lex(text, Edition::E2021, blaze_own::testing::heap().alloc()), "the predicate lexes");
-        blaze_expand::cfg_predicate_with_version(&tokens, true, blaze_own::testing::heap().alloc(), &mut |n, v| set(n, v))
+        let tokens = ok(lex(text, Edition::E2021), "the predicate lexes");
+        blaze_expand::cfg_predicate_with_version(&tokens, true, &mut |n, v| set(n, v))
     };
     let cases = [
         ("unix", true),
@@ -1314,18 +1311,17 @@ fn a_cfg_predicate_unwraps_none_delim_groups_from_macro_captures() {
         exp.tokens.tokens().iter().any(|t| matches!(t.kind, TokenKind::Open(Delim::Invisible))),
         "expected invisible Delim::Invisible groups from :expr/:meta captures"
     );
-    let out = cfg_predicate(&exp.tokens, blaze_own::testing::heap().alloc(), &mut |name, value| -> Result<bool, ()> {
+    let out = cfg_predicate(&exp.tokens, &mut |name, value| -> Result<bool, ()> {
         Ok(matches!((name, value), ("feature", Some("gzip")) | ("unix", None)))
     });
     assert_eq!(out, Ok(true));
 
     let attr_def = rules("($s:expr) => { #[cfg_attr(all(feature = $s), derive(Debug))] };", 1);
     let attr_exp = call_fn(&attr_def, "\"gzip\"", &cx);
-    let metas = { let alloc = attr_exp.tokens.allocator();
+    let metas = {
         ok(blaze_expand::cfg_attr_metas(&attr_exp.tokens, &mut |name, value| -> Result<bool, ()> {
             Ok(matches!((name, value), ("feature", Some("gzip"))))
-        },
-        alloc), "cfg_attr with :expr capture parses")
+        }), "cfg_attr with :expr capture parses")
     };
     assert_eq!(metas.len(), 1);
 }
@@ -1369,15 +1365,15 @@ fn tri_atom(name: &str, value: Option<&str>) -> usize {
 fn a_cfg_predicate_in_three_values_agrees_with_two() {
     use blaze_expand::{Tri, cfg_predicate_tri};
     let tri_of = |text: &str, known: [Option<bool>; 4]| {
-        let tokens = ok(lex(text, Edition::E2021, blaze_own::testing::heap().alloc()), "the predicate lexes");
-        cfg_predicate_tri(&tokens, 0..tokens.tokens().len(), blaze_own::testing::heap().alloc(), &mut |n, v| match known[tri_atom(n, v)] {
+        let tokens = ok(lex(text, Edition::E2021), "the predicate lexes");
+        cfg_predicate_tri(&tokens, 0..tokens.tokens().len(), &mut |n, v| match known[tri_atom(n, v)] {
             Some(value) => Tri::of(value),
             None => Tri::Unknown,
         })
     };
     let two_of = |text: &str, set: [bool; 4]| {
-        let tokens = ok(lex(text, Edition::E2021, blaze_own::testing::heap().alloc()), "the predicate lexes");
-        cfg_predicate(&tokens, blaze_own::testing::heap().alloc(), &mut |n, v| Ok::<bool, ()>(set[tri_atom(n, v)]))
+        let tokens = ok(lex(text, Edition::E2021), "the predicate lexes");
+        cfg_predicate(&tokens, &mut |n, v| Ok::<bool, ()>(set[tri_atom(n, v)]))
     };
     blaze_sim::check(Config::cases(400), |tape: &Tape| {
         let text = drawn_predicate(tape, 3);
@@ -1434,11 +1430,11 @@ fn a_cfg_predicate_in_three_values_agrees_with_two() {
 /// crossterm-0.29.0), and the tokens equal the LF file's.
 #[test]
 fn a_crlf_file_lexes_as_its_lf_form() {
-    let crlf = ok(lex("let s = \"a \\\r\n   b\";\r\n", Edition::E2021, blaze_own::testing::heap().alloc()), "CRLF is normalized");
-    let lf = ok(lex("let s = \"a \\\n   b\";\n", Edition::E2021, blaze_own::testing::heap().alloc()), "the LF form lexes");
+    let crlf = ok(lex("let s = \"a \\\r\n   b\";\r\n", Edition::E2021), "CRLF is normalized");
+    let lf = ok(lex("let s = \"a \\\n   b\";\n", Edition::E2021), "the LF form lexes");
     assert_eq!(show(&crlf), show(&lf));
-    let doc_crlf = ok(lex("/// d\r\nfn f() {}", Edition::E2021, blaze_own::testing::heap().alloc()), "a CRLF doc comment lexes");
-    let doc_lf = ok(lex("/// d\nfn f() {}", Edition::E2021, blaze_own::testing::heap().alloc()), "the LF form lexes");
+    let doc_crlf = ok(lex("/// d\r\nfn f() {}", Edition::E2021), "a CRLF doc comment lexes");
+    let doc_lf = ok(lex("/// d\nfn f() {}", Edition::E2021), "the LF form lexes");
     assert_eq!(show(&doc_crlf), show(&doc_lf));
 }
 
@@ -1447,7 +1443,7 @@ fn an_attribute_call_takes_its_args_and_item() {
     let cx = TestCx::new();
     let krate = CrateItemKey(ContentId([9; 32]));
     let def =
-        ok(MacroDefinition::proc_macro(krate, ProcKind::Attr, "echo", &[], at(9), blaze_own::testing::heap().alloc()), "names fit");
+        ok(MacroDefinition::proc_macro(krate, ProcKind::Attr, "echo", &[], at(9)), "names fit");
     let args = tokens("x");
     let item = tokens("fn f() {}");
     let call = Call {
@@ -1455,7 +1451,7 @@ fn an_attribute_call_takes_its_args_and_item() {
         site: site(),
         eager: Eager::plain(),
     };
-    let exp = done(expand(&def, &call, &cx, blaze_own::testing::heap().alloc()));
+    let exp = done(expand(&def, &call, &cx));
     assert_eq!(show(&exp.tokens), "fn f ( ) { }");
     assert!(
         exp.origins
@@ -1465,7 +1461,7 @@ fn an_attribute_call_takes_its_args_and_item() {
     );
     assert_eq!(exp.reads.list()[0].kind, ReadKind::ProcMacro);
 
-    let wrong = expand(&def, &Call::fn_like(&args, site()), &cx, blaze_own::testing::heap().alloc());
+    let wrong = expand(&def, &Call::fn_like(&args, site()), &cx);
     assert!(matches!(
         wrong,
         Err(ExpandError::WrongCallKind { def: CallShape::Attr, call: CallShape::FnLike })
@@ -1473,13 +1469,13 @@ fn an_attribute_call_takes_its_args_and_item() {
 }
 
 /// `echo!(a b)` of a fn-like proc macro whose host also gives `emits`.
-fn echo(emits: &'static [Emit]) -> Result<Expanded<'static>, ExpandError> {
+fn echo(emits: &'static [Emit]) -> Result<Expanded, ExpandError> {
     let cx = TestCx { emits, ..TestCx::new() };
     let krate = CrateItemKey(ContentId([9; 32]));
     let def =
-        ok(MacroDefinition::proc_macro(krate, ProcKind::FnLike, "echo", &[], at(9), blaze_own::testing::heap().alloc()), "names fit");
+        ok(MacroDefinition::proc_macro(krate, ProcKind::FnLike, "echo", &[], at(9)), "names fit");
     let input = tokens("a b");
-    expand(&def, &Call::fn_like(&input, site()), &cx, blaze_own::testing::heap().alloc())
+    expand(&def, &Call::fn_like(&input, site()), &cx)
 }
 
 #[test]
@@ -1549,9 +1545,7 @@ fn the_closest_rule_is_named() {
     let cx = TestCx::new();
     let exp = call_fn(&rules("(a) => {}; (a b c) => {}", 1), "a b d", &cx);
     assert!(matches!(exp.diagnostics[..], [Diagnostic::NoRuleMatched { rules: 2, closest: Some(1), .. }]), "{:?}", exp.diagnostics);
-    let inline = blaze_own::Inline::<4096>::new();
-    let erased = blaze_own::Erased::new(&inline);
-    let failed = some(blaze_expand::Failed::of(&exp, erased.bump()), "no rule matched is a failure");
+    let failed = some(blaze_expand::Failed::of(&exp), "no rule matched is a failure");
     let shown = format!("{failed}");
     assert!(shown.contains("rule 2 of 2"), "{shown}");
 }
@@ -1568,7 +1562,7 @@ fn nested_calls_are_listed_not_expanded() {
 
 /// Expansions that between them use every column of the record: definition and call tokens
 /// under marks, nested calls, holes, reads, diagnostics with and without a place, and a rule.
-fn varied_expansions() -> Vec<Expansion<'static>> {
+fn varied_expansions() -> Vec<Expansion> {
     let cx = TestCx::new();
     vec![
         call_fn(&rules("($($x:ident),*) => { $(let $x = 1;)* foo!(2); }", 1), "a, b", &cx),
@@ -1612,35 +1606,35 @@ fn same_maps() -> blaze_expand::OriginMaps<'static> {
 #[test]
 fn an_expansion_record_reads_back_equal_and_rewrites_equal_bytes() {
     for exp in varied_expansions() {
-        let bytes = ok(exp.write_record(blaze_own::testing::arena(), &same_maps()), "its tokens make a token record");
-        let read = ok(Expansion::read_record(&bytes, blaze_own::testing::heap().alloc()), "a written record reads back");
+        let bytes = ok(exp.write_record( &same_maps()), "its tokens make a token record");
+        let read = ok(Expansion::read_record(&bytes), "a written record reads back");
         assert!(read == exp, "{exp:?} read back as {read:?}");
-        let again = ok(read.write_record(blaze_own::testing::arena(), &same_maps()), "its tokens make a token record");
+        let again = ok(read.write_record( &same_maps()), "its tokens make a token record");
         assert_eq!(again[..], bytes[..]);
         // A buffer cut short is refused, never read.
-        let cut = Expansion::<'static>::read_record(&bytes[..bytes.len() - 1], blaze_own::testing::heap().alloc());
+        let cut = Expansion::read_record(&bytes[..bytes.len() - 1]);
         assert!(cut.is_err());
     }
 }
 
 /// A definition's records, read back: the `MacroDef` and its streams, each aligned.
 fn read_back(
-    def: &MacroDefinition<'static>,
-    records: &DefinitionRecords<'static>,
-) -> Result<MacroDefinition<'static>, DefinitionError> {
+    def: &MacroDefinition,
+    records: &DefinitionRecords,
+) -> Result<MacroDefinition, DefinitionError> {
     let head = Aligned::copy_from(&records.def);
     let view = ok(MacroDefView::read(&head), "a written record");
     let body = records.body.as_ref().map(|(_, bytes)| Aligned::copy_from(bytes));
     let params = records.params.as_ref().map(|(_, bytes)| Aligned::copy_from(bytes));
     assert_eq!(view.head().content, def.content().0);
-    MacroDefinition::from(&view, body.as_deref(), params.as_deref(), blaze_own::testing::heap().alloc())
+    MacroDefinition::from(&view, body.as_deref(), params.as_deref())
 }
 
 #[test]
 fn a_macro_definition_reads_back_from_its_records() {
     let krate = CrateItemKey(ContentId([9; 32]));
     let derive =
-        ok(MacroDefinition::proc_macro(krate, ProcKind::Derive, "Serialize", &["serde", "allow"], at(9), blaze_own::testing::heap().alloc()), "names fit");
+        ok(MacroDefinition::proc_macro(krate, ProcKind::Derive, "Serialize", &["serde", "allow"], at(9)), "names fit");
     let foreign = CrateItemKey(ContentId([42; 32]));
     let defs = [
         rules("($x:expr) => { $x + 1 }", 1),
@@ -1648,13 +1642,13 @@ fn a_macro_definition_reads_back_from_its_records() {
         MacroDefinition::macro2(Some(tokens("$x:expr")), tokens("$x * 2"), at(2)),
         MacroDefinition::macro2(None, tokens("() => { $crate::Item }"), at(2)).with_dollar_crate(Some(foreign)),
         builtin(BuiltinFn::Concat),
-        MacroDefinition::builtin_derive(BuiltinDerive::Clone, at(1), blaze_own::testing::heap().alloc()),
+        MacroDefinition::builtin_derive(BuiltinDerive::Clone, at(1)),
         derive,
     ];
     let item = ItemKey(ContentId([5; 32]));
     for def in &defs {
         let name = def.proc_name().unwrap_or("m");
-        let records = ok(def.write(item, name, None, blaze_own::testing::heap().alloc()), "a small definition");
+        let records = ok(def.write(item, name, None), "a small definition");
         let read = ok(read_back(def, &records), "the records are one definition");
         assert_eq!(read.content(), def.content());
         assert_eq!(
@@ -1663,7 +1657,7 @@ fn a_macro_definition_reads_back_from_its_records() {
         );
         assert!(read.helpers().eq(def.helpers()) && read.proc_name() == def.proc_name());
         // Written again, the records are the same bytes (rule 25).
-        let again = ok(read.write(item, name, None, blaze_own::testing::heap().alloc()), "a small definition");
+        let again = ok(read.write(item, name, None), "a small definition");
         assert_eq!(again.def[..], records.def[..]);
     }
     // Control: a `dollar_crate` override produces a distinct `MacroContent` hash from `None`.
@@ -1672,19 +1666,19 @@ fn a_macro_definition_reads_back_from_its_records() {
     assert_eq!(plain_dollar.dollar_crate(), None);
     assert_eq!(defs[1].dollar_crate(), Some(foreign));
     // Control: a body record of another stream is refused by its digest, never read as the body.
-    let mut records = ok(defs[0].write(item, "m", None, blaze_own::testing::heap().alloc()), "a small definition");
-    let other = tokens("() => {}").write_record(blaze_own::testing::heap().alloc());
+    let mut records = ok(defs[0].write(item, "m", None), "a small definition");
+    let other = tokens("() => {}").write_record();
     records.body = Some((stream_record_id(&other), other));
     assert!(matches!(read_back(&defs[0], &records), Err(DefinitionError::Mismatch { .. })));
     // A proc macro written under a name that is not its export name is refused.
-    let renamed = defs[6].write(item, "Deserialize", None, blaze_own::testing::heap().alloc());
+    let renamed = defs[6].write(item, "Deserialize", None);
     assert!(matches!(renamed.err(), Some(BuildError::Disagrees { .. })));
 }
 
 #[test]
 fn an_expansion_record_refuses_a_token_entry_it_does_not_write() {
     let exp = call_fn(&builtin(BuiltinFn::Stringify), "a", &TestCx::new());
-    let mut bytes = ok(exp.write_record(blaze_own::testing::arena(), &same_maps()), "its tokens make a token record");
+    let mut bytes = ok(exp.write_record( &same_maps()), "its tokens make a token record");
     // The one token, an unsuffixed string literal standing alone: tag 2, kind 4 at bit 5.
     let word = (2u32 | 4 << 5).to_le_bytes();
     let at = some(bytes
@@ -1692,7 +1686,7 @@ fn an_expansion_record_refuses_a_token_entry_it_does_not_write() {
         .position(|it| it == word), "the string literal's entry is in the buffer");
     // Tag 7 names no token.
     bytes[at] = 7;
-    let refused = Expansion::<'static>::read_record(&bytes, blaze_own::testing::heap().alloc());
+    let refused = Expansion::read_record(&bytes);
     assert!(
         matches!(
             refused,
@@ -1724,7 +1718,7 @@ fn keys_follow_expansions(tape: &Tape, key_of: KeyOf) -> Result<(), Broke> {
     let call = Call::fn_like(&input, site());
     let run = |env: &'static [(&'static str, &'static str)]| {
         let cx = TestCx { env, files: &[], cfgs: &[], line: 1, emits: &[] };
-        let exp = done(expand(&def, &call, &cx, blaze_own::testing::heap().alloc()));
+        let exp = done(expand(&def, &call, &cx));
         let key = match key_of {
             KeyOf::Record => expansion_key(&def, &call, &exp.reads).0,
             KeyOf::CallOnly => call_key(&def, &call).0,
@@ -1741,13 +1735,9 @@ fn keys_follow_expansions(tape: &Tape, key_of: KeyOf) -> Result<(), Broke> {
 
 #[test]
 fn the_key_oracle_catches_a_key_blind_to_reads() {
-    blaze_sim::control(
-        Config::cases(64),
-        KeyOf::Record,
-        KeyOf::CallOnly,
-        "equal keys for unequal expansions",
-        keys_follow_expansions,
-    );
+    blaze_sim::check(Config::cases(64), |tape| keys_follow_expansions(tape, KeyOf::Record));
+    let verdict = blaze_sim::search(Config::cases(64), |tape| keys_follow_expansions(tape, KeyOf::CallOnly));
+    assert!(matches!(verdict, blaze_sim::Verdict::Failed(f) if f.failure.text == "equal keys for unequal expansions"));
 }
 
 /// `include_str!`'s path is relative to the file the call is in (core `macros/mod.rs`, the
@@ -1760,7 +1750,7 @@ fn the_key_oracle_catches_a_key_blind_to_reads() {
 fn an_include_path_is_relative_to_the_calling_file_and_stays_in_its_root() {
     use blaze_expand::{OutsideRoot, ReadRoot, SourceOrigin};
     let target = |origin, package, folder, written| {
-        blaze_expand::include_target(ReadRoot { origin, package }, folder, written, blaze_own::testing::heap().alloc())
+        blaze_expand::include_target(ReadRoot { origin, package }, folder, written)
             .map(|s| s.iter().copied().collect::<Vec<_>>().join("/"))
     };
     let member = |folder, written| target(SourceOrigin::Checkout, "crates/a", folder, written);
@@ -1794,8 +1784,8 @@ fn the_same_panic_takes_the_form_of_the_writing_crate_s_edition() {
     let def = builtin(BuiltinFn::Panic);
     let input = tokens("\"{}\", x");
     let at = |edition| CallSite { edition, panic_edition: edition, ctx: Ctx::root(edition) };
-    let old = done(expand(&def, &Call::fn_like(&input, at(Edition::E2018)), &cx, blaze_own::testing::heap().alloc()));
-    let new = done(expand(&def, &Call::fn_like(&input, at(Edition::E2021)), &cx, blaze_own::testing::heap().alloc()));
+    let old = done(expand(&def, &Call::fn_like(&input, at(Edition::E2018)), &cx));
+    let new = done(expand(&def, &Call::fn_like(&input, at(Edition::E2021)), &cx));
     assert_eq!(show(&old.tokens), "$crate :: panic :: panic_2015 ! ( \"{}\" , x )");
     assert_eq!(show(&new.tokens), "$crate :: panic :: panic_2021 ! ( \"{}\" , x )");
     // `assert!` with a message picks the same way (core's `assert!` is under `edition_panic`
@@ -1804,7 +1794,6 @@ fn the_same_panic_takes_the_form_of_the_writing_crate_s_edition() {
         &builtin(BuiltinFn::Assert),
         &Call::fn_like(&tokens("c, \"{}\", x"), at(Edition::E2018)),
         &cx,
-        blaze_own::testing::heap().alloc(),
     ));
     assert_eq!(show(&assert.tokens), "if ! ( c ) { $crate :: panic :: panic_2015 ! ( \"{}\" , x ) }");
 }
@@ -1849,7 +1838,7 @@ fn asm_expands_to_the_parser_s_typed_form_with_each_operand_s_kind() {
     let exp = call_fn(&builtin(BuiltinFn::Asm), text, &cx);
     assert!(exp.diagnostics.is_empty(), "{:?}", exp.diagnostics);
     assert!(show(&exp.tokens).starts_with("builtin # asm ( \"mov {0}, {1}\" ,"), "{}", show(&exp.tokens));
-    let words = blaze_expand::parser_words(&exp.tokens, blaze_own::testing::heap().alloc());
+    let words = blaze_expand::parser_words(&exp.tokens);
     let output = parser::PrefixEntryPoint::Expr.parse(parser::Tokens::new(&words.words, true));
     let (mut asm, mut options, mut abis) = (0, 0, 0);
     let mut operands: Vec<String> = Vec::new();
@@ -1897,7 +1886,7 @@ fn an_include_s_read_list_entry_is_root_relative() {
         fn env(&self, name: &str) -> Result<Option<&str>, HostError> {
             self.inner.env(name)
         }
-        fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError> {
+        fn cfg(&self, predicate: &TokenStream) -> Result<bool, HostError> {
             self.inner.cfg(predicate)
         }
         fn include(&self, _: &str, _: IncludeAs) -> Result<Included<'_>, HostError> {
@@ -1909,15 +1898,15 @@ fn an_include_s_read_list_entry_is_root_relative() {
         fn place(&self, what: PlaceOf) -> Result<Place<'_>, HostError> {
             self.inner.place(what)
         }
-        fn run_proc_macro<'a>(&self, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'a>) -> Result<Produced<'a>, HostError> {
-            self.inner.run_proc_macro(def, call, alloc)
+        fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+            self.inner.run_proc_macro(def, call)
         }
     }
     let written = "\"../../chainspec/src/genesis/dev.json\"";
     let found = Rooted { inner: TestCx::new(), answer: ("crates/chainspec/src/genesis/dev.json", true) };
     for which in [BuiltinFn::IncludeStr, BuiltinFn::IncludeBytes] {
         let input = tokens(written);
-        let exp = done(expand(&builtin(which), &Call::fn_like(&input, site()), &found, blaze_own::testing::heap().alloc()));
+        let exp = done(expand(&builtin(which), &Call::fn_like(&input, site()), &found));
         assert!(exp.diagnostics.is_empty(), "{:?}", exp.diagnostics);
         let read = exp.reads.list()[0];
         let subject = exp.reads.subject(&read);
@@ -1928,7 +1917,7 @@ fn an_include_s_read_list_entry_is_root_relative() {
     // A missing file is recorded absent under its root-relative path: creating it reruns.
     let missing = Rooted { inner: TestCx::new(), answer: ("crates/chainspec/x.json", false) };
     let input = tokens(written);
-    let exp = done(expand(&builtin(BuiltinFn::IncludeStr), &Call::fn_like(&input, site()), &missing, blaze_own::testing::heap().alloc()));
+    let exp = done(expand(&builtin(BuiltinFn::IncludeStr), &Call::fn_like(&input, site()), &missing));
     let read = exp.reads.list()[0];
     assert_eq!((exp.reads.subject(&read), read.answer), ("crates/chainspec/x.json", ReadAnswer::Absent));
     assert!(matches!(exp.diagnostics[..], [Diagnostic::Include { .. }]), "{:?}", exp.diagnostics);
@@ -1936,7 +1925,7 @@ fn an_include_s_read_list_entry_is_root_relative() {
     for bad in ["/Users/me/tempo/crates/x.json", "crates/../x.json", "crates//x.json", ""] {
         let host = Rooted { inner: TestCx::new(), answer: (bad, true) };
         let input = tokens(written);
-        let refused = expand(&builtin(BuiltinFn::IncludeStr), &Call::fn_like(&input, site()), &host, blaze_own::testing::heap().alloc());
+        let refused = expand(&builtin(BuiltinFn::IncludeStr), &Call::fn_like(&input, site()), &host);
         assert!(
             matches!(refused, Err(ExpandError::Host(HostError { ask: HostAsk::Include, why: HostWhy::Unreadable }))),
             "{bad:?}: {:?}",
@@ -1973,7 +1962,7 @@ fn expr_fragment_keeps_outer_attrs_outside_synthetic_parens() {
 }
 
 /// Helper: expands `stringify!(input_stream)` and returns the unquoted string literal text.
-fn stringify_stream(input: &TokenStream<'_>, cx: &TestCx) -> String {
+fn stringify_stream(input: &TokenStream, cx: &TestCx) -> String {
     let mut sealed = input.clone();
     sealed.seal(ContentId([9; 32]));
     let exp = call_fn_tokens(&builtin(BuiltinFn::Stringify), &sealed, cx);
@@ -1993,7 +1982,7 @@ fn stringify_stream(input: &TokenStream<'_>, cx: &TestCx) -> String {
 #[test]
 fn for_each_op_define_stringify_matches_rustc() {
     let cx = TestCx::new();
-    let alloc = blaze_own::testing::heap().alloc();
+
     let for_each_op = rules(
         "($m:ident) => { $m! { \
             xadd32 = Xadd32 { operands: BinaryOperands<XReg> }; \
@@ -2010,20 +1999,20 @@ fn for_each_op_define_stringify_matches_rustc() {
 
     let step1 = call_fn(&for_each_op, "define", &cx);
     assert!(step1.diagnostics.is_empty(), "{:?}", step1.diagnostics);
-    let calls1 = ok(find_calls(&step1.tokens, alloc), "finds `define!` call");
+    let calls1 = ok(find_calls(&step1.tokens), "finds `define!` call");
     assert_eq!(calls1.len(), 1);
-    let mut define_input = ok(step1.tokens.copy_in(calls1[0].inner().to_usize(), alloc), "copies");
+    let mut define_input = ok(step1.tokens.copy(calls1[0].inner().to_usize()), "copies");
     define_input.seal(ContentId([7; 32]));
 
     let step2 = call_fn_tokens(&define, &define_input, &cx);
     assert!(step2.diagnostics.is_empty(), "{:?}", step2.diagnostics);
-    let calls2 = ok(find_calls(&step2.tokens, alloc), "finds `stringify!` calls");
+    let calls2 = ok(find_calls(&step2.tokens), "finds `stringify!` calls");
     assert_eq!(calls2.len(), 2);
 
     let results: Vec<String> = calls2
         .iter()
         .map(|call| {
-            let arg = ok(step2.tokens.copy_in(call.inner().to_usize(), alloc), "copies");
+            let arg = ok(step2.tokens.copy(call.inner().to_usize()), "copies");
             stringify_stream(&arg, &cx)
         })
         .collect();
@@ -2110,7 +2099,6 @@ fn include_tokens_carry_call_site_ctx_without_core_mark() {
             local_inner: LocalInner::No,
             transparency: None,
         },
-        blaze_own::testing::heap().alloc(),
     );
     let cx = TestCx {
         files: &[(
@@ -2122,7 +2110,7 @@ fn include_tokens_carry_call_site_ctx_without_core_mark() {
 
     // Direct call from crate B at root context: included tokens carry no mark at all (never `core`).
     let input = tokens("\"src/triple.rs\"");
-    let exp = done(expand(&include_def, &Call::fn_like(&input, site()), &cx, blaze_own::testing::heap().alloc()));
+    let exp = done(expand(&include_def, &Call::fn_like(&input, site()), &cx));
     assert!(exp.diagnostics.is_empty(), "{:?}", exp.diagnostics);
     assert!(exp.tokens.contexts().is_empty(), "include! must not push core::include's mark");
     assert!(exp.origins.iter().all(|it| *it == TokenOrigin::Made(Transparency::Transparent)));
@@ -2133,8 +2121,8 @@ fn include_tokens_carry_call_site_ctx_without_core_mark() {
 
     // Nested call where the `include!` call site itself carries crate B's `SemiOpaque` mark:
     // included tokens inherit the call site's context (crate B), never `core`.
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut marked_input = ok(lex("\"src/triple.rs\"", Edition::E2021, alloc), "lexes");
+
+    let mut marked_input = ok(lex("\"src/triple.rs\"", Edition::E2021), "lexes");
     let caller_mark = Mark {
         of: MarkOf::Outer(ContentId([9; 32])),
         transparency: Transparency::SemiOpaque,
@@ -2145,7 +2133,7 @@ fn include_tokens_carry_call_site_ctx_without_core_mark() {
     let call_ctx = ok(marked_input
         .context(CtxNode { parent: Ctx::root(Edition::E2021), mark: caller_mark }), "context");
     let nested_site = CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: call_ctx };
-    let nested_exp = done(expand(&include_def, &Call::fn_like(&marked_input, nested_site), &cx, alloc));
+    let nested_exp = done(expand(&include_def, &Call::fn_like(&marked_input, nested_site), &cx));
     assert!(nested_exp.diagnostics.is_empty(), "{:?}", nested_exp.diagnostics);
     for i in 0..nested_exp.tokens.len() {
         assert_eq!(nested_exp.hygiene(i).mark, Some(caller_mark));
@@ -2158,7 +2146,7 @@ fn include_tokens_carry_call_site_ctx_without_core_mark() {
 fn non_transparent_mark_skips_transparent_and_preserves_semi_opaque_and_opaque() {
     use blaze_expand::{CtxNode, Mark, Transparency, body_words};
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let krate_a = CrateItemKey(ContentId([10; 32]));
     let krate_b = CrateItemKey(ContentId([20; 32]));
     let krate_c = CrateItemKey(ContentId([30; 32]));
@@ -2199,7 +2187,7 @@ fn non_transparent_mark_skips_transparent_and_preserves_semi_opaque_and_opaque()
         local_inner: false,
     };
 
-    let mut stream = TokenStream::new_in(alloc);
+    let mut stream = TokenStream::new();
     let root = Ctx::root(Edition::E2021);
     let only_transparent = ok(stream.context(CtxNode { parent: root, mark: transparent_a }), "ctx");
     let semi_ctx = ok(stream.context(CtxNode { parent: root, mark: semi_b }), "ctx");
@@ -2259,7 +2247,7 @@ fn non_transparent_mark_skips_transparent_and_preserves_semi_opaque_and_opaque()
     ok(stream.ident("$crate", transparent_over_semi), "push");
     ok(stream.ident("$crate", transparent_2024_over_semi_2021), "push");
     ok(stream.ident("$crate", transparent_over_opaque), "push");
-    let body = body_words(&stream, ContentId([99; 32]), alloc);
+    let body = body_words(&stream, ContentId([99; 32]));
     assert_eq!(body.words.len(), 4);
     assert_eq!(body.words[0].hygiene, 0);
     assert_eq!(body.words[0].mark, Some(TextMark::of(transparent_a)));
@@ -2280,7 +2268,7 @@ fn non_transparent_mark_skips_transparent_and_preserves_semi_opaque_and_opaque()
 #[test]
 fn include_text_mark_and_body_words_preserve_caller_edition() {
     use blaze_expand::{CtxNode, Mark, Transparency, body_words, local_hygiene, origin_column::TextMark};
-    let alloc = blaze_own::testing::heap().alloc();
+
     let cx = TestCx {
         files: &[("inc.rs", b"match self { Self::A(ref mut x) => *x }")],
         ..TestCx::new()
@@ -2291,20 +2279,19 @@ fn include_text_mark_and_body_words_preserve_caller_edition() {
     let def_2024 = MacroDefinition::builtin_fn(
         BuiltinFn::Include,
         DefAt { edition: Edition::E2024, ..at(0xC0) },
-        alloc,
     );
-    let input_2021 = ok(lex("\"inc.rs\"", Edition::E2021, alloc), "lex");
+    let input_2021 = ok(lex("\"inc.rs\"", Edition::E2021), "lex");
     let call_2021 = Call::fn_like(
         &input_2021,
         CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) },
     );
-    let exp_2021 = done(expand(&def_2024, &call_2021, &cx, alloc));
+    let exp_2021 = done(expand(&def_2024, &call_2021, &cx));
     assert!(exp_2021.diagnostics.is_empty(), "{:?}", exp_2021.diagnostics);
     for i in 0..exp_2021.tokens.len() {
         assert_eq!(exp_2021.text_mark_of(i, ContentId([1; 32])), None, "E2024 include! in E2021 caller must leave text_mark_of None");
         assert_eq!(exp_2021.hygiene(i).edition, Edition::E2021);
     }
-    let bw_2021 = body_words(&exp_2021.tokens, ContentId([1; 32]), alloc);
+    let bw_2021 = body_words(&exp_2021.tokens, ContentId([1; 32]));
     assert!(bw_2021.words.iter().all(|w| w.mark.is_none()));
 
     // 2. E2021 `include!` invoked from E2024 caller -> `text_mark_of` and `body_words` carry `None`
@@ -2312,26 +2299,25 @@ fn include_text_mark_and_body_words_preserve_caller_edition() {
     let def_2021 = MacroDefinition::builtin_fn(
         BuiltinFn::Include,
         DefAt { edition: Edition::E2021, ..at(0xC1) },
-        alloc,
     );
-    let input_2024 = ok(lex("\"inc.rs\"", Edition::E2024, alloc), "lex");
+    let input_2024 = ok(lex("\"inc.rs\"", Edition::E2024), "lex");
     let call_2024 = Call::fn_like(
         &input_2024,
         CallSite { edition: Edition::E2024, panic_edition: Edition::E2024, ctx: Ctx::root(Edition::E2024) },
     );
-    let exp_2024 = done(expand(&def_2021, &call_2024, &cx, alloc));
+    let exp_2024 = done(expand(&def_2021, &call_2024, &cx));
     assert!(exp_2024.diagnostics.is_empty(), "{:?}", exp_2024.diagnostics);
     for i in 0..exp_2024.tokens.len() {
         assert_eq!(exp_2024.text_mark_of(i, ContentId([2; 32])), None, "E2021 include! in E2024 caller must leave text_mark_of None");
         assert_eq!(exp_2024.hygiene(i).edition, Edition::E2024);
     }
-    let bw_2024 = body_words(&exp_2024.tokens, ContentId([2; 32]), alloc);
+    let bw_2024 = body_words(&exp_2024.tokens, ContentId([2; 32]));
     assert!(bw_2024.words.iter().all(|w| w.mark.is_none()));
 
     // 3. `include!` invoked from a `Transparent(E2021)` proc-macro context over `Ctx::root(E2024)`
     //    walks past the transparent mark so included file tokens keep caller E2024 (`None`),
     //    not the proc-macro's E2021.
-    let mut trans_input = TokenStream::new_in(alloc);
+    let mut trans_input = TokenStream::new();
     let proc_mark = Mark {
         of: MarkOf::Outer(ContentId([0xD0; 32])),
         transparency: Transparency::Transparent,
@@ -2347,7 +2333,7 @@ fn include_text_mark_and_body_words_preserve_caller_edition() {
         &trans_input,
         CallSite { edition: Edition::E2024, panic_edition: Edition::E2024, ctx: trans_ctx },
     );
-    let exp_trans = done(expand(&def_2021, &trans_call, &cx, alloc));
+    let exp_trans = done(expand(&def_2021, &trans_call, &cx));
     assert!(exp_trans.diagnostics.is_empty(), "{:?}", exp_trans.diagnostics);
     for i in 0..exp_trans.tokens.len() {
         assert_eq!(exp_trans.text_mark_of(i, ContentId([3; 32])), None, "include! inside Transparent proc-macro must inherit caller root E2024");
@@ -2356,7 +2342,7 @@ fn include_text_mark_and_body_words_preserve_caller_edition() {
 
     // 4. `include!` invoked from `Transparent(E2024)` over `SemiOpaque(E2021)` preserves the
     //    enclosing `SemiOpaque(E2021)` mark and strips the transparent layer.
-    let mut layered_input = TokenStream::new_in(alloc);
+    let mut layered_input = TokenStream::new();
     let semi_mark = Mark {
         of: MarkOf::Outer(ContentId([0xE0; 32])),
         transparency: Transparency::SemiOpaque,
@@ -2381,7 +2367,7 @@ fn include_text_mark_and_body_words_preserve_caller_edition() {
         &layered_input,
         CallSite { edition: Edition::E2018, panic_edition: Edition::E2018, ctx: layered_ctx },
     );
-    let exp_layered = done(expand(&def_2024, &layered_call, &cx, alloc));
+    let exp_layered = done(expand(&def_2024, &layered_call, &cx));
     assert!(exp_layered.diagnostics.is_empty(), "{:?}", exp_layered.diagnostics);
     let layered_key = ContentId([4; 32]);
     for i in 0..exp_layered.tokens.len() {
@@ -2393,7 +2379,7 @@ fn include_text_mark_and_body_words_preserve_caller_edition() {
 #[test]
 fn lex_marked_preserves_transparent_edition_without_folding_dollar_crate() {
     use blaze_expand::{Transparency, origin_column::TextMark};
-    let alloc = blaze_own::testing::heap().alloc();
+
     let site = DefSite { krate: CrateItemKey(ContentId([41; 32])), module: None };
     let transparent_2021 = TextMark { site, transparency: Transparency::Transparent, edition: Edition::E2021, local_inner: false, hygiene: 0 };
     let semi_2021 = TextMark { site, transparency: Transparency::SemiOpaque, edition: Edition::E2021, local_inner: false, hygiene: 0 };
@@ -2401,7 +2387,7 @@ fn lex_marked_preserves_transparent_edition_without_folding_dollar_crate() {
     let text = "$crate::Foo";
     // Transparent mark: `$` and `crate` remain two tokens (same as unmarked), while preserving
     // the transparent mark's edition via `text_mark_of`.
-    let ts_trans = ok(blaze_expand::lex_marked(text, Edition::E2024, &|_| Some(transparent_2021), alloc), "lex transparent");
+    let ts_trans = ok(blaze_expand::lex_marked(text, Edition::E2024, &|_| Some(transparent_2021)), "lex transparent");
     assert_eq!(ts_trans.len(), 5, "transparent `$crate::Foo` stays `$`, `crate`, `:`, `:`, `Foo`");
     assert!(matches!(ts_trans.tokens()[0].kind, TokenKind::Punct { char: '$', .. }));
     assert_eq!(ts_trans.text_at(1), "crate");
@@ -2409,7 +2395,7 @@ fn lex_marked_preserves_transparent_edition_without_folding_dollar_crate() {
     assert_eq!(ts_trans.non_transparent_mark(ts_trans.tokens()[0].ctx), None);
 
     // Control: SemiOpaque mark folds `$` + `crate` into one `$crate` identifier.
-    let ts_semi = ok(blaze_expand::lex_marked(text, Edition::E2024, &|_| Some(semi_2021), alloc), "lex semi");
+    let ts_semi = ok(blaze_expand::lex_marked(text, Edition::E2024, &|_| Some(semi_2021)), "lex semi");
     assert_eq!(ts_semi.len(), 4, "semi-opaque `$crate::Foo` folds to `$crate`, `:`, `:`, `Foo`");
     assert_eq!(ts_semi.text_at(0), "$crate");
     assert_eq!(
@@ -2427,7 +2413,7 @@ fn nested_transparent_proc_macro_over_semi_opaque_call_site_preserves_innermost_
 
     struct EmitRefMut(Edition);
     impl ExpandCx for EmitRefMut {
-        fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+        fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
             Err(HostError { ask: HostAsk::Cfg, why: HostWhy::Refused })
         }
         fn env(&self, _: &str) -> Result<Option<&str>, HostError> {
@@ -2439,9 +2425,9 @@ fn nested_transparent_proc_macro_over_semi_opaque_call_site_preserves_innermost_
         fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
             Err(HostError { ask: HostAsk::Place, why: HostWhy::Refused })
         }
-        fn run_proc_macro<'a>(&self, _: &MacroDefinition<'_>, _: ProcCall<'_>, alloc: Alloc<'a>) -> Result<Produced<'a>, HostError> {
-            let tokens = ok(lex("ref mut arg", self.0, alloc), "lex");
-            let mut out = proc_output(tokens, alloc);
+        fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
+            let tokens = ok(lex("ref mut arg", self.0), "lex");
+            let mut out = proc_output(tokens);
             for _ in out.tokens.tokens() {
                 out.origins.push(TokenOrigin::Made(Transparency::Transparent));
             }
@@ -2449,7 +2435,7 @@ fn nested_transparent_proc_macro_over_semi_opaque_call_site_preserves_innermost_
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let rules_2024_krate = CrateItemKey(ContentId([0x41; 32]));
     let rules_2021_krate = CrateItemKey(ContentId([0x42; 32]));
     let proc_2021_krate = CrateItemKey(ContentId([0x43; 32]));
@@ -2462,9 +2448,8 @@ fn nested_transparent_proc_macro_over_semi_opaque_call_site_preserves_innermost_
         "emit",
         &[],
         DefAt { edition: Edition::E2021, site: DefSite { krate: proc_2021_krate, module: None }, ..at(0x43) },
-        alloc,
     ), "proc_2021");
-    let mut input_2024 = TokenStream::new_in(alloc);
+    let mut input_2024 = TokenStream::new();
     let semi_2024 = Mark {
         of: MarkOf::Outer(ContentId([0x51; 32])),
         transparency: Transparency::SemiOpaque,
@@ -2475,7 +2460,7 @@ fn nested_transparent_proc_macro_over_semi_opaque_call_site_preserves_innermost_
     let semi_2024_ctx = ok(input_2024
         .context(CtxNode { parent: Ctx::root(Edition::E2024), mark: semi_2024 }), "ctx");
     let call_1 = Call::fn_like(&input_2024, CallSite { edition: Edition::E2024, panic_edition: Edition::E2024, ctx: semi_2024_ctx });
-    let exp_1 = done(expand(&proc_2021, &call_1, &EmitRefMut(Edition::E2021), alloc));
+    let exp_1 = done(expand(&proc_2021, &call_1, &EmitRefMut(Edition::E2021)));
     assert!(exp_1.diagnostics.is_empty(), "{:?}", exp_1.diagnostics);
     let key_1 = ContentId([0x61; 32]);
     let h_1 = blaze_expand::local_hygiene(&exp_1.tokens, exp_1.tokens.tokens()[0].ctx, key_1);
@@ -2484,7 +2469,7 @@ fn nested_transparent_proc_macro_over_semi_opaque_call_site_preserves_innermost_
         assert_eq!(exp_1.text_mark_of(i, key_1), Some(want_1));
         assert_eq!(exp_1.non_transparent_mark(i), Some(semi_2024));
     }
-    let bw_1 = body_words(&exp_1.tokens, key_1, alloc);
+    let bw_1 = body_words(&exp_1.tokens, key_1);
     assert!(bw_1.words.iter().all(|w| w.mark == Some(want_1) && w.hygiene == h_1 && w.hygiene != 0));
 
     // Direction 2: E2024 transparent proc-macro invoked from E2021 SemiOpaque `macro_rules!` ctx.
@@ -2494,9 +2479,8 @@ fn nested_transparent_proc_macro_over_semi_opaque_call_site_preserves_innermost_
         "emit",
         &[],
         DefAt { edition: Edition::E2024, site: DefSite { krate: proc_2024_krate, module: None }, ..at(0x44) },
-        alloc,
     ), "proc_2024");
-    let mut input_2021 = TokenStream::new_in(alloc);
+    let mut input_2021 = TokenStream::new();
     let semi_2021 = Mark {
         of: MarkOf::Outer(ContentId([0x52; 32])),
         transparency: Transparency::SemiOpaque,
@@ -2507,7 +2491,7 @@ fn nested_transparent_proc_macro_over_semi_opaque_call_site_preserves_innermost_
     let semi_2021_ctx = ok(input_2021
         .context(CtxNode { parent: Ctx::root(Edition::E2021), mark: semi_2021 }), "ctx");
     let call_2 = Call::fn_like(&input_2021, CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: semi_2021_ctx });
-    let exp_2 = done(expand(&proc_2024, &call_2, &EmitRefMut(Edition::E2024), alloc));
+    let exp_2 = done(expand(&proc_2024, &call_2, &EmitRefMut(Edition::E2024)));
     assert!(exp_2.diagnostics.is_empty(), "{:?}", exp_2.diagnostics);
     let key_2 = ContentId([0x62; 32]);
     let h_2 = blaze_expand::local_hygiene(&exp_2.tokens, exp_2.tokens.tokens()[0].ctx, key_2);
@@ -2516,7 +2500,7 @@ fn nested_transparent_proc_macro_over_semi_opaque_call_site_preserves_innermost_
         assert_eq!(exp_2.text_mark_of(i, key_2), Some(want_2));
         assert_eq!(exp_2.non_transparent_mark(i), Some(semi_2021));
     }
-    let bw_2 = body_words(&exp_2.tokens, key_2, alloc);
+    let bw_2 = body_words(&exp_2.tokens, key_2);
     assert!(bw_2.words.iter().all(|w| w.mark == Some(want_2) && w.hygiene == h_2 && w.hygiene != 0));
 }
 
@@ -2529,7 +2513,7 @@ fn transparent_edition_drives_parser_words_keyword_classification() {
 
     struct EmitText(Edition, &'static str);
     impl ExpandCx for EmitText {
-        fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+        fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
             Err(HostError { ask: HostAsk::Cfg, why: HostWhy::Refused })
         }
         fn env(&self, _: &str) -> Result<Option<&str>, HostError> {
@@ -2541,9 +2525,9 @@ fn transparent_edition_drives_parser_words_keyword_classification() {
         fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
             Err(HostError { ask: HostAsk::Place, why: HostWhy::Refused })
         }
-        fn run_proc_macro<'a>(&self, _: &MacroDefinition<'_>, _: ProcCall<'_>, alloc: Alloc<'a>) -> Result<Produced<'a>, HostError> {
-            let tokens = ok(lex(self.1, self.0, alloc), "lex");
-            let mut out = proc_output(tokens, alloc);
+        fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
+            let tokens = ok(lex(self.1, self.0), "lex");
+            let mut out = proc_output(tokens);
             for _ in out.tokens.tokens() {
                 out.origins.push(TokenOrigin::Made(Transparency::Transparent));
             }
@@ -2551,10 +2535,10 @@ fn transparent_edition_drives_parser_words_keyword_classification() {
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let empty_2024 = TokenStream::new_in(alloc);
+
+    let empty_2024 = TokenStream::new();
     let call_2024 = Call::fn_like(&empty_2024, CallSite { edition: Edition::E2024, panic_edition: Edition::E2024, ctx: Ctx::root(Edition::E2024) });
-    let empty_2015 = TokenStream::new_in(alloc);
+    let empty_2015 = TokenStream::new();
     let call_2015 = Call::fn_like(&empty_2015, CallSite { edition: Edition::E2015, panic_edition: Edition::E2015, ctx: Ctx::root(Edition::E2015) });
 
     // 1. E2015 transparent proc-macro emitting `async try gen` into an E2024 caller:
@@ -2565,10 +2549,9 @@ fn transparent_edition_drives_parser_words_keyword_classification() {
         "emit",
         &[],
         DefAt { edition: Edition::E2015, ..at(0x71) },
-        alloc,
     ), "proc_2015");
-    let exp_2015 = done(expand(&proc_2015, &call_2024, &EmitText(Edition::E2015, "async try gen"), alloc));
-    let bw_2015 = body_words(&exp_2015.tokens, ContentId([0x81; 32]), alloc);
+    let exp_2015 = done(expand(&proc_2015, &call_2024, &EmitText(Edition::E2015, "async try gen")));
+    let bw_2015 = body_words(&exp_2015.tokens, ContentId([0x81; 32]));
     let toks_2015 = parser::Tokens::new(&bw_2015.parser.words, true);
     assert_eq!(exp_2015.tokens.edition_of(exp_2015.tokens.tokens()[0].ctx), Edition::E2015);
     assert_eq!((toks_2015.kind(0), toks_2015.kind(1), toks_2015.kind(2)), (SyntaxKind::IDENT, SyntaxKind::IDENT, SyntaxKind::IDENT));
@@ -2581,10 +2564,9 @@ fn transparent_edition_drives_parser_words_keyword_classification() {
         "emit",
         &[],
         DefAt { edition: Edition::E2021, ..at(0x72) },
-        alloc,
     ), "proc_2021");
-    let exp_2021 = done(expand(&proc_2021, &call_2024, &EmitText(Edition::E2021, "async gen"), alloc));
-    let bw_2021 = body_words(&exp_2021.tokens, ContentId([0x82; 32]), alloc);
+    let exp_2021 = done(expand(&proc_2021, &call_2024, &EmitText(Edition::E2021, "async gen")));
+    let bw_2021 = body_words(&exp_2021.tokens, ContentId([0x82; 32]));
     let toks_2021 = parser::Tokens::new(&bw_2021.parser.words, true);
     assert_eq!((toks_2021.kind(0), toks_2021.kind(1)), (SyntaxKind::ASYNC_KW, SyntaxKind::IDENT));
 
@@ -2596,22 +2578,21 @@ fn transparent_edition_drives_parser_words_keyword_classification() {
         "emit",
         &[],
         DefAt { edition: Edition::E2024, ..at(0x73) },
-        alloc,
     ), "proc_2024");
-    let exp_2024 = done(expand(&proc_2024, &call_2015, &EmitText(Edition::E2024, "async try gen"), alloc));
-    let bw_2024 = body_words(&exp_2024.tokens, ContentId([0x83; 32]), alloc);
+    let exp_2024 = done(expand(&proc_2024, &call_2015, &EmitText(Edition::E2024, "async try gen")));
+    let bw_2024 = body_words(&exp_2024.tokens, ContentId([0x83; 32]));
     let toks_2024 = parser::Tokens::new(&bw_2024.parser.words, true);
     assert_eq!((toks_2024.kind(0), toks_2024.kind(1), toks_2024.kind(2)), (SyntaxKind::ASYNC_KW, SyntaxKind::TRY_KW, SyntaxKind::GEN_KW));
 
     // 4. Negative control (`include!`): `include!` defined in E2015 invoked from an E2021 caller
     //    parses `async try` under the caller's E2021 (`ASYNC_KW`, `TRY_KW`), NOT `include!`'s E2015.
     let cx = TestCx { files: &[("kw.rs", b"async try")], ..TestCx::new() };
-    let inc_2015 = MacroDefinition::builtin_fn(BuiltinFn::Include, DefAt { edition: Edition::E2015, ..at(0x74) }, alloc);
-    let inc_in = ok(lex("\"kw.rs\"", Edition::E2021, alloc), "lex");
+    let inc_2015 = MacroDefinition::builtin_fn(BuiltinFn::Include, DefAt { edition: Edition::E2015, ..at(0x74) });
+    let inc_in = ok(lex("\"kw.rs\"", Edition::E2021), "lex");
     let inc_call = Call::fn_like(&inc_in, CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) });
-    let inc_exp = done(expand(&inc_2015, &inc_call, &cx, alloc));
+    let inc_exp = done(expand(&inc_2015, &inc_call, &cx));
     assert!(inc_exp.diagnostics.is_empty(), "{:?}", inc_exp.diagnostics);
-    let bw_inc = body_words(&inc_exp.tokens, ContentId([0x84; 32]), alloc);
+    let bw_inc = body_words(&inc_exp.tokens, ContentId([0x84; 32]));
     let toks_inc = parser::Tokens::new(&bw_inc.parser.words, true);
     assert_eq!((toks_inc.kind(0), toks_inc.kind(1)), (SyntaxKind::ASYNC_KW, SyntaxKind::TRY_KW));
 }
@@ -2621,10 +2602,10 @@ fn local_inner_mark_stamps_def_tokens_and_survives_metavar_forwarding_and_record
     use blaze_expand::{OriginMaps, SourceIndexes, body_words};
 
     // The test arena: the expansion record's token record is arena-lived.
-    let alloc = blaze_own::testing::arena().alloc();
+
     let dep_krate = CrateItemKey(ContentId([0x41; 32]));
     let outer_def = MacroDefinition::rules(
-        ok(lex("($arg:expr) => { wrapper!(inner_code!($arg)) };", Edition::E2021, alloc), "lexes"),
+        ok(lex("($arg:expr) => { wrapper!(inner_code!($arg)) };", Edition::E2021), "lexes"),
         DefAt {
             site: DefSite { krate: dep_krate, module: None },
             edition: Edition::E2021,
@@ -2634,7 +2615,7 @@ fn local_inner_mark_stamps_def_tokens_and_survives_metavar_forwarding_and_record
         },
     );
     let wrapper_def = MacroDefinition::rules(
-        ok(lex("($e:expr) => { $e };", Edition::E2021, alloc), "lexes"),
+        ok(lex("($e:expr) => { $e };", Edition::E2021), "lexes"),
         DefAt {
             site: DefSite { krate: dep_krate, module: None },
             edition: Edition::E2021,
@@ -2644,24 +2625,24 @@ fn local_inner_mark_stamps_def_tokens_and_survives_metavar_forwarding_and_record
         },
     );
 
-    let caller_input = ok(lex("caller_mac!()", Edition::E2021, alloc), "lexes");
+    let caller_input = ok(lex("caller_mac!()", Edition::E2021), "lexes");
     let outer_call = Call::fn_like(&caller_input, site());
-    let outer_exp = done(expand(&outer_def, &outer_call, &TestCx::new(), alloc));
+    let outer_exp = done(expand(&outer_def, &outer_call, &TestCx::new()));
     assert!(outer_exp.diagnostics.is_empty(), "{:?}", outer_exp.diagnostics);
 
     // Record round-trip preserves `local_inner` on `Mark` (both stream record and expansion record).
-    let stream_rec = outer_exp.tokens.write_record(alloc);
-    let stream_back = ok(TokenStream::read_record(&stream_rec, alloc), "stream record reads");
+    let stream_rec = outer_exp.tokens.write_record();
+    let stream_back = ok(TokenStream::read_record(&stream_rec), "stream record reads");
     assert_eq!(stream_back, outer_exp.tokens);
-    let sources = SourceIndexes::of(&outer_def, &outer_call, alloc);
-    let exp_rec = ok(outer_exp.write_record(blaze_own::testing::arena(), &sources.maps()), "expansion record writes");
-    let exp_back = ok(Expansion::read_record(&exp_rec, alloc), "expansion record reads");
+    let sources = SourceIndexes::of(&outer_def, &outer_call);
+    let exp_rec = ok(outer_exp.write_record( &sources.maps()), "expansion record writes");
+    let exp_back = ok(Expansion::read_record(&exp_rec), "expansion record reads");
     assert_eq!(exp_back, outer_exp);
     let _ = OriginMaps::NONE;
 
     // `wrapper` and `inner_code` come from `outer_def` (`TokenOrigin::Def`) -> `local_inner: true`.
     // `caller_mac` comes from `caller_input` (`TokenOrigin::Input`) -> unmarked (`None`).
-    let find_ident = |stream: &TokenStream<'_>, name: &str| {
+    let find_ident = |stream: &TokenStream, name: &str| {
         (0..stream.len())
             .find(|&i| stream.text_at(i) == name)
             .unwrap_or_else(|| panic!("token `{name}` not found"))
@@ -2679,8 +2660,8 @@ fn local_inner_mark_stamps_def_tokens_and_survives_metavar_forwarding_and_record
     sealed.seal(ContentId([0x99; 32]));
     let open = some((0..sealed.len()).find(|&i| matches!(sealed.tokens()[i].kind, TokenKind::Open(Delim::Paren))), "open");
     let close = some(sealed.close_of(open), "close");
-    let wrapper_args = ok(sealed.copy_in(open + 1..close, alloc), "copy args");
-    let wrapper_exp = done(expand(&wrapper_def, &Call::fn_like(&wrapper_args, site()), &TestCx::new(), alloc));
+    let wrapper_args = ok(sealed.copy(open + 1..close), "copy args");
+    let wrapper_exp = done(expand(&wrapper_def, &Call::fn_like(&wrapper_args, site()), &TestCx::new()));
     assert!(wrapper_exp.diagnostics.is_empty(), "{:?}", wrapper_exp.diagnostics);
     let ic2 = find_ident(&wrapper_exp.tokens, "inner_code");
     let cm2 = find_ident(&wrapper_exp.tokens, "caller_mac");
@@ -2688,7 +2669,7 @@ fn local_inner_mark_stamps_def_tokens_and_survives_metavar_forwarding_and_record
     assert_eq!(wrapper_exp.non_transparent_mark(cm2), None);
 
     // `body_words` carries `local_inner: true` onto `BodyWord::mark` for `inner_code`.
-    let bw = body_words(&wrapper_exp.tokens, ContentId([0x77; 32]), alloc);
+    let bw = body_words(&wrapper_exp.tokens, ContentId([0x77; 32]));
     let ic_word = some(bw.words.iter().find(|w| {
         let start = ok(usize::try_from(w.text.0), "word start");
         let end = ok(usize::try_from(w.text.1), "word end");
@@ -2706,7 +2687,7 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
 
     struct EmitHost(Transparency);
     impl ExpandCx for EmitHost {
-        fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+        fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
             Err(HostError { ask: HostAsk::Cfg, why: HostWhy::Refused })
         }
         fn env(&self, _: &str) -> Result<Option<&str>, HostError> {
@@ -2718,19 +2699,18 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
         fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
             Err(HostError { ask: HostAsk::Place, why: HostWhy::Refused })
         }
-        fn run_proc_macro<'a>(
+        fn run_proc_macro(
             &self,
-            _: &MacroDefinition<'_>,
+            _: &MacroDefinition,
             call: ProcCall<'_>,
-            alloc: Alloc<'a>,
-        ) -> Result<Produced<'a>, HostError> {
+        ) -> Result<Produced, HostError> {
             // Find `host` in input to echo as `TokenOrigin::Input`, and synthesize a second
             // `host` with `self.0` (`Transparent` = call_site, `SemiOpaque` = mixed_site,
             // `Opaque` = def_site).
             let host_at = (0..call.input.len())
                 .find(|&i| call.input.text_at(i) == "host")
                 .map(|i| ok(u32::try_from(i), "short"));
-            let mut out = proc_output(TokenStream::new_in(alloc), alloc);
+            let mut out = proc_output(TokenStream::new());
             if let Some(at) = host_at {
                 ok(out.tokens.ident("host", Ctx::root(Edition::E2021)), "push");
                 out.origins.push(TokenOrigin::Input(at));
@@ -2741,7 +2721,7 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let outer_krate = CrateItemKey(ContentId([0xA1; 32]));
     let inner_krate = CrateItemKey(ContentId([0xA2; 32]));
     let proc_krate = CrateItemKey(ContentId([0xA3; 32]));
@@ -2752,14 +2732,14 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
     //    and `text_mark` of the input `host` token, while `Opaque` (`def_site`) and `SemiOpaque`
     //    (`mixed_site`) stay hygienically isolated!
     let inner_def = MacroDefinition::rules(
-        ok(lex("() => { #[derive(Snafu)] enum E { A { host: u32 } } };", Edition::E2024, alloc), "lex"),
+        ok(lex("() => { #[derive(Snafu)] enum E { A { host: u32 } } };", Edition::E2024), "lex"),
         DefAt { site: DefSite { krate: inner_krate, module: None }, edition: Edition::E2024, ..at(0xA2) },
     );
     let outer_def = MacroDefinition::rules(
-        ok(lex("() => { inner!(); };", Edition::E2021, alloc), "lex"),
+        ok(lex("() => { inner!(); };", Edition::E2021), "lex"),
         DefAt { site: DefSite { krate: outer_krate, module: None }, edition: Edition::E2021, ..at(0xA1) },
     );
-    let outer_exp = done(expand(&outer_def, &Call::fn_like(&TokenStream::new_in(alloc), CallSite::root(Edition::E2024)), &TestCx::new(), alloc));
+    let outer_exp = done(expand(&outer_def, &Call::fn_like(&TokenStream::new(), CallSite::root(Edition::E2024)), &TestCx::new()));
     let mut outer_sealed = outer_exp.tokens.clone();
     let outer_key = ContentId([0xB1; 32]);
     outer_sealed.seal(outer_key);
@@ -2767,12 +2747,12 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
     // Extract `inner!()` call site via `CallSite::before_open`.
     let open = some((0..outer_sealed.len()).find(|&i| matches!(outer_sealed.tokens()[i].kind, TokenKind::Open(Delim::Paren))), "open");
     let close = some(outer_sealed.close_of(open), "close");
-    let mut inner_args = ok(outer_sealed.copy_in(open + 1..close, alloc), "copy args");
+    let mut inner_args = ok(outer_sealed.copy(open + 1..close), "copy args");
     let inner_site = ok(CallSite::before_open(&outer_sealed, open, &mut inner_args, Edition::E2024), "before_open");
     assert_eq!(inner_site.edition, Edition::E2021, "fn-like call site takes path token's edition");
     assert_eq!(inner_args.non_transparent_mark(inner_site.ctx).map(|m| m.site.krate), Some(outer_krate));
 
-    let inner_exp = done(expand(&inner_def, &Call::fn_like(&inner_args, inner_site), &TestCx::new(), alloc));
+    let inner_exp = done(expand(&inner_def, &Call::fn_like(&inner_args, inner_site), &TestCx::new()));
     let mut inner_sealed = inner_exp.tokens.clone();
     let inner_key = ContentId([0xB2; 32]);
     inner_sealed.seal(inner_key);
@@ -2789,14 +2769,13 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
         "Snafu",
         &[],
         DefAt { site: DefSite { krate: proc_krate, module: None }, edition: Edition::E2021, ..at(0xA3) },
-        alloc,
     ), "proc derive");
 
     let call_call_site = Call::derive(&derives.input, DeriveFacts::PLAIN, derive_site);
     let this_key = ContentId([0xB3; 32]);
 
     // Transparent (`Span::call_site()`): matches `Input` `host` in both `local_hygiene` and `TextMark::local_hygiene`!
-    let exp_trans = done(expand(&derive_def, &call_call_site, &EmitHost(Transparency::Transparent), alloc));
+    let exp_trans = done(expand(&derive_def, &call_call_site, &EmitHost(Transparency::Transparent)));
     let h_input = local_hygiene(&exp_trans.tokens, exp_trans.tokens.tokens()[0].ctx, this_key);
     let h_made = local_hygiene(&exp_trans.tokens, exp_trans.tokens.tokens()[1].ctx, this_key);
     assert_ne!(h_input, 0);
@@ -2806,12 +2785,12 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
         some(exp_trans.text_mark_of(0, this_key), "input mark").local_hygiene(),
         "Span::call_site() TextMark::local_hygiene must match enclosing macro_rules! input token"
     );
-    let bw = body_words(&exp_trans.tokens, this_key, alloc);
+    let bw = body_words(&exp_trans.tokens, this_key);
     assert_eq!(bw.words[0].hygiene, bw.words[1].hygiene);
 
     // Negative controls: `Opaque` (`def_site`) and `SemiOpaque` (`mixed_site`) MUST NOT match!
     for neg in [Transparency::Opaque, Transparency::SemiOpaque] {
-        let exp_neg = done(expand(&derive_def, &call_call_site, &EmitHost(neg), alloc));
+        let exp_neg = done(expand(&derive_def, &call_call_site, &EmitHost(neg)));
         let h_in = local_hygiene(&exp_neg.tokens, exp_neg.tokens.tokens()[0].ctx, this_key);
         let h_out = local_hygiene(&exp_neg.tokens, exp_neg.tokens.tokens()[1].ctx, this_key);
         assert_ne!(h_out, h_in, "{neg:?} proc-macro token must stay hygienically isolated from input `host`");
@@ -2824,10 +2803,10 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
 
     // 2. Attribute macro (`ItemAttrs::attr_call`): imports attribute path ctx into `made.item`.
     let attr_emitter = MacroDefinition::rules(
-        ok(lex("() => { #[my_attr] fn f() { let host = 1; } };", Edition::E2021, alloc), "lex"),
+        ok(lex("() => { #[my_attr] fn f() { let host = 1; } };", Edition::E2021), "lex"),
         DefAt { site: DefSite { krate: inner_krate, module: None }, edition: Edition::E2021, ..at(0xA2) },
     );
-    let attr_exp = done(expand(&attr_emitter, &Call::fn_like(&TokenStream::new_in(alloc), CallSite::root(Edition::E2024)), &TestCx::new(), alloc));
+    let attr_exp = done(expand(&attr_emitter, &Call::fn_like(&TokenStream::new(), CallSite::root(Edition::E2024)), &TestCx::new()));
     let mut attr_sealed = attr_exp.tokens.clone();
     attr_sealed.seal(ContentId([0xB4; 32]));
     let mut walk = ItemAttrs::new(attr_sealed);
@@ -2841,7 +2820,7 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
 
     // 3. Key hygiene (Rule 21): two calls with identical token text & input stream but different
     //    `CallSite.ctx` produce distinct `call_key`s!
-    let mut shared_input = ok(lex("host", Edition::E2021, alloc), "lex");
+    let mut shared_input = ok(lex("host", Edition::E2021), "lex");
     let mark_a = blaze_expand::Mark {
         of: MarkOf::Outer(ContentId([0xC1; 32])),
         transparency: Transparency::SemiOpaque,
@@ -2864,7 +2843,6 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
         "emit",
         &[],
         DefAt { site: DefSite { krate: proc_krate, module: None }, edition: Edition::E2021, ..at(0xA3) },
-        alloc,
     ), "fn proc");
     let key_root = call_key(&fn_proc, &Call::fn_like(&shared_input, CallSite::root(Edition::E2021)));
     let key_a = call_key(&fn_proc, &Call::fn_like(&shared_input, CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: ctx_a }));
@@ -2873,11 +2851,11 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
     assert_ne!(key_a, key_b, "outer mark A vs outer mark B must yield distinct call_key");
 
     // 4. `Call::check` (Rule 74): refuses a `CallSite.ctx` that does not belong to `Call::input()`.
-    let empty_input = TokenStream::new_in(alloc);
+    let empty_input = TokenStream::new();
     let bad_call = Call::fn_like(&empty_input, CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: ctx_a });
     assert!(
         matches!(
-            expand(&fn_proc, &bad_call, &EmitHost(Transparency::Transparent), alloc),
+            expand(&fn_proc, &bad_call, &EmitHost(Transparency::Transparent)),
             Err(blaze_expand::ExpandError::Stream { stream: Some(blaze_expand::Stream::Input), error: blaze_expand::StreamError::NoSuchContext { .. } })
         ),
         "Call::check must refuse a CallSite.ctx not in Call::input()"
@@ -2888,7 +2866,7 @@ fn call_site_ctx_from_derive_attr_fn_like_and_call_key_hygiene() {
 fn recursive_macro_rules_text_mark_preserves_distinct_local_hygiene() {
     use blaze_expand::{call_key, lex_marked, local_hygiene};
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let varint_def = MacroDefinition::rules(
         ok(lex(
             "($ty:ty, $proto_ty:ident) => ( \
@@ -2898,7 +2876,6 @@ fn recursive_macro_rules_text_mark_preserves_distinct_local_hygiene() {
                  pub fn merge(value: &mut $ty) { let $from_val = 42u64; *value = $from_expr; } \
              );",
             Edition::E2021,
-            alloc,
         ), "varint def lexes"),
         DefAt {
             site: DefSite { krate: CrateItemKey(ContentId([0x55; 32])), module: Some(ItemKey(ContentId([0x56; 32]))) },
@@ -2910,10 +2887,10 @@ fn recursive_macro_rules_text_mark_preserves_distinct_local_hygiene() {
     );
 
     // Expansion 1: `varint!(i32, int32)` matches Arm 1 and emits Arm 2 invocation.
-    let call1_input = ok(lex("i32, int32", Edition::E2021, alloc), "call1 input");
+    let call1_input = ok(lex("i32, int32", Edition::E2021), "call1 input");
     let call1 = Call::fn_like(&call1_input, CallSite::root(Edition::E2021));
     let key1 = call_key(&varint_def, &call1).0;
-    let exp1 = done(expand(&varint_def, &call1, &TestCx::new(), alloc));
+    let exp1 = done(expand(&varint_def, &call1, &TestCx::new()));
     assert!(exp1.diagnostics.is_empty(), "{:?}", exp1.diagnostics);
     let mut sealed1 = exp1.tokens.clone();
     sealed1.seal(key1);
@@ -2921,12 +2898,12 @@ fn recursive_macro_rules_text_mark_preserves_distinct_local_hygiene() {
     // Expansion 2: extract `varint!(...)` args from Expansion 1 and expand Arm 2.
     let open = some((0..sealed1.len()).find(|&i| matches!(sealed1.tokens()[i].kind, TokenKind::Open(Delim::Paren))), "open");
     let close = some(sealed1.close_of(open), "close");
-    let mut call2_input = ok(sealed1.copy_in(open + 1..close, alloc), "copy args");
+    let mut call2_input = ok(sealed1.copy(open + 1..close), "copy args");
     let call2_site = ok(CallSite::before_open(&sealed1, open, &mut call2_input, Edition::E2021), "before_open");
     let call2 = Call::fn_like(&call2_input, call2_site);
     let key2 = call_key(&varint_def, &call2).0;
     assert_ne!(key1, key2);
-    let exp2 = done(expand(&varint_def, &call2, &TestCx::new(), alloc));
+    let exp2 = done(expand(&varint_def, &call2, &TestCx::new()));
     assert!(exp2.diagnostics.is_empty(), "{:?}", exp2.diagnostics);
 
     // Locate the 4 occurrences of `value` in Arm 2's output:
@@ -2955,8 +2932,8 @@ fn recursive_macro_rules_text_mark_preserves_distinct_local_hygiene() {
     assert_eq!(m_let.local_hygiene(), m_cast.local_hygiene());
 
     // `lex_marked` round-trip preserves exact bit-for-bit `body::local_hygiene == TextMark::local_hygiene()`.
-    let relexed_param = ok(lex_marked("value", Edition::E2021, &|_| Some(m_param), alloc), "relex param");
-    let relexed_let = ok(lex_marked("value", Edition::E2021, &|_| Some(m_let), alloc), "relex let");
+    let relexed_param = ok(lex_marked("value", Edition::E2021, &|_| Some(m_param)), "relex param");
+    let relexed_let = ok(lex_marked("value", Edition::E2021, &|_| Some(m_let)), "relex let");
     let h_relex_param = local_hygiene(&relexed_param, relexed_param.tokens()[0].ctx, ContentId([0x77; 32]));
     let h_relex_let = local_hygiene(&relexed_let, relexed_let.tokens()[0].ctx, ContentId([0x77; 32]));
     assert_eq!(h_relex_param, m_param.local_hygiene());
@@ -2971,9 +2948,9 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
     assert_eq!(core::mem::size_of::<TokenKind>(), 8);
     assert_eq!(core::mem::size_of::<blaze_expand::Token>(), 20);
 
-    let alloc = blaze_own::testing::heap().alloc();
+
     let assert_doc_lit = |src: &str, inner: bool, want_kind: LitKind, want_body: Option<&str>| {
-        let stream = ok(lex(src, Edition::E2021, alloc), "doc comment lexes");
+        let stream = ok(lex(src, Edition::E2021), "doc comment lexes");
         let idx = if inner { 5 } else { 4 };
         let tok = stream.tokens()[idx];
         let TokenKind::Literal { kind, suffix_len, .. } = tok.kind else {
@@ -2985,9 +2962,9 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
         }
         // Every desugared doc comment must round-trip through source rendering back to the exact
         // same raw/cooked literal kind (without doc provenance) and body text.
-        let mut rendered = ScratchText::new(alloc);
+        let mut rendered = ScratchText::new();
         blaze_expand::write_tokens(&stream, &mut rendered.0);
-        let relexed = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "rendered doc comment re-lexes");
+        let relexed = ok(lex(rendered.0.as_str(), Edition::E2021), "rendered doc comment re-lexes");
         assert_eq!(relexed.tokens().len(), stream.tokens().len(), "round-trip token count for `{src:?}`");
         let TokenKind::Literal { kind: rk, suffix_len: rsl, .. } = relexed.tokens()[idx].kind else {
             panic!("expected literal after round-trip for `{src:?}`");
@@ -3023,7 +3000,7 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
             assert_doc_lit(src, false, LitKind::DocStrRaw(255), Some(want));
             continue;
         }
-        let stream = ok(lex(src, Edition::E2021, alloc), "255+ hashes doc lexes");
+        let stream = ok(lex(src, Edition::E2021), "255+ hashes doc lexes");
         let tok = stream.tokens()[4];
         assert_eq!(
             tok.kind,
@@ -3044,13 +3021,13 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
         // Final textual rendering (`write_tokens`) must still produce valid, lexable Rust source
         // whose string literal decodes back to the exact original doc body (falling back to a
         // cooked escaped string literal because `"` + 255 `#`s cannot fit in a raw string).
-        let mut rendered = ScratchText::new(alloc);
+        let mut rendered = ScratchText::new();
         blaze_expand::write_tokens(&forwarded.tokens, &mut rendered.0);
-        let relexed = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "rendered saturated doc comment lexes");
+        let relexed = ok(lex(rendered.0.as_str(), Edition::E2021), "rendered saturated doc comment lexes");
         let token = &relexed.tokens()[4];
-        let mut decoded = ScratchText::new(alloc);
+        let mut decoded = ScratchText::new();
         blaze_expand::write_token(&relexed, token, &mut decoded.0);
-        let mut value = ScratchText::new(alloc);
+        let mut value = ScratchText::new();
         let valid = {
             blaze_expand::decode_str_literal(decoded.0.as_str(), |ch| value.0.push(ch))
         };
@@ -3059,43 +3036,43 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
     }
 
     // Bare `\r` (not followed by `\n`) in a doc comment is refused by the lexer, matching rustc.
-    assert!(lex("/** bare\rcr */", Edition::E2021, alloc).is_err());
+    assert!(lex("/** bare\rcr */", Edition::E2021).is_err());
 }
 
 #[test]
 fn previous_expansion_schema_4_is_refused() {
     use blaze_format::{Part, Record, Slice, Writer, WriterOpts, schema_of};
-    let alloc = blaze_own::testing::heap().alloc();
+
     let v4 = schema_of(&[
         Part::Str("blaze-expand Expansion"),
         Part::U64(4),
         Part::Schema(<[Slice<u8>; 15] as Record>::SCHEMA),
     ]);
     assert_ne!(v4, blaze_expand::EXPANSION_SCHEMA);
-    let mut w = Writer::new(WriterOpts { schema: v4, alloc, capacity: None });
+    let mut w = Writer::new(WriterOpts { schema: v4, alloc: blaze_format::Own, capacity: None });
     let root: [Slice<u8>; 15] = [Slice::EMPTY; 15];
     let at = w.push(&root);
     let bytes = w.finish(at);
     let aligned = Aligned::copy_from(&bytes);
-    assert!(matches!(Expansion::<'static>::read_record(&aligned, alloc), Err(blaze_expand::RecordError::Format(_))));
+    assert!(matches!(Expansion::read_record(&aligned), Err(blaze_expand::RecordError::Format(_))));
 }
 
 #[test]
 fn previous_stream_schema_2_is_refused() {
     use blaze_format::{Part, Record, Slice, Writer, WriterOpts, schema_of};
-    let alloc = blaze_own::testing::heap().alloc();
+
     let v2 = schema_of(&[
         Part::Str("blaze-expand TokenStream"),
         Part::U64(2),
         Part::Schema(<[Slice<u8>; 14] as Record>::SCHEMA),
     ]);
     assert_ne!(v2, blaze_expand::STREAM_SCHEMA);
-    let mut w = Writer::new(WriterOpts { schema: v2, alloc, capacity: None });
+    let mut w = Writer::new(WriterOpts { schema: v2, alloc: blaze_format::Own, capacity: None });
     let root: [Slice<u8>; 14] = [Slice::EMPTY; 14];
     let at = w.push(&root);
     let bytes = w.finish(at);
     let aligned = Aligned::copy_from(&bytes);
-    assert!(matches!(TokenStream::read_record(&aligned, alloc), Err(blaze_expand::RecordError::Format(_))));
+    assert!(matches!(TokenStream::read_record(&aligned), Err(blaze_expand::RecordError::Format(_))));
 }
 
 /// Exact `ctor-1.0.13` pattern (`__parse_feature_input!` in `ctor-1.0.13/src/macros/features.rs`):

@@ -7,7 +7,7 @@
 use core::fmt;
 
 use blaze_id::ContentId;
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
 use crate::guarded::GuardedVec;
 
@@ -29,7 +29,7 @@ pub trait ExpandCx {
     fn env(&self, name: &str) -> Result<Option<&str>, HostError>;
 
     /// The outcome of the cfg `predicate` for the crate the call is in.
-    fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError>;
+    fn cfg(&self, predicate: &TokenStream) -> Result<bool, HostError>;
 
     /// Whether `#![feature(cfg_version)]` is active in the crate the call is in (RFC 2523).
     fn cfg_version_enabled(&self) -> bool {
@@ -57,39 +57,35 @@ pub trait ExpandCx {
     /// origins, one per token: an index of the input or attribute arguments it passed on, or
     /// made at `Span::call_site` ([`crate::Transparency::Transparent`]), `mixed_site`
     /// (`SemiOpaque`) or `def_site` (`Opaque`).
-    fn run_proc_macro<'a>(
+    fn run_proc_macro(
         &self,
-        def: &MacroDefinition<'_>,
+        def: &MacroDefinition,
         call: ProcCall<'_>,
-        alloc: Alloc<'a>,
-    ) -> Result<Produced<'a>, HostError>;
+    ) -> Result<Produced, HostError>;
 }
 
 /// The one way a builtin reaches the outside: the context and the read list the answers go
 /// to, held together. Each method asks the context, pushes its read (the subject written out
 /// here, never by the caller) and only then returns the answer; the context is a private field,
 /// so a builtin given a `&mut Recorder` cannot ask it anything unrecorded.
-pub(crate) struct Recorder<'x, 'a, C: ExpandCx> {
+pub(crate) struct Recorder<'x, C: ExpandCx> {
     cx: &'x C,
     reads: &'x mut Reads,
     /// The call's edition: an atom's read is lexed again in it ([`Reads::hold`]).
     edition: Edition,
-    /// Where an atom's tokens and a subject's text are built.
-    scratch: Alloc<'a>,
 }
 
 /// A [`Recorder`]'s parts, each one required.
-pub(crate) struct RecorderOpts<'x, 'a, C: ExpandCx> {
+pub(crate) struct RecorderOpts<'x, C: ExpandCx> {
     pub(crate) cx: &'x C,
     pub(crate) reads: &'x mut Reads,
     pub(crate) edition: Edition,
-    pub(crate) scratch: Alloc<'a>,
 }
 
-impl<'x, 'a, C: ExpandCx> Recorder<'x, 'a, C> {
-    pub(crate) fn new(opts: RecorderOpts<'x, 'a, C>) -> Recorder<'x, 'a, C> {
-        let RecorderOpts { cx, reads, edition, scratch } = opts;
-        Recorder { cx, reads, edition, scratch }
+impl<'x, C: ExpandCx> Recorder<'x, C> {
+    pub(crate) fn new(opts: RecorderOpts<'x, C>) -> Recorder<'x, C> {
+        let RecorderOpts { cx, reads, edition } = opts;
+        Recorder { cx, reads, edition }
     }
 
     /// The env var `name`, recorded under its name with its value's digest (or as absent).
@@ -149,12 +145,12 @@ impl<'x, 'a, C: ExpandCx> Recorder<'x, 'a, C> {
     /// the full input stream; a failed ask is [`CfgPredicateError::Atom`].
     pub(crate) fn cfg(
         &mut self,
-        input: &TokenStream<'_>,
+        input: &TokenStream,
         predicate: core::ops::Range<usize>,
         trailing: TrailingComma,
     ) -> Result<bool, CfgPredicateError<ExpandError>> {
-        let Recorder { cx, reads, edition, scratch } = self;
-        let (cx, root, scratch) = (*cx, Ctx::root(*edition), *scratch);
+        let Recorder { cx, reads, edition } = self;
+        let (cx, root) = (*cx, Ctx::root(*edition));
         let cfg_version = cx.cfg_version_enabled();
         let mut saw_cfg_version = false;
         let outcome = cfg_predicate_with_version_hook(
@@ -162,19 +158,18 @@ impl<'x, 'a, C: ExpandCx> Recorder<'x, 'a, C> {
             predicate,
             trailing,
             cfg_version,
-            scratch,
             &mut |name, raw, value| -> Result<bool, ExpandError> {
-                let mut atom = TokenStream::new_in(scratch);
+                let mut atom = TokenStream::new();
                 atom.push(TokenKind::Ident { raw, spacing: Spacing::Alone }, name, root)?;
                 if let Some(value) = value {
                     atom.punct('=', Spacing::Alone, root)?;
-                    let mut text = Buf::new_in(scratch);
+                    let mut text = Buf::new();
                     escape_str(value, &mut text)?;
                     atom.literal(LitKind::Str, text.as_str(), 0, root)?;
                 }
                 let outcome = cx.cfg(&atom)?;
-                let mut subject = Buf::new_in(scratch);
-                stringified(&atom, scratch, &mut subject)?;
+                let mut subject = Buf::new();
+                stringified(&atom, &mut subject)?;
                 reads.push(ReadKind::Cfg, subject.as_str(), ReadAnswer::Bool(outcome))?;
                 Ok(outcome)
             },
@@ -280,9 +275,9 @@ pub enum Place<'a> {
 pub struct ProcCall<'a> {
     pub kind: ProcKind,
     /// The fn-like call's arguments, or the item.
-    pub input: &'a TokenStream<'a>,
+    pub input: &'a TokenStream,
     /// An attribute's arguments.
-    pub attr_args: Option<&'a TokenStream<'a>>,
+    pub attr_args: Option<&'a TokenStream>,
     /// The file holding the call, as `file!()` shows it there ([`PlaceOf::File`], D96: a
     /// member's workspace-relative path, a dependency's `<name>-<version>/<path>`), or why the
     /// host does not answer it. What `Span::file` answers for a token written in that file
@@ -316,8 +311,8 @@ impl CallPath {
 
 /// What a proc macro gave back: its tokens, each one's origin, and the outside reads its run
 /// made (env vars, files), recorded by the sandbox.
-pub struct Produced<'a> {
-    pub tokens: TokenStream<'a>,
+pub struct Produced {
+    pub tokens: TokenStream,
     pub origins: GuardedVec<TokenOrigin>,
     pub reads: Reads,
     /// The macro's diagnostics; each `Text` is a range of `text`.
@@ -461,11 +456,10 @@ fn portable_component(part: &str) -> bool {
 /// it may leave the package (D60) but never the root's bound ([`ReadRoot::bound`]), and an
 /// absolute path names the machine, so it is outside. `.` and `..` are taken lexically, never
 /// through the file system. The segments borrow `root`, `folder` and `written`; nothing is read.
-pub fn include_target<'s, 'a>(
+pub fn include_target<'s>(
     root: ReadRoot<'s>,
     folder: &'s str,
     written: &'s str,
-    alloc: Alloc<'a>,
 ) -> Result<GuardedVec<&'s str>, OutsideRoot> {
     let outside = OutsideRoot { origin: root.origin };
     if written.is_empty() || written.starts_with('/')
@@ -504,13 +498,13 @@ pub fn include_target<'s, 'a>(
 #[cfg(test)]
 #[test]
 fn includes_reject_nonportable_components_before_normalization() {
-    let alloc = blaze_own::testing::heap().alloc();
+
     for origin in [SourceOrigin::Package, SourceOrigin::GitCheckout, SourceOrigin::Checkout] {
         let root = ReadRoot { origin, package: "pkg" };
         for path in ["C:/x", "dir/c:x", "x\\y", "dir/\0", "x\n", "x\u{85}", "C:/../x"] {
             assert!(!is_root_relative(path));
-            assert_eq!(include_target(root, "src", path, alloc).err(), Some(OutsideRoot { origin }));
+            assert_eq!(include_target(root, "src", path).err(), Some(OutsideRoot { origin }));
         }
-        assert!(include_target(root, "src", "../lib.rs", alloc).is_ok());
+        assert!(include_target(root, "src", "../lib.rs").is_ok());
     }
 }

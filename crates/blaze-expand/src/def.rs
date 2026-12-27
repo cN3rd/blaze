@@ -7,12 +7,12 @@
 //! [`TokenStream::write_record`] record named by its digest: [`MacroDefinition::write`] gives
 //! the three, [`MacroDefinition::from`] reads them back and checks they are one definition.
 
-use blaze_own::cap::VecCompat;
+
 use core::fmt;
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_ids::Hasher;
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
 use blaze_surface::{BuildError, MacroDef, MacroDefHead, MacroDefView};
 
@@ -68,19 +68,19 @@ unsafe impl Portable for DefAt {}
 // SAFETY: the streams, definition site, crate key, flags and digest have stable
 // meanings. Name ranges refer to the accompanying UTF-8 table. Only its contents
 // and ranges enter the record, excluding allocator handles and buffer addresses.
-unsafe impl Portable for MacroDefinition<'_> {}
+unsafe impl Portable for MacroDefinition {}
 
 struct Names {
     bytes: Vec<u8>,
     helpers: Vec<Text>,
 }
 
-impl<'a> Names {
-    fn empty(alloc: Alloc<'a>) -> Self {
+impl Names {
+    fn empty() -> Self {
         Self { bytes: Vec::new(), helpers: Vec::new() }
     }
 
-    fn clone_in<'b>(&self, alloc: Alloc<'b>) -> Names {
+    fn clone(&self) -> Names {
         Names {
             bytes: self.bytes.clone(),
             helpers: self.helpers.clone(),
@@ -105,10 +105,10 @@ impl fmt::Debug for Names {
 
 /// A macro's definition, as expansion reads it.
 #[derive(Clone, Debug)]
-pub struct MacroDefinition<'a> {
+pub struct MacroDefinition {
     kind: MacroKind,
-    body: TokenStream<'a>,
-    params: Option<TokenStream<'a>>,
+    body: TokenStream,
+    params: Option<TokenStream>,
     /// The text of a proc macro's name and of the helper attributes.
     names: Names,
     /// A proc macro's export name, in `names`. Empty for other kinds.
@@ -128,11 +128,11 @@ pub struct MacroDefinition<'a> {
 
 /// A definition as records: the `MacroDef` record, and each token stream's record with the
 /// digest the `MacroDef` names it by. Each is stored by itself.
-pub struct DefinitionRecords<'a> {
-    pub def: RecordBytes<'a>,
+pub struct DefinitionRecords {
+    pub def: RecordBytes,
     /// The body's tokens; `None` for a body of no tokens and no contexts.
-    pub body: Option<(ContentId, RecordBytes<'a>)>,
-    pub params: Option<(ContentId, RecordBytes<'a>)>,
+    pub body: Option<(ContentId, RecordBytes)>,
+    pub params: Option<(ContentId, RecordBytes)>,
 }
 
 /// Why records are not one definition.
@@ -161,10 +161,10 @@ impl fmt::Display for DefinitionError {
 
 impl core::error::Error for DefinitionError {}
 
-impl<'a> MacroDefinition<'a> {
-    /// Copies the checked streams and name table into `alloc`, preserving the
+impl MacroDefinition {
+    /// Copies the checked streams and name table, preserving the
     /// name offsets and content digest because the bytes are unchanged.
-    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> MacroDefinition<'b> {
+    pub fn clone(&self) -> MacroDefinition {
         MacroDefinition {
             kind: self.kind,
             body: self.body.clone(),
@@ -180,34 +180,34 @@ impl<'a> MacroDefinition<'a> {
     }
 
     /// `macro_rules! m { body }`: `body` the tokens inside the braces.
-    pub fn rules(body: TokenStream<'a>, at: DefAt) -> MacroDefinition<'a> {
-        let alloc = body.allocator();
-        MacroDefinition::make(MacroKind::Rules, body, None, at, alloc)
+    pub fn rules(body: TokenStream, at: DefAt) -> MacroDefinition {
+
+        MacroDefinition::make(MacroKind::Rules, body, None, at)
     }
 
     /// `macro m { body }` (`params` `None`), or `macro m(params) { body }`.
     pub fn macro2(
-        params: Option<TokenStream<'a>>,
-        body: TokenStream<'a>,
+        params: Option<TokenStream>,
+        body: TokenStream,
         at: DefAt,
-    ) -> MacroDefinition<'a> {
-        let alloc = body.allocator();
-        MacroDefinition::make(MacroKind::Macro2, body, params, at, alloc)
+    ) -> MacroDefinition {
+
+        MacroDefinition::make(MacroKind::Macro2, body, params, at)
     }
 
-    pub fn builtin_fn(which: BuiltinFn, at: DefAt, alloc: Alloc<'a>) -> MacroDefinition<'a> {
-        let body = TokenStream::new_in(alloc);
-        MacroDefinition::make(MacroKind::BuiltinFn(which), body, None, at, alloc)
+    pub fn builtin_fn(which: BuiltinFn, at: DefAt) -> MacroDefinition {
+        let body = TokenStream::new();
+        MacroDefinition::make(MacroKind::BuiltinFn(which), body, None, at)
     }
 
-    pub fn builtin_attr(which: BuiltinAttr, at: DefAt, alloc: Alloc<'a>) -> MacroDefinition<'a> {
-        let body = TokenStream::new_in(alloc);
-        MacroDefinition::make(MacroKind::BuiltinAttr(which), body, None, at, alloc)
+    pub fn builtin_attr(which: BuiltinAttr, at: DefAt) -> MacroDefinition {
+        let body = TokenStream::new();
+        MacroDefinition::make(MacroKind::BuiltinAttr(which), body, None, at)
     }
 
-    pub fn builtin_derive(which: BuiltinDerive, at: DefAt, alloc: Alloc<'a>) -> MacroDefinition<'a> {
-        let body = TokenStream::new_in(alloc);
-        MacroDefinition::make(MacroKind::BuiltinDerive(which), body, None, at, alloc)
+    pub fn builtin_derive(which: BuiltinDerive, at: DefAt) -> MacroDefinition {
+        let body = TokenStream::new();
+        MacroDefinition::make(MacroKind::BuiltinDerive(which), body, None, at)
     }
 
     /// The proc macro `name` of the proc-macro crate `krate`; a derive's `helpers` are the
@@ -218,40 +218,36 @@ impl<'a> MacroDefinition<'a> {
         name: &str,
         helpers: &[&str],
         at: DefAt,
-        alloc: Alloc<'a>,
-    ) -> Result<MacroDefinition<'a>, StreamError> {
+    ) -> Result<MacroDefinition, StreamError> {
         MacroDefinition::with_names(
             MacroKind::ProcMacro { krate, kind },
-            TokenStream::new_in(alloc),
+            TokenStream::new(),
             None,
             name,
             helpers.iter().copied(),
             at,
-            alloc,
         )
     }
 
     fn make(
         kind: MacroKind,
-        body: TokenStream<'a>,
-        params: Option<TokenStream<'a>>,
+        body: TokenStream,
+        params: Option<TokenStream>,
         at: DefAt,
-        alloc: Alloc<'a>,
-    ) -> MacroDefinition<'a> {
-        Self::assemble(kind, body, params, Names::empty(alloc), Text::EMPTY, at)
+    ) -> MacroDefinition {
+        Self::assemble(kind, body, params, Names::empty(), Text::EMPTY, at)
     }
 
     /// Build a checked name table before assembling the definition.
     fn with_names<'h>(
         kind: MacroKind,
-        body: TokenStream<'a>,
-        params: Option<TokenStream<'a>>,
+        body: TokenStream,
+        params: Option<TokenStream>,
         proc_name: &str,
         helpers: impl Iterator<Item = &'h str>,
         at: DefAt,
-        alloc: Alloc<'a>,
-    ) -> Result<MacroDefinition<'a>, StreamError> {
-        let mut names = Names::empty(alloc);
+    ) -> Result<MacroDefinition, StreamError> {
+        let mut names = Names::empty();
         let proc_name = {
             let name = push_text(&mut names.bytes, proc_name, Table::Text)?;
             let count = helpers.size_hint().0;
@@ -270,8 +266,8 @@ impl<'a> MacroDefinition<'a> {
 
     fn assemble(
         kind: MacroKind,
-        body: TokenStream<'a>,
-        params: Option<TokenStream<'a>>,
+        body: TokenStream,
+        params: Option<TokenStream>,
         names: Names,
         proc_name: Text,
         at: DefAt,
@@ -318,7 +314,7 @@ impl<'a> MacroDefinition<'a> {
         self.library_macro
     }
 
-    /// The definition `view` and its token stream records hold, in `alloc`: `body` and
+    /// The definition `view` and its token stream records hold: `body` and
     /// `params` the records the head names ([`MacroDefHead::body`], [`MacroDefHead::params`]),
     /// each checked against its digest, and the whole checked against the head's content hash,
     /// so what is read is the definition that was written.
@@ -326,14 +322,13 @@ impl<'a> MacroDefinition<'a> {
         view: &MacroDefView<'_>,
         body: Option<&[u8]>,
         params: Option<&[u8]>,
-        alloc: Alloc<'a>,
-    ) -> Result<MacroDefinition<'a>, DefinitionError> {
+    ) -> Result<MacroDefinition, DefinitionError> {
         let head = view.head();
         let mismatch = |what| DefinitionError::Mismatch { item: head.item, what };
         let stream = |id: Option<ContentId>, bytes: Option<&[u8]>| match (id, bytes) {
             (None, None) => Ok(None),
             (Some(id), Some(bytes)) if stream_record_id(bytes) == id => {
-                TokenStream::read_record(bytes, alloc)
+                TokenStream::read_record(bytes)
                     .map(Some)
                     .map_err(DefinitionError::Stream)
             }
@@ -341,7 +336,7 @@ impl<'a> MacroDefinition<'a> {
             (Some(_), None) => Err(mismatch("a token stream the head names, not given")),
             (None, Some(_)) => Err(mismatch("a token stream given that the head does not name")),
         };
-        let body = stream(head.body, body)?.unwrap_or_else(|| TokenStream::new_in(alloc));
+        let body = stream(head.body, body)?.unwrap_or_else(|| TokenStream::new());
         let params = stream(head.params, params)?;
         let at = DefAt {
             site: head.site,
@@ -362,7 +357,6 @@ impl<'a> MacroDefinition<'a> {
             proc_name,
             view.helpers(),
             at,
-            alloc,
         )
         .map_err(|error| DefinitionError::Names { item: head.item, error })?
         .with_dollar_crate(head.dollar_crate);
@@ -380,11 +374,11 @@ impl<'a> MacroDefinition<'a> {
     }
 
     /// The rules of a declarative macro, or a `macro m(..)`'s body; empty for the others.
-    pub fn body(&self) -> &TokenStream<'a> {
+    pub fn body(&self) -> &TokenStream {
         &self.body
     }
 
-    pub fn params(&self) -> Option<&TokenStream<'a>> {
+    pub fn params(&self) -> Option<&TokenStream> {
         self.params.as_ref()
     }
 
@@ -424,24 +418,23 @@ impl<'a> MacroDefinition<'a> {
         self.names.helpers.iter().map(|text| text.of(&self.names.bytes))
     }
 
-    /// The definition as records, in `alloc`: the `MacroDef` of the macro `item` named `name`
+    /// The definition as records: the `MacroDef` of the macro `item` named `name`
     /// and written at `place` (`None` for a builtin), and its token streams. A proc macro's
     /// `name` is its export name, refused when it differs.
-    pub fn write<'b>(
+    pub fn write(
         &self,
         item: ItemKey,
         name: &str,
         place: Option<blaze_surface::Place>,
-        alloc: Alloc<'b>,
-    ) -> Result<DefinitionRecords<'b>, BuildError> {
+    ) -> Result<DefinitionRecords, BuildError> {
         if matches!(self.proc_name(), Some(proc_name) if proc_name != name) {
             return Err(BuildError::Disagrees {
                 table: "MacroDef",
                 what: "a proc macro's export name and the name of its item",
             });
         }
-        let stream = |tokens: &TokenStream<'a>| {
-            let bytes = tokens.write_record(alloc);
+        let stream = |tokens: &TokenStream| {
+            let bytes = tokens.write_record();
             (stream_record_id(&bytes), bytes)
         };
         let body = match self.body.is_empty() && self.body.contexts().is_empty() {
@@ -465,7 +458,7 @@ impl<'a> MacroDefinition<'a> {
             body: body.as_ref().map(|(id, _)| *id),
             params: params.as_ref().map(|(id, _)| *id),
         };
-        let mut def = MacroDef::new_in(head, alloc);
+        let mut def = MacroDef::new(head);
         for helper in self.helpers() {
             def.helper(helper)?;
         }

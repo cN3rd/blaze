@@ -6,9 +6,10 @@
 //! `)`").
 
 use core::fmt;
+use alloc::vec::Vec;
 
-use blaze_own::Arena;
-use blaze_own::Bump;
+
+
 
 use crate::expansion::{Diagnostic, Expansion, IncludeFailure, ProcLevel, TokenOrigin};
 use crate::record::{RecordBytes, RecordColumn, RecordError};
@@ -16,37 +17,37 @@ use crate::tokens::Text;
 
 /// Why a call failed: its first error diagnostic ([`Diagnostic::is_error`]), with the texts it
 /// names.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Failed<'a> {
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Failed {
     pub diagnostic: Diagnostic,
     /// The expansion's note table, copied: what each [`Text`] of `diagnostic` is a range of.
-    notes: &'a [u8],
+    notes: Vec<u8>,
 }
 
-impl<'a> Failed<'a> {
-    /// The failure of `expansion`: its first error diagnostic, its texts copied into `bump`.
+impl Failed {
+    /// The failure of `expansion`: its first error diagnostic and a copy of its texts.
     /// `None` when the expansion has no error (it expanded; a proc macro's warning is no
     /// failure).
-    pub fn of(expansion: &Expansion<'_>, bump: Bump<'a>) -> Option<Failed<'a>> {
+    pub fn of(expansion: &Expansion) -> Option<Failed> {
         let diagnostic = *expansion.diagnostics.iter().find(|d| d.is_error())?;
-        Some(Failed { diagnostic, notes: bump.alloc_slice_copy(&expansion.notes) })
+        Some(Failed { diagnostic, notes: expansion.notes.as_slice().to_vec() })
     }
 
     /// A failure from its parts: `notes` must be the table `diagnostic`'s texts are ranges of
     /// (what [`Failed::notes`] gave). For a holder that owns the table (a refusal with no
     /// lifetime keeps `diagnostic` and a copy of `notes`, and shows it through this again).
-    pub fn from_parts(diagnostic: Diagnostic, notes: &'a [u8]) -> Failed<'a> {
-        Failed { diagnostic, notes }
+    pub fn from_parts(diagnostic: Diagnostic, notes: &[u8]) -> Failed {
+        Failed { diagnostic, notes: notes.to_vec() }
     }
 
     /// The note table the diagnostic's texts are ranges of.
-    pub fn notes(&self) -> &'a [u8] {
-        self.notes
+    pub fn notes(&self) -> &[u8] {
+        &self.notes
     }
 
     /// A text the diagnostic names.
-    pub fn text(&self, text: Text) -> &'a str {
-        text.of(self.notes)
+    pub fn text(&self, text: Text) -> &str {
+        text.of(&self.notes)
     }
 
     /// The failure as a record of its own: blaze-expand's expansion record
@@ -54,16 +55,16 @@ impl<'a> Failed<'a> {
     /// expansion holding this diagnostic and its note table, no tokens. Equal failures write
     /// equal bytes. If the token writer ever rejects an empty stream, return
     /// its diagnostic as invalid record bytes so readers reject the entry.
-    pub fn write_record<'b>(&self, arena: Arena<'b>) -> RecordBytes<'b> {
-        let mut expansion = Expansion::new_in(arena.alloc());
-        expansion.notes.extend_from_slice(self.notes);
+    pub fn write_record(&self) -> RecordBytes {
+        let mut expansion = Expansion::new();
+        expansion.notes.extend_from_slice(&self.notes);
         expansion.diagnostics.push(self.diagnostic);
-        match expansion.write_record(arena, &crate::OriginMaps::NONE) {
+        match expansion.write_record( &crate::OriginMaps::NONE) {
             Ok(bytes) => bytes,
             Err(error) => {
-                let mut bytes = RecordBytes::new_in(arena.alloc());
+                let mut bytes = RecordBytes::new();
                 bytes.extend_from_slice(b"Failed to encode empty expansion: ");
-                let mut message = crate::literal::Buf::new_in(arena.alloc());
+                let mut message = crate::literal::Buf::new();
                 match fmt::Write::write_fmt(&mut message, format_args!("{error}")) {
                     Ok(()) => bytes.extend_from_slice(message.as_str().as_bytes()),
                     Err(fmt::Error) => bytes.extend_from_slice(b"token record error exceeded diagnostic limit"),
@@ -76,9 +77,9 @@ impl<'a> Failed<'a> {
     /// A failure read back from [`Failed::write_record`]'s bytes (16-aligned, as every
     /// expansion record). A record holding no error diagnostic is refused by name, never read
     /// as "no failure".
-    pub fn read_record(bytes: &[u8], bump: Bump<'a>) -> Result<Failed<'a>, RecordError> {
-        let expansion = Expansion::read_record(bytes, bump.alloc())?;
-        Failed::of(&expansion, bump).ok_or(RecordError::Invalid { column: RecordColumn::Diagnostics, at: 0, what: "a failure's record holds no error diagnostic" })
+    pub fn read_record(bytes: &[u8]) -> Result<Failed, RecordError> {
+        let expansion = Expansion::read_record(bytes)?;
+        Failed::of(&expansion).ok_or(RecordError::Invalid { column: RecordColumn::Diagnostics, at: 0, what: "a failure's record holds no error diagnostic" })
     }
 
     /// Where the failure is, when it is a token of the call's input: its index there. The
@@ -124,7 +125,7 @@ impl fmt::Display for Where {
     }
 }
 
-impl fmt::Display for Failed<'_> {
+impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.diagnostic {
             Diagnostic::NoRuleMatched { rules, closest, token, expected, at } => {
@@ -182,8 +183,8 @@ mod tests {
     #[test]
     fn crossed_invisible_groups_cannot_be_restored_or_projected() {
         use crate::tokens::{Ctx, Delim, Edition, TokenKind, TokenStream, Transparency};
-        let arena = blaze_own::testing::arena();
-        let mut stream = TokenStream::new_in(arena.alloc());
+
+        let mut stream = TokenStream::new();
         let ctx = Ctx::root(Edition::E2024);
         for kind in [
             TokenKind::Open(Delim::Paren), TokenKind::Open(Delim::Invisible),
@@ -191,39 +192,39 @@ mod tests {
         ] {
             crate::ok(stream.push(kind, "", ctx));
         }
-        let bytes = stream.write_record(arena.alloc());
+        let bytes = stream.write_record();
         assert_eq!(stream.close_of(0), None);
         assert_eq!(stream.close_of(1), None);
         let place = blaze_format::Aligned::copy_from(&bytes);
-        assert!(matches!(TokenStream::read_record(&place, arena.alloc()),
+        assert!(matches!(TokenStream::read_record(&place),
             Err(RecordError::Invalid { column: RecordColumn::Tokens, at: 8, .. })));
         let origins = [TokenOrigin::Made(Transparency::Transparent); 4];
-        assert!(matches!(crate::token_record(arena, &stream, &origins, &crate::OriginMaps::NONE),
+        assert!(matches!(crate::token_record( &stream, &origins, &crate::OriginMaps::NONE),
             Err(crate::TokenRecordError::Group { token: 2, .. })));
     }
 
     #[test]
     fn equal_token_counts_do_not_prove_the_same_expansion() {
         use crate::tokens::{Ctx, Edition, Transparency};
-        let arena = blaze_own::testing::arena();
-        let mut expansion = Expansion::new_in(arena.alloc());
+
+        let mut expansion = Expansion::new();
         let name = "projection_witness";
         crate::ok(expansion.tokens.ident(name, Ctx::root(Edition::E2024)));
         expansion.origins.push(TokenOrigin::Made(Transparency::Transparent));
-        let mut bytes = crate::ok(expansion.write_record(arena, &crate::OriginMaps::NONE));
+        let mut bytes = crate::ok(expansion.write_record( &crate::OriginMaps::NONE));
         let place = blaze_format::Aligned::copy_from(&bytes);
-        crate::ok(Expansion::read_record(&place, arena.alloc()));
-        let asked = crate::kept::Asked::new_in(arena.alloc());
-        let mut entry = crate::ok(crate::kept::write_entry(arena, &asked, &expansion, &crate::OriginMaps::NONE));
-        crate::ok(crate::ok(crate::kept::KeptEntry::open(&entry)).expansion(arena.alloc()));
+        crate::ok(Expansion::read_record(&place));
+        let asked = crate::kept::Asked::new();
+        let mut entry = crate::ok(crate::kept::write_entry( &asked, &expansion, &crate::OriginMaps::NONE));
+        crate::ok(crate::ok(crate::kept::KeptEntry::open(&entry)).expansion());
         let at = crate::some(entry.windows(name.len()).position(|s| s == name.as_bytes()));
         entry[at] = b'x';
-        assert!(matches!(crate::ok(crate::kept::KeptEntry::open(&entry)).expansion(arena.alloc()),
+        assert!(matches!(crate::ok(crate::kept::KeptEntry::open(&entry)).expansion(),
             Err(RecordError::Invalid { column: RecordColumn::Tokens, .. })));
         let at = crate::some(bytes.windows(name.len()).position(|s| s == name.as_bytes()));
         bytes[at] = b'x';
         let place = blaze_format::Aligned::copy_from(&bytes);
-        assert!(matches!(Expansion::read_record(&place, arena.alloc()),
+        assert!(matches!(Expansion::read_record(&place),
             Err(RecordError::Invalid { column: RecordColumn::Tokens, .. })));
     }
 
@@ -232,14 +233,11 @@ mod tests {
     /// line: none printed; the assertion's text is the check.
     #[test]
     fn a_failed_call_keeps_the_matchers_words() {
-        let inline = blaze_own::Inline::<4096>::new();
-        let erased = blaze_own::Erased::new(&inline);
-        let bump = erased.bump();
-        let mut expansion = Expansion::new_in(bump.alloc());
+        let mut expansion = Expansion::new();
         let expected = crate::ok(expansion.note("`$cx:tt :`"));
         let token = crate::ok(expansion.note(")"));
         expansion.diagnostics.push(Diagnostic::NoRuleMatched { rules: 1, closest: None, token: Some(token), expected, at: Some(TokenOrigin::Input(3)) });
-        let failed = crate::some(Failed::of(&expansion, bump));
+        let failed = crate::some(Failed::of(&expansion));
         drop(expansion);
         let shown = failed.to_string();
         assert!(shown.contains("the closest expected `$cx:tt :` and found `)`"), "{shown}");
@@ -250,22 +248,17 @@ mod tests {
     /// restore equals the made value). Expected line: none printed.
     #[test]
     fn a_failure_round_trips_through_its_record() {
-        // The test arena: the record's (empty) token record is arena-lived.
-        let arena = blaze_own::testing::arena();
-        let inline = blaze_own::Inline::<4096>::new();
-        let erased = blaze_own::Erased::new(&inline);
-        let bump = erased.bump();
-        let mut expansion = Expansion::new_in(arena.alloc());
+        let mut expansion = Expansion::new();
         let expected = crate::ok(expansion.note("`)`"));
         let token = crate::ok(expansion.note("x"));
         expansion.diagnostics.push(Diagnostic::NoRuleMatched { rules: 3, closest: Some(1), token: Some(token), expected, at: Some(TokenOrigin::Input(4)) });
-        let failed = crate::some(Failed::of(&expansion, bump));
-        let bytes = failed.write_record(arena);
+        let failed = crate::some(Failed::of(&expansion));
+        let bytes = failed.write_record();
         // The record is read in place, 16-aligned: copy it to an aligned buffer first.
         let place = blaze_format::Aligned::copy_from(&bytes);
-        let back = crate::ok(Failed::read_record(&place, bump));
+        let back = crate::ok(Failed::read_record(&place));
         assert_eq!(back, failed);
         assert_eq!(back.to_string(), failed.to_string());
-        assert_eq!(failed.write_record(arena)[..], bytes[..], "equal failures write equal bytes");
+        assert_eq!(failed.write_record()[..], bytes[..], "equal failures write equal bytes");
     }
 }

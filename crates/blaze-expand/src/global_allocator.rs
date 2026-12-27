@@ -86,7 +86,7 @@ const SYMBOLS: [Symbol; 4] = [
 ];
 
 /// Expands `#[global_allocator]` on the item in `out`.
-pub(crate) fn expand(out: &mut Out<'_, '_>) -> Result<(), ExpandError> {
+pub(crate) fn expand(out: &mut Out<'_>) -> Result<(), ExpandError> {
     let input = out.call.input();
     if out.call.attr_args().is_some() {
         return refuse(out, TAKES_NO_ARGS, None);
@@ -127,7 +127,7 @@ pub(crate) fn expand(out: &mut Out<'_, '_>) -> Result<(), ExpandError> {
 
 /// The index of the static's name in `item`: past outer attributes and a visibility, `static`,
 /// an optional `mut`, the name, then `:`. `None` when the item is no static.
-fn static_name(item: &TokenStream<'_>) -> Option<usize> {
+fn static_name(item: &TokenStream) -> Option<usize> {
     let tokens = item.tokens();
     let kind = |at: usize| tokens.get(at).map(|t| t.kind);
     let word = |at: usize, want: &str| {
@@ -163,7 +163,7 @@ fn static_name(item: &TokenStream<'_>) -> Option<usize> {
 }
 
 /// The attribute's error, `message`; it makes nothing else.
-fn refuse(out: &mut Out<'_, '_>, message: &str, at: Option<TokenOrigin>) -> Result<(), ExpandError> {
+fn refuse(out: &mut Out<'_>, message: &str, at: Option<TokenOrigin>) -> Result<(), ExpandError> {
     let message = out.note(message)?;
     out.diagnose(Diagnostic::Builtin { message, at });
     Ok(())

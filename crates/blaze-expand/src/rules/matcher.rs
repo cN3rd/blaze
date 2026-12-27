@@ -3,13 +3,12 @@
 //! `macro_parser.rs`), on explicit lists in the call's frame. A position's bindings are cons
 //! cells shared with the positions it forked from, built into a tree only for the match kept.
 
-use blaze_own::cap::VecCompat;
+
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};
-use crate::frame::Frame;
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
-use crate::guarded::{Guarded, guard};
+
 use parser::PrefixEntryPoint;
 
 use super::{
@@ -134,7 +133,7 @@ impl Bindings {
     }
 
     /// How many values a node binds.
-    fn bound(&self, binding: Binding, alloc: Alloc<'_>) -> Result<usize, Bound> {
+    fn bound(&self, binding: Binding) -> Result<usize, Bound> {
         let Binding::Nested { start, len } = binding else { return Ok(1) };
         let mut storage = Vec::<(u32, u32, u32)>::new();
         let stack = &mut storage;
@@ -216,8 +215,8 @@ impl MatchError {
 }
 
 /// One match of an arm.
-pub(crate) struct Match<'f> {
-    pub(crate) bindings: Guarded<'f, Bindings>,
+pub(crate) struct Match {
+    pub(crate) bindings: Bindings,
     /// The first error.
     pub(crate) err: Option<MatchError>,
     /// How many tokens were left to match.
@@ -226,13 +225,13 @@ pub(crate) struct Match<'f> {
     pub(crate) bound: usize,
 }
 
-impl<'f> Match<'f> {
-    pub(crate) fn new_in(frame: &'f Frame) -> Self {
-        Match { bindings: guard(Bindings::new(), Alloc::of(frame)), err: None, unmatched: 0, bound: 0 }
+impl Match {
+    pub(crate) fn new() -> Self {
+        Match { bindings: Bindings::new(), err: None, unmatched: 0, bound: 0 }
     }
 
     fn clear(&mut self) {
-        self.bindings.0.clear();
+        self.bindings.clear();
         self.err = None;
         self.unmatched = 0;
         self.bound = 0;
@@ -349,8 +348,8 @@ pub(crate) struct Buffers {
 }
 
 impl Buffers {
-    pub(crate) fn new_in(frame: &Frame) -> Guarded<'_, Self> {
-        guard(Buffers {
+    pub(crate) fn new() -> Self {
+        Buffers {
             cur_items: Vec::new(),
             next_items: Vec::new(),
             bb_items: Vec::new(),
@@ -367,7 +366,7 @@ impl Buffers {
             touched: Vec::new(),
             lists: Vec::new(),
             links: Vec::new(),
-        }, Alloc::of(frame))
+        }
     }
 
     fn clear(&mut self) {
@@ -414,8 +413,7 @@ impl Buffers {
         let binders = wide(binders);
         out.clear();
         self.build_levels(head, binders, out, budget)?;
-        out.roots.try_resize(binders, NONE)
-            .map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))?;
+        out.roots.resize(binders, NONE);
         let touched = self.touched.first_mut().ok_or(Bound::Invalid)?;
         for &binder in touched.iter() {
             let root = out.roots.get_mut(wide(binder)).ok_or(Bound::Invalid)?;
@@ -465,8 +463,7 @@ impl Buffers {
                     if self.slots.len() < slots {
                         crate::limit::check_table::<u32>(0, slots, Table::Tokens).map_err(Bound::Stream)?;
                         budget.charge(u64::try_from(slots - self.slots.len()).unwrap_or(u64::MAX))?;
-                        self.slots.try_resize(slots, NONE)
-                            .map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))?;
+                        self.slots.resize(slots, NONE);
                     }
                     while at != NONE {
                         push_match(&mut self.order, Build::Entry(at))?;
@@ -579,21 +576,21 @@ impl Buffers {
 }
 
 /// Matches `arm` against the call's tokens into `res`.
-pub(crate) fn match_<'f>(
-    engine: &mut Engine<'_, '_, 'f>,
+pub(crate) fn match_(
+    engine: &mut Engine<'_, '_>,
     arm: &Arm,
     view: &mut View<'_>,
     a: &mut Buffers,
-    res: &mut Match<'f>,
+    res: &mut Match,
     track: Option<&mut Tracker>,
 ) -> Result<Outcome, Bound> {
-    { let alloc = res.bindings.1;
+    {
         let outcome = match_loop(engine, arm, view, a, res, track)?;
-        let bindings = &res.bindings.0;
+        let bindings = &res.bindings;
         let mut total = 0;
         for &node in bindings.roots.iter().filter(|&&node| node != NONE) {
             let binding = *bindings.nodes.get(wide(node)).ok_or(Bound::Invalid)?;
-            total += bindings.bound(binding, alloc)?;
+            total += bindings.bound(binding)?;
         }
         res.bound = total;
         Ok(outcome)
@@ -636,12 +633,12 @@ fn push_position(items: &mut Vec<Pos>, errors: &mut Vec<Pos>, item: Pos) -> Resu
 /// Advances every position by the token at `src` without taking it: the matcher's epsilon
 /// moves, and each position that waits on the token, a fragment or the end put in its list.
 #[expect(clippy::too_many_arguments, reason = "the matcher's state, passed as its parts")]
-fn match_loop_inner<'f>(
-    engine: &mut Engine<'_, '_, 'f>,
+fn match_loop_inner(
+    engine: &mut Engine<'_, '_>,
     _arm: &Arm,
     view: &mut View<'_>,
     src: Level,
-    res: &mut Match<'f>,
+    res: &mut Match,
     a: &mut Buffers,
     mut track: Option<&mut Tracker>
 ) -> Result<usize, Bound> {
@@ -846,12 +843,12 @@ fn match_loop_inner<'f>(
 
 /// The matcher's loop: one token of the input a step, until every position has ended or
 /// failed.
-fn match_loop<'f>(
-    engine: &mut Engine<'_, '_, 'f>,
+fn match_loop(
+    engine: &mut Engine<'_, '_>,
     arm: &Arm,
     view: &mut View<'_>,
     a: &mut Buffers,
-    res: &mut Match<'f>,
+    res: &mut Match,
     mut track: Option<&mut Tracker>
 ) -> Result<Outcome, Bound> {
     let mut src = view.top();
@@ -875,14 +872,14 @@ fn match_loop<'f>(
         if src.is_empty() && a.stack.is_empty() {
             if let &[state] = a.eof_items.as_slice() {
                 res.clear();
-                a.build(arm.binders, state.cur, &mut res.bindings.0, &mut engine.budget)?;
+                a.build(arm.binders, state.cur, &mut res.bindings, &mut engine.budget)?;
                 return Ok(Outcome::Matched);
             }
             if !a.eof_items.is_empty() {
                 return Ok(Outcome::Ambiguous(SITE));
             }
             if let Some(item) = error_recover_item {
-                a.build(arm.binders, item, &mut res.bindings.0, &mut engine.budget)?;
+                a.build(arm.binders, item, &mut res.bindings, &mut engine.budget)?;
             }
             res.add_err(MatchError::Built(CallError::UnexpectedToken(SITE)));
             if let Some(track) = track {
@@ -900,7 +897,7 @@ fn match_loop<'f>(
                 track.fail(view, Some(src));
             }
             if let Some(item) = error_recover_item {
-                a.build(arm.binders, item, &mut res.bindings.0, &mut engine.budget)?;
+                a.build(arm.binders, item, &mut res.bindings, &mut engine.budget)?;
             }
             return Ok(Outcome::Failed);
         } else if !a.next_items.is_empty() {
@@ -960,13 +957,13 @@ fn match_loop<'f>(
 }
 
 /// Takes a fragment of `kind` at `src`: its value and the first error.
-pub(super) fn match_meta_var<'f>(
-    engine: &mut Engine<'_, '_, 'f>,
+pub(super) fn match_meta_var(
+    engine: &mut Engine<'_, '_>,
     view: &mut View<'_>,
     kind: Frag,
     src: &mut Level,
 ) -> Result<(Fragment, Option<MatchError>), Bound> {
-    let parsed = |engine: &mut Engine<'_, '_, 'f>, view: &mut View<'_>, src: &mut Level, entry| {
+    let parsed = |engine: &mut Engine<'_, '_>, view: &mut View<'_>, src: &mut Level, entry| {
         let start = src.at;
         let (end, error, joins) = view.try_parse_fragment(engine, entry, *src)?;
         src.at = end;
@@ -1202,21 +1199,21 @@ mod tests {
 
     #[test]
     fn a_later_fragment_error_cannot_resolve_local_ambiguity() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         for (body, source) in [
             ("($($e:expr,)* $i:ident +)=>{}; (x +)=>{}", "x +"),
             ("($($e:expr,)* $($t:tt)*)=>{$($t)*}; (x +)=>{}", "x +"),
             ("($($l:literal,)* -)=>{}; (-)=>{}", "-"),
             ("($($v:vis struct $n:ident;)* $i:ident)=>{}; (x)=>{}", "x"),
         ] {
-            let input = crate::ok(lex(source, Edition::E2021, alloc));
+            let input = crate::ok(lex(source, Edition::E2021));
             let out = check(body, &input, None);
             let [Diagnostic::Binding { message, .. }] = &out.diagnostics[..] else {
                 panic!("expected ambiguity, got {:?}", out.diagnostics)
             };
             assert!(out.note_text(*message).contains("local ambiguity"));
         }
-        let input = crate::ok(lex("x +", Edition::E2021, alloc));
+        let input = crate::ok(lex("x +", Edition::E2021));
         check("($e:expr)=>{}; (x +)=>{}", &input, Some(1));
         check("($($l:literal,)* x +)=>{}; (x +)=>{}", &input, Some(0));
         check("($v:vis $i:ident +)=>{$v $i}", &input, Some(0));
@@ -1224,7 +1221,7 @@ mod tests {
 
     #[test]
     fn patterns_and_literals_stay_opaque_through_tt_and_recapture() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         for (capture, source, rematch) in [
             ("($p:pat)=>{$p}", "Some(x)", "(Some(x))=>{}; ($p:pat)=>{$p}"),
             ("($p:pat_param)=>{$p}", "x", "(x)=>{}; ($p:pat_param)=>{$p}"),
@@ -1232,7 +1229,7 @@ mod tests {
             ("($l:literal)=>{$l}", "-1", "(-1)=>{}; ($l:literal)=>{$l}"),
             ("($l:literal)=>{$l}", "true", "(true)=>{}; ($l:literal)=>{$l}"),
         ] {
-            let input = crate::ok(lex(source, Edition::E2021, alloc));
+            let input = crate::ok(lex(source, Edition::E2021));
             let mut first = check(capture, &input, Some(0));
             first.tokens.seal(blaze_id::ContentId([1; 32]));
             let via_tt = check("($t:tt)=>{$t}", &first.tokens, Some(0));
@@ -1245,7 +1242,7 @@ mod tests {
 
     #[test]
     fn raw_names_are_identifiers_even_when_their_spelling_is_a_keyword() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         for (body, input, arm) in [
             ("($e:expr)=>{}; ($i:ident)=>{}", "r#let", 0),
             ("($e:expr)=>{}; ($i:ident)=>{}", "let", 1),
@@ -1254,40 +1251,40 @@ mod tests {
             ("($l:literal)=>{}; ($i:ident)=>{}", "true", 0),
             ("($l:literal)=>{}; ($i:ident)=>{}", "false", 0),
         ] {
-            let input = crate::ok(lex(input, Edition::E2021, alloc));
+            let input = crate::ok(lex(input, Edition::E2021));
             check(body, &input, Some(arm));
         }
     }
 
     #[test]
     fn separators_match_rawness_and_token_kind() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let ed = Edition::E2021;
         let ctx = Ctx::root(ed);
         for (name, source, arm) in [("sep", "a 'sep b", 0), ("r#sep", "a 'r#sep b", 1)] {
-            let mut input = TokenStream::new_in(alloc);
+            let mut input = TokenStream::new();
             crate::ok(input.ident("a", ctx));
             crate::ok(input.ident(name, ctx));
             crate::ok(input.ident("b", ctx));
             check("($($i:ident)sep*)=>{}; ($($i:ident)r#sep*)=>{}", &input, Some(arm));
 
-            let mut lifetime = TokenStream::new_in(alloc);
+            let mut lifetime = TokenStream::new();
             crate::ok(lifetime.ident("a", ctx));
             crate::ok(lifetime.punct('\'', Spacing::Joint, ctx));
             crate::ok(lifetime.ident(name, ctx));
             crate::ok(lifetime.ident("b", ctx));
-            let lexed = crate::ok(lex(source, ed, alloc));
+            let lexed = crate::ok(lex(source, ed));
             assert_eq!(lexed, lifetime);
             check("($($i:ident)'sep*)=>{}; ($($i:ident)'r#sep*)=>{}", &lifetime, Some(arm));
         }
-        let input = crate::ok(lex("a true b", ed, alloc));
+        let input = crate::ok(lex("a true b", ed));
         check("($($i:ident)\"true\"*)=>{}; ($($t:tt)*)=>{}", &input, Some(1));
     }
 
     #[test]
     fn lifetime_diagnostic_preserves_both_raw_prefixes() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let input = crate::ok(lex("a 'r#found b", Edition::E2021, alloc));
+
+        let input = crate::ok(lex("a 'r#found b", Edition::E2021));
         let out = check("($($i:ident)'r#wanted*)=>{}", &input, None);
         let [Diagnostic::NoRuleMatched { token: Some(token), expected, .. }] = &out.diagnostics[..]
         else {

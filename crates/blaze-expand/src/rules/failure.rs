@@ -69,7 +69,7 @@ impl Tracker {
         self.position = 0;
     }
 
-    pub(crate) fn before_loc(&mut self, program: &Program<'_>, dot: u32, sep_matched: bool, last: bool) {
+    pub(crate) fn before_loc(&mut self, program: &Program, dot: u32, sep_matched: bool, last: bool) {
         if self.remaining.is_none() || (last && program.locs.get(wide(dot)) != Some(&Loc::Eof)) {
             self.remaining = Some(Seen { dot, sep_matched });
         }
@@ -142,10 +142,10 @@ pub(crate) fn tokens(view: &View<'_>, from: u32, to: u32) -> u32 {
 
 /// The error of a call no arm matched: the best of every arm's failures, if any made one.
 pub(crate) fn match_failure(
-    engine: &mut Engine<'_, '_, '_>,
+    engine: &mut Engine<'_, '_>,
     track: &Tracker,
     view: &View<'_>,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
 ) -> Result<Result<Option<Diagnostic>, ExpandError>, Bound> {
     // Charge only on this diagnostic path, even when the tracker found no candidate.
     track.charge_replay(&mut engine.budget)?;
@@ -294,7 +294,7 @@ impl fmt::Display for FoundText<'_, '_> {
 
 /// What the arm expected at a location.
 struct Describe<'p, 'd> {
-    program: &'p Program<'p>,
+    program: &'p Program,
     def: Def<'d>,
     seen: Seen,
 }

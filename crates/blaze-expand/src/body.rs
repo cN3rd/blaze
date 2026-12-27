@@ -21,7 +21,7 @@
 
 use blaze_id::ContentId;
 use blaze_ids::Hasher;
-use blaze_own::Alloc;
+
 use alloc::string::String;
 use alloc::vec::Vec;
 use crate::atoms::wide;
@@ -74,7 +74,7 @@ impl ParserWords {
     /// are skipped; a lifetime spans its apostrophe and name.
     pub fn source_tokens<'s>(
         &'s self,
-        stream: &'s TokenStream<'_>,
+        stream: &'s TokenStream,
     ) -> impl Iterator<Item = core::ops::Range<usize>> + 's {
         let tokens = stream.tokens();
         let mut quote = None;
@@ -91,7 +91,7 @@ impl ParserWords {
 }
 
 /// The parser's words for `stream`, in `alloc`.
-pub fn parser_words<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> ParserWords {
+pub fn parser_words(stream: &TokenStream) -> ParserWords {
     {
         let count = stream.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
         let mut words = GuardedVec::new(Vec::with_capacity(count + parser::Tokens::PAD));
@@ -103,7 +103,7 @@ pub fn parser_words<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> ParserWor
 
 /// Emit the padded words and source indexes independently. The count excludes padding.
 pub(crate) fn emit_words(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     push_word: impl FnMut(u32),
     push_at: impl FnMut(u32),
 ) -> usize {
@@ -128,7 +128,7 @@ pub(crate) const LOCAL_HYGIENE_DOMAIN: &str = "blaze v2 local hygiene 1";
 
 /// The local hygiene of a token of `ctx` in `stream` (see the module's doc): 0 when no
 /// semi-opaque or opaque mark is on it; `this` names the stream's own expansion's marks.
-pub fn local_hygiene(stream: &TokenStream<'_>, mut ctx: Ctx, this: ContentId) -> u64 {
+pub fn local_hygiene(stream: &TokenStream, mut ctx: Ctx, this: ContentId) -> u64 {
     let mut hasher: Option<Hasher> = None;
     while let Some(node) = stream.node(ctx) {
         if node.mark.transparency != Transparency::Transparent {
@@ -158,7 +158,7 @@ pub fn local_hygiene(stream: &TokenStream<'_>, mut ctx: Ctx, this: ContentId) ->
 /// the macro's definition site (0 if none). Returns `None` for tokens that did not originate
 /// from this expansion's template (e.g. call-site input tokens, including those carrying an
 /// outer or item-level mark).
-pub(crate) fn template_parent_hygiene(stream: &TokenStream<'_>, mut ctx: Ctx, this: ContentId) -> Option<u64> {
+pub(crate) fn template_parent_hygiene(stream: &TokenStream, mut ctx: Ctx, this: ContentId) -> Option<u64> {
     while let Some(node) = stream.node(ctx) {
         ctx = node.parent;
         if node.mark.transparency != Transparency::Transparent {
@@ -199,29 +199,29 @@ pub struct BodyWords {
     pub text: crate::GuardedString,
 }
 
-impl<'a> BodyWords {
-    pub fn new_in(alloc: Alloc<'a>) -> BodyWords {
+impl BodyWords {
+    pub fn new() -> BodyWords {
         BodyWords {
-            parser: ParserWords { words: GuardedVec::empty(alloc), word_at: GuardedVec::empty(alloc) },
-            words: GuardedVec::empty(alloc),
-            text: crate::GuardedString::new_in(alloc),
+            parser: ParserWords { words: GuardedVec::empty(), word_at: GuardedVec::empty() },
+            words: GuardedVec::empty(),
+            text: crate::GuardedString::new(),
         }
     }
 }
 
 /// `stream` as [`BodyWords`], its own marks named by `this` (the key of the call it expands).
-pub fn body_words<'a>(stream: &TokenStream<'_>, this: ContentId, alloc: Alloc<'a>) -> BodyWords {
-    let parser = parser_words(stream, alloc);
+pub fn body_words(stream: &TokenStream, this: ContentId) -> BodyWords {
+    let parser = parser_words(stream);
     let tokens = stream.tokens();
     {
         let count = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<BodyWord>());
         let mut words: GuardedVec<BodyWord> = GuardedVec::new(Vec::with_capacity(count));
-        let mut text = crate::GuardedString::new_in(alloc);
+        let mut text = crate::GuardedString::new();
         let mut glued = false;
         for range in parser.source_tokens(stream) {
             let start = crate::tokens::index(text.len());
-            let Some(source) = tokens.get(range.clone()) else { return BodyWords::new_in(alloc) };
-            let Some(last) = source.last() else { return BodyWords::new_in(alloc) };
+            let Some(source) = tokens.get(range.clone()) else { return BodyWords::new() };
+            let Some(last) = source.last() else { return BodyWords::new() };
             let ctx = last.ctx;
             let mark = stream.text_mark_of(ctx, this);
             // `$crate` "refers to the crate defining the macro" (the Reference, "Macros By
@@ -279,7 +279,7 @@ fn is_invisible(kind: TokenKind) -> bool {
 
 /// Writes `stream` as source text to `out`: what lexes back to its tokens, a space between
 /// two tokens unless the first is a joint punctuation.
-pub fn write_tokens(stream: &TokenStream<'_>, out: &mut String) {
+pub fn write_tokens(stream: &TokenStream, out: &mut String) {
     let mut glued = true;
     for token in stream.tokens() {
         if is_invisible(token.kind) {
@@ -317,14 +317,14 @@ pub fn raw_str_fits(hashes: u8, body: &str) -> bool {
 
 /// Writes the source text of `token`, one of `stream`'s, to `out`: what lexes back to it
 /// ([`spell_token`]'s pieces, in order).
-pub fn write_token(stream: &TokenStream<'_>, token: &Token, out: &mut String) {
+pub fn write_token(stream: &TokenStream, token: &Token, out: &mut String) {
     spell_token(stream, token, &mut |piece| out.push_str(piece));
 }
 
 /// The source text of `token`, one of `stream`'s, handed to `put` piece by piece: what lexes
 /// back to it. The one home of a token's spelling; [`write_token`] puts the pieces in a
-/// [`String`], and blaze-expand's token record buffers them in its arena.
-pub fn spell_token(stream: &TokenStream<'_>, token: &Token, put: &mut impl FnMut(&str)) {
+/// [`String`], and blaze-expand's token record collects them in owned storage.
+pub fn spell_token(stream: &TokenStream, token: &Token, put: &mut impl FnMut(&str)) {
     let text = stream.text_of(token);
     match token.kind {
         TokenKind::Ident { raw, .. } => {
@@ -402,23 +402,23 @@ mod tests {
     #[test]
     fn a_stray_quote_cannot_consume_an_empty_group_or_its_fragment_bit() {
         use crate::{Ctx, Delim, OriginMaps, Spacing, TokenOrigin, TokenStream, Transparency};
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut stream = TokenStream::new_in(alloc);
+
+        let mut stream = TokenStream::new();
         let ctx = Ctx::root(Edition::E2021);
         crate::ok(stream.punct('\'', Spacing::Alone, ctx));
         crate::ok(stream.open(Delim::Invisible, ctx));
         crate::ok(stream.close(Delim::Invisible, ctx));
         crate::ok(stream.punct('\'', Spacing::Joint, ctx));
         crate::ok(stream.ident("a", ctx));
-        let parser = super::parser_words(&stream, alloc);
+        let parser = super::parser_words(&stream);
         assert_eq!(&parser.word_at[..], &[0, 1, 1, 1, 1, 2]);
         assert_eq!(parser::word_kind(parser.words[0]), parser::SyntaxKind::ERROR);
         assert_eq!(parser::word_kind(parser.words[1]), parser::SyntaxKind::LIFETIME_IDENT);
         assert_ne!(parser.words[1] & parser::FRAGMENT, 0);
         assert!(parser.source_tokens(&stream).eq([0..1, 3..5]));
         let origins = [TokenOrigin::Made(Transparency::Transparent); 5];
-        let bytes = crate::ok(crate::token_record(blaze_own::testing::arena(), &stream, &origins, &OriginMaps::NONE));
-        let record = crate::ok(blaze_tokens::Tokens::open(bytes));
+        let bytes = crate::ok(crate::token_record( &stream, &origins, &OriginMaps::NONE));
+        let record = crate::ok(blaze_tokens::Tokens::open(&bytes));
         assert_eq!(record.len(), 2);
         assert_eq!(record.word(0), parser.words[0]);
         assert_eq!(record.word(1), parser.words[1]);
@@ -434,11 +434,11 @@ mod tests {
     /// version (glued by spacing alone) fails with "the integer lexed back as Float".
     #[test]
     fn an_integer_before_a_dot_stays_an_integer() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         for text in ["999.try_into()", "1_00_00.try_into()", "0x1f.min(3)", "x.0.1", "1..2", "a.b"] {
-            let stream = crate::ok(lex(text, Edition::E2024, alloc));
+            let stream = crate::ok(lex(text, Edition::E2024));
             let tokens = stream.tokens();
-            let mut out = Buf::new_in(alloc);
+            let mut out = Buf::new();
             for (at, token) in tokens.iter().enumerate() {
                 if at > 0 && !glued_in_text(tokens[at - 1].kind, token.kind) {
                     out.push_char(' ');
@@ -446,7 +446,7 @@ mod tests {
                 spell_token(&stream, token, &mut |piece| out.push_str(piece));
             }
             let out = out.as_str();
-            let again = crate::ok(lex(out, Edition::E2024, alloc));
+            let again = crate::ok(lex(out, Edition::E2024));
             assert_eq!(again.tokens().len(), tokens.len(), "{text} written as {out}");
             for (was, now) in tokens.iter().zip(again.tokens()) {
                 let kind = |k: TokenKind| match k {
@@ -458,7 +458,7 @@ mod tests {
         }
         // `1..2` keeps its range: the integer's next token is `.`, and a space before it
         // changes nothing.
-        let stream = crate::ok(lex("1..2", Edition::E2024, alloc));
+        let stream = crate::ok(lex("1..2", Edition::E2024));
         assert!(matches!(stream.tokens()[0].kind, TokenKind::Literal { kind: LitKind::Integer, .. }));
     }
 }

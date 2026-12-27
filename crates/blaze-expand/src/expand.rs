@@ -1,6 +1,6 @@
 //! [`expand`]: one macro call of one definition to its [`Expanded`].
 
-use blaze_own::Alloc;
+
 
 use crate::{
     atoms::wide,
@@ -18,16 +18,16 @@ use crate::{
 /// A definition made ready to expand calls: a declarative macro compiled once into its
 /// matching program ([`rules::Program`]).
 pub struct Prepared<'d> {
-    def: &'d MacroDefinition<'d>,
-    program: Option<rules::Program<'d>>,
+    def: &'d MacroDefinition,
+    program: Option<rules::Program>,
 }
 
 impl<'d> Prepared<'d> {
-    pub fn def(&self) -> &'d MacroDefinition<'d> {
+    pub fn def(&self) -> &'d MacroDefinition {
         self.def
     }
 
-    pub(crate) fn rules_program(&self) -> Option<&rules::Program<'d>> {
+    pub(crate) fn rules_program(&self) -> Option<&rules::Program> {
         self.program.as_ref()
     }
 }
@@ -35,7 +35,7 @@ impl<'d> Prepared<'d> {
 /// Compiles a declarative definition's rules; other kinds have nothing to prepare. A definition
 /// whose streams cannot be read (unbalanced, or nested past the bound) is refused here; one whose
 /// rules are wrong compiles to a program that reports that on each call.
-pub fn prepare<'d>(def: &'d MacroDefinition<'_>) -> Result<Prepared<'d>, ExpandError> {
+pub fn prepare<'d>(def: &'d MacroDefinition) -> Result<Prepared<'d>, ExpandError> {
     let program = match def.kind() {
         MacroKind::Rules | MacroKind::Macro2 => Some(rules::compile(def)?),
         MacroKind::BuiltinFn(_)
@@ -48,32 +48,29 @@ pub fn prepare<'d>(def: &'d MacroDefinition<'_>) -> Result<Prepared<'d>, ExpandE
 
 /// Expands `call` of `def`: the expansion, or the nested calls an eager macro needs first.
 /// Everything outside the tokens is asked of `cx` and recorded in the expansion.
-pub fn expand<'a>(
-    def: &MacroDefinition<'_>,
+pub fn expand(
+    def: &MacroDefinition,
     call: &Call<'_>,
     cx: &impl ExpandCx,
-    alloc: Alloc<'a>,
-) -> Result<Expanded<'a>, ExpandError> {
+) -> Result<Expanded, ExpandError> {
     let prepared = prepare(def)?;
-    expand_allowed(&prepared, call, cx, alloc)
+    expand_allowed(&prepared, call, cx)
 }
 
 /// [`expand`] of a definition [`prepare`]d once for many calls.
-pub fn expand_prepared<'a>(
+pub fn expand_prepared(
     prepared: &Prepared<'_>,
     call: &Call<'_>,
     cx: &impl ExpandCx,
-    alloc: Alloc<'a>,
-) -> Result<Expanded<'a>, ExpandError> {
-    expand_allowed(prepared, call, cx, alloc)
+) -> Result<Expanded, ExpandError> {
+    expand_allowed(prepared, call, cx)
 }
 
-fn expand_allowed<'a>(
+fn expand_allowed(
     prepared: &Prepared<'_>,
     call: &Call<'_>,
     cx: &impl ExpandCx,
-    alloc: Alloc<'a>,
-) -> Result<Expanded<'a>, ExpandError> {
+) -> Result<Expanded, ExpandError> {
     let def = prepared.def;
     if def.body().has_own_marks() {
         return Err(ExpandError::Unsealed { stream: Stream::Def });
@@ -90,7 +87,7 @@ fn expand_allowed<'a>(
     if prepared.program.is_none() {
         call.check()?;
     }
-    let mut out = Out { exp: Expansion::new_in(alloc), def, call, alloc };
+    let mut out = Out { exp: Expansion::new(), def, call };
     match def.kind() {
         MacroKind::Rules | MacroKind::Macro2 => {
             match prepared.rules_program() {
@@ -116,7 +113,7 @@ fn expand_allowed<'a>(
 /// A proc macro's call, run by the context.
 fn proc_macro(
     kind: ProcKind,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     cx: &impl ExpandCx,
 ) -> Result<(), ExpandError> {
     // The call's file, for `Span::file` (D96: the same answer `file!()` gets here); a read of
@@ -128,7 +125,7 @@ fn proc_macro(
     };
     let call_path = crate::cx::CallPath::of(out.call.site.ctx);
     let call = ProcCall { kind, input: out.call.input(), attr_args: out.call.attr_args(), file, call_path };
-    let produced = cx.run_proc_macro(out.def, call, out.alloc)?;
+    let produced = cx.run_proc_macro(out.def, call)?;
     let (tokens, origins) = (produced.tokens.len(), produced.origins.len());
     let len = Table::Notes.index(produced.text.len())?;
     if tokens != origins {
@@ -151,7 +148,7 @@ fn proc_macro(
     for (token, origin) in produced.tokens.tokens().iter().zip(produced.origins.iter()) {
         out.push(token.kind, produced.tokens.text_of(token), *origin)?;
     }
-    let rebase = |out: &mut Out<'_, '_>, text: Text| -> Result<Text, ExpandError> {
+    let rebase = |out: &mut Out<'_>, text: Text| -> Result<Text, ExpandError> {
         let s = text.get(&produced.text).ok_or(ExpandError::ProcMacroText { text, len })?;
         out.note(s)
     };
@@ -188,16 +185,14 @@ fn proc_origin(call: &Call<'_>, origin: TokenOrigin) -> Result<(), ExpandError> 
     }
 }
 
-/// An expansion being written: each token pushed with its origin, its context made from it.
-/// `'c` borrows the definition and the call; `'a` is the allocator the expansion is written in.
-pub(crate) struct Out<'c, 'a> {
-    pub(crate) exp: Expansion<'a>,
-    pub(crate) def: &'c MacroDefinition<'c>,
+/// An expansion being written: each token pushed with its origin and context.
+pub(crate) struct Out<'c> {
+    pub(crate) exp: Expansion,
+    pub(crate) def: &'c MacroDefinition,
     pub(crate) call: &'c Call<'c>,
-    pub(crate) alloc: Alloc<'a>,
 }
 
-impl<'a> Out<'_, 'a> {
+impl Out<'_> {
     /// Appends a token from `origin`: a token of the call's input keeps its context; one of the
     /// definition, or made, gets this expansion's mark.
     pub(crate) fn push(
@@ -385,14 +380,14 @@ impl<'a> Out<'_, 'a> {
 
     /// The expansion: with an error ([`Diagnostic::is_error`]), no tokens (the call's error is all it makes); else
     /// its nested calls listed.
-    fn finish(mut self) -> Result<Expanded<'a>, ExpandError> {
+    fn finish(mut self) -> Result<Expanded, ExpandError> {
         if self.exp.diagnostics.iter().any(Diagnostic::is_error) {
             self.exp.tokens.clear();
             self.exp.origins.truncate(0);
             self.exp.holes.truncate(0);
             return Ok(Expanded::Expansion(self.exp));
         }
-        self.exp.nested = nested::find_calls(&self.exp.tokens, self.alloc)?;
+        self.exp.nested = nested::find_calls(&self.exp.tokens)?;
         let calls = &mut self.exp.nested;
         if self.def.at().local_inner == LocalInner::Yes {
             for call in calls.iter_mut() {
@@ -409,19 +404,18 @@ impl<'a> Out<'_, 'a> {
 
 #[cfg(test)]
 mod edition_policy_tests {
-    use core::{cell::Cell, fmt::Write};
+    use core::cell::Cell;
 
     use blaze_id::{ContentId, CrateItemKey};
-    use blaze_own::Alloc;
-    use blaze_own::HeapArena;
-    use blaze_own::testing::heap;
+
+
+
 
     use crate::{
-        BuiltinDerive, BuiltinFn, Call, CallSite, DefAt, DefSite, DeriveFacts,
-        Edition, ExpandCx, ExpandError, Expanded, Expansion, Export, GuardedString,
-        GuardedVec, HostError, IncludeAs, Included, LitKind, LocalInner, MacroDefinition, NestedKind,
-        Place, PlaceOf, ProcCall, ProcKind, Produced, Reads, Spacing, TokenKind, TokenOrigin,
-        TokenStream, Transparency, expand, expand_prepared, lex, prepare,
+        BuiltinFn, Call, CallSite, DefAt, DefSite, Edition, ExpandCx,
+        Expanded, Export, GuardedVec, HostError, IncludeAs, Included,
+        LocalInner, MacroDefinition, Place, PlaceOf, ProcCall, ProcKind, Produced, Reads,
+        TokenOrigin, TokenStream, Transparency, expand, lex,
     };
 
     const SITE: CallSite = CallSite::root(Edition::E2024);
@@ -446,7 +440,7 @@ mod edition_policy_tests {
 
     impl ExpandCx for Cx {
         fn env(&self, _: &str) -> Result<Option<&str>, HostError> { Ok(None) }
-        fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> { Ok(false) }
+        fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> { Ok(false) }
         fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> { Ok(Place::Text("lib.rs")) }
 
         fn include(&self, path: &str, how: IncludeAs) -> Result<Included<'_>, HostError> {
@@ -461,48 +455,39 @@ mod edition_policy_tests {
             })
         }
 
-        fn run_proc_macro<'a>(
+        fn run_proc_macro(
             &self,
-            _: &MacroDefinition<'_>,
+            _: &MacroDefinition,
             _: ProcCall<'_>,
-            alloc: Alloc<'a>,
-        ) -> Result<Produced<'a>, HostError> {
+        ) -> Result<Produced, HostError> {
             self.ran.set(true);
-            let tokens = crate::ok(lex("Made", SITE.edition, alloc));
+            let tokens = crate::ok(lex("Made", SITE.edition));
             {
-                let mut origins = GuardedVec::empty(alloc);
+                let mut origins = GuardedVec::empty();
                 origins.push(TokenOrigin::Made(Transparency::Transparent));
                 Ok(Produced {
                     tokens,
                     origins,
-                    reads: Reads::new_in(alloc),
-                    diagnostics: GuardedVec::empty(alloc),
-                    text: GuardedVec::empty(alloc),
+                    reads: Reads::new(),
+                    diagnostics: GuardedVec::empty(),
+                    text: GuardedVec::empty(),
                 })
             }
         }
     }
 
-    fn clean(result: Result<Expanded<'_>, ExpandError>) {
-        assert!(matches!(result, Ok(Expanded::Expansion(exp))
-            if !exp.tokens.is_empty() && exp.diagnostics.is_empty()));
-    }
-
     #[test]
-    fn clone_in_copies_macro_definitions_into_the_target_arena() {
-        let target = HeapArena::new();
-        let alloc = target.alloc();
+    fn cloning_macro_definitions_preserves_their_contents() {
+
         let (derive, declarative) = {
-            let source = HeapArena::new();
-            let src = source.alloc();
             let proc_def = crate::ok(MacroDefinition::proc_macro(
-                at().site.krate, ProcKind::Derive, "Make", &["first", "second"], at(), src,
+                at().site.krate, ProcKind::Derive, "Make", &["first", "second"], at(),
             ));
             let derive = proc_def.clone();
             assert_eq!(derive.content(), proc_def.content());
 
-            let params = crate::ok(lex("$x:expr", SITE.edition, src));
-            let body = crate::ok(lex("$crate::make($x)", SITE.edition, src));
+            let params = crate::ok(lex("$x:expr", SITE.edition));
+            let body = crate::ok(lex("$crate::make($x)", SITE.edition));
             let def = MacroDefinition::macro2(Some(params), body, at())
                 .with_dollar_crate(Some(CORE_KRATE))
                 .with_library_macro(true);
@@ -514,39 +499,28 @@ mod edition_policy_tests {
         assert!(derive.helpers().eq(["first", "second"]));
         assert_eq!(declarative.dollar_crate(), Some(CORE_KRATE));
         assert!(declarative.is_library_macro());
-        assert!(declarative.body().allocator().same(alloc));
-        assert!(declarative.params().is_some_and(|p| p.allocator().same(alloc)));
-    }
-
-    fn builtin<'a>(which: BuiltinFn, args: &TokenStream<'_>, cx: &Cx, alloc: Alloc<'a>) -> Expansion<'a> {
-        let def = MacroDefinition::builtin_fn(which, at(), alloc);
-        let call = Call::fn_like(args, SITE);
-        let Expanded::Expansion(exp) = crate::ok(expand(&def, &call, cx, alloc)) else {
-            panic!("unexpected eager input");
-        };
-        assert!(exp.diagnostics.is_empty());
-        exp
+        assert_eq!(declarative.body(), &crate::ok(lex("$crate::make($x)", SITE.edition)));
+        assert_eq!(declarative.params(), Some(&crate::ok(lex("$x:expr", SITE.edition))));
     }
 
     #[test]
     fn cyclic_include_and_recursive_rule_stop_at_the_callers_limit() {
         use crate::{Depth, LimitReached, RecursionLimit};
-        let alloc = heap().alloc();
         let cx = Cx { ran: Cell::new(false) };
         let limit = RecursionLimit { most: 3 };
         for edition in [Edition::E2015, Edition::E2018, Edition::E2021, Edition::E2024] {
             let site = CallSite::root(edition);
             let location = DefAt { edition, ..at() };
-            let body = crate::ok(lex("() => { again!() }", edition, alloc));
+            let body = crate::ok(lex("() => { again!() }", edition));
             for (def, name, args) in [
-                (MacroDefinition::builtin_fn(BuiltinFn::Include, location, alloc), "include", r#""cycle.rs""#),
+                (MacroDefinition::builtin_fn(BuiltinFn::Include, location), "include", r#""cycle.rs""#),
                 (MacroDefinition::rules(body, location), "again", ""),
             ] {
-                let mut input = crate::ok(lex(args, edition, alloc));
+                let mut input = crate::ok(lex(args, edition));
                 let mut depth = Depth::SOURCE;
                 for step in 0..=limit.most {
                     let call = Call::fn_like(&input, site);
-                    let Expanded::Expansion(mut exp) = crate::ok(expand(&def, &call, &cx, alloc)) else {
+                    let Expanded::Expansion(mut exp) = crate::ok(expand(&def, &call, &cx)) else {
                         panic!("literal arguments need no eager calls");
                     };
                     let [next] = exp.nested.as_slice() else { panic!("one recursive call") };
@@ -557,7 +531,7 @@ mod edition_policy_tests {
                     }
                     depth = crate::ok(depth.deeper(limit));
                     exp.tokens.seal(ContentId([crate::ok(u8::try_from(step)); 32]));
-                    input = crate::ok(exp.tokens.copy_in(next.inner().to_usize(), alloc));
+                    input = crate::ok(exp.tokens.copy(next.inner().to_usize()));
                 }
             }
         }

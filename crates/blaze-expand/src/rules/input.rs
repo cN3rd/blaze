@@ -1,10 +1,9 @@
 //! A borrowed view of the call. Delimiter validation indexes the groups once, and fragment
 //! parses build parser words only for the windows they read.
 
-use crate::guarded::{Guarded, guard};
+
 use crate::atoms::wide;
-use crate::frame::Frame;
-use blaze_own::Alloc;
+
 use alloc::vec::Vec as CapVec;
 use parser::{PrefixEntryPoint, Step, SyntaxKind, Tokens};
 
@@ -57,8 +56,8 @@ impl Level {
 /// parentheses have no source stream and carry the call site's edition.
 pub(crate) struct View<'c> {
     _checked: Checked,
-    input: &'c TokenStream<'c>,
-    args: Option<&'c TokenStream<'c>>,
+    input: &'c TokenStream,
+    args: Option<&'c TokenStream>,
     input_start: u32,
     len: u32,
     pub(super) depth: usize,
@@ -70,20 +69,10 @@ pub(crate) struct View<'c> {
     window: CapVec<u32>,
 }
 
-impl<'c, 'f> View<'c> {
+impl<'c> View<'c> {
     /// Derive both the layout and the streams to index from the same call.
-    pub(crate) fn new_in(
+    pub(crate) fn new(
         call: &Call<'c>,
-        frame: &'f Frame,
-    ) -> Result<View<'c>, ExpandError> {
-        { let alloc = Alloc::of(frame);
-            Self::new(call, alloc)
-        }
-    }
-
-    fn new(
-        call: &Call<'c>,
-        alloc: Alloc<'f>,
     ) -> Result<View<'c>, ExpandError> {
         let input = call.input();
         let args = call.attr_args();
@@ -185,7 +174,7 @@ impl<'c, 'f> View<'c> {
         Level { at: 0, end: self.len() }
     }
 
-    fn source(&self, at: u32) -> Option<(&'c TokenStream<'c>, &'c Token)> {
+    fn source(&self, at: u32) -> Option<(&'c TokenStream, &'c Token)> {
         let (stream, i) = match self.src(at) {
             Src::Input(i) => (self.input, i),
             Src::Args(i) => (self.args?, i),
@@ -363,7 +352,7 @@ impl<'c, 'f> View<'c> {
     #[cfg(test)]
     pub(crate) fn parse_fragment(
         &mut self,
-        engine: &mut Engine<'_, '_, 'f>,
+        engine: &mut Engine<'_, '_>,
         entry: PrefixEntryPoint,
         level: Level,
     ) -> (u32, Option<CallError>, Joins) {
@@ -372,7 +361,7 @@ impl<'c, 'f> View<'c> {
 
     pub(super) fn try_parse_fragment(
         &mut self,
-        engine: &mut Engine<'_, '_, 'f>,
+        engine: &mut Engine<'_, '_>,
         entry: PrefixEntryPoint,
         level: Level,
     ) -> Result<(u32, Option<CallError>, Joins), super::Bound> {
@@ -728,20 +717,20 @@ mod tests {
 
     use super::{
         Call, CapVec, Def, Delim, Edition, Engine, ExpandError, Level, PrefixEntryPoint, Raw, SITE,
-        Spacing, Stream, TokenKind, TokenOrigin, TokenStream, Tokens, View, guard, wide, words_of,
+        Spacing, Stream, TokenKind, TokenOrigin, TokenStream, Tokens, View, wide, words_of,
         words_range,
     };
     use crate::{CallSite, Ctx, DefAt, DefSite, Export, LocalInner, MacroDefinition, lex};
 
     #[test]
     fn attribute_segments_keep_stream_indices_and_count_each_non_close_once() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let args = crate::ok(lex("[x]", Edition::E2021, alloc));
-        let item = crate::ok(lex("{y}", Edition::E2021, alloc));
+
+        let args = crate::ok(lex("[x]", Edition::E2021));
+        let item = crate::ok(lex("{y}", Edition::E2021));
         let site = CallSite::root(Edition::E2021);
-        crate::frame::task(crate::frame::Tag::Expand, |frame| {
+        (|| {
             let call = Call::attr(Some(&args), &item, site);
-            let view = crate::ok(View::new_in(&call, frame));
+            let view = crate::ok(View::new(&call));
             assert_eq!(view.len(), 10);
             assert_eq!((view.close_of(0), view.close_of(1)), (4, 3));
             assert_eq!((view.close_of(5), view.close_of(6)), (9, 8));
@@ -758,47 +747,47 @@ mod tests {
                 }
             }
             let bare = Call::attr(None, &item, site);
-            let bare = crate::ok(View::new_in(&bare, frame));
+            let bare = crate::ok(View::new(&bare));
             assert_eq!(bare.close_of(0), 1);
             assert_eq!(bare.origin(4), TokenOrigin::Input(1));
-        });
+        })();
     }
 
     #[test]
     fn validation_reports_the_input_before_the_earlier_argument_segment() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let site = CallSite::root(Edition::E2021);
-        let mut args = TokenStream::new_in(alloc);
+        let mut args = TokenStream::new();
         crate::ok(args.push(TokenKind::Close(Delim::Brace), "", site.ctx));
-        let mut item = TokenStream::new_in(alloc);
+        let mut item = TokenStream::new();
         crate::ok(item.push(TokenKind::Open(Delim::Bracket), "", site.ctx));
         crate::ok(item.push(TokenKind::Close(Delim::Paren), "", site.ctx));
         let call = Call::attr(Some(&args), &item, site);
-        crate::frame::task(crate::frame::Tag::Expand, |frame| {
+        (|| {
             assert_eq!(
-                View::new_in(&call, frame).err(),
+                View::new(&call).err(),
                 Some(ExpandError::Unbalanced { stream: Stream::Input, token: 1 })
             );
-        });
+        })();
     }
 
     #[test]
     fn answers_are_checked_but_never_indexed_into_the_input() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let site = CallSite::root(Edition::E2021);
-        let input = TokenStream::new_in(alloc);
-        let good = crate::ok(lex("([x])", site.edition, alloc));
-        let mut bad = TokenStream::new_in(alloc);
+        let input = TokenStream::new();
+        let good = crate::ok(lex("([x])", site.edition));
+        let mut bad = TokenStream::new();
         crate::ok(bad.open(Delim::Brace, site.ctx));
         let answers = [&good, &bad];
         let mut call = Call::fn_like(&input, site);
         call.eager.answers = &answers;
-        crate::frame::task(crate::frame::Tag::Expand, |frame| {
+        (|| {
             assert_eq!(
-                View::new_in(&call, frame).err(),
+                View::new(&call).err(),
                 Some(ExpandError::Unbalanced { stream: Stream::Answer(1), token: 1 })
             );
-        });
+        })();
     }
 
     /// The Reference, "Macros By Example", "Transcribing": "When matching, no lookahead is
@@ -812,15 +801,15 @@ mod tests {
     /// tokens".
     #[test]
     fn a_fragment_costs_by_its_length_not_the_inputs() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let mut text = CapVec::<u8>::new();
         text.extend_from_slice(b"pub(crate) ");
         for _ in 0..40_000 {
             text.extend_from_slice(b"x , ");
         }
         let text = crate::ok(core::str::from_utf8(&text));
-        let input = crate::ok(lex(text, Edition::E2021, alloc));
-        let body = crate::ok(lex("() => {}", Edition::E2021, alloc));
+        let input = crate::ok(lex(text, Edition::E2021));
+        let body = crate::ok(lex("() => {}", Edition::E2021));
         let at = DefAt {
             site: DefSite { krate: CrateItemKey(ContentId([1; 32])), module: None },
             edition: Edition::E2021,
@@ -832,15 +821,15 @@ mod tests {
         let program = crate::ok(super::super::compile(&def));
         let site = CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) };
         let call = Call::fn_like(&input, site);
-        crate::frame::task(crate::frame::Tag::Expand, |frame| {
-            let mut engine = Engine::new_in(&program, Def::of(&def), frame);
-            let mut view = crate::ok(View::new_in(&call, frame));
+        (|| {
+            let mut engine = Engine::new(&program, Def::of(&def));
+            let mut view = crate::ok(View::new(&call));
             let top = view.top();
             let (end, error, _) = view.parse_fragment(&mut engine, PrefixEntryPoint::Vis, top);
             assert_eq!((end, error.is_none()), (4, true), "`pub(crate)` is the `vis`");
             let made = view.window.len() - Tokens::PAD;
             assert!(made <= 16, "a `vis` of 4 tokens made {made} parser words of an input of {} tokens", view.len());
-        });
+        })();
     }
 
     /// A window's words are the whole conversion's words of its tokens, wherever it is cut:
@@ -883,7 +872,7 @@ mod tests {
             let (kind, text) = toks[wide(at)];
             (kind, text, Edition::E2021)
         };
-        let alloc = blaze_own::testing::heap().alloc();
+
         {
             let mut words = CapVec::<u32>::new();
             let mut offsets = CapVec::<u32>::new();

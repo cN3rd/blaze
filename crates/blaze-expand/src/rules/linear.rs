@@ -28,13 +28,12 @@
 //! refuses the definition: "duplicate matcher binding"), and a step where a fixed token and a
 //! separator of another length take the same token ([`Outcome::Exact`]).
 
-use blaze_own::cap::VecCompat;
+
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};
-use crate::frame::Frame;
-use blaze_own::Alloc;
+
 use alloc::vec::Vec as CapVec;
-use crate::guarded::{Guarded, guard};
+
 
 use super::{
     Arm, Bound as Refused, ConcatElem, DEPTH_BOUND, Def, Engine, Frag, Loc, NONE, Op, Program,
@@ -78,8 +77,8 @@ pub(crate) struct ArmNest {
 }
 
 /// The nesting of a definition's matchers, read from its locations once a definition.
-pub(crate) struct Nests<'a> {
-    tables: Guarded<'a, NestTables>,
+pub(crate) struct Nests {
+    tables: NestTables,
 }
 
 struct NestTables {
@@ -94,32 +93,32 @@ struct NestTables {
     arms: CapVec<ArmNest>,
 }
 
-impl<'a> Nests<'a> {
+impl Nests {
     /// Declared depth survives even a match with zero iterations.
     pub(super) fn binder_depth(&self, arm: &Arm, binder: u32) -> u32 {
-        let tables = &self.tables.0;
+        let tables = &self.tables;
         match arm.names.checked_add(binder).and_then(|i| tables.var_rep.get(wide(i))).copied() {
             None | Some(NONE) => 0,
             Some(rep) => tables.rep_depth.get(wide(rep)).map_or(0, |depth| *depth + 1),
         }
     }
 
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
+    pub(crate) fn new() -> Self {
         Nests {
-            tables: guard(NestTables {
+            tables: NestTables {
                 var_rep: CapVec::new(),
                 direct: CapVec::new(),
                 rep_parent: CapVec::new(),
                 rep_depth: CapVec::new(),
                 arms: CapVec::new(),
-            }, alloc),
+            },
         }
     }
 }
 
 /// Fills `program.nests` from its arms' locations. A definition with an error has none: no
 /// call of it is matched.
-pub(crate) fn nest(program: &mut Program<'_>) {
+pub(crate) fn nest(program: &mut Program) {
     { 
         if nest_in(program).is_none() {
             program.error = Some(super::DefError::Message("invalid macro repetition table"));
@@ -128,20 +127,20 @@ pub(crate) fn nest(program: &mut Program<'_>) {
 }
 
 #[cfg(test)]
-pub(super) fn force_exact(program: &mut Program<'_>) {
-    for arm in program.nests.tables.0.arms.iter_mut() {
+pub(super) fn force_exact(program: &mut Program) {
+    for arm in program.nests.tables.arms.iter_mut() {
         arm.dup = true;
     }
 }
 
-fn nest_in(program: &mut Program<'_>) -> Option<()> {
+fn nest_in(program: &mut Program) -> Option<()> {
     const UNSEEN: u32 = NONE - 1;
     if program.error.is_some() {
         return Some(());
     }
     let Program { columns, binder_count, nests, .. } = program;
-    let super::ProgramColumns { arms, locs, reps, ops, concat, .. } = &columns.0;
-    let nests = &mut nests.tables.0;
+    let super::ProgramColumns { arms, locs, reps, ops, concat, .. } = &columns;
+    let nests = &mut nests.tables;
     nests.var_rep.resize(wide(*binder_count), UNSEEN);
     nests.direct.resize(wide(*binder_count), true);
     nests.rep_parent.resize(reps.len(), NONE);
@@ -226,7 +225,7 @@ enum Event {
 
 /// The bindings of one match, flat.
 pub(crate) struct Flat<'p> {
-    nests: &'p Nests<'p>,
+    nests: &'p Nests,
     /// The arm's `Arm::names`, binder count and first repetition.
     names: u32,
     binders: u32,
@@ -280,7 +279,8 @@ impl<'p> Flat<'p> {
             offs.clear();
         }
         self.total.clear();
-        self.total.try_resize(reps, 0).map_err(|_| full)
+        self.total.resize(reps, 0);
+        Ok(())
     }
 
     #[inline]
@@ -306,23 +306,23 @@ impl<'p> Flat<'p> {
             return None;
         }
         let toks = self.vals.get(wide(binder))?.run?;
-        let rep = *self.nests.tables.0.var_rep.get(wide(self.names.checked_add(binder)?))?;
+        let rep = *self.nests.tables.var_rep.get(wide(self.names.checked_add(binder)?))?;
         Some((toks, *self.total.get(wide(rep.checked_sub(self.rep_lo)?))?))
     }
 
     /// The repetition `level` repetitions deep around `binder`, or `None` when the binder is
     /// under only `level` of them.
     fn rep_at(&self, binder: u32, level: u32) -> Option<u32> {
-        let mut rep = *self.nests.tables.0.var_rep.get(wide(self.names.checked_add(binder)?))?;
+        let mut rep = *self.nests.tables.var_rep.get(wide(self.names.checked_add(binder)?))?;
         if rep == NONE {
             return None;
         }
-        let depth = *self.nests.tables.0.rep_depth.get(wide(rep))? + 1;
+        let depth = *self.nests.tables.rep_depth.get(wide(rep))? + 1;
         if level >= depth {
             return None;
         }
         for _ in 0..depth - 1 - level {
-            rep = *self.nests.tables.0.rep_parent.get(wide(rep))?;
+            rep = *self.nests.tables.rep_parent.get(wide(rep))?;
         }
         Some(rep)
     }
@@ -370,16 +370,15 @@ impl Values for Flat<'_> {
 /// Whether two bindings are the same values: every binder's node, and under it every
 /// iteration's. The oracle's comparison of the two matchers.
 pub(crate) fn same<A: Values>(
-    a: &A, b: &Flat<'_>, binders: u32, frame: &Frame, view: &View<'_>,
+    a: &A, b: &Flat<'_>, binders: u32, view: &View<'_>,
 ) -> bool {
-    { let alloc = Alloc::of(frame);
-        same_in(a, b, binders, view, alloc)
+    {
+        same_in(a, b, binders, view)
     }
 }
 
 fn same_in<A: Values>(
     a: &A, b: &Flat<'_>, binders: u32, view: &View<'_>,
-    alloc: Alloc<'_>,
 ) -> bool {
     let mut storage = CapVec::<(A::Node, FlatNode)>::new();
     let work = &mut storage;
@@ -554,8 +553,8 @@ pub(crate) struct Linear<'p> {
 }
 
 impl<'p> Linear<'p> {
-    pub(crate) fn new_in<'f>(program: &'p Program<'p>, frame: &'f Frame) -> Guarded<'f, Self> {
-        guard(Linear {
+    pub(crate) fn new(program: &'p Program) -> Self {
+        Linear {
             work: CapVec::new(),
             next: CapVec::new(),
             eof: CapVec::new(),
@@ -572,7 +571,7 @@ impl<'p> Linear<'p> {
                 offs: CapVec::new(),
                 total: CapVec::new(),
             },
-        }, Alloc::of(frame))
+        }
     }
 
     /// Writes the events ending at `pend`, oldest first: the position that made them is the
@@ -604,19 +603,19 @@ impl<'p> Linear<'p> {
 }
 
 /// Matches arm `arm_idx` against the call's tokens into `m.flat`.
-pub(crate) fn match_<'f>(
-    engine: &mut Engine<'_, '_, 'f>,
+pub(crate) fn match_(
+    engine: &mut Engine<'_, '_>,
     arm_idx: usize,
     view: &mut View<'_>,
-    m: &mut Guarded<'f, Linear<'_>>,
+    m: &mut Linear<'_>,
 ) -> Result<Outcome, Refused> {
     { 
-        match_in(engine, arm_idx, view, &mut m.0)
+        match_in(engine, arm_idx, view, m)
     }
 }
 
-fn match_in<'f>(
-    engine: &mut Engine<'_, '_, 'f>,
+fn match_in(
+    engine: &mut Engine<'_, '_>,
     arm_idx: usize,
     view: &mut View<'_>,
     m: &mut Linear<'_>
@@ -624,7 +623,7 @@ fn match_in<'f>(
     let program = engine.program;
     let def = engine.def;
     let arm = *program.arms.get(arm_idx).ok_or(Refused::Invalid)?;
-    let nest = *program.nests.tables.0.arms.get(arm_idx).ok_or(Refused::Invalid)?;
+    let nest = *program.nests.tables.arms.get(arm_idx).ok_or(Refused::Invalid)?;
     if nest.dup {
         return Ok(Outcome::Exact);
     }
@@ -682,7 +681,7 @@ fn match_in<'f>(
                         // individual iteration. Keep the stack machine for runs reaching
                         // its rollback limit and fragments requiring spacing corrections.
                         let at = src.at;
-                        let tables = &program.nests.tables.0;
+                        let tables = &program.nests.tables;
                         let slot = wide(arm.names.checked_add(binder).ok_or(Refused::Invalid)?);
                         let local = wide(r.checked_sub(nest.rep_lo).ok_or(Refused::Invalid)?);
                         let mut direct = *tables.rep_depth.get(wide(r)).ok_or(Refused::Invalid)? == 0

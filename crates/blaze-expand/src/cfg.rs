@@ -4,11 +4,11 @@
 //! open), every atom asked once in source order, the way the Reference's "Conditional
 //! compilation" chapter evaluates one.
 
-use blaze_own::cap::VecCompat;
+
 use core::fmt;
 use core::ops::Range;
 
-use blaze_own::Alloc;
+
 use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
@@ -92,36 +92,36 @@ fn eval_version(kind: crate::tokens::LitKind, body: &str) -> Option<bool> {
 #[cfg(test)]
 #[test]
 fn cfg_boolean_literals_skip_atom_reads_and_allow_one_trailing_comma() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let lex = |text: &str| crate::ok(crate::lex(text, crate::Edition::E2021, alloc));
-    assert_eq!(cfg_predicate(&lex("all(true, not(false)),"), alloc, &mut |_, _| Err(())), Ok(true));
+
+    let lex = |text: &str| crate::ok(crate::lex(text, crate::Edition::E2021));
+    assert_eq!(cfg_predicate(&lex("all(true, not(false)),"), &mut |_, _| Err(())), Ok(true));
     for raw in ["r#true", "r#false"] {
-        assert_eq!(cfg_predicate(&lex(raw), alloc, &mut |_, _| Err(())), Err(CfgPredicateError::Atom(())));
+        assert_eq!(cfg_predicate(&lex(raw), &mut |_, _| Err(())), Err(CfgPredicateError::Atom(())));
     }
-    assert_eq!(cfg_predicate(&lex("false,,"), alloc, &mut |_, _| Err(())), Err(CfgPredicateError::Malformed { token: 1 }));
+    assert_eq!(cfg_predicate(&lex("false,,"), &mut |_, _| Err(())), Err(CfgPredicateError::Malformed { token: 1 }));
 }
 
 #[cfg(test)]
 #[test]
 fn cfg_rejects_crossed_groups_before_asking_for_an_atom() {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let ctx = crate::Ctx::root(crate::Edition::E2021);
-    let mut stream = TokenStream::new_in(alloc);
+    let mut stream = TokenStream::new();
     crate::ok(stream.ident("all", ctx));
     crate::ok(stream.open(Delim::Paren, ctx));
     crate::ok(stream.open(Delim::Invisible, ctx));
     crate::ok(stream.ident("on", ctx));
     crate::ok(stream.close(Delim::Paren, ctx));
     crate::ok(stream.close(Delim::Invisible, ctx));
-    assert_eq!(cfg_predicate(&stream, alloc, &mut |_, _| Err(())), Err(CfgPredicateError::Malformed { token: 4 }));
+    assert_eq!(cfg_predicate(&stream, &mut |_, _| Err(())), Err(CfgPredicateError::Malformed { token: 4 }));
 }
 
 #[cfg(test)]
 #[test]
 fn deep_cfg_attr_visits_each_predicate_once_and_keeps_one_leaf() {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let depth = if cfg!(miri) { 16 } else { 2048 };
-    let mut input = Buf::new_in(alloc);
+    let mut input = Buf::new();
     input.push_str("#[");
     for _ in 0..depth {
         input.push_str("cfg_attr(on,");
@@ -131,9 +131,9 @@ fn deep_cfg_attr_visits_each_predicate_once_and_keeps_one_leaf() {
         input.push_char(')');
     }
     input.push_char(']');
-    let attr = crate::ok(crate::lex(input.as_str(), crate::Edition::E2018, alloc));
+    let attr = crate::ok(crate::lex(input.as_str(), crate::Edition::E2018));
     let mut visits = 0;
-    let metas = crate::ok(cfg_attr_metas_with_version(&attr, false, alloc, &mut |name, _| {
+    let metas = crate::ok(cfg_attr_metas_with_version(&attr, false, &mut |name, _| {
         visits += 1;
         Ok::<bool, ()>(name == "on")
     }));
@@ -147,11 +147,11 @@ fn deep_cfg_attr_visits_each_predicate_once_and_keeps_one_leaf() {
 #[cfg(test)]
 #[test]
 fn cfg_attr_does_not_cut_a_forwarded_group_at_an_inner_comma() {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let edition = crate::Edition::E2021;
     let ctx = crate::Ctx::root(edition);
-    let source = crate::ok(crate::lex("#[cfg_attr(on, a, b)]", edition, alloc));
-    let mut attr = TokenStream::new_in(alloc);
+    let source = crate::ok(crate::lex("#[cfg_attr(on, a, b)]", edition));
+    let mut attr = TokenStream::new();
     for at in 0..source.len() {
         if source.text_at(at) == "a" {
             crate::ok(attr.open(Delim::Invisible, ctx));
@@ -161,7 +161,7 @@ fn cfg_attr_does_not_cut_a_forwarded_group_at_an_inner_comma() {
             crate::ok(attr.close(Delim::Invisible, ctx));
         }
     }
-    let metas = crate::ok(cfg_attr_metas_with_version(&attr, false, alloc, &mut |_, _| Ok::<bool, ()>(true)));
+    let metas = crate::ok(cfg_attr_metas_with_version(&attr, false, &mut |_, _| Ok::<bool, ()>(true)));
     assert_eq!(metas.len(), 1);
     assert_eq!(metas[0], 6..11);
 }
@@ -169,7 +169,7 @@ fn cfg_attr_does_not_cut_a_forwarded_group_at_an_inner_comma() {
 #[cfg(test)]
 #[test]
 fn version_literals_and_predicates_agree_past_sixty_four_bytes() {
-    let alloc = blaze_own::testing::heap().alloc();
+
     for (predicate, expected) in [
         (r#"version("00000000000000000000000000000000000000000000000000000000000000000001.\x37\x36")"#, cfg!(feature = "pins")),
         (r#"version(r"0.00000000000000000000000000000000000000000000000000000000000000000000.0")"#, cfg!(feature = "pins")),
@@ -178,10 +178,10 @@ fn version_literals_and_predicates_agree_past_sixty_four_bytes() {
         (r#"version("0.0.")"#, false),
         (r#"version("0.0.0.0")"#, false),
     ] {
-        let stream = crate::ok(crate::lex(predicate, crate::Edition::E2021, alloc));
+        let stream = crate::ok(crate::lex(predicate, crate::Edition::E2021));
         let source = crate::some(predicate.strip_prefix("version(").and_then(|s| s.strip_suffix(')')));
         assert_eq!(eval_cfg_version_literal(source), Some(expected));
-        assert_eq!(cfg_predicate_with_version(&stream, true, alloc, &mut |_, _| Err(())), Ok(expected));
+        assert_eq!(cfg_predicate_with_version(&stream, true, &mut |_, _| Err(())), Ok(expected));
     }
     assert_eq!(eval_cfg_version_literal(r#""bad\q""#), None);
 }
@@ -290,46 +290,41 @@ impl Truth for Tri {
 /// false and an empty `all()` true. Unstable `version(..)` is rejected unless
 /// [`cfg_predicate_with_version`] is called with `cfg_version = true`.
 pub fn cfg_predicate<E>(
-    tokens: &TokenStream<'_>,
-    alloc: Alloc<'_>,
+    tokens: &TokenStream,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
 ) -> Result<bool, CfgPredicateError<E>> {
-    cfg_predicate_with_version(tokens, false, alloc, atom)
+    cfg_predicate_with_version(tokens, false, atom)
 }
 
 /// Like [`cfg_predicate`], allowing RFC 2523 `version(..)` when `cfg_version` is true
 /// (`#![feature(cfg_version)]` active in the crate root).
 pub fn cfg_predicate_with_version<E>(
-    tokens: &TokenStream<'_>,
+    tokens: &TokenStream,
     cfg_version: bool,
-    alloc: Alloc<'_>,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
 ) -> Result<bool, CfgPredicateError<E>> {
-    cfg_predicate_at_with_version(tokens, 0..tokens.tokens().len(), cfg_version, alloc, atom)
+    cfg_predicate_at_with_version(tokens, 0..tokens.tokens().len(), cfg_version, atom)
 }
 
 /// [`cfg_predicate`] of the tokens `range` of `tokens` (a `cfg_attr`'s first argument); token
 /// indices in its errors are `tokens`'.
 pub fn cfg_predicate_at<E>(
-    tokens: &TokenStream<'_>,
+    tokens: &TokenStream,
     range: Range<usize>,
-    alloc: Alloc<'_>,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
 ) -> Result<bool, CfgPredicateError<E>> {
-    cfg_predicate_at_with_version(tokens, range, false, alloc, atom)
+    cfg_predicate_at_with_version(tokens, range, false, atom)
 }
 
 /// Like [`cfg_predicate_at`], allowing RFC 2523 `version(..)` when `cfg_version` is true.
 pub fn cfg_predicate_at_with_version<E>(
-    tokens: &TokenStream<'_>,
+    tokens: &TokenStream,
     range: Range<usize>,
     cfg_version: bool,
-    alloc: Alloc<'_>,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
 ) -> Result<bool, CfgPredicateError<E>> {
     predicate_in::<bool, E>(tokens, range, TrailingComma::Allow, cfg_version,
-        &mut |name, _, value| atom(name, value), &mut || {},
-        alloc)
+        &mut |name, _, value| atom(name, value), &mut || {})
 }
 
 /// Only an argument list owns an optional comma after the complete predicate.
@@ -341,15 +336,14 @@ pub(crate) enum TrailingComma {
 
 /// Preserve raw spelling for recorded atoms and report reads of the `cfg_version` gate.
 pub(crate) fn cfg_predicate_with_version_hook<E>(
-    tokens: &TokenStream<'_>,
+    tokens: &TokenStream,
     range: Range<usize>,
     trailing: TrailingComma,
     cfg_version: bool,
-    alloc: Alloc<'_>,
     atom: &mut dyn FnMut(&str, Raw, Option<&str>) -> Result<bool, E>,
     on_cfg_version: &mut dyn FnMut(),
 ) -> Result<bool, CfgPredicateError<E>> {
-    predicate_in::<bool, E>(tokens, range, trailing, cfg_version, atom, on_cfg_version, alloc)
+    predicate_in::<bool, E>(tokens, range, trailing, cfg_version, atom, on_cfg_version)
 }
 
 /// [`cfg_predicate_at`] in Kleene's three values: `atom` answers [`Tri::Unknown`] for an atom not
@@ -357,25 +351,22 @@ pub(crate) fn cfg_predicate_with_version_hook<E>(
 /// `No` only when every answer the unknown atoms could have gives `false`. The same parser as the
 /// two-valued outcome ([`predicate_in`]): where every atom is known, the two agree.
 pub fn cfg_predicate_tri(
-    tokens: &TokenStream<'_>,
+    tokens: &TokenStream,
     range: Range<usize>,
-    alloc: Alloc<'_>,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Tri,
 ) -> Result<Tri, CfgPredicateError<core::convert::Infallible>> {
     predicate_in::<Tri, core::convert::Infallible>(tokens, range, TrailingComma::Allow, false,
-        &mut |name, _, value| Ok(atom(name, value)), &mut || {},
-        alloc)
+        &mut |name, _, value| Ok(atom(name, value)), &mut || {})
 }
 
 /// THE ONE READING of a cfg predicate (the module doc), folded in `V`.
 fn predicate_in<V: Truth, E>(
-    tokens: &TokenStream<'_>,
+    tokens: &TokenStream,
     range: Range<usize>,
     trailing: TrailingComma,
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Raw, Option<&str>) -> Result<V, E>,
     on_cfg_version: &mut dyn FnMut(),
-    alloc: Alloc<'_>,
 ) -> Result<V, CfgPredicateError<E>> {
     let list = tokens.tokens();
     let Some(selected) = list.get(range.clone()) else {
@@ -400,8 +391,8 @@ fn predicate_in<V: Truth, E>(
     let tok = |pos: usize| real.get(pos).and_then(|&i| list.get(i));
     let malformed = |pos: usize| CfgPredicateError::Malformed { token: u32::try_from(raw(pos)).unwrap_or(u32::MAX) };
     let mut stack = CapVec::<Open<V>>::new();
-    let mut value_buf = Buf::new_in(alloc);
-    let mut name_buf = Buf::new_in(alloc);
+    let mut value_buf = Buf::new();
+    let mut name_buf = Buf::new();
     let mut pos = 0usize;
     loop {
         // A predicate starts here: a group opens, or an atom gives a value.
@@ -530,41 +521,37 @@ pub enum CfgAttrError<E> {
 /// `attr`: none when `pred` is false. A `cfg_attr(..)` among them is applied in its place, as
 /// the Reference's "Conditional compilation" chapter orders it (a stack of the metas left, no
 /// recursion). An empty meta between commas is skipped, as a trailing comma is.
-pub fn cfg_attr_metas<'a, E>(
-    attr: &TokenStream<'_>,
+pub fn cfg_attr_metas< E>(
+    attr: &TokenStream,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
-    alloc: Alloc<'a>,
 ) -> Result<GuardedVec<Range<u32>>, CfgAttrError<E>> {
-    cfg_attr_ranges(attr, false, atom, alloc).map(GuardedVec::new)
+    cfg_attr_ranges(attr, false, atom).map(GuardedVec::new)
 }
 
-pub(crate) fn cfg_attr_ranges<'a, E>(
-    attr: &TokenStream<'_>,
+pub(crate) fn cfg_attr_ranges< E>(
+    attr: &TokenStream,
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
-    alloc: Alloc<'a>,
 ) -> Result<CapVec<Range<u32>>, CfgAttrError<E>> {
     let mut out = CapVec::<Range<u32>>::new();
-    cfg_attr_metas_in(attr, cfg_version, atom, |range| out.push(range), alloc)?;
+    cfg_attr_metas_in(attr, cfg_version, atom, |range| out.push(range))?;
     Ok(out)
 }
 
 /// Like [`cfg_attr_metas`], allowing RFC 2523 `version(..)` when `cfg_version` is true.
-pub fn cfg_attr_metas_with_version<'a, E>(
-    attr: &TokenStream<'_>,
+pub fn cfg_attr_metas_with_version< E>(
+    attr: &TokenStream,
     cfg_version: bool,
-    alloc: Alloc<'a>,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
 ) -> Result<GuardedVec<Range<u32>>, CfgAttrError<E>> {
-    cfg_attr_ranges(attr, cfg_version, atom, alloc).map(GuardedVec::new)
+    cfg_attr_ranges(attr, cfg_version, atom).map(GuardedVec::new)
 }
 
 fn cfg_attr_metas_in<E>(
-    attr: &TokenStream<'_>,
+    attr: &TokenStream,
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
     mut emit: impl FnMut(Range<u32>),
-    alloc: Alloc<'_>,
 ) -> Result<(), CfgAttrError<E>> {
     let list = attr.tokens();
     let is_hash = matches!(list.first().map(|t| t.kind), Some(TokenKind::Punct { char: '#', .. }));
@@ -574,7 +561,7 @@ fn cfg_attr_metas_in<E>(
     }
     let index = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
     // Validate once. Re-scanning every nested cfg_attr group would allocate
-    // a fresh delimiter stack for every suffix on the caller's arena.
+    // a fresh delimiter stack for every suffix.
     let mut close = CapVec::from_iter(core::iter::repeat_n(u32::MAX, list.len()));
     let mut invalid_open = false;
     if attr.check_groups(|open, end| match close.get_mut(wide(open)) {
@@ -638,7 +625,7 @@ fn cfg_attr_metas_in<E>(
         if predicate.is_empty() {
             return Err(CfgAttrError::NoPredicate { token: index(meta.start) });
         }
-        if cfg_predicate_at_with_version(attr, predicate.clone(), cfg_version, alloc, atom).map_err(CfgAttrError::Predicate)? {
+        if cfg_predicate_at_with_version(attr, predicate.clone(), cfg_version, atom).map_err(CfgAttrError::Predicate)? {
             left.extend(rest.iter().rev().filter(|p| !p.is_empty()).cloned());
         }
     }

@@ -8,24 +8,20 @@ extern crate alloc;
 use self::alloc::{format, string::String, vec::Vec};
 use core::ops::Range;
 
-use blaze_own::Alloc;
+
 use parser::SyntaxKind;
 
 use crate::adt::{self, FieldsKind, NotAnAdt, ParamKind};
 use crate::extent::{Extent, ExtentError, ExtentWhy, Prefix, Words};
 use crate::tokens::{Delim, Edition, TokenKind, TokenStream, lex};
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
-
-fn tokens(text: &str) -> TokenStream<'static> {
-    crate::ok(lex(text, Edition::E2021, alloc()))
+fn tokens(text: &str) -> TokenStream {
+    crate::ok(lex(text, Edition::E2021))
 }
 
 /// The tokens `range` of `stream`, one space between two: punctuation and delimiters by their
 /// character.
-fn text(stream: &TokenStream<'_>, range: Range<usize>) -> String {
+fn text(stream: &TokenStream, range: Range<usize>) -> String {
     let mut out = String::new();
     for at in range {
         if !out.is_empty() {
@@ -54,18 +50,18 @@ fn text(stream: &TokenStream<'_>, range: Range<usize>) -> String {
 #[test]
 fn a_field_default_with_a_comma_is_one_field() {
     let item = tokens("struct S { f: u8 = g::<A, B>(), h: u8 }");
-    let adt = crate::ok(adt::read(&item, alloc()));
+    let adt = crate::ok(adt::read(&item));
     assert_eq!(adt.fields().len(), 2);
     assert!(adt.fields()[0].defaulted && !adt.fields()[1].defaulted);
     assert_eq!(text(&item, adt.fields()[0].ty.clone()), "u8");
     assert_eq!(text(&item, adt.fields()[1].ty.clone()), "u8");
     let closure = tokens("struct S { f: fn(u8, u8) -> u8 = |a, b| a, h: HashMap<u8, u16> }");
-    let adt = crate::ok(adt::read(&closure, alloc()));
+    let adt = crate::ok(adt::read(&closure));
     assert_eq!(adt.fields().len(), 2);
     assert_eq!(text(&closure, adt.fields()[1].ty.clone()), "HashMap < u8 , u16 >");
     // The negative twin: a field with no type is refused naming the field.
     let missing = tokens("struct S { f: , h: u8 }");
-    match adt::read(&missing, alloc()) {
+    match adt::read(&missing) {
         Err(NotAnAdt::Syntax(ExtentError { what: Extent::Field, why: ExtentWhy::Refused, .. })) => {}
         other => panic!("a field with no type must be refused naming the field: {:?}", other.err()),
     }
@@ -78,7 +74,7 @@ fn a_field_default_with_a_comma_is_one_field() {
 #[test]
 fn generic_params_are_the_parsers() {
     let item = tokens("struct S<'a: 'b, T: Clone + Tr<A, B> = HashMap<K, V>, const N: usize = 3, U> { t: T }");
-    let adt = crate::ok(adt::read(&item, alloc()));
+    let adt = crate::ok(adt::read(&item));
     assert_eq!(adt.params().len(), 4);
     assert_eq!(adt.params()[0].kind, ParamKind::Lifetime);
     assert_eq!(text(&item, adt.params()[0].decl.clone()), "' a : ' b");
@@ -90,7 +86,7 @@ fn generic_params_are_the_parsers() {
     assert_eq!(adt.params()[3].kind, ParamKind::Type { bounds: None });
     // The negative twin: a default with no type is refused naming the parameter.
     let missing = tokens("struct S<T = > { t: T }");
-    match adt::read(&missing, alloc()) {
+    match adt::read(&missing) {
         Err(NotAnAdt::Syntax(ExtentError { what: Extent::GenericParam, .. })) => {}
         other => panic!("a parameter default with no type must be refused naming it: {:?}", other.err()),
     }
@@ -101,14 +97,14 @@ fn generic_params_are_the_parsers() {
 #[test]
 fn a_discriminant_with_a_comma_is_one_variant() {
     let item = tokens("enum E { A = f::<u8, u16>(), B(u8, HashMap<u8, u16>), #[default] C { c: u8 } }");
-    let adt = crate::ok(adt::read(&item, alloc()));
+    let adt = crate::ok(adt::read(&item));
     assert_eq!(adt.variants().len(), 3);
     assert_eq!(adt.variants()[1].kind, FieldsKind::Tuple);
     assert_eq!(adt.variants()[1].fields.len(), 2);
     assert_eq!(adt.variants()[2].kind, FieldsKind::Record);
     assert_eq!(adt.kind, adt::AdtKind::Enum { default_variant: Some(2) });
     let missing = tokens("enum E { A = , B }");
-    match adt::read(&missing, alloc()) {
+    match adt::read(&missing) {
         Err(NotAnAdt::Syntax(ExtentError { what: Extent::Variant, .. })) => {}
         other => panic!("a discriminant with no expression must be refused naming the variant: {:?}", other.err()),
     }
@@ -120,7 +116,7 @@ fn a_discriminant_with_a_comma_is_one_variant() {
 #[test]
 fn a_tuple_field_visibility_is_the_parsers() {
     let item = tokens("struct S(pub (crate::A), pub(crate) u8);");
-    let adt = crate::ok(adt::read(&item, alloc()));
+    let adt = crate::ok(adt::read(&item));
     assert_eq!(adt.fields().len(), 2);
     assert_eq!(text(&item, adt.fields()[0].ty.clone()), "( crate : : A )");
     assert_eq!(text(&item, adt.fields()[1].ty.clone()), "u8");
@@ -133,7 +129,7 @@ fn a_tuple_field_visibility_is_the_parsers() {
 #[test]
 fn associated_path_types_are_rustcs() {
     let item = tokens("struct S<T, const N: usize> { a: T::A::B, b: Vec<T::C<T::D>>, c: <T as Tr>::E, d: ::T::F, e: N::G }");
-    let adt = crate::ok(adt::read(&item, alloc()));
+    let adt = crate::ok(adt::read(&item));
     let assoc: Vec<_> = adt.assoc().iter().map(|r| text(&item, r.clone())).collect();
     assert_eq!(assoc, ["T : : A : : B", "T : : C < T : : D >", "T : : D"]);
 }
@@ -143,14 +139,14 @@ fn associated_path_types_are_rustcs() {
 #[test]
 fn an_expression_list_is_the_parsers() {
     let stream = tokens("f::<A, B>(), |a, b| a, x < y,");
-    let words = Words::new(&stream, alloc());
-    let list = { let alloc = alloc(); crate::ok(words.list(Prefix::Expr, 0..stream.len(), alloc)) };
+    let words = Words::new(&stream);
+    let list = crate::ok(words.list(Prefix::Expr, 0..stream.len()));
     let pieces = list.iter().map(|r| text(&stream, r.clone()));
     assert!(pieces.eq(["f : : < A , B > ( )", "| a , b | a", "x < y"]));
     let unseparated = tokens("a b");
-    let words = Words::new(&unseparated, alloc());
+    let words = Words::new(&unseparated);
     assert_eq!(
-        { let alloc = alloc(); words.list(Prefix::Expr, 0..unseparated.len(), alloc).err() },
+        words.list(Prefix::Expr, 0..unseparated.len()).err(),
         Some(ExtentError { what: Extent::Expr, why: ExtentWhy::Unseparated, token: 1 })
     );
 }
@@ -163,7 +159,7 @@ impl crate::ExpandCx for NoCx {
         Ok(None)
     }
 
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, crate::HostError> {
+    fn cfg(&self, _: &TokenStream) -> Result<bool, crate::HostError> {
         Ok(false)
     }
 
@@ -175,12 +171,11 @@ impl crate::ExpandCx for NoCx {
         Ok(crate::Place::Number(1))
     }
 
-    fn run_proc_macro<'a>(
+    fn run_proc_macro(
         &self,
-        _: &crate::MacroDefinition<'_>,
+        _: &crate::MacroDefinition,
         _: crate::ProcCall<'_>,
-        _: Alloc<'a>,
-    ) -> Result<crate::Produced<'a>, crate::HostError> {
+    ) -> Result<crate::Produced, crate::HostError> {
         Err(crate::HostError { ask: crate::HostAsk::ProcMacro, why: crate::HostWhy::Failed })
     }
 }
@@ -200,13 +195,13 @@ fn site() -> crate::CallSite {
 }
 
 /// What `def` answers for the call with arguments `args`.
-fn call(def: &crate::MacroDefinition<'_>, args: &TokenStream<'static>) -> Result<crate::Expanded<'static>, crate::ExpandError> {
-    crate::expand(def, &crate::Call::fn_like(args, site()), &NoCx, alloc())
+fn call(def: &crate::MacroDefinition, args: &TokenStream) -> Result<crate::Expanded, crate::ExpandError> {
+    crate::expand(def, &crate::Call::fn_like(args, site()), &NoCx)
 }
 
 /// The expansion of the `macro_rules!` arms `body` (defined in crate `krate`) for `args`, one
 /// that matched and was transcribed with no diagnostic.
-fn expand_rules(body: &str, krate: u8, args: &TokenStream<'static>) -> TokenStream<'static> {
+fn expand_rules(body: &str, krate: u8, args: &TokenStream) -> TokenStream {
     match call(&crate::MacroDefinition::rules(tokens(body), def_at(krate)), args) {
         Ok(crate::Expanded::Expansion(expansion)) => {
             assert!(expansion.diagnostics.is_empty(), "the rules expand clean: {:?}", expansion.diagnostics);
@@ -221,7 +216,7 @@ fn expand_rules(body: &str, krate: u8, args: &TokenStream<'static>) -> TokenStre
 /// delimiters, as a stream of their own: the expansion's tokens, its invisible groups as written,
 /// sealed as a driver seals an expansion before it is another call's input (its own marks named
 /// by a key, here one made of `name`'s bytes: each step of a chain calls a macro of its own).
-fn args_of(stream: &TokenStream<'static>, name: &str) -> TokenStream<'static> {
+fn args_of(stream: &TokenStream, name: &str) -> TokenStream {
     let list = stream.tokens();
     let at = (0..list.len().saturating_sub(2))
         .find(|&at| {
@@ -231,7 +226,7 @@ fn args_of(stream: &TokenStream<'static>, name: &str) -> TokenStream<'static> {
         })
         .unwrap_or_else(|| panic!("no call of `{name}!` in {}", text(stream, 0..stream.len())));
     let close = crate::some(stream.close_of(at + 2));
-    let mut args = crate::ok(stream.copy_in(at + 3..close, alloc()));
+    let mut args = crate::ok(stream.copy(at + 3..close));
     let mut key = [0u8; 32];
     for (byte, from) in key.iter_mut().zip(name.bytes().cycle()) {
         *byte = from;
@@ -301,7 +296,7 @@ fn a_struct_written_from_fragments_is_one_item() {
     let input = text(&derives.input, 0..derives.input.len());
     assert!(input.contains("repr ( align ( 8 ) )"), "the `cfg_attr` applied: {input}");
     assert!(!input.contains("cfg") && !input.contains("st_gone"), "the `cfg`s applied: {input}");
-    let adt = crate::ok(adt::read(&derives.input, alloc()));
+    let adt = crate::ok(adt::read(&derives.input));
     let tys: Vec<_> = adt.fields().iter().map(|f| text(&derives.input, f.ty.clone())).collect();
     assert_eq!(tys, ["~ dev_t ~", "~ crate : : uid_t ~", "~ [ i64 ; 2 ] ~"]);
     let names: Vec<_> = adt.fields().iter().map(|f| derives.input.text_at(crate::some(f.name))).collect();
@@ -338,7 +333,7 @@ const PANIC_2021: &str = "() => ($crate::panicking::panic_default_msg());
 fn an_assert_message_fragment_is_the_template() {
     let uimm = expand_rules(STATIC_ASSERT_UIMM_BITS, 3, &tokens("IMM8, 8"));
     let assert = expand_rules(STATIC_ASSERT, 3, &args_of(&uimm, "static_assert"));
-    let assert_def = crate::MacroDefinition::builtin_fn(crate::BuiltinFn::Assert, def_at(2), alloc());
+    let assert_def = crate::MacroDefinition::builtin_fn(crate::BuiltinFn::Assert, def_at(2));
     let panic = match call(&assert_def, &args_of(&assert, "assert")) {
         Ok(crate::Expanded::Expansion(expansion)) => {
             assert!(expansion.diagnostics.is_empty(), "`assert!` reads its condition and message: {:?}", expansion.diagnostics);
@@ -353,7 +348,7 @@ fn an_assert_message_fragment_is_the_template() {
         "the template is the message's fragment: {}",
         text(&template, 0..template.len())
     );
-    let format_def = crate::MacroDefinition::builtin_fn(crate::BuiltinFn::ConstFormatArgs, def_at(2), alloc());
+    let format_def = crate::MacroDefinition::builtin_fn(crate::BuiltinFn::ConstFormatArgs, def_at(2));
     match call(&format_def, &template) {
         Ok(crate::Expanded::NeedsExpanded(nested)) => {
             assert_eq!(nested.len(), 1, "the template's `concat!`, first");
@@ -376,7 +371,7 @@ fn an_assert_message_fragment_is_the_template() {
 }
 
 /// `range` of `stream` as [`text`] writes it, without the invisible delimiters.
-fn plain(stream: &TokenStream<'_>, range: Range<usize>) -> String {
+fn plain(stream: &TokenStream, range: Range<usize>) -> String {
     let all = text(stream, range);
     let words: Vec<&str> = all.split(' ').filter(|word| *word != "~").collect();
     words.join(" ")
@@ -384,9 +379,9 @@ fn plain(stream: &TokenStream<'_>, range: Range<usize>) -> String {
 
 /// The first node of `kind` in the item that is all of `stream`: its child nodes (not its
 /// tokens), each one as its kind and its tokens as [`plain`] writes them (`PAREN_EXPR ( 1 )`).
-fn child_nodes(stream: &TokenStream<'_>, kind: SyntaxKind) -> Vec<String> {
+fn child_nodes(stream: &TokenStream, kind: SyntaxKind) -> Vec<String> {
     let all = || text(stream, 0..stream.len());
-    let tree = crate::extent::item(stream, alloc()).unwrap_or_else(|error| panic!("the item reads: {error:?} in {}", all()));
+    let tree = crate::extent::item(stream).unwrap_or_else(|error| panic!("the item reads: {error:?} in {}", all()));
     let node = (0..tree.len())
         .find(|&node| !tree.is_token(node) && tree.kind(node) == kind)
         .unwrap_or_else(|| panic!("no {kind:?} in {}", all()));
@@ -397,7 +392,7 @@ fn child_nodes(stream: &TokenStream<'_>, kind: SyntaxKind) -> Vec<String> {
 }
 
 /// The derive input of the one item `rules` write for `args`.
-fn derive_input(rules: &str, args: &str) -> TokenStream<'static> {
+fn derive_input(rules: &str, args: &str) -> TokenStream {
     let item = expand_rules(rules, 1, &tokens(args));
     let mut none = |_: &str, _: Option<&str>| Ok::<bool, ()>(false);
     let derives = crate::some(crate::ok(crate::ItemAttrs::new(item)
@@ -478,21 +473,21 @@ fn an_or_pattern_fragment_is_one_pattern() {
 fn chained_tuple_field_indices_parse_in_extent_and_assert() {
     for src in ["x.0.0", "x.3.2.is_some()", "x.0.0 == 1", "x.0. bar", "carried.iter().any(|b| b == &beside.0.0)"] {
         let stream = tokens(src);
-        let words = Words::new(&stream, alloc());
-        let got = words.extent(Prefix::Expr, 0, alloc()).unwrap_or_else(|e| panic!("extent refused `{src}`: {e:?}"));
+        let words = Words::new(&stream);
+        let got = words.extent(Prefix::Expr, 0).unwrap_or_else(|e| panic!("extent refused `{src}`: {e:?}"));
         assert_eq!(got, stream.len(), "extent did not consume all of `{src}`");
     }
 
     let list_stream = tokens(r#"literal.3.2.is_some(), "missing""#);
-    let words = Words::new(&list_stream, alloc());
-    let list = { let alloc = alloc();
-        crate::ok(words.list(Prefix::Expr, 0..list_stream.len(), alloc))
+    let words = Words::new(&list_stream);
+    let list = {
+        crate::ok(words.list(Prefix::Expr, 0..list_stream.len()))
     };
     let pieces = list.iter().map(|r| text(&list_stream, r.clone()));
     assert!(pieces.eq(["literal . 3.2 . is_some ( )", "missing"]));
 
     // End-to-end builtin `assert!` expansion with chained tuple field indices.
-    let assert_def = crate::MacroDefinition::builtin_fn(crate::BuiltinFn::Assert, def_at(1), alloc());
+    let assert_def = crate::MacroDefinition::builtin_fn(crate::BuiltinFn::Assert, def_at(1));
     for args in [
         r#"x.0.0 == 1, "msg""#,
         r#"literal.3.2.is_some(), "msg""#,

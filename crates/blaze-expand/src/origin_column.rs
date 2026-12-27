@@ -30,10 +30,10 @@
 //! attribute walk rewrote, `cfg_attr`). A mark: the definition's crate key (32), a module flag
 //! u32 (0 none, 1 one) and the module's key (32, zero for none), the transparency's byte plus
 //! `LOCAL_INNER_BIT` as a u32, the edition's byte as a u32, and the local hygiene hash as a u64.
-//! Sans-IO, no recursion; everything allocated is in the caller's `alloc`.
+//! Sans-IO, no recursion; allocated columns are owned.
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
@@ -277,7 +277,7 @@ pub fn text_origin(origin: TokenOrigin, input: InputIndex<'_>) -> TextOrigin {
 /// item's tokens from its last one back are the written text's until the first that differs
 /// (kind and text). Entry `i` is `Some(j)`: the macro's input token `i` is the written token
 /// `j`; `None`: rewritten. A loop, no recursion.
-pub fn align_suffix<'a>(item: &TokenStream<'_>, written: &TokenStream<'_>, alloc: Alloc<'a>) -> GuardedVec<Option<u32>> {
+pub fn align_suffix(item: &TokenStream, written: &TokenStream) -> GuardedVec<Option<u32>> {
     let (a, b) = (item.tokens(), written.tokens());
     let mut out = {
         GuardedVec::new(Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, a.len())))
@@ -367,8 +367,8 @@ impl core::fmt::Debug for OriginColumn {
     }
 }
 
-impl<'a> OriginColumn {
-    pub fn new_in(alloc: Alloc<'a>) -> OriginColumn {
+impl OriginColumn {
+    pub fn new() -> OriginColumn {
         OriginColumn { rows: Vec::new() }
     }
 
@@ -402,9 +402,8 @@ impl<'a> OriginColumn {
     pub fn input_identity(
         places: &[(u32, u32)],
         mut mark_at: impl FnMut(u32) -> Option<TextMark>,
-        alloc: Alloc<'a>,
     ) -> Result<OriginColumn, ColumnError> {
-        let mut column = OriginColumn::new_in(alloc);
+        let mut column = OriginColumn::new();
         let mut previous: Option<(u32, u32)> = None;
         for (i, &(start, end)) in places.iter().enumerate() {
             if previous == Some((start, end)) {
@@ -421,8 +420,8 @@ impl<'a> OriginColumn {
     }
 
     /// The column's bytes ([`OriginsRef::open`] reads them), appended to `out`. The mark table is
-    /// built in this column's allocator, sorted by bytes, each once.
-    pub fn write(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ColumnError> {
+    /// built in owned storage, sorted by bytes, each once.
+    pub fn write(&self, out: &mut Vec<u8>) -> Result<(), ColumnError> {
         let start = out.len();
         struct Restore<'a> {
             bytes: &'a mut Vec<u8>,
@@ -438,13 +437,13 @@ impl<'a> OriginColumn {
         }
         let mut pending = Restore { bytes: out, start, committed: false };
         {
-            self.write_in(|bytes| { pending.bytes.extend_from_slice(bytes) }, alloc)?;
+            self.write_in(|bytes| { pending.bytes.extend_from_slice(bytes) })?;
         }
         pending.committed = true;
         Ok(())
     }
 
-    pub(crate) fn write_in(&self, mut put: impl FnMut(&[u8]), alloc: Alloc<'_>) -> Result<(), ColumnError> {
+    pub(crate) fn write_in(&self, mut put: impl FnMut(&[u8])) -> Result<(), ColumnError> {
         let mut storage = Vec::<[u8; MARK]>::new();
         let marks = &mut storage;
         // Collapse runs before materializing the 84-byte keys. Unmarked rows need no key.
@@ -674,10 +673,10 @@ impl InputShape {
 /// Each token's bytes in `input` (the call's input as it is today), in the index space the
 /// column's [`TextOrigin::Input`] counts in: lexed exactly as the expander lexed it, so the n-th
 /// place is the n-th token's.
-pub fn input_places<'a>(input: &str, shape: InputShape, edition: Edition, alloc: Alloc<'a>) -> Result<GuardedVec<(u32, u32)>, LexError> {
+pub fn input_places(input: &str, shape: InputShape, edition: Edition) -> Result<GuardedVec<(u32, u32)>, LexError> {
     {
         let mut places = Vec::<(u32, u32)>::new();
-        crate::tokens::lex_placed(input, shape, edition, alloc, Some(|n, place| places.resize(n, place)))?;
+        crate::tokens::lex_placed(input, shape, edition, Some(|n, place| places.resize(n, place)))?;
         Ok(GuardedVec::new(places))
     }
 }

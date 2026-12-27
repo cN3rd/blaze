@@ -20,8 +20,8 @@ fn at() -> DefAt {
     }
 }
 
-fn tokens(text: &str) -> TokenStream<'static> {
-    match lex(text, Edition::E2021, blaze_own::testing::heap().alloc()) {
+fn tokens(text: &str) -> TokenStream {
+    match lex(text, Edition::E2021) {
         Ok(tokens) => tokens,
         Err(error) => panic!("test text failed to lex: {error:?}"),
     }

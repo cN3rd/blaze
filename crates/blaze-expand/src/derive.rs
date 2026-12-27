@@ -11,7 +11,7 @@
 
 use core::ops::Range;
 
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
 
 use crate::atoms::wide;
@@ -35,7 +35,7 @@ const UNIONS: &str = "this trait cannot be derived for unions";
 /// Expands the derive `which` of the item in `out`.
 pub(crate) fn expand(
     which: BuiltinDerive,
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
 ) -> Result<(), ExpandError> {
     let input = out.call.input();
     let facts = match out.call.kind {
@@ -44,7 +44,7 @@ pub(crate) fn expand(
             return Err(ExpandError::WrongCallKind { def: CallShape::Derive, call: out.call.shape() });
         }
     };
-    let adt = match adt::read(input, out.alloc) {
+    let adt = match adt::read(input) {
         Ok(adt) => adt,
         Err(error) => return refuse(out, error.message()),
     };
@@ -73,11 +73,11 @@ pub(crate) fn expand(
             "`Copy` on a `` or `#[blaze::must_handle]` type: each read of it makes a second value, so no check can hold it to being ended once; remove `Copy` (and a derived `Clone`, if nothing needs it) from the type",
         );
     }
-    let alloc = out.alloc;
+
     let mut w = W {
         out, input, adt: &adt, facts,
-        text: Buf::new_in(alloc),
-        normalized: Buf::new_in(alloc),
+        text: Buf::new(),
+        normalized: Buf::new(),
     };
     match which {
         BuiltinDerive::Copy => w.derive_copy(),
@@ -97,7 +97,7 @@ pub(crate) fn expand(
 /// or `#[derive_const(..)]`, each path's token range in `attr` in order. `None` for another
 /// attribute, or a derive list that is not paths between commas (the attribute's own checker
 /// names that).
-pub fn derive_attr<'a>(attr: &TokenStream<'_>, alloc: Alloc<'a>) -> Option<(Constness, GuardedVec<Range<u32>>)> {
+pub fn derive_attr(attr: &TokenStream) -> Option<(Constness, GuardedVec<Range<u32>>)> {
     let tokens = attr.tokens();
     let is_hash = matches!(tokens.first().map(|t| t.kind), Some(TokenKind::Punct { char: '#', .. }));
     let is_bracket = matches!(tokens.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Bracket)));
@@ -108,15 +108,14 @@ pub fn derive_attr<'a>(attr: &TokenStream<'_>, alloc: Alloc<'a>) -> Option<(Cons
     if close + 1 != tokens.len() {
         return None;
     }
-    derive_meta(attr, 2..index(close), alloc)
+    derive_meta(attr, 2..index(close))
 }
 
 /// [`derive_attr`] of the meta at `meta` of `tokens` (`derive(A, b::C)`, as a
 /// [`crate::cfg_attr_metas`] range gives it).
-pub fn derive_meta<'a>(
-    attr: &TokenStream<'_>,
+pub fn derive_meta(
+    attr: &TokenStream,
     meta: Range<u32>,
-    alloc: Alloc<'a>,
 ) -> Option<(Constness, GuardedVec<Range<u32>>)> {
     let tokens = attr.tokens();
     let punct = |at: usize, want: char| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char, .. }) if char == want);
@@ -192,7 +191,7 @@ pub fn derive_meta<'a>(
 /// attribute macro: `#[path]` or `#[path(args)]` (any delimiter), the path's token range and
 /// the range inside the arguments' delimiters. `None` for `#[name = value]`, an `unsafe(..)`
 /// attribute, or tokens that are no attribute.
-pub fn attr_call(attr: &TokenStream<'_>) -> Option<(Range<u32>, Option<Range<u32>>)> {
+pub fn attr_call(attr: &TokenStream) -> Option<(Range<u32>, Option<Range<u32>>)> {
     let tokens = attr.tokens();
     let punct = |at: usize, want: char| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char, .. }) if char == want);
     if !(punct(0, '#') && matches!(tokens.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Bracket)))) {
@@ -219,7 +218,7 @@ pub fn attr_call(attr: &TokenStream<'_>) -> Option<(Range<u32>, Option<Range<u32
 }
 
 /// The derive's error, `message`; it makes nothing else.
-fn refuse(out: &mut Out<'_, '_>, message: &str) -> Result<(), ExpandError> {
+fn refuse(out: &mut Out<'_>, message: &str) -> Result<(), ExpandError> {
     let message = out.note(message)?;
     out.diagnose(Diagnostic::Derive { message });
     Ok(())
@@ -251,9 +250,9 @@ impl Side {
 }
 
 /// The writer of one derive's impls into the expansion.
-struct W<'w, 'c, 'a> {
-    out: &'w mut Out<'c, 'a>,
-    input: &'c TokenStream<'c>,
+struct W<'w, 'c> {
+    out: &'w mut Out<'c>,
+    input: &'c TokenStream,
     adt: &'w Adt,
     facts: DeriveFacts,
     text: Buf,
@@ -262,7 +261,7 @@ struct W<'w, 'c, 'a> {
 
 type Written = Result<(), ExpandError>;
 
-impl<'a> W<'_, '_, 'a> {
+impl W<'_, '_> {
     /// Writes `code`, made def-site ([`Out::made_code`]).
     fn code(&mut self, code: &str) -> Written {
         self.out.made_code(code, MADE)
@@ -867,9 +866,9 @@ mod tests {
         tokens::lex,
     };
 
-    fn expand_derive(which: BuiltinDerive, src: &str) -> Expansion<'static> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let input = crate::ok(lex(src, Edition::E2021, alloc));
+    fn expand_derive(which: BuiltinDerive, src: &str) -> Expansion {
+
+        let input = crate::ok(lex(src, Edition::E2021));
         let def = MacroDefinition::builtin_derive(
             which,
             DefAt {
@@ -882,19 +881,18 @@ mod tests {
                 local_inner: LocalInner::No,
                 transparency: None,
             },
-            alloc,
         );
         let call = Call::derive(
             &input,
             DeriveFacts::PLAIN,
             CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) },
         );
-        let mut out = Out { exp: Expansion::new_in(alloc), def: &def, call: &call, alloc };
+        let mut out = Out { exp: Expansion::new(), def: &def, call: &call };
         crate::ok(super::expand(which, &mut out));
         out.exp
     }
 
-    fn expand_copy(src: &str) -> Expansion<'static> {
+    fn expand_copy(src: &str) -> Expansion {
         expand_derive(BuiltinDerive::Copy, src)
     }
 
@@ -902,13 +900,13 @@ mod tests {
     fn attribute_readers_require_matched_delimiters() {
         use super::Delim;
 
-        let alloc = blaze_own::testing::heap().alloc();
+
         let ctx = Ctx::root(Edition::E2021);
-        let mut attr = crate::ok(crate::ok(lex("#[derive(Clone)]", Edition::E2021, alloc)).copy_in(0..5, alloc));
+        let mut attr = crate::ok(crate::ok(lex("#[derive(Clone)]", Edition::E2021)).copy(0..5));
         crate::ok(attr.close(Delim::Invisible, ctx));
         crate::ok(attr.close(Delim::Bracket, ctx));
         assert!(super::attr_call(&attr).is_none());
-        let derive = { super::derive_attr(&attr, alloc) };
+        let derive = { super::derive_attr(&attr) };
         assert!(derive.is_none());
     }
 

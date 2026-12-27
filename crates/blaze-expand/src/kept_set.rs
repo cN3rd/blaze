@@ -36,9 +36,9 @@
 //! sorted entries, whatever order the entries were made in; two entries of one key with
 //! different values are [`KeptError::TwoValues`] (rule 21).
 
-use blaze_own::cap::VecCompat;
+
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::Alloc;
+
 use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
@@ -252,7 +252,7 @@ impl<'k> KeptSet<'k> {
         }
         let end = |at: usize| u32_at(self.rows, (at * COLS + column.idx()) * 4).map(wide);
         let start = if index == 0 { 0 } else { end(index - 1)? };
-        let bytes = *self.columns.get(column.idx()).ok_or(invalid)?;
+        let bytes = *self.columns.get(column.idx()).ok_or(invalid.clone())?;
         bytes.get(start..end(index)?).ok_or(invalid)
     }
 
@@ -317,11 +317,11 @@ impl<'k> SetEntry<'k> {
 
     /// The expansion, decoded once from the set's columns into `alloc`: equal to the one that
     /// was kept. A byte this crate does not write is a [`RecordError`] naming the column.
-    pub fn expansion<'a>(&self, alloc: Alloc<'a>) -> Result<Expansion<'a>, RecordError> {
-        self.expansion_in(alloc)
+    pub fn expansion(&self) -> Result<Expansion, RecordError> {
+        self.expansion_in()
     }
 
-    fn expansion_in<'a>(&self, alloc: Alloc<'a>) -> Result<Expansion<'a>, RecordError> {
+    fn expansion_in(&self) -> Result<Expansion, RecordError> {
         let set = &self.set;
         let range = |column, record| set.range(column, self.index)
             .map_err(|error| RecordError::Kept { column: record, index: self.index, error });
@@ -334,7 +334,7 @@ impl<'k> SetEntry<'k> {
         if ctxs.len() < count || range(SetColumn::Origins, RecordColumn::Origins)?.len() < count {
             return Err(bad(RecordColumn::Tokens, rows.len(), "more tokens than contexts or origins"));
         }
-        let mut stream = TokenStream::new_in(alloc);
+        let mut stream = TokenStream::new();
         stream.check_growth(count, 0).map_err(|error| RecordError::Stream { column: RecordColumn::Tokens, error })?;
         let mut nodes = CapVec::new();
         let contexts = range(SetColumn::Contexts, RecordColumn::Contexts)?;
@@ -406,7 +406,7 @@ impl<'k> SetEntry<'k> {
                 *record_column.select(&mut rest) = range(set_column, record_column)?;
             }
         }
-        Expansion::read_after_tokens(rest, stream, alloc)
+        Expansion::read_after_tokens(rest, stream)
     }
 }
 
@@ -575,7 +575,7 @@ fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses) -> Result<Sh
 
 /// Whether two expansions under one key are one value: equal entry bytes, one kept entry, or
 /// (a made one beside a kept one) equal asked atoms and equal expansions, decoded in `alloc`.
-fn same(key: CallKey, a: SetSource<'_>, b: SetSource<'_>, alloc: Alloc<'_>) -> Result<bool, KeptError> {
+fn same(key: CallKey, a: SetSource<'_>, b: SetSource<'_>) -> Result<bool, KeptError> {
     match (a, b) {
         (SetSource::Entry(x), SetSource::Entry(y)) => return Ok(x == y),
         (SetSource::Kept(x), SetSource::Kept(y)) => {
@@ -589,16 +589,16 @@ fn same(key: CallKey, a: SetSource<'_>, b: SetSource<'_>, alloc: Alloc<'_>) -> R
     let (asked_a, expansion_a) = match a {
         SetSource::Entry(bytes) => {
             let entry = KeptEntry::open(bytes)?;
-            (entry.asked(), entry.expansion(alloc).map_err(unreadable)?)
+            (entry.asked(), entry.expansion().map_err(unreadable)?)
         }
-        SetSource::Kept(entry) => (entry.asked(), entry.expansion(alloc).map_err(unreadable)?),
+        SetSource::Kept(entry) => (entry.asked(), entry.expansion().map_err(unreadable)?),
     };
     let (asked_b, expansion_b) = match b {
         SetSource::Entry(bytes) => {
             let entry = KeptEntry::open(bytes)?;
-            (entry.asked(), entry.expansion(alloc).map_err(unreadable)?)
+            (entry.asked(), entry.expansion().map_err(unreadable)?)
         }
-        SetSource::Kept(entry) => (entry.asked(), entry.expansion(alloc).map_err(unreadable)?),
+        SetSource::Kept(entry) => (entry.asked(), entry.expansion().map_err(unreadable)?),
     };
     Ok(Iterator::eq(asked_a, asked_b) && expansion_a == expansion_b)
 }
@@ -606,20 +606,21 @@ fn same(key: CallKey, a: SetSource<'_>, b: SetSource<'_>, alloc: Alloc<'_>) -> R
 /// For each of `uses`, its id; and for each id, its first use. Equal uses share an id; ids
 /// count up in the order of each value's first use, so the table is a function of the uses'
 /// sequence alone (rule 25). No hashing: one sort of the use indices.
-fn intern<'b, T: Ord>(
+fn intern< T: Ord>(
     uses: &[T],
-    alloc: Alloc<'b>,
 ) -> Result<(CapVec<u32>, CapVec<u32>), KeptError> {
     let n = uses.len();
     let n32 = narrow(n)?;
-    let mut order_storage = <CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(oom)?;
+    let mut order_storage = CapVec::<u32>::new();
+    order_storage.try_reserve_exact(n).map_err(oom)?;
     let order = &mut order_storage;
     for use_at in 0..n32 {
         order.push(use_at);
     }
     order.sort_unstable_by(|&a, &b| uses.get(wide(a)).cmp(&uses.get(wide(b))).then(a.cmp(&b)));
     // Group equal values in sorted order, then assign ids in original use order.
-    let mut group_storage = <CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(oom)?;
+    let mut group_storage = CapVec::<u32>::new();
+    group_storage.try_reserve_exact(n).map_err(oom)?;
     let group = &mut group_storage;
     for _ in 0..n {
         group.push(0);
@@ -629,7 +630,7 @@ fn intern<'b, T: Ord>(
     for &use_at in order.iter() {
         let index = wide(use_at);
         let invalid = KeptError::Table { what: "an invalid use index", index };
-        let value = uses.get(index).ok_or(invalid)?;
+        let value = uses.get(index).ok_or(invalid.clone())?;
         if previous != Some(value) {
             groups += 1;
             previous = Some(value);
@@ -638,7 +639,8 @@ fn intern<'b, T: Ord>(
     }
     // Reuse the sort scratch. The largest valid id is at most n - 1.
     order.fill(u32::MAX);
-    let mut first_of_storage = <CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(groups).map_err(blaze_own::AllocFailure::from).map_err(oom)?;
+    let mut first_of_storage = CapVec::<u32>::new();
+    first_of_storage.try_reserve_exact(groups).map_err(oom)?;
     let first_of = &mut first_of_storage;
     for (index, place) in group.iter_mut().enumerate() {
         let id = order.get_mut(wide(*place)).ok_or(KeptError::Table { what: "an invalid use group", index })?;
@@ -654,31 +656,33 @@ fn intern<'b, T: Ord>(
 fn put_leb(out: &mut CapVec<u8>, value: u64) -> Result<(), KeptError> {
     let mut bytes = [0u8; 10];
     let len = leb128::write::unsigned(&mut &mut bytes[..], value).map_err(|_| KeptError::TooLarge)?;
-    out.try_extend_from_slice(bytes.get(..len).ok_or(KeptError::TooLarge)?).map_err(oom)
+    out.extend_from_slice(bytes.get(..len).ok_or(KeptError::TooLarge)?);
+    Ok(())
 }
 
 /// The set of `entries`, in `alloc` (the caller's frame; every growth fallible,
 /// [`KeptError::OutOfMemory`]): sorted here by key, so the bytes do not depend on the order the
 /// entries were made in. Two entries of one key with one value are one; with different values,
 /// [`KeptError::TwoValues`].
-pub fn write_set<'b>(entries: &mut [(CallKey, SetSource<'_>)], alloc: Alloc<'b>) -> Result<GuardedVec<u8>, KeptError> {
-    write_set_planted(entries, SetPlant::None, alloc)
+pub fn write_set(entries: &mut [(CallKey, SetSource<'_>)]) -> Result<GuardedVec<u8>, KeptError> {
+    write_set_planted(entries, SetPlant::None)
 }
 
 /// [`write_set`] with a planted bug, for the test that must catch it.
-pub fn write_set_planted<'b>(
+pub fn write_set_planted(
     entries: &mut [(CallKey, SetSource<'_>)],
     plant: SetPlant,
-    alloc: Alloc<'b>,
 ) -> Result<GuardedVec<u8>, KeptError> {
     narrow(entries.len())?;
     entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    let mut key_storage = <CapVec::<CallKey> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(oom)?;
+    let mut key_storage = CapVec::<CallKey>::new();
+    key_storage.try_reserve_exact(entries.len()).map_err(oom)?;
     let keys = &mut key_storage;
-    let mut shape_storage = <CapVec::<Shape<'_>> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(oom)?;
+    let mut shape_storage = CapVec::<Shape<'_>>::new();
+    shape_storage.try_reserve_exact(entries.len()).map_err(oom)?;
     let shapes = &mut shape_storage;
     let mut uses = Uses {
-        atoms: AtomsBuilder::new_in(alloc, ATOM_SEED),
+        atoms: AtomsBuilder::new( ATOM_SEED),
         tokens: CapVec::new(),
         nodes: CapVec::new(),
         ids: CapVec::new(),
@@ -690,7 +694,7 @@ pub fn write_set_planted<'b>(
             if next_key != key {
                 break;
             }
-            if !same(key, first, source, alloc)? {
+            if !same(key, first, source)? {
                 return Err(KeptError::TwoValues { key });
             }
             next += 1;
@@ -703,9 +707,9 @@ pub fn write_set_planted<'b>(
     // function of the entries (rule 25).
     let Uses { atoms, tokens: interned, nodes: node_uses, ids: id_uses } = uses;
     let built = atoms.finish_first_use();
-    let (key_ids, key_first) = intern(&id_uses, alloc)?;
+    let (key_ids, key_first) = intern(&id_uses)?;
     let (key_ids, key_first) = (&key_ids, &key_first);
-    // Pre-size every output column in one exact pass to prevent 12-way interleaved bump-arena doubling.
+    // Pre-size every output column in one exact pass to avoid repeated growth.
     let mut col_caps = [0u32; COLS];
     let mut add = |column: SetColumn, bytes: usize| -> Result<(), KeptError> {
         let cap = col_caps.get_mut(column.idx()).ok_or(KeptError::TooLarge)?;
@@ -744,22 +748,23 @@ pub fn write_set_planted<'b>(
     let mut columns: [CapVec<u8>; COLS] = core::array::from_fn(|_| CapVec::new());
     for (col, cap) in columns.iter_mut().zip(col_caps) {
         if cap > 0 {
-            col.try_reserve_exact(wide(cap)).map_err(blaze_own::AllocFailure::from).map_err(oom)?;
+            col.try_reserve_exact(wide(cap)).map_err(oom)?;
         }
     }
-    let mut rows = <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(row_bytes).map_err(blaze_own::AllocFailure::from).map_err(oom)?;
+    let mut rows = CapVec::<u8>::new();
+    rows.try_reserve_exact(row_bytes).map_err(oom)?;
     let mut token_ids = interned.iter();
     let mut nodes = node_uses.iter();
     let mut context_ids = key_ids.iter();
     for (index, shape) in shapes.iter().enumerate() {
         let asked = &mut columns.get_mut(SetColumn::Asked.idx()).ok_or(KeptError::TooLarge)?;
-        asked.try_extend_from_slice(&shape.asked_count.to_le_bytes()).map_err(oom)?;
-        asked.try_extend_from_slice(shape.asked).map_err(oom)?;
+        asked.extend_from_slice(&shape.asked_count.to_le_bytes());
+        asked.extend_from_slice(shape.asked);
         let tokens = &mut columns.get_mut(SetColumn::Tokens.idx()).ok_or(KeptError::TooLarge)?;
         for _ in 0..shape.tokens {
             let id = *token_ids.next().ok_or(KeptError::Short { what: "token ids" })?;
             let atom = built.ids.get(wide(id)).ok_or(KeptError::Table { what: "an invalid token id", index })?;
-            tokens.try_extend_from_slice(&atom.to_le_bytes()).map_err(oom)?;
+            tokens.extend_from_slice(&atom.to_le_bytes());
         }
         let contexts = &mut columns.get_mut(SetColumn::Contexts.idx()).ok_or(KeptError::TooLarge)?;
         for _ in 0..shape.nodes {
@@ -772,37 +777,38 @@ pub fn write_set_planted<'b>(
             }
         }
         for (bytes, (set_column, _)) in shape.verbatim.iter().zip(VERBATIM) {
-            columns.get_mut(set_column.idx()).ok_or(KeptError::TooLarge)?.try_extend_from_slice(bytes).map_err(oom)?;
+            columns.get_mut(set_column.idx()).ok_or(KeptError::TooLarge)?.extend_from_slice(bytes);
         }
         for (column, bytes) in columns.iter().enumerate() {
             let mut end = bytes.len();
             if plant == SetPlant::RowOffByOne && index == 0 && column == SetColumn::Tokens.idx() {
                 end += 4;
             }
-            rows.try_extend_from_slice(&narrow(end)?.to_le_bytes()).map_err(oom)?;
+            rows.extend_from_slice(&narrow(end)?.to_le_bytes());
         }
     }
-    let mut storage = <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(oom)?;
+    let mut storage = CapVec::<u8>::new();
+    storage.try_reserve_exact(total).map_err(oom)?;
     let out = &mut storage;
-    out.try_extend_from_slice(&MAGIC).map_err(oom)?;
+    out.extend_from_slice(&MAGIC);
     for count in [keys.len(), atom_table.len() / ATOM, text.len(), key_first.len()] {
-        out.try_extend_from_slice(&narrow(count)?.to_le_bytes()).map_err(oom)?;
+        out.extend_from_slice(&narrow(count)?.to_le_bytes());
     }
     for column in &columns {
-        out.try_extend_from_slice(&narrow(column.len())?.to_le_bytes()).map_err(oom)?;
+        out.extend_from_slice(&narrow(column.len())?.to_le_bytes());
     }
     for key in keys.iter() {
-        out.try_extend_from_slice(&key.0.0).map_err(oom)?;
+        out.extend_from_slice(&key.0.0);
     }
-    out.try_extend_from_slice(&rows).map_err(oom)?;
-    out.try_extend_from_slice(atom_table).map_err(oom)?;
-    out.try_extend_from_slice(text).map_err(oom)?;
+    out.extend_from_slice(&rows);
+    out.extend_from_slice(atom_table);
+    out.extend_from_slice(text);
     for &first in key_first.iter() {
         let key = id_uses.get(wide(first)).ok_or(KeptError::Table { what: "an invalid first use", index: wide(first) })?;
-        out.try_extend_from_slice(key).map_err(oom)?;
+        out.extend_from_slice(key);
     }
     for column in &columns {
-        out.try_extend_from_slice(&column).map_err(oom)?;
+        out.extend_from_slice(&column);
     }
     Ok(GuardedVec::new(storage))
 }

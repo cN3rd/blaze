@@ -15,13 +15,12 @@
 //!   neither recurses on the input or the template;
 //! - every step is counted and every nesting is bounded: past a bound the call is refused with
 //!   [`ExpandError::RulesBound`], naming the macro and the call (rules 18, 19);
-//! - the matcher's lists live in the call's task frame, and the output is written once, in the
-//!   expansion's allocator.
+//! - the matcher's lists live for the call, and the output is written once into owned storage.
 //!
 //! When no arm matches, every arm of the call's style is matched again with the error
 //! bookkeeping rustc's `failed_to_match_macro` does, so a call that expands pays nothing for it.
 
-use blaze_own::cap::VecCompat;
+
 mod copy;
 mod dispatch;
 mod failure;
@@ -35,10 +34,9 @@ pub(crate) use input::{LOOKAHEAD, consumed, words_of};
 mod transcribe;
 
 use crate::atoms::wide;
-use crate::frame::{Frame, Tag, task};
-use blaze_own::Alloc;
+
 use alloc::vec::Vec as CapVec;
-use crate::guarded::{Guarded, guard};
+
 use core::cmp::Reverse;
 use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -91,16 +89,16 @@ impl DefTok {
 /// The definition's token streams, read by [`DefTok`].
 #[derive(Clone, Copy)]
 pub(crate) struct Def<'d> {
-    pub(crate) body: &'d TokenStream<'d>,
-    pub(crate) params: Option<&'d TokenStream<'d>>,
+    pub(crate) body: &'d TokenStream,
+    pub(crate) params: Option<&'d TokenStream>,
 }
 
 impl<'d> Def<'d> {
-    pub(crate) fn of(def: &'d MacroDefinition<'d>) -> Def<'d> {
+    pub(crate) fn of(def: &'d MacroDefinition) -> Def<'d> {
         Def { body: def.body(), params: def.params() }
     }
 
-    fn source(self, tok: DefTok) -> Option<(&'d TokenStream<'d>, &'d Token)> {
+    fn source(self, tok: DefTok) -> Option<(&'d TokenStream, &'d Token)> {
         let stream = if tok.0 & PARAMS == 0 { self.body } else { self.params? };
         Some((stream, stream.tokens().get(tok.at())?))
     }
@@ -165,7 +163,7 @@ impl<'d> Def<'d> {
 
 /// The next mark of `ctx`'s chain that is not transparent, `ctx` moved to its parent; `None` at
 /// the root.
-fn opaque_node(stream: &TokenStream<'_>, ctx: &mut Ctx) -> Option<crate::tokens::Mark> {
+fn opaque_node(stream: &TokenStream, ctx: &mut Ctx) -> Option<crate::tokens::Mark> {
     while let Some(node) = stream.node(*ctx) {
         *ctx = node.parent;
         if node.mark.transparency != Transparency::Transparent {
@@ -371,15 +369,15 @@ impl fmt::Display for DefError {
 /// A definition compiled for its calls: every array flat and `Copy`, every token an index into
 /// the definition, so it holds nothing of the machine and could be written as a record keyed by
 /// the definition's content.
-pub(crate) struct Program<'a> {
+pub(crate) struct Program {
     dispatch: dispatch::Index,
-    columns: Guarded<'a, ProgramColumns>,
+    columns: ProgramColumns,
     /// Number of binder slots across all arms.
     pub(crate) binder_count: u32,
     /// The first parse error; the arms before it are kept, as rustc keeps them.
     pub(crate) error: Option<DefError>,
     /// The matchers' nesting, for the linear matcher ([`linear::nest`]).
-    pub(crate) nests: linear::Nests<'a>,
+    pub(crate) nests: linear::Nests,
 }
 
 pub(crate) struct ProgramColumns {
@@ -392,11 +390,11 @@ pub(crate) struct ProgramColumns {
     pub(crate) concat: CapVec<ConcatElem>,
 }
 
-impl core::ops::Deref for Program<'_> {
+impl core::ops::Deref for Program {
     type Target = ProgramColumns;
 
     fn deref(&self) -> &ProgramColumns {
-        &self.columns.0
+        &self.columns
     }
 }
 
@@ -420,13 +418,12 @@ pub fn rules_oracle_counts() -> [u64; 5] {
     [equal, different, exact, missed, calls].map(|count| count.load(Ordering::Relaxed))
 }
 
-/// Compiles `def`, a `macro_rules!` or `macro`, in the definition's allocator.
-pub(crate) fn compile<'d>(def: &'d MacroDefinition<'d>) -> Result<Program<'d>, ExpandError> {
+/// Compiles `def`, a `macro_rules!` or `macro`.
+pub(crate) fn compile(def: &MacroDefinition) -> Result<Program, ExpandError> {
     let body = def.body();
-    let alloc = body.allocator();
     let mut program = Program {
-        dispatch: dispatch::Index::new_in(alloc),
-        columns: guard(ProgramColumns {
+        dispatch: dispatch::Index::new(),
+        columns: ProgramColumns {
             arms: CapVec::new(),
             locs: CapVec::new(),
             reps: CapVec::new(),
@@ -434,10 +431,10 @@ pub(crate) fn compile<'d>(def: &'d MacroDefinition<'d>) -> Result<Program<'d>, E
             seps: CapVec::new(),
             ops: CapVec::new(),
             concat: CapVec::new(),
-        }, alloc),
+        },
         binder_count: 0,
         error: None,
-        nests: linear::Nests::new_in(alloc),
+        nests: linear::Nests::new(),
     };
     let refused = |bound| ExpandError::RulesBound {
         bound,
@@ -448,10 +445,10 @@ pub(crate) fn compile<'d>(def: &'d MacroDefinition<'d>) -> Result<Program<'d>, E
     crate::limit::check_table::<Op>(
         body.len(), def.params().map_or(0, |params| params.len()), Table::Tokens,
     )?;
-    task(Tag::Expand, |frame| {
-        let body_close = closes(body, Stream::Def, frame)?;
+    (|| {
+        let body_close = closes(body, Stream::Def)?;
         let params_close = match def.params() {
-            Some(params) => Some(closes(params, Stream::Params, frame)?),
+            Some(params) => Some(closes(params, Stream::Params)?),
             None => None,
         };
         let defs = Def::of(def);
@@ -465,7 +462,6 @@ pub(crate) fn compile<'d>(def: &'d MacroDefinition<'d>) -> Result<Program<'d>, E
             binder_slots: CapVec::new(),
             body: Src { close: &body_close, base: 0 },
             params: params_close.as_ref().map(|close| Src { close: &close, base: PARAMS }),
-            frame,
         };
         let result = match (def.kind(), c.params) {
             (MacroKind::Macro2, Some(params)) => c.macro2_simple(params),
@@ -483,8 +479,8 @@ pub(crate) fn compile<'d>(def: &'d MacroDefinition<'d>) -> Result<Program<'d>, E
             Err(Stop::Deep) => Err(refused(RulesLimit::Depth)),
             Err(Stop::BinderCapacity) => Err(StreamError::TooLarge { table: Table::Tokens }.into()),
         }
-    })?;
-    if program.error.is_none() && !program.dispatch.build(Def::of(def), &program.columns.0.arms) {
+    })()?;
+    if program.error.is_none() && !program.dispatch.build(Def::of(def), &program.columns.arms) {
         return Err(StreamError::TooLarge { table: Table::Tokens }.into());
     }
     linear::nest(&mut program);
@@ -504,20 +500,9 @@ fn check_def_len(source: Stream, len: usize) -> Result<(), ExpandError> {
 }
 
 /// For each token of `stream`, the index of its group's `Close` if it opens one, else [`NONE`].
-fn closes<'f>(
-    stream: &TokenStream<'_>,
+fn closes(
+    stream: &TokenStream,
     source: Stream,
-    frame: &'f Frame,
-) -> Result<CapVec<u32>, ExpandError> {
-    { let alloc = Alloc::of(frame);
-        closes_in(stream, source, alloc)
-    }
-}
-
-fn closes_in<'f>(
-    stream: &TokenStream<'_>,
-    source: Stream,
-    alloc: Alloc<'f>,
 ) -> Result<CapVec<u32>, ExpandError> {
     check_def_len(source, stream.len())?;
     let mut close = CapVec::from_iter(core::iter::repeat_n(NONE, stream.len()));
@@ -593,7 +578,7 @@ struct FlatFrame {
 
 struct Compiler<'p, 'd, 'f> {
     def: Def<'d>,
-    program: &'p mut Program<'d>,
+    program: &'p mut Program,
     /// A pattern's operations while it is read, before they become matcher locations.
     scratch: CapVec<Op>,
     /// Both walks drain their stacks on success. Reuse the frame storage across arms.
@@ -604,7 +589,6 @@ struct Compiler<'p, 'd, 'f> {
     binder_slots: CapVec<u32>,
     body: Src<'f>,
     params: Option<Src<'f>>,
-    frame: &'f Frame,
 }
 
 /// Whether operations are read as a pattern or as a template.
@@ -807,14 +791,14 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         let binders = crate::tokens::index(self.declarations.len());
         self.program.binder_count += binders;
         { 
-            self.program.columns.0.locs.push(Loc::Eof);
+            self.program.columns.locs.push(Loc::Eof);
         }
         let first = self.first(locs)?;
         let ops = crate::tokens::index(self.program.ops.len());
         self.template(rhs, 0)?;
         let ops_end = crate::tokens::index(self.program.ops.len());
         { 
-            self.program.columns.0.arms.push(Arm { style, locs, ops, ops_end, binders, names, first });
+            self.program.columns.arms.push(Arm { style, locs, ops, ops_end, binders, names, first });
         }
         Ok(())
     }
@@ -868,15 +852,15 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                 match done.close {
                     Some(Close::Group(delim)) => {
                         if delim != Delim::Invisible {
-                            self.program.columns.0.locs.push(Loc::Close(delim));
+                            self.program.columns.locs.push(Loc::Close(delim));
                         }
                     }
                     Some(Close::Repeat { rep, body }) => {
                         repetitions -= 1;
-                        self.program.columns.0.locs.push(Loc::RepEnd(rep));
+                        self.program.columns.locs.push(Loc::RepEnd(rep));
                         let after = crate::tokens::index(self.program.locs.len());
                         let vars_end = crate::tokens::index(self.program.rep_vars.len());
-                        let rep = self.program.columns.0.reps.get_mut(wide(rep)).ok_or(INVALID_RULE)?;
+                        let rep = self.program.columns.reps.get_mut(wide(rep)).ok_or(INVALID_RULE)?;
                         rep.body = body;
                         rep.after = after;
                         rep.vars_len = vars_end - rep.vars;
@@ -888,7 +872,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
             let at = top.at;
             match *self.scratch.get(at).ok_or(INVALID_RULE)? {
                 Op::Tok(tok) => {
-                    self.program.columns.0.locs.push(match self.def.kind(tok) {
+                    self.program.columns.locs.push(match self.def.kind(tok) {
                         TokenKind::Literal { .. } => Loc::Literal(tok),
                         TokenKind::Ident { .. } | TokenKind::Open(_) | TokenKind::Close(_)
                         | TokenKind::Punct { .. } => Loc::Ident(tok),
@@ -896,11 +880,11 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                     top.at = at + 1;
                 }
                 Op::Crate(tok) => {
-                    self.program.columns.0.locs.push(Loc::Crate(tok));
+                    self.program.columns.locs.push(Loc::Crate(tok));
                     top.at = at + 1;
                 }
                 Op::Puncts { at: tok, len } => {
-                    self.program.columns.0.locs.push(Loc::Punct { at: tok, len });
+                    self.program.columns.locs.push(Loc::Punct { at: tok, len });
                     top.at = at + 1;
                 }
                 Op::Var { kind, name, spec, .. } => {
@@ -909,16 +893,16 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                     };
                     // Nested repetitions share slices of one declaration-order list.
                     if repetitions != 0 {
-                        self.program.columns.0.rep_vars.push(binder);
+                        self.program.columns.rep_vars.push(binder);
                     }
-                    self.program.columns.0.locs.push(Loc::Var { binder, kind, name, spec });
+                    self.program.columns.locs.push(Loc::Var { binder, kind, name, spec });
                     top.at = at + 1;
                 }
                 Op::Group { delim, end, .. } => {
-                    self.program.columns.0.locs.push(Loc::Subtree(delim));
+                    self.program.columns.locs.push(Loc::Subtree(delim));
                     let visible = delim != Delim::Invisible;
                     if visible {
-                        self.program.columns.0.locs.push(Loc::Open(delim));
+                        self.program.columns.locs.push(Loc::Open(delim));
                     }
                     top.at = wide(end);
                     { 
@@ -929,8 +913,8 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                     let rep = crate::tokens::index(self.program.reps.len());
                     let vars = crate::tokens::index(self.program.rep_vars.len());
                     repetitions += 1;
-                    self.program.columns.0.reps.push(Rep { body: 0, after: 0, vars, vars_len: 0, sep, kind });
-                    self.program.columns.0.locs.push(Loc::RepStart(rep));
+                    self.program.columns.reps.push(Rep { body: 0, after: 0, vars, vars_len: 0, sep, kind });
+                    self.program.columns.locs.push(Loc::RepStart(rep));
                     let body = crate::tokens::index(self.program.locs.len());
                     top.at = wide(end);
                     { 
@@ -1097,7 +1081,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
             }
             Mode::Template => {
                 { 
-                    self.program.columns.0.ops.push(op);
+                    self.program.columns.ops.push(op);
                 }
                 self.program.ops.len() - 1
             }
@@ -1114,7 +1098,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     fn set_end(&mut self, mode: Mode, at: usize, end: u32) -> Result<(), DefError> {
         let op = match mode {
             Mode::Pattern => self.scratch.get_mut(at),
-            Mode::Template => self.program.columns.0.ops.get_mut(at),
+            Mode::Template => self.program.columns.ops.get_mut(at),
         }.ok_or(INVALID_RULE)?;
         match op {
             Op::Group { end: slot, .. } | Op::Repeat { end: slot, .. } => *slot = end,
@@ -1233,7 +1217,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
             Ok(RepKind::ZeroOrOne) | Err(_) => Err(DefError::InvalidRepeat.into()),
             Ok(kind) => {
                 { 
-                    self.program.columns.0.seps.push(sep);
+                    self.program.columns.seps.push(sep);
                 }
                 Ok((crate::tokens::index(self.program.seps.len() - 1), kind))
             }
@@ -1319,17 +1303,17 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                         }
                     };
                     { 
-                        self.program.columns.0.concat.push(elem);
+                        self.program.columns.concat.push(elem);
                     }
                     // astlog-ignore: expand-hand-extent (the macro language: `${concat(a, $b)}`)
                     if !args.is_empty() && !self.expect_char(&mut args, &[',']) {
-                        self.program.columns.0.concat.truncate(wide(start));
+                        self.program.columns.concat.truncate(wide(start));
                         return None;
                     }
                 }
                 let len = crate::tokens::index(self.program.concat.len()) - start;
                 if len < 2 {
-                    self.program.columns.0.concat.truncate(wide(start));
+                    self.program.columns.concat.truncate(wide(start));
                     return None;
                 }
                 Op::Concat { start, len, func }
@@ -1544,8 +1528,8 @@ impl Budget {
 
 /// Expands the call in `out` by the compiled `program`.
 pub(crate) fn expand(
-    program: &Program<'_>,
-    out: &mut Out<'_, '_>,
+    program: &Program,
+    out: &mut Out<'_>,
 ) -> Result<(), ExpandError> {
     if let Some(error) = program.error {
         out.call.check()?;
@@ -1560,20 +1544,20 @@ pub(crate) fn expand(
         CallKind::Derive { .. } => Style::Derive,
     };
     let (def, content) = (Def::of(out.def), out.def.content());
-    let refused = |bound: RulesLimit, out: &Out<'_, '_>| ExpandError::RulesBound {
+    let refused = |bound: RulesLimit, out: &Out<'_>| ExpandError::RulesBound {
         bound,
         def: content,
         call: Some(call_key(out.def, out.call)),
     };
     let start = out.exp.tokens.mark();
-    let result = task(Tag::Expand, |frame| {
-        let mut engine = Engine::new_in(program, def, frame);
-        let view = match input::View::new_in(call, frame) {
+    let result = (|| {
+        let mut engine = Engine::new(program, def);
+        let view = match input::View::new(call) {
             Ok(view) => view,
             Err(error) => return Ok(Err(error)),
         };
         engine.run(style, out, view)
-    });
+    })();
     match result {
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => Err(error),
@@ -1589,26 +1573,25 @@ pub(crate) fn expand(
     }
 }
 
-/// A call being expanded: the program, the definition, and the call's scratch in its frame.
-pub(crate) struct Engine<'p, 'd, 'f> {
-    pub(crate) program: &'p Program<'p>,
+/// A call being expanded with its temporary matching state.
+pub(crate) struct Engine<'p, 'd> {
+    pub(crate) program: &'p Program,
     pub(crate) def: Def<'d>,
-    pub(crate) frame: &'f Frame,
     pub(crate) budget: Budget,
     /// The fragment parser's messages of errors kept, by [`Msg::Parser`].
     pub(crate) parser_texts: CapVec<u8>,
 }
 
-impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
-    fn new_in(program: &'p Program<'p>, def: Def<'d>, frame: &'f Frame) -> Self {
-        Engine { program, def, frame, budget: Budget { steps: 0 }, parser_texts: CapVec::new() }
+impl<'p, 'd> Engine<'p, 'd> {
+    fn new(program: &'p Program, def: Def<'d>) -> Self {
+        Engine { program, def, budget: Budget { steps: 0 }, parser_texts: CapVec::new() }
     }
 
     /// The first matching arm commits the call, even if its template is invalid.
     fn run(
         &mut self,
         style: Style,
-        out: &mut Out<'_, '_>,
+        out: &mut Out<'_>,
         mut view: input::View<'_>,
     ) -> Result<Result<(), ExpandError>, Bound> {
         if view.depth > DEPTH_BOUND {
@@ -1618,11 +1601,11 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
             let rules = crate::tokens::index(self.program.arms.len());
             return Ok(diagnose(out, CallError::NoMatchingRule(SITE), rules, self));
         }
-        let mut buffers = matcher::Buffers::new_in(self.frame);
-        let mut scratch = matcher::Match::new_in(self.frame);
-        let mut tx = transcribe::Scratch::new_in(self.frame);
+        let mut buffers = matcher::Buffers::new();
+        let mut scratch = matcher::Match::new();
+        let mut tx = transcribe::Scratch::new();
         let start = out.exp.tokens.mark();
-        let mut lin = linear::Linear::new_in(self.program, self.frame);
+        let mut lin = linear::Linear::new(self.program);
         let oracle = ORACLE.load(Ordering::Relaxed);
         let [_, _, exact_count, missed_count, calls] = &ORACLE_COUNTS;
         if oracle {
@@ -1642,7 +1625,7 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
                     }
                     linear::Outcome::Matched | linear::Outcome::Failed | linear::Outcome::Ambiguous(_) => {
                         let checked = self.oracle_arm(
-                            &arm, outcome, &mut view, &mut buffers.0, &mut scratch, &lin.0, &mut tx, out,
+                            &arm, outcome, &mut view, &mut buffers, &mut scratch, &lin, &mut tx, out,
                         )?;
                         if let Err(error) = checked {
                             return Ok(Err(error));
@@ -1652,7 +1635,7 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
             }
             let exact = outcome == linear::Outcome::Exact;
             let resolved = if exact {
-                matcher::match_(self, &arm, &mut view, &mut buffers.0, &mut scratch, None)?
+                matcher::match_(self, &arm, &mut view, &mut buffers, &mut scratch, None)?
             } else {
                 outcome
             };
@@ -1661,10 +1644,10 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
                 linear::Outcome::Ambiguous(at) => return Ok(Self::ambiguity(out, at)),
                 linear::Outcome::Exact => return Err(Bound::Invalid),
                 linear::Outcome::Matched if exact => {
-                    transcribe::transcribe(self, &arm, &view, &scratch.bindings.0, out, &mut tx)?
+                    transcribe::transcribe(self, &arm, &view, &scratch.bindings, out, &mut tx)?
                 }
                 linear::Outcome::Matched => {
-                    transcribe::transcribe(self, &arm, &view, &lin.0.flat, out, &mut tx)?
+                    transcribe::transcribe(self, &arm, &view, &lin.flat, out, &mut tx)?
                 }
             };
             match written {
@@ -1694,7 +1677,7 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
             }
             track.arm = crate::tokens::index(idx);
             let outcome =
-                matcher::match_(self, &arm, &mut view, &mut buffers.0, &mut scratch, Some(&mut track))?;
+                matcher::match_(self, &arm, &mut view, &mut buffers, &mut scratch, Some(&mut track))?;
             if let linear::Outcome::Ambiguous(at) = outcome {
                 return Ok(Self::ambiguity(out, at));
             }
@@ -1722,7 +1705,7 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
         Ok(diagnose(out, error, rules, self))
     }
 
-    fn ambiguity(out: &mut Out<'_, '_>, at: At) -> Result<(), ExpandError> {
+    fn ambiguity(out: &mut Out<'_>, at: At) -> Result<(), ExpandError> {
         let message = out.note("local ambiguity when calling macro: multiple matching options")?;
         out.diagnose(Diagnostic::Binding { message, at: Some(at) });
         Ok(())
@@ -1738,24 +1721,24 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
         outcome: linear::Outcome,
         view: &mut input::View<'_>,
         buffers: &mut matcher::Buffers,
-        scratch: &mut matcher::Match<'f>,
+        scratch: &mut matcher::Match,
         lin: &linear::Linear<'_>,
         tx: &mut transcribe::Scratch,
-        out: &mut Out<'_, '_>,
+        out: &mut Out<'_>,
     ) -> Result<Result<(), ExpandError>, Bound> {
         let reference = matcher::match_(self, arm, view, buffers, scratch, None)?;
         let mut equal = reference == outcome;
         if equal && reference == linear::Outcome::Matched {
-            equal = linear::same(&scratch.bindings.0, &lin.flat, arm.binders, self.frame, view);
+            equal = linear::same(&scratch.bindings, &lin.flat, arm.binders, view);
             let start = out.exp.tokens.mark();
-            let a = match transcribe::transcribe(self, arm, view, &scratch.bindings.0, out, tx)? {
+            let a = match transcribe::transcribe(self, arm, view, &scratch.bindings, out, tx)? {
                 Ok(error) => error,
                 Err(error) => return Ok(Err(error)),
             };
             // Compare complete tables, including any spacing changed at the join.
             // TokenStream equality checks token rows, text bytes and context nodes.
             let wrote = out.exp.tokens.clone();
-            let alloc = Alloc::of(self.frame);
+
             let origins = {
                 <[_]>::to_vec(&out.exp.origins)
             };
@@ -1791,8 +1774,7 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
         self.budget.charge(u64::try_from(text.len()).unwrap_or(u64::MAX))?;
         let start = crate::tokens::index(self.parser_texts.len());
         { 
-            self.parser_texts.try_extend_from_slice(text.as_bytes())
-                .map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Text }))?;
+            self.parser_texts.extend_from_slice(text.as_bytes());
         }
         Ok(Msg::Parser { start, len: crate::tokens::index(text.len()) })
     }
@@ -1800,10 +1782,10 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
 
 /// The call's error as the expansion's diagnostic.
 fn diagnose(
-    out: &mut Out<'_, '_>,
+    out: &mut Out<'_>,
     error: CallError,
     rules: u32,
-    engine: &Engine<'_, '_, '_>,
+    engine: &Engine<'_, '_>,
 ) -> Result<(), ExpandError> {
     let diagnostic = match error {
         CallError::NoMatchingRule(at) => {
@@ -1823,12 +1805,12 @@ fn diagnose(
 }
 
 /// A [`Msg`] as its words.
-struct MsgText<'e, 'p, 'd, 'f> {
+struct MsgText<'e, 'p, 'd> {
     msg: Msg,
-    engine: &'e Engine<'p, 'd, 'f>,
+    engine: &'e Engine<'p, 'd>,
 }
 
-impl fmt::Display for MsgText<'_, '_, '_, '_> {
+impl fmt::Display for MsgText<'_, '_, '_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let def = self.engine.def;
         match self.msg {

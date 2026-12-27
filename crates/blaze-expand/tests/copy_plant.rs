@@ -20,7 +20,7 @@ use blaze_expand::{
     rules_oracle_counts,
 };
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
+
 
 /// Nothing outside: the calls below are of `macro_rules!` alone.
 struct NoCx;
@@ -32,7 +32,7 @@ impl ExpandCx for NoCx {
         Ok(None)
     }
 
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
         Ok(false)
     }
 
@@ -44,24 +44,23 @@ impl ExpandCx for NoCx {
         Ok(Place::Number(1))
     }
 
-    fn run_proc_macro<'a>(
+    fn run_proc_macro(
         &self,
-        _: &MacroDefinition<'_>,
+        _: &MacroDefinition,
         _: ProcCall<'_>,
-        _: Alloc<'a>,
-    ) -> Result<Produced<'a>, HostError> {
+    ) -> Result<Produced, HostError> {
         Err(REFUSED)
     }
 }
 
-fn tokens(text: &str) -> TokenStream<'static> {
-    match lex(text, Edition::E2021, blaze_own::testing::heap().alloc()) {
+fn tokens(text: &str) -> TokenStream {
+    match lex(text, Edition::E2021) {
         Ok(tokens) => tokens,
         Err(error) => panic!("test text failed to lex: {error:?}"),
     }
 }
 
-fn rules(body: &str) -> MacroDefinition<'static> {
+fn rules(body: &str) -> MacroDefinition {
     let at = DefAt {
         site: DefSite { krate: CrateItemKey(ContentId([7; 32])), module: None },
         edition: Edition::E2021,
@@ -118,7 +117,7 @@ fn run_cases(strict: bool) -> [u64; 5] {
                 panic_edition: Edition::E2021,
                 ctx: Ctx::root(Edition::E2021),
             };
-            let expanded = expand(&def, &Call::fn_like(&input, site), &NoCx, blaze_own::testing::heap().alloc());
+            let expanded = expand(&def, &Call::fn_like(&input, site), &NoCx);
             if !strict {
                 continue;
             }

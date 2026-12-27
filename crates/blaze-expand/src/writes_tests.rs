@@ -9,10 +9,8 @@
 //! in blaze-scope's tests: it needs ZIR's outline of the expansion, which
 //! depends on this crate.
 
-use crate::frame::{Tag, task};
-use blaze_own::Alloc;
+
 use alloc::vec::Vec as CapVec;
-use crate::guarded::guard;
 
 use crate::def::{BuiltinDerive, BuiltinFn, DefAt, Export, LocalInner, MacroDefinition};
 use crate::tokens::{DefSite, Edition, lex};
@@ -157,11 +155,11 @@ fn at() -> DefAt {
 /// The table's definitions by name.
 struct Set<'d> {
     names: &'d [&'static str],
-    defs: &'d [MacroDefinition<'d>],
+    defs: &'d [MacroDefinition],
 }
 
 impl<'d> Callees<'d> for Set<'d> {
-    fn callee(&self, callee: Callee<'d>) -> Option<&'d MacroDefinition<'d>> {
+    fn callee(&self, callee: Callee<'d>) -> Option<&'d MacroDefinition> {
         let name = match callee {
             Callee::Crate(name) | Callee::Bare(name) => name,
         };
@@ -185,49 +183,49 @@ fn check(what: &str, got: CallWrites, names: &[&str], want: Want) {
 
 #[test]
 fn every_summary_is_as_derived_by_hand() {
-    task(Tag::Expand, |frame| {
-        { let alloc = Alloc::of(frame);
-            check_summaries(alloc);
+    (|| {
+        {
+            check_summaries();
         }
-    });
+    })();
 }
 
-fn check_summaries(alloc: Alloc<'_>) {
+fn check_summaries() {
     let mut names = CapVec::<&'static str>::new();
-    let mut defs = CapVec::<MacroDefinition<'_>>::new();
+    let mut defs = CapVec::<MacroDefinition>::new();
     for row in ROWS {
-        let body = crate::ok(lex(row.body, Edition::E2021, alloc));
+        let body = crate::ok(lex(row.body, Edition::E2021));
         names.push(row.name);
         defs.push(MacroDefinition::rules(body, at()));
     }
     // Builtins (crate::writes, "Builtins and proc macros"): `stringify!` writes nothing, `include!`
     // may write anything, a builtin derive writes impls only.
-    let stringify = MacroDefinition::builtin_fn(BuiltinFn::Stringify, at(), alloc);
-    let include = MacroDefinition::builtin_fn(BuiltinFn::Include, at(), alloc);
-    let debug = MacroDefinition::builtin_derive(BuiltinDerive::Debug, at(), alloc);
+    let stringify = MacroDefinition::builtin_fn(BuiltinFn::Stringify, at());
+    let include = MacroDefinition::builtin_fn(BuiltinFn::Include, at());
+    let debug = MacroDefinition::builtin_derive(BuiltinDerive::Debug, at());
     let set = Set { names: &names, defs: &defs };
     let mut out = CapVec::<&str>::new();
     for (row, def) in ROWS.iter().zip(defs.iter()) {
-        let writes = crate::ok(macro_writes(def, &set, alloc));
+        let writes = crate::ok(macro_writes(def, &set));
         let got = writes.for_call(None, &mut out);
         check(row.name, got, &out, row.def);
         if let Some((input, want)) = row.call {
-            let input = crate::ok(lex(input, Edition::E2021, alloc));
+            let input = crate::ok(lex(input, Edition::E2021));
             let mut call_out = CapVec::<&str>::new();
             let got = writes.for_call(Some(&input), &mut call_out);
             check(row.name, got, &call_out, want);
         }
     }
-    let got = crate::ok(MacroWrites::of(&stringify, alloc)).for_call(None, &mut out);
+    let got = crate::ok(MacroWrites::of(&stringify)).for_call(None, &mut out);
     check("stringify", got, &out, Want::Only(&[], false));
-    let got = crate::ok(MacroWrites::of(&include, alloc)).for_call(None, &mut out);
+    let got = crate::ok(MacroWrites::of(&include)).for_call(None, &mut out);
     check("include", got, &out, Want::Any(AnyWhy::BuiltinFn(BuiltinFn::Include)));
-    let got = crate::ok(MacroWrites::of(&debug, alloc)).for_call(None, &mut out);
+    let got = crate::ok(MacroWrites::of(&debug)).for_call(None, &mut out);
     check("derive(Debug)", got, &out, Want::Only(&[], false));
     // The unfolded summary of `outer` lists its call and is Any until closed.
     let open = {
         let prepared = crate::ok(crate::prepare(&defs[5]));
-        MacroWrites::of_prepared(&prepared, alloc)
+        MacroWrites::of_prepared(&prepared)
     };
     assert_eq!(open.open_calls().len(), 1, "outer's one nested call, unfolded");
     assert_eq!(open.for_call(None, &mut out), CallWrites::Any(AnyWhy::NestedCall));

@@ -42,7 +42,7 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
+
 use alloc::vec::Vec as CapVec;
 use crate::guarded::GuardedVec;
 
@@ -96,8 +96,8 @@ pub enum AtomsError {
     Stream(StreamError),
 }
 
-impl From<blaze_own::AllocFailure> for AtomsError {
-    fn from(_: blaze_own::AllocFailure) -> Self {
+impl From<alloc::collections::TryReserveError> for AtomsError {
+    fn from(_: alloc::collections::TryReserveError) -> Self {
         Self::TooLarge
     }
 }
@@ -219,13 +219,13 @@ impl<'t> Atoms<'t> {
     /// Appends the tokens `rows` name ([`ROW`] bytes each) to `out`, token `i` in the context
     /// `ctx_of(i)` (a context of `out`). Room is made once, for all of them; a row past the
     /// table is refused before any token is appended.
-    pub fn extend_rows(&self, out: &mut TokenStream<'_>, rows: &[u8], mut ctx_of: impl FnMut(usize) -> Ctx) -> Result<(), AtomsError> {
+    pub fn extend_rows(&self, out: &mut TokenStream, rows: &[u8], mut ctx_of: impl FnMut(usize) -> Ctx) -> Result<(), AtomsError> {
         self.try_extend_rows(out, rows, |row| Ok(ctx_of(row)))
     }
 
     pub(crate) fn try_extend_rows(
         &self,
-        out: &mut TokenStream<'_>,
+        out: &mut TokenStream,
         rows: &[u8],
         mut ctx_of: impl FnMut(usize) -> Result<Ctx, AtomsError>,
     ) -> Result<(), AtomsError> {
@@ -295,11 +295,11 @@ impl Atoms<'_> {
     }
 }
 
-impl<'a> TokenStream<'a> {
+impl TokenStream {
     /// The stream `rows` name in `atoms`, every token in the context `ctx` (a root: the new
-    /// stream has no context of its own), in `alloc`: its tables are sized once.
-    pub fn from_rows(atoms: &Atoms<'_>, rows: &[u8], ctx: Ctx, alloc: Alloc<'a>) -> Result<TokenStream<'a>, AtomsError> {
-        let mut out = TokenStream::new_in(alloc);
+    /// stream has no context of its own); its tables are sized once.
+    pub fn from_rows(atoms: &Atoms<'_>, rows: &[u8], ctx: Ctx) -> Result<TokenStream, AtomsError> {
+        let mut out = TokenStream::new();
         atoms.extend_rows(&mut out, rows, |_| ctx)?;
         Ok(out)
     }
@@ -383,14 +383,14 @@ pub(crate) fn hash_bytes(seed: u64, text: &[u8]) -> u64 {
     h ^ h >> 32
 }
 
-impl<'b> AtomsBuilder {
-    /// An empty table in `alloc`, its lookups hashed under `seed`.
-    pub fn new_in(alloc: Alloc<'b>, seed: u64) -> AtomsBuilder {
-        AtomsBuilder::planted(alloc, seed, AtomPlant::None)
+impl AtomsBuilder {
+    /// An empty table, its lookups hashed under `seed`.
+    pub fn new( seed: u64) -> AtomsBuilder {
+        AtomsBuilder::planted( seed, AtomPlant::None)
     }
 
-    /// [`AtomsBuilder::new_in`] with a planted bug: what the form's control runs.
-    pub fn planted(alloc: Alloc<'b>, seed: u64, plant: AtomPlant) -> AtomsBuilder {
+    /// [`AtomsBuilder::new`] with a planted bug: what the form's control runs.
+    pub fn planted( seed: u64, plant: AtomPlant) -> AtomsBuilder {
         AtomsBuilder {
             made: CapVec::new(),
             text: CapVec::new(),
@@ -438,7 +438,7 @@ impl<'b> AtomsBuilder {
         let slots = current.checked_mul(2).and_then(usize::checked_next_power_of_two)
             .ok_or(AtomsError::TooLarge)?.max(16);
         let additional = slots - self.slots.len();
-        self.slots.try_reserve(additional).map_err(blaze_own::AllocFailure::from)?;
+        self.slots.try_reserve(additional)?;
         self.slots.clear();
         self.slots.resize(slots, 0);
         for (index, &made) in self.made.iter().enumerate() {
@@ -483,8 +483,8 @@ impl<'b> AtomsBuilder {
         let id = u32::try_from(self.made.len()).ok().filter(|id| *id < u32::MAX).ok_or(AtomsError::TooLarge)?;
         let start = u32::try_from(self.text.len()).map_err(|_| AtomsError::TooLarge)?;
         let end = u32::try_from(text.len()).ok().and_then(|len| start.checked_add(len)).ok_or(AtomsError::TooLarge)?;
-        self.made.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-        self.text.try_reserve(text.len()).map_err(blaze_own::AllocFailure::from)?;
+        self.made.try_reserve(1)?;
+        self.text.try_reserve(text.len())?;
         self.text.extend_from_slice(text);
         self.made.push(Made { word, suffix_len, start, end });
         *slot = id + 1;
@@ -492,8 +492,8 @@ impl<'b> AtomsBuilder {
     }
 
     /// Interns every token of `stream`, appending each one's id to `interned` in order.
-    pub fn intern_stream(&mut self, stream: &TokenStream<'_>, interned: &mut CapVec<u32>) -> Result<(), AtomsError> {
-        interned.try_reserve(stream.len()).map_err(blaze_own::AllocFailure::from)?;
+    pub fn intern_stream(&mut self, stream: &TokenStream, interned: &mut CapVec<u32>) -> Result<(), AtomsError> {
+        interned.try_reserve(stream.len())?;
         let old_ids = interned.len();
         let old_atoms = self.len();
         let old_text = self.text.len();
@@ -603,7 +603,7 @@ mod tests {
     use blaze_sim::{Broke, Config, Tape};
 
     use super::{AtomPlant, Atoms, AtomsBuilder, AtomsError, Built};
-    use crate::guarded::{Guarded, guard};
+
     use crate::tokens::{Ctx, Delim, Edition, LitKind, Raw, Spacing, TokenKind, TokenStream};
 
     const SPACINGS: [Spacing; 3] = [Spacing::Alone, Spacing::Joint, Spacing::JointHidden];
@@ -646,8 +646,8 @@ mod tests {
         seed: u64,
         plant: AtomPlant,
     ) -> Result<(Built, CapVec<u8>), Broke> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut builder = AtomsBuilder::planted(alloc, seed, plant);
+
+        let mut builder = AtomsBuilder::planted( seed, plant);
         let mut interned = {
             CapVec::from_iter(core::iter::repeat_n(0, tokens.len()))
         };
@@ -665,13 +665,13 @@ mod tests {
     /// A random stream's rows read back are the stream, and its table's bytes do not depend on
     /// the order its atoms were interned in or on the hash's seed.
     fn rows_read_back(tape: &Tape, plant: AtomPlant) -> Result<(), Broke> {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let ctx = Ctx::root(Edition::E2021);
         let count = usize::try_from(tape.below(40, "tokens")).map_err(|_| harness("a count past the machine's word"))?;
         let mut tokens = {
             CapVec::with_capacity(count)
         };
-        let mut stream = TokenStream::new_in(alloc);
+        let mut stream = TokenStream::new();
         for _ in 0..count {
             let (kind, text) = token(tape)?;
             stream.push(kind, text, ctx).map_err(|_| harness("a token was not pushed"))?;
@@ -680,7 +680,7 @@ mod tests {
         let (one, one_rows) = written(&tokens, false, 1, plant)?;
         let (two, two_rows) = written(&tokens, true, tape.below(u64::MAX, "seed"), plant)?;
         let atoms = Atoms::of(&one.atoms, &one.text).map_err(|_| Broke::Oracle("the written table is refused".into()))?;
-        let back = TokenStream::from_rows(&atoms, &one_rows, ctx, alloc).map_err(|_| Broke::Oracle("the written rows are refused".into()))?;
+        let back = TokenStream::from_rows(&atoms, &one_rows, ctx).map_err(|_| Broke::Oracle("the written rows are refused".into()))?;
         if back != stream {
             return Err(Broke::Oracle("a stream read back from its rows is not the stream".into()));
         }
@@ -699,19 +699,20 @@ mod tests {
     /// The control: with the spacing's bits left out of the word the round trip is caught.
     #[test]
     fn control_a_dropped_spacing_is_caught() {
-        blaze_sim::control(Config::cases(256), AtomPlant::None, AtomPlant::SpacingDropped, "a stream read back from its rows is not the stream", rows_read_back);
+        let verdict = blaze_sim::search(Config::cases(256), |tape| rows_read_back(tape, AtomPlant::SpacingDropped));
+        assert!(matches!(verdict, blaze_sim::Verdict::Failed(f) if f.failure.text == "a stream read back from its rows is not the stream"));
     }
 
     #[test]
     fn atom_validation_precedes_any_use_of_its_text() {
-        let mut builder = AtomsBuilder::new_in(blaze_own::testing::heap().alloc(), 7);
+        let mut builder = AtomsBuilder::new( 7);
         let name = TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone };
         assert!(builder.intern(name, "k#fn").is_err());
         let mut row = [0u8; super::ATOM];
         row[..4].copy_from_slice(&super::token_word(name).to_le_bytes());
         row[4] = 4;
         assert!(Atoms::of(&row, b"k#fn").is_err());
-        let mut stream = TokenStream::new_in(blaze_own::testing::heap().alloc());
+        let mut stream = TokenStream::new();
         for kind in [
             TokenKind::Open(Delim::Paren),
             TokenKind::Close(Delim::Paren),
@@ -736,8 +737,8 @@ mod tests {
     /// A table cut, or changed in one field, is refused by name; a row past the table too.
     #[test]
     fn a_wrong_table_is_refused_by_name() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut builder = AtomsBuilder::new_in(alloc, 7);
+
+        let mut builder = AtomsBuilder::new( 7);
         let a = crate::ok(builder.intern(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"));
         let b = crate::ok(builder.intern(TokenKind::Punct { char: '+', spacing: Spacing::Joint }, ""));
         assert_eq!(builder.intern(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"), Ok(a));
@@ -766,8 +767,8 @@ mod tests {
         inside[ident + 4] = 4;
         assert!(matches!(Atoms::of(&inside, &built.text).err(), Some(AtomsError::TextEnd { .. })));
         let ctx = Ctx::root(Edition::E2021);
-        assert_eq!(TokenStream::from_rows(&atoms, &rows[..5], ctx, alloc).err(), Some(AtomsError::CutRow { len: 5 }));
-        assert_eq!(TokenStream::from_rows(&atoms, &[2, 0, 0, 0], ctx, alloc).err(), Some(AtomsError::NoSuchAtom { row: 0, id: 2 }));
-        assert_eq!(TokenStream::from_rows(&atoms, &rows, ctx, alloc).map(|stream| stream.len()), Ok(3));
+        assert_eq!(TokenStream::from_rows(&atoms, &rows[..5], ctx).err(), Some(AtomsError::CutRow { len: 5 }));
+        assert_eq!(TokenStream::from_rows(&atoms, &[2, 0, 0, 0], ctx).err(), Some(AtomsError::NoSuchAtom { row: 0, id: 2 }));
+        assert_eq!(TokenStream::from_rows(&atoms, &rows, ctx).map(|stream| stream.len()), Ok(3));
     }
 }

@@ -30,7 +30,7 @@ use blaze_expand::{
     lex, prepare,
 };
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
+
 
 /// The outside of the expansions: nothing a declarative macro reads.
 struct NoCx;
@@ -41,7 +41,7 @@ impl ExpandCx for NoCx {
     fn env(&self, _: &str) -> Result<Option<&str>, HostError> {
         Ok(None)
     }
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
         Ok(false)
     }
     fn include(&self, _: &str, _: IncludeAs) -> Result<Included<'_>, HostError> {
@@ -50,12 +50,11 @@ impl ExpandCx for NoCx {
     fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
         Ok(Place::Number(1))
     }
-    fn run_proc_macro<'a>(
+    fn run_proc_macro(
         &self,
-        _: &MacroDefinition<'_>,
+        _: &MacroDefinition,
         _: ProcCall<'_>,
-        _: Alloc<'a>,
-    ) -> Result<Produced<'a>, HostError> {
+    ) -> Result<Produced, HostError> {
         Err(REFUSED)
     }
 }
@@ -68,14 +67,14 @@ struct Def {
 /// One call: its macro's name, its input, how deep under a call in the source it was made.
 struct CallAt {
     name: String,
-    input: &'static TokenStream<'static>,
+    input: &'static TokenStream,
     depth: u32,
 }
 
 /// One macro's calls and what they cost.
 #[derive(Default)]
 struct Row {
-    calls: Vec<(usize, &'static TokenStream<'static>)>,
+    calls: Vec<(usize, &'static TokenStream)>,
     input: usize,
     output: usize,
 }
@@ -102,7 +101,7 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn last_ident(stream: &TokenStream<'_>, start: u32, end: u32) -> Option<String> {
+fn last_ident(stream: &TokenStream, start: u32, end: u32) -> Option<String> {
     (start..end)
         .rev()
         .find(|&at| matches!(stream.tokens()[wide(at)].kind, TokenKind::Ident { .. }))
@@ -114,13 +113,6 @@ fn leak<T>(value: T) -> &'static T {
 }
 
 fn main() {
-    // An entry that takes no grant yet (a plain `fn main`): the run's memory is one frame
-    // taken from the OS here, kept for the process's life since the leaked rows below hold
-    // what it made, and handed down.
-    let frame: &'static blaze_mem::Frame =
-        leak(ok(blaze_mem::Frame::with_reserve(1 << 36, blaze_mem::Tag::Expand)));
-    let erased: &'static blaze_own::Erased<&'static blaze_mem::Frame> = leak(blaze_own::Erased::new(frame));
-    let alloc: Alloc<'static> = erased.handle();
     let mut args = std::env::args().skip(1);
     let mut folder: Option<PathBuf> = None;
     let mut names: Vec<String> = Vec::new();
@@ -158,12 +150,12 @@ fn main() {
     let mut refused_defs = 0usize;
     for path in &list {
         let Ok(text) = std::fs::read_to_string(path) else { continue };
-        let Ok(stream) = lex(&text, Edition::E2021, alloc) else { continue };
-        let stream: &'static TokenStream<'static> = leak(stream);
-        let found = ok(find_calls(stream, alloc));
+        let Ok(stream) = lex(&text, Edition::E2021) else { continue };
+        let stream: &'static TokenStream = leak(stream);
+        let found = ok(find_calls(stream));
         for call in found.iter() {
             let inner = call.inner();
-            let input = ok(stream.copy_in(wide(inner.start)..wide(inner.end), alloc));
+            let input = ok(stream.copy(wide(inner.start)..wide(inner.end)));
             match call.kind {
                 NestedKind::MacroRules => {
                     let Some(name_at) = call.name else { continue };
@@ -174,7 +166,7 @@ fn main() {
                         local_inner: LocalInner::No,
                         transparency: None,
                     };
-                    let def: &'static MacroDefinition<'static> = leak(MacroDefinition::rules(input, at));
+                    let def: &'static MacroDefinition = leak(MacroDefinition::rules(input, at));
                     match prepare(def) {
                         Ok(prepared) => defs.push(Def { name: stream.text_at(wide(name_at)).to_owned(), prepared }),
                         Err(_) => refused_defs += 1,
@@ -199,7 +191,7 @@ fn main() {
     let mut queue: std::collections::VecDeque<CallAt> = calls.into_iter().collect();
     let top_calls = queue.len();
     let (mut pairs, mut expanded, mut diagnosed, mut refused, mut unresolved, mut cut) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
-    let mut digest = blaze_fnv::Fnv1a64::new();
+    let mut digest = compare::Fnv1a64::new();
     while let Some(call) = queue.pop_front() {
         let Some(&idx) = by_name.get(call.name.as_str()) else {
             unresolved += 1;
@@ -211,7 +203,7 @@ fn main() {
         }
         let def = &defs[idx];
         let fn_call = Call::fn_like(call.input, site());
-        let result = expand_prepared(&def.prepared, &fn_call, &NoCx, alloc);
+        let result = expand_prepared(&def.prepared, &fn_call, &NoCx);
         pairs += 1;
         digest = digest.bytes(def.name.as_bytes()).bytes(compare::render(&result).as_bytes());
         rows[idx].calls.push((idx, call.input));
@@ -236,7 +228,7 @@ fn main() {
                     }
                     let Some(name) = last_ident(&exp.tokens, nested.path.start, nested.path.end) else { continue };
                     let inner = nested.inner();
-                    let Ok(mut input) = exp.tokens.copy_in(wide(inner.start)..wide(inner.end), alloc) else {
+                    let Ok(mut input) = exp.tokens.copy(wide(inner.start)..wide(inner.end)) else {
                         continue;
                     };
                     input.seal(key.0);
@@ -280,10 +272,10 @@ fn main() {
             all
         }
     };
-    let once = |list: &[(usize, &'static TokenStream<'static>)]| {
+    let once = |list: &[(usize, &'static TokenStream)]| {
         for &(idx, input) in list {
             let call = Call::fn_like(input, site());
-            let result = expand_prepared(&defs[idx].prepared, &call, &NoCx, alloc);
+            let result = expand_prepared(&defs[idx].prepared, &call, &NoCx);
             std::hint::black_box(&result);
         }
     };
@@ -335,13 +327,13 @@ fn main() {
         let results: Vec<_> = row
             .calls
             .iter()
-            .map(|&(idx, input)| expand_prepared(&defs[idx].prepared, &Call::fn_like(input, site()), &NoCx, alloc))
+            .map(|&(idx, input)| expand_prepared(&defs[idx].prepared, &Call::fn_like(input, site()), &NoCx))
             .collect();
         let start = Instant::now();
         for _ in 0..reps {
             for result in &results {
                 if let Ok(Expanded::Expansion(exp)) = result {
-                    let tokens = exp.tokens.copy_in(0..exp.tokens.len(), alloc);
+                    let tokens = exp.tokens.copy(0..exp.tokens.len());
                     let origins = exp.origins.clone();
                     std::hint::black_box((&tokens, &origins));
                 }

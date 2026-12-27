@@ -1,9 +1,9 @@
 //! What one macro call makes: [`Expansion`], a portable value written as one record.
 
-use blaze_own::cap::VecCompat;
+
 use core::fmt;
 
-use blaze_own::Alloc;
+
 use alloc::vec::Vec as CapVec;
 
 use blaze_id::{ContentId, Portable};
@@ -255,8 +255,8 @@ impl fmt::Debug for Reads {
     }
 }
 
-impl<'a> Reads {
-    pub fn new_in(alloc: Alloc<'a>) -> Reads {
+impl Reads {
+    pub fn new() -> Reads {
         Reads { list: CapVec::new(), text: CapVec::new() }
     }
 
@@ -271,8 +271,8 @@ impl<'a> Reads {
         let range = text_range(self.text.len(), subject.len(), Table::Reads)?;
         { 
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
-            self.list.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(too_large)?;
-            self.text.try_extend_from_slice(subject.as_bytes()).map_err(too_large)?;
+            self.list.try_reserve(1).map_err(too_large)?;
+            self.text.extend_from_slice(subject.as_bytes());
             self.list.push(Read { kind, subject: range, answer });
         }
         Ok(())
@@ -388,13 +388,13 @@ impl Reads {
     /// Asks `cx` each read again, in the order they were made, and stops at the first that is
     /// answered otherwise: a kept expansion is today's only when this says [`Held::Holds`]. A
     /// cfg read's subject is its predicate's text, lexed again in `edition` (the call's).
-    pub fn hold(&self, cx: &impl ExpandCx, edition: Edition, alloc: Alloc<'_>) -> Result<Held, HostError> {
+    pub fn hold(&self, cx: &impl ExpandCx, edition: Edition) -> Result<Held, HostError> {
         for (read, it) in self.list().iter().enumerate() {
             let subject = self.subject(it);
             let place = |what: PlaceOf| cx.place(what).map(ReadAnswer::of_place);
             let today = match it.kind {
                 ReadKind::Env => ReadAnswer::of_env(cx.env(subject)?),
-                ReadKind::Cfg => match lex(subject, edition, alloc) {
+                ReadKind::Cfg => match lex(subject, edition) {
                     Ok(predicate) => ReadAnswer::Bool(cx.cfg(&predicate)?),
                     Err(_) => return Ok(Held::Unreadable { read }),
                 },
@@ -525,9 +525,9 @@ impl ProcLevel {
 
 /// One macro call's expansion.
 #[derive(Clone, Debug)]
-pub struct Expansion<'a> {
+pub struct Expansion {
     /// The tokens, position-independent.
-    pub tokens: TokenStream<'a>,
+    pub tokens: TokenStream,
     /// Each token's origin, a column parallel to `tokens`.
     pub origins: GuardedVec<TokenOrigin>,
     /// The macro calls in `tokens`, not expanded.
@@ -542,16 +542,16 @@ pub struct Expansion<'a> {
     pub arm: Option<u32>,
 }
 
-impl<'a> Expansion<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Expansion<'a> {
+impl Expansion {
+    pub(crate) fn new() -> Expansion {
         Expansion {
-            tokens: TokenStream::new_in(alloc),
-            origins: GuardedVec::empty(alloc),
-            nested: GuardedVec::empty(alloc),
-            holes: GuardedVec::empty(alloc),
-            reads: Reads::new_in(alloc),
-            diagnostics: GuardedVec::empty(alloc),
-            notes: GuardedVec::empty(alloc),
+            tokens: TokenStream::new(),
+            origins: GuardedVec::empty(),
+            nested: GuardedVec::empty(),
+            holes: GuardedVec::empty(),
+            reads: Reads::new(),
+            diagnostics: GuardedVec::empty(),
+            notes: GuardedVec::empty(),
             arm: None,
         }
     }
@@ -729,8 +729,8 @@ impl<'a> Expansion<'a> {
     }
 }
 
-impl<'b> PartialEq<Expansion<'b>> for Expansion<'_> {
-    fn eq(&self, other: &Expansion<'b>) -> bool {
+impl PartialEq<Expansion> for Expansion {
+    fn eq(&self, other: &Expansion) -> bool {
         self.tokens == other.tokens
             && self.origins.as_slice() == other.origins.as_slice()
             && self.nested.as_slice() == other.nested.as_slice()
@@ -744,8 +744,8 @@ impl<'b> PartialEq<Expansion<'b>> for Expansion<'_> {
 
 /// What [`crate::expand`] gives.
 #[derive(Debug)]
-pub enum Expanded<'a> {
-    Expansion(Expansion<'a>),
+pub enum Expanded {
+    Expansion(Expansion),
     /// An eager macro whose input has macro calls: expand each (as [`crate::Inside::EagerInput`]),
     /// seal each answer, and call again with them in [`crate::Eager::answers`], in this order.
     /// The ranges are of the call's input.
@@ -780,7 +780,7 @@ unsafe impl Portable for Diagnostic {}
 // SAFETY: the stream, reads, notes, rule index and ordered columns above are
 // encoded by value. Their ranges name the accompanying tables or source streams.
 // The guard pointers and allocation metadata have no part in the record.
-unsafe impl Portable for Expansion<'_> {}
+unsafe impl Portable for Expansion {}
 
 #[cfg(test)]
 mod hold_tests {
@@ -794,11 +794,11 @@ mod hold_tests {
     /// `false`, so the `true` it recorded has moved).
     #[test]
     fn a_cfg_read_that_does_not_lex_is_unreadable_not_unaskable() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let held = |predicate: &str| {
-            let mut reads = Reads::new_in(alloc);
+            let mut reads = Reads::new();
             crate::ok(reads.push(ReadKind::Cfg, predicate, ReadAnswer::Bool(true)));
-            crate::ok(reads.hold(&NoCx, Edition::E2021, alloc))
+            crate::ok(reads.hold(&NoCx, Edition::E2021))
         };
         assert_eq!(held("\"unterminated"), Held::Unreadable { read: 0 });
         assert_eq!(held("unix"), Held::Moved { read: 0 });

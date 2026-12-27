@@ -6,7 +6,7 @@
 //! resolution, and their items' extents a parse, so the caller's parse of the expansion (the
 //! same one a file's items come from) finds them.
 
-use blaze_own::Alloc;
+
 use crate::GuardedVec;
 
 use crate::{
@@ -16,12 +16,11 @@ use crate::{
 };
 
 /// The macro calls and definitions of `stream`, in order.
-pub fn find_calls<'a>(
-    stream: &TokenStream<'_>,
-    alloc: Alloc<'a>,
+pub fn find_calls(
+    stream: &TokenStream,
 ) -> Result<GuardedVec<NestedCall>, StreamError> {
     {
-        let mut found = GuardedVec::empty(alloc);
+        let mut found = GuardedVec::empty();
         visit_calls(stream, |call| {
             found.try_reserve(1, crate::Table::Tokens)?;
             found.push(call);
@@ -32,7 +31,7 @@ pub fn find_calls<'a>(
 }
 
 pub(crate) fn visit_calls(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     mut emit: impl FnMut(NestedCall) -> Result<(), StreamError>,
 ) -> Result<(), StreamError> {
     let tokens = stream.tokens();
@@ -75,7 +74,7 @@ pub(crate) fn visit_calls(
 }
 
 /// `macro_rules ! name group` or `macro name (params)? {body}` at `at`.
-fn definition_at(stream: &TokenStream<'_>, at: usize) -> Option<(NestedCall, usize)> {
+fn definition_at(stream: &TokenStream, at: usize) -> Option<(NestedCall, usize)> {
     let tokens = stream.tokens();
     let keyword = plain_ident(stream, at)?;
     let path = Range { start: index(at), end: index(at + 1) };
@@ -128,7 +127,7 @@ fn definition_at(stream: &TokenStream<'_>, at: usize) -> Option<(NestedCall, usi
 
 /// Whether the token at `at` can be a path segment, and if so whether it can be a macro's
 /// name (not a path keyword).
-fn segment(stream: &TokenStream<'_>, at: usize) -> Option<bool> {
+fn segment(stream: &TokenStream, at: usize) -> Option<bool> {
     let token = stream.tokens().get(at)?;
     let TokenKind::Ident { raw, .. } = token.kind else { return None };
     if raw == Raw::Yes {
@@ -141,24 +140,24 @@ fn segment(stream: &TokenStream<'_>, at: usize) -> Option<bool> {
     (!is_keyword(text, stream.edition_of(token.ctx))).then_some(true)
 }
 
-fn is_path_sep(stream: &TokenStream<'_>, at: usize) -> bool {
+fn is_path_sep(stream: &TokenStream, at: usize) -> bool {
     matches!(
         stream.tokens().get(at).map(|it| it.kind),
         Some(TokenKind::Punct { char: ':', spacing: crate::tokens::Spacing::Joint })
     ) && is_punct(stream, at + 1, ':')
 }
 
-fn is_punct(stream: &TokenStream<'_>, at: usize, want: char) -> bool {
+fn is_punct(stream: &TokenStream, at: usize, want: char) -> bool {
     matches!(stream.tokens().get(at).map(|it| it.kind), Some(TokenKind::Punct { char, .. }) if char == want)
 }
 
 /// The text of a plain (not raw) identifier at `at`.
-fn plain_ident<'s>(stream: &'s TokenStream<'_>, at: usize) -> Option<&'s [u8]> {
+fn plain_ident<'s>(stream: &'s TokenStream, at: usize) -> Option<&'s [u8]> {
     let token = stream.tokens().get(at)?;
     matches!(token.kind, TokenKind::Ident { raw: Raw::No, .. }).then(|| stream.bytes_at(at))
 }
 
-fn plain_or_raw_ident(stream: &TokenStream<'_>, at: usize) -> Option<()> {
+fn plain_or_raw_ident(stream: &TokenStream, at: usize) -> Option<()> {
     matches!(stream.tokens().get(at)?.kind, TokenKind::Ident { .. }).then_some(())
 }
 
@@ -225,8 +224,8 @@ mod tests {
 
     #[test]
     fn long_paths_keep_the_first_viable_start() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut source = Buf::new_in(alloc);
+
+        let mut source = Buf::new();
         for _ in 0..16_384 {
             source.push_str("a::");
         }
@@ -235,8 +234,8 @@ mod tests {
             source.push_str("b::");
         }
         source.push_str("r#match!(hidden!())");
-        let stream = crate::ok(lex(source.as_str(), Edition::E2024, alloc));
-        let calls = crate::ok(find_calls(&stream, alloc));
+        let stream = crate::ok(lex(source.as_str(), Edition::E2024));
+        let calls = crate::ok(find_calls(&stream));
         assert_eq!(calls.len(), 1);
         let start = 3 * 16_384 + 2;
         let end = start + 2 + 3 * 16_384 + 1;
@@ -246,13 +245,12 @@ mod tests {
 
     #[test]
     fn keywords_restart_paths_and_definitions_skip_their_bodies() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let stream = crate::ok(lex(
             "a::if::self::r#type!{} super!() a:::b![] c::macro_rules! m { hidden!() }",
             Edition::E2024,
-            alloc,
         ));
-        let calls = crate::ok(find_calls(&stream, alloc));
+        let calls = crate::ok(find_calls(&stream));
         assert_eq!(calls.len(), 3);
         assert_eq!(calls[0].path, Range { start: 4, end: 10 });
         assert_eq!(calls[1].path, Range { start: 19, end: 22 });

@@ -31,6 +31,34 @@ where
 
 use std::fmt;
 
+/// FNV-1a for the examples' existing 64-bit rendering-digest baselines.
+#[derive(Clone, Copy)]
+pub(crate) struct Fnv1a64(u64);
+
+impl Fnv1a64 {
+    pub(crate) fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+
+    pub(crate) fn bytes(mut self, bytes: &[u8]) -> Self {
+        for &byte in bytes {
+            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        self
+    }
+
+    pub(crate) fn get(self) -> u64 {
+        self.0
+    }
+}
+
+#[test]
+fn digest_is_fnv1a_even_when_input_is_split() {
+    let expected = 0xa430_d846_80aa_bd0b;
+    assert_eq!(Fnv1a64::new().bytes(b"hello").get(), expected);
+    assert_eq!(Fnv1a64::new().bytes(b"he").bytes(b"llo").get(), expected);
+}
+
 use blaze_expand::{
     Ctx, Diagnostic, ExpandError, Expanded, Expansion, Mark, Text, TokenStream,
 };
@@ -78,7 +106,7 @@ impl fmt::Display for Difference {
 }
 
 /// The marks of `ctx`, innermost first, and its root's edition.
-fn chain(stream: &TokenStream<'_>, mut ctx: Ctx) -> (Vec<Mark>, Option<blaze_expand::Edition>) {
+fn chain(stream: &TokenStream, mut ctx: Ctx) -> (Vec<Mark>, Option<blaze_expand::Edition>) {
     let mut marks = Vec::new();
     while let Some(node) = stream.node(ctx) {
         marks.push(node.mark);
@@ -87,12 +115,12 @@ fn chain(stream: &TokenStream<'_>, mut ctx: Ctx) -> (Vec<Mark>, Option<blaze_exp
     (marks, ctx.root_edition())
 }
 
-fn text(exp: &Expansion<'_>, text: Text) -> String {
+fn text(exp: &Expansion, text: Text) -> String {
     exp.note_text(text).to_owned()
 }
 
 /// A diagnostic in words, its notes read.
-pub(crate) fn diagnostic(exp: &Expansion<'_>, d: &Diagnostic) -> String {
+pub(crate) fn diagnostic(exp: &Expansion, d: &Diagnostic) -> String {
     match *d {
         Diagnostic::NoRuleMatched { rules, token, expected, at, .. } => format!(
             "no rule of {rules} matched at {:?}: found {:?}, expected {:?}",
@@ -115,7 +143,7 @@ pub(crate) fn diagnostic(exp: &Expansion<'_>, d: &Diagnostic) -> String {
     }
 }
 
-fn outcome(result: &Result<Expanded<'_>, ExpandError>) -> String {
+fn outcome(result: &Result<Expanded, ExpandError>) -> String {
     match result {
         Ok(Expanded::Expansion(exp)) => format!("an expansion of {} tokens", exp.tokens.len()),
         Ok(Expanded::NeedsExpanded(calls)) => format!("needs {} calls first", calls.len()),
@@ -125,8 +153,8 @@ fn outcome(result: &Result<Expanded<'_>, ExpandError>) -> String {
 
 /// The first difference of `now` from `then`, if any.
 pub(crate) fn compare(
-    then: &Result<Expanded<'_>, ExpandError>,
-    now: &Result<Expanded<'_>, ExpandError>,
+    then: &Result<Expanded, ExpandError>,
+    now: &Result<Expanded, ExpandError>,
 ) -> Option<Difference> {
     let (a, b) = match (then, now) {
         (Ok(Expanded::Expansion(a)), Ok(Expanded::Expansion(b))) => (a, b),
@@ -138,7 +166,7 @@ pub(crate) fn compare(
             return Some(Difference::Outcome { then: outcome(then), now: outcome(now) });
         }
     };
-    let words = |exp: &Expansion<'_>| {
+    let words = |exp: &Expansion| {
         exp.diagnostics.iter().map(|d| diagnostic(exp, d)).collect::<Vec<_>>().join("; ")
     };
     let (da, db) = (words(a), words(b));
@@ -180,7 +208,7 @@ pub(crate) fn compare(
 
 /// Everything [`compare`] looks at, and the contexts' numbering (so equal renderings are equal
 /// records in bytes), as text: what a recorded baseline holds.
-pub(crate) fn render(result: &Result<Expanded<'_>, ExpandError>) -> String {
+pub(crate) fn render(result: &Result<Expanded, ExpandError>) -> String {
     use std::fmt::Write as _;
     let exp = match result {
         Ok(Expanded::Expansion(exp)) => exp,

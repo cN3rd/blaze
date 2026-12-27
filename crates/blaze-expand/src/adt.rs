@@ -11,7 +11,7 @@
 
 use core::{mem::size_of, ops::Range};
 
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
 use parser::SyntaxKind;
 
@@ -172,13 +172,13 @@ impl NotAnAdt {
     }
 }
 
-/// Reads the derive's item, `stream`, in `alloc`.
-pub(crate) fn read<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt, NotAnAdt> {
-    read_in(stream, alloc)
+/// Reads the derive's item, `stream`.
+pub(crate) fn read(stream: &TokenStream) -> Result<Adt, NotAnAdt> {
+    read_in(stream)
 }
 
-fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt, NotAnAdt> {
-    let tree = crate::extent::item(stream, alloc).map_err(NotAnAdt::Syntax)?;
+fn read_in(stream: &TokenStream) -> Result<Adt, NotAnAdt> {
+    let tree = crate::extent::item(stream).map_err(NotAnAdt::Syntax)?;
     let r = Reader { stream, tree: &tree };
     let root = 0;
     let root_kind = tree.kind(root);
@@ -275,7 +275,7 @@ fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt, NotAnA
 }
 
 struct Reader<'s> {
-    stream: &'s TokenStream<'s>,
+    stream: &'s TokenStream,
     tree: &'s Tree,
 }
 
@@ -364,8 +364,7 @@ impl Reader<'_> {
         })
     }
 
-    /// Counts the fields of `owner` without allocating, so `fields` is pre-sized once on the bump
-    /// arena instead of doubling interleaved with `variants` and `assoc`.
+    /// Counts the fields of `owner` without allocating, so `fields` can be pre-sized once.
     fn count_fields(&self, owner: usize) -> usize {
         let t = self.tree;
         let list = t.child(owner, SyntaxKind::RECORD_FIELD_LIST).or_else(|| t.child(owner, SyntaxKind::TUPLE_FIELD_LIST));

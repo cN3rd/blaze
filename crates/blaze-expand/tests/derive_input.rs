@@ -20,8 +20,8 @@ extern crate alloc;
 use alloc::{borrow::ToOwned, string::{String, ToString}, vec::Vec};
 use blaze_expand::{Delim, Edition, ItemAttrs, TokenKind, TokenStream, lex};
 
-fn tokens(text: &str) -> TokenStream<'static> {
-    match lex(text, Edition::E2021, blaze_own::testing::heap().alloc()) {
+fn tokens(text: &str) -> TokenStream {
+    match lex(text, Edition::E2021) {
         Ok(tokens) => tokens,
         Err(error) => panic!("test text failed to lex: {error:?}"),
     }
@@ -29,7 +29,7 @@ fn tokens(text: &str) -> TokenStream<'static> {
 
 /// Each token's text, a space between: punctuation by its character, a literal by its text
 /// (a string's inside), a delimiter by its character.
-fn show(stream: &TokenStream<'_>) -> String {
+fn show(stream: &TokenStream) -> String {
     let mut out: Vec<String> = Vec::new();
     for token in stream.tokens() {
         out.push(match token.kind {

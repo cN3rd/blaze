@@ -44,7 +44,7 @@ pub fn kept_key(expander: ProducerId<Expander>, call: CallKey) -> CallKey {
 
 /// The key of `call` of `def`, computed before the work: [`call_key_of`] of the definition's
 /// content and site.
-pub fn call_key(def: &MacroDefinition<'_>, call: &Call<'_>) -> CallKey {
+pub fn call_key(def: &MacroDefinition, call: &Call<'_>) -> CallKey {
     call_key_of(def.content(), def.site(), call)
 }
 
@@ -87,7 +87,7 @@ pub fn call_key_of(content: MacroContent, site: DefSite, call: &Call<'_>) -> Cal
 
 /// The key of the record of `call` of `def` that made `reads`.
 pub fn expansion_key(
-    def: &MacroDefinition<'_>,
+    def: &MacroDefinition,
     call: &Call<'_>,
     reads: &Reads,
 ) -> ExpansionKey {

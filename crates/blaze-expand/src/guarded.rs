@@ -1,51 +1,13 @@
-use blaze_own::Alloc;
+
 use alloc::vec::Vec;
-use core::mem::ManuallyDrop;
 use crate::error::{StreamError, Table};
 
-// Storing a fn(T) would make the borrows inside T invariant, even if the
-// callback accepted every allocator lifetime. Keep only the owned pair.
-pub(crate) struct Guarded<'a, T> {
-    pair: ManuallyDrop<(T, Alloc<'a>)>,
-}
-
-pub(crate) fn guard<'a, T>(
-     value: T,
-    alloc: Alloc<'a>,
-) -> Guarded<'a, T> {
-    Guarded { pair: ManuallyDrop::new((value, alloc)) }
-}
-
-impl<'a, T> Drop for Guarded<'a, T> {
-    fn drop(&mut self) {
-        // SAFETY: guard initializes the private pair and only lends it until
-        // this sole take. ManuallyDrop prevents a second drop on unwind.
-        let (value, alloc) = unsafe { ManuallyDrop::take(&mut self.pair) };
-        drop(value);
-    }
-}
-
-impl<'a, T> core::ops::Deref for Guarded<'a, T> {
-    type Target = (T, Alloc<'a>);
-
-    fn deref(&self) -> &Self::Target {
-        &self.pair
-    }
-}
-
-impl<'a, T> core::ops::DerefMut for Guarded<'a, T> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.pair
-    }
-}
-
-/// An owned column released through its original capability on every exit.
-/// Slice access keeps callers from reallocating it through a different capability.
+/// A bounded column used by expansion records and token streams.
 pub struct GuardedVec<T>(Vec<T>);
 
-impl<'a, T> GuardedVec<T> {
-    /// Start a column whose storage lasts until this guard is dropped.
-    pub fn empty(alloc: Alloc<'a>) -> Self {
+impl<T> GuardedVec<T> {
+    /// Start an empty column.
+    pub fn empty() -> Self {
         Self::new(Vec::new())
     }
 
@@ -53,10 +15,8 @@ impl<'a, T> GuardedVec<T> {
         self.0.as_slice()
     }
 
-    pub fn push(&mut self,  value: T) {
-        { 
-            self.0.push(value);
-        }
+    pub fn push(&mut self, value: T) {
+        self.0.push(value);
     }
 
     pub fn truncate(&mut self, len: usize) {
@@ -64,9 +24,7 @@ impl<'a, T> GuardedVec<T> {
     }
 
     pub(crate) fn try_reserve(&mut self, additional: usize, table: Table) -> Result<(), StreamError> {
-        { 
-            crate::limit::reserve_table(&mut self.0, additional, table)
-        }
+        crate::limit::reserve_table(&mut self.0, additional, table)
     }
 
     pub(crate) fn new(inner: Vec<T>) -> Self {
@@ -90,17 +48,13 @@ impl<T> core::ops::DerefMut for GuardedVec<T> {
 
 impl GuardedVec<u8> {
     pub fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { 
-            self.0.extend_from_slice(bytes);
-        }
+        self.0.extend_from_slice(bytes);
     }
 }
 
 impl<T: Clone> Clone for GuardedVec<T> {
     fn clone(&self) -> Self {
-        { 
-            Self::new(<[_]>::to_vec(self.as_slice()))
-        }
+        Self::new(self.0.clone())
     }
 }
 
@@ -123,37 +77,3 @@ impl<T: PartialEq> PartialEq for GuardedVec<T> {
 }
 
 impl<T: Eq> Eq for GuardedVec<T> {}
-
-#[cfg(test)]
-#[test]
-fn guard_can_shorten_both_lifetimes_and_release_storage() {
-    use blaze_own::Erased;
-    use blaze_own::testing::Counting;
-    use blaze_own::testing::heap;
-
-    // Test the guard independently of the element variance of cap::Vec.
-    struct Column<'a> {
-        name: &'a str,
-        bytes: Vec<u8>,
-    }
-
-    fn shorten<'short, 'long: 'short>(
-        column: Guarded<'long, Column<'static>>,
-        _: &'short str,
-    ) -> Guarded<'short, Column<'short>> {
-        column
-    }
-
-    let counting = Counting::new(heap().alloc());
-    let storage = Erased::new(&counting);
-    let column = { 
-        guard(Column { name: "name", bytes: <[_]>::to_vec(b"name") }, storage.handle())
-    };
-    let bytes = *b"name";
-    let name = crate::ok(core::str::from_utf8(&bytes));
-    let borrowed = shorten(column, name);
-    assert_eq!(borrowed.0.name, name);
-    assert_eq!(borrowed.0.bytes.as_slice(), name.as_bytes());
-    drop(borrowed);
-    counting.assert_empty();
-}

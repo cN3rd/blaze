@@ -17,7 +17,7 @@ use blaze_expand::{
 };
 use blaze_format::Aligned;
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
+
 use std::string::String as CapString;
 use blaze_tokens::{MarkOf, Origin, Tokens};
 use parser::SyntaxKind;
@@ -30,7 +30,7 @@ impl ExpandCx for Cx {
         Ok(None)
     }
 
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
         Ok(false)
     }
 
@@ -42,7 +42,7 @@ impl ExpandCx for Cx {
         Ok(Place::Number(1))
     }
 
-    fn run_proc_macro<'a>(&self, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>) -> Result<Produced<'a>, HostError> {
+    fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused })
     }
 }
@@ -51,7 +51,7 @@ fn krate(byte: u8) -> CrateItemKey {
     CrateItemKey(ContentId([byte; 32]))
 }
 
-fn rules(body: &str, by: u8) -> MacroDefinition<'static> {
+fn rules(body: &str, by: u8) -> MacroDefinition {
     let at = DefAt {
         site: DefSite { krate: krate(by), module: None },
         edition: Edition::E2021,
@@ -62,8 +62,8 @@ fn rules(body: &str, by: u8) -> MacroDefinition<'static> {
     MacroDefinition::rules(tokens(body), at)
 }
 
-fn tokens(text: &str) -> TokenStream<'static> {
-    ok(lex(text, Edition::E2021, blaze_own::testing::heap().alloc()), "the test's text lexes")
+fn tokens(text: &str) -> TokenStream {
+    ok(lex(text, Edition::E2021), "the test's text lexes")
 }
 
 fn site() -> CallSite {
@@ -71,48 +71,45 @@ fn site() -> CallSite {
 }
 
 #[test]
-fn source_indexes_distinguish_empty_and_absent_sources_and_release_storage() {
-    use blaze_own::Erased;
-    use blaze_own::testing::Counting;
-    use blaze_own::testing::heap;
+fn source_indexes_distinguish_empty_and_absent_sources() {
 
-    let counting = Counting::new(heap().alloc());
-    let storage = Erased::new(&counting);
+
+
+
     let def = rules("() => {}", 1);
     let item = tokens("struct S;");
     let empty = tokens("");
     let empty_map = [0u32];
     for args in [None, Some(&empty)] {
         let call = Call::attr(args, &item, site());
-        let indexes = SourceIndexes::of(&def, &call, storage.handle());
+        let indexes = SourceIndexes::of(&def, &call);
         let maps = indexes.maps();
         assert_eq!(maps.attr_args, args.map(|_| empty_map.as_slice()));
         assert_eq!(maps.params, None);
         drop(indexes);
-        counting.assert_empty();
     }
 }
 
 /// `m!(input)` of `def`, expanded, and its token record, its origins counted in record tokens
 /// of the call's input and the definition's body.
-fn expanded(def: &MacroDefinition<'static>, input: &str) -> (Expansion<'static>, Aligned) {
+fn expanded(def: &MacroDefinition, input: &str) -> (Expansion, Aligned) {
     // The test arena: the token record is arena-lived.
-    let alloc = blaze_own::testing::arena().alloc();
+
     let input = tokens(input);
     let call = Call::fn_like(&input, site());
-    let expansion = match ok(expand(def, &call, &Cx, alloc), "the call expands") {
+    let expansion = match ok(expand(def, &call, &Cx), "the call expands") {
         Expanded::Expansion(expansion) => expansion,
         Expanded::NeedsExpanded(_) => panic!("the call is not eager"),
     };
-    let sources = SourceIndexes::of(def, &call, alloc);
-    let record = ok(expansion.token_record(blaze_own::testing::arena(), &sources.maps()), "its tokens make a token record");
+    let sources = SourceIndexes::of(def, &call);
+    let record = ok(expansion.token_record( &sources.maps()), "its tokens make a token record");
     (expansion, Aligned::copy_from(&record))
 }
 
 /// The old item text of `stream` (blaze-scope resolve.rs `render_with`, `$crate` aside): each
 /// token as `write_token` writes it, invisible delimiters not at all, a space between two
 /// unless `glued_in_text`.
-fn render(stream: &TokenStream<'_>, out: &mut CapString) {
+fn render(stream: &TokenStream, out: &mut CapString) {
     let mut prev: Option<TokenKind> = None;
     for token in stream.tokens() {
         if matches!(token.kind, TokenKind::Open(blaze_expand::Delim::Invisible) | TokenKind::Close(blaze_expand::Delim::Invisible)) {
@@ -130,16 +127,16 @@ fn render(stream: &TokenStream<'_>, out: &mut CapString) {
 /// rendered text lexes back to: the same word (but for the `FRAGMENT` bit, which the text has
 /// no group to carry, and `JOINT`, compared where it means something), the same text, and the
 /// same joined flag between two punctuations. Returns the token count.
-fn same_as_rendered(def: &MacroDefinition<'static>, input: &str) -> usize {
+fn same_as_rendered(def: &MacroDefinition, input: &str) -> usize {
     let (expansion, bytes) = expanded(def, input);
     let record = ok(Tokens::open(&bytes), "the record opens");
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut rendered = ScratchText::new(alloc);
+
+    let mut rendered = ScratchText::new();
     render(&expansion.tokens, &mut rendered.0);
-    let stream = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "the rendered expansion lexes");
+    let stream = ok(lex(rendered.0.as_str(), Edition::E2021), "the rendered expansion lexes");
     let origins = vec![TokenOrigin::Made(Transparency::Transparent); stream.len()];
-    let encoded = ok(token_record(blaze_own::testing::arena(), &stream, &origins, &OriginMaps::NONE), "a lexed text makes a token record");
-    let back_bytes = Aligned::copy_from(encoded);
+    let encoded = ok(token_record( &stream, &origins, &OriginMaps::NONE), "a lexed text makes a token record");
+    let back_bytes = Aligned::copy_from(&encoded);
     let back = ok(Tokens::open(&back_bytes), "the record opens");
     assert_eq!(record.len(), back.len(), "token counts differ for input `{input}`");
     let mask = !(parser::FRAGMENT | parser::JOINT);
@@ -214,7 +211,7 @@ fn a_dollar_crate_carries_its_mark_and_spells_no_crate() {
 /// changes the digest".
 #[test]
 fn spaces_do_not_change_the_token_digest() {
-    let digest = |def: &MacroDefinition<'static>, input: &str| {
+    let digest = |def: &MacroDefinition, input: &str| {
         let (_, bytes) = expanded(def, input);
         let record = ok(Tokens::open(&bytes), "the record opens");
         record.digest(record.all())

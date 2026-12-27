@@ -22,8 +22,8 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::Arena;
+
+
 use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
@@ -48,7 +48,7 @@ const ENTRY_HEAD: usize = 8;
 const ATOM_HEAD: usize = 6;
 
 /// Why a set or an entry was refused.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum KeptError {
     /// Not a set of this layout.
     Magic,
@@ -59,8 +59,8 @@ pub enum KeptError {
     Table { what: &'static str, index: usize },
     /// Bytes past the set's last column.
     Trailing,
-    /// The writer's allocator refused to grow.
-    OutOfMemory(blaze_own::AllocFailure),
+    /// The writer could not reserve enough storage.
+    OutOfMemory(alloc::collections::TryReserveError),
     /// A malformed integer in the entry's column.
     Leb { index: usize, column: RecordColumn, at: usize, error: crate::record::LebFault },
     /// A token's text is invalid at a byte offset relative to the entry's text column.
@@ -151,8 +151,8 @@ impl core::fmt::Debug for Asked {
     }
 }
 
-impl<'a> Asked {
-    pub fn new_in(alloc: Alloc<'a>) -> Asked {
+impl Asked {
+    pub fn new() -> Asked {
         Asked { bytes: CapVec::new(), count: 0 }
     }
 
@@ -165,7 +165,7 @@ impl<'a> Asked {
             let bytes = &mut self.bytes;
             let additional = ATOM_HEAD + usize::from(name_len) + usize::from(value_len);
             narrow(bytes.len() + additional)?;
-            bytes.try_reserve(additional).map_err(blaze_own::AllocFailure::from).map_err(KeptError::OutOfMemory)?;
+            bytes.try_reserve(additional).map_err(KeptError::OutOfMemory)?;
             bytes.extend_from_slice(&[u8::from(answer), u8::from(value.is_some())]);
             bytes.extend_from_slice(&name_len.to_le_bytes());
             bytes.extend_from_slice(&value_len.to_le_bytes());
@@ -234,8 +234,8 @@ impl<'e> AskedIter<'e> {
             return Err(invalid);
         }
         let text = |field, part: &'e [u8]| core::str::from_utf8(part).map_err(|error| KeptError::AskedUtf8 { field, error });
-        let name = text("name", bytes.get(ATOM_HEAD..ATOM_HEAD + name_len).ok_or(invalid)?)?;
-        let value = text("value", bytes.get(ATOM_HEAD + name_len..end).ok_or(invalid)?)?;
+        let name = text("name", bytes.get(ATOM_HEAD..ATOM_HEAD + name_len).ok_or(invalid.clone())?)?;
+        let value = text("value", bytes.get(ATOM_HEAD + name_len..end).ok_or(invalid.clone())?)?;
         self.bytes = bytes.get(end..).ok_or(invalid)?;
         self.left -= 1;
         Ok(Some(AskedAtom { name, value: (present == 1).then_some(value), answer: answer == 1 }))
@@ -315,32 +315,29 @@ impl<'e> KeptEntry<'e> {
     }
 
     /// The expansion, read back and checked once.
-    pub fn expansion<'a>(&self, alloc: Alloc<'a>) -> Result<Expansion<'a>, RecordError> {
+    pub fn expansion(&self) -> Result<Expansion, RecordError> {
         // Entries in a byte slice need not start on a format boundary. Only
         // copy the embedded view when it cannot be opened in place.
         let aligned;
         let bytes = if self.tokens.as_ptr().align_offset(TOKENS_ALIGN) == 0 {
             self.tokens
         } else {
-            aligned = blaze_format::AlignedIn::try_copy_from(self.tokens, alloc)
+            aligned = blaze_format::AlignedIn::try_copy_from(self.tokens)
                 .map_err(RecordError::AlignmentCopy)?;
             &*aligned
         };
         let record = Tokens::open(bytes).map_err(|error| RecordError::Tokens { error })?;
-        Expansion::read_columns(self.columns, record, alloc)
+        Expansion::read_columns(self.columns, record)
     }
 }
 
-/// `expansion` with the atoms `asked` as one entry's bytes, in `arena` (every growth
+/// `expansion` with the atoms `asked` as one entry's owned bytes (every growth
 /// fallible), its token record made with the origin maps `maps` of the call's sources
-/// ([`crate::SourceIndexes::of`]`(def, call, alloc).maps()`). Equal values give equal bytes. No
+/// ([`crate::SourceIndexes::of`]`(def, call).maps()`). Equal values give equal bytes. No
 /// record root is built: the set keeps columns.
-pub fn write_entry<'b>(arena: Arena<'b>, asked: &Asked, expansion: &Expansion<'_>, maps: &OriginMaps<'_>) -> Result<GuardedVec<u8>, KeptError> {
-    let alloc = arena.alloc();
-    let columns = {
-        expansion.write_columns(alloc)
-    };
-    let tokens = expansion.token_record(arena, maps).map_err(|error| KeptError::TokenRecord { error })?;
+pub fn write_entry(asked: &Asked, expansion: &Expansion, maps: &OriginMaps<'_>) -> Result<GuardedVec<u8>, KeptError> {
+    let columns = expansion.write_columns();
+    let tokens = expansion.token_record(maps).map_err(|error| KeptError::TokenRecord { error })?;
     let asked_len = narrow(asked.bytes.len())?;
     let tokens_len = narrow(tokens.len())?;
     let mut end = ENTRY_HEAD + asked.bytes.len() + COLUMNS * 4 + 4;
@@ -352,7 +349,8 @@ pub fn write_entry<'b>(arena: Arena<'b>, asked: &Asked, expansion: &Expansion<'_
     let tokens_at = align_up(end, TOKENS_ALIGN).map_err(KeptError::TokenAlignment)?;
     let total = tokens_at.checked_add(tokens.len()).ok_or(KeptError::TooLarge)?;
     {
-        let mut storage = <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(KeptError::OutOfMemory)?;
+        let mut storage = CapVec::<u8>::new();
+    storage.try_reserve_exact(total).map_err(KeptError::OutOfMemory)?;
         let out = &mut storage;
         out.extend_from_slice(&asked.count.to_le_bytes());
         out.extend_from_slice(&asked_len.to_le_bytes());
@@ -365,7 +363,7 @@ pub fn write_entry<'b>(arena: Arena<'b>, asked: &Asked, expansion: &Expansion<'_
             out.extend_from_slice(&column);
         }
         out.resize(tokens_at, 0);
-        out.extend_from_slice(tokens);
+        out.extend_from_slice(&tokens);
         Ok(GuardedVec::new(storage))
     }
 }
