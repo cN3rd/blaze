@@ -124,7 +124,6 @@ blaze-sim.workspace = true
 # tests/front2_borrows.rs: `blaze_own::testing::heap()`, the test's root allocator.
 blaze-own = { workspace = true, features = ["std", "testing"] }
 # tests/per_fn_bump_frame_allocs.rs: per-function Global heap allocation budget proof.
-blaze-alloc-count.workspace = true
 
 [features]
 # D161 step 3's oracle over every body any test checks (front2 tables/task.rs `compare_asks`):

@@ -32,7 +32,6 @@ leb128.workspace = true
 blaze-own.workspace = true
 
 [dev-dependencies]
-blaze-alloc-count.workspace = true
 # `Alloc::global()`, the allocator a test names at its top (blaze-own's `std` feature).
 blaze-own = { workspace = true, features = ["std", "testing"] }
 blaze-sim.workspace = true

@@ -18,7 +18,7 @@ doctest = false
 # pin JSON decoder (`blaze-c`, `serde_json`). Opt-in so minimal/bootstrap graphs
 # (including per-crate Stage-1 `mblaze --lib --workspace` compilation) shed `blaze-c` + JSON.
 default = []
-native = ["dep:blaze-c", "dep:serde_json", "dep:blaze-json-check"]
+native = ["dep:serde_json", "dep:blaze-json-check"]
 cargo_metadata = ["dep:cargo_metadata", "dep:serde_json"]
 
 [dependencies]
@@ -44,7 +44,6 @@ unicode-ident.workspace = true
 serde_json = { workspace = true, optional = true }
 blaze-json-check = { workspace = true, optional = true }
 # The safety mode shared by package-native declarations and the C frontend.
-blaze-c = { workspace = true, optional = true }
 cargo_metadata = { version = "0.23.1", optional = true }
 
 [dev-dependencies]

@@ -36,7 +36,6 @@ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_Syst
 blaze-check.workspace = true
 
 [dev-dependencies]
-blaze-alloc-count.workspace = true
 # `testing::heap()`: the general allocator a test holds up against a frame's arena flag.
 blaze-own = { workspace = true, features = ["std", "testing"] }
 rand_xoshiro.workspace = true

@@ -71,7 +71,6 @@ blaze-mem.workspace = true
 blaze-sim.workspace = true
 tempfile = "3"
 # stub_wait_tests.rs: the stub path's allocation count (`#[global_allocator]` of the test binary).
-blaze-alloc-count.workspace = true
 
 # sample/ring_wait.rs: the ring under the interleaving checker (`--cfg blaze_check`).
 [target.'cfg(blaze_check)'.dependencies]

@@ -193,19 +193,14 @@ bitflags = { version = "2.8", default-features = false }
 blake3 = { version = "1.8", default-features = false, features = ["std", "neon", "wasm32_simd"] }
 blaze-abi = { path = "crates/blaze-abi" }
 blaze-air = { path = "crates/blaze-air" }
-blaze-alloc-count = { path = "crates/blaze-alloc-count" }
 blaze-answer = { path = "crates/blaze-answer" }
-blaze-api = { path = "crates/blaze-api" }
 blaze-apple-sdk = { path = "crates/blaze-apple-sdk" }
 object = { version = "0.37.3", default-features = false, features = ["archive", "read_core", "elf", "macho", "unaligned"] }
 gimli = { version = "0.34.1", default-features = false, features = ["read"] }
 blaze-ask = { path = "crates/blaze-ask" }
 blaze-borrow = { path = "crates/blaze-borrow" }
-blaze-bpg2 = { path = "crates/blaze-bpg2" }
 blaze-build = { path = "crates/blaze-build", features = ["borrow"] }
 blaze-build-script = { path = "crates/blaze-build-script", features = ["runner"] }
-blaze-bytes = { path = "crates/blaze-bytes" }
-blaze-c = { path = "crates/blaze-c" }
 blaze-cas = { path = "crates/blaze-cas" }
 blaze-cfg-layout = { path = "crates/blaze-cfg-layout" }
 blaze-check = { path = "crates/blaze-check" }
@@ -213,7 +208,6 @@ blaze-cli-fault = { path = "crates/blaze-cli-fault" }
 blaze-cli-inputs = { path = "crates/blaze-cli-inputs" }
 blaze-cli-journal = { path = "crates/blaze-cli-journal" }
 blaze-cli-lint = { path = "crates/blaze-cli-lint" }
-blaze-cli-pgo = { path = "crates/blaze-cli-pgo" }
 blaze-cli-records = { path = "crates/blaze-cli-records" }
 blaze-cli-source = { path = "crates/blaze-cli-source", default-features = false }
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "derive", "string"] }
@@ -279,7 +273,6 @@ blaze-paths = { path = "crates/blaze-paths" }
 phf = { version = "0.14.0", default-features = false, features = ["macros"] }
 blaze-pins = { path = "crates/blaze-pins" }
 blaze-proc-macro = { path = "crates/blaze-proc-macro", default-features = false }
-blaze-profile = { path = "crates/blaze-profile" }
 blaze-query = { path = "crates/blaze-query" }
 blaze-ra = { path = "crates/blaze-ra" }
 blaze-reclaim = { path = "crates/blaze-reclaim" }
@@ -347,7 +340,6 @@ ed25519-dalek = { version = "2", default-features = false, features = ["alloc", 
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tar = { version = "0.4.46", default-features = false }
 lzma-rs = "0.3.0"
-target-features = { path = "crates/target-features", version = "0.0.0" }
 test-utils = { path = "crates/test-utils", version = "0.0.0" }
 text-size = "1.1"
 url = "2.5.8"

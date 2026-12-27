@@ -30,8 +30,6 @@ blaze-ids.workspace = true
 parser.workspace = true
 blaze-core.workspace = true
 test-utils.workspace = true
-
-blaze-alloc-count.workspace = true
 blaze-sim.workspace = true
 
 [[bench]]

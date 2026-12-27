@@ -16,7 +16,6 @@ path = "src/main.rs"
 blaze-session = { path = "../blaze-session" }
 blaze-core.workspace = true
 blaze-own.workspace = true
-blaze-api.workspace = true
 serde_json.workspace = true
 blaze-tool-rt.workspace = true
 blaze-report.workspace = true

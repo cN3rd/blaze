@@ -4,7 +4,6 @@
 # adds its row. Held by scripts homes '{"command":"homes-check"}'.
 # Rows: <concept> TAB <crate dir> TAB <path::item or module>, sorted by concept, one per concept.
 aarch64 instruction encoding	crates/blaze-enc-a64	blaze_enc_a64
-aarch64 layout patching	crates/blaze-code	blaze_code::a64
 aarch64 machine SSA and register allocation	crates/blaze-ra	blaze_ra
 affine dependence and bounds proofs	crates/blaze-lir	blaze_lir::polyhedral
 arena collections (no stored allocator)	crates/blaze-own	blaze_own::cap::Vec
@@ -12,9 +11,6 @@ blaze home and checkout paths	crates/blaze-paths	blaze_paths
 borrow flow rows and builder	crates/blaze-flow	blaze_flow::flow
 calling conventions and argument placement	crates/blaze-abi	blaze_abi
 cli parsing, man pages, and completions	crates/blaze-std	bstd::cli
-codemod (syntax-aware rust rewrites)	crates/blaze-codemod	blaze_codemod
-context cache deterministic CBOR	crates/blaze-ctx	blaze_ctx::cache_wire
-control-flow analysis and basic-block layout	crates/blaze-cfg-layout	blaze_cfg_layout
 cpu LIR optimization and verified rewrites	crates/blaze-lir	blaze_lir::simplify
 diff and patch	crates/blaze-std	bstd::diff
 dwarf 4 line tables	crates/blaze-dwarf	blaze_dwarf
@@ -28,18 +24,15 @@ isolated LIR execution	crates/blaze-lir	blaze_lir::interp
 json strict validation	crates/blaze-json-check	blaze_json_check
 json string escaping	crates/blaze-text	blaze_text::escape::json
 key encoding (KeyPart, KeyWriter)	crates/blaze-ids	blaze_ids::key
-mach-o ad-hoc code signing	crates/blaze-codesign	blaze_codesign
 memchr	crates/blaze-std	bstd::search
 memo (claimed, published, shared)	crates/blaze-std	bstd::sync::Memo
 native build-script and C child runner	crates/blaze-std	bstd::procs::hermetic::plain
 native relocatable objects (ELF and Mach-O)	crates/blaze-native-object	blaze_native_object
-pinned rust-src materialization	crates/blaze-cli-source	crate::toolchain::cut::library
 portable PGO profiles	crates/blaze-portable-pgo	blaze_portable_pgo
 query answer (have / absent / need)	crates/blaze-query	blaze_query::Answer
 ragged rows (CSR)	crates/blaze-own	blaze_own::cap::Lists
 simd byte scanning	crates/blaze-lex	blaze_lex::simd
 text formatting (Show, Writes, debug)	crates/blaze-text	blaze_text
 typed bodies and AIR records	crates/blaze-air	blaze_air
-url	crates/blaze-core	blaze_core::url::Url
 verified LIR lowering	crates/blaze-build	blaze_build::lower_lir
 x86-64 instruction encoding	crates/blaze-enc-x64	blaze_enc_x64::enc_x64

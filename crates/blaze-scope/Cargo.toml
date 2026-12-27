@@ -75,7 +75,6 @@ blaze-scope.workspace = true
 blaze-sim.workspace = true
 # tests/target_facts.rs: `cpus::features`, the pinned rustc's features of each CPU, which the
 # target's feature list must equal.
-target-features.workspace = true
 # `Alloc::global()`: the tests' allocator handle.
 blaze-own = { workspace = true, features = ["std", "testing"] }
 # `Root`: the root heap a test makes at its top (tests/pkg_meta_env.rs, tests/attr_path_from_expansion.rs).

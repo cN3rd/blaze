@@ -18,7 +18,6 @@ rand_xoshiro.workspace = true
 blaze-int.workspace = true
 
 [dev-dependencies]
-blaze-alloc-count.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 memmap2.workspace = true
