@@ -3207,17 +3207,17 @@ pub fn archived_fn_key() -> TypeKey {
 // Display names are not identities. A user-defined Box<T> may store T inline.
 fn is_string_type(key: TypeKey) -> bool {
     ["bstd::text::String", "bstd::cap::String", "bstd::mem::String",
-        "alloc::string::String", "alloc::string::String"]
+        "alloc::string::String", "std::string::String"]
         .iter().any(|path| key == TypeKey::of_named(path))
 }
 
 fn is_vec_ctor(key: TypeKey) -> bool {
-    ["bstd::vec::Vec", "bstd::cap::Vec", "alloc::vec::Vec", "alloc::vec::Vec"]
+    ["bstd::vec::Vec", "bstd::cap::Vec", "alloc::vec::Vec", "std::vec::Vec"]
         .iter().any(|path| key == TypeKey::of_named(path))
 }
 
 fn is_box_ctor(key: TypeKey) -> bool {
-    ["bstd::boxed::Box", "bstd::cap::Box", "alloc::boxed::Box", "alloc::boxed::Box"]
+    ["bstd::boxed::Box", "bstd::cap::Box", "alloc::boxed::Box", "std::boxed::Box"]
         .iter().any(|path| key == TypeKey::of_named(path))
 }
 

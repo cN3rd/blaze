@@ -185,7 +185,7 @@ mod tests {
         assert!(
             found(
                 R,
-                "fn parsed(xs: &[&str]) -> Vec<u32> using alloc: Alloc<'_> { let mut out = std::vec::Vec::new(); for s in xs { if let Some(v) = parse(s) { out.push(v); } } out }",
+                "fn parsed(xs: &[&str]) -> Vec<u32> using alloc: Alloc<'_> { let mut out = blaze_own::cap::Vec::new(); for s in xs { if let Some(v) = parse(s) { out.push(v); } } out }",
                 FILE,
             ) == [("manual-filter-map-push", "for s in xs")]
         );

@@ -7669,7 +7669,7 @@ mod tests {
             (Rule::BoolAsInt, "const fn f() { g(); { let x = true as u8; } } fn h() { let x = true as u8; }", 1),
             (Rule::BoolAsInt, "const A: [u8; 1] = [true as u8]; fn h() { let x = true as u8; }", 1),
             (Rule::BoolAsInt, "static A: [u8; 1] = [true as u8];", 0),
-            (Rule::Renamed, "fn f(v: &mut std::vec::Vec<u8>) { fn h(v: X) {} v.remove(0); }", 1),
+            (Rule::Renamed, "fn f(v: &mut blaze_own::cap::Vec<u8>) { fn h(v: X) {} v.remove(0); }", 1),
             (Rule::UnboundedWait, "fn f() { loop { loop {} break; } loop { g()?; } }", 1),
         ] {
             let alloc = blaze_own::testing::heap().alloc();

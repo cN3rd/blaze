@@ -125,7 +125,7 @@ const RUST_DICT: &[u8] = concat!(
     "use std::path::{Path, PathBuf};\n",
     "use std::string::{String, ToString};\n",
     "use std::sync::{Arc, Mutex, RwLock};\n",
-    "use alloc::vec::Vec;\n",
+    "use std::vec::Vec;\n",
     "#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]\n",
     "#[cfg(target_arch = \"aarch64\")]\n#[cfg(target_arch = \"x86_64\")]\n",
     "#[cfg(target_os = \"linux\")]\n#[cfg(target_os = \"macos\")]\n#[cfg(target_os = \"windows\")]\n",

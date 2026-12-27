@@ -919,7 +919,7 @@ mod tests {
         LiteralAtom, LiteralUnionError, LiteralUnionLayout, LiteralUnionSet, LiteralUnionTagWidth, LiteralWidenPlan,
         NicheKind,
     };
-    use alloc::string::String;
+    use std::string::String;
 
     #[test]
     fn full_u16_tag_space_has_no_niche() -> Result<(), LiteralUnionError> {

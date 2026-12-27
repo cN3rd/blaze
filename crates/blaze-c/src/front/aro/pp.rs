@@ -3107,7 +3107,7 @@ impl Preprocessor {
     fn ensure_next_is_lparen(
         &mut self,
         header: HeaderId,
-        pending: &mut Vec<ExpToken>,
+        pending: &mut CompactVec<ExpToken>,
         can_pull_from_file: bool,
         alloc: Alloc<'_>,
     ) -> Result<bool, PpError> {
@@ -3146,7 +3146,7 @@ impl Preprocessor {
     fn pull_next_exp_token(
         &mut self,
         header: HeaderId,
-        pending: &mut Vec<ExpToken>,
+        pending: &mut CompactVec<ExpToken>,
         can_pull_from_file: bool,
         alloc: Alloc<'_>,
     ) -> Result<Option<ExpToken>, PpError> {
@@ -3190,10 +3190,10 @@ impl Preprocessor {
         &mut self,
         header: HeaderId,
         call_span: Span,
-        pending: &mut Vec<ExpToken>,
+        pending: &mut CompactVec<ExpToken>,
         can_pull_from_file: bool,
-        arg_tokens: &mut Vec<ExpToken>,
-        arg_ranges: &mut Vec<(u32, u32)>,
+        arg_tokens: &mut CompactVec<ExpToken>,
+        arg_ranges: &mut CompactVec<(u32, u32)>,
         alloc: Alloc<'_>,
     ) -> Result<HideSetId, PpError> {
         let mut paren_depth: u32 = 0;
@@ -3241,7 +3241,7 @@ impl Preprocessor {
         call_span: Span,
         call_flags: TokenFlags,
         hide: HideSetId,
-        out: &mut Vec<ExpToken>,
+        out: &mut CompactVec<ExpToken>,
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
         let invalid = || PpError::MalformedDirective { span: call_span };
@@ -3294,7 +3294,7 @@ impl Preprocessor {
         arg_tokens: &[ExpToken],
         arg_ranges: &[(u32, u32)],
         prescan_depth: usize,
-        out: &mut Vec<ExpToken>,
+        out: &mut CompactVec<ExpToken>,
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
         // Charge discarded tokens and placemakers too. Each identifier can
@@ -3313,16 +3313,16 @@ impl Preprocessor {
         };
         // Cache each argument's prescan once, including empty expansions. Raw-only
         // uses (#, ##) and discarded arguments must never advance __COUNTER__.
-        let mut ranges = Vec::new();
+        let mut ranges = CompactVec::new();
         for _ in 0..formal_count {
             ranges.try_push(None)?;
         }
-        let mut cache = Vec::new();
-        let mut va_expanded = Vec::new();
+        let mut cache = CompactVec::new();
+        let mut va_expanded = CompactVec::new();
         let mut va_ready = false;
 
         // Flatten body (expanding `__VA_OPT__(...)` before substitution/pasting).
-        let mut body_flat = Vec::new();
+        let mut body_flat = CompactVec::new();
         let body_len = at(def.body_len);
         let body_start = at(def.body_start);
         let replacement = |table: &MacroTable, i: usize| {
@@ -3391,7 +3391,7 @@ impl Preprocessor {
         };
 
         // Track whether each emitted slot was a placemaker (empty argument next to `##`).
-        let mut items = Vec::new();
+        let mut items = CompactVec::new();
 
         let flat_len = body_flat.len();
         let flat = |index: usize| body_flat.as_slice().get(index).copied().ok_or_else(invalid);
@@ -3519,7 +3519,7 @@ impl Preprocessor {
                                 Some(range) => range,
                                 None => {
                                     let start = compact_len(cache.len(), "argument start")?;
-                                    let mut expanded_arg = Vec::try_from_slice(positional(idx)?)?;
+                                    let mut expanded_arg = CompactVec::try_from_slice(positional(idx)?)?;
                                     self.expand_loop(header, &mut expanded_arg, false, prescan_depth, alloc)?;
                                     cache.try_extend_from_slice(expanded_arg.as_slice())?;
                                     let range = (start, compact_len(cache.len(), "argument end")?);
@@ -3605,7 +3605,7 @@ impl Preprocessor {
     ) -> Result<ExpToken, PpError> {
         let size = self.token_text(lhs.tok).len().saturating_add(self.token_text(rhs.tok).len());
         Self::charge(&mut self.spelling_left, size, span)?;
-        let mut joined = String::new();
+        let mut joined = CompactString::new();
         joined.try_push_str(self.token_text(lhs.tok))?;
         joined.try_push_str(self.token_text(rhs.tok))?;
         let bytes = joined.as_str().as_bytes();
@@ -3634,7 +3634,7 @@ impl Preprocessor {
         alloc: Alloc<'_>,
     ) -> Result<Sym, PpError> {
         Self::charge(&mut self.spelling_left, 2, span)?;
-        let mut s = String::new();
+        let mut s = CompactString::new();
         s.try_push('"')?;
         for (k, et) in slice.iter().enumerate() {
             // At most one escape per byte and one separating space per token.

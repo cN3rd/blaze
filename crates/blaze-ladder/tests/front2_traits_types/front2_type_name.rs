@@ -38,7 +38,7 @@ use blaze_surface::{Namespace, PathKind};
 const MAIN: &str = "#![feature(core_intrinsics)]
 
 extern crate alloc;
-use std::string::String;
+use alloc::string::String;
 use core::intrinsics::type_name;
 
 fn main() {}
@@ -92,7 +92,7 @@ fn type_name_prints_item_paths_from_the_records() {
             .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let cases: [(&str, &str); 6] = [
-        ("OPTION", "core::option::Option<std::string::String>"),
+        ("OPTION", "core::option::Option<alloc::string::String>"),
         ("LOCAL", "type_names::D"),
         ("MIXED", "(u8, &str, [i32; 3])"),
         ("FN_PTR", "fn(u8) -> bool"),

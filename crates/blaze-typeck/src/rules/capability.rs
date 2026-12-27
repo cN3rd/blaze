@@ -1848,7 +1848,7 @@ mod tests {
         let ptr_p0 = fx.ty(PNode::Ptr(crate::ids::Mutbl::Mut, p0));
 
         // `Vec<T> { ptr: *mut T, len: u32, cap: u32 }` (no allocator capability).
-        let compact_vec = fx.strukt("Vec", 1, &[("ptr", ptr_p0), ("len", u32_), ("cap", u32_)]);
+        let compact_vec = fx.strukt("CompactVec", 1, &[("ptr", ptr_p0), ("len", u32_), ("cap", u32_)]);
         let compact_vec_u8 = Fx::adt(&mut fx, compact_vec, &[u8_]);
 
         // `[u8; 32]` fixed byte array.

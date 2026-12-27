@@ -206,7 +206,7 @@ mod tests {
             [("cell-field", "beginnings: RefCell<bstd::cap::Map")]
         );
         assert_eq!(kinds(R, "struct S { #[doc = \"x\"] pub(crate) seen: core::cell::Cell<Option<u32>> }"), ["cell-field"]);
-        assert_eq!(kinds(R, "struct S { errors: RefCell<std::vec::Vec<u32>>, rows: UnsafeCell<hashbrown::HashSet<u32, foldhash::fast::FixedState>> }"), [
+        assert_eq!(kinds(R, "struct S { errors: RefCell<blaze_own::cap::Vec<u32>>, rows: UnsafeCell<hashbrown::HashSet<u32, foldhash::fast::FixedState>> }"), [
             "cell-field",
             "cell-field"
         ]);

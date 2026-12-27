@@ -95,7 +95,7 @@ const VEC_LIKE_COLLECT_TYPES: [&str; 7] = [
     "Vec",
     "SVec",
     "StdVec",
-    "Vec",
+    "SmallVec",
     "TinyVec",
     "ArrayVec",
     "VecDeque",

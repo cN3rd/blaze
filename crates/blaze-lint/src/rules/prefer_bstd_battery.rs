@@ -1313,7 +1313,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         }
         let mut imports = super::ScopeImports::default();
         imports.read_use("bstd::cap::*;");
-        imports.read_use("std::rc::Rc;");
+        imports.read_use("blaze_own::Rc;");
         imports.read_use("bstd::boxed::Arc;");
         assert_eq!(imports.resolve(0, false) & (super::parse_collection_bit("Rc") | super::parse_collection_bit("Arc")), 0);
     }

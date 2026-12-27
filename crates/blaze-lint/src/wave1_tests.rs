@@ -257,7 +257,7 @@ const CASES: [Case; 38] = [
         negative: &[
             "fn f() { let v = vec![1]; }",
             "fn f() { let mut v = Vec::new(); other.push(1); }",
-            "use std::vec::Vec; fn f() using alloc: Alloc<'_> { let mut v = Vec::new(); v.push(1); }",
+            "use blaze_own::cap::Vec; fn f() using alloc: Alloc<'_> { let mut v = Vec::new(); v.push(1); }",
             "fn f() using alloc: Alloc<'_> { use bstd::cap::*; let mut v = Vec::new(); v.push(1); }",
         ],
     },

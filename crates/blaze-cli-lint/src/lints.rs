@@ -2260,7 +2260,7 @@ mod tests {
                 let src = std::format!("use {import};\nfn f() {{ let v = Vec::new(); }}\n{siblings}");
                 run(&src, Rule::AmbientHeap)
             };
-            let (cap_key, cap_hits) = check("std::vec::Vec");
+            let (cap_key, cap_hits) = check("blaze_own::cap::Vec");
             let (std_key, std_hits) = check("std::vec::Vec");
             assert_eq!((cap_hits, std_hits), (0, 1));
             assert_ne!(cap_key, std_key, "a changed collection binding invalidates f's key");

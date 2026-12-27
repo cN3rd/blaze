@@ -1068,12 +1068,12 @@ impl<'a> CellDirectory<'a> {
     }
 
     fn node(&self, id: NodeId) -> Result<CellNode, CellsError> {
-        self.nodes.get((id as usize)).copied().ok_or(CellsError::NotATable { at: (id as usize) })
+        self.nodes.get(idx(id)).copied().ok_or(CellsError::NotATable { at: idx(id) })
     }
 
     fn child_slice(&self, children_start: u32, mask: u16) -> Result<&[NodeId], CellsError> {
-        let start = (children_start as usize);
-        self.children.get(start..start.saturating_add((mask.count_ones() as usize)))
+        let start = idx(children_start);
+        self.children.get(start..start.saturating_add(idx(mask.count_ones())))
             .ok_or(CellsError::NotATable { at: start })
     }
 
@@ -1088,14 +1088,14 @@ impl<'a> CellDirectory<'a> {
 
     fn lookup(&self, mut id: NodeId, key: [u8; 16]) -> Option<ContentId> {
         loop {
-            match *self.nodes.get((id as usize))? {
+            match *self.nodes.get(idx(id))? {
                 CellNode::Leaf { key: found, digest } => return (found == key).then(|| expand_digest(digest)),
                 CellNode::Branch { mask, depth, prefix, children_start } => {
                     let bit = 1u16 << nibble(key, depth);
                     if mask & bit == 0 || prefix_at(key, depth) != prefix {
                         return None;
                     }
-                    id = *self.children.get((children_start as usize) + ((mask & (bit - 1)).count_ones() as usize))?;
+                    id = *self.children.get(idx(children_start) + idx((mask & (bit - 1)).count_ones()))?;
                 }
             }
         }
@@ -1120,7 +1120,7 @@ impl<'a> CellDirectory<'a> {
     fn publish_batch<T: Copy + Into<CellDelta>>(&mut self, base: DirectoryRoot, batch: &mut [T]) -> Result<(DirectoryRoot, PublishStats), CellsError> {
         self.check_root(base)?;
         let (nodes, children) = self.pool_lengths();
-        let mut stats = PublishStats { total_rows: (base.rows as usize), ..PublishStats::default() };
+        let mut stats = PublishStats { total_rows: idx(base.rows), ..PublishStats::default() };
         let result = self.edit(base.node, batch, &mut stats).and_then(|node| {
             if stats.total_rows > MAX_ROWS {
                 return Err(CellsError::TooManyRows { rows: stats.total_rows });
@@ -1205,7 +1205,7 @@ impl<'a> CellDirectory<'a> {
             prior[usize::from(nibble(key, depth))] = old;
         } else if let Some(CellNode::Branch { mut mask, children_start, .. }) = node {
             for &id in self.child_slice(children_start, mask)? {
-                prior[(mask.trailing_zeros() as usize)] = Some(id);
+                prior[idx(mask.trailing_zeros())] = Some(id);
                 mask &= mask - 1;
             }
         }
@@ -1222,7 +1222,7 @@ impl<'a> CellDirectory<'a> {
             };
             changed |= child != prior[edge];
             if let Some(id) = child {
-                packed[(mask.count_ones() as usize)] = id;
+                packed[idx(mask.count_ones())] = id;
                 mask |= 1u16 << edge;
             }
             start = end;
@@ -1230,7 +1230,7 @@ impl<'a> CellDirectory<'a> {
         if !changed {
             return Ok(old);
         }
-        let count = (mask.count_ones() as usize);
+        let count = idx(mask.count_ones());
         if count == 0 {
             return Ok(None);
         }
@@ -1245,7 +1245,7 @@ impl<'a> CellDirectory<'a> {
 
     pub fn write_flat_rows<'b>(&self, root: DirectoryRoot, alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, CellsError> {
         self.check_root(root)?;
-        let mut out = GuardedVec::with_capacity_in((root.rows as usize) * TABLE_ROW, alloc);
+        let mut out = GuardedVec::with_capacity_in(idx(root.rows) * TABLE_ROW, alloc);
         if let Some(id) = root.node {
             self.write_subtree(id, &mut out)?;
         }
@@ -1303,8 +1303,8 @@ impl<'a> VerifiedWhole<'a> {
 mod stable {
     pub trait Bytes: AsRef<[u8]> {}
 
-    impl<A: core::alloc::Allocator> Bytes for alloc::vec::Vec<u8, A> {}
-    impl<A: core::alloc::Allocator> Bytes for alloc::boxed::Box<[u8], A> {}
+    impl<A: core::alloc::Allocator> Bytes for blaze_own::Vec<u8, A> {}
+    impl<A: core::alloc::Allocator> Bytes for blaze_own::Box<[u8], A> {}
     impl<const N: usize> Bytes for [u8; N] {}
     impl<const N: usize> Bytes for &[u8; N] {}
     impl Bytes for &[u8] {}
@@ -1381,12 +1381,12 @@ struct Appended {
 
 /// Keep offsets across reallocations. Only finishing can lend the copied bytes.
 pub struct VerifiedAppend<'p, A: core::alloc::Allocator> {
-    dst: &'p mut alloc::vec::Vec<u8, A>,
+    dst: &'p mut blaze_own::Vec<u8, A>,
     slots: [Option<Appended>; 3],
 }
 
 impl<'p, A: core::alloc::Allocator> VerifiedAppend<'p, A> {
-    pub fn new(dst: &'p mut alloc::vec::Vec<u8, A>) -> Self {
+    pub fn new(dst: &'p mut blaze_own::Vec<u8, A>) -> Self {
         Self { dst, slots: [None; 3] }
     }
 
@@ -1590,7 +1590,7 @@ where
 
 fn solved_text<'n>(names: &CrateNames<'n>, of: TextOf<'_>) -> Option<&'n str> {
     match of {
-        TextOf::File { index, .. } => names.files.get((index as usize)).map(|file| file.text),
+        TextOf::File { index, .. } => names.files.get(idx(index)).map(|file| file.text),
         TextOf::Expansion { call } => names.expansions.get(&call).and_then(|expansion| expansion.made).map(|made| made.text),
     }
 }

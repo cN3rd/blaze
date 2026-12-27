@@ -1291,7 +1291,7 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
 mod tests {
     
 use super::*;
-    use alloc::string::String;
+    use blaze_own::cap::String;
     use crate::record::{self, CrateIn, RecordRefused, Role, TargetIn, UnitIn, UnitKind};
     use crate::ToolchainView;
 

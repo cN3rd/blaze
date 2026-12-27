@@ -256,7 +256,7 @@ fn check_union_members(
 }
 
 #[test]
-fn union_members_survive_signature_and_body_replay() -> Result<(), alloc::string::String> {
+fn union_members_survive_signature_and_body_replay() -> Result<(), std::string::String> {
     use body::{GenericArg, TypeId, TypeRef, head};
 
     for (src, members) in [
@@ -346,7 +346,7 @@ fn union_members_survive_signature_and_body_replay() -> Result<(), alloc::string
 }
 
 #[test]
-fn callable_returns_own_the_union_and_keep_the_effect_row() -> Result<(), alloc::string::String> {
+fn callable_returns_own_the_union_and_keep_the_effect_row() -> Result<(), std::string::String> {
     use body::{Segment, TypeId, TypeRef, head};
 
     for (src, members, effect) in [
@@ -382,7 +382,7 @@ fn callable_returns_own_the_union_and_keep_the_effect_row() -> Result<(), alloc:
 }
 
 #[test]
-fn alias_refinements_keep_predicates_separate_from_generic_bounds() -> Result<(), alloc::string::String> {
+fn alias_refinements_keep_predicates_separate_from_generic_bounds() -> Result<(), std::string::String> {
     use body::{TypeId, TypeRef, head};
 
     for (src, base_name, expected) in [

@@ -120,7 +120,7 @@ fn uninit_vec() {
         let receiver = body.call(constructor, &[size]);
         let len = body.int_valued(Some(IntSuffix::Uint(UintTy::Usize)), if positive { 4 } else { 0 });
         let root = body.method(receiver, "set_len", &[len]);
-        (root, root, std::vec![(constructor, "alloc::vec::Vec::with_capacity"), (len, if positive { "4" } else { "0" })])
+        (root, root, std::vec![(constructor, "std::vec::Vec::with_capacity"), (len, if positive { "4" } else { "0" })])
     });
 }
 

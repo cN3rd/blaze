@@ -1128,7 +1128,7 @@ fn compile_key(unit: &Compile<'_, '_>, source: [u8; 32], compiler: ContentId) ->
 pub const PATH_SET_MAGIC: &[u8; 5] = b"BCPS1";
 
 /// Encodes a path set: `reads` and `listed` sorted and without repeats.
-fn encode_path_set(reads: &[&str], listed: &[&str], out: &mut std::vec::Vec<u8>) -> Result<(), &'static str> {
+fn encode_path_set(reads: &[&str], listed: &[&str], out: &mut blaze_own::cap::Vec<u8>) -> Result<(), &'static str> {
     out.clear();
     out.extend_from_slice(PATH_SET_MAGIC);
     for count in [reads.len(), listed.len()] {
@@ -1346,7 +1346,7 @@ pub const AR_MAGIC: &[u8; 8] = b"!<arch>\n";
 /// member's data starts at a multiple of 8 from the archive's start, as Apple's `libtool`
 /// lays it; date, uid and gid 0, mode `644`; no symbol index (blaze-native indexes the
 /// members' own symbol tables and skips one). Equal members give equal bytes.
-pub fn write_archive(members: &[(&str, &[u8])], out: &mut std::vec::Vec<u8>) -> Result<(), StoreFailed> {
+pub fn write_archive(members: &[(&str, &[u8])], out: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed> {
     out.clear();
     out.extend_from_slice(AR_MAGIC);
     for (name, bytes) in members {
@@ -1422,7 +1422,7 @@ pub struct Refused<'a> {
 /// The records' store: a key's bytes, written once (other bytes at a held key are refused).
 pub trait CStore {
     /// The bytes at `key` into `into` (cleared first); `false` when there are none.
-    fn get(&mut self, key: ContentId, into: &mut std::vec::Vec<u8>) -> Result<bool, StoreFailed>;
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed>;
     fn put(&mut self, key: ContentId, bytes: &[u8]) -> Result<(), StoreFailed>;
 }
 
@@ -1433,7 +1433,7 @@ pub struct StoreFailed;
 /// The file area: bytes by sha256.
 pub trait Area {
     fn put(&mut self, bytes: &[u8]) -> Result<FileRef, StoreFailed>;
-    fn read(&self, file: FileRef, into: &mut std::vec::Vec<u8>) -> Result<(), StoreFailed>;
+    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed>;
     /// Whether `file` is still present in the area with its expected byte length.
     /// Auxiliary GC (`v2/build-script/files`) can evict blobs independently of the key-value
     /// store, so a store hit is only valid while its referenced file still exists in the area.

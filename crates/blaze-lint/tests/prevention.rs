@@ -188,7 +188,7 @@ fn parameter_qualifiers_and_grouped_capabilities_keep_header_boundaries() {
 fn pipe_is_neither_a_comparison_nor_a_closure_binding() {
     let casts = "fn g() { (x |> f) as u8; (x > y |> f) as u8; (x > y) as u8 }";
     blaze_spans(Rule::BoolAsInt, casts, &["(x > y) as u8"]);
-    let text = "fn g(v: &mut alloc::vec::Vec<u8>) { v |> f; v.remove(0) }";
+    let text = "fn g(v: &mut blaze_own::cap::Vec<u8>) { v |> f; v.remove(0) }";
     blaze_spans(Rule::Renamed, text, &["remove"]);
 }
 

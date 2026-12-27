@@ -36,10 +36,10 @@ use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
 const MAIN: &str = "extern crate alloc;
-use std::boxed::Box;
-use std::sync::Arc;
-use std::rc::Rc;
-use std::vec::Vec;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use alloc::rc::Rc;
+use alloc::vec::Vec;
 use core::ops::{Deref, DerefMut};
 fn main(cx: &Cx, out: Out) -> Result<(), Error> {
     let _ = (cx, out);

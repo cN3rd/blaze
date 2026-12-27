@@ -202,8 +202,8 @@ fn alloc_container(path: &str) -> bool {
         DropItem::Bump | DropItem::BrandedBump | DropItem::FixedState => false,
         DropItem::Unknown => matches!(path,
             "blaze_own::cap::SmallTagCol" | "blaze_own::cap::VecDeque"
-            | "alloc::collections::BTreeMap" | "alloc::collections::BTreeSet"
-            | "alloc::sync::Arc" | "alloc::rc::Rc" | "blaze_own::cap::ThinArc"
+            | "blaze_own::cap::BTreeMap" | "blaze_own::cap::BTreeSet"
+            | "blaze_own::cap::Arc" | "blaze_own::cap::Rc" | "blaze_own::cap::ThinArc"
             | "blaze_own::cap::ThinStr" | "blaze_own::cap::Heap4" | "blaze_own::cap::BucketWriter"
             | "blaze_own::cap::FlatMap" | "blaze_own::cap::FlatSet" | "blaze_own::cap::Packed"
             | "blaze_own::cap::SharedSegs" | "indexmap::IndexMap" | "indexmap::IndexSet"
