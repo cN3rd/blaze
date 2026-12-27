@@ -1,10 +1,10 @@
-//! A workspace's `Cargo.toml`s and its `Cargo.lock` read sans-IO, over text on blaze-own.
+//! A workspace's `Cargo.toml`s and its `Cargo.lock` read sans-IO.
 //! The optional `cargo` module instead asks Cargo for resolved packages, features and
 //! build units; the legacy layout and lock readers still serve the existing fetch pipeline.
 //!
 //! [`layout`] is the reader the new `blaze` reads a workspace with:
 //!
-//! - It starts from a package's directory, anchor-relative: `Layout::new("crates/app", alloc)`.
+//! - It starts from a package's directory, anchor-relative: `Layout::new("crates/app")`.
 //! - `pass()` answers `Done(units)` or `Need(needs)`: manifest texts and directory listings by
 //!   anchor-relative path. The caller answers each with `manifest(path, text)` or
 //!   `listing(dir, entries)`, `None` for none there, and calls `pass()` again.
@@ -25,19 +25,14 @@
 //! before it holds them).
 
 // The lock reader regression walks the host workspace in test builds.
-#![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
-#![feature(btreemap_alloc)]
-#![feature(allocator_ext)]
 
 extern crate alloc;
-#[cfg(feature = "cargo_metadata")]
-extern crate std;
 
-pub mod layout;
-pub mod lock;
 #[cfg(feature = "cargo_metadata")]
 pub mod cargo;
+pub mod layout;
+pub mod lock;
 #[cfg(test)]
 mod lock_ban_tests;
 pub mod names;
@@ -47,5 +42,5 @@ pub mod native;
 // cargo's `build.rustflags` rule: the `--cfg`s a unit's cfg takes.
 pub mod rustflags;
 
-// Limit speculative reservations from external lengths. Grow with actual entries after that.
+// Bound speculative reservations from external lengths; grow with actual entries after that.
 const MAX_INITIAL_CAPACITY: usize = 1024;

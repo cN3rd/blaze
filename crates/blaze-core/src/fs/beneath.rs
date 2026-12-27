@@ -4,17 +4,14 @@
 //! `pread` directly into a caller's `std::vec::Vec<u8, A>`.
 
 use core::{alloc::Allocator, mem::MaybeUninit};
-use std::{
-    fs::File,
-    io,
-    path::Path,
+use std::{fs::File, io, path::Path};
+
+#[cfg(unix)]
+#[cfg(unix)]
+use rustix::{
+    fs::{self as sys_io, Mode, OFlags},
+    io::Errno,
 };
-
-#[cfg(unix)]
-use blaze_own::Share as _;
-
-#[cfg(unix)]
-use rustix::{fs::{self as sys_io, OFlags, Mode}, io::Errno};
 #[cfg(unix)]
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 
@@ -55,7 +52,9 @@ impl RootDir {
 #[cfg(unix)]
 fn open_dir_fd(path: &Path) -> io::Result<OwnedFd> {
     super::with_c_path(path, |cpath| {
-        let flags = rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::CLOEXEC;
+        let flags = rustix::fs::OFlags::RDONLY
+            | rustix::fs::OFlags::DIRECTORY
+            | rustix::fs::OFlags::CLOEXEC;
         let mut interrupted = 0;
         loop {
             match rustix::fs::open(cpath, flags, rustix::fs::Mode::empty()) {
@@ -176,8 +175,14 @@ type FactsError = core::convert::Infallible;
 fn openat2_fact() -> Result<Openat2Fact, FactsError> {
     #[cfg(target_os = "linux")]
     {
-        use rustix::fs::{openat2, ResolveFlags};
-        match openat2(sys_io::CWD, c".", OFlags::PATH, Mode::empty(), ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS) {
+        use rustix::fs::{ResolveFlags, openat2};
+        match openat2(
+            sys_io::CWD,
+            c".",
+            OFlags::PATH,
+            Mode::empty(),
+            ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
+        ) {
             Ok(_) => Ok(Openat2Fact::Present),
             Err(Errno::NOSYS) => Ok(Openat2Fact::Absent),
             Err(Errno::PERM | Errno::ACCESS) => Ok(Openat2Fact::Denied),
@@ -217,7 +222,11 @@ pub(crate) struct BeneathRefused {
 #[cfg(unix)]
 impl core::fmt::Display for BeneathRefused {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "opening {} beneath the driver's root by {}: {}", self.rel, self.route, self.error)
+        write!(
+            f,
+            "opening {} beneath the driver's root by {}: {}",
+            self.rel, self.route, self.error
+        )
     }
 }
 
@@ -233,7 +242,7 @@ impl core::error::Error for BeneathRefused {
 fn refused(route: BeneathRoute, rel: &FileName, error: io::Error) -> io::Error {
     let kind = error.kind();
     // alloc: an error path.
-    io::Error::new(kind, BeneathRefused { route, rel: rel.share(), error })
+    io::Error::new(kind, BeneathRefused { route, rel: rel.clone(), error })
 }
 
 /// Opens `rel` beneath `root` strictly without following any symbolic link in any intermediate
@@ -241,12 +250,21 @@ fn refused(route: BeneathRoute, rel: &FileName, error: io::Error) -> io::Error {
 /// (`openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)`, or `O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK`
 /// component-by-component via `openat`).
 #[cfg(unix)]
-pub(crate) fn open_beneath_readonly(root_dir: &RootDir, root: &Path, rel: &FileName) -> io::Result<File> {
+pub(crate) fn open_beneath_readonly(
+    root_dir: &RootDir,
+    root: &Path,
+    rel: &FileName,
+) -> io::Result<File> {
     open_beneath(root_dir, root, rel, Leaf::File).map(File::from)
 }
 
 #[cfg(unix)]
-fn open_beneath(root_dir: &RootDir, root: &Path, rel: &FileName, leaf: Leaf) -> io::Result<OwnedFd> {
+fn open_beneath(
+    root_dir: &RootDir,
+    root: &Path,
+    rel: &FileName,
+    leaf: Leaf,
+) -> io::Result<OwnedFd> {
     let route = beneath_route()?;
     let owned_root;
     let base_fd: BorrowedFd<'_> = match root_dir.as_fd() {
@@ -274,16 +292,18 @@ fn open_beneath(root_dir: &RootDir, root: &Path, rel: &FileName, leaf: Leaf) -> 
 /// one `openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)`. Every answer but `EINTR` is the
 /// error, `ENOSYS` and `EPERM` too: the route was chosen from the facts before the call.
 #[cfg(target_os = "linux")]
-fn openat2_beneath(
-    base_fd: BorrowedFd<'_>,
-    rel: &FileName,
-    flags: OFlags,
-) -> io::Result<OwnedFd> {
+fn openat2_beneath(base_fd: BorrowedFd<'_>, rel: &FileName, flags: OFlags) -> io::Result<OwnedFd> {
     use rustix::fs::ResolveFlags;
     super::with_c_path(Path::new(rel.as_str()), |cpath| {
         let mut interrupted = 0;
         loop {
-            let opened = sys_io::openat2(base_fd, cpath, flags | OFlags::CLOEXEC, Mode::empty(), ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS);
+            let opened = sys_io::openat2(
+                base_fd,
+                cpath,
+                flags | OFlags::CLOEXEC,
+                Mode::empty(),
+                ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
+            );
             match opened {
                 Ok(fd) => return Ok(fd),
                 Err(Errno::INTR) if interrupted < INTERRUPTS_MOST => {
@@ -310,7 +330,10 @@ fn walk_beneath(base: BorrowedFd<'_>, rel: &FileName, leaf: Leaf) -> io::Result<
     let mut current: Option<OwnedFd> = None;
     while let Some(part) = parts.next() {
         if part.is_empty() || part == "." || part == ".." {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid relative path component"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid relative path component",
+            ));
         }
         let dir = match &current {
             Some(fd) => fd.as_fd(),
@@ -349,17 +372,28 @@ fn openat_one(dir: BorrowedFd<'_>, component: &str, kind: Leaf) -> io::Result<Ow
 // handle-relative traversal, including for directory enumeration and removal.
 #[cfg(not(unix))]
 fn confinement_unavailable() -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, "handle-relative filesystem confinement unavailable on this platform")
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "handle-relative filesystem confinement unavailable on this platform",
+    )
 }
 
 #[cfg(not(unix))]
-pub(crate) fn open_beneath_readonly(_root_dir: &RootDir, _root: &Path, _rel: &FileName) -> io::Result<File> {
+pub(crate) fn open_beneath_readonly(
+    _root_dir: &RootDir,
+    _root: &Path,
+    _rel: &FileName,
+) -> io::Result<File> {
     Err(confinement_unavailable())
 }
 
 /// Positional read directly into an uninitialized slice (zero `memset(0)` on Unix via `pread`).
 #[cfg(unix)]
-pub(crate) fn read_at_uninit(file: &File, into: &mut [MaybeUninit<u8>], at: u64) -> io::Result<usize> {
+pub(crate) fn read_at_uninit(
+    file: &File,
+    into: &mut [MaybeUninit<u8>],
+    at: u64,
+) -> io::Result<usize> {
     if into.is_empty() {
         return Ok(0);
     }
@@ -371,7 +405,12 @@ pub(crate) fn read_at_uninit(file: &File, into: &mut [MaybeUninit<u8>], at: u64)
         let dst = into.get_mut(..count).ok_or_else(|| io::Error::other("short pread buffer"))?;
         match rustix::io::pread(file, dst, at).map(|(read, _)| read.len()) {
             Ok(n) if n <= count => return Ok(n),
-            Ok(_) => return Err(io::Error::new(io::ErrorKind::InvalidData, "pread exceeded destination")),
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "pread exceeded destination",
+                ));
+            }
             Err(Errno::INTR) if interrupted < INTERRUPTS_MOST => {
                 interrupted += 1;
             }
@@ -381,13 +420,18 @@ pub(crate) fn read_at_uninit(file: &File, into: &mut [MaybeUninit<u8>], at: u64)
 }
 
 #[cfg(not(unix))]
-pub(crate) fn read_at_uninit(file: &File, into: &mut [MaybeUninit<u8>], at: u64) -> io::Result<usize> {
+pub(crate) fn read_at_uninit(
+    file: &File,
+    into: &mut [MaybeUninit<u8>],
+    at: u64,
+) -> io::Result<usize> {
     for b in into.iter_mut() {
         b.write(0);
     }
     // SAFETY: every byte was initialized above and the slice keeps the exclusive borrow.
     #[expect(unsafe_code, reason = "all elements were initialized to 0 immediately above")]
-    let slice = unsafe { core::slice::from_raw_parts_mut(into.as_mut_ptr().cast::<u8>(), into.len()) };
+    let slice =
+        unsafe { core::slice::from_raw_parts_mut(into.as_mut_ptr().cast::<u8>(), into.len()) };
     super::read_at(file, slice, at)
 }
 
@@ -395,7 +439,10 @@ pub(crate) fn read_at_uninit(file: &File, into: &mut [MaybeUninit<u8>], at: u64)
 /// `fstat` for length, `try_reserve(len + 1)` (NO zero-fill!), `pread` directly into spare
 /// capacity, and `set_len` once EOF confirms the full `stated` bytes. On `NoRoom`, `Moved`, or `Err`,
 /// `into.len()` stays untouched.
-pub(crate) fn read_open_into_vec<A: Allocator>(file: &File, into: &mut std::vec::Vec<u8, A>) -> io::Result<LentRead> {
+pub(crate) fn read_open_into_vec<A: Allocator>(
+    file: &File,
+    into: &mut std::vec::Vec<u8, A>,
+) -> io::Result<LentRead> {
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
@@ -424,10 +471,15 @@ pub(crate) fn read_open_into_vec<A: Allocator>(file: &File, into: &mut std::vec:
 
 /// [`crate::Effect::ReadAll`] straight into `into`'s uninitialized spare capacity (zero
 /// `memset(0)`, zero intermediate `Vec`, zero copy). A missing file reads as 0 bytes.
-pub(crate) fn read_whole_into_vec<A: Allocator>(path: &Path, into: &mut std::vec::Vec<u8, A>) -> io::Result<LentRead> {
+pub(crate) fn read_whole_into_vec<A: Allocator>(
+    path: &Path,
+    into: &mut std::vec::Vec<u8, A>,
+) -> io::Result<LentRead> {
     let file = match File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(LentRead::Read { len: 0 }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(LentRead::Read { len: 0 });
+        }
         Err(error) => return Err(error),
     };
     read_open_into_vec(&file, into)
@@ -468,7 +520,10 @@ pub(crate) fn read_confined_into_vec<A: Allocator>(
     };
     let filled = super::read_spare_at(&file, spare, at)?;
     // SAFETY: each read initialized its returned prefix of the remaining reserved bytes.
-    #[expect(unsafe_code, reason = "pread initialized exactly `filled` bytes at `start..start + filled` within reserved capacity")]
+    #[expect(
+        unsafe_code,
+        reason = "pread initialized exactly `filled` bytes at `start..start + filled` within reserved capacity"
+    )]
     unsafe {
         into.set_len(start + filled);
     }
@@ -495,7 +550,10 @@ fn for_each_entry(
     let mut interrupted = 0;
     loop {
         let entry = match entries.next() {
-            Some(Ok(entry)) => { interrupted = 0; entry }
+            Some(Ok(entry)) => {
+                interrupted = 0;
+                entry
+            }
             None => return Ok(()),
             Some(Err(Errno::INTR)) if interrupted < INTERRUPTS_MOST => {
                 interrupted += 1;
@@ -513,7 +571,10 @@ fn for_each_entry(
 /// Walks every non-`.` / non-`..` entry of an open directory descriptor via `fdopendir` +
 /// `readdir` on macOS.
 #[cfg(target_os = "macos")]
-#[expect(unsafe_code, reason = "fdopendir takes ownership of a valid directory fd; readdir borrows its entries")]
+#[expect(
+    unsafe_code,
+    reason = "fdopendir takes ownership of a valid directory fd; readdir borrows its entries"
+)]
 fn for_each_entry(
     dir_fd: OwnedFd,
     mut visit: impl FnMut(BorrowedFd<'_>, &core::ffi::CStr) -> io::Result<()>,
@@ -521,33 +582,45 @@ fn for_each_entry(
     use std::os::fd::{AsRawFd as _, IntoRawFd as _};
     // SAFETY: fdopendir takes ownership only on success; on failure dir_fd closes normally.
     let dir = unsafe { libc::fdopendir(dir_fd.as_raw_fd()) };
-    if dir.is_null() { return Err(io::Error::last_os_error()); }
+    if dir.is_null() {
+        return Err(io::Error::last_os_error());
+    }
     let _ = dir_fd.into_raw_fd();
     struct Dir(*mut libc::DIR);
     impl Drop for Dir {
         fn drop(&mut self) {
             // SAFETY: the DIR* is owned and closed once.
-            unsafe { libc::closedir(self.0); }
+            unsafe {
+                libc::closedir(self.0);
+            }
         }
     }
     let guard = Dir(dir);
     // SAFETY: guard keeps the stream and its fd alive through the iteration.
     let fd = unsafe { libc::dirfd(guard.0) };
-    if fd < 0 { return Err(io::Error::last_os_error()); }
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
     // SAFETY: guard owns this descriptor until the function returns.
     let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
     loop {
         // SAFETY: libc::__error points to this thread's errno; readdir borrows the live DIR*.
-        unsafe { *libc::__error() = 0; }
+        unsafe {
+            *libc::__error() = 0;
+        }
         let ent = unsafe { libc::readdir(guard.0) };
         if ent.is_null() {
             let error = io::Error::last_os_error();
-            if error.raw_os_error() == Some(libc::EINTR) { continue; }
+            if error.raw_os_error() == Some(libc::EINTR) {
+                continue;
+            }
             return if error.raw_os_error() == Some(0) { Ok(()) } else { Err(error) };
         }
         // SAFETY: d_name is a NUL-terminated field in the live dirent, until the next readdir.
         let name = unsafe { core::ffi::CStr::from_ptr((*ent).d_name.as_ptr()) };
-        if name.to_bytes() != b"." && name.to_bytes() != b".." { visit(borrowed, name)?; }
+        if name.to_bytes() != b"." && name.to_bytes() != b".." {
+            visit(borrowed, name)?;
+        }
     }
 }
 
@@ -565,7 +638,7 @@ pub(crate) fn entries_confined(
 ) -> io::Result<crate::Listing> {
     let dir_fd = open_beneath_dir(root_dir, root, rel)?;
     const CONFINED_LISTING_MOST: usize = 65_536;
-    let mut found = crate::ListingBuilder::new(name.share());
+    let mut found = crate::ListingBuilder::new(name.clone());
     let mut seen: usize = 0;
     #[cfg(target_os = "macos")]
     {
@@ -625,7 +698,8 @@ pub(crate) fn sweep_parts_confined(
         let Ok(name) = cname.to_str() else {
             return Ok(());
         };
-        let Some(tag) = name.rsplit_once(".part-").and_then(|(_, tag)| tag.parse::<u64>().ok()) else {
+        let Some(tag) = name.rsplit_once(".part-").and_then(|(_, tag)| tag.parse::<u64>().ok())
+        else {
             return Ok(());
         };
         if !should_remove(name, tag) {
@@ -695,9 +769,9 @@ fn confined_operations_refuse_unprotected_path_lookup() {
 mod tests {
     use std::io;
 
+    use super::{BeneathRoute, Openat2Fact, WalkWhy, beneath_route, choose_route, refused};
     use crate::FileName;
     use crate::{ok, some};
-    use super::{BeneathRoute, Openat2Fact, WalkWhy, beneath_route, choose_route, refused};
 
     /// The route is decided from the stated fact of `openat2`, never from a failed open:
     /// `openat2` where it is present and allowed, the walk where it is absent (`ENOSYS`) or
@@ -718,7 +792,10 @@ mod tests {
             assert!(denied.name().contains("EPERM"), "{denied}");
         }
         #[cfg(not(target_os = "linux"))]
-        assert_eq!(choose_route(Openat2Fact::NotThisOs), BeneathRoute::Walk { why: WalkWhy::NotLinux });
+        assert_eq!(
+            choose_route(Openat2Fact::NotThisOs),
+            BeneathRoute::Walk { why: WalkWhy::NotLinux }
+        );
         let first = ok(beneath_route());
         assert_eq!(ok(beneath_route()), first);
     }
@@ -761,8 +838,8 @@ mod tests {
     /// skips `.` and `..`, and returns entries sorted by name.
     #[test]
     fn entries_confined_matches_lstat_for_files_dirs_and_symlinks() {
-        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
         use crate::{DirName, Stamp};
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
         let root = crate::temp::TempDir::for_test("blaze-beneath-entries-");
         let sub = root.join("sub");

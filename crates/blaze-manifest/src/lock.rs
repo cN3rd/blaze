@@ -20,13 +20,12 @@
 //! `[patch]` and `[replace]` need no reading of their own: the lock already holds the package a
 //! patch chose, under the source it came from, and the dependency entries name it.
 
-use alloc::{string::{String as StdString, ToString}, vec::Vec as StdVec};
-use core::fmt;
-
-use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
 use alloc::vec::Vec;
+use alloc::{
+    string::{String as StdString, ToString},
+    vec::Vec as StdVec,
+};
+use core::fmt;
 use semver::Version;
 use serde::Deserialize;
 use toml_edit::{Document, Item};
@@ -46,8 +45,8 @@ struct LockRow {
     dependencies: Option<StdVec<StdString>>,
 }
 
-/// Text in the caller's allocator.
-pub type Text<'a> = String;
+/// Owned lockfile text.
+pub type Text = String;
 
 /// The largest `Cargo.lock` read: 64 MiB. The largest real ones (thousands of packages) are a
 /// few MiB; past this is a file no workspace has, refused before TOML decodes it.
@@ -73,40 +72,40 @@ pub struct LockFormat(pub Option<u32>);
 /// A registry package's checksum, or its absence named: a registry package with none is never
 /// trusted silently; the caller decides (a fetch refuses it).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Checksum<'a> {
+pub enum Checksum {
     /// The sha256 of the `.crate` file, as written (64 lowercase hex digits).
-    Sha256(Text<'a>),
+    Sha256(String),
     /// None written.
     Absent,
 }
 
 /// A git source's reference, as the query of its URL says.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum GitReference<'a> {
+pub enum GitReference {
     DefaultBranch,
-    Branch(Text<'a>),
-    Tag(Text<'a>),
-    Rev(Text<'a>),
+    Branch(String),
+    Tag(String),
+    Rev(String),
 }
 
 /// Where a locked package comes from.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum LockSource<'a> {
+pub enum LockSource {
     /// No `source`: a workspace member or a path dependency.
     Path,
     /// `registry+URL` (a git index) or `sparse+URL`: `url` without the prefix. crates.io is
     /// [`LockSource::is_crates_io`]; any other URL is an alternate registry, named by it.
-    Registry { url: Text<'a>, sparse: bool },
+    Registry { url: String, sparse: bool },
     /// `git+URL?QUERY#COMMIT`: `url` without its query and fragment, the reference the query
     /// names, and the exact commit.
-    Git { url: Text<'a>, reference: GitReference<'a>, commit: Text<'a> },
+    Git { url: String, reference: GitReference, commit: String },
 }
 
 /// crates.io's index, as a git index and as a sparse one.
 pub const CRATES_IO_GIT: &str = "https://github.com/rust-lang/crates.io-index";
 pub const CRATES_IO_SPARSE: &str = "https://index.crates.io/";
 
-impl LockSource<'_> {
+impl LockSource {
     pub fn is_crates_io(&self) -> bool {
         match self {
             LockSource::Registry { url, .. } => {
@@ -120,15 +119,15 @@ impl LockSource<'_> {
 
 /// One `[[package]]`.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct LockPackage<'a> {
-    pub name: Text<'a>,
+pub struct LockPackage {
+    pub name: String,
     pub version: Version,
-    pub source: LockSource<'a>,
+    pub source: LockSource,
     /// The source as written (`registry+https://..`), empty for [`LockSource::Path`]: what a
     /// dependency entry's `(SOURCE)` is compared with.
-    pub source_text: Text<'a>,
+    pub source_text: String,
     /// [`Checksum::Absent`] for a path or git package, where none is written.
-    pub checksum: Checksum<'a>,
+    pub checksum: Checksum,
     /// What it depends on, sorted by index, each once.
     pub deps: Vec<LockId>,
     /// The 1-based line of its `[[package]]`.
@@ -136,40 +135,30 @@ pub struct LockPackage<'a> {
 }
 
 /// A whole `Cargo.lock`.
-pub struct Lock<'a> {
+pub struct Lock {
     pub format: LockFormat,
     /// In the file's order (cargo writes them sorted by name, version and source).
-    pub packages: Vec<LockPackage<'a>>,
-    index: LockIndex<'a>,
+    pub packages: Vec<LockPackage>,
+    index: LockIndex,
 }
 
-// Own both columns from the first reservation through all validation exits.
-// The public packages vector can be moved or replaced independently.
-struct LockIndex<'a> {
-    alloc: Alloc<'a>,
+struct LockIndex {
     /// Every package's id sorted by name, for [`Lock::named`].
-    by_name: CapVec<LockId>,
+    by_name: Vec<LockId>,
     /// Sorted by name, exact version spelling, source without git commit, then full source.
     /// Each legal selector is a prefix of this key, including git selectors without a commit.
-    by_entry: CapVec<EntryKey<'a>>,
+    by_entry: Vec<EntryKey>,
 }
 
-impl Drop for LockIndex<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.by_name, CapVec::new()));
-        drop(core::mem::replace(&mut self.by_entry, CapVec::new()));
-    }
-}
-
-struct EntryKey<'a> {
+struct EntryKey {
     id: LockId,
-    spelling: Text<'a>,
+    spelling: String,
     /// Find the git fragment once. Short selectors must never rescan a long locked URL.
     source_base_len: usize,
 }
 
-impl EntryKey<'_> {
-    fn source<'s>(&self, packages: &'s [LockPackage<'_>]) -> Option<(&'s str, &'s str)> {
+impl EntryKey {
+    fn source<'s>(&self, packages: &'s [LockPackage]) -> Option<(&'s str, &'s str)> {
         let full = packages.get(self.id.index())?.source_text.as_str();
         Some((full.get(..self.source_base_len)?, full))
     }
@@ -183,27 +172,48 @@ enum EntryMatch {
 
 /// Why a `Cargo.lock` was not read: each names the package and its line, or the place.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum LockRefused<'a> {
-    TooBig { bytes: usize },
-    TooMany { packages: usize },
-    NotUtf8 { at: usize },
+pub enum LockRefused {
+    TooBig {
+        bytes: usize,
+    },
+    TooMany {
+        packages: usize,
+    },
+    NotUtf8 {
+        at: usize,
+    },
     NotToml(toml_edit::TomlError),
     /// A package or metadata entry at `line` (named `package`, empty when it has no name) is malformed: `why`
     /// says how, `value` the text that was refused (empty when none).
-    Bad { line: u32, package: Text<'a>, why: &'static str, value: Text<'a> },
+    Bad {
+        line: u32,
+        package: String,
+        why: &'static str,
+        value: String,
+    },
     /// The package at `line` depends on `dep`, which names no package of the lock, or more
     /// than one.
-    Dangling { line: u32, package: Text<'a>, dep: Text<'a> },
+    Dangling {
+        line: u32,
+        package: String,
+        dep: String,
+    },
 }
 
-impl fmt::Display for LockRefused<'_> {
+impl fmt::Display for LockRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LockRefused::TooBig { bytes } => {
-                write!(f, "Cargo.lock is {bytes} bytes, more than the {MOST_LOCK_BYTES} a lock may be")
+                write!(
+                    f,
+                    "Cargo.lock is {bytes} bytes, more than the {MOST_LOCK_BYTES} a lock may be"
+                )
             }
             LockRefused::TooMany { packages } => {
-                write!(f, "Cargo.lock has {packages} packages, more than the {MOST_PACKAGES} a lock may")
+                write!(
+                    f,
+                    "Cargo.lock has {packages} packages, more than the {MOST_PACKAGES} a lock may"
+                )
             }
             LockRefused::NotUtf8 { at } => write!(f, "Cargo.lock is not UTF-8 at byte {at}"),
             LockRefused::NotToml(error) => write!(f, "Cargo.lock is not TOML: {error}"),
@@ -222,11 +232,11 @@ impl fmt::Display for LockRefused<'_> {
     }
 }
 
-impl core::error::Error for LockRefused<'_> {}
+impl core::error::Error for LockRefused {}
 
-impl<'a> Lock<'a> {
-    /// `bytes` read as a `Cargo.lock`, every owner in `alloc`.
-    pub fn read(bytes: &[u8], alloc: Alloc<'a>) -> Result<Lock<'a>, LockRefused<'a>> {
+impl Lock {
+    /// Read `bytes` as a `Cargo.lock`.
+    pub fn read(bytes: &[u8]) -> Result<Lock, LockRefused> {
         if bytes.len() > MOST_LOCK_BYTES {
             return Err(LockRefused::TooBig { bytes: bytes.len() });
         }
@@ -236,184 +246,263 @@ impl<'a> Lock<'a> {
         };
         let doc = Document::parse(text).map_err(LockRefused::NotToml)?;
         let root = doc.as_table();
-            let format = match root.get("version") {
-                None => LockFormat(None),
-                Some(item) => match item.as_integer().map(u32::try_from) {
-                    Some(Ok(v @ 1..=4)) => LockFormat(Some(v)),
-                    Some(Ok(_)) | Some(Err(_)) | None => return Err(bad(line_of(text, item.span()), "", "expected lock version 1 through 4", "", alloc)),
-                },
-            };
-            let listed = root.get("package");
-            let count = listed.and_then(Item::as_array_of_tables).map_or(0, |it| it.len());
-            if count > MOST_PACKAGES {
-                return Err(LockRefused::TooMany { packages: count });
+        let format = match root.get("version") {
+            None => LockFormat(None),
+            Some(item) => match item.as_integer().map(u32::try_from) {
+                Some(Ok(v @ 1..=4)) => LockFormat(Some(v)),
+                Some(Ok(_)) | Some(Err(_)) | None => {
+                    return Err(bad(
+                        line_of(text, item.span()),
+                        "",
+                        "expected lock version 1 through 4",
+                        "",
+                    ));
+                }
+            },
+        };
+        let listed = root.get("package");
+        let count = listed.and_then(Item::as_array_of_tables).map_or(0, |it| it.len());
+        if count > MOST_PACKAGES {
+            return Err(LockRefused::TooMany { packages: count });
+        }
+        if let Some(item) = listed {
+            if item.as_array_of_tables().is_none() {
+                return Err(bad(
+                    line_of(text, item.span()),
+                    "",
+                    "`package` is not an array of tables",
+                    "",
+                ));
             }
-            if let Some(item) = listed {
-                if item.as_array_of_tables().is_none() {
-                    return Err(bad(line_of(text, item.span()), "", "`package` is not an array of tables", "", alloc));
-                }
+        }
+        let metadata = root.get("metadata").cloned();
+        let rows = LockRows::deserialize(toml_edit::de::Deserializer::from(doc)).map_err(
+            |error: toml_edit::de::Error| {
+                bad(
+                    line_of(text, error.span()),
+                    "",
+                    "has an invalid lockfile field",
+                    &error.to_string(),
+                )
+            },
+        )?;
+        let text_in = |s: &str| String::from(s);
+        // Consumers use a checksum in place of hashing path files or pinning a git commit.
+        let checksum_for = |source: &LockSource, sum: &str, line: usize, name: &str| {
+            if !matches!(source, LockSource::Registry { .. }) {
+                return Err(bad(line, name, "has a checksum on a non-registry package", sum));
             }
-            let metadata = root.get("metadata").cloned();
-            let rows = LockRows::deserialize(toml_edit::de::Deserializer::from(doc)).map_err(|error: toml_edit::de::Error| {
-                bad(line_of(text, error.span()), "", "has an invalid lockfile field", &error.to_string(), alloc)
-            })?;
-            let text_in = |s: &str| String::from(s);
-            // Consumers use a checksum in place of hashing path files or pinning a git commit.
-            let checksum_for = |source: &LockSource<'_>, sum: &str, line: usize, name: &str| {
-                if !matches!(source, LockSource::Registry { .. }) {
-                    return Err(bad(line, name, "has a checksum on a non-registry package", sum, alloc));
-                }
-                if sum.len() != 64 || !sum.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-                    return Err(bad(line, name, "has an invalid SHA-256 checksum", sum, alloc));
-                }
-                Ok(Checksum::Sha256(text_in(sum)))
-            };
-            let mut packages: Vec<LockPackage<'a>> = Vec::new();
-            let mut index = LockIndex { alloc, by_name: CapVec::new(), by_entry: CapVec::new() };
-            let allocation = |error| {
-                let why = match error {
-                    AllocFailure::CapacityOverflow { .. } => "package table capacity overflow",
-                    AllocFailure::Refused { .. } => "package table allocation refused",
+            if sum.len() != 64 || !sum.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                return Err(bad(line, name, "has an invalid SHA-256 checksum", sum));
+            }
+            Ok(Checksum::Sha256(text_in(sum)))
+        };
+        let mut packages: Vec<LockPackage> = Vec::new();
+        let mut index = LockIndex { by_name: Vec::new(), by_entry: Vec::new() };
+        let allocation = |_error: std::collections::TryReserveError| {
+            bad(1, "", "package table allocation refused", "")
+        };
+        packages.try_reserve_exact(count).map_err(allocation)?;
+        let by_name = &mut index.by_name;
+        let by_entry = &mut index.by_entry;
+        by_entry.try_reserve_exact(count).map_err(allocation)?;
+        by_name.try_reserve_exact(count).map_err(allocation)?;
+        // Count forward through packages and then metadata. A line_col per table was quadratic.
+        let mut lines = Lines { at: 0, line: 1 };
+        {
+            for row in &rows.package {
+                let line = lines.at(text, row.span().start);
+                let row = row.get_ref();
+                let Some(name) = row.name.as_deref() else {
+                    return Err(bad(line, "", "has no `name`", ""));
                 };
-                bad(1, "", why, "", alloc)
-            };
-            packages.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
-            let by_name = &mut index.by_name;
-            let by_entry = &mut index.by_entry;
-            by_entry.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
-            by_name.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
-            // Count forward through packages and then metadata. A line_col per table was quadratic.
-            let mut lines = Lines { at: 0, line: 1 };
-            {
-                for row in &rows.package {
-                    let line = lines.at(text, row.span().start);
-                    let row = row.get_ref();
-                    let Some(name) = row.name.as_deref() else { return Err(bad(line, "", "has no `name`", "", alloc)) };
-                    // A lock selector splits on spaces. Invalid names could alias its
-                    // version field or make an otherwise unreferenced package invisible.
-                    if crate::names::package_name(name).is_err() {
-                        return Err(bad(line, name, "has an invalid package name", "", alloc));
-                    }
-                    let Some(spelling) = row.version.as_deref() else { return Err(bad(line, name, "has no `version`", "", alloc)) };
-                    let version = match Version::parse(spelling) {
-                        Ok(version) => version,
-                        Err(_) => return Err(bad(line, name, "has a version that is not semver", spelling, alloc)),
-                    };
-                    let source_text = match row.source.as_deref() {
-                        None => "",
-                        Some(source) => (!source.is_empty()).then_some(source)
-                            .ok_or_else(|| bad(line, name, "expected a nonempty source string", "", alloc))?,
-                    };
-                    let source = source_of(source_text, format, alloc).ok_or_else(|| bad(line, name, "has a source that is no registry, sparse or git source", source_text, alloc))?;
-                    let checksum = match row.checksum.as_deref() {
-                        Some(sum) => checksum_for(&source, sum, line, name)?,
-                        None => Checksum::Absent,
-                    };
-                    // Strict parsing guarantees the spelling equals Version's display, including build metadata.
-                    let entry = EntryKey {
-                        id: LockId(narrow(packages.len())),
-                        spelling: text_in(spelling),
-                        source_base_len: source_key(source_text).0.len(),
-                    };
-                    by_name.push(entry.id);
-                    by_entry.push(entry);
-                    packages.push(LockPackage {
-                        name: text_in(name),
-                        version,
-                        source,
-                        source_text: text_in(source_text),
-                        checksum,
-                        deps: Vec::new(),
-                        line: narrow(line),
-                    });
+                // A lock selector splits on spaces. Invalid names could alias its
+                // version field or make an otherwise unreferenced package invisible.
+                if crate::names::package_name(name).is_err() {
+                    return Err(bad(line, name, "has an invalid package name", ""));
                 }
-            }
-            // Detect duplicate identities even when no dependency names them. Restore file
-            // order within each name before exposing the index through named().
-            let identity = |id: LockId| {
-                packages.get(id.index()).map(|p| (p.name.as_str(), &p.version, p.source_text.as_str()))
-            };
-            let by_name = by_name.as_mut_slice();
-            by_name.sort_unstable_by(|a, b| identity(*a).cmp(&identity(*b)).then(a.cmp(b)));
-            for (&left, &right) in by_name.iter().zip(by_name.iter().skip(1)) {
-                if identity(left) == identity(right) {
-                    let p = packages.get(right.index()).ok_or_else(|| bad(1, "", "invalid package index", "", alloc))?;
-                    let line = usize::try_from(p.line).unwrap_or(usize::MAX);
-                    return Err(bad(line, p.name.as_str(), "repeats a package with the same version and source", p.source_text.as_str(), alloc));
-                }
-            }
-            let name = |id: LockId| packages.get(id.index()).map(|p| p.name.as_str());
-            by_name.sort_unstable_by(|a, b| name(*a).cmp(&name(*b)).then(a.cmp(b)));
-            by_entry.as_mut_slice().sort_unstable_by(|a, b| {
-                name(a.id).cmp(&name(b.id))
-                    .then_with(|| a.spelling.as_str().cmp(b.spelling.as_str()))
-                    .then_with(|| a.source(packages.as_slice()).cmp(&b.source(packages.as_slice())))
-            });
-            let mut lock = Lock { format, packages, index };
-            // Legacy checksums may fill a missing value only for a unique package.
-            if let Some(metadata) = metadata.as_ref() {
-                let Some(table) = metadata.as_table() else {
-                    return Err(bad(line_of(text, metadata.span()), "", "expected a metadata table", "", alloc));
+                let Some(spelling) = row.version.as_deref() else {
+                    return Err(bad(line, name, "has no `version`", ""));
                 };
-                for (key, entry) in table.iter() {
-                    let Some(rest) = key.strip_prefix("checksum ") else { continue };
-                    let line = lines.at(text, entry.span().map_or(0, |span| span.start));
-                    match format.0 {
-                        Some(v) if v >= 3 => return Err(bad(line, rest, "has a `[metadata]` checksum entry in a v3+ lock", rest, alloc)),
-                        Some(_) | None => {}
+                let version = match Version::parse(spelling) {
+                    Ok(version) => version,
+                    Err(_) => {
+                        return Err(bad(line, name, "has a version that is not semver", spelling));
                     }
-                    let Some(sum) = entry.as_str() else { return Err(bad(line, rest, "expected a checksum string", "", alloc)) };
-                    if sum == "<none>" {
-                        continue;
+                };
+                let source_text = match row.source.as_deref() {
+                    None => "",
+                    Some(source) => (!source.is_empty())
+                        .then_some(source)
+                        .ok_or_else(|| bad(line, name, "expected a nonempty source string", ""))?,
+                };
+                let source = source_of(source_text, format).ok_or_else(|| {
+                    bad(
+                        line,
+                        name,
+                        "has a source that is no registry, sparse or git source",
+                        source_text,
+                    )
+                })?;
+                let checksum = match row.checksum.as_deref() {
+                    Some(sum) => checksum_for(&source, sum, line, name)?,
+                    None => Checksum::Absent,
+                };
+                // Strict parsing guarantees the spelling equals Version's display, including build metadata.
+                let entry = EntryKey {
+                    id: LockId(narrow(packages.len())),
+                    spelling: text_in(spelling),
+                    source_base_len: source_key(source_text).0.len(),
+                };
+                by_name.push(entry.id);
+                by_entry.push(entry);
+                packages.push(LockPackage {
+                    name: text_in(name),
+                    version,
+                    source,
+                    source_text: text_in(source_text),
+                    checksum,
+                    deps: Vec::new(),
+                    line: narrow(line),
+                });
+            }
+        }
+        // Detect duplicate identities even when no dependency names them. Restore file
+        // order within each name before exposing the index through named().
+        let identity = |id: LockId| {
+            packages.get(id.index()).map(|p| (p.name.as_str(), &p.version, p.source_text.as_str()))
+        };
+        let by_name = by_name.as_mut_slice();
+        by_name.sort_unstable_by(|a, b| identity(*a).cmp(&identity(*b)).then(a.cmp(b)));
+        for (&left, &right) in by_name.iter().zip(by_name.iter().skip(1)) {
+            if identity(left) == identity(right) {
+                let p = packages
+                    .get(right.index())
+                    .ok_or_else(|| bad(1, "", "invalid package index", ""))?;
+                let line = usize::try_from(p.line).unwrap_or(usize::MAX);
+                return Err(bad(
+                    line,
+                    p.name.as_str(),
+                    "repeats a package with the same version and source",
+                    p.source_text.as_str(),
+                ));
+            }
+        }
+        let name = |id: LockId| packages.get(id.index()).map(|p| p.name.as_str());
+        by_name.sort_unstable_by(|a, b| name(*a).cmp(&name(*b)).then(a.cmp(b)));
+        by_entry.as_mut_slice().sort_unstable_by(|a, b| {
+            name(a.id)
+                .cmp(&name(b.id))
+                .then_with(|| a.spelling.as_str().cmp(b.spelling.as_str()))
+                .then_with(|| a.source(packages.as_slice()).cmp(&b.source(packages.as_slice())))
+        });
+        let mut lock = Lock { format, packages, index };
+        // Legacy checksums may fill a missing value only for a unique package.
+        if let Some(metadata) = metadata.as_ref() {
+            let Some(table) = metadata.as_table() else {
+                return Err(bad(
+                    line_of(text, metadata.span()),
+                    "",
+                    "expected a metadata table",
+                    "",
+                ));
+            };
+            for (key, entry) in table.iter() {
+                let Some(rest) = key.strip_prefix("checksum ") else { continue };
+                let line = lines.at(text, entry.span().map_or(0, |span| span.start));
+                match format.0 {
+                    Some(v) if v >= 3 => {
+                        return Err(bad(
+                            line,
+                            rest,
+                            "has a `[metadata]` checksum entry in a v3+ lock",
+                            rest,
+                        ));
                     }
-                    match lock.select_entry(rest) {
-                        EntryMatch::None => {}
-                        EntryMatch::Ambiguous => {
-                            return Err(bad(line, rest, "matches more than one package in `[metadata]` checksum", rest, alloc));
-                        }
-                        EntryMatch::One(id) => {
-                            let package = lock.packages.get_mut(id.index()).ok_or_else(|| bad(line, rest, "invalid checksum package index", rest, alloc))?;
-                            match package.checksum {
-                                Checksum::Sha256(_) => {
-                                    let why = "has a `[metadata]` checksum that overrides an existing checksum";
-                                    return Err(bad(line, package.name.as_str(), why, rest, alloc));
-                                }
-                                Checksum::Absent => package.checksum = checksum_for(&package.source, sum, line, package.name.as_str())?,
+                    Some(_) | None => {}
+                }
+                let Some(sum) = entry.as_str() else {
+                    return Err(bad(line, rest, "expected a checksum string", ""));
+                };
+                if sum == "<none>" {
+                    continue;
+                }
+                match lock.select_entry(rest) {
+                    EntryMatch::None => {}
+                    EntryMatch::Ambiguous => {
+                        return Err(bad(
+                            line,
+                            rest,
+                            "matches more than one package in `[metadata]` checksum",
+                            rest,
+                        ));
+                    }
+                    EntryMatch::One(id) => {
+                        let package = lock.packages.get_mut(id.index()).ok_or_else(|| {
+                            bad(line, rest, "invalid checksum package index", rest)
+                        })?;
+                        match package.checksum {
+                            Checksum::Sha256(_) => {
+                                let why = "has a `[metadata]` checksum that overrides an existing checksum";
+                                return Err(bad(line, package.name.as_str(), why, rest));
+                            }
+                            Checksum::Absent => {
+                                package.checksum =
+                                    checksum_for(&package.source, sum, line, package.name.as_str())?
                             }
                         }
                     }
                 }
             }
-            // Resolve the typed selectors only after the complete package index exists.
-            for (at, row) in rows.package.iter().enumerate() {
-                let Some(entries) = row.get_ref().dependencies.as_ref() else { continue };
-                let mut found = Vec::with_capacity(entries.len().min(crate::MAX_INITIAL_CAPACITY));
-                for dep in entries.iter() {
-                    let entry = dep.as_str();
-                    match lock.entry(entry) {
-                        Some(id) => found.push(id),
-                        None => {
-                            let package = lock.packages.get(at).ok_or_else(|| bad(1, "", "invalid dependency owner", entry, alloc))?;
-                            return Err(LockRefused::Dangling { line: package.line, package: package.name.clone(), dep: text_in(entry) });
-                        }
+        }
+        // Resolve the typed selectors only after the complete package index exists.
+        for (at, row) in rows.package.iter().enumerate() {
+            let Some(entries) = row.get_ref().dependencies.as_ref() else { continue };
+            let mut found = Vec::with_capacity(entries.len().min(crate::MAX_INITIAL_CAPACITY));
+            for dep in entries.iter() {
+                let entry = dep.as_str();
+                match lock.entry(entry) {
+                    Some(id) => found.push(id),
+                    None => {
+                        let package = lock
+                            .packages
+                            .get(at)
+                            .ok_or_else(|| bad(1, "", "invalid dependency owner", entry))?;
+                        return Err(LockRefused::Dangling {
+                            line: package.line,
+                            package: package.name.clone(),
+                            dep: text_in(entry),
+                        });
                     }
                 }
-                found.sort_unstable();
-                found.dedup();
-                lock.packages.get_mut(at).ok_or_else(|| bad(1, "", "invalid dependency owner", "", alloc))?.deps = found;
             }
-            Ok(lock)
+            found.sort_unstable();
+            found.dedup();
+            lock.packages
+                .get_mut(at)
+                .ok_or_else(|| bad(1, "", "invalid dependency owner", ""))?
+                .deps = found;
+        }
+        Ok(lock)
     }
 
     /// Every package named `name`, in the file's order.
     pub fn named<'s>(&'s self, name: &'s str) -> impl Iterator<Item = LockId> + 's {
-        let start = self.index.by_name.partition_point(|id| self.get_package(*id).is_some_and(|p| p.name.as_str() < name));
-        self.index.by_name.iter().skip(start).copied().take_while(move |id| self.get_package(*id).is_some_and(|p| p.name.as_str() == name))
+        let start = self
+            .index
+            .by_name
+            .partition_point(|id| self.get_package(*id).is_some_and(|p| p.name.as_str() < name));
+        self.index
+            .by_name
+            .iter()
+            .skip(start)
+            .copied()
+            .take_while(move |id| self.get_package(*id).is_some_and(|p| p.name.as_str() == name))
     }
 
     /// Look up an id supplied by a caller or decoded from a record.
     /// An in-range id still needs to belong to this lock's package order.
-    pub fn get_package(&self, id: LockId) -> Option<&LockPackage<'a>> {
+    pub fn get_package(&self, id: LockId) -> Option<&LockPackage> {
         self.packages.get(id.index())
     }
 
@@ -423,10 +512,12 @@ impl<'a> Lock<'a> {
     /// # Panics
     ///
     /// An out-of-range id violates this accessor's precondition.
-    pub fn package(&self, id: LockId) -> &LockPackage<'a> {
+    pub fn package(&self, id: LockId) -> &LockPackage {
         match self.get_package(id) {
             Some(package) => package,
-            None => panic!("invalid LockId {} for a lock with {} packages", id.0, self.packages.len()),
+            None => {
+                panic!("invalid LockId {} for a lock with {} packages", id.0, self.packages.len())
+            }
         }
     }
 
@@ -442,14 +533,16 @@ impl<'a> Lock<'a> {
     fn select_entry(&self, entry: &str) -> EntryMatch {
         let Some((name, version, source)) = split_entry(entry) else { return EntryMatch::None };
         let wanted = source.map(source_key);
-        let compare = |row: &EntryKey<'a>| {
+        let compare = |row: &EntryKey| {
             let Some(package) = self.get_package(row.id) else { return core::cmp::Ordering::Less };
             let order = package.name.as_str().cmp(name);
             let Some(version) = version else { return order };
             let order = order.then_with(|| row.spelling.as_str().cmp(version));
             let Some((base, full)) = wanted else { return order };
             order.then_with(|| {
-                let Some((candidate, written)) = row.source(self.packages.as_slice()) else { return core::cmp::Ordering::Less };
+                let Some((candidate, written)) = row.source(self.packages.as_slice()) else {
+                    return core::cmp::Ordering::Less;
+                };
                 let order = candidate.cmp(base);
                 if base == full { order } else { order.then_with(|| written.cmp(full)) }
             })
@@ -490,14 +583,25 @@ impl Lines {
             self.line = 1;
         }
         // The cursor never exceeds offset, and a lock has at most MOST_LOCK_BYTES newlines.
-        self.line += text.as_bytes().iter().skip(self.at).take(offset.saturating_sub(self.at)).filter(|&&b| b == b'\n').count();
+        self.line += text
+            .as_bytes()
+            .iter()
+            .skip(self.at)
+            .take(offset.saturating_sub(self.at))
+            .filter(|&&b| b == b'\n')
+            .count();
         self.at = offset;
         self.line
     }
 }
 
-fn bad<'a>(line: usize, package: &str, why: &'static str, value: &str, alloc: Alloc<'a>) -> LockRefused<'a> {
-    LockRefused::Bad { line: narrow(line), package: String::from(package), why, value: String::from(value) }
+fn bad(line: usize, package: &str, why: &'static str, value: &str) -> LockRefused {
+    LockRefused::Bad {
+        line: narrow(line),
+        package: String::from(package),
+        why,
+        value: String::from(value),
+    }
 }
 
 fn narrow(n: usize) -> u32 {
@@ -543,7 +647,7 @@ pub fn is_git_commit(commit: &str) -> bool {
 }
 
 /// A requested revision can also be a short hash or a case-sensitive symbolic name.
-pub(crate) fn git_rev<'a>(mut rev: Text<'a>) -> Text<'a> {
+pub(crate) fn git_rev(mut rev: String) -> String {
     if is_git_oid(rev.as_str()) {
         rev.as_mut_str().make_ascii_lowercase();
     }
@@ -556,12 +660,20 @@ pub fn is_git_url(url: &str) -> bool {
     let Some((scheme, rest)) = url.split_once(":/") else { return false };
     if !scheme.starts_with(|c: char| c.is_ascii_alphabetic())
         || !scheme.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
-        || rest.contains(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '?' | '#' | '\\' | '<' | '>' | '"' | '{' | '}' | '|' | '^' | '`'))
+        || rest.contains(|c: char| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '?' | '#' | '\\' | '<' | '>' | '"' | '{' | '}' | '|' | '^' | '`')
+        })
     {
         return false;
     }
     for escape in rest.split('%').skip(1) {
-        if !escape.as_bytes().get(..2).is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit)) {
+        if !escape
+            .as_bytes()
+            .get(..2)
+            .is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit))
+        {
             return false;
         }
     }
@@ -579,7 +691,11 @@ pub fn is_git_url(url: &str) -> bool {
         }
     }
     let server = match authority.split_once('@') {
-        Some((user, host)) if !user.is_empty() && !host.contains('@') && !user.contains(['[', ']']) => host,
+        Some((user, host))
+            if !user.is_empty() && !host.contains('@') && !user.contains(['[', ']']) =>
+        {
+            host
+        }
         Some(_) => return false,
         None => authority,
     };
@@ -591,7 +707,11 @@ pub fn is_git_url(url: &str) -> bool {
         tail
     } else {
         let host = server.split(':').next().unwrap_or("");
-        if host.is_empty() || host.starts_with('.') || host.contains("..") || host.contains(['[', ']', '%']) {
+        if host.is_empty()
+            || host.starts_with('.')
+            || host.contains("..")
+            || host.contains(['[', ']', '%'])
+        {
             return false;
         }
         let Some(tail) = server.strip_prefix(host) else { return false };
@@ -599,12 +719,15 @@ pub fn is_git_url(url: &str) -> bool {
     };
     match tail.strip_prefix(':') {
         None => tail.is_empty(),
-        Some(port) => port.bytes().all(|b| b.is_ascii_digit()) && matches!(port.parse::<u16>(), Ok(1..=u16::MAX)),
+        Some(port) => {
+            port.bytes().all(|b| b.is_ascii_digit())
+                && matches!(port.parse::<u16>(), Ok(1..=u16::MAX))
+        }
     }
 }
 
 /// Use the same repository spelling for a dependency and its lock entry.
-pub fn git_url<'a>(url: &str, alloc: Alloc<'a>) -> Option<Text<'a>> {
+pub fn git_url(url: &str) -> Option<String> {
     if !is_git_url(url) {
         return None;
     }
@@ -625,7 +748,7 @@ pub fn git_url<'a>(url: &str, alloc: Alloc<'a>) -> Option<Text<'a>> {
 }
 
 /// `source` as written read, `Path` for none; `None` when it is no source cargo writes.
-fn source_of<'a>(source: &str, format: LockFormat, alloc: Alloc<'a>) -> Option<LockSource<'a>> {
+fn source_of(source: &str, format: LockFormat) -> Option<LockSource> {
     if source.is_empty() {
         return Some(LockSource::Path);
     }
@@ -636,7 +759,10 @@ fn source_of<'a>(source: &str, format: LockFormat, alloc: Alloc<'a>) -> Option<L
         if !is_git_url(base) || url.contains(|ch: char| ch.is_control() || ch.is_whitespace()) {
             return None;
         }
-        return Some(LockSource::Registry { url: String::from(url), sparse: source.starts_with("sparse+") });
+        return Some(LockSource::Registry {
+            url: String::from(url),
+            sparse: source.starts_with("sparse+"),
+        });
     }
     let rest = source.strip_prefix("git+")?;
     let (rest, commit) = rest.split_once('#')?;
@@ -647,7 +773,7 @@ fn source_of<'a>(source: &str, format: LockFormat, alloc: Alloc<'a>) -> Option<L
     if !is_git_commit(commit) {
         return None;
     }
-    let url = git_url(url, alloc)?;
+    let url = git_url(url)?;
     let reference = if let Some(pair) = query {
         let (key, value) = pair.split_once('=')?;
         if value.is_empty() || value.contains(['&', '?']) || value.contains(char::is_whitespace) {
@@ -697,24 +823,30 @@ mod tests {
     use alloc::string::String;
     use alloc::{format, vec};
 
-    use super::{Checksum, GitReference, Lock, LockFormat, LockRefused, LockSource, MOST_LOCK_BYTES};
+    use super::{
+        Checksum, GitReference, Lock, LockFormat, LockRefused, LockSource, MOST_LOCK_BYTES,
+    };
 
     const OID: &str = "0123456789abcdef0123456789abcdef01234567";
 
-    fn read_git(source: &str) -> Result<Lock<'static>, LockRefused<'static>> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let text = format!("version = 4\n[[package]]\nname = 'lib'\nversion = '1.0.0'\nsource = 'git+{source}'");
-        Lock::read(text.as_bytes(), alloc)
+    fn read_git(source: &str) -> Result<Lock, LockRefused> {
+        let text = format!(
+            "version = 4\n[[package]]\nname = 'lib'\nversion = '1.0.0'\nsource = 'git+{source}'"
+        );
+        Lock::read(text.as_bytes())
     }
 
     #[test]
-    fn git_fragments_are_whole_canonical_ids_but_revisions_are_selectors() -> Result<(), LockRefused<'static>> {
+    fn git_fragments_are_whole_canonical_ids_but_revisions_are_selectors() -> Result<(), LockRefused>
+    {
         for n in [40, 64] {
             let oid = "af".repeat(n / 2);
             let upper = oid.to_ascii_uppercase();
             let lock = read_git(&format!("https://host/repo?rev={upper}#{oid}"))?;
-            assert!(matches!(&lock.packages[0].source, LockSource::Git { reference: GitReference::Rev(rev), commit, .. }
-                if rev.as_str() == oid.as_str() && commit.as_str() == oid.as_str()));
+            assert!(
+                matches!(&lock.packages[0].source, LockSource::Git { reference: GitReference::Rev(rev), commit, .. }
+                if rev.as_str() == oid.as_str() && commit.as_str() == oid.as_str())
+            );
             for bad in [upper, format!("{}g", &oid[1..]), format!("{}é", &oid[2..])] {
                 assert!(read_git(&format!("https://host/repo#{bad}")).is_err());
             }
@@ -727,34 +859,68 @@ mod tests {
     }
 
     #[test]
-    fn git_urls_check_hosts_and_preserve_the_original_lock_source() -> Result<(), LockRefused<'static>> {
+    fn git_urls_check_hosts_and_preserve_the_original_lock_source() -> Result<(), LockRefused> {
         for bad in [
-            "", "repo", "://host", "https://", "https:///repo", "https://host:bad/repo", "https://ho st/repo",
-            "https://host/%x", "https://host/repo#extra", "https://host/repo?", "https://host/repo?rev=",
-            "https://host/repo?branch=main&", "https://host/repo?tag=x&rev=y", "https://host/repo?tag=%00",
-            "file:", "file:/", "file://", "file:///", "file:////", "file://host", "file://host/", "file://host//",
-            "file:/tmp/ repo", "file:/tmp/%x", "https:/repo", "https://ho%2Fst/repo", "ssh://git@ho%00st/repo",
-            "file://ho%20st/repo", "https://ho%73t/repo",
-            "https://%2F/repo", "https://%00/repo", "https://%20/repo", "https://[u]@host/repo",
+            "",
+            "repo",
+            "://host",
+            "https://",
+            "https:///repo",
+            "https://host:bad/repo",
+            "https://ho st/repo",
+            "https://host/%x",
+            "https://host/repo#extra",
+            "https://host/repo?",
+            "https://host/repo?rev=",
+            "https://host/repo?branch=main&",
+            "https://host/repo?tag=x&rev=y",
+            "https://host/repo?tag=%00",
+            "file:",
+            "file:/",
+            "file://",
+            "file:///",
+            "file:////",
+            "file://host",
+            "file://host/",
+            "file://host//",
+            "file:/tmp/ repo",
+            "file:/tmp/%x",
+            "https:/repo",
+            "https://ho%2Fst/repo",
+            "ssh://git@ho%00st/repo",
+            "file://ho%20st/repo",
+            "https://ho%73t/repo",
+            "https://%2F/repo",
+            "https://%00/repo",
+            "https://%20/repo",
+            "https://[u]@host/repo",
         ] {
             assert!(read_git(&format!("{bad}#{OID}")).is_err(), "{bad}");
         }
-        for url in ["file:///repo", "file://host/repo", "ssh://git@host:22/repo", "https://[::1]/repo", "ssh://a%40b@host/a%20b"] {
+        for url in [
+            "file:///repo",
+            "file://host/repo",
+            "ssh://git@host:22/repo",
+            "https://[::1]/repo",
+            "ssh://a%40b@host/a%20b",
+        ] {
             assert!(read_git(&format!("{url}#{OID}")).is_ok());
         }
-        for spelling in ["file:/tmp/repo", "file:///tmp/repo", "FILE:/tmp/repo", "File:///tmp/repo"] {
+        for spelling in ["file:/tmp/repo", "file:///tmp/repo", "FILE:/tmp/repo", "File:///tmp/repo"]
+        {
             let source = format!("{spelling}?branch=main#{OID}");
             let lock = read_git(&source)?;
             let package = &lock.packages[0];
             assert_eq!(package.source_text.as_str(), format!("git+{source}"));
-            assert!(matches!(&package.source, LockSource::Git { url, .. } if url.as_str() == "file:///tmp/repo"));
+            assert!(
+                matches!(&package.source, LockSource::Git { url, .. } if url.as_str() == "file:///tmp/repo")
+            );
         }
         Ok(())
     }
 
     #[test]
     fn crates_io_index_identity_ignores_trailing_slashes_only() {
-        let alloc = blaze_own::testing::heap().alloc();
         for (source, expected) in [
             ("registry+https://github.com/rust-lang/crates.io-index/", true),
             ("sparse+https://index.crates.io", true),
@@ -762,25 +928,31 @@ mod tests {
             ("sparse+https://index.crates.io/other/", false),
             ("sparse+https://index.crates.io.example/", false),
         ] {
-            assert_eq!(super::source_of(source, LockFormat(Some(4)), alloc).map(|s| s.is_crates_io()), Some(expected));
+            assert_eq!(
+                super::source_of(source, LockFormat(Some(4))).map(|s| s.is_crates_io()),
+                Some(expected)
+            );
         }
     }
 
     #[test]
-    fn git_query_decoding_depends_on_format_and_preserves_selectors() -> Result<(), LockRefused<'static>> {
-        let alloc = blaze_own::testing::heap().alloc();
+    fn git_query_decoding_depends_on_format_and_preserves_selectors() -> Result<(), LockRefused> {
         let raw = "topic%2Fone%2Btwo%26three+%C3%A9";
         for (format, expected) in [(3, raw), (4, "topic/one+two&three é")] {
             let base = format!("git+https://host/repo?branch={raw}");
-            let text = format!("version = {format}\n[[package]]\nname = 'lib'\nversion = '1.0.0'\nsource = '{base}#{OID}'");
-            let lock = Lock::read(text.as_bytes(), alloc)?;
+            let text = format!(
+                "version = {format}\n[[package]]\nname = 'lib'\nversion = '1.0.0'\nsource = '{base}#{OID}'"
+            );
+            let lock = Lock::read(text.as_bytes())?;
             assert_eq!(lock.entry(&format!("lib 1.0.0 ({base})")), Some(super::LockId(0)));
-            assert!(matches!(&lock.package(super::LockId(0)).source, LockSource::Git { reference: GitReference::Branch(branch), .. }
-                if branch.as_str() == expected));
+            assert!(
+                matches!(&lock.package(super::LockId(0)).source, LockSource::Git { reference: GitReference::Branch(branch), .. }
+                if branch.as_str() == expected)
+            );
         }
         for invalid in ["%", "%fg", "%ff"] {
             let source = format!("git+https://host/repo?tag={invalid}#{OID}");
-            assert!(super::source_of(&source, LockFormat(Some(4)), alloc).is_none());
+            assert!(super::source_of(&source, LockFormat(Some(4))).is_none());
         }
         Ok(())
     }
@@ -822,25 +994,27 @@ source = "git+https://github.com/o/tool?rev=abc123#abc123def456abc123def456abc12
 "#;
 
     #[test]
-    fn lock_indexes_release_on_success_and_early_refusal() {
-        let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
-        let erased = blaze_own::Erased::new(&counting);
-        assert!(Lock::read(LOCK.as_bytes(), erased.handle()).is_ok());
-        counting.assert_empty();
+    fn lock_index_read_refuses_partial_rows() {
+        assert!(Lock::read(LOCK.as_bytes()).is_ok());
         let malformed = b"[[package]]\nname='one'\nversion='1.0.0'\n[[package]]\nname='two'";
-        assert!(matches!(Lock::read(malformed, erased.handle()), Err(LockRefused::Bad { .. })));
-        counting.assert_empty();
+        assert!(matches!(Lock::read(malformed), Err(LockRefused::Bad { .. })));
     }
 
     #[test]
-    fn a_lock_reads_with_its_sources_checksums_and_entries() -> Result<(), LockRefused<'static>> {
-        let lock = Lock::read(LOCK.as_bytes(), blaze_own::testing::heap().alloc())?;
+    fn a_lock_reads_with_its_sources_checksums_and_entries() -> Result<(), LockRefused> {
+        let lock = Lock::read(LOCK.as_bytes())?;
         assert_eq!(lock.format, LockFormat(Some(4)));
         assert_eq!(lock.packages.len(), 5);
         let app = &lock.packages[0];
         assert_eq!(app.source, LockSource::Path);
-        let names = app.deps.iter().map(|id| lock.get_package(*id).map(|p| format!("{} {}", p.name, p.version)));
-        assert!(names.eq(["rand 0.7.3", "rand 0.8.5", "serde 1.0.200", "tool 0.3.0"].map(|name| Some(name.to_owned()))));
+        let names = app
+            .deps
+            .iter()
+            .map(|id| lock.get_package(*id).map(|p| format!("{} {}", p.name, p.version)));
+        assert!(
+            names.eq(["rand 0.7.3", "rand 0.8.5", "serde 1.0.200", "tool 0.3.0"]
+                .map(|name| Some(name.to_owned())))
+        );
         assert!(lock.packages[1].source.is_crates_io());
         assert!(matches!(&lock.packages[1].checksum, Checksum::Sha256(sum) if sum.len() == 64));
         assert!(matches!(&lock.packages[3].source, LockSource::Registry { sparse: true, .. }));
@@ -852,25 +1026,35 @@ source = "git+https://github.com/o/tool?rev=abc123#abc123def456abc123def456abc12
                     ("https://github.com/o/tool", "abc123", "abc123def456abc123def456abc123def456abcd")
         ));
         assert_eq!(lock.named("rand").count(), 2);
-        assert_eq!(lock.entry("rand"), None, "two packages named rand: an entry by name alone is ambiguous");
+        assert_eq!(
+            lock.entry("rand"),
+            None,
+            "two packages named rand: an entry by name alone is ambiguous"
+        );
         Ok(())
     }
 
     #[test]
-    fn indexed_selectors_preserve_file_order_and_exact_identity() -> Result<(), Box<dyn core::error::Error>> {
+    fn indexed_selectors_preserve_file_order_and_exact_identity()
+    -> Result<(), Box<dyn core::error::Error>> {
         use core::fmt::Write;
 
         const N: usize = 1024;
-        let mut text = String::from("version = 4\n[[package]]\nname = 'app'\nversion = '1.0.0'\ndependencies = [\n");
+        let mut text = String::from(
+            "version = 4\n[[package]]\nname = 'app'\nversion = '1.0.0'\ndependencies = [\n",
+        );
         for i in 0..N {
             writeln!(text, "'lib 1.0.{i}', 'lib 2.0.0 (git+https://git/{i})',")?;
         }
         text.push_str("]\n");
         for i in (0..N).rev() {
             writeln!(text, "[[package]]\nname = 'lib'\nversion = '1.0.{i}'")?;
-            writeln!(text, "[[package]]\nname = 'lib'\nversion = '2.0.0'\nsource = 'git+https://git/{i}#{OID}'")?;
+            writeln!(
+                text,
+                "[[package]]\nname = 'lib'\nversion = '2.0.0'\nsource = 'git+https://git/{i}#{OID}'"
+            )?;
         }
-        let lock = Lock::read(text.as_bytes(), blaze_own::testing::heap().alloc())?;
+        let lock = Lock::read(text.as_bytes())?;
         assert!(lock.named("lib").map(|id| id.index()).eq(1..=2 * N));
         assert!(lock.packages[0].deps.iter().map(|id| id.index()).eq(1..=2 * N));
         assert_eq!(lock.entry("lib"), None);
@@ -880,36 +1064,63 @@ source = "git+https://github.com/o/tool?rev=abc123#abc123def456abc123def456abc12
         for i in 0..N {
             let at = 2 * (N - i);
             assert_eq!(lock.entry(&format!("lib 1.0.{i}")).map(|id| id.index()), Some(at - 1));
-            assert_eq!(lock.entry(&format!("lib 2.0.0 (git+https://git/{i}#{OID})")).map(|id| id.index()), Some(at));
+            assert_eq!(
+                lock.entry(&format!("lib 2.0.0 (git+https://git/{i}#{OID})")).map(|id| id.index()),
+                Some(at)
+            );
         }
         Ok(())
     }
 
     #[test]
-    fn only_git_commits_can_be_omitted_and_ambiguous_commits_never_win() -> Result<(), Box<dyn core::error::Error>> {
+    fn only_git_commits_can_be_omitted_and_ambiguous_commits_never_win()
+    -> Result<(), Box<dyn core::error::Error>> {
         use core::fmt::Write;
 
         let mut text = String::new();
-        for source in ["git+https://host/repo#bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "registry+https://host/index#c", "git+https://host/repo#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] {
-            writeln!(text, "[[package]]\nname = 'lib'\nversion = '1.0.0-rc+01'\nsource = '{source}'")?;
+        for source in [
+            "git+https://host/repo#bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "registry+https://host/index#c",
+            "git+https://host/repo#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ] {
+            writeln!(
+                text,
+                "[[package]]\nname = 'lib'\nversion = '1.0.0-rc+01'\nsource = '{source}'"
+            )?;
         }
-        let lock = Lock::read(text.as_bytes(), blaze_own::testing::heap().alloc())?;
-        assert!(matches!(lock.select_entry("lib 1.0.0-rc+01 (git+https://host/repo)"), super::EntryMatch::Ambiguous));
-        assert_eq!(lock.entry("lib 1.0.0-rc+01 (git+https://host/repo#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"), Some(super::LockId(2)));
-        assert_eq!(lock.entry("lib 1.0.0-rc+01 (registry+https://host/index#c)"), Some(super::LockId(1)));
+        let lock = Lock::read(text.as_bytes())?;
+        assert!(matches!(
+            lock.select_entry("lib 1.0.0-rc+01 (git+https://host/repo)"),
+            super::EntryMatch::Ambiguous
+        ));
+        assert_eq!(
+            lock.entry(
+                "lib 1.0.0-rc+01 (git+https://host/repo#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
+            ),
+            Some(super::LockId(2))
+        );
+        assert_eq!(
+            lock.entry("lib 1.0.0-rc+01 (registry+https://host/index#c)"),
+            Some(super::LockId(1))
+        );
         assert_eq!(lock.entry("lib 1.0.0-rc+01 (registry+https://host/index)"), None);
-        assert_eq!(lock.entry("lib 1.0.0-rc (git+https://host/repo#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"), None);
+        assert_eq!(
+            lock.entry(
+                "lib 1.0.0-rc (git+https://host/repo#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
+            ),
+            None
+        );
         Ok(())
     }
 
     const LEGACY: [&str; 3] = ["", "version = 1", "version = 2"];
     const SUM: &str = "6a6b1679d49b24bbfe0c803429aa1874472f50d9b363131f0e89fc356b544d03";
-    const RAND_073: &str = "[[package]]\nname = 'rand'\nversion = '0.7.3'\nsource = 'registry+https://example.org'";
+    const RAND_073: &str =
+        "[[package]]\nname = 'rand'\nversion = '0.7.3'\nsource = 'registry+https://example.org'";
     const RAND_085: &str = "[[package]]\nname = 'rand'\nversion = '0.8.5'";
 
     #[test]
     fn malformed_toml_never_yields_a_partial_lock() {
-        let alloc = blaze_own::testing::heap().alloc();
         for tail in [
             "[[package]",
             "[[package]]\nname = 'unterminated",
@@ -919,15 +1130,14 @@ source = "git+https://github.com/o/tool?rev=abc123#abc123def456abc123def456abc12
             "other = 9223372036854775808",
         ] {
             let text = format!("{RAND_073}\n{tail}");
-            assert!(matches!(Lock::read(text.as_bytes(), alloc), Err(LockRefused::NotToml(_))), "{tail}");
+            assert!(matches!(Lock::read(text.as_bytes()), Err(LockRefused::NotToml(_))), "{tail}");
         }
         let deep = format!("{RAND_073}\nother = {}0{}", "[".repeat(4096), "]".repeat(4096));
-        assert!(matches!(Lock::read(deep.as_bytes(), alloc), Err(LockRefused::NotToml(_))));
+        assert!(matches!(Lock::read(deep.as_bytes()), Err(LockRefused::NotToml(_))));
     }
 
     #[test]
     fn invalid_fields_and_duplicate_identities_are_refused_even_without_edges() {
-        let alloc = blaze_own::testing::heap().alloc();
         for text in [
             "version = 4294967296",
             "metadata = []",
@@ -943,80 +1153,103 @@ source = "git+https://github.com/o/tool?rev=abc123#abc123def456abc123def456abc12
             "[[package]]\nname = 'lib'\nversion = '18446744073709551616.0.0'",
             "[[package]]\nname = 'lib'\nversion = '1.0.0'\ndependencies = [1]",
         ] {
-            assert!(matches!(Lock::read(text.as_bytes(), alloc), Err(LockRefused::Bad { .. })), "{text}");
+            assert!(matches!(Lock::read(text.as_bytes()), Err(LockRefused::Bad { .. })), "{text}");
         }
         let duplicate = format!("{RAND_073}\n{RAND_073}");
-        assert!(matches!(Lock::read(duplicate.as_bytes(), alloc), Err(LockRefused::Bad { line: 5, .. })));
+        assert!(matches!(Lock::read(duplicate.as_bytes()), Err(LockRefused::Bad { line: 5, .. })));
     }
 
     #[test]
-    fn registry_sources_need_a_url_and_preserve_selector_suffixes() -> Result<(), LockRefused<'static>> {
-        let alloc = blaze_own::testing::heap().alloc();
+    fn registry_sources_need_a_url_and_preserve_selector_suffixes() -> Result<(), LockRefused> {
         for prefix in ["registry+", "sparse+"] {
-            for url in ["", "relative", "https://", "https://host:70000", "https://host/i?x=bad value", "https://host/#\\u0000"] {
+            for url in [
+                "",
+                "relative",
+                "https://",
+                "https://host:70000",
+                "https://host/i?x=bad value",
+                "https://host/#\\u0000",
+            ] {
                 let text = format!("{RAND_085}\nsource = \"{prefix}{url}\"");
-                assert!(matches!(Lock::read(text.as_bytes(), alloc), Err(LockRefused::Bad { .. })), "{text}");
+                assert!(
+                    matches!(Lock::read(text.as_bytes()), Err(LockRefused::Bad { .. })),
+                    "{text}"
+                );
             }
             let source = format!("{prefix}https://host/index?x=1#ref");
             let text = format!("{RAND_085}\nsource = '{source}'");
-            let lock = Lock::read(text.as_bytes(), alloc)?;
+            let lock = Lock::read(text.as_bytes())?;
             assert_eq!(lock.entry(&format!("rand 0.8.5 ({source})")), Some(super::LockId(0)));
         }
         Ok(())
     }
 
     #[test]
-    fn legacy_metadata_fills_only_the_selected_package() -> Result<(), LockRefused<'static>> {
+    fn legacy_metadata_fills_only_the_selected_package() -> Result<(), LockRefused> {
         for header in LEGACY {
-            let text = format!(r#"{header}
+            let text = format!(
+                r#"{header}
 {RAND_073}
 {RAND_085}
 [metadata]
 "checksum stale" = "unused"
 "checksum rand" = "<none>"
 "checksum rand 0.7.3 (registry+https://example.org)" = "{SUM}"
-"#);
-            let lock = Lock::read(text.as_bytes(), blaze_own::testing::heap().alloc())?;
-            assert!(matches!(&lock.packages[0].checksum, Checksum::Sha256(sum) if sum.as_str() == SUM));
+"#
+            );
+            let lock = Lock::read(text.as_bytes())?;
+            assert!(
+                matches!(&lock.packages[0].checksum, Checksum::Sha256(sum) if sum.as_str() == SUM)
+            );
             assert_eq!(lock.packages[1].checksum, Checksum::Absent);
         }
         Ok(())
     }
 
     #[test]
-    fn legacy_metadata_refuses_an_ambiguous_entry() -> Result<(), LockRefused<'static>> {
-        let alloc = blaze_own::testing::heap().alloc();
+    fn legacy_metadata_refuses_an_ambiguous_entry() -> Result<(), LockRefused> {
         for header in LEGACY {
             let packages = format!("{header}\n{RAND_073}\n{RAND_085}");
-            let lock = Lock::read(packages.as_bytes(), alloc)?;
+            let lock = Lock::read(packages.as_bytes())?;
             assert_eq!(lock.entry("rand"), None);
             let text = format!("{packages}\n[metadata]\n\"checksum rand\" = 'abc'");
             let why = "matches more than one package in `[metadata]` checksum";
-            assert_eq!(Lock::read(text.as_bytes(), alloc).err(), Some(super::bad(10, "rand", why, "rand", alloc)));
+            assert_eq!(
+                Lock::read(text.as_bytes()).err(),
+                Some(super::bad(10, "rand", why, "rand"))
+            );
         }
         Ok(())
     }
 
     #[test]
     fn legacy_metadata_cannot_replace_an_inline_checksum() {
-        let alloc = blaze_own::testing::heap().alloc();
         for header in LEGACY {
-            let text = format!("{header}\n{RAND_073}\nchecksum = '{SUM}'\n[metadata]\n\"checksum rand 0.7.3\" = 'def'");
+            let text = format!(
+                "{header}\n{RAND_073}\nchecksum = '{SUM}'\n[metadata]\n\"checksum rand 0.7.3\" = 'def'"
+            );
             let why = "has a `[metadata]` checksum that overrides an existing checksum";
-            assert_eq!(Lock::read(text.as_bytes(), alloc).err(), Some(super::bad(8, "rand", why, "rand 0.7.3", alloc)));
+            assert_eq!(
+                Lock::read(text.as_bytes()).err(),
+                Some(super::bad(8, "rand", why, "rand 0.7.3"))
+            );
         }
     }
 
     #[test]
     fn modern_locks_refuse_metadata_checksums_on_the_entry_line() {
-        let alloc = blaze_own::testing::heap().alloc();
         for version in [3, 4] {
             let valid = format!("checksum = '{SUM}'");
             for inline in ["", valid.as_str()] {
                 for sum in ["def", "<none>"] {
-                    let text = format!("version = {version}\n{RAND_073}\n{inline}\n[metadata]\nother = 'ok'\n\"checksum rand\" = '{sum}'");
+                    let text = format!(
+                        "version = {version}\n{RAND_073}\n{inline}\n[metadata]\nother = 'ok'\n\"checksum rand\" = '{sum}'"
+                    );
                     let why = "has a `[metadata]` checksum entry in a v3+ lock";
-                    assert_eq!(Lock::read(text.as_bytes(), alloc).err(), Some(super::bad(9, "rand", why, "rand", alloc)));
+                    assert_eq!(
+                        Lock::read(text.as_bytes()).err(),
+                        Some(super::bad(9, "rand", why, "rand"))
+                    );
                 }
             }
         }
@@ -1025,7 +1258,7 @@ source = "git+https://github.com/o/tool?rev=abc123#abc123def456abc123def456abc12
     #[test]
     fn a_dangling_entry_is_refused_with_its_line() {
         let text = "version = 3\n\n[[package]]\nname = \"a\"\nversion = \"1.0.0\"\ndependencies = [\"nope\"]\n";
-        match Lock::read(text.as_bytes(), blaze_own::testing::heap().alloc()) {
+        match Lock::read(text.as_bytes()) {
             Err(LockRefused::Dangling { line, package, dep }) => {
                 assert_eq!((line, package.as_str(), dep.as_str()), (3, "a", "nope"));
             }
@@ -1037,6 +1270,6 @@ source = "git+https://github.com/o/tool?rev=abc123#abc123def456abc123def456abc12
     #[test]
     fn a_lock_past_the_bound_is_refused_before_decoding() {
         let text = vec![b' '; MOST_LOCK_BYTES + 1];
-        assert!(matches!(Lock::read(&text, blaze_own::testing::heap().alloc()), Err(LockRefused::TooBig { .. })));
+        assert!(matches!(Lock::read(&text), Err(LockRefused::TooBig { .. })));
     }
 }

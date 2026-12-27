@@ -18,11 +18,10 @@
 
 use core::num::NonZeroU32;
 
-use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
 use toml_edit::{Document, Item};
 
-use super::{LayoutError, ManifestId, Span, Text};
+use super::{LayoutError, ManifestId, Span};
 
 /// A built-in root profile a command builds with: `run` and `test` take `Dev`, `export` takes
 /// `Release`.
@@ -160,9 +159,9 @@ pub struct PackageProfile {
 
 /// One `[profile.<name>]` table as parsed from the workspace root manifest.
 #[derive(Clone, PartialEq, Eq)]
-pub struct ProfileTable<'a> {
-    pub name: Text<'a>,
-    pub inherits: Option<Text<'a>>,
+pub struct ProfileTable {
+    pub name: String,
+    pub inherits: Option<String>,
     pub opt_level: Option<OptLevel>,
     pub debug: Option<DebugInfo>,
     pub lto: Option<Lto>,
@@ -171,43 +170,67 @@ pub struct ProfileTable<'a> {
     /// `[profile.<name>.package."*"]`, if written.
     pub wildcard_package: Option<PackageProfile>,
     /// `[profile.<name>.package.<pkg>]` overrides, sorted by package spec.
-    pub packages: BTreeMap<Text<'a>, PackageProfile>,
+    pub packages: BTreeMap<String, PackageProfile>,
     pub span: Span,
 }
 
 /// Why parsing or validating `[profile.*]` tables failed.
-pub enum ProfileError<'a> {
+pub enum ProfileError {
     /// The manifest is no TOML, or a table/value has the wrong TOML type.
-    Layout(LayoutError<'a>),
+    Layout(LayoutError),
     /// An `opt-level` integer or string outside `0..=3`, `"s"`, `"z"`.
-    InvalidOptLevel { manifest: Text<'a>, profile: Text<'a>, package: Option<Text<'a>>, written: Text<'a>, at: Span },
+    InvalidOptLevel {
+        manifest: String,
+        profile: String,
+        package: Option<String>,
+        written: String,
+        at: Span,
+    },
     /// A `debug` value outside Cargo's valid forms.
-    InvalidDebug { manifest: Text<'a>, profile: Text<'a>, package: Option<Text<'a>>, written: Text<'a>, at: Span },
+    InvalidDebug {
+        manifest: String,
+        profile: String,
+        package: Option<String>,
+        written: String,
+        at: Span,
+    },
     /// An `lto` value outside `bool`, `"off"`, `"thin"`, `"fat"`.
-    InvalidLto { manifest: Text<'a>, profile: Text<'a>, written: Text<'a>, at: Span },
+    InvalidLto { manifest: String, profile: String, written: String, at: Span },
     /// A `codegen-units` integer that is `<= 0` or overflows `u32`.
-    InvalidCodegenUnits { manifest: Text<'a>, profile: Text<'a>, package: Option<Text<'a>>, written: i64, at: Span },
+    InvalidCodegenUnits {
+        manifest: String,
+        profile: String,
+        package: Option<String>,
+        written: i64,
+        at: Span,
+    },
     /// `inherits` specified in a root profile (`dev` or `release`).
-    InheritsInRoot { manifest: Text<'a>, profile: Text<'a>, at: Span },
+    InheritsInRoot { manifest: String, profile: String, at: Span },
     /// A custom profile (not `dev`, `release`, `test`, `bench`) missing `inherits`.
-    MissingInherits { manifest: Text<'a>, profile: Text<'a>, at: Span },
+    MissingInherits { manifest: String, profile: String, at: Span },
     /// `inherits` names a profile that is neither built-in nor defined in `[profile]`.
-    UnknownInherits { manifest: Text<'a>, profile: Text<'a>, target: Text<'a>, at: Span },
+    UnknownInherits { manifest: String, profile: String, target: String, at: Span },
     /// A cycle in `inherits` links.
-    InheritsCycle { manifest: Text<'a>, profile: Text<'a>, at: Span },
+    InheritsCycle { manifest: String, profile: String, at: Span },
     /// A setting (`lto`, `inherits`) forbidden inside `[profile.<name>.package.<spec>]`.
-    ForbiddenInPackageOverride { manifest: Text<'a>, profile: Text<'a>, package: Text<'a>, key: &'static str, at: Span },
+    ForbiddenInPackageOverride {
+        manifest: String,
+        profile: String,
+        package: String,
+        key: &'static str,
+        at: Span,
+    },
     /// An empty package override key (`[profile.<name>.package.""]`).
-    EmptyPackageSpec { manifest: Text<'a>, profile: Text<'a>, at: Span },
+    EmptyPackageSpec { manifest: String, profile: String, at: Span },
 }
 
-impl ProfileError<'_> {
-    /// Renders this profile error as text in `alloc`.
-    pub fn describe_in<'b>(&self, alloc: Alloc<'b>) -> Text<'b> {
-        let prefix = |manifest: &Text<'_>, span: &Span| {
-            blaze_own::format_in!(alloc, "{} bytes {}..{}: ", manifest.as_str(), span.start, span.end)
+impl ProfileError {
+    /// Renders this profile error as text.
+    pub fn describe(&self) -> String {
+        let prefix = |manifest: &String, span: &Span| {
+            format!("{} bytes {}..{}: ", manifest.as_str(), span.start, span.end)
         };
-        let push_key_prefix = |out: &mut Text<'b>, profile: &Text<'_>, package: Option<&Text<'_>>| {
+        let push_key_prefix = |out: &mut String, profile: &String, package: Option<&String>| {
             out.push_str("profile.");
             out.push_str(profile.as_str());
             if let Some(pkg) = package {
@@ -216,7 +239,7 @@ impl ProfileError<'_> {
             }
         };
         match self {
-            ProfileError::Layout(error) => blaze_own::format_in!(alloc, "{error}"),
+            ProfileError::Layout(error) => format!("{error}"),
             ProfileError::InvalidOptLevel { manifest, profile, package, written, at: span } => {
                 let mut out = prefix(manifest, span);
                 out.push('`');
@@ -248,7 +271,10 @@ impl ProfileError<'_> {
                 let mut out = prefix(manifest, span);
                 out.push('`');
                 push_key_prefix(&mut out, profile, package.as_ref());
-                let tail = blaze_own::format_in!(alloc, ".codegen-units = {written}` is invalid: expected an integer in `1..={}`", u32::MAX);
+                let tail = format!(
+                    ".codegen-units = {written}` is invalid: expected an integer in `1..={}`",
+                    u32::MAX
+                );
                 out.push_str(tail.as_str());
                 out
             }
@@ -284,7 +310,13 @@ impl ProfileError<'_> {
                 out.push_str(".inherits` forms a cycle");
                 out
             }
-            ProfileError::ForbiddenInPackageOverride { manifest, profile, package, key, at: span } => {
+            ProfileError::ForbiddenInPackageOverride {
+                manifest,
+                profile,
+                package,
+                key,
+                at: span,
+            } => {
                 let mut out = prefix(manifest, span);
                 out.push_str("`profile.");
                 out.push_str(profile.as_str());
@@ -313,8 +345,8 @@ pub enum UnknownProfileError<'p> {
 }
 
 impl UnknownProfileError<'_> {
-    /// Renders this lookup error as text in `alloc`.
-    pub fn describe_in<'b>(&self, alloc: Alloc<'b>) -> Text<'b> {
+    /// Renders this lookup error as text.
+    pub fn describe(&self) -> String {
         match self {
             UnknownProfileError::UnknownProfile { profile } => {
                 let mut out = String::from("unknown profile `");
@@ -328,19 +360,20 @@ impl UnknownProfileError<'_> {
 
 /// All `[profile.*]` tables parsed and validated from a workspace root manifest.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Profiles<'a> {
-    tables: BTreeMap<Text<'a>, ProfileTable<'a>>,
+pub struct Profiles {
+    tables: BTreeMap<String, ProfileTable>,
 }
 
-impl<'a> Profiles<'a> {
+impl Profiles {
     /// Parses and validates all `[profile.*]` tables in the workspace root manifest `text`.
-    pub fn parse(text: &str, id: ManifestId, path: &str, alloc: Alloc<'a>) -> Result<Profiles<'a>, ProfileError<'a>> {
-        let doc = Document::parse(text)
-            .map_err(|error| ProfileError::Layout(LayoutError::Toml { manifest: String::from(path), error }))?;
+    pub fn parse(text: &str, id: ManifestId, path: &str) -> Result<Profiles, ProfileError> {
+        let doc = Document::parse(text).map_err(|error| {
+            ProfileError::Layout(LayoutError::Toml { manifest: String::from(path), error })
+        })?;
         {
-            let parser = ProfileParser { id, path, alloc };
-            let mut tables: BTreeMap<Text<'a>, ProfileTable<'a>> = BTreeMap::new();
-            let mut inherits_spans: BTreeMap<Text<'a>, Span> = BTreeMap::new();
+            let parser = ProfileParser { id, path };
+            let mut tables: BTreeMap<String, ProfileTable> = BTreeMap::new();
+            let mut inherits_spans: BTreeMap<String, Span> = BTreeMap::new();
 
             let Some(profiles) = doc.as_table().get("profile") else {
                 return Ok(Profiles { tables });
@@ -368,7 +401,9 @@ impl<'a> Profiles<'a> {
             let mut visited = BTreeMap::new();
             for (name, table) in parsed.tables.iter() {
                 let at = inherits_spans.get(name.as_str()).copied().unwrap_or(table.span);
-                if let Some(target) = table.inherits.as_ref().filter(|target| !parsed.is_known(target.as_str())) {
+                if let Some(target) =
+                    table.inherits.as_ref().filter(|target| !parsed.is_known(target.as_str()))
+                {
                     return Err(ProfileError::UnknownInherits {
                         manifest: String::from(path),
                         profile: name.clone(),
@@ -400,7 +435,7 @@ impl<'a> Profiles<'a> {
     }
 
     /// Returns the parsed `[profile.<name>]` table if explicitly written in the manifest.
-    pub fn table(&self, profile: &str) -> Option<&ProfileTable<'a>> {
+    pub fn table(&self, profile: &str) -> Option<&ProfileTable> {
         self.tables.get(profile)
     }
 
@@ -412,7 +447,11 @@ impl<'a> Profiles<'a> {
     /// 2. `[profile.<name>.package."*"]` `opt-level`
     /// 3. `[profile.<name>]` `opt-level`
     /// 4. Root built-in default (`dev` -> `0`, `release` -> `3`).
-    pub fn resolve_opt_level<'p>(&self, profile: &'p str, pkg_name: &str) -> Result<OptLevel, UnknownProfileError<'p>> {
+    pub fn resolve_opt_level<'p>(
+        &self,
+        profile: &'p str,
+        pkg_name: &str,
+    ) -> Result<OptLevel, UnknownProfileError<'p>> {
         self.resolve_opt_level_for(profile, pkg_name, PackageScope::Dependency)
     }
 
@@ -424,12 +463,17 @@ impl<'a> Profiles<'a> {
         pkg_name: &str,
         scope: PackageScope,
     ) -> Result<OptLevel, UnknownProfileError<'p>> {
-        let root = self.root_builtin(profile).ok_or(UnknownProfileError::UnknownProfile { profile })?;
-        if let Some(opt) = self.walk_chain(profile, |t| t.packages.get(pkg_name).and_then(|p| p.opt_level)) {
+        let root =
+            self.root_builtin(profile).ok_or(UnknownProfileError::UnknownProfile { profile })?;
+        if let Some(opt) =
+            self.walk_chain(profile, |t| t.packages.get(pkg_name).and_then(|p| p.opt_level))
+        {
             return Ok(opt);
         }
         if scope == PackageScope::Dependency {
-            if let Some(opt) = self.walk_chain(profile, |t| t.wildcard_package.and_then(|p| p.opt_level)) {
+            if let Some(opt) =
+                self.walk_chain(profile, |t| t.wildcard_package.and_then(|p| p.opt_level))
+            {
                 return Ok(opt);
             }
         }
@@ -440,7 +484,11 @@ impl<'a> Profiles<'a> {
     }
 
     /// Resolves the effective [`DebugInfo`] for `pkg_name` under `profile` (as a dependency).
-    pub fn resolve_debug<'p>(&self, profile: &'p str, pkg_name: &str) -> Result<DebugInfo, UnknownProfileError<'p>> {
+    pub fn resolve_debug<'p>(
+        &self,
+        profile: &'p str,
+        pkg_name: &str,
+    ) -> Result<DebugInfo, UnknownProfileError<'p>> {
         self.resolve_debug_for(profile, pkg_name, PackageScope::Dependency)
     }
 
@@ -451,12 +499,16 @@ impl<'a> Profiles<'a> {
         pkg_name: &str,
         scope: PackageScope,
     ) -> Result<DebugInfo, UnknownProfileError<'p>> {
-        let root = self.root_builtin(profile).ok_or(UnknownProfileError::UnknownProfile { profile })?;
-        if let Some(d) = self.walk_chain(profile, |t| t.packages.get(pkg_name).and_then(|p| p.debug)) {
+        let root =
+            self.root_builtin(profile).ok_or(UnknownProfileError::UnknownProfile { profile })?;
+        if let Some(d) =
+            self.walk_chain(profile, |t| t.packages.get(pkg_name).and_then(|p| p.debug))
+        {
             return Ok(d);
         }
         if scope == PackageScope::Dependency {
-            if let Some(d) = self.walk_chain(profile, |t| t.wildcard_package.and_then(|p| p.debug)) {
+            if let Some(d) = self.walk_chain(profile, |t| t.wildcard_package.and_then(|p| p.debug))
+            {
                 return Ok(d);
             }
         }
@@ -467,7 +519,11 @@ impl<'a> Profiles<'a> {
     }
 
     /// Resolves the effective `overflow-checks` for `pkg_name` under `profile` (as a dependency).
-    pub fn resolve_overflow_checks<'p>(&self, profile: &'p str, pkg_name: &str) -> Result<bool, UnknownProfileError<'p>> {
+    pub fn resolve_overflow_checks<'p>(
+        &self,
+        profile: &'p str,
+        pkg_name: &str,
+    ) -> Result<bool, UnknownProfileError<'p>> {
         self.resolve_overflow_checks_for(profile, pkg_name, PackageScope::Dependency)
     }
 
@@ -478,12 +534,17 @@ impl<'a> Profiles<'a> {
         pkg_name: &str,
         scope: PackageScope,
     ) -> Result<bool, UnknownProfileError<'p>> {
-        let root = self.root_builtin(profile).ok_or(UnknownProfileError::UnknownProfile { profile })?;
-        if let Some(v) = self.walk_chain(profile, |t| t.packages.get(pkg_name).and_then(|p| p.overflow_checks)) {
+        let root =
+            self.root_builtin(profile).ok_or(UnknownProfileError::UnknownProfile { profile })?;
+        if let Some(v) =
+            self.walk_chain(profile, |t| t.packages.get(pkg_name).and_then(|p| p.overflow_checks))
+        {
             return Ok(v);
         }
         if scope == PackageScope::Dependency {
-            if let Some(v) = self.walk_chain(profile, |t| t.wildcard_package.and_then(|p| p.overflow_checks)) {
+            if let Some(v) =
+                self.walk_chain(profile, |t| t.wildcard_package.and_then(|p| p.overflow_checks))
+            {
                 return Ok(v);
             }
         }
@@ -494,7 +555,11 @@ impl<'a> Profiles<'a> {
     }
 
     /// Resolves the effective `codegen-units` for `pkg_name` under `profile` (`None` when unset).
-    pub fn resolve_codegen_units<'p>(&self, profile: &'p str, pkg_name: &str) -> Result<Option<NonZeroU32>, UnknownProfileError<'p>> {
+    pub fn resolve_codegen_units<'p>(
+        &self,
+        profile: &'p str,
+        pkg_name: &str,
+    ) -> Result<Option<NonZeroU32>, UnknownProfileError<'p>> {
         self.resolve_codegen_units_for(profile, pkg_name, PackageScope::Dependency)
     }
 
@@ -505,12 +570,17 @@ impl<'a> Profiles<'a> {
         pkg_name: &str,
         scope: PackageScope,
     ) -> Result<Option<NonZeroU32>, UnknownProfileError<'p>> {
-        let _root = self.root_builtin(profile).ok_or(UnknownProfileError::UnknownProfile { profile })?;
-        if let Some(cgu) = self.walk_chain(profile, |t| t.packages.get(pkg_name).and_then(|p| p.codegen_units)) {
+        let _root =
+            self.root_builtin(profile).ok_or(UnknownProfileError::UnknownProfile { profile })?;
+        if let Some(cgu) =
+            self.walk_chain(profile, |t| t.packages.get(pkg_name).and_then(|p| p.codegen_units))
+        {
             return Ok(Some(cgu));
         }
         if scope == PackageScope::Dependency {
-            if let Some(cgu) = self.walk_chain(profile, |t| t.wildcard_package.and_then(|p| p.codegen_units)) {
+            if let Some(cgu) =
+                self.walk_chain(profile, |t| t.wildcard_package.and_then(|p| p.codegen_units))
+            {
                 return Ok(Some(cgu));
             }
         }
@@ -519,7 +589,8 @@ impl<'a> Profiles<'a> {
 
     /// Resolves the effective [`Lto`] setting for `profile`.
     pub fn resolve_lto<'p>(&self, profile: &'p str) -> Result<Lto, UnknownProfileError<'p>> {
-        let root = self.root_builtin(profile).ok_or(UnknownProfileError::UnknownProfile { profile })?;
+        let root =
+            self.root_builtin(profile).ok_or(UnknownProfileError::UnknownProfile { profile })?;
         if let Some(lto) = self.walk_chain(profile, |t| t.lto) {
             return Ok(lto);
         }
@@ -561,7 +632,11 @@ impl<'a> Profiles<'a> {
         None
     }
 
-    fn walk_chain<T>(&self, profile: &str, mut f: impl FnMut(&ProfileTable<'a>) -> Option<T>) -> Option<T> {
+    fn walk_chain<T>(
+        &self,
+        profile: &str,
+        mut f: impl FnMut(&ProfileTable) -> Option<T>,
+    ) -> Option<T> {
         let mut cur = profile;
         let max_steps = self.tables.len().saturating_add(4);
         for _ in 0..=max_steps {
@@ -577,27 +652,30 @@ impl<'a> Profiles<'a> {
     }
 }
 
-struct ProfileParser<'p, 'a> {
+struct ProfileParser<'p> {
     id: ManifestId,
     path: &'p str,
-    alloc: Alloc<'a>,
 }
 
-impl<'p, 'a> ProfileParser<'p, 'a> {
+impl<'p> ProfileParser<'p> {
     fn span(&self, range: Option<core::ops::Range<usize>>) -> Span {
         let range = range.unwrap_or(0..0);
         Span::new(self.id, range.start, range.end)
     }
 
-    fn manifest(&self) -> Text<'a> {
+    fn manifest(&self) -> String {
         String::from(self.path)
     }
 
-    fn text(&self, s: &str) -> Text<'a> {
+    fn text(&self, s: &str) -> String {
         String::from(s)
     }
 
-    fn parse_profile_table(&self, name: &str, entry: &Item) -> Result<(ProfileTable<'a>, Option<Span>), ProfileError<'a>> {
+    fn parse_profile_table(
+        &self,
+        name: &str,
+        entry: &Item,
+    ) -> Result<(ProfileTable, Option<Span>), ProfileError> {
         let table_span = self.span(entry.span());
         let Some(table_like) = entry.as_table_like() else {
             return Err(ProfileError::Layout(LayoutError::Expected {
@@ -673,7 +751,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
         };
 
         let mut wildcard_package = None;
-        let mut packages: BTreeMap<Text<'a>, PackageProfile> = BTreeMap::new();
+        let mut packages: BTreeMap<String, PackageProfile> = BTreeMap::new();
         if let Some(pkg_table) = table_like.get("package") {
             let Some(pkg_table_like) = pkg_table.as_table_like() else {
                 return Err(ProfileError::Layout(LayoutError::Expected {
@@ -721,7 +799,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
         entry: &Item,
         profile: &str,
         package: &str,
-    ) -> Result<PackageProfile, ProfileError<'a>> {
+    ) -> Result<PackageProfile, ProfileError> {
         let Some(table) = entry.as_table_like() else {
             return Err(ProfileError::Layout(LayoutError::Expected {
                 at: self.span(entry.span()),
@@ -780,14 +858,14 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
         item: &Item,
         profile: &str,
         package: Option<&str>,
-    ) -> Result<OptLevel, ProfileError<'a>> {
+    ) -> Result<OptLevel, ProfileError> {
         let at = self.span(item.span());
         if let Some(n) = item.as_integer() {
             return OptLevel::from_int(n).ok_or_else(|| ProfileError::InvalidOptLevel {
                 manifest: self.manifest(),
                 profile: self.text(profile),
                 package: package.map(|p| self.text(p)),
-                written: blaze_own::format_in!(self.alloc, "{n}"),
+                written: format!("{n}"),
                 at,
             });
         }
@@ -796,7 +874,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
                 manifest: self.manifest(),
                 profile: self.text(profile),
                 package: package.map(|p| self.text(p)),
-                written: blaze_own::format_in!(self.alloc, "\"{s}\""),
+                written: format!("\"{s}\""),
                 at,
             });
         }
@@ -816,7 +894,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
         item: &Item,
         profile: &str,
         package: Option<&str>,
-    ) -> Result<DebugInfo, ProfileError<'a>> {
+    ) -> Result<DebugInfo, ProfileError> {
         let at = self.span(item.span());
         if let Some(b) = item.as_bool() {
             return Ok(if b { DebugInfo::Full } else { DebugInfo::None });
@@ -830,7 +908,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
                     manifest: self.manifest(),
                     profile: self.text(profile),
                     package: package.map(|p| self.text(p)),
-                    written: blaze_own::format_in!(self.alloc, "{n}"),
+                    written: format!("{n}"),
                     at,
                 }),
             };
@@ -846,7 +924,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
                     manifest: self.manifest(),
                     profile: self.text(profile),
                     package: package.map(|p| self.text(p)),
-                    written: blaze_own::format_in!(self.alloc, "\"{s}\""),
+                    written: format!("\"{s}\""),
                     at,
                 }),
             };
@@ -862,7 +940,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
         }))
     }
 
-    fn parse_lto(&self, item: &Item, profile: &str) -> Result<Lto, ProfileError<'a>> {
+    fn parse_lto(&self, item: &Item, profile: &str) -> Result<Lto, ProfileError> {
         let at = self.span(item.span());
         if let Some(b) = item.as_bool() {
             return Ok(if b { Lto::Fat } else { Lto::ThinLocal });
@@ -875,7 +953,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
                 _ => Err(ProfileError::InvalidLto {
                     manifest: self.manifest(),
                     profile: self.text(profile),
-                    written: blaze_own::format_in!(self.alloc, "\"{s}\""),
+                    written: format!("\"{s}\""),
                     at,
                 }),
             };
@@ -892,7 +970,7 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
         item: &Item,
         profile: &str,
         package: Option<&str>,
-    ) -> Result<NonZeroU32, ProfileError<'a>> {
+    ) -> Result<NonZeroU32, ProfileError> {
         let at = self.span(item.span());
         let Some(n) = item.as_integer() else {
             return Err(ProfileError::Layout(LayoutError::Expected {
@@ -924,7 +1002,12 @@ impl<'p, 'a> ProfileParser<'p, 'a> {
 /// (whose path, for an error, is `path`; its id `id`): the table's `overflow-checks` when it
 /// is there, else the profile's built-in value. A value that is not a bool, or a `profile` or
 /// `profile.<name>` that is not a table, is refused naming its line.
-pub fn overflow_checks<'a>(text: &str, id: ManifestId, path: &str, profile: BuiltinProfile, alloc: Alloc<'a>) -> Result<bool, LayoutError<'a>> {
+pub fn overflow_checks(
+    text: &str,
+    id: ManifestId,
+    path: &str,
+    profile: BuiltinProfile,
+) -> Result<bool, LayoutError> {
     let doc = Document::parse(text)
         .map_err(|error| LayoutError::Toml { manifest: String::from(path), error })?;
     {
@@ -936,19 +1019,31 @@ pub fn overflow_checks<'a>(text: &str, id: ManifestId, path: &str, profile: Buil
             return Ok(profile.default_overflow_checks());
         };
         let Some(profiles) = profiles.as_table_like() else {
-            return Err(LayoutError::Expected { at: at(profiles.span()), key: "profile", kind: "a table" });
+            return Err(LayoutError::Expected {
+                at: at(profiles.span()),
+                key: "profile",
+                kind: "a table",
+            });
         };
         let Some(table) = profiles.get(profile.name()) else {
             return Ok(profile.default_overflow_checks());
         };
         let Some(table) = table.as_table_like() else {
-            return Err(LayoutError::Expected { at: at(table.span()), key: "profile.<name>", kind: "a table" });
+            return Err(LayoutError::Expected {
+                at: at(table.span()),
+                key: "profile.<name>",
+                kind: "a table",
+            });
         };
         match table.get("overflow-checks") {
             None => Ok(profile.default_overflow_checks()),
             Some(item) => match item.as_bool() {
                 Some(on) => Ok(on),
-                None => Err(LayoutError::Expected { at: at(item.span()), key: "profile.<name>.overflow-checks", kind: "a bool" }),
+                None => Err(LayoutError::Expected {
+                    at: at(item.span()),
+                    key: "profile.<name>.overflow-checks",
+                    kind: "a bool",
+                }),
             },
         }
     }

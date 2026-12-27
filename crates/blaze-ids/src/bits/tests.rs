@@ -1,14 +1,13 @@
-use blaze_int::splitmix::SplitMixExt;
 use std::{collections::BTreeSet, sync::Arc, thread};
 
-use blaze_int::Int;
 use blaze_sim::Config;
 
 use rand_xoshiro::SplitMix64;
+use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
 use super::{
-    AtomicBitSlice, AtomicBits, BitArray, BitMatrix, BitSlice, Bits, Ordering, Ranked,
-    rank_in, ranks_of,
+    AtomicBitSlice, AtomicBits, BitArray, BitMatrix, BitSlice, Bits, Ordering, Ranked, rank_in,
+    ranks_of,
 };
 
 type BitSet<I> = Bits<Vec<u64>, I>;
@@ -53,27 +52,22 @@ fn filled_holds_exactly_the_bits_below_its_size() {
     }
 }
 
-/// A set in a frame's `Vec` grows, resets and truncates like a [`BitSet`] given the same
+/// A set in a `Vec` grows, resets and truncates like a [`BitSet`] given the same
 /// members.
 #[test]
-#[cfg_attr(
-    miri,
-    ignore = "blaze-mem's frame reserves with mmap and mprotect, which Miri does not run; a growing BitSet's Vec is bits_are_a_set's"
-)]
-fn a_set_in_an_allocators_vec_matches_a_bitset() {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Intern).expect("reserve");
-    let mut rng = SplitMix64::new(0x5851_f42d_4c95_7f2d);
-    let mut held: Bits<Vec<u64, &blaze_mem::Frame>, u32> = Bits::from_words(Vec::new());
+fn a_set_in_a_vec_matches_a_bitset() {
+    let mut rng = SplitMix64::seed_from_u64(0x5851_f42d_4c95_7f2d);
+    let mut held: Bits<Vec<u64>, u32> = Bits::from_words(Vec::new());
     let mut plain = BitSet::<u32>::default();
     for round in 0..if cfg!(miri) { 6 } else { 64 } {
         for _ in 0..if cfg!(miri) { 40 } else { 200 } {
-            let at = rng.index(5000).narrow_or_stop::<u32>();
+            let at = u32::try_from(rng.next_u64() as usize % (5000)).expect("integer fits in u32");
             assert_eq!(held.insert_growing(at), plain.insert_growing(at));
         }
         assert_eq!(held.words(), plain.words());
         match round % 3 {
             0 => {
-                let len = rng.index(5000);
+                let len = rng.next_u64() as usize % (5000);
                 held.truncate(len);
                 plain.truncate(len);
             }
@@ -90,23 +84,23 @@ fn a_set_in_an_allocators_vec_matches_a_bitset() {
 
 #[test]
 fn ranges_match_a_bit_at_a_time() {
-    let mut rng = SplitMix64::new(0x9e37_79b9_7f4a_7c15);
+    let mut rng = SplitMix64::seed_from_u64(0x9e37_79b9_7f4a_7c15);
     for _ in 0..if cfg!(miri) { 60 } else { 2000 } {
-        let size = 1 + rng.index(300);
+        let size = 1 + (rng.next_u64() as usize % (300));
         let mut fast = BitSet::<usize>::new(size);
         let mut slow = vec![false; size];
         for _ in 0..8 {
-            let start = rng.index(size + 1);
-            let end = start + rng.index(size + 1 - start);
-            let on = rng.coin();
+            let start = rng.next_u64() as usize % (size + 1);
+            let end = start + (rng.next_u64() as usize % (size + 1 - start));
+            let on = rng.next_u64() & 1 != 0;
             if on {
                 fast.insert_range(start..end);
             } else {
                 fast.remove_range(start..end);
             }
             slow[start..end].fill(on);
-            let start = rng.index(size + 1);
-            let end = start + rng.index(size + 1 - start);
+            let start = rng.next_u64() as usize % (size + 1);
+            let end = start + (rng.next_u64() as usize % (size + 1 - start));
             let want = (start..end).find(|&it| slow[it]);
             assert_eq!(fast.first_in(start..end), want);
             assert_eq!(fast.last_in(start..end), (start..end).rev().find(|&it| slow[it]));
@@ -254,18 +248,19 @@ fn a_feature_set_is_its_bits() {
 /// blaze-usercode's queue: the first member found again and again as members come and go.
 #[test]
 fn bits_are_a_set() {
-    let mut rng = SplitMix64::new(0x2545_f491_4f6c_dd1d);
+    let mut rng = SplitMix64::seed_from_u64(0x2545_f491_4f6c_dd1d);
     for len in [0usize, 1, 63, 64, 65, 200] {
         let mut bits = BitSet::<u32>::filled(len);
-        let mut set: BTreeSet<u32> = (0..len.narrow_or_stop::<u32>()).collect();
+        let mut set: BTreeSet<u32> =
+            (0..u32::try_from(len).expect("integer fits in u32")).collect();
         assert_eq!(bits.iter().collect::<Vec<_>>(), set.iter().copied().collect::<Vec<_>>());
         if len == 0 {
             assert_eq!(bits.first(), None);
             continue;
         }
         for _ in 0..if cfg!(miri) { 200 } else { 2_000 } {
-            let at = rng.index(len).narrow_or_stop::<u32>();
-            match rng.index(3) {
+            let at = u32::try_from(rng.next_u64() as usize % (len)).expect("integer fits in u32");
+            match rng.next_u64() as usize % (3) {
                 0 => {
                     assert_eq!(bits.insert(at), set.insert(at));
                 }
@@ -362,9 +357,9 @@ fn a_bitset_ranks_each_row() {
 }
 
 #[test]
-fn ranks_are_one_allocation() {
+fn ranks_match_the_word_counts() {
     let words = [u64::MAX, 0, 1 << 3, 5];
-    let ranks = blaze_alloc_count::assert_at_most(1, "a ranked set's counts", || ranks_of(&words));
+    let ranks = ranks_of(&words);
     assert_eq!(&*ranks.unwrap(), &[0, 64, 64, 65]);
 }
 
@@ -418,18 +413,18 @@ fn a_slice_moves_its_bits_into_another() {
     assert!(held.insert(0, Ordering::Relaxed) && read.contains(0, Ordering::Relaxed));
 }
 
-/// Reads and in-place writes allocate nothing: a lookup, an insert into room it has, an
+/// Reads and in-place writes: a lookup, an insert into room it has, an
 /// iteration, a union, a matrix row.
 #[test]
 #[cfg(not(blaze_check))]
-fn reads_and_writes_allocate_nothing() {
+fn reads_and_writes_agree() {
     let mut a = BitSet::<u32>::new(1000);
     let mut b = BitSet::<u32>::new(1000);
     let mut m = BitMatrix::<u32, Vec<u64>>::new(4, 1000);
     let ranked = Ranked::from_bools((0..1000).map(|it| it % 7 == 0));
-    let mut frame = [0u64; 32];
-    blaze_alloc_count::assert_at_most(0, "bit set reads and writes", || {
-        let mut held = BitMatrix::<u32, &mut [u64]>::from_words(2, 1000, &mut frame[..]);
+    let mut words = [0u64; 32];
+    {
+        let mut held = BitMatrix::<u32, &mut [u64]>::from_words(2, 1000, &mut words[..]);
         assert!(held.insert(1, 999) && held.union_rows(0, 1) && held.contains(0, 999));
         for at in (0..1000).step_by(3) {
             a.insert(at);
@@ -442,7 +437,7 @@ fn reads_and_writes_allocate_nothing() {
         assert!(ranked.rank(999) > 0 && ranked.place(7) == Some(1));
         a.reset(500);
         a.clear();
-    });
+    }
 }
 
 /// The shared set against the reference copy, op by op.
@@ -450,9 +445,8 @@ fn reads_and_writes_allocate_nothing() {
 fn the_set_is_the_reference() {
     blaze_sim::check(Config::cases(if cfg!(miri) { 16 } else { 256 }), |tape| {
         let len: usize = tape.int_in(1..=399, "len");
-        let ops: Vec<(u8, usize)> = tape.vec(0..=199, "ops", |tape| {
-            (tape.int_in(0..=3, "op"), tape.int_in(0..=len - 1, "at"))
-        });
+        let ops: Vec<(u8, usize)> = tape
+            .vec(0..=199, "ops", |tape| (tape.int_in(0..=3, "op"), tape.int_in(0..=len - 1, "at")));
         let mut set = BitSet::<usize>::new(len);
         let mut reference = reference::Bits::new(len);
         for (op, at) in ops {

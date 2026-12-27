@@ -65,7 +65,9 @@ impl core::fmt::Display for CallError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             CallError::Os(error) => write!(f, "{error}"),
-            CallError::NoChild { pid } => write!(f, "process {pid} is no child of this process, or was reaped already"),
+            CallError::NoChild { pid } => {
+                write!(f, "process {pid} is no child of this process, or was reaped already")
+            }
         }
     }
 }
@@ -80,7 +82,9 @@ impl WaitError {
     pub fn io_error(&self) -> Option<&std::io::Error> {
         match &self.why {
             retry::Why::Io(CallError::Os(error)) => Some(error),
-            retry::Why::Io(CallError::NoChild { .. }) | retry::Why::Stuck { .. } | retry::Why::Ran { .. } => None,
+            retry::Why::Io(CallError::NoChild { .. })
+            | retry::Why::Stuck { .. }
+            | retry::Why::Ran { .. } => None,
         }
     }
 }
@@ -89,7 +93,9 @@ impl core::error::Error for WaitError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match &self.why {
             retry::Why::Io(CallError::Os(error)) => Some(error),
-            retry::Why::Io(CallError::NoChild { .. }) | retry::Why::Stuck { .. } | retry::Why::Ran { .. } => None,
+            retry::Why::Io(CallError::NoChild { .. })
+            | retry::Why::Stuck { .. }
+            | retry::Why::Ran { .. } => None,
         }
     }
 }
@@ -101,14 +107,18 @@ impl From<WaitError> for std::io::Error {
     fn from(error: WaitError) -> std::io::Error {
         match error.why {
             retry::Why::Io(CallError::Os(error)) => error,
-            retry::Why::Io(CallError::NoChild { .. }) | retry::Why::Stuck { .. } | retry::Why::Ran { .. } => std::io::Error::other(error),
+            retry::Why::Io(CallError::NoChild { .. })
+            | retry::Why::Stuck { .. }
+            | retry::Why::Ran { .. } => std::io::Error::other(error),
         }
     }
 }
 
 /// A clock and a closure that makes one system call are one [`retry::Kernel`] ([`until`]): the
 /// closure's OS error is the call's ([`CallError::Os`]).
-impl<T, C: Clock, F: FnMut(Option<Duration>) -> std::io::Result<Once<T>>> retry::Kernel<T> for (&C, F) {
+impl<T, C: Clock, F: FnMut(Option<Duration>) -> std::io::Result<Once<T>>> retry::Kernel<T>
+    for (&C, F)
+{
     fn once(&mut self, left: Option<Duration>) -> Result<Once<T>, CallError> {
         (self.1)(left).map_err(CallError::Os)
     }
@@ -169,7 +179,6 @@ pub use self::windows::{signaled, sleep_until};
 
 #[cfg(test)]
 mod tests;
-
 
 /// The system's monotonic clock, counted from an origin: for code that has no driver to ask
 /// for `now()`. A driver's own clock is one of these on the instant it began
@@ -245,8 +254,6 @@ pub(crate) fn unlisted<T>(
     }
     retry::drive(retry, &mut (clock, once))
 }
-
-
 
 /// Sleeps while the low 32 bits of `word` hold `expected`, until a [`wake_shared`] of it from
 /// any process that maps the same memory (a file mapped shared, [`crate::shared`]) or
@@ -326,10 +333,10 @@ impl Parker {
         deadline: Option<Deadline>,
         clock: &impl Clock,
     ) -> Result<Waited<()>, WaitError> {
-        self.park_on(what, deadline, clock, clock.now())
+        self.park_kernel(what, deadline, clock)
     }
 
-    /// Parks for at most `within`, measured from the same instant as the park meter.
+    /// Parks for at most `within`.
     pub(crate) fn park_for(
         &self,
         what: &'static str,
@@ -337,23 +344,7 @@ impl Parker {
         clock: &impl Clock,
     ) -> Result<Waited<()>, WaitError> {
         let began = clock.now();
-        self.park_on(what, Some(Deadline::after(began, within)), clock, began)
-    }
-
-    /// The metered park on the kernel this process chose.
-    fn park_on(
-        &self,
-        what: &'static str,
-        deadline: Option<Deadline>,
-        clock: &impl Clock,
-        began: Duration,
-    ) -> Result<Waited<()>, WaitError> {
-        // The thread's meter (D169): one park and its time on `clock`, the one this wait runs on.
-        let parked = self.park_kernel(what, deadline, clock);
-        let ns = u64::try_from(clock.now().saturating_sub(began).as_nanos()).unwrap_or(u64::MAX);
-        blaze_mem::meter::add(blaze_mem::meter::Count::Parks, 1);
-        blaze_mem::meter::add(blaze_mem::meter::Count::ParkNs, ns);
-        parked
+        self.park_kernel(what, Some(Deadline::after(began, within)), clock)
     }
 
     /// [`Parker::park`]'s wait, on the kernel this process chose.

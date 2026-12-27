@@ -3,8 +3,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::planted::Plants;
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HostPlant {
     /// The machine as it is.
@@ -16,5 +14,3 @@ pub enum HostPlant {
     /// A clock read is answered with the host's time instead of the grants' fixed clock.
     HostClock,
 }
-
-impl Plants for HostPlant {}

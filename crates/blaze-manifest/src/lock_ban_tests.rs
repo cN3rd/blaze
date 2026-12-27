@@ -15,7 +15,6 @@ use alloc::format;
 use alloc::string::{String, ToString};
 
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 
 /// The split, spelled in two pieces so this file does not hold it whole.
 fn banned() -> String {
@@ -35,8 +34,11 @@ fn uses(file: &str, text: &str, banned: &str, out: &mut Vec<(String, usize)>) {
 }
 
 /// Read one file at a time and retain only matches.
-fn sources(crates: &std::path::Path, banned: &str, out: &mut Vec<(String, usize)>, alloc: Alloc<'_>) -> std::io::Result<(usize, bool)>
-{
+fn sources(
+    crates: &std::path::Path,
+    banned: &str,
+    out: &mut Vec<(String, usize)>,
+) -> std::io::Result<(usize, bool)> {
     let mut work = Vec::new();
     let mut files = 0;
     let mut saw_reader = false;
@@ -51,7 +53,9 @@ fn sources(crates: &std::path::Path, banned: &str, out: &mut Vec<(String, usize)
             let p = entry?.path();
             if p.is_dir() {
                 work.push(p);
-            } else if p.extension().is_some_and(|e| e == "rs") && !p.file_name().is_some_and(|f| EXEMPT.iter().any(|x| f == *x)) {
+            } else if p.extension().is_some_and(|e| e == "rs")
+                && !p.file_name().is_some_and(|f| EXEMPT.iter().any(|x| f == *x))
+            {
                 match std::fs::read_to_string(&p) {
                     Ok(text) => {
                         files += 1;
@@ -73,16 +77,32 @@ fn sources(crates: &std::path::Path, banned: &str, out: &mut Vec<(String, usize)
 fn no_crate_reads_a_lock_by_text() -> std::io::Result<()> {
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let banned = banned();
-    let alloc = blaze_own::testing::heap().alloc();
     let mut found = Vec::new();
     {
-        let (files, saw_reader) = sources(&crates, &banned, &mut found, alloc)?;
-        assert!(files > 1000, "the scan saw the workspace's crates: {files} files under {}", crates.display());
+        let (files, saw_reader) = sources(&crates, &banned, &mut found)?;
+        assert!(
+            files > 1000,
+            "the scan saw the workspace's crates: {files} files under {}",
+            crates.display()
+        );
         assert!(saw_reader, "the scan saw the module key's reader");
-        assert!(found.is_empty(), "only the shared reader may read Cargo.lock: {:?}", found.as_slice());
+        assert!(
+            found.is_empty(),
+            "only the shared reader may read Cargo.lock: {:?}",
+            found.as_slice()
+        );
         let line = format!("    for entry in lock.{banned}.skip(1) {{");
-        uses("planted.rs", &format!("fn f(lock: &str) {{\n{line}\n    }}\n}}\n"), &banned, &mut found);
-        assert_eq!(found.as_slice(), [("planted.rs".to_string(), 2)], "the scan finds a planted split");
+        uses(
+            "planted.rs",
+            &format!("fn f(lock: &str) {{\n{line}\n    }}\n}}\n"),
+            &banned,
+            &mut found,
+        );
+        assert_eq!(
+            found.as_slice(),
+            [("planted.rs".to_string(), 2)],
+            "the scan finds a planted split"
+        );
     }
     Ok(())
 }

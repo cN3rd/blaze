@@ -10,8 +10,6 @@
 
 use std::{io, path::Path};
 
-use blaze_own::Share;
-
 use crate::{Access, FileName};
 
 /// Checks that a single directory `dir` (without walking its children or mutating its mode)
@@ -42,12 +40,12 @@ pub(crate) fn private(dir: &Path, name: &FileName) -> io::Result<Option<(FileNam
     let (access, gate) = os::top(dir)?;
     if access != Access::Alone {
         // clone: the refusal names the directory
-        return Ok(Some((name.share(), access)));
+        return Ok(Some((name.clone(), access)));
     }
     os::close(dir)?;
     let start = name.as_str().len() + 1;
     // clone: the listing's name of the store, a refcount.
-    for (file, _) in super::list(dir, &crate::DirName::Named(name.share()))? {
+    for (file, _) in super::list(dir, &crate::DirName::Named(name.clone()))? {
         // alloc: once per file of the store, at its open
         let relative = file.as_str().get(start..).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "invalid store-relative name")
@@ -68,7 +66,10 @@ pub(crate) fn private(dir: &Path, name: &FileName) -> io::Result<Option<(FileNam
 }
 
 #[cfg(unix)]
-#[cfg_attr(target_os = "macos", expect(unsafe_code, reason = "macOS ACL queries use the native C ABI"))]
+#[cfg_attr(
+    target_os = "macos",
+    expect(unsafe_code, reason = "macOS ACL queries use the native C ABI")
+)]
 mod os {
     use std::{
         io,
@@ -76,8 +77,8 @@ mod os {
         path::Path,
     };
 
-    use libc::uid_t;
     use crate::Access;
+    use libc::uid_t;
 
     /// What the bits of a file under the directory must not have, and whose it must be.
     pub(super) struct Gate {
@@ -140,7 +141,11 @@ mod os {
     fn check_acl(path: &Path) -> io::Result<Access> {
         unsafe extern "C" {
             fn acl_get_file(path: *const libc::c_char, kind: libc::c_int) -> *mut libc::c_void;
-            fn acl_get_entry(acl: *mut libc::c_void, index: libc::c_int, entry: *mut *mut libc::c_void) -> libc::c_int;
+            fn acl_get_entry(
+                acl: *mut libc::c_void,
+                index: libc::c_int,
+                entry: *mut *mut libc::c_void,
+            ) -> libc::c_int;
             fn acl_free(acl: *mut libc::c_void) -> libc::c_int;
         }
         let Ok(cpath) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) else {
@@ -150,7 +155,11 @@ mod os {
         let acl = unsafe { acl_get_file(cpath.as_ptr(), 0x100) };
         if acl.is_null() {
             let error = io::Error::last_os_error();
-            return if error.raw_os_error() == Some(libc::ENOENT) { Ok(Access::Alone) } else { Err(error) };
+            return if error.raw_os_error() == Some(libc::ENOENT) {
+                Ok(Access::Alone)
+            } else {
+                Err(error)
+            };
         }
         let mut entry = core::ptr::null_mut();
         // SAFETY: acl remains owned and live until acl_free below.
@@ -197,18 +206,17 @@ mod os {
         ptr,
     };
 
+    use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
     use windows_sys::Win32::{
         Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HANDLE, LocalFree},
-        Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, READ_CONTROL},
         Security::{
-            ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
-            GetTokenInformation, IsWellKnownSid, OWNER_SECURITY_INFORMATION, PSID,
-            TOKEN_QUERY, TOKEN_USER, TokenUser, WinBuiltinAdministratorsSid,
-            WinCreatorOwnerRightsSid, WinLocalSystemSid,
+            ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetTokenInformation, IsWellKnownSid,
+            OWNER_SECURITY_INFORMATION, PSID, TOKEN_QUERY, TOKEN_USER, TokenUser,
+            WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
         },
+        Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, READ_CONTROL},
         System::Threading::{GetCurrentProcess, OpenProcessToken},
     };
-    use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
 
     use crate::Access;
 
@@ -290,12 +298,18 @@ mod os {
         let token = Token(token);
         let mut len = 0;
         // SAFETY: with no buffer the call only says how long one has to be, in `len`.
-        let probe = unsafe { GetTokenInformation(token.0, TokenUser, ptr::null_mut(), 0, &mut len) };
+        let probe =
+            unsafe { GetTokenInformation(token.0, TokenUser, ptr::null_mut(), 0, &mut len) };
         if probe != 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "TokenUser probe returned no user"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "TokenUser probe returned no user",
+            ));
         }
         let error = io::Error::last_os_error();
-        if error.raw_os_error() != Some(i32::try_from(ERROR_INSUFFICIENT_BUFFER).map_err(io::Error::other)?) {
+        if error.raw_os_error()
+            != Some(i32::try_from(ERROR_INSUFFICIENT_BUFFER).map_err(io::Error::other)?)
+        {
             return Err(error);
         }
         let room = len;

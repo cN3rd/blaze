@@ -14,8 +14,9 @@
 
 use std::{io::Write, sync::Arc, time::Instant};
 
-use blaze_core::{Completion, Done, Driver, Effect, FileName, Names, STAMP_MOST, Tag, wait::Deadline};
-use blaze_own::Share;
+use blaze_core::{
+    Completion, Done, Driver, Effect, FileName, Names, STAMP_MOST, Tag, wait::Deadline,
+};
 
 /// Submits `effects` and polls until each has completed; every one must have done.
 fn round(driver: &mut impl Driver, effects: &mut Vec<Effect>, done: &mut Vec<Completion>) {
@@ -84,7 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for file in files.iter().cycle().take(4000) {
         let began = Instant::now();
-        effects.push(Effect::Stat { file: file.share(), tag: Tag(1) });
+        effects.push(Effect::Stat { file: file.clone(), tag: Tag(1) });
         round(&mut driver, &mut effects, &mut done);
         us.push(began.elapsed().as_secs_f64() * 1e6);
     }
@@ -92,10 +93,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for chunk in files.chunks_exact(32).cycle().take(400) {
         let began = Instant::now();
-        effects.extend((0u64..).zip(chunk).map(|(at, file)| Effect::Stat {
-            file: file.share(),
-            tag: Tag(at),
-        }));
+        effects.extend(
+            (0u64..).zip(chunk).map(|(at, file)| Effect::Stat { file: file.clone(), tag: Tag(at) }),
+        );
         round(&mut driver, &mut effects, &mut done);
         us.push(began.elapsed().as_secs_f64() * 1e6 / 32.0);
     }

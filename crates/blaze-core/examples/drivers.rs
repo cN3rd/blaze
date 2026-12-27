@@ -11,14 +11,29 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_int::splitmix::SplitMixExt;
 use std::{io::Write, time::Instant};
 
 use blaze_core::{
     Completion, Done, Driver, Effect, FileName, Tag, run_until_idle, threads::Threads,
 };
-use blaze_own::Share;
-use rand_xoshiro::SplitMix64;
+use rand_xoshiro::{
+    SplitMix64,
+    rand_core::{Rng as _, SeedableRng as _},
+};
+
+fn below(rng: &mut SplitMix64, n: u64) -> u64 {
+    let mut draw = rng.next_u64();
+    if n == 0 {
+        return 0;
+    }
+    if draw < n {
+        let threshold = n.wrapping_neg() % n;
+        while draw < threshold {
+            draw = rng.next_u64();
+        }
+    }
+    draw % n
+}
 
 fn percentile(values: &mut [f64], p: usize) -> f64 {
     values.sort_by(f64::total_cmp);
@@ -44,11 +59,11 @@ fn commit(driver: &mut impl Driver) -> Vec<f64> {
         .map(|n| {
             let began = Instant::now();
             let mut effects =
-                vec![Effect::Append { file: file.share(), bytes: bytes.clone(), tag: Tag(n) }];
+                vec![Effect::Append { file: file.clone(), bytes: bytes.clone(), tag: Tag(n) }];
             if let Err(error) = run_until_idle(driver, &mut effects, |done, effects| {
                 check(&done);
                 if done.done == Done::Appended {
-                    effects.push(Effect::Sync { file: file.share(), tag: done.tag });
+                    effects.push(Effect::Sync { file: file.clone(), tag: done.tag });
                 }
             }) {
                 panic!("commit stalled: {error}");
@@ -66,7 +81,7 @@ fn batch(driver: &mut impl Driver) -> Vec<f64> {
             let began = Instant::now();
             let mut effects: Vec<Effect> = (0u8..64)
                 .map(|n| Effect::Append {
-                    file: files[usize::from(n % 8)].share(),
+                    file: files[usize::from(n % 8)].clone(),
                     bytes: bytes.clone(),
                     tag: Tag(u64::from(n)),
                 })
@@ -81,7 +96,7 @@ fn batch(driver: &mut impl Driver) -> Vec<f64> {
                     left[at] -= 1;
                     if left[at] == 0 {
                         effects.push(Effect::Sync {
-                            file: files[at].share(),
+                            file: files[at].clone(),
                             tag: Tag(100 + done.tag.0 % 8),
                         });
                     }
@@ -101,13 +116,13 @@ fn reads(driver: &mut impl Driver, dir: &std::path::Path) -> std::io::Result<Vec
     std::fs::write(&path, vec![3u8; 64 << 20])?;
     std::fs::read(&path)?;
     let file = file_name(name);
-    let mut rng = SplitMix64::new(0x9e37_79b9_7f4a_7c15);
+    let mut rng = SplitMix64::seed_from_u64(0x9e37_79b9_7f4a_7c15);
     Ok((0..5)
         .map(|_| {
             let mut effects: Vec<Effect> = (0..4096)
                 .map(|n| {
-                    let at = rng.below((64 << 20) - (4 << 10));
-                    Effect::Read { file: file.share(), at, len: 4 << 10, tag: Tag(n) }
+                    let at = below(&mut rng, (64 << 20) - (4 << 10));
+                    Effect::Read { file: file.clone(), at, len: 4 << 10, tag: Tag(n) }
                 })
                 .collect();
             let began = Instant::now();

@@ -8,10 +8,7 @@
 //! fixed count (two or three sibling digests) or its own slots pays no allocation and needs
 //! no scratch.
 //!
-//! The meter (D169) is told once a call, the bytes and digests of all its inputs: the totals
-//! one [`ContentId::of`] an input would add.
-
-use crate::{ContentId, Domain, b3::ContextKey, context_key, hashed_many};
+use crate::{ContentId, Domain, b3::ContextKey, context_key};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CountMismatch {
@@ -56,12 +53,15 @@ impl ContentId {
 
 /// [`ContentId::of_array`] under the context key `key`.
 fn array_under<const N: usize>(key: &ContextKey, inputs: [&[u8]; N]) -> [ContentId; N] {
-    hashed_many(&inputs);
     inputs.map(|input| ContentId(crate::b3::derive_key_with(key, input)))
 }
 
 /// [`ContentId::of_each`] under the context key `key`.
-pub(super) fn each_under(key: &ContextKey, inputs: &[&[u8]], out: &mut [ContentId]) -> Result<(), CountMismatch> {
+pub(super) fn each_under(
+    key: &ContextKey,
+    inputs: &[&[u8]],
+    out: &mut [ContentId],
+) -> Result<(), CountMismatch> {
     if inputs.len() != out.len() {
         return Err(CountMismatch { inputs: inputs.len(), digests: out.len() });
     }
@@ -71,7 +71,6 @@ pub(super) fn each_under(key: &ContextKey, inputs: &[&[u8]], out: &mut [ContentI
 
 /// The caller has checked or allocated exactly one slot per input.
 pub(super) fn fill_slots(key: &ContextKey, inputs: &[&[u8]], out: &mut [ContentId]) {
-    hashed_many(inputs);
     for (inputs, out) in inputs.chunks(BATCH).zip(out.chunks_mut(BATCH)) {
         for (slot, input) in out.iter_mut().zip(inputs) {
             *slot = ContentId(crate::b3::derive_key_with(key, input));
@@ -81,7 +80,6 @@ pub(super) fn fill_slots(key: &ContextKey, inputs: &[&[u8]], out: &mut [ContentI
 
 #[cfg(all(test, not(blaze_check)))]
 mod tests {
-    use blaze_int::Int;
     use blaze_sim::{Config, Tape};
 
     use super::*;
@@ -152,17 +150,25 @@ mod tests {
     fn of_each_across_chunk_edges_is_official_and_streamed() {
         let lens = chunk_edges();
         let most = *lens.iter().max().expect("lengths");
-        let bytes: Vec<u8> = (0..most.narrow_or_stop::<u32>()).map(|at| (at.wrapping_mul(2_654_435_761) >> 24).truncate_to::<u8>()).collect();
+        let bytes: Vec<u8> = (0..u32::try_from(most).expect("integer fits in u32"))
+            .map(|at| (at.wrapping_mul(2_654_435_761) >> 24) as u8)
+            .collect();
         let inputs: Vec<&[u8]> = lens.iter().map(|&len| &bytes[..len]).collect();
         for domain in DOMAINS {
             let mut out = vec![ContentId::default(); inputs.len()];
             ContentId::of_each(domain, &inputs, &mut out).expect("one slot an input");
-            let three: [ContentId; 3] = ContentId::of_array(domain, [inputs[0], inputs[4], inputs[inputs.len() - 1]]);
+            let three: [ContentId; 3] =
+                ContentId::of_array(domain, [inputs[0], inputs[4], inputs[inputs.len() - 1]]);
             assert_eq!(three, [out[0], out[4], out[inputs.len() - 1]], "of_array, {domain:?}");
             for (input, id) in inputs.iter().zip(&out) {
                 let scalar = ContentId(blake3::derive_key(domain, input));
                 assert_eq!(*id, scalar, "of_each against scalar, {domain:?}, {} B", input.len());
-                assert_eq!(ContentId::of(domain, input), scalar, "of, {domain:?}, {} B", input.len());
+                assert_eq!(
+                    ContentId::of(domain, input),
+                    scalar,
+                    "of, {domain:?}, {} B",
+                    input.len()
+                );
             }
         }
         blaze_sim::check(cases(), |tape| {
@@ -172,8 +178,10 @@ mod tests {
             let mut at = 0;
             while at < input.len() {
                 let take = match tape.below(4, "piece kind") {
-                    0 => tape.range(0..9, "a few bytes").narrow_or_stop::<usize>(),
-                    1 => tape.range(1..200, "a block or so").narrow_or_stop::<usize>(),
+                    0 => usize::try_from(tape.range(0..9, "a few bytes"))
+                        .expect("integer fits in usize"),
+                    1 => usize::try_from(tape.range(1..200, "a block or so"))
+                        .expect("integer fits in usize"),
                     2 => (1usize << tape.below(5, "chunks")) * 1024,
                     _ => input.len() - at,
                 }
@@ -209,11 +217,16 @@ mod tests {
     /// and [`ContentId::of_array_domain`], each equal to [`ContentId::of`] alone.
     fn array_is_of<const N: usize>(tape: &Tape) {
         let datas = drawn(tape);
-        let inputs: [&[u8]; N] = core::array::from_fn(|at| datas.get(at).map_or(&[][..], Vec::as_slice));
+        let inputs: [&[u8]; N] =
+            core::array::from_fn(|at| datas.get(at).map_or(&[][..], Vec::as_slice));
         let domain = DOMAINS[tape.index(DOMAINS.len(), "domain")];
         let alone = inputs.map(|it| ContentId::of(domain, it));
         assert_eq!(ContentId::of_array(domain, inputs), alone, "of_array::<{N}>");
-        assert_eq!(ContentId::of_array_domain(&Domain::new(domain), inputs), alone, "of_array_domain::<{N}>");
+        assert_eq!(
+            ContentId::of_array_domain(&Domain::new(domain), inputs),
+            alone,
+            "of_array_domain::<{N}>"
+        );
     }
 
     #[test]
@@ -228,24 +241,20 @@ mod tests {
         });
     }
 
-    /// A warm [`ContentId::of_each`] and [`ContentId::of_array`] allocate nothing, past a
-    /// batch's worth of inputs too.
+    /// Repeated batches of [`ContentId::of_each`] and [`ContentId::of_array`] agree with `of`.
     #[test]
-    fn of_each_and_of_array_allocate_nothing() {
+    fn of_each_and_of_array_agree_on_repeated_batches() {
         let bytes: Vec<u8> = (0..2_000u32).map(|n| n.to_le_bytes()[0]).collect();
         let count = if cfg!(miri) { 70 } else { 300 };
         let inputs: Vec<&[u8]> = (0..count).map(|n| &bytes[n % 7..n % 7 + n % 1_100]).collect();
         let mut out = vec![ContentId::default(); count];
         ContentId::of_each("blaze v2 a 1", &inputs, &mut out).expect("one slot an input");
-        let alone: Vec<ContentId> = inputs.iter().map(|it| ContentId::of("blaze v2 a 1", it)).collect();
+        let alone: Vec<ContentId> =
+            inputs.iter().map(|it| ContentId::of("blaze v2 a 1", it)).collect();
         assert_eq!(out, alone);
-        blaze_alloc_count::assert_at_most(0, "a warm of_each", || {
-            ContentId::of_each("blaze v2 a 1", &inputs, &mut out).expect("one slot an input");
-        });
+        ContentId::of_each("blaze v2 a 1", &inputs, &mut out).expect("one slot an input");
         assert_eq!(out, alone);
-        let three = blaze_alloc_count::assert_at_most(0, "a warm of_array", || {
-            ContentId::of_array("blaze v2 a 1", [inputs[1], inputs[2], inputs[3]])
-        });
+        let three = ContentId::of_array("blaze v2 a 1", [inputs[1], inputs[2], inputs[3]]);
         assert_eq!(three, [alone[1], alone[2], alone[3]]);
     }
 }

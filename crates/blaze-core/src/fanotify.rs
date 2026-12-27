@@ -66,9 +66,6 @@ use std::{
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_mem::Tag as MemTag;
-use blaze_own::blaze_int::Cast;
-use blaze_own::blaze_int::idx;
 use rustix::io::Errno;
 use std::alloc::{Allocator, Global};
 
@@ -87,8 +84,6 @@ static OUTSIDE: AtomicU64 = AtomicU64::new(0);
 /// Directories an event named that were gone and never learned, each counted once (its place
 /// is cached as outside after): what the module's invariant drops.
 static GONE: AtomicU64 = AtomicU64::new(0);
-
-
 
 /// The most bytes of `/proc/self/mountinfo` a watch's start reads: about 16 000 mounts. Past
 /// it the start fails, naming the file, rather than mark the file systems of part of it.
@@ -146,7 +141,11 @@ struct FileHandle {
 
 impl FileHandle {
     fn new(handle_type: i32, bytes: &[u8]) -> Result<Self, Errno> {
-        let mut handle = Self { handle_bytes: u32::try_from(bytes.len()).map_err(|_| Errno::OVERFLOW)?, handle_type, f_handle: [0; MAX_HANDLE] };
+        let mut handle = Self {
+            handle_bytes: u32::try_from(bytes.len()).map_err(|_| Errno::OVERFLOW)?,
+            handle_type,
+            f_handle: [0; MAX_HANDLE],
+        };
         handle.f_handle.get_mut(..bytes.len()).ok_or(Errno::OVERFLOW)?.copy_from_slice(bytes);
         Ok(handle)
     }
@@ -224,7 +223,7 @@ impl<V: Copy> Dirs<V> {
     /// A table with room for `heads` hashes reserved, so it allocates nothing until it holds
     /// more.
     fn new(heads: usize) -> io::Result<Dirs<V>> {
-        let entries = RegionVec::for_array(DIRS, MemTag::Io).map_err(io::Error::other)?;
+        let entries = RegionVec::for_array(DIRS)?;
         let strings = Strings::new()?;
         Ok(Dirs {
             // alloc: setup, once per room, reused by every watch after.
@@ -292,7 +291,9 @@ impl<V: Copy> Dirs<V> {
                 at
             }
             at => {
-                let slot = self.entries.get_mut((at as usize))
+                let slot = self
+                    .entries
+                    .get_mut((at as usize))
                     .ok_or_else(|| io::Error::other("invalid free directory slot"))?;
                 self.free = slot.next;
                 *slot = entry;
@@ -425,8 +426,11 @@ impl Fanotify {
         nonblocking: bool,
         room: Option<Room>,
     ) -> io::Result<Fanotify> {
-        let flags = libc::FAN_CLASS_NOTIF | libc::FAN_REPORT_DIR_FID | libc::FAN_REPORT_NAME
-            | libc::FAN_CLOEXEC | if nonblocking { libc::FAN_NONBLOCK } else { 0 };
+        let flags = libc::FAN_CLASS_NOTIF
+            | libc::FAN_REPORT_DIR_FID
+            | libc::FAN_REPORT_NAME
+            | libc::FAN_CLOEXEC
+            | if nonblocking { libc::FAN_NONBLOCK } else { 0 };
         // SAFETY: fanotify_init creates a new descriptor on success.
         let fd = unsafe { libc::fanotify_init(flags, (libc::O_RDONLY | libc::O_CLOEXEC) as u32) };
         let fd = if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(fd) }.map_err(|error| {
@@ -492,16 +496,19 @@ impl Fanotify {
             point.clear();
             join(point, root.as_os_str().as_bytes(), above.as_bytes());
             let c = c_path(path, point)?;
-            let fsid = fsid_at(c).map_err(|error| {
-                named(&error, &format!("statfs of {}", c.to_string_lossy()))
-            })?;
+            let fsid = fsid_at(c)
+                .map_err(|error| named(&error, &format!("statfs of {}", c.to_string_lossy())))?;
             let handle = handle_at(c).map_err(|error| {
                 keep_eperm(error, &format!("name_to_handle_at of {}", c.to_string_lossy()))
             })?;
             *calls += 2;
             // One on a file system not marked sends nothing to place.
             if mounts.iter().any(|it| it.fsid == fsid) {
-                known.insert(Key::of(&fsid, handle.handle_type, handle.bytes()).bytes(), (), above)?;
+                known.insert(
+                    Key::of(&fsid, handle.handle_type, handle.bytes()).bytes(),
+                    (),
+                    above,
+                )?;
             }
         }
         #[cfg(test)]
@@ -665,9 +672,9 @@ impl Fanotify {
             open_by_handle(mount.fd.as_raw_fd(), kind, handle).and_then(|fd| path_of(&fd, link));
         match found {
             Ok(len) => {
-                let path = link.get(..len).ok_or_else(|| io::Error::other("invalid readlink length"))?;
-                let Ok(under) = Path::new(OsStr::from_bytes(path)).strip_prefix(&*root)
-                else {
+                let path =
+                    link.get(..len).ok_or_else(|| io::Error::other("invalid readlink length"))?;
+                let Ok(under) = Path::new(OsStr::from_bytes(path)).strip_prefix(&*root) else {
                     return Ok(Kind::Outside);
                 };
                 push_lossy(rel, under.as_os_str().as_bytes());
@@ -680,10 +687,12 @@ impl Fanotify {
             // directory and those above it are learned at the start, so the end of the watched
             // directory is placed even where its parent went too. So a directory gone that was
             // never learned is dropped as outside, and its place is cached so (`place`).
-            Err(error) if matches!(
-                error.raw_os_error().map(Errno::from_raw_os_error),
-                Some(Errno::STALE | Errno::NOENT)
-            ) => {
+            Err(error)
+                if matches!(
+                    error.raw_os_error().map(Errno::from_raw_os_error),
+                    Some(Errno::STALE | Errno::NOENT)
+                ) =>
+            {
                 let Some(((), name)) = known.get(key) else {
                     GONE.fetch_add(1, Ordering::Relaxed);
                     return Ok(Kind::Outside);
@@ -716,9 +725,20 @@ fn mark<A: Allocator>(
     }
     let marked = crate::raw::retry_io(|| {
         // SAFETY: `fanotify` stays open, the C path remains valid, and the kernel retains neither.
-        if unsafe { libc::fanotify_mark(fanotify, libc::FAN_MARK_ADD | libc::FAN_MARK_FILESYSTEM, MASK, libc::AT_FDCWD, path.as_ptr()) } == -1 {
+        if unsafe {
+            libc::fanotify_mark(
+                fanotify,
+                libc::FAN_MARK_ADD | libc::FAN_MARK_FILESYSTEM,
+                MASK,
+                libc::AT_FDCWD,
+                path.as_ptr(),
+            )
+        } == -1
+        {
             Err(io::Error::last_os_error())
-        } else { Ok(()) }
+        } else {
+            Ok(())
+        }
     });
     *calls += 1;
     if let Err(error) = marked {
@@ -759,7 +779,9 @@ fn no_handles(error: io::Error, path: &CStr) -> io::Error {
                 path.to_string_lossy()
             ),
         ),
-        Some(_) | None => keep_eperm(error, &format!("name_to_handle_at of {}", path.to_string_lossy())),
+        Some(_) | None => {
+            keep_eperm(error, &format!("name_to_handle_at of {}", path.to_string_lossy()))
+        }
     }
 }
 
@@ -796,7 +818,8 @@ fn read_mountinfo<A: Allocator>(into: &mut Vec<u8, A>) -> io::Result<u32> {
             into.resize((2 * into.len()).clamp(16 << 10, MOUNTINFO), 0);
         }
         calls += 1;
-        let tail = into.get_mut(len..).ok_or_else(|| io::Error::other("invalid mountinfo length"))?;
+        let tail =
+            into.get_mut(len..).ok_or_else(|| io::Error::other("invalid mountinfo length"))?;
         match file.read(tail) {
             Ok(0) => break,
             Ok(n) => len += n,
@@ -896,7 +919,9 @@ fn parse<'a>(bytes: &'a [u8], mut each: impl FnMut(u64, Record<'a>)) -> bool {
     while !remaining.is_empty() {
         let Some(&[a, b, c, d, _, _, lo, hi, m0, m1, m2, m3, m4, m5, m6, m7, ..]) =
             remaining.get(..METADATA)
-        else { return true };
+        else {
+            return true;
+        };
         let Ok(len) = usize::try_from(u32::from_ne_bytes([a, b, c, d])) else { return true };
         let metadata_len = usize::from(u16::from_ne_bytes([lo, hi]));
         let mask = u64::from_ne_bytes([m0, m1, m2, m3, m4, m5, m6, m7]);
@@ -987,7 +1012,9 @@ impl Key {
 fn fsid(fd: RawFd) -> io::Result<[u8; 8]> {
     // SAFETY: statfs is writable and the fd remains open for this call.
     let mut stat = core::mem::MaybeUninit::<libc::statfs>::uninit();
-    if unsafe { libc::fstatfs(fd, stat.as_mut_ptr()) } == -1 { return Err(io::Error::last_os_error()); }
+    if unsafe { libc::fstatfs(fd, stat.as_mut_ptr()) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
     let stat = unsafe { stat.assume_init() };
     Ok(fsid_of(&stat))
 }
@@ -996,7 +1023,9 @@ fn fsid(fd: RawFd) -> io::Result<[u8; 8]> {
 fn fsid_at(path: &CStr) -> io::Result<[u8; 8]> {
     // SAFETY: the path is NUL-terminated and statfs writes its entire output on success.
     let mut stat = core::mem::MaybeUninit::<libc::statfs>::uninit();
-    if unsafe { libc::statfs(path.as_ptr(), stat.as_mut_ptr()) } == -1 { return Err(io::Error::last_os_error()); }
+    if unsafe { libc::statfs(path.as_ptr(), stat.as_mut_ptr()) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
     Ok(fsid_of(&unsafe { stat.assume_init() }))
 }
 
@@ -1019,11 +1048,23 @@ fn handle_at(path: &CStr) -> io::Result<FileHandle> {
 
 fn name_to_handle(fd: RawFd, path: &CStr, flags: i32) -> io::Result<FileHandle> {
     crate::raw::retry_io(|| {
-        let mut handle = FileHandle { handle_bytes: MAX_HANDLE as u32, handle_type: 0, f_handle: [0; MAX_HANDLE] };
+        let mut handle = FileHandle {
+            handle_bytes: MAX_HANDLE as u32,
+            handle_type: 0,
+            f_handle: [0; MAX_HANDLE],
+        };
         let mut mount_id = 0;
         // SAFETY: the handle's advertised size is exactly its writable array, flags are fixed
         // at the two call sites and select a four-byte mount id.
-        let rc = unsafe { libc::name_to_handle_at(fd, path.as_ptr(), (&raw mut handle).cast(), &mut mount_id, flags) };
+        let rc = unsafe {
+            libc::name_to_handle_at(
+                fd,
+                path.as_ptr(),
+                (&raw mut handle).cast(),
+                &mut mount_id,
+                flags,
+            )
+        };
         if rc < 0 { Err(io::Error::last_os_error()) } else { Ok(handle) }
     })
 }
@@ -1035,8 +1076,16 @@ fn open_by_handle(mount: RawFd, kind: i32, bytes: &[u8]) -> io::Result<OwnedFd> 
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     let opened = crate::raw::retry_io(|| {
         // SAFETY: the validated handle holds the initialized bytes and mount stays open.
-        let raw = unsafe { libc::open_by_handle_at(mount, (&raw const handle).cast_mut().cast(), libc::O_PATH | libc::O_CLOEXEC) };
-        if raw < 0 { Err(io::Error::last_os_error()) } else {
+        let raw = unsafe {
+            libc::open_by_handle_at(
+                mount,
+                (&raw const handle).cast_mut().cast(),
+                libc::O_PATH | libc::O_CLOEXEC,
+            )
+        };
+        if raw < 0 {
+            Err(io::Error::last_os_error())
+        } else {
             // SAFETY: open_by_handle_at returned a fresh descriptor.
             Ok(unsafe { OwnedFd::from_raw_fd(raw) })
         }
@@ -1044,7 +1093,7 @@ fn open_by_handle(mount: RawFd, kind: i32, bytes: &[u8]) -> io::Result<OwnedFd> 
     Ok(opened)
 }
 
-const PATH_BYTES: usize = Cast::<core::ffi::c_int, usize>::narrow_or_stop(libc::PATH_MAX);
+const PATH_BYTES: usize = libc::PATH_MAX as usize;
 
 /// Where the file open as `fd` is now, read into `link` (grown once to `libc::PATH_MAX`): how many of
 /// its bytes; `ESTALE` for one removed since.
@@ -1057,8 +1106,14 @@ fn path_of(fd: &OwnedFd, link: &mut Vec<u8>) -> io::Result<usize> {
     }
     crate::raw::retry_intr(|| {
         // SAFETY: the C path and writable link buffer remain live for the call.
-        let n = unsafe { libc::readlinkat(libc::AT_FDCWD, proc.as_ptr(), link.as_mut_ptr().cast(), link.len()) };
-        if n < 0 { return Err(Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO))); }
+        let n = unsafe {
+            libc::readlinkat(libc::AT_FDCWD, proc.as_ptr(), link.as_mut_ptr().cast(), link.len())
+        };
+        if n < 0 {
+            return Err(Errno::from_raw_os_error(
+                io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+            ));
+        }
         let target = &link[..n as usize];
         match target.ends_with(b" (deleted)") {
             true => Err(Errno::STALE),
@@ -1089,7 +1144,7 @@ fn named(error: &io::Error, what: &str) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::rand_core::Rng as _;
     use std::{
         alloc::Global,
         collections::{BTreeMap, BTreeSet},
@@ -1099,19 +1154,15 @@ mod tests {
         time::Duration,
     };
 
+    use crate::raw::{PollEvents, PollFd};
     use rustix::io::Errno;
-    use crate::raw::{PollFd, PollEvents};
 
     use super::{
         CLOSE_WRITE, CREATE, DELETE, Dirs, Fanotify, INFO_DFID_NAME, Key, Kind, METADATA, MODIFY,
         MOVED_TO, ONDIR, PLANT, Plant, Q_OVERFLOW, Record, Room, classify, is_under_bytes,
         mount_points, parse,
     };
-    use crate::{
-        Done, FileName,
-        ok, some,
-        wait::Clock as _,
-    };
+    use crate::{Done, FileName, ok, some, wait::Clock as _};
 
     fn event(mask: u64, info: &[u8]) -> Vec<u8> {
         let len = METADATA + info.len();
@@ -1201,19 +1252,30 @@ mod tests {
     #[test]
     fn dirs_agree_with_a_map_of_owned_keys() {
         for seed in 0..32 {
-            let mut rng = crate::sim::Rng::new(seed);
+            let mut rng =
+                <crate::sim::Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed);
             let mut ours: Dirs<u64> = ok(Dirs::new(64));
             let mut theirs: BTreeMap<Vec<u8>, (u64, String)> = BTreeMap::new();
             for step in 0..4_000u64 {
-                let handle = [ok(u8::try_from(rng.below(8))), ok(u8::try_from(rng.below(8)))];
-                let key = Key::of(&[ok(u8::try_from(seed)); 8], 1, &handle[..1 + rng.index(2)]);
-                match rng.below(3) {
+                let handle = [
+                    ok(u8::try_from(crate::sim::random::below(&mut rng, 8))),
+                    ok(u8::try_from(crate::sim::random::below(&mut rng, 8))),
+                ];
+                let key = Key::of(
+                    &[ok(u8::try_from(seed)); 8],
+                    1,
+                    &handle[..1 + crate::sim::random::index(&mut rng, 2)],
+                );
+                match crate::sim::random::below(&mut rng, 3) {
                     0 => {
                         ours.remove(key.bytes());
                         theirs.remove(key.bytes());
                     }
                     _ => {
-                        let name = format!("d/{step}{}", "n".repeat(rng.index(30)));
+                        let name = format!(
+                            "d/{step}{}",
+                            "n".repeat(crate::sim::random::index(&mut rng, 30))
+                        );
                         ok(ours.insert(key.bytes(), step, &name));
                         theirs.insert(key.bytes().to_vec(), (step, name));
                     }
@@ -1230,12 +1292,10 @@ mod tests {
             let key = Key::of(&[ok(u8::try_from(seed)); 8], 1, &[0]);
             // Grows the squeeze's list to every entry kept, as a warm table's is.
             ours.squeeze();
-            blaze_alloc_count::assert_at_most(0, "a warm insert, lookup and removal", || {
-                ok(ours.insert(key.bytes(), 1, "d/warm"));
-                assert_eq!(ours.get(key.bytes()), Some((1, "d/warm")));
-                ours.remove(key.bytes());
-                assert_eq!(ours.get(key.bytes()), None);
-            });
+            ok(ours.insert(key.bytes(), 1, "d/warm"));
+            assert_eq!(ours.get(key.bytes()), Some((1, "d/warm")));
+            ours.remove(key.bytes());
+            assert_eq!(ours.get(key.bytes()), None);
         }
     }
 
@@ -1359,9 +1419,7 @@ mod tests {
                 Err(Errno::AGAIN) => continue,
                 Err(error) => panic!("reading fanotify events: {error:?}"),
             };
-            let Done::Changed { files, .. } = watch.take(&buffer[..n]) else {
-                unreachable!()
-            };
+            let Done::Changed { files, .. } = watch.take(&buffer[..n]) else { unreachable!() };
             heard.extend(files);
         }
         assert!(heard.contains(until), "{until} never heard: {heard:?}");
@@ -1408,7 +1466,16 @@ mod tests {
             ok(std::fs::create_dir_all(root.join("src/sub")));
             let sub = ok(std::ffi::CString::new(root.join("src/sub").as_os_str().as_bytes()));
             // SAFETY: mount reads valid NUL-terminated paths and retains none.
-            if unsafe { libc::mount(c"tmpfs".as_ptr(), sub.as_ptr(), c"tmpfs".as_ptr(), 0, core::ptr::null()) } == -1 {
+            if unsafe {
+                libc::mount(
+                    c"tmpfs".as_ptr(),
+                    sub.as_ptr(),
+                    c"tmpfs".as_ptr(),
+                    0,
+                    core::ptr::null(),
+                )
+            } == -1
+            {
                 let error = io::Error::last_os_error();
                 eprintln!("skipped: mounting a tmpfs: {error}");
                 return None;

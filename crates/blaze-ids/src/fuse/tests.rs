@@ -1,14 +1,25 @@
-use blaze_int::splitmix::SplitMixExt;
-use blaze_int::Int;
-use blaze_own::testing::TestHeap;
 use blaze_sim::Config;
 
 use super::{Fuse8, FuseError, HEADER, checked_slot_counts};
 use rand_xoshiro::SplitMix64;
+use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
 fn random(seed: u64, n: usize) -> Vec<u64> {
-    let mut rng = SplitMix64::new(seed);
+    let mut rng = SplitMix64::seed_from_u64(seed);
     (0..n).map(|_| rng.next_u64()).collect()
+}
+
+#[test]
+fn single_key_encoding_is_stable() {
+    let mut bytes = Vec::new();
+    Fuse8::of(&[7]).encode_into(&mut bytes);
+    assert_eq!(
+        bytes,
+        [
+            103, 52, 210, 55, 37, 178, 246, 109, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            189, 0, 0, 0,
+        ]
+    );
 }
 
 /// The model: a filter never hides a key it was built of, at any size, with keys repeated,
@@ -20,11 +31,11 @@ fn a_filter_never_hides_a_key_it_was_built_of() {
         let mut keys: Vec<u64> = tape.vec(0..=most, "keys", |tape| tape.int("key"));
         let repeated: usize = tape.int_in(0..=keys.len(), "repeated");
         keys.extend_from_within(..repeated);
-        let filter = Fuse8::of_in(&keys, TestHeap);
+        let filter = Fuse8::of(&keys);
         let mut bytes = std::vec::Vec::new();
         filter.encode_into(&mut bytes);
         assert_eq!(bytes.len(), filter.encoded_len());
-        let decoded = Fuse8::decode_in(&bytes, TestHeap).unwrap();
+        let decoded = Fuse8::decode(&bytes).unwrap();
         assert_eq!(decoded, filter);
         for key in keys {
             assert!(filter.contains(key), "{key:#x} hidden");
@@ -35,18 +46,21 @@ fn a_filter_never_hides_a_key_it_was_built_of() {
 #[test]
 fn every_size_up_to_a_thousand_holds_its_keys() {
     for n in 0..if cfg!(miri) { 40 } else { 1000 } {
-        let keys = random(n.widen_to::<u64>(), n);
-        let filter = Fuse8::of_in(&keys, TestHeap);
+        let keys = random(n as u64, n);
+        let filter = Fuse8::of(&keys);
         assert!(keys.iter().all(|&key| filter.contains(key)), "a filter of {n} keys");
     }
 }
 
 #[test]
-#[cfg_attr(miri, ignore = "a statistic over 200,000 keys of safe code; the filter's build is the smaller tests'")]
+#[cfg_attr(
+    miri,
+    ignore = "a statistic over 200,000 keys of safe code; the filter's build is the smaller tests'"
+)]
 fn a_large_filter_is_about_nine_bits_a_key_and_rarely_wrong() {
     const N: usize = 200_000;
     let keys = random(1, N);
-    let filter = Fuse8::of_in(&keys, TestHeap);
+    let filter = Fuse8::of(&keys);
     assert!(keys.iter().all(|&key| filter.contains(key)));
     let count = |n: usize| f64::from(u32::try_from(n).unwrap());
     let bits = 8.0 * count(filter.encoded_len()) / count(N);
@@ -59,10 +73,10 @@ fn a_large_filter_is_about_nine_bits_a_key_and_rarely_wrong() {
 #[test]
 fn decode_refuses_what_a_build_does_not_make() {
     let mut encoded = std::vec::Vec::new();
-    Fuse8::of_in(&random(3, 100), TestHeap).encode_into(&mut encoded);
+    Fuse8::of(&random(3, 100)).encode_into(&mut encoded);
     let good: Vec<u8> = encoded.as_slice().to_vec();
     let refused = |bytes: &[u8], why: &str| {
-        let error: FuseError = Fuse8::decode_in(bytes, TestHeap).unwrap_err();
+        let error: FuseError = Fuse8::decode(bytes).unwrap_err();
         assert!(error.what().contains(why), "{error:?} does not say {why:?}");
     };
     refused(&good[..HEADER - 1], "shorter");
@@ -90,7 +104,7 @@ fn decode_rejects_overflow_in_trailing_segments_before_checking_payload() {
         let mut header = [0u8; HEADER];
         header[8..12].copy_from_slice(&length.to_le_bytes());
         header[12..].copy_from_slice(&segments.to_le_bytes());
-        assert_eq!(Fuse8::decode_in(&header, TestHeap).unwrap_err(), FuseError::SegmentCount);
+        assert_eq!(Fuse8::decode(&header).unwrap_err(), FuseError::SegmentCount);
     }
 }
 

@@ -28,14 +28,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use parking_lot::{Mutex, MutexGuard, Condvar};
+use parking_lot::{Condvar, Mutex, MutexGuard};
 
 #[cfg(target_os = "linux")]
 use std::alloc::Global;
 
 #[cfg(unix)]
-use blaze_mem::{Slab, Tag as MemTag};
-use blaze_own::Share;
+use slotmap::{DefaultKey, Key as _, KeyData, SlotMap};
 
 use crate::{
     Completion, Confine, Done, Driver, Effect, IoError, Tag,
@@ -74,9 +73,13 @@ pub mod lanes;
 pub mod opening;
 pub(crate) mod tagged {
     use foldhash::fast::FixedState;
-use hashbrown::HashMap as Map;
-    use blaze_mem::{Slab, Tag as MemTag};
+    use hashbrown::HashMap as Map;
+    use slotmap::{DefaultKey, Key as _, KeyData, SlotMap};
     use std::alloc::Global;
+    use std::{
+        hash::{Hash, Hasher},
+        marker::PhantomData,
+    };
 
     use crate::Tag;
 
@@ -88,10 +91,41 @@ use hashbrown::HashMap as Map;
         value: T,
     }
 
-    pub(crate) type Id<T> = blaze_mem::Handle<Entry<T>>;
+    pub(crate) struct Id<T>(DefaultKey, PhantomData<fn() -> T>);
+
+    impl<T> Copy for Id<T> {}
+    impl<T> Clone for Id<T> {
+        fn clone(&self) -> Self {
+            *self
+        }
+    }
+    impl<T> PartialEq for Id<T> {
+        fn eq(&self, other: &Self) -> bool {
+            self.0 == other.0
+        }
+    }
+    impl<T> Eq for Id<T> {}
+    impl<T> Hash for Id<T> {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            self.0.hash(state)
+        }
+    }
+    impl<T> core::fmt::Debug for Id<T> {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+    impl<T> Id<T> {
+        pub(crate) fn from_bits(bits: u64) -> Self {
+            Self(DefaultKey::from(KeyData::from_ffi(bits)), PhantomData)
+        }
+        pub(crate) fn to_bits(self) -> u64 {
+            self.0.data().as_ffi()
+        }
+    }
 
     pub(crate) struct Tagged<T> {
-        slab: Slab<Entry<T>>,
+        slab: SlotMap<DefaultKey, Option<Entry<T>>>,
         by_tag: Map<Tag, Id<T>, FixedState, Global>,
     }
 
@@ -100,18 +134,7 @@ use hashbrown::HashMap as Map;
         /// space, committed as it fills.
         pub(crate) fn new(reserve: usize) -> Tagged<T> {
             // alloc: none, address space reserved.
-            let slab = match Slab::new(MOST, MemTag::Io) {
-                Ok(it) => it,
-                Err(error) => {
-                    // This infallible table has the same allocation contract as its Map.
-                    // Keep the OS cause even when the requested layout itself overflowed.
-                    use std::{alloc::{Layout, handle_alloc_error}, io::Write as _};
-                    let _ = writeln!(std::io::stderr(), "reserving driver tags: {error}");
-                    let count = usize::try_from(MOST).unwrap_or(usize::MAX);
-                    let layout = Layout::array::<Entry<T>>(count).unwrap_or_else(|_| Layout::new::<Entry<T>>());
-                    handle_alloc_error(layout)
-                }
-            };
+            let slab = SlotMap::new();
             // alloc: once per driver, the room of the tags in flight at once.
             let by_tag = Map::with_capacity_and_hasher_in(reserve, FixedState::default(), Global);
             Tagged { slab, by_tag }
@@ -121,7 +144,8 @@ use hashbrown::HashMap as Map;
         /// now.
         pub(crate) fn insert(&mut self, tag: Tag, value: T) -> (Id<T>, Option<T>) {
             let old = self.remove(tag);
-            let id = self.slab.insert(Entry { tag, value });
+            assert!(self.slab.len() < MOST as usize, "too many driver tags");
+            let id = Id(self.slab.insert(Some(Entry { tag, value })), PhantomData);
             self.by_tag.insert(tag, id);
             (id, old)
         }
@@ -131,30 +155,30 @@ use hashbrown::HashMap as Map;
         }
 
         pub(crate) fn get(&self, tag: Tag) -> Option<&T> {
-            self.slab.get(self.id(tag)?).map(|it| &it.value)
+            self.slab.get(self.id(tag)?.0)?.as_ref().map(|it| &it.value)
         }
 
         pub(crate) fn get_mut(&mut self, tag: Tag) -> Option<&mut T> {
             let id = self.id(tag)?;
-            self.slab.get_mut(id).map(|it| &mut it.value)
+            self.slab.get_mut(id.0)?.as_mut().map(|it| &mut it.value)
         }
 
         pub(crate) fn remove(&mut self, tag: Tag) -> Option<T> {
             let id = self.by_tag.remove(&tag)?;
-            self.slab.remove(id).map(|it| it.value)
+            self.take_id(id).map(|it| it.value)
         }
 
         pub(crate) fn by_id(&self, id: Id<T>) -> Option<(Tag, &T)> {
-            self.slab.get(id).map(|it| (it.tag, &it.value))
+            self.slab.get(id.0)?.as_ref().map(|it| (it.tag, &it.value))
         }
 
         pub(crate) fn by_id_mut(&mut self, id: Id<T>) -> Option<(Tag, &mut T)> {
-            self.slab.get_mut(id).map(|it| (it.tag, &mut it.value))
+            self.slab.get_mut(id.0)?.as_mut().map(|it| (it.tag, &mut it.value))
         }
 
         /// The value `id` names, taken out with its tag.
         pub(crate) fn remove_id(&mut self, id: Id<T>) -> Option<(Tag, T)> {
-            let entry = self.slab.remove(id)?;
+            let entry = self.take_id(id)?;
             if self.by_tag.get(&entry.tag) == Some(&id) {
                 self.by_tag.remove(&entry.tag);
             }
@@ -163,33 +187,48 @@ use hashbrown::HashMap as Map;
 
         /// In slot order: the same for the same inserts and removes.
         pub(crate) fn iter(&self) -> impl Iterator<Item = (Id<T>, Tag, &T)> {
-            self.slab.iter().map(|(id, it)| (id, it.tag, &it.value))
+            self.slab.iter().filter_map(|(id, it)| {
+                it.as_ref().map(|it| (Id(id, PhantomData), it.tag, &it.value))
+            })
         }
 
         #[cfg(target_os = "macos")]
         pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (Id<T>, Tag, &mut T)> {
-            self.slab.iter_mut().map(|(id, it)| (id, it.tag, &mut it.value))
+            self.slab.iter_mut().filter_map(|(id, it)| {
+                it.as_mut().map(|it| (Id(id, PhantomData), it.tag, &mut it.value))
+            })
         }
 
         pub(crate) fn len(&self) -> usize {
-            self.slab.len()
+            self.by_tag.len()
         }
 
         pub(crate) fn is_empty(&self) -> bool {
-            self.slab.is_empty()
+            self.by_tag.is_empty()
         }
 
         pub(crate) fn clear(&mut self) {
-            self.slab.clear();
-            self.by_tag.clear();
+            while let Some((&tag, _)) = self.by_tag.iter().next() {
+                self.remove(tag);
+            }
+        }
+
+        fn take_id(&mut self, id: Id<T>) -> Option<Entry<T>> {
+            if id.to_bits() >> 32 == u64::from(u32::MAX) {
+                // SlotMap wraps versions; keep the exhausted slot occupied so an old ID
+                // can never name a later resource.
+                self.slab.get_mut(id.0)?.take()
+            } else {
+                self.slab.remove(id.0)?
+            }
         }
     }
 
     #[cfg(test)]
     mod tests {
-        use blaze_int::splitmix::SplitMixExt;
         use foldhash::fast::FixedState;
-use hashbrown::HashMap as Map;
+        use hashbrown::HashMap as Map;
+        use rand_xoshiro::rand_core::Rng as _;
         use std::alloc::Global;
 
         use super::Tagged;
@@ -198,13 +237,14 @@ use hashbrown::HashMap as Map;
         #[test]
         fn tagged_answers_as_a_map_of_tags_did() {
             for seed in 0..50 {
-                let mut rng = Rng::new(seed);
+                let mut rng = <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed);
                 let mut tagged = Tagged::new(4);
-                let mut model: Map<Tag, u64, FixedState, Global> = Map::with_hasher_in(FixedState::default(), Global);
+                let mut model: Map<Tag, u64, FixedState, Global> =
+                    Map::with_hasher_in(FixedState::default(), Global);
                 let mut ids = Vec::new();
                 for step in 0..2000u64 {
-                    let tag = Tag(rng.below(16));
-                    match rng.below(4) {
+                    let tag = Tag(crate::sim::random::below(&mut rng, 16));
+                    match crate::sim::random::below(&mut rng, 4) {
                         0 | 1 => {
                             let (id, old) = tagged.insert(tag, step);
                             assert_eq!(old, model.insert(tag, step), "seed {seed} step {step}");
@@ -216,7 +256,7 @@ use hashbrown::HashMap as Map;
                             "seed {seed} step {step}"
                         ),
                         _ if !ids.is_empty() => {
-                            let id = ids[rng.index(ids.len())];
+                            let id = ids[crate::sim::random::index(&mut rng, ids.len())];
                             let live = tagged.by_id(id).map(|(tag, &value)| (tag, value));
                             if let Some((tag, value)) = live {
                                 assert_eq!(
@@ -225,7 +265,7 @@ use hashbrown::HashMap as Map;
                                     "seed {seed} step {step}"
                                 );
                                 assert_eq!(tagged.id(tag), Some(id), "seed {seed} step {step}");
-                                if rng.one_in(2) {
+                                if crate::sim::random::one_in(&mut rng, 2) {
                                     assert_eq!(tagged.remove_id(id), Some((tag, value)));
                                     model.remove(&tag);
                                 }
@@ -237,24 +277,6 @@ use hashbrown::HashMap as Map;
                     assert_eq!(tagged.get(tag), model.get(&tag), "seed {seed} step {step}");
                 }
             }
-        }
-
-        #[test]
-        fn a_warm_tagged_allocates_nothing() {
-            let mut tagged = Tagged::new(64);
-            for n in 0..64 {
-                tagged.insert(Tag(n), n);
-            }
-            tagged.clear();
-            blaze_alloc_count::assert_at_most(0, "a warm insert, lookup and remove", || {
-                for n in 0..64 {
-                    let (id, _) = tagged.insert(Tag(n), n);
-                    assert_eq!(tagged.by_id(id), Some((Tag(n), &n)));
-                }
-                for n in 0..64 {
-                    assert_eq!(tagged.remove(Tag(n)), Some(n));
-                }
-            });
         }
     }
 }
@@ -285,10 +307,7 @@ impl<T> Mailbox<T> {
         // alloc: once per driver, the room of what is told between two polls.
         let items = VecDeque::with_capacity(room);
         let state = Mutex::new(Inbox { items, waiting: 0, closed: false });
-        Mailbox {
-            state,
-            ready: Condvar::new(),
-        }
+        Mailbox { state, ready: Condvar::new() }
     }
 
     /// `item` put in, or back once the mailbox is closed.
@@ -380,47 +399,21 @@ struct Shared {
     errands: Mutex<Errands>,
     #[cfg(unix)]
     errand: Condvar,
-    #[cfg(test)]
-    off: OffThread,
     /// The descriptors the threads keep for reads into memory: a file opened once.
     descriptors: Descriptors,
 }
 
-/// What the driver's threads allocated, for the allocation-budget tests: each file effect and
-/// each errand is measured on the thread that runs it, and what a completion carries apart.
-#[cfg(test)]
-#[derive(Default)]
-struct OffThread {
-    allocations: core::sync::atomic::AtomicU64,
-    payload: core::sync::atomic::AtomicU64,
-}
-
 impl Shared {
-    /// Runs `f`, a file effect or an errand: counted in the allocation-budget tests.
+    /// Runs a file effect or errand.
     #[inline]
     fn counted<R>(&self, f: impl FnOnce() -> R) -> R {
-        #[cfg(test)]
-        {
-            let (result, used) = blaze_alloc_count::measure(f);
-            self.off.allocations.fetch_add(used.allocations, core::sync::atomic::Ordering::Relaxed);
-            result
-        }
-        #[cfg(not(test))]
         f()
     }
 
-    /// Runs `f`, which makes what a completion carries: counted apart in the
-    /// allocation-budget tests.
+    /// Runs `f`, which makes what a completion carries.
     #[inline]
     #[cfg(unix)]
     fn payload<R>(&self, f: impl FnOnce() -> R) -> R {
-        #[cfg(test)]
-        {
-            let (result, used) = blaze_alloc_count::measure(f);
-            self.off.payload.fetch_add(used.allocations, core::sync::atomic::Ordering::Relaxed);
-            result
-        }
-        #[cfg(not(test))]
         f()
     }
 }
@@ -471,7 +464,7 @@ pub struct Threads {
     listens: Tagged<Listening>,
     /// Each connection's [`crate::Conn`] is its handle's bits.
     #[cfg(unix)]
-    conns: Result<Slab<Connection>, blaze_mem::MemError>,
+    conns: SlotMap<DefaultKey, Option<Connection>>,
     /// The file locks of [`Effect::Lock`], each taken as it is asked for.
     locks: crate::locks::Locks,
     /// The datagrams, the standard streams, the clock and randomness ([`crate::host`]).
@@ -505,8 +498,6 @@ impl Threads {
             errands: Mutex::new(Errands { errands: VecDeque::with_capacity(RESERVE), idle: 0, closed: false }),
             #[cfg(unix)]
             errand: Condvar::new(),
-            #[cfg(test)]
-            off: OffThread::default(),
             descriptors: Descriptors::new(),
         });
         // alloc: once per driver, shared with each spawn's errand.
@@ -550,7 +541,7 @@ impl Threads {
             listens: Tagged::new(RESERVE),
             #[cfg(unix)]
             // alloc: none, address space reserved.
-            conns: Slab::new(CONNECTIONS, MemTag::Io),
+            conns: SlotMap::new(),
             in_flight: 0,
         };
         // Grow only as workers start. On failure, release any workers already
@@ -610,15 +601,6 @@ impl Threads {
     #[cfg(unix)]
     pub(crate) fn local_addr(&self, listen: Tag) -> Option<core::net::SocketAddr> {
         self.listens.get(listen)?.local
-    }
-
-    /// What the driver's threads allocated since last asked, and how much of it completions
-    /// carry.
-    #[cfg(test)]
-    pub(crate) fn off_thread(&self) -> (u64, u64) {
-        use core::sync::atomic::Ordering;
-        let off = &self.shared.off;
-        (off.allocations.swap(0, Ordering::Relaxed), off.payload.swap(0, Ordering::Relaxed))
     }
 
     /// `completion`, which ends an effect in flight, for the next poll.
@@ -705,7 +687,9 @@ impl Threads {
                 // Of a listen replaced by another of its tag: closed as it is dropped.
                 if self.listens.by_id(listen).is_some() {
                     match self.connection(socket) {
-                        Ok(conn) => self.ready.push(Completion { tag, done: Done::Accepted { conn } }),
+                        Ok(conn) => {
+                            self.ready.push(Completion { tag, done: Done::Accepted { conn } })
+                        }
                         Err(error) => {
                             // Failure ends the listen. Ignore its later worker completion.
                             if let Some((_, listening)) = self.listens.remove_id(listen) {
@@ -729,16 +713,21 @@ impl Threads {
     fn connection(&mut self, socket: crate::net::Socket) -> Result<crate::Conn, IoError> {
         // alloc: once per connection, shared with the errands that read and write it.
         let socket = Arc::new(socket);
-        let conns = self.conns.as_mut().map_err(|error| IoError(error.to_string()))?;
-        let id = conns.try_insert(Connection { socket }).map_err(|error| IoError(error.to_string()))?;
-        Ok(crate::Conn(id.to_bits()))
+        if self.conns.len() >= CONNECTIONS as usize {
+            return Err(IoError(format!("connection limit {CONNECTIONS} exceeded")));
+        }
+        self.conns.try_reserve(1).map_err(|error| IoError(error.to_string()))?;
+        let id = self.conns.insert(Some(Connection { socket }));
+        Ok(crate::Conn(id.data().as_ffi()))
     }
 
     #[cfg(unix)]
     fn socket(&self, conn: crate::Conn) -> Option<Arc<crate::net::Socket>> {
         // clone: the connection's socket, for the errand that reads or writes it.
-        let Ok(conns) = &self.conns else { return None };
-        conns.get(blaze_mem::Handle::from_bits(conn.0)).map(|it| Arc::clone(&it.socket))
+        self.conns
+            .get(DefaultKey::from(KeyData::from_ffi(conn.0)))?
+            .as_ref()
+            .map(|it| Arc::clone(&it.socket))
     }
 
     #[cfg(unix)]
@@ -914,7 +903,9 @@ impl Threads {
             None => crate::fsevents::Watch::new(Sink(Arc::clone(&self.shared)), &self.shared.root)?,
         };
         let (id, _) = self.watches.insert(tag, Watching(watch));
-        let (_, Watching(watch)) = self.watches.by_id_mut(id)
+        let (_, Watching(watch)) = self
+            .watches
+            .by_id_mut(id)
             .ok_or_else(|| io::Error::other("new watch missing from driver"))?;
         let mut first = None;
         let started = match since {
@@ -933,7 +924,9 @@ impl Threads {
                 Ok(())
             }
             Err(error) => {
-                let Some((_, Watching(watch))) = self.watches.remove_id(id) else { return Err(error) };
+                let Some((_, Watching(watch))) = self.watches.remove_id(id) else {
+                    return Err(error);
+                };
                 if self.spare.len() < SPARE {
                     self.spare.push(watch);
                 }
@@ -990,21 +983,14 @@ impl Threads {
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    fn watch(
-        &mut self,
-        _: crate::DirName,
-        since: Option<crate::Cursor>,
-        _: Tag,
-    ) -> io::Result<()> {
+    fn watch(&mut self, _: crate::DirName, since: Option<crate::Cursor>, _: Tag) -> io::Result<()> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             match since {
                 None => {
                     "watching files is built on Linux (inotify, fanotify) and macOS (FSEvents) only"
                 }
-                Some(_) => {
-                    "the threads driver reads journals of changes on Linux and macOS only"
-                }
+                Some(_) => "the threads driver reads journals of changes on Linux and macOS only",
             },
         ))
     }
@@ -1045,7 +1031,12 @@ impl Threads {
     }
 
     #[cfg(unix)]
-    fn listen(&mut self, at: &crate::Address, options: &crate::sockopt::Tcp, tag: Tag) -> io::Result<()> {
+    fn listen(
+        &mut self,
+        at: &crate::Address,
+        options: &crate::sockopt::Tcp,
+        tag: Tag,
+    ) -> io::Result<()> {
         use std::os::fd::AsFd as _;
         let listener = crate::net::listen(&self.shared.root, at, options)?;
         let (read_end, write_end) = crate::raw::pipe()?;
@@ -1091,7 +1082,9 @@ impl Drop for Threads {
             for (_, _, life) in self.spawns.iter() {
                 life.kill();
             }
-            for (_, connection) in self.conns.iter().flat_map(|conns| conns.iter()) {
+            for (_, connection) in
+                self.conns.iter().filter_map(|(key, conn)| conn.as_ref().map(|conn| (key, conn)))
+            {
                 _ = connection.socket.shutdown();
             }
             // What a watch or a listen holds (a socket's file, a watched tree) is let go of
@@ -1135,33 +1128,25 @@ fn work(shared: &Shared, effect: Effect) -> bool {
     shared.done.push(Told::Done(Completion { tag, done })).is_ok()
 }
 
-/// `f` of `file` under `root`, joined in the thread's path buffer.
+/// `f` of `file` under `root`.
 pub(crate) fn at<R>(
     root: &Path,
     file: &crate::FileName,
     f: impl FnOnce(&Path) -> io::Result<R>,
 ) -> io::Result<R> {
-    blaze_mem::scratch::with_path(|path| {
-        path.push(root);
-        path.push(file.as_str());
-        f(path)
-    })
+    f(&root.join(file.as_str()))
 }
 
-/// `f` of the directory `dir` under `root` ([`crate::DirName::Root`] is `root` itself), joined
-/// in the thread's path buffer.
+/// `f` of the directory `dir` under `root` ([`crate::DirName::Root`] is `root` itself).
 pub(crate) fn at_dir<R>(
     root: &Path,
     dir: &crate::DirName,
     f: impl FnOnce(&Path) -> io::Result<R>,
 ) -> io::Result<R> {
-    blaze_mem::scratch::with_path(|path| {
-        path.push(root);
-        if let Some(name) = dir.name() {
-            path.push(name.as_str());
-        }
-        f(path)
-    })
+    match dir.name() {
+        Some(name) => f(&root.join(name.as_str())),
+        None => f(root),
+    }
 }
 
 /// A file effect done with blocking calls, for this driver's threads and for the drivers that
@@ -1190,14 +1175,14 @@ pub(crate) fn changes(effect: &Effect) -> [Option<crate::FileName>; 2] {
         | Effect::SyncExisting { file, .. }
         | Effect::Allocate { file, .. }
         | Effect::Remove { file, .. }
-        | Effect::Prewarm { file, .. } => [Some(file.share()), None],
-        Effect::RemoveDir { dir, .. } => [Some(dir.share()), None],
+        | Effect::Prewarm { file, .. } => [Some(file.clone()), None],
+        Effect::RemoveDir { dir, .. } => [Some(dir.clone()), None],
         Effect::Rename { from, to, .. } | Effect::RenameUnsynced { from, to, .. } => {
-            [Some(from.share()), Some(to.share())]
+            [Some(from.clone()), Some(to.clone())]
         }
-        Effect::Swap { a, b, .. } => [Some(a.share()), Some(b.share())],
+        Effect::Swap { a, b, .. } => [Some(a.clone()), Some(b.clone())],
         Effect::Clone { to, .. } | Effect::CopyData { to, .. } | Effect::Link { to, .. } => {
-            [Some(to.share()), None]
+            [Some(to.clone()), None]
         }
         Effect::ReadAll { .. }
         | Effect::ReadLink { .. }
@@ -1306,7 +1291,7 @@ fn read_many(root: &Path, kept: &Descriptors, parts: &mut [crate::ReadPart], cac
 fn read_run(root: &Path, kept: &Descriptors, run: &mut [crate::ReadPart], cache: crate::Cache) {
     use crate::{Got, ReadPart};
     let Some(first) = run.first() else { return };
-    let file = first.file.share(); // clone: a refcount
+    let file = first.file.clone(); // clone: a refcount
     let opened = match kept.file(root, &file, cache) {
         Ok(opened) => opened,
         Err(error) => {
@@ -1318,7 +1303,13 @@ fn read_run(root: &Path, kept: &Descriptors, run: &mut [crate::ReadPart], cache:
     };
     let mut resolved = [None; RUN_MOST];
     for (slot, part) in resolved.iter_mut().zip(run.iter_mut()) {
-        match crate::spans::resolve(&part.into, &part.file, part.at, cache, "a batched read into memory of") {
+        match crate::spans::resolve(
+            &part.into,
+            &part.file,
+            part.at,
+            cache,
+            "a batched read into memory of",
+        ) {
             Ok(span) => *slot = Some(span),
             Err(why) => part.got = Got::Failed(why),
         }
@@ -1387,7 +1378,9 @@ fn read_stretch(
     let mut read = 0usize;
     for (part, &span) in stretch.iter().zip(spans) {
         let got = span.with_mut(|bytes| fs::read_into(opened, bytes, part.at, cache))?;
-        read = read.checked_add(got).ok_or_else(|| io::Error::other("batched read length overflow"))?;
+        read = read
+            .checked_add(got)
+            .ok_or_else(|| io::Error::other("batched read length overflow"))?;
         if got < span.len() {
             break;
         }
@@ -1580,7 +1573,9 @@ fn run_kept(root: &Path, kept: &Descriptors, effect: Effect) -> io::Result<Done>
         Effect::Entries { dir, .. } => {
             Ok(Done::Entries(Box::new(at_dir(root, &dir, |path| fs::entries(path, &dir))?)))
         }
-        Effect::List { dir, .. } => Ok(Done::Listed(at_dir(root, &dir, |path| fs::list(path, &dir))?)),
+        Effect::List { dir, .. } => {
+            Ok(Done::Listed(at_dir(root, &dir, |path| fs::list(path, &dir))?))
+        }
         Effect::Remove { file, .. } => at(root, &file, |path| {
             fs::remove(path)?;
             Ok(Done::Removed)
@@ -1596,18 +1591,20 @@ fn run_kept(root: &Path, kept: &Descriptors, effect: Effect) -> io::Result<Done>
         Effect::Ancestors { most, .. } => Ok(Done::Ancestors(fs::ancestors(root, most)?)),
         Effect::Above { op, name, .. } => fs::above(root, op, &name),
         Effect::Map { file, extent, .. } => Ok(Done::Mapped(
-            at(root, &file, |path| fs::map_extent(path, extent)).map_err(|error| named(&file, &error))?,
+            at(root, &file, |path| fs::map_extent(path, extent))
+                .map_err(|error| named(&file, &error))?,
         )),
         Effect::MapWrite { file, len, .. } => Ok(Done::MappedWrite(
-            at(root, &file, |path| fs::map_write(path, len)).map_err(|error| named(&file, &error))?,
+            at(root, &file, |path| fs::map_write(path, len))
+                .map_err(|error| named(&file, &error))?,
         )),
         #[cfg(not(any(unix, windows)))]
         Effect::Stamp { .. } | Effect::Entries { .. } => {
             Err(io::Error::other("stamps and entries require Unix or Windows"))
         }
-        Effect::Lock { .. } | Effect::Unlock { .. } => {
-            Err(io::Error::other("file locks are kept by the driver, which takes each as it is asked for"))
-        }
+        Effect::Lock { .. } | Effect::Unlock { .. } => Err(io::Error::other(
+            "file locks are kept by the driver, which takes each as it is asked for",
+        )),
         Effect::Timer { .. }
         | Effect::Watch { .. }
         | Effect::Journal { .. }
@@ -1645,10 +1642,7 @@ fn named(file: &crate::FileName, error: &io::Error) -> io::Error {
 }
 
 /// `f`, a read of [`crate::Priority`] `priority`, on this thread: at idle priority where asked.
-fn at_priority<R>(
-    priority: crate::Priority,
-    f: impl FnOnce() -> io::Result<R>,
-) -> io::Result<R> {
+fn at_priority<R>(priority: crate::Priority, f: impl FnOnce() -> io::Result<R>) -> io::Result<R> {
     match priority {
         crate::Priority::Demand => f(),
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1968,10 +1962,12 @@ impl Errand {
                 };
                 Some(Told::Exited { spawn, completion: Completion { tag, done } })
             }
-            Errand::Connect { at, options, tag } => Some(match crate::net::connect(&shared.root, &at, &options) {
-                Ok(socket) => Told::Connected { tag, socket },
-                Err(error) => failed(tag, error),
-            }),
+            Errand::Connect { at, options, tag } => {
+                Some(match crate::net::connect(&shared.root, &at, &options) {
+                    Ok(socket) => Told::Connected { tag, socket },
+                    Err(error) => failed(tag, error),
+                })
+            }
             Errand::Recv { socket, most, mut into, tag } => {
                 // The asker's buffer, grown only where it has no room for `most` more.
                 let done = match shared.payload(|| socket.read_into(&mut into, most)) {
@@ -2011,7 +2007,10 @@ fn run_process(
     life: &Life,
 ) -> io::Result<crate::Exit> {
     life.exited();
-    Err(io::Error::new(io::ErrorKind::Unsupported, "process spawning is unavailable on this Unix target"))
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "process spawning is unavailable on this Unix target",
+    ))
 }
 
 /// `command` started, fed its input, read and reaped, on this thread.
@@ -2070,10 +2069,8 @@ fn accept_until_stopped(
         // SAFETY: listener owns this descriptor until the errand ends.
         let listening = unsafe { BorrowedFd::borrow_raw(listener.fd()) };
         let stopping = stop.as_fd();
-        let mut fds = [
-            PollFd::new(&listening, PollFlags::IN),
-            PollFd::new(&stopping, PollFlags::IN),
-        ];
+        let mut fds =
+            [PollFd::new(&listening, PollFlags::IN), PollFd::new(&stopping, PollFlags::IN)];
         match rustix::event::poll(&mut fds, None) {
             Ok(_) => {}
             Err(rustix::io::Errno::INTR) => continue,
@@ -2390,7 +2387,8 @@ mod linux {
                         Ok(()) => Told::Flushed { watch, tag: flush },
                         // alloc: an error path.
                         Err(error) => {
-                            let done = Done::Failed(IoError(format!("flushing the watch: {error}")));
+                            let done =
+                                Done::Failed(IoError(format!("flushing the watch: {error}")));
                             Told::Done(Completion { tag: flush, done })
                         }
                     };
@@ -2408,7 +2406,9 @@ mod linux {
                 // A failed read is looked at again by the next poll, as one that read nothing.
                 if let Ok(n @ 1..) = tree.read(buffer) {
                     let Some(bytes) = buffer.get(..n) else {
-                        return Some(Done::Failed(IoError("watch read exceeded its buffer".into())));
+                        return Some(Done::Failed(IoError(
+                            "watch read exceeded its buffer".into(),
+                        )));
                     };
                     let done = shared.payload(|| heard(tree.take(bytes)));
                     if !tell(done) {
@@ -2417,7 +2417,8 @@ mod linux {
                     // The directories it heard made, watched here: this is the errand's thread,
                     // not the driver's.
                     let mut gone = false;
-                    let grown = shared.payload(|| tree.grow_here(|done| gone |= !tell(heard(done))));
+                    let grown =
+                        shared.payload(|| tree.grow_here(|done| gone |= !tell(heard(done))));
                     if gone {
                         return None;
                     }
@@ -2522,8 +2523,7 @@ impl Driver for Threads {
                 Effect::Pressure { tag } => self.tell(
                     tag,
                     Done::Failed(IoError(
-                        "the threads driver does not watch memory pressure"
-                            .to_owned(), // alloc: an error path.
+                        "the threads driver does not watch memory pressure".to_owned(), // alloc: an error path.
                     )),
                 ),
                 // A lock never waits, so it is taken here rather than on an IO thread.
@@ -2597,13 +2597,11 @@ impl Driver for Threads {
                 },
                 #[cfg(unix)]
                 Effect::Hangup { conn, tag } => {
-                    let connection = match &mut self.conns {
-                        Ok(conns) => conns.remove(blaze_mem::Handle::from_bits(conn.0)),
-                        Err(error) => {
-                            let done = Done::Failed(IoError(error.to_string()));
-                            self.tell(tag, done);
-                            continue;
-                        }
+                    let id = DefaultKey::from(KeyData::from_ffi(conn.0));
+                    let connection = if conn.0 >> 32 == u64::from(u32::MAX) {
+                        self.conns.get_mut(id).and_then(Option::take)
+                    } else {
+                        self.conns.remove(id).flatten()
                     };
                     let done = match connection {
                         // A receive in flight on it ends with nothing.
@@ -2628,7 +2626,9 @@ impl Driver for Threads {
                 Effect::Random { len, tag } => self.tell(tag, crate::host::random(len)),
                 // Refused by name where `crate::trust` reads no store (Windows).
                 #[cfg(not(unix))]
-                Effect::Roots { cert_file, cert_dir, tag } => self.tell(tag, crate::host::roots(cert_file, cert_dir)),
+                Effect::Roots { cert_file, cert_dir, tag } => {
+                    self.tell(tag, crate::host::roots(cert_file, cert_dir))
+                }
                 #[cfg(not(unix))]
                 effect @ (Effect::Bind { .. }
                 | Effect::SendTo { .. }

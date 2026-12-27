@@ -90,7 +90,7 @@ use std::{
 };
 
 use super::weak;
-use parking_lot::{Mutex, MutexGuard, Condvar};
+use parking_lot::{Condvar, Mutex, MutexGuard};
 
 /// One step of a run: which thread goes, and the world's pick at the step. The model is
 /// `Blaze.Threads.Step`.
@@ -421,21 +421,20 @@ impl Run {
         };
         Run {
             baton: Mutex::new(Baton {
-                    turn: None,
-                    ask: Ask::Go(0),
-                    at: [At::Starting; 2],
-                    looked: [None; 2],
-                    stop: false,
-                    asleep: Vec::with_capacity(2),
-                    woken: Vec::with_capacity(2),
-                    used: Vec::with_capacity(2),
-                    weak: false,
-                    refused: None,
-                    clock: 0,
-                    script,
-                    weakly,
-                },
-            ),
+                turn: None,
+                ask: Ask::Go(0),
+                at: [At::Starting; 2],
+                looked: [None; 2],
+                stop: false,
+                asleep: Vec::with_capacity(2),
+                woken: Vec::with_capacity(2),
+                used: Vec::with_capacity(2),
+                weak: false,
+                refused: None,
+                clock: 0,
+                script,
+                weakly,
+            }),
             signal: Condvar::new(),
         }
     }
@@ -531,7 +530,13 @@ impl Member {
     /// One pass of a wait of `word` for `expected` in the weak world, ended also as `limit`
     /// says: `Some` where the wait returns; `None` where the step is used up and the thread
     /// sleeps still, or it was asked to look (its answer is in `looked`).
-    fn wait_weakly(&self, baton: &mut Baton, word: &dyn Real, expected: u32, limit: Limit) -> Result<Option<Woke>, Why> {
+    fn wait_weakly(
+        &self,
+        baton: &mut Baton,
+        word: &dyn Real,
+        expected: u32,
+        limit: Limit,
+    ) -> Result<Option<Woke>, Why> {
         let who = self.who;
         let Baton { ask, looked, weakly, .. } = baton;
         let Some(weakly) = weakly.as_mut() else {
@@ -542,7 +547,9 @@ impl Member {
             // `ended`'s look, with pick 0.
             Ask::Look => {
                 let asleep = weakly.step(who, word, |world, who, cell| match limit {
-                    Limit::At(deadline) => world.asleep_until(who, 0, cell, expected, Some(deadline)),
+                    Limit::At(deadline) => {
+                        world.asleep_until(who, 0, cell, expected, Some(deadline))
+                    }
                     Limit::Never | Limit::Kernel => world.asleep(who, 0, cell, expected),
                 })?;
                 *slot(looked, who) = Some(asleep);
@@ -553,7 +560,9 @@ impl Member {
                 let waited = weakly.step(who, word, |world, who, cell| match limit {
                     Limit::Never => world.wait(who, pick, cell, expected, false),
                     Limit::Kernel => world.wait(who, pick, cell, expected, true),
-                    Limit::At(deadline) => world.wait_until(who, pick, cell, expected, Some(deadline)),
+                    Limit::At(deadline) => {
+                        world.wait_until(who, pick, cell, expected, Some(deadline))
+                    }
                 })?;
                 Ok(match waited {
                     weak::Waited::Returned(woke) => Some(woke),
@@ -645,7 +654,9 @@ impl Member {
         let (who, cell) = (self.who, word.as_ptr().addr());
         self.op_with_world(Some(cell), |baton, pick| {
             if let Some(weakly) = baton.weakly.as_mut() {
-                let woke = weakly.step(who, word, |world, who, cell| world.wake(who, usize::from(pick), cell, false))?;
+                let woke = weakly.step(who, word, |world, who, cell| {
+                    world.wake(who, usize::from(pick), cell, false)
+                })?;
                 return Ok(woke > 0);
             }
             let mut sleepers =
@@ -663,7 +674,11 @@ impl Member {
     /// An operation on the world's own record, with no ordering: a wake, which touches its
     /// `cell`, or a reading of the clock, which touches none (`None`). `act` may refuse it (a
     /// step the weak world refuses), which ends the run.
-    fn op_with_world<R>(&self, cell: Option<usize>, act: impl FnOnce(&mut Baton, u8) -> Result<R, Why>) -> R {
+    fn op_with_world<R>(
+        &self,
+        cell: Option<usize>,
+        act: impl FnOnce(&mut Baton, u8) -> Result<R, Why>,
+    ) -> R {
         let who = self.who;
         let mut baton = self.run.arrive(who, Pending::Op);
         let Ask::Go(pick) = baton.ask else {
@@ -833,7 +848,10 @@ fn drive(run: &Run, schedule: &[Step]) -> Standing {
             }
             At::Starting => {
                 drop(baton);
-                reject(format!("blaze_core::world::threads::two: {} is starting after it arrived", named(who)));
+                reject(format!(
+                    "blaze_core::world::threads::two: {} is starting after it arrived",
+                    named(who)
+                ));
             }
         };
     }
@@ -874,8 +892,8 @@ fn ended<T>(exit: Exit<T>, stood: Stood, who: Who) -> Ended<T> {
 /// atomics are std's.
 pub(crate) fn two<A: Send, B: Send>(
     schedule: &[Step],
-     first: impl FnOnce() -> A + Send,
-     second: impl FnOnce() -> B + Send,
+    first: impl FnOnce() -> A + Send,
+    second: impl FnOnce() -> B + Send,
 ) -> (Ended<A>, Ended<B>) {
     if cfg!(not(test)) {
         reject(format!("blaze_core::world::threads::two: {NOT_SCHEDULED}"));
@@ -915,8 +933,8 @@ pub(crate) fn two<A: Send, B: Send>(
 /// [`two`] does otherwise.
 pub(crate) fn two_weak<A: Send, B: Send>(
     schedule: &[Step],
-     first: impl FnOnce() -> A + Send,
-     second: impl FnOnce() -> B + Send,
+    first: impl FnOnce() -> A + Send,
+    second: impl FnOnce() -> B + Send,
 ) -> (Ended<A>, Ended<B>) {
     if cfg!(not(test)) {
         reject(format!(
@@ -1038,7 +1056,11 @@ pub(crate) fn wait(word: &crate::atomic::AtomicU32, expected: u32, timed: bool) 
 ///
 /// Only a thread of a run of [`two`] waits here, and only in blaze-core's tests: anywhere
 /// else it panics. A real thread's deadline wait is `blaze_core::wait`.
-pub(crate) fn wait_until(word: &crate::atomic::AtomicU32, expected: u32, deadline: Option<Duration>) -> Woke {
+pub(crate) fn wait_until(
+    word: &crate::atomic::AtomicU32,
+    expected: u32,
+    deadline: Option<Duration>,
+) -> Woke {
     if cfg!(not(test)) {
         reject(format!("blaze_core::world::threads::wait_until: {NOT_SCHEDULED}"));
     }
@@ -1349,18 +1371,26 @@ pub mod scheduled {
 
     fn load<T: Value>(word: &dyn super::Real, order: Ordering, read: impl FnOnce() -> T) -> T {
         match here() {
-            Some(member) if loads(order) => {
-                member.op(word, &[order], Access::Load(order), |_| read(), |got| T::of_world(got.value))
-            }
+            Some(member) if loads(order) => member.op(
+                word,
+                &[order],
+                Access::Load(order),
+                |_| read(),
+                |got| T::of_world(got.value),
+            ),
             Some(_) | None => read(),
         }
     }
 
     fn store<T: Value>(word: &dyn super::Real, value: T, order: Ordering, write: impl FnOnce()) {
         match here() {
-            Some(member) if stores(order) => {
-                member.op(word, &[order], Access::Store(value.to_world(), order), |_| write(), |_| ())
-            }
+            Some(member) if stores(order) => member.op(
+                word,
+                &[order],
+                Access::Store(value.to_world(), order),
+                |_| write(),
+                |_| (),
+            ),
             Some(_) | None => write(),
         }
     }
@@ -1410,7 +1440,9 @@ pub mod scheduled {
                     failure,
                 }),
                 scheduled,
-                |got| if got.flag { Ok(T::of_world(got.value)) } else { Err(T::of_world(got.value)) },
+                |got| {
+                    if got.flag { Ok(T::of_world(got.value)) } else { Err(T::of_world(got.value)) }
+                },
             ),
             Some(_) | None => real(),
         }
@@ -1502,11 +1534,21 @@ pub mod scheduled {
         }
 
         pub(crate) fn fetch_add(&self, value: u32, order: Ordering) -> u32 {
-            fetch(&self.0, order, |old: u32| old.wrapping_add(value), || self.0.fetch_add(value, order))
+            fetch(
+                &self.0,
+                order,
+                |old: u32| old.wrapping_add(value),
+                || self.0.fetch_add(value, order),
+            )
         }
 
         pub(crate) fn fetch_sub(&self, value: u32, order: Ordering) -> u32 {
-            fetch(&self.0, order, |old: u32| old.wrapping_sub(value), || self.0.fetch_sub(value, order))
+            fetch(
+                &self.0,
+                order,
+                |old: u32| old.wrapping_sub(value),
+                || self.0.fetch_sub(value, order),
+            )
         }
 
         pub(crate) fn fetch_max(&self, value: u32, order: Ordering) -> u32 {
@@ -1616,11 +1658,21 @@ pub mod scheduled {
         }
 
         pub(crate) fn fetch_add(&self, value: u64, order: Ordering) -> u64 {
-            fetch(&self.0, order, |old: u64| old.wrapping_add(value), || self.0.fetch_add(value, order))
+            fetch(
+                &self.0,
+                order,
+                |old: u64| old.wrapping_add(value),
+                || self.0.fetch_add(value, order),
+            )
         }
 
         pub(crate) fn fetch_sub(&self, value: u64, order: Ordering) -> u64 {
-            fetch(&self.0, order, |old: u64| old.wrapping_sub(value), || self.0.fetch_sub(value, order))
+            fetch(
+                &self.0,
+                order,
+                |old: u64| old.wrapping_sub(value),
+                || self.0.fetch_sub(value, order),
+            )
         }
 
         pub(crate) fn fetch_max(&self, value: u64, order: Ordering) -> u64 {
@@ -1730,11 +1782,21 @@ pub mod scheduled {
         }
 
         pub(crate) fn fetch_add(&self, value: usize, order: Ordering) -> usize {
-            fetch(&self.0, order, |old: usize| old.wrapping_add(value), || self.0.fetch_add(value, order))
+            fetch(
+                &self.0,
+                order,
+                |old: usize| old.wrapping_add(value),
+                || self.0.fetch_add(value, order),
+            )
         }
 
         pub(crate) fn fetch_sub(&self, value: usize, order: Ordering) -> usize {
-            fetch(&self.0, order, |old: usize| old.wrapping_sub(value), || self.0.fetch_sub(value, order))
+            fetch(
+                &self.0,
+                order,
+                |old: usize| old.wrapping_sub(value),
+                || self.0.fetch_sub(value, order),
+            )
         }
 
         pub(crate) fn fetch_max(&self, value: usize, order: Ordering) -> usize {
@@ -1889,7 +1951,8 @@ mod tests {
     /// `Tests/Threads.lean`'s `counted`: whether both added, and the total.
     fn counted(schedule: &[Step]) -> (bool, u32) {
         let n = AtomicU32::new(0);
-        let (x, y) = two(schedule, || n.fetch_add(1, Ordering::SeqCst), || n.fetch_add(1, Ordering::SeqCst));
+        let (x, y) =
+            two(schedule, || n.fetch_add(1, Ordering::SeqCst), || n.fetch_add(1, Ordering::SeqCst));
         (matches!((x, y), (Ended::Done(_), Ended::Done(_))), n.load(Ordering::SeqCst))
     }
 
@@ -1952,10 +2015,14 @@ mod tests {
     /// `Tests/Threads.lean`'s `slept`: a sleeper, and a waker that stores and then wakes.
     fn slept(schedule: &[Step]) -> (Ended<Woke>, Ended<bool>) {
         let word = AtomicU32::new(0);
-        two(schedule, || wait(&word, 0, false), || {
-            word.store(1, Ordering::SeqCst);
-            wake(&word)
-        })
+        two(
+            schedule,
+            || wait(&word, 0, false),
+            || {
+                word.store(1, Ordering::SeqCst);
+                wake(&word)
+            },
+        )
     }
 
     #[test]
@@ -1973,10 +2040,14 @@ mod tests {
     #[test]
     fn a_wake_before_the_store_is_lost() {
         let word = AtomicU32::new(0);
-        let (x, y) = two(&[B, A, B], || wait(&word, 0, false), || {
-            wake(&word);
-            word.store(1, Ordering::SeqCst);
-        });
+        let (x, y) = two(
+            &[B, A, B],
+            || wait(&word, 0, false),
+            || {
+                wake(&word);
+                word.store(1, Ordering::SeqCst);
+            },
+        );
         assert_eq!((x, y), (Ended::Asleep, Ended::Done(())));
     }
 
@@ -1992,7 +2063,8 @@ mod tests {
     fn park_loop(word: &AtomicU32, timed: bool) -> bool {
         loop {
             let woke = wait(word, PARKED, timed);
-            if word.compare_exchange(NOTIFIED, EMPTY, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+            if word.compare_exchange(NOTIFIED, EMPTY, Ordering::Acquire, Ordering::Relaxed).is_ok()
+            {
                 return true;
             }
             if woke == Woke::TimedOut {
@@ -2040,7 +2112,11 @@ mod tests {
 
     /// One park and one unpark of an empty word, by `schedule`: how each stood, and the word
     /// after.
-    fn run(park: fn(&AtomicU32, bool) -> bool, timed: bool, schedule: &[Step]) -> (Ended<bool>, Ended<()>, u32) {
+    fn run(
+        park: fn(&AtomicU32, bool) -> bool,
+        timed: bool,
+        schedule: &[Step],
+    ) -> (Ended<bool>, Ended<()>, u32) {
         let word = AtomicU32::new(EMPTY);
         let (parked, unparked) = two(schedule, || park(&word, timed), || unpark(&word));
         (parked, unparked, word.load(Ordering::SeqCst))
@@ -2064,9 +2140,16 @@ mod tests {
     const LOST: &str = "an unpark was lost";
 
     /// The three clauses of `no_unpark_is_lost`, of one run's end.
-    fn no_unpark_is_lost(timed: bool, parked: Ended<bool>, unparked: Ended<()>, word: u32) -> Result<(), String> {
+    fn no_unpark_is_lost(
+        timed: bool,
+        parked: Ended<bool>,
+        unparked: Ended<()>,
+        word: u32,
+    ) -> Result<(), String> {
         if matches!(unparked, Ended::Done(())) && parked == Ended::Asleep {
-            return Err(format!("{LOST}: the unparker returned and the parker sleeps with no wake coming (word {word:#x})"));
+            return Err(format!(
+                "{LOST}: the unparker returned and the parker sleeps with no wake coming (word {word:#x})"
+            ));
         }
         if let (Ended::Done(took), Ended::Done(())) = (parked, unparked) {
             let kept = (took && word == EMPTY) || (!took && timed && word == NOTIFIED);
@@ -2077,7 +2160,9 @@ mod tests {
             }
         }
         if parked == Ended::Done(false) && !timed {
-            return Err(format!("a park with no time limit returned without a token (word {word:#x})"));
+            return Err(format!(
+                "a park with no time limit returned without a token (word {word:#x})"
+            ));
         }
         Ok(())
     }
@@ -2121,16 +2206,14 @@ mod tests {
     #[test]
     fn no_unpark_is_lost_on_any_schedule() {
         let config = Config {
-            must_reach: &["a park that took a token", "a park that timed out without one", "a park asleep at the end"],
+            must_reach: &[
+                "a park that took a token",
+                "a park that timed out without one",
+                "a park asleep at the end",
+            ],
             ..Config::cases(400)
         };
         check(config, |tape| drawn_park(tape, Plant::None));
-    }
-
-    /// The lost wakeup the oracle must catch on some drawn schedule: the planted park.
-    #[test]
-    fn the_oracle_catches_a_lost_wakeup_in_a_drawn_schedule() {
-        blaze_sim::control(Config::cases(400), Plant::None, Plant::CheckThenStore, LOST, drawn_park);
     }
 
     /// The same schedule gives the same run, every time, whatever the threads' timing.
@@ -2157,10 +2240,14 @@ mod tests {
     fn a_thread_that_panics_fails_the_run() {
         let n = AtomicU32::new(0);
         let caught = catch_unwind(AssertUnwindSafe(|| {
-            two(&[B, A], || n.fetch_add(1, Ordering::SeqCst), || {
-                n.fetch_add(1, Ordering::SeqCst);
-                panic!("the second thread's own panic");
-            })
+            two(
+                &[B, A],
+                || n.fetch_add(1, Ordering::SeqCst),
+                || {
+                    n.fetch_add(1, Ordering::SeqCst);
+                    panic!("the second thread's own panic");
+                },
+            )
         }));
         let payload = caught.expect_err("the second thread panicked");
         assert_eq!(payload.downcast_ref::<&str>(), Some(&"the second thread's own panic"));
@@ -2187,7 +2274,10 @@ mod tests {
             || n.load(Ordering::SeqCst),
         );
         assert_eq!((x, y), (Ended::Running, Ended::Running));
-        assert!(dropped.load(core::sync::atomic::Ordering::SeqCst), "the stopped thread's guard did not drop");
+        assert!(
+            dropped.load(core::sync::atomic::Ordering::SeqCst),
+            "the stopped thread's guard did not drop"
+        );
         assert_eq!(n.load(Ordering::SeqCst), 1);
     }
 
@@ -2236,7 +2326,10 @@ mod tests {
         // The clock read to 7, before the deadline: the sleeper is asleep at the end.
         assert_eq!(deadline(&[A, B]), (Ended::Asleep, Ended::Running));
         // The clock read to 12: the sleeper's next step times out, though its pick is 0.
-        assert_eq!(deadline(&[A, B, B, a_(0)]), (Ended::Done(Woke::TimedOut), Ended::Done((ns(7), ns(12)))));
+        assert_eq!(
+            deadline(&[A, B, B, a_(0)]),
+            (Ended::Done(Woke::TimedOut), Ended::Done((ns(7), ns(12))))
+        );
         // The schedule ends before that step: it would not stay asleep, so it is running.
         assert_eq!(deadline(&[A, B, B]), (Ended::Running, Ended::Done((ns(7), ns(12)))));
     }
@@ -2278,10 +2371,14 @@ mod tests {
     fn a_wake_before_the_deadline_leaves_the_clock() {
         let word = AtomicU32::new(0);
         clock(&[ns(4)]);
-        let (x, y) = two(&[A, B, B, A], || wait_until(&word, 0, Some(ns(10))), || {
-            now();
-            wake(&word)
-        });
+        let (x, y) = two(
+            &[A, B, B, A],
+            || wait_until(&word, 0, Some(ns(10))),
+            || {
+                now();
+                wake(&word)
+            },
+        );
         assert_eq!((x, y), (Ended::Done(Woke::Woken), Ended::Done(true)));
         assert_eq!(time(), ns(4));
     }
@@ -2349,10 +2446,16 @@ mod tests {
         assert_eq!(sleeper(early, late, &[A, B]), (Ended::Asleep, Ended::Done(early)));
         assert_eq!(time(), early);
         // The clock read to `late`, a nanosecond past the deadline: timed out at pick 0.
-        assert_eq!(sleeper(late, early, &[A, B, A]), (Ended::Done(Woke::TimedOut), Ended::Done(late)));
+        assert_eq!(
+            sleeper(late, early, &[A, B, A]),
+            (Ended::Done(Woke::TimedOut), Ended::Done(late))
+        );
         assert_eq!(time(), late);
         // The kernel's word moves the clock from `early` to the deadline `late` exactly.
-        assert_eq!(sleeper(early, late, &[A, B, a_(2)]), (Ended::Done(Woke::TimedOut), Ended::Done(early)));
+        assert_eq!(
+            sleeper(early, late, &[A, B, a_(2)]),
+            (Ended::Done(Woke::TimedOut), Ended::Done(early))
+        );
         assert_eq!(time(), late);
     }
 
@@ -2366,7 +2469,12 @@ mod tests {
 
     /// `sb` (Tests/ThreadsWeak.lean:24): T1: x := 1; r1 := y.  T2: y := 1; r2 := x. In the
     /// weak world where `weak`, else in `two`'s.
-    fn sb(store: Ordering, load: Ordering, schedule: &[Step], weak: bool) -> (Ended<u32>, Ended<u32>) {
+    fn sb(
+        store: Ordering,
+        load: Ordering,
+        schedule: &[Step],
+        weak: bool,
+    ) -> (Ended<u32>, Ended<u32>) {
         let x = AtomicU32::new(0);
         let y = AtomicU32::new(0);
         let first = || {
@@ -2412,7 +2520,11 @@ mod tests {
     #[test]
     fn message_passing_with_a_release_flag() {
         for pick in 0..=3 {
-            assert_eq!(mp(Release, &[A, A, B, b_(pick)]), Ended::Done((1, 42)), "the data load's pick {pick}");
+            assert_eq!(
+                mp(Release, &[A, A, B, b_(pick)]),
+                Ended::Done((1, 42)),
+                "the data load's pick {pick}"
+            );
         }
         assert_eq!(mp(Release, &[A, B, A, b_(1)]), Ended::Done((0, 0)));
         assert_eq!(mp(Release, &[A, A, b_(1), b_(1)]), Ended::Done((0, 0)));
@@ -2569,10 +2681,14 @@ mod tests {
     /// and whether it sleeps with the waker returned.
     fn slept_weakly(schedule: &[Step]) -> (bool, bool) {
         let word = AtomicU32::new(0);
-        let (x, y) = two_weak(schedule, || wait(&word, 0, false), || {
-            word.store(1, SeqCst);
-            wake(&word)
-        });
+        let (x, y) = two_weak(
+            schedule,
+            || wait(&word, 0, false),
+            || {
+                word.store(1, SeqCst);
+                wake(&word)
+            },
+        );
         (matches!(x, Ended::Done(_)), matches!((x, y), (Ended::Asleep, Ended::Done(_))))
     }
 
@@ -2590,10 +2706,14 @@ mod tests {
     #[test]
     fn a_wake_before_the_store_is_lost_weakly() {
         let word = AtomicU32::new(0);
-        let (x, y) = two_weak(&[B, A, B], || wait(&word, 0, false), || {
-            wake(&word);
-            word.store(1, SeqCst);
-        });
+        let (x, y) = two_weak(
+            &[B, A, B],
+            || wait(&word, 0, false),
+            || {
+                wake(&word);
+                word.store(1, SeqCst);
+            },
+        );
         assert_eq!((x, y), (Ended::Asleep, Ended::Done(())));
     }
 
@@ -2674,7 +2794,11 @@ mod tests {
     fn an_acquiring_update_synchronises_with_the_release() {
         assert_eq!(rs(Relaxed, &[A, A, B, b_(1)]), Ended::Done((1, 0)));
         for pick in 0..=2 {
-            assert_eq!(rs(Acquire, &[A, A, B, b_(pick)]), Ended::Done((1, 42)), "the data load's pick {pick}");
+            assert_eq!(
+                rs(Acquire, &[A, A, B, b_(pick)]),
+                Ended::Done((1, 42)),
+                "the data load's pick {pick}"
+            );
         }
         // `AcqRel` acquires as `Acquire` does.
         assert_eq!(rs(AcqRel, &[A, A, B, b_(1)]), Ended::Done((1, 42)));

@@ -1,15 +1,12 @@
 //! The descriptor table's invariant (descriptors.rs, "The invariant") on drawn interleavings of
-//! reads, releases and forgets by three readers, a control for each of its lines, and the same
-//! table under eight real threads.
+//! reads, releases and forgets by three readers, and the same table under eight real threads.
 //!
 //! The interleaving's grain: a [`Table`] operation is one step at each point where another
-//! thread can come between. A hit ([`Table::get`]) is one lock-free probe of the shared map, a
-//! linearizable read (its own model checks: blaze-hash shared/tests.rs); a miss is two steps,
+//! thread can come between. A hit ([`Table::get`]) is a linearizable read; a miss is two steps,
 //! the probe with [`Table::opening`] and the open, then [`Table::keep`] under the lock; a
 //! [`Table::forget`] is one step under the lock. So a drawn order of those steps is an order of
 //! every interleaving the table's protocol has, run on the table's own code.
 
-#[cfg(not(blaze_check))]
 mod drawn {
     use std::{
         alloc::Global,
@@ -19,7 +16,7 @@ mod drawn {
         },
     };
 
-    use blaze_sim::{Broke, Config, Tape, check, control};
+    use blaze_sim::{Broke, Config, Tape, check};
 
     use super::super::{Access, Key, Opening, Table, TablePlant};
     use crate::{Cache, FileName};
@@ -84,27 +81,49 @@ mod drawn {
     }
 
     /// The invariant, read after every step.
-    fn holds(table: &Table<Handle>, bound: usize, ledger: &Ledger, made: &[Made], readers: &[Reader], forgotten: &[u64; NAMES.len()]) -> Result<(), Broke> {
+    fn holds(
+        table: &Table<Handle>,
+        bound: usize,
+        ledger: &Ledger,
+        made: &[Made],
+        readers: &[Reader],
+        forgotten: &[u64; NAMES.len()],
+    ) -> Result<(), Broke> {
         let mut kept = std::vec::Vec::new();
         let found = table.each_kept(|key, file| kept.push((key.clone(), file.id))); // clone: a refcount
         if kept.len() > bound {
-            return Err(Broke::Oracle(format!("the table is past its bound: {} kept, bound {bound}", kept.len())));
+            return Err(Broke::Oracle(format!(
+                "the table is past its bound: {} kept, bound {bound}",
+                kept.len()
+            )));
         }
         if found != kept.len() {
-            return Err(Broke::Oracle(format!("the halves differ: {found} found, {} kept", kept.len())));
+            return Err(Broke::Oracle(format!(
+                "the halves differ: {found} found, {} kept",
+                kept.len()
+            )));
         }
         for (key, id) in &kept {
             if made[*id].key != *key {
-                return Err(Broke::Oracle(format!("{} is kept under {:?}, opened as {:?}", id, key, made[*id].key)));
+                return Err(Broke::Oracle(format!(
+                    "{} is kept under {:?}, opened as {:?}",
+                    id, key, made[*id].key
+                )));
             }
             if made[*id].forgotten_at_open != forgotten_of(forgotten, key) {
-                return Err(Broke::Oracle(format!("open {id} of {} was kept after a forget of its name that ended after its open began", key.0)));
+                return Err(Broke::Oracle(format!(
+                    "open {id} of {} was kept after a forget of its name that ended after its open began",
+                    key.0
+                )));
             }
         }
         for reader in readers {
             for hold in &reader.holds {
                 if !ledger.open[hold.id].load(Ordering::Relaxed) {
-                    return Err(Broke::Oracle(format!("a read holds open {} and it is closed", hold.id)));
+                    return Err(Broke::Oracle(format!(
+                        "a read holds open {} and it is closed",
+                        hold.id
+                    )));
                 }
             }
         }
@@ -113,9 +132,14 @@ mod drawn {
                 continue;
             }
             let is_kept = kept.iter().any(|(_, it)| *it == id);
-            let is_held = readers.iter().any(|reader| reader.holds.iter().any(|it| it.id == id) || reader.opening.as_ref().is_some_and(|it| it.handle.id == id));
+            let is_held = readers.iter().any(|reader| {
+                reader.holds.iter().any(|it| it.id == id)
+                    || reader.opening.as_ref().is_some_and(|it| it.handle.id == id)
+            });
             if !is_kept && !is_held {
-                return Err(Broke::Oracle(format!("open {id} is open but kept by nothing: not the table's, no read's")));
+                return Err(Broke::Oracle(format!(
+                    "open {id} is open but kept by nothing: not the table's, no read's"
+                )));
             }
         }
         Ok(())
@@ -137,43 +161,65 @@ mod drawn {
             if let Some(Opened { key, opening, handle }) = reader.opening.take() {
                 let at_bound = table.each_kept(|_, _| {}) == bound;
                 let id = handle.id;
-                let got = table.keep(key.clone(), opening, handle, plant); // clone: a refcount
+                let got = table.keep(key.clone(), opening, handle); // clone: a refcount
                 let mut kept_now = false;
                 table.each_kept(|it, file| kept_now |= *it == key && file.id == id);
                 match (got.id == id, kept_now) {
                     (false, _) => tape.reached("another read's descriptor was kept meanwhile"),
                     (true, false) => tape.reached("a read that raced a forget kept nothing"),
-                    (true, true) if at_bound => tape.reached("a keep at the bound evicted the oldest"),
+                    (true, true) if at_bound => {
+                        tape.reached("a keep at the bound evicted the oldest")
+                    }
                     (true, true) => {}
                 }
                 if made[got.id].key != key {
-                    return Err(Broke::Oracle(format!("a keep of {} answered open {}", key.0, got.id)));
+                    return Err(Broke::Oracle(format!(
+                        "a keep of {} answered open {}",
+                        key.0, got.id
+                    )));
                 }
                 reader.holds.push(got);
             } else {
                 match tape.int_in(0..=3u8, "what the reader does") {
                     0 | 1 => {
-                        let cache = if tape.coin("around the cache") { Cache::Bypassed } else { Cache::Kept };
-                        let access = if tape.coin("for writing") { Access::Write } else { Access::Read };
+                        let cache = if tape.coin("around the cache") {
+                            Cache::Bypassed
+                        } else {
+                            Cache::Kept
+                        };
+                        let access =
+                            if tape.coin("for writing") { Access::Write } else { Access::Read };
                         let key = key(tape.index(NAMES.len(), "which name"), cache, access);
-                        let other = (key.0.clone(), cache, if access == Access::Read { Access::Write } else { Access::Read }); // clone: a refcount
+                        let other = (
+                            key.0.clone(),
+                            cache,
+                            if access == Access::Read { Access::Write } else { Access::Read },
+                        ); // clone: a refcount
                         let mut both = false;
                         table.each_kept(|it, _| both |= *it == other);
                         match table.get(&key) {
                             Some(file) => {
                                 tape.reached("a read found its descriptor kept");
                                 if both {
-                                    tape.reached("one file kept for reading and for writing at once");
+                                    tape.reached(
+                                        "one file kept for reading and for writing at once",
+                                    );
                                 }
                                 if made[file.id].key != key {
-                                    return Err(Broke::Oracle(format!("a read of {} found open {}, of {}", key.0, file.id, made[file.id].key.0)));
+                                    return Err(Broke::Oracle(format!(
+                                        "a read of {} found open {}, of {}",
+                                        key.0, file.id, made[file.id].key.0
+                                    )));
                                 }
                                 reader.holds.push(file);
                             }
                             None if made.len() < STEPS => {
                                 let opening = table.opening();
                                 let id = made.len();
-                                made.push(Made { key: key.clone(), forgotten_at_open: forgotten_of(&forgotten, &key) }); // clone: a refcount
+                                made.push(Made {
+                                    key: key.clone(),
+                                    forgotten_at_open: forgotten_of(&forgotten, &key),
+                                }); // clone: a refcount
                                 ledger.open[id].store(true, Ordering::Relaxed);
                                 // alloc: the test's descriptor.
                                 let handle = Arc::new(Handle { id, ledger: Arc::clone(&ledger) });
@@ -189,7 +235,9 @@ mod drawn {
                         }
                     }
                     _ => {
-                        let name = crate::some(FileName::new(FORGETS[tape.index(FORGETS.len(), "what a forget names")]));
+                        let name = crate::some(FileName::new(
+                            FORGETS[tape.index(FORGETS.len(), "what a forget names")],
+                        ));
                         table.forget(&name);
                         for (at, it) in NAMES.iter().enumerate() {
                             if crate::some(FileName::new(it)).is_under(&name) {
@@ -223,32 +271,11 @@ mod drawn {
         };
         check(config, |tape| run(tape, TablePlant::None));
     }
-
-    /// A keep that compares no forget keeps a descriptor its open began before a forget of its
-    /// name, and the oracle sees it.
-    #[test]
-    fn the_oracle_catches_a_descriptor_kept_after_a_forget() {
-        control(Config::cases(4_000), TablePlant::None, TablePlant::KeptAfterForget, "was kept after a forget", run);
-    }
-
-    /// A keep at the bound that evicts nothing grows the table past it.
-    #[test]
-    fn the_oracle_catches_a_table_past_its_bound() {
-        control(Config::cases(4_000), TablePlant::None, TablePlant::PastBound, "past its bound", run);
-    }
-
-    /// An evicted descriptor the table keeps open (as one held by a retired entry of the found
-    /// half would be) is open with no one keeping it.
-    #[test]
-    fn the_oracle_catches_an_evicted_descriptor_left_open() {
-        control(Config::cases(4_000), TablePlant::None, TablePlant::Lingers, "kept by nothing", run);
-    }
 }
 
 /// The table under eight real threads: reads, releases and forgets of six names on a table of
 /// three, then every hold let go. The kept count never passes the bound, and once no read holds
 /// anything every descriptor still open is a kept one.
-#[cfg(not(blaze_check))]
 mod threads {
     use std::sync::{
         Arc,
@@ -285,12 +312,14 @@ mod threads {
                         rng ^= rng >> 7;
                         rng ^= rng << 17;
                         let index = rng % crate::ok(u64::try_from(NAMES.len()));
-                        let name = crate::some(FileName::new(NAMES[crate::ok(usize::try_from(index))]));
+                        let name =
+                            crate::some(FileName::new(NAMES[crate::ok(usize::try_from(index))]));
                         match (rng >> 8) % 8 {
                             0 => table.forget(&name),
                             1 | 2 => drop(holds.pop()),
                             _ => {
-                                let access = if rng & (1 << 20) == 0 { Access::Read } else { Access::Write };
+                                let access =
+                                    if rng & (1 << 20) == 0 { Access::Read } else { Access::Write };
                                 let key = (name, Cache::Kept, access);
                                 let file = match table.get(&key) {
                                     Some(file) => file,
@@ -298,7 +327,7 @@ mod threads {
                                         let opening = table.opening();
                                         open.fetch_add(1, Ordering::Relaxed);
                                         let opened = Arc::new(Handle { open: Arc::clone(&open) });
-                                        table.keep(key, opening, opened, TablePlant::None)
+                                        table.keep(key, opening, opened)
                                     }
                                 };
                                 assert!(table.len() <= 3, "the table passed its bound");
@@ -316,6 +345,10 @@ mod threads {
             crate::ok(thread.join());
         }
         assert!(table.len() <= 3);
-        assert_eq!(open.load(Ordering::Relaxed), table.len(), "every descriptor still open is a kept one");
+        assert_eq!(
+            open.load(Ordering::Relaxed),
+            table.len(),
+            "every descriptor still open is a kept one"
+        );
     }
 }

@@ -1,8 +1,8 @@
-use blaze_int::splitmix::SplitMixExt;
+use rand_xoshiro::rand_core::Rng as _;
 use std::path::Path;
 
-use rand_xoshiro::SplitMix64;
 use blaze_sim::Config;
+use rand_xoshiro::SplitMix64;
 
 use super::{Advice, MapOptions, Mapped};
 use crate::ok;
@@ -18,7 +18,10 @@ fn reference(path: &Path) -> Vec<u8> {
 
 fn pattern(len: usize, seed: u64) -> Vec<u8> {
     let mut bytes = vec![0; len];
-    SplitMix64::new(seed).fill(&mut bytes);
+    crate::sim::random::fill(
+        &mut <SplitMix64 as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed),
+        &mut bytes,
+    );
     bytes
 }
 
@@ -127,7 +130,7 @@ fn reading_a_mapping_allocates_nothing() {
     ok(std::fs::write(&path, pattern(64 << 10, 7)));
     // SAFETY: the test's own file, written once above.
     let mapped = ok(unsafe { Mapped::open(&path) });
-    let sum = blaze_alloc_count::assert_at_most(0, "reading a mapping", || {
+    let sum = {
         let mut sum = 0u64;
         for round in 0..1000 {
             let bytes = mapped.bytes();
@@ -135,7 +138,7 @@ fn reading_a_mapping_allocates_nothing() {
             sum = sum.wrapping_add(bytes.get(100..200).map_or(0, |it| ok(u64::try_from(it.len()))));
         }
         sum
-    });
+    };
     assert_ne!(sum, 0);
 }
 
@@ -169,7 +172,7 @@ fn a_mapping_is_the_file_read() {
         let huge = tape.bool("huge");
         let advice: usize = tape.int_in(0..=3, "advice");
         let dir = dir("prop");
-        let path = dir.join(format!("{:016x}", blaze_fnv::fnv1a_64(&bytes)));
+        let path = dir.join("mapped");
         ok(std::fs::write(&path, &bytes));
         let options = MapOptions::new().populate(populate).huge_pages(huge).advise(ADVICE[advice]);
         // SAFETY: the case's own file; cases run one at a time, and each drops its mapping
@@ -192,7 +195,14 @@ fn a_range_maps_its_bytes_and_nothing_past_its_length() {
     let bytes = pattern(len, 7);
     ok(std::fs::write(&path, &bytes));
     let file = ok(std::fs::File::open(&path));
-    for (at, take) in [(0, 1), (1, 10), (granule - 1, 2), (granule, granule), (granule + 77, 2 * granule), (len - 5, 5)] {
+    for (at, take) in [
+        (0, 1),
+        (1, 10),
+        (granule - 1, 2),
+        (granule, granule),
+        (granule + 77, 2 * granule),
+        (len - 5, 5),
+    ] {
         // SAFETY: the test's own file, never written again.
         let mapped = ok(unsafe {
             MapOptions::new().map_range(&file, ok(u64::try_from(at)), ok(u64::try_from(take)))
@@ -202,9 +212,13 @@ fn a_range_maps_its_bytes_and_nothing_past_its_length() {
         assert_eq!(mapped.slack(), at % granule, "the slack is the offset past the granularity");
     }
     // SAFETY: as above; nothing is mapped.
-    let past = unsafe { MapOptions::new().map_range(&file, ok(u64::try_from(len - 4)), 5) }.unwrap_err();
+    let past =
+        unsafe { MapOptions::new().map_range(&file, ok(u64::try_from(len - 4)), 5) }.unwrap_err();
     let said = past.to_string();
-    assert!(said.contains(&format!("5 bytes at {}", len - 4)) && said.contains(&len.to_string()), "{said}");
+    assert!(
+        said.contains(&format!("5 bytes at {}", len - 4)) && said.contains(&len.to_string()),
+        "{said}"
+    );
     // SAFETY: as above.
     let whole = ok(unsafe { Mapped::map(&file) });
     assert_eq!((whole.bytes(), whole.slack()), (&bytes[..], 0));

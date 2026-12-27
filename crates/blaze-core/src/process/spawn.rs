@@ -21,7 +21,7 @@ use std::{
         fd::{OwnedFd, RawFd},
         unix::{ffi::OsStrExt as _, fs::PermissionsExt as _},
     },
-    path::Path,
+    path::{Path, PathBuf},
     ptr,
 };
 
@@ -60,7 +60,10 @@ pub(super) struct ChildAsk<'a> {
 
 /// A child started by the Linux clone/vfork path.
 #[cfg(target_os = "linux")]
-pub(super) struct Cloned { pub(super) pid: libc::pid_t, pub(super) pidfd: OwnedFd }
+pub(super) struct Cloned {
+    pub(super) pid: libc::pid_t,
+    pub(super) pidfd: OwnedFd,
+}
 
 pub(super) struct Spawned {
     pub(super) pid: libc::pid_t,
@@ -134,9 +137,9 @@ struct Plan {
     envp: Vec<*const core::ffi::c_char>,
     dir: *const core::ffi::c_char,
     /// What every pointer above points into: each string NUL-terminated, one after another,
-    /// in the thread's byte buffer. A `Vec`'s bytes stay put when it moves, and nothing writes
+    /// in the owned byte buffer. A `Vec`'s bytes stay put when it moves, and nothing writes
     /// them once the plan is made.
-    _bytes: blaze_mem::scratch::Lent<Vec<u8>>,
+    _bytes: Vec<u8>,
 }
 
 impl Plan {
@@ -147,8 +150,7 @@ impl Plan {
 
     /// As std's spawn makes them: `argv[0]` `arg0` where given, else the program as named; the
     /// environment with a later value of a name replacing an earlier one, in order of name. Its
-    /// strings go in the thread's byte buffer, so only the two arrays of pointers are made per
-    /// spawn.
+    /// strings go in an owned byte buffer.
     fn named(program: &Program<'_>, arg0: Option<&OsStr>) -> io::Result<Plan> {
         let nul = |what: &str| {
             io::Error::new(
@@ -157,7 +159,7 @@ impl Plan {
                 format!("{}: {what} has a NUL byte", program.program.display()),
             )
         };
-        let mut bytes = blaze_mem::scratch::lend_bytes();
+        let mut bytes = Vec::new();
         let push = |bytes: &mut Vec<u8>, parts: &[&[u8]], what: &str| -> io::Result<usize> {
             if parts.iter().any(|it| it.contains(&0)) {
                 return Err(nul(what));
@@ -185,8 +187,9 @@ impl Plan {
             argv.push(offset(push(&mut bytes, &[arg.as_bytes()], "an argument")?));
         }
         let env = program.env;
-        let count = u32::try_from(env.len())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "too many environment entries"))?;
+        let count = u32::try_from(env.len()).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidInput, "too many environment entries")
+        })?;
         // alloc: once per spawn, the environment as the system takes it.
         let mut envp = Vec::with_capacity(env.len().min(4096) + 1);
         // The indices come from 0..count, where count was converted from env.len().
@@ -195,7 +198,11 @@ impl Plan {
             env.get(index).ok_or_else(|| io::Error::other("invalid environment index"))
         };
         let name = |at| entry(at).map_or(None, |(key, _)| Some(key.as_bytes()));
-        blaze_mem::scratch::with_u32s(|order| {
+        {
+            let mut order = Vec::new();
+            order
+                .try_reserve(env.len())
+                .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
             order.extend(0..count);
             order.sort_unstable_by(|&a, &b| name(a).cmp(&name(b)).then(a.cmp(&b)));
             let mut entries = order.iter().copied().peekable();
@@ -207,8 +214,7 @@ impl Plan {
                 let pair = [key.as_bytes(), b"=", value.as_bytes()];
                 envp.push(offset(push(&mut bytes, &pair, "its environment")?));
             }
-            Ok::<(), io::Error>(())
-        })?;
+        }
         let dir = push(&mut bytes, &[program.dir.as_os_str().as_bytes()], "its directory")?;
         let base = bytes.as_ptr().cast::<core::ffi::c_char>();
         for pointer in argv.iter_mut().chain(envp.iter_mut()) {
@@ -256,29 +262,23 @@ fn resolve(
         absolute = std::env::current_dir()?.join(dir);
         &absolute
     };
-    let found = blaze_mem::scratch::with_path(|candidate| {
-        for entry in path.as_bytes().split(|&it| it == b':') {
-            candidate.as_mut_os_string().clear();
-            candidate.push(dir);
-            candidate.push(OsStr::from_bytes(entry));
-            candidate.push(program);
-            let runs = std::fs::metadata(&*candidate)
-                .is_ok_and(|it| it.is_file() && it.permissions().mode() & 0o111 != 0);
-            if runs {
-                into.extend_from_slice(candidate.as_os_str().as_bytes());
-                return true;
-            }
+    let mut candidate = PathBuf::new();
+    for entry in path.as_bytes().split(|&it| it == b':') {
+        candidate.as_mut_os_string().clear();
+        candidate.push(dir);
+        candidate.push(OsStr::from_bytes(entry));
+        candidate.push(program);
+        let runs = std::fs::metadata(&*candidate)
+            .is_ok_and(|it| it.is_file() && it.permissions().mode() & 0o111 != 0);
+        if runs {
+            into.extend_from_slice(candidate.as_os_str().as_bytes());
+            return Ok(());
         }
-        false
-    });
-    match found {
-        true => Ok(()),
-        false => Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            // alloc: an error path.
-            format!("{} is in no directory of its PATH", program.display()),
-        )),
     }
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        format!("{} is in no directory of its PATH", program.display()),
+    ))
 }
 
 use sources::{ExecSource, open, pipe};
@@ -343,7 +343,9 @@ fn os_error(errno: rustix::io::Errno) -> io::Error {
 
 #[cfg(target_os = "linux")]
 fn os_errno() -> rustix::io::Errno {
-    rustix::io::Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO))
+    rustix::io::Errno::from_raw_os_error(
+        io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+    )
 }
 
 /// The child's stack: what `run` and the calls it makes need, with room to spare.
@@ -375,14 +377,15 @@ struct Child<'a> {
 
 #[cfg(target_os = "linux")]
 fn clone(plan: &Plan, fds: [&ExecSource; 3], ask: &ChildAsk<'_>) -> io::Result<Cloned> {
-    blaze_mem::scratch::with_bytes(|stack| {
-        // alloc: once per thread that spawns, kept: the child's stack, its room unwritten.
-        stack.clear();
-        stack.reserve(STACK);
-        let stack = stack.spare_capacity_mut().get_mut(..STACK)
-            .ok_or_else(|| io::Error::other("insufficient child stack"))?;
-        clone_on(stack, plan, fds, ask)
-    })
+    let mut stack = Vec::<u8>::new();
+    stack
+        .try_reserve_exact(STACK)
+        .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+    let stack = stack
+        .spare_capacity_mut()
+        .get_mut(..STACK)
+        .ok_or_else(|| io::Error::other("insufficient child stack"))?;
+    clone_on(stack, plan, fds, ask)
 }
 
 /// As [`clone`], the child on `stack`.
@@ -393,9 +396,6 @@ fn clone_on(
     fds: [&ExecSource; 3],
     ask: &ChildAsk<'_>,
 ) -> io::Result<Cloned> {
-    
-    
-
     let mut child = Child {
         plan,
         fds: fds.map(ExecSource::raw),
@@ -583,7 +583,9 @@ fn run(child: &mut Child<'_>) -> i32 {
     // are NULL-terminated arrays kept alive by the parent until exec replaces the child.
     // SAFETY: all NUL-terminated argument strings and both NULL-terminated arrays remain
     // valid until exec replaces this address space or this child exits.
-    _ = unsafe { libc::execve(child.plan.program, child.plan.argv.as_ptr(), child.plan.envp.as_ptr()) };
+    _ = unsafe {
+        libc::execve(child.plan.program, child.plan.argv.as_ptr(), child.plan.envp.as_ptr())
+    };
     fail(child, 4, os_errno())
 }
 
@@ -669,9 +671,11 @@ fn posix_spawn(
     let none: libc::sigset_t = 0;
     // SAFETY: as above.
     check(unsafe { libc::posix_spawnattr_setsigmask(&mut attr.0, &none) })?;
-    let signals = core::ffi::c_short::try_from(libc::POSIX_SPAWN_SETSIGDEF | libc::POSIX_SPAWN_SETSIGMASK)
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-    let flags = CLOEXEC_DEFAULT | signals
+    let signals =
+        core::ffi::c_short::try_from(libc::POSIX_SPAWN_SETSIGDEF | libc::POSIX_SPAWN_SETSIGMASK)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+    let flags = CLOEXEC_DEFAULT
+        | signals
         | if session {
             SETSID
         } else if group {

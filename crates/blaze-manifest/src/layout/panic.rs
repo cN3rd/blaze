@@ -24,11 +24,10 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
 use toml_edit::Document;
 
 use super::profile::BuiltinProfile;
-use super::{LayoutError, ManifestId, Span, Text};
+use super::{LayoutError, ManifestId, Span};
 
 #[cfg(test)]
 #[path = "panic_tests.rs"]
@@ -47,35 +46,47 @@ pub enum ProfilePanic {
 
 /// Why a profile's `panic` is not read: the manifest (its path), the profile and the value.
 #[derive(Debug)]
-pub enum PanicError<'a> {
+pub enum PanicError {
     /// The manifest is no TOML, or `profile`, `profile.<name>` or `panic` is the wrong kind.
-    Layout(LayoutError<'a>),
+    Layout(LayoutError),
     /// `panic = "immediate-abort"`: a `-Zbuild-std` strategy blaze does not build.
-    ImmediateAbort { manifest: Text<'a>, profile: &'static str, at: Span },
+    ImmediateAbort { manifest: String, profile: &'static str, at: Span },
     /// A value Cargo's profiles do not define.
-    Unknown { manifest: Text<'a>, profile: &'static str, written: Text<'a>, at: Span },
+    Unknown { manifest: String, profile: &'static str, written: String, at: Span },
     /// `inherits` in a root profile (`dev`, `release`).
-    InheritsInRoot { manifest: Text<'a>, profile: &'static str, at: Span },
+    InheritsInRoot { manifest: String, profile: &'static str, at: Span },
     /// `panic` in a `profile.<name>.package.<spec>` override.
-    InPackageOverride { manifest: Text<'a>, profile: &'static str, package: Text<'a>, at: Span },
+    InPackageOverride { manifest: String, profile: &'static str, package: String, at: Span },
 }
 
-impl fmt::Display for PanicError<'_> {
+impl fmt::Display for PanicError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let at = |f: &mut fmt::Formatter<'_>, manifest: &Text<'_>, span: &Span| write!(f, "{} bytes {}..{}: ", manifest.as_str(), span.start, span.end);
+        let at = |f: &mut fmt::Formatter<'_>, manifest: &String, span: &Span| {
+            write!(f, "{} bytes {}..{}: ", manifest.as_str(), span.start, span.end)
+        };
         match self {
             PanicError::Layout(error) => write!(f, "{error}"),
             PanicError::ImmediateAbort { manifest, profile, at: span } => {
                 at(f, manifest, span)?;
-                write!(f, "`profile.{profile}.panic = \"immediate-abort\"` is a `-Zbuild-std` strategy blaze does not build")
+                write!(
+                    f,
+                    "`profile.{profile}.panic = \"immediate-abort\"` is a `-Zbuild-std` strategy blaze does not build"
+                )
             }
             PanicError::Unknown { manifest, profile, written, at: span } => {
                 at(f, manifest, span)?;
-                write!(f, "`profile.{profile}.panic = \"{}\"` is no panic strategy: it is `\"unwind\"` or `\"abort\"`", written.as_str())
+                write!(
+                    f,
+                    "`profile.{profile}.panic = \"{}\"` is no panic strategy: it is `\"unwind\"` or `\"abort\"`",
+                    written.as_str()
+                )
             }
             PanicError::InheritsInRoot { manifest, profile, at: span } => {
                 at(f, manifest, span)?;
-                write!(f, "`profile.{profile}.inherits`: `{profile}` is a root profile and inherits from none (Cargo's profiles)")
+                write!(
+                    f,
+                    "`profile.{profile}.inherits`: `{profile}` is a root profile and inherits from none (Cargo's profiles)"
+                )
             }
             PanicError::InPackageOverride { manifest, profile, package, at: span } => {
                 at(f, manifest, span)?;
@@ -89,16 +100,22 @@ impl fmt::Display for PanicError<'_> {
     }
 }
 
-impl core::error::Error for PanicError<'_> {}
+impl core::error::Error for PanicError {}
 
 /// The panic strategy of `profile`, by the workspace root's manifest `text` (whose path, for an
 /// error, is `path`; its id `id`): the table's `panic` when it is there, else `unwind` (Rust's
 /// rule: a profile with no `panic` key unwinds). A value other than `"unwind"` or `"abort"`, an
 /// `inherits` in the root profile, a `panic` in a package override, or a `profile`,
 /// `profile.<name>` or `panic` of the wrong kind is refused naming the manifest and the key.
-pub fn panic_strategy<'a>(text: &str, id: ManifestId, path: &str, profile: BuiltinProfile, alloc: Alloc<'a>) -> Result<ProfilePanic, PanicError<'a>> {
-    let doc = Document::parse(text)
-        .map_err(|error| PanicError::Layout(LayoutError::Toml { manifest: String::from(path), error }))?;
+pub fn panic_strategy(
+    text: &str,
+    id: ManifestId,
+    path: &str,
+    profile: BuiltinProfile,
+) -> Result<ProfilePanic, PanicError> {
+    let doc = Document::parse(text).map_err(|error| {
+        PanicError::Layout(LayoutError::Toml { manifest: String::from(path), error })
+    })?;
     {
         let at = |span: Option<core::ops::Range<usize>>| {
             let span = span.unwrap_or(0..0);
@@ -110,20 +127,36 @@ pub fn panic_strategy<'a>(text: &str, id: ManifestId, path: &str, profile: Built
             return Ok(ProfilePanic::Unwind);
         };
         let Some(profiles) = profiles.as_table_like() else {
-            return Err(PanicError::Layout(LayoutError::Expected { at: at(profiles.span()), key: "profile", kind: "a table" }));
+            return Err(PanicError::Layout(LayoutError::Expected {
+                at: at(profiles.span()),
+                key: "profile",
+                kind: "a table",
+            }));
         };
         let Some(table) = profiles.get(name) else {
             return Ok(ProfilePanic::Unwind);
         };
         let Some(table_like) = table.as_table_like() else {
-            return Err(PanicError::Layout(LayoutError::Expected { at: at(table.span()), key: "profile.<name>", kind: "a table" }));
+            return Err(PanicError::Layout(LayoutError::Expected {
+                at: at(table.span()),
+                key: "profile.<name>",
+                kind: "a table",
+            }));
         };
         if let Some(inherits) = table_like.get("inherits") {
-            return Err(PanicError::InheritsInRoot { manifest: manifest(), profile: name, at: at(inherits.span()) });
+            return Err(PanicError::InheritsInRoot {
+                manifest: manifest(),
+                profile: name,
+                at: at(inherits.span()),
+            });
         }
         if let Some(packages) = table_like.get("package") {
             let Some(packages_table) = packages.as_table_like() else {
-                return Err(PanicError::Layout(LayoutError::Expected { at: at(packages.span()), key: "profile.<name>.package", kind: "a table" }));
+                return Err(PanicError::Layout(LayoutError::Expected {
+                    at: at(packages.span()),
+                    key: "profile.<name>.package",
+                    kind: "a table",
+                }));
             };
             for (package, spec) in packages_table.iter() {
                 if let Some(panic) = spec.as_table_like().and_then(|table| table.get("panic")) {
@@ -142,9 +175,22 @@ pub fn panic_strategy<'a>(text: &str, id: ManifestId, path: &str, profile: Built
         match item.as_str() {
             Some("unwind") => Ok(ProfilePanic::Unwind),
             Some("abort") => Ok(ProfilePanic::Abort),
-            Some("immediate-abort") => Err(PanicError::ImmediateAbort { manifest: manifest(), profile: name, at: at(item.span()) }),
-            Some(written) => Err(PanicError::Unknown { manifest: manifest(), profile: name, written: String::from(written), at: at(item.span()) }),
-            None => Err(PanicError::Layout(LayoutError::Expected { at: at(item.span()), key: "profile.<name>.panic", kind: "a string" })),
+            Some("immediate-abort") => Err(PanicError::ImmediateAbort {
+                manifest: manifest(),
+                profile: name,
+                at: at(item.span()),
+            }),
+            Some(written) => Err(PanicError::Unknown {
+                manifest: manifest(),
+                profile: name,
+                written: String::from(written),
+                at: at(item.span()),
+            }),
+            None => Err(PanicError::Layout(LayoutError::Expected {
+                at: at(item.span()),
+                key: "profile.<name>.panic",
+                kind: "a string",
+            })),
         }
     }
 }

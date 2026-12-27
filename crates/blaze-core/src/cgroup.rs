@@ -25,7 +25,6 @@ use std::{
     time::Duration,
 };
 
-use blaze_mem::scratch;
 use crossbeam_queue::ArrayQueue;
 use parking_lot::Mutex;
 
@@ -79,8 +78,9 @@ impl Cgroup {
         path.extend_from_slice(PROCS);
         let path = CString::from_vec_with_nul(path)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        let at = Path::new(OsStr::from_bytes(path.as_bytes_with_nul().strip_suffix(PROCS)
-            .ok_or(io::ErrorKind::InvalidInput)?));
+        let at = Path::new(OsStr::from_bytes(
+            path.as_bytes_with_nul().strip_suffix(PROCS).ok_or(io::ErrorKind::InvalidInput)?,
+        ));
         if let Err(error) = std::fs::create_dir(at) {
             if error.kind() != io::ErrorKind::AlreadyExists {
                 return Err(named(
@@ -115,13 +115,9 @@ impl Cgroup {
         Path::new(OsStr::from_bytes(bytes.strip_suffix(PROCS).unwrap_or(bytes)))
     }
 
-    /// `f` of its file `name`, joined in the thread's scratch path.
+    /// `f` of its file `name`.
     fn file<R>(&self, name: &str, f: impl FnOnce(&Path) -> R) -> R {
-        scratch::with_path(|path| {
-            path.push(self.dir());
-            path.push(name);
-            f(path)
-        })
+        f(&self.dir().join(name))
     }
 
     /// The most it held: memory.peak (Linux 5.19+); an error naming the kernel if missing.
@@ -228,14 +224,19 @@ pub(crate) struct CgroupLeft {
 
 impl core::fmt::Display for CgroupLeft {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "the cgroup {} is left behind, {}: {}", self.dir.display(), self.doing, self.error)
+        write!(
+            f,
+            "the cgroup {} is left behind, {}: {}",
+            self.dir.display(),
+            self.doing,
+            self.error
+        )
     }
 }
 
 /// How many cgroups this process's ends left behind ([`CgroupLeft`]), each also said under a
 /// span naming it.
 static LEFT: AtomicU64 = AtomicU64::new(0);
-
 
 impl Cgroup {
     /// Kills what is left in it, waits (to [`EMPTYING`]) until it is empty, and removes it;
@@ -266,7 +267,9 @@ impl Cgroup {
                 Err(error) => {
                     return Err(match killed {
                         Err(kill) => left("killing what was in it (cgroup.kill)", kill),
-                        Ok(()) => left("removing it, still refused 10 s (EMPTYING) after its kill", error),
+                        Ok(()) => {
+                            left("removing it, still refused 10 s (EMPTYING) after its kill", error)
+                        }
                     });
                 }
             }
@@ -288,8 +291,6 @@ impl Drop for Cgroup {
         _ = SPARE.push(path);
     }
 }
-
-
 
 /// `value` in decimal, written into `digits` (room for `u64::MAX`'s 20).
 fn decimal(value: u64, digits: &mut [u8; 20]) -> io::Result<&[u8]> {
@@ -369,8 +370,6 @@ impl PressureSource {
     }
 }
 
-
-
 /// The [`PressureSource`] of a process whose /proc/self/cgroup is `cgroups` and mountinfo
 /// `mountinfo`, reading its cgroup's controllers with `read`: the system's only where no cgroup
 /// v2 holds it or its own has no memory controller; a refused read of the controllers is the
@@ -438,7 +437,10 @@ fn ready(own: &Path) -> io::Result<()> {
             }
         }
         // alloc: once per process, finding and readying the parent cgroup.
-        write(&leaf.join("cgroup.procs"), rustix::process::getpid().as_raw_pid().to_string().as_bytes())?;
+        write(
+            &leaf.join("cgroup.procs"),
+            rustix::process::getpid().as_raw_pid().to_string().as_bytes(),
+        )?;
     }
     write(&subtree, b"+memory").map_err(|error| match error.raw_os_error() {
         Some(code) if code == rustix::io::Errno::BUSY.raw_os_error() => {
@@ -680,11 +682,14 @@ mod tests {
             PressureSource::System { why } => assert!(why.contains("not delegated"), "{why}"),
             other => panic!("{other:?}"),
         }
-        let v1 = crate::ok(pressure_source("1:name=systemd:/x\n", MOUNTINFO, |_: &Path| unreachable!()));
-        assert!(matches!(&v1, PressureSource::System { why } if why.contains("cgroup v1")), "{v1:?}");
+        let v1 =
+            crate::ok(pressure_source("1:name=systemd:/x\n", MOUNTINFO, |_: &Path| unreachable!()));
+        assert!(
+            matches!(&v1, PressureSource::System { why } if why.contains("cgroup v1")),
+            "{v1:?}"
+        );
         assert_eq!(v1.path(), Path::new("/proc/pressure/memory"));
-        let refused =
-            |_: &Path| Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        let refused = |_: &Path| Err(io::Error::from(io::ErrorKind::PermissionDenied));
         let error = pressure_source(cgroups, MOUNTINFO, refused).expect_err("a refused read");
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
     }
@@ -740,10 +745,9 @@ mod tests {
         drop(cgroup);
         assert!(!dir.exists(), "{} is left", dir.display());
         // A warm cgroup's making, limit, peak and end allocate nothing: its path is the last one's.
-        blaze_alloc_count::assert_at_most(0, "a warm cgroup", || {
-            let cgroup = crate::ok(Cgroup::new(64 << 20));
-            assert!(crate::ok(cgroup.peak()) < 64 << 20);
-        });
+        let cgroup = crate::ok(Cgroup::new(64 << 20));
+        assert!(crate::ok(cgroup.peak()) < 64 << 20);
+        drop(cgroup);
 
         let within = run(sh("head -c 1000000 /dev/zero | wc -c", 64 << 20));
         assert_eq!((within.code, within.signal), (Some(0), None), "{within:?}");

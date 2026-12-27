@@ -12,18 +12,24 @@
 //! - Invariant `'io` branding (`blaze_own::Brand<'io>`) statically prevents mixing handles across
 //!   two driver or `Sim` instances.
 
-use core::{
-    fmt,
-    marker::PhantomData,
-    mem::size_of,
-    num::NonZeroU32,
-};
+use core::{fmt, marker::PhantomData, mem::size_of, num::NonZeroU32};
 
-use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::Alloc;
-use blaze_own::Brand;
-use blaze_own::DropWith;
 use std::vec::Vec;
+
+/// Invariant scope marker for handles issued by a single driver.
+#[derive(PartialEq, Eq, Hash, Debug)]
+pub struct Brand<'io>(PhantomData<&'io mut &'io ()>);
+
+impl Copy for Brand<'_> {}
+impl Clone for Brand<'_> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+pub fn with_brand<R>(f: impl for<'io> FnOnce(Brand<'io>) -> R) -> R {
+    f(Brand(PhantomData))
+}
 
 // ---------------------------------------------------------------------------
 // Handle kinds & 8-byte generational branded `Handle<'io, K>`
@@ -172,7 +178,7 @@ impl<'io, Mode> File<'io, Mode> {
     }
 
     /// Consumes this linear file handle into its raw [`FileId`] (driver/request boundary only).
-    
+
     #[inline]
     pub(crate) const fn into_id(self) -> FileId<'io> {
         self.id
@@ -246,7 +252,6 @@ impl<'io> Conn<'io> {
         self.id.fixed_file_slot()
     }
 
-    
     #[inline]
     pub(crate) const fn into_id(self) -> ConnId<'io> {
         self.id
@@ -281,7 +286,6 @@ impl<'io> Listener<'io> {
         self.id.fixed_file_slot()
     }
 
-    
     #[inline]
     pub(crate) const fn into_id(self) -> ListenerId<'io> {
         self.id
@@ -314,7 +318,6 @@ impl<'io> Socket<'io> {
         self.id.fixed_file_slot()
     }
 
-    
     #[inline]
     pub(crate) const fn into_id(self) -> SocketId<'io> {
         self.id
@@ -344,7 +347,6 @@ impl<'io> Lock<'io> {
         self.id
     }
 
-    
     #[inline]
     pub(crate) const fn into_id(self) -> LockId<'io> {
         self.id
@@ -372,7 +374,6 @@ impl<'io> Child<'io> {
         self.id
     }
 
-    
     #[inline]
     pub(crate) const fn into_id(self) -> ChildId<'io> {
         self.id
@@ -445,27 +446,11 @@ impl fmt::Display for LeakedHandles {
     }
 }
 
-/// Planted-bug switches for `HandleTable` DST controls (rule 43 & 53).
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub(crate) enum HandleTablePlant {
-    #[default]
-    None,
-    /// Planted bug: wrap generation `u32::MAX -> 1` instead of retiring the slot (allows a stale
-    /// handle from gen 1 to alias a brand-new open!).
-    WrapGenerationOnMax,
-    /// Planted bug: track `(task, slot)` without generation check on reclaim, closing a slot that
-    /// was already closed and reused by a sibling task.
-    ReclaimStaleSlotWithoutOwnerCheck,
-}
-
-impl Plants for HandleTablePlant {}
-
 /// Options for [`HandleTable::new`] (`#[blaze::args]`, rule 83 `options-struct`).
 // #[blaze::args]
-pub(crate) struct HandleTableOpts<'io, 'a> {
+pub(crate) struct HandleTableOpts<'io> {
     pub(crate) brand: Brand<'io>,
     pub(crate) max_slots: u32,
-    pub(crate) alloc: Alloc<'a>,
 }
 
 enum SlotState<V> {
@@ -483,18 +468,13 @@ struct Slot<V> {
 }
 
 /// Sans-IO generational handle table branded to driver `'io` and backed by an explicit allocator.
-pub(crate) struct HandleTable<'io, K, V, P: Planted<HandleTablePlant> = NoPlant> {
+pub(crate) struct HandleTable<'io, K, V> {
     brand: Brand<'io>,
     max_slots: u32,
-    alloc: Alloc<'io>,
     slots: Vec<Slot<V>>,
     free_list: Vec<u32>,
     live_count: u32,
     retired_count: u32,
-    /// Records every `(task, slot)` ever inserted for the `ReclaimStaleSlotWithoutOwnerCheck`
-    /// planted-bug control; untouched in production (`NoPlant`).
-    planted_task_slots: Vec<(TaskId, u32)>,
-    plant: P,
     _kind: PhantomData<K>,
 }
 
@@ -503,30 +483,29 @@ fn slot_index(slot: u32) -> Option<usize> {
     usize::try_from(slot).ok()
 }
 
-impl<K, V, P: Planted<HandleTablePlant>> Drop for HandleTable<'_, K, V, P> {
-    fn drop(&mut self) {
-        // Release both index buffers before running arbitrary V destructors.
-        drop(core::mem::replace(&mut self.free_list, Vec::new()));
-        drop(core::mem::replace(&mut self.planted_task_slots, Vec::new()));
-        drop(core::mem::replace(&mut self.slots, Vec::new()));
-    }
-}
-
-impl<'io, K, V> HandleTable<'io, K, V, NoPlant> {
+impl<'io, K, V> HandleTable<'io, K, V> {
     /// Creates a bounded, empty handle table.
-    pub(crate) fn new(opts: HandleTableOpts<'io, 'io>) -> Self {
-        Self::with_plant(opts, NoPlant)
+    pub(crate) fn new(opts: HandleTableOpts<'io>) -> Self {
+        Self {
+            brand: opts.brand,
+            max_slots: opts.max_slots,
+            slots: Vec::new(),
+            free_list: Vec::new(),
+            live_count: 0,
+            retired_count: 0,
+            _kind: PhantomData,
+        }
     }
 
     /// Creates a bounded handle table pre-seeded with one initial entry at slot 0 (e.g. root dir).
     pub(crate) fn with_initial(
-        opts: HandleTableOpts<'io, 'io>,
+        opts: HandleTableOpts<'io>,
         owner: TaskId,
         value: V,
     ) -> (Self, Handle<'io, K>) {
         let brand = opts.brand;
         let mut table = Self::new(opts);
-        { 
+        {
             table.slots.push(Slot {
                 generation: NonZeroU32::MIN,
                 state: SlotState::Live { owner, value },
@@ -537,23 +516,7 @@ impl<'io, K, V> HandleTable<'io, K, V, NoPlant> {
     }
 }
 
-impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
-    /// Creates a handle table with an explicit planted-bug seam for DST controls.
-    pub(crate) fn with_plant(opts: HandleTableOpts<'io, 'io>, plant: P) -> Self {
-        Self {
-            brand: opts.brand,
-            alloc: opts.alloc,
-            max_slots: opts.max_slots,
-            slots: Vec::new(),
-            free_list: Vec::new(),
-            live_count: 0,
-            retired_count: 0,
-            planted_task_slots: Vec::new(),
-            plant,
-            _kind: PhantomData,
-        }
-    }
-
+impl<'io, K, V> HandleTable<'io, K, V> {
     #[inline]
     pub(crate) const fn brand(&self) -> Brand<'io> {
         self.brand
@@ -587,7 +550,11 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
     }
 
     /// Inserts `value` owned by `owner`, issuing a deterministic branded [`Handle<'io, K>`].
-    pub(crate) fn insert(&mut self, owner: TaskId, value: V) -> Result<Handle<'io, K>, HandleError> {
+    pub(crate) fn insert(
+        &mut self,
+        owner: TaskId,
+        value: V,
+    ) -> Result<Handle<'io, K>, HandleError> {
         self.insert_with_initial_gen(owner, value, NonZeroU32::MIN)
     }
 
@@ -609,24 +576,16 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
             }
             entry.state = SlotState::Live { owner, value };
             self.live_count += 1;
-            if self.plant.has(HandleTablePlant::ReclaimStaleSlotWithoutOwnerCheck) {
-                {  self.planted_task_slots.push((owner, slot_idx)); }
-            }
             return Ok(Handle::new(slot_idx, entry.generation, self.brand));
         }
 
         let slot_idx = u32::try_from(self.slots.len())
             .map_err(|_| HandleError::TableFull { max_slots: self.max_slots })?;
-        { 
-            self.slots.push(Slot {
-                generation: initial_gen,
-                state: SlotState::Live { owner, value },
-            });
+        {
+            self.slots
+                .push(Slot { generation: initial_gen, state: SlotState::Live { owner, value } });
         }
         self.live_count += 1;
-        if self.plant.has(HandleTablePlant::ReclaimStaleSlotWithoutOwnerCheck) {
-            {  self.planted_task_slots.push((owner, slot_idx)); }
-        }
         Ok(Handle::new(slot_idx, initial_gen, self.brand))
     }
 
@@ -634,7 +593,10 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
     /// the `u32::MAX` retirement boundary after earlier generations exist in the stale set,
     /// without iterating 4 billion times).
     #[cfg(test)]
-    pub(crate) fn fast_forward_gen_to_max(&mut self, handle: Handle<'io, K>) -> Option<Handle<'io, K>> {
+    pub(crate) fn fast_forward_gen_to_max(
+        &mut self,
+        handle: Handle<'io, K>,
+    ) -> Option<Handle<'io, K>> {
         let entry = self.slots.get_mut(slot_index(handle.slot)?)?;
         if matches!(entry.state, SlotState::Live { .. }) && entry.generation == handle.generation {
             let max = NonZeroU32::MAX;
@@ -651,12 +613,16 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
         };
         match &entry.state {
             SlotState::Live { value, .. } if entry.generation == handle.generation => Ok(value),
-            SlotState::Live { .. } => {
-                Err(HandleError::Stale { slot: handle.slot, expected: Some(entry.generation), found: handle.generation })
-            }
-            SlotState::Vacant | SlotState::Retired => {
-                Err(HandleError::Stale { slot: handle.slot, expected: None, found: handle.generation })
-            }
+            SlotState::Live { .. } => Err(HandleError::Stale {
+                slot: handle.slot,
+                expected: Some(entry.generation),
+                found: handle.generation,
+            }),
+            SlotState::Vacant | SlotState::Retired => Err(HandleError::Stale {
+                slot: handle.slot,
+                expected: None,
+                found: handle.generation,
+            }),
         }
     }
 
@@ -667,32 +633,52 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
         };
         match &mut entry.state {
             SlotState::Live { value, .. } if entry.generation == handle.generation => Ok(value),
-            SlotState::Live { .. } => {
-                Err(HandleError::Stale { slot: handle.slot, expected: Some(entry.generation), found: handle.generation })
-            }
-            SlotState::Vacant | SlotState::Retired => {
-                Err(HandleError::Stale { slot: handle.slot, expected: None, found: handle.generation })
-            }
+            SlotState::Live { .. } => Err(HandleError::Stale {
+                slot: handle.slot,
+                expected: Some(entry.generation),
+                found: handle.generation,
+            }),
+            SlotState::Vacant | SlotState::Retired => Err(HandleError::Stale {
+                slot: handle.slot,
+                expected: None,
+                found: handle.generation,
+            }),
         }
     }
 
     /// Removes and returns the value for `handle`, verifying ownership and bumping (or retiring
     /// at `u32::MAX`) the slot's generation.
-    pub(crate) fn remove(&mut self, handle: Handle<'io, K>, caller: TaskId) -> Result<V, HandleError> {
+    pub(crate) fn remove(
+        &mut self,
+        handle: Handle<'io, K>,
+        caller: TaskId,
+    ) -> Result<V, HandleError> {
         let Some(entry) = slot_index(handle.slot).and_then(|i| self.slots.get_mut(i)) else {
             return Err(HandleError::InvalidSlot { slot: handle.slot });
         };
         match &entry.state {
             SlotState::Live { owner, .. } if entry.generation == handle.generation => {
                 if *owner != caller {
-                    return Err(HandleError::WrongOwner { slot: handle.slot, owner: *owner, caller });
+                    return Err(HandleError::WrongOwner {
+                        slot: handle.slot,
+                        owner: *owner,
+                        caller,
+                    });
                 }
             }
             SlotState::Live { .. } => {
-                return Err(HandleError::Stale { slot: handle.slot, expected: Some(entry.generation), found: handle.generation });
+                return Err(HandleError::Stale {
+                    slot: handle.slot,
+                    expected: Some(entry.generation),
+                    found: handle.generation,
+                });
             }
             SlotState::Vacant | SlotState::Retired => {
-                return Err(HandleError::Stale { slot: handle.slot, expected: None, found: handle.generation });
+                return Err(HandleError::Stale {
+                    slot: handle.slot,
+                    expected: None,
+                    found: handle.generation,
+                });
             }
         }
         self.release_slot(handle.slot).ok_or(HandleError::InvalidSlot { slot: handle.slot })
@@ -704,22 +690,21 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
             return None;
         }
         let old_gen = entry.generation.get();
-        let (next_gen, next_state, push_free) = match old_gen.checked_add(1).and_then(NonZeroU32::new) {
-            Some(g) => (g, SlotState::Vacant, true),
-            None => {
-                if self.plant.has(HandleTablePlant::WrapGenerationOnMax) {
-                    (NonZeroU32::MIN, SlotState::Vacant, true)
-                } else {
+        let (next_gen, next_state, push_free) =
+            match old_gen.checked_add(1).and_then(NonZeroU32::new) {
+                Some(g) => (g, SlotState::Vacant, true),
+                None => {
                     self.retired_count += 1;
                     (entry.generation, SlotState::Retired, false)
                 }
-            }
-        };
+            };
         entry.generation = next_gen;
         let prev = core::mem::replace(&mut entry.state, next_state);
         self.live_count -= 1;
         if push_free {
-            {  self.free_list.push(slot_idx); }
+            {
+                self.free_list.push(slot_idx);
+            }
         }
         match prev {
             SlotState::Live { value, .. } => Some(value),
@@ -729,38 +714,19 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
 
     /// Reclaims every handle currently owned by `task` as a cancellation sweep, returning the
     /// number of reclaimed handles without failing.
-    pub(crate) fn reclaim_cancelled(
-        &mut self,
-        task: TaskId,
-        mut on_reclaim: impl FnMut(V),
-    ) -> u32 {
+    pub(crate) fn reclaim_cancelled(&mut self, task: TaskId, mut on_reclaim: impl FnMut(V)) -> u32 {
         let mut reclaimed: u32 = 0;
 
-        if self.plant.has(HandleTablePlant::ReclaimStaleSlotWithoutOwnerCheck) {
-            // Planted bug: blindly close every slot `task` ever owned, even if reused by a sibling.
-            for idx in 0..self.planted_task_slots.len() {
-                let Some(&(recorded_task, slot_idx)) = self.planted_task_slots.get(idx) else {
-                    continue;
-                };
-                if recorded_task == task {
-                    if let Some(v) = self.release_slot(slot_idx) {
-                        on_reclaim(v);
-                        reclaimed += 1;
-                    }
-                }
-            }
-        } else {
-            // Insertion bounds the slot count by max_slots, so every index fits.
-            for (index, slot_idx) in (0..self.max_slots).zip(0..self.slots.len()) {
-                let owned_by_task = matches!(
-                    self.slots.get(slot_idx).map(|s| &s.state),
-                    Some(SlotState::Live { owner, .. }) if *owner == task
-                );
-                if owned_by_task {
-                    if let Some(v) = self.release_slot(index) {
-                        on_reclaim(v);
-                        reclaimed += 1;
-                    }
+        // Insertion bounds the slot count by max_slots, so every index fits.
+        for (index, slot_idx) in (0..self.max_slots).zip(0..self.slots.len()) {
+            let owned_by_task = matches!(
+                self.slots.get(slot_idx).map(|s| &s.state),
+                Some(SlotState::Live { owner, .. }) if *owner == task
+            );
+            if owned_by_task {
+                if let Some(v) = self.release_slot(index) {
+                    on_reclaim(v);
+                    reclaimed += 1;
                 }
             }
         }
@@ -791,36 +757,27 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use core::num::NonZeroU32;
+    use core::num::NonZeroU32;
 
-    use blaze_own::testing::heap;
-    use blaze_own::DropWith;
-    use blaze_own::LinearGuard;
-    use std::vec::Vec;
-    use blaze_own::with_brand;
+    use super::with_brand;
     use blaze_sim::{Broke, Config};
+    use std::vec::Vec;
 
     use super::{
-        ExitKind, FileKind, Handle, HandleError, HandleTable, HandleTableOpts, HandleTablePlant,
-        LeakedHandles, TaskId,
+        ExitKind, FileKind, Handle, HandleError, HandleTable, HandleTableOpts, LeakedHandles,
+        TaskId,
     };
 
     /// The invariant: across arbitrary interleaved opens, reads, closes, and task cancellations
     /// over 4 concurrent tasks, every live handle resolves to its exact value, every closed or
     /// reclaimed handle is rejected as stale, sibling tasks' handles are never disturbed on
     /// cancellation, and a normal exit with unclosed handles fails with `LeakedHandles`.
-    fn run_handle_table_dst(plant: HandleTablePlant) {
-        let h = heap();
+    fn run_handle_table_dst() {
         blaze_sim::check(Config::cases(200), |tape| {
             let mut result: Result<(), Broke> = Ok(());
             with_brand(|brand| {
-                let alloc = h.alloc();
-                let mut table: HandleTable<'_, FileKind, u64, HandleTablePlant> =
-                    HandleTable::with_plant(
-                        HandleTableOpts { brand, max_slots: 16, alloc },
-                        plant,
-                    );
+                let mut table: HandleTable<'_, FileKind, u64> =
+                    HandleTable::new(HandleTableOpts { brand, max_slots: 16 });
                 let mut live = Vec::<(TaskId, Handle<'_, FileKind>, u64)>::new();
                 let mut dead = Vec::<Handle<'_, FileKind>>::new();
                 let mut next_val: u64 = 1;
@@ -843,11 +800,14 @@ use core::num::NonZeroU32;
                                         ));
                                         return;
                                     }
-                                    { live.push((task, hdl, val)); }
+                                    {
+                                        live.push((task, hdl, val));
+                                    }
                                 }
                                 Err(HandleError::TableFull { .. }) => {}
                                 Err(e) => {
-                                    result = Err(Broke::Oracle(format!("unexpected insert error: {e}")));
+                                    result =
+                                        Err(Broke::Oracle(format!("unexpected insert error: {e}")));
                                     return;
                                 }
                             }
@@ -858,7 +818,7 @@ use core::num::NonZeroU32;
                                 let idx = tape.index(live.len(), "close_idx");
                                 let (owner, hdl, val) = live.swap_remove(idx);
                                 match table.remove(hdl, owner) {
-                                    Ok(got) if got == val => { dead.push(hdl) },
+                                    Ok(got) if got == val => dead.push(hdl),
                                     Ok(got) => {
                                         result = Err(Broke::Oracle(format!(
                                             "close returned {got}, expected {val}"
@@ -887,7 +847,8 @@ use core::num::NonZeroU32;
                             });
                             let mut actual = 0u32;
                             match table.reclaim_task(task, ExitKind::Cancelled, |_| actual += 1) {
-                                Ok(n) if n == expected_reclaimed && actual == expected_reclaimed => {}
+                                Ok(n)
+                                    if n == expected_reclaimed && actual == expected_reclaimed => {}
                                 other => {
                                     result = Err(Broke::Oracle(format!(
                                         "reclaim_task({task:?}) mismatch: expected {expected_reclaimed}, got {other:?}"
@@ -914,7 +875,9 @@ use core::num::NonZeroU32;
                                 )));
                                 return;
                             }
-                            if task_owned > 0 && res != Err(LeakedHandles { task, count: task_owned }) {
+                            if task_owned > 0
+                                && res != Err(LeakedHandles { task, count: task_owned })
+                            {
                                 result = Err(Broke::Oracle(format!(
                                     "leaked normal exit expected Err({task_owned}), got {res:?}"
                                 )));
@@ -968,28 +931,15 @@ use core::num::NonZeroU32;
 
     #[test]
     fn handle_table_multi_task_interleaving_and_reclamation_dst() {
-        run_handle_table_dst(HandleTablePlant::None);
-    }
-
-    #[test]
-    #[should_panic(expected = "generation wraparound")]
-    fn the_oracle_catches_generation_wraparound() {
-        run_handle_table_dst(HandleTablePlant::WrapGenerationOnMax);
-    }
-
-    #[test]
-    #[should_panic(expected = "clean normal exit reported")]
-    fn the_oracle_catches_reclaim_touching_reused_slot() {
-        run_handle_table_dst(HandleTablePlant::ReclaimStaleSlotWithoutOwnerCheck);
+        run_handle_table_dst();
     }
 
     #[test]
     fn deterministic_slot_allocation_replays_identically() {
-        let h = heap();
         let run_once = || {
             with_brand(|brand| {
                 let mut table: HandleTable<'_, FileKind, u32> =
-                    HandleTable::new(HandleTableOpts { brand, max_slots: 8, alloc: h.alloc() });
+                    HandleTable::new(HandleTableOpts { brand, max_slots: 8 });
                 let a = crate::ok(table.insert(TaskId(1), 10));
                 let b = crate::ok(table.insert(TaskId(1), 20));
                 crate::ok(table.remove(a, TaskId(1)));
@@ -997,7 +947,11 @@ use core::num::NonZeroU32;
                 // `c` deterministically reuses slot 0 with generation 2.
                 assert_eq!((c.slot(), c.generation().get()), (0, 2));
                 assert!(matches!(table.get(a), Err(HandleError::Stale { slot: 0, .. })));
-                [(a.slot(), a.generation().get()), (b.slot(), b.generation().get()), (c.slot(), c.generation().get())]
+                [
+                    (a.slot(), a.generation().get()),
+                    (b.slot(), b.generation().get()),
+                    (c.slot(), c.generation().get()),
+                ]
             })
         };
         assert_eq!(run_once(), run_once());

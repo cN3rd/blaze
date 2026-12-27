@@ -7,10 +7,9 @@
 // #![blaze::sans_io]
 
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 
 use crate::comptime::call::{Answer, Call, CallKind, SysError, Want};
-use crate::comptime::host::{Guard, Nanos, guard};
+use crate::comptime::host::Nanos;
 use crate::comptime::wire::{WireError, WireLimits, read_answer, write_call};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,12 +49,10 @@ pub enum GuestError {
     NoAnswer,
 }
 
-pub struct GuestOpts<'a> {
+pub struct GuestOpts {
     pub wire: WireLimits = WireLimits::SHIPPED,
-    pub alloc: Alloc<'a>,
 }
 
-// A single grant releases both frames if a call is abandoned.
 struct Frames {
     send: Vec<u8>,
     answer: Vec<u8>,
@@ -85,11 +82,15 @@ impl Expected {
             return fits(self.kind(), answer);
         }
         match self {
-            Self::Hello(version) => matches!(answer, Answer::Hello { protocol } if *protocol == version),
+            Self::Hello(version) => {
+                matches!(answer, Answer::Hello { protocol } if *protocol == version)
+            }
             Self::Look(Want::Read) => matches!(answer, Answer::File { .. }),
             Self::Look(Want::Stat) => matches!(answer, Answer::Stat { .. }),
             Self::Look(Want::List) => matches!(answer, Answer::Listing { .. }),
-            Self::Random(len) => matches!(answer, Answer::Random { bytes } if u32::try_from(bytes.len()) == Ok(len)),
+            Self::Random(len) => {
+                matches!(answer, Answer::Random { bytes } if u32::try_from(bytes.len()) == Ok(len))
+            }
             Self::Kind(kind) => fits(kind, answer),
         }
     }
@@ -104,20 +105,16 @@ enum Phase {
     Ended,
 }
 
-pub struct Guest<'a> {
+pub struct Guest {
     wire: WireLimits,
     phase: Phase,
-    frames: Guard<'a, Frames>,
+    frames: Frames,
 }
 
-impl<'a> Guest<'a> {
-    pub fn new(opts: GuestOpts<'a>) -> Guest<'a> {
+impl Guest {
+    pub fn new(opts: GuestOpts) -> Guest {
         let frames = Frames { send: Vec::new(), answer: Vec::new() };
-        Guest {
-            wire: opts.wire,
-            phase: Phase::Ready,
-            frames: guard(frames, opts.alloc),
-        }
+        Guest { wire: opts.wire, phase: Phase::Ready, frames }
     }
 
     /// The caps checked when encoding requests and decoding replies.
@@ -128,7 +125,9 @@ impl<'a> Guest<'a> {
     pub fn state(&self) -> GuestState {
         match self.phase {
             Phase::Ready => GuestState::Ready,
-            Phase::Queued(Some(expected)) | Phase::Waiting(expected) => GuestState::Waiting { on: expected.kind() },
+            Phase::Queued(Some(expected)) | Phase::Waiting(expected) => {
+                GuestState::Waiting { on: expected.kind() }
+            }
             Phase::Answered(on) => GuestState::Answered { on },
             Phase::Queued(None) | Phase::Ended => GuestState::Ended,
         }
@@ -143,24 +142,40 @@ impl<'a> Guest<'a> {
         let first = match self.phase {
             Phase::Ready => true,
             Phase::Answered(_) => false,
-            Phase::Queued(_) | Phase::Waiting(_) | Phase::Ended => return Err(GuestError::Busy { state: self.state() }),
+            Phase::Queued(_) | Phase::Waiting(_) | Phase::Ended => {
+                return Err(GuestError::Busy { state: self.state() });
+            }
         };
         if first != matches!(call, Call::Hello { .. }) {
             return Err(GuestError::Mismatch { on: call.kind() });
         }
-        { 
-            self.frames.0.send.clear();
-            write_call(call, &mut self.frames.0.send, self.wire).map_err(GuestError::Wire)?;
+        {
+            self.frames.send.clear();
+            write_call(call, &mut self.frames.send, self.wire).map_err(GuestError::Wire)?;
         }
         self.phase = Phase::Queued(match call {
             Call::Return { .. } | Call::Exit { .. } => None,
             Call::Hello { protocol } => Some(Expected::Hello(*protocol)),
             Call::Look { want, .. } => Some(Expected::Look(*want)),
             Call::Random { len } => Some(Expected::Random(*len)),
-            Call::Env { .. } | Call::EnvAll | Call::Args | Call::Cwd | Call::Clock { .. }
-            | Call::Write { .. } | Call::WriteFile { .. } | Call::SetLen { .. } | Call::CreateDir { .. }
-            | Call::Remove { .. } | Call::Rename { .. } | Call::Sleep { .. } | Call::Thread | Call::Socket
-            | Call::Spawn { .. } | Call::Bridge { .. } | Call::TrackEnv { .. } | Call::TrackPath { .. }
+            Call::Env { .. }
+            | Call::EnvAll
+            | Call::Args
+            | Call::Cwd
+            | Call::Clock { .. }
+            | Call::Write { .. }
+            | Call::WriteFile { .. }
+            | Call::SetLen { .. }
+            | Call::CreateDir { .. }
+            | Call::Remove { .. }
+            | Call::Rename { .. }
+            | Call::Sleep { .. }
+            | Call::Thread
+            | Call::Socket
+            | Call::Spawn { .. }
+            | Call::Bridge { .. }
+            | Call::TrackEnv { .. }
+            | Call::TrackPath { .. }
             | Call::Denied { .. } => Some(Expected::Kind(call.kind())),
         });
         Ok(())
@@ -172,7 +187,7 @@ impl<'a> Guest<'a> {
             Some(expected) => Phase::Waiting(expected),
             None => Phase::Ended,
         };
-        Some(GuestEffect::Send { frame: &self.frames.0.send })
+        Some(GuestEffect::Send { frame: &self.frames.send })
     }
 
     pub fn step(&mut self, _now: Nanos, event: GuestEvent<'_>) -> Result<(), GuestError> {
@@ -183,9 +198,9 @@ impl<'a> Guest<'a> {
         if !expected.accepts(&answer) {
             return Err(GuestError::Mismatch { on });
         }
-        { 
-            self.frames.0.answer.clear();
-            self.frames.0.answer.extend_from_slice(body);
+        {
+            self.frames.answer.clear();
+            self.frames.answer.extend_from_slice(body);
         }
         self.phase = Phase::Answered(on);
         Ok(())
@@ -193,8 +208,12 @@ impl<'a> Guest<'a> {
 
     pub fn answer(&self) -> Result<Answer<'_>, GuestError> {
         match self.phase {
-            Phase::Answered(_) => read_answer(self.frames.0.answer.as_slice(), self.wire).map_err(GuestError::Wire),
-            Phase::Ready | Phase::Queued(_) | Phase::Waiting(_) | Phase::Ended => Err(GuestError::NoAnswer),
+            Phase::Answered(_) => {
+                read_answer(self.frames.answer.as_slice(), self.wire).map_err(GuestError::Wire)
+            }
+            Phase::Ready | Phase::Queued(_) | Phase::Waiting(_) | Phase::Ended => {
+                Err(GuestError::NoAnswer)
+            }
         }
     }
 }
@@ -215,15 +234,36 @@ pub fn fits(on: CallKind, answer: &Answer<'_>) -> bool {
         Answer::Random { .. } => on == K::Random,
         Answer::Done => matches!(
             on,
-            K::Write | K::WriteFile | K::SetLen | K::CreateDir | K::Remove | K::Rename | K::Sleep | K::TrackEnv | K::TrackPath
+            K::Write
+                | K::WriteFile
+                | K::SetLen
+                | K::CreateDir
+                | K::Remove
+                | K::Rename
+                | K::Sleep
+                | K::TrackEnv
+                | K::TrackPath
         ),
         Answer::Spawned { .. } => on == K::Spawn,
         Answer::Bridge { .. } => on == K::Bridge,
-        Answer::Error(SysError::TooLarge) => !matches!(on, K::Hello | K::Clock | K::Sleep | K::TrackEnv),
+        Answer::Error(SysError::TooLarge) => {
+            !matches!(on, K::Hello | K::Clock | K::Sleep | K::TrackEnv)
+        }
         Answer::Error(SysError::Invalid) if on == K::Args => true,
-        Answer::Error(SysError::Invalid | SysError::NotFound | SysError::NotADir | SysError::IsADir
-            | SysError::ReadOnly | SysError::Unsupported | SysError::NoSpace | SysError::Exists | SysError::NotEmpty) =>
-            !matches!(on, K::Hello | K::EnvAll | K::Args | K::Cwd | K::Clock | K::Random | K::Sleep | K::TrackEnv),
+        Answer::Error(
+            SysError::Invalid
+            | SysError::NotFound
+            | SysError::NotADir
+            | SysError::IsADir
+            | SysError::ReadOnly
+            | SysError::Unsupported
+            | SysError::NoSpace
+            | SysError::Exists
+            | SysError::NotEmpty,
+        ) => !matches!(
+            on,
+            K::Hello | K::EnvAll | K::Args | K::Cwd | K::Clock | K::Random | K::Sleep | K::TrackEnv
+        ),
     }
 }
 
@@ -232,7 +272,7 @@ mod tests {
     use super::*;
     use crate::comptime::wire::{split_frame, write_answer};
 
-    fn reply(guest: &mut Guest<'_>, answer: Answer<'_>) -> Result<(), GuestError> {
+    fn reply(guest: &mut Guest, answer: Answer<'_>) -> Result<(), GuestError> {
         let mut frame = Vec::new();
         write_answer(&answer, &mut frame, guest.wire).unwrap();
         let (body, _) = split_frame(&frame, guest.wire).unwrap().unwrap();
@@ -241,7 +281,7 @@ mod tests {
 
     #[test]
     fn only_a_sent_request_can_be_answered() {
-        let mut guest = Guest::new(GuestOpts { alloc: blaze_own::testing::heap().alloc(), .. });
+        let mut guest = Guest::new(GuestOpts { .. });
         let hello = Call::Hello { protocol: crate::comptime::PROTOCOL };
         let accepted = Answer::Hello { protocol: crate::comptime::PROTOCOL };
         assert_eq!(guest.call(&Call::Args), Err(GuestError::Mismatch { on: CallKind::Args }));
@@ -249,7 +289,10 @@ mod tests {
         assert_eq!(reply(&mut guest, accepted), Err(GuestError::Unasked));
         assert!(guest.next_effect().is_some());
         assert!(guest.next_effect().is_none());
-        assert_eq!(reply(&mut guest, Answer::Hello { protocol: 0 }), Err(GuestError::Mismatch { on: CallKind::Hello }));
+        assert_eq!(
+            reply(&mut guest, Answer::Hello { protocol: 0 }),
+            Err(GuestError::Mismatch { on: CallKind::Hello })
+        );
         reply(&mut guest, accepted).unwrap();
         assert_eq!(reply(&mut guest, accepted), Err(GuestError::Unasked));
         assert_eq!(guest.call(&hello), Err(GuestError::Mismatch { on: CallKind::Hello }));
@@ -265,19 +308,25 @@ mod tests {
 
     #[test]
     fn reply_must_match_requested_lookup_and_random_length() {
-        let mut guest = Guest::new(GuestOpts { alloc: blaze_own::testing::heap().alloc(), .. });
+        let mut guest = Guest::new(GuestOpts { .. });
         guest.call(&Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
         assert!(guest.next_effect().is_some());
         reply(&mut guest, Answer::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
         guest.call(&Call::Look { path: b"/file", want: Want::Stat }).unwrap();
         assert!(guest.next_effect().is_some());
-        assert_eq!(reply(&mut guest, Answer::File { bytes: b"" }), Err(GuestError::Mismatch { on: CallKind::Look }));
+        assert_eq!(
+            reply(&mut guest, Answer::File { bytes: b"" }),
+            Err(GuestError::Mismatch { on: CallKind::Look })
+        );
         assert_eq!(guest.answer(), Err(GuestError::NoAnswer));
         reply(&mut guest, Answer::Error(SysError::NotFound)).unwrap();
         guest.call(&Call::Random { len: 2 }).unwrap();
         assert!(guest.next_effect().is_some());
         for bytes in [&b"x"[..], &b"xyz"[..]] {
-            assert_eq!(reply(&mut guest, Answer::Random { bytes }), Err(GuestError::Mismatch { on: CallKind::Random }));
+            assert_eq!(
+                reply(&mut guest, Answer::Random { bytes }),
+                Err(GuestError::Mismatch { on: CallKind::Random })
+            );
         }
         reply(&mut guest, Answer::Random { bytes: b"xy" }).unwrap();
         assert_eq!(guest.answer(), Ok(Answer::Random { bytes: b"xy" }));

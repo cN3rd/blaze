@@ -45,9 +45,8 @@ impl Drop for BulkBufGuard {
     }
 }
 
-use blaze_own::Share;
-use libc as proc;
 use crate::{DirName, FileName, Meta, Stamp};
+use libc as proc;
 
 /// What is asked of every entry (`ATTR_CMN_RETURNED_ATTRS` and `ATTR_CMN_NAME` the call
 /// requires; `ATTR_CMN_ERROR` so one entry's failure is its own).
@@ -112,7 +111,9 @@ impl<'a> Fields<'a> {
     /// length the name's with its NUL.
     fn name(&mut self) -> Option<&'a [u8]> {
         let (entry, from) = (self.entry, self.at);
-        let Ok(offset) = usize::try_from(i32::from_ne_bytes(self.u32()?.to_ne_bytes())) else { return None };
+        let Ok(offset) = usize::try_from(i32::from_ne_bytes(self.u32()?.to_ne_bytes())) else {
+            return None;
+        };
         let len = usize::try_from(self.u32()?).ok()?;
         let bytes = entry.get(from.checked_add(offset)?..)?.get(..len)?;
         Some(core::ffi::CStr::from_bytes_with_nul(bytes).ok()?.to_bytes())
@@ -149,8 +150,7 @@ fn entry(entry: &[u8]) -> Option<(&[u8], Result<Stamp, &'static str>, Option<u64
     let changed = if has(proc::ATTR_CMN_CHGTIME) { Some(fields.time_ns()?) } else { None };
     let access = if has(proc::ATTR_CMN_ACCESSMASK) { Some(fields.u32()?) } else { None };
     let id = if has(proc::ATTR_CMN_FILEID) { Some(fields.u64()?) } else { None };
-    let dir_len =
-        if of_dir & proc::ATTR_DIR_DATALENGTH != 0 { Some(fields.u64()?) } else { None };
+    let dir_len = if of_dir & proc::ATTR_DIR_DATALENGTH != 0 { Some(fields.u64()?) } else { None };
     let file_len =
         if of_file & proc::ATTR_FILE_DATALENGTH != 0 { Some(fields.u64()?) } else { None };
     if error != 0 {
@@ -186,7 +186,7 @@ fn entry(entry: &[u8]) -> Option<(&[u8], Result<Stamp, &'static str>, Option<u64
 pub(crate) fn entries(dir: &Path, name: &DirName) -> io::Result<crate::Listing> {
     use std::os::unix::ffi::OsStrExt as _;
     // clone: the listing's directory, a refcount.
-    let mut found = crate::ListingBuilder::new(name.share());
+    let mut found = crate::ListingBuilder::new(name.clone());
     each(dir, |leaf, stamp, _| Ok(found.push(leaf.as_bytes(), stamp)?))?;
     Ok(found.finish()?)
 }
@@ -195,7 +195,11 @@ pub(crate) fn entries(dir: &Path, name: &DirName) -> io::Result<crate::Listing> 
 /// `getattrlistbulk` that listed it (the device included), appended to `out` unsorted: the
 /// step of [`super::list`]'s walk. An entry gone between the listing and its attributes is
 /// left out; one the system would say nothing of fails the listing, naming it.
-pub(crate) fn listed(dir: &Path, parent: &DirName, out: &mut Vec<(FileName, Meta)>) -> io::Result<()> {
+pub(crate) fn listed(
+    dir: &Path,
+    parent: &DirName,
+    out: &mut Vec<(FileName, Meta)>,
+) -> io::Result<()> {
     each(dir, |leaf, stamp, dev| {
         if stamp.is_gone() {
             return Ok(());
@@ -250,8 +254,11 @@ pub(crate) fn each_fd(
         }
         let mut rest: &[u8] = buffer;
         for _ in 0..count {
-            let len = Fields { entry: rest, at: 0 }.u32()
-                .map(usize::try_from).transpose().map_err(io::Error::other)?;
+            let len = Fields { entry: rest, at: 0 }
+                .u32()
+                .map(usize::try_from)
+                .transpose()
+                .map_err(io::Error::other)?;
             let packed = len
                 .filter(|&len| len >= 4 && len <= rest.len() && len % 4 == 0)
                 .map(|len| rest.split_at(len));
@@ -296,7 +303,8 @@ mod tests {
             .map(|entry| {
                 let entry = ok(entry);
                 let meta = ok(std::fs::symlink_metadata(entry.path()));
-                let file = some(FileName::new(&format!("{name}/{}", some(entry.file_name().to_str()))));
+                let file =
+                    some(FileName::new(&format!("{name}/{}", some(entry.file_name().to_str()))));
                 let stamp = Stamp {
                     ino: meta.ino(),
                     size: meta.size(),
@@ -369,7 +377,11 @@ mod tests {
         for ((file, meta), (want, stamp)) in listed.iter().zip(&walked) {
             assert_eq!(file, want);
             let lstat = ok(std::fs::symlink_metadata(dir.join(&file.as_str()["listed/".len()..])));
-            assert_eq!(*meta, Meta::of(stamp, lstat.dev()), "the walk and lstat disagree on {file}");
+            assert_eq!(
+                *meta,
+                Meta::of(stamp, lstat.dev()),
+                "the walk and lstat disagree on {file}"
+            );
             assert_ne!(meta.dev, 0, "no device for {file}");
         }
 
@@ -394,13 +406,15 @@ mod tests {
             found
         };
         let best = |f: &mut dyn FnMut()| {
-            some((0..20)
-                .map(|_| {
-                    let start = std::time::Instant::now();
-                    f();
-                    start.elapsed()
-                })
-                .min())
+            some(
+                (0..20)
+                    .map(|_| {
+                        let start = std::time::Instant::now();
+                        f();
+                        start.elapsed()
+                    })
+                    .min(),
+            )
         };
         let root = crate::temp::TempDir::for_test("blaze-fs-bulk-cost-");
         for n in [1_000, 10_000] {

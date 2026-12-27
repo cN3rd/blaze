@@ -79,8 +79,8 @@
 //! on some seeds: a watch that is ending is still told some of the changes made meanwhile, as a
 //! system that queued them before it saw the unwatch.
 
-use blaze_int::splitmix::SplitMixExt;
-use blaze_own::cap::VecCompat;
+use rand_xoshiro::rand_core::Rng as _;
+#[cfg(test)]
 pub mod block;
 mod every_cut;
 mod host;
@@ -93,33 +93,30 @@ mod wake;
 fn cmp_sim_file(a: &(&FileName, &SimFile), b: &(&FileName, &SimFile)) -> core::cmp::Ordering {
     a.0.cmp(b.0)
 }
+pub mod seeds;
 #[cfg(test)]
 mod world;
-pub mod seeds;
 
 use std::{cell::Cell, mem, path::PathBuf, time::Duration};
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_mem::{Slab, Tag as MemTag};
-use blaze_own::AllocFailure;
-use blaze_own::Erased;
-use blaze_own::Share;
-use blaze_own::cap;
+use slotmap::{DefaultKey, Key as _, KeyData, SlotMap};
+
 use std::alloc::Global;
 
-pub use self::{host::Datagrams, journal::Journal, wake::Landed};
 pub use self::every_cut::{
     AfterCrash, CrashPoint, FileCut, Inject, KINDS, Kind, Left, Refused, Steps, Sweep, Swept, Tear,
     UnknownKind, every_cut,
 };
+pub use self::{host::Datagrams, journal::Journal, wake::Landed};
 use crate::{
     Access, Address, Cache, Command, Completion, Conn, Done, Driver, Effect, Exit, FileName,
     IoError, LockMode, Meta, RECV_MOST, Span, Tag, spans,
     threads::tagged::{Id, Tagged},
-    wide_len,
     wait::{self, Clock, Deadline, Once},
     wheel::{self, Wheel},
+    wide_len,
 };
 
 /// What a simulated program does when spawned: how it ends, and how long it runs.
@@ -161,43 +158,47 @@ pub(crate) const SCRIBBLE: u8 = 0x5A;
 /// states the rule this simulation is held to.
 pub use crate::world::disk::SECTOR;
 
-type EndId = blaze_mem::Handle<End>;
+type EndId = DefaultKey;
 
 // The simulation owns its recording and crash reports. Keep their allocator alive
 // even when a report outlives the driver that produced it.
 
 #[derive(Debug)]
-struct Ends(Result<Slab<End>, blaze_mem::MemError>);
+struct Ends(SlotMap<EndId, Option<End>>);
 
 impl Ends {
     fn get(&self, id: EndId) -> Option<&End> {
-        match &self.0 {
-            Ok(ends) => ends.get(id),
-            Err(_) => None,
-        }
+        self.0.get(id)?.as_ref()
     }
 
     fn get_mut(&mut self, id: EndId) -> Option<&mut End> {
-        match &mut self.0 {
-            Ok(ends) => ends.get_mut(id),
-            Err(_) => None,
-        }
+        self.0.get_mut(id)?.as_mut()
     }
 
     fn remove(&mut self, id: EndId) {
-        if let Ok(ends) = &mut self.0 {
-            ends.remove(id);
+        if id.data().as_ffi() >> 32 == u64::from(u32::MAX) {
+            self.0.get_mut(id).and_then(Option::take);
+        } else {
+            self.0.remove(id);
+        }
+    }
+
+    fn clear(&mut self) {
+        let live: Vec<_> =
+            self.0.iter().filter_map(|(id, end)| end.is_some().then_some(id)).collect();
+        for id in live {
+            self.remove(id);
         }
     }
 
     #[cfg(test)]
     fn len(&self) -> usize {
-        self.0.as_ref().map_or(0, Slab::len)
+        self.0.iter().filter(|(_, end)| end.is_some()).count()
     }
 }
 
 fn end_of(conn: Conn) -> EndId {
-    EndId::from_bits(conn.0)
+    EndId::from(KeyData::from_ffi(conn.0))
 }
 
 /// One end of a connection.
@@ -220,6 +221,46 @@ struct End {
 
 /// The simulation's random numbers: blaze's one seeded SplitMix64.
 pub use rand_xoshiro::SplitMix64 as Rng;
+
+pub(crate) mod random {
+    use rand_xoshiro::{SplitMix64, rand_core::Rng as _};
+
+    pub(crate) fn below(rng: &mut SplitMix64, n: u64) -> u64 {
+        let mut draw = rng.next_u64();
+        if n == 0 {
+            return 0;
+        }
+        if draw < n {
+            let threshold = n.wrapping_neg() % n;
+            while draw < threshold {
+                draw = rng.next_u64();
+            }
+        }
+        draw % n
+    }
+
+    pub(crate) fn index(rng: &mut SplitMix64, len: usize) -> usize {
+        below(rng, len as u64) as usize
+    }
+
+    pub(crate) fn one_in(rng: &mut SplitMix64, n: u64) -> bool {
+        n != 0 && below(rng, n) == 0
+    }
+
+    pub(crate) fn fill(rng: &mut SplitMix64, out: &mut [u8]) {
+        for chunk in out.chunks_mut(8) {
+            for (dest, byte) in chunk.iter_mut().zip(rng.next_u64().to_le_bytes()) {
+                *dest = byte;
+            }
+        }
+    }
+
+    pub(crate) fn shuffle<T>(rng: &mut SplitMix64, items: &mut [T]) {
+        for at in (1..items.len()).rev() {
+            items.swap(at, index(rng, at + 1));
+        }
+    }
+}
 
 /// How unkind the simulated machine is, at random. The faults a test aims at one place
 /// ([`Sim::fail_syncs`], [`Sim::fill`] and the rest in the module's docs) are the [`Sim`]'s.
@@ -367,7 +408,12 @@ struct NameChange {
 /// sectors draw. `names` is the newest epoch of the changes of names the crash does not undo,
 /// none where it undoes them all or there are none. `planted`
 /// ([`host::Plant::BarriersNotKept`]): nothing is kept for a barrier.
-fn keep_ordered(files: &[(&[u64], &[(usize, u64)])], names: Option<u64>, planted: bool, cut: &mut [(usize, usize)]) {
+fn keep_ordered(
+    files: &[(&[u64], &[(usize, u64)])],
+    names: Option<u64>,
+    planted: bool,
+    cut: &mut [(usize, usize)],
+) {
     if planted {
         return;
     }
@@ -385,8 +431,12 @@ fn keep_ordered(files: &[(&[u64], &[(usize, u64)])], names: Option<u64>, planted
         let Some(newest) = newest else { break };
         let mut forced = false;
         for ((_, barriers), (kept, upto)) in files.iter().zip(cut.iter_mut()) {
-            let covered =
-                barriers.iter().filter(|(_, epoch)| *epoch < newest).map(|(covers, _)| *covers).max().unwrap_or(0);
+            let covered = barriers
+                .iter()
+                .filter(|(_, epoch)| *epoch < newest)
+                .map(|(covers, _)| *covers)
+                .max()
+                .unwrap_or(0);
             if covered > *kept {
                 *kept = covered;
                 // What a barrier covers is whole; what came after it may still be torn.
@@ -518,7 +568,9 @@ impl SimFile {
 
     /// The bytes written to it that are only in memory: what a clone of it forces out.
     fn dirty(&self) -> u64 {
-        self.ops.iter().skip(self.back)
+        self.ops
+            .iter()
+            .skip(self.back)
             .map(|op| match op {
                 Op::Append(more) | Op::At(_, more) | Op::Sectors(_, more) => wide_len(more.len()),
                 Op::Cut(_) => 0,
@@ -587,7 +639,9 @@ impl Op {
                 let Ok(start) = usize::try_from(*at) else { return };
                 let Some(end) = start.checked_add(more.len()) else { return };
                 if bytes.len() < end {
-                    if isize::try_from(end).is_err() { return }
+                    if isize::try_from(end).is_err() {
+                        return;
+                    }
                     bytes.resize(end, 0);
                 }
                 if let Some(dst) = bytes.get_mut(start..end) {
@@ -604,9 +658,7 @@ impl Op {
             }
         }
     }
-
 }
-
 
 /// Any of the [`SECTOR`]s of `bytes` at `at`, each kept or not, as writes at their offsets: what
 /// a write from memory leaves that failed or was cut by a crash. One kept past the file's end
@@ -615,7 +667,7 @@ fn some_sectors(at: u64, bytes: &[u8], rng: &mut Rng) -> Vec<Op> {
     bytes
         .chunks(SECTOR)
         .enumerate()
-        .filter(|_| rng.one_in(2))
+        .filter(|_| crate::sim::random::one_in(rng, 2))
         // alloc: a failure or a crash, not an op: the sectors that landed.
         .map(|(n, it)| Op::At(at + wide_len(n * SECTOR), it.to_vec()))
         .collect()
@@ -773,7 +825,7 @@ pub struct Sim {
     slow: Option<(FileName, Duration)>,
     /// Completions of writes and syncs of files under these directories, in the order told,
     /// with the clock then ([`Sim::record`]).
-    recording: cap::Vec<FileName>,
+    recording: Vec<FileName>,
     recorded: Vec<(Duration, FileName, bool)>,
     /// Appends and writes of files under this directory take their bytes from what is left of
     /// its room ([`Sim::fill`]): a disk filling up.
@@ -825,7 +877,7 @@ pub struct Sim {
 /// Inclusive draw, including the full u64 domain where the count cannot fit.
 fn draw_through(rng: &mut Rng, last: u64) -> u64 {
     match last.checked_add(1) {
-        Some(bound) => rng.below(bound),
+        Some(bound) => crate::sim::random::below(rng, bound),
         None => rng.next_u64(),
     }
 }
@@ -865,24 +917,29 @@ fn file_mut<'a>(
     files: &'a mut Map<FileName, SimFile, FixedState, Global>,
     name: &FileName,
 ) -> &'a mut SimFile {
-    files.entry(name.share()).or_default()
+    files.entry(name.clone()).or_default()
 }
 
 impl Drop for Sim {
     fn drop(&mut self) {
-        {  self.recording.clear(); self.recording.shrink_to_fit() }
+        {
+            self.recording.clear();
+            self.recording.shrink_to_fit()
+        }
     }
 }
 
 impl Sim {
     pub fn new(seed: u64, faults: Faults) -> Sim {
         let mut sim = Sim {
-            rng: Rng::new(seed),
+            rng: <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed),
             faults,
             now: Duration::ZERO,
             // Drawn below, once the boots' generator is there.
             boot: crate::Boot([0; 16]),
-            boots: Rng::new(seed ^ 0xB007_B007_B007_B007),
+            boots: <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(
+                seed ^ 0xB007_B007_B007_B007,
+            ),
             files: Map::with_hasher_in(FixedState::default(), Global),
             names: Vec::new(),
             // alloc: none until a test sets folders above the root.
@@ -898,7 +955,7 @@ impl Sim {
             later: Vec::with_capacity(RESERVE),
             programs: Map::with_hasher_in(FixedState::default(), Global),
             listens: Tagged::new(RESERVE),
-            ends: Ends(Slab::new(MAX_ENDS, MemTag::Io)),
+            ends: Ends(SlotMap::new()),
             receiving: Vec::with_capacity(RESERVE),
             // alloc: none until the first read of a file with unsynced changes.
             scratch: Vec::new(),
@@ -918,7 +975,7 @@ impl Sim {
             held_lists: Vec::new(), // alloc: empty, allocates nothing
             fail_lists: None,
             slow: None,
-            recording: cap::Vec::new(),
+            recording: Vec::new(),
             recorded: Vec::new(),
             room: None,
             locks: Map::with_hasher_in(FixedState::default(), Global),
@@ -1165,15 +1222,14 @@ impl Sim {
         self.pressures.clear();
         self.told.clear();
         self.listens.clear();
-        if let Ok(ends) = &mut self.ends.0 {
-            ends.clear();
-        }
+        self.ends.clear();
         self.receiving.clear();
         self.host_crash();
         self.crash_wakes();
         self.stamp_epochs();
         // By name, so the seed's numbers go to the same files whatever the table's order.
-        let mut files: Vec<(&FileName, &SimFile)> = Vec::with_capacity(self.files.len().min(RESERVE));
+        let mut files: Vec<(&FileName, &SimFile)> =
+            Vec::with_capacity(self.files.len().min(RESERVE));
         files.extend(self.files.iter());
         files.sort_unstable_by(cmp_sim_file);
         // What each file keeps of its changes not synced, drawn file by file: how many changes
@@ -1182,9 +1238,9 @@ impl Sim {
         let mut drawn: Vec<(usize, usize)> = Vec::with_capacity(files.len().min(RESERVE));
         for (_, file) in &files {
             let all = file.ops.len();
-            let kept = self.rng.index(all + 1);
+            let kept = crate::sim::random::index(&mut self.rng, all + 1);
             let upto = match kept < all {
-                true => kept + self.rng.index(all - kept + 1),
+                true => kept + crate::sim::random::index(&mut self.rng, all - kept + 1),
                 false => kept,
             };
             drawn.push((kept, upto));
@@ -1193,14 +1249,26 @@ impl Sim {
         // shares a name with one undone undone with it (a name's changes are kept in order).
         let mut undone: Vec<bool> = Vec::with_capacity(self.names.len().min(RESERVE));
         for change in &self.names {
-            let forced = undone.iter().zip(&self.names).any(|(&undo, earlier)| undo && earlier.named.shares(&change.named));
-            undone.push(forced || self.rng.one_in(3));
+            let forced = undone
+                .iter()
+                .zip(&self.names)
+                .any(|(&undo, earlier)| undo && earlier.named.shares(&change.named));
+            undone.push(forced || crate::sim::random::one_in(&mut self.rng, 3));
         }
         // A barrier's promise: a change made after it completed, of a file's bytes or of a
         // name, is on the disk only if what it covers is.
-        let names = self.names.iter().zip(&undone).filter(|(_, undone)| !**undone).map(|(change, _)| change.epoch).max();
-        let mut ordered: Vec<(&[u64], &[(usize, u64)])> = Vec::with_capacity(files.len().min(RESERVE));
-        ordered.extend(files.iter().map(|(_, file)| (file.stamps.as_slice(), file.barriers.as_slice())));
+        let names = self
+            .names
+            .iter()
+            .zip(&undone)
+            .filter(|(_, undone)| !**undone)
+            .map(|(change, _)| change.epoch)
+            .max();
+        let mut ordered: Vec<(&[u64], &[(usize, u64)])> =
+            Vec::with_capacity(files.len().min(RESERVE));
+        ordered.extend(
+            files.iter().map(|(_, file)| (file.stamps.as_slice(), file.barriers.as_slice())),
+        );
         keep_ordered(&ordered, names, self.planted(host::Plant::BarriersNotKept), &mut drawn);
         let mut cuts: Vec<Cut> = Vec::with_capacity(files.len().min(RESERVE));
         // The tears, drawn last, file by file in the order of the names: of the changes after
@@ -1210,7 +1278,7 @@ impl Sim {
         for ((name, file), (kept, upto)) in files.iter().zip(drawn) {
             // Only a tear carries an upper bound. The durable prefix and the
             // changes forced by barriers are outside its candidate interval.
-            let name = (*name).share();
+            let name = (*name).clone();
             if upto <= kept {
                 cuts.push(Cut { name, kept, torn: crate::world::disk::Torn::Nothing });
                 continue;
@@ -1220,7 +1288,7 @@ impl Sim {
             let (low, high) = (old.min(new), old.max(new));
             // The ends weighed as heavily as everything between: a file whose length grew
             // whole (its end there, its middle any) is the case a reader must check for.
-            let len = match self.rng.below(3) {
+            let len = match crate::sim::random::below(&mut self.rng, 3) {
                 0 => high,
                 1 => low,
                 _ => low + draw_through(&mut self.rng, high - low),
@@ -1229,9 +1297,11 @@ impl Sim {
             let count = crate::world::disk::sectors(len);
             // alloc: a crash, not an op: one bit for each sector of the file kept.
             let mut landed: Vec<bool> = Vec::with_capacity(count.min(RESERVE));
-            match self.rng.one_in(3) {
+            match crate::sim::random::one_in(&mut self.rng, 3) {
                 true => landed.resize(count, true),
-                false => landed.extend((0..count).map(|_| self.rng.one_in(2))),
+                false => {
+                    landed.extend((0..count).map(|_| crate::sim::random::one_in(&mut self.rng, 2)))
+                }
             }
             let torn = crate::world::disk::Torn::Sectors { upto, len, landed };
             cuts.push(Cut { name, kept, torn });
@@ -1329,7 +1399,7 @@ impl Sim {
         }
         let dirs = self.make_parents(file, host::Maker::Effect);
         // clone: the log's own name of the file, a refcount.
-        self.named(Named::Put { file: file.share(), was: None });
+        self.named(Named::Put { file: file.clone(), was: None });
         dirs
     }
 
@@ -1457,7 +1527,7 @@ impl Sim {
     /// own locks of it are, as a test plays another process that got there first.
     pub fn hold_lock(&mut self, file: &FileName, mode: LockMode) {
         // clone: the world changed by the test, not an op.
-        self.outside.insert(file.share(), mode);
+        self.outside.insert(file.clone(), mode);
     }
 
     /// Another process lets go of `file`'s lock ([`Sim::hold_lock`]).
@@ -1486,11 +1556,14 @@ impl Sim {
     /// `dirs`, in the order it is told: the clock then, the file, and whether it was a sync.
     /// For a test that two completions of one tick came in an order it means to test.
     /// A failed allocation leaves the current filter in place.
-    pub(crate) fn record(&mut self, dirs: &[FileName]) -> Result<(), AllocFailure> {
-        { 
-            let next = blaze_own::cap::try_to_vec(dirs)?;
-            drop(core::mem::replace(&mut self.recording, next));
-        }
+    pub(crate) fn record(
+        &mut self,
+        dirs: &[FileName],
+    ) -> Result<(), std::collections::TryReserveError> {
+        let mut next = Vec::new();
+        next.try_reserve_exact(dirs.len())?;
+        next.extend_from_slice(dirs);
+        self.recording = next;
         Ok(())
     }
 
@@ -1521,11 +1594,12 @@ impl Sim {
     /// sees the same numbers it did before.
     pub(crate) fn hold_for(&mut self, work: Duration) -> Duration {
         let Some((one_in, most)) = self.stall_holders else { return work };
-        if self.rng.below(u64::from(one_in)) != 0 {
+        if crate::sim::random::below(&mut self.rng, u64::from(one_in)) != 0 {
             return work;
         }
         let most = u64::try_from(most.as_nanos()).unwrap_or(u64::MAX);
-        let stall = Duration::from_nanos(self.rng.below(most.saturating_add(1)));
+        let stall =
+            Duration::from_nanos(crate::sim::random::below(&mut self.rng, most.saturating_add(1)));
         work.saturating_add(stall)
     }
 
@@ -1647,7 +1721,7 @@ impl Sim {
             return Ok(None);
         }
         // clone: the name of the file a read ends at.
-        let mut at = file.share();
+        let mut at = file.clone();
         for _ in 0..40 {
             let Some(sim) = self.files.get(&at).filter(|it| it.link) else {
                 return Ok(Some(at));
@@ -1745,8 +1819,11 @@ impl Sim {
             // alloc: an error's message.
             Done::Failed(IoError(format!("{name}: no such file or directory")))
         };
-        let Some(level) = self.above.get(usize::from(name.up().get()) - 1) else { return missing() };
-        let meta = |len: u64, dir: bool| Meta { len, dir, modified_ns: 0, changed_ns: 0, ino: 0, dev: 0 };
+        let Some(level) = self.above.get(usize::from(name.up().get()) - 1) else {
+            return missing();
+        };
+        let meta =
+            |len: u64, dir: bool| Meta { len, dir, modified_ns: 0, changed_ns: 0, ino: 0, dev: 0 };
         let file = name.rest().and_then(|rest| level.files.iter().find(|(it, _)| it == rest));
         let is_dir = |dir: Option<&FileName>| match dir {
             None => true,
@@ -1773,7 +1850,10 @@ impl Sim {
                 if name.rest().is_none() {
                     // The way down to the root is a folder in it.
                     let Some(toward) = FileName::new(&level.toward) else {
-                        return Done::Failed(IoError(format!("invalid ancestor name: {:?}", level.toward)));
+                        return Done::Failed(IoError(format!(
+                            "invalid ancestor name: {:?}",
+                            level.toward
+                        )));
                     };
                     names.push((toward, meta(0, true)));
                 }
@@ -1807,7 +1887,11 @@ impl Sim {
         // Each name with its length and whether it is a directory, then its meta.
         // alloc: the names gathered, freed when the listing is made.
         let mut names: Vec<(FileName, u64, bool)> = Vec::new();
-        let files = self.files.iter().filter(|(it, _)| dir.holds(it)).map(|(file, sim)| (file, sim.len(), false));
+        let files = self
+            .files
+            .iter()
+            .filter(|(it, _)| dir.holds(it))
+            .map(|(file, sim)| (file, sim.len(), false));
         let dirs = self.made_under(dir).map(|made| (made, 0, true));
         for (file, len, is_dir) in files.chain(dirs) {
             let Some(rest) = file.as_str().get(start..) else {
@@ -1819,7 +1903,7 @@ impl Sim {
                 };
                 names.push((inner, 0, true));
             }
-            names.push((file.share(), len, is_dir));
+            names.push((file.clone(), len, is_dir));
         }
         // Every directory is in `host.made` (`sim/host.rs`): one not there fails, empty or not.
         if !dir.name().map_or(true, |name| self.is_dir(name)) {
@@ -1849,7 +1933,7 @@ impl Sim {
     fn private(&self, dir: &FileName) -> Done {
         if let Some(&access) = self.access.get(dir) {
             // clone: the refusal names the directory
-            return Done::Private(Some((dir.share(), access)));
+            return Done::Private(Some((dir.clone(), access)));
         }
         // What a test set of a file comes before what its mode says.
         let given = self
@@ -1864,7 +1948,7 @@ impl Sim {
             .map(|(it, _)| (it, 1, Access::OthersWrite));
         let first = given.chain(moded).min_by_key(|&(file, rank, _)| (file, rank));
         // clone: the refusal names the file
-        Done::Private(first.map(|(file, _, access)| (file.share(), access)))
+        Done::Private(first.map(|(file, _, access)| (file.clone(), access)))
     }
 
     /// The file removed by something outside the state machine.
@@ -1920,14 +2004,17 @@ impl Sim {
             if watch.journal || !watch.dir.holds(file) {
                 continue;
             }
-            if watch.ending && !self.rng.one_in(RACE_ONE_IN) {
+            if watch.ending && !crate::sim::random::one_in(&mut self.rng, RACE_ONE_IN) {
                 continue;
             }
-            let done = match self.rng.one_in(u64::from(self.faults.lose_change_one_in)) {
+            let done = match crate::sim::random::one_in(
+                &mut self.rng,
+                u64::from(self.faults.lose_change_one_in),
+            ) {
                 // alloc: none, an empty list.
                 true => Done::Changed { files: Vec::new(), lost: true },
                 // alloc: the change's payload, the one name it tells.
-                false => Done::Changed { files: vec![file.share()], lost: false },
+                false => Done::Changed { files: vec![file.clone()], lost: false },
             };
             let at = self.now.saturating_add(latency(&mut self.rng, self.faults.max_latency));
             self.told.push(Told { at, completion: Completion { tag, done }, of: Of::Change(id) });
@@ -1941,7 +2028,10 @@ impl Sim {
             if !watch.journal || watch.ending {
                 continue;
             }
-            let dropped = self.rng.one_in(u64::from(self.faults.lose_change_one_in));
+            let dropped = crate::sim::random::one_in(
+                &mut self.rng,
+                u64::from(self.faults.lose_change_one_in),
+            );
             if let Some(batch) = self.disk.live(&watch.dir, dropped) {
                 let at = self.now.saturating_add(latency(&mut self.rng, self.faults.max_latency));
                 let at = after_told(&self.told, at, tag, tag);
@@ -2008,7 +2098,7 @@ impl Sim {
         match access {
             Access::Alone => self.access.remove(file),
             // clone: the world changed by the test, not an op.
-            access => self.access.insert(file.share(), access),
+            access => self.access.insert(file.clone(), access),
         };
     }
 
@@ -2026,7 +2116,7 @@ impl Sim {
         if let Some(sim) = self.files.remove(from) {
             self.make_parents(to, host::Maker::Outside);
             // clone: the world changed by the test, not an op.
-            self.files.insert(to.share(), sim);
+            self.files.insert(to.clone(), sim);
             self.outside_named(from);
             self.outside_named(to);
             self.disk.renamed(from, to);
@@ -2075,7 +2165,7 @@ impl Sim {
             None => {
                 // clone: once per file locked while no one held it, its key.
                 // alloc: the file's holders, kept while any hold it.
-                self.locks.insert(file.share(), vec![(tag, mode)]);
+                self.locks.insert(file.clone(), vec![(tag, mode)]);
             }
         }
         Done::Locked
@@ -2092,7 +2182,7 @@ impl Sim {
             .iter()
             .find(|(_, holders)| holders.iter().any(|&(it, _)| it == lock))
             // clone: the name of the file let go of, a refcount.
-            .map(|(file, _)| file.share())
+            .map(|(file, _)| file.clone())
         else {
             return false;
         };
@@ -2118,7 +2208,7 @@ impl Sim {
         self.unlink_locks(to);
         if let Some(holders) = self.locks.remove(from) {
             // clone: the name the locked file has now, a refcount.
-            self.locks.insert(to.share(), holders);
+            self.locks.insert(to.clone(), holders);
         }
     }
 
@@ -2131,13 +2221,13 @@ impl Sim {
     /// after following a symbolic link.
     fn refused_write(&self, effect: &Effect) -> Option<Done> {
         let (Effect::Append { file, .. }
-            | Effect::WriteAt { file, .. }
-            | Effect::WriteFrom { file, .. }
-            | Effect::WriteMany { file, .. }
-            | Effect::Truncate { file, .. }
-            | Effect::TruncateExisting { file, .. }
-            | Effect::Allocate { file, .. }
-            | Effect::Discard { file, .. }) = effect
+        | Effect::WriteAt { file, .. }
+        | Effect::WriteFrom { file, .. }
+        | Effect::WriteMany { file, .. }
+        | Effect::Truncate { file, .. }
+        | Effect::TruncateExisting { file, .. }
+        | Effect::Allocate { file, .. }
+        | Effect::Discard { file, .. }) = effect
         else {
             return None;
         };
@@ -2157,8 +2247,8 @@ impl Sim {
             return Ok(effect);
         };
         let (file, len) = if let Effect::Append { file, bytes, .. }
-            | Effect::Write { file, bytes, .. }
-            | Effect::WriteUnsynced { file, bytes, .. } = &effect
+        | Effect::Write { file, bytes, .. }
+        | Effect::WriteUnsynced { file, bytes, .. } = &effect
         {
             (file, wide_len(bytes.len()))
         } else {
@@ -2249,7 +2339,7 @@ impl Sim {
     /// Whether `file` is under the directory of a fault drawn once in its count.
     fn drawn(rng: &mut Rng, fault: &Option<(FileName, u32)>, file: &FileName) -> bool {
         fault.as_ref().is_some_and(|(dir, one_in)| {
-            file.is_under(dir) && rng.below(u64::from(*one_in)) == 0
+            file.is_under(dir) && crate::sim::random::below(rng, u64::from(*one_in)) == 0
         })
     }
 
@@ -2265,7 +2355,13 @@ impl Sim {
     /// [`Effect::ReadInto`] of `into` from `at` of `file`, done now through its kept
     /// descriptor: the file at the name, opened at its first read, or the bytes the file held
     /// when another process unlinked it.
-    fn read_into(&mut self, file: &FileName, at: u64, into: &Span, cache: Cache) -> Result<u32, IoError> {
+    fn read_into(
+        &mut self,
+        file: &FileName,
+        at: u64,
+        into: &Span,
+        cache: Cache,
+    ) -> Result<u32, IoError> {
         let span = Sim::resolve(into, file, at, cache, "a read into memory of")?;
         let followed = self.followed(file)?;
         let asked = file;
@@ -2275,9 +2371,7 @@ impl Sim {
             None => {
                 if !self.files.contains_key(file) {
                     // alloc: an error's message.
-                    return Err(IoError(format!(
-                        "{file}: No such file or directory (os error 2)"
-                    )));
+                    return Err(IoError(format!("{file}: No such file or directory (os error 2)")));
                 }
                 // Opened and kept; the least recently read closes past the bound.
                 self.descriptors.open(asked, cache);
@@ -2298,10 +2392,11 @@ impl Sim {
         };
         let mut len = bytes.len();
         if len > 0 && Sim::drawn(&mut self.rng, &self.short_reads, file) {
-            len = self.rng.index(len);
+            len = crate::sim::random::index(&mut self.rng, len);
         }
-        let read = u32::try_from(len)
-            .map_err(|error| IoError(format!("{file}: read length {len} overflows u32: {error}")))?;
+        let read = u32::try_from(len).map_err(|error| {
+            IoError(format!("{file}: read length {len} overflows u32: {error}"))
+        })?;
         span.with_mut(|into| {
             let Some((dst, src)) = into.get_mut(..len).zip(bytes.get(..len)) else {
                 return Err(IoError(format!("{file}: read exceeds span")));
@@ -2366,11 +2461,13 @@ impl Sim {
     }
 
     fn new_end(&mut self, peer: Option<EndId>) -> Result<Conn, IoError> {
-        let ends = self.ends.0.as_mut()
-            .map_err(|error| IoError(format!("reserving simulated connections: {error}")))?;
-        ends.try_insert(End { peer, ..End::default() })
-            .map(|id| Conn(id.to_bits()))
-            .map_err(|error| IoError(format!("opening simulated connection: {error}")))
+        let ends = &mut self.ends.0;
+        if ends.len() >= MAX_ENDS as usize {
+            return Err(IoError(format!("simulated connection limit {MAX_ENDS} exceeded")));
+        }
+        ends.try_reserve(1)
+            .map_err(|error| IoError(format!("opening simulated connection: {error}")))?;
+        Ok(Conn(ends.insert(Some(End { peer, ..End::default() })).data().as_ffi()))
     }
 
     /// The sends held on `conn` ([`Sim::hold_sends`]) end, failed: its end hung up.
@@ -2405,7 +2502,11 @@ impl Sim {
             let kept = into.len();
             if let Some(it) = self.ends.get_mut(end) {
                 // All that came, or with `short-receive` on a drawn part (`sim/every_cut.rs`).
-                let n = every_cut::short_receive(self.inject, &mut self.rng, most.min(RECV_MOST).min(it.inbox.len()));
+                let n = every_cut::short_receive(
+                    self.inject,
+                    &mut self.rng,
+                    most.min(RECV_MOST).min(it.inbox.len()),
+                );
                 // alloc: none once the asker's buffer has room for what came.
                 into.extend(it.inbox.drain(..n));
             }
@@ -2476,15 +2577,15 @@ impl Sim {
             self.descriptors.forget(file);
         }
         if let Effect::TruncateExisting { file, .. }
-            | Effect::Truncate { file, .. }
-            | Effect::WriteAt { file, .. }
-            | Effect::WriteMany { file, .. }
-            | Effect::WriteFrom { file, .. }
-            | Effect::Append { file, .. }
-            | Effect::Sync { file, .. }
-            | Effect::SyncExisting { file, .. }
-            | Effect::Barrier { file, .. }
-            | Effect::WriteBack { file, .. } = &mut effect
+        | Effect::Truncate { file, .. }
+        | Effect::WriteAt { file, .. }
+        | Effect::WriteMany { file, .. }
+        | Effect::WriteFrom { file, .. }
+        | Effect::Append { file, .. }
+        | Effect::Sync { file, .. }
+        | Effect::SyncExisting { file, .. }
+        | Effect::Barrier { file, .. }
+        | Effect::WriteBack { file, .. } = &mut effect
         {
             match self.followed(file) {
                 Ok(Some(target)) => *file = target,
@@ -2520,7 +2621,7 @@ impl Sim {
         }
         // A batched read's faults are drawn a part at a time, each failing its part alone.
         if !matches!(effect, Effect::Timer { .. } | Effect::ReadMany { .. })
-            && self.rng.one_in(u64::from(self.faults.fail_one_in))
+            && crate::sim::random::one_in(&mut self.rng, u64::from(self.faults.fail_one_in))
         {
             return self.complete_injected_fault(effect, tag, spawn);
         }
@@ -2533,7 +2634,10 @@ impl Sim {
         if let Effect::Rename { from, to, .. } | Effect::RenameUnsynced { from, to, .. } = &effect {
             if from == to {
                 if !self.files.contains_key(from) {
-                    return Completion { tag, done: Done::Failed(IoError(format!("{from}: no such file"))) };
+                    return Completion {
+                        tag,
+                        done: Done::Failed(IoError(format!("{from}: no such file"))),
+                    };
                 }
                 if matches!(&effect, Effect::Rename { .. }) {
                     self.flushed();
@@ -2563,7 +2667,7 @@ impl Sim {
             self.spawns.remove_id(spawn);
         }
         if let Effect::Append { file, mut bytes, .. } = effect {
-            let torn = self.rng.index(bytes.len());
+            let torn = crate::sim::random::index(&mut self.rng, bytes.len());
             bytes.truncate(torn);
             // Opened, and so made, before the write failed.
             self.made(&file);
@@ -2591,7 +2695,7 @@ impl Sim {
             Effect::Read { file, at, len, .. } => match self.read(&file, at, len) {
                 Ok(mut bytes) => {
                     if bytes.len() > 1 && Sim::drawn(&mut self.rng, &self.short_reads, &file) {
-                        let short = self.rng.index(bytes.len() - 1) + 1;
+                        let short = crate::sim::random::index(&mut self.rng, bytes.len() - 1) + 1;
                         bytes.truncate(short);
                     }
                     self.bytes_read = self.bytes_read.saturating_add(wide_len(bytes.len()));
@@ -2630,7 +2734,9 @@ impl Sim {
                 }
             },
             Effect::Map { file, extent, .. } => self.complete_map(file, extent),
-            Effect::WriteFrom { file, at, from, cache, .. } => self.complete_write_from(file, at, from, cache),
+            Effect::WriteFrom { file, at, from, cache, .. } => {
+                self.complete_write_from(file, at, from, cache)
+            }
             Effect::Append { file, bytes, .. } => {
                 self.bytes_written = self.bytes_written.saturating_add(wide_len(bytes.len()));
                 self.made(&file);
@@ -2646,7 +2752,9 @@ impl Sim {
             }
             Effect::TruncateExisting { file, len, .. } => {
                 let Some(sim) = self.files.get_mut(&file) else {
-                    return Done::Failed(IoError(format!("{file}: No such file or directory (os error 2)")));
+                    return Done::Failed(IoError(format!(
+                        "{file}: No such file or directory (os error 2)"
+                    )));
                 };
                 sim.push_op(Op::Cut(len));
                 self.changed(&file);
@@ -2696,10 +2804,14 @@ impl Sim {
                 // alloc: an error's message.
                 None => Done::Failed(IoError(format!("{file}: no such file"))),
             },
-            Effect::WriteMany { file, at, chunks, .. } => self.complete_write_many(file, at, chunks),
+            Effect::WriteMany { file, at, chunks, .. } => {
+                self.complete_write_many(file, at, chunks)
+            }
             // The file's bytes made durable (`fsync`; `F_FULLFSYNC` on Apple's systems), never
             // its name: that is its directory's sync.
-            Effect::Sync { file, .. } | Effect::SyncExisting { file, .. } => self.complete_sync(file, covers, create),
+            Effect::Sync { file, .. } | Effect::SyncExisting { file, .. } => {
+                self.complete_sync(file, covers, create)
+            }
             // Ordered, not durable: what it covers is written before whatever is written
             // from now on, so a crash that keeps any of that keeps this (`Sim::crash`), and a
             // sync of anything that completes after this makes it durable (`Sim::flushed`).
@@ -2756,7 +2868,11 @@ impl Sim {
                 }
             }
             Effect::Times { file, modified_ns, .. } => {
-                match self.disk.times(&file, modified_ns, journal::Tree { files: &self.files, dirs: &self.host.made }) {
+                match self.disk.times(
+                    &file,
+                    modified_ns,
+                    journal::Tree { files: &self.files, dirs: &self.host.made },
+                ) {
                     true => {
                         self.tell_journals();
                         Done::Timed
@@ -2769,7 +2885,7 @@ impl Sim {
             Effect::Remove { file, .. } => {
                 if let Some(was) = self.files.remove(&file) {
                     // clone: the log's own name of the file, a refcount.
-                    self.named(Named::Gone { file: file.share(), was });
+                    self.named(Named::Gone { file: file.clone(), was });
                     self.unlink_locks(&file);
                     self.changed(&file);
                 }
@@ -2781,7 +2897,9 @@ impl Sim {
                 // alloc: an error's message.
                 Done::Failed(IoError(format!("{from}: no such file")))
             }
-            Effect::CopyData { from, .. } if self.files.get(&from).is_some_and(|file| file.link) => {
+            Effect::CopyData { from, .. }
+                if self.files.get(&from).is_some_and(|file| file.link) =>
+            {
                 // alloc: an error's message.
                 Done::Failed(IoError(format!("{from} {}", crate::CLONE_THROUGH_A_LINK)))
             }
@@ -2797,8 +2915,11 @@ impl Sim {
                     return Done::Failed(IoError(format!("{from}: no such file")));
                 };
                 let (len, sector) = (source.len(), wide_len(SECTOR));
-                let bytes: u64 =
-                    source.blocks.iter().map(|it| len.saturating_sub(it * sector).min(sector)).sum();
+                let bytes: u64 = source
+                    .blocks
+                    .iter()
+                    .map(|it| len.saturating_sub(it * sector).min(sector))
+                    .sum();
                 self.bytes_copied = self.bytes_copied.saturating_add(bytes);
                 self.copy(&from, &to);
                 // A new file's mode whatever its source's, as a clone's: `Effect::CopyData`.
@@ -2851,7 +2972,11 @@ impl Sim {
                 };
                 self.made(&to);
                 *file_mut(&mut self.files, &to) = second;
-                self.disk.linked(&from, &to, journal::Tree { files: &self.files, dirs: &self.host.made });
+                self.disk.linked(
+                    &from,
+                    &to,
+                    journal::Tree { files: &self.files, dirs: &self.host.made },
+                );
                 self.changed(&to);
                 Done::Linked
             }
@@ -2898,11 +3023,19 @@ impl Sim {
                     let Some(name) = FileName::new(name) else {
                         return Done::Failed(IoError(format!("invalid stamp name: {name}")));
                     };
-                    stamps.push(self.disk.stamp(&name, journal::Tree { files: &self.files, dirs: &self.host.made }));
+                    stamps.push(
+                        self.disk.stamp(
+                            &name,
+                            journal::Tree { files: &self.files, dirs: &self.host.made },
+                        ),
+                    );
                 }
                 Done::Stamped(stamps)
             }
-            Effect::Entries { dir, .. } => match self.disk.entries(&dir, journal::Tree { files: &self.files, dirs: &self.host.made }) {
+            Effect::Entries { dir, .. } => match self
+                .disk
+                .entries(&dir, journal::Tree { files: &self.files, dirs: &self.host.made })
+            {
                 Ok(entries) => Done::Entries(Box::new(entries)),
                 Err(error) => Done::Failed(error),
             },
@@ -2951,21 +3084,23 @@ impl Sim {
     #[inline(never)]
     fn complete_read_many(&mut self, mut parts: Vec<crate::ReadPart>, cache: Cache) -> Done {
         for part in &mut parts {
-            part.got = match self.rng.one_in(u64::from(self.faults.fail_one_in)) {
-                // alloc: an error's message.
-                true => crate::Got::Failed(IoError(format!(
-                    "{} at {} ({} bytes): {}",
-                    part.file, part.at, part.into.len, FAULT
-                ))),
-                false => match self.read_into(&part.file, part.at, &part.into, cache) {
-                    Ok(len) => crate::Got::Read(len),
-                    // alloc: an error's message, naming the part's offset.
-                    Err(why) => crate::Got::Failed(IoError(format!(
+            part.got =
+                match crate::sim::random::one_in(&mut self.rng, u64::from(self.faults.fail_one_in))
+                {
+                    // alloc: an error's message.
+                    true => crate::Got::Failed(IoError(format!(
                         "{} at {} ({} bytes): {}",
-                        part.file, part.at, part.into.len, why.0
+                        part.file, part.at, part.into.len, FAULT
                     ))),
-                },
-            };
+                    false => match self.read_into(&part.file, part.at, &part.into, cache) {
+                        Ok(len) => crate::Got::Read(len),
+                        // alloc: an error's message, naming the part's offset.
+                        Err(why) => crate::Got::Failed(IoError(format!(
+                            "{} at {} ({} bytes): {}",
+                            part.file, part.at, part.into.len, why.0
+                        ))),
+                    },
+                };
         }
         Done::ReadMany(parts)
     }
@@ -3092,7 +3227,7 @@ impl Sim {
         // own name and bytes are not synced.
         self.make_parents(&file, host::Maker::Effect);
         // clone: the log's own name of the file, a refcount.
-        self.named(Named::Put { file: file.share(), was });
+        self.named(Named::Put { file: file.clone(), was });
         *file_mut(&mut self.files, &file) = new;
         self.unlink_locks(&file);
         self.changed(&file);
@@ -3136,7 +3271,9 @@ impl Sim {
             self.files.entry(file).or_default()
         } else {
             let Some(sim) = self.files.get_mut(&file) else {
-                return Done::Failed(IoError(format!("{file}: No such file or directory (os error 2)")));
+                return Done::Failed(IoError(format!(
+                    "{file}: No such file or directory (os error 2)"
+                )));
             };
             sim
         };
@@ -3159,7 +3296,7 @@ impl Sim {
                 self.make_parents(&to, host::Maker::Effect);
                 let was = self.files.remove(&to);
                 // clone: the log's own names of the files, refcounts.
-                self.named(Named::Moved { from: from.share(), to: to.share(), was });
+                self.named(Named::Moved { from: from.clone(), to: to.clone(), was });
                 *file_mut(&mut self.files, &to) = sim;
                 self.disk.renamed(&from, &to);
                 self.move_locks(&from, &to);
@@ -3218,15 +3355,15 @@ impl Sim {
                 self.files.insert(a, sim_a);
                 return Done::Failed(IoError(format!("{b}: no such file")));
             };
-            self.files.insert(a.share(), sim_b);
-            self.files.insert(b.share(), sim_a);
+            self.files.insert(a.clone(), sim_b);
+            self.files.insert(b.clone(), sim_a);
             let locks_a = self.locks.remove(&a);
             let locks_b = self.locks.remove(&b);
             if let Some(la) = locks_a {
-                self.locks.insert(b.share(), la);
+                self.locks.insert(b.clone(), la);
             }
             if let Some(lb) = locks_b {
-                self.locks.insert(a.share(), lb);
+                self.locks.insert(a.clone(), lb);
             }
             self.changed(&a);
             self.changed(&b);
@@ -3297,10 +3434,10 @@ impl Sim {
             let wake = left.map_or(first, |left| first.min(at.saturating_add(left)));
             // An interrupt comes while the call blocks, and the call took some time: the clock
             // moves at least a nanosecond, so every rate of interrupts still ends the wait.
-            if one_in > 0 && wake > at && rng.below(one_in) == 0 {
+            if one_in > 0 && wake > at && crate::sim::random::below(rng, one_in) == 0 {
                 let span = u64::try_from(wake.saturating_sub(at).as_nanos()).unwrap_or(u64::MAX);
-                now.set(at + Duration::from_nanos(1 + rng.below(span)));
-                return Ok(match rng.below(2) {
+                now.set(at + Duration::from_nanos(1 + crate::sim::random::below(rng, span)));
+                return Ok(match crate::sim::random::below(rng, 2) {
                     0 => Once::Interrupted,
                     _ => Once::Spurious,
                 });
@@ -3326,7 +3463,7 @@ impl Sim {
                 self.watch(tag, crate::DirName::Named(dir), false);
             }
             Effect::Journal { dir, since, tag } => {
-                let parts = 1 + self.rng.below(3);
+                let parts = 1 + crate::sim::random::below(&mut self.rng, 3);
                 let batches = self.disk.history(&dir, &since, parts);
                 let id = self.watch(tag, dir, true);
                 for batch in batches {
@@ -3336,9 +3473,7 @@ impl Sim {
             Effect::Pressure { tag } => match self.pressures.contains(&tag) {
                 true => self.tell(
                     tag,
-                    Done::Failed(IoError(format!(
-                        "memory pressure is watched as {tag:?} already"
-                    ))),
+                    Done::Failed(IoError(format!("memory pressure is watched as {tag:?} already"))),
                     Of::Op,
                 ),
                 false => self.pressures.push(tag),
@@ -3361,10 +3496,9 @@ impl Sim {
                         self.ending += 1;
                         (Done::Unwatched, Of::End(id))
                     }
-                    Some(_) | None => (
-                        Done::Failed(IoError(format!("nothing is watched as {tag:?}"))),
-                        Of::Op,
-                    ),
+                    Some(_) | None => {
+                        (Done::Failed(IoError(format!("nothing is watched as {tag:?}"))), Of::Op)
+                    }
                 };
                 // A change told before the end is heard before it.
                 self.tell_after(tag, tag, done, of);
@@ -3372,7 +3506,11 @@ impl Sim {
             Effect::Flush { watch, tag } => {
                 let done = match self.watches.get(watch).is_some_and(|it| !it.ending) {
                     false => Done::Failed(IoError(format!("nothing is watched as {watch:?}"))),
-                    true if self.rng.one_in(u64::from(self.faults.fail_one_in)) => {
+                    true if crate::sim::random::one_in(
+                        &mut self.rng,
+                        u64::from(self.faults.fail_one_in),
+                    ) =>
+                    {
                         self.fail(tag).done
                     }
                     true => Done::Flushed,
@@ -3411,9 +3549,10 @@ impl Sim {
                     let ready = wheel::ticks(self.now).saturating_add(wheel::ticks(after));
                     let (id, _) =
                         self.spawns.insert(tag, Spawning { exit: ran.exit, pending: None });
-                    let pending = self
-                        .pending
-                        .insert(ready, Pending { effect, covers: Coverage::default(), spawn: Some(id) });
+                    let pending = self.pending.insert(
+                        ready,
+                        Pending { effect, covers: Coverage::default(), spawn: Some(id) },
+                    );
                     if let Some((_, spawning)) = self.spawns.by_id_mut(id) {
                         spawning.pending = Some(pending);
                     }
@@ -3512,7 +3651,11 @@ impl Sim {
         if let Err(refused) =
             crate::sockopt::check_tcp(options.get(), side, crate::sockopt::Platform::Simulated)
         {
-            self.tell(tag, Done::Failed(IoError(format!("listening at {at:?}: {refused}"))), Of::Op);
+            self.tell(
+                tag,
+                Done::Failed(IoError(format!("listening at {at:?}: {refused}"))),
+                Of::Op,
+            );
             return;
         }
         let at = match at {
@@ -3525,7 +3668,11 @@ impl Sim {
                 Done::Failed(IoError(format!("{at:?}: another listen has it"))),
                 Of::Op,
             ),
-            None if self.rng.one_in(u64::from(self.faults.fail_one_in)) => {
+            None if crate::sim::random::one_in(
+                &mut self.rng,
+                u64::from(self.faults.fail_one_in),
+            ) =>
+            {
                 let done = self.fail(tag).done;
                 self.tell(tag, done, Of::Op);
             }
@@ -3539,16 +3686,25 @@ impl Sim {
         if let Err(refused) =
             crate::sockopt::check_tcp(options.get(), side, crate::sockopt::Platform::Simulated)
         {
-            self.tell(tag, Done::Failed(IoError(format!("connecting to {at:?}: {refused}"))), Of::Op);
+            self.tell(
+                tag,
+                Done::Failed(IoError(format!("connecting to {at:?}: {refused}"))),
+                Of::Op,
+            );
             return;
         }
         let done = match self.listening_at(&at) {
-            Some(_) | None if self.rng.one_in(u64::from(self.faults.fail_one_in)) => {
+            Some(_) | None
+                if crate::sim::random::one_in(
+                    &mut self.rng,
+                    u64::from(self.faults.fail_one_in),
+                ) =>
+            {
                 self.fail(tag).done
             }
-            None => Done::Failed(IoError(format!(
-                "{at:?}: nothing listens there: connection refused"
-            ))),
+            None => {
+                Done::Failed(IoError(format!("{at:?}: nothing listens there: connection refused")))
+            }
             Some(listen) => {
                 let mine = match self.new_end(None) {
                     Ok(conn) => conn,
@@ -3574,38 +3730,33 @@ impl Sim {
     #[inline(never)]
     fn submit_send(&mut self, conn: Conn, mut bytes: Vec<u8>, tag: Tag) {
         let end = end_of(conn);
-        if self
-            .ends
-            .get(end)
-            .is_some_and(|it| it.holds_sends && !it.closed && !it.peer_closed)
-        {
+        if self.ends.get(end).is_some_and(|it| it.holds_sends && !it.closed && !it.peer_closed) {
             self.held_sends.push((conn, tag, bytes));
             return;
         }
-        let done =
-            match self.ends.get(end).map(|it| (it.closed, it.peer_closed, it.peer)) {
-                None | Some((true, _, _)) => {
-                    Done::unsent(bytes, format_args!("no connection {conn:?}"))
+        let done = match self.ends.get(end).map(|it| (it.closed, it.peer_closed, it.peer)) {
+            None | Some((true, _, _)) => {
+                Done::unsent(bytes, format_args!("no connection {conn:?}"))
+            }
+            Some((_, true, _)) => Done::unsent(
+                bytes,
+                format_args!("{conn:?}: the connection is hung up: broken pipe"),
+            ),
+            Some((_, _, None)) => {
+                if let Some(it) = self.ends.get_mut(end) {
+                    it.outbox.extend_from_slice(&bytes);
                 }
-                Some((_, true, _)) => Done::unsent(
-                    bytes,
-                    format_args!("{conn:?}: the connection is hung up: broken pipe"),
-                ),
-                Some((_, _, None)) => {
-                    if let Some(it) = self.ends.get_mut(end) {
-                        it.outbox.extend_from_slice(&bytes);
-                    }
-                    bytes.clear();
-                    Done::Sent(bytes)
+                bytes.clear();
+                Done::Sent(bytes)
+            }
+            Some((_, _, Some(peer))) => {
+                if let Some(peer) = self.ends.get_mut(peer) {
+                    peer.inbox.extend_from_slice(&bytes);
                 }
-                Some((_, _, Some(peer))) => {
-                    if let Some(peer) = self.ends.get_mut(peer) {
-                        peer.inbox.extend_from_slice(&bytes);
-                    }
-                    bytes.clear();
-                    Done::Sent(bytes)
-                }
-            };
+                bytes.clear();
+                Done::Sent(bytes)
+            }
+        };
         self.tell(tag, done, Of::Op);
         self.wake();
     }
@@ -3644,9 +3795,9 @@ impl Sim {
     fn submit_fs(&mut self, effect: Effect) {
         // File offsets are signed, and a simulated cut may materialize as a Vec<u8>.
         if let Effect::Truncate { file, len, .. }
-            | Effect::TruncateExisting { file, len, .. }
-            | Effect::Allocate { file, len, .. }
-            | Effect::MapWrite { file, len, .. } = &effect
+        | Effect::TruncateExisting { file, len, .. }
+        | Effect::Allocate { file, len, .. }
+        | Effect::MapWrite { file, len, .. } = &effect
         {
             if i64::try_from(*len).is_err()
                 || !usize::try_from(*len).is_ok_and(|n| isize::try_from(n).is_ok())
@@ -3661,7 +3812,7 @@ impl Sim {
         let invalid = if let Effect::Read { file, at, len, .. } = &effect {
             (!crate::valid_positional_span(*at, *len)).then_some((file, at))
         } else if let Effect::ReadInto { file, at, into: span, .. }
-            | Effect::WriteFrom { file, at, from: span, .. } = &effect
+        | Effect::WriteFrom { file, at, from: span, .. } = &effect
         {
             let valid = usize::try_from(span.len).is_ok_and(|len| {
                 crate::valid_positional_span(*at, len)
@@ -3717,9 +3868,9 @@ impl Sim {
             self.delay()
         };
         if let Effect::Sync { file, tag }
-            | Effect::SyncExisting { file, tag }
-            | Effect::Barrier { file, tag }
-            | Effect::WriteBack { file, tag } = &effect
+        | Effect::SyncExisting { file, tag }
+        | Effect::Barrier { file, tag }
+        | Effect::WriteBack { file, tag } = &effect
         {
             // A mapping dropped before submission contributes to this sync's dirty prefix.
             self.fold_drawn();
@@ -3738,7 +3889,7 @@ impl Sim {
             let changes = self.files.get(target).map_or(0, |it| it.ops.len());
             // Existing-only opens and symlinks must never transfer coverage to another file.
             let identity = if existing || followed.is_some() {
-                Some((target.share(), self.stamp(target).ino))
+                Some((target.clone(), self.stamp(target).ino))
             } else {
                 None
             };
@@ -3746,7 +3897,8 @@ impl Sim {
             if self.hold_syncs.as_ref().is_some_and(|dir| file.is_under(dir)) {
                 self.held.push((effect, covers));
             } else if self.fail_syncs.as_ref().is_some_and(|dir| file.is_under(dir)) {
-                let done = Done::Failed(IoError(format!("{file}: Input/output error (os error 5)")));
+                let done =
+                    Done::Failed(IoError(format!("{file}: Input/output error (os error 5)")));
                 self.tell(*tag, done, Of::Op);
             } else {
                 self.pend(delay, effect, covers);
@@ -3756,14 +3908,15 @@ impl Sim {
         if let (Effect::List { dir, tag }, Some(held)) = (&effect, &self.hold_lists) {
             if dir.name() == Some(held) {
                 // clone: the held list keeps its directory's name
-                self.held_lists.push((dir.share(), *tag));
+                self.held_lists.push((dir.clone(), *tag));
                 return;
             }
         }
         // A directory the user may not read fails both listings: names alone, and names
         // with stamps (bstd's `Dir::facts_of` lists folders by the second).
         if let (Effect::List { dir, tag } | Effect::Entries { dir, tag }, Some((failing, left))) =
-            (&effect, &mut self.fail_lists) {
+            (&effect, &mut self.fail_lists)
+        {
             if dir.name() == Some(&*failing) && *left > 0 {
                 *left -= 1;
                 let done = Done::Failed(IoError(format!("{dir}: Permission denied (os error 13)")));
@@ -3786,16 +3939,13 @@ impl Sim {
     ) -> Result<(), crate::request::FsError> {
         if self.is_dir(path) {
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
-                message: crate::request::fmt_into(format_args!(
-                    "{path} {}",
-                    host::IS_A_DIRECTORY
-                )),
+                path: Some(path.clone()),
+                message: crate::request::fmt_into(format_args!("{path} {}", host::IS_A_DIRECTORY)),
             });
         }
         if let Some(above) = self.file_above(path) {
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
+                path: Some(path.clone()),
                 message: crate::request::fmt_into(format_args!(
                     "{path}: {above} {}",
                     host::NOT_A_DIRECTORY
@@ -3805,7 +3955,7 @@ impl Sim {
         if !self.files.contains_key(path) {
             if let Some(other) = self.folds_onto(path).filter(|&other| rename_from != Some(other)) {
                 return Err(crate::request::FsError::Io {
-                    path: Some(path.share()),
+                    path: Some(path.clone()),
                     message: crate::request::fmt_into(format_args!(
                         "{path}: {other} {}",
                         host::ONE_NAME_FOLDED
@@ -3820,7 +3970,7 @@ impl Sim {
         if let Some(sim) = self.files.get(path) {
             if !sim.link && sim.mode & OWNER_WRITES == 0 {
                 return Err(crate::request::FsError::Io {
-                    path: Some(path.share()),
+                    path: Some(path.clone()),
                     message: crate::request::fmt_into(format_args!("{path}: {PERMISSION_DENIED}")),
                 });
             }
@@ -3832,12 +3982,9 @@ impl Sim {
         &mut self,
         path: Option<&FileName>,
     ) -> Result<(), crate::request::FsError> {
-        if self.rng.one_in(u64::from(self.faults.fail_one_in)) {
+        if crate::sim::random::one_in(&mut self.rng, u64::from(self.faults.fail_one_in)) {
             seeds::injected(self);
-            return Err(crate::request::FsError::Io {
-                path: path.map(Share::share),
-                message: FAULT.into(),
-            });
+            return Err(crate::request::FsError::Io { path: path.cloned(), message: FAULT.into() });
         }
         Ok(())
     }
@@ -3852,21 +3999,18 @@ impl Sim {
         self.fold_drawn();
         let followed = self
             .followed(path)
-            .map_err(|e| crate::request::FsError::Io { path: Some(path.share()), message: e.0 })?;
+            .map_err(|e| crate::request::FsError::Io { path: Some(path.clone()), message: e.0 })?;
         let path = followed.as_ref().unwrap_or(path);
         self.direct_check_writable(path)?;
         if self.is_dir(path) {
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
-                message: crate::request::fmt_into(format_args!(
-                    "{path} {}",
-                    host::IS_A_DIRECTORY
-                )),
+                path: Some(path.clone()),
+                message: crate::request::fmt_into(format_args!("{path} {}", host::IS_A_DIRECTORY)),
             });
         }
         if let Some(above) = self.file_above(path) {
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
+                path: Some(path.clone()),
                 message: crate::request::fmt_into(format_args!(
                     "{path}: {above} {}",
                     host::NOT_A_DIRECTORY
@@ -3876,11 +4020,11 @@ impl Sim {
         let exists = self.files.contains_key(path);
         if !exists {
             if !create {
-                return Err(crate::request::FsError::NotFound { path: path.share() });
+                return Err(crate::request::FsError::NotFound { path: path.clone() });
             }
             if let Some(other) = self.folds_onto(path) {
                 return Err(crate::request::FsError::Io {
-                    path: Some(path.share()),
+                    path: Some(path.clone()),
                     message: crate::request::fmt_into(format_args!(
                         "{path}: {other} {}",
                         host::ONE_NAME_FOLDED
@@ -3914,7 +4058,7 @@ impl Sim {
         self.fold_drawn();
         if let Some(above) = self.file_above(path) {
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
+                path: Some(path.clone()),
                 message: crate::request::fmt_into(format_args!(
                     "{path}: {above} {}",
                     host::NOT_A_DIRECTORY
@@ -3923,21 +4067,18 @@ impl Sim {
         }
         let followed = self
             .followed(path)
-            .map_err(|e| crate::request::FsError::Io { path: Some(path.share()), message: e.0 })?;
+            .map_err(|e| crate::request::FsError::Io { path: Some(path.clone()), message: e.0 })?;
         self.direct_check_fault(Some(path))?;
         let target = followed.as_ref().unwrap_or(path);
         if self.files.contains_key(target) {
             Ok(())
         } else if self.is_dir(target) {
             Err(crate::request::FsError::Io {
-                path: Some(path.share()),
-                message: crate::request::fmt_into(format_args!(
-                    "{path} {}",
-                    host::IS_A_DIRECTORY
-                )),
+                path: Some(path.clone()),
+                message: crate::request::fmt_into(format_args!("{path} {}", host::IS_A_DIRECTORY)),
             })
         } else {
-            Err(crate::request::FsError::NotFound { path: path.share() })
+            Err(crate::request::FsError::NotFound { path: path.clone() })
         }
     }
 
@@ -3950,29 +4091,29 @@ impl Sim {
     ) -> Result<usize, crate::request::FsError> {
         if !crate::valid_positional_span(at, dst.len()) {
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
+                path: Some(path.clone()),
                 message: crate::request::fmt_into(format_args!("invalid positional span at {at}")),
             });
         }
         self.fold_drawn();
         let followed = self
             .followed(path)
-            .map_err(|e| crate::request::FsError::Io { path: Some(path.share()), message: e.0 })?;
+            .map_err(|e| crate::request::FsError::Io { path: Some(path.clone()), message: e.0 })?;
         self.direct_check_fault(Some(path))?;
         let target = followed.as_ref().unwrap_or(path);
         if !self.files.contains_key(target) {
-            return Err(crate::request::FsError::NotFound { path: path.share() });
+            return Err(crate::request::FsError::NotFound { path: path.clone() });
         }
         if Sim::drawn(&mut self.rng, &self.fail_reads, target) {
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
+                path: Some(path.clone()),
                 message: crate::request::fmt_into(format_args!(
                     "{target}: Input/output error (os error 5)"
                 )),
             });
         }
         let Some(sim) = self.files.get(target) else {
-            return Err(crate::request::FsError::NotFound { path: path.share() });
+            return Err(crate::request::FsError::NotFound { path: path.clone() });
         };
         let bytes: &[u8] = match sim.ops.is_empty() {
             true => &sim.durable,
@@ -3989,9 +4130,10 @@ impl Sim {
         let avail = bytes.len() - start;
         let mut n = avail.min(dst.len());
         if n > 1 && Sim::drawn(&mut self.rng, &self.short_reads, target) {
-            n = self.rng.index(n - 1) + 1;
+            n = crate::sim::random::index(&mut self.rng, n - 1) + 1;
         }
-        if let (Some(dst_slice), Some(src_slice)) = (dst.get_mut(..n), bytes.get(start..start + n)) {
+        if let (Some(dst_slice), Some(src_slice)) = (dst.get_mut(..n), bytes.get(start..start + n))
+        {
             dst_slice.copy_from_slice(src_slice);
         }
         self.bytes_read = self.bytes_read.saturating_add(wide_len(n));
@@ -4007,20 +4149,20 @@ impl Sim {
     ) -> Result<(), crate::request::FsError> {
         if !fits_image(at, src.len()) {
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
+                path: Some(path.clone()),
                 message: crate::request::fmt_into(format_args!("invalid positional span at {at}")),
             });
         }
         self.fold_drawn();
         let followed = self
             .followed(path)
-            .map_err(|e| crate::request::FsError::Io { path: Some(path.share()), message: e.0 })?;
+            .map_err(|e| crate::request::FsError::Io { path: Some(path.clone()), message: e.0 })?;
         let path = followed.as_ref().unwrap_or(path);
         self.direct_check_writable(path)?;
         if !self.files.contains_key(path) {
-            return Err(crate::request::FsError::NotFound { path: path.share() });
+            return Err(crate::request::FsError::NotFound { path: path.clone() });
         }
-        if self.rng.one_in(u64::from(self.faults.fail_one_in)) {
+        if crate::sim::random::one_in(&mut self.rng, u64::from(self.faults.fail_one_in)) {
             let landed = some_sectors(at, src, &mut self.rng);
             if !landed.is_empty() {
                 if let Some(sim) = self.files.get_mut(path) {
@@ -4037,7 +4179,7 @@ impl Sim {
             }
             seeds::injected(self);
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
+                path: Some(path.clone()),
                 message: FAULT.into(),
             });
         }
@@ -4056,18 +4198,17 @@ impl Sim {
         if let Some(fits) = out_of_space_fits {
             if fits >= SECTOR {
                 let landed_len = (fits / SECTOR) * SECTOR;
-                if let (Some(sim), Some(prefix)) =
-                    (self.files.get_mut(path), src.get(..landed_len))
+                if let (Some(sim), Some(prefix)) = (self.files.get_mut(path), src.get(..landed_len))
                 {
                     sim.push_op(Op::Sectors(at, prefix.iter().copied().collect()));
                 }
                 self.changed(path);
                 self.descriptors.forget(path);
             }
-            return Err(crate::request::FsError::NoSpace { path: path.share() });
+            return Err(crate::request::FsError::NoSpace { path: path.clone() });
         }
         let Some(sim) = self.files.get_mut(path) else {
-            return Err(crate::request::FsError::NotFound { path: path.share() });
+            return Err(crate::request::FsError::NotFound { path: path.clone() });
         };
         if src.is_empty() {
             return Ok(());
@@ -4080,20 +4221,17 @@ impl Sim {
     }
 
     #[inline(never)]
-    pub(crate) fn direct_flush(
-        &mut self,
-        path: &FileName,
-    ) -> Result<(), crate::request::FsError> {
+    pub(crate) fn direct_flush(&mut self, path: &FileName) -> Result<(), crate::request::FsError> {
         self.fold_drawn();
         self.descriptors.forget(path);
         let followed = self
             .followed(path)
-            .map_err(|e| crate::request::FsError::Io { path: Some(path.share()), message: e.0 })?;
+            .map_err(|e| crate::request::FsError::Io { path: Some(path.clone()), message: e.0 })?;
         let target = followed.as_ref().unwrap_or(path);
         self.direct_cannot_make(target, None)?;
         if self.fail_syncs.as_ref().is_some_and(|dir| path.is_under(dir)) {
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
+                path: Some(path.clone()),
                 message: crate::request::fmt_into(format_args!(
                     "{path}: Input/output error (os error 5)"
                 )),
@@ -4105,7 +4243,7 @@ impl Sim {
             self.names.retain(|change| !change.named.touches(target));
         }
         let Some(sim) = self.files.get_mut(target) else {
-            return Err(crate::request::FsError::NotFound { path: path.share() });
+            return Err(crate::request::FsError::NotFound { path: path.clone() });
         };
         let all = sim.ops.len();
         let covers = match less && all > 0 {
@@ -4128,16 +4266,16 @@ impl Sim {
         self.direct_check_fault(Some(to))?;
         if from == to {
             if !self.files.contains_key(from) {
-                return Err(crate::request::FsError::NotFound { path: from.share() });
+                return Err(crate::request::FsError::NotFound { path: from.clone() });
             }
             return Ok(());
         }
         let Some(sim) = self.files.remove(from) else {
-            return Err(crate::request::FsError::NotFound { path: from.share() });
+            return Err(crate::request::FsError::NotFound { path: from.clone() });
         };
         self.make_parents(to, host::Maker::Effect);
         let was = self.files.remove(to);
-        self.named(Named::Moved { from: from.share(), to: to.share(), was });
+        self.named(Named::Moved { from: from.clone(), to: to.clone(), was });
         *file_mut(&mut self.files, to) = sim;
         self.disk.renamed(from, to);
         self.move_locks(from, to);
@@ -4172,15 +4310,14 @@ impl Sim {
                 Ok(Some(at)) if self.files.contains_key(&at) => Ok(Some(self.meta(&at, false))),
                 Ok(Some(at)) if self.is_dir(&at) => Ok(Some(self.meta(&at, true))),
                 Ok(_) => Ok(None),
-                Err(error) => Err(crate::request::FsError::Io {
-                    path: Some(path.share()),
-                    message: error.0,
-                }),
+                Err(error) => {
+                    Err(crate::request::FsError::Io { path: Some(path.clone()), message: error.0 })
+                }
             };
         }
         if let Some(above) = self.file_above(path) {
             return Err(crate::request::FsError::Io {
-                path: Some(path.share()),
+                path: Some(path.clone()),
                 message: crate::request::fmt_into(format_args!(
                     "{path}: {above} {}",
                     host::NOT_A_DIRECTORY
@@ -4369,19 +4506,19 @@ impl Sim {
         let mut ready = mem::take(&mut self.ready);
         self.pending.advance(wheel::ticks(self.now), |_, pending| ready.push(pending));
         // In the order they were due; shuffled so it is the seed's.
-        self.rng.shuffle(&mut ready);
+        random::shuffle(&mut self.rng, &mut ready);
         for pending in ready.drain(..) {
             if !self.recording.is_empty() {
                 // A barrier is recorded as the sync that a commit used to wait on.
                 let file = if let Effect::Sync { file, .. }
-                    | Effect::SyncExisting { file, .. }
-                    | Effect::Barrier { file, .. } = &pending.effect
+                | Effect::SyncExisting { file, .. }
+                | Effect::Barrier { file, .. } = &pending.effect
                 {
                     Some((file, true))
                 } else if let Effect::Write { file, .. }
-                    | Effect::WriteUnsynced { file, .. }
-                    | Effect::WriteAt { file, .. }
-                    | Effect::WriteFrom { file, .. } = &pending.effect
+                | Effect::WriteUnsynced { file, .. }
+                | Effect::WriteAt { file, .. }
+                | Effect::WriteFrom { file, .. } = &pending.effect
                 {
                     Some((file, false))
                 } else {
@@ -4390,7 +4527,7 @@ impl Sim {
                 if let Some((file, sync)) = file {
                     if self.recording.iter().any(|dir| file.is_under(dir)) {
                         // clone: a test's record, once a completion recorded
-                        self.recorded.push((self.now, file.share(), sync));
+                        self.recorded.push((self.now, file.clone(), sync));
                     }
                 }
             }
@@ -4417,14 +4554,13 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::rand_core::Rng as _;
     use std::collections::BTreeMap;
 
     use super::{
         Access, Address, Cache, Command, Completion, Conn, Deadline, Done, Driver, Duration,
-        Effect, Exit, Faults, FileName, FixedState, Global, IoError, KILLED, LockMode, Map,
-        Op, PERMISSION_DENIED, Ran, Rng, SCRIBBLE, SECTOR, SIM_USER, Share, Sim, Tag,
-        host, mem, wide_len,
+        Effect, Exit, Faults, FileName, FixedState, Global, IoError, KILLED, LockMode, Map, Op,
+        PERMISSION_DENIED, Ran, Rng, SCRIBBLE, SECTOR, SIM_USER, Sim, Tag, host, mem, wide_len,
     };
     use crate::run_until_idle;
 
@@ -4447,15 +4583,24 @@ mod tests {
         let crashed = |seed: u64| {
             let mut sim = Sim::new(seed, Faults::default());
             let file = name("log");
-            let mut effects = vec![Effect::Append { file: file.clone(), bytes: synced.clone(), tag: Tag(0) }];
+            let mut effects =
+                vec![Effect::Append { file: file.clone(), bytes: synced.clone(), tag: Tag(0) }];
             crate::ok(run_until_idle(&mut sim, &mut effects, |_, _| {}));
             effects.push(Effect::Sync { file: file.clone(), tag: Tag(1) });
             // The file's sync keeps its bytes; its name is kept by its directory's sync.
             effects.push(Effect::SyncDir { dir: crate::DirName::Root, tag: Tag(3) });
             crate::ok(run_until_idle(&mut sim, &mut effects, |_, _| {}));
-            effects.push(Effect::Append { file: file.clone(), bytes: more[..1000].to_vec(), tag: Tag(2) });
+            effects.push(Effect::Append {
+                file: file.clone(),
+                bytes: more[..1000].to_vec(),
+                tag: Tag(2),
+            });
             crate::ok(run_until_idle(&mut sim, &mut effects, |_, _| {}));
-            effects.push(Effect::Append { file: file.clone(), bytes: more[1000..].to_vec(), tag: Tag(4) });
+            effects.push(Effect::Append {
+                file: file.clone(),
+                bytes: more[1000..].to_vec(),
+                tag: Tag(4),
+            });
             crate::ok(run_until_idle(&mut sim, &mut effects, |_, _| {}));
             sim.crash();
             sim.contents(&file)
@@ -4463,8 +4608,16 @@ mod tests {
         let (mut whole, mut lost, mut prefix, mut zeroed_end, mut hole) = (0, 0, 0, 0, 0);
         for seed in 0..2000 {
             let left = crashed(seed);
-            assert_eq!(left[..synced.len().min(left.len())], synced[..synced.len().min(left.len())], "seed {seed}");
-            assert!(left.len() >= synced.len() && left.len() <= all.len(), "seed {seed}: {} bytes", left.len());
+            assert_eq!(
+                left[..synced.len().min(left.len())],
+                synced[..synced.len().min(left.len())],
+                "seed {seed}"
+            );
+            assert!(
+                left.len() >= synced.len() && left.len() <= all.len(),
+                "seed {seed}: {} bytes",
+                left.len()
+            );
             // Each sector past the synced bytes: all new, or as it was after a change kept
             // whole (the new bytes up to the end of the synced part or of the first append),
             // then zeros past that end. All written bytes are non-zero.
@@ -4472,8 +4625,10 @@ mod tests {
             let mut kinds = Vec::new();
             while from < left.len() {
                 let to = ((from / SECTOR + 1) * SECTOR).min(left.len());
-                let written = from + left[from..to].iter().zip(&all[from..to]).take_while(|(a, b)| a == b).count();
-                let ends_a_change = written == from || written == synced.len() || written == synced.len() + 1000;
+                let written = from
+                    + left[from..to].iter().zip(&all[from..to]).take_while(|(a, b)| a == b).count();
+                let ends_a_change =
+                    written == from || written == synced.len() || written == synced.len() + 1000;
                 assert!(
                     left[written..to].iter().all(|it| *it == 0) && (written == to || ends_a_change),
                     "seed {seed}: the sector at {from} is new to {written}, then not zeros or not at a change's end"
@@ -4501,7 +4656,10 @@ mod tests {
         );
         assert!(whole > 0 && lost > 0 && prefix > 0 && zeroed_end > 0 && hole > 0);
         assert_eq!(crashed(7), crashed(7), "a seed replays its crash");
-        assert!((0..20).any(|seed| crashed(seed) != crashed(7)), "the seeds draw different crashes");
+        assert!(
+            (0..20).any(|seed| crashed(seed) != crashed(7)),
+            "the seeds draw different crashes"
+        );
     }
 
     /// The boot is one fact until a power cut, and another after each one; a seed draws the
@@ -4511,7 +4669,10 @@ mod tests {
         let boots = |seed| {
             let mut sim = Sim::new(seed, Faults::default());
             let first = crate::ok(Driver::boot(&sim));
-            ran(&mut sim, vec![Effect::Append { file: name("f"), bytes: b"x".to_vec(), tag: Tag(1) }]);
+            ran(
+                &mut sim,
+                vec![Effect::Append { file: name("f"), bytes: b"x".to_vec(), tag: Tag(1) }],
+            );
             assert_eq!(Driver::boot(&sim), Ok(first), "seed {seed}: the boot moved without a cut");
             sim.crash();
             let second = crate::ok(Driver::boot(&sim));
@@ -4529,9 +4690,9 @@ mod tests {
         let mut sim = Sim::new(1, Faults::default());
         let file = name("log/data");
         crate::ok(sim.record(&[name("log")]));
-        ran(&mut sim, vec![Effect::Write { file: file.share(), bytes: vec![1], tag: Tag(1) }]);
+        ran(&mut sim, vec![Effect::Write { file: file.clone(), bytes: vec![1], tag: Tag(1) }]);
         crate::ok(sim.record(&[]));
-        ran(&mut sim, vec![Effect::Sync { file: file.share(), tag: Tag(2) }]);
+        ran(&mut sim, vec![Effect::Sync { file: file.clone(), tag: Tag(2) }]);
         assert!(matches!(sim.recorded(), [(_, recorded, false)] if recorded == &file));
     }
 
@@ -4557,8 +4718,8 @@ mod tests {
     fn barrier_log(seed: u64, plant: bool) -> (Vec<u8>, Vec<u8>) {
         let mut sim = Sim::new(seed, Faults::default());
         let (data, commits) = (name("log/data"), name("log/commits"));
-        let rounds = 1 + sim.rng.below(6);
-        let crash_after = sim.rng.below(rounds * 3 + 1);
+        let rounds = 1 + crate::sim::random::below(&mut sim.rng, 6);
+        let crash_after = crate::sim::random::below(&mut sim.rng, rounds * 3 + 1);
         // Both files made and their names synced before the log starts: what is tested is
         // the order of their bytes, not whether a crash keeps their names. The folder `log` is
         // durable as the first truncate makes it ([`Sim::make_parents`]); the sync of `log`
@@ -4585,7 +4746,11 @@ mod tests {
                     // The planted bug: the bytes written back and nothing ordered.
                     true => Effect::WriteBack { file: data.clone(), tag: Tag(2) },
                 },
-                Effect::Append { file: commits.clone(), bytes: end.to_le_bytes().to_vec(), tag: Tag(3) },
+                Effect::Append {
+                    file: commits.clone(),
+                    bytes: end.to_le_bytes().to_vec(),
+                    tag: Tag(3),
+                },
             ];
             for effect in effects {
                 if !step(&mut sim, effect) {
@@ -4663,12 +4828,26 @@ mod tests {
         for seed in 0..200 {
             let mut sim = Sim::new(seed, Faults::default());
             made(&mut sim);
-            ran(&mut sim, vec![Effect::Append { file: data.clone(), bytes: b"ordered".to_vec(), tag: Tag(1) }]);
+            ran(
+                &mut sim,
+                vec![Effect::Append {
+                    file: data.clone(),
+                    bytes: b"ordered".to_vec(),
+                    tag: Tag(1),
+                }],
+            );
             let done = ran(&mut sim, vec![Effect::Barrier { file: data.clone(), tag: Tag(2) }]);
             assert_eq!(done[&Tag(2)], Done::Ordered);
             let mut after = Sim::new(seed, Faults::default());
             made(&mut after);
-            ran(&mut after, vec![Effect::Append { file: data.clone(), bytes: b"ordered".to_vec(), tag: Tag(1) }]);
+            ran(
+                &mut after,
+                vec![Effect::Append {
+                    file: data.clone(),
+                    bytes: b"ordered".to_vec(),
+                    tag: Tag(1),
+                }],
+            );
             ran(&mut after, vec![Effect::Barrier { file: data.clone(), tag: Tag(2) }]);
             ran(&mut after, vec![Effect::Sync { file: other.clone(), tag: Tag(3) }]);
             sim.crash();
@@ -4696,10 +4875,16 @@ mod tests {
         let new: Vec<u8> = (0..1500u32).map(|at| (at % 250).to_le_bytes()[0] + 1).collect();
         ran(&mut sim, vec![Effect::Write { file: table.clone(), bytes: old.clone(), tag: Tag(1) }]);
         ran(&mut sim, vec![Effect::SyncDir { dir: name("st").into(), tag: Tag(2) }]);
-        ran(&mut sim, vec![Effect::WriteUnsynced { file: part.clone(), bytes: new.clone(), tag: Tag(3) }]);
+        ran(
+            &mut sim,
+            vec![Effect::WriteUnsynced { file: part.clone(), bytes: new.clone(), tag: Tag(3) }],
+        );
         let done = ran(&mut sim, vec![Effect::Barrier { file: part.clone(), tag: Tag(4) }]);
         assert_eq!(done[&Tag(4)], Done::Ordered, "seed {seed}");
-        let done = ran(&mut sim, vec![Effect::RenameUnsynced { from: part, to: table.clone(), tag: Tag(5) }]);
+        let done = ran(
+            &mut sim,
+            vec![Effect::RenameUnsynced { from: part, to: table.clone(), tag: Tag(5) }],
+        );
         assert_eq!(done[&Tag(5)], Done::Renamed, "seed {seed}");
         sim.crash();
         let left = sim.exists(&table).then(|| sim.contents(&table));
@@ -4736,7 +4921,10 @@ mod tests {
                 ),
             }
         }
-        assert!(olds > 100 && news > 100, "the crashes left the old table {olds} times and the new {news}: too few to judge by");
+        assert!(
+            olds > 100 && news > 100,
+            "the crashes left the old table {olds} times and the new {news}: too few to judge by"
+        );
     }
 
     /// The planted-bug control: with the barriers keeping nothing, some crash keeps the rename
@@ -4746,13 +4934,19 @@ mod tests {
     fn the_oracle_catches_a_rename_kept_without_the_bytes_its_barrier_ordered() {
         let torn = (0..2000).find_map(|seed| {
             let (left, old, new) = barrier_then_rename(seed, true);
-            (left.as_ref() != Some(&old) && left.as_ref() != Some(&new)).then(|| (seed, held(&left)))
+            (left.as_ref() != Some(&old) && left.as_ref() != Some(&new))
+                .then(|| (seed, held(&left)))
         });
         let (seed, held) = match torn {
             Some(value) => value,
-            None => panic!("with the barriers keeping nothing no crash tore the table under its name: the oracle sees nothing"),
+            None => panic!(
+                "with the barriers keeping nothing no crash tore the table under its name: the oracle sees nothing"
+            ),
         };
-        assert!(held != "no file", "seed {seed}: the table's name lost its file, which no barrier is about");
+        assert!(
+            held != "no file",
+            "seed {seed}: the table's name lost its file, which no barrier is about"
+        );
     }
 
     #[test]
@@ -4783,15 +4977,21 @@ mod tests {
             let file = name("f");
             sim.change(&file, b"0123456789");
             for _ in 0..8 {
-                let op = match sim.rng.below(3) {
-                    0 => Op::Append(vec![b'a'; sim.rng.index(5)]),
-                    1 => Op::At(sim.rng.below(20), vec![b'b'; sim.rng.index(5)]),
-                    _ => Op::Cut(sim.rng.below(20)),
+                let op = match crate::sim::random::below(&mut sim.rng, 3) {
+                    0 => Op::Append(vec![b'a'; crate::sim::random::index(&mut sim.rng, 5)]),
+                    1 => Op::At(
+                        crate::sim::random::below(&mut sim.rng, 20),
+                        vec![b'b'; crate::sim::random::index(&mut sim.rng, 5)],
+                    ),
+                    _ => Op::Cut(crate::sim::random::below(&mut sim.rng, 20)),
                 };
                 crate::some(sim.files.get_mut(&file)).push_op(op);
                 let whole = sim.contents(&file);
                 assert_eq!(sim.files[&file].len(), wide_len(whole.len()), "seed {seed}");
-                let (at, len) = (sim.rng.index(25), sim.rng.index(25));
+                let (at, len) = (
+                    crate::sim::random::index(&mut sim.rng, 25),
+                    crate::sim::random::index(&mut sim.rng, 25),
+                );
                 let from = at.min(whole.len());
                 assert_eq!(
                     crate::ok(sim.read(&file, wide_len(at), len)),
@@ -4819,7 +5019,9 @@ mod tests {
                 bytes: b"bbbb".to_vec(),
                 tag: Tag(1),
             }];
-            crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| assert_eq!(it.done, Done::Written)));
+            crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| {
+                assert_eq!(it.done, Done::Written)
+            }));
             assert_eq!(sim.contents(&file), b"aabbbb");
             if synced {
                 let mut effects = vec![Effect::Sync { file: file.clone(), tag: Tag(2) }];
@@ -4847,14 +5049,18 @@ mod tests {
         let mut effects = vec![Effect::Mode { file: to.clone(), mode: 0o755, tag: Tag(1) }];
         crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| assert_eq!(it.done, Done::Moded)));
         let mut effects = vec![Effect::Rename { from: to.clone(), to: file.clone(), tag: Tag(2) }];
-        crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| assert_eq!(it.done, Done::Renamed)));
+        crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| {
+            assert_eq!(it.done, Done::Renamed)
+        }));
         sim.crash();
         assert_eq!(
             (sim.contents(&file), sim.mode(&file), sim.exists(&to)),
             (b"new".to_vec(), Some(0o755), false),
         );
         let mut effects = vec![Effect::WriteAt { file: to, at: 0, bytes: vec![1], tag: Tag(3) }];
-        crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| assert!(matches!(it.done, Done::Failed(_)))));
+        crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| {
+            assert!(matches!(it.done, Done::Failed(_)))
+        }));
     }
 
     /// What a test took from the user, or a mode that lets others write, is found by a check of
@@ -4936,7 +5142,9 @@ mod tests {
                 Effect::Stat { file: file.clone(), tag: Tag(2) },
                 Effect::List { dir: name("target").into(), tag: Tag(3) },
             ];
-            crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| _ = seen.insert(it.tag.0, it.done)));
+            crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| {
+                _ = seen.insert(it.tag.0, it.done)
+            }));
             let Done::Stat(Some(stat)) = seen[&2] else { panic!("seed {seed}: {:?}", seen[&2]) };
             assert_eq!((stat.len, stat.dir, stat.modified_ns), (33, false, at), "seed {seed}");
             let Done::Listed(listed) = &seen[&3] else { panic!("seed {seed}: {:?}", seen[&3]) };
@@ -4998,7 +5206,7 @@ mod tests {
                 tag: Tag(1),
             }]);
             let mut out = Vec::new();
-            if sim.rng().one_in(2) {
+            if crate::sim::random::one_in(sim.rng(), 2) {
                 sim.poll(&mut out, Deadline::NEVER);
             }
             let acknowledged = out.iter().any(|it| it.done == Done::Written);
@@ -5078,9 +5286,14 @@ mod tests {
         // clone: a test's bytes.
         let write = Effect::WriteUnsynced { file: file.clone(), bytes: bytes.clone(), tag: Tag(1) };
         assert_eq!(ran(&mut sim, vec![write])[&Tag(1)], Done::Written);
-        let clone = |to: &str, tag| Effect::Clone { from: file.clone(), to: name(to), tag: Tag(tag) };
+        let clone =
+            |to: &str, tag| Effect::Clone { from: file.clone(), to: name(to), tag: Tag(tag) };
         assert_eq!(ran(&mut sim, vec![clone("out/a", 2)])[&Tag(2)], Done::Cloned);
-        assert_eq!(sim.bytes_forced(), 3 * wide_len(SECTOR), "the clone forced the whole write out");
+        assert_eq!(
+            sim.bytes_forced(),
+            3 * wide_len(SECTOR),
+            "the clone forced the whole write out"
+        );
         assert_eq!(ran(&mut sim, vec![clone("out/b", 3)])[&Tag(3)], Done::Cloned);
         assert_eq!(sim.bytes_forced(), 3 * wide_len(SECTOR), "a second clone of it forces nothing");
         // Written again, then written back: clean, so the clone after is free.
@@ -5097,7 +5310,9 @@ mod tests {
         assert_eq!(sim.bytes_forced(), 3 * wide_len(SECTOR) + 40);
         // A write-back of a file that is not there fails, naming it.
         let missing = Effect::WriteBack { file: name("store/placed/none"), tag: Tag(9) };
-        assert!(matches!(&ran(&mut sim, vec![missing])[&Tag(9)], Done::Failed(why) if why.0.contains("none")));
+        assert!(
+            matches!(&ran(&mut sim, vec![missing])[&Tag(9)], Done::Failed(why) if why.0.contains("none"))
+        );
     }
 
     /// A rename that waited for no sync is, after a crash, done (the file under the new name,
@@ -5187,7 +5402,10 @@ mod tests {
     fn a_publish_without_its_directorys_sync_is_caught_by_a_crash() {
         let (mut lost, mut lost_loose) = (0, 0);
         for seed in 0..500 {
-            assert!(publish(&mut Sim::new(seed, Faults::default()), true), "seed {seed}: a synced publish was lost");
+            assert!(
+                publish(&mut Sim::new(seed, Faults::default()), true),
+                "seed {seed}: a synced publish was lost"
+            );
             if !publish(&mut Sim::new(seed, Faults::default()), false) {
                 lost += 1;
             }
@@ -5248,21 +5466,64 @@ mod tests {
                     heard.extend(files);
                 }
                 Done::Unwatched => ended = true,
-                Done::Read(_) | Done::ReadInto { .. } | Done::ReadMany(_) | Done::Appended
-                | Done::Synced | Done::Ordered | Done::WrittenBack | Done::Truncated | Done::Written
-                | Done::Listed(_) | Done::Renamed | Done::Moded | Done::Private(_) | Done::Timed
-                | Done::Cloned | Done::Copied { .. } | Done::Prewarmed { .. } | Done::Linked
-                | Done::Stat(_) | Done::Removed | Done::Locked | Done::Contended | Done::Unlocked
-                | Done::Journaled(_) | Done::Stamped(_) | Done::Entries(_) | Done::Pressed { .. }
-                | Done::Flushed | Done::Fired | Done::Mapped(_) | Done::MappedWrite(_)
-                | Done::Exited(_) | Done::Accepted { .. } | Done::Connected { .. }
-                | Done::Unlistened | Done::Sent(_) | Done::HungUp | Done::Broken { .. }
-                | Done::Bound { .. } | Done::Datagrams(_) | Done::SentDatagrams(_)
-                | Done::DatagramsFailed { .. } | Done::Unbound | Done::Resolved(_)
-                | Done::Unresolved(_) | Done::Wall(_) | Done::Random(_) | Done::Roots(_)
-                | Done::Untrusted(_) | Done::MadeDir | Done::RemovedDir | Done::Ancestors(_)
-                | Done::Allocated | Done::Discarded | Done::Advised | Done::Swapped
-                | Done::WrittenMany { .. } | Done::Failed(_) => {}
+                Done::Read(_)
+                | Done::ReadInto { .. }
+                | Done::ReadMany(_)
+                | Done::Appended
+                | Done::Synced
+                | Done::Ordered
+                | Done::WrittenBack
+                | Done::Truncated
+                | Done::Written
+                | Done::Listed(_)
+                | Done::Renamed
+                | Done::Moded
+                | Done::Private(_)
+                | Done::Timed
+                | Done::Cloned
+                | Done::Copied { .. }
+                | Done::Prewarmed { .. }
+                | Done::Linked
+                | Done::Stat(_)
+                | Done::Removed
+                | Done::Locked
+                | Done::Contended
+                | Done::Unlocked
+                | Done::Journaled(_)
+                | Done::Stamped(_)
+                | Done::Entries(_)
+                | Done::Pressed { .. }
+                | Done::Flushed
+                | Done::Fired
+                | Done::Mapped(_)
+                | Done::MappedWrite(_)
+                | Done::Exited(_)
+                | Done::Accepted { .. }
+                | Done::Connected { .. }
+                | Done::Unlistened
+                | Done::Sent(_)
+                | Done::HungUp
+                | Done::Broken { .. }
+                | Done::Bound { .. }
+                | Done::Datagrams(_)
+                | Done::SentDatagrams(_)
+                | Done::DatagramsFailed { .. }
+                | Done::Unbound
+                | Done::Resolved(_)
+                | Done::Unresolved(_)
+                | Done::Wall(_)
+                | Done::Random(_)
+                | Done::Roots(_)
+                | Done::Untrusted(_)
+                | Done::MadeDir
+                | Done::RemovedDir
+                | Done::Ancestors(_)
+                | Done::Allocated
+                | Done::Discarded
+                | Done::Advised
+                | Done::Swapped
+                | Done::WrittenMany { .. }
+                | Done::Failed(_) => {}
             }));
             assert!(ended, "seed {seed}");
             assert!(!heard.contains(&name("target/out")), "seed {seed}");
@@ -5328,20 +5589,22 @@ mod tests {
             effects.push(Effect::Unwatch { tag: Tag(9) });
             let (mut heard, mut at_flush, mut refused, mut ended) =
                 (Vec::new(), None, false, false);
-            crate::ok(run_until_idle(&mut sim, &mut effects, |done, _| match (done.tag.0, done.done) {
-                (9, Done::Changed { files, .. }) => {
-                    assert!(!ended, "seed {seed}: a change after the end");
-                    heard.extend(files);
+            crate::ok(run_until_idle(&mut sim, &mut effects, |done, _| {
+                match (done.tag.0, done.done) {
+                    (9, Done::Changed { files, .. }) => {
+                        assert!(!ended, "seed {seed}: a change after the end");
+                        heard.extend(files);
+                    }
+                    (9, Done::Unwatched) => ended = true,
+                    (10, Done::Flushed) => {
+                        assert!(!ended, "seed {seed}: the flush after the end");
+                        let mut seen = heard.clone();
+                        seen.sort();
+                        at_flush = Some(seen);
+                    }
+                    (11, Done::Failed(_)) => refused = true,
+                    other => panic!("seed {seed}: {other:?}"),
                 }
-                (9, Done::Unwatched) => ended = true,
-                (10, Done::Flushed) => {
-                    assert!(!ended, "seed {seed}: the flush after the end");
-                    let mut seen = heard.clone();
-                    seen.sort();
-                    at_flush = Some(seen);
-                }
-                (11, Done::Failed(_)) => refused = true,
-                other => panic!("seed {seed}: {other:?}"),
             }));
             assert_eq!(at_flush, Some(vec![name("src/a"), name("src/b")]), "seed {seed}");
             assert!(refused && ended, "seed {seed}");
@@ -5358,7 +5621,9 @@ mod tests {
             Effect::Link { from: name("store/v"), to: name("target/b"), tag: Tag(2) },
         ];
         let mut seen = BTreeMap::new();
-        crate::ok(run_until_idle(&mut sim, &mut effects, |done, _| _ = seen.insert(done.tag, done.done)));
+        crate::ok(run_until_idle(&mut sim, &mut effects, |done, _| {
+            _ = seen.insert(done.tag, done.done)
+        }));
         assert!(matches!(&seen[&Tag(1)], Done::Failed(why) if why.0.contains("does not copy")));
         assert_eq!(seen[&Tag(2)], Done::Linked);
         assert!(!sim.exists(&name("target/a")));
@@ -5383,10 +5648,18 @@ mod tests {
         assert_eq!((from.ino, from.mtime_ns, from.ctime_ns), (to.ino, to.mtime_ns, to.ctime_ns));
         assert_eq!(from.mtime_ns, before.mtime_ns, "a link moves no mtime");
         assert!(from.ctime_ns > before.ctime_ns, "a link moves the change time");
-        assert_ne!(sim.stamp(&name("target/c")).ino, from.ino, "the control: a clone is its own inode");
+        assert_ne!(
+            sim.stamp(&name("target/c")).ino,
+            from.ino,
+            "the control: a clone is its own inode"
+        );
         sim.rename(&name("target/b"), &name("target/d"));
         let (from, to) = (sim.stamp(&name("store/v")), sim.stamp(&name("target/d")));
-        assert_eq!((from.ino, from.ctime_ns), (to.ino, to.ctime_ns), "the rename's change time is both names'");
+        assert_eq!(
+            (from.ino, from.ctime_ns),
+            (to.ino, to.ctime_ns),
+            "the rename's change time is both names'"
+        );
         assert!(to.ctime_ns > before.ctime_ns);
     }
 
@@ -5416,7 +5689,7 @@ mod tests {
                 stdout: command.stdin.clone(),
                 stderr: Vec::new(),
                 traced: Some(crate::Traced::default()),
-                peak_memory: 1000 + rng.below(1000),
+                peak_memory: 1000 + crate::sim::random::below(rng, 1000),
             },
             takes: Duration::from_millis(5),
         });
@@ -5436,7 +5709,9 @@ mod tests {
                 Effect::Kill { tag: Tag(99) },
             ];
             let mut seen = BTreeMap::new();
-            crate::ok(run_until_idle(&mut sim, &mut effects, |done, _| _ = seen.insert(done.tag, done.done)));
+            crate::ok(run_until_idle(&mut sim, &mut effects, |done, _| {
+                _ = seen.insert(done.tag, done.done)
+            }));
             assert_eq!(sim.in_flight(), 0);
             let Done::Exited(echoed) = &seen[&Tag(1)] else { panic!("seed {seed}: {seen:?}") };
             assert_eq!((echoed.code, echoed.stdout.as_slice()), (Some(0), &b"input"[..]));
@@ -5514,9 +5789,17 @@ mod tests {
         let at = Address::Unix(name("daemon.sock"));
         for seed in 0..500 {
             let mut sim = Sim::new(seed, Faults::default());
-            let mut effects = vec![Effect::Listen { at: at.clone(), options: crate::sockopt::Tcp::DEFAULT, tag: Tag(1) }];
+            let mut effects = vec![Effect::Listen {
+                at: at.clone(),
+                options: crate::sockopt::Tcp::DEFAULT,
+                tag: Tag(1),
+            }];
             sim.submit(&mut effects);
-            effects.push(Effect::Connect { at: at.clone(), options: crate::sockopt::Tcp::DEFAULT, tag: Tag(2) });
+            effects.push(Effect::Connect {
+                at: at.clone(),
+                options: crate::sockopt::Tcp::DEFAULT,
+                tag: Tag(2),
+            });
             let outside = crate::ok(sim.dial(&at));
             sim.peer_send(outside, b"from outside");
             let mut client = None;
@@ -5611,7 +5894,11 @@ mod tests {
         let (mut raced, mut clean) = (0, 0);
         for seed in 0..300 {
             let mut sim = Sim::new(seed, Faults::default());
-            sim.submit(&mut vec![Effect::Listen { at: at.clone(), options: crate::sockopt::Tcp::DEFAULT, tag: Tag(1) }]);
+            sim.submit(&mut vec![Effect::Listen {
+                at: at.clone(),
+                options: crate::sockopt::Tcp::DEFAULT,
+                tag: Tag(1),
+            }]);
             let conn = crate::ok(sim.dial(&at));
             let mut seen = BTreeMap::new();
             let mut out = Vec::new();
@@ -5626,7 +5913,7 @@ mod tests {
                 into: b"kept:".to_vec(),
                 tag: Tag(2),
             }]);
-            if sim.rng().one_in(2) {
+            if crate::sim::random::one_in(sim.rng(), 2) {
                 while !seen.contains_key(&Tag(2)) {
                     sim.poll(&mut out, Deadline::NEVER);
                     seen.extend(out.drain(..).map(|it| (it.tag, it.done)));
@@ -5637,7 +5924,9 @@ mod tests {
                 Effect::Recv { conn, most: 16, into: b"again".to_vec(), tag: Tag(4) },
                 Effect::Unlisten { tag: Tag(1) },
             ];
-            crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| _ = seen.insert(it.tag, it.done)));
+            crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| {
+                _ = seen.insert(it.tag, it.done)
+            }));
             assert_eq!(seen[&Tag(3)], Done::HungUp, "seed {seed}");
             assert!(
                 matches!(&seen[&Tag(4)], Done::Broken { buffer, error } if buffer == b"again" && error.0.contains("no connection")),
@@ -5688,14 +5977,21 @@ mod tests {
         let at = Address::Unix(name("s.sock"));
         for seed in 0..100 {
             let mut sim = Sim::new(seed, Faults::default());
-            sim.submit(&mut vec![Effect::Listen { at: at.clone(), options: crate::sockopt::Tcp::DEFAULT, tag: Tag(1) }]);
-            let mut model: Map<usize, Old, FixedState, Global> = Map::with_hasher_in(FixedState::default(), Global);
+            sim.submit(&mut vec![Effect::Listen {
+                at: at.clone(),
+                options: crate::sockopt::Tcp::DEFAULT,
+                tag: Tag(1),
+            }]);
+            let mut model: Map<usize, Old, FixedState, Global> =
+                Map::with_hasher_in(FixedState::default(), Global);
             let mut conns: Vec<Conn> = Vec::new();
-            let mut rng = Rng::new(seed ^ 0x5eed);
+            let mut rng =
+                <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed ^ 0x5eed);
             let mut out = Vec::new();
             for step in 0..400u64 {
-                let pick = (!conns.is_empty()).then(|| rng.index(conns.len()));
-                match (rng.below(5), pick) {
+                let pick =
+                    (!conns.is_empty()).then(|| crate::sim::random::index(&mut rng, conns.len()));
+                match (crate::sim::random::below(&mut rng, 5), pick) {
                     (0, _) | (_, None) => {
                         conns.push(crate::ok(sim.dial(&at)));
                         model.insert(conns.len() - 1, Old::default());
@@ -5704,7 +6000,11 @@ mod tests {
                         let tag = Tag(1000 + step);
                         let done = until(
                             &mut sim,
-                            Effect::Send { conn: conns[at], bytes: vec![step.to_le_bytes()[0]], tag },
+                            Effect::Send {
+                                conn: conns[at],
+                                bytes: vec![step.to_le_bytes()[0]],
+                                tag,
+                            },
                         );
                         let want = match model.get_mut(&at) {
                             Some(old) if !old.closed && !old.peer_closed => {
@@ -5749,8 +6049,7 @@ mod tests {
                         }
                     }
                     (_, Some(at)) => {
-                        let want =
-                            model.get_mut(&at).map(|old| mem::take(&mut old.outbox));
+                        let want = model.get_mut(&at).map(|old| mem::take(&mut old.outbox));
                         assert_eq!(
                             sim.peer_received(conns[at]),
                             want.unwrap_or_default(),
@@ -5777,9 +6076,18 @@ mod tests {
         let at = Address::Unix(name("helper.sock"));
         for seed in 0..64 {
             let mut sim = Sim::new(seed, Faults::default());
-            sim.submit(&mut vec![Effect::Listen { at: at.clone(), options: crate::sockopt::Tcp::DEFAULT, tag: Tag(1) }]);
+            sim.submit(&mut vec![Effect::Listen {
+                at: at.clone(),
+                options: crate::sockopt::Tcp::DEFAULT,
+                tag: Tag(1),
+            }]);
             let refused = sim.dial_as(&at, SIM_USER + 1).expect_err("a foreign dial was taken");
-            assert!(refused.0.contains(&format!("uid {}", SIM_USER + 1)) && refused.0.contains("unread"), "seed {seed}: {}", refused.0);
+            assert!(
+                refused.0.contains(&format!("uid {}", SIM_USER + 1))
+                    && refused.0.contains("unread"),
+                "seed {seed}: {}",
+                refused.0
+            );
             let ours = crate::ok(sim.dial(&at));
             sim.peer_send(ours, b"ask");
             let mut accepted = Vec::new();
@@ -5788,32 +6096,84 @@ mod tests {
                 sim.poll(&mut out, Deadline::NEVER);
                 accepted.extend(out.drain(..).filter_map(|it| match it.done {
                     Done::Accepted { conn } => Some(conn),
-                    Done::Read(_) | Done::ReadInto { .. } | Done::ReadMany(_) | Done::Appended
-                    | Done::Synced | Done::Ordered | Done::WrittenBack | Done::Truncated
-                    | Done::Written | Done::Listed(_) | Done::Renamed | Done::Moded
-                    | Done::Private(_) | Done::Timed | Done::Cloned | Done::Copied { .. }
-                    | Done::Prewarmed { .. } | Done::Linked | Done::Stat(_) | Done::Removed
-                    | Done::Locked | Done::Contended | Done::Unlocked | Done::Changed { .. }
-                    | Done::Journaled(_) | Done::Stamped(_) | Done::Entries(_) | Done::Unwatched
-                    | Done::Pressed { .. } | Done::Flushed | Done::Fired | Done::Mapped(_)
-                    | Done::MappedWrite(_) | Done::Exited(_) | Done::Connected { .. }
-                    | Done::Unlistened | Done::Sent(_) | Done::HungUp | Done::Broken { .. }
-                    | Done::Bound { .. } | Done::Datagrams(_) | Done::SentDatagrams(_)
-                    | Done::DatagramsFailed { .. } | Done::Unbound | Done::Resolved(_)
-                    | Done::Unresolved(_) | Done::Wall(_) | Done::Random(_) | Done::Roots(_)
-                    | Done::Untrusted(_) | Done::MadeDir | Done::RemovedDir | Done::Ancestors(_)
-                    | Done::Allocated | Done::Discarded | Done::Advised | Done::Swapped
-                    | Done::WrittenMany { .. } | Done::Failed(_) => None,
+                    Done::Read(_)
+                    | Done::ReadInto { .. }
+                    | Done::ReadMany(_)
+                    | Done::Appended
+                    | Done::Synced
+                    | Done::Ordered
+                    | Done::WrittenBack
+                    | Done::Truncated
+                    | Done::Written
+                    | Done::Listed(_)
+                    | Done::Renamed
+                    | Done::Moded
+                    | Done::Private(_)
+                    | Done::Timed
+                    | Done::Cloned
+                    | Done::Copied { .. }
+                    | Done::Prewarmed { .. }
+                    | Done::Linked
+                    | Done::Stat(_)
+                    | Done::Removed
+                    | Done::Locked
+                    | Done::Contended
+                    | Done::Unlocked
+                    | Done::Changed { .. }
+                    | Done::Journaled(_)
+                    | Done::Stamped(_)
+                    | Done::Entries(_)
+                    | Done::Unwatched
+                    | Done::Pressed { .. }
+                    | Done::Flushed
+                    | Done::Fired
+                    | Done::Mapped(_)
+                    | Done::MappedWrite(_)
+                    | Done::Exited(_)
+                    | Done::Connected { .. }
+                    | Done::Unlistened
+                    | Done::Sent(_)
+                    | Done::HungUp
+                    | Done::Broken { .. }
+                    | Done::Bound { .. }
+                    | Done::Datagrams(_)
+                    | Done::SentDatagrams(_)
+                    | Done::DatagramsFailed { .. }
+                    | Done::Unbound
+                    | Done::Resolved(_)
+                    | Done::Unresolved(_)
+                    | Done::Wall(_)
+                    | Done::Random(_)
+                    | Done::Roots(_)
+                    | Done::Untrusted(_)
+                    | Done::MadeDir
+                    | Done::RemovedDir
+                    | Done::Ancestors(_)
+                    | Done::Allocated
+                    | Done::Discarded
+                    | Done::Advised
+                    | Done::Swapped
+                    | Done::WrittenMany { .. }
+                    | Done::Failed(_) => None,
                 }));
                 if !accepted.is_empty() {
                     break;
                 }
             }
-            assert_eq!(accepted, vec![ours], "seed {seed}: only the own user's dial reaches the listen");
+            assert_eq!(
+                accepted,
+                vec![ours],
+                "seed {seed}: only the own user's dial reaches the listen"
+            );
             let mut seen = BTreeMap::new();
             // The receive alone first, polled to its answer while the listen stays open: a
             // hang-up in the same batch may race it (`a_hang_up_racing_a_receive_tells_it_empty`).
-            sim.submit(&mut vec![Effect::Recv { conn: ours, most: 16, into: Vec::new(), tag: Tag(2) }]);
+            sim.submit(&mut vec![Effect::Recv {
+                conn: ours,
+                most: 16,
+                into: Vec::new(),
+                tag: Tag(2),
+            }]);
             for _ in 0..64 {
                 if seen.contains_key(&Tag(2)) {
                     break;
@@ -5822,13 +6182,20 @@ mod tests {
                 seen.extend(out.drain(..).map(|it| (it.tag, it.done)));
             }
             assert_eq!(seen.get(&Tag(2)), Some(&Done::Read(b"ask".to_vec())), "seed {seed}");
-            let mut effects = vec![Effect::Hangup { conn: ours, tag: Tag(3) }, Effect::Unlisten { tag: Tag(1) }];
-            crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| _ = seen.insert(it.tag, it.done)));
+            let mut effects =
+                vec![Effect::Hangup { conn: ours, tag: Tag(3) }, Effect::Unlisten { tag: Tag(1) }];
+            crate::ok(run_until_idle(&mut sim, &mut effects, |it, _| {
+                _ = seen.insert(it.tag, it.done)
+            }));
             sim.peer_hangup(ours);
         }
         let tcp = Address::Tcp(crate::ok("127.0.0.1:8081".parse()));
         let mut sim = Sim::new(0, Faults::default());
-        sim.submit(&mut vec![Effect::Listen { at: tcp.clone(), options: crate::sockopt::Tcp::DEFAULT, tag: Tag(1) }]);
+        sim.submit(&mut vec![Effect::Listen {
+            at: tcp.clone(),
+            options: crate::sockopt::Tcp::DEFAULT,
+            tag: Tag(1),
+        }]);
         assert!(sim.dial_as(&tcp, SIM_USER + 1).is_ok(), "a TCP peer has no uid to refuse");
     }
 
@@ -5841,11 +6208,17 @@ mod tests {
             Effect::Listen { at: at.clone(), options: crate::sockopt::Tcp::DEFAULT, tag: Tag(2) },
         ];
         sim.submit(&mut effects);
-        effects.push(Effect::Listen { at: at.clone(), options: crate::sockopt::Tcp::DEFAULT, tag: Tag(3) });
+        effects.push(Effect::Listen {
+            at: at.clone(),
+            options: crate::sockopt::Tcp::DEFAULT,
+            tag: Tag(3),
+        });
         effects.push(Effect::Unlisten { tag: Tag(2) });
         effects.push(Effect::Unlisten { tag: Tag(4) });
         let mut seen = BTreeMap::new();
-        crate::ok(run_until_idle(&mut sim, &mut effects, |done, _| _ = seen.insert(done.tag, done.done)));
+        crate::ok(run_until_idle(&mut sim, &mut effects, |done, _| {
+            _ = seen.insert(done.tag, done.done)
+        }));
         assert!(matches!(&seen[&Tag(1)], Done::Failed(why) if why.0.contains("refused")));
         assert_eq!(seen[&Tag(2)], Done::Unlistened);
         assert!(matches!(&seen[&Tag(3)], Done::Failed(_)));
@@ -5864,7 +6237,10 @@ mod tests {
         sim.fail_syncs(name("store"));
         let failed = ran(&mut sim, vec![Effect::Sync { file: file.clone(), tag: Tag(1) }]);
         assert!(matches!(&failed[&Tag(1)], Done::Failed(_)));
-        assert_eq!(ran(&mut sim, vec![Effect::Sync { file: other, tag: Tag(2) }])[&Tag(2)], Done::Synced);
+        assert_eq!(
+            ran(&mut sim, vec![Effect::Sync { file: other, tag: Tag(2) }])[&Tag(2)],
+            Done::Synced
+        );
         sim.repair_syncs();
         assert_eq!(ran(&mut sim, vec![Effect::Sync { file, tag: Tag(3) }])[&Tag(3)], Done::Synced);
     }
@@ -5903,7 +6279,12 @@ mod tests {
                 &mut sim,
                 vec![
                     Effect::Append { file: file.clone(), bytes: b"!".to_vec(), tag: Tag(6) },
-                    Effect::WriteAt { file: file.clone(), at: 0, bytes: b"P".to_vec(), tag: Tag(7) },
+                    Effect::WriteAt {
+                        file: file.clone(),
+                        at: 0,
+                        bytes: b"P".to_vec(),
+                        tag: Tag(7),
+                    },
                     Effect::Truncate { file: file.clone(), len: 0, tag: Tag(8) },
                 ],
             );
@@ -5930,11 +6311,14 @@ mod tests {
     fn existing_only_operations_never_make_a_missing_file() {
         let mut sim = Sim::new(1, Faults::default());
         let file = name("missing/file");
-        let seen = ran(&mut sim, vec![
-            Effect::TruncateExisting { file: file.clone(), len: 4, tag: Tag(1) },
-            Effect::SyncExisting { file: file.clone(), tag: Tag(2) },
-            Effect::WriteAt { file: file.clone(), at: 8, bytes: vec![], tag: Tag(3) },
-        ]);
+        let seen = ran(
+            &mut sim,
+            vec![
+                Effect::TruncateExisting { file: file.clone(), len: 4, tag: Tag(1) },
+                Effect::SyncExisting { file: file.clone(), tag: Tag(2) },
+                Effect::WriteAt { file: file.clone(), at: 8, bytes: vec![], tag: Tag(3) },
+            ],
+        );
         for tag in [1, 2] {
             assert!(matches!(&seen[&Tag(tag)], Done::Failed(why) if why.0.contains("os error 2")));
         }
@@ -5957,12 +6341,17 @@ mod tests {
         let file = name("data");
         let missing = name("missing");
         sim.change(&file, b"data");
-        let seen = ran(&mut sim, vec![
-            Effect::TruncateExisting { file: file.clone(), len: u64::MAX, tag: Tag(1) },
-            Effect::Truncate { file: missing.clone(), len: u64::MAX, tag: Tag(2) },
-        ]);
+        let seen = ran(
+            &mut sim,
+            vec![
+                Effect::TruncateExisting { file: file.clone(), len: u64::MAX, tag: Tag(1) },
+                Effect::Truncate { file: missing.clone(), len: u64::MAX, tag: Tag(2) },
+            ],
+        );
         for tag in [1, 2] {
-            assert!(matches!(&seen[&Tag(tag)], Done::Failed(why) if why.0.contains("InvalidInput")));
+            assert!(
+                matches!(&seen[&Tag(tag)], Done::Failed(why) if why.0.contains("InvalidInput"))
+            );
         }
         assert!(!sim.exists(&missing));
         assert_eq!(sim.contents(&file), b"data");
@@ -5998,12 +6387,16 @@ mod tests {
         let mut sim = Sim::new(1, Faults::default());
         let file = name("data");
         sim.change(&file, b"x");
-        let write = |at, bytes, tag| Effect::WriteAt { file: file.clone(), at, bytes, tag: Tag(tag) };
-        let seen = ran(&mut sim, vec![
-            write(u64::MAX, vec![42], 1),
-            write(u64::MAX >> 1, vec![42], 2),
-            write(100, vec![], 3),
-        ]);
+        let write =
+            |at, bytes, tag| Effect::WriteAt { file: file.clone(), at, bytes, tag: Tag(tag) };
+        let seen = ran(
+            &mut sim,
+            vec![
+                write(u64::MAX, vec![42], 1),
+                write(u64::MAX >> 1, vec![42], 2),
+                write(100, vec![], 3),
+            ],
+        );
         assert!(matches!(&seen[&Tag(1)], Done::Failed(_)));
         assert!(matches!(&seen[&Tag(2)], Done::Failed(_)));
         assert_eq!(seen[&Tag(3)], Done::Written);
@@ -6013,7 +6406,9 @@ mod tests {
     /// Runs `effects` on `sim` until idle: each one's end by its tag.
     fn ran(sim: &mut Sim, mut effects: Vec<Effect>) -> BTreeMap<Tag, Done> {
         let mut seen = BTreeMap::new();
-        crate::ok(run_until_idle(sim, &mut effects, |done, _| _ = seen.insert(done.tag, done.done)));
+        crate::ok(run_until_idle(sim, &mut effects, |done, _| {
+            _ = seen.insert(done.tag, done.done)
+        }));
         seen
     }
 
@@ -6021,10 +6416,15 @@ mod tests {
     fn renaming_a_file_to_itself_preserves_lock_contention() {
         let mut sim = Sim::new(3, Faults::default());
         let file = name("history/lock");
-        let take = |tag| Effect::Lock { file: file.share(), mode: LockMode::Exclusive, tag: Tag(tag) };
-        let unsynced = || Effect::RenameUnsynced { from: file.share(), to: file.share(), tag: Tag(2) };
-        let synced = || Effect::Rename { from: file.share(), to: file.share(), tag: Tag(2) };
-        assert!(matches!(sim.direct_rename(&file, &file), Err(crate::request::FsError::NotFound { .. })));
+        let take =
+            |tag| Effect::Lock { file: file.clone(), mode: LockMode::Exclusive, tag: Tag(tag) };
+        let unsynced =
+            || Effect::RenameUnsynced { from: file.clone(), to: file.clone(), tag: Tag(2) };
+        let synced = || Effect::Rename { from: file.clone(), to: file.clone(), tag: Tag(2) };
+        assert!(matches!(
+            sim.direct_rename(&file, &file),
+            Err(crate::request::FsError::NotFound { .. })
+        ));
         for effect in [unsynced(), synced()] {
             assert!(matches!(&ran(&mut sim, vec![effect])[&Tag(2)], Done::Failed(_)));
         }
@@ -6039,7 +6439,10 @@ mod tests {
         assert_eq!(sim.stamp(&file), stamp);
         assert_eq!(ran(&mut sim, vec![take(3)])[&Tag(3)], Done::Contended);
         assert_eq!(ran(&mut sim, vec![synced()])[&Tag(2)], Done::Renamed);
-        assert!(!sim.names.iter().any(|change| change.named.touches(&file)), "the parent directory was synced");
+        assert!(
+            !sim.names.iter().any(|change| change.named.touches(&file)),
+            "the parent directory was synced"
+        );
         assert_eq!(sim.stamp(&file), stamp);
         assert_eq!(ran(&mut sim, vec![take(3)])[&Tag(3)], Done::Contended);
     }
@@ -6234,16 +6637,20 @@ mod tests {
         assert_eq!(&held, b"abXYefgh");
         sim.fail_reads(name("pool"), 1);
         let mut failed = None;
-        crate::ok(run_until_idle(&mut sim, &mut vec![read_into(&file, 0, memory.span(0, 8), 2)], |it, _| {
-            failed = Some(it.done)
-        }));
+        crate::ok(run_until_idle(
+            &mut sim,
+            &mut vec![read_into(&file, 0, memory.span(0, 8), 2)],
+            |it, _| failed = Some(it.done),
+        ));
         assert!(matches!(failed, Some(Done::Failed(_))), "{failed:?}");
         sim.crash();
         sim.short_reads(name("pool"), 1);
         let mut cut = None;
-        crate::ok(run_until_idle(&mut sim, &mut vec![read_into(&file, 0, memory.span(0, 8), 3)], |it, _| {
-            cut = Some(it.done)
-        }));
+        crate::ok(run_until_idle(
+            &mut sim,
+            &mut vec![read_into(&file, 0, memory.span(0, 8), 3)],
+            |it, _| cut = Some(it.done),
+        ));
         assert!(matches!(cut, Some(Done::ReadInto { len }) if len < 8), "{cut:?}");
     }
 }

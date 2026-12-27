@@ -31,29 +31,24 @@
 
 #![expect(
     unsafe_code,
-    reason = "static C-ABI shims, raw OS pipe transport, and C allocator bridge for VerifiedSafe comptime children"
+    reason = "static C-ABI shims and raw OS pipe transport for VerifiedSafe comptime children"
 )]
 
-use core::alloc::{AllocError, Allocator, Layout};
 use core::ffi::{c_char, c_int, c_long, c_uint, c_void};
-use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::comptime::wire::split_frame;
 use crate::comptime::{Nanos, WireLimits};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::Erased;
-use blaze_own::LinearGuard;
 use alloc::vec::Vec;
 
-use crate::child::{self, ChildFault, InstallError, Real, Transport, TransportError, TransportSlot};
+use crate::child::{self, ChildFault, InstallError, Transport, TransportError, TransportSlot};
 use crate::errno::Os;
 use crate::sys::{Limits, consts};
 
 pub use crate::{
     EXPORTED_C_NAMES, EXPORTED_C_NAMES_LINUX, EXPORTED_C_NAMES_MAC, UNEXPORTED_NON_OWN_NAMES,
-    UNEXPORTED_NON_OWN_NAMES_LINUX, UNEXPORTED_NON_OWN_NAMES_MAC, exported_c_names, is_exported_c_name,
+    UNEXPORTED_NON_OWN_NAMES_LINUX, UNEXPORTED_NON_OWN_NAMES_MAC, exported_c_names,
+    is_exported_c_name,
 };
 
 /// Active host OS for this compiled binary.
@@ -76,57 +71,6 @@ const EINTR: c_int = 4;
 
 /// `ETIMEDOUT` on the active host OS.
 const ETIMEDOUT: c_int = if cfg!(target_os = "macos") { 60 } else { 110 };
-
-// ---- no_std C-library allocator (`How::Own` symbols only) ----------------------------------
-
-// SAFETY: the host POSIX allocator takes size_t lengths and a writable void **.
-unsafe extern "C" {
-    #[link_name = "posix_memalign"]
-    fn libc_posix_memalign(memptr: *mut *mut c_void, alignment: usize, size: usize) -> c_int;
-    #[link_name = "free"]
-    fn libc_free(ptr: *mut c_void);
-}
-
-/// `#![no_std]` allocator backed by the process's own `posix_memalign`/`free` (`How::Own`, never
-/// exported by this module) so the layer's internal state lives in a named `Alloc<'static>`.
-struct LibcAlloc;
-
-// SAFETY: `posix_memalign` and `free` uphold the `Allocator` contract for arbitrary layouts.
-unsafe impl Allocator for LibcAlloc {
-    fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        if layout.size() == 0 {
-            let ptr = NonNull::new(core::ptr::without_provenance_mut(layout.align())).ok_or(AllocError)?;
-            return Ok(NonNull::slice_from_raw_parts(ptr, 0));
-        }
-        let align = layout.align().max(core::mem::size_of::<*mut c_void>());
-        let mut raw: *mut c_void = core::ptr::null_mut();
-        // SAFETY: `raw` is a valid out-pointer; `align` is a power of two >= `sizeof(void *)`.
-        let rc = unsafe { libc_posix_memalign(&mut raw, align, layout.size()) };
-        if rc != 0 {
-            return Err(AllocError);
-        }
-        let ptr = NonNull::new(raw.cast::<u8>()).ok_or(AllocError)?;
-        Ok(NonNull::slice_from_raw_parts(ptr, layout.size()))
-    }
-
-    /// # Safety
-    /// `ptr` must be a live allocation from this allocator with a fitting
-    /// layout. No outstanding access may survive the call.
-    unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-        if layout.size() != 0 {
-            // SAFETY: caller guarantees `ptr` came from `allocate` with `layout` and is live.
-            unsafe { libc_free(ptr.as_ptr().cast()) };
-        }
-    }
-}
-
-impl core::alloc::AllocatorNightly for LibcAlloc {}
-
-static LAYER_ALLOC: Erased<LibcAlloc> = Erased::new(LibcAlloc);
-
-fn layer_alloc() -> Alloc<'static> {
-    LAYER_ALLOC.handle()
-}
 
 // ---- recursion-free raw host OS calls ------------------------------------------------------
 
@@ -169,7 +113,13 @@ mod raw_os {
         fn getpagesize() -> c_int;
         static mach_task_self_: c_uint;
         fn mach_vm_allocate(target: c_uint, address: *mut u64, size: u64, flags: c_int) -> c_int;
-        fn mach_vm_protect(target: c_uint, address: u64, size: u64, set_maximum: c_int, new_prot: c_int) -> c_int;
+        fn mach_vm_protect(
+            target: c_uint,
+            address: u64,
+            size: u64,
+            set_maximum: c_int,
+            new_prot: c_int,
+        ) -> c_int;
         fn mach_vm_deallocate(target: c_uint, address: u64, size: u64) -> c_int;
     }
 
@@ -283,7 +233,13 @@ mod raw_os {
         let task = unsafe { mach_task_self_ };
         // SAFETY: caller upholds POSIX `mprotect`; `child::c_mprotect` already rejected `PROT_EXEC`.
         let kr = unsafe {
-            mach_vm_protect(task, u64::from_ne_bytes(addr.addr().to_ne_bytes()), u64::from_ne_bytes(len.to_ne_bytes()), 0, prot)
+            mach_vm_protect(
+                task,
+                u64::from_ne_bytes(addr.addr().to_ne_bytes()),
+                u64::from_ne_bytes(len.to_ne_bytes()),
+                0,
+                prot,
+            )
         };
         if kr == KERN_SUCCESS {
             0
@@ -417,7 +373,9 @@ mod raw_os {
     unsafe fn syscall2(nr: usize, a0: usize, a1: usize) -> usize {
         let ret: usize;
         // SAFETY: Linux aarch64 syscall ABI (`svc 0`, number in `x8`, args in `x0..=x1`).
-        unsafe { asm!("svc 0", in("x8") nr, inlateout("x0") a0 => ret, in("x1") a1, options(nostack)) };
+        unsafe {
+            asm!("svc 0", in("x8") nr, inlateout("x0") a0 => ret, in("x1") a1, options(nostack))
+        };
         ret
     }
 
@@ -429,7 +387,9 @@ mod raw_os {
     unsafe fn syscall3(nr: usize, a0: usize, a1: usize, a2: usize) -> usize {
         let ret: usize;
         // SAFETY: Linux aarch64 syscall ABI (`svc 0`, number in `x8`, args in `x0..=x2`).
-        unsafe { asm!("svc 0", in("x8") nr, inlateout("x0") a0 => ret, in("x1") a1, in("x2") a2, options(nostack)) };
+        unsafe {
+            asm!("svc 0", in("x8") nr, inlateout("x0") a0 => ret, in("x1") a1, in("x2") a2, options(nostack))
+        };
         ret
     }
 
@@ -458,7 +418,15 @@ mod raw_os {
     /// # Safety
     /// Use Linux mmap for a fresh anonymous region without fixed replacement.
     #[cfg(target_arch = "aarch64")]
-    unsafe fn syscall6(nr: usize, a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize) -> usize {
+    unsafe fn syscall6(
+        nr: usize,
+        a0: usize,
+        a1: usize,
+        a2: usize,
+        a3: usize,
+        a4: usize,
+        a5: usize,
+    ) -> usize {
         let ret: usize;
         // SAFETY: Linux aarch64 syscall ABI (`svc 0`, number in `x8`, args in `x0..=x5`).
         unsafe {
@@ -566,7 +534,15 @@ mod raw_os {
     /// # Safety
     /// Use Linux mmap for a fresh anonymous region without fixed replacement.
     #[cfg(target_arch = "x86_64")]
-    unsafe fn syscall6(nr: usize, a0: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize) -> usize {
+    unsafe fn syscall6(
+        nr: usize,
+        a0: usize,
+        a1: usize,
+        a2: usize,
+        a3: usize,
+        a4: usize,
+        a5: usize,
+    ) -> usize {
         let ret: usize;
         // SAFETY: Linux x86-64 syscall ABI (`syscall`, args in `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`).
         unsafe {
@@ -595,13 +571,17 @@ mod raw_os {
 
     pub(super) fn read(fd: c_int, buf: &mut [u8]) -> Result<usize, c_int> {
         // SAFETY: `buf` is valid for `buf.len()` writable bytes.
-        let ret = unsafe { syscall3(SYS_READ, int_arg(fd), buf.as_mut_ptr().expose_provenance(), buf.len()) };
+        let ret = unsafe {
+            syscall3(SYS_READ, int_arg(fd), buf.as_mut_ptr().expose_provenance(), buf.len())
+        };
         check(ret)
     }
 
     pub(super) fn write(fd: c_int, buf: &[u8]) -> Result<usize, c_int> {
         // SAFETY: `buf` is valid for `buf.len()` readable bytes.
-        let ret = unsafe { syscall3(SYS_WRITE, int_arg(fd), buf.as_ptr().expose_provenance(), buf.len()) };
+        let ret = unsafe {
+            syscall3(SYS_WRITE, int_arg(fd), buf.as_ptr().expose_provenance(), buf.len())
+        };
         check(ret)
     }
 
@@ -632,9 +612,20 @@ mod raw_os {
     pub(super) fn mono_ns() -> Result<u64, c_int> {
         let mut ts = RawTimespec { sec: 0, nsec: 0 };
         // SAFETY: `ts` is a valid writable `timespec` for `CLOCK_MONOTONIC`.
-        let ret = unsafe { syscall2(SYS_CLOCK_GETTIME, CLOCK_MONOTONIC, core::ptr::from_mut(&mut ts).expose_provenance()) };
+        let ret = unsafe {
+            syscall2(
+                SYS_CLOCK_GETTIME,
+                CLOCK_MONOTONIC,
+                core::ptr::from_mut(&mut ts).expose_provenance(),
+            )
+        };
         check(ret)?;
-        Ok(ts.sec.max(0).cast_unsigned().saturating_mul(1_000_000_000).saturating_add(ts.nsec.max(0).cast_unsigned()))
+        Ok(ts
+            .sec
+            .max(0)
+            .cast_unsigned()
+            .saturating_mul(1_000_000_000)
+            .saturating_add(ts.nsec.max(0).cast_unsigned()))
     }
 
     pub(super) fn exit_now(code: c_int) -> ! {
@@ -663,7 +654,15 @@ mod raw_os {
     ) -> *mut c_void {
         // SAFETY: `child::c_mmap` already validated anonymous private non-exec arguments.
         let ret = unsafe {
-            syscall6(SYS_MMAP, addr.addr(), len, int_arg(prot), int_arg(flags), int_arg(fd), usize::from_ne_bytes(off.to_ne_bytes()))
+            syscall6(
+                SYS_MMAP,
+                addr.addr(),
+                len,
+                int_arg(prot),
+                int_arg(flags),
+                int_arg(fd),
+                usize::from_ne_bytes(off.to_ne_bytes()),
+            )
         };
         match check(ret) {
             Ok(ptr) => core::ptr::with_exposed_provenance_mut(ptr),
@@ -763,21 +762,16 @@ struct Pending {
     bytes: Vec<u8>,
 }
 
-fn release_bytes(bytes: Vec<u8>) {
-    drop(bytes);
-}
-
 impl Pending {
     fn new() -> Self {
         Self { bytes: Vec::new() }
     }
 
     fn append(&mut self, bytes: &[u8]) {
-        // Match release_bytes even when receive is given a different output allocator.
-        { let alloc = layer_alloc(); self.bytes.extend_from_slice(bytes); }
+        self.bytes.extend_from_slice(bytes);
     }
 
-    fn take_reply(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<Option<()>, TransportError> {
+    fn take_reply(&mut self, into: &mut Vec<u8>) -> Result<Option<()>, TransportError> {
         let Some(body) = reply_body(&self.bytes)? else { return Ok(None) };
         into.extend_from_slice(body);
         self.bytes.clear();
@@ -822,11 +816,13 @@ impl Transport for Pipe {
         Ok(())
     }
 
-    fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
+    fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> {
         into.clear();
-        let deadline = raw_os::mono_ns().map_err(|errno| TransportError::Io { errno })?.saturating_add(ANSWER_WITHIN_NS);
+        let deadline = raw_os::mono_ns()
+            .map_err(|errno| TransportError::Io { errno })?
+            .saturating_add(ANSWER_WITHIN_NS);
         loop {
-            if let Some(()) = self.pending.take_reply(into, alloc)? {
+            if let Some(()) = self.pending.take_reply(into)? {
                 return Ok(());
             }
             let now = raw_os::mono_ns().map_err(|errno| TransportError::Io { errno })?;
@@ -861,7 +857,9 @@ impl Transport for Pipe {
 
     fn fault(&mut self, fault: ChildFault) -> ! {
         let mut msg = StackBuf::new();
-        msg.push_fmt(format_args!("blaze-comptime-sys: the compile-time program stopped: {fault:?}\n"));
+        msg.push_fmt(format_args!(
+            "blaze-comptime-sys: the compile-time program stopped: {fault:?}\n"
+        ));
         write_stderr(msg.as_bytes());
         raw_os::exit_now(STOPPED_EXIT_CODE)
     }
@@ -909,7 +907,9 @@ impl Pending {
         if len == 0 {
             return Ok(());
         }
-        if u64::from_ne_bytes(len.to_ne_bytes()) > u64::from(WireLimits::SHIPPED.most_frame) + 4 || !child::valid_range(ptr, len) {
+        if u64::from_ne_bytes(len.to_ne_bytes()) > u64::from(WireLimits::SHIPPED.most_frame) + 4
+            || !child::valid_range(ptr, len)
+        {
             return Err(TransportError::Frame);
         }
         // SAFETY: the frame cap fits isize and the callback keeps this allocation live.
@@ -938,9 +938,9 @@ impl Transport for InprocTransport {
         unsafe { self.pending.accept_reply(reply_ptr, reply_len) }
     }
 
-    fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
+    fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> {
         into.clear();
-        self.pending.take_reply(into, alloc)?.ok_or(TransportError::Closed)
+        self.pending.take_reply(into)?.ok_or(TransportError::Closed)
     }
 
     fn now(&mut self) -> Nanos {
@@ -981,19 +981,16 @@ pub unsafe extern "C" fn __blaze_comptime_early_init() {
         );
         raw_os::exit_now(STOPPED_EXIT_CODE);
     }
-    let alloc = layer_alloc();
-    let chunk = { Vec::from_elem(0, CHUNK) };
-    let pipe = Pipe {
-        fd: HOST_FD,
-        pending: Pending::new(),
-        chunk: chunk,
-    };
+    let chunk = { alloc::vec![0; CHUNK] };
+    let pipe = Pipe { fd: HOST_FD, pending: Pending::new(), chunk: chunk };
     let limits = Limits { page: raw_os::page_size(), .. };
-    match child::install_layer(HOST_OS, limits, alloc, TransportSlot::Pipe(pipe), raw_os::host_real()) {
+    match child::install_layer(HOST_OS, limits, TransportSlot::Pipe(pipe), raw_os::host_real()) {
         Ok(()) | Err(InstallError::Twice) => {}
         Err(why) => {
             let mut msg = StackBuf::new();
-            msg.push_fmt(format_args!("blaze-comptime-sys: __blaze_comptime_early_init failed: {why:?}\n"));
+            msg.push_fmt(format_args!(
+                "blaze-comptime-sys: __blaze_comptime_early_init failed: {why:?}\n"
+            ));
             write_stderr(msg.as_bytes());
             raw_os::exit_now(STOPPED_EXIT_CODE);
         }
@@ -1017,10 +1014,10 @@ pub unsafe fn install_inproc_callback(cb: InprocFrameFn, ctx: *mut u8) -> Result
     if INPROC_ENDED.load(Ordering::Acquire) {
         return Err(InstallError::Twice);
     }
-    let alloc = layer_alloc();
-    let transport = TransportSlot::Inproc(InprocTransport { hook: (cb, ctx), pending: Pending::new() });
+    let transport =
+        TransportSlot::Inproc(InprocTransport { hook: (cb, ctx), pending: Pending::new() });
     let limits = Limits { page: raw_os::page_size(), .. };
-    child::install_layer(HOST_OS, limits, alloc, transport, raw_os::host_real())
+    child::install_layer(HOST_OS, limits, transport, raw_os::host_real())
 }
 
 /// C-ABI entry point for [`install_inproc_callback`], returning `0` on success and `-1` on error.
@@ -1291,7 +1288,12 @@ pub unsafe extern "C" fn fchmod(fd: c_int, mode: c_uint) -> c_int {
 /// # Safety
 /// Call on the installing thread with any path readable through its
 /// terminating NUL and mode representable in the native mode_t.
-pub unsafe extern "C" fn fchmodat(dirfd: c_int, path: *const c_char, mode: c_uint, flags: c_int) -> c_int {
+pub unsafe extern "C" fn fchmodat(
+    dirfd: c_int,
+    path: *const c_char,
+    mode: c_uint,
+    flags: c_int,
+) -> c_int {
     // SAFETY: the caller supplies the native arguments with mode_t widened to c_uint.
     unsafe { native_mode::fchmodat(dirfd, path, native_mode_bits(mode), flags) }
 }
@@ -1345,7 +1347,8 @@ export_direct! {
 pub unsafe extern "C" fn open(path: *const c_char, flags: c_int, _args: ...) -> c_int {
     let addr = resolve("open");
     // SAFETY: `child::c_open` has signature `unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int`.
-    let target: unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int = unsafe { core::mem::transmute(addr) };
+    let target: unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int =
+        unsafe { core::mem::transmute(addr) };
     // SAFETY: caller upholds POSIX `open`; optional variadic `mode` is intentionally unused by the layer.
     unsafe { target(path, flags) }
 }
@@ -1357,7 +1360,8 @@ pub unsafe extern "C" fn open(path: *const c_char, flags: c_int, _args: ...) -> 
 pub unsafe extern "C" fn openat(at: c_int, path: *const c_char, flags: c_int, _args: ...) -> c_int {
     let addr = resolve("openat");
     // SAFETY: `child::openat` has signature `unsafe extern "C" fn(c_int, *const c_char, c_int, ...) -> c_int`.
-    let target: unsafe extern "C" fn(c_int, *const c_char, c_int, ...) -> c_int = unsafe { core::mem::transmute(addr) };
+    let target: unsafe extern "C" fn(c_int, *const c_char, c_int, ...) -> c_int =
+        unsafe { core::mem::transmute(addr) };
     // SAFETY: caller upholds POSIX `openat`; optional variadic `mode` is intentionally unused by the layer.
     unsafe { target(at, path, flags) }
 }
@@ -1369,7 +1373,8 @@ pub unsafe extern "C" fn openat(at: c_int, path: *const c_char, flags: c_int, _a
 pub unsafe extern "C" fn fcntl(fd: c_int, cmd: c_int, mut args: ...) -> c_int {
     let addr = resolve("fcntl");
     // SAFETY: `child::fcntl` has variadic signature `unsafe extern "C" fn(c_int, c_int, ...) -> c_int`.
-    let target: unsafe extern "C" fn(c_int, c_int, ...) -> c_int = unsafe { core::mem::transmute(addr) };
+    let target: unsafe extern "C" fn(c_int, c_int, ...) -> c_int =
+        unsafe { core::mem::transmute(addr) };
     let k = consts(HOST_OS);
     if cmd == 0 || cmd == 4 || cmd == k.f_dupfd_cloexec {
         // SAFETY: `F_DUPFD`, `F_SETFL` and `F_DUPFD_CLOEXEC` take a `c_int` third argument per POSIX `fcntl`.
@@ -1393,7 +1398,8 @@ pub unsafe extern "C" fn fcntl(fd: c_int, cmd: c_int, mut args: ...) -> c_int {
 pub unsafe extern "C" fn ioctl(fd: c_int, request: u64, _args: ...) -> c_int {
     let addr = resolve("ioctl");
     // SAFETY: `child::ioctl` has signature `unsafe extern "C" fn(c_int, u64, ...) -> c_int`.
-    let target: unsafe extern "C" fn(c_int, u64, ...) -> c_int = unsafe { core::mem::transmute(addr) };
+    let target: unsafe extern "C" fn(c_int, u64, ...) -> c_int =
+        unsafe { core::mem::transmute(addr) };
     // SAFETY: `child::ioctl` only inspects `(fd, request)`.
     unsafe { target(fd, request) }
 }
@@ -1458,16 +1464,28 @@ pub mod macos_exports {
 
     /// # Safety
     /// Call on the installing thread with the SDK's writable path buffer.
-    pub unsafe extern "C" fn sysdir_get_next_search_path_enumeration(state: u32, path: *mut c_char) -> c_int {
+    pub unsafe extern "C" fn sysdir_get_next_search_path_enumeration(
+        state: u32,
+        path: *mut c_char,
+    ) -> c_int {
         // SAFETY: forward the caller's writable path and preserve the unsigned state bits.
         unsafe { native_sysdir::sysdir_get_next_search_path_enumeration(state, path).cast_signed() }
     }
 
     /// # Safety
     /// Call on the installing thread. Both SDK arguments are passed by value.
-    pub unsafe extern "C" fn sysdir_start_search_path_enumeration(dir: c_int, domain: c_int) -> c_int {
+    pub unsafe extern "C" fn sysdir_start_search_path_enumeration(
+        dir: c_int,
+        domain: c_int,
+    ) -> c_int {
         // SAFETY: preserve all bits of the two unsigned SDK enums.
-        unsafe { native_sysdir::sysdir_start_search_path_enumeration(dir.cast_unsigned(), domain.cast_unsigned()).cast_signed() }
+        unsafe {
+            native_sysdir::sysdir_start_search_path_enumeration(
+                dir.cast_unsigned(),
+                domain.cast_unsigned(),
+            )
+            .cast_signed()
+        }
     }
 
     export_direct! {
@@ -1478,10 +1496,14 @@ pub mod macos_exports {
     /// On the installing thread provide a readable NUL-terminated path and
     /// either null or a writable, disjoint PATH_MAX-byte destination.
     #[cfg_attr(not(test), unsafe(export_name = "realpath$DARWIN_EXTSN"))]
-    pub unsafe extern "C" fn c_realpath_darwin_extsn(path: *const c_char, resolved: *mut c_char) -> *mut c_char {
+    pub unsafe extern "C" fn c_realpath_darwin_extsn(
+        path: *const c_char,
+        resolved: *mut c_char,
+    ) -> *mut c_char {
         let addr = resolve("realpath$DARWIN_EXTSN");
         // SAFETY: `child::c_realpath` has signature `unsafe extern "C" fn(*const c_char, *mut c_char) -> *mut c_char`.
-        let target: unsafe extern "C" fn(*const c_char, *mut c_char) -> *mut c_char = unsafe { core::mem::transmute(addr) };
+        let target: unsafe extern "C" fn(*const c_char, *mut c_char) -> *mut c_char =
+            unsafe { core::mem::transmute(addr) };
         // SAFETY: caller upholds Darwin `realpath$DARWIN_EXTSN` contract (`PATH_MAX` buffer).
         unsafe { target(path, resolved) }
     }
@@ -1540,7 +1562,8 @@ pub mod linux_exports {
     pub unsafe extern "C" fn open64(path: *const c_char, flags: c_int, _args: ...) -> c_int {
         let addr = resolve("open64");
         // SAFETY: `child::c_open` has signature `unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int`.
-        let target: unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int = unsafe { core::mem::transmute(addr) };
+        let target: unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int =
+            unsafe { core::mem::transmute(addr) };
         // SAFETY: caller upholds Linux `open64`; optional variadic `mode` is unused by the layer.
         unsafe { target(path, flags) }
     }
@@ -1549,10 +1572,16 @@ pub mod linux_exports {
     /// Use the installing thread and a path readable through its NUL terminator.
     /// The optional mode is ignored.
     #[cfg_attr(not(test), unsafe(no_mangle))]
-    pub unsafe extern "C" fn openat64(at: c_int, path: *const c_char, flags: c_int, _args: ...) -> c_int {
+    pub unsafe extern "C" fn openat64(
+        at: c_int,
+        path: *const c_char,
+        flags: c_int,
+        _args: ...
+    ) -> c_int {
         let addr = resolve("openat64");
         // SAFETY: `child::openat` has signature `unsafe extern "C" fn(c_int, *const c_char, c_int, ...) -> c_int`.
-        let target: unsafe extern "C" fn(c_int, *const c_char, c_int, ...) -> c_int = unsafe { core::mem::transmute(addr) };
+        let target: unsafe extern "C" fn(c_int, *const c_char, c_int, ...) -> c_int =
+            unsafe { core::mem::transmute(addr) };
         // SAFETY: caller upholds Linux `openat64`; optional variadic `mode` is unused by the layer.
         unsafe { target(at, path, flags) }
     }
@@ -1583,7 +1612,8 @@ mod tests {
             let _: unsafe extern "C" fn(c_long, ...) -> c_long = linux_exports::syscall;
             let _: unsafe extern "C" fn(c_int, ...) -> c_int = linux_exports::prctl;
         }
-        let _: unsafe extern "C" fn(*mut c_void, i16) -> c_int = native_widths::posix_spawnattr_setflags;
+        let _: unsafe extern "C" fn(*mut c_void, i16) -> c_int =
+            native_widths::posix_spawnattr_setflags;
         let _: unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int = open;
         let _: unsafe extern "C" fn(c_int, *const c_char, c_int, ...) -> c_int = openat;
         let _: unsafe extern "C" fn(c_int, u64, ...) -> c_int = ioctl;
@@ -1598,12 +1628,8 @@ mod tests {
         let reply = [0, 0, 0, 2, 7, 8, 0];
         for end in 0..=reply.len() {
             let (local, mut host) = UnixStream::pair().unwrap();
-            let chunk = { let alloc = layer_alloc(); Vec::from_elem(0, 6) };
-            let mut pipe = Pipe {
-                fd: local.as_raw_fd(),
-                pending: Pending::new(),
-                chunk: chunk,
-            };
+            let chunk = { alloc::vec![0; 6] };
+            let mut pipe = Pipe { fd: local.as_raw_fd(), pending: Pending::new(), chunk: chunk };
             let mut out = Vec::new();
             pipe.send(&reply[..6]).unwrap();
             let mut request = [0; 6];
@@ -1611,7 +1637,7 @@ mod tests {
             assert_eq!(&request[..], &reply[..6]);
             host.write_all(&reply[..end]).unwrap();
             host.shutdown(std::net::Shutdown::Write).unwrap();
-            let result = { let alloc = layer_alloc(); pipe.receive(&mut out) };
+            let result = { pipe.receive(&mut out) };
             if end < 6 {
                 let err = if end == 0 { TransportError::Closed } else { TransportError::Frame };
                 assert_eq!(result, Err(err));
@@ -1629,21 +1655,21 @@ mod tests {
         let bytes = [0, 0, 0, 2, 7, 8, 0, 0, 0, 1, 9];
         let mut pending = Pending::new();
         let mut out = Vec::new();
-        { let alloc = layer_alloc();
+        {
             for byte in &bytes[..5] {
                 pending.append(core::slice::from_ref(byte));
-                assert_eq!(pending.take_reply(&mut out, alloc), Ok(None));
+                assert_eq!(pending.take_reply(&mut out), Ok(None));
                 assert!(out.is_empty());
             }
             pending.append(&bytes[5..6]);
-            assert_eq!(pending.take_reply(&mut out, alloc), Ok(Some(())));
+            assert_eq!(pending.take_reply(&mut out), Ok(Some(())));
             assert_eq!(&out[..], &[7, 8]);
             assert!(pending.bytes.is_empty());
             out.clear();
             for end in 7..=bytes.len() {
                 let mut extra = Pending::new();
                 extra.append(&bytes[..end]);
-                assert_eq!(extra.take_reply(&mut out, alloc), Err(TransportError::Frame));
+                assert_eq!(extra.take_reply(&mut out), Err(TransportError::Frame));
                 assert!(out.is_empty());
             }
         }

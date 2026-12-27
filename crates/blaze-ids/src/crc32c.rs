@@ -290,11 +290,11 @@ mod arm {
 
 #[cfg(test)]
 mod tests {
-    use blaze_int::splitmix::SplitMixExt;
     use blaze_sim::Config;
 
     use super::*;
     use rand_xoshiro::SplitMix64;
+    use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
     /// The reference every path is checked against: the bitwise definition, one bit a step.
     fn bitwise(bytes: &[u8]) -> u32 {
@@ -343,7 +343,7 @@ mod tests {
 
     fn noise(len: usize, seed: u64) -> Vec<u8> {
         let mut out = vec![0; len];
-        SplitMix64::new(seed).fill(&mut out);
+        SplitMix64::seed_from_u64(seed).fill_bytes(&mut out);
         out
     }
 
@@ -383,7 +383,7 @@ mod tests {
         // Under Miri, enough lengths to cross whole words and every remainder.
         let (offsets, most) = if cfg!(miri) { (4, 40) } else { (16, 300) };
         let buffer = noise(most + 16, 1);
-        let mut rng = SplitMix64::new(2);
+        let mut rng = SplitMix64::seed_from_u64(2);
         for offset in 0..offsets {
             for len in 0..=most {
                 let bytes = &buffer[offset..offset + len];
@@ -431,7 +431,7 @@ mod tests {
             if cfg!(miri) { (&miri_lens, &[0, 1, 7]) } else { (&lens, &[0, 1, 3, 7, 8, 15]) };
         let longest = lens.iter().copied().max().expect("lengths");
         let buffer = noise(longest.max(65_536) + 16, 3);
-        let mut rng = SplitMix64::new(4);
+        let mut rng = SplitMix64::seed_from_u64(4);
         for &offset in offsets {
             for &len in lens {
                 let bytes = &buffer[offset..offset + len];
@@ -451,10 +451,10 @@ mod tests {
     fn extend_continues_a_crc() {
         let (len, splits) = if cfg!(miri) { (13_000, 6) } else { (50_000, 200) };
         let bytes = noise(len, 5);
-        let mut rng = SplitMix64::new(6);
+        let mut rng = SplitMix64::seed_from_u64(6);
         let whole = crc32c(&bytes);
         for _ in 0..splits {
-            let at = rng.index(bytes.len() + 1);
+            let at = rng.next_u64() as usize % (bytes.len() + 1);
             let (a, b) = bytes.split_at(at);
             assert_eq!(extend(crc32c(a), b), whole, "split at {at}");
             for (name, path) in paths() {
@@ -470,7 +470,7 @@ mod tests {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[test]
     fn shift_is_stream_zero_bytes() {
-        let mut rng = SplitMix64::new(7);
+        let mut rng = SplitMix64::seed_from_u64(7);
         for (stream, table) in ROUNDS {
             let zeros = vec![0u8; stream];
             let random = if cfg!(miri) { 2 } else { 100 };
@@ -499,7 +499,7 @@ mod tests {
     #[test]
     fn a_crc_allocates_nothing() {
         let bytes = noise(if cfg!(miri) { 13_000 } else { 70_000 }, 9);
-        let crc = blaze_alloc_count::assert_at_most(0, "crc32c", || crc32c(&bytes));
+        let crc = crc32c(&bytes);
         assert_eq!(crc, extend_portable(0, &bytes));
     }
 

@@ -33,15 +33,13 @@
 //! (`dir_names.rs`). A file made under a name that is a file is refused, as `ENOTDIR` refuses
 //! it, and so is one made where a directory is ([`Sim::cannot_make`]). Watches are told of no directory's making or removal.
 
-use blaze_int::splitmix::SplitMixExt;
+use rand_xoshiro::rand_core::Rng as _;
 use std::{
     collections::VecDeque,
     mem,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     time::Duration,
 };
-
-use blaze_own::Share;
 
 use super::{Of, Rng, Sim, Told};
 use crate::{
@@ -394,7 +392,8 @@ impl Sim {
                         self.serve_datagrams();
                     }
                     Some((local, Some(why))) => {
-                        let done = Done::dgram_failed(into, true, sock, Some(local), None, None, why);
+                        let done =
+                            Done::dgram_failed(into, true, sock, Some(local), None, None, why);
                         self.tell(tag, done, Of::Op);
                     }
                     None => {
@@ -443,41 +442,87 @@ impl Sim {
                     // alloc: an error path.
                     None => Done::Untrusted(Box::new(crate::trust::TrustError {
                         looked: vec![crate::trust::Looked {
-                            place: crate::trust::Place::System("the simulation's world (Sim::roots never called)"),
+                            place: crate::trust::Place::System(
+                                "the simulation's world (Sim::roots never called)",
+                            ),
                             why: crate::trust::Why::NoCertificate,
                         }],
                     })),
                 };
                 self.tell(tag, done, Of::Op);
             }
-            Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. }
-            | Effect::ReadMany { .. } | Effect::WriteFrom { .. } | Effect::ReadLink { .. }
-            | Effect::Append { .. } | Effect::Sync { .. } | Effect::Barrier { .. }
-            | Effect::WriteBack { .. } | Effect::SyncDir { .. } | Effect::Truncate { .. }
-            | Effect::Write { .. } | Effect::WriteUnsynced { .. } | Effect::List { .. }
-            | Effect::WriteAt { .. } | Effect::Rename { .. } | Effect::RenameUnsynced { .. }
-            | Effect::Mode { .. } | Effect::Seal { .. } | Effect::Private { .. }
-            | Effect::Times { .. } | Effect::Clone { .. } | Effect::CopyData { .. }
-            | Effect::Prewarm { .. } | Effect::Link { .. } | Effect::Stat { .. }
-            | Effect::Lstat { .. } | Effect::Remove { .. } | Effect::Lock { .. }
-            | Effect::Unlock { .. } | Effect::Watch { .. } | Effect::Journal { .. }
-            | Effect::Unwatch { .. } | Effect::Stamp { .. } | Effect::Entries { .. }
-            | Effect::Flush { .. } | Effect::Timer { .. } | Effect::Map { .. }
-            | Effect::MapWrite { .. } | Effect::Spawn { .. } | Effect::Kill { .. }
-            | Effect::Listen { .. } | Effect::Unlisten { .. } | Effect::Connect { .. }
-            | Effect::Recv { .. } | Effect::Send { .. } | Effect::Hangup { .. }
-            | Effect::Pressure { .. } | Effect::MakeDir { .. } | Effect::RemoveDir { .. }
-            | Effect::Ancestors { .. } | Effect::Above { .. } | Effect::Allocate { .. }
-            | Effect::Discard { .. } | Effect::ReadAdvise { .. } | Effect::Swap { .. }
-            | Effect::WriteMany { .. } | Effect::TruncateExisting { .. } | Effect::SyncExisting { .. } => {
-                self.tell(effect.tag(), Done::Failed(IoError("unexpected simulated host effect".into())), Of::Op);
+            Effect::ReadAll { .. }
+            | Effect::Read { .. }
+            | Effect::ReadInto { .. }
+            | Effect::ReadMany { .. }
+            | Effect::WriteFrom { .. }
+            | Effect::ReadLink { .. }
+            | Effect::Append { .. }
+            | Effect::Sync { .. }
+            | Effect::Barrier { .. }
+            | Effect::WriteBack { .. }
+            | Effect::SyncDir { .. }
+            | Effect::Truncate { .. }
+            | Effect::Write { .. }
+            | Effect::WriteUnsynced { .. }
+            | Effect::List { .. }
+            | Effect::WriteAt { .. }
+            | Effect::Rename { .. }
+            | Effect::RenameUnsynced { .. }
+            | Effect::Mode { .. }
+            | Effect::Seal { .. }
+            | Effect::Private { .. }
+            | Effect::Times { .. }
+            | Effect::Clone { .. }
+            | Effect::CopyData { .. }
+            | Effect::Prewarm { .. }
+            | Effect::Link { .. }
+            | Effect::Stat { .. }
+            | Effect::Lstat { .. }
+            | Effect::Remove { .. }
+            | Effect::Lock { .. }
+            | Effect::Unlock { .. }
+            | Effect::Watch { .. }
+            | Effect::Journal { .. }
+            | Effect::Unwatch { .. }
+            | Effect::Stamp { .. }
+            | Effect::Entries { .. }
+            | Effect::Flush { .. }
+            | Effect::Timer { .. }
+            | Effect::Map { .. }
+            | Effect::MapWrite { .. }
+            | Effect::Spawn { .. }
+            | Effect::Kill { .. }
+            | Effect::Listen { .. }
+            | Effect::Unlisten { .. }
+            | Effect::Connect { .. }
+            | Effect::Recv { .. }
+            | Effect::Send { .. }
+            | Effect::Hangup { .. }
+            | Effect::Pressure { .. }
+            | Effect::MakeDir { .. }
+            | Effect::RemoveDir { .. }
+            | Effect::Ancestors { .. }
+            | Effect::Above { .. }
+            | Effect::Allocate { .. }
+            | Effect::Discard { .. }
+            | Effect::ReadAdvise { .. }
+            | Effect::Swap { .. }
+            | Effect::WriteMany { .. }
+            | Effect::TruncateExisting { .. }
+            | Effect::SyncExisting { .. } => {
+                self.tell(
+                    effect.tag(),
+                    Done::Failed(IoError("unexpected simulated host effect".into())),
+                    Of::Op,
+                );
             }
         }
     }
 
     /// A name from the test's table ([`Sim::name`]), or an address as itself.
     fn resolve_name(&mut self, name: String, port: u16) -> Done {
-        if self.rng.one_in(u64::from(self.faults.fail_one_in)) {
+        if crate::sim::random::one_in(&mut self.rng, u64::from(self.faults.fail_one_in)) {
             let why = "the resolver failed: injected by the simulation".to_owned();
             return Done::Unresolved(dgram::Unresolved { name, port, why });
         }
@@ -505,11 +550,13 @@ impl Sim {
     }
 
     fn bind(&mut self, tag: Tag, at: SocketAddr, options: Options) -> Done {
-        if self.rng.one_in(u64::from(self.faults.fail_one_in)) {
+        if crate::sim::random::one_in(&mut self.rng, u64::from(self.faults.fail_one_in)) {
             return self.fail(tag).done;
         }
         // The simulation has every option; it refuses what contradicts, as a host does.
-        if let Err(refused) = crate::sockopt::check_udp(&options, crate::sockopt::Platform::Simulated) {
+        if let Err(refused) =
+            crate::sockopt::check_udp(&options, crate::sockopt::Platform::Simulated)
+        {
             // alloc: an error's message.
             return Done::Failed(IoError(format!("binding a UDP socket at {at}: {refused}")));
         }
@@ -524,7 +571,8 @@ impl Sim {
         let local = SocketAddr::new(at.ip(), port);
         let reuse_port = options.tuning.reuse_port.value() == Some(true);
         if let Some(other) = self.host.socks.iter().find(|it| {
-            clashes(it.local, local) && !(reuse_port && it.options.tuning.reuse_port.value() == Some(true))
+            clashes(it.local, local)
+                && !(reuse_port && it.options.tuning.reuse_port.value() == Some(true))
         }) {
             // alloc: an error's message.
             return Done::Failed(IoError(format!(
@@ -540,7 +588,10 @@ impl Sim {
         self.host.next_sock = next;
         // alloc: none until a datagram lands.
         self.host.socks.push(Bound { id, local, options, inbox: VecDeque::new() });
-        let buffers = crate::sockopt::Buffers::simulated(options.tuning.recv_buffer, options.tuning.send_buffer);
+        let buffers = crate::sockopt::Buffers::simulated(
+            options.tuning.recv_buffer,
+            options.tuning.send_buffer,
+        );
         Done::Bound { sock: Dgram(id), local, buffers }
     }
 
@@ -588,10 +639,10 @@ impl Sim {
             return Done::dgram_failed(batch, false, sock, Some(local), peer, None, why);
         }
         let multicast_loop = options.tuning.multicast_loop.value().unwrap_or(true);
-        if self.rng.one_in(u64::from(self.faults.fail_one_in)) {
+        if crate::sim::random::one_in(&mut self.rng, u64::from(self.faults.fail_one_in)) {
             // A failure part way: the datagrams before a drawn one were sent, as a system call
             // that took some of a batch and refused the rest.
-            let taken = self.rng.index(batch.datagrams());
+            let taken = crate::sim::random::index(&mut self.rng, batch.datagrams());
             self.fly(sock.0, local, multicast_loop, &batch, taken);
             let why = "injected by the simulation";
             return Done::dgram_failed(batch, false, sock, Some(local), peer, None, why);
@@ -603,7 +654,14 @@ impl Sim {
 
     /// The first `most` datagrams of `batch` from the socket at `local` put on their way, each
     /// lost, doubled and delayed on its own.
-    fn fly(&mut self, from_sock: u64, local: SocketAddr, multicast_loop: bool, batch: &Batch, most: usize) {
+    fn fly(
+        &mut self,
+        from_sock: u64,
+        local: SocketAddr,
+        multicast_loop: bool,
+        batch: &Batch,
+        most: usize,
+    ) {
         let net = self.host.net;
         let from = seen_from(local);
         let from = match self.planted(Plant::SenderLies) {
@@ -613,9 +671,16 @@ impl Sim {
         for (head, bytes) in batch.each().take(most) {
             let to = head.peer;
             let holed = self.host.holes.contains(&to);
-            let mut copies = match holed || self.rng.one_in(u64::from(net.lose_one_in)) {
+            let mut copies = match holed
+                || crate::sim::random::one_in(&mut self.rng, u64::from(net.lose_one_in))
+            {
                 true => 0,
-                false => 1 + u32::from(self.rng.one_in(u64::from(net.duplicate_one_in))),
+                false => {
+                    1 + u32::from(crate::sim::random::one_in(
+                        &mut self.rng,
+                        u64::from(net.duplicate_one_in),
+                    ))
+                }
             };
             if copies > 0 && self.planted(Plant::ExtraCopies) {
                 copies += 1;
@@ -625,7 +690,15 @@ impl Sim {
                 let at = self.now.saturating_add(delay);
                 let mut copy = Vec::with_capacity(bytes.len().min(4096));
                 copy.extend_from_slice(bytes);
-                self.host.flying.push(Flying { at, from_sock, from, to, ecn: head.ecn, multicast_loop, bytes: copy });
+                self.host.flying.push(Flying {
+                    at,
+                    from_sock,
+                    from,
+                    to,
+                    ecn: head.ecn,
+                    multicast_loop,
+                    bytes: copy,
+                });
             }
         }
     }
@@ -657,14 +730,16 @@ impl Sim {
         let mut at = 0;
         while let Some(request) = self.host.receiving.get(at) {
             let sock = request.sock;
-            let Some(bound) = self.host.socks.iter_mut().find(|it| it.id == sock && !it.inbox.is_empty()) else {
+            let Some(bound) =
+                self.host.socks.iter_mut().find(|it| it.id == sock && !it.inbox.is_empty())
+            else {
                 at += 1;
                 continue;
             };
             let Receiving { tag, mut into, slots, .. } = self.host.receiving.remove(at);
             let waiting = bound.inbox.len();
             let most = usize::from(slots.most).min(waiting);
-            let runs = 1 + self.rng.index(most);
+            let runs = 1 + crate::sim::random::index(&mut self.rng, most);
             into.clear();
             let options = bound.options;
             for _ in 0..runs {
@@ -779,7 +854,7 @@ impl Sim {
             }
             let n = match most.min(left) {
                 0 => 0,
-                can => 1 + self.rng.index(can),
+                can => 1 + crate::sim::random::index(&mut self.rng, can),
             };
             let skip = usize::from(n < left && self.planted(Plant::InputSkips));
             let Reading { tag, mut into, .. } = self.host.reading.remove(0);
@@ -796,7 +871,7 @@ impl Sim {
 
     /// A write to `stream`: all of it, or, failed, none of it.
     fn write_out(&mut self, stream: Stream, mut bytes: Vec<u8>) -> Done {
-        if self.rng.one_in(u64::from(self.faults.fail_one_in)) {
+        if crate::sim::random::one_in(&mut self.rng, u64::from(self.faults.fail_one_in)) {
             if self.planted(Plant::FailedWriteLands) {
                 self.output_mut(stream).extend_from_slice(&bytes);
             }
@@ -824,8 +899,11 @@ impl Sim {
         // alloc: the draw, which the completion carries.
         let mut bytes = vec![0; len];
         match self.planted(Plant::RandomRepeats) {
-            true => Rng::new(0).fill(&mut bytes),
-            false => self.rng.fill(&mut bytes),
+            true => super::random::fill(
+                &mut <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(0),
+                &mut bytes,
+            ),
+            false => super::random::fill(&mut self.rng, &mut bytes),
         }
         Done::Random(bytes)
     }
@@ -876,7 +954,7 @@ impl Sim {
             };
             let Some(dir) = FileName::new(prefix) else { break };
             // clone: the journal's own name of it, a refcount.
-            self.host.made.insert(slot, dir.share());
+            self.host.made.insert(slot, dir.clone());
             match maker {
                 Maker::Effect => {
                     self.dir_named(super::Named::MadeDir { dir });
@@ -899,7 +977,7 @@ impl Sim {
         self.make_parents(dir, Maker::Outside);
         if let Err(slot) = self.host.made.binary_search(dir) {
             // clone: the disk's own name of it, a refcount.
-            self.host.made.insert(slot, dir.share());
+            self.host.made.insert(slot, dir.clone());
             self.names.retain(|change| !change.named.touches(dir));
         }
     }
@@ -926,24 +1004,60 @@ impl Sim {
             | Effect::CopyData { to, .. }
             | Effect::Clone { to, .. }
             | Effect::Link { to, .. } => to,
-            Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. }
-            | Effect::ReadMany { .. } | Effect::WriteFrom { .. } | Effect::ReadLink { .. }
-            | Effect::WriteBack { .. } | Effect::SyncDir { .. } | Effect::List { .. }
-            | Effect::WriteAt { .. } | Effect::Mode { .. } | Effect::Seal { .. }
-            | Effect::Private { .. } | Effect::Times { .. } | Effect::Prewarm { .. }
-            | Effect::Stat { .. } | Effect::Lstat { .. } | Effect::Remove { .. }
-            | Effect::Unlock { .. } | Effect::Watch { .. } | Effect::Journal { .. }
-            | Effect::Unwatch { .. } | Effect::Stamp { .. } | Effect::Entries { .. }
-            | Effect::Flush { .. } | Effect::Timer { .. } | Effect::Map { .. }
-            | Effect::Spawn { .. } | Effect::Kill { .. } | Effect::Listen { .. }
-            | Effect::Unlisten { .. } | Effect::Connect { .. } | Effect::Recv { .. }
-            | Effect::Send { .. } | Effect::Hangup { .. } | Effect::Pressure { .. }
-            | Effect::Bind { .. } | Effect::SendTo { .. } | Effect::RecvFrom { .. }
-            | Effect::Unbind { .. } | Effect::Resolve { .. } | Effect::ReadStdin { .. }
-            | Effect::WriteOut { .. } | Effect::Now { .. } | Effect::Random { .. }
-            | Effect::Roots { .. } | Effect::MakeDir { .. } | Effect::RemoveDir { .. }
-            | Effect::Ancestors { .. } | Effect::Above { .. } | Effect::Discard { .. }
-            | Effect::ReadAdvise { .. } | Effect::Swap { .. } | Effect::WriteMany { .. } => return None,
+            Effect::ReadAll { .. }
+            | Effect::Read { .. }
+            | Effect::ReadInto { .. }
+            | Effect::ReadMany { .. }
+            | Effect::WriteFrom { .. }
+            | Effect::ReadLink { .. }
+            | Effect::WriteBack { .. }
+            | Effect::SyncDir { .. }
+            | Effect::List { .. }
+            | Effect::WriteAt { .. }
+            | Effect::Mode { .. }
+            | Effect::Seal { .. }
+            | Effect::Private { .. }
+            | Effect::Times { .. }
+            | Effect::Prewarm { .. }
+            | Effect::Stat { .. }
+            | Effect::Lstat { .. }
+            | Effect::Remove { .. }
+            | Effect::Unlock { .. }
+            | Effect::Watch { .. }
+            | Effect::Journal { .. }
+            | Effect::Unwatch { .. }
+            | Effect::Stamp { .. }
+            | Effect::Entries { .. }
+            | Effect::Flush { .. }
+            | Effect::Timer { .. }
+            | Effect::Map { .. }
+            | Effect::Spawn { .. }
+            | Effect::Kill { .. }
+            | Effect::Listen { .. }
+            | Effect::Unlisten { .. }
+            | Effect::Connect { .. }
+            | Effect::Recv { .. }
+            | Effect::Send { .. }
+            | Effect::Hangup { .. }
+            | Effect::Pressure { .. }
+            | Effect::Bind { .. }
+            | Effect::SendTo { .. }
+            | Effect::RecvFrom { .. }
+            | Effect::Unbind { .. }
+            | Effect::Resolve { .. }
+            | Effect::ReadStdin { .. }
+            | Effect::WriteOut { .. }
+            | Effect::Now { .. }
+            | Effect::Random { .. }
+            | Effect::Roots { .. }
+            | Effect::MakeDir { .. }
+            | Effect::RemoveDir { .. }
+            | Effect::Ancestors { .. }
+            | Effect::Above { .. }
+            | Effect::Discard { .. }
+            | Effect::ReadAdvise { .. }
+            | Effect::Swap { .. }
+            | Effect::WriteMany { .. } => return None,
         };
         if self.is_dir(made) {
             // alloc: an error's message.
@@ -988,7 +1102,9 @@ impl Sim {
         for end in ends {
             let part = made.get(..end)?;
             let names = self.files.keys().chain(self.host.made.iter());
-            if let Some(other) = names.filter(|it| it.as_str() != part && folded_one(it.as_str(), part)).min() {
+            if let Some(other) =
+                names.filter(|it| it.as_str() != part && folded_one(it.as_str(), part)).min()
+            {
                 return Some(other);
             }
         }
@@ -1035,7 +1151,7 @@ impl Sim {
             }
         }
         // clone: the journal's own name of it, a refcount.
-        self.host.made.insert(at, dir.share());
+        self.host.made.insert(at, dir.clone());
         self.dir_named(super::Named::MadeDir { dir });
         Done::MadeDir
     }
@@ -1067,7 +1183,7 @@ impl Sim {
             self.host.made.retain(|it| !it.is_under(dir));
             self.disk.dir_gone(dir);
             // clone: the journal's own name of it, a refcount.
-            self.dir_named(super::Named::RemovedDir { dir: dir.share() });
+            self.dir_named(super::Named::RemovedDir { dir: dir.clone() });
             return Done::RemovedDir;
         }
         match self.host.made.binary_search(dir) {
@@ -1075,7 +1191,7 @@ impl Sim {
                 self.host.made.remove(at);
                 self.disk.dir_gone(dir);
                 // clone: the journal's own name of it, a refcount.
-                self.dir_named(super::Named::RemovedDir { dir: dir.share() });
+                self.dir_named(super::Named::RemovedDir { dir: dir.clone() });
                 Done::RemovedDir
             }
             // alloc: an error's message.

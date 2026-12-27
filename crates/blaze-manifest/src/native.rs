@@ -30,20 +30,83 @@
 
 extern crate alloc;
 
+use alloc::{
+    format,
+    string::{String as StdString, ToString},
+};
 use core::fmt;
 use core::ops::Range;
-use alloc::{format, string::{String as StdString, ToString}};
 
-use blaze_c::CDialect;
-use blaze_own::cap::BrandedVec;
-use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
-use blaze_own::BrandedAlloc;
 use alloc::vec::Vec;
-use toml_edit::{Document, Item};
 use serde::Deserialize;
+use toml_edit::{Document, Item};
 
-pub use blaze_c::CSafetyMode;
+/// The dialect selected for a native C unit.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum CDialect {
+    Gnu11,
+    Gnu17,
+    Gnu23,
+    C11,
+    C17,
+    C23,
+}
+
+impl CDialect {
+    pub const ALL: [Self; 6] =
+        [Self::C11, Self::C17, Self::C23, Self::Gnu11, Self::Gnu17, Self::Gnu23];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::C11 => "c11",
+            Self::C17 => "c17",
+            Self::C23 => "c23",
+            Self::Gnu11 => "gnu11",
+            Self::Gnu17 => "gnu17",
+            Self::Gnu23 => "gnu23",
+        }
+    }
+
+    pub const fn is_c23(self) -> bool {
+        matches!(self, Self::C23 | Self::Gnu23)
+    }
+}
+
+/// The safety mode selected for a native C unit.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[repr(u8)]
+pub enum CSafetyMode {
+    CheckedPointers,
+    RawC,
+    LeanSfi,
+}
+
+impl CSafetyMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::CheckedPointers, Self::RawC, Self::LeanSfi]
+            .into_iter()
+            .find(|mode| mode.as_str() == s)
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CheckedPointers => "checked",
+            Self::RawC => "raw",
+            Self::LeanSfi => "sfi",
+        }
+    }
+
+    pub const fn tag_byte(self) -> u8 {
+        self as u8
+    }
+}
+
+impl fmt::Display for CSafetyMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 /// The guest folder every native input is mounted under: `/native/<name>`.
 pub const MOUNT: &str = "/native";
@@ -67,17 +130,30 @@ fn place(manifest: &Document<&str>, item: &Item) -> (usize, usize, Range<usize>)
 /// Variables a script is given by blaze itself, which a native input may not set: an exact name,
 /// or a prefix ending in `_`.
 const RESERVED: &[&str] = &[
-    "OUT_DIR", "TARGET", "HOST", "NUM_JOBS", "OPT_LEVEL", "PROFILE", "DEBUG", "RUSTC", "RUSTDOC", "PATH", "HOME",
-    "CARGO_", "DEP_", "RUSTC_", "BLAZE_",
+    "OUT_DIR",
+    "TARGET",
+    "HOST",
+    "NUM_JOBS",
+    "OPT_LEVEL",
+    "PROFILE",
+    "DEBUG",
+    "RUSTC",
+    "RUSTDOC",
+    "PATH",
+    "HOME",
+    "CARGO_",
+    "DEP_",
+    "RUSTC_",
+    "BLAZE_",
 ];
 
 /// Every native input the root manifest declares, sorted by name.
-pub struct NativeInputs<'a> {
-    pub inputs: Vec<NativeInput<'a>>,
+pub struct NativeInputs {
+    pub inputs: Vec<NativeInput>,
 }
 
 /// One `[workspace.metadata.blaze.native.<name>]` table.
-pub struct NativeInput<'a> {
+pub struct NativeInput {
     /// Its name: lowercase ASCII letters, digits and `-`; its mount is `/native/<name>`.
     pub name: String,
     /// The pin file, workspace-relative, with no `.`, `..` or empty part.
@@ -85,16 +161,16 @@ pub struct NativeInput<'a> {
     /// The variable set to the mount's guest path for each granted script.
     pub env: String,
     /// Which packages' build scripts are given it.
-    pub grants: Vec<Grant<'a>>,
+    pub grants: Vec<Grant>,
 }
 
 /// A `packages` entry: a package, and the feature it must have on, if any.
-pub struct Grant<'a> {
+pub struct Grant {
     pub package: String,
     pub feature: Option<String>,
 }
 
-impl NativeInput<'_> {
+impl NativeInput {
     /// The guest path the input is mounted at: `/native/<name>`.
     pub fn mount(&self) -> GuestPath<'_> {
         GuestPath { name: self.name.as_str() }
@@ -135,7 +211,11 @@ pub struct NativeRefused {
 
 impl fmt::Display for NativeRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Cargo.toml:{}:{}: [workspace.metadata.blaze.native] {}", self.line, self.column, self.error)
+        write!(
+            f,
+            "Cargo.toml:{}:{}: [workspace.metadata.blaze.native] {}",
+            self.line, self.column, self.error
+        )
     }
 }
 
@@ -157,7 +237,11 @@ fn checked_table(table: &Item, path: &str, known: &[&str]) -> Result<(), StdStri
     };
     for (name, _) in fields.iter() {
         if !known.contains(&name) {
-            let listed = known.iter().map(|field| format!("\"{field}\"")).collect::<alloc::vec::Vec<_>>().join(", ");
+            let listed = known
+                .iter()
+                .map(|field| format!("\"{field}\""))
+                .collect::<alloc::vec::Vec<_>>()
+                .join(", ");
             return Err(malformed(path, format!("unknown field \"{name}\" (known: {listed})")));
         }
     }
@@ -171,29 +255,37 @@ fn required<'t>(table: &'t Item, key: &str, path: &str) -> Result<&'t Item, StdS
 fn required_text<'t>(table: &'t Item, key: &str, path: &str) -> Result<&'t str, StdString> {
     let field = required(table, key, path)?;
     field.as_str().ok_or_else(|| {
-        malformed(&format!("{path}.{key}"), if field.as_datetime().is_some() { "found a datetime" } else { "not a TOML string" })
+        malformed(
+            &format!("{path}.{key}"),
+            if field.as_datetime().is_some() { "found a datetime" } else { "not a TOML string" },
+        )
     })
 }
 
-impl<'a> NativeInputs<'a> {
+impl NativeInputs {
     /// The native inputs `manifest` (the workspace root's, already read) declares; none when it
     /// has no `[workspace.metadata.blaze.native]`.
-    pub fn read(manifest: &Document<&str>, alloc: Alloc<'a>) -> Result<NativeInputs<'a>, NativeRefused> {
+    pub fn read(manifest: &Document<&str>) -> Result<NativeInputs, NativeRefused> {
         let mut inputs = Vec::new();
         let root = manifest.as_item();
-        let Some(table) = item(root, "workspace").and_then(|w| item(w, "metadata"))
-            .and_then(|m| item(m, "blaze")).and_then(|b| item(b, "native")) else {
+        let Some(table) = item(root, "workspace")
+            .and_then(|w| item(w, "metadata"))
+            .and_then(|m| item(m, "blaze"))
+            .and_then(|b| item(b, "native"))
+        else {
             return Ok(NativeInputs { inputs });
         };
         let refuse = |at: &Item, error: StdString| {
             let (line, column, span) = place(manifest, at);
             NativeRefused { line, column, span, error }
         };
-        let Some(map) = table.as_table_like() else { return Err(refuse(table, malformed("native", "not a TOML table"))) };
+        let Some(map) = table.as_table_like() else {
+            return Err(refuse(table, malformed("native", "not a TOML table")));
+        };
         let mut variables = BTreeMap::new();
         for (name, _) in map.iter() {
             let at = item(table, name).unwrap_or(table);
-            let read = read_input(name, at, alloc).map_err(|error| refuse(at, error))?;
+            let read = read_input(name, at).map_err(|error| refuse(at, error))?;
             // One variable is set by one input: two would make the script's view depend on
             // which was laid last.
             if let Some(first) = variables.insert(read.env.clone(), name) {
@@ -202,34 +294,33 @@ impl<'a> NativeInputs<'a> {
             }
             inputs.push(read);
         }
-        inputs.sort_unstable_by(|a: &NativeInput<'_>, b: &NativeInput<'_>| a.name.as_str().cmp(b.name.as_str()));
+        inputs.sort_unstable_by(|a: &NativeInput, b: &NativeInput| {
+            a.name.as_str().cmp(b.name.as_str())
+        });
         Ok(NativeInputs { inputs })
     }
 
     /// The input called `name`.
-    pub fn get(&self, name: &str) -> Option<&NativeInput<'a>> {
+    pub fn get(&self, name: &str) -> Option<&NativeInput> {
         let at = self.inputs.partition_point(|input| input.name.as_str() < name);
         self.inputs.get(at).filter(|input| input.name.as_str() == name)
     }
 
     /// Each input `package`'s script is given, `on` saying which of its features are on.
-    pub fn granted<'s>(&'s self, package: &'s str, on: &'s dyn Fn(&str) -> bool) -> Granted<'s, 'a>
-    where
-        'a: 's,
-    {
+    pub fn granted<'s>(&'s self, package: &'s str, on: &'s dyn Fn(&str) -> bool) -> Granted<'s> {
         Granted { iter: self.inputs.iter(), package, on }
     }
 }
 
 /// Iterator over the [`NativeInput`]s granted to a package ([`NativeInputs::granted`]).
-pub struct Granted<'s, 'a> {
-    iter: core::slice::Iter<'s, NativeInput<'a>>,
+pub struct Granted<'s> {
+    iter: core::slice::Iter<'s, NativeInput>,
     package: &'s str,
     on: &'s dyn Fn(&str) -> bool,
 }
 
-impl<'s, 'a> Iterator for Granted<'s, 'a> {
-    type Item = &'s NativeInput<'a>;
+impl<'s> Iterator for Granted<'s> {
+    type Item = &'s NativeInput;
 
     fn next(&mut self) -> Option<Self::Item> {
         while let Some(input) = self.iter.next() {
@@ -256,15 +347,23 @@ impl fmt::Display for Twice<'_> {
     }
 }
 
-fn read_input<'a>(name: &str, table: &Item, alloc: Alloc<'a>) -> Result<NativeInput<'a>, StdString> {
-    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
-        return Err(malformed(name, "not a native input name (lowercase ASCII letters, digits and `-`)"));
+fn read_input(name: &str, table: &Item) -> Result<NativeInput, StdString> {
+    if name.is_empty()
+        || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return Err(malformed(
+            name,
+            "not a native input name (lowercase ASCII letters, digits and `-`)",
+        ));
     }
     checked_table(table, name, &["pin", "env", "packages"])?;
     let pin_text = required_text(table, "pin", name)?;
-    relative_path(pin_text).map_err(|why| malformed(&format!("{name}.pin"), format!("not a workspace-relative path: {why}")))?;
+    relative_path(pin_text).map_err(|why| {
+        malformed(&format!("{name}.pin"), format!("not a workspace-relative path: {why}"))
+    })?;
     let env_text = required_text(table, "env", name)?;
-    variable(env_text).map_err(|why| malformed(&format!("{name}.env"), format!("not a variable name: {why}")))?;
+    variable(env_text)
+        .map_err(|why| malformed(&format!("{name}.env"), format!("not a variable name: {why}")))?;
     let packages = required(table, "packages", name)?;
     let Some(packages) = packages.as_array() else {
         return Err(malformed(&format!("{name}.packages"), "not a list of package names"));
@@ -272,7 +371,16 @@ fn read_input<'a>(name: &str, table: &Item, alloc: Alloc<'a>) -> Result<NativeIn
     let mut grants = Vec::new();
     for (index, entry) in packages.iter().enumerate() {
         let path = format!("{name}.packages[{index}]");
-        let text = entry.as_str().ok_or_else(|| malformed(&path, if entry.as_datetime().is_some() { "found a datetime" } else { "not a TOML string" }))?;
+        let text = entry.as_str().ok_or_else(|| {
+            malformed(
+                &path,
+                if entry.as_datetime().is_some() {
+                    "found a datetime"
+                } else {
+                    "not a TOML string"
+                },
+            )
+        })?;
         let (package, feature) = match text.split_once('/') {
             Some((package, feature)) => (package, Some(feature)),
             None => (text, None),
@@ -282,17 +390,36 @@ fn read_input<'a>(name: &str, table: &Item, alloc: Alloc<'a>) -> Result<NativeIn
         }
         let feature_bad = match feature {
             None => false,
-            Some(feature) => feature.is_empty() || !feature.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | '+' | '.')),
+            Some(feature) => {
+                feature.is_empty()
+                    || !feature
+                        .chars()
+                        .all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | '+' | '.'))
+            }
         };
         if feature_bad {
-            return Err(malformed(&path, "feature name must use letters, digits, `-`, `_`, `+` and `.`"));
+            return Err(malformed(
+                &path,
+                "feature name must use letters, digits, `-`, `_`, `+` and `.`",
+            ));
         }
-        grants.push(Grant { package: String::from(package), feature: feature.map(|f| String::from(f)) });
+        grants.push(Grant {
+            package: String::from(package),
+            feature: feature.map(|f| String::from(f)),
+        });
     }
     if grants.is_empty() {
-        return Err(malformed(&format!("{name}.packages"), "an input granted to no package is read by nothing"));
+        return Err(malformed(
+            &format!("{name}.packages"),
+            "an input granted to no package is read by nothing",
+        ));
     }
-    Ok(NativeInput { name: String::from(name), pin: String::from(pin_text), env: String::from(env_text), grants })
+    Ok(NativeInput {
+        name: String::from(name),
+        pin: String::from(pin_text),
+        env: String::from(env_text),
+        grants,
+    })
 }
 
 /// A workspace-relative path without a root, drive prefix, NUL or ambiguous component.
@@ -321,18 +448,20 @@ fn variable(name: &str) -> Result<(), &'static str> {
         false => name == *r,
     });
     match reserved {
-        true => Err("blaze sets this variable itself (OUT_DIR, TARGET, HOST, NUM_JOBS, OPT_LEVEL, PROFILE, DEBUG, RUSTC*, RUSTDOC, PATH, HOME, CARGO_*, DEP_*, BLAZE_*)"),
+        true => Err(
+            "blaze sets this variable itself (OUT_DIR, TARGET, HOST, NUM_JOBS, OPT_LEVEL, PROFILE, DEBUG, RUSTC*, RUSTDOC, PATH, HOME, CARGO_*, DEP_*, BLAZE_*)",
+        ),
         false => Ok(()),
     }
 }
 
 /// A pin file: the archives of one native input, one per target.
-pub struct NativePin<'a> {
+pub struct NativePin {
     pub version: String,
     /// The URL prefix each archive's `name` is fetched under (percent-encoded by the fetch).
     pub release: String,
     /// (target triple, archive), sorted by triple.
-    pub targets: Vec<(String, Archive<'a>), Alloc<'a>>,
+    pub targets: Vec<(String, Archive)>,
 }
 
 /// A malformed native pin preserves JSON syntax and typed shape refusals separately.
@@ -348,7 +477,9 @@ pub enum PinReadError {
 impl fmt::Display for PinReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PinReadError::TooLarge { len, most } => write!(f, "pin is {len} bytes, past the {most}-byte JSON limit"),
+            PinReadError::TooLarge { len, most } => {
+                write!(f, "pin is {len} bytes, past the {most}-byte JSON limit")
+            }
             PinReadError::Json(error) => fmt::Display::fmt(error, f),
             PinReadError::Schema(error) => f.write_str(&error.to_string().replace('`', "\"")),
             PinReadError::Invalid(why) => f.write_str(why),
@@ -361,13 +492,15 @@ impl core::error::Error for PinReadError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             PinReadError::Json(error) | PinReadError::Schema(error) => Some(error),
-            PinReadError::TooLarge { .. } | PinReadError::Invalid(_) | PinReadError::Shape(_) => None,
+            PinReadError::TooLarge { .. } | PinReadError::Invalid(_) | PinReadError::Shape(_) => {
+                None
+            }
         }
     }
 }
 
 /// One archive of a pin: everything the fetch checks before and after unpacking.
-pub struct Archive<'a> {
+pub struct Archive {
     /// The file name under the pin's `release`; its suffix names the format.
     pub name: String,
     /// Its exact length, checked before its digest.
@@ -408,55 +541,78 @@ struct PinArchive {
     tree: StdString,
 }
 
-impl<'a> NativePin<'a> {
-    /// The pin file's `bytes` read, every owner in `alloc`; the caller names the file in its
+impl NativePin {
+    /// Read the pin file's `bytes`; the caller names the file in its
     /// error.
-    pub fn read(bytes: &[u8], alloc: Alloc<'a>) -> Result<NativePin<'a>, PinReadError> {
+    pub fn read(bytes: &[u8]) -> Result<NativePin, PinReadError> {
         const MOST: usize = 256 << 20;
         if bytes.len() > MOST {
             return Err(PinReadError::TooLarge { len: bytes.len(), most: MOST });
         }
-        serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes).map_err(PinReadError::Json)?;
-        let parsed: serde_json::Value = serde_json::from_slice(bytes).map_err(PinReadError::Json)?;
+        serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes)
+            .map_err(PinReadError::Json)?;
+        let parsed: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(PinReadError::Json)?;
         if !blaze_json_check::representable(&parsed, 128) {
-            return Err(PinReadError::Invalid("JSON pin contains an out-of-range number or exceeds 128 levels"));
+            return Err(PinReadError::Invalid(
+                "JSON pin contains an out-of-range number or exceeds 128 levels",
+            ));
         }
         let document: PinDocument = serde_json::from_value(parsed).map_err(PinReadError::Schema)?;
         if !document.release.starts_with("https://") || !document.release.ends_with('/') {
-            return Err(PinReadError::Shape("release: not a release URL (expected https:// ending in /)".into()));
+            return Err(PinReadError::Shape(
+                "release: not a release URL (expected https:// ending in /)".into(),
+            ));
         }
         if document.targets.is_empty() {
             return Err(PinReadError::Shape("targets: a pin names at least one target".into()));
         }
         let mut targets = Vec::new();
         for (triple, archive) in document.targets {
-            let at = |field: &str, why: &str| PinReadError::Shape(format!("targets.{triple}.{field}: {why}"));
-            if relative_path(&archive.name).is_err() || archive.name.contains('/') || archive.name.starts_with('.') {
-                return Err(at("name", "not a archive name (one relative file name not starting with `.`)"));
+            let at = |field: &str, why: &str| {
+                PinReadError::Shape(format!("targets.{triple}.{field}: {why}"))
+            };
+            if relative_path(&archive.name).is_err()
+                || archive.name.contains('/')
+                || archive.name.starts_with('.')
+            {
+                return Err(at(
+                    "name",
+                    "not a archive name (one relative file name not starting with `.`)",
+                ));
             }
             if archive.size == 0 {
                 return Err(at("size", "not a archive size (must be nonzero)"));
             }
-            let sha256 = hex32(&archive.sha256).ok_or_else(|| at("sha256", "not a SHA-256 digest"))?;
-            let top = archive.top.map(|top| {
-                if relative_path(&top).is_err() || top.contains('/') {
-                    Err(at("top", "not a top folder (one relative folder name)"))
-                } else {
-                    Ok(String::from(&top))
-                }
-            }).transpose()?;
+            let sha256 =
+                hex32(&archive.sha256).ok_or_else(|| at("sha256", "not a SHA-256 digest"))?;
+            let top = archive
+                .top
+                .map(|top| {
+                    if relative_path(&top).is_err() || top.contains('/') {
+                        Err(at("top", "not a top folder (one relative folder name)"))
+                    } else {
+                        Ok(String::from(&top))
+                    }
+                })
+                .transpose()?;
             let tree = if archive.tree == PENDING {
                 TreePin::Pending
             } else {
-                TreePin::Blake3(hex32(&archive.tree).ok_or_else(|| at("tree", "not a tree digest"))?)
+                TreePin::Blake3(
+                    hex32(&archive.tree).ok_or_else(|| at("tree", "not a tree digest"))?,
+                )
             };
-            targets.push((String::from(&triple), Archive {
-                name: String::from(&archive.name),
-                size: archive.size,
-                sha256,
-                top,
-                tree,
-            }));
+            targets.push((
+                String::from(&triple),
+                Archive {
+                    name: String::from(&archive.name),
+                    size: archive.size,
+                    sha256,
+                    top,
+                    tree,
+                },
+            ));
         }
         Ok(NativePin {
             version: String::from(&document.version),
@@ -466,8 +622,11 @@ impl<'a> NativePin<'a> {
     }
 
     /// The archive for `target`; a target the pin does not name is the caller's refusal.
-    pub fn archive(&self, target: &str) -> Option<&Archive<'a>> {
-        self.targets.iter().find(|(triple, _)| triple.as_str() == target).map(|(_, archive)| archive)
+    pub fn archive(&self, target: &str) -> Option<&Archive> {
+        self.targets
+            .iter()
+            .find(|(triple, _)| triple.as_str() == target)
+            .map(|(_, archive)| archive)
     }
 }
 
@@ -502,25 +661,25 @@ const C_UNIT_FIELDS: &[&str] = &[SOURCES, INCLUDE_DIRS, DEFINES, LINK_LIBS, SAFE
 
 /// A package's declarative C units, sorted by name.
 #[derive(Debug, PartialEq, Eq)]
-pub struct PackageNativeC<'a> {
-    pub units: Vec<NativeCUnit<'a>>,
+pub struct PackageNativeC {
+    pub units: Vec<NativeCUnit>,
 }
 
 /// One native C unit. Source and include paths are relative to the package directory.
 #[derive(Debug, PartialEq, Eq)]
-pub struct NativeCUnit<'a> {
+pub struct NativeCUnit {
     pub name: String,
-    pub sources: Vec<String, Alloc<'a>>,
-    pub include_dirs: Vec<String, Alloc<'a>>,
-    pub defines: Vec<NativeCDefine<'a>>,
-    pub link_libs: Vec<String, Alloc<'a>>,
+    pub sources: Vec<String>,
+    pub include_dirs: Vec<String>,
+    pub defines: Vec<NativeCDefine>,
+    pub link_libs: Vec<String>,
     pub safety: CSafetyMode,
     pub dialect: Option<CDialect>,
 }
 
 /// A preprocessor definition spelled `NAME` or `NAME=VALUE` in the manifest.
 #[derive(Debug, PartialEq, Eq)]
-pub struct NativeCDefine<'a> {
+pub struct NativeCDefine {
     pub name: String,
     pub value: Option<String>,
 }
@@ -547,12 +706,9 @@ impl fmt::Debug for PackageNativeRefused {
 
 impl core::error::Error for PackageNativeRefused {}
 
-impl<'a> PackageNativeC<'a> {
+impl PackageNativeC {
     /// Read the package's C units; unmarked units use raw C safety.
-    pub fn read(
-        manifest: &Document<&str>,
-        alloc: Alloc<'a>,
-    ) -> Result<Self, PackageNativeRefused> {
+    pub fn read(manifest: &Document<&str>) -> Result<Self, PackageNativeRefused> {
         let mut units = Vec::new();
         let mut table = manifest.as_item();
         for key in PACKAGE_NATIVE.split('.') {
@@ -570,16 +726,21 @@ impl<'a> PackageNativeC<'a> {
             return Err(refuse(table, malformed(PACKAGE_NATIVE, "not a TOML table")));
         };
         // A named unit may use a field name, such as `sources`, as its table key.
-        let flat_field = map.iter().any(|(key, value)| C_UNIT_FIELDS.contains(&key) && value.as_table_like().is_none());
-        let only_scalar_fields = !map.is_empty() && map.iter().all(|(_, value)| value.as_table_like().is_none());
+        let flat_field = map
+            .iter()
+            .any(|(key, value)| C_UNIT_FIELDS.contains(&key) && value.as_table_like().is_none());
+        let only_scalar_fields =
+            !map.is_empty() && map.iter().all(|(_, value)| value.as_table_like().is_none());
         if flat_field || only_scalar_fields {
-            let unit = read_c_unit(DEFAULT_C_UNIT, table, default_safety, alloc)
+            let unit = read_c_unit(DEFAULT_C_UNIT, table, default_safety)
                 .map_err(|error| refuse(table, error))?;
             units.push(unit);
         } else {
             for (name, _) in map.iter() {
                 let at = item(table, name).unwrap_or(table);
-                units.push(read_c_unit(name, at, default_safety, alloc).map_err(|error| refuse(at, error))?);
+                units.push(
+                    read_c_unit(name, at, default_safety).map_err(|error| refuse(at, error))?,
+                );
             }
             units.sort_unstable_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
         }
@@ -587,7 +748,7 @@ impl<'a> PackageNativeC<'a> {
     }
 
     /// Render a canonical TOML fragment for these units, with each resolved safety mode explicit.
-    pub fn render_toml<'b>(&self, alloc: Alloc<'b>) -> String {
+    pub fn render_toml(&self) -> String {
         let mut out = String::new();
         let mut define_text = String::new();
         for unit in self.units.iter() {
@@ -601,8 +762,12 @@ impl<'a> PackageNativeC<'a> {
                 out.push_str(&toml_edit::Key::new(unit.name.as_str()).to_string());
             }
             out.push_str("]\n");
-            write_c_list(&mut out, SOURCES, &unit.sources, |text, out| write_toml_string(text.as_str(), out));
-            write_c_list(&mut out, INCLUDE_DIRS, &unit.include_dirs, |text, out| write_toml_string(text.as_str(), out));
+            write_c_list(&mut out, SOURCES, &unit.sources, |text, out| {
+                write_toml_string(text.as_str(), out)
+            });
+            write_c_list(&mut out, INCLUDE_DIRS, &unit.include_dirs, |text, out| {
+                write_toml_string(text.as_str(), out)
+            });
             write_c_list(&mut out, DEFINES, &unit.defines, |define, out| {
                 define_text.clear();
                 define_text.push_str(define.name.as_str());
@@ -612,7 +777,9 @@ impl<'a> PackageNativeC<'a> {
                 }
                 write_toml_string(define_text.as_str(), out);
             });
-            write_c_list(&mut out, LINK_LIBS, &unit.link_libs, |text, out| write_toml_string(text.as_str(), out));
+            write_c_list(&mut out, LINK_LIBS, &unit.link_libs, |text, out| {
+                write_toml_string(text.as_str(), out)
+            });
             write_c_text(&mut out, SAFETY, unit.safety.as_str());
             if let Some(dialect) = unit.dialect {
                 write_c_text(&mut out, DIALECT, dialect.as_str());
@@ -622,27 +789,27 @@ impl<'a> PackageNativeC<'a> {
     }
 }
 
-fn read_c_unit<'a>(
+fn read_c_unit(
     name: &str,
     table: &Item,
     default_safety: CSafetyMode,
-    alloc: Alloc<'a>,
-) -> Result<NativeCUnit<'a>, StdString> {
+) -> Result<NativeCUnit, StdString> {
     // Validate the shape first so an unknown key is reported even when `sources` is absent.
     checked_table(table, name, C_UNIT_FIELDS)?;
     let path = |at: &str, text: &str| {
-        relative_path(text).map_err(|why| malformed(at, format!("not a package-relative path: {why}")))?;
+        relative_path(text)
+            .map_err(|why| malformed(at, format!("not a package-relative path: {why}")))?;
         Ok(String::from(text))
     };
-    let sources = read_c_list(table, SOURCES, alloc, path)?;
+    let sources = read_c_list(table, SOURCES, path)?;
     if sources.is_empty() {
         if item(table, SOURCES).is_none() {
             return Err(malformed(SOURCES, "missing"));
         }
         return Err(malformed(SOURCES, "not a source list (a C unit needs at least one source)"));
     }
-    let include_dirs = read_c_list(table, INCLUDE_DIRS, alloc, path)?;
-    let defines = read_c_list(table, DEFINES, alloc, |at, text| {
+    let include_dirs = read_c_list(table, INCLUDE_DIRS, path)?;
+    let defines = read_c_list(table, DEFINES, |at, text| {
         let (name, value) = match text.split_once('=') {
             Some((name, value)) => (name, Some(value)),
             None => (text, None),
@@ -651,7 +818,10 @@ fn read_c_unit<'a>(
         if !chars.next().is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c))
             || !chars.all(unicode_ident::is_xid_continue)
         {
-            return Err(malformed(at, "not a C definition (expected a C identifier as NAME or NAME=VALUE)"));
+            return Err(malformed(
+                at,
+                "not a C definition (expected a C identifier as NAME or NAME=VALUE)",
+            ));
         }
         Ok(NativeCDefine {
             name: String::from(name),
@@ -659,47 +829,66 @@ fn read_c_unit<'a>(
         })
     })?;
     if defines.len() > 1 {
-        BrandedAlloc::scope(alloc, |cx| {
-            let names = BrandedVec::with_capacity_in(cx, defines.len().min(crate::MAX_INITIAL_CAPACITY));
-            let mut names = names;
-            for (index, define) in defines.iter().enumerate() {
-                names.push(cx, (define.name.as_str(), index));
+        let mut names = Vec::with_capacity(defines.len().min(crate::MAX_INITIAL_CAPACITY));
+        for (index, define) in defines.iter().enumerate() {
+            names.push((define.name.as_str(), index));
+        }
+        names.as_mut_slice().sort_unstable();
+        for (left, right) in names.iter().zip(names.iter().skip(1)) {
+            if left.0 == right.0 {
+                return Err(malformed(
+                    &format!("{DEFINES}[{}]", right.1),
+                    "not a C definition: name already defined",
+                ));
             }
-            names.as_mut_slice().sort_unstable();
-            for (left, right) in names.iter().zip(names.iter().skip(1)) {
-                if left.0 == right.0 {
-                    return Err(malformed(&format!("{DEFINES}[{}]", right.1), "not a C definition: name already defined"));
-                }
-            }
-            Ok(())
-        })?;
+        }
     }
-    let link_libs = read_c_list(table, LINK_LIBS, alloc, |at, text| {
-        if text.is_empty() || !text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-')) {
-            return Err(malformed(at, "not a library name (expected ASCII letters, digits, `_`, `+` or `-`)"));
+    let link_libs = read_c_list(table, LINK_LIBS, |at, text| {
+        if text.is_empty()
+            || !text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-'))
+        {
+            return Err(malformed(
+                at,
+                "not a library name (expected ASCII letters, digits, `_`, `+` or `-`)",
+            ));
         }
         Ok(String::from(text))
     })?;
     let safety = match item(table, SAFETY) {
         None => default_safety,
-        Some(safety) => CSafetyMode::parse(safety.as_str().ok_or_else(|| malformed(SAFETY, "not a TOML string"))?)
-            .ok_or_else(|| malformed(SAFETY, "not a C safety mode (expected `checked`, `raw` or `sfi`)"))?,
+        Some(safety) => CSafetyMode::parse(
+            safety.as_str().ok_or_else(|| malformed(SAFETY, "not a TOML string"))?,
+        )
+        .ok_or_else(|| {
+            malformed(SAFETY, "not a C safety mode (expected `checked`, `raw` or `sfi`)")
+        })?,
     };
     let dialect = match item(table, DIALECT) {
         None => None,
         Some(dialect) => {
             let text = dialect.as_str().ok_or_else(|| malformed(DIALECT, "not a TOML string"))?;
-            Some(CDialect::ALL.into_iter().find(|dialect| dialect.as_str() == text)
-                .ok_or_else(|| malformed(DIALECT, format!("unknown variant \"{text}\"")))?)
+            Some(
+                CDialect::ALL
+                    .into_iter()
+                    .find(|dialect| dialect.as_str() == text)
+                    .ok_or_else(|| malformed(DIALECT, format!("unknown variant \"{text}\"")))?,
+            )
         }
     };
-    Ok(NativeCUnit { name: String::from(name), sources, include_dirs, defines, link_libs, safety, dialect })
+    Ok(NativeCUnit {
+        name: String::from(name),
+        sources,
+        include_dirs,
+        defines,
+        link_libs,
+        safety,
+        dialect,
+    })
 }
 
-fn read_c_list<'a, T>(
+fn read_c_list<T>(
     table: &Item,
     key: &str,
-    alloc: Alloc<'a>,
     mut read: impl FnMut(&str, &str) -> Result<T, StdString>,
 ) -> Result<Vec<T>, StdString> {
     let mut list = Vec::new();
@@ -707,14 +896,23 @@ fn read_c_list<'a, T>(
         let array = field.as_array().ok_or_else(|| malformed(key, "not a TOML list"))?;
         for (index, entry) in array.iter().enumerate() {
             let at = format!("{key}[{index}]");
-            let text = entry.as_str().ok_or_else(|| malformed(&at, if entry.as_datetime().is_some() { "not a TOML string (found a datetime)" } else { "not a TOML string" }))?;
+            let text = entry.as_str().ok_or_else(|| {
+                malformed(
+                    &at,
+                    if entry.as_datetime().is_some() {
+                        "not a TOML string (found a datetime)"
+                    } else {
+                        "not a TOML string"
+                    },
+                )
+            })?;
             list.push(read(&at, text)?);
         }
     }
     Ok(list)
 }
 
-fn write_c_list<'a, T>(
+fn write_c_list<T>(
     out: &mut String,
     key: &str,
     values: &[T],

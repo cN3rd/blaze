@@ -7,8 +7,8 @@ mod mapped;
 
 pub(crate) mod beneath;
 
-pub(crate) use mapped::{map, map_extent, map_write};
 pub use mapped::{Advice, MapOptions, Mapped, MappedWrite, granularity};
+pub(crate) use mapped::{map, map_extent, map_write};
 
 mod private;
 
@@ -40,31 +40,38 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use blaze_own::Share;
-use crate::{FileName, Meta};
 #[cfg(test)]
 use crate::ok;
 #[cfg(all(test, unix))]
 use crate::some;
 use crate::threads::inline::LentRead;
+use crate::{FileName, Meta};
 #[cfg(unix)]
 use crate::{Names, Stamp};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use rustix::io::Errno;
 #[cfg(target_os = "linux")]
 use rustix::fs as sys_io;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use rustix::io::Errno;
 
 #[cfg(target_os = "macos")]
-#[expect(unsafe_code, reason = "Darwin fcntl commands operate on borrowed descriptors and live stack records")]
+#[expect(
+    unsafe_code,
+    reason = "Darwin fcntl commands operate on borrowed descriptors and live stack records"
+)]
 mod macos_block {
-    use std::{io, os::fd::{AsRawFd as _, BorrowedFd}};
+    use std::{
+        io,
+        os::fd::{AsRawFd as _, BorrowedFd},
+    };
 
     fn call(fd: BorrowedFd<'_>, command: libc::c_int, arg: *mut libc::c_void) -> io::Result<()> {
         crate::raw::retry_io(|| {
             // SAFETY: callers pass a valid command and argument for the lifetime of this call.
             if unsafe { libc::fcntl(fd.as_raw_fd(), command, arg) } == -1 {
                 Err(io::Error::last_os_error())
-            } else { Ok(()) }
+            } else {
+                Ok(())
+            }
         })
     }
 
@@ -122,10 +129,9 @@ fn temporary_into(path: &Path, into: &mut PathBuf) {
         into.push(parent);
     }
     let name = path.file_name().map(|it| it.to_string_lossy()).unwrap_or_default();
-    blaze_mem::scratch::with_string(|file| {
-        _ = write!(file, ".{name}.{}-{n}.tmp", writer());
-        into.push(&*file);
-    });
+    let mut file = String::new();
+    _ = write!(file, ".{name}.{}-{n}.tmp", writer());
+    into.push(file);
 }
 
 /// What tells this process's temporary names from every other's: its id.
@@ -140,33 +146,44 @@ fn writer() -> u32 {
     std::process::id()
 }
 
-/// `f` of a NUL-terminated copy of `path`, made in the thread's byte buffer.
+/// `f` of a NUL-terminated copy of `path`.
 #[cfg(unix)]
 fn with_c_path<R>(path: &Path, f: impl FnOnce(&core::ffi::CStr) -> io::Result<R>) -> io::Result<R> {
     use std::os::unix::ffi::OsStrExt as _;
-    blaze_mem::scratch::with_bytes(|bytes| {
-        bytes.extend_from_slice(path.as_os_str().as_bytes());
-        bytes.push(0);
-        let path = core::ffi::CStr::from_bytes_with_nul(bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        f(path)
-    })
+    let mut bytes = Vec::new();
+    let size = path
+        .as_os_str()
+        .as_bytes()
+        .len()
+        .checked_add(1)
+        .ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    bytes.try_reserve(size).map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+    bytes.extend_from_slice(path.as_os_str().as_bytes());
+    bytes.push(0);
+    let path = core::ffi::CStr::from_bytes_with_nul(&bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    f(path)
 }
 
 /// The [`FileName`] `{dir}/{name}`, or an error naming `path` where `name` is not UTF-8 or
-/// makes no name. The name is joined in the thread's string buffer, so only the `FileName` is
-/// made.
+/// makes no name.
 fn child_name(
     dir: &FileName,
     name: &std::ffi::OsStr,
     path: impl FnOnce() -> PathBuf,
 ) -> io::Result<FileName> {
     use core::fmt::Write as _;
-    let file = blaze_mem::scratch::with_string(|joined| {
-        let name = name.to_str()?;
+    let file = {
+        let mut joined = String::new();
+        let Some(name) = name.to_str() else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: a name that is not UTF-8", path().display()),
+            ));
+        };
         _ = write!(joined, "{dir}/{name}");
-        FileName::new(joined)
-    });
+        FileName::new(&joined)
+    };
     match file {
         Some(file) => Ok(file),
         None => Err(io::Error::new(
@@ -219,7 +236,9 @@ pub(crate) fn make_parent_synced(path: &Path) -> io::Result<()> {
         }
     }
     for depth in (0..missing).rev() {
-        let dir = parent.ancestors().nth(depth)
+        let dir = parent
+            .ancestors()
+            .nth(depth)
             .ok_or_else(|| io::Error::other("missing directory ancestor"))?;
         match std::fs::create_dir(dir) {
             Ok(()) => {}
@@ -253,7 +272,9 @@ pub(crate) fn make_parent_synced(path: &Path) -> io::Result<()> {
         }
     }
     for depth in (0..missing).rev() {
-        let dir = parent.ancestors().nth(depth)
+        let dir = parent
+            .ancestors()
+            .nth(depth)
             .ok_or_else(|| io::Error::other("missing directory ancestor"))?;
         match std::fs::create_dir(dir) {
             Ok(()) => {}
@@ -353,10 +374,9 @@ pub(crate) fn truncate_existing(path: &Path, len: u64) -> io::Result<()> {
 /// directory (avoiding double `F_FULLFSYNC`).
 #[cfg(unix)]
 pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    blaze_mem::scratch::with_path(|temporary| {
-        temporary_into(path, temporary);
-        write_via_temporary(path, temporary, bytes).map(|_| ())
-    })
+    let mut temporary = PathBuf::new();
+    temporary_into(path, &mut temporary);
+    write_via_temporary(path, &temporary, bytes).map(|_| ())
 }
 
 /// Only a successful exclusive create gives this writer a temporary name to clean up.
@@ -466,10 +486,9 @@ impl RenamedPath<'_> {
 /// the bytes.
 #[cfg(unix)]
 pub(crate) fn write_unsynced(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    blaze_mem::scratch::with_path(|temporary| {
-        temporary_into(path, temporary);
-        write_unsynced_via_temporary(path, temporary, bytes)
-    })
+    let mut temporary = PathBuf::new();
+    temporary_into(path, &mut temporary);
+    write_unsynced_via_temporary(path, &temporary, bytes)
 }
 
 /// [`crate::Effect::RenameUnsynced`]: `from` renamed over `to`, neither directory synced;
@@ -501,7 +520,8 @@ pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
         if let (Some(was), Some(is)) = (from.parent(), to.parent()) {
             if was != is {
                 use std::os::fd::AsFd as _;
-                let dir = File::open(if was.as_os_str().is_empty() { Path::new(".") } else { was })?;
+                let dir =
+                    File::open(if was.as_os_str().is_empty() { Path::new(".") } else { was })?;
                 macos_block::barrier(dir.as_fd())?;
             }
         }
@@ -518,7 +538,11 @@ pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Initialize a prefix of the caller's spare capacity, stopping only at EOF or a full buffer.
-fn read_spare_at(file: &std::fs::File, spare: &mut [core::mem::MaybeUninit<u8>], at: u64) -> io::Result<usize> {
+fn read_spare_at(
+    file: &std::fs::File,
+    spare: &mut [core::mem::MaybeUninit<u8>],
+    at: u64,
+) -> io::Result<usize> {
     let mut filled = 0;
     while filled < spare.len() {
         let pos = at
@@ -540,10 +564,16 @@ pub(crate) fn read_file_at(file: &std::fs::File, at: u64, len: usize) -> io::Res
     // alloc: the read's payload (uninitialized until kernel `pread` fills it).
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(len).map_err(io::Error::other)?;
-    let spare = bytes.spare_capacity_mut().get_mut(..len).ok_or_else(|| io::Error::other("short read buffer"))?;
+    let spare = bytes
+        .spare_capacity_mut()
+        .get_mut(..len)
+        .ok_or_else(|| io::Error::other("short read buffer"))?;
     let filled = read_spare_at(file, spare, at)?;
     // SAFETY: each read initialized its returned prefix of the remaining spare capacity.
-    #[expect(unsafe_code, reason = "pread initialized exactly `filled` bytes within reserved capacity `len`")]
+    #[expect(
+        unsafe_code,
+        reason = "pread initialized exactly `filled` bytes within reserved capacity `len`"
+    )]
     unsafe {
         bytes.set_len(filled);
     }
@@ -586,7 +616,9 @@ fn read_stated<T>(
     let mut filled = 0;
     while filled < into.len() {
         let count = (into.len() - filled).min(usize::try_from(i32::MAX).unwrap_or(usize::MAX));
-        let dst = into.get_mut(filled..filled + count).ok_or_else(|| io::Error::other("short read buffer"))?;
+        let dst = into
+            .get_mut(filled..filled + count)
+            .ok_or_else(|| io::Error::other("short read buffer"))?;
         let n = read_at(dst, crate::wide_len(filled))?;
         if n == 0 {
             break;
@@ -701,7 +733,9 @@ pub(crate) fn read_whole_into<'b>(
 ) -> io::Result<crate::threads::inline::LentRead> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(LentRead::Read { len: 0 }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(LentRead::Read { len: 0 });
+        }
         Err(error) => return Err(error),
     };
     let stated = file.metadata()?.len();
@@ -861,10 +895,17 @@ pub(crate) fn prewarm(like: &Path, file: &Path, most: u64) -> io::Result<u64> {
     if len == 0 {
         return Ok(0);
     }
-    let page = blaze_mem::page_size();
+    let page = rustix::param::page_size();
     // SAFETY: the kernel chooses the address, and nothing accesses the shared file through a reference.
     let at = unsafe {
-        rustix::mm::mmap(core::ptr::null_mut(), len, rustix::mm::ProtFlags::READ, rustix::mm::MapFlags::SHARED, &like, 0)
+        rustix::mm::mmap(
+            core::ptr::null_mut(),
+            len,
+            rustix::mm::ProtFlags::READ,
+            rustix::mm::MapFlags::SHARED,
+            &like,
+            0,
+        )
     }
     .map_err(io::Error::from)?;
     // alloc: a byte a page of the file, once a prewarm (10 KiB for 158 MB of 16 KiB pages)
@@ -887,7 +928,9 @@ pub(crate) fn prewarm(like: &Path, file: &Path, most: u64) -> io::Result<u64> {
         let hole = usize::try_from(hole).map_err(io::Error::other)?;
         let (mut next, end) = (data / page, crate::chunks_for(hole, page).min(held.len()));
         let resident = |index: usize| {
-            held.get(index).map(|byte| byte & 1 != 0).ok_or_else(|| io::Error::other("missing page status"))
+            held.get(index)
+                .map(|byte| byte & 1 != 0)
+                .ok_or_else(|| io::Error::other("missing page status"))
         };
         while next < end && bytes < most {
             if !resident(next)? {
@@ -991,8 +1034,10 @@ pub(crate) fn allocate_fd(file: &File, len: u64) -> io::Result<()> {
     if len == 0 {
         return Ok(());
     }
-    crate::raw::retry_intr(|| rustix::fs::fallocate(file, rustix::fs::FallocateFlags::empty(), 0, len))
-        .map_err(|errno| io::Error::from_raw_os_error(errno.raw_os_error()))
+    crate::raw::retry_intr(|| {
+        rustix::fs::fallocate(file, rustix::fs::FallocateFlags::empty(), 0, len)
+    })
+    .map_err(|errno| io::Error::from_raw_os_error(errno.raw_os_error()))
 }
 
 /// [`crate::Effect::Allocate`]: creates `path` (and missing parent dirs, unsynced) if needed
@@ -1087,8 +1132,13 @@ pub(crate) fn read_advise_fd(file: &File, offset: u64, len: u64) -> io::Result<(
             "read_advise length exceeds i64::MAX",
         ));
     };
-    rustix::fs::fadvise(file, at as u64, core::num::NonZeroU64::new(count as u64), rustix::fs::Advice::WillNeed)
-        .map_err(io::Error::from)
+    rustix::fs::fadvise(
+        file,
+        at as u64,
+        core::num::NonZeroU64::new(count as u64),
+        rustix::fs::Advice::WillNeed,
+    )
+    .map_err(io::Error::from)
 }
 
 /// [`crate::Effect::ReadAdvise`]: non-blocking kernel read-ahead of `len` bytes at `offset`.
@@ -1110,32 +1160,59 @@ pub(crate) fn read_advise(path: &Path, _offset: u64, _len: u64) -> io::Result<()
 /// [`crate::Effect::Swap`]: atomically exchanges `a` and `b` (`renameatx_np(RENAME_SWAP)` on
 /// macOS, `renameat2(RENAME_EXCHANGE)` on Linux). Both names must exist.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[cfg_attr(target_os = "macos", expect(unsafe_code, reason = "renameatx_np takes borrowed C paths"))]
+#[cfg_attr(
+    target_os = "macos",
+    expect(unsafe_code, reason = "renameatx_np takes borrowed C paths")
+)]
 pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
     use std::os::unix::ffi::OsStrExt as _;
-    blaze_mem::scratch::with_bytes(|bytes| {
-        bytes.extend_from_slice(a.as_os_str().as_bytes());
-        bytes.push(0);
-        let split = bytes.len();
-        bytes.extend_from_slice(b.as_os_str().as_bytes());
-        bytes.push(0);
-        let (a_bytes, b_bytes) = bytes.split_at(split);
-        let ca = core::ffi::CStr::from_bytes_with_nul(a_bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        let cb = core::ffi::CStr::from_bytes_with_nul(b_bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        #[cfg(target_os = "linux")]
-        let result = rustix::fs::renameat_with(rustix::fs::CWD, ca, rustix::fs::CWD, cb, rustix::fs::RenameFlags::EXCHANGE)
-            .map_err(io::Error::from);
-        #[cfg(target_os = "macos")]
-        let result = {
-            // SAFETY: both paths are NUL-terminated and valid for the duration of renameatx_np.
-            if unsafe { libc::renameatx_np(libc::AT_FDCWD, ca.as_ptr(), libc::AT_FDCWD, cb.as_ptr(), libc::RENAME_SWAP) } == -1 {
-                Err(io::Error::last_os_error())
-            } else { Ok(()) }
-        };
-        result
-    })
+    let mut bytes = Vec::new();
+    let size = a
+        .as_os_str()
+        .as_bytes()
+        .len()
+        .checked_add(b.as_os_str().as_bytes().len())
+        .and_then(|n| n.checked_add(2))
+        .ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    bytes.try_reserve(size).map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+    bytes.extend_from_slice(a.as_os_str().as_bytes());
+    bytes.push(0);
+    let split = bytes.len();
+    bytes.extend_from_slice(b.as_os_str().as_bytes());
+    bytes.push(0);
+    let (a_bytes, b_bytes) = bytes.split_at(split);
+    let ca = core::ffi::CStr::from_bytes_with_nul(a_bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    let cb = core::ffi::CStr::from_bytes_with_nul(b_bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    #[cfg(target_os = "linux")]
+    let result = rustix::fs::renameat_with(
+        rustix::fs::CWD,
+        ca,
+        rustix::fs::CWD,
+        cb,
+        rustix::fs::RenameFlags::EXCHANGE,
+    )
+    .map_err(io::Error::from);
+    #[cfg(target_os = "macos")]
+    let result = {
+        // SAFETY: both paths are NUL-terminated and valid for the duration of renameatx_np.
+        if unsafe {
+            libc::renameatx_np(
+                libc::AT_FDCWD,
+                ca.as_ptr(),
+                libc::AT_FDCWD,
+                cb.as_ptr(),
+                libc::RENAME_SWAP,
+            )
+        } == -1
+        {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    };
+    result
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -1172,12 +1249,14 @@ pub(crate) fn write_many_fd(file: &File, at: u64, chunks: &[Vec<u8>]) -> io::Res
         let mut iov = [std::io::IoSlice::new(&[]); BATCH];
         let mut count = 0usize;
         let mut off = chunk_off;
-        let remaining = chunks.get(chunk_idx..).ok_or_else(|| io::Error::other("invalid chunk index"))?;
+        let remaining =
+            chunks.get(chunk_idx..).ok_or_else(|| io::Error::other("invalid chunk index"))?;
         for chunk in remaining {
             let slice = chunk.get(off..).ok_or_else(|| io::Error::other("invalid chunk offset"))?;
             off = 0;
             if !slice.is_empty() {
-                let slot = iov.get_mut(count).ok_or_else(|| io::Error::other("full write batch"))?;
+                let slot =
+                    iov.get_mut(count).ok_or_else(|| io::Error::other("full write batch"))?;
                 *slot = std::io::IoSlice::new(slice);
                 count += 1;
                 if count == BATCH {
@@ -1195,7 +1274,9 @@ pub(crate) fn write_many_fd(file: &File, at: u64, chunks: &[Vec<u8>]) -> io::Res
                 interrupted = 0;
                 total += crate::wide_len(wrote);
                 while wrote > 0 {
-                    let rem = chunks.get(chunk_idx).and_then(|chunk| chunk.len().checked_sub(chunk_off))
+                    let rem = chunks
+                        .get(chunk_idx)
+                        .and_then(|chunk| chunk.len().checked_sub(chunk_off))
                         .ok_or_else(|| io::Error::other("pwritev exceeded source"))?;
                     if wrote < rem {
                         chunk_off += wrote;
@@ -1237,7 +1318,11 @@ pub(crate) fn write_many(path: &Path, _at: u64, _chunks: &[Vec<u8>]) -> io::Resu
 /// [`crate::Effect::WriteFrom`] at offsets: never for appending, which on Linux would put a
 /// positional write at the end. With [`crate::Cache::Bypassed`], around the page cache: Linux
 /// `O_DIRECT`, macOS `F_NOCACHE`, Windows `FILE_FLAG_NO_BUFFERING`; WASI has none, and fails.
-pub(crate) fn open_positional(path: &Path, write: bool, cache: crate::Cache) -> io::Result<std::fs::File> {
+pub(crate) fn open_positional(
+    path: &Path,
+    write: bool,
+    cache: crate::Cache,
+) -> io::Result<std::fs::File> {
     let mut options = OpenOptions::new();
     options.read(true).write(write);
     let bypass = cache == crate::Cache::Bypassed;
@@ -1293,11 +1378,15 @@ pub(crate) fn read_into(
             Ok(0) => break,
             Ok(n) => {
                 read += n;
-                if cache == crate::Cache::Bypassed && crate::wide_len(read) % crate::DIRECT_ALIGN != 0 {
+                if cache == crate::Cache::Bypassed
+                    && crate::wide_len(read) % crate::DIRECT_ALIGN != 0
+                {
                     break;
                 }
             }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted && interrupted < INTERRUPTS => {
+            Err(error)
+                if error.kind() == io::ErrorKind::Interrupted && interrupted < INTERRUPTS =>
+            {
                 interrupted += 1;
             }
             Err(error) => return Err(error),
@@ -1317,7 +1406,9 @@ pub(crate) fn write_from(file: &std::fs::File, from: &[u8], at: u64) -> io::Resu
         match write_at_once(file, src, at + crate::wide_len(done)) {
             Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
             Ok(n) => done += n,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted && interrupted < INTERRUPTS => {
+            Err(error)
+                if error.kind() == io::ErrorKind::Interrupted && interrupted < INTERRUPTS =>
+            {
                 interrupted += 1;
             }
             Err(error) => return Err(error),
@@ -1362,17 +1453,15 @@ pub(crate) fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
 #[cfg(unix)]
 pub(crate) fn seal(path: &Path, mode: u32) -> io::Result<()> {
     use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-    let flags = i32::from_ne_bytes((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits().to_ne_bytes());
+    let flags = i32::from_ne_bytes(
+        (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits().to_ne_bytes(),
+    );
     let loop_code = Errno::LOOP.raw_os_error();
     // alloc: an error path.
     let named = |error: io::Error| {
         io::Error::new(error.kind(), format!("{}: sealing it: {error}", path.display()))
     };
-    let file = match OpenOptions::new()
-        .read(true)
-        .custom_flags(flags)
-        .open(path)
-    {
+    let file = match OpenOptions::new().read(true).custom_flags(flags).open(path) {
         Ok(file) => file,
         Err(error) if error.raw_os_error() == Some(loop_code) => {
             return Err(io::Error::new(
@@ -1419,18 +1508,21 @@ pub(crate) fn set_times(path: &Path, modified_ns: u64) -> io::Result<()> {
             ),
         ));
     };
-    let time = crate::raw::timespec(seconds, u32::try_from(modified_ns % 1_000_000_000).map_err(io::Error::other)?);
+    let time = crate::raw::timespec(
+        seconds,
+        u32::try_from(modified_ns % 1_000_000_000).map_err(io::Error::other)?,
+    );
     with_c_path(path, |c| crate::raw::utimens(c, &[time, time]))
         // alloc: an error path.
         .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))
 }
 
 #[cfg(windows)]
+pub use windows::files::write_unsynced;
+#[cfg(windows)]
 pub(crate) use windows::files::{
     clone, rename, rename_unsynced, seal, set_mode, set_times, write_atomically,
 };
-#[cfg(windows)]
-pub use windows::files::write_unsynced;
 
 #[cfg(unix)]
 pub(crate) fn sync_dir_of(path: &Path) -> io::Result<()> {
@@ -1512,21 +1604,22 @@ pub(crate) fn list(dir: &Path, name: &crate::DirName) -> io::Result<Vec<(FileNam
         let parent = match at {
             // clone: the directory's name, a refcount: `found` grows under it.
             Some(at) => {
-                let (file, _) = found.get(at).ok_or_else(|| io::Error::other("missing directory"))?;
-                crate::DirName::Named(file.share())
+                let (file, _) =
+                    found.get(at).ok_or_else(|| io::Error::other("missing directory"))?;
+                crate::DirName::Named(file.clone())
             }
-            None => name.share(),
+            None => name.clone(),
         };
         let first = found.len();
-        blaze_mem::scratch::with_path(|path| {
-            path.push(dir);
-            if let (crate::DirName::Named(inner), Some(_)) = (&parent, at) {
-                let relative = inner.as_str().get(name.start()..)
-                    .ok_or_else(|| io::Error::other("invalid directory prefix"))?;
-                path.push(relative);
-            }
-            listed(path, &parent, &mut found)
-        })?;
+        let mut path = dir.to_path_buf();
+        if let (crate::DirName::Named(inner), Some(_)) = (&parent, at) {
+            let relative = inner
+                .as_str()
+                .get(name.start()..)
+                .ok_or_else(|| io::Error::other("invalid directory prefix"))?;
+            path.push(relative);
+        }
+        listed(&path, &parent, &mut found)?;
         let added = found.get(first..).ok_or_else(|| io::Error::other("listing shrank"))?;
         for (index, (_, meta)) in (first..).zip(added) {
             if meta.dir {
@@ -1547,8 +1640,12 @@ use bulk::listed;
 /// asked; a folder name that is not UTF-8 is refused, naming the root.
 pub(crate) fn ancestors(root: &Path, most: u8) -> io::Result<crate::Ancestors> {
     // alloc: the root's real path, once per ask.
-    let real = std::fs::canonicalize(root)
-        .map_err(|error| io::Error::new(error.kind(), format!("{}: the start folder's path: {error}", root.display())))?;
+    let real = std::fs::canonicalize(root).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("{}: the start folder's path: {error}", root.display()),
+        )
+    })?;
     // alloc: the names, the answer's payload.
     let mut toward: Vec<std::sync::Arc<str>> = Vec::new();
     for part in real.components().rev() {
@@ -1559,7 +1656,10 @@ pub(crate) fn ancestors(root: &Path, most: u8) -> io::Result<crate::Ancestors> {
         let Some(name) = name.to_str() else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("{}: a folder above the start folder has a name that is not UTF-8", real.display()),
+                format!(
+                    "{}: a folder above the start folder has a name that is not UTF-8",
+                    real.display()
+                ),
             ));
         };
         // alloc: one name of the answer.
@@ -1569,24 +1669,25 @@ pub(crate) fn ancestors(root: &Path, most: u8) -> io::Result<crate::Ancestors> {
 }
 
 /// `op` on `name`, above `root` ([`crate::Effect::Above`]): reads only.
-pub(crate) fn above(root: &Path, op: crate::AboveOp, name: &crate::Above) -> io::Result<crate::Done> {
+pub(crate) fn above(
+    root: &Path,
+    op: crate::AboveOp,
+    name: &crate::Above,
+) -> io::Result<crate::Done> {
     let named = |error: io::Error| io::Error::new(error.kind(), format!("{name}: {error}"));
-    blaze_mem::scratch::with_path(|path| {
-        path.push(root);
-        path.push(name.relative());
-        match op {
-            crate::AboveOp::Stat => stat(path, false).map(crate::Done::Stat).map_err(named),
-            // alloc: the read's payload.
-            crate::AboveOp::Read => std::fs::read(&*path).map(crate::Done::Read).map_err(named),
-            crate::AboveOp::List => {
-                // alloc: the listing's payload.
-                let mut found = Vec::new();
-                listed(path, &crate::DirName::Root, &mut found).map_err(named)?;
-                found.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-                Ok(crate::Done::Listed(found))
-            }
+    let path = root.join(name.relative());
+    match op {
+        crate::AboveOp::Stat => stat(&path, false).map(crate::Done::Stat).map_err(named),
+        // alloc: the read's payload.
+        crate::AboveOp::Read => std::fs::read(&path).map(crate::Done::Read).map_err(named),
+        crate::AboveOp::List => {
+            // alloc: the listing's payload.
+            let mut found = Vec::new();
+            listed(&path, &crate::DirName::Root, &mut found).map_err(named)?;
+            found.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            Ok(crate::Done::Listed(found))
         }
-    })
+    }
 }
 
 /// What is directly in `dir` (named `parent`), each with its [`Meta`], appended to `out`:
@@ -1607,7 +1708,12 @@ fn listed(dir: &Path, parent: &crate::DirName, out: &mut Vec<(FileName, Meta)>) 
             // Removed since it was listed: not in the listing.
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             // alloc: an error path.
-            Err(error) => return Err(io::Error::new(error.kind(), format!("{}: {error}", entry.path().display()))),
+            Err(error) => {
+                return Err(io::Error::new(
+                    error.kind(),
+                    format!("{}: {error}", entry.path().display()),
+                ));
+            }
         };
         // alloc: the name, the listing's payload.
         let file = name_under(parent, &leaf, || entry.path())?;
@@ -1660,20 +1766,22 @@ pub(crate) fn link(from: &Path, to: &Path) -> io::Result<()> {
 /// `to` made sharing `from`'s blocks, or an error that says the file system cannot.
 #[cfg(unix)]
 pub(crate) fn clone(from: &Path, to: &Path) -> io::Result<()> {
-    making_parent_unsynced(to, || clone_file(from, to)).map_err(|error| match error.raw_os_error() {
-        Some(code) if refuses_sharing(code) => io::Error::new(
-            io::ErrorKind::Unsupported,
-            // alloc: an error path.
-            format!(
-                "the file system of {} ({}) cannot share blocks with {} ({}): {error}; blaze \
+    making_parent_unsynced(to, || clone_file(from, to)).map_err(|error| {
+        match error.raw_os_error() {
+            Some(code) if refuses_sharing(code) => io::Error::new(
+                io::ErrorKind::Unsupported,
+                // alloc: an error path.
+                format!(
+                    "the file system of {} ({}) cannot share blocks with {} ({}): {error}; blaze \
                  does not copy instead",
-                to.display(),
-                volume_of(to.parent().unwrap_or(to)),
-                from.display(),
-                volume_of(from)
+                    to.display(),
+                    volume_of(to.parent().unwrap_or(to)),
+                    from.display(),
+                    volume_of(from)
+                ),
             ),
-        ),
-        Some(_) | None => error,
+            Some(_) | None => error,
+        }
     })
 }
 
@@ -1738,7 +1846,11 @@ const COPY_BUFFER: usize = 1 << 20;
 /// end counts as a hole). A file system that keeps no record of holes says the whole file is
 /// one extent of data, which is true of it. Bounded: each pass moves past one extent, or ends.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn data_extents(file: &File, len: u64, mut each: impl FnMut(u64, u64) -> io::Result<()>) -> io::Result<()> {
+fn data_extents(
+    file: &File,
+    len: u64,
+    mut each: impl FnMut(u64, u64) -> io::Result<()>,
+) -> io::Result<()> {
     let mut at = 0u64;
     while at < len {
         let Some(data) = seek_extent(file, at, true)? else { break };
@@ -1786,8 +1898,15 @@ fn copy_extent(from: &File, to: &File, data: u64, hole: u64) -> io::Result<u64> 
     while at < hole {
         let mut source_at = at;
         let mut target_at = at;
-        let count = usize::try_from((hole - at).min(usize::MAX as u64)).map_err(io::Error::other)?;
-        match rustix::fs::copy_file_range(from, Some(&mut source_at), to, Some(&mut target_at), count) {
+        let count =
+            usize::try_from((hole - at).min(usize::MAX as u64)).map_err(io::Error::other)?;
+        match rustix::fs::copy_file_range(
+            from,
+            Some(&mut source_at),
+            to,
+            Some(&mut target_at),
+            count,
+        ) {
             Ok(0) => {
                 // alloc: an error path.
                 return Err(io::Error::other(format!(
@@ -1795,7 +1914,9 @@ fn copy_extent(from: &File, to: &File, data: u64, hole: u64) -> io::Result<u64> 
                 )));
             }
             Ok(copied) => (at, interrupted) = (at + crate::wide_len(copied), 0),
-            Err(rustix::io::Errno::INTR) if interrupted < linux::INTERRUPTS_MOST => interrupted += 1,
+            Err(rustix::io::Errno::INTR) if interrupted < linux::INTERRUPTS_MOST => {
+                interrupted += 1
+            }
             Err(errno) => return Err(io::Error::from_raw_os_error(errno.raw_os_error())),
         }
     }
@@ -1826,7 +1947,10 @@ fn copy_extent(
     while at < hole {
         let want = usize::try_from(hole - at).unwrap_or(usize::MAX).min(cap);
         scratch.clear();
-        let spare = scratch.spare_capacity_mut().get_mut(..want).ok_or_else(|| io::Error::other("short copy buffer"))?;
+        let spare = scratch
+            .spare_capacity_mut()
+            .get_mut(..want)
+            .ok_or_else(|| io::Error::other("short copy buffer"))?;
         let read = beneath::read_at_uninit(from, spare, at)?;
         if read == 0 {
             // alloc: an error path.
@@ -1835,7 +1959,10 @@ fn copy_extent(
             )));
         }
         // SAFETY: the read initialized the prefix of `spare` and the vector was cleared.
-        #[expect(unsafe_code, reason = "read_at_uninit initialized exactly `read` bytes within reserved capacity")]
+        #[expect(
+            unsafe_code,
+            reason = "read_at_uninit initialized exactly `read` bytes within reserved capacity"
+        )]
         unsafe {
             scratch.set_len(read);
         }
@@ -1867,8 +1994,8 @@ pub(crate) fn copy_data(from: &Path, to: &Path) -> io::Result<u64> {
 /// cross-volume clone (`EXDEV`) refuses.
 #[cfg(unix)]
 pub(crate) fn volume_of(path: &Path) -> String {
-    use std::os::unix::fs::MetadataExt as _;
     use rustix::fs::{major, minor};
+    use std::os::unix::fs::MetadataExt as _;
     // alloc: an error path.
     let device = match std::fs::metadata(path) {
         Ok(meta) => {
@@ -1891,7 +2018,11 @@ pub(crate) fn volume_of(path: &Path) -> String {
 #[cfg(target_os = "macos")]
 fn file_system(stat: &libc::statfs) -> String {
     let text = |chars: &[libc::c_char]| {
-        let bytes: Vec<u8> = chars.iter().take_while(|&&c| c != 0).map(|&c| u8::from_ne_bytes(c.to_ne_bytes())).collect(); // alloc: an error path.
+        let bytes: Vec<u8> = chars
+            .iter()
+            .take_while(|&&c| c != 0)
+            .map(|&c| u8::from_ne_bytes(c.to_ne_bytes()))
+            .collect(); // alloc: an error path.
         String::from_utf8_lossy(&bytes).into_owned()
     };
     // alloc: an error path.
@@ -1940,7 +2071,9 @@ fn open_source(from: &Path) -> io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt as _;
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(i32::from_ne_bytes((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits().to_ne_bytes()))
+        .custom_flags(i32::from_ne_bytes(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits().to_ne_bytes(),
+        ))
         .open(from)
         .map_err(|error| match error.raw_os_error() {
             // alloc: an error path.
@@ -1983,14 +2116,15 @@ fn open_source(from: &Path) -> io::Result<File> {
 /// name is gone or a regular file again.
 #[cfg(unix)]
 pub(crate) fn no_file_after_open(from: &Path, code: i32) -> Option<&'static str> {
-    let inspect = [Errno::NXIO, Errno::NODEV, Errno::OPNOTSUPP].iter().any(|errno| errno.raw_os_error() == code);
+    let inspect = [Errno::NXIO, Errno::NODEV, Errno::OPNOTSUPP]
+        .iter()
+        .any(|errno| errno.raw_os_error() == code);
     if !inspect {
         return None;
     }
     let kind = std::fs::symlink_metadata(from).ok()?.file_type();
     (!kind.is_file()).then(|| kind_of(kind))
 }
-
 
 /// What a file that is no regular file is, for an error.
 #[cfg(unix)]
@@ -2056,15 +2190,11 @@ fn created_mode() -> io::Result<u32> {
         return Ok(mode);
     }
     let probe = temporary_next_to(&crate::temp::base().join("blaze-umask"));
-    let made = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&probe)
-        .and_then(|file| {
-            let metadata = file.metadata();
-            std::fs::remove_file(&probe)?;
-            metadata
-        });
+    let made = OpenOptions::new().write(true).create_new(true).open(&probe).and_then(|file| {
+        let metadata = file.metadata();
+        std::fs::remove_file(&probe)?;
+        metadata
+    });
     let mode = made
         .map_err(|error| {
             // alloc: an error path.
@@ -2113,7 +2243,11 @@ pub(crate) fn stamp_at(dir: std::os::fd::BorrowedFd<'_>, name: &core::ffi::CStr)
     match crate::raw::stat_at(dir, name) {
         Ok(stat) => stamp_of(&stat),
         Err(error) => match error.raw_os_error() {
-            Some(code) if code == Errno::NOENT.raw_os_error() || code == Errno::NOTDIR.raw_os_error() => Stamp::GONE,
+            Some(code)
+                if code == Errno::NOENT.raw_os_error() || code == Errno::NOTDIR.raw_os_error() =>
+            {
+                Stamp::GONE
+            }
             Some(_) | None => Stamp::UNKNOWN,
         },
     }
@@ -2171,7 +2305,7 @@ pub(crate) fn entries(dir: &Path, name: &crate::DirName) -> io::Result<crate::Li
     use std::os::{fd::AsFd as _, unix::ffi::OsStrExt as _};
     let fd = open_dir(dir)?;
     // clone: the listing's directory, a refcount.
-    let mut found = crate::ListingBuilder::new(name.share());
+    let mut found = crate::ListingBuilder::new(name.clone());
     // alloc: once per listing, std's handle of the directory.
     let read = std::fs::read_dir(dir)
         .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", dir.display())));
@@ -2185,14 +2319,13 @@ pub(crate) fn entries(dir: &Path, name: &crate::DirName) -> io::Result<crate::Li
     Ok(found.finish()?)
 }
 
-
 #[cfg(all(test, unix))]
 mod tests {
     use super::{
         Names, OpenOptions, SWEEP_CHUNK, Stamp, barrier, io, link, making_parent_unsynced,
         open_dir, remove, rename, seal, set_mode, stamp_at, stamps, stat, sweepers, sync,
-        sync_existing, truncate_existing, write_atomically, write_back, write_unsynced_via_temporary,
-        write_via_temporary,
+        sync_existing, truncate_existing, write_atomically, write_back,
+        write_unsynced_via_temporary, write_via_temporary,
     };
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     use super::{open_source, prewarm};

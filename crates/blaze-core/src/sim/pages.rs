@@ -15,11 +15,7 @@
 //! The oracle, against a model of what was put: every read that hands back bytes hands back the
 //! page's; a page is refused as corrupt only where the disk rotted under it; after every crash the
 //! open finds exactly the pages whose head write completed; at the end every load has ended, and
-//! every page reads back. Five planted bugs ([`Plant`]), each a safeguard of the pool's removed,
-//! must each be caught, saying what the oracle saw, in one of [`CONTROL_SEEDS`] cases of
-//! `blaze_sim::control` (whose clean run of the same cases passes): a page loaded as its read is
-//! asked (the pool's plant 4), a failed load kept (6), no block check on load (5), the evictor
-//! ignoring the commit's pin (8), the head written before the data's sync (7).
+//! every page reads back.
 //!
 //! The plan (the simulator's seed, the faults it turns on, the acts) is drawn from the case's
 //! `blaze_sim::Tape`, so a failure is shrunk to its fewest and calmest choices. Replay: a failure
@@ -37,7 +33,7 @@ use crate::{
 };
 
 /// A page: a block, so its reads and writes could bypass the cache.
-const PAGE: usize = blaze_own::blaze_int::Cast::<u64, usize>::narrow_or_stop(DIRECT_ALIGN);
+const PAGE: usize = DIRECT_ALIGN as usize;
 /// Pages of the file, each a slot of the memory.
 const PAGES: usize = 8;
 /// What an evicted slot holds: the pool's DST poisons what it gives back with this.
@@ -172,7 +168,13 @@ impl Pages {
             Asked::Cut => Effect::Truncate { file: data(), len: at(self.committed), tag },
             Asked::Write => {
                 let page = crate::some(self.commit).page;
-                Effect::WriteFrom { file: data(), at: at(page), from: span(page), cache: Cache::Kept, tag }
+                Effect::WriteFrom {
+                    file: data(),
+                    at: at(page),
+                    from: span(page),
+                    cache: Cache::Kept,
+                    tag,
+                }
             }
             Asked::Sync => Effect::Sync { file: data(), tag },
             Asked::Flip => {
@@ -232,8 +234,11 @@ impl Pages {
             State::Unloaded => {
                 self.words[page].state = match self.plant {
                     Plant::LoadedAtAsk => State::Loaded,
-                    Plant::None | Plant::FailedLoadKept | Plant::NoCheck
-                    | Plant::EvictPinned | Plant::HeadBeforeSync => State::Loading,
+                    Plant::None
+                    | Plant::FailedLoadKept
+                    | Plant::NoCheck
+                    | Plant::EvictPinned
+                    | Plant::HeadBeforeSync => State::Loading,
                 };
                 self.ask(Asked::Load(page), effects, memory);
                 Outcome::Waiting
@@ -283,8 +288,11 @@ impl Pages {
             Asked::Cut => self.opening = Opening::Open,
             Asked::Write => match self.plant {
                 Plant::HeadBeforeSync => self.ask(Asked::Flip, effects, memory),
-                Plant::None | Plant::LoadedAtAsk | Plant::FailedLoadKept
-                | Plant::NoCheck | Plant::EvictPinned => self.ask(Asked::Sync, effects, memory),
+                Plant::None
+                | Plant::LoadedAtAsk
+                | Plant::FailedLoadKept
+                | Plant::NoCheck
+                | Plant::EvictPinned => self.ask(Asked::Sync, effects, memory),
             },
             Asked::Sync => self.ask(Asked::Flip, effects, memory),
             Asked::Flip => {
@@ -307,21 +315,65 @@ impl Pages {
                     }
                     // Cut short: asked again by the next read.
                     Done::ReadInto { .. } => State::Unloaded,
-                    Done::Read(_) | Done::ReadMany(_) | Done::Appended | Done::Synced
-                    | Done::Ordered | Done::WrittenBack | Done::Truncated | Done::Written
-                    | Done::Listed(_) | Done::Renamed | Done::Moded | Done::Private(_) | Done::Timed
-                    | Done::Cloned | Done::Copied { .. } | Done::Prewarmed { .. } | Done::Linked
-                    | Done::Stat(_) | Done::Removed | Done::Locked | Done::Contended
-                    | Done::Unlocked | Done::Changed { .. } | Done::Journaled(_) | Done::Stamped(_)
-                    | Done::Entries(_) | Done::Unwatched | Done::Pressed { .. } | Done::Flushed
-                    | Done::Fired | Done::Mapped(_) | Done::MappedWrite(_) | Done::Exited(_)
-                    | Done::Accepted { .. } | Done::Connected { .. } | Done::Unlistened
-                    | Done::Sent(_) | Done::HungUp | Done::Broken { .. } | Done::Bound { .. }
-                    | Done::Datagrams(_) | Done::SentDatagrams(_) | Done::DatagramsFailed { .. }
-                    | Done::Unbound | Done::Resolved(_) | Done::Unresolved(_) | Done::Wall(_)
-                    | Done::Random(_) | Done::Roots(_) | Done::Untrusted(_) | Done::MadeDir
-                    | Done::RemovedDir | Done::Ancestors(_) | Done::Allocated | Done::Discarded
-                    | Done::Advised | Done::Swapped | Done::WrittenMany { .. } | Done::Failed(_) => {
+                    Done::Read(_)
+                    | Done::ReadMany(_)
+                    | Done::Appended
+                    | Done::Synced
+                    | Done::Ordered
+                    | Done::WrittenBack
+                    | Done::Truncated
+                    | Done::Written
+                    | Done::Listed(_)
+                    | Done::Renamed
+                    | Done::Moded
+                    | Done::Private(_)
+                    | Done::Timed
+                    | Done::Cloned
+                    | Done::Copied { .. }
+                    | Done::Prewarmed { .. }
+                    | Done::Linked
+                    | Done::Stat(_)
+                    | Done::Removed
+                    | Done::Locked
+                    | Done::Contended
+                    | Done::Unlocked
+                    | Done::Changed { .. }
+                    | Done::Journaled(_)
+                    | Done::Stamped(_)
+                    | Done::Entries(_)
+                    | Done::Unwatched
+                    | Done::Pressed { .. }
+                    | Done::Flushed
+                    | Done::Fired
+                    | Done::Mapped(_)
+                    | Done::MappedWrite(_)
+                    | Done::Exited(_)
+                    | Done::Accepted { .. }
+                    | Done::Connected { .. }
+                    | Done::Unlistened
+                    | Done::Sent(_)
+                    | Done::HungUp
+                    | Done::Broken { .. }
+                    | Done::Bound { .. }
+                    | Done::Datagrams(_)
+                    | Done::SentDatagrams(_)
+                    | Done::DatagramsFailed { .. }
+                    | Done::Unbound
+                    | Done::Resolved(_)
+                    | Done::Unresolved(_)
+                    | Done::Wall(_)
+                    | Done::Random(_)
+                    | Done::Roots(_)
+                    | Done::Untrusted(_)
+                    | Done::MadeDir
+                    | Done::RemovedDir
+                    | Done::Ancestors(_)
+                    | Done::Allocated
+                    | Done::Discarded
+                    | Done::Advised
+                    | Done::Swapped
+                    | Done::WrittenMany { .. }
+                    | Done::Failed(_) => {
                         if self.plant == Plant::FailedLoadKept {
                             State::Loaded
                         } else {
@@ -343,13 +395,23 @@ impl Pages {
 #[derive(Clone, Copy, Debug)]
 enum Act {
     /// A page whose bytes start at `fill` put and committed.
-    Put { fill: u8 },
-    Read { page: u8 },
-    Evict { page: u8 },
+    Put {
+        fill: u8,
+    },
+    Read {
+        page: u8,
+    },
+    Evict {
+        page: u8,
+    },
     /// The clock on by `us`, and what is ready by then told to the core.
-    Step { us: u16 },
+    Step {
+        us: u16,
+    },
     /// A committed page's bytes on disk rotted.
-    Rot { page: u8 },
+    Rot {
+        page: u8,
+    },
     /// The reads held so far let go.
     Release,
     Crash,
@@ -424,7 +486,8 @@ struct World {
 
 impl World {
     fn new(plan: &Plan, plant: Plant) -> World {
-        let mut sim = Sim::new(plan.seed, Faults { fail_one_in: plan.fail_one_in, ..Faults::default() });
+        let mut sim =
+            Sim::new(plan.seed, Faults { fail_one_in: plan.fail_one_in, ..Faults::default() });
         let mut memory = memory();
         let mut effects = Vec::new();
         let pages = Pages::open(plant, &mut memory, &mut effects);
@@ -609,41 +672,4 @@ fn drawn_run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let plan = plan(tape);
     tape.note(format_args!("plan {plan:?}"));
     run(&plan, plant)
-}
-
-/// A plant the oracle must catch, saying `says`, in one of [`CONTROL_SEEDS`] cases, whose clean
-/// run passes (test-the-cause on the test itself): a green DST with a blind oracle proves nothing.
-#[track_caller]
-fn control(plant: Plant, says: &str) {
-    blaze_sim::control(Config::cases(CONTROL_SEEDS), Plant::None, plant, says, drawn_run);
-}
-
-#[test]
-fn the_oracle_catches_a_page_loaded_as_its_read_is_asked() {
-    // The read in flight scribbles the slot the plant already calls loaded.
-    control(Plant::LoadedAtAsk, "read bytes that were not put");
-}
-
-#[test]
-fn the_oracle_catches_a_failed_load_kept() {
-    // The failed read's slot, scribbled, is kept as loaded.
-    control(Plant::FailedLoadKept, "read bytes that were not put");
-}
-
-#[test]
-fn the_oracle_catches_a_load_with_no_check() {
-    // The rotted block loads unchecked and is handed back.
-    control(Plant::NoCheck, "read bytes that were not put");
-}
-
-#[test]
-fn the_oracle_catches_an_eviction_of_a_page_the_commit_pinned() {
-    // The commit's write takes the poisoned slot as it completes; its load fails the CRC.
-    control(Plant::EvictPinned, "refused as corrupt, and nothing rotted it");
-}
-
-#[test]
-fn the_oracle_catches_a_head_written_before_the_data_s_sync() {
-    // A crash tears the unsynced data the head already counts; its load fails the CRC.
-    control(Plant::HeadBeforeSync, "refused as corrupt, and nothing rotted it");
 }

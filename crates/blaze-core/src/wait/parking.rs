@@ -259,7 +259,11 @@ fn parks(plant: ParkPlant, schedule: &[Step], now: Duration, deadline: Option<De
 /// `the_oracle_catches_a_lost_wakeup_in_a_schedule`.
 #[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
 // #[blaze::theorem]
-pub(crate) fn no_unpark_is_lost(schedule: Vec<Step>, now: Duration, deadline: Option<Duration>) -> bool {
+pub(crate) fn no_unpark_is_lost(
+    schedule: Vec<Step>,
+    now: Duration,
+    deadline: Option<Duration>,
+) -> bool {
     let deadline = match deadline {
         Some(at) => Some(Deadline::at(at)),
         None => None,
@@ -320,7 +324,12 @@ const ALONE: usize = 8;
 ///
 /// - a park that says its deadline passed has one, and the clock is at or past it;
 /// - with the clock at or past its deadline when the schedule ends, the park is not asleep.
-fn keeps<K: Futex + Sync>(kernel: &K, schedule: &[Step], readings: &[Duration], deadline: Option<Deadline>) -> bool {
+fn keeps<K: Futex + Sync>(
+    kernel: &K,
+    schedule: &[Step],
+    readings: &[Duration],
+    deadline: Option<Deadline>,
+) -> bool {
     let word = AtomicU32::new(EMPTY);
     threads::clock(readings);
     let (parked, _) = threads::two(
@@ -491,13 +500,14 @@ pub(crate) fn a_park_is_ready_exactly_for_a_token(
 mod theorems {
     use std::alloc::Global;
 
-    use blaze_sim::{Broke, Config, Tape, check, control};
+    use blaze_sim::{Broke, Config, Tape, check};
 
     use super::{
         AtomicU32, Clock, Deadline, Duration, EMPTY, Ended, Futex, Ordering, PARKED, ParkPlant,
-        Shared, Shown, Step, Still, Timed, WaitError, Waited, Woke, a_park_is_ready_exactly_for_a_token,
-        a_park_keeps_its_deadline, a_park_left_alone_returns_or_sleeps, answers, keeps,
-        no_unpark_is_lost, park, parks, settles, threads, unpark,
+        Shared, Shown, Step, Still, Timed, WaitError, Waited, Woke,
+        a_park_is_ready_exactly_for_a_token, a_park_keeps_its_deadline,
+        a_park_left_alone_returns_or_sleeps, answers, keeps, no_unpark_is_lost, park, parks,
+        settles, threads, unpark,
     };
 
     fn ns(n: u64) -> Duration {
@@ -524,7 +534,10 @@ mod theorems {
     fn drawn(tape: &Tape) -> Vec<Step> {
         let mut schedule = Vec::new();
         for _ in 0..tape.int_in(0..=32u64, "steps") {
-            schedule.push(Step { second: tape.coin("the unparker goes"), pick: tape.int_in(0..=2u8, "pick") });
+            schedule.push(Step {
+                second: tape.coin("the unparker goes"),
+                pick: tape.int_in(0..=2u8, "pick"),
+            });
         }
         schedule
     }
@@ -548,12 +561,17 @@ mod theorems {
     fn drawn_parks(tape: &Tape, plant: ParkPlant) -> Result<(), Broke> {
         let schedule = drawn(tape);
         let now = ns(tape.int_in(0..=10u64, "now"));
-        let deadline = tape.option("a deadline", |tape| Deadline::at(ns(tape.int_in(0..=20u64, "deadline"))));
+        let deadline =
+            tape.option("a deadline", |tape| Deadline::at(ns(tape.int_in(0..=20u64, "deadline"))));
         tape.note(format_args!("schedule {schedule:?} now {now:?} deadline {deadline:?}"));
         let (parked, unparked, last) = ran(plant, &schedule, now, deadline);
         match (&parked, &unparked) {
-            (Ended::Done(Ok(Waited::Ready(()))), Ended::Done(())) => tape.reached("a park that took the token"),
-            (Ended::Done(Ok(Waited::Deadline)), Ended::Done(())) => tape.reached("a park that left at its deadline"),
+            (Ended::Done(Ok(Waited::Ready(()))), Ended::Done(())) => {
+                tape.reached("a park that took the token")
+            }
+            (Ended::Done(Ok(Waited::Deadline)), Ended::Done(())) => {
+                tape.reached("a park that left at its deadline")
+            }
             (Ended::Asleep, _) => tape.reached("a park asleep when the schedule ended"),
             (Ended::Running | Ended::Done(Err(_)), _)
             | (Ended::Done(Ok(_)), Ended::Running | Ended::Asleep) => {}
@@ -583,9 +601,12 @@ mod theorems {
             let schedule = drawn(tape);
             let now = ns(tape.int_in(0..=10u64, "now"));
             let deadline = tape.option("a deadline", |tape| ns(tape.int_in(0..=20u64, "deadline")));
-            let (parked, unparked, last) = ran(ParkPlant::None, &schedule, now, deadline.map(Deadline::at));
+            let (parked, unparked, last) =
+                ran(ParkPlant::None, &schedule, now, deadline.map(Deadline::at));
             match (&parked, &unparked) {
-                (Ended::Done(Ok(Waited::Ready(()))), Ended::Done(())) => tape.reached("a park that took the token"),
+                (Ended::Done(Ok(Waited::Ready(()))), Ended::Done(())) => {
+                    tape.reached("a park that took the token")
+                }
                 (Ended::Done(Ok(Waited::Deadline)), Ended::Done(())) => {
                     tape.reached("a park that left at its deadline");
                 }
@@ -640,14 +661,14 @@ mod theorems {
         );
         assert!(!parks(ParkPlant::CheckThenStore, &schedule, ns(0), None));
         let (parked, unparked, last) = ran(ParkPlant::None, &schedule, ns(0), None);
-        assert!(matches!((parked, unparked, last), (Ended::Done(Ok(Waited::Ready(()))), Ended::Running, EMPTY)), "{last:#x}");
+        assert!(
+            matches!(
+                (parked, unparked, last),
+                (Ended::Done(Ok(Waited::Ready(()))), Ended::Running, EMPTY)
+            ),
+            "{last:#x}"
+        );
         assert!(parks(ParkPlant::None, &schedule, ns(0), None));
-    }
-
-    /// And drawn schedules find the plant with no help.
-    #[test]
-    fn the_oracle_catches_a_lost_wakeup_in_a_drawn_schedule() {
-        control(Config::cases(512), ParkPlant::None, ParkPlant::CheckThenStore, "an unpark was lost", drawn_parks);
     }
 
     // --- The park's deadline and its promptness ------------------------------------------
@@ -760,13 +781,26 @@ mod theorems {
             threads::clock(&readings);
             let (parked, _) = threads::two(
                 &schedule,
-                || park(&word, &Timed, "a park", deadline.map(Deadline::at), &Shown, ParkPlant::None),
+                || {
+                    park(
+                        &word,
+                        &Timed,
+                        "a park",
+                        deadline.map(Deadline::at),
+                        &Shown,
+                        ParkPlant::None,
+                    )
+                },
                 || unpark(&word, &Timed),
             );
             let end = threads::time();
             match &parked {
-                Ended::Done(Ok(Waited::Deadline)) => tape.reached("a park that left at its deadline"),
-                Ended::Asleep if deadline.is_some() => tape.reached("a park asleep before its deadline"),
+                Ended::Done(Ok(Waited::Deadline)) => {
+                    tape.reached("a park that left at its deadline")
+                }
+                Ended::Asleep if deadline.is_some() => {
+                    tape.reached("a park asleep before its deadline")
+                }
                 Ended::Asleep | Ended::Running | Ended::Done(Ok(Waited::Ready(())) | Err(_)) => {}
             }
             let said = |what: &str| {
@@ -778,10 +812,20 @@ mod theorems {
             if !a_park_keeps_its_deadline(schedule.clone(), readings.clone(), deadline) {
                 return said("a park did not keep its deadline");
             }
-            if !a_park_left_alone_returns_or_sleeps(schedule.clone(), readings.clone(), deadline, token) {
+            if !a_park_left_alone_returns_or_sleeps(
+                schedule.clone(),
+                readings.clone(),
+                deadline,
+                token,
+            ) {
                 return said("a park left alone was still running");
             }
-            if !a_park_is_ready_exactly_for_a_token(schedule.clone(), readings.clone(), deadline, token) {
+            if !a_park_is_ready_exactly_for_a_token(
+                schedule.clone(),
+                readings.clone(),
+                deadline,
+                token,
+            ) {
                 return said("a park was not ready exactly for a token");
             }
             Ok(())

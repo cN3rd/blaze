@@ -15,8 +15,7 @@ doctest = false
 
 [features]
 # `native`: `[workspace.metadata.blaze.native.*]` / `[package.metadata.blaze.native]` reader and
-# pin JSON decoder (`blaze-c`, `serde_json`). Opt-in so minimal/bootstrap graphs
-# (including per-crate Stage-1 `mblaze --lib --workspace` compilation) shed `blaze-c` + JSON.
+# pin JSON decoder (`serde_json`). Opt-in so minimal/bootstrap graphs shed JSON.
 default = []
 native = ["dep:serde_json", "dep:blaze-json-check"]
 cargo_metadata = ["dep:cargo_metadata", "dep:serde_json"]
@@ -42,12 +41,9 @@ unicode-ident.workspace = true
 # JSON. The layout test's `expected.json` reads with them too.
 serde_json = { workspace = true, optional = true }
 blaze-json-check = { workspace = true, optional = true }
-# The safety mode shared by package-native declarations and the C frontend.
 cargo_metadata = { version = "0.23.1", optional = true }
 
 [dev-dependencies]
-# `blaze_own::testing::heap()`, the tests' root allocator.
-# `Root`: the root heap a test makes at its top (src/layout/meta_tests.rs), its handles borrowed.
 # `tests/layout.rs` and `native::tests`: exercise `native` + JSON fixture decoding under `blaze test`.
 blaze-manifest = { workspace = true, features = ["native"] }
 serde_json.workspace = true

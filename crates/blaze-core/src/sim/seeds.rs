@@ -32,17 +32,17 @@
 #[cfg(test)]
 mod tests;
 
-use blaze_int::splitmix::SplitMixExt;
 use core::{
     fmt::{self, Write as _},
-    hash::Hasher as _,
     time::Duration,
 };
-
-use blaze_fnv::Fnv1a64;
+use rand_xoshiro::rand_core::Rng as _;
 
 use super::{Rng, Sim};
 use crate::{Completion, Effect};
+
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// The variable a seed is given in: `BLAZE_SIM_SEED=41` runs seed 41 alone (decimal, or hex
 /// after `0x`).
@@ -151,7 +151,10 @@ impl Given {
     /// What [`SEED_VAR`] and [`SEEDS_VAR`] hold, typed, as the caller read them from its own
     /// `Env` (nothing here reads an environment). A value that is no number is refused, naming
     /// the variable and the value: a seed misread would be another run that passes.
-    pub(crate) fn read<'a>(seed: Option<&'a str>, count: Option<&'a str>) -> Result<Given, GivenError<'a>> {
+    pub(crate) fn read<'a>(
+        seed: Option<&'a str>,
+        count: Option<&'a str>,
+    ) -> Result<Given, GivenError<'a>> {
         let seed = match seed {
             None => None,
             Some(raw) => {
@@ -194,7 +197,9 @@ impl fmt::Display for GivenError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             GivenError::NotASeed { raw, why } => write!(f, "{SEED_VAR}={raw:?} is no seed: {why}"),
-            GivenError::NotACount { raw } => write!(f, "{SEEDS_VAR}={raw:?} is no count of seeds (1 or more)"),
+            GivenError::NotACount { raw } => {
+                write!(f, "{SEEDS_VAR}={raw:?} is no count of seeds (1 or more)")
+            }
         }
     }
 }
@@ -219,11 +224,17 @@ impl Plan {
     /// The plan of `seed` under `seeds`. Every kind is drawn, in one order, and a kind the
     /// seeds leave out is zeroed after: leaving one out changes nothing else of a seed.
     pub(crate) fn of(seed: u64, seeds: &Seeds) -> Plan {
-        let mut rng = Rng::new(seed ^ PLAN_SALT);
-        let fail_one_in = [0, 0, 4, 16, 64].get(rng.index(5)).copied().unwrap_or(0);
-        let latency_us = [0, 50, 200, 2_000, 50_000].get(rng.index(5)).copied().unwrap_or(0);
-        let crash_one_in = [0, 8, 32, 128, 512].get(rng.index(5)).copied().unwrap_or(0);
-        let cuts_most = 1 + u32::try_from(rng.below(3)).unwrap_or(0);
+        let mut rng =
+            <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed ^ PLAN_SALT);
+        let fail_one_in =
+            [0, 0, 4, 16, 64].get(crate::sim::random::index(&mut rng, 5)).copied().unwrap_or(0);
+        let latency_us = [0, 50, 200, 2_000, 50_000]
+            .get(crate::sim::random::index(&mut rng, 5))
+            .copied()
+            .unwrap_or(0);
+        let crash_one_in =
+            [0, 8, 32, 128, 512].get(crate::sim::random::index(&mut rng, 5)).copied().unwrap_or(0);
+        let cuts_most = 1 + u32::try_from(crate::sim::random::below(&mut rng, 3)).unwrap_or(0);
         let on = |fault: Fault, drawn: u32| if seeds.injects(fault) { drawn } else { 0 };
         Plan {
             seed,
@@ -260,7 +271,7 @@ struct Capped<'a> {
     out: &'a mut String,
     room: usize,
     more: usize,
-    hash: Fnv1a64,
+    hash: u64,
 }
 
 impl fmt::Write for Capped<'_> {
@@ -274,7 +285,9 @@ impl fmt::Write for Capped<'_> {
         // A character that did not fit whole ends the line's kept part.
         self.room = if keep < text.len() { 0 } else { self.room - keep };
         self.more = self.more.saturating_add(text.len() - keep);
-        self.hash.write(rest.as_bytes());
+        for &byte in rest.as_bytes() {
+            self.hash = (self.hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME);
+        }
         Ok(())
     }
 }
@@ -283,10 +296,9 @@ impl Trace {
     fn line(&mut self, now: Duration, what: fmt::Arguments<'_>) {
         // Writing into a `String` does not fail, and no `Debug` here does.
         _ = write!(self.text, "{:>14} ", now.as_nanos());
-        let mut line =
-            Capped { out: &mut self.text, room: LINE_MOST, more: 0, hash: Fnv1a64::new() };
+        let mut line = Capped { out: &mut self.text, room: LINE_MOST, more: 0, hash: FNV_OFFSET };
         _ = line.write_fmt(what);
-        let (more, hash) = (line.more, line.hash.finish());
+        let (more, hash) = (line.more, line.hash);
         if more > 0 {
             _ = write!(self.text, " ..{more} more bytes, hash {hash:016x}");
         }
@@ -328,7 +340,10 @@ pub(super) fn submitted(sim: &mut Sim, effects: &mut Vec<Effect>) -> bool {
     for effect in effects.iter() {
         armed.counts.effects = armed.counts.effects.saturating_add(1);
         armed.trace.line(now, format_args!("> {effect:?}"));
-        if !armed.due && armed.cuts_left > 0 && armed.rng.one_in(u64::from(armed.crash_one_in)) {
+        if !armed.due
+            && armed.cuts_left > 0
+            && crate::sim::random::one_in(&mut armed.rng, u64::from(armed.crash_one_in))
+        {
             armed.cuts_left -= 1;
             armed.due = true;
         }
@@ -384,7 +399,7 @@ impl Sim {
         // alloc: once per armed simulation.
         self.armed = Some(Box::new(Armed {
             crash_one_in: plan.crash_one_in,
-            rng: Rng::new(plan.seed ^ CUT_SALT),
+            rng: <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(plan.seed ^ CUT_SALT),
             cuts_left: plan.cuts_most,
             due: false,
             cutting: false,
@@ -524,7 +539,10 @@ pub(crate) fn one<W: World>(seed: u64, seeds: &Seeds, boot: &mut impl FnMut(u64)
     };
     let verdict = loop {
         if starts == u32::MAX {
-            break Err(Broke { start: starts, why: "simulation start counter exhausted".to_owned() });
+            break Err(Broke {
+                start: starts,
+                why: "simulation start counter exhausted".to_owned(),
+            });
         }
         starts += 1;
         world.with_sim(|sim| sim.note(format_args!("start {starts}")));
@@ -549,7 +567,9 @@ pub(crate) fn one<W: World>(seed: u64, seeds: &Seeds, boot: &mut impl FnMut(u64)
             Ended::Well if healed || plan.crash_one_in == 0 => break Ok(()),
             Ended::Well => {
                 // Its success has to survive a crash: one more cut, and a last start.
-                world.with_sim(|sim| sim.note(format_args!("the program ended well: power is cut at its end")));
+                world.with_sim(|sim| {
+                    sim.note(format_args!("the program ended well: power is cut at its end"))
+                });
                 world.crash();
                 heal(&mut world, &mut healed);
                 continue;
@@ -558,7 +578,9 @@ pub(crate) fn one<W: World>(seed: u64, seeds: &Seeds, boot: &mut impl FnMut(u64)
                 break broke(format!("with no fault left to blame, the program gave up: {error}"));
             }
             Ended::PowerLost if healed => {
-                break broke("the program reported a power cut after its faults were healed".to_owned());
+                break broke(
+                    "the program reported a power cut after its faults were healed".to_owned(),
+                );
             }
             Ended::GaveUp(_) | Ended::PowerLost => {}
         }
@@ -654,7 +676,10 @@ impl fmt::Display for Failed {
                     Ok(()) => (*starts, "it passed"),
                 };
                 let seed = plan.seed;
-                writeln!(f, "`{test}` failed at seed {seed} (seed {at} of {of}), start {start}: {why}")?;
+                writeln!(
+                    f,
+                    "`{test}` failed at seed {seed} (seed {at} of {of}), start {start}: {why}"
+                )?;
                 writeln!(f, "plan: {plan:?}")?;
                 writeln!(
                     f,
@@ -750,7 +775,11 @@ pub(crate) fn run<W: World>(
         passed.counts.cuts = passed.counts.cuts.saturating_add(run.counts.cuts);
     }
     if passed.counts.effects == 0 {
-        return Err(Failed::Idle { package: package.to_owned(), test: test.to_owned(), seeds: count });
+        return Err(Failed::Idle {
+            package: package.to_owned(),
+            test: test.to_owned(),
+            seeds: count,
+        });
     }
     Ok(passed)
 }

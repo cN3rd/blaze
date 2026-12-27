@@ -28,13 +28,12 @@
 use core::marker::PhantomData;
 use core::num::NonZeroU32;
 
-use blaze_int::Int;
 use blake3::hazmat::HasherExt;
 #[cfg(feature = "roots")]
 use blaze_roots::RelPath;
 
 use crate::producer::{Producer, ProducerId};
-use crate::{ContentId, Domain, Fingerprint, hashed};
+use crate::{ContentId, Domain, Fingerprint};
 
 /// Every form's tag byte (the spec's table, in the same order). A tag is never reused.
 mod tag {
@@ -72,8 +71,36 @@ mod tag {
     /// Every tag, for the distinctness test.
     #[cfg(test)]
     pub(super) const ALL: [u8; 30] = [
-        BOOL, U8, U16, U32, U64, U128, I8, I16, I32, I64, I128, CHAR, F32_BITS, F64_BITS, BYTES, STR, REL_PATH,
-        CONTENT_ID, FINGERPRINT, KINDED, PRODUCER, ORDINAL, NONE, SOME, HAVE, ABSENT, REFUSED, TUPLE, SEQ, VARIANT,
+        BOOL,
+        U8,
+        U16,
+        U32,
+        U64,
+        U128,
+        I8,
+        I16,
+        I32,
+        I64,
+        I128,
+        CHAR,
+        F32_BITS,
+        F64_BITS,
+        BYTES,
+        STR,
+        REL_PATH,
+        CONTENT_ID,
+        FINGERPRINT,
+        KINDED,
+        PRODUCER,
+        ORDINAL,
+        NONE,
+        SOME,
+        HAVE,
+        ABSENT,
+        REFUSED,
+        TUPLE,
+        SEQ,
+        VARIANT,
     ];
 }
 
@@ -124,14 +151,20 @@ impl PartWriter<'_> {
 
     /// `Some` of a value written by `f`, which writes exactly one part: `0x31`, then it. For a
     /// value whose walk can stop (a type by its structure); a plain value is `Some(x)`'s part.
-    pub fn some_with<E>(&mut self, f: impl FnOnce(&mut Self) -> Result<(), E>) -> Result<&mut Self, E> {
+    pub fn some_with<E>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<(), E>,
+    ) -> Result<&mut Self, E> {
         self.feed(&[tag::SOME]);
         f(self)?;
         Ok(self)
     }
 
     /// [`Read::Have`] of a value written by `f`, which writes exactly one part: `0x38`, then it.
-    pub fn have_with<E>(&mut self, f: impl FnOnce(&mut Self) -> Result<(), E>) -> Result<&mut Self, E> {
+    pub fn have_with<E>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<(), E>,
+    ) -> Result<&mut Self, E> {
         self.feed(&[tag::HAVE]);
         f(self)?;
         Ok(self)
@@ -139,7 +172,11 @@ impl PartWriter<'_> {
 
     /// A [`Seq`] of `items`, each written by `f` as exactly one part: `0x41`, the count as u64
     /// LE, then each.
-    pub fn seq_with<T, E>(&mut self, items: &[T], mut f: impl FnMut(&mut Self, &T) -> Result<(), E>) -> Result<&mut Self, E> {
+    pub fn seq_with<T, E>(
+        &mut self,
+        items: &[T],
+        mut f: impl FnMut(&mut Self, &T) -> Result<(), E>,
+    ) -> Result<&mut Self, E> {
         self.seq_head(items.len());
         for item in items {
             f(self, item)?;
@@ -148,7 +185,10 @@ impl PartWriter<'_> {
     }
 
     fn seq_head(&mut self, count: usize) {
-        self.scalar(tag::SEQ, count.widen_to::<u64>().to_le_bytes());
+        self.scalar(
+            tag::SEQ,
+            u64::try_from(count).expect("sequence length fits in u64").to_le_bytes(),
+        );
     }
 
     /// A tag and a fixed-width little-endian body of at most 16 bytes, fed as one write.
@@ -172,7 +212,9 @@ impl PartWriter<'_> {
         let mut b = [0u8; 64];
         let [kind, payload @ ..] = &mut b;
         *kind = tag;
-        payload.split_at_mut(8).0.copy_from_slice(&bytes.len().widen_to::<u64>().to_le_bytes());
+        payload.split_at_mut(8).0.copy_from_slice(
+            &u64::try_from(bytes.len()).expect("part length fits in u64").to_le_bytes(),
+        );
         let total = 9 + bytes.len();
         match b.get_mut(9..total) {
             Some(room) => {
@@ -200,12 +242,12 @@ impl PartWriter<'_> {
     fn feed(&mut self, bytes: &[u8]) {
         match &mut self.feed {
             Feed::Hash(hasher) => {
-                hashed(bytes.len(), 0);
                 hasher.update(bytes);
             }
             Feed::Tape { buf, at } => {
                 if let Ok(start) = **at {
-                    let room = start.checked_add(bytes.len()).and_then(|end| buf.get_mut(start..end));
+                    let room =
+                        start.checked_add(bytes.len()).and_then(|end| buf.get_mut(start..end));
                     **at = match room {
                         Some(room) => {
                             room.copy_from_slice(bytes);
@@ -253,7 +295,11 @@ impl KeyWriter {
     /// Field `field`, holding one part that `f` writes: for a value whose walk can stop (a type
     /// by its structure), the stop returned and the key left unfinished. Discard the writer
     /// on error. Further fields and `finish` panic because the hash may contain a partial part.
-    pub fn field_with<E>(&mut self, field: Field, f: impl FnOnce(&mut PartWriter<'_>) -> Result<(), E>) -> Result<&mut KeyWriter, E> {
+    pub fn field_with<E>(
+        &mut self,
+        field: Field,
+        f: impl FnOnce(&mut PartWriter<'_>) -> Result<(), E>,
+    ) -> Result<&mut KeyWriter, E> {
         let mut w = self.start(field);
         f(&mut w)?;
         self.pending = None;
@@ -274,7 +320,6 @@ impl KeyWriter {
         if let Some(Field(id)) = self.pending {
             panic!("cannot finish a key with unfinished field {id}");
         }
-        hashed(0, 1);
         ContentId(*self.hasher.finalize().as_bytes())
     }
 
@@ -313,7 +358,6 @@ pub struct LegacyBytes {
 
 impl LegacyBytes {
     pub fn bytes(&mut self, bytes: &[u8]) -> &mut LegacyBytes {
-        hashed(bytes.len(), 0);
         self.hasher.update(bytes);
         self
     }
@@ -324,7 +368,6 @@ impl LegacyBytes {
     }
 
     pub fn finish(&self) -> ContentId {
-        hashed(0, 1);
         ContentId(*self.hasher.finalize().as_bytes())
     }
 }
@@ -395,7 +438,8 @@ pub mod kinds {
     pub const BODY_ORDINAL: KindTag = KindTag(8);
 
     /// Every kind, for the distinctness test.
-    pub const ALL: [KindTag; 8] = [ITEM_KEY, TYPECK_ITEM, TYPECK_NAME, INSTANCE_KEY, VTABLE_KEY, EXPR, VARIANT, BODY_ORDINAL];
+    pub const ALL: [KindTag; 8] =
+        [ITEM_KEY, TYPECK_ITEM, TYPECK_NAME, INSTANCE_KEY, VTABLE_KEY, EXPR, VARIANT, BODY_ORDINAL];
 }
 
 /// A marker that names an [`Ordinal`]'s kind.
@@ -679,7 +723,7 @@ impl<P: Producer> KeyPart for ProducerId<P> {
         let [tag_byte, row, body @ ..] = &mut b;
         *tag_byte = tag::PRODUCER;
         // Row indices are the u8 tags of the producer table.
-        *row = P::ROW.index().narrow_or_stop::<u8>();
+        *row = u8::try_from(P::ROW.index()).expect("integer fits in u8");
         *body = self.id().0;
         w.feed(&b);
     }
@@ -748,7 +792,9 @@ impl<A: KeyPart, B: KeyPart, C: KeyPart, D: KeyPart, E: KeyPart> KeyPart for (A,
     }
 }
 
-impl<A: KeyPart, B: KeyPart, C: KeyPart, D: KeyPart, E: KeyPart, F: KeyPart> KeyPart for (A, B, C, D, E, F) {
+impl<A: KeyPart, B: KeyPart, C: KeyPart, D: KeyPart, E: KeyPart, F: KeyPart> KeyPart
+    for (A, B, C, D, E, F)
+{
     fn put(&self, w: &mut PartWriter<'_>) {
         w.feed(&[tag::TUPLE, 6]);
         self.0.put(w);
@@ -760,8 +806,8 @@ impl<A: KeyPart, B: KeyPart, C: KeyPart, D: KeyPart, E: KeyPart, F: KeyPart> Key
     }
 }
 
-impl<A: KeyPart, B: KeyPart, C: KeyPart, D: KeyPart, E: KeyPart, F: KeyPart, G: KeyPart>
-    KeyPart for (A, B, C, D, E, F, G)
+impl<A: KeyPart, B: KeyPart, C: KeyPart, D: KeyPart, E: KeyPart, F: KeyPart, G: KeyPart> KeyPart
+    for (A, B, C, D, E, F, G)
 {
     fn put(&self, w: &mut PartWriter<'_>) {
         w.feed(&[tag::TUPLE, 7]);
@@ -817,7 +863,7 @@ mod tests {
     }
 
     /// The spec's table, byte for byte (docs/plan/design/key-parts.md): a change here is a
-        /// change of every key that holds the form, so it moves the spec and every domain's version.
+    /// change of every key that holds the form, so it moves the spec and every domain's version.
     #[test]
     fn golden_bytes_of_every_form() {
         golden(&true, &[0x01, 0x01], "bool");
@@ -845,7 +891,11 @@ mod tests {
         let mut id = [0x20u8; 33];
         id[1..].copy_from_slice(&[7u8; 32]);
         golden(&ContentId([7; 32]), &id, "content id");
-        golden(&Fingerprint(1), &[0x21, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "fingerprint");
+        golden(
+            &Fingerprint(1),
+            &[0x21, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            "fingerprint",
+        );
         let producers = Producers::for_tests(b"golden");
         let code = producers.get::<CodeBuilder>();
         let mut want = [0u8; 34];
@@ -871,7 +921,8 @@ mod tests {
         let mut kinded = [0u8; 256];
         let mut tape = Tape::new(&mut kinded);
         tape.part(&Item(5));
-        let ok = tape.bytes() == Ok(&[0x22, 2, 0, 0x06, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0][..]);
+        let ok = tape.bytes()
+            == Ok(&[0x22, 2, 0, 0x06, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0][..]);
         assert!(ok, "kinded");
         // A field: its id u16 LE, then its part.
         let mut buf = [0u8; 256];
@@ -886,12 +937,18 @@ mod tests {
     fn writer_digests_its_tape() {
         let mut buf = [0u8; 256];
         let mut tape = Tape::new(&mut buf);
-        tape.field(Field::new(1), "a").field(Field::new(2), &Some(3u32)).field(Field::new(3), &Read::<bool, Why>::Absent);
+        tape.field(Field::new(1), "a")
+            .field(Field::new(2), &Some(3u32))
+            .field(Field::new(3), &Read::<bool, Why>::Absent);
         let want = match tape.bytes() {
             Ok(bytes) => ContentId::of_domain(&TEST_DOMAIN, bytes),
             Err(TapeFull) => panic!("tape full"),
         };
-        let got = KeyWriter::new(&TEST_DOMAIN).field(Field::new(1), "a").field(Field::new(2), &Some(3u32)).field(Field::new(3), &Read::<bool, Why>::Absent).finish();
+        let got = KeyWriter::new(&TEST_DOMAIN)
+            .field(Field::new(1), "a")
+            .field(Field::new(2), &Some(3u32))
+            .field(Field::new(3), &Read::<bool, Why>::Absent)
+            .finish();
         assert!(got == want, "the writer's digest is its tape's");
         // A long part takes the two-write path: same bytes, same digest.
         let long = [9u8; 100];
@@ -989,7 +1046,10 @@ mod tests {
         for a in strs {
             for b in strs {
                 for s in seqs {
-                    values.push((std::format!("have {a:?} {b:?} {s:?}"), Some(Read::Have((a, b, Seq(s))))));
+                    values.push((
+                        std::format!("have {a:?} {b:?} {s:?}"),
+                        Some(Read::Have((a, b, Seq(s)))),
+                    ));
                 }
             }
         }
@@ -1003,7 +1063,9 @@ mod tests {
     }
 
     /// The oracle: the first two labels whose encodings are equal.
-    fn first_conflation(encoded: &[(std::string::String, std::vec::Vec<u8>)]) -> Option<(std::string::String, std::string::String)> {
+    fn first_conflation(
+        encoded: &[(std::string::String, std::vec::Vec<u8>)],
+    ) -> Option<(std::string::String, std::string::String)> {
         for (i, (a, x)) in encoded.iter().enumerate() {
             for (b, y) in &encoded[i + 1..] {
                 if x == y {
@@ -1031,20 +1093,27 @@ mod tests {
             }
         }
         // The plant: concatenated text with no length, a refusal written as absent.
-        let planted: std::vec::Vec<(std::string::String, std::vec::Vec<u8>)> = encoded
-            .iter()
-            .map(|(what, _)| {
-                let mut bytes = std::vec::Vec::new();
-                if what.starts_with("refused") || what == "absent" {
-                    bytes.push(0);
-                } else if let Some(rest) = what.strip_prefix("have ") {
-                    bytes.push(1);
-                    bytes.extend(rest.split(' ').take(2).flat_map(|s| s.trim_matches('"').bytes().collect::<std::vec::Vec<u8>>()));
-                }
-                (what.clone(), bytes)
-            })
-            .collect();
+        let planted: std::vec::Vec<(std::string::String, std::vec::Vec<u8>)> =
+            encoded
+                .iter()
+                .map(|(what, _)| {
+                    let mut bytes = std::vec::Vec::new();
+                    if what.starts_with("refused") || what == "absent" {
+                        bytes.push(0);
+                    } else if let Some(rest) = what.strip_prefix("have ") {
+                        bytes.push(1);
+                        bytes.extend(rest.split(' ').take(2).flat_map(|s| {
+                            s.trim_matches('"').bytes().collect::<std::vec::Vec<u8>>()
+                        }));
+                    }
+                    (what.clone(), bytes)
+                })
+                .collect();
         assert!(first_conflation(&planted).is_some(), "the oracle must catch the planted encoder");
-        std::println!("key parts: {} values apart; the planted encoder conflates {:?}", encoded.len(), first_conflation(&planted));
+        std::println!(
+            "key parts: {} values apart; the planted encoder conflates {:?}",
+            encoded.len(),
+            first_conflation(&planted)
+        );
     }
 }

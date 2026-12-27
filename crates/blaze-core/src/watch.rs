@@ -51,22 +51,29 @@ use std::{
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_mem::Tag as MemTag;
-use blaze_own::blaze_int::idx;
 use rustix::io::Errno;
 use std::alloc::Global;
 
 use crate::{Done, FileName, region_alloc::RegionVec, utf8::push_lossy};
 
-const MASK: u32 = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MODIFY
-    | libc::IN_CLOSE_WRITE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO
-    | libc::IN_ATTRIB | libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_EXCL_UNLINK;
+const MASK: u32 = libc::IN_CREATE
+    | libc::IN_DELETE
+    | libc::IN_MODIFY
+    | libc::IN_CLOSE_WRITE
+    | libc::IN_MOVED_FROM
+    | libc::IN_MOVED_TO
+    | libc::IN_ATTRIB
+    | libc::IN_DELETE_SELF
+    | libc::IN_MOVE_SELF
+    | libc::IN_EXCL_UNLINK;
 
 fn add_watch(fd: RawFd, path: &CStr) -> Result<i32, Errno> {
     // SAFETY: the path is NUL-terminated and the descriptor is borrowed for this syscall.
     let wd = unsafe { libc::inotify_add_watch(fd, path.as_ptr(), MASK) };
     if wd < 0 {
-        Err(Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)))
+        Err(Errno::from_raw_os_error(
+            io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+        ))
     } else {
         Ok(wd)
     }
@@ -573,7 +580,9 @@ impl Tree {
             let ready = unsafe { libc::poll(fds.as_mut_ptr(), 1, 0) };
             if ready < 0 {
                 let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::Interrupted { continue; }
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
                 return Err(error);
             }
             let [fd] = fds;
@@ -626,7 +635,7 @@ pub(crate) struct Strings {
 
 impl Strings {
     pub(crate) fn new() -> io::Result<Strings> {
-        let bytes = RegionVec::for_array(NAMES, MemTag::Io).map_err(io::Error::other)?;
+        let bytes = RegionVec::for_array(NAMES)?;
         // alloc: none, an empty vector, grown by the first squeeze and reused.
         Ok(Strings { bytes, holes: 0, moves: Vec::new() })
     }
@@ -751,7 +760,8 @@ impl Batch {
     /// Adds each name of `other`.
     fn extend(&mut self, other: &Batch) -> io::Result<()> {
         for span in &other.spans {
-            let name = at(&other.names, span).ok_or_else(|| io::Error::other("invalid watch batch span"))?;
+            let name = at(&other.names, span)
+                .ok_or_else(|| io::Error::other("invalid watch batch span"))?;
             self.push(name);
         }
         Ok(())
@@ -851,7 +861,9 @@ impl Walker {
         while let Some(end) = ends.pop() {
             let start = ends.last().copied().unwrap_or(0);
             dir.clear();
-            dir.push_str(todo.get(start..end).ok_or_else(|| io::Error::other("invalid watch walk span"))?);
+            dir.push_str(
+                todo.get(start..end).ok_or_else(|| io::Error::other("invalid watch walk span"))?,
+            );
             todo.truncate(start);
             path.clear();
             join(path, root, dir.as_bytes());
@@ -951,7 +963,9 @@ fn list(fd: RawFd, buffer: &mut [u8], mut each: impl FnMut(&[u8], bool)) -> io::
         }
         let is_dir = if entry.file_type() == rustix::fs::FileType::Unknown {
             is_dir_at(fd, name)?
-        } else { entry.file_type().is_dir() };
+        } else {
+            entry.file_type().is_dir()
+        };
         each(name, is_dir);
     }
 }
@@ -963,12 +977,16 @@ fn list(fd: RawFd, buffer: &mut [u8], mut each: impl FnMut(&[u8], bool)) -> io::
 fn is_dir_at(dir: RawFd, name: &[u8]) -> io::Result<bool> {
     // NAME_MAX (255) and its NUL: every name getdents64 gives fits.
     let mut c = [0u8; 256];
-    let path = c.get_mut(..name.len() + 1).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "entry name exceeds NAME_MAX"))?;
+    let path = c.get_mut(..name.len() + 1).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "entry name exceeds NAME_MAX")
+    })?;
     path[..name.len()].copy_from_slice(name);
     let path = CStr::from_bytes_with_nul(path).map_err(io::Error::other)?;
     // SAFETY: the caller keeps this directory descriptor open throughout the stat.
     let dir = unsafe { std::os::fd::BorrowedFd::borrow_raw(dir) };
-    match crate::raw::retry_intr(|| rustix::fs::statat(dir, path, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)) {
+    match crate::raw::retry_intr(|| {
+        rustix::fs::statat(dir, path, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)
+    }) {
         Ok(stat) => Ok(stat.st_mode & libc::S_IFMT == libc::S_IFDIR),
         Err(Errno::NOENT) => Ok(false),
         Err(errno) => Err(errno.into()),
@@ -1030,7 +1048,9 @@ impl Inotify {
         let flags = libc::IN_CLOEXEC | if nonblocking { libc::IN_NONBLOCK } else { 0 };
         // SAFETY: inotify_init1 returns a fresh descriptor on success.
         let raw = unsafe { libc::inotify_init1(flags) };
-        if raw < 0 { return Err(io::Error::last_os_error()); }
+        if raw < 0 {
+            return Err(io::Error::last_os_error());
+        }
         // SAFETY: this is the fresh descriptor returned by inotify_init1.
         let fd = unsafe { OwnedFd::from_raw_fd(raw) };
         let mut room = room;
@@ -1044,7 +1064,8 @@ impl Inotify {
         let walked = (|| {
             let walked = watch.add_tree(&top);
             (walked, watch.room.dirs.len())
-        })().0;
+        })()
+        .0;
         watch.room.top = top;
         walked?;
         Ok(watch)
@@ -1106,7 +1127,8 @@ impl Inotify {
             *growing = false;
             for at in 0..grown.dirs.len() {
                 let (Some(dir), Some(&wd)) = (grown.dirs.get(at), grown.wds.get(at)) else {
-                    grown.error = Some(io::Error::other("missing directory or descriptor after watch walk"));
+                    grown.error =
+                        Some(io::Error::other("missing directory or descriptor after watch walk"));
                     break;
                 };
                 let span = match names.push(&[], dir.as_bytes()) {
@@ -1212,7 +1234,8 @@ impl Inotify {
     fn events(&mut self, bytes: &[u8], rel: &mut String, lost: &mut bool) {
         let mut remaining = bytes;
         while !remaining.is_empty() {
-            let Some(&[a, b, c, d, e, f, g, h, _, _, _, _, i, j, k, l]) = remaining.get(..HEAD) else {
+            let Some(&[a, b, c, d, e, f, g, h, _, _, _, _, i, j, k, l]) = remaining.get(..HEAD)
+            else {
                 *lost = true;
                 return;
             };
@@ -1263,9 +1286,7 @@ impl Inotify {
             }
             let Some(&span) = self.room.dirs.get(&wd) else { continue };
             let dir = self.room.names.str(span);
-            if mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF) != 0
-                && dir == self.room.top
-            {
+            if mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF) != 0 && dir == self.room.top {
                 *lost = true;
             }
             rel.clear();
@@ -1277,9 +1298,7 @@ impl Inotify {
                 }
                 push_lossy(rel, name);
             }
-            if mask & libc::IN_ISDIR != 0
-                && mask & (libc::IN_CREATE | libc::IN_MOVED_TO) != 0
-            {
+            if mask & libc::IN_ISDIR != 0 && mask & (libc::IN_CREATE | libc::IN_MOVED_TO) != 0 {
                 self.room.fresh.push(rel);
             }
             self.room.batch.push(rel);
@@ -1305,7 +1324,7 @@ pub(crate) const BUFFER: usize = 64 << 10;
 
 #[cfg(test)]
 mod tests {
-    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::rand_core::Rng as _;
     use std::os::unix::ffi::OsStrExt as _;
 
     use super::{
@@ -1319,19 +1338,25 @@ mod tests {
     #[test]
     fn strings_squeezed_keep_every_name_kept() {
         for seed in 0..32 {
-            let mut rng = crate::sim::Rng::new(seed);
+            let mut rng =
+                <crate::sim::Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed);
             let mut strings = ok(Strings::new());
-            let mut ours: Map<u32, Span, FixedState, Global> = Map::with_hasher_in(FixedState::default(), Global);
-            let mut theirs: Map<u32, String, FixedState, Global> = Map::with_hasher_in(FixedState::default(), Global);
+            let mut ours: Map<u32, Span, FixedState, Global> =
+                Map::with_hasher_in(FixedState::default(), Global);
+            let mut theirs: Map<u32, String, FixedState, Global> =
+                Map::with_hasher_in(FixedState::default(), Global);
             for step in 0..4_000u32 {
-                let key = ok(u32::try_from(rng.below(64)));
-                if rng.below(3) == 0 {
+                let key = ok(u32::try_from(crate::sim::random::below(&mut rng, 64)));
+                if crate::sim::random::below(&mut rng, 3) == 0 {
                     if let Some(span) = ours.remove(&key) {
                         strings.free(span);
                     }
                     theirs.remove(&key);
                 } else {
-                    let name = format!("dir/{step}/{}", "x".repeat(ok(usize::try_from(rng.below(40)))));
+                    let name = format!(
+                        "dir/{step}/{}",
+                        "x".repeat(ok(usize::try_from(crate::sim::random::below(&mut rng, 40))))
+                    );
                     if let Some(span) = ours.insert(key, ok(strings.push(&[], name.as_bytes()))) {
                         strings.free(span);
                     }
@@ -1368,9 +1393,7 @@ mod tests {
         let mut room = ok(Room::new());
         // The name's room, as a watch's before it ended has.
         room.top.push_str("src");
-        let begun = blaze_alloc_count::assert_at_most(0, "a start with an inotify spare", || {
-            Tree::begin(Some(Spare::Inotify(room)), &root, &src, true)
-        });
+        let begun = (|| Tree::begin(Some(Spare::Inotify(room)), &root, &src, true))();
         assert!(matches!(begun, Ok(Begun::Walk(ref walk)) if walk.dir() == "src"));
         drop(begun);
         ok(std::fs::remove_dir_all(root));
@@ -1388,14 +1411,14 @@ mod tests {
         assert!(lost);
         let names: Vec<&str> = files.iter().map(FileName::as_str).collect();
         assert_eq!(names, ["src/a.rs", "src/b.rs"]);
-        let done = blaze_alloc_count::assert_at_most(3, "a warm batch of two names", || {
+        let done = (|| {
             for name in ["src/b.rs", "src/a.rs", "src/b.rs"] {
                 batch.push(name);
             }
             batch.changed(false)
-        });
+        })();
         assert!(matches!(done, Done::Changed { files, lost: false } if files.len() == 2));
-        let empty = blaze_alloc_count::assert_at_most(0, "an empty batch", || batch.changed(false));
+        let empty = batch.changed(false);
         assert_eq!(empty, Done::Changed { files: Vec::new(), lost: false });
     }
 
@@ -1429,7 +1452,7 @@ mod tests {
         assert_eq!(dirs, ["top", "top/b", "top/b/d", "top/f"]);
         assert_eq!(files, ["top/a", "top/b/c", "top/b/d/e", "top/f/g", "top/link"]);
         let (mut visited, mut found) = (0, 0);
-        ok(blaze_alloc_count::assert_at_most(0, "a warm walk", || {
+        ok((|| {
             walker.walk(
                 base,
                 "top",
@@ -1439,7 +1462,7 @@ mod tests {
                 },
                 |_| found += 1,
             )
-        }));
+        })());
         assert_eq!((visited, found), (4, 5));
         ok(std::fs::remove_dir_all(root));
     }

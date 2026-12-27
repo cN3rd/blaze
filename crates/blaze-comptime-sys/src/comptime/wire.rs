@@ -10,8 +10,8 @@
 
 // #![blaze::sans_io]
 
-use minicbor::{Decoder, Encoder};
 use alloc::vec::Vec;
+use minicbor::{Decoder, Encoder};
 
 use crate::comptime::call::{Answer, Call, ClockKind, FileKind, Stream, SysError, Want, Words};
 use crate::comptime::{len64, wide};
@@ -35,7 +35,12 @@ pub struct WireLimits {
 impl WireLimits {
     /// 256 MiB a frame (a macro's output may be 2^28 bytes: host.rs `Limits.output`), 4 KiB a
     /// name (`PATH_MAX`), 1 MiB a word list (`ARG_MAX` is of that order), 1 MiB of randomness.
-    pub const SHIPPED: WireLimits = WireLimits { most_frame: 256 << 20, most_name: 4096, most_words: 1 << 20, most_random: 1 << 20 };
+    pub const SHIPPED: WireLimits = WireLimits {
+        most_frame: 256 << 20,
+        most_name: 4096,
+        most_words: 1 << 20,
+        most_random: 1 << 20,
+    };
 
     /// Whether this call fits an empty send buffer, including its CBOR headers.
     pub fn call_fits(self, call: &Call<'_>) -> bool {
@@ -90,9 +95,13 @@ impl From<CborError> for WireError {
 
 fn decoded(error: minicbor::decode::Error) -> WireError {
     let at = error.position().unwrap_or(0);
-    let why = if error.is_end_of_input() { "truncated CBOR field" }
-        else if error.is_type_mismatch() { "wrong CBOR field type" }
-        else { "invalid CBOR field" };
+    let why = if error.is_end_of_input() {
+        "truncated CBOR field"
+    } else if error.is_type_mismatch() {
+        "wrong CBOR field type"
+    } else {
+        "invalid CBOR field"
+    };
     WireError::Cbor(CborError { at, why })
 }
 
@@ -120,7 +129,8 @@ pub fn split_frame(buf: &[u8], limits: WireLimits) -> Result<Option<(&[u8], usiz
 
 // The prefix and the existing output must fit in the same addressable slice.
 fn frame_size(len: u64, start: usize, limits: WireLimits) -> Result<usize, WireError> {
-    let room = ((usize::MAX >> 1) - 4).checked_sub(start).ok_or(WireError::Frame { len, most: 0 })?;
+    let room =
+        ((usize::MAX >> 1) - 4).checked_sub(start).ok_or(WireError::Frame { len, most: 0 })?;
     let most = limits.most_frame.min(u32::try_from(room).unwrap_or(u32::MAX));
     if len > u64::from(most) {
         return Err(WireError::Frame { len, most });
@@ -161,8 +171,12 @@ fn close(out: &mut Vec<u8>, start: usize, limits: WireLimits) -> Result<(), Wire
 
 fn head(out: &mut Vec<u8>, tag: u64, fields: u64) -> Result<(), WireError> {
     let mut encoder = Encoder::new(out);
-    encoder.array(fields + 1).map_err(|_| WireError::Cbor(CborError { at: 0, why: "encoding CBOR array failed" }))?;
-    encoder.u64(tag).map_err(|_| WireError::Cbor(CborError { at: 0, why: "encoding CBOR tag failed" }))?;
+    encoder
+        .array(fields + 1)
+        .map_err(|_| WireError::Cbor(CborError { at: 0, why: "encoding CBOR array failed" }))?;
+    encoder
+        .u64(tag)
+        .map_err(|_| WireError::Cbor(CborError { at: 0, why: "encoding CBOR tag failed" }))?;
     Ok(())
 }
 
@@ -180,15 +194,24 @@ fn maybe(out: &mut Vec<u8>, bytes: Option<&[u8]>) -> Result<(), WireError> {
 fn field(out: &mut Vec<u8>, major: u8, n: u64) -> Result<(), WireError> {
     let mut encoder = Encoder::new(out);
     match major {
-        CBOR_UNSIGNED => { encoder.u64(n).map_err(|_| WireError::Cbor(CborError { at: 0, why: "encoding CBOR integer failed" }))?; }
-        CBOR_ARRAY => { encoder.array(n).map_err(|_| WireError::Cbor(CborError { at: 0, why: "encoding CBOR array failed" }))?; }
+        CBOR_UNSIGNED => {
+            encoder.u64(n).map_err(|_| {
+                WireError::Cbor(CborError { at: 0, why: "encoding CBOR integer failed" })
+            })?;
+        }
+        CBOR_ARRAY => {
+            encoder.array(n).map_err(|_| {
+                WireError::Cbor(CborError { at: 0, why: "encoding CBOR array failed" })
+            })?;
+        }
         _ => return Err(WireError::Cbor(CborError { at: 0, why: "unsupported CBOR field type" })),
     }
     Ok(())
 }
 
 fn byte_string(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), WireError> {
-    Encoder::new(out).bytes(bytes)
+    Encoder::new(out)
+        .bytes(bytes)
         .map_err(|_| WireError::Cbor(CborError { at: 0, why: "encoding CBOR bytes failed" }))?;
     Ok(())
 }
@@ -232,9 +255,11 @@ fn call_body_len(call: &Call<'_>, limits: WireLimits) -> Result<usize, WireError
     Ok(match *call {
         Call::Hello { protocol } => HEAD + cbor_uint_len(u64::from(protocol)),
         Call::Look { path, .. } => HEAD.saturating_add(name_len(path, limits)?).saturating_add(1),
-        Call::Env { name } | Call::CreateDir { path: name } | Call::Remove { path: name } | Call::TrackPath { path: name } | Call::Denied { name } => {
-            HEAD.saturating_add(name_len(name, limits)?)
-        }
+        Call::Env { name }
+        | Call::CreateDir { path: name }
+        | Call::Remove { path: name }
+        | Call::TrackPath { path: name }
+        | Call::Denied { name } => HEAD.saturating_add(name_len(name, limits)?),
         Call::EnvAll | Call::Args | Call::Cwd | Call::Thread | Call::Socket => HEAD,
         Call::Clock { .. } => HEAD + 1,
         Call::Random { len } => {
@@ -242,17 +267,28 @@ fn call_body_len(call: &Call<'_>, limits: WireLimits) -> Result<usize, WireError
             HEAD + cbor_uint_len(u64::from(len))
         }
         Call::Write { bytes, .. } => HEAD.saturating_add(1).saturating_add(cbor_bytes_len(bytes)),
-        Call::WriteFile { path, at, bytes } => HEAD.saturating_add(name_len(path, limits)?).saturating_add(cbor_uint_len(at)).saturating_add(cbor_bytes_len(bytes)),
-        Call::SetLen { path, len } => HEAD.saturating_add(name_len(path, limits)?).saturating_add(cbor_uint_len(len)),
-        Call::Rename { from, to } => HEAD.saturating_add(name_len(from, limits)?).saturating_add(name_len(to, limits)?),
+        Call::WriteFile { path, at, bytes } => HEAD
+            .saturating_add(name_len(path, limits)?)
+            .saturating_add(cbor_uint_len(at))
+            .saturating_add(cbor_bytes_len(bytes)),
+        Call::SetLen { path, len } => {
+            HEAD.saturating_add(name_len(path, limits)?).saturating_add(cbor_uint_len(len))
+        }
+        Call::Rename { from, to } => {
+            HEAD.saturating_add(name_len(from, limits)?).saturating_add(name_len(to, limits)?)
+        }
         Call::Sleep { ns } => HEAD + cbor_uint_len(ns),
         Call::Spawn { program, args, env, cwd } => HEAD
             .saturating_add(name_len(program, limits)?)
             .saturating_add(words_len(args, limits)?)
             .saturating_add(words_len(env, limits)?)
             .saturating_add(name_len(cwd, limits)?),
-        Call::Bridge { method, args } => HEAD.saturating_add(cbor_uint_len(u64::from(method))).saturating_add(cbor_bytes_len(args)),
-        Call::TrackEnv { name, value } => HEAD.saturating_add(name_len(name, limits)?).saturating_add(cbor_maybe_len(value, limits)?),
+        Call::Bridge { method, args } => HEAD
+            .saturating_add(cbor_uint_len(u64::from(method)))
+            .saturating_add(cbor_bytes_len(args)),
+        Call::TrackEnv { name, value } => HEAD
+            .saturating_add(name_len(name, limits)?)
+            .saturating_add(cbor_maybe_len(value, limits)?),
         Call::Return { output } => HEAD.saturating_add(cbor_bytes_len(output)),
         Call::Exit { code } => HEAD + cbor_uint_len(int_bits(code)),
     })
@@ -263,19 +299,24 @@ fn answer_body_len(answer: &Answer<'_>, limits: WireLimits) -> Result<usize, Wir
     const HEAD: usize = 2;
     Ok(match *answer {
         Answer::Hello { protocol } => HEAD + cbor_uint_len(u64::from(protocol)),
-        Answer::File { bytes } | Answer::Bridge { reply: bytes } => HEAD.saturating_add(cbor_bytes_len(bytes)),
+        Answer::File { bytes } | Answer::Bridge { reply: bytes } => {
+            HEAD.saturating_add(cbor_bytes_len(bytes))
+        }
         Answer::Random { bytes } => {
             capped(len64(bytes.len()), limits.most_random, "random bytes")?;
             HEAD.saturating_add(cbor_bytes_len(bytes))
         }
         Answer::Stat { len, .. } => HEAD + 1 + cbor_uint_len(len),
-        Answer::Listing { names } | Answer::Words { words: names } => HEAD.saturating_add(words_len(names, limits)?),
+        Answer::Listing { names } | Answer::Words { words: names } => {
+            HEAD.saturating_add(words_len(names, limits)?)
+        }
         Answer::Value { value } => HEAD.saturating_add(cbor_maybe_len(value, limits)?),
         Answer::Clock { ns } => HEAD + cbor_uint_len(ns),
         Answer::Done => HEAD,
-        Answer::Spawned { status, stdout, stderr } => {
-            HEAD.saturating_add(cbor_uint_len(int_bits(status))).saturating_add(cbor_bytes_len(stdout)).saturating_add(cbor_bytes_len(stderr))
-        }
+        Answer::Spawned { status, stdout, stderr } => HEAD
+            .saturating_add(cbor_uint_len(int_bits(status)))
+            .saturating_add(cbor_bytes_len(stdout))
+            .saturating_add(cbor_bytes_len(stderr)),
         Answer::Error(_) => HEAD + 1,
     })
 }
@@ -284,111 +325,123 @@ fn answer_body_len(answer: &Answer<'_>, limits: WireLimits) -> Result<usize, Wir
 pub fn write_call(call: &Call<'_>, out: &mut Vec<u8>, limits: WireLimits) -> Result<(), WireError> {
     let start = open(out, call_body_len(call, limits)?, limits)?;
     let written = (|| -> Result<(), WireError> {
-    match *call {
-        Call::Hello { protocol } => {
-            head(out, 0, 1)?;
-            field(out, CBOR_UNSIGNED, u64::from(protocol))?;
+        match *call {
+            Call::Hello { protocol } => {
+                head(out, 0, 1)?;
+                field(out, CBOR_UNSIGNED, u64::from(protocol))?;
+            }
+            Call::Look { path, want } => {
+                head(out, 1, 2)?;
+                byte_string(out, path)?;
+                field(
+                    out,
+                    CBOR_UNSIGNED,
+                    match want {
+                        Want::Read => 0,
+                        Want::Stat => 1,
+                        Want::List => 2,
+                    },
+                )?;
+            }
+            Call::Env { name } => {
+                head(out, 2, 1)?;
+                byte_string(out, name)?;
+            }
+            Call::EnvAll => head(out, 3, 0)?,
+            Call::Args => head(out, 4, 0)?,
+            Call::Cwd => head(out, 5, 0)?,
+            Call::Clock { which } => {
+                head(out, 6, 1)?;
+                field(
+                    out,
+                    CBOR_UNSIGNED,
+                    match which {
+                        ClockKind::Wall => 0,
+                        ClockKind::Monotonic => 1,
+                    },
+                )?;
+            }
+            Call::Random { len } => {
+                head(out, 7, 1)?;
+                field(out, CBOR_UNSIGNED, u64::from(len))?;
+            }
+            Call::Write { stream, bytes } => {
+                head(out, 8, 2)?;
+                field(
+                    out,
+                    CBOR_UNSIGNED,
+                    match stream {
+                        Stream::Out => 1,
+                        Stream::Err => 2,
+                    },
+                )?;
+                byte_string(out, bytes)?;
+            }
+            Call::WriteFile { path, at, bytes } => {
+                head(out, 9, 3)?;
+                byte_string(out, path)?;
+                field(out, CBOR_UNSIGNED, at)?;
+                byte_string(out, bytes)?;
+            }
+            Call::SetLen { path, len } => {
+                head(out, 10, 2)?;
+                byte_string(out, path)?;
+                field(out, CBOR_UNSIGNED, len)?;
+            }
+            Call::CreateDir { path } => {
+                head(out, 11, 1)?;
+                byte_string(out, path)?;
+            }
+            Call::Remove { path } => {
+                head(out, 12, 1)?;
+                byte_string(out, path)?;
+            }
+            Call::Rename { from, to } => {
+                head(out, 13, 2)?;
+                byte_string(out, from)?;
+                byte_string(out, to)?;
+            }
+            Call::Sleep { ns } => {
+                head(out, 14, 1)?;
+                field(out, CBOR_UNSIGNED, ns)?;
+            }
+            Call::Thread => head(out, 15, 0)?,
+            Call::Socket => head(out, 16, 0)?,
+            Call::Spawn { program, args, env, cwd } => {
+                head(out, 17, 4)?;
+                byte_string(out, program)?;
+                byte_string(out, args.as_bytes())?;
+                byte_string(out, env.as_bytes())?;
+                byte_string(out, cwd)?;
+            }
+            Call::Bridge { method, args } => {
+                head(out, 18, 2)?;
+                field(out, CBOR_UNSIGNED, u64::from(method))?;
+                byte_string(out, args)?;
+            }
+            Call::TrackEnv { name, value } => {
+                head(out, 19, 2)?;
+                byte_string(out, name)?;
+                maybe(out, value)?;
+            }
+            Call::TrackPath { path } => {
+                head(out, 20, 1)?;
+                byte_string(out, path)?;
+            }
+            Call::Return { output } => {
+                head(out, 21, 1)?;
+                byte_string(out, output)?;
+            }
+            Call::Exit { code } => {
+                head(out, 22, 1)?;
+                field(out, CBOR_UNSIGNED, int_bits(code))?;
+            }
+            Call::Denied { name } => {
+                head(out, 23, 1)?;
+                byte_string(out, name)?;
+            }
         }
-        Call::Look { path, want } => {
-            head(out, 1, 2)?;
-            byte_string(out, path)?;
-            field(out, CBOR_UNSIGNED, match want {
-                Want::Read => 0,
-                Want::Stat => 1,
-                Want::List => 2,
-            })?;
-        }
-        Call::Env { name } => {
-            head(out, 2, 1)?;
-            byte_string(out, name)?;
-        }
-        Call::EnvAll => head(out, 3, 0)?,
-        Call::Args => head(out, 4, 0)?,
-        Call::Cwd => head(out, 5, 0)?,
-        Call::Clock { which } => {
-            head(out, 6, 1)?;
-            field(out, CBOR_UNSIGNED, match which {
-                ClockKind::Wall => 0,
-                ClockKind::Monotonic => 1,
-            })?;
-        }
-        Call::Random { len } => {
-            head(out, 7, 1)?;
-            field(out, CBOR_UNSIGNED, u64::from(len))?;
-        }
-        Call::Write { stream, bytes } => {
-            head(out, 8, 2)?;
-            field(out, CBOR_UNSIGNED, match stream {
-                Stream::Out => 1,
-                Stream::Err => 2,
-            })?;
-            byte_string(out, bytes)?;
-        }
-        Call::WriteFile { path, at, bytes } => {
-            head(out, 9, 3)?;
-            byte_string(out, path)?;
-            field(out, CBOR_UNSIGNED, at)?;
-            byte_string(out, bytes)?;
-        }
-        Call::SetLen { path, len } => {
-            head(out, 10, 2)?;
-            byte_string(out, path)?;
-            field(out, CBOR_UNSIGNED, len)?;
-        }
-        Call::CreateDir { path } => {
-            head(out, 11, 1)?;
-            byte_string(out, path)?;
-        }
-        Call::Remove { path } => {
-            head(out, 12, 1)?;
-            byte_string(out, path)?;
-        }
-        Call::Rename { from, to } => {
-            head(out, 13, 2)?;
-            byte_string(out, from)?;
-            byte_string(out, to)?;
-        }
-        Call::Sleep { ns } => {
-            head(out, 14, 1)?;
-            field(out, CBOR_UNSIGNED, ns)?;
-        }
-        Call::Thread => head(out, 15, 0)?,
-        Call::Socket => head(out, 16, 0)?,
-        Call::Spawn { program, args, env, cwd } => {
-            head(out, 17, 4)?;
-            byte_string(out, program)?;
-            byte_string(out, args.as_bytes())?;
-            byte_string(out, env.as_bytes())?;
-            byte_string(out, cwd)?;
-        }
-        Call::Bridge { method, args } => {
-            head(out, 18, 2)?;
-            field(out, CBOR_UNSIGNED, u64::from(method))?;
-            byte_string(out, args)?;
-        }
-        Call::TrackEnv { name, value } => {
-            head(out, 19, 2)?;
-            byte_string(out, name)?;
-            maybe(out, value)?;
-        }
-        Call::TrackPath { path } => {
-            head(out, 20, 1)?;
-            byte_string(out, path)?;
-        }
-        Call::Return { output } => {
-            head(out, 21, 1)?;
-            byte_string(out, output)?;
-        }
-        Call::Exit { code } => {
-            head(out, 22, 1)?;
-            field(out, CBOR_UNSIGNED, int_bits(code))?;
-        }
-        Call::Denied { name } => {
-            head(out, 23, 1)?;
-            byte_string(out, name)?;
-        }
-    }
-    Ok(())
+        Ok(())
     })();
     if let Err(error) = written {
         out.truncate(start);
@@ -408,8 +461,8 @@ impl<'f> Fields<'f> {
     fn open(body: &'f [u8], limits: WireLimits) -> Result<Fields<'f>, WireError> {
         frame_size(len64(body.len()), 0, limits)?;
         let mut r = Decoder::new(body);
-        let len = r.array().map_err(decoded)?
-            .ok_or_else(|| field_error(0, "indefinite CBOR frame"))?;
+        let len =
+            r.array().map_err(decoded)?.ok_or_else(|| field_error(0, "indefinite CBOR frame"))?;
         canonical_head(body, 0, len)?;
         let len = usize::try_from(len).map_err(|_| field_error(0, "frame field count overflow"))?;
         if len > 8 || len > body.len().saturating_sub(r.position()) {
@@ -448,7 +501,9 @@ impl<'f> Fields<'f> {
         let at = self.r.position();
         let value = self.r.u64().map_err(decoded)?;
         canonical_head(self.r.input(), at, value)?;
-        if value > most { return Err(field_error(at, what)); }
+        if value > most {
+            return Err(field_error(at, what));
+        }
         Ok(value)
     }
 
@@ -456,13 +511,18 @@ impl<'f> Fields<'f> {
         let at = self.r.position();
         let bytes = self.r.bytes().map_err(decoded)?;
         canonical_head(self.r.input(), at, len64(bytes.len()))?;
-        if bytes.len() > most { return Err(field_error(at, what)); }
+        if bytes.len() > most {
+            return Err(field_error(at, what));
+        }
         Ok(bytes)
     }
 
     fn array(&mut self, most: usize, what: &'static str) -> Result<usize, WireError> {
         let at = self.r.position();
-        let count = self.r.array().map_err(decoded)?
+        let count = self
+            .r
+            .array()
+            .map_err(decoded)?
             .ok_or_else(|| field_error(at, "indefinite CBOR array"))?;
         canonical_head(self.r.input(), at, count)?;
         let count = usize::try_from(count).map_err(|_| field_error(at, what))?;
@@ -549,7 +609,13 @@ pub fn read_call(body: &[u8], limits: WireLimits) -> Result<Call<'_>, WireError>
         }
         6 => {
             f.expect(1)?;
-            Call::Clock { which: if f.uint(1, "clock")? == 0 { ClockKind::Wall } else { ClockKind::Monotonic } }
+            Call::Clock {
+                which: if f.uint(1, "clock")? == 0 {
+                    ClockKind::Wall
+                } else {
+                    ClockKind::Monotonic
+                },
+            }
         }
         7 => {
             f.expect(1)?;
@@ -668,63 +734,71 @@ const SYS_ERRORS: [SysError; 10] = [
 ];
 
 /// `answer` as one frame at the end of `out`; on an error `out` is as it was.
-pub fn write_answer(answer: &Answer<'_>, out: &mut Vec<u8>, limits: WireLimits) -> Result<(), WireError> {
+pub fn write_answer(
+    answer: &Answer<'_>,
+    out: &mut Vec<u8>,
+    limits: WireLimits,
+) -> Result<(), WireError> {
     let start = open(out, answer_body_len(answer, limits)?, limits)?;
     let written = (|| -> Result<(), WireError> {
-    match *answer {
-        Answer::Hello { protocol } => {
-            head(out, 0, 1)?;
-            field(out, CBOR_UNSIGNED, u64::from(protocol))?;
+        match *answer {
+            Answer::Hello { protocol } => {
+                head(out, 0, 1)?;
+                field(out, CBOR_UNSIGNED, u64::from(protocol))?;
+            }
+            Answer::File { bytes } => {
+                head(out, 1, 1)?;
+                byte_string(out, bytes)?;
+            }
+            Answer::Stat { kind, len } => {
+                head(out, 2, 2)?;
+                field(
+                    out,
+                    CBOR_UNSIGNED,
+                    match kind {
+                        FileKind::File => 0,
+                        FileKind::Dir => 1,
+                    },
+                )?;
+                field(out, CBOR_UNSIGNED, len)?;
+            }
+            Answer::Listing { names } => {
+                head(out, 3, 1)?;
+                byte_string(out, names.as_bytes())?;
+            }
+            Answer::Value { value } => {
+                head(out, 4, 1)?;
+                maybe(out, value)?;
+            }
+            Answer::Words { words } => {
+                head(out, 5, 1)?;
+                byte_string(out, words.as_bytes())?;
+            }
+            Answer::Clock { ns } => {
+                head(out, 6, 1)?;
+                field(out, CBOR_UNSIGNED, ns)?;
+            }
+            Answer::Random { bytes } => {
+                head(out, 7, 1)?;
+                byte_string(out, bytes)?;
+            }
+            Answer::Done => head(out, 8, 0)?,
+            Answer::Spawned { status, stdout, stderr } => {
+                head(out, 9, 3)?;
+                field(out, CBOR_UNSIGNED, int_bits(status))?;
+                byte_string(out, stdout)?;
+                byte_string(out, stderr)?;
+            }
+            Answer::Bridge { reply } => {
+                head(out, 10, 1)?;
+                byte_string(out, reply)?;
+            }
+            Answer::Error(error) => {
+                head(out, 11, 1)?;
+                field(out, CBOR_UNSIGNED, sys_tag(error))?;
+            }
         }
-        Answer::File { bytes } => {
-            head(out, 1, 1)?;
-            byte_string(out, bytes)?;
-        }
-        Answer::Stat { kind, len } => {
-            head(out, 2, 2)?;
-            field(out, CBOR_UNSIGNED, match kind {
-                FileKind::File => 0,
-                FileKind::Dir => 1,
-            })?;
-            field(out, CBOR_UNSIGNED, len)?;
-        }
-        Answer::Listing { names } => {
-            head(out, 3, 1)?;
-            byte_string(out, names.as_bytes())?;
-        }
-        Answer::Value { value } => {
-            head(out, 4, 1)?;
-            maybe(out, value)?;
-        }
-        Answer::Words { words } => {
-            head(out, 5, 1)?;
-            byte_string(out, words.as_bytes())?;
-        }
-        Answer::Clock { ns } => {
-            head(out, 6, 1)?;
-            field(out, CBOR_UNSIGNED, ns)?;
-        }
-        Answer::Random { bytes } => {
-            head(out, 7, 1)?;
-            byte_string(out, bytes)?;
-        }
-        Answer::Done => head(out, 8, 0)?,
-        Answer::Spawned { status, stdout, stderr } => {
-            head(out, 9, 3)?;
-            field(out, CBOR_UNSIGNED, int_bits(status))?;
-            byte_string(out, stdout)?;
-            byte_string(out, stderr)?;
-        }
-        Answer::Bridge { reply } => {
-            head(out, 10, 1)?;
-            byte_string(out, reply)?;
-        }
-        Answer::Error(error) => {
-            head(out, 11, 1)?;
-            field(out, CBOR_UNSIGNED, sys_tag(error))?;
-        }
-    }
-    Ok(())
+        Ok(())
     })();
     if let Err(error) = written {
         out.truncate(start);
@@ -797,7 +871,6 @@ pub fn read_answer(body: &[u8], limits: WireLimits) -> Result<Answer<'_>, WireEr
 #[cfg(test)]
 mod tests {
     use super::*;
-    
 
     #[test]
     fn minicbor_frames_keep_the_protocol_bytes() {
@@ -819,9 +892,13 @@ mod tests {
         assert!(matches!(read_call(hello, limits), Err(WireError::Frame { .. })));
         assert!(matches!(read_answer(hello, limits), Err(WireError::Frame { .. })));
         for body in [
-            &[0x82, 0][..], &[0x82, 0, 1, 0], &[0x82, 0, 0x40],
-            &[0x82, 0x18, 0, 1], &[0x82, 0x18, 24, 0],
-            &[0x98, 2, 0, 1], &[0x82, 2, 0x58, 0],
+            &[0x82, 0][..],
+            &[0x82, 0, 1, 0],
+            &[0x82, 0, 0x40],
+            &[0x82, 0x18, 0, 1],
+            &[0x82, 0x18, 24, 0],
+            &[0x98, 2, 0, 1],
+            &[0x82, 2, 0x58, 0],
         ] {
             assert!(read_call(body, WireLimits::SHIPPED).is_err());
             assert!(read_answer(body, WireLimits::SHIPPED).is_err());
@@ -847,10 +924,10 @@ mod tests {
 
     #[test]
     fn writers_enforce_field_caps_before_appending() {
-        let limits = WireLimits { most_name: 1, most_words: 1, most_random: 1, ..WireLimits::SHIPPED };
-        let heap = blaze_own::testing::heap().alloc();
+        let limits =
+            WireLimits { most_name: 1, most_words: 1, most_random: 1, ..WireLimits::SHIPPED };
         let mut out = Vec::new();
-        { 
+        {
             write_call(&Call::Args, &mut out, limits).unwrap();
             for call in [
                 Call::Rename { from: b"a", to: b"bb" },

@@ -75,9 +75,9 @@ pub fn sort_by_name_in<'n, T>(items: &mut [T], name: impl Fn(&T) -> &'n [u8]) {
 
 #[cfg(test)]
 mod tests {
-    use blaze_int::splitmix::SplitMixExt;
     use super::*;
     use rand_xoshiro::SplitMix64;
+    use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
     #[test]
     fn persisted_symbol_name_hashes() {
@@ -91,12 +91,17 @@ mod tests {
     /// `n` names over few bytes and lengths around 8, so that many share an order key and
     /// many are equal, each with its place in the input to check stability.
     fn names(seed: u64, n: usize) -> Vec<(Vec<u8>, usize)> {
-        let mut rng = SplitMix64::new(seed);
+        let mut rng = SplitMix64::seed_from_u64(seed);
         let alphabet = [0u8, b'a', b'b', 0x7f, 0xff];
         (0..n)
             .map(|at| {
-                let len = rng.index(13);
-                ((0..len).map(|_| alphabet[rng.index(alphabet.len())]).collect(), at)
+                let len = rng.next_u64() as usize % (13);
+                (
+                    (0..len)
+                        .map(|_| alphabet[rng.next_u64() as usize % (alphabet.len())])
+                        .collect(),
+                    at,
+                )
             })
             .collect()
     }

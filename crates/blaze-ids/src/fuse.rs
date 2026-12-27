@@ -12,18 +12,8 @@
 //! The keys must already be uniform (the first word of a BLAKE3 key is). The hash is
 //! [`mix`] of the key plus the seed, a bijection, so distinct keys never share a hash.
 
-use blaze_int::splitmix::SplitMixExt;
-use blaze_own::BoxSliceCompat;
-use core::alloc::Allocator;
-
-use blaze_int::Int;
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use std::vec::Vec as OwnVec;
-use std::vec::Vec as CapVec;
-
 use rand_xoshiro::SplitMix64;
-use blaze_int::splitmix::mix;
+use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
 #[cfg(test)]
 mod tests;
@@ -37,7 +27,7 @@ const TRIES_PER_SIZE: u32 = 16;
 /// How a filter starts its encoding: `seed`, segment length, segment count, fingerprints.
 pub const HEADER: usize = 16;
 
-/// Why [`Fuse8::decode_in`] refused bytes: each a way the bytes are not ones a build makes.
+/// Why [`Fuse8::decode`] refused bytes: each a way the bytes are not ones a build makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FuseError {
     /// Fewer bytes than [`HEADER`].
@@ -72,20 +62,19 @@ impl core::fmt::Display for FuseError {
     }
 }
 
-/// The filter, its fingerprints in `A`, the allocator its maker names ([`Fuse8::of_in`],
-/// [`Fuse8::decode_in`]).
+/// The filter and its fingerprints.
 #[derive(Clone)]
-pub struct Fuse8<A: Allocator> {
+pub struct Fuse8 {
     seed: u64,
     segment_length: u32,
     /// Slots the first of a key's three slots falls in: the segment count times its length.
     first_slots: u32,
     /// `first_slots` plus two segments.
-    fingerprints: std::boxed::Box<[u8], A>,
+    fingerprints: Box<[u8]>,
 }
 
-impl<A: Allocator, B: Allocator> PartialEq<Fuse8<B>> for Fuse8<A> {
-    fn eq(&self, other: &Fuse8<B>) -> bool {
+impl PartialEq for Fuse8 {
+    fn eq(&self, other: &Fuse8) -> bool {
         self.seed == other.seed
             && self.segment_length == other.segment_length
             && self.first_slots == other.first_slots
@@ -93,45 +82,42 @@ impl<A: Allocator, B: Allocator> PartialEq<Fuse8<B>> for Fuse8<A> {
     }
 }
 
-impl<A: Allocator> Eq for Fuse8<A> {}
+impl Eq for Fuse8 {}
 
-impl<A: Allocator> core::fmt::Debug for Fuse8<A> {
+impl core::fmt::Debug for Fuse8 {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "Fuse8 {{ seed: {:#x}, {} bytes }}", self.seed, self.fingerprints.len())
     }
 }
 
-impl<A: Allocator + Clone> Fuse8<A> {
-    /// The filter of `keys`, its fingerprints and a build's scratch in `alloc`; a key given
+impl Fuse8 {
+    /// The filter of `keys`; a key given
     /// twice is in it once.
     ///
     /// # Panics
     /// Panics if the filter outgrows its 32-bit slot space or addressable storage.
-    pub fn of_in(keys: &[u64], alloc: A) -> Fuse8<A> {
-        // alloc: a build's scratch, the keys sorted once per build
-        let erased = Erased::new(&alloc);
-        let cx = erased.handle();
-        let mut keys = {  <[_]>::to_vec(keys) };
+    pub fn of(keys: &[u64]) -> Fuse8 {
+        let mut keys = { <[_]>::to_vec(keys) };
         keys.sort_unstable();
         keys.dedup();
         let (segment_length, mut segments) = match sizes(keys.len()) {
             Ok(size) => size,
             Err(error) => panic!("filter size exceeds its u32 slot space: {error:?}"),
         };
-        let mut seeds = SplitMix64::new(SEEDS);
+        let mut seeds = SplitMix64::seed_from_u64(SEEDS);
         let mut failed: u32 = 0;
         loop {
-            let Some((first_slots, total_slots)) = checked_slot_counts(segments, segment_length) else {
+            let Some((first_slots, total_slots)) = checked_slot_counts(segments, segment_length)
+            else {
                 panic!("filter slot count must fit in u32");
             };
             let mut filter = Fuse8 {
                 seed: seeds.next_u64(),
                 segment_length,
                 first_slots,
-                // alloc: the filter's fingerprints, once per seed tried
-                fingerprints: crate::boxed_table(total_slots as usize, alloc.clone(), || 0),
+                fingerprints: crate::boxed_table(total_slots as usize, || 0),
             };
-            let filled = { let alloc = cx; filter.fill(keys.as_slice(), alloc) };
+            let filled = filter.fill(keys.as_slice());
             if filled {
                 return filter;
             }
@@ -144,10 +130,10 @@ impl<A: Allocator + Clone> Fuse8<A> {
         }
     }
 
-    /// The filter `bytes` encode, all of them, its fingerprints copied into `alloc`; refused,
+    /// The filter `bytes` encode, all of them, with copied fingerprints; refused,
     /// saying why, unless its sizes are ones a build makes and its fingerprints are exactly as
     /// long as they say.
-    pub fn decode_in(bytes: &[u8], alloc: A) -> Result<Fuse8<A>, FuseError> {
+    pub fn decode(bytes: &[u8]) -> Result<Fuse8, FuseError> {
         let Some((header, fingerprints)) = crate::split_prefix::<HEADER>(bytes) else {
             return Err(FuseError::ShortHeader);
         };
@@ -166,14 +152,14 @@ impl<A: Allocator + Clone> Fuse8<A> {
             return Err(FuseError::FingerprintLength);
         }
         // alloc: the decoded filter owns its fingerprints, once per filter received
-        let fingerprints = std::boxed::Box::from_slice_in(fingerprints, alloc);
+        let fingerprints = Box::from(fingerprints);
         Ok(Fuse8 { seed, segment_length, first_slots, fingerprints })
     }
 }
 
-impl<A: Allocator> Fuse8<A> {
+impl Fuse8 {
     /// Its encoding, appended to `out`: [`HEADER`] bytes, then the fingerprints.
-    pub fn encode_into(&self, out: &mut OwnVec<u8, impl Allocator>) {
+    pub fn encode_into(&self, out: &mut Vec<u8>) {
         out.reserve(self.encoded_len());
         out.extend_from_slice(&self.seed.to_le_bytes());
         out.extend_from_slice(&self.segment_length.to_le_bytes());
@@ -206,24 +192,24 @@ impl<A: Allocator> Fuse8<A> {
     /// other two one and two segments on, moved within their segment by other bits of it.
     #[inline]
     fn slots(&self, hash: u64) -> [usize; 3] {
-        let first = ((u128::from(hash) * u128::from(self.first_slots)) >> 64).truncate_to::<u32>();
+        let first = ((u128::from(hash) * u128::from(self.first_slots)) >> 64) as u32;
         let length = self.segment_length;
         let mask = length - 1;
         // The high product is below first_slots. XOR changes only the in-segment
         // offset, so all three indices fit the validated usize fingerprint length.
         [
             (first as usize),
-            (((first + length) ^ ((hash >> 18).truncate_to::<u32>() & mask)) as usize),
-            (((first + 2 * length) ^ (hash.truncate_to::<u32>() & mask)) as usize),
+            (((first + length) ^ (((hash >> 18) as u32) & mask)) as usize),
+            (((first + 2 * length) ^ ((hash as u32) & mask)) as usize),
         ]
     }
 
     /// Sets the fingerprints so each of `keys` (distinct) is in it; false when its hashes
     /// under this seed do not peel.
-    fn fill(&mut self, keys: &[u64], alloc: Alloc<'_>) -> bool {
+    fn fill(&mut self, keys: &[u64]) -> bool {
         let slots = self.fingerprints.len();
         // alloc: a build's scratch, once per seed tried
-        let mut hashes = CapVec::with_capacity(keys.len());
+        let mut hashes = Vec::with_capacity(keys.len());
         for &key in keys {
             hashes.push(mix(key.wrapping_add(self.seed)));
         }
@@ -232,9 +218,9 @@ impl<A: Allocator> Fuse8<A> {
         // Per slot: the keys hashing to it times four, plus the xor of which of each key's
         // three slots it is; and the xor of their hashes, which is the key's when one is left.
         // alloc: a build's scratch, once per seed tried
-        let mut count = CapVec::from_iter(core::iter::repeat_n(0u8, slots));
+        let mut count = Vec::from_iter(core::iter::repeat_n(0u8, slots));
         // alloc: a build's scratch, once per seed tried
-        let mut xor = CapVec::from_iter(core::iter::repeat_n(0u64, slots));
+        let mut xor = Vec::from_iter(core::iter::repeat_n(0u64, slots));
         for &hash in hashes.iter() {
             for (which, at) in (0u8..).zip(self.slots(hash)) {
                 let Some(degree) = count.get_mut(at) else { return false };
@@ -247,14 +233,14 @@ impl<A: Allocator> Fuse8<A> {
             }
         }
         // alloc: a build's scratch, once per seed tried
-        let mut alone = CapVec::new();
+        let mut alone = Vec::new();
         for (at, &degree) in (0..u32::MAX).zip(count.iter()) {
             if degree >> 2 == 1 {
                 alone.push(at);
             }
         }
         // alloc: a build's scratch, once per seed tried
-        let mut peeled = CapVec::with_capacity(keys.len());
+        let mut peeled = Vec::with_capacity(keys.len());
         while let Some(at) = alone.pop() {
             let Ok(at) = usize::try_from(at) else { return false };
             let Some(&degree) = count.get(at) else { return false };
@@ -300,7 +286,14 @@ impl<A: Allocator> Fuse8<A> {
 
 #[inline]
 fn fingerprint(hash: u64) -> u8 {
-    (hash ^ (hash >> 32)).truncate_to::<u8>()
+    (hash ^ (hash >> 32)) as u8
+}
+
+#[inline]
+fn mix(mut value: u64) -> u64 {
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ (value >> 31)
 }
 
 /// The peel stack uses u32 indices, including for the two trailing segments.

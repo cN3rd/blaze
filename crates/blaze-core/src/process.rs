@@ -13,7 +13,10 @@
 //! `Finish` dropped unreaped) is named, with what waits for its exit, by whoever asks.
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[expect(unsafe_code, reason = "adopt descriptors and pass live argument buffers to vfork or posix_spawn")]
+#[expect(
+    unsafe_code,
+    reason = "adopt descriptors and pass live argument buffers to vfork or posix_spawn"
+)]
 mod spawn;
 
 pub mod linked;
@@ -21,10 +24,8 @@ pub mod linked;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
 
-use blaze_own::AllocFailure;
-use blaze_own::cap;
-use rustix::io::Errno;
 use libc::pid_t;
+use rustix::io::Errno;
 use std::{
     fmt, io,
     path::PathBuf,
@@ -32,19 +33,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-use parking_lot::Mutex;
 use crate::Tag;
+use parking_lot::Mutex;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::raw::{PollEvents, PollFd};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::{Command, Confine, Confined, Exit, Sandbox};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::{
     os::fd::OwnedFd,
     path::Path,
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::{Command, Confine, Confined, Exit, Sandbox};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 static RUNS: AtomicU64 = AtomicU64::new(0);
@@ -193,8 +197,7 @@ impl fmt::Display for Unreaped {
 /// Every child started and not yet reaped, oldest first, each with what waits for it and
 /// whether it already exited: a zombie whose waiter is an effect says its driver's loop
 /// stopped polling. Reads each child's state without reaping it.
-/// Release the report with the same allocator that created it.
-pub fn unreaped() -> Result<cap::Vec<Unreaped>, AllocFailure> {
+pub fn unreaped() -> Result<Vec<Unreaped>, std::collections::TryReserveError> {
     let now = Instant::now();
     let listed: Vec<(pid_t, PathBuf, Waiter, Duration)> = (CHILDREN.lock().iter())
         .map(|it| {
@@ -202,7 +205,8 @@ pub fn unreaped() -> Result<cap::Vec<Unreaped>, AllocFailure> {
         }) // clone: the program's path, out of the lock, once per report
         .collect(); // alloc: a stall report's list, once per report
     // Query the kernel and call the report allocator only after releasing the list lock.
-    let mut report = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(listed.len())?;
+    let mut report = Vec::new();
+    report.try_reserve_exact(listed.len())?;
     for (pid, program, waiter, age) in listed {
         let state = match crate::raw::has_exited(pid) {
             Ok(true) => State::Exited,
@@ -369,7 +373,9 @@ pub(crate) fn start(
                 let error = match reap(pid) {
                     Ok(_) => error,
                     // alloc: an error path.
-                    Err(reap_error) => io::Error::other(format!("{error}; reaping {pid}: {reap_error}")),
+                    Err(reap_error) => {
+                        io::Error::other(format!("{error}; reaping {pid}: {reap_error}"))
+                    }
                 };
                 return Err(removing(error));
             }
@@ -409,12 +415,7 @@ impl Finish {
     /// Reaps `pid`, which has exited (a zombie, so its pid is no one else's), and says how it
     /// ended from what `wait4` said of it and what it wrote. Asks its sandbox what it read,
     /// and removes what was made for it.
-    pub(crate) fn exited(
-        self,
-        pid: pid_t,
-        stdout: Vec<u8>,
-        stderr: Vec<u8>,
-    ) -> io::Result<Exit> {
+    pub(crate) fn exited(self, pid: pid_t, stdout: Vec<u8>, stderr: Vec<u8>) -> io::Result<Exit> {
         debug_assert_eq!(pid, self.listed.pid, "a child's `Finish` reaps that child");
         // Before the reap: the footprint watch signals the pid, which a reap frees for reuse.
         let limited = match self.limit {
@@ -454,8 +455,15 @@ impl Finish {
             true => (None, Some(libc::WTERMSIG(status))),
             false => (Some(libc::WEXITSTATUS(status)), None),
         };
-        let (peak_rss, user, system, minor_faults, major_faults, voluntary_switches, involuntary_switches) =
-            rusage_fields(&rusage);
+        let (
+            peak_rss,
+            user,
+            system,
+            minor_faults,
+            major_faults,
+            voluntary_switches,
+            involuntary_switches,
+        ) = rusage_fields(&rusage);
         let peak_memory = peak_rss.max(limited);
         if crate::reaped::observed() {
             crate::reaped::report(&crate::reaped::Reaped {
@@ -517,7 +525,15 @@ fn rusage_fields(rusage: &libc::rusage) -> (u64, Duration, Duration, u64, u64, u
     let user = cpu_duration(user_sec, user_usec);
     let system = cpu_duration(system_sec, system_usec);
     // `rest` is `ru_ixrss`..=`ru_nivcsw`: minflt=3, majflt=4, nvcsw=11, nivcsw=12.
-    (peak_rss, user, system, count(rusage.ru_minflt.into()), count(rusage.ru_majflt.into()), count(rusage.ru_nvcsw.into()), count(rusage.ru_nivcsw.into()))
+    (
+        peak_rss,
+        user,
+        system,
+        count(rusage.ru_minflt.into()),
+        count(rusage.ru_majflt.into()),
+        count(rusage.ru_nvcsw.into()),
+        count(rusage.ru_nivcsw.into()),
+    )
 }
 
 /// Extracts `(peak_rss, user, system, minor_faults, major_faults, nvcsw, nivcsw)` from `rusage`.
@@ -528,7 +544,15 @@ fn rusage_fields(rusage: &libc::rusage) -> (u64, Duration, Duration, u64, u64, u
     let user = cpu_duration(rusage.ru_utime.tv_sec.into(), rusage.ru_utime.tv_usec.into());
     let system = cpu_duration(rusage.ru_stime.tv_sec.into(), rusage.ru_stime.tv_usec.into());
     // `rest` is `ru_nswap`..=`ru_nivcsw`: nvcsw=6, nivcsw=7.
-    (peak_rss, user, system, count(rusage.ru_minflt.into()), count(rusage.ru_majflt.into()), count(rusage.ru_nvcsw.into()), count(rusage.ru_nivcsw.into()))
+    (
+        peak_rss,
+        user,
+        system,
+        count(rusage.ru_minflt.into()),
+        count(rusage.ru_majflt.into()),
+        count(rusage.ru_nvcsw.into()),
+        count(rusage.ru_nivcsw.into()),
+    )
 }
 
 /// Reaps `pid`, waiting until it has exited: its status and what it used. The one reap of a
@@ -681,9 +705,15 @@ pub(crate) fn communicate(
                     let Some(fd) = output.as_ref() else { continue };
                     match crate::raw::read(fd.as_fd(), &mut chunk) {
                         Ok(0) => *output = None,
-                        Ok(read) => said.get_mut(at).ok_or_else(invalid)?
+                        Ok(read) => said
+                            .get_mut(at)
+                            .ok_or_else(invalid)?
                             .extend_from_slice(chunk.get(..read).ok_or_else(invalid)?),
-                        Err(error) if matches!(error.kind(), io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock) => {}
+                        Err(error)
+                            if matches!(
+                                error.kind(),
+                                io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                            ) => {}
                         Err(_) => *output = None,
                     }
                 }

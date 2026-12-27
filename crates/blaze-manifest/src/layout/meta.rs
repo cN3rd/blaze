@@ -21,13 +21,18 @@
 //! - `license-file`: the normalized relative path;
 //! - every other key: the string as written (`rust-version` too: `1.70` stays `1.70`).
 
-use blaze_own::Alloc;
-
-use super::Text;
-
 /// The `[package]` keys whose values cargo gives a crate as `CARGO_PKG_*`, in the order of
 /// [`PackageMeta`]'s values and [`PackageMetaVars::NAMES`].
-pub const META_KEYS: [&str; 8] = ["authors", "description", "homepage", "license", "license-file", "readme", "repository", "rust-version"];
+pub const META_KEYS: [&str; 8] = [
+    "authors",
+    "description",
+    "homepage",
+    "license",
+    "license-file",
+    "readme",
+    "repository",
+    "rust-version",
+];
 
 /// The index of `license-file` in [`META_KEYS`].
 pub(super) const LICENSE_FILE: usize = 4;
@@ -43,34 +48,29 @@ pub(super) const DEFAULT_READMES: [&str; 3] = ["README.md", "README.txt", "READM
 /// A package's metadata values, in [`META_KEYS`]' order: see the module's doc. `""` is a key
 /// the manifest does not state.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct PackageMeta<'a> {
-    values: [Text<'a>; 8],
+pub struct PackageMeta {
+    values: [String; 8],
 }
 
-impl<'a> PackageMeta<'a> {
+impl PackageMeta {
     /// The metadata of these values, in [`META_KEYS`]' order.
-    pub fn new(values: [Text<'a>; 8]) -> PackageMeta<'a> {
+    pub fn new(values: [String; 8]) -> PackageMeta {
         PackageMeta { values }
     }
 
     /// The metadata of a package that states none of the keys: every value `""`.
-    pub fn unstated(alloc: Alloc<'a>) -> PackageMeta<'a> {
+    pub fn unstated() -> PackageMeta {
         PackageMeta { values: core::array::from_fn(|_| String::new()) }
     }
 
     /// The values, in [`META_KEYS`]' order.
-    pub fn values(&self) -> &[Text<'a>; 8] {
+    pub fn values(&self) -> &[String; 8] {
         &self.values
     }
 
     /// The values as the variables a crate reads them by.
     pub fn vars(&self) -> PackageMetaVars<'_> {
         PackageMetaVars::from_values(self.values.each_ref().map(|value| value.as_str()))
-    }
-
-    /// This metadata copied into `alloc`.
-    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> PackageMeta<'b> {
-        PackageMeta { values: self.vars().values().map(|value| String::from(value)) }
     }
 }
 
@@ -112,18 +112,54 @@ impl<'s> PackageMetaVars<'s> {
 
     /// The variables of these values, in [`META_KEYS`]' order.
     pub fn from_values(v: [&'s str; 8]) -> PackageMetaVars<'s> {
-        let [authors, description, homepage, license, license_file, readme, repository, rust_version] = v;
-        PackageMetaVars { authors, description, homepage, license, license_file, readme, repository, rust_version }
+        let [
+            authors,
+            description,
+            homepage,
+            license,
+            license_file,
+            readme,
+            repository,
+            rust_version,
+        ] = v;
+        PackageMetaVars {
+            authors,
+            description,
+            homepage,
+            license,
+            license_file,
+            readme,
+            repository,
+            rust_version,
+        }
     }
 
     /// The values, in [`META_KEYS`]' order.
     pub fn values(self) -> [&'s str; 8] {
-        [self.authors, self.description, self.homepage, self.license, self.license_file, self.readme, self.repository, self.rust_version]
+        [
+            self.authors,
+            self.description,
+            self.homepage,
+            self.license,
+            self.license_file,
+            self.readme,
+            self.repository,
+            self.rust_version,
+        ]
     }
 
     /// Each variable with its value, in [`Self::NAMES`]' order.
     pub fn pairs(self) -> [(&'static str, &'s str); 8] {
-        let [authors, description, homepage, license, license_file, readme, repository, rust_version] = Self::NAMES;
+        let [
+            authors,
+            description,
+            homepage,
+            license,
+            license_file,
+            readme,
+            repository,
+            rust_version,
+        ] = Self::NAMES;
         [
             (authors, self.authors),
             (description, self.description),
@@ -142,10 +178,12 @@ impl<'s> PackageMetaVars<'s> {
 /// common prefix, then the rest of `to`. What cargo's `resolve_relative_path` gives an
 /// inherited `readme` or `license-file` (`pathdiff::diff_paths(ws_root.join(path),
 /// package_root)`).
-pub fn relative_to<'a>(to: &str, from: &str, alloc: Alloc<'a>) -> Text<'a> {
+pub fn relative_to(to: &str, from: &str) -> String {
     let parts = |s: &'_ str| s.split('/').filter(|p| !p.is_empty()).count();
     let mut common = 0;
-    for (a, b) in to.split('/').filter(|p| !p.is_empty()).zip(from.split('/').filter(|p| !p.is_empty())) {
+    for (a, b) in
+        to.split('/').filter(|p| !p.is_empty()).zip(from.split('/').filter(|p| !p.is_empty()))
+    {
         if a != b {
             break;
         }

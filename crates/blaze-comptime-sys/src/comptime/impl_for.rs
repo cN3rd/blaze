@@ -9,16 +9,16 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
+use alloc::{
+    collections::{BTreeMap, TryReserveError},
+    vec::Vec,
+};
 use core::fmt;
 
 use crate::comptime::{len64, wide};
 
+use super::types::TextHead;
 use blake3::Hasher;
-use blaze_own::cap::{BTreeMap, Vec as CapVec};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::TextHead;
 
 use crate::comptime::types::{
     ComptimeType, ComptimeTypeArena, FieldVis, IdentError, TextSpan, TypeKey, strip_raw_ident,
@@ -150,19 +150,16 @@ pub enum ImplForError {
         second_field: TextHead<64>,
     },
     /// An expanded associated item collided with an explicit item already on the `impl` block.
-    CollidingExistingMethod {
-        method_name: TextHead<64>,
-        field_name: TextHead<64>,
-    },
+    CollidingExistingMethod { method_name: TextHead<64>, field_name: TextHead<64> },
     /// Expansion exceeded [`MAX_EXPANDED_ITEMS`].
     TooManyExpandedItems { count: usize, max: usize },
-    /// Explicit allocator refused growth.
+    /// Reserving storage for expanded input failed.
     AllocFailed,
 }
 
-impl From<AllocFailure> for ImplForError {
+impl From<TryReserveError> for ImplForError {
     #[inline]
-    fn from(_: AllocFailure) -> Self {
+    fn from(_: TryReserveError) -> Self {
         Self::AllocFailed
     }
 }
@@ -306,7 +303,7 @@ pub fn interpolate_and_validate_ident(
     segments: &[IdentSegment<'_>],
     field_name: &str,
     field_index: usize,
-    out_bytes: &mut CapVec<u8>
+    out_bytes: &mut Vec<u8>,
 ) -> Result<TextSpan, ImplForError> {
     let start = out_bytes.len();
     let result = append_ident(segments, field_name, field_index, out_bytes);
@@ -320,7 +317,7 @@ fn append_ident(
     segments: &[IdentSegment<'_>],
     field_name: &str,
     field_index: usize,
-    out_bytes: &mut CapVec<u8>
+    out_bytes: &mut Vec<u8>,
 ) -> Result<TextSpan, ImplForError> {
     if segments.len() > MAX_TEMPLATE_SEGMENTS {
         return Err(ImplForError::TooManyTemplateSegments { max: MAX_TEMPLATE_SEGMENTS });
@@ -330,10 +327,10 @@ fn append_ident(
     for &seg in segments {
         match seg {
             IdentSegment::Literal(lit) => {
-                out_bytes.try_extend_from_slice(lit.as_bytes())?;
+                out_bytes.extend_from_slice(lit.as_bytes());
             }
             IdentSegment::FieldProp(FieldInterpProp::Name) => {
-                out_bytes.try_extend_from_slice(raw_name.as_bytes())?;
+                out_bytes.extend_from_slice(raw_name.as_bytes());
             }
             IdentSegment::FieldProp(FieldInterpProp::Lower) => {
                 push_ascii_lower(raw_name, out_bytes)?;
@@ -363,6 +360,7 @@ fn append_ident(
     }
     let start_u32 = u32::try_from(start).map_err(|_| ImplForError::AllocFailed)?;
     let len_u32 = u32::try_from(end - start).map_err(|_| ImplForError::AllocFailed)?;
+    start_u32.checked_add(len_u32).ok_or(ImplForError::AllocFailed)?;
     Ok(TextSpan { start: start_u32, len: len_u32 })
 }
 
@@ -387,15 +385,11 @@ pub struct ExpandedAssocItem {
 
 type NameSlot = (bool, [u8; 32], usize);
 
-/// Deterministic flat expansion output of a `comptime for` block inside an `impl` block
-/// (zero stored allocators; Rule 11).
-///
-/// Keep the allocation region alive through the last access. Use the same allocator
-/// for every append and for `drop_with`, including after a failed append.
+/// Deterministic flat expansion output of a `comptime for` block inside an `impl` block.
 pub struct ExpandedAssocList {
-    items: CapVec<ExpandedAssocItem>,
-    body_keys: CapVec<[u8; 32]>,
-    text: CapVec<u8>,
+    items: Vec<ExpandedAssocItem>,
+    body_keys: Vec<[u8; 32]>,
+    text: Vec<u8>,
     names: BTreeMap<NameSlot, usize>,
     digest: [u8; 32],
 }
@@ -405,9 +399,9 @@ impl ExpandedAssocList {
     #[inline]
     pub const fn new() -> Self {
         Self {
-            items: CapVec::new(),
-            body_keys: CapVec::new(),
-            text: CapVec::new(),
+            items: Vec::new(),
+            body_keys: Vec::new(),
+            text: Vec::new(),
             names: BTreeMap::new(),
             digest: [0u8; 32],
         }
@@ -499,10 +493,9 @@ pub fn expand_impl_for(
     loop_var: &str,
     templates: &[AssocItemTemplate<'_>],
     existing_items: &[ExistingAssocItem<'_>],
-    alloc: Alloc<'_>,
 ) -> Result<ExpandedAssocList, ImplForError> {
     let mut out = ExpandedAssocList::new();
-    expand_impl_for_into(arena, target, loop_var, templates, existing_items, &mut out, alloc)?;
+    expand_impl_for_into(arena, target, loop_var, templates, existing_items, &mut out)?;
     Ok(out)
 }
 
@@ -516,11 +509,10 @@ pub fn expand_impl_for_into(
     templates: &[AssocItemTemplate<'_>],
     existing_items: &[ExistingAssocItem<'_>],
     out: &mut ExpandedAssocList,
-    alloc: Alloc<'_>,
 ) -> Result<(), ImplForError> {
     let start = out.len();
     let text_start = out.text.len();
-    if let Err(err) = append_block(arena, target, loop_var, templates, existing_items, out, alloc) {
+    if let Err(err) = append_block(arena, target, loop_var, templates, existing_items, out) {
         for i in (start..out.len()).rev() {
             let item = &out.items()[i];
             let (slot, _) = out.name_slot(item.kind, strip_raw_ident(out.item_name(item)));
@@ -543,7 +535,6 @@ fn append_block(
     templates: &[AssocItemTemplate<'_>],
     existing_items: &[ExistingAssocItem<'_>],
     out: &mut ExpandedAssocList,
-    alloc: Alloc<'_>,
 ) -> Result<(), ImplForError> {
     let Some(fields) = arena.fields_of(target) else {
         return Err(ImplForError::TargetNotAStruct { ty: target });
@@ -561,23 +552,25 @@ fn append_block(
         }
         return Ok(());
     }
-    let mut explicit = CapVec::<(bool, &str)>::new();
+    let mut explicit = Vec::<(bool, &str)>::new();
     for item in existing_items {
         explicit.push((item.kind == AssocItemKind::Type, strip_raw_ident(item.name)));
     }
     explicit.as_mut_slice().sort_unstable();
-    out.items.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
-    out.body_keys.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
+    out.items.try_reserve(added)?;
+    out.body_keys.try_reserve(added)?;
     // Store each template body once, even when thousands of fields share it.
     type Parsed<'a> = ([IdentSegment<'a>; MAX_TEMPLATE_SEGMENTS], usize, TextSpan, [u8; 32]);
-    let mut parsed_templates = CapVec::<Parsed<'_>>::new();
+    let mut parsed_templates = Vec::<Parsed<'_>>::new();
     for tmpl in templates {
         let (segments, len) = parse_ident_template(tmpl.name_template, loop_var)?;
         let body = TextSpan {
             start: u32::try_from(out.text.len()).map_err(|_| ImplForError::AllocFailed)?,
             len: u32::try_from(tmpl.body_snippet.len()).map_err(|_| ImplForError::AllocFailed)?,
         };
-        out.text.try_extend_from_slice(tmpl.body_snippet.as_bytes())?;
+        body.start.checked_add(body.len).ok_or(ImplForError::AllocFailed)?;
+        out.text.try_reserve(tmpl.body_snippet.len())?;
+        out.text.extend_from_slice(tmpl.body_snippet.as_bytes());
         let body_key = *blake3::hash(tmpl.body_snippet.as_bytes()).as_bytes();
         parsed_templates.push((segments, len, body, body_key));
     }
@@ -588,7 +581,9 @@ fn append_block(
             u32::try_from(out.text.len()).map_err(|_| ImplForError::AllocFailed)?;
         let field_name_len =
             u32::try_from(field_name.len()).map_err(|_| ImplForError::AllocFailed)?;
-        out.text.try_extend_from_slice(field_name.as_bytes())?;
+        field_name_start.checked_add(field_name_len).ok_or(ImplForError::AllocFailed)?;
+        out.text.try_reserve(field_name.len())?;
+        out.text.extend_from_slice(field_name.as_bytes());
         let source_field_name = TextSpan { start: field_name_start, len: field_name_len };
 
         for (tmpl_idx, tmpl) in templates.iter().enumerate() {
@@ -623,7 +618,8 @@ fn append_block(
                 vis: tmpl.vis,
                 name: name_span,
                 source_field_name,
-                source_field_index: u32::try_from(field_idx).map_err(|_| ImplForError::AllocFailed)?,
+                source_field_index: u32::try_from(field_idx)
+                    .map_err(|_| ImplForError::AllocFailed)?,
                 source_field_ty: field.ty,
                 source_field_ty_key: field.ty_key,
                 body_snippet: *body,
@@ -668,8 +664,7 @@ pub fn recompute_expansion_digest(out: &mut ExpandedAssocList) {
     out.extend_digest(0);
 }
 
-fn push_ascii_lower(s: &str, out: &mut CapVec<u8>) -> Result<(), AllocFailure>
-{
+fn push_ascii_lower(s: &str, out: &mut Vec<u8>) -> Result<(), TryReserveError> {
     for &b in s.as_bytes() {
         let lower = if b.is_ascii_uppercase() { b + 32 } else { b };
         out.push(lower);
@@ -681,8 +676,8 @@ fn push_separated_case(
     s: &str,
     sep: u8,
     upper: bool,
-    out: &mut CapVec<u8>
-) -> Result<(), AllocFailure> {
+    out: &mut Vec<u8>,
+) -> Result<(), TryReserveError> {
     let bytes = s.as_bytes();
     for (i, &b) in bytes.iter().enumerate() {
         if b.is_ascii_uppercase() {
@@ -716,24 +711,20 @@ mod tests {
     use super::*;
     use crate::comptime::types::{FieldDesc, PrimType, StructRepr};
 
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
-    }
-
     #[test]
     fn direct_interpolation_enforces_segment_bound_and_rolls_back_invalid_names() {
-        let alloc = test_alloc();
         {
-            let mut bytes = CapVec::new();
-            bytes.try_extend_from_slice(b"before").unwrap();
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(b"before");
             let too_many = [IdentSegment::Literal("a"); MAX_TEMPLATE_SEGMENTS + 1];
             assert!(matches!(
                 interpolate_and_validate_ident(&too_many, "x", 0, &mut bytes),
                 Err(ImplForError::TooManyTemplateSegments { .. })
             ));
-            assert!(interpolate_and_validate_ident(
-                &[IdentSegment::Literal("0")], "x", 0, &mut bytes,
-            ).is_err());
+            assert!(
+                interpolate_and_validate_ident(&[IdentSegment::Literal("0")], "x", 0, &mut bytes,)
+                    .is_err()
+            );
             assert_eq!(bytes.as_slice(), b"before");
             drop(bytes);
         }
@@ -741,20 +732,25 @@ mod tests {
 
     #[test]
     fn append_is_atomic_and_digest_tracks_source_even_for_index_names() {
-        let alloc = test_alloc();
         {
             let mut arena = ComptimeTypeArena::new();
-            let ty = arena.prim(PrimType::U32, alloc).unwrap();
-            let a = arena.register_source_struct(
-                "A", TypeKey::of_named("A"), StructRepr::Rust,
-                &[FieldDesc::pub_field("x", ty), FieldDesc::pub_field("y", ty)],
-                alloc,
-            ).unwrap();
-            let b = arena.register_source_struct(
-                "B", TypeKey::of_named("B"), StructRepr::Rust,
-                &[FieldDesc::pub_field("y", ty), FieldDesc::pub_field("x", ty)],
-                alloc,
-            ).unwrap();
+            let ty = arena.prim(PrimType::U32).unwrap();
+            let a = arena
+                .register_source_struct(
+                    "A",
+                    TypeKey::of_named("A"),
+                    StructRepr::Rust,
+                    &[FieldDesc::pub_field("x", ty), FieldDesc::pub_field("y", ty)],
+                )
+                .unwrap();
+            let b = arena
+                .register_source_struct(
+                    "B",
+                    TypeKey::of_named("B"),
+                    StructRepr::Rust,
+                    &[FieldDesc::pub_field("y", ty), FieldDesc::pub_field("x", ty)],
+                )
+                .unwrap();
             let get = AssocItemTemplate {
                 kind: AssocItemKind::Fn,
                 vis: FieldVis::Pub,
@@ -762,25 +758,24 @@ mod tests {
                 body_snippet: "(&self) -> u32 { self.[f] }",
             };
             let mut out = ExpandedAssocList::new();
-            expand_impl_for_into(&arena, a, "f", &[get], &[], &mut out, alloc).unwrap();
+            expand_impl_for_into(&arena, a, "f", &[get], &[], &mut out).unwrap();
             let original = out.digest();
             assert_ne!(original, [0; 32]);
             assert_eq!(out.items()[0].body_snippet, out.items()[1].body_snippet);
-            let reordered = expand_impl_for(&arena, b, "f", &[get], &[], alloc).unwrap();
+            let reordered = expand_impl_for(&arena, b, "f", &[get], &[]).unwrap();
             assert_ne!(original, reordered.digest());
             let len = out.text.len();
             let set = AssocItemTemplate { name_template: "set_{f.name}", ..get };
-            let conflict = AssocItemTemplate {
-                kind: AssocItemKind::Const, name_template: "r#get_0", ..get
-            };
+            let conflict =
+                AssocItemTemplate { kind: AssocItemKind::Const, name_template: "r#get_0", ..get };
             assert!(matches!(
-                expand_impl_for_into(&arena, b, "f", &[set, conflict], &[], &mut out, alloc),
+                expand_impl_for_into(&arena, b, "f", &[set, conflict], &[], &mut out),
                 Err(ImplForError::CollidingMethodName { .. })
             ));
             assert_eq!(out.len(), 2);
             assert_eq!(out.text.len(), len);
             assert_eq!(out.digest(), original);
-            expand_impl_for_into(&arena, b, "f", &[set], &[], &mut out, alloc).unwrap();
+            expand_impl_for_into(&arena, b, "f", &[set], &[], &mut out).unwrap();
             let appended = out.digest();
             assert_ne!(appended, original);
             recompute_expansion_digest(&mut out);
@@ -793,21 +788,16 @@ mod tests {
 
     #[test]
     fn expands_getters_and_setters_with_checked_ident_interpolation() {
-        let alloc = test_alloc();
         {
             let mut arena = ComptimeTypeArena::new();
-            let u64_ty = arena.prim(PrimType::U64, alloc).unwrap();
-            let f32_ty = arena.prim(PrimType::F32, alloc).unwrap();
+            let u64_ty = arena.prim(PrimType::U64).unwrap();
+            let f32_ty = arena.prim(PrimType::F32).unwrap();
             let user_ty = arena
                 .register_source_struct(
                     "User",
                     TypeKey::of_named("app::User"),
                     StructRepr::Rust,
-                    &[
-                        FieldDesc::pub_field("id", u64_ty),
-                        FieldDesc::pub_field("score", f32_ty),
-                    ],
-                    alloc,
+                    &[FieldDesc::pub_field("id", u64_ty), FieldDesc::pub_field("score", f32_ty)],
                 )
                 .unwrap();
 
@@ -831,8 +821,7 @@ mod tests {
                 // Type namespace item with same name as field `id` must NOT falsely collide with `fn id`.
                 ExistingAssocItem { kind: AssocItemKind::Type, name: "id" },
             ];
-            let expanded =
-                expand_impl_for(&arena, user_ty, "f", &templates, &existing, alloc).unwrap();
+            let expanded = expand_impl_for(&arena, user_ty, "f", &templates, &existing).unwrap();
             assert_eq!(expanded.len(), 4);
             let names: [&str; 4] = [
                 expanded.item_name(&expanded.items()[0]),
@@ -845,8 +834,7 @@ mod tests {
             assert_eq!(expanded.items()[2].source_field_ty, f32_ty);
 
             // Deterministic digest across repeated identical expansions; editing body changes digest.
-            let expanded2 =
-                expand_impl_for(&arena, user_ty, "f", &templates, &existing, alloc).unwrap();
+            let expanded2 = expand_impl_for(&arena, user_ty, "f", &templates, &existing).unwrap();
             assert_eq!(expanded.digest(), expanded2.digest());
 
             let edited_templates = [
@@ -859,7 +847,7 @@ mod tests {
                 templates[1],
             ];
             let expanded_edited =
-                expand_impl_for(&arena, user_ty, "f", &edited_templates, &existing, alloc).unwrap();
+                expand_impl_for(&arena, user_ty, "f", &edited_templates, &existing).unwrap();
             assert_ne!(expanded.digest(), expanded_edited.digest());
 
             drop(expanded_edited);
@@ -871,10 +859,9 @@ mod tests {
 
     #[test]
     fn rejects_invalid_and_colliding_generated_method_names() {
-        let alloc = test_alloc();
         {
             let mut arena = ComptimeTypeArena::new();
-            let u32_ty = arena.prim(PrimType::U32, alloc).unwrap();
+            let u32_ty = arena.prim(PrimType::U32).unwrap();
             let s_ty = arena
                 .register_source_struct(
                     "Weird",
@@ -884,7 +871,6 @@ mod tests {
                         FieldDesc::pub_field("fooBar", u32_ty),
                         FieldDesc::pub_field("foo_bar", u32_ty),
                     ],
-                    alloc,
                 )
                 .unwrap();
 
@@ -900,7 +886,6 @@ mod tests {
                     body_snippet: "(&self) -> u32 { 0 }",
                 }],
                 &[],
-                alloc,
             )
             .unwrap_err();
             assert!(matches!(
@@ -923,7 +908,6 @@ mod tests {
                     body_snippet: "(&self) -> u32 { 0 }",
                 }],
                 &[ExistingAssocItem { kind: AssocItemKind::Fn, name: "r#fooBar" }],
-                alloc,
             )
             .unwrap_err();
             assert!(matches!(
@@ -944,7 +928,6 @@ mod tests {
                     body_snippet: "(&self) -> u32 { 0 }",
                 }],
                 &[],
-                alloc,
             )
             .unwrap_err();
             assert!(matches!(
@@ -962,7 +945,6 @@ mod tests {
                     TypeKey::of_named("app::Kw"),
                     StructRepr::Rust,
                     &[FieldDesc::pub_field("r#match", u32_ty)],
-                    alloc,
                 )
                 .unwrap();
             let err_kw = expand_impl_for(
@@ -976,7 +958,6 @@ mod tests {
                     body_snippet: "(&self) -> u32 { 0 }",
                 }],
                 &[],
-                alloc,
             )
             .unwrap_err();
             assert!(matches!(

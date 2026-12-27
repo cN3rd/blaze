@@ -18,7 +18,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::{
-    Broke, Capped, Counts, Duration, Effect, Ended, Failed, Fault, Fnv1a64, Given, GivenError,
+    Broke, Capped, Counts, Duration, Effect, Ended, FNV_OFFSET, Failed, Fault, Given, GivenError,
     LINE_MOST, Name, Plan, Replay, Run, Seeds, Sim, Trace, World, fmt, one, run,
 };
 use crate::{Done, Driver, FileName, Tag, sim::Faults, wait::Deadline};
@@ -27,16 +27,16 @@ use crate::{Done, Driver, FileName, Tag, sim::Faults, wait::Deadline};
 fn capped_hash_ignores_formatter_boundaries() {
     fn render(parts: &[&str]) -> (String, usize, u64) {
         let mut text = String::new();
-        let mut line = Capped { out: &mut text, room: 2, more: 0, hash: Fnv1a64::new() };
+        let mut line = Capped { out: &mut text, room: 2, more: 0, hash: FNV_OFFSET };
         for part in parts {
             crate::ok(fmt::Write::write_str(&mut line, part));
         }
-        let (more, hash) = (line.more, line.hash.get());
+        let (more, hash) = (line.more, line.hash);
         (text, more, hash)
     }
     let whole = render(&["aλ0123456789"]);
     assert_eq!(whole, render(&["a", "λ01", "", "234567", "89"]));
-    assert_eq!(whole, (String::from("a"), 12, blaze_fnv::fnv1a_64("λ0123456789".as_bytes())));
+    assert_eq!(whole, (String::from("a"), 12, 0x492d_67dd_dcbf_1699));
 }
 
 const RECORD: usize = 8;
@@ -134,7 +134,8 @@ fn ledger(machine: &mut Machine) -> Result<(), Stop> {
         // clone: the effect's name, a refcount.
         machine.call(|tag| Effect::Append { file: log.clone(), bytes, tag })?;
         // clone: the effects' names, refcounts.
-        let sync = |machine: &mut Machine| machine.call(|tag| Effect::Sync { file: log.clone(), tag });
+        let sync =
+            |machine: &mut Machine| machine.call(|tag| Effect::Sync { file: log.clone(), tag });
         let count = |machine: &mut Machine| {
             let bytes = (record + 1).to_le_bytes().to_vec();
             machine.call(|tag| Effect::Write { file: commit.clone(), bytes, tag })
@@ -227,7 +228,10 @@ fn the_ledger_passes_every_default_seed() {
 fn the_oracle_catches_a_commit_before_its_sync() {
     let (failed, broke) = caught(Plant::CommitBeforeSync, Seeds::DEFAULT);
     eprintln!("{failed}");
-    assert!(broke.verdict.as_ref().is_err_and(|it| it.why.contains("committed is lost or torn")), "{failed}");
+    assert!(
+        broke.verdict.as_ref().is_err_and(|it| it.why.contains("committed is lost or torn")),
+        "{failed}"
+    );
     assert!(matches!(failed, Failed::Seed { replay: Replay::Same, .. }), "{failed}");
 }
 
@@ -236,8 +240,14 @@ fn the_oracle_catches_a_commit_before_its_sync() {
 fn the_oracle_catches_a_failed_sync_ignored() {
     let (failed, broke) = caught(Plant::FailedSyncIgnored, Seeds::DEFAULT);
     eprintln!("{failed}");
-    assert!(broke.verdict.as_ref().is_err_and(|it| it.why.contains("committed is lost or torn")), "{failed}");
-    assert!(broke.counts.failures > 0 && broke.counts.cuts > 0, "it takes a failed sync and a cut: {failed}");
+    assert!(
+        broke.verdict.as_ref().is_err_and(|it| it.why.contains("committed is lost or torn")),
+        "{failed}"
+    );
+    assert!(
+        broke.counts.failures > 0 && broke.counts.cuts > 0,
+        "it takes a failed sync and a cut: {failed}"
+    );
     assert!(matches!(failed, Failed::Seed { replay: Replay::Same, .. }), "{failed}");
 }
 
@@ -278,7 +288,8 @@ fn one_seed_twice_is_one_trace() {
         }
     }
     // And another seed is another run: the trace is the seed's, not the program's alone.
-    let traces: Vec<String> = (0..64).map(|seed| one(seed, &Seeds::DEFAULT, &mut boot(Plant::None)).trace).collect();
+    let traces: Vec<String> =
+        (0..64).map(|seed| one(seed, &Seeds::DEFAULT, &mut boot(Plant::None)).trace).collect();
     let distinct = traces.iter().collect::<std::collections::BTreeSet<_>>().len();
     assert!(distinct > 32, "{distinct} distinct traces of 64 seeds");
 }
@@ -289,13 +300,15 @@ fn one_seed_twice_is_one_trace() {
 fn without_crashes_no_power_is_cut() {
     let seeds = Seeds::DEFAULT.without(Fault::Crashes);
     for plant in [Plant::None, Plant::CommitBeforeSync, Plant::FailedSyncIgnored] {
-        let passed = run(seeds, Given::NOTHING, NAME, boot(plant)).unwrap_or_else(|failed| panic!("{failed}"));
+        let passed = run(seeds, Given::NOTHING, NAME, boot(plant))
+            .unwrap_or_else(|failed| panic!("{failed}"));
         assert_eq!((passed.seeds, passed.counts.cuts), (256, 0), "{plant:?}");
         assert!(passed.counts.failures > 0, "{plant:?}: {passed:?}");
     }
     // And with failures left out too, nothing is injected: every seed is one start.
     let kind = seeds.without(Fault::IoFailures);
-    let passed = run(kind, Given::NOTHING, NAME, boot(Plant::None)).unwrap_or_else(|failed| panic!("{failed}"));
+    let passed = run(kind, Given::NOTHING, NAME, boot(Plant::None))
+        .unwrap_or_else(|failed| panic!("{failed}"));
     assert_eq!((passed.starts, passed.counts.failures, passed.counts.cuts), (256, 0, 0));
 }
 
@@ -339,7 +352,8 @@ fn what_is_given_is_typed_or_refused() {
         assert!(refused.to_string().contains("BLAZE_SIM_SEEDS="), "{refused}");
     }
     let given = Given { seed: None, count: Some(9) };
-    let passed = run(Seeds::DEFAULT, given, NAME, boot(Plant::None)).unwrap_or_else(|failed| panic!("{failed}"));
+    let passed = run(Seeds::DEFAULT, given, NAME, boot(Plant::None))
+        .unwrap_or_else(|failed| panic!("{failed}"));
     assert_eq!(passed.seeds, 9);
 }
 
@@ -370,16 +384,23 @@ fn a_run_that_tests_nothing_and_one_that_never_ends_well_fail_by_name() {
         idle,
         Failed::Idle { package: "blaze-core".to_owned(), test: NAME.test.to_owned(), seeds: 256 }
     );
-    assert!(idle.to_string().contains("asked the simulation for nothing in any of its 256 seeds"), "{idle}");
+    assert!(
+        idle.to_string().contains("asked the simulation for nothing in any of its 256 seeds"),
+        "{idle}"
+    );
 
-    let gave_up = run(Seeds::DEFAULT, Given::NOTHING, NAME, fixed(Ended::GaveUp("no room".to_owned()))).unwrap_err();
+    let gave_up =
+        run(Seeds::DEFAULT, Given::NOTHING, NAME, fixed(Ended::GaveUp("no room".to_owned())))
+            .unwrap_err();
     let broke = crate::some(gave_up.broke());
     let why = &broke.verdict.as_ref().unwrap_err().why;
     assert_eq!(why, "with no fault left to blame, the program gave up: no room");
     // Bounded: at most `restarts_most` starts under faults, and the one after they heal.
     assert!(broke.starts <= Seeds::DEFAULT.restarts_most + 1, "{gave_up}");
 
-    let panicked = run(Seeds::DEFAULT, Given::NOTHING, NAME, fixed(Ended::Panicked("boom".to_owned()))).unwrap_err();
+    let panicked =
+        run(Seeds::DEFAULT, Given::NOTHING, NAME, fixed(Ended::Panicked("boom".to_owned())))
+            .unwrap_err();
     let broke = crate::some(panicked.broke());
     assert_eq!(broke.verdict, Err(Broke { start: 1, why: "panicked: boom".to_owned() }));
 }
@@ -388,7 +409,13 @@ fn a_run_that_tests_nothing_and_one_that_never_ends_well_fail_by_name() {
 /// on: what still runs of a program after the cut reaches nothing.
 #[test]
 fn a_machine_that_is_off_takes_nothing() {
-    let plan = Plan { seed: 7, fail_one_in: 0, max_latency: Duration::ZERO, crash_one_in: 1, cuts_most: 1 };
+    let plan = Plan {
+        seed: 7,
+        fail_one_in: 0,
+        max_latency: Duration::ZERO,
+        crash_one_in: 1,
+        cuts_most: 1,
+    };
     let mut sim = Sim::new(7, Faults::default());
     sim.arm(&plan);
     let file = name("a/file");
@@ -411,7 +438,10 @@ fn a_machine_that_is_off_takes_nothing() {
     assert_eq!(sim.poll(&mut told, Deadline::NEVER), 1);
     assert_eq!(sim.contents(&file), [1; 4], "only the append after the power came back landed");
     let trace = sim.trace().to_owned();
-    assert!(trace.contains("power lost at an effect: the machine is off, 1 effects in flight"), "{trace}");
+    assert!(
+        trace.contains("power lost at an effect: the machine is off, 1 effects in flight"),
+        "{trace}"
+    );
     assert_eq!(trace.matches("off, dropped").count(), 2, "{trace}");
 }
 

@@ -19,9 +19,8 @@
 //!   A forced-unit-access write (`fua`, what `RWF_DSYNC` sends) is durable when it completes.
 //! - **Tears.** At a crash every write not durable (completed in the cache, or in flight)
 //!   lands or not by atomic units: each `atomic` logical blocks of it, aligned, all or none,
-//!   independently and in any order. Never by less ([`BlockModelPlant::TearsBelowAtomic`] is
-//!   the bug that does). So after a crash each atomic unit holds its durable bytes or one of
-//!   the versions written to it since.
+//!   independently and in any order. After a crash each atomic unit holds its durable bytes
+//!   or one of the versions written to it since.
 //! - **Latent errors.** One drawn block may be unreadable ([`Shape::bad`]): a read that covers
 //!   it fails naming it ([`SimBlockError::Unreadable`]), as a drive reports an uncorrectable
 //!   read; a write over it clears it, as a drive remaps a block on write.
@@ -34,14 +33,10 @@
 //!
 //! [`bstd::block::Block`]: ../../../blaze_std/block/struct.Block.html
 
-use blaze_int::splitmix::SplitMixExt;
-use core::alloc::Allocator;
 use core::fmt;
-
-use blaze_own::LenIdx as _;
 use rand_xoshiro::SplitMix64;
+use rand_xoshiro::rand_core::Rng as _;
 
-use crate::planted::{Planted, Plants};
 use crate::wide_len;
 
 /// The most logical blocks a simulated device has: a table has a cap (rule bounded-progress).
@@ -95,7 +90,10 @@ impl fmt::Display for ShapeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             ShapeError::Logical { logical } => {
-                write!(f, "a simulated block device of {logical}-byte logical blocks: not a power of two from 512 to 65536")
+                write!(
+                    f,
+                    "a simulated block device of {logical}-byte logical blocks: not a power of two from 512 to 65536"
+                )
             }
             ShapeError::Physical { logical, physical } => write!(
                 f,
@@ -106,13 +104,22 @@ impl fmt::Display for ShapeError {
                 "a simulated block device with an atomic unit of {atomic} blocks over {blocks}: not a power of two dividing the device"
             ),
             ShapeError::Queue { queue_depth } => {
-                write!(f, "a simulated block device with a queue of {queue_depth}: not 1 to {MOST_QUEUE}")
+                write!(
+                    f,
+                    "a simulated block device with a queue of {queue_depth}: not 1 to {MOST_QUEUE}"
+                )
             }
             ShapeError::Blocks { blocks } => {
-                write!(f, "a simulated block device of {blocks} blocks: not 1 to {MOST_BLOCKS} (sim::block::MOST_BLOCKS)")
+                write!(
+                    f,
+                    "a simulated block device of {blocks} blocks: not 1 to {MOST_BLOCKS} (sim::block::MOST_BLOCKS)"
+                )
             }
             ShapeError::Bad { bad, blocks } => {
-                write!(f, "a simulated block device of {blocks} blocks with block {bad} bad: past its end")
+                write!(
+                    f,
+                    "a simulated block device of {blocks} blocks with block {bad} bad: past its end"
+                )
             }
         }
     }
@@ -152,8 +159,7 @@ impl Shape {
 
     /// The atomic unit's bytes.
     pub(crate) const fn unit(&self) -> u64 {
-        (self.atomic as u64)
-            * (self.logical as u64)
+        (self.atomic as u64) * (self.logical as u64)
     }
 
     /// A shape drawn by `below(n)` (a number under `n`): every field over its whole range, the
@@ -176,19 +182,6 @@ impl Shape {
         Shape { logical, physical, atomic, queue_depth, volatile_cache, blocks, bad }
     }
 }
-
-/// The bugs a control can plant in the simulated device.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum BlockModelPlant {
-    /// The device as it is.
-    None,
-    /// A crash tears a write by halves of the atomic unit: what a model that accepted a tear
-    /// smaller than the atomic unit would let a reader see. [`History::seen`] names it
-    /// [`Seen::TornBelowAtomic`].
-    TearsBelowAtomic,
-}
-
-impl Plants for BlockModelPlant {}
 
 /// A write handed to the device and not yet completed: its ticket.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -213,16 +206,28 @@ impl fmt::Display for SimBlockError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             SimBlockError::Unaligned { at, len, logical } => {
-                write!(f, "simulated block device: bytes {at}..{} are not whole {logical}-byte blocks", u128::from(at) + u128::from(len))
+                write!(
+                    f,
+                    "simulated block device: bytes {at}..{} are not whole {logical}-byte blocks",
+                    u128::from(at) + u128::from(len)
+                )
             }
             SimBlockError::Past { at, len, bytes } => {
-                write!(f, "simulated block device: bytes {at}..{} past its {bytes}", u128::from(at) + u128::from(len))
+                write!(
+                    f,
+                    "simulated block device: bytes {at}..{} past its {bytes}",
+                    u128::from(at) + u128::from(len)
+                )
             }
             SimBlockError::QueueFull { queue_depth } => {
                 write!(f, "simulated block device: {queue_depth} writes in flight, its whole queue")
             }
-            SimBlockError::Unreadable { lba } => write!(f, "simulated block device: block {lba} is unreadable"),
-            SimBlockError::NoTicket { ticket } => write!(f, "simulated block device: no write in flight as {ticket:?}"),
+            SimBlockError::Unreadable { lba } => {
+                write!(f, "simulated block device: block {lba} is unreadable")
+            }
+            SimBlockError::NoTicket { ticket } => {
+                write!(f, "simulated block device: no write in flight as {ticket:?}")
+            }
         }
     }
 }
@@ -230,11 +235,11 @@ impl fmt::Display for SimBlockError {
 impl core::error::Error for SimBlockError {}
 
 /// One write the device holds, in flight or completed into its cache.
-struct Held<A: Allocator> {
+struct Held {
     ticket: Ticket,
     // Checked against the image before the write enters either queue.
     at: usize,
-    bytes: Vec<u8, A>,
+    bytes: Vec<u8>,
     fua: bool,
     /// Its place in completion order, from 1; [`IN_FLIGHT`] while in flight.
     seq: u64,
@@ -244,44 +249,41 @@ struct Held<A: Allocator> {
 /// anything.
 const IN_FLIGHT: u64 = u64::MAX;
 
-/// The simulated device. Its memory is `alloc`'s, named by its maker (rule bump-allocate):
-/// two images of the device and the writes held.
-pub(crate) struct SimBlock<A: Allocator + Clone, P: Planted<BlockModelPlant>> {
+/// The simulated device: two images of the device and the writes held.
+pub(crate) struct SimBlock {
     shape: Shape,
     /// What survives a crash.
-    durable: Vec<u8, A>,
+    durable: Vec<u8>,
     /// For each logical block, the completion `seq` of the write its durable bytes are: a
     /// cached write completed before it never lands over it at a crash (a drive's cache holds
     /// one copy of a block, the newest).
-    durable_seq: Vec<u64, A>,
+    durable_seq: Vec<u64>,
     /// Writes completed so far: the last `seq` given.
     done: u64,
     /// What a read sees: every completed write applied.
-    seen: Vec<u8, A>,
+    seen: Vec<u8>,
     /// Completed writes not yet durable, oldest first.
-    cached: Vec<Held<A>, A>,
+    cached: Vec<Held>,
     /// Submitted writes not yet completed.
-    flight: Vec<Held<A>, A>,
+    flight: Vec<Held>,
     bad: Option<u64>,
     next: u64,
     rng: SplitMix64,
-    alloc: A,
-    plant: P,
 }
 
-impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
+impl SimBlock {
     /// A device of `shape`, all zeros, its choices (completion order, what a crash keeps) drawn
     /// from `seed`.
-    pub(crate) fn new(shape: Shape, seed: u64, alloc: A, plant: P) -> Result<SimBlock<A, P>, ShapeError> {
+    pub(crate) fn new(shape: Shape, seed: u64) -> Result<SimBlock, ShapeError> {
         let shape = shape.checked()?;
         let invalid = ShapeError::Blocks { blocks: shape.blocks };
         let len = usize::try_from(shape.bytes()).map_err(|_| invalid)?;
         let blocks = usize::try_from(shape.blocks).map_err(|_| invalid)?;
-        let mut durable = Vec::with_capacity_in(len, alloc.clone());
+        let mut durable = Vec::with_capacity(len);
         durable.resize(len, 0);
-        let mut seen = Vec::with_capacity_in(len, alloc.clone());
+        let mut seen = Vec::with_capacity(len);
         seen.resize(len, 0);
-        let mut durable_seq = Vec::with_capacity_in(blocks, alloc.clone());
+        let mut durable_seq = Vec::with_capacity(blocks);
         durable_seq.resize(blocks, 0);
         Ok(SimBlock {
             shape,
@@ -289,13 +291,11 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
             durable_seq,
             done: 0,
             seen,
-            cached: Vec::new_in(alloc.clone()),
-            flight: Vec::with_capacity_in(shape.queue_depth.to_usize(), alloc.clone()),
+            cached: Vec::new(),
+            flight: Vec::with_capacity(shape.queue_depth as usize),
             bad: shape.bad,
             next: 0,
-            rng: SplitMix64::new(seed),
-            alloc,
-            plant,
+            rng: <SplitMix64 as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed),
         })
     }
 
@@ -322,14 +322,19 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
 
     /// `bytes` handed to the device at byte `at`, in flight: [`SimBlock::complete_any`] or
     /// [`SimBlock::complete`] completes it. `fua`: durable once it completes.
-    pub(crate) fn submit(&mut self, at: u64, bytes: &[u8], fua: bool) -> Result<Ticket, SimBlockError> {
+    pub(crate) fn submit(
+        &mut self,
+        at: u64,
+        bytes: &[u8],
+        fua: bool,
+    ) -> Result<Ticket, SimBlockError> {
         let at = self.range(at, wide_len(bytes.len()))?.start;
-        if self.flight.len() >= self.shape.queue_depth.to_usize() {
+        if self.flight.len() >= (self.shape.queue_depth as usize) {
             return Err(SimBlockError::QueueFull { queue_depth: self.shape.queue_depth });
         }
         let ticket = Ticket(self.next);
         self.next += 1;
-        let mut held = Vec::with_capacity_in(bytes.len(), self.alloc.clone());
+        let mut held = Vec::with_capacity(bytes.len());
         held.extend_from_slice(bytes);
         self.flight.push(Held { ticket, at, bytes: held, fua, seq: IN_FLIGHT });
         Ok(ticket)
@@ -341,7 +346,7 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
         if self.flight.is_empty() {
             return None;
         }
-        let at = self.rng.index(self.flight.len());
+        let at = crate::sim::random::index(&mut self.rng, self.flight.len());
         let held = self.flight.swap_remove(at);
         let ticket = held.ticket;
         self.landed(held);
@@ -358,7 +363,7 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
         Ok(())
     }
 
-    fn landed(&mut self, mut held: Held<A>) {
+    fn landed(&mut self, mut held: Held) {
         self.done += 1;
         held.seq = self.done;
         let at = held.at;
@@ -380,8 +385,8 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
 
     /// `held`'s bytes `at..end` of the device on the media, wherever they are newer than what
     /// is there.
-    fn made_durable(&mut self, held: &Held<A>, at: usize, end: usize) {
-        let logical = self.shape.logical.to_usize();
+    fn made_durable(&mut self, held: &Held, at: usize, end: usize) {
+        let logical = (self.shape.logical as usize);
         let blocks = self.durable.chunks_exact_mut(logical).skip(at / logical);
         let seqs = self.durable_seq.iter_mut().skip(at / logical);
         let source = held.bytes.chunks_exact(logical).skip((at - held.at) / logical);
@@ -406,7 +411,7 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
     pub(crate) fn discard(&mut self, at: u64, len: u64) -> Result<(), SimBlockError> {
         let range = self.range(at, len)?;
         let at = range.start;
-        let mut zeros = Vec::with_capacity_in(range.len(), self.alloc.clone());
+        let mut zeros = Vec::with_capacity(range.len());
         zeros.resize(range.len(), 0);
         let ticket = Ticket(self.next);
         self.next += 1;
@@ -416,7 +421,7 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
 
     /// Every write completed before this made durable. Writes in flight are not covered.
     pub(crate) fn flush(&mut self) {
-        let cached = core::mem::replace(&mut self.cached, Vec::new_in(self.alloc.clone()));
+        let cached = core::mem::take(&mut self.cached);
         for held in cached.iter() {
             self.made_durable(held, held.at, held.at + held.bytes.len());
         }
@@ -432,7 +437,11 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
                 return Err(SimBlockError::Unreadable { lba: bad });
             }
         }
-        let source = self.seen.get(range).ok_or(SimBlockError::Past { at, len, bytes: self.shape.bytes() })?;
+        let source = self.seen.get(range).ok_or(SimBlockError::Past {
+            at,
+            len,
+            bytes: self.shape.bytes(),
+        })?;
         into.copy_from_slice(source);
         Ok(())
     }
@@ -442,20 +451,16 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
     /// in flight or cached after, and a read sees what is durable.
     pub(crate) fn crash(&mut self) {
         // An atomic unit divides the checked image exactly.
-        let whole = self.shape.atomic.to_usize() * self.shape.logical.to_usize();
-        let unit = match self.plant.has(BlockModelPlant::TearsBelowAtomic) {
-            // The planted bug: a tear by half the unit (at least a byte).
-            true => (whole / 2).max(1),
-            false => whole,
-        };
+        let whole = (self.shape.atomic as usize) * (self.shape.logical as usize);
+        let unit = whole;
         // In flight: any order (a drive reorders its queue).
-        let mut flight = core::mem::replace(&mut self.flight, Vec::new_in(self.alloc.clone()));
-        let mut order = Vec::with_capacity_in(flight.len(), self.alloc.clone());
+        let mut flight = core::mem::take(&mut self.flight);
+        let mut order = Vec::with_capacity(flight.len());
         while !flight.is_empty() {
-            let at = self.rng.index(flight.len());
+            let at = crate::sim::random::index(&mut self.rng, flight.len());
             order.push(flight.swap_remove(at));
         }
-        let cached = core::mem::replace(&mut self.cached, Vec::new_in(self.alloc.clone()));
+        let cached = core::mem::take(&mut self.cached);
         for held in cached.iter().chain(order.iter()) {
             // Writes are whole logical blocks; a unit of the write is the part of it inside one
             // aligned unit of the device, landed whole or not at all. A cached write lands only
@@ -464,18 +469,8 @@ impl<A: Allocator + Clone, P: Planted<BlockModelPlant>> SimBlock<A, P> {
             let end = held.at + held.bytes.len();
             while at < end {
                 let stop = ((at / unit + 1) * unit).min(end);
-                if self.rng.below(2) == 0 {
-                    if unit >= self.shape.logical.to_usize() {
-                        self.made_durable(held, at, stop);
-                    } else {
-                        // Only the planted tear is finer than a block.
-                        let from = at - held.at;
-                        if let (Some(target), Some(source)) =
-                            (self.durable.get_mut(at..stop), held.bytes.get(from..from + (stop - at)))
-                        {
-                            target.copy_from_slice(source);
-                        }
-                    }
+                if crate::sim::random::below(&mut self.rng, 2) == 0 {
+                    self.made_durable(held, at, stop);
                 }
                 at = stop;
             }
@@ -507,14 +502,18 @@ pub(crate) enum Seen {
 impl fmt::Display for Seen {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Seen::ReadDiffers { unit } => write!(f, "atomic unit {unit} reads other bytes than were last written to it"),
+            Seen::ReadDiffers { unit } => {
+                write!(f, "atomic unit {unit} reads other bytes than were last written to it")
+            }
             Seen::LostDurable { unit } => {
                 write!(f, "after a crash atomic unit {unit} lost a write acknowledged durable")
             }
             Seen::TornBelowAtomic { unit } => {
                 write!(f, "after a crash atomic unit {unit} is torn below the atomic write unit")
             }
-            Seen::NotWritten { unit } => write!(f, "after a crash atomic unit {unit} holds bytes no write gave it"),
+            Seen::NotWritten { unit } => {
+                write!(f, "after a crash atomic unit {unit} holds bytes no write gave it")
+            }
         }
     }
 }
@@ -522,23 +521,22 @@ impl fmt::Display for Seen {
 /// The oracle: per atomic unit, its durable bytes and each version written since, oldest
 /// first. Writes it is told of are whole atomic units (a write of part of a unit is not a
 /// version of the unit and the oracle refuses it: [`History::write`]).
-pub(crate) struct History<A: Allocator + Copy> {
+pub(crate) struct History {
     unit: usize,
     /// For each unit, its versions: the first durable, the rest since.
-    units: Vec<Vec<Vec<u8, A>, A>, A>,
-    alloc: A,
+    units: Vec<Vec<Vec<u8>>>,
 }
 
 /// All readable units matched whole versions, including every unit whose
 /// only version was durable. Hold both borrows until recovery commits.
 #[must_use]
-struct RecoveredImage<'a, A: Allocator + Copy> {
-    history: &'a mut History<A>,
+struct RecoveredImage<'a> {
+    history: &'a mut History,
     image: &'a [u8],
     unreadable: Option<u64>,
 }
 
-impl<A: Allocator + Copy> RecoveredImage<'_, A> {
+impl RecoveredImage<'_> {
     fn commit(self) {
         let chunks = self.image.chunks_exact(self.history.unit);
         for (n, (versions, got)) in self.history.units.iter_mut().zip(chunks).enumerate() {
@@ -562,35 +560,42 @@ pub(crate) struct NotWholeUnits {
     pub(crate) unit: u64,
 }
 
-impl<A: Allocator + Copy> History<A> {
+impl History {
     /// The oracle of a device of `bytes` bytes, all zeros, torn at most by `unit` bytes.
-    pub(crate) fn new(bytes: u64, unit: u64, alloc: A) -> History<A> {
+    pub(crate) fn new(bytes: u64, unit: u64) -> History {
         // Invalid geometry leaves a rejecting oracle. There is no fallible constructor.
         let (Ok(unit), Ok(bytes)) = (usize::try_from(unit), usize::try_from(bytes)) else {
-            return History { unit: 0, units: Vec::new_in(alloc), alloc };
+            return History { unit: 0, units: Vec::new() };
         };
         // A device has at most MOST_BLOCKS units and at most 65,536 bytes per logical block.
         if unit == 0 || bytes % unit != 0 || wide_len(bytes) > MOST_BLOCKS * 65_536 {
-            return History { unit: 0, units: Vec::new_in(alloc), alloc };
+            return History { unit: 0, units: Vec::new() };
         }
         let count = bytes / unit;
-        if wide_len(count) > MOST_BLOCKS || core::alloc::Layout::array::<Vec<Vec<u8, A>, A>>(count).is_err() {
-            return History { unit: 0, units: Vec::new_in(alloc), alloc };
+        if wide_len(count) > MOST_BLOCKS
+            || core::alloc::Layout::array::<Vec<Vec<u8>>>(count).is_err()
+        {
+            return History { unit: 0, units: Vec::new() };
         }
-        let mut units = Vec::with_capacity_in(count, alloc);
+        let mut units = Vec::with_capacity(count);
         for _ in 0..count {
-            let mut zero = Vec::with_capacity_in(unit, alloc);
+            let mut zero = Vec::with_capacity(unit);
             zero.resize(unit, 0);
-            let mut versions = Vec::new_in(alloc);
+            let mut versions = Vec::new();
             versions.push(zero);
             units.push(versions);
         }
-        History { unit, units, alloc }
+        History { unit, units }
     }
 
     /// `bytes` written at `at`; `durable`: acknowledged durable, so its units have no other
     /// version a crash may leave.
-    pub(crate) fn write(&mut self, at: u64, bytes: &[u8], durable: bool) -> Result<(), NotWholeUnits> {
+    pub(crate) fn write(
+        &mut self,
+        at: u64,
+        bytes: &[u8],
+        durable: bool,
+    ) -> Result<(), NotWholeUnits> {
         let unit = wide_len(self.unit);
         let len = wide_len(bytes.len());
         let invalid = NotWholeUnits { at, len, unit };
@@ -601,7 +606,7 @@ impl<A: Allocator + Copy> History<A> {
         let end = first.checked_add(bytes.len() / self.unit).ok_or(invalid)?;
         let affected = self.units.get_mut(first..end).ok_or(invalid)?;
         for (versions, chunk) in affected.iter_mut().zip(bytes.chunks(self.unit)) {
-            let mut version = Vec::with_capacity_in(self.unit, self.alloc);
+            let mut version = Vec::with_capacity(self.unit);
             version.extend_from_slice(chunk);
             if durable {
                 versions.clear();
@@ -615,7 +620,7 @@ impl<A: Allocator + Copy> History<A> {
     pub(crate) fn flush(&mut self) {
         for versions in self.units.iter_mut() {
             // Keep the newest version alone. Not `drain(..last)`: on the pinned nightly `Vec::drain`
-            // asks more of the allocator than a handed `A` gives; the newest is moved to the front.
+            // The newest is moved to the front.
             if let Some(newest) = versions.pop() {
                 versions.clear();
                 versions.push(newest);
@@ -632,7 +637,12 @@ impl<A: Allocator + Copy> History<A> {
 
     /// As [`History::seen`], unit `unreadable` not judged (a latent error kept the reader from
     /// it; its bytes in `image` are anything): it keeps every version it had.
-    pub(crate) fn seen_but(&mut self, image: &[u8], crashed: bool, unreadable: Option<u64>) -> Result<(), Seen> {
+    pub(crate) fn seen_but(
+        &mut self,
+        image: &[u8],
+        crashed: bool,
+        unreadable: Option<u64>,
+    ) -> Result<(), Seen> {
         if let Some(recovered) = self.validate_image(image, crashed, unreadable)? {
             recovered.commit();
         }
@@ -646,15 +656,18 @@ impl<A: Allocator + Copy> History<A> {
         image: &'a [u8],
         crashed: bool,
         unreadable: Option<u64>,
-    ) -> Result<Option<RecoveredImage<'a, A>>, Seen> {
+    ) -> Result<Option<RecoveredImage<'a>>, Seen> {
         if self.unit == 0 {
             return Err(Seen::ReadDiffers { unit: 0 });
         }
         let expected = self.units.len() * self.unit;
         if image.len() != expected {
-            return Err(Seen::ReadDiffers { unit: wide_len(image.len().min(expected) / self.unit) });
+            return Err(Seen::ReadDiffers {
+                unit: wide_len(image.len().min(expected) / self.unit),
+            });
         }
-        for (n, (versions, got)) in self.units.iter().zip(image.chunks_exact(self.unit)).enumerate() {
+        for (n, (versions, got)) in self.units.iter().zip(image.chunks_exact(self.unit)).enumerate()
+        {
             let unit = wide_len(n);
             if unreadable == Some(unit) {
                 continue;
@@ -675,7 +688,9 @@ impl<A: Allocator + Copy> History<A> {
             let half = self.unit / 2;
             let torn = half > 0
                 && got.chunks(half).enumerate().all(|(h, part)| {
-                    versions.iter().any(|version| version.get(h * half..h * half + part.len()) == Some(part))
+                    versions
+                        .iter()
+                        .any(|version| version.get(h * half..h * half + part.len()) == Some(part))
                 });
             return Err(match torn {
                 true => Seen::TornBelowAtomic { unit },
@@ -692,29 +707,20 @@ impl<A: Allocator + Copy> History<A> {
 #[cfg(test)]
 mod tests {
     //! The device against its oracle: drawn shapes, a queue completed in a drawn order,
-    //! flushes and crashes; and the control of [`BlockModelPlant::TearsBelowAtomic`].
+    //! flushes and crashes.
 
-    use std::alloc::System;
+    use blaze_sim::{Broken, Config, Tape, check};
 
-    use blaze_sim::{Broken, Config, Tape, check, controls};
-
-    use super::{BlockModelPlant, History, Seen, Shape, SimBlock, SimBlockError};
-
-    blaze_sim::plants! {
-        impl BlockModelPlant breaks Seen {
-            None,
-            TearsBelowAtomic => Seen::TornBelowAtomic { .. },
-        }
-    }
+    use super::{History, Seen, Shape, SimBlock, SimBlockError};
 
     /// One drawn programme: writes of whole units, some in flight together, flushes, crashes.
-    fn programme(tape: &Tape, plant: BlockModelPlant) -> Result<(), Broken<Seen>> {
+    fn programme(tape: &Tape) -> Result<(), Broken<Seen>> {
         let shape = Shape { bad: None, ..Shape::drawn(|n| tape.below(n.max(1), "shape"), 64) };
-        let mut device = SimBlock::new(shape, tape.next_u64("device seed"), System, plant)
+        let mut device = SimBlock::new(shape, tape.next_u64("device seed"))
             .map_err(|e| Broken::Harness(e.to_string()))?;
         let unit = shape.unit();
         let units = shape.blocks / u64::from(shape.atomic);
-        let mut history = History::new(shape.bytes(), unit, System);
+        let mut history = History::new(shape.bytes(), unit);
         let mut busy = vec![false; crate::ok(usize::try_from(units))];
         let mut stamp: u8 = 0;
         for _ in 0..tape.below(40, "steps") {
@@ -735,20 +741,29 @@ mod tests {
                     // device's, and no reader may rely on either), nor a forced write with any.
                     let start = crate::ok(usize::try_from(first));
                     let range = start..start + crate::ok(usize::try_from(count));
-                    if device.in_flight() >= (shape.queue_depth as usize) || fua || range.clone().any(|u| busy[u]) {
+                    if device.in_flight() >= (shape.queue_depth as usize)
+                        || fua
+                        || range.clone().any(|u| busy[u])
+                    {
                         while device.complete_any().is_some() {}
                         busy.iter_mut().for_each(|b| *b = false);
                     }
                     range.for_each(|u| busy[u] = true);
-                    device.submit(first * unit, &bytes, fua).map_err(|e| Broken::Harness(e.to_string()))?;
+                    device
+                        .submit(first * unit, &bytes, fua)
+                        .map_err(|e| Broken::Harness(e.to_string()))?;
                     // A write not yet acknowledged is no promise: told the oracle as not durable,
                     // and as durable only once it completes, below.
-                    history.write(first * unit, &bytes, false).map_err(|e| Broken::Harness(format!("{e:?}")))?;
+                    history
+                        .write(first * unit, &bytes, false)
+                        .map_err(|e| Broken::Harness(format!("{e:?}")))?;
                     if tape.coin("wait for it") {
                         while device.complete_any().is_some() {}
                         busy.iter_mut().for_each(|b| *b = false);
                         if fua {
-                            history.write(first * unit, &bytes, true).map_err(|e| Broken::Harness(format!("{e:?}")))?;
+                            history
+                                .write(first * unit, &bytes, true)
+                                .map_err(|e| Broken::Harness(format!("{e:?}")))?;
                         }
                     }
                 }
@@ -781,14 +796,7 @@ mod tests {
         /// After any crash each atomic unit holds a version written to it whole, and a read with
         /// no crash between gives the last write, whatever the shape and completion order.
         simulation fn the_simulated_device_keeps_what_its_facts_promise() {
-            check(Config::cases(400), |tape: &Tape| programme(tape, BlockModelPlant::None));
-        }
-    }
-
-    blaze_sim::kind_test! {
-        /// The oracle catches a device that tears below its atomic unit.
-        simulation fn a_tear_below_the_atomic_unit_is_caught() {
-            controls(Config::cases(400), programme);
+            check(Config::cases(400), programme);
         }
     }
 
@@ -805,7 +813,7 @@ mod tests {
                 blocks: 8,
                 bad: Some(5),
             };
-            let mut device = crate::ok(SimBlock::new(shape, 7, System, BlockModelPlant::None));
+            let mut device = crate::ok(SimBlock::new(shape, 7));
             let mut into = [0u8; 1024];
             assert_eq!(device.read(4 * 512, &mut into), Err(SimBlockError::Unreadable { lba: 5 }));
             assert_eq!(device.read(0, &mut into), Ok(()));

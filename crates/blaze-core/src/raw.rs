@@ -5,7 +5,7 @@
 //! `process::spawn`) and `fs::mapped` keep their own unsafe; everything else in the crate is
 //! safe Rust (`#![deny(unsafe_code)]` at the root).
 //!
-//! [`Aligned::bytes`] is 100% safe and zero-copy via [`crate::pod::bytes_of_slice`]. Each raw
+//! [`Aligned::bytes`] is a safe zero-copy view over aligned byte blocks. Each raw
 //! syscall helper has no safe std equivalent that makes one system call (`File::set_times` opens
 //! the file first, `std::process::Child` reaps without the `rusage`, std has no `poll`, `waitid`
 //! or `clonefile`).
@@ -42,7 +42,6 @@ impl PollFd {
 }
 
 const _: () = assert!(size_of::<Block>() == 16 && align_of::<Block>() == 16);
-blaze_own::impl_pod!(Block(bytes: [u8; 16]));
 
 /// Bytes copied into blocks of sixteen-byte alignment: a [`crate::Mapping`] made from bytes.
 /// Its fields are private, so `len` is at most the blocks' bytes whatever safe code does.
@@ -55,41 +54,56 @@ impl Aligned {
     /// `bytes` copied, starting on a sixteen-byte boundary.
     pub(crate) fn copy(bytes: &[u8]) -> Aligned {
         // alloc: the copy, once per mapping made from bytes
-        let mut blocks = vec![Block([0; 16]); crate::chunks_for(bytes.len(), 16)].into_boxed_slice();
-        for (dst, src) in crate::pod::bytes_of_slice_mut(&mut blocks).iter_mut().zip(bytes) {
+        let mut blocks =
+            vec![Block([0; 16]); crate::chunks_for(bytes.len(), 16)].into_boxed_slice();
+        // SAFETY: Block is exactly sixteen bytes of u8 without padding; the owned array is writable.
+        let raw = unsafe {
+            core::slice::from_raw_parts_mut(
+                blocks.as_mut_ptr().cast::<u8>(),
+                blocks.len() * size_of::<Block>(),
+            )
+        };
+        for (dst, src) in raw.iter_mut().zip(bytes) {
             *dst = *src;
         }
         Aligned { blocks, len: bytes.len() }
     }
 
     pub(crate) fn bytes(&self) -> &[u8] {
-        let bytes = crate::pod::bytes_of_slice(&self.blocks);
+        // SAFETY: Block contains only initialized bytes and has no padding.
+        let bytes = unsafe {
+            core::slice::from_raw_parts(
+                self.blocks.as_ptr().cast::<u8>(),
+                self.blocks.len() * size_of::<Block>(),
+            )
+        };
         bytes.get(..self.len).unwrap_or(bytes)
     }
 }
 
-#[cfg(unix)]
-pub(crate) use unix::{
-    INTERRUPTS_MOST, euid, has_exited, kill, nofile, open_dir, pipe, poll, preadv, read, retry_intr,
-    retry_io, set_nonblocking, stat_at, timespec, utimens, write,
-};
 #[cfg(all(unix, not(target_os = "linux")))]
 pub(crate) use unix::wait4;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) use unix::{idle_io, own_footprint, statfs};
-#[cfg(target_os = "linux")]
-pub(crate) use unix::{eventfd, ficlone, uname};
 #[cfg(target_os = "macos")]
 pub(crate) use unix::{
-    FrameworkImage, attrs_bulk, chmod_no_follow, fclonefileat, footprint, no_cache, touch, wait_exited,
+    FrameworkImage, attrs_bulk, chmod_no_follow, fclonefileat, footprint, no_cache, touch,
+    wait_exited,
 };
+#[cfg(unix)]
+pub(crate) use unix::{
+    INTERRUPTS_MOST, euid, has_exited, kill, nofile, open_dir, pipe, poll, preadv, read,
+    retry_intr, retry_io, set_nonblocking, stat_at, timespec, utimens, write,
+};
+#[cfg(target_os = "linux")]
+pub(crate) use unix::{eventfd, ficlone, uname};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use unix::{idle_io, own_footprint, statfs};
 
 #[cfg(unix)]
 pub(crate) mod unix {
     use super::PollFd;
+    use core::ffi::c_int;
     use libc::{pid_t, uid_t};
     use rustix::{fs, io as sys_io};
-    use core::ffi::c_int;
     use std::{
         ffi::CStr,
         io,
@@ -282,7 +296,10 @@ pub(crate) mod unix {
         at: u64,
     ) -> io::Result<usize> {
         core::ffi::c_int::try_from(into.len()).map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidInput, "a preadv of more buffers than an int counts")
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a preadv of more buffers than an int counts",
+            )
         })?;
         libc::off_t::try_from(at).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "a preadv at an offset past off_t")
@@ -326,14 +343,21 @@ pub(crate) mod unix {
     /// The access and modification times of `path` (relative to the working directory, a link
     /// followed) set to `times`, in that order: one `utimensat`.
     pub(crate) fn utimens(path: &CStr, times: &[rustix::time::Timespec; 2]) -> io::Result<()> {
-        fs::utimensat(fs::CWD, path, &fs::Timestamps { last_access: times[0], last_modification: times[1] }, fs::AtFlags::empty())
-            .map_err(io::Error::from)
+        fs::utimensat(
+            fs::CWD,
+            path,
+            &fs::Timestamps { last_access: times[0], last_modification: times[1] },
+            fs::AtFlags::empty(),
+        )
+        .map_err(io::Error::from)
     }
 
     /// The directory at `path` opened read-only, close-on-exec, as a descriptor of its own.
     pub(crate) fn open_dir(path: &CStr) -> io::Result<OwnedFd> {
         let flags = fs::OFlags::RDONLY | fs::OFlags::DIRECTORY | fs::OFlags::CLOEXEC;
-        retry_intr(|| fs::open(path, flags, fs::Mode::empty())).map(Into::into).map_err(io::Error::from)
+        retry_intr(|| fs::open(path, flags, fs::Mode::empty()))
+            .map(Into::into)
+            .map_err(io::Error::from)
     }
 
     /// The `stat` of `name` relative to the directory `dir`, not followed through a symlink.
@@ -346,7 +370,8 @@ pub(crate) mod unix {
     #[cfg(target_os = "linux")]
     pub(crate) fn ficlone(target: BorrowedFd<'_>, source: BorrowedFd<'_>) -> io::Result<()> {
         // SAFETY: FICLONE reads only the source descriptor number and duplicates its blocks.
-        let status = unsafe { libc::ioctl(target.as_raw_fd(), libc::FICLONE as _, source.as_raw_fd()) };
+        let status =
+            unsafe { libc::ioctl(target.as_raw_fd(), libc::FICLONE as _, source.as_raw_fd()) };
         if status == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
@@ -369,7 +394,8 @@ pub(crate) mod unix {
     #[cfg(target_os = "macos")]
     pub(crate) fn fclonefileat(from: BorrowedFd<'_>, to: &CStr) -> io::Result<()> {
         // SAFETY: both the borrowed descriptor and NUL-terminated path remain live.
-        checked(unsafe { libc::fclonefileat(from.as_raw_fd(), libc::AT_FDCWD, to.as_ptr(), 0) }).map(drop)
+        checked(unsafe { libc::fclonefileat(from.as_raw_fd(), libc::AT_FDCWD, to.as_ptr(), 0) })
+            .map(drop)
     }
 
     /// `path`'s permission bits set to `mode`, a symbolic link not followed (`fchmodat` with
@@ -392,7 +418,12 @@ pub(crate) mod unix {
     pub(crate) fn touch(path: &CStr) -> io::Result<()> {
         // SAFETY: a NUL-terminated path borrowed across the call; a null `times` means now.
         checked(unsafe {
-            libc::utimensat(libc::AT_FDCWD, path.as_ptr(), core::ptr::null(), libc::AT_SYMLINK_NOFOLLOW)
+            libc::utimensat(
+                libc::AT_FDCWD,
+                path.as_ptr(),
+                core::ptr::null(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
         })
         .map(drop)
     }
@@ -422,11 +453,17 @@ pub(crate) mod unix {
         // SAFETY: `dir` is borrowed open, `list` a live `attrlist` the call reads, and `into`
         // room for `into.len()` bytes the call writes and does not keep. No option is set:
         // an entry holds only the attributes its returned set names.
-        let count = retry_io(|| checked(unsafe {
-            libc::getattrlistbulk(
-                dir.as_raw_fd(), (&raw mut list).cast(), into.as_mut_ptr().cast(), into.len(), 0,
-            )
-        }))?;
+        let count = retry_io(|| {
+            checked(unsafe {
+                libc::getattrlistbulk(
+                    dir.as_raw_fd(),
+                    (&raw mut list).cast(),
+                    into.as_mut_ptr().cast(),
+                    into.len(),
+                    0,
+                )
+            })
+        })?;
         usize::try_from(count).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))
     }
 
@@ -444,7 +481,9 @@ pub(crate) mod unix {
     pub(crate) fn idle_io<R>(f: impl FnOnce() -> io::Result<R>) -> io::Result<R> {
         // SAFETY: the ioprio syscalls operate on the calling thread (`who == 0`).
         let was = unsafe { libc::syscall(libc::SYS_ioprio_get, 1, 0) };
-        if was == -1 { return Err(io::Error::last_os_error()); }
+        if was == -1 {
+            return Err(io::Error::last_os_error());
+        }
         // SAFETY: IOPRIO_CLASS_IDLE is class 3, shifted by 13 in the kernel ABI.
         if unsafe { libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13) } == -1 {
             return Err(io::Error::last_os_error());
@@ -470,7 +509,9 @@ pub(crate) mod unix {
         const IOPOL_THROTTLE: c_int = 3;
         // SAFETY: setiopolicy_np/getiopolicy_np read integer policy parameters only.
         let was = unsafe { getiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_THREAD) };
-        if was == -1 { return Err(io::Error::last_os_error()); }
+        if was == -1 {
+            return Err(io::Error::last_os_error());
+        }
         if unsafe { setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_THREAD, IOPOL_THROTTLE) } == -1 {
             return Err(io::Error::last_os_error());
         }
@@ -483,8 +524,12 @@ pub(crate) mod unix {
     /// A new eventfd, count 0, close-on-exec and nonblocking.
     #[cfg(target_os = "linux")]
     pub(crate) fn eventfd() -> io::Result<OwnedFd> {
-        rustix::event::eventfd(0, rustix::event::EventfdFlags::CLOEXEC | rustix::event::EventfdFlags::NONBLOCK)
-            .map(Into::into).map_err(io::Error::from)
+        rustix::event::eventfd(
+            0,
+            rustix::event::EventfdFlags::CLOEXEC | rustix::event::EventfdFlags::NONBLOCK,
+        )
+        .map(Into::into)
+        .map_err(io::Error::from)
     }
 
     /// A pipe, its read end first, both ends close-on-exec: on Linux at once (`pipe2`), on the
@@ -501,9 +546,14 @@ pub(crate) mod unix {
         for fd in [&read, &write] {
             // SAFETY: fd is an owned pipe endpoint, still live during both calls.
             let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) };
-            if flags == -1 { return Err(io::Error::last_os_error()); }
-            let set = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, flags | libc::FD_CLOEXEC) };
-            if set == -1 { return Err(io::Error::last_os_error()); }
+            if flags == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            let set =
+                unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, flags | libc::FD_CLOEXEC) };
+            if set == -1 {
+                return Err(io::Error::last_os_error());
+            }
         }
         Ok((read.into(), write.into()))
     }
@@ -520,7 +570,10 @@ pub(crate) mod unix {
     pub(crate) fn footprint(pid: libc::pid_t) -> io::Result<(u64, u64)> {
         const RUSAGE_INFO_V4: c_int = 4;
         #[repr(C)]
-        struct RusageInfoV4 { uuid: [u8; 16], words: [u64; 35] }
+        struct RusageInfoV4 {
+            uuid: [u8; 16],
+            words: [u64; 35],
+        }
         let mut info = RusageInfoV4 { uuid: [0; 16], words: [0; 35] };
         // SAFETY: info is writable for the full RUSAGE_INFO_V4 structure.
         let read = unsafe { libc::proc_pid_rusage(pid, RUSAGE_INFO_V4, (&raw mut info).cast()) };
@@ -549,9 +602,13 @@ pub(crate) mod unix {
         let read = retry_io(|| file.read(&mut bytes))?;
         let text = core::str::from_utf8(bytes.get(..read).ok_or_else(invalid)?)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let pages: u64 = text.split_ascii_whitespace().nth(1).ok_or_else(invalid)?
-            .parse::<u64>().map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let page = crate::wide_len(blaze_mem::page_size());
+        let pages: u64 = text
+            .split_ascii_whitespace()
+            .nth(1)
+            .ok_or_else(invalid)?
+            .parse::<u64>()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let page = crate::wide_len(rustix::param::page_size());
         // SAFETY: getrusage fills this live C record and retains no pointer.
         let mut usage: libc::rusage = unsafe { core::mem::zeroed() };
         if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } == -1 {
@@ -586,7 +643,8 @@ mod tests {
         use std::os::fd::AsFd as _;
         let (reader, writer) = crate::ok(std::io::pipe());
         assert_eq!(crate::ok(super::write(writer.as_fd(), b"blaze")), 5);
-        let mut fds = [super::PollFd::new(std::os::fd::AsRawFd::as_raw_fd(&reader), super::PollEvents::IN)];
+        let mut fds =
+            [super::PollFd::new(std::os::fd::AsRawFd::as_raw_fd(&reader), super::PollEvents::IN)];
         assert_eq!(crate::ok(super::poll(&mut fds, 0)), 1);
         let mut into = [0; 16];
         assert_eq!(crate::ok(super::read(reader.as_fd(), &mut into)), 5);

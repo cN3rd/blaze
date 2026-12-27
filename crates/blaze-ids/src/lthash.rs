@@ -4,12 +4,12 @@
 
 #![forbid(unsafe_code)]
 
-use hashbrown::hash_map::Entry;
+use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use foldhash::fast::FixedState;
+use hashbrown::hash_map::Entry;
 
-use crate::{ContentId, Hasher, hashed};
+use crate::{ContentId, Hasher};
 
 const LTHASH_LANES: usize = 128;
 const LTHASH_BYTES: usize = 2 * LTHASH_LANES;
@@ -71,7 +71,6 @@ impl LtHash16 {
             hash.part(part);
         }
         let mut bytes = [0; LTHASH_BYTES];
-        hashed(0, 1);
         hash.0.finalize_xof().fill(&mut bytes);
         Self::from_le_bytes(bytes)
     }

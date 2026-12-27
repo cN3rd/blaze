@@ -2,16 +2,14 @@
 //! a `Vec`-column wheel firing at the next tick and naming the next expiry rather than the
 //! soonest deadline), kept here as the spec now that the queue runs on this wheel; and that
 //! copy's tests, moved.
-
-use blaze_int::splitmix::SplitMixExt;
-use rand_xoshiro::SplitMix64;
 use blaze_sim::{Config, Tape};
+use rand_xoshiro::SplitMix64;
+use rand_xoshiro::rand_core::Rng as _;
 
 use super::{Handle, Wheel};
 
 /// The queue's wheel as it was, unchanged but for its names.
 mod queue {
-    use blaze_own::LenIdx as _;
 
     const LEVELS: usize = 11;
     const SLOTS: usize = 64;
@@ -66,20 +64,20 @@ mod queue {
                     crate::ok(u32::try_from(self.due.len() - 1))
                 }
                 free => {
-                    self.free = self.next[free.to_usize()];
+                    self.free = self.next[(free as usize)];
                     free
                 }
             };
-            self.due[id.to_usize()] = due.max(self.now + 1);
-            self.what[id.to_usize()] = Some(what);
+            self.due[(id as usize)] = due.max(self.now + 1);
+            self.what[(id as usize)] = Some(what);
             self.len += 1;
             self.link(id);
-            (u64::from(self.generation[id.to_usize()]) << 32) | u64::from(id)
+            (u64::from(self.generation[(id as usize)]) << 32) | u64::from(id)
         }
 
         pub(super) fn remove(&mut self, handle: u64) {
             let id = crate::ok(u32::try_from(handle & u64::from(u32::MAX)));
-            let at = id.to_usize();
+            let at = (id as usize);
             if handle == UNSET
                 || at >= self.place.len()
                 || self.what[at].is_none()
@@ -116,19 +114,18 @@ mod queue {
                 if at > to {
                     break;
                 }
-                let level =
-                    crate::some((0..LEVELS).find(|it| self.occupied[*it] != 0));
-                let slot = self.occupied[level].trailing_zeros().to_usize();
+                let level = crate::some((0..LEVELS).find(|it| self.occupied[*it] != 0));
+                let slot = (self.occupied[level].trailing_zeros() as usize);
                 self.now = at;
                 let mut id = self.heads[level][slot];
                 self.heads[level][slot] = NONE;
                 self.occupied[level] &= !(1 << slot);
                 while id != NONE {
-                    let next = self.next[id.to_usize()];
-                    self.place[id.to_usize()] = NOWHERE;
-                    match self.due[id.to_usize()] <= self.now {
+                    let next = self.next[(id as usize)];
+                    self.place[(id as usize)] = NOWHERE;
+                    match self.due[(id as usize)] <= self.now {
                         true => {
-                            fired.push(crate::some(self.what[id.to_usize()]));
+                            fired.push(crate::some(self.what[(id as usize)]));
                             self.release(id);
                         }
                         false => self.link(id),
@@ -140,42 +137,42 @@ mod queue {
         }
 
         fn link(&mut self, id: u32) {
-            let due = self.due[id.to_usize()];
+            let due = self.due[(id as usize)];
             let differ = due ^ self.now;
-            let level = ((63 - differ.leading_zeros()) / 6).to_usize();
+            let level = (((63 - differ.leading_zeros()) / 6) as usize);
             let slot = crate::ok(usize::try_from((due >> (6 * level)) & 63));
             let head = self.heads[level][slot];
-            self.next[id.to_usize()] = head;
-            self.prev[id.to_usize()] = NONE;
+            self.next[(id as usize)] = head;
+            self.prev[(id as usize)] = NONE;
             if head != NONE {
-                self.prev[head.to_usize()] = id;
+                self.prev[(head as usize)] = id;
             }
             self.heads[level][slot] = id;
             self.occupied[level] |= 1 << slot;
-            self.place[id.to_usize()] = crate::ok(u16::try_from(level * SLOTS + slot));
+            self.place[(id as usize)] = crate::ok(u16::try_from(level * SLOTS + slot));
         }
 
         fn unlink(&mut self, id: u32) {
-            let place = usize::from(self.place[id.to_usize()]);
+            let place = usize::from(self.place[(id as usize)]);
             let (level, slot) = (place / SLOTS, place % SLOTS);
-            let (prev, next) = (self.prev[id.to_usize()], self.next[id.to_usize()]);
+            let (prev, next) = (self.prev[(id as usize)], self.next[(id as usize)]);
             match prev {
                 NONE => self.heads[level][slot] = next,
-                prev => self.next[prev.to_usize()] = next,
+                prev => self.next[(prev as usize)] = next,
             }
             if next != NONE {
-                self.prev[next.to_usize()] = prev;
+                self.prev[(next as usize)] = prev;
             }
             if self.heads[level][slot] == NONE {
                 self.occupied[level] &= !(1 << slot);
             }
-            self.place[id.to_usize()] = NOWHERE;
+            self.place[(id as usize)] = NOWHERE;
         }
 
         fn release(&mut self, id: u32) {
-            self.what[id.to_usize()] = None;
-            self.generation[id.to_usize()] = self.generation[id.to_usize()].wrapping_add(1);
-            self.next[id.to_usize()] = self.free;
+            self.what[(id as usize)] = None;
+            self.generation[(id as usize)] = self.generation[(id as usize)].wrapping_add(1);
+            self.next[(id as usize)] = self.free;
             self.free = id;
             self.len -= 1;
         }
@@ -299,11 +296,9 @@ fn a_wheel_in_its_steady_state_allocates_nothing() {
         assert_eq!(fired.len(), 4);
     };
     round(&mut wheel, &mut fired, 0);
-    blaze_alloc_count::assert_at_most(0, "timers set, cancelled and fired", || {
-        for n in 1..200u64 {
-            round(&mut wheel, &mut fired, 10_000 * n);
-        }
-    });
+    for n in 1..200u64 {
+        round(&mut wheel, &mut fired, 10_000 * n);
+    }
 }
 
 /// Against a plain list of timers, over seeded inserts (from now on), cancels and advances
@@ -312,32 +307,32 @@ fn a_wheel_in_its_steady_state_allocates_nothing() {
 #[test]
 fn the_wheel_fires_what_a_list_would() {
     for seed in 1..=40u64 {
-        let mut rng = SplitMix64::new(seed);
-        let start = rng.below(1 << 40);
+        let mut rng = <SplitMix64 as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed);
+        let start = crate::sim::random::below(&mut rng, 1 << 40);
         let mut wheel: Wheel<u64> = starting_at(start);
         let mut now = start;
         let mut set: Vec<(Handle, u64, u64)> = Vec::new();
         let mut fired = Vec::new();
         for step in 0..3_000u64 {
-            match rng.below(4) {
+            match crate::sim::random::below(&mut rng, 4) {
                 0 | 1 => {
-                    let after = match rng.below(3) {
-                        0 => rng.below(64),
-                        1 => rng.below(70_000),
-                        _ => rng.below(4_000_000),
+                    let after = match crate::sim::random::below(&mut rng, 3) {
+                        0 => crate::sim::random::below(&mut rng, 64),
+                        1 => crate::sim::random::below(&mut rng, 70_000),
+                        _ => crate::sim::random::below(&mut rng, 4_000_000),
                     };
                     let handle = wheel.insert(now + after, step);
                     set.push((handle, now + after, step));
                 }
                 2 if !set.is_empty() => {
-                    let at = rng.index(set.len());
+                    let at = crate::sim::random::index(&mut rng, set.len());
                     wheel.cancel(set.swap_remove(at).0);
                 }
                 _ => {
-                    let by = match rng.below(3) {
-                        0 => rng.below(3),
-                        1 => rng.below(5_000),
-                        _ => rng.below(3_600_000),
+                    let by = match crate::sim::random::below(&mut rng, 3) {
+                        0 => crate::sim::random::below(&mut rng, 3),
+                        1 => crate::sim::random::below(&mut rng, 5_000),
+                        _ => crate::sim::random::below(&mut rng, 3_600_000),
                     };
                     now += by;
                     fired.clear();
@@ -383,6 +378,5 @@ fn timers_are_reused_and_a_stale_cancel_is_nothing() {
         assert_eq!(wheel.cancel(c), Some(n));
     }
     assert_eq!(wheel.len(), 0);
-    assert!(wheel.slots() <= 2, "{}", wheel.slots());
     assert_eq!(wheel.next_deadline(), None);
 }

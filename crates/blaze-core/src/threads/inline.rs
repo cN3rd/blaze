@@ -40,8 +40,6 @@
 use core::alloc::Allocator;
 use std::{io, path::Path, sync::Arc};
 
-use blaze_own::Share;
-
 use crate::{Done, Effect, FileName, IoError, descriptors::Descriptors, fs::beneath::RootDir};
 
 /// What a driver lets its asker do on the asker's own thread: the file calls of the table in
@@ -103,8 +101,6 @@ pub(crate) enum LentRead {
     /// The call failed, saying this (the text a queued call's `Done::Failed` carries).
     Failed(IoError),
 }
-
-
 
 /// Decide the route and borrow the span's file in one exhaustive match.
 fn inline_span(effect: &Effect) -> Option<(&'static str, Option<&FileName>)> {
@@ -202,32 +198,30 @@ impl Inline {
     pub(crate) fn perform_now(&self, effect: Effect) -> Now {
         let Some((op, file)) = inline_span(&effect) else { return Now::Queue(effect) };
         // Keep the span's name alive while the effect moves into the call.
-        let file = file.map(|name| name.share());
-        let done = (|| {
-            match effect {
-                Effect::Read { file, at, len, .. } => {
-                    super::require_valid_span(crate::valid_positional_span(at, len))?;
-                    let opened = self.kept.file(&self.root, &file, crate::Cache::Kept)?;
-                    crate::fs::read_file_at(&opened, at, len)
-                        .map(Done::Read)
-                        .map_err(|error| io::Error::new(error.kind(), format!("{file}: {error}")))
-                }
-                Effect::WriteAt { file, at, bytes, .. } => {
-                    super::require_valid_span(crate::valid_positional_span(at, bytes.len()))?;
-                    let opened = self.kept.writable(&self.root, &file, crate::Cache::Kept)?;
-                    crate::fs::write_from(&opened, &bytes, at)
-                        .map_err(|error| io::Error::new(error.kind(), format!("{file}: {error}")))?;
-                    Ok(Done::Written)
-                }
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
-                Effect::ReadAdvise { file, offset, len, .. } => {
-                    let opened = self.kept.file(&self.root, &file, crate::Cache::Kept)?;
-                    crate::fs::read_advise_fd(&opened, offset, len)
-                        .map_err(|error| io::Error::new(error.kind(), format!("{file}: {error}")))?;
-                    Ok(Done::Advised)
-                }
-                other => super::run(&self.root, &self.kept, other),
+        let file = file.map(|name| name.clone());
+        let done = (|| match effect {
+            Effect::Read { file, at, len, .. } => {
+                super::require_valid_span(crate::valid_positional_span(at, len))?;
+                let opened = self.kept.file(&self.root, &file, crate::Cache::Kept)?;
+                crate::fs::read_file_at(&opened, at, len)
+                    .map(Done::Read)
+                    .map_err(|error| io::Error::new(error.kind(), format!("{file}: {error}")))
             }
+            Effect::WriteAt { file, at, bytes, .. } => {
+                super::require_valid_span(crate::valid_positional_span(at, bytes.len()))?;
+                let opened = self.kept.writable(&self.root, &file, crate::Cache::Kept)?;
+                crate::fs::write_from(&opened, &bytes, at)
+                    .map_err(|error| io::Error::new(error.kind(), format!("{file}: {error}")))?;
+                Ok(Done::Written)
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Effect::ReadAdvise { file, offset, len, .. } => {
+                let opened = self.kept.file(&self.root, &file, crate::Cache::Kept)?;
+                crate::fs::read_advise_fd(&opened, offset, len)
+                    .map_err(|error| io::Error::new(error.kind(), format!("{file}: {error}")))?;
+                Ok(Done::Advised)
+            }
+            other => super::run(&self.root, &self.kept, other),
         })();
         Now::Done(self.ended(done))
     }
@@ -262,10 +256,13 @@ impl Inline {
     /// `read_whole_into`). Positional reads continue until EOF or the extra byte,
     /// even when a positive read ends exactly at the stated length. A length
     /// that moved is [`LentRead::Moved`].
-    pub(crate) fn read_all_lent<'b>(&self, file: &FileName, room: impl FnOnce(u64) -> Option<&'b mut [u8]>) -> LentRead {
-        let done = (|| {
-            super::at(&self.root, file, |path| crate::fs::read_whole_into(path, room))
-        })();
+    pub(crate) fn read_all_lent<'b>(
+        &self,
+        file: &FileName,
+        room: impl FnOnce(u64) -> Option<&'b mut [u8]>,
+    ) -> LentRead {
+        let done =
+            (|| super::at(&self.root, file, |path| crate::fs::read_whole_into(path, room)))();
         match done {
             Ok(read) => read,
             #[cfg(test)]
@@ -278,7 +275,11 @@ impl Inline {
     /// Zero-memset [`Effect::ReadAll`] straight into `into`'s uninitialized spare capacity:
     /// `open`, `fstat`, `try_reserve(len + 1)` (NO zero-fill), `pread` into `spare_capacity_mut`,
     /// `set_len(old + len)`.
-    pub(crate) fn read_all_into_vec<A: Allocator>(&self, file: &FileName, into: &mut std::vec::Vec<u8, A>) -> LentRead {
+    pub(crate) fn read_all_into_vec<A: Allocator>(
+        &self,
+        file: &FileName,
+        into: &mut std::vec::Vec<u8, A>,
+    ) -> LentRead {
         let done = (|| {
             super::at(&self.root, file, |path| crate::fs::beneath::read_whole_into_vec(path, into))
         })();
@@ -301,7 +302,13 @@ impl Inline {
         into: &mut std::vec::Vec<u8, A>,
     ) -> LentRead {
         let done = (|| {
-            crate::fs::beneath::read_confined_into_vec(&self.root_dir, &self.root, file, range, into)
+            crate::fs::beneath::read_confined_into_vec(
+                &self.root_dir,
+                &self.root,
+                file,
+                range,
+                into,
+            )
         })();
         match done {
             Ok(read) => read,
@@ -314,14 +321,19 @@ impl Inline {
 
     /// Kernel-confined directory listing strictly beneath this driver's root `dirfd` (never follows
     /// symlinks along any path component; preserves `NotFound` and `OutOfMemory`).
-    pub(crate) fn entries_confined(&self, rel: &FileName, name: &crate::DirName) -> ConfinedEntries {
-        let done = (|| {
-            crate::fs::beneath::entries_confined(&self.root_dir, &self.root, rel, name)
-        })();
+    pub(crate) fn entries_confined(
+        &self,
+        rel: &FileName,
+        name: &crate::DirName,
+    ) -> ConfinedEntries {
+        let done =
+            (|| crate::fs::beneath::entries_confined(&self.root_dir, &self.root, rel, name))();
         match done {
             Ok(listing) => ConfinedEntries::Listed(listing),
             Err(error) if error.kind() == io::ErrorKind::NotFound => ConfinedEntries::NotFound,
-            Err(error) if error.kind() == io::ErrorKind::OutOfMemory => ConfinedEntries::OutOfMemory,
+            Err(error) if error.kind() == io::ErrorKind::OutOfMemory => {
+                ConfinedEntries::OutOfMemory
+            }
             Err(error) => ConfinedEntries::Failed(IoError(error.to_string())),
         }
     }
@@ -358,4 +370,3 @@ impl Inline {
         Inline { swallow: true, ..self }
     }
 }
-

@@ -15,22 +15,18 @@ use core::fmt;
 use std::{format, string::String, vec, vec::Vec as StdVec};
 
 use crate::comptime::wire::{read_call, split_frame, write_answer};
-use crate::comptime::{Answer, Call, FileKind, GuestEffect, GuestEvent, Nanos, SysError, Want, WireLimits, Words};
-use blaze_own::Alloc;
+use crate::comptime::{
+    Answer, Call, FileKind, GuestEffect, GuestEvent, Nanos, SysError, Want, WireLimits, Words,
+};
 use alloc::vec::Vec;
-use blaze_own::planted::Planted;
-use blaze_sim::{Broken, Config, Tape, check, controls};
+use blaze_sim::{Broken, Config, Tape, Verdict, check, search};
 
 use crate::{Errno, Fd, Limits, Os, Ret, Sys, SysOpts, SysPlant, SysState};
 
-fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
-
 #[cfg(feature = "child")]
-pub(crate) fn open_for_child_read() -> (Sys<'static>, Fd) {
+pub(crate) fn open_for_child_read() -> (Sys, Fd) {
     let mut host = Host::default();
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, .. });
     drive(&mut sys, &mut host).unwrap();
     sys.open(crate::consts(Os::Mac).at_fdcwd, b"a.txt", 0).unwrap();
     let fd = Fd(drive_int(&mut sys, &mut host));
@@ -38,10 +34,21 @@ pub(crate) fn open_for_child_read() -> (Sys<'static>, Fd) {
 }
 
 // The model emits listings in this order, which must be bytewise sorted.
-const FILES: [(&str, &[u8]); 3] = [("/pkg/a.txt", b"alpha bytes"), ("/pkg/src/b.rs", b""), ("/pkg/src/lib.rs", b"fn f() {}\n")];
+const FILES: [(&str, &[u8]); 3] =
+    [("/pkg/a.txt", b"alpha bytes"), ("/pkg/src/b.rs", b""), ("/pkg/src/lib.rs", b"fn f() {}\n")];
 const DIRS: [&str; 2] = ["/pkg", "/pkg/src"];
-const SPELLED: [&str; 8] = ["a.txt", "src/lib.rs", "lib.rs", "./b.rs", "src/../a.txt", "/pkg/src/lib.rs", "missing", "../a.txt"];
-const VARS: [(&str, Option<&str>); 3] = [("HOME", Some("/home")), ("OUT_DIR", None), ("TARGET", Some("aarch64"))];
+const SPELLED: [&str; 8] = [
+    "a.txt",
+    "src/lib.rs",
+    "lib.rs",
+    "./b.rs",
+    "src/../a.txt",
+    "/pkg/src/lib.rs",
+    "missing",
+    "../a.txt",
+];
+const VARS: [(&str, Option<&str>); 3] =
+    [("HOME", Some("/home")), ("OUT_DIR", None), ("TARGET", Some("aarch64"))];
 
 #[derive(Clone, Debug)]
 enum Op {
@@ -66,16 +73,6 @@ enum SysBroken {
 impl fmt::Display for SysBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{self:?}")
-    }
-}
-
-blaze_sim::plants! {
-    impl SysPlant breaks SysBroken {
-        None,
-        CwdIgnored => SysBroken::Open { .. },
-        ReadPastEnd => SysBroken::Read { .. },
-        DupCopies => SysBroken::Read { .. },
-        EnvAskedTwice => SysBroken::EnvAsked { .. } | SysBroken::Env { .. },
     }
 }
 
@@ -108,7 +105,9 @@ impl Host {
                 Answer::Hello { protocol }
             }
             Call::Cwd => Answer::Value { value: (!self.no_cwd).then_some(&b"/pkg"[..]) },
-            Call::Args => Answer::Words { words: Words::new(b"prog\0").ok_or_else(|| harness("words"))? },
+            Call::Args => {
+                Answer::Words { words: Words::new(b"prog\0").ok_or_else(|| harness("words"))? }
+            }
             Call::EnvAll => {
                 self.env_all_calls += 1;
                 Answer::Words { words: Words::new(b"HOME=/home\0KEEP=1\0").unwrap() }
@@ -120,7 +119,9 @@ impl Host {
                 let file = FILES.iter().find(|(p, _)| p.as_bytes() == path);
                 let dir = DIRS.iter().any(|d| d.as_bytes() == path);
                 match (want, file, dir) {
-                    (Want::Stat, None, false) if self.truncation_calls.is_some() && path == b"/out/b" => {
+                    (Want::Stat, None, false)
+                        if self.truncation_calls.is_some() && path == b"/out/b" =>
+                    {
                         Answer::Stat { kind: FileKind::File, len: 1024 }
                     }
                     (Want::Read, Some((_, bytes)), _) => Answer::File { bytes },
@@ -142,10 +143,14 @@ impl Host {
                             }
                         }
                         listing = self.listing.take().unwrap_or(names);
-                        Answer::Listing { names: Words::new(&listing).ok_or_else(|| harness("listing"))? }
+                        Answer::Listing {
+                            names: Words::new(&listing).ok_or_else(|| harness("listing"))?,
+                        }
                     }
                     (Want::List, Some(_), _) => Answer::Error(SysError::NotADir),
-                    (Want::Read | Want::Stat | Want::List, None, false) => Answer::Error(SysError::NotFound),
+                    (Want::Read | Want::Stat | Want::List, None, false) => {
+                        Answer::Error(SysError::NotFound)
+                    }
                 }
             }
             Call::Spawn { cwd, .. } => {
@@ -172,14 +177,28 @@ impl Host {
                 Answer::Done
             }
             Call::Write { .. } => Answer::Done,
-            Call::Clock { .. } | Call::Random { .. } | Call::CreateDir { .. } | Call::Remove { .. }
-            | Call::Rename { .. } | Call::Sleep { .. } | Call::Thread | Call::Socket | Call::Bridge { .. }
-            | Call::TrackEnv { .. } | Call::TrackPath { .. } | Call::Return { .. } | Call::Exit { .. }
+            Call::Clock { .. }
+            | Call::Random { .. }
+            | Call::CreateDir { .. }
+            | Call::Remove { .. }
+            | Call::Rename { .. }
+            | Call::Sleep { .. }
+            | Call::Thread
+            | Call::Socket
+            | Call::Bridge { .. }
+            | Call::TrackEnv { .. }
+            | Call::TrackPath { .. }
+            | Call::Return { .. }
+            | Call::Exit { .. }
             | Call::Denied { .. } => return Err(harness(call)),
         };
         let mut out: Reply = Vec::new();
-        {  write_answer(&answer, &mut out, WireLimits::SHIPPED).map_err(harness)?; }
-        let (body, end) = split_frame(&out, WireLimits::SHIPPED).map_err(harness)?.ok_or_else(|| harness("no frame"))?;
+        {
+            write_answer(&answer, &mut out, WireLimits::SHIPPED).map_err(harness)?;
+        }
+        let (body, end) = split_frame(&out, WireLimits::SHIPPED)
+            .map_err(harness)?
+            .ok_or_else(|| harness("no frame"))?;
         let len = body.len();
         out.copy_within(end - len..end, 0);
         out.truncate(len);
@@ -188,7 +207,7 @@ impl Host {
 }
 
 /// Drives the call in flight (or the start) to its end.
-fn drive<P: Planted<SysPlant>>(sys: &mut Sys<'_, P>, host: &mut Host) -> Result<Option<Result<Ret, Errno>>, Broken<SysBroken>> {
+fn drive(sys: &mut Sys, host: &mut Host) -> Result<Option<Result<Ret, Errno>>, Broken<SysBroken>> {
     loop {
         match sys.state() {
             SysState::Done => return Ok(Some(sys.result().map_err(harness)?)),
@@ -198,7 +217,9 @@ fn drive<P: Planted<SysPlant>>(sys: &mut Sys<'_, P>, host: &mut Host) -> Result<
                     Some(GuestEffect::Send { frame }) => frame.to_vec(),
                     None => return Err(harness("asking, with nothing to send")),
                 };
-                let (body, _) = split_frame(&frame, WireLimits::SHIPPED).map_err(harness)?.ok_or_else(|| harness("no frame"))?;
+                let (body, _) = split_frame(&frame, WireLimits::SHIPPED)
+                    .map_err(harness)?
+                    .ok_or_else(|| harness("no frame"))?;
                 let reply = host.answer(body)?;
                 sys.step(Nanos(0), GuestEvent::Frame(&reply)).map_err(harness)?;
             }
@@ -210,19 +231,23 @@ fn drive<P: Planted<SysPlant>>(sys: &mut Sys<'_, P>, host: &mut Host) -> Result<
 fn int(ret: Option<Result<Ret, Errno>>) -> Result<i64, Errno> {
     match ret {
         Some(Ok(Ret::Int(n))) => Ok(n),
-        Some(Ok(Ret::Stat(_) | Ret::Nanos(_) | Ret::Env(_) | Ret::Scratch | Ret::State)) => Err(Errno::Io),
+        Some(Ok(Ret::Stat(_) | Ret::Nanos(_) | Ret::Env(_) | Ret::Scratch | Ret::State)) => {
+            Err(Errno::Io)
+        }
         Some(Err(errno)) => Err(errno),
         None => Err(Errno::Io),
     }
 }
 
-fn drive_int(sys: &mut Sys<'_>, host: &mut Host) -> i32 {
-    i32::try_from(int(drive(sys, host).unwrap()).unwrap()).expect("descriptor or PID must fit a C int")
+fn drive_int(sys: &mut Sys, host: &mut Host) -> i32 {
+    i32::try_from(int(drive(sys, host).unwrap()).unwrap())
+        .expect("descriptor or PID must fit a C int")
 }
 
 /// The model's lexical join, written apart from sys.rs.
 fn join(cwd: &str, spelled: &str) -> String {
-    let full = if spelled.starts_with('/') { String::from(spelled) } else { format!("{cwd}/{spelled}") };
+    let full =
+        if spelled.starts_with('/') { String::from(spelled) } else { format!("{cwd}/{spelled}") };
     let mut parts: StdVec<&str> = StdVec::new();
     for part in full.split('/') {
         match part {
@@ -242,7 +267,7 @@ struct Desc {
     at: usize,
 }
 
-fn case(tape: &Tape, plant: impl Planted<SysPlant>) -> Result<(), Broken<SysBroken>> {
+fn case(tape: &Tape, plant: SysPlant) -> Result<(), Broken<SysBroken>> {
     let ops = tape.vec(0..=20, "ops", |t| match t.index(8, "op") {
         0 => Op::Open(t.index(SPELLED.len(), "path")),
         1 => Op::Read { fd: t.index(6, "fd"), len: t.int_in(0usize..=8, "len") },
@@ -254,7 +279,8 @@ fn case(tape: &Tape, plant: impl Planted<SysPlant>) -> Result<(), Broken<SysBrok
         _ => Op::Setenv(t.index(VARS.len(), "var")),
     });
     let mut host = Host::default();
-    let mut sys = Sys::new_planted(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, alloc: heap(), .. }, plant);
+    let mut sys =
+        Sys::new_planted(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, .. }, plant);
     drive(&mut sys, &mut host)?;
     // The model: descriptor numbers to descriptions (shared by dup), the cwd, the overlay.
     let mut fds: StdVec<Option<usize>> = vec![None, None, None];
@@ -283,7 +309,11 @@ fn case(tape: &Tape, plant: impl Planted<SysPlant>) -> Result<(), Broken<SysBrok
                     }
                     (None, Err(Errno::NoEnt)) => {}
                     (file, got) => {
-                        return Err(Broken::Oracle(SysBroken::Open { path, expected: file.is_some(), got: format!("{got:?}") }));
+                        return Err(Broken::Oracle(SysBroken::Open {
+                            path,
+                            expected: file.is_some(),
+                            got: format!("{got:?}"),
+                        }));
                     }
                 }
             }
@@ -300,7 +330,11 @@ fn case(tape: &Tape, plant: impl Planted<SysPlant>) -> Result<(), Broken<SysBrok
                         desc.at += expected.len();
                         let got = buf[..got.map_err(harness)?].to_vec();
                         if got != expected {
-                            return Err(Broken::Oracle(SysBroken::Read { fd: raw_fd, expected, got }));
+                            return Err(Broken::Oracle(SysBroken::Read {
+                                fd: raw_fd,
+                                expected,
+                                got,
+                            }));
                         }
                     }
                     None if fd < 3 => {}
@@ -322,7 +356,8 @@ fn case(tape: &Tape, plant: impl Planted<SysPlant>) -> Result<(), Broken<SysBrok
             }
             Op::Dup(fd) => {
                 if let Some(at) = fds.get(fd).copied().flatten() {
-                    let new = sys.dup(Fd(i32::try_from(fd).map_err(harness)?), 0).map_err(harness)?;
+                    let new =
+                        sys.dup(Fd(i32::try_from(fd).map_err(harness)?), 0).map_err(harness)?;
                     let new = usize::try_from(new.0).map_err(harness)?;
                     while fds.len() <= new {
                         fds.push(None);
@@ -378,12 +413,20 @@ fn case(tape: &Tape, plant: impl Planted<SysPlant>) -> Result<(), Broken<SysBrok
 
 #[test]
 fn the_layer_answers_reads_paths_and_variables_as_the_model_does() {
-    check(Config::cases(3000), |tape| case(tape, blaze_own::planted::NoPlant));
+    check(Config::cases(3000), |tape| case(tape, SysPlant::None));
 }
 
 #[test]
 fn every_layer_plant_is_caught_by_its_invariant() {
-    controls(Config::cases(3000), |tape, plant: SysPlant| case(tape, plant));
+    for plant in
+        [SysPlant::CwdIgnored, SysPlant::ReadPastEnd, SysPlant::DupCopies, SysPlant::EnvAskedTwice]
+    {
+        let verdict = search(Config::cases(3000), |tape| case(tape, plant));
+        assert!(
+            matches!(verdict, Verdict::Failed(ref failure) if failure.failure.origin == blaze_sim::Origin::Oracle),
+            "{plant:?}: {verdict:?}"
+        );
+    }
 }
 
 #[test]
@@ -392,8 +435,14 @@ fn the_table_is_sorted_and_found_by_name() {
         assert!(pair[0].c.as_bytes() < pair[1].c.as_bytes(), "{} before {}", pair[0].c, pair[1].c);
     }
     assert!(crate::find("open", Os::Mac).is_ok());
-    assert!(matches!(crate::find("ptrace", Os::Linux), Err(crate::BindRefused { why: crate::Unbound::NotInTable, .. })));
-    assert!(matches!(crate::find("statx", Os::Mac), Err(crate::BindRefused { why: crate::Unbound::OtherSystem { .. }, .. })));
+    assert!(matches!(
+        crate::find("ptrace", Os::Linux),
+        Err(crate::BindRefused { why: crate::Unbound::NotInTable, .. })
+    ));
+    assert!(matches!(
+        crate::find("statx", Os::Mac),
+        Err(crate::BindRefused { why: crate::Unbound::OtherSystem { .. }, .. })
+    ));
 }
 
 #[test]
@@ -406,7 +455,10 @@ fn only_anonymous_private_memory_without_execution_is_mapped() {
     assert_eq!(crate::mmap_allowed(Os::Mac, 3, anon(mac) | mac.map_fixed, -1), Err(Errno::Perm));
     assert_eq!(crate::mmap_allowed(Os::Mac, 3, anon(mac) | 0x800, -1), Err(Errno::Perm));
     assert_eq!(crate::mmap_allowed(Os::Linux, 1, linux.map_private, 3), Err(Errno::Perm));
-    assert_eq!(crate::mmap_allowed(Os::Linux, 3, linux.map_shared | linux.map_anon, -1), Err(Errno::Perm));
+    assert_eq!(
+        crate::mmap_allowed(Os::Linux, 3, linux.map_shared | linux.map_anon, -1),
+        Err(Errno::Perm)
+    );
     assert_eq!(crate::mprotect_allowed(4), Err(Errno::Perm));
 }
 
@@ -415,7 +467,7 @@ fn emfile_does_not_leak_held_bytes() {
     let mut host = Host::default();
     // `most_held = 22` allows the cap check (`11 + 11 <= 22`) to pass so `install` hits EMFILE.
     let limits = Limits { most_fds: 4, most_file: 64, most_held: 22, page: 16384, .. };
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, .. });
     drive(&mut sys, &mut host).unwrap();
 
     // fd 3 takes 11 bytes (`/pkg/a.txt`).
@@ -441,7 +493,7 @@ fn emfile_does_not_leak_held_bytes() {
 fn out_write_ftruncate_and_pipe_enforce_caps_and_compact() {
     let mut host = Host::default();
     let limits = Limits { most_file: 16, most_held: 20, page: 16384, .. };
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, .. });
     drive(&mut sys, &mut host).unwrap();
 
     // Open an output file via O_CREAT | O_TRUNC | O_RDWR.
@@ -496,7 +548,7 @@ fn out_write_ftruncate_and_pipe_enforce_caps_and_compact() {
 fn setenv_updates_in_place_respects_overwrite_false_and_invalidates_environ() {
     let mut host = Host::default();
     let limits = Limits { most_env: 2, page: 16384, .. };
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, .. });
     drive(&mut sys, &mut host).unwrap();
 
     // Fetch environ first so `env_all` is populated.
@@ -519,7 +571,9 @@ fn setenv_updates_in_place_respects_overwrite_false_and_invalidates_environ() {
     // `overwrite = false` does not overwrite an existing overlay variable.
     sys.setenv(b"K", Some(b"ignored"), false).unwrap();
     sys.getenv(b"K").unwrap();
-    let Ret::Env(Some(at)) = drive(&mut sys, &mut host).unwrap().unwrap().unwrap() else { panic!() };
+    let Ret::Env(Some(at)) = drive(&mut sys, &mut host).unwrap().unwrap().unwrap() else {
+        panic!()
+    };
     assert_eq!(sys.env_value(at), Some(&b"v19\0"[..]));
 
     // Unset `HOME`, re-fetch `environ()`, and verify merged words contain `KEEP=1`, `K=v19`, not `HOME`.
@@ -541,14 +595,14 @@ fn readdir_is_o1_and_rewinddir_resets_cursor() {
         listing.push(0);
     }
 
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, .. });
     let mut host = Host { listing: Some(listing), ..Host::default() };
     drive(&mut sys, &mut host).unwrap();
 
     sys.opendir(b"/pkg").unwrap();
     let fd = Fd(drive_int(&mut sys, &mut host));
 
-    let read_all = |sys: &mut Sys<'_>| -> StdVec<(StdVec<u8>, u64, u64)> {
+    let read_all = |sys: &mut Sys| -> StdVec<(StdVec<u8>, u64, u64)> {
         let mut out = StdVec::new();
         while let Some(ent) = sys.readdir(fd).unwrap() {
             assert_ne!(ent.ino, 0);
@@ -574,7 +628,7 @@ fn readdir_is_o1_and_rewinddir_resets_cursor() {
 #[test]
 fn open_trunc_uses_stat_and_single_rtt_setlen() {
     let mut host = Host { truncation_calls: Some(StdVec::new()), ..Host::default() };
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, .. });
     drive(&mut sys, &mut host).unwrap();
 
     let c = crate::MAC;
@@ -588,7 +642,10 @@ fn open_trunc_uses_stat_and_single_rtt_setlen() {
     host.truncation_calls.as_mut().unwrap().clear();
     sys.open(c.at_fdcwd, b"/out/b", c.o_wronly | c.o_trunc).unwrap();
     let fd2 = Fd(drive_int(&mut sys, &mut host));
-    assert_eq!(host.truncation_calls.as_ref().unwrap().as_slice(), &["Look(\"/out/b\", Stat)", "SetLen(\"/out/b\", 0)"]);
+    assert_eq!(
+        host.truncation_calls.as_ref().unwrap().as_slice(),
+        &["Look(\"/out/b\", Stat)", "SetLen(\"/out/b\", 0)"]
+    );
 
     sys.close(fd1).unwrap();
     sys.close(fd2).unwrap();
@@ -596,7 +653,7 @@ fn open_trunc_uses_stat_and_single_rtt_setlen() {
 
 #[test]
 fn actions_destroy_reclaims_slot() {
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, .. });
     let a = sys.actions_new();
     sys.actions_dup2(a, 1, 2).unwrap();
     sys.actions_chdir(a, b"/pkg").unwrap();
@@ -621,7 +678,8 @@ fn exported_c_names_cover_every_non_own_table_row_for_host_os() {
         }
 
         for &name in exported {
-            let row = crate::find(name, os).unwrap_or_else(|e| panic!("{os:?}: exported `{name}` missing from table: {e}"));
+            let row = crate::find(name, os)
+                .unwrap_or_else(|e| panic!("{os:?}: exported `{name}` missing from table: {e}"));
             assert!(
                 !matches!(row.how, crate::How::Own | crate::How::Data),
                 "{os:?}: exported `{name}` must not be Own or Data (got {:?})",
@@ -661,9 +719,13 @@ fn exported_c_names_cover_every_non_own_table_row_for_host_os() {
 
         for &(name, why) in unexported {
             assert!(!why.is_empty(), "{os:?}: empty exclusion reason for `{name}`");
-            let row = crate::find(name, os).unwrap_or_else(|e| panic!("{os:?}: unexported `{name}` not in table: {e}"));
+            let row = crate::find(name, os)
+                .unwrap_or_else(|e| panic!("{os:?}: unexported `{name}` not in table: {e}"));
             assert_ne!(row.how, crate::How::Own, "{os:?}: `{name}` is How::Own, not non-Own");
-            assert!(!crate::is_exported_c_name(name, os), "{os:?}: `{name}` listed as both exported and unexported");
+            assert!(
+                !crate::is_exported_c_name(name, os),
+                "{os:?}: `{name}` listed as both exported and unexported"
+            );
         }
     }
 
@@ -683,7 +745,7 @@ fn in_memory_round_trip_open_read_stat_getenv_through_sys_and_host() {
     let os = if cfg!(target_os = "macos") { Os::Mac } else { Os::Linux };
     let at_fdcwd = crate::consts(os).at_fdcwd;
     let mut host = Host::default();
-    let mut sys = Sys::new(SysOpts { os, limits: Limits { page: 16384, .. }, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os, limits: Limits { page: 16384, .. }, .. });
     drive(&mut sys, &mut host).unwrap();
 
     // `stat`: file, directory, and missing path.
@@ -748,10 +810,9 @@ pub(crate) mod child_transport_tests {
 
     use crate::comptime::wire::split_frame;
     use crate::comptime::{Nanos, WireLimits};
-    use blaze_own::Alloc;
     use alloc::vec::Vec;
 
-    use super::{Host, Reply, heap};
+    use super::{Host, Reply};
     use crate::child::{self, ChildFault, Real, Transport, TransportError, TransportSlot};
     use crate::{Errno, Limits, Os};
 
@@ -771,7 +832,14 @@ pub(crate) mod child_transport_tests {
 
     /// # Safety
     /// No inputs are accessed. The mock returns MAP_FAILED without mapping.
-    unsafe extern "C" fn dummy_mmap(_: *mut c_void, _: usize, _: c_int, _: c_int, _: c_int, _: i64) -> *mut c_void {
+    unsafe extern "C" fn dummy_mmap(
+        _: *mut c_void,
+        _: usize,
+        _: c_int,
+        _: c_int,
+        _: c_int,
+        _: i64,
+    ) -> *mut c_void {
         core::ptr::without_provenance_mut(usize::MAX)
     }
 
@@ -809,7 +877,7 @@ pub(crate) mod child_transport_tests {
             Ok(())
         }
 
-        fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
+        fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> {
             into.clear();
             if let Some(reply) = self.pending.take() {
                 into.extend_from_slice(&reply);
@@ -833,7 +901,6 @@ pub(crate) mod child_transport_tests {
     #[test]
     fn child_mock_transport_round_trip_open_read_stat_getenv() {
         let os = if cfg!(target_os = "macos") { Os::Mac } else { Os::Linux };
-        let alloc = heap();
         let transport = TransportSlot::Mock(MockTransport { host: Host::default(), pending: None });
         let real = Real {
             errno: mock_errno_ptr,
@@ -845,9 +912,12 @@ pub(crate) mod child_transport_tests {
         let native_host = cfg!(all(
             target_pointer_width = "64",
             any(target_arch = "aarch64", target_arch = "x86_64"),
-            any(target_os = "macos", all(target_os = "linux", any(target_env = "gnu", target_env = "musl")))
+            any(
+                target_os = "macos",
+                all(target_os = "linux", any(target_env = "gnu", target_env = "musl"))
+            )
         ));
-        let install_res = child::install_layer(os, Limits { page: 16384, .. }, alloc, transport, real);
+        let install_res = child::install_layer(os, Limits { page: 16384, .. }, transport, real);
         if !native_host {
             assert!(matches!(
                 install_res,
@@ -863,7 +933,9 @@ pub(crate) mod child_transport_tests {
             }
         }
         let cleanup = Cleanup;
-        std::thread::spawn(|| assert!(matches!(child::argv(), Err(ChildFault::NotInstalled)))).join().unwrap();
+        std::thread::spawn(|| assert!(matches!(child::argv(), Err(ChildFault::NotInstalled))))
+            .join()
+            .unwrap();
         assert!(child::argv().is_ok());
 
         let stat_addr = child::function_ptr("stat").unwrap();
@@ -873,15 +945,20 @@ pub(crate) mod child_transport_tests {
         let getenv_addr = child::function_ptr("getenv").unwrap();
 
         // SAFETY: `child::c_stat` has this exact C-ABI signature.
-        let c_stat: unsafe extern "C" fn(*const c_char, *mut c_void) -> c_int = unsafe { core::mem::transmute(stat_addr) };
+        let c_stat: unsafe extern "C" fn(*const c_char, *mut c_void) -> c_int =
+            unsafe { core::mem::transmute(stat_addr) };
         // SAFETY: `child::c_open` has this exact C-ABI signature.
-        let c_open: unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int = unsafe { core::mem::transmute(open_addr) };
+        let c_open: unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int =
+            unsafe { core::mem::transmute(open_addr) };
         // SAFETY: `child::c_read` has this exact C-ABI signature.
-        let c_read: unsafe extern "C" fn(c_int, *mut c_void, usize) -> isize = unsafe { core::mem::transmute(read_addr) };
+        let c_read: unsafe extern "C" fn(c_int, *mut c_void, usize) -> isize =
+            unsafe { core::mem::transmute(read_addr) };
         // SAFETY: `child::c_close` has this exact C-ABI signature.
-        let c_close: unsafe extern "C" fn(c_int) -> c_int = unsafe { core::mem::transmute(close_addr) };
+        let c_close: unsafe extern "C" fn(c_int) -> c_int =
+            unsafe { core::mem::transmute(close_addr) };
         // SAFETY: `child::c_getenv` has this exact C-ABI signature.
-        let c_getenv: unsafe extern "C" fn(*const c_char) -> *const c_char = unsafe { core::mem::transmute(getenv_addr) };
+        let c_getenv: unsafe extern "C" fn(*const c_char) -> *const c_char =
+            unsafe { core::mem::transmute(getenv_addr) };
 
         // `stat("a.txt")` writes OS-appropriate `struct stat` with size 11 and regular-file mode.
         #[repr(align(8))]
@@ -963,7 +1040,8 @@ pub(crate) mod child_transport_tests {
             }
             assert!(!(*entry).is_null());
             assert_eq!(set(c"HOME".as_ptr(), core::ptr::null(), 1), -1);
-            let tty: unsafe extern "C" fn(c_int) -> c_int = core::mem::transmute(child::function_ptr("isatty").unwrap());
+            let tty: unsafe extern "C" fn(c_int) -> c_int =
+                core::mem::transmute(child::function_ptr("isatty").unwrap());
             assert_eq!(tty(1), 0);
             assert_eq!(mock_errno(), Errno::NotTy.code(os));
             let flags: unsafe extern "C" fn(c_int, c_int, ...) -> c_int =
@@ -991,7 +1069,7 @@ fn readonly_creation_and_append_do_not_grant_write_access() {
     for os in [Os::Linux, Os::Mac] {
         let c = crate::consts(os);
         let mut host = Host::default();
-        let mut sys = Sys::new(SysOpts { os, limits: Limits { page: 4096, .. }, alloc: heap(), .. });
+        let mut sys = Sys::new(SysOpts { os, limits: Limits { page: 4096, .. }, .. });
         drive(&mut sys, &mut host).unwrap();
         for path in [&b"a.txt"[..], &b"/dev/null"[..]] {
             sys.open(c.at_fdcwd, path, c.o_creat | c.o_append).unwrap();
@@ -1020,7 +1098,7 @@ fn pending_create_and_write_keep_their_descriptor_slot() {
     let c = crate::MAC;
     let limits = Limits { most_fds: 4, page: 16384, most_file: u64::MAX, most_held: u64::MAX, .. };
     let mut host = Host::default();
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, .. });
     drive(&mut sys, &mut host).unwrap();
     let flags = c.o_creat | c.o_trunc | c.o_rdwr;
     sys.open(c.at_fdcwd, b"/out/f", flags).unwrap();
@@ -1050,7 +1128,7 @@ fn positional_append_follows_the_target_and_pipes_cannot_seek() {
     for os in [Os::Linux, Os::Mac] {
         let c = crate::consts(os);
         let mut host = Host::default();
-        let mut sys = Sys::new(SysOpts { os, limits: Limits { page: 4096, .. }, alloc: heap(), .. });
+        let mut sys = Sys::new(SysOpts { os, limits: Limits { page: 4096, .. }, .. });
         drive(&mut sys, &mut host).unwrap();
         sys.open(c.at_fdcwd, b"a.txt", c.o_rdwr | c.o_append).unwrap();
         let fd = Fd(drive_int(&mut sys, &mut host));
@@ -1071,7 +1149,7 @@ fn positional_append_follows_the_target_and_pipes_cannot_seek() {
 fn directory_listings_count_until_the_last_duplicate_closes() {
     let mut host = Host::default();
     let limits = Limits { most_held: 6, page: 16384, .. };
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, .. });
     drive(&mut sys, &mut host).unwrap();
     sys.opendir(b"/pkg").unwrap();
     let fd = Fd(drive_int(&mut sys, &mut host));
@@ -1089,7 +1167,7 @@ fn directory_listings_count_until_the_last_duplicate_closes() {
 #[test]
 fn missing_cwd_allows_startup_and_absolute_chdir() {
     let mut host = Host { no_cwd: true, ..Host::default() };
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, .. });
     drive(&mut sys, &mut host).unwrap();
     assert_eq!(sys.state(), SysState::Ready);
     assert!(sys.cwd().is_empty());
@@ -1113,7 +1191,7 @@ fn missing_cwd_allows_startup_and_absolute_chdir() {
 fn oversized_random_completes_locally_and_keeps_the_guest_ready() {
     let mut host = Host::default();
     let wire = WireLimits { most_random: 3, ..WireLimits::SHIPPED };
-    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits: Limits { page: 4096, .. }, wire, alloc: heap() });
+    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits: Limits { page: 4096, .. }, wire });
     drive(&mut sys, &mut host).unwrap();
     sys.random(4).unwrap();
     assert!(sys.next_effect().is_none());
@@ -1128,7 +1206,7 @@ fn oversized_random_completes_locally_and_keeps_the_guest_ready() {
 fn request_caps_return_local_errors_without_breaking_the_session() {
     let mut host = Host::default();
     let wire = WireLimits { most_frame: 10, most_name: 4, most_words: 4, most_random: u32::MAX };
-    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits: Limits { page: 4096, .. }, wire, alloc: heap() });
+    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits: Limits { page: 4096, .. }, wire });
     drive(&mut sys, &mut host).unwrap();
     sys.getenv(b"ABCDE").unwrap();
     assert_eq!(sys.result(), Ok(Err(Errno::NameTooLong)));
@@ -1154,7 +1232,7 @@ fn request_caps_return_local_errors_without_breaking_the_session() {
 fn path_and_regular_write_respect_the_whole_request_frame() {
     let mut host = Host::default();
     let wire = WireLimits { most_frame: 16, ..WireLimits::SHIPPED };
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, wire, alloc: heap() });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, wire });
     drive(&mut sys, &mut host).unwrap();
     let c = crate::MAC;
     // Look has four bytes of overhead for this path.
@@ -1180,7 +1258,6 @@ fn oversized_hello_preserves_the_wire_fault_without_sending() {
         os: Os::Mac,
         limits: Limits { page: 16384, .. },
         wire: WireLimits { most_frame: 1, ..WireLimits::SHIPPED },
-        alloc: heap(),
     });
     assert_eq!(sys.state(), SysState::Broken);
     assert!(sys.next_effect().is_none());
@@ -1189,15 +1266,17 @@ fn oversized_hello_preserves_the_wire_fault_without_sending() {
 
 #[test]
 fn mismatched_replies_break_the_call_before_publishing_state() {
-    fn reject(sys: &mut Sys<'_>, answer: Answer<'_>) {
+    fn reject(sys: &mut Sys, answer: Answer<'_>) {
         assert!(sys.next_effect().is_some());
         let mut out = Vec::new();
-        {  write_answer(&answer, &mut out, WireLimits::SHIPPED).unwrap(); }
+        {
+            write_answer(&answer, &mut out, WireLimits::SHIPPED).unwrap();
+        }
         let (body, _) = split_frame(&out, WireLimits::SHIPPED).unwrap().unwrap();
         assert!(sys.step(Nanos(0), GuestEvent::Frame(body)).is_err());
         assert_eq!(sys.state(), SysState::Broken);
     }
-    let opts = || SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, alloc: heap(), .. };
+    let opts = || SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, .. };
     let mut host = Host::default();
     let mut sys = Sys::new(opts());
     drive(&mut sys, &mut host).unwrap();
@@ -1227,7 +1306,7 @@ fn spawn_snapshots_ordered_actions_and_reserves_both_streams() {
     for (most_file, most_held) in [(4, 5), (5, 4), (5, 5)] {
         let mut host = Host::default();
         let limits = Limits { most_file, most_held, page: 4096, .. };
-        let mut sys = Sys::new(SysOpts { os: Os::Linux, limits, alloc: heap(), .. });
+        let mut sys = Sys::new(SysOpts { os: Os::Linux, limits, .. });
         drive(&mut sys, &mut host).unwrap();
         let (read, write) = sys.pipe().unwrap();
         let actions = sys.actions_new();
@@ -1260,7 +1339,7 @@ fn spawn_snapshots_ordered_actions_and_reserves_both_streams() {
 fn rejected_spawn_forward_never_publishes_a_child() {
     let mut host = Host { reject_forward: true, ..Host::default() };
     let limits = Limits { page: 4096, .. };
-    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits, .. });
     drive(&mut sys, &mut host).unwrap();
     let actions = sys.actions_new();
     let (read, write) = sys.pipe().unwrap();
@@ -1276,7 +1355,7 @@ fn rejected_spawn_forward_never_publishes_a_child() {
 fn environment_rejects_embedded_nuls_and_racing_updates() {
     let mut host = Host::default();
     let limits = Limits { page: 4096, .. };
-    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits, .. });
     drive(&mut sys, &mut host).unwrap();
     assert_eq!(sys.setenv(b"A", Some(b"value\0B=injected"), true), Err(Errno::Inval));
     sys.getenv(b"A\0B").unwrap();
@@ -1290,7 +1369,7 @@ fn environment_rejects_embedded_nuls_and_racing_updates() {
 fn wait_any_skips_targeted_children_and_finds_later_spawns() {
     let mut host = Host::default();
     let limits = Limits { page: 4096, .. };
-    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits, .. });
     drive(&mut sys, &mut host).unwrap();
     let actions = sys.actions_new();
     sys.actions_chdir(actions, b"src").unwrap();
@@ -1314,7 +1393,7 @@ fn independent_opens_share_bytes_and_caps_but_keep_offsets() {
     let mut host = Host::default();
     let c = crate::MAC;
     let limits = Limits { most_held: 12, page: 16384, .. };
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits, .. });
     drive(&mut sys, &mut host).unwrap();
     sys.open(c.at_fdcwd, b"a.txt", 0).unwrap();
     let reader = Fd(drive_int(&mut sys, &mut host));
@@ -1351,10 +1430,12 @@ fn independent_opens_share_bytes_and_caps_but_keep_offsets() {
     assert_eq!(int(drive(&mut sys, &mut host).unwrap()), Ok(3));
 }
 
-fn answer_file_operation(sys: &mut Sys<'_>, answer: Answer<'_>) {
+fn answer_file_operation(sys: &mut Sys, answer: Answer<'_>) {
     assert!(sys.next_effect().is_some());
     let mut out = Vec::new();
-    {  write_answer(&answer, &mut out, WireLimits::SHIPPED).unwrap(); }
+    {
+        write_answer(&answer, &mut out, WireLimits::SHIPPED).unwrap();
+    }
     let (body, _) = split_frame(&out, WireLimits::SHIPPED).unwrap().unwrap();
     sys.step(Nanos(0), GuestEvent::Frame(body)).unwrap();
 }
@@ -1363,7 +1444,7 @@ fn answer_file_operation(sys: &mut Sys<'_>, answer: Answer<'_>) {
 fn rename_and_unlink_never_retarget_a_live_file_to_its_replacement() {
     let mut host = Host::default();
     let c = crate::MAC;
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, .. });
     drive(&mut sys, &mut host).unwrap();
     sys.open(c.at_fdcwd, b"a.txt", c.o_rdwr).unwrap();
     let source = Fd(drive_int(&mut sys, &mut host));
@@ -1391,7 +1472,7 @@ fn rename_and_unlink_never_retarget_a_live_file_to_its_replacement() {
 #[test]
 fn rename_moves_cwd_and_directory_bases_only_after_commit() {
     let mut host = Host::default();
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: Limits { page: 16384, .. }, .. });
     drive(&mut sys, &mut host).unwrap();
     sys.opendir(b"src").unwrap();
     let dir = Fd(drive_int(&mut sys, &mut host));
@@ -1417,7 +1498,7 @@ fn rename_moves_cwd_and_directory_bases_only_after_commit() {
 #[test]
 fn sparse_descriptor_reuse_and_path_only_open_cannot_truncate() {
     let mut host = Host::default();
-    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits: Limits { page: 4096, .. }, alloc: heap(), .. });
+    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits: Limits { page: 4096, .. }, .. });
     drive(&mut sys, &mut host).unwrap();
     assert_eq!(sys.dup2(Fd(1), Fd(20)), Ok(Fd(20)));
     assert_eq!(sys.dup(Fd(20), 10), Ok(Fd(10)));
@@ -1441,7 +1522,8 @@ fn sparse_descriptor_reuse_and_path_only_open_cannot_truncate() {
 #[test]
 fn variable_indices_survive_growth_and_reassignment() {
     let mut host = Host::default();
-    let mut sys = Sys::new(SysOpts { os: Os::Linux, limits: Limits { page: 4096, most_env: 128, .. }, alloc: heap(), .. });
+    let mut sys =
+        Sys::new(SysOpts { os: Os::Linux, limits: Limits { page: 4096, most_env: 128, .. }, .. });
     drive(&mut sys, &mut host).unwrap();
     for i in 0..128 {
         sys.setenv(format!("K{i}").as_bytes(), Some(b"v"), true).unwrap();

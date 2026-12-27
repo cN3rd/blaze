@@ -14,6 +14,8 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+arrayvec.workspace = true
+slotmap = "1.0"
 papaya.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
@@ -22,10 +24,6 @@ const-hex.workspace = true
 # blaze's one `#![no_std]` lock home (`Lock`, `ReadLock`, `Signal`, wait-for graph, stall analysis).
 parking_lot.workspace = true
 blaze-machine.workspace = true
-# D169's meter: an effect's kind (`Effect::metered`), opens (descriptors.rs), lock waits
-# (lock.rs) and parks (wait.rs) add to the thread's cells.
-# `SortedTexts`: a listing's names as one buffer and its ends (`listing`). Already under
-# blaze-mem, so no new crate in the graph.
 crossbeam-channel.workspace = true
 crossbeam-queue.workspace = true
 rand_xoshiro.workspace = true
@@ -44,8 +42,6 @@ libc.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_JobObjects", "Win32_System_Pipes", "Win32_Security", "Win32_System_Memory", "Win32_System_Ioctl", "Win32_System_SystemServices", "Win32_UI_Shell", "Win32_Security_Cryptography", "Win32_Security_Authorization"] }
 
-[target.'cfg(blaze_check)'.dependencies]
-
 [features]
 # `blaze_core::testing::os()` (os.rs): a test's root of real-OS authority, for the crates whose
 # tests make a native driver or world. Turned on in their dev-dependencies only.
@@ -56,5 +52,4 @@ workspace = true
 
 [dev-dependencies]
 blaze-ids.workspace = true
-# The tests' root allocator (`blaze_own::testing::TestHeap`), never `Global`.
 blaze-sim.workspace = true

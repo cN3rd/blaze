@@ -13,7 +13,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use blaze_own::LenIdx as _;
 use windows_sys::Win32::{
     Foundation::{
         ERROR_BAD_PATHNAME, ERROR_DIRECTORY, ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME,
@@ -22,10 +21,9 @@ use windows_sys::Win32::{
     Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY,
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FileAttributeTagInfo, FileBasicInfo,
-        FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, GetFileInformationByHandle,
-        GetFileInformationByHandleEx,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+        FILE_READ_ATTRIBUTES, FileAttributeTagInfo, FileBasicInfo, FileIdBothDirectoryInfo,
+        FileIdBothDirectoryRestartInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
     },
 };
 
@@ -246,7 +244,7 @@ fn entry(bytes: &[u8]) -> Option<(&[u8], Stamp)> {
     let i64_at = |at| word::<8>(bytes, at).map(i64::from_le_bytes);
     let u32_at = |at| word::<4>(bytes, at).map(u32::from_le_bytes);
     let attributes = u32_at(56)?;
-    let name_len = u32_at(60)?.to_usize();
+    let name_len = (u32_at(60)? as usize);
     // A reparse point's tag is where its extended attributes' size would be (MS-FSCC 2.4.17).
     let tag = match attributes & FILE_ATTRIBUTE_REPARSE_POINT {
         0 => 0,
@@ -321,7 +319,13 @@ fn list(dir: &Path, name: &crate::DirName, buffer: &mut [u64]) -> io::Result<cra
             };
         }
         class = FileIdBothDirectoryInfo;
-        let bytes = crate::pod::bytes_of_slice(buffer);
+        // SAFETY: u64 has no padding, and the buffer is live through parsing this result.
+        let bytes = unsafe {
+            core::slice::from_raw_parts(
+                buffer.as_ptr().cast::<u8>(),
+                buffer.len() * size_of::<u64>(),
+            )
+        };
         let mut rest = bytes;
         let malformed = || {
             named(io::Error::new(
@@ -330,14 +334,14 @@ fn list(dir: &Path, name: &crate::DirName, buffer: &mut [u64]) -> io::Result<cra
             ))
         };
         loop {
-            let next = word::<4>(rest, 0).map(u32::from_le_bytes).ok_or_else(malformed)?.to_usize();
+            let next = (word::<4>(rest, 0).map(u32::from_le_bytes).ok_or_else(malformed)? as usize);
             let record = match next {
                 0 => rest,
                 n => rest.get(..n).ok_or_else(malformed)?,
             };
             let (leaf, stamp) = entry(record).ok_or_else(malformed)?;
-            let units = leaf.chunks_exact(2)
-                .filter_map(|pair| word::<2>(pair, 0).map(u16::from_le_bytes));
+            let units =
+                leaf.chunks_exact(2).filter_map(|pair| word::<2>(pair, 0).map(u16::from_le_bytes));
             text.clear();
             for unit in char::decode_utf16(units) {
                 let Ok(unit) = unit else {

@@ -2,8 +2,6 @@
 //! two `Vec`s with a free list of their own. Kept only as the reference the slab-backed wheel
 //! is compared with.
 
-use blaze_own::LenIdx as _;
-
 const BITS: u32 = 6;
 const SLOTS: usize = 1 << BITS;
 const LEVELS: usize = 11;
@@ -76,9 +74,9 @@ impl<T> Wheel<T> {
                 index
             }
             index => {
-                self.free = self.links[index.to_usize()].next;
-                self.links[index.to_usize()].deadline = deadline;
-                self.values[index.to_usize()] = Some(value);
+                self.free = self.links[(index as usize)].next;
+                self.links[(index as usize)].deadline = deadline;
+                self.values[(index as usize)] = Some(value);
                 index
             }
         };
@@ -89,11 +87,11 @@ impl<T> Wheel<T> {
             (_, Some(soonest)) => Some(soonest.min(deadline)),
             (_, None) => None,
         };
-        Handle { index, generation: self.links[index.to_usize()].generation }
+        Handle { index, generation: self.links[(index as usize)].generation }
     }
 
     pub(super) fn deadline(&self, handle: Handle) -> Option<u64> {
-        self.live(handle).then(|| self.links[handle.index.to_usize()].deadline)
+        self.live(handle).then(|| self.links[(handle.index as usize)].deadline)
     }
 
     pub(super) fn cancel(&mut self, handle: Handle) -> Option<T> {
@@ -101,7 +99,7 @@ impl<T> Wheel<T> {
             return None;
         }
         let index = handle.index;
-        let deadline = self.links[index.to_usize()].deadline;
+        let deadline = self.links[(index as usize)].deadline;
         self.unlink(index);
         if self.soonest == Some(deadline) {
             self.soonest = None;
@@ -123,7 +121,7 @@ impl<T> Wheel<T> {
                 let mut soonest = u64::MAX;
                 let mut at = self.slots[level * SLOTS + slot].head;
                 while at != NIL {
-                    let link = &self.links[at.to_usize()];
+                    let link = &self.links[(at as usize)];
                     soonest = soonest.min(link.deadline);
                     at = link.next;
                 }
@@ -145,10 +143,10 @@ impl<T> Wheel<T> {
             self.occupied[level] &= !(1 << slot);
             let mut at = list.head;
             while at != NIL {
-                let next = self.links[at.to_usize()].next;
+                let next = self.links[(at as usize)].next;
                 match level {
                     0 => {
-                        let deadline = self.links[at.to_usize()].deadline;
+                        let deadline = self.links[(at as usize)].deadline;
                         if self.soonest.is_some_and(|it| it <= deadline) {
                             self.soonest = None;
                         }
@@ -165,13 +163,13 @@ impl<T> Wheel<T> {
 
     fn live(&self, handle: Handle) -> bool {
         self.links
-            .get(handle.index.to_usize())
+            .get((handle.index as usize))
             .is_some_and(|it| it.generation == handle.generation && it.slot != NIL)
     }
 
     fn first(&self) -> Option<(usize, usize)> {
         let level = self.occupied.iter().position(|&it| it != 0)?;
-        Some((level, self.occupied[level].trailing_zeros().to_usize()))
+        Some((level, (self.occupied[level].trailing_zeros() as usize)))
     }
 
     fn start(&self, level: usize, slot: usize) -> u64 {
@@ -181,49 +179,49 @@ impl<T> Wheel<T> {
     }
 
     fn place(&mut self, index: u32) {
-        let deadline = self.links[index.to_usize()].deadline;
+        let deadline = self.links[(index as usize)].deadline;
         let mask = (1u64 << BITS) - 1;
         let differ = (self.now ^ deadline) | mask;
         let level = (63 - differ.leading_zeros()) / BITS;
         let slot = crate::ok(usize::try_from((deadline >> (BITS * level)) & mask));
-        let level = level.to_usize();
+        let level = (level as usize);
         let at = level * SLOTS + slot;
         let tail = self.slots[at].tail;
-        let link = &mut self.links[index.to_usize()];
+        let link = &mut self.links[(index as usize)];
         link.prev = tail;
         link.next = NIL;
         link.slot = crate::ok(u32::try_from(at));
         match tail {
             NIL => self.slots[at].head = index,
-            tail => self.links[tail.to_usize()].next = index,
+            tail => self.links[(tail as usize)].next = index,
         }
         self.slots[at].tail = index;
         self.occupied[level] |= 1 << slot;
     }
 
     fn unlink(&mut self, index: u32) {
-        let Link { prev, next, slot, .. } = self.links[index.to_usize()];
-        let list = &mut self.slots[slot.to_usize()];
+        let Link { prev, next, slot, .. } = self.links[(index as usize)];
+        let list = &mut self.slots[(slot as usize)];
         match prev {
             NIL => list.head = next,
-            prev => self.links[prev.to_usize()].next = next,
+            prev => self.links[(prev as usize)].next = next,
         }
         match next {
             NIL => list.tail = prev,
-            next => self.links[next.to_usize()].prev = prev,
+            next => self.links[(next as usize)].prev = prev,
         }
         if list.head == NIL {
-            self.occupied[slot.to_usize() / SLOTS] &= !(1 << (slot.to_usize() % SLOTS));
+            self.occupied[(slot as usize) / SLOTS] &= !(1 << ((slot as usize) % SLOTS));
         }
     }
 
     fn release(&mut self, index: u32) -> T {
-        let link = &mut self.links[index.to_usize()];
+        let link = &mut self.links[(index as usize)];
         link.slot = NIL;
         link.generation = link.generation.wrapping_add(1);
         link.next = self.free;
         self.free = index;
         self.len -= 1;
-        crate::some(self.values[index.to_usize()].take())
+        crate::some(self.values[(index as usize)].take())
     }
 }

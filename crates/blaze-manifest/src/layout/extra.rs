@@ -6,17 +6,14 @@
 //! entries in name-byte order (as [`super::Layout::listing`] keeps them). No walk of the
 //! checkout: a target directory's subdirectories are listed once each, for their `main.rs`.
 
-use blaze_own::cap::VecInCompat;
 use core::fmt;
 
-use blaze_own::cap::BrandedVec;
-use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use edition::PackageEdition;
 
 use super::raw::{RawExtra, RawPackage};
-use super::{Found, LayoutError, Passing, Span, TargetIndex, Text, file, join, within};
+use super::{Found, LayoutError, Passing, Span, TargetIndex, file, join, within};
 
 /// Which of the three kinds a target is; the order is the order targets are listed in.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -67,11 +64,11 @@ impl ExtraKind {
 
 /// An integration test, example or bench target.
 #[derive(Clone)]
-pub struct ExtraTarget<'a> {
+pub struct ExtraTarget {
     pub kind: ExtraKind,
-    pub name: Text<'a>,
+    pub name: String,
     /// The root file, anchor-relative; always under the package's directory.
-    pub root: Text<'a>,
+    pub root: String,
     /// Its `[[test]]` (`[[example]]`, `[[bench]]`) table's line, or for one found by its file
     /// the `[package]` header.
     pub span: Span,
@@ -85,7 +82,7 @@ pub struct ExtraTarget<'a> {
     pub test: bool,
     /// `required-features`, as written: "The `required-features` field specifies which features
     /// the target needs in order to be built." Carried as data, not judged here.
-    pub required_features: Vec<Text<'a>>,
+    pub required_features: Vec<String>,
 }
 
 /// A member's integration test, example or bench refused by the rules: a finding on its
@@ -96,18 +93,18 @@ pub struct ExtraTarget<'a> {
 /// [`Member::refused_targets`]: super::Member::refused_targets
 /// [`Member::extras`]: super::Member::extras
 #[derive(Clone)]
-pub struct RefusedTarget<'a> {
+pub struct RefusedTarget {
     pub kind: ExtraKind,
     /// Its name; empty for a table with no `name`.
-    pub target: Text<'a>,
+    pub target: String,
     /// Its table's line, or for a found one the `[package]` header.
     pub at: Span,
-    pub why: TargetRefused<'a>,
+    pub why: TargetRefused,
 }
 
-impl<'a> RefusedTarget<'a> {
+impl RefusedTarget {
     /// The same refusal as an error of the package `package`, for a caller that stops on it.
-    pub fn error(&self, package: &str, alloc: Alloc<'a>) -> LayoutError<'a> {
+    pub fn error(&self, package: &str) -> LayoutError {
         LayoutError::Target {
             package: String::from(package),
             kind: self.kind,
@@ -122,42 +119,34 @@ impl<'a> RefusedTarget<'a> {
 /// found for a layout read without `Layout::with_test_targets` (a dependency's), which finds
 /// no such targets.
 #[derive(Clone)]
-pub enum TargetRefused<'a> {
+pub enum TargetRefused {
     /// A table with no `name`: "This is required for all targets except `[lib]`."
     NoName,
     /// A `path` that leaves the package's directory (or the anchor): the path as written. blaze
     /// holds a target's root relative to its package, in the unit's key.
-    OutsidePackage { path: Text<'a> },
+    OutsidePackage { path: String },
     /// No file where the target's root must be: the written `path`, or with none written the
     /// inferred `<dir>/<name>.rs` ("If not specified, the inferred path is used based on the
     /// target name."); anchor-relative.
-    NoFile { path: Text<'a> },
+    NoFile { path: String },
     /// A second target of this kind and name; the first's line.
     Duplicate { first: Span },
     /// Several files provide the same target (e.g. `tests/a.rs` and `tests/a/main.rs`).
-    Ambiguous { first: Text<'a>, second: Text<'a> },
+    Ambiguous { first: String, second: String },
 }
 
-impl<'a> TargetRefused<'a> {
-    fn clone_in(&self, alloc: Alloc<'a>) -> TargetRefused<'a> {
-        match self {
-            TargetRefused::NoName => TargetRefused::NoName,
-            TargetRefused::OutsidePackage { path } => TargetRefused::OutsidePackage { path: path.clone() },
-            TargetRefused::NoFile { path } => TargetRefused::NoFile { path: path.clone() },
-            TargetRefused::Duplicate { first } => TargetRefused::Duplicate { first: *first },
-            TargetRefused::Ambiguous { first, second } => {
-                TargetRefused::Ambiguous { first: first.clone(), second: second.clone() }
-            }
-        }
-    }
-}
-
-impl fmt::Display for TargetRefused<'_> {
+impl fmt::Display for TargetRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TargetRefused::NoName => f.write_str("the table has no `name` (\"This is required for all targets except `[lib]`.\")"),
+            TargetRefused::NoName => f.write_str(
+                "the table has no `name` (\"This is required for all targets except `[lib]`.\")",
+            ),
             TargetRefused::OutsidePackage { path } => {
-                write!(f, "its `path` `{}` leaves the package's directory, where blaze reads every target's root", path.as_str())
+                write!(
+                    f,
+                    "its `path` `{}` leaves the package's directory, where blaze reads every target's root",
+                    path.as_str()
+                )
             }
             TargetRefused::NoFile { path } => write!(f, "no file `{}` for its root", path.as_str()),
             TargetRefused::Duplicate { first } => write!(
@@ -166,20 +155,25 @@ impl fmt::Display for TargetRefused<'_> {
                 first.manifest.0, first.start, first.end
             ),
             TargetRefused::Ambiguous { first, second } => {
-                write!(f, "ambiguous target root: both `{}` and `{}` exist", first.as_str(), second.as_str())
+                write!(
+                    f,
+                    "ambiguous target root: both `{}` and `{}` exist",
+                    first.as_str(),
+                    second.as_str()
+                )
             }
         }
     }
 }
 
-impl fmt::Debug for TargetRefused<'_> {
+impl fmt::Debug for TargetRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(self, f)
     }
 }
 
 /// `autotests` (`autoexamples`, `autobenches`) as written.
-pub(super) fn auto_written(package: &RawPackage<'_>, kind: ExtraKind) -> Option<bool> {
+pub(super) fn auto_written(package: &RawPackage, kind: ExtraKind) -> Option<bool> {
     match kind {
         ExtraKind::Test => package.autotests,
         ExtraKind::Example => package.autoexamples,
@@ -187,7 +181,7 @@ pub(super) fn auto_written(package: &RawPackage<'_>, kind: ExtraKind) -> Option<
     }
 }
 
-impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
+impl<'l> Passing<'l> {
     /// The package's integration tests, examples and benches, sorted by kind, then name bytes;
     /// `None` while a listing is still to come (every listing it can see it needs is asked in
     /// the same pass).
@@ -211,38 +205,40 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
     /// hide the rest of the workspace from `check`.
     pub(super) fn extras(
         &mut self,
-        found: &Found<'l, 'a>,
+        found: &Found<'l>,
         edition: PackageEdition,
-    ) -> Option<(Vec<ExtraTarget<'a>>, Vec<RefusedTarget<'a>>)> {
-        let alloc = self.alloc();
+    ) -> Option<(Vec<ExtraTarget>, Vec<RefusedTarget>)> {
         let package = found.package;
-        let mut out: Vec<ExtraTarget<'a>> = Vec::new();
-        let mut refused: Vec<RefusedTarget<'a>> = Vec::new();
+        let mut out: Vec<ExtraTarget> = Vec::new();
+        let mut refused: Vec<RefusedTarget> = Vec::new();
         let mut pending = false;
         for kind in ExtraKind::ALL {
             let any_written = package.extras.iter().any(|raw| raw.kind == kind);
-            let auto = auto_written(package, kind).unwrap_or(!(edition.syntax == edition::Edition::Edition2015 && any_written));
+            let auto = auto_written(package, kind)
+                .unwrap_or(!(edition.syntax == edition::Edition::Edition2015 && any_written));
             // The found files are needed even with discovery off: a written table with no
             // `path` takes the found file of its name.
             let Some(mut found_extras) = self.inferred(&found.dir, kind) else {
                 pending = true;
                 continue;
             };
-            let paths = package.extras.iter().filter(|raw| raw.kind == kind && raw.name.is_some())
+            let paths = package
+                .extras
+                .iter()
+                .filter(|raw| raw.kind == kind && raw.name.is_some())
                 .filter_map(|raw| raw.path.as_ref().map(|p| p.as_str()));
             found_extras.exclude_written(&found.dir, paths);
-            let mut names: BTreeMap<Text<'a>, Span> = BTreeMap::new();
+            let mut names: BTreeMap<String, Span> = BTreeMap::new();
             let mut reported = BTreeMap::new();
             let mut roots = BTreeMap::new();
-            let scratch = self.scratch;
-            let mut duplicates = BrandedVec::new();
+            let mut duplicates = Vec::new();
             for raw in package.extras.iter().filter(|raw| raw.kind == kind) {
                 match self.written(found, raw, &found_extras) {
                     Ok(target) => {
                         // Even a later duplicate reserves its root during discovery.
                         roots.insert(target.root.clone(), ());
                         if let Some(&first) = names.get(target.name.as_str()) {
-                            duplicates.push(&scratch, RefusedTarget {
+                            duplicates.push(RefusedTarget {
                                 kind,
                                 target: target.name,
                                 at: target.span,
@@ -268,7 +264,10 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                             kind,
                             target: name.clone(),
                             at: package.span,
-                            why: TargetRefused::Ambiguous { first: first.clone(), second: second.clone() },
+                            why: TargetRefused::Ambiguous {
+                                first: first.clone(),
+                                second: second.clone(),
+                            },
                         });
                     }
                 }
@@ -302,17 +301,23 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             return None;
         }
         out.sort_unstable_by(|a, b| (a.kind, a.name.as_str()).cmp(&(b.kind, b.name.as_str())));
-        refused.sort_unstable_by(|a, b| (a.at.manifest, a.at.start, a.kind, a.target.as_str()).cmp(&(b.at.manifest, b.at.start, b.kind, b.target.as_str())));
+        refused.sort_unstable_by(|a, b| {
+            (a.at.manifest, a.at.start, a.kind, a.target.as_str()).cmp(&(
+                b.at.manifest,
+                b.at.start,
+                b.kind,
+                b.target.as_str(),
+            ))
+        });
         Some((out, refused))
     }
 
     /// The targets of `kind` found by their files under the package directory `dir`, each
     /// (name, anchor-relative root) in name-byte order, plus any name collisions;
     /// `None` while a listing is still to come.
-    fn inferred(&mut self, dir: &str, kind: ExtraKind) -> Option<TargetIndex<'a, 'id>> {
-        let alloc = self.alloc();
-        let base = file(dir, kind.dir(), alloc);
-        let mut index = TargetIndex::new(self.scratch);
+    fn inferred(&mut self, dir: &str, kind: ExtraKind) -> Option<TargetIndex> {
+        let base = file(dir, kind.dir());
+        let mut index = TargetIndex::new();
         let entries = match self.list(&base)? {
             None => return Some(index),
             Some(entries) => entries,
@@ -324,22 +329,28 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             }
             if !*is_dir {
                 if let Some((stem, _)) = edition::strip_source_ext(name) {
-                    index.record(String::from(stem), file(&base, name, alloc));
+                    index.record(String::from(stem), file(&base, name));
                 }
                 continue;
             }
-            let sub = file(&base, name, alloc);
+            let sub = file(&base, name);
             match self.list(&sub) {
                 None => pending = true,
                 Some(sub_entries) => {
-                    let has_bl = sub_entries.is_some_and(|e| e.iter().any(|(n, d)| n.as_str() == "main.bl" && !*d));
-                    let has_rs = sub_entries.is_some_and(|e| e.iter().any(|(n, d)| n.as_str() == "main.rs" && !*d));
+                    let has_bl = sub_entries
+                        .is_some_and(|e| e.iter().any(|(n, d)| n.as_str() == "main.bl" && !*d));
+                    let has_rs = sub_entries
+                        .is_some_and(|e| e.iter().any(|(n, d)| n.as_str() == "main.rs" && !*d));
                     match (has_bl, has_rs) {
                         (true, true) => {
-                            index.collision(name.clone(), file(&sub, "main.bl", alloc), file(&sub, "main.rs", alloc));
+                            index.collision(
+                                name.clone(),
+                                file(&sub, "main.bl"),
+                                file(&sub, "main.rs"),
+                            );
                         }
-                        (true, false) => index.record(name.clone(), file(&sub, "main.bl", alloc)),
-                        (false, true) => index.record(name.clone(), file(&sub, "main.rs", alloc)),
+                        (true, false) => index.record(name.clone(), file(&sub, "main.bl")),
+                        (false, true) => index.record(name.clone(), file(&sub, "main.rs")),
                         (false, false) => {}
                     }
                 }
@@ -358,13 +369,12 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
     /// refuse is the `Err`.
     fn written(
         &self,
-        found: &Found<'l, 'a>,
-        raw: &RawExtra<'a>,
-        index: &TargetIndex<'a, 'id>,
-    ) -> Result<ExtraTarget<'a>, RefusedTarget<'a>> {
-        let alloc = self.alloc();
+        found: &Found<'l>,
+        raw: &RawExtra,
+        index: &TargetIndex,
+    ) -> Result<ExtraTarget, RefusedTarget> {
         let dir = found.dir.as_str();
-        let refuse = |target: &str, why: TargetRefused<'a>| {
+        let refuse = |target: &str, why: TargetRefused| {
             Err(RefusedTarget { kind: raw.kind, target: String::from(target), at: raw.span, why })
         };
         let Some(name) = &raw.name else { return refuse("", TargetRefused::NoName) };
@@ -382,7 +392,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 match index.first(name.as_str()) {
                     Some(root) => root.clone(),
                     None => {
-                        let mut path = file(&file(dir, raw.kind.dir(), alloc), name, alloc);
+                        let mut path = file(&file(dir, raw.kind.dir()), name);
                         path.push_str(".rs");
                         return refuse(name, TargetRefused::NoFile { path });
                     }
@@ -397,9 +407,17 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             // discovery reads (blaze-cli sweep.rs `wanted`: `lib.rs`, `main.rs`, `build.rs`,
             // `*.rs` under `tests/`), so `tests/integration/mod.rs` or a package's own
             // `regression_tests.rs` was refused "no file" while there (turso: eight tests).
-            Some(path) => match join(dir, path, alloc) {
-                Some(root) if super::raw::file_path(path) && within(&root, dir) && root.as_str() != dir => root,
-                Some(_) | None => return refuse(name, TargetRefused::OutsidePackage { path: path.clone() }),
+            Some(path) => match join(dir, path) {
+                Some(root)
+                    if super::raw::file_path(path)
+                        && within(&root, dir)
+                        && root.as_str() != dir =>
+                {
+                    root
+                }
+                Some(_) | None => {
+                    return refuse(name, TargetRefused::OutsidePackage { path: path.clone() });
+                }
             },
         };
         Ok(ExtraTarget {

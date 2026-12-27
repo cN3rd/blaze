@@ -11,48 +11,44 @@
 // The system's random source (`std::random`): [`Effect::Random`] on every target.
 #![feature(random)]
 
-use blaze_own::cap::VecCompat;
 pub mod atomic;
 pub mod boot;
 pub mod busy;
 extern crate alloc;
 
-/// Safe plain-old-data (`Pod`), `Zeroable`, `CheckedBitPattern`, and `TransparentWrapper`
-/// conversions (`blaze_own::pod`): Blaze's safe replacement for `core::mem::transmute`.
-pub use blaze_own::pod;
 // The records in flight: a per-key claim, its waiters, the cycle walk (parallel.md, end state).
+#[cfg(target_os = "linux")]
+pub mod cgroup;
 pub mod claim_table;
 /// The conformance suites (D167 part c): each model held against what it models.
 #[cfg(test)]
 mod conform;
-#[cfg(target_os = "linux")]
-pub mod cgroup;
 pub mod create_process;
 pub mod decimal;
 mod descriptors;
 pub mod dgram;
-pub mod sockopt;
 #[cfg(target_os = "linux")]
 #[expect(unsafe_code, reason = "fanotify file handles and mount syscalls need libc")]
 mod fanotify;
 #[cfg(target_os = "macos")]
 mod footprint;
 pub mod fs;
-pub mod handle;
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "the FSEvents driver: CoreFoundation, FSEvents and dispatch calls")]
 mod fsevents;
+pub mod handle;
 pub mod home;
 mod host;
-pub mod request;
 mod journal;
+mod linked_types;
 mod locks;
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "sockets: descriptors owned from raw and the calls std lacks")]
 mod net;
-mod linked_types;
 #[cfg(unix)]
 mod process;
+pub mod request;
+pub mod sockopt;
 #[cfg(windows)]
 #[path = "process/win_linked.rs"]
 mod win_linked;
@@ -86,8 +82,8 @@ pub mod linked {
     pub use crate::linked_types::{Exit, LinkError, LinkOp, OsError, Waited};
     pub mod channel {
         pub use crate::linked_types::{
-            CHILD_FD, ChannelError, ChannelOp, ChannelReady, Message, PREFIX, PollReady, Read, WakePipe, Write,
-            whole_messages,
+            CHILD_FD, ChannelError, ChannelOp, ChannelReady, Message, PREFIX, PollReady, Read,
+            WakePipe, Write, whole_messages,
         };
     }
     pub mod run {
@@ -100,21 +96,29 @@ pub mod linked {
 pub mod children {
     pub use crate::process::{State, Unreaped, Waiter, kill_listed, unreaped};
 }
-#[cfg_attr(unix, expect(unsafe_code, reason = "Unix system calls, raw descriptors and aligned buffers"))]
+#[cfg_attr(unix, expect(unsafe_code, reason = "borrowed wake descriptor and signal handler state"))]
+pub mod interrupt;
+pub mod listing;
+pub mod os;
+#[cfg_attr(
+    unix,
+    expect(unsafe_code, reason = "Unix system calls, raw descriptors and aligned buffers")
+)]
 mod raw;
 pub mod reaped;
 #[cfg(target_os = "linux")]
-#[expect(unsafe_code, reason = "the I/O drivers grow a single allocator block in place over reserved pages")]
+#[expect(
+    unsafe_code,
+    reason = "the I/O drivers grow a single allocator block in place over reserved pages"
+)]
 mod region_alloc;
+pub mod run_signals;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[expect(
     unsafe_code,
     reason = "a file mapped shared as atomic words; its waits are blaze_core::wait::wait_shared's"
 )]
 pub mod shared;
-pub mod run_signals;
-#[cfg_attr(unix, expect(unsafe_code, reason = "borrowed wake descriptor and signal handler state"))]
-pub mod interrupt;
 pub mod signal;
 pub mod sim;
 #[expect(
@@ -127,38 +131,31 @@ pub mod temp;
 pub mod threads;
 pub mod trust;
 pub mod utf8;
+pub mod wait;
 #[cfg(target_os = "linux")]
 #[expect(unsafe_code, reason = "the inotify driver: its system calls and the events it reads")]
 mod watch;
-pub mod wait;
 pub mod wheel;
 pub mod world;
-pub mod listing;
-pub mod os;
 
-use blaze_mem::meter::Call;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::DropWith;
-use blaze_own::cap;
 use core::{fmt, time::Duration};
+use std::collections::TryReserveError;
 
 pub use crate::listing::{Kind, Leaf, Listing, ListingBuilder, ListingError};
 
+pub use crate::boot::{Boot, NoBoot};
+pub use crate::descriptors::Opens;
+pub use crate::fs::Advice as MapAdvice;
+pub use crate::handle::{Brand, with_brand};
 pub use crate::journal::{
     Cursor, Journaled, Lost, Names, S_IFDIR, S_IFLNK, S_IFMT, S_IFREG, STAMP_MOST, Stamp,
 };
-pub use crate::descriptors::Opens;
-pub use crate::fs::Advice as MapAdvice;
-pub use crate::spans::{DIRECT_ALIGN, Memory, Registered, Span, SpanRegion, Spans};
-pub use crate::tags::Tags;
-pub use crate::boot::{Boot, NoBoot};
-// The plant seam (D165), for crates that name blaze-core and not blaze-own: one home, in blaze-own.
-pub use blaze_own::planted;
-pub use crate::os::{Os, native_in, system_wall_ns_in};
 /// `blaze_core::testing::os()`: a test's root of real-OS authority (the `testing` feature).
 #[cfg(any(test, feature = "testing"))]
 pub use crate::os::testing;
+pub use crate::os::{Os, native_in, system_wall_ns_in};
+pub use crate::spans::{DIRECT_ALIGN, Memory, Registered, Span, SpanRegion, Spans};
+pub use crate::tags::Tags;
 
 /// Makes the sandbox of a process: given to a driver by whoever owns the platform's sandbox
 /// (`blaze-usercode`), so the driver starts what it says in place of the program. A driver
@@ -168,7 +165,11 @@ pub(crate) trait Confine: Send + Sync {
     /// program after it. `scratch` is a directory of this run's own, empty, made by the
     /// driver and removed once [`Confine::traced`] has been asked: where the launcher keeps
     /// its record. An error says why no sandbox can be made here; nothing runs then.
-    fn confine(&self, command: &Command, scratch: &std::path::Path) -> Result<Confined, ConfineError>;
+    fn confine(
+        &self,
+        command: &Command,
+        scratch: &std::path::Path,
+    ) -> Result<Confined, ConfineError>;
     /// What the sandbox recorded the process read, once it has exited: asked only of a
     /// sandbox that traces.
     fn traced(&self, command: &Command, scratch: &std::path::Path) -> Result<Traced, ConfineError>;
@@ -185,7 +186,7 @@ pub(crate) trait Confine: Send + Sync {
     /// The frame of `command`'s run for the warm launcher, with `handed` naming what the driver
     /// passed it for the run: written whole, frames in the order of their spawns. `scratch` is
     /// as for [`Confine::confine`], and [`Confine::traced`] is asked as for a run it started.
-    /// Append to the driver's empty `frame` using only `alloc`. The driver owns the bytes
+    /// Append to the driver's empty `frame`. The driver owns the bytes
     /// through the last write, or discards them on error without starting the run.
     fn hand(
         &self,
@@ -193,9 +194,8 @@ pub(crate) trait Confine: Send + Sync {
         scratch: &std::path::Path,
         handed: &Handed,
         frame: &mut std::vec::Vec<u8>,
-        alloc: blaze_own::Alloc<'_>,
     ) -> Result<(), ConfineError> {
-        _ = (command, scratch, handed, frame, alloc);
+        _ = (command, scratch, handed, frame);
         Err(ConfineError::NoWarmLauncher)
     }
 }
@@ -205,7 +205,7 @@ pub(crate) trait Confine: Send + Sync {
 #[derive(Clone, PartialEq, Eq, Debug)] // clone: an error
 pub(crate) enum ConfineError {
     /// The launch arguments, frame or trace could not be allocated.
-    Allocation(AllocFailure),
+    Allocation(TryReserveError),
     /// This machine can make no sandbox of the kind asked: `what` names what it lacks.
     NoSandbox { what: &'static str },
     /// The sandbox has no warm launcher to hand a run to ([`Confine::hand`]).
@@ -222,12 +222,18 @@ impl fmt::Display for ConfineError {
         match self {
             ConfineError::Allocation(error) => error.fmt(f),
             ConfineError::NoSandbox { what } => write!(f, "no sandbox: {what}"),
-            ConfineError::NoWarmLauncher => f.write_str("this sandbox has no warm launcher to hand a run to"),
-            ConfineError::System { op, code: OsCode(code) } => write!(f, "{op} failed with the system's error {code}"),
+            ConfineError::NoWarmLauncher => {
+                f.write_str("this sandbox has no warm launcher to hand a run to")
+            }
+            ConfineError::System { op, code: OsCode(code) } => {
+                write!(f, "{op} failed with the system's error {code}")
+            }
             ConfineError::NoRecord { code: Some(OsCode(code)) } => {
                 write!(f, "the sandbox's record would not read: the system's error {code}")
             }
-            ConfineError::NoRecord { code: None } => f.write_str("the sandbox left no record it can read"),
+            ConfineError::NoRecord { code: None } => {
+                f.write_str("the sandbox left no record it can read")
+            }
         }
     }
 }
@@ -284,8 +290,8 @@ impl Answer {
 #[derive(PartialEq, Eq, Debug)]
 pub(crate) struct Confined {
     pub(crate) program: std::path::PathBuf,
-    args: cap::Vec<std::ffi::OsString>,
-    env: cap::Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    args: Vec<std::ffi::OsString>,
+    env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
     pub(crate) dir: std::path::PathBuf,
 }
 
@@ -297,20 +303,16 @@ impl Confined {
         env: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
         dir: std::path::PathBuf,
     ) -> Result<Self, ConfineError> {
-        let mut launch = Self { program, args: cap::Vec::new(), env: cap::Vec::new(), dir };
-        { 
-            launch.args.extend(args);
-            launch.env.extend(env);
+        let mut launch = Self { program, args: Vec::new(), env: Vec::new(), dir };
+        for arg in args {
+            launch.args.try_reserve(1).map_err(ConfineError::Allocation)?;
+            launch.args.push(arg);
+        }
+        for pair in env {
+            launch.env.try_reserve(1).map_err(ConfineError::Allocation)?;
+            launch.env.push(pair);
         }
         Ok(launch)
-    }
-}
-
-impl Drop for Confined {
-    fn drop(&mut self) {
-        let alloc = Alloc::global();
-        drop(core::mem::replace(&mut self.args, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.env, cap::Vec::new()));
     }
 }
 
@@ -438,8 +440,6 @@ impl fmt::Display for FileName {
     }
 }
 
-impl blaze_own::Share for FileName {}
-
 impl FileName {
     /// The name as a path under `root`, the root of the driver that carries out its effects:
     /// how a driver writes a name for a person. A core prints its names as they are, relative
@@ -529,8 +529,6 @@ impl fmt::Display for DirName {
     }
 }
 
-impl blaze_own::Share for DirName {}
-
 /// A [`FileName`] written as a path under a root ([`FileName::under`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Under<'a> {
@@ -572,7 +570,6 @@ pub(crate) const SEAL_THROUGH_A_LINK: &str = "is a symbolic link: a seal is neve
 /// file: a FIFO, a socket, a device or a directory.
 pub(crate) const SEAL_OF_NO_FILE: &str = "is no regular file: only a regular file is sealed";
 
-
 /// The most bytes one [`Effect::Recv`] appends, whatever its `most`: a receive reserves its
 /// room before the bytes come, so an asker of a long frame grows its buffer by this much a
 /// receive, not by the frame's length at once.
@@ -581,7 +578,6 @@ pub(crate) const RECV_MOST: usize = 64 << 10;
 struct EffectMeta {
     kind: EffectKind,
     tag: Tag,
-    metered: Call,
 }
 
 /// IO a state machine asks for.
@@ -604,9 +600,17 @@ struct EffectMeta {
 pub enum Effect {
     /// The whole file. A file that is not there reads as empty: a journal not yet written is
     /// one with no records.
-    ReadAll { file: FileName, tag: Tag },
+    ReadAll {
+        file: FileName,
+        tag: Tag,
+    },
     /// `len` bytes at `at`, or fewer at the end of the file.
-    Read { file: FileName, at: u64, len: usize, tag: Tag },
+    Read {
+        file: FileName,
+        at: u64,
+        len: usize,
+        tag: Tag,
+    },
     /// `into.len` bytes at `at` of `file` read into the registered span `into`
     /// ([`Spans::register`]), with no copy and nothing allocated: the store's pool loading its
     /// pages. Completes with [`Done::ReadInto`] of how many
@@ -620,7 +624,14 @@ pub enum Effect {
     /// The asker's contract: while it is in flight, nothing reads, writes or gives back the
     /// span's bytes; once it fails, they hold anything (a part may have been read), and where
     /// its failure says [`ABANDONED_SPAN`] they are never to be used again.
-    ReadInto { file: FileName, at: u64, into: Span, cache: Cache, priority: Priority, tag: Tag },
+    ReadInto {
+        file: FileName,
+        at: u64,
+        into: Span,
+        cache: Cache,
+        priority: Priority,
+        tag: Tag,
+    },
     /// Every part of `parts` read as [`Effect::ReadInto`] reads one, all through `cache` at
     /// `priority`, asked as one submission and told as one completion: [`Done::ReadMany`], the
     /// asker's `parts` handed back with each part's [`ReadPart::got`] set. A part that fails
@@ -636,7 +647,12 @@ pub enum Effect {
     /// The asker's contract is [`Effect::ReadInto`]'s for every part's span, and no two parts'
     /// spans overlap (the threads' `preadv` checks it, failing the run's parts, naming both
     /// spans). `parts` is not empty, and its parts' `got` are [`Got::Asked`].
-    ReadMany { parts: Vec<ReadPart>, cache: Cache, priority: Priority, tag: Tag },
+    ReadMany {
+        parts: Vec<ReadPart>,
+        cache: Cache,
+        priority: Priority,
+        tag: Tag,
+    },
     /// The registered span `from` written at `at` of `file`, which exists, past its end making
     /// it longer; durable once a later [`Effect::Sync`] of the file completes. Completes with
     /// [`Done::Written`]. What [`Effect::ReadInto`] refuses of a span, this refuses too.
@@ -644,16 +660,32 @@ pub enum Effect {
     /// The asker's contract: while it is in flight, nothing writes or gives back the span's
     /// bytes, which the system may read at any time until it completes. One that fails, or is in
     /// flight at a crash, may have written any of its blocks.
-    WriteFrom { file: FileName, at: u64, from: Span, cache: Cache, tag: Tag },
+    WriteFrom {
+        file: FileName,
+        at: u64,
+        from: Span,
+        cache: Cache,
+        tag: Tag,
+    },
     /// The target of the symbolic link `file`, never followed: completes with [`Done::Read`]
     /// of the target's bytes as the link holds them (on Windows UTF-8, `\` written `/`). A
     /// `file` that is not a symbolic link, or is not there, fails naming it.
-    ReadLink { file: FileName, tag: Tag },
+    ReadLink {
+        file: FileName,
+        tag: Tag,
+    },
     /// Bytes added at the end of the file, creating it. Not durable until a [`Effect::Sync`] of
     /// the file asked for after this one has completed.
-    Append { file: FileName, bytes: Vec<u8>, tag: Tag },
+    Append {
+        file: FileName,
+        bytes: Vec<u8>,
+        tag: Tag,
+    },
     /// Everything appended to the file before this was asked for is durable once it completes.
-    Sync { file: FileName, tag: Tag },
+    Sync {
+        file: FileName,
+        tag: Tag,
+    },
     /// Everything written to the file before this was asked for is ordered before every write
     /// (to any file of its file system) asked for after this completes: a crash never keeps
     /// one of those and loses any of these. It does not wait for the drive to keep them, so a
@@ -669,7 +701,10 @@ pub enum Effect {
     /// `IORING_OP_FSYNC` with `IORING_FSYNC_DATASYNC`), the cheapest call that orders, which
     /// is also durable. Elsewhere the data sync the system has. The file is made where it is
     /// missing, as a sync makes it. Completes with [`Done::Ordered`].
-    Barrier { file: FileName, tag: Tag },
+    Barrier {
+        file: FileName,
+        tag: Tag,
+    },
     /// The file's data that is still only in memory begun to be written to its device, and
     /// the completion told once it is there ([`Durable::Started`]): no metadata is committed
     /// and no device cache flushed, so nothing of it is durable, and the asker waits for
@@ -682,7 +717,10 @@ pub enum Effect {
     /// `fsync`, which writes the data out and leaves it in the drive's cache (never
     /// `F_FULLFSYNC`); elsewhere the data sync the system has. A file that is not there
     /// fails. Completes with [`Done::WrittenBack`].
-    WriteBack { file: FileName, tag: Tag },
+    WriteBack {
+        file: FileName,
+        tag: Tag,
+    },
     /// The names in the directory `dir` made durable: every create, rename and remove in it
     /// that completed before this was asked for survives a crash once it completes. What a
     /// `_synced` remove, create or `sync_names` of bstd waits for; a file's bytes are
@@ -690,16 +728,27 @@ pub enum Effect {
     /// `sync_all`). Windows has no such call yet and fails, naming that. A `dir` that is not
     /// there fails. The root ([`DirName::Root`]) is synced as any directory. Completes with
     /// [`Done::Synced`].
-    SyncDir { dir: DirName, tag: Tag },
+    SyncDir {
+        dir: DirName,
+        tag: Tag,
+    },
     /// The file cut to its first `len` bytes (made if missing); durable once a later sync
     /// completes.
-    Truncate { file: FileName, len: u64, tag: Tag },
+    Truncate {
+        file: FileName,
+        len: u64,
+        tag: Tag,
+    },
     /// The file's whole contents replaced by `bytes`, durably and all at once: a reader or a
     /// crash sees the old contents or the new, never a part. Its directories are made, each
     /// one's name synced into its parent (the folders rule, on [`Effect`]), so the new file
     /// survives a crash under its name however many it made (the conformance suite,
     /// `conform/fs.rs`). A name above it that is a file, or `file` a directory, fails.
-    Write { file: FileName, bytes: Vec<u8>, tag: Tag },
+    Write {
+        file: FileName,
+        bytes: Vec<u8>,
+        tag: Tag,
+    },
     /// As [`Effect::Write`], waiting for no sync: the file's whole contents replaced by `bytes`
     /// through a temporary file renamed over it, so a reader sees the old contents or the new,
     /// never a part. Nothing of it is durable: a crash leaves the old contents (or no file), the
@@ -707,12 +756,19 @@ pub enum Effect {
     /// before it uses it after a crash (the store's whole files of outputs, checked against
     /// their names). Its directories are made, durably as every effect makes them (the folders
     /// rule, on [`Effect`]). Completes with [`Done::Written`].
-    WriteUnsynced { file: FileName, bytes: Vec<u8>, tag: Tag },
+    WriteUnsynced {
+        file: FileName,
+        bytes: Vec<u8>,
+        tag: Tag,
+    },
     /// Every file and directory under `dir`, at any depth, sorted by name, each with its
     /// [`Meta`]. A symbolic link is listed as a file of its own length and not followed.
     /// Completes with [`Done::Listed`]; a `dir` that is not there fails. Of the root
     /// ([`DirName::Root`]), everything under the driver's root, named as every name is.
-    List { dir: DirName, tag: Tag },
+    List {
+        dir: DirName,
+        tag: Tag,
+    },
     /// `bytes` written at `at` of `file`, which exists, past its end making it longer; durable
     /// once a later [`Effect::Sync`] of the file completes. Completes with [`Done::Written`]
     /// once the system holds the bytes: through its page cache on every driver, whatever the
@@ -720,29 +776,50 @@ pub enum Effect {
     /// cache are an [`Effect::WriteFrom`] that says so, [`Cache::Bypassed`]).
     /// For a link writing the pages that changed into a clone of the last executable, and
     /// for an output written at its path from its maker's runs.
-    WriteAt { file: FileName, at: u64, bytes: Vec<u8>, tag: Tag },
+    WriteAt {
+        file: FileName,
+        at: u64,
+        bytes: Vec<u8>,
+        tag: Tag,
+    },
     /// `from` renamed over `to`, atomically: a reader sees the old `to` or the new, and the
     /// new name survives a crash once it completes. `to`'s directories are made where `from`
     /// is there, each synced into its parent (the folders rule, on [`Effect`]); a `from` not there
     /// fails and makes nothing. Completes with [`Done::Renamed`].
-    Rename { from: FileName, to: FileName, tag: Tag },
+    Rename {
+        from: FileName,
+        to: FileName,
+        tag: Tag,
+    },
     /// As [`Effect::Rename`], waiting for no sync of either directory: a reader sees the old
     /// `to` or the new, and a crash may leave the names as they were before it. For a file
     /// whose bytes are not durable either (an output placed from the store, which a build
     /// places again). `to`'s directories are made where `from` is there, durably as every
     /// effect makes them (the folders rule, on [`Effect`]); the new name itself is not synced.
     /// Completes with [`Done::Renamed`].
-    RenameUnsynced { from: FileName, to: FileName, tag: Tag },
+    RenameUnsynced {
+        from: FileName,
+        to: FileName,
+        tag: Tag,
+    },
     /// The file's permission bits set to `mode` (0o755 for an executable), through a symbolic
     /// link at `file` to the file it points to on Unix (`chmod`); Windows sets the link's own.
     /// Completes with [`Done::Moded`].
-    Mode { file: FileName, mode: u32, tag: Tag },
+    Mode {
+        file: FileName,
+        mode: u32,
+        tag: Tag,
+    },
     /// As [`Effect::Mode`], of the file itself, for a store sealing what it placed: a symbolic
     /// link (on Windows any reparse point) or anything else that is no regular file at `file`
     /// is refused, naming it, never followed or changed. Set on the file opened `O_NOFOLLOW`
     /// (`fchmod`), never by `fchmodat(AT_SYMLINK_NOFOLLOW)`, which glibc makes `fchmodat2`, a
     /// call some seccomp filters refuse. Completes with [`Done::Moded`].
-    Seal { file: FileName, mode: u32, tag: Tag },
+    Seal {
+        file: FileName,
+        mode: u32,
+        tag: Tag,
+    },
     /// `dir` made the user's alone, and checked to be with everything under it, for what keeps
     /// code it runs (the store: a value is checked against its own hash, never against what its
     /// key says made it, so whoever may write there can plant code under any key). A missing
@@ -751,7 +828,10 @@ pub enum Effect {
     /// to write it ([`Access`]); once `dir` is, on Unix the group's and others' bits are taken
     /// off it, so that no one else reads what was built either. What is refused is never
     /// mended. Completes with [`Done::Private`].
-    Private { dir: FileName, tag: Tag },
+    Private {
+        dir: FileName,
+        tag: Tag,
+    },
     /// The file's access and modification times both set to `modified_ns`, nanoseconds since
     /// the Unix epoch, as cargo gives a build script's `output` the time its run began. Of the
     /// file as it is when this runs, so asked once the write that made it has completed; a
@@ -759,13 +839,21 @@ pub enum Effect {
     /// Completes with [`Done::Timed`]. A file that is not there fails, and so does a time the
     /// system's call cannot say (past a 32-bit `time_t`), naming the file; what is kept is the
     /// file system's resolution of it (100 ns on NTFS, 1 s on HFS+).
-    Times { file: FileName, modified_ns: u64, tag: Tag },
+    Times {
+        file: FileName,
+        modified_ns: u64,
+        tag: Tag,
+    },
     /// `to` made a file with `from`'s contents that shares its blocks (`FICLONE`,
     /// `fclonefileat`): a new file's mode (0o666 less the umask) and modified now, whatever
     /// `from`'s are (a store's copies are read-only). A symbolic link `from` is refused, never
     /// followed or cloned, with [`CLONE_THROUGH_A_LINK`]. Fails where the file system cannot
     /// share blocks, naming both files' volumes: nothing copies instead.
-    Clone { from: FileName, to: FileName, tag: Tag },
+    Clone {
+        from: FileName,
+        to: FileName,
+        tag: Tag,
+    },
     /// `to` made a file with `from`'s contents by a copy the kernel makes of `from`'s data
     /// only: `to` is made new (it must not exist), given `from`'s length, and each extent of
     /// `from` that holds data (`lseek` with `SEEK_DATA` and `SEEK_HOLE`) is copied at its own
@@ -779,7 +867,11 @@ pub enum Effect {
     /// written in place). Completes with [`Done::Copied`], the data bytes the kernel copied;
     /// a driver whose system has no such copy fails, naming that, and copies nothing through
     /// memory instead.
-    CopyData { from: FileName, to: FileName, tag: Tag },
+    CopyData {
+        from: FileName,
+        to: FileName,
+        tag: Tag,
+    },
     /// The parts of `like` that the system's page cache holds are asked to be read into the
     /// cache of `file`, which holds the same bytes there (a clone of it, [`Effect::Clone`]):
     /// a clone shares its source's blocks and none of its cached pages, so the first run of a
@@ -799,18 +891,35 @@ pub enum Effect {
     /// says which ranges of another file the cache holds is used there). A `like` that is not
     /// there holds nothing, and 0 bytes are asked for (the first file placed at a path); a
     /// `file` that is not there fails.
-    Prewarm { like: FileName, file: FileName, tag: Tag },
+    Prewarm {
+        like: FileName,
+        file: FileName,
+        tag: Tag,
+    },
     /// `to` made another name of `from`, for outputs nothing writes in place.
-    Link { from: FileName, to: FileName, tag: Tag },
+    Link {
+        from: FileName,
+        to: FileName,
+        tag: Tag,
+    },
     /// What the file is, or that it is not there; a symbolic link is followed to what it
     /// points to.
-    Stat { file: FileName, tag: Tag },
+    Stat {
+        file: FileName,
+        tag: Tag,
+    },
     /// As [`Effect::Stat`], a symbolic link at `file` not followed: it is a file of its own
     /// length (as [`Effect::List`] lists it; on Windows a reparse point's own), so a store's
     /// first look at a file it placed sees a link put there as the wrong length.
-    Lstat { file: FileName, tag: Tag },
+    Lstat {
+        file: FileName,
+        tag: Tag,
+    },
     /// The file, or an empty directory, gone. Gone already is done.
-    Remove { file: FileName, tag: Tag },
+    Remove {
+        file: FileName,
+        tag: Tag,
+    },
     /// The advisory lock of `file`, taken without waiting: completes with [`Done::Locked`] once
     /// taken, or with [`Done::Contended`] when another holder has it in a way that excludes
     /// `mode` (another process, or another lock this driver took of the same file), and then
@@ -819,10 +928,17 @@ pub enum Effect {
     /// or until the process ends: a crash lets every lock go. On Unix it is `flock`'s, on
     /// Windows `LockFileEx`'s. A lock asked under a tag that holds one already fails, naming the
     /// tag and the file. There is no lock that waits: a waiter retries on its own timer.
-    Lock { file: FileName, mode: LockMode, tag: Tag },
+    Lock {
+        file: FileName,
+        mode: LockMode,
+        tag: Tag,
+    },
     /// The lock that [`Effect::Lock`] of tag `lock` took let go of, its file closed. Completes
     /// with [`Done::Unlocked`]; a `lock` that holds nothing fails, naming it.
-    Unlock { lock: Tag, tag: Tag },
+    Unlock {
+        lock: Tag,
+        tag: Tag,
+    },
     /// Completes with [`Done::Changed`] each time files under `dir` change, until an
     /// [`Effect::Unwatch`] of the same tag, which ends it with [`Done::Unwatched`], or a
     /// [`Done::Failed`], which ends it too. It is in flight until it ends; an unwatch has no
@@ -836,7 +952,10 @@ pub enum Effect {
     /// [`Effect::Flush`] of it, asked after it is answered: such a look is held until the start
     /// is done, so a change made after it is answered is heard. A change made before that may
     /// go unheard; a watcher confirms its watch with a look or a flush before it relies on it.
-    Watch { dir: FileName, tag: Tag },
+    Watch {
+        dir: FileName,
+        tag: Tag,
+    },
     /// A watch of `dir` that starts where `since` left the system's journal of changes:
     /// it completes with [`Done::Journaled`] for the changes
     /// made since then, one with `caught_up` once they are all told, then for each change
@@ -848,8 +967,14 @@ pub enum Effect {
     /// its own folder): the directory's own changes and losses are [`Journaled::itself`] and
     /// [`Journaled::whole`], for a named one and the root alike. A driver that cannot journal
     /// the root fails it by name ([`Done::Failed`]), never with a narrower watch.
-    Journal { dir: DirName, since: Cursor, tag: Tag },
-    Unwatch { tag: Tag },
+    Journal {
+        dir: DirName,
+        since: Cursor,
+        tag: Tag,
+    },
+    Unwatch {
+        tag: Tag,
+    },
     /// Each file's [`Stamp`], in order, as one batch the driver runs as many at once as it
     /// can (io_uring: `IORING_OP_STATX`, thousands in flight). A symlink is stamped itself, not
     /// followed; a name that is not there is [`Stamp::GONE`]. Completes with
@@ -860,20 +985,32 @@ pub enum Effect {
     /// is a [`FileName`]'s text by [`Names`]' construction, so none is checked again here; more
     /// than [`STAMP_MOST`] names are refused as a whole before any is stamped. The native
     /// drivers stamp by `fstatat` (io_uring: `statx`) relative to the root's descriptor.
-    Stamp { files: std::sync::Arc<Names>, tag: Tag },
+    Stamp {
+        files: std::sync::Arc<Names>,
+        tag: Tag,
+    },
     /// What is directly in `dir`, the driver's root ([`DirName::Root`]) or a directory named
     /// under it, each name with its [`Stamp`], sorted by name; completes with
     /// [`Done::Entries`]. A `dir` that is not there, or not a directory, fails.
-    Entries { dir: DirName, tag: Tag },
+    Entries {
+        dir: DirName,
+        tag: Tag,
+    },
     /// Completes with [`Done::Flushed`] once every change the system had queued for the watch
     /// `watch` when this was asked has been told as that watch's [`Done::Changed`], before
     /// this completion: what a watcher reads after it has seen every change made before the
     /// flush. A change the system made after may be told before it or after. Fails for a
     /// watch not in flight, and where watches have no barrier (naming why); a watch that ends
     /// first fails it.
-    Flush { watch: Tag, tag: Tag },
+    Flush {
+        watch: Tag,
+        tag: Tag,
+    },
     /// Completes once `after` has passed.
-    Timer { after: Duration, tag: Tag },
+    Timer {
+        after: Duration,
+        tag: Tag,
+    },
     /// `extent` of the file mapped read-only into memory, shared with every other mapping of it
     /// (a pack of the store, the daemon's image). Completes with [`Done::Mapped`], whose
     /// [`Mapping::bytes`] are exactly the extent's. A range is mapped from its offset rounded
@@ -888,7 +1025,11 @@ pub enum Effect {
     /// the image do. A write below that length would change bytes under a live `&[u8]`, and a
     /// truncate would fault on the next read of the pages cut. An append changes nothing a
     /// mapping shows: its bytes are past every mapping made before it.
-    Map { file: FileName, extent: Extent, tag: Tag },
+    Map {
+        file: FileName,
+        extent: Extent,
+        tag: Tag,
+    },
     /// `file` made (or cut, or grown) to exactly `len` zero bytes and mapped read-write and
     /// shared: completes with [`Done::MappedWrite`], whose [`MappingWrite::bytes_mut`] are the
     /// file's bytes. How a task writes a large record once, straight into the file that will
@@ -900,14 +1041,23 @@ pub enum Effect {
     /// its blocks may or may not be in the file. The asker's contract: nothing else writes,
     /// cuts or maps the file while the mapping lives, and no other effect on the file is asked
     /// until it is dropped.
-    MapWrite { file: FileName, len: u64, tag: Tag },
+    MapWrite {
+        file: FileName,
+        len: u64,
+        tag: Tag,
+    },
     /// A process started as `command` says, in its sandbox; completes with [`Done::Exited`]
     /// once it has exited and its output is read, or with [`Done::Failed`] when it could not
     /// start (no sandbox can be made here is a failure, never a run outside one).
-    Spawn { command: Box<Command>, tag: Tag },
+    Spawn {
+        command: Box<Command>,
+        tag: Tag,
+    },
     /// The process of the spawn `tag` killed: its spawn completes, with the signal. No
     /// completion of its own; a spawn that ended already is left as it is.
-    Kill { tag: Tag },
+    Kill {
+        tag: Tag,
+    },
     /// Completes with [`Done::Accepted`] for each connection made to `at`, until an
     /// [`Effect::Unlisten`] of the same tag, which ends it with [`Done::Unlistened`]. In
     /// flight until it ends, as a watch is.
@@ -915,11 +1065,21 @@ pub enum Effect {
     /// connection it accepts the ones that act per connection); a Unix one takes only
     /// [`sockopt::Tcp::DEFAULT`]. An option the system lacks, asked `Must`, fails it naming the
     /// option and the system.
-    Listen { at: Address, options: sockopt::Tcp, tag: Tag },
-    Unlisten { tag: Tag },
+    Listen {
+        at: Address,
+        options: sockopt::Tcp,
+        tag: Tag,
+    },
+    Unlisten {
+        tag: Tag,
+    },
     /// A connection made to `at`; completes with [`Done::Connected`]. `options` are set on its
     /// socket before it connects, as [`Effect::Listen`] says.
-    Connect { at: Address, options: sockopt::Tcp, tag: Tag },
+    Connect {
+        at: Address,
+        options: sockopt::Tcp,
+        tag: Tag,
+    },
     /// The bytes the peer of `conn` sent since the last receive, at most `most` and at most
     /// [`RECV_MOST`], appended to `into` after what it holds: `into` may be empty or hold bytes
     /// its asker keeps (the start of a frame), which stay as they are. Its capacity never
@@ -927,22 +1087,40 @@ pub enum Effect {
     /// each [`Done::Read`]'s buffer to its next receive allocates nothing once it has grown.
     /// Completes with [`Done::Read`] of `into`, nothing appended once the peer has hung up, or
     /// with [`Done::Broken`] of it as given.
-    Recv { conn: Conn, most: usize, into: Vec<u8>, tag: Tag },
+    Recv {
+        conn: Conn,
+        most: usize,
+        into: Vec<u8>,
+        tag: Tag,
+    },
     /// All of `bytes` sent on `conn`. Completes with [`Done::Sent`] of `bytes` cleared, its
     /// capacity kept for the next send, or with [`Done::Broken`] of it cleared.
-    Send { conn: Conn, bytes: Vec<u8>, tag: Tag },
+    Send {
+        conn: Conn,
+        bytes: Vec<u8>,
+        tag: Tag,
+    },
     /// `conn` closed; a receive in flight on it completes with nothing appended.
-    Hangup { conn: Conn, tag: Tag },
+    Hangup {
+        conn: Conn,
+        tag: Tag,
+    },
     /// The system's memory pressure, watched: completes with [`Done::Pressed`] each time the
     /// system says memory is short, until an [`Effect::Unwatch`] of the same tag ends it with
     /// [`Done::Unwatched`]. The threads driver does not watch memory pressure and fails this
     /// effect at once; the asker runs without it.
-    Pressure { tag: Tag },
+    Pressure {
+        tag: Tag,
+    },
     /// A UDP socket bound at `at` (port 0: one the system picks), v4 or v6 by `at`'s family,
     /// set up as `options` asks. Completes with [`Done::Bound`] of the socket and the address it
     /// is bound at; an address another socket has, or an option the system refuses, fails
     /// naming it.
-    Bind { at: core::net::SocketAddr, options: dgram::Options, tag: Tag },
+    Bind {
+        at: core::net::SocketAddr,
+        options: dgram::Options,
+        tag: Tag,
+    },
     /// Every datagram of `batch` sent from `sock`, each to its head's peer, in order: on Linux
     /// one `sendmmsg` per [`dgram::BATCH_MOST`] runs, a run of several datagrams one
     /// `UDP_SEGMENT` message; on macOS one `sendmsg_x`. Completes with
@@ -952,7 +1130,11 @@ pub enum Effect {
     /// a send the system fails completes with [`Done::DatagramsFailed`] of `batch` as given,
     /// naming the socket, the peer and the error number; what of it the system took before
     /// the failure is sent.
-    SendTo { sock: Dgram, batch: dgram::Batch, tag: Tag },
+    SendTo {
+        sock: Dgram,
+        batch: dgram::Batch,
+        tag: Tag,
+    },
     /// The next datagrams `sock` receives, at least one and as many as are there at once up to
     /// `slots`: completes with [`Done::Datagrams`] of `into`, cleared first, its capacity kept
     /// (its bytes grown once to `slots.most * slots.size`), so an asker that hands each batch
@@ -960,35 +1142,60 @@ pub enum Effect {
     /// macOS one `recvmsg_x`. Waits for as long as nothing comes; an [`Effect::Unbind`] of the
     /// socket with it in flight ends it with [`Done::DatagramsFailed`] of `into`, naming the
     /// socket, as do slots [`dgram::Slots::refused`] refuses and a receive the system fails.
-    RecvFrom { sock: Dgram, into: dgram::Batch, slots: dgram::Slots, tag: Tag },
+    RecvFrom {
+        sock: Dgram,
+        into: dgram::Batch,
+        slots: dgram::Slots,
+        tag: Tag,
+    },
     /// `sock` closed: completes with [`Done::Unbound`], and each receive in flight on it ends
     /// as [`Effect::RecvFrom`] says. A socket not bound fails, naming it.
-    Unbind { sock: Dgram, tag: Tag },
+    Unbind {
+        sock: Dgram,
+        tag: Tag,
+    },
     /// The addresses `name` resolves to, each with `port`: completes with [`Done::Resolved`],
     /// in the order the system gave them, or [`Done::Unresolved`] naming the name and why. A
     /// name that is an address resolves to itself. Native drivers call `getaddrinfo` on a
     /// thread of the host's, which fails the resolve once [`dgram::RESOLVE_WAIT`] passes; the
     /// simulation answers from the names its test gave ([`sim::Sim::name`]). A name longer
     /// than [`dgram::NAME_MOST`] or holding a NUL is refused naming it.
-    Resolve { name: String, port: u16, tag: Tag },
+    Resolve {
+        name: String,
+        port: u16,
+        tag: Tag,
+    },
     /// What the process's standard input holds next, at most `most` bytes and at most
     /// [`RECV_MOST`], appended to `into` after what it holds, as [`Effect::Recv`] appends:
     /// completes with [`Done::Read`] of `into`, nothing appended once the input has ended, or
     /// with [`Done::Broken`] of it as given. Reads are answered in the order asked. Waits for as
     /// long as nothing comes.
-    ReadStdin { most: usize, into: Vec<u8>, tag: Tag },
+    ReadStdin {
+        most: usize,
+        into: Vec<u8>,
+        tag: Tag,
+    },
     /// All of `bytes` written to the process's standard output or error, after every write
     /// asked of the same stream before: completes with [`Done::Sent`] of `bytes` cleared, its
     /// capacity kept, or with [`Done::Broken`] of it cleared, naming the stream. Written around
     /// std's buffer of the stream, so what `print!` holds unflushed may land after.
-    WriteOut { stream: Stream, bytes: Vec<u8>, tag: Tag },
+    WriteOut {
+        stream: Stream,
+        bytes: Vec<u8>,
+        tag: Tag,
+    },
     /// The wall clock: completes with [`Done::Wall`] of the time since the Unix epoch. A
     /// simulation's is virtual: its seed's start plus its clock.
-    Now { tag: Tag },
+    Now {
+        tag: Tag,
+    },
     /// `len` random bytes from the system's secure source (the simulation's: its seeded
     /// numbers): completes with [`Done::Random`]. More than [`RANDOM_MOST`] fails, naming
     /// both.
-    Random { len: usize, tag: Tag },
+    Random {
+        len: usize,
+        tag: Tag,
+    },
     /// The machine's TLS trust anchors, read now ([`trust`]): completes with [`Done::Roots`],
     /// or [`Done::Untrusted`] naming every place looked and what each gave. `cert_file` and
     /// `cert_dir` are the asker's `SSL_CERT_FILE` and `SSL_CERT_DIR` (rule 75: passed in, never
@@ -996,53 +1203,100 @@ pub enum Effect {
     /// `#![no_std]` askers (bstd) can name it; an environment's values are text there already.
     /// Asked on a client's first connection, never at start. Windows and WASI refuse it by
     /// name. The simulation answers with the roots its world was given.
-    Roots { cert_file: Option<String>, cert_dir: Option<String>, tag: Tag },
+    Roots {
+        cert_file: Option<String>,
+        cert_dir: Option<String>,
+        tag: Tag,
+    },
     /// `dir` made, empty: completes with [`Done::MadeDir`]. Its parent must be there (the
     /// root always is); a `dir` that is there already, as a file or a directory, fails, naming
     /// it.
-    MakeDir { dir: FileName, tag: Tag },
+    MakeDir {
+        dir: FileName,
+        tag: Tag,
+    },
     /// The empty directory `dir` removed: completes with [`Done::RemovedDir`]. A `dir` that is
     /// not there, is no directory or is not empty fails, naming it: nothing under it is
     /// removed.
-    RemoveDir { dir: FileName, tag: Tag },
+    RemoveDir {
+        dir: FileName,
+        tag: Tag,
+    },
     /// The folders above the driver's root, at most `most` of them, nearest first: completes
     /// with [`Done::Ancestors`], the one way an [`Above`] can be made. Read from the system
     /// (the root's own path) when asked, never at start.
-    Ancestors { most: u8, tag: Tag },
+    Ancestors {
+        most: u8,
+        tag: Tag,
+    },
     /// A read of a folder above the driver's root, or of a file beneath one: `op` on `name`.
     /// Only reads: no other effect takes an [`Above`], so nothing writes, renames or removes
     /// above the root. Completes as its [`AboveOp`] says.
-    Above { op: AboveOp, name: Above, tag: Tag },
+    Above {
+        op: AboveOp,
+        name: Above,
+        tag: Tag,
+    },
     /// Preallocate disk space for `file` to at least `len` bytes without zero-filling through
     /// user memory (`F_PREALLOCATE` + `ftruncate` on macOS, `fallocate(0)` on Linux). Creates
     /// `file` and missing parent directories (unsynced) if missing; never shrinks an existing
     /// file. Completes with [`Done::Allocated`].
-    Allocate { file: FileName, len: u64, tag: Tag },
+    Allocate {
+        file: FileName,
+        len: u64,
+        tag: Tag,
+    },
     /// Punch a hole of `len` bytes starting at `offset` in `file` (`F_PUNCHHOLE` on macOS,
     /// `fallocate(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE)` on Linux): frees the backing
     /// blocks so the range reads back as zeros without changing the file's length. Fails if
     /// `file` does not exist or the range is unaligned / unsupported by the file system.
     /// Completes with [`Done::Discarded`].
-    Discard { file: FileName, offset: u64, len: u64, tag: Tag },
+    Discard {
+        file: FileName,
+        offset: u64,
+        len: u64,
+        tag: Tag,
+    },
     /// Advise the kernel to read ahead `len` bytes of `file` starting at `offset`
     /// (`F_RDADVISE` on macOS, `fadvise64(POSIX_FADV_WILLNEED)` on Linux): non-blocking async
     /// kernel read-ahead. Fails if `file` does not exist. Completes with [`Done::Advised`].
-    ReadAdvise { file: FileName, offset: u64, len: u64, tag: Tag },
+    ReadAdvise {
+        file: FileName,
+        offset: u64,
+        len: u64,
+        tag: Tag,
+    },
     /// Atomically exchange the two names `a` and `b` (`renameatx_np(RENAME_SWAP)` on macOS,
     /// `renameat2(RENAME_EXCHANGE)` on Linux). Both must exist; fails if either is missing.
     /// Unsynced until a later [`Effect::SyncDir`]. Completes with [`Done::Swapped`].
-    Swap { a: FileName, b: FileName, tag: Tag },
+    Swap {
+        a: FileName,
+        b: FileName,
+        tag: Tag,
+    },
     /// Gather-write `chunks` sequentially to `file` starting at `at` through the page cache
     /// (`pwritev` on Unix, using kept writable descriptors on macOS). `file` must exist;
     /// writing past its end extends it, as [`Effect::WriteAt`] does. Unsynced until a later
     /// [`Effect::Sync`]. Completes with [`Done::WrittenMany`].
-    WriteMany { file: FileName, at: u64, chunks: Vec<Vec<u8>>, tag: Tag },
+    WriteMany {
+        file: FileName,
+        at: u64,
+        chunks: Vec<Vec<u8>>,
+        tag: Tag,
+    },
     /// Set the length of the file currently at this name. A missing file fails.
     /// Completes with [`Done::Truncated`].
-    TruncateExisting { file: FileName, len: u64, tag: Tag },
+    TruncateExisting {
+        file: FileName,
+        len: u64,
+        tag: Tag,
+    },
     /// Sync the file currently at this name. A missing file fails.
     /// Completes with [`Done::Synced`].
-    SyncExisting { file: FileName, tag: Tag },
+    SyncExisting {
+        file: FileName,
+        tag: Tag,
+    },
 }
 
 /// Which [`Effect`] was asked, without its payload.
@@ -1123,83 +1377,79 @@ pub enum EffectKind {
 impl Effect {
     #[inline]
     fn meta(&self) -> EffectMeta {
-        let (kind, tag, metered) = match self {
-            Self::ReadAll { tag, .. } => (EffectKind::ReadAll, tag, Call::Read),
-            Self::Read { tag, .. } => (EffectKind::Read, tag, Call::Pread),
-            Self::ReadInto { tag, .. } => (EffectKind::ReadInto, tag, Call::Pread),
-            Self::ReadMany { tag, .. } => (EffectKind::ReadMany, tag, Call::Pread),
-            Self::WriteFrom { tag, .. } => (EffectKind::WriteFrom, tag, Call::Write),
-            Self::ReadLink { tag, .. } => (EffectKind::ReadLink, tag, Call::Pread),
-            Self::Append { tag, .. } => (EffectKind::Append, tag, Call::Write),
-            Self::Sync { tag, .. } => (EffectKind::Sync, tag, Call::Fsync),
-            Self::Barrier { tag, .. } => (EffectKind::Barrier, tag, Call::Fsync),
-            Self::WriteBack { tag, .. } => (EffectKind::WriteBack, tag, Call::Fsync),
-            Self::SyncDir { tag, .. } => (EffectKind::SyncDir, tag, Call::Fsync),
-            Self::Truncate { tag, .. } => (EffectKind::Truncate, tag, Call::Write),
-            Self::Write { tag, .. } => (EffectKind::Write, tag, Call::Write),
-            Self::WriteUnsynced { tag, .. } => (EffectKind::WriteUnsynced, tag, Call::Write),
-            Self::List { tag, .. } => (EffectKind::List, tag, Call::Attributes),
-            Self::WriteAt { tag, .. } => (EffectKind::WriteAt, tag, Call::Write),
-            Self::Rename { tag, .. } => (EffectKind::Rename, tag, Call::Rename),
-            Self::RenameUnsynced { tag, .. } => (EffectKind::RenameUnsynced, tag, Call::Rename),
-            Self::Mode { tag, .. } => (EffectKind::Mode, tag, Call::Other),
-            Self::Seal { tag, .. } => (EffectKind::Seal, tag, Call::Other),
-            Self::Private { tag, .. } => (EffectKind::Private, tag, Call::Other),
-            Self::Times { tag, .. } => (EffectKind::Times, tag, Call::Other),
-            Self::Clone { tag, .. } => (EffectKind::Clone, tag, Call::Other),
-            Self::CopyData { tag, .. } => (EffectKind::CopyData, tag, Call::Other),
-            Self::Prewarm { tag, .. } => (EffectKind::Prewarm, tag, Call::Other),
-            Self::Link { tag, .. } => (EffectKind::Link, tag, Call::Other),
-            Self::Stat { tag, .. } => (EffectKind::Stat, tag, Call::Stat),
-            Self::Lstat { tag, .. } => (EffectKind::Lstat, tag, Call::Stat),
-            Self::Remove { tag, .. } => (EffectKind::Remove, tag, Call::Other),
-            Self::Lock { tag, .. } => (EffectKind::Lock, tag, Call::Other),
-            Self::Unlock { tag, .. } => (EffectKind::Unlock, tag, Call::Other),
-            Self::Watch { tag, .. } => (EffectKind::Watch, tag, Call::FileEvents),
-            Self::Journal { tag, .. } => (EffectKind::Journal, tag, Call::FileEvents),
-            Self::Unwatch { tag, .. } => (EffectKind::Unwatch, tag, Call::FileEvents),
-            Self::Stamp { tag, .. } => (EffectKind::Stamp, tag, Call::Stat),
-            Self::Entries { tag, .. } => (EffectKind::Entries, tag, Call::Attributes),
-            Self::Flush { tag, .. } => (EffectKind::Flush, tag, Call::FileEvents),
-            Self::Timer { tag, .. } => (EffectKind::Timer, tag, Call::Other),
-            Self::Map { tag, .. } => (EffectKind::Map, tag, Call::Mmap),
-            Self::MapWrite { tag, .. } => (EffectKind::MapWrite, tag, Call::Mmap),
-            Self::Spawn { tag, .. } => (EffectKind::Spawn, tag, Call::Other),
-            Self::Kill { tag, .. } => (EffectKind::Kill, tag, Call::Other),
-            Self::Listen { tag, .. } => (EffectKind::Listen, tag, Call::Other),
-            Self::Unlisten { tag, .. } => (EffectKind::Unlisten, tag, Call::Other),
-            Self::Connect { tag, .. } => (EffectKind::Connect, tag, Call::Other),
-            Self::Recv { tag, .. } => (EffectKind::Recv, tag, Call::Other),
-            Self::Send { tag, .. } => (EffectKind::Send, tag, Call::Other),
-            Self::Hangup { tag, .. } => (EffectKind::Hangup, tag, Call::Other),
-            Self::Pressure { tag, .. } => (EffectKind::Pressure, tag, Call::Other),
-            Self::Bind { tag, .. } => (EffectKind::Bind, tag, Call::Other),
-            Self::SendTo { tag, .. } => (EffectKind::SendTo, tag, Call::Other),
-            Self::RecvFrom { tag, .. } => (EffectKind::RecvFrom, tag, Call::Other),
-            Self::Unbind { tag, .. } => (EffectKind::Unbind, tag, Call::Other),
-            Self::Resolve { tag, .. } => (EffectKind::Resolve, tag, Call::Other),
-            Self::ReadStdin { tag, .. } => (EffectKind::ReadStdin, tag, Call::Other),
-            Self::WriteOut { tag, .. } => (EffectKind::WriteOut, tag, Call::Other),
-            Self::Now { tag, .. } => (EffectKind::Now, tag, Call::Other),
-            Self::Random { tag, .. } => (EffectKind::Random, tag, Call::Other),
-            Self::Roots { tag, .. } => (EffectKind::Roots, tag, Call::Other),
-            Self::MakeDir { tag, .. } => (EffectKind::MakeDir, tag, Call::Other),
-            Self::RemoveDir { tag, .. } => (EffectKind::RemoveDir, tag, Call::Other),
-            Self::Ancestors { tag, .. } => (EffectKind::Ancestors, tag, Call::Other),
-            Self::Above { tag, op, .. } => (EffectKind::Above, tag, match op {
-                    AboveOp::Stat => Call::Stat,
-                    AboveOp::Read => Call::Read,
-                    AboveOp::List => Call::Attributes,
-                }),
-            Self::Allocate { tag, .. } => (EffectKind::Allocate, tag, Call::Write),
-            Self::Discard { tag, .. } => (EffectKind::Discard, tag, Call::Write),
-            Self::ReadAdvise { tag, .. } => (EffectKind::ReadAdvise, tag, Call::Other),
-            Self::Swap { tag, .. } => (EffectKind::Swap, tag, Call::Rename),
-            Self::WriteMany { tag, .. } => (EffectKind::WriteMany, tag, Call::Write),
-            Self::TruncateExisting { tag, .. } => (EffectKind::TruncateExisting, tag, Call::Write),
-            Self::SyncExisting { tag, .. } => (EffectKind::SyncExisting, tag, Call::Fsync),
+        let (kind, tag) = match self {
+            Self::ReadAll { tag, .. } => (EffectKind::ReadAll, tag),
+            Self::Read { tag, .. } => (EffectKind::Read, tag),
+            Self::ReadInto { tag, .. } => (EffectKind::ReadInto, tag),
+            Self::ReadMany { tag, .. } => (EffectKind::ReadMany, tag),
+            Self::WriteFrom { tag, .. } => (EffectKind::WriteFrom, tag),
+            Self::ReadLink { tag, .. } => (EffectKind::ReadLink, tag),
+            Self::Append { tag, .. } => (EffectKind::Append, tag),
+            Self::Sync { tag, .. } => (EffectKind::Sync, tag),
+            Self::Barrier { tag, .. } => (EffectKind::Barrier, tag),
+            Self::WriteBack { tag, .. } => (EffectKind::WriteBack, tag),
+            Self::SyncDir { tag, .. } => (EffectKind::SyncDir, tag),
+            Self::Truncate { tag, .. } => (EffectKind::Truncate, tag),
+            Self::Write { tag, .. } => (EffectKind::Write, tag),
+            Self::WriteUnsynced { tag, .. } => (EffectKind::WriteUnsynced, tag),
+            Self::List { tag, .. } => (EffectKind::List, tag),
+            Self::WriteAt { tag, .. } => (EffectKind::WriteAt, tag),
+            Self::Rename { tag, .. } => (EffectKind::Rename, tag),
+            Self::RenameUnsynced { tag, .. } => (EffectKind::RenameUnsynced, tag),
+            Self::Mode { tag, .. } => (EffectKind::Mode, tag),
+            Self::Seal { tag, .. } => (EffectKind::Seal, tag),
+            Self::Private { tag, .. } => (EffectKind::Private, tag),
+            Self::Times { tag, .. } => (EffectKind::Times, tag),
+            Self::Clone { tag, .. } => (EffectKind::Clone, tag),
+            Self::CopyData { tag, .. } => (EffectKind::CopyData, tag),
+            Self::Prewarm { tag, .. } => (EffectKind::Prewarm, tag),
+            Self::Link { tag, .. } => (EffectKind::Link, tag),
+            Self::Stat { tag, .. } => (EffectKind::Stat, tag),
+            Self::Lstat { tag, .. } => (EffectKind::Lstat, tag),
+            Self::Remove { tag, .. } => (EffectKind::Remove, tag),
+            Self::Lock { tag, .. } => (EffectKind::Lock, tag),
+            Self::Unlock { tag, .. } => (EffectKind::Unlock, tag),
+            Self::Watch { tag, .. } => (EffectKind::Watch, tag),
+            Self::Journal { tag, .. } => (EffectKind::Journal, tag),
+            Self::Unwatch { tag, .. } => (EffectKind::Unwatch, tag),
+            Self::Stamp { tag, .. } => (EffectKind::Stamp, tag),
+            Self::Entries { tag, .. } => (EffectKind::Entries, tag),
+            Self::Flush { tag, .. } => (EffectKind::Flush, tag),
+            Self::Timer { tag, .. } => (EffectKind::Timer, tag),
+            Self::Map { tag, .. } => (EffectKind::Map, tag),
+            Self::MapWrite { tag, .. } => (EffectKind::MapWrite, tag),
+            Self::Spawn { tag, .. } => (EffectKind::Spawn, tag),
+            Self::Kill { tag, .. } => (EffectKind::Kill, tag),
+            Self::Listen { tag, .. } => (EffectKind::Listen, tag),
+            Self::Unlisten { tag, .. } => (EffectKind::Unlisten, tag),
+            Self::Connect { tag, .. } => (EffectKind::Connect, tag),
+            Self::Recv { tag, .. } => (EffectKind::Recv, tag),
+            Self::Send { tag, .. } => (EffectKind::Send, tag),
+            Self::Hangup { tag, .. } => (EffectKind::Hangup, tag),
+            Self::Pressure { tag, .. } => (EffectKind::Pressure, tag),
+            Self::Bind { tag, .. } => (EffectKind::Bind, tag),
+            Self::SendTo { tag, .. } => (EffectKind::SendTo, tag),
+            Self::RecvFrom { tag, .. } => (EffectKind::RecvFrom, tag),
+            Self::Unbind { tag, .. } => (EffectKind::Unbind, tag),
+            Self::Resolve { tag, .. } => (EffectKind::Resolve, tag),
+            Self::ReadStdin { tag, .. } => (EffectKind::ReadStdin, tag),
+            Self::WriteOut { tag, .. } => (EffectKind::WriteOut, tag),
+            Self::Now { tag, .. } => (EffectKind::Now, tag),
+            Self::Random { tag, .. } => (EffectKind::Random, tag),
+            Self::Roots { tag, .. } => (EffectKind::Roots, tag),
+            Self::MakeDir { tag, .. } => (EffectKind::MakeDir, tag),
+            Self::RemoveDir { tag, .. } => (EffectKind::RemoveDir, tag),
+            Self::Ancestors { tag, .. } => (EffectKind::Ancestors, tag),
+            Self::Above { tag, .. } => (EffectKind::Above, tag),
+            Self::Allocate { tag, .. } => (EffectKind::Allocate, tag),
+            Self::Discard { tag, .. } => (EffectKind::Discard, tag),
+            Self::ReadAdvise { tag, .. } => (EffectKind::ReadAdvise, tag),
+            Self::Swap { tag, .. } => (EffectKind::Swap, tag),
+            Self::WriteMany { tag, .. } => (EffectKind::WriteMany, tag),
+            Self::TruncateExisting { tag, .. } => (EffectKind::TruncateExisting, tag),
+            Self::SyncExisting { tag, .. } => (EffectKind::SyncExisting, tag),
         };
-        EffectMeta { kind, tag: *tag, metered }
+        EffectMeta { kind, tag: *tag }
     }
 
     /// Which variant this is ([`EffectKind`]).
@@ -1209,11 +1459,6 @@ impl Effect {
 
     pub fn tag(&self) -> Tag {
         self.meta().tag
-    }
-
-    /// The meter's kind of this effect: the file calls by name, the rest as [`Call::Other`].
-    pub(crate) fn metered(&self) -> Call {
-        self.meta().metered
     }
 
     /// A lent driver (bstd `io::LentDriver`) uses this to assign the backend's tag
@@ -1390,7 +1635,7 @@ pub(crate) const fn chunks_for(len: usize, chunk: usize) -> usize {
 // #[blaze::pure]
 #[inline]
 const fn wide_len(n: usize) -> u64 {
-    blaze_own::blaze_int::Cast::<usize, u64>::widen(n)
+    n as u64
 }
 
 /// Both ends of a positional transfer must fit a signed file offset. In particular,
@@ -1490,7 +1735,9 @@ pub(crate) enum AboveRefused {
 impl fmt::Display for AboveRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AboveRefused::Root => f.write_str("0 folders up is the root itself, not a folder above it"),
+            AboveRefused::Root => {
+                f.write_str("0 folders up is the root itself, not a folder above it")
+            }
             AboveRefused::PastTop { up, depth } => {
                 write!(f, "{up} folders up is past the granted top, {depth} above the start folder")
             }
@@ -1567,7 +1814,6 @@ impl fmt::Display for Stream {
         })
     }
 }
-
 
 /// Whether an [`Effect::ReadInto`] or [`Effect::WriteFrom`] goes through the system's page cache.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -1723,30 +1969,15 @@ pub(crate) struct Traced(std::sync::Arc<TraceData>);
 
 #[derive(PartialEq, Eq, Debug)]
 struct TraceData {
-    files: cap::Vec<(std::path::PathBuf, Option<[u8; 32]>)>,
-    dirs: cap::Vec<(std::path::PathBuf, [u8; 32])>,
-    env: cap::Vec<(std::ffi::OsString, Option<std::ffi::OsString>)>,
-    untraceable: cap::Vec<Untraceable>,
+    files: Vec<(std::path::PathBuf, Option<[u8; 32]>)>,
+    dirs: Vec<(std::path::PathBuf, [u8; 32])>,
+    env: Vec<(std::ffi::OsString, Option<std::ffi::OsString>)>,
+    untraceable: Vec<Untraceable>,
 }
 
 impl Default for TraceData {
     fn default() -> Self {
-        Self {
-            files: cap::Vec::new(),
-            dirs: cap::Vec::new(),
-            env: cap::Vec::new(),
-            untraceable: cap::Vec::new(),
-        }
-    }
-}
-
-impl Drop for TraceData {
-    fn drop(&mut self) {
-        let alloc = Alloc::global();
-        drop(core::mem::replace(&mut self.files, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.dirs, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.env, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.untraceable, cap::Vec::new()));
+        Self { files: Vec::new(), dirs: Vec::new(), env: Vec::new(), untraceable: Vec::new() }
     }
 }
 
@@ -1759,11 +1990,21 @@ impl Traced {
         untraceable: impl IntoIterator<Item = Untraceable>,
     ) -> Result<Self, ConfineError> {
         let mut data = TraceData::default();
-        { 
-            data.files.extend(files);
-            data.dirs.extend(dirs);
-            data.env.extend(env);
-            data.untraceable.extend(untraceable);
+        for file in files {
+            data.files.try_reserve(1).map_err(ConfineError::Allocation)?;
+            data.files.push(file);
+        }
+        for dir in dirs {
+            data.dirs.try_reserve(1).map_err(ConfineError::Allocation)?;
+            data.dirs.push(dir);
+        }
+        for entry in env {
+            data.env.try_reserve(1).map_err(ConfineError::Allocation)?;
+            data.env.push(entry);
+        }
+        for entry in untraceable {
+            data.untraceable.try_reserve(1).map_err(ConfineError::Allocation)?;
+            data.untraceable.push(entry);
         }
         Ok(Self(std::sync::Arc::new(data)))
     }
@@ -1817,8 +2058,6 @@ pub(crate) struct Exit {
 /// or replace it by renaming another over it, never write its bytes in place or cut it).
 #[derive(Clone)]
 pub struct Mapping(std::sync::Arc<Held>);
-
-impl blaze_own::Share for Mapping {}
 
 /// Who keeps a [`Mapping`]'s bytes, dropped with its last clone.
 enum Held {
@@ -1894,7 +2133,10 @@ pub struct MappingWrite(Writable);
 enum Writable {
     File(fs::MappedWrite),
     /// The simulation's: the bytes, put into the slot the simulator holds when dropped.
-    Sim { bytes: Vec<u8>, back: sim::Drawn },
+    Sim {
+        bytes: Vec<u8>,
+        back: sim::Drawn,
+    },
 }
 
 impl Drop for Writable {
@@ -2039,12 +2281,13 @@ impl fmt::Display for Access {
             Access::Alone => "is the user's alone",
             Access::OtherUser => "belongs to another user",
             Access::OthersWrite => "can be written to by other users",
-            Access::ExtendedAcl => "has an extended ACL that may grant access beyond owner-only permissions",
+            Access::ExtendedAcl => {
+                "has an extended ACL that may grant access beyond owner-only permissions"
+            }
             Access::Unknown => "has an owner or access that could not be read",
         })
     }
 }
-
 
 /// How an [`Effect`] went.
 #[derive(PartialEq, Eq, Debug)]
@@ -2725,9 +2968,3 @@ fn some<T>(option: Option<T>) -> T {
 
 #[cfg(test)]
 mod tests;
-
-/// Counts each test thread's allocations, for the allocation-budget tests
-/// (docs/plan.md).
-#[cfg(test)]
-#[global_allocator]
-static ALLOC: blaze_alloc_count::Counting = blaze_alloc_count::Counting;

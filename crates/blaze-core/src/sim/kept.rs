@@ -6,8 +6,6 @@
 
 use std::sync::Arc;
 
-use blaze_own::Share;
-
 use crate::{Cache, FileName, Opens};
 
 /// The table: at most `bound` descriptors, past which the least recently read closes. A read
@@ -69,16 +67,14 @@ impl Descriptors {
         }
         self.clock = self.clock.saturating_add(1);
         // clone: a refcount, the key it is kept under.
-        self.entries.push(Entry { name: name.share(), cache, used: self.clock, orphan: None });
+        self.entries.push(Entry { name: name.clone(), cache, used: self.clock, orphan: None });
     }
 
     fn close_oldest(&mut self) {
-        let Some((oldest, _)) = self
-            .entries
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, it)| it.used)
-        else { return };
+        let Some((oldest, _)) = self.entries.iter().enumerate().min_by_key(|(_, it)| it.used)
+        else {
+            return;
+        };
         self.entries.remove(oldest);
         self.closed = self.closed.saturating_add(1);
     }
@@ -99,7 +95,7 @@ impl Descriptors {
             .entries
             .iter()
             .filter(|it| it.orphan.is_none() && it.name.is_under(name))
-            .map(|it| it.name.share()) // clone: a refcount
+            .map(|it| it.name.clone()) // clone: a refcount
             .collect();
         names.sort_unstable();
         names.dedup();

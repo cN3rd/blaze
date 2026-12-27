@@ -28,13 +28,11 @@
 //! launches is told so (`wait/choice.rs`), and a blaze there waits with direct system calls
 //! (`wait/direct.rs`); a process not told so that meets the filter fails here, naming it.
 
-use blaze_own::blaze_int::idx;
 #[path = "uring_abi.rs"]
 mod uring_abi;
-use uring_abi::{self as linux, Timespec};
-use rustix::io::Errno;
-use libc::{pid_t, siginfo_t};
 use core::ffi::{c_int, c_short};
+use libc::{pid_t, siginfo_t};
+use rustix::io::Errno;
 use std::{
     alloc::Global,
     boxed::Box,
@@ -45,6 +43,7 @@ use std::{
     sync::atomic::{AtomicU32, AtomicU64, Ordering},
     time::Duration,
 };
+use uring_abi::{self as linux, Timespec};
 
 /// Addresses occupy a full 64-bit field in the Linux ABI, even on 32-bit targets.
 fn kernel_addr<T>(ptr: *const T) -> u64 {
@@ -135,9 +134,14 @@ impl Map {
         };
         // SAFETY: the kernel places a new mapping. Shared ring words are accessed through
         // raw pointers and atomics according to the io_uring ownership protocol.
-        let offset = libc::off_t::try_from(offset).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-        let at = unsafe { libc::mmap(ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, flags, fd, offset) };
-        if at == libc::MAP_FAILED { return Err(io::Error::last_os_error()); }
+        let offset = libc::off_t::try_from(offset)
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let at = unsafe {
+            libc::mmap(ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, flags, fd, offset)
+        };
+        if at == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
         // SAFETY: MAP_FAILED was excluded; mmap returned a non-null mapping of len bytes.
         let at = unsafe { ptr::NonNull::new_unchecked(at.cast::<u8>()) };
         Ok(Map { at, len })
@@ -146,7 +150,8 @@ impl Map {
     /// The `T` at `offset`, checked against the mapping.
     fn at<T>(&self, offset: usize) -> io::Result<*mut T> {
         let at = self.at.as_ptr().wrapping_add(offset).cast::<T>();
-        if !at.is_aligned() || offset.checked_add(size_of::<T>()).map_or(true, |end| end > self.len) {
+        if !at.is_aligned() || offset.checked_add(size_of::<T>()).map_or(true, |end| end > self.len)
+        {
             return Err(io::Error::other("wait ring: misaligned or out-of-bounds mapping offset"));
         }
         Ok(at)
@@ -193,10 +198,7 @@ enum WaitArg {
     /// Registered wait region (`IORING_REGISTER_MEM_REGION` + `MEM_REGION_REG_WAIT_ARG`):
     /// `wait` points at offset 0 of `_region`, which stays mapped until after `WaitRing::fd`
     /// is closed.
-    Region {
-        wait: *mut linux::RegWait,
-        _region: Map,
-    },
+    Region { wait: *mut linux::RegWait, _region: Map },
     /// Inline `io_uring_getevents_arg` (`IORING_ENTER_EXT_ARG`, Linux 5.11+): no registered
     /// region mapping is retained.
     Inline,
@@ -258,10 +260,8 @@ impl WaitRing {
             | linux::SetupFlags::R_DISABLED
             | linux::SetupFlags::SINGLE_ISSUER
             | linux::SetupFlags::DEFER_TASKRUN;
-        let mut params = linux::UringParams {
-            flags: setup_flags.bits(),
-            ..linux::UringParams::default()
-        };
+        let mut params =
+            linux::UringParams { flags: setup_flags.bits(), ..linux::UringParams::default() };
         let fd = linux::io_uring_setup(ENTRIES, &mut params).map_err(|error| {
             // The sandbox's filter answers so, as a kernel with no io_uring does.
             let step = if error == Errno::NOSYS {
@@ -286,9 +286,8 @@ impl WaitRing {
         let sqe_len = extent(0, params.sq_entries, size_of::<Sqe>())?;
         let rings = Map::new(fd.as_raw_fd(), sq_len.max(cq_len), OFF_SQ_RING)
             .map_err(|error| refused("mapping its rings", error))?;
-        let sqe_map =
-            Map::new(fd.as_raw_fd(), sqe_len, OFF_SQES)
-                .map_err(|error| refused("mapping its requests", error))?;
+        let sqe_map = Map::new(fd.as_raw_fd(), sqe_len, OFF_SQES)
+            .map_err(|error| refused("mapping its requests", error))?;
         let array: *mut u32 = rings.at((sq.array as usize))?;
         for index in 0..params.sq_entries {
             // SAFETY: the kernel's array has `sq_entries` slots in `rings`, not yet read by it.
@@ -334,23 +333,21 @@ impl WaitRing {
                     WaitArg::Inline
                 }
                 Err(error) => {
-                    return Err(refused(
-                        "registering its wait region",
-                        io::Error::from(error),
-                    ));
+                    return Err(refused("registering its wait region", io::Error::from(error)));
                 }
             }
         };
         // Enabled by the thread that waits on it, its one issuer.
         // SAFETY: no submission entries are queued yet; `fd` is a valid ring owned here.
-        unsafe { linux::io_uring_register(fd.as_fd(), linux::Register::EnableRings) }.map_err(
-            |error| refused("enabling it", io::Error::from(error)),
-        )?;
+        unsafe { linux::io_uring_register(fd.as_fd(), linux::Register::EnableRings) }
+            .map_err(|error| refused("enabling it", io::Error::from(error)))?;
         // SAFETY: the kernel put each ring's mask, a `u32` it never changes, at its offset.
         let sq_mask = unsafe { *rings.at::<u32>((sq.ring_mask as usize))? };
         // SAFETY: as above.
         let cq_mask = unsafe { *rings.at::<u32>((cq.ring_mask as usize))? };
-        if sq_mask.checked_add(1) != Some(params.sq_entries) || cq_mask.checked_add(1) != Some(params.cq_entries) {
+        if sq_mask.checked_add(1) != Some(params.sq_entries)
+            || cq_mask.checked_add(1) != Some(params.cq_entries)
+        {
             return Err(io::Error::other("wait ring: masks disagree with entry counts"));
         }
         Ok(WaitRing {
@@ -367,7 +364,7 @@ impl WaitRing {
             arg,
             // SAFETY: a zeroed C siginfo record is valid for waitid's output.
             info: Box::new(unsafe { core::mem::zeroed() }), // alloc: once per thread's ring.
-            sleep: Box::new(Timespec::ZERO), // alloc: once per thread's ring.
+            sleep: Box::new(Timespec::ZERO),                // alloc: once per thread's ring.
             lost: false,
             fd,
             _rings: rings,
@@ -398,7 +395,9 @@ impl WaitRing {
         let submit = self.tail.wrapping_sub(head);
         let entered = if !wait {
             // SAFETY: the ring's submissions stay live through completion.
-            unsafe { linux::io_uring_enter(self.fd.as_fd(), submit, 0, linux::EnterFlags::NONE, None) }
+            unsafe {
+                linux::io_uring_enter(self.fd.as_fd(), submit, 0, linux::EnterFlags::NONE, None)
+            }
         } else {
             match &self.arg {
                 WaitArg::Region { wait, .. } => {
@@ -506,7 +505,9 @@ impl WaitRing {
         match waited {
             Ok(Waited::Ready(res)) => Ok(Waited::Ready(res)),
             Ok(Waited::Deadline) => match self.cancel(what)? {
-                res if res == -Errno::CANCELED.raw_os_error() || res == -Errno::INTR.raw_os_error() => {
+                res if res == -Errno::CANCELED.raw_os_error()
+                    || res == -Errno::INTR.raw_os_error() =>
+                {
                     Ok(Waited::Deadline)
                 }
                 // It ended between the deadline and the cancel: what it ended with.
@@ -585,7 +586,9 @@ impl WaitRing {
         match self.wait_for(what, sqe, deadline, clock)? {
             Waited::Deadline => Ok(Waited::Deadline),
             // Woken, or the word no longer held `expected`: the parker looks again.
-            Waited::Ready(res) if res >= 0 || res == -Errno::AGAIN.raw_os_error() => Ok(Waited::Ready(())),
+            Waited::Ready(res) if res >= 0 || res == -Errno::AGAIN.raw_os_error() => {
+                Ok(Waited::Ready(()))
+            }
             Waited::Ready(res) => Err(WaitError::io(what, io::Error::from_raw_os_error(-res))),
         }
     }
@@ -658,7 +661,12 @@ impl WaitRing {
             Waited::Ready(res) if res >= 0 => {
                 let revents = u16::try_from(res)
                     .map(|bits| i16::from_ne_bytes(bits.to_ne_bytes()))
-                    .map_err(|_| WaitError::io(what, io::Error::other("io_uring poll revents out of 16-bit range")))?;
+                    .map_err(|_| {
+                        WaitError::io(
+                            what,
+                            io::Error::other("io_uring poll revents out of 16-bit range"),
+                        )
+                    })?;
                 Ok(Waited::Ready(revents))
             }
             Waited::Ready(res) => Err(WaitError::io(what, io::Error::from_raw_os_error(-res))),
@@ -746,7 +754,8 @@ impl Futex for Futexes {
             ring.futex_wait(what, word.as_ptr(), FUTEX2_U32_PRIVATE, expected, deadline, clock)
         }) {
             Some(done) => done,
-            None => super::direct::Direct(&super::direct::Kernel).wait(what, word, expected, deadline, clock),
+            None => super::direct::Direct(&super::direct::Kernel)
+                .wait(what, word, expected, deadline, clock),
         }
     }
 
@@ -821,7 +830,8 @@ impl Children for Kids {
     ) -> Result<Waited<()>, WaitError> {
         match with_ring(what, |ring| ring.waitid(what, pid, keep, deadline, clock)) {
             Some(done) => done,
-            None => super::direct::Direct(&super::direct::Kernel).exited(what, pid, keep, deadline, clock),
+            None => super::direct::Direct(&super::direct::Kernel)
+                .exited(what, pid, keep, deadline, clock),
         }
     }
 }
@@ -854,13 +864,13 @@ pub(crate) fn sleep_until(
 
 #[cfg(test)]
 mod tests {
-    use crate::ok;
     use super::{
         AtomicU64, Clock, Deadline, Duration, Errno, FUTEX2_U32_PRIVATE, Futex, Futexes, Global,
         Monotonic, Ordering, RING, Timespec, WAITING_MASK, WaitArg, WaitArgKind, WaitRing, Waited,
         inline_wait, linux, sleep_until, wait_arg_of, wait_shared,
     };
     use crate::atomic::AtomicU32;
+    use crate::ok;
     use std::sync::Arc;
 
     /// The wait argument's form follows the kernel's answer to `IORING_REGISTER_MEM_REGION`:
@@ -906,7 +916,11 @@ mod tests {
         }
         let clock = Monotonic::new();
         let began = clock.now();
-        ok(sleep_until("a test's sleep", Deadline::after(began, Duration::from_millis(30)), &clock));
+        ok(sleep_until(
+            "a test's sleep",
+            Deadline::after(began, Duration::from_millis(30)),
+            &clock,
+        ));
         let slept = clock.now().saturating_sub(began);
         assert!(slept >= Duration::from_millis(30), "slept {slept:?}");
         assert!(slept < Duration::from_secs(5), "slept {slept:?}");
@@ -923,7 +937,11 @@ mod tests {
         let word = AtomicU32::new(0);
         let began = clock.now();
         let waited = ok(Futexes.wait(
-            "a test's park", &word, 0, Some(Deadline::after(began, Duration::from_millis(30))), &clock,
+            "a test's park",
+            &word,
+            0,
+            Some(Deadline::after(began, Duration::from_millis(30))),
+            &clock,
         ));
         assert_eq!(waited, Waited::Deadline);
 
@@ -932,14 +950,22 @@ mod tests {
             let word = Arc::clone(&word);
             std::thread::spawn(move || {
                 let clock = Monotonic::new();
-                let _ = sleep_until("the waker's delay", Deadline::after(clock.now(), Duration::from_millis(20)), &clock);
+                let _ = sleep_until(
+                    "the waker's delay",
+                    Deadline::after(clock.now(), Duration::from_millis(20)),
+                    &clock,
+                );
                 word.store(1, Ordering::Release);
                 Futexes.wake(&word);
             })
         };
         let began = clock.now();
         let waited = ok(Futexes.wait(
-            "a test's park", &word, 0, Some(Deadline::after(began, Duration::from_secs(5))), &clock,
+            "a test's park",
+            &word,
+            0,
+            Some(Deadline::after(began, Duration::from_secs(5))),
+            &clock,
         ));
         assert_eq!(waited, Waited::Ready(()));
         assert!(clock.now().saturating_sub(began) < Duration::from_secs(5));
@@ -959,7 +985,11 @@ mod tests {
 
         let clock = Monotonic::new();
         let began = clock.now();
-        ok(ring.sleep_until("inline ring sleep", Deadline::after(began, Duration::from_millis(25)), &clock));
+        ok(ring.sleep_until(
+            "inline ring sleep",
+            Deadline::after(began, Duration::from_millis(25)),
+            &clock,
+        ));
         let slept = clock.now().saturating_sub(began);
         assert!(slept >= Duration::from_millis(25), "slept {slept:?}");
         assert!(slept < Duration::from_secs(5), "slept {slept:?}");
@@ -984,10 +1014,8 @@ mod tests {
     /// `direct::*` syscalls instead of panicking with `AccessError` inside an `extern "C"` frame.
     #[test]
     fn ring_waits_survive_tls_destruction_via_direct_syscalls() {
-        use libc::{
-            pthread_key_create, pthread_key_delete, pthread_key_t, pthread_setspecific,
-        };
         use core::ffi::c_void;
+        use libc::{pthread_key_create, pthread_key_delete, pthread_key_t, pthread_setspecific};
 
         if !uring_available() {
             return;
@@ -998,8 +1026,11 @@ mod tests {
         const BIT_SHARED_DEADLINE: u32 = 1 << 2;
         const BIT_FUTEX_DEADLINE: u32 = 1 << 3;
         const BIT_SLEEP_OK: u32 = 1 << 4;
-        const EXPECTED_BITS: u32 =
-            BIT_TLS_DESTROYED | BIT_SHARED_READY | BIT_SHARED_DEADLINE | BIT_FUTEX_DEADLINE | BIT_SLEEP_OK;
+        const EXPECTED_BITS: u32 = BIT_TLS_DESTROYED
+            | BIT_SHARED_READY
+            | BIT_SHARED_DEADLINE
+            | BIT_FUTEX_DEADLINE
+            | BIT_SLEEP_OK;
 
         struct TeardownState {
             bits: core::sync::atomic::AtomicU32,

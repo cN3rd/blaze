@@ -96,13 +96,10 @@
 //! code (it is a test driver; its row in the ratchet does not rise: this file names no `std`
 //! or `alloc` path, it takes `Global` from `super`).
 
-use blaze_int::splitmix::SplitMixExt;
-use blaze_own::cap::VecCompat;
 use core::fmt;
+use rand_xoshiro::rand_core::Rng as _;
 
-use blaze_own::AllocFailure;
-use blaze_own::Share;
-use blaze_own::cap;
+use std::collections::TryReserveError;
 
 use super::host::Plant;
 use super::{Duration, Global, NameChange, Named, Op, Rng, Sim, SimFile, keep_ordered};
@@ -175,7 +172,11 @@ pub struct UnknownKind {
 
 impl fmt::Display for UnknownKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "no fault kind named {:?} in the simulation (it has {:?}; test.md S5)", self.name, KINDS)
+        write!(
+            f,
+            "no fault kind named {:?} in the simulation (it has {:?}; test.md S5)",
+            self.name, KINDS
+        )
     }
 }
 
@@ -198,19 +199,19 @@ impl Sim {
 /// How many bytes of `all` that came a receive takes: all of them, or with `short-receive`
 /// on, one time in two a drawn part of at least one byte. Draws nothing with the kind off.
 pub(super) fn short_receive(inject: Inject, rng: &mut Rng, all: usize) -> usize {
-    if !inject.has(Kind::ShortReceive) || all < 2 || !rng.one_in(2) {
+    if !inject.has(Kind::ShortReceive) || all < 2 || !crate::sim::random::one_in(rng, 2) {
         return all;
     }
-    1 + rng.index(all - 1)
+    1 + crate::sim::random::index(rng, all - 1)
 }
 
 /// With `clock-jump` on, one poll in [`JUMP_ONE_IN`] starts with the clock moved forward by a
 /// drawn time up to an hour, as `Sim::advance` moves it. Draws nothing with the kind off.
 pub(super) fn jump_clock(sim: &mut Sim) {
-    if !sim.inject.has(Kind::ClockJump) || !sim.rng.one_in(JUMP_ONE_IN) {
+    if !sim.inject.has(Kind::ClockJump) || !crate::sim::random::one_in(&mut sim.rng, JUMP_ONE_IN) {
         return;
     }
-    let by = Duration::from_millis(1 + sim.rng.below(JUMP_MOST_MS));
+    let by = Duration::from_millis(1 + crate::sim::random::below(&mut sim.rng, JUMP_MOST_MS));
     sim.advance(by);
 }
 
@@ -219,20 +220,23 @@ pub(super) fn jump_clock(sim: &mut Sim) {
 pub struct Left {
     pub(crate) name: FileName,
     pub(crate) link: bool,
-    bytes: cap::Vec<u8>,
+    bytes: Vec<u8>,
 }
 
 impl Left {
-    fn prefix(name: &FileName, file: &SimFile, changes: usize) -> Result<Self, AllocFailure> {
+    fn prefix(name: &FileName, file: &SimFile, changes: usize) -> Result<Self, TryReserveError> {
         if changes == 0 {
             return Self::new(name, file.link, &file.durable);
         }
         Self::new(name, file.link, &file.after(changes))
     }
 
-    fn new(name: &FileName, link: bool, bytes: &[u8]) -> Result<Self, AllocFailure> {
-        let bytes = {  blaze_own::cap::try_to_vec(bytes) }?;
-        Ok(Self { name: name.share(), link, bytes })
+    fn new(name: &FileName, link: bool, bytes: &[u8]) -> Result<Self, TryReserveError> {
+        let mut copied = Vec::new();
+        copied.try_reserve_exact(bytes.len())?;
+        copied.extend_from_slice(bytes);
+        let bytes = copied;
+        Ok(Self { name: name.clone(), link, bytes })
     }
 
     pub(crate) fn bytes(&self) -> &[u8] {
@@ -242,7 +246,10 @@ impl Left {
 
 impl Drop for Left {
     fn drop(&mut self) {
-        {  self.bytes.clear(); self.bytes.shrink_to_fit() }
+        {
+            self.bytes.clear();
+            self.bytes.shrink_to_fit()
+        }
     }
 }
 
@@ -250,22 +257,24 @@ impl Drop for Left {
 /// sorted (a directory a crash keeps is there empty or not, as the simulation's are).
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AfterCrash {
-    files: cap::Vec<Left>,
-    dirs: cap::Vec<FileName>,
+    files: Vec<Left>,
+    dirs: Vec<FileName>,
 }
 
 impl Drop for AfterCrash {
     fn drop(&mut self) {
-        { 
-            self.files.clear(); self.files.shrink_to_fit();
-            self.dirs.clear(); self.dirs.shrink_to_fit();
+        {
+            self.files.clear();
+            self.files.shrink_to_fit();
+            self.dirs.clear();
+            self.dirs.shrink_to_fit();
         }
     }
 }
 
 impl AfterCrash {
     fn empty() -> Self {
-        Self { files: cap::Vec::new(), dirs: cap::Vec::new() }
+        Self { files: Vec::new(), dirs: Vec::new() }
     }
 
     pub(crate) fn files(&self) -> &[Left] {
@@ -283,9 +292,9 @@ impl AfterCrash {
     }
 
     /// The disk `sim` holds now, every change made: after [`Sim::crash`], what the crash left.
-    pub(crate) fn of(sim: &Sim) -> Result<AfterCrash, AllocFailure> {
+    pub(crate) fn of(sim: &Sim) -> Result<AfterCrash, TryReserveError> {
         let mut disk = Self::empty();
-        { 
+        {
             disk.files.try_reserve_exact(sim.files.len())?;
             for (name, file) in sim.files.iter() {
                 let left = Left::prefix(name, file, file.ops.len())?;
@@ -306,7 +315,7 @@ pub struct Tear {
     /// The file's length after the crash.
     pub(crate) len: usize,
     /// Each sector under `len`, in order: the new bytes, or the old.
-    landed: cap::Vec<bool>,
+    landed: Vec<bool>,
 }
 
 impl Tear {
@@ -317,7 +326,10 @@ impl Tear {
 
 impl Drop for Tear {
     fn drop(&mut self) {
-        {  self.landed.clear(); self.landed.shrink_to_fit() }
+        {
+            self.landed.clear();
+            self.landed.shrink_to_fit()
+        }
     }
 }
 
@@ -341,9 +353,9 @@ pub struct CrashPoint {
     /// The step that ended the moment, as the program named it ("start" for none).
     pub(crate) step: &'static str,
     /// Of each file, in the order of the names.
-    files: cap::Vec<FileCut>,
+    files: Vec<FileCut>,
     /// Of each change of a name not synced, in its order, whether the crash undid it.
-    undone: cap::Vec<bool>,
+    undone: Vec<bool>,
 }
 
 impl CrashPoint {
@@ -358,9 +370,11 @@ impl CrashPoint {
 
 impl Drop for CrashPoint {
     fn drop(&mut self) {
-        { 
-            self.files.clear(); self.files.shrink_to_fit();
-            self.undone.clear(); self.undone.shrink_to_fit();
+        {
+            self.files.clear();
+            self.files.shrink_to_fit();
+            self.undone.clear();
+            self.undone.shrink_to_fit();
         }
     }
 }
@@ -371,7 +385,11 @@ impl fmt::Display for CrashPoint {
         for cut in self.files() {
             write!(f, " {}: {} of {} changes whole", cut.name, cut.whole, cut.changes)?;
             if let Some(tear) = &cut.tear {
-                write!(f, ", then up to change {} torn to {} bytes, sectors landed [", tear.upto, tear.len)?;
+                write!(
+                    f,
+                    ", then up to change {} torn to {} bytes, sectors landed [",
+                    tear.upto, tear.len
+                )?;
                 for (i, landed) in tear.landed().iter().enumerate() {
                     let sep = if i == 0 { "" } else { " " };
                     write!(f, "{sep}{}", u8::from(*landed))?;
@@ -392,7 +410,7 @@ impl fmt::Display for CrashPoint {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// A crash snapshot or failure report could not be allocated.
-    Allocation(AllocFailure),
+    Allocation(TryReserveError),
     /// More crash points than the cap: the count, made before any disk was built.
     TooMany { points: u128, cap: usize },
     /// A moment with more cut tuples than [`TUPLES_MOST`] to close.
@@ -413,8 +431,8 @@ pub enum Refused {
     LinkNotText { name: FileName },
 }
 
-impl From<AllocFailure> for Refused {
-    fn from(why: AllocFailure) -> Self {
+impl From<TryReserveError> for Refused {
+    fn from(why: TryReserveError) -> Self {
         Self::Allocation(why)
     }
 }
@@ -425,31 +443,55 @@ impl fmt::Display for Refused {
         match self {
             Refused::Allocation(why) => write!(f, "allocating a crash report: {why}"),
             Refused::TooMany { points, cap } => {
-                write!(f, "too many: {points} crash points over the cap of {cap}; {rule}: the random crash is for a run this long")
+                write!(
+                    f,
+                    "too many: {points} crash points over the cap of {cap}; {rule}: the random crash is for a run this long"
+                )
             }
             Refused::TooManyTuples { after, tuples } => {
-                write!(f, "too many: {tuples} cut tuples at the moment after step {after}, over {TUPLES_MOST}; {rule}")
+                write!(
+                    f,
+                    "too many: {tuples} cut tuples at the moment after step {after}, over {TUPLES_MOST}; {rule}"
+                )
             }
             Refused::TooManyNames { after, names } => {
-                write!(f, "too many: {names} changes of names not synced after step {after}, over {NAMES_MOST}; {rule}")
+                write!(
+                    f,
+                    "too many: {names} changes of names not synced after step {after}, over {NAMES_MOST}; {rule}"
+                )
             }
             Refused::NotEnumerated { step, effect } => {
                 write!(f, "step {step:?}: {rule} cannot enumerate {effect}")
             }
             Refused::InFlight { after, effects } => {
-                write!(f, "after step {after}: {effects} effects in flight, which a crash may land; {rule} takes one at a time")
+                write!(
+                    f,
+                    "after step {after}: {effects} effects in flight, which a crash may land; {rule} takes one at a time"
+                )
             }
             Refused::MappedForWriting { after } => {
-                write!(f, "after step {after}: a mapping for writing is held, which a crash folds; {rule} does not enumerate it")
+                write!(
+                    f,
+                    "after step {after}: a mapping for writing is held, which a crash folds; {rule} does not enumerate it"
+                )
             }
             Refused::NotOneAtATime { step, tag } => {
-                write!(f, "step {step:?}: told {tag:?}, not its own effect alone; {rule} takes one effect at a time")
+                write!(
+                    f,
+                    "step {step:?}: told {tag:?}, not its own effect alone; {rule} takes one effect at a time"
+                )
             }
             Refused::Stalled { step, polls } => {
-                write!(f, "step {step:?}: its effect did not complete in {polls} polls (rule bounded-progress)")
+                write!(
+                    f,
+                    "step {step:?}: its effect did not complete in {polls} polls (rule bounded-progress)"
+                )
             }
             Refused::LinkNotText { name } => {
-                write!(f, "{name}: a symbolic link whose target is not text, which {rule} cannot rebuild")
+                write!(
+                    f,
+                    "{name}: a symbolic link whose target is not text, which {rule} cannot rebuild"
+                )
             }
         }
     }
@@ -504,13 +546,15 @@ fn copy_named(change: &NameChange) -> NameChange {
 fn copy_change_of_name(named: &Named) -> Named {
     // clone: refcounts of names and a copy of the disk at a moment.
     match named {
-        Named::Put { file, was } => Named::Put { file: file.share(), was: was.as_ref().map(copy_file) },
-        Named::Gone { file, was } => Named::Gone { file: file.share(), was: copy_file(was) },
-        Named::Moved { from, to, was } => {
-            Named::Moved { from: from.share(), to: to.share(), was: was.as_ref().map(copy_file) }
+        Named::Put { file, was } => {
+            Named::Put { file: file.clone(), was: was.as_ref().map(copy_file) }
         }
-        Named::MadeDir { dir } => Named::MadeDir { dir: dir.share() },
-        Named::RemovedDir { dir } => Named::RemovedDir { dir: dir.share() },
+        Named::Gone { file, was } => Named::Gone { file: file.clone(), was: copy_file(was) },
+        Named::Moved { from, to, was } => {
+            Named::Moved { from: from.clone(), to: to.clone(), was: was.as_ref().map(copy_file) }
+        }
+        Named::MadeDir { dir } => Named::MadeDir { dir: dir.clone() },
+        Named::RemovedDir { dir } => Named::RemovedDir { dir: dir.clone() },
     }
 }
 
@@ -519,7 +563,7 @@ impl DiskCopy {
         let mut files: Vec<(FileName, SimFile)> = Vec::with_capacity(sim.files.len().min(4096));
         for (name, file) in sim.files.iter() {
             // clone: a refcount.
-            files.push((name.share(), copy_file(file)));
+            files.push((name.clone(), copy_file(file)));
         }
         files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let mut names = Vec::with_capacity(sim.names.len().min(4096));
@@ -529,7 +573,13 @@ impl DiskCopy {
         let mut dirs: Vec<FileName> = Vec::with_capacity(sim.host.made.len().min(4096));
         // clone: refcounts.
         dirs.extend(sim.host.made.iter().cloned());
-        DiskCopy { files, dirs, names, epoch: sim.epoch, barriers_not_kept: sim.planted(Plant::BarriersNotKept) }
+        DiskCopy {
+            files,
+            dirs,
+            names,
+            epoch: sim.epoch,
+            barriers_not_kept: sim.planted(Plant::BarriersNotKept),
+        }
     }
 
     /// The copy put into `sim`, a fresh one: its files, its directories and its names not
@@ -537,7 +587,7 @@ impl DiskCopy {
     fn restore(&self, sim: &mut Sim) {
         for (name, file) in &self.files {
             // clone: a refcount.
-            sim.files.insert(name.share(), copy_file(file));
+            sim.files.insert(name.clone(), copy_file(file));
         }
         // clone: refcounts.
         sim.host.made.extend(self.dirs.iter().cloned());
@@ -626,7 +676,7 @@ impl Steps<'_> {
         for (name, file) in self.sim.files.iter() {
             if file.link && core::str::from_utf8(&file.contents()).is_err() {
                 // clone: a refcount, for the error.
-                return Err(Refused::LinkNotText { name: name.share() });
+                return Err(Refused::LinkNotText { name: name.clone() });
             }
         }
         self.moments.push(Moment { after, step, disk: DiskCopy::of(self.sim) });
@@ -653,7 +703,7 @@ pub struct Swept<E> {
     pub(crate) points: usize,
     /// Each failed run: the first crash point that left the disk at that moment, and
     /// the recovery's error.
-    failures: cap::Vec<(CrashPoint, E)>,
+    failures: Vec<(CrashPoint, E)>,
 }
 
 impl<E> Swept<E> {
@@ -664,7 +714,10 @@ impl<E> Swept<E> {
 
 impl<E> Drop for Swept<E> {
     fn drop(&mut self) {
-        {  self.failures.clear(); self.failures.shrink_to_fit() }
+        {
+            self.failures.clear();
+            self.failures.shrink_to_fit()
+        }
     }
 }
 
@@ -688,7 +741,7 @@ pub fn every_cut<E>(
         return Err(Refused::TooMany { points: cuts, cap: sweep.cap });
     }
     let mut seen: Vec<AfterCrash> = Vec::new();
-    let mut report = Swept { moments: moments.len(), cuts, points: 0, failures: cap::Vec::new() };
+    let mut report = Swept { moments: moments.len(), cuts, points: 0, failures: Vec::new() };
     for moment in &moments {
         // A sync can change which bytes are required without changing the disk.
         // A successful recovery before that acknowledgement proves nothing after it.
@@ -697,7 +750,7 @@ pub fn every_cut<E>(
             let Err(at) = seen.binary_search(&disk) else { continue };
             let mut fresh = rebuilt(&disk, sweep.recovery_seed);
             if let Err(error) = recover(&mut fresh, &point) {
-                { 
+                {
                     report.failures.push((point, error));
                 }
             }
@@ -709,7 +762,10 @@ pub fn every_cut<E>(
 }
 
 /// The run of `program` on `sim`, each moment kept, the first before any step.
-fn record(sim: &mut Sim, program: impl FnOnce(&mut Steps<'_>) -> Result<(), Refused>) -> Result<Vec<Moment>, Refused> {
+fn record(
+    sim: &mut Sim,
+    program: impl FnOnce(&mut Steps<'_>) -> Result<(), Refused>,
+) -> Result<Vec<Moment>, Refused> {
     let mut steps = Steps { sim, moments: Vec::new(), done: Vec::new() };
     steps.keep("start")?;
     program(&mut steps)?;
@@ -724,7 +780,7 @@ fn rebuilt(disk: &AfterCrash, seed: u64) -> Sim {
         let mut file = SimFile::whole(left.bytes().to_vec());
         file.link = left.link;
         // clone: a refcount.
-        sim.files.insert(left.name.share(), file);
+        sim.files.insert(left.name.clone(), file);
     }
     // clone: refcounts; sorted, as `made` is kept.
     sim.host.made.extend(disk.dirs().iter().cloned());
@@ -749,14 +805,24 @@ fn pairs_of(all: usize) -> Vec<(usize, usize)> {
 /// names the crash keeps.
 fn close(disk: &DiskCopy, stamps: &[Vec<u64>], names: Option<u64>, cut: &mut [(usize, usize)]) {
     let mut files: Vec<(&[u64], &[(usize, u64)])> = Vec::with_capacity(disk.files.len().min(4096));
-    files.extend(disk.files.iter().zip(stamps).map(|((_, file), stamps)| (stamps.as_slice(), file.barriers.as_slice())));
+    files.extend(
+        disk.files
+            .iter()
+            .zip(stamps)
+            .map(|((_, file), stamps)| (stamps.as_slice(), file.barriers.as_slice())),
+    );
     keep_ordered(&files, names, disk.barriers_not_kept, cut);
 }
 
 /// The newest epoch of the changes of names a crash that undoes `undone` keeps: none where it
 /// keeps none.
 fn names_kept(disk: &DiskCopy, undone: &[bool]) -> Option<u64> {
-    disk.names.iter().zip(undone).filter(|(_, undone)| !**undone).map(|(change, _)| change.epoch).max()
+    disk.names
+        .iter()
+        .zip(undone)
+        .filter(|(_, undone)| !**undone)
+        .map(|(change, _)| change.epoch)
+        .max()
 }
 
 /// The crash points of a moment in groups: the choices of names undone ([`undone_sets`]) by
@@ -770,7 +836,8 @@ fn groups(moment: &Moment) -> Result<Vec<(Vec<Vec<(usize, usize)>>, Vec<Vec<bool
         match by_newest.binary_search_by(|(it, _)| it.cmp(&newest)) {
             Ok(at) => {
                 let (_, sets) = by_newest.get_mut(at).ok_or(Refused::NotEnumerated {
-                    step: moment.step, effect: "missing epoch group",
+                    step: moment.step,
+                    effect: "missing epoch group",
                 })?;
                 sets.push(set);
             }
@@ -810,7 +877,12 @@ fn closed_tuples(moment: &Moment, names: Option<u64>) -> Result<Vec<Vec<(usize, 
     for _ in 0..tuples {
         let mut cut = Vec::with_capacity(lists.len().min(4096));
         for (list, at) in lists.iter().zip(&index) {
-            cut.push(*list.get(*at).ok_or(Refused::NotEnumerated { step: moment.step, effect: "missing cut pair" })?);
+            cut.push(
+                *list.get(*at).ok_or(Refused::NotEnumerated {
+                    step: moment.step,
+                    effect: "missing cut pair",
+                })?,
+            );
         }
         close(disk, &stamps, names, &mut cut);
         closed.push(cut);
@@ -839,7 +911,10 @@ fn undone_sets(moment: &Moment) -> Result<Vec<Vec<bool>>, Refused> {
     for choice in 0u32..(1u32 << names.len()) {
         let mut undone: Vec<bool> = Vec::with_capacity(names.len().min(4096));
         for (i, current) in names.iter().enumerate() {
-            let forced = names.iter().zip(&undone).any(|(earlier, &undo)| undo && earlier.named.shares(&current.named));
+            let forced = names
+                .iter()
+                .zip(&undone)
+                .any(|(earlier, &undo)| undo && earlier.named.shares(&current.named));
             undone.push(forced || (choice >> i) & 1 == 1);
         }
         sets.push(undone);
@@ -898,9 +973,9 @@ struct TearMask {
 }
 
 impl TearMask {
-    fn expand(&self) -> Result<Tear, AllocFailure> {
-        let mut tear = Tear { upto: self.upto, len: self.len, landed: cap::Vec::new() };
-        { 
+    fn expand(&self) -> Result<Tear, TryReserveError> {
+        let mut tear = Tear { upto: self.upto, len: self.len, landed: Vec::new() };
+        {
             let bits = (0..sectors(self.len)).map(|sector| (self.mask >> sector) & 1 == 1);
             tear.landed.extend(bits);
         }
@@ -933,43 +1008,51 @@ fn find(files: &[Left], name: &FileName) -> Result<usize, usize> {
     files.binary_search_by(|it| it.name.cmp(name))
 }
 
-fn put(files: &mut cap::Vec<Left>, left: Left) -> Result<(), AllocFailure> {
+fn put(files: &mut Vec<Left>, left: Left) -> Result<(), TryReserveError> {
     match find(files, &left.name) {
         Ok(at) => {
             if let Some(entry) = files.get_mut(at) {
                 *entry = left;
             }
         }
-        Err(at) => { 
+        Err(at) => {
             files.insert(at, left);
-        },
+        }
     }
     Ok(())
 }
 
-fn take(files: &mut cap::Vec<Left>, name: &FileName) -> Option<Left> {
+fn take(files: &mut Vec<Left>, name: &FileName) -> Option<Left> {
     let Ok(at) = find(files, name) else { return None };
     Some(files.remove(at))
 }
 
 /// The disk one crash point leaves, as `crash_with` makes it: each file's cut, then each
 /// change of a name undone, the newest first.
-fn left_by(disk: &DiskCopy, files: &[FileCut], undone: &[bool]) -> Result<AfterCrash, AllocFailure> {
+fn left_by(
+    disk: &DiskCopy,
+    files: &[FileCut],
+    undone: &[bool],
+) -> Result<AfterCrash, TryReserveError> {
     let mut snapshot = AfterCrash::empty();
     let AfterCrash { files: left, dirs } = &mut snapshot;
-    { 
-        dirs.try_extend_from_slice(&disk.dirs)?;
+    {
+        dirs.try_reserve(disk.dirs.len())?;
+        dirs.extend_from_slice(&disk.dirs);
         left.try_reserve_exact(disk.files.len())?;
     }
     for ((name, file), cut) in disk.files.iter().zip(files) {
         let entry = match &cut.tear {
             None => Left::prefix(name, file, cut.whole)?,
             Some(tear) => {
-                let bytes = mixed(&file.after(cut.whole), &file.after(tear.upto), tear.len, tear.landed());
+                let bytes =
+                    mixed(&file.after(cut.whole), &file.after(tear.upto), tear.len, tear.landed());
                 Left::new(name, file.link, &bytes)?
             }
         };
-        {  left.push(entry); }
+        {
+            left.push(entry);
+        }
     }
     for (change, undo) in disk.names.iter().zip(undone).rev() {
         if !*undo {
@@ -986,7 +1069,7 @@ fn left_by(disk: &DiskCopy, files: &[FileCut], undone: &[bool]) -> Result<AfterC
             Named::Moved { from, to, was } => {
                 if let Some(mut moved) = take(left, to) {
                     // clone: a refcount.
-                    moved.name = from.share();
+                    moved.name = from.clone();
                     put(left, moved)?;
                 }
                 if let Some(was) = was {
@@ -1003,8 +1086,8 @@ fn left_by(disk: &DiskCopy, files: &[FileCut], undone: &[bool]) -> Result<AfterC
             Named::RemovedDir { dir } => {
                 if let Err(at) = dirs.binary_search(dir) {
                     // clone: a refcount.
-                    { 
-                        dirs.insert(at, dir.share());
+                    {
+                        dirs.insert(at, dir.clone());
                     }
                 }
             }
@@ -1022,7 +1105,8 @@ fn enumerate(moment: &Moment) -> Result<Vec<(CrashPoint, AfterCrash)>, Refused> 
             let mut lists = Vec::with_capacity(cut.len().min(4096));
             for ((_, file), (kept, upto)) in disk.files.iter().zip(&cut) {
                 lists.push(tears_of(file, *kept, *upto).ok_or(Refused::NotEnumerated {
-                    step: moment.step, effect: "tear outside addressable range",
+                    step: moment.step,
+                    effect: "tear outside addressable range",
                 })?);
             }
             let mut index = Vec::with_capacity(lists.len().min(4096));
@@ -1032,19 +1116,26 @@ fn enumerate(moment: &Moment) -> Result<Vec<(CrashPoint, AfterCrash)>, Refused> 
                     let mut point = CrashPoint {
                         after: moment.after,
                         step: moment.step,
-                        files: cap::Vec::new(),
-                        undone: cap::Vec::new(),
+                        files: Vec::new(),
+                        undone: Vec::new(),
                     };
-                    { 
-                        point.undone.try_extend_from_slice(set)?;
-                        point.files.try_reserve_exact(lists.len()).map_err(blaze_own::AllocFailure::from)?;
+                    {
+                        point.undone.try_reserve(set.len())?;
+                        point.undone.extend_from_slice(set);
+                        point.files.try_reserve_exact(lists.len())?;
                         let rows = disk.files.iter().zip(&cut).zip(&lists).zip(&index);
                         for ((((name, file), (kept, _)), list), at) in rows {
                             let mask = list.get(*at).ok_or(Refused::NotEnumerated {
-                                step: moment.step, effect: "missing tear",
+                                step: moment.step,
+                                effect: "missing tear",
                             })?;
                             let tear = mask.as_ref().map(TearMask::expand).transpose()?;
-                            let entry = FileCut { name: name.share(), changes: file.ops.len(), whole: *kept, tear };
+                            let entry = FileCut {
+                                name: name.clone(),
+                                changes: file.ops.len(),
+                                whole: *kept,
+                                tear,
+                            };
                             point.files.push(entry);
                         }
                     }
@@ -1072,12 +1163,12 @@ fn enumerate(moment: &Moment) -> Result<Vec<(CrashPoint, AfterCrash)>, Refused> 
 
 #[cfg(test)]
 mod tests {
-    use blaze_int::splitmix::SplitMixExt;
     use blaze_sim::{Broke, Config, check};
+    use rand_xoshiro::rand_core::Rng as _;
 
     use super::{
-        AfterCrash, Deadline, Done, Driver, Duration, Effect, FileName, Plant, Refused, Rng,
-        Share, Sim, Sweep, Swept, Tag, UnknownKind, enumerate, every_cut, record,
+        AfterCrash, Deadline, Done, Driver, Duration, Effect, FileName, Plant, Refused, Rng, Sim,
+        Sweep, Swept, Tag, UnknownKind, enumerate, every_cut, record,
     };
     use crate::sim::Faults;
     use crate::{Address, DirName, run_until_idle};
@@ -1089,7 +1180,10 @@ mod tests {
     /// FNV-1a over a record's length and payload: odd for every input (an odd start times an
     /// odd prime), so a header of zeros never checks.
     fn checksum(len: u32, payload: &[u8]) -> u32 {
-        blaze_fnv::Fnv1a32::new().bytes(&len.to_le_bytes()).bytes(payload).get()
+        len.to_le_bytes()
+            .iter()
+            .chain(payload)
+            .fold(0x811c_9dc5u32, |hash, &byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
     }
 
     /// A record: its payload's length, its checksum, then the payload.
@@ -1105,7 +1199,10 @@ mod tests {
     /// The two payloads: the first record is 504 bytes, so the second's header is in the first
     /// sector and its payload in the second. Never zero.
     fn payloads() -> [Vec<u8>; 2] {
-        [(0..496u32).map(|i| (i % 251).to_le_bytes()[0] + 1).collect(), (0..40u32).map(|i| (i % 241).to_le_bytes()[0] + 3).collect()]
+        [
+            (0..496u32).map(|i| (i % 251).to_le_bytes()[0] + 1).collect(),
+            (0..40u32).map(|i| (i % 241).to_le_bytes()[0] + 3).collect(),
+        ]
     }
 
     /// The log's run: append, sync, the name synced, append, sync.
@@ -1113,10 +1210,16 @@ mod tests {
         let wal = name("wal");
         let [one, two] = payloads();
         vec![
-            ("append record 1", Effect::Append { file: wal.clone(), bytes: record_of(&one), tag: Tag(1) }),
+            (
+                "append record 1",
+                Effect::Append { file: wal.clone(), bytes: record_of(&one), tag: Tag(1) },
+            ),
             ("sync the log", Effect::Sync { file: wal.clone(), tag: Tag(2) }),
             ("sync the log's name", Effect::SyncDir { dir: DirName::Root, tag: Tag(3) }),
-            ("append record 2", Effect::Append { file: wal.clone(), bytes: record_of(&two), tag: Tag(4) }),
+            (
+                "append record 2",
+                Effect::Append { file: wal.clone(), bytes: record_of(&two), tag: Tag(4) },
+            ),
             ("sync the log again", Effect::Sync { file: wal, tag: Tag(5) }),
         ]
     }
@@ -1166,7 +1269,11 @@ mod tests {
 
     /// The recovery and its invariant: the log read whole; what it recovers is a prefix of
     /// what was appended, and holds every record acknowledged.
-    fn recover_wal(sim: &mut Sim, acknowledged: usize, trust_length: bool) -> Result<(), WalBroken> {
+    fn recover_wal(
+        sim: &mut Sim,
+        acknowledged: usize,
+        trust_length: bool,
+    ) -> Result<(), WalBroken> {
         let mut read = None;
         let mut effects = vec![Effect::ReadAll { file: name("wal"), tag: Tag(100) }];
         run_until_idle(sim, &mut effects, |done, _| read = Some(done.done))
@@ -1215,9 +1322,16 @@ mod tests {
                 &mut sim,
                 Sweep { cap: 64, recovery_seed: 2 },
                 |steps| {
-                    steps.step("create", Effect::Write { file: file.share(), bytes: Vec::new(), tag: Tag(1) })?;
-                    steps.step("append", Effect::Append { file: file.share(), bytes: vec![42], tag: Tag(2) })?;
-                    let done = steps.step("ack", Effect::Sync { file: file.share(), tag: Tag(3) })?;
+                    steps.step(
+                        "create",
+                        Effect::Write { file: file.clone(), bytes: Vec::new(), tag: Tag(1) },
+                    )?;
+                    steps.step(
+                        "append",
+                        Effect::Append { file: file.clone(), bytes: vec![42], tag: Tag(2) },
+                    )?;
+                    let done =
+                        steps.step("ack", Effect::Sync { file: file.clone(), tag: Tag(3) })?;
                     assert_eq!(done, Done::Synced);
                     Ok(())
                 },
@@ -1263,13 +1377,18 @@ mod tests {
         let Some((point, broken)) = swept.failures().first() else {
             panic!("the planted bug passed every one of {} crash points", swept.points);
         };
-        eprintln!("the planted bug: first at {point}: {broken:?}; {} of {} crash points fail", swept.failures().len(), swept.points);
+        eprintln!(
+            "the planted bug: first at {point}: {broken:?}; {} of {} crash points fail",
+            swept.failures().len(),
+            swept.points
+        );
         assert_eq!(point.after, 1, "the first failing point is a torn first record: {point}");
         let steps = wal_steps().len();
         let mut found = None;
         for seed in 0..100_000u64 {
-            let mut pick = Rng::new(seed ^ 0x5eed_c0de);
-            let crash_after = pick.index(steps + 1);
+            let mut pick =
+                <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed ^ 0x5eed_c0de);
+            let crash_after = crate::sim::random::index(&mut pick, steps + 1);
             let mut sim = Sim::new(seed, Faults::default());
             for (_, effect) in wal_steps().into_iter().take(crash_after) {
                 let mut effects = vec![effect];
@@ -1281,8 +1400,13 @@ mod tests {
                 break;
             }
         }
-        let Some(seeds) = found else { panic!("the random crash never found the planted bug in 100000 seeds") };
-        eprintln!("the random crash found it after {seeds} seeds; the enumeration in 1 run of {} crash points", swept.points);
+        let Some(seeds) = found else {
+            panic!("the random crash never found the planted bug in 100000 seeds")
+        };
+        eprintln!(
+            "the random crash found it after {seeds} seeds; the enumeration in 1 run of {} crash points",
+            swept.points
+        );
     }
 
     /// (d) Past the cap the answer is the typed refusal with the count, never a sample.
@@ -1315,9 +1439,15 @@ mod tests {
         vec![
             ("write the old table", Effect::Write { file: table.clone(), bytes: old, tag: Tag(1) }),
             ("sync the tables' names", Effect::SyncDir { dir: name("st").into(), tag: Tag(2) }),
-            ("write the new table beside it", Effect::WriteUnsynced { file: part.clone(), bytes: new, tag: Tag(3) }),
+            (
+                "write the new table beside it",
+                Effect::WriteUnsynced { file: part.clone(), bytes: new, tag: Tag(3) },
+            ),
             ("barrier the new table", Effect::Barrier { file: part.clone(), tag: Tag(4) }),
-            ("rename it over the old", Effect::RenameUnsynced { from: part, to: table, tag: Tag(5) }),
+            (
+                "rename it over the old",
+                Effect::RenameUnsynced { from: part, to: table, tag: Tag(5) },
+            ),
         ]
     }
 
@@ -1369,7 +1499,11 @@ mod tests {
     #[test]
     fn every_crash_point_of_a_rename_after_a_barrier_holds_a_whole_table() {
         let swept = sweep_table(false).unwrap_or_else(|refused| panic!("{refused}"));
-        eprintln!("every cut of the table's commit: {} crash points, {} failures", swept.points, swept.failures().len());
+        eprintln!(
+            "every cut of the table's commit: {} crash points, {} failures",
+            swept.points,
+            swept.failures().len()
+        );
         if let Some((point, broken)) = swept.failures().first() {
             panic!("the table's name held a broken table at {point}: {broken:?}");
         }
@@ -1386,7 +1520,10 @@ mod tests {
             panic!("the planted bug passed every one of {} crash points", swept.points);
         };
         eprintln!("the planted bug: first at {point}: {broken:?}");
-        assert_eq!(point.after, 5, "only a kept rename shows the new table's bytes under its name: {point}");
+        assert_eq!(
+            point.after, 5,
+            "only a kept rename shows the new table's bytes under its name: {point}"
+        );
         assert!(matches!(broken, TableBroken::Torn { .. }), "{broken:?}");
     }
 
@@ -1401,7 +1538,8 @@ mod tests {
         match tape.below(4, "effect") {
             0 => {
                 let len = 1 + tape.index(3, "append length");
-                let bytes = (0..len).map(|_| 1 + tape.below(255, "byte").to_le_bytes()[0]).collect();
+                let bytes =
+                    (0..len).map(|_| 1 + tape.below(255, "byte").to_le_bytes()[0]).collect();
                 ("append", Effect::Append { file, bytes, tag: Tag(tag) })
             }
             1 => ("sync", Effect::Sync { file, tag: Tag(tag) }),
@@ -1430,7 +1568,9 @@ mod tests {
             .map_err(|refused| Broke::Harness(format!("{refused}")))?;
             for moment in &moments {
                 let mut want: Vec<AfterCrash> = Vec::new();
-                for (_, disk) in enumerate(moment).map_err(|refused| Broke::Harness(format!("{refused}")))? {
+                for (_, disk) in
+                    enumerate(moment).map_err(|refused| Broke::Harness(format!("{refused}")))?
+                {
                     want.push(disk);
                 }
                 want.sort_unstable();
@@ -1444,7 +1584,8 @@ mod tests {
                     let mut fresh = Sim::new(seed, Faults::default());
                     moment.disk.restore(&mut fresh);
                     fresh.crash();
-                    let got = AfterCrash::of(&fresh).map_err(|error| Broke::Harness(error.to_string()))?;
+                    let got = AfterCrash::of(&fresh)
+                        .map_err(|error| Broke::Harness(error.to_string()))?;
                     match want.binary_search(&got) {
                         Ok(at) => {
                             if !seen[at] {
@@ -1480,7 +1621,11 @@ mod tests {
         let mut sim = Sim::new(seed, Faults::default());
         crate::ok(sim.inject(kinds));
         let at = Address::Unix(name("frames.sock"));
-        let mut effects = vec![Effect::Listen { at: at.clone(), options: crate::sockopt::Tcp::DEFAULT, tag: Tag(1) }];
+        let mut effects = vec![Effect::Listen {
+            at: at.clone(),
+            options: crate::sockopt::Tcp::DEFAULT,
+            tag: Tag(1),
+        }];
         sim.submit(&mut effects);
         let outside = crate::ok(sim.dial(&at));
         sim.peer_send(outside, FRAME);
@@ -1493,22 +1638,65 @@ mod tests {
                         effects.push(Effect::Recv { conn, most: 64, into: Vec::new(), tag: Tag(2) })
                     }
                     Done::Read(bytes) if completion.tag == Tag(2) => return bytes,
-                    Done::Read(_) | Done::ReadInto { .. } | Done::ReadMany(_) | Done::Appended
-                    | Done::Synced | Done::Ordered | Done::WrittenBack | Done::Truncated
-                    | Done::Written | Done::Listed(_) | Done::Renamed | Done::Moded
-                    | Done::Private(_) | Done::Timed | Done::Cloned | Done::Copied { .. }
-                    | Done::Prewarmed { .. } | Done::Linked | Done::Stat(_) | Done::Removed
-                    | Done::Locked | Done::Contended | Done::Unlocked | Done::Changed { .. }
-                    | Done::Journaled(_) | Done::Stamped(_) | Done::Entries(_) | Done::Unwatched
-                    | Done::Pressed { .. } | Done::Flushed | Done::Fired | Done::Mapped(_)
-                    | Done::MappedWrite(_) | Done::Exited(_) | Done::Connected { .. }
-                    | Done::Unlistened | Done::Sent(_) | Done::HungUp | Done::Broken { .. }
-                    | Done::Bound { .. } | Done::Datagrams(_) | Done::SentDatagrams(_)
-                    | Done::DatagramsFailed { .. } | Done::Unbound | Done::Resolved(_)
-                    | Done::Unresolved(_) | Done::Wall(_) | Done::Random(_) | Done::Roots(_)
-                    | Done::Untrusted(_) | Done::MadeDir | Done::RemovedDir | Done::Ancestors(_)
-                    | Done::Allocated | Done::Discarded | Done::Advised | Done::Swapped
-                    | Done::WrittenMany { .. } | Done::Failed(_) => {}
+                    Done::Read(_)
+                    | Done::ReadInto { .. }
+                    | Done::ReadMany(_)
+                    | Done::Appended
+                    | Done::Synced
+                    | Done::Ordered
+                    | Done::WrittenBack
+                    | Done::Truncated
+                    | Done::Written
+                    | Done::Listed(_)
+                    | Done::Renamed
+                    | Done::Moded
+                    | Done::Private(_)
+                    | Done::Timed
+                    | Done::Cloned
+                    | Done::Copied { .. }
+                    | Done::Prewarmed { .. }
+                    | Done::Linked
+                    | Done::Stat(_)
+                    | Done::Removed
+                    | Done::Locked
+                    | Done::Contended
+                    | Done::Unlocked
+                    | Done::Changed { .. }
+                    | Done::Journaled(_)
+                    | Done::Stamped(_)
+                    | Done::Entries(_)
+                    | Done::Unwatched
+                    | Done::Pressed { .. }
+                    | Done::Flushed
+                    | Done::Fired
+                    | Done::Mapped(_)
+                    | Done::MappedWrite(_)
+                    | Done::Exited(_)
+                    | Done::Connected { .. }
+                    | Done::Unlistened
+                    | Done::Sent(_)
+                    | Done::HungUp
+                    | Done::Broken { .. }
+                    | Done::Bound { .. }
+                    | Done::Datagrams(_)
+                    | Done::SentDatagrams(_)
+                    | Done::DatagramsFailed { .. }
+                    | Done::Unbound
+                    | Done::Resolved(_)
+                    | Done::Unresolved(_)
+                    | Done::Wall(_)
+                    | Done::Random(_)
+                    | Done::Roots(_)
+                    | Done::Untrusted(_)
+                    | Done::MadeDir
+                    | Done::RemovedDir
+                    | Done::Ancestors(_)
+                    | Done::Allocated
+                    | Done::Discarded
+                    | Done::Advised
+                    | Done::Swapped
+                    | Done::WrittenMany { .. }
+                    | Done::Failed(_) => {}
                 }
             }
             sim.submit(&mut effects);
@@ -1523,7 +1711,9 @@ mod tests {
     fn a_short_receive_breaks_a_reader_that_takes_one_receive_as_a_frame() {
         let without = (0..64).filter(|seed| one_receive(*seed, &[]) != FRAME).count();
         let with = (0..64).filter(|seed| one_receive(*seed, &["short-receive"]) != FRAME).count();
-        eprintln!("short-receive: a one-receive frame reader fails on {with} of 64 seeds with the kind, {without} without");
+        eprintln!(
+            "short-receive: a one-receive frame reader fails on {with} of 64 seeds with the kind, {without} without"
+        );
         assert_eq!(without, 0);
         assert!(with > 0);
     }
@@ -1547,7 +1737,9 @@ mod tests {
         let second = Duration::from_secs(1);
         let without = (0..64).filter(|seed| timer_took(*seed, &[]) > second).count();
         let with = (0..64).filter(|seed| timer_took(*seed, &["clock-jump"]) > second).count();
-        eprintln!("clock-jump: a 1 ms timer took over a second on {with} of 64 seeds with the kind, {without} without");
+        eprintln!(
+            "clock-jump: a 1 ms timer took over a second on {with} of 64 seeds with the kind, {without} without"
+        );
         assert_eq!(without, 0);
         assert!(with > 0);
         let mut sim = Sim::new(0, Faults::default());

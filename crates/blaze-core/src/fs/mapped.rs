@@ -32,9 +32,9 @@
 //! shared by every reader; a read of the whole file costs a copy at memory bandwidth and the
 //! memory to hold it.
 
-use std::{fmt, fs::File, io, ops::Deref, path::Path, ptr::NonNull, slice};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use rustix::mm as sys_io;
+use std::{fmt, fs::File, io, ops::Deref, path::Path, ptr::NonNull, slice};
 
 /// The file mapped read-only and shared, whole, as one [`Mapped`] that the last
 /// [`crate::Mapping`] of it unmaps.
@@ -187,7 +187,13 @@ impl MapOptions {
     /// # Safety
     ///
     /// As [`MapOptions::map`].
-    unsafe fn map_range_known(self, file: &File, at: u64, len: u64, file_len: u64) -> io::Result<Mapped> {
+    unsafe fn map_range_known(
+        self,
+        file: &File,
+        at: u64,
+        len: u64,
+        file_len: u64,
+    ) -> io::Result<Mapped> {
         if at.checked_add(len).map_or(true, |end| end > file_len) {
             // alloc: an error path.
             return Err(io::Error::new(
@@ -210,9 +216,10 @@ impl MapOptions {
             io::Error::new(io::ErrorKind::InvalidInput, "a range larger than memory")
         })?;
         // A Rust slice and every pointer offset within the mapping must fit isize.
-        let mapped = slack.checked_add(len).filter(|&n| isize::try_from(n).is_ok()).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "a range larger than memory")
-        })?;
+        let mapped =
+            slack.checked_add(len).filter(|&n| isize::try_from(n).is_ok()).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "a range larger than memory")
+            })?;
         // SAFETY: the caller's contract above; `mapped` is not 0, and `from` is a whole number of
         // the granularity with `from + mapped` inside the file.
         let base = unsafe { sys::map(file, from, mapped, self) }?;
@@ -386,15 +393,26 @@ pub(crate) fn map_write(path: &Path, len: u64) -> io::Result<crate::MappingWrite
     #[cfg(unix)]
     {
         // Reject lengths that cannot form a Rust slice before truncating the file.
-        let size = isize::try_from(len)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a writable mapping larger than memory"))?;
-        let open = || std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(path);
+        let size = isize::try_from(len).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidInput, "a writable mapping larger than memory")
+        })?;
+        let open = || {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(path)
+        };
         let file = super::making_parent_unsynced(path, open)?;
         // Zero bytes of `len`: a hole, which takes no block until written.
         file.set_len(len)?;
         let len = size.unsigned_abs();
         if len == 0 {
-            return Ok(crate::MappingWrite::file(MappedWrite { base: NonNull::dangling(), len: 0 }));
+            return Ok(crate::MappingWrite::file(MappedWrite {
+                base: NonNull::dangling(),
+                len: 0,
+            }));
         }
         // SAFETY: the kernel chooses a new address. Nothing else writes, cuts or maps this
         // file while the shared mapping lives (the effect's contract).
@@ -409,13 +427,17 @@ pub(crate) fn map_write(path: &Path, len: u64) -> io::Result<crate::MappingWrite
             )
         }
         .map_err(io::Error::from)?;
-        let base = NonNull::new(base.cast()).ok_or_else(|| io::Error::other("mmap returned null"))?;
+        let base =
+            NonNull::new(base.cast()).ok_or_else(|| io::Error::other("mmap returned null"))?;
         Ok(crate::MappingWrite::file(MappedWrite { base, len }))
     }
     #[cfg(not(unix))]
     {
         let _ = (path, len);
-        Err(io::Error::new(io::ErrorKind::Unsupported, "Effect::MapWrite: a writable mapping is built on Unix only"))
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Effect::MapWrite: a writable mapping is built on Unix only",
+        ))
     }
 }
 
@@ -427,7 +449,7 @@ mod sys {
 
     /// The page: what `mmap`'s offset is a whole number of.
     pub(super) fn granularity() -> usize {
-        blaze_mem::page_size()
+        rustix::param::page_size()
     }
 
     /// `len` bytes at `from` of `file`, mapped; where they start.
@@ -455,7 +477,8 @@ mod sys {
             sys_io::mmap(core::ptr::null_mut(), len, sys_io::ProtFlags::READ, flags, file, from)
         }
         .map_err(io::Error::from)?;
-        let base = NonNull::new(base.cast()).ok_or_else(|| io::Error::other("mmap returned null"))?;
+        let base =
+            NonNull::new(base.cast()).ok_or_else(|| io::Error::other("mmap returned null"))?;
         advise(base, len, options);
         Ok(base)
     }
@@ -481,7 +504,11 @@ mod sys {
     /// # Safety
     ///
     /// `at..at + len` is a live read-only shared file mapping.
-    pub(super) unsafe fn advise_live(at: NonNull<u8>, len: usize, advice: super::Advice) -> io::Result<()> {
+    pub(super) unsafe fn advise_live(
+        at: NonNull<u8>,
+        len: usize,
+        advice: super::Advice,
+    ) -> io::Result<()> {
         // SAFETY: `at..at + len` is a live read-only shared file mapping; all mapped `Advice`
         // variants preserve file-backed bytes (re-faulting from the file if paged out).
         unsafe { sys_io::madvise(at.as_ptr().cast(), len, to_sys_advice(advice)) }
@@ -501,7 +528,9 @@ mod sys {
             use super::Advice;
             if options.advice != Advice::Normal {
                 // SAFETY: the range is live and these hints preserve all its file-backed bytes.
-                _ = unsafe { sys_io::madvise(at.as_ptr().cast(), len, to_sys_advice(options.advice)) };
+                _ = unsafe {
+                    sys_io::madvise(at.as_ptr().cast(), len, to_sys_advice(options.advice))
+                };
             }
             // macOS has no `MAP_POPULATE`: the whole is read ahead instead.
             #[cfg(target_os = "macos")]
@@ -610,7 +639,11 @@ mod sys {
     /// # Safety
     ///
     /// `at..at + len` is a live read-only view `map` made.
-    pub(super) unsafe fn advise_live(at: NonNull<u8>, len: usize, advice: Advice) -> io::Result<()> {
+    pub(super) unsafe fn advise_live(
+        at: NonNull<u8>,
+        len: usize,
+        advice: Advice,
+    ) -> io::Result<()> {
         if advice == Advice::WillNeed {
             let range =
                 WIN32_MEMORY_RANGE_ENTRY { VirtualAddress: at.as_ptr().cast(), NumberOfBytes: len };
@@ -648,12 +681,7 @@ mod sys {
     /// # Safety
     ///
     /// None: nothing is mapped.
-    pub(super) unsafe fn map(
-        _: &File,
-        _: u64,
-        _: usize,
-        _: MapOptions,
-    ) -> io::Result<NonNull<u8>> {
+    pub(super) unsafe fn map(_: &File, _: u64, _: usize, _: MapOptions) -> io::Result<NonNull<u8>> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "this system has no file mapping blaze uses",

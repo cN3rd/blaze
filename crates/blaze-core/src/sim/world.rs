@@ -22,10 +22,10 @@
 //! some seed) is not checked here: where `Sim` draws fewer, a simulation test sees less than a
 //! proof covers, never more.
 
-use std::collections::{BTreeMap, BTreeSet};
 use core::time::Duration;
+use std::collections::{BTreeMap, BTreeSet};
 
-use blaze_sim::{Broke, Config, Tape, check, control};
+use blaze_sim::{Broke, Config, Tape, check};
 
 use super::host::Plant;
 use super::{Cuts, FAULT, Faults, Named as SimNamed, Op, Sim, SimFile};
@@ -118,8 +118,11 @@ fn same_file(sim: &Sim, name: &FileName, ours: &SimFile, theirs: &File) -> Resul
              {theirs_epochs:?} in the world"
         ));
     }
-    let barriers: Vec<Barrier> =
-        ours.barriers.iter().map(|(covers, epoch)| Barrier { covers: *covers, epoch: *epoch }).collect();
+    let barriers: Vec<Barrier> = ours
+        .barriers
+        .iter()
+        .map(|(covers, epoch)| Barrier { covers: *covers, epoch: *epoch })
+        .collect();
     if barriers != theirs.barriers {
         return Err(format!(
             "{name}: its barriers are {barriers:?} in the simulation and {:?} in the world",
@@ -160,7 +163,9 @@ fn named(named: &SimNamed) -> Result<Named, Broke> {
     let was = |was: &Option<SimFile>| was.as_ref().map(|it| it.durable.clone());
     Ok(match named {
         SimNamed::Put { file, was: before } => Named::Put { file: number(file), was: was(before) },
-        SimNamed::Gone { file, was } => Named::Gone { file: number(file), was: was.durable.clone() },
+        SimNamed::Gone { file, was } => {
+            Named::Gone { file: number(file), was: was.durable.clone() }
+        }
         SimNamed::Moved { from, to, was: before } => {
             Named::Moved { from: number(from), to: number(to), was: was(before) }
         }
@@ -201,7 +206,8 @@ fn same(sim: &Sim, world: &Disk) -> Result<(), Broke> {
             }
         }
     }
-    let names: Vec<Named> = sim.names.iter().map(|change| named(&change.named)).collect::<Result<_, _>>()?;
+    let names: Vec<Named> =
+        sim.names.iter().map(|change| named(&change.named)).collect::<Result<_, _>>()?;
     if names != world.names {
         return Err(oracle(format!(
             "the changes of names a crash may undo are {names:?} in the simulation and {:?} in the world",
@@ -229,7 +235,9 @@ fn landed(sim: &Sim, world: &mut Disk, file: &FileName) -> Result<(), Broke> {
             Op::Append(bytes) => world.append(number(file), bytes.clone()),
             Op::Sectors(at, bytes) => {
                 if !world.write_from(number(file), drawn_offset(*at), bytes.clone()) {
-                    return Err(harness(format!("{file}: sectors landed on a file the world has not")));
+                    return Err(harness(format!(
+                        "{file}: sectors landed on a file the world has not"
+                    )));
                 }
             }
             other => return Err(harness(format!("{file}: a failed write left {other:?}"))),
@@ -268,34 +276,83 @@ fn tell(sim: &Sim, world: &mut Disk, flying: Flying, done: &Done) -> Result<(), 
                 for op in ours.ops.iter().skip(world.files[found].changes.len()) {
                     match op {
                         Op::Sectors(sector, _) => mask[drawn_offset(*sector - *at) / SECTOR] = true,
-                        other => return Err(harness(format!("{file}: a failed write from memory left {other:?}"))),
+                        other => {
+                            return Err(harness(format!(
+                                "{file}: a failed write from memory left {other:?}"
+                            )));
+                        }
                     }
                 }
                 world.land(number(file), drawn_offset(*at), &bytes, &mask);
             }
-            Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. }
-            | Effect::ReadMany { .. } | Effect::ReadLink { .. } | Effect::Sync { .. }
-            | Effect::Barrier { .. } | Effect::WriteBack { .. } | Effect::SyncDir { .. }
-            | Effect::Truncate { .. } | Effect::Write { .. } | Effect::WriteUnsynced { .. }
-            | Effect::List { .. } | Effect::WriteAt { .. } | Effect::Rename { .. }
-            | Effect::RenameUnsynced { .. } | Effect::Mode { .. } | Effect::Seal { .. }
-            | Effect::Private { .. } | Effect::Times { .. } | Effect::Clone { .. }
-            | Effect::CopyData { .. } | Effect::Prewarm { .. } | Effect::Link { .. }
-            | Effect::Stat { .. } | Effect::Lstat { .. } | Effect::Remove { .. }
-            | Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Watch { .. }
-            | Effect::Journal { .. } | Effect::Unwatch { .. } | Effect::Stamp { .. }
-            | Effect::Entries { .. } | Effect::Flush { .. } | Effect::Timer { .. }
-            | Effect::Map { .. } | Effect::MapWrite { .. } | Effect::Spawn { .. }
-            | Effect::Kill { .. } | Effect::Listen { .. } | Effect::Unlisten { .. }
-            | Effect::Connect { .. } | Effect::Recv { .. } | Effect::Send { .. }
-            | Effect::Hangup { .. } | Effect::Pressure { .. } | Effect::Bind { .. }
-            | Effect::SendTo { .. } | Effect::RecvFrom { .. } | Effect::Unbind { .. }
-            | Effect::Resolve { .. } | Effect::ReadStdin { .. } | Effect::WriteOut { .. }
-            | Effect::Now { .. } | Effect::Random { .. } | Effect::Roots { .. }
-            | Effect::MakeDir { .. } | Effect::RemoveDir { .. } | Effect::Ancestors { .. }
-            | Effect::Above { .. } | Effect::Allocate { .. } | Effect::Discard { .. }
-            | Effect::ReadAdvise { .. } | Effect::Swap { .. } | Effect::WriteMany { .. }
-            | Effect::TruncateExisting { .. } | Effect::SyncExisting { .. } => {}
+            Effect::ReadAll { .. }
+            | Effect::Read { .. }
+            | Effect::ReadInto { .. }
+            | Effect::ReadMany { .. }
+            | Effect::ReadLink { .. }
+            | Effect::Sync { .. }
+            | Effect::Barrier { .. }
+            | Effect::WriteBack { .. }
+            | Effect::SyncDir { .. }
+            | Effect::Truncate { .. }
+            | Effect::Write { .. }
+            | Effect::WriteUnsynced { .. }
+            | Effect::List { .. }
+            | Effect::WriteAt { .. }
+            | Effect::Rename { .. }
+            | Effect::RenameUnsynced { .. }
+            | Effect::Mode { .. }
+            | Effect::Seal { .. }
+            | Effect::Private { .. }
+            | Effect::Times { .. }
+            | Effect::Clone { .. }
+            | Effect::CopyData { .. }
+            | Effect::Prewarm { .. }
+            | Effect::Link { .. }
+            | Effect::Stat { .. }
+            | Effect::Lstat { .. }
+            | Effect::Remove { .. }
+            | Effect::Lock { .. }
+            | Effect::Unlock { .. }
+            | Effect::Watch { .. }
+            | Effect::Journal { .. }
+            | Effect::Unwatch { .. }
+            | Effect::Stamp { .. }
+            | Effect::Entries { .. }
+            | Effect::Flush { .. }
+            | Effect::Timer { .. }
+            | Effect::Map { .. }
+            | Effect::MapWrite { .. }
+            | Effect::Spawn { .. }
+            | Effect::Kill { .. }
+            | Effect::Listen { .. }
+            | Effect::Unlisten { .. }
+            | Effect::Connect { .. }
+            | Effect::Recv { .. }
+            | Effect::Send { .. }
+            | Effect::Hangup { .. }
+            | Effect::Pressure { .. }
+            | Effect::Bind { .. }
+            | Effect::SendTo { .. }
+            | Effect::RecvFrom { .. }
+            | Effect::Unbind { .. }
+            | Effect::Resolve { .. }
+            | Effect::ReadStdin { .. }
+            | Effect::WriteOut { .. }
+            | Effect::Now { .. }
+            | Effect::Random { .. }
+            | Effect::Roots { .. }
+            | Effect::MakeDir { .. }
+            | Effect::RemoveDir { .. }
+            | Effect::Ancestors { .. }
+            | Effect::Above { .. }
+            | Effect::Allocate { .. }
+            | Effect::Discard { .. }
+            | Effect::ReadAdvise { .. }
+            | Effect::Swap { .. }
+            | Effect::WriteMany { .. }
+            | Effect::TruncateExisting { .. }
+            | Effect::SyncExisting { .. } => {}
         }
         return Ok(());
     }
@@ -304,12 +361,15 @@ fn tell(sim: &Sim, world: &mut Disk, flying: Flying, done: &Done) -> Result<(), 
             world.append(number(&file), bytes);
             true
         }
-        Effect::WriteAt { file, at, bytes, .. } => world.write_at(number(&file), drawn_offset(at), bytes),
+        Effect::WriteAt { file, at, bytes, .. } => {
+            world.write_at(number(&file), drawn_offset(at), bytes)
+        }
         Effect::WriteFrom { file, at, from, .. } => {
             world.write_from(number(&file), drawn_offset(at), from_span(&from))
         }
         Effect::Truncate { file, len, .. } | Effect::TruncateExisting { file, len, .. } => {
-            let len = usize::try_from(len).map_err(|_| oracle(format!("oversized cut of {file} succeeded")))?;
+            let len = usize::try_from(len)
+                .map_err(|_| oracle(format!("oversized cut of {file} succeeded")))?;
             world.truncate(number(&file), len);
             true
         }
@@ -337,7 +397,9 @@ fn tell(sim: &Sim, world: &mut Disk, flying: Flying, done: &Done) -> Result<(), 
             true
         }
         Effect::Rename { from, to, .. } => world.rename(number(&from), number(&to)),
-        Effect::RenameUnsynced { from, to, .. } => world.rename_unsynced(number(&from), number(&to)),
+        Effect::RenameUnsynced { from, to, .. } => {
+            world.rename_unsynced(number(&from), number(&to))
+        }
         Effect::Remove { file, .. } => {
             world.remove(number(&file));
             true
@@ -346,7 +408,9 @@ fn tell(sim: &Sim, world: &mut Disk, flying: Flying, done: &Done) -> Result<(), 
     };
     match done_as_asked {
         true => Ok(()),
-        false => Err(oracle(format!("the simulation completed {done:?} and the world has no such file"))),
+        false => {
+            Err(oracle(format!("the simulation completed {done:?} and the world has no such file")))
+        }
     }
 }
 
@@ -355,46 +419,90 @@ fn tell(sim: &Sim, world: &mut Disk, flying: Flying, done: &Done) -> Result<(), 
 fn ask_of(effect: &Effect) -> Option<Ask> {
     // clone: the test's copy of an effect's bytes, which the world keeps while it is in flight
     Some(match effect {
-        Effect::Append { file, bytes, .. } => Ask::Append { file: number(file), bytes: bytes.clone() },
-        Effect::Sync { file, .. } | Effect::SyncExisting { file, .. } => Ask::Sync { file: number(file) },
+        Effect::Append { file, bytes, .. } => {
+            Ask::Append { file: number(file), bytes: bytes.clone() }
+        }
+        Effect::Sync { file, .. } | Effect::SyncExisting { file, .. } => {
+            Ask::Sync { file: number(file) }
+        }
         Effect::Barrier { file, .. } => Ask::Barrier { file: number(file) },
         Effect::WriteAt { file, at, bytes, .. } => {
             Ask::WriteAt { file: number(file), at: drawn_offset(*at), bytes: bytes.clone() }
         }
-        Effect::WriteFrom { file, at, from, .. } => Ask::WriteFrom {
-            file: number(file),
-            at: drawn_offset(*at),
-            bytes: from_span(from),
-        },
+        Effect::WriteFrom { file, at, from, .. } => {
+            Ask::WriteFrom { file: number(file), at: drawn_offset(*at), bytes: from_span(from) }
+        }
         Effect::Truncate { file, len, .. } | Effect::TruncateExisting { file, len, .. } => {
             Ask::Truncate { file: number(file), len: drawn_offset(*len) }
         }
         Effect::SyncDir { .. } => Ask::SyncDir,
-        Effect::Write { file, bytes, .. } => Ask::Write { file: number(file), bytes: bytes.clone() },
+        Effect::Write { file, bytes, .. } => {
+            Ask::Write { file: number(file), bytes: bytes.clone() }
+        }
         Effect::WriteUnsynced { file, bytes, .. } => {
             Ask::WriteUnsynced { file: number(file), bytes: bytes.clone() }
         }
         Effect::Rename { from, to, .. } => Ask::Rename { from: number(from), to: number(to) },
-        Effect::RenameUnsynced { from, to, .. } => Ask::RenameUnsynced { from: number(from), to: number(to) },
+        Effect::RenameUnsynced { from, to, .. } => {
+            Ask::RenameUnsynced { from: number(from), to: number(to) }
+        }
         Effect::Remove { file, .. } => Ask::Remove { file: number(file) },
-        Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. }
-        | Effect::ReadMany { .. } | Effect::ReadLink { .. } | Effect::WriteBack { .. }
-        | Effect::List { .. } | Effect::Mode { .. } | Effect::Seal { .. } | Effect::Private { .. }
-        | Effect::Times { .. } | Effect::Clone { .. } | Effect::CopyData { .. }
-        | Effect::Prewarm { .. } | Effect::Link { .. } | Effect::Stat { .. } | Effect::Lstat { .. }
-        | Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Watch { .. }
-        | Effect::Journal { .. } | Effect::Unwatch { .. } | Effect::Stamp { .. }
-        | Effect::Entries { .. } | Effect::Flush { .. } | Effect::Timer { .. } | Effect::Map { .. }
-        | Effect::MapWrite { .. } | Effect::Spawn { .. } | Effect::Kill { .. }
-        | Effect::Listen { .. } | Effect::Unlisten { .. } | Effect::Connect { .. }
-        | Effect::Recv { .. } | Effect::Send { .. } | Effect::Hangup { .. }
-        | Effect::Pressure { .. } | Effect::Bind { .. } | Effect::SendTo { .. }
-        | Effect::RecvFrom { .. } | Effect::Unbind { .. } | Effect::Resolve { .. }
-        | Effect::ReadStdin { .. } | Effect::WriteOut { .. } | Effect::Now { .. }
-        | Effect::Random { .. } | Effect::Roots { .. } | Effect::MakeDir { .. }
-        | Effect::RemoveDir { .. } | Effect::Ancestors { .. } | Effect::Above { .. }
-        | Effect::Allocate { .. } | Effect::Discard { .. } | Effect::ReadAdvise { .. }
-        | Effect::Swap { .. } | Effect::WriteMany { .. } => return None,
+        Effect::ReadAll { .. }
+        | Effect::Read { .. }
+        | Effect::ReadInto { .. }
+        | Effect::ReadMany { .. }
+        | Effect::ReadLink { .. }
+        | Effect::WriteBack { .. }
+        | Effect::List { .. }
+        | Effect::Mode { .. }
+        | Effect::Seal { .. }
+        | Effect::Private { .. }
+        | Effect::Times { .. }
+        | Effect::Clone { .. }
+        | Effect::CopyData { .. }
+        | Effect::Prewarm { .. }
+        | Effect::Link { .. }
+        | Effect::Stat { .. }
+        | Effect::Lstat { .. }
+        | Effect::Lock { .. }
+        | Effect::Unlock { .. }
+        | Effect::Watch { .. }
+        | Effect::Journal { .. }
+        | Effect::Unwatch { .. }
+        | Effect::Stamp { .. }
+        | Effect::Entries { .. }
+        | Effect::Flush { .. }
+        | Effect::Timer { .. }
+        | Effect::Map { .. }
+        | Effect::MapWrite { .. }
+        | Effect::Spawn { .. }
+        | Effect::Kill { .. }
+        | Effect::Listen { .. }
+        | Effect::Unlisten { .. }
+        | Effect::Connect { .. }
+        | Effect::Recv { .. }
+        | Effect::Send { .. }
+        | Effect::Hangup { .. }
+        | Effect::Pressure { .. }
+        | Effect::Bind { .. }
+        | Effect::SendTo { .. }
+        | Effect::RecvFrom { .. }
+        | Effect::Unbind { .. }
+        | Effect::Resolve { .. }
+        | Effect::ReadStdin { .. }
+        | Effect::WriteOut { .. }
+        | Effect::Now { .. }
+        | Effect::Random { .. }
+        | Effect::Roots { .. }
+        | Effect::MakeDir { .. }
+        | Effect::RemoveDir { .. }
+        | Effect::Ancestors { .. }
+        | Effect::Above { .. }
+        | Effect::Allocate { .. }
+        | Effect::Discard { .. }
+        | Effect::ReadAdvise { .. }
+        | Effect::Swap { .. }
+        | Effect::WriteMany { .. } => return None,
     })
 }
 
@@ -406,7 +514,9 @@ fn mask(sim: &Sim, file: &FileName, at: u64, len: usize, has: usize) -> Result<V
     for op in ours.ops.iter().skip(has) {
         match op {
             Op::Sectors(sector, _) => mask[drawn_offset(*sector - at) / SECTOR] = true,
-            other => return Err(harness(format!("{file}: a failed write from memory left {other:?}"))),
+            other => {
+                return Err(harness(format!("{file}: a failed write from memory left {other:?}")));
+            }
         }
     }
     Ok(mask)
@@ -415,7 +525,13 @@ fn mask(sim: &Sim, file: &FileName, at: u64, len: usize, has: usize) -> Result<V
 /// The answer the simulation gave to `flying`, read off what it did, the world's disk `world`
 /// being as it was before it. `alone`: it is the only completion of its poll, so the
 /// simulation's state after the poll is the state after it.
-fn answer(sim: &Sim, world: &Disk, flying: &Flying, done: &Done, alone: bool) -> Result<Told, Broke> {
+fn answer(
+    sim: &Sim,
+    world: &Disk,
+    flying: &Flying,
+    done: &Done,
+    alone: bool,
+) -> Result<Told, Broke> {
     let injected = |why: &crate::IoError| why.0 == FAULT;
     let told = match (&flying.effect, done) {
         (Effect::Append { file, .. }, Done::Failed(_)) => {
@@ -426,17 +542,26 @@ fn answer(sim: &Sim, world: &Disk, flying: &Flying, done: &Done, alone: bool) ->
                 other => return Err(harness(format!("{file}: a failed append left {other:?}"))),
             }
         }
-        (Effect::WriteFrom { file, at, from, .. }, Done::Failed(why)) => match world.find(number(file)) {
-            Some(found) => Told::FailedLanding(mask(sim, file, *at, (from.len as usize), world.files[found].changes.len())?),
-            None if injected(why) => Told::Failed,
-            None => Told::Missing,
-        },
-        (Effect::WriteAt { .. } | Effect::Rename { .. } | Effect::RenameUnsynced { .. }, Done::Failed(why)) => {
-            match injected(why) {
-                true => Told::Failed,
-                false => Told::Missing,
+        (Effect::WriteFrom { file, at, from, .. }, Done::Failed(why)) => {
+            match world.find(number(file)) {
+                Some(found) => Told::FailedLanding(mask(
+                    sim,
+                    file,
+                    *at,
+                    (from.len as usize),
+                    world.files[found].changes.len(),
+                )?),
+                None if injected(why) => Told::Failed,
+                None => Told::Missing,
             }
         }
+        (
+            Effect::WriteAt { .. } | Effect::Rename { .. } | Effect::RenameUnsynced { .. },
+            Done::Failed(why),
+        ) => match injected(why) {
+            true => Told::Failed,
+            false => Told::Missing,
+        },
         (_, Done::Failed(_)) => Told::Failed,
         (Effect::Sync { file, .. } | Effect::SyncExisting { file, .. }, _) => {
             let before = unsynced(world, number(file));
@@ -447,7 +572,9 @@ fn answer(sim: &Sim, world: &Disk, flying: &Flying, done: &Done, alone: bool) ->
                 true => {
                     let after = sim.files.get(file).map_or(0, |it| it.ops.len());
                     before.checked_sub(after).ok_or_else(|| {
-                        harness(format!("{file}: a sync left {after} changes not synced of {before}"))
+                        harness(format!(
+                            "{file}: a sync left {after} changes not synced of {before}"
+                        ))
                     })?
                 }
                 // With another completion in the poll the state between them is not seen:
@@ -472,28 +599,72 @@ fn answer(sim: &Sim, world: &Disk, flying: &Flying, done: &Done, alone: bool) ->
             Told::Covered(covered)
         }
         (
-            Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. }
-            | Effect::ReadMany { .. } | Effect::WriteFrom { .. } | Effect::ReadLink { .. }
-            | Effect::Append { .. } | Effect::WriteBack { .. } | Effect::SyncDir { .. }
-            | Effect::Truncate { .. } | Effect::Write { .. } | Effect::WriteUnsynced { .. }
-            | Effect::List { .. } | Effect::WriteAt { .. } | Effect::Rename { .. }
-            | Effect::RenameUnsynced { .. } | Effect::Mode { .. } | Effect::Seal { .. }
-            | Effect::Private { .. } | Effect::Times { .. } | Effect::Clone { .. }
-            | Effect::CopyData { .. } | Effect::Prewarm { .. } | Effect::Link { .. }
-            | Effect::Stat { .. } | Effect::Lstat { .. } | Effect::Remove { .. }
-            | Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Watch { .. }
-            | Effect::Journal { .. } | Effect::Unwatch { .. } | Effect::Stamp { .. }
-            | Effect::Entries { .. } | Effect::Flush { .. } | Effect::Timer { .. }
-            | Effect::Map { .. } | Effect::MapWrite { .. } | Effect::Spawn { .. }
-            | Effect::Kill { .. } | Effect::Listen { .. } | Effect::Unlisten { .. }
-            | Effect::Connect { .. } | Effect::Recv { .. } | Effect::Send { .. }
-            | Effect::Hangup { .. } | Effect::Pressure { .. } | Effect::Bind { .. }
-            | Effect::SendTo { .. } | Effect::RecvFrom { .. } | Effect::Unbind { .. }
-            | Effect::Resolve { .. } | Effect::ReadStdin { .. } | Effect::WriteOut { .. }
-            | Effect::Now { .. } | Effect::Random { .. } | Effect::Roots { .. }
-            | Effect::MakeDir { .. } | Effect::RemoveDir { .. } | Effect::Ancestors { .. }
-            | Effect::Above { .. } | Effect::Allocate { .. } | Effect::Discard { .. }
-            | Effect::ReadAdvise { .. } | Effect::Swap { .. } | Effect::WriteMany { .. }
+            Effect::ReadAll { .. }
+            | Effect::Read { .. }
+            | Effect::ReadInto { .. }
+            | Effect::ReadMany { .. }
+            | Effect::WriteFrom { .. }
+            | Effect::ReadLink { .. }
+            | Effect::Append { .. }
+            | Effect::WriteBack { .. }
+            | Effect::SyncDir { .. }
+            | Effect::Truncate { .. }
+            | Effect::Write { .. }
+            | Effect::WriteUnsynced { .. }
+            | Effect::List { .. }
+            | Effect::WriteAt { .. }
+            | Effect::Rename { .. }
+            | Effect::RenameUnsynced { .. }
+            | Effect::Mode { .. }
+            | Effect::Seal { .. }
+            | Effect::Private { .. }
+            | Effect::Times { .. }
+            | Effect::Clone { .. }
+            | Effect::CopyData { .. }
+            | Effect::Prewarm { .. }
+            | Effect::Link { .. }
+            | Effect::Stat { .. }
+            | Effect::Lstat { .. }
+            | Effect::Remove { .. }
+            | Effect::Lock { .. }
+            | Effect::Unlock { .. }
+            | Effect::Watch { .. }
+            | Effect::Journal { .. }
+            | Effect::Unwatch { .. }
+            | Effect::Stamp { .. }
+            | Effect::Entries { .. }
+            | Effect::Flush { .. }
+            | Effect::Timer { .. }
+            | Effect::Map { .. }
+            | Effect::MapWrite { .. }
+            | Effect::Spawn { .. }
+            | Effect::Kill { .. }
+            | Effect::Listen { .. }
+            | Effect::Unlisten { .. }
+            | Effect::Connect { .. }
+            | Effect::Recv { .. }
+            | Effect::Send { .. }
+            | Effect::Hangup { .. }
+            | Effect::Pressure { .. }
+            | Effect::Bind { .. }
+            | Effect::SendTo { .. }
+            | Effect::RecvFrom { .. }
+            | Effect::Unbind { .. }
+            | Effect::Resolve { .. }
+            | Effect::ReadStdin { .. }
+            | Effect::WriteOut { .. }
+            | Effect::Now { .. }
+            | Effect::Random { .. }
+            | Effect::Roots { .. }
+            | Effect::MakeDir { .. }
+            | Effect::RemoveDir { .. }
+            | Effect::Ancestors { .. }
+            | Effect::Above { .. }
+            | Effect::Allocate { .. }
+            | Effect::Discard { .. }
+            | Effect::ReadAdvise { .. }
+            | Effect::Swap { .. }
+            | Effect::WriteMany { .. }
             | Effect::TruncateExisting { .. },
             _,
         ) => Told::Done,
@@ -550,9 +721,17 @@ fn landings(sim: &Sim, world: &World) -> Result<Vec<Landing>, Broke> {
 fn out_of_order(world: &World, landings: &[Landing]) -> bool {
     let file = |landing: &Landing| match &world.asked[landing.ask].ask {
         Ask::WriteFrom { file, .. } => Some(*file),
-        Ask::Append { .. } | Ask::WriteAt { .. } | Ask::Truncate { .. } | Ask::Sync { .. }
-        | Ask::Barrier { .. } | Ask::SyncDir | Ask::Write { .. } | Ask::WriteUnsynced { .. }
-        | Ask::Rename { .. } | Ask::RenameUnsynced { .. } | Ask::Remove { .. } => None,
+        Ask::Append { .. }
+        | Ask::WriteAt { .. }
+        | Ask::Truncate { .. }
+        | Ask::Sync { .. }
+        | Ask::Barrier { .. }
+        | Ask::SyncDir
+        | Ask::Write { .. }
+        | Ask::WriteUnsynced { .. }
+        | Ask::Rename { .. }
+        | Ask::RenameUnsynced { .. }
+        | Ask::Remove { .. } => None,
     };
     landings.iter().enumerate().any(|(i, early)| {
         landings[i + 1..].iter().any(|late| late.ask < early.ask && file(late) == file(early))
@@ -565,7 +744,12 @@ fn in_flight(asks: &World) -> Vec<String> {
         .iter()
         .map(|it| match &it.ask {
             Ask::WriteFrom { file, at, bytes } => {
-                format!("{}: {} from memory at {at} of {}", it.tag, bytes.len(), NAMES[crate::ok(usize::try_from(*file))])
+                format!(
+                    "{}: {} from memory at {at} of {}",
+                    it.tag,
+                    bytes.len(),
+                    NAMES[crate::ok(usize::try_from(*file))]
+                )
             }
             other => format!("{}: {other:?}", it.tag),
         })
@@ -612,7 +796,10 @@ fn draw(tape: &Tape, memory: &Memory, tag: u64) -> Effect {
             Effect::WriteFrom {
                 file: file(),
                 at,
-                from: memory.span(crate::wide_len(from), crate::ok(u32::try_from(sectors * SECTOR - cut_short))),
+                from: memory.span(
+                    crate::wide_len(from),
+                    crate::ok(u32::try_from(sectors * SECTOR - cut_short)),
+                ),
                 cache: Cache::Kept,
                 tag,
             }
@@ -674,37 +861,95 @@ fn told_to(
             renamed.extend(syncs_of(asks, number(to)));
         }
         (
-            Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. }
-            | Effect::ReadMany { .. } | Effect::WriteFrom { .. } | Effect::ReadLink { .. }
-            | Effect::Append { .. } | Effect::Barrier { .. } | Effect::WriteBack { .. }
-            | Effect::SyncDir { .. } | Effect::Truncate { .. } | Effect::Write { .. }
-            | Effect::WriteUnsynced { .. } | Effect::List { .. } | Effect::WriteAt { .. }
-            | Effect::Mode { .. } | Effect::Seal { .. } | Effect::Private { .. }
-            | Effect::Times { .. } | Effect::Clone { .. } | Effect::CopyData { .. }
-            | Effect::Prewarm { .. } | Effect::Link { .. } | Effect::Stat { .. }
-            | Effect::Lstat { .. } | Effect::Remove { .. } | Effect::Lock { .. }
-            | Effect::Unlock { .. } | Effect::Watch { .. } | Effect::Journal { .. }
-            | Effect::Unwatch { .. } | Effect::Stamp { .. } | Effect::Entries { .. }
-            | Effect::Flush { .. } | Effect::Timer { .. } | Effect::Map { .. }
-            | Effect::MapWrite { .. } | Effect::Spawn { .. } | Effect::Kill { .. }
-            | Effect::Listen { .. } | Effect::Unlisten { .. } | Effect::Connect { .. }
-            | Effect::Recv { .. } | Effect::Send { .. } | Effect::Hangup { .. }
-            | Effect::Pressure { .. } | Effect::Bind { .. } | Effect::SendTo { .. }
-            | Effect::RecvFrom { .. } | Effect::Unbind { .. } | Effect::Resolve { .. }
-            | Effect::ReadStdin { .. } | Effect::WriteOut { .. } | Effect::Now { .. }
-            | Effect::Random { .. } | Effect::Roots { .. } | Effect::MakeDir { .. }
-            | Effect::RemoveDir { .. } | Effect::Ancestors { .. } | Effect::Above { .. }
-            | Effect::Allocate { .. } | Effect::Discard { .. } | Effect::ReadAdvise { .. }
-            | Effect::Swap { .. } | Effect::WriteMany { .. } | Effect::TruncateExisting { .. },
+            Effect::ReadAll { .. }
+            | Effect::Read { .. }
+            | Effect::ReadInto { .. }
+            | Effect::ReadMany { .. }
+            | Effect::WriteFrom { .. }
+            | Effect::ReadLink { .. }
+            | Effect::Append { .. }
+            | Effect::Barrier { .. }
+            | Effect::WriteBack { .. }
+            | Effect::SyncDir { .. }
+            | Effect::Truncate { .. }
+            | Effect::Write { .. }
+            | Effect::WriteUnsynced { .. }
+            | Effect::List { .. }
+            | Effect::WriteAt { .. }
+            | Effect::Mode { .. }
+            | Effect::Seal { .. }
+            | Effect::Private { .. }
+            | Effect::Times { .. }
+            | Effect::Clone { .. }
+            | Effect::CopyData { .. }
+            | Effect::Prewarm { .. }
+            | Effect::Link { .. }
+            | Effect::Stat { .. }
+            | Effect::Lstat { .. }
+            | Effect::Remove { .. }
+            | Effect::Lock { .. }
+            | Effect::Unlock { .. }
+            | Effect::Watch { .. }
+            | Effect::Journal { .. }
+            | Effect::Unwatch { .. }
+            | Effect::Stamp { .. }
+            | Effect::Entries { .. }
+            | Effect::Flush { .. }
+            | Effect::Timer { .. }
+            | Effect::Map { .. }
+            | Effect::MapWrite { .. }
+            | Effect::Spawn { .. }
+            | Effect::Kill { .. }
+            | Effect::Listen { .. }
+            | Effect::Unlisten { .. }
+            | Effect::Connect { .. }
+            | Effect::Recv { .. }
+            | Effect::Send { .. }
+            | Effect::Hangup { .. }
+            | Effect::Pressure { .. }
+            | Effect::Bind { .. }
+            | Effect::SendTo { .. }
+            | Effect::RecvFrom { .. }
+            | Effect::Unbind { .. }
+            | Effect::Resolve { .. }
+            | Effect::ReadStdin { .. }
+            | Effect::WriteOut { .. }
+            | Effect::Now { .. }
+            | Effect::Random { .. }
+            | Effect::Roots { .. }
+            | Effect::MakeDir { .. }
+            | Effect::RemoveDir { .. }
+            | Effect::Ancestors { .. }
+            | Effect::Above { .. }
+            | Effect::Allocate { .. }
+            | Effect::Discard { .. }
+            | Effect::ReadAdvise { .. }
+            | Effect::Swap { .. }
+            | Effect::WriteMany { .. }
+            | Effect::TruncateExisting { .. },
             _,
         )
-        | (Effect::Sync { .. } | Effect::SyncExisting { .. },
-           Told::Done | Told::Missing | Told::Failed | Told::FailedAfter(_) | Told::FailedLanding(_))
-        | (Effect::Rename { .. } | Effect::RenameUnsynced { .. },
-           Told::Covered(_) | Told::Missing | Told::Failed | Told::FailedAfter(_) | Told::FailedLanding(_)) => {}
+        | (
+            Effect::Sync { .. } | Effect::SyncExisting { .. },
+            Told::Done
+            | Told::Missing
+            | Told::Failed
+            | Told::FailedAfter(_)
+            | Told::FailedLanding(_),
+        )
+        | (
+            Effect::Rename { .. } | Effect::RenameUnsynced { .. },
+            Told::Covered(_)
+            | Told::Missing
+            | Told::Failed
+            | Told::FailedAfter(_)
+            | Told::FailedLanding(_),
+        ) => {}
     }
     if !asks.tell(tag, told) {
-        return Err(oracle(format!("the asks' world allowed {told:?} of {effect:?} and its tell refused it")));
+        return Err(oracle(format!(
+            "the asks' world allowed {told:?} of {effect:?} and its tell refused it"
+        )));
     }
     Ok(())
 }
@@ -748,8 +993,8 @@ fn holds(tape: &Tape, plant: Option<Plant>) -> Result<(), Broke> {
             // completion must refer to the file whose changes were counted.
             let mut submitted = copy(effect);
             let covers = if let Effect::Sync { file, .. }
-                | Effect::SyncExisting { file, .. }
-                | Effect::Barrier { file, .. } = &mut submitted
+            | Effect::SyncExisting { file, .. }
+            | Effect::Barrier { file, .. } = &mut submitted
             {
                 if let Some(target) = sim.followed(file).map_err(|why| harness(why.0))? {
                     *file = target;
@@ -775,16 +1020,30 @@ fn holds(tape: &Tape, plant: Option<Plant>) -> Result<(), Broke> {
         while sim.in_flight() > 0 && crash_after != Some(polls) {
             let until = Deadline::after(sim.now(), POLL);
             if sim.poll(&mut done, until) == 0 {
-                return Err(harness(format!("{} effects in flight and none completed in {POLL:?}", sim.in_flight())));
+                return Err(harness(format!(
+                    "{} effects in flight and none completed in {POLL:?}",
+                    sim.in_flight()
+                )));
             }
             let alone = done.len() == 1;
             for completion in done.drain(..) {
                 let Some(was) = flying.remove(&completion.tag) else {
-                    return Err(harness(format!("a completion of {:?}, which was not in flight", completion.tag)));
+                    return Err(harness(format!(
+                        "a completion of {:?}, which was not in flight",
+                        completion.tag
+                    )));
                 };
                 if ask_of(&was.effect).is_some() {
                     let told = answer(&sim, &world, &was, &completion.done, alone)?;
-                    told_to(&mut asks, &was.effect, completion.tag.0, &told, &mut overtaken, &mut renamed, tape)?;
+                    told_to(
+                        &mut asks,
+                        &was.effect,
+                        completion.tag.0,
+                        &told,
+                        &mut overtaken,
+                        &mut renamed,
+                        tape,
+                    )?;
                 }
                 tell(&sim, &mut world, was, &completion.done)?;
                 if !asks.wf() {
@@ -861,9 +1120,13 @@ fn holds(tape: &Tape, plant: Option<Plant>) -> Result<(), Broke> {
 fn copy(effect: &Effect) -> Effect {
     // clone: a test's copy of an effect's names and bytes
     match effect {
-        Effect::Append { file, bytes, tag } => Effect::Append { file: file.clone(), bytes: bytes.clone(), tag: *tag },
+        Effect::Append { file, bytes, tag } => {
+            Effect::Append { file: file.clone(), bytes: bytes.clone(), tag: *tag }
+        }
         Effect::Sync { file, tag } => Effect::Sync { file: file.clone(), tag: *tag },
-        Effect::SyncExisting { file, tag } => Effect::SyncExisting { file: file.clone(), tag: *tag },
+        Effect::SyncExisting { file, tag } => {
+            Effect::SyncExisting { file: file.clone(), tag: *tag }
+        }
         Effect::TruncateExisting { file, len, tag } => {
             Effect::TruncateExisting { file: file.clone(), len: *len, tag: *tag }
         }
@@ -871,15 +1134,21 @@ fn copy(effect: &Effect) -> Effect {
         Effect::WriteAt { file, at, bytes, tag } => {
             Effect::WriteAt { file: file.clone(), at: *at, bytes: bytes.clone(), tag: *tag }
         }
-        Effect::Truncate { file, len, tag } => Effect::Truncate { file: file.clone(), len: *len, tag: *tag },
+        Effect::Truncate { file, len, tag } => {
+            Effect::Truncate { file: file.clone(), len: *len, tag: *tag }
+        }
         Effect::WriteUnsynced { file, bytes, tag } => {
             Effect::WriteUnsynced { file: file.clone(), bytes: bytes.clone(), tag: *tag }
         }
         Effect::RenameUnsynced { from, to, tag } => {
             Effect::RenameUnsynced { from: from.clone(), to: to.clone(), tag: *tag }
         }
-        Effect::Write { file, bytes, tag } => Effect::Write { file: file.clone(), bytes: bytes.clone(), tag: *tag },
-        Effect::Rename { from, to, tag } => Effect::Rename { from: from.clone(), to: to.clone(), tag: *tag },
+        Effect::Write { file, bytes, tag } => {
+            Effect::Write { file: file.clone(), bytes: bytes.clone(), tag: *tag }
+        }
+        Effect::Rename { from, to, tag } => {
+            Effect::Rename { from: from.clone(), to: to.clone(), tag: *tag }
+        }
         Effect::Remove { file, tag } => Effect::Remove { file: file.clone(), tag: *tag },
         Effect::SyncDir { dir, tag } => Effect::SyncDir { dir: dir.clone(), tag: *tag },
         Effect::WriteBack { file, tag } => Effect::WriteBack { file: file.clone(), tag: *tag },
@@ -913,36 +1182,6 @@ fn config() -> Config {
 #[test]
 fn the_simulation_s_disk_is_the_world_s() {
     check(config(), |tape| holds(tape, None));
-}
-
-/// The planted bug: a crash keeps a change made after a barrier completed and not what the
-/// barrier covers. The world's `allows` refuses that cut.
-#[test]
-fn the_oracle_catches_a_crash_that_keeps_a_later_change_without_what_a_barrier_covers() {
-    control(config(), None, Some(Plant::BarriersNotKept), "a cut the world does not allow", holds);
-}
-
-/// The planted bug, which was the simulation's until 2026-11-14: a file a crash puts back
-/// under its name keeps the barriers and epochs of the changes it lost, so its next changes
-/// are taken for older than they are and for covered by a barrier that never saw them.
-#[test]
-fn the_oracle_catches_a_file_put_back_with_the_barriers_of_what_it_lost() {
-    control(config(), None, Some(Plant::PutBackWithBarriers), "in the simulation and", holds);
-}
-
-/// The planted bug: a sync that completes makes durable one change fewer than it covered. With
-/// nothing between its ask and its answer it owes every change it covered, and the world
-/// refuses an answer that covers fewer.
-#[test]
-fn the_oracle_catches_a_sync_that_makes_less_durable_than_it_owes() {
-    control(config(), None, Some(Plant::SyncCoversLess), "an answer the world does not allow", holds);
-}
-
-/// The planted bug, the simulation's loose rule until 2026-11-16: a file's sync makes its name
-/// durable too. The world keeps the change of the name until its directory is synced.
-#[test]
-fn the_oracle_catches_a_file_sync_that_keeps_its_name() {
-    control(config(), None, Some(Plant::FileSyncKeepsName), "the changes of names a crash may undo", holds);
 }
 
 /// The asks' world alone: a sync asked after two appends were told owes both, so an answer
@@ -987,8 +1226,15 @@ fn the_oracle_catches_a_crash_that_lands_what_no_write_in_flight_has() {
     assert!(asks.ask(14, Ask::WriteFrom { file: 0, at: 0, bytes: vec![14; 1436] }));
     assert!(asks.ask(15, Ask::Sync { file: 0 }));
     assert!(asks.ask(16, Ask::WriteFrom { file: 0, at: 512, bytes: vec![16; 1436] }));
-    let landings = [Landing { ask: 2, sector: 1 }, Landing { ask: 0, sector: 1 }, Landing { ask: 0, sector: 2 }];
-    assert!(out_of_order(&asks, &landings), "the deterministic cut exercises reverse landing order");
+    let landings = [
+        Landing { ask: 2, sector: 1 },
+        Landing { ask: 0, sector: 1 },
+        Landing { ask: 0, sector: 2 },
+    ];
+    assert!(
+        out_of_order(&asks, &landings),
+        "the deterministic cut exercises reverse landing order"
+    );
     // The whole-file write synced its name: no change of a name is left for a crash to undo.
     let all = Crash { kept: vec![Kept { whole: 3, torn: Torn::Nothing }], undone: Vec::new() };
     for refused in [

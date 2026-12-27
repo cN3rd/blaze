@@ -4,12 +4,7 @@
 //! [`Journaled`] batches an [`crate::Effect::Journal`] completes with, and the [`Stamp`]s of a
 //! sweep ([`crate::Effect::Stamp`]) that compares what a file is now with what it was.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
-
-use blaze_own::AllocFailure;
-use blaze_own::LenIdx as _;
-use blaze_own::cap;
 
 #[cfg(any(windows, test))]
 pub(crate) mod barrier;
@@ -95,8 +90,8 @@ impl Names {
             return None;
         }
         for (at, &start) in starts.iter().enumerate() {
-            let end = starts.get(at + 1).map_or(bytes.len(), |&it| it.to_usize());
-            let name = bytes.get(start.to_usize()..end)?.strip_suffix(&[0])?;
+            let end = starts.get(at + 1).map_or(bytes.len(), |&it| (it as usize));
+            let name = bytes.get((start as usize)..end)?.strip_suffix(&[0])?;
             if !core::str::from_utf8(name).is_ok_and(FileName::is_valid) {
                 return None;
             }
@@ -160,7 +155,7 @@ impl Names {
             return b"\0";
         }
         let offset = |i: usize| match self.starts.get(i) {
-            Some(&start) => start.to_usize(),
+            Some(&start) => (start as usize),
             None => self.wide.get(i - self.starts.len()).copied().unwrap_or(self.bytes.len()),
         };
         let start = offset(at);
@@ -222,7 +217,8 @@ pub(crate) fn word<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
 
 impl Stamp {
     /// Of a name with nothing there.
-    pub(crate) const GONE: Stamp = Stamp { ino: 0, size: 0, mtime_ns: 0, ctime_ns: 0, dev: 0, mode: 0 };
+    pub(crate) const GONE: Stamp =
+        Stamp { ino: 0, size: 0, mtime_ns: 0, ctime_ns: 0, dev: 0, mode: 0 };
 
     /// Of a name the system would not say anything of (no permission, an I/O error): moved
     /// from any stamp a file had, so the asker looks at it and meets the error itself.
@@ -269,15 +265,18 @@ impl Stamp {
     }
 
     /// Little-endian, `BYTES` long, as an image keeps it.
-    pub(crate) fn encode(&self, out: &mut cap::Vec<u8>) -> Result<(), AllocFailure>
-    {
+    pub(crate) fn encode(
+        &self,
+        out: &mut Vec<u8>,
+    ) -> Result<(), std::collections::TryReserveError> {
         out.try_reserve(Self::BYTES)?;
-        out.try_extend_from_slice(&self.ino.to_le_bytes())?;
-        out.try_extend_from_slice(&self.size.to_le_bytes())?;
-        out.try_extend_from_slice(&self.mtime_ns.to_le_bytes())?;
-        out.try_extend_from_slice(&self.ctime_ns.to_le_bytes())?;
-        out.try_extend_from_slice(&self.dev.to_le_bytes())?;
-        out.try_extend_from_slice(&self.mode.to_le_bytes())
+        out.extend_from_slice(&self.ino.to_le_bytes());
+        out.extend_from_slice(&self.size.to_le_bytes());
+        out.extend_from_slice(&self.mtime_ns.to_le_bytes());
+        out.extend_from_slice(&self.ctime_ns.to_le_bytes());
+        out.extend_from_slice(&self.dev.to_le_bytes());
+        out.extend_from_slice(&self.mode.to_le_bytes());
+        Ok(())
     }
 
     /// Of [`Stamp::encode`]'s bytes, read in place; `None` when fewer than `BYTES`.
@@ -461,7 +460,6 @@ pub(crate) fn first_on_linux(since: &Cursor) -> crate::Done {
     }))
 }
 
-
 /// A watch's batch as a journal's on a system with no journal (Linux): changes it dropped
 /// are the whole watched directory lost. Anything but [`crate::Done::Changed`] is as it was.
 #[cfg(target_os = "linux")]
@@ -488,7 +486,7 @@ pub(crate) fn live(dir: &FileName, done: crate::Done) -> crate::Done {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cursor, Names, Stamp, cap, stamp_rows};
+    use super::{Cursor, Names, Stamp, stamp_rows};
 
     #[test]
     fn names_keep_each_name_and_its_nul() {
@@ -531,12 +529,15 @@ mod tests {
 
     #[test]
     fn stamps_and_cursors_round_trip() {
-        let stamp =
-            Stamp { ino: 7, size: 1 << 40, mtime_ns: 3, ctime_ns: u64::MAX, dev: 0x5155, mode: 0o100755 };
-        use blaze_own::DropWith;
-        use blaze_own::testing::heap;
-        let alloc = heap().alloc();
-        let mut bytes = cap::Vec::<u8>::new();
+        let stamp = Stamp {
+            ino: 7,
+            size: 1 << 40,
+            mtime_ns: 3,
+            ctime_ns: u64::MAX,
+            dev: 0x5155,
+            mode: 0o100755,
+        };
+        let mut bytes = Vec::<u8>::new();
         let encoded = { stamp.encode(&mut bytes) };
         let wire = <[u8; Stamp::BYTES]>::try_from(bytes.as_slice());
         drop(bytes);

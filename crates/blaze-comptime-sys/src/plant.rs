@@ -2,8 +2,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::planted::Plants;
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SysPlant {
     /// The layer as it is.
@@ -17,5 +15,3 @@ pub enum SysPlant {
     /// `getenv` asks the host again for a name it has an answer for (or the run set itself).
     EnvAskedTwice,
 }
-
-impl Plants for SysPlant {}

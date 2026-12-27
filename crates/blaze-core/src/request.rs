@@ -26,9 +26,7 @@ use std::{
 };
 
 use blaze_machine::{Chain, ChainOutcome, Request};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::Share;
+
 use std::vec::Vec;
 
 pub(crate) fn fmt_into<W: fmt::Write + Default>(args: fmt::Arguments<'_>) -> W {
@@ -93,40 +91,35 @@ pub(crate) struct FixedBufIndex(pub u16);
 /// Hard upper bound for a lent-slice [`Read`] served from the driver's per-worker scratch buffer.
 pub(crate) const LENT_READ_MAX: ByteLen = ByteLen(64 * 1024);
 
-/// Caller-owned DMA buffer backed by an explicit caller allocator (`std::vec::Vec`), moved into
-/// a request and returned in its answer (zero global heap allocation).
+/// Caller-owned DMA buffer moved into a request and returned in its answer.
 #[derive(Debug)]
 pub struct DmaBuf<'a> {
-    alloc: Alloc<'a>,
+    _scope: core::marker::PhantomData<&'a ()>,
     bytes: Vec<u8>,
     buf_index: Option<FixedBufIndex>,
 }
 
-impl Drop for DmaBuf<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.bytes, Vec::new()));
-    }
-}
-
 impl<'a> DmaBuf<'a> {
-    /// Allocates an empty DMA buffer with capacity `cap` in `alloc`.
+    /// Allocates an empty DMA buffer with capacity `cap`.
     #[inline]
-    pub(crate) fn with_capacity_in(cap: ByteLen, alloc: Alloc<'a>) -> Self {
+    pub(crate) fn with_capacity_in(cap: ByteLen) -> Self {
         Self {
-            alloc,
+            _scope: core::marker::PhantomData,
             bytes: { Vec::with_capacity(usize::try_from(cap.0).unwrap_or(usize::MAX)) },
             buf_index: None,
         }
     }
 
-    /// Creates a DMA buffer initialized with `data` copied into `alloc`.
+    /// Creates a DMA buffer initialized with a copy of `data`.
     #[inline]
-    pub fn from_slice_in(data: &[u8], alloc: Alloc<'a>) -> Self {
-        Self { alloc, bytes: { <[_]>::to_vec(data) }, buf_index: None }
+    pub fn from_slice_in(data: &[u8]) -> Self {
+        Self { _scope: core::marker::PhantomData, bytes: data.to_vec(), buf_index: None }
     }
 
     fn append(&mut self, src: &[u8]) {
-        {  self.bytes.extend_from_slice(src); }
+        {
+            self.bytes.extend_from_slice(src);
+        }
     }
 
     fn fill_from(&mut self, src: &[u8], requested: usize) -> Option<ByteLen> {
@@ -140,7 +133,7 @@ impl<'a> DmaBuf<'a> {
     }
 
     /// Tags this DMA buffer with a registered `io_uring` fixed-buffer index.
-    
+
     #[inline]
     pub(crate) fn with_registered_index(mut self, index: FixedBufIndex) -> Self {
         self.buf_index = Some(index);
@@ -192,11 +185,13 @@ impl<'a> DmaBuf<'a> {
     #[inline]
     pub(crate) fn resize_zero(&mut self, len: usize) {
         self.bytes.clear();
-        {  self.bytes.resize(len, 0); }
+        {
+            self.bytes.resize(len, 0);
+        }
     }
 
-    /// Consumes this linear buffer explicitly (freeing through its named allocator).
-    
+    /// Consumes this buffer explicitly.
+
     #[inline]
     pub fn release(self) {
         drop(self);
@@ -388,7 +383,6 @@ pub(crate) struct OpenRead<'io> {
 }
 
 impl<'io> OpenRead<'io> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadOnly>, FileName) {
         (self.dir, self.path)
@@ -405,7 +399,6 @@ pub struct Close<'io> {
 }
 
 impl<'io> Close<'io> {
-    
     #[inline]
     pub(crate) const fn into_file(self) -> FileId<'io> {
         self.file
@@ -424,7 +417,6 @@ pub(crate) struct Read<'io> {
 }
 
 impl<'io> Read<'io> {
-    
     #[inline]
     pub(crate) const fn into_parts(self) -> (FileId<'io>, ByteOffset, ByteLen) {
         (self.file, self.at, self.len)
@@ -443,7 +435,6 @@ pub(crate) struct ReadInto<'io, 'a> {
 }
 
 impl<'io, 'a> ReadInto<'io, 'a> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (FileId<'io>, ByteOffset, DmaBuf<'a>) {
         (self.file, self.at, self.buf)
@@ -486,7 +477,6 @@ pub(crate) struct ReadAll<'io, 'a> {
 }
 
 impl<'io, 'a> ReadAll<'io, 'a> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadOnly>, FileName, MaxBytes, DmaBuf<'a>) {
         (self.dir, self.path, self.max, self.buf)
@@ -516,7 +506,6 @@ pub struct RenameUnsynced<'io> {
 }
 
 impl<'io> RenameUnsynced<'io> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName, FileName) {
         (self.dir, self.from, self.to)
@@ -533,7 +522,6 @@ pub struct SyncDir<'io> {
 }
 
 impl<'io> SyncDir<'io> {
-    
     #[inline]
     pub(crate) const fn into_dir(self) -> Dir<'io, ReadWrite> {
         self.dir
@@ -551,7 +539,6 @@ pub(crate) struct Stat<'io> {
 }
 
 impl<'io> Stat<'io> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadOnly>, FileName) {
         (self.dir, self.path)
@@ -569,7 +556,6 @@ pub(crate) struct List<'io> {
 }
 
 impl<'io> List<'io> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadOnly>, DirName) {
         (self.scope, self.dir)
@@ -587,7 +573,6 @@ pub struct Remove<'io> {
 }
 
 impl<'io> Remove<'io> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName) {
         (self.dir, self.path)
@@ -605,7 +590,6 @@ pub(crate) struct MakeDir<'io> {
 }
 
 impl<'io> MakeDir<'io> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName) {
         (self.dir, self.path)
@@ -623,7 +607,6 @@ pub(crate) struct RemoveDir<'io> {
 }
 
 impl<'io> RemoveDir<'io> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName) {
         (self.dir, self.path)
@@ -641,7 +624,6 @@ pub(crate) struct Truncate<'io> {
 }
 
 impl<'io> Truncate<'io> {
-    
     #[inline]
     pub(crate) const fn into_parts(self) -> (FileId<'io>, ByteOffset) {
         (self.file, self.len)
@@ -660,7 +642,6 @@ pub(crate) struct Lock<'io> {
 }
 
 impl<'io> Lock<'io> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName, LockMode) {
         (self.dir, self.path, self.mode)
@@ -677,7 +658,6 @@ pub struct Unlock<'io> {
 }
 
 impl<'io> Unlock<'io> {
-    
     #[inline]
     pub(crate) const fn into_lock(self) -> LockId<'io> {
         self.lock
@@ -696,7 +676,6 @@ pub(crate) struct CopyData<'io> {
 }
 
 impl<'io> CopyData<'io> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName, FileName) {
         (self.dir, self.from, self.to)
@@ -715,7 +694,6 @@ pub struct WriteDurable<'io, 'a> {
 }
 
 impl<'io, 'a> WriteDurable<'io, 'a> {
-    
     #[inline]
     pub(crate) fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName, DmaBuf<'a>) {
         (self.dir, self.path, self.buf)
@@ -737,7 +715,6 @@ impl Sleep {
         Self { after: opts.after }
     }
 
-    
     #[inline]
     pub(crate) const fn into_after(self) -> Duration {
         self.after
@@ -856,7 +833,7 @@ impl<'io, Mode> File<'io, Mode> {
     }
 
     /// Consumes the linear `File` handle into a [`Close`] request.
-    
+
     #[inline]
     pub fn close(self) -> Close<'io> {
         Close { file: self.into_id() }
@@ -876,7 +853,7 @@ impl<'io> File<'io, Unflushed> {
 
     /// Consumes `File<'io, Unflushed>` into a [`Flush`] request that mints `File<'io, Flushed>`
     /// and a [`FlushedProof`] on success.
-    
+
     #[inline]
     pub fn flush(self) -> Flush<'io> {
         Flush { file: self }
@@ -885,7 +862,7 @@ impl<'io> File<'io, Unflushed> {
 
 impl<'io> LockHandle<'io> {
     /// Consumes this linear advisory file lock into an [`Unlock`] request.
-    
+
     #[inline]
     pub fn unlock(self) -> Unlock<'io> {
         Unlock { lock: self.into_id() }
@@ -1064,15 +1041,16 @@ struct OpenFileEntry {
 
 fn resolve_path(base: &DirName, path: &FileName) -> FileName {
     match base {
-        DirName::Root => path.share(),
-        DirName::Named(prefix) => blaze_mem::scratch::with_string(|joined| {
+        DirName::Root => path.clone(),
+        DirName::Named(prefix) => {
+            let mut joined = String::new();
             joined.push_str(prefix.as_str());
             joined.push('/');
             joined.push_str(path.as_str());
             // Both operands are validated nonempty component sequences. Joining
             // them with exactly one separator preserves every FileName invariant.
             FileName(joined.as_str().into())
-        }),
+        }
     }
 }
 
@@ -1096,7 +1074,10 @@ trait FileOps<'io> {
         Self::Failure,
     >;
 
-    fn exec_rename_flushed(&mut self, req: RenameFlushed<'io>) -> Result<Result<(), FsError>, Self::Failure>;
+    fn exec_rename_flushed(
+        &mut self,
+        req: RenameFlushed<'io>,
+    ) -> Result<Result<(), FsError>, Self::Failure>;
 
     fn exec_sync_dir(&mut self, req: SyncDir<'io>) -> Result<Result<(), FsError>, Self::Failure>;
 

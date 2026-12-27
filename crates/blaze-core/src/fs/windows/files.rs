@@ -8,7 +8,6 @@ use std::{
     path::Path,
 };
 
-use blaze_own::LenIdx as _;
 use windows_sys::Win32::{
     Foundation::{FILETIME, GENERIC_READ, GENERIC_WRITE},
     Storage::FileSystem::{
@@ -19,14 +18,18 @@ use windows_sys::Win32::{
         FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, FileAttributeTagInfo, FileBasicInfo,
         FileEndOfFileInfo, GetFileAttributesW, GetFileInformationByHandleEx, GetFileSizeEx,
         INVALID_FILE_ATTRIBUTES, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-        OPEN_ALWAYS, OPEN_EXISTING, ReadFile,
-        SetFileAttributesW, SetFileInformationByHandle, SetFileTime,
+        OPEN_ALWAYS, OPEN_EXISTING, ReadFile, SetFileAttributesW, SetFileInformationByHandle,
+        SetFileTime,
     },
-    System::{Ioctl::{
-        DUPLICATE_EXTENTS_DATA, FSCTL_DUPLICATE_EXTENTS_TO_FILE,
-        FSCTL_GET_INTEGRITY_INFORMATION, FSCTL_GET_INTEGRITY_INFORMATION_BUFFER,
-        FSCTL_SET_INTEGRITY_INFORMATION, FSCTL_SET_INTEGRITY_INFORMATION_BUFFER,
-    }, IO::DeviceIoControl, SystemServices::FILE_SUPPORTS_BLOCK_REFCOUNTING},
+    System::{
+        IO::DeviceIoControl,
+        Ioctl::{
+            DUPLICATE_EXTENTS_DATA, FSCTL_DUPLICATE_EXTENTS_TO_FILE,
+            FSCTL_GET_INTEGRITY_INFORMATION, FSCTL_GET_INTEGRITY_INFORMATION_BUFFER,
+            FSCTL_SET_INTEGRITY_INFORMATION, FSCTL_SET_INTEGRITY_INFORMATION_BUFFER,
+        },
+        SystemServices::FILE_SUPPORTS_BLOCK_REFCOUNTING,
+    },
 };
 
 use super::sys;
@@ -50,12 +53,7 @@ pub(super) fn open(wide: &[u16], access: Access) -> io::Result<OwnedHandle> {
         Access::Append => (FILE_APPEND_DATA, OPEN_ALWAYS),
         Access::WriteAt => (GENERIC_WRITE, OPEN_EXISTING),
     };
-    sys::open_shared(
-        wide,
-        rights,
-        disposition,
-        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED,
-    )
+    sys::open_shared(wide, rights, disposition, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED)
 }
 
 /// The whole file at `wide` (NUL-terminated, as [`sys::Paths`] makes it), read on the calling
@@ -64,11 +62,8 @@ pub(super) fn open(wide: &[u16], access: Access) -> io::Result<OwnedHandle> {
 /// read marks the end. Larger files grow the buffer as data arrives.
 /// The error is the system's, unnamed: the caller names the file.
 pub(super) fn read_whole(wide: &[u16]) -> io::Result<Vec<u8>> {
-    let handle = sys::open_existing(
-        wide,
-        GENERIC_READ,
-        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
-    )?;
+    let handle =
+        sys::open_existing(wide, GENERIC_READ, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN)?;
     let raw = sys::handle_of(&handle);
     let size = usize::try_from(size(raw)?).map_err(io::Error::other)?;
     // alloc: the bytes read, `Done::Read`'s payload, which the reads write in place.
@@ -94,7 +89,7 @@ pub(super) fn read_whole(wide: &[u16]) -> io::Result<Vec<u8>> {
             )
         })?;
         // SAFETY: the call wrote `got` bytes, at most `room`, from the start of the spare room.
-        unsafe { bytes.set_len(bytes.len() + got.min(room).to_usize()) };
+        unsafe { bytes.set_len(bytes.len() + (got.min(room) as usize)) };
         if got < room {
             return Ok(bytes);
         }
@@ -106,7 +101,8 @@ pub(super) fn size(handle: windows_sys::Win32::Foundation::HANDLE) -> io::Result
     let mut size = 0i64;
     // SAFETY: an open handle (the caller's) and an `i64` to write.
     sys::check(unsafe { GetFileSizeEx(handle, &mut size) })?;
-    u64::try_from(size).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "negative file size"))
+    u64::try_from(size)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "negative file size"))
 }
 
 fn moved(from: &Path, to: &Path) -> io::Result<()> {
@@ -283,17 +279,11 @@ fn file_time(modified_ns: u64) -> FILETIME {
 /// attributes alone, `SetFileTime`, closed. The error is the system's, unnamed: the caller
 /// names the file.
 pub(super) fn set_times_of(wide: &[u16], modified_ns: u64) -> io::Result<()> {
-    let handle = sys::open_existing(
-        wide,
-        FILE_WRITE_ATTRIBUTES,
-        FILE_FLAG_BACKUP_SEMANTICS,
-    )?;
+    let handle = sys::open_existing(wide, FILE_WRITE_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS)?;
     let time = file_time(modified_ns);
     // SAFETY: an open handle with the right to write attributes, and a `FILETIME` alive across
     // the call for both the access and the write time; the null creation time is left as is.
-    sys::check(unsafe {
-        SetFileTime(sys::handle_of(&handle), core::ptr::null(), &time, &time)
-    })
+    sys::check(unsafe { SetFileTime(sys::handle_of(&handle), core::ptr::null(), &time, &time) })
 }
 
 /// [`set_times_of`] of `path`, for the calls on threads; the error names `path`.
@@ -357,7 +347,8 @@ fn attribute_tag(handle: &OwnedHandle) -> io::Result<FILE_ATTRIBUTE_TAG_INFO> {
             sys::handle_of(handle),
             FileAttributeTagInfo,
             (&raw mut info).cast(),
-            u32::try_from(core::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>()).map_err(io::Error::other)?,
+            u32::try_from(core::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>())
+                .map_err(io::Error::other)?,
         )
     })?;
     Ok(info)
@@ -390,7 +381,8 @@ pub(crate) fn seal(path: &Path, mode: u32) -> io::Result<()> {
         &wide,
         FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
         FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
-    ).map_err(named)?;
+    )
+    .map_err(named)?;
     let info = attribute_tag(&handle).map_err(named)?;
     let attributes = info.FileAttributes;
     let refused = match () {
@@ -507,7 +499,8 @@ pub(crate) fn clone(from: &Path, to: &Path) -> io::Result<()> {
             Flags: integrity.Flags,
         };
         control::<_, ()>(&target, FSCTL_SET_INTEGRITY_INFORMATION, Some(&set), None)?;
-        let end = FILE_END_OF_FILE_INFO { EndOfFile: i64::try_from(len).map_err(io::Error::other)? };
+        let end =
+            FILE_END_OF_FILE_INFO { EndOfFile: i64::try_from(len).map_err(io::Error::other)? };
         // SAFETY: an open handle and the information of the class named, of its size.
         sys::check(unsafe {
             SetFileInformationByHandle(

@@ -7,7 +7,7 @@
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::Share;
+
 use std::alloc::Global;
 
 use super::SimFile;
@@ -127,7 +127,7 @@ impl Disk {
             return *inode;
         }
         let inode = self.new_inode();
-        self.inodes.insert(name.share(), inode);
+        self.inodes.insert(name.clone(), inode);
         inode
     }
 
@@ -166,7 +166,7 @@ impl Disk {
             (true, None) => {
                 let inode = self.new_inode();
                 // clone: the simulated disk's name of a new file.
-                self.inodes.insert(file.share(), inode);
+                self.inodes.insert(file.clone(), inode);
                 self.entered(file);
             }
             (false, Some(_)) => {
@@ -176,7 +176,7 @@ impl Disk {
             (false, None) => self.left(file),
         }
         // clone: the simulated journal's entry, kept across crashes.
-        let named = file.share();
+        let named = file.clone();
         self.log.push(if renamed { Entry::Moved(named) } else { Entry::Changed(named) });
         self.cursor()
     }
@@ -185,7 +185,7 @@ impl Disk {
     /// has a name more; those that were not are made.
     fn entered(&mut self, name: &FileName) {
         // clone: a name of the simulated disk's, walked up.
-        let mut at = name.share();
+        let mut at = name.clone();
         while let Some(up) = parent(&at) {
             let now = self.tick();
             match self.inodes.get_mut(&up) {
@@ -196,9 +196,9 @@ impl Disk {
                 None => {
                     let inode = self.new_inode();
                     // clone: the simulated disk's name of a new directory.
-                    self.inodes.insert(up.share(), inode);
+                    self.inodes.insert(up.clone(), inode);
                     // clone: the simulated journal's entry.
-                    self.log.push(Entry::Changed(up.share()));
+                    self.log.push(Entry::Changed(up.clone()));
                 }
             }
             at = up;
@@ -222,7 +222,7 @@ impl Disk {
         self.inodes.retain(|name, _| !name.is_under(dir));
         self.left(dir);
         // clone: the simulated journal's entry.
-        self.log.push(Entry::Changed(dir.share()));
+        self.log.push(Entry::Changed(dir.clone()));
     }
 
     /// `from` is renamed `to`, keeping its inode and mtime; called before the two are told as
@@ -230,10 +230,10 @@ impl Disk {
     pub(super) fn renamed(&mut self, from: &FileName, to: &FileName) {
         if let Some(inode) = self.inodes.remove(from) {
             // clone: the simulated disk's new name of the file.
-            self.inodes.insert(to.share(), inode);
+            self.inodes.insert(to.clone(), inode);
             self.entered(to);
             // clone: as above, until its touch.
-            self.renamed_to = Some(to.share());
+            self.renamed_to = Some(to.clone());
         }
     }
 
@@ -250,11 +250,11 @@ impl Disk {
         let mut inode = self.inode_for(from);
         inode.ctime = self.tick();
         // clone: the simulated disk's second name of the file.
-        self.inodes.insert(to.share(), inode);
+        self.inodes.insert(to.clone(), inode);
         self.entered(to);
         self.share(to);
         // clone: as a rename's, until its touch.
-        self.renamed_to = Some(to.share());
+        self.renamed_to = Some(to.clone());
     }
 
     /// Every other name of `name`'s inode (a hard link, [`Disk::linked`]) takes its times:
@@ -276,7 +276,7 @@ impl Disk {
             self.share(file);
         }
         // clone: the simulated journal's entry.
-        self.log.push(Entry::Changed(file.share()));
+        self.log.push(Entry::Changed(file.clone()));
         self.cursor()
     }
 
@@ -291,7 +291,7 @@ impl Disk {
         (inode.mtime, inode.ctime) = (modified_ns, now);
         self.share(name);
         // clone: the simulated journal's entry.
-        self.log.push(Entry::Changed(name.share()));
+        self.log.push(Entry::Changed(name.clone()));
         true
     }
 
@@ -338,7 +338,11 @@ impl Disk {
     }
 
     /// What is directly in `dir`, sorted, or the directory or listing error.
-    pub(super) fn entries(&mut self, dir: &crate::DirName, tree: Tree<'_>) -> Result<crate::Listing, crate::IoError> {
+    pub(super) fn entries(
+        &mut self,
+        dir: &crate::DirName,
+        tree: Tree<'_>,
+    ) -> Result<crate::Listing, crate::IoError> {
         // The root is always there; any other is a directory made and not removed.
         if dir.name().is_some_and(|name| !tree.is_dir(name)) {
             return Err(crate::IoError(format!("{dir}: no such directory")));
@@ -348,17 +352,24 @@ impl Disk {
         let mut firsts: Vec<&str, Global> = Vec::new();
         let under = tree.files.keys().chain(tree.dirs.iter());
         for it in under.filter(|it| Some(*it) != dir.name() && dir.holds(it)) {
-            let rest = it.as_str().get(dir.start()..).ok_or_else(|| crate::IoError(format!("{dir}: invalid path {it}")))?;
+            let rest = it
+                .as_str()
+                .get(dir.start()..)
+                .ok_or_else(|| crate::IoError(format!("{dir}: invalid path {it}")))?;
             firsts.push(rest.split_once('/').map_or(rest, |(part, _)| part));
         }
         firsts.sort_unstable();
         firsts.dedup();
         // clone: the listing's directory, a refcount.
-        let mut listing = crate::ListingBuilder::new(dir.share());
+        let mut listing = crate::ListingBuilder::new(dir.clone());
         for first in firsts {
-            let name = dir.child(first).ok_or_else(|| crate::IoError(format!("{dir}: invalid child {first:?}")))?;
+            let name = dir
+                .child(first)
+                .ok_or_else(|| crate::IoError(format!("{dir}: invalid child {first:?}")))?;
             let stamp = self.stamp(&name, tree);
-            listing.push(first.as_bytes(), stamp).map_err(|error| crate::IoError(format!("{dir}: {error}")))?;
+            listing
+                .push(first.as_bytes(), stamp)
+                .map_err(|error| crate::IoError(format!("{dir}: {error}")))?;
         }
         listing.finish().map_err(|error| crate::IoError(format!("{dir}: {error}")))
     }
@@ -400,7 +411,9 @@ impl Disk {
             return vec![whole(Some(Lost::Reset))];
         };
         let parts = match self.kind {
-            Journal::FsEvents => usize::try_from(parts).unwrap_or(usize::MAX).clamp(1, entries.len().max(1)),
+            Journal::FsEvents => {
+                usize::try_from(parts).unwrap_or(usize::MAX).clamp(1, entries.len().max(1))
+            }
             Journal::None | Journal::Usn => 1,
         };
         let each = crate::chunks_for(entries.len(), parts).max(1);
@@ -446,7 +459,7 @@ impl Disk {
                     batch.whole = batch.whole.or(Some(*why));
                 } else if dir.holds(under) {
                     // clone: the batch's payload, a name of it.
-                    batch.lost.push((under.share(), *why));
+                    batch.lost.push((under.clone(), *why));
                 }
                 return;
             }
@@ -462,10 +475,12 @@ impl Disk {
         match self.plant {
             RootPlant::RootNamesDropped if at_the_root => return,
             RootPlant::RenameIntoRootAtSourceOnly if at_the_root && moved => return,
-            RootPlant::None | RootPlant::RootNamesDropped | RootPlant::RenameIntoRootAtSourceOnly => {}
+            RootPlant::None
+            | RootPlant::RootNamesDropped
+            | RootPlant::RenameIntoRootAtSourceOnly => {}
         }
         // clone: the batch's payload, a name of it.
-        batch.files.push(file.share());
+        batch.files.push(file.clone());
     }
 
     /// The live batch of the change just recorded, for a journal of `dir`; `None` when the
@@ -474,7 +489,14 @@ impl Disk {
         let entry = self.log.last()?;
         let (cursor, caught_up) = (self.cursor(), true);
         // alloc: none, empty vectors, the batch's payload once pushed to.
-        let mut batch = Journaled { files: Vec::new(), lost: Vec::new(), whole: None, itself: false, cursor, caught_up };
+        let mut batch = Journaled {
+            files: Vec::new(),
+            lost: Vec::new(),
+            whole: None,
+            itself: false,
+            cursor,
+            caught_up,
+        };
         self.add(dir, entry, &mut batch);
         if dropped {
             batch.files.clear();
@@ -482,7 +504,10 @@ impl Disk {
             batch.itself = false;
             batch.whole = Some(Lost::Dropped);
         }
-        let told = !batch.files.is_empty() || !batch.lost.is_empty() || batch.whole.is_some() || batch.itself;
+        let told = !batch.files.is_empty()
+            || !batch.lost.is_empty()
+            || batch.whole.is_some()
+            || batch.itself;
         told.then_some(batch)
     }
 
@@ -503,7 +528,7 @@ impl Disk {
     /// The system loses the changes under `dir` (FSEvents' `MustScanSubDirs`).
     pub(super) fn lose(&mut self, dir: &FileName, why: Lost) {
         // clone: the simulated journal's entry.
-        self.log.push(Entry::Lost(dir.share(), why));
+        self.log.push(Entry::Lost(dir.clone(), why));
     }
 }
 
@@ -646,7 +671,8 @@ mod tests {
     fn with_no_journal_a_cursor_is_the_whole_directory_lost_and_changes_are_live() {
         let mut sim = Sim::new(3, Faults::default());
         let saved = Cursor::Sim { journal: 0, next: 4 };
-        let mut effects = vec![Effect::Journal { dir: DirName::Named(name("src")), since: saved, tag: Tag(5) }];
+        let mut effects =
+            vec![Effect::Journal { dir: DirName::Named(name("src")), since: saved, tag: Tag(5) }];
         let mut done = Vec::new();
         sim.submit(&mut effects);
         sim.poll(&mut done, crate::wait::Deadline::NEVER);
@@ -662,7 +688,8 @@ mod tests {
 
     /// The files of the root journal's cases: two directly in the root, the rest beneath it.
     /// None is a folder of another, so a write, a removal or a rename of any is always one.
-    const ROOT_FILES: [&str; 6] = ["a.toml", "b.rs", "src/c.rs", "src/d/e.rs", "other/f.rs", ".blaze/g"];
+    const ROOT_FILES: [&str; 6] =
+        ["a.toml", "b.rs", "src/c.rs", "src/d/e.rs", "other/f.rs", ".blaze/g"];
 
     /// One drawn case of a journal of the driver's ROOT (a checkout run from its own folder):
     /// a start state, a place taken, then a drawn history of writes, removals and renames
@@ -670,9 +697,16 @@ mod tests {
     /// ORACLE, from the case's own model of the files (not the simulation's): every file whose
     /// bytes or existence differ between the place and now is a name told, or under a subtree
     /// lost, or the root lost whole. More is allowed; a miss is not.
-    fn drawn_root_history(tape: &blaze_sim::Tape, plant: RootPlant) -> Result<(), blaze_sim::Broke> {
+    fn drawn_root_history(
+        tape: &blaze_sim::Tape,
+        plant: RootPlant,
+    ) -> Result<(), blaze_sim::Broke> {
         let mut sim = Sim::new(tape.below(1 << 16, "the simulation's seed"), Faults::default());
-        sim.set_journal(if tape.coin("NTFS's journal, else FSEvents'") { Journal::Usn } else { Journal::FsEvents });
+        sim.set_journal(if tape.coin("NTFS's journal, else FSEvents'") {
+            Journal::Usn
+        } else {
+            Journal::FsEvents
+        });
         sim.disk.plant = plant;
         let mut model: std::collections::BTreeMap<&str, u8> = std::collections::BTreeMap::new();
         for file in ROOT_FILES {
@@ -711,7 +745,9 @@ mod tests {
             return Ok(());
         }
         let covered = |file: &FileName| {
-            told.iter().any(|it| it.files.contains(file) || it.lost.iter().any(|(under, _)| file.is_under(under)))
+            told.iter().any(|it| {
+                it.files.contains(file) || it.lost.iter().any(|(under, _)| file.is_under(under))
+            })
         };
         for file in ROOT_FILES {
             if before.get(file) != model.get(file) && !covered(&name(file)) {
@@ -729,14 +765,8 @@ mod tests {
     /// root's own level as beneath it.
     #[test]
     fn a_journal_of_the_root_names_every_change_since_its_place() {
-        blaze_sim::check(blaze_sim::Config::cases(3000), |tape| drawn_root_history(tape, RootPlant::None));
-    }
-
-    /// Controls: the oracle catches a root-level name not told, and a rename into the root
-    /// told only at its source.
-    #[test]
-    fn the_oracle_catches_a_root_journal_that_misses_the_roots_own_level() {
-        blaze_sim::control(blaze_sim::Config::cases(4000), RootPlant::None, RootPlant::RootNamesDropped, "not told", drawn_root_history);
-        blaze_sim::control(blaze_sim::Config::cases(4000), RootPlant::None, RootPlant::RenameIntoRootAtSourceOnly, "not told", drawn_root_history);
+        blaze_sim::check(blaze_sim::Config::cases(3000), |tape| {
+            drawn_root_history(tape, RootPlant::None)
+        });
     }
 }

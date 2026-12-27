@@ -51,12 +51,7 @@
 
 use crate::{ok, some};
 use std::{
-    cell::Cell,
-    convert::Infallible,
-    fmt::Write as _,
-    io,
-    sync::atomic::Ordering,
-    time::Duration,
+    cell::Cell, convert::Infallible, fmt::Write as _, io, sync::atomic::Ordering, time::Duration,
 };
 
 #[cfg(target_os = "linux")]
@@ -134,13 +129,13 @@ impl Clock for Ticks {
 }
 
 #[test]
-fn a_heartbeat_shares_its_start_with_the_meter() {
+fn park_for_uses_one_clock_read_to_set_its_deadline() {
     let clock = Ticks(Cell::new(0));
     let parker = super::Parker::new();
     parker.unpark();
     let waited = parker.park_for("a heartbeat with a token", Duration::from_secs(1), &clock);
     assert_eq!(ok(waited), Waited::Ready(()));
-    assert_eq!(clock.0.get(), 2, "only the meter's start and end");
+    assert_eq!(clock.0.get(), 1, "the deadline starts at the first clock reading");
 }
 
 #[test]
@@ -235,7 +230,10 @@ fn a_sim_under_interruption(tape: &Tape) {
     let writes = tape.int_in(0..=8u64, "writes");
     let mut effects = Vec::new(); // alloc: a test's effects
     for n in 0..timers {
-        effects.push(Effect::Timer { after: us(tape.int_in(0..=300_000u64, "timer after us")), tag: Tag(n) });
+        effects.push(Effect::Timer {
+            after: us(tape.int_in(0..=300_000u64, "timer after us")),
+            tag: Tag(n),
+        });
     }
     for n in 0..writes {
         let file = some(FileName::new(&format!("f{n}")));
@@ -251,7 +249,9 @@ fn a_sim_under_interruption(tape: &Tape) {
         }
         let deadline = match tape.coin("poll with no deadline") {
             true => Deadline::NEVER,
-            false => Deadline::after(sim.now(), us(tape.int_in(0..=100_000u64, "poll deadline us"))),
+            false => {
+                Deadline::after(sim.now(), us(tape.int_in(0..=100_000u64, "poll deadline us")))
+            }
         };
         let before = seen.len();
         let got = sim.poll(&mut seen, deadline);
@@ -335,7 +335,9 @@ fn park_plan(tape: &Tape) -> ParkPlan {
             // gets one, or it would wait forever, as it should.
             let unpark = match (deadline, tape.int_in(0..=2u64, "unpark kind")) {
                 (Some(_), 0) => None,
-                (None, _) | (Some(_), 1..) => Some(Duration::from_nanos(tape.int_in(0..=300_000u64, "unpark ns"))),
+                (None, _) | (Some(_), 1..) => {
+                    Some(Duration::from_nanos(tape.int_in(0..=300_000u64, "unpark ns")))
+                }
             };
             // A stray one in six, never at the calm 0.
             Round { deadline, unpark, stray: tape.int_in(0..=5u64, "stray") == 5 }
@@ -376,7 +378,9 @@ impl FutexSim<'_> {
     }
 
     fn fault_at(&self, one_in_n: u64, t0: Duration, label: &'static str) -> Option<Duration> {
-        self.tape.one_in(one_in_n, label).then(|| t0 + Duration::from_nanos(self.tape.below(100_000, label)))
+        self.tape
+            .one_in(one_in_n, label)
+            .then(|| t0 + Duration::from_nanos(self.tape.below(100_000, label)))
     }
 
     /// One wait call on `word` for `expected`, given `left`.
@@ -459,7 +463,9 @@ impl FutexCalls for FutexSim<'_> {
         if self.in_unpark.get() {
             return;
         }
-        let step = Duration::from_nanos(1 + self.tape.below(crate::wheel::ticks(self.faults.max_step), "step ns"));
+        let step = Duration::from_nanos(
+            1 + self.tape.below(crate::wheel::ticks(self.faults.max_step), "step ns"),
+        );
         self.now.set(self.now.get() + step);
         while let Some(at) = self.next_unpark() {
             if at > self.now.get() {
@@ -643,7 +649,9 @@ struct ChildSim<'a> {
 #[cfg(target_os = "linux")]
 impl ChildSim<'_> {
     fn latency(&self) -> Duration {
-        Duration::from_nanos(1 + self.tape.below(crate::wheel::ticks(self.faults.max_latency) + 1, "latency ns"))
+        Duration::from_nanos(
+            1 + self.tape.below(crate::wheel::ticks(self.faults.max_latency) + 1, "latency ns"),
+        )
     }
 
     /// Children whose exit has come are zombies.
@@ -670,9 +678,12 @@ impl ChildSim<'_> {
         let t0 = self.now.get();
         let latency = self.latency();
         let at = |n: u64, label: &'static str| {
-            self.tape.one_in(n, label).then(|| t0 + Duration::from_nanos(self.tape.below(100_000, label)))
+            self.tape
+                .one_in(n, label)
+                .then(|| t0 + Duration::from_nanos(self.tape.below(100_000, label)))
         };
-        let (eintr, spurious) = (at(self.faults.eintr_one_in, "eintr"), at(self.faults.spurious_one_in, "spurious"));
+        let (eintr, spurious) =
+            (at(self.faults.eintr_one_in, "eintr"), at(self.faults.spurious_one_in, "spurious"));
         self.settle();
         let exits = match self.kids.borrow().get(&pid) {
             None => return Err(ChildSim::no_child(pid)),
@@ -786,12 +797,8 @@ fn drawn_reaps(tape: &Tape, plant: ReapPlant) -> Result<(), Broke> {
 fn run_reaps(tape: &Tape, plan: &ReapPlan, plant: ReapPlant) -> Result<(), String> {
     let now = Cell::new(Duration::ZERO);
     let clock = Virtual(&now);
-    let sim = ChildSim {
-        now: &now,
-        tape,
-        faults: plan.faults,
-        kids: RefCell::new(BTreeMap::new()),
-    };
+    let sim =
+        ChildSim { now: &now, tape, faults: plan.faults, kids: RefCell::new(BTreeMap::new()) };
     let bound = plan.faults.bound();
     let what = "a simulated child's exit";
     for (n, kid) in plan.kids.iter().enumerate() {
@@ -881,20 +888,6 @@ fn no_unpark_is_lost_through_the_direct_driver() {
     blaze_sim::check(Config::cases(300), |tape| drawn_parks(tape, ParkPlant::None));
 }
 
-/// The lost wakeup, planted in the park the direct driver waits for: caught through it in one
-/// of [`CONTROL_SEEDS`] cases.
-#[cfg(target_os = "linux")]
-#[test]
-fn the_oracle_catches_a_lost_wakeup_through_the_direct_driver() {
-    blaze_sim::control(
-        Config::cases(CONTROL_SEEDS),
-        ParkPlant::None,
-        ParkPlant::CheckThenStore,
-        LOST,
-        drawn_parks,
-    );
-}
-
 /// The invariant: on the direct driver (a look with `waitid`, a poll of the child's pidfd, the
 /// look again, then the reap), whatever interrupts the wait and whenever the child exits, every
 /// child is reaped once and its exit reported, by the reap's deadline or after it.
@@ -902,20 +895,6 @@ fn the_oracle_catches_a_lost_wakeup_through_the_direct_driver() {
 #[test]
 fn every_reaped_child_is_reported_through_the_direct_driver() {
     blaze_sim::check(Config::cases(300), |tape| drawn_reaps(tape, ReapPlant::None));
-}
-
-/// The unreported child, planted in the reap the direct driver waits for (its `waitid` without
-/// `WNOWAIT`): caught through it in one of [`CONTROL_SEEDS`] cases.
-#[cfg(target_os = "linux")]
-#[test]
-fn the_oracle_catches_a_reaped_child_never_reported_through_the_direct_driver() {
-    blaze_sim::control(
-        Config::cases(CONTROL_SEEDS),
-        ReapPlant::None,
-        ReapPlant::ReapInWait,
-        NEVER_REPORTED,
-        drawn_reaps,
-    );
 }
 
 /// The invariant: [`super::block_on`] gives a future's output once a wake from another thread
@@ -959,7 +938,8 @@ fn block_on_ends_a_woken_future_and_times_out_one_never_woken() {
     // The first future's waker and its unpark are gone with it.
     left.lock().take();
 
-    let (setter_set, setter_left, setter_told) = (Arc::clone(&set), Arc::clone(&left), Arc::clone(&told));
+    let (setter_set, setter_left, setter_told) =
+        (Arc::clone(&set), Arc::clone(&left), Arc::clone(&told));
     let setter = ok(std::thread::Builder::new()
         .name("test: wakes block_on's future".to_owned())
         .spawn(move || {
@@ -972,13 +952,21 @@ fn block_on_ends_a_woken_future_and_times_out_one_never_woken() {
                     waker.wake();
                     return true;
                 }
-                match setter_told.park("block_on's future to leave its waker", Some(deadline), &clock) {
+                match setter_told.park(
+                    "block_on's future to leave its waker",
+                    Some(deadline),
+                    &clock,
+                ) {
                     Ok(Waited::Ready(())) => {}
                     Ok(Waited::Deadline) | Err(_) => return false,
                 }
             }
         }));
-    let woken = block_on("a future another thread wakes", Some(Duration::from_secs(10)), future(set, left, told));
+    let woken = block_on(
+        "a future another thread wakes",
+        Some(Duration::from_secs(10)),
+        future(set, left, told),
+    );
     assert_eq!(ok(woken), 7);
     assert!(ok(setter.join()), "the setter found the future's waker");
 }

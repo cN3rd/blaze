@@ -18,7 +18,6 @@
 //!
 //! Every other spelling is banned in `.clippy.toml` (`std::env::home_dir`, and
 //! `std::env::var_os("HOME")` with the rest of `std::env::var_os`), so there stays one.
-
 use std::{ffi::OsString, fmt, path::PathBuf};
 
 /// The variables that override the system's record, first to last.
@@ -54,7 +53,10 @@ impl fmt::Display for NoRecord {
                 write!(f, "the user database has no entry for uid {uid} (getpwuid_r)")
             }
             NoRecord::NoDir { uid } => {
-                write!(f, "the user database's entry for uid {uid} names no home directory (getpwuid_r)")
+                write!(
+                    f,
+                    "the user database's entry for uid {uid} names no home directory (getpwuid_r)"
+                )
             }
             NoRecord::Failed { uid, errno } => write!(
                 f,
@@ -87,7 +89,7 @@ pub(crate) struct NoHome {
 impl fmt::Display for NoHome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let vars = match VARS {
-            [one] => format!("{one} is"), // alloc: error path
+            [one] => format!("{one} is"),                  // alloc: error path
             many => format!("{} are", many.join(" and ")), // alloc: error path
         };
         write!(f, "no home directory was found: {vars} unset or empty, and {}", self.record)
@@ -114,8 +116,6 @@ pub(crate) fn decide(
     }
     record().map_err(|record| NoHome { record })
 }
-
-
 
 /// The operating system's own record of the home directory of the user this process runs as,
 /// with no variable read.
@@ -145,7 +145,10 @@ mod os {
     /// How often an interrupted call is made again.
     const INTERRUPTED_MOST: u32 = 8;
 
-    #[expect(unsafe_code, reason = "getpwuid_r fills the passwd entry and borrows the caller's string buffer")]
+    #[expect(
+        unsafe_code,
+        reason = "getpwuid_r fills the passwd entry and borrows the caller's string buffer"
+    )]
     pub(super) fn record() -> Result<PathBuf, NoRecord> {
         let uid = unsafe { libc::geteuid() };
         let hint = unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) };
@@ -162,7 +165,13 @@ mod os {
             // its strings into `buffer`, and `&mut entry` or null into `found`, and keeps none
             // of them. `buffer` stays live while we read `entry.pw_dir` below.
             let said = unsafe {
-                libc::getpwuid_r(uid, &raw mut entry, buffer.as_mut_ptr(), buffer.len(), &raw mut found)
+                libc::getpwuid_r(
+                    uid,
+                    &raw mut entry,
+                    buffer.as_mut_ptr(),
+                    buffer.len(),
+                    &raw mut found,
+                )
             };
             match said {
                 0 if found.is_null() => return Err(NoRecord::NoEntry { uid }),
@@ -179,7 +188,9 @@ mod os {
                     return Ok(PathBuf::from(OsStr::from_bytes(dir)));
                 }
                 errno if errno == libc::ERANGE && len < MOST => len = (len * 2).min(MOST),
-                errno if errno == libc::ERANGE => return Err(NoRecord::TooLong { uid, bytes: len }),
+                errno if errno == libc::ERANGE => {
+                    return Err(NoRecord::TooLong { uid, bytes: len });
+                }
                 errno if errno == libc::EINTR && interrupted < INTERRUPTED_MOST => interrupted += 1,
                 // What some systems say for "no such user" in place of a null result.
                 errno if errno == libc::ENOENT || errno == libc::ESRCH => {
@@ -195,7 +206,6 @@ mod os {
 mod os {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt as _, path::PathBuf};
 
-    use blaze_own::LenIdx as _;
     use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
     use windows_sys::Win32::{
         Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_OUTOFMEMORY, GetLastError},
@@ -206,7 +216,10 @@ mod os {
 
     use super::NoRecord;
 
-    #[expect(unsafe_code, reason = "open the process token and query its profile directory in an owned buffer")]
+    #[expect(
+        unsafe_code,
+        reason = "open the process token and query its profile directory in an owned buffer"
+    )]
     pub(super) fn record() -> Result<PathBuf, NoRecord> {
         let failed = |call: &'static str| {
             // SAFETY: `GetLastError` takes nothing and reads the thread's last error.
@@ -223,12 +236,14 @@ mod os {
         let mut len: u32 = 0;
         // SAFETY: a null buffer with a zero length is the documented way to ask for the
         // length: the call fails with ERROR_INSUFFICIENT_BUFFER and writes it to `len`.
-        let asked = unsafe { GetUserProfileDirectoryW(token.as_raw_handle(), core::ptr::null_mut(), &raw mut len) };
+        let asked = unsafe {
+            GetUserProfileDirectoryW(token.as_raw_handle(), core::ptr::null_mut(), &raw mut len)
+        };
         // SAFETY: as in `failed`.
         if asked != 0 || unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER || len == 0 {
             return Err(failed("GetUserProfileDirectoryW"));
         }
-        let units = len.to_usize();
+        let units = (len as usize);
         // alloc: once per ask, only when no variable names the home
         let mut buffer = Vec::new();
         buffer.try_reserve_exact(units).map_err(|_| NoRecord::Profile {
@@ -238,8 +253,9 @@ mod os {
         buffer.resize(units, 0u16);
         // SAFETY: `buffer` has `len` units, which the call is told; it writes at most that
         // many, NUL-terminated.
-        if unsafe { GetUserProfileDirectoryW(token.as_raw_handle(), buffer.as_mut_ptr(), &raw mut len) }
-            == 0
+        if unsafe {
+            GetUserProfileDirectoryW(token.as_raw_handle(), buffer.as_mut_ptr(), &raw mut len)
+        } == 0
         {
             return Err(failed("GetUserProfileDirectoryW"));
         }
@@ -266,12 +282,14 @@ mod os {
 mod tests {
     use core::cell::Cell;
 
-    use super::{NoHome, NoRecord, OsString, PathBuf, decide};
     #[cfg(any(unix, windows))]
     use super::record;
+    use super::{NoHome, NoRecord, OsString, PathBuf, decide};
 
     fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
-        move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| OsString::from(*value))
+        move |name: &str| {
+            pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| OsString::from(*value))
+        }
     }
 
     fn none() -> Result<PathBuf, NoRecord> {
@@ -338,7 +356,9 @@ mod tests {
     fn the_systems_record_of_this_user_is_a_directory_that_is_there() {
         let home = match record() {
             Ok(home) => home,
-            Err(error) => panic!("the user the tests run as has a home in the system's record: {error:?}"),
+            Err(error) => {
+                panic!("the user the tests run as has a home in the system's record: {error:?}")
+            }
         };
         assert!(home.is_absolute(), "{}", home.display());
         assert!(home.is_dir(), "{} is not a directory", home.display());

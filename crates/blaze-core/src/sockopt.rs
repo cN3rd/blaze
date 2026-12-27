@@ -331,7 +331,9 @@ impl Opt {
             Platform::Simulated => true,
             Platform::Other => false,
             Platform::Linux => !matches!(self, Opt::TcpEcn),
-            Platform::Macos => !matches!(self, Opt::QuickAck | Opt::FastOpenConnect | Opt::Congestion),
+            Platform::Macos => {
+                !matches!(self, Opt::QuickAck | Opt::FastOpenConnect | Opt::Congestion)
+            }
         }
     }
 
@@ -428,7 +430,10 @@ impl fmt::Display for Unavailable {
                  Ask::WhereAvailable to go on without it"
             ),
             Why::NotOnThisSide(side) => {
-                write!(f, "socket option {name} does not act on a {side}: refused (rule no-fallback)")
+                write!(
+                    f,
+                    "socket option {name} does not act on a {side}: refused (rule no-fallback)"
+                )
             }
             Why::Form(form) => write!(f, "socket option {name} on {platform}: {form}"),
             Why::Conflicts(other, said) => {
@@ -491,7 +496,6 @@ impl Buffers {
         }
     }
 }
-
 
 /// A TCP socket's options: one value for a connect and for a listen. An option that acts on
 /// one side only ([`Opt::FastOpenConnect`], [`Opt::QuickAck`] on a connect;
@@ -643,7 +647,9 @@ fn judge(
     };
     match (how, why) {
         // A conflict is the caller's two asks; skipping one would choose for it.
-        (How::MaySkip, Why::Conflicts(..)) | (How::Must, _) => Err(Unavailable { option, platform, why }),
+        (How::MaySkip, Why::Conflicts(..)) | (How::Must, _) => {
+            Err(Unavailable { option, platform, why })
+        }
         (How::MaySkip, _) => {
             skipped.insert(option);
             Ok(())
@@ -657,36 +663,58 @@ const INT_MOST: u32 = u32::from_ne_bytes(i32::MAX.to_ne_bytes());
 
 fn bytes_form(ask: &Ask<Bytes>) -> Option<Why> {
     match ask.value() {
-        Some(Bytes(n)) if n == 0 || n > INT_MOST => Some(Why::Form("a byte count is 1 to 2^31 - 1")),
+        Some(Bytes(n)) if n == 0 || n > INT_MOST => {
+            Some(Why::Form("a byte count is 1 to 2^31 - 1"))
+        }
         Some(_) | None => None,
     }
 }
 
 /// Which of `options` are set on `side` of `platform`, or the first refused, in [`Opt::ALL`]'s
 /// order. Pure: bstd calls it before it asks, every driver before it makes a socket.
-pub(crate) fn check_tcp(options: &TcpOptions, side: Side, platform: Platform) -> Result<Skipped, Unavailable> {
+pub(crate) fn check_tcp(
+    options: &TcpOptions,
+    side: Side,
+    platform: Platform,
+) -> Result<Skipped, Unavailable> {
     let mut skipped = Skipped::NONE;
     let o = options;
-    let side_is = |want: Side| match side == want || (side == Side::Accepted && want == Side::Listen) {
-        true => None,
-        false => Some(Why::NotOnThisSide(side)),
-    };
+    let side_is =
+        |want: Side| match side == want || (side == Side::Accepted && want == Side::Listen) {
+            true => None,
+            false => Some(Why::NotOnThisSide(side)),
+        };
     let keep_alive_form = match o.keep_alive.value() {
-        Some(KeepAlive::On { idle, interval, probes }) if idle.0 == 0 || interval.0 == 0 || probes == 0 => {
+        Some(KeepAlive::On { idle, interval, probes })
+            if idle.0 == 0 || interval.0 == 0 || probes == 0 =>
+        {
             Some(Why::Form("a keep-alive's idle, interval and probes are each at least 1"))
         }
-        Some(KeepAlive::On { idle, interval, probes }) if idle.0 > INT_MOST || interval.0 > INT_MOST || probes > INT_MOST => {
+        Some(KeepAlive::On { idle, interval, probes })
+            if idle.0 > INT_MOST || interval.0 > INT_MOST || probes > INT_MOST =>
+        {
             Some(Why::Form("a keep-alive's times and probes are each at most 2^31 - 1"))
         }
         Some(KeepAlive::On { .. } | KeepAlive::Off) | None => None,
     };
     let fast_open_form = match (o.fast_open_listen.value(), platform) {
-        (Some(FastOpen::On), Platform::Linux) => Some(Why::Form("Linux takes a queue length: FastOpen::Queue(n)")),
-        (Some(FastOpen::Queue(_)), Platform::Macos) => Some(Why::Form("macOS takes no queue length: FastOpen::On")),
-        (Some(FastOpen::Queue(0)), _) => Some(Why::Form("a queue of 0 is fast open off: leave the option")),
-        (Some(FastOpen::Queue(n)), _) if n > INT_MOST => Some(Why::Form("a queue is at most 2^31 - 1")),
-        (None, _) | (Some(FastOpen::On), Platform::Macos | Platform::Simulated | Platform::Other)
-        | (Some(FastOpen::Queue(_)), Platform::Linux | Platform::Simulated | Platform::Other) => None,
+        (Some(FastOpen::On), Platform::Linux) => {
+            Some(Why::Form("Linux takes a queue length: FastOpen::Queue(n)"))
+        }
+        (Some(FastOpen::Queue(_)), Platform::Macos) => {
+            Some(Why::Form("macOS takes no queue length: FastOpen::On"))
+        }
+        (Some(FastOpen::Queue(0)), _) => {
+            Some(Why::Form("a queue of 0 is fast open off: leave the option"))
+        }
+        (Some(FastOpen::Queue(n)), _) if n > INT_MOST => {
+            Some(Why::Form("a queue is at most 2^31 - 1"))
+        }
+        (None, _)
+        | (Some(FastOpen::On), Platform::Macos | Platform::Simulated | Platform::Other)
+        | (Some(FastOpen::Queue(_)), Platform::Linux | Platform::Simulated | Platform::Other) => {
+            None
+        }
     };
     let s = &mut skipped;
     judge(s, platform, Opt::NoDelay, how(&o.no_delay), None)?;
@@ -696,10 +724,22 @@ pub(crate) fn check_tcp(options: &TcpOptions, side: Side, platform: Platform) ->
     judge(s, platform, Opt::Linger, how(&o.linger), None)?;
     judge(s, platform, Opt::ReuseAddress, how(&o.reuse_address), None)?;
     judge(s, platform, Opt::ReusePort, how(&o.reuse_port), None)?;
-    judge(s, platform, Opt::NotSentLowWater, how(&o.not_sent_low_water), bytes_form(&o.not_sent_low_water))?;
+    judge(
+        s,
+        platform,
+        Opt::NotSentLowWater,
+        how(&o.not_sent_low_water),
+        bytes_form(&o.not_sent_low_water),
+    )?;
     judge(s, platform, Opt::QuickAck, how(&o.quick_ack), side_is(Side::Connect))?;
     judge(s, platform, Opt::FastOpenConnect, how(&o.fast_open_connect), side_is(Side::Connect))?;
-    judge(s, platform, Opt::FastOpenListen, how(&o.fast_open_listen), side_is(Side::Listen).or(fast_open_form))?;
+    judge(
+        s,
+        platform,
+        Opt::FastOpenListen,
+        how(&o.fast_open_listen),
+        side_is(Side::Listen).or(fast_open_form),
+    )?;
     judge(s, platform, Opt::Congestion, how(&o.congestion), None)?;
     judge(s, platform, Opt::Dscp, how(&o.dscp), None)?;
     judge(s, platform, Opt::TcpEcn, how(&o.ecn), None)?;
@@ -710,7 +750,10 @@ pub(crate) fn check_tcp(options: &TcpOptions, side: Side, platform: Platform) ->
 /// together: `dont_fragment` and a [`UdpOptions::pmtu`] both name the path-MTU mode, and a
 /// [`UdpOptions::dscp`] with `ecn` would be cleared by each datagram's ECN mark (a send's
 /// `IP_TOS` message carries the whole byte): each pair is refused, not resolved for the caller.
-pub(crate) fn check_udp(options: &crate::dgram::Options, platform: Platform) -> Result<Skipped, Unavailable> {
+pub(crate) fn check_udp(
+    options: &crate::dgram::Options,
+    platform: Platform,
+) -> Result<Skipped, Unavailable> {
     let mut skipped = Skipped::NONE;
     let t = &options.tuning;
     let s = &mut skipped;
@@ -719,7 +762,8 @@ pub(crate) fn check_udp(options: &crate::dgram::Options, platform: Platform) -> 
             Opt::PathMtu,
             "dgram::Options::dont_fragment sets the path-MTU mode too (IP_PMTUDISC_PROBE on Linux): ask one",
         )),
-        (Some(Pmtu::Do | Pmtu::Dont), Platform::Macos) | (Some(_), Platform::Linux | Platform::Simulated | Platform::Other) => None,
+        (Some(Pmtu::Do | Pmtu::Dont), Platform::Macos)
+        | (Some(_), Platform::Linux | Platform::Simulated | Platform::Other) => None,
         (Some(_), Platform::Macos) => {
             Some(Why::Form("macOS sets only the don't-fragment bit: Pmtu::Do or Pmtu::Dont"))
         }
@@ -734,7 +778,9 @@ pub(crate) fn check_udp(options: &crate::dgram::Options, platform: Platform) -> 
         false => None,
     };
     let multicast_join_form = match t.multicast_join.value() {
-        Some(m) if !m.group.is_multicast() => Some(Why::Form("multicast group must be in 224.0.0.0/4")),
+        Some(m) if !m.group.is_multicast() => {
+            Some(Why::Form("multicast group must be in 224.0.0.0/4"))
+        }
         Some(_) | None => None,
     };
     judge(s, platform, Opt::RecvBuffer, how(&t.recv_buffer), bytes_form(&t.recv_buffer))?;
@@ -768,8 +814,8 @@ pub(crate) mod native {
     use std::os::fd::AsFd as _;
 
     use super::{
-        Buffers, Bytes, FastOpen, KeepAlive, Linger, MulticastV4, Opt, Platform, Pmtu, Side, Skipped, Tcp, TcpOptions,
-        check_tcp, check_udp,
+        Buffers, Bytes, FastOpen, KeepAlive, Linger, MulticastV4, Opt, Platform, Pmtu, Side,
+        Skipped, Tcp, TcpOptions, check_tcp, check_udp,
     };
 
     /// macOS's `TCP_ENABLE_ECN`: the SDK's `netinet/tcp.h`, `#define TCP_ENABLE_ECN 0x104`;
@@ -840,9 +886,13 @@ pub(crate) mod native {
             (Call::Linger, _) => k(SOL_SOCKET, net::SO_LINGER, "SO_LINGER"),
             (Call::ReuseAddress, _) => k(SOL_SOCKET, net::SO_REUSEADDR, "SO_REUSEADDR"),
             (Call::ReusePort, _) => k(SOL_SOCKET, net::SO_REUSEPORT, "SO_REUSEPORT"),
-            (Call::NotSentLowWater, _) => k(IPPROTO_TCP, net::TCP_NOTSENT_LOWAT, "TCP_NOTSENT_LOWAT"),
+            (Call::NotSentLowWater, _) => {
+                k(IPPROTO_TCP, net::TCP_NOTSENT_LOWAT, "TCP_NOTSENT_LOWAT")
+            }
             (Call::QuickAck, _) => k(IPPROTO_TCP, net::TCP_QUICKACK, "TCP_QUICKACK"),
-            (Call::FastOpenConnect, _) => k(IPPROTO_TCP, net::TCP_FASTOPEN_CONNECT, "TCP_FASTOPEN_CONNECT"),
+            (Call::FastOpenConnect, _) => {
+                k(IPPROTO_TCP, net::TCP_FASTOPEN_CONNECT, "TCP_FASTOPEN_CONNECT")
+            }
             (Call::FastOpenListen, _) => k(IPPROTO_TCP, net::TCP_FASTOPEN, "TCP_FASTOPEN"),
             (Call::Congestion, _) => k(IPPROTO_TCP, net::TCP_CONGESTION, "TCP_CONGESTION"),
             (Call::Tos, false) => k(IPPROTO_IP, net::IP_TOS, "IP_TOS"),
@@ -853,9 +903,13 @@ pub(crate) mod native {
             (Call::Broadcast, _) => k(SOL_SOCKET, net::SO_BROADCAST, "SO_BROADCAST"),
             (Call::MulticastTtl, false) => k(IPPROTO_IP, net::IP_MULTICAST_TTL, "IP_MULTICAST_TTL"),
             (Call::MulticastTtl, true) => None,
-            (Call::MulticastLoop, false) => k(IPPROTO_IP, net::IP_MULTICAST_LOOP, "IP_MULTICAST_LOOP"),
+            (Call::MulticastLoop, false) => {
+                k(IPPROTO_IP, net::IP_MULTICAST_LOOP, "IP_MULTICAST_LOOP")
+            }
             (Call::MulticastLoop, true) => None,
-            (Call::MulticastJoin, false) => k(IPPROTO_IP, net::IP_ADD_MEMBERSHIP, "IP_ADD_MEMBERSHIP"),
+            (Call::MulticastJoin, false) => {
+                k(IPPROTO_IP, net::IP_ADD_MEMBERSHIP, "IP_ADD_MEMBERSHIP")
+            }
             (Call::MulticastJoin, true) => None,
         }
     }
@@ -876,7 +930,9 @@ pub(crate) mod native {
             (Call::Linger, _) => k(SOL_SOCKET, net::SO_LINGER_SEC, "SO_LINGER_SEC"),
             (Call::ReuseAddress, _) => k(SOL_SOCKET, net::SO_REUSEADDR, "SO_REUSEADDR"),
             (Call::ReusePort, _) => k(SOL_SOCKET, net::SO_REUSEPORT, "SO_REUSEPORT"),
-            (Call::NotSentLowWater, _) => k(IPPROTO_TCP, MACOS_TCP_NOTSENT_LOWAT, "TCP_NOTSENT_LOWAT"),
+            (Call::NotSentLowWater, _) => {
+                k(IPPROTO_TCP, MACOS_TCP_NOTSENT_LOWAT, "TCP_NOTSENT_LOWAT")
+            }
             (Call::QuickAck | Call::FastOpenConnect | Call::Congestion, _) => None,
             (Call::FastOpenListen, _) => k(IPPROTO_TCP, net::TCP_FASTOPEN, "TCP_FASTOPEN"),
             (Call::Tos, false) => k(IPPROTO_IP, net::IP_TOS, "IP_TOS"),
@@ -887,9 +943,13 @@ pub(crate) mod native {
             (Call::Broadcast, _) => k(SOL_SOCKET, net::SO_BROADCAST, "SO_BROADCAST"),
             (Call::MulticastTtl, false) => k(IPPROTO_IP, net::IP_MULTICAST_TTL, "IP_MULTICAST_TTL"),
             (Call::MulticastTtl, true) => None,
-            (Call::MulticastLoop, false) => k(IPPROTO_IP, net::IP_MULTICAST_LOOP, "IP_MULTICAST_LOOP"),
+            (Call::MulticastLoop, false) => {
+                k(IPPROTO_IP, net::IP_MULTICAST_LOOP, "IP_MULTICAST_LOOP")
+            }
             (Call::MulticastLoop, true) => None,
-            (Call::MulticastJoin, false) => k(IPPROTO_IP, net::IP_ADD_MEMBERSHIP, "IP_ADD_MEMBERSHIP"),
+            (Call::MulticastJoin, false) => {
+                k(IPPROTO_IP, net::IP_ADD_MEMBERSHIP, "IP_ADD_MEMBERSHIP")
+            }
             (Call::MulticastJoin, true) => None,
         }
     }
@@ -897,14 +957,25 @@ pub(crate) mod native {
     fn knob_in(table: Table, call: Call, v6: bool) -> io::Result<Knob> {
         table(call, v6).ok_or_else(|| {
             // alloc: an error path.
-            io::Error::new(io::ErrorKind::Unsupported, format!("{call:?}: this system has no such socket option"))
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("{call:?}: this system has no such socket option"),
+            )
         })
     }
 
     /// `bytes` written as `knob` of `fd`.
     fn set_bytes(fd: RawFd, knob: Knob, value: &[u8]) -> io::Result<()> {
         // SAFETY: the kernel reads exactly `value.len()` bytes and retains no pointer.
-        let result = unsafe { net::setsockopt(fd, knob.level, knob.name, value.as_ptr().cast(), value.len() as net::socklen_t) };
+        let result = unsafe {
+            net::setsockopt(
+                fd,
+                knob.level,
+                knob.name,
+                value.as_ptr().cast(),
+                value.len() as net::socklen_t,
+            )
+        };
         if result < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }.map_err(|error| {
             // alloc: an error path.
             io::Error::new(error.kind(), format!("setting socket option {}: {error}", knob.text))
@@ -912,7 +983,7 @@ pub(crate) mod native {
     }
 
     pub(crate) fn set_int(fd: RawFd, knob: Knob, value: c_int) -> io::Result<()> {
-        set_bytes(fd, knob, crate::pod::bytes_of(&value))
+        set_bytes(fd, knob, &value.to_ne_bytes())
     }
 
     fn set_linger(fd: RawFd, knob: Knob, value: net::linger) -> io::Result<()> {
@@ -920,8 +991,8 @@ pub(crate) mod native {
             assert!(size_of::<net::linger>() == size_of::<[c_int; 2]>());
             assert!(align_of::<net::linger>() == align_of::<[c_int; 2]>());
         }
-        let pair = [value.l_onoff, value.l_linger];
-        set_bytes(fd, knob, crate::pod::bytes_of(&pair))
+        let bytes = [value.l_onoff.to_ne_bytes(), value.l_linger.to_ne_bytes()];
+        set_bytes(fd, knob, bytes.as_flattened())
     }
 
     fn set_mreq(fd: RawFd, knob: Knob, value: MulticastV4) -> io::Result<()> {
@@ -929,11 +1000,8 @@ pub(crate) mod native {
             assert!(size_of::<net::ip_mreq>() == size_of::<[u32; 2]>());
             assert!(align_of::<net::ip_mreq>() == align_of::<[u32; 2]>());
         }
-        let pair = [
-            u32::from_ne_bytes(value.group.octets()),
-            u32::from_ne_bytes(value.interface.octets()),
-        ];
-        set_bytes(fd, knob, crate::pod::bytes_of(&pair))
+        let bytes = [value.group.octets(), value.interface.octets()];
+        set_bytes(fd, knob, bytes.as_flattened())
     }
 
     /// `IP_MULTICAST_TTL` / `IP_MULTICAST_LOOP`: macOS takes `u_char` (`u8`), Linux takes `int`.
@@ -967,19 +1035,26 @@ pub(crate) mod native {
     fn get_bytes(fd: RawFd, knob: Knob, into: &mut [u8]) -> io::Result<usize> {
         let mut len = net::socklen_t::try_from(into.len()).map_err(io::Error::other)?;
         // SAFETY: the kernel writes at most `len` bytes into this exclusive slice.
-        let result = unsafe { net::getsockopt(fd, knob.level, knob.name, into.as_mut_ptr().cast(), &mut len) };
-        if result < 0 { Err(io::Error::last_os_error()) } else { Ok(len as usize) }.map_err(|error| {
-            // alloc: an error path.
-            io::Error::new(error.kind(), format!("reading socket option {}: {error}", knob.text))
-        })
+        let result = unsafe {
+            net::getsockopt(fd, knob.level, knob.name, into.as_mut_ptr().cast(), &mut len)
+        };
+        if result < 0 { Err(io::Error::last_os_error()) } else { Ok(len as usize) }.map_err(
+            |error| {
+                // alloc: an error path.
+                io::Error::new(
+                    error.kind(),
+                    format!("reading socket option {}: {error}", knob.text),
+                )
+            },
+        )
     }
 
     pub(crate) fn get_int(fd: RawFd, knob: Knob) -> io::Result<c_int> {
-        let mut value: c_int = 0;
-        if get_bytes(fd, knob, crate::pod::bytes_of_mut(&mut value))? != size_of::<c_int>() {
+        let mut bytes = [0u8; size_of::<c_int>()];
+        if get_bytes(fd, knob, &mut bytes)? != size_of::<c_int>() {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "short integer socket option"));
         }
-        Ok(value)
+        Ok(c_int::from_ne_bytes(bytes))
     }
 
     #[cfg(test)]
@@ -988,9 +1063,12 @@ pub(crate) mod native {
             assert!(size_of::<net::linger>() == size_of::<[c_int; 2]>());
             assert!(align_of::<net::linger>() == align_of::<[c_int; 2]>());
         }
-        let mut pair: [c_int; 2] = [0; 2];
-        get_bytes(fd, knob, crate::pod::bytes_of_mut(&mut pair))?;
-        Ok(net::linger { l_onoff: pair[0], l_linger: pair[1] })
+        let mut bytes = [[0u8; size_of::<c_int>()]; 2];
+        get_bytes(fd, knob, bytes.as_flattened_mut())?;
+        Ok(net::linger {
+            l_onoff: c_int::from_ne_bytes(bytes[0]),
+            l_linger: c_int::from_ne_bytes(bytes[1]),
+        })
     }
 
     /// A name option's bytes, up to its first NUL.
@@ -1006,7 +1084,8 @@ pub(crate) mod native {
 
     /// The `int` a count of at most 2^31 - 1 is ([`super::check_tcp`] refused larger).
     fn count(n: u32) -> io::Result<c_int> {
-        c_int::try_from(n).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "socket option exceeds int"))
+        c_int::try_from(n)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "socket option exceeds int"))
     }
 
     fn refused(refusal: super::Unavailable) -> io::Error {
@@ -1028,7 +1107,9 @@ pub(crate) mod native {
         let o = options;
         let wanted = |opt: Opt| !skipped.contains(opt);
         let listen_only = side == Side::Accepted;
-        let set = |call: Call, value: c_int| knob_in(table, call, v6).and_then(|knob| set_int(fd, knob, value));
+        let set = |call: Call, value: c_int| {
+            knob_in(table, call, v6).and_then(|knob| set_int(fd, knob, value))
+        };
         if let (Some(on), true) = (o.no_delay.value(), wanted(Opt::NoDelay)) {
             set(Call::NoDelay, int(on))?;
         }
@@ -1056,19 +1137,26 @@ pub(crate) mod native {
             };
             set_linger(fd, knob_in(table, Call::Linger, v6)?, value)?;
         }
-        if let (Some(on), true, false) = (o.reuse_address.value(), wanted(Opt::ReuseAddress), listen_only) {
+        if let (Some(on), true, false) =
+            (o.reuse_address.value(), wanted(Opt::ReuseAddress), listen_only)
+        {
             set(Call::ReuseAddress, int(on))?;
         }
-        if let (Some(on), true, false) = (o.reuse_port.value(), wanted(Opt::ReusePort), listen_only) {
+        if let (Some(on), true, false) = (o.reuse_port.value(), wanted(Opt::ReusePort), listen_only)
+        {
             set(Call::ReusePort, int(on))?;
         }
-        if let (Some(Bytes(n)), true) = (o.not_sent_low_water.value(), wanted(Opt::NotSentLowWater)) {
+        if let (Some(Bytes(n)), true) = (o.not_sent_low_water.value(), wanted(Opt::NotSentLowWater))
+        {
             set(Call::NotSentLowWater, count(n)?)?;
         }
-        if let (Some(on), true, Side::Connect) = (o.quick_ack.value(), wanted(Opt::QuickAck), side) {
+        if let (Some(on), true, Side::Connect) = (o.quick_ack.value(), wanted(Opt::QuickAck), side)
+        {
             set(Call::QuickAck, int(on))?;
         }
-        if let (Some(on), true, Side::Connect) = (o.fast_open_connect.value(), wanted(Opt::FastOpenConnect), side) {
+        if let (Some(on), true, Side::Connect) =
+            (o.fast_open_connect.value(), wanted(Opt::FastOpenConnect), side)
+        {
             set(Call::FastOpenConnect, int(on))?;
         }
         // Fast open on a listen is not set here: XNU takes `TCP_FASTOPEN` only on a socket
@@ -1087,15 +1175,28 @@ pub(crate) mod native {
     }
 
     /// [`apply_tcp_in`] through the host's [`knob`] table.
-    pub(crate) fn apply_tcp(fd: RawFd, v6: bool, options: &TcpOptions, side: Side) -> io::Result<Skipped> {
+    pub(crate) fn apply_tcp(
+        fd: RawFd,
+        v6: bool,
+        options: &TcpOptions,
+        side: Side,
+    ) -> io::Result<Skipped> {
         apply_tcp_in(knob, fd, v6, options, side)
     }
 
     /// A listen's fast open (`TCP_FASTOPEN`) set on `fd`, which is listening already, through
     /// `table`, unless `skipped` holds it. XNU's `tcp_ctloutput` refuses it with EINVAL on a
     /// socket not in `TCPS_LISTEN`; Linux takes it either side of listen(2): so it is set after.
-    pub(crate) fn fast_open_in(table: Table, fd: RawFd, v6: bool, options: &TcpOptions, skipped: Skipped) -> io::Result<()> {
-        if let (Some(fast), false) = (options.fast_open_listen.value(), skipped.contains(Opt::FastOpenListen)) {
+    pub(crate) fn fast_open_in(
+        table: Table,
+        fd: RawFd,
+        v6: bool,
+        options: &TcpOptions,
+        skipped: Skipped,
+    ) -> io::Result<()> {
+        if let (Some(fast), false) =
+            (options.fast_open_listen.value(), skipped.contains(Opt::FastOpenListen))
+        {
             let value = match fast {
                 FastOpen::On => 1,
                 FastOpen::Queue(n) => count(n)?,
@@ -1135,7 +1236,9 @@ pub(crate) mod native {
         // the descriptor remains open during the call.
         if unsafe { net::bind(fd, (&raw const address.storage).cast(), address.len) } < 0 {
             Err(io::Error::last_os_error())
-        } else { Ok(()) }
+        } else {
+            Ok(())
+        }
     }
 
     fn os(what: &'static str, error: io::Error) -> io::Error {
@@ -1166,16 +1269,23 @@ pub(crate) mod native {
         let fd = crate::net::stream_socket(address.domain)?;
         apply_tcp(fd.as_raw_fd(), at.is_ipv6(), options.get(), Side::Connect)?;
         // SAFETY: address contains initialized storage and the socket remains open.
-        let connected = unsafe { net::connect(fd.as_raw_fd(), (&raw const address.storage).cast(), address.len) };
-        let result = if connected == 0 { Ok(()) } else {
+        let connected = unsafe {
+            net::connect(fd.as_raw_fd(), (&raw const address.storage).cast(), address.len)
+        };
+        let result = if connected == 0 {
+            Ok(())
+        } else {
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
                 // Retry the wait, never connect twice on the same socket. Writability
                 // signals completion, and SO_ERROR distinguishes success from refusal.
-                let mut fds = [crate::raw::PollFd::new(fd.as_raw_fd(), crate::raw::PollEvents::OUT)];
+                let mut fds =
+                    [crate::raw::PollFd::new(fd.as_raw_fd(), crate::raw::PollEvents::OUT)];
                 crate::raw::retry_io(|| crate::raw::poll(&mut fds, -1))
                     .and_then(|_| crate::net::connect_result(fd.as_fd()).map_err(io::Error::from))
-            } else { Err(error) }
+            } else {
+                Err(error)
+            }
         };
         result.map_err(|error| os("connect", error))?;
         Ok(TcpStream::from(fd))
@@ -1189,12 +1299,15 @@ pub(crate) mod native {
         at: SocketAddr,
         options: &crate::dgram::Options,
     ) -> Result<UdpSocket, (&'static str, io::Error)> {
-        let skipped = check_udp(options, Platform::HOST).map_err(|refusal| ("its options", refused(refusal)))?;
+        let skipped = check_udp(options, Platform::HOST)
+            .map_err(|refusal| ("its options", refused(refusal)))?;
         let address = sockaddr(at).map_err(|error| ("its address", error))?;
         let fd = crate::net::socket(address.domain, net::SOCK_DGRAM)?;
         let (raw, v6, t) = (fd.as_raw_fd(), at.is_ipv6(), &options.tuning);
         let wanted = |opt: Opt| !skipped.contains(opt);
-        let set = |call: Call, value: c_int| knob_in(knob, call, v6).and_then(|knob| set_int(raw, knob, value));
+        let set = |call: Call, value: c_int| {
+            knob_in(knob, call, v6).and_then(|knob| set_int(raw, knob, value))
+        };
         let named = |error: io::Error| ("an option", error);
         if let (Some(on), true) = (t.reuse_address.value(), wanted(Opt::ReuseAddress)) {
             set(Call::ReuseAddress, int(on)).map_err(named)?;
@@ -1221,14 +1334,24 @@ pub(crate) mod native {
             match knob(Call::MulticastTtl, v6) {
                 Some(k) => set_multicast_u8(raw, k, ttl).map_err(named)?,
                 None if t.multicast_ttl.may_skip() => {}
-                None => return Err(named(io::Error::new(io::ErrorKind::Unsupported, "IP_MULTICAST_TTL: IPv4-only socket option"))),
+                None => {
+                    return Err(named(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "IP_MULTICAST_TTL: IPv4-only socket option",
+                    )));
+                }
             }
         }
         if let (Some(on), true) = (t.multicast_loop.value(), wanted(Opt::MulticastLoop)) {
             match knob(Call::MulticastLoop, v6) {
                 Some(k) => set_multicast_u8(raw, k, u8::from(on)).map_err(named)?,
                 None if t.multicast_loop.may_skip() => {}
-                None => return Err(named(io::Error::new(io::ErrorKind::Unsupported, "IP_MULTICAST_LOOP: IPv4-only socket option"))),
+                None => {
+                    return Err(named(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "IP_MULTICAST_LOOP: IPv4-only socket option",
+                    )));
+                }
             }
         }
         bind_address(raw, &address).map_err(|error| ("the bind", error))?;
@@ -1236,7 +1359,12 @@ pub(crate) mod native {
             match knob(Call::MulticastJoin, v6) {
                 Some(k) => set_mreq(raw, k, mreq).map_err(named)?,
                 None if t.multicast_join.may_skip() => {}
-                None => return Err(named(io::Error::new(io::ErrorKind::Unsupported, "IP_ADD_MEMBERSHIP: IPv4-only socket option"))),
+                None => {
+                    return Err(named(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "IP_ADD_MEMBERSHIP: IPv4-only socket option",
+                    )));
+                }
             }
         }
         Ok(UdpSocket::from(fd))

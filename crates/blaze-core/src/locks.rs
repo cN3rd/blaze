@@ -65,15 +65,10 @@ impl Locks {
                 tag.0
             )));
         }
-        let opened = blaze_mem::scratch::with_path(|path| {
-            path.push(root);
-            path.push(file.as_str());
-            let path: &Path = path;
-            let open = || {
-                OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)
-            };
-            fs::making_parent_unsynced(path, open)
-        });
+        let path = root.join(file.as_str());
+        let open =
+            || OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path);
+        let opened = fs::making_parent_unsynced(&path, open);
         // alloc: an error path.
         let named = |error: io::Error| io::Error::new(error.kind(), format!("{file}: {error}"));
         let opened = opened.map_err(named)?;

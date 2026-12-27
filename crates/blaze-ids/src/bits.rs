@@ -21,13 +21,12 @@
 //! members compare equal when they have as many words, which every caller keeps by sizing
 //! the sets of one domain alike.
 
-use core::{alloc::Allocator, fmt, hash, iter::FusedIterator, marker::PhantomData, ops::Range};
+use core::{fmt, hash, iter::FusedIterator, marker::PhantomData, ops::Range};
 
-use blaze_int::Int;
-#[cfg(not(blaze_check))]
-use core::sync::atomic::{AtomicU64, Ordering};
 #[cfg(blaze_check)]
 use blaze_check::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(blaze_check))]
+use core::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(test)]
 mod tests;
@@ -118,7 +117,7 @@ fn narrow_bit<I: TryFrom<usize>>(bit: usize, name: &str) -> I {
 impl BitIndex for u8 {
     #[inline]
     fn to_bit(self) -> usize {
-        self.widen_to::<usize>()
+        self as usize
     }
 
     #[inline]
@@ -130,7 +129,7 @@ impl BitIndex for u8 {
 impl BitIndex for u16 {
     #[inline]
     fn to_bit(self) -> usize {
-        self.widen_to::<usize>()
+        self as usize
     }
 
     #[inline]
@@ -142,7 +141,7 @@ impl BitIndex for u16 {
 impl BitIndex for u32 {
     #[inline]
     fn to_bit(self) -> usize {
-        self.widen_to::<usize>()
+        self as usize
     }
 
     #[inline]
@@ -170,21 +169,21 @@ pub trait GrowWords: WordsMut {
     fn shrink_words(&mut self);
 }
 
-impl<A: Allocator> Words for Vec<u64, A> {
+impl Words for Vec<u64> {
     #[inline]
     fn words(&self) -> &[u64] {
         self
     }
 }
 
-impl<A: Allocator> WordsMut for Vec<u64, A> {
+impl WordsMut for Vec<u64> {
     #[inline]
     fn words_mut(&mut self) -> &mut [u64] {
         self
     }
 }
 
-impl<A: Allocator> GrowWords for Vec<u64, A> {
+impl GrowWords for Vec<u64> {
     fn resize_words(&mut self, len: usize) {
         self.resize(len, 0); // alloc: a growable set's words, grown to its domain once
     }
@@ -306,7 +305,7 @@ impl<S: Words, I: BitIndex> Bits<S, I> {
         let bit = at.to_bit();
         let words = self.words();
         let word = bit / 64;
-        let partial = words.get(word).map_or(0, |it| (it & below(bit)).count_ones().widen_to::<usize>());
+        let partial = words.get(word).map_or(0, |it| (it & below(bit)).count_ones() as usize);
         count_words(words.split_at(word.min(words.len())).0) + partial
     }
 
@@ -340,7 +339,7 @@ impl<S: Words, I: BitIndex> Bits<S, I> {
                 word &= !0u64 >> (63 - (end - 1) % 64);
             }
             if word != 0 {
-                return Some(I::from_bit(at * 64 + word.trailing_zeros().widen_to::<usize>()));
+                return Some(I::from_bit(at * 64 + (word.trailing_zeros() as usize)));
             }
             if at == last {
                 return None;
@@ -366,7 +365,7 @@ impl<S: Words, I: BitIndex> Bits<S, I> {
                 word &= !0u64 << (start % 64);
             }
             if word != 0 {
-                return Some(I::from_bit(at * 64 + 63 - word.leading_zeros().widen_to::<usize>()));
+                return Some(I::from_bit(at * 64 + 63 - (word.leading_zeros() as usize)));
             }
             if at == first {
                 return None;
@@ -379,7 +378,7 @@ impl<S: Words, I: BitIndex> Bits<S, I> {
     /// The smallest bit below the capacity that is not a member: a free slot of a table.
     pub fn first_absent(&self) -> Option<I> {
         let (at, word) = self.words().iter().enumerate().find(|&(_, &word)| word != !0)?;
-        Some(I::from_bit(at.checked_mul(64)? + word.trailing_ones().widen_to::<usize>()))
+        Some(I::from_bit(at.checked_mul(64)? + (word.trailing_ones() as usize)))
     }
 
     /// Whether every member is one of `other`'s.
@@ -444,7 +443,10 @@ impl<S: WordsMut, I: BitIndex> Bits<S, I> {
     pub fn insert_range(&mut self, range: Range<I>) {
         let words = self.words_mut();
         let range = range.start.to_bit()..range.end.to_bit();
-        assert!(range.is_empty() || words_for(range.end) <= words.len(), "insert past bit set capacity");
+        assert!(
+            range.is_empty() || words_for(range.end) <= words.len(),
+            "insert past bit set capacity"
+        );
         range_masks(range, |word, mask| *word_mut(words, word) |= mask);
     }
 
@@ -452,7 +454,10 @@ impl<S: WordsMut, I: BitIndex> Bits<S, I> {
     pub fn remove_range(&mut self, range: Range<I>) {
         let words = self.words_mut();
         let range = range.start.to_bit()..range.end.to_bit();
-        assert!(range.is_empty() || words_for(range.end) <= words.len(), "remove past bit set capacity");
+        assert!(
+            range.is_empty() || words_for(range.end) <= words.len(),
+            "remove past bit set capacity"
+        );
         range_masks(range, |word, mask| *word_mut(words, word) &= !mask);
     }
 
@@ -520,19 +525,15 @@ impl<S: WordsMut, I: BitIndex> Bits<S, I> {
         let (ours, theirs) = (self.words_mut(), other.words());
         let shared = ours.len().min(theirs.len());
         let (source, extra) = theirs.split_at(shared);
-        assert!(
-            is_zero(extra),
-            "a copy of a set with a member past {} bits",
-            ours.len() * 64
-        );
+        assert!(is_zero(extra), "a copy of a set with a member past {} bits", ours.len() * 64);
         let (head, tail) = ours.split_at_mut(shared);
         head.copy_from_slice(source);
         tail.fill(0);
     }
 }
 
-/// Sets whose storage starts empty on its own; one in an allocator's `Vec` starts from
-/// [`Bits::from_words`] of `Vec::new_in`.
+/// Sets whose storage starts empty on its own; a `Vec` starts from
+/// [`Bits::from_words`] of `Vec::new`.
 impl<S: GrowWords + Default, I: BitIndex> Bits<S, I> {
     /// The empty set with room for the bits below `len`.
     pub fn new(len: usize) -> Self {
@@ -771,7 +772,9 @@ impl<'a, I> Ones<'a, I> {
         let (front, back, back_at, middle) = match words {
             [] => (0, 0, 0, [].iter()),
             [only] => (*only, 0, 0, [].iter()),
-            [first, middle @ .., last] => (*first, *last, bit_capacity(words.len() - 1), middle.iter()),
+            [first, middle @ .., last] => {
+                (*first, *last, bit_capacity(words.len() - 1), middle.iter())
+            }
         };
         Ones { front, front_at: 0, back, back_at, middle, index: PhantomData }
     }
@@ -784,7 +787,7 @@ impl<I: BitIndex> Iterator for Ones<'_, I> {
     fn next(&mut self) -> Option<I> {
         loop {
             if self.front != 0 {
-                let bit = self.front.trailing_zeros().widen_to::<usize>();
+                let bit = self.front.trailing_zeros() as usize;
                 self.front &= self.front - 1;
                 return Some(I::from_bit(self.front_at + bit));
             }
@@ -797,7 +800,7 @@ impl<I: BitIndex> Iterator for Ones<'_, I> {
                     if self.back == 0 {
                         return None;
                     }
-                    let bit = self.back.trailing_zeros().widen_to::<usize>();
+                    let bit = self.back.trailing_zeros() as usize;
                     self.back &= self.back - 1;
                     return Some(I::from_bit(self.back_at + bit));
                 }
@@ -806,12 +809,12 @@ impl<I: BitIndex> Iterator for Ones<'_, I> {
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let ends = (self.front.count_ones() + self.back.count_ones()).widen_to::<usize>();
+        let ends = (self.front.count_ones() + self.back.count_ones()) as usize;
         (ends, ends.checked_add(self.middle.len() * 64))
     }
 
     fn count(self) -> usize {
-        let ends = (self.front.count_ones() + self.back.count_ones()).widen_to::<usize>();
+        let ends = (self.front.count_ones() + self.back.count_ones()) as usize;
         let Some(count) = ends.checked_add(count_words(self.middle.as_slice())) else {
             panic!("bit count overflow");
         };
@@ -824,7 +827,7 @@ impl<I: BitIndex> DoubleEndedIterator for Ones<'_, I> {
     fn next_back(&mut self) -> Option<I> {
         loop {
             if self.back != 0 {
-                let bit = 63 - self.back.leading_zeros().widen_to::<usize>();
+                let bit = 63 - (self.back.leading_zeros() as usize);
                 self.back &= !(1 << bit);
                 return Some(I::from_bit(self.back_at + bit));
             }
@@ -837,7 +840,7 @@ impl<I: BitIndex> DoubleEndedIterator for Ones<'_, I> {
                     if self.front == 0 {
                         return None;
                     }
-                    let bit = 63 - self.front.leading_zeros().widen_to::<usize>();
+                    let bit = 63 - (self.front.leading_zeros() as usize);
                     self.front &= !(1 << bit);
                     return Some(I::from_bit(self.front_at + bit));
                 }
@@ -857,14 +860,14 @@ fn is_zero(words: &[u64]) -> bool {
 fn count_words(words: &[u64]) -> usize {
     // The rounded capacity can overflow even when the population fits.
     if words.len() > usize::MAX / 64 {
-        let Some(count) = words.iter().try_fold(0usize, |sum, word| {
-            sum.checked_add(word.count_ones().widen_to::<usize>())
-        }) else {
+        let Some(count) =
+            words.iter().try_fold(0usize, |sum, word| sum.checked_add(word.count_ones() as usize))
+        else {
             panic!("bit count overflow");
         };
         return count;
     }
-    words.iter().map(|word| word.count_ones().widen_to::<usize>()).sum()
+    words.iter().map(|word| word.count_ones() as usize).sum()
 }
 
 /// `into |= from`; whether that set any bit.
@@ -909,7 +912,7 @@ fn subtract_words(into: &mut [u64], from: &[u64]) -> bool {
 }
 
 /// A set of `columns` bits per row, every row in one buffer `S`, a row found by one multiply:
-/// the entry sets of every block of a body. A matrix over a frame's words is
+/// the entry sets of every block of a body. A matrix over borrowed words is
 /// `BitMatrix<I, &'f mut [u64]>`.
 pub struct BitMatrix<I, S> {
     rows: usize,
@@ -1039,11 +1042,7 @@ impl<I: BitIndex, S: WordsMut> BitMatrix<I, S> {
         let (_, low) = low.split_at_mut(into.min(from) * words);
         let (first, _) = low.split_at_mut(words);
         let (second, _) = high.split_at_mut(words);
-        if into < from {
-            union_words(first, second)
-        } else {
-            union_words(second, first)
-        }
+        if into < from { union_words(first, second) } else { union_words(second, first) }
     }
 
     /// Row `row` gains `other`'s members; whether it gained any.
@@ -1130,7 +1129,7 @@ pub fn ranks_of(words: &[u64]) -> Option<Box<[u32]>> {
 pub fn rank_in(words: &[u64], ranks: &[u32], at: usize) -> usize {
     let word = at / 64;
     if let Some((&rank, &bits)) = ranks.get(word).zip(words.get(word)) {
-        let partial = (bits & below(at)).count_ones().widen_to::<usize>();
+        let partial = (bits & below(at)).count_ones() as usize;
         if let Ok(Some(count)) = usize::try_from(rank).map(|n| n.checked_add(partial)) {
             return count;
         }
@@ -1240,9 +1239,10 @@ impl Ranked {
     /// How many members it has.
     pub fn count(&self) -> usize {
         // Construction checks the total population and stores one rank per word.
-        self.ranks.last().zip(self.words.last()).map_or(0, |(&rank, word)| {
-            rank.widen_to::<usize>() + word.count_ones().widen_to::<usize>()
-        })
+        self.ranks
+            .last()
+            .zip(self.words.last())
+            .map_or(0, |(&rank, word)| (rank as usize) + (word.count_ones() as usize))
     }
 
     /// The members, ascending.

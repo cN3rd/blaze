@@ -7,19 +7,11 @@
 //! `[workspace.package]` table ... keys can be inherited by members with `key.workspace =
 //! true`" (the cargo book, "Workspaces").
 
-use blaze_mem::{Root, RootOpts};
-
-use super::{Layout, LayoutError, Need, Pass, PackageMetaVars, Units};
-
-/// The test's root heap, made at its top; every table read borrows it.
-fn root() -> Root {
-    Root::new(RootOpts::TEST).unwrap_or_else(|e| panic!("the test's root: {e}"))
-}
+use super::{Layout, LayoutError, Need, PackageMetaVars, Pass, Units};
 
 /// Files with their texts; a directory is implied by a file under it.
-fn read<'r>(root: &'r Root, files: &[(&'static str, &'static str)], start: &str) -> Result<Units<'r>, LayoutError<'r>> {
-    let alloc = root.alloc();
-    let mut layout = Layout::new(start, alloc)?;
+fn read(files: &[(&'static str, &'static str)], start: &str) -> Result<Units, LayoutError> {
+    let mut layout = Layout::new(start)?;
     for _ in 0..64 {
         match layout.pass()? {
             Pass::Done(units) => return Ok(units),
@@ -27,7 +19,8 @@ fn read<'r>(root: &'r Root, files: &[(&'static str, &'static str)], start: &str)
                 for need in needs.iter() {
                     match need {
                         Need::Manifest(path) => {
-                            let text = files.iter().find(|(p, _)| *p == path.as_str()).map(|(_, t)| *t);
+                            let text =
+                                files.iter().find(|(p, _)| *p == path.as_str()).map(|(_, t)| *t);
                             layout.manifest(path, text)?;
                         }
                         Need::Listing(dir) => super::tests::answer_listing(&mut layout, files, dir),
@@ -58,17 +51,22 @@ fn workspace() -> [(&'static str, &'static str); 9] {
     ]
 }
 
-fn vars_of<'u>(units: &'u Units<'_>, name: &str) -> PackageMetaVars<'u> {
-    units.members.iter().find(|m| m.name.as_str() == name).unwrap_or_else(|| panic!("no member `{name}`")).meta.vars()
+fn vars_of<'u>(units: &'u Units, name: &str) -> PackageMetaVars<'u> {
+    units
+        .members
+        .iter()
+        .find(|m| m.name.as_str() == name)
+        .unwrap_or_else(|| panic!("no member `{name}`"))
+        .meta
+        .vars()
 }
 
 /// Written values: `authors` joined with `:`, an unstated key `""`, `readme = false` `""`.
 /// An inherited key is the root's; an inherited path is made relative to the member.
 #[test]
 fn metadata_is_the_manifest_s_joined_empty_or_inherited() {
-    let root = root();
     let files = workspace();
-    let units = read(&root, &files, "crates/a").unwrap_or_else(|e| panic!("{e}"));
+    let units = read(&files, "crates/a").unwrap_or_else(|e| panic!("{e}"));
     let a = vars_of(&units, "a");
     assert_eq!(a.authors, "A <a@x>:B", "CARGO_PKG_AUTHORS is the authors joined with `:`");
     assert_eq!(a.description, "", "an unstated description is the empty string");
@@ -76,13 +74,19 @@ fn metadata_is_the_manifest_s_joined_empty_or_inherited() {
     assert_eq!(a.rust_version, "", "not inherited unless asked");
     let b = vars_of(&units, "b");
     assert_eq!(b.authors, "W <w@x>", "`authors.workspace = true` is the root's");
-    assert_eq!(b.readme, "../../README.md", "an inherited readme is the root's file, from the member's directory");
+    assert_eq!(
+        b.readme, "../../README.md",
+        "an inherited readme is the root's file, from the member's directory"
+    );
     assert_eq!(b.license_file, "../../LICENSE");
     assert_eq!(b.rust_version, "1.70");
     assert_eq!(b.description, "the b crate");
     // CONTROL: `c` states nothing; its README.txt is found as cargo finds it.
     let c = vars_of(&units, "c");
-    assert_eq!(c.readme, "README.txt", "an unstated readme is the first default readme file in the package");
+    assert_eq!(
+        c.readme, "README.txt",
+        "an unstated readme is the first default readme file in the package"
+    );
     assert_eq!(c.authors, "");
     // The table's names, one per value, in one order.
     let pairs = a.pairs();
@@ -93,10 +97,9 @@ fn metadata_is_the_manifest_s_joined_empty_or_inherited() {
 /// A key inherited from a root that does not offer it is refused by name, never `""`.
 #[test]
 fn an_inherited_key_the_root_lacks_is_refused_by_name() {
-    let root = root();
     let mut files = workspace();
     files[4] = ("crates/b/Cargo.toml", "[package]\nname = \"b\"\nhomepage.workspace = true\n");
-    match read(&root, &files, "crates/b") {
+    match read(&files, "crates/b") {
         Err(LayoutError::NotInherited { key, .. }) => assert_eq!(key, "homepage"),
         Err(other) => panic!("another refusal: {other}"),
         Ok(_) => panic!("an inherited homepage the root lacks was answered"),
@@ -107,28 +110,40 @@ fn an_inherited_key_the_root_lacks_is_refused_by_name() {
 /// removed, its effect goes; an unrelated key edited, the authors' value stays).
 #[test]
 fn an_authors_edit_moves_only_the_authors_value() {
-    let root = root();
     let files = workspace();
-    let before = read(&root, &files, "crates/a").unwrap_or_else(|e| panic!("{e}"));
+    let before = read(&files, "crates/a").unwrap_or_else(|e| panic!("{e}"));
     let mut edited = workspace();
-    edited[2] = ("crates/a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"1.2.3-rc.1\"\nauthors = [\"A <a@x>\"]\nreadme = false\n");
-    let after = read(&root, &edited, "crates/a").unwrap_or_else(|e| panic!("{e}"));
+    edited[2] = (
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"1.2.3-rc.1\"\nauthors = [\"A <a@x>\"]\nreadme = false\n",
+    );
+    let after = read(&edited, "crates/a").unwrap_or_else(|e| panic!("{e}"));
     let (was, now) = (vars_of(&before, "a"), vars_of(&after, "a"));
     assert_ne!(was.authors, now.authors);
     assert_eq!(now.authors, "A <a@x>");
-    assert_eq!((was.description, was.homepage, was.readme), (now.description, now.homepage, now.readme));
+    assert_eq!(
+        (was.description, was.homepage, was.readme),
+        (now.description, now.homepage, now.readme)
+    );
     let mut other = workspace();
-    other[2] = ("crates/a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"1.2.3-rc.1\"\nauthors = [\"A <a@x>\", \"B\"]\nreadme = false\ndescription = \"new\"\n");
-    let described = read(&root, &other, "crates/a").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(vars_of(&described, "a").authors, was.authors, "a description edit leaves the authors' value");
+    other[2] = (
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"1.2.3-rc.1\"\nauthors = [\"A <a@x>\", \"B\"]\nreadme = false\ndescription = \"new\"\n",
+    );
+    let described = read(&other, "crates/a").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        vars_of(&described, "a").authors,
+        was.authors,
+        "a description edit leaves the authors' value"
+    );
 }
 
 #[test]
 fn metadata_paths_normalize_from_the_declaring_directory() {
-    let root = root();
     let mut files = workspace();
-    files[2] = ("crates/a/Cargo.toml", "[package]\nname = 'a'\nreadme = '../../docs/./x/../README'\n");
-    let units = read(&root, &files, "crates/a").unwrap_or_else(|e| panic!("{e}"));
+    files[2] =
+        ("crates/a/Cargo.toml", "[package]\nname = 'a'\nreadme = '../../docs/./x/../README'\n");
+    let units = read(&files, "crates/a").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(vars_of(&units, "a").readme, "../../docs/README");
     for manifest in [
         "[package]\nname = 'a'\nreadme = '../../../README'\n",
@@ -138,29 +153,39 @@ fn metadata_paths_normalize_from_the_declaring_directory() {
         "[package]\nname = 'a'\n[dependencies]\nb = { path = 'foo\\bar' }\n",
     ] {
         files[2] = ("crates/a/Cargo.toml", manifest);
-        assert!(read(&root, &files, "crates/a").is_err(), "{manifest}");
+        assert!(read(&files, "crates/a").is_err(), "{manifest}");
     }
     let mut files = workspace();
     for (manifest, key) in [
-        ("[workspace]\nmembers = ['crates/b']\n[workspace.package]\nreadme = 'crates/b'\nlicense-file = 'LICENSE'", "readme"),
-        ("[workspace]\nmembers = ['crates/b']\n[workspace.package]\nreadme = false\nlicense-file = 'crates'", "license-file"),
+        (
+            "[workspace]\nmembers = ['crates/b']\n[workspace.package]\nreadme = 'crates/b'\nlicense-file = 'LICENSE'",
+            "readme",
+        ),
+        (
+            "[workspace]\nmembers = ['crates/b']\n[workspace.package]\nreadme = false\nlicense-file = 'crates'",
+            "license-file",
+        ),
     ] {
         files[0] = ("Cargo.toml", manifest);
-        files[4] = ("crates/b/Cargo.toml", "[package]\nname = 'b'\nreadme.workspace = true\nlicense-file.workspace = true\n");
-        assert!(matches!(read(&root, &files, "crates/b"), Err(LayoutError::Expected { key: actual, .. }) if actual == key));
+        files[4] = (
+            "crates/b/Cargo.toml",
+            "[package]\nname = 'b'\nreadme.workspace = true\nlicense-file.workspace = true\n",
+        );
+        assert!(
+            matches!(read(&files, "crates/b"), Err(LayoutError::Expected { key: actual, .. }) if actual == key)
+        );
     }
 }
 
 #[test]
 fn exclusions_match_segments_and_literal_members_win() {
-    let root = root();
     let mut files = workspace();
     files[0] = (
         "Cargo.toml",
         "[workspace]\nmembers = ['crates/*', 'crates/*', 'crates/a']\nexclude = ['crates/[ab]', 'crates/[ab]']\n",
     );
-    let units = read(&root, &files, "").unwrap_or_else(|e| panic!("{e}"));
+    let units = read(&files, "").unwrap_or_else(|e| panic!("{e}"));
     assert!(units.members.iter().map(|member| member.name.as_str()).eq(["a", "c"]));
     files[0] = ("Cargo.toml", "[workspace]\nexclude = ['../*']\n");
-    assert!(matches!(read(&root, &files, ""), Err(LayoutError::OutsideAnchor { .. })));
+    assert!(matches!(read(&files, ""), Err(LayoutError::OutsideAnchor { .. })));
 }

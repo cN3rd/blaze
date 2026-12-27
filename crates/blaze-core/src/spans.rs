@@ -36,9 +36,6 @@ use std::{
     sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering},
 };
 
-use blaze_own::LenIdx as _;
-use blaze_own::cap;
-
 use crate::{Cache, FileName, IoError};
 
 /// Slots of one chunk of the registry's table.
@@ -186,7 +183,7 @@ fn grow(n: usize) -> Option<&'static [Slot; CHUNK]> {
 
 /// The slot numbered `at`, if its chunk is made.
 fn slot_at(at: u32) -> Option<&'static Slot> {
-    let at = at.to_usize();
+    let at = (at as usize);
     chunk(at / CHUNK)?.get(at % CHUNK)
 }
 
@@ -341,7 +338,9 @@ fn name_of(region: SpanRegion) -> String {
     // SAFETY: `register` stored a `&'static str`'s address and length before it published the
     // slot live with a release store, which the acquire load above saw; a `'static` string lives
     // as long as the program and is UTF-8.
-    let name = unsafe { core::str::from_utf8_unchecked(core::slice::from_raw_parts(at.cast_const(), len)) };
+    let name = unsafe {
+        core::str::from_utf8_unchecked(core::slice::from_raw_parts(at.cast_const(), len))
+    };
     // alloc: an error path.
     format!("{name} (region {})", region.slot)
 }
@@ -425,14 +424,17 @@ pub(crate) fn read_run(
             ),
         ));
     }
-    let mut slices: [io::IoSliceMut<'_>; MOST] = core::array::from_fn(|_| io::IoSliceMut::new(&mut []));
+    let mut slices: [io::IoSliceMut<'_>; MOST] =
+        core::array::from_fn(|_| io::IoSliceMut::new(&mut []));
     let mut want = 0usize;
     for (slice, span) in slices.iter_mut().zip(taken.iter().take(count)) {
         // SAFETY: as `Resolved::with_mut`: `Spans::register`'s contract makes the bytes the
         // registrant's, alive while it is registered (checked as the span was resolved), and
         // nothing else touches a read's span while it is in flight; no two spans of the run
         // overlap (checked above), so no two slices alias. The slices live only for this call.
-        *slice = io::IoSliceMut::new(unsafe { core::slice::from_raw_parts_mut(span.at.as_ptr(), span.len) });
+        *slice = io::IoSliceMut::new(unsafe {
+            core::slice::from_raw_parts_mut(span.at.as_ptr(), span.len)
+        });
         want = want.checked_add(span.len).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "read run length exceeds usize")
         })?;
@@ -446,7 +448,10 @@ pub(crate) fn read_run(
         match crate::raw::preadv(file.as_fd(), left, at + crate::wide_len(read)) {
             Ok(0) => break,
             Ok(n) if n > want - read => {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "preadv exceeded the read run"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "preadv exceeded the read run",
+                ));
             }
             Ok(n) => {
                 read += n;
@@ -456,7 +461,8 @@ pub(crate) fn read_run(
                 io::IoSliceMut::advance_slices(&mut left, n);
             }
             Err(error)
-                if error.kind() == io::ErrorKind::Interrupted && interrupted < crate::fs::INTERRUPTS =>
+                if error.kind() == io::ErrorKind::Interrupted
+                    && interrupted < crate::fs::INTERRUPTS =>
             {
                 interrupted += 1;
             }
@@ -478,7 +484,7 @@ pub(crate) fn resolve(
     cache: Cache,
     what: &str,
 ) -> Result<Resolved, IoError> {
-    if !crate::valid_positional_span(at, span.len.to_usize()) {
+    if !crate::valid_positional_span(at, (span.len as usize)) {
         return Err(refusal(span, file, at, what, format_args!("file range exceeds i64::MAX")));
     }
     let Some(slot) = slot_at(span.region.slot) else {
@@ -500,24 +506,34 @@ pub(crate) fn resolve(
     }
     let offset = usize::try_from(span.offset)
         .map_err(|_| refusal(span, file, at, what, format_args!("offset exceeds usize")))?;
-    let start = base.addr().checked_add(offset)
+    let start = base
+        .addr()
+        .checked_add(offset)
         .ok_or_else(|| refusal(span, file, at, what, format_args!("address overflow")))?;
     if cache == Cache::Bypassed {
         let align = DIRECT_ALIGN;
-        if at % align != 0 || crate::wide_len(start) % align != 0 || u64::from(span.len) % align != 0 {
-            return Err(refusal(span, file, at, what, format_args!(
-                "bypassing the page cache takes an offset, address and length that are each a \
+        if at % align != 0
+            || crate::wide_len(start) % align != 0
+            || u64::from(span.len) % align != 0
+        {
+            return Err(refusal(
+                span,
+                file,
+                at,
+                what,
+                format_args!(
+                    "bypassing the page cache takes an offset, address and length that are each a \
                  whole number of {align} bytes (blaze_core::spans::DIRECT_ALIGN); nothing goes \
                  through the cache instead"
-            )));
+                ),
+            ));
         }
     }
     match NonNull::new(base.with_addr(start)) {
-        Some(at) => Ok(Resolved { at, len: span.len.to_usize() }),
+        Some(at) => Ok(Resolved { at, len: (span.len as usize) }),
         None => Err(refusal(span, file, at, what, format_args!("a region at address 0"))),
     }
 }
-
 
 /// A write from `span` carried out by a driver outside this crate: the span's bytes as they
 /// are now, copied, for the driver to put at `at` of `file`. Refused as every driver refuses a
@@ -526,12 +542,17 @@ pub(crate) fn written_from(
     span: &Span,
     file: &FileName,
     at: u64,
-    cache: Cache
-) -> Result<cap::Vec<u8>, IoError>
-{
+    cache: Cache,
+) -> Result<Vec<u8>, IoError> {
     let resolved = resolve(span, file, at, cache, "writing")?;
     // alloc: a model's driver keeps the bytes as its file's change; never a build's path.
-    resolved.with(|bytes| { blaze_own::cap::try_to_vec(bytes) })
+    resolved
+        .with(|bytes| {
+            let mut copied = Vec::new();
+            copied.try_reserve_exact(bytes.len())?;
+            copied.extend_from_slice(bytes);
+            Ok::<_, std::collections::TryReserveError>(copied)
+        })
         .map_err(|why| refusal(span, file, at, "writing", format_args!("copying span: {why:?}")))
 }
 
@@ -574,8 +595,7 @@ impl Memory {
         let layout = Layout::from_size_align(len.max(1), align).map_err(|_| SpansFull { name })?;
         // SAFETY: the layout's size is at least one byte (`layout`).
         // alloc: a test's or a simulation's memory, once per region.
-        let at = NonNull::new(unsafe { alloc_zeroed(layout) })
-            .ok_or(SpansFull { name })?;
+        let at = NonNull::new(unsafe { alloc_zeroed(layout) }).ok_or(SpansFull { name })?;
         let allocation = Allocation { at, layout };
         // SAFETY: the bytes were just allocated, are this `Memory`'s until it drops, and it drops
         // the registration before it frees them; the caller keeps the contract above.
@@ -611,7 +631,9 @@ impl Memory {
         }
         // SAFETY: inside the allocation (checked), and by `Memory::new`'s contract no driver
         // writes these bytes during the call; the slice ends with it.
-        let bytes = unsafe { core::slice::from_raw_parts(self.allocation.at.as_ptr().add(offset), into.len()) };
+        let bytes = unsafe {
+            core::slice::from_raw_parts(self.allocation.at.as_ptr().add(offset), into.len())
+        };
         into.copy_from_slice(bytes);
         Ok(())
     }
@@ -619,11 +641,15 @@ impl Memory {
     /// Copy `bytes` at `offset`, refusing a range outside this memory before writing.
     pub(crate) fn write(&mut self, offset: usize, bytes: &[u8]) -> Result<(), IoError> {
         if !self.contains(offset, bytes.len()) {
-            return Err(IoError(format!("write {} bytes at {offset} outside {self:?}", bytes.len())));
+            return Err(IoError(format!(
+                "write {} bytes at {offset} outside {self:?}",
+                bytes.len()
+            )));
         }
         // SAFETY: as in `read`, and `&mut self` is the one borrow of the memory here.
-        let into =
-            unsafe { core::slice::from_raw_parts_mut(self.allocation.at.as_ptr().add(offset), bytes.len()) };
+        let into = unsafe {
+            core::slice::from_raw_parts_mut(self.allocation.at.as_ptr().add(offset), bytes.len())
+        };
         into.copy_from_slice(bytes);
         Ok(())
     }
@@ -635,7 +661,9 @@ impl Memory {
             return Err(IoError(format!("fill {len} bytes at {offset} outside {self:?}")));
         }
         // SAFETY: as in `write`.
-        let into = unsafe { core::slice::from_raw_parts_mut(self.allocation.at.as_ptr().add(offset), len) };
+        let into = unsafe {
+            core::slice::from_raw_parts_mut(self.allocation.at.as_ptr().add(offset), len)
+        };
         into.fill(byte);
         Ok(())
     }
@@ -695,9 +723,6 @@ mod tests {
 
     #[test]
     fn wrapping_byte_ranges_are_refused_before_pointer_arithmetic() {
-        use blaze_own::DropWith;
-        use blaze_own::testing::heap;
-
         // SAFETY: no effect touches the memory.
         let mut memory = crate::ok(unsafe { Memory::new("small", 8) });
         let span = memory.span(u64::MAX, 2);
@@ -712,10 +737,8 @@ mod tests {
         crate::ok(memory.read(6, &mut into));
         assert_eq!(into, [0; 2]);
         crate::ok(memory.write(6, &[3, 4]));
-        let alloc = heap().alloc();
-        let copied = {
-            crate::ok(written_from(&memory.span(6, 2), &name("pool/file"), 0, Cache::Kept))
-        };
+        let copied =
+            { crate::ok(written_from(&memory.span(6, 2), &name("pool/file"), 0, Cache::Kept)) };
         let actual = <[u8; 2]>::try_from(copied.as_slice());
         drop(copied);
         assert_eq!(crate::ok(actual), [3, 4]);
@@ -775,7 +798,10 @@ mod tests {
         let held: Vec<Memory> =
             (0..200).map(|_| crate::ok(unsafe { Memory::new("one of many", block) })).collect();
         assert!(Spans::registered() >= 200);
-        assert!(held.iter().any(|it| crate::ok(usize::try_from(it.region().slot)) >= CHUNK), "none past a chunk");
+        assert!(
+            held.iter().any(|it| crate::ok(usize::try_from(it.region().slot)) >= CHUNK),
+            "none past a chunk"
+        );
         let spans: Vec<Span> = held.iter().map(|it| it.span(0, len)).collect();
         let mut addrs: Vec<u64> = spans
             .iter()

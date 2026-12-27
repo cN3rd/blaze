@@ -82,10 +82,6 @@ use std::{
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::Share;
-use blaze_own::planted::NoPlant;
-use blaze_own::planted::Planted;
-use blaze_own::planted::Plants;
 
 use crate::{Cache, FileName, fs};
 use papaya::HashMap as SharedMap;
@@ -148,8 +144,6 @@ pub(crate) enum TablePlant {
     Lingers,
 }
 
-impl Plants for TablePlant {}
-
 /// What a read finds of a kept descriptor, with no lock.
 struct Found<H> {
     /// The descriptor, while the table or a read keeps it open.
@@ -165,8 +159,6 @@ struct Owned<H> {
     /// removal releases its hold without a separate counter update on any exit.
     opened: u64,
     files: Map<Key, Arc<H>, FixedState, Global>,
-    /// Evicted descriptors kept open by [`TablePlant::Lingers`] alone: empty in shipped code.
-    lingering: std::vec::Vec<Arc<H>, Global>,
 }
 
 /// A miss's open begun: what the table had forgotten when it began ([`Table::opening`]).
@@ -194,13 +186,10 @@ impl<H: Send + Sync + 'static> Table<H> {
     pub(crate) fn new(bound: usize) -> Table<H> {
         Table {
             found: SharedMap::with_hasher(FixedState::default()),
-            owned: Mutex::new(
-                Owned {
-                    opened: 0,
-                    files: Map::with_hasher_in(FixedState::default(), Global),
-                    lingering: std::vec::Vec::new(),
-                },
-            ),
+            owned: Mutex::new(Owned {
+                opened: 0,
+                files: Map::with_hasher_in(FixedState::default(), Global),
+            }),
             bound,
             tick: AtomicU64::new(0),
             forgets: AtomicU64::new(0),
@@ -233,7 +222,7 @@ impl<H: Send + Sync + 'static> Table<H> {
     /// read past the bound; the read's hold. Another read's descriptor kept meanwhile is the
     /// kept one, and `opened` closes as this call returns; one a forget may have let go while it
     /// opened is the read's alone, kept by nothing.
-    pub(crate) fn keep(&self, key: Key, opening: Opening, opened: Arc<H>, plant: impl Planted<TablePlant>) -> Arc<H> {
+    pub(crate) fn keep(&self, key: Key, opening: Opening, opened: Arc<H>) -> Arc<H> {
         let (file, let_go) = {
             let mut owned = self.owned.lock();
             owned.opened = owned.opened.saturating_add(1);
@@ -247,15 +236,18 @@ impl<H: Send + Sync + 'static> Table<H> {
                     found.used.store(self.tick.load(Ordering::Relaxed), Ordering::Relaxed);
                 }
                 (held, Some(opened))
-            } else if self.forgets.load(Ordering::Relaxed) != opening.forgets && !plant.has(TablePlant::KeptAfterForget) {
+            } else if self.forgets.load(Ordering::Relaxed) != opening.forgets {
                 // Relaxed: forgets move under the lock held here. The open may be of the file a
                 // forget let go: the read takes it, the table does not keep it.
                 return opened;
             } else {
                 let mut evicted = None;
-                if owned.files.len() >= self.bound && !plant.has(TablePlant::PastBound) {
+                if owned.files.len() >= self.bound {
                     // The oldest stamp; under the lock both halves hold the same keys.
-                    let oldest = pinned.iter().min_by_key(|(_, found)| found.used.load(Ordering::Relaxed)).map(|((name, cache, access), _)| (name.share(), *cache, *access)); // clone: two refcounts, once a descriptor closed
+                    let oldest = pinned
+                        .iter()
+                        .min_by_key(|(_, found)| found.used.load(Ordering::Relaxed))
+                        .map(|((name, cache, access), _)| (name.clone(), *cache, *access)); // clone: two refcounts, once a descriptor closed
                     // A miss may proceed uncached, never over budget, even if the
                     // weak half could not supply a matching eviction candidate.
                     let Some(oldest) = oldest else { return opened };
@@ -263,14 +255,12 @@ impl<H: Send + Sync + 'static> Table<H> {
                     let Some(held) = owned.files.remove(&oldest) else { return opened };
                     evicted = Some(held);
                 }
-                if plant.has(TablePlant::Lingers) {
-                    if let Some(evicted) = evicted.take() {
-                        owned.lingering.push(evicted);
-                    }
-                }
                 let now = self.tick.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
                 // alloc: an entry of each half, once a descriptor kept.
-                pinned.insert((key.0.share(), key.1, key.2), Found { file: Arc::downgrade(&opened), used: AtomicU64::new(now) }); // clone: a refcount
+                pinned.insert(
+                    (key.0.clone(), key.1, key.2),
+                    Found { file: Arc::downgrade(&opened), used: AtomicU64::new(now) },
+                ); // clone: a refcount
                 owned.files.insert(key, Arc::clone(&opened)); // clone: a refcount, the table's
                 (opened, evicted)
             }
@@ -341,11 +331,22 @@ impl Descriptors {
     /// `cache`, kept as [`Descriptors::file`] keeps a read's: its own entry beside the read's
     /// descriptor of the same file, let go by the same [`Descriptors::forget`] and the same
     /// bound, counted in the same [`Opens`]. Fails naming the file.
-    pub(crate) fn writable(&self, root: &Path, name: &FileName, cache: Cache) -> io::Result<Arc<File>> {
+    pub(crate) fn writable(
+        &self,
+        root: &Path,
+        name: &FileName,
+        cache: Cache,
+    ) -> io::Result<Arc<File>> {
         self.descriptor(root, name, cache, Access::Write)
     }
 
-    fn descriptor(&self, root: &Path, name: &FileName, cache: Cache, access: Access) -> io::Result<Arc<File>> {
+    fn descriptor(
+        &self,
+        root: &Path,
+        name: &FileName,
+        cache: Cache,
+        access: Access,
+    ) -> io::Result<Arc<File>> {
         #[cfg(test)]
         if self.bypass.load(Ordering::Relaxed) {
             // alloc: the control's open, kept by nothing.
@@ -354,7 +355,7 @@ impl Descriptors {
             owned.opened = owned.opened.saturating_add(1);
             return Ok(file);
         }
-        let key = (name.share(), cache, access); // clone: a refcount
+        let key = (name.clone(), cache, access); // clone: a refcount
         if let Some(file) = self.table.get(&key) {
             return Ok(file);
         }
@@ -362,21 +363,20 @@ impl Descriptors {
         // files go on meanwhile.
         let opening = self.table.opening();
         let opened = self.open(root, name, cache, access)?;
-        Ok(self.table.keep(key, opening, opened, NoPlant))
+        Ok(self.table.keep(key, opening, opened))
     }
 
     /// `name` opened for positional reads, and writes for [`Access::Write`].
-    fn open(&self, root: &Path, name: &FileName, cache: Cache, access: Access) -> io::Result<Arc<File>> {
-        let opened = blaze_mem::scratch::with_path(|path| {
-            path.push(root);
-            path.push(name.as_str());
-            fs::open_positional(path, access == Access::Write, cache)
-        })
-        // alloc: an error path.
-        .map_err(|error| io::Error::new(error.kind(), format!("{name}: {error}")))?;
-        // The meter (D169): an open, on the thread that ran the read that needed it (the
-        // asker's for an inline call, an IO thread's for a queued one).
-        blaze_mem::meter::call(blaze_mem::meter::Call::Open);
+    fn open(
+        &self,
+        root: &Path,
+        name: &FileName,
+        cache: Cache,
+        access: Access,
+    ) -> io::Result<Arc<File>> {
+        let opened = fs::open_positional(&root.join(name.as_str()), access == Access::Write, cache)
+            // alloc: an error path.
+            .map_err(|error| io::Error::new(error.kind(), format!("{name}: {error}")))?;
         // alloc: on refusal the moved File closes before any table hold exists.
         Arc::try_new(opened).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))
     }

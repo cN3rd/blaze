@@ -24,14 +24,9 @@
 
 #![forbid(unsafe_code)]
 
-use core::alloc::Allocator;
-
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_int::Int;
 use std::collections::BTreeMap;
-use blaze_own::BrandedAlloc;
-use blaze_own::cap::BrandedVec;
 
 use crate::Hasher;
 
@@ -86,14 +81,13 @@ enum Under {
 
 /// A set of entries by key and its Merkle tree. The invariant: a node is kept for exactly
 /// each prefix that two entries or more share, under the prefix's depth and least key, and it
-/// is the hash of its two halves. Its entries and nodes are in `A`, the allocator its maker
-/// names ([`Keyed::new_in`]).
+/// is the hash of its two halves.
 #[derive(Clone)] // clone: a set kept for one build moved to the next's, no hash made again
-pub struct Keyed<A: Allocator + Clone + core::alloc::AllocatorClone> {
+pub struct Keyed {
     /// Each entry's value and leaf, by key.
     // BTreeMap: the entries under a prefix are a range of it.
-    entries: BTreeMap<Hash, (Hash, Hash), A>,
-    nodes: Map<(u16, Hash), Hash, FixedState, A>,
+    entries: BTreeMap<Hash, (Hash, Hash)>,
+    nodes: Map<(u16, Hash), Hash, FixedState>,
     /// The bytes hashed since it was made: 64 a leaf or a node.
     hashed: u64,
     /// The planted bug of `the_oracle_catches_a_removed_entry_left_in_the_root`: a removal
@@ -102,38 +96,28 @@ pub struct Keyed<A: Allocator + Clone + core::alloc::AllocatorClone> {
     pub(crate) plant_keeps_removed: bool,
 }
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> Keyed<A> {
-    /// The empty set, its entries and nodes to be in `alloc`; nothing is allocated until an
-    /// entry is set.
-    pub fn new_in(alloc: A) -> Keyed<A> {
+impl Keyed {
+    /// The empty set; nothing is allocated until an entry is set.
+    pub fn new() -> Keyed {
         Keyed {
-            // alloc: none until an entry is set, then kept as long as the set
-            entries: BTreeMap::new_in(alloc.clone()),
-            // alloc: none until two entries are set, then kept as long as the set
-            nodes: Map::with_hasher_in(FixedState::default(), alloc),
+            entries: BTreeMap::new(),
+            nodes: Map::with_hasher(FixedState::default()),
             hashed: 0,
             #[cfg(test)]
             plant_keeps_removed: false,
         }
     }
 
-    /// The set of `entries` in `alloc`, every leaf and node hashed: what a set kept through
-    /// edits is checked against. A key given twice keeps its last value. The leaves' key-order
-    /// copy the build walks is in `alloc` too, freed before it returns.
-    pub fn of_in(entries: impl IntoIterator<Item = (Hash, Hash)>, alloc: A) -> Keyed<A> {
-        let mut made = Keyed::new_in(alloc.clone());
+    /// The set of `entries`, every leaf and node hashed: what a set kept through
+    /// edits is checked against. A key given twice keeps its last value.
+    pub fn of(entries: impl IntoIterator<Item = (Hash, Hash)>) -> Keyed {
+        let mut made = Keyed::new();
         for (key, value) in entries {
             made.entries.insert(key, (value, leaf(&key, &value)));
         }
-        made.hashed = 64 * made.entries.len().widen_to::<u64>();
-        // alloc: once per set made whole, its leaves in key order
-        BrandedAlloc::scope(alloc, |cx| {
-            let mut leaves = BrandedVec::with_capacity_in(cx, made.entries.len());
-            for (key, it) in made.entries.iter() {
-                leaves.push(cx, (*key, it.1));
-            }
-            made.build(leaves.as_slice(), 0);
-        });
+        made.hashed = 64 * u64::try_from(made.entries.len()).expect("entry count fits in u64");
+        let leaves: Vec<_> = made.entries.iter().map(|(key, it)| (*key, it.1)).collect();
+        made.build(&leaves, 0);
         made
     }
 
@@ -186,7 +170,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Keyed<A> {
 
     /// The bytes the set holds: its entries and nodes.
     pub fn held(&self) -> u64 {
-        self.entries.len().widen_to::<u64>() * 96 + self.nodes.len().widen_to::<u64>() * 66
+        u64::try_from(self.entries.len()).expect("entry count fits in u64") * 96
+            + u64::try_from(self.nodes.len()).expect("node count fits in u64") * 66
     }
 
     /// What the subtree of the keys sharing `key`'s first `depth` bits holds.
@@ -291,28 +276,29 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Keyed<A> {
     pub fn root(&self) -> Hash {
         let top = self.hash_under(&EMPTY, 0);
         let mut hasher = Hasher::new(ROOT);
-        hasher.update(&(self.entries.len().widen_to::<u64>()).to_le_bytes()).update(&top);
+        hasher
+            .update(
+                &u64::try_from(self.entries.len()).expect("entry count fits in u64").to_le_bytes(),
+            )
+            .update(&top);
         hasher.finish().0
     }
 }
 
 #[cfg(test)]
 mod tests {
-    // The model is std's map and the tapes' vectors std's; they shadow blaze-own's names the
-    // glob brings.
     use std::{collections::BTreeMap, vec::Vec};
 
-    use blaze_own::testing::TestHeap;
     use blaze_sim::{Config, Tape};
 
     use super::*;
 
-    fn empty() -> Keyed<TestHeap> {
-        Keyed::new_in(TestHeap)
+    fn empty() -> Keyed {
+        Keyed::new()
     }
 
-    fn whole(entries: impl IntoIterator<Item = (Hash, Hash)>) -> Keyed<TestHeap> {
-        Keyed::of_in(entries, TestHeap)
+    fn whole(entries: impl IntoIterator<Item = (Hash, Hash)>) -> Keyed {
+        Keyed::of(entries)
     }
 
     /// One edit of a set.
@@ -392,28 +378,6 @@ mod tests {
         key
     }
 
-    #[cfg(panic = "unwind")]
-    #[test]
-    fn refused_branch_growth_preserves_entries_and_root() {
-        use blaze_own::testing::FailAt;
-        use std::panic::{AssertUnwindSafe, catch_unwind};
-
-        let alloc = FailAt::never(TestHeap);
-        let mut kept = Keyed::new_in(&alloc);
-        let (a, b, c) = (keyed(0, 0), keyed(3, 0), keyed(0, 1));
-        kept.set(a, [1; 32]);
-        kept.set(b, [2; 32]);
-        let before = kept.root();
-        // The third key shares 255 bits with a, forcing the node table to grow.
-        alloc.fail_at(alloc.seen());
-        assert!(catch_unwind(AssertUnwindSafe(|| kept.set(c, [3; 32]))).is_err());
-        assert_eq!(kept.get(&c), None);
-        assert_eq!(kept.nodes(), 1);
-        assert_eq!(kept.root(), before);
-        assert!(kept.set(c, [3; 32]));
-        assert_eq!(kept.root(), whole([(a, [1; 32]), (b, [2; 32]), (c, [3; 32])]).root());
-    }
-
     /// A control of [`a_keyed_set_kept_by_edits_is_the_set_made_whole`]: with a removal that
     /// leaves the nodes above its entry, the root still says the removed entry, and the
     /// oracle says at which step.
@@ -465,11 +429,18 @@ mod tests {
             let (key, _) = entry(7);
             assert!(kept.set(key, [2; 32]));
             cost[slot] = kept.hashed() - before;
-            assert_eq!(kept.root(), whole((0..count).map(entry).map(|it| match it.0 == key {
-                true => (key, [2; 32]),
-                false => it,
-            })).root());
+            assert_eq!(
+                kept.root(),
+                whole((0..count).map(entry).map(|it| match it.0 == key {
+                    true => (key, [2; 32]),
+                    false => it,
+                }))
+                .root()
+            );
         }
-        assert!(cost[0] <= 64 * 40 && cost[1] <= 64 * 40, "{cost:?}: a leaf and a node a shared bit");
+        assert!(
+            cost[0] <= 64 * 40 && cost[1] <= 64 * 40,
+            "{cost:?}: a leaf and a node a shared bit"
+        );
     }
 }

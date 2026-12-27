@@ -3,7 +3,7 @@
 //! control per oracle that plants a bug in the simulation ([`Plant`]) and asserts some seed
 //! catches it. A failing seed replays exactly: run its scenario with that seed.
 
-use blaze_int::splitmix::SplitMixExt;
+use rand_xoshiro::rand_core::Rng as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::SocketAddr,
@@ -95,19 +95,32 @@ fn datagrams(seed: u64, plant: Option<Plant>, saw: &mut Saw) -> Result<(), Strin
                 if let [Some(_), Some((to, at))] = bound {
                     let (from, _) = crate::some(bound[0]);
                     let slots = Slots { most: 4, size: 64 };
-                    effects.push(Effect::RecvFrom { sock: to, into: Batch::new(), slots, tag: RECV });
+                    effects.push(Effect::RecvFrom {
+                        sock: to,
+                        into: Batch::new(),
+                        slots,
+                        tag: RECV,
+                    });
                     // Half one datagram per send, half in batches of four.
                     for n in 0..SENT / 2 {
                         let mut batch = Batch::new();
                         batch.push(at, Ecn::NotEct, &n.to_le_bytes());
-                        effects.push(Effect::SendTo { sock: from, batch, tag: Tag(FIRST_SEND + n) });
+                        effects.push(Effect::SendTo {
+                            sock: from,
+                            batch,
+                            tag: Tag(FIRST_SEND + n),
+                        });
                     }
                     for n in (SENT / 2..SENT).step_by(4) {
                         let mut batch = Batch::new();
                         for it in n..(n + 4).min(SENT) {
                             batch.push(at, Ecn::NotEct, &it.to_le_bytes());
                         }
-                        effects.push(Effect::SendTo { sock: from, batch, tag: Tag(FIRST_SEND + n) });
+                        effects.push(Effect::SendTo {
+                            sock: from,
+                            batch,
+                            tag: Tag(FIRST_SEND + n),
+                        });
                     }
                 }
             }
@@ -182,7 +195,9 @@ fn a_datagram_too_long_or_to_a_socket_not_bound_is_refused_naming_it() {
     let options = Options::default();
     let mut effects = vec![Effect::Bind { at, options, tag: Tag(1) }];
     crate::ok(run_until_idle(&mut sim, &mut effects, |done, _| answers.push(done)));
-    let Done::Bound { sock, local, .. } = crate::some(answers.pop()).done else { panic!("not bound") };
+    let Done::Bound { sock, local, .. } = crate::some(answers.pop()).done else {
+        panic!("not bound")
+    };
     assert_eq!(local, at);
     let mut long = Batch::new();
     long.push(at, Ecn::NotEct, &vec![0; DATAGRAM_MOST + 1]);
@@ -223,15 +238,24 @@ fn stdio(seed: u64, plant: Option<Plant>) -> Result<(), String> {
     if let Some(plant) = plant {
         sim.plant(plant);
     }
-    let mut rng = Rng::new(seed ^ 0x57d1);
-    let input: Vec<u8> = (0..rng.below(300)).map(|_| rng.below(256).to_le_bytes()[0]).collect();
-    let mut pieces: Vec<&[u8]> = input.chunks(1 + rng.index(40)).collect();
+    let mut rng = <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed ^ 0x57d1);
+    let input: Vec<u8> = (0..crate::sim::random::below(&mut rng, 300))
+        .map(|_| crate::sim::random::below(&mut rng, 256).to_le_bytes()[0])
+        .collect();
+    let mut pieces: Vec<&[u8]> =
+        input.chunks(1 + crate::sim::random::index(&mut rng, 40)).collect();
     pieces.reverse();
     let mut writes = BTreeMap::<u64, (Stream, Vec<u8>, Option<bool>)>::new();
     let mut effects = Vec::new();
     for n in 0..WRITES {
-        let stream = if rng.coin() { Stream::Stdout } else { Stream::Stderr };
-        let bytes: Vec<u8> = (0..rng.below(20)).map(|_| rng.below(256).to_le_bytes()[0]).collect();
+        let stream = if crate::sim::random::below(&mut rng, 2) == 0 {
+            Stream::Stdout
+        } else {
+            Stream::Stderr
+        };
+        let bytes: Vec<u8> = (0..crate::sim::random::below(&mut rng, 20))
+            .map(|_| crate::sim::random::below(&mut rng, 256).to_le_bytes()[0])
+            .collect();
         writes.insert(n, (stream, bytes.clone(), None));
         effects.push(Effect::WriteOut { stream, bytes, tag: Tag(FIRST_WRITE + n) });
     }
@@ -240,7 +264,7 @@ fn stdio(seed: u64, plant: Option<Plant>) -> Result<(), String> {
     if pieces.is_empty() {
         sim.stdin_ends();
     }
-    let most = 1 + rng.index(16);
+    let most = 1 + crate::sim::random::index(&mut rng, 16);
     effects.push(Effect::ReadStdin { most, into: Vec::new(), tag: READ });
     let mut read = Vec::new();
     let mut ended = false;
@@ -325,13 +349,13 @@ fn clock_and_random(seed: u64, plant: Option<Plant>) -> Result<(), String> {
         sim.plant(plant);
     }
     let start = sim.wall_start();
-    let mut rng = Rng::new(seed ^ 0x7a11);
+    let mut rng = <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed ^ 0x7a11);
     let mut asked_at = sim.now();
     let mut last = Duration::ZERO;
     let mut rounds = 0;
     let mut lens = Vec::new();
     let mut draws = BTreeSet::new();
-    let len = 16 + rng.index(16);
+    let len = 16 + crate::sim::random::index(&mut rng, 16);
     lens.push(len);
     let mut effects = vec![
         Effect::Now { tag: NOW },
@@ -353,13 +377,13 @@ fn clock_and_random(seed: u64, plant: Option<Plant>) -> Result<(), String> {
                 last = wall;
                 rounds += 1;
                 if rounds < ROUNDS {
-                    let after = Duration::from_micros(rng.below(5_000));
+                    let after = Duration::from_micros(crate::sim::random::below(&mut rng, 5_000));
                     effects.push(Effect::Timer { after, tag: PAUSE });
                 }
             }
             (PAUSE, Done::Fired) => {
                 asked_at = sim.now();
-                let len = 16 + rng.index(16);
+                let len = 16 + crate::sim::random::index(&mut rng, 16);
                 lens.push(len);
                 effects.push(Effect::Now { tag: NOW });
                 effects.push(Effect::Random { len, tag: DRAW });
@@ -421,13 +445,13 @@ fn dirs(seed: u64, plant: Option<Plant>) -> Result<(), String> {
     if let Some(plant) = plant {
         sim.plant(plant);
     }
-    let mut rng = Rng::new(seed ^ 0xd125);
+    let mut rng = <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed ^ 0xd125);
     let mut made = Names::new();
     let mut files = Names::new();
     for op in 0..OPS {
-        let dir = DIRS[rng.index(DIRS.len())];
-        let file = FILES[rng.index(FILES.len())];
-        let (effect, expected) = match rng.below(4) {
+        let dir = DIRS[crate::sim::random::index(&mut rng, DIRS.len())];
+        let file = FILES[crate::sim::random::index(&mut rng, FILES.len())];
+        let (effect, expected) = match crate::sim::random::below(&mut rng, 4) {
             0 => {
                 let parent_there =
                     dir.rsplit_once('/').map_or(true, |(parent, _)| model_dir(parent, &made));
@@ -450,29 +474,74 @@ fn dirs(seed: u64, plant: Option<Plant>) -> Result<(), String> {
             Some(Done::Failed(error)) => {
                 let named = match &effect {
                     Effect::MakeDir { dir, .. } | Effect::RemoveDir { dir, .. } => dir.as_str(),
-                    Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. }
-                    | Effect::ReadMany { .. } | Effect::WriteFrom { .. } | Effect::ReadLink { .. }
-                    | Effect::Append { .. } | Effect::Sync { .. } | Effect::Barrier { .. }
-                    | Effect::WriteBack { .. } | Effect::SyncDir { .. } | Effect::Truncate { .. }
-                    | Effect::Write { .. } | Effect::WriteUnsynced { .. } | Effect::List { .. }
-                    | Effect::WriteAt { .. } | Effect::Rename { .. } | Effect::RenameUnsynced { .. }
-                    | Effect::Mode { .. } | Effect::Seal { .. } | Effect::Private { .. }
-                    | Effect::Times { .. } | Effect::Clone { .. } | Effect::CopyData { .. }
-                    | Effect::Prewarm { .. } | Effect::Link { .. } | Effect::Stat { .. }
-                    | Effect::Lstat { .. } | Effect::Remove { .. } | Effect::Lock { .. }
-                    | Effect::Unlock { .. } | Effect::Watch { .. } | Effect::Journal { .. }
-                    | Effect::Unwatch { .. } | Effect::Stamp { .. } | Effect::Entries { .. }
-                    | Effect::Flush { .. } | Effect::Timer { .. } | Effect::Map { .. }
-                    | Effect::MapWrite { .. } | Effect::Spawn { .. } | Effect::Kill { .. }
-                    | Effect::Listen { .. } | Effect::Unlisten { .. } | Effect::Connect { .. }
-                    | Effect::Recv { .. } | Effect::Send { .. } | Effect::Hangup { .. }
-                    | Effect::Pressure { .. } | Effect::Bind { .. } | Effect::SendTo { .. }
-                    | Effect::RecvFrom { .. } | Effect::Unbind { .. } | Effect::Resolve { .. }
-                    | Effect::ReadStdin { .. } | Effect::WriteOut { .. } | Effect::Now { .. }
-                    | Effect::Random { .. } | Effect::Roots { .. } | Effect::Ancestors { .. }
-                    | Effect::Above { .. } | Effect::Allocate { .. } | Effect::Discard { .. }
-                    | Effect::ReadAdvise { .. } | Effect::Swap { .. } | Effect::WriteMany { .. }
-                    | Effect::TruncateExisting { .. } | Effect::SyncExisting { .. } => "",
+                    Effect::ReadAll { .. }
+                    | Effect::Read { .. }
+                    | Effect::ReadInto { .. }
+                    | Effect::ReadMany { .. }
+                    | Effect::WriteFrom { .. }
+                    | Effect::ReadLink { .. }
+                    | Effect::Append { .. }
+                    | Effect::Sync { .. }
+                    | Effect::Barrier { .. }
+                    | Effect::WriteBack { .. }
+                    | Effect::SyncDir { .. }
+                    | Effect::Truncate { .. }
+                    | Effect::Write { .. }
+                    | Effect::WriteUnsynced { .. }
+                    | Effect::List { .. }
+                    | Effect::WriteAt { .. }
+                    | Effect::Rename { .. }
+                    | Effect::RenameUnsynced { .. }
+                    | Effect::Mode { .. }
+                    | Effect::Seal { .. }
+                    | Effect::Private { .. }
+                    | Effect::Times { .. }
+                    | Effect::Clone { .. }
+                    | Effect::CopyData { .. }
+                    | Effect::Prewarm { .. }
+                    | Effect::Link { .. }
+                    | Effect::Stat { .. }
+                    | Effect::Lstat { .. }
+                    | Effect::Remove { .. }
+                    | Effect::Lock { .. }
+                    | Effect::Unlock { .. }
+                    | Effect::Watch { .. }
+                    | Effect::Journal { .. }
+                    | Effect::Unwatch { .. }
+                    | Effect::Stamp { .. }
+                    | Effect::Entries { .. }
+                    | Effect::Flush { .. }
+                    | Effect::Timer { .. }
+                    | Effect::Map { .. }
+                    | Effect::MapWrite { .. }
+                    | Effect::Spawn { .. }
+                    | Effect::Kill { .. }
+                    | Effect::Listen { .. }
+                    | Effect::Unlisten { .. }
+                    | Effect::Connect { .. }
+                    | Effect::Recv { .. }
+                    | Effect::Send { .. }
+                    | Effect::Hangup { .. }
+                    | Effect::Pressure { .. }
+                    | Effect::Bind { .. }
+                    | Effect::SendTo { .. }
+                    | Effect::RecvFrom { .. }
+                    | Effect::Unbind { .. }
+                    | Effect::Resolve { .. }
+                    | Effect::ReadStdin { .. }
+                    | Effect::WriteOut { .. }
+                    | Effect::Now { .. }
+                    | Effect::Random { .. }
+                    | Effect::Roots { .. }
+                    | Effect::Ancestors { .. }
+                    | Effect::Above { .. }
+                    | Effect::Allocate { .. }
+                    | Effect::Discard { .. }
+                    | Effect::ReadAdvise { .. }
+                    | Effect::Swap { .. }
+                    | Effect::WriteMany { .. }
+                    | Effect::TruncateExisting { .. }
+                    | Effect::SyncExisting { .. } => "",
                 };
                 if !error.0.contains(named) {
                     return Err(format!("{what}: its error {error:?} names nothing"));
@@ -495,28 +564,72 @@ fn dirs(seed: u64, plant: Option<Plant>) -> Result<(), String> {
                         made.insert(&file[..at]);
                     }
                 }
-                Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. }
-                | Effect::ReadMany { .. } | Effect::WriteFrom { .. } | Effect::ReadLink { .. }
-                | Effect::Append { .. } | Effect::Sync { .. } | Effect::Barrier { .. }
-                | Effect::WriteBack { .. } | Effect::SyncDir { .. } | Effect::Truncate { .. }
-                | Effect::WriteUnsynced { .. } | Effect::List { .. } | Effect::WriteAt { .. }
-                | Effect::Rename { .. } | Effect::RenameUnsynced { .. } | Effect::Mode { .. }
-                | Effect::Seal { .. } | Effect::Private { .. } | Effect::Times { .. }
-                | Effect::Clone { .. } | Effect::CopyData { .. } | Effect::Prewarm { .. }
-                | Effect::Link { .. } | Effect::Stat { .. } | Effect::Lstat { .. }
-                | Effect::Remove { .. } | Effect::Lock { .. } | Effect::Unlock { .. }
-                | Effect::Watch { .. } | Effect::Journal { .. } | Effect::Unwatch { .. }
-                | Effect::Stamp { .. } | Effect::Entries { .. } | Effect::Flush { .. }
-                | Effect::Timer { .. } | Effect::Map { .. } | Effect::MapWrite { .. }
-                | Effect::Spawn { .. } | Effect::Kill { .. } | Effect::Listen { .. }
-                | Effect::Unlisten { .. } | Effect::Connect { .. } | Effect::Recv { .. }
-                | Effect::Send { .. } | Effect::Hangup { .. } | Effect::Pressure { .. }
-                | Effect::Bind { .. } | Effect::SendTo { .. } | Effect::RecvFrom { .. }
-                | Effect::Unbind { .. } | Effect::Resolve { .. } | Effect::ReadStdin { .. }
-                | Effect::WriteOut { .. } | Effect::Now { .. } | Effect::Random { .. }
-                | Effect::Roots { .. } | Effect::Ancestors { .. } | Effect::Above { .. }
-                | Effect::Allocate { .. } | Effect::Discard { .. } | Effect::ReadAdvise { .. }
-                | Effect::Swap { .. } | Effect::WriteMany { .. } | Effect::TruncateExisting { .. }
+                Effect::ReadAll { .. }
+                | Effect::Read { .. }
+                | Effect::ReadInto { .. }
+                | Effect::ReadMany { .. }
+                | Effect::WriteFrom { .. }
+                | Effect::ReadLink { .. }
+                | Effect::Append { .. }
+                | Effect::Sync { .. }
+                | Effect::Barrier { .. }
+                | Effect::WriteBack { .. }
+                | Effect::SyncDir { .. }
+                | Effect::Truncate { .. }
+                | Effect::WriteUnsynced { .. }
+                | Effect::List { .. }
+                | Effect::WriteAt { .. }
+                | Effect::Rename { .. }
+                | Effect::RenameUnsynced { .. }
+                | Effect::Mode { .. }
+                | Effect::Seal { .. }
+                | Effect::Private { .. }
+                | Effect::Times { .. }
+                | Effect::Clone { .. }
+                | Effect::CopyData { .. }
+                | Effect::Prewarm { .. }
+                | Effect::Link { .. }
+                | Effect::Stat { .. }
+                | Effect::Lstat { .. }
+                | Effect::Remove { .. }
+                | Effect::Lock { .. }
+                | Effect::Unlock { .. }
+                | Effect::Watch { .. }
+                | Effect::Journal { .. }
+                | Effect::Unwatch { .. }
+                | Effect::Stamp { .. }
+                | Effect::Entries { .. }
+                | Effect::Flush { .. }
+                | Effect::Timer { .. }
+                | Effect::Map { .. }
+                | Effect::MapWrite { .. }
+                | Effect::Spawn { .. }
+                | Effect::Kill { .. }
+                | Effect::Listen { .. }
+                | Effect::Unlisten { .. }
+                | Effect::Connect { .. }
+                | Effect::Recv { .. }
+                | Effect::Send { .. }
+                | Effect::Hangup { .. }
+                | Effect::Pressure { .. }
+                | Effect::Bind { .. }
+                | Effect::SendTo { .. }
+                | Effect::RecvFrom { .. }
+                | Effect::Unbind { .. }
+                | Effect::Resolve { .. }
+                | Effect::ReadStdin { .. }
+                | Effect::WriteOut { .. }
+                | Effect::Now { .. }
+                | Effect::Random { .. }
+                | Effect::Roots { .. }
+                | Effect::Ancestors { .. }
+                | Effect::Above { .. }
+                | Effect::Allocate { .. }
+                | Effect::Discard { .. }
+                | Effect::ReadAdvise { .. }
+                | Effect::Swap { .. }
+                | Effect::WriteMany { .. }
+                | Effect::TruncateExisting { .. }
                 | Effect::SyncExisting { .. } => _ = files.remove(file),
             }
         }
@@ -587,9 +700,7 @@ fn each_planted_bug_is_caught() {
                 datagrams(seed, Some(plant), &mut Saw::default()).is_err()
             }
             Plant::FailedWriteLands | Plant::InputSkips => stdio(seed, Some(plant)).is_err(),
-            Plant::WallLags | Plant::RandomRepeats => {
-                clock_and_random(seed, Some(plant)).is_err()
-            }
+            Plant::WallLags | Plant::RandomRepeats => clock_and_random(seed, Some(plant)).is_err(),
             Plant::RemovesFull => dirs(seed, Some(plant)).is_err(),
             Plant::BarriersNotKept
             | Plant::PutBackWithBarriers
@@ -598,10 +709,14 @@ fn each_planted_bug_is_caught() {
                 unreachable!("{plant:?} is the disk's, caught by its own controls (sim/world.rs)")
             }
             Plant::DirNamesDurable => {
-                unreachable!("{plant:?} is caught by its own controls (sim/host/dir_names/tests.rs)")
+                unreachable!(
+                    "{plant:?} is caught by its own controls (sim/host/dir_names/tests.rs)"
+                )
             }
             Plant::MadeParentsNotSynced => {
-                unreachable!("{plant:?} is caught by scenario (5)'s control (sim/host/dir_names/tests.rs)")
+                unreachable!(
+                    "{plant:?} is caught by scenario (5)'s control (sim/host/dir_names/tests.rs)"
+                )
             }
         })
     };
@@ -719,10 +834,26 @@ fn broadcast_and_multicast_fan_out_in_sim() {
         ..Options::default()
     };
     let mut effects = [
-        Effect::Bind { at: SocketAddr::from(([10, 0, 0, 2], port)), options: mcast_opts, tag: Tag(1) },
-        Effect::Bind { at: SocketAddr::from(([10, 0, 0, 3], port)), options: mcast_opts, tag: Tag(2) },
-        Effect::Bind { at: SocketAddr::from(([10, 0, 0, 4], port)), options: Options::default(), tag: Tag(3) },
-        Effect::Bind { at: SocketAddr::from(([10, 0, 0, 1], 0)), options: sender_opts, tag: Tag(4) },
+        Effect::Bind {
+            at: SocketAddr::from(([10, 0, 0, 2], port)),
+            options: mcast_opts,
+            tag: Tag(1),
+        },
+        Effect::Bind {
+            at: SocketAddr::from(([10, 0, 0, 3], port)),
+            options: mcast_opts,
+            tag: Tag(2),
+        },
+        Effect::Bind {
+            at: SocketAddr::from(([10, 0, 0, 4], port)),
+            options: Options::default(),
+            tag: Tag(3),
+        },
+        Effect::Bind {
+            at: SocketAddr::from(([10, 0, 0, 1], 0)),
+            options: sender_opts,
+            tag: Tag(4),
+        },
     ]
     .into_iter()
     .collect();

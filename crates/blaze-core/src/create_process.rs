@@ -6,52 +6,43 @@
 //!
 //! The work is on UTF-16 code units, so the rules are tested on every platform.
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
-use blaze_own::cap;
-use blaze_own::cap::VecCompat;
 use std::io;
-
 
 const QUOTE: u16 = u16::from_le_bytes([b'"', 0]);
 const SLASH: u16 = u16::from_le_bytes([b'\\', 0]);
 const EQUALS: u16 = u16::from_le_bytes([b'=', 0]);
 
-fn allocation(why: blaze_own::AllocFailure) -> io::Error {
+fn allocation(why: std::collections::TryReserveError) -> io::Error {
     io::Error::new(io::ErrorKind::OutOfMemory, why)
 }
 
 /// The command line of `program` and `args`, ending in NUL.
 #[cfg(windows)]
-pub(crate) fn command_line<'a>(
+pub(crate) fn command_line(
     program: &std::path::Path,
     args: &[std::ffi::OsString],
-    alloc: Alloc<'a>,
-) -> io::Result<cap::Vec<u16>>
-{
+) -> io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
     let program: Vec<u16> = program.as_os_str().encode_wide().collect();
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
     let args: Vec<Vec<u16>> = args.iter().map(|it| it.encode_wide().collect()).collect();
-    let line = wide_command_line(&program, &args, alloc)?;
+    let line = wide_command_line(&program, &args)?;
     Ok(line)
 }
 
 /// The environment block of `env`, ending in two NULs.
 #[cfg(windows)]
-pub(crate) fn environment<'a>(
+pub(crate) fn environment(
     env: &[(std::ffi::OsString, std::ffi::OsString)],
-    alloc: Alloc<'a>,
-) -> io::Result<cap::Vec<u16>>
-{
+) -> io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
-    let units: Vec<(Vec<u16>, Vec<u16>)> = env.iter()
+    let units: Vec<(Vec<u16>, Vec<u16>)> = env
+        .iter()
         .map(|(name, value)| (name.encode_wide().collect(), value.encode_wide().collect()))
         .collect();
-    let block = wide_environment(&units, alloc)?;
+    let block = wide_environment(&units)?;
     Ok(block)
 }
 
@@ -59,9 +50,7 @@ pub(crate) fn environment<'a>(
 pub(crate) fn wide_command_line(
     program: &[u16],
     args: &[impl AsRef<[u16]>],
-    alloc: Alloc<'_>,
-) -> io::Result<cap::Vec<u16>>
-{
+) -> io::Result<Vec<u16>> {
     if program.iter().any(|&it| it == 0 || it == QUOTE) {
         // alloc: the error's message
         return Err(invalid(format!(
@@ -70,22 +59,22 @@ pub(crate) fn wide_command_line(
             String::from_utf16_lossy(program)
         )));
     }
-    let units = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(program.len().saturating_add(3).min(4096)).map_err(blaze_own::AllocFailure::from)
-        .map_err(allocation)?;
-    let mut line = units;
+    let mut line = Vec::new();
+    line.try_reserve(program.len().saturating_add(3)).map_err(allocation)?;
     line.push(QUOTE);
-    line.try_extend_from_slice(program).map_err(allocation)?;
+    line.extend_from_slice(program);
     line.push(QUOTE);
     for arg in args {
+        line.try_reserve(1).map_err(allocation)?;
         line.push(u16::from(b' '));
         push_arg(&mut line, arg.as_ref())?;
     }
+    line.try_reserve(1).map_err(allocation)?;
     line.push(0);
     Ok(line)
 }
 
-fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16]) -> io::Result<()>
-{
+fn push_arg(line: &mut Vec<u16>, arg: &[u16]) -> io::Result<()> {
     if arg.contains(&0) {
         // alloc: the error's message
         return Err(invalid(format!(
@@ -96,6 +85,12 @@ fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16]) -> io::Result<()>
     }
     let quoted =
         arg.is_empty() || arg.iter().any(|&it| it == u16::from(b' ') || it == u16::from(b'\t'));
+    let extra = arg
+        .len()
+        .checked_mul(2)
+        .and_then(|n| n.checked_add(2))
+        .ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    line.try_reserve(extra).map_err(allocation)?;
     if quoted {
         line.push(QUOTE);
     }
@@ -119,9 +114,9 @@ fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16]) -> io::Result<()>
 }
 
 /// [`environment`] of names and values in code units.
-pub(crate) fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)], alloc: Alloc<'_>) -> io::Result<cap::Vec<u16>>
-{
-    let mut by_name = Vec::with_capacity(env.len().min(512));
+pub(crate) fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)]) -> io::Result<Vec<u16>> {
+    let mut by_name = Vec::new();
+    by_name.try_reserve(env.len()).map_err(allocation)?;
     for (given, (name, value)) in env.iter().enumerate() {
         let (name, value) = (name.as_ref(), value.as_ref());
         // A name may start with `=` (cmd's `=C:`), and has none after.
@@ -145,15 +140,24 @@ pub(crate) fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)], alloc: Alloc<'_>
     }
     by_name.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     by_name.dedup_by(|later, kept| later.0 == kept.0);
-    let mut block = cap::Vec::<u16>::new();
+    let mut block = Vec::<u16>::new();
     for (_, _, name, value) in by_name {
-        block.try_extend_from_slice(name).map_err(allocation)?;
+        let extra = name
+            .len()
+            .checked_add(value.len())
+            .and_then(|n| n.checked_add(2))
+            .ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
+        block.try_reserve(extra).map_err(allocation)?;
+        block.extend_from_slice(name);
         block.push(EQUALS);
-        block.try_extend_from_slice(value).map_err(allocation)?;
+        block.extend_from_slice(value);
         block.push(0);
     }
     if block.is_empty() {
+        block.try_reserve(2).map_err(allocation)?;
         block.push(0);
+    } else {
+        block.try_reserve(1).map_err(allocation)?;
     }
     block.push(0);
     Ok(block)
@@ -183,7 +187,7 @@ fn invalid(message: String) -> io::Error {
 mod tests {
     use blaze_sim::{Config, Tape};
 
-    use super::{DropWith, EQUALS, LinearGuard, QUOTE, SLASH, io, wide_command_line, wide_environment};
+    use super::{EQUALS, QUOTE, SLASH, io, wide_command_line, wide_environment};
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().collect()
@@ -191,8 +195,7 @@ mod tests {
 
     fn line(program: &str, args: &[&str]) -> io::Result<String> {
         let args: Vec<Vec<u16>> = args.iter().map(|it| wide(it)).collect();
-        let alloc = blaze_own::testing::heap().alloc();
-        let units = { wide_command_line(&wide(program), &args, alloc) }?;
+        let units = wide_command_line(&wide(program), &args)?;
         let line = units.as_slice().strip_suffix(&[0]).map(String::from_utf16);
         drop(units);
         Ok(crate::ok(crate::some(line)))
@@ -200,8 +203,7 @@ mod tests {
 
     fn environment(env: &[(&str, &str)]) -> io::Result<String> {
         let units: Vec<_> = env.iter().map(|(name, value)| (wide(name), wide(value))).collect();
-        let alloc = blaze_own::testing::heap().alloc();
-        let block = { wide_environment(&units, alloc) }?;
+        let block = wide_environment(&units)?;
         let text = String::from_utf16(block.as_slice());
         drop(block);
         Ok(crate::ok(text))
@@ -350,7 +352,10 @@ mod tests {
     #[test]
     fn arguments_are_quoted_as_the_runtime_reads_them() {
         let program = r"C:\Program Files\x.exe";
-        assert_eq!(crate::ok(line(program, &["plain", ""])), r#""C:\Program Files\x.exe" plain """#);
+        assert_eq!(
+            crate::ok(line(program, &["plain", ""])),
+            r#""C:\Program Files\x.exe" plain """#
+        );
         assert_eq!(
             crate::ok(line(program, &["a b", r#"say "hi""#])),
             r#""C:\Program Files\x.exe" "a b" "say \"hi\"""#
@@ -400,8 +405,7 @@ mod tests {
         blaze_sim::check(Config::DEFAULT, |tape| {
             let args = tape.vec(0..=4, "args", |tape| units(tape, "a \t\"\\\né", 0..8, "arg"));
             let program = wide(r"C:\p q\a.exe");
-            let alloc = blaze_own::testing::heap().alloc();
-            let units = crate::ok({ wide_command_line(&program, &args, alloc) });
+            let units = crate::ok(wide_command_line(&program, &args));
             let units = units;
             let ours = units.as_slice();
             assert_eq!(&split(&ours[..ours.len() - 1]), &args);
@@ -413,7 +417,11 @@ mod tests {
     fn ascii_names_make_the_reference_block() {
         blaze_sim::check(Config::DEFAULT, |tape| {
             let env = tape.vec(0..=5, "env", |tape| {
-                (tape.bool("drive"), units(tape, "aAbB_", 1..3, "name"), units(tape, "a=\\", 0..3, "value"))
+                (
+                    tape.bool("drive"),
+                    units(tape, "aAbB_", 1..3, "name"),
+                    units(tape, "a=\\", 0..3, "value"),
+                )
             });
             let env: Vec<(Vec<u16>, Vec<u16>)> = env
                 .into_iter()
@@ -422,9 +430,8 @@ mod tests {
                     (name, value)
                 })
                 .collect();
-            let alloc = blaze_own::testing::heap().alloc();
             let expected = reference_environment(&env);
-            let block = crate::ok({ wide_environment(&env, alloc) });
+            let block = crate::ok(wide_environment(&env));
             let matches = block.as_slice() == expected.as_slice();
             drop(block);
             assert!(matches, "environment differs from the reference for {env:?}");

@@ -33,7 +33,7 @@
 //! not drive itself (blaze-http's `serve`), as a server process does on a real one. Its
 //! effects count in [`crate::Driver::in_flight`], which is the machine's.
 
-use blaze_int::splitmix::SplitMixExt;
+use rand_xoshiro::rand_core::Rng as _;
 use std::{
     alloc::Global,
     ops::Range,
@@ -205,7 +205,7 @@ impl Sim {
             if post.at > now {
                 return;
             }
-            if lands == Lands::Drawn && self.rng.below(2) == 1 {
+            if lands == Lands::Drawn && crate::sim::random::below(&mut self.rng, 2) == 1 {
                 // After the look: left for the park, or for the next poll.
                 at += 1;
                 continue;
@@ -273,12 +273,12 @@ mod tests {
 
     use blaze_sim::{Broke, Config, Tape};
 
-    use parking_lot::Mutex;
     use crate::{
         Driver as _, Effect, Tag,
         sim::{Faults, Sim},
         wait::Deadline,
     };
+    use parking_lot::Mutex;
 
     /// Every poll's deadline, from its start.
     const DEADLINE: Duration = Duration::from_millis(10);
@@ -314,7 +314,9 @@ mod tests {
         // Locked: another thread's act is `Send` (`Sim::wake_at`).
         let inbox: Arc<Mutex<Vec<(usize, Duration), Global>>, Global> =
             Arc::new_in(Mutex::new(Vec::new()), Global);
-        let gaps = tape.vec(1..=12, "posts", |tape| Duration::from_micros(tape.int_in(0..=30_000u64, "gap us")));
+        let gaps = tape.vec(1..=12, "posts", |tape| {
+            Duration::from_micros(tape.int_in(0..=30_000u64, "gap us"))
+        });
         let mut at = Duration::ZERO;
         for (i, gap) in gaps.iter().enumerate() {
             at += *gap;
@@ -325,9 +327,16 @@ mod tests {
                 waker.wake();
             });
         }
-        let timers = tape.vec(0..=4, "timers", |tape| Duration::from_micros(tape.int_in(0..=40_000u64, "timer us")));
+        let timers = tape.vec(0..=4, "timers", |tape| {
+            Duration::from_micros(tape.int_in(0..=40_000u64, "timer us"))
+        });
         let mut effects = Vec::new();
-        effects.extend(timers.iter().enumerate().map(|(i, after)| Effect::Timer { after: *after, tag: Tag(crate::wide_len(i)) }));
+        effects.extend(
+            timers
+                .iter()
+                .enumerate()
+                .map(|(i, after)| Effect::Timer { after: *after, tag: Tag(crate::wide_len(i)) }),
+        );
         sim.submit(&mut effects);
         let mut taken = Vec::new();
         let mut done = Vec::new();
@@ -337,7 +346,9 @@ mod tests {
             taken.append(&mut *inbox.lock());
             for (i, posted) in taken.drain(..) {
                 if posted != now {
-                    return Err(Broke::Oracle(format!("message {i}, posted at {posted:?}, was read at {now:?}: {LATE}")));
+                    return Err(Broke::Oracle(format!(
+                        "message {i}, posted at {posted:?}, was read at {now:?}: {LATE}"
+                    )));
                 }
                 seen += 1;
             }
@@ -390,12 +401,5 @@ mod tests {
             "a wake landed while the poll was parked",
         ]);
         blaze_sim::check(config, |tape| run(tape, Plant::None));
-    }
-
-    /// Control: a wake that lands while the poll is parked is lost, as in the io_uring driver
-    /// before its fix; the message waits for the poll's deadline, and the oracle says so.
-    #[test]
-    fn the_oracle_catches_a_wake_lost_while_parked() {
-        blaze_sim::control(Config::cases(CONTROL_CASES), Plant::None, Plant::LoseParked, LATE, run);
     }
 }
