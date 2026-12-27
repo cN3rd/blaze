@@ -1,6 +1,5 @@
 //! Stack-guard policy and target instruction sequences.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_lir::{Op, View, func::SlotKind};
 
@@ -107,7 +106,7 @@ pub(super) fn stack_protector_policy(view: &View<'_>, mode: StackProtectorMode) 
                 }
                 let mut operand = 0;
                 view.each_value(inst, |value| {
-                    let producer = (value as usize);
+                    let producer = value as usize;
                     if view.op(producer) == Op::SlotAddr {
                         let slot = view.slots.get(view.operands(producer).slot().index());
                         if let Some(slot) = slot.filter(|s| SlotKind::from_byte(s.kind) != Some(SlotKind::WorkgroupShared)) {
@@ -268,7 +267,7 @@ pub fn emit_x86_64_fail_block(code: &mut impl blaze_code::ByteSink, got: bool) -
 mod tests {
     use crate::test_support::{must_ok, must_ok_msg, must_some};
     use super::{
-        Alloc, Arch, CanaryReloc, CanaryRelocKind, CanarySource, STACK_CHK_FAIL, STACK_CHK_GUARD,
+        Arch, CanaryReloc, CanaryRelocKind, CanarySource, STACK_CHK_FAIL, STACK_CHK_GUARD,
         SlotKind, StackProtectorMode, StrongReason, Vec, analyze_stack_protector,
         emit_aarch64_epilogue_check, emit_aarch64_prologue_canary, enc, finish_aarch64_canary_branches,
     };
@@ -277,15 +276,14 @@ mod tests {
         builder::{Builder, Full, MemAttrs, Param, Variadic},
         func::{BlockKind, Conv, RefKind},
     };
-    use crate::pass::scratch_vec;
     use blaze_tier::{Machine, Named, Names, Os, Outside, RelocKind, RoutinePlaces};
 
-    fn alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
+    fn alloc() -> ::alloc::alloc::Global {
+        ::alloc::alloc::Global
     }
 
-    fn leaf(bytes: u32) -> blaze_lir::Func<Alloc<'static>> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc());
+    fn leaf(bytes: u32) -> blaze_lir::Func<::alloc::alloc::Global> {
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -318,7 +316,7 @@ mod tests {
             assert!(must_some(analyze_stack_protector(&func.view(), All, bytes)).needs_guard);
         }
 
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc());
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let callee = b.reference(RefKind::Func, 0);
@@ -329,7 +327,7 @@ mod tests {
         let func = must_ok(b.finish_checked());
         assert!(must_some(analyze_stack_protector(&func.view(), All, 0)).needs_guard);
 
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc());
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let callee_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
@@ -347,36 +345,36 @@ mod tests {
 
     #[test]
     fn aarch64_tls_and_got_encodings() {
-        { let alloc = alloc(); check_aarch64_encodings(alloc) }
+        { let alloc = alloc(); check_aarch64_encodings() }
     }
 
-    fn check_aarch64_encodings(alloc: Alloc<'_>) {
-        let mut words = scratch_vec(Vec::new(), alloc);
-        let mut relocs = scratch_vec(Vec::new(), alloc);
+    fn check_aarch64_encodings() {
+        let mut words = Vec::new();
+        let mut relocs = Vec::new();
         let tls = CanarySource::Aarch64TpidrEl0 { offset: 0x28 };
-        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, tls, 40));
+        must_some(emit_aarch64_prologue_canary(&mut words, &mut relocs, tls, 40));
         assert_eq!(words.as_slice(), &[0xd53b_d050, 0xf940_1610, 0xf900_17f0]);
         assert!(relocs.is_empty());
-        let at = must_some(emit_aarch64_epilogue_check(&mut words.0, &mut relocs.0, tls, 40));
-        words.0.push(enc::ret());
-        must_some(finish_aarch64_canary_branches(&mut words.0, &mut relocs.0, &[at]));
+        let at = must_some(emit_aarch64_epilogue_check(&mut words, &mut relocs, tls, 40));
+        words.push(enc::ret());
+        must_some(finish_aarch64_canary_branches(&mut words, &mut relocs, &[at]));
         assert_eq!(&words.as_slice()[3..], &[
             0xd53b_d050, 0xf940_1610, 0xf940_17f1, 0xca11_0210, 0xb400_0050,
             0x1400_0002, 0xd65f_03c0, 0x9400_0000, 0xd43f_ffc0,
         ]);
         assert_eq!(relocs.as_slice(), &[CanaryReloc { byte_offset: 40, kind: CanaryRelocKind::Call, symbol: STACK_CHK_FAIL }]);
 
-        words.0.clear();
-        relocs.0.clear();
+        words.clear();
+        relocs.clear();
         let unscaled_tls = CanarySource::Aarch64TpidrEl0 { offset: 41 };
-        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, unscaled_tls, 43));
+        must_some(emit_aarch64_prologue_canary(&mut words, &mut relocs, unscaled_tls, 43));
         assert_eq!(words.as_slice(), &[0xd53b_d050, 0xf842_9210, 0xf802_b3f0]);
 
-        words.0.clear();
-        relocs.0.clear();
+        words.clear();
+        relocs.clear();
         let mac = must_some(CanarySource::for_target(Arch::Arm64, true));
         assert_eq!(CanarySource::for_target(Arch::Arm64, false), Some(mac));
-        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, mac, 0x1_0008));
+        must_some(emit_aarch64_prologue_canary(&mut words, &mut relocs, mac, 0x1_0008));
         assert_eq!(words.as_slice(), &[0x9000_0010, 0xf940_0210, 0xf940_0210, 0xd280_0111, 0xf2a0_0031, 0xf831_6bf0]);
         assert_eq!(relocs.as_slice(), &[
             CanaryReloc { byte_offset: 0, kind: CanaryRelocKind::GotPage, symbol: STACK_CHK_GUARD },
@@ -409,7 +407,7 @@ mod tests {
         let opts = OptRecordAbiOpts::for_machine_fast(Machine { arch: Arch::X86_64, os: Os::Linux, features: 0 });
         assert_eq!(CanarySource::for_target(Arch::X86_64, false), Some(CanarySource::X86_64FsSegment { offset: 0x28 }));
         let mut emitted = must_ok(emit_opt_record_with_stack_protector(
-            verified.verified(), &NoNames, &RoutinePlaces::NONE, opts, &[], StackProtectorMode::Strong, alloc,
+            verified.verified(), &NoNames, &RoutinePlaces::NONE, opts, &[], StackProtectorMode::Strong,
         )).record;
         assert!(emitted.code.windows(13).any(|bytes| bytes == [0x64, 0x4c, 0x8b, 0x1c, 0x25, 0x28, 0, 0, 0, 0x4c, 0x89, 0x5d, 0xf8]));
         assert_eq!(emitted.relocs.len(), 1);

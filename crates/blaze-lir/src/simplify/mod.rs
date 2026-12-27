@@ -462,9 +462,8 @@ fn set_at<T>(s: &mut [T], i: usize, v: T) {
 
 /// Why a simplify pass made no function. Every variant is a failure (a bug of the pass, or a form
 /// or size it does not take); "the pass does not apply" is never an `Err`: a pass says it with
-/// `Ok` and its stats at zero. `Copy`, so the tiers' errors can carry it whole (blaze-emit
-/// `EmitError::Pass`, blaze-tier `TierError::Pass`).
-#[derive(Debug)]
+/// `Ok` and its stats at zero.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SimplifyError {
     /// A builder the pass drove refused what it was given.
     Build(BuildError),

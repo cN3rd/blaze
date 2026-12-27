@@ -166,9 +166,8 @@ impl Names for ByC {
 #[test]
 fn variadic_stores_precede_the_record_call_site() {
     let func = caller();
-    let heap = blaze_own::testing::heap();
     for isa in [APPLE, LINUX] {
-        let (record, _) = emit_record(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &ByC, &crate::RoutinePlaces::NONE, isa, heap.alloc()).unwrap_or_else(|why| panic!("{isa:?}: {why}"));
+        let (record, _) = emit_record(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &ByC, &crate::RoutinePlaces::NONE, isa).unwrap_or_else(|why| panic!("{isa:?}: {why}"));
         let code: Vec<u32, Global> =
             record.code.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect();
         let calls: Vec<u32, Global> = record
@@ -229,6 +228,6 @@ fn variadic_call_runs_snprintf_on_this_mac() {
         crate::tests::addr_u64(&raw const double),
         0,
     ]);
-    assert_eq!(blaze_own::low_u32(got).cast_signed(), 6, "snprintf returns the characters written, NUL excluded");
+    assert_eq!(got as i32, 6, "snprintf returns the characters written, NUL excluded");
     assert_eq!(&buf[..7], b"42 2.5\0", "C's `%d %.1f` of 42 and 2.5");
 }

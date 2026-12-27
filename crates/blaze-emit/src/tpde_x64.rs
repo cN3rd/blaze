@@ -5,11 +5,7 @@ use alloc::vec::Vec;
 use blaze_code::unwind::Frame;
 use blaze_lir::{Block, ConversionOp, FloatCond, IntCond, LegalOp, Op, Ty, View, Verified};
 use blaze_lir::func::{Conv, Ext, FnAttrs, ParamKind, ParamRec, RefId, Sig, SigId, SigRec};
-use blaze_own::Alloc;
-use blaze_own::Int;
-use blaze_own::cap;
 use blaze_tier::{Emitted, Machine, Names, Reloc, RelocKind, TierError};
-use crate::{ScratchVecGuard, guard_scratch};
 use crate::lower_shared::{ConversionPlan, ConversionReject, ConversionShape, emit_x64_fp_to_i128, i128_to_fp_name};
 use crate::opt::CallMode;
 use crate::opt::enc_x64::{self as x64, Cc, RAX, RBP, RCX, RDI, RDX, RSI, RSP, R10, R11, XReg};
@@ -77,20 +73,20 @@ fn signature(sig: Sig<'_>) -> Result<(X64Abi, bool), Bail> {
 
 // The ABI can leave high bits undefined. Every frame home, including a float
 // passed in a stack slot, holds a zero-extended bit pattern.
-fn receive(code: &mut Vec<u8>, ty: Ty, reg: XReg, dst: i32, alloc: Alloc<'_>) {
+fn receive(code: &mut Vec<u8>, ty: Ty, reg: XReg, dst: i32) {
     if matches!(ty, Ty::F32 | Ty::F64) {
         x64::mov_xmm_to_gpr(&mut *code, ty == Ty::F64, R10, reg);
         x64::store_disp(&mut *code, 8, R10, RBP, dst);
     } else {
-        X64EmitCtx::narrow_x64(&mut *code, reg, ty.bits(64), alloc);
+        X64EmitCtx::narrow_x64(&mut *code, reg, ty.bits(64));
         x64::store_disp(&mut *code, 8, reg, RBP, dst);
     }
 }
 
-fn send_gpr(code: &mut Vec<u8>, p: &ParamRec, reg: XReg, src: i32, alloc: Alloc<'_>) {
+fn send_gpr(code: &mut Vec<u8>, p: &ParamRec, reg: XReg, src: i32) {
     x64::load_disp(&mut *code, 8, reg, RBP, src);
     if Ext::from_byte(p.ext) == Some(Ext::Sext) && Ty(p.ty).bits(64) < 64 {
-        X64EmitCtx::extend_x64(&mut *code, reg, reg, Ty(p.ty).bits(64), true, alloc);
+        X64EmitCtx::extend_x64(&mut *code, reg, reg, Ty(p.ty).bits(64), true);
     }
 }
 
@@ -99,7 +95,6 @@ fn send_gpr(code: &mut Vec<u8>, p: &ParamRec, reg: XReg, src: i32, alloc: Alloc<
 /// are frame homes. R10 is outside both argument banks.
 fn arguments(
     code: &mut Vec<u8>, view: &View<'_>, sig: Sig<'_>, abi: X64Abi, outgoing: Option<&[u32]>,
-    alloc: Alloc<'_>,
 ) -> Result<u32, Bail> {
     let (mut gp, mut fp, mut stack) = (0, 0, 0);
     for (k, p) in sig.params.iter().enumerate() {
@@ -112,16 +107,16 @@ fn arguments(
         match loc {
             X64ArgLoc::Gpr(r) => {
                 if outgoing.is_some() {
-                    send_gpr(code, p, r, slot, alloc);
+                    send_gpr(code, p, r, slot);
                 } else {
-                    receive(code, ty, r, slot, alloc);
+                    receive(code, ty, r, slot);
                 }
             }
             X64ArgLoc::Xmm(r) => {
                 if outgoing.is_some() {
                     x64::load_fp_disp(&mut *code, ty == Ty::F64, r, RBP, slot);
                 } else {
-                    receive(code, ty, r, slot, alloc);
+                    receive(code, ty, r, slot);
                 }
             }
             X64ArgLoc::Stack(off) => {
@@ -130,11 +125,11 @@ fn arguments(
                     tier: blaze_tier::TierName::Fast, what: "x86-64 stack argument displacement",
                 }))?;
                 if outgoing.is_some() {
-                    send_gpr(code, p, R10, slot, alloc);
+                    send_gpr(code, p, R10, slot);
                     x64::store_disp(&mut *code, 8, R10, RSP, disp);
                 } else {
                     x64::load_disp(&mut *code, 8, R10, RBP, disp);
-                    X64EmitCtx::narrow_x64(&mut *code, R10, ty.bits(64), alloc);
+                    X64EmitCtx::narrow_x64(&mut *code, R10, ty.bits(64));
                     x64::store_disp(&mut *code, 8, R10, RBP, slot);
                 }
             }
@@ -169,7 +164,6 @@ fn arguments(
 
 fn results(
     code: &mut Vec<u8>, view: &View<'_>, sig: Sig<'_>, carry: bool, homes: &[i32; 2], returning: bool,
-    alloc: Alloc<'_>,
 ) {
     if carry {
         let &[first, second] = homes;
@@ -177,7 +171,7 @@ fn results(
         let flag = if ok.is_some() { second } else { first };
         if returning {
             if let Some(p) = ok {
-                send_gpr(code, p, RAX, first, alloc);
+                send_gpr(code, p, RAX, first);
             }
             // R10 survives frame teardown. Shift bit zero into CF immediately before RET.
             x64::load_disp(&mut *code, 8, R10, RBP, flag);
@@ -186,7 +180,7 @@ fn results(
             x64::setcc_zext(&mut *code, Cc::B, R10);
             x64::store_disp(&mut *code, 8, R10, RBP, flag);
             if let Some(p) = ok {
-                receive(code, Ty(p.ty), RAX, first, alloc);
+                receive(code, Ty(p.ty), RAX, first);
             }
         }
         return;
@@ -214,11 +208,11 @@ fn results(
             if gp == 1 { RAX } else { RDX }
         };
         if !returning {
-            receive(code, ty, reg, slot, alloc);
+            receive(code, ty, reg, slot);
         } else if float {
             x64::load_fp_disp(&mut *code, ty == Ty::F64, reg, RBP, slot);
         } else {
-            send_gpr(code, p, reg, slot, alloc);
+            send_gpr(code, p, reg, slot);
         }
     }
 }
@@ -226,7 +220,7 @@ fn results(
 /// Reuse the outgoing area for phi copies. All reads precede every write,
 /// including on self edges that permute their own block parameters.
 fn edge(
-    code: &mut Vec<u8>, view: View<'_>, at: usize, patches: &mut cap::Vec<(usize, u32)>,
+    code: &mut Vec<u8>, view: View<'_>, at: usize, patches: &mut alloc::vec::Vec<(usize, u32)>,
     outgoing: &mut u32, next_block: Option<u32>
 ) -> Result<(), Bail> {
     let target = *view.extra.get(at).ok_or(Bail::Abi)?;
@@ -273,28 +267,28 @@ fn edge(
 
 /// Only visit terminators to schedule blocks. Mark on entry (not enqueue)
 /// so sibling cross-edges participate in the DFS finish order.
-fn postorder<'a>(view: View<'_>, alloc: Alloc<'a>) -> Result<ScratchVecGuard<'a, u32>, Bail> {
+fn postorder(view: View<'_>) -> Result<alloc::vec::Vec<u32>, Bail> {
     let mut seen = [false; MAX_BLOCKS];
     let seen = seen.get_mut(..view.blocks()).ok_or(Bail::Limit)?;
-    let mut order = { guard_scratch(cap::Vec::with_capacity(view.blocks()), alloc) };
-    let mut work = { guard_scratch(cap::Vec::with_capacity(view.blocks()), alloc) };
-    work.0.push((0u32, false));
-    while let Some((b, exit)) = work.0.pop() {
+    let mut order = { alloc::vec::Vec::with_capacity(view.blocks()) };
+    let mut work = { alloc::vec::Vec::with_capacity(view.blocks()) };
+    work.push((0u32, false));
+    while let Some((b, exit)) = work.pop() {
         if exit {
-            order.0.push(b);
+            order.push(b);
         } else if !core::mem::replace(seen.get_mut(to_idx(b)).ok_or(Bail::Abi)?, true) {
-            work.0.push((b, true));
+            work.push((b, true));
             blaze_lir::cfg::for_each_succ(&view, b, |succ| {
-                work.0.push((succ, false));
+                work.push((succ, false));
             });
         }
     }
     Ok(order)
 }
 
-pub(crate) fn emit<'a>(
-    func: Verified<'_>, names: &dyn Names, machine: Machine, call_mode: CallMode, alloc: Alloc<'a>,
-) -> Result<Emitted<'a>, Bail> {
+pub(crate) fn emit(
+    func: Verified<'_>, names: &dyn Names, machine: Machine, call_mode: CallMode,
+) -> Result<Emitted, Bail> {
     let view = func.view();
     if view.head.ptr_bits != 64 || view.head.attrs & FnAttrs::NAKED != 0 || view.blocks() == 0 {
         return Err(Bail::Abi);
@@ -304,31 +298,30 @@ pub(crate) fn emit<'a>(
     {
         return Err(Bail::Limit);
     }
-    emit_body(view, names, machine, call_mode, alloc)
+    emit_body(view, names, machine, call_mode)
 }
 
-fn emit_body<'a>(
+fn emit_body(
     view: View<'_>, names: &dyn Names, machine: Machine, call_mode: CallMode,
-    alloc: Alloc<'a>,
-) -> Result<Emitted<'a>, Bail> {
+) -> Result<Emitted, Bail> {
     let sig = view.sig(SigId(view.head.sig));
     let (abi, entry_carry) = signature(sig)?;
     let high_words = view.tys.iter().rposition(|&t| Ty(t) == Ty::I128).map_or(0, |i| i + 1);
     let mut locals = u32_of(view.len() + high_words) * 8;
-    let mut slots = guard_scratch(cap::Vec::<i32>::with_capacity(view.slots.len()), alloc);
+    let mut slots = alloc::vec::Vec::<i32>::with_capacity(view.slots.len());
     for slot in view.slots {
         if slot.align > 4 || slot.size > MAX_FRAME {
             return Err(Bail::Limit);
         }
         // The low address of a downward-growing allocation must be aligned.
         locals = align_u32(locals + slot.size, 1 << slot.align).ok_or(Bail::Limit)?;
-        slots.0.push(-locals.cast_signed());
+        slots.push(-locals.cast_signed());
     }
     if locals > MAX_FRAME {
         return Err(Bail::Limit);
     }
     let mut code = Vec::<u8>::with_capacity(32 + view.len() * 16);
-    let mut out = Emitted::new_in(alloc);
+    let mut out = Emitted::new();
     out.is_x86_64 = true;
     x64::push_r64(&mut code, RBP);
     x64::mov_rr(&mut code, true, RBP, RSP);
@@ -336,27 +329,27 @@ fn emit_body<'a>(
     // edges stream past, so there is no call-site discovery pass.
     x64::alu_ri(&mut code, true, 5, RSP, i32::MAX);
     let frame_at = code.len().checked_sub(4).ok_or(Bail::Limit)?;
-    arguments(&mut code, &view, sig, abi, None, alloc)?;
+    arguments(&mut code, &view, sig, abi, None)?;
     let mut outgoing = 0;
-    let mut second = guard_scratch(cap::Vec::<i32>::new(), alloc);
-    let mut patches = guard_scratch(cap::Vec::<(usize, u32)>::new(), alloc);
-    let mut rows = guard_scratch(cap::Vec::new(), alloc);
+    let mut second = alloc::vec::Vec::<i32>::new();
+    let mut patches = alloc::vec::Vec::<(usize, u32)>::new();
+    let mut rows = alloc::vec::Vec::new();
     let mut entry = [(0usize, 0u32)];
-    let mut table = guard_scratch(cap::Vec::<(usize, u32)>::new(), alloc);
+    let mut table = alloc::vec::Vec::<(usize, u32)>::new();
     let offsets: &mut [(usize, u32)] = if view.blocks() == 1 {
         &mut entry
     } else {
-        table.0.reserve_exact(view.blocks());
+        table.reserve_exact(view.blocks());
         // #3710: source ordinals count original Unreachable terminators, including
         // dead blocks. The DFS and the machine layout can both differ from this order.
         let mut ordinal = 0u32;
         for b in 0..view.blocks() {
-            table.0.push((0usize, ordinal));
+            table.push((0usize, ordinal));
             ordinal += u32::from(view.op(view.terminator(Block(u32_of(b)))) == Op::Unreachable);
         }
         table.as_mut_slice()
     };
-    let order = if view.blocks() == 1 { guard_scratch(cap::Vec::new(), alloc) } else { postorder(view, alloc)? };
+    let order = if view.blocks() == 1 { alloc::vec::Vec::new() } else { postorder(view)? };
     let blocks: &[u32] = if order.is_empty() { &[0u32] } else { order.as_slice() };
     for (index, &b) in blocks.iter().enumerate().rev() {
         let next_block = index.checked_sub(1).and_then(|k| blocks.get(k)).copied();
@@ -378,7 +371,7 @@ fn emit_body<'a>(
                     return Err(Bail::Abi);
                 }
                 let args = view.extra.get(at + 3..at + 3 + callee.params.len()).ok_or(Bail::Abi)?;
-                outgoing = outgoing.max(arguments(&mut code, &view, callee, callee_abi, Some(args), alloc)?);
+                outgoing = outgoing.max(arguments(&mut code, &view, callee, callee_abi, Some(args))?);
                 if op == Op::Call {
                     let rec = view.reference(RefId(*view.extra.get(at).ok_or(Bail::Abi)?));
                     let target = resolve_x64_func(names, rec.place, &mut out, i).map_err(Bail::Error)?;
@@ -389,12 +382,12 @@ fn emit_body<'a>(
                 }
                 if callee.rets.len() == 2 {
                     if second.is_empty() {
-                        second.0.resize(view.len(), 0);
+                        second.resize(view.len(), 0);
                     }
                     locals = align_u32(locals, 8).ok_or(Bail::Limit)? + 8;
                     *second.as_mut_slice().get_mut(i).ok_or(Bail::Abi)? = -locals.cast_signed();
                 }
-                results(&mut code, &view, callee, callee_carry, &[dst, -locals.cast_signed()], false, alloc);
+                results(&mut code, &view, callee, callee_carry, &[dst, -locals.cast_signed()], false);
                 continue;
             }
             if ty == Ty::I128 {
@@ -419,7 +412,7 @@ fn emit_body<'a>(
                 x64::lea_base_disp(&mut code, true, R10, RBP, *slots.as_slice().get(at).ok_or(Bail::Abi)?);
                 x64::store_disp(&mut code, 8, R10, RBP, dst);
             } else if matches!(op, Op::DataAddr | Op::FuncAddr) {
-                crate::opt::x86_64::emit_symbol_addr(&mut code, &mut out, &view, names, i, R10, &mut rows.0, alloc)
+                crate::opt::x86_64::emit_symbol_addr(&mut code, &mut out, &view, names, i, R10, &mut rows)
                     .map_err(Bail::Error)?;
                 x64::store_disp(&mut code, 8, R10, RBP, dst);
             } else if op == Op::Project {
@@ -435,16 +428,16 @@ fn emit_body<'a>(
                 x64::load_disp(&mut code, 8, R10, RBP, from);
                 x64::store_disp(&mut code, 8, R10, RBP, dst);
             } else if op == Op::Jump {
-                edge(&mut code, view, at, &mut patches.0, &mut outgoing, next_block)?;
+                edge(&mut code, view, at, &mut patches, &mut outgoing, next_block)?;
             } else if op == Op::Br {
                 x64::load_disp(&mut code, 8, R10, RBP, home(*view.extra.get(at).ok_or(Bail::Abi)?));
                 x64::test_rr(&mut code, false, R10, R10);
                 let otherwise = x64::jcc_rel32(&mut code, Cc::E);
-                edge(&mut code, view, at + 1, &mut patches.0, &mut outgoing, None)?;
+                edge(&mut code, view, at + 1, &mut patches, &mut outgoing, None)?;
                 let here = code.len();
                 patch_rel32(code.as_mut_slice(), otherwise, here).map_err(Bail::Error)?;
                 let else_at = at + 3 + to_idx(*view.extra.get(at + 2).ok_or(Bail::Abi)?);
-                edge(&mut code, view, else_at, &mut patches.0, &mut outgoing, next_block)?;
+                edge(&mut code, view, else_at, &mut patches, &mut outgoing, next_block)?;
             } else if op == Op::Switch {
                 let v = *view.extra.get(at).ok_or(Bail::Abi)?;
                 let words = to_idx(Ty(*view.tys.get(to_idx(v)).ok_or(Bail::Abi)?).const_words());
@@ -464,18 +457,18 @@ fn emit_body<'a>(
                     x64::mov_imm64(&mut code, R11, key);
                     x64::alu_rr(&mut code, true, 0x39, RAX, R11);
                     let miss = x64::jcc_rel32(&mut code, Cc::Ne);
-                    edge(&mut code, view, pos, &mut patches.0, &mut outgoing, None)?;
+                    edge(&mut code, view, pos, &mut patches, &mut outgoing, None)?;
                     let next = code.len();
                     patch_rel32(code.as_mut_slice(), miss, next).map_err(Bail::Error)?;
                     pos += 2 + to_idx(*view.extra.get(pos + 1).ok_or(Bail::Abi)?);
                 }
-                edge(&mut code, view, at + 1, &mut patches.0, &mut outgoing, next_block)?;
+                edge(&mut code, view, at + 1, &mut patches, &mut outgoing, next_block)?;
             } else if op == Op::Return {
                 let mut homes = [0; 2];
                 for (k, slot) in homes.iter_mut().take(sig.rets.len()).enumerate() {
                     *slot = home(*view.extra.get(at + 1 + k).ok_or(Bail::Abi)?);
                 }
-                results(&mut code, &view, sig, entry_carry, &homes, true, alloc);
+                results(&mut code, &view, sig, entry_carry, &homes, true);
                 if sig.params.first().is_some_and(|p| ParamKind::from_byte(p.kind) == Some(ParamKind::Sret)) {
                     x64::load_disp(&mut code, 8, RAX, RBP, home(0));
                 }
@@ -491,11 +484,11 @@ fn emit_body<'a>(
                 }
                 x64::ret(&mut code);
             } else if op == Op::Unreachable {
-                emit_x64_intrinsic_trap(&mut code, &mut out, Some(offsets.get(to_idx(b)).ok_or(Bail::Abi)?.1), alloc).map_err(Bail::Error)?;
+                emit_x64_intrinsic_trap(&mut code, &mut out, Some(offsets.get(to_idx(b)).ok_or(Bail::Abi)?.1)).map_err(Bail::Error)?;
             } else if op == Op::Trap {
                 x64::ud2(&mut code);
             } else {
-                scalar(&mut code, view, i, machine.features, abi, call_mode, &mut out, alloc)?;
+                scalar(&mut code, view, i, machine.features, abi, call_mode, &mut out)?;
             }
         }
     }
@@ -513,8 +506,8 @@ fn emit_body<'a>(
     Ok(out)
 }
 
-fn relocated_call<'a>(
-    code: &mut Vec<u8>, out: &mut Emitted<'a>, call_mode: CallMode, target: u32
+fn relocated_call(
+    code: &mut Vec<u8>, out: &mut Emitted, call_mode: CallMode, target: u32
 ) {
     let (disp, kind) = match call_mode {
         CallMode::GotSlot => (x64::call_rip_got(&mut *code), RelocKind::GotPc32),
@@ -527,10 +520,9 @@ fn relocated_call<'a>(
 /// The result is always deposited from R10, so bitcasts and selects do not
 /// cross register classes. Win64 uses volatile xmm0..2. Only SysV may
 /// call the compiler-rt i128 helpers and use their extra scratch registers.
-fn scalar<'a>(
+fn scalar(
     code: &mut Vec<u8>, view: View<'_>, i: usize, features: u64, abi: X64Abi,
-    call_mode: CallMode, out: &mut Emitted<'a>,
-    alloc: Alloc<'a>,
+    call_mode: CallMode, out: &mut Emitted,
 ) -> Result<(), Bail> {
     let op = view.op(i);
     let ty = Ty(*view.tys.get(i).ok_or(Bail::Abi)?);
@@ -551,7 +543,7 @@ fn scalar<'a>(
     };
     let sign_extend = |code: &mut Vec<u8>, reg: XReg, n: u32| {
         if n < 64 {
-            X64EmitCtx::extend_x64(&mut *code, reg, reg, n, true, alloc);
+            X64EmitCtx::extend_x64(&mut *code, reg, reg, n, true);
         }
     };
     let alu = |code: &mut Vec<u8>, opcode: u8| -> Result<(), Bail> {
@@ -597,7 +589,7 @@ fn scalar<'a>(
             get(code, R11, arg(0)?);
             x64::load_disp(&mut *code, bytes, R10, R11, arg(1)?.cast_signed());
             if ty == Ty::I1 {
-                X64EmitCtx::narrow_x64(&mut *code, R10, 1, alloc);
+                X64EmitCtx::narrow_x64(&mut *code, R10, 1);
             }
         }
         LegalOp::Store => {
@@ -619,7 +611,7 @@ fn scalar<'a>(
                 x64::mov_imm64(&mut *code, R11, 0x0101_0101_0101_0101);
                 x64::imul_rr(&mut *code, true, RAX, R11);
             }
-            let len = len.truncate_to::<i32>();
+            let len = len as i32;
             let mut off = 0i32;
             for width in [8u8, 4, 2, 1] {
                 while off + i32::from(width) <= len {
@@ -720,7 +712,7 @@ fn scalar<'a>(
         LegalOp::Udiv | LegalOp::Sdiv | LegalOp::Urem | LegalOp::Srem => {
             get(code, RAX, arg(0)?);
             get(code, R11, arg(1)?);
-            emit_scalar_div(code, out, op, bits, alloc).map_err(Bail::Error)?;
+            emit_scalar_div(code, out, op, bits).map_err(Bail::Error)?;
         }
         LegalOp::Shl => shift(code, 4)?,
         LegalOp::Lshr => shift(code, 5)?,
@@ -747,7 +739,7 @@ fn scalar<'a>(
             let double = ty_of(arg(1)?)? == Ty::F64;
             x64::load_fp_disp(&mut *code, double, 0, RBP, home(arg(1)?));
             x64::load_fp_disp(&mut *code, double, 1, RBP, home(arg(2)?));
-            emit_scalar_fcmp(code, double, cond, R10, 0, 1, alloc);
+            emit_scalar_fcmp(code, double, cond, R10, 0, 1);
         }
         LegalOp::Select => {
             get(code, RAX, arg(0)?);
@@ -762,7 +754,7 @@ fn scalar<'a>(
             // and partial counts. Keep RSP fixed by placing its result in RAX.
             let reg = if op == Op::Popcnt && wide && !v3 { RAX } else { R10 };
             get(code, reg, data);
-            emit_scalar_count(code, op, bits, reg, reg, v3, alloc);
+            emit_scalar_count(code, op, bits, reg, reg, v3);
             if reg != R10 {
                 x64::mov_rr(&mut *code, false, R10, reg);
             }
@@ -799,7 +791,7 @@ fn scalar<'a>(
         LegalOp::FminNum | LegalOp::FmaxNum | LegalOp::Fminimum | LegalOp::Fmaximum => {
             x64::load_fp_disp(&mut *code, wide, 0, RBP, home(arg(0)?));
             x64::load_fp_disp(&mut *code, wide, 1, RBP, home(arg(1)?));
-            emit_scalar_minmax(code, op, wide, 0, 0, 1, alloc).map_err(Bail::Error)?;
+            emit_scalar_minmax(code, op, wide, 0, 0, 1).map_err(Bail::Error)?;
             x64::mov_xmm_to_gpr(&mut *code, wide, R10, 0);
         }
         LegalOp::Fma | LegalOp::Fmuladd => {
@@ -840,7 +832,7 @@ fn scalar<'a>(
                 x64::sqrts(&mut *code, wide, 0, 0);
             } else {
                 let has_sse41 = features & (Machine::AVX2 | Machine::AVX512) != 0;
-                emit_scalar_round(code, op, wide, has_sse41, 0, 0, [1, 2], alloc).map_err(Bail::Error)?;
+                emit_scalar_round(code, op, wide, has_sse41, 0, 0, [1, 2]).map_err(Bail::Error)?;
             }
             x64::mov_xmm_to_gpr(&mut *code, wide, R10, 0);
         }
@@ -867,7 +859,7 @@ fn scalar<'a>(
                     if signed {
                         sign_extend(code, R10, src.bits(64));
                     } else {
-                        X64EmitCtx::narrow_x64(&mut *code, R10, src.bits(64), alloc);
+                        X64EmitCtx::narrow_x64(&mut *code, R10, src.bits(64));
                     }
                     if ty == Ty::I128 {
                         if signed {
@@ -902,7 +894,7 @@ fn scalar<'a>(
                         get(code, R10, data);
                         // The shared emitter explicitly clears unsigned high bits
                         // after loading the home, including MOV r10d,r10d for u32.
-                        emit_int_to_fp(code, wide, signed, src.bits(64), 0, R10, alloc).map_err(Bail::Error)?;
+                        emit_int_to_fp(code, wide, signed, src.bits(64), 0, R10).map_err(Bail::Error)?;
                     }
                     x64::mov_xmm_to_gpr(&mut *code, wide, R10, 0);
                 }
@@ -917,13 +909,12 @@ fn scalar<'a>(
                         emit_x64_fp_to_i128(code, signed, double, |buf, name| {
                             let target = out.outside(name);
                             relocated_call(buf, out, call_mode, target);
-                        },
-                        alloc).map_err(Bail::Error)?;
+                        }).map_err(Bail::Error)?;
                         x64::store_disp(&mut *code, 8, RDX, RBP, hi);
                         x64::mov_rr(&mut *code, true, R10, RAX);
                     } else {
                         let in_range = view.flags(i).contains(blaze_lir::Flags::IN_RANGE);
-                        emit_fp_to_integer(code, double, signed, bits, R10, 0, in_range, [0, 1], alloc)
+                        emit_fp_to_integer(code, double, signed, bits, R10, 0, in_range, [0, 1])
                             .map_err(Bail::Error)?;
                     }
                 }
@@ -943,7 +934,7 @@ fn scalar<'a>(
         | LegalOp::TailCall | LegalOp::TailCallIndirect | LegalOp::AsmBr | LegalOp::NonCpu(_) | LegalOp::DynAlloca | LegalOp::StackSave | LegalOp::StackRestore => return Err(Bail::Unsupported(op)),
     }
     if ty.is_int() && bits < 64 && !matches!(op, Op::Icmp | Op::Fcmp | Op::Load | Op::Select | Op::FptoUi | Op::FptoSi) {
-        X64EmitCtx::narrow_x64(&mut *code, R10, bits, alloc);
+        X64EmitCtx::narrow_x64(&mut *code, R10, bits);
     }
     x64::store_disp(&mut *code, 8, R10, RBP, home(u32_of(i)));
     Ok(())
@@ -979,13 +970,12 @@ mod tests {
 
     #[test]
     fn scalar_numeric_conversions_emit_on_both_abis() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut emitted = [false; Op::COUNT];
         let mut check = |op: Op, from: Ty, to: Ty, flags: Flags| {
             let pair = from == Ty::I128 || to == Ty::I128;
             let abis: &[Conv] = if pair { &[Conv::SysV64] } else { &[Conv::SysV64, Conv::Win64] };
             for &conv in abis {
-                let mut b = Builder::<_, Full>::new_in(64, alloc);
+                let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
                 let sig = b.sig(conv, Variadic::No, &[Param::of(from)], &[Param::of(to)]);
                 b.set_signature(sig);
                 let entry = b.create_block(BlockKind::Normal);
@@ -994,7 +984,7 @@ mod tests {
                 let value = b.convert(op, flags, to, input);
                 b.ret(&[value]);
                 let func = must_ok(b.finish_verified());
-                let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl, alloc));
+                let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl));
                 *must_some(emitted.get_mut(usize::from(op.to_byte()))) = true;
                 assert!(out.is_x86_64 && out.traps.is_empty());
                 // Three low homes, plus a high bank ending at the last i128.
@@ -1086,9 +1076,9 @@ mod tests {
     }
 
     fn stack_to_float<'a>(
-        op: Op, float: Ty, alloc: blaze_own::Alloc<'a>,
-    ) -> blaze_lir::VerifiedFunc<blaze_own::Alloc<'a>> {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        op: Op, float: Ty,
+    ) -> blaze_lir::VerifiedFunc<::alloc::alloc::Global> {
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I128); 4], &[Param::of(float)]);
         b.set_signature(sig);
         let [entry, next] = [(); 2].map(|_| b.create_block(BlockKind::Normal));
@@ -1105,9 +1095,8 @@ mod tests {
 
     #[test]
     fn sysv_i128_stack_argument_survives_parallel_edge_before_conversion() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let func = stack_to_float(Op::UitoFp, Ty::F64, alloc);
-        let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot, alloc));
+        let func = stack_to_float(Op::UitoFp, Ty::F64);
+        let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot));
         // High word from [rbp+24] staged through [rsp+24] before the helper.
         assert!(out.code.windows(4).any(|w| w == [0x4c, 0x8b, 0x55, 24]));
         assert!(out.code.windows(5).any(|w| w == [0x4c, 0x89, 0x54, 0x24, 24]));
@@ -1125,7 +1114,6 @@ mod tests {
         use crate::tests::{FUEL, addr_u64};
         use blaze_launch_rt::exec::Executable;
         use blaze_lir::{VerifiedFunc, eval::{self, Outcome, Val}};
-        use blaze_own::Alloc;
 
         // SAFETY: compiler runtime signatures for SysV x86-64. Taking the addresses
         // directly also works when the runtime is linked into the test executable.
@@ -1140,9 +1128,8 @@ mod tests {
             fn __fixunssfti(x: f32) -> u128;
         }
 
-        fn place(func: &VerifiedFunc<Alloc<'_>>, routine: Routine, entry: *const ()) -> Executable {
-            let alloc = blaze_own::testing::heap().alloc();
-            let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot, alloc));
+        fn place(func: &VerifiedFunc<::alloc::alloc::Global>, routine: Routine, entry: *const ()) -> Executable {
+            let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot));
             assert_eq!(out.relocs.len(), 1);
             let r = must_some(out.relocs.first());
             assert_eq!(r.kind, RelocKind::GotPc32);
@@ -1161,14 +1148,13 @@ mod tests {
 
         #[test]
         fn stack_pair_to_float_matches_eval() {
-            let alloc = blaze_own::testing::heap().alloc();
             for (op, float, routine, entry) in [
                 (Op::SitoFp, Ty::F32, Routine::Floattisf, __floattisf as *const ()),
                 (Op::UitoFp, Ty::F32, Routine::Floatuntisf, __floatuntisf as *const ()),
                 (Op::SitoFp, Ty::F64, Routine::Floattidf, __floattidf as *const ()),
                 (Op::UitoFp, Ty::F64, Routine::Floatuntidf, __floatuntidf as *const ()),
             ] {
-                let func = stack_to_float(op, float, alloc);
+                let func = stack_to_float(op, float);
                 let exec = place(&func, routine, entry);
                 // Halfway and one sticky bit beyond it at 2^64 expose a lost low word.
                 let half = if float == Ty::F64 { 1u128 << 11 } else { 1u128 << 40 };
@@ -1180,7 +1166,7 @@ mod tests {
                 ] {
                     let args = [0x1111_2222_3333_4444_5555_6666_7777_8888, 2, 3, x];
                     let [a, b, c, d] = args;
-                    let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args.map(Val::Int), FUEL, alloc))
+                    let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args.map(Val::Int), FUEL, ::alloc::alloc::Global))
                     else { panic!("expected a float result") };
                     let actual = if float == Ty::F64 {
                         // SAFETY: four SysV pairs, last on stack, returning the selected XMM0 width.
@@ -1198,14 +1184,13 @@ mod tests {
 
         #[test]
         fn float_to_pair_matches_saturating_eval() {
-            let alloc = blaze_own::testing::heap().alloc();
             for (op, float, routine, entry) in [
                 (Op::FptoSi, Ty::F32, Routine::Fixsfti, __fixsfti as *const ()),
                 (Op::FptoUi, Ty::F32, Routine::Fixunssfti, __fixunssfti as *const ()),
                 (Op::FptoSi, Ty::F64, Routine::Fixdfti, __fixdfti as *const ()),
                 (Op::FptoUi, Ty::F64, Routine::Fixunsdfti, __fixunsdfti as *const ()),
             ] {
-                let mut b = Builder::<_, Full>::new_in(64, alloc);
+                let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
                 let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(float)], &[Param::of(Ty::I128)]);
                 b.set_signature(sig);
                 let block = b.create_block(BlockKind::Normal);
@@ -1217,7 +1202,7 @@ mod tests {
                 let exec = place(&func, routine, entry);
                 let check = |bits: u64| {
                     let args = [Val::Int(u128::from(bits))];
-                    let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args, FUEL, alloc))
+                    let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args, FUEL, ::alloc::alloc::Global))
                     else { panic!("expected an integer pair") };
                     let actual = if float == Ty::F64 {
                         // SAFETY: the mapping takes f64 in XMM0 and returns the full RDX:RAX pair.
@@ -1249,13 +1234,12 @@ mod tests {
     #[test]
     fn scalar_numeric_conversions_match_eval_at_boundaries() {
         use blaze_lir::eval::{self, Outcome, Val};
-        let alloc = blaze_own::testing::heap().alloc();
         for int in [Ty::I1, Ty::I8, Ty::I16, Ty::I32, Ty::I64] {
             for float in [Ty::F32, Ty::F64] {
                 for op in [Op::SitoFp, Op::UitoFp, Op::FptoSi, Op::FptoUi] {
                     let to_float = matches!(op, Op::SitoFp | Op::UitoFp);
                     let (from, to) = if to_float { (int, float) } else { (float, int) };
-                    let mut b = Builder::<_, Full>::new_in(64, alloc);
+                    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
                     let word = [Param::of(Ty::I64)];
                     let sig = b.sig(Conv::SysV64, Variadic::No, &word, &word);
                     b.set_signature(sig);
@@ -1278,7 +1262,7 @@ mod tests {
                     }
                     b.ret(&[result]);
                     let func = must_ok(b.finish_verified());
-                    let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl, alloc));
+                    let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl));
                     assert!(out.relocs.is_empty());
                     let exec = must_ok(blaze_launch_rt::exec::Executable::new(&out.code, 0));
                     // SAFETY: the live mapping holds the complete SysV u64 -> u64 leaf above.
@@ -1286,7 +1270,7 @@ mod tests {
                     let check = |input: u64| {
                         let args = [Val::Int(u128::from(input))];
                         let Outcome::Returned(vals) = must_ok(
-                            eval::run_in(func.view(), &args, crate::tests::FUEL, alloc),
+                            eval::run_in(func.view(), &args, crate::tests::FUEL, ::alloc::alloc::Global),
                         )
                         else { panic!("expected a conversion result") };
                         assert_eq!(vals.as_slice(), &[Val::Int(u128::from(run(input)))], "{op:?} {int:?} {float:?} {input:#x}");
@@ -1315,9 +1299,8 @@ mod tests {
 
     #[test]
     fn scalar_extrema_saturation_and_high_product_use_baseline() {
-        let alloc = blaze_own::testing::heap().alloc();
         let check = |ty: Ty, op: Op| {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(ty); 2], &[Param::of(ty)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1327,7 +1310,7 @@ mod tests {
             let value = b.binary(op, Flags::NONE, a, c);
             b.ret(&[value]);
             let func = must_ok(b.finish_verified());
-            let out = emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl, alloc)
+            let out = emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl)
                 .unwrap_or_else(|err| panic!("{op:?} {ty:?}: {err:?}"));
             assert!(out.relocs.is_empty() && out.traps.is_empty());
             assert!(out.code.ends_with(&[0x5d, 0xc3]));
@@ -1349,9 +1332,8 @@ mod tests {
 
     #[test]
     fn mixed_call_preserves_argument_positions_and_aligned_home_space() {
-        let alloc = blaze_own::testing::heap().alloc();
         for conv in [Conv::SysV64, Conv::Win64] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let tys = [Ty::I64, Ty::F64, Ty::I64, Ty::F64, Ty::I64];
             let sig = b.sig(conv, Variadic::No, &tys.map(Param::of), &[Param::of(Ty::F64)]);
             b.set_signature(sig);
@@ -1363,7 +1345,7 @@ mod tests {
             b.ret(&[result]);
             let func = must_ok(b.finish_verified());
             for (mode, kind) in [(CallMode::DirectBl, RelocKind::Pc32), (CallMode::GotSlot, RelocKind::GotPc32)] {
-                let out = must_ok(emit(func.verified(), &Callee, BASELINE, mode, alloc));
+                let out = must_ok(emit(func.verified(), &Callee, BASELINE, mode));
                 let code = out.code.as_slice();
                 assert!(out.is_x86_64);
                 assert!(code.starts_with(&[0x55, 0x48, 0x89, 0xe5]));
@@ -1407,9 +1389,8 @@ mod tests {
 
     #[test]
     fn blaze_result_captures_carry_before_narrowing_and_sets_it_after_teardown() {
-        let alloc = blaze_own::testing::heap().alloc();
         for with_value in [false, true] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let pair = [Param::of(Ty::I8), Param::of(Ty::I1)];
             let flag = [Param::of(Ty::I1)];
             let rets: &[Param] = if with_value { &pair } else { &flag };
@@ -1431,7 +1412,7 @@ mod tests {
             }
             let func = must_ok(b.finish_verified());
             for mode in [CallMode::DirectBl, CallMode::GotSlot] {
-                let out = must_ok(emit(func.verified(), &Callee, BASELINE, mode, alloc));
+                let out = must_ok(emit(func.verified(), &Callee, BASELINE, mode));
                 // Five SSA homes and at most one extra result home, no payload copy.
                 assert!(out.frame <= 48);
                 let at = must_ok(usize::try_from(must_some(out.relocs.first()).at));
@@ -1445,9 +1426,8 @@ mod tests {
 
     #[test]
     fn sysv_two_results_use_both_return_registers() {
-        let alloc = blaze_own::testing::heap().alloc();
         for ty in [Ty::I64, Ty::F64] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let pair = [Param::of(ty); 2];
             let sig = b.sig(Conv::SysV64, Variadic::No, &pair, &pair);
             b.set_signature(sig);
@@ -1457,7 +1437,7 @@ mod tests {
             let second = b.param(ty);
             b.ret(&[second, first]);
             let func = must_ok(b.finish_verified());
-            let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot, alloc));
+            let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot));
             if ty == Ty::I64 {
                 assert!(out.code.windows(4).any(|w| w == [0x48, 0x8b, 0x45, 0xf0]));
                 assert!(out.code.windows(4).any(|w| w == [0x48, 0x8b, 0x55, 0xf8]));
@@ -1470,9 +1450,8 @@ mod tests {
 
     #[test]
     fn sret_survives_indirect_call_and_local_slot() {
-        let alloc = blaze_own::testing::heap().alloc();
         for conv in [Conv::SysV64, Conv::Win64] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sret = Param { kind: ParamKind::Sret, ..Param::of(Ty::PTR) };
             let sig = b.sig(conv, Variadic::No, &[sret, Param::of(Ty::PTR)], &[]);
             let callee = b.sig(conv, Variadic::No, &[Param::of(Ty::PTR)], &[]);
@@ -1488,7 +1467,7 @@ mod tests {
             b.store(Flags::NONE, val, dst, 0, MemAttrs::aligned(3));
             b.ret(&[]);
             let func = must_ok(b.finish_verified());
-            let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot, alloc));
+            let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot));
             assert!(out.relocs.is_empty());
             let call = must_some(out.code.windows(2).position(|w| w[0] == 0xff && w[1] & 0x38 == 0x10));
             assert!(out.code[call + 2..].windows(4).any(|w| w == [0x48, 0x8b, 0x45, 0xf8]));
@@ -1497,8 +1476,7 @@ mod tests {
 
     #[test]
     fn narrow_pointer_offset_is_signed() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let ptr = Param::of(Ty::PTR);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[ptr, Param::of(Ty::I8)], &[ptr]);
         b.set_signature(sig);
@@ -1509,15 +1487,14 @@ mod tests {
         let result = b.ptr_add(Flags::NONE, base, offset);
         b.ret(&[result]);
         let func = must_ok(b.finish_verified());
-        let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl, alloc));
+        let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl));
         // movsx r11, r11b; add r10, r11
         assert!(out.code.windows(7).any(|w| w == [0x4d, 0x0f, 0xbe, 0xdb, 0x4d, 0x01, 0xda]));
     }
 
     #[test]
     fn swapping_loop_parameters_patches_a_backward_edge() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I64); 2], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, exit] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -1536,7 +1513,7 @@ mod tests {
         let result = b.param(Ty::I64);
         b.ret(&[result]);
         let func = must_ok(b.finish_verified());
-        let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl, alloc));
+        let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl));
         assert!(out.code.windows(5).enumerate().any(|(at, w)| {
             if w[0] != 0xe9 {
                 return false;
@@ -1548,8 +1525,7 @@ mod tests {
 
     #[test]
     fn trap_ordinals_count_dead_sinks_and_exclude_explicit_traps() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[]);
         b.set_signature(sig);
         let [entry, dead, raw, live] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -1563,18 +1539,18 @@ mod tests {
         b.begin(live);
         b.unreachable();
         let func = must_ok(b.finish_verified());
-        let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot, alloc));
+        let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot));
         let mut sites = out.traps.iter().filter_map(|row| row.site);
         assert_eq!(sites.next(), Some((0, 1)));
         assert_eq!(sites.next(), None);
         let (standalone, stats) = must_ok(emit_with_opt_tier(
-            func.verified(), &Callee, BASELINE, OptTier::FastDev, CallMode::GotSlot, alloc,
+            func.verified(), &Callee, BASELINE, OptTier::FastDev, CallMode::GotSlot,
         ));
         assert!(stats.tpde_stream);
         assert!(standalone.traps.iter().all(|row| row.site.is_none()));
         let source = TrapSource { ordinal: 1, kind: TrapKind::AfterPanic, site: Some((19, 27)), subject: None };
         let record = |sources: &[TrapSource]| emit_opt_record_with_profile(
-            func.verified(), &Callee, &RoutinePlaces::NONE, BASELINE, EmitProfile::Fast, sources, alloc,
+            func.verified(), &Callee, &RoutinePlaces::NONE, BASELINE, EmitProfile::Fast, sources,
         );
         let (recorded, _, _) = must_ok(record(&[source]));
         let row = must_some(recorded.traps.iter().find(|row| row.site == source.site));
@@ -1589,8 +1565,7 @@ mod tests {
 
     #[test]
     fn division_and_source_traps_have_distinct_identities() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I64); 2], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1600,7 +1575,7 @@ mod tests {
         b.binary(Op::Sdiv, Flags::NONE, x, y);
         b.unreachable();
         let func = must_ok(b.finish_verified());
-        let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl, alloc));
+        let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::DirectBl));
         assert_eq!(out.traps.len(), 3);
         assert_eq!(out.traps[0].site, None);
         assert_eq!(out.traps[1].site, None);
@@ -1613,8 +1588,7 @@ mod tests {
 
     #[test]
     fn win64_shadow_space_can_push_frame_past_the_probe_limit() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::Win64, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let callee = b.reference(RefKind::Func, 0);
@@ -1626,15 +1600,14 @@ mod tests {
         b.ret(&[]);
         let func = must_ok(b.finish_verified());
         assert!(matches!(
-            emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot, alloc),
+            emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot),
             Err(TpdeX64Bail::Limit)
         ));
     }
 
     #[test]
     fn variadic_definition_requires_optimizer() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::SysV64, Variadic::Yes, &[Param::of(Ty::I64)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1643,7 +1616,7 @@ mod tests {
         b.ret(&[]);
         let func = must_ok(b.finish_verified());
         assert!(matches!(
-            emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot, alloc),
+            emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot),
             Err(TpdeX64Bail::Abi)
         ));
     }

@@ -81,15 +81,15 @@ impl<A: Allocator> Pass<'_, '_, A> {
     /// The frame size including alignment slack and the offset of the `byval`
     /// copies. Both are final once the last instruction is lowered.
     fn frame_bytes(&self, most_align: u64) -> Result<(u32, u32), EmitError> {
-        let too_large = EmitError::TooLarge { what: "the frame (16 MiB)" };
-        let staging_bytes = self.staging.checked_mul(8).ok_or(too_large)?;
-        let end = self.staging_at.checked_add(staging_bytes).ok_or(too_large)?;
+        let too_large = || EmitError::TooLarge { what: "the frame (16 MiB)" };
+        let staging_bytes = self.staging.checked_mul(8).ok_or(too_large())?;
+        let end = self.staging_at.checked_add(staging_bytes).ok_or(too_large())?;
         let copies = super::byval_range(end, self.byval_most, super::MOST_BYVAL_ALIGN)?;
-        let slack = most_align.checked_sub(16).ok_or(too_large)?;
+        let slack = most_align.checked_sub(16).ok_or(too_large())?;
         let frame = crate::scalar::align_u64(u64::from(copies.end), 16)
-            .and_then(|n| n.checked_add(slack)).ok_or(too_large)?;
+            .and_then(|n| n.checked_add(slack)).ok_or(too_large())?;
         if frame >= FRAME_LIMIT {
-            return Err(too_large);
+            return Err(too_large());
         }
         let Ok(bytes) = u32::try_from(frame) else {
             return Err(EmitError::TooLarge { what: "the aligned frame size in bytes (u32)" });
@@ -110,10 +110,10 @@ impl<A: Allocator> Pass<'_, '_, A> {
         for i in 0..self.byval_fixes.len() {
             let &(at, rd, off) = self.byval_fixes.get(i)
                 .ok_or(EmitError::Record { why: "missing byval address fixup" })?;
-            let too_large = EmitError::TooLarge { what: "a `byval` address fixup" };
-            let to = byval_at.checked_add(off).filter(|&to| to <= frame).ok_or(too_large)?;
+            let too_large = || EmitError::TooLarge { what: "a `byval` address fixup" };
+            let to = byval_at.checked_add(off).filter(|&to| to <= frame).ok_or(too_large())?;
             self.set(at, enc::add_imm(rd, SP, to >> 12, true))?;
-            self.set(at.checked_add(4).ok_or(too_large)?, enc::add_imm(rd, rd, to & 0xfff, false))?;
+            self.set(at.checked_add(4).ok_or(too_large())?, enc::add_imm(rd, rd, to & 0xfff, false))?;
         }
         // Include the saved pair and up to most_align - 16 more bytes of rounding.
         let drop = u64::from(frame).checked_add(most_align)
@@ -123,7 +123,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             self.set(second, enc::sub_imm(SP, SP, frame & 0xfff, false))?;
             return Ok(());
         }
-        let too_far = EmitError::TooLarge { what: "the stack-probe tail past a `b`'s reach (128 MiB)" };
+        let too_far = || EmitError::TooLarge { what: "the stack-probe tail past a `b`'s reach (128 MiB)" };
         if self.out.bytes.len() % 4 != 0 {
             return Err(EmitError::Record { why: "the instructions do not end on a whole word before the stack-probe tail" });
         }
@@ -139,16 +139,16 @@ impl<A: Allocator> Pass<'_, '_, A> {
             self.put(enc_probe::cmp_imm_lsl12(X17, step));
             let back = Field::Imm19
                 .patch(enc::b_cond(Cond::Hs, 0), i64::from(probe_loop) - i64::from(self.here()))
-                .ok_or(too_far)?;
+                .ok_or(too_far())?;
             self.put(back);
         }
         self.put(enc_probe::sub_ext_uxtx(SP, SP, X17));
         if most_align > 16 {
             self.put(enc::str(Size::X, ZR, SP, 0));
         }
-        let resume = Field::Imm26.patch(enc::b(0), i64::from(frame_at) + 8 - i64::from(self.here())).ok_or(too_far)?;
+        let resume = Field::Imm26.patch(enc::b(0), i64::from(frame_at) + 8 - i64::from(self.here())).ok_or(too_far())?;
         self.put(resume);
-        let enter = Field::Imm26.patch(enc::b(0), i64::from(tail) - i64::from(frame_at)).ok_or(too_far)?;
+        let enter = Field::Imm26.patch(enc::b(0), i64::from(tail) - i64::from(frame_at)).ok_or(too_far())?;
         self.set(frame_at, enter)?;
         self.set(second, enc_probe::NOP)?;
         Ok(())

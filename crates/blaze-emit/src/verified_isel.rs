@@ -364,7 +364,7 @@ const _: () = {
     let mut rules = VERIFIED_AARCH64_ISEL_RULES;
     while let Some((r, rest)) = rules.split_first() {
         assert!(!r.name.is_empty());
-        assert!(blaze_own::blaze_int::Cast::<u8, usize>::widen(r.word_count) <= MAX_WORDS_PER_RULE);
+        assert!((r.word_count as usize) <= MAX_WORDS_PER_RULE);
         assert!(bytes_eq(r.lean_proof.as_bytes(), MASTER_LOWERING_THEOREM.as_bytes()));
         let mut others = rest;
         while let Some((other, tail)) = others.split_first() {
@@ -460,7 +460,7 @@ impl fmt::Display for VerifiedIselError {
 #[inline]
 const fn check_gpr(reg: u8) -> Result<enc::Reg, VerifiedIselError> {
     if reg <= MAX_VERIFIED_GPR {
-        Ok(blaze_own::blaze_int::Cast::<u8, u32>::widen(reg))
+        Ok(reg as u32)
     } else {
         Err(VerifiedIselError::InvalidRegister { reg })
     }
@@ -469,7 +469,7 @@ const fn check_gpr(reg: u8) -> Result<enc::Reg, VerifiedIselError> {
 #[inline]
 const fn check_any_reg(reg: u8) -> Result<enc::Reg, VerifiedIselError> {
     if reg <= 31 {
-        Ok(blaze_own::blaze_int::Cast::<u8, u32>::widen(reg))
+        Ok(reg as u32)
     } else {
         Err(VerifiedIselError::InvalidRegister { reg })
     }

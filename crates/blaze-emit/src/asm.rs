@@ -28,11 +28,8 @@ mod table;
 
 use core::{alloc::Allocator, ops::Range};
 
-use blaze_own::Alloc;
-use blaze_own::Int;
-use blaze_own::cap;
 
-use crate::{Code, ScratchVecGuard, guard_scratch};
+use crate::Code;
 
 use crate::{
     Via,
@@ -97,7 +94,7 @@ impl AsmToken {
         for (dst, &src) in bytes.iter_mut().zip(text) {
             *dst = src;
         }
-        AsmToken { bytes, len: len.truncate_to(), cut: text.len() > TOKEN_MOST }
+        AsmToken { bytes, len: len as u8, cut: text.len() > TOKEN_MOST }
     }
 
     /// The kept bytes as text (a token cut inside a character shows up to its last whole one).
@@ -147,7 +144,7 @@ struct Local {
 }
 
 impl Local {
-    fn new(spellings: &mut cap::Vec<u8>, token: &[u8], at: usize, line: u32) -> Self {
+    fn new(spellings: &mut alloc::vec::Vec<u8>, token: &[u8], at: usize, line: u32) -> Self {
         let start = spellings.len();
         spellings.extend_from_slice(token);
         Self { token: start..spellings.len(), at, line }
@@ -170,14 +167,13 @@ impl Local {
 }
 
 /// The template reader of one `asm!` block.
-pub(crate) struct Assembler<'out, 'syms, 's, A: Allocator> {
+pub(crate) struct Assembler<'out, 'syms, A: Allocator> {
     out: &'out mut Code<A>,
     syms: &'syms [SymTarget],
-    sym_sites: ScratchVecGuard<'s, SymSite>,
-    spellings: ScratchVecGuard<'s, u8>,
-    definitions: ScratchVecGuard<'s, Local>,
-    branches: ScratchVecGuard<'s, (Local, Field, u32)>,
-    scratch: Alloc<'s>,
+    sym_sites: alloc::vec::Vec<SymSite>,
+    spellings: alloc::vec::Vec<u8>,
+    definitions: alloc::vec::Vec<Local>,
+    branches: alloc::vec::Vec<(Local, Field, u32)>,
     dialect: Dialect,
     lex: Lex,
     /// A `/` seen in code, not yet known to start a comment.
@@ -192,16 +188,15 @@ pub(crate) struct Assembler<'out, 'syms, 's, A: Allocator> {
     line: u32,
 }
 
-impl<'out, 'syms, 's, A: Allocator> Assembler<'out, 'syms, 's, A> {
-    pub(crate) fn new(dialect: Dialect, out: &'out mut Code<A>, syms: &'syms [SymTarget], scratch: Alloc<'s>) -> Self {
+impl<'out, 'syms, A: Allocator> Assembler<'out, 'syms, A> {
+    pub(crate) fn new(dialect: Dialect, out: &'out mut Code<A>, syms: &'syms [SymTarget]) -> Self {
         Assembler {
             out,
             syms,
-            sym_sites: guard_scratch(cap::Vec::new(), scratch),
-            spellings: guard_scratch(cap::Vec::new(), scratch),
-            definitions: guard_scratch(cap::Vec::new(), scratch),
-            branches: guard_scratch(cap::Vec::new(), scratch),
-            scratch,
+            sym_sites: alloc::vec::Vec::new(),
+            spellings: alloc::vec::Vec::new(),
+            definitions: alloc::vec::Vec::new(),
+            branches: alloc::vec::Vec::new(),
             dialect,
             lex: Lex::Code,
             slash: false,
@@ -222,7 +217,7 @@ impl<'out, 'syms, 's, A: Allocator> Assembler<'out, 'syms, 's, A> {
     }
 
     /// Sort D definitions once, then find each branch's nearest definition in O(log D).
-    pub(crate) fn finish(mut self) -> Result<ScratchVecGuard<'s, SymSite>, AsmError> {
+    pub(crate) fn finish(mut self) -> Result<alloc::vec::Vec<SymSite>, AsmError> {
         if self.slash {
             self.slash = false;
             self.push(b'/')?;
@@ -251,7 +246,7 @@ impl<'out, 'syms, 's, A: Allocator> Assembler<'out, 'syms, 's, A> {
             };
             let target = target.filter(|d| d.number(names) == number)
                 .ok_or_else(|| branch.error(names, "no local label in the requested direction"))?;
-            let delta = target.at.widen_to::<i128>() - branch.at.widen_to::<i128>();
+            let delta = (target.at as i128) - (branch.at as i128);
             let Ok(bytes) = i64::try_from(delta) else {
                 return Err(branch.error(names, "local label displacement exceeds signed 64 bits"));
             };
@@ -320,7 +315,7 @@ impl<'out, 'syms, 's, A: Allocator> Assembler<'out, 'syms, 's, A> {
                         let digits = token.strip_suffix(b":").unwrap_or_default();
                         if !digits.is_empty() && digits.iter().all(u8::is_ascii_digit) {
                             { 
-                                self.definitions.0.push(Local::new(&mut self.spellings.0, token, self.out.bytes.len(), self.statement_line));
+                                self.definitions.push(Local::new(&mut self.spellings, token, self.out.bytes.len(), self.statement_line));
                             };
                             self.len = 0;
                             self.blank = true;
@@ -382,20 +377,20 @@ impl<'out, 'syms, 's, A: Allocator> Assembler<'out, 'syms, 's, A> {
             table::Instruction::Word(word) => self.out.bytes.extend_from_slice(&word.to_le_bytes()),
             table::Instruction::Branch { word, field, target } => {
                 { 
-                    let local = Local::new(&mut self.spellings.0, target, self.out.bytes.len(), line);
-                    self.branches.0.push((local, field, word));
+                    let local = Local::new(&mut self.spellings, target, self.out.bytes.len(), line);
+                    self.branches.push((local, field, word));
                 };
                 self.out.bytes.extend_from_slice(&word.to_le_bytes());
             }
             table::Instruction::SymCall { sym, link } => {
-                let Some(&target) = self.syms.get((sym as usize)) else {
+                let Some(&target) = self.syms.get(sym as usize) else {
                     return Err(AsmError { line, why: "a `sym` operand index out of range", token: AsmToken::of(text) });
                 };
                 let Ok(at) = u32::try_from(self.out.bytes.len()) else {
                     return Err(AsmError { line, why: "assembly past 4 GiB", token: AsmToken::of(text) });
                 };
                 { 
-                    self.sym_sites.0.push(SymSite { at, sym, link });
+                    self.sym_sites.push(SymSite { at, sym, link });
                 };
                 let branch_word = if link { enc::blr(X16) } else { enc::br(X16) };
                 match target {

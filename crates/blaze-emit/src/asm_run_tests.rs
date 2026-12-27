@@ -130,7 +130,7 @@ fn crc32_runs() {
         &[class(AsmOperandKind::InOut, "reg"), class(AsmOperandKind::In, "reg")],
     );
     let cases = [[0xffff_ffff, 0x0123_4567_89ab_cdef, 0, 0], [0, 0, 0, 0], [1, u64::MAX, 0, 0], [0xcafe, 0x8000_0000_0000_0001, 0, 0]];
-    let got_cx = calls(&cx, &cases);
+    let got_cx = calls(&cases);
     for (args, &got) in cases.iter().zip(got_cx.iter()) {
         let want = crc_model(must_ok(u32::try_from(args[0])), args[1], 8, 0x82f6_3b78);
         assert_eq!(got, u64::from(want), "crc32cx {:#x}, {:#x}", args[0], args[1]);
@@ -171,7 +171,7 @@ fn fsqrt_runs() {
         "asm::fsqrt: sqrt(4.0) = {} ({:#x}); sqrt(9.0f32) = {}",
         f64::from_bits(got[0]),
         got[0],
-        f32::from_bits(blaze_own::low_u32(got_s[0]))
+        f32::from_bits(got_s[0] as u32)
     );
 }
 
@@ -264,8 +264,7 @@ fn cmeq_on_vectors_runs() {
         let (a, b) = (a.to_le_bytes(), b.to_le_bytes());
         u64::from_le_bytes(core::array::from_fn(|k| u8::from(a[k] == b[k]) * 0xff))
     };
-    let heap = blaze_own::testing::heap();
-    let (legal, _) = crate::routines::legalized(f.view(), &crate::routines::RoutinePlaces::NONE, heap.alloc())
+    let (legal, _) = crate::routines::legalized(f.view(), &crate::routines::RoutinePlaces::NONE)
         .unwrap_or_else(|why| panic!("an `asm!` block on `u8x16` legalizes: {why}"));
     let legal = must_some_msg(legal, "a function holding vectors is rewritten");
     let got = calls_view(legal.view(), &cases);

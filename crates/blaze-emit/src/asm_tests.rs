@@ -20,9 +20,8 @@ use crate::{
 
 /// The resolved words of one template, or its source diagnostic.
 pub(crate) fn assembled(dialect: Dialect, text: &str) -> Result<Vec<u32>, crate::asm::AsmError> {
-    let heap = blaze_own::testing::heap();
-    let mut code = crate::Code::new_in(heap.alloc());
-    let mut reader = Assembler::new(dialect, &mut code, &[], heap.alloc());
+    let mut code = crate::Code::new_in(::alloc::alloc::Global);
+    let mut reader = Assembler::new(dialect, &mut code, &[]);
     reader.feed(text.as_bytes())?;
     drop(reader.finish()?);
     assert_eq!(code.bytes.len() % 4, 0, "A64 instructions are whole words");
@@ -229,8 +228,7 @@ fn naked_fn_emits_bare_instructions_and_sym_call_site() {
         }
     }
 
-    let heap = blaze_own::testing::heap();
-    let mut b = Builder::<_, Full>::new_in(64, heap.alloc());
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     b.set_attrs(FnAttrs(FnAttrs::NAKED));
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
@@ -251,7 +249,7 @@ fn naked_fn_emits_bare_instructions_and_sym_call_site() {
     b.asm(asm_id, Ty::NONE, &[]);
     b.unreachable();
     let verified = must_ok_msg(b.finish_verified(), "naked LIR verifies");
-    let (record, _called) = must_ok_msg(emit_record(verified.verified(), &OneFn, &blaze_tier::RoutinePlaces::NONE, ISA, heap.alloc()), "naked fn emits record");
+    let (record, _called) = must_ok_msg(emit_record(verified.verified(), &OneFn, &blaze_tier::RoutinePlaces::NONE, ISA), "naked fn emits record");
     // 2 words before bl + 3 words for bl site (adrp+ldr+blr) + 4 words after = 9 words = 36 bytes.
     assert_eq!(record.code.len(), 36, "bare naked instructions only (no prologue/epilogue/brk)");
     assert_eq!(record.relocs.len(), 2, "one GOT reloc pair for `bl {{sym}}`");

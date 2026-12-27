@@ -122,7 +122,7 @@ fn check(exec: &blaze_launch_rt::exec::Executable, n: usize) {
             sa[oa..oa + n].copy_from_slice(&a);
             sb[ob..ob + n].copy_from_slice(&b);
             let (pa, pb) = (crate::tests::addr_u64(sa[oa..].as_ptr()), crate::tests::addr_u64(sb[ob..].as_ptr()));
-            let got = blaze_own::low_u32(run::call(exec, [pa, pb, must_ok(u64::try_from(n)), 0])).cast_signed();
+            let got = (run::call(exec, [pa, pb, must_ok(u64::try_from(n)), 0]) as u32).cast_signed();
             assert_eq!(got.signum(), sign(&a, &b), "n {n} starts ({oa}, {ob}) a {a:x?} b {b:x?}");
         }
     }

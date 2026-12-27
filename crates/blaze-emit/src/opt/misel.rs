@@ -21,7 +21,6 @@
 //!   -> mfunc::mencode (1-pass binary encoding with >32KB branch relaxation + direct MNote relocs/traps)
 //! ```
 
-use blaze_own::cap::VecCompat;
 use blaze_code::record::{
     Held, MOST_PART_ALIGN, OWN_RELRO, PositionRow, Space, Symbol,
     Target, TrapKind, TrapRow, Word,
@@ -31,9 +30,6 @@ use blaze_lir::{
     func::{Conv, DataId, Ext, ParamRec, RefId, RefKind, SigId, SigRec},
     ty::Form,
 };
-use crate::{ScratchVecGuard, guard_scratch, scratch_vec};
-use blaze_own::Alloc;
-use blaze_own::cap;
 use blaze_tier::{
     Arch, CallClobbers, Emitted, Live, LoopHeader, Machine, Named, Names, Os, Outside, Place,
     Poll, Reg, RegSet, Reloc, RelocKind, TierError, TierName,
@@ -279,12 +275,11 @@ const fn default_emit_osr_polls(opts: MIseOpts<'_>) -> bool {
 /// `check_misel_subset -> select_mfunc_ssa -> [debug mverify] -> mopt (pre-RA) -> [debug mverify] ->
 ///  msched (pre-RA) -> [debug mverify] -> mra -> prologue/epilogue -> mopt (post-RA) ->
 ///  edge CSEL -> shrink-wrap -> msched (post-RA) -> mverify (PostRa) -> mencode_preverified`.
-pub fn emit_mfunc_ssa_a64<'a>(
+pub fn emit_mfunc_ssa_a64(
     verified: Verified<'_>,
     names: &dyn Names,
     opts: MIseOpts<'_>,
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, CallClobbers, MIseStats), TierError> {
+) -> Result<(Emitted, CallClobbers, MIseStats), TierError> {
     emit_mfunc_ssa_a64_inner(
         verified,
         names,
@@ -292,18 +287,16 @@ pub fn emit_mfunc_ssa_a64<'a>(
         MiselBranchPgo::None,
         cfg!(debug_assertions),
         default_emit_osr_polls(opts),
-        alloc,
     )
 }
 
 /// Like [`emit_mfunc_ssa_a64`], with explicit control over back-edge OSR poll + loop-map emission.
-pub fn emit_mfunc_ssa_a64_osr<'a>(
+pub fn emit_mfunc_ssa_a64_osr(
     verified: Verified<'_>,
     names: &dyn Names,
     opts: MIseOpts<'_>,
     emit_osr_polls: bool,
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, CallClobbers, MIseStats), TierError> {
+) -> Result<(Emitted, CallClobbers, MIseStats), TierError> {
     emit_mfunc_ssa_a64_inner(
         verified,
         names,
@@ -311,20 +304,18 @@ pub fn emit_mfunc_ssa_a64_osr<'a>(
         MiselBranchPgo::None,
         cfg!(debug_assertions),
         emit_osr_polls && opts.sfi.is_none(),
-        alloc,
     )
 }
 
 /// Compiles verified LIR through the full V3 pure-SSA `MFunc` pipeline using optional PGO branch
 /// weights `branch_weights(src_block, then_target) -> Option<(taken, not_taken)>` to drive
 /// `Ext-TSP` basic-block layout (`compute_block_layout_with_pgo`).
-pub fn emit_mfunc_ssa_a64_with_pgo<'a>(
+pub fn emit_mfunc_ssa_a64_with_pgo(
     verified: Verified<'_>,
     names: &dyn Names,
     opts: MIseOpts<'_>,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, CallClobbers, MIseStats), TierError> {
+) -> Result<(Emitted, CallClobbers, MIseStats), TierError> {
     let pgo = match branch_weights {
         Some(cb) => MiselBranchPgo::Callback(cb),
         None => MiselBranchPgo::None,
@@ -336,7 +327,6 @@ pub fn emit_mfunc_ssa_a64_with_pgo<'a>(
         pgo,
         cfg!(debug_assertions),
         default_emit_osr_polls(opts),
-        alloc,
     )
 }
 
@@ -344,13 +334,12 @@ pub fn emit_mfunc_ssa_a64_with_pgo<'a>(
 /// Inner V3 pipeline driver with explicit `verify_intermediate` control so release builds skip
 /// redundant intermediate `mverify` passes (keeping the mandatory final post-RA `mverify` right
 /// before `mencode_preverified`) while debug builds and causal unit tests can exercise both modes.
-pub(crate) fn emit_mfunc_ssa_a64_with_verify<'a>(
+pub(crate) fn emit_mfunc_ssa_a64_with_verify(
     verified: Verified<'_>,
     names: &dyn Names,
     opts: MIseOpts<'_>,
     verify_intermediate: bool,
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, CallClobbers, MIseStats), TierError> {
+) -> Result<(Emitted, CallClobbers, MIseStats), TierError> {
     emit_mfunc_ssa_a64_inner(
         verified,
         names,
@@ -358,7 +347,6 @@ pub(crate) fn emit_mfunc_ssa_a64_with_verify<'a>(
         MiselBranchPgo::None,
         verify_intermediate,
         default_emit_osr_polls(opts),
-        alloc,
     )
 }
 
@@ -379,13 +367,12 @@ struct DeferredTpdeSplit<'v> {
 ///   loop invariants into callee-saved `X19..=X22`.
 /// - Pass 2 ([`DirectEncodeSink`]) fuses O(1) local greedy register allocation + direct AArch64
 ///   `u32` word encoding straight into [`Emitted<'a>`].
-pub fn emit_tpde_stream_a64<'a>(
+pub fn emit_tpde_stream_a64(
     verified: Verified<'_>,
     names: &dyn Names,
     machine: Machine,
     call_mode: CallMode,
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, TpdeStats), TierError> {
+) -> Result<(Emitted, TpdeStats), TierError> {
     if machine.arch != Arch::Arm64 || machine.os == Os::Device {
         return Err(TierError::Machine { tier: TierName::Fast, machine });
     }
@@ -397,7 +384,7 @@ pub fn emit_tpde_stream_a64<'a>(
             what: "function outside TPDE zero-MFunc streaming subset",
         });
     }
-    let addresses = A64MemOperands::new(view, &[], alloc);
+    let addresses = A64MemOperands::new(view, &[]);
     let view = addresses.as_ref().map_or(view, |a| a.view(view));
     let refuse_fast = |inst: usize, what: &'static str| TierError::Refused {
         tier: TierName::Fast, inst: u32_of(inst), what,
@@ -417,12 +404,12 @@ pub fn emit_tpde_stream_a64<'a>(
     //    lifetime-colored `pack_slots` for multi-slot frames > 1 KiB so JIT Tier-0 functions
     //    reuse disjoint/dead local slots instead of bloating stack frames past macOS's 8 MiB limit.
     let (slot_off, stack_bytes, _) =
-        layout_local_slots(view, 0, crate::pass::FRAME_LIMIT, TierName::Fast, alloc)?;
+        layout_local_slots(view, 0, crate::pass::FRAME_LIMIT, TierName::Fast)?;
 
     // 2. Pass 1: loop-contiguous RPO + coarse liveness + X19..=X22 innermost-loop φ pinning.
-    let mut plan = TpdeLivenessPlan::analyze_lir(view, alloc);
+    let mut plan = TpdeLivenessPlan::analyze_lir(view);
     let copy_plan_column = |column: &[u32]| {
-        scratch_vec(<[_]>::to_vec(column), alloc)
+        <[_]>::to_vec(column)
     };
     let rpo_order = copy_plan_column(plan.rpo_order.as_slice());
     let block_preds = copy_plan_column(plan.block_preds.as_slice());
@@ -435,13 +422,13 @@ pub fn emit_tpde_stream_a64<'a>(
     // 3. Linear pre-scan of inline constants (`Iconst`/`IconstWide`/`Null`/`Uninit`) and
     //    same-block single-use `Icmp` -> `Br` fusions (no `MFunc` allocation).
     let n_insts = view.len();
-    let mut const_u64 = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(None::<u64>, n_insts)), alloc) };
-    let mut fused_cmp = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u8, n_insts)), alloc) };
-    let mut unreach_ords = guard_scratch(cap::Vec::new(), alloc);
+    let mut const_u64 = { alloc::vec::Vec::from_iter(core::iter::repeat_n(None::<u64>, n_insts)) };
+    let mut fused_cmp = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u8, n_insts)) };
+    let mut unreach_ords = alloc::vec::Vec::new();
     let mut next_unreach = 0u32;
     // The pair's LIR id holds its low word. Only field-one projections
     // consume the separate CSET result. Count these before allocating either.
-    let mut pair_flags = guard_scratch(cap::Vec::<(u32, Option<VReg>)>::new(), alloc);
+    let mut pair_flags = alloc::vec::Vec::<(u32, Option<VReg>)>::new();
     for inst in 0..n_insts {
         let op = view.op(inst);
         let mut o = view.operands(inst);
@@ -450,7 +437,7 @@ pub fn emit_tpde_stream_a64<'a>(
             let pair = o.value().index();
             if o.imm() == 1 {
                 if pair_flags.is_empty() {
-                    pair_flags.0.resize(n_insts, (0, None));
+                    pair_flags.resize(n_insts, (0, None));
                 }
                 let (flags, _) = pair_flags.as_mut_slice().get_mut(pair)
                     .ok_or_else(|| refuse_fast(inst, "missing projected pair"))?;
@@ -463,7 +450,7 @@ pub fn emit_tpde_stream_a64<'a>(
         }
         if op == Op::Unreachable {
             if unreach_ords.is_empty() {
-                unreach_ords.0.resize(n_insts, NONE_U32);
+                unreach_ords.resize(n_insts, NONE_U32);
             }
             set(unreach_ords.as_mut_slice(), inst, next_unreach);
             next_unreach += 1;
@@ -483,9 +470,9 @@ pub fn emit_tpde_stream_a64<'a>(
     // A trap on the sole default edge reports the discriminant in X9. Keep
     // that extra read live across the switch, including the last comparison.
     let switch_defaults = if unreach_ords.is_empty() {
-        guard_scratch(cap::Vec::new(), alloc)
+        alloc::vec::Vec::new()
     } else {
-        crate::pass::frame::sole_switch_defaults(view, alloc)
+        crate::pass::frame::sole_switch_defaults(view)
     };
     let trap_discriminant = |block: usize| {
         let term = at(switch_defaults.as_slice(), block, NONE_U32);
@@ -526,17 +513,16 @@ pub fn emit_tpde_stream_a64<'a>(
         plan,
         stack_bytes,
         emit_frame: true,
-        alloc,
     })?;
     let n_blocks = view.blocks();
-    let mut mblocks = { scratch_vec(cap::Vec::with_capacity(n_blocks), alloc) };
+    let mut mblocks = { alloc::vec::Vec::with_capacity(n_blocks) };
     for b in 0..n_blocks {
-        mblocks.0.push(sink.new_block(align_block(b)));
+        mblocks.push(sink.new_block(align_block(b)));
     }
 
     // Helper closure: resolve a LIR `Value` to `MReg` (folding `0` to `XZR` when allowed and
     // materializing non-zero constants into a 1-use temporary `VReg` so they never spill).
-    let get_val = |sink: &mut DirectEncodeSink<'a>,
+    let get_val = |sink: &mut DirectEncodeSink,
                    val: Value,
                    allow_xzr: bool|
      -> Result<MReg, TierError> {
@@ -552,7 +538,7 @@ pub fn emit_tpde_stream_a64<'a>(
         Ok(MReg::V(VReg(val.0)))
     };
 
-    let arithmetic_regs = |sink: &mut DirectEncodeSink<'a>, a: Value, b: Value,
+    let arithmetic_regs = |sink: &mut DirectEncodeSink, a: Value, b: Value,
                            imm: Option<u64>, allow_zr: bool| -> Result<(MReg, MReg), TierError> {
         let ar = get_val(sink, a, imm.is_none() && allow_zr)?;
         let br = if imm.is_some() { MReg::XZR } else { get_val(sink, b, allow_zr)? };
@@ -560,7 +546,7 @@ pub fn emit_tpde_stream_a64<'a>(
     };
 
     // A materialized comparison and a fused branch use the same flag producer.
-    let emit_cmp = |sink: &mut DirectEncodeSink<'a>, next_vflag: &mut u32,
+    let emit_cmp = |sink: &mut DirectEncodeSink, next_vflag: &mut u32,
                     ic: IntCond, a: Value, b: Value, rhs: Option<u64>, bits: u32| {
         let narrow_signed = bits < 32 && crate::pass::is_signed(ic);
         let imm = rhs.filter(|&c| !narrow_signed && encode_add_sub_imm12(c & bit_mask(bits)).is_some());
@@ -570,13 +556,13 @@ pub fn emit_tpde_stream_a64<'a>(
     };
 
     // Jump, folded branch and split edges all copy live parameters before transferring control.
-    let emit_edge = |sink: &mut DirectEncodeSink<'a>,
+    let emit_edge = |sink: &mut DirectEncodeSink,
                      target_blk: Block,
                      args: blaze_lir::op::Values<'_>,
                      branch: Option<MBlock>,
-                     out: &mut ScratchVecGuard<'a, (MReg, MReg)>|
+                     out: &mut alloc::vec::Vec<(MReg, MReg)>|
      -> Result<(), TierError> {
-        out.0.clear();
+        out.clear();
         for (param_inst, arg_val) in view.params(target_blk).zip(args.iter()) {
             if at(use_count.as_slice(), param_inst, 0) == 0 {
                 continue;
@@ -587,7 +573,7 @@ pub fn emit_tpde_stream_a64<'a>(
             let dst = MReg::V(VReg(p_u32));
             let src = get_val(sink, arg_val, true)?;
             if dst != src {
-                {  out.0.push((dst, src)); }
+                {  out.push((dst, src)); }
             }
         }
         if !out.is_empty() {
@@ -633,10 +619,10 @@ pub fn emit_tpde_stream_a64<'a>(
     //    canonical `<S: MInstSink>` primitives into `DirectEncodeSink`.
     let has_cssc = (machine.features & Machine::CSSC) != 0;
     let mut dummy_vflag: u32 = 0;
-    let mut scratch_pairs = { scratch_vec(cap::Vec::with_capacity(16), alloc) };
-    let mut deferred_splits = { scratch_vec(cap::Vec::with_capacity(8), alloc) };
-    let mut data_offsets = guard_scratch(cap::Vec::new(), alloc);
-    let outgoing = |sink: &mut DirectEncodeSink<'a>, value: Value, param: &ParamRec| {
+    let mut scratch_pairs = { alloc::vec::Vec::with_capacity(16) };
+    let mut deferred_splits = { alloc::vec::Vec::with_capacity(8) };
+    let mut data_offsets = alloc::vec::Vec::new();
+    let outgoing = |sink: &mut DirectEncodeSink, value: Value, param: &ParamRec| {
         let src = get_val(sink, value, true)?;
         emit_abi_value_sink(sink, src, param)
     };
@@ -651,7 +637,7 @@ pub fn emit_tpde_stream_a64<'a>(
         };
         // Keep a borrowed argument slice for each split. Re-decoding a switch
         // to find each case again would cost quadratic time.
-        let mut resolve_edge = |sink: &mut DirectEncodeSink<'a>, target| {
+        let mut resolve_edge = |sink: &mut DirectEncodeSink, target| {
             let tgt: blaze_lir::op::Target<'_> = target;
             let target_mblk = at(mblocks.as_slice(), tgt.block.index(), MBlock(0));
             let needs_copy = view.params(tgt.block).zip(tgt.args.iter()).any(|(param, arg)| {
@@ -661,7 +647,7 @@ pub fn emit_tpde_stream_a64<'a>(
                 return (target_mblk, next_lir_blk == Some(tgt.block.0));
             }
             let split_blk = sink.new_block(false);
-            deferred_splits.0.push(DeferredTpdeSplit { split_blk, target: tgt, target_mblk });
+            deferred_splits.push(DeferredTpdeSplit { split_blk, target: tgt, target_mblk });
             (split_blk, false)
         };
         sink.begin_block(at(mblocks.as_slice(), bi, MBlock(0)), align_block(bi))?;
@@ -730,10 +716,10 @@ pub fn emit_tpde_stream_a64<'a>(
                         Some(RefKind::Vtable) => (Outside::Vtable(place), Space::Vtable, false),
                         Some(RefKind::Data) => {
                             if data_offsets.is_empty() {
-                                data_offsets.0.resize(view.datas.len(), None);
+                                data_offsets.resize(view.datas.len(), None);
                             }
                             let off = super::lir_helpers::place_data_row(
-                                place, &view, names, data_offsets.as_mut_slice(), sink.emitted_mut(), inst, alloc,
+                                place, &view, names, data_offsets.as_mut_slice(), sink.emitted_mut(), inst,
                             ).map_err(fast_error)?;
                             emit_relro_addr_sink(&mut sink, dst, off)?;
                             continue;
@@ -1058,7 +1044,7 @@ pub fn emit_tpde_stream_a64<'a>(
                     let sig = view.sig(o.sig());
                     let args = o.values();
 
-                    scratch_pairs.0.clear();
+                    scratch_pairs.clear();
                     let mut abi = AbiWalk::new(machine.os, false);
                     for (arg_val, param) in args.iter().zip(sig.params) {
                         let plan = abi.next_param(param, view.param_facts)
@@ -1070,14 +1056,14 @@ pub fn emit_tpde_stream_a64<'a>(
                             return Err(refuse_fast(inst, "TPDE call argument outside GPR bank"));
                         };
                         let sr = outgoing(&mut sink, arg_val, param)?;
-                        {  scratch_pairs.0.push((MReg::gpr(reg), sr)); }
+                        {  scratch_pairs.push((MReg::gpr(reg), sr)); }
                     }
                     // Copy the indirect target simultaneously with the arguments. It may
                     // live in an argument register, and no reload may clobber staged args.
                     let indirect = MReg::gpr(14);
                     if let CallCallee::Indirect(value) = callee {
                         let target = get_val(&mut sink, value, false)?;
-                        {  scratch_pairs.0.push((indirect, target)); }
+                        {  scratch_pairs.push((indirect, target)); }
                     }
                     if !scratch_pairs.is_empty() {
                         sink.emit_parallel_copy(scratch_pairs.as_slice(), MInstFlags::NONE)?;
@@ -1352,38 +1338,37 @@ pub fn emit_tpde_stream_a64<'a>(
 
 /// Both tiers color large frames. Only the SSA path reserves an outgoing call area and
 /// checks the maximum alignment for frame realignment.
-fn layout_local_slots<'a>(
+fn layout_local_slots(
     view: View<'_>,
     start: u32,
     limit: u64,
     tier: TierName,
-    alloc: Alloc<'a>,
-) -> Result<(ScratchVecGuard<'a, u32>, u32, u64), TierError> {
+) -> Result<(alloc::vec::Vec<u32>, u32, u64), TierError> {
     let too_large = || TierError::TooLarge { tier, what: "local stack slots" };
     let raw_slot_bytes: u64 = view.slots.iter().map(|s| u64::from(s.size)).sum();
     if view.slots.len() > 1 && raw_slot_bytes > 1024 {
-        let packed = crate::pass::frame::pack_slots(view, u64::from(start), limit, alloc)
+        let packed = crate::pass::frame::pack_slots(view, u64::from(start), limit)
             .map_err(|err| super::slot_error(tier, err))?;
         let Ok(end) = u32::try_from(packed.end) else {
             return Err(TierError::TooLarge { tier, what: "packed stack end exceeds u32" });
         };
         return Ok((packed.slot_at, end, packed.most_align));
     }
-    let mut offsets = { scratch_vec(cap::Vec::with_capacity(view.slots.len()), alloc) };
+    let mut offsets = { alloc::vec::Vec::with_capacity(view.slots.len()) };
     let mut cursor = start;
     let mut most_align = 16u32;
     for slot in view.slots {
         let align = 1u32 << u32::from(slot.align);
         most_align = most_align.max(align);
         let off = align_up_u32(cursor, align).ok_or_else(too_large)?;
-        offsets.0.push(off);
+        offsets.push(off);
         cursor = off.checked_add(slot.size).ok_or_else(too_large)?;
     }
     Ok((offsets, cursor, u64::from(most_align)))
 }
 
 /// A 32-bit move clears the upper word. Smaller scalar values also need a mask.
-fn emit_narrow_copy<'a, S: MInstSink<'a>>(
+fn emit_narrow_copy<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     src: MReg,
@@ -1427,15 +1412,14 @@ fn scalar_logical_imm(kind: LogicalKind, c: u64, bits: u32) -> bool {
         || enc::logical_imm(masked, if wide { 64 } else { 32 }).is_some()
 }
 
-fn emit_mfunc_ssa_a64_inner<'a>(
+fn emit_mfunc_ssa_a64_inner(
     verified: Verified<'_>,
     names: &dyn Names,
     opts: MIseOpts<'_>,
     pgo: MiselBranchPgo<'_>,
     verify_intermediate: bool,
     emit_osr_polls: bool,
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, CallClobbers, MIseStats), TierError> {
+) -> Result<(Emitted, CallClobbers, MIseStats), TierError> {
     let view = verified.view();
 
     // 1. Strict upfront subset validation (zero silent fallbacks, Rules 3 & 4).
@@ -1445,23 +1429,23 @@ fn emit_mfunc_ssa_a64_inner<'a>(
 
     // 2. Block layout: RPO in fast/SFI mode; static BlockFreq in full opt mode.
     let layout = if fast_or_sfi {
-        compute_fast_block_layout(&view, alloc)
+        compute_fast_block_layout(&view)
     } else {
         match pgo {
-            MiselBranchPgo::None => compute_block_layout(&view, alloc),
-            MiselBranchPgo::Callback(cb) => compute_block_layout_with_pgo(&view, Some(cb), alloc),
+            MiselBranchPgo::None => compute_block_layout(&view),
+            MiselBranchPgo::Callback(cb) => compute_block_layout_with_pgo(&view, Some(cb)),
         }
     };
 
     // 3. Pure SSA VReg + explicit VFlag + ParallelCopy instruction selection.
-    let mut sel = select_mfunc_ssa(&view, names, &layout, opts, emit_osr_polls, alloc)?;
+    let mut sel = select_mfunc_ssa(&view, names, &layout, opts, emit_osr_polls)?;
     let has_osr_loops = !sel.osr_headers.is_empty();
 
     // 4 & 5. Pre-RA SSA optimization & loop-recurrence scheduling (skipped in fast/SFI mode;
     // unwind CFG edges are still wired before `allocate_mfunc`).
     let (mopt_pre, msched_pre) = if fast_or_sfi {
         if !sel.unwind_entries.is_empty() {
-            add_unwind_cfg_edges(&mut sel.mfunc, sel.unwind_entries.as_slice(), alloc);
+            add_unwind_cfg_edges(&mut sel.mfunc, sel.unwind_entries.as_slice());
         }
         (MOptStats::default(), MSchedStats::default())
     } else {
@@ -1470,16 +1454,16 @@ fn emit_mfunc_ssa_a64_inner<'a>(
             mverify(&sel.mfunc).map_err(|e| mverify_refusal(VerifyStage::Selected, e, Some(&sel.origin)))?;
         }
         let target_model = TargetModel::from_machine(opts.machine);
-        let mopt_pre = optimize_mfunc(&mut sel.mfunc, alloc);
+        let mopt_pre = optimize_mfunc(&mut sel.mfunc);
         if !sel.unwind_entries.is_empty() {
-            add_unwind_cfg_edges(&mut sel.mfunc, sel.unwind_entries.as_slice(), alloc);
+            add_unwind_cfg_edges(&mut sel.mfunc, sel.unwind_entries.as_slice());
         }
         // `mopt` renumbers instructions: from here an `MInst` names no LIR instruction.
         if verify_intermediate {
             mverify_runs += 1;
             mverify(&sel.mfunc).map_err(|e| mverify_refusal(VerifyStage::AfterMoptPre, e, None))?;
         }
-        let msched_pre = schedule_mfunc(&mut sel.mfunc, target_model, alloc);
+        let msched_pre = schedule_mfunc(&mut sel.mfunc, target_model);
         if verify_intermediate {
             mverify_runs += 1;
             mverify(&sel.mfunc).map_err(|e| mverify_refusal(VerifyStage::AfterMschedPre, e, None))?;
@@ -1489,7 +1473,7 @@ fn emit_mfunc_ssa_a64_inner<'a>(
 
     // 6. Extract per-call IPRA CallClobbers from attached `MNoteKind::CallClobbers` notes
     //    (invariant across pre-RA `mopt` block relocations/pruning and `msched` reordering).
-    let mfunc_call_clobbers = bind_call_clobbers(&sel.mfunc, alloc)?;
+    let mfunc_call_clobbers = bind_call_clobbers(&sel.mfunc)?;
 
     // 7. Linear-time SSA register allocation (fast single-pass bitmask scan in fast/SFI mode;
     // remat, cold-exit split, coalescing, IPRA, X29 leaf, ParallelCopy in full opt mode).
@@ -1514,9 +1498,9 @@ fn emit_mfunc_ssa_a64_inner<'a>(
     // `mra`'s input check is the first check of the selection's output.
     let mra_origin = if fast_or_sfi { Some(&sel.origin) } else { None };
     let mra_out = if fast_or_sfi {
-        allocate_mfunc_fast(&mut sel.mfunc, mra_opts, alloc)
+        allocate_mfunc_fast(&mut sel.mfunc, mra_opts)
     } else {
-        allocate_mfunc(&mut sel.mfunc, mra_opts, alloc)
+        allocate_mfunc(&mut sel.mfunc, mra_opts)
     }
     .map_err(|e| map_mra_err(e, fast_or_sfi, mra_origin))?;
     // Even without spills, the dynamic frame restores SP from X28 in the epilogue.
@@ -1537,7 +1521,6 @@ fn emit_mfunc_ssa_a64_inner<'a>(
         sel.ret_gpr_mask,
         sel.ret_fp_mask,
         sel.incoming_stack_params.as_slice(),
-        alloc,
     )?;
 
     // 9. Post-RA peepholes, edge lowering, shrink-wrapping, and macro-op cmp+b.cc scheduling
@@ -1551,12 +1534,12 @@ fn emit_mfunc_ssa_a64_inner<'a>(
         )
     } else {
         let target_model = TargetModel::from_machine(opts.machine);
-        let mopt_post = optimize_mfunc(&mut sel.mfunc, alloc);
+        let mopt_post = optimize_mfunc(&mut sel.mfunc);
         // OSR headers are external entries that the machine CFG does not represent.
         let edge_csel = if has_osr_loops {
             EdgeCselStats::default()
         } else {
-            optimize_edge_csel_post_ra(&mut sel.mfunc, alloc)
+            optimize_edge_csel_post_ra(&mut sel.mfunc)
         };
         // The unwind record describes one canonical prologue at function entry. It cannot
         // describe a frame whose presence varies by path.
@@ -1564,11 +1547,11 @@ fn emit_mfunc_ssa_a64_inner<'a>(
             if !has_osr_loops && frame_info.layout.unwind_frame().is_none() && !sel.has_dyn_alloca
                 && sel.most_slot_align <= 16
             {
-                shrink_wrap_mfunc(&mut sel.mfunc, alloc)
+                shrink_wrap_mfunc(&mut sel.mfunc)
             } else {
                 ShrinkWrapStats::default()
             };
-        let msched_post = schedule_mfunc(&mut sel.mfunc, target_model, alloc);
+        let msched_post = schedule_mfunc(&mut sel.mfunc, target_model);
         (mopt_post, edge_csel, shrink_wrap, msched_post)
     };
 
@@ -1581,7 +1564,6 @@ fn emit_mfunc_ssa_a64_inner<'a>(
             sfi,
             #[cfg(feature = "sfi")]
             &mut metering,
-            alloc,
         )?;
         clobbers.clobbered = clobbers.clobbered.union(sfi_writes);
     }
@@ -1594,7 +1576,6 @@ fn emit_mfunc_ssa_a64_inner<'a>(
         &sel.mfunc,
         #[cfg(feature = "sfi")]
         metering,
-        alloc,
     )
     .map_err(map_encode_err)?;
 
@@ -1618,7 +1599,6 @@ fn emit_mfunc_ssa_a64_inner<'a>(
         sel.slot_off.as_slice(),
         sel.osr_poll_target,
         view.len(),
-        alloc,
     )?;
 
     let stats = MIseStats {
@@ -1641,15 +1621,15 @@ fn emit_mfunc_ssa_a64_inner<'a>(
 /// and a `NONE_U32` row where code no single LIR instruction owns begins (a block's entry copies,
 /// the tail's edge-split and trap blocks). True of the selection's numbering only: a pass that
 /// renumbers instructions (`mopt`, `msched`, `mra`'s rewrite) ends it.
-pub(super) struct LirOrigin<'a> {
-    rows: ScratchVecGuard<'a, (u32, u32)>,
+pub(super) struct LirOrigin {
+    rows: alloc::vec::Vec<(u32, u32)>,
 }
 
-impl LirOrigin<'_> {
+impl LirOrigin {
     /// Code from machine instruction `at` on was selected for LIR instruction `lir` (or for none:
     /// `NONE_U32`).
     fn mark(&mut self, at: usize, lir: u32) {
-        {  self.rows.0.push((u32_of(at).unwrap_or(u32::MAX), lir)); }
+        {  self.rows.push((u32_of(at).unwrap_or(u32::MAX), lir)); }
     }
 
     /// The LIR instruction machine instruction `m` was selected for, where one was.
@@ -1781,7 +1761,7 @@ const fn mverify_inst(err: MVerifyError) -> Option<MInst> {
 /// `err`, met at `stage`, as `misel`'s refusal: the stage and the variant named, and the LIR
 /// instruction the machine instruction it names was selected for when `origin` still numbers
 /// the function's instructions.
-pub(super) fn mverify_refusal(stage: VerifyStage, err: MVerifyError, origin: Option<&LirOrigin<'_>>) -> TierError {
+pub(super) fn mverify_refusal(stage: VerifyStage, err: MVerifyError, origin: Option<&LirOrigin>) -> TierError {
     let inst = match (origin, mverify_inst(err)) {
         (Some(origin), Some(m)) => origin.lir_inst_of(m),
         (None, _) | (Some(_), None) => None,
@@ -1792,7 +1772,7 @@ pub(super) fn mverify_refusal(stage: VerifyStage, err: MVerifyError, origin: Opt
 /// `mra`'s refusal as `misel`'s, every variant named. `origin` is the selection's numbering when
 /// no pass renumbered the function before `mra` (fast mode): a variant naming an input `MInst`
 /// then names the LIR instruction it was selected for.
-pub(super) fn map_mra_err(err: MRaError, fast_mode: bool, origin: Option<&LirOrigin<'_>>) -> TierError {
+pub(super) fn map_mra_err(err: MRaError, fast_mode: bool, origin: Option<&LirOrigin>) -> TierError {
     let at = |m: MInst| origin.and_then(|o| o.lir_inst_of(m));
     let refused = |inst: Option<u32>, what: &'static str| TierError::Refused { tier: TIER, inst, what };
     match err {
@@ -2099,7 +2079,7 @@ pub(super) fn plan_a64_conversion(
     Ok(plan)
 }
 
-fn emit_parallel_copy(mfunc: &mut MFunc<'_>, pairs: &[(MReg, MReg)]) -> Result<(), TierError> {
+fn emit_parallel_copy(mfunc: &mut MFunc, pairs: &[(MReg, MReg)]) -> Result<(), TierError> {
     mfunc.try_push_parallel_copy(pairs, MInstFlags::NONE)
         .ok_or(TierError::TooLarge { tier: TIER, what: "misel: parallel copy exceeds encoding limits" })?;
     Ok(())
@@ -3011,18 +2991,18 @@ pub(crate) fn check_misel_subset(
 // -----------------------------------------------------------------------------
 
 /// Deduplicated external target & C-name table built during selection.
-pub(super) struct TargetTable<'a> {
-    pub(super) targets: ScratchVecGuard<'a, Target>,
-    pub(super) names: ScratchVecGuard<'a, (Symbol, u32, u32)>,
-    pub(super) text: ScratchVecGuard<'a, u8>,
+pub(super) struct TargetTable {
+    pub(super) targets: alloc::vec::Vec<Target>,
+    pub(super) names: alloc::vec::Vec<(Symbol, u32, u32)>,
+    pub(super) text: alloc::vec::Vec<u8>,
 }
 
-impl<'a> TargetTable<'a> {
-    pub(super) fn new(alloc: Alloc<'a>) -> Self {
+impl TargetTable {
+    pub(super) fn new() -> Self {
         Self {
-            targets: guard_scratch(alloc::vec::Vec::new(), alloc),
-            names: guard_scratch(alloc::vec::Vec::new(), alloc),
-            text: guard_scratch(alloc::vec::Vec::new(), alloc),
+            targets: alloc::vec::Vec::new(),
+            names: alloc::vec::Vec::new(),
+            text: alloc::vec::Vec::new(),
         }
     }
 
@@ -3034,7 +3014,7 @@ impl<'a> TargetTable<'a> {
         }
         let idx = u32_of(self.targets.len())
             .ok_or(TierError::TooLarge { tier: TIER, what: "targets" })?;
-        {  self.targets.0.push(target); }
+        {  self.targets.push(target); }
         Ok(idx)
     }
 
@@ -3057,8 +3037,8 @@ impl<'a> TargetTable<'a> {
             let len = u32_of(c_name.len())
                 .ok_or(TierError::TooLarge { tier: TIER, what: "outside name text" })?;
             { 
-                self.text.0.extend_from_slice(c_name.as_bytes());
-                self.names.0.push((sym, start, len));
+                self.text.extend_from_slice(c_name.as_bytes());
+                self.names.push((sym, start, len));
             }
         }
         self.intern_target(Target { space, symbol: sym })
@@ -3109,20 +3089,20 @@ impl<'a> TargetTable<'a> {
 }
 
 /// Accumulated read-only data (`relro`), internal pointer words, and source-position slots.
-pub(super) struct RelroData<'a> {
-    pub(super) relro: ScratchVecGuard<'a, u8>,
+pub(super) struct RelroData {
+    pub(super) relro: alloc::vec::Vec<u8>,
     pub(super) relro_align: u8,
-    pub(super) words: ScratchVecGuard<'a, Word>,
-    pub(super) position_slots: ScratchVecGuard<'a, PositionRow>,
+    pub(super) words: alloc::vec::Vec<Word>,
+    pub(super) position_slots: alloc::vec::Vec<PositionRow>,
 }
 
-impl<'a> RelroData<'a> {
-    pub(super) fn new(alloc: Alloc<'a>) -> Self {
+impl RelroData {
+    pub(super) fn new() -> Self {
         Self {
-            relro: guard_scratch(alloc::vec::Vec::new(), alloc),
+            relro: alloc::vec::Vec::new(),
             relro_align: 0,
-            words: guard_scratch(alloc::vec::Vec::new(), alloc),
-            position_slots: guard_scratch(alloc::vec::Vec::new(), alloc),
+            words: alloc::vec::Vec::new(),
+            position_slots: alloc::vec::Vec::new(),
         }
     }
 }
@@ -3409,7 +3389,7 @@ pub(super) fn lookup_lir_call_clobbers(table: &[(u32, CallClobbers)], lir_inst: 
 
 /// Converts a LIR block's `BlockLayout` frequency/cold/depth info into a `mra` block weight.
 #[inline]
-fn mra_weight_for_lir_block(layout: &BlockLayout<'_>, lir_b: usize) -> u32 {
+fn mra_weight_for_lir_block(layout: &BlockLayout, lir_b: usize) -> u32 {
     if layout.is_cold().get(lir_b).copied().unwrap_or(false) {
         return 1;
     }
@@ -3486,21 +3466,21 @@ enum CallCallee {
     Indirect(Value),
 }
 
-struct SelectOut<'a> {
-    mfunc: MFunc<'a>,
+struct SelectOut {
+    mfunc: MFunc,
     /// Which LIR instruction each run of `mfunc`'s instructions was selected for, until a pass
     /// renumbers them.
-    origin: LirOrigin<'a>,
-    targets: TargetTable<'a>,
-    relro: RelroData<'a>,
-    trap_kinds: ScratchVecGuard<'a, (TrapKind, u32, Held)>,
-    unwind_entries: ScratchVecGuard<'a, Option<(MBlock, blaze_code::unwind::Action)>>,
-    block_weights: ScratchVecGuard<'a, u32>,
-    incoming_stack_params: ScratchVecGuard<'a, IncomingStackParam>,
-    slot_off: ScratchVecGuard<'a, u32>,
-    osr_headers: ScratchVecGuard<'a, OsrHeaderSpec>,
-    osr_live_keys: ScratchVecGuard<'a, u32>,
-    osr_cell_off: ScratchVecGuard<'a, u32>,
+    origin: LirOrigin,
+    targets: TargetTable,
+    relro: RelroData,
+    trap_kinds: alloc::vec::Vec<(TrapKind, u32, Held)>,
+    unwind_entries: alloc::vec::Vec<Option<(MBlock, blaze_code::unwind::Action)>>,
+    block_weights: alloc::vec::Vec<u32>,
+    incoming_stack_params: alloc::vec::Vec<IncomingStackParam>,
+    slot_off: alloc::vec::Vec<u32>,
+    osr_headers: alloc::vec::Vec<OsrHeaderSpec>,
+    osr_live_keys: alloc::vec::Vec<u32>,
+    osr_cell_off: alloc::vec::Vec<u32>,
     osr_poll_target: Option<u32>,
     spill_base_off: u32,
     most_slot_align: u32,
@@ -3551,28 +3531,140 @@ fn set_flag(flags: &mut [SelInstFlags], i: usize, bit: u8) {
     }
 }
 
-blaze_own::soa! {
-    unmanaged
-    /// Per-LIR-instruction analysis & pattern-matching state (shared with [`match_patterns`]).
-    #[derive(Clone, Copy)]
-    struct InstSelRow, InstSelSoa, InstSelRef {
-        inst_block: u32 => inst_blocks / inst_blocks_mut,
-        const_u64: Option<u64> => const_u64s / const_u64s_mut,
-        use_count: u32 => use_counts / use_counts_mut,
-        flags: SelInstFlags => flags / flags_mut,
-        pattern: SelPattern => patterns / patterns_mut,
+/// Per-LIR-instruction analysis & pattern-matching state (shared with [`match_patterns`]).
+#[derive(Clone, Copy)]
+struct InstSelRow {
+    inst_block: u32,
+    const_u64: Option<u64>,
+    use_count: u32,
+    flags: SelInstFlags,
+    pattern: SelPattern,
+}
+
+struct InstSelSoa {
+    inst_block: alloc::vec::Vec<u32>,
+    const_u64: alloc::vec::Vec<Option<u64>>,
+    use_count: alloc::vec::Vec<u32>,
+    flags: alloc::vec::Vec<SelInstFlags>,
+    pattern: alloc::vec::Vec<SelPattern>,
+}
+
+impl InstSelSoa {
+    fn filled(row: InstSelRow, len: usize) -> Self {
+        Self {
+            inst_block: alloc::vec![row.inst_block; len],
+            const_u64: alloc::vec![row.const_u64; len],
+            use_count: alloc::vec![row.use_count; len],
+            flags: alloc::vec![row.flags; len],
+            pattern: alloc::vec![row.pattern; len],
+        }
+    }
+
+    fn columns_mut(&mut self) -> (&mut [u32], &mut [Option<u64>], &mut [u32], &mut [SelInstFlags], &mut [SelPattern]) {
+        (
+            self.inst_block.as_mut_slice(),
+            self.const_u64.as_mut_slice(),
+            self.use_count.as_mut_slice(),
+            self.flags.as_mut_slice(),
+            self.pattern.as_mut_slice(),
+        )
+    }
+
+    fn inst_blocks(&self) -> &[u32] {
+        &self.inst_block
+    }
+
+    fn inst_blocks_mut(&mut self) -> &mut [u32] {
+        &mut self.inst_block
+    }
+
+    fn const_u64s(&self) -> &[Option<u64>] {
+        &self.const_u64
+    }
+
+    fn const_u64s_mut(&mut self) -> &mut [Option<u64>] {
+        &mut self.const_u64
+    }
+
+    fn use_counts(&self) -> &[u32] {
+        &self.use_count
+    }
+
+    fn use_counts_mut(&mut self) -> &mut [u32] {
+        &mut self.use_count
+    }
+
+    fn flags(&self) -> &[SelInstFlags] {
+        &self.flags
+    }
+
+    fn flags_mut(&mut self) -> &mut [SelInstFlags] {
+        &mut self.flags
+    }
+
+    fn patterns(&self) -> &[SelPattern] {
+        &self.pattern
+    }
+
+    fn patterns_mut(&mut self) -> &mut [SelPattern] {
+        &mut self.pattern
     }
 }
 
-blaze_own::soa! {
-    unmanaged
-    /// The result type distinguishes i128 halves from overflow/cmpxchg value and flag.
-    /// Only calls use a return offset and only Unreachable uses a trap ordinal.
-    #[derive(Clone, Copy)]
-    struct InstLowerRow, InstLowerSoa, InstLowerRef {
-        val_vreg: u32 => val_vregs / val_vregs_mut,
-        result_pair: (u32, u32) => result_pairs / result_pairs_mut,
-        site_index: u32 => site_indices / site_indices_mut,
+/// The result type distinguishes i128 halves from overflow/cmpxchg value and flag.
+/// Only calls use a return offset and only Unreachable uses a trap ordinal.
+#[derive(Clone, Copy)]
+struct InstLowerRow {
+    val_vreg: u32,
+    result_pair: (u32, u32),
+    site_index: u32,
+}
+
+struct InstLowerSoa {
+    val_vreg: alloc::vec::Vec<u32>,
+    result_pair: alloc::vec::Vec<(u32, u32)>,
+    site_index: alloc::vec::Vec<u32>,
+}
+
+impl InstLowerSoa {
+    fn filled(row: InstLowerRow, len: usize) -> Self {
+        Self {
+            val_vreg: alloc::vec![row.val_vreg; len],
+            result_pair: alloc::vec![row.result_pair; len],
+            site_index: alloc::vec![row.site_index; len],
+        }
+    }
+
+    fn columns_mut(&mut self) -> (&mut [u32], &mut [(u32, u32)], &mut [u32]) {
+        (
+            self.val_vreg.as_mut_slice(),
+            self.result_pair.as_mut_slice(),
+            self.site_index.as_mut_slice(),
+        )
+    }
+
+    fn val_vregs(&self) -> &[u32] {
+        &self.val_vreg
+    }
+
+    fn val_vregs_mut(&mut self) -> &mut [u32] {
+        &mut self.val_vreg
+    }
+
+    fn result_pairs(&self) -> &[(u32, u32)] {
+        &self.result_pair
+    }
+
+    fn result_pairs_mut(&mut self) -> &mut [(u32, u32)] {
+        &mut self.result_pair
+    }
+
+    fn site_indices(&self) -> &[u32] {
+        &self.site_index
+    }
+
+    fn site_indices_mut(&mut self) -> &mut [u32] {
+        &mut self.site_index
     }
 }
 
@@ -3580,13 +3672,47 @@ blaze_own::soa! {
 const _: () = assert!(core::mem::size_of::<SelPattern>() == 16);
 const _: () = assert!(core::mem::size_of::<InstLowerRow>() == 16);
 
-blaze_own::soa! {
-    unmanaged
-    /// Per-LIR-block entry `MBlock` and cleanup reachability flag.
-    #[derive(Clone, Copy)]
-    struct BlockSelRow, BlockSelSoa, BlockSelRef {
-        mblock: MBlock => mblocks / mblocks_mut,
-        is_cleanup: bool => is_cleanups / is_cleanups_mut,
+/// Per-LIR-block entry `MBlock` and cleanup reachability flag.
+#[derive(Clone, Copy)]
+struct BlockSelRow {
+    mblock: MBlock,
+    is_cleanup: bool,
+}
+
+struct BlockSelSoa {
+    mblock: alloc::vec::Vec<MBlock>,
+    is_cleanup: alloc::vec::Vec<bool>,
+}
+
+impl BlockSelSoa {
+    fn filled(row: BlockSelRow, len: usize) -> Self {
+        Self {
+            mblock: alloc::vec![row.mblock; len],
+            is_cleanup: alloc::vec![row.is_cleanup; len],
+        }
+    }
+
+    fn columns_mut(&mut self) -> (&mut [MBlock], &mut [bool]) {
+        (
+            self.mblock.as_mut_slice(),
+            self.is_cleanup.as_mut_slice(),
+        )
+    }
+
+    fn mblocks(&self) -> &[MBlock] {
+        &self.mblock
+    }
+
+    fn mblocks_mut(&mut self) -> &mut [MBlock] {
+        &mut self.mblock
+    }
+
+    fn is_cleanups(&self) -> &[bool] {
+        &self.is_cleanup
+    }
+
+    fn is_cleanups_mut(&mut self) -> &mut [bool] {
+        &mut self.is_cleanup
     }
 }
 
@@ -3600,18 +3726,18 @@ fn scalar_gpr(wide: bool) -> VRegClass {
     if wide { VRegClass::Gpr64 } else { VRegClass::Gpr32 }
 }
 
-fn emit_plain<'a, S: MInstSink<'a>>(sink: &mut S, op: MOp) -> Result<(), S::Error> {
+fn emit_plain<S: MInstSink>(sink: &mut S, op: MOp) -> Result<(), S::Error> {
     sink.emit_inst(op, MInstFlags::NONE, &[])
 }
 
 /// Narrow results need a scratch register for the instruction before the final mask.
-fn scalar_raw_dst<'a, S: MInstSink<'a>>(sink: &mut S, dst: VReg, bits: u32) -> MReg {
+fn scalar_raw_dst<S: MInstSink>(sink: &mut S, dst: VReg, bits: u32) -> MReg {
     MReg::V(if bits < 32 { sink.alloc_temp_vreg(VRegClass::Gpr32, 1) } else { dst })
 }
 
 /// Emits a fresh `VReg` holding integer constant `imm` (`wide` = 64-bit) with `REMATERIALIZABLE`
 /// and exact expected use count `uses` for streaming sinks.
-fn emit_materialize_int_const_sink<'a, S: MInstSink<'a>>(
+fn emit_materialize_int_const_sink<S: MInstSink>(
     sink: &mut S,
     imm: u64,
     wide: bool,
@@ -3624,13 +3750,13 @@ fn emit_materialize_int_const_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Emits a fresh `VReg` holding integer constant `imm` (`wide` = 64-bit) with `REMATERIALIZABLE`.
-pub(crate) fn emit_materialize_int_const(mfunc: &mut MFunc<'_>, imm: u64, wide: bool) -> VReg {
+pub(crate) fn emit_materialize_int_const(mfunc: &mut MFunc, imm: u64, wide: bool) -> VReg {
     let Ok(v) = emit_materialize_int_const_sink(&mut MFuncRefSink::new(mfunc), imm, wide, 1);
     v
 }
 
 /// Emits a fresh `VReg` holding float constant bits (`double` = f64).
-pub(super) fn emit_materialize_fp_const(mfunc: &mut MFunc<'_>, bits: u64, double: bool) -> VReg {
+pub(super) fn emit_materialize_fp_const(mfunc: &mut MFunc, bits: u64, double: bool) -> VReg {
     let cls = if double { VRegClass::Fp64 } else { VRegClass::Fp32 };
     let dst = mfunc.alloc_vreg(cls);
     let rn = if bits == 0 { MReg::XZR } else { MReg::V(emit_materialize_int_const(mfunc, bits, double)) };
@@ -3642,7 +3768,7 @@ pub(super) fn emit_materialize_fp_const(mfunc: &mut MFunc<'_>, bits: u64, double
 }
 
 /// Emits `dst = base + off` for any frame offset ([`super::FrameOffForm`]) into any [`MInstSink`].
-fn emit_base_plus_off_sink<'a, S: MInstSink<'a>>(
+fn emit_base_plus_off_sink<S: MInstSink>(
     sink: &mut S,
     base: MReg,
     dst: MReg,
@@ -3663,7 +3789,7 @@ fn emit_base_plus_off_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Emits `dst = SP + off` for any frame offset ([`super::FrameOffForm`]) into any [`MInstSink`].
-fn emit_sp_plus_off_sink<'a, S: MInstSink<'a>>(
+fn emit_sp_plus_off_sink<S: MInstSink>(
     sink: &mut S,
     dst: MReg,
     off: u32,
@@ -3672,18 +3798,18 @@ fn emit_sp_plus_off_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Emits `dst = base + off` for any frame offset ([`super::FrameOffForm`]).
-pub(super) fn emit_base_plus_off_raw(mfunc: &mut MFunc<'_>, base: MReg, dst: MReg, off: u32) {
+pub(super) fn emit_base_plus_off_raw(mfunc: &mut MFunc, base: MReg, dst: MReg, off: u32) {
     let Ok(()) = emit_base_plus_off_sink(&mut MFuncRefSink::new(mfunc), base, dst, off);
 }
 
 /// Emits `dst = SP + off` for any frame offset ([`super::FrameOffForm`]): one `AddImm`
 /// (marked `REMATERIALIZABLE`) when it encodes, else two instructions through a fresh vreg.
-pub(super) fn emit_sp_plus_off_raw(mfunc: &mut MFunc<'_>, dst: MReg, off: u32) {
+pub(super) fn emit_sp_plus_off_raw(mfunc: &mut MFunc, dst: MReg, off: u32) {
     emit_base_plus_off_raw(mfunc, MReg::SP, dst, off);
 }
 
 /// Emits `dst = base + off` (signed 64-bit byte offset) into any [`MInstSink`].
-fn emit_ptr_add_const_sink<'a, S: MInstSink<'a>>(
+fn emit_ptr_add_const_sink<S: MInstSink>(
     sink: &mut S,
     dst: MReg,
     base: MReg,
@@ -3713,12 +3839,12 @@ fn emit_ptr_add_const_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Emits `dst = base + off` (signed 64-bit byte offset), choosing `AddImm`/`SubImm` when small.
-pub(super) fn emit_ptr_add_const_raw(mfunc: &mut MFunc<'_>, dst: MReg, base: MReg, off: i64) {
+pub(super) fn emit_ptr_add_const_raw(mfunc: &mut MFunc, dst: MReg, base: MReg, off: i64) {
     let Ok(()) = emit_ptr_add_const_sink(&mut MFuncRefSink::new(mfunc), dst, base, off);
 }
 
 /// Masks `src` to low `bits` (`1`, `8`, or `16`), writing into `dst` (32-bit zero-extended).
-fn emit_narrow_mask_sink<'a, S: MInstSink<'a>>(
+fn emit_narrow_mask_sink<S: MInstSink>(
     sink: &mut S,
     dst: MReg,
     src: MReg,
@@ -3732,13 +3858,13 @@ fn emit_narrow_mask_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Masks `src` to low `bits` (`1`, `8`, or `16`), writing into `dst` (32-bit zero-extended).
-pub(crate) fn emit_narrow_mask_raw(mfunc: &mut MFunc<'_>, dst: MReg, src: MReg, bits: u32) {
+pub(crate) fn emit_narrow_mask_raw(mfunc: &mut MFunc, dst: MReg, src: MReg, bits: u32) {
     let Ok(()) = emit_narrow_mask_sink(&mut MFuncRefSink::new(mfunc), dst, src, bits);
 }
 
 /// Sign-extends `src` from `from_bits` (`1`, `8`, `16`, or `32`) into a fresh `VReg` of `wide`
 /// with exact expected use count `uses`.
-fn emit_sign_extend_sink<'a, S: MInstSink<'a>>(
+fn emit_sign_extend_sink<S: MInstSink>(
     sink: &mut S,
     src: MReg,
     from_bits: u32,
@@ -3757,14 +3883,14 @@ fn emit_sign_extend_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Sign-extends `src` from `from_bits` (`1`, `8`, `16`, or `32`) into a fresh `VReg` of `wide`.
-pub(super) fn emit_sign_extend_raw(mfunc: &mut MFunc<'_>, src: MReg, from_bits: u32, wide: bool) -> MReg {
+pub(super) fn emit_sign_extend_raw(mfunc: &mut MFunc, src: MReg, from_bits: u32, wide: bool) -> MReg {
     let Ok(r) = emit_sign_extend_sink(&mut MFuncRefSink::new(mfunc), src, from_bits, wide, 1);
     r
 }
 
 /// Narrow SSA integers already satisfy Zext. Widen signed arguments and returns
 /// only at the ABI boundary, leaving the original value available to other uses.
-fn emit_abi_value_sink<'a, S: MInstSink<'a>>(
+fn emit_abi_value_sink<S: MInstSink>(
     sink: &mut S,
     src: MReg,
     param: &ParamRec,
@@ -3777,12 +3903,12 @@ fn emit_abi_value_sink<'a, S: MInstSink<'a>>(
     }
 }
 
-pub(super) fn emit_abi_value_raw(mfunc: &mut MFunc<'_>, src: MReg, param: &ParamRec) -> MReg {
+pub(super) fn emit_abi_value_raw(mfunc: &mut MFunc, src: MReg, param: &ParamRec) -> MReg {
     let Ok(value) = emit_abi_value_sink(&mut MFuncRefSink::new(mfunc), src, param);
     value
 }
 
-fn emit_signed_pair<'a, S: MInstSink<'a>>(
+fn emit_signed_pair<S: MInstSink>(
     sink: &mut S,
     a: MReg,
     b: MReg,
@@ -3796,7 +3922,7 @@ fn emit_signed_pair<'a, S: MInstSink<'a>>(
 
 /// Sign-extends `src` from `from_bits` to `to_bits`, maintaining zero-extended upper bits for
 /// narrow destination types (`to_bits < 32`).
-fn emit_scalar_sext_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_sext_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     src: MReg,
@@ -3807,7 +3933,7 @@ fn emit_scalar_sext_sink<'a, S: MInstSink<'a>>(
     emit_signed_extract(sink, dst, src, 0, imms, to_bits)
 }
 
-fn emit_signed_extract<'a, S: MInstSink<'a>>(
+fn emit_signed_extract<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     rn: MReg,
@@ -3821,7 +3947,7 @@ fn emit_signed_extract<'a, S: MInstSink<'a>>(
 }
 
 /// Computes `[SP + off]` `AddrMode` for a stack store/load of `size`, materializing base if far.
-fn emit_addr_sp_off_sink<'a, S: MInstSink<'a>>(
+fn emit_addr_sp_off_sink<S: MInstSink>(
     sink: &mut S,
     off: u32,
     size: MemSize,
@@ -3830,13 +3956,13 @@ fn emit_addr_sp_off_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Computes `[SP + off]` `AddrMode` for a stack store/load of `size`, materializing base if far.
-pub(super) fn emit_addr_sp_off_raw(mfunc: &mut MFunc<'_>, off: u32, size: MemSize) -> AddrMode {
+pub(super) fn emit_addr_sp_off_raw(mfunc: &mut MFunc, off: u32, size: MemSize) -> AddrMode {
     let Ok(addr) = emit_addr_sp_off_sink(&mut MFuncRefSink::new(mfunc), off, size);
     addr
 }
 
 /// Computes `[base + off]` `AddrMode` for `size`, materializing `base + off` if out of range.
-fn emit_addr_base_off_sink<'a, S: MInstSink<'a>>(
+fn emit_addr_base_off_sink<S: MInstSink>(
     sink: &mut S,
     base: MReg,
     off: i64,
@@ -3852,13 +3978,13 @@ fn emit_addr_base_off_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Computes `[base + off]` `AddrMode` for `size`, materializing `base + off` if out of range.
-pub(super) fn emit_addr_base_off_raw(mfunc: &mut MFunc<'_>, base: MReg, off: i64, size: MemSize) -> AddrMode {
+pub(super) fn emit_addr_base_off_raw(mfunc: &mut MFunc, base: MReg, off: i64, size: MemSize) -> AddrMode {
     let Ok(addr) = emit_addr_base_off_sink(&mut MFuncRefSink::new(mfunc), base, off, size);
     addr
 }
 
 /// All GOT references use the same pinned pair. Calls load back into the page register.
-fn emit_got_load_sink<'a, S: MInstSink<'a>>(
+fn emit_got_load_sink<S: MInstSink>(
     sink: &mut S,
     base: MReg,
     dst: MReg,
@@ -3877,16 +4003,16 @@ fn emit_got_load_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Emits an adjacent `PINNED` GOT address-load pair (`adrp x17` + `ldr dst, [x17, #0]`).
-pub(super) fn emit_got_load_addr_raw(mfunc: &mut MFunc<'_>, dst: VReg, target: u32) {
+pub(super) fn emit_got_load_addr_raw(mfunc: &mut MFunc, dst: VReg, target: u32) {
     let Ok(()) = emit_got_load_sink(&mut MFuncRefSink::new(mfunc), MReg::p(PReg::X17), MReg::V(dst), target);
 }
 
 /// Emits an adjacent `PINNED` `OWN_RELRO` address pair (`adrp x17` + `add dst, x17, #lo12`).
-pub(super) fn emit_relro_addr_raw(mfunc: &mut MFunc<'_>, dst: VReg, relro_off: u32) {
+pub(super) fn emit_relro_addr_raw(mfunc: &mut MFunc, dst: VReg, relro_off: u32) {
     let Ok(()) = emit_relro_addr_sink(&mut MFuncRefSink::new(mfunc), dst, relro_off);
 }
 
-fn emit_relro_addr_sink<'a, S: MInstSink<'a>>(
+fn emit_relro_addr_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     relro_off: u32,
@@ -3906,7 +4032,7 @@ fn emit_relro_addr_sink<'a, S: MInstSink<'a>>(
 
 /// Emits a direct call sequence (`DirectBl` or `GotSlot`) to `target_id` with `clobbers` into
 /// any [`MInstSink`].
-fn emit_direct_call_site_sink<'a, S: MInstSink<'a>>(
+fn emit_direct_call_site_sink<S: MInstSink>(
     sink: &mut S,
     call_mode: CallMode,
     target_id: u32,
@@ -3933,7 +4059,7 @@ fn emit_direct_call_site_sink<'a, S: MInstSink<'a>>(
 
 /// Emits a direct call sequence (`DirectBl` or `GotSlot`) to `target_id` with `clobbers`.
 pub(super) fn emit_direct_call_site_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     call_mode: CallMode,
     target_id: u32,
     clobbers: CallClobbers,
@@ -3944,7 +4070,7 @@ pub(super) fn emit_direct_call_site_raw(
 }
 
 fn emit_selector_call_site_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     sfi: Option<super::SfiEmitConfig>,
     call_mode: CallMode,
     target_id: u32,
@@ -3975,7 +4101,7 @@ fn emit_selector_call_site_raw(
 /// Emits the terminating branch after its argument parallel copy. X9 survives frame teardown,
 /// which can use X16 for large stack adjustments.
 pub(super) fn emit_tail_call_site_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     call_mode: CallMode,
     direct_target: Option<u32>,
     clobbers: CallClobbers,
@@ -4027,7 +4153,7 @@ fn scalar_add_sub_op(
 
 /// Shared scalar integer `Add`/`Sub` (with optional RHS immediate `imm12` / negated `imm12`
 /// and narrow-width zero-extension mask) over any [`MInstSink`].
-fn emit_scalar_add_sub_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_add_sub_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     lhs: MReg,
@@ -4049,7 +4175,7 @@ fn emit_scalar_add_sub_sink<'a, S: MInstSink<'a>>(
 /// Shared scalar integer `Add`/`Sub` (with optional RHS immediate `imm12` / negated `imm12`
 /// and narrow-width zero-extension mask).
 pub(super) fn emit_scalar_add_sub_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: VReg,
     lhs: MReg,
     rhs: MReg,
@@ -4069,7 +4195,7 @@ pub(super) fn emit_scalar_add_sub_raw(
 }
 
 /// Shared scalar integer `Mul` (with narrow-width zero-extension mask) over any [`MInstSink`].
-fn emit_scalar_mul_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_mul_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     lhs: MReg,
@@ -4082,12 +4208,12 @@ fn emit_scalar_mul_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Shared scalar integer `Mul` (with narrow-width zero-extension mask).
-pub(super) fn emit_scalar_mul_raw(mfunc: &mut MFunc<'_>, dst: VReg, lhs: MReg, rhs: MReg, bits: u32) {
+pub(super) fn emit_scalar_mul_raw(mfunc: &mut MFunc, dst: VReg, lhs: MReg, rhs: MReg, bits: u32) {
     let Ok(()) = emit_scalar_mul_sink(&mut MFuncRefSink::new(mfunc), dst, lhs, rhs, bits);
 }
 
 /// Shared scalar integer `Umulhi`/`Smulhi` over any [`MInstSink`].
-fn emit_scalar_umulhi_smulhi_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_umulhi_smulhi_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     signed: bool,
@@ -4124,7 +4250,7 @@ fn emit_scalar_umulhi_smulhi_sink<'a, S: MInstSink<'a>>(
 
 /// Shared scalar integer `Umulhi`/`Smulhi` (with narrow-width sign/zero extension).
 pub(super) fn emit_scalar_umulhi_smulhi_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: VReg,
     signed: bool,
     lhs: MReg,
@@ -4135,7 +4261,7 @@ pub(super) fn emit_scalar_umulhi_smulhi_raw(
 }
 
 /// Shared scalar integer `Neg` (`0 - src` with narrow-width mask) over any [`MInstSink`].
-fn emit_scalar_neg_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_neg_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     src: MReg,
@@ -4145,13 +4271,13 @@ fn emit_scalar_neg_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Shared scalar integer `Neg` (`0 - src` with narrow-width mask).
-pub(super) fn emit_scalar_neg_raw(mfunc: &mut MFunc<'_>, dst: VReg, src: MReg, bits: u32) {
+pub(super) fn emit_scalar_neg_raw(mfunc: &mut MFunc, dst: VReg, src: MReg, bits: u32) {
     let Ok(()) = emit_scalar_neg_sink(&mut MFuncRefSink::new(mfunc), dst, src, bits);
 }
 
 /// Shared scalar integer `Not` (bitwise complement, keeping `I1`/`I8`/`I16` zero-extended) over
 /// any [`MInstSink`].
-fn emit_scalar_not_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_not_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     src: MReg,
@@ -4168,13 +4294,13 @@ fn emit_scalar_not_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Shared scalar integer `Not` (bitwise complement, keeping `I1`/`I8`/`I16` zero-extended).
-pub(super) fn emit_scalar_not_raw(mfunc: &mut MFunc<'_>, dst: VReg, src: MReg, bits: u32) {
+pub(super) fn emit_scalar_not_raw(mfunc: &mut MFunc, dst: VReg, src: MReg, bits: u32) {
     let Ok(()) = emit_scalar_not_sink(&mut MFuncRefSink::new(mfunc), dst, src, bits);
 }
 
 /// Shared scalar bitwise logical (`And`/`Or`/`Xor`) with `Ubfm` / `LogicalImm` fast paths over
 /// any [`MInstSink`].
-fn emit_scalar_logical_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_logical_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     kind: LogicalKind,
@@ -4221,7 +4347,7 @@ fn emit_scalar_logical_sink<'a, S: MInstSink<'a>>(
 
 /// Shared scalar bitwise logical (`And`/`Or`/`Xor`) with `Ubfm` / `LogicalImm` fast paths.
 pub(super) fn emit_scalar_logical_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: VReg,
     kind: LogicalKind,
     lhs: MReg,
@@ -4242,7 +4368,7 @@ pub(super) fn emit_scalar_logical_raw(
 
 /// Shared constant scalar shift (`Shl`/`Lshr`/`Ashr`) via single `Ubfm`/`Sbfm` over any
 /// [`MInstSink`].
-fn emit_scalar_shift_const_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_shift_const_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     op: Op,
@@ -4266,7 +4392,7 @@ fn emit_scalar_shift_const_sink<'a, S: MInstSink<'a>>(
 
 /// Shared constant scalar shift (`Shl`/`Lshr`/`Ashr`) via single `Ubfm`/`Sbfm`.
 pub(super) fn emit_scalar_shift_const_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: VReg,
     op: Op,
     lhs: MReg,
@@ -4278,7 +4404,7 @@ pub(super) fn emit_scalar_shift_const_raw(
 
 /// Shared variable scalar shift (`Shl`/`Lshr`/`Ashr`), keeping narrow `I8`/`I16` masked over any
 /// [`MInstSink`].
-fn emit_scalar_shift_var_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_shift_var_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     op: Op,
@@ -4309,7 +4435,7 @@ fn emit_scalar_shift_var_sink<'a, S: MInstSink<'a>>(
     Ok(())
 }
 
-fn emit_masked_shift_count<'a, S: MInstSink<'a>>(
+fn emit_masked_shift_count<S: MInstSink>(
     sink: &mut S,
     rn: MReg,
     bits: u32,
@@ -4323,7 +4449,7 @@ fn emit_masked_shift_count<'a, S: MInstSink<'a>>(
 
 /// Shared variable scalar shift (`Shl`/`Lshr`/`Ashr`), keeping narrow `I8`/`I16` masked.
 pub(super) fn emit_scalar_shift_var_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: VReg,
     op: Op,
     lhs: MReg,
@@ -4334,7 +4460,7 @@ pub(super) fn emit_scalar_shift_var_raw(
 }
 
 /// Shared constant scalar rotate (`rotr_k` in `1..bits`) over any [`MInstSink`].
-fn emit_scalar_rotate_const_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_rotate_const_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     ar: MReg,
@@ -4378,7 +4504,7 @@ fn emit_scalar_rotate_const_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Shared variable scalar rotate (`Rotl`/`Rotr`) over any [`MInstSink`].
-fn emit_scalar_rotate_var_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_rotate_var_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     op: Op,
@@ -4419,7 +4545,7 @@ fn emit_scalar_rotate_var_sink<'a, S: MInstSink<'a>>(
 
 /// Shared constant scalar rotate (`rotr_k` in `1..bits`).
 pub(super) fn emit_scalar_rotate_const_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: VReg,
     ar: MReg,
     rotr_k: u32,
@@ -4430,7 +4556,7 @@ pub(super) fn emit_scalar_rotate_const_raw(
 
 /// Shared variable scalar rotate (`Rotl`/`Rotr`).
 pub(crate) fn emit_scalar_rotate_var_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: VReg,
     op: Op,
     ar: MReg,
@@ -4441,7 +4567,7 @@ pub(crate) fn emit_scalar_rotate_var_raw(
 }
 
 /// Shared scalar integer `Clz`/`Ctz`/`Popcnt`/`Bswap`/`Bitrev` over any [`MInstSink`].
-fn emit_scalar_bitop_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_bitop_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     op: Op,
@@ -4532,7 +4658,7 @@ fn emit_scalar_bitop_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Shared scalar integer `Clz`/`Ctz`/`Popcnt`/`Bswap`/`Bitrev`.
-pub(super) fn emit_scalar_bitop_raw(mfunc: &mut MFunc<'_>, dst: VReg, op: Op, ar: MReg, bits: u32) {
+pub(super) fn emit_scalar_bitop_raw(mfunc: &mut MFunc, dst: VReg, op: Op, ar: MReg, bits: u32) {
     let Ok(()) = emit_scalar_bitop_sink(&mut MFuncRefSink::new(mfunc), dst, op, ar, bits);
 }
 
@@ -4541,7 +4667,7 @@ pub(super) fn emit_scalar_bitop_raw(mfunc: &mut MFunc<'_>, dst: VReg, op: Op, ar
     clippy::too_many_arguments,
     reason = "flat stateless AArch64 minmax emitter shared by misel::Selector and DirectEncodeSink"
 )]
-fn emit_scalar_minmax_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_minmax_sink<S: MInstSink>(
     sink: &mut S,
     next_vflag: &mut u32,
     dst: VReg,
@@ -4583,7 +4709,7 @@ fn emit_scalar_minmax_sink<'a, S: MInstSink<'a>>(
     reason = "flat stateless AArch64 minmax emitter shared by misel::Selector and DirectEncodeSink"
 )]
 pub(super) fn emit_scalar_minmax_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     next_vflag: &mut u32,
     dst: VReg,
     op: Op,
@@ -4604,7 +4730,7 @@ pub(super) fn emit_scalar_minmax_raw(
     );
 }
 
-fn emit_scalar_flag_def<'a, S: MInstSink<'a>>(
+fn emit_scalar_flag_def<S: MInstSink>(
     sink: &mut S,
     next_vflag: &mut u32,
     op: MOp,
@@ -4616,7 +4742,7 @@ fn emit_scalar_flag_def<'a, S: MInstSink<'a>>(
     Ok(vf)
 }
 
-fn emit_scalar_flag_use<'a, S: MInstSink<'a>>(sink: &mut S, vf: u32, op: MOp) -> Result<(), S::Error> {
+fn emit_scalar_flag_use<S: MInstSink>(sink: &mut S, vf: u32, op: MOp) -> Result<(), S::Error> {
     emit_plain(sink, op)?;
     sink.set_vflag_use(vf);
     Ok(())
@@ -4624,7 +4750,7 @@ fn emit_scalar_flag_use<'a, S: MInstSink<'a>>(sink: &mut S, vf: u32, op: MOp) ->
 
 /// Clamp a 32-bit intermediate from saturating arithmetic or float conversion.
 /// Each bound is read by both the comparison and its conditional select.
-fn emit_unsigned_clamp<'a, S: MInstSink<'a>>(
+fn emit_unsigned_clamp<S: MInstSink>(
     sink: &mut S,
     next_vflag: &mut u32,
     dst: VReg,
@@ -4638,7 +4764,7 @@ fn emit_unsigned_clamp<'a, S: MInstSink<'a>>(
     emit_scalar_flag_use(sink, vf, select)
 }
 
-fn emit_signed_clamp<'a, S: MInstSink<'a>>(
+fn emit_signed_clamp<S: MInstSink>(
     sink: &mut S,
     next_vflag: &mut u32,
     dst: VReg,
@@ -4666,7 +4792,7 @@ fn emit_signed_clamp<'a, S: MInstSink<'a>>(
     clippy::too_many_arguments,
     reason = "flat stateless AArch64 saturating-ALU emitter shared by misel::Selector and DirectEncodeSink"
 )]
-fn emit_scalar_sat_arith_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_sat_arith_sink<S: MInstSink>(
     sink: &mut S,
     next_vflag: &mut u32,
     dst: VReg,
@@ -4725,7 +4851,7 @@ fn emit_scalar_sat_arith_sink<'a, S: MInstSink<'a>>(
     reason = "flat stateless AArch64 saturating-ALU emitter shared by misel::Selector and DirectFastIselSink"
 )]
 pub(super) fn emit_scalar_sat_arith_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     next_vflag: &mut u32,
     dst: VReg,
     op: Op,
@@ -4752,7 +4878,7 @@ pub(super) fn emit_scalar_sat_arith_raw(
     clippy::too_many_arguments,
     reason = "flat stateless AArch64 div/rem emitter shared by misel::Selector and DirectEncodeSink"
 )]
-fn emit_scalar_div_rem_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_div_rem_sink<S: MInstSink>(
     sink: &mut S,
     next_vflag: &mut u32,
     dst: VReg,
@@ -4847,7 +4973,7 @@ fn emit_scalar_div_rem_sink<'a, S: MInstSink<'a>>(
 
 /// Shared scalar `Icmp` flag emission (`CmpImm` / `CmpReg`, handling narrow signed extension)
 /// over any [`MInstSink`].
-fn emit_scalar_icmp_flags_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_icmp_flags_sink<S: MInstSink>(
     sink: &mut S,
     next_vflag: &mut u32,
     cond: IntCond,
@@ -4874,7 +5000,7 @@ fn emit_scalar_icmp_flags_sink<'a, S: MInstSink<'a>>(
 
 /// Shared scalar `Icmp` flag emission (`CmpImm` / `CmpReg`, handling narrow signed extension).
 pub(super) fn emit_scalar_icmp_flags_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     next_vflag: &mut u32,
     cond: IntCond,
     a_reg: MReg,
@@ -4895,7 +5021,7 @@ pub(super) fn emit_scalar_icmp_flags_raw(
 }
 
 /// Shared `cset dst, cond` from virtual flag `vflag` over any [`MInstSink`].
-fn emit_cset_sink<'a, S: MInstSink<'a>>(
+fn emit_cset_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     vflag: u32,
@@ -4906,7 +5032,7 @@ fn emit_cset_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Shared `cset dst, cond` from virtual flag `vflag`.
-pub(super) fn emit_cset_raw(mfunc: &mut MFunc<'_>, dst: VReg, vflag: u32, cond: MCond) {
+pub(super) fn emit_cset_raw(mfunc: &mut MFunc, dst: VReg, vflag: u32, cond: MCond) {
     let Ok(()) = emit_cset_sink(&mut MFuncRefSink::new(mfunc), dst, vflag, cond);
 }
 
@@ -4940,13 +5066,13 @@ pub(crate) fn conversion_vector_kind(ty: Ty) -> Option<SplatKind> {
     }
 }
 
-pub(super) fn canonical_mask_lane(mfunc: &mut MFunc<'_>, src: MReg, elem_size: u8) -> MReg {
+pub(super) fn canonical_mask_lane(mfunc: &mut MFunc, src: MReg, elem_size: u8) -> MReg {
     emit_sign_extend_raw(mfunc, src, 1, elem_size == 3)
 }
 
 // Every byte of a predicate lane is identical. Replicate its first byte
 // when changing between packed arithmetic and full-width predicate lanes.
-pub(super) fn resize_mask(mfunc: &mut MFunc<'_>, src: MReg, lanes: u32, from_size: u8, to_size: u8) -> Option<MReg> {
+pub(super) fn resize_mask(mfunc: &mut MFunc, src: MReg, lanes: u32, from_size: u8, to_size: u8) -> Option<MReg> {
     if lanes == 0 || from_size > 4 || to_size > 4 || lanes > (16 >> from_size.max(to_size)) {
         return None;
     }
@@ -4971,7 +5097,7 @@ pub(super) fn resize_mask(mfunc: &mut MFunc<'_>, src: MReg, lanes: u32, from_siz
 /// Both selectors keep partial vectors in the low lanes of Q. Bitcasts and
 /// compiler-rt pair conversions are handled before entering this emitter.
 pub(super) fn emit_vec_conversion_lanes_raw(
-    mfunc: &mut MFunc<'_>, next_vflag: &mut u32, plan: ConversionPlan,
+    mfunc: &mut MFunc, next_vflag: &mut u32, plan: ConversionPlan,
     src_ty: Ty, dst_ty: Ty, source: MReg,
 ) -> Result<MReg, &'static str> {
     let signed = matches!(plan.action, ConversionAction::Extend { signed: true, .. });
@@ -5044,7 +5170,7 @@ pub(super) fn emit_vec_conversion_lanes_raw(
 /// Shared native conversion of one scalar or extracted lane. The low word of
 /// an i128 extension is cleaned here too, before its sign is replicated.
 pub(super) fn emit_conversion_lane(
-    mfunc: &mut MFunc<'_>, next_vflag: &mut u32, plan: ConversionPlan,
+    mfunc: &mut MFunc, next_vflag: &mut u32, plan: ConversionPlan,
     src: Ty, dst: Ty, input: MReg,
 ) -> Option<MReg> {
     let rn = match plan.clean {
@@ -5082,13 +5208,13 @@ pub(super) fn emit_conversion_lane(
     })
 }
 
-pub(super) fn extension_high_word(mfunc: &mut MFunc<'_>, lo: MReg, signed: bool) -> MReg {
+pub(super) fn extension_high_word(mfunc: &mut MFunc, lo: MReg, signed: bool) -> MReg {
     if signed { word_sign_mask(mfunc, lo) } else { MReg::XZR }
 }
 
 /// Shared scalar saturating `FptoSi` / `FptoUi` (32/64-bit native, 1/8/16-bit clamped).
 fn emit_scalar_fp_to_int_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     next_vflag: &mut u32,
     dst: VReg,
     fp_op: FpAluOp,
@@ -5115,7 +5241,7 @@ fn emit_scalar_fp_to_int_raw(
 
 /// Shared scalar `Load` (masking `I1` to low bit and attaching `MNoteKind::Volatile`) over any
 /// [`MInstSink`].
-fn emit_scalar_load_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_load_sink<S: MInstSink>(
     sink: &mut S,
     dst: VReg,
     addr: AddrMode,
@@ -5138,7 +5264,7 @@ fn emit_scalar_load_sink<'a, S: MInstSink<'a>>(
 }
 
 /// Extracts the little-endian scalar halves of a Q register.
-pub(super) fn emit_i128_unpack_raw(mfunc: &mut MFunc<'_>, (lo, hi): (VReg, VReg), q: MReg) {
+pub(super) fn emit_i128_unpack_raw(mfunc: &mut MFunc, (lo, hi): (VReg, VReg), q: MReg) {
     for (lane, dst) in [(0, lo), (1, hi)] {
         mfunc.push_inst(
             MOp::VecAlu { op: VecAluOp::UmovLane { lane }, dst: MReg::V(dst), rn: q, rm: None, elem_size: 3 },
@@ -5149,7 +5275,7 @@ pub(super) fn emit_i128_unpack_raw(mfunc: &mut MFunc<'_>, (lo, hi): (VReg, VReg)
 
 /// Packs a scalar pair into a Q register. InsGpr is tied by is_rmw, so it
 /// reads the low lane from the same destination written by DupGen.
-pub(super) fn emit_i128_pack_raw(mfunc: &mut MFunc<'_>, dst: VReg, (lo, hi): (MReg, MReg)) {
+pub(super) fn emit_i128_pack_raw(mfunc: &mut MFunc, dst: VReg, (lo, hi): (MReg, MReg)) {
     mfunc.push_inst(
         MOp::VecAlu { op: VecAluOp::DupGen, dst: MReg::V(dst), rn: lo, rm: None, elem_size: 3 },
         MInstFlags::NONE,
@@ -5162,7 +5288,7 @@ pub(super) fn emit_i128_pack_raw(mfunc: &mut MFunc<'_>, dst: VReg, (lo, hi): (MR
 
 /// Shared pair ALU and modulo-128 shifts for both instruction selectors.
 pub(super) fn emit_i128_alu_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     next_vflag: &mut u32,
     (dst_lo, dst_hi): (VReg, VReg),
     op: Op,
@@ -5265,9 +5391,9 @@ pub(super) fn emit_i128_alu_raw(
 }
 
 fn emit_i128_shift_const(
-    mf: &mut MFunc<'_>, (lo, hi): (VReg, VReg), op: Op, (a_lo, a_hi): (MReg, MReg), count: u8,
+    mf: &mut MFunc, (lo, hi): (VReg, VReg), op: Op, (a_lo, a_hi): (MReg, MReg), count: u8,
 ) {
-    let shift = |func: &mut MFunc<'_>, dst, rn, amount| {
+    let shift = |func: &mut MFunc, dst, rn, amount| {
         let inst = if amount == 0 {
             MOp::Mov { dst, src: rn, wide: true }
         } else if op == Op::Shl {
@@ -5279,10 +5405,10 @@ fn emit_i128_shift_const(
         };
         func.push_inst(inst, MInstFlags::NONE);
     };
-    let zero = |func: &mut MFunc<'_>, dst| {
+    let zero = |func: &mut MFunc, dst| {
         func.push_inst(MOp::MovImm { dst, imm: 0, wide: true }, MInstFlags::REMATERIALIZABLE);
     };
-    let extract = |func: &mut MFunc<'_>, dst, lsb| {
+    let extract = |func: &mut MFunc, dst, lsb| {
         func.push_inst(MOp::Extr { dst, rn: a_hi, rm: a_lo, lsb, wide: true }, MInstFlags::NONE);
     };
     let low = MReg::V(lo);
@@ -5312,10 +5438,10 @@ fn emit_i128_shift_const(
 }
 
 fn emit_i128_shift_var(
-    mf: &mut MFunc<'_>, next_vflag: &mut u32, (lo, hi): (VReg, VReg),
+    mf: &mut MFunc, next_vflag: &mut u32, (lo, hi): (VReg, VReg),
     op: Op, (a_lo, a_hi): (MReg, MReg), count: MReg,
 ) {
-    let shift = |func: &mut MFunc<'_>, rn, rm, kind| {
+    let shift = |func: &mut MFunc, rn, rm, kind| {
         let dst = MReg::V(func.alloc_vreg(VRegClass::Gpr64));
         func.push_inst(MOp::ShiftVar { dst, rn, rm, kind, wide: true }, MInstFlags::NONE);
         dst
@@ -5369,9 +5495,9 @@ pub(super) fn i128_div_rem_name(op: Op) -> Option<&'static str> {
 pub(super) use crate::lower_shared::{fp_to_i128_name, i128_to_fp_name};
 
 /// Shared `SitoFp`/`UitoFp` from `i128` (`x0:x1`) to `f32`/`f64` (`s0`/`d0`) via compiler-rt.
-pub(super) fn emit_i128_to_fp_raw<'a>(
-    mfunc: &mut MFunc<'a>,
-    emit_call: impl FnOnce(&mut MFunc<'a>),
+pub(super) fn emit_i128_to_fp_raw(
+    mfunc: &mut MFunc,
+    emit_call: impl FnOnce(&mut MFunc),
     dst: VReg,
     (src_lo, src_hi): (MReg, MReg),
     double: bool,
@@ -5397,20 +5523,20 @@ pub(super) fn emit_i128_to_fp_raw<'a>(
 /// Shared saturating (or `IN_RANGE`) `FptoSi`/`FptoUi` from `f32`/`f64` to `i128` (`x0:x1`)
 /// via compiler-rt, matching `blaze_lir::eval` and `pass/runtime.rs` bit-for-bit.
 #[expect(clippy::too_many_arguments, reason = "shared machine lowering takes each selector's state")]
-pub(super) fn emit_fp_to_i128_raw<'a>(
-    mfunc: &mut MFunc<'a>,
+pub(super) fn emit_fp_to_i128_raw(
+    mfunc: &mut MFunc,
     cur_blk: &mut MBlock,
     next_vflag: &mut u32,
-    mut new_block: impl FnMut(&mut MFunc<'a>, u32) -> MBlock,
+    mut new_block: impl FnMut(&mut MFunc, u32) -> MBlock,
     weight: u32,
-    emit_call: impl FnOnce(&mut MFunc<'a>),
+    emit_call: impl FnOnce(&mut MFunc),
     (dst_lo, dst_hi): (VReg, VReg),
     signed: bool,
     flags: Flags,
     ar: MReg,
     double: bool,
 ) {
-    let convert = |mf: &mut MFunc<'a>| {
+    let convert = |mf: &mut MFunc| {
         mf.push_parallel_copy(&[(MReg::vec(0), ar)], MInstFlags::NONE);
         emit_call(mf);
         copy_i128_return(mf, dst_lo, dst_hi);
@@ -5429,7 +5555,7 @@ pub(super) fn emit_fp_to_i128_raw<'a>(
     const F32_NEG_2_127: u64 = (1 << 31) | F32_2_127;
     const F32_ONE: u64 = 127 << 23;
 
-    let emit_sat_block = |mf: &mut MFunc<'a>, blk: MBlock, done_blk: MBlock, lo: u64, hi: u64| {
+    let emit_sat_block = |mf: &mut MFunc, blk: MBlock, done_blk: MBlock, lo: u64, hi: u64| {
         mf.begin_block(blk);
         let lo_reg = if lo == 0 {
             MReg::XZR
@@ -5456,7 +5582,7 @@ pub(super) fn emit_fp_to_i128_raw<'a>(
     let max_blk = new_block(mfunc, 1);
     let done_blk = new_block(mfunc, weight);
     let chk_hi_blk = new_block(mfunc, weight);
-    let mut branch = |mf: &mut MFunc<'a>, from, rm, cond, target, otherwise| {
+    let mut branch = |mf: &mut MFunc, from, rm, cond, target, otherwise| {
         let (_, vf) = push_flag_writer_raw(
             mf, next_vflag, MOp::FpCmp { rn: ar, rm, double }, MInstFlags::NONE,
         );
@@ -5465,7 +5591,7 @@ pub(super) fn emit_fp_to_i128_raw<'a>(
         mf.push_inst(MOp::B { target: otherwise }, MInstFlags::TERMINATOR);
         mf.end_block(from);
     };
-    let constant = |mf: &mut MFunc<'a>, f64_bits, f32_bits| {
+    let constant = |mf: &mut MFunc, f64_bits, f32_bits| {
         MReg::V(emit_materialize_fp_const(mf, if double { f64_bits } else { f32_bits }, double))
     };
     if signed {
@@ -5505,7 +5631,7 @@ pub(super) fn emit_fp_to_i128_raw<'a>(
     *cur_blk = done_blk;
 }
 
-fn copy_i128_return(mfunc: &mut MFunc<'_>, dst_lo: VReg, dst_hi: VReg) {
+fn copy_i128_return(mfunc: &mut MFunc, dst_lo: VReg, dst_hi: VReg) {
     mfunc.push_parallel_copy(
         &[(MReg::V(dst_lo), MReg::gpr(0)), (MReg::V(dst_hi), MReg::gpr(1))],
         MInstFlags::NONE,
@@ -5514,14 +5640,14 @@ fn copy_i128_return(mfunc: &mut MFunc<'_>, dst_lo: VReg, dst_hi: VReg) {
 
 /// Emits the I128 division traps and the compiler-rt C-ABI call.
 #[expect(clippy::too_many_arguments, reason = "shared machine lowering takes each selector's state")]
-pub(super) fn emit_i128_div_rem_raw<'a>(
-    mfunc: &mut MFunc<'a>,
+pub(super) fn emit_i128_div_rem_raw(
+    mfunc: &mut MFunc,
     cur_blk: &mut MBlock,
     next_vflag: &mut u32,
-    mut new_block: impl FnMut(&mut MFunc<'a>, u32) -> MBlock,
+    mut new_block: impl FnMut(&mut MFunc, u32) -> MBlock,
     weight: u32,
     (zero_trap, ovf_trap): (MBlock, Option<MBlock>),
-    emit_call: impl FnOnce(&mut MFunc<'a>),
+    emit_call: impl FnOnce(&mut MFunc),
     (dst_lo, dst_hi): (VReg, VReg),
     (a_lo, a_hi): (MReg, MReg),
     (b_lo, b_hi): (MReg, MReg),
@@ -5587,7 +5713,7 @@ pub(super) fn emit_i128_div_rem_raw<'a>(
 
 /// Emits a two-word carry chain followed by branchless saturation.
 pub(super) fn emit_i128_sat_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     next_vflag: &mut u32,
     (dst_lo, dst_hi): (VReg, VReg),
     op: Op,
@@ -5626,35 +5752,35 @@ pub(super) fn emit_i128_sat_raw(
     Ok(())
 }
 
-fn alloc_word_pair(mf: &mut MFunc<'_>) -> (VReg, VReg) {
+fn alloc_word_pair(mf: &mut MFunc) -> (VReg, VReg) {
     (mf.alloc_vreg(VRegClass::Gpr64), mf.alloc_vreg(VRegClass::Gpr64))
 }
 
-fn push_word_logical(mf: &mut MFunc<'_>, dst: MReg, kind: LogicalKind, rn: MReg, rm: MReg) {
+fn push_word_logical(mf: &mut MFunc, dst: MReg, kind: LogicalKind, rn: MReg, rm: MReg) {
     mf.push_inst(
         MOp::LogicalReg { dst, rn, rm, shift: None, invert_rm: false, kind, wide: true },
         MInstFlags::NONE,
     );
 }
 
-fn word_logical(mf: &mut MFunc<'_>, kind: LogicalKind, rn: MReg, rm: MReg) -> MReg {
+fn word_logical(mf: &mut MFunc, kind: LogicalKind, rn: MReg, rm: MReg) -> MReg {
     let dst = MReg::V(mf.alloc_vreg(VRegClass::Gpr64));
     push_word_logical(mf, dst, kind, rn, rm);
     dst
 }
 
-fn word_sign_mask(mf: &mut MFunc<'_>, rn: MReg) -> MReg {
+fn word_sign_mask(mf: &mut MFunc, rn: MReg) -> MReg {
     let dst = MReg::V(mf.alloc_vreg(VRegClass::Gpr64));
     mf.push_inst(MOp::Sbfm { dst, rn, immr: 63, imms: 63, wide: true }, MInstFlags::NONE);
     dst
 }
 
-fn select_word(mf: &mut MFunc<'_>, dst: VReg, rn: MReg, rm: MReg, cond: MCond, vf: u32) {
+fn select_word(mf: &mut MFunc, dst: VReg, rn: MReg, rm: MReg, cond: MCond, vf: u32) {
     let mi = mf.push_inst(MOp::Csel { dst: MReg::V(dst), rn, rm, cond, wide: true }, MInstFlags::NONE);
     mf.set_vflag_use(mi, vf);
 }
 
-fn cmp_word_zero(mf: &mut MFunc<'_>, next_vflag: &mut u32, rn: MReg) -> u32 {
+fn cmp_word_zero(mf: &mut MFunc, next_vflag: &mut u32, rn: MReg) -> u32 {
     // Register 31 in CMP-immediate names SP, even when the input is a known zero.
     if rn == MReg::XZR {
         return push_cmp_reg(mf, next_vflag, rn, MReg::XZR, true);
@@ -5668,7 +5794,7 @@ fn cmp_word_zero(mf: &mut MFunc<'_>, next_vflag: &mut u32, rn: MReg) -> u32 {
 /// Emit the low word and return the high operation and the carry it consumes.
 /// Only checked arithmetic and comparisons define flags on the high word.
 fn begin_i128_carry(
-    mf: &mut MFunc<'_>, next_vflag: &mut u32, (dst, high): (MReg, MReg),
+    mf: &mut MFunc, next_vflag: &mut u32, (dst, high): (MReg, MReg),
     (rn, a_hi): (MReg, MReg), (rm, b_hi): (MReg, MReg), is_sub: bool, sets_flags: bool,
 ) -> (MOp, u32) {
     let low = if is_sub {
@@ -5681,7 +5807,7 @@ fn begin_i128_carry(
 }
 
 fn emit_i128_carry_chain(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     next_vflag: &mut u32,
     (dst_lo, dst_hi): (VReg, VReg),
     (a_lo, a_hi): (MReg, MReg),
@@ -5696,7 +5822,7 @@ fn emit_i128_carry_chain(
     vf1
 }
 
-fn push_flag_writer_raw(mfunc: &mut MFunc<'_>, next_vflag: &mut u32, op: MOp, flags: MInstFlags) -> (MInst, u32) {
+fn push_flag_writer_raw(mfunc: &mut MFunc, next_vflag: &mut u32, op: MOp, flags: MInstFlags) -> (MInst, u32) {
     let vf = *next_vflag;
     *next_vflag = next_vflag.saturating_add(1);
     let mi = mfunc.push_inst(op, flags);
@@ -5705,7 +5831,7 @@ fn push_flag_writer_raw(mfunc: &mut MFunc<'_>, next_vflag: &mut u32, op: MOp, fl
 }
 
 pub(super) fn emit_i128_overflow_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     next_vflag: &mut u32,
     dst: (VReg, VReg, VReg),
     op: Op,
@@ -5732,14 +5858,14 @@ pub(super) fn emit_i128_overflow_raw(
 }
 
 fn emit_i128_mul_overflow(
-    mf: &mut MFunc<'_>,
+    mf: &mut MFunc,
     next_vflag: &mut u32,
     (lo, hi, flag): (VReg, VReg, VReg),
     a: (MReg, MReg),
     b: (MReg, MReg),
     signed: bool,
 ) {
-    let negate_if = |func: &mut MFunc<'_>, flags: &mut u32, out, value: (MReg, MReg), mask| {
+    let negate_if = |func: &mut MFunc, flags: &mut u32, out, value: (MReg, MReg), mask| {
         let low = word_logical(func, LogicalKind::Eor, value.0, mask);
         let high = word_logical(func, LogicalKind::Eor, value.1, mask);
         emit_i128_carry_chain(func, flags, out, (low, high), (mask, mask), true);
@@ -5761,7 +5887,7 @@ fn emit_i128_mul_overflow(
         (a, b, (lo, hi), MReg::XZR)
     };
 
-    let mul = |func: &mut MFunc<'_>, rn, rm, high| {
+    let mul = |func: &mut MFunc, rn, rm, high| {
         let dst = MReg::V(func.alloc_vreg(VRegClass::Gpr64));
         let op = if high { MOp::Umulh { dst, rn, rm } } else { MOp::Mul { dst, rn, rm, wide: true } };
         func.push_inst(op, MInstFlags::NONE);
@@ -5811,7 +5937,7 @@ fn emit_i128_mul_overflow(
 
 /// Shared full-width equality and signed/unsigned ordered comparison.
 pub(super) fn emit_i128_icmp_flags_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     next_vflag: &mut u32,
     cond: IntCond,
     (a_lo, a_hi): (MReg, MReg),
@@ -5848,7 +5974,7 @@ pub(super) fn emit_i128_icmp_flags_raw(
     (vf, mc)
 }
 
-fn push_vec_zero(mfunc: &mut MFunc<'_>, dst: VReg) {
+fn push_vec_zero(mfunc: &mut MFunc, dst: VReg) {
     mfunc.push_inst(
         MOp::VecAlu { op: VecAluOp::Zero, dst: MReg::V(dst), rn: MReg::vec(0), rm: None, elem_size: 0 },
         MInstFlags::REMATERIALIZABLE,
@@ -5856,13 +5982,13 @@ fn push_vec_zero(mfunc: &mut MFunc<'_>, dst: VReg) {
 }
 
 pub(crate) fn push_vec_alu(
-    mfunc: &mut MFunc<'_>, dst: VReg, op: VecAluOp, rn: MReg, rm: Option<MReg>, elem_size: u8,
+    mfunc: &mut MFunc, dst: VReg, op: VecAluOp, rn: MReg, rm: Option<MReg>, elem_size: u8,
 ) {
     mfunc.push_inst(MOp::VecAlu { op, dst: MReg::V(dst), rn, rm, elem_size }, MInstFlags::NONE);
 }
 
 /// Copy the sign bit without modifying NaN payloads or signed zero.
-pub(super) fn emit_fcopysign_raw(mfunc: &mut MFunc<'_>, dst: VReg, ty: Ty, lhs: MReg, rhs: MReg) {
+pub(super) fn emit_fcopysign_raw(mfunc: &mut MFunc, dst: VReg, ty: Ty, lhs: MReg, rhs: MReg) {
     let double = ty.lane() == Ty::F64;
     let sign_bit = if double { 1u64 << 63 } else { 1u64 << 31 };
     if ty.is_vector() {
@@ -5906,7 +6032,7 @@ pub(super) fn emit_fcopysign_raw(mfunc: &mut MFunc<'_>, dst: VReg, ty: Ty, lhs: 
 
 /// Only whole-Q vectors may include all physical lanes in a horizontal operation.
 pub(super) fn emit_int_reduce_raw(
-    mfunc: &mut MFunc<'_>, dst: VReg, op: Op, vec_ty: Ty, src: MReg,
+    mfunc: &mut MFunc, dst: VReg, op: Op, vec_ty: Ty, src: MReg,
 ) -> Result<(), &'static str> {
     let binary = op.reduction_scalar_op().ok_or("invalid integer reduction")?;
     let Some(kind @ SplatKind::Int { elem_size }) = conversion_vector_kind(vec_ty) else {
@@ -5944,14 +6070,14 @@ pub(super) fn emit_int_reduce_raw(
 }
 
 pub(super) fn emit_fp_reduce_raw(
-    mfunc: &mut MFunc<'_>, fp: FpAluOp, vec_ty: Ty, vector: MReg, init: Option<MReg>, reassoc: bool,
+    mfunc: &mut MFunc, fp: FpAluOp, vec_ty: Ty, vector: MReg, init: Option<MReg>, reassoc: bool,
 ) -> Result<MReg, &'static str> {
     let Some(kind @ SplatKind::Float { elem_size }) = conversion_vector_kind(vec_ty) else {
         return Err("invalid floating-point reduction lanes");
     };
     let double = elem_size == 3;
     let cls = if double { VRegClass::Fp64 } else { VRegClass::Fp32 };
-    let combine = |mf: &mut MFunc<'_>, rn, rm| {
+    let combine = |mf: &mut MFunc, rn, rm| {
         let dst = MReg::V(mf.alloc_vreg(cls));
         mf.push_inst(MOp::FpAlu { op: fp, dst, rn, rm: Some(rm), ra: None, double }, MInstFlags::NONE);
         dst
@@ -5989,7 +6115,7 @@ pub(super) fn emit_fp_reduce_raw(
 
 /// FMINNM/FMAXNM propagate signaling NaNs opposite a number. FMIN(x, x)
 /// quiets them without changing numbers (including signed zero) or the source SSA value.
-pub(crate) fn quiet_numeric_operand(mfunc: &mut MFunc<'_>, src: MReg, ty: Ty) -> MReg {
+pub(crate) fn quiet_numeric_operand(mfunc: &mut MFunc, src: MReg, ty: Ty) -> MReg {
     let double = ty.lane() == Ty::F64;
     if ty.is_vector() {
         let dst = mfunc.alloc_vreg(VRegClass::Vec128);
@@ -6005,7 +6131,7 @@ pub(crate) fn quiet_numeric_operand(mfunc: &mut MFunc<'_>, src: MReg, ty: Ty) ->
     }
 }
 
-pub(super) fn emit_vec_splat_raw(mfunc: &mut MFunc<'_>, dst: VReg, source: MReg, kind: SplatKind) {
+pub(super) fn emit_vec_splat_raw(mfunc: &mut MFunc, dst: VReg, source: MReg, kind: SplatKind) {
     let (op, elem_size) = match kind {
         SplatKind::Int { elem_size } => (VecAluOp::DupGen, elem_size),
         SplatKind::Float { elem_size } => (VecAluOp::DupElem0, elem_size),
@@ -6015,7 +6141,7 @@ pub(super) fn emit_vec_splat_raw(mfunc: &mut MFunc<'_>, dst: VReg, source: MReg,
 }
 
 pub(super) fn emit_q128_select_raw(
-    mfunc: &mut MFunc<'_>, dst: VReg, tr: MReg, fr: MReg, vf: u32, cond: MCond,
+    mfunc: &mut MFunc, dst: VReg, tr: MReg, fr: MReg, vf: u32, cond: MCond,
 ) {
     let mask = mfunc.alloc_vreg(VRegClass::Gpr64);
     let cs = mfunc.push_inst(
@@ -6027,7 +6153,7 @@ pub(super) fn emit_q128_select_raw(
     push_vec_alu(mfunc, dst, VecAluOp::Bsl, tr, Some(fr), 0);
 }
 
-fn splat_u64_word(mfunc: &mut MFunc<'_>, word: u64) -> VReg {
+fn splat_u64_word(mfunc: &mut MFunc, word: u64) -> VReg {
     let gpr = emit_materialize_int_const(mfunc, word, true);
     let dst = mfunc.alloc_vreg(VRegClass::Vec128);
     push_vec_alu(mfunc, dst, VecAluOp::DupGen, MReg::V(gpr), None, 3);
@@ -6056,7 +6182,7 @@ pub(super) fn vec_constant_bytes(ty: Ty, words: &[u32]) -> Option<[u8; 16]> {
     Some(bytes)
 }
 
-pub(crate) fn materialize_vec16_bytes_raw(mfunc: &mut MFunc<'_>, bytes: [u8; 16]) -> VReg {
+pub(crate) fn materialize_vec16_bytes_raw(mfunc: &mut MFunc, bytes: [u8; 16]) -> VReg {
     let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = bytes;
     let lo = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
     let hi = u64::from_le_bytes([i, j, k, l, m, n, o, p]);
@@ -6075,7 +6201,7 @@ pub(crate) fn materialize_vec16_bytes_raw(mfunc: &mut MFunc<'_>, bytes: [u8; 16]
     dst
 }
 
-pub(crate) fn emit_vec_extract_raw(mfunc: &mut MFunc<'_>, dst: VReg, src_r: MReg, kind: SplatKind, lane: u8) {
+pub(crate) fn emit_vec_extract_raw(mfunc: &mut MFunc, dst: VReg, src_r: MReg, kind: SplatKind, lane: u8) {
     let (op, rm, size) = match kind {
         SplatKind::Int { elem_size } => (VecAluOp::UmovLane { lane }, None, elem_size),
         SplatKind::Float { .. } if lane == 0 => (VecAluOp::Mov, None, 0),
@@ -6085,7 +6211,7 @@ pub(crate) fn emit_vec_extract_raw(mfunc: &mut MFunc<'_>, dst: VReg, src_r: MReg
     push_vec_alu(mfunc, dst, op, src_r, rm, size);
 }
 
-pub(super) fn emit_vec_insert_raw(mfunc: &mut MFunc<'_>, dst: VReg, vs: MReg, lane_value: MReg, kind: SplatKind, lane_u8: u8) {
+pub(super) fn emit_vec_insert_raw(mfunc: &mut MFunc, dst: VReg, vs: MReg, lane_value: MReg, kind: SplatKind, lane_u8: u8) {
     let (op, size) = match kind {
         SplatKind::Int { elem_size } => (VecAluOp::InsGpr { lane: lane_u8 }, elem_size),
         SplatKind::Float { elem_size } => (VecAluOp::InsElem0 { lane: lane_u8 }, elem_size),
@@ -6095,7 +6221,7 @@ pub(super) fn emit_vec_insert_raw(mfunc: &mut MFunc<'_>, dst: VReg, vs: MReg, la
     push_vec_alu(mfunc, dst, op, lane_value, None, size);
 }
 
-pub(super) fn emit_fcmp_bool(mfunc: &mut MFunc<'_>, next_vflag: &mut u32, dst: VReg, fc: FloatCond, rn: MReg, rm: MReg, double: bool) {
+pub(super) fn emit_fcmp_bool(mfunc: &mut MFunc, next_vflag: &mut u32, dst: VReg, fc: FloatCond, rn: MReg, rm: MReg, double: bool) {
     if matches!(fc, FloatCond::False | FloatCond::True) {
         mfunc.push_inst(
             MOp::MovImm { dst: MReg::V(dst), imm: u64::from(fc == FloatCond::True), wide: false },
@@ -6124,7 +6250,7 @@ pub(super) fn emit_fcmp_bool(mfunc: &mut MFunc<'_>, next_vflag: &mut u32, dst: V
 }
 
 pub(super) fn emit_vec_fcmp_raw(
-    mfunc: &mut MFunc<'_>, next_vflag: &mut u32, dst: VReg, fc: FloatCond,
+    mfunc: &mut MFunc, next_vflag: &mut u32, dst: VReg, fc: FloatCond,
     ty: Ty, (ar, br): (MReg, MReg), mask: Ty,
 ) -> Result<(), &'static str> {
     let Some(kind @ SplatKind::Float { elem_size }) = conversion_vector_kind(ty) else {
@@ -6148,7 +6274,7 @@ pub(super) fn emit_vec_fcmp_raw(
     Ok(())
 }
 
-pub(super) fn emit_vec_icmp_raw(mfunc: &mut MFunc<'_>, dst: VReg, ic: IntCond, ar: MReg, br: MReg, elem_size: u8) {
+pub(super) fn emit_vec_icmp_raw(mfunc: &mut MFunc, dst: VReg, ic: IntCond, ar: MReg, br: MReg, elem_size: u8) {
     let (vec_op, rn, rm, invert) = match ic {
         IntCond::Eq => (VecAluOp::Cmeq, ar, br, false),
         IntCond::Ne => (VecAluOp::Cmeq, ar, br, true),
@@ -6168,9 +6294,9 @@ pub(super) fn emit_vec_icmp_raw(mfunc: &mut MFunc<'_>, dst: VReg, ic: IntCond, a
     }
 }
 
-fn materialize_vec16_bytes_cached<'a>(
-    mfunc: &mut MFunc<'a>,
-    cache: &mut ScratchVecGuard<'a, ([u8; 16], MBlock, VReg)>,
+fn materialize_vec16_bytes_cached(
+    mfunc: &mut MFunc,
+    cache: &mut alloc::vec::Vec<([u8; 16], MBlock, VReg)>,
     block: MBlock,
     bytes: [u8; 16],
 ) -> VReg {
@@ -6184,20 +6310,20 @@ fn materialize_vec16_bytes_cached<'a>(
     }
     let v = materialize_vec16_bytes_raw(mfunc, bytes);
     if cache.as_slice().last().is_some_and(|&(_, blk, _)| blk != block) {
-        cache.0.clear();
+        cache.clear();
     }
     if cache.len() < 16 {
-        {  cache.0.push((bytes, block, v)); }
+        {  cache.push((bytes, block, v)); }
     }
     v
 }
 
-pub(super) fn emit_vec_shuffle_raw<'a>(
-    mfunc: &mut MFunc<'a>,
+pub(super) fn emit_vec_shuffle_raw(
+    mfunc: &mut MFunc,
     ar: MReg,
     br: MReg,
     byte_idx: [u8; 16],
-    mut materialize: impl FnMut(&mut MFunc<'a>, [u8; 16]) -> VReg,
+    mut materialize: impl FnMut(&mut MFunc, [u8; 16]) -> VReg,
 ) -> MReg {
     // A contiguous window into a || b (wrapping at 32) is an alias or one EXT.
     let [start, ..] = byte_idx;
@@ -6267,7 +6393,7 @@ pub(super) fn emit_vec_shuffle_raw<'a>(
 
 /// Shared scalar `Load` (masking `I1` to low bit and attaching `MNoteKind::Volatile`).
 pub(super) fn emit_scalar_load_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: VReg,
     addr: AddrMode,
     ty: Ty,
@@ -6277,7 +6403,7 @@ pub(super) fn emit_scalar_load_raw(
 }
 
 /// Shared scalar `Store` (attaching `MNoteKind::Volatile` when requested) over any [`MInstSink`].
-fn emit_scalar_store_sink<'a, S: MInstSink<'a>>(
+fn emit_scalar_store_sink<S: MInstSink>(
     sink: &mut S,
     val: MReg,
     addr: AddrMode,
@@ -6292,7 +6418,7 @@ fn emit_scalar_store_sink<'a, S: MInstSink<'a>>(
 
 /// Shared scalar `Store` (attaching `MNoteKind::Volatile` when requested).
 pub(super) fn emit_scalar_store_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     val: MReg,
     addr: AddrMode,
     ty: Ty,
@@ -6319,7 +6445,7 @@ pub(crate) fn tpde_bulk_len(view: &View<'_>, value: Value) -> Option<u32> {
 /// Read every piece before the first store so overlapping moves need no direction test.
 /// No overread, vector register or implicit libc dependency, even for odd sizes.
 fn emit_tpde_bulk(
-    sink: &mut DirectEncodeSink<'_>,
+    sink: &mut DirectEncodeSink,
     dst: MReg,
     src: MReg,
     mut len: u32,
@@ -6367,7 +6493,7 @@ fn emit_tpde_bulk(
     Ok(())
 }
 
-fn push_bulk_store(mfunc: &mut MFunc<'_>, base: MReg, off: i32, size: MemSize, src: MReg) {
+fn push_bulk_store(mfunc: &mut MFunc, base: MReg, off: i32, size: MemSize, src: MReg) {
     mfunc.push_inst(
         MOp::Str { src, addr: AddrMode::BaseOff { base, off }, size },
         MInstFlags::MEM_WRITE,
@@ -6375,11 +6501,11 @@ fn push_bulk_store(mfunc: &mut MFunc<'_>, base: MReg, off: i32, size: MemSize, s
 }
 
 /// The consumer either stores each piece immediately or saves it for an overlapping move.
-fn load_bulk_pieces<'a>(
-    mfunc: &mut MFunc<'a>,
+fn load_bulk_pieces(
+    mfunc: &mut MFunc,
     base: MReg,
     mut rem: u64,
-    mut consume: impl FnMut(&mut MFunc<'a>, i32, MemSize, VReg),
+    mut consume: impl FnMut(&mut MFunc, i32, MemSize, VReg),
 ) {
     let mut off = 0;
     for (bytes, size, class) in BULK_PIECES {
@@ -6397,19 +6523,19 @@ fn load_bulk_pieces<'a>(
 }
 
 /// Shared inline constant-length `Memcpy` (`len <= INLINE_BULK_MAX`).
-pub(super) fn emit_const_memcpy_inline_raw(mfunc: &mut MFunc<'_>, dst: MReg, src: MReg, len: u64) {
+pub(super) fn emit_const_memcpy_inline_raw(mfunc: &mut MFunc, dst: MReg, src: MReg, len: u64) {
     load_bulk_pieces(mfunc, src, len, |func, off, size, tmp| {
         push_bulk_store(func, dst, off, size, MReg::V(tmp));
     });
 }
 
 /// Overlap-safe `Memmove` (`len <= INLINE_MEMMOVE_MAX`) loads all pieces before storing any.
-pub(super) fn emit_const_memmove_inline_raw(mfunc: &mut MFunc<'_>, dst: MReg, src: MReg, len: u64) -> Result<(), &'static str> {
+pub(super) fn emit_const_memmove_inline_raw(mfunc: &mut MFunc, dst: MReg, src: MReg, len: u64) -> Result<(), &'static str> {
     if len > INLINE_MEMMOVE_MAX {
         return Err("inline memmove exceeds its register buffer");
     }
     // Each full Q consumes 16 bytes. The tail uses at most one of each smaller size.
-    const MAX_PIECES: usize = blaze_own::blaze_int::Cast::<u64, usize>::truncate(INLINE_MEMMOVE_MAX / 16) + BULK_PIECES.len() - 1;
+    const MAX_PIECES: usize = (INLINE_MEMMOVE_MAX / 16) as usize + BULK_PIECES.len() - 1;
     let mut pieces = [(0i32, MemSize::B8, VReg(0)); MAX_PIECES];
     let mut count = 0usize;
     load_bulk_pieces(mfunc, src, len, |_, off, size, tmp| {
@@ -6424,7 +6550,7 @@ pub(super) fn emit_const_memmove_inline_raw(mfunc: &mut MFunc<'_>, dst: MReg, sr
     Ok(())
 }
 
-fn memset_byte(mfunc: &mut MFunc<'_>, byte_reg: MReg, byte_const: Option<u64>) -> MReg {
+fn memset_byte(mfunc: &mut MFunc, byte_reg: MReg, byte_const: Option<u64>) -> MReg {
     if let Some(c) = byte_const {
         MReg::V(emit_materialize_int_const(mfunc, c & 0xff, false))
     } else {
@@ -6434,7 +6560,7 @@ fn memset_byte(mfunc: &mut MFunc<'_>, byte_reg: MReg, byte_const: Option<u64>) -
 
 /// Shared inline constant-length `Memset` (`len <= INLINE_BULK_MAX`) using NEON Q128 + GPR stores.
 pub(super) fn emit_const_memset_inline_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: MReg,
     byte_reg: MReg,
     byte_const: Option<u64>,
@@ -6499,7 +6625,7 @@ pub(super) fn emit_const_memset_inline_raw(
     reason = "flat stateless AArch64 overflow emitter shared by misel::Selector and DirectFastIselSink"
 )]
 pub(super) fn emit_scalar_overflow_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     next_vflag: &mut u32,
     val_v: VReg,
     flag_v: VReg,
@@ -6595,19 +6721,19 @@ pub(super) fn emit_scalar_overflow_raw(
     }
 }
 
-fn emit_overflow_flag(mfunc: &mut MFunc<'_>, next_vflag: &mut u32, flag: VReg, op: MOp, cond: MCond) {
+fn emit_overflow_flag(mfunc: &mut MFunc, next_vflag: &mut u32, flag: VReg, op: MOp, cond: MCond) {
     let (_, vf) = push_flag_writer_raw(mfunc, next_vflag, op, MInstFlags::NONE);
     emit_cset_raw(mfunc, flag, vf, cond);
 }
 
-fn push_atomic(mfunc: &mut MFunc<'_>, op: MOp, access: MInstFlags) {
+fn push_atomic(mfunc: &mut MFunc, op: MOp, access: MInstFlags) {
     let mi = mfunc.push_inst(op, access.union(MInstFlags::VOLATILE).union(MInstFlags::PINNED));
     mfunc.attach_note(mi, MNoteKind::Volatile);
 }
 
 /// Shared `Op::AtomicLoad` lowering (Relaxed -> volatile `ldr`; Acquire/SeqCst -> `ldar`).
 pub(super) fn emit_atomic_load_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: VReg,
     ptr_r: MReg,
     size: MemSize,
@@ -6628,7 +6754,7 @@ pub(super) fn emit_atomic_load_raw(
 }
 
 /// Physical byte stores must never publish i1 padding, even after NAND or overflow.
-fn atomic_store_value(mfunc: &mut MFunc<'_>, src: MReg, bits: u32) -> MReg {
+fn atomic_store_value(mfunc: &mut MFunc, src: MReg, bits: u32) -> MReg {
     if bits != 1 {
         return src;
     }
@@ -6639,7 +6765,7 @@ fn atomic_store_value(mfunc: &mut MFunc<'_>, src: MReg, bits: u32) -> MReg {
 
 /// Shared `Op::AtomicStore` lowering (Relaxed -> volatile `str`; Release/SeqCst -> `stlr`).
 pub(super) fn emit_atomic_store_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     val_r: MReg,
     ptr_r: MReg,
     size: MemSize,
@@ -6657,7 +6783,7 @@ pub(super) fn emit_atomic_store_raw(
 }
 
 /// Shared `Op::Fence` lowering (`dmb ishld` / `dmb ish` / compiler barrier).
-pub(super) fn emit_fence_raw(mfunc: &mut MFunc<'_>, flags: Flags) {
+pub(super) fn emit_fence_raw(mfunc: &mut MFunc, flags: Flags) {
     if flags.contains(Flags::SINGLE_THREAD) {
         mfunc.push_inst(MOp::Nop, MInstFlags::MEM_BARRIER.union(MInstFlags::PINNED));
         return;
@@ -6673,7 +6799,7 @@ pub(super) fn emit_fence_raw(mfunc: &mut MFunc<'_>, flags: Flags) {
     push_atomic_barrier(mfunc, enc::dmb(barrier));
 }
 
-fn push_atomic_barrier(mfunc: &mut MFunc<'_>, word: u32) {
+fn push_atomic_barrier(mfunc: &mut MFunc, word: u32) {
     mfunc.push_inst(
         MOp::RawWord {
             word,
@@ -6696,13 +6822,13 @@ fn rmw_order(flags: Flags) -> (bool, bool) {
     (acq, rel)
 }
 
-fn push_lse(mfunc: &mut MFunc<'_>, op: MOp) {
+fn push_lse(mfunc: &mut MFunc, op: MOp) {
     let access = MInstFlags::MEM_READ.union(MInstFlags::MEM_WRITE).union(MInstFlags::MEM_BARRIER);
     push_atomic(mfunc, op, access);
 }
 
 fn push_store_exclusive(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     src: MReg,
     base: MReg,
     size: MemSize,
@@ -6716,14 +6842,14 @@ fn push_store_exclusive(
 }
 
 // A success path can jump to the join while the failure block comes next in layout.
-fn finish_and_begin(mfunc: &mut MFunc<'_>, cur: &mut MBlock, target: MBlock, next: MBlock) {
+fn finish_and_begin(mfunc: &mut MFunc, cur: &mut MBlock, target: MBlock, next: MBlock) {
     mfunc.push_inst(MOp::B { target }, MInstFlags::TERMINATOR);
     mfunc.end_block(*cur);
     mfunc.begin_block(next);
     *cur = next;
 }
 
-fn push_cmp_reg(mfunc: &mut MFunc<'_>, next_vflag: &mut u32, rn: MReg, rm: MReg, wide: bool) -> u32 {
+fn push_cmp_reg(mfunc: &mut MFunc, next_vflag: &mut u32, rn: MReg, rm: MReg, wide: bool) -> u32 {
     let op = MOp::CmpReg { rn, rm, shift: None, wide };
     push_flag_writer_raw(mfunc, next_vflag, op, MInstFlags::NONE).1
 }
@@ -6735,10 +6861,10 @@ fn push_cmp_reg(mfunc: &mut MFunc<'_>, next_vflag: &mut u32, rn: MReg, rm: MReg,
     reason = "flat stateless AArch64 atomic-RMW emitter shared by misel::Selector and DirectFastIselSink"
 )]
 pub(super) fn emit_atomic_rmw_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     cur_blk: &mut MBlock,
     next_vflag: &mut u32,
-    mut alloc_block: impl FnMut(&mut MFunc<'_>) -> MBlock,
+    mut alloc_block: impl FnMut(&mut MFunc) -> MBlock,
     dst: VReg,
     kind: AtomicRmw,
     ptr_r: MReg,
@@ -6865,10 +6991,10 @@ pub(super) fn emit_atomic_rmw_raw(
     reason = "flat stateless AArch64 cmpxchg emitter shared by misel::Selector and DirectFastIselSink"
 )]
 pub(super) fn emit_cmpxchg_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     cur_blk: &mut MBlock,
     next_vflag: &mut u32,
-    mut alloc_block: impl FnMut(&mut MFunc<'_>) -> MBlock,
+    mut alloc_block: impl FnMut(&mut MFunc) -> MBlock,
     old_v: VReg,
     ok_v: VReg,
     ptr_r: MReg,
@@ -6931,7 +7057,7 @@ pub(super) fn emit_cmpxchg_raw(
     finish_and_begin(mfunc, cur_blk, done_blk, done_blk);
 }
 
-fn emit_atomic_copy(mfunc: &mut MFunc<'_>, dst: MReg, src: MReg, bits: u32) {
+fn emit_atomic_copy(mfunc: &mut MFunc, dst: MReg, src: MReg, bits: u32) {
     if bits < 32 {
         emit_narrow_mask_raw(mfunc, dst, src, bits);
     } else {
@@ -6945,11 +7071,11 @@ fn emit_atomic_copy(mfunc: &mut MFunc<'_>, dst: MReg, src: MReg, bits: u32) {
     reason = "flat stateless AArch64 TLS emitter shared by misel::Selector and DirectFastIselSink"
 )]
 pub(super) fn emit_tls_addr_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     cur_blk: &mut MBlock,
     next_vflag: &mut u32,
-    mut alloc_block: impl FnMut(&mut MFunc<'_>, bool) -> MBlock,
-    targets: &mut TargetTable<'_>,
+    mut alloc_block: impl FnMut(&mut MFunc, bool) -> MBlock,
+    targets: &mut TargetTable,
     names: &dyn Names,
     os: Os,
     inst: usize,
@@ -7036,46 +7162,44 @@ pub(super) fn emit_tls_addr_raw(
     Ok(())
 }
 
-fn tls_load_word(mfunc: &mut MFunc<'_>, addr: AddrMode) -> MReg {
+fn tls_load_word(mfunc: &mut MFunc, addr: AddrMode) -> MReg {
     let dst = MReg::V(mfunc.alloc_vreg(VRegClass::Gpr64));
     mfunc.push_inst(MOp::Ldr { dst, addr, size: MemSize::X64, signed: false }, MInstFlags::MEM_READ);
     dst
 }
 
-fn tls_mask_word(mfunc: &mut MFunc<'_>, rn: MReg, imm: u64) -> MReg {
+fn tls_mask_word(mfunc: &mut MFunc, rn: MReg, imm: u64) -> MReg {
     let dst = MReg::V(mfunc.alloc_vreg(VRegClass::Gpr64));
     mfunc.push_inst(MOp::LogicalImm { dst, rn, imm, kind: LogicalKind::And, wide: true }, MInstFlags::NONE);
     dst
 }
 
-struct Selector<'a, 'v, 's, 'id> {
+struct Selector<'v, 's> {
     view: &'v View<'v>,
     entry_carry: bool,
     names: &'v dyn Names,
     opts: MIseOpts<'v>,
-    alloc: Alloc<'a>,
-    mfunc: MFunc<'a>,
+    mfunc: MFunc,
     /// Which LIR instruction each run of `mfunc`'s instructions was selected for.
-    origin: LirOrigin<'a>,
-    targets: TargetTable<'a>,
-    relro: RelroData<'a>,
-    balloc: &'s blaze_own::BrandedAlloc<'id, Alloc<'a>>,
+    origin: LirOrigin,
+    targets: TargetTable,
+    relro: RelroData,
     data_relro_off: &'s mut [Option<u32>],
-    trap_kinds: ScratchVecGuard<'a, (TrapKind, u32, Held)>,
-    unwind_entries: ScratchVecGuard<'a, Option<(MBlock, blaze_code::unwind::Action)>>,
-    sole_switch_default: ScratchVecGuard<'a, u32>,
-    block_weights: ScratchVecGuard<'a, u32>,
-    incoming_stack_params: ScratchVecGuard<'a, IncomingStackParam>,
+    trap_kinds: alloc::vec::Vec<(TrapKind, u32, Held)>,
+    unwind_entries: alloc::vec::Vec<Option<(MBlock, blaze_code::unwind::Action)>>,
+    sole_switch_default: alloc::vec::Vec<u32>,
+    block_weights: alloc::vec::Vec<u32>,
+    incoming_stack_params: alloc::vec::Vec<IncomingStackParam>,
     /// Per LIR block: entry `MBlock` and cleanup-reachability flag.
-    block_sel: &'s mut BlockSelSoa<'id>,
+    block_sel: &'s mut BlockSelSoa,
     /// Per LIR instruction: owning block, <=64-bit const, use count, packed flags, and pattern.
-    inst_sel: &'s mut InstSelSoa<'id>,
+    inst_sel: &'s mut InstSelSoa,
     /// Per LIR instruction: assigned SSA registers and call/trap metadata.
-    inst_lower: &'s mut InstLowerSoa<'id>,
+    inst_lower: &'s mut InstLowerSoa,
     /// Flat SSA `VReg` ids for multi-return call/invoke results (indexed by `site_index[inst] + field`).
-    call_ret_vregs: &'s mut cap::BrandedVec<'id, u32>,
+    call_ret_vregs: &'s mut ::alloc::vec::Vec<u32>,
     /// Per LIR stack slot: byte offset from `SP` (final before `mra`).
-    slot_off: ScratchVecGuard<'a, u32>,
+    slot_off: alloc::vec::Vec<u32>,
     /// Base `SP`-relative byte offset of the outgoing `ParamKind::Byval` copy area.
     byval_base_off: u32,
     /// Outgoing stacked call-argument area at `[SP + 0..outgoing_args_bytes)`.
@@ -7089,21 +7213,21 @@ struct Selector<'a, 'v, 's, 'id> {
     /// Next unique virtual flag ID.
     next_vflag: u32,
     /// Per-block cache of materialized 16-byte vector constants (`(bytes, cur_blk, vreg)`).
-    block_vec16_consts: ScratchVecGuard<'a, ([u8; 16], MBlock, VReg)>,
+    block_vec16_consts: alloc::vec::Vec<([u8; 16], MBlock, VReg)>,
     /// Live condition flags in the current `MBlock` (for sharing across contiguous sibling `Select`s).
     live_cmp: Option<LiveCmp>,
     /// Deferred non-fallthrough `Br` edge-split blocks emitted at the end of `block_order`.
-    deferred_splits: &'s mut cap::BrandedVec<'id, DeferredEdgeSplit>,
+    deferred_splits: &'s mut ::alloc::vec::Vec<DeferredEdgeSplit>,
     /// Scratch storage for deferred split copy pairs.
-    deferred_pairs: &'s mut cap::BrandedVec<'id, (MReg, MReg)>,
+    deferred_pairs: &'s mut ::alloc::vec::Vec<(MReg, MReg)>,
     /// Scratch storage for deferred OSR back-edge param cell stores.
-    deferred_osr_stores: &'s mut cap::BrandedVec<'id, DeferredOsrStore>,
+    deferred_osr_stores: &'s mut ::alloc::vec::Vec<DeferredOsrStore>,
     /// Per LIR block: index in `reachable_order` (`NONE_U32` if unreachable), for back-edge checks.
     ord_pos: &'s [u32],
     /// Per LIR block: `true` if the block is an OSR-polled loop header.
-    is_osr_hdr: ScratchVecGuard<'a, bool>,
+    is_osr_hdr: alloc::vec::Vec<bool>,
     /// Per LIR instruction: `SP`-relative byte offset of its 8-byte OSR cell (`NONE_U32` if none).
-    osr_cell_off: ScratchVecGuard<'a, u32>,
+    osr_cell_off: alloc::vec::Vec<u32>,
     /// Interned `Space::Outside` target index for `blaze_poll_page`, once any poll is emitted.
     osr_poll_target: Option<u32>,
     /// Lazily created cold trap block for div-by-zero.
@@ -7118,7 +7242,7 @@ struct Selector<'a, 'v, 's, 'id> {
     has_dyn_alloca: bool,
 }
 
-impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
+impl<'v, 's> Selector<'v, 's> {
     #[inline]
     fn push_op(&mut self, op: MOp, flags: MInstFlags) -> MInst {
         if op.writes_flags() {
@@ -7175,9 +7299,9 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         &mut self,
         target_lir_blk: Block,
         args: blaze_lir::op::Values<'_>,
-        out: &mut ScratchVecGuard<'a, DeferredOsrStore>,
+        out: &mut alloc::vec::Vec<DeferredOsrStore>,
     ) {
-        out.0.clear();
+        out.clear();
         for (param_inst, arg_val) in self.view.params(target_lir_blk).zip(args.iter()) {
             let cell_off = at(self.osr_cell_off.as_slice(), param_inst, NONE_U32);
             if cell_off == NONE_U32 {
@@ -7185,7 +7309,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             }
             let ty = ty_at(self.view, param_inst);
             let src = self.get_val(arg_val, !is_scalar_fp(ty));
-            {  out.0.push(DeferredOsrStore { cell_off, src, ty }); }
+            {  out.push(DeferredOsrStore { cell_off, src, ty }); }
         }
     }
 
@@ -7491,7 +7615,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             for &m_raw in members {
                 let cls = vreg_class_for_ty(Ty(m_raw)).unwrap_or(VRegClass::Gpr64);
                 let v = self.mfunc.alloc_vreg(cls);
-                self.call_ret_vregs.push(self.balloc, v.0);
+                self.call_ret_vregs.push(v.0);
             }
             if let Some(slot) = self.inst_lower.site_indices_mut().get_mut(call_inst) {
                 *slot = start;
@@ -7512,7 +7636,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             tier: TIER,
             what: "unwind table rows",
         })?;
-        {  self.unwind_entries.0.push(entry); }
+        {  self.unwind_entries.push(entry); }
         self.mfunc.attach_note(call_inst, MNoteKind::Unwind { unwind_idx });
         Ok(())
     }
@@ -7990,12 +8114,12 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
     fn emit_switch_target(
         &mut self,
         tgt: blaze_lir::op::Target<'_>,
-        scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
         let def_mblk = at(self.block_sel.mblocks(), tgt.block.index(), MBlock(0));
         let is_poll = self.is_osr_back_edge(tgt.block);
         if is_poll {
-            let mut osr_stores = guard_scratch(cap::Vec::new(), self.alloc);
+            let mut osr_stores = alloc::vec::Vec::new();
             self.collect_osr_edge_stores(tgt.block, tgt.args, &mut osr_stores);
             for &st in osr_stores.as_slice().iter() {
                 self.emit_store_osr_cell(st.cell_off, st.src, st.ty);
@@ -8026,15 +8150,15 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         scrut: Value,
         default_tgt: blaze_lir::op::Target<'_>,
         cases: blaze_lir::op::Cases<'_>,
-        scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
         let (sr_lo, sr_hi) = self.get_i128_pair(scrut, true);
-        let mut resolved = guard_scratch(cap::Vec::new(), self.alloc);
+        let mut resolved = alloc::vec::Vec::new();
         for (words, tgt) in cases {
             let lo = iconst_word_pair(words, 0);
             let hi = iconst_word_pair(words, 2);
             let mblk = self.resolve_deferred_edge(tgt.block, tgt.args, scratch_pairs)?;
-            {  resolved.0.push(((lo, hi), mblk)); }
+            {  resolved.push(((lo, hi), mblk)); }
         }
         if resolved.is_empty() {
             return self.emit_switch_target(default_tgt, scratch_pairs);
@@ -8065,9 +8189,9 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         &mut self,
         target_lir_blk: Block,
         args: blaze_lir::op::Values<'_>,
-        out_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        out_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
-        out_pairs.0.clear();
+        out_pairs.clear();
         let param_range = self.view.params(target_lir_blk);
         for (param_inst, arg_val) in param_range.zip(args.iter()) {
             if self.inst_sel.use_counts().get(param_inst).copied().unwrap_or(0) == 0 {
@@ -8082,10 +8206,10 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                 let d_lo = MReg::V(VReg(dst_lo));
                 let d_hi = MReg::V(VReg(dst_hi));
                 if d_lo != src_lo {
-                    {  out_pairs.0.push((d_lo, src_lo)); }
+                    {  out_pairs.push((d_lo, src_lo)); }
                 }
                 if d_hi != src_hi {
-                    {  out_pairs.0.push((d_hi, src_hi)); }
+                    {  out_pairs.push((d_hi, src_hi)); }
                 }
                 continue;
             }
@@ -8096,7 +8220,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             let src_reg = self.get_val(arg_val, true);
             let dst_reg = MReg::V(VReg(dst_v));
             if dst_reg != src_reg {
-                {  out_pairs.0.push((dst_reg, src_reg)); }
+                {  out_pairs.push((dst_reg, src_reg)); }
             }
         }
         // An i128 argument can require two copies. ParallelCopy has a u16
@@ -8313,9 +8437,9 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         let Ok(osr_store_len) = u16::try_from(stores.len()) else {
             return Err(refuse(None, "OSR stores on a block edge exceed u16"));
         };
-        self.deferred_pairs.extend_from_slice(self.balloc, pairs);
-        self.deferred_osr_stores.extend_from_slice(self.balloc, stores);
-        self.deferred_splits.push(self.balloc, DeferredEdgeSplit {
+        self.deferred_pairs.extend_from_slice(pairs);
+        self.deferred_osr_stores.extend_from_slice(stores);
+        self.deferred_splits.push(DeferredEdgeSplit {
             split_blk,
             target_blk,
             copy_len,
@@ -8339,10 +8463,10 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         let then_poll = self.is_osr_back_edge(then_tgt.block);
         let else_poll = self.is_osr_back_edge(else_tgt.block);
 
-        let mut then_pairs = guard_scratch(cap::Vec::new(), self.alloc);
-        let mut else_pairs = guard_scratch(cap::Vec::new(), self.alloc);
-        let mut then_stores = guard_scratch(cap::Vec::new(), self.alloc);
-        let mut else_stores = guard_scratch(cap::Vec::new(), self.alloc);
+        let mut then_pairs = alloc::vec::Vec::new();
+        let mut else_pairs = alloc::vec::Vec::new();
+        let mut then_stores = alloc::vec::Vec::new();
+        let mut else_stores = alloc::vec::Vec::new();
         if then_poll {
             self.collect_osr_edge_stores(then_tgt.block, then_tgt.args, &mut then_stores);
         }
@@ -8596,7 +8720,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         &mut self,
         inst: usize,
         next_lir_blk: Option<usize>,
-        scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
         if flag_at(self.inst_sel.flags(), inst, SelInstFlags::SKIP, false) {
             return Ok(());
@@ -9478,7 +9602,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                 let dst_mblk = at(self.block_sel.mblocks(), tgt.block.index(), MBlock(0));
                 let is_poll = self.is_osr_back_edge(tgt.block);
                 if is_poll {
-                    let mut osr_stores = guard_scratch(cap::Vec::new(), self.alloc);
+                    let mut osr_stores = alloc::vec::Vec::new();
                     self.collect_osr_edge_stores(tgt.block, tgt.args, &mut osr_stores);
                     for &st in osr_stores.as_slice().iter() {
                         self.emit_store_osr_cell(st.cell_off, st.src, st.ty);
@@ -9510,7 +9634,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
 
             LegalOp::Return => {
                 let vals = o.values();
-                scratch_pairs.0.clear();
+                scratch_pairs.clear();
                 let mut gpr_r: u8 = 0;
                 let mut fp_r: u8 = 0;
                 let sig = self.view.sig(SigId(self.view.head.sig));
@@ -9526,18 +9650,18 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                     if ty == Ty::I128 {
                         let (lo, hi) = self.get_i128_pair(rv, true);
                         { 
-                            scratch_pairs.0.push((MReg::gpr(gpr_r), lo));
-                            scratch_pairs.0.push((MReg::gpr(gpr_r + 1), hi));
+                            scratch_pairs.push((MReg::gpr(gpr_r), lo));
+                            scratch_pairs.push((MReg::gpr(gpr_r + 1), hi));
                         }
                         gpr_r += 2;
                     } else if is_scalar_fp(ty) || ty.is_vector() {
                         let sr = self.get_val(rv, false);
-                        {  scratch_pairs.0.push((MReg::vec(fp_r), sr)); }
+                        {  scratch_pairs.push((MReg::vec(fp_r), sr)); }
                         fp_r += 1;
                     } else {
                         let src = self.get_val(rv, true);
                         let sr = emit_abi_value_raw(&mut self.mfunc, src, ret);
-                        {  scratch_pairs.0.push((MReg::gpr(gpr_r), sr)); }
+                        {  scratch_pairs.push((MReg::gpr(gpr_r), sr)); }
                         gpr_r += 1;
                     }
                 }
@@ -9566,13 +9690,13 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                     let scrut = self.view.operands(to_idx(switch_term)).value();
                     if self.view.ty(scrut) != Ty::I128 {
                         let sr = self.get_val(scrut, false);
-                        scratch_pairs.0.clear();
-                        {  scratch_pairs.0.push((MReg::gpr(9), sr)); }
+                        scratch_pairs.clear();
+                        {  scratch_pairs.push((MReg::gpr(9), sr)); }
                         emit_parallel_copy(&mut self.mfunc, scratch_pairs.as_slice())?;
                         held = Held::Reg(9);
                     }
                 }
-                {  self.trap_kinds.0.push((TrapKind::Intrinsic, ord, held)); }
+                {  self.trap_kinds.push((TrapKind::Intrinsic, ord, held)); }
                 let mi = self.push_op(
                     MOp::Brk { imm },
                     MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP),
@@ -9966,7 +10090,6 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             self.data_relro_off,
             super::lir_helpers::DataOutput::Selected(&mut self.relro, &mut self.targets),
             inst,
-            self.alloc,
         ).map_err(|err| err.into_tier(inst))
     }
 
@@ -9977,11 +10100,11 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         &mut self,
         target_lir_blk: Block,
         args: blaze_lir::op::Values<'_>,
-        scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<MBlock, TierError> {
         let orig = at(self.block_sel.mblocks(), target_lir_blk.index(), MBlock(0));
         let is_poll = self.is_osr_back_edge(target_lir_blk);
-        let mut osr_stores = guard_scratch(cap::Vec::new(), self.alloc);
+        let mut osr_stores = alloc::vec::Vec::new();
         if is_poll {
             self.collect_osr_edge_stores(target_lir_blk, args, &mut osr_stores);
         }
@@ -10035,7 +10158,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         scrut: Value,
         default_tgt: blaze_lir::op::Target<'_>,
         cases: blaze_lir::op::Cases<'_>,
-        scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
         if self.view.ty(scrut) == Ty::I128 {
             return self.lower_switch_i128(scrut, default_tgt, cases, scratch_pairs);
@@ -10057,11 +10180,11 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         // Materialize scrutinee & all deferred edge-copy arguments in the dominating `cur_blk`
         // BEFORE splitting into dispatch blocks so every SSA value strictly dominates its uses!
         let scrut_reg = self.get_val(scrut, false);
-        let mut resolved = guard_scratch(cap::Vec::new(), self.alloc);
+        let mut resolved = alloc::vec::Vec::new();
         for (words, tgt) in cases {
             let val = iconst_word_pair(words, 0);
             let mblk = self.resolve_deferred_edge(tgt.block, tgt.args, scratch_pairs)?;
-            {  resolved.0.push((val, mblk)); }
+            {  resolved.push((val, mblk)); }
         }
         if resolved.is_empty() {
             return self.emit_switch_target(default_tgt, scratch_pairs);
@@ -10073,7 +10196,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         // Iterative worklist `(blk, lo, hi)` for binary search (`hi - lo > 4`) + linear leaf (`<= 4`).
         // The first item runs in the already-open `self.cur_blk`; the last emitted block stays open
         // for `select_mfunc_ssa` to call `end_block(self.cur_blk)`.
-        let mut work = guard_scratch(cap::Vec::new(), self.alloc);
+        let mut work = alloc::vec::Vec::new();
         let mut cur_lo = 0usize;
         let mut cur_hi = resolved.len();
         loop {
@@ -10100,12 +10223,12 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                 let hi_blk = self.new_mblock(false, self.cur_weight);
                 self.emit_switch_branch(scrut_reg, wide, pivot, MCond::Lo, lo_blk, hi_blk);
                 { 
-                    work.0.push((hi_blk, mid, cur_hi));
-                    work.0.push((lo_blk, cur_lo, mid));
+                    work.push((hi_blk, mid, cur_hi));
+                    work.push((lo_blk, cur_lo, mid));
                 }
             }
 
-            let Some((next_blk, next_lo, next_hi)) = work.0.pop() else {
+            let Some((next_blk, next_lo, next_hi)) = work.pop() else {
                 break;
             };
             self.begin_switch_block(next_blk);
@@ -10345,13 +10468,13 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
 
     /// Lowering callbacks borrow the function and the parallel weights separately.
     fn weighted_block(
-        mfunc: &mut MFunc<'_>,
-        weights: &mut ScratchVecGuard<'_, u32>,
+        mfunc: &mut MFunc,
+        weights: &mut alloc::vec::Vec<u32>,
         align16: bool,
         weight: u32,
     ) -> MBlock {
         let block = mfunc.new_block(align16);
-        {  weights.0.push(weight); }
+        {  weights.push(weight); }
         block
     }
 
@@ -10461,16 +10584,16 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         a: Value,
         b: Value,
         res_ty: Ty,
-        scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
         let double = res_ty == Ty::F64;
         let ar = self.get_val(a, false);
         let br = self.get_val(b, false);
         let target_id = self.targets.intern_c_name(if double { "fmod" } else { "fmodf" })?;
-        scratch_pairs.0.clear();
+        scratch_pairs.clear();
         { 
-            scratch_pairs.0.push((MReg::vec(0), ar));
-            scratch_pairs.0.push((MReg::vec(1), br));
+            scratch_pairs.push((MReg::vec(0), ar));
+            scratch_pairs.push((MReg::vec(1), br));
         }
         emit_parallel_copy(&mut self.mfunc, scratch_pairs.as_slice())?;
         let _ = self.emit_direct_call_site(target_id, CallClobbers::C_ABI_ARM64);
@@ -10600,7 +10723,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         &mut self,
         inst: usize,
         ref_id: RefId,
-        _scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        _scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
         let rec = self.view.reference(ref_id);
         let res_v = self.alloc_res_vreg(inst, Ty::PTR);
@@ -10673,7 +10796,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         intr_id: blaze_lir::func::IntrinsicId,
         args: blaze_lir::op::Values<'_>,
         res_ty: Ty,
-        scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
         let name = self.view.intrinsic_name(intr_id);
         let mut it = args.iter();
@@ -10730,13 +10853,13 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             return Ok(());
         }
         if let Some(stub_kind) = sme2_gemm_stub(name) {
-            scratch_pairs.0.clear();
+            scratch_pairs.clear();
             for k in 0..7u8 {
                 let Some(arg_val) = it.next() else {
                     return Err(refuse(Some(inst), "sme2 gemm missing args"));
                 };
                 let sr = self.get_val(arg_val, true);
-                {  scratch_pairs.0.push((MReg::gpr(k), sr)); }
+                {  scratch_pairs.push((MReg::gpr(k), sr)); }
             }
             self.call_local_stub(scratch_pairs.as_slice(), stub_kind)?;
             return Ok(());
@@ -10770,13 +10893,13 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             } else {
                 self.get_val(scale_v, true)
             };
-            scratch_pairs.0.clear();
+            scratch_pairs.clear();
             { 
-                scratch_pairs.0.push((MReg::gpr(0), self.get_val(out_v, true)));
-                scratch_pairs.0.push((MReg::gpr(1), self.get_val(src_v, true)));
-                scratch_pairs.0.push((MReg::gpr(2), self.get_val(bias_v, true)));
-                scratch_pairs.0.push((MReg::gpr(3), self.get_val(len_v, true)));
-                scratch_pairs.0.push((MReg::gpr(4), scale_reg));
+                scratch_pairs.push((MReg::gpr(0), self.get_val(out_v, true)));
+                scratch_pairs.push((MReg::gpr(1), self.get_val(src_v, true)));
+                scratch_pairs.push((MReg::gpr(2), self.get_val(bias_v, true)));
+                scratch_pairs.push((MReg::gpr(3), self.get_val(len_v, true)));
+                scratch_pairs.push((MReg::gpr(4), scale_reg));
             }
             self.call_local_stub(scratch_pairs.as_slice(), stub_kind)?;
             return Ok(());
@@ -10804,13 +10927,13 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                 let r2 = self.get_val(v2, false);
                 let r3 = self.get_val(v3, false);
                 let ri = self.get_val(vi, false);
-                scratch_pairs.0.clear();
+                scratch_pairs.clear();
                 { 
-                    scratch_pairs.0.push((MReg::vec(16), r0));
-                    scratch_pairs.0.push((MReg::vec(17), r1));
-                    scratch_pairs.0.push((MReg::vec(18), r2));
-                    scratch_pairs.0.push((MReg::vec(19), r3));
-                    scratch_pairs.0.push((MReg::vec(20), ri));
+                    scratch_pairs.push((MReg::vec(16), r0));
+                    scratch_pairs.push((MReg::vec(17), r1));
+                    scratch_pairs.push((MReg::vec(18), r2));
+                    scratch_pairs.push((MReg::vec(19), r3));
+                    scratch_pairs.push((MReg::vec(20), ri));
                 }
                 emit_parallel_copy(&mut self.mfunc, scratch_pairs.as_slice())?;
                 self.push_op(
@@ -10882,7 +11005,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         arg_val: Value,
         param: Option<&ParamRec>,
         byval_reg: Option<MReg>,
-        scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
         let scalar = |sel: &mut Self, allow_xzr| {
             if let Some(ptr) = byval_reg {
@@ -10897,18 +11020,18 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         match loc {
             AbiLoc::Gpr(r) => {
                 let sr = scalar(self, true);
-                {  scratch_pairs.0.push((MReg::gpr(r), sr)); }
+                {  scratch_pairs.push((MReg::gpr(r), sr)); }
             }
             AbiLoc::GprPair(r0, r1) => {
                 let (lo, hi) = self.get_i128_pair(arg_val, true);
                 { 
-                    scratch_pairs.0.push((MReg::gpr(r0), lo));
-                    scratch_pairs.0.push((MReg::gpr(r1), hi));
+                    scratch_pairs.push((MReg::gpr(r0), lo));
+                    scratch_pairs.push((MReg::gpr(r1), hi));
                 }
             }
             AbiLoc::Fp(v) => {
                 let sr = self.get_val(arg_val, false);
-                {  scratch_pairs.0.push((MReg::vec(v), sr)); }
+                {  scratch_pairs.push((MReg::vec(v), sr)); }
             }
             AbiLoc::Stack { off, access } => {
                 let size = mem_size_for_ty(access).ok_or_else(|| refuse(None, "invalid ABI stack access width"))?;
@@ -10948,10 +11071,10 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         callee: CallCallee,
         sig_id: SigId,
         args: blaze_lir::op::Values<'_>,
-        scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
         let sig = self.view.sig(sig_id);
-        scratch_pairs.0.clear();
+        scratch_pairs.clear();
         let mut walk = AbiWalk::new(self.opts.machine.os, false);
         for (param, arg_val) in sig.params.iter().zip(args.iter()) {
             let loc = plan_argument(&mut walk, self.view, param, Some(inst))?
@@ -10961,7 +11084,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         let (direct_target, clobbers) = match callee {
             CallCallee::Indirect(callee_val) => {
                 let target = self.get_val(callee_val, false);
-                {  scratch_pairs.0.push((MReg::p(PReg::X9), target)); }
+                {  scratch_pairs.push((MReg::p(PReg::X9), target)); }
                 (None, CallClobbers::C_ABI_ARM64)
             }
             CallCallee::Direct(ref_id) => {
@@ -10986,7 +11109,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         args: blaze_lir::op::Values<'_>,
         res_ty: Ty,
         invoke: Option<(Block, Block)>,
-        scratch_pairs: &mut ScratchVecGuard<'a, (MReg, MReg)>,
+        scratch_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> Result<(), TierError> {
         let (direct_target, indirect_reg) = match callee {
             CallCallee::Direct(callee_ref) => {
@@ -11003,7 +11126,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         // 0. Copy `ParamKind::Byval` arguments into this function's reserved outgoing byval area
         //    (`[SP + byval_base_off + ...]`) BEFORE storing stacked args or touching arg regs,
         //    because copies > `INLINE_BULK_MAX` invoke C `memcpy`.
-        let mut byval_ptrs = guard_scratch(cap::Vec::new(), self.alloc);
+        let mut byval_ptrs = alloc::vec::Vec::new();
         let mut copy_walk = AbiWalk::new(self.opts.machine.os, call_fast);
         for (arg_val, param) in args.iter().zip(sig.params.iter()) {
             let plan = plan_argument(&mut copy_walk, self.view, param, Some(inst))?;
@@ -11018,11 +11141,11 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             self.emit_sp_plus_off(MReg::V(dst_v), copy_off);
             let src_r = self.get_val(arg_val, false);
             self.emit_const_memcpy_regs(MReg::V(dst_v), src_r, u64::from(spec.size))?;
-            {  byval_ptrs.0.push(MReg::V(dst_v)); }
+            {  byval_ptrs.push(MReg::V(dst_v)); }
         }
 
         let mut walk = AbiWalk::new(self.opts.machine.os, call_fast);
-        scratch_pairs.0.clear();
+        scratch_pairs.clear();
 
         // Both walks visit the same byval parameters in signature order.
         let mut copies = byval_ptrs.as_slice().iter().copied();
@@ -11107,7 +11230,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         // 5. Copy return value(s) from `X0..X7` / `V0..V7` into SSA destination `VReg`(s).
         let carry = Conv::from_byte(sig.conv) == Some(Conv::BlazeResult);
         if sig.rets.len() >= 2 {
-            scratch_pairs.0.clear();
+            scratch_pairs.clear();
             let mut post_narrow: [(VReg, VReg, u32); 8] = [(VReg(0), VReg(0), 64); 8];
             let mut n_narrow = 0usize;
             let mut gpr_r: u8 = 0;
@@ -11119,15 +11242,15 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                 };
                 let dst_v = VReg(dst_id);
                 if is_scalar_fp(ty) || ty.is_vector() {
-                    {  scratch_pairs.0.push((MReg::V(dst_v), MReg::vec(fp_r))); }
+                    {  scratch_pairs.push((MReg::V(dst_v), MReg::vec(fp_r))); }
                     fp_r += 1;
                 } else {
                     let bits = int_bits(ty);
                     if bits == 64 {
-                        {  scratch_pairs.0.push((MReg::V(dst_v), MReg::gpr(gpr_r))); }
+                        {  scratch_pairs.push((MReg::V(dst_v), MReg::gpr(gpr_r))); }
                     } else {
                         let raw_v = self.mfunc.alloc_vreg(VRegClass::Gpr32);
-                        {  scratch_pairs.0.push((MReg::V(raw_v), MReg::gpr(gpr_r))); }
+                        {  scratch_pairs.push((MReg::V(raw_v), MReg::gpr(gpr_r))); }
                         if n_narrow < post_narrow.len() {
                             set(&mut post_narrow, n_narrow, (dst_v, raw_v, bits));
                             n_narrow += 1;
@@ -11153,10 +11276,10 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             // A void Ok has only the carry result, captured below.
         } else if res_ty == Ty::I128 {
             let (dst_lo, dst_hi) = self.alloc_i128_pair(inst);
-            scratch_pairs.0.clear();
+            scratch_pairs.clear();
             { 
-                scratch_pairs.0.push((MReg::V(dst_lo), MReg::gpr(0)));
-                scratch_pairs.0.push((MReg::V(dst_hi), MReg::gpr(1)));
+                scratch_pairs.push((MReg::V(dst_lo), MReg::gpr(0)));
+                scratch_pairs.push((MReg::V(dst_hi), MReg::gpr(1)));
             }
             emit_parallel_copy(&mut self.mfunc, scratch_pairs.as_slice())?;
         } else if res_ty.is_vector() {
@@ -11219,16 +11342,72 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
 
 const MAX_ADDR_FOLD_USES: usize = 4;
 
-blaze_own::soa! {
-    unmanaged
-    /// Single-slab scratch for [`match_patterns`] (reuses `peel_child` across Passes A1/A2 and
-    /// `aux_count` across Passes A1 `fused_cmp_uses` / B1 `slot_folded`).
-    #[derive(Clone, Copy)]
-    struct PatternScratchRow, PatternScratchSoa, PatternScratchRef {
-        peel_child: u32 => peel_children / peel_children_mut,
-        aux_count: u32 => aux_counts / aux_counts_mut,
-        ptr_use_len: u8 => ptr_use_lens / ptr_use_lens_mut,
-        ptr_uses: [u32; MAX_ADDR_FOLD_USES] => ptr_uses / ptr_uses_mut,
+/// Single-slab scratch for [`match_patterns`] (reuses `peel_child` across Passes A1/A2 and
+/// `aux_count` across Passes A1 `fused_cmp_uses` / B1 `slot_folded`).
+#[derive(Clone, Copy)]
+struct PatternScratchRow {
+    peel_child: u32,
+    aux_count: u32,
+    ptr_use_len: u8,
+    ptr_uses: [u32; MAX_ADDR_FOLD_USES],
+}
+
+struct PatternScratchSoa {
+    peel_child: alloc::vec::Vec<u32>,
+    aux_count: alloc::vec::Vec<u32>,
+    ptr_use_len: alloc::vec::Vec<u8>,
+    ptr_uses: alloc::vec::Vec<[u32; MAX_ADDR_FOLD_USES]>,
+}
+
+impl PatternScratchSoa {
+    fn filled(row: PatternScratchRow, len: usize) -> Self {
+        Self {
+            peel_child: alloc::vec![row.peel_child; len],
+            aux_count: alloc::vec![row.aux_count; len],
+            ptr_use_len: alloc::vec![row.ptr_use_len; len],
+            ptr_uses: alloc::vec![row.ptr_uses; len],
+        }
+    }
+
+    fn columns_mut(&mut self) -> (&mut [u32], &mut [u32], &mut [u8], &mut [[u32; MAX_ADDR_FOLD_USES]]) {
+        (
+            self.peel_child.as_mut_slice(),
+            self.aux_count.as_mut_slice(),
+            self.ptr_use_len.as_mut_slice(),
+            self.ptr_uses.as_mut_slice(),
+        )
+    }
+
+    fn peel_children(&self) -> &[u32] {
+        &self.peel_child
+    }
+
+    fn peel_children_mut(&mut self) -> &mut [u32] {
+        &mut self.peel_child
+    }
+
+    fn aux_counts(&self) -> &[u32] {
+        &self.aux_count
+    }
+
+    fn aux_counts_mut(&mut self) -> &mut [u32] {
+        &mut self.aux_count
+    }
+
+    fn ptr_use_lens(&self) -> &[u8] {
+        &self.ptr_use_len
+    }
+
+    fn ptr_use_lens_mut(&mut self) -> &mut [u8] {
+        &mut self.ptr_use_len
+    }
+
+    fn ptr_uses(&self) -> &[[u32; MAX_ADDR_FOLD_USES]] {
+        &self.ptr_uses
+    }
+
+    fn ptr_uses_mut(&mut self) -> &mut [[u32; MAX_ADDR_FOLD_USES]] {
+        &mut self.ptr_uses
     }
 }
 
@@ -11352,28 +11531,23 @@ fn match_neon_long(
 /// Scans same-block instruction patterns (`Madd`, `Msub`, shifted ALU, `AddExt`/`SubExt`,
 /// `LogicalNot`, `Ubfx`, `BaseOff`/`ScaledIdx`/`SlotAddr` addressing modes, fused `Icmp`/`Fcmp`,
 /// boolean condition wrapper peeling, and hardware-masked shift-amount mask elision).
-fn match_patterns<'id>(
+fn match_patterns(
     view: &View<'_>,
-    inst_sel: &mut InstSelSoa<'_>,
+    inst_sel: &mut InstSelSoa,
     slot_off: &[u32],
     dotprod: bool,
-    balloc: &blaze_own::BrandedAlloc<'id, Alloc<'_>>,
 ) {
     let n = view.len();
     let (inst_block, const_u64, use_count, flags, pattern) = inst_sel.columns_mut();
     let inst_block: &[u32] = inst_block;
     let const_u64: &[Option<u64>] = const_u64;
 
-    let mut scratch = PatternScratchSoa::from_elem_in(
-        balloc,
-        PatternScratchRow {
+    let mut scratch = PatternScratchSoa::filled(PatternScratchRow {
             peel_child: NONE_U32,
             aux_count: 0,
             ptr_use_len: 0,
             ptr_uses: [NONE_U32; MAX_ADDR_FOLD_USES],
-        },
-        n,
-    );
+        }, n);
     let (peel_child, aux_count, ptr_use_len, ptr_uses) = scratch.columns_mut();
 
     // Pass A1: Peel same-block boolean wrappers on `Br` / `Select`, skip dead wrappers, and
@@ -12022,33 +12196,32 @@ fn match_ext_operand(view: &View<'_>, ci: usize, flags: &[SelInstFlags]) -> Opti
 /// Identifies OSR-eligible loop headers and allocates 8-byte stack cells for every live value
 /// required at each header, advancing `cursor` and returning `(osr_headers, osr_live_keys,
 /// is_osr_hdr, osr_cell_off)`.
-fn plan_osr_loops<'a>(
+fn plan_osr_loops(
     view: &View<'_>,
     reachable_order: &[usize],
     ord_pos: &[u32],
     inst_block: &[u32],
     cursor: &mut u32,
-    alloc: Alloc<'a>,
 ) -> Result<(
-    ScratchVecGuard<'a, OsrHeaderSpec>,
-    ScratchVecGuard<'a, u32>,
-    ScratchVecGuard<'a, bool>,
-    ScratchVecGuard<'a, u32>,
+    alloc::vec::Vec<OsrHeaderSpec>,
+    alloc::vec::Vec<u32>,
+    alloc::vec::Vec<bool>,
+    alloc::vec::Vec<u32>,
 ), TierError> {
     use blaze_lir::loop_entry::{LoopEntryError, plan_osr_entries};
 
     let n_blocks = view.blocks();
     let n_insts = view.len();
-    let mut osr_headers = guard_scratch(cap::Vec::new(), alloc);
-    let mut osr_live_keys = guard_scratch(cap::Vec::new(), alloc);
-    let mut is_osr_hdr = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(false, n_blocks)), alloc) };
-    let mut osr_cell_off = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(NONE_U32, n_insts)), alloc) };
+    let mut osr_headers = alloc::vec::Vec::new();
+    let mut osr_live_keys = alloc::vec::Vec::new();
+    let mut is_osr_hdr = { alloc::vec::Vec::from_iter(core::iter::repeat_n(false, n_blocks)) };
+    let mut osr_cell_off = { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE_U32, n_insts)) };
 
-    let too_large = TierError::TooLarge { tier: TIER, what: "osr live map" };
+    const TOO_LARGE: TierError = TierError::TooLarge { tier: TIER, what: "osr live map" };
     let plan_error = |error| {
         let refused = |inst, what| TierError::Refused { tier: TIER, inst, what };
         match error {
-            LoopEntryError::TooLarge => too_large,
+            LoopEntryError::TooLarge => TOO_LARGE,
             LoopEntryError::Header { .. } => refused(None, "invalid OSR header"),
             LoopEntryError::EntryReached { .. } => refused(None, "OSR header reaches entry"),
             LoopEntryError::Unsorted { .. } => refused(None, "unsorted OSR live map"),
@@ -12060,7 +12233,7 @@ fn plan_osr_loops<'a>(
             LoopEntryError::Output(why) => refused(None, why.rule),
         }
     };
-    let plan = plan_osr_entries(view, reachable_order, ord_pos, inst_block, OSR_MAX_LIVE, alloc)
+    let plan = plan_osr_entries(view, reachable_order, ord_pos, inst_block, OSR_MAX_LIVE, ::alloc::alloc::Global)
         .map_err(plan_error)?;
 
     // Stage offsets by row. A header that runs out of frame space must leave
@@ -12068,7 +12241,7 @@ fn plan_osr_loops<'a>(
     let mut offsets = [NONE_U32; OSR_MAX_LIVE];
     'headers: for entry in plan.entries() {
         let (desc, keys) = entry.map_err(plan_error)?;
-        let staged = offsets.get_mut(..keys.len()).ok_or(too_large)?;
+        let staged = offsets.get_mut(..keys.len()).ok_or(TOO_LARGE)?;
         let mut next_cursor = *cursor;
         for (key, offset) in keys.iter().zip(staged.iter_mut()) {
             let vi = to_idx(key.0);
@@ -12082,16 +12255,16 @@ fn plan_osr_loops<'a>(
         }
 
         // Skipped headers leave no gap in the emitted row table.
-        let live_start = u32_of(osr_live_keys.len()).ok_or(too_large)?;
+        let live_start = u32_of(osr_live_keys.len()).ok_or(TOO_LARGE)?;
         *cursor = next_cursor;
         set(is_osr_hdr.as_mut_slice(), to_idx(desc.header.0), true);
         for (key, &offset) in keys.iter().zip(staged.iter()) {
             if offset != NONE_U32 {
                 set(osr_cell_off.as_mut_slice(), to_idx(key.0), offset);
             }
-            osr_live_keys.0.push(key.0);
+            osr_live_keys.push(key.0);
         }
-        osr_headers.0.push(OsrHeaderSpec {
+        osr_headers.push(OsrHeaderSpec {
             lir_blk: desc.header.0,
             mblk: MBlock(0),
             live_start,
@@ -12104,14 +12277,13 @@ fn plan_osr_loops<'a>(
 
 /// Lowers verified LIR into a complete SSA [`MFunc`] with `VReg`s, explicit `VFlag`s,
 /// `ParallelCopy` edge moves, and attached `MNote` metadata.
-fn select_mfunc_ssa<'a>(
+fn select_mfunc_ssa(
     view: &View<'_>,
     names: &dyn Names,
-    layout: &BlockLayout<'_>,
+    layout: &BlockLayout,
     opts: MIseOpts<'_>,
     emit_osr_polls: bool,
-    alloc: Alloc<'a>,
-) -> Result<SelectOut<'a>, TierError> {
+) -> Result<SelectOut, TierError> {
     let n_insts = view.len();
     let n_blocks = view.blocks();
 
@@ -12174,35 +12346,27 @@ fn select_mfunc_ssa<'a>(
             what: "outgoing byval copies",
         })?;
     let (slot_off, mut cursor, alignment) =
-        layout_local_slots(*view, byval_end, u64::from(u32::MAX), TIER, alloc)?;
+        layout_local_slots(*view, byval_end, u64::from(u32::MAX), TIER)?;
     let Ok(most_slot_align) = u32::try_from(alignment) else {
         return Err(TierError::TooLarge { tier: TIER, what: "local stack alignment exceeds u32" });
     };
     // `spill_base_off` is finalized after `plan_osr_loops` reserves any OSR live-value cells.
 
-    blaze_own::BrandedAlloc::scope(alloc, |balloc| -> Result<SelectOut<'a>, TierError> {
+    (|| -> Result<SelectOut, TierError> {
 
     // 3. Populate per-instruction metadata (`inst_sel`, `inst_lower`) in two single-slab SoAs.
-    let mut inst_sel = InstSelSoa::from_elem_in(
-        balloc,
-        InstSelRow {
+    let mut inst_sel = InstSelSoa::filled(InstSelRow {
             inst_block: 0,
             const_u64: None,
             use_count: 0,
             flags: SelInstFlags::NONE,
             pattern: SelPattern::None,
-        },
-        n_insts,
-    );
-    let mut inst_lower = InstLowerSoa::from_elem_in(
-        balloc,
-        InstLowerRow {
+        }, n_insts);
+    let mut inst_lower = InstLowerSoa::filled(InstLowerRow {
             val_vreg: NONE_U32,
             result_pair: (NONE_U32, NONE_U32),
             site_index: NONE_U32,
-        },
-        n_insts,
-    );
+        }, n_insts);
     {
         let (inst_block, const_u64, _, flags, _pattern) = inst_sel.columns_mut();
         let unreach_ord = inst_lower.site_indices_mut();
@@ -12249,11 +12413,11 @@ fn select_mfunc_ssa<'a>(
     // 2. `plan_osr_loops` runs BEFORE `match_patterns` and accounts for every non-constant OSR
     //    cell store as a real consumer in `use_count`, preventing `match_patterns` from marking
     //    any OSR-live instruction `SKIP` or `CMP_ALL_FUSED` (or skipping its transitive children).
-    let mut reachable_blk = cap::BrandedVec::from_elem_in(balloc, false, n_blocks);
+    let mut reachable_blk = ::alloc::vec![false; n_blocks];
     if n_blocks > 0 {
-        let mut work = { scratch_vec(cap::Vec::with_capacity(n_blocks.min(256)), alloc) };
+        let mut work = { alloc::vec::Vec::with_capacity(n_blocks.min(256)) };
         set(&mut reachable_blk, 0, true);
-        work.0.push(Block(0));
+        work.push(Block(0));
         let (_, constants, _, flags, _) = inst_sel.columns_mut();
         // Verified SSA definitions dominate their uses. Every discovery path
         // passes through the defining block first, and instructions within a
@@ -12285,13 +12449,13 @@ fn select_mfunc_ssa<'a>(
         });
     }
 
-    let mut reachable_order = cap::BrandedVec::with_capacity_in(balloc, layout.order().len());
-    let mut ord_pos = cap::BrandedVec::from_elem_in(balloc, NONE_U32, n_blocks);
+    let mut reachable_order = ::alloc::vec::Vec::with_capacity(layout.order().len());
+    let mut ord_pos = ::alloc::vec![NONE_U32; n_blocks];
     for &b in layout.order().iter() {
         if at(&reachable_blk, b, false) {
             let pos = u32_of(reachable_order.len()).unwrap_or(NONE_U32);
             set(&mut ord_pos, b, pos);
-            reachable_order.push(balloc, b);
+            reachable_order.push(b);
         }
     }
 
@@ -12307,14 +12471,13 @@ fn select_mfunc_ssa<'a>(
             &ord_pos,
             inst_sel.inst_blocks(),
             &mut cursor,
-            alloc,
         )?
     } else {
         (
-            guard_scratch(cap::Vec::new(), alloc),
-            guard_scratch(cap::Vec::new(), alloc),
-            { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(false, n_blocks)), alloc) },
-            { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(NONE_U32, n_insts)), alloc) },
+            alloc::vec::Vec::new(),
+            alloc::vec::Vec::new(),
+            { alloc::vec::Vec::from_iter(core::iter::repeat_n(false, n_blocks)) },
+            { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE_U32, n_insts)) },
         )
     };
 
@@ -12322,7 +12485,7 @@ fn select_mfunc_ssa<'a>(
     // cells use the original values and keep their defining chain live. SFI's software guards
     // also use canonical addresses.
     let addresses = if opts.machine.arch == Arch::Arm64 && opts.sfi.is_none() {
-        A64MemOperands::new(*view, osr_live_keys.as_slice(), alloc)
+        A64MemOperands::new(*view, osr_live_keys.as_slice())
     } else {
         None
     };
@@ -12357,7 +12520,7 @@ fn select_mfunc_ssa<'a>(
         }
     }
 
-    match_patterns(view, &mut inst_sel, slot_off.as_slice(), opts.machine.features & Machine::DOTPROD != 0, balloc);
+    match_patterns(view, &mut inst_sel, slot_off.as_slice(), opts.machine.features & Machine::DOTPROD != 0);
 
     // 4. Create `MFunc`, pre-allocate entry `MBlock`s and block-parameter `VReg`s.
     let fn_sig = view.sig(SigId(view.head.sig));
@@ -12387,7 +12550,6 @@ fn select_mfunc_ssa<'a>(
             os: opts.machine.os,
             is_ssa: true,
             ret_live_gprs: (DEFAULT_RET_LIVE_GPRS & !0xff) | ret_gpr_mask,
-            alloc,
         },
         n_insts.saturating_mul(2).saturating_add(n_blocks.saturating_mul(2)).saturating_add(32),
         n_blocks.saturating_add(n_blocks / 4).saturating_add(8),
@@ -12399,13 +12561,9 @@ fn select_mfunc_ssa<'a>(
 
     // Identify unwind landing blocks and all blocks reachable from `Cleanup | Terminate` via
     // ordinary edges (`is_cleanup`: calls inside cleanup code get NO unwind row).
-    let mut block_sel = BlockSelSoa::from_elem_in(
-        balloc,
-        BlockSelRow { mblock: MBlock(0), is_cleanup: false },
-        n_blocks,
-    );
+    let mut block_sel = BlockSelSoa::filled(BlockSelRow { mblock: MBlock(0), is_cleanup: false }, n_blocks);
     let has_landing_blocks = mark_cleanup_blocks(
-        view, block_sel.is_cleanups_mut(), |b| at(&reachable_blk, b, false), alloc,
+        view, block_sel.is_cleanups_mut(), |b| at(&reachable_blk, b, false),
     )?;
 
     // Implicit Tail-Call Optimization (`r = call f(args); return r` -> `b f` / `br x9`):
@@ -12423,7 +12581,6 @@ fn select_mfunc_ssa<'a>(
             view,
             opts.call_mode == CallMode::DirectBl,
             emit_os,
-            alloc,
         );
         let flags = inst_sel.flags_mut();
         for inst in 0..n_insts {
@@ -12451,33 +12608,31 @@ fn select_mfunc_ssa<'a>(
         what: "stack frame",
     })?;
 
-    let mut data_relro_off = cap::BrandedVec::from_elem_in(balloc, None, view.datas.len());
-    let mut call_ret_vregs = cap::BrandedVec::new();
-    let mut deferred_splits = cap::BrandedVec::new();
-    let mut deferred_pairs = cap::BrandedVec::new();
-    let mut deferred_osr_stores = cap::BrandedVec::new();
+    let mut data_relro_off = ::alloc::vec![None; view.datas.len()];
+    let mut call_ret_vregs = ::alloc::vec::Vec::new();
+    let mut deferred_splits = ::alloc::vec::Vec::new();
+    let mut deferred_pairs = ::alloc::vec::Vec::new();
+    let mut deferred_osr_stores = ::alloc::vec::Vec::new();
 
     let mut sel = Selector {
         view,
         entry_carry,
         names,
         opts,
-        alloc,
         mfunc,
         origin: LirOrigin {
             rows: {
-                scratch_vec(cap::Vec::with_capacity(n_insts.saturating_add(n_blocks).saturating_add(1)), alloc)
+                alloc::vec::Vec::with_capacity(n_insts.saturating_add(n_blocks).saturating_add(1))
             },
         },
-        targets: TargetTable::new(alloc),
-        relro: RelroData::new(alloc),
-        balloc,
+        targets: TargetTable::new(),
+        relro: RelroData::new(),
         data_relro_off: &mut data_relro_off,
-        trap_kinds: guard_scratch(cap::Vec::new(), alloc),
-        unwind_entries: guard_scratch(cap::Vec::new(), alloc),
-        sole_switch_default: crate::pass::frame::sole_switch_defaults(*view, alloc),
-        block_weights: { scratch_vec(cap::Vec::with_capacity(n_blocks.saturating_mul(2)), alloc) },
-        incoming_stack_params: guard_scratch(cap::Vec::new(), alloc),
+        trap_kinds: alloc::vec::Vec::new(),
+        unwind_entries: alloc::vec::Vec::new(),
+        sole_switch_default: crate::pass::frame::sole_switch_defaults(*view),
+        block_weights: { alloc::vec::Vec::with_capacity(n_blocks.saturating_mul(2)) },
+        incoming_stack_params: alloc::vec::Vec::new(),
         block_sel: &mut block_sel,
         inst_sel: &mut inst_sel,
         inst_lower: &mut inst_lower,
@@ -12489,7 +12644,7 @@ fn select_mfunc_ssa<'a>(
         cur_lir_blk: 0,
         cur_weight: 1,
         next_vflag: 0,
-        block_vec16_consts: guard_scratch(cap::Vec::new(), alloc),
+        block_vec16_consts: alloc::vec::Vec::new(),
         live_cmp: None,
         deferred_splits: &mut deferred_splits,
         deferred_pairs: &mut deferred_pairs,
@@ -12532,7 +12687,7 @@ fn select_mfunc_ssa<'a>(
     }
 
     // 5. Lower every reachable LIR block in Ext-TSP `layout.order`.
-    let mut scratch_pairs = guard_scratch(cap::Vec::new(), alloc);
+    let mut scratch_pairs = alloc::vec::Vec::new();
     let n_ord = reachable_order.len();
     for ord_idx in 0..n_ord {
         let Some(&lir_b) = reachable_order.get(ord_idx) else {
@@ -12552,9 +12707,9 @@ fn select_mfunc_ssa<'a>(
         // Entry block: lower incoming register & stack parameters cleanly!
         if lir_b == 0 {
             let mut walk = AbiWalk::new(opts.machine.os, opts.internal_fast);
-            let mut reg_param_copies = cap::BrandedVec::new();
-            let mut post_narrow = cap::BrandedVec::new();
-            let mut stack_loads = cap::BrandedVec::new();
+            let mut reg_param_copies = ::alloc::vec::Vec::new();
+            let mut post_narrow = ::alloc::vec::Vec::new();
+            let mut stack_loads = ::alloc::vec::Vec::new();
 
             for (p_inst, p_rec) in view.params(Block(0)).zip(fn_sig.params.iter()) {
                 let ty = Ty(p_rec.ty);
@@ -12568,12 +12723,12 @@ fn select_mfunc_ssa<'a>(
                     let dst_hi = VReg(hi_id);
                     match loc {
                         AbiLoc::GprPair(r0, r1) => {
-                            reg_param_copies.push(balloc, (MReg::V(dst_lo), MReg::gpr(r0)));
-                            reg_param_copies.push(balloc, (MReg::V(dst_hi), MReg::gpr(r1)));
+                            reg_param_copies.push((MReg::V(dst_lo), MReg::gpr(r0)));
+                            reg_param_copies.push((MReg::V(dst_hi), MReg::gpr(r1)));
                         }
                         AbiLoc::Stack128 { off } => {
-                            stack_loads.push(balloc, (dst_lo, off, MemSize::X64, 64));
-                            stack_loads.push(balloc, (dst_hi, off.saturating_add(8), MemSize::X64, 64));
+                            stack_loads.push((dst_lo, off, MemSize::X64, 64));
+                            stack_loads.push((dst_hi, off.saturating_add(8), MemSize::X64, 64));
                         }
                         AbiLoc::Gpr(_) | AbiLoc::Fp(_) | AbiLoc::Stack { .. } => {
                             return Err(refuse(Some(p_inst), "unexpected i128 entry param loc"));
@@ -12586,20 +12741,20 @@ fn select_mfunc_ssa<'a>(
                     AbiLoc::Gpr(r) => {
                         let bits = int_bits(ty);
                         if bits == 64 {
-                            reg_param_copies.push(balloc, (MReg::V(dst_v), MReg::gpr(r)));
+                            reg_param_copies.push((MReg::V(dst_v), MReg::gpr(r)));
                         } else {
                             let raw_v = sel.mfunc.alloc_vreg(VRegClass::Gpr32);
-                            reg_param_copies.push(balloc, (MReg::V(raw_v), MReg::gpr(r)));
-                            post_narrow.push(balloc, (dst_v, raw_v, bits));
+                            reg_param_copies.push((MReg::V(raw_v), MReg::gpr(r)));
+                            post_narrow.push((dst_v, raw_v, bits));
                         }
                     }
                     AbiLoc::Fp(v) => {
-                        reg_param_copies.push(balloc, (MReg::V(dst_v), MReg::vec(v)));
+                        reg_param_copies.push((MReg::V(dst_v), MReg::vec(v)));
                     }
                     AbiLoc::Stack { off, access } => {
                         let size = mem_size_for_ty(access).ok_or_else(|| refuse(Some(p_inst), "invalid ABI stack access width"))?;
                         let bits = if is_scalar_fp(ty) { 64 } else { int_bits(ty) };
-                        stack_loads.push(balloc, (dst_v, off, size, bits));
+                        stack_loads.push((dst_v, off, size, bits));
                     }
                     AbiLoc::GprPair(_, _) | AbiLoc::Stack128 { .. } => {
                         return Err(refuse(Some(p_inst), "unexpected pair loc for scalar param"));
@@ -12616,7 +12771,7 @@ fn select_mfunc_ssa<'a>(
                 );
             }
             for &(dst_v, caller_off, size, bits) in stack_loads.iter() {
-                sel.incoming_stack_params.0.push(IncomingStackParam { caller_off, size });
+                sel.incoming_stack_params.push(IncomingStackParam { caller_off, size });
                 let needs_mask = !size.is_fp_or_vec() && bits < 64 && (bits < 32 || size == MemSize::X64);
                 let short = size == MemSize::D64
                     && sel.mfunc.vreg_class().get(to_idx(dst_v.0)) == Some(&VRegClass::Vec128);
@@ -12760,9 +12915,9 @@ fn select_mfunc_ssa<'a>(
     }
 
     if sel.unwind_entries.is_empty() {
-        sel.mfunc.rebuild_cfg(alloc);
+        sel.mfunc.rebuild_cfg();
     } else {
-        add_unwind_cfg_edges(&mut sel.mfunc, sel.unwind_entries.as_slice(), alloc);
+        add_unwind_cfg_edges(&mut sel.mfunc, sel.unwind_entries.as_slice());
     }
 
     Ok(SelectOut {
@@ -12788,7 +12943,7 @@ fn select_mfunc_ssa<'a>(
         ret_gpr_mask,
         ret_fp_mask,
     })
-    })
+    })()
 }
 
 #[derive(Clone, Copy)]
@@ -12805,10 +12960,9 @@ pub(super) fn mark_cleanup_blocks(
     view: &View<'_>,
     marked: &mut [bool],
     reachable: impl Fn(usize) -> bool,
-    alloc: Alloc<'_>,
 ) -> Result<bool, TierError> {
     let mut has_landing = false;
-    let mut work = guard_scratch(cap::Vec::new(), alloc);
+    let mut work = alloc::vec::Vec::new();
     for (b, mark) in marked.iter_mut().enumerate() {
         if reachable(b) {
             let block = Block(u32_of(b).ok_or(TierError::TooLarge { tier: TIER, what: "LIR block index exceeds u32" })?);
@@ -12816,7 +12970,7 @@ pub(super) fn mark_cleanup_blocks(
             has_landing |= kind.is_landing();
             if matches!(kind, BlockKind::Cleanup | BlockKind::Terminate) {
                 *mark = true;
-                work.0.push(block);
+                work.push(block);
             }
         }
     }
@@ -12827,11 +12981,11 @@ pub(super) fn mark_cleanup_blocks(
 fn mark_selection_blocks(
     view: &View<'_>,
     marked: &mut [bool],
-    work: &mut ScratchVecGuard<'_, Block>,
+    work: &mut alloc::vec::Vec<Block>,
     walk: SelectionWalk<'_>,
     mut visit_block: impl FnMut(Block),
 ) {
-    while let Some(blk) = work.0.pop() {
+    while let Some(blk) = work.pop() {
         visit_block(blk);
         let term = view.terminator(blk);
         let op = view.op(term);
@@ -12839,7 +12993,7 @@ fn mark_selection_blocks(
         let mut visit = |next: Block| {
             if !at(marked, next.index(), true) {
                 set(marked, next.index(), true);
-                {  work.0.push(next); }
+                {  work.push(next); }
             }
         };
         if op == Op::Jump {
@@ -12892,22 +13046,21 @@ fn mark_selection_blocks(
 /// Augments `func`'s CSR CFG (`block_succs_*` / `block_preds_*`) with exceptional `(call_blk -> lp_blk)`
 /// edges derived from attached `MNoteKind::Unwind` notes so `mra` backward liveness preserves every
 /// `VReg` live into an unwind landing block across `Op::Invoke` / `Op::InvokeIndirect`.
-fn add_unwind_cfg_edges<'a>(
-    func: &mut MFunc<'a>,
+fn add_unwind_cfg_edges(
+    func: &mut MFunc,
     unwind_entries: &[Option<(MBlock, blaze_code::unwind::Action)>],
-    alloc: Alloc<'a>,
 ) {
-    func.rebuild_cfg(alloc);
+    func.rebuild_cfg();
     let n_blocks = func.block_insts.len();
     if n_blocks == 0 || unwind_entries.is_empty() {
         return;
     }
 
     let n_notes = func.notes().len();
-    let mut extra_edges = guard_scratch(cap::Vec::new(), alloc);
+    let mut extra_edges = alloc::vec::Vec::new();
     // Each source is visited once. Stamp destinations with their latest source
     // to deduplicate ordinary and exceptional edges without rescanning either.
-    let mut last_source = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(NONE_U32, n_blocks)), alloc) };
+    let mut last_source = { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE_U32, n_blocks)) };
     for &blk in func.block_order.iter() {
         let b_idx = to_idx(blk.0);
         if b_idx >= n_blocks {
@@ -12935,7 +13088,7 @@ fn add_unwind_cfg_edges<'a>(
                 let di = to_idx(lp_blk.0);
                 if di < n_blocks && at(last_source.as_slice(), di, NONE_U32) != blk.0 {
                     set(last_source.as_mut_slice(), di, blk.0);
-                    extra_edges.0.push((blk.0, lp_blk.0));
+                    extra_edges.push((blk.0, lp_blk.0));
                 }
             }
         }
@@ -12947,7 +13100,7 @@ fn add_unwind_cfg_edges<'a>(
 
     let mut succ_counts = last_source;
     succ_counts.as_mut_slice().fill(0);
-    let mut pred_counts = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u32, n_blocks)), alloc) };
+    let mut pred_counts = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, n_blocks)) };
     for b in 0..n_blocks {
         let Some(b_u32) = u32_of(b) else {
             return;
@@ -12969,33 +13122,32 @@ fn add_unwind_cfg_edges<'a>(
         }
     }
 
-    let owner = func.allocator();
-    let mut succ_off = { let alloc = owner; scratch_vec(cap::Vec::with_capacity(n_blocks + 1), alloc) };
-    let mut pred_off = { let alloc = owner; scratch_vec(cap::Vec::with_capacity(n_blocks + 1), alloc) };
+    let mut succ_off = alloc::vec::Vec::with_capacity(n_blocks + 1);
+    let mut pred_off = alloc::vec::Vec::with_capacity(n_blocks + 1);
     let mut s_total: u32 = 0;
     let mut p_total: u32 = 0;
     for b in 0..n_blocks {
         { 
-            succ_off.0.push(s_total);
-            pred_off.0.push(p_total);
+            succ_off.push(s_total);
+            pred_off.push(p_total);
         }
         s_total = s_total.saturating_add(at(succ_counts.as_slice(), b, 0));
         p_total = p_total.saturating_add(at(pred_counts.as_slice(), b, 0));
     }
     { 
-        succ_off.0.push(s_total);
-        pred_off.0.push(p_total);
+        succ_off.push(s_total);
+        pred_off.push(p_total);
     }
 
-    let mut succ_cur = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u32, n_blocks)), alloc) };
-    let mut pred_cur = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u32, n_blocks)), alloc) };
+    let mut succ_cur = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, n_blocks)) };
+    let mut pred_cur = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, n_blocks)) };
     for b in 0..n_blocks {
         set(succ_cur.as_mut_slice(), b, at(succ_off.as_slice(), b, 0));
         set(pred_cur.as_mut_slice(), b, at(pred_off.as_slice(), b, 0));
     }
 
-    let mut succ_data = { let alloc = owner; scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(MBlock(0), to_idx(s_total))), alloc) };
-    let mut pred_data = { let alloc = owner; scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(MBlock(0), to_idx(p_total))), alloc) };
+    let mut succ_data = alloc::vec![MBlock(0); to_idx(s_total)];
+    let mut pred_data = alloc::vec![MBlock(0); to_idx(p_total)];
 
     for b in 0..n_blocks {
         let Some(b_u32) = u32_of(b) else {
@@ -13037,10 +13189,10 @@ fn add_unwind_cfg_edges<'a>(
 
     // The guards now own and release the previous CFG buffers.
     { 
-        core::mem::swap(&mut func.block_succs_off, &mut succ_off.0);
-        core::mem::swap(&mut func.block_succs_data, &mut succ_data.0);
-        core::mem::swap(&mut func.block_preds_off, &mut pred_off.0);
-        core::mem::swap(&mut func.block_preds_data, &mut pred_data.0);
+        core::mem::swap(&mut func.block_succs_off, &mut succ_off);
+        core::mem::swap(&mut func.block_succs_data, &mut succ_data);
+        core::mem::swap(&mut func.block_preds_off, &mut pred_off);
+        core::mem::swap(&mut func.block_preds_data, &mut pred_data);
     }
 }
 
@@ -13048,11 +13200,10 @@ fn add_unwind_cfg_edges<'a>(
 // Stage 4: IPRA Call-Site Clobber Binding (post pre-RA mopt/msched)
 // -----------------------------------------------------------------------------
 
-pub(super) fn bind_call_clobbers<'a>(
-    func: &MFunc<'_>,
-    alloc: Alloc<'a>,
-) -> Result<ScratchVecGuard<'a, (u32, CallClobbers)>, TierError> {
-    let mut bound = guard_scratch(cap::Vec::new(), alloc);
+pub(super) fn bind_call_clobbers(
+    func: &MFunc,
+) -> Result<alloc::vec::Vec<(u32, CallClobbers)>, TierError> {
+    let mut bound = alloc::vec::Vec::new();
     let n_notes = func.notes().len();
     for &blk in func.block_order.iter() {
         let range = func.block_inst_range(blk);
@@ -13087,7 +13238,7 @@ pub(super) fn bind_call_clobbers<'a>(
                 };
                 let idx_u32 = u32_of(i)
                     .ok_or(TierError::TooLarge { tier: TIER, what: "instruction count" })?;
-                bound.0.push((idx_u32, clob));
+                bound.push((idx_u32, clob));
             }
         }
     }
@@ -13125,7 +13276,7 @@ fn save_reg(size: MemSize, number: u8) -> MReg {
 
 /// Pack each register bank in pairs with a single trailing register for an odd count.
 fn layout_saves(
-    entries: &mut ScratchVecGuard<'_, SaveEntry>,
+    entries: &mut alloc::vec::Vec<SaveEntry>,
     mut cursor: u32,
     gprs: &[u8],
     fps: &[u8],
@@ -13141,7 +13292,7 @@ fn layout_saves(
         while let Some(r) = remaining.next() {
             let second = remaining.next();
             { 
-                entries.0.push(SaveEntry { first: r, second, off: cursor, size });
+                entries.push(SaveEntry { first: r, second, off: cursor, size });
             }
             cursor = cursor
                 .checked_add(if second.is_some() { step.saturating_mul(2) } else { step })
@@ -13154,7 +13305,7 @@ fn layout_saves(
 /// `sp -= bytes` (`is_sub`) or `sp += bytes`, any `u32` ([`super::FrameOffForm`]): below 16 MiB
 /// through `SP` alone, from 16 MiB through `X16` (free in a prologue and an epilogue: `IP0`
 /// holds no argument and no return value).
-fn push_sp_adjust(func: &mut MFunc<'_>, is_sub: bool, bytes: u32) {
+fn push_sp_adjust(func: &mut MFunc, is_sub: bool, bytes: u32) {
     if bytes == 0 {
         return;
     }
@@ -13171,7 +13322,7 @@ fn push_sp_adjust(func: &mut MFunc<'_>, is_sub: bool, bytes: u32) {
 
 /// Emits a single `Ldr`/`Str` at `[base + off]` (`SP` or `FP`) using `X16` if `off` exceeds `BaseOff` range.
 fn push_base_mem_single(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     base: MReg,
     is_load: bool,
     reg: MReg,
@@ -13202,7 +13353,7 @@ fn push_base_mem_single(
     func.push_inst(op, fl);
 }
 
-fn push_stack_probe(func: &mut MFunc<'_>) {
+fn push_stack_probe(func: &mut MFunc) {
     func.push_inst(
         MOp::Str {
             src: MReg::XZR,
@@ -13213,7 +13364,7 @@ fn push_stack_probe(func: &mut MFunc<'_>) {
     );
 }
 
-fn push_page_sub(func: &mut MFunc<'_>, reg: MReg) {
+fn push_page_sub(func: &mut MFunc, reg: MReg) {
     func.push_inst(
         MOp::SubImm { dst: reg, rn: reg, imm12: 1, shift12: true, wide: true, sets_flags: false },
         MInstFlags::PINNED,
@@ -13223,7 +13374,7 @@ fn push_page_sub(func: &mut MFunc<'_>, reg: MReg) {
 /// Emits `sub sp, sp, #bytes` with inline 4 KiB stack-guard probing whenever `total_drop > PROBE_STEP`.
 /// Returns the active entry block (identical to `cur_blk` unless a multi-page probe loop block was added).
 fn push_sp_sub_probed(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     cur_blk: MBlock,
     bytes: u32,
     total_drop: u32,
@@ -13299,7 +13450,7 @@ fn fits_pair_off(off: u32, size: MemSize) -> Option<i16> {
 /// A fixed SP offset leaves SP unchanged. Canonical unwind pairs instead
 /// pre-decrement on save and post-increment on restore, always by 16 bytes.
 fn push_frame_pair(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     first: MReg,
     second: MReg,
     size: MemSize,
@@ -13320,7 +13471,7 @@ fn push_frame_pair(
     func.push_inst(op, flags.union(MInstFlags::PINNED));
 }
 
-fn emit_save_entries(func: &mut MFunc<'_>, entries: &[SaveEntry], restore: bool) {
+fn emit_save_entries(func: &mut MFunc, entries: &[SaveEntry], restore: bool) {
     for &SaveEntry { first, second, off, size } in entries {
         let first = save_reg(size, first);
         let second = second.map(|n| save_reg(size, n));
@@ -13349,7 +13500,7 @@ fn unwind_pairs(pairs: &[(u8, u8)], saved: u32) -> (u8, u32) {
     (selected, regs)
 }
 
-fn emit_unwind_pairs(func: &mut MFunc<'_>, frame: &blaze_code::unwind::Frame, restore: bool) {
+fn emit_unwind_pairs(func: &mut MFunc, frame: &blaze_code::unwind::Frame, restore: bool) {
     let fp = MReg::p(PReg::FP);
     let lr = MReg::p(PReg::LR);
     if !restore {
@@ -13393,8 +13544,8 @@ fn is_frame_exit(op: MOp, flags: MInstFlags) -> bool {
 /// Inserts exact callee-saved `Stp`/`Ldp` + `SP` prologue/epilogue and patches incoming stack-arg
 /// loads to `[SP, #frame_size + caller_off]`, preserving every attached `MNote` chain.
 #[expect(clippy::too_many_arguments, reason = "explicit AAPCS64 frame/prologue parameters shared by misel and direct_isel")]
-pub(super) fn insert_prologue_epilogue<'a>(
-    func: &mut MFunc<'a>,
+pub(super) fn insert_prologue_epilogue(
+    func: &mut MFunc,
     mra_out: &MRaOut,
     spill_base_off: u32,
     most_slot_align: u32,
@@ -13405,13 +13556,12 @@ pub(super) fn insert_prologue_epilogue<'a>(
     ret_gpr_mask: u32,
     ret_fp_mask: u32,
     incoming_stack_params: &[IncomingStackParam],
-    alloc: Alloc<'a>,
 ) -> Result<FrameOut, TierError> {
     let needs_dynamic_align = most_slot_align > 16;
     let fp_anchored_sp = needs_dynamic_align || has_dyn_alloca;
     // 1. Collect registers to save/restore.
-    let mut gprs_to_save = { scratch_vec(cap::Vec::with_capacity(30), alloc) };
-    let mut fps_to_save = { scratch_vec(cap::Vec::with_capacity(32), alloc) };
+    let mut gprs_to_save = { alloc::vec::Vec::with_capacity(30) };
+    let mut fps_to_save = { alloc::vec::Vec::with_capacity(32) };
     let mut saved_gpr_mask: u32 = 0;
     let mut saved_fp_mask: u32 = 0;
 
@@ -13424,24 +13574,24 @@ pub(super) fn insert_prologue_epilogue<'a>(
             }
             let bit = 1u32 << u32::from(r);
             if (touched_gprs & bit) != 0 && (ret_gpr_mask & bit) == 0 {
-                gprs_to_save.0.push(r);
+                gprs_to_save.push(r);
                 saved_gpr_mask |= bit;
             }
         }
         if !has_calls {
             if (touched_gprs & (1u32 << 29)) != 0 {
-                { gprs_to_save.0.push(29); }
+                { gprs_to_save.push(29); }
                 saved_gpr_mask |= 1u32 << 29;
             }
             if (touched_gprs & (1u32 << 30)) != 0 {
-                { gprs_to_save.0.push(30); }
+                { gprs_to_save.push(30); }
                 saved_gpr_mask |= 1u32 << 30;
             }
         }
         for v in 0u8..=31u8 {
             let bit = 1u32 << u32::from(v);
             if (touched_fps & bit) != 0 && (ret_fp_mask & bit) == 0 {
-                fps_to_save.0.push(v);
+                fps_to_save.push(v);
                 saved_fp_mask |= bit;
             }
         }
@@ -13449,7 +13599,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
         for &r in &a64_abi::CALLEE_SAVED_GPRS {
             let bit = 1u32 << u32::from(r);
             if (mra_out.used_callee_saved_gprs & bit) != 0 {
-                gprs_to_save.0.push(r);
+                gprs_to_save.push(r);
                 saved_gpr_mask |= bit;
             }
         }
@@ -13457,7 +13607,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
             for r in [29u8, 30u8] {
                 let bit = 1u32 << u32::from(r);
                 if (mra_out.used_callee_saved_gprs & bit) != 0 {
-                    { gprs_to_save.0.push(r); }
+                    { gprs_to_save.push(r); }
                     saved_gpr_mask |= bit;
                 }
             }
@@ -13465,7 +13615,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
         for &v in &a64_abi::CALLEE_SAVED_FPS {
             let bit = 1u32 << u32::from(v);
             if (mra_out.used_callee_saved_fps & bit) != 0 {
-                fps_to_save.0.push(v);
+                fps_to_save.push(v);
                 saved_fp_mask |= bit;
             }
         }
@@ -13476,7 +13626,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
         .checked_add(mra_out.spill_bytes)
         .ok_or(TierError::TooLarge { tier: TIER, what: "stack frame" })?;
     // Leaf saves are individual. Canonical unwind frames use whole pairs below.
-    let mut save_entries = { scratch_vec(cap::Vec::with_capacity(32), alloc) };
+    let mut save_entries = { alloc::vec::Vec::with_capacity(32) };
     let fp_lr_bits = (1u32 << 29) | (1u32 << 30);
     let saved_mask = |gprs: u32, fps: u32| u64::from(gprs) | (u64::from(fps) << 32);
 
@@ -13497,10 +13647,10 @@ pub(super) fn insert_prologue_epilogue<'a>(
         );
         let mut canonical_saved_gpr_mask = fp_lr_bits | x_regs;
         let local_bytes = if preserve_all_cold {
-            let mut extra_gprs = { scratch_vec(cap::Vec::with_capacity(gprs_to_save.len()), alloc) };
+            let mut extra_gprs = { alloc::vec::Vec::with_capacity(gprs_to_save.len()) };
             for &r in gprs_to_save.as_slice().iter() {
                 if (canonical_saved_gpr_mask & (1u32 << u32::from(r))) == 0 {
-                    extra_gprs.0.push(r);
+                    extra_gprs.push(r);
                     canonical_saved_gpr_mask |= 1u32 << u32::from(r);
                 }
             }
@@ -13536,7 +13686,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
         .saturating_mul(exit_count.saturating_add(1))
         .saturating_add(incoming_stack_params.len().saturating_mul(4))
         .saturating_add(64);
-    let mut framed = MFunc::with_rebuild_capacity(func, false, extra_insts, 4, alloc);
+    let mut framed = MFunc::with_rebuild_capacity(func, false, extra_insts, 4);
     // Preserve every `MNote` node verbatim so `note_idx` links stay 100% intact!
     for &note in func.notes().iter() {
         framed.push_note(note);
@@ -13548,7 +13698,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
     // RA never sees frame code. Count definitions in just the inserted ranges,
     // including scratch registers for probes, alignment and large offsets.
     let mut writes = mra_out.clobbers.clobbered.0;
-    let mut record_frame_writes = |out: &MFunc<'_>, start: usize| {
+    let mut record_frame_writes = |out: &MFunc, start: usize| {
         for op in out.ops.iter().skip(start) {
             let (_, defs) = super::mra::explicit_phys_masks(op, &out.copy_pairs);
             writes |= defs;
@@ -13688,7 +13838,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
         framed.end_block(active_blk);
     }
 
-    framed.rebuild_cfg(alloc);
+    framed.rebuild_cfg();
     *func = framed;
 
     let final_clobbers = CallClobbers { clobbered: RegSet(writes & !saved) };
@@ -13700,7 +13850,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
 // -----------------------------------------------------------------------------
 
 #[inline]
-fn push_sfi_raw_barrier(out: &mut MFunc<'_>, word: u32) {
+fn push_sfi_raw_barrier(out: &mut MFunc, word: u32) {
     out.push_inst(
         MOp::RawWord {
             word,
@@ -13718,7 +13868,7 @@ fn push_sfi_raw_barrier(out: &mut MFunc<'_>, word: u32) {
 
 /// Emits 1..=4 strictly 64-bit `MOVZ`/`MOVK` raw words (never `MOVN` or `ORR #imm`) into `rd`,
 /// staying 100% inside Lean 4's verified `Armv8Isa.decode` subset.
-fn push_sfi_mov_imm64(out: &mut MFunc<'_>, writes: &mut RegSet, rd: u8, imm: u64) {
+fn push_sfi_mov_imm64(out: &mut MFunc, writes: &mut RegSet, rd: u8, imm: u64) {
     if matches!(rd, 16 | 17) {
         *writes = writes.with(Reg(rd));
     }
@@ -13782,7 +13932,7 @@ fn sfi_logical(dst: MReg, rn: MReg, rm: MReg, kind: LogicalKind) -> MOp {
     MOp::LogicalReg { dst, rn, rm, shift: None, invert_rm: false, kind, wide: true }
 }
 
-fn push_sfi_add(out: &mut MFunc<'_>, dst: MReg, rn: MReg, rm: MReg) {
+fn push_sfi_add(out: &mut MFunc, dst: MReg, rn: MReg, rm: MReg) {
     out.push_inst(
         MOp::AddReg { dst, rn, rm, shift: None, wide: true, sets_flags: false },
         MInstFlags::PINNED,
@@ -13798,7 +13948,7 @@ fn push_sfi_add(out: &mut MFunc<'_>, dst: MReg, rn: MReg, rm: MReg) {
 ///   Spectre v1 SLH bounds guard (`cmp scratch, x24; b.hs trap_blk; csel scratch, scratch, xzr, lo;
 ///   csdb`), returning `[x26, scratch]` (`shift: 0`).
 fn emit_sfi_tenant_addr(
-    out: &mut MFunc<'_>,
+    out: &mut MFunc,
     writes: &mut RegSet,
     active_blk: &mut MBlock,
     sfi: super::SfiEmitConfig,
@@ -13932,7 +14082,7 @@ fn emit_sfi_tenant_addr(
     AddrMode::ScaledIdx { base: base_reg, idx: sc, shift: 0 }
 }
 
-fn push_sfi_barriers(out: &mut MFunc<'_>, bytes: &[u8]) {
+fn push_sfi_barriers(out: &mut MFunc, bytes: &[u8]) {
     for chunk in bytes.chunks_exact(4) {
         if let &[a, b, c, d] = chunk {
             push_sfi_raw_barrier(out, u32::from_le_bytes([a, b, c, d]));
@@ -13940,7 +14090,7 @@ fn push_sfi_barriers(out: &mut MFunc<'_>, bytes: &[u8]) {
     }
 }
 
-fn sfi_shifted_operand(out: &mut MFunc<'_>, writes: &mut RegSet, rm: MReg, shift: Option<MShift>) -> MReg {
+fn sfi_shifted_operand(out: &mut MFunc, writes: &mut RegSet, rm: MReg, shift: Option<MShift>) -> MReg {
     let Some(sh) = shift else { return rm };
     let kind = match sh {
         MShift::Lsl(_) => ShiftKind::Lsl,
@@ -13954,7 +14104,7 @@ fn sfi_shifted_operand(out: &mut MFunc<'_>, writes: &mut RegSet, rm: MReg, shift
 }
 
 /// ANDS and TST both set flags by comparing the masked result against zero.
-fn push_sfi_test(out: &mut MFunc<'_>, writes: &mut RegSet, dst: MReg, rn: MReg, rm: MReg) {
+fn push_sfi_test(out: &mut MFunc, writes: &mut RegSet, dst: MReg, rn: MReg, rm: MReg) {
     *writes = writes.with(Reg(17));
     let tmp = MReg::p(PReg::X17);
     out.push_inst(sfi_logical(tmp, rn, rm, LogicalKind::And), MInstFlags::PINNED);
@@ -13964,7 +14114,7 @@ fn push_sfi_test(out: &mut MFunc<'_>, writes: &mut RegSet, dst: MReg, rn: MReg, 
     out.push_inst(MOp::CmpImm { rn: tmp, imm12: 0, shift12: false, wide: true }, MInstFlags::PINNED);
 }
 
-fn push_sfi_fuel_guard(out: &mut MFunc<'_>, fuel: MReg, weight: u16, trap: MBlock) {
+fn push_sfi_fuel_guard(out: &mut MFunc, fuel: MReg, weight: u16, trap: MBlock) {
     out.push_inst(
         MOp::SubImm { dst: fuel, rn: fuel, imm12: weight, shift12: false, wide: true, sets_flags: true },
         MInstFlags::PINNED,
@@ -13989,11 +14139,10 @@ fn push_sfi_fuel_guard(out: &mut MFunc<'_>, fuel: MReg, weight: u16, trap: MBloc
 ///    where each hardened block's actual instruction count is known.
 ///
 /// Return all scratch and fuel registers written by SFI after register allocation.
-fn lower_sfi_mfunc<'a>(
-    func: &mut MFunc<'a>,
+fn lower_sfi_mfunc(
+    func: &mut MFunc,
     sfi: super::SfiEmitConfig,
     #[cfg(feature = "sfi")] metering: &mut Option<super::sfi_meter::Metering>,
-    alloc: Alloc<'a>,
 ) -> Result<RegSet, TierError> {
     #[cfg(not(feature = "sfi"))]
     if sfi.instruction_metering {
@@ -14009,7 +14158,7 @@ fn lower_sfi_mfunc<'a>(
         true
     } else { false };
     let n_blocks = func.block_insts.len();
-    let mut ord_pos = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(u32::MAX, n_blocks)), alloc) };
+    let mut ord_pos = { alloc::vec::Vec::from_iter(core::iter::repeat_n(u32::MAX, n_blocks)) };
     for (pos, &blk) in func.block_order.iter().enumerate() {
         if let Some(slot) = ord_pos.as_mut_slice().get_mut(to_idx(blk.0)) {
             *slot = u32_of(pos).unwrap_or(u32::MAX);
@@ -14084,7 +14233,7 @@ fn lower_sfi_mfunc<'a>(
         }
     }
 
-    let mut framed = MFunc::with_rebuild_capacity(func, false, extra_sfi_insts, extra_sfi_blocks, alloc);
+    let mut framed = MFunc::with_rebuild_capacity(func, false, extra_sfi_insts, extra_sfi_blocks);
     for &note in func.notes().iter() {
         framed.push_note(note);
     }
@@ -14094,13 +14243,13 @@ fn lower_sfi_mfunc<'a>(
     let trap_blk = if need_trap_blk { Some(framed.new_block(false)) } else { None };
 
     // Pending conditional backward-branch trampolines: `(trampoline_blk, orig_target, fuel_weight)`.
-    let mut pending_backedges = { scratch_vec(cap::Vec::with_capacity(pending_backedge_cap), alloc) };
+    let mut pending_backedges = { alloc::vec::Vec::with_capacity(pending_backedge_cap) };
 
     let (entry_bytes, exit_bytes) = {
-        let mut entry = scratch_vec(cap::Vec::with_capacity(12), alloc);
-        let mut exit = scratch_vec(cap::Vec::new(), alloc);
-        crate::aarch64_spectre::emit_tenant_entry_barrier(&mut entry.0, sfi.policy, alloc);
-        crate::aarch64_spectre::emit_tenant_exit_barrier(&mut exit.0, sfi.policy, alloc);
+        let mut entry = alloc::vec::Vec::with_capacity(12);
+        let mut exit = alloc::vec::Vec::new();
+        crate::aarch64_spectre::emit_tenant_entry_barrier(&mut entry, sfi.policy);
+        crate::aarch64_spectre::emit_tenant_exit_barrier(&mut exit, sfi.policy);
         (entry, exit)
     };
 
@@ -14117,10 +14266,10 @@ fn lower_sfi_mfunc<'a>(
             push_sfi_barriers(&mut framed, entry_bytes.as_slice());
         }
 
-        let mut branch_target = |out: &mut MFunc<'_>, target: MBlock| {
+        let mut branch_target = |out: &mut MFunc, target: MBlock| {
             if is_backedge(target, cur_p) {
                 let trampoline = out.new_block(false);
-                pending_backedges.0.push((trampoline, target, blk_weight));
+                pending_backedges.push((trampoline, target, blk_weight));
                 trampoline
             } else {
                 target
@@ -14293,9 +14442,7 @@ fn lower_sfi_mfunc<'a>(
                         } else {
                             PReg::X17
                         };
-                        let safe_addr = emit_sfi_tenant_addr(
-                            &mut framed, &mut writes, &mut active_blk, sfi, addr, scratch, trap_blk,
-                        );
+                        let safe_addr = emit_sfi_tenant_addr(&mut framed, &mut writes, &mut active_blk, sfi, addr, scratch, trap_blk);
                         if store {
                             MOp::Str { src: reg, addr: safe_addr, size }
                         } else {
@@ -14387,7 +14534,7 @@ fn lower_sfi_mfunc<'a>(
         framed.end_block(tblk);
     }
 
-    framed.rebuild_cfg(alloc);
+    framed.rebuild_cfg();
     *func = framed;
     #[cfg(feature = "sfi")]
     if metered_policy {
@@ -14404,12 +14551,12 @@ fn lower_sfi_mfunc<'a>(
 // -----------------------------------------------------------------------------
 
 #[expect(clippy::too_many_arguments, reason = "build_emitted assembles Emitted from flat pipeline outputs")]
-pub(super) fn build_emitted<'a>(
-    mfunc: &MFunc<'_>,
-    encoded: &EncodedMFunc<'a>,
+pub(super) fn build_emitted(
+    mfunc: &MFunc,
+    encoded: &EncodedMFunc,
     layout: FrameLayout,
-    mut targets: TargetTable<'a>,
-    mut relro: RelroData<'a>,
+    mut targets: TargetTable,
+    mut relro: RelroData,
     trap_kinds: &[(TrapKind, u32, Held)],
     unwind_entries: &[Option<(MBlock, blaze_code::unwind::Action)>],
     osr_headers: &[OsrHeaderSpec],
@@ -14418,19 +14565,18 @@ pub(super) fn build_emitted<'a>(
     slot_off: &[u32],
     osr_poll_target: Option<u32>,
     view_len: usize,
-    alloc: Alloc<'a>,
-) -> Result<Emitted<'a>, TierError> {
-    let mut out = Emitted::new_in(alloc);
+) -> Result<Emitted, TierError> {
+    let mut out = Emitted::new();
     // The record stores bytes below FP separately from the compact unwind descriptor.
     out.frame = layout.below_fp().bytes();
     out.unwind_frame = layout.unwind_frame();
-    core::mem::swap(&mut out.targets, &mut targets.targets.0);
-    core::mem::swap(&mut out.names, &mut targets.names.0);
-    core::mem::swap(&mut out.text, &mut targets.text.0);
-    core::mem::swap(&mut out.relro, &mut relro.relro.0);
+    core::mem::swap(&mut out.targets, &mut targets.targets);
+    core::mem::swap(&mut out.names, &mut targets.names);
+    core::mem::swap(&mut out.text, &mut targets.text);
+    core::mem::swap(&mut out.relro, &mut relro.relro);
     out.relro_align = out.relro_align.max(relro.relro_align);
-    core::mem::swap(&mut out.words, &mut relro.words.0);
-    core::mem::swap(&mut out.position_slots, &mut relro.position_slots.0);
+    core::mem::swap(&mut out.words, &mut relro.words);
+    core::mem::swap(&mut out.position_slots, &mut relro.position_slots);
 
     out.code.reserve(encoded.words.len().saturating_mul(4));
     for &w in encoded.words.iter() {
@@ -14527,16 +14673,16 @@ pub(super) fn build_emitted<'a>(
         };
 
         // 1. Resolve each OSR loop header's code byte offset and sort strictly ascending by `at`.
-        let mut resolved_hdrs = { scratch_vec(cap::Vec::with_capacity(osr_headers.len()), alloc) };
+        let mut resolved_hdrs = { alloc::vec::Vec::with_capacity(osr_headers.len()) };
         for (idx, hdr) in osr_headers.iter().enumerate() {
             if let Some(byte_off) = block_offset(hdr.mblk).filter(|&off| off < code_len) {
-                resolved_hdrs.0.push((byte_off, idx));
+                resolved_hdrs.push((byte_off, idx));
             }
         }
         // Co-located headers share one record. Keep the first in OSR discovery order.
         resolved_hdrs.as_mut_slice().sort_unstable();
 
-        let mut hdr_mblks = { scratch_vec(cap::Vec::with_capacity(resolved_hdrs.len()), alloc) };
+        let mut hdr_mblks = { alloc::vec::Vec::with_capacity(resolved_hdrs.len()) };
         let mut prev_at: Option<u32> = None;
         for &(at_off, orig_idx) in resolved_hdrs.as_slice().iter() {
             if prev_at == Some(at_off) {
@@ -14569,7 +14715,7 @@ pub(super) fn build_emitted<'a>(
                 what: "osr loop headers",
             })?;
             out.loops.push(LoopHeader { at: at_off, first, count });
-            hdr_mblks.0.push((hdr.mblk, loop_idx));
+            hdr_mblks.push((hdr.mblk, loop_idx));
         }
 
         // Duplicate headers retain the first loop emitted for that block.
@@ -14577,10 +14723,10 @@ pub(super) fn build_emitted<'a>(
 
         // 2. Map each `RelocKind::Page21` targeting `blaze_poll_page` back to its containing
         //    `MBlock`'s branch target header index (`Poll { at, header }`).
-        let mut block_spans = { scratch_vec(cap::Vec::with_capacity(mfunc.block_order.len()), alloc) };
+        let mut block_spans = { alloc::vec::Vec::with_capacity(mfunc.block_order.len()) };
         for (ord_i, &blk) in mfunc.block_order.iter().enumerate() {
             if let Some(byte_off) = block_offset(blk) {
-                block_spans.0.push((byte_off, ord_i, blk));
+                block_spans.push((byte_off, ord_i, blk));
             }
         }
         block_spans.as_mut_slice().sort_unstable_by_key(|&(start, ord_i, _)| (start, ord_i));
@@ -14634,7 +14780,6 @@ mod tests {
     };
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     use blaze_lir::eval::{self, Outcome, Val};
-    use blaze_own::Alloc;
     use alloc::vec::Vec;
     use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RelocKind, RoutinePlaces, TierError};
 
@@ -14659,8 +14804,8 @@ mod tests {
         features: Machine::LSE,
     };
 
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
+    fn test_alloc() -> ::alloc::alloc::Global {
+        ::alloc::alloc::Global
     }
 
     fn default_opts() -> MIseOpts<'static> {
@@ -14684,7 +14829,7 @@ mod tests {
         let alloc = test_alloc();
         for with_ok in [false, true] {
             for is_err in [false, true] {
-                let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
                 let flag = Param::of(Ty::I1);
                 let returns = [Param::of(Ty::I32), flag];
                 let sig = b.sig(Conv::BlazeResult, Variadic::No, &[Param::of(Ty::PTR)],
@@ -14706,7 +14851,7 @@ mod tests {
                 }
                 let f = must_ok(b.finish_checked());
                 let verified = must_ok(verify(f.view()));
-                let (code, _, _) = must_ok(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc));
+                let (code, _, _) = must_ok(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()));
                 let expected = sf(false, if is_err { cmp(ZR, ZR) } else { ands(ZR, ZR, ZR) });
                 assert!(code.code.chunks_exact(4).any(|word| word == expected.to_le_bytes()));
                 if !with_ok && !is_err {
@@ -14723,7 +14868,7 @@ mod tests {
 
         let alloc = test_alloc();
         for branch in [false, true] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I1)]);
             let callee = b.sig(Conv::BlazeResult, Variadic::No, &[Param::of(Ty::PTR)],
                 &[Param::of(Ty::I32), Param::of(Ty::I1)]);
@@ -14751,15 +14896,15 @@ mod tests {
             let f = must_ok(b.finish_checked());
             let verified = must_ok(verify(f.view()));
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc));
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false));
             let ops = sel.mfunc.ops.as_slice();
             assert_eq!(ops.iter().any(|op| matches!(op, MOp::BCond { cond: MCond::Hs, .. })), branch);
             assert_eq!(ops.iter().any(|op| matches!(op, MOp::Csinc { cond: MCond::Lo, .. })), !branch);
-            let (emitted, _, _) = must_ok(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc));
+            let (emitted, _, _) = must_ok(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()));
             assert!(!emitted.code.is_empty());
             let (stream, _) = must_ok(super::emit_tpde_stream_a64(
-                verified, &NoNames, MAC_ARM64, CallMode::GotSlot, alloc,
+                verified, &NoNames, MAC_ARM64, CallMode::GotSlot,
             ));
             let mut reads_carry = false;
             let mut carry_branches = 0u32;
@@ -14808,7 +14953,7 @@ mod tests {
                 (Op::SitoFp, wide, fp), (Op::UitoFp, wide, fp),
                 (Op::FptoSi, fp, wide), (Op::FptoUi, fp, wide),
             ] {
-                let mut full = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+                let mut full = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
                 conversion_leaf(&mut full, Conv::C, op, src, dst, Flags::NONE);
                 let function = must_ok(full.finish_verified());
                 let view = function.verified().view();
@@ -14822,8 +14967,8 @@ mod tests {
 
                 let mut direct = DirectIselOpts::new(MAC_ARM64, CallMode::GotSlot);
                 direct.preserve_all_cold = true;
-                let sink = DirectFastIselSink::new(&NoNames, direct, alloc);
-                let mut stream = Builder::with_sink(64, alloc, sink);
+                let sink = DirectFastIselSink::new(&NoNames, direct);
+                let mut stream = Builder::with_sink(64, ::alloc::alloc::Global, sink);
                 conversion_leaf(&mut stream, Conv::C, op, src, dst, Flags::NONE);
                 assert!(matches!(
                     must_ok(stream.finish_sink()),
@@ -14846,7 +14991,7 @@ mod tests {
                 (Op::FmaxNum, FpAluOp::FmaxNm, VecAluOp::FmaxNm),
             ] {
                 for ty in [scalar, vector] {
-                    let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+                    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
                     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(scalar)]);
                     b.set_signature(sig);
                     let entry = b.create_block(BlockKind::Normal);
@@ -14864,8 +15009,8 @@ mod tests {
                     let func = must_ok(b.finish_checked());
                     let verified = must_ok(verify(func.view()));
                     let view = verified.view();
-                    let layout = super::compute_block_layout(&view, alloc);
-                    let sel = must_ok(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc));
+                    let layout = super::compute_block_layout(&view);
+                    let sel = must_ok(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false));
                     let mut steps = sel.mfunc.ops.iter().filter_map(|inst| {
                         if let MOp::FpAlu { op, dst, rn, rm: Some(rm), double, .. } = *inst {
                             if !ty.is_vector() && (op == fp || op == FpAluOp::Fmin) {
@@ -14911,12 +15056,12 @@ mod tests {
     }
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-    fn eval_u64(view: blaze_lir::View<'_>, args: &[u64], alloc: Alloc<'static>) -> u64 {
+    fn eval_u64(view: blaze_lir::View<'_>, args: &[u64]) -> u64 {
         let mut vals: Vec<Val> = Vec::with_capacity(args.len());
         for &a in args {
             vals.push(Val::Int(u128::from(a)));
         }
-        match must_ok_msg(eval::run_in(view, &vals, 200_000, alloc), "LIR evaluator must succeed") {
+        match must_ok_msg(eval::run_in(view, &vals, 200_000, ::alloc::alloc::Global), "LIR evaluator must succeed") {
             Outcome::Returned(out) => match out[0] {
                 Val::Int(n) => {
                     let lo = n.to_le_bytes();
@@ -14956,7 +15101,7 @@ mod tests {
     #[test]
     fn misel_pipeline_runs_loop_branch_select_and_slot_on_apple_silicon() {
         let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -15020,7 +15165,7 @@ mod tests {
         let func = must_ok_msg(b.finish_checked(), "loop+branch+select+slot LIR builds");
         let verified = must_ok_msg(verify(func.view()), "LIR must verify");
         let (emitted, _clobbers, stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel V3 pipeline must emit cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel V3 pipeline must emit cleanly");
 
         assert!(!emitted.code.is_empty(), "emitted code must be non-empty");
         assert!(
@@ -15041,7 +15186,7 @@ mod tests {
                 (0x1234_5678, 0x9abc_def0, 25),
             ] {
                 let got = f(av, bval, nv);
-                let want = eval_u64(func.view(), &[av, bval, nv], alloc);
+                let want = eval_u64(func.view(), &[av, bval, nv]);
                 assert_eq!(got, want, "misel loop/select/slot diverged on ({av}, {bval}, {nv})");
             }
         }
@@ -15050,7 +15195,7 @@ mod tests {
     #[test]
     fn misel_pipeline_handles_high_pressure_spills_and_remat_on_apple_silicon() {
         let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -15099,7 +15244,7 @@ mod tests {
         let func = must_ok_msg(b.finish_checked(), "high-pressure LIR builds");
         let verified = must_ok_msg(verify(func.view()), "high-pressure LIR verifies");
         let (emitted, _clobbers, stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must handle 36-live spill+remat cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must handle 36-live spill+remat cleanly");
 
         assert!(stats.mra.spill_slots_used > 0, "36 live GPRs must exercise stack spills");
         assert!(
@@ -15119,7 +15264,7 @@ mod tests {
                 (u64::MAX, 42),
             ] {
                 let got = f(xv, yv);
-                let want = eval_u64(func.view(), &[xv, yv], alloc);
+                let want = eval_u64(func.view(), &[xv, yv]);
                 assert_eq!(got, want, "high-pressure spill/remat diverged on ({xv:#x}, {yv:#x})");
             }
         }
@@ -15144,7 +15289,7 @@ mod tests {
         ];
 
         for prog_idx in 0u64..64u64 {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -15196,7 +15341,7 @@ mod tests {
 
             // Helper: emit a random straight-line mix of scalar, fused, narrow, bitwise, min/max,
             // select, and slot ops into `pool64`.
-            let emit_random_ops = |b: &mut Builder<Alloc<'static>, Full>,
+            let emit_random_ops = |b: &mut Builder<::alloc::alloc::Global, Full>,
                                    rng: &mut Rng,
                                    pool: &mut Vec<blaze_lir::Value>,
                                    sp_opt: Option<blaze_lir::Value>,
@@ -15475,7 +15620,7 @@ mod tests {
                 .unwrap_or_else(|e| panic!("random program {prog_idx} failed verify: {e:?}"));
 
             let (emitted, _clobbers, _stats) =
-                emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc)
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts())
                     .unwrap_or_else(|e| panic!("random program {prog_idx} failed misel: {e:?}"));
 
             assert!(!emitted.code.is_empty(), "program {prog_idx} produced empty code");
@@ -15498,7 +15643,7 @@ mod tests {
                 ];
                 for &(a0, a1, a2, a3) in &test_inputs {
                     let got = f(a0, a1, a2, a3);
-                    let want = eval_u64(func.view(), &[a0, a1, a2, a3], alloc);
+                    let want = eval_u64(func.view(), &[a0, a1, a2, a3]);
                     assert_eq!(
                         got, want,
                         "program {prog_idx} diverged on ({a0:#x}, {a1:#x}, {a2:#x}, {a3:#x})"
@@ -15514,7 +15659,7 @@ mod tests {
 
         // Both selectors use the same bit-preserving copysign emitter.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64), Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -15526,12 +15671,12 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "fcopysign LIR builds");
             let verified = must_ok_msg(verify(func.view()), "fcopysign LIR verifies");
             let (emitted, _, _) = must_ok_msg(
-                emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit Op::Fcopysign",
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit Op::Fcopysign",
             );
             assert!(!emitted.code.is_empty());
         }
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -15540,13 +15685,13 @@ mod tests {
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "fence LIR builds");
             let verified = must_ok_msg(verify(func.view()), "fence LIR verifies");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit Op::Fence");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit Op::Fence");
             assert!(!emitted.code.is_empty());
         }
 
         // 2. Scalar FP (`F64` arithmetic, `Fma`, `Fcmp`, `Select`, `FptoSi`, `SitoFp`) executes cleanly.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -15570,7 +15715,7 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "FP LIR builds");
             let verified = must_ok_msg(verify(func.view()), "FP LIR verifies");
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel FP pipeline must emit cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel FP pipeline must emit cleanly");
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -15583,7 +15728,6 @@ mod tests {
                     let want = eval_u64(
                         func.view(),
                         &[a.to_bits(), bv.to_bits(), n_i.cast_unsigned()],
-                        alloc,
                     ).cast_signed();
                     assert_eq!(got, want, "FP pipeline diverged on ({a}, {bv}, {n_i})");
                 }
@@ -15598,7 +15742,7 @@ mod tests {
         for ty in [Ty::I1, Ty::I8, Ty::I16, Ty::I32] {
             for ext in [Ext::Sext, Ext::Zext] {
                 let lane = Param { ext, ..Param::of(ty) };
-                let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
                 let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), lane], &[lane]);
                 let callee = b.sig(Conv::C, Variadic::No, &[lane; 9], &[lane]);
                 b.set_signature(sig);
@@ -15611,8 +15755,8 @@ mod tests {
                 let func = must_ok(b.finish_checked());
                 let verified = must_ok(verify(func.view()));
                 let view = verified.view();
-                let layout = super::compute_block_layout(&view, alloc);
-                let sel = must_ok(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc));
+                let layout = super::compute_block_layout(&view);
+                let sel = must_ok(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false));
                 // Before optimization each of x0..x7, the stacked argument, and the
                 // returned result has its own conversion from zero-extended SSA.
                 let mut signed = 0;
@@ -15634,7 +15778,7 @@ mod tests {
         // 1. Incoming `ParamKind::Sret` in `X8` + two `I64` args in `X0`, `X1`:
         // writes `{ a + b, a ^ b, a.saturating_sub(b) }` into the 24-byte struct at `X8`.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sret_param = Param { kind: ParamKind::Sret, ..Param::of(Ty::PTR) };
             let sig = b.sig(
                 Conv::C,
@@ -15659,7 +15803,7 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "sret callee LIR builds");
             let verified = must_ok_msg(verify(func.view()), "sret callee LIR verifies");
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit sret callee cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit sret callee cleanly");
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -15702,7 +15846,7 @@ mod tests {
                     RoutinePlaces::NONE
                 }
             }
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sret_param = Param { kind: ParamKind::Sret, ..Param::of(Ty::PTR) };
             let callee_sig = b.sig(
                 Conv::C,
@@ -15737,7 +15881,7 @@ mod tests {
             let mut opts = default_opts();
             opts.call_mode = CallMode::GotSlot;
             let (mut emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &OneFuncNames, opts, alloc), "misel must emit outgoing sret call cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &OneFuncNames, opts), "misel must emit outgoing sret call cleanly");
             assert!(!emitted.code.is_empty());
             must_ok_msg(blaze_tier::record::declare(&mut emitted, &blaze_tier::record::BasicDeclares), "declare");
             must_ok_msg(blaze_tier::record::seal(emitted), "sret caller bzcode10 must seal");
@@ -15752,7 +15896,7 @@ mod tests {
 
         for &op in &ops {
             for &ty in &widths {
-                let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
                 let sig = b.sig(
                     Conv::C,
                     Variadic::No,
@@ -15783,7 +15927,7 @@ mod tests {
                 let func = must_ok_msg(b.finish_checked(), "sat arith LIR builds");
                 let verified = must_ok_msg(verify(func.view()), "sat arith LIR verifies");
                 let (emitted, _clobbers, _stats) =
-                    must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit saturating op");
+                    must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit saturating op");
                 assert!(!emitted.code.is_empty());
 
                 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -15818,7 +15962,7 @@ mod tests {
                     for &av in &edges {
                         for &bv in &edges {
                             let got = f(av, bv);
-                            let want = eval_u64(func.view(), &[av, bv], alloc);
+                            let want = eval_u64(func.view(), &[av, bv]);
                             assert_eq!(
                                 got, want,
                                 "sat {op:?}/{ty:?} diverged on ({av:#x}, {bv:#x})"
@@ -15827,7 +15971,7 @@ mod tests {
                     }
                     for &(av, bv) in &extra {
                         let got = f(av, bv);
-                        let want = eval_u64(func.view(), &[av, bv], alloc);
+                        let want = eval_u64(func.view(), &[av, bv]);
                         assert_eq!(
                             got, want,
                             "sat {op:?}/{ty:?} diverged on ({av:#x}, {bv:#x})"
@@ -15853,7 +15997,7 @@ mod tests {
 
         for &op in &ops {
             for &ty in &widths {
-                let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
                 let sig = b.sig(
                     Conv::C,
                     Variadic::No,
@@ -15893,7 +16037,7 @@ mod tests {
                 let func = must_ok_msg(b.finish_checked(), "overflow LIR builds");
                 let verified = must_ok_msg(verify(func.view()), "overflow LIR verifies");
                 let (emitted, _clobbers, _stats) =
-                    must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit overflow + project");
+                    must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit overflow + project");
                 assert!(!emitted.code.is_empty());
 
                 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -15918,7 +16062,7 @@ mod tests {
                     for &av in &vals {
                         for &bv in &vals {
                             let got = f(av, bv);
-                            let want = eval_u64(func.view(), &[av, bv], alloc);
+                            let want = eval_u64(func.view(), &[av, bv]);
                             assert_eq!(
                                 got, want,
                                 "overflow {op:?}/{ty:?} diverged on ({av:#x}, {bv:#x})"
@@ -15935,7 +16079,7 @@ mod tests {
         let alloc = test_alloc();
 
         // 10-case switch (> 4 -> exercises iterative binary search AND linear leaves AND edge ParallelCopy!).
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -15995,7 +16139,7 @@ mod tests {
         let func = must_ok_msg(b.finish_checked(), "switch LIR builds");
         let verified = must_ok_msg(verify(func.view()), "switch LIR verifies");
         let (emitted, _clobbers, _stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit 10-case switch");
+            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit 10-case switch");
         assert!(!emitted.code.is_empty());
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -16024,7 +16168,7 @@ mod tests {
             ];
             for &p in &probes {
                 let got = f(p, 17);
-                let want = eval_u64(func.view(), &[p, 17], alloc);
+                let want = eval_u64(func.view(), &[p, 17]);
                 assert_eq!(got, want, "switch diverged on scrut={p:#x}");
             }
         }
@@ -16048,7 +16192,7 @@ mod tests {
             }
         }
 
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let data_ref = b.data(&[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88], 3, &[]);
@@ -16072,7 +16216,7 @@ mod tests {
         let mut opts = default_opts();
         opts.call_mode = CallMode::GotSlot;
         let (emitted, _clobbers, _stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &TestNames, opts, alloc), "misel must emit data_addr + func_addr cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(verified, &TestNames, opts), "misel must emit data_addr + func_addr cleanly");
 
         assert_eq!(&emitted.relro[..8], &[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
         assert_eq!(emitted.relocs.len(), 6, "expected 3 adjacent reloc pairs");
@@ -16098,7 +16242,7 @@ mod tests {
 
         // 1. `blaze.prefetch.r1` emits `prfm pldl1keep` and runs cleanly on a real pointer.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let intr_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
@@ -16113,7 +16257,7 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "prefetch LIR builds");
             let verified = must_ok_msg(verify(func.view()), "prefetch LIR verifies");
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit blaze.prefetch.r1 cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit blaze.prefetch.r1 cleanly");
 
             // Verify a `prfm pldl1keep, [xn, #0]` instruction (`0xf980_0000` with `Rt = 0`) is present!
             let mut saw_prfm = false;
@@ -16145,7 +16289,7 @@ mod tests {
 
         // 2. `Op::Trunc(I64 -> I32)` after `Op::Lshr(..., 32)` aliases zero-cost (NO redundant `mov w, w`!).
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I32)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16159,7 +16303,7 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "lshr+trunc LIR builds");
             let verified = must_ok_msg(verify(func.view()), "lshr+trunc LIR verifies");
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit lshr+trunc cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit lshr+trunc cleanly");
 
             // Exact 2 instructions: `lsr x0, x0, #32; ret` (8 bytes, ZERO redundant `mov w0, w0`!).
             assert_eq!(
@@ -16176,7 +16320,7 @@ mod tests {
                 let f: extern "C" fn(u64) -> u32 = unsafe { exec.as_fn() };
                 for &xv in &[0u64, 0x1234_5678_9abc_def0, u64::MAX, 0x8000_0001_0000_0000] {
                     let got = u64::from(f(xv));
-                    let want = eval_u64(func.view(), &[xv], alloc);
+                    let want = eval_u64(func.view(), &[xv]);
                     assert_eq!(got, want, "lshr+trunc diverged on {xv:#x}");
                 }
             }
@@ -16186,7 +16330,7 @@ mod tests {
     #[test]
     fn misel_out_of_order_dominator_layout_avoids_undefined_vreg_on_apple_silicon() {
         let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -16254,20 +16398,20 @@ mod tests {
         let verified = must_ok_msg(verify(func.view()), "out-of-order dominator LIR verifies");
 
         // 1. Default full pipeline must succeed.
-        let _ = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "default emit_mfunc_ssa_a64 must succeed");
+        let _ = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "default emit_mfunc_ssa_a64 must succeed");
 
         // 2. Hostile Ext-TSP layout: place `b_use` (block 2) BEFORE its dominator `b_def` (block 1)!
         let view = verified.view();
-        let mut layout = super::compute_block_layout(&view, alloc);
+        let mut layout = super::compute_block_layout(&view);
         layout.order_mut().copy_from_slice(&[0, 2, 1, 3]);
 
-        let mut sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select_mfunc_ssa with dominated-before-dominator order must succeed");
+        let mut sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa with dominated-before-dominator order must succeed");
         must_ok_msg(super::mverify(&sel.mfunc), "pre-mopt mverify must succeed");
 
         let target_model = super::TargetModel::from_machine(MAC_ARM64);
-        let _ = super::optimize_mfunc(&mut sel.mfunc, alloc);
+        let _ = super::optimize_mfunc(&mut sel.mfunc);
         must_ok_msg(super::mverify(&sel.mfunc), "post-mopt_pre mverify must succeed");
-        let _ = super::schedule_mfunc(&mut sel.mfunc, target_model, alloc);
+        let _ = super::schedule_mfunc(&mut sel.mfunc, target_model);
         must_ok_msg(super::mverify(&sel.mfunc), "post-msched_pre mverify must succeed");
 
         let mra_out = must_ok_msg(super::allocate_mfunc(
@@ -16283,7 +16427,6 @@ mod tests {
                 reserved_gprs: 0,
                 verify_ir: true,
             },
-            alloc,
         ), "mra must not fail with UndefinedVReg on dominated-before-dominator layout");
 
         let frame_info = must_ok_msg(super::insert_prologue_epilogue(
@@ -16298,13 +16441,12 @@ mod tests {
             sel.ret_gpr_mask,
             sel.ret_fp_mask,
             sel.incoming_stack_params.as_slice(),
-            alloc,
         ), "prologue/epilogue insertion must succeed");
 
-        let _ = super::optimize_mfunc(&mut sel.mfunc, alloc);
-        let _ = super::schedule_mfunc(&mut sel.mfunc, target_model, alloc);
+        let _ = super::optimize_mfunc(&mut sel.mfunc);
+        let _ = super::schedule_mfunc(&mut sel.mfunc, target_model);
         must_ok_msg(super::mverify(&sel.mfunc), "post-RA mverify must succeed");
-        let encoded = must_ok_msg(crate::opt::mfunc::mencode(&sel.mfunc, alloc), "mencode must succeed");
+        let encoded = must_ok_msg(crate::opt::mfunc::mencode(&sel.mfunc), "mencode must succeed");
         let emitted = must_ok_msg(super::build_emitted(
             &sel.mfunc,
             &encoded,
@@ -16319,7 +16461,6 @@ mod tests {
             &[],
             None,
             view.len(),
-            alloc,
         ), "build_emitted must succeed");
         assert!(!emitted.code.is_empty());
 
@@ -16337,7 +16478,7 @@ mod tests {
             ];
             for &(av, bval, cv) in cases {
                 let got = f(av, bval, cv);
-                let want = eval_u64(func.view(), &[av, bval, cv], alloc);
+                let want = eval_u64(func.view(), &[av, bval, cv]);
                 assert_eq!(got, want, "out-of-order dominator layout diverged on ({av:#x}, {bval:#x}, {cv:#x})");
             }
         }
@@ -16347,7 +16488,7 @@ mod tests {
     fn misel_i128_block_param_and_q128_mixed_select() {
         let alloc = test_alloc();
         let vec_ty = must_some_msg(Ty::vector(Scalar::I64, 2), "<2 x i64>");
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -16377,7 +16518,7 @@ mod tests {
 
         let func = must_ok_msg(b.finish_checked(), "build mixed i128 select");
         let verified = must_ok_msg(verify(func.view()), "verify mixed i128 select");
-        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "emit mixed i128 select and pack");
+        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit mixed i128 select and pack");
         assert!(!emitted.code.is_empty());
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -16398,7 +16539,7 @@ mod tests {
     #[test]
     fn volatile_i128_pair_store_and_unused_load_keep_their_full_width() {
         let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I128)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -16411,7 +16552,7 @@ mod tests {
         let func = must_ok_msg(b.finish_checked(), "volatile i128 LIR");
         let view = func.view();
         let baseline = must_ok_msg(crate::tests::emitted(view, &[]), "baseline quad accesses");
-        let (opt, _, _) = must_ok_msg(emit_mfunc_ssa_a64(must_ok(verify(view)), &NoNames, default_opts(), alloc), "optimized quad accesses");
+        let (opt, _, _) = must_ok_msg(emit_mfunc_ssa_a64(must_ok(verify(view)), &NoNames, default_opts()), "optimized quad accesses");
         for bytes in [baseline.bytes.as_slice(), opt.code.as_slice()] {
             // Match the target displacement, excluding unrelated stack traffic.
             let mut accesses = bytes.chunks_exact(4).filter_map(|chunk| {
@@ -16422,7 +16563,7 @@ mod tests {
             assert_eq!(accesses.next(), Some(crate::enc::ldr_q(0, 0, 32)));
             assert_eq!(accesses.next(), None);
         }
-        let x64 = must_ok_msg(crate::opt::x86_64::emit_opt_x64(view, &NoNames, CallMode::DirectBl, 0, false, alloc), "x86-64 volatile i128");
+        let x64 = must_ok_msg(crate::opt::x86_64::emit_opt_x64(view, &NoNames, CallMode::DirectBl, 0, false), "x86-64 volatile i128");
         // MOVDQU through a high scratch XMM always includes REX.
         let mut transfers = x64.code.windows(4).filter_map(|w| {
             (w[0] == 0xf3 && w[2] == 0x0f && matches!(w[3], 0x7f | 0x6f)).then_some(w[3])
@@ -16443,7 +16584,7 @@ mod tests {
         // 1. Pair adjacent unaligned I128 loads into `ldp q, q`. Keep separate `str q`
         //    stores to avoid partial forwarding and cache-line splits on Apple Silicon.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16459,7 +16600,7 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "i128 32B copy LIR builds");
             let verified = must_ok_msg(verify(func.view()), "i128 32B copy LIR verifies");
             let (emitted, _clobbers, stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit 16B/32B I128 load/store as Q128");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit 16B/32B I128 load/store as Q128");
             assert!(!emitted.code.is_empty());
             assert!(
                 stats.mopt_pre.pairs_formed + stats.mopt_post.pairs_formed >= 1,
@@ -16501,7 +16642,7 @@ mod tests {
 
         // 2. `Select` on `Ty::I128` + `Bitcast(I128 -> <16 x i8>)` + `Store(<16 x i8>)`.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -16527,7 +16668,7 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "i128 select+bitcast LIR builds");
             let verified = must_ok_msg(verify(func.view()), "i128 select+bitcast LIR verifies");
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit I128 select + bitcast cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit I128 select + bitcast cleanly");
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -16549,7 +16690,7 @@ mod tests {
 
         // 3. `Op::Splat` for `<16 x i8>`, `<4 x i32>`, `<2 x i64>`, `<4 x f32>`, and constant-zero `<16 x i8>`.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -16586,7 +16727,7 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "splat LIR builds");
             let verified = must_ok_msg(verify(func.view()), "splat LIR verifies");
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit Vec128 Op::Splat cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit Vec128 Op::Splat cleanly");
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -16623,7 +16764,7 @@ mod tests {
 
         // 4. A Q-register load can feed scalar-pair arithmetic, and the ABI carries i128 in x0:x1.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16635,11 +16776,11 @@ mod tests {
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "i128 add LIR builds");
             let verified = must_ok_msg(verify(func.view()), "i128 add LIR verifies");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "emit i128 add after a Q-register load");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit i128 add after a Q-register load");
             assert!(!emitted.code.is_empty());
         }
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128)], &[Param::of(Ty::I128)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16648,7 +16789,7 @@ mod tests {
             b.ret(&[x]);
             let func = must_ok_msg(b.finish_checked(), "i128 sig LIR builds");
             let verified = must_ok_msg(verify(func.view()), "i128 sig LIR verifies");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "emit i128 argument and return");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit i128 argument and return");
             assert!(!emitted.code.is_empty());
         }
     }
@@ -16663,7 +16804,7 @@ mod tests {
             (Op::Splat, must_some_msg(Ty::vector(Scalar::I128, 1), "<1 x i128>")),
         ];
         for (op, ty) in cases {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16679,7 +16820,7 @@ mod tests {
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "build i128 to vector");
             let verified = must_ok_msg(verify(func.view()), "verify i128 to vector");
-            let (emitted, _, _) = emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc)
+            let (emitted, _, _) = emit_mfunc_ssa_a64(verified, &NoNames, default_opts())
                 .unwrap_or_else(|e| panic!("emit i128 {op:?} to {ty:?}: {e:?}"));
             assert!(!emitted.code.is_empty());
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -16706,7 +16847,7 @@ mod tests {
             (Some(vector), 0, 1),
         ];
         for (ty, gprs, fps) in cases {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = match ty {
                 None => b.sig(Conv::C, Variadic::No, &[], &[]),
                 Some(t) => b.sig(Conv::C, Variadic::No, &[Param::of(t)], &[Param::of(t)]),
@@ -16723,12 +16864,12 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "build return");
             let verified = must_ok_msg(verify(func.view()), "verify return");
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select return");
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select return");
             assert_eq!((sel.ret_gpr_mask, sel.ret_fp_mask), (gprs, fps), "{ty:?}");
             assert_eq!(sel.mfunc.ret_live_gprs, 0xfff8_0000u32 | gprs, "{ty:?}");
             assert_eq!(sel.mfunc.ret_live_fps, fps, "{ty:?}");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "emit return");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit return");
             assert!(!emitted.code.is_empty());
         }
     }
@@ -16736,7 +16877,7 @@ mod tests {
     #[test]
     fn misel_i128_freeze_chain_in_reverse_block_order() {
         let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I128)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -16772,11 +16913,11 @@ mod tests {
         }
         let verified = must_ok_msg(verify(func.view()), "verify reverse freeze chain");
         let view = verified.view();
-        let mut layout = super::compute_block_layout(&view, alloc);
+        let mut layout = super::compute_block_layout(&view);
         layout.order_mut().sort_unstable();
-        let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select freeze uses before their definitions");
+        let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select freeze uses before their definitions");
         must_ok_msg(super::mverify(&sel.mfunc), "verify reverse freeze chain machine operands");
-        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "emit ten reverse-ordered freezes feeding a scalar add");
+        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit ten reverse-ordered freezes feeding a scalar add");
         assert!(!emitted.code.is_empty());
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -16791,7 +16932,7 @@ mod tests {
     #[test]
     fn misel_vector_bitcast_to_i128_add_returns_both_halves() {
         let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I128)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -16805,7 +16946,7 @@ mod tests {
         b.ret(&[sum]);
         let func = must_ok_msg(b.finish_checked(), "build vector to i128 add");
         let verified = must_ok_msg(verify(func.view()), "verify vector to i128 add");
-        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "emit vector bitcast to i128 followed by scalar add");
+        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit vector bitcast to i128 followed by scalar add");
         assert!(!emitted.code.is_empty());
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -16829,7 +16970,7 @@ mod tests {
 
         // 1. `Shl(x: i64, And(y: i64, 63))` emits ZERO `and #0x3f` and matches LIR eval.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -16849,8 +16990,8 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "shl+and63 LIR builds");
             let verified = must_ok_msg(verify(func.view()), "shl+and63 LIR verifies");
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select_mfunc_ssa must succeed");
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
             let and_count = sel
                 .mfunc
                 .ops
@@ -16860,7 +17001,7 @@ mod tests {
             assert_eq!(and_count, 0, "expected zero `and #0x3f` ops for Shl(x, And(y, 63))");
 
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit shl+and63 cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit shl+and63 cleanly");
             assert_eq!(
                 emitted.code.len(),
                 8,
@@ -16883,7 +17024,7 @@ mod tests {
                     (u64::MAX, u64::MAX),
                 ] {
                     let got = f(xv, yv);
-                    let want = eval_u64(func.view(), &[xv, yv], alloc);
+                    let want = eval_u64(func.view(), &[xv, yv]);
                     assert_eq!(got, want, "Shl(x, And(y, 63)) diverged on ({xv:#x}, {yv:#x})");
                 }
             }
@@ -16891,7 +17032,7 @@ mod tests {
 
         // 2. `Lshr(x: i64, Zext(And(w: i32, 63)))` emits ZERO `and #0x3f` and matches LIR eval.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -16912,8 +17053,8 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "lshr+zext+and63 LIR builds");
             let verified = must_ok_msg(verify(func.view()), "lshr+zext+and63 LIR verifies");
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select_mfunc_ssa must succeed");
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
             let and_count = sel
                 .mfunc
                 .ops
@@ -16923,7 +17064,7 @@ mod tests {
             assert_eq!(and_count, 0, "expected zero `and #0x3f` ops for Lshr(x, Zext(And(w, 63)))");
 
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit lshr+zext+and63 cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit lshr+zext+and63 cleanly");
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -16942,7 +17083,7 @@ mod tests {
                     (0x8000_0000_0000_0001, u32::MAX),
                 ] {
                     let got = f(xv, wv);
-                    let want = eval_u64(func.view(), &[xv, u64::from(wv)], alloc);
+                    let want = eval_u64(func.view(), &[xv, u64::from(wv)]);
                     assert_eq!(
                         got, want,
                         "Lshr(x, Zext(And(w, 63))) diverged on ({xv:#x}, {wv:#x})"
@@ -16953,7 +17094,7 @@ mod tests {
 
         // 3. Narrower mask `Shl(x: i64, And(y: i64, 31))` MUST keep `and #31` (soundness guard!).
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -16973,8 +17114,8 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "shl+and31 LIR builds");
             let verified = must_ok_msg(verify(func.view()), "shl+and31 LIR verifies");
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select_mfunc_ssa must succeed");
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
             let and_count = sel
                 .mfunc
                 .ops
@@ -16989,7 +17130,7 @@ mod tests {
             assert_eq!(and_count, 1, "narrow mask `and #31` on 64-bit shift must NOT be elided");
 
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit shl+and31 cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit shl+and31 cleanly");
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
                 let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
@@ -16997,7 +17138,7 @@ mod tests {
                 let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
                 for &(xv, yv) in &[(1u64, 32u64), (7, 33), (0x1234, 63), (0xabcd, 31)] {
                     let got = f(xv, yv);
-                    let want = eval_u64(func.view(), &[xv, yv], alloc);
+                    let want = eval_u64(func.view(), &[xv, yv]);
                     assert_eq!(got, want, "Shl(x, And(y, 31)) diverged on ({xv:#x}, {yv:#x})");
                 }
             }
@@ -17010,7 +17151,7 @@ mod tests {
 
         // 1. Two `Select`s sharing the same `Icmp` separated by non-flag-clobbering ALU emit ONE `Cmp`.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17038,8 +17179,8 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "shared-icmp select LIR builds");
             let verified = must_ok_msg(verify(func.view()), "shared-icmp select LIR verifies");
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select_mfunc_ssa must succeed");
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
             let cmp_count = sel
                 .mfunc
                 .ops
@@ -17049,7 +17190,7 @@ mod tests {
             assert_eq!(cmp_count, 1, "two Selects sharing one Icmp must emit only ONE Cmp");
 
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit shared-icmp selects cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit shared-icmp selects cleanly");
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
                 let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
@@ -17057,7 +17198,7 @@ mod tests {
                 let f: extern "C" fn(u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
                 for &(t, av, bval) in &[(0u64, 0x1234u64, 99u64), (2, 0x1234, 99), (3, 7, 13), (2, u64::MAX, 5)] {
                     let got = f(t, av, bval);
-                    let want = eval_u64(func.view(), &[t, av, bval], alloc);
+                    let want = eval_u64(func.view(), &[t, av, bval]);
                     assert_eq!(got, want, "shared-icmp selects diverged on ({t}, {av:#x}, {bval:#x})");
                 }
             }
@@ -17066,7 +17207,7 @@ mod tests {
         // 2. Sibling `Icmp(Eq, tag, 2)` and `Icmp(Ne, tag, 2)` separated by non-flag-clobbering
         //    ops reuse the SAME live NZCV flags (ZERO duplicate `cmp w, #2`!).
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17094,8 +17235,8 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "sibling-icmp LIR builds");
             let verified = must_ok_msg(verify(func.view()), "sibling-icmp LIR verifies");
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select_mfunc_ssa must succeed");
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
             let cmp_count = sel
                 .mfunc
                 .ops
@@ -17108,7 +17249,7 @@ mod tests {
             );
 
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit sibling-icmp selects cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit sibling-icmp selects cleanly");
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
                 let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
@@ -17116,7 +17257,7 @@ mod tests {
                 let f: extern "C" fn(u32, u64, u64) -> u64 = unsafe { exec.as_fn() };
                 for &(t, av, bval) in &[(0u32, 0x123456u64, 42u64), (1, 99, 77), (2, 0x123456, 42), (3, 0xdead, 0xbeef)] {
                     let got = f(t, av, bval);
-                    let want = eval_u64(func.view(), &[u64::from(t), av, bval], alloc);
+                    let want = eval_u64(func.view(), &[u64::from(t), av, bval]);
                     assert_eq!(got, want, "sibling-icmp diverged on ({t}, {av:#x}, {bval:#x})");
                 }
             }
@@ -17130,7 +17271,7 @@ mod tests {
         // Test BOTH direct `Br(Icmp(Ult, a, b))` AND inverted-wrapper `Br(Icmp(Eq, Icmp(Ult, a, b), 0))`
         // separated from the branch by an intervening `Load` (the `lz77_scan_fast_leaf` pattern).
         for wrap_invert in [false, true] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17170,8 +17311,8 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "br+load+icmp LIR builds");
             let verified = must_ok_msg(verify(func.view()), "br+load+icmp LIR verifies");
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select_mfunc_ssa must succeed");
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
 
             let csinc_count = sel
                 .mfunc
@@ -17196,7 +17337,7 @@ mod tests {
             assert_eq!(bcond_count, 1, "wrap_invert={wrap_invert}: must fuse into Cmp + BCond");
 
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit br+load+icmp cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit br+load+icmp cleanly");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
@@ -17211,7 +17352,7 @@ mod tests {
                     (u64::MAX, 0, 0xaa55),
                 ] {
                     let got = f(av, bval, pv);
-                    let want = eval_u64(func.view(), &[av, bval, pv], alloc);
+                    let want = eval_u64(func.view(), &[av, bval, pv]);
                     assert_eq!(
                         got, want,
                         "br+load+icmp (wrap_invert={wrap_invert}) diverged on ({av}, {bval}, {pv:#x})"
@@ -17226,7 +17367,7 @@ mod tests {
         let alloc = test_alloc();
 
         // 1. Build 12-GPR-arg `InternalFast` callee returning `sum_{k=0..12} p_k * (k + 1)`.
-        let mut cb = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut cb = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let callee_params = [Param::of(Ty::I64); 12];
         let callee_sig = cb.sig(Conv::C, Variadic::No, &callee_params, &[Param::of(Ty::I64)]);
         cb.set_signature(callee_sig);
@@ -17253,8 +17394,8 @@ mod tests {
 
         // Verify ZERO incoming stack params and ZERO `Ldr` instructions in the `InternalFast` callee!
         let callee_view = callee_verified.view();
-        let callee_layout = super::compute_block_layout(&callee_view, alloc);
-        let callee_sel = must_ok_msg(super::select_mfunc_ssa(&callee_view, &NoNames, &callee_layout, callee_opts, false, alloc), "InternalFast callee select_mfunc_ssa must succeed");
+        let callee_layout = super::compute_block_layout(&callee_view);
+        let callee_sel = must_ok_msg(super::select_mfunc_ssa(&callee_view, &NoNames, &callee_layout, callee_opts, false), "InternalFast callee select_mfunc_ssa must succeed");
         assert!(
             callee_sel.incoming_stack_params.is_empty(),
             "12-GPR-arg InternalFast callee must have ZERO incoming stack params"
@@ -17268,7 +17409,7 @@ mod tests {
         assert_eq!(callee_ldr_count, 0, "12-GPR-arg InternalFast callee must emit ZERO stack loads");
 
         let (callee_emitted, _callee_clobbers, _callee_stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, callee_opts, alloc), "InternalFast 12-GPR-arg callee must emit cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, callee_opts), "InternalFast 12-GPR-arg callee must emit cleanly");
         assert!(!callee_emitted.code.is_empty());
 
         // 2. Build AAPCS64 caller `extern "C" fn(a0, a1, a2, a3) -> u64` invoking the 12-arg
@@ -17300,7 +17441,7 @@ mod tests {
             }
         }
 
-        let mut caller_b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut caller_b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let caller_sig = caller_b.sig(
             Conv::C,
             Variadic::No,
@@ -17352,21 +17493,20 @@ mod tests {
         // Guard: marking an `extern "C"` (`Named::C`) call as `InternalFast` MUST be refused!
         assert!(
             matches!(
-                emit_mfunc_ssa_a64(caller_verified, &ExternCNames, caller_opts, alloc),
+                emit_mfunc_ssa_a64(caller_verified, &ExternCNames, caller_opts),
                 Err(TierError::Refused { .. })
             ),
             "InternalFast on extern C call must be refused"
         );
 
         let caller_view = caller_verified.view();
-        let caller_layout = super::compute_block_layout(&caller_view, alloc);
+        let caller_layout = super::compute_block_layout(&caller_view);
         let caller_sel = must_ok_msg(super::select_mfunc_ssa(
             &caller_view,
             &InternalCalleeNames,
             &caller_layout,
             caller_opts,
             false,
-            alloc,
         ), "InternalFast caller select_mfunc_ssa must succeed");
         assert_eq!(
             caller_sel.spill_base_off, 0,
@@ -17381,7 +17521,7 @@ mod tests {
         assert_eq!(caller_str_count, 0, "12-GPR-arg InternalFast call must emit ZERO stack arg stores");
 
         let (caller_emitted, _caller_clobbers, _caller_stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &InternalCalleeNames, caller_opts, alloc), "InternalFast caller must emit cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &InternalCalleeNames, caller_opts), "InternalFast caller must emit cleanly");
         assert_eq!(caller_emitted.relocs.len(), 1);
         assert_eq!(caller_emitted.relocs[0].kind, RelocKind::Branch26);
 
@@ -17452,7 +17592,7 @@ mod tests {
         //    `p = ptr_add(base, idx << 2); old = load(p); store(p, new); return old`
         //    must emit ZERO `AddReg`/`AddExt`/`Ubfm` and both `Ldr(ScaledIdx)` + `Str(ScaledIdx)`!
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17475,8 +17615,8 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "multi-use scaled-idx LIR builds");
             let verified = must_ok_msg(verify(func.view()), "multi-use scaled-idx LIR verifies");
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select_mfunc_ssa must succeed");
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
 
             let add_count = sel
                 .mfunc
@@ -17526,7 +17666,7 @@ mod tests {
             assert!(str_scaled >= 1, "expected >= 1 Str(ScaledIdx shift=2), got {str_scaled}");
 
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit multi-use ScaledIdx cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit multi-use ScaledIdx cleanly");
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -17552,7 +17692,7 @@ mod tests {
         //    `p = ptr_add(base, 12); old = load(p); store(p, new); return old`
         //    must emit ZERO `AddImm`/`AddReg`/`AddExt` and fold both into `BaseOff { off: 12 }`!
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17573,8 +17713,8 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "multi-use base-off LIR builds");
             let verified = must_ok_msg(verify(func.view()), "multi-use base-off LIR verifies");
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select_mfunc_ssa must succeed");
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
 
             let add_count = sel
                 .mfunc
@@ -17624,7 +17764,7 @@ mod tests {
             assert!(str_base_off >= 1, "expected >= 1 Str(BaseOff off=12)");
 
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit multi-use BaseOff cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit multi-use BaseOff cleanly");
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -17643,7 +17783,7 @@ mod tests {
         // 3. Guard: if `p` is ALSO stored as a value operand (`Store(val=p, ptr=out_ptr)`),
         //    `p` MUST NOT be skipped!
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17668,7 +17808,7 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "guarded ptr value-store LIR builds");
             let verified = must_ok_msg(verify(func.view()), "guarded ptr value-store LIR verifies");
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit guarded ptr value-store cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit guarded ptr value-store cleanly");
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -17692,7 +17832,7 @@ mod tests {
         const MASK: u64 = 0x00ff_ffff_ffff_ffff;
 
         for cond in [IntCond::Ne, IntCond::Eq] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17725,8 +17865,8 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "and-mask-zero branch LIR builds");
             let verified = must_ok_msg(verify(func.view()), "and-mask-zero branch LIR verifies");
             let view = verified.view();
-            let layout = super::compute_block_layout(&view, alloc);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false, alloc), "select_mfunc_ssa must succeed");
+            let layout = super::compute_block_layout(&view);
+            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
 
             let logical_imm_count = sel
                 .mfunc
@@ -17758,7 +17898,7 @@ mod tests {
             assert_eq!(bcond_count, 1, "cond={cond:?}: must emit BCond fused with TstImm");
 
             let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit TstImm+BCond cleanly");
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit TstImm+BCond cleanly");
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -17776,7 +17916,7 @@ mod tests {
                     (0xfe00_0000_0000_0001, 19, 41),
                 ] {
                     let got = f(xv, av, bval);
-                    let want = eval_u64(func.view(), &[xv, av, bval], alloc);
+                    let want = eval_u64(func.view(), &[xv, av, bval]);
                     assert_eq!(
                         got, want,
                         "TstImm+BCond (cond={cond:?}) diverged on ({xv:#x}, {av:#x}, {bval:#x})"
@@ -17789,7 +17929,7 @@ mod tests {
     #[test]
     fn misel_call_indirect_executes_on_apple_silicon() {
         let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -17823,7 +17963,7 @@ mod tests {
         let func = must_ok_msg(b.finish_checked(), "call_indirect LIR builds");
         let verified = must_ok_msg(verify(func.view()), "call_indirect LIR verifies");
         let (emitted, _clobbers, _stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit Op::CallIndirect cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit Op::CallIndirect cleanly");
         assert!(!emitted.code.is_empty());
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -17866,7 +18006,7 @@ mod tests {
         let alloc = test_alloc();
 
         // 1. Callee returning 4 `Ty::I64` values in `X0..X3`: `(a + b, a - b, a ^ b, a * b)`.
-        let mut cb = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut cb = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let ret4 = [
             Param::of(Ty::I64),
             Param::of(Ty::I64),
@@ -17893,7 +18033,7 @@ mod tests {
         let callee_func = must_ok_msg(cb.finish_checked(), "4-return callee LIR builds");
         let callee_verified = must_ok_msg(verify(callee_func.view()), "4-return callee LIR verifies");
         let (callee_emitted, _callee_clobbers, _callee_stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, default_opts(), alloc), "misel must emit 4-GPR-return callee cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, default_opts()), "misel must emit 4-GPR-return callee cleanly");
         assert!(!callee_emitted.code.is_empty());
 
         // 2. Caller invoking the 4-return callee and capturing all 4 results via `Op::Project`.
@@ -17911,7 +18051,7 @@ mod tests {
             }
         }
 
-        let mut caller_b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut caller_b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let caller_sig = caller_b.sig(
             Conv::C,
             Variadic::No,
@@ -17949,7 +18089,7 @@ mod tests {
         let caller_func = must_ok_msg(caller_b.finish_checked(), "4-return caller LIR builds");
         let caller_verified = must_ok_msg(verify(caller_func.view()), "4-return caller LIR verifies");
         let (caller_emitted, _caller_clobbers, _caller_stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &MultiRetNames, default_opts(), alloc), "misel must emit 4-GPR-return caller+Project cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &MultiRetNames, default_opts()), "misel must emit 4-GPR-return caller+Project cleanly");
         assert_eq!(caller_emitted.relocs.len(), 1);
         assert_eq!(caller_emitted.relocs[0].kind, RelocKind::Branch26);
 
@@ -17989,7 +18129,7 @@ mod tests {
                 eval_args.push(Val::Int(u128::from(av)));
                 eval_args.push(Val::Int(u128::from(bval)));
                 let Outcome::Returned(rets) =
-                    must_ok_msg(eval::run_in(callee_func.view(), &eval_args, 200_000, alloc), "4-return callee eval must succeed")
+                    must_ok_msg(eval::run_in(callee_func.view(), &eval_args, 200_000, ::alloc::alloc::Global), "4-return callee eval must succeed")
                 else {
                     panic!("expected Outcome::Returned from 4-return callee");
                 };
@@ -18019,7 +18159,7 @@ mod tests {
         let ret4_f32 = [Param::of(Ty::F32); 4];
 
         // 1. Callee taking 4 `f64`s (`d0..d3`) and returning transformed 4-`f64` HFA (`d0..d3`).
-        let mut cb = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut cb = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let callee_sig = cb.sig(Conv::C, Variadic::No, &ret4_f64, &ret4_f64);
         cb.set_signature(callee_sig);
         let ce = cb.create_block(BlockKind::Normal);
@@ -18040,10 +18180,10 @@ mod tests {
         let callee_func = must_ok_msg(cb.finish_checked(), "misel 4-f64 HFA callee LIR builds");
         let callee_verified = must_ok_msg(verify(callee_func.view()), "misel 4-f64 HFA callee verifies");
         let (callee_emitted, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, default_opts(), alloc), "misel must emit 4-f64 HFA callee cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, default_opts()), "misel must emit 4-f64 HFA callee cleanly");
 
         // 2. Caller calling callee via `Op::CallIndirect`, projecting all 4 `f64`s, storing to `out`.
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let caller_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         let call_sig = b.sig(Conv::C, Variadic::No, &ret4_f64, &ret4_f64);
         b.set_signature(caller_sig);
@@ -18065,10 +18205,10 @@ mod tests {
         let caller_func = must_ok_msg(b.finish_checked(), "misel 4-f64 HFA caller LIR builds");
         let caller_verified = must_ok_msg(verify(caller_func.view()), "misel 4-f64 HFA caller verifies");
         let (caller_emitted, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &NoNames, default_opts(), alloc), "misel must emit 4-f64 HFA call_indirect caller cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &NoNames, default_opts()), "misel must emit 4-f64 HFA call_indirect caller cleanly");
 
         // 3. 4-`f32` HFA callee + indirect caller.
-        let mut cb32 = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut cb32 = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let c32_sig = cb32.sig(Conv::C, Variadic::No, &ret4_f32, &ret4_f32);
         cb32.set_signature(c32_sig);
         let ce32 = cb32.create_block(BlockKind::Normal);
@@ -18086,9 +18226,9 @@ mod tests {
         let c32_func = must_ok_msg(cb32.finish_checked(), "misel 4-f32 HFA callee LIR builds");
         let c32_verified = must_ok_msg(verify(c32_func.view()), "misel 4-f32 HFA callee verifies");
         let (c32_emitted, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(c32_verified, &NoNames, default_opts(), alloc), "misel must emit 4-f32 HFA callee cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(c32_verified, &NoNames, default_opts()), "misel must emit 4-f32 HFA callee cleanly");
 
-        let mut b32 = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b32 = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let caller32_sig = b32.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         let call32_sig = b32.sig(Conv::C, Variadic::No, &ret4_f32, &ret4_f32);
         b32.set_signature(caller32_sig);
@@ -18110,7 +18250,7 @@ mod tests {
         let caller32_func = must_ok_msg(b32.finish_checked(), "misel 4-f32 HFA caller LIR builds");
         let caller32_verified = must_ok_msg(verify(caller32_func.view()), "misel 4-f32 HFA caller verifies");
         let (caller32_emitted, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(caller32_verified, &NoNames, default_opts(), alloc), "misel must emit 4-f32 HFA call_indirect caller cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(caller32_verified, &NoNames, default_opts()), "misel must emit 4-f32 HFA call_indirect caller cleanly");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -18153,7 +18293,7 @@ mod tests {
             }
         }
 
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let fn_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -18198,7 +18338,7 @@ mod tests {
         };
         assert!(
             matches!(
-                emit_mfunc_ssa_a64(verified, &UnwindNames, fast_opts, alloc),
+                emit_mfunc_ssa_a64(verified, &UnwindNames, fast_opts),
                 Err(TierError::Refused { .. })
             ),
             "InternalFast callee with landing blocks must be refused"
@@ -18209,7 +18349,7 @@ mod tests {
             ..default_opts()
         };
         let (emitted, _clobbers, _stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &UnwindNames, got_opts, alloc), "misel must emit invoke+cleanup+resume cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(verified, &UnwindNames, got_opts), "misel must emit invoke+cleanup+resume cleanly");
 
         assert!(!emitted.code.is_empty());
         let frame = must_some_msg(emitted.unwind_frame, "unwinding function must populate unwind_frame");
@@ -18261,7 +18401,7 @@ mod tests {
     #[test]
     fn misel_v128_neon_alu_add_sub_mul_xor_executes_on_apple_silicon() {
         let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let v4i32 = must_some_msg(Ty::vector(Scalar::I32, 4), "<4 x i32> valid");
         let sig = b.sig(
             Conv::C,
@@ -18286,7 +18426,7 @@ mod tests {
         let func = must_ok_msg(b.finish_checked(), "finish");
         let verified = must_ok_msg(verify(func.view()), "verify");
         let (emitted, _clob, _stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must compile V4xI32 NEON ALU natively");
+            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must compile V4xI32 NEON ALU natively");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -18319,7 +18459,7 @@ mod tests {
 
         // 1. Callee: sums 5 x u64 from `byval` ptr and clobbers `[ptr + 0]` to verify caller's
         //    private copy isolates the caller's original buffer.
-        let mut cb = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut cb = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let callee_sig = cb.sig(Conv::C, Variadic::No, &[byval_param], &[Param::of(Ty::I64)]);
         cb.set_signature(callee_sig);
         let ce = cb.create_block(BlockKind::Normal);
@@ -18336,11 +18476,11 @@ mod tests {
         let callee_fn = must_ok_msg(cb.finish_checked(), "callee finish");
         let callee_ver = must_ok_msg(verify(callee_fn.view()), "callee verify");
         let (callee_emitted, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(callee_ver, &NoNames, default_opts(), alloc), "misel must compile incoming byval callee");
+            must_ok_msg(emit_mfunc_ssa_a64(callee_ver, &NoNames, default_opts()), "misel must compile incoming byval callee");
 
         // 2. Caller: takes `(callee_fn_ptr, src_ptr)` and calls `callee_fn_ptr(byval(40) src_ptr)`
         //    via `Op::CallIndirect`, returning the callee's sum.
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let caller_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -18358,7 +18498,7 @@ mod tests {
         let caller_fn = must_ok_msg(b.finish_checked(), "caller finish");
         let caller_ver = must_ok_msg(verify(caller_fn.view()), "caller verify");
         let (caller_emitted, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(caller_ver, &NoNames, default_opts(), alloc), "misel must compile outgoing byval caller");
+            must_ok_msg(emit_mfunc_ssa_a64(caller_ver, &NoNames, default_opts()), "misel must compile outgoing byval caller");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -18386,7 +18526,7 @@ mod tests {
         // `shl_v = a << shift`, `shr_v = a >>_u shift`, `ashr_v = a >>_s shift`,
         // writes `(sum, diff, prod, shl_v, shr_v, ashr_v)` to `out_ptr`, and returns a bitmask
         // of all 10 `Icmp(a, b)` results (`Eq, Ne, Ult, Ule, Ugt, Uge, Slt, Sle, Sgt, Sge`).
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -18445,7 +18585,7 @@ mod tests {
 
         let func = must_ok_msg(b.finish_checked(), "i128 LIR finish");
         let verified = must_ok_msg(verify(func.view()), "i128 LIR verify");
-        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must compile Ty::I128 arithmetic/cmp/shift/store natively");
+        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must compile Ty::I128 arithmetic/cmp/shift/store natively");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -18495,11 +18635,10 @@ mod tests {
 
     #[test]
     fn overaligned_stack_slots_leaf_and_stacked_params_preserve_alignment_fp_and_callee_saved() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         for align_exp in [5u8, 6, 7, 8, 12] {
             let align_bytes = 1u64 << u32::from(align_exp);
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             // 10 i64 params: x0..x7 in regs + p8, p9 on caller's stack!
             let params = [Param::of(Ty::I64); 10];
             let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I64)]);
@@ -18544,7 +18683,7 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "overaligned LIR finish");
             let verified = must_ok_msg(verify(func.view()), "overaligned LIR verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must compile over-aligned stack slots up to 4 KiB");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must compile over-aligned stack slots up to 4 KiB");
             assert!(
                 emitted.unwind_frame.is_some(),
                 "over-aligned frame (align=2^{align_exp}) must emit canonical FP unwind frame"
@@ -18583,11 +18722,10 @@ mod tests {
 
     #[test]
     fn overaligned_stack_frame_with_large_probed_sizes_executes_cleanly() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         // Test both unrolled probing (20 KiB) and multi-block probe loop (80 KiB).
         for slot_bytes in [20 * 1024u32, 80 * 1024u32] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let s_big = b.slot(slot_bytes, 6, SlotKind::Temp); // 64-byte aligned large slot
@@ -18614,7 +18752,7 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "probed overaligned finish");
             let verified = must_ok_msg(verify(func.view()), "probed overaligned verify");
-            let (emitted, clobbers, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must compile probed over-aligned large frames");
+            let (emitted, clobbers, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must compile probed over-aligned large frames");
             assert!(clobbers.clobbers_gpr(16), "alignment writes X16");
             if slot_bytes == 80 * 1024 {
                 assert!(clobbers.clobbers_gpr(17), "probe loop writes X17");
@@ -18632,8 +18770,7 @@ mod tests {
 
     #[test]
     fn overaligned_stack_slot_past_4kib_refuses_cleanly() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let s = b.slot(64, 13, SlotKind::Temp); // 8 KiB > 4 KiB limit
@@ -18644,16 +18781,15 @@ mod tests {
         b.ret(&[a]);
         let func = must_ok_msg(b.finish_checked(), "finish");
         let verified = must_ok_msg(verify(func.view()), "verify");
-        let err = must_some_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc)
+        let err = must_some_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts())
             .err(), "slot align > 4 KiB must refuse cleanly");
         assert!(matches!(err, TierError::Refused { what: "stack slot alignment > 4 KiB", .. }));
     }
 
     #[test]
     fn pre_opt_legalize_compiles_wide_512bit_vector_with_overaligned_slot_through_opt_misel() {
-        let alloc = blaze_own::testing::heap().alloc();
         let v64 = must_some_msg(Ty::vector(blaze_lir::Scalar::I8, 64), "64x i8 vector ty");
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let slot = b.slot(64, 6, SlotKind::Temp); // 64-byte aligned slot matching simd_contains closure 3
@@ -18683,7 +18819,6 @@ mod tests {
             &crate::RoutinePlaces::NONE,
             crate::OptRecordAbiOpts::for_machine(machine),
             &[],
-            alloc,
         ), "opt must legalize 512-bit vector + overaligned slot cleanly");
         assert_eq!(called, crate::Called::NONE);
         // opt + SROA + misel collapses the 64-byte copy + 2-byte sum into compact register code
@@ -18708,13 +18843,12 @@ mod tests {
 
     #[test]
     fn neon_vector_icmp_sext_select_and_bitmask_all_widths_execute_correctly() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         // 1. Exact `simd_contains` kernel: load two `<16 x i8>` chunks, `icmp eq` against two
         //    splats, `sext` to `<16 x i8>`, `and`, `icmp ne 0`, `bitmask -> u16`.
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -18745,7 +18879,7 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "simd_contains kernel finish");
             let verified = must_ok_msg(verify(func.view()), "simd_contains kernel verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit native NEON icmp/sext/and/bitmask");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit native NEON icmp/sext/and/bitmask");
             // Compact pure-NEON code: ~20 instructions (<= 160 bytes), zero scalar loops!
             assert!(
                 emitted.code.len() <= 160,
@@ -18782,7 +18916,7 @@ mod tests {
             (Scalar::I64, 2u32, 0b10u64),
         ] {
             let vt = must_some_msg(Ty::vector(scalar, lanes), "vec ty");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -18807,7 +18941,7 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "vec mask width finish");
             let verified = must_ok_msg(verify(func.view()), "vec mask width verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit vec icmp/select/zext/bitmask for all 128-bit widths");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit vec icmp/select/zext/bitmask for all 128-bit widths");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
@@ -18871,7 +19005,7 @@ mod tests {
         //    `ReduceUmin`, `ReduceUmax`, `ReduceSmin`, `ReduceSmax`) + `Extract` on `<16 x i8>`.
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -18890,14 +19024,14 @@ mod tests {
             let mut acc = b.iconst(Ty::I64, 0);
             for (k, &pv) in parts.iter().enumerate() {
                 let z = b.convert(Op::Zext, Flags::NONE, Ty::I64, pv);
-                let sh = b.iconst(Ty::I64, blaze_own::blaze_int::Cast::<usize, u128>::widen(k * 8));
+                let sh = b.iconst(Ty::I64, (k * 8) as u128);
                 let s = b.binary(Op::Shl, Flags::NONE, z, sh);
                 acc = b.binary(Op::Or, Flags::NONE, acc, s);
             }
             b.ret(&[acc]);
             let func = must_ok_msg(b.finish_checked(), "neon reduce finish");
             let verified = must_ok_msg(verify(func.view()), "neon reduce verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit NEON reductions and extract");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit NEON reductions and extract");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
@@ -18928,7 +19062,7 @@ mod tests {
         //    mixed interleave on `<16 x i8>` and `<4 x i32>`.
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -18955,7 +19089,7 @@ mod tests {
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "neon shuffle finish");
             let verified = must_ok_msg(verify(func.view()), "neon shuffle verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit NEON shuffle for ext/broadcast/mixed");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit NEON shuffle for ext/broadcast/mixed");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
@@ -18981,7 +19115,7 @@ mod tests {
         //    compact pure-NEON code with `Called::NONE` (zero scalar legalization fallback).
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19033,7 +19167,6 @@ mod tests {
                 &crate::RoutinePlaces::NONE,
                 opts,
                 &[],
-                alloc,
             ), "full opt must compile overaligned NEON kernel cleanly");
             assert_eq!(called, crate::Called::NONE);
             assert!(
@@ -19060,8 +19193,7 @@ mod tests {
 
     #[test]
     fn vec128_neg_shifts_and_128b_inline_memmove_execute_exact() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = ::alloc::alloc::Global;
         let machine = Machine {
             arch: Arch::Arm64,
             os: Os::MacOs,
@@ -19072,7 +19204,7 @@ mod tests {
         //    vector `Shl`/`Lshr`/`Ashr` on `<4 x i32>` (including BLAKE3's `rotr(x, 12)` pattern).
         {
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19126,7 +19258,6 @@ mod tests {
                     fast_mode: false,
                     sfi: None,
                 },
-                alloc,
             ), "misel must emit native NEON vec128 shifts and neg");
             assert!(emitted.relocs.is_empty(), "native NEON shifts must have zero relocs");
 
@@ -19153,7 +19284,7 @@ mod tests {
         // 2. Overlap-safe inline `Op::Memmove` up to 128 bytes: zero C runtime calls (`relocs.is_empty()`),
         //    verified on both forward-overlapping (`dst = src + 8`) and backward-overlapping (`dst = src - 8`).
         for len in [64u64, 128u64] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -19180,7 +19311,6 @@ mod tests {
                     fast_mode: false,
                     sfi: None,
                 },
-                alloc,
             ), "misel must inline 64B/128B memmove");
             assert!(emitted.relocs.is_empty(), "len={len} memmove must be inline with zero relocs");
 
@@ -19216,7 +19346,7 @@ mod tests {
         {
             let v2 = must_some_msg(Ty::vector(Scalar::I32, 2), "v2i32");
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let [entry, dead_v2, live_v4] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -19250,7 +19380,6 @@ mod tests {
                 &crate::RoutinePlaces::NONE,
                 opts,
                 &[],
-                alloc,
             ), "dead non-native arm must prune cleanly");
             assert_eq!(called, crate::Called::NONE);
             assert!(
@@ -19272,7 +19401,7 @@ mod tests {
         //    `misel` must accept it directly (no fallback to `isel` / scalarization!).
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19318,7 +19447,6 @@ mod tests {
                     fast_mode: false,
                     sfi: None,
                 },
-                alloc,
             ), "misel must accept Op::Memcmp alongside 128-bit NEON");
             assert_eq!(
                 emitted.relocs.len(),
@@ -19361,7 +19489,7 @@ mod tests {
             }
 
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19401,7 +19529,6 @@ mod tests {
                     fast_mode: false,
                     sfi: None,
                 },
-                alloc,
             ), "misel must spill vec128 across calls rather than using v8..=v15");
             let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
             // SAFETY: Valid AAPCS64 function matching `(*const u32, *mut u32, extern "C" fn())`.
@@ -19428,7 +19555,7 @@ mod tests {
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
             let v2i64 = must_some_msg(Ty::vector(Scalar::I64, 2), "v2i64");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -19460,7 +19587,6 @@ mod tests {
                 &crate::RoutinePlaces::NONE,
                 opts,
                 &[],
-                alloc,
             ), "opt emit with assume");
             assert_eq!(called, crate::Called::NONE);
             assert!(
@@ -19475,7 +19601,7 @@ mod tests {
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -19520,7 +19646,6 @@ mod tests {
                     fast_mode: false,
                     sfi: None,
                 },
-                alloc,
             ), "misel must lower rev32/rev16/rev64 and masked const shifts");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -19580,7 +19705,7 @@ mod tests {
         // `func.block_order`, swapping the two calls' order in `block_order`!
         // With `MNoteKind::CallClobbers` attached per-instruction, `callee_clobbers_all` keeps
         // its full `C_ABI_ARM64` clobbers so `saved` is allocated to a callee-saved register.
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let caller_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -19668,10 +19793,10 @@ mod tests {
         // First verify the test's causal precondition: pre-RA `mopt` Pass 4d actually swaps
         // `b_cold_short`'s call ahead of `b_join`'s call in `func.block_order`.
         {
-            let layout = super::compute_block_layout(&verified.view(), alloc);
+            let layout = super::compute_block_layout(&verified.view());
             let mut sel_out =
-                must_ok_msg(super::select_mfunc_ssa(&verified.view(), &TwoCalleeNames, &layout, opts, false, alloc), "select_mfunc_ssa must succeed");
-            let collect_call_reloc_targets = |mf: &crate::opt::mfunc::MFunc<'_>| -> [u32; 2] {
+                must_ok_msg(super::select_mfunc_ssa(&verified.view(), &TwoCalleeNames, &layout, opts, false), "select_mfunc_ssa must succeed");
+            let collect_call_reloc_targets = |mf: &crate::opt::mfunc::MFunc| -> [u32; 2] {
                 let mut out = [u32::MAX; 2];
                 let mut n = 0usize;
                 for &blk in mf.block_order.iter() {
@@ -19693,7 +19818,7 @@ mod tests {
                 out
             };
             let before = collect_call_reloc_targets(&sel_out.mfunc);
-            let _ = super::optimize_mfunc(&mut sel_out.mfunc, alloc);
+            let _ = super::optimize_mfunc(&mut sel_out.mfunc);
             let after = collect_call_reloc_targets(&sel_out.mfunc);
             assert_ne!(
                 before, after,
@@ -19703,7 +19828,7 @@ mod tests {
         }
 
         let (caller_emitted, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &TwoCalleeNames, opts, alloc), "misel must emit IPRA caller cleanly");
+            must_ok_msg(emit_mfunc_ssa_a64(verified, &TwoCalleeNames, opts), "misel must emit IPRA caller cleanly");
         assert_eq!(caller_emitted.relocs.len(), 2);
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -19789,7 +19914,7 @@ mod tests {
 
         // 1. Floating-point `Op::Extract` (`<4 x f32>` lanes 0..4) + `Op::ReduceFadd` + vector `Op::Fma`.
         let fp_func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::F32)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -19814,7 +19939,7 @@ mod tests {
         };
         let fp_ver = must_ok_msg(verify(fp_func.view()), "verify fp vector function");
         let (fp_em, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(fp_ver, &NoNames, default_opts(), alloc), "misel must emit FP Extract + ReduceFadd + vector FMA");
+            must_ok_msg(emit_mfunc_ssa_a64(fp_ver, &NoNames, default_opts()), "misel must emit FP Extract + ReduceFadd + vector FMA");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&fp_em.code, 0), "W^X exec mapping must succeed");
@@ -19828,7 +19953,7 @@ mod tests {
         // 2. Mixed-width NEON vector `Zext` (`<4 x i8> -> <4 x i32>`), `Sext` (`<4 x i8> -> <4 x i32>`),
         //    `Trunc` (`<4 x i32> -> <4 x i8>`), and `<4 x i1>` mask combinators (`And`/`Or`/`Xor`/`Not`).
         let cast_func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19864,7 +19989,7 @@ mod tests {
         };
         let cast_ver = must_ok_msg(verify(cast_func.view()), "verify vector cast/mask function");
         let (cast_em, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(cast_ver, &NoNames, default_opts(), alloc), "misel must emit vector Zext/Sext/Trunc + mask combinators");
+            must_ok_msg(emit_mfunc_ssa_a64(cast_ver, &NoNames, default_opts()), "misel must emit vector Zext/Sext/Trunc + mask combinators");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&cast_em.code, 0), "W^X exec mapping must succeed");
@@ -19881,7 +20006,7 @@ mod tests {
 
         // 3. `Op::TailCallIndirect` (frameless indirect tail call passing register args).
         let tc_func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let own_sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19907,7 +20032,7 @@ mod tests {
         };
         let tc_ver = must_ok_msg(verify(tc_func.view()), "verify tail_call_indirect function");
         let (tc_em, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(tc_ver, &NoNames, default_opts(), alloc), "misel must emit Op::TailCallIndirect");
+            must_ok_msg(emit_mfunc_ssa_a64(tc_ver, &NoNames, default_opts()), "misel must emit Op::TailCallIndirect");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             extern "C" fn add_mul(a: u64, b: u64) -> u64 {
@@ -19969,7 +20094,7 @@ mod tests {
                 let mut n = accepted.get();
                 n[corpus] += 1;
                 accepted.set(n);
-                if let Err(refused) = emit_mfunc_ssa_a64(verified, names, opts, alloc) {
+                if let Err(refused) = emit_mfunc_ssa_a64(verified, names, opts) {
                     return Err(Broke::Oracle(std::format!(
                         "misel's subset check accepted the function (features {:#x}, fast_mode {fast_mode}) and misel refused it: {refused}\n{}",
                         machine.features,
@@ -20028,7 +20153,7 @@ mod tests {
     fn i128_store_to_far_stack_slot_selects_verifies_and_runs() {
         let alloc = test_alloc();
         for pad in [40_000u32, 65_504, (1 << 20) + 48, (17 << 20) + 48] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let s_pad = b.slot(pad, 4, SlotKind::Temp);
@@ -20058,13 +20183,13 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "far i128 store LIR verifies");
             for fast_mode in [false, true] {
                 let opts = MIseOpts { fast_mode, ..default_opts() };
-                let made = emit_mfunc_ssa_a64(verified, &NoNames, opts, alloc);
+                let made = emit_mfunc_ssa_a64(verified, &NoNames, opts);
                 let (emitted, _, _) = made.unwrap_or_else(|e| {
                     panic!("pad {pad} fast_mode {fast_mode}: misel must select an i128 store to a far slot: {e}")
                 });
                 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                 for (xv, yv) in [(5u64, 3u64), (u64::MAX, 0x1234_5678_9abc_def0), (0, u64::MAX)] {
-                    let want = eval_u64(func.view(), &[xv, yv], alloc);
+                    let want = eval_u64(func.view(), &[xv, yv]);
                     assert_eq!(want, xv.wrapping_sub(yv.wrapping_mul(2)), "the evaluator: x - 3y + y");
                     let got = call2_on_big_stack(&emitted.code[..], xv, yv);
                     assert_eq!(got, want, "pad {pad} fast_mode {fast_mode}: ({xv:#x}, {yv:#x})");
@@ -20084,7 +20209,6 @@ mod tests {
             os: Os::MacOs,
             is_ssa: true,
             ret_live_gprs: super::DEFAULT_RET_LIVE_GPRS,
-            alloc: test_alloc(),
         });
         let off = f.alloc_vreg(super::VRegClass::Gpr64);
         let addr = f.alloc_vreg(super::VRegClass::Gpr64);
@@ -20135,7 +20259,6 @@ mod tests {
                         os: Os::MacOs,
                         is_ssa: false,
                         ret_live_gprs: super::DEFAULT_RET_LIVE_GPRS,
-                        alloc,
                     });
                     let (x0, x1, x2) = (MReg::p(PReg::X0), MReg::p(PReg::X1), MReg::p(PReg::X2));
                     let b0 = f.new_block(false);
@@ -20158,7 +20281,7 @@ mod tests {
                     f.push_inst(MOp::Ret, super::MInstFlags::TERMINATOR);
                     f.end_block(b0);
                     assert_eq!(super::mverify(&f), Ok(()), "{off:#x} from_sp {from_sp} is_sub {is_sub}: verifies");
-                    let encoded = must_ok_msg(crate::opt::mfunc::mencode(&f, alloc), "the forms encode");
+                    let encoded = must_ok_msg(crate::opt::mfunc::mencode(&f), "the forms encode");
                     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                     {
                         let mut code: Vec<u8> = Vec::with_capacity(encoded.words.len() * 4);
@@ -20183,7 +20306,7 @@ mod tests {
     #[test]
     fn spills_past_a_17_mib_local_reach_their_slots() {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let s_big = b.slot((17 << 20) + 16, 4, SlotKind::Temp);
@@ -20212,7 +20335,7 @@ mod tests {
         let verified = must_ok_msg(verify(func.view()), "spill LIR verifies");
         for fast_mode in [true, false] {
             let opts = MIseOpts { fast_mode, ..default_opts() };
-            let made = emit_mfunc_ssa_a64(verified, &NoNames, opts, alloc);
+            let made = emit_mfunc_ssa_a64(verified, &NoNames, opts);
             let (emitted, _, stats) = made.unwrap_or_else(|e| {
                 panic!("fast_mode {fast_mode}: misel must spill past a 17 MiB local: {e}")
             });
@@ -20221,7 +20344,7 @@ mod tests {
             }
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             for (xv, yv) in [(3u64, 5u64), (0xdead_beef_0000_0001, u64::MAX)] {
-                let want = eval_u64(func.view(), &[xv, yv], alloc);
+                let want = eval_u64(func.view(), &[xv, yv]);
                 let got = call2_on_big_stack(&emitted.code[..], xv, yv);
                 assert_eq!(got, want, "fast_mode {fast_mode}: ({xv:#x}, {yv:#x})");
             }
@@ -20239,7 +20362,7 @@ mod tests {
     fn frames_past_4k_32k_1m_and_16m_store_and_load_at_both_ends() {
         let alloc = test_alloc();
         for big in [4096u32 + 16, (32 << 10) + 16, (1 << 20) + 16, (17 << 20) + 16] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let s_big = b.slot(big, 4, SlotKind::Temp);
@@ -20269,13 +20392,13 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "big-frame LIR verifies");
             for fast_mode in [false, true] {
                 let opts = MIseOpts { fast_mode, ..default_opts() };
-                let made = emit_mfunc_ssa_a64(verified, &NoNames, opts, alloc);
+                let made = emit_mfunc_ssa_a64(verified, &NoNames, opts);
                 let (emitted, _, _) = made.unwrap_or_else(|e| {
                     panic!("big {big} fast_mode {fast_mode}: misel must select a frame of any size: {e}")
                 });
                 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                 for (xv, yv) in [(20u64, 3u64), (u64::MAX - 3, 0x0123_4567_89ab_cdef)] {
-                    let want = eval_u64(func.view(), &[xv, yv], alloc);
+                    let want = eval_u64(func.view(), &[xv, yv]);
                     let closed = xv.wrapping_mul(2).wrapping_add(7).wrapping_sub(yv.wrapping_mul(5));
                     assert_eq!(want, closed, "the evaluator: 2x + 7 - 5y");
                     let got = call2_on_big_stack(&emitted.code[..], xv, yv);
@@ -20293,7 +20416,7 @@ mod tests {
     #[test]
     fn unreachable_block_with_params_does_not_fail_mra() {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -20315,7 +20438,7 @@ mod tests {
         let verified = must_ok_msg(verify(func.view()), "LIR with dead param block verifies");
         for fast_mode in [false, true] {
             let opts = MIseOpts { fast_mode, ..default_opts() };
-            let _ = emit_mfunc_ssa_a64(verified, &NoNames, opts, alloc).unwrap_or_else(|e| {
+            let _ = emit_mfunc_ssa_a64(verified, &NoNames, opts).unwrap_or_else(|e| {
                 panic!("fast_mode={fast_mode}: unreachable block with Op::Param must not fail mra: {e}")
             });
         }
@@ -20330,7 +20453,7 @@ mod tests {
             (Op::AtomicLoad, "SFI unguarded atomic accesses are not supported"),
             (Op::Store, "SFI SLH requires 64-bit tenant accesses"),
         ] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let callee = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
@@ -20350,7 +20473,7 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "SFI refusal fixture builds");
             let verified = must_ok_msg(verify(func.view()), "SFI refusal fixture verifies");
             let emitted = crate::emit_sota_sfi_a64(
-                verified, &NoNames, MAC_ARM64, crate::SfiEmitConfig::slh(), alloc,
+                verified, &NoNames, MAC_ARM64, crate::SfiEmitConfig::slh(),
             );
             assert!(matches!(emitted, Err(TierError::Refused { what, .. }) if what == reason), "{op:?}");
         }
@@ -20364,7 +20487,7 @@ mod tests {
         //    through `llvm.aarch64.crc32c*` intrinsics (available even without `Machine::CRC32`
         //    for runtime-dispatched `#[target_feature(enable = "crc")]` functions!).
         {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -20393,7 +20516,7 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "crc32c LIR finish");
             let verified = must_ok_msg(verify(func.view()), "crc32c LIR verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit ARM64 HW crc32cx/cw/ch/cb");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit ARM64 HW crc32cx/cw/ch/cb");
             let mut words = Vec::with_capacity(emitted.code.len() / 4);
             for chunk in emitted.code.chunks_exact(4) {
                 words.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
@@ -20432,7 +20555,7 @@ mod tests {
         // 2. SHA-256: full 64-round FIPS 180-4 compression via `llvm.aarch64.crypto.sha256{h,h2,su0,su1}`.
         {
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -20489,7 +20612,7 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "sha256 LIR finish");
             let verified = must_ok_msg(verify(func.view()), "sha256 LIR verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must emit ARM64 HW sha256h/h2/su0/su1");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit ARM64 HW sha256h/h2/su0/su1");
 
             let mut n_h = 0u32;
             let mut n_h2 = 0u32;
@@ -20550,7 +20673,7 @@ mod tests {
         // 3. `blaze.a64.sha256h` requires `Machine::SHA2` (refused without, accepted with).
         {
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -20573,12 +20696,12 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "blaze.a64.sha256h LIR verify");
 
             assert!(
-                emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc).is_err(),
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()).is_err(),
                 "blaze.a64.sha256h must be refused when Machine::SHA2 is unset"
             );
             let mut sha2_opts = default_opts();
             sha2_opts.machine.features |= Machine::SHA2;
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, sha2_opts, alloc), "blaze.a64.sha256h must emit when Machine::SHA2 is set");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, sha2_opts), "blaze.a64.sha256h must emit when Machine::SHA2 is set");
             let has_sha256h = emitted.code.chunks_exact(4).any(|ch| {
                 (u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]) & 0xffe0_fc00) == 0x5e00_4000
             });
@@ -20601,7 +20724,7 @@ mod tests {
 
         // Case A: Pass 0a (`cse_global_multi_inst_mov_imm`) hoists a multi-instruction 64-bit
         // constant used as `Op::Cmpxchg` `new_val` and `Op::AtomicRmw(Xchg)` `val` -> `MOp::Stxr.src`.
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -20669,7 +20792,7 @@ mod tests {
             (MAC_ARM64, false),
         ] {
             let opts = MIseOpts { machine, fast_mode, ..default_opts() };
-            let (emitted, _, _) = emit_mfunc_ssa_a64(verified, &NoNames, opts, alloc)
+            let (emitted, _, _) = emit_mfunc_ssa_a64(verified, &NoNames, opts)
                 .unwrap_or_else(|e| {
                     panic!(
                         "AArch64 (features={:#x}, fast_mode={fast_mode}) LL/SC Stxr must not fail mra: {e}",
@@ -20697,7 +20820,7 @@ mod tests {
             ("blaze.sme2.gemm_bf16_f32", 0xffe0_001cu32, 0x8180_0000u32),
             ("blaze.sme2.gemm_f16_f32", 0xffe0_001cu32, 0x81a0_0000u32),
         ] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -20729,7 +20852,7 @@ mod tests {
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "sme2 widening gemm LIR finishes");
             let verified = must_ok_msg(verify(func.view()), "sme2 widening gemm LIR verifies");
-            let (emitted, _, _) = emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc)
+            let (emitted, _, _) = emit_mfunc_ssa_a64(verified, &NoNames, default_opts())
                 .unwrap_or_else(|e| panic!("misel must lower {intr_name}: {e:?}"));
             assert!(emitted.relocs.is_empty(), "{intr_name} must lower as local PC-relative stub");
             let words = collect_words(&emitted.code);
@@ -20750,7 +20873,7 @@ mod tests {
         // 2. Multi-vector 4V SME2 affine + optional ReLU epilogue (`blaze.sme2.epilogue_f32`
         //    with both 5-arg non-ReLU and 6-arg ReLU=1 forms).
         for with_relu in [false, true] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let fn_sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -20795,7 +20918,7 @@ mod tests {
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "sme2 epilogue LIR finishes");
             let verified = must_ok_msg(verify(func.view()), "sme2 epilogue LIR verifies");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "misel must lower blaze.sme2.epilogue_f32");
+            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must lower blaze.sme2.epilogue_f32");
             assert!(emitted.relocs.is_empty(), "sme2 epilogue must emit as local PC-relative stub");
             let words = collect_words(&emitted.code);
             assert!(words.contains(&super::super::sme2::smstart()));
@@ -20815,7 +20938,7 @@ mod tests {
     #[test]
     fn dynamic_stack_loop_has_no_fixed_sp_osr_cells() {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -20838,14 +20961,14 @@ mod tests {
         b.ret(&[saved]);
         let func = must_ok(b.finish_checked());
         let opts = MIseOpts { fast_mode: true, call_mode: CallMode::GotSlot, ..default_opts() };
-        let (out, _, _) = must_ok(emit_mfunc_ssa_a64(must_ok(verify(func.view())), &NoNames, opts, alloc));
+        let (out, _, _) = must_ok(emit_mfunc_ssa_a64(must_ok(verify(func.view())), &NoNames, opts));
         assert!(out.polls.is_empty() && out.loops.is_empty() && out.live.is_empty());
     }
 
     #[test]
     fn misel_fast_jit_emits_osr_backedge_poll_and_loop_live_map_and_seals() {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -20891,7 +21014,7 @@ mod tests {
 
         // 1. Default non-OSR (`fast_mode: false, DirectBl`) emits 0 polls and 0 loop headers.
         let (non_osr, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts(), alloc), "non-osr emit");
+            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "non-osr emit");
         assert!(non_osr.polls.is_empty(), "non-OSR opt mode must emit 0 polls");
         assert!(non_osr.loops.is_empty(), "non-OSR opt mode must emit 0 loop headers");
 
@@ -20901,7 +21024,7 @@ mod tests {
         jit_fast.fast_mode = true;
         jit_fast.call_mode = CallMode::GotSlot;
         let (emitted, _, stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, jit_fast, alloc), "jit fast osr emit");
+            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, jit_fast), "jit fast osr emit");
         assert!(stats.fast_path_hit);
         assert!(emitted.unwind_frame.is_some(), "OSR fast record must carry canonical FP unwind frame");
         assert_eq!(emitted.loops.len(), 1, "single loop must emit 1 LoopHeader");
@@ -20939,7 +21062,7 @@ mod tests {
     #[test]
     fn osr_cell_overflow_leaves_space_for_a_smaller_header() {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -20972,7 +21095,7 @@ mod tests {
         let start = u32::MAX - 15;
         let mut cursor = start;
         let (headers, keys, selected, cells) = must_ok_msg(
-            super::plan_osr_loops(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], defs.as_slice(), &mut cursor, alloc),
+            super::plan_osr_loops(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], defs.as_slice(), &mut cursor),
             "OSR cell overflow planning",
         );
         assert_eq!(cursor, start + 8);
@@ -21003,7 +21126,7 @@ mod tests {
     }
 
     // All fixture blocks are reachable in layout order.
-    fn check_osr_plan(view: blaze_lir::View<'_>, expected: usize) -> blaze_lir::loop_entry::OsrPlan<'static> {
+    fn check_osr_plan(view: blaze_lir::View<'_>, expected: usize) -> blaze_lir::loop_entry::OsrPlan {
         use blaze_lir::loop_entry::{LiveKey, is_passable_ty, plan_osr_entries};
         use blaze_lir::{Block, Value};
         use super::{OSR_MAX_LIVE, to_idx, u32_of};
@@ -21028,7 +21151,7 @@ mod tests {
         }
         assert_eq!(osr_flood(view, 0, None).len(), order.len());
         let plan = must_ok(plan_osr_entries(
-            &view, order.as_slice(), positions.as_slice(), defs.as_slice(), OSR_MAX_LIVE, alloc,
+            &view, order.as_slice(), positions.as_slice(), defs.as_slice(), OSR_MAX_LIVE, ::alloc::alloc::Global,
         ));
         assert_eq!(plan.headers().len(), expected);
         let mut actual = plan.headers().iter();
@@ -21071,7 +21194,7 @@ mod tests {
             let desc = *must_some(actual.next());
             assert_eq!(desc.header, Block(h));
             assert_eq!(must_ok(plan.live_keys(desc)), keys.as_slice());
-            let _variant = must_ok_msg(plan.entry_variant(view, desc, alloc), "planned OSR variant verifies");
+            let _variant = must_ok_msg(plan.entry_variant(view, desc, ::alloc::alloc::Global), "planned OSR variant verifies");
         }
         assert!(actual.next().is_none());
         plan
@@ -21123,7 +21246,7 @@ mod tests {
     fn osr_capacity_applies_after_local_definitions_kill_uses() {
         for external in [false, true] {
             let alloc = test_alloc();
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -21164,7 +21287,7 @@ mod tests {
 
     fn sequential_osr_work(count: usize, dynamic: bool) -> u64 {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let slot = b.slot(8, 3, SlotKind::Temp);
@@ -21198,7 +21321,7 @@ mod tests {
         // Dynamic frames are excluded by the selector before calling the LIR planner.
         let plan = check_osr_plan(view, count);
         let opts = MIseOpts { fast_mode: true, call_mode: CallMode::GotSlot, ..default_opts() };
-        let (out, _, _) = must_ok(emit_mfunc_ssa_a64(must_ok(verify(view)), &NoNames, opts, alloc));
+        let (out, _, _) = must_ok(emit_mfunc_ssa_a64(must_ok(verify(view)), &NoNames, opts));
         let expected = if dynamic { 0 } else { count };
         assert_eq!(out.loops.len(), expected);
         assert_eq!(out.polls.len(), expected);
@@ -21259,7 +21382,7 @@ mod tests {
         }
 
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let fn_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -21337,7 +21460,7 @@ mod tests {
         jit_fast.fast_mode = true;
         jit_fast.call_mode = CallMode::GotSlot;
         let (emitted, _, stats) =
-            must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &CalleeNames, jit_fast, true, alloc), "fast-mode OSR with fused cmp + folded ALU + invoke must pass mverify and mra");
+            must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &CalleeNames, jit_fast, true), "fast-mode OSR with fused cmp + folded ALU + invoke must pass mverify and mra");
         assert!(stats.fast_path_hit);
         assert!(!emitted.loops.is_empty(), "must emit OSR loop headers");
         assert!(!emitted.polls.is_empty(), "must emit OSR back-edge polls");
@@ -21359,7 +21482,7 @@ mod tests {
         use blaze_lir::{BlockKind, Flags, IntCond, Op, Ty, verify};
 
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let fn_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -21416,7 +21539,7 @@ mod tests {
         jit_fast.fast_mode = true;
         jit_fast.call_mode = CallMode::GotSlot;
         let (emitted, _, stats) =
-            must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, jit_fast, false, alloc), "fast-mode OSR nested loop with fused Icmp must not fail UndefinedVReg");
+            must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, jit_fast, false), "fast-mode OSR nested loop with fused Icmp must not fail UndefinedVReg");
         assert!(stats.fast_path_hit);
         assert_eq!(emitted.loops.len(), 2);
         assert_eq!(emitted.polls.len(), 2);
@@ -21431,7 +21554,7 @@ mod tests {
     }
 
     fn widening_shuffle(
-        b: &mut Builder<Alloc<'static>, Full>,
+        b: &mut Builder<::alloc::alloc::Global, Full>,
         input: blaze_lir::Value,
         wide: Ty,
         ext: Op,
@@ -21450,7 +21573,7 @@ mod tests {
 
     fn check_neon_long(op: LongOp, size: u32, signed: bool, accumulate: bool) {
         let alloc = test_alloc();
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -21471,7 +21594,7 @@ mod tests {
         };
         // Gaps keep each input in a distinct LDR even with load pairing enabled.
         let a = b.load(input_ty, Flags::NONE, src, 0, MemAttrs::aligned(4));
-        let pair = |b: &mut Builder<Alloc<'static>, Full>, v, ty| {
+        let pair = |b: &mut Builder<::alloc::alloc::Global, Full>, v, ty| {
             let even = widening_shuffle(b, v, ty, ext, 0, 2);
             let odd = widening_shuffle(b, v, ty, ext, 1, 2);
             b.binary(Op::Add, Flags::NONE, even, odd)
@@ -21510,14 +21633,14 @@ mod tests {
         let verified = must_ok_msg(verify(func.view()), "verify widening LIR");
         let mut opts = default_opts();
         if matches!(op, LongOp::Dot) {
-            let (plain, _, _) = must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, opts, true, alloc), "pairwise reduction on baseline NEON");
+            let (plain, _, _) = must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, opts, true), "pairwise reduction on baseline NEON");
             for ch in plain.code.chunks_exact(4) {
                 let word = u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]);
                 assert_ne!(word & 0xdfe0_fc00, 0x4e80_9400, "dot without DOTPROD");
             }
             opts.machine.features |= Machine::DOTPROD;
         }
-        let (em, _, _) = must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, opts, true, alloc), "select, allocate and encode widening LIR");
+        let (em, _, _) = must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, opts, true), "select, allocate and encode widening LIR");
         // Recover the allocated registers independently from the input loads and output
         // store. Compare the complete instruction including all operand fields.
         let words = || em.code.chunks_exact(4).map(|ch| u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));

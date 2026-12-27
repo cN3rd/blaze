@@ -85,7 +85,7 @@ impl PairAccess {
 
     // The forward scan already checked memory effects and base stability.
     // Only now do we know which destination would be defined early.
-    fn can_hoist(self, func: &MFunc<'_>, start: usize, i: usize, j: usize, pair: MOp) -> bool {
+    fn can_hoist(self, func: &MFunc, start: usize, i: usize, j: usize, pair: MOp) -> bool {
         let MOp::Ldp { base, off, size, .. } = pair else { return false };
         self.reg != MReg::P(PReg::FP)
             && !(i + 1..j).any(|k| inst_touches_reg(func, k, self.reg))
@@ -117,7 +117,7 @@ fn can_cross(op: MOp) -> bool {
     }
 }
 
-fn motion_barrier(func: &MFunc<'_>, i: usize) -> bool {
+fn motion_barrier(func: &MFunc, i: usize) -> bool {
     let flags = flags_at(func, i);
     is_protected(func, i)
         || flags.contains(MInstFlags::CALL)
@@ -130,7 +130,7 @@ fn motion_barrier(func: &MFunc<'_>, i: usize) -> bool {
 /// Apple cores can stall when only part of an LDP can forward from a recent
 /// store. Register equality proves a common origin only until the next def.
 /// Count surviving instructions so earlier fusions cannot hide a store.
-fn partial_store(func: &MFunc<'_>, start: usize, i: usize, base: MReg, off: i32, bytes: u32) -> bool {
+fn partial_store(func: &MFunc, start: usize, i: usize, base: MReg, off: i32, bytes: u32) -> bool {
     let mut unchanged = true;
     let mut remaining = FORWARDING_WINDOW;
     for k in (start..i).rev() {
@@ -181,7 +181,7 @@ fn partial_store(func: &MFunc<'_>, start: usize, i: usize, base: MReg, off: i32,
     false
 }
 
-pub(super) fn pair_accesses(func: &mut MFunc<'_>, stats: &mut MOptStats) {
+pub(super) fn pair_accesses(func: &mut MFunc, stats: &mut MOptStats) {
     for bi in 0..func.block_order.len() {
         let Some((_, start, end)) = ordered_block_range(func, bi) else { continue };
         for i in start..end {
@@ -243,10 +243,9 @@ mod tests {
     const BASE: MReg = MReg::gpr(2);
     const TMP: MReg = MReg::gpr(3);
 
-    fn block(ops: &[MOp]) -> MFunc<'static> {
-        let alloc = blaze_own::testing::heap().alloc();
+    fn block(ops: &[MOp]) -> MFunc {
         let mut func = MFunc::new(MFuncOpts {
-            os: Os::MacOs, is_ssa: false, ret_live_gprs: DEFAULT_RET_LIVE_GPRS, alloc,
+            os: Os::MacOs, is_ssa: false, ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
         });
         let entry = func.new_block(false);
         func.begin_block(entry);
@@ -262,13 +261,12 @@ mod tests {
         }
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(entry);
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         func
     }
 
     #[test]
     fn pairs_encode_in_address_order() {
-        let alloc = blaze_own::testing::heap().alloc();
         // STP r0, r1, [x2]. Bit 22 selects LDP. Single accesses bottom out at -256.
         for (size, width, opcode) in [
             (MemSize::W32, 4, 0x2900_0440u32),
@@ -295,9 +293,9 @@ mod tests {
                     for ops in [[lo, hi], [hi, lo]] {
                         let mut func = block(&ops);
                         assert_eq!(mverify(&func), Ok(()));
-                        assert_eq!(optimize_mfunc(&mut func, alloc).pairs_formed, 1);
+                        assert_eq!(optimize_mfunc(&mut func).pairs_formed, 1);
                         assert_eq!(mverify(&func), Ok(()));
-                        let code = must_ok_msg(mencode(&func, alloc), "encode pair and ret");
+                        let code = must_ok_msg(mencode(&func), "encode pair and ret");
                         let word = opcode | bits | (u32::from(load) << 22);
                         assert_eq!(&code.words[..], &[word, 0xd65f_03c0]);
                     }
@@ -318,7 +316,7 @@ mod tests {
         MOp::Mov { dst, src, wide: true }
     }
 
-    fn run(func: &mut MFunc<'_>) -> u32 {
+    fn run(func: &mut MFunc) -> u32 {
         let mut stats = MOptStats::default();
         pair_accesses(func, &mut stats);
         stats.pairs_formed
@@ -330,10 +328,9 @@ mod tests {
 
     #[test]
     fn waits_for_allocation_and_preserves_block_boundaries() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut func = block(&[load(A, 0), load(B, 8)]);
         func.is_ssa = true;
-        assert_eq!(optimize_mfunc(&mut func, alloc).pairs_formed, 0);
+        assert_eq!(optimize_mfunc(&mut func).pairs_formed, 0);
 
         let mut split = block(&[load(A, 0)]);
         split.ops[1] = mov(TMP, A);
@@ -343,7 +340,7 @@ mod tests {
         split.push_inst(load(B, 8), MInstFlags::MEM_READ);
         split.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         split.end_block(next);
-        split.rebuild_cfg(alloc);
+        split.rebuild_cfg();
         assert_eq!(run(&mut split), 0);
     }
 

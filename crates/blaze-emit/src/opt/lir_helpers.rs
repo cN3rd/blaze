@@ -7,9 +7,6 @@ use blaze_code::record::{
 };
 use blaze_lir::func::{DataId, RefId, RefKind};
 use blaze_lir::{Ty, View};
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
-use blaze_own::cap::BrandedVec;
 use blaze_tier::{Emitted, Named, Names, Outside, TierError, TierName};
 
 /// Preferred caller-saved scratch allocation order for interprocedural register-avoidance
@@ -253,12 +250,12 @@ pub(crate) fn for_each_edge(view: &View<'_>, inst: usize, mut f: impl FnMut(u32,
 }
 
 /// Resolves an external symbol reference into `out.targets` (and `out.text`/`out.names` for C names).
-pub(super) fn resolve_outside_emitted<'a>(
+pub(super) fn resolve_outside_emitted(
     names: &dyn Names,
     of: Outside,
     space: Space,
     allow_c_name: bool,
-    out: &mut Emitted<'a>,
+    out: &mut Emitted,
     inst: usize,
 ) -> Result<u32, TierError> {
     const TIER: TierName = TierName::Optimizer;
@@ -279,13 +276,13 @@ pub(super) fn resolve_outside_emitted<'a>(
 
 /// Emitted records append targets directly. Both selectors intern them, but the direct
 /// sink preserves the builder's packed bytes, including empty rows and slot contents.
-pub(super) enum DataOutput<'b, 'a> {
-    Emitted(&'b mut Emitted<'a>),
-    Selected(&'b mut super::misel::RelroData<'a>, &'b mut super::misel::TargetTable<'a>),
-    Direct(&'b mut super::misel::RelroData<'a>, &'b mut super::misel::TargetTable<'a>),
+pub(super) enum DataOutput<'b> {
+    Emitted(&'b mut Emitted),
+    Selected(&'b mut super::misel::RelroData, &'b mut super::misel::TargetTable),
+    Direct(&'b mut super::misel::RelroData, &'b mut super::misel::TargetTable),
 }
 
-impl DataOutput<'_, '_> {
+impl DataOutput<'_> {
     fn place_positions(
         &mut self,
         tables: &blaze_lir::LirTablesView<'_>,
@@ -294,8 +291,8 @@ impl DataOutput<'_, '_> {
     ) -> Result<(), DataError> {
         let (bytes, positions, direct) = match self {
             Self::Emitted(o) => (&mut o.relro, &mut o.position_slots, false),
-            Self::Selected(o, _) => (&mut o.relro.0, &mut o.position_slots.0, false),
-            Self::Direct(o, _) => (&mut o.relro.0, &mut o.position_slots.0, true),
+            Self::Selected(o, _) => (&mut o.relro, &mut o.position_slots, false),
+            Self::Direct(o, _) => (&mut o.relro, &mut o.position_slots, true),
         };
         for p in tables.data_positions_of(row) {
             let field = match blaze_lir::PositionField::from_word(p.field) {
@@ -308,7 +305,7 @@ impl DataOutput<'_, '_> {
                 start.saturating_add(p.offset)
             } else {
                 let at = start.checked_add(p.offset).ok_or_else(|| data_too_large("relro position offset"))?;
-                let begin = (at as usize);
+                let begin = at as usize;
                 let slot = bytes.get_mut(begin..begin.saturating_add(4))
                     .ok_or(DataError::Unsupported("data position past row end"))?;
                 slot.fill(0);
@@ -328,7 +325,7 @@ impl DataOutput<'_, '_> {
     fn push_word(&mut self, word: Word) {
         match self {
             Self::Emitted(out) => out.words.push(word),
-            Self::Selected(out, _) | Self::Direct(out, _) => out.words.0.push(word),
+            Self::Selected(out, _) | Self::Direct(out, _) => out.words.push(word),
         }
     }
 }
@@ -357,29 +354,27 @@ impl DataError {
     }
 }
 
-pub(super) fn place_data_row<'a>(
+pub(super) fn place_data_row(
     root_row: u32,
     view: &View<'_>,
     names: &dyn Names,
     offsets: &mut [Option<u32>],
-    out: &mut Emitted<'a>,
+    out: &mut Emitted,
     inst: usize,
-    alloc: Alloc<'a>,
 ) -> Result<u32, TierError> {
-    place_data_rows(root_row, &view.tables(), names, offsets, DataOutput::Emitted(out), inst, alloc)
+    place_data_rows(root_row, &view.tables(), names, offsets, DataOutput::Emitted(out), inst)
         .map_err(|err| err.into_tier(inst))
 }
 
 /// Publish each row's offset before queuing its outgoing edges so cycles terminate.
 /// Internal pointer words follow all outside words, in discovery order.
-pub(super) fn place_data_rows<'a>(
+pub(super) fn place_data_rows(
     root: u32,
     tables: &blaze_lir::LirTablesView<'_>,
     names: &dyn Names,
     offsets: &mut [Option<u32>],
-    mut out: DataOutput<'_, 'a>,
+    mut out: DataOutput<'_>,
     inst: usize,
-    alloc: Alloc<'a>,
 ) -> Result<u32, DataError> {
     use DataError::{Tier, Unsupported};
     use DataOutput::{Direct, Emitted, Selected};
@@ -389,10 +384,10 @@ pub(super) fn place_data_rows<'a>(
     if let Some(off) = offsets.get(root.index()).copied().flatten() {
         return Ok(off);
     }
-    BrandedAlloc::scope(alloc, |cx| {
-        let mut queue = BrandedVec::new();
-        let mut pending = BrandedVec::new();
-        queue.push(cx, root);
+    (|| {
+        let mut queue = ::alloc::vec::Vec::new();
+        let mut pending = ::alloc::vec::Vec::new();
+        queue.push(root);
         let mut cursor = 0usize;
         while let Some(&row) = queue.get(cursor) {
             cursor += 1;
@@ -406,7 +401,7 @@ pub(super) fn place_data_rows<'a>(
             };
             let (bytes, align_pow) = match &mut out {
                 Emitted(o) => (&mut o.relro, &mut o.relro_align),
-                Selected(o, _) | Direct(o, _) => (&mut o.relro.0, &mut o.relro_align),
+                Selected(o, _) | Direct(o, _) => (&mut o.relro, &mut o.relro_align),
             };
             let align = 1u32 << u32::from(pow);
             let align = if direct { align } else { align.max(8) };
@@ -447,10 +442,10 @@ pub(super) fn place_data_rows<'a>(
                     return Err(Unsupported("invalid data reloc offset"));
                 }
                 if !direct {
-                    let begin = (at as usize);
+                    let begin = at as usize;
                     let bytes = match &mut out {
                         Emitted(o) => &mut o.relro,
-                        Selected(o, _) | Direct(o, _) => &mut o.relro.0,
+                        Selected(o, _) | Direct(o, _) => &mut o.relro,
                     };
                     let slot = bytes.get_mut(begin..begin.saturating_add(8))
                         .ok_or(Unsupported("invalid data reloc offset"))?;
@@ -466,9 +461,9 @@ pub(super) fn place_data_rows<'a>(
                     Some(RefKind::Data) => {
                         let next = DataId(place);
                         if offsets.get(next.index()).copied().flatten().is_none() {
-                            queue.push(cx, next);
+                            queue.push(next);
                         }
-                        pending.push(cx, (at, next, r.addend));
+                        pending.push((at, next, r.addend));
                         continue;
                     }
                     Some(RefKind::Tls) | None => {
@@ -498,5 +493,5 @@ pub(super) fn place_data_rows<'a>(
         offsets.get(root.index()).copied().flatten().ok_or(Unsupported(
             if direct { "data placement failed" } else { "missing root data relro offset" },
         ))
-    })
+    })()
 }

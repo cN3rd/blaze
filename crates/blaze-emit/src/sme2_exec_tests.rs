@@ -10,11 +10,7 @@
 
 use crate::test_support::must_ok;
 use blaze_launch_rt::exec::Executable;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 use alloc::vec::Vec;
-use blaze_own::cap;
 
 use crate::opt::sme2::{
     SME2_GEMM_FLAG_ACCUM, emit_sme2_epilogue_f32_kernel, emit_sme2_gemm_bf16_f32,
@@ -23,7 +19,7 @@ use crate::opt::sme2::{
 };
 
 #[track_caller]
-fn map_kernel( code: cap::Vec<u8>, name: &str, alloc: Alloc<'_>) -> Executable {
+fn map_kernel( code: alloc::vec::Vec<u8>, name: &str) -> Executable {
     let code = code;
     assert!(!code.is_empty(), "SME2 {name} branch encoding failed");
     Executable::new(code.as_slice(), 0)
@@ -100,9 +96,8 @@ fn sme2_gemm_f32_executes_correctly_on_hardware() {
         return;
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     let exec = {
-        map_kernel(emit_sme2_gemm_f32(), "f32 kernel", alloc)
+        map_kernel(emit_sme2_gemm_f32(), "f32 kernel")
     };
     // SAFETY: `code` is valid AArch64 SME2 machine code matching `GemmF32Fn`'s C ABI,
     // and `exec` stays alive for all calls below.
@@ -181,9 +176,8 @@ fn sme2_gemm_f64_executes_correctly_on_hardware() {
         return;
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     let exec = {
-        map_kernel(emit_sme2_gemm_f64(), "f64 kernel", alloc)
+        map_kernel(emit_sme2_gemm_f64(), "f64 kernel")
     };
     // SAFETY: `code` is valid AArch64 SME2+F64F64 machine code matching `GemmF64Fn`'s C ABI,
     // and `exec` stays alive for all calls below.
@@ -257,9 +251,8 @@ fn sme2_gemm_i8_i32_executes_correctly_on_hardware() {
         return;
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     let exec = {
-        map_kernel(emit_sme2_gemm_i8_i32(), "i8->i32 SMOPA kernel", alloc)
+        map_kernel(emit_sme2_gemm_i8_i32(), "i8->i32 SMOPA kernel")
     };
     // SAFETY: `code` is valid AArch64 SME2 machine code matching `GemmI8Fn`'s C ABI,
     // and `exec` stays alive for all calls below.
@@ -330,9 +323,8 @@ fn sme2_gemm_u8_u32_executes_correctly_on_hardware() {
         return;
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     let exec = {
-        map_kernel(emit_sme2_gemm_u8_u32(), "u8->u32 UMOPA kernel", alloc)
+        map_kernel(emit_sme2_gemm_u8_u32(), "u8->u32 UMOPA kernel")
     };
     // SAFETY: `code` is valid AArch64 SME2 machine code matching `GemmU8Fn`'s C ABI,
     // and `exec` stays alive for all calls below.
@@ -438,9 +430,8 @@ fn sme2_gemm_bf16_f32_executes_correctly_on_hardware() {
         return;
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     let exec = {
-        map_kernel(emit_sme2_gemm_bf16_f32(), "bf16->f32 BFMOPA kernel", alloc)
+        map_kernel(emit_sme2_gemm_bf16_f32(), "bf16->f32 BFMOPA kernel")
     };
     // SAFETY: `code` is valid AArch64 SME2 machine code matching `GemmBf16Fn`'s C ABI,
     // and `exec` stays alive for all calls below.
@@ -520,9 +511,8 @@ fn sme2_gemm_f16_f32_executes_correctly_on_hardware() {
         return;
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     let exec = {
-        map_kernel(emit_sme2_gemm_f16_f32(), "f16->f32 FMOPA kernel", alloc)
+        map_kernel(emit_sme2_gemm_f16_f32(), "f16->f32 FMOPA kernel")
     };
     // SAFETY: `code` is valid AArch64 SME2 machine code matching `GemmF16Fn`'s C ABI,
     // and `exec` stays alive for all calls below.
@@ -602,10 +592,9 @@ fn sme2_multivec_4v_epilogue_executes_correctly_on_hardware() {
         return;
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     for apply_relu in [false, true] {
         let exec = {
-            map_kernel(emit_sme2_epilogue_f32_kernel(apply_relu), "4V epilogue kernel", alloc)
+            map_kernel(emit_sme2_epilogue_f32_kernel(apply_relu), "4V epilogue kernel")
         };
         // SAFETY: `code` is valid AArch64 SME2 machine code matching `EpilogueFn`'s C ABI,
         // and `exec` stays alive for all calls below.

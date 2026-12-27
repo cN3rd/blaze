@@ -13,21 +13,19 @@
 
 use blaze_lir::legalize::{self, LegalizeError, SoftFloat, VectorTarget};
 use blaze_lir::{Func, View};
-use blaze_own::Alloc;
 
 /// The record emitter's first step (record.rs `emit_record_up_to`): a function holding a vector,
 /// `f16` or `f128` value, copied into `alloc` with a reference row per routine called,
 /// legalized, and the routines it now calls; `None` (and no routine) for a function holding none,
 /// which is emitted as it is.
-pub(crate) fn legalized<'a>(
+pub(crate) fn legalized(
     func: View<'_>,
     routines: &RoutinePlaces,
-    alloc: Alloc<'a>,
-) -> Result<(Option<Func<Alloc<'a>>>, Called), LegalizeError> {
+) -> Result<(Option<Func<::alloc::alloc::Global>>, Called), LegalizeError> {
     if !legalize::needed(&func)? {
         return Ok((None, Called::NONE));
     }
-    let (owned, called) = bind_and_legalize(func, routines, None, alloc)?;
+    let (owned, called) = bind_and_legalize(func, routines, None)?;
     Ok((Some(owned), called))
 }
 
@@ -35,14 +33,13 @@ pub(crate) fn legalized<'a>(
 pub use blaze_tier::RoutinePlaces;
 
 /// Let legalization reuse or add a local reference only when it emits a call.
-pub(crate) fn bind_and_legalize<'a>(
+pub(crate) fn bind_and_legalize(
     view: View<'_>,
     routines: &RoutinePlaces,
     target: Option<&dyn VectorTarget>,
-    alloc: Alloc<'a>,
-) -> Result<(Func<Alloc<'a>>, Called), LegalizeError> {
-    let mut owned = view.to_func_in(alloc);
-    let done = legalize::legalize_for(&mut owned, &|r| routines.place(r), alloc, target)?;
+) -> Result<(Func<::alloc::alloc::Global>, Called), LegalizeError> {
+    let mut owned = view.to_func_in(::alloc::alloc::Global);
+    let done = legalize::legalize_for(&mut owned, &|r| routines.place(r), ::alloc::alloc::Global, target)?;
     Ok((owned, Called::of_bits(done.routines)))
 }
 
@@ -83,7 +80,6 @@ mod tests {
     use blaze_lir::func::Conv;
     use blaze_lir::legalize::{LegalizeError, SoftFloat};
     use blaze_lir::{BlockKind, Builder, Flags, Full, Func, Op, Ty};
-    use blaze_own::Alloc;
 
     use blaze_lir::func::RefKind;
 
@@ -119,9 +115,8 @@ mod tests {
         for (place, r) in (100u32..).zip(SoftFloat::ALL) {
             places.bind(r, place);
         }
-        let heap = blaze_own::testing::heap();
-        let alloc: Alloc<'_> = heap.alloc();
-        let (legal, called) = legalized(func.view(), &places, alloc).unwrap_or_else(|why| panic!("an f128 add with every routine bound legalizes: {why}"));
+        let alloc: ::alloc::alloc::Global = ::alloc::alloc::Global;
+        let (legal, called) = legalized(func.view(), &places).unwrap_or_else(|why| panic!("an f128 add with every routine bound legalizes: {why}"));
         assert_eq!(called.iter().collect::<alloc::vec::Vec<_>>(), [SoftFloat::AddTf3], "{called:?}");
         assert_eq!(called, Called::of_bits(SoftFloat::AddTf3.bit()));
         let legal = must_some_msg(legal, "an f128 add is rewritten");
@@ -137,7 +132,7 @@ mod tests {
         assert!(text.lines().any(|l| l.contains("= call") && l.contains(&format!("ref{row}"))), "no call of ref{row} (__addtf3):\n{text}");
         assert!(!text.contains("fadd"), "an `fadd` is left:\n{text}");
 
-        let refused = legalized(func.view(), &RoutinePlaces::NONE, alloc).map(|_| ());
+        let refused = legalized(func.view(), &RoutinePlaces::NONE).map(|_| ());
         assert_eq!(refused, Err(LegalizeError::NoRoutine(SoftFloat::AddTf3)));
     }
 }

@@ -31,7 +31,6 @@
 
 use core::alloc::Allocator;
 use core::num::NonZeroU32;
-use blaze_own::Erased;
 use alloc::vec::Vec;
 
 use blaze_code::unwind::{Action, Frame, INST, Row};
@@ -57,37 +56,25 @@ struct Call {
 const _: () = assert!(core::mem::size_of::<Call>() == 8);
 
 /// The rows a function's calls make, kept in the record form's `Form`.
-pub(crate) struct Rows<A: Allocator> {
+pub(crate) struct Rows {
     calls: Vec<Call>,
     /// Per block: whether it is cleanup code (the module's doc).
     cleanup: Vec<bool>,
     /// The resolved rows, in the order of their calls.
     rows: Vec<Row>,
-    pub(super) alloc: Erased<A>,
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<Rows<blaze_own::Alloc<'static>>>() <= 88);
+const _: () = assert!(core::mem::size_of::<Rows>() <= 88);
 
-impl<A: Allocator> Rows<A> {
-    pub(crate) fn new_in(alloc: A) -> Rows<A> {
-        Rows { calls: Vec::new(), cleanup: Vec::new(), rows: Vec::new(), alloc: Erased::new(alloc) }
-    }
-}
-
-impl<A: Allocator> Rows<A> {
-    
-    pub(crate) fn free(self) {
-        { 
-            drop(self.calls);
-            drop(self.cleanup);
-            drop(self.rows);
-        }
+impl Rows {
+    pub(crate) fn new() -> Self {
+        Self { calls: Vec::new(), cleanup: Vec::new(), rows: Vec::new() }
     }
 }
 
 /// Writes the frame word and the rows into `record` (emit_record's one hook).
-pub(crate) fn into_record<A: Allocator>(rows: &Rows<A>, record: &mut Emitted<'_>) -> Result<(), EmitError> {
+pub(crate) fn into_record(rows: &Rows, record: &mut Emitted) -> Result<(), EmitError> {
     let Ok(word) = Frame::PLAIN.word() else {
         return Err(EmitError::Record { why: "the plain frame sets unused register-pair bits in its unwind word" });
     };

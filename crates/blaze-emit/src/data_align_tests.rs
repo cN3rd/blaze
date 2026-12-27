@@ -12,17 +12,13 @@
 //! - THE CONTROL (rule 23): the record's `code_align` set back to the least (16) before it is
 //!   sealed, the row lands off 64: the field is what puts it there.
 //!
-//! The record form's allocations are in an inline arena on the stack (`Inline` through
-//! `Erased`); the literal-word form uses the shared helpers (tests.rs).
+//! The literal-word form uses the shared helpers (tests.rs).
 
 #![cfg(target_arch = "aarch64")]
 
 use blaze_code::place::{At, Words};
 use blaze_code::record::{Symbol, Target};
 use blaze_lir::{Flags, Ty, builder::DataReloc};
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::Inline;
 use alloc::vec::Vec as CapVec;
 use blaze_tier::record::{BasicDeclares, Emitted, declare, encoded, place, read, seal};
 
@@ -96,17 +92,17 @@ fn an_align_64_row_runs_on_64() {
 
 /// `func` in the record form, sealed and encoded, with `code_align` overwritten by `force`
 /// when given (the control).
-fn record_bytes<'a>(
-    func: blaze_lir::View<'_>, force: Option<u8>, alloc: Alloc<'a>,
-) -> blaze_tier::record::RecordBytes<'a> {
-    let (mut record, _): (Emitted<'a>, _) =
-        emit_record(must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"), &Nameless, &RoutinePlaces::NONE, ISA, alloc).unwrap_or_else(|e| panic!("the record emits: {e:?}"));
+fn record_bytes(
+    func: blaze_lir::View<'_>, force: Option<u8>,
+) -> blaze_tier::record::RecordBytes {
+    let (mut record, _): (Emitted, _) =
+        emit_record(must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"), &Nameless, &RoutinePlaces::NONE, ISA).unwrap_or_else(|e| panic!("the record emits: {e:?}"));
     if let Some(align) = force {
         record.code_align = align;
     }
     declare(&mut record, &BasicDeclares).unwrap_or_else(|e| panic!("the record declares: {e}"));
     let sealed = seal(record).unwrap_or_else(|e| panic!("the record seals: {e}"));
-    encoded(&sealed, alloc)
+    encoded(&sealed)
 }
 
 /// The offset of `ROW` in `code`, which holds it once.
@@ -129,22 +125,19 @@ impl Words for NoWords {
 /// and placement enforces 64-byte alignment; THE CONTROL with the field forced to 16.
 #[test]
 fn the_record_asks_its_alignment_and_lay_out_gives_it() {
-    let inline = Inline::<262144>::new();
-    let erased = Erased::new(&inline);
-    let alloc = erased.handle();
     let func = returns_row(6);
-    let bytes = record_bytes(func.view(), None, alloc);
+    let bytes = record_bytes(func.view(), None);
     let view = read(bytes.as_slice()).unwrap_or_else(|e| panic!("reads back: {e}"));
     assert_eq!(view.code_align(), 6, "the record asks 64 of its code's placement");
     let offset = row_in(view.code());
     assert_eq!(offset % 64, 0, "the row at code offset {offset}");
-    let mut code = { crate::scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, view.code().len())), alloc) };
-    let mut relro = { crate::scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, view.relro().len())), alloc) };
+    let mut code = { CapVec::from_iter(core::iter::repeat_n(0u8, view.code().len())) };
+    let mut relro = { CapVec::from_iter(core::iter::repeat_n(0u8, view.relro().len())) };
     // Placing at 0x10010 (16-aligned, not 64-aligned) must be refused when `code_align == 6`.
     assert!(place(&view, Symbol([2; 32]), At { code: 0x10010, relro: 0x20000 }, &mut NoWords, code.as_mut_slice(), relro.as_mut_slice()).is_err());
     must_ok_msg(place(&view, Symbol([2; 32]), At { code: 0x10040, relro: 0x20000 }, &mut NoWords, code.as_mut_slice(), relro.as_mut_slice()), "64-aligned placement succeeds");
     // The control: forced to code_align=4 accepts 16-aligned address and lands the row off 64.
-    let forced_bytes = record_bytes(func.view(), Some(4), alloc);
+    let forced_bytes = record_bytes(func.view(), Some(4));
     let forced_view = must_ok_msg(read(forced_bytes.as_slice()), "reads");
     must_ok_msg(place(&forced_view, Symbol([2; 32]), At { code: 0x10010, relro: 0x20000 }, &mut NoWords, code.as_mut_slice(), relro.as_mut_slice()), "16-aligned accepted under control");
     assert_ne!((0x10010 + offset) % 64, 0, "control lands off 64");
@@ -155,15 +148,12 @@ fn the_record_asks_its_alignment_and_lay_out_gives_it() {
 /// Prints: `test data_align_tests::a_relro_row_asks_its_alignment ... ok`
 #[test]
 fn a_relro_row_asks_its_alignment() {
-    let inline = Inline::<262144>::new();
-    let erased = Erased::new(&inline);
-    let alloc = erased.handle();
     let func = one(&[Ty::I64], Ty::PTR, |b, _| {
         let text = b.data(b"hi!", 0, &[]);
         let table = b.data(&[0; 64], 6, &[DataReloc { offset: 0, target: text, addend: 1 }]);
         b.data_addr(table)
     });
-    let bytes = record_bytes(func.view(), None, alloc);
+    let bytes = record_bytes(func.view(), None);
     let view = read(bytes.as_slice()).unwrap_or_else(|e| panic!("reads back: {e}"));
     assert_eq!(view.relro_align(), 6, "the relro part asks 64");
     assert_eq!(view.relro().len() % 64, 0, "the 64-byte row from relro offset 0");

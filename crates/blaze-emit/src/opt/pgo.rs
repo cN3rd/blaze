@@ -2,7 +2,6 @@
 //! Profile decoding and ranking stay outside the bootstrap emitter. The CFG
 //! walk lives in blaze-cfg-layout. Tier mapping stays with OptTier::optimizer.
 
-use core::alloc::Allocator;
 
 pub use blaze_cfg_layout::layout::view_has_loops;
 pub(super) use blaze_cfg_layout::layout::{for_each_succ, has_backward_edge};
@@ -178,22 +177,20 @@ pub const fn automatic_opt_tier(is_pareto_hot: bool, has_loops: bool, fast_dev: 
     classify_pareto_tier_for_mode(is_pareto_hot, has_loops, fast_dev).opt_tier()
 }
 
-pub fn select_emit_profile_for_view<A: Allocator>(
+pub fn select_emit_profile_for_view(
     view: View<'_>,
     is_pareto_hot: bool,
-    alloc: &A,
 ) -> EmitProfile {
-    select_tier_for_view(view, is_pareto_hot, false, alloc).emit_profile()
+    select_tier_for_view(view, is_pareto_hot, false).emit_profile()
 }
 
-pub fn select_tier_for_view<A: Allocator>(
+pub fn select_tier_for_view(
     view: View<'_>,
     is_pareto_hot: bool,
     fast_dev: bool,
-    alloc: &A,
 ) -> PgoTierClass {
     // Hot membership determines effort in both modes. Skip all summary work.
-    let has_loops = !is_pareto_hot && view_has_loops(view, alloc);
+    let has_loops = !is_pareto_hot && view_has_loops(view);
     classify_pareto_tier_for_mode(is_pareto_hot, has_loops, fast_dev)
 }
 
@@ -205,7 +202,6 @@ mod tests {
         builder::{Builder, Full, Param, Variadic},
         func::Conv,
     };
-    use blaze_own::testing::{FailAt, heap};
 
     use super::{
         EmitProfile, OptTier,
@@ -250,8 +246,7 @@ mod tests {
     }
 
     fn check_cfg<const N: usize>(ends: [End; N], cyclic: bool) {
-        let alloc = heap().alloc();
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[]);
         b.set_signature(sig);
         let blocks = [(); N].map(|_| b.create_block(BlockKind::Normal));
@@ -271,17 +266,15 @@ mod tests {
         }
         let func = must_ok_msg(b.finish_verified(), "valid tier selection fixture");
         let view = func.view();
-        assert_eq!(view_has_loops(view, &alloc), cyclic);
+        assert_eq!(view_has_loops(view), cyclic);
         let fallback = if cyclic { WarmLoop } else { Cold };
-        assert_eq!(select_emit_profile_for_view(view, false, &alloc), fallback.emit_profile());
-        let hot_scratch = FailAt::never(alloc);
-        assert_eq!(select_emit_profile_for_view(view, true, &hot_scratch), EmitProfile::Opt);
+        assert_eq!(select_emit_profile_for_view(view, false), fallback.emit_profile());
+        assert_eq!(select_emit_profile_for_view(view, true), EmitProfile::Opt);
         for fast_dev in [false, true] {
-            assert_eq!(select_tier_for_view(view, false, fast_dev, &alloc), fallback);
+            assert_eq!(select_tier_for_view(view, false, fast_dev), fallback);
             let hot = if fast_dev { WarmLoop } else { HotPgo };
-            assert_eq!(select_tier_for_view(view, true, fast_dev, &hot_scratch), hot);
+            assert_eq!(select_tier_for_view(view, true, fast_dev), hot);
         }
-        assert_eq!(hot_scratch.seen(), 0, "hot membership must bypass CFG analysis");
     }
 
     #[test]

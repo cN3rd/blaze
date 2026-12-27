@@ -33,7 +33,6 @@ mod tpde_production {
     use super::{FUEL, Outcome, Val, eval, run};
     use crate::test_support::{must_ok, must_some};
     use blaze_code::{a64::read32, record::{OWN_RELRO, Space, Symbol}, unwind::Frame};
-    use blaze_own::Alloc;
     use blaze_tier::{Machine, Named, Names, Outside, RoutinePlaces};
     use blaze_tier::record::{BasicDeclares, RelocKind, Sealed, declare, encode, read, seal};
     use crate::{CallMode, EmitProfile, OptTier, emit_with_opt_tier, tpde_stream_stats};
@@ -57,13 +56,13 @@ mod tpde_production {
         Machine { arch: crate::Arch::Arm64, os, features: Machine::LSE }
     }
 
-    fn streamed(func: View<'_>, target: Machine, mode: CallMode) -> Sealed<'static> {
-        let alloc = Alloc::global();
+    fn streamed(func: View<'_>, target: Machine, mode: CallMode) -> Sealed {
+        let alloc = ::alloc::alloc::Global;
         assert!(crate::tpde_a64::supports_tpde_stream(func));
         let verified = must_ok(blaze_lir::verify(func));
         let before = tpde_stream_stats();
         let tier = crate::opt::PgoTierClass::Cold.opt_tier();
-        let (mut record, stats) = must_ok(emit_with_opt_tier(verified, &Symbols, target, tier, mode, alloc));
+        let (mut record, stats) = must_ok(emit_with_opt_tier(verified, &Symbols, target, tier, mode));
         // The per-emission flag proves this invocation hit, even with concurrent emitters.
         assert!(stats.tpde_stream);
         assert_eq!(stats.midend_passes_run, 0);
@@ -71,7 +70,7 @@ mod tpde_production {
         if mode == CallMode::GotSlot {
             let before_record = tpde_stream_stats();
             let (live, _, _) = must_ok(crate::emit_opt_record_with_profile(
-                verified, &Symbols, &RoutinePlaces::NONE, target, EmitProfile::Fast, &[], alloc,
+                verified, &Symbols, &RoutinePlaces::NONE, target, EmitProfile::Fast, &[],
             ));
             assert!(tpde_stream_stats().hits > before_record.hits);
             assert_eq!(live.code.as_slice(), record.code.as_slice());
@@ -193,7 +192,7 @@ mod tpde_production {
         let verified = must_ok(blaze_lir::verify(func.view()));
         let abi = crate::OptRecordAbiOpts::for_machine_fast(machine(blaze_tier::Os::Linux));
         for mode in [CallMode::DirectBl, CallMode::GotSlot] {
-            let attempt = crate::opt::try_tpde_stream_a64(verified, &Symbols, abi, mode, Alloc::global());
+            let attempt = crate::opt::try_tpde_stream_a64(verified, &Symbols, abi, mode);
             assert!(matches!(attempt, Err(blaze_tier::TierError::NoName {
                 tier: blaze_tier::TierName::Fast, of: Outside::Func(1),
             })));
@@ -257,7 +256,7 @@ mod tpde_production {
         {
             use blaze_launch_rt::exec::Executable;
             extern "C" fn triple(x: u64) -> u64 { x.wrapping_mul(3) }
-            let exec = |body: &Sealed<'_>| must_ok(Executable::new(&body.record().code, 0));
+            let exec = |body: &Sealed| must_ok(Executable::new(&body.record().code, 0));
             let dispatch = exec(&dispatch);
             let memory = exec(&memory);
             let call = exec(&call);
@@ -370,7 +369,7 @@ mod tpde_production {
             if unreachable {
                 let (raw, _) = must_ok(crate::opt::misel::emit_tpde_stream_a64(
                     must_ok(blaze_lir::verify(func.view())), &Symbols, machine(blaze_tier::Os::Linux),
-                    CallMode::DirectBl, Alloc::global(),
+                    CallMode::DirectBl,
                 ));
                 assert_eq!(raw.traps.len(), 1);
                 let trap = must_some(raw.traps.first());
@@ -405,7 +404,7 @@ mod tpde_production {
         };
         let (record, _, _) = must_ok(crate::emit_opt_record_with_profile(
             must_ok(blaze_lir::verify(func.view())), &Symbols, &RoutinePlaces::NONE, target,
-            EmitProfile::Fast, &[source], Alloc::global(),
+            EmitProfile::Fast, &[source],
         ));
         assert_eq!(record.traps.len(), 1);
         let trap = must_some(record.traps.first());
@@ -491,12 +490,12 @@ mod tpde_production {
         let abi = crate::OptRecordAbiOpts::for_machine_fast(target);
         let before = tpde_stream_stats();
         let attempt = must_ok(crate::opt::try_tpde_stream_a64(
-            verified, &Symbols, abi, CallMode::GotSlot, Alloc::global(),
+            verified, &Symbols, abi, CallMode::GotSlot,
         ));
         assert!(attempt.is_none());
         assert!(tpde_stream_stats().incompatible_options > before.incompatible_options);
         let (body, stats) = must_ok(emit_with_opt_tier(
-            verified, &Symbols, target, OptTier::FastDev, CallMode::DirectBl, Alloc::global(),
+            verified, &Symbols, target, OptTier::FastDev, CallMode::DirectBl,
         ));
         assert!(stats.tpde_stream);
         assert!(must_some(body.unwind_frame).x_pairs != 0);
@@ -508,7 +507,7 @@ mod tpde_production {
         assert!(!crate::tpde_a64::supports_tpde_stream(float.view()));
         let compile = |view, tier| must_ok(emit_with_opt_tier(
             must_ok(blaze_lir::verify(view)), &Symbols, machine(blaze_tier::Os::Linux),
-            tier, CallMode::GotSlot, Alloc::global(),
+            tier, CallMode::GotSlot,
         ));
         let before = tpde_stream_stats();
         let (body, stats) = compile(float.view(), OptTier::FastDev);
@@ -535,7 +534,6 @@ mod tpde_production {
 #[test]
 fn tbi_aarch64_zero_mask_deref_lsr56_and_canonical_cmp() {
     use blaze_launch_rt::exec::Executable;
-    use blaze_own::Alloc;
     use blaze_tier::{Machine, Named, Names, Outside, RoutinePlaces};
     use crate::{EmitProfile, emit_opt_record_with_profile};
 
@@ -546,8 +544,8 @@ fn tbi_aarch64_zero_mask_deref_lsr56_and_canonical_cmp() {
     }
 
     const MASK: u64 = 0x00ff_ffff_ffff_ffff;
-    let alloc = Alloc::global();
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let alloc = ::alloc::alloc::Global;
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -565,7 +563,7 @@ fn tbi_aarch64_zero_mask_deref_lsr56_and_canonical_cmp() {
     b.ret(&[value]);
     let deref = must_ok(b.finish_checked());
 
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -605,12 +603,12 @@ fn tbi_aarch64_zero_mask_deref_lsr56_and_canonical_cmp() {
     let deref = must_ok(blaze_lir::verify(deref.view()));
     let compare = must_ok(blaze_lir::verify(compare.view()));
     let profiled = |func, profile| {
-        must_ok(emit_opt_record_with_profile(func, &Nameless, &RoutinePlaces::NONE, machine, profile, &[], alloc)).0
+        must_ok(emit_opt_record_with_profile(func, &Nameless, &RoutinePlaces::NONE, machine, profile, &[])).0
     };
     let tpde = |func| {
-        must_ok(crate::opt::misel::emit_tpde_stream_a64(func, &Nameless, machine, crate::CallMode::GotSlot, alloc)).0
+        must_ok(crate::opt::misel::emit_tpde_stream_a64(func, &Nameless, machine, crate::CallMode::GotSlot)).0
     };
-    let cell = |func| must_ok(crate::emit_record(func, &Nameless, &RoutinePlaces::NONE, ISA, alloc)).0;
+    let cell = |func| must_ok(crate::emit_record(func, &Nameless, &RoutinePlaces::NONE, ISA)).0;
     for (tier, deref, compare) in [
         ("TPDE", tpde(deref), tpde(compare)),
         ("Fast", profiled(deref, EmitProfile::Fast), profiled(compare, EmitProfile::Fast)),
@@ -1296,7 +1294,7 @@ fn calls_through_an_address_and_a_slot() {
     assert_eq!(direct.fixups[0].at % 8, 0);
     let exec = run::place(&direct, |_| callee_at);
     for (x, y) in cases {
-        let got = blaze_own::low_u32(run::call(&exec, [u64::from(x) | 0xabcd << 40, u64::from(y) | 0xff00, 0, 0]));
+        let got = (run::call(&exec, [u64::from(x) | 0xabcd << 40, u64::from(y) | 0xff00, 0, 0]) as u32);
         assert_eq!(got, want(x, y), "direct: {x:#x}, {y:#x}");
     }
 
@@ -1305,7 +1303,7 @@ fn calls_through_an_address_and_a_slot() {
     let through_slot = must_ok_msg(emitted(caller.view(), &[Via::Slot]), "the caller emits");
     let exec = run::place(&through_slot, |_| slot_at);
     for (x, y) in cases {
-        let got = blaze_own::low_u32(run::call(&exec, [u64::from(x), u64::from(y), 0, 0]));
+        let got = (run::call(&exec, [u64::from(x), u64::from(y), 0, 0]) as u32);
         assert_eq!(got, want(x, y), "through a slot: {x:#x}, {y:#x}");
     }
     drop(slot_word);

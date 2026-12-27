@@ -80,7 +80,7 @@ pub struct Legalized {
 }
 
 /// Why an output table could not grow.
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TableFailure {
     Limit(&'static str),
     Allocation { table: &'static str, cause: alloc::collections::TryReserveError },
@@ -97,7 +97,7 @@ impl fmt::Display for TableFailure {
 
 /// Why [`legalize`] refused a function. Every refusal names the form; the caller names the
 /// instance.
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LegalizeError {
     /// The routine an `f128` (or `f16`) operation needs was not bound by the caller.
     NoRoutine(SoftFloat),

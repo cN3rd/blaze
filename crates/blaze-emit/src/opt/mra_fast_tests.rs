@@ -6,11 +6,10 @@ use blaze_lir::{
     builder::{Builder, Full, Param, Variadic},
     func::{BlockKind, Conv},
 };
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_tier::{Arch, CallClobbers, Machine, Named, Names, Os, Outside, RoutinePlaces};
 
-use super::mra::fixtures::{new_ssa, test_alloc};
+use super::mra::fixtures::new_ssa;
 use super::mra::{MRaError, MRaOpts, allocate_mfunc};
 use super::mra::mra_fast::{allocate_mfunc_fast, allocate_mfunc_tpde_forward};
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -40,12 +39,11 @@ fn fast_and_tpde_preserve_incoming_returns_and_call_arguments() {
         check_call_passthrough, check_fp_return_passthrough, check_return_passthrough,
     };
 
-    let alloc = test_alloc();
     for forward in [None, Some(false), Some(true)] {
-        let allocate = |f: &mut MFunc<'static>, opts: MRaOpts<'_>| {
+        let allocate = |f: &mut MFunc, opts: MRaOpts<'_>| {
             match forward {
-                None => must_ok(allocate_mfunc_fast(f, opts, alloc)),
-                Some(free) => must_ok(allocate_mfunc_tpde_forward(f, opts, free, alloc)).0,
+                None => must_ok(allocate_mfunc_fast(f, opts)),
+                Some(free) => must_ok(allocate_mfunc_tpde_forward(f, opts, free)).0,
             }
         };
         check_return_passthrough(allocate);
@@ -56,13 +54,12 @@ fn fast_and_tpde_preserve_incoming_returns_and_call_arguments() {
 
 #[test]
 fn fast_and_full_agree_on_empty_and_return_only_functions() {
-    let alloc = test_alloc();
     for fast_mode in [false, true] {
         let opts = MRaOpts { fast_mode, verify_ir: true, ..MRaOpts::default() };
         let mut f = new_ssa(Os::MacOs);
         f.ret_live_gprs &= !0xff;
         assert_eq!(
-            must_err(allocate_mfunc(&mut f, opts, alloc)),
+            must_err(allocate_mfunc(&mut f, opts)),
             MRaError::InputMalformed(MVerifyError::EmptyFunction),
         );
         assert!(f.is_ssa);
@@ -70,7 +67,7 @@ fn fast_and_full_agree_on_empty_and_return_only_functions() {
         f.begin_block(block);
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(block);
-        let out = must_ok(allocate_mfunc(&mut f, opts, alloc));
+        let out = must_ok(allocate_mfunc(&mut f, opts));
         assert!(!f.is_ssa);
         assert!(matches!(f.ops.as_slice(), [MOp::Ret]));
         assert_eq!(out.stats.fast_ra_hits, u32::from(fast_mode));
@@ -82,7 +79,6 @@ fn fast_and_full_agree_on_empty_and_return_only_functions() {
 
 #[test]
 fn self_loop_preserves_scratch_read_on_the_next_iteration() {
-    let alloc = test_alloc();
     for forward in [false, true] {
         let mut f = new_ssa(Os::MacOs);
         f.ret_live_gprs &= !0xff;
@@ -100,9 +96,9 @@ fn self_loop_preserves_scratch_read_on_the_next_iteration() {
         f.end_block(block);
         let opts = MRaOpts { verify_ir: true, ..MRaOpts::default() };
         let out = if forward {
-            must_ok(allocate_mfunc_tpde_forward(&mut f, opts, true, alloc)).0
+            must_ok(allocate_mfunc_tpde_forward(&mut f, opts, true)).0
         } else {
-            must_ok(allocate_mfunc_fast(&mut f, opts, alloc))
+            must_ok(allocate_mfunc_fast(&mut f, opts))
         };
         assert_eq!(out.clobbers.clobbered.0, (1u64 << 17) | 0b111);
         assert_eq!(out.stats.parallel_copies_lowered, 1);
@@ -111,8 +107,8 @@ fn self_loop_preserves_scratch_read_on_the_next_iteration() {
 
 /// Deep-clones an SSA `MFunc` so identical inputs can be fed to both `allocate_mfunc_fast`
 /// and full coalescing `allocate_mfunc` for bit-identical execution & compile-time comparison.
-fn clone_mfunc(src: &MFunc<'static>, alloc: Alloc<'static>) -> MFunc<'static> {
-    let mut dst = MFunc::with_rebuild_capacity(src, src.is_ssa, 0, 0, alloc);
+fn clone_mfunc(src: &MFunc) -> MFunc {
+    let mut dst = MFunc::with_rebuild_capacity(src, src.is_ssa, 0, 0);
     for &cls in src.vreg_class().iter() {
         dst.alloc_vreg(cls);
     }
@@ -140,17 +136,16 @@ fn clone_mfunc(src: &MFunc<'static>, alloc: Alloc<'static>) -> MFunc<'static> {
         }
         dst.end_block(blk);
     }
-    dst.rebuild_cfg(alloc);
+    dst.rebuild_cfg();
     dst
 }
 
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-fn make_clobber_callee(alloc: Alloc<'static>) -> blaze_launch_rt::exec::Executable {
+fn make_clobber_callee() -> blaze_launch_rt::exec::Executable {
     let mut f = MFunc::new(MFuncOpts {
         os: Os::MacOs,
         is_ssa: false,
         ret_live_gprs: (DEFAULT_RET_LIVE_GPRS & !0xff) | 1,
-        alloc,
     });
     let b0 = f.new_block(false);
     f.begin_block(b0);
@@ -208,7 +203,7 @@ fn make_clobber_callee(alloc: Alloc<'static>) -> blaze_launch_rt::exec::Executab
     }
     f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     f.end_block(b0);
-    f.rebuild_cfg(alloc);
+    f.rebuild_cfg();
     let leaf = MRaOut {
         clobbers: CallClobbers::C_ABI_ARM64,
         used_callee_saved_gprs: 0,
@@ -216,7 +211,7 @@ fn make_clobber_callee(alloc: Alloc<'static>) -> blaze_launch_rt::exec::Executab
         spill_bytes: 0,
         stats: super::mra::MRaStats::default(),
     };
-    compile_executable(&f, &leaf, alloc)
+    compile_executable(&f, &leaf)
 }
 
 /// Builds a rich multi-block SSA function combining:
@@ -225,8 +220,7 @@ fn make_clobber_callee(alloc: Alloc<'static>) -> blaze_launch_rt::exec::Executab
 /// - High register pressure (34 simultaneous live GPRs forcing Belady spill/reload)
 /// - `Udiv`, `ShiftVar`, and scalar FP64 (`Fadd`/`Fmul`/`Fcvtzs`) + NEON `Vec128` (`Add`)!
 fn build_complex_loop_calls_spills_fp_simd(
-    alloc: Alloc<'static>,
-) -> (MFunc<'static>, Vec<(u32, CallClobbers)>) {
+) -> (MFunc, Vec<(u32, CallClobbers)>) {
     let mut func = new_ssa(Os::MacOs);
     let mut calls: Vec<(u32, CallClobbers)> = Vec::new();
 
@@ -456,7 +450,7 @@ fn build_complex_loop_calls_spills_fp_simd(
     func.push_inst(MOp::Mov { dst: MReg::gpr(0), src: MReg::V(acc), wide: true }, MInstFlags::NONE);
     func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     func.end_block(b_exit);
-    func.rebuild_cfg(alloc);
+    func.rebuild_cfg();
     (func, calls)
 }
 
@@ -466,27 +460,18 @@ fn build_complex_loop_calls_spills_fp_simd(
 /// and `Vec128` live across calls!
 #[test]
 fn mra_fast_causal_mverify_and_bit_identical_arm64_execution() {
-    let alloc = test_alloc();
-    let (orig, calls) = build_complex_loop_calls_spills_fp_simd(alloc);
+    let (orig, calls) = build_complex_loop_calls_spills_fp_simd();
     assert_eq!(mverify(&orig), Ok(()));
 
-    let mut f_fast = clone_mfunc(&orig, alloc);
-    let mut f_opt = clone_mfunc(&orig, alloc);
+    let mut f_fast = clone_mfunc(&orig);
+    let mut f_opt = clone_mfunc(&orig);
 
     let out_fast = must_ok_msg(
-        allocate_mfunc_fast(
-            &mut f_fast,
-            MRaOpts { call_clobbers: &calls, fast_mode: true, verify_ir: true, ..MRaOpts::default() },
-            alloc,
-        ),
+        allocate_mfunc_fast(&mut f_fast, MRaOpts { call_clobbers: &calls, fast_mode: true, verify_ir: true, ..MRaOpts::default() }),
         "allocate_mfunc_fast must succeed",
     );
     let out_opt = must_ok_msg(
-        allocate_mfunc(
-            &mut f_opt,
-            MRaOpts { call_clobbers: &calls, fast_mode: false, verify_ir: true, ..MRaOpts::default() },
-            alloc,
-        ),
+        allocate_mfunc(&mut f_opt, MRaOpts { call_clobbers: &calls, fast_mode: false, verify_ir: true, ..MRaOpts::default() }),
         "full coalescing allocate_mfunc must succeed",
     );
 
@@ -500,9 +485,9 @@ fn mra_fast_causal_mverify_and_bit_identical_arm64_execution() {
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let callee = make_clobber_callee(alloc);
-        let ex_fast = compile_executable(&f_fast, &out_fast, alloc);
-        let ex_opt = compile_executable(&f_opt, &out_opt, alloc);
+        let callee = make_clobber_callee();
+        let ex_fast = compile_executable(&f_fast, &out_fast);
+        let ex_opt = compile_executable(&f_opt, &out_opt);
         // SAFETY: both functions are verified AAPCS64 `(n: u64, callee: u64) -> u64`.
         let fn_fast: extern "C" fn(u64, u64) -> u64 = unsafe { ex_fast.as_fn() };
         let fn_opt: extern "C" fn(u64, u64) -> u64 = unsafe { ex_opt.as_fn() };
@@ -516,22 +501,21 @@ fn mra_fast_causal_mverify_and_bit_identical_arm64_execution() {
 
 #[test]
 fn direct_tpde_allocator_preserves_loop_and_call_values() {
-    let alloc = test_alloc();
-    let (orig, calls) = build_complex_loop_calls_spills_fp_simd(alloc);
+    let (orig, calls) = build_complex_loop_calls_spills_fp_simd();
     let opts = MRaOpts { call_clobbers: &calls, verify_ir: true, ..MRaOpts::default() };
-    let mut forward = clone_mfunc(&orig, alloc);
-    let mut legacy = clone_mfunc(&orig, alloc);
-    let (out, stats) = must_ok(allocate_mfunc_tpde_forward(&mut forward, opts, true, alloc));
-    let legacy_out = must_ok(allocate_mfunc_fast(&mut legacy, opts, alloc));
+    let mut forward = clone_mfunc(&orig);
+    let mut legacy = clone_mfunc(&orig);
+    let (out, stats) = must_ok(allocate_mfunc_tpde_forward(&mut forward, opts, true));
+    let legacy_out = must_ok(allocate_mfunc_fast(&mut legacy, opts));
     assert!(stats.spills > 0 && stats.reloads > 0);
     assert!(stats.freed_on_last_use > 0);
     assert_eq!(mverify(&forward), Ok(()));
     assert_eq!(mverify(&legacy), Ok(()));
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let callee = make_clobber_callee(alloc);
-        let forward_exec = compile_executable(&forward, &out, alloc);
-        let legacy_exec = compile_executable(&legacy, &legacy_out, alloc);
+        let callee = make_clobber_callee();
+        let forward_exec = compile_executable(&forward, &out);
+        let legacy_exec = compile_executable(&legacy, &legacy_out);
         // SAFETY: Both functions use the verified fixture's AAPCS64 signature.
         let forward_fn: extern "C" fn(u64, u64) -> u64 = unsafe { forward_exec.as_fn() };
         let legacy_fn: extern "C" fn(u64, u64) -> u64 = unsafe { legacy_exec.as_fn() };
@@ -547,7 +531,6 @@ fn direct_tpde_allocator_preserves_loop_and_call_values() {
 
 #[test]
 fn direct_tpde_allocator_counts_duplicate_reads_and_keeps_tied_operands() {
-    let alloc = test_alloc();
     let mut f = new_ssa(Os::MacOs);
     let b = f.new_block(false);
     let input = MReg::V(f.alloc_vreg(VRegClass::Gpr64));
@@ -567,16 +550,14 @@ fn direct_tpde_allocator_counts_duplicate_reads_and_keeps_tied_operands() {
     });
     f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     f.end_block(b);
-    f.rebuild_cfg(alloc);
-    let (out, stats) = must_ok(allocate_mfunc_tpde_forward(
-        &mut f, MRaOpts { verify_ir: true, ..MRaOpts::default() }, true, alloc,
-    ));
+    f.rebuild_cfg();
+    let (out, stats) = must_ok(allocate_mfunc_tpde_forward(&mut f, MRaOpts { verify_ir: true, ..MRaOpts::default() }, true));
     assert!(stats.freed_on_last_use >= 2);
     assert_eq!(mverify(&f), Ok(()));
     assert_eq!(out.stats.spill_slots_used, 1, "only the multi-def tied value needs a home");
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let exec = compile_executable(&f, &out, alloc);
+        let exec = compile_executable(&f, &out);
         // SAFETY: The verified function takes and returns one AAPCS64 integer.
         let run: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
         for x in [0u64, 0x33, 0x3141, u64::MAX] {
@@ -589,7 +570,6 @@ fn direct_tpde_allocator_counts_duplicate_reads_and_keeps_tied_operands() {
 /// exercising Belady furthest-next-use eviction with bit-identical Apple Silicon execution!
 #[test]
 fn mra_fast_high_pressure_gpr_and_fp_eviction_executes_identically() {
-    let alloc = test_alloc();
     let mut orig = new_ssa(Os::MacOs);
     let b0 = orig.new_block(false);
     orig.begin_block(b0);
@@ -689,24 +669,16 @@ fn mra_fast_high_pressure_gpr_and_fp_eviction_executes_identically() {
     orig.push_inst(MOp::Mov { dst: MReg::gpr(0), src: MReg::V(total), wide: true }, MInstFlags::NONE);
     orig.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     orig.end_block(b0);
-    orig.rebuild_cfg(alloc);
+    orig.rebuild_cfg();
 
-    let mut f_fast = clone_mfunc(&orig, alloc);
-    let mut f_opt = clone_mfunc(&orig, alloc);
+    let mut f_fast = clone_mfunc(&orig);
+    let mut f_opt = clone_mfunc(&orig);
     let out_fast = must_ok_msg(
-        allocate_mfunc_fast(
-            &mut f_fast,
-            MRaOpts { fast_mode: true, verify_ir: true, ..MRaOpts::default() },
-            alloc,
-        ),
+        allocate_mfunc_fast(&mut f_fast, MRaOpts { fast_mode: true, verify_ir: true, ..MRaOpts::default() }),
         "high-pressure fast RA must succeed",
     );
     let out_opt = must_ok_msg(
-        allocate_mfunc(
-            &mut f_opt,
-            MRaOpts { fast_mode: false, verify_ir: true, ..MRaOpts::default() },
-            alloc,
-        ),
+        allocate_mfunc(&mut f_opt, MRaOpts { fast_mode: false, verify_ir: true, ..MRaOpts::default() }),
         "high-pressure full RA must succeed",
     );
 
@@ -718,8 +690,8 @@ fn mra_fast_high_pressure_gpr_and_fp_eviction_executes_identically() {
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let ex_fast = compile_executable(&f_fast, &out_fast, alloc);
-        let ex_opt = compile_executable(&f_opt, &out_opt, alloc);
+        let ex_fast = compile_executable(&f_fast, &out_fast);
+        let ex_opt = compile_executable(&f_opt, &out_opt);
         // SAFETY: Both framed leaves take and return X0. The mappings
         // outlive every call in this loop.
         let fn_fast: extern "C" fn(u64) -> u64 = unsafe { ex_fast.as_fn() };
@@ -735,8 +707,7 @@ fn mra_fast_high_pressure_gpr_and_fp_eviction_executes_identically() {
 /// MUST route through full coalescing `allocate_mfunc` (`stats.mra.fast_ra_hits == 0`)!
 #[test]
 fn mra_fast_misel_wiring_causal_proof() {
-    let alloc = test_alloc();
-    let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -768,7 +739,7 @@ fn mra_fast_misel_wiring_causal_proof() {
     let names: &dyn Names = &LocalNoNames;
     let (_em_fast, _clob_fast, st_fast) =
         must_ok_msg(
-            crate::opt::misel::emit_mfunc_ssa_a64(verified_func.verified(), names, base_opts, alloc),
+            crate::opt::misel::emit_mfunc_ssa_a64(verified_func.verified(), names, base_opts),
             "misel fast emit",
         );
     let (_em_opt, _clob_opt, st_opt) = must_ok_msg(
@@ -776,7 +747,6 @@ fn mra_fast_misel_wiring_causal_proof() {
             verified_func.verified(),
             names,
             crate::opt::misel::MIseOpts { fast_mode: false, ..base_opts },
-            alloc,
         ),
         "misel opt emit",
     );
@@ -790,7 +760,6 @@ fn mra_fast_misel_wiring_causal_proof() {
 /// against full coalescing `mra`!
 #[test]
 fn mra_fast_compile_time_benchmark_large_fn() {
-    let alloc = test_alloc();
     let n_blocks = 400usize;
     let insts_per_block = 8usize;
     let mut template = new_ssa(Os::MacOs);
@@ -881,15 +850,15 @@ fn mra_fast_compile_time_benchmark_large_fn() {
         }
         template.end_block(blocks[i]);
     }
-    template.rebuild_cfg(alloc);
+    template.rebuild_cfg();
 
     // Pre-clone iterations outside timing so we measure strictly RA wall time!
     const ITERS: usize = 5;
-    let mut fast_funcs: Vec<MFunc<'static>> = Vec::with_capacity(ITERS);
-    let mut opt_funcs: Vec<MFunc<'static>> = Vec::with_capacity(ITERS);
+    let mut fast_funcs: Vec<MFunc> = Vec::with_capacity(ITERS);
+    let mut opt_funcs: Vec<MFunc> = Vec::with_capacity(ITERS);
     for _ in 0..ITERS {
-        fast_funcs.push(clone_mfunc(&template, alloc));
-        opt_funcs.push(clone_mfunc(&template, alloc));
+        fast_funcs.push(clone_mfunc(&template));
+        opt_funcs.push(clone_mfunc(&template));
     }
 
     let opts_fast = MRaOpts {
@@ -907,7 +876,7 @@ fn mra_fast_compile_time_benchmark_large_fn() {
 
     let t_opt = std::time::Instant::now();
     for f in opt_funcs.iter_mut() {
-        let out = must_ok_msg(allocate_mfunc(f, opts_opt, alloc), "full mra bench");
+        let out = must_ok_msg(allocate_mfunc(f, opts_opt), "full mra bench");
         assert_eq!(out.stats.fast_ra_hits, 0);
     }
     let opt_time = t_opt.elapsed();
@@ -915,7 +884,7 @@ fn mra_fast_compile_time_benchmark_large_fn() {
 
     let t_fast = std::time::Instant::now();
     for f in fast_funcs.iter_mut() {
-        let out = must_ok_msg(allocate_mfunc_fast(f, opts_fast, alloc), "fast mra bench");
+        let out = must_ok_msg(allocate_mfunc_fast(f, opts_fast), "fast mra bench");
         assert_eq!(out.stats.fast_ra_hits, 1);
     }
     let fast_time = t_fast.elapsed();
@@ -986,7 +955,6 @@ fn eval_straight_line_gprs(ops: &[MOp], init: [u64; 31]) -> u64 {
 
 #[test]
 fn fast_ra_evacuation_never_clobbers_fixed_physical_def() {
-    let alloc = test_alloc();
     let mut f = new_ssa(Os::MacOs);
     let entry = f.new_block(false);
     let v = f.alloc_vreg(VRegClass::Gpr64);
@@ -1017,10 +985,10 @@ fn fast_ra_evacuation_never_clobbers_fixed_physical_def() {
     );
     f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     f.end_block(entry);
-    f.rebuild_cfg(alloc);
+    f.rebuild_cfg();
 
     let opts = MRaOpts { fast_mode: true, verify_ir: true, ..MRaOpts::default() };
-    let out = must_ok_msg(allocate_mfunc_fast(&mut f, opts, alloc), "fast RA succeeds");
+    let out = must_ok_msg(allocate_mfunc_fast(&mut f, opts), "fast RA succeeds");
     assert_eq!(out.stats.fast_ra_hits, 1);
     assert_eq!(mverify(&f), Ok(()));
     // Previously evacuation moved `%v` from X9 into X10 (the fixed def of `add x10, x9, #1`)
@@ -1030,8 +998,7 @@ fn fast_ra_evacuation_never_clobbers_fixed_physical_def() {
 
 #[test]
 fn fast_ra_pick_def_temp_respects_live_x16_and_x17() {
-    let alloc = test_alloc();
-    let build = |also_live_x17: bool| -> MFunc<'static> {
+    let build = |also_live_x17: bool| -> MFunc {
         let mut f = new_ssa(Os::MacOs);
         let entry = f.new_block(false);
         let dead = f.alloc_vreg(VRegClass::Gpr64);
@@ -1060,7 +1027,7 @@ fn fast_ra_pick_def_temp_respects_live_x16_and_x17() {
         }
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(entry);
-        f.rebuild_cfg(alloc);
+        f.rebuild_cfg();
         f
     };
 
@@ -1068,7 +1035,7 @@ fn fast_ra_pick_def_temp_respects_live_x16_and_x17() {
 
     // Case 1: X0..=X16 live across dead virtual def -> must pick X17 and preserve X16 = 42.
     let mut f_ok = build(false);
-    must_ok_msg(allocate_mfunc_fast(&mut f_ok, opts, alloc), "X17 is free for dead def temp");
+    must_ok_msg(allocate_mfunc_fast(&mut f_ok, opts), "X17 is free for dead def temp");
     assert_eq!(mverify(&f_ok), Ok(()));
     assert_eq!(eval_straight_line_gprs(f_ok.ops.as_slice(), [0u64; 31]), 42);
     assert!(f_ok.ops.iter().any(|op| {
@@ -1078,7 +1045,7 @@ fn fast_ra_pick_def_temp_respects_live_x16_and_x17() {
     // Case 2: X0..=X17 all live across dead virtual def -> must return SpillScratchExhausted
     // rather than silently clobbering X16 or X17.
     let mut f_full = build(true);
-    let err = must_err(allocate_mfunc_fast(&mut f_full, opts, alloc));
+    let err = must_err(allocate_mfunc_fast(&mut f_full, opts));
     assert!(
         matches!(err, MRaError::SpillScratchExhausted { .. }),
         "expected SpillScratchExhausted when X0..=X17 are all live, got {err:?}",

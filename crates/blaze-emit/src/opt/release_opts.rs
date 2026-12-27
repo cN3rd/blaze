@@ -8,12 +8,9 @@ use blaze_lir::{
     Block, Op, Ty, View,
     func::{Conv, ParamKind, Sig, SigId},
 };
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
-use blaze_own::cap::BrandedVec;
 use alloc::vec::Vec;
 
-use crate::{ScratchVecGuard, scalar::vec_filled, scratch_vec};
+use crate::scalar::vec_filled;
 
 use super::{
     lir_helpers::{for_each_edge, for_each_succ},
@@ -25,11 +22,10 @@ fn frame_address(op: Op) -> bool {
 }
 
 /// Extend a set of blocks to all their successors, including unwind, asm labels and switch cases.
-fn flood_blocks<'id>(
+fn flood_blocks(
     view: &View<'_>,
     marked: &mut [bool],
-    work: &mut BrandedVec<'id, usize>,
-    cx: &BrandedAlloc<'id, Alloc<'_>>,
+    work: &mut ::alloc::vec::Vec<usize>,
 ) -> Option<()> {
     while let Some(block) = work.pop() {
         let mut complete = Some(());
@@ -40,7 +36,7 @@ fn flood_blocks<'id>(
             };
             if !*mark {
                 *mark = true;
-                work.push(cx, next);
+                work.push(next);
             }
         });
         complete?;
@@ -51,28 +47,28 @@ fn flood_blocks<'id>(
 /// Mark where a frame pointer may have escaped by the end of a block. Implicit candidates
 /// are immediately followed by a return of just the call result (or nothing), so this includes
 /// escapes in the call itself and cannot include an unrelated later use in the same block.
-fn frame_escape_blocks<'a>(view: &View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, bool> {
+fn frame_escape_blocks(view: &View<'_>) -> alloc::vec::Vec<bool> {
     // Any incomplete traversal disables implicit tail calls for the entire function.
-    BrandedAlloc::scope(alloc, |cx| {
-        let mut reachable = BrandedVec::from_elem_in(cx, false, view.blocks());
-        let mut work = BrandedVec::new();
+    (|| {
+        let mut reachable = ::alloc::vec![false; view.blocks()];
+        let mut work = ::alloc::vec::Vec::new();
         *reachable.first_mut()? = true;
-        work.push(cx, 0);
-        flood_blocks(view, &mut reachable, &mut work, cx)?;
+        work.push(0);
+        flood_blocks(view, &mut reachable, &mut work)?;
 
         // Index only provenance-preserving uses. Each edge is visited at most once, even for
         // loop-carried block arguments or a definition laid out after its uses.
-        let mut taint = BrandedVec::from_elem_in(cx, false, view.len());
-        let mut head = BrandedVec::from_elem_in(cx, usize::MAX, view.len());
-        let mut edges = BrandedVec::new();
+        let mut taint = ::alloc::vec![false; view.len()];
+        let mut head = ::alloc::vec![usize::MAX; view.len()];
+        let mut edges = ::alloc::vec::Vec::new();
         let mut link = |from: usize, to: usize| {
             let slot = head.get_mut(from)?;
             let next = edges.len();
-            edges.push(cx, (to, *slot));
+            edges.push((to, *slot));
             *slot = next;
             Some(())
         };
-        let mut escaped = { vec_filled(view.blocks(), false, alloc) };
+        let mut escaped = { vec_filled(view.blocks(), false) };
         for (b, (&reach, escape)) in reachable.iter().zip(escaped.as_mut_slice()).enumerate() {
             if !reach {
                 continue;
@@ -81,7 +77,7 @@ fn frame_escape_blocks<'a>(view: &View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard
                 let op = view.op(inst);
                 if frame_address(op) {
                     *taint.get_mut(inst)? = true;
-                    work.push(cx, inst);
+                    work.push(inst);
                 } else if matches!(op, Op::PtrAdd | Op::PtrWithAddr | Op::Freeze) {
                     link(view.operands(inst).value().index(), inst)?;
                 } else if op == Op::Select {
@@ -124,7 +120,7 @@ fn frame_escape_blocks<'a>(view: &View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard
                 let mark = taint.get_mut(to)?;
                 if !*mark {
                     *mark = true;
-                    work.push(cx, to);
+                    work.push(to);
                 }
                 edge = next;
             }
@@ -134,12 +130,12 @@ fn frame_escape_blocks<'a>(view: &View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard
         for (b, (&reach, escape)) in reachable.iter().zip(escaped.as_mut_slice()).enumerate() {
             if reach && (*escape || view.block(Block(u32_of(b))).any(|i| escapes_frame(view, i, &taint))) {
                 *escape = true;
-                work.push(cx, b);
+                work.push(b);
             }
         }
-        flood_blocks(view, escaped.as_mut_slice(), &mut work, cx)?;
+        flood_blocks(view, escaped.as_mut_slice(), &mut work)?;
         Some(escaped)
-    }).unwrap_or_else(|| { vec_filled(view.blocks(), true, alloc) })
+    })().unwrap_or_else(|| { vec_filled(view.blocks(), true) })
 }
 
 fn escapes_frame(view: &View<'_>, inst: usize, taint: &[bool]) -> bool {
@@ -265,13 +261,12 @@ pub(crate) fn compute_magic_udiv64(d: u64) -> Option<MagicUdiv64> {
 }
 
 /// Marks AArch64 tail calls (`b` / `br` after the epilogue). Direct calls require Branch26 mode.
-pub(crate) fn detect_tail_calls<'a>(
+pub(crate) fn detect_tail_calls(
     view: &View<'_>,
     allow_direct_tco: bool,
     os: crate::Os,
-    alloc: Alloc<'a>,
-) -> ScratchVecGuard<'a, bool> {
-    tail_call_sites(view, allow_direct_tco, TailTarget::Aarch64(os), alloc)
+) -> alloc::vec::Vec<bool> {
+    tail_call_sites(view, allow_direct_tco, TailTarget::Aarch64(os))
 }
 
 /// Marks direct/indirect call instructions eligible for x86-64 Tail-Call Optimization
@@ -281,12 +276,11 @@ pub(crate) fn detect_tail_calls<'a>(
 ///
 /// Cross-ABI calls (`SysV64 <-> Win64`) are never implicitly tail-called because their
 /// callee-saved register sets and 32-byte home-space rules differ.
-pub(crate) fn detect_tail_calls_x64<'a>(
+pub(crate) fn detect_tail_calls_x64(
     view: &View<'_>,
     allow_direct_tco: bool,
-    alloc: Alloc<'a>,
-) -> ScratchVecGuard<'a, bool> {
-    tail_call_sites(view, allow_direct_tco, TailTarget::X64, alloc)
+) -> alloc::vec::Vec<bool> {
+    tail_call_sites(view, allow_direct_tco, TailTarget::X64)
 }
 
 #[derive(Clone, Copy)]
@@ -340,18 +334,17 @@ impl TailTarget {
 }
 
 /// Implicit tail calls must immediately precede a return of the exact call result or void.
-fn tail_call_sites<'a>(
+fn tail_call_sites(
     view: &View<'_>,
     allow_direct_tco: bool,
     target: TailTarget,
-    alloc: Alloc<'a>,
-) -> ScratchVecGuard<'a, bool> {
+) -> alloc::vec::Vec<bool> {
     let len = view.len();
-    let mut is_tail = { scratch_vec(Vec::with_capacity(len), alloc) };
+    let mut is_tail = { Vec::with_capacity(len) };
     let mut may_escape = false;
     for inst in 0..len {
         let op = view.op(inst);
-        is_tail.0.push(matches!(op, Op::TailCall | Op::TailCallIndirect));
+        is_tail.push(matches!(op, Op::TailCall | Op::TailCallIndirect));
         may_escape |= frame_address(op) || matches!(op, Op::TargetIntrinsic | Op::Asm | Op::AsmBr);
     }
     let func_sig = view.sig(SigId(view.head.sig));
@@ -417,7 +410,7 @@ fn tail_call_sites<'a>(
         if !returns_call {
             continue;
         }
-        if may_escape && escaped.get_or_insert_with(|| frame_escape_blocks(view, alloc))
+        if may_escape && escaped.get_or_insert_with(|| frame_escape_blocks(view))
             .as_slice().get(b).copied().unwrap_or(true)
         {
             continue;

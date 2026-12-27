@@ -44,7 +44,7 @@ fn routine(to: RelocTo) -> u64 {
 
 fn emitted_up_to(func: &Func<Global>, most: u64) -> Code<Global> {
     let mut code = Code::new_in(Global);
-    must_ok_msg(emit_inline_up_to(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &[], &crate::RoutinePlaces::NONE, ISA, most, &mut code, blaze_own::testing::heap().alloc()), "emits");
+    must_ok_msg(emit_inline_up_to(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &[], &crate::RoutinePlaces::NONE, ISA, most, &mut code), "emits");
     code
 }
 

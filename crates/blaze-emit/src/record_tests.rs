@@ -23,8 +23,7 @@ use blaze_lir::{
     builder::{DataPosition, DataReloc, MemAttrs, Param, Variadic},
     func::{Conv, DataId, RefKind},
 };
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec};
+use alloc::{string::String, vec::Vec};
 use blaze_tier::record::{BasicDeclares, RelocKind, Sealed, declare, encoded, read as read_record, seal};
 
 use crate::{
@@ -38,21 +37,19 @@ use crate::{
 
 struct SymbolWriter<'a> {
     text: &'a mut String,
-    alloc: Alloc<'static>,
 }
 
 impl core::fmt::Write for SymbolWriter<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        { let alloc = self.alloc; self.text.push_str(text); }
+        {  self.text.push_str(text); }
         Ok(())
     }
 }
 
 /// The symbol the tests give `of`: the hash of its `Debug` text.
 fn symbol(of: Outside) -> Symbol {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut text = String::new();
-    must_ok_msg(core::fmt::write(&mut SymbolWriter { text: &mut text, alloc }, format_args!("{of:?}")), "format symbol");
+    must_ok_msg(core::fmt::write(&mut SymbolWriter { text: &mut text }, format_args!("{of:?}")), "format symbol");
     Symbol::of_name(text.as_str())
 }
 
@@ -96,15 +93,15 @@ impl Names for AllC {
 }
 
 /// `func` in the record form, sealed, and its bytes of instructions.
-fn sealed_of(func: View<'_>, names: &dyn Names, isa: Isa) -> Result<(Sealed<'static>, u32), RecordEmitError> {
-    let (mut record, insts, _) = emit_record_up_to(must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"), names, &crate::RoutinePlaces::NONE, isa, BULK_INLINE_MOST, Alloc::global())?;
+fn sealed_of(func: View<'_>, names: &dyn Names, isa: Isa) -> Result<(Sealed, u32), RecordEmitError> {
+    let (mut record, insts, _) = emit_record_up_to(must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"), names, &crate::RoutinePlaces::NONE, isa, BULK_INLINE_MOST, ::alloc::alloc::Global)?;
     declare(&mut record, &BasicDeclares).unwrap_or_else(|why| panic!("declare failed: {why}"));
     let sealed = seal(record).unwrap_or_else(|why| panic!("the emitted record does not seal: {why}\n{}", blaze_lir::print(func)));
     Ok((sealed, insts))
 }
 
-fn encode(sealed: &Sealed<'static>) -> blaze_tier::record::RecordBytes<'static> {
-    encoded(sealed, blaze_own::testing::heap().alloc())
+fn encode(sealed: &Sealed) -> blaze_tier::record::RecordBytes<'static> {
+    encoded(sealed)
 }
 
 fn inst(code: &[u8], at: usize) -> u32 {
@@ -227,7 +224,7 @@ fn moving_the_untracked_caller_preserves_the_record() {
         let (sealed, _) = must_ok_msg(sealed_of(func.view(), &ByPlace, ISA), "the untracked caller emits a record");
         encode(&sealed)
     };
-    let alloc = Alloc::global();
+    let alloc = ::alloc::alloc::Global;
     let mut moved = String::new();
     moved.push_str("\n\n\n");
     moved.push_str(CALLER);
@@ -241,10 +238,9 @@ fn moving_the_untracked_caller_preserves_the_record() {
     assert_eq!(&view.relro()[16..24], &[0; 8], "the record excludes the planted coordinates");
 
     let placed = |source: &str| {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut code = { crate::scratch_vec(Vec::from_iter(core::iter::repeat_n(0, view.code().len())), alloc) };
-        let mut relro = { crate::scratch_vec(Vec::from_iter(core::iter::repeat_n(0, view.relro().len())), alloc) };
-        let mut values = crate::guard_scratch(Vec::new(), alloc);
+        let mut code = { Vec::from_iter(core::iter::repeat_n(0, view.code().len())) };
+        let mut relro = { Vec::from_iter(core::iter::repeat_n(0, view.relro().len())) };
+        let mut values = Vec::new();
         for i in 0..view.position_slots() {
             let row = view.position_slot(i);
             assert_eq!(row.item, ITEM);
@@ -476,7 +472,7 @@ mod runs {
         for (x, y) in cases {
             let args = [u64::from(x) | 0xabcd << 40, u64::from(y) | 0xff00, 0, 0];
             let want = x.wrapping_mul(3).wrapping_add(i32::from(y.cast_signed()).cast_unsigned()).wrapping_add(1);
-            assert_eq!((blaze_own::low_u32(run::call(&old, args)), blaze_own::low_u32(run::call(&new, args))), (want, want), "{x:#x}, {y:#x}");
+            assert_eq!((run::call(&old, args) as u32, run::call(&new, args) as u32), (want, want), "{x:#x}, {y:#x}");
         }
 
         // A function's address as a value.
@@ -519,7 +515,6 @@ mod runs {
 
     #[test]
     fn weak_c_static_emits_weak_outside_target() {
-        use blaze_own::Alloc;
         use crate::{Named, Names, Outside, emit_record};
 
         struct MixedC;
@@ -543,14 +538,14 @@ mod runs {
             let _ = b.data_addr(s);
             a
         });
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let Ok(verified) = blaze_lir::verify(func.view()) else { panic!("func verifies") };
-        let Ok((mut rec, _)) = emit_record(verified, &MixedC, &blaze_tier::RoutinePlaces::NONE, crate::Isa { arch: crate::Arch::Arm64, lse: true, os: crate::Os::Linux }, alloc) else {
+        let Ok((mut rec, _)) = emit_record(verified, &MixedC, &blaze_tier::RoutinePlaces::NONE, crate::Isa { arch: crate::Arch::Arm64, lse: true, os: crate::Os::Linux }) else {
             panic!("emit_record must accept Named::WeakC and Named::C");
         };
         must_ok_msg(declare(&mut rec, &BasicDeclares), "declare");
         let Ok(sealed) = seal(rec) else { panic!("record must seal") };
-        let bytes = encoded(&sealed, alloc);
+        let bytes = encoded(&sealed);
         let Ok(view) = read_record(bytes.as_slice()) else { panic!("record must decode") };
         let weak_sym = Symbol::of_name("weak_sym");
         let strong_sym = Symbol::of_name("strong_sym");

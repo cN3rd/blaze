@@ -42,11 +42,9 @@ use blaze_lir::{
     func::NONE,
     op::{Layout, WalkError, Word, walk},
 };
-use blaze_own::Alloc;
-use blaze_own::cap;
 
 use super::{FRAME_LIMIT, MOST_SLOT_ALIGN, float_width::FloatWidth, wide};
-use crate::{EmitError, ScratchVecGuard, guard_scratch};
+use crate::EmitError;
 use crate::scalar::{ceil_usize, vec_filled as filled};
 
 /// Combined limit on the block-entry and slot-conflict tables, in u64 words:
@@ -117,19 +115,19 @@ enum CellClass {
 }
 
 /// Compact cell layout produced by [`layout_cells`] for `pass.rs`.
-pub(crate) struct CellLayout<'a> {
+pub(crate) struct CellLayout {
     /// Per instruction, byte offset from `sp` of its cell (`NONE` for `Ty::NONE` instructions).
-    pub(crate) cell_at: ScratchVecGuard<'a, u32>,
+    pub(crate) cell_at: alloc::vec::Vec<u32>,
     /// Per instruction, byte offset from `sp` of a wide pair's third word (`NONE` otherwise).
-    pub(crate) wide_pair_at: ScratchVecGuard<'a, u32>,
+    pub(crate) wide_pair_at: alloc::vec::Vec<u32>,
     /// Total bytes occupied by all cells (multiple of 8).
     pub(crate) end: u64,
 }
 
 /// Compact LIR stack-slot layout produced by [`pack_slots`].
-pub(crate) struct SlotLayout<'a> {
+pub(crate) struct SlotLayout {
     /// Per stack slot `0..view.slots.len()`, byte offset from `sp`.
-    pub(crate) slot_at: ScratchVecGuard<'a, u32>,
+    pub(crate) slot_at: alloc::vec::Vec<u32>,
     /// Highest byte end of all placed slots (`>= base_offset`).
     pub(crate) end: u64,
     /// Maximum alignment required by any slot (at least 16).
@@ -200,13 +198,12 @@ pub(crate) fn float_compound_member(view: View<'_>, ty: Ty, k: u32) -> Option<(u
 ///
 /// Returns `(comp_id, comp_ranges)` where `comp_id[b]` is the component index covering block `b`
 /// (or `NONE`), and `comp_ranges[cid]` is `(first_inst, last_inst)` inclusive.
-fn back_edge_components<'a>(
+fn back_edge_components(
     view: View<'_>,
-    alloc: Alloc<'a>,
-) -> Result<(ScratchVecGuard<'a, u32>, ScratchVecGuard<'a, (u32, u32)>), EmitError>
+) -> Result<(alloc::vec::Vec<u32>, alloc::vec::Vec<(u32, u32)>), EmitError>
 {
     let blocks = view.blocks();
-    let mut max_back_from = filled(blocks, NONE, alloc);
+    let mut max_back_from = filled(blocks, NONE);
 
     for b in 0..blocks {
         let range = view.block(Block(u32_of(b)));
@@ -228,8 +225,8 @@ fn back_edge_components<'a>(
         }).map_err(|why| super::unsupported(term, view.op(term), why))?;
     }
 
-    let mut comp_id = filled(blocks, NONE, alloc);
-    let mut comp_ranges = super::scratch_vec(cap::Vec::<(u32, u32)>::new(), alloc);
+    let mut comp_id = filled(blocks, NONE);
+    let mut comp_ranges = alloc::vec::Vec::<(u32, u32)>::new();
 
     let mut cur_start: Option<usize> = None;
     let mut cur_end: usize = 0;
@@ -255,7 +252,7 @@ fn back_edge_components<'a>(
             if b == cur_end {
                 let first_inst = u32_of(view.block(Block(u32_of(start_b))).start);
                 let last_inst = u32_of(view.block(Block(u32_of(cur_end))).end.saturating_sub(1));
-                comp_ranges.0.push((first_inst, last_inst));
+                comp_ranges.push((first_inst, last_inst));
                 cur_start = None;
             }
         }
@@ -275,7 +272,7 @@ struct ActiveCell {
 const _: () = assert!(core::mem::size_of::<ActiveCell>() == 8);
 
 #[inline]
-fn heap_push(heap: &mut cap::Vec<ActiveCell>, item: ActiveCell) {
+fn heap_push(heap: &mut alloc::vec::Vec<ActiveCell>, item: ActiveCell) {
     heap.push(item);
     let mut i = heap.len().saturating_sub(1);
     while i > 0 {
@@ -292,7 +289,7 @@ fn heap_push(heap: &mut cap::Vec<ActiveCell>, item: ActiveCell) {
 }
 
 #[inline]
-fn heap_pop(heap: &mut cap::Vec<ActiveCell>, _alloc: Alloc<'_>) -> Option<ActiveCell> {
+fn heap_pop(heap: &mut alloc::vec::Vec<ActiveCell>) -> Option<ActiveCell> {
     if heap.is_empty() {
         return None;
     }
@@ -323,26 +320,25 @@ fn heap_pop(heap: &mut cap::Vec<ActiveCell>, _alloc: Alloc<'_>) -> Option<Active
 
 /// Computes compact, lifetime-colored stack cell offsets for every value-producing instruction in
 /// `view` (used by `pass.rs`).
-pub(crate) fn layout_cells<'a>(
+pub(crate) fn layout_cells(
     view: View<'_>,
-    scratch: Alloc<'a>,
-) -> Result<CellLayout<'a>, EmitError> {
+) -> Result<CellLayout, EmitError> {
     let n = view.len();
     let blocks = view.blocks();
 
-    let mut cell_at = { let alloc = scratch; filled(n, NONE, alloc) };
-    let mut wide_pair_at = { let alloc = scratch; filled(n, NONE, alloc) };
+    let mut cell_at = {  filled(n, NONE) };
+    let mut wide_pair_at = {  filled(n, NONE) };
 
     if n == 0 || blocks == 0 {
         return Ok(CellLayout { cell_at, wide_pair_at, end: 0 });
     }
 
     // 1. Classify every instruction and record its owning block.
-    let mut class = { let alloc = scratch; super::scratch_vec(cap::Vec::with_capacity(n), alloc) };
-    let mut block_of = { let alloc = scratch; filled(n, 0u32, alloc) };
-    let mut is_cross = { let alloc = scratch; filled(n, false, alloc) };
-    let mut lo = { let alloc = scratch; super::scratch_vec(cap::Vec::with_capacity(n), alloc) };
-    let mut hi = { let alloc = scratch; super::scratch_vec(cap::Vec::with_capacity(n), alloc) };
+    let mut class = {  alloc::vec::Vec::with_capacity(n) };
+    let mut block_of = {  filled(n, 0u32) };
+    let mut is_cross = {  filled(n, false) };
+    let mut lo = {  alloc::vec::Vec::with_capacity(n) };
+    let mut hi = {  alloc::vec::Vec::with_capacity(n) };
 
     for inst in 0..n {
         let inst_u32 = u32_of(inst);
@@ -370,9 +366,9 @@ pub(crate) fn layout_cells<'a>(
             CellClass::W8
         };
         { 
-            class.0.push(c);
-            lo.0.push(inst_u32);
-            hi.0.push(inst_u32);
+            class.push(c);
+            lo.push(inst_u32);
+            hi.push(inst_u32);
         }
     }
 
@@ -467,7 +463,7 @@ pub(crate) fn layout_cells<'a>(
     }
 
     // 3. Extend cross-block values over any overlapping merged back-edge component in O(1) each.
-    let (comp_id, comp_ranges) = { let alloc = scratch; back_edge_components(view, alloc) }?;
+    let (comp_id, comp_ranges) = {  back_edge_components(view) }?;
     if !comp_ranges.is_empty() {
         for v in 0..n {
             if class.as_slice().get(v).copied() == Some(CellClass::None)
@@ -512,12 +508,12 @@ pub(crate) fn layout_cells<'a>(
 
     // 5. Linear scan with binary min-heap on `hi` and O(1) per-class free lists.
     // cell_at holds class-local slots until step 6 converts them to byte offsets in place.
-    let mut active = { let alloc = scratch; super::scratch_vec(cap::Vec::<ActiveCell>::new(), alloc) };
-    let mut free_w8 = { let alloc = scratch; super::scratch_vec(cap::Vec::<u32>::new(), alloc) };
-    let mut free_w16 = { let alloc = scratch; super::scratch_vec(cap::Vec::<u32>::new(), alloc) };
-    let mut free_w24 = { let alloc = scratch; super::scratch_vec(cap::Vec::<u32>::new(), alloc) };
-    let mut free_w32 = { let alloc = scratch; super::scratch_vec(cap::Vec::<u32>::new(), alloc) };
-    let mut free_w64 = { let alloc = scratch; super::scratch_vec(cap::Vec::<u32>::new(), alloc) };
+    let mut active = {  alloc::vec::Vec::<ActiveCell>::new() };
+    let mut free_w8 = {  alloc::vec::Vec::<u32>::new() };
+    let mut free_w16 = {  alloc::vec::Vec::<u32>::new() };
+    let mut free_w24 = {  alloc::vec::Vec::<u32>::new() };
+    let mut free_w32 = {  alloc::vec::Vec::<u32>::new() };
+    let mut free_w64 = {  alloc::vec::Vec::<u32>::new() };
     let mut count_w8: u32 = 0;
     let mut count_w16: u32 = 0;
     let mut count_w24: u32 = 0;
@@ -531,17 +527,17 @@ pub(crate) fn layout_cells<'a>(
             if top.hi >= pos_u32 {
                 break;
             }
-            { let alloc = scratch;
-                let Some(done) = heap_pop(&mut active.0, alloc) else { break };
+            {
+                let Some(done) = heap_pop(&mut active) else { break };
                 let v = idx(done.value);
-                let bounds = EmitError::Record { why: "active cell outside the value table" };
-                let slot = *cell_at.as_slice().get(v).ok_or(bounds)?;
-                match *class.as_slice().get(v).ok_or(bounds)? {
-                    CellClass::W8 => free_w8.0.push(slot),
-                    CellClass::W16 => free_w16.0.push(slot),
-                    CellClass::W24 => free_w24.0.push(slot),
-                    CellClass::W32 => free_w32.0.push(slot),
-                    CellClass::W64 => free_w64.0.push(slot),
+                let bounds = || EmitError::Record { why: "active cell outside the value table" };
+                let slot = *cell_at.as_slice().get(v).ok_or(bounds())?;
+                match *class.as_slice().get(v).ok_or(bounds())? {
+                    CellClass::W8 => free_w8.push(slot),
+                    CellClass::W16 => free_w16.push(slot),
+                    CellClass::W24 => free_w24.push(slot),
+                    CellClass::W32 => free_w32.push(slot),
+                    CellClass::W64 => free_w64.push(slot),
                     CellClass::None => {}
                 }
             }
@@ -554,27 +550,27 @@ pub(crate) fn layout_cells<'a>(
             cur = get_u32(bucket_next.as_slice(), v);
             let c = class.as_slice().get(v).copied().unwrap_or(CellClass::None);
             let slot = match c {
-                CellClass::W8 => ({ free_w8.0.pop() }).unwrap_or_else(|| {
+                CellClass::W8 => ({ free_w8.pop() }).unwrap_or_else(|| {
                     let s = count_w8;
                     count_w8 += 1;
                     s
                 }),
-                CellClass::W16 => ({ free_w16.0.pop() }).unwrap_or_else(|| {
+                CellClass::W16 => ({ free_w16.pop() }).unwrap_or_else(|| {
                     let s = count_w16;
                     count_w16 += 1;
                     s
                 }),
-                CellClass::W24 => ({ free_w24.0.pop() }).unwrap_or_else(|| {
+                CellClass::W24 => ({ free_w24.pop() }).unwrap_or_else(|| {
                     let s = count_w24;
                     count_w24 += 1;
                     s
                 }),
-                CellClass::W32 => ({ free_w32.0.pop() }).unwrap_or_else(|| {
+                CellClass::W32 => ({ free_w32.pop() }).unwrap_or_else(|| {
                     let s = count_w32;
                     count_w32 += 1;
                     s
                 }),
-                CellClass::W64 => ({ free_w64.0.pop() }).unwrap_or_else(|| {
+                CellClass::W64 => ({ free_w64.pop() }).unwrap_or_else(|| {
                     let s = count_w64;
                     count_w64 += 1;
                     s
@@ -583,7 +579,7 @@ pub(crate) fn layout_cells<'a>(
             };
             set_u32(cell_at.as_mut_slice(), v, slot);
             { 
-                heap_push(&mut active.0, ActiveCell { hi: get_u32(hi.as_slice(), v), value });
+                heap_push(&mut active, ActiveCell { hi: get_u32(hi.as_slice(), v), value });
             }
         }
     }
@@ -628,17 +624,17 @@ pub(crate) fn layout_cells<'a>(
 }
 
 /// Computes reverse postorder of reachable blocks (followed by any unreachable blocks).
-fn block_rpo<'a>(view: View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, u32>
+fn block_rpo(view: View<'_>) -> alloc::vec::Vec<u32>
 {
     let blocks = view.blocks();
-    let cfg = CfgAnalysis::build(&view, alloc);
-    let mut rpo = super::scratch_vec(cap::Vec::with_capacity(blocks), alloc);
-    rpo.0.extend_from_slice(&cfg.rpo);
+    let cfg = CfgAnalysis::build(&view, ::alloc::alloc::Global);
+    let mut rpo = alloc::vec::Vec::with_capacity(blocks);
+    rpo.extend_from_slice(&cfg.rpo);
     // Append any unreachable blocks in deterministic order so all blocks are processed.
     for b in 0..blocks {
         let b_u32 = u32_of(b);
         if !cfg.is_reachable(b_u32) {
-            rpo.0.push(b_u32);
+            rpo.push(b_u32);
         }
     }
     rpo
@@ -712,28 +708,28 @@ enum SlotEvent {
 /// Resolve pointer copies after the last edge is known. Both LIR and the streaming
 /// sink can see a loop header (including its escaping uses) before the back edge.
 /// Only slot addresses, derived addresses and joins need a node.
-pub(crate) struct SlotFlow<'a> {
-    node: ScratchVecGuard<'a, u32>,
-    sets: ScratchVecGuard<'a, SlotSet>,
-    copies: ScratchVecGuard<'a, (u32, u32)>,
-    edges: ScratchVecGuard<'a, (u32, u32, u32)>,
-    events: ScratchVecGuard<'a, (u32, SlotEvent)>,
+pub(crate) struct SlotFlow {
+    node: alloc::vec::Vec<u32>,
+    sets: alloc::vec::Vec<SlotSet>,
+    copies: alloc::vec::Vec<(u32, u32)>,
+    edges: alloc::vec::Vec<(u32, u32, u32)>,
+    events: alloc::vec::Vec<(u32, SlotEvent)>,
 }
 
-impl<'a> SlotFlow<'a> {
-    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
+impl SlotFlow {
+    pub(crate) fn new() -> Self {
         Self {
-            node: guard_scratch(cap::Vec::new(), alloc),
-            sets: guard_scratch(cap::Vec::new(), alloc),
-            copies: guard_scratch(cap::Vec::new(), alloc),
-            edges: guard_scratch(cap::Vec::new(), alloc),
-            events: guard_scratch(cap::Vec::new(), alloc),
+            node: alloc::vec::Vec::new(),
+            sets: alloc::vec::Vec::new(),
+            copies: alloc::vec::Vec::new(),
+            edges: alloc::vec::Vec::new(),
+            events: alloc::vec::Vec::new(),
         }
     }
 
     pub(crate) fn edge(&mut self, block: u32, source: u32, target: u32, param: u32) {
-        {  self.edges.0.push((source, target, param)); }
-        {  self.events.0.push((block, SlotEvent::Use { value: source, escapes: false })); }
+        {  self.edges.push((source, target, param)); }
+        {  self.events.push((block, SlotEvent::Use { value: source, escapes: false })); }
     }
 
     /// Record a pointer-producing instruction or an explicit lifetime marker.
@@ -743,7 +739,7 @@ impl<'a> SlotFlow<'a> {
     ) -> Result<bool, &'static str> {
         if matches!(op, Op::SlotLive | Op::SlotDead) {
             let marker = (*words.first().ok_or("missing slot operand")? << 1) | u32::from(op == Op::SlotDead);
-            {  self.events.0.push((block, SlotEvent::Marker(marker))); }
+            {  self.events.push((block, SlotEvent::Marker(marker))); }
             return Ok(true);
         }
         if !ty.is_ptr() {
@@ -755,21 +751,21 @@ impl<'a> SlotFlow<'a> {
             SlotSet::EMPTY
         } else if op == Op::Select {
             for &source in words.get(1..3).ok_or("missing select inputs")? {
-                {  self.copies.0.push((source, value)); }
-                {  self.events.0.push((block, SlotEvent::Use { value: source, escapes: false })); }
+                {  self.copies.push((source, value)); }
+                {  self.events.push((block, SlotEvent::Use { value: source, escapes: false })); }
             }
             SlotSet::EMPTY
         } else if matches!(op, Op::PtrAdd | Op::Freeze | Op::PtrWithAddr | Op::AddrSpaceCast) {
-            {  self.copies.0.push((*words.first().ok_or("missing slot operand")?, value)); }
+            {  self.copies.push((*words.first().ok_or("missing slot operand")?, value)); }
             SlotSet::EMPTY
         } else {
             return Ok(false);
         };
         if self.node.len() <= idx(value) {
-            {  self.node.0.resize(idx(value) + 1, NONE); }
+            {  self.node.resize(idx(value) + 1, NONE); }
         }
         *self.node.as_mut_slice().get_mut(idx(value)).ok_or("missing slot node")? = u32_of(self.sets.len());
-        {  self.sets.0.push(set); }
+        {  self.sets.push(set); }
         Ok(true)
     }
 
@@ -791,7 +787,7 @@ impl<'a> SlotFlow<'a> {
                     .and_then(|i| words.get(1).and_then(|&sig| tables.sig(blaze_lir::func::SigId(sig)).params.get(i)))
                     .and_then(|p| tables.facts(p))
                     .is_some_and(|f| f.bits & blaze_lir::func::ParamFactsRec::CAPTURES_NONE != 0));
-        {  self.events.0.push((block, SlotEvent::Use { value, escapes: !local })); }
+        {  self.events.push((block, SlotEvent::Use { value, escapes: !local })); }
     }
 
     pub(crate) fn resolve(
@@ -800,19 +796,18 @@ impl<'a> SlotFlow<'a> {
         pinned: &mut [bool],
         mut emit: impl FnMut(u32, u32),
     ) -> Result<(), &'static str> {
-        let alloc = self.sets.allocator();
         let escape_sink = self.sets.len();
-        {  self.sets.0.push(SlotSet::Unknown); }
+        {  self.sets.push(SlotSet::Unknown); }
         for &(source, target, param) in self.edges.as_slice().iter() {
             let start = first_param(target).ok_or("slot edge target")?;
             let dst = if start != NONE && param != NONE { start.checked_add(param) } else { None };
-            {  self.copies.0.push((source, dst.unwrap_or(NONE))); }
+            {  self.copies.push((source, dst.unwrap_or(NONE))); }
         }
         // Build outgoing adjacency lists. Unknown inputs include entry parameters,
         // globals and loaded pointers. A block parameter with incoming edges starts
         // at bottom so loop-carried copies can converge to a finite set.
-        let mut head = { filled(self.sets.len(), NONE, alloc) };
-        let mut incoming = { filled(self.sets.len(), false, alloc) };
+        let mut head = { filled(self.sets.len(), NONE) };
+        let mut incoming = { filled(self.sets.len(), false) };
         for (i, copy) in self.copies.as_mut_slice().iter_mut().enumerate() {
             let src = get_u32(self.node.as_slice(), idx(copy.0));
             let dst_raw = if copy.1 == NONE { NONE } else { get_u32(self.node.as_slice(), idx(copy.1)) };
@@ -826,7 +821,7 @@ impl<'a> SlotFlow<'a> {
                 *link = u32_of(i);
             }
         }
-        let mut work = guard_scratch(cap::Vec::new(), alloc);
+        let mut work = alloc::vec::Vec::new();
         for (i, set) in self.sets.as_mut_slice().iter_mut().enumerate() {
             if let SlotSet::Local(slots) = set {
                 if slots.first() == Some(&NONE) {
@@ -836,16 +831,16 @@ impl<'a> SlotFlow<'a> {
                     *set = SlotSet::Unknown;
                 }
             }
-            work.0.push(i);
+            work.push(i);
         }
         // At most four insertions and one transition to Unknown per node.
-        while let Some(src) = { work.0.pop() } {
+        while let Some(src) = { work.pop() } {
             let set = *self.sets.as_slice().get(src).ok_or("slot source index")?;
             let mut link = *head.as_slice().get(src).ok_or("slot source index")?;
             while link != NONE {
                 let &(next, dst) = self.copies.as_slice().get(idx(link)).ok_or("slot copy index")?;
                 if self.sets.as_mut_slice().get_mut(idx(dst)).ok_or("slot destination index")?.merge(set, pinned) {
-                    work.0.push(idx(dst));
+                    work.push(idx(dst));
                 }
                 link = next;
             }
@@ -882,7 +877,7 @@ impl<'a> SlotFlow<'a> {
 /// `Dead` kills for slots whose address escaped outside direct SSA provenance tracking
 /// ([`SlotFlow`]).
 #[expect(clippy::too_many_arguments, reason = "shared slot coloring core parameterized by slots, CFG, events, and layout bounds")]
-pub(crate) fn pack_slots_from_events<'a>(
+pub(crate) fn pack_slots_from_events(
     slots: &[blaze_lir::func::SlotRec],
     blocks: usize,
     rpo: &[u32],
@@ -892,8 +887,7 @@ pub(crate) fn pack_slots_from_events<'a>(
     never_kill: &[bool],
     base_offset: u64,
     frame_limit: u64,
-    scratch: Alloc<'a>,
-) -> Result<SlotLayout<'a>, &'static str> {
+) -> Result<SlotLayout, &'static str> {
     let slot_count = slots.len();
     // A marker reserves the low bit for Dead. Block event boundaries are u32.
     if slot_count > (1usize << 31) || u32::try_from(events.len()).is_err() {
@@ -915,7 +909,7 @@ pub(crate) fn pack_slots_from_events<'a>(
 
     // All offsets are bounded by u32::MAX and all alignments are powers of two up to 4 KiB.
     let align_slot = |off: u64, align: u64| (off + (align - 1)) & !(align - 1);
-    let mut slot_at = { let alloc = scratch; filled(slot_count, 0u32, alloc) };
+    let mut slot_at = {  filled(slot_count, 0u32) };
 
     if slot_count == 0 {
         return Ok(SlotLayout { slot_at, end: base_offset, most_align });
@@ -932,12 +926,12 @@ pub(crate) fn pack_slots_from_events<'a>(
     }
 
     // 1. Select tracked non-zero slots within the bounded bitset memory budget.
-    let mut nonzero = { let alloc = scratch;
-        super::scratch_vec(cap::Vec::<u32>::with_capacity(slot_count), alloc)
+    let mut nonzero = {
+        alloc::vec::Vec::<u32>::with_capacity(slot_count)
     };
     for (i, s) in slots.iter().enumerate() {
         if s.size > 0 {
-            {  nonzero.0.push(u32_of(i)); }
+            {  nonzero.push(u32_of(i)); }
         }
     }
     nonzero.as_mut_slice().sort_unstable_by_key(|&s| {
@@ -966,8 +960,8 @@ pub(crate) fn pack_slots_from_events<'a>(
         return Ok(SlotLayout { slot_at, end: cursor, most_align });
     }
 
-    let mut bit_of = { let alloc = scratch; filled(slot_count, NONE, alloc) };
-    let mut tracked_never_kill = { let alloc = scratch; filled(tracked_count, false, alloc) };
+    let mut bit_of = {  filled(slot_count, NONE) };
+    let mut tracked_never_kill = {  filled(tracked_count, false) };
     for (bit, &s) in tracked.iter().enumerate() {
         let s_idx = idx(s);
         set_u32(bit_of.as_mut_slice(), s_idx, u32_of(bit));
@@ -979,16 +973,16 @@ pub(crate) fn pack_slots_from_events<'a>(
     }
 
     // 2. Forward may-addressed fixed-point dataflow in RPO worklist order.
-    let mut at_start = { let alloc = scratch; filled(blocks * words, 0u64, alloc) };
-    let mut cur = { let alloc = scratch; filled(words, 0u64, alloc) };
+    let mut at_start = {  filled(blocks * words, 0u64) };
+    let mut cur = {  filled(words, 0u64) };
 
-    let mut queued = { let alloc = scratch; filled(blocks, true, alloc) };
-    let mut work = { let alloc = scratch; super::scratch_vec(cap::Vec::with_capacity(blocks), alloc) };
+    let mut queued = {  filled(blocks, true) };
+    let mut work = {  alloc::vec::Vec::with_capacity(blocks) };
     for &b in rpo.iter().rev() {
-        {  work.0.push(b); }
+        {  work.push(b); }
     }
 
-    while let Some(b_u32) = { work.0.pop() } {
+    while let Some(b_u32) = { work.pop() } {
         let b = idx(b_u32);
         if let Some(q) = queued.as_mut_slice().get_mut(b) {
             *q = false;
@@ -1039,7 +1033,7 @@ pub(crate) fn pack_slots_from_events<'a>(
                     if let Some(q) = queued.as_mut_slice().get_mut(to_usize) {
                         if !*q {
                             *q = true;
-                            {  work.0.push(u32_of(to_usize)); }
+                            {  work.push(u32_of(to_usize)); }
                         }
                     }
                 }
@@ -1048,7 +1042,7 @@ pub(crate) fn pack_slots_from_events<'a>(
     }
 
     // 3. Build symmetric conflict matrix over tracked slots.
-    let mut conflict = { let alloc = scratch; filled(tracked_count * words, 0u64, alloc) };
+    let mut conflict = {  filled(tracked_count * words, 0u64) };
 
     for b in 0..blocks {
         let base = b * words;
@@ -1100,10 +1094,10 @@ pub(crate) fn pack_slots_from_events<'a>(
     }
 
     // 4. Greedy deterministic placement (`tracked` sorted by descending size, align, slot index).
-    let mut placed_start = { let alloc = scratch; filled(tracked_count, 0u32, alloc) };
-    let mut placed_end = { let alloc = scratch; filled(tracked_count, 0u32, alloc) };
-    let mut blocked = { let alloc = scratch;
-        super::scratch_vec(cap::Vec::<(u32, u32)>::with_capacity(tracked_count), alloc)
+    let mut placed_start = {  filled(tracked_count, 0u32) };
+    let mut placed_end = {  filled(tracked_count, 0u32) };
+    let mut blocked = {
+        alloc::vec::Vec::<(u32, u32)>::with_capacity(tracked_count)
     };
     let mut max_end = base_offset;
 
@@ -1114,7 +1108,7 @@ pub(crate) fn pack_slots_from_events<'a>(
         let size = u64::from(rec.size);
         let row = conflict.as_slice().get(t * words..(t + 1) * words).unwrap_or(&[]);
 
-        { blocked.0.clear(); }
+        { blocked.clear(); }
         let mut sorted = true;
         let mut prev_start = 0u32;
         let full_words = t / 64;
@@ -1132,7 +1126,7 @@ pub(crate) fn pack_slots_from_events<'a>(
                     sorted = false;
                 }
                 prev_start = u_s;
-                {  blocked.0.push((u_s, u_e)); }
+                {  blocked.push((u_s, u_e)); }
             }
         }
         if !sorted {
@@ -1202,12 +1196,11 @@ pub(crate) fn pack_slots_from_events<'a>(
 }
 
 /// (x86-64 opt/fast).
-pub(crate) fn pack_slots<'a>(
+pub(crate) fn pack_slots(
     view: View<'_>,
     base_offset: u64,
     frame_limit: u64,
-    scratch: Alloc<'a>,
-) -> Result<SlotLayout<'a>, EmitError> {
+) -> Result<SlotLayout, EmitError> {
     let slot_count = view.slots.len();
     let blocks = view.blocks();
 
@@ -1222,12 +1215,11 @@ pub(crate) fn pack_slots<'a>(
             &[],
             base_offset,
             frame_limit,
-            scratch,
         ).map_err(|what| EmitError::TooLarge { what });
     }
 
-    let rpo = { let alloc = scratch; block_rpo(view, alloc) };
-    let mut flow = SlotFlow::new(scratch);
+    let rpo = {  block_rpo(view) };
+    let mut flow = SlotFlow::new();
     let tables = view.tables();
     for b in 0..blocks {
         let block = u32_of(b);
@@ -1265,25 +1257,25 @@ pub(crate) fn pack_slots<'a>(
         }
     }
 
-    let mut never_kill = { let alloc = scratch; filled(slot_count, false, alloc) };
-    let mut event_start = { let alloc = scratch;
-        super::scratch_vec(cap::Vec::with_capacity(blocks + 1), alloc)
+    let mut never_kill = {  filled(slot_count, false) };
+    let mut event_start = {
+        alloc::vec::Vec::with_capacity(blocks + 1)
     };
-    let mut events = { let alloc = scratch; super::scratch_vec(cap::Vec::<u32>::new(), alloc) };
+    let mut events = {  alloc::vec::Vec::<u32>::new() };
     flow.resolve(
         |b| view.block_starts.get(idx(b)).copied(),
         never_kill.as_mut_slice(),
         |block, event| {
             { 
                 while event_start.len() <= idx(block) {
-                    event_start.0.push(u32_of(events.len()));
+                    event_start.push(u32_of(events.len()));
                 }
-                events.0.push(event);
+                events.push(event);
             }
         },
     ).map_err(|what| EmitError::TooLarge { what })?;
     while event_start.len() <= blocks {
-        {  event_start.0.push(u32_of(events.len())); }
+        {  event_start.push(u32_of(events.len())); }
     }
 
     pack_slots_from_events(
@@ -1307,7 +1299,6 @@ pub(crate) fn pack_slots<'a>(
         never_kill.as_slice(),
         base_offset,
         frame_limit,
-        scratch,
     ).map_err(|what| EmitError::TooLarge { what })
 }
 
@@ -1316,10 +1307,10 @@ pub(crate) fn pack_slots<'a>(
 ///
 /// Matches `blaze_lir::verify::sole_switch_default` identically, avoiding an O(B) scan per
 /// `Op::Unreachable` / `Op::Switch` instruction (which becomes O(B^2) on large match-heavy functions).
-pub(crate) fn sole_switch_defaults<'a>(view: View<'_>, scratch: Alloc<'a>) -> ScratchVecGuard<'a, u32> {
+pub(crate) fn sole_switch_defaults(view: View<'_>) -> alloc::vec::Vec<u32> {
     let blocks = view.blocks();
-    let mut in_edges = { let alloc = scratch; filled(blocks, 0u32, alloc) };
-    let mut switch_term = { let alloc = scratch; filled(blocks, NONE, alloc) };
+    let mut in_edges = {  filled(blocks, 0u32) };
+    let mut switch_term = {  filled(blocks, NONE) };
 
     for b in 0..blocks {
         let range = view.block(Block(u32_of(b)));
@@ -1390,8 +1381,7 @@ mod tests {
 
     #[test]
     fn float_compound_requires_a_single_width() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = blaze_lir::Builder::<blaze_own::Alloc<'static>, blaze_lir::Full>::new_in(64, alloc);
+        let mut b = blaze_lir::Builder::<::alloc::alloc::Global, blaze_lir::Full>::new_in(64, ::alloc::alloc::Global);
         let mixed = b.compound(&[super::Ty::F64, super::Ty::F128]);
         let same_stride = b.compound(&[super::Ty::F32, super::Ty::F64]);
         let doubles = b.compound(&[super::Ty::F64; 2]);
@@ -1424,43 +1414,11 @@ mod slot_escape_tests {
         builder::{Builder, Full, MemAttrs, Param, Variadic},
         func::{BlockKind, Conv, RefKind, SlotKind},
     };
-    use blaze_own::Alloc;
 
     #[test]
-    fn many_disjoint_slots_fit_bounded_scratch_and_respect_live_storage() {
-        use core::{
-            alloc::{AllocError, Allocator, Layout},
-            cell::Cell,
-            ptr::NonNull,
-        };
-
-        // Charge cumulative requests, including vector growth. Fail before requesting
-        // the old 512 MiB conflict matrix from the heap.
-        struct BudgetAlloc(Cell<usize>);
-
-        // SAFETY: Every grant comes unchanged from the same static heap, even if this
-        // counter moves. Keep Allocator's defaults: allocate_zeroed, grow, grow_zeroed
-        // and shrink all charge the new request through allocate, with zeroing as needed.
-        // Resizes release the old block only after a successful allocation and copy.
-        unsafe impl Allocator for BudgetAlloc {
-            fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-                let left = must_some_msg(self.0.get().checked_sub(layout.size()), "slot layout exceeded budget");
-                self.0.set(left);
-                blaze_own::testing::heap().alloc().allocate(layout)
-            }
-
-            unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-                // SAFETY: The caller supplies a live grant and a fitting layout. Both
-                // remain valid for the heap since allocate forwards its exact grant.
-                unsafe { blaze_own::testing::heap().alloc().deallocate(ptr, layout) }
-            }
-        }
-
-        impl core::alloc::AllocatorNightly for BudgetAlloc {}
-
+    fn many_disjoint_slots_reuse_a_bounded_prefix_and_respect_live_storage() {
         const COUNT: usize = 65_536;
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1475,9 +1433,7 @@ mod slot_escape_tests {
         b.slot_dead(live);
         b.ret(&[]);
         let func = must_ok(b.finish_checked());
-        let budget = BudgetAlloc(Cell::new(48 << 20));
-        let erased = blaze_own::Erased::new(&budget);
-        let layout = must_ok(pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT, erased.handle()));
+        let layout = must_ok(pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT));
         let tracked = super::max_tracked_slots(1, COUNT);
         assert_eq!(layout.slot_at.len(), COUNT);
         assert_eq!(layout.slot_at.as_slice()[0], 0);
@@ -1492,7 +1448,6 @@ mod slot_escape_tests {
 
     #[test]
     fn selected_slots_reuse_only_with_bounded_provenance_and_nocapture() {
-        let alloc = blaze_own::testing::heap().alloc();
         for (count, captures, foreign, reuse) in [
             (2, false, false, true),
             (4, false, false, true),
@@ -1500,7 +1455,7 @@ mod slot_escape_tests {
             (2, true, false, false),
             (2, false, true, false),
         ] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let mut arg = Param::of(Ty::PTR);
@@ -1535,7 +1490,7 @@ mod slot_escape_tests {
             b.slot_dead(later);
             b.ret(&[]);
             let func = must_ok(b.finish_checked());
-            let packed = must_ok(pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT, alloc));
+            let packed = must_ok(pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT));
             assert_eq!(packed.slot_at.as_slice()[..count].contains(&packed.slot_at.as_slice()[count]), reuse);
             for i in 0..count {
                 assert!(!packed.slot_at.as_slice()[..i].contains(&packed.slot_at.as_slice()[i]));
@@ -1545,8 +1500,7 @@ mod slot_escape_tests {
 
     #[test]
     fn back_edge_origin_reaches_escaping_header_use() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1578,7 +1532,7 @@ mod slot_escape_tests {
         b.slot_dead(holder);
         b.ret(&[]);
         let func = must_ok(b.finish_checked());
-        let packed = must_ok(pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT, alloc));
+        let packed = must_ok(pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT));
         assert!(!packed.slot_at.as_slice()[..2].contains(&packed.slot_at.as_slice()[2]));
     }
 
@@ -1589,12 +1543,11 @@ mod slot_escape_tests {
     /// addresses still pack cleanly.
     #[test]
     fn pack_slots_pins_escaped_slot_addresses_and_packs_nonescaping() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         // 1. `Store(val = &s0, addr = &holder)` escapes `s0` (value operand 0); even after
         //    `SlotDead(s0)`, `s1` MUST NOT share stack bytes with `s0`.
         let store_escape = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1622,7 +1575,7 @@ mod slot_escape_tests {
             b.ret(&[out]);
             must_ok(b.finish_checked())
         };
-        let packed_store = must_ok_msg(pack_slots(store_escape.view(), 0, crate::pass::FRAME_LIMIT, alloc), "packs");
+        let packed_store = must_ok_msg(pack_slots(store_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert!(
             packed_store.slot_at.as_slice()[1] + 1024 <= packed_store.slot_at.as_slice()[2]
                 || packed_store.slot_at.as_slice()[2] + 1024 <= packed_store.slot_at.as_slice()[1],
@@ -1634,7 +1587,7 @@ mod slot_escape_tests {
         // 2. `Call(callee, [&s0])` escapes `s0` (e.g. `Option::as_ref(&tmp)` returning a derived
         //    pointer whose SSA provenance is untracked); `s1` MUST NOT overlap `s0`.
         let call_escape = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let callee_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::PTR)]);
@@ -1656,7 +1609,7 @@ mod slot_escape_tests {
             b.ret(&[out]);
             must_ok(b.finish_checked())
         };
-        let packed_call = must_ok_msg(pack_slots(call_escape.view(), 0, crate::pass::FRAME_LIMIT, alloc), "packs");
+        let packed_call = must_ok_msg(pack_slots(call_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert!(
             packed_call.slot_at.as_slice()[0] + 1024 <= packed_call.slot_at.as_slice()[1]
                 || packed_call.slot_at.as_slice()[1] + 1024 <= packed_call.slot_at.as_slice()[0],
@@ -1667,7 +1620,7 @@ mod slot_escape_tests {
 
         // 3. `Expose(&s0)` escapes `s0`; `s1` MUST NOT overlap `s0`.
         let expose_escape = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1688,7 +1641,7 @@ mod slot_escape_tests {
             b.ret(&[out]);
             must_ok(b.finish_checked())
         };
-        let packed_expose = must_ok_msg(pack_slots(expose_escape.view(), 0, crate::pass::FRAME_LIMIT, alloc), "packs");
+        let packed_expose = must_ok_msg(pack_slots(expose_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert!(
             packed_expose.slot_at.as_slice()[0] + 1024 <= packed_expose.slot_at.as_slice()[1]
                 || packed_expose.slot_at.as_slice()[1] + 1024 <= packed_expose.slot_at.as_slice()[0],
@@ -1700,7 +1653,7 @@ mod slot_escape_tests {
         // 4. Causal control: non-escaping `Store(const, &s0)` (destination address operand 1)
         //    followed by `SlotDead(s0)` MUST still pack `s0` and `s1` onto the same offset.
         let non_escape = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1723,7 +1676,7 @@ mod slot_escape_tests {
             b.ret(&[sum]);
             must_ok(b.finish_checked())
         };
-        let packed_ctrl = must_ok_msg(pack_slots(non_escape.view(), 0, crate::pass::FRAME_LIMIT, alloc), "packs");
+        let packed_ctrl = must_ok_msg(pack_slots(non_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert_eq!(
             packed_ctrl.slot_at.as_slice()[0], packed_ctrl.slot_at.as_slice()[1],
             "non-escaping dead s0 must still share stack storage with subsequent s1",

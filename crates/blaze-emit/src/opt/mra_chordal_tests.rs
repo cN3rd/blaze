@@ -16,9 +16,8 @@ fn chordal_preserves_incoming_return_gpr() {
 
 #[test]
 fn up_to_ten_thousand_instructions_keep_ranges_and_rewrite_size() {
-    let alloc = blaze_own::testing::heap().alloc();
     for n in [1_000, 2_000, 4_000, 8_000, 10_000] {
-        must_ok_msg(sparse_chain(n, alloc), "chordal sparse chain");
+        must_ok_msg(sparse_chain(n), "chordal sparse chain");
     }
 }
 
@@ -28,9 +27,8 @@ fn native_parity(shape: Shape) -> super::mra::MRaOut {
 
     let (func, out) = must_ok_msg(allocated_loop(shape), "chordal native loop");
     assert!((23..=27).all(|r| !out.clobbers.clobbers_gpr(r)));
-    let alloc = blaze_own::testing::heap().alloc();
-    let callee = junk_callee(alloc);
-    let exec = compile_executable(&func, &out, alloc);
+    let callee = junk_callee();
+    let exec = compile_executable(&func, &out);
     // SAFETY: Both mappings are live AAPCS64 functions. The caller takes X0 and X1
     // as inputs, returns X0, and the frame saves modified nonvolatile registers and LR.
     let call: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };

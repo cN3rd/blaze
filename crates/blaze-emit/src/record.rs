@@ -13,7 +13,6 @@ use core::fmt;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Target, TrapRow, TrapSource, Word};
 use blaze_lir::Verified;
 use blaze_lir::legalize::LegalizeError;
-use blaze_own::Alloc;
 use blaze_tier::{Emitted, Reloc, RelocKind};
 
 use crate::routines::{Called, RoutinePlaces};
@@ -33,7 +32,7 @@ use crate::{
 pub use blaze_tier::{Named, Names, Outside};
 
 /// Why a function was not emitted as a code record.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum RecordEmitError {
     /// The pass refused it.
     Emit(EmitError),
@@ -78,28 +77,26 @@ impl core::error::Error for RecordEmitError {}
 /// references (crate::routines); the answer's [`Called`] is the routines the record calls,
 /// which the caller declares as its callees. [`RoutinePlaces::NONE`]: an `f128` operation is
 /// refused naming its routine.
-pub fn emit_record<'a>(
+pub fn emit_record(
     func: Verified<'_>,
     names: &dyn Names,
     routines: &RoutinePlaces,
     isa: Isa,
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, Called), RecordEmitError> {
-    emit_record_up_to(func, names, routines, isa, BULK_INLINE_MOST, alloc).map(|(record, _, called)| (record, called))
+) -> Result<(Emitted, Called), RecordEmitError> {
+    emit_record_up_to(func, names, routines, isa, BULK_INLINE_MOST).map(|(record, _, called)| (record, called))
 }
 
 /// [`emit_record`], inlining a bulk operation of a constant length up to `inline_most` bytes;
 /// also the bytes of instructions at the code's start (what follows is the function's data
 /// rows holding no address: the tests check nothing else does).
-pub(crate) fn emit_record_up_to<'a>(
+pub(crate) fn emit_record_up_to(
     func: Verified<'_>,
     names: &dyn Names,
     routines: &RoutinePlaces,
     isa: Isa,
     inline_most: u64,
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, u32, Called), RecordEmitError> {
-    emit_record_sourced(func, names, routines, isa, inline_most, &[], alloc)
+) -> Result<(Emitted, u32, Called), RecordEmitError> {
+    emit_record_sourced(func, names, routines, isa, inline_most, &[])
 }
 
 /// Both emission paths use the Reference tier's AArch64 encoder.
@@ -115,15 +112,14 @@ pub(crate) fn check_arch(arch: crate::Arch) -> Result<(), EmitError> {
 /// [`emit_record_up_to`] with the build's `traps`: each becomes the trap row of its
 /// `unreachable`'s `brk` (blaze-code record.rs `TrapRow`); an `unreachable` no source names
 /// gets no row.
-pub(crate) fn emit_record_sourced<'a>(
+pub(crate) fn emit_record_sourced(
     func: Verified<'_>,
     names: &dyn Names,
     routines: &RoutinePlaces,
     isa: Isa,
     inline_most: u64,
     traps: &[TrapSource],
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, u32, Called), RecordEmitError> {
+) -> Result<(Emitted, u32, Called), RecordEmitError> {
     check_arch(isa.arch).map_err(RecordEmitError::Emit)?;
     // Below the entry the pass reads the view; the proof was the entry's to take (D163).
     let func = func.view();
@@ -131,13 +127,13 @@ pub(crate) fn emit_record_sourced<'a>(
     // function holding any is made scalar first, on a copy in `alloc`, with a reference row for
     // each routine `routines` binds (the rows legalize's calls name); one holding none is
     // emitted as it is. Which routines it calls is legalize's answer, returned to the caller.
-    let (legal, called) = crate::routines::legalized(func, routines, alloc).map_err(RecordEmitError::Legalize)?;
+    let (legal, called) = crate::routines::legalized(func, routines).map_err(RecordEmitError::Legalize)?;
     let func = match &legal {
         None => func,
         Some(owned) => owned.view(),
     };
-    let mut out = Code::new_in(alloc);
-    let mut guarded_form = Form::new_in(alloc);
+    let mut out = Code::new_in(::alloc::alloc::Global);
+    let mut guarded_form = Form::new();
     let form = &mut guarded_form;
     pass::run(
         func,
@@ -147,7 +143,6 @@ pub(crate) fn emit_record_sourced<'a>(
         &mut out,
         Some(form),
         pass::Reach::Islands,
-        alloc,
     )
     .map_err(RecordEmitError::Emit)?;
     if !out.fixups.is_empty() || !out.relocs.is_empty() {
@@ -155,7 +150,7 @@ pub(crate) fn emit_record_sourced<'a>(
         return Err(RecordEmitError::Emit(EmitError::Record { why }));
     }
     {
-        let mut record = Emitted::new_in(alloc);
+        let mut record = Emitted::new();
         record.code.extend_from_slice(&out.bytes);
         record.relro.extend_from_slice(&form.relro);
         record.position_slots.extend_from_slice(&form.positions);
@@ -213,7 +208,7 @@ pub(crate) fn emit_record_sourced<'a>(
 
 /// The index of `to` among `record`'s targets (added again each time: `seal` merges equal
 /// targets), for a site (`addend` 0) or a word holding its address plus `addend`.
-fn target_of(record: &mut Emitted<'_>, names: &dyn Names, to: RelocTo, addend: i64) -> Result<u32, RecordEmitError> {
+fn target_of(record: &mut Emitted, names: &dyn Names, to: RelocTo, addend: i64) -> Result<u32, RecordEmitError> {
     let (of, space) = match to {
         // The C library's or the compiler runtime's: the record keeps the name for `dlsym`.
         RelocTo::Routine(routine) => return Ok(record.outside(routine.symbol())),

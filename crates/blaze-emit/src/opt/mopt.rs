@@ -37,9 +37,7 @@
 //! 5. [`mopt_fuse_addsub_cbz_post_ra`] (post-RA only): fuses adjacent `SubImm`/`AddImm`/`SubReg`/
 //!    `AddReg` + `Cbz`/`Cbnz` into Apple Silicon macro-op fused `subs`/`adds` + `b.eq`/`b.ne`.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-use crate::{ScratchVecGuard, guard_scratch, scratch_vec};
 use crate::scalar::{at, set_at as set, to_idx, u32_of};
 
 use super::mfunc::{
@@ -126,37 +124,37 @@ const MAX_BACKEDGE_SPLIT_INSTS: usize = 3;
 // -----------------------------------------------------------------------------
 
 #[inline]
-pub(super) fn op_at(func: &MFunc<'_>, idx: usize) -> MOp {
+pub(super) fn op_at(func: &MFunc, idx: usize) -> MOp {
     func.ops.get(idx).copied().unwrap_or(MOp::Nop)
 }
 
 #[inline]
-pub(super) fn flags_at(func: &MFunc<'_>, idx: usize) -> MInstFlags {
+pub(super) fn flags_at(func: &MFunc, idx: usize) -> MInstFlags {
     func.flags.get(idx).copied().unwrap_or(MInstFlags::NONE)
 }
 
 #[inline]
-fn has_flag(func: &MFunc<'_>, idx: usize, flag: MInstFlags) -> bool {
+fn has_flag(func: &MFunc, idx: usize, flag: MInstFlags) -> bool {
     flags_at(func, idx).contains(flag)
 }
 
 #[inline]
-fn vflag_def_at(func: &MFunc<'_>, idx: usize) -> u32 {
+fn vflag_def_at(func: &MFunc, idx: usize) -> u32 {
     func.vflag_def.get(idx).copied().unwrap_or(NO_VFLAG)
 }
 
 #[inline]
-fn vflag_use_at(func: &MFunc<'_>, idx: usize) -> u32 {
+fn vflag_use_at(func: &MFunc, idx: usize) -> u32 {
     func.vflag_use.get(idx).copied().unwrap_or(NO_VFLAG)
 }
 
 #[inline]
-fn note_at(func: &MFunc<'_>, idx: usize) -> u32 {
+fn note_at(func: &MFunc, idx: usize) -> u32 {
     func.note_idx.get(idx).copied().unwrap_or(NO_NOTE)
 }
 
 #[inline]
-fn block_range(func: &MFunc<'_>, blk: MBlock) -> (usize, usize) {
+fn block_range(func: &MFunc, blk: MBlock) -> (usize, usize) {
     let Some(&(start_u, end_u)) = func.block_insts.get(to_idx(blk.0)) else {
         return (0, 0);
     };
@@ -165,14 +163,14 @@ fn block_range(func: &MFunc<'_>, blk: MBlock) -> (usize, usize) {
 
 /// Nonempty block at layout position `bi`, with bounds clipped by `block_range`.
 #[inline]
-pub(super) fn ordered_block_range(func: &MFunc<'_>, bi: usize) -> Option<(MBlock, usize, usize)> {
+pub(super) fn ordered_block_range(func: &MFunc, bi: usize) -> Option<(MBlock, usize, usize)> {
     let &blk = func.block_order.get(bi)?;
     let (start, end) = block_range(func, blk);
     (start < end).then_some((blk, start, end))
 }
 
 #[inline]
-fn copy_inst_slot(func: &mut MFunc<'_>, dst: usize, src: usize) {
+fn copy_inst_slot(func: &mut MFunc, dst: usize, src: usize) {
     let op = op_at(func, src);
     let fl = flags_at(func, src);
     let vd = vflag_def_at(func, src);
@@ -204,7 +202,7 @@ pub struct MOptStats {
 /// Runs all typed AArch64 machine IR optimization passes in place on `func` (both SSA pre-RA
 /// and physical post-RA), preserving every [`super::mfunc::mverify`] invariant and side-band
 /// [`super::mfunc::MNote`].
-pub fn optimize_mfunc<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> MOptStats {
+pub fn optimize_mfunc(func: &mut MFunc) -> MOptStats {
     let mut stats = MOptStats::default();
     if func.ops.is_empty() || func.block_order.is_empty() || func.block_insts.is_empty() {
         return stats;
@@ -223,40 +221,40 @@ pub fn optimize_mfunc<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> MOptStats {
     // Refresh direct edges before using them for liveness, CSE or pruning.
     // Rebuilding alone cannot represent extra indirect or unwind edges.
     if !has_indirect_or_unwind_cfg(func) {
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
     }
 
     // Pass 0 (SSA only): Global entry-hoisted multi-instruction `MovImm` CSE & whole-function
     // dead 32-bit truncation `Mov { wide: false }` elision.
     if func.is_ssa {
-        cse_global_multi_inst_mov_imm(func, alloc, &mut stats);
-        compact_nops(func, alloc);
-        mopt_dead_narrow32_mov_ssa(func, alloc, &mut stats);
-        compact_nops(func, alloc);
+        cse_global_multi_inst_mov_imm(func, &mut stats);
+        compact_nops(func);
+        mopt_dead_narrow32_mov_ssa(func, &mut stats);
+        compact_nops(func);
     }
 
     // Pass 1: Typed intra-MBB peepholes, `MovImm` CSE, copy propagation, flag/bitfield fusion.
-    mopt_peepholes_and_cse(func, alloc, &mut stats);
-    compact_nops(func, alloc);
+    mopt_peepholes_and_cse(func, &mut stats);
+    compact_nops(func);
 
     // Pass 1m:
     // - SSA: global cross-block pure `Mov { wide: true }` copy elimination (folds `u32` to `usize`
     //   copies upgraded by `peephole_known_zero_upper32` across all basic blocks).
     // - Post-RA: cross-block known-`MovImm` elision over CFG predecessors.
     if func.is_ssa {
-        mopt_global_wide_mov_ssa(func, alloc, &mut stats);
+        mopt_global_wide_mov_ssa(func, &mut stats);
     } else {
-        mopt_cross_block_mov_imm_post_ra(func, alloc, &mut stats);
+        mopt_cross_block_mov_imm_post_ra(func, &mut stats);
     }
-    compact_nops(func, alloc);
+    compact_nops(func);
 
     // Pass 2: Zero-allocation intra-MBB redundant load elimination & store-to-load forwarding.
     let loads_before = stats.loads_forwarded;
     mopt_redundant_loads(func, &mut stats);
-    compact_nops(func, alloc);
+    compact_nops(func);
     if stats.loads_forwarded > loads_before {
-        mopt_post_load_forward_cleanup(func, alloc, &mut stats);
-        compact_nops(func, alloc);
+        mopt_post_load_forward_cleanup(func, &mut stats);
+        compact_nops(func);
     }
 
     // Pass 3: Intra-MBB `Ldp`/`Stp` pairing and zero-offset post-index writeback fusion.
@@ -264,19 +262,19 @@ pub fn optimize_mfunc<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> MOptStats {
     if !func.is_ssa {
         super::pair_accesses::pair_accesses(func, &mut stats);
         if stats.pairs_formed != 0 {
-            compact_nops(func, alloc);
+            compact_nops(func);
         }
     }
     mopt_fuse_post_index(func, &mut stats);
-    compact_nops(func, alloc);
+    compact_nops(func);
 
     // Pass 4: Trampoline threading, conditional branch inversion, fallthrough `B` elision,
     // short edge-split block relocation, unreachable empty block pruning, and CFG rebuild.
-    mopt_branch_opt(func, alloc, &mut stats);
+    mopt_branch_opt(func, &mut stats);
 
     // Pass 5 (post-RA only): Apple Silicon macro-op fusion `add/sub + cbz/cbnz` -> `adds/subs + b.eq/b.ne`.
     if !func.is_ssa {
-        mopt_fuse_addsub_cbz_post_ra(func, alloc, &mut stats);
+        mopt_fuse_addsub_cbz_post_ra(func, &mut stats);
     }
 
     stats
@@ -287,7 +285,7 @@ pub fn optimize_mfunc<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> MOptStats {
 // -----------------------------------------------------------------------------
 
 #[inline]
-fn has_volatile_note(func: &MFunc<'_>, idx: usize) -> bool {
+fn has_volatile_note(func: &MFunc, idx: usize) -> bool {
     let mut cur = note_at(func, idx);
     for _ in 0..func.notes().len() {
         if cur == NO_NOTE {
@@ -305,13 +303,13 @@ fn has_volatile_note(func: &MFunc<'_>, idx: usize) -> bool {
 }
 
 #[inline]
-fn is_volatile_inst(func: &MFunc<'_>, idx: usize) -> bool {
+fn is_volatile_inst(func: &MFunc, idx: usize) -> bool {
     has_flag(func, idx, MInstFlags::VOLATILE) || has_volatile_note(func, idx)
 }
 
 /// True iff instruction `idx` is pinned, volatile, a memory barrier, or noted.
 #[inline]
-pub(super) fn is_protected(func: &MFunc<'_>, idx: usize) -> bool {
+pub(super) fn is_protected(func: &MFunc, idx: usize) -> bool {
     let fl = flags_at(func, idx);
     fl.contains(MInstFlags::PINNED) || fl.contains(MInstFlags::VOLATILE)
         || fl.contains(MInstFlags::MEM_BARRIER) || note_at(func, idx) != NO_NOTE
@@ -319,7 +317,7 @@ pub(super) fn is_protected(func: &MFunc<'_>, idx: usize) -> bool {
 
 /// Replaces a non-protected instruction at `idx` with a clean removable `MOp::Nop`.
 #[inline]
-pub(super) fn mark_deleted(func: &mut MFunc<'_>, idx: usize) {
+pub(super) fn mark_deleted(func: &mut MFunc, idx: usize) {
     if idx < func.ops.len() {
         set(&mut func.ops, idx, MOp::Nop);
         set(&mut func.flags, idx, MInstFlags::NONE);
@@ -340,7 +338,7 @@ const fn is_control_or_call(op: &MOp) -> bool {
 
 /// True if `idx` is a call, memory barrier, trap-capable barrier, or opaque barrier `RawWord`.
 #[inline]
-fn is_call_or_mem_barrier(func: &MFunc<'_>, idx: usize) -> bool {
+fn is_call_or_mem_barrier(func: &MFunc, idx: usize) -> bool {
     let fl = flags_at(func, idx);
     fl.contains(MInstFlags::CALL)
         || fl.contains(MInstFlags::MEM_BARRIER)
@@ -379,7 +377,7 @@ const fn raw_mask_hits_reg(gpr_mask: u32, fp_mask: u32, reg: MReg) -> bool {
 }
 
 /// Add implicit clobbers to the allocator's explicit register definitions.
-pub(super) fn inst_defines_reg(func: &MFunc<'_>, idx: usize, reg: MReg) -> bool {
+pub(super) fn inst_defines_reg(func: &MFunc, idx: usize, reg: MReg) -> bool {
     if !is_trackable_reg(reg) {
         return false;
     }
@@ -406,7 +404,7 @@ fn op_reads_reg(op: &MOp, copy_pairs: &[(MReg, MReg)], reg: MReg) -> bool {
 
 /// Calls and indirect branches conservatively read every trackable register.
 /// Returns use the function's ABI live set, including LR and SP.
-fn inst_uses_reg(func: &MFunc<'_>, idx: usize, reg: MReg) -> bool {
+fn inst_uses_reg(func: &MFunc, idx: usize, reg: MReg) -> bool {
     if !is_trackable_reg(reg) {
         return false;
     }
@@ -437,7 +435,7 @@ fn addr_uses_reg(addr: AddrMode, reg: MReg) -> bool {
 }
 
 #[inline]
-pub(super) fn inst_touches_reg(func: &MFunc<'_>, idx: usize, reg: MReg) -> bool {
+pub(super) fn inst_touches_reg(func: &MFunc, idx: usize, reg: MReg) -> bool {
     inst_defines_reg(func, idx, reg) || inst_uses_reg(func, idx, reg)
 }
 
@@ -480,15 +478,15 @@ fn inc_op_vreg_counts(op: &MOp, copy_pairs: &[(MReg, MReg)], counts: &mut [u32],
     }
 }
 
-fn vreg_counters<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, u32> {
+fn vreg_counters(func: &MFunc) -> alloc::vec::Vec<u32> {
     if !func.is_ssa || func.vreg_class().is_empty() {
-        return guard_scratch(Vec::new(), alloc);
+        return Vec::new();
     }
-    scratch_vec(Vec::from_iter(core::iter::repeat_n(0u32, func.vreg_class().len())), alloc)
+    Vec::from_iter(core::iter::repeat_n(0u32, func.vreg_class().len()))
 }
 
-fn compute_vreg_counts<'a>(func: &MFunc<'_>, alloc: Alloc<'a>, role: VRegRole) -> ScratchVecGuard<'a, u32> {
-    let mut counts = vreg_counters(func, alloc);
+fn compute_vreg_counts(func: &MFunc, role: VRegRole) -> alloc::vec::Vec<u32> {
+    let mut counts = vreg_counters(func);
     if counts.is_empty() {
         return counts;
     }
@@ -498,12 +496,11 @@ fn compute_vreg_counts<'a>(func: &MFunc<'_>, alloc: Alloc<'a>, role: VRegRole) -
     counts
 }
 
-fn compute_vreg_defs_and_uses<'a>(
-    func: &MFunc<'_>,
-    alloc: Alloc<'a>,
-) -> (ScratchVecGuard<'a, u32>, ScratchVecGuard<'a, u32>) {
-    let mut defs = vreg_counters(func, alloc);
-    let mut uses = vreg_counters(func, alloc);
+fn compute_vreg_defs_and_uses(
+    func: &MFunc,
+) -> (alloc::vec::Vec<u32>, alloc::vec::Vec<u32>) {
+    let mut defs = vreg_counters(func);
+    let mut uses = vreg_counters(func);
     if !defs.is_empty() {
         for op in func.ops.iter() {
             inc_op_vreg_counts(op, &func.copy_pairs, defs.as_mut_slice(), VRegRole::Def);
@@ -863,7 +860,7 @@ fn inc_op_vreg_uses(op: &MOp, copy_pairs: &[(MReg, MReg)], counts: &mut [u32]) {
 /// True iff `reg` is provably dead immediately after `after_idx` (checked up to `block_end`, or
 /// globally across the function via `vreg_uses` when `func.is_ssa == true`).
 fn is_reg_dead_after(
-    func: &MFunc<'_>,
+    func: &MFunc,
     block_end: usize,
     after_idx: usize,
     reg: MReg,
@@ -951,13 +948,13 @@ const fn cond_only_z(cond: MCond) -> bool {
 /// Virtual flag uses are block-local, but physical NZCV can pass through any
 /// number of blocks. Seed reads before the first write (including ADC/SBC)
 /// and propagate backwards through blocks with no intervening definition.
-fn nzcv_live_out<'a>(func: &mut MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, bool> {
-    let mut pending = guard_scratch(Vec::new(), alloc);
+fn nzcv_live_out(func: &mut MFunc) -> alloc::vec::Vec<bool> {
+    let mut pending = Vec::new();
     for &blk in func.block_order.iter() {
         for i in func.block_inst_range(blk) {
             let op = op_at(func, i);
             if op.reads_flags() {
-                pending.0.push(blk);
+                pending.push(blk);
                 break;
             }
             if op.writes_flags() {
@@ -967,16 +964,16 @@ fn nzcv_live_out<'a>(func: &mut MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<
     }
     let n = func.block_insts.len();
     if pending.is_empty() {
-        return guard_scratch(Vec::new(), alloc);
+        return Vec::new();
     }
     if has_indirect_or_unwind_cfg(func) {
-        return scratch_vec(Vec::from_iter(core::iter::repeat_n(true, n)), alloc);
+        return Vec::from_iter(core::iter::repeat_n(true, n));
     }
     if func.block_preds_off.len() != n + 1 {
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
     }
-    let mut live = { scratch_vec(Vec::from_iter(core::iter::repeat_n(false, n)), alloc) };
-    while let Some(blk) = pending.0.pop() {
+    let mut live = { Vec::from_iter(core::iter::repeat_n(false, n)) };
+    while let Some(blk) = pending.pop() {
         for &pred in func.block_preds(blk) {
             let p = to_idx(pred.0);
             if at(live.as_slice(), p, true) {
@@ -989,7 +986,7 @@ fn nzcv_live_out<'a>(func: &mut MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<
                 .take_while(|op| !op.is_conditional_branch())
                 .any(|op| op.writes_flags());
             if !killed {
-                { pending.0.push(pred); }
+                { pending.push(pred); }
             }
         }
     }
@@ -999,7 +996,7 @@ fn nzcv_live_out<'a>(func: &mut MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<
 /// Checks whether every consumer of the NZCV flags written at `flag_writer_idx` in
 /// `(flag_writer_idx + 1)..block_end` satisfies `cond_ok`, with at least one in-block consumer.
 fn flags_consumers_satisfy(
-    func: &MFunc<'_>,
+    func: &MFunc,
     flag_writer_idx: usize,
     block_end: usize,
     cond_ok: fn(MCond) -> bool,
@@ -1066,14 +1063,14 @@ impl GlobalImmEntry {
     }
 }
 
-fn single_def_gpr(func: &MFunc<'_>, defs: &[u32], vi: usize) -> bool {
+fn single_def_gpr(func: &MFunc, defs: &[u32], vi: usize) -> bool {
     at(defs, vi, 0) == 1 && func.vreg_class().get(vi).copied().is_some_and(VRegClass::is_gpr)
 }
 
 // Both scans use the pre-hoist counts. Newly allocated VRegs are outside
 // `defs` and therefore cannot qualify as original definitions.
 fn global_imm_candidate(
-    func: &MFunc<'_>,
+    func: &MFunc,
     i: usize,
     defs: &[u32],
     uses: &[u32],
@@ -1091,7 +1088,7 @@ fn global_imm_candidate(
     Some((vi, if wide { imm } else { imm & 0xffff_ffff }, wide))
 }
 
-fn rewrite_vreg_uses(func: &mut MFunc<'_>, remap: &[u32]) {
+fn rewrite_vreg_uses(func: &mut MFunc, remap: &[u32]) {
     for op in func.ops.iter_mut() {
         remap_op_vreg_uses(op, &mut func.copy_pairs, remap);
     }
@@ -1100,9 +1097,8 @@ fn rewrite_vreg_uses(func: &mut MFunc<'_>, remap: &[u32]) {
 /// Pass 0a (SSA only): hoists frequent (`count >= 2`) or in-loop (`cost >= 3`) multi-instruction
 /// `MovImm` constants (`cost >= 2`, up to [`MAX_HOISTED_IMMS`]) into `entry_blk = block_order[0]`,
 /// replacing all duplicate single-def `VReg`s across the entire function (including `copy_pairs`).
-fn cse_global_multi_inst_mov_imm<'a>(
-    func: &mut MFunc<'a>,
-    alloc: Alloc<'a>,
+fn cse_global_multi_inst_mov_imm(
+    func: &mut MFunc,
     stats: &mut MOptStats,
 ) {
     if !func.is_ssa || func.vreg_class().is_empty() {
@@ -1118,10 +1114,10 @@ fn cse_global_multi_inst_mov_imm<'a>(
     let n_order = func.block_order.len();
 
     // Build `block_pos[blk]` and detect loop blocks + any back-edge into `entry_blk`.
-    let mut block_pos = { scratch_vec(Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)), alloc) };
-    let mut in_loop = { scratch_vec(Vec::with_capacity(num_blocks), alloc) };
+    let mut block_pos = { Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)) };
+    let mut in_loop = { Vec::with_capacity(num_blocks) };
     for b in 0..num_blocks {
-        in_loop.0.push(func.block_align16.get(b).copied().unwrap_or(false));
+        in_loop.push(func.block_align16.get(b).copied().unwrap_or(false));
     }
     for (ord_pos, &blk) in func.block_order.iter().enumerate() {
         let bi = to_idx(blk.0);
@@ -1151,7 +1147,7 @@ fn cse_global_multi_inst_mov_imm<'a>(
         }
     }
 
-    let (def_counts, use_counts) = compute_vreg_defs_and_uses(func, alloc);
+    let (def_counts, use_counts) = compute_vreg_defs_and_uses(func);
 
     // Count multi-instruction `MovImm` candidates in deterministic encounter order (no HashMap).
     let mut table = [GlobalImmEntry::EMPTY; GLOBAL_IMM_TABLE_CAP];
@@ -1250,7 +1246,7 @@ fn cse_global_multi_inst_mov_imm<'a>(
     }
 
     // Record `old_v -> hoisted_v` remap and delete all matching original `MovImm` instructions.
-    let mut remap = { scratch_vec(Vec::from_iter(core::iter::repeat_n(u32::MAX, func.vreg_class().len())), alloc) };
+    let mut remap = { Vec::from_iter(core::iter::repeat_n(u32::MAX, func.vreg_class().len())) };
     for ord_pos in 0..n_order {
         let Some(&blk) = func.block_order.get(ord_pos) else {
             continue;
@@ -1307,19 +1303,19 @@ fn cse_global_multi_inst_mov_imm<'a>(
 /// whenever both `d` and `s` are single-def and EVERY use of `V(d)` across the entire function
 /// strictly reads at most the low 32 bits (never in `ParallelCopy`, never as a memory address
 /// base/index, never 64-bit, never in a protected instruction).
-fn mopt_dead_narrow32_mov_ssa<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptStats) {
-    elide_ssa_moves(func, alloc, stats, CopyKind::Narrow32);
+fn mopt_dead_narrow32_mov_ssa(func: &mut MFunc, stats: &mut MOptStats) {
+    elide_ssa_moves(func, stats, CopyKind::Narrow32);
 }
 
 /// Pass 1m (SSA only): Whole-function pure wide-`Mov` (`Mov { dst: V(d), src: V(s), wide: true }`)
 /// copy elimination across basic blocks when both `V(d)` and `V(s)` are single-def, non-phi
 /// (`!is_phi`) GPR `VReg`s. Eliminates cross-block copies left behind after
 /// `peephole_known_zero_upper32` upgrades zero-upper-32 `u32 -> u64` widens to `wide: true`.
-fn mopt_global_wide_mov_ssa<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptStats) {
-    elide_ssa_moves(func, alloc, stats, CopyKind::Wide);
+fn mopt_global_wide_mov_ssa(func: &mut MFunc, stats: &mut MOptStats) {
+    elide_ssa_moves(func, stats, CopyKind::Wide);
 }
 
-fn mark_narrow_move_eligibility(func: &MFunc<'_>, eligible: &mut [bool]) {
+fn mark_narrow_move_eligibility(func: &MFunc, eligible: &mut [bool]) {
     for j in 0..func.ops.len() {
         let op = op_at(func, j);
         if matches!(op, MOp::Nop) {
@@ -1338,7 +1334,7 @@ fn mark_narrow_move_eligibility(func: &MFunc<'_>, eligible: &mut [bool]) {
     }
 }
 
-fn exclude_phi_destinations(func: &MFunc<'_>, eligible: &mut [bool]) {
+fn exclude_phi_destinations(func: &MFunc, eligible: &mut [bool]) {
     for op in func.ops.iter() {
         if matches!(op, MOp::ParallelCopy { .. }) {
             visit_op_vreg_defs(op, &func.copy_pairs, |vi| {
@@ -1348,9 +1344,8 @@ fn exclude_phi_destinations(func: &MFunc<'_>, eligible: &mut [bool]) {
     }
 }
 
-fn elide_ssa_moves<'a>(
-    func: &mut MFunc<'a>,
-    alloc: Alloc<'a>,
+fn elide_ssa_moves(
+    func: &mut MFunc,
     stats: &mut MOptStats,
     kind: CopyKind,
 ) {
@@ -1358,15 +1353,15 @@ fn elide_ssa_moves<'a>(
         return;
     }
     let n_vregs = func.vreg_class().len();
-    let def_counts = compute_vreg_counts(func, alloc, VRegRole::Def);
-    let mut eligible = { scratch_vec(Vec::from_iter(core::iter::repeat_n(true, n_vregs)), alloc) };
+    let def_counts = compute_vreg_counts(func, VRegRole::Def);
+    let mut eligible = { Vec::from_iter(core::iter::repeat_n(true, n_vregs)) };
     match kind {
         CopyKind::Narrow32 => mark_narrow_move_eligibility(func, eligible.as_mut_slice()),
         CopyKind::Wide => exclude_phi_destinations(func, eligible.as_mut_slice()),
     }
     let want_wide = kind == CopyKind::Wide;
 
-    let mut remap = { scratch_vec(Vec::from_iter(core::iter::repeat_n(u32::MAX, n_vregs)), alloc) };
+    let mut remap = { Vec::from_iter(core::iter::repeat_n(u32::MAX, n_vregs)) };
     let mut elided_any = false;
     for i in 0..func.ops.len() {
         if is_protected(func, i) {
@@ -1448,7 +1443,7 @@ impl ImmCseSlot {
         set(table, target, self);
     }
 
-    fn clobber(table: &mut [Self], func: &MFunc<'_>, i: usize, clear_all: bool) {
+    fn clobber(table: &mut [Self], func: &MFunc, i: usize, clear_all: bool) {
         for slot in table {
             if clear_all || (slot.valid && inst_defines_reg(func, i, slot.reg)) {
                 slot.valid = false;
@@ -1459,18 +1454,18 @@ impl ImmCseSlot {
 
 /// Per-block tracker of GPRs (`PReg::Gpr(0..=30)` and SSA `VReg`s) whose upper 32 bits
 /// (`bits 32..63`) are provably zero. Uses a generation stamp for O(1) per-block resets.
-struct ZeroUpper32<'a> {
+struct ZeroUpper32 {
     phys_mask: u32,
-    vreg_gen: ScratchVecGuard<'a, u32>,
+    vreg_gen: alloc::vec::Vec<u32>,
     cur_gen: u32,
 }
 
-impl<'a> ZeroUpper32<'a> {
-    fn new(func: &MFunc<'_>, alloc: Alloc<'a>) -> Self {
+impl ZeroUpper32 {
+    fn new(func: &MFunc) -> Self {
         let vreg_gen = if func.is_ssa && !func.vreg_class().is_empty() {
-            scratch_vec(Vec::from_iter(core::iter::repeat_n(0u32, func.vreg_class().len())), alloc)
+            Vec::from_iter(core::iter::repeat_n(0u32, func.vreg_class().len()))
         } else {
-            guard_scratch(Vec::new(), alloc)
+            Vec::new()
         };
         Self { phys_mask: 0, vreg_gen, cur_gen: 0 }
     }
@@ -1520,13 +1515,13 @@ impl<'a> ZeroUpper32<'a> {
 /// `MovImm` CSE, wide and narrow-32 local copy propagation, `SubImm #1`+`Csinc` commute,
 /// `SubImm`-into-`CmpImm` fusion, flag fusion, `Ubfm` LSR+UBFX fusion, and single-use shift-into-
 /// ALU fusion (works identically on both SSA `VReg`s and post-RA `PReg`s).
-fn mopt_peepholes_and_cse<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptStats) {
-    let (vreg_defs, mut vreg_uses) = compute_vreg_defs_and_uses(func, alloc);
-    let flags_out = nzcv_live_out(func, alloc);
-    let mut zero_hi = ZeroUpper32::new(func, alloc);
-    let mut live_after = guard_scratch(Vec::new(), alloc);
+fn mopt_peepholes_and_cse(func: &mut MFunc, stats: &mut MOptStats) {
+    let (vreg_defs, mut vreg_uses) = compute_vreg_defs_and_uses(func);
+    let flags_out = nzcv_live_out(func);
+    let mut zero_hi = ZeroUpper32::new(func);
+    let mut live_after = Vec::new();
     let live_out_gprs = if !func.is_ssa {
-        compute_post_ra_live_out_gprs(func, alloc)
+        compute_post_ra_live_out_gprs(func)
     } else {
         None
     };
@@ -1618,7 +1613,7 @@ fn mopt_peepholes_and_cse<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mu
 /// Post-RA (`!func.is_ssa`) intra-MBB dead 32-bit truncation elision: deletes an unpinned,
 /// noteless `mov wR, wR` when the upper half of R is dead after the move.
 fn peephole_dead_narrow32_mov_post_ra(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     stats: &mut MOptStats,
@@ -1670,13 +1665,12 @@ fn peephole_dead_narrow32_mov_post_ra(
 /// Lightweight per-block cleanup run after Pass 2 whenever `mopt_redundant_loads` forwarded at
 /// least one load into a `Mov`: elides any dead `mov wR, wR` (e.g. from `str wR -> ldr wR`) and
 /// locally propagates forwarded `Mov`s.
-fn mopt_post_load_forward_cleanup<'a>(
-    func: &mut MFunc<'a>,
-    alloc: Alloc<'a>,
+fn mopt_post_load_forward_cleanup(
+    func: &mut MFunc,
     stats: &mut MOptStats,
 ) {
-    let mut vreg_uses = compute_vreg_counts(func, alloc, VRegRole::Use);
-    let mut zero_hi = ZeroUpper32::new(func, alloc);
+    let mut vreg_uses = compute_vreg_counts(func, VRegRole::Use);
+    let mut zero_hi = ZeroUpper32::new(func);
     for bi in 0..func.block_order.len() {
         let Some((_, start, end)) = ordered_block_range(func, bi) else {
             continue;
@@ -1692,10 +1686,10 @@ fn mopt_post_load_forward_cleanup<'a>(
 /// and upgrades `Mov { dst != src, wide: false }` with zero-upper-32 `src` to `wide: true` so wide
 /// copy-propagation and RA coalescing can eliminate it in both SSA and post-RA.
 fn peephole_known_zero_upper32(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
-    state: &mut ZeroUpper32<'_>,
+    state: &mut ZeroUpper32,
     vreg_uses: &mut [u32],
     stats: &mut MOptStats,
 ) {
@@ -1884,7 +1878,7 @@ fn peephole_known_zero_upper32(
 }
 
 fn peephole_mov_imm_cse(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     vreg_uses: &mut [u32],
@@ -1944,7 +1938,7 @@ enum CopyKind {
 }
 
 fn peephole_local_copy_prop(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     vreg_uses: &mut [u32],
@@ -2040,7 +2034,7 @@ fn peephole_local_copy_prop(
 /// matching `CmpImm { rn: cinc_rd, imm12: 0 }` follows whose consumers inspect ONLY `Z` (`Eq`/`Ne`),
 /// upgrades the sunk `SubImm` to `sets_flags: true` and deletes `CmpImm`.
 fn peephole_commute_sub1_csinc(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     flags_local: bool,
@@ -2140,7 +2134,7 @@ fn peephole_commute_sub1_csinc(
 /// `CmpImm`'s site ONLY when **`dst != rn`** (mandatory: when `dst == rn`, `sub rn, rn, #imm`
 /// mutates `rn` BEFORE `cmp rn, #imm`, so `cmp` compares `old_rn - imm` against `imm`!).
 fn peephole_sink_sub_into_cmp(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     vreg_uses: &mut [u32],
@@ -2185,7 +2179,7 @@ fn peephole_sink_sub_into_cmp(
 /// Protected instructions still participate in barrier and register checks.
 #[inline]
 fn scan_peephole<T>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     i: usize,
     end: usize,
     candidate: impl Fn(usize, MOp) -> Option<T>,
@@ -2215,7 +2209,7 @@ enum ZeroCmpUse {
 }
 
 fn find_zero_cmp(
-    func: &MFunc<'_>,
+    func: &MFunc,
     i: usize,
     end: usize,
     reg: MReg,
@@ -2246,7 +2240,7 @@ fn find_zero_cmp(
 }
 
 /// Prepare the flag-setting form without altering the producer until the consumer is verified.
-fn addsub_setting_flags(func: &MFunc<'_>, i: usize) -> Option<(MOp, MReg, MReg, bool)> {
+fn addsub_setting_flags(func: &MFunc, i: usize) -> Option<(MOp, MReg, MReg, bool)> {
     if is_protected(func, i) || vflag_def_at(func, i) != NO_VFLAG || vflag_use_at(func, i) != NO_VFLAG {
         return None;
     }
@@ -2271,7 +2265,7 @@ fn addsub_setting_flags(func: &MFunc<'_>, i: usize) -> Option<(MOp, MReg, MReg, 
 /// downstream flag consumers in the block read ONLY `N`/`Z` (`Eq`/`Ne`/`Mi`/`Pl`), accurately
 /// transferring `vflag_def`.
 fn peephole_fuse_addsub_cmp_zero(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     vreg_uses: &mut [u32],
@@ -2297,7 +2291,7 @@ fn peephole_fuse_addsub_cmp_zero(
 }
 
 #[inline]
-fn fusion_barrier(func: &MFunc<'_>, j: usize, op: MOp) -> bool {
+fn fusion_barrier(func: &MFunc, j: usize, op: MOp) -> bool {
     is_control_or_call(&op)
         || is_call_or_mem_barrier(func, j)
         || matches!(op, MOp::RawWord { .. } | MOp::ParallelCopy { .. })
@@ -2305,7 +2299,7 @@ fn fusion_barrier(func: &MFunc<'_>, j: usize, op: MOp) -> bool {
 
 /// Moving a producer into its consumer must preserve the source and skip no use of the result.
 #[inline]
-fn stops_fusion(func: &MFunc<'_>, j: usize, op: MOp, tmp: MReg, src: MReg) -> bool {
+fn stops_fusion(func: &MFunc, j: usize, op: MOp, tmp: MReg, src: MReg) -> bool {
     fusion_barrier(func, j, op)
         || inst_touches_reg(func, j, tmp)
         || inst_defines_reg(func, j, src)
@@ -2313,7 +2307,7 @@ fn stops_fusion(func: &MFunc<'_>, j: usize, op: MOp, tmp: MReg, src: MReg) -> bo
 
 #[inline]
 fn last_fusion_use(
-    func: &MFunc<'_>,
+    func: &MFunc,
     end: usize,
     j: usize,
     tmp: MReg,
@@ -2329,7 +2323,7 @@ fn last_fusion_use(
 /// The prospective consumer still contributes one use of an SSA temporary.
 #[inline]
 fn fusion_tmp_dead(
-    func: &MFunc<'_>,
+    func: &MFunc,
     end: usize,
     j: usize,
     tmp: MReg,
@@ -2344,7 +2338,7 @@ fn fusion_tmp_dead(
 
 #[inline]
 fn apply_fusion(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     i: usize,
     j: usize,
     fused: MOp,
@@ -2363,7 +2357,7 @@ fn apply_fusion(
 /// (`ubfx rd2, rd, #lsb, #w`, i.e. `imms >= immr`) into a single `Ubfm` when
 /// `sh + lsb + w <= width` and `rd` is dead after the `ubfx` (or `rd == rd2`).
 fn peephole_fuse_lsr_ubfx(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     vreg_uses: &mut [u32],
@@ -2480,7 +2474,7 @@ impl AluInput {
 
 /// Both input forms need block live-out information after register allocation.
 fn fuse_alu_input(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     i: usize,
     end: usize,
     input: AluInput,
@@ -2510,10 +2504,10 @@ fn fuse_alu_input(
 /// `LogicalReg`, swapping `rn`/`rm` for commutative `AddReg` and non-inverting `LogicalReg`),
 /// deleting the shift instruction.
 fn peephole_fuse_shift_into_alu(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
-    zero_hi: &ZeroUpper32<'_>,
+    zero_hi: &ZeroUpper32,
     vreg_defs: &[u32],
     live_out_mask: Option<u32>,
     vreg_uses: &mut [u32],
@@ -2561,7 +2555,7 @@ fn peephole_fuse_shift_into_alu(
 /// (`shift: None`), producing `AddExt`/`SubExt` (`add/sub xD, xN, wM, uxtb/uxth/uxtw`) and
 /// deleting the extend instruction.
 fn peephole_fuse_uxt_into_addsub(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     live_out_mask: Option<u32>,
@@ -2604,7 +2598,7 @@ fn plain_add_operand(op: MOp, tmp: MReg) -> Option<(MReg, MReg, bool, bool)> {
 /// `N`/`Z` (since `adds x, (-y)` and `subs x, y` differ on `C` when `y == 0` and on `V` when
 /// `y == INT_MIN`).
 fn peephole_fuse_neg_add(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     flags_local: bool,
@@ -2654,7 +2648,7 @@ fn peephole_fuse_neg_add(
 /// Sound for both 32-bit and 64-bit `cset` widths because `csinc zr, zr` always yields `0` or `1`
 /// across all 64 bits.
 fn peephole_fuse_cset_add(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     vreg_uses: &mut [u32],
@@ -2700,7 +2694,7 @@ fn peephole_fuse_cset_add(
 
 /// Returns `true` iff `func` contains indirect jumps (`AdrTable`/`Br`) or jump-table/unwind notes
 /// that introduce implicit CFG edges not captured by `func.block_succs`/`block_preds`.
-fn has_indirect_or_unwind_cfg(func: &MFunc<'_>) -> bool {
+fn has_indirect_or_unwind_cfg(func: &MFunc) -> bool {
     func.ops.iter().any(|op| matches!(*op, MOp::AdrTable { .. } | MOp::Br { .. }))
         || func.notes().iter().any(|note| {
             matches!(note.kind, MNoteKind::JumpTableAnchor { .. } | MNoteKind::Unwind { .. })
@@ -2769,10 +2763,9 @@ fn live_before_gprs(op: &MOp, live_in: &[u32], ret_mask: u32, mut live: u32) -> 
 /// Computes exact post-RA `live_out` 31-GPR bitmasks (`x0..=x30`) for every block in `func`,
 /// returning `None` if `func.is_ssa`, if indirect/unwind CFG edges exist, or if the backward
 /// fixed point does not converge within `MAX_LIVENESS_ITERS`.
-fn compute_post_ra_live_out_gprs<'a>(
-    func: &mut MFunc<'a>,
-    alloc: Alloc<'a>,
-) -> Option<ScratchVecGuard<'a, u32>> {
+fn compute_post_ra_live_out_gprs(
+    func: &mut MFunc,
+) -> Option<alloc::vec::Vec<u32>> {
     if func.is_ssa || has_indirect_or_unwind_cfg(func) {
         return None;
     }
@@ -2781,11 +2774,11 @@ fn compute_post_ra_live_out_gprs<'a>(
         return None;
     }
     if func.block_succs_off.len() != num_blocks + 1 {
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
     }
 
-    let mut live_in = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u32, num_blocks)), alloc) };
-    let mut live_out = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u32, num_blocks)), alloc) };
+    let mut live_in = { Vec::from_iter(core::iter::repeat_n(0u32, num_blocks)) };
+    let mut live_out = { Vec::from_iter(core::iter::repeat_n(0u32, num_blocks)) };
 
     let ret_mask = (func.ret_live_gprs & ALL_GPRS_MASK) | (1u32 << 30);
     for _ in 0..MAX_LIVENESS_ITERS {
@@ -2822,7 +2815,7 @@ fn compute_post_ra_live_out_gprs<'a>(
 /// instruction `after_idx` in the block `[_, end)`, using exact block `live_out_mask` when
 /// available (properly guarding mid-block conditional branches).
 fn is_gpr_dead_after_with_liveout(
-    func: &MFunc<'_>,
+    func: &MFunc,
     end: usize,
     after_idx: usize,
     reg: MReg,
@@ -2876,7 +2869,7 @@ fn is_gpr_dead_after_with_liveout(
 /// Transfer for local copy elimination. Unlike CFG liveness, only the union
 /// of successor masks is available, so each conditional edge adds that union.
 fn step_gpr_liveness_backward(
-    func: &MFunc<'_>,
+    func: &MFunc,
     idx: usize,
     mut live: u32,
     live_out_bits: u32,
@@ -2914,7 +2907,7 @@ fn step_gpr_liveness_backward(
 /// so unsigned `Ls` (`C == 0 || Z == 1`) holds iff `rn == 0` and unsigned `Hi` (`C == 1 && Z == 0`)
 /// holds iff `rn != 0`.
 fn peephole_fuse_cmp_zero_branch(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     vreg_uses: &mut [u32],
@@ -2996,7 +2989,7 @@ fn peephole_fuse_cmp_zero_branch(
 /// Pass 1k: Folds `MovImm { dst: k, imm: 0 | 1 }` feeding `Csel` into `Csel(..., Xzr)` (for `0`)
 /// or `Csinc(..., Xzr)` (for `1`), deleting `MovImm` when `k` becomes provably dead.
 fn peephole_fold_const_csel(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     live_out_mask: Option<u32>,
@@ -3084,7 +3077,7 @@ fn known_imm(table: &[ImmCseSlot], reg: MReg) -> Option<ImmCseSlot> {
 /// `Mov { dst, src, wide: true }` chains (e.g. `mov x2, #1; mov x16, x2; mov x0, x16` ->
 /// `mov x0, #1`) and sweeps any newly dead `MovImm`/`Mov` instructions using exact `live_out_mask`.
 fn peephole_post_ra_const_copy_prop(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     live_out_mask: Option<u32>,
@@ -3190,16 +3183,16 @@ fn rewrite_pure_single_gpr_dst(mut op: MOp, new_dst: MReg) -> Option<(MReg, MOp)
 /// pointer increments (`add x6, x20, #1; mov x20, x6` -> `add x20, x20, #1`) immediately unlock
 /// post-index `[x20], #1` fusion.
 fn peephole_post_ra_backward_copy_fold(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     live_out_mask: Option<u32>,
-    live_after: &mut ScratchVecGuard<'_, u32>,
+    live_after: &mut alloc::vec::Vec<u32>,
     stats: &mut MOptStats,
 ) {
     let live_out_bits: u32 = live_out_mask.unwrap_or(ALL_GPRS_MASK);
     let mut live: u32 = live_out_bits;
-    {  live_after.0.resize(end.saturating_sub(start), ALL_GPRS_MASK); }
+    {  live_after.resize(end.saturating_sub(start), ALL_GPRS_MASK); }
     for i in (start..end).rev() {
         set(live_after.as_mut_slice(), i - start, live);
         live = step_gpr_liveness_backward(func, i, live, live_out_bits);
@@ -3219,7 +3212,7 @@ fn peephole_post_ra_backward_copy_fold(
 }
 
 fn fold_dead_source_copy(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     j: usize,
     r_a: MReg,
@@ -3264,7 +3257,7 @@ fn fold_dead_source_copy(
 /// whose sole remaining use before death is the value operand (`src`, never `addr`) of a matching
 /// narrow `Str(B1)` / `Str(B2)`.
 fn peephole_post_ra_uxtb_str(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     start: usize,
     end: usize,
     live_out_mask: Option<u32>,
@@ -3327,9 +3320,8 @@ fn peephole_post_ra_uxtb_str(
 /// when a block's CFG predecessors are all strictly earlier in `block_order`, its entry state is
 /// the intersection of its predecessors' exit states (exact copy for single-predecessor blocks).
 /// Any unprotected `MovImm { dst, imm, wide }` already guaranteed live in `dst` is deleted.
-fn mopt_cross_block_mov_imm_post_ra<'a>(
-    func: &mut MFunc<'a>,
-    alloc: Alloc<'a>,
+fn mopt_cross_block_mov_imm_post_ra(
+    func: &mut MFunc,
     stats: &mut MOptStats,
 ) {
     if func.is_ssa || has_indirect_or_unwind_cfg(func) {
@@ -3340,17 +3332,17 @@ fn mopt_cross_block_mov_imm_post_ra<'a>(
         return;
     }
     if func.block_preds_off.len() != num_blocks + 1 {
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
     }
 
-    let mut ord_pos = { scratch_vec(Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)), alloc) };
+    let mut ord_pos = { Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)) };
     for (pos, &blk) in func.block_order.iter().enumerate() {
         set(ord_pos.as_mut_slice(), to_idx(blk.0), u32_of(pos).unwrap_or(u32::MAX));
     }
 
     const EMPTY_TABLE: [ImmCseSlot; CROSS_BLOCK_IMM_SLOTS] =
         [ImmCseSlot::EMPTY; CROSS_BLOCK_IMM_SLOTS];
-    let mut exit_tables = { scratch_vec(Vec::from_iter(core::iter::repeat_n(EMPTY_TABLE, num_blocks)), alloc) };
+    let mut exit_tables = { Vec::from_iter(core::iter::repeat_n(EMPTY_TABLE, num_blocks)) };
 
     // Empty blocks still forward the intersection to their successors.
     for bi in 0..func.block_order.len() {
@@ -3596,7 +3588,7 @@ fn invalidate_slots_for_reg_def(table: &mut [LoadSlot; LOAD_SLOTS], def_reg: MRe
 
 /// Pass 2: intra-MBB redundant load elimination & store-to-load forwarding (strictly O(N), zero
 /// heap allocation via a fixed 32-slot stack table).
-fn mopt_redundant_loads(func: &mut MFunc<'_>, stats: &mut MOptStats) {
+fn mopt_redundant_loads(func: &mut MFunc, stats: &mut MOptStats) {
     for bi in 0..func.block_order.len() {
         let Some((_, start, end)) = ordered_block_range(func, bi) else {
             continue;
@@ -3778,7 +3770,7 @@ fn post_index_step(op: MOp, base: MReg) -> Option<i32> {
     Some(if matches!(op, MOp::SubImm { .. }) { -delta } else { delta })
 }
 
-fn mopt_fuse_post_index(func: &mut MFunc<'_>, stats: &mut MOptStats) {
+fn mopt_fuse_post_index(func: &mut MFunc, stats: &mut MOptStats) {
     for bi in 0..func.block_order.len() {
         let Some((_, start, end)) = ordered_block_range(func, bi) else {
             continue;
@@ -3879,7 +3871,7 @@ enum PassThrough {
 }
 
 /// A protected instruction, including a NOP, blocks both threading and pruning.
-fn pass_through(func: &MFunc<'_>, blk: MBlock) -> Option<PassThrough> {
+fn pass_through(func: &MFunc, blk: MBlock) -> Option<PassThrough> {
     func.block_insts.get(to_idx(blk.0))?;
     let (start, end) = block_range(func, blk);
     let mut result = PassThrough::Empty;
@@ -3902,7 +3894,7 @@ fn pass_through(func: &MFunc<'_>, blk: MBlock) -> Option<PassThrough> {
     Some(result)
 }
 
-fn pass_through_target(func: &MFunc<'_>, next_in_order: &[u32], blk: MBlock) -> Option<MBlock> {
+fn pass_through_target(func: &MFunc, next_in_order: &[u32], blk: MBlock) -> Option<MBlock> {
     match pass_through(func, blk)? {
         PassThrough::Jump(target) => Some(target),
         PassThrough::Empty => {
@@ -3912,7 +3904,7 @@ fn pass_through_target(func: &MFunc<'_>, next_in_order: &[u32], blk: MBlock) -> 
     }
 }
 
-fn thread_branch_target(func: &MFunc<'_>, next_in_order: &[u32], orig: MBlock) -> MBlock {
+fn thread_branch_target(func: &MFunc, next_in_order: &[u32], orig: MBlock) -> MBlock {
     let mut cur = orig;
     for _ in 0..MAX_THREAD_HOPS {
         let Some(next) = pass_through_target(func, next_in_order, cur) else {
@@ -3928,9 +3920,9 @@ fn thread_branch_target(func: &MFunc<'_>, next_in_order: &[u32], orig: MBlock) -
 
 /// Resolve targets in layout order so threading observes earlier rewrites.
 fn redirect_branches(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     stats: &mut MOptStats,
-    resolve: impl Fn(&MFunc<'_>, MBlock) -> MBlock,
+    resolve: impl Fn(&MFunc, MBlock) -> MBlock,
 ) -> bool {
     let mut changed = false;
     for bi in 0..func.block_order.len() {
@@ -3981,7 +3973,7 @@ const fn invert_cond_branch(op: MOp, new_target: MBlock) -> Option<MOp> {
 /// via zero or more empty / unprotected pass-through `B` blocks (bounded by `MAX_THREAD_HOPS`),
 /// without revisiting `forbid_blk`.
 fn fallthrough_reaches(
-    func: &MFunc<'_>,
+    func: &MFunc,
     next_in_order: &[u32],
     start_blk: MBlock,
     target: MBlock,
@@ -4009,7 +4001,7 @@ fn fallthrough_reaches(
 /// Returns `true` iff `blk` contains `1..=MAX_SECONDARY_CO_LOCATE_P_INSTS` non-NOP instructions
 /// and has no branch, terminator, or opaque `RawWord` instructions (a short pure fallthrough copy
 /// block that a secondary `S -> B T` block can co-locate immediately ahead of).
-fn is_short_pure_fallthrough_block(func: &MFunc<'_>, blk: MBlock) -> bool {
+fn is_short_pure_fallthrough_block(func: &MFunc, blk: MBlock) -> bool {
     let b = to_idx(blk.0);
     let Some(&(start_u, end_u)) = func.block_insts.get(b) else {
         return false;
@@ -4037,7 +4029,7 @@ fn is_short_pure_fallthrough_block(func: &MFunc<'_>, blk: MBlock) -> bool {
 }
 
 /// Last active instruction and its optional predecessor, ignoring NOPs.
-fn block_tail(func: &MFunc<'_>, blk: MBlock) -> Option<(usize, Option<usize>)> {
+fn block_tail(func: &MFunc, blk: MBlock) -> Option<(usize, Option<usize>)> {
     let (start, end) = block_range(func, blk);
     let mut last = None;
     for i in (start..end).rev() {
@@ -4053,7 +4045,7 @@ fn block_tail(func: &MFunc<'_>, blk: MBlock) -> Option<(usize, Option<usize>)> {
 
 /// Rebuilds `next_in_order` and `block_ord_pos` from the current `func.block_order`.
 fn refresh_order_maps(
-    func: &MFunc<'_>,
+    func: &MFunc,
     next_in_order: &mut [u32],
     block_ord_pos: &mut [u32],
 ) {
@@ -4082,7 +4074,7 @@ fn refresh_order_maps(
 
 /// Pass 4b helper: conditional-branch inversion over trailing `B` + redundant fallthrough `B` elision.
 fn mopt_branch_fold_fallthrough(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     next_in_order: &[u32],
     block_ord_pos: &[u32],
     stats: &mut MOptStats,
@@ -4193,7 +4185,7 @@ fn mopt_branch_fold_fallthrough(
     changed
 }
 
-fn block_has_protected_inst(func: &MFunc<'_>, blk: MBlock) -> bool {
+fn block_has_protected_inst(func: &MFunc, blk: MBlock) -> bool {
     let (start, end) = block_range(func, blk);
     (start..end).any(|i| is_protected(func, i))
 }
@@ -4240,9 +4232,8 @@ fn move_block_slice_before(
 /// Pass 4c helper: prunes unreachable empty / unprotected-trampoline blocks from `func.block_order`
 /// (never dropping `block_order[0]`, keeping every target/fallthrough reachable from any kept
 /// block), compacts NOPs, folds newly exposed fallthroughs, and rebuilds CFG CSRs.
-fn prune_unreachable_empty_blocks<'a>(
-    func: &mut MFunc<'a>,
-    alloc: Alloc<'a>,
+fn prune_unreachable_empty_blocks(
+    func: &mut MFunc,
     next_in_order: &mut [u32],
     block_ord_pos: &mut [u32],
     stats: &mut MOptStats,
@@ -4252,11 +4243,11 @@ fn prune_unreachable_empty_blocks<'a>(
         return false;
     }
     if func.block_succs_off.len() != num_blocks + 1 {
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
     }
 
-    let mut keep = { scratch_vec(Vec::from_iter(core::iter::repeat_n(false, num_blocks)), alloc) };
-    let mut worklist = { scratch_vec(Vec::with_capacity(func.block_order.len()), alloc) };
+    let mut keep = { Vec::from_iter(core::iter::repeat_n(false, num_blocks)) };
+    let mut worklist = { Vec::with_capacity(func.block_order.len()) };
 
     for (ord_pos, &blk) in func.block_order.iter().enumerate() {
         let b = to_idx(blk.0);
@@ -4265,16 +4256,16 @@ fn prune_unreachable_empty_blocks<'a>(
             && !at(keep.as_slice(), b, true)
         {
             set(keep.as_mut_slice(), b, true);
-            worklist.0.push(blk);
+            worklist.push(blk);
         }
     }
 
-    while let Some(cur) = worklist.0.pop() {
+    while let Some(cur) = worklist.pop() {
         for &succ in func.block_succs(cur) {
             let s = to_idx(succ.0);
             if s < num_blocks && !at(keep.as_slice(), s, true) {
                 set(keep.as_mut_slice(), s, true);
-                worklist.0.push(succ);
+                worklist.push(succ);
             }
         }
     }
@@ -4308,12 +4299,12 @@ fn prune_unreachable_empty_blocks<'a>(
 
     if write_pos < orig_len {
         { func.block_order.truncate(write_pos); }
-        compact_nops(func, alloc);
+        compact_nops(func);
         refresh_order_maps(func, next_in_order, block_ord_pos);
         if mopt_branch_fold_fallthrough(func, next_in_order, block_ord_pos, stats) {
-            compact_nops(func, alloc);
+            compact_nops(func);
         }
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         return true;
     }
     false
@@ -4332,7 +4323,7 @@ struct TailMergeCand {
 const _: () = assert!(core::mem::size_of::<TailMergeCand>() == 16);
 
 #[inline]
-fn tail_merge_prefix_eq(func: &MFunc<'_>, a: &TailMergeCand, b: &TailMergeCand) -> bool {
+fn tail_merge_prefix_eq(func: &MFunc, a: &TailMergeCand, b: &TailMergeCand) -> bool {
     if a.prefix_len != b.prefix_len || a.target != b.target {
         return false;
     }
@@ -4368,9 +4359,8 @@ fn tail_merge_canon_rank(c: &TailMergeCand, target_pos: u32) -> (u8, u32) {
 /// blocks (`1..=12` non-NOP ops ending in `MOp::B { target }`, or a matching `1..=11`-op pure
 /// fallthrough block immediately before `target`) into one canonical block, redirecting all
 /// branches targeting duplicates and clearing duplicate ops so Pass 4c prunes them.
-fn mopt_branch_tail_merge_post_ra<'a>(
-    func: &mut MFunc<'a>,
-    alloc: Alloc<'a>,
+fn mopt_branch_tail_merge_post_ra(
+    func: &mut MFunc,
     next_in_order: &[u32],
     block_ord_pos: &[u32],
     stats: &mut MOptStats,
@@ -4382,7 +4372,7 @@ fn mopt_branch_tail_merge_post_ra<'a>(
     }
 
     // Never redirect or delete a block targeted by a protected (`PINNED`/noted) branch.
-    let mut has_protected_ref = { scratch_vec(Vec::from_iter(core::iter::repeat_n(false, num_blocks)), alloc) };
+    let mut has_protected_ref = { Vec::from_iter(core::iter::repeat_n(false, num_blocks)) };
     for i in 0..func.ops.len() {
         if is_protected(func, i) {
             if let Some(target) = op_at(func, i).branch_target() {
@@ -4391,7 +4381,7 @@ fn mopt_branch_tail_merge_post_ra<'a>(
         }
     }
 
-    let mut cands = guard_scratch(Vec::new(), alloc);
+    let mut cands = Vec::new();
     for ord_pos in 1..n_order {
         let Some(&blk) = func.block_order.get(ord_pos) else {
             continue;
@@ -4456,7 +4446,7 @@ fn mopt_branch_tail_merge_post_ra<'a>(
         let Ok(prefix_len_u8) = u8::try_from(prefix_len) else {
             continue;
         };
-        cands.0.push(TailMergeCand {
+        cands.push(TailMergeCand {
             blk,
             ord_pos: ord_pos_u,
             target,
@@ -4471,8 +4461,8 @@ fn mopt_branch_tail_merge_post_ra<'a>(
     }
 
     // Group candidates by `target` in ascending `ord_pos` via an O(N) intrusive bucket list.
-    let mut first_for_target = { scratch_vec(Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)), alloc) };
-    let mut next_in_bucket = { scratch_vec(Vec::from_iter(core::iter::repeat_n(u32::MAX, cands.len())), alloc) };
+    let mut first_for_target = { Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)) };
+    let mut next_in_bucket = { Vec::from_iter(core::iter::repeat_n(u32::MAX, cands.len())) };
     for ci in (0..cands.len()).rev() {
         let Some(cand) = cands.as_slice().get(ci) else {
             continue;
@@ -4485,7 +4475,7 @@ fn mopt_branch_tail_merge_post_ra<'a>(
         }
     }
 
-    let mut redirect = { scratch_vec(Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)), alloc) };
+    let mut redirect = { Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)) };
     let mut merged_any = false;
 
     for t in 0..num_blocks {
@@ -4611,7 +4601,7 @@ enum Relocation {
 /// edge splitting only constrains the jump. Other moves also constrain the
 /// entire block, including metadata on skipped NOPs.
 fn short_jump(
-    func: &MFunc<'_>,
+    func: &MFunc,
     blk: MBlock,
     kind: Relocation,
 ) -> Option<(Option<usize>, usize, MBlock)> {
@@ -4668,7 +4658,7 @@ fn short_jump(
 
 /// Resolve a non-entry layout position and its immediate predecessor.
 fn layout_predecessor(
-    func: &MFunc<'_>,
+    func: &MFunc,
     positions: &[u32],
     blk: MBlock,
 ) -> Option<(usize, MBlock)> {
@@ -4681,7 +4671,7 @@ fn layout_predecessor(
 }
 
 fn relocation_candidate(
-    func: &MFunc<'_>,
+    func: &MFunc,
     positions: &[u32],
     entry: MBlock,
     src: usize,
@@ -4705,7 +4695,7 @@ fn relocation_candidate(
 /// unpinned block ending in an unprotected `MOp::B { target }` whose target sits at or before
 /// `max_pos` in `block_order` (a loop back-edge trampoline).
 fn is_short_backedge_trampoline(
-    func: &MFunc<'_>,
+    func: &MFunc,
     block_ord_pos: &[u32],
     blk: MBlock,
     max_pos: usize,
@@ -4727,7 +4717,7 @@ fn is_short_backedge_trampoline(
 /// before its fallthrough-free `Body`, then inverts `H` to `invert(cond_br) Exit` falling straight
 /// through into `Body`.
 fn mopt_branch_relocate_hot_loop_header_post_ra(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     entry_blk: MBlock,
     next_in_order: &mut [u32],
     block_ord_pos: &mut [u32],
@@ -4815,7 +4805,7 @@ fn mopt_branch_relocate_hot_loop_header_post_ra(
 }
 
 /// Returns `true` iff `blk`'s last non-NOP instruction is `MOp::Ret`.
-fn block_ends_with_ret(func: &MFunc<'_>, blk: MBlock) -> bool {
+fn block_ends_with_ret(func: &MFunc, blk: MBlock) -> bool {
     let (start, end) = block_range(func, blk);
     for i in (start..end).rev() {
         let op = op_at(func, i);
@@ -4838,7 +4828,7 @@ fn block_ends_with_ret(func: &MFunc<'_>, blk: MBlock) -> bool {
 ///    in `1..=first_ret_pos` closest to `T` (keeping `B T`), placing hot copy trampolines on the
 ///    same hot I-cache pages as their targets.
 fn mopt_branch_hoist_copy_trampoline_post_ra(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     entry_blk: MBlock,
     next_in_order: &mut [u32],
     block_ord_pos: &mut [u32],
@@ -4954,7 +4944,7 @@ fn mopt_branch_hoist_copy_trampoline_post_ra(
 /// relocates short edge-split blocks & distant back-edge trampolines (Pass 4d Phases 1–3),
 /// relocates short hot loop headers before their fallthrough-free bodies (Pass 4f), compacts NOPs,
 /// and rebuilds CFG CSRs.
-fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptStats) {
+fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
     let num_blocks = func.block_insts.len();
     let Some(&entry_blk) = func.block_order.first() else {
         return;
@@ -4963,8 +4953,8 @@ fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptS
         return;
     }
 
-    let mut next_in_order = { scratch_vec(Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)), alloc) };
-    let mut block_ord_pos = { scratch_vec(Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)), alloc) };
+    let mut next_in_order = { Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)) };
+    let mut block_ord_pos = { Vec::from_iter(core::iter::repeat_n(u32::MAX, num_blocks)) };
     refresh_order_maps(func, next_in_order.as_mut_slice(), block_ord_pos.as_mut_slice());
 
     // 4a. Thread branches targeting empty pass-through blocks (bounded hops <= 16).
@@ -4979,9 +4969,9 @@ fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptS
 
     // Compact NOPs and ensure CFG CSRs are current before pruning unreachable empty blocks
     // (pruning first exposes clean `P -> T` boundaries for tail merging and relocation!).
-    compact_nops(func, alloc);
+    compact_nops(func);
     if cfg_changed {
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
     }
 
     // 4c. Prune unreachable empty / unprotected-trampoline blocks from `func.block_order`
@@ -4993,7 +4983,6 @@ fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptS
     if !has_indirect_or_unwind && func.block_order.len() > 1 {
         let _ = prune_unreachable_empty_blocks(
             func,
-            alloc,
             next_in_order.as_mut_slice(),
             block_ord_pos.as_mut_slice(),
             stats,
@@ -5005,13 +4994,12 @@ fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptS
     //     immediately preceding `target`), redirects branches, and prunes the unreachable copies.
     if !func.is_ssa
         && !has_indirect_or_unwind
-        && mopt_branch_tail_merge_post_ra(func, alloc, next_in_order.as_slice(), block_ord_pos.as_slice(), stats)
+        && mopt_branch_tail_merge_post_ra(func, next_in_order.as_slice(), block_ord_pos.as_slice(), stats)
     {
-        compact_nops(func, alloc);
-        func.rebuild_cfg(alloc);
+        compact_nops(func);
+        func.rebuild_cfg();
         let pruned = prune_unreachable_empty_blocks(
             func,
-            alloc,
             next_in_order.as_mut_slice(),
             block_ord_pos.as_mut_slice(),
             stats,
@@ -5019,8 +5007,8 @@ fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptS
         if !pruned {
             refresh_order_maps(func, next_in_order.as_mut_slice(), block_ord_pos.as_mut_slice());
             if mopt_branch_fold_fallthrough(func, next_in_order.as_slice(), block_ord_pos.as_slice(), stats) {
-                compact_nops(func, alloc);
-                func.rebuild_cfg(alloc);
+                compact_nops(func);
+                func.rebuild_cfg();
             }
         }
     }
@@ -5121,12 +5109,12 @@ fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptS
         && relocations < MAX_BLOCK_RELOCATIONS
     {
         if relocated_any || func.block_preds_off.len() != num_blocks + 1 {
-            compact_nops(func, alloc);
-            func.rebuild_cfg(alloc);
+            compact_nops(func);
+            func.rebuild_cfg();
             refresh_order_maps(func, next_in_order.as_mut_slice(), block_ord_pos.as_mut_slice());
         }
 
-        let mut inverted_p = { scratch_vec(Vec::from_iter(core::iter::repeat_n(false, num_blocks)), alloc) };
+        let mut inverted_p = { Vec::from_iter(core::iter::repeat_n(false, num_blocks)) };
 
         while relocations < MAX_BLOCK_RELOCATIONS {
             let mut did_move = false;
@@ -5221,8 +5209,8 @@ fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptS
 
     if relocated_any {
         let _ = mopt_branch_fold_fallthrough(func, next_in_order.as_slice(), block_ord_pos.as_slice(), stats);
-        compact_nops(func, alloc);
-        func.rebuild_cfg(alloc);
+        compact_nops(func);
+        func.rebuild_cfg();
     }
 }
 
@@ -5235,8 +5223,7 @@ fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptS
 /// `Cbz`/`Cbnz` (same register & width) into `sets_flags: true` + `BCond(Eq/Ne)` with a fresh
 /// virtual flag whenever `NZCV` is dead across the pair.
 fn mopt_fuse_addsub_cbz_post_ra(
-    func: &mut MFunc<'_>,
-    alloc: Alloc<'_>,
+    func: &mut MFunc,
     stats: &mut MOptStats,
 ) {
     if func.is_ssa {
@@ -5250,8 +5237,8 @@ fn mopt_fuse_addsub_cbz_post_ra(
         }
     }
 
-    let flags_out = nzcv_live_out(func, alloc);
-    let mut suffix = guard_scratch(Vec::new(), alloc);
+    let flags_out = nzcv_live_out(func);
+    let mut suffix = Vec::new();
     let n_order = func.block_order.len();
     for bi in 0..n_order {
         let Some(&blk) = func.block_order.get(bi) else {
@@ -5264,11 +5251,11 @@ fn mopt_fuse_addsub_cbz_post_ra(
 
         // For each instruction, capture flag reads and returns up to the
         // next write. Earlier fusions cannot change a later suffix.
-        suffix.0.clear();
+        suffix.clear();
         let mut flag_live = false;
         let mut reaches_ret = false;
         for k in (start..end).rev() {
-            suffix.0.push((flag_live, reaches_ret));
+            suffix.push((flag_live, reaches_ret));
             let op = op_at(func, k);
             if matches!(op, MOp::Nop) {
                 continue;
@@ -5351,16 +5338,16 @@ fn mopt_fuse_addsub_cbz_post_ra(
 /// Removes all unprotected `MOp::Nop` instructions in one O(N) sweep, updating all
 /// lockstep SoA columns (`ops`, `flags`, `vflag_def`, `vflag_use`, `note_idx`) and every
 /// `(start, end)` range in `func.block_insts`.
-fn compact_nops<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) {
+fn compact_nops(func: &mut MFunc) {
     let old_len = func.ops.len();
     if !(0..old_len).any(|i| matches!(op_at(func, i), MOp::Nop) && !is_protected(func, i)) {
         return;
     }
 
-    let mut old_to_new = { scratch_vec(Vec::with_capacity(old_len.saturating_add(1)), alloc) };
+    let mut old_to_new = { Vec::with_capacity(old_len.saturating_add(1)) };
     let mut dst: usize = 0;
     for src in 0..old_len {
-        old_to_new.0.push(u32_of(dst).unwrap_or(u32::MAX));
+        old_to_new.push(u32_of(dst).unwrap_or(u32::MAX));
         if !matches!(op_at(func, src), MOp::Nop) || is_protected(func, src) {
             if dst != src {
                 copy_inst_slot(func, dst, src);
@@ -5368,7 +5355,7 @@ fn compact_nops<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) {
             dst += 1;
         }
     }
-    { old_to_new.0.push(u32_of(dst).unwrap_or(u32::MAX)); }
+    { old_to_new.push(u32_of(dst).unwrap_or(u32::MAX)); }
 
     { 
         func.ops.truncate(dst);
@@ -5397,7 +5384,6 @@ fn compact_nops<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) {
 #[cfg(test)]
 mod tests {
     use crate::test_support::{must_ok_msg, must_some_msg};
-    use blaze_own::Alloc;
     use alloc::vec::Vec;
     use blaze_tier::Os;
 
@@ -5408,30 +5394,28 @@ mod tests {
         mverify,
     };
 
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
+    fn test_alloc() -> ::alloc::alloc::Global {
+        ::alloc::alloc::Global
     }
 
-    fn new_post_ra() -> MFunc<'static> {
+    fn new_post_ra() -> MFunc {
         MFunc::new(MFuncOpts {
             os: Os::MacOs,
             is_ssa: false,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc: test_alloc(),
         })
     }
 
-    fn new_ssa() -> MFunc<'static> {
+    fn new_ssa() -> MFunc {
         MFunc::new(MFuncOpts {
             os: Os::MacOs,
             is_ssa: true,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc: test_alloc(),
         })
     }
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-    fn words_to_bytes(words: &[u32], alloc: Alloc<'static>) -> Vec<u8> {
+    fn words_to_bytes(words: &[u32]) -> Vec<u8> {
         let mut bytes: Vec<u8> = Vec::with_capacity(words.len() * 4);
         for &w in words {
             for b in w.to_le_bytes() {
@@ -5492,7 +5476,7 @@ mod tests {
         ssa.end_block(sb0);
 
         assert_eq!(mverify(&ssa), Ok(()));
-        let ssa_stats: MOptStats = optimize_mfunc(&mut ssa, alloc);
+        let ssa_stats: MOptStats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(ssa_stats.peepholes >= 1, "SSA SubImm+CmpImm must fuse");
         assert!(
@@ -5545,11 +5529,11 @@ mod tests {
         pos.end_block(pb0);
 
         assert_eq!(mverify(&pos), Ok(()));
-        let pos_stats = optimize_mfunc(&mut pos, alloc);
+        let pos_stats = optimize_mfunc(&mut pos);
         assert_eq!(mverify(&pos), Ok(()));
         assert_eq!(pos_stats.peepholes, 1);
         assert_eq!(pos.ops.len(), 3, "fused SubImm + Csel + Ret = 3 ops");
-        let pos_enc = must_ok_msg(mencode(&pos, alloc), "mencode positive post-RA must succeed");
+        let pos_enc = must_ok_msg(mencode(&pos), "mencode positive post-RA must succeed");
 
         // 3. Post-RA NEGATIVE control (`dst == rn`, self-clobber MUST NOT fuse!):
         //    `sub x0, x0, #8; cmp x0, #8; csel x0, x0, xzr, hs; ret`
@@ -5589,15 +5573,15 @@ mod tests {
         neg.end_block(nb0);
 
         assert_eq!(mverify(&neg), Ok(()));
-        let neg_stats = optimize_mfunc(&mut neg, alloc);
+        let neg_stats = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(neg_stats.peepholes, 0, "self-clobber rd == rn MUST NOT fuse");
         assert_eq!(neg.ops.len(), 4, "SubImm + CmpImm + Csel + Ret must remain 4 ops");
-        let neg_enc = must_ok_msg(mencode(&neg, alloc), "mencode negative post-RA must succeed");
+        let neg_enc = must_ok_msg(mencode(&neg), "mencode negative post-RA must succeed");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`/`X1`.
@@ -5607,7 +5591,7 @@ mod tests {
                 assert_eq!(f_pos(x), expected);
             }
 
-            let neg_bytes = words_to_bytes(neg_enc.words.as_slice(), alloc);
+            let neg_bytes = words_to_bytes(neg_enc.words.as_slice());
             let neg_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&neg_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
@@ -5768,7 +5752,7 @@ mod tests {
         func.end_block(b0);
 
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(stats.loads_forwarded, 3, "expected 2 store-forwards + 1 redundant load");
 
@@ -5786,10 +5770,10 @@ mod tests {
         assert_eq!(ldr_count, 3, "post-alias and volatile loads must survive");
         assert!(saw_volatile_ldr, "volatile load must keep its VOLATILE flag");
 
-        let enc_out = must_ok_msg(mencode(&func, alloc), "mencode must succeed");
+        let enc_out = must_ok_msg(mencode(&func), "mencode must succeed");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(enc_out.words.as_slice(), alloc);
+            let bytes = words_to_bytes(enc_out.words.as_slice());
             let exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function reading/writing valid 2-element `*mut u64` buffers.
@@ -5954,9 +5938,9 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
 
         assert_eq!(stats.movs_eliminated, 1, "self-mov x5, x5 must be eliminated");
@@ -5989,10 +5973,10 @@ mod tests {
             }
         )));
 
-        let enc_out = must_ok_msg(mencode(&func, alloc), "mencode must succeed");
+        let enc_out = must_ok_msg(mencode(&func), "mencode must succeed");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(enc_out.words.as_slice(), alloc);
+            let bytes = words_to_bytes(enc_out.words.as_slice());
             let exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X5`.
@@ -6067,10 +6051,10 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_done);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert!(stats.branches_folded >= 3, "expected trampoline thread + invert + fallthrough elide");
 
@@ -6086,10 +6070,10 @@ mod tests {
         // Verify rebuilt CFG successors of `b_entry` are `b_done` and `b_then`.
         assert_eq!(func.block_succs(b_entry), &[b_done, b_then]);
 
-        let enc_out = must_ok_msg(mencode(&func, alloc), "mencode must succeed");
+        let enc_out = must_ok_msg(mencode(&func), "mencode must succeed");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(enc_out.words.as_slice(), alloc);
+            let bytes = words_to_bytes(enc_out.words.as_slice());
             let exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
@@ -6195,7 +6179,7 @@ mod tests {
         func.end_block(b0);
 
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert!(stats.peepholes >= 3, "expected Ubfm fusion + MovImm CSE + Sub1/Csinc commute");
         assert!(func.ops.iter().any(|op| matches!(
@@ -6209,10 +6193,10 @@ mod tests {
             }
         )));
 
-        let enc_out = must_ok_msg(mencode(&func, alloc), "mencode must succeed");
+        let enc_out = must_ok_msg(mencode(&func), "mencode must succeed");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(enc_out.words.as_slice(), alloc);
+            let bytes = words_to_bytes(enc_out.words.as_slice());
             let exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X5`.
@@ -6343,7 +6327,7 @@ mod tests {
         pos.end_block(pb0);
 
         assert_eq!(mverify(&pos), Ok(()));
-        let pos_stats = optimize_mfunc(&mut pos, alloc);
+        let pos_stats = optimize_mfunc(&mut pos);
         assert_eq!(mverify(&pos), Ok(()));
         assert_eq!(pos_stats.movs_eliminated, 5, "all 5 redundant `mov wR, wR` must be elided");
         assert!(
@@ -6354,7 +6338,7 @@ mod tests {
             pos.ops.iter().any(|op| matches!(*op, MOp::Prfm { .. })),
             "prefetch must be preserved"
         );
-        let pos_enc = must_ok_msg(mencode(&pos, alloc), "mencode positive zero-upper-32 must succeed");
+        let pos_enc = must_ok_msg(mencode(&pos), "mencode positive zero-upper-32 must succeed");
 
         // 2. Pre-RA SSA positive control: `v1 = lsr v0, #32; v2 = mov w_v1; v3 = add x_v2, x_v0`
         //    -> `v2 = mov w_v1` promotes to wide and is copy-propagated & eliminated even into a
@@ -6397,7 +6381,7 @@ mod tests {
         ssa.end_block(sb0);
 
         assert_eq!(mverify(&ssa), Ok(()));
-        let ssa_stats = optimize_mfunc(&mut ssa, alloc);
+        let ssa_stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(ssa_stats.movs_eliminated >= 1, "SSA zero-upper-32 narrow mov must be eliminated");
         assert!(
@@ -6501,17 +6485,17 @@ mod tests {
         neg.end_block(nb0);
 
         assert_eq!(mverify(&neg), Ok(()));
-        let neg_stats = optimize_mfunc(&mut neg, alloc);
+        let neg_stats = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(neg_stats.movs_eliminated, 0, "none of the guarded narrow movs may be elided");
         let narrow_surviving =
             neg.ops.iter().filter(|op| matches!(**op, MOp::Mov { wide: false, .. })).count();
         assert_eq!(narrow_surviving, 4, "all 4 guarded `mov wR, wR` must survive");
-        let neg_enc = must_ok_msg(mencode(&neg, alloc), "mencode negative zero-upper-32 must succeed");
+        let neg_enc = must_ok_msg(mencode(&neg), "mencode negative zero-upper-32 must succeed");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function reading a valid `*const u32` and caller-saved regs.
@@ -6519,7 +6503,7 @@ mod tests {
             let mem_u32: u32 = 10;
             assert_eq!(f_pos(0x0000_0005_0000_0123u64, &mem_u32), 191);
 
-            let neg_bytes = words_to_bytes(neg_enc.words.as_slice(), alloc);
+            let neg_bytes = words_to_bytes(neg_enc.words.as_slice());
             let neg_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&neg_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function reading a valid `*const i32` and caller-saved regs.
@@ -6544,7 +6528,7 @@ mod tests {
         func.end_block(block);
 
         assert_eq!(mverify(&func), Ok(()));
-        optimize_mfunc(&mut func, test_alloc());
+        optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(func.ops.len(), 4);
         assert_eq!(func.ops[0], arg);
@@ -6597,7 +6581,7 @@ mod tests {
         pos.end_block(pb0);
 
         assert_eq!(mverify(&pos), Ok(()));
-        let pos_stats = optimize_mfunc(&mut pos, alloc);
+        let pos_stats = optimize_mfunc(&mut pos);
         assert_eq!(mverify(&pos), Ok(()));
         assert_eq!(pos_stats.movs_eliminated, 2, "both narrow copies must be eliminated");
         assert!(
@@ -6623,7 +6607,7 @@ mod tests {
                 size: MemSize::W32,
             }
         )));
-        let pos_enc = must_ok_msg(mencode(&pos, alloc), "mencode narrow copy prop must succeed");
+        let pos_enc = must_ok_msg(mencode(&pos), "mencode narrow copy prop must succeed");
 
         // 2. Pre-RA SSA positive control with dirty upper-32 `src` (so zero-upper-32 does NOT
         //    promote it — strictly Peephole B fires!).
@@ -6665,7 +6649,7 @@ mod tests {
         ssa.end_block(sb0);
 
         assert_eq!(mverify(&ssa), Ok(()));
-        let ssa_stats = optimize_mfunc(&mut ssa, alloc);
+        let ssa_stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(ssa_stats.movs_eliminated >= 1, "SSA narrow copy must be eliminated");
         assert!(ssa.ops.iter().any(|op| matches!(
@@ -6697,14 +6681,14 @@ mod tests {
         neg_wide.end_block(wb0);
 
         assert_eq!(mverify(&neg_wide), Ok(()));
-        let wide_stats = optimize_mfunc(&mut neg_wide, alloc);
+        let wide_stats = optimize_mfunc(&mut neg_wide);
         assert_eq!(mverify(&neg_wide), Ok(()));
         assert_eq!(wide_stats.movs_eliminated, 0, "64-bit consumer must preserve `mov w9, w0`");
         assert!(neg_wide.ops.iter().any(|op| matches!(
             *op,
             MOp::Mov { dst: MReg::P(PReg::X9), src: MReg::P(PReg::X0), wide: false }
         )));
-        let neg_wide_enc = must_ok_msg(mencode(&neg_wide, alloc), "mencode neg_wide must succeed");
+        let neg_wide_enc = must_ok_msg(mencode(&neg_wide), "mencode neg_wide must succeed");
 
         // 4. NEGATIVE guard 2: `src` (`w0`) redefined before use of `w9` MUST NOT rewrite!
         let mut neg_redef = new_post_ra();
@@ -6740,7 +6724,7 @@ mod tests {
         neg_redef.end_block(rb0);
 
         assert_eq!(mverify(&neg_redef), Ok(()));
-        let redef_stats = optimize_mfunc(&mut neg_redef, alloc);
+        let redef_stats = optimize_mfunc(&mut neg_redef);
         assert_eq!(mverify(&neg_redef), Ok(()));
         assert_eq!(redef_stats.movs_eliminated, 0, "redefined `src` must block narrow copy prop");
         assert!(neg_redef.ops.iter().any(|op| matches!(
@@ -6753,11 +6737,11 @@ mod tests {
                 ..
             }
         )));
-        let neg_redef_enc = must_ok_msg(mencode(&neg_redef, alloc), "mencode neg_redef must succeed");
+        let neg_redef_enc = must_ok_msg(mencode(&neg_redef), "mencode neg_redef must succeed");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X9, X10`.
@@ -6769,14 +6753,14 @@ mod tests {
             );
             assert_eq!(slot, 7);
 
-            let wide_bytes = words_to_bytes(neg_wide_enc.words.as_slice(), alloc);
+            let wide_bytes = words_to_bytes(neg_wide_enc.words.as_slice());
             let wide_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&wide_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X1, X9`.
             let f_wide: extern "C" fn(u64, u64) -> u64 = unsafe { wide_exec.as_fn() };
             assert_eq!(f_wide(0x0000_0001_0000_0005u64, 10), 15);
 
-            let redef_bytes = words_to_bytes(neg_redef_enc.words.as_slice(), alloc);
+            let redef_bytes = words_to_bytes(neg_redef_enc.words.as_slice());
             let redef_exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&redef_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X9`.
             let f_redef: extern "C" fn(u64) -> u64 = unsafe { redef_exec.as_fn() };
@@ -6885,7 +6869,7 @@ mod tests {
         ssa.end_block(sb0);
 
         assert_eq!(mverify(&ssa), Ok(()));
-        let ssa_stats = optimize_mfunc(&mut ssa, alloc);
+        let ssa_stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(ssa_stats.peepholes >= 4, "all 4 SSA single-use shifts must fuse");
         assert!(!ssa.ops.iter().any(|op| matches!(*op, MOp::Ubfm { .. } | MOp::Sbfm { .. })));
@@ -6966,7 +6950,7 @@ mod tests {
         pos.end_block(pb0);
 
         assert_eq!(mverify(&pos), Ok(()));
-        let pos_stats = optimize_mfunc(&mut pos, alloc);
+        let pos_stats = optimize_mfunc(&mut pos);
         assert_eq!(mverify(&pos), Ok(()));
         assert!(pos_stats.peepholes >= 2, "both post-RA single-use shifts must fuse");
         assert!(!pos.ops.iter().any(|op| matches!(*op, MOp::Ubfm { .. })));
@@ -6992,7 +6976,7 @@ mod tests {
                 sets_flags: false,
             }
         )));
-        let pos_enc = must_ok_msg(mencode(&pos, alloc), "mencode post-RA shift fusion must succeed");
+        let pos_enc = must_ok_msg(mencode(&pos), "mencode post-RA shift fusion must succeed");
 
         // 3. NEGATIVE guard 1: multi-use shift MUST NOT fuse!
         let mut neg_multi = new_post_ra();
@@ -7028,11 +7012,11 @@ mod tests {
         neg_multi.end_block(mb0);
 
         assert_eq!(mverify(&neg_multi), Ok(()));
-        let multi_stats = optimize_mfunc(&mut neg_multi, alloc);
+        let multi_stats = optimize_mfunc(&mut neg_multi);
         assert_eq!(mverify(&neg_multi), Ok(()));
         assert_eq!(multi_stats.peepholes, 0, "multi-use shift must NOT fuse");
         assert!(neg_multi.ops.iter().any(|op| matches!(*op, MOp::Ubfm { .. })));
-        let neg_multi_enc = must_ok_msg(mencode(&neg_multi, alloc), "mencode neg_multi must succeed");
+        let neg_multi_enc = must_ok_msg(mencode(&neg_multi), "mencode neg_multi must succeed");
 
         // 4. NEGATIVE guard 2: non-commutative `SubReg` (`tmp == rn`) and `LogicalReg { invert_rm: true }`
         //    (`tmp == rn`) MUST NOT swap or fuse!
@@ -7080,7 +7064,7 @@ mod tests {
         neg_noncomm.end_block(ncb0);
 
         assert_eq!(mverify(&neg_noncomm), Ok(()));
-        let noncomm_stats = optimize_mfunc(&mut neg_noncomm, alloc);
+        let noncomm_stats = optimize_mfunc(&mut neg_noncomm);
         assert_eq!(mverify(&neg_noncomm), Ok(()));
         assert_eq!(noncomm_stats.peepholes, 0, "non-commutative `rn` shift must NOT fuse");
         assert_eq!(
@@ -7088,7 +7072,7 @@ mod tests {
             2
         );
         let neg_noncomm_enc =
-            must_ok_msg(mencode(&neg_noncomm, alloc), "mencode neg_noncomm must succeed");
+            must_ok_msg(mencode(&neg_noncomm), "mencode neg_noncomm must succeed");
 
         // 5. NEGATIVE guard 3: shift source `x0` redefined before consumer MUST NOT fuse!
         let mut neg_redef = new_post_ra();
@@ -7124,34 +7108,34 @@ mod tests {
         neg_redef.end_block(rdb0);
 
         assert_eq!(mverify(&neg_redef), Ok(()));
-        let redef_stats = optimize_mfunc(&mut neg_redef, alloc);
+        let redef_stats = optimize_mfunc(&mut neg_redef);
         assert_eq!(mverify(&neg_redef), Ok(()));
         assert_eq!(redef_stats.peepholes, 0, "redefined shift source must block fusion");
-        let neg_redef_enc = must_ok_msg(mencode(&neg_redef, alloc), "mencode neg_redef must succeed");
+        let neg_redef_enc = must_ok_msg(mencode(&neg_redef), "mencode neg_redef must succeed");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X9, X10`.
             let f_pos: extern "C" fn(u64, u64) -> u64 = unsafe { pos_exec.as_fn() };
             assert_eq!(f_pos(640, 10), 60);
 
-            let multi_bytes = words_to_bytes(neg_multi_enc.words.as_slice(), alloc);
+            let multi_bytes = words_to_bytes(neg_multi_enc.words.as_slice());
             let multi_exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&multi_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X9`.
             let f_multi: extern "C" fn(u64, u64) -> u64 = unsafe { multi_exec.as_fn() };
             assert_eq!(f_multi(640, 10), 30);
 
-            let nc_bytes = words_to_bytes(neg_noncomm_enc.words.as_slice(), alloc);
+            let nc_bytes = words_to_bytes(neg_noncomm_enc.words.as_slice());
             let nc_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&nc_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X9, X10`.
             let f_nc: extern "C" fn(u64, u64) -> u64 = unsafe { nc_exec.as_fn() };
             assert_eq!(f_nc(640, 3), 80);
 
-            let rd_bytes = words_to_bytes(neg_redef_enc.words.as_slice(), alloc);
+            let rd_bytes = words_to_bytes(neg_redef_enc.words.as_slice());
             let rd_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&rd_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X9`.
@@ -7209,9 +7193,9 @@ mod tests {
         ssa.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         ssa.end_block(b_exit);
 
-        ssa.rebuild_cfg(alloc);
+        ssa.rebuild_cfg();
         assert_eq!(mverify(&ssa), Ok(()));
-        let ssa_stats = optimize_mfunc(&mut ssa, alloc);
+        let ssa_stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(ssa_stats.branches_folded >= 2, "expected fallthrough B elision + BCond inversion");
         assert!(!ssa.ops.iter().any(|op| matches!(*op, MOp::B { .. })), "all trailing Bs must fold");
@@ -7287,9 +7271,9 @@ mod tests {
         post.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         post.end_block(p_exit);
 
-        post.rebuild_cfg(alloc);
+        post.rebuild_cfg();
         assert_eq!(mverify(&post), Ok(()));
-        let post_stats = optimize_mfunc(&mut post, alloc);
+        let post_stats = optimize_mfunc(&mut post);
         assert_eq!(mverify(&post), Ok(()));
         assert!(post_stats.branches_folded >= 3);
         assert!(!post.ops.iter().any(|op| matches!(*op, MOp::B { .. })));
@@ -7305,10 +7289,10 @@ mod tests {
         assert_eq!(post.vflag_use[p_inv], 0);
         assert!(post.flags[p_inv].contains(MInstFlags::TERMINATOR));
 
-        let post_enc = must_ok_msg(mencode(&post, alloc), "mencode inverted branch loop must succeed");
+        let post_enc = must_ok_msg(mencode(&post), "mencode inverted branch loop must succeed");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(post_enc.words.as_slice(), alloc);
+            let bytes = words_to_bytes(post_enc.words.as_slice());
             let exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X2`.
@@ -7478,9 +7462,9 @@ mod tests {
         ssa.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         ssa.end_block(b_exit);
 
-        ssa.rebuild_cfg(alloc);
+        ssa.rebuild_cfg();
         assert_eq!(mverify(&ssa), Ok(()));
-        let stats = optimize_mfunc(&mut ssa, alloc);
+        let stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(stats.peepholes >= 4, "3 HASH_K duplicates + 1 in-loop LOOP_K must hoist");
 
@@ -7598,9 +7582,9 @@ mod tests {
         neg.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         neg.end_block(nb1);
 
-        neg.rebuild_cfg(alloc);
+        neg.rebuild_cfg();
         assert_eq!(mverify(&neg), Ok(()));
-        let _ = optimize_mfunc(&mut neg, alloc);
+        let _ = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         let neg_hash_count = neg
             .ops
@@ -7688,9 +7672,9 @@ mod tests {
         ssa.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         ssa.end_block(sb1);
 
-        ssa.rebuild_cfg(alloc);
+        ssa.rebuild_cfg();
         assert_eq!(mverify(&ssa), Ok(()));
-        let ssa_stats = optimize_mfunc(&mut ssa, alloc);
+        let ssa_stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(ssa_stats.movs_eliminated >= 1, "cross-block SSA narrow mov must be elided");
         assert!(
@@ -7770,9 +7754,9 @@ mod tests {
         ssa_neg.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         ssa_neg.end_block(nsb1);
 
-        ssa_neg.rebuild_cfg(alloc);
+        ssa_neg.rebuild_cfg();
         assert_eq!(mverify(&ssa_neg), Ok(()));
-        let ssa_neg_stats = optimize_mfunc(&mut ssa_neg, alloc);
+        let ssa_neg_stats = optimize_mfunc(&mut ssa_neg);
         assert_eq!(mverify(&ssa_neg), Ok(()));
         assert_eq!(ssa_neg_stats.movs_eliminated, 0);
         assert_eq!(
@@ -7830,11 +7814,11 @@ mod tests {
         pos.end_block(pb0);
 
         assert_eq!(mverify(&pos), Ok(()));
-        let pos_stats = optimize_mfunc(&mut pos, alloc);
+        let pos_stats = optimize_mfunc(&mut pos);
         assert_eq!(mverify(&pos), Ok(()));
         assert!(pos_stats.movs_eliminated >= 1, "post-RA dead `mov w5, w5` must be elided");
         assert!(!pos.ops.iter().any(|op| matches!(*op, MOp::Mov { wide: false, .. })));
-        let pos_enc = must_ok_msg(mencode(&pos, alloc), "mencode post-RA dead mov w5 must succeed");
+        let pos_enc = must_ok_msg(mencode(&pos), "mencode post-RA dead mov w5 must succeed");
 
         // 4. Post-RA negative guards: (a) 64-bit read before overwrite, (b) escapes block without
         //    overwrite -> BOTH must preserve `mov w5, w5`!
@@ -7874,14 +7858,14 @@ mod tests {
         neg64.end_block(n64_b0);
 
         assert_eq!(mverify(&neg64), Ok(()));
-        let n64_stats = optimize_mfunc(&mut neg64, alloc);
+        let n64_stats = optimize_mfunc(&mut neg64);
         assert_eq!(mverify(&neg64), Ok(()));
         assert_eq!(n64_stats.movs_eliminated, 0);
         assert!(neg64.ops.iter().any(|op| matches!(
             *op,
             MOp::Mov { dst: MReg::P(PReg::X5), src: MReg::P(PReg::X5), wide: false }
         )));
-        let neg64_enc = must_ok_msg(mencode(&neg64, alloc), "mencode neg64 must succeed");
+        let neg64_enc = must_ok_msg(mencode(&neg64), "mencode neg64 must succeed");
 
         let mut neg_esc = new_post_ra();
         let ne_b0 = neg_esc.new_block(false);
@@ -7930,9 +7914,9 @@ mod tests {
         neg_esc.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         neg_esc.end_block(ne_b1);
 
-        neg_esc.rebuild_cfg(alloc);
+        neg_esc.rebuild_cfg();
         assert_eq!(mverify(&neg_esc), Ok(()));
-        let esc_stats = optimize_mfunc(&mut neg_esc, alloc);
+        let esc_stats = optimize_mfunc(&mut neg_esc);
         assert_eq!(mverify(&neg_esc), Ok(()));
         assert_eq!(esc_stats.movs_eliminated, 0, "x5 escapes block without overwrite");
         assert!(neg_esc.ops.iter().any(|op| matches!(
@@ -7942,7 +7926,7 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X3, X5, X9`.
@@ -7951,7 +7935,7 @@ mod tests {
             assert_eq!(f_pos(0xdead_beef_0000_0050u64, 4, 10, &mut out), 0xf000_000fu64);
             assert_eq!(out, 0xf000_0005u32);
 
-            let n64_bytes = words_to_bytes(neg64_enc.words.as_slice(), alloc);
+            let n64_bytes = words_to_bytes(neg64_enc.words.as_slice());
             let n64_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&n64_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X5`.
@@ -8148,7 +8132,7 @@ mod tests {
         func.end_block(b0);
 
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(stats.loads_forwarded, 4, "all 4 redundant [sp, #off] loads must forward/elide");
 
@@ -8159,10 +8143,10 @@ mod tests {
             "forwarded w3 narrow self-mov must be elided by dead-narrow32 cleanup"
         );
 
-        let enc_out = must_ok_msg(mencode(&func, alloc), "mencode [sp, #off] spill elim must succeed");
+        let enc_out = must_ok_msg(mencode(&func), "mencode [sp, #off] spill elim must succeed");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(enc_out.words.as_slice(), alloc);
+            let bytes = words_to_bytes(enc_out.words.as_slice());
             let exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function with balanced 64-byte SP frame touching only
@@ -8220,10 +8204,10 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(cold_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(stats.branches_folded, 1, "hot backedge branch pair must invert once");
 
@@ -8245,10 +8229,10 @@ mod tests {
         assert!(func.flags[hdr_r.start + 2].contains(MInstFlags::TERMINATOR));
         assert_eq!(func.block_succs(loop_hdr), &[loop_hdr, cold_exit]);
 
-        let _enc = must_ok_msg(mencode(&func, alloc), "mencode inverted backedge must succeed");
+        let _enc = must_ok_msg(mencode(&func), "mencode inverted backedge must succeed");
 
         // Second pass must be strictly idempotent (never flip back!).
-        let stats2 = optimize_mfunc(&mut func, alloc);
+        let stats2 = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(stats2.branches_folded, 0, "already-inverted backedge must not flip again");
         assert_eq!(func.ops[hdr_r.start + 1], MOp::BCond { cond: MCond::Ls, target: loop_hdr });
@@ -8292,9 +8276,9 @@ mod tests {
         ssa.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         ssa.end_block(s_exit);
 
-        ssa.rebuild_cfg(alloc);
+        ssa.rebuild_cfg();
         assert_eq!(mverify(&ssa), Ok(()));
-        let ssa_stats = optimize_mfunc(&mut ssa, alloc);
+        let ssa_stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert_eq!(ssa_stats.branches_folded, 1, "SSA hot backedge branch pair must invert");
 
@@ -8355,9 +8339,9 @@ mod tests {
         exec_fn.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         exec_fn.end_block(e_exit);
 
-        exec_fn.rebuild_cfg(alloc);
+        exec_fn.rebuild_cfg();
         assert_eq!(mverify(&exec_fn), Ok(()));
-        let e_stats = optimize_mfunc(&mut exec_fn, alloc);
+        let e_stats = optimize_mfunc(&mut exec_fn);
         assert_eq!(mverify(&exec_fn), Ok(()));
         assert_eq!(e_stats.branches_folded, 1);
 
@@ -8367,10 +8351,10 @@ mod tests {
         assert_eq!(exec_fn.vflag_use[e_hdr_r.start + 2], 0);
         assert_eq!(exec_fn.ops[e_hdr_r.start + 3], MOp::B { target: e_exit });
 
-        let e_enc = must_ok_msg(mencode(&exec_fn, alloc), "mencode executable inverted loop must succeed");
+        let e_enc = must_ok_msg(mencode(&exec_fn), "mencode executable inverted loop must succeed");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(e_enc.words.as_slice(), alloc);
+            let bytes = words_to_bytes(e_enc.words.as_slice());
             let exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`, `X1`.
@@ -8442,9 +8426,9 @@ mod tests {
         self_fn.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         self_fn.end_block(self_exit);
 
-        self_fn.rebuild_cfg(alloc);
+        self_fn.rebuild_cfg();
         assert_eq!(mverify(&self_fn), Ok(()));
-        let self_stats = optimize_mfunc(&mut self_fn, alloc);
+        let self_stats = optimize_mfunc(&mut self_fn);
         assert_eq!(mverify(&self_fn), Ok(()));
         assert_eq!(self_stats.branches_folded, 1, "inner self-loop back-edge must invert once");
 
@@ -8457,9 +8441,9 @@ mod tests {
         assert!(self_fn.flags[sr.start + 3].contains(MInstFlags::TERMINATOR));
         assert_eq!(self_fn.block_succs(inner_self), &[inner_self, outer_latch]);
 
-        let _self_enc = must_ok_msg(mencode(&self_fn, alloc), "mencode inverted self-loop must succeed");
+        let _self_enc = must_ok_msg(mencode(&self_fn), "mencode inverted self-loop must succeed");
 
-        let self_stats2 = optimize_mfunc(&mut self_fn, alloc);
+        let self_stats2 = optimize_mfunc(&mut self_fn);
         assert_eq!(mverify(&self_fn), Ok(()));
         assert_eq!(self_stats2.branches_folded, 0, "already-inverted self-loop must not flip back");
         assert_eq!(self_fn.ops[sr.start + 2], MOp::BCond { cond: MCond::Lo, target: inner_self });
@@ -8574,7 +8558,7 @@ mod tests {
         ssa.end_block(b0);
 
         assert_eq!(mverify(&ssa), Ok(()));
-        let stats = optimize_mfunc(&mut ssa, alloc);
+        let stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(stats.peepholes >= 4, "expected 1 shift->neg + 3 neg+add->sub fusions");
         assert!(
@@ -8707,7 +8691,7 @@ mod tests {
         neg.end_block(nb0);
 
         assert_eq!(mverify(&neg), Ok(()));
-        let neg_stats = optimize_mfunc(&mut neg, alloc);
+        let neg_stats = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(neg_stats.peepholes, 0, "multi-use and clobbered-PReg negs must NOT fuse");
         assert_eq!(
@@ -8750,7 +8734,7 @@ mod tests {
         ssa.end_block(sb0);
 
         assert_eq!(mverify(&ssa), Ok(()));
-        let ssa_stats = optimize_mfunc(&mut ssa, alloc);
+        let ssa_stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(ssa_stats.peepholes >= 1, "SSA lsr + mvn must fuse");
         assert!(!ssa.ops.iter().any(|op| matches!(*op, MOp::Ubfm { .. })));
@@ -8801,7 +8785,7 @@ mod tests {
         pos.end_block(pb0);
 
         assert_eq!(mverify(&pos), Ok(()));
-        let pos_stats = optimize_mfunc(&mut pos, alloc);
+        let pos_stats = optimize_mfunc(&mut pos);
         assert_eq!(mverify(&pos), Ok(()));
         assert!(pos_stats.peepholes >= 2, "both post-RA shift + mvn pairs must fuse");
         assert!(!pos.ops.iter().any(|op| matches!(*op, MOp::Ubfm { .. })));
@@ -8823,7 +8807,7 @@ mod tests {
                 wide: true,
             }
         )));
-        let pos_enc = must_ok_msg(mencode(&pos, alloc), "mencode shift-into-mvn must succeed");
+        let pos_enc = must_ok_msg(mencode(&pos), "mencode shift-into-mvn must succeed");
 
         // 3. Post-RA negative guard: multi-use shift (`x9` read after `mvn`) MUST NOT fuse!
         let mut neg = new_post_ra();
@@ -8852,15 +8836,15 @@ mod tests {
         neg.end_block(nb0);
 
         assert_eq!(mverify(&neg), Ok(()));
-        let neg_stats = optimize_mfunc(&mut neg, alloc);
+        let neg_stats = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(neg_stats.peepholes, 0, "multi-use shift must NOT fuse into mvn");
         assert!(neg.ops.iter().any(|op| matches!(*op, MOp::Ubfm { .. })));
-        let neg_enc = must_ok_msg(mencode(&neg, alloc), "mencode negative shift-into-mvn must succeed");
+        let neg_enc = must_ok_msg(mencode(&neg), "mencode negative shift-into-mvn must succeed");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X1, X9, X10`.
@@ -8869,7 +8853,7 @@ mod tests {
             let b = 0x1234u64;
             assert_eq!(f_pos(a, b), (!(a >> 56)).wrapping_add(!(b << 3)));
 
-            let neg_bytes = words_to_bytes(neg_enc.words.as_slice(), alloc);
+            let neg_bytes = words_to_bytes(neg_enc.words.as_slice());
             let neg_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&neg_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X9, X10`.
@@ -8918,7 +8902,7 @@ mod tests {
                     assert!(matches!(f.ops[1], MOp::MovImm { dst: d, imm: 7, .. } if d == dst));
                 } else {
                     super::peephole_post_ra_backward_copy_fold(
-                        &mut f, 0, end, out, &mut crate::guard_scratch(alloc::vec::Vec::new(), test_alloc()), &mut stats,
+                        &mut f, 0, end, out, &mut alloc::vec::Vec::new(), &mut stats,
                     );
                     assert_eq!(matches!(f.ops[1], MOp::Nop), dead);
                     let expected = if dead { dst } else { src };
@@ -8930,7 +8914,7 @@ mod tests {
 
     #[test]
     fn post_ra_chained_copies_rename_the_original_producer_twice() {
-        let mut f: MFunc<'static> = new_post_ra();
+        let mut f: MFunc = new_post_ra();
         f.ret_live_gprs = 5;
         let block: super::MBlock = f.new_block(false);
         f.begin_block(block);
@@ -8952,7 +8936,7 @@ mod tests {
         let end: usize = f.ops.len();
         let mut stats: MOptStats = MOptStats::default();
         super::peephole_post_ra_backward_copy_fold(
-            &mut f, 0, end, None, &mut crate::guard_scratch(alloc::vec::Vec::new(), test_alloc()), &mut stats,
+            &mut f, 0, end, None, &mut alloc::vec::Vec::new(), &mut stats,
         );
         assert_eq!(stats.movs_eliminated, 2);
         assert_eq!(f.ops.as_slice(), &[add(x0), MOp::Nop, sub, MOp::Nop, MOp::Ret]);
@@ -8987,7 +8971,7 @@ mod tests {
             }
             f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
             f.end_block(block);
-            super::mopt_fuse_addsub_cbz_post_ra(&mut f, test_alloc(), &mut MOptStats::default());
+            super::mopt_fuse_addsub_cbz_post_ra(&mut f, &mut MOptStats::default());
             let fused: bool = !prior_write && !later_read && !pinned;
             assert_eq!(matches!(f.ops[i], MOp::SubImm { sets_flags: true, .. }), fused);
             assert_eq!(matches!(f.ops[i + 2], MOp::BCond { cond: MCond::Eq, .. }), fused);
@@ -9065,9 +9049,9 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(stats.peepholes, 2, "both add+cbz and sub+cbnz must fuse");
         assert!(!func.ops.iter().any(|op| matches!(*op, MOp::Cbz { .. } | MOp::Cbnz { .. })));
@@ -9084,10 +9068,10 @@ mod tests {
         assert_ne!(func.vflag_def[lr.start + 1], NO_VFLAG);
         assert_eq!(func.vflag_use[lr.start + 2], func.vflag_def[lr.start + 1]);
 
-        let enc_out = must_ok_msg(mencode(&func, alloc), "mencode macro-fused subs+b.ne must succeed");
+        let enc_out = must_ok_msg(mencode(&func), "mencode macro-fused subs+b.ne must succeed");
 
         // Second pass must be strictly idempotent.
-        let stats2 = optimize_mfunc(&mut func, alloc);
+        let stats2 = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(stats2.peepholes, 0);
 
@@ -9175,17 +9159,17 @@ mod tests {
         neg.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         neg.end_block(nexit);
 
-        neg.rebuild_cfg(alloc);
+        neg.rebuild_cfg();
         assert_eq!(mverify(&neg), Ok(()));
-        let neg_stats = optimize_mfunc(&mut neg, alloc);
+        let neg_stats = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(neg_stats.peepholes, 0, "live-vflag, SP-rn, and width-mismatch must NOT fuse");
         assert_eq!(neg.ops.iter().filter(|op| matches!(**op, MOp::Cbz { .. })).count(), 3);
-        let _neg_enc = must_ok_msg(mencode(&neg, alloc), "mencode guarded cbz must succeed");
+        let _neg_enc = must_ok_msg(mencode(&neg), "mencode guarded cbz must succeed");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(enc_out.words.as_slice(), alloc);
+            let bytes = words_to_bytes(enc_out.words.as_slice());
             let exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X2`.
@@ -9303,7 +9287,7 @@ mod tests {
         ssa.end_block(b0);
 
         assert_eq!(mverify(&ssa), Ok(()));
-        let stats = optimize_mfunc(&mut ssa, alloc);
+        let stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(stats.peepholes >= 2, "both cset + add pairs must fuse into csinc");
         assert!(
@@ -9429,7 +9413,7 @@ mod tests {
         neg.end_block(nb0);
 
         assert_eq!(mverify(&neg), Ok(()));
-        let neg_stats = optimize_mfunc(&mut neg, alloc);
+        let neg_stats = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(neg_stats.peepholes, 0, "clobbered-flag and multi-use cset must NOT fuse");
         assert_eq!(
@@ -9513,9 +9497,9 @@ mod tests {
         func.push_inst(MOp::B { target: b_t }, MInstFlags::TERMINATOR);
         func.end_block(b_s);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert!(stats.branches_folded >= 2, "expected dead trampoline + relocated B folding");
         assert_eq!(
@@ -9528,7 +9512,7 @@ mod tests {
             "all unconditional B instructions must be folded into fallthrough"
         );
         assert_eq!(func.block_inst_range(b_s).len(), 1);
-        let pos_enc = must_ok_msg(mencode(&func, alloc), "mencode relocated block must succeed");
+        let pos_enc = must_ok_msg(mencode(&func), "mencode relocated block must succeed");
 
         // 2. Negative guard 1: `PrevS` (`b_entry`) falls through into `b_s` -> MUST NOT relocate!
         let mut neg_ft = new_post_ra();
@@ -9575,16 +9559,16 @@ mod tests {
         neg_ft.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         neg_ft.end_block(n_t);
 
-        neg_ft.rebuild_cfg(alloc);
+        neg_ft.rebuild_cfg();
         assert_eq!(mverify(&neg_ft), Ok(()));
-        let _ = optimize_mfunc(&mut neg_ft, alloc);
+        let _ = optimize_mfunc(&mut neg_ft);
         assert_eq!(mverify(&neg_ft), Ok(()));
         assert_eq!(
             neg_ft.block_order.as_slice(),
             &[n_entry, n_s, n_other, n_t],
             "fallthrough predecessor PrevS must prevent relocating b_s"
         );
-        let neg_ft_enc = must_ok_msg(mencode(&neg_ft, alloc), "mencode guarded fallthrough must succeed");
+        let neg_ft_enc = must_ok_msg(mencode(&neg_ft), "mencode guarded fallthrough must succeed");
 
         // 3. Negative guard 2: jump table (`AdrTable`) present -> MUST NOT prune unreachable block!
         let mut neg_jt = new_post_ra();
@@ -9607,9 +9591,9 @@ mod tests {
         neg_jt.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         neg_jt.end_block(jt_exit);
 
-        neg_jt.rebuild_cfg(alloc);
+        neg_jt.rebuild_cfg();
         assert_eq!(mverify(&neg_jt), Ok(()));
-        let _ = optimize_mfunc(&mut neg_jt, alloc);
+        let _ = optimize_mfunc(&mut neg_jt);
         assert_eq!(mverify(&neg_jt), Ok(()));
         assert_eq!(
             neg_jt.block_order.as_slice(),
@@ -9619,7 +9603,7 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
@@ -9627,7 +9611,7 @@ mod tests {
             assert_eq!(f_pos(0), 49);
             assert_eq!(f_pos(10), 11);
 
-            let neg_bytes = words_to_bytes(neg_ft_enc.words.as_slice(), alloc);
+            let neg_bytes = words_to_bytes(neg_ft_enc.words.as_slice());
             let neg_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&neg_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
@@ -9674,16 +9658,16 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_cleanup);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let _ = optimize_mfunc(&mut func, alloc);
+        let _ = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(
             func.block_order.as_slice(),
             &[b_entry, b_landing_empty, b_landing_tramp, b_other, b_cleanup],
             "MNoteKind::Unwind presence must skip Pass 4c unreachable-block pruning"
         );
-        let enc = must_ok_msg(mencode(&func, alloc), "mencode with unwind note must succeed");
+        let enc = must_ok_msg(mencode(&func), "mencode with unwind note must succeed");
         assert_eq!(enc.unwind_byte_offs.len(), 1);
     }
 
@@ -9773,9 +9757,9 @@ mod tests {
         func.push_inst(MOp::B { target: b_t }, MInstFlags::TERMINATOR);
         func.end_block(b_s);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let _ = optimize_mfunc(&mut func, alloc);
+        let _ = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(
             func.block_order.as_slice(),
@@ -9788,7 +9772,7 @@ mod tests {
             matches!(func.ops[s_range.start + 1], MOp::B { target } if target == b_t),
             "secondary co-located b_s must keep trailing B b_t intact"
         );
-        let pos_enc = must_ok_msg(mencode(&func, alloc), "mencode secondary co-located block must succeed");
+        let pos_enc = must_ok_msg(mencode(&func), "mencode secondary co-located block must succeed");
 
         // 2. Negative guard: `P` ends with a conditional branch (`Cbz`) -> MUST NOT co-locate!
         let mut neg = new_post_ra();
@@ -9865,20 +9849,20 @@ mod tests {
         neg.push_inst(MOp::B { target: n_t }, MInstFlags::TERMINATOR);
         neg.end_block(n_s);
 
-        neg.rebuild_cfg(alloc);
+        neg.rebuild_cfg();
         assert_eq!(mverify(&neg), Ok(()));
-        let _ = optimize_mfunc(&mut neg, alloc);
+        let _ = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(
             neg.block_order.as_slice(),
             &[n_entry, n_pp, n_p, n_t, n_cold_exit, n_s],
             "conditional-branch P must prevent secondary co-location of n_s"
         );
-        let neg_enc = must_ok_msg(mencode(&neg, alloc), "mencode guarded secondary must succeed");
+        let neg_enc = must_ok_msg(mencode(&neg), "mencode guarded secondary must succeed");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
@@ -9887,7 +9871,7 @@ mod tests {
             assert_eq!(f_pos(1), 207);
             assert_eq!(f_pos(5), 25);
 
-            let neg_bytes = words_to_bytes(neg_enc.words.as_slice(), alloc);
+            let neg_bytes = words_to_bytes(neg_enc.words.as_slice());
             let neg_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&neg_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0` and `X1`.
@@ -10042,9 +10026,9 @@ mod tests {
         func.push_inst(MOp::B { target: b_hdr }, MInstFlags::TERMINATOR);
         func.end_block(b_dup3);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert!(stats.branches_folded >= 3, "3 duplicate tails must merge into canonical b_dup2");
         assert_eq!(
@@ -10057,7 +10041,7 @@ mod tests {
             !func.ops.iter().any(|op| matches!(op.branch_target(), Some(t) if t == b_dup0 || t == b_dup1 || t == b_dup3)),
             "no branch may still target a pruned duplicate"
         );
-        let pos_enc = must_ok_msg(mencode(&func, alloc), "mencode tail-merged func must succeed");
+        let pos_enc = must_ok_msg(mencode(&func), "mencode tail-merged func must succeed");
 
         // 2. Negative guard: jump-table anchor (`AdrTable`) present -> MUST NOT merge or prune!
         let mut neg = new_post_ra();
@@ -10099,9 +10083,9 @@ mod tests {
         neg.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         neg.end_block(n_hdr);
 
-        neg.rebuild_cfg(alloc);
+        neg.rebuild_cfg();
         assert_eq!(mverify(&neg), Ok(()));
-        let _ = optimize_mfunc(&mut neg, alloc);
+        let _ = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(
             neg.block_order.as_slice(),
@@ -10111,7 +10095,7 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X2`.
@@ -10290,9 +10274,9 @@ mod tests {
         func.push_inst(MOp::B { target: b_cold_exit }, MInstFlags::TERMINATOR);
         func.end_block(b_hdr);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert!(stats.branches_folded >= 1, "Pass 4f must relocate and invert displaced header");
         assert_eq!(
@@ -10311,7 +10295,7 @@ mod tests {
             !func.ops[hdr_r].iter().any(|op| matches!(*op, MOp::B { .. })),
             "b_hdr must have zero trailing B after inversion"
         );
-        let pos_enc = must_ok_msg(mencode(&func, alloc), "mencode relocated hot loop header must succeed");
+        let pos_enc = must_ok_msg(mencode(&func), "mencode relocated hot loop header must succeed");
 
         // 2. Negative guard: `b_entry` falls through into `b_body` -> `b_hdr` MUST NOT relocate!
         let mut neg = new_post_ra();
@@ -10360,9 +10344,9 @@ mod tests {
         neg.push_inst(MOp::B { target: n_exit }, MInstFlags::TERMINATOR);
         neg.end_block(n_hdr);
 
-        neg.rebuild_cfg(alloc);
+        neg.rebuild_cfg();
         assert_eq!(mverify(&neg), Ok(()));
-        let _ = optimize_mfunc(&mut neg, alloc);
+        let _ = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(
             &neg.block_order.as_slice()[0..2],
@@ -10372,7 +10356,7 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X7`.
@@ -10465,9 +10449,9 @@ mod tests {
         func.push_inst(MOp::B { target: b_hdr }, MInstFlags::TERMINATOR);
         func.end_block(b_split);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert!(stats.branches_folded >= 1, "Pass 4d Phase 3 must invert & co-locate back-edge split");
         assert_eq!(
@@ -10487,15 +10471,15 @@ mod tests {
         assert_eq!(func.ops[split_r.start + 1], MOp::B { target: b_hdr });
 
         // Second pass must be strictly idempotent (no ping-pong!).
-        let stats2 = optimize_mfunc(&mut func, alloc);
+        let stats2 = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(stats2.branches_folded, 0);
         assert_eq!(func.block_order.as_slice(), &[b_entry, b_hdr, b_split, b_exit, b_cold_pad]);
 
-        let enc_out = must_ok_msg(mencode(&func, alloc), "mencode co-located back-edge split must succeed");
+        let enc_out = must_ok_msg(mencode(&func), "mencode co-located back-edge split must succeed");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(enc_out.words.as_slice(), alloc);
+            let bytes = words_to_bytes(enc_out.words.as_slice());
             let exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X13, X14`.
@@ -10587,9 +10571,9 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(stats.post_idx_formed, 1, "stp q16, q16, [x14] + add #32 must fuse");
         assert!(func.ops.iter().any(|op| matches!(
@@ -10611,7 +10595,7 @@ mod tests {
             )),
             "folded AddImm on x14 must be removed"
         );
-        let pos_enc = must_ok_msg(mencode(&func, alloc), "mencode Q128 stp post-index must succeed");
+        let pos_enc = must_ok_msg(mencode(&func), "mencode Q128 stp post-index must succeed");
 
         // 2. Positive Q128 `Ldp` negative post-index (`ldp q17, q18, [x15], #-32`) across >12
         //    intervening unrelated ALU ops (exercises widened `POST_IDX_WINDOW`).
@@ -10662,7 +10646,7 @@ mod tests {
         ldp_fn.end_block(lb0);
 
         assert_eq!(mverify(&ldp_fn), Ok(()));
-        let ldp_stats = optimize_mfunc(&mut ldp_fn, alloc);
+        let ldp_stats = optimize_mfunc(&mut ldp_fn);
         assert_eq!(mverify(&ldp_fn), Ok(()));
         assert_eq!(ldp_stats.post_idx_formed, 1, "ldp q17, q18 + sub #32 across 14 ops must fuse");
         assert!(ldp_fn.ops.iter().any(|op| matches!(
@@ -10677,7 +10661,7 @@ mod tests {
                 pre_idx: false,
             }
         )));
-        let _ldp_enc = must_ok_msg(mencode(&ldp_fn, alloc), "mencode Q128 ldp post-index must succeed");
+        let _ldp_enc = must_ok_msg(mencode(&ldp_fn), "mencode Q128 ldp post-index must succeed");
 
         // 3. Negative guards: out-of-range (+1024), unaligned (+24), `SP` base, and `dst0 == base`
         //    MUST NOT fuse!
@@ -10784,13 +10768,13 @@ mod tests {
         neg.end_block(nb0);
 
         assert_eq!(mverify(&neg), Ok(()));
-        let neg_stats = optimize_mfunc(&mut neg, alloc);
+        let neg_stats = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(neg_stats.post_idx_formed, 0, "all 4 guarded pair post-index cases must reject");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X14, V16`.
@@ -10909,9 +10893,9 @@ mod tests {
             func.end_block(dup);
         }
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let stats = optimize_mfunc(&mut func, alloc);
+        let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
         assert!(stats.branches_folded >= 2, "6-inst duplicate merge + hoist must fold branches");
         assert_eq!(
@@ -10929,7 +10913,7 @@ mod tests {
             !func.ops.iter().any(|op| op.branch_target() == Some(b_dup1)),
             "no branch may still target merged duplicate b_dup1"
         );
-        let pos_enc = must_ok_msg(mencode(&func, alloc), "mencode merged/hoisted 6-inst trampoline");
+        let pos_enc = must_ok_msg(mencode(&func), "mencode merged/hoisted 6-inst trampoline");
 
         // 2. Distant 8-inst (7 `Mov`/`MovImm` + `B T`) post-`Ret` trampoline at `s_pos > t_pos + 8`
         //    (exceeds Pass 4d's 6-inst cap, so ONLY Pass 4g hoists it before fallthrough-free `T`):
@@ -11029,9 +11013,9 @@ mod tests {
         func2.push_inst(MOp::B { target: d_t }, MInstFlags::TERMINATOR);
         func2.end_block(d_tramp);
 
-        func2.rebuild_cfg(alloc);
+        func2.rebuild_cfg();
         assert_eq!(mverify(&func2), Ok(()));
-        let stats2 = optimize_mfunc(&mut func2, alloc);
+        let stats2 = optimize_mfunc(&mut func2);
         assert_eq!(mverify(&func2), Ok(()));
         assert!(stats2.branches_folded >= 1, "Pass 4g must hoist distant 8-inst copy trampoline");
         assert_eq!(
@@ -11045,7 +11029,7 @@ mod tests {
             !func2.ops[tramp_r].iter().any(|op| matches!(*op, MOp::B { .. })),
             "hoisted 8-inst trampoline must have zero trailing B"
         );
-        let dist_enc = must_ok_msg(mencode(&func2, alloc), "mencode hoisted 8-inst copy trampoline");
+        let dist_enc = must_ok_msg(mencode(&func2), "mencode hoisted 8-inst copy trampoline");
 
         // 3. Negative guard: an 8-inst post-`Ret` block with a non-copy `AddImm` op MUST NOT hoist.
         let mut neg = new_post_ra();
@@ -11109,9 +11093,9 @@ mod tests {
         neg.push_inst(MOp::B { target: n_t }, MInstFlags::TERMINATOR);
         neg.end_block(n_tramp);
 
-        neg.rebuild_cfg(alloc);
+        neg.rebuild_cfg();
         assert_eq!(mverify(&neg), Ok(()));
-        let _ = optimize_mfunc(&mut neg, alloc);
+        let _ = optimize_mfunc(&mut neg);
         assert_eq!(mverify(&neg), Ok(()));
         assert_eq!(
             neg.block_order.as_slice(),
@@ -11124,7 +11108,7 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let pos_bytes = words_to_bytes(pos_enc.words.as_slice(), alloc);
+            let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
             let pos_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X7`.
@@ -11133,7 +11117,7 @@ mod tests {
             assert_eq!(f_pos(1, 5, 7), 72);
             assert_eq!(f_pos(2, 5, 7), 99);
 
-            let dist_bytes = words_to_bytes(dist_enc.words.as_slice(), alloc);
+            let dist_bytes = words_to_bytes(dist_enc.words.as_slice());
             let dist_exec =
                 must_ok_msg(blaze_launch_rt::exec::Executable::new(&dist_bytes, 0), "exec map must succeed");
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X9`.
@@ -11205,9 +11189,9 @@ mod tests {
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(b_nz);
 
-        f.rebuild_cfg(alloc);
+        f.rebuild_cfg();
         assert_eq!(mverify(&f), Ok(()));
-        let _ = optimize_mfunc(&mut f, alloc);
+        let _ = optimize_mfunc(&mut f);
         assert_eq!(mverify(&f), Ok(()));
 
         // `sub + cmp #0 + b.ls` in `b0` fuses all the way to `subs + b.eq` via Pass 1j -> Pass 5!
@@ -11225,10 +11209,10 @@ mod tests {
             f.ops.as_slice()
         );
 
-        let enc = must_ok_msg(mencode(&f, alloc), "mencode must succeed");
+        let enc = must_ok_msg(mencode(&f), "mencode must succeed");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(enc.words.as_slice(), alloc);
+            let bytes = words_to_bytes(enc.words.as_slice());
             let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map");
             // SAFETY: Valid AAPCS64 leaf function touching only X0..X2.
             let func: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
@@ -11296,9 +11280,9 @@ mod tests {
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(b0);
 
-        f.rebuild_cfg(alloc);
+        f.rebuild_cfg();
         assert_eq!(mverify(&f), Ok(()));
-        let _ = optimize_mfunc(&mut f, alloc);
+        let _ = optimize_mfunc(&mut f);
         assert_eq!(mverify(&f), Ok(()));
 
         let r0 = f.block_inst_range(b0);
@@ -11368,9 +11352,9 @@ mod tests {
         );
         g.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         g.end_block(gb0);
-        g.rebuild_cfg(alloc);
+        g.rebuild_cfg();
         assert_eq!(mverify(&g), Ok(()));
-        let _ = optimize_mfunc(&mut g, alloc);
+        let _ = optimize_mfunc(&mut g);
         assert_eq!(mverify(&g), Ok(()));
         let gr0 = g.block_inst_range(gb0);
         assert_eq!(
@@ -11429,9 +11413,9 @@ mod tests {
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(b_mid);
 
-        f.rebuild_cfg(alloc);
+        f.rebuild_cfg();
         assert_eq!(mverify(&f), Ok(()));
-        let _ = optimize_mfunc(&mut f, alloc);
+        let _ = optimize_mfunc(&mut f);
         assert_eq!(mverify(&f), Ok(()));
 
         let r1 = f.block_inst_range(b1);
@@ -11519,9 +11503,9 @@ mod tests {
         g.push_inst(MOp::B { target: g_t }, MInstFlags::TERMINATOR);
         g.end_block(g_tramp);
 
-        g.rebuild_cfg(alloc);
+        g.rebuild_cfg();
         assert_eq!(mverify(&g), Ok(()));
-        let _ = optimize_mfunc(&mut g, alloc);
+        let _ = optimize_mfunc(&mut g);
         assert_eq!(mverify(&g), Ok(()));
 
         let ret_pos = must_some_msg(g.block_order.iter().position(|&b| b == g_ret), "g_ret present");
@@ -11531,10 +11515,10 @@ mod tests {
             "Pass 4g must evict post-Ret copy trampoline before g_ret; order={:?}",
             g.block_order.as_slice()
         );
-        let g_enc = must_ok_msg(mencode(&g, alloc), "mencode g");
+        let g_enc = must_ok_msg(mencode(&g), "mencode g");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(g_enc.words.as_slice(), alloc);
+            let bytes = words_to_bytes(g_enc.words.as_slice());
             let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map");
             // SAFETY: Valid AAPCS64 leaf function touching only X0..X2.
             let gf: extern "C" fn(u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
@@ -11575,9 +11559,9 @@ mod tests {
         );
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(b0);
-        f.rebuild_cfg(alloc);
+        f.rebuild_cfg();
         assert_eq!(mverify(&f), Ok(()));
-        let _ = optimize_mfunc(&mut f, alloc);
+        let _ = optimize_mfunc(&mut f);
         assert_eq!(mverify(&f), Ok(()));
         let r0 = f.block_inst_range(b0);
         assert_eq!(
@@ -11594,10 +11578,10 @@ mod tests {
                 MOp::Ret,
             ]
         );
-        let enc = must_ok_msg(mencode(&f, alloc), "mencode AddExt");
+        let enc = must_ok_msg(mencode(&f), "mencode AddExt");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let bytes = words_to_bytes(enc.words.as_slice(), alloc);
+            let bytes = words_to_bytes(enc.words.as_slice());
             let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map");
             // SAFETY: Valid AAPCS64 leaf function touching only X0..X1.
             let ff: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
@@ -11655,9 +11639,9 @@ mod tests {
         s.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_out), wide: true }, MInstFlags::NONE);
         s.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         s.end_block(sb0);
-        s.rebuild_cfg(alloc);
+        s.rebuild_cfg();
         assert_eq!(mverify(&s), Ok(()));
-        let _ = optimize_mfunc(&mut s, alloc);
+        let _ = optimize_mfunc(&mut s);
         assert_eq!(mverify(&s), Ok(()));
         assert!(
             !s.ops.iter().any(|op| matches!(*op, MOp::Ubfm { .. })),
@@ -11732,9 +11716,9 @@ mod tests {
         s.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         s.end_block(b2);
 
-        s.rebuild_cfg(alloc);
+        s.rebuild_cfg();
         assert_eq!(mverify(&s), Ok(()));
-        let _ = optimize_mfunc(&mut s, alloc);
+        let _ = optimize_mfunc(&mut s);
         assert_eq!(mverify(&s), Ok(()));
 
         // Cross-block copy `v_wide = mov v_sum` must be completely eliminated across b0, b1, b2!
@@ -11887,11 +11871,11 @@ mod tests {
             s.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
             s.end_block(b_use);
 
-            s.rebuild_cfg(alloc);
+            s.rebuild_cfg();
             assert_eq!(mverify(&s), Ok(()));
-            let _ = optimize_mfunc(&mut s, alloc);
+            let _ = optimize_mfunc(&mut s);
             assert_eq!(mverify(&s), Ok(()));
-            allocate_mfunc(&mut s, MRaOpts::default(), alloc).unwrap_or_else(|e| {
+            allocate_mfunc(&mut s, MRaOpts::default()).unwrap_or_else(|e| {
                 panic!("wide={wide}: >16-hop reverse Mov chain must not fail mra with UndefinedVReg: {e:?}")
             });
         }

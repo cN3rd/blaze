@@ -112,18 +112,16 @@ fn unlegalized_f128_arithmetic_is_refused_by_name() {
 #[test]
 fn an_f128_add_calls_addtf3_in_q_registers() {
     use blaze_lir::legalize::SoftFloat;
-    use blaze_own::Alloc;
 
     use crate::Via;
     use crate::routines::{RoutinePlaces, legalized};
 
     let mut places = RoutinePlaces::NONE;
     places.bind(SoftFloat::AddTf3, 0);
-    let heap = blaze_own::testing::heap();
-    let alloc: Alloc<'_> = heap.alloc();
+    let alloc: ::alloc::alloc::Global = ::alloc::alloc::Global;
     let func = add_f128();
     let (legal, called) =
-        legalized(func.view(), &places, alloc).unwrap_or_else(|why| panic!("an f128 add with `__addtf3` bound legalizes: {why}"));
+        legalized(func.view(), &places).unwrap_or_else(|why| panic!("an f128 add with `__addtf3` bound legalizes: {why}"));
     assert!(called.contains(SoftFloat::AddTf3), "{called:?}");
     let legal = must_some_msg(legal, "an f128 add is rewritten");
     let mut code = Code::new_in(Global);

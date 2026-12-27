@@ -17,9 +17,7 @@ use blaze_lir::{
     func::{BlockKind, Conv, RefKind, SlotKind},
     verify,
 };
-use blaze_own::Alloc;
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-use blaze_own::Int;
 use alloc::vec::Vec as CapVec;
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 use crate::tests::addr_u64;
@@ -221,12 +219,12 @@ impl Words for LeafWords {
 
 const MAC_ARM64: Machine = Machine { arch: Arch::Arm64, os: Os::MacOs, features: Machine::LSE };
 
-fn test_alloc() -> Alloc<'static> {
-    Alloc::global()
+fn test_alloc() -> ::alloc::alloc::Global {
+    ::alloc::alloc::Global
 }
 
-pub(super) fn conversion_leaf<S: blaze_lir::builder::Sink<Alloc<'static>>>(
-    b: &mut Builder<Alloc<'static>, S>, conv: Conv, op: Op, src: Ty, dst: Ty, flags: Flags,
+pub(super) fn conversion_leaf<S: blaze_lir::builder::Sink<::alloc::alloc::Global>>(
+    b: &mut Builder<::alloc::alloc::Global, S>, conv: Conv, op: Op, src: Ty, dst: Ty, flags: Flags,
 ) {
     let sig = b.sig(conv, Variadic::No, &[Param::of(src)], &[Param::of(dst)]);
     b.set_signature(sig);
@@ -254,7 +252,7 @@ fn pointer_representations_require_dedicated_lir_ops() {
     ] {
         let singleton = |ty: Ty| must_some(Ty::vector(ty.elem(), 1));
         for (src, dst) in [(a, b), (singleton(a), singleton(b))] {
-            let mut full = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+            let mut full = Builder::<::alloc::alloc::Global, Full>::new_in(64, test_alloc());
             conversion_leaf(&mut full, Conv::C, op, src, dst, Flags::NONE);
             assert!(matches!(full.finish_verified(), Err(BuildError::Verify(_))), "{op:?} {src} -> {dst}");
             assert_eq!(ConversionPlan::plan_op(op, src, dst), Err(ConversionReject::UnsupportedType));
@@ -276,17 +274,17 @@ pub(super) fn check_a64_conversion(op: Op, src: Ty, dst: Ty, flags: Flags) {
     let alloc = test_alloc();
     let mut direct = DirectIselOpts::new(MAC_ARM64, CallMode::GotSlot);
     direct.verify_intermediate = true;
-    let mut stream = Builder::with_sink(64, alloc, DirectFastIselSink::new(&NoNames, direct, alloc));
+    let mut stream = Builder::with_sink(64, ::alloc::alloc::Global, DirectFastIselSink::new(&NoNames, direct));
     conversion_leaf(&mut stream, Conv::C, op, src, dst, flags);
     let out = must_ok(must_ok(stream.finish_sink()));
     assert!(out.stats.mverify_runs > 0 && !out.emitted.code.is_empty(), "{op:?} {src} -> {dst}");
 
-    let mut full = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+    let mut full = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
     conversion_leaf(&mut full, Conv::C, op, src, dst, flags);
     check_a64_full(full);
 }
 
-fn check_a64_full(full: Builder<Alloc<'static>, Full>) -> blaze_tier::Emitted<'static> {
+fn check_a64_full(full: Builder<::alloc::alloc::Global, Full>) -> blaze_tier::Emitted {
     use super::misel::{MIseOpts, emit_mfunc_ssa_a64};
     use super::CallMode;
 
@@ -302,34 +300,34 @@ fn check_a64_full(full: Builder<Alloc<'static>, Full>) -> blaze_tier::Emitted<'s
         fast_mode: false,
         sfi: None,
     };
-    let result = emit_mfunc_ssa_a64(function.verified(), &NoNames, opts, test_alloc());
+    let result = emit_mfunc_ssa_a64(function.verified(), &NoNames, opts);
     let (emitted, _, _) = must_ok(result);
     assert!(!emitted.code.is_empty());
     emitted
 }
 
 fn a64_selector_pair(
-    direct: impl FnOnce(&mut Builder<Alloc<'static>, super::direct_isel::DirectFastIselSink<'static>>),
-    ssa: impl FnOnce(&mut Builder<Alloc<'static>, Full>),
-) -> [blaze_tier::Emitted<'static>; 2] {
+    direct: impl FnOnce(&mut Builder<::alloc::alloc::Global, super::direct_isel::DirectFastIselSink<'static>>),
+    ssa: impl FnOnce(&mut Builder<::alloc::alloc::Global, Full>),
+) -> [blaze_tier::Emitted; 2] {
     use super::direct_isel::{DirectFastIselSink, DirectIselOpts};
     use super::CallMode;
 
     let alloc = test_alloc();
     let mut opts = DirectIselOpts::new(MAC_ARM64, CallMode::GotSlot);
     opts.verify_intermediate = true;
-    let mut stream = Builder::with_sink(64, alloc, DirectFastIselSink::new(&NoNames, opts, alloc));
+    let mut stream = Builder::with_sink(64, ::alloc::alloc::Global, DirectFastIselSink::new(&NoNames, opts));
     direct(&mut stream);
     let out = must_ok(must_ok(stream.finish_sink()));
     assert!(out.stats.mverify_runs > 0 && !out.emitted.code.is_empty());
-    let mut full = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+    let mut full = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
     ssa(&mut full);
     [out.emitted, check_a64_full(full)]
 }
 
 #[test]
 fn a64_singleton_predicates_and_wide_lane_transfers() {
-    fn build<S: blaze_lir::builder::Sink<Alloc<'static>>>(b: &mut Builder<Alloc<'static>, S>) {
+    fn build<S: blaze_lir::builder::Sink<::alloc::alloc::Global>>(b: &mut Builder<::alloc::alloc::Global, S>) {
         let ints = must_some(Ty::vector(Ty::I64.elem(), 1));
         let wide = must_some(Ty::vector(Ty::I128.elem(), 1));
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128), Param::of(Ty::I64)], &[Param::of(Ty::I128)]);
@@ -374,7 +372,7 @@ fn a64_singleton_predicates_and_wide_lane_transfers() {
 fn a64_partial_vectors_keep_predicate_width_across_conversions() {
     const LIMIT: [u8; 4] = [17, 63, 127, 193];
 
-    fn build<S: blaze_lir::builder::Sink<Alloc<'static>>>(b: &mut Builder<Alloc<'static>, S>) {
+    fn build<S: blaze_lir::builder::Sink<::alloc::alloc::Global>>(b: &mut Builder<::alloc::alloc::Global, S>) {
         let bytes = must_some(Ty::vector(Ty::I8.elem(), 4));
         let floats = must_some(Ty::vector(Ty::F32.elem(), 4));
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR); 2], &[]);
@@ -449,7 +447,7 @@ fn a64_partial_vectors_keep_predicate_width_across_conversions() {
 
 #[test]
 fn a64_partial_vector_arithmetic_between_conversions() {
-    fn build<S: blaze_lir::builder::Sink<Alloc<'static>>>(b: &mut Builder<Alloc<'static>, S>, madd: Op) {
+    fn build<S: blaze_lir::builder::Sink<::alloc::alloc::Global>>(b: &mut Builder<::alloc::alloc::Global, S>, madd: Op) {
         let vec = |ty: Ty, lanes| must_some(Ty::vector(ty.elem(), lanes));
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR); 2], &[]);
         b.set_signature(sig);
@@ -511,7 +509,7 @@ fn a64_partial_vector_arithmetic_between_conversions() {
 
 #[test]
 fn a64_vector_fma_rounds_only_after_cancellation() {
-    fn build<S: blaze_lir::builder::Sink<Alloc<'static>>>(b: &mut Builder<Alloc<'static>, S>) {
+    fn build<S: blaze_lir::builder::Sink<::alloc::alloc::Global>>(b: &mut Builder<::alloc::alloc::Global, S>) {
         let fp = must_some(Ty::vector(Ty::F32.elem(), 2));
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR); 2], &[]);
         b.set_signature(sig);
@@ -551,7 +549,7 @@ fn x64_emits_scalar_sse2_and_avx2_numeric_conversions() {
 
     let check = |op: Op, src: Ty, dst: Ty, flags: Flags| {
         let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         if src.is_vector() {
             // Pointer arguments keep the test independent of vector ABI restrictions.
             let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
@@ -570,7 +568,7 @@ fn x64_emits_scalar_sse2_and_avx2_numeric_conversions() {
         let function = must_ok(b.finish_verified());
         let wide = src.bits(64).max(dst.bits(64)) > 128;
         let features = if wide { Machine::AVX2 } else { 0 };
-        let result = emit_opt_x64(function.view(), &NoNames, CallMode::GotSlot, features, false, alloc);
+        let result = emit_opt_x64(function.view(), &NoNames, CallMode::GotSlot, features, false);
         let emitted = must_ok(result);
         assert!(!emitted.code.is_empty(), "x86-64 {op:?} {src} -> {dst}");
         if wide {
@@ -649,15 +647,13 @@ mod split_cold_variant {
         builder::{Builder, Full, Param, Variadic},
         func::{BlockKind, Conv, Func},
     };
-    use blaze_own::Alloc;
-    use blaze_own::cap;
     use blaze_tier::RegSet;
     use crate::opt::abi::{
         AbiFnInput, ArgSlot, CallConvKind, SplitColdVariantAbi, ZeroAbiOpts, plan_module_abi,
     };
 
-    fn split_cold_variant_leaf(conv: Conv, lanes: usize, tag_ty: Ty, lo_ty: Ty) -> Func<Alloc<'static>> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+    fn split_cold_variant_leaf(conv: Conv, lanes: usize, tag_ty: Ty, lo_ty: Ty) -> Func<::alloc::alloc::Global> {
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, test_alloc());
         let rets = [Param::of(tag_ty), Param::of(lo_ty), Param::of(Ty::I64)];
         let sig = b.sig(conv, Variadic::No, &[Param::of(Ty::PTR)], &rets[..lanes]);
         b.set_signature(sig);
@@ -699,7 +695,7 @@ mod split_cold_variant {
                 caller_live_pressure_gprs: RegSet::EMPTY,
                 caller_live_pressure_fps: RegSet::EMPTY,
             }];
-            let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
+            let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
             let plan = must_some_msg(out.plans.first(), "one input function");
             assert_eq!(plan.conv, CallConvKind::InternalFast);
             assert_eq!(plan.param_slots.as_slice(), &[ArgSlot::Gpr(0)]);
@@ -741,7 +737,7 @@ mod split_cold_variant {
                 (3, Ty::I32, Ty::I64, 256, 42),
             ] {
                 let f = split_cold_variant_leaf(conv, lanes, tag_ty, lo_ty);
-                let result = emit_opt_x64(f.view(), &Leaf, CallMode::DirectBl, 0, false, test_alloc());
+                let result = emit_opt_x64(f.view(), &Leaf, CallMode::DirectBl, 0, false);
                 if lanes > limit {
                     assert!(matches!(
                         result,
@@ -764,8 +760,8 @@ mod split_cold_variant {
 
 fn check_tail_sites(view: blaze_lir::View<'_>, sites: &[(blaze_lir::Value, bool)]) {
     let alloc = test_alloc();
-    let arm = super::release_opts::detect_tail_calls(&view, true, crate::Os::MacOs, alloc);
-    let x64 = super::release_opts::detect_tail_calls_x64(&view, true, alloc);
+    let arm = super::release_opts::detect_tail_calls(&view, true, crate::Os::MacOs);
+    let x64 = super::release_opts::detect_tail_calls_x64(&view, true);
     for &(call, expected) in sites {
         let i = call.index();
         assert_eq!(view.op(i), Op::Call);
@@ -910,7 +906,7 @@ fn tail_escape_reaches_both_invoke_successors() {
 #[test]
 fn standalone_a64_discards_unresolved_traps_and_rejects_device_os() {
     let alloc = test_alloc();
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -919,10 +915,10 @@ fn standalone_a64_discards_unresolved_traps_and_rejects_device_os() {
     let func = must_ok(b.finish_verified());
     let device = Machine { os: Os::Device, ..MAC_ARM64 };
     for opt in [Optimizer::fast(), Optimizer::standalone()] {
-        let emitted = must_ok(opt.emit(func.verified(), &NoNames, MAC_ARM64, alloc));
+        let emitted = must_ok(opt.emit(func.verified(), &NoNames, MAC_ARM64));
         assert!(emitted.traps.iter().all(|row| !matches!(row.site, Some((0, _)))));
         assert!(matches!(
-            opt.emit(func.verified(), &NoNames, device, alloc),
+            opt.emit(func.verified(), &NoNames, device),
             Err(blaze_tier::TierError::Machine { machine, .. }) if machine == device
         ));
     }
@@ -934,7 +930,7 @@ fn midopt_keeps_original_unreachable_sources_after_pruning_and_layout() {
     use super::{EmitProfile, OptRecordAbiOpts, Plant, RecordTier, SelectorChoice, emit_opt_record_planted};
 
     let alloc = test_alloc();
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     b.set_signature(sig);
     let [entry, dead, first, panic, second, raw, third, invalid, exit] =
@@ -982,14 +978,14 @@ fn midopt_keeps_original_unreachable_sources_after_pruning_and_layout() {
             assert!(matches!(
                 super::emit_opt_record_with_profile(
                     func.verified(), &NoNames, &RoutinePlaces::NONE, machine,
-                    profile, &[invalid_source], alloc,
+                    profile, &[invalid_source],
                 ),
                 Err(crate::RecordEmitError::TrapOrdinal { ordinal: 3, unreachables: 3 })
             ));
         }
         let made = must_ok_msg(emit_opt_record_planted(
             func.verified(), &NoNames, &RoutinePlaces::NONE, OptRecordAbiOpts::for_machine(machine),
-            EmitProfile::MidOpt, &sources, Plant::None, alloc,
+            EmitProfile::MidOpt, &sources, Plant::None,
         ), "MidOpt conditional trap record");
         assert_eq!(made.tier, RecordTier::Opt(selector));
         let record = made.record;
@@ -1015,7 +1011,7 @@ fn midopt_keeps_original_unreachable_sources_after_pruning_and_layout() {
         }
         let rows = [record.traps[0], record.traps[1]];
         let sealed = must_ok_msg(seal(record), "seal conditional traps");
-        let bytes = encoded(&sealed, alloc);
+        let bytes = encoded(&sealed);
         let view = must_ok_msg(read(bytes.as_slice()), "read conditional traps");
         assert_eq!(view.traps(), rows.len());
         for row in rows {
@@ -1027,7 +1023,7 @@ fn midopt_keeps_original_unreachable_sources_after_pruning_and_layout() {
         for count in 0..=1 {
             let (sparse, _, _) = must_ok_msg(super::emit_opt_record_with_profile(
                 func.verified(), &NoNames, &RoutinePlaces::NONE, machine,
-                EmitProfile::Opt, &sources[..count], alloc,
+                EmitProfile::Opt, &sources[..count],
             ), "Opt with partial sources");
             assert_eq!(sparse.traps.len(), count);
             if count == 1 {
@@ -1075,9 +1071,9 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
     }
 
     let alloc = test_alloc();
-    let mut origins = crate::guard_scratch(alloc::vec::Vec::new(), alloc);
+    let mut origins = alloc::vec::Vec::new();
     let mut make = |caller: bool, base: u32| {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64); 2], &[]);
         b.set_signature(sig);
         let [entry, before, next, after, exit] = [(); 5].map(|_| b.create_block(BlockKind::Normal));
@@ -1107,7 +1103,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
         let count = bind_traps(&mut f.ops, &mut f.data, |origin| {
             let id = u32::try_from(origins.len()).ok()?;
             let TrapOrigin::Unreachable(local) = origin else { panic!("unexpected explicit trap") };
-            origins.0.push(TrapOrigin::Unreachable(base + local));
+            origins.push(TrapOrigin::Unreachable(base + local));
             Some(id)
         });
         assert_eq!(count, Some(2));
@@ -1116,7 +1112,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
     let root = make(true, 0);
     let leaf = make(false, 2);
     let mut f = must_ok(inline_guided(
-        root.view(), BodyId([1; 32]), &Leaf(leaf.view()), &NoWeights, InlinePolicy::default(), alloc,
+        root.view(), BodyId([1; 32]), &Leaf(leaf.view()), &NoWeights, InlinePolicy::default(), ::alloc::alloc::Global,
     )).func;
     let original = [
         TrapSource { ordinal: 0, kind: TrapKind::LetElse, site: Some((51, 3)), subject: None },
@@ -1124,9 +1120,9 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
         TrapSource { ordinal: 0, kind: TrapKind::BodyEnd, site: Some((72, 5)), subject: None },
         TrapSource { ordinal: 1, kind: TrapKind::AfterPanic, site: Some((72, 9)), subject: None },
     ];
-    let mut sources = crate::guard_scratch(alloc::vec::Vec::new(), alloc);
+    let mut sources = alloc::vec::Vec::new();
     must_some(restore_traps(&mut f.ops, &mut f.data, origins.as_slice(), |_, ordinal, id| {
-        sources.0.push(TrapSource { ordinal, ..original[must_ok(usize::try_from(must_some(id)))] });
+        sources.push(TrapSource { ordinal, ..original[must_ok(usize::try_from(must_some(id)))] });
     }));
     assert_eq!(sources.len(), 6);
     for (row, id) in sources.as_slice().iter().zip([0, 2, 3, 2, 3, 1]) {
@@ -1136,7 +1132,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
     for machine in [MAC_ARM64, linux_x64] {
         let (record, _, _) = must_ok(super::emit_opt_record_with_profile(
             must_ok(verify(f.view())), &NoNames, &RoutinePlaces::NONE, machine,
-            super::EmitProfile::MidOpt, sources.as_slice(), alloc,
+            super::EmitProfile::MidOpt, sources.as_slice(),
         ));
         assert_eq!(record.traps.len(), 4);
         for (source, expected) in original.iter().zip([1, 1, 0, 2]) {
@@ -1151,7 +1147,7 @@ fn duplicated_traps_keep_their_source_across_a_synthetic_sink() {
     use super::{TrapColumns, TrapOrigin};
 
     let alloc = test_alloc();
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     b.set_signature(sig);
     let [entry, first, next, synthetic, copy] = [(); 5].map(|_| b.create_block(BlockKind::Normal));
@@ -1173,10 +1169,10 @@ fn duplicated_traps_keep_their_source_across_a_synthetic_sink() {
     let func = must_ok(b.finish_verified());
     // Model the output of a cloning pass without depending on a profitability heuristic.
     for arch in [Arch::Arm64, Arch::X86_64] {
-        let mut columns = TrapColumns::new(alloc);
-        let mut ordinals = crate::guard_scratch(alloc::vec::Vec::new(), alloc);
+        let mut columns = TrapColumns::new();
+        let mut ordinals = alloc::vec::Vec::new();
         let restored = must_ok(columns.restore(
-            func.verified(), &[TrapOrigin::Unreachable(7)], &mut ordinals, arch, alloc,
+            func.verified(), &[TrapOrigin::Unreachable(7)], &mut ordinals, arch,
         )).view();
         let mut sinks = 0;
         for i in 0..restored.len() {
@@ -1196,7 +1192,7 @@ fn x64_midopt_keeps_division_faults_separate_from_sourced_traps() {
     use blaze_code::record::{TrapKind, TrapSource};
 
     let alloc = test_alloc();
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, fail, exit] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -1215,7 +1211,7 @@ fn x64_midopt_keeps_division_faults_separate_from_sourced_traps() {
     let source = TrapSource { ordinal: 0, kind: TrapKind::AfterPanic, site: Some((101, 11)), subject: None };
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::X64_LEVEL };
     let (record, _, _) = must_ok_msg(super::emit_opt_record_with_profile(
-        func.verified(), &NoNames, &RoutinePlaces::NONE, machine, super::EmitProfile::MidOpt, &[source], alloc,
+        func.verified(), &NoNames, &RoutinePlaces::NONE, machine, super::EmitProfile::MidOpt, &[source],
     ), "MidOpt signed division");
     assert_eq!(record.traps.len(), 3);
     let mut intrinsic = 0;
@@ -1239,7 +1235,7 @@ fn x64_opt_keeps_byte_multiply_loop_emittable() {
 
     let alloc = test_alloc();
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::X64_LEVEL };
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -1274,7 +1270,7 @@ fn x64_opt_keeps_byte_multiply_loop_emittable() {
     b.begin(exit);
     b.ret(&[]);
     let func = must_ok_msg(b.finish_verified(), "verified scalar loop");
-    let vectorized = must_ok_msg(auto_vectorize_loops_with_width(func.view(), 32, alloc), "vectorize byte multiply loop");
+    let vectorized = must_ok_msg(auto_vectorize_loops_with_width(func.view(), 32, ::alloc::alloc::Global), "vectorize byte multiply loop");
     assert_eq!(vectorized.stats.loops_vectorized, 1);
     let view = vectorized.func.view();
     assert!((0..view.len()).any(|i| view.op(i) == Op::Mul && Ty(view.tys[i]).is_vector()));
@@ -1288,12 +1284,11 @@ fn x64_opt_keeps_byte_multiply_loop_emittable() {
         true,
         None,
         super::Plant::None,
-        alloc,
     ), "optimize byte multiply loop");
     assert!(staged.counters().auto_vectorize_runs > 0);
     assert!(super::x64_accepts_vector_pass(&staged.view(), machine));
     let emitted = must_ok_msg(Optimizer::for_export()
-        .emit(func.verified(), &NoNames, machine, alloc), "emit byte multiply loop through x64 release opt");
+        .emit(func.verified(), &NoNames, machine), "emit byte multiply loop through x64 release opt");
     assert!(!emitted.code.is_empty());
 }
 
@@ -1303,7 +1298,7 @@ fn x64_vector_candidate_checks_intrinsic_bodies() {
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::X64_LEVEL };
     let bytes = must_some(Ty::vector(blaze_lir::Scalar::I8, 16));
     for (reduce, native) in [(Op::ReduceAdd, true), (Op::ReduceMul, false)] {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I8)]);
         let shuffle_sig = b.sig(
             Conv::C,
@@ -1326,7 +1321,7 @@ fn x64_vector_candidate_checks_intrinsic_bodies() {
         assert_eq!(super::x64_lanes_needed(&func.view(), machine), !native);
         assert_eq!(super::x64_accepts_vector_pass(&func.view(), machine), native);
         if !native {
-            let (legal, _) = must_ok_msg(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine, alloc), "retain the shuffle while expanding its reduction");
+            let (legal, _) = must_ok_msg(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine), "retain the shuffle while expanding its reduction");
             let view = legal.view();
             assert!((0..view.len()).any(|i| view.op(i) == Op::TargetIntrinsic));
             assert!(!super::x64_lanes_needed(&view, machine));
@@ -1340,7 +1335,7 @@ fn x64_legalization_preserves_native_add_and_block_argument_next_to_reduce_mul()
     for (lanes, features) in [(4, 0), (8, Machine::AVX2)] {
         let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features };
         let ty = must_some(Ty::vector(blaze_lir::Scalar::I32, lanes));
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1357,7 +1352,7 @@ fn x64_legalization_preserves_native_add_and_block_argument_next_to_reduce_mul()
         b.ret(&[product]);
         let func = must_ok_msg(b.finish_verified(), "valid vector block argument");
         assert!(super::x64_lanes_needed(&func.view(), machine));
-        let (legal, called) = must_ok_msg(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine, alloc), "lower the unsupported reduction");
+        let (legal, called) = must_ok_msg(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine), "lower the unsupported reduction");
         assert_eq!(called, crate::Called::NONE);
         let view = legal.view();
         assert!(!super::x64_lanes_needed(&view, machine));
@@ -1375,7 +1370,7 @@ fn x64_select_scalarizes_a_narrower_physical_mask() {
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::AVX2 };
     let narrow = must_some(Ty::vector(blaze_lir::Scalar::I32, 4));
     let wide = must_some(Ty::vector(blaze_lir::Scalar::I64, 4));
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1389,11 +1384,11 @@ fn x64_select_scalarizes_a_narrower_physical_mask() {
     b.ret(&[]);
     let func = must_ok(b.finish_verified());
     assert!(super::x64_lanes_needed(&func.view(), machine));
-    let (legal, _) = must_ok(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine, alloc));
+    let (legal, _) = must_ok(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine));
     let view = legal.view();
     assert!(!super::x64_lanes_needed(&view, machine));
     assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Select && Ty(view.tys[i]) == Ty::I64).count(), 4);
-    must_ok_msg(super::x86_64::emit_opt_x64(view, &NoNames, super::CallMode::GotSlot, machine.features, false, alloc), "emit scalar selects after splitting the mask");
+    must_ok_msg(super::x86_64::emit_opt_x64(view, &NoNames, super::CallMode::GotSlot, machine.features, false), "emit scalar selects after splitting the mask");
 }
 
 #[test]
@@ -1401,7 +1396,7 @@ fn x64_spilled_unsigned_compare_and_select_keep_all_inputs() {
     let alloc = test_alloc();
     for (features, lanes) in [(0, 4), (Machine::AVX2, 8)] {
         let ty = must_some(Ty::vector(blaze_lir::Scalar::I32, lanes));
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1423,7 +1418,7 @@ fn x64_spilled_unsigned_compare_and_select_keep_all_inputs() {
         b.ret(&[]);
         let func = must_ok(b.finish_verified());
         let emitted = must_ok(super::x86_64::emit_opt_x64(
-            func.view(), &NoNames, super::CallMode::GotSlot, features, false, alloc,
+            func.view(), &NoNames, super::CallMode::GotSlot, features, false,
         ));
         let contains = |seq: &[u8]| emitted.code.windows(seq.len()).any(|bytes| bytes == seq);
         // Both XORs read register 13, then signed greater-than compares 14 and 15.
@@ -1449,7 +1444,7 @@ fn x64_store_of_a_native_compare_mask_legalizes_before_selection() {
     let alloc = test_alloc();
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::AVX2 };
     let ty = must_some(Ty::vector(blaze_lir::Scalar::I32, 8));
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1461,12 +1456,12 @@ fn x64_store_of_a_native_compare_mask_legalizes_before_selection() {
     b.ret(&[]);
     let func = must_ok(b.finish_verified());
     assert!(super::x64_lanes_needed(&func.view(), machine));
-    let (legal, _) = must_ok(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine, alloc));
+    let (legal, _) = must_ok(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine));
     let view = legal.view();
     assert!(!super::x64_lanes_needed(&view, machine));
     let store = must_some((0..view.len()).find(|&i| view.op(i) == Op::Store));
     assert_eq!(view.ty(view.operands(store).value()), Ty::I8);
-    must_ok_msg(super::x86_64::emit_opt_x64(view, &NoNames, super::CallMode::GotSlot, machine.features, false, alloc), "one packed byte store");
+    must_ok_msg(super::x86_64::emit_opt_x64(view, &NoNames, super::CallMode::GotSlot, machine.features, false), "one packed byte store");
 }
 
 #[test]
@@ -1475,7 +1470,7 @@ fn x64_seeded_sum_requires_reassociation_and_preserves_spills() {
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::AVX2 };
     let lanes = must_some(Ty::vector(blaze_lir::Scalar::F64, 4));
     for flags in [Flags::NONE, Flags::REASSOC] {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::F64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1495,7 +1490,7 @@ fn x64_seeded_sum_requires_reassociation_and_preserves_spills() {
         let func = must_ok(b.finish_verified());
         if flags == Flags::NONE {
             assert!(super::x64_lanes_needed(&func.view(), machine));
-            let (legal, _) = must_ok(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine, alloc));
+            let (legal, _) = must_ok(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine));
             let view = legal.view();
             assert!(!super::x64_lanes_needed(&view, machine));
             // Walk the returned value backwards to prove both the order and the initial seed.
@@ -1519,7 +1514,7 @@ fn x64_seeded_sum_requires_reassociation_and_preserves_spills() {
         }
         assert!(!super::x64_lanes_needed(&func.view(), machine));
         let emitted = must_ok(super::x86_64::emit_opt_x64(
-            func.view(), &NoNames, super::CallMode::GotSlot, machine.features, false, alloc,
+            func.view(), &NoNames, super::CallMode::GotSlot, machine.features, false,
         ));
         // addsd xmm14,xmm15 followed by the spilled seed reload, then the same add and result store.
         let add = [0xf2, 0x45, 0x0f, 0x58, 0xf7];
@@ -1537,7 +1532,7 @@ fn x64_splits_wide_add_and_keeps_quad_routine_binding() {
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::AVX2 };
     let wide = must_some(Ty::vector(blaze_lir::Scalar::I32, 16));
     let half = must_some(Ty::vector(blaze_lir::Scalar::I32, 8));
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let q = Param::of(Ty::F128);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), q, q], &[q]);
     b.set_signature(sig);
@@ -1557,12 +1552,12 @@ fn x64_splits_wide_add_and_keeps_quad_routine_binding() {
     b.ret(&[quad]);
     let func = must_ok_msg(b.finish_verified(), "valid mixed vector and quad function");
     assert!(matches!(
-        super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine, alloc),
+        super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine),
         Err(LegalizeError::NoRoutine(SoftFloat::AddTf3))
     ));
     let mut places = RoutinePlaces::NONE;
     places.bind(SoftFloat::AddTf3, 17);
-    let (legal, called) = must_ok_msg(super::x64_legalized(func.view(), &places, machine, alloc), "split the add and lower the quad operation");
+    let (legal, called) = must_ok_msg(super::x64_legalized(func.view(), &places, machine), "split the add and lower the quad operation");
     let view = legal.view();
     assert_eq!(called.bits(), SoftFloat::AddTf3.bit());
     assert_eq!(view.refs[0].place, 17);
@@ -1580,7 +1575,7 @@ fn x64_splits_wide_add_and_keeps_quad_routine_binding() {
         }
     }
     let emitted = must_ok_msg(super::x86_64::emit_opt_x64(
-        view, &QuadNames(places), super::CallMode::GotSlot, machine.features, false, alloc,
+        view, &QuadNames(places), super::CallMode::GotSlot, machine.features, false,
     ), "emit the legalized SysV quad call");
     let target = Target { space: Space::Outside, symbol: Symbol::of_name("__addtf3") };
     let call = must_some_msg(emitted.relocs.iter()
@@ -1594,7 +1589,7 @@ fn x64_compare_keeps_native_bitmask_and_passes_scalar_mask_parameters() {
     let alloc = test_alloc();
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::AVX2 };
     let ty = must_some_msg(Ty::vector(blaze_lir::Scalar::I32, 8), "v8i32");
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1614,7 +1609,7 @@ fn x64_compare_keeps_native_bitmask_and_passes_scalar_mask_parameters() {
     let result = b.binary(Op::Add, Flags::NONE, bits, bit);
     b.ret(&[result]);
     let func = must_ok_msg(b.finish_verified(), "mask crosses a block edge");
-    let (legal, _) = must_ok_msg(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine, alloc), "materialize the mask before the branch");
+    let (legal, _) = must_ok_msg(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine), "materialize the mask before the branch");
     let view = legal.view();
     assert_eq!(view.params(join).len(), 9);
     assert!((0..view.len()).any(|i| view.op(i) == Op::Bitmask));
@@ -1623,9 +1618,9 @@ fn x64_compare_keeps_native_bitmask_and_passes_scalar_mask_parameters() {
 
 /// Places an `Emitted` record into executable memory on this Apple Silicon host.
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-fn load_exec(emitted: Emitted<'static>) -> (Executable, usize) {
+fn load_exec(emitted: Emitted) -> (Executable, usize) {
     let sealed = must_ok_msg(seal(emitted), "emitted record must seal cleanly");
-    let bytes = encoded(&sealed, test_alloc());
+    let bytes = encoded(&sealed);
     let view = must_ok_msg(read(bytes.as_slice()), "encoded record must read back");
     let code_bytes = view.code().len();
     let relro_len = view.relro().len();
@@ -1680,7 +1675,7 @@ fn opt_fused_madd_msub_shifted_alu_and_csel_match_evaluator_on_hardware() {
 
     let func = must_ok(b.finish_checked());
     let v = must_ok(verify(func.view()));
-    let emitted = must_ok(Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, Alloc::global()));
+    let emitted = must_ok(Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, ::alloc::alloc::Global));
     let (exec, code_len) = load_exec(emitted);
 
     // Frameless fused sequence should be tiny (<= 40 bytes = <= 10 AArch64 instructions)!
@@ -1697,7 +1692,7 @@ fn opt_fused_madd_msub_shifted_alu_and_csel_match_evaluator_on_hardware() {
         ))
         {
             Outcome::Returned(vals) => match vals[0] {
-                Val::Int(n) => n.truncate_to::<u64>(),
+                Val::Int(n) => (n as u64),
                 Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
@@ -1741,7 +1736,7 @@ fn opt_fibonacci_parallel_copy_cycle_matches_evaluator_on_hardware() {
 
     let func = must_ok(b.finish_checked());
     let v = must_ok(verify(func.view()));
-    let emitted = must_ok(Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, Alloc::global()));
+    let emitted = must_ok(Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, ::alloc::alloc::Global));
     let (exec, _len) = load_exec(emitted);
     let fib: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
 
@@ -1749,7 +1744,7 @@ fn opt_fibonacci_parallel_copy_cycle_matches_evaluator_on_hardware() {
         let got = fib(nv);
         let expected = match must_ok(eval::run_in(func.view(), &[Val::Int(nv.into())], 100_000, Global)) {
             Outcome::Returned(vals) => match vals[0] {
-                Val::Int(x) => x.truncate_to::<u64>(),
+                Val::Int(x) => (x as u64),
                 Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
@@ -1809,7 +1804,7 @@ fn opt_beats_reference_and_fast_on_hot_loop_hardware_benchmark() {
 
     let func = must_ok(b.finish_checked());
     let v = must_ok(verify(func.view()));
-    let alloc = Alloc::global();
+    let alloc = ::alloc::alloc::Global;
 
     let machine = Machine {
         arch: Arch::Arm64,
@@ -1824,11 +1819,11 @@ fn opt_beats_reference_and_fast_on_hot_loop_hardware_benchmark() {
         lse: false,
         os: if cfg!(target_os = "macos") { crate::Os::MacOs } else { crate::Os::Linux },
     };
-    let (ref_em, _) = must_ok(crate::emit_record(v, &NoNames, &RoutinePlaces::NONE, isa, alloc));
+    let (ref_em, _) = must_ok(crate::emit_record(v, &NoNames, &RoutinePlaces::NONE, isa));
     let ref_compile_us = t0.elapsed().as_micros();
 
     let t2 = Instant::now();
-    let opt_em = must_ok(Optimizer::standalone().emit(v, &NoNames, machine, alloc));
+    let opt_em = must_ok(Optimizer::standalone().emit(v, &NoNames, machine));
     let opt_compile_us = t2.elapsed().as_micros();
 
     let (ref_exec, ref_bytes) = load_exec(ref_em);
@@ -1840,7 +1835,7 @@ fn opt_beats_reference_and_fast_on_hot_loop_hardware_benchmark() {
     // Correctness check across tiers + LIR evaluator!
     let eval_out = match must_ok(eval::run_in(func.view(), &[Val::Int(50), Val::Int(7), Val::Int(3)], 200_000, Global)) {
         Outcome::Returned(vals) => match vals[0] {
-            Val::Int(x) => x.truncate_to::<u64>(),
+            Val::Int(x) => (x as u64),
             Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
         },
         other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
@@ -1900,7 +1895,7 @@ fn opt_matches_evaluator_across_150_random_lir_programs() {
         let [Val::Int(n)] = vals.as_slice() else {
             return Err(Broke::Harness(format!("unexpected BASELINE result: {vals:?}")));
         };
-        let want = n.truncate_to::<u64>();
+        let want = (n as u64);
 
         let garbage = tape.next_u64("garbage above arg widths");
         let mut regs = [0u64; 4];
@@ -1909,10 +1904,10 @@ fn opt_matches_evaluator_across_150_random_lir_programs() {
                 return Err(Broke::Harness(format!("unexpected BASELINE argument: {arg:?}")));
             };
             let width = view.ty(Value(must_ok(u32::try_from(inst)))).bits(64);
-            regs[at] = bits.truncate_to::<u64>() | (garbage & !mask(width));
+            regs[at] = (bits as u64) | (garbage & !mask(width));
         }
 
-        let emitted = match Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, Alloc::global()) {
+        let emitted = match Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, ::alloc::alloc::Global) {
             Ok(emitted) => emitted,
             Err(blaze_tier::TierError::Refused { .. }) => return Ok(()),
             Err(why) => return Err(Broke::Harness(format!("emit: {why:?}"))),
@@ -2010,7 +2005,7 @@ fn opt_stack_slots_struct_load_store_and_address_folding_match_evaluator_on_hard
 
     let func = must_ok(b.finish_checked());
     let v = must_ok(verify(func.view()));
-    let emitted = must_ok(Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, Alloc::global()));
+    let emitted = must_ok(Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, ::alloc::alloc::Global));
     assert!(emitted.frame >= 64, "frame must cover the 64-byte slot");
     let frame = must_some_msg(emitted.unwind_frame, "over-aligned slot requires an FP record");
     assert_ne!(must_ok_msg(frame.word(), "valid ARM64 unwind frame"), 0);
@@ -2033,7 +2028,7 @@ fn opt_stack_slots_struct_load_store_and_address_folding_match_evaluator_on_hard
         ))
         {
             Outcome::Returned(vals) => match vals[0] {
-                Val::Int(n) => n.truncate_to::<u64>(),
+                Val::Int(n) => (n as u64),
                 Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
@@ -2065,7 +2060,7 @@ fn opt_stack_slots_struct_load_store_and_address_folding_match_evaluator_on_hard
 
     let func2 = must_ok(b2.finish_checked());
     let v2_ver = must_ok(verify(func2.view()));
-    let emitted2 = must_ok(Optimizer::standalone().emit(v2_ver, &NoNames, MAC_ARM64, Alloc::global()));
+    let emitted2 = must_ok(Optimizer::standalone().emit(v2_ver, &NoNames, MAC_ARM64, ::alloc::alloc::Global));
     let (exec2, _) = load_exec(emitted2);
     let f2: extern "C" fn(*mut u64) -> u64 = unsafe { exec2.as_fn() };
     let mut buf = [10u64, 25u64, 7u64];
@@ -2092,7 +2087,7 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
     let x = b.param(Ty::I64);
     let y = b.param(Ty::I64);
 
-    let mut live = { let alloc = test_alloc(); crate::scratch_vec(CapVec::with_capacity(32), alloc) };
+    let mut live = { let alloc = test_alloc(); CapVec::with_capacity(32) };
     for k in 0..32u64 {
         let c1 = b.iconst(Ty::I64, (k * 7 + 3).into());
         let c2 = b.iconst(Ty::I64, (k * 13 + 5).into());
@@ -2115,7 +2110,7 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
 
     let func = must_ok(b.finish_checked());
     let v = must_ok(verify(func.view()));
-    let emitted = must_ok(Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, Alloc::global()));
+    let emitted = must_ok(Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, ::alloc::alloc::Global));
     assert!(
         emitted.unwind_frame.map(blaze_code::unwind::Frame::word).transpose().is_ok(),
         "spilling function must emit a valid unwind frame word"
@@ -2139,7 +2134,7 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
         ))
         {
             Outcome::Returned(vals) => match vals[0] {
-                Val::Int(n) => n.truncate_to::<u64>(),
+                Val::Int(n) => (n as u64),
                 Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
@@ -2165,7 +2160,7 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
     let n = b2.param(Ty::I64);
     let seed = b2.param(Ty::I64);
     let zero = b2.iconst(Ty::I64, 0);
-    let mut init_args = { let alloc = test_alloc(); crate::scratch_vec(CapVec::with_capacity(31), alloc) };
+    let mut init_args = { let alloc = test_alloc(); CapVec::with_capacity(31) };
     { let alloc = test_alloc(); init_args.0.push(zero); }
     for k in 0..30u64 {
         let ck = b2.iconst(Ty::I64, (k + 1).into());
@@ -2176,7 +2171,7 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
 
     b2.begin(header);
     let iter = b2.param(Ty::I64);
-    let mut ring = { let alloc = test_alloc(); crate::scratch_vec(CapVec::with_capacity(30), alloc) };
+    let mut ring = { let alloc = test_alloc(); CapVec::with_capacity(30) };
     for _ in 0..30 {
         { let alloc = test_alloc(); ring.0.push(b2.param(Ty::I64)); }
     }
@@ -2188,7 +2183,7 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
     let next_iter = b2.binary(Op::Add, Flags::NONE, iter, one);
     // Rotate all 30 values cyclically (guaranteed spill-to-spill cycle!) while mixing `ring[0] + ring[29]`.
     let mixed = b2.binary(Op::Add, Flags::NONE, ring.as_slice()[0], ring.as_slice()[29]);
-    let mut next_args = { let alloc = test_alloc(); crate::scratch_vec(CapVec::with_capacity(31), alloc) };
+    let mut next_args = { let alloc = test_alloc(); CapVec::with_capacity(31) };
     { let alloc = test_alloc(); next_args.0.push(next_iter); }
     for k in 1..30 {
         { let alloc = test_alloc(); next_args.0.push(ring.as_slice()[k]); }
@@ -2207,7 +2202,7 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
 
     let func2 = must_ok(b2.finish_checked());
     let v2 = must_ok(verify(func2.view()));
-    let emitted2 = must_ok(Optimizer::standalone().emit(v2, &NoNames, MAC_ARM64, Alloc::global()));
+    let emitted2 = must_ok(Optimizer::standalone().emit(v2, &NoNames, MAC_ARM64, ::alloc::alloc::Global));
     let (exec2, _) = load_exec(emitted2);
     let f2: extern "C" fn(u64, u64) -> u64 = unsafe { exec2.as_fn() };
 
@@ -2221,7 +2216,7 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
         ))
         {
             Outcome::Returned(vals) => match vals[0] {
-                Val::Int(x) => x.truncate_to::<u64>(),
+                Val::Int(x) => (x as u64),
                 Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
@@ -2269,7 +2264,7 @@ fn opt_scalar_fp_f32_f64_fmadd_fmsub_conversions_and_fcmp_match_evaluator_on_har
 
     let func = must_ok(b.finish_checked());
     let v = must_ok(verify(func.view()));
-    let emitted = must_ok(Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, Alloc::global()));
+    let emitted = must_ok(Optimizer::standalone().emit(v, &NoNames, MAC_ARM64, ::alloc::alloc::Global));
 
     // Verify genuine AArch64 `fmadd` (0x1f40_0000 mask 0xff60_8000) and `fmsub` (0x1f40_8000) words were emitted!
     let mut saw_fmadd = false;
@@ -2354,7 +2349,7 @@ fn opt_scalar_fp_f32_f64_fmadd_fmsub_conversions_and_fcmp_match_evaluator_on_har
 
     let func2 = must_ok(b2.finish_checked());
     let v2 = must_ok(verify(func2.view()));
-    let emitted2 = must_ok(Optimizer::standalone().emit(v2, &NoNames, MAC_ARM64, Alloc::global()));
+    let emitted2 = must_ok(Optimizer::standalone().emit(v2, &NoNames, MAC_ARM64, ::alloc::alloc::Global));
     let (exec2, _) = load_exec(emitted2);
     let f32_fn: extern "C" fn(f32, i32, u64) -> u64 = unsafe { exec2.as_fn() };
 
@@ -2378,7 +2373,7 @@ fn opt_scalar_fp_f32_f64_fmadd_fmsub_conversions_and_fcmp_match_evaluator_on_har
         ))
         {
             Outcome::Returned(vals) => match vals[0] {
-                Val::Int(n) => n.truncate_to::<u64>(),
+                Val::Int(n) => (n as u64),
                 Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
@@ -2477,10 +2472,10 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
 
     let func = must_ok(b.finish_checked());
     let v = must_ok(verify(func.view()));
-    let emitted = must_ok(Optimizer::standalone().emit(v, &ExtNames, MAC_ARM64, Alloc::global()));
+    let emitted = must_ok(Optimizer::standalone().emit(v, &ExtNames, MAC_ARM64, ::alloc::alloc::Global));
 
     // 1. Verify `Emitted` (`bzcode10`) has GotPage21/GotPageOff12 (Static + FuncAddr + Call) and Page21/PageOff12 (Relro) and seals cleanly!
-    let mut emitted_copy = must_ok(Optimizer::standalone().emit(v, &ExtNames, MAC_ARM64, Alloc::global()));
+    let mut emitted_copy = must_ok(Optimizer::standalone().emit(v, &ExtNames, MAC_ARM64, ::alloc::alloc::Global));
     assert_eq!(emitted_copy.relocs.len(), 8, "expected 4 reloc pairs (2 Load + 1 Relro + 1 Call)");
     let has_got = emitted_copy.relocs.iter().any(|r| r.kind == blaze_tier::RelocKind::GotPage21);
     let has_relro = emitted_copy.relocs.iter().any(|r| r.kind == blaze_tier::RelocKind::Page21);
@@ -2491,7 +2486,7 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
     assert!(has_got && has_relro && has_call, "expected GOT, Relro, and Call relocs in Emitted");
     must_ok(blaze_tier::record::declare(&mut emitted_copy, &blaze_tier::record::BasicDeclares));
     let sealed_rec = must_ok_msg(blaze_tier::record::seal(emitted_copy), "Optimizer bzcode10 must seal without error");
-    let rec_bytes = encoded(&sealed_rec, test_alloc());
+    let rec_bytes = encoded(&sealed_rec);
     let rec_view = must_ok_msg(blaze_tier::record::read(rec_bytes.as_slice()), "encoded bzcode10 must read back");
     must_ok_msg(rec_view.unwind(), "Optimizer bzcode10 unwind info must validate cleanly");
 
@@ -2562,9 +2557,9 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
             Err(ImageError::Unbound { target })
         }
     }
-    let emitted_c = must_ok(Optimizer::standalone().emit(v, &ExtCNames, MAC_ARM64, Alloc::global()));
+    let emitted_c = must_ok(Optimizer::standalone().emit(v, &ExtCNames, MAC_ARM64, ::alloc::alloc::Global));
     let sealed_c = must_ok_msg(seal(emitted_c), "emitted bzcode08 record must seal cleanly");
-    let bytes_c = encoded(&sealed_c, test_alloc());
+    let bytes_c = encoded(&sealed_c);
     let view_c = must_ok_msg(read(bytes_c.as_slice()), "encoded bzcode08 must read back");
     let mut done_c: Result<(), PlaceError> = Ok(());
     let align_c = (1usize << view_c.relro_align()).max(8);
@@ -2763,7 +2758,7 @@ pub(super) mod std_readiness_tests {
         }
     }
 
-    pub(in crate::opt) fn load_exec_with_syms(mut emitted: Emitted<'static>, extra: &[(Symbol, u64)]) -> (Executable, ()) {
+    pub(in crate::opt) fn load_exec_with_syms(mut emitted: Emitted, extra: &[(Symbol, u64)]) -> (Executable, ()) {
         struct BoundDeclares;
         impl blaze_tier::record::Declares for BoundDeclares {
             fn declared(&self, t: Target) -> Option<blaze_tier::record::Declare<'_>> {
@@ -2776,7 +2771,7 @@ pub(super) mod std_readiness_tests {
         }
         must_ok_msg(blaze_tier::record::declare(&mut emitted, &BoundDeclares), "declare");
         let sealed = must_ok_msg(seal(emitted), "seal");
-        let bytes = encoded(&sealed, test_alloc());
+        let bytes = encoded(&sealed);
         let view = must_ok_msg(read(bytes.as_slice()), "read");
         let code_bytes = view.code().len();
         let relro_len = view.relro().len();
@@ -2806,7 +2801,7 @@ pub(super) mod std_readiness_tests {
         let alloc = test_alloc();
         // 1. Dynamic `memcpy`, overlapping `memmove`, `> 256 B` `memset`, dynamic `memcmp`.
         let bulk_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2828,10 +2823,10 @@ pub(super) mod std_readiness_tests {
             b.ret(&[cmp]);
             must_ok(b.finish_checked())
         };
-        let em = must_ok(Optimizer::standalone().emit(must_ok(verify(bulk_fn.view())), &NoNames, MAC_ARM64, alloc));
+        let em = must_ok(Optimizer::standalone().emit(must_ok(verify(bulk_fn.view())), &NoNames, MAC_ARM64));
         let (ex, _slots) = load_exec_with_syms(em, &[]);
         let f_bulk: extern "C" fn(*mut u8, *const u8, u64) -> i32 = unsafe { ex.as_fn() };
-        let src: [u8; 400] = core::array::from_fn(|i| (i * 37 + 11).truncate_to::<u8>());
+        let src: [u8; 400] = core::array::from_fn(|i| ((i * 37 + 11) as u8));
         let mut dst = [0u8; 400];
         let cmp = f_bulk(dst.as_mut_ptr(), src.as_ptr(), 400);
         assert_eq!(cmp, 0, "dynamic memcpy + overlapping memmove + memcmp mismatch!");
@@ -2839,7 +2834,7 @@ pub(super) mod std_readiness_tests {
 
         // 2. `> 256 B` (400 B) `memset`
         let memset_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I8)], &[]);
             b.set_signature(sig);
             let e = b.create_block(BlockKind::Normal);
@@ -2851,7 +2846,7 @@ pub(super) mod std_readiness_tests {
             b.ret(&[]);
             must_ok(b.finish_checked())
         };
-        let em_ms = must_ok(Optimizer::standalone().emit(must_ok(verify(memset_fn.view())), &NoNames, MAC_ARM64, alloc));
+        let em_ms = must_ok(Optimizer::standalone().emit(must_ok(verify(memset_fn.view())), &NoNames, MAC_ARM64));
         let (ex_ms, _s2) = load_exec_with_syms(em_ms, &[]);
         let f_ms: extern "C" fn(*mut u8, u8) = unsafe { ex_ms.as_fn() };
         let mut buf = [0u8; 400];
@@ -2860,7 +2855,7 @@ pub(super) mod std_readiness_tests {
 
         // 3. `f64` `Op::Frem` (`fmod`)
         let frem_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64), Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
             b.set_signature(sig);
             let e = b.create_block(BlockKind::Normal);
@@ -2871,7 +2866,7 @@ pub(super) mod std_readiness_tests {
             b.ret(&[r]);
             must_ok(b.finish_checked())
         };
-        let em_fr = must_ok(Optimizer::standalone().emit(must_ok(verify(frem_fn.view())), &NoNames, MAC_ARM64, alloc));
+        let em_fr = must_ok(Optimizer::standalone().emit(must_ok(verify(frem_fn.view())), &NoNames, MAC_ARM64));
         let (ex_fr, _s3) = load_exec_with_syms(em_fr, &[]);
         let f_fr: extern "C" fn(f64, f64) -> f64 = unsafe { ex_fr.as_fn() };
         assert!((f_fr(17.5, 4.0) - 1.5).abs() < 1e-12, "f64 frem mismatch!");
@@ -2884,7 +2879,7 @@ pub(super) mod std_readiness_tests {
         byval_param.kind = ParamKind::Byval;
         byval_param.facts = Facts { size: 48, align: 3, ..Facts::default() };
 
-        let mut callee_params = crate::guard_scratch(CapVec::new(), alloc);
+        let mut callee_params = CapVec::new();
         for _ in 0..10 {
             callee_params.0.push(Param::of(Ty::I64));
         }
@@ -2894,17 +2889,17 @@ pub(super) mod std_readiness_tests {
         }
 
         let callee_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, callee_params.as_slice(), &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let e = b.create_block(BlockKind::Normal);
             b.begin(e);
-            let mut gprs = crate::guard_scratch(CapVec::new(), alloc);
+            let mut gprs = CapVec::new();
             for _ in 0..10 {
                 gprs.0.push(b.param(Ty::I64));
             }
             let bv_ptr = b.param(Ty::PTR);
-            let mut fps = crate::guard_scratch(CapVec::new(), alloc);
+            let mut fps = CapVec::new();
             for _ in 0..10 {
                 fps.0.push(b.param(Ty::F64));
             }
@@ -2930,13 +2925,13 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let callee_em = must_ok(Optimizer::standalone().emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64, alloc));
+        let callee_em = must_ok(Optimizer::standalone().emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64));
         let (callee_ex, _cs) = load_exec_with_syms(callee_em, &[]);
         let callee_addr = callee_ex.code_address();
         let callee_sym = Symbol::of_name("stacked_byval_callee");
 
         let caller_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let csig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(csig);
             let target_sig = b.sig(Conv::C, Variadic::No, callee_params.as_slice(), &[Param::of(Ty::I64)]);
@@ -2944,7 +2939,7 @@ pub(super) mod std_readiness_tests {
             let e = b.create_block(BlockKind::Normal);
             b.begin(e);
             let src_struct = b.param(Ty::PTR);
-            let mut args = crate::guard_scratch(CapVec::new(), alloc);
+            let mut args = CapVec::new();
             for k in 1u32..=10 {
                 args.0.push(b.iconst(Ty::I64, u128::from(k * 10)));
             }
@@ -2959,7 +2954,7 @@ pub(super) mod std_readiness_tests {
         };
         drop(callee_params);
         let caller_em = must_ok(Optimizer::standalone()
-            .emit(must_ok(verify(caller_fn.view())), &CalleeName(callee_sym), MAC_ARM64, alloc));
+            .emit(must_ok(verify(caller_fn.view())), &CalleeName(callee_sym), MAC_ARM64));
         let (caller_ex, _ks) = load_exec_with_syms(caller_em, &[(callee_sym, callee_addr)]);
         let f_caller: extern "C" fn(*const u64) -> i64 = unsafe { caller_ex.as_fn() };
         let orig_struct: [u64; 6] = [100, 200, 300, 400, 500, 600];
@@ -2968,7 +2963,7 @@ pub(super) mod std_readiness_tests {
         assert_eq!(orig_struct[0], 100, "byval callee mutation leaked into caller struct!");
 
         let i128_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2986,7 +2981,7 @@ pub(super) mod std_readiness_tests {
             b.ret(&[sum]);
             must_ok(b.finish_checked())
         };
-        let em_128 = must_ok(Optimizer::standalone().emit(must_ok(verify(i128_fn.view())), &NoNames, MAC_ARM64, alloc));
+        let em_128 = must_ok(Optimizer::standalone().emit(must_ok(verify(i128_fn.view())), &NoNames, MAC_ARM64));
         let (ex_128, _s128) = load_exec_with_syms(em_128, &[]);
         let f_128: extern "C" fn(i128, i128) -> i128 = unsafe { ex_128.as_fn() };
         let a: i128 = -100_000_000_000_000_000_000_000_007;
@@ -3014,7 +3009,7 @@ pub(super) mod std_readiness_tests {
         }
 
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
             b.set_signature(sig);
             let st_ref = b.reference(RefKind::Static, 0);
@@ -3044,7 +3039,6 @@ pub(super) mod std_readiness_tests {
             &RoutinePlaces::NONE,
             isa,
             &[],
-            alloc,
         ), "Optimizer must emit DataAddr relocs + PositionRow + TlsAddr cleanly");
         assert_eq!(rec.words.len(), 1, "expected 1 relro Word relocation");
         assert_eq!(rec.words[0].addend, 8);
@@ -3054,7 +3048,7 @@ pub(super) mod std_readiness_tests {
         assert_eq!(rec.position_slots[0].site, 42);
         must_ok_msg(declare(&mut rec, &BasicDeclares), "declare");
         let sealed = must_ok_msg(seal(rec), "Optimizer bzcode10 with words+positions+TLS must seal cleanly");
-        let enc_bytes = encoded(&sealed, alloc);
+        let enc_bytes = encoded(&sealed);
         let view = must_ok_msg(read(enc_bytes.as_slice()), "encoded bzcode10 must read back");
         assert_eq!(view.words(), 1);
         assert_eq!(view.position_slots(), 1);
@@ -3080,7 +3074,7 @@ pub(super) mod std_readiness_tests {
         }
 
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
             b.set_signature(sig);
             let none = b.sig(Conv::C, Variadic::No, &[], &[]);
@@ -3110,11 +3104,10 @@ pub(super) mod std_readiness_tests {
             &RoutinePlaces::NONE,
             isa,
             &[],
-            alloc,
         ), "Optimizer must emit Invoke/Resume/Cleanup cleanly");
         must_ok_msg(declare(&mut rec, &BasicDeclares), "declare");
         let sealed = must_ok_msg(seal(rec), "Optimizer unwind bzcode10 must seal cleanly");
-        let bytes = encoded(&sealed, alloc);
+        let bytes = encoded(&sealed);
         let view = must_ok_msg(read(bytes.as_slice()), "read back");
         assert_eq!(view.name(Symbol::of_name("_Unwind_Resume")), Some("_Unwind_Resume"));
         let rows = must_ok_msg(view.unwind(), "Optimizer unwind rows must be well formed");
@@ -3134,7 +3127,7 @@ pub(super) mod std_readiness_tests {
     fn x86_64_emit_opt_record_seals_reads_and_relocates() {
         let alloc = test_alloc();
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let callee_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
@@ -3157,7 +3150,6 @@ pub(super) mod std_readiness_tests {
             &RoutinePlaces::NONE,
             x64_isa,
             &[],
-            alloc,
         ), "emit_opt_record_measured_routed must succeed on Arch::X86_64");
         assert!(made.record.is_x86_64, "x86-64 Emitted must set is_x86_64");
         assert_eq!(made.tier, crate::opt::RecordTier::Opt(crate::opt::SelectorChoice::X64));
@@ -3165,13 +3157,13 @@ pub(super) mod std_readiness_tests {
         must_ok_msg(declare(&mut emitted, &BasicDeclares), "declare x64");
         let sealed = must_ok_msg(seal(emitted), "seal x64 bzcode10");
         assert!(sealed.is_x86_64(), "sealed x64 bzcode10 must set FLAG_X86_64");
-        let bytes = encoded(&sealed, alloc);
+        let bytes = encoded(&sealed);
         let view = must_ok_msg(read(bytes.as_slice()), "read x64 bzcode10");
         assert!(view.is_x86_64());
         assert!(view.unwind().is_ok(), "x64 unwind table must validate");
 
-        let mut code = { crate::scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, view.code().len())), alloc) };
-        let mut relro = { crate::scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, view.relro().len())), alloc) };
+        let mut code = { CapVec::from_iter(core::iter::repeat_n(0u8, view.code().len())) };
+        let mut relro = { CapVec::from_iter(core::iter::repeat_n(0u8, view.relro().len())) };
         let at = At { code: 0x1_0010_0000, relro: 0x1_0020_0000 };
         must_ok_msg(blaze_tier::record::place_resolved(
             &view, Symbol::of_name("x64_fn"), at, &mut X64Words, code.as_mut_slice(), relro.as_mut_slice(), &[],
@@ -3191,7 +3183,7 @@ pub(super) mod std_readiness_tests {
         // loads `*self_ptr` (x0) and `*closure_ptr` (x3 on macOS, x4 on Linux), folds them into
         // `data_len` (x1:x2 on macOS, x2:x3 on Linux), and returns the `u128`.
         let callee_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3221,7 +3213,7 @@ pub(super) mod std_readiness_tests {
 
         // 1. Host `extern "C"` -> Optimizer callee directly on macOS arm64.
         let opt_callee_em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits (ptr, i128, ptr) -> i128");
+            .emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits (ptr, i128, ptr) -> i128");
         let (opt_callee_ex, _ks1) = load_exec_with_syms(opt_callee_em, &[]);
         let opt_callee_addr = opt_callee_ex.code_address();
         let f_opt: extern "C" fn(*const u64, u128, *const u64) -> u128 = unsafe { opt_callee_ex.as_fn() };
@@ -3230,7 +3222,7 @@ pub(super) mod std_readiness_tests {
         // 2. Reference callee -> host `extern "C"`.
         let isa = crate::Isa { arch: Arch::Arm64, lse: MAC_ARM64.features & Machine::LSE != 0, os: crate::Os::MacOs };
         let (ref_callee_em, _) = must_ok_msg(crate::emit_record(
-            must_ok(verify(callee_fn.view())), &NoNames, &NoNames.routines(), isa, alloc,
+            must_ok(verify(callee_fn.view())), &NoNames, &NoNames.routines(), isa,
         ), "Reference emits (ptr, i128, ptr) -> i128");
         let (ref_callee_ex, _ks2) = load_exec_with_syms(ref_callee_em, &[]);
         let ref_callee_addr = ref_callee_ex.code_address();
@@ -3238,7 +3230,7 @@ pub(super) mod std_readiness_tests {
         // Caller that invokes the target via `(ptr, i128, ptr) -> i128`.
         let sym = Symbol::of_name("odd_i128_callee");
         let caller_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3260,7 +3252,7 @@ pub(super) mod std_readiness_tests {
         // 3. Cross-tier: Reference caller -> Optimizer callee (exact `finalize_variable_core` -> `len128_padding_be` crash).
         let names = CalleeName(sym);
         let (ref_caller_em, _) = must_ok_msg(crate::emit_record(
-            must_ok(verify(caller_fn.view())), &names, &names.routines(), isa, alloc,
+            must_ok(verify(caller_fn.view())), &names, &names.routines(), isa,
         ), "Reference emits caller");
         let (ref_caller_ex, _ks3) = load_exec_with_syms(ref_caller_em, &[(sym, opt_callee_addr)]);
         let f_ref_to_opt: extern "C" fn(*const u64, u128, *const u64) -> u128 = unsafe { ref_caller_ex.as_fn() };
@@ -3268,14 +3260,14 @@ pub(super) mod std_readiness_tests {
 
         // 4. Cross-tier: Optimizer caller -> Reference callee.
         let opt_caller_em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(caller_fn.view())), &CalleeName(sym), MAC_ARM64, alloc), "Optimizer emits caller");
+            .emit(must_ok(verify(caller_fn.view())), &CalleeName(sym), MAC_ARM64), "Optimizer emits caller");
         let (opt_caller_ex, _ks4) = load_exec_with_syms(opt_caller_em, &[(sym, ref_callee_addr)]);
         let f_opt_to_ref: extern "C" fn(*const u64, u128, *const u64) -> u128 = unsafe { opt_caller_ex.as_fn() };
         assert_eq!(f_opt_to_ref(&a_word, wide_val, &b_word), want, "Optimizer -> Reference cross-tier mismatch");
 
         // 5. Stacked `i128` after 7 GPRs (`x0..x6`), plus trailing `u64` (AAPCS64 C.11: both stacked).
         let stacked_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let params = [
                 Param::of(Ty::I64),
                 Param::of(Ty::I64),
@@ -3291,7 +3283,7 @@ pub(super) mod std_readiness_tests {
             b.set_signature(sig);
             let e = b.create_block(BlockKind::Normal);
             b.begin(e);
-            let mut gprs = crate::guard_scratch(CapVec::new(), alloc);
+            let mut gprs = CapVec::new();
             for _ in 0..7 {
                 gprs.0.push(b.param(Ty::I64));
             }
@@ -3309,7 +3301,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
         let stacked_em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(stacked_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits stacked i128 after 7 GPRs");
+            .emit(must_ok(verify(stacked_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits stacked i128 after 7 GPRs");
         let (stacked_ex, _ks5) = load_exec_with_syms(stacked_em, &[]);
         let f_stacked: extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u128, u64) -> u128 =
             unsafe { stacked_ex.as_fn() };
@@ -3321,7 +3313,7 @@ pub(super) mod std_readiness_tests {
 
         // 6. `Op::Invoke` returning `Ty::I128` must be emitted directly by Optimizer without refusal.
         let invoke_i128_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3346,7 +3338,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
         let inv_em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(invoke_i128_fn.view())), &CalleeName(sym), MAC_ARM64, alloc), "Optimizer must emit Op::Invoke returning Ty::I128");
+            .emit(must_ok(verify(invoke_i128_fn.view())), &CalleeName(sym), MAC_ARM64), "Optimizer must emit Op::Invoke returning Ty::I128");
         let unwind_sym = Symbol::of_name("_Unwind_Resume");
         let (inv_ex, _ks6) = load_exec_with_syms(inv_em, &[(sym, opt_callee_addr), (unwind_sym, opt_callee_addr)]);
         let f_inv: extern "C" fn(*const u64, u128, *const u64) -> u128 = unsafe { inv_ex.as_fn() };
@@ -3356,9 +3348,9 @@ pub(super) mod std_readiness_tests {
         //    the following pointer in `x4`, whereas macOS uses `x1:x2` and `x3`.
         let linux_arm64 = Machine { arch: Arch::Arm64, os: Os::Linux, features: 0 };
         let opt_linux = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(callee_fn.view())), &NoNames, linux_arm64, alloc), "Optimizer emits Linux (ptr, i128, ptr) -> i128");
+            .emit(must_ok(verify(callee_fn.view())), &NoNames, linux_arm64), "Optimizer emits Linux (ptr, i128, ptr) -> i128");
         let opt_mac = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits macOS (ptr, i128, ptr) -> i128");
+            .emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits macOS (ptr, i128, ptr) -> i128");
         assert_ne!(
             opt_linux.code.as_slice(),
             opt_mac.code.as_slice(),
@@ -3368,12 +3360,11 @@ pub(super) mod std_readiness_tests {
 
     #[test]
     fn opt_mem_uxtw_idx_folding() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = ::alloc::alloc::Global;
 
         // 1. Unscaled `ptr_add(base, zext(u32 -> u64, idx))` -> `ldr xt, [xn, wm, uxtw]`.
         let unscaled_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3392,8 +3383,8 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
         let em_unscaled = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(unscaled_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits unscaled MemUxtwIdx load");
-        let mut words_unscaled = crate::guard_scratch(CapVec::new(), alloc);
+            .emit(must_ok(verify(unscaled_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits unscaled MemUxtwIdx load");
+        let mut words_unscaled = CapVec::new();
         for c in em_unscaled.code.as_slice().chunks_exact(4) {
             words_unscaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
         }
@@ -3416,7 +3407,7 @@ pub(super) mod std_readiness_tests {
 
         // 2. Scaled `ptr_add(base, shl(zext(u32 -> u64, idx), 2))` -> `ldr wt, [xn, wm, uxtw #2]`.
         let scaled_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3437,8 +3428,8 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
         let em_scaled = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(scaled_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits scaled MemUxtwIdx load");
-        let mut words_scaled = crate::guard_scratch(CapVec::new(), alloc);
+            .emit(must_ok(verify(scaled_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits scaled MemUxtwIdx load");
+        let mut words_scaled = CapVec::new();
         for c in em_scaled.code.as_slice().chunks_exact(4) {
             words_scaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
         }
@@ -3458,9 +3449,8 @@ pub(super) mod std_readiness_tests {
 
     #[test]
     fn opt_ubfx_and_loop_align() {
-        let alloc = blaze_own::testing::heap().alloc();
         let decode_words = |bytes: &[u8]| {
-            let mut out = { crate::scratch_vec(CapVec::with_capacity(bytes.len() / 4), alloc) };
+            let mut out = { CapVec::with_capacity(bytes.len() / 4) };
             for c in bytes.chunks_exact(4) {
                 out.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
             }
@@ -3469,7 +3459,7 @@ pub(super) mod std_readiness_tests {
 
         // 1. `UBFX` fusion: `(x >> 10) & 0x3FF` -> single `ubfx xd, xn, #10, #10` (`0xd34a_4c00`).
         let ubfx_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -3483,7 +3473,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
         let em_ubfx = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(ubfx_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits UBFX fused bitfield extract");
+            .emit(must_ok(verify(ubfx_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits UBFX fused bitfield extract");
         let words_ubfx = decode_words(em_ubfx.code.as_slice());
         // `ubfx xd, xn, #10, #10` = `ubfm xd, xn, #10, #19` = `0xd340_0000 | (10 << 16) | (19 << 10) = 0xd34a_4c00`.
         assert!(
@@ -3499,7 +3489,7 @@ pub(super) mod std_readiness_tests {
 
         // 2. `BFXIL` fusion: `(dst & !0xFF) | (src & 0xFF)` -> `bfxil xd, xn, #0, #8` (`0xb340_1c00`).
         let bfxil_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3520,7 +3510,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
         let em_bfxil = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(bfxil_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits BFXIL fused bitfield insert");
+            .emit(must_ok(verify(bfxil_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits BFXIL fused bitfield insert");
         let words_bfxil = decode_words(em_bfxil.code.as_slice());
         // `bfxil xd, xn, #0, #8` = `bfm xd, xn, #0, #7` = `0xb340_0000 | (0 << 16) | (7 << 10) = 0xb340_1c00`.
         assert!(
@@ -3543,7 +3533,7 @@ pub(super) mod std_readiness_tests {
         // child that already fused its `Lshr` operand into `Ubfx` (`SKIP`), which previously
         // caused `MRaError::UndefinedVReg`.
         let major_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I32)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -3563,7 +3553,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
         let em_major = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(major_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer must not fail with UndefinedVReg on Bfxil over Ubfx child");
+            .emit(must_ok(verify(major_fn.view())), &NoNames, MAC_ARM64), "Optimizer must not fail with UndefinedVReg on Bfxil over Ubfx child");
         let (ex_major, _k2b) = load_exec_with_syms(em_major, &[]);
         let f_major: extern "C" fn(u64) -> u32 = unsafe { ex_major.as_fn() };
         for &dev in &[0u64, u64::MAX, 0x0000_0008_0000_0100u64, 0x1234_5678_9ABC_DEF0u64] {
@@ -3573,7 +3563,7 @@ pub(super) mod std_readiness_tests {
 
         // 3. Simple loop with 16-byte loop-header alignment: executes cleanly & backward branches land on 16B boundary.
         let loop_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -3605,7 +3595,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
         let em_loop = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(loop_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits aligned loop");
+            .emit(must_ok(verify(loop_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits aligned loop");
         let words_loop = decode_words(em_loop.code.as_slice());
         let mut saw_back_branch = false;
         for (idx, &w) in words_loop.as_slice().iter().enumerate() {
@@ -3655,7 +3645,7 @@ pub(super) mod std_readiness_tests {
         let lo_only: u128 = 42;
 
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, b_zero, b_lo, b_hi, b_join, b_def] = [(); 6].map(|_| b.create_block(BlockKind::Normal));
@@ -3697,7 +3687,7 @@ pub(super) mod std_readiness_tests {
         };
 
         let em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(func.view())), &NoNames, MAC_ARM64, alloc), "Optimizer must emit i128 Op::Switch");
+            .emit(must_ok(verify(func.view())), &NoNames, MAC_ARM64), "Optimizer must emit i128 Op::Switch");
         let (ex, _k) = load_exec_with_syms(em, &[]);
         let f: extern "C" fn(u128) -> u64 = unsafe { ex.as_fn() };
         assert_eq!(f(0), 10);
@@ -3718,7 +3708,7 @@ pub(super) mod std_readiness_tests {
     fn opt_large_live_slot_frame_places_spills_first_and_runs() {
         let alloc = test_alloc();
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -3732,7 +3722,7 @@ pub(super) mod std_readiness_tests {
             // Create 32 simultaneously live values to force GPR spills alongside the 40 KiB slot.
             let mut live = [x; 32];
             for (i, slot_v) in live.iter_mut().enumerate() {
-                let c = b.iconst(Ty::I64, i.widen_to::<u128>() + 3);
+                let c = b.iconst(Ty::I64, (i as u128) + 3);
                 let v = b.binary(Op::Mul, Flags::NONE, x, c);
                 let w = b.binary(Op::Add, Flags::NONE, v, c);
                 *slot_v = w;
@@ -3748,7 +3738,7 @@ pub(super) mod std_readiness_tests {
         };
 
         let em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(func.view())), &NoNames, MAC_ARM64, alloc), "Optimizer must emit >32 KiB slot frame with spills natively");
+            .emit(must_ok(verify(func.view())), &NoNames, MAC_ARM64), "Optimizer must emit >32 KiB slot frame with spills natively");
         let (ex, _k) = load_exec_with_syms(em, &[]);
         let f: extern "C" fn(u64) -> u64 = unsafe { ex.as_fn() };
         let x = 7u64;
@@ -3762,7 +3752,7 @@ pub(super) mod std_readiness_tests {
     fn cell_coloring_compacts_large_function_frame_and_runs() {
         let alloc = test_alloc();
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -3782,7 +3772,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let cells = must_ok_msg(crate::pass::frame::layout_cells(func.view(), alloc), "cells");
+        let cells = must_ok_msg(crate::pass::frame::layout_cells(func.view()), "cells");
         assert!(
             cells.end <= 128,
             "25,000+ sequential instructions should compact to <= 128 B of cells, got {} B",
@@ -3810,7 +3800,7 @@ pub(super) mod std_readiness_tests {
     fn slot_coloring_reuses_dead_and_disjoint_slots_and_preserves_live_distinctness() {
         let alloc = test_alloc();
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, arm_a, arm_b, done] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -3855,7 +3845,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let packed = must_ok_msg(crate::pass::frame::pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT, alloc), "packs");
+        let packed = must_ok_msg(crate::pass::frame::pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert!(
             packed.end <= 2048,
             "32x1KiB dead temps + 2x2KiB disjoint arms must pack into <= 2048 B, got {} B",
@@ -3870,7 +3860,7 @@ pub(super) mod std_readiness_tests {
 
         // Simultaneously live slots (including pointer equality comparison) MUST stay distinct.
         let func2 = {
-            let mut b2 = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b2 = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig2 = b2.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b2.set_signature(sig2);
             let e2 = b2.create_block(BlockKind::Normal);
@@ -3893,7 +3883,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b2.finish_checked())
         };
 
-        let packed2 = must_ok_msg(crate::pass::frame::pack_slots(func2.view(), 0, crate::pass::FRAME_LIMIT, alloc), "packs");
+        let packed2 = must_ok_msg(crate::pass::frame::pack_slots(func2.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert_ne!(packed2.slot_at.as_slice()[0], packed2.slot_at.as_slice()[1], "live slots must not overlap");
         let code2 = must_ok_msg(crate::tests::emitted(func2.view(), &[]), "emits");
         let exec2 = crate::tests::run::place(&code2, |_: crate::Fixup| 0);
@@ -3907,7 +3897,7 @@ pub(super) mod std_readiness_tests {
     fn cell_coloring_handles_loops_and_param_swaps() {
         let alloc = test_alloc();
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -3958,7 +3948,7 @@ pub(super) mod std_readiness_tests {
     fn slot_coloring_keeps_loop_carried_live_slots_disjoint() {
         let alloc = test_alloc();
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -4001,7 +3991,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let packed = must_ok_msg(crate::pass::frame::pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT, alloc), "packs");
+        let packed = must_ok_msg(crate::pass::frame::pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert_ne!(
             packed.slot_at.as_slice()[0], packed.slot_at.as_slice()[1],
             "loop-carried live slots must never share an offset"
@@ -4022,13 +4012,13 @@ pub(super) mod std_readiness_tests {
         // 1. 2,048 mutually-live 8-byte slots (no `SlotDead`).
         let n_slots: usize = 2048;
         let func_big = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
             let zero = b.iconst(Ty::I64, 0);
-            let mut ptrs = { crate::scratch_vec(CapVec::with_capacity(n_slots), alloc) };
+            let mut ptrs = { CapVec::with_capacity(n_slots) };
             for _ in 0..n_slots {
                 let s = b.slot(8, 3, SlotKind::Named);
                 let p = b.slot_addr(s);
@@ -4045,9 +4035,9 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let packed_big = must_ok_msg(crate::pass::frame::pack_slots(func_big.view(), 0, crate::pass::FRAME_LIMIT, alloc), "packs 2048 slots");
+        let packed_big = must_ok_msg(crate::pass::frame::pack_slots(func_big.view(), 0, crate::pass::FRAME_LIMIT), "packs 2048 slots");
         assert_eq!(packed_big.end, n_slots.widen_to::<u64>() * 8);
-        let mut seen = { crate::scratch_vec(CapVec::with_capacity(n_slots), alloc) };
+        let mut seen = { CapVec::with_capacity(n_slots) };
         for &off in packed_big.slot_at.as_slice().iter() {
             seen.0.push(off);
         }
@@ -4065,7 +4055,7 @@ pub(super) mod std_readiness_tests {
         //      conflicting intervals arrive out of order (s1 at 64, s2 at 0), sorted to [0..32, 64..128],
         //      so first-fit MUST place s3 in the gap at 32..48!
         let func_gap = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -4087,7 +4077,7 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let packed_gap = must_ok_msg(crate::pass::frame::pack_slots(func_gap.view(), 0, crate::pass::FRAME_LIMIT, alloc), "packs gap");
+        let packed_gap = must_ok_msg(crate::pass::frame::pack_slots(func_gap.view(), 0, crate::pass::FRAME_LIMIT), "packs gap");
         assert_eq!(packed_gap.slot_at.as_slice()[0], 0);
         assert_eq!(packed_gap.slot_at.as_slice()[1], 64);
         assert_eq!(packed_gap.slot_at.as_slice()[2], 0);
@@ -4102,7 +4092,7 @@ pub(super) mod std_readiness_tests {
     fn fast_tier_packs_disjoint_large_stack_slots() {
         let alloc = test_alloc();
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -4125,7 +4115,7 @@ pub(super) mod std_readiness_tests {
 
         let verified = must_ok_msg(verify(func.view()), "LIR verifies");
         let a64 = must_ok_msg(crate::opt::Optimizer::fast()
-            .emit(verified, &NoNames, MAC_ARM64, alloc), "AArch64 Fast-tier emits");
+            .emit(verified, &NoNames, MAC_ARM64), "AArch64 Fast-tier emits");
         // Verify AArch64 prologue allocates <= 4 KiB (not 32 KiB): scan for `sub sp, sp, #imm12`
         // (encoded as `0xd100_03ff` | `(imm12 << 10)` or shifted by 12 with `shift=1` `0xd140_03ff`).
         let mut max_sub_sp = 0u32;
@@ -4155,7 +4145,6 @@ pub(super) mod std_readiness_tests {
             crate::opt::CallMode::DirectBl,
             0,
             true,
-            alloc,
         ), "x86-64 emits packed disjoint slots");
         assert!(!x64.code.is_empty());
     }
@@ -4172,7 +4161,7 @@ pub(super) mod std_readiness_tests {
         let alloc = test_alloc();
         // 1. Original slot-based checked-add loop (`while j < 4 { buf = j; j += 1; }`).
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, header, body, trap_blk, cont, exit] =
@@ -4229,7 +4218,6 @@ pub(super) mod std_readiness_tests {
             true,
             Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
             crate::opt::Plant::None,
-            alloc,
         ), "every mid-end pass takes the loop");
         let misel_opts = crate::opt::misel::MIseOpts {
             machine: MAC_ARM64,
@@ -4246,7 +4234,6 @@ pub(super) mod std_readiness_tests {
             must_ok_msg(late.verified(), "verified mid-end output"),
             &NoNames,
             misel_opts,
-            alloc,
         ));
         let (exec, _) = load_exec(emitted);
         let f_ptr: extern "C" fn() -> u64 = unsafe { exec.as_fn() };
@@ -4292,7 +4279,6 @@ block4 normal:
             must_ok(verify(non_rpo.view())),
             &NoNames,
             misel_opts,
-            alloc,
         ));
         let (exec2, _) = load_exec(emitted2);
         let f_ptr2: extern "C" fn() -> u64 = unsafe { exec2.as_fn() };
@@ -4309,7 +4295,7 @@ block4 normal:
         // 1. 8 simultaneously live `u128` values crossing a call force `GprPairSpill` in exact-CFG
         //    regalloc; every low half (including values with `hi == 0` like `8u128`) must survive.
         let i128_spill_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4323,7 +4309,7 @@ block4 normal:
             b.begin(e);
             let seed = b.param(Ty::I128);
             let tag = b.param(Ty::I64);
-            let mut live = { crate::scratch_vec(CapVec::with_capacity(8), alloc) };
+            let mut live = { CapVec::with_capacity(8) };
             let mut cur = seed;
             for k in 1u128..=8 {
                 let delta = b.iconst(Ty::I128, k);
@@ -4342,7 +4328,7 @@ block4 normal:
             must_ok(b.finish_checked())
         };
         let emitted1 = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(i128_spill_fn.view())), &CalleeName(sym), MAC_ARM64, alloc), "Optimizer emits spilled i128 across call");
+            .emit(must_ok(verify(i128_spill_fn.view())), &CalleeName(sym), MAC_ARM64), "Optimizer emits spilled i128 across call");
         let (ex1, _ks1) = load_exec_with_syms(emitted1, &[(sym, helper_addr)]);
         let f1: extern "C" fn(u128, u64) -> u128 = unsafe { ex1.as_fn() };
         for (seed, tag) in [
@@ -4362,7 +4348,7 @@ block4 normal:
 
         // 2. Spilled `UmulOverflow` and `SmulOverflow` with spilled inputs and spilled pair results.
         let mul_ov_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4377,7 +4363,7 @@ block4 normal:
             let a = b.param(Ty::I64);
             let bv = b.param(Ty::I64);
             // Force >= 14 live values across calls so both operands and overflow pairs spill.
-            let mut anchors = { crate::scratch_vec(CapVec::with_capacity(14), alloc) };
+            let mut anchors = { CapVec::with_capacity(14) };
             let mut cur = a;
             for k in 1u128..=14 {
                 let ck = b.iconst(Ty::I64, k);
@@ -4408,7 +4394,7 @@ block4 normal:
             must_ok(b.finish_checked())
         };
         let emitted2 = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(mul_ov_fn.view())), &CalleeName(sym), MAC_ARM64, alloc), "Optimizer emits spilled UmulOverflow/SmulOverflow");
+            .emit(must_ok(verify(mul_ov_fn.view())), &CalleeName(sym), MAC_ARM64), "Optimizer emits spilled UmulOverflow/SmulOverflow");
         let (ex2, _ks2) = load_exec_with_syms(emitted2, &[(sym, helper_addr)]);
         let f2: extern "C" fn(u64, u64) -> u64 = unsafe { ex2.as_fn() };
         for (a, bv) in [
@@ -4436,8 +4422,7 @@ block4 normal:
 
     #[test]
     fn explicit_tail_call_direct_and_indirect_baseline_opt_and_x64() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = ::alloc::alloc::Global;
 
         extern "C" fn add_pair(a: u64, b: u64) -> u64 {
             a.wrapping_add(b).wrapping_add(1)
@@ -4447,7 +4432,7 @@ block4 normal:
         // Direct `Op::TailCall` with a local stack slot (proving explicit tail calls work even
         // when `view.slots` is non-empty, unlike implicit TCO).
         let direct_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let slot = b.slot(16, 3, blaze_lir::func::SlotKind::Named);
@@ -4465,7 +4450,7 @@ block4 normal:
 
         // Indirect `Op::TailCallIndirect` with a local stack slot.
         let indirect_fn = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4506,14 +4491,14 @@ block4 normal:
         let isa = crate::Isa { arch: Arch::Arm64, lse: MAC_ARM64.features & Machine::LSE != 0, os: crate::Os::MacOs };
         let names = OneSym(sym);
         let (ref_direct, _) = must_ok_msg(crate::emit_record(
-            must_ok(verify(direct_fn.view())), &names, &names.routines(), isa, alloc,
+            must_ok(verify(direct_fn.view())), &names, &names.routines(), isa,
         ), "Reference emits Op::TailCall");
         let (ex_rd, _k1) = load_exec_with_syms(ref_direct, &[(sym, target_addr)]);
         let f_rd: extern "C" fn(u64, u64) -> u64 = unsafe { ex_rd.as_fn() };
         assert_eq!(f_rd(19, 22), 42, "Reference Op::TailCall mismatch");
 
         let (ref_indirect, _) = must_ok_msg(crate::emit_record(
-            must_ok(verify(indirect_fn.view())), &NoNames, &NoNames.routines(), isa, alloc,
+            must_ok(verify(indirect_fn.view())), &NoNames, &NoNames.routines(), isa,
         ), "Reference emits Op::TailCallIndirect");
         let (ex_ri, _k2) = load_exec_with_syms(ref_indirect, &[]);
         let f_ri: extern "C" fn(*const (), u64, u64) -> u64 = unsafe { ex_ri.as_fn() };
@@ -4521,19 +4506,19 @@ block4 normal:
 
         // 2. Optimizer ARM64 (GotSlot JIT mode AND DirectBl export mode): native execution.
         let opt_direct = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), MAC_ARM64, alloc), "Optimizer ARM64 GotSlot emits Op::TailCall");
+            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), MAC_ARM64), "Optimizer ARM64 GotSlot emits Op::TailCall");
         let (ex_sd, _k3) = load_exec_with_syms(opt_direct, &[(sym, target_addr)]);
         let f_sd: extern "C" fn(u64, u64) -> u64 = unsafe { ex_sd.as_fn() };
         assert_eq!(f_sd(19, 22), 42, "Optimizer ARM64 GotSlot Op::TailCall mismatch");
 
         let opt_indirect = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(indirect_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer ARM64 emits Op::TailCallIndirect");
+            .emit(must_ok(verify(indirect_fn.view())), &NoNames, MAC_ARM64), "Optimizer ARM64 emits Op::TailCallIndirect");
         let (ex_si, _k4) = load_exec_with_syms(opt_indirect, &[]);
         let f_si: extern "C" fn(*const (), u64, u64) -> u64 = unsafe { ex_si.as_fn() };
         assert_eq!(f_si(add_pair as *const (), 19, 22), 42, "Optimizer ARM64 Op::TailCallIndirect mismatch");
 
         let opt_direct_bl = must_ok_msg(Optimizer::for_export()
-            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), MAC_ARM64, alloc), "Optimizer ARM64 DirectBl emits Op::TailCall");
+            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), MAC_ARM64), "Optimizer ARM64 DirectBl emits Op::TailCall");
         assert!(
             opt_direct_bl.relocs.iter().any(|r| r.kind == blaze_tier::RelocKind::Branch26),
             "Optimizer DirectBl Op::TailCall must emit a Branch26 tail branch"
@@ -4542,21 +4527,21 @@ block4 normal:
         // 3. Optimizer x86-64 (GotSlot and DirectBl): emit cleanly without refusal.
         let linux_x64 = Machine { arch: Arch::X86_64, os: Os::Linux, features: 0 };
         let x64_d_got = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), linux_x64, alloc), "Optimizer x86-64 GotSlot emits Op::TailCall");
+            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), linux_x64), "Optimizer x86-64 GotSlot emits Op::TailCall");
         assert!(!x64_d_got.code.is_empty());
         let x64_d_rel = must_ok_msg(Optimizer::for_export()
-            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), linux_x64, alloc), "Optimizer x86-64 DirectBl emits Op::TailCall");
+            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), linux_x64), "Optimizer x86-64 DirectBl emits Op::TailCall");
         assert!(!x64_d_rel.code.is_empty());
         let x64_ind = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(indirect_fn.view())), &NoNames, linux_x64, alloc), "Optimizer x86-64 emits Op::TailCallIndirect");
+            .emit(must_ok(verify(indirect_fn.view())), &NoNames, linux_x64), "Optimizer x86-64 emits Op::TailCallIndirect");
         assert!(!x64_ind.code.is_empty());
     }
 
     /// Builds a realistic multi-block LIR function with `n_stages` chained loop/diamond stages
     /// (arithmetic, branches, stack slots, high register pressure, and loop-carried phis) for
     /// fast-vs-opt semantic equivalence and compile-time benchmarking.
-    fn build_large_bench_fn(n_stages: usize, alloc: Alloc<'static>) -> blaze_lir::Func<Alloc<'static>> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+    fn build_large_bench_fn(n_stages: usize) -> blaze_lir::Func<::alloc::alloc::Global> {
+        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4567,7 +4552,7 @@ block4 normal:
         let slot = b.slot(64, 3, blaze_lir::func::SlotKind::Named);
 
         let entry = b.create_block(BlockKind::Normal);
-        let mut stage_blocks = { crate::scratch_vec(CapVec::with_capacity(n_stages), alloc) };
+        let mut stage_blocks = { CapVec::with_capacity(n_stages) };
         for _ in 0..n_stages {
             let hdr = b.create_block(BlockKind::Normal);
             let then_b = b.create_block(BlockKind::Normal);
@@ -4594,7 +4579,7 @@ block4 normal:
             b.begin(hdr);
             let x = b.param(Ty::I64);
             let y = b.param(Ty::I64);
-            let c1 = b.iconst(Ty::I64, u128::from(s.widen_to::<u64>().wrapping_mul(0x9e37_79b9) | 1));
+            let c1 = b.iconst(Ty::I64, u128::from((s as u64).wrapping_mul(0x9e37_79b9) | 1));
             let c3 = b.iconst(Ty::I64, 3);
             let c7 = b.iconst(Ty::I64, 7);
             let c13 = b.iconst(Ty::I64, 13);
@@ -4656,7 +4641,7 @@ block4 normal:
 
         // Build a function with a counted loop, branch diamond, stack slot, and high register pressure.
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4727,7 +4712,6 @@ block4 normal:
                 fast_mode: true,
                 sfi: None,
             },
-            alloc,
         ), "misel fast_mode emit must succeed");
         assert_eq!(stats_fast.mopt_pre, Default::default());
         assert_eq!(stats_fast.msched_pre, Default::default());
@@ -4753,11 +4737,10 @@ block4 normal:
                 fast_mode: false,
                 sfi: None,
             },
-            alloc,
         ), "misel full opt emit must succeed");
 
         let em_isel_fast = must_ok_msg(Optimizer::fast()
-            .emit(verified, &NoNames, MAC_ARM64, alloc), "Optimizer::fast() Tier emit must succeed");
+            .emit(verified, &NoNames, MAC_ARM64), "Optimizer::fast() Tier emit must succeed");
 
         let (ex_fast, _) = load_exec(em_fast);
         let (ex_opt, _) = load_exec(em_opt);
@@ -4780,7 +4763,6 @@ block4 normal:
             MAC_ARM64,
             crate::EmitProfile::Fast,
             &[],
-            alloc,
         ), "EmitProfile::Fast record emit must succeed");
         let (rec_opt, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
             verified,
@@ -4789,7 +4771,6 @@ block4 normal:
             MAC_ARM64,
             crate::EmitProfile::Opt,
             &[],
-            alloc,
         ), "EmitProfile::Opt record emit must succeed");
         assert!(blaze_tier::record::seal(rec_fast).is_ok());
         assert!(blaze_tier::record::seal(rec_opt).is_ok());
@@ -4803,7 +4784,7 @@ block4 normal:
             (500usize, "large_19k_insts", true),
             (2000usize, "mega_76k_insts", false),
         ] {
-            let func = build_large_bench_fn(stages, alloc);
+            let func = build_large_bench_fn(stages);
             let verified = must_ok(verify(func.view()));
             let inst_count = func.view().len();
             let block_count = func.view().blocks();
@@ -4817,7 +4798,6 @@ block4 normal:
                     MAC_ARM64,
                     crate::EmitProfile::Opt,
                     &[],
-                    alloc,
                 ), "Opt profile emit must succeed");
                 let opt_us = t_opt.elapsed().as_secs_f64() * 1e6;
 
@@ -4829,7 +4809,6 @@ block4 normal:
                     MAC_ARM64,
                     crate::EmitProfile::Fast,
                     &[],
-                    alloc,
                 ), "Fast profile emit must succeed");
                 let fast_us = t_fast.elapsed().as_secs_f64() * 1e6;
 
@@ -4852,7 +4831,6 @@ block4 normal:
                     MAC_ARM64,
                     crate::EmitProfile::Fast,
                     &[],
-                    alloc,
                 ), "Mega-fn Fast profile emit must succeed");
                 let fast_us = t_fast.elapsed().as_secs_f64() * 1e6;
                 std::eprintln!(
@@ -4878,7 +4856,6 @@ block4 normal:
                     fast_mode: false,
                     sfi: None,
                 },
-                alloc,
             ), "misel opt emit on large fn");
             let mopt_us = t_mopt.elapsed().as_secs_f64() * 1e6;
 
@@ -4897,7 +4874,6 @@ block4 normal:
                     fast_mode: true,
                     sfi: None,
                 },
-                alloc,
             ), "misel fast emit on large fn");
             let mfast_us = t_mfast.elapsed().as_secs_f64() * 1e6;
 
@@ -4948,7 +4924,7 @@ block4 normal:
         }
         let alloc = test_alloc();
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let own = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4990,7 +4966,7 @@ block4 normal:
             |to| panic!("no routine is called: {to:?}"),
         );
         let mut base_buf = [0xffu8; 64];
-        let base_ret = crate::tests::run::call(
+        let base_ret = (crate::tests::run::call(
             &base_exec,
             [
                 addr_u64(base_buf.as_mut_ptr()),
@@ -4998,12 +4974,12 @@ block4 normal:
                 addr_u64(core::ptr::addr_of!(double)),
                 addr_u64(s.as_ptr()),
             ],
-        ).truncate_to::<u32>().cast_signed();
+        ) as u32).cast_signed();
         assert_eq!((base_ret, &base_buf[..want_text.len()]), (19, want_text), "the baseline's answer is C's");
 
         // `isel`'s code, without the mid-end and with it.
         for (label, tier) in [("fast", Optimizer::fast()), ("standalone", Optimizer::standalone())] {
-            let em = tier.emit(must_ok_msg(verify(view), "the test's function is LIR"), &SnprintfByC, MAC_ARM64, alloc)
+            let em = tier.emit(must_ok_msg(verify(view), "the test's function is LIR"), &SnprintfByC, MAC_ARM64)
                 .unwrap_or_else(|why| panic!("{label}: isel must emit a C-variadic call: {why}"));
             let (ex, ()) = load_exec_with_syms(em, &[(Symbol::of_name("snprintf"), addr_u64(snprintf as *const ()))]);
             let f: extern "C" fn(*mut u8, *const u8, *const f64, *const u8) -> i32 = unsafe { ex.as_fn() };
@@ -5031,10 +5007,9 @@ block4 normal:
             }
         }
 
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = ::alloc::alloc::Global;
         let func = {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5085,7 +5060,6 @@ block4 normal:
             true,
             None,
             crate::opt::Plant::None,
-            alloc,
         ), "mid-end optimizes non-escaping __rust_alloc");
         let after = staged.view();
         assert_eq!(
@@ -5101,7 +5075,7 @@ block4 normal:
 
         // Emit native AArch64 code (no allocator symbols even needed!) and run it!
         let em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(before)), &AllocNames, MAC_ARM64, alloc), "Optimizer emits promoted function");
+            .emit(must_ok(verify(before)), &AllocNames, MAC_ARM64), "Optimizer emits promoted function");
         assert!(em.relocs.is_empty(), "zero external allocator relocs must remain");
         let (ex, _) = load_exec(em);
         let f: extern "C" fn(i64, i64) -> i64 = unsafe { ex.as_fn() };
@@ -5128,13 +5102,12 @@ block4 normal:
             }
         }
 
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = ::alloc::alloc::Global;
 
         // 1. Non-escaping local stack slot (`!view.slots.is_empty()`, volatile store+load keeps slot live)
         //    followed by `r = call helper_add(loaded, y); return r` -> MUST get TCO (`b helper_add`)!
         let non_escaping = {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5157,15 +5130,15 @@ block4 normal:
         };
         let nv = non_escaping.view();
         assert!(!nv.slots.is_empty());
-        let a64_tails = crate::opt::release_opts::detect_tail_calls(&nv, true, crate::Os::MacOs, alloc);
-        let x64_tails = crate::opt::release_opts::detect_tail_calls_x64(&nv, true, alloc);
+        let a64_tails = crate::opt::release_opts::detect_tail_calls(&nv, true, crate::Os::MacOs);
+        let x64_tails = crate::opt::release_opts::detect_tail_calls_x64(&nv, true);
         let call_idx = must_some((0..nv.len()).find(|&i| nv.op(i) == Op::Call));
         assert!(a64_tails.as_slice()[call_idx], "AArch64 detect_tail_calls must allow TCO with non-escaping local slot");
         assert!(x64_tails.as_slice()[call_idx], "x86-64 detect_tail_calls_x64 must allow TCO with non-escaping local slot");
 
         // Emit in DirectBl mode: must emit `Branch26` tail branch (`b` = opcode 0x1400_0000, NOT `bl` 0x9400_0000)!
         let em_bl = must_ok_msg(Optimizer::for_export()
-            .emit(must_ok(verify(nv)), &HelperNames, MAC_ARM64, alloc), "DirectBl emits implicit tail call with non-escaping slot");
+            .emit(must_ok(verify(nv)), &HelperNames, MAC_ARM64), "DirectBl emits implicit tail call with non-escaping slot");
         let b26 = must_some_msg(em_bl
             .relocs
             .iter()
@@ -5181,7 +5154,7 @@ block4 normal:
 
         // Execute natively in GotSlot mode to verify exact runtime semantics!
         let em_run = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(nv)), &HelperNames, MAC_ARM64, alloc), "GotSlot emits function");
+            .emit(must_ok(verify(nv)), &HelperNames, MAC_ARM64), "GotSlot emits function");
         let (ex, ()) = load_exec_with_syms(em_run, &[(Symbol::of_name("helper_add"), addr_u64(helper_add as *const ()))]);
         let f: extern "C" fn(i64, i64) -> i64 = unsafe { ex.as_fn() };
         assert_eq!(f(10, 7), 37);
@@ -5189,7 +5162,7 @@ block4 normal:
         // 2. Negative soundness control: passing `SlotAddr(slot)` directly into the tail call MUST
         //    refuse implicit TCO (otherwise tearing down the frame leaves a dangling pointer!).
         let escaping = {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             let callee_sig = b.sig(
                 Conv::C,
@@ -5229,7 +5202,7 @@ block4 normal:
         // 1. Build 4 representative tiny loop-free functions (<= 2 blocks, <= 16 insts, 0 loops):
         //    (a) constant ret, (b) field getter, (c) arithmetic wrapper, (d) 2-block branch.
         let fn_ret = {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let e = b.create_block(BlockKind::Normal);
@@ -5239,7 +5212,7 @@ block4 normal:
             must_ok(b.finish_verified())
         };
         let fn_getter = {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let e = b.create_block(BlockKind::Normal);
@@ -5250,7 +5223,7 @@ block4 normal:
             must_ok(b.finish_verified())
         };
         let fn_arith = {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5269,7 +5242,7 @@ block4 normal:
             must_ok(b.finish_verified())
         };
         let fn_branch = {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5295,7 +5268,7 @@ block4 normal:
 
         // Control: loop-bearing function with a stack slot MUST NOT take the tiny fast path.
         let fn_loop = {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let slot = b.slot(8, 3, SlotKind::Named);
@@ -5338,7 +5311,6 @@ block4 normal:
                 Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
                 crate::opt::Plant::None,
                 false,
-                alloc,
             ), "tiny midend (release-gated verify) must succeed");
             assert!(staged_rel.fast_path_hit(), "tiny loop-free fn must hit mid-end fast path");
             assert_eq!(staged_rel.verify_runs(), 0, "slot-free tiny fn must stay AtInput with zero mid-end verifies");
@@ -5346,10 +5318,10 @@ block4 normal:
 
             // Emit both AArch64 and x86-64 cleanly and assert valid non-empty machine code.
             let em_a64 = must_ok_msg(Optimizer::standalone()
-                .emit(f.verified(), &NoNames, MAC_ARM64, alloc), "AArch64 emit of tiny fn must succeed");
+                .emit(f.verified(), &NoNames, MAC_ARM64), "AArch64 emit of tiny fn must succeed");
             assert!(!em_a64.code.is_empty());
             let em_x64 = must_ok_msg(Optimizer::standalone()
-                .emit(f.verified(), &NoNames, x64, alloc), "x86-64 emit of tiny fn must succeed");
+                .emit(f.verified(), &NoNames, x64), "x86-64 emit of tiny fn must succeed");
             assert!(!em_x64.code.is_empty());
 
             // Gated `mverify` in `misel` must run exactly 1 final PostRa check in release mode
@@ -5367,9 +5339,9 @@ block4 normal:
                     sfi: None,
                 };
                 let (em_dbg, clob_dbg, st_dbg) =
-                    must_ok_msg(super::super::misel::emit_mfunc_ssa_a64_with_verify(f.verified(), &NoNames, opts, true, alloc), "misel debug-verify emit");
+                    must_ok_msg(super::super::misel::emit_mfunc_ssa_a64_with_verify(f.verified(), &NoNames, opts, true), "misel debug-verify emit");
                 let (em_rel, clob_rel, st_rel) =
-                    must_ok_msg(super::super::misel::emit_mfunc_ssa_a64_with_verify(f.verified(), &NoNames, opts, false, alloc), "misel release-verify emit");
+                    must_ok_msg(super::super::misel::emit_mfunc_ssa_a64_with_verify(f.verified(), &NoNames, opts, false), "misel release-verify emit");
                 assert_eq!(st_rel.mverify_runs, 1, "release mode must run exactly 1 final PostRa mverify");
                 let expected_dbg = if fast_mode { 3 } else { 6 };
                 assert_eq!(st_dbg.mverify_runs, expected_dbg, "debug mode must run all intermediate + final mverify checks");
@@ -5392,7 +5364,6 @@ block4 normal:
             Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
             crate::opt::Plant::None,
             true,
-            alloc,
         ), "loop midend debug-verify");
         let loop_rel = must_ok_msg(crate::opt::optimize_opt_midend_with_verify(
             fn_loop.verified(),
@@ -5403,7 +5374,6 @@ block4 normal:
             Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
             crate::opt::Plant::None,
             false,
-            alloc,
         ), "loop midend release-verify");
         assert!(!loop_rel.fast_path_hit(), "loop-bearing fn must not hit tiny fast path");
         assert_eq!(loop_rel.verify_runs(), 1, "release-gated mid-end must verify modified loop fn exactly once");
@@ -5422,13 +5392,13 @@ block4 normal:
         // Native ARM64 execution verification on tiny functions!
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let em_arith = must_ok(Optimizer::standalone().emit(fn_arith.verified(), &NoNames, MAC_ARM64, alloc));
+            let em_arith = must_ok(Optimizer::standalone().emit(fn_arith.verified(), &NoNames, MAC_ARM64));
             let (ex_arith, _) = load_exec(em_arith);
             let f_arith: extern "C" fn(i64, i64) -> i64 = unsafe { ex_arith.as_fn() };
             assert_eq!(f_arith(10, 7), 37);
             assert_eq!(f_arith(-4, 20), 8);
 
-            let em_br = must_ok(Optimizer::standalone().emit(fn_branch.verified(), &NoNames, MAC_ARM64, alloc));
+            let em_br = must_ok(Optimizer::standalone().emit(fn_branch.verified(), &NoNames, MAC_ARM64));
             let (ex_br, _) = load_exec(em_br);
             let f_br: extern "C" fn(i64, i64) -> i64 = unsafe { ex_br.as_fn() };
             assert_eq!(f_br(0, 50), 50);
@@ -5453,7 +5423,7 @@ block4 normal:
         // - redundant CSE + strength-reducible arithmetic (`i * 8`, `x + 0`) for `aegraph`,
         // - a multi-block loop CFG so BCE runs and heavy Opt passes (GEMM, AMAC, auto-vec,
         //   unroll, rotate, mach_egraph, superopt) all inspect the loop under `Opt`.
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5510,7 +5480,6 @@ block4 normal:
             MAC_ARM64,
             crate::opt::Plant::None,
             false,
-            alloc,
         ), "MidOpt midend must succeed");
         let opt_staged = must_ok_msg(crate::opt::optimize_opt_midend_with_verify(
             func.verified(),
@@ -5521,7 +5490,6 @@ block4 normal:
             Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
             crate::opt::Plant::None,
             false,
-            alloc,
         ), "Opt midend must succeed");
 
         let mc = mid_staged.counters();
@@ -5557,9 +5525,9 @@ block4 normal:
                 Val::Int(u128::from(av.cast_unsigned())),
                 Val::Int(u128::from(kv.cast_unsigned())),
             ];
-            let r_orig = must_ok(eval::run_in(func.view(), &args, 100_000, alloc));
-            let r_mid = must_ok(eval::run_in(mid_staged.view(), &args, 100_000, alloc));
-            let r_opt = must_ok(eval::run_in(opt_staged.view(), &args, 100_000, alloc));
+            let r_orig = must_ok(eval::run_in(func.view(), &args, 100_000, ::alloc::alloc::Global));
+            let r_mid = must_ok(eval::run_in(mid_staged.view(), &args, 100_000, ::alloc::alloc::Global));
+            let r_opt = must_ok(eval::run_in(opt_staged.view(), &args, 100_000, ::alloc::alloc::Global));
             assert_eq!(r_mid, r_orig, "MidOpt IR diverged from Reference eval on ({nv}, {av}, {kv})");
             assert_eq!(r_opt, r_orig, "Opt IR diverged from Reference eval on ({nv}, {av}, {kv})");
         }
@@ -5572,7 +5540,6 @@ block4 normal:
             MAC_ARM64,
             crate::EmitProfile::Fast,
             &[],
-            alloc,
         ), "EmitProfile::Fast record emit must succeed");
         let (rec_mid, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
             func.verified(),
@@ -5581,7 +5548,6 @@ block4 normal:
             MAC_ARM64,
             crate::EmitProfile::MidOpt,
             &[],
-            alloc,
         ), "EmitProfile::MidOpt record emit must succeed");
         let (rec_opt, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
             func.verified(),
@@ -5590,7 +5556,6 @@ block4 normal:
             MAC_ARM64,
             crate::EmitProfile::Opt,
             &[],
-            alloc,
         ), "EmitProfile::Opt record emit must succeed");
         assert!(blaze_tier::record::seal(rec_fast).is_ok());
         assert!(blaze_tier::record::seal(rec_mid).is_ok());
@@ -5598,9 +5563,9 @@ block4 normal:
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let em_fast = must_ok(Optimizer::fast().emit(func.verified(), &NoNames, MAC_ARM64, alloc));
-            let em_mid = must_ok(Optimizer::mid_opt().emit(func.verified(), &NoNames, MAC_ARM64, alloc));
-            let em_opt = must_ok(Optimizer::for_jit_hot().emit(func.verified(), &NoNames, MAC_ARM64, alloc));
+            let em_fast = must_ok(Optimizer::fast().emit(func.verified(), &NoNames, MAC_ARM64));
+            let em_mid = must_ok(Optimizer::mid_opt().emit(func.verified(), &NoNames, MAC_ARM64));
+            let em_opt = must_ok(Optimizer::for_jit_hot().emit(func.verified(), &NoNames, MAC_ARM64));
             let (ex_fast, _) = load_exec(em_fast);
             let (ex_mid, _) = load_exec(em_mid);
             let (ex_opt, _) = load_exec(em_opt);
@@ -5613,13 +5578,13 @@ block4 normal:
                     Val::Int(u128::from(av.cast_unsigned())),
                     Val::Int(u128::from(kv.cast_unsigned())),
                 ];
-                let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args, 100_000, alloc)) else {
+                let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args, 100_000, ::alloc::alloc::Global)) else {
                     panic!("expected Returned");
                 };
                 let Val::Int(want) = vals[0] else {
                     panic!("expected Int");
                 };
-                let expected = want.truncate_to::<u64>().cast_signed();
+                let expected = (want as u64).cast_signed();
                 assert_eq!(f_fast(nv, av, kv), expected, "Fast ARM64 mismatch on ({nv}, {av}, {kv})");
                 assert_eq!(f_mid(nv, av, kv), expected, "MidOpt ARM64 mismatch on ({nv}, {av}, {kv})");
                 assert_eq!(f_opt(nv, av, kv), expected, "Opt ARM64 mismatch on ({nv}, {av}, {kv})");
@@ -5634,7 +5599,6 @@ block4 normal:
             MAC_ARM64,
             crate::opt::Plant::None,
             false,
-            alloc,
         ));
         let _ = must_ok(crate::opt::optimize_opt_midend_with_verify(
             func.verified(),
@@ -5645,10 +5609,9 @@ block4 normal:
             Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
             crate::opt::Plant::None,
             false,
-            alloc,
         ));
-        let _ = must_ok(Optimizer::mid_opt().emit(func.verified(), &NoNames, MAC_ARM64, alloc));
-        let _ = must_ok(Optimizer::for_jit_hot().emit(func.verified(), &NoNames, MAC_ARM64, alloc));
+        let _ = must_ok(Optimizer::mid_opt().emit(func.verified(), &NoNames, MAC_ARM64));
+        let _ = must_ok(Optimizer::for_jit_hot().emit(func.verified(), &NoNames, MAC_ARM64));
 
         let t_mid_me = std::time::Instant::now();
         for _ in 0..ITERS {
@@ -5658,7 +5621,6 @@ block4 normal:
                     MAC_ARM64,
                     crate::opt::Plant::None,
                     false,
-                    alloc,
                 )),
             );
         }
@@ -5676,7 +5638,6 @@ block4 normal:
                     Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
                     crate::opt::Plant::None,
                     false,
-                    alloc,
                 )),
             );
         }
@@ -5685,7 +5646,7 @@ block4 normal:
         let t_mid_e2e = std::time::Instant::now();
         for _ in 0..ITERS {
             let _ = std::hint::black_box(
-                must_ok(Optimizer::mid_opt().emit(func.verified(), &NoNames, MAC_ARM64, alloc)),
+                must_ok(Optimizer::mid_opt().emit(func.verified(), &NoNames, MAC_ARM64)),
             );
         }
         let mid_e2e_us = t_mid_e2e.elapsed().as_secs_f64() * 1e6;
@@ -5693,7 +5654,7 @@ block4 normal:
         let t_opt_e2e = std::time::Instant::now();
         for _ in 0..ITERS {
             let _ = std::hint::black_box(
-                must_ok(Optimizer::for_jit_hot().emit(func.verified(), &NoNames, MAC_ARM64, alloc)),
+                must_ok(Optimizer::for_jit_hot().emit(func.verified(), &NoNames, MAC_ARM64)),
             );
         }
         let opt_e2e_us = t_opt_e2e.elapsed().as_secs_f64() * 1e6;
@@ -5731,7 +5692,7 @@ block4 normal:
         // first+last u64 words and checks alignment (for size >= 8), restores SP, and adds the
         // surviving static slot value!
         let func = {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5803,7 +5764,7 @@ block4 normal:
                 func.view(),
                 &[Val::Int(u128::from(sz)), Val::Int(u128::from(al)), Val::Int(u128::from(tag))],
                 100_000,
-                alloc,
+                ::alloc::alloc::Global,
             ), "Reference eval succeeds");
             let Outcome::Returned(vals) = out else {
                 panic!("expected Returned for ({sz}, {al}, {tag}), got {out:?}");
@@ -5811,16 +5772,16 @@ block4 normal:
             let Val::Int(v) = vals[0] else {
                 panic!("expected Int return, got {:?}", vals[0]);
             };
-            expected.push(v.truncate_to::<u64>());
+            expected.push((v as u64));
         }
 
         // 2. Compile under both the Fast and Opt profiles.
         // Both run mandatory `mverify(PostRa) == Ok(())` before binary encoding!
         let (emitted_fast, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
-            verified, &NoNames, &NoNames.routines(), MAC_ARM64, crate::EmitProfile::Fast, &[], alloc,
+            verified, &NoNames, &NoNames.routines(), MAC_ARM64, crate::EmitProfile::Fast, &[],
         ), "Fast emits dyn_alloca with mverify(PostRa) == Ok(())");
         let emitted_opt = must_ok_msg(Optimizer::for_jit_hot()
-            .emit(verified, &NoNames, MAC_ARM64, alloc), "Optimizer(Opt) emits dyn_alloca with mverify(PostRa) == Ok(())");
+            .emit(verified, &NoNames, MAC_ARM64), "Optimizer(Opt) emits dyn_alloca with mverify(PostRa) == Ok(())");
         assert!(!emitted_fast.code.is_empty());
         assert!(!emitted_opt.code.is_empty());
 
@@ -5844,7 +5805,7 @@ block4 normal:
             // Alignment + repeated StackSave/StackRestore loop check (1000 iterations of 8192B
             // over-aligned to 64B -> would overflow stack without StackRestore!).
             let align_func = {
-                let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
                 let sig = b.sig(
                     Conv::C,
                     Variadic::No,
@@ -5888,7 +5849,7 @@ block4 normal:
             };
             let align_ver = must_ok_msg(verify(align_func.view()), "align loop verifies");
             let align_emitted = must_ok_msg(Optimizer::for_jit_hot()
-                .emit(align_ver, &NoNames, MAC_ARM64, alloc), "align loop emits");
+                .emit(align_ver, &NoNames, MAC_ARM64), "align loop emits");
             let (exec, _) = load_exec(align_emitted);
             let f_align = unsafe { exec.as_fn::<extern "C" fn(u64, u64) -> u64>() };
             for (sz, al) in [(0u64, 64u64), (8, 8), (64, 64), (8192, 64)] {
@@ -5908,7 +5869,6 @@ block4 normal:
                 crate::opt::CallMode::DirectBl,
                 0,
                 fast_mode,
-                alloc,
             ), "x86-64 emits Op::DynAlloca + StackSave/StackRestore cleanly");
             assert!(!x64.code.is_empty());
         }
@@ -5938,7 +5898,7 @@ block4 normal:
         assert!(!OptTier::Release.skips_heavy_opt_passes());
 
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5980,11 +5940,11 @@ block4 normal:
         let func = must_ok_msg(b.finish_verified(), "reference loop LIR verifies");
 
         let (em_fast, st_fast) =
-            must_ok_msg(emit_with_opt_tier(func.verified(), &NoNames, MAC_ARM64, OptTier::FastDev, CallMode::GotSlot, alloc), "OptTier::FastDev must emit cleanly");
+            must_ok_msg(emit_with_opt_tier(func.verified(), &NoNames, MAC_ARM64, OptTier::FastDev, CallMode::GotSlot), "OptTier::FastDev must emit cleanly");
         let (em_bal, st_bal) =
-            must_ok_msg(emit_with_opt_tier(func.verified(), &NoNames, MAC_ARM64, OptTier::Balanced, CallMode::GotSlot, alloc), "OptTier::Balanced must emit cleanly");
+            must_ok_msg(emit_with_opt_tier(func.verified(), &NoNames, MAC_ARM64, OptTier::Balanced, CallMode::GotSlot), "OptTier::Balanced must emit cleanly");
         let (em_rel, st_rel) =
-            must_ok_msg(emit_with_opt_tier(func.verified(), &NoNames, MAC_ARM64, OptTier::Release, CallMode::DirectBl, alloc), "OptTier::Release must emit cleanly");
+            must_ok_msg(emit_with_opt_tier(func.verified(), &NoNames, MAC_ARM64, OptTier::Release, CallMode::DirectBl), "OptTier::Release must emit cleanly");
 
         // Causal proof: FastDev executes 0 mid-end opt passes and runs fast linear backend.
         assert_eq!(st_fast.tier, Some(OptTier::FastDev));
@@ -6025,7 +5985,7 @@ block4 normal:
                     func.view(),
                     &[Val::Int(u128::from(nv.cast_unsigned())), Val::Int(u128::from(sv.cast_unsigned()))],
                     100_000,
-                    alloc,
+                    ::alloc::alloc::Global,
                 ), "reference eval")
                 else {
                     panic!("expected Returned");
@@ -6033,7 +5993,7 @@ block4 normal:
                 let Val::Int(want) = vals[0] else {
                     panic!("expected Int");
                 };
-                let expected = want.truncate_to::<u64>().cast_signed();
+                let expected = (want as u64).cast_signed();
                 assert_eq!(f_fast(nv, sv), expected, "FastDev diverged on ({nv}, {sv})");
                 assert_eq!(f_bal(nv, sv), expected, "Balanced diverged on ({nv}, {sv})");
                 assert_eq!(f_rel(nv, sv), expected, "Release diverged on ({nv}, {sv})");
@@ -6048,7 +6008,7 @@ block4 normal:
 
         let alloc = test_alloc();
         let build_conv = |op: Op, flags: Flags, from: Ty, to: Ty| {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
             if from == Ty::I128 {
                 let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(to)]);
                 b.set_signature(sig);
@@ -6135,7 +6095,7 @@ block4 normal:
             let vf = build_conv(op, flags, from, to);
             misel::check_misel_subset(&vf.view(), &NoNames, opts)
                 .unwrap_or_else(|e| panic!("misel subset must accept {op:?} {from:?}->{to:?}: {e}"));
-            let (emitted, _, _) = misel::emit_mfunc_ssa_a64_with_verify(vf.verified(), &NoNames, opts, true, alloc)
+            let (emitted, _, _) = misel::emit_mfunc_ssa_a64_with_verify(vf.verified(), &NoNames, opts, true)
                 .unwrap_or_else(|e| panic!("misel emit failed for {op:?} {from:?}->{to:?}: {e}"));
             assert!(!emitted.code.is_empty());
 
@@ -6409,7 +6369,7 @@ mod argument_tests {
     all(target_arch = "x86_64", target_os = "linux"),
 ))]
 pub(super) mod conversion_runs {
-    use super::{Alloc, BlockKind, Builder, Conv, Flags, MemAttrs, Op, Param, Ty, Variadic, must_ok, must_some};
+    use super::{BlockKind, Builder, Conv, Flags, MemAttrs, Op, Param, Ty, Variadic, must_ok, must_some};
     use blaze_launch_rt::exec::Executable;
     use blaze_lir::builder::Sink;
 
@@ -6549,8 +6509,8 @@ pub(super) mod conversion_runs {
             pairs
         }
 
-        pub(in crate::opt) fn build<S: Sink<Alloc<'static>>>(
-            self, b: &mut Builder<Alloc<'static>, S>, conv: Conv,
+        pub(in crate::opt) fn build<S: Sink<::alloc::alloc::Global>>(
+            self, b: &mut Builder<::alloc::alloc::Global, S>, conv: Conv,
         ) {
             let sig = b.sig(conv, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
@@ -6628,7 +6588,7 @@ fn a64_conversion_lanes_and_live_spills_run_in_both_selectors() {
 
     let alloc = test_alloc();
     for probe in conversion_runs::probes(false) {
-        let mut full = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut full = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         probe.build(&mut full, Conv::C);
         let function = must_ok(full.finish_verified());
         let opts = MIseOpts {
@@ -6636,13 +6596,13 @@ fn a64_conversion_lanes_and_live_spills_run_in_both_selectors() {
             preserve_all_cold: false, call_clobbers: &[], internal_fast: false,
             internal_fast_calls: &[], fast_mode: false, sfi: None,
         };
-        let (emitted, _, stats) = must_ok(emit_mfunc_ssa_a64(function.verified(), &NoNames, opts, alloc));
+        let (emitted, _, stats) = must_ok(emit_mfunc_ssa_a64(function.verified(), &NoNames, opts));
         assert!(stats.mra.spill_slots_used > 0);
         // SAFETY: this mapping implements the verified two-pointer probe above.
         unsafe { probe.check(&load_exec(emitted).0) };
 
         let opts = DirectIselOpts::new(MAC_ARM64, CallMode::GotSlot);
-        let mut stream = Builder::with_sink(64, alloc, DirectFastIselSink::new(&NoNames, opts, alloc));
+        let mut stream = Builder::with_sink(64, ::alloc::alloc::Global, DirectFastIselSink::new(&NoNames, opts, ::alloc::alloc::Global));
         probe.build(&mut stream, Conv::C);
         let out = must_ok(must_ok(stream.finish_sink()));
         assert!(out.stats.spill_slots > 0);
@@ -6666,7 +6626,7 @@ fn a64_shuffle_skips_padding_before_the_second_vector() {
         assert_eq!(indices.get(..8), Some(low.as_slice()));
     }
 
-    fn build<S: blaze_lir::builder::Sink<Alloc<'static>>>(b: &mut Builder<Alloc<'static>, S>) {
+    fn build<S: blaze_lir::builder::Sink<::alloc::alloc::Global>>(b: &mut Builder<::alloc::alloc::Global, S>) {
         let words = must_some(Ty::vector(Ty::I32.elem(), 2));
         let singleton = must_some(Ty::vector(Ty::I64.elem(), 1));
         let predicate = must_some(Ty::vector(Ty::I1.elem(), 1));
@@ -6723,7 +6683,7 @@ fn a64_predicate_shuffles_change_lane_count_in_both_selectors() {
     assert_eq!(must_some(expand.byte_indices()), [0, 0, 0, 0, 16, 16, 16, 16, 8, 8, 8, 8, 24, 24, 24, 24]);
     assert_eq!(must_some(shrink.byte_indices()), [4, 4, 4, 4, 4, 4, 4, 4, 24, 24, 24, 24, 24, 24, 24, 24]);
 
-    fn build<S: blaze_lir::builder::Sink<Alloc<'static>>>(b: &mut Builder<Alloc<'static>, S>) {
+    fn build<S: blaze_lir::builder::Sink<::alloc::alloc::Global>>(b: &mut Builder<::alloc::alloc::Global, S>) {
         let ints = must_some(Ty::vector(Ty::I64.elem(), 2));
         let two = must_some(Ty::vector(Ty::I1.elem(), 2));
         let four = must_some(Ty::vector(Ty::I1.elem(), 4));

@@ -38,13 +38,12 @@ fn function(
     body: impl FnOnce(&mut Builder<Global, Full>, &[Value]) -> Vec<Value>,
 ) -> Func<Global> {
     let mut b = Builder::<Global, Full>::new_in(64, Global);
-    let test_alloc = blaze_own::testing::heap().alloc();
     let sig = { let alloc = test_alloc;
-        let mut sig_params = crate::scratch_vec(alloc::vec::Vec::with_capacity(params.len()), alloc);
+        let mut sig_params = alloc::vec::Vec::with_capacity(params.len());
         for &ty in params {
             sig_params.0.push(Param::of(ty));
         }
-        let mut sig_rets = crate::scratch_vec(alloc::vec::Vec::with_capacity(rets.len()), alloc);
+        let mut sig_rets = alloc::vec::Vec::with_capacity(rets.len());
         for &ty in rets {
             sig_rets.0.push(Param::of(ty));
         }
@@ -54,7 +53,7 @@ fn function(
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
     let out = { let alloc = test_alloc;
-        let mut values = crate::scratch_vec(alloc::vec::Vec::with_capacity(params.len()), alloc);
+        let mut values = alloc::vec::Vec::with_capacity(params.len());
         for &ty in params {
             values.0.push(b.param(ty));
         }

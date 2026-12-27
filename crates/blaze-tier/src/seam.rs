@@ -48,7 +48,7 @@ pub trait Tier {
 }
 
 /// Why a tier made no record. Every variant names the tier.
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TierError {
     /// The tier does not handle this function's form: instruction `inst` (or the whole function
     /// where `None`) and what it is.

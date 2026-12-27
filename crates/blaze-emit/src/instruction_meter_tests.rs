@@ -19,8 +19,7 @@ impl Names for NoNames {
 
 #[test]
 fn instruction_meter_charges_emitted_loop_before_executing_it() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut builder: Builder<_, Full> = Builder::new_in(64, alloc);
+    let mut builder: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
     let signature = builder.sig(Conv::C, Variadic::No, &[], &[]);
     builder.set_signature(signature);
     let entry = builder.create_block(BlockKind::Normal);
@@ -37,7 +36,6 @@ fn instruction_meter_charges_emitted_loop_before_executing_it() {
         &NoNames,
         Machine { arch: Arch::Arm64, os: Os::MacOs, features: Machine::LSE },
         SfiEmitConfig::uxtw_4gib().with_instruction_metering(),
-        alloc,
     ), "metered emission succeeds");
     assert_eq!(emitted.code.len() % 4, 0);
     let mut words = Vec::with_capacity(emitted.code.len() / 4);

@@ -4,12 +4,11 @@
 //! into clean standard ARM64 assembly syntax with typed virtual registers (`vN:g64`, `vN:f64`,
 //! `vN:v128`), virtual flag defs/uses (`def vf0`, `use vf0`), instruction flags (`remat`,
 //! `pinned`, `volatile`, `cold`), and chained [`MNote`] annotations (`reloc(...)`, `trap(#k)`,
-//! `unwind(#k)`, `table(#k)`) directly into any [`core::fmt::Write`] sink or caller-allocated
-//! [`blaze_own::String`].
+//! `unwind(#k)`, `table(#k)`) directly into any [`core::fmt::Write`] sink.
 
+use alloc::string::String;
 use core::fmt;
 
-use blaze_own::Alloc;
 use blaze_tier::RelocKind;
 
 use super::mfunc::{
@@ -63,7 +62,7 @@ pub struct MFuncSummary {
 }
 
 /// Computes an [`MFuncSummary`] over all blocks in `func.block_order` in a single O(N) pass.
-pub fn summarize_mfunc(func: &MFunc<'_>) -> MFuncSummary {
+pub fn summarize_mfunc(func: &MFunc) -> MFuncSummary {
     let mut summary = MFuncSummary {
         blocks: u32_of(func.block_order.len()),
         vregs: u32_of(func.vreg_class().len()),
@@ -194,7 +193,7 @@ pub fn summarize_mfunc(func: &MFunc<'_>) -> MFuncSummary {
 }
 
 /// Formats `func` as human-readable ARM64 machine IR into `out`.
-pub fn format_mfunc<W: fmt::Write>(func: &MFunc<'_>, out: &mut W) -> fmt::Result {
+pub fn format_mfunc<W: fmt::Write>(func: &MFunc, out: &mut W) -> fmt::Result {
     let summary = summarize_mfunc(func);
     let mode = if func.is_ssa { "ssa" } else { "post-ra" };
     writeln!(
@@ -227,7 +226,7 @@ pub fn format_mfunc<W: fmt::Write>(func: &MFunc<'_>, out: &mut W) -> fmt::Result
 }
 
 /// Convenience wrapper formatting `func` into a caller-allocated [`blaze_own::String`].
-pub fn format_mfunc_string<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> String {
+pub fn format_mfunc_string(func: &MFunc) -> String {
     let mut out = String::new();
     let est = func.ops.len().saturating_mul(48).saturating_add(128);
     out.reserve(est);
@@ -375,7 +374,7 @@ const fn vec_scalar_view(elem_size: u8) -> RegView {
 }
 
 fn write_reg<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     reg: MReg,
     view: RegView,
     out: &mut W,
@@ -424,7 +423,7 @@ fn write_reg<W: fmt::Write>(
 }
 
 fn write_opt_reg<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     reg: Option<MReg>,
     view: RegView,
     out: &mut W,
@@ -436,7 +435,7 @@ fn write_opt_reg<W: fmt::Write>(
 }
 
 fn write_vec_reg<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     reg: MReg,
     arr: &str,
     out: &mut W,
@@ -446,7 +445,7 @@ fn write_vec_reg<W: fmt::Write>(
 }
 
 fn write_opt_vec_reg<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     reg: Option<MReg>,
     arr: &str,
     out: &mut W,
@@ -468,7 +467,7 @@ fn write_shift<W: fmt::Write>(shift: Option<MShift>, out: &mut W) -> fmt::Result
     }
 }
 
-fn write_addr<W: fmt::Write>(func: &MFunc<'_>, addr: AddrMode, out: &mut W) -> fmt::Result {
+fn write_addr<W: fmt::Write>(func: &MFunc, addr: AddrMode, out: &mut W) -> fmt::Result {
     match addr {
         AddrMode::BaseOff { base, off } => {
             out.write_char('[')?;
@@ -514,7 +513,7 @@ fn write_addr<W: fmt::Write>(func: &MFunc<'_>, addr: AddrMode, out: &mut W) -> f
 }
 
 fn write_pair_addr<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     base: MReg,
     off: i16,
     post_idx: bool,
@@ -546,7 +545,7 @@ fn write_block_list<W: fmt::Write>(blocks: &[MBlock], out: &mut W) -> fmt::Resul
 }
 
 fn format_block_header<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     block: MBlock,
     out: &mut W,
 ) -> fmt::Result {
@@ -585,7 +584,7 @@ fn write_reloc_kind<W: fmt::Write>(kind: RelocKind, out: &mut W) -> fmt::Result 
 }
 
 fn format_annotations<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     idx: usize,
     op: &MOp,
     out: &mut W,
@@ -686,7 +685,7 @@ fn format_annotations<W: fmt::Write>(
 // Instruction Formatter (Exhaustive over all `MOp`, `FpAluOp`, `VecAluOp`)
 // -----------------------------------------------------------------------------
 
-fn format_op<W: fmt::Write>(func: &MFunc<'_>, op: &MOp, out: &mut W) -> fmt::Result {
+fn format_op<W: fmt::Write>(func: &MFunc, op: &MOp, out: &mut W) -> fmt::Result {
     match *op {
         MOp::Mov { dst, src, wide } => {
             let v = gpr_view(wide);
@@ -1218,7 +1217,7 @@ fn format_op<W: fmt::Write>(func: &MFunc<'_>, op: &MOp, out: &mut W) -> fmt::Res
 }
 
 fn format_unary_gpr<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     mnem: &str,
     dst: MReg,
     rn: MReg,
@@ -1233,7 +1232,7 @@ fn format_unary_gpr<W: fmt::Write>(
 }
 
 fn format_binary_gpr<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     mnem: &str,
     dst: MReg,
     rn: MReg,
@@ -1251,7 +1250,7 @@ fn format_binary_gpr<W: fmt::Write>(
 }
 
 fn format_ternary_gpr<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     mnem: &str,
     dst: MReg,
     rn: MReg,
@@ -1272,7 +1271,7 @@ fn format_ternary_gpr<W: fmt::Write>(
 }
 
 fn format_csel_gpr<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     mnem: &str,
     dst: MReg,
     rn: MReg,
@@ -1292,7 +1291,7 @@ fn format_csel_gpr<W: fmt::Write>(
 }
 
 fn format_fp_bin<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     mnem: &str,
     dst: MReg,
     rn: MReg,
@@ -1309,7 +1308,7 @@ fn format_fp_bin<W: fmt::Write>(
 }
 
 fn format_fp_un<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     mnem: &str,
     dst: MReg,
     rn: MReg,
@@ -1323,7 +1322,7 @@ fn format_fp_un<W: fmt::Write>(
 }
 
 fn format_fp_alu<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     fp_op: FpAluOp,
     dst: MReg,
     rn: MReg,
@@ -1414,7 +1413,7 @@ fn format_fp_alu<W: fmt::Write>(
 }
 
 fn format_vec_alu<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     vec_op: VecAluOp,
     dst: MReg,
     rn: MReg,
@@ -1660,7 +1659,7 @@ fn format_vec_alu<W: fmt::Write>(
 }
 
 fn format_vec_unary<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     mnem: &str,
     dst: MReg,
     rn: MReg,
@@ -1674,7 +1673,7 @@ fn format_vec_unary<W: fmt::Write>(
 }
 
 fn format_vec_bin<W: fmt::Write>(
-    func: &MFunc<'_>,
+    func: &MFunc,
     mnem: &str,
     dst: MReg,
     rn: MReg,
@@ -1696,7 +1695,6 @@ fn format_vec_bin<W: fmt::Write>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Alloc;
     use blaze_tier::{Os, RelocKind};
 
     use super::{MFuncSummary, format_mfunc_string, summarize_mfunc};
@@ -1705,8 +1703,8 @@ mod tests {
         MOp, MReg, MemSize, PReg, VRegClass, mverify,
     };
 
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
+    fn test_alloc() -> ::alloc::alloc::Global {
+        ::alloc::alloc::Global
     }
 
     #[test]
@@ -1716,7 +1714,6 @@ mod tests {
             os: Os::MacOs,
             is_ssa: true,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc,
         });
 
         let v0 = func.alloc_vreg(VRegClass::Gpr64);
@@ -1789,7 +1786,7 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b1);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
         let summary = summarize_mfunc(&func);
@@ -1810,7 +1807,7 @@ mod tests {
             }
         );
 
-        let text = format_mfunc_string(&func, alloc);
+        let text = format_mfunc_string(&func);
         let expected = concat!(
             "; MFunc (ssa, blocks=2, insts=9, br=1, calls=1, sp_l=0, sp_s=0, pairs=0, vregs=4)\n",
             "bb0: ; preds=[] succs=[bb1]\n",
@@ -1835,7 +1832,6 @@ mod tests {
             os: Os::MacOs,
             is_ssa: false,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc,
         });
 
         let b0 = func.new_block(false);
@@ -1928,7 +1924,7 @@ mod tests {
         func.attach_note(i_brk, MNoteKind::Trap { trap_idx: 2 });
         func.end_block(b2);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
         let summary = summarize_mfunc(&func);
@@ -1949,7 +1945,7 @@ mod tests {
             }
         );
 
-        let text = format_mfunc_string(&func, alloc);
+        let text = format_mfunc_string(&func);
         let expected = concat!(
             "; MFunc (post-ra, blocks=3, insts=10, br=1, calls=0, sp_l=1, sp_s=1, pairs=2, vregs=0)\n",
             "bb0: ; preds=[] succs=[bb2, bb1]\n",

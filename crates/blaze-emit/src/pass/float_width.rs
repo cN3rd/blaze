@@ -315,7 +315,7 @@ mod tests {
         });
         let view = func.view();
         assert_eq!(view.op(0), super::Op::Call);
-        let layout = must_ok_msg(crate::pass::frame::layout_cells(view, blaze_own::testing::heap().alloc()), "cells");
+        let layout = must_ok_msg(crate::pass::frame::layout_cells(view), "cells");
         let off = layout.cell_at.as_slice()[0];
         assert_eq!(off % 16, 0);
         let code = must_ok_msg(crate::tests::emitted(view, &[crate::Via::Address]), "quad HFA");

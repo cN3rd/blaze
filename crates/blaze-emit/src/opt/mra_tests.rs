@@ -1,12 +1,11 @@
 //! Register allocation integration tests and the shared AAPCS64 execution harness.
 
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_tier::{CallClobbers, Os};
 
 use super::mra::{self, MRaOpts, allocate_mfunc};
-use super::mra::fixtures::{VOID_RET_LIVE_GPRS, new_ssa, test_alloc};
+use super::mra::fixtures::{VOID_RET_LIVE_GPRS, new_ssa};
 use crate::opt::mfunc::{
     MCond, MFunc, MFuncOpts, MInstFlags, MOp, MReg, MShift, PReg,
     VReg, VRegClass, mverify,
@@ -22,9 +21,8 @@ use crate::opt::mfunc::{AddrMode, MemSize, NO_VFLAG, mencode};
 /// executable and any indirect callees live through the last call.
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 pub(in crate::opt) fn compile_executable(
-    func: &MFunc<'static>,
+    func: &MFunc,
     out: &MRaOut,
-    alloc: Alloc<'static>,
 ) -> blaze_launch_rt::exec::Executable {
     // BLR writes LR even when the allocator has reserved it. Derive the
     // extra save from the body without replacing any reported save bits.
@@ -49,7 +47,7 @@ pub(in crate::opt) fn compile_executable(
         "test frame fits u32",
     );
 
-    let mut wrapped = MFunc::with_rebuild_capacity(func, false, 0, 0, alloc);
+    let mut wrapped = MFunc::with_rebuild_capacity(func, false, 0, 0);
     for &align in func.block_align16.iter() {
         wrapped.new_block(align);
     }
@@ -138,9 +136,9 @@ pub(in crate::opt) fn compile_executable(
         }
         wrapped.end_block(blk);
     }
-    wrapped.rebuild_cfg(alloc);
+    wrapped.rebuild_cfg();
     assert_eq!(mverify(&wrapped), Ok(()), "framed post-RA MFunc must verify");
-    let enc = must_ok_msg(mencode(&wrapped, alloc), "mencode must succeed");
+    let enc = must_ok_msg(mencode(&wrapped), "mencode must succeed");
     let mut bytes: Vec<u8> = Vec::with_capacity(enc.words.len() * 4);
     for &w in enc.words.iter() {
         for b in w.to_le_bytes() {
@@ -152,9 +150,9 @@ pub(in crate::opt) fn compile_executable(
 
 /// X0 has no explicit operand anywhere. Its only use is the ABI return.
 pub(in crate::opt) fn check_return_passthrough(
-    mut allocate: impl FnMut(&mut MFunc<'static>, MRaOpts<'static>) -> mra::MRaOut,
+    mut allocate: impl FnMut(&mut MFunc, MRaOpts<'static>) -> mra::MRaOut,
 ) {
-    fn emit_store(f: &mut MFunc<'static>, imm: u64) {
+    fn emit_store(f: &mut MFunc, imm: u64) {
         use crate::opt::mfunc::{AddrMode, MemSize};
 
         let tmp = MReg::V(f.alloc_vreg(VRegClass::Gpr64));
@@ -169,7 +167,6 @@ pub(in crate::opt) fn check_return_passthrough(
         );
     }
 
-    let alloc = test_alloc();
     for diamond in [false, true] {
         let mut f = new_ssa(Os::MacOs);
         f.ret_live_gprs = 1;
@@ -198,7 +195,7 @@ pub(in crate::opt) fn check_return_passthrough(
         };
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(exit);
-        f.rebuild_cfg(alloc);
+        f.rebuild_cfg();
         // Prefer X0 over the usual X9 so the test exercises its exclusion.
         let opts = MRaOpts {
             scratch_gpr_order: Some([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
@@ -223,7 +220,7 @@ pub(in crate::opt) fn check_return_passthrough(
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = compile_executable(&f, &out, alloc);
+            let exec = compile_executable(&f, &out);
             // SAFETY: AAPCS64 returns X0, stores one u64 through X1 and branches on X2.
             // The destination is live and aligned for the entire call.
             let run: extern "C" fn(u64, *mut u64, u64) -> u64 = unsafe { exec.as_fn() };
@@ -239,11 +236,11 @@ pub(in crate::opt) fn check_return_passthrough(
 
 #[test]
 fn incoming_x0_survives_a_local_store_until_return() {
-    check_return_passthrough(|f, opts| must_ok(allocate_mfunc(f, opts, test_alloc())));
+    check_return_passthrough(|f, opts| must_ok(allocate_mfunc(f, opts)));
 }
 
 pub(in crate::opt) fn check_fp_return_passthrough(
-    mut allocate: impl FnMut(&mut MFunc<'static>, MRaOpts<'static>) -> mra::MRaOut,
+    mut allocate: impl FnMut(&mut MFunc, MRaOpts<'static>) -> mra::MRaOut,
 ) {
     use crate::opt::mfunc::{AddrMode, MemSize};
 
@@ -264,7 +261,7 @@ pub(in crate::opt) fn check_fp_return_passthrough(
     }
     f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     f.end_block(block);
-    f.rebuild_cfg(test_alloc());
+    f.rebuild_cfg();
     allocate(&mut f, MRaOpts { verify_ir: true, ..MRaOpts::default() });
     for op in f.ops.iter() {
         let (_, defs) = mra::explicit_phys_masks(op, &f.copy_pairs);
@@ -274,11 +271,11 @@ pub(in crate::opt) fn check_fp_return_passthrough(
 
 #[test]
 fn incoming_v0_survives_fourteen_live_fp_values() {
-    check_fp_return_passthrough(|f, opts| must_ok(allocate_mfunc(f, opts, test_alloc())));
+    check_fp_return_passthrough(|f, opts| must_ok(allocate_mfunc(f, opts)));
 }
 
 pub(in crate::opt) fn check_call_passthrough(
-    mut allocate: impl FnMut(&mut MFunc<'static>, MRaOpts<'_>) -> mra::MRaOut,
+    mut allocate: impl FnMut(&mut MFunc, MRaOpts<'_>) -> mra::MRaOut,
 ) {
     use crate::opt::mfunc::{AddrMode, MemSize};
 
@@ -304,7 +301,7 @@ pub(in crate::opt) fn check_call_passthrough(
         let call = f.push_inst(MOp::Bl, MInstFlags::CALL);
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(exit);
-        f.rebuild_cfg(test_alloc());
+        f.rebuild_cfg();
         let calls = [(call.0, CallClobbers::C_ABI_ARM64)];
         let opts = MRaOpts {
             scratch_gpr_order: Some([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
@@ -329,12 +326,11 @@ pub(in crate::opt) fn check_call_passthrough(
 
 #[test]
 fn incoming_x0_survives_a_local_store_until_call() {
-    check_call_passthrough(|f, opts| must_ok(allocate_mfunc(f, opts, test_alloc())));
+    check_call_passthrough(|f, opts| must_ok(allocate_mfunc(f, opts)));
 }
 
 #[test]
 fn mra_allocates_loop_with_coalescing_and_executes_on_apple_silicon() {
-    let alloc = test_alloc();
     let mut func = new_ssa(Os::MacOs);
 
     let v_n = func.alloc_vreg(VRegClass::Gpr64);
@@ -428,13 +424,9 @@ fn mra_allocates_loop_with_coalescing_and_executes_on_apple_silicon() {
     func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     func.end_block(b_exit);
 
-    func.rebuild_cfg(alloc);
+    func.rebuild_cfg();
     let out = must_ok_msg(
-        allocate_mfunc(
-            &mut func,
-            MRaOpts { block_weights: &[1, 64, 1], ..MRaOpts::default() },
-            alloc,
-        ),
+        allocate_mfunc(&mut func, MRaOpts { block_weights: &[1, 64, 1], ..MRaOpts::default() }),
         "mra must succeed on SSA loop",
     );
 
@@ -456,7 +448,7 @@ fn mra_allocates_loop_with_coalescing_and_executes_on_apple_silicon() {
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let exec = compile_executable(&func, &out, alloc);
+        let exec = compile_executable(&func, &out);
         // SAFETY: Valid AAPCS64 function taking `u64` in `X0` and returning `u64` in `X0`.
         let f: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
         for &n in &[0u64, 1, 2, 5, 10, 100, 1000] {
@@ -467,7 +459,6 @@ fn mra_allocates_loop_with_coalescing_and_executes_on_apple_silicon() {
 
 #[test]
 fn mra_rematerializes_movimm_under_pressure_with_zero_spills() {
-    let alloc = test_alloc();
     let mut func = new_ssa(Os::MacOs);
     let b0 = func.new_block(false);
 
@@ -510,7 +501,7 @@ fn mra_rematerializes_movimm_under_pressure_with_zero_spills() {
     func.end_block(b0);
 
     let out = must_ok_msg(
-        allocate_mfunc(&mut func, MRaOpts::default(), alloc),
+        allocate_mfunc(&mut func, MRaOpts::default()),
         "mra must rematerialize 32 live MovImms",
     );
 
@@ -525,7 +516,7 @@ fn mra_rematerializes_movimm_under_pressure_with_zero_spills() {
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let exec = compile_executable(&func, &out, alloc);
+        let exec = compile_executable(&func, &out);
         // SAFETY: Valid AAPCS64 function returning `u64` in `X0` with callee-saved regs preserved.
         let f: extern "C" fn() -> u64 = unsafe { exec.as_fn() };
         assert_eq!(f(), 32 * 33 / 2);
@@ -534,7 +525,6 @@ fn mra_rematerializes_movimm_under_pressure_with_zero_spills() {
 
 #[test]
 fn mra_spills_35_live_gprs_and_computes_exact_sum_on_hardware() {
-    let alloc = test_alloc();
     let mut func = new_ssa(Os::MacOs);
     let b0 = func.new_block(false);
 
@@ -590,7 +580,7 @@ fn mra_spills_35_live_gprs_and_computes_exact_sum_on_hardware() {
     func.end_block(b0);
 
     let out = must_ok_msg(
-        allocate_mfunc(&mut func, MRaOpts::default(), alloc),
+        allocate_mfunc(&mut func, MRaOpts::default()),
         "mra must spill 35 live GPRs cleanly",
     );
 
@@ -602,7 +592,7 @@ fn mra_spills_35_live_gprs_and_computes_exact_sum_on_hardware() {
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let exec = compile_executable(&func, &out, alloc);
+        let exec = compile_executable(&func, &out);
         // SAFETY: Valid AAPCS64 function taking `base: u64` and returning `35*base + 630`.
         let f: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
         for &base in &[0u64, 1, 7, 42, 1000] {
@@ -614,7 +604,6 @@ fn mra_spills_35_live_gprs_and_computes_exact_sum_on_hardware() {
 
 #[test]
 fn hot_loop_copy_only_state_survives_cold_call_pressure() {
-    let alloc = test_alloc();
     let mut f = new_ssa(Os::MacOs);
     let entry = f.new_block(false);
     let header = f.new_block(false);
@@ -651,7 +640,7 @@ fn hot_loop_copy_only_state_survives_cold_call_pressure() {
     f.push_inst(MOp::Mov { dst: MReg::gpr(0), src: len, wide: true }, MInstFlags::NONE);
     f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     f.end_block(exit);
-    f.rebuild_cfg(alloc);
+    f.rebuild_cfg();
     // No callee registers are free, but cursor, callee and the copy-only length
     // all cross it. The synthetic latch has a lower weight than the header.
     let calls = [(call.0, CallClobbers::C_ABI_ARM64)];
@@ -660,7 +649,7 @@ fn hot_loop_copy_only_state_survives_cold_call_pressure() {
         reserved_gprs: super::mfunc::a64_abi::CALLEE_SAVED_GPR_MASK,
         ..MRaOpts::default()
     };
-    let out = must_ok(allocate_mfunc(&mut f, opts, alloc));
+    let out = must_ok(allocate_mfunc(&mut f, opts));
     assert_eq!(out.stats.spill_slots_used, 3);
     for block in [entry, header, latch, exit] {
         for i in f.block_inst_range(block) {
@@ -669,8 +658,8 @@ fn hot_loop_copy_only_state_survives_cold_call_pressure() {
     }
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let junk = junk_callee(alloc);
-        let code = compile_executable(&f, &out, alloc);
+        let junk = junk_callee();
+        let code = compile_executable(&f, &out);
         // SAFETY: AAPCS64 (iterations, optional live callee, length), with LR saved.
         let run: extern "C" fn(u64, u64, u64) -> u64 = unsafe { code.as_fn() };
         for ptr in [0, junk.code_address()] {
@@ -681,7 +670,6 @@ fn hot_loop_copy_only_state_survives_cold_call_pressure() {
 
 #[test]
 fn hot_diamond_saves_the_selected_argument_only_at_the_cold_call() {
-    let alloc = test_alloc();
     let mut f = new_ssa(Os::MacOs);
     let entry = f.new_block(false);
     let left = f.new_block(false);
@@ -710,13 +698,13 @@ fn hot_diamond_saves_the_selected_argument_only_at_the_cold_call() {
     f.push_inst(MOp::Mov { dst: MReg::gpr(0), src: chosen, wide: true }, MInstFlags::NONE);
     f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     f.end_block(exit);
-    f.rebuild_cfg(alloc);
+    f.rebuild_cfg();
     let calls = [(call.0, CallClobbers::C_ABI_ARM64)];
     let out = must_ok(allocate_mfunc(&mut f, MRaOpts {
         block_weights: &[64, 32, 32, 64, 1, 64], call_clobbers: &calls,
         reserved_gprs: super::mfunc::a64_abi::CALLEE_SAVED_GPR_MASK,
         ..MRaOpts::default()
-    }, alloc));
+    }));
     assert_eq!(out.stats.spill_slots_used, 1);
     assert_eq!(f.ops.iter().filter(|op| matches!(op, MOp::Ldr { .. } | MOp::Str { .. })).count(), 2);
     assert!(matches!(&f.ops[f.block_inst_range(cold)],
@@ -724,8 +712,8 @@ fn hot_diamond_saves_the_selected_argument_only_at_the_cold_call() {
         if src == dst && a == b));
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let junk = junk_callee(alloc);
-        let code = compile_executable(&f, &out, alloc);
+        let junk = junk_callee();
+        let code = compile_executable(&f, &out);
         // SAFETY: AAPCS64 (selector, optional live callee, left, right), with LR saved.
         let run: extern "C" fn(u64, u64, u64, u64) -> u64 = unsafe { code.as_fn() };
         for ptr in [0, junk.code_address()] {
@@ -737,7 +725,6 @@ fn hot_diamond_saves_the_selected_argument_only_at_the_cold_call() {
 
 #[test]
 fn mra_cold_exit_splitting_keeps_hot_loop_spill_free() {
-    let alloc = test_alloc();
     let mut func = new_ssa(Os::MacOs);
 
     let b_entry = func.new_block(false);
@@ -904,13 +891,9 @@ fn mra_cold_exit_splitting_keeps_hot_loop_spill_free() {
     // Block order: [b_entry(0), b_loop(1), b_hot_exit(2), b_ret_hot(4), b_cold_exit(3)]
     // Weights indexed by MBlock id: 0=entry(2), 1=loop(64), 2=hot_exit(2), 3=cold_exit(1), 4=ret_hot(2).
     let weights = [2u32, 64, 2, 1, 2];
-    func.rebuild_cfg(alloc);
+    func.rebuild_cfg();
     let out = must_ok_msg(
-        allocate_mfunc(
-            &mut func,
-            MRaOpts { block_weights: &weights, ..MRaOpts::default() },
-            alloc,
-        ),
+        allocate_mfunc(&mut func, MRaOpts { block_weights: &weights, ..MRaOpts::default() }),
         "mra with cold-exit splitting must succeed",
     );
 
@@ -942,7 +925,7 @@ fn mra_cold_exit_splitting_keeps_hot_loop_spill_free() {
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let exec = compile_executable(&func, &out, alloc);
+        let exec = compile_executable(&func, &out);
         // SAFETY: Valid AAPCS64 function `(n, take_cold) -> u64`.
         let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
         let hot_sum_per_iter = |n: u64| -> u64 {
@@ -964,7 +947,6 @@ fn mra_cold_exit_splitting_keeps_hot_loop_spill_free() {
 
 #[test]
 fn mra_parallel_copy_breaks_4_reg_cycle_and_executes_on_hardware() {
-    let alloc = test_alloc();
     let mut func = new_ssa(Os::MacOs);
     let b0 = func.new_block(false);
 
@@ -1030,7 +1012,7 @@ fn mra_parallel_copy_breaks_4_reg_cycle_and_executes_on_hardware() {
     func.end_block(b0);
 
     let out = must_ok_msg(
-        allocate_mfunc(&mut func, MRaOpts::default(), alloc),
+        allocate_mfunc(&mut func, MRaOpts::default()),
         "mra must break 4-reg ParallelCopy cycle",
     );
 
@@ -1043,7 +1025,7 @@ fn mra_parallel_copy_breaks_4_reg_cycle_and_executes_on_hardware() {
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let exec = compile_executable(&func, &out, alloc);
+        let exec = compile_executable(&func, &out);
         // SAFETY: Valid AAPCS64 frameless leaf taking 4 `u64` args and returning packed `u64`.
         let f: extern "C" fn(u64, u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
         // `(a, b, c, d)` rotated -> `(b, c, d, a)` -> `b + (c << 8) + (d << 16) + (a << 24)`.
@@ -1057,9 +1039,8 @@ fn mra_parallel_copy_breaks_4_reg_cycle_and_executes_on_hardware() {
 
 #[test]
 fn mra_leaf_23_live_gprs_allocates_x30_and_reserves_sfi_registers_without_spills() {
-    let alloc = test_alloc();
 
-    let build_23_live = || -> MFunc<'static> {
+    let build_23_live = || -> MFunc {
         let mut func = new_ssa(Os::MacOs);
         let b0 = func.new_block(false);
         let v_in = func.alloc_vreg(VRegClass::Gpr64);
@@ -1108,7 +1089,7 @@ fn mra_leaf_23_live_gprs_allocates_x30_and_reserves_sfi_registers_without_spills
         );
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b0);
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         func
     };
 
@@ -1116,11 +1097,7 @@ fn mra_leaf_23_live_gprs_allocates_x30_and_reserves_sfi_registers_without_spills
     //    with ZERO spills and pass `mverify` + Apple Silicon hardware execution.
     let mut func = build_23_live();
     let out = must_ok_msg(
-        allocate_mfunc(
-            &mut func,
-            MRaOpts { allow_x29_leaf: true, ..MRaOpts::default() },
-            alloc,
-        ),
+        allocate_mfunc(&mut func, MRaOpts { allow_x29_leaf: true, ..MRaOpts::default() }),
         "23-GPR leaf with allow_x29_leaf must allocate cleanly",
     );
 
@@ -1136,7 +1113,7 @@ fn mra_leaf_23_live_gprs_allocates_x30_and_reserves_sfi_registers_without_spills
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let exec = compile_executable(&func, &out, alloc);
+        let exec = compile_executable(&func, &out);
         // SAFETY: Valid AAPCS64 function saving/restoring used nonvolatiles and returning `23*base + 276`.
         let f: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
         for &base in &[0u64, 1, 7, 42, 1000] {
@@ -1148,7 +1125,7 @@ fn mra_leaf_23_live_gprs_allocates_x30_and_reserves_sfi_registers_without_spills
     // 2. Non-leaf mode (`allow_x29_leaf: false`): `X29` and `X30` stay strictly excluded.
     let mut func_no_leaf = build_23_live();
     let out_no_leaf = must_ok_msg(
-        allocate_mfunc(&mut func_no_leaf, MRaOpts::default(), alloc),
+        allocate_mfunc(&mut func_no_leaf, MRaOpts::default()),
         "23-GPR non-leaf allocation must succeed with spills",
     );
     assert!((23..=27).all(|r| !out_no_leaf.clobbers.clobbers_gpr(r)), "spilling must preserve SFI registers");
@@ -1164,7 +1141,6 @@ fn mra_leaf_23_live_gprs_allocates_x30_and_reserves_sfi_registers_without_spills
 
 #[test]
 fn mra_hot_loop_evicts_non_hot_before_long_lived_loop_counter() {
-    let alloc = test_alloc();
     let mut func = new_ssa(Os::MacOs);
 
     let b_entry = func.new_block(false);
@@ -1327,13 +1303,9 @@ fn mra_hot_loop_evicts_non_hot_before_long_lived_loop_counter() {
     func.end_block(b_exit);
 
     let weights = [2u32, 64, 2];
-    func.rebuild_cfg(alloc);
+    func.rebuild_cfg();
     let out = must_ok_msg(
-        allocate_mfunc(
-            &mut func,
-            MRaOpts { allow_x29_leaf: true, block_weights: &weights, ..MRaOpts::default() },
-            alloc,
-        ),
+        allocate_mfunc(&mut func, MRaOpts { allow_x29_leaf: true, block_weights: &weights, ..MRaOpts::default() }),
         "hot loop with overflowing non-hot values must allocate cleanly",
     );
 
@@ -1364,7 +1336,7 @@ fn mra_hot_loop_evicts_non_hot_before_long_lived_loop_counter() {
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let exec = compile_executable(&func, &out, alloc);
+        let exec = compile_executable(&func, &out);
         // SAFETY: Valid AAPCS64 function `(n, base, cold_base) -> u64`.
         let f: extern "C" fn(u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
         for &n in &[0u64, 1, 3, 10] {
@@ -1379,170 +1351,12 @@ fn mra_hot_loop_evicts_non_hot_before_long_lived_loop_counter() {
 }
 
 #[test]
-fn mra_mega_function_sparse_liveness_stays_within_tight_memory_budget() {
-    use core::alloc::{AllocError, Allocator, Layout};
-    use core::ptr::NonNull;
-    use core::sync::atomic::{AtomicUsize, Ordering};
-    use blaze_own::Erased;
-    use blaze_own::testing::TestHeap;
-
-    /// Test allocator enforcing a hard live-byte ceiling and tracking exact peak live bytes.
-    struct BudgetAlloc {
-        live: AtomicUsize,
-        peak: AtomicUsize,
-        limit: AtomicUsize,
-    }
-    impl BudgetAlloc {
-        fn new(limit: usize) -> Self {
-            Self {
-                live: AtomicUsize::new(0),
-                peak: AtomicUsize::new(0),
-                limit: AtomicUsize::new(limit),
-            }
-        }
-        fn live_bytes(&self) -> usize {
-            self.live.load(Ordering::Relaxed)
-        }
-        fn peak_bytes(&self) -> usize {
-            self.peak.load(Ordering::Relaxed)
-        }
-        fn reset_peak_and_set_limit(&self, new_limit: usize) {
-            let cur = self.live.load(Ordering::Relaxed);
-            self.peak.store(cur, Ordering::Relaxed);
-            self.limit.store(new_limit, Ordering::Relaxed);
-        }
-        fn reserve_bytes(&self, add: usize) -> Result<(), AllocError> {
-            let mut cur = self.live.load(Ordering::Relaxed);
-            loop {
-                let next = cur.checked_add(add).ok_or(AllocError)?;
-                if next > self.limit.load(Ordering::Relaxed) {
-                    return Err(AllocError);
-                }
-                match self.live.compare_exchange_weak(
-                    cur,
-                    next,
-                    Ordering::AcqRel,
-                    Ordering::Relaxed,
-                ) {
-                    Ok(_) => {
-                        let mut p = self.peak.load(Ordering::Relaxed);
-                        while next > p {
-                            match self.peak.compare_exchange_weak(
-                                p,
-                                next,
-                                Ordering::AcqRel,
-                                Ordering::Relaxed,
-                            ) {
-                                Ok(_) => break,
-                                Err(actual) => p = actual,
-                            }
-                        }
-                        return Ok(());
-                    }
-                    Err(actual) => cur = actual,
-                }
-            }
-        }
-        fn release_bytes(&self, sub: usize) {
-            self.live.fetch_sub(sub, Ordering::AcqRel);
-        }
-    }
-    // SAFETY: All blocks come from the same TestHeap. Forward the caller's
-    // layouts and zeroing request unchanged. Refusing a growth leaves the
-    // old block live, and a failed heap request rolls back its reservation.
-    unsafe impl Allocator for BudgetAlloc {
-        fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-            self.reserve_bytes(layout.size())?;
-            match TestHeap.allocate(layout) {
-                Ok(ptr) => Ok(ptr),
-                Err(e) => {
-                    self.release_bytes(layout.size());
-                    Err(e)
-                }
-            }
-        }
-        fn allocate_zeroed(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-            self.reserve_bytes(layout.size())?;
-            match TestHeap.allocate_zeroed(layout) {
-                Ok(ptr) => Ok(ptr),
-                Err(e) => {
-                    self.release_bytes(layout.size());
-                    Err(e)
-                }
-            }
-        }
-        unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-            // SAFETY: Caller contract matches `TestHeap::deallocate`.
-            unsafe { TestHeap.deallocate(ptr, layout) };
-            self.release_bytes(layout.size());
-        }
-        unsafe fn grow(
-            &self,
-            ptr: NonNull<u8>,
-            old: Layout,
-            new: Layout,
-        ) -> Result<NonNull<[u8]>, AllocError> {
-            let delta = new.size().saturating_sub(old.size());
-            self.reserve_bytes(delta)?;
-            // SAFETY: Caller contract matches `TestHeap::grow`.
-            match unsafe { TestHeap.grow(ptr, old, new) } {
-                Ok(p) => Ok(p),
-                Err(e) => {
-                    self.release_bytes(delta);
-                    Err(e)
-                }
-            }
-        }
-        unsafe fn grow_zeroed(
-            &self,
-            ptr: NonNull<u8>,
-            old: Layout,
-            new: Layout,
-        ) -> Result<NonNull<[u8]>, AllocError> {
-            let delta = new.size().saturating_sub(old.size());
-            self.reserve_bytes(delta)?;
-            // SAFETY: Caller contract matches `TestHeap::grow_zeroed`.
-            match unsafe { TestHeap.grow_zeroed(ptr, old, new) } {
-                Ok(p) => Ok(p),
-                Err(e) => {
-                    self.release_bytes(delta);
-                    Err(e)
-                }
-            }
-        }
-        unsafe fn shrink(
-            &self,
-            ptr: NonNull<u8>,
-            old: Layout,
-            new: Layout,
-        ) -> Result<NonNull<[u8]>, AllocError> {
-            // SAFETY: Caller contract matches `TestHeap::shrink`.
-            let res = unsafe { TestHeap.shrink(ptr, old, new) };
-            if res.is_ok() {
-                self.release_bytes(old.size().saturating_sub(new.size()));
-            }
-            res
-        }
-    }
-
-    impl core::alloc::AllocatorNightly for BudgetAlloc {}
-
-    // 16,384 blocks x 16,384 cross-block global VRegs:
-    // 4 dense bitsets (`v_use`, `v_def`, `v_live_in`, `v_live_out`) would require:
-    //   4 * 16_384 * (16_384 / 64) * 8 bytes = 128 MiB!
-    // Plus one global accumulator `v_long` live across ALL 16,384 blocks!
+fn mra_mega_function_handles_sparse_cross_block_liveness() {
     const N_BLOCKS: usize = 16_384;
-    const DENSE_BITSET_BYTES: usize = 4 * N_BLOCKS * (N_BLOCKS / 64) * 8;
-    const TIGHT_MRA_BUDGET_BYTES: usize = 12 * 1024 * 1024; // 12 MiB (< 1/10 of 128 MiB!)
-    assert_eq!(DENSE_BITSET_BYTES, 128 * 1024 * 1024);
-
-    let budget = Erased::new(BudgetAlloc::new(usize::MAX));
-    let alloc = budget.handle();
     let mut func = MFunc::new(MFuncOpts {
         os: Os::MacOs,
         is_ssa: true,
         ret_live_gprs: VOID_RET_LIVE_GPRS | 1,
-        alloc,
     });
 
     let mut blocks: Vec<crate::opt::mfunc::MBlock> =
@@ -1606,27 +1420,15 @@ fn mra_mega_function_sparse_liveness_stays_within_tight_memory_budget() {
     );
     func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     func.end_block(blocks[last]);
-    func.rebuild_cfg(alloc);
-
-    // Lock in a 12 MiB headroom ceiling above `func`'s own baseline live bytes.
-    let baseline_live = budget.inner().live_bytes();
-    budget
-        .inner()
-        .reset_peak_and_set_limit(baseline_live + TIGHT_MRA_BUDGET_BYTES);
+    func.rebuild_cfg();
 
     let out = must_ok_msg(
-        allocate_mfunc(&mut func, MRaOpts::default(), alloc),
-        "16384x16384 mega-function must allocate cleanly under tight 12 MiB budget",
+        allocate_mfunc(&mut func, MRaOpts::default()),
+        "sparse cross-block liveness must allocate cleanly",
     );
-    let peak_delta = budget.inner().peak_bytes().saturating_sub(baseline_live);
-
     assert!(!func.is_ssa);
     assert_eq!(out.stats.spill_slots_used, 0);
     assert_eq!(mverify(&func), Ok(()));
-    assert!(
-        peak_delta <= TIGHT_MRA_BUDGET_BYTES,
-        "peak MRA allocation delta ({peak_delta} bytes) exceeded budget ({TIGHT_MRA_BUDGET_BYTES} bytes); dense bitsets alone would be {DENSE_BITSET_BYTES} bytes"
-    );
 }
 
 #[test]
@@ -1635,7 +1437,6 @@ fn large_offset_ldp_dual_spilled_defs_preserves_both_values() {
     // (`X16` and `X17`) whose spill slots both exceed `32 KiB` (`spill_base_off = 0xa000`).
     // Previously `emit_spill_store(X16, off0, X64, X17)` emitted `add x17, sp, #0xa, lsl #12`,
     // overwriting `X17` before `post_stores[1]` stored `X17` to `[sp + off1]`.
-    let alloc = test_alloc();
     let mut func = new_ssa(Os::MacOs);
     let b0 = func.new_block(false);
     let v_ptr = func.alloc_vreg(VRegClass::Gpr64);
@@ -1737,11 +1538,11 @@ fn large_offset_ldp_dual_spilled_defs_preserves_both_values() {
     );
     func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     func.end_block(b0);
-    func.rebuild_cfg(alloc);
+    func.rebuild_cfg();
 
     let opts = MRaOpts { spill_base_off: 0xa000, allow_x29_leaf: false, ..MRaOpts::default() };
     let out = must_ok_msg(
-        allocate_mfunc(&mut func, opts, alloc),
+        allocate_mfunc(&mut func, opts),
         "large-offset dual-spilled Ldp must allocate cleanly",
     );
     assert_eq!(mverify(&func), Ok(()));
@@ -1784,7 +1585,7 @@ fn large_offset_ldp_dual_spilled_defs_preserves_both_values() {
     // Live execution proof on Apple Silicon hardware with a real `> 0xa000`-byte frame!
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     {
-        let mut framed = MFunc::with_rebuild_capacity(&func, false, 0, 0, alloc);
+        let mut framed = MFunc::with_rebuild_capacity(&func, false, 0, 0);
         let fb = framed.new_block(false);
         framed.begin_block(fb);
         // The manual frame below has 4 KiB for spills and saves only X19..X28.
@@ -1842,9 +1643,9 @@ fn large_offset_ldp_dual_spilled_defs_preserves_both_values() {
             framed.push_inst(op, MInstFlags::NONE);
         }
         framed.end_block(fb);
-        framed.rebuild_cfg(alloc);
+        framed.rebuild_cfg();
         assert_eq!(mverify(&framed), Ok(()));
-        let enc = must_ok_msg(mencode(&framed, alloc), "mencode must succeed");
+        let enc = must_ok_msg(mencode(&framed), "mencode must succeed");
         let mut bytes: Vec<u8> = Vec::with_capacity(enc.words.len() * 4);
         for &w in enc.words.iter() {
             for b in w.to_le_bytes() {
@@ -1864,7 +1665,7 @@ fn large_offset_ldp_dual_spilled_defs_preserves_both_values() {
 
 /// A [`chain_fn`] function and its calls' clobber rows.
 struct Chain {
-    func: MFunc<'static>,
+    func: MFunc,
     calls: Vec<(u32, CallClobbers)>,
 }
 
@@ -1875,7 +1676,7 @@ struct Chain {
 /// by one; every `call_every`th middle block (`0`: none) calls `callee` by `blr` with the C
 /// ABI's clobbers; the last block returns the counter plus the kept values
 /// (`chain_expected`). The kept values are live across every block and every call.
-fn chain_fn(n_blocks: usize, backwards: bool, keep: usize, call_every: usize, alloc: Alloc<'static>) -> Chain {
+fn chain_fn(n_blocks: usize, backwards: bool, keep: usize, call_every: usize) -> Chain {
     assert!(n_blocks >= 2, "a chain has an entry and an exit");
     let mut func = new_ssa(Os::MacOs);
     let mut calls: Vec<(u32, CallClobbers)> = Vec::new();
@@ -1950,7 +1751,7 @@ fn chain_fn(n_blocks: usize, backwards: bool, keep: usize, call_every: usize, al
         }
         func.end_block(blk);
     }
-    func.rebuild_cfg(alloc);
+    func.rebuild_cfg();
     Chain { func, calls }
 }
 
@@ -1966,8 +1767,8 @@ fn chain_expected(n_blocks: usize, keep: usize, base: u64) -> u64 {
 /// A callee that overwrites caller-saved GPRs (`x0..=x17`; macOS reserves `x18`)
 /// and caller-saved FP registers.
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-pub(in crate::opt) fn junk_callee(alloc: Alloc<'static>) -> blaze_launch_rt::exec::Executable {
-    let mut f = MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: false, ret_live_gprs: VOID_RET_LIVE_GPRS, alloc });
+pub(in crate::opt) fn junk_callee() -> blaze_launch_rt::exec::Executable {
+    let mut f = MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: false, ret_live_gprs: VOID_RET_LIVE_GPRS });
     let b0 = f.new_block(false);
     f.begin_block(b0);
     for r in 0u8..=17 {
@@ -1981,7 +1782,7 @@ pub(in crate::opt) fn junk_callee(alloc: Alloc<'static>) -> blaze_launch_rt::exe
     }
     f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     f.end_block(b0);
-    f.rebuild_cfg(alloc);
+    f.rebuild_cfg();
     let leaf = MRaOut {
         clobbers: CallClobbers::C_ABI_ARM64,
         used_callee_saved_gprs: 0,
@@ -1989,14 +1790,14 @@ pub(in crate::opt) fn junk_callee(alloc: Alloc<'static>) -> blaze_launch_rt::exe
         spill_bytes: 0,
         stats: mra::MRaStats::default(),
     };
-    compile_executable(&f, &leaf, alloc)
+    compile_executable(&f, &leaf)
 }
 
 /// Runs an allocated [`chain_fn`] function on hardware against [`chain_expected`], with
 /// `callee` as its callee; the frame also saves `x30`, which its `blr`s overwrite.
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-fn run_chain(chain: &Chain, out: &MRaOut, n_blocks: usize, keep: usize, callee: &blaze_launch_rt::exec::Executable, alloc: Alloc<'static>) {
-    let exec = compile_executable(&chain.func, out, alloc);
+fn run_chain(chain: &Chain, out: &MRaOut, n_blocks: usize, keep: usize, callee: &blaze_launch_rt::exec::Executable) {
+    let exec = compile_executable(&chain.func, out);
     // SAFETY: an AAPCS64 function of `(base: u64, callee: u64) -> u64` whose frame saves every
     // callee-saved register it writes and `x30`; `callee` is a live AAPCS64 function.
     let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
@@ -2012,16 +1813,15 @@ fn run_chain(chain: &Chain, out: &MRaOut, n_blocks: usize, keep: usize, callee: 
 /// that the call really constrains them).
 #[test]
 fn mra_allocates_k_values_live_across_a_call_for_k_past_the_register_count() {
-    let alloc = test_alloc();
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-    let callee = junk_callee(alloc);
+    let callee = junk_callee();
     for keep in 1..=40usize {
         for fast_mode in [false, true] {
             // Blocks: entry, one middle block with the call, exit.
-            let mut chain = chain_fn(3, false, keep, 1, alloc);
+            let mut chain = chain_fn(3, false, keep, 1);
             assert_eq!(chain.calls.len(), 1, "one call");
             let calls = chain.calls.clone();
-            let out = allocate_mfunc(&mut chain.func, MRaOpts { call_clobbers: &calls, fast_mode, ..MRaOpts::default() }, alloc)
+            let out = allocate_mfunc(&mut chain.func, MRaOpts { call_clobbers: &calls, fast_mode, ..MRaOpts::default() })
                 .unwrap_or_else(|e| panic!("{keep} values across a call (fast_mode {fast_mode}): {e}"));
             assert_eq!(mverify(&chain.func), Ok(()));
             // `keep` values and the counter cross the call; 5 available callee-saved GPRs hold them.
@@ -2029,7 +1829,7 @@ fn mra_allocates_k_values_live_across_a_call_for_k_past_the_register_count() {
                 assert!(out.stats.spill_slots_used > 0, "{keep} values across a call spill (fast_mode {fast_mode})");
             }
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-            run_chain(&chain, &out, 3, keep, &callee, alloc);
+            run_chain(&chain, &out, 3, keep, &callee);
         }
     }
 }
@@ -2038,17 +1838,16 @@ fn mra_allocates_k_values_live_across_a_call_for_k_past_the_register_count() {
 /// Both layouts must propagate the same argument and return registers.
 #[test]
 fn mra_reach_converges_on_a_chain_laid_out_backwards() {
-    let alloc = test_alloc();
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-    let callee = junk_callee(alloc);
+    let callee = junk_callee();
     for backwards in [true, false] {
         for fast_mode in [false, true] {
-            let mut chain = chain_fn(200, backwards, 4, 0, alloc);
-            let out = allocate_mfunc(&mut chain.func, MRaOpts { fast_mode, ..MRaOpts::default() }, alloc)
+            let mut chain = chain_fn(200, backwards, 4, 0);
+            let out = allocate_mfunc(&mut chain.func, MRaOpts { fast_mode, ..MRaOpts::default() })
                 .unwrap_or_else(|e| panic!("a 200-block chain (backwards {backwards}, fast_mode {fast_mode}): {e}"));
             assert_eq!(mverify(&chain.func), Ok(()));
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-            run_chain(&chain, &out, 200, 4, &callee, alloc);
+            run_chain(&chain, &out, 200, 4, &callee);
             let _ = out;
         }
     }
@@ -2059,18 +1858,17 @@ fn mra_reach_converges_on_a_chain_laid_out_backwards() {
 /// of them and across a call every 50 blocks, allocated in both modes and run on hardware.
 #[test]
 fn mra_allocates_thousands_of_blocks_with_values_live_across_calls() {
-    let alloc = test_alloc();
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-    let callee = junk_callee(alloc);
+    let callee = junk_callee();
     for fast_mode in [false, true] {
-        let mut chain = chain_fn(3000, true, 16, 50, alloc);
+        let mut chain = chain_fn(3000, true, 16, 50);
         assert!(chain.calls.len() >= 50, "calls along the chain");
         let calls = chain.calls.clone();
-        let out = allocate_mfunc(&mut chain.func, MRaOpts { call_clobbers: &calls, fast_mode, ..MRaOpts::default() }, alloc)
+        let out = allocate_mfunc(&mut chain.func, MRaOpts { call_clobbers: &calls, fast_mode, ..MRaOpts::default() })
             .unwrap_or_else(|e| panic!("3000 blocks, 16 values across calls (fast_mode {fast_mode}): {e}"));
         assert_eq!(mverify(&chain.func), Ok(()));
         assert!(out.stats.spill_slots_used > 0, "17 values across a call spill");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-        run_chain(&chain, &out, 3000, 16, &callee, alloc);
+        run_chain(&chain, &out, 3000, 16, &callee);
     }
 }

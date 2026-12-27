@@ -6,12 +6,8 @@
 //!   automatic `Imm14` (`±32 KiB`) / `Imm19` (`±1 MiB`) branch range relaxation.
 //! - All binary encodings delegate directly to [`crate::enc`] (Rule 30: one encoding home).
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::cap;
 pub use blaze_ra::mfunc::{
     AddrMode, DEFAULT_RET_LIVE_GPRS, EncodingSize, FpAluOp, FrameOffForm, LocalStubKind,
     LogicalKind, MBlock, MCond, MExt, MFunc, MFuncOpts, MInst, MInstFlags, MLseOp, MNote,
@@ -74,25 +70,17 @@ pub struct TableAdrAt {
 }
 
 /// Binary output of [`mencode`].
-pub struct EncodedMFunc<'a> {
-    alloc: Alloc<'a>,
-    pub words: cap::Vec<u32>,
-    pub block_word_off: cap::Vec<u32>,
-    pub reloc_byte_offs: cap::Vec<RelocAt>,
-    pub trap_byte_offs: cap::Vec<TrapAt>,
-    pub unwind_byte_offs: cap::Vec<UnwindAt>,
-    pub table_adr_word_idxs: cap::Vec<TableAdrAt>,
+pub struct EncodedMFunc {
+    pub words: alloc::vec::Vec<u32>,
+    pub block_word_off: alloc::vec::Vec<u32>,
+    pub reloc_byte_offs: alloc::vec::Vec<RelocAt>,
+    pub trap_byte_offs: alloc::vec::Vec<TrapAt>,
+    pub unwind_byte_offs: alloc::vec::Vec<UnwindAt>,
+    pub table_adr_word_idxs: alloc::vec::Vec<TableAdrAt>,
     pub relaxed_branches: u32,
 }
 
-#[cfg(feature = "sfi")]
-impl<'a> EncodedMFunc<'a> {
-    pub(super) fn allocator(&self) -> Alloc<'a> {
-        self.alloc
-    }
-}
-
-impl Drop for EncodedMFunc<'_> {
+impl Drop for EncodedMFunc {
     fn drop(&mut self) {
         { 
             self.words.clear(); self.words.shrink_to_fit();
@@ -140,7 +128,7 @@ impl fmt::Display for MEncodeError {
 /// instruction is an unconditional terminator (so execution cannot fall through into the next
 /// layout block).
 #[inline]
-pub(super) fn block_ends_with_uncond_term(func: &MFunc<'_>, blk: MBlock) -> bool {
+pub(super) fn block_ends_with_uncond_term(func: &MFunc, blk: MBlock) -> bool {
     let b = to_idx(blk.0);
     let Some(&(start_u, end_u)) = func.block_insts.get(b) else {
         return false;
@@ -169,7 +157,7 @@ pub(super) fn block_ends_with_uncond_term(func: &MFunc<'_>, blk: MBlock) -> bool
 ///   non-loop block such as a diamond merge jumped to from a cold tail), pad ONLY if the
 ///   immediately preceding non-empty block ends with an unconditional terminator (zero executed
 ///   fallthrough `NOP`s ever).
-fn plan_block_alignment(func: &MFunc<'_>, align: &mut [bool]) {
+fn plan_block_alignment(func: &MFunc, align: &mut [bool]) {
     let mut prev_terminates = false;
     for (ord_pos, &blk) in func.block_order.iter().enumerate() {
         let b = to_idx(blk.0);
@@ -187,34 +175,31 @@ fn plan_block_alignment(func: &MFunc<'_>, align: &mut [bool]) {
 /// Encodes a post-RA [`MFunc`] into AArch64 instruction words via [`crate::enc`], automatically
 /// relaxing out-of-range `Imm14` (`±32 KiB`) and `Imm19` (`±1 MiB`) conditional branches and
 /// recording exact relocation, trap, unwind, and jump-table offsets directly from [`MNote`]s.
-pub fn mencode<'a>(func: &MFunc<'a>, alloc: Alloc<'a>) -> Result<EncodedMFunc<'a>, MEncodeError> {
+pub fn mencode(func: &MFunc) -> Result<EncodedMFunc, MEncodeError> {
     if func.is_ssa {
         return Err(MEncodeError::StillInSsa);
     }
     mverify(func).map_err(MEncodeError::VerifyFailed)?;
-    mencode_preverified(func, alloc)
+    mencode_preverified(func)
 }
 
 /// Same as [`mencode`] for callers (`misel::emit_mfunc_ssa_a64`) that just ran `mverify(func)` on
 /// the exact same post-RA [`MFunc`] with zero intervening mutations, avoiding a duplicate full
 /// verification walk right before binary encoding.
-pub(crate) fn mencode_preverified<'a>(
-    func: &MFunc<'a>,
-    alloc: Alloc<'a>,
-) -> Result<EncodedMFunc<'a>, MEncodeError> {
+pub(crate) fn mencode_preverified(
+    func: &MFunc,
+) -> Result<EncodedMFunc, MEncodeError> {
     mencode_preverified_with_metering(
         func,
         #[cfg(feature = "sfi")]
         None,
-        alloc,
     )
 }
 
-pub(super) fn mencode_preverified_with_metering<'a>(
-    func: &MFunc<'a>,
+pub(super) fn mencode_preverified_with_metering(
+    func: &MFunc,
     #[cfg(feature = "sfi")] metering: Option<super::sfi_meter::Metering>,
-    alloc: Alloc<'a>,
-) -> Result<EncodedMFunc<'a>, MEncodeError> {
+) -> Result<EncodedMFunc, MEncodeError> {
     if func.is_ssa {
         return Err(MEncodeError::StillInSsa);
     }
@@ -222,21 +207,20 @@ pub(super) fn mencode_preverified_with_metering<'a>(
     let n_ops = func.ops.len();
     let n_blocks = func.block_insts.len();
 
-    let mut inst_enc = { cap::Soa::<(bool, u32)>::from_elem((false, 0), n_ops, alloc) };
-    let (relaxed, inst_word_off) = inst_enc.columns_mut();
+    let mut relaxed = alloc::vec![false; n_ops];
+    let mut inst_word_off = alloc::vec![0u32; n_ops];
     let mut encoded = EncodedMFunc {
-        alloc,
-        words: cap::Vec::new(),
-        block_word_off: { cap::Vec::from_iter(core::iter::repeat_n(0, n_blocks)) },
-        reloc_byte_offs: cap::Vec::new(),
-        trap_byte_offs: cap::Vec::new(),
-        unwind_byte_offs: cap::Vec::new(),
-        table_adr_word_idxs: cap::Vec::new(),
+        words: alloc::vec::Vec::new(),
+        block_word_off: { alloc::vec::Vec::from_iter(core::iter::repeat_n(0, n_blocks)) },
+        reloc_byte_offs: alloc::vec::Vec::new(),
+        trap_byte_offs: alloc::vec::Vec::new(),
+        unwind_byte_offs: alloc::vec::Vec::new(),
+        table_adr_word_idxs: alloc::vec::Vec::new(),
         relaxed_branches: 0,
     };
     let block_word_off = encoded.block_word_off.as_mut_slice();
-    let mut blk_enc = { cap::Soa::<(u32, bool)>::from_elem((u32::MAX, false), n_blocks, alloc) };
-    let (block_ord_pos, is_backedge_target) = blk_enc.columns_mut();
+    let mut block_ord_pos = alloc::vec![u32::MAX; n_blocks];
+    let mut is_backedge_target = alloc::vec![false; n_blocks];
     for (ord_pos, &blk) in func.block_order.iter().enumerate() {
         let b = to_idx(blk.0);
         if let Some(slot) = block_ord_pos.get_mut(b) {
@@ -263,7 +247,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
         }
     }
 
-    let align_blocks = is_backedge_target;
+    let align_blocks = &mut is_backedge_target;
     plan_block_alignment(func, align_blocks);
 
     // Bounded monotone fixed-point layout + `Imm14`/`Imm19` range relaxation.
@@ -451,7 +435,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
     encoded.unwind_byte_offs.reserve_exact(n_unwinds);
     encoded.table_adr_word_idxs.reserve_exact(n_tables);
     let mut local_stub_sites = {
-        crate::scratch_vec(cap::Vec::with_capacity(n_stubs), alloc)
+        alloc::vec::Vec::with_capacity(n_stubs)
     };
 
     // Final 1-pass emission: every block offset & displacement is exact!
@@ -503,7 +487,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
                         }
                     }
                     MNoteKind::LocalStub { kind } => {
-                        local_stub_sites.0.push((kind, word_idx));
+                        local_stub_sites.push((kind, word_idx));
                     }
                     MNoteKind::Volatile | MNoteKind::CallClobbers { .. } => {}
                 }
@@ -572,7 +556,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
 
     #[cfg(feature = "sfi")]
     if let Some(metering) = metering {
-        super::sfi_meter::insert(&mut encoded, &func.ops, inst_word_off, metering)?;
+        super::sfi_meter::insert(&mut encoded, &func.ops, &inst_word_off, metering)?;
     }
     Ok(encoded)
 }
@@ -1249,7 +1233,7 @@ fn encode_inst(
     word_idx: u32,
     is_relaxed: bool,
     block_word_off: &[u32],
-    out: &mut cap::Vec<u32>
+    out: &mut alloc::vec::Vec<u32>
 ) -> Result<(), MEncodeError> {
     match *op {
         MOp::Mov { dst, src, wide } => {
@@ -1801,7 +1785,6 @@ fn encode_inst(
 #[cfg(test)]
 mod tests {
     use crate::test_support::must_ok_msg;
-    use blaze_own::Alloc;
     use blaze_tier::{Os, RelocKind};
 
     use super::{
@@ -1811,25 +1794,23 @@ mod tests {
     };
     use crate::enc::{self, X0, X9};
 
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
+    fn test_alloc() -> ::alloc::alloc::Global {
+        ::alloc::alloc::Global
     }
 
-    fn new_post_ra(os: Os) -> MFunc<'static> {
+    fn new_post_ra(os: Os) -> MFunc {
         MFunc::new(MFuncOpts {
             os,
             is_ssa: false,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc: test_alloc(),
         })
     }
 
-    fn new_ssa(os: Os) -> MFunc<'static> {
+    fn new_ssa(os: Os) -> MFunc {
         MFunc::new(MFuncOpts {
             os,
             is_ssa: true,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc: test_alloc(),
         })
     }
 
@@ -1883,7 +1864,7 @@ mod tests {
         ssa.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         ssa.end_block(b1);
 
-        ssa.rebuild_cfg(test_alloc());
+        ssa.rebuild_cfg();
         assert_eq!(mverify(&ssa), Ok(()));
         assert_eq!(ssa.block_succs(b0), &[b1]);
         assert_eq!(ssa.block_preds(b1), &[b0]);
@@ -2129,7 +2110,7 @@ mod tests {
         func.attach_note(i_brk, MNoteKind::Trap { trap_idx: 5 });
         func.end_block(b1);
 
-        let enc_out = must_ok_msg(mencode(&func, alloc), "mencode must succeed");
+        let enc_out = must_ok_msg(mencode(&func), "mencode must succeed");
         assert_eq!(enc_out.relaxed_branches, 0);
         assert_eq!(enc_out.block_word_off.as_slice(), &[0, 12]);
         assert_eq!(enc_out.words.len(), 13);
@@ -2166,7 +2147,7 @@ mod tests {
 
         // Verify SSA function is rejected by `mencode`.
         let ssa = new_ssa(Os::MacOs);
-        assert_eq!(mencode(&ssa, alloc).err(), Some(MEncodeError::StillInSsa));
+        assert_eq!(mencode(&ssa).err(), Some(MEncodeError::StillInSsa));
     }
 
     #[test]
@@ -2197,7 +2178,7 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_far);
 
-        let enc_out = must_ok_msg(mencode(&func, alloc), "mencode must relax out-of-range tbz");
+        let enc_out = must_ok_msg(mencode(&func), "mencode must relax out-of-range tbz");
         assert_eq!(enc_out.relaxed_branches, 1);
         // Word 0: inverted `tbnz x0, #0, +2` (skips the `b` at word 1 to land on `b_sled` at word 2).
         assert_eq!(enc_out.words[0], enc::tbnz(X0, 0, 2));
@@ -2335,12 +2316,12 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
         assert_eq!(func.block_succs(b_entry), &[b_exit, b_loop]);
         assert_eq!(func.block_succs(b_loop), &[b_loop, b_exit]);
 
-        let enc_out = must_ok_msg(mencode(&func, alloc), "mencode must succeed");
+        let enc_out = must_ok_msg(mencode(&func), "mencode must succeed");
         assert_eq!(enc_out.block_word_off[1] % 4, 0, "loop block must be 16-byte aligned");
         assert_eq!(enc_out.words[0], enc::movz(X1, 0, 0));
 
@@ -2387,7 +2368,7 @@ mod tests {
         uncond.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         uncond.end_block(u_b2);
 
-        let u_enc = must_ok_msg(mencode(&uncond, alloc), "mencode uncond align16 must succeed");
+        let u_enc = must_ok_msg(mencode(&uncond), "mencode uncond align16 must succeed");
         assert_eq!(u_enc.block_word_off.as_slice(), &[0, 2, 4]);
         assert_eq!(u_enc.words.len(), 5);
         assert_eq!(u_enc.words[1], enc::b(3));
@@ -2457,7 +2438,7 @@ mod tests {
         fall.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         fall.end_block(f_exit);
 
-        let f_enc = must_ok_msg(mencode(&fall, alloc), "mencode backedge align16 must succeed");
+        let f_enc = must_ok_msg(mencode(&fall), "mencode backedge align16 must succeed");
         assert_eq!(f_enc.block_word_off.as_slice(), &[0, 2, 3, 4, 6]);
         assert_eq!(f_enc.words.len(), 7);
         assert_eq!(f_enc.words[3], enc::nop());
@@ -2468,7 +2449,7 @@ mod tests {
         // Case 4b (`block_align16 = true`, no backward branch, on a fallthrough path): branch
         // targets `f_entry` instead of `f_loop` -> emits ZERO fallthrough `NOP`s!
         fall.ops[super::to_idx(f_blo.0)] = MOp::BCond { cond: MCond::Lo, target: f_entry };
-        let f_no_back = must_ok_msg(mencode(&fall, alloc), "mencode non-backedge fallthrough must succeed");
+        let f_no_back = must_ok_msg(mencode(&fall), "mencode non-backedge fallthrough must succeed");
         assert_eq!(f_no_back.block_word_off.as_slice(), &[0, 2, 3, 3, 5]);
         assert_eq!(f_no_back.words.len(), 6);
         assert!(
@@ -2516,7 +2497,7 @@ mod tests {
         diamond.push_inst(MOp::B { target: d_merge }, MInstFlags::TERMINATOR);
         diamond.end_block(d_cold);
 
-        let d_enc = must_ok_msg(mencode(&diamond, alloc), "mencode diamond merge must succeed");
+        let d_enc = must_ok_msg(mencode(&diamond), "mencode diamond merge must succeed");
         assert_eq!(d_enc.block_word_off.as_slice(), &[0, 1, 2, 4]);
         assert_eq!(d_enc.words.len(), 6);
         assert_eq!(d_enc.words[0], enc::sf(true, enc::cbz(X0, 4)));
@@ -2570,7 +2551,7 @@ mod tests {
         back_uncond.push_inst(MOp::B { target: bu_merge }, MInstFlags::TERMINATOR);
         back_uncond.end_block(bu_cold);
 
-        let bu_enc = must_ok_msg(mencode(&back_uncond, alloc), "mencode uncond backedge target must succeed");
+        let bu_enc = must_ok_msg(mencode(&back_uncond), "mencode uncond backedge target must succeed");
         assert_eq!(bu_enc.block_word_off.as_slice(), &[0, 2, 4, 6]);
         assert_eq!(bu_enc.words.len(), 8);
         assert_eq!(bu_enc.words[0], enc::sf(true, enc::cbz(X0, 6)));
@@ -2708,7 +2689,7 @@ mod tests {
         func.end_block(b0);
 
         assert_eq!(mverify(&func), Ok(()));
-        let encoded = must_ok_msg(mencode(&func, alloc), "ARM64 HW crypto mencode must succeed");
+        let encoded = must_ok_msg(mencode(&func), "ARM64 HW crypto mencode must succeed");
         assert_eq!(encoded.words.len(), 10);
         // Exact ARM Architecture Reference Manual 32-bit encodings:
         assert_eq!(encoded.words[0], 0x1ac2_5020, "crc32cb w0, w1, w2");
@@ -2722,7 +2703,7 @@ mod tests {
         assert_eq!(encoded.words[8], 0x5e0a_6128, "sha256su1 v8.4s, v9.4s, v10.4s");
         assert_eq!(encoded.words[9], enc::ret());
 
-        let asm = super::super::mfmt::format_mfunc_string(&func, alloc);
+        let asm = super::super::mfmt::format_mfunc_string(&func);
         assert!(asm.contains("crc32cb w0, w1, w2"), "mfmt crc32cb:\n{asm}");
         assert!(asm.contains("crc32ch w0, w1, w2"), "mfmt crc32ch:\n{asm}");
         assert!(asm.contains("crc32cw w0, w1, w2"), "mfmt crc32cw:\n{asm}");

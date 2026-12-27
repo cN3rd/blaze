@@ -26,7 +26,6 @@ use core::alloc::Allocator;
 
 use blaze_code::record::{PositionField, PositionPart, PositionRow};
 use blaze_lir::func::{DataId, RefId, RefKind};
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;
 
 use super::{DATA_ALIGN_PAST, Label, MOST_DATA_ALIGN, Pass, unsupported};
@@ -76,7 +75,7 @@ pub(crate) struct WordRow {
 
 /// What the pass keeps in the record form, beside the code: every vector is the caller's, made
 /// before the pass in the allocator it named.
-pub(crate) struct Form<A: Allocator> {
+pub(crate) struct Form {
     /// In the order emitted, so by offset.
     pub(crate) sites: Vec<SiteRow>,
     /// The data rows holding addresses, each at its alignment (8 at least, a 4 KiB page at
@@ -97,19 +96,19 @@ pub(crate) struct Form<A: Allocator> {
     /// address, and nothing else.
     pub(crate) insts: u32,
     /// The calls' unwind rows (pass/unwind.rs).
-    pub(crate) unwind: super::unwind::Rows<A>,
+    pub(crate) unwind: super::unwind::Rows,
     /// Per `unreachable` instruction in layout order, its `brk`'s offset and where the value
     /// a switch fell through on is held there (pass.rs `held_at_unreachable`): what a build's
     /// `TrapSource` ordinal names (record.rs makes the trap rows).
     pub(crate) unreachables: Vec<(u32, blaze_code::record::Held)>,
 }
 
-impl<A: Allocator> Form<A> {
+impl Form {
     pub(super) fn unreachable(&mut self, at: u32, held: blaze_code::record::Held) {
         {  self.unreachables.push((at, held)); }
     }
 
-    pub(crate) fn new_in(alloc: A) -> Form<A> {
+    pub(crate) fn new() -> Self {
         Form {
             sites: Vec::new(),
             relro: Vec::new(),
@@ -119,23 +118,11 @@ impl<A: Allocator> Form<A> {
             positions: Vec::new(),
             data_at: Vec::new(),
             insts: 0,
-            unwind: super::unwind::Rows::new_in(alloc),
+            unwind: super::unwind::Rows::new(),
             unreachables: Vec::new(),
         }
     }
 
-    
-    pub(crate) fn free(self) {
-        { 
-            drop(self.sites);
-            drop(self.relro);
-            drop(self.words);
-            drop(self.positions);
-            drop(self.data_at);
-            drop(self.unreachables);
-        }
-        self.unwind.free();
-    }
 }
 
 /// Why the record form refuses a data row whose address is not on a word of the relro part.
@@ -211,16 +198,15 @@ impl<A: Allocator> Pass<'_, '_, A> {
         }
         form.insts = self.here();
         let view = self.view;
-        let too_large = EmitError::TooLarge { what: "the relro part (4 GiB)" };
+        let too_large = || EmitError::TooLarge { what: "the relro part (4 GiB)" };
         // Words naming another data row, resolved once every row is placed.
-        let scratch = self.scratch;
-        let mut inner = { let alloc = scratch;
-            super::scratch_vec(alloc::vec::Vec::<(u32, u32, i64)>::new(), alloc)
+        let mut inner = {
+            alloc::vec::Vec::<(u32, u32, i64)>::new()
         };
         let mut at = 0;
         // The list grows as it is walked: a row reached only from another row's address.
         while let Some(&row) = self.placed.get(at) {
-            let rec = view.datas.get((row as usize)).ok_or(EmitError::Data { row, why: "missing data row" })?;
+            let rec = view.datas.get(row as usize).ok_or(EmitError::Data { row, why: "missing data row" })?;
             if rec.align > MOST_DATA_ALIGN {
                 return Err(EmitError::Data { row, why: DATA_ALIGN_PAST });
             }
@@ -257,7 +243,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     Some(blaze_lir::PositionField::Col) => PositionField::Col,
                     None => return Err(EmitError::Data { row, why: "a source position of no known field" }),
                 };
-                let offset = (p.offset as usize);
+                let offset = p.offset as usize;
                 let slot = placed.get_mut(offset..).and_then(|tail| tail.get_mut(..4))
                     .ok_or(EmitError::Data { row, why: "a source position past its row's end" })?;
                 slot.fill(0);
@@ -272,7 +258,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 if r.offset % 8 != 0 {
                     return Err(EmitError::Data { row, why: UNALIGNED_ADDRESS });
                 }
-                let word = start.checked_add(r.offset).ok_or(too_large)?;
+                let word = start.checked_add(r.offset).ok_or(too_large())?;
                 // The image writes the whole word: the record's bytes there are zero whatever
                 // the row held.
                 form.relro.get_mut((word as usize)..).and_then(|tail| tail.get_mut(..8))
@@ -284,7 +270,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     Some(RefKind::Func) => RelocTo::Func(target.place),
                     Some(RefKind::Data) => {
                         let index = self.place_data(target.place)?;
-                        {  inner.0.push((word, index, r.addend)); }
+                        {  inner.push((word, index, r.addend)); }
                         continue;
                     }
                     Some(RefKind::Tls) | None => {
@@ -298,13 +284,13 @@ impl<A: Allocator> Pass<'_, '_, A> {
         // The last data row can end mid-word. Fixed ARM64 slots require whole words.
         self.pad_to(4);
         for &(word, index, addend) in inner.as_slice().iter() {
-            let &row = self.placed.get((index as usize))
+            let &row = self.placed.get(index as usize)
                 .ok_or(EmitError::Record { why: "missing relocation target row" })?;
             let to = match view.data_relocs_of(DataId(row)).is_empty() {
                 true => WordTo::OwnCode,
                 false => WordTo::OwnRelro,
             };
-            let addend = i64::from(*form.data_at.get((index as usize))
+            let addend = i64::from(*form.data_at.get(index as usize)
                 .ok_or(EmitError::Data { row, why: "missing relocation target offset" })?)
                 .checked_add(addend)
                 .ok_or(EmitError::Data { row, why: "an addend past what a word holds" })?;

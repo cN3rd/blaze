@@ -567,7 +567,7 @@ impl<A: Allocator + Clone> DefaultSink<A> for RequestsOnly {
 pub struct Requests<A: Allocator>(pub Func<A>);
 
 /// Why a [`Builder`] made no function.
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BuildError {
     /// An instruction with no block begun.
     NoBlock { op: Op },

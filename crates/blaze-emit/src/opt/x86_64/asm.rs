@@ -43,10 +43,7 @@ use blaze_lir::{
     Op, Ty, View,
     func::{AsmOperandKind, AsmPieceRec, AsmRec, RefId, RefKind},
 };
-use blaze_own::Alloc;
-use blaze_own::cap;
 use core::num::NonZeroU8;
-use crate::pass::scratch_vec;
 use blaze_tier::{Emitted, Names, Outside, Reloc, RelocKind, TierError};
 
 use super::super::CallMode;
@@ -80,7 +77,7 @@ impl AsmEffects {
 
     /// The purity walk reads all targets. No relocation or word references these
     /// weak names, so they impose no imports on the exported program.
-    pub(super) fn record(self, out: &mut Emitted<'_>) {
+    pub(super) fn record(self, out: &mut Emitted) {
         if self.0 == 0 {
             return;
         }
@@ -386,21 +383,20 @@ pub(super) fn member_slots(view: &View<'_>, inst: usize, num_spills: &mut u32) -
 
 /// Renders an `asm!` template into `text` (substituting register names and `$symN` placeholders)
 /// and assembles it onto `code`, emitting relocations into `out` for any `sym` call/jump sites.
-fn render_and_assemble<'a>(
+fn render_and_assemble(
     view: &View<'_>,
     names: &dyn Names,
     call_mode: CallMode,
-    out: &mut Emitted<'a>,
+    out: &mut Emitted,
     code: &mut Vec<u8>,
     inst: usize,
     block: &Block,
-    alloc: Alloc<'a>,
 ) -> Result<AsmEffects, TierError> {
-    let mut text = scratch_vec(cap::Vec::new(), alloc);
+    let mut text = alloc::vec::Vec::new();
     let id = view.operands(inst).asm();
     for piece in view.asm_pieces_of(id) {
         match piece.kind {
-            AsmPieceRec::TEXT => text.0.extend_from_slice(view.asm_str(piece.a, piece.b)),
+            AsmPieceRec::TEXT => text.extend_from_slice(view.asm_str(piece.a, piece.b)),
             AsmPieceRec::OPERAND => {
                 let p = block
                     .placed
@@ -412,7 +408,7 @@ fn render_and_assemble<'a>(
                     if piece.b != 0 {
                         return Err(refused(inst, "a template modifier on a `sym` operand of an x86-64 `asm!`"));
                     }
-                    text.0.extend_from_slice(b"$sym");
+                    text.extend_from_slice(b"$sym");
                     let mut digits = [0u8; 3];
                     let mut nd = 0usize;
                     let mut v = sym_idx.get() - 1;
@@ -427,19 +423,19 @@ fn render_and_assemble<'a>(
                     }
                     if let Some(written) = digits.get(..nd) {
                         for &d in written.iter().rev() {
-                            text.0.push(d);
+                            text.push(d);
                         }
                     }
                     continue;
                 }
-                text.0.extend_from_slice(render(p, piece.b).map_err(|why| refused(inst, why))?.as_bytes());
+                text.extend_from_slice(render(p, piece.b).map_err(|why| refused(inst, why))?.as_bytes());
             }
             _ => return Err(refused(inst, "an `asm!` template piece of no known kind")),
         }
     }
     let got_mode = call_mode == CallMode::GotSlot;
-    let mut sym_sites = scratch_vec(cap::Vec::new(), alloc);
-    let mut effects = assemble::assemble(text.as_slice(), got_mode, code, &mut sym_sites.0, alloc)
+    let mut sym_sites = alloc::vec::Vec::new();
+    let mut effects = assemble::assemble(text.as_slice(), got_mode, code, &mut sym_sites)
         .map_err(|why| refused(inst, why))?;
     // A specific reason takes precedence even when the author claimed purity.
     if !block.pure && effects.0 == 0 {
@@ -467,31 +463,29 @@ fn render_and_assemble<'a>(
 }
 
 /// Emits one `naked_asm!` instruction inside a `#[unsafe(naked)]` x86-64 function (zero prologue/epilogue).
-pub(super) fn emit_naked<'a>(
+pub(super) fn emit_naked(
     view: &View<'_>,
     names: &dyn Names,
     call_mode: CallMode,
-    out: &mut Emitted<'a>,
+    out: &mut Emitted,
     code: &mut Vec<u8>,
     inst: usize,
-    alloc: Alloc<'a>,
 ) -> Result<AsmEffects, TierError> {
     let block = place(view, inst, true).map_err(|why| refused(inst, why))?;
-    render_and_assemble(view, names, call_mode, out, code, inst, &block, alloc)
+    render_and_assemble(view, names, call_mode, out, code, inst, &block)
 }
 
 /// Emits `asm` instruction `inst`, or a `project` of one: `true` when `inst` was one of them.
-pub(super) fn emit<'a>(
-    ctx: &mut X64EmitCtx<'_, 'a>,
-    out: &mut Emitted<'a>,
+pub(super) fn emit(
+    ctx: &mut X64EmitCtx<'_>,
+    out: &mut Emitted,
     code: &mut Vec<u8>,
     inst: usize,
-    alloc: Alloc<'a>,
 ) -> Result<bool, TierError> {
     let view = &ctx.view;
     if view.op(inst) != Op::Asm {
         let Some((src, member)) = projection(view, inst) else { return Ok(false) };
-        project(ctx, code, inst, src, member, alloc)?;
+        project(ctx, code, inst, src, member)?;
         return Ok(true);
     }
     let block = place(view, inst, false).map_err(|why| refused(inst, why))?;
@@ -516,7 +510,7 @@ pub(super) fn emit<'a>(
                 x64::load_disp(&mut *code, 8, p.reg, RSP, spill_off(ctx.spill_base, s));
             }
             X64Loc::Xmm(x) => x64::mov_xmm_to_gpr(&mut *code, is_fp_ty(ty_at(view.tys, to_idx(v))) == Some(true), p.reg, x),
-            X64Loc::None => ctx.remat_gpr(&mut *code, v, p.reg, alloc)?,
+            X64Loc::None => ctx.remat_gpr(&mut *code, v, p.reg)?,
             X64Loc::VecSpill(_) | X64Loc::Vec256Spill(_) | X64Loc::Vec512Spill(_)
             | X64Loc::GprPair(..) | X64Loc::XmmPair(..) | X64Loc::PairSpill(..)
             | X64Loc::AsmSpill(_) | X64Loc::WideOvfSpill(_) => {
@@ -526,7 +520,7 @@ pub(super) fn emit<'a>(
     }
 
     // 3. The template.
-    let effects = render_and_assemble(view, ctx.names, ctx.call_mode, out, code, inst, &block, alloc)?;
+    let effects = render_and_assemble(view, ctx.names, ctx.call_mode, out, code, inst, &block)?;
     ctx.asm_effects.merge(effects);
 
     // 4. Outputs.
@@ -537,7 +531,7 @@ pub(super) fn emit<'a>(
         let ty = member_ty(view, inst, k, block.outputs).ok_or(refused(inst, "an `asm!` output past its result's members"))?;
         let fp = is_fp_ty(ty);
         if fp.is_none() && ty.bits(64) < 64 {
-            X64EmitCtx::narrow_x64(&mut *code, p.reg, ty.bits(64), alloc);
+            X64EmitCtx::narrow_x64(&mut *code, p.reg, ty.bits(64));
         }
         match (loc, fp) {
             (X64Loc::None, _) => {}
@@ -559,7 +553,7 @@ pub(super) fn emit<'a>(
 }
 
 /// Member `k` of `asm` result `src` (its `AsmSpill` slots), into `project` `inst`'s location.
-fn project(ctx: &X64EmitCtx<'_, '_>, code: &mut Vec<u8>, inst: usize, src: usize, k: u32, _alloc: Alloc<'_>)
+fn project(ctx: &X64EmitCtx<'_>, code: &mut Vec<u8>, inst: usize, src: usize, k: u32)
     -> Result<(), TierError> {
     let dst = at_loc(ctx.loc_of, inst);
     if dst == X64Loc::None {
@@ -669,8 +663,7 @@ mod tests {
     // Deliberately mislabel hardware reads as pure. Inspect the sealed bytes only,
     // so these fixtures require neither a native x86 host nor the RNG extensions.
     fn assert_markers(text: &str, options: u32, expected: &[&str]) {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let naked = options & AsmRec::NAKED != 0;
@@ -690,9 +683,9 @@ mod tests {
         }
         let func = must_ok_msg(b.finish_verified(), "asm LIR verifies");
         for fast in [false, true] {
-            let emitted = emit_opt_x64(func.view(), &NoNames, CallMode::GotSlot, Machine::X64_LEVEL, fast, alloc)
+            let emitted = emit_opt_x64(func.view(), &NoNames, CallMode::GotSlot, Machine::X64_LEVEL, fast)
                 .unwrap_or_else(|err| panic!("emit {text}: {err:?}"));
-            let bytes = record::encoded(&must_ok(record::seal(emitted)), alloc);
+            let bytes = record::encoded(&must_ok(record::seal(emitted)));
             assert!(bytes.as_slice().starts_with(b"bzcode10"));
             let view = must_ok(record::read(bytes.as_slice()));
             assert!(view.is_x86_64());
@@ -709,8 +702,7 @@ mod tests {
 
     #[test]
     fn general_input_leaves_all_three_abcd_registers_available() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let operands = ["reg", "reg_abcd", "reg_abcd", "reg_abcd"].map(|reg| AsmOperand {

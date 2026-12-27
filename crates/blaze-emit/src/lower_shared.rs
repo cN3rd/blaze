@@ -2,7 +2,6 @@
 use alloc::vec::Vec;
 use blaze_abi::plans::is_scalar_int_or_ptr;
 use blaze_lir::{ConversionOp, Flags, Op, Ty, ty::{Form, Scalar}};
-use blaze_own::Alloc;
 use blaze_tier::TierError;
 
 use crate::opt::enc_x64::{self as x64, Cc, R10, RAX, RDX};
@@ -104,7 +103,7 @@ pub(crate) fn vector_alu(op: Op, res_ty: Ty) -> Option<VectorAlu> {
     Some(VectorAlu::Native(instruction, size))
 }
 
-fn emit_vec_popcnt_raw(mfunc: &mut MFunc<'_>, dst: VReg, rn: MReg, elem_size: u8) {
+fn emit_vec_popcnt_raw(mfunc: &mut MFunc, dst: VReg, rn: MReg, elem_size: u8) {
     let mut cur = if elem_size == 0 { dst } else { mfunc.alloc_vreg(VRegClass::Vec128) };
     push_vec_alu(mfunc, cur, VecAluOp::Cnt16b, rn, None, 0);
     for step in 0..elem_size {
@@ -115,7 +114,7 @@ fn emit_vec_popcnt_raw(mfunc: &mut MFunc<'_>, dst: VReg, rn: MReg, elem_size: u8
     }
 }
 
-fn emit_vec_umulhi32_raw(mfunc: &mut MFunc<'_>, dst: VReg, va: MReg, vb: MReg) {
+fn emit_vec_umulhi32_raw(mfunc: &mut MFunc, dst: VReg, va: MReg, vb: MReg) {
     let lo = mfunc.alloc_vreg(VRegClass::Vec128);
     let hi = mfunc.alloc_vreg(VRegClass::Vec128);
     let product = |high| VecAluOp::Mull { signed: false, high, accumulate: false };
@@ -124,7 +123,7 @@ fn emit_vec_umulhi32_raw(mfunc: &mut MFunc<'_>, dst: VReg, va: MReg, vb: MReg) {
     push_vec_alu(mfunc, dst, VecAluOp::Uzp2_4s, MReg::V(lo), Some(MReg::V(hi)), 2);
 }
 
-fn emit_vec_rotl64_raw(mfunc: &mut MFunc<'_>, dst: VReg, va: MReg, vb: MReg) {
+fn emit_vec_rotl64_raw(mfunc: &mut MFunc, dst: VReg, va: MReg, vb: MReg) {
     push_vec_alu(mfunc, dst, VecAluOp::Zero, MReg::vec(0), None, 0);
     for lane in 0..2u8 {
         let gx = mfunc.alloc_vreg(VRegClass::Gpr64);
@@ -137,7 +136,7 @@ fn emit_vec_rotl64_raw(mfunc: &mut MFunc<'_>, dst: VReg, va: MReg, vb: MReg) {
     }
 }
 
-fn emit_vec_mul64_raw(mfunc: &mut MFunc<'_>, dst: VReg, va: MReg, vb: MReg, both_fit_u32: bool) {
+fn emit_vec_mul64_raw(mfunc: &mut MFunc, dst: VReg, va: MReg, vb: MReg, both_fit_u32: bool) {
     if both_fit_u32 {
         let na = mfunc.alloc_vreg(VRegClass::Vec128);
         let nb = mfunc.alloc_vreg(VRegClass::Vec128);
@@ -162,7 +161,7 @@ fn emit_vec_mul64_raw(mfunc: &mut MFunc<'_>, dst: VReg, va: MReg, vb: MReg, both
     }
 }
 
-fn emit_vec_minmax64_raw(mfunc: &mut MFunc<'_>, dst: VReg, op: Op, va: MReg, vb: MReg) {
+fn emit_vec_minmax64_raw(mfunc: &mut MFunc, dst: VReg, op: Op, va: MReg, vb: MReg) {
     let cmp_op = if matches!(op, Op::Umin | Op::Umax) {
         VecAluOp::Cmhi
     } else {
@@ -178,7 +177,7 @@ fn emit_vec_minmax64_raw(mfunc: &mut MFunc<'_>, dst: VReg, op: Op, va: MReg, vb:
 }
 
 fn emit_vec_alu_raw(
-    mfunc: &mut MFunc<'_>,
+    mfunc: &mut MFunc,
     dst: VReg,
     op: Op,
     vec_op: VecAluOp,
@@ -235,7 +234,7 @@ fn emit_vec_alu_raw(
 
 impl VectorAlu {
     pub(crate) fn emit(
-        self, mfunc: &mut MFunc<'_>, dst: VReg, op: Op, ty: Ty,
+        self, mfunc: &mut MFunc, dst: VReg, op: Op, ty: Ty,
         rn: MReg, rm: Option<MReg>, ra: Option<MReg>, const_shift: Option<u64>, both_fit_u32: bool,
     ) -> Result<(), &'static str> {
         let rhs = || rm.ok_or("missing vector ALU operand");
@@ -332,7 +331,7 @@ pub(crate) fn supports_bitmask(src: Ty, dst: Ty) -> bool {
 
 /// Ignore padding above a singleton and define both words of an i128 result.
 pub(crate) fn emit_vec_bitmask_raw(
-    mfunc: &mut MFunc<'_>, (dst, high): (VReg, Option<VReg>), mask_r: MReg, src: Ty,
+    mfunc: &mut MFunc, (dst, high): (VReg, Option<VReg>), mask_r: MReg, src: Ty,
 ) -> Result<(), &'static str> {
     let elem_size = mask_size(src).ok_or("invalid vector mask lanes")?;
     if let Some(hi) = high {
@@ -626,7 +625,6 @@ pub(crate) fn fp_to_i128_name(signed: bool, double: bool) -> &'static str {
 pub(crate) fn emit_x64_fp_to_i128(
     code: &mut Vec<u8>, signed: bool, double: bool,
     call: impl FnOnce(&mut Vec<u8>, &'static str),
-    _alloc: Alloc<'_>,
 ) -> Result<(), TierError> {
     const XMM14: u8 = 14;
     const F64_2_128: u64 = (1023 + 128) << 52;

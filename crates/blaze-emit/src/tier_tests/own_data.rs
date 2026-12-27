@@ -22,7 +22,6 @@ use blaze_code::record::{LEAST_CODE_ALIGN, LEAST_RELRO_ALIGN, PositionField, Pos
 use blaze_launch_rt::exec::Executable;
 use blaze_lir::builder::{DataPosition, DataReloc, MemAttrs};
 use blaze_lir::{Flags, Ty};
-use blaze_own::Alloc;
 use blaze_tier::record::{encoded, place_resolved, read, seal};
 use blaze_tier::{Emitted, TierName};
 
@@ -84,9 +83,9 @@ fn returns_position(field: blaze_lir::PositionField, has_address: bool) -> blaze
 }
 
 /// `e` sealed and encoded.
-fn sealed(e: Emitted<'static>, tier: TierName) -> blaze_tier::record::RecordBytes<'static> {
+fn sealed(e: Emitted, tier: TierName) -> blaze_tier::record::RecordBytes<'static> {
     let sealed = seal(e).unwrap_or_else(|error| panic!("the {} tier's record does not seal: {error}", tier.as_str()));
-    encoded(&sealed, Alloc::global())
+    encoded(&sealed)
 }
 
 /// `record` placed by the one new placer with `values` as its slots' numbers: its code and its
@@ -131,7 +130,7 @@ fn fast_places_an_aligned_row_where_its_record_asks() {
         let name = tier.as_str();
         for align in [6u32, 12] {
             let func = returns_row(align);
-            let emitted = emit(func.view(), &Nameless, machine, Alloc::global()).unwrap_or_else(|error| panic!("the {name} tier refused a 2^{align}-aligned row: {error}"));
+            let emitted = emit(func.view(), &Nameless, machine, ::alloc::alloc::Global).unwrap_or_else(|error| panic!("the {name} tier refused a 2^{align}-aligned row: {error}"));
             let record = sealed(emitted, tier);
             let view = read(record.as_slice()).unwrap_or_else(|error| panic!("the {name} tier's record does not read back: {error}"));
             let asks = view.code_align().max(view.relro_align());
@@ -158,14 +157,14 @@ fn fast_places_an_aligned_row_where_its_record_asks() {
 
         // THE CONTROLS: placed off what it asks, refused; asking the least, placed off 64.
         let func = returns_row(6);
-        let emitted = emit(func.view(), &Nameless, machine, Alloc::global()).unwrap_or_else(|error| panic!("the {name} tier refused a 64-aligned row: {error}"));
+        let emitted = emit(func.view(), &Nameless, machine, ::alloc::alloc::Global).unwrap_or_else(|error| panic!("the {name} tier refused a 64-aligned row: {error}"));
         let record = sealed(emitted, tier);
         match placed(record.as_slice(), tier, &[], 16) {
             Err(PlaceError::Misaligned { align: 64, .. }) => {}
             Err(error) => panic!("the {name} tier's record placed 16 past 64: the wrong refusal: {error}"),
             Ok(_) => panic!("the {name} tier's record was placed 16 past the 64 it asks"),
         }
-        let mut least = emit(func.view(), &Nameless, machine, Alloc::global()).unwrap_or_else(|error| panic!("the {name} tier refused a 64-aligned row: {error}"));
+        let mut least = emit(func.view(), &Nameless, machine, ::alloc::alloc::Global).unwrap_or_else(|error| panic!("the {name} tier refused a 64-aligned row: {error}"));
         least.code_align = LEAST_CODE_ALIGN;
         least.relro_align = LEAST_RELRO_ALIGN;
         let record = sealed(least, tier);
@@ -177,7 +176,7 @@ fn fast_places_an_aligned_row_where_its_record_asks() {
 
         // The bound: past a page, refused by the one reason.
         let past = returns_row(13);
-        match emit(past.view(), &Nameless, machine, Alloc::global()) {
+        match emit(past.view(), &Nameless, machine, ::alloc::alloc::Global) {
             Err(RecordEmitError::Emit(EmitError::Unsupported { why: DATA_ALIGN_PAST, .. })) => {}
             Err(error) => panic!("the {name} tier, a 2^13-aligned row: the wrong refusal: {error}"),
             Ok(_) => panic!("the {name} tier took a row aligned past a page"),
@@ -196,7 +195,7 @@ fn fast_leaves_a_source_position_to_the_placer() {
             (blaze_lir::PositionField::Col, PositionField::Col, true),
         ] {
             let func = returns_position(lir_field, has_address);
-            let emitted = emit(func.view(), &Nameless, machine, Alloc::global()).unwrap_or_else(|error| panic!("the {name} tier refused a row holding a {field:?} position: {error}"));
+            let emitted = emit(func.view(), &Nameless, machine, ::alloc::alloc::Global).unwrap_or_else(|error| panic!("the {name} tier refused a row holding a {field:?} position: {error}"));
             let record = sealed(emitted, tier);
             let view = read(record.as_slice()).unwrap_or_else(|error| panic!("the {name} tier's record does not read back: {error}"));
             assert_eq!(view.position_slots(), 1, "the {name} tier's record holds the one position as a slot");

@@ -422,12 +422,11 @@ fn i128_saturating_and_bit_operations_match_rust() {
 fn i128_switch_compares_both_words() {
     use blaze_lir::{BlockKind, Builder, Full, builder::{Param, Variadic}, func::Conv};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let high_case: u128 = 0x1234_5678_9abc_def0_0000_0000_0000_0000;
     let full_case: u128 = 0xfedc_ba98_7654_3210_0123_4567_89ab_cdef;
     let lo_only: u128 = 0x0000_0000_0000_0000_0000_0000_0000_002a;
 
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, b_zero, b_lo, b_hi, b_full, b_join, b_def] = [(); 7].map(|_| b.create_block(BlockKind::Normal));

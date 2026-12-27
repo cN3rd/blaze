@@ -12,7 +12,6 @@ use blaze_code::image::ImageError;
 use blaze_code::place::{At, PlaceError, Words};
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_launch_rt::exec::Executable;
-use blaze_own::Alloc;
 use blaze_tier::record::{Declare, DeclaredKind, Declares, declare, encoded, place, read, seal};
 use blaze_tier::{Emitted, Named, Names, Outside, RoutinePlaces, TierName};
 
@@ -90,11 +89,11 @@ impl Words for Bound {
 
 /// `e` declared, sealed, read back and placed, its import words `desc`'s address, the getter's
 /// and 0.
-fn placed(mut e: Emitted<'static>, tier: TierName, desc: &Desc) -> Executable {
+fn placed(mut e: Emitted, tier: TierName, desc: &Desc) -> Executable {
     let name = tier.as_str();
     declare(&mut e, &ThreadLocals).unwrap_or_else(|error| panic!("the {name} tier's record does not declare its targets: {error}"));
     let sealed = seal(e).unwrap_or_else(|error| panic!("the {name} tier's record does not seal: {error}"));
-    let bytes = encoded(&sealed, Alloc::global());
+    let bytes = encoded(&sealed);
     let view = read(bytes.as_slice()).unwrap_or_else(|error| panic!("the {name} tier's record does not read back: {error}"));
     let relro_len = view.relro().len();
     let align = 1usize << view.relro_align();
@@ -126,7 +125,7 @@ fn fast_gives_each_thread_its_own_copy() {
     let tiers: [(TierName, TierFn); 1] = [(TierName::Fast, emit_fast)];
     for (name, emit) in tiers {
         let tier = name.as_str();
-        let emitted = emit(func.view(), &ThreadLocals, machine, Alloc::global()).unwrap_or_else(|error| panic!("the {tier} tier refused `bump`: {error}"));
+        let emitted = emit(func.view(), &ThreadLocals, machine, ::alloc::alloc::Global).unwrap_or_else(|error| panic!("the {tier} tier refused `bump`: {error}"));
         let desc = Desc::new();
         let exec = placed(emitted, name, &desc);
         // SAFETY: bump() -> i64 uses the C ABI. Its code, key and descriptor live

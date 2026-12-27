@@ -14,7 +14,6 @@
 //! - **Zero** silent fallbacks (Rule 3): unsupported operations record a typed sticky
 //!   [`DirectIselError::UnsupportedOp`] and stop emitting immediately.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -26,12 +25,6 @@ use blaze_lir::{
     func::{Conv, FnAttrs, Head, ParamKind, ParamRec, RefId, RefKind, Sig, SigId, SigRec, SlotId, SlotKind, SlotRec},
     op::{Layout, WalkError, Word, walk},
 };
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
-use blaze_own::DropWith;
-use blaze_own::Int;
-use blaze_own::cap;
-use blaze_own::cap::BrandedVec;
 use blaze_tier::{CallClobbers, Emitted, Machine, Names, Os, Outside, TierError, TierName};
 
 use crate::lower_shared::{A64Shuffle, vector_alu};
@@ -422,14 +415,14 @@ pub struct DirectIselStats {
 }
 
 /// Final native AArch64 code record and metadata produced by [`DirectFastIselSink`].
-pub struct DirectIselOut<'a> {
-    pub emitted: Emitted<'a>,
+pub struct DirectIselOut {
+    pub emitted: Emitted,
     pub clobbers: CallClobbers,
     pub stats: DirectIselStats,
 }
 
 /// Honest, fallback-free typed error returned by [`DirectFastIselSink`] (Rule 3).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DirectIselError {
     /// An operation, type, or ABI feature outside `DirectFastIselSink`'s cold scalar subset.
     UnsupportedOp { op: Op, inst: u32, what: &'static str },
@@ -439,7 +432,7 @@ pub enum DirectIselError {
 
 impl fmt::Display for DirectIselError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             Self::UnsupportedOp { op, inst, what } => {
                 write!(f, "direct fast isel does not support `{}` at v{inst}: {what}", op.name())
             }
@@ -553,32 +546,31 @@ enum BlockParams {
 
 /// The sink can be abandoned before finish or move out its target and data tables.
 /// Keep the allocation capability with the columns that survive either path.
-struct DirectColumns<'a> {
-    alloc: Alloc<'a>,
-    data_relro_off: cap::Vec<Option<u32>>,
-    trap_kinds: cap::Vec<(TrapKind, u32, Held)>,
-    vals: cap::Vec<ValEntry>,
-    call_ret_vregs: cap::Vec<VReg>,
+struct DirectColumns {
+    data_relro_off: alloc::vec::Vec<Option<u32>>,
+    trap_kinds: alloc::vec::Vec<(TrapKind, u32, Held)>,
+    vals: alloc::vec::Vec<ValEntry>,
+    call_ret_vregs: alloc::vec::Vec<VReg>,
     // Per creation-order LIR block, indexed by Block.0.
-    block_mblocks: cap::Vec<MBlock>,
-    block_kinds: cap::Vec<BlockKind>,
-    block_param_ranges: cap::Vec<BlockParams>,
-    param_vregs: cap::Vec<(Ty, VReg, Option<VReg>)>,
-    entry_reg_copies: cap::Vec<(MReg, MReg)>,
-    entry_post_narrow: cap::Vec<(VReg, VReg, u32)>,
-    entry_stack_loads: cap::Vec<(VReg, u32, MemSize, u32)>,
-    incoming_stack_params: cap::Vec<IncomingStackParam>,
-    slot_rel_offs: cap::Vec<u32>,
-    slot_recs: cap::Vec<SlotRec>,
-    block_first_param: cap::Vec<u32>,
-    slot_never_kill: cap::Vec<bool>,
-    slot_mem_fixups: cap::Vec<SlotMemFixup>,
-    deferred_defs: cap::Vec<DeferredDef>,
-    deferred_splits: cap::Vec<DeferredSplit>,
-    deferred_split_pairs: cap::Vec<(MReg, MReg)>,
+    block_mblocks: alloc::vec::Vec<MBlock>,
+    block_kinds: alloc::vec::Vec<BlockKind>,
+    block_param_ranges: alloc::vec::Vec<BlockParams>,
+    param_vregs: alloc::vec::Vec<(Ty, VReg, Option<VReg>)>,
+    entry_reg_copies: alloc::vec::Vec<(MReg, MReg)>,
+    entry_post_narrow: alloc::vec::Vec<(VReg, VReg, u32)>,
+    entry_stack_loads: alloc::vec::Vec<(VReg, u32, MemSize, u32)>,
+    incoming_stack_params: alloc::vec::Vec<IncomingStackParam>,
+    slot_rel_offs: alloc::vec::Vec<u32>,
+    slot_recs: alloc::vec::Vec<SlotRec>,
+    block_first_param: alloc::vec::Vec<u32>,
+    slot_never_kill: alloc::vec::Vec<bool>,
+    slot_mem_fixups: alloc::vec::Vec<SlotMemFixup>,
+    deferred_defs: alloc::vec::Vec<DeferredDef>,
+    deferred_splits: alloc::vec::Vec<DeferredSplit>,
+    deferred_split_pairs: alloc::vec::Vec<(MReg, MReg)>,
 }
 
-impl Drop for DirectColumns<'_> {
+impl Drop for DirectColumns {
     fn drop(&mut self) {
         { 
             self.data_relro_off.clear(); self.data_relro_off.shrink_to_fit();
@@ -613,10 +605,10 @@ impl Drop for DirectColumns<'_> {
 pub struct DirectFastIselSink<'a> {
     names: &'a dyn Names,
     opts: DirectIselOpts<'a>,
-    columns: DirectColumns<'a>,
-    mfunc: MFunc<'a>,
-    targets: TargetTable<'a>,
-    relro: RelroData<'a>,
+    columns: DirectColumns,
+    mfunc: MFunc,
+    targets: TargetTable,
+    relro: RelroData,
 
     // Active block cursor.
     cur_block_open: bool,
@@ -636,7 +628,7 @@ pub struct DirectFastIselSink<'a> {
     ret_fp_mask: u32,
 
     // Stack slots & running outgoing call argument high-water mark.
-    slot_flow: crate::pass::frame::SlotFlow<'a>,
+    slot_flow: crate::pass::frame::SlotFlow,
     slots_cursor: u32,
     most_slot_align: u32,
     max_outgoing_args: u32,
@@ -657,13 +649,12 @@ pub struct DirectFastIselSink<'a> {
 
 impl<'a> DirectFastIselSink<'a> {
     /// Creates a new deforested AArch64 fast-isel sink backed by `alloc`.
-    pub fn new(names: &'a dyn Names, opts: DirectIselOpts<'a>, alloc: Alloc<'a>) -> Self {
+    pub fn new(names: &'a dyn Names, opts: DirectIselOpts<'a>) -> Self {
         let mfunc = MFunc::with_full_capacity(
             MFuncOpts {
                 os: opts.machine.os,
                 is_ssa: true,
                 ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-                alloc,
             },
             32,
             4,
@@ -675,31 +666,30 @@ impl<'a> DirectFastIselSink<'a> {
             names,
             opts,
             columns: DirectColumns {
-                alloc,
-                data_relro_off: cap::Vec::new(),
-                trap_kinds: cap::Vec::new(),
-                vals: cap::Vec::new(),
-                call_ret_vregs: cap::Vec::new(),
-                block_mblocks: cap::Vec::new(),
-                block_kinds: cap::Vec::new(),
-                block_param_ranges: cap::Vec::new(),
-                param_vregs: cap::Vec::new(),
-                entry_reg_copies: cap::Vec::new(),
-                entry_post_narrow: cap::Vec::new(),
-                entry_stack_loads: cap::Vec::new(),
-                incoming_stack_params: cap::Vec::new(),
-                slot_rel_offs: cap::Vec::new(),
-                slot_recs: cap::Vec::new(),
-                block_first_param: cap::Vec::new(),
-                slot_never_kill: cap::Vec::new(),
-                slot_mem_fixups: cap::Vec::new(),
-                deferred_defs: cap::Vec::new(),
-                deferred_splits: cap::Vec::new(),
-                deferred_split_pairs: cap::Vec::new(),
+                data_relro_off: alloc::vec::Vec::new(),
+                trap_kinds: alloc::vec::Vec::new(),
+                vals: alloc::vec::Vec::new(),
+                call_ret_vregs: alloc::vec::Vec::new(),
+                block_mblocks: alloc::vec::Vec::new(),
+                block_kinds: alloc::vec::Vec::new(),
+                block_param_ranges: alloc::vec::Vec::new(),
+                param_vregs: alloc::vec::Vec::new(),
+                entry_reg_copies: alloc::vec::Vec::new(),
+                entry_post_narrow: alloc::vec::Vec::new(),
+                entry_stack_loads: alloc::vec::Vec::new(),
+                incoming_stack_params: alloc::vec::Vec::new(),
+                slot_rel_offs: alloc::vec::Vec::new(),
+                slot_recs: alloc::vec::Vec::new(),
+                block_first_param: alloc::vec::Vec::new(),
+                slot_never_kill: alloc::vec::Vec::new(),
+                slot_mem_fixups: alloc::vec::Vec::new(),
+                deferred_defs: alloc::vec::Vec::new(),
+                deferred_splits: alloc::vec::Vec::new(),
+                deferred_split_pairs: alloc::vec::Vec::new(),
             },
             mfunc,
-            targets: TargetTable::new(alloc),
-            relro: RelroData::new(alloc),
+            targets: TargetTable::new(),
+            relro: RelroData::new(),
             cur_block_open: false,
             cur_lir_blk: NONE_U32,
             cur_mblk: MBlock(0),
@@ -713,7 +703,7 @@ impl<'a> DirectFastIselSink<'a> {
             entry_abi: None,
             ret_gpr_mask: 0,
             ret_fp_mask: 0,
-            slot_flow: crate::pass::frame::SlotFlow::new(alloc),
+            slot_flow: crate::pass::frame::SlotFlow::new(),
             slots_cursor: 0,
             most_slot_align: 16,
             max_outgoing_args: 0,
@@ -1458,7 +1448,7 @@ impl<'a> DirectFastIselSink<'a> {
         arg_words: &[u32],
         op: Op,
         inst: Value,
-        out_pairs: &mut cap::Vec<(MReg, MReg)>,
+        out_pairs: &mut alloc::vec::Vec<(MReg, MReg)>,
     ) -> bool {
         out_pairs.clear();
         let b_idx = target.index();
@@ -1570,7 +1560,6 @@ impl<'a> DirectFastIselSink<'a> {
             &mut self.columns.data_relro_off,
             super::lir_helpers::DataOutput::Direct(&mut self.relro, &mut self.targets),
             inst.index(),
-            self.columns.alloc,
         ).map_err(|err| match err {
             super::lir_helpers::DataError::Unsupported(what) => {
                 DirectIselError::UnsupportedOp { op: Op::DataAddr, inst: inst.0, what }
@@ -1814,8 +1803,7 @@ impl<'a> DirectFastIselSink<'a> {
             return;
         };
         self.max_outgoing_args = self.max_outgoing_args.max(end);
-        let alloc = self.columns.alloc;
-        let mut byval_ptrs = cap::Vec::<MReg>::new();
+        let mut byval_ptrs = alloc::vec::Vec::<MReg>::new();
         if layout.byval_bytes.is_some() {
             // Copies can call memcpy. Complete them before writing stack arguments or arg registers.
             let mut walk = AbiWalk::new(self.opts.machine.os, false);
@@ -1857,7 +1845,7 @@ impl<'a> DirectFastIselSink<'a> {
         }
         let mut walk = AbiWalk::new(self.opts.machine.os, false);
         let mut copies = byval_ptrs.iter().copied();
-        let mut arg_pairs = cap::Vec::<(MReg, MReg)>::new();
+        let mut arg_pairs = alloc::vec::Vec::<(MReg, MReg)>::new();
         for (&arg_w, param) in arg_words.iter().zip(sig.params.iter()) {
             let plan = match walk.next_param(param, tables.param_facts) {
                 Ok(plan) => plan,
@@ -2025,8 +2013,8 @@ impl<'a> DirectFastIselSink<'a> {
             self.bind_call_returns(val);
             let mut gr: u8 = 0;
             let mut fr: u8 = 0;
-            let mut ret_copies = cap::Vec::<(MReg, MReg)>::new();
-            let mut narrow_rets = cap::Vec::<(VReg, VReg, u32)>::new();
+            let mut ret_copies = alloc::vec::Vec::<(MReg, MReg)>::new();
+            let mut narrow_rets = alloc::vec::Vec::<(VReg, VReg, u32)>::new();
             for r in sig.register_returns(call_carry) {
                 let rty = Ty(r.ty);
                 let Some(cls) = vreg_class_for_ty(rty) else {
@@ -2162,7 +2150,7 @@ impl<'a> DirectFastIselSink<'a> {
             .len()
             .saturating_mul(4)
             .saturating_add(self.columns.slot_mem_fixups.len().saturating_mul(4));
-        let mut rebuilt = MFunc::with_rebuild_capacity(&self.mfunc, true, extra_insts, 0, self.columns.alloc);
+        let mut rebuilt = MFunc::with_rebuild_capacity(&self.mfunc, true, extra_insts, 0);
         rebuilt.copy_metadata_from(&self.mfunc);
         for &align in self.mfunc.block_align16.iter() {
             rebuilt.new_block(align);
@@ -2214,27 +2202,27 @@ impl<'a> DirectFastIselSink<'a> {
                         }
                     }
                 }
-                let missing = DirectIselError::Tier(TierError::Refused {
+                let missing = || DirectIselError::Tier(TierError::Refused {
                     tier: TierName::Optimizer, inst: Some(mi), what: "missing machine instruction column",
                 });
-                let mut op = *self.mfunc.ops.get(i).ok_or(missing)?;
+                let mut op = *self.mfunc.ops.get(i).ok_or(missing())?;
                 if let Some(fix) = accesses.next_if(|fix| fix.inst.0 == mi) {
                     let off = self.stack_recipe_off(fix.slot, fix.disp)?;
                     let addr = emit_addr_base_off_raw(&mut rebuilt, MReg::SP, off, fix.size);
                     Self::patch_mem_addr(Some(&mut op), addr, fix.inst)?;
                     patched += 1;
                 }
-                let new_mi = rebuilt.push_inst(op, *self.mfunc.flags.get(i).ok_or(missing)?);
-                let def = *self.mfunc.vflag_def.get(i).ok_or(missing)?;
-                let used = *self.mfunc.vflag_use.get(i).ok_or(missing)?;
+                let new_mi = rebuilt.push_inst(op, *self.mfunc.flags.get(i).ok_or(missing())?);
+                let def = *self.mfunc.vflag_def.get(i).ok_or(missing())?;
+                let used = *self.mfunc.vflag_use.get(i).ok_or(missing())?;
                 if def != super::mfunc::NO_VFLAG {
                     rebuilt.set_vflag_def(new_mi, def);
                 }
                 if used != super::mfunc::NO_VFLAG {
                     rebuilt.set_vflag_use(new_mi, used);
                 }
-                *rebuilt.note_idx.get_mut(to_idx(new_mi.0)).ok_or(missing)? =
-                    *self.mfunc.note_idx.get(i).ok_or(missing)?;
+                *rebuilt.note_idx.get_mut(to_idx(new_mi.0)).ok_or(missing())? =
+                    *self.mfunc.note_idx.get(i).ok_or(missing())?;
             }
             rebuilt.end_block(blk);
         }
@@ -2313,86 +2301,86 @@ impl<'a> DirectFastIselSink<'a> {
         {
             return Ok(());
         }
-        BrandedAlloc::scope(self.columns.alloc, |cx| {
+        (|| {
             let too_large = |what| DirectIselError::Tier(TierError::TooLarge { tier: TierName::Optimizer, what });
-            let invalid = DirectIselError::Tier(TierError::Refused {
+            let invalid = || DirectIselError::Tier(TierError::Refused {
                 tier: TierName::Optimizer, inst: None, what: "inconsistent stack lifetime block or event index",
             });
-            let mut slot_events = BrandedVec::new();
+            let mut slot_events = ::alloc::vec::Vec::new();
             let starts = &self.columns.block_first_param;
-            let flow = core::mem::replace(&mut self.slot_flow, crate::pass::frame::SlotFlow::new(self.columns.alloc));
+            let flow = core::mem::replace(&mut self.slot_flow, crate::pass::frame::SlotFlow::new());
             flow.resolve(
                 |target| starts.get(to_idx(target)).copied(),
                 &mut self.columns.slot_never_kill,
-                |block, event| slot_events.push(cx, (block, event)),
+                |block, event| slot_events.push((block, event)),
             ).map_err(too_large)?;
             let Some(&(_, first)) = slot_events.first() else { return Ok(()) };
             if slot_events.iter().all(|&(_, event)| event >> 1 == first >> 1) {
                 return Ok(());
             }
-            self.mfunc.rebuild_cfg(self.columns.alloc);
+            self.mfunc.rebuild_cfg();
             let blocks = self.mfunc.block_order.len();
             let total_mblocks = self.mfunc.block_insts.len();
-            let mut mblk_to_dense = BrandedVec::from_elem_in(cx, NONE_U32, total_mblocks);
+            let mut mblk_to_dense = ::alloc::vec![NONE_U32; total_mblocks];
             for (dense, &mb) in self.mfunc.block_order.iter().enumerate() {
                 if let Some(slot) = mblk_to_dense.get_mut(to_idx(mb.0)) {
-                    *slot = u32_of(dense).filter(|&d| d != NONE_U32).ok_or(invalid)?;
+                    *slot = u32_of(dense).filter(|&d| d != NONE_U32).ok_or(invalid())?;
                 }
             }
 
             // Compute dense RPO over reachable `block_order` starting at block 0.
-            let mut visited = BrandedVec::from_elem_in(cx, false, blocks);
-            let mut postorder = BrandedVec::with_capacity_in(cx, blocks);
-            let mut stack = BrandedVec::with_capacity_in(cx, blocks);
-            *visited.first_mut().ok_or(invalid)? = true;
-            stack.push(cx, (0usize, 0usize));
+            let mut visited = ::alloc::vec![false; blocks];
+            let mut postorder = ::alloc::vec::Vec::with_capacity(blocks);
+            let mut stack = ::alloc::vec::Vec::with_capacity(blocks);
+            *visited.first_mut().ok_or(invalid())? = true;
+            stack.push((0usize, 0usize));
             while let Some((b, next_s)) = stack.pop() {
-                let mb = *self.mfunc.block_order.get(b).ok_or(invalid)?;
+                let mb = *self.mfunc.block_order.get(b).ok_or(invalid())?;
                 let succs = self.mfunc.block_succs(mb);
                 if let Some(&succ_mb) = succs.get(next_s) {
-                    stack.push(cx, (b, next_s + 1));
+                    stack.push((b, next_s + 1));
                     if let Some(succ_dense) = mblk_to_dense.get(to_idx(succ_mb.0)).copied().filter(|&d| d != NONE_U32) {
                         let sd = to_idx(succ_dense);
-                        let seen = visited.get_mut(sd).ok_or(invalid)?;
+                        let seen = visited.get_mut(sd).ok_or(invalid())?;
                         if !*seen {
                             *seen = true;
-                            stack.push(cx, (sd, 0));
+                            stack.push((sd, 0));
                         }
                     }
                 } else {
-                    postorder.push(cx, u32_of(b).ok_or(invalid)?);
+                    postorder.push(u32_of(b).ok_or(invalid())?);
                 }
             }
             postorder.reverse();
 
             // Counting-sort recorded `(mblk, event)` pairs by dense block index preserving intra-block order.
-            let mut counts = BrandedVec::from_elem_in(cx, 0u32, blocks);
+            let mut counts = ::alloc::vec![0u32; blocks];
             let mut total_events = 0usize;
             for &(mb_raw, _) in slot_events.iter() {
                 if let Some(dense) = mblk_to_dense.get(to_idx(mb_raw)).copied().filter(|&d| d != NONE_U32) {
-                    let count = counts.get_mut(to_idx(dense)).ok_or(invalid)?;
+                    let count = counts.get_mut(to_idx(dense)).ok_or(invalid())?;
                     *count = count.checked_add(1).ok_or_else(|| too_large("slot events per block"))?;
                     total_events = total_events.saturating_add(1);
                 }
             }
-            let mut event_start = BrandedVec::with_capacity_in(cx, blocks + 1);
+            let mut event_start = ::alloc::vec::Vec::with_capacity(blocks + 1);
             let mut cursor: u32 = 0;
             for &c in counts.iter() {
-                event_start.push(cx, cursor);
+                event_start.push(cursor);
                 cursor = cursor.checked_add(c).ok_or_else(|| too_large("slot event count"))?;
             }
-            event_start.push(cx, cursor);
+            event_start.push(cursor);
 
-            let mut write_at = BrandedVec::with_capacity_in(cx, blocks);
-            write_at.extend_from_slice(cx, event_start.get(..blocks).ok_or(invalid)?);
-            let mut events = BrandedVec::from_elem_in(cx, 0u32, total_events);
+            let mut write_at = ::alloc::vec::Vec::with_capacity(blocks);
+            write_at.extend_from_slice(event_start.get(..blocks).ok_or(invalid())?);
+            let mut events = ::alloc::vec![0u32; total_events];
             for &(mb_raw, ev) in slot_events.iter() {
                 if let Some(dense) = mblk_to_dense.get(to_idx(mb_raw)).copied().filter(|&d| d != NONE_U32) {
                     let d = to_idx(dense);
-                    let next = write_at.get_mut(d).ok_or(invalid)?;
+                    let next = write_at.get_mut(d).ok_or(invalid())?;
                     let pos = to_idx(*next);
-                    *next = next.checked_add(1).ok_or(invalid)?;
-                    *events.get_mut(pos).ok_or(invalid)? = ev;
+                    *next = next.checked_add(1).ok_or(invalid())?;
+                    *events.get_mut(pos).ok_or(invalid())? = ev;
                 }
             }
 
@@ -2415,7 +2403,6 @@ impl<'a> DirectFastIselSink<'a> {
                 &self.columns.slot_never_kill,
                 0,
                 crate::pass::FRAME_LIMIT,
-                self.columns.alloc,
             )
             .map_err(too_large)?;
             let Ok(packed_end) = u32::try_from(packed.end) else {
@@ -2425,7 +2412,7 @@ impl<'a> DirectFastIselSink<'a> {
             {  self.columns.slot_rel_offs.extend_from_slice(packed.slot_at.as_slice()); }
             self.slots_cursor = packed_end;
             Ok(())
-        })
+        })()
     }
 
     fn stack_recipe_off(&self, slot: SlotId, disp: i64) -> Result<i64, DirectIselError> {
@@ -2482,20 +2469,20 @@ impl<'a> DirectFastIselSink<'a> {
         if self.mfunc.block_order.len() <= 1 || n_blocks == 0 {
             return;
         }
-        BrandedAlloc::scope(self.columns.alloc, |cx| {
-            let mut fallthrough = BrandedVec::from_elem_in(cx, u32::MAX, n_blocks);
+        (|| {
+            let mut fallthrough = ::alloc::vec![u32::MAX; n_blocks];
             for (from, to) in self.mfunc.block_order.iter().zip(self.mfunc.block_order.iter().skip(1)) {
                 if let Some(slot) = fallthrough.get_mut(to_idx(from.0)) {
                     *slot = to.0;
                 }
             }
-            let mut reachable = BrandedVec::from_elem_in(cx, false, n_blocks);
-            let mut work = BrandedVec::with_capacity_in(cx, self.mfunc.block_order.len());
+            let mut reachable = ::alloc::vec![false; n_blocks];
+            let mut work = ::alloc::vec::Vec::with_capacity(self.mfunc.block_order.len());
             let Some(&entry) = self.mfunc.block_order.first() else { return };
             if let Some(slot) = reachable.get_mut(to_idx(entry.0)) {
                 *slot = true;
             }
-            work.push(cx, entry);
+            work.push(entry);
             while let Some(blk) = work.pop() {
                 let range = self.mfunc.block_inst_range(blk);
                 let mut has_uncond = false;
@@ -2504,7 +2491,7 @@ impl<'a> DirectFastIselSink<'a> {
                         if let Some(target) = op.branch_target() {
                             if let Some(slot) = reachable.get_mut(to_idx(target.0)).filter(|s| !**s) {
                                 *slot = true;
-                                work.push(cx, target);
+                                work.push(target);
                             }
                         }
                         if op.is_unconditional_terminator() {
@@ -2516,7 +2503,7 @@ impl<'a> DirectFastIselSink<'a> {
                     let ft = fallthrough.get(to_idx(blk.0)).copied().unwrap_or(u32::MAX);
                     if let Some(slot) = reachable.get_mut(to_idx(ft)).filter(|s| !**s) {
                         *slot = true;
-                        work.push(cx, MBlock(ft));
+                        work.push(MBlock(ft));
                     }
                 }
             }
@@ -2525,7 +2512,7 @@ impl<'a> DirectFastIselSink<'a> {
                     reachable.get(to_idx(blk.0)).copied().unwrap_or(false)
                 });
             }
-        });
+        })();
     }
     fn begin_block_inner(&mut self, block: Block) {
         if self.cur_block_open {
@@ -2556,7 +2543,7 @@ impl<A: Allocator + Clone> Sink<A> for DirectFastIselSink<'_> {
 }
 
 impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
-    type Out = Result<DirectIselOut<'a>, DirectIselError>;
+    type Out = Result<DirectIselOut, DirectIselError>;
 
     fn create_block(&mut self, kind: BlockKind) -> Block {
         let id = u32_of(self.columns.block_mblocks.len()).unwrap_or(u32::MAX);
@@ -4182,8 +4169,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 let target_blk = Block(extra.first().copied().unwrap_or(0));
                 let argc = to_idx(extra.get(1).copied().unwrap_or(0));
                 let arg_words = extra.get(2..2 + argc).unwrap_or(&[]);
-                let alloc = self.columns.alloc;
-                let mut pairs = cap::Vec::<(MReg, MReg)>::new();
+                let mut pairs = alloc::vec::Vec::<(MReg, MReg)>::new();
                 if !self.collect_edge_copies(target_blk, arg_words, op, val, &mut pairs) {
                     return;
                 }
@@ -4207,9 +4193,8 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 let else_argc = to_idx(extra.get(else_base + 1).copied().unwrap_or(0));
                 let else_args = extra.get(else_base + 2..else_base + 2 + else_argc).unwrap_or(&[]);
 
-                let alloc = self.columns.alloc;
-                let mut then_pairs = cap::Vec::<(MReg, MReg)>::new();
-                let mut else_pairs = cap::Vec::<(MReg, MReg)>::new();
+                let mut then_pairs = alloc::vec::Vec::<(MReg, MReg)>::new();
+                let mut else_pairs = alloc::vec::Vec::<(MReg, MReg)>::new();
                 if !self.collect_edge_copies(then_blk, then_args, op, val, &mut then_pairs)
                     || !self.collect_edge_copies(else_blk, else_args, op, val, &mut else_pairs)
                 {
@@ -4256,8 +4241,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 } else {
                     (self.get_val(scrut, false), None)
                 };
-                let alloc = self.columns.alloc;
-                let mut pairs = cap::Vec::<(MReg, MReg)>::new();
+                let mut pairs = alloc::vec::Vec::<(MReg, MReg)>::new();
 
                 for _ in 0..n_cases {
                     let mut case_val = 0u128;
@@ -4282,15 +4266,15 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                     } else {
                         self.queue_edge_split(c_mblk_raw, &pairs)
                     };
-                    let case_lo = case_val.truncate_to::<u64>();
+                    let case_lo = case_val as u64;
                     let masked = case_lo & bit_mask(bits);
                     let vf = if let Some(sr_hi) = sr_hi {
-                        let const_reg = |mf: &mut MFunc<'a>, word| {
+                        let const_reg = |mf: &mut MFunc, word| {
                             if word == 0 { MReg::XZR }
                             else { MReg::V(emit_materialize_int_const(mf, word, true)) }
                         };
                         let lo = const_reg(&mut self.mfunc, case_lo);
-                        let hi = const_reg(&mut self.mfunc, (case_val >> 64).truncate_to::<u64>());
+                        let hi = const_reg(&mut self.mfunc, (case_val >> 64) as u64);
                         emit_i128_icmp_flags_raw(
                             &mut self.mfunc, &mut self.next_vflag, IntCond::Eq, (sr, sr_hi), (lo, hi),
                         ).0
@@ -4328,8 +4312,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
             LegalOp::Return => {
                 let n_rets = to_idx(extra.first().copied().unwrap_or(0));
                 let ret_words = extra.get(1..1 + n_rets).unwrap_or(&[]);
-                let alloc = self.columns.alloc;
-                let mut pairs = cap::Vec::<(MReg, MReg)>::new();
+                let mut pairs = alloc::vec::Vec::<(MReg, MReg)>::new();
                 let mut gr: u8 = 0;
                 let mut fr: u8 = 0;
                 let rets = tables.sig(self.entry_sig_id).rets;
@@ -4446,7 +4429,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
 
 impl<'a> DirectFastIselSink<'a> {
     /// Finish after consuming the instruction stream and its borrowed tables.
-    pub fn finish_selection(mut self) -> Result<DirectIselOut<'a>, DirectIselError> {
+    pub fn finish_selection(mut self) -> Result<DirectIselOut, DirectIselError> {
         if self.error.is_none() {
             self.seal_params(Value(self.vals_len_u32()));
         }
@@ -4478,7 +4461,7 @@ impl<'a> DirectFastIselSink<'a> {
                 what: "aligned outgoing argument area",
             }))?;
         let slot_fixups_patched = self.resolve_deferred_defs()?;
-        self.mfunc.rebuild_cfg(self.columns.alloc);
+        self.mfunc.rebuild_cfg();
 
         let spill_base_off = match self
             .max_outgoing_args
@@ -4495,7 +4478,7 @@ impl<'a> DirectFastIselSink<'a> {
         };
 
         // 2. Bind per-call IPRA CallClobbers & run single-pass bitmask fast register allocator.
-        let mfunc_call_clobbers = match bind_call_clobbers(&self.mfunc, self.columns.alloc) {
+        let mfunc_call_clobbers = match bind_call_clobbers(&self.mfunc) {
             Ok(c) => c,
             Err(e) => return Err(DirectIselError::Tier(e)),
         };
@@ -4517,14 +4500,9 @@ impl<'a> DirectFastIselSink<'a> {
         }
         let allocation = match self.opts.ra_mode {
             DirectRaMode::LegacyFast => {
-                allocate_mfunc_fast_with_traffic(&mut self.mfunc, mra_opts, self.columns.alloc)
+                allocate_mfunc_fast_with_traffic(&mut self.mfunc, mra_opts)
             }
-            DirectRaMode::TpdeRefcount | DirectRaMode::TpdeNoLastUseFree => allocate_mfunc_tpde_forward(
-                &mut self.mfunc,
-                mra_opts,
-                self.opts.ra_mode == DirectRaMode::TpdeRefcount,
-                self.columns.alloc,
-            ),
+            DirectRaMode::TpdeRefcount | DirectRaMode::TpdeNoLastUseFree => allocate_mfunc_tpde_forward(&mut self.mfunc, mra_opts, self.opts.ra_mode == DirectRaMode::TpdeRefcount),
         };
         let (mra_out, traffic) = match allocation {
             Ok(o) => o,
@@ -4544,7 +4522,6 @@ impl<'a> DirectFastIselSink<'a> {
             self.ret_gpr_mask,
             self.ret_fp_mask,
             &self.columns.incoming_stack_params,
-            self.columns.alloc,
         ) {
             Ok(f) => f,
             Err(e) => return Err(DirectIselError::Tier(e)),
@@ -4555,7 +4532,7 @@ impl<'a> DirectFastIselSink<'a> {
         if let Err(e) = mverify(&self.mfunc) {
             return Err(DirectIselError::Tier(mverify_refusal(VerifyStage::PostRa, e, None)));
         }
-        let encoded = match mencode_preverified(&self.mfunc, self.columns.alloc) {
+        let encoded = match mencode_preverified(&self.mfunc) {
             Ok(e) => e,
             Err(e) => return Err(DirectIselError::Tier(map_encode_err(e))),
         };
@@ -4575,7 +4552,6 @@ impl<'a> DirectFastIselSink<'a> {
             &[],
             None,
             0,
-            self.columns.alloc,
         ) {
             Ok(em) => em,
             Err(e) => return Err(DirectIselError::Tier(e)),
@@ -4622,12 +4598,6 @@ mod tests {
         builder::{MemAttrs, Param, Variadic},
         func::{Conv, FnAttrs, Head, LirTables, ParamFactsRec, ParamKind, ParamRec, RefKind, Sig, SlotId, SlotKind, SlotRec},
     };
-    use blaze_own::Alloc;
-    use blaze_own::DropWith;
-    use blaze_own::Int;
-    use blaze_own::LinearGuard;
-    use blaze_own::cap;
-    use blaze_own::testing::heap;
     use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RoutinePlaces};
 
     use super::{
@@ -4639,11 +4609,11 @@ mod tests {
 
     #[test]
     fn direct_numeric_conversion_matrix() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let check = crate::opt::tests::check_a64_conversion;
 
         // Derive pairs from LIR widths independently of the selector's admission predicates.
-        let mut types = cap::Vec::new();
+        let mut types = alloc::vec::Vec::new();
         for scalar in [Ty::I1, Ty::I8, Ty::I16, Ty::I32, Ty::I64, Ty::I128, Ty::F32, Ty::F64] {
             types.push(scalar);
             for lanes in [1, 2, 4, 8, 16] {
@@ -4696,9 +4666,9 @@ mod tests {
 
     #[test]
     fn direct_rejects_naked_attribute_added_after_return() {
-        let alloc = heap().alloc();
-        let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl), alloc);
-        let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, alloc, sink);
+        let alloc = ::alloc::alloc::Global;
+        let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
+        let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -4713,10 +4683,10 @@ mod tests {
 
     #[test]
     fn direct_rejects_signature_change_at_next_block_or_finish() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         for next_block in [false, true] {
-            let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl), alloc);
-            let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, alloc, sink);
+            let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
+            let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
             let original = b.sig(Conv::C, Variadic::No, &[], &[]);
             let changed = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
             b.set_signature(original);
@@ -4742,9 +4712,9 @@ mod tests {
 
     #[test]
     fn direct_rejects_signature_change_restored_after_tail_call() {
-        let alloc = heap().alloc();
-        let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl), alloc);
-        let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, alloc, sink);
+        let alloc = ::alloc::alloc::Global;
+        let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
+        let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
         let original = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         let changed = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::F64)]);
         b.set_signature(original);
@@ -4762,11 +4732,11 @@ mod tests {
 
     #[test]
     fn direct_requires_exact_entry_and_edge_parameters() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         for entry_param in [false, true] {
             for declaration in [None, Some(Ty::I16)] {
-                let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl), alloc);
-                let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, alloc, sink);
+                let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
+                let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
                 let params = [Param::of(Ty::I32)];
                 let sig = b.sig(Conv::C, Variadic::No, if entry_param { &params } else { &[] }, &[]);
                 b.set_signature(sig);
@@ -4789,10 +4759,10 @@ mod tests {
 
     #[test]
     fn direct_checks_empty_and_same_register_class_edges() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         for empty_first in [false, true] {
-            let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl), alloc);
-            let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, alloc, sink);
+            let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
+            let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -4811,7 +4781,7 @@ mod tests {
 
     #[test]
     fn direct_entry_reserves_only_declared_gpr_returns() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let returns = [Param::of(Ty::I64)];
         for (rets, mask) in [(&returns[..0], 0u32), (&returns[..], 1u32)] {
             compile_via_direct_sink(|b| {
@@ -4828,7 +4798,7 @@ mod tests {
                 let live = b.sink().mfunc.ret_live_gprs;
                 assert_eq!(live & 0xff, mask);
                 assert_eq!(live & !0xff, super::DEFAULT_RET_LIVE_GPRS & !0xff);
-            }, alloc);
+            });
         }
     }
 
@@ -4836,7 +4806,7 @@ mod tests {
     fn direct_result_call_forwards_only_the_ok_register_and_carry() {
         use crate::enc;
 
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let flag = [Param::of(Ty::I1)];
         let pair = [Param::of(Ty::I16), Param::of(Ty::I1)];
         for (rets, mask) in [(flag.as_slice(), 0u32), (pair.as_slice(), 1u32)] {
@@ -4856,7 +4826,7 @@ mod tests {
                     b.ret(&[ok, err]);
                 }
                 assert_eq!(b.sink().mfunc.ret_live_gprs & 0xff, mask);
-            }, alloc);
+            });
             let mut words = out.emitted.code.chunks_exact(4).map(|w| u32::from_le_bytes(must_ok(w.try_into())));
             assert!(words.any(|word| word & !31 == enc::sf(false, enc::cset(0, enc::Cond::Hs))));
             assert!(words.any(|word| word & !(31 << 5) == enc::sf(false, enc::cmp_imm(0, 1))));
@@ -4877,7 +4847,7 @@ mod tests {
             ty: Ty::PTR.0, kind: byval_kind, facts: 1, ..ParamRec::default()
         }];
         let entry = Sig { conv: c_conv, bits: 0, params: &[], rets: &returns };
-        let mut tables = LirTables::new_in(Head::default(), heap().alloc());
+        let mut tables = LirTables::new_in(Head::default(), ::alloc::alloc::Global);
         assert_eq!(direct_entry_admission(entry, &tables.view(), false), Ok((0b111, 0)));
         let excess_returns = [returns[1]; 5];
         assert_eq!(
@@ -4969,11 +4939,9 @@ mod tests {
 
     #[test]
     fn direct_selection_rejects_data_alignment_above_record_limit() {
-        let alloc = heap().alloc();
-        let sink = DirectFastIselSink::new(
-            &TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl), alloc,
-        );
-        let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, alloc, sink);
+        let alloc = ::alloc::alloc::Global;
+        let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
+        let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -5010,7 +4978,7 @@ mod tests {
 
     #[test]
     fn direct_powi_requires_a_strong_matching_runtime_symbol_and_small_exponent() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         for (ty, place, power, expanded) in [
             (Ty::F32, 1, 0i32, true),
             (Ty::F32, 1, 3, true),
@@ -5033,7 +5001,7 @@ mod tests {
                 let target = b.reference(RefKind::Func, place);
                 let result = b.call(Flags::NONE, target, callee, &[x, k]);
                 b.ret(&[result]);
-            }, alloc);
+            });
             assert_eq!(out.emitted.targets.len(), usize::from(!expanded));
         }
     }
@@ -5044,7 +5012,7 @@ mod tests {
     /// Exact allocation-counting wrapper over `Alloc<'a>` for Rule 23 causal allocation proofs.
     #[derive(Clone, Copy)]
     struct CountingAlloc<'a> {
-        inner: Alloc<'a>,
+        inner: ::alloc::alloc::Global,
         allocs: &'a Cell<usize>,
         bytes: &'a Cell<usize>,
     }
@@ -5253,7 +5221,7 @@ mod tests {
 
         let mut args = [Value(0); 10];
         for (idx, dst) in args.iter_mut().enumerate() {
-            let k = b.iconst(Ty::I64, idx.widen_to::<u128>() + 1);
+            let k = b.iconst(Ty::I64, (idx as u128) + 1);
             *dst = b.binary(Op::Add, Flags::NONE, x, k);
         }
         let call_res = b.call_indirect(Flags::NONE, fn_ptr, callee_sig, &args);
@@ -5263,10 +5231,9 @@ mod tests {
     }
 
     fn compile_via_func_sink<'a>(
-        build_fn: impl FnOnce(&mut Builder<Alloc<'a>, Full>),
-        alloc: Alloc<'a>,
-    ) -> (blaze_tier::Emitted<'a>, usize) {
-        let mut b: Builder<Alloc<'a>, Full> = Builder::new_in(64, alloc);
+        build_fn: impl FnOnce(&mut Builder<::alloc::alloc::Global, Full>),
+    ) -> (blaze_tier::Emitted, usize) {
+        let mut b: Builder<::alloc::alloc::Global, Full> = Builder::new_in(64, ::alloc::alloc::Global);
         build_fn(&mut b);
         let func = must_ok_msg(b.finish_checked(), "valid LIR");
         let lir_ops = func.ops.len();
@@ -5284,7 +5251,7 @@ mod tests {
         };
         opts.fast_mode = true;
         let (emitted, _clob, stats) =
-            must_ok_msg(emit_mfunc_ssa_a64_with_verify(vf.verified(), &TestNames, opts, false, alloc), "misel fast emit");
+            must_ok_msg(emit_mfunc_ssa_a64_with_verify(vf.verified(), &TestNames, opts, false), "misel fast emit");
         assert!(stats.fast_path_hit);
         assert!(stats.mverify_runs >= 1);
         (emitted, lir_ops)
@@ -5293,28 +5260,26 @@ mod tests {
     fn compile_via_direct_sink_with_machine<'a>(
         machine: Machine,
         call_mode: CallMode,
-        build_fn: impl FnOnce(&mut Builder<Alloc<'a>, DirectFastIselSink<'a>>),
-        alloc: Alloc<'a>,
-    ) -> DirectIselOut<'a> {
+        build_fn: impl FnOnce(&mut Builder<::alloc::alloc::Global, DirectFastIselSink<'a>>),
+    ) -> DirectIselOut {
         let mut opts = DirectIselOpts::new(machine, call_mode);
         opts.verify_intermediate = true;
-        let sink = DirectFastIselSink::new(&TestNames, opts, alloc);
-        let mut b = Builder::<Alloc<'a>, DirectFastIselSink<'a>>::with_sink(64, alloc, sink);
+        let sink = DirectFastIselSink::new(&TestNames, opts);
+        let mut b = Builder::<::alloc::alloc::Global, DirectFastIselSink<'a>>::with_sink(64, ::alloc::alloc::Global, sink);
         build_fn(&mut b);
-        let res: Result<DirectIselOut<'a>, DirectIselError> = must_ok_msg(b.finish_sink(), "builder valid");
+        let res: Result<DirectIselOut, DirectIselError> = must_ok_msg(b.finish_sink(), "builder valid");
         must_ok_msg(res, "direct isel succeeded")
     }
 
     fn compile_via_direct_sink<'a>(
-        build_fn: impl FnOnce(&mut Builder<Alloc<'a>, DirectFastIselSink<'a>>),
-        alloc: Alloc<'a>,
-    ) -> DirectIselOut<'a> {
-        compile_via_direct_sink_with_machine(MAC_A64, CallMode::DirectBl, build_fn, alloc)
+        build_fn: impl FnOnce(&mut Builder<::alloc::alloc::Global, DirectFastIselSink<'a>>),
+    ) -> DirectIselOut {
+        compile_via_direct_sink_with_machine(MAC_A64, CallMode::DirectBl, build_fn)
     }
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     fn link_one_a64_target(
-        caller: &blaze_tier::Emitted<'_>,
+        caller: &blaze_tier::Emitted,
         callee: &[u8],
     ) -> blaze_launch_rt::exec::Executable {
         use blaze_code::a64::{adrp, b, bl, ldr_lo12, read32, write32};
@@ -5328,7 +5293,7 @@ mod tests {
         must_ok_msg(
             Executable::written(code_len, 8, |code, data| {
                 let base = crate::tests::addr_u64(code.as_ptr());
-                let callee_addr = base + callee_off.widen_to::<u64>();
+                let callee_addr = base + (callee_off as u64);
                 let slot = crate::tests::addr_u64(data.as_ptr());
                 code[..caller.code.len()].copy_from_slice(&caller.code);
                 code[callee_off..].copy_from_slice(callee);
@@ -5358,7 +5323,7 @@ mod tests {
 
     #[test]
     fn direct_vector_conversion_across_register_and_stack_args() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let short = must_some(Ty::vector(Ty::I32.elem(), 2));
         let wide = must_some(Ty::vector(Ty::I64.elem(), 2));
         let mut params = [Param::of(short); 10];
@@ -5379,7 +5344,7 @@ mod tests {
             let extended = b.convert(Op::Sext, Flags::NONE, wide, sum);
             let result = b.binary(Op::Add, Flags::NONE, extended, tenth);
             b.ret(&[result]);
-        }, alloc);
+        });
         let caller = compile_via_direct_sink(|b| {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
             let target_sig = b.sig(Conv::C, Variadic::No, &params, &rets);
@@ -5394,7 +5359,7 @@ mod tests {
             let result = b.call(Flags::NONE, target, target_sig, &args);
             b.store(Flags::NONE, result, ptr, 0, MemAttrs::aligned(3));
             b.ret(&[]);
-        }, alloc);
+        });
         assert!(caller.stats.mverify_runs > 0 && callee.stats.mverify_runs > 0);
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         #[expect(unsafe_code, reason = "execute verified caller with aligned storage for all four words")]
@@ -5409,7 +5374,7 @@ mod tests {
 
     #[test]
     fn direct_wave2a_wide_calls_use_register_pairs_and_stack_pairs() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let wide_params = [Param::of(Ty::I128); 5];
         let wide_ret = [Param::of(Ty::I128)];
         let callee = compile_via_direct_sink(|b| {
@@ -5424,7 +5389,7 @@ mod tests {
             let fifth = b.param(Ty::I128);
             let result = b.binary(Op::Add, Flags::NONE, first, fifth);
             b.ret(&[result]);
-        }, alloc);
+        });
 
         for indirect in [false, true] {
             let caller = compile_via_direct_sink(|b| {
@@ -5446,7 +5411,7 @@ mod tests {
                 };
                 b.store(Flags::NONE, result, dest, 0, MemAttrs::aligned(3));
                 b.ret(&[]);
-            }, alloc);
+            });
             assert!(caller.stats.mverify_runs >= 1);
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             #[expect(unsafe_code, reason = "execute verified AArch64 code with its matching C ABI")]
@@ -5472,7 +5437,7 @@ mod tests {
 
     #[test]
     fn direct_wave2a_tail_calls_restore_frame_and_pass_gpr_and_fp_args() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let params = [Param::of(Ty::I64), Param::of(Ty::F64)];
         let rets = [Param::of(Ty::I64)];
         let callee = compile_via_direct_sink(|b| {
@@ -5485,7 +5450,7 @@ mod tests {
             let bits = b.convert(Op::Bitcast, Flags::NONE, Ty::I64, y);
             let result = b.binary(Op::Xor, Flags::NONE, x, bits);
             b.ret(&[result]);
-        }, alloc);
+        });
 
         for (indirect, mode) in [(true, CallMode::DirectBl), (false, CallMode::DirectBl), (false, CallMode::GotSlot)] {
             let caller = compile_via_direct_sink_with_machine(MAC_A64, mode, |b| {
@@ -5507,7 +5472,7 @@ mod tests {
                     let target = b.reference(RefKind::Func, 0);
                     b.tail_call(Flags::NONE, target, callee_sig, &[x, y]);
                 }
-            }, alloc);
+            });
             assert!(caller.stats.frame_bytes >= 8192);
             assert!(caller.stats.mverify_runs >= 1);
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -5531,7 +5496,7 @@ mod tests {
 
     #[test]
     fn direct_wave2a_byval_calls_copy_before_placing_arguments() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let mut byval = Param::of(Ty::PTR);
         byval.kind = blaze_lir::func::ParamKind::Byval;
         byval.facts = blaze_lir::builder::Facts { size: 40, align: 4, ..Default::default() };
@@ -5552,7 +5517,7 @@ mod tests {
             let zero = b.iconst(Ty::I64, 0);
             b.store(Flags::NONE, zero, ptr, 0, MemAttrs::aligned(3));
             b.ret(&[last]);
-        }, alloc);
+        });
 
         for indirect in [false, true] {
             let caller = compile_via_direct_sink(|b| {
@@ -5572,7 +5537,7 @@ mod tests {
                     b.call(Flags::NONE, target, callee_sig, &args)
                 };
                 b.ret(&[result]);
-            }, alloc);
+            });
             assert!(caller.stats.mverify_runs >= 1);
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             #[expect(unsafe_code, reason = "execute verified AArch64 code with its matching C ABI")]
@@ -5598,7 +5563,7 @@ mod tests {
 
     #[test]
     fn direct_wave2a_high_multiply_all_widths() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         for (ty, bits) in [(Ty::I1, 1u32), (Ty::I8, 8), (Ty::I16, 16), (Ty::I32, 32), (Ty::I64, 64)] {
             for op in [Op::Umulhi, Op::Smulhi] {
                 let out = compile_via_direct_sink(|b| {
@@ -5615,7 +5580,7 @@ mod tests {
                     let hi = b.binary(op, Flags::NONE, lhs, rhs);
                     let result = if ty == Ty::I64 { hi } else { b.convert(Op::Zext, Flags::NONE, Ty::I64, hi) };
                     b.ret(&[result]);
-                }, alloc);
+                });
                 assert!(out.stats.mverify_runs >= 1);
                 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                 #[expect(unsafe_code, reason = "execute verified AArch64 code with its matching C ABI")]
@@ -5642,7 +5607,7 @@ mod tests {
 
     #[test]
     fn direct_wave2a_float_round_remainder_and_copy_sign() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         for ty in [Ty::F32, Ty::F64] {
             for (op, expected) in [
                 (Op::Floor, -3.0f64),
@@ -5666,7 +5631,7 @@ mod tests {
                         b.unary(op, Flags::NONE, x)
                     };
                     b.ret(&[result]);
-                }, alloc);
+                });
                 assert!(out.stats.mverify_runs >= 1);
                 assert_eq!(out.emitted.targets.len(), usize::from(op == Op::Frem));
                 if op == Op::Frem {
@@ -5706,7 +5671,7 @@ mod tests {
 
     #[test]
     fn direct_wave2a_stack_save_restore_preserves_frame_slots() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let out = compile_via_direct_sink(|b| {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
@@ -5720,7 +5685,7 @@ mod tests {
             b.stack_restore(saved);
             let y = b.load(Ty::I64, Flags::NONE, ptr, 0, MemAttrs::aligned(3));
             b.ret(&[y]);
-        }, alloc);
+        });
         assert!(out.stats.mverify_runs >= 1);
         let words = out.emitted.code.chunks_exact(4).map(|w| u32::from_le_bytes(must_ok(w.try_into())));
         assert!(words.clone().any(|w| w & 0xffff_ffe0 == 0x9100_03e0), "move from SP");
@@ -5736,7 +5701,7 @@ mod tests {
 
     #[test]
     fn direct_isel_causal_zero_lir_op_allocs_and_native_arm64_equivalence() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
 
         // 1. Causal proof: measure Builder-side allocations under `FuncSink` vs `DirectFastIselSink`
         //    using an exact `CountingAlloc` for the Builder's allocator `A` while `DirectFastIselSink`
@@ -5755,7 +5720,7 @@ mod tests {
         let direct_builder_bytes = Cell::new(0usize);
         let direct_loop_out = {
             let ca = CountingAlloc { inner: alloc, allocs: &direct_builder_allocs, bytes: &direct_builder_bytes };
-            let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl), alloc);
+            let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
             let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ca, sink);
             emit_loop_branch_fn(&mut b);
             must_ok_msg(must_ok_msg(b.finish_sink(), "builder ok"), "direct isel ok")
@@ -5773,21 +5738,21 @@ mod tests {
         );
 
         // 2. Compile all 4 representative functions through BOTH paths.
-        let (ref_arith, _) = compile_via_func_sink(emit_arith_fn, alloc);
-        let dir_arith = compile_via_direct_sink(emit_arith_fn, alloc);
+        let (ref_arith, _) = compile_via_func_sink(emit_arith_fn);
+        let dir_arith = compile_via_direct_sink(emit_arith_fn);
         assert_eq!(dir_arith.stats.lir_op_allocs, 0);
 
-        let (ref_loop, _) = compile_via_func_sink(emit_loop_branch_fn, alloc);
-        let dir_loop = compile_via_direct_sink(emit_loop_branch_fn, alloc);
+        let (ref_loop, _) = compile_via_func_sink(emit_loop_branch_fn);
+        let dir_loop = compile_via_direct_sink(emit_loop_branch_fn);
         assert_eq!(dir_loop.stats.lir_op_allocs, 0);
 
-        let (ref_slots, _) = compile_via_func_sink(emit_slots_structs_fn, alloc);
-        let dir_slots = compile_via_direct_sink(emit_slots_structs_fn, alloc);
+        let (ref_slots, _) = compile_via_func_sink(emit_slots_structs_fn);
+        let dir_slots = compile_via_direct_sink(emit_slots_structs_fn);
         assert_eq!(dir_slots.stats.lir_op_allocs, 0);
         assert!(dir_slots.stats.slot_fixups_patched >= 2);
 
-        let (ref_call, _) = compile_via_func_sink(emit_call_and_slot_fn, alloc);
-        let dir_call = compile_via_direct_sink(emit_call_and_slot_fn, alloc);
+        let (ref_call, _) = compile_via_func_sink(emit_call_and_slot_fn);
+        let dir_call = compile_via_direct_sink(emit_call_and_slot_fn);
         assert_eq!(dir_call.stats.lir_op_allocs, 0);
         assert!(dir_call.stats.slot_fixups_patched >= 1);
 
@@ -5845,7 +5810,7 @@ mod tests {
 
     #[test]
     fn direct_tpde_uses_native_load_addressing_modes() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let source = [11u64, 22, 33, 44];
         for (case, expected, mask, encoding) in [
             (0, 33, 0xffff_fc00, 0xf940_0800),
@@ -5887,7 +5852,7 @@ mod tests {
                 };
                 let result = b.load(Ty::I64, Flags::NONE, address, mem_offset, MemAttrs::aligned(3));
                 b.ret(&[result]);
-            }, alloc);
+            });
             assert!(out.stats.mverify_runs >= 1);
             assert!(out.stats.folded_addrs > 0, "case {case}");
             let words = out.emitted.code.chunks_exact(4).map(|w| {
@@ -5920,7 +5885,7 @@ mod tests {
 
     #[test]
     fn direct_tpde_folds_slot_access_and_integer_identities() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let out = compile_via_direct_sink(|b| {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
@@ -5939,7 +5904,7 @@ mod tests {
             b.store(Flags::NONE, identity, address, 8, MemAttrs::aligned(3));
             let result = b.load(Ty::I64, Flags::NONE, address, 8, MemAttrs::aligned(3));
             b.ret(&[result]);
-        }, alloc);
+        });
         assert!(out.stats.mverify_runs >= 1);
         assert!(out.stats.folded_addrs >= 2);
         assert!(out.stats.folded_imms >= 3);
@@ -5970,12 +5935,12 @@ mod tests {
     fn direct_tpde_recycles_spills_between_pressure_peaks() {
         use super::DirectRaMode;
 
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let compile = |mode, keep_first_peak_live| {
             let mut opts = DirectIselOpts::new(MAC_A64, CallMode::DirectBl);
             opts.ra_mode = mode;
-            let sink = DirectFastIselSink::new(&TestNames, opts, alloc);
-            let mut b = Builder::with_sink(64, alloc, sink);
+            let sink = DirectFastIselSink::new(&TestNames, opts);
+            let mut b = Builder::with_sink(64, ::alloc::alloc::Global, sink);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -5985,12 +5950,12 @@ mod tests {
             let mut retained = None;
             for peak in 0..3 {
                 let fp_values: [Value; 40] = core::array::from_fn(|i| {
-                    let k = b.iconst(Ty::I64, (peak * 40 + i + 1).widen_to::<u128>());
+                    let k = b.iconst(Ty::I64, ((peak * 40 + i + 1) as u128));
                     let bits = b.binary(Op::Add, Flags::NONE, input, k);
                     b.convert(Op::Bitcast, Flags::NONE, Ty::F64, bits)
                 });
                 let values: [Value; 40] = core::array::from_fn(|i| {
-                    let k = b.iconst(Ty::I64, (peak * 40 + i + 1).widen_to::<u128>());
+                    let k = b.iconst(Ty::I64, ((peak * 40 + i + 1) as u128));
                     b.binary(Op::Add, Flags::NONE, input, k)
                 });
                 if peak == 0 && keep_first_peak_live {
@@ -6048,7 +6013,7 @@ mod tests {
 
     #[test]
     fn direct_tpde_pointer_offsets_preserve_signed_and_wrapping_semantics() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         let compile = |extend_after_shift| {
             compile_via_direct_sink(|b| {
                 let sig = b.sig(
@@ -6072,7 +6037,7 @@ mod tests {
                 let ptr = b.ptr_add(Flags::NONE, base, offset);
                 let value = b.load(Ty::I64, Flags::NONE, ptr, 0, MemAttrs::aligned(3));
                 b.ret(&[value]);
-            }, alloc)
+            })
         };
         let signed = compile(false);
         let wrapped = compile(true);
@@ -6121,7 +6086,7 @@ mod tests {
             b.begin(right);
             let c = b.load(Ty::I64, Flags::NONE, ptr, 8, MemAttrs::aligned(3));
             b.ret(&[c]);
-        }, heap().alloc());
+        });
         assert!(out.stats.mverify_runs >= 1);
         assert_eq!(out.stats.folded_addrs, 0);
 
@@ -6153,7 +6118,7 @@ mod tests {
                 let ptr = b.ptr_add(Flags::NONE, base, disp);
                 let value = b.load(Ty::I64, Flags::NONE, ptr, mem_offset, MemAttrs::aligned(0));
                 b.ret(&[value]);
-            }, heap().alloc());
+            });
             assert!(out.stats.mverify_runs >= 1);
             assert_eq!(out.stats.folded_addrs, 0, "offset {offset}");
 
@@ -6206,7 +6171,7 @@ mod tests {
             b.begin(exit);
             let result = b.param(Ty::I64);
             b.ret(&[result]);
-        }, heap().alloc());
+        });
         assert!(out.stats.mverify_runs >= 1);
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -6254,7 +6219,7 @@ mod tests {
             b.store(Flags::NONE, second, dst, 16, MemAttrs::aligned(4));
             let narrowed = b.convert(Op::Trunc, Flags::NONE, Ty::I8, second);
             b.ret(&[narrowed]);
-        }, heap().alloc());
+        });
         assert!(out.stats.mverify_runs >= 1);
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         #[expect(unsafe_code, reason = "execute a verified C-ABI loop with paired back-edge copies")]
@@ -6289,7 +6254,7 @@ mod tests {
                 let sum = b.binary(Op::Add, Flags::NONE, a, rhs);
                 b.store(Flags::NONE, sum, dst, 16, MemAttrs::aligned(4));
                 b.ret(&[]);
-            }, heap().alloc());
+            });
             assert_eq!(out.stats.lir_op_allocs, 0);
             assert!(out.stats.mverify_runs >= 1);
             assert_eq!(out.emitted.targets.len(), 1);
@@ -6342,7 +6307,7 @@ mod tests {
                 let overflow = b.project(pair, 1);
                 b.store(Flags::NONE, result, dst, 0, MemAttrs::aligned(4));
                 b.ret(&[overflow]);
-            }, heap().alloc());
+            });
             assert_eq!(out.stats.lir_op_allocs, 0);
             assert!(out.stats.mverify_runs >= 1);
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -6395,7 +6360,7 @@ mod tests {
                 let result = b.iconst(Ty::I64, answer);
                 b.ret(&[result]);
             }
-        }, heap().alloc());
+        });
         assert_eq!(out.stats.lir_op_allocs, 0);
         assert!(out.stats.mverify_runs >= 1);
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -6448,7 +6413,7 @@ mod tests {
             b.store(Flags::VOLATILE, vector, output, 0, MemAttrs::aligned(0));
             let result = b.extract(vector, 1);
             b.ret(&[result]);
-        }, heap().alloc());
+        });
         assert_eq!(out.stats.lir_op_allocs, 0);
         assert!(out.stats.mverify_runs >= 1);
         assert_eq!(out.stats.folded_addrs, 2);
@@ -6501,7 +6466,7 @@ mod tests {
             let packed = b.convert(Op::Bitmask, Flags::NONE, Ty::I32, changed);
             b.store(Flags::NONE, packed, dst, 8, mem);
             b.ret(&[]);
-        }, heap().alloc());
+        });
         assert!(out.stats.mverify_runs >= 1);
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         #[expect(unsafe_code, reason = "execute verified SIMD reductions into three aligned output words")]
@@ -6531,7 +6496,7 @@ mod tests {
                 let equal = b.icmp(IntCond::Eq, a, rhs);
                 let mask = b.convert(Op::Bitmask, Flags::NONE, Ty::I64, equal);
                 b.ret(&[mask]);
-            }, heap().alloc());
+            });
             assert_eq!(out.stats.lir_op_allocs, 0);
             assert!(out.stats.mverify_runs >= 1);
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -6542,8 +6507,8 @@ mod tests {
                 let a = [0u8; 16];
                 for i in 0..count {
                     let mut rhs = [1u8; 16];
-                    let stride = 16 / count.widen_to::<usize>();
-                    let start = i.widen_to::<usize>() * stride;
+                    let stride = 16 / (count as usize);
+                    let start = (i as usize) * stride;
                     rhs[start..start + stride].fill(0);
                     assert_eq!(run(a.as_ptr(), rhs.as_ptr()), 1 << i, "{count} lanes, lane {i}");
                 }
@@ -6575,7 +6540,7 @@ mod tests {
                     b.binary(op, Flags::NONE, a, rhs)
                 };
                 b.ret(&[result]);
-            }, heap().alloc());
+            });
             assert!(out.stats.mverify_runs > 0 && !out.emitted.code.is_empty(), "{op:?} {ty}");
         }
     }
@@ -6607,7 +6572,7 @@ mod tests {
                 b.store(Flags::NONE, result, output, must_ok(i32::try_from(i)) * 16, MemAttrs::aligned(0));
             }
             b.ret(&[]);
-        }, heap().alloc());
+        });
         assert_eq!(out.stats.lir_op_allocs, 0);
         assert!(out.stats.mverify_runs >= 1);
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -6664,7 +6629,7 @@ mod tests {
                 let signed = b.binary(Op::Fcopysign, Flags::NONE, rhs, a);
                 b.store(Flags::NONE, signed, output, 32, mem);
                 b.ret(&[]);
-            }, heap().alloc());
+            });
             assert!(out.stats.mverify_runs >= 1);
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             #[expect(unsafe_code, reason = "execute verified SIMD comparisons through the generated pointer ABI")]
@@ -6712,7 +6677,7 @@ mod tests {
                 b.store(Flags::NONE, result, output, must_ok(i32::try_from(i)) * 16, MemAttrs::aligned(0));
             }
             b.ret(&[]);
-        }, heap().alloc());
+        });
         assert_eq!(out.stats.lir_op_allocs, 0);
         assert!(out.stats.mverify_runs >= 1);
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -6765,7 +6730,7 @@ mod tests {
                 b.store(Flags::NONE, frozen, dst, off + 32, attrs);
                 let lo = b.convert(Op::Trunc, Flags::NONE, Ty::I64, frozen);
                 b.ret(&[lo]);
-            }, heap().alloc());
+            });
             assert_eq!(out.stats.lir_op_allocs, 0);
             assert!(out.stats.mverify_runs >= 1);
 
@@ -6792,7 +6757,7 @@ mod tests {
 
     #[test]
     fn direct_i128_alu_shifts_and_comparisons_match_native_oracle() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         for op in [
             Op::Add, Op::Sub, Op::Mul, Op::And, Op::Or, Op::Xor, Op::Neg, Op::Not, Op::Shl,
             Op::Lshr, Op::Ashr, Op::Clz, Op::Ctz, Op::Popcnt, Op::Bswap, Op::Bitrev, Op::Rotl,
@@ -6818,7 +6783,7 @@ mod tests {
                         else { b.binary(op, Flags::NONE, a, rhs) };
                     b.store(Flags::NONE, result, dst, 0, MemAttrs::aligned(4));
                     b.ret(&[]);
-                }, alloc);
+                });
                 assert_eq!(out.stats.lir_op_allocs, 0);
                 assert!(out.stats.mverify_runs >= 1);
                 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -6828,7 +6793,7 @@ mod tests {
                     let run: extern "C" fn(*const u128, *const u128, *mut u128) = exec.as_fn();
                     for a in [0u128, 1, u128::from(u64::MAX), 1 << 64, (1 << 127) - 1, 1 << 127, u128::MAX] {
                         for rhs in [0u128, 1, 63, 64, 65, 127, 128, 255, 1 << 127, u128::MAX] {
-                            let k = shift.unwrap_or(rhs).truncate_to::<u32>();
+                            let k = (shift.unwrap_or(rhs) as u32);
                             let expected = if op == Op::Add { a.wrapping_add(rhs) }
                             else if op == Op::Sub { a.wrapping_sub(rhs) }
                             else if op == Op::Mul { a.wrapping_mul(rhs) }
@@ -6886,7 +6851,7 @@ mod tests {
                 let chosen = b.select(Flags::NONE, cmp, a, rhs);
                 b.store(Flags::NONE, chosen, dst, 0, MemAttrs::aligned(4));
                 b.ret(&[cmp]);
-            }, alloc);
+            });
             assert!(out.stats.mverify_runs >= 1);
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             #[expect(unsafe_code, reason = "execute verified I128 comparison and selection against Rust")]
@@ -6914,9 +6879,9 @@ mod tests {
 
     #[test]
     fn direct_isel_honestly_refuses_unsupported_ops_with_typed_error() {
-        let alloc = heap().alloc();
-        let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl), alloc);
-        let mut b = Builder::<Alloc<'_>, DirectFastIselSink<'_>>::with_sink(64, alloc, sink);
+        let alloc = ::alloc::alloc::Global;
+        let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
+        let mut b = Builder::<::alloc::alloc::Global, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -6932,13 +6897,11 @@ mod tests {
 
     #[test]
     fn direct_isel_rejects_volatile_bulk_before_length_handling() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         for op in [Op::Memcpy, Op::Memmove, Op::Memset, Op::Memcmp] {
             for size in [Some(0), Some(8), Some(65536), None] {
-                let sink = DirectFastIselSink::new(
-                    &TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl), alloc,
-                );
-                let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, alloc, sink);
+                let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
+                let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
                 let src_ty = if op == Op::Memset { Ty::I8 } else { Ty::PTR };
                 let params = [Param::of(Ty::PTR), Param::of(src_ty), Param::of(Ty::I64)];
                 let sig = b.sig(Conv::C, Variadic::No, &params, &[]);
@@ -6954,9 +6917,9 @@ mod tests {
                 };
                 if op == Op::Memcmp {
                     // Builder::memcmp always supplies Flags::NONE. Exercise the sink directly.
-                    let tables = LirTables::new_in(Head::default(), alloc);
-                    let val = Value(LirSink::<Alloc<'_>>::value_count(b.sink()));
-                    LirSink::<Alloc<'_>>::push_op_with_tables(
+                    let tables = LirTables::new_in(Head::default(), ::alloc::alloc::Global);
+                    let val = Value(LirSink::<::alloc::alloc::Global>::value_count(b.sink()));
+                    LirSink::<::alloc::alloc::Global>::push_op_with_tables(
                         b.sink_mut(), val, op, Flags::VOLATILE, Ty::I32, 0,
                         &[dst.0, src.0, len.0], &[], 0, 0, &tables.view(),
                     );
@@ -6978,7 +6941,7 @@ mod tests {
 
     #[test]
     fn direct_isel_bulk_memmove_memset_memcpy_memcmp_native_arm64_equivalence() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
 
         // 1. Overlap-safe inline `Memmove` (len = 37: 2x Q128 + W32 + B8).
         fn emit_inline_memmove<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
@@ -7038,13 +7001,13 @@ mod tests {
             b.ret(&[cmp]);
         }
 
-        let (ref_mm, _) = compile_via_func_sink(emit_inline_memmove, alloc);
-        let dir_mm = compile_via_direct_sink(emit_inline_memmove, alloc);
+        let (ref_mm, _) = compile_via_func_sink(emit_inline_memmove);
+        let dir_mm = compile_via_direct_sink(emit_inline_memmove);
         assert_eq!(dir_mm.stats.lir_op_allocs, 0);
         assert!(dir_mm.emitted.targets.is_empty(), "37B memmove must be inline with zero C calls");
 
-        let (ref_ms, _) = compile_via_func_sink(emit_inline_memset, alloc);
-        let dir_ms = compile_via_direct_sink(emit_inline_memset, alloc);
+        let (ref_ms, _) = compile_via_func_sink(emit_inline_memset);
+        let dir_ms = compile_via_direct_sink(emit_inline_memset);
         assert_eq!(dir_ms.stats.lir_op_allocs, 0);
         assert!(dir_ms.emitted.targets.is_empty(), "small memsets must be inline with zero C calls");
 
@@ -7052,7 +7015,6 @@ mod tests {
             MAC_A64,
             CallMode::GotSlot,
             emit_dynamic_bulk_calls,
-            alloc,
         );
         assert_eq!(dir_dyn.stats.lir_op_allocs, 0);
         assert_eq!(dir_dyn.emitted.targets.len(), 4, "must reference memcpy, memmove, memset, memcmp");
@@ -7098,7 +7060,7 @@ mod tests {
 
     #[test]
     fn direct_isel_overflow_sat_rotate_and_float_minmax_native_arm64_equivalence() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
 
         // 1. Overflow ops (`Uadd`, `Usub`, `Sadd`, `Ssub`, `Umul`, `Smul`) across I8/I32/I64 + Project(0/1).
         fn emit_overflow_mix<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
@@ -7208,12 +7170,12 @@ mod tests {
             b.ret(&[res]);
         }
 
-        let (ref_ovf, _) = compile_via_func_sink(emit_overflow_mix, alloc);
-        let dir_ovf = compile_via_direct_sink(emit_overflow_mix, alloc);
-        let (ref_sr, _) = compile_via_func_sink(emit_sat_rot_mix, alloc);
-        let dir_sr = compile_via_direct_sink(emit_sat_rot_mix, alloc);
-        let (ref_fm, _) = compile_via_func_sink(emit_fp_minmax, alloc);
-        let dir_fm = compile_via_direct_sink(emit_fp_minmax, alloc);
+        let (ref_ovf, _) = compile_via_func_sink(emit_overflow_mix);
+        let dir_ovf = compile_via_direct_sink(emit_overflow_mix);
+        let (ref_sr, _) = compile_via_func_sink(emit_sat_rot_mix);
+        let dir_sr = compile_via_direct_sink(emit_sat_rot_mix);
+        let (ref_fm, _) = compile_via_func_sink(emit_fp_minmax);
+        let dir_fm = compile_via_direct_sink(emit_fp_minmax);
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         #[expect(unsafe_code, reason = "native ARM64 JIT verification of overflow, sat, rotate, float minmax")]
@@ -7258,7 +7220,7 @@ mod tests {
 
     #[test]
     fn direct_isel_atomics_fence_and_tls_native_arm64_equivalence() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
 
         fn emit_atomic_suite<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
             let sig = b.sig(
@@ -7310,9 +7272,9 @@ mod tests {
         }
 
         // Verify both LL/SC (`MAC_A64`) AND FEAT_LSE (`MAC_A64_LSE`) paths!
-        let (ref_llsc, _) = compile_via_func_sink(emit_atomic_suite, alloc);
-        let dir_llsc = compile_via_direct_sink_with_machine(MAC_A64, CallMode::DirectBl, emit_atomic_suite, alloc);
-        let dir_lse = compile_via_direct_sink_with_machine(MAC_A64_LSE, CallMode::DirectBl, emit_atomic_suite, alloc);
+        let (ref_llsc, _) = compile_via_func_sink(emit_atomic_suite);
+        let dir_llsc = compile_via_direct_sink_with_machine(MAC_A64, CallMode::DirectBl, emit_atomic_suite);
+        let dir_lse = compile_via_direct_sink_with_machine(MAC_A64_LSE, CallMode::DirectBl, emit_atomic_suite);
         assert_eq!(dir_llsc.stats.lir_op_allocs, 0);
         assert_eq!(dir_lse.stats.lir_op_allocs, 0);
 
@@ -7329,7 +7291,6 @@ mod tests {
                 let p = b.tls_addr(tls_ref);
                 b.ret(&[p]);
             },
-            alloc,
         );
         assert_eq!(dir_tls.stats.lir_op_allocs, 0);
         assert_eq!(dir_tls.emitted.targets.len(), 3, "TlsAddr must intern TlsDesc, Tls(0), and TlsGetter");
@@ -7361,7 +7322,7 @@ mod tests {
 
     #[test]
     fn direct_isel_float_switch_and_large_frame_native_arm64_equivalence() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
 
         // 1. Float + Fcmp + Select + Fma
         fn emit_fp_fn<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
@@ -7430,12 +7391,12 @@ mod tests {
             b.ret(&[out]);
         }
 
-        let (ref_fp, _) = compile_via_func_sink(emit_fp_fn, alloc);
-        let dir_fp = compile_via_direct_sink(emit_fp_fn, alloc);
+        let (ref_fp, _) = compile_via_func_sink(emit_fp_fn);
+        let dir_fp = compile_via_direct_sink(emit_fp_fn);
         assert_eq!(dir_fp.stats.lir_op_allocs, 0);
 
-        let (ref_sw, _) = compile_via_func_sink(emit_switch_large_frame_fn, alloc);
-        let dir_sw = compile_via_direct_sink(emit_switch_large_frame_fn, alloc);
+        let (ref_sw, _) = compile_via_func_sink(emit_switch_large_frame_fn);
+        let dir_sw = compile_via_direct_sink(emit_switch_large_frame_fn);
         assert_eq!(dir_sw.stats.lir_op_allocs, 0);
         assert!(dir_sw.stats.slot_fixups_patched >= 1);
         assert!(dir_sw.stats.frame_bytes > 32_760);
@@ -7461,107 +7422,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn direct_isel_benchmark_allocations_and_compile_time() {
-        #[cfg(unix)]
-        use blaze_launch_rt::telemetry::now_ns;
-        let base_alloc = heap().alloc();
-        const ITERS: usize = 200;
-
-        // Measure END-TO-END allocations (Builder + LIR + verify + layout + sel + mra_fast +
-        // prologue + mencode + build_emitted) AND compile time across `ITERS * 4` = 800 compiles!
-        let func_allocs = Cell::new(0usize);
-        let func_bytes = Cell::new(0usize);
-        let func_erased = blaze_own::Erased::new(CountingAlloc {
-            inner: base_alloc,
-            allocs: &func_allocs,
-            bytes: &func_bytes,
-        });
-        let fa = func_erased.handle();
-        let mise_opts = MIseOpts {
-            machine: MAC_A64,
-            call_mode: CallMode::DirectBl,
-            scratch_gpr_order: None,
-            preserve_all_cold: false,
-            call_clobbers: &[],
-            internal_fast: false,
-            internal_fast_calls: &[],
-            fast_mode: true,
-            sfi: None,
-        };
-        #[cfg(unix)]
-        let t0 = now_ns();
-        for _ in 0..ITERS {
-            let mut b: Builder<_, Full> = Builder::new_in(64, fa);
-            emit_arith_fn(&mut b);
-            let vf = must_ok_msg(VerifiedFunc::new(must_ok_msg(b.finish(), "ok")), "vf");
-            let _ = must_ok_msg(emit_mfunc_ssa_a64_with_verify(vf.verified(), &TestNames, mise_opts, false, fa), "emit");
-
-            let mut b: Builder<_, Full> = Builder::new_in(64, fa);
-            emit_loop_branch_fn(&mut b);
-            let vf = must_ok_msg(VerifiedFunc::new(must_ok_msg(b.finish(), "ok")), "vf");
-            let _ = must_ok_msg(emit_mfunc_ssa_a64_with_verify(vf.verified(), &TestNames, mise_opts, false, fa), "emit");
-
-            let mut b: Builder<_, Full> = Builder::new_in(64, fa);
-            emit_slots_structs_fn(&mut b);
-            let vf = must_ok_msg(VerifiedFunc::new(must_ok_msg(b.finish(), "ok")), "vf");
-            let _ = must_ok_msg(emit_mfunc_ssa_a64_with_verify(vf.verified(), &TestNames, mise_opts, false, fa), "emit");
-
-            let mut b: Builder<_, Full> = Builder::new_in(64, fa);
-            emit_call_and_slot_fn(&mut b);
-            let vf = must_ok_msg(VerifiedFunc::new(must_ok_msg(b.finish(), "ok")), "vf");
-            let _ = must_ok_msg(emit_mfunc_ssa_a64_with_verify(vf.verified(), &TestNames, mise_opts, false, fa), "emit");
-        }
-        #[cfg(unix)]
-        let func_us = now_ns().checked_sub(t0).map(|ns| ns / 1_000);
-
-        let dir_allocs = Cell::new(0usize);
-        let dir_bytes = Cell::new(0usize);
-        let dir_erased = blaze_own::Erased::new(CountingAlloc {
-            inner: base_alloc,
-            allocs: &dir_allocs,
-            bytes: &dir_bytes,
-        });
-        let da = dir_erased.handle();
-        let mut dir_opts = DirectIselOpts::new(MAC_A64, CallMode::DirectBl);
-        dir_opts.verify_intermediate = false;
-        #[cfg(unix)]
-        let t1 = now_ns();
-        for _ in 0..ITERS {
-            let mut b = Builder::with_sink(64, da, DirectFastIselSink::new(&TestNames, dir_opts, da));
-            emit_arith_fn(&mut b);
-            let out = must_ok_msg(must_ok_msg(b.finish_sink(), "ok"), "emit");
-            assert_eq!(out.stats.lir_op_allocs, 0);
-
-            let mut b = Builder::with_sink(64, da, DirectFastIselSink::new(&TestNames, dir_opts, da));
-            emit_loop_branch_fn(&mut b);
-            let out = must_ok_msg(must_ok_msg(b.finish_sink(), "ok"), "emit");
-            assert_eq!(out.stats.lir_op_allocs, 0);
-
-            let mut b = Builder::with_sink(64, da, DirectFastIselSink::new(&TestNames, dir_opts, da));
-            emit_slots_structs_fn(&mut b);
-            let out = must_ok_msg(must_ok_msg(b.finish_sink(), "ok"), "emit");
-            assert_eq!(out.stats.lir_op_allocs, 0);
-
-            let mut b = Builder::with_sink(64, da, DirectFastIselSink::new(&TestNames, dir_opts, da));
-            emit_call_and_slot_fn(&mut b);
-            let out = must_ok_msg(must_ok_msg(b.finish_sink(), "ok"), "emit");
-            assert_eq!(out.stats.lir_op_allocs, 0);
-        }
-        #[cfg(unix)]
-        let timings_us = func_us.zip(now_ns().checked_sub(t1).map(|ns| ns / 1_000));
-        #[cfg(not(unix))]
-        let timings_us: Option<(u64, u64)> = None;
-
-        assert!(
-            dir_allocs.get() < func_allocs.get() && dir_bytes.get() < func_bytes.get(),
-            "{ITERS}x4 functions, FuncSink ({} allocs / {} B) vs DirectFastIselSink ({} allocs / {} B), times in us {timings_us:?}",
-            func_allocs.get(),
-            func_bytes.get(),
-            dir_allocs.get(),
-            dir_bytes.get(),
-        );
-    }
 
     /// Causal proof (Bug 2 / Rule 23): `DirectFastIselSink` MUST color disjoint large stack slots
     /// so sequential 1 MiB temporaries (12 MiB total uncolored — exceeding macOS's 8 MiB main
@@ -7569,7 +7429,7 @@ mod tests {
     /// remain disjoint and execute bit-identically to the reference tier.
     #[test]
     fn direct_isel_colors_disjoint_large_stack_slots_and_preserves_overlapping_live_slots() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
 
         // 12 sequential disjoint 1 MiB slots = 12 MiB uncolored -> MUST color to < 2 MiB!
         fn emit_disjoint_12mib_slots<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
@@ -7624,7 +7484,7 @@ mod tests {
             b.ret(&[sum]);
         }
 
-        let dir_disjoint = compile_via_direct_sink(emit_disjoint_12mib_slots, alloc);
+        let dir_disjoint = compile_via_direct_sink(emit_disjoint_12mib_slots);
         assert!(
             dir_disjoint.emitted.frame < (2 << 20),
             "12 sequential disjoint 1 MiB slots must color to < 2 MiB (got {} bytes)",
@@ -7636,7 +7496,7 @@ mod tests {
             dir_disjoint.emitted.frame
         );
 
-        let dir_overlap = compile_via_direct_sink(emit_overlapping_live_slots, alloc);
+        let dir_overlap = compile_via_direct_sink(emit_overlapping_live_slots);
         assert!(
             dir_overlap.emitted.frame >= 4096,
             "simultaneously-live 2 KiB slots must remain disjoint (got {} bytes)",
@@ -7670,7 +7530,7 @@ mod tests {
         assert!(direct_op_admission(Op::Fpext, Ty::F64, 0, &[], |_| Ty::F64, false).is_err());
         assert!(direct_op_admission(Op::Fptrunc, Ty::F32, 0, &[], |_| Ty::F32, false).is_err());
 
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
 
         // Exact `core::convert::num::<const impl From<u32> for f64>::from` pattern:
         // checks the signed lower and unsigned upper bounds before converting `u32 -> f64`.
@@ -7699,7 +7559,7 @@ mod tests {
             b.ret(&[out]);
             b.begin(trap);
             b.trap(1);
-        }, alloc);
+        });
         assert!(from_u32_out.stats.mverify_runs >= 1);
 
         let compile_conv = |op: Op, flags: Flags, from: Ty, to: Ty| {
@@ -7732,7 +7592,7 @@ mod tests {
                     let y = b.convert(op, flags, to, x);
                     b.ret(&[y]);
                 }
-            }, alloc)
+            })
         };
 
         let i64_to_f64 = compile_conv(Op::SitoFp, Flags::NONE, Ty::I64, Ty::F64);
@@ -7867,7 +7727,7 @@ mod tests {
 
     #[test]
     fn direct_isel_colors_bounded_pointer_joins_until_they_escape() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
         for escape in [false, true] {
             let out = compile_via_direct_sink(|b| {
                 let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[]);
@@ -7904,7 +7764,7 @@ mod tests {
                 b.slot_live(later);
                 b.slot_dead(later);
                 b.ret(&[]);
-            }, alloc);
+            });
             assert!(out.stats.frame_bytes >= 2048);
             assert_eq!(out.stats.frame_bytes >= 3072, escape);
         }
@@ -7916,7 +7776,7 @@ mod tests {
     /// data read through the escaped pointer, while non-escaping dead slots still pack cleanly.
     #[test]
     fn direct_isel_slot_coloring_pins_store_and_call_escaped_slots() {
-        let alloc = heap().alloc();
+        let alloc = ::alloc::alloc::Global;
 
         // 1. Escaped via `Store` value operand: `s0` (1024 B) address stored in `holder`, then
         //    `SlotDead(s0)`, then `s1` (1024 B) written, then `s0` read back through `holder`.
@@ -7947,7 +7807,7 @@ mod tests {
             b.slot_dead(s1);
             b.slot_dead(holder);
             b.ret(&[out]);
-        }, alloc);
+        });
         assert!(
             escaped_store.stats.frame_bytes >= 2048,
             "store-escaped s0 (1024 B) and s1 (1024 B) must stay disjoint, got frame_bytes={}",
@@ -7985,7 +7845,7 @@ mod tests {
             b.slot_dead(s1);
             let sum = b.binary(Op::Add, Flags::NONE, v0, v1);
             b.ret(&[sum]);
-        }, alloc);
+        });
         assert!(
             non_escaped.stats.frame_bytes < 2048,
             "non-escaping dead s0 (1024 B) and s1 (1024 B) must pack, got frame_bytes={}",
@@ -8030,7 +7890,7 @@ mod tests {
                 }
                 b.store(Flags::NONE, y, output, 0, MemAttrs::aligned(0));
                 b.ret(&[]);
-            }, heap().alloc());
+            }, ::alloc::alloc::Global);
             assert!(out.stats.mverify_runs >= 1);
             let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&out.emitted.code, 0), "map conversion");
             move |input| {

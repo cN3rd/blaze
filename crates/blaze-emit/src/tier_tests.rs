@@ -23,9 +23,7 @@ use blaze_code::record::{Space, Symbol, Target};
 use blaze_launch_rt::exec::Executable;
 use blaze_lir::eval::{self, Outcome, Val};
 use blaze_lir::{Block, Value, View};
-use blaze_own::Alloc;
-use blaze_own::LinearGuard;
-use blaze_own::cap::{BTreeMap, String};
+use alloc::{collections::BTreeMap, string::String};
 use blaze_sim::{Broke, Config, Tape};
 use blaze_tier::record::{encoded, place, read, seal};
 use blaze_tier::{
@@ -49,7 +47,7 @@ mod own_data;
 mod thread_locals;
 
 /// A record emitter as the harness calls it.
-type TierFn = for<'a> fn(View<'_>, &dyn Names, Machine, Alloc<'a>) -> Result<Emitted<'a>, RecordEmitError>;
+type TierFn = fn(View<'_>, &dyn Names, Machine) -> Result<Emitted, RecordEmitError>;
 
 /// One row of the tier list.
 struct Row {
@@ -73,9 +71,9 @@ fn host_arm64() -> Machine {
     }
 }
 
-fn emit_fast<'a>(func: View<'_>, names: &dyn Names, machine: Machine, alloc: Alloc<'a>) -> Result<Emitted<'a>, RecordEmitError> {
+fn emit_fast(func: View<'_>, names: &dyn Names, machine: Machine) -> Result<Emitted, RecordEmitError> {
     let verified = must_ok_msg(blaze_lir::verify(func), "the harness's function is LIR");
-    emit_opt_record_with_profile(verified, names, &names.routines(), machine, EmitProfile::Fast, &[], alloc)
+    emit_opt_record_with_profile(verified, names, &names.routines(), machine, EmitProfile::Fast, &[])
         .map(|(record, _, _)| record)
 }
 
@@ -133,10 +131,10 @@ fn import_word_offset(skip: usize, relro_len: usize) -> usize {
 /// `e` sealed, encoded, read back and placed by the one new placer into executable memory: its
 /// code where it runs (a mapping's start, page-aligned), its relro part at its record's
 /// alignment in the data after it.
-fn placed(e: Emitted<'static>, tier: TierName) -> Result<Executable, Broke> {
+fn placed(e: Emitted, tier: TierName) -> Result<Executable, Broke> {
     let name = tier.as_str();
     let sealed = seal(e).map_err(|error| Broke::Oracle(format!("the {name} tier's record does not seal: {error}")))?;
-    let bytes = encoded(&sealed, Alloc::global());
+    let bytes = encoded(&sealed);
     let view = read(bytes.as_slice()).map_err(|error| Broke::Oracle(format!("the {name} tier's record does not read back: {error}")))?;
     let relro_len = view.relro().len();
     let align = 1usize << view.relro_align();
@@ -154,40 +152,7 @@ fn placed(e: Emitted<'static>, tier: TierName) -> Result<Executable, Broke> {
     Ok(exec)
 }
 
-fn free_reason( why: String) {
-    drop(why);
-}
 
-/// A cap string with its teardown attached, suitable for generic ordered-map keys.
-struct Reason(String);
-
-impl Reason {
-    fn as_str(&self) -> &str {
-        self.0.as_str()
-    }
-}
-
-impl PartialEq for Reason {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_str() == other.as_str()
-    }
-}
-
-impl Eq for Reason {}
-
-impl PartialOrd for Reason {
-    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Reason {
-    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
-        self.as_str().cmp(other.as_str())
-    }
-}
-
-type GuardedTally = Tally;
 
 /// What a run could not compare, and what it did: per tier, and per (who, reason).
 struct Tally {
@@ -195,34 +160,23 @@ struct Tally {
     cases: u32,
     compared: BTreeMap<TierName, u32>,
     /// `(who, reason)`: "the evaluator" for a program no tier was compared on, else the tier.
-    not: BTreeMap<(&'static str, Reason), u32>,
+    not: BTreeMap<(&'static str, String), u32>,
 }
 
 /// Who a program no tier was compared on is counted under.
 const EVALUATOR: &str = "the evaluator";
 
 impl Tally {
-    fn new() -> GuardedTally {
+    fn new() -> Tally {
         Tally { cases: 0, compared: BTreeMap::new(), not: BTreeMap::new() }
     }
 
     fn not_compared(&mut self, who: &'static str, why: String) {
-        let key = (who, Reason(why));
-        { let alloc = Alloc::global();
-            if let Some(count) = self.not.get_mut(&key) {
-                *count += 1;
-            } else {
-                self.not.insert(key, 1, alloc);
-            }
-        }
+        *self.not.entry((who, why)).or_default() += 1;
     }
 
     fn compared(&mut self, tier: TierName) {
-        if let Some(count) = self.compared.get_mut(&tier) {
-            *count += 1;
-        } else {
-            { let alloc = Alloc::global(); self.compared.insert(tier, 1, alloc); }
-        }
+        *self.compared.entry(tier).or_default() += 1;
     }
 
     fn compared_of(&self, tier: TierName) -> u32 {
@@ -241,69 +195,41 @@ impl Tally {
             println!("  {}: compared {} of {}", row.name.as_str(), self.compared_of(row.name), self.cases);
         }
         for ((who, why), n) in self.not.iter() {
-            println!("  not compared, {who}: {n} x {}", why.as_str());
+            println!("  not compared, {who}: {n} x {why}");
         }
     }
 }
 
-impl Tally {
-    
-    fn free(self) {
-        let Tally { compared, not, .. } = self;
-        { let alloc = Alloc::global();
-            compared.free(alloc);
-            not.free(alloc);
-        }
-    }
-}
-
-struct ReasonWriter<'a> {
-    text: &'a mut String,
-    alloc: Alloc<'static>,
-}
-
-impl core::fmt::Write for ReasonWriter<'_> {
-    fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        { let alloc = self.alloc; self.text.push_str(text); }
-        Ok(())
-    }
-}
-
-fn reason_text(args: core::fmt::Arguments<'_>) -> String {
-    let mut text = String::new();
-    must_ok_msg(core::fmt::write(&mut ReasonWriter { text: &mut text, alloc: Alloc::global() }, args), "format reason");
-    text
-}
 
 /// A tier's refusal as its count's reason: the reason without the instruction's number, so one
 /// form is one line.
 fn reason(error: RecordEmitError) -> String {
     if let RecordEmitError::Emit(EmitError::Selector { error: TierError::Refused { what, .. }, .. }) = &error {
-        return reason_text(format_args!("refused: {what}"));
+        return format!("refused: {what}");
     }
-    reason_text(format_args!("{error}"))
+    format!("{error}")
 }
 
 /// The evaluator's answer on `args`, or why the program is not compared.
 fn evaluated(view: View<'_>, args: &[Val]) -> Result<u64, String> {
-    match eval::run_in(view, args, FUEL, Alloc::global()) {
-        Err(why) => Err(reason_text(format_args!("refused: {why}"))),
+    match eval::run_in(view, args, FUEL, ::alloc::alloc::Global) {
+        Err(why) => Err(format!("refused: {why}")),
         Ok(Outcome::Returned(values)) => match values.first() {
             Some(Val::Int(it)) => Ok(low_u64(*it)),
             None | Some(Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }) =>
-                Err({ let alloc = Alloc::global(); core::convert::identity::<&str>("a return other than one integer").into() }),
+                Err("a return other than one integer".into()),
         },
         // A trap stops this process; traps are run in a child (tests.rs `traps_stop_with_sigtrap`).
-        Ok(Outcome::Trapped(_)) => Err({ let alloc = Alloc::global(); core::convert::identity::<&str>("the run traps").into() }),
-        Ok(Outcome::Undefined { why, .. }) => Err(reason_text(format_args!("undefined behaviour: {why}"))),
-        Ok(Outcome::OutOfFuel) => Err({ let alloc = Alloc::global(); core::convert::identity::<&str>("out of fuel").into() }),
+        Ok(Outcome::Trapped(_)) => Err("the run traps".into()),
+        Ok(Outcome::Undefined { why, .. }) => Err(format!("undefined behaviour: {why}")),
+        Ok(Outcome::OutOfFuel) => Err("out of fuel".into()),
     }
 }
 
 /// One generated program run by every tier as machine code and by the
 /// evaluator: equal returns, or the case is broken. What it could not compare goes to `tally`.
 #[cfg(target_arch = "aarch64")]
-fn tiers_agree(tape: &Tape, machine: Machine, tally: &RefCell<GuardedTally>) -> Result<(), Broke> {
+fn tiers_agree(tape: &Tape, machine: Machine, tally: &RefCell<Tally>) -> Result<(), Broke> {
     let program = blaze_lir::random::flat(tape, &blaze_lir::random::BASELINE, std::alloc::Global)
         .map_err(|why| Broke::Harness(format!("a generated program does not build: {why:?}")))?;
     let view = program.func().view();
@@ -326,7 +252,7 @@ fn tiers_agree(tape: &Tape, machine: Machine, tally: &RefCell<GuardedTally>) -> 
     }
     for row in TIERS.iter() {
         let name = row.name.as_str();
-        let emitted = match (row.emit)(view, &Nameless, machine, Alloc::global()) {
+        let emitted = match (row.emit)(view, &Nameless, machine) {
             Ok(emitted) => emitted,
             Err(error) if row.covers_the_generator => {
                 return Err(Broke::Oracle(format!(
@@ -393,7 +319,7 @@ fn sum_agrees_in_every_tier() {
     let ns = [0u64, 1, 2, 10, 1000, 65_537];
     for row in TIERS.iter() {
         let name = row.name.as_str();
-        let emitted = match (row.emit)(view, &Nameless, machine, Alloc::global()) {
+        let emitted = match (row.emit)(view, &Nameless, machine) {
             Ok(emitted) => emitted,
             Err(error) => panic!("the {name} tier refused sum: {error}"),
         };
@@ -405,8 +331,7 @@ fn sum_agrees_in_every_tier() {
             let want = match evaluated(view, &[Val::Int(u128::from(n))]) {
                 Ok(want) => want,
                 Err(why) => {
-                    let why = why;
-                    panic!("the evaluator did not answer sum({n}): {}", why.as_str());
+                    panic!("the evaluator did not answer sum({n}): {why}");
                 }
             };
             assert_eq!(run::call(&exec, [n, 0, 0, 0]), want, "the {name} tier's sum({n})");
@@ -420,7 +345,7 @@ fn sum_agrees_in_every_tier() {
 fn fast_emits_x86_64_record() {
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: 0 };
     let func = sum_func();
-    let emitted = must_ok(emit_fast(func.view(), &Nameless, machine, Alloc::global()));
+    let emitted = must_ok(emit_fast(func.view(), &Nameless, machine));
     assert!(!emitted.code.is_empty());
     assert!(must_ok(seal(emitted)).is_x86_64());
 }

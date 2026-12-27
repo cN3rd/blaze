@@ -9,7 +9,6 @@ use blaze_code::record::{Space, Symbol, Target};
 use blaze_launch_rt::exec::Executable;
 use blaze_lir::legalize::{LegalizeError, SoftFloat};
 use blaze_lir::{Flags, Op, Ty};
-use blaze_own::Alloc;
 use blaze_tier::record::{encoded, place, read, seal};
 use blaze_tier::{Emitted, Machine, Named, Names, Outside, RoutinePlaces};
 
@@ -79,9 +78,9 @@ fn isa(machine: Machine) -> Isa {
 }
 
 /// `e` sealed and encoded: the bytes two records are compared by.
-fn bytes(e: Emitted<'static>, what: &str) -> blaze_tier::record::RecordBytes<'static> {
+fn bytes(e: Emitted, what: &str) -> blaze_tier::record::RecordBytes<'static> {
     let sealed = seal(e).unwrap_or_else(|error| panic!("{what}: the record does not seal: {error}"));
-    encoded(&sealed, Alloc::global())
+    encoded(&sealed)
 }
 
 /// The run's answers: the poll page and `__addtf3` by their C names, the routine through one
@@ -152,12 +151,12 @@ fn both_emitters_use_the_supplied_routine_table() {
     let func = add();
     let verified = must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR");
     let names = Quad::all();
-    let alloc = Alloc::global();
+    let alloc = ::alloc::alloc::Global;
     let emit_fast = |names: &Quad| {
-        emit_opt_record_with_profile(verified, names, &names.routines, machine, EmitProfile::Fast, &[], alloc)
+        emit_opt_record_with_profile(verified, names, &names.routines, machine, EmitProfile::Fast, &[])
             .map(|(record, _, called)| (record, called))
     };
-    let emit_cell = |names: &Quad| emit_record(verified, names, &names.routines, isa(machine), alloc);
+    let emit_cell = |names: &Quad| emit_record(verified, names, &names.routines, isa(machine));
     for (name, made) in [("Fast", emit_fast(&names)), ("cell emitter", emit_cell(&names))] {
         let (record, called) = made.unwrap_or_else(|error| panic!("{name} refused the bound f128 add: {error}"));
         assert!(called.iter().eq([SoftFloat::AddTf3]), "{name} calls __addtf3 only: {called:?}");

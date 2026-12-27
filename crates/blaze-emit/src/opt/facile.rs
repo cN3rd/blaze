@@ -24,10 +24,6 @@
 //! The model owns the machine-IR dependency and fusion facts consumed by the
 //! scheduler. It depends on mfunc, blaze_tier target descriptors and blaze_own.
 
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
-use blaze_own::blaze_int::idx as to_idx_u32;
-use blaze_own::cap::BrandedVec;
 use blaze_tier::{Machine, Os};
 
 use super::mfunc::{
@@ -1410,9 +1406,9 @@ fn karp_max_cycle_mean_mc(adj: &[[i32; MAX_REC_NODES]; MAX_REC_NODES], m: usize)
     Some(best_mc)
 }
 
-fn copy_operands<'a>(func: &'a MFunc<'_>, op: MOp) -> &'a [(MReg, MReg)] {
+fn copy_operands<'a>(func: &'a MFunc, op: MOp) -> &'a [(MReg, MReg)] {
     if let MOp::ParallelCopy { start, len } = op {
-        let start = to_idx_u32(start);
+        let start = start as usize;
         let end = start.saturating_add(usize::from(len)).min(func.copy_pairs.len());
         return func.copy_pairs.get(start..end).unwrap_or(&[]);
     }
@@ -1420,14 +1416,14 @@ fn copy_operands<'a>(func: &'a MFunc<'_>, op: MOp) -> &'a [(MReg, MReg)] {
 }
 
 fn analyze_indexed_ops(
-    func: &MFunc<'_>,
+    func: &MFunc,
     inst_indices: &[usize],
     is_loop: bool,
     target: FacileTarget,
 ) -> FacileCostVector {
-    BrandedAlloc::scope(func.allocator(), |alloc| {
-        analyze_graph(func, inst_indices, is_loop, target, alloc)
-    }).unwrap_or(FacileCostVector {
+    (|| {
+        analyze_graph(func, inst_indices, is_loop, target)
+    })().unwrap_or(FacileCostVector {
         // Reserve saturated costs for an inconsistent internal graph. The
         // Pareto gate rejects this value for either side of a comparison.
         t_loop_millicycles: u32::MAX,
@@ -1440,11 +1436,10 @@ fn analyze_indexed_ops(
 }
 
 fn analyze_graph(
-    func: &MFunc<'_>,
+    func: &MFunc,
     inst_indices: &[usize],
     is_loop: bool,
     target: FacileTarget,
-    alloc: &BrandedAlloc<'_, Alloc<'_>>,
 ) -> Option<FacileCostVector> {
     let n = inst_indices.len().min(FACILE_MAX_INSTS);
     if n == 0 {
@@ -1539,7 +1534,7 @@ fn analyze_graph(
     }).sum::<usize>();
     let mut stack_events = [(0u32, 0u8, false); 7 * FACILE_MAX_INSTS];
     let overflow_len = if capacity > stack_events.len() { capacity } else { 0 };
-    let mut overflow = BrandedVec::from_elem_in(alloc, (0u32, 0u8, false), overflow_len);
+    let mut overflow = ::alloc::vec![(0u32, 0u8, false); overflow_len];
     let events = if overflow_len == 0 {
         stack_events.get_mut(..capacity)?
     } else {
@@ -1634,7 +1629,7 @@ fn analyze_graph(
         // Physical GPR RAW edges from most recent defs.
         let mut g_uses = iv.regs.phys_gpr_uses;
         while g_uses != 0 {
-            let r = to_idx_u32(g_uses.trailing_zeros());
+            let r = g_uses.trailing_zeros() as usize;
             g_uses &= g_uses - 1;
             if let Some(u) = last_gpr_def.get(r).copied()? {
                 *d0_reg_succs.get_mut(u)? |= 1u128 << v;
@@ -1643,7 +1638,7 @@ fn analyze_graph(
         // Physical FP/SIMD RAW edges from most recent defs.
         let mut f_uses = iv.regs.phys_fp_uses;
         while f_uses != 0 {
-            let r = to_idx_u32(f_uses.trailing_zeros());
+            let r = f_uses.trailing_zeros() as usize;
             f_uses &= f_uses - 1;
             if let Some(u) = last_fp_def.get(r).copied()? {
                 *d0_reg_succs.get_mut(u)? |= 1u128 << v;
@@ -1691,13 +1686,13 @@ fn analyze_graph(
         // Update most recent defs after recording uses.
         let mut g_defs = iv.regs.phys_gpr_defs;
         while g_defs != 0 {
-            let r = to_idx_u32(g_defs.trailing_zeros());
+            let r = g_defs.trailing_zeros() as usize;
             g_defs &= g_defs - 1;
             *last_gpr_def.get_mut(r)? = Some(v);
         }
         let mut f_defs = iv.regs.phys_fp_defs;
         while f_defs != 0 {
-            let r = to_idx_u32(f_defs.trailing_zeros());
+            let r = f_defs.trailing_zeros() as usize;
             f_defs &= f_defs - 1;
             *last_fp_def.get_mut(r)? = Some(v);
         }
@@ -1720,7 +1715,7 @@ fn analyze_graph(
 
         let mut rmask = d0_reg_succs.get(u).copied()?;
         while rmask != 0 {
-            let v = to_idx_u32(rmask.trailing_zeros());
+            let v = rmask.trailing_zeros() as usize;
             rmask &= rmask - 1;
             let edge_w = if v == u + 1 && fused_zero_edge.get(v).copied()? { 0 } else { u_lat };
             let cand = u_start.saturating_add(edge_w);
@@ -1729,7 +1724,7 @@ fn analyze_graph(
         }
         let mut mmask = d0_mem_succs.get(u).copied()?;
         while mmask != 0 {
-            let v = to_idx_u32(mmask.trailing_zeros());
+            let v = mmask.trailing_zeros() as usize;
             mmask &= mmask - 1;
             let cand = u_start.saturating_add(u32::from(fwd_lat));
             let best = crit_start.get_mut(v)?;
@@ -1754,7 +1749,7 @@ fn analyze_graph(
             let iv = infos.get(v).copied()?;
             let mut g_up = iv.regs.phys_gpr_uses & !killed_gpr;
             while g_up != 0 {
-                let r = to_idx_u32(g_up.trailing_zeros());
+                let r = g_up.trailing_zeros() as usize;
                 g_up &= g_up - 1;
                 if let Some(u) = last_gpr_def.get(r).copied()? {
                     *d1_reg_succs.get_mut(u)? |= 1u128 << v;
@@ -1762,7 +1757,7 @@ fn analyze_graph(
             }
             let mut f_up = iv.regs.phys_fp_uses & !killed_fp;
             while f_up != 0 {
-                let r = to_idx_u32(f_up.trailing_zeros());
+                let r = f_up.trailing_zeros() as usize;
                 f_up &= f_up - 1;
                 if let Some(u) = last_fp_def.get(r).copied()? {
                     *d1_reg_succs.get_mut(u)? |= 1u128 << v;
@@ -1811,8 +1806,8 @@ fn analyze_graph(
             mem_targets |= d1_mem_succs.get(u).copied()?;
         }
         let all_targets = reg_targets | mem_targets;
-        let exact_all = to_idx_u32(all_targets.count_ones()) <= MAX_REC_NODES;
-        let exact_reg = to_idx_u32(reg_targets.count_ones()) <= MAX_REC_NODES;
+        let exact_all = (all_targets.count_ones() as usize) <= MAX_REC_NODES;
+        let exact_reg = (reg_targets.count_ones() as usize) <= MAX_REC_NODES;
         let mut targets = if exact_all { all_targets } else { reg_targets };
         if !exact_reg {
             // A register-only backedge costs its producer's latency (at least one).
@@ -1835,7 +1830,7 @@ fn analyze_graph(
         let mut inst_to_node = [u8::MAX; FACILE_MAX_INSTS];
         let mut m = 0usize;
         while exact_reg && targets != 0 {
-            let tgt = to_idx_u32(targets.trailing_zeros());
+            let tgt = targets.trailing_zeros() as usize;
             targets &= targets - 1;
             let Ok(node) = u8::try_from(m) else { return None };
             *inst_to_node.get_mut(tgt)? = node;
@@ -1866,7 +1861,7 @@ fn analyze_graph(
                     let u_lat = i32::from(infos.get(u).copied()?.lat);
                     let mut rmask = d0_reg_succs.get(u).copied()?;
                     while rmask != 0 {
-                        let v = to_idx_u32(rmask.trailing_zeros());
+                        let v = rmask.trailing_zeros() as usize;
                         rmask &= rmask - 1;
                         let edge_w = if v == u + 1 && fused_zero_edge.get(v).copied()? { 0 } else { u_lat };
                         if dr >= 0 {
@@ -1883,7 +1878,7 @@ fn analyze_graph(
                     if da >= 0 {
                         let mut mmask = d0_mem_succs.get(u).copied()?;
                         while mmask != 0 {
-                            let v = to_idx_u32(mmask.trailing_zeros());
+                            let v = mmask.trailing_zeros() as usize;
                             mmask &= mmask - 1;
                             let cand = da.saturating_add(fwd_lat);
                             let best = dist_all.get_mut(v)?;
@@ -1898,7 +1893,7 @@ fn analyze_graph(
                         mask |= d1_mem_succs.get(from).copied()?;
                     }
                     while mask != 0 {
-                        let to = to_idx_u32(mask.trailing_zeros());
+                        let to = mask.trailing_zeros() as usize;
                         mask &= mask - 1;
                         let dst = usize::from(inst_to_node.get(to).copied()?);
                         let bit = 1u128 << to;
@@ -1969,7 +1964,7 @@ fn analyze_graph(
 /// Caps analysis at [`FACILE_MAX_INSTS`] (`128`) instructions. Parallel copies also
 /// require visiting their side-table entries.
 pub fn analyze_mfunc_block(
-    func: &MFunc<'_>,
+    func: &MFunc,
     block: MBlock,
     is_loop: bool,
     target: FacileTarget,
@@ -2001,7 +1996,7 @@ pub fn analyze_mfunc_block(
 /// is set) without mutating `func`. Used live by `msched` to compare Greedy vs. Beam-4 schedules
 /// and guard against `Facile` cost regressions.
 pub fn analyze_window_with_order(
-    func: &MFunc<'_>,
+    func: &MFunc,
     w_start: usize,
     order: &[usize],
     include_tail_branch: bool,
@@ -2039,7 +2034,6 @@ pub fn analyze_window_with_order(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Alloc;
     use blaze_tier::Os;
 
     use super::{
@@ -2051,16 +2045,15 @@ mod tests {
         MemSize, PReg,
     };
 
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
+    fn test_alloc() -> ::alloc::alloc::Global {
+        ::alloc::alloc::Global
     }
 
-    fn new_post_ra() -> MFunc<'static> {
+    fn new_post_ra() -> MFunc {
         MFunc::new(MFuncOpts {
             os: Os::MacOs,
             is_ssa: false,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc: test_alloc(),
         })
     }
 

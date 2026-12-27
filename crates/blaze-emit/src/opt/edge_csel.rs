@@ -1,12 +1,8 @@
 //! Post-allocation AArch64 edge-move hoisting and diamond lowering.
 
 use blaze_lir::cfg::CfgAnalysis;
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
-use blaze_own::cap::BrandedVec;
 use blaze_tier::CallClobbers;
 
-use crate::ScratchVecGuard;
 use crate::scalar::{at, set_at, vec_filled};
 use super::mfunc::{
     MBlock, MCond, MFunc, MInstFlags, MNoteKind, MOp, MReg, NO_NOTE, NO_VFLAG, PReg,
@@ -43,11 +39,11 @@ pub(super) fn retarget(mut op: MOp, to: MBlock) -> MOp {
     op
 }
 
-fn flags(func: &MFunc<'_>, i: usize) -> MInstFlags {
+fn flags(func: &MFunc, i: usize) -> MInstFlags {
     func.flags.get(i).copied().unwrap_or(MInstFlags::NONE)
 }
 
-fn movable(func: &MFunc<'_>, i: usize) -> bool {
+fn movable(func: &MFunc, i: usize) -> bool {
     let protected = MInstFlags::PINNED.0
         | MInstFlags::VOLATILE.0
         | MInstFlags::MAY_TRAP.0
@@ -56,7 +52,7 @@ fn movable(func: &MFunc<'_>, i: usize) -> bool {
     (flags(func, i).0 & protected) == 0 && func.note_idx.get(i) == Some(&NO_NOTE)
 }
 
-fn call_clobbers(func: &MFunc<'_>, i: usize) -> u64 {
+fn call_clobbers(func: &MFunc, i: usize) -> u64 {
     let mut head = func.note_idx.get(i).copied().unwrap_or(NO_NOTE);
     for _ in 0..func.notes().len() {
         let Some(note) = func.notes().get(to_idx(head)) else { break };
@@ -68,13 +64,13 @@ fn call_clobbers(func: &MFunc<'_>, i: usize) -> u64 {
     CALL_CLOBBERS
 }
 
-fn live_in<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, (u64, u64)> {
+fn live_in(func: &MFunc) -> alloc::vec::Vec<(u64, u64)> {
     let n_blocks = func.block_insts.len();
-    BrandedAlloc::scope(alloc, |cx| {
-        let mut gen_kill = BrandedVec::from_elem_in(cx, (0u64, 0u64), n_blocks);
-        let mut worklist = BrandedVec::with_capacity_in(cx, n_blocks);
-        let mut in_queue = BrandedVec::from_elem_in(cx, false, n_blocks);
-        let mut live = { vec_filled(n_blocks, (0u64, 0u64), alloc) };
+    (|| {
+        let mut gen_kill = ::alloc::vec![(0u64, 0u64); n_blocks];
+        let mut worklist = ::alloc::vec::Vec::with_capacity(n_blocks);
+        let mut in_queue = ::alloc::vec![false; n_blocks];
+        let mut live = { vec_filled(n_blocks, (0u64, 0u64)) };
         for &block in func.block_order.as_slice() {
             let mut incoming = 0;
             let mut kill = 0;
@@ -95,7 +91,7 @@ fn live_in<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, (u64, 
             let id = to_idx(block.0);
             if let Some(slot) = gen_kill.get_mut(id) {
                 *slot = (incoming, kill);
-                worklist.push(cx, block);
+                worklist.push(block);
                 set_at(&mut in_queue, id, true);
             }
         }
@@ -115,14 +111,14 @@ fn live_in<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, (u64, 
                     if let Some(queued) = in_queue.get_mut(to_idx(pred.0)) {
                         if !*queued {
                             *queued = true;
-                            worklist.push(cx, pred);
+                            worklist.push(pred);
                         }
                     }
                 }
             }
         }
         live
-    })
+    })()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -150,7 +146,7 @@ impl Edge {
     }
 }
 
-fn edge(func: &MFunc<'_>, pred: MBlock, block: MBlock, max: usize) -> Option<Edge> {
+fn edge(func: &MFunc, pred: MBlock, block: MBlock, max: usize) -> Option<Edge> {
     if block == pred
         || func.block_order.first() == Some(&block)
         || func.block_preds(block) != [pred]
@@ -199,7 +195,7 @@ struct Branch {
     has_b: bool,
 }
 
-fn branch(func: &MFunc<'_>, block: MBlock, next: Option<MBlock>) -> Option<Branch> {
+fn branch(func: &MFunc, block: MBlock, next: Option<MBlock>) -> Option<Branch> {
     let range = func.block_inst_range(block);
     let mut inst = range.end.checked_sub(1)?;
     let (other, has_b) = if let MOp::B { target } = *func.ops.get(inst)? {
@@ -240,7 +236,7 @@ impl Replacement {
     }
 }
 
-fn hoist(func: &MFunc<'_>, br: &Branch, live: &[(u64, u64)]) -> Option<Replacement> {
+fn hoist(func: &MFunc, br: &Branch, live: &[(u64, u64)]) -> Option<Replacement> {
     let tested = if let MOp::Cbz { rt, .. } | MOp::Cbnz { rt, .. }
         | MOp::Tbz { rt, .. } | MOp::Tbnz { rt, .. } = br.op
     {
@@ -303,7 +299,7 @@ fn sequential_dependency(edge: &Edge) -> bool {
     false
 }
 
-fn diamond(func: &MFunc<'_>, br: &Branch) -> Option<Replacement> {
+fn diamond(func: &MFunc, br: &Branch) -> Option<Replacement> {
     let MOp::BCond { mut cond, .. } = br.op else { return None };
     let start = func.block_inst_range(br.block).start;
     let last_flags = (start..br.inst).rev().find(|&i| {
@@ -357,8 +353,8 @@ fn diamond(func: &MFunc<'_>, br: &Branch) -> Option<Replacement> {
     Some(Replacement::Select { ops, join: a.join, removed })
 }
 
-fn rewrite<'a>(func: &mut MFunc<'a>, br: &Branch, replacement: &Replacement, alloc: Alloc<'a>) -> Option<()> {
-    let mut out = MFunc::with_rebuild_capacity(func, false, 8, 0, alloc);
+fn rewrite(func: &mut MFunc, br: &Branch, replacement: &Replacement) -> Option<()> {
+    let mut out = MFunc::with_rebuild_capacity(func, false, 8, 0);
     for &align in func.block_align16.as_slice() {
         out.new_block(align);
     }
@@ -411,7 +407,7 @@ fn rewrite<'a>(func: &mut MFunc<'a>, br: &Branch, replacement: &Replacement, all
         }
         out.end_block(block);
     }
-    out.rebuild_cfg(alloc);
+    out.rebuild_cfg();
     *func = out;
     Some(())
 }
@@ -430,7 +426,7 @@ pub(super) const fn raw_control_or_pc_relative(word: u32) -> bool {
         || (word & 0x3b00_0000) == 0x1800_0000
 }
 
-pub fn optimize_edge_csel_post_ra<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> EdgeCselStats {
+pub fn optimize_edge_csel_post_ra(func: &mut MFunc) -> EdgeCselStats {
     let mut stats = EdgeCselStats::default();
     if func.is_ssa
         || func.ops.is_empty()
@@ -448,12 +444,12 @@ pub fn optimize_edge_csel_post_ra<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) ->
     {
         return stats;
     }
-    func.rebuild_cfg(alloc);
+    func.rebuild_cfg();
     // Rewrites only contract single-predecessor move blocks. Paths between
     // surviving blocks retain their dominance relationships and block IDs.
     let mut dominators = None;
     let Some(&entry) = func.block_order.first() else { return stats };
-    let mut is_backedge = |func: &MFunc<'_>, block: MBlock, join: MBlock| {
+    let mut is_backedge = |func: &MFunc, block: MBlock, join: MBlock| {
         if join == entry || join == block {
             return true;
         }
@@ -470,13 +466,13 @@ pub fn optimize_edge_csel_post_ra<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) ->
                         emit(succ.0);
                     }
                 },
-                alloc,
+                ::alloc::alloc::Global,
             )
         });
         cfg.dominates(join.0, block.0)
     };
     for _ in 0..16 {
-        let live = live_in(func, alloc);
+        let live = live_in(func);
         let mut find = |phase_a| {
             func.block_order.iter().enumerate().find_map(|(i, &block)| {
                 let br = branch(func, block, func.block_order.get(i + 1).copied())?;
@@ -493,7 +489,7 @@ pub fn optimize_edge_csel_post_ra<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) ->
             })
         };
         let Some((br, replacement)) = find(false).or_else(|| find(true)) else { break };
-        if rewrite(func, &br, &replacement, alloc).is_none() {
+        if rewrite(func, &br, &replacement).is_none() {
             break;
         }
         match &replacement {
@@ -536,14 +532,13 @@ pub(super) fn explicit_phys_masks(op: &MOp, copy_pairs: &[(MReg, MReg)]) -> (u64
 
 #[cfg(all(test, target_arch = "aarch64", target_os = "macos"))]
 pub(super) fn test_executable<'a>(
-    func: &MFunc<'a>,
-    alloc: Alloc<'a>,
+    func: &MFunc,
 ) -> blaze_launch_rt::exec::Executable {
     use super::mfunc::{mencode_preverified, mverify};
     use blaze_launch_rt::exec::Executable;
 
     assert_eq!(mverify(func), Ok(()));
-    let encoded = crate::test_support::must_ok_msg(mencode_preverified(func, alloc), "encode verified fixture");
+    let encoded = crate::test_support::must_ok_msg(mencode_preverified(func), "encode verified fixture");
     crate::test_support::must_ok_msg(Executable::written(encoded.words.len() * 4, 0, |code, _| {
         for (out, word) in code.chunks_exact_mut(4).zip(encoded.words.as_slice()) {
             out.copy_from_slice(&word.to_le_bytes());
@@ -554,7 +549,6 @@ pub(super) fn test_executable<'a>(
 #[cfg(test)]
 mod tests {
     use crate::test_support::{must_ok_msg, must_some_msg};
-    use blaze_own::Alloc;
     use blaze_sim::{Broke, Config, Tape};
     use blaze_tier::Os;
 
@@ -574,12 +568,11 @@ mod tests {
     const TERM: MInstFlags = MInstFlags::TERMINATOR;
     const VFLAG: u32 = 7;
 
-    fn new_func(alloc: Alloc<'static>) -> MFunc<'static> {
+    fn new_func() -> MFunc {
         MFunc::new(MFuncOpts {
             os: Os::MacOs,
             is_ssa: false,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc,
         })
     }
 
@@ -592,12 +585,11 @@ mod tests {
     }
 
     fn trampoline(
-        alloc: Alloc<'static>,
         dst: MReg,
         tested: MReg,
         separate_exit: bool,
-    ) -> MFunc<'static> {
-        let mut func = new_func(alloc);
+    ) -> MFunc {
+        let mut func = new_func();
         let entry = func.new_block(false);
         let edge = func.new_block(false);
         let other = func.new_block(false);
@@ -619,18 +611,17 @@ mod tests {
             func.push_inst(MOp::Ret, TERM);
             func.end_block(join);
         }
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         func
     }
 
     fn diamond_fixture(
-        alloc: Alloc<'static>,
         taken: &[MOp],
         other: &[MOp],
         compare: bool,
         vuse: u32,
-    ) -> MFunc<'static> {
-        let mut func = new_func(alloc);
+    ) -> MFunc {
+        let mut func = new_func();
         let entry = func.new_block(false);
         let true_edge = func.new_block(false);
         let false_edge = if other.is_empty() { None } else { Some(func.new_block(false)) };
@@ -660,14 +651,13 @@ mod tests {
         func.begin_block(join);
         func.push_inst(MOp::Ret, TERM);
         func.end_block(join);
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         func
     }
 
     #[test]
     fn live_in_propagates_around_backedge_and_through_entry_chain() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut func = new_func(alloc);
+        let mut func = new_func();
         let entry = func.new_block(false);
         let setup = func.new_block(false);
         let header = func.new_block(false);
@@ -687,9 +677,9 @@ mod tests {
         func.push_inst(mov(X3, X2), MInstFlags::NONE);
         func.push_inst(MOp::B { target: header }, TERM);
         func.end_block(latch);
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
 
-        let live = super::live_in(&func, alloc);
+        let live = super::live_in(&func);
         let before_setup: u64 = (1 << 1) | (1 << 2);
         let in_loop: u64 = (1 << 2) | (1 << 9);
         assert_eq!(live.as_slice(), &[
@@ -702,11 +692,10 @@ mod tests {
 
     #[test]
     fn edge_hoist_eliminates_dead_move_trampoline() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut func = trampoline(alloc, X9, X0, false);
+        let mut func = trampoline(X9, X0, false);
         assert_eq!(mverify(&func), Ok(()));
         let blocks = func.block_order.len();
-        let stats = optimize_edge_csel_post_ra(&mut func, alloc);
+        let stats = optimize_edge_csel_post_ra(&mut func);
         assert!(stats.moves_hoisted > 0 && stats.trampolines_eliminated > 0);
         assert!(func.block_order.len() < blocks);
         assert_eq!(&*func.ops, &[mov(X9, X1), MOp::Ret]);
@@ -715,25 +704,23 @@ mod tests {
 
     #[test]
     fn edge_hoist_refuses_live_opposite_or_tested_reg() {
-        let alloc = blaze_own::testing::heap().alloc();
         for (dst, tested) in [(X0, X9), (X9, X9)] {
-            let mut func = trampoline(alloc, dst, tested, false);
+            let mut func = trampoline(dst, tested, false);
             assert_eq!(mverify(&func), Ok(()));
-            assert_eq!(optimize_edge_csel_post_ra(&mut func, alloc), EdgeCselStats::default());
+            assert_eq!(optimize_edge_csel_post_ra(&mut func), EdgeCselStats::default());
         }
     }
 
     #[test]
     fn edge_csel_lowers_csel_csinc_csinv_and_eliminates_trampolines() {
-        let alloc = blaze_own::testing::heap().alloc();
         let taken = [mov(X0, X1), imm(X2, 0), imm(X3, 0)];
         let other = [mov(X0, X9), imm(X2, 1), imm(X3, u64::MAX)];
         for (taken, other, vuse) in
             [(&taken[..], &other[..], VFLAG), (&[mov(X0, X1)][..], &[][..], NO_VFLAG)]
         {
-            let mut func = diamond_fixture(alloc, taken, other, true, vuse);
+            let mut func = diamond_fixture(taken, other, true, vuse);
             assert_eq!(mverify(&func), Ok(()));
-            let stats = optimize_edge_csel_post_ra(&mut func, alloc);
+            let stats = optimize_edge_csel_post_ra(&mut func);
             assert_eq!(
                 must_ok_msg(usize::try_from(stats.csels_emitted), "fixture select count"),
                 taken.len()
@@ -755,9 +742,8 @@ mod tests {
 
     #[test]
     fn edge_csel_guards_loop_carried_moves_independent_of_layout() {
-        let alloc = blaze_own::testing::heap().alloc();
         for backedge in [true, false] {
-            let mut func = new_func(alloc);
+            let mut func = new_func();
             let entry = func.new_block(false);
             let join = func.new_block(false);
             let branch = func.new_block(false);
@@ -795,10 +781,10 @@ mod tests {
             func.begin_block(exit);
             func.push_inst(MOp::Ret, TERM);
             func.end_block(exit);
-            func.rebuild_cfg(alloc);
+            func.rebuild_cfg();
             assert_eq!(func.block_preds(join).len(), 3);
             assert_eq!(mverify(&func), Ok(()));
-            let stats = optimize_edge_csel_post_ra(&mut func, alloc);
+            let stats = optimize_edge_csel_post_ra(&mut func);
             assert_eq!(stats.csels_emitted, u32::from(!backedge));
             assert_eq!(func.block_order.contains(&edge), backedge);
             assert_eq!(mverify(&func), Ok(()));
@@ -807,33 +793,30 @@ mod tests {
 
     #[test]
     fn edge_csel_refuses_aliasing_and_missing_live_flags() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut alias = diamond_fixture(
-            alloc,
             &[mov(X0, X1), mov(X1, X2)],
             &[mov(X1, X0), mov(X0, X3)],
             true,
             VFLAG,
         );
-        let mut no_flags = diamond_fixture(alloc, &[mov(X0, X1)], &[mov(X0, X2)], false, NO_VFLAG);
+        let mut no_flags = diamond_fixture(&[mov(X0, X1)], &[mov(X0, X2)], false, NO_VFLAG);
         assert_eq!(mverify(&alias), Ok(()));
-        assert_eq!(optimize_edge_csel_post_ra(&mut alias, alloc), EdgeCselStats::default());
+        assert_eq!(optimize_edge_csel_post_ra(&mut alias), EdgeCselStats::default());
         assert_eq!(mverify(&no_flags), Ok(()));
-        assert_eq!(optimize_edge_csel_post_ra(&mut no_flags, alloc).csels_emitted, 0);
+        assert_eq!(optimize_edge_csel_post_ra(&mut no_flags).csels_emitted, 0);
         assert_eq!(mverify(&no_flags), Ok(()));
     }
 
     #[test]
     fn edge_csel_preserves_upper_bits_on_the_unmodified_path() {
-        let alloc = blaze_own::testing::heap().alloc();
         let zero = MOp::MovImm { dst: X0, imm: 1 << 32, wide: false };
         let one = MOp::MovImm { dst: X0, imm: (1 << 32) + 1, wide: false };
-        let mut one_sided = diamond_fixture(alloc, &[zero], &[], true, VFLAG);
-        assert_eq!(optimize_edge_csel_post_ra(&mut one_sided, alloc), EdgeCselStats::default());
+        let mut one_sided = diamond_fixture(&[zero], &[], true, VFLAG);
+        assert_eq!(optimize_edge_csel_post_ra(&mut one_sided), EdgeCselStats::default());
         assert_eq!(mverify(&one_sided), Ok(()));
 
-        let mut two_sided = diamond_fixture(alloc, &[zero], &[one], true, VFLAG);
-        assert_eq!(optimize_edge_csel_post_ra(&mut two_sided, alloc).csels_emitted, 1);
+        let mut two_sided = diamond_fixture(&[zero], &[one], true, VFLAG);
+        assert_eq!(optimize_edge_csel_post_ra(&mut two_sided).csels_emitted, 1);
         assert_eq!(
             two_sided.ops.get(1),
             Some(&MOp::Csinc {
@@ -848,7 +831,7 @@ mod tests {
     }
 
     // The portable oracle executes just the instruction forms generated below.
-    fn run_fixture(func: &MFunc<'_>, args: [u64; 4]) -> u64 {
+    fn run_fixture(func: &MFunc, args: [u64; 4]) -> u64 {
         let mut reg = [0; 32];
         reg[..4].copy_from_slice(&args);
         let mut zero = false;
@@ -979,7 +962,6 @@ mod tests {
 
     #[test]
     fn edge_csel_blaze_sim_differential_and_native_parity() {
-        let alloc = blaze_own::testing::heap().alloc();
         blaze_sim::check(Config::cases(64), |tape: &Tape| -> Result<(), Broke> {
             let is_diamond = !tape.coin("use branch trampoline");
             let select_form = tape.below(4, "select form");
@@ -993,27 +975,27 @@ mod tests {
                 if is_diamond {
                     let src = if args[3] & 1 == 0 { X2 } else { X3 };
                     match select_form {
-                        0 => diamond_fixture(alloc, &[mov(X0, X1)], &[mov(X0, src)], true, VFLAG),
-                        1 => diamond_fixture(alloc, &[imm(X0, 0)], &[imm(X0, 1)], true, VFLAG),
+                        0 => diamond_fixture(&[mov(X0, X1)], &[mov(X0, src)], true, VFLAG),
+                        1 => diamond_fixture(&[imm(X0, 0)], &[imm(X0, 1)], true, VFLAG),
                         2 => {
-                            diamond_fixture(alloc, &[imm(X0, 0)], &[imm(X0, u64::MAX)], true, VFLAG)
+                            diamond_fixture(&[imm(X0, 0)], &[imm(X0, u64::MAX)], true, VFLAG)
                         }
-                        _ => diamond_fixture(alloc, &[mov(X0, X1)], &[], true, NO_VFLAG),
+                        _ => diamond_fixture(&[mov(X0, X1)], &[], true, NO_VFLAG),
                     }
                 } else {
-                    trampoline(alloc, X9, X0, true)
+                    trampoline(X9, X0, true)
                 }
             };
             let original = build();
             let mut optimized = build();
             assert_eq!(mverify(&original), Ok(()));
-            assert!(optimize_edge_csel_post_ra(&mut optimized, alloc).trampolines_eliminated > 0);
+            assert!(optimize_edge_csel_post_ra(&mut optimized).trampolines_eliminated > 0);
             assert_eq!(mverify(&optimized), Ok(()));
             let expected = run_fixture(&original, args);
             assert_eq!(run_fixture(&optimized, args), expected);
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             for func in [&original, &optimized] {
-                let exec = test_executable(func, alloc);
+                let exec = test_executable(func);
                 // SAFETY: The fixture is a verified AAPCS64 leaf using only caller-saved GPRs.
                 let call: extern "C" fn(u64, u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
                 let [x0, x1, x2, x3] = args;
@@ -1025,12 +1007,11 @@ mod tests {
 
     #[test]
     fn edge_hoist_preserves_internal_fast_call_and_tailcall_args() {
-        let alloc = blaze_own::testing::heap().alloc();
         for (call_op, call_flags, is_tail) in [
             (MOp::Bl, MInstFlags::CALL, false),
             (MOp::BExt, MInstFlags::TERMINATOR, true),
         ] {
-            let mut func = new_func(alloc);
+            let mut func = new_func();
             let entry = func.new_block(false);
             let taken = func.new_block(false);
             let call_blk = func.new_block(false);
@@ -1067,27 +1048,23 @@ mod tests {
             func.begin_block(exit);
             func.push_inst(MOp::Ret, TERM);
             func.end_block(exit);
-            func.rebuild_cfg(alloc);
+            func.rebuild_cfg();
             assert_eq!(mverify(&func), Ok(()));
             // X9 is an InternalFast argument register read implicitly by Bl/BExt on call_blk;
             // hoisting `mov x9, x1` above `cbnz` would clobber the ninth call argument.
-            assert_eq!(optimize_edge_csel_post_ra(&mut func, alloc), EdgeCselStats::default());
+            assert_eq!(optimize_edge_csel_post_ra(&mut func), EdgeCselStats::default());
             assert_eq!(mverify(&func), Ok(()));
         }
     }
 
     #[test]
-    fn edge_csel_rewrite_pre_sizes_mfunc_without_bump_doubling() {
-        use blaze_own::testing::{TestArena, TestArenaOpts};
+    fn edge_csel_rewrite_verifies_after_eliminating_trampoline() {
 
-        let arena = TestArena::new(TestArenaOpts { chunk: 256 << 10 });
-        let alloc = arena.arena().alloc();
         let mut func = MFunc::with_capacity(
             MFuncOpts {
                 os: Os::MacOs,
                 is_ssa: false,
                 ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-                alloc,
             },
             16,
             4,
@@ -1113,11 +1090,8 @@ mod tests {
         func.push_inst(MOp::Ret, TERM);
         func.end_block(join);
 
-        let before = arena.used();
-        let stats = optimize_edge_csel_post_ra(&mut func, alloc);
-        let delta = arena.used().saturating_sub(before);
+        let stats = optimize_edge_csel_post_ra(&mut func);
         assert_eq!(stats.trampolines_eliminated, 1);
         assert_eq!(mverify(&func), Ok(()));
-        assert!(delta < 8192, "pre-sized edge_csel rewrite must stay compact on bump arena (used {delta} B)");
     }
 }

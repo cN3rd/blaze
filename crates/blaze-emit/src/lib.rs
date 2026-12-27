@@ -196,15 +196,12 @@ use blaze_lir::{Op, Verified};
 pub use blaze_cfg_layout::layout;
 pub use blaze_cfg_layout::layout as cfg_layout;
 pub use blaze_ra::{mra, mra_chordal, mra_fast};
-use blaze_ra::{ScratchVecGuard, guard_scratch, scratch_vec};
 
 use blaze_enc_a64::{enc, enc_probe, enc_tls};
 
 /// Opt-in AArch64 Spectre mitigation encoders (`CSDB`, `SB`, `BTI c`, `MSR SSBS #0/#1`).
 pub mod aarch64_spectre {
     use blaze_lir::tenant_cert::SpectrePolicy;
-    use blaze_own::Alloc;
-    use blaze_own::cap;
 
     pub use blaze_enc_a64::aarch64_spectre::{
         BTI_C, BTI_J, BTI_JC, COND_HS, COND_LO, CSDB, MSR_SSBS_0, MSR_SSBS_1, SB,
@@ -221,12 +218,12 @@ pub mod aarch64_spectre {
     ///
     /// - `Off`: 0 bytes.
     /// - `Slh` / `Strict`: `BTI c` (`0xD503_245F`).
-    pub fn emit_indirect_target_pad(code: &mut cap::Vec<u8>, policy: SpectrePolicy, alloc: Alloc<'_>) -> usize
+    pub fn emit_indirect_target_pad(code: &mut alloc::vec::Vec<u8>, policy: SpectrePolicy) -> usize
 {
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh | SpectrePolicy::Strict => {
-                push_word(&mut (&mut *code, alloc), BTI_C);
+                push_word(code, BTI_C);
                 4
             }
         }
@@ -237,19 +234,19 @@ pub mod aarch64_spectre {
     /// - `Off`: 0 bytes (100% zero overhead).
     /// - `Slh`: `BTI c; SB` (8 bytes).
     /// - `Strict`: `BTI c; MSR SSBS, #0; SB` (12 bytes).
-    pub fn emit_tenant_entry_barrier(code: &mut cap::Vec<u8>, policy: SpectrePolicy, alloc: Alloc<'_>) -> usize
+    pub fn emit_tenant_entry_barrier(code: &mut alloc::vec::Vec<u8>, policy: SpectrePolicy) -> usize
 {
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh => {
-                push_word(&mut (&mut *code, alloc), BTI_C);
-                push_word(&mut (&mut *code, alloc), SB);
+                push_word(code, BTI_C);
+                push_word(code, SB);
                 8
             }
             SpectrePolicy::Strict => {
-                push_word(&mut (&mut *code, alloc), BTI_C);
-                push_word(&mut (&mut *code, alloc), MSR_SSBS_0);
-                push_word(&mut (&mut *code, alloc), SB);
+                push_word(code, BTI_C);
+                push_word(code, MSR_SSBS_0);
+                push_word(code, SB);
                 12
             }
         }
@@ -259,13 +256,13 @@ pub mod aarch64_spectre {
     ///
     /// - `Off` / `Slh`: 0 bytes.
     /// - `Strict`: `MSR SSBS, #1; SB` (8 bytes).
-    pub fn emit_tenant_exit_barrier(code: &mut cap::Vec<u8>, policy: SpectrePolicy, alloc: Alloc<'_>) -> usize
+    pub fn emit_tenant_exit_barrier(code: &mut alloc::vec::Vec<u8>, policy: SpectrePolicy) -> usize
 {
         match policy {
             SpectrePolicy::Off | SpectrePolicy::Slh => 0,
             SpectrePolicy::Strict => {
-                push_word(&mut (&mut *code, alloc), MSR_SSBS_1);
-                push_word(&mut (&mut *code, alloc), SB);
+                push_word(code, MSR_SSBS_1);
+                push_word(code, SB);
                 8
             }
         }
@@ -278,28 +275,27 @@ pub mod aarch64_spectre {
     /// - `Slh` / `Strict`: emits `CSEL Xd, Xn, Xm, cond` immediately followed by `CSDB` (8 bytes),
     ///   guaranteeing speculative execution cannot consume an unclamped out-of-bounds index/pointer.
     pub fn emit_slh_csel_barrier(
-        code: &mut cap::Vec<u8>,
+        code: &mut alloc::vec::Vec<u8>,
         policy: SpectrePolicy,
         rd: u8,
         rn: u8,
         rm: u8,
         cond: u8,
-        alloc: Alloc<'_>,
     ) -> usize {
-        push_word(&mut (&mut *code, alloc), encode_csel_x(rd, rn, rm, cond));
-        4 + emit_csdb_if_enabled(code, policy, alloc)
+        push_word(code, encode_csel_x(rd, rn, rm, cond));
+        4 + emit_csdb_if_enabled(code, policy)
     }
 
     /// Emits a standalone `CSDB` barrier after an already-emitted `CSEL` instruction under `policy`.
     ///
     /// - `Off`: 0 bytes (100% zero overhead).
     /// - `Slh` / `Strict`: `CSDB` (`0xD503_229F`, 4 bytes).
-    pub fn emit_csdb_if_enabled(code: &mut cap::Vec<u8>, policy: SpectrePolicy, alloc: Alloc<'_>) -> usize
+    pub fn emit_csdb_if_enabled(code: &mut alloc::vec::Vec<u8>, policy: SpectrePolicy) -> usize
 {
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh | SpectrePolicy::Strict => {
-                push_word(&mut (&mut *code, alloc), CSDB);
+                push_word(code, CSDB);
                 4
             }
         }
@@ -712,7 +708,7 @@ impl<A: Allocator + Clone> Code<A> {
 }
 
 /// Why a function was not emitted.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum EmitError {
     /// Instruction `inst` is outside the baseline tier's subset.
     Unsupported { inst: u32, op: Op, why: &'static str },
@@ -793,12 +789,6 @@ pub fn emit<A: Allocator>(func: Verified<'_>, via: &[Via], isa: Isa, out: &mut C
     emit_with_routines(func, via, &RoutinePlaces::NONE, isa, out).map(|_| ())
 }
 
-/// [`emit`] with the pass's scratch (the legalized copy of `func`, the pending short fields,
-/// the islands' copies) in `scratch`, which the caller names: nothing of it outlives the call.
-pub fn emit_in<A: Allocator>(func: Verified<'_>, via: &[Via], isa: Isa, out: &mut Code<A>, scratch: blaze_own::Alloc<'_>) -> Result<(), EmitError> {
-    emit_inline_up_to(func, via, &RoutinePlaces::NONE, isa, BULK_INLINE_MOST, out, scratch).map(|_| ())
-}
-
 /// [`emit`] with the soft-float routines `routines` binds (routines.rs): an `f128` (or `f16`)
 /// operation becomes a call of its routine at the place `routines` gives it, which `via` covers
 /// like every other reference place (the caller appends one place per bound routine to its
@@ -806,23 +796,10 @@ pub fn emit_in<A: Allocator>(func: Verified<'_>, via: &[Via], isa: Isa, out: &mu
 /// routines the code calls. The one rule of both paths: the in-process build and the record
 /// emitter legalize with the same table.
 pub fn emit_with_routines<A: Allocator>(func: Verified<'_>, via: &[Via], routines: &RoutinePlaces, isa: Isa, out: &mut Code<A>) -> Result<Called, EmitError> {
-    let heap = blaze_own::Erased::new(alloc::alloc::Global);
-    emit_with_routines_in(func, via, routines, isa, out, heap.handle())
+    emit_inline_up_to(func, via, routines, isa, BULK_INLINE_MOST, out)
 }
 
-/// [`emit_with_routines`] with the pass's scratch in `scratch`, as [`emit_in`].
-pub fn emit_with_routines_in<A: Allocator>(
-    func: Verified<'_>,
-    via: &[Via],
-    routines: &RoutinePlaces,
-    isa: Isa,
-    out: &mut Code<A>,
-    scratch: blaze_own::Alloc<'_>,
-) -> Result<Called, EmitError> {
-    emit_inline_up_to(func, via, routines, isa, BULK_INLINE_MOST, out, scratch)
-}
-
-/// [`emit_in`], inlining a bulk operation of a constant length up to `inline_most` bytes (the
+/// [`emit`], inlining a bulk operation of a constant length up to `inline_most` bytes (the
 /// measurement compares both sides of [`BULK_INLINE_MOST`]).
 pub(crate) fn emit_inline_up_to<A: Allocator>(
     func: Verified<'_>,
@@ -831,9 +808,8 @@ pub(crate) fn emit_inline_up_to<A: Allocator>(
     isa: Isa,
     inline_most: u64,
     out: &mut Code<A>,
-    scratch: blaze_own::Alloc<'_>,
 ) -> Result<Called, EmitError> {
-    emit_reaching(func, via, bound, isa, inline_most, pass::Reach::Islands, out, scratch)
+    emit_reaching(func, via, bound, isa, inline_most, pass::Reach::Islands, out)
 }
 
 /// [`emit_inline_up_to`] with the pass's `reach` (pass/reach.rs): [`pass::Reach::ShortOnly`]
@@ -846,7 +822,6 @@ pub(crate) fn emit_reaching<A: Allocator>(
     inline_most: u64,
     reach: pass::Reach,
     out: &mut Code<A>,
-    scratch: blaze_own::Alloc<'_>,
 ) -> Result<Called, EmitError> {
     // Below the entry the pass reads the view; the proof was the entry's to take.
     let func = func.view();
@@ -860,13 +835,13 @@ pub(crate) fn emit_reaching<A: Allocator>(
     // scalar on a copy first, in the caller's `scratch` (where the pass keeps its own rows too).
     // Each bound routine's reference row names a place the caller gave (`bound`), so `via` (one
     // entry per reference place) still covers every reference of the copy.
-    let (legal, called) = routines::legalized(func, bound, scratch).map_err(EmitError::Legalize)?;
+    let (legal, called) = routines::legalized(func, bound).map_err(EmitError::Legalize)?;
     let func = match &legal {
         None => func,
         Some(owned) => owned.view(),
     };
     // The pass's own rows (the pending short fields, the islands' copies) in the same scratch.
-    pass::run(func, via, isa, inline_most, out, None, reach, scratch)?;
+    pass::run(func, via, isa, inline_most, out, None, reach)?;
     // What the code asks of its placement: the most any of its data rows asks (each is placed
     // at a multiple of its own alignment from the code's first byte), at least 16. Over every
     // row rather than the placed ones: a row the code never reaches only over-aligns it.

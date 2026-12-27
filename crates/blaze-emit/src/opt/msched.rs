@@ -30,12 +30,7 @@
 //!    glued while reordering all five SoA columns (`ops`, `flags`, `vflag_def`, `vflag_use`,
 //!    `note_idx`) in lockstep with zero note remapping.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
-use blaze_own::cap::BrandedVec;
 use alloc::vec::Vec;
-use crate::{ScratchVecGuard, guard_scratch, scratch_vec};
 use crate::scalar::{
     at, ceil_usize, set_at as set, to_idx, u8_or_max as u8_of, u32_or_max as u32_of,
 };
@@ -197,7 +192,7 @@ fn vreg_slices_intersect(a: &[u32], b: &[u32]) -> bool {
 }
 
 /// Classifies one instruction's register operands, memory effect, execution pipe, and latency.
-fn classify_inst(func: &MFunc<'_>, idx: usize, target: TargetModel) -> InstInfo {
+fn classify_inst(func: &MFunc, idx: usize, target: TargetModel) -> InstInfo {
     let op = at(&func.ops, idx, MOp::Nop);
     let flags = at(&func.flags, idx, MInstFlags::NONE);
     let mut info = InstInfo::EMPTY;
@@ -251,7 +246,7 @@ fn classify_inst(func: &MFunc<'_>, idx: usize, target: TargetModel) -> InstInfo 
 }
 
 /// Returns `true` if instruction `idx` must act as a scheduling barrier (never reordered across).
-fn is_sched_barrier(func: &MFunc<'_>, idx: usize) -> bool {
+fn is_sched_barrier(func: &MFunc, idx: usize) -> bool {
     let flags = at(&func.flags, idx, MInstFlags::NONE);
     if flags.contains(MInstFlags::PINNED)
         || flags.contains(MInstFlags::VOLATILE)
@@ -359,15 +354,14 @@ fn mem_base_vreg(op: &MOp) -> Option<u32> {
 
 /// Hybrid physical (`u32` GPR + `u32` FP) + virtual (`[u64; vwords]`) register set with
 /// O(touched) `clear()` via `dirty_words` so per-block resets never scan empty megabyte bitsets.
-struct HybridRegSet<'a> {
-    alloc: Alloc<'a>,
+struct HybridRegSet {
     gpr: u32,
     fp: u32,
     vwords: Vec<u64>,
     dirty_words: Vec<usize>,
 }
 
-impl Drop for HybridRegSet<'_> {
+impl Drop for HybridRegSet {
     fn drop(&mut self) {
         { 
             self.vwords.clear(); self.vwords.shrink_to_fit();
@@ -376,10 +370,9 @@ impl Drop for HybridRegSet<'_> {
     }
 }
 
-impl<'a> HybridRegSet<'a> {
-    fn new(num_vwords: usize, alloc: Alloc<'a>) -> Self {
+impl HybridRegSet {
+    fn new(num_vwords: usize) -> Self {
         Self {
-            alloc,
             gpr: 0,
             fp: 0,
             vwords: { Vec::from_iter(core::iter::repeat_n(0u64, num_vwords)) },
@@ -503,7 +496,7 @@ impl<'a> HybridRegSet<'a> {
 
 /// Calls `f(succ_block)` for every CFG successor of `block` from the `block_succs` CSR, which
 /// [`schedule_mfunc`] builds before any analysis runs (there is no terminator-scan stand-in).
-fn for_each_block_succ(func: &MFunc<'_>, block: MBlock, mut f: impl FnMut(MBlock)) {
+fn for_each_block_succ(func: &MFunc, block: MBlock, mut f: impl FnMut(MBlock)) {
     for &s in func.block_succs(block) {
         f(s);
     }
@@ -520,7 +513,7 @@ struct BlockMasks {
 /// Visit uses before defs, including all sources of a simultaneous copy. The SSA
 /// pass records dense bits while loop analysis stores sparse rows and effects.
 fn compute_block_use_def(
-    func: &MFunc<'_>,
+    func: &MFunc,
     b_idx: usize,
     target: TargetModel,
     mut visit_vreg: impl FnMut(u32, bool),
@@ -591,33 +584,32 @@ fn compute_block_use_def(
 }
 
 /// Result of natural-loop & loop-carried recurrence analysis over an [`MFunc`].
-struct LoopAnalysis<'a> {
+struct LoopAnalysis {
     /// Per-instruction flag: `true` if the instruction closes a loop-carried recurrence.
-    is_recurrence: ScratchVecGuard<'a, bool>,
+    is_recurrence: alloc::vec::Vec<bool>,
     recurrences_boosted: u32,
     /// Per-block flag: `true` if the basic block lies inside any natural loop.
-    in_loop_block: ScratchVecGuard<'a, bool>,
+    in_loop_block: alloc::vec::Vec<bool>,
 }
 
 /// Identifies loop-carried recurrence-closing instructions and natural-loop blocks across all
 /// loops in `func` (detected by backedges `b -> h` where `pos_in_order[h] <= pos_in_order[b]`).
-fn analyze_loop_recurrences<'a>(
-    func: &MFunc<'_>,
+fn analyze_loop_recurrences(
+    func: &MFunc,
     target: TargetModel,
-    alloc: Alloc<'a>,
-) -> LoopAnalysis<'a> {
+) -> LoopAnalysis {
     let n_ops = func.ops.len();
     let n_blocks = func.block_insts.len();
-    let mut is_recurrence = { scratch_vec(Vec::from_iter(core::iter::repeat_n(false, n_ops)), alloc) };
-    let mut summary_ready = { scratch_vec(Vec::from_iter(core::iter::repeat_n(false, n_blocks)), alloc) };
+    let mut is_recurrence = { Vec::from_iter(core::iter::repeat_n(false, n_ops)) };
+    let mut summary_ready = { Vec::from_iter(core::iter::repeat_n(false, n_blocks)) };
 
     if n_ops == 0 || n_blocks == 0 || func.block_order.is_empty() {
         return LoopAnalysis { is_recurrence, recurrences_boosted: 0, in_loop_block: summary_ready };
     }
 
-    BrandedAlloc::scope(alloc, |cx| {
+    (|| {
         // Map each `MBlock` index to its position in `block_order`.
-        let mut order_pos = BrandedVec::from_elem_in(cx, usize::MAX, n_blocks);
+        let mut order_pos = ::alloc::vec![usize::MAX; n_blocks];
         for (pos, &blk) in func.block_order.iter().enumerate() {
             let b = to_idx(blk.0);
             if b < n_blocks && at(&order_pos, b, usize::MAX) == usize::MAX {
@@ -629,9 +621,9 @@ fn analyze_loop_recurrences<'a>(
         //    Chain each header's latches in exact FIFO order via `header_backedge_ends[h]` `(head, tail)`
         //    so loop-body collection is O(|headers| + |backedges|) instead of O(|headers| * |backedges|).
         //    Delay all three buffers until the first backedge, then reserve once for the function.
-        let mut header_backedge_ends = BrandedVec::<(usize, usize)>::new();
-        let mut backedges = BrandedVec::<(usize, usize)>::new();
-        let mut headers = BrandedVec::<usize>::new();
+        let mut header_backedge_ends = ::alloc::vec::Vec::<(usize, usize)>::new();
+        let mut backedges = ::alloc::vec::Vec::<(usize, usize)>::new();
+        let mut headers = ::alloc::vec::Vec::<usize>::new();
 
         for &blk in func.block_order.iter() {
             let b = to_idx(blk.0);
@@ -646,16 +638,16 @@ fn analyze_loop_recurrences<'a>(
                 let h = to_idx(succ.0);
                 if h < n_blocks && at(&order_pos, h, usize::MAX) <= b_pos {
                     if header_backedge_ends.is_empty() {
-                        header_backedge_ends.resize(cx, n_blocks, (usize::MAX, usize::MAX));
-                        backedges.reserve(cx, n_blocks);
-                        headers.reserve(cx, n_blocks);
+                        header_backedge_ends.resize(n_blocks, (usize::MAX, usize::MAX));
+                        backedges.reserve(n_blocks);
+                        headers.reserve(n_blocks);
                     }
                     let (head, tail) = at(&header_backedge_ends, h, (usize::MAX, usize::MAX));
                     let edge_idx = backedges.len();
-                    backedges.push(cx, (b, usize::MAX));
+                    backedges.push((b, usize::MAX));
                     if head == usize::MAX {
                         set(&mut header_backedge_ends, h, (edge_idx, edge_idx));
-                        headers.push(cx, h);
+                        headers.push(h);
                     } else {
                         if let Some(prev_slot) = backedges.get_mut(tail) {
                             prev_slot.1 = edge_idx;
@@ -676,29 +668,29 @@ fn analyze_loop_recurrences<'a>(
         // Reusable per-loop scratch buffers hoisted outside `headers` so mega-functions with
         // hundreds of loop headers never accumulate bump-arena allocations or scan all function
         // vregs per loop.
-        let mut block_to_slot = BrandedVec::from_elem_in(cx, usize::MAX, n_blocks);
-        let mut worklist = BrandedVec::<usize>::with_capacity_in(cx, n_blocks);
-        let mut needed = HybridRegSet::new(num_vwords, alloc);
-        let mut consumed_later = HybridRegSet::new(num_vwords, alloc);
-        let mut copy_add_srcs = BrandedVec::<MReg>::new();
-        let mut copy_kill_dsts = BrandedVec::<MReg>::new();
-        let mut vreg_to_local = BrandedVec::from_elem_in(cx, u32::MAX, num_vregs);
-        let mut local_to_vreg = BrandedVec::<u32>::new();
-        let mut loop_blocks = BrandedVec::<usize>::with_capacity_in(cx, n_blocks);
+        let mut block_to_slot = ::alloc::vec![usize::MAX; n_blocks];
+        let mut worklist = ::alloc::vec::Vec::<usize>::with_capacity(n_blocks);
+        let mut needed = HybridRegSet::new(num_vwords);
+        let mut consumed_later = HybridRegSet::new(num_vwords);
+        let mut copy_add_srcs = ::alloc::vec::Vec::<MReg>::new();
+        let mut copy_kill_dsts = ::alloc::vec::Vec::<MReg>::new();
+        let mut vreg_to_local = ::alloc::vec![u32::MAX; num_vregs];
+        let mut local_to_vreg = ::alloc::vec::Vec::<u32>::new();
+        let mut loop_blocks = ::alloc::vec::Vec::<usize>::with_capacity(n_blocks);
         // Every visited block belongs to a loop, so summary_ready also supplies in_loop_block.
-        let mut blk_masks = BrandedVec::from_elem_in(cx, BlockMasks::default(), n_blocks);
-        let mut blk_up_v_range = BrandedVec::from_elem_in(cx, (0, 0), n_blocks);
-        let mut blk_def_v_range = BrandedVec::from_elem_in(cx, (0, 0), n_blocks);
-        let mut blk_up_v_data = BrandedVec::<u32>::new();
-        let mut blk_def_v_data = BrandedVec::<u32>::new();
-        let mut effect_start = BrandedVec::from_elem_in(cx, 0, n_blocks);
-        let mut effects = BrandedVec::<RegEffects>::new();
-        let mut up_stamp = BrandedVec::from_elem_in(cx, usize::MAX, num_vregs);
-        let mut def_stamp = BrandedVec::from_elem_in(cx, usize::MAX, num_vregs);
-        let mut live_in_gpr = BrandedVec::<u32>::with_capacity_in(cx, n_blocks);
-        let mut live_in_fp = BrandedVec::<u32>::with_capacity_in(cx, n_blocks);
-        let mut def_v = BrandedVec::<u64>::new();
-        let mut live_in_v = BrandedVec::<u64>::new();
+        let mut blk_masks = ::alloc::vec![BlockMasks::default(); n_blocks];
+        let mut blk_up_v_range = ::alloc::vec![(0, 0); n_blocks];
+        let mut blk_def_v_range = ::alloc::vec![(0, 0); n_blocks];
+        let mut blk_up_v_data = ::alloc::vec::Vec::<u32>::new();
+        let mut blk_def_v_data = ::alloc::vec::Vec::<u32>::new();
+        let mut effect_start = ::alloc::vec![0; n_blocks];
+        let mut effects = ::alloc::vec::Vec::<RegEffects>::new();
+        let mut up_stamp = ::alloc::vec![usize::MAX; num_vregs];
+        let mut def_stamp = ::alloc::vec![usize::MAX; num_vregs];
+        let mut live_in_gpr = ::alloc::vec::Vec::<u32>::with_capacity(n_blocks);
+        let mut live_in_fp = ::alloc::vec::Vec::<u32>::with_capacity(n_blocks);
+        let mut def_v = ::alloc::vec::Vec::<u64>::new();
+        let mut live_in_v = ::alloc::vec::Vec::<u64>::new();
 
         let mut recurrences_boosted = 0u32;
         for &h in headers.iter() {
@@ -708,7 +700,7 @@ fn analyze_loop_recurrences<'a>(
 
             // 2. Collect natural loop body blocks for header `h`.
             set(&mut block_to_slot, h, 0usize);
-            loop_blocks.push(cx, h);
+            loop_blocks.push(h);
 
             let mut edge_cur = at(&header_backedge_ends, h, (usize::MAX, usize::MAX)).0;
             while edge_cur != usize::MAX {
@@ -719,8 +711,8 @@ fn analyze_loop_recurrences<'a>(
                 if at(&block_to_slot, b, usize::MAX) == usize::MAX {
                     let slot: usize = loop_blocks.len();
                     set(&mut block_to_slot, b, slot);
-                    loop_blocks.push(cx, b);
-                    worklist.push(cx, b);
+                    loop_blocks.push(b);
+                    worklist.push(b);
                 }
             }
 
@@ -735,8 +727,8 @@ fn analyze_loop_recurrences<'a>(
                     {
                         let slot: usize = loop_blocks.len();
                         set(&mut block_to_slot, p, slot);
-                        loop_blocks.push(cx, p);
-                        worklist.push(cx, p);
+                        loop_blocks.push(p);
+                        worklist.push(p);
                     }
                 }
             }
@@ -761,13 +753,13 @@ fn analyze_loop_recurrences<'a>(
                         }
                         if is_def {
                             set(&mut def_stamp, vi, b);
-                            blk_def_v_data.push(cx, v);
+                            blk_def_v_data.push(v);
                         } else if at(&up_stamp, vi, usize::MAX) != b {
                             set(&mut up_stamp, vi, b);
-                            blk_up_v_data.push(cx, v);
+                            blk_up_v_data.push(v);
                         }
                     },
-                    |regs| effects.push(cx, regs),
+                    |regs| effects.push(regs),
                 );
                 set(&mut blk_masks, b, masks);
                 set(&mut blk_up_v_range, b, (up_start, blk_up_v_data.len()));
@@ -783,7 +775,7 @@ fn analyze_loop_recurrences<'a>(
                     let vi = to_idx(v);
                     if at(&vreg_to_local, vi, u32::MAX) == u32::MAX {
                         set(&mut vreg_to_local, vi, u32_of(local_to_vreg.len()));
-                        local_to_vreg.push(cx, v);
+                        local_to_vreg.push(v);
                     }
                 }
             }
@@ -801,13 +793,13 @@ fn analyze_loop_recurrences<'a>(
             live_in_gpr.clear();
             live_in_fp.clear();
             live_in_v.clear();
-            live_in_v.resize(cx, total_vwords, 0u64);
+            live_in_v.resize(total_vwords, 0u64);
             def_v.clear();
-            def_v.resize(cx, total_vwords, 0u64);
+            def_v.resize(total_vwords, 0u64);
             for (slot, &b) in loop_blocks.iter().enumerate() {
                 let masks: BlockMasks = at(&blk_masks, b, BlockMasks::default());
-                live_in_gpr.push(cx, masks.up_gpr);
-                live_in_fp.push(cx, masks.up_fp);
+                live_in_gpr.push(masks.up_gpr);
+                live_in_fp.push(masks.up_fp);
                 if active_vwords == 0 {
                     continue;
                 }
@@ -953,9 +945,9 @@ fn analyze_loop_recurrences<'a>(
                         copy_kill_dsts.clear();
                         for &(dst, src) in func.copy_pairs.get(cs..ce).unwrap_or(&[]) {
                             if needed.contains_mreg(dst) && !consumed_later.contains_mreg(dst) {
-                                copy_add_srcs.push(cx, src);
+                                copy_add_srcs.push(src);
                             }
-                            copy_kill_dsts.push(cx, dst);
+                            copy_kill_dsts.push(dst);
                         }
                         for &dst in copy_kill_dsts.iter() {
                             needed.remove_mreg(dst);
@@ -1009,7 +1001,7 @@ fn analyze_loop_recurrences<'a>(
         }
 
         LoopAnalysis { is_recurrence, recurrences_boosted, in_loop_block: summary_ready }
-    })
+    })()
 }
 
 // -----------------------------------------------------------------------------
@@ -1018,8 +1010,7 @@ fn analyze_loop_recurrences<'a>(
 
 /// Per-function reusable scratch state tracking exact SSA `VReg` liveness and per-window
 /// remaining-use counts (`rem_uses`) in strictly `O(N)` per-window cleanup time.
-struct SsaLiveness<'a> {
-    alloc: Alloc<'a>,
+struct SsaLiveness {
     /// Bitmask of `VReg`s belonging to the GPR register bank (`Gpr32` / `Gpr64`).
     gpr_mask: Vec<u64>,
     /// Bitmask of `VReg`s belonging to the FP/SIMD register bank (`Fp32` / `Fp64` / `Vec128`).
@@ -1038,9 +1029,9 @@ struct SsaLiveness<'a> {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<SsaLiveness<'static>>() <= 160);
+const _: () = assert!(core::mem::size_of::<SsaLiveness>() <= 160);
 
-impl Drop for SsaLiveness<'_> {
+impl Drop for SsaLiveness {
     fn drop(&mut self) {
         { 
             self.gpr_mask.clear(); self.gpr_mask.shrink_to_fit();
@@ -1053,9 +1044,9 @@ impl Drop for SsaLiveness<'_> {
     }
 }
 
-impl<'a> SsaLiveness<'a> {
+impl SsaLiveness {
     /// Builds [`SsaLiveness`] for an SSA function, computing bounded cross-block `live_out_v`.
-    fn new(func: &MFunc<'_>, target: TargetModel, alloc: Alloc<'a>) -> Option<Self> {
+    fn new(func: &MFunc, target: TargetModel) -> Option<Self> {
         if !func.is_ssa || func.vreg_class().is_empty() {
             return None;
         }
@@ -1063,8 +1054,8 @@ impl<'a> SsaLiveness<'a> {
         let num_vwords = ceil_usize(num_vregs, 64);
         let n_blocks = func.block_insts.len();
 
-        let mut gpr_mask = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u64, num_vwords)), alloc) };
-        let mut fp_mask = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u64, num_vwords)), alloc) };
+        let mut gpr_mask = { Vec::from_iter(core::iter::repeat_n(0u64, num_vwords)) };
+        let mut fp_mask = { Vec::from_iter(core::iter::repeat_n(0u64, num_vwords)) };
         for (vi, &cls) in func.vreg_class().iter().enumerate() {
             let w = vi >> 6;
             let bit = 1u64 << (vi & 63);
@@ -1080,8 +1071,8 @@ impl<'a> SsaLiveness<'a> {
             && total_vwords <= MAX_SSA_LIVENESS_WORDS
             && !func.block_order.is_empty()
         {
-            let mut up_v = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u64, total_vwords)), alloc) };
-            let mut def_v = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u64, total_vwords)), alloc) };
+            let mut up_v = { Vec::from_iter(core::iter::repeat_n(0u64, total_vwords)) };
+            let mut def_v = { Vec::from_iter(core::iter::repeat_n(0u64, total_vwords)) };
 
             for b in 0..n_blocks {
                 compute_block_use_def(
@@ -1104,8 +1095,8 @@ impl<'a> SsaLiveness<'a> {
                 );
             }
 
-            let mut live_in_v = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u64, total_vwords)), alloc) };
-            let mut live_out_v = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u64, total_vwords)), alloc) };
+            let mut live_in_v = { Vec::from_iter(core::iter::repeat_n(0u64, total_vwords)) };
+            let mut live_out_v = { Vec::from_iter(core::iter::repeat_n(0u64, total_vwords)) };
             live_in_v.as_mut_slice().copy_from_slice(up_v.as_slice());
 
             for _ in 0..MAX_LOOP_LIVENESS_ITERS {
@@ -1144,22 +1135,21 @@ impl<'a> SsaLiveness<'a> {
             }
             live_out_v
         } else {
-            guard_scratch(Vec::new(), alloc)
+            Vec::new()
         };
 
-        let cur_live_v = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u64, num_vwords)), alloc) };
-        let rem_uses = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u16, num_vregs)), alloc) };
-        let vreg_live = { scratch_vec(Vec::from_iter(core::iter::repeat_n(false, num_vregs)), alloc) };
+        let cur_live_v = { Vec::from_iter(core::iter::repeat_n(0u64, num_vwords)) };
+        let rem_uses = { Vec::from_iter(core::iter::repeat_n(0u16, num_vregs)) };
+        let vreg_live = { Vec::from_iter(core::iter::repeat_n(false, num_vregs)) };
         Some(Self {
-            alloc,
-            gpr_mask: gpr_mask.into_vec(),
-            fp_mask: fp_mask.into_vec(),
-            block_live_out_v: block_live_out_v.into_vec(),
-            cur_live_v: cur_live_v.into_vec(),
+            gpr_mask: gpr_mask,
+            fp_mask: fp_mask,
+            block_live_out_v: block_live_out_v,
+            cur_live_v: cur_live_v,
             cur_live_gpr: 0,
             cur_live_fp: 0,
-            rem_uses: rem_uses.into_vec(),
-            vreg_live: vreg_live.into_vec(),
+            rem_uses: rem_uses,
+            vreg_live: vreg_live,
         })
     }
 
@@ -1214,7 +1204,7 @@ impl<'a> SsaLiveness<'a> {
     }
 
     /// Steps `cur_live_v` backward across a single instruction `func.ops[idx]`.
-    fn step_backward_inst(&mut self, func: &MFunc<'_>, idx: usize, target: TargetModel) {
+    fn step_backward_inst(&mut self, func: &MFunc, idx: usize, target: TargetModel) {
         if let Some(&MOp::ParallelCopy { start, len }) = func.ops.get(idx) {
             let cs = to_idx(start);
             let ce = cs.saturating_add(usize::from(len)).min(func.copy_pairs.len());
@@ -2013,7 +2003,7 @@ fn beam_search_window(
 /// Graviton 5 macro-op fusion (`cmp`/`tst`/`adds`/`subs`/`ands`+`b.cc`, `adrp`+`addlo12`/`ldr`,
 /// adjacent `and`/`ubfm`+`cbz`/`cbnz`).
 fn schedule_window(
-    func: &mut MFunc<'_>,
+    func: &mut MFunc,
     blk: MBlock,
     w_start: usize,
     w_end: usize,
@@ -2021,7 +2011,7 @@ fn schedule_window(
     followed_by_cbz_rt: Option<MReg>,
     in_loop: bool,
     is_recurrence: &[bool],
-    mut ssa_live: Option<&mut SsaLiveness<'_>>,
+    mut ssa_live: Option<&mut SsaLiveness>,
     target: TargetModel,
     stats: &mut MSchedStats,
 ) {
@@ -2746,10 +2736,9 @@ fn schedule_window(
 /// recurrence hoisting, single-live-`VFlag` NZCV serialization, and Apple Silicon / Graviton 5
 /// macro-op fusion while reordering all SoA instruction columns (`ops`, `flags`, `vflag_def`,
 /// `vflag_use`, `note_idx`) in lockstep in strictly `O(N)` time.
-pub fn schedule_mfunc<'a>(
-    func: &mut MFunc<'a>,
+pub fn schedule_mfunc(
+    func: &mut MFunc,
     target: TargetModel,
-    alloc: Alloc<'a>,
 ) -> MSchedStats {
     let mut stats = MSchedStats::default();
     let n_ops = func.ops.len();
@@ -2781,7 +2770,7 @@ pub fn schedule_mfunc<'a>(
         }
         if range.start < end {
             // Layout order can differ from storage order.
-            let mut occupied = { scratch_vec(Vec::from_iter(core::iter::repeat_n(0u64, ceil_usize(n_ops, 64))), alloc) };
+            let mut occupied = { Vec::from_iter(core::iter::repeat_n(0u64, ceil_usize(n_ops, 64))) };
             for &blk in func.block_order.as_slice() {
                 for i in func.block_inst_range(blk) {
                     let Some(word) = occupied.as_mut_slice().get_mut(i >> 6) else { return stats };
@@ -2801,15 +2790,15 @@ pub fn schedule_mfunc<'a>(
     //    here when it is absent so every analysis takes the one CFG route. A present CSR is kept
     //    as is (it may carry unwind edges `add_unwind_cfg_edges` added).
     if func.block_succs_off.len() != n_blocks + 1 || func.block_preds_off.len() != n_blocks + 1 {
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
     }
 
     // 1. Exact loop-carried recurrence & natural-loop analysis across all backedges `b -> h`.
-    let loop_analysis = analyze_loop_recurrences(func, target, alloc);
+    let loop_analysis = analyze_loop_recurrences(func, target);
     stats.recurrences_boosted = loop_analysis.recurrences_boosted;
 
     // 1b. Precompute bounded SSA backward liveness when scheduling pre-RA (`func.is_ssa == true`).
-    let mut ssa_live = SsaLiveness::new(func, target, alloc);
+    let mut ssa_live = SsaLiveness::new(func, target);
 
     // 2. Schedule every unique block in `block_order`, splitting at barriers and into <= 128-inst
     //    windows (walked from last window down to first so backward SSA liveness stays exact).
@@ -2907,7 +2896,6 @@ pub fn schedule_mfunc<'a>(
 #[cfg(test)]
 mod tests {
     use crate::test_support::must_some_msg;
-    use blaze_own::Alloc;
     use blaze_tier::{Arch, Machine, Os, RelocKind};
 
     use super::{
@@ -2921,25 +2909,23 @@ mod tests {
         mencode, mverify,
     };
 
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
+    fn test_alloc() -> ::alloc::alloc::Global {
+        ::alloc::alloc::Global
     }
 
-    fn new_post_ra(os: Os) -> MFunc<'static> {
+    fn new_post_ra(os: Os) -> MFunc {
         MFunc::new(MFuncOpts {
             os,
             is_ssa: false,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc: test_alloc(),
         })
     }
 
-    fn new_ssa(os: Os) -> MFunc<'static> {
+    fn new_ssa(os: Os) -> MFunc {
         MFunc::new(MFuncOpts {
             os,
             is_ssa: true,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc: test_alloc(),
         })
     }
 
@@ -3112,10 +3098,10 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
-        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert!(stats.recurrences_boosted >= 2, "expected loop-carried recurrences boosted: {stats:?}");
         assert!(stats.insts_reordered > 0, "expected instructions reordered: {stats:?}");
         assert_eq!(mverify(&func), Ok(()));
@@ -3144,7 +3130,7 @@ mod tests {
         {
             use crate::test_support::must_ok_msg;
 
-            let enc_out = must_ok_msg(mencode(&func, alloc), "mencode must succeed after scheduling");
+            let enc_out = must_ok_msg(mencode(&func), "mencode must succeed after scheduling");
             let mut bytes: alloc::vec::Vec<u8> =
                 alloc::vec::Vec::with_capacity(enc_out.words.len() * 4);
             for &w in enc_out.words.iter() {
@@ -3250,10 +3236,10 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
-        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert!(stats.insts_reordered > 0, "expected cmp to move to fuse with b.lt");
         assert_eq!(mverify(&func), Ok(()), "single-live-VFlag invariant must hold after scheduling");
 
@@ -3299,13 +3285,13 @@ mod tests {
         func.push_parallel_copy(&[(MReg::V(dst), MReg::V(fp))], MInstFlags::NONE);
         func.push_inst(MOp::Cbz { rt: MReg::V(gpr), target: b, wide: true }, MInstFlags::TERMINATOR);
         func.end_block(b);
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
 
         let mut live = must_some_msg(
-            super::SsaLiveness::new(&func, TargetModel::APPLE_M5, alloc),
+            super::SsaLiveness::new(&func, TargetModel::APPLE_M5),
             "SSA function with allocated registers",
         );
-        let check = |state: &super::SsaLiveness<'_>| {
+        let check = |state: &super::SsaLiveness| {
             let count = |mask: &[u64]| {
                 let mut total = 0u32;
                 for (&bits, &bank) in state.cur_live_v.iter().zip(mask) {
@@ -3366,9 +3352,9 @@ mod tests {
         func.begin_block(exit);
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(exit);
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
 
-        let loops = super::analyze_loop_recurrences(&func, TargetModel::APPLE_M5, alloc);
+        let loops = super::analyze_loop_recurrences(&func, TargetModel::APPLE_M5);
         assert_eq!(loops.in_loop_block.as_slice(), &[true, true, true, false]);
         assert_eq!(
             loops.is_recurrence.as_slice(),
@@ -3409,10 +3395,10 @@ mod tests {
         func.end_block(b_exit);
 
         assert!(func.block_preds_off.is_empty(), "the function starts with no CFG CSR");
-        let _ = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let _ = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert_eq!(func.block_preds_off.len(), 5, "schedule_mfunc builds the CFG CSR");
 
-        let loops = super::analyze_loop_recurrences(&func, TargetModel::APPLE_M5, alloc);
+        let loops = super::analyze_loop_recurrences(&func, TargetModel::APPLE_M5);
         assert_eq!(loops.in_loop_block.as_slice(), &[true, false, true, false]);
     }
 
@@ -3538,10 +3524,10 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b0);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
-        let stats = schedule_mfunc(&mut func, TargetModel::GRAVITON5_NEOVERSE_V3, alloc);
+        let stats = schedule_mfunc(&mut func, TargetModel::GRAVITON5_NEOVERSE_V3);
         let expected_windows = u32_of(1 + (INST_COUNT - 1) / WINDOW_MAX);
         assert!(
             stats.regions_scheduled >= expected_windows,
@@ -3549,7 +3535,7 @@ mod tests {
         );
         assert!(stats.insts_reordered > 0, "expected reordering across 1000-inst block: {stats:?}");
         assert_eq!(mverify(&func), Ok(()));
-        assert!(mencode(&func, alloc).is_ok(), "1000-inst scheduled block must encode cleanly");
+        assert!(mencode(&func).is_ok(), "1000-inst scheduled block must encode cleanly");
     }
 
     #[test]
@@ -3625,10 +3611,10 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
-        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert!(stats.recurrences_boosted >= 2, "expected SSA ParallelCopy recurrences boosted: {stats:?}");
         assert_eq!(mverify(&func), Ok(()));
 
@@ -3644,7 +3630,7 @@ mod tests {
     }
 
     fn simulate_window_makespan(
-        func: &MFunc<'_>,
+        func: &MFunc,
         w_start: usize,
         w_end: usize,
         b_end: usize,
@@ -3888,10 +3874,10 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
-        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert!(stats.recurrences_boosted >= 2, "expected loop recurrences boosted: {stats:?}");
         assert_eq!(mverify(&func), Ok(()));
 
@@ -4070,10 +4056,10 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
-        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert!(stats.recurrences_boosted >= 2, "expected loop recurrences boosted: {stats:?}");
         assert_eq!(mverify(&func), Ok(()));
 
@@ -4282,7 +4268,7 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
         let range_before = func.block_inst_range(b_loop);
@@ -4294,11 +4280,11 @@ mod tests {
             TargetModel::APPLE_M5,
         );
 
-        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert!(stats.recurrences_boosted >= 2, "expected loop recurrences boosted: {stats:?}");
         assert!(stats.insts_reordered > 0, "expected hot loop reordered: {stats:?}");
         assert_eq!(mverify(&func), Ok(()));
-        assert!(mencode(&func, alloc).is_ok(), "scheduled hot loop must encode cleanly");
+        assert!(mencode(&func).is_ok(), "scheduled hot loop must encode cleanly");
 
         let range = func.block_inst_range(b_loop);
         let sched_makespan = simulate_window_makespan(
@@ -4468,12 +4454,12 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
-        let _stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let _stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert_eq!(mverify(&func), Ok(()));
-        assert!(mencode(&func, alloc).is_ok());
+        assert!(mencode(&func).is_ok());
 
         // Verify `adrp+addlo12`, `adrp+ldr`, and `and+cbz` stayed strictly glued in `b0`.
         let r0 = func.block_inst_range(b0);
@@ -4631,7 +4617,7 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         let before = func.block_inst_range(b_loop);
         assert_eq!(before.end - before.start, 78, "expected exact 78-inst loop block");
         assert_eq!(func.ops[before.start + 72], rec_mvn_op);
@@ -4640,7 +4626,7 @@ mod tests {
         assert_eq!(func.ops[before.start + 75], rec_close_op);
         assert_eq!(mverify(&func), Ok(()));
 
-        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert_eq!(
             stats.regions_scheduled, 1,
             "entire 77-inst barrier-free loop body must schedule as one 128-inst window: {stats:?}"
@@ -4648,7 +4634,7 @@ mod tests {
         assert!(stats.recurrences_boosted >= 2, "expected x19 + x0 recurrences boosted: {stats:?}");
         assert!(stats.insts_reordered > 0, "expected instructions reordered: {stats:?}");
         assert_eq!(mverify(&func), Ok(()));
-        assert!(mencode(&func, alloc).is_ok(), "scheduled 78-inst loop must encode cleanly");
+        assert!(mencode(&func).is_ok(), "scheduled 78-inst loop must encode cleanly");
 
         let range = func.block_inst_range(b_loop);
         let ops = &func.ops[range.start..range.end];
@@ -4730,10 +4716,10 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
-        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert!(stats.recurrences_boosted >= 1, "expected ptr step recurrence boosted: {stats:?}");
         assert!(stats.insts_reordered > 0, "expected Stp and AddImm to reorder: {stats:?}");
         assert_eq!(mverify(&func), Ok(()));
@@ -4811,9 +4797,9 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b0);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
-        let _ = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let _ = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert_eq!(mverify(&func), Ok(()));
 
         let range = func.block_inst_range(b0);
@@ -4876,11 +4862,11 @@ mod tests {
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
-        func.rebuild_cfg(alloc);
+        func.rebuild_cfg();
         assert_eq!(mverify(&func), Ok(()));
 
         let pre = crate::opt::facile::analyze_mfunc_block(&func, b_loop, true, ft);
-        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5, alloc);
+        let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert!(stats.insts_reordered > 0);
         assert_eq!(mverify(&func), Ok(()));
 

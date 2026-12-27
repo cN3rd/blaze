@@ -13,10 +13,7 @@ use blaze_lir::{
     builder::{Param, Variadic},
     func::{BlockKind, Conv, Func, RefKind},
 };
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-use blaze_own::alloc_ref::Erased;
-use blaze_own::testing::TestHeap;
 use blaze_tier::record::{BasicDeclares, declare, encode, read, seal};
 
 use crate::{Named, Names, Outside, record::emit_record, tests::{ISA, emitted}};
@@ -68,10 +65,8 @@ fn inst(code: &[u8], at: u32) -> u32 {
 /// Prints `unwind rows: 3 rows (continue, cleanup, continue) for 4 calls; the landing stores x0 first`.
 #[test]
 fn an_invoke_gets_a_cleanup_row_and_a_call_in_the_cleanup_none() {
-    static TEST_HEAP: Erased<TestHeap> = Erased::new(TestHeap);
-    let alloc = Alloc::of(&TEST_HEAP);
     let func = with_cleanup();
-    let (mut record, _) = must_ok_msg(emit_record(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &ByPlace, &crate::RoutinePlaces::NONE, ISA, alloc), "emits");
+    let (mut record, _) = must_ok_msg(emit_record(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &ByPlace, &crate::RoutinePlaces::NONE, ISA), "emits");
     must_ok_msg(declare(&mut record, &BasicDeclares), "declares");
     let sealed = must_ok_msg(seal(record), "seals");
     let mut bytes = Vec::new();

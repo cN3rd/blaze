@@ -1,9 +1,6 @@
 //! Insert instruction charges after SFI lowering and branch relaxation.
 
 use blaze_lir::tenant_cert::SpectrePolicy;
-use blaze_own::BrandedAlloc;
-use blaze_own::blaze_int::idx;
-use blaze_own::cap::BrandedVec;
 use alloc::vec::Vec;
 use blaze_tier::{TierError, TierName};
 
@@ -72,12 +69,11 @@ fn refuse(at: usize, what: &'static str) -> MEncodeError {
 }
 
 pub(super) fn insert(
-    encoded: &mut EncodedMFunc<'_>,
+    encoded: &mut EncodedMFunc,
     ops: &[MOp],
     inst_word_off: &[u32],
     metering: Metering,
 ) -> Result<(), MEncodeError> {
-    let alloc = encoded.allocator();
     let old = encoded.words.as_slice();
     let entry = metering.entry_words;
     if entry >= old.len() || !encoded.reloc_byte_offs.is_empty() || !encoded.table_adr_word_idxs.is_empty() {
@@ -95,8 +91,8 @@ pub(super) fn insert(
         None
     };
 
-    let mut metered = BrandedAlloc::scope(alloc, |cx| {
-        let mut starts = BrandedVec::from_elem_in(cx, false, old.len());
+    let mut metered = (|| {
+        let mut starts = ::alloc::vec![false; old.len()];
         *starts.get_mut(entry).ok_or_else(|| refuse(entry, "missing SFI entry"))? = true;
         for (at, &word) in old.iter().enumerate() {
             let terminal = if let Some((width, shift)) = branch_field(word) {
@@ -125,7 +121,7 @@ pub(super) fn insert(
 
         // SUBS replaces NZCV. A region must define its own flags before consuming them.
         // Walk by final word order because machine block layout can reorder the ops.
-        let mut flags = BrandedVec::from_elem_in(cx, (false, false), old.len());
+        let mut flags = ::alloc::vec![(false, false); old.len()];
         for (op, &offset) in ops.iter().zip(inst_word_off) {
             if op.reads_flags() || op.writes_flags() {
                 let at = (offset as usize);
@@ -146,14 +142,14 @@ pub(super) fn insert(
             flags_defined |= writes;
         }
 
-        let mut metered = { crate::scratch_vec(Vec::with_capacity(old.len()), alloc) };
-        let words = &mut metered.0;
-        let mut targets = BrandedVec::with_capacity_in(cx, old.len());
-        let mut payload = BrandedVec::with_capacity_in(cx, old.len());
-        let mut guards = BrandedVec::new();
+        let mut metered = { Vec::with_capacity(old.len()) };
+        let words = &mut metered;
+        let mut targets = ::alloc::vec::Vec::with_capacity(old.len());
+        let mut payload = ::alloc::vec::Vec::with_capacity(old.len());
+        let mut guards = ::alloc::vec::Vec::new();
         let fuel = 27u32;
         for (at, &word) in old.iter().enumerate() {
-            targets.push(cx, words.len());
+            targets.push(words.len());
             if starts.get(at).copied().ok_or_else(|| refuse(at, "missing SFI region marker"))? {
                 let end = starts.iter().enumerate().skip(at + 1)
                     .find_map(|(next, &start)| (start || Some(next) == bounds).then_some(next))
@@ -163,12 +159,12 @@ pub(super) fn insert(
                     let part = cost.min(4095);
                     let imm = crate::scalar::u32_of(part).ok_or_else(|| refuse(at, "invalid SFI fuel charge"))?;
                     words.push(enc::subs_imm(fuel, fuel, imm, false));
-                    guards.push(cx, words.len());
+                    guards.push(words.len());
                     words.push(enc::b_cond(enc::Cond::Lo, 0));
                     cost -= part;
                 }
             }
-            payload.push(cx, words.len());
+            payload.push(words.len());
             words.push(word);
         }
         let trap = words.len();
@@ -216,9 +212,9 @@ pub(super) fn insert(
                 .ok_or_else(|| refuse(at, "metered SFI block offset exceeds 32 bits"))?;
         }
         Ok(metered)
-    })?;
+    })()?;
     // Commit only after verification and let the guard free the original payload.
-    core::mem::swap(&mut encoded.words, &mut metered.0);
+    core::mem::swap(&mut encoded.words, &mut metered);
     Ok(())
 }
 

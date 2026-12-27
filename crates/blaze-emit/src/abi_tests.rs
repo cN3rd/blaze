@@ -167,9 +167,8 @@ fn a_byval_call_passes_a_copy() {
         let called = code.relocs.iter().any(|r| r.to == RelocTo::Routine(Routine::Memcpy));
         assert_eq!(called, u64::from(size) > crate::BULK_INLINE_MOST, "{size} bytes: copied by memcpy");
         let exec = placed(&func, callee);
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut value = crate::guard_scratch(Vec::new(), alloc);
-        let mut before = crate::guard_scratch(Vec::new(), alloc);
+        let mut value = Vec::new();
+        let mut before = Vec::new();
         for i in 1..=u64::from(size) / 8 {
             value.0.push(i);
             before.0.push(i);

@@ -51,7 +51,7 @@ fn inst(code: &[u8], at: usize) -> Option<u32> {
 /// `adr xD, #0; movz x10, #lo; movk x10, #hi, lsl #16; add xD, xD, x10`, the whole form inside
 /// the first `end` bytes) the `adr`'s offset plus `hi << 16 | lo`. `word` is the `adr`.
 fn adr_reaches(code: &[u8], end: usize, here: u32, word: u32) -> Option<i64> {
-    let at = (here as usize);
+    let at = here as usize;
     // `adr`: 21 signed bits, the low 2 in 29..31.
     let imm = (((word >> 5) & 0x7_ffff) << 2) | ((word >> 29) & 3);
     let near = i64::from(here) + i64::from((imm << 11).cast_signed() >> 11);
@@ -81,7 +81,7 @@ fn adr_reaches(code: &[u8], end: usize, here: u32, word: u32) -> Option<i64> {
 /// site row is left over. The number of sites on success.
 pub fn no_address_word(view: &RecordView<'_>, insts: u32) -> Result<usize, AddressWord> {
     let code = view.code();
-    let end = (insts as usize);
+    let end = insts as usize;
     let malformed = AddressWord::Instructions { insts, code: crate::scalar::u32_or_max(code.len()) };
     if view.is_x86_64() {
         if end > code.len() {

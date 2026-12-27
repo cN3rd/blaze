@@ -33,7 +33,6 @@
 //!      `TBNZ` displacements in one linear fixup pass, and seals into canonical `bzcode10` via
 //!      [`blaze_tier::record::seal`].
 
-use blaze_own::cap::VecCompat;
 use core::convert::Infallible;
 
 use blaze_code::record::Target;
@@ -41,11 +40,8 @@ use blaze_code::unwind::Frame;
 use blaze_lir::cfg::CfgAnalysis;
 use blaze_lir::func::{Conv, NONE, ParamKind, RefKind, SigId, SigRec};
 use blaze_lir::{Block, BlockKind, Flags, Op, Ty, View};
-use blaze_own::Alloc;
 
-use crate::{ScratchVecGuard, guard_scratch, scratch_vec};
 use crate::scalar::{align_u32, ceil_usize, to_idx, trunc_u32, u32_of};
-use blaze_own::cap;
 use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, Sealed, declare, seal};
 use blaze_tier::{Arch, Machine, Os, TierError, TierName};
 
@@ -444,7 +440,7 @@ const fn set_pair_mode(word: u32, post_idx: bool, pre_idx: bool) -> u32 {
 /// - [`MFuncSink`] materializes SoA [`MFunc`] for the optimizing pipeline (`mopt`/`msched`/`mra`).
 /// - [`DirectEncodeSink`] deforests MIR into O(1) greedy local RA + direct AArch64 `u32` words
 ///   straight inside [`Emitted`] with zero `MFunc` allocation.
-pub trait MInstSink<'a> {
+pub trait MInstSink {
     type Output;
     type Error;
 
@@ -505,16 +501,16 @@ pub trait MInstSink<'a> {
 
 /// Optimizing-tier [`MInstSink`] implementation materializing streamed instructions into a flat
 /// SoA [`MFunc`] for `mopt` / `msched` / `mra` / `mencode`.
-pub struct MFuncSink<'a> {
-    func: MFunc<'a>,
+pub struct MFuncSink {
+    func: MFunc,
     cur_block: Option<MBlock>,
     last_inst: Option<MInst>,
 }
 
-impl<'a> MFuncSink<'a> {
+impl MFuncSink {
     /// Creates a new [`MFuncSink`] backed by `opts.alloc`.
     #[inline]
-    pub fn new(opts: MFuncOpts<'a>) -> Self {
+    pub fn new(opts: MFuncOpts) -> Self {
         Self { func: MFunc::new(opts), cur_block: None, last_inst: None }
     }
 
@@ -522,7 +518,7 @@ impl<'a> MFuncSink<'a> {
     /// doubling on `MFunc`'s 5 lockstep instruction columns.
     #[inline]
     pub fn with_capacity(
-        opts: MFuncOpts<'a>,
+        opts: MFuncOpts,
         inst_cap: usize,
         block_cap: usize,
         note_cap: usize,
@@ -536,18 +532,18 @@ impl<'a> MFuncSink<'a> {
 
     /// Borrows the underlying [`MFunc`] being materialized.
     #[inline]
-    pub fn func(&self) -> &MFunc<'a> {
+    pub fn func(&self) -> &MFunc {
         &self.func
     }
 
     /// Mutably borrows the underlying [`MFunc`] being materialized.
     #[inline]
-    pub fn func_mut(&mut self) -> &mut MFunc<'a> {
+    pub fn func_mut(&mut self) -> &mut MFunc {
         &mut self.func
     }
 
     #[inline]
-    fn with_sink<T>(&mut self, mut emit: impl FnMut(&mut MFuncRefSink<'_, 'a>) -> T) -> T {
+    fn with_sink<T>(&mut self, mut emit: impl FnMut(&mut MFuncRefSink<'_>) -> T) -> T {
         let mut sink = MFuncRefSink {
             func: &mut self.func,
             cur_block: self.cur_block,
@@ -560,8 +556,8 @@ impl<'a> MFuncSink<'a> {
     }
 }
 
-impl<'a> MInstSink<'a> for MFuncSink<'a> {
-    type Output = MFunc<'a>;
+impl MInstSink for MFuncSink {
+    type Output = MFunc;
     type Error = Infallible;
 
     #[inline]
@@ -622,25 +618,25 @@ impl<'a> MInstSink<'a> for MFuncSink<'a> {
 
 /// Shared materializer. A selector may borrow an already open block and keep it
 /// open after lowering, so only the owning sink closes it during finalization.
-pub(crate) struct MFuncRefSink<'f, 'a> {
-    func: &'f mut MFunc<'a>,
+pub(crate) struct MFuncRefSink<'f> {
+    func: &'f mut MFunc,
     pub(crate) cur_block: Option<MBlock>,
     pub(crate) last_inst: Option<MInst>,
 }
 
-impl<'f, 'a> MFuncRefSink<'f, 'a> {
+impl<'f> MFuncRefSink<'f> {
     #[inline]
-    pub(crate) fn new(func: &'f mut MFunc<'a>) -> Self {
+    pub(crate) fn new(func: &'f mut MFunc) -> Self {
         Self { func, cur_block: None, last_inst: None }
     }
 
     #[inline]
-    pub(crate) fn new_in_block(func: &'f mut MFunc<'a>, cur_block: MBlock) -> Self {
+    pub(crate) fn new_in_block(func: &'f mut MFunc, cur_block: MBlock) -> Self {
         Self { func, cur_block: Some(cur_block), last_inst: None }
     }
 }
 
-impl<'a> MInstSink<'a> for MFuncRefSink<'_, 'a> {
+impl MInstSink for MFuncRefSink<'_> {
     type Output = ();
     type Error = Infallible;
 
@@ -761,40 +757,38 @@ struct PinCandidate {
 
 /// Pass-1 linear coarse liveness & innermost-loop φ pinning plan consumed by
 /// [`DirectEncodeSink`].
-pub struct TpdeLivenessPlan<'a> {
-    alloc: Alloc<'a>,
+pub struct TpdeLivenessPlan {
     /// Reachable blocks in loop-contiguous Reverse Post-Order (entry block `0` first).
-    pub rpo_order: cap::Vec<u32>,
+    pub rpo_order: alloc::vec::Vec<u32>,
     /// Per-block reachable predecessor count (`> 1` indicates a CFG merge or loop header).
-    pub block_preds: cap::Vec<u32>,
+    pub block_preds: alloc::vec::Vec<u32>,
     /// Per-block natural loop nesting depth (`0` outside loops).
-    pub block_loop_depth: cap::Vec<u32>,
+    pub block_loop_depth: alloc::vec::Vec<u32>,
     /// Per-value / per-`VReg` first RPO block index (`NONE` if unreachable/unused).
-    pub first_rpo: cap::Vec<u32>,
+    pub first_rpo: alloc::vec::Vec<u32>,
     /// Per-value / per-`VReg` last RPO block index (extended across enclosing loop latches).
-    pub last_rpo: cap::Vec<u32>,
+    pub last_rpo: alloc::vec::Vec<u32>,
     /// Per-value / per-`VReg` reachable use count.
-    pub use_count: cap::Vec<u32>,
+    pub use_count: alloc::vec::Vec<u32>,
     /// Per-value / per-`VReg` pinned callee-saved GPR (`19..=22`), or `u8::MAX` if unpinned.
-    pinned_reg: cap::Vec<u8>,
+    pinned_reg: alloc::vec::Vec<u8>,
     /// Number of saved callee-saved pairs (`0..=2`) covering the pinned subset of `X19..=X22`.
     saved_pairs: u8,
     /// Number of loop-header block parameters (φs) pinned to `X19..=X22`.
     pub pinned_loop_phis: u32,
 }
 
-impl<'a> TpdeLivenessPlan<'a> {
+impl TpdeLivenessPlan {
     /// Creates an empty zero-pin plan for simple/straight-line `MInst` streams.
-    pub fn empty(alloc: Alloc<'a>) -> Self {
+    pub fn empty() -> Self {
         Self {
-            alloc,
-            rpo_order: cap::Vec::new(),
-            block_preds: cap::Vec::new(),
-            block_loop_depth: cap::Vec::new(),
-            first_rpo: cap::Vec::new(),
-            last_rpo: cap::Vec::new(),
-            use_count: cap::Vec::new(),
-            pinned_reg: cap::Vec::new(),
+            rpo_order: alloc::vec::Vec::new(),
+            block_preds: alloc::vec::Vec::new(),
+            block_loop_depth: alloc::vec::Vec::new(),
+            first_rpo: alloc::vec::Vec::new(),
+            last_rpo: alloc::vec::Vec::new(),
+            use_count: alloc::vec::Vec::new(),
+            pinned_reg: alloc::vec::Vec::new(),
             saved_pairs: 0,
             pinned_loop_phis: 0,
         }
@@ -803,24 +797,24 @@ impl<'a> TpdeLivenessPlan<'a> {
     /// Pass 1 over verified LIR: builds [`CfgAnalysis`] + loop-contiguous RPO + Kohn-style
     /// coarse `[first_rpo, last_rpo]` liveness + deterministic pinning of up to 4 hot loop φs and
     /// cross-block loop invariants into `X19..=X22`.
-    pub fn analyze_lir(view: View<'_>, alloc: Alloc<'a>) -> Self {
+    pub fn analyze_lir(view: View<'_>) -> Self {
         let blocks = view.blocks();
         let num_vals = view.len();
 
-        let cfg = CfgAnalysis::build(&view, alloc);
-        let loops = cfg.loops(alloc);
+        let cfg = CfgAnalysis::build(&view, ::alloc::alloc::Global);
+        let loops = cfg.loops(::alloc::alloc::Global);
 
         // Build loop-contiguous RPO by visiting lower loop-depth successors before higher-depth
         // successors in post-order DFS; reversing places natural loop bodies immediately after
         // their headers and sinks loop exits after the loop body.
         let mut rpo_order = {
-            let mut rpo_order = scratch_vec(cap::Vec::with_capacity(cfg.rpo.len()), alloc);
-            let mut visited = scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u8, blocks)), alloc);
-            let mut stack = scratch_vec(cap::Vec::with_capacity(blocks), alloc);
+            let mut rpo_order = alloc::vec::Vec::with_capacity(cfg.rpo.len());
+            let mut visited = alloc::vec::Vec::from_iter(core::iter::repeat_n(0u8, blocks));
+            let mut stack = alloc::vec::Vec::with_capacity(blocks);
             if let Some(root) = visited.as_mut_slice().first_mut() {
                 *root = 1;
-                stack.0.push((0, 0));
-                while let Some((b, step)) = stack.0.pop() {
+                stack.push((0, 0));
+                while let Some((b, step)) = stack.pop() {
                     let succs = cfg.succs(b);
                     // A switch may have thousands of successors. Walk its operand order
                     // once, retaining the loop-depth preference only for binary branches.
@@ -831,13 +825,13 @@ impl<'a> TpdeLivenessPlan<'a> {
                         succs.get(step).copied()
                     };
                     if let Some(s) = next_succ {
-                        stack.0.push((b, step + 1));
+                        stack.push((b, step + 1));
                         let si = to_idx(s);
                         if visited.as_mut_slice().get_mut(si).is_some_and(|slot| core::mem::replace(slot, 1) == 0) {
-                            stack.0.push((s, 0));
+                            stack.push((s, 0));
                         }
                     } else {
-                        rpo_order.0.push(b);
+                        rpo_order.push(b);
                     }
                 }
             }
@@ -845,9 +839,9 @@ impl<'a> TpdeLivenessPlan<'a> {
         };
         rpo_order.as_mut_slice().reverse();
 
-        let mut rpo_rank = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(NONE, blocks)), alloc) };
-        let mut block_preds = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u32, blocks)), alloc) };
-        let mut block_loop_depth = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u32, blocks)), alloc) };
+        let mut rpo_rank = { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, blocks)) };
+        let mut block_preds = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, blocks)) };
+        let mut block_loop_depth = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, blocks)) };
         for (rank, &b) in rpo_order.as_slice().iter().enumerate() {
             let bi = to_idx(b);
             crate::scalar::set_at(rpo_rank.as_mut_slice(), bi, crate::scalar::u32_or_max(rank));
@@ -856,12 +850,12 @@ impl<'a> TpdeLivenessPlan<'a> {
         }
 
         // Kohn-style coarse `[first_rpo, last_rpo]` liveness + reachable use counts.
-        let mut first_rpo = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(NONE, num_vals)), alloc) };
-        let mut last_rpo = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u32, num_vals)), alloc) };
-        let mut use_count = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u32, num_vals)), alloc) };
-        let mut max_loop_depth = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u32, num_vals)), alloc) };
-        let mut is_loop_phi = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u8, num_vals)), alloc) };
-        let mut max_latch_rpo = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(NONE, rpo_order.len())), alloc) };
+        let mut first_rpo = { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, num_vals)) };
+        let mut last_rpo = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, num_vals)) };
+        let mut use_count = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, num_vals)) };
+        let mut max_loop_depth = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, num_vals)) };
+        let mut is_loop_phi = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u8, num_vals)) };
+        let mut max_latch_rpo = { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, rpo_order.len())) };
 
         for (rank_usize, &b) in rpo_order.as_slice().iter().enumerate() {
             let r = crate::scalar::u32_or_max(rank_usize);
@@ -955,18 +949,16 @@ impl<'a> TpdeLivenessPlan<'a> {
             max_loop_depth.as_slice(),
             is_loop_phi.as_slice(),
             eligible,
-            alloc,
         );
 
         Self {
-            alloc,
-            rpo_order: rpo_order.into_vec(),
-            block_preds: block_preds.into_vec(),
-            block_loop_depth: block_loop_depth.into_vec(),
-            first_rpo: first_rpo.into_vec(),
-            last_rpo: last_rpo.into_vec(),
-            use_count: use_count.into_vec(),
-            pinned_reg: pinned_reg.into_vec(),
+            rpo_order: rpo_order,
+            block_preds: block_preds,
+            block_loop_depth: block_loop_depth,
+            first_rpo: first_rpo,
+            last_rpo: last_rpo,
+            use_count: use_count,
+            pinned_reg: pinned_reg,
             saved_pairs,
             pinned_loop_phis,
         }
@@ -974,19 +966,19 @@ impl<'a> TpdeLivenessPlan<'a> {
 
     /// Builds a [`TpdeLivenessPlan`] directly from per-`VReg` coarse liveness specs using the
     /// exact same deterministic `X19..=X22` loop-φ pinner as [`Self::analyze_lir`].
-    pub fn from_vreg_specs(specs: &[VRegLivenessSpec], alloc: Alloc<'a>) -> Self {
+    pub fn from_vreg_specs(specs: &[VRegLivenessSpec]) -> Self {
         let n = specs.len();
-        let mut first_rpo = { scratch_vec(cap::Vec::with_capacity(n), alloc) };
-        let mut last_rpo = { scratch_vec(cap::Vec::with_capacity(n), alloc) };
-        let mut use_count = { scratch_vec(cap::Vec::with_capacity(n), alloc) };
-        let mut loop_depth = { scratch_vec(cap::Vec::with_capacity(n), alloc) };
-        let mut is_loop_phi = { scratch_vec(cap::Vec::with_capacity(n), alloc) };
+        let mut first_rpo = { alloc::vec::Vec::with_capacity(n) };
+        let mut last_rpo = { alloc::vec::Vec::with_capacity(n) };
+        let mut use_count = { alloc::vec::Vec::with_capacity(n) };
+        let mut loop_depth = { alloc::vec::Vec::with_capacity(n) };
+        let mut is_loop_phi = { alloc::vec::Vec::with_capacity(n) };
         for s in specs {
-            first_rpo.0.push(s.first_rpo);
-            last_rpo.0.push(s.last_rpo);
-            use_count.0.push(s.use_count);
-            loop_depth.0.push(s.loop_depth);
-            is_loop_phi.0.push(u8::from(s.is_loop_phi));
+            first_rpo.push(s.first_rpo);
+            last_rpo.push(s.last_rpo);
+            use_count.push(s.use_count);
+            loop_depth.push(s.loop_depth);
+            is_loop_phi.push(u8::from(s.is_loop_phi));
         }
 
         let (pinned_reg, saved_pairs, pinned_loop_phis) = select_pinned_regs(
@@ -997,18 +989,16 @@ impl<'a> TpdeLivenessPlan<'a> {
             loop_depth.as_slice(),
             is_loop_phi.as_slice(),
             |_| true,
-            alloc,
         );
 
         Self {
-            alloc,
-            rpo_order: cap::Vec::new(),
-            block_preds: cap::Vec::new(),
-            block_loop_depth: cap::Vec::new(),
-            first_rpo: first_rpo.into_vec(),
-            last_rpo: last_rpo.into_vec(),
-            use_count: use_count.into_vec(),
-            pinned_reg: pinned_reg.into_vec(),
+            rpo_order: alloc::vec::Vec::new(),
+            block_preds: alloc::vec::Vec::new(),
+            block_loop_depth: alloc::vec::Vec::new(),
+            first_rpo: first_rpo,
+            last_rpo: last_rpo,
+            use_count: use_count,
+            pinned_reg: pinned_reg,
             saved_pairs,
             pinned_loop_phis,
         }
@@ -1032,14 +1022,14 @@ impl<'a> TpdeLivenessPlan<'a> {
     }
 }
 
-impl TpdeLivenessPlan<'_> {
+impl TpdeLivenessPlan {
     /// Releases the liveness buffers using the allocator that created the plan.
     pub fn free(self) {
         drop(self);
     }
 }
 
-impl Drop for TpdeLivenessPlan<'_> {
+impl Drop for TpdeLivenessPlan {
     fn drop(&mut self) {
         { 
             self.rpo_order.clear(); self.rpo_order.shrink_to_fit();
@@ -1054,7 +1044,7 @@ impl Drop for TpdeLivenessPlan<'_> {
 }
 
 /// Shared deterministic `X19..=X22` loop-φ & loop-invariant pinning core (Rule 30).
-fn select_pinned_regs<'a>(
+fn select_pinned_regs(
     num_vals: usize,
     first_rpo: &[u32],
     last_rpo: &[u32],
@@ -1062,8 +1052,7 @@ fn select_pinned_regs<'a>(
     loop_depth: &[u32],
     is_loop_phi: &[u8],
     eligible: impl Fn(usize) -> bool,
-    alloc: Alloc<'a>,
-) -> (ScratchVecGuard<'a, u8>, u8, u32) {
+) -> (alloc::vec::Vec<u8>, u8, u32) {
     let mut candidates: [Option<PinCandidate>; PIN_POOL.len()] = [None; PIN_POOL.len()];
     let ranges = first_rpo.iter().zip(last_rpo);
     let hotness = use_count.iter().zip(loop_depth).zip(is_loop_phi);
@@ -1094,7 +1083,7 @@ fn select_pinned_regs<'a>(
         }
     }
 
-    let mut pinned_reg = { scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(NONE_REG, num_vals)), alloc) };
+    let mut pinned_reg = { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE_REG, num_vals)) };
     let mut pinned_count: usize = 0;
     let mut pinned_loop_phis: u32 = 0;
     for (cand, reg) in candidates.iter().flatten().zip(PIN_POOL) {
@@ -1113,22 +1102,21 @@ fn select_pinned_regs<'a>(
 // -----------------------------------------------------------------------------
 
 /// Options configuring [`DirectEncodeSink`] (Rule 83).
-pub struct DirectEncodeOpts<'a> {
+pub struct DirectEncodeOpts {
     pub machine: Machine,
     /// Pass-1 coarse liveness & `X19..=X22` loop-φ pinning plan.
-    pub plan: TpdeLivenessPlan<'a>,
+    pub plan: TpdeLivenessPlan,
     /// Pre-allocated local stack-slot bytes at `SP + 0..stack_bytes` (below spill slots).
     pub stack_bytes: u32,
     /// When `true`, automatically emits the standard ARM64 prologue (`Frame::FORM_FRAME` +
     /// saved `X19..=X22` pairs + patchable `sub sp`) and epilogue on [`MOp::Ret`].
     /// Frameless streams cannot use pins, local storage, spills or link-register calls.
     pub emit_frame: bool,
-    pub alloc: Alloc<'a>,
 }
 
 /// Output of [`DirectEncodeSink`] when finalized via [`MInstSink::finish`].
-pub struct DirectEncodeOut<'a> {
-    pub sealed: Sealed<'a>,
+pub struct DirectEncodeOut {
+    pub sealed: Sealed,
     pub stats: TpdeStats,
 }
 
@@ -1210,26 +1198,26 @@ impl RegSlot {
 /// Zero-MIR stream-fused [`MInstSink`] compiling streamed [`MOp`]s straight into AArch64 `u32`
 /// words inside [`Emitted`] with O(1) local greedy register allocation, pinned `X19..=X22` loop
 /// φs, cycle-safe parallel copies, single-pass branch fixups, and `bzcode10` sealing.
-pub struct DirectEncodeSink<'a> {
+pub struct DirectEncodeSink {
     machine: Machine,
-    out: Emitted<'a>,
+    out: Emitted,
     /// Per-`VReg` remaining use count (`u32::MAX` = untracked / conservative live-to-block-end).
-    rem_uses: ScratchVecGuard<'a, u32>,
+    rem_uses: alloc::vec::Vec<u32>,
     /// Per-`VReg` pinned callee-saved GPR (`19..=22`), or [`NONE_REG`]. Its length
     /// is the declared register count, seeded by the plan and grown by `push_vreg_slot`.
-    pinned_reg: ScratchVecGuard<'a, u8>,
+    pinned_reg: alloc::vec::Vec<u8>,
     /// Per-`VReg` current caller-saved GPR (`0..=14`), or [`NONE_REG`].
-    val_reg: ScratchVecGuard<'a, u8>,
+    val_reg: alloc::vec::Vec<u8>,
     /// Per-`VReg` canonical 8-byte stack spill offset from `SP`, or [`NONE`].
-    spill_off: ScratchVecGuard<'a, u32>,
+    spill_off: alloc::vec::Vec<u32>,
     /// Per-`MBlock` byte offset in `out.code` (`NONE` until `begin_block`).
-    block_at: ScratchVecGuard<'a, u32>,
+    block_at: alloc::vec::Vec<u32>,
     /// Linear list of branch fixups patched once on `finish`.
-    fixups: ScratchVecGuard<'a, BranchFixup>,
+    fixups: alloc::vec::Vec<BranchFixup>,
     /// Only touched destinations are visited. The dense register/spill table
     /// grows monotonically and is empty again after every parallel copy.
-    moves: ScratchVecGuard<'a, MoveLoc>,
-    copy_locations: ScratchVecGuard<'a, CopyLocation>,
+    moves: alloc::vec::Vec<MoveLoc>,
+    copy_locations: alloc::vec::Vec<CopyLocation>,
     /// Currently open block, if any.
     cur_block: Option<MBlock>,
     /// Byte offset from `SP` where spill slots start (8-byte aligned above `stack_bytes`).
@@ -1250,13 +1238,12 @@ pub struct DirectEncodeSink<'a> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<DirectEncodeSink<'static>>() <= 992);
+const _: () = assert!(core::mem::size_of::<DirectEncodeSink>() <= 992);
 
-impl<'a> DirectEncodeSink<'a> {
+impl DirectEncodeSink {
     /// Creates a new zero-MIR [`DirectEncodeSink`], emitting the standard ARM64 prologue up
     /// front when `opts.emit_frame` is `true`.
-    pub fn new( opts: DirectEncodeOpts<'a>) -> Result<Self, TierError> {
-        let alloc = opts.alloc;
+    pub fn new( opts: DirectEncodeOpts) -> Result<Self, TierError> {
         if opts.machine.arch != Arch::Arm64 || opts.machine.os == Os::Device {
             return Err(TierError::Machine { tier: TierName::Fast, machine: opts.machine });
         }
@@ -1266,7 +1253,6 @@ impl<'a> DirectEncodeSink<'a> {
         // The frame limit leaves room for all seven padding bytes.
         let spill_base = (opts.stack_bytes + 7) & !7;
         let mut plan = opts.plan;
-        let plan_alloc = plan.alloc;
         let saved_pairs = plan.saved_pairs;
         if !opts.emit_frame && (saved_pairs != 0 || opts.stack_bytes != 0) {
             return Err(TierError::Refused {
@@ -1274,30 +1260,30 @@ impl<'a> DirectEncodeSink<'a> {
             });
         }
         let pinned_loop_phis = plan.pinned_loop_phis;
-        let rem_uses = guard_scratch(core::mem::replace(&mut plan.use_count, cap::Vec::new()), plan_alloc);
-        let pinned_reg = guard_scratch(core::mem::replace(&mut plan.pinned_reg, cap::Vec::new()), plan_alloc);
+        let rem_uses = core::mem::replace(&mut plan.use_count, alloc::vec::Vec::new());
+        let pinned_reg = core::mem::replace(&mut plan.pinned_reg, alloc::vec::Vec::new());
         drop(plan);
         let vreg_count = pinned_reg.len();
         let mut sink = { Self {
             machine: opts.machine,
             emit_frame: opts.emit_frame,
-            out: Emitted::new_in(alloc),
+            out: Emitted::new(),
             frame_patch_at: 0,
             saved_pairs,
             pinned_loop_phis,
             rem_uses,
             pinned_reg,
-            val_reg: guard_scratch(cap::Vec::from_iter(core::iter::repeat_n(NONE_REG, vreg_count)), alloc),
-            spill_off: guard_scratch(cap::Vec::from_iter(core::iter::repeat_n(NONE, vreg_count)), alloc),
+            val_reg: alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE_REG, vreg_count)),
+            spill_off: alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, vreg_count)),
             spill_base,
             spill_count: 0,
             regs: [RegSlot::EMPTY; 16],
             tick: 0,
-            block_at: guard_scratch(cap::Vec::new(), alloc),
+            block_at: alloc::vec::Vec::new(),
             cur_block: None,
-            fixups: guard_scratch(cap::Vec::new(), alloc),
-            moves: guard_scratch(cap::Vec::new(), alloc),
-            copy_locations: guard_scratch(cap::Vec::new(), alloc),
+            fixups: alloc::vec::Vec::new(),
+            moves: alloc::vec::Vec::new(),
+            copy_locations: alloc::vec::Vec::new(),
         } };
         if sink.emit_frame {
             sink.emit_prologue();
@@ -1306,7 +1292,7 @@ impl<'a> DirectEncodeSink<'a> {
     }
 
     /// Shared relro placement and trap recording use the same output as the encoder.
-    pub(crate) fn emitted_mut(&mut self) -> &mut Emitted<'a> {
+    pub(crate) fn emitted_mut(&mut self) -> &mut Emitted {
         &mut self.out
     }
 
@@ -1367,17 +1353,17 @@ impl<'a> DirectEncodeSink<'a> {
 
     /// Finalizes the stream into an unsealed [`Emitted`] record (leaving `declared` empty for
     /// callers such as `blaze-build` that attach real `DeclaredRow`s before sealing) + [`TpdeStats`].
-    pub fn finish_emitted(mut self) -> Result<(Emitted<'a>, TpdeStats), TierError> {
+    pub fn finish_emitted(mut self) -> Result<(Emitted, TpdeStats), TierError> {
         if self.cur_block.is_some() {
             self.end_block()?;
         }
         let out = &mut self.out;
 
-        let patch_error = TierError::Refused {
+        let patch_error = || TierError::Refused {
             tier: TierName::Fast, inst: None, what: "TPDE word patch outside the code buffer",
         };
         let write_word = |code: &mut [u8], at: u32, word: u32| -> Result<(), TierError> {
-            let dst = code.get_mut(to_idx(at)..).and_then(|tail| tail.first_chunk_mut::<4>()).ok_or(patch_error)?;
+            let dst = code.get_mut(to_idx(at)..).and_then(|tail| tail.first_chunk_mut::<4>()).ok_or(patch_error())?;
             *dst = word.to_le_bytes();
             Ok(())
         };
@@ -1396,9 +1382,9 @@ impl<'a> DirectEncodeSink<'a> {
                 // The spill count becomes known only now. Append a page probe loop
                 // out of line so no block offset, relocation or trap anchor moves.
                 // The frame record is already established. X17 is caller-saved.
-                let error = TierError::TooLarge { tier: TierName::Fast, what: "stack probe branch" };
+                let error = || TierError::TooLarge { tier: TierName::Fast, what: "stack probe branch" };
                 let delta = i64::from(u32_of(out.code.len()).ok_or(TierError::TooLarge { tier: TierName::Fast, what: "TPDE code bytes" })?) - i64::from(self.frame_patch_at);
-                let jump = Field::Imm26.patch(enc::b(0), delta).ok_or(error)?;
+                let jump = Field::Imm26.patch(enc::b(0), delta).ok_or(error())?;
                 write_word(out.code.as_mut_slice(), self.frame_patch_at, jump)?;
                 for word in [
                     enc::movz(VAL_TMP, hi, 0),
@@ -1414,7 +1400,7 @@ impl<'a> DirectEncodeSink<'a> {
                     write_word(out.code.as_mut_slice(), self.frame_patch_at + 4, enc::str(Size::X, ZR, SP, 0))?;
                 }
                 let resume = i64::from(self.frame_patch_at) + 4 - i64::from(u32_of(out.code.len()).ok_or(TierError::TooLarge { tier: TierName::Fast, what: "TPDE code bytes" })?);
-                let back = Field::Imm26.patch(enc::b(0), resume).ok_or(error)?;
+                let back = Field::Imm26.patch(enc::b(0), resume).ok_or(error())?;
                 { out.code.extend_from_slice(&back.to_le_bytes()); }
             } else if lo != 0 {
                 write_word(
@@ -1447,7 +1433,7 @@ impl<'a> DirectEncodeSink<'a> {
                     what: "DirectEncodeSink branch to unemitted block",
                 })?;
             let delta = i64::from(target_at) - i64::from(fix.at);
-            let bytes = out.code.as_slice().get(to_idx(fix.at)..).and_then(|tail| tail.first_chunk::<4>()).ok_or(patch_error)?;
+            let bytes = out.code.as_slice().get(to_idx(fix.at)..).and_then(|tail| tail.first_chunk::<4>()).ok_or(patch_error())?;
             let word = u32::from_le_bytes(*bytes);
             let patched = fix.field.patch(word, delta).ok_or(TierError::TooLarge {
                 tier: TierName::Fast,
@@ -1462,8 +1448,7 @@ impl<'a> DirectEncodeSink<'a> {
         })?;
         let stack_slots = self.spill_count.saturating_add(self.spill_base / 8);
         let stats = TpdeStats { pinned_loop_phis: self.pinned_loop_phis, stack_slots, code_words };
-        let alloc = out.allocator();
-        let out = core::mem::replace(out, Emitted::new_in(alloc));
+        let out = core::mem::replace(out, Emitted::new());
         Ok((out, stats))
     }
 
@@ -1518,14 +1503,14 @@ impl<'a> DirectEncodeSink<'a> {
 
     fn push_vreg_slot(&mut self, uses: u32) {
         { 
-            self.rem_uses.0.push(uses);
+            self.rem_uses.push(uses);
         };
         { 
-            self.pinned_reg.0.push(NONE_REG);
+            self.pinned_reg.push(NONE_REG);
         };
         { 
-            self.val_reg.0.push(NONE_REG);
-            self.spill_off.0.push(NONE);
+            self.val_reg.push(NONE_REG);
+            self.spill_off.push(NONE);
         };
     }
 
@@ -1980,9 +1965,9 @@ impl<'a> DirectEncodeSink<'a> {
         let at = self.here();
         { 
             if self.fixups.is_empty() {
-                self.fixups.0.reserve(32);
+                self.fixups.reserve(32);
             }
-            self.fixups.0.push(BranchFixup { at, field, target_block: target.0 });
+            self.fixups.push(BranchFixup { at, field, target_block: target.0 });
         };
         self.put(word);
     }
@@ -2137,8 +2122,8 @@ impl<'a> DirectEncodeSink<'a> {
     }
 }
 
-impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
-    type Output = DirectEncodeOut<'a>;
+impl MInstSink for DirectEncodeSink {
+    type Output = DirectEncodeOut;
     type Error = TierError;
 
     #[inline]
@@ -2171,7 +2156,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
     fn new_block(&mut self, _align16: bool) -> MBlock {
         let id = u32::try_from(self.block_at.len()).unwrap_or(u32::MAX);
         { 
-            self.block_at.0.push(NONE);
+            self.block_at.push(NONE);
         };
         MBlock(id)
     }
@@ -2183,7 +2168,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
         let bi = to_idx(block.0);
         { 
             while self.block_at.len() <= bi {
-                self.block_at.0.push(NONE);
+                self.block_at.push(NONE);
             }
         };
         if align16 {
@@ -2230,7 +2215,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
         }
         self.flush_dirty_live_locals(0)?;
 
-        self.moves.0.clear();
+        self.moves.clear();
         for &(dst, src) in pairs {
             let src_loc = self.current_loc(src)?;
             let dst_loc = match dst {
@@ -2258,12 +2243,12 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
             }
             { 
                 while self.copy_locations.len() <= di.max(si) {
-                    self.copy_locations.0.push(CopyLocation::default());
+                    self.copy_locations.push(CopyLocation::default());
                 }
                 if self.moves.is_empty() {
-                    self.moves.0.reserve(pairs.len());
+                    self.moves.reserve(pairs.len());
                 }
-                self.moves.0.push(dst_loc);
+                self.moves.push(dst_loc);
             };
             if self.copy_locations.as_slice().get(di).ok_or(INVALID_SLOT)?.source.is_some() {
                 return Err(TierError::Refused {
@@ -2326,27 +2311,27 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
         // Streamed instructions bypass mverify. Reject invalid fields before
         // changing liveness or emitting a spill for any operand.
         let bits = |wide: bool| if wide { 64u8 } else { 32u8 };
-        let invalid = TierError::Refused {
+        let invalid = || TierError::Refused {
             tier: TierName::Fast, inst: None, what: "out-of-range TPDE instruction field",
         };
         match op {
             MOp::AddImm { imm12, .. } | MOp::SubImm { imm12, .. } | MOp::CmpImm { imm12, .. }
-                if imm12 > 4095 => return Err(invalid),
+                if imm12 > 4095 => return Err(invalid()),
             MOp::AddReg { shift, wide, .. } | MOp::SubReg { shift, wide, .. }
             | MOp::LogicalReg { shift, wide, .. } | MOp::Mvn { shift, wide, .. }
             | MOp::CmpReg { shift, wide, .. }
-                if shift.is_some_and(|sh| sh.amount() >= bits(wide)) => return Err(invalid),
+                if shift.is_some_and(|sh| sh.amount() >= bits(wide)) => return Err(invalid()),
             MOp::Ubfm { immr, imms, wide, .. } | MOp::Sbfm { immr, imms, wide, .. }
-                if immr >= bits(wide) || imms >= bits(wide) => return Err(invalid),
+                if immr >= bits(wide) || imms >= bits(wide) => return Err(invalid()),
             MOp::Bfxil { lsb, width, wide, .. }
-                if width == 0 || lsb.saturating_add(width) > bits(wide) => return Err(invalid),
-            MOp::Extr { lsb, wide, .. } if lsb >= bits(wide) => return Err(invalid),
-            MOp::CcmpImm { imm5, nzcv, .. } if imm5 > 31 || nzcv > 15 => return Err(invalid),
-            MOp::CcmpReg { nzcv, .. } if nzcv > 15 => return Err(invalid),
-            MOp::Tbz { bit, .. } | MOp::Tbnz { bit, .. } if bit >= 64 => return Err(invalid),
+                if width == 0 || lsb.saturating_add(width) > bits(wide) => return Err(invalid()),
+            MOp::Extr { lsb, wide, .. } if lsb >= bits(wide) => return Err(invalid()),
+            MOp::CcmpImm { imm5, nzcv, .. } if imm5 > 31 || nzcv > 15 => return Err(invalid()),
+            MOp::CcmpReg { nzcv, .. } if nzcv > 15 => return Err(invalid()),
+            MOp::Tbz { bit, .. } | MOp::Tbnz { bit, .. } if bit >= 64 => return Err(invalid()),
             MOp::Ldr { addr: AddrMode::ScaledIdx { shift, .. } | AddrMode::UxtwIdx { shift, .. }, size, .. }
             | MOp::Str { addr: AddrMode::ScaledIdx { shift, .. } | AddrMode::UxtwIdx { shift, .. }, size, .. }
-                if shift != 0 && shift != size.scale_shift() => return Err(invalid),
+                if shift != 0 && shift != size.scale_shift() => return Err(invalid()),
             MOp::Bl | MOp::Blr { .. } if !self.emit_frame => {
                 return Err(TierError::Refused {
                     tier: TierName::Fast, inst: None, what: "TPDE call requires a saved link register",
@@ -3191,7 +3176,6 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
 #[cfg(test)]
 mod tests {
     use crate::test_support::{must_ok, must_ok_msg, must_some};
-    use blaze_own::Alloc;
     use alloc::vec::Vec;
     use blaze_tier::record::{RelocKind, encode, read};
     use blaze_tier::{Arch, Machine, Os};
@@ -3227,7 +3211,7 @@ mod tests {
     /// Streams `sum(n) = 1 + 2 + .. + n` with loop-header φs `(v_i, v_acc)` and loop-invariant
     /// `v_n` through ANY `<S: MInstSink>` (zero duplication between Opt `MFuncSink` and Fast
     /// `DirectEncodeSink`!).
-    fn stream_sum_loop<'a, S: MInstSink<'a>>(
+    fn stream_sum_loop<'a, S: MInstSink>(
         sink: &mut S,
         v_n: VReg,
         v_i: VReg,
@@ -3329,13 +3313,13 @@ mod tests {
 
     #[test]
     fn pins_and_explicit_operands_respect_frame_and_sfi_registers() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let specs = [VRegLivenessSpec {
             first_rpo: 0, last_rpo: 1, use_count: 1, loop_depth: 1, is_loop_phi: true,
         }; 9];
         let options = |emit_frame| DirectEncodeOpts {
-            machine: arm64_machine(), plan: TpdeLivenessPlan::from_vreg_specs(&specs, alloc),
-            stack_bytes: 0, emit_frame, alloc,
+            machine: arm64_machine(), plan: TpdeLivenessPlan::from_vreg_specs(&specs),
+            stack_bytes: 0, emit_frame,
         };
         assert!(DirectEncodeSink::new(options(false)).is_err());
         let opts = options(true);
@@ -3372,10 +3356,10 @@ mod tests {
 
     #[test]
     fn frameless_stream_cannot_overwrite_caller_stack_or_link_register() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let options = |stack_bytes| DirectEncodeOpts {
-            machine: arm64_machine(), plan: TpdeLivenessPlan::empty(alloc),
-            stack_bytes, emit_frame: false, alloc,
+            machine: arm64_machine(), plan: TpdeLivenessPlan::empty(),
+            stack_bytes, emit_frame: false,
         };
         assert!(DirectEncodeSink::new(options(8)).is_err());
         let mut sink = must_ok(DirectEncodeSink::new(options(0)));
@@ -3391,10 +3375,10 @@ mod tests {
 
     #[test]
     fn streamed_fields_reject_overflow_instead_of_changing_the_instruction() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
-            machine: arm64_machine(), plan: TpdeLivenessPlan::empty(alloc),
-            stack_bytes: 0, emit_frame: false, alloc,
+            machine: arm64_machine(), plan: TpdeLivenessPlan::empty(),
+            stack_bytes: 0, emit_frame: false,
         }));
         let target = sink.new_block(false);
         must_ok(sink.begin_block(target, false));
@@ -3433,7 +3417,7 @@ mod tests {
     #[test]
     fn pass1_analyze_lir_pins_loop_header_phis_on_sum_func() {
         let sum = crate::tests::sum_func();
-        let plan = TpdeLivenessPlan::analyze_lir(sum.view(), Alloc::global());
+        let plan = TpdeLivenessPlan::analyze_lir(sum.view());
 
         assert_eq!(plan.rpo_order.as_slice(), &[0, 1, 2, 3], "loop body must stay contiguous in RPO");
         assert!(
@@ -3447,23 +3431,22 @@ mod tests {
 
     #[test]
     fn one_generic_stream_drives_both_mfunc_sink_and_direct_encode_sink() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
 
         // 1. Stream into Opt-tier `MFuncSink` -> verifies cleanly with `mverify`.
         let mut mfunc_sink = MFuncSink::new(MFuncOpts {
             os: arm64_machine().os,
             is_ssa: true,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            alloc,
         });
         let [v0, v1, v2, v3, v4, v5, v6] = core::array::from_fn(|_| mfunc_sink.alloc_vreg(VRegClass::Gpr64));
         must_ok_msg(stream_sum_loop(&mut mfunc_sink, v0, v1, v2, v3, v4, v5, v6), "MFuncSink is infallible");
         let mut mfunc = must_ok_msg(mfunc_sink.finish(), "MFuncSink finishes");
-        mfunc.rebuild_cfg(alloc);
+        mfunc.rebuild_cfg();
         assert_eq!(mverify(&mfunc), Ok(()));
 
         // 2. Stream the EXACT SAME generator into zero-MIR `DirectEncodeSink` -> seals into bzcode10!
-        let plan = TpdeLivenessPlan::from_vreg_specs(&sum_loop_specs(), alloc);
+        let plan = TpdeLivenessPlan::from_vreg_specs(&sum_loop_specs());
         assert_eq!(plan.pinned_loop_phis, 2);
         assert_eq!(plan.pinned_gpr(VReg(1)), Some(PReg::X19));
         assert_eq!(plan.pinned_gpr(VReg(2)), Some(PReg::X20));
@@ -3475,7 +3458,6 @@ mod tests {
                 plan,
                 stack_bytes: 0,
                 emit_frame: true,
-                alloc,
             }),
             "DirectEncodeSink initializes",
         );
@@ -3508,13 +3490,12 @@ mod tests {
 
     #[test]
     fn direct_encode_reload_preserves_later_fixed_input() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
-            plan: TpdeLivenessPlan::empty(alloc),
+            plan: TpdeLivenessPlan::empty(),
             stack_bytes: 0,
             emit_frame: true,
-            alloc,
         }));
         let block = sink.new_block(false);
         must_ok(sink.begin_block(block, false));
@@ -3541,13 +3522,12 @@ mod tests {
 
     #[test]
     fn direct_encode_reload_protects_oldest_resident_input_under_pressure() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
-            plan: TpdeLivenessPlan::empty(alloc),
+            plan: TpdeLivenessPlan::empty(),
             stack_bytes: 0,
             emit_frame: true,
-            alloc,
         }));
         let block = sink.new_block(false);
         must_ok(sink.begin_block(block, false));
@@ -3584,13 +3564,12 @@ mod tests {
 
     #[test]
     fn direct_encode_far_spill_and_reload_preserve_x16() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
-            plan: TpdeLivenessPlan::empty(alloc),
+            plan: TpdeLivenessPlan::empty(),
             stack_bytes: 32768,
             emit_frame: true,
-            alloc,
         }));
         let block = sink.new_block(false);
         must_ok(sink.begin_block(block, false));
@@ -3617,13 +3596,12 @@ mod tests {
 
     #[test]
     fn direct_encode_memory_register_constraints() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
-            plan: TpdeLivenessPlan::empty(alloc),
+            plan: TpdeLivenessPlan::empty(),
             stack_bytes: 0,
             emit_frame: false,
-            alloc,
         }));
         let block = sink.new_block(false);
         must_ok(sink.begin_block(block, false));
@@ -3675,13 +3653,12 @@ mod tests {
 
     #[test]
     fn direct_encode_probe_tail_preserves_frame_and_body_offsets() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
-            plan: TpdeLivenessPlan::empty(alloc),
+            plan: TpdeLivenessPlan::empty(),
             stack_bytes: 8192 + 16,
             emit_frame: true,
-            alloc,
         }));
         let block = sink.new_block(false);
         must_ok(sink.begin_block(block, false));
@@ -3706,15 +3683,14 @@ mod tests {
 
     #[test]
     fn conditional_fixups_refuse_the_first_out_of_range_word() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         for reach in [1usize << 15, 1usize << 20] {
             for distance in [reach - 4, reach] {
                 let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
                     machine: arm64_machine(),
-                    plan: TpdeLivenessPlan::empty(alloc),
+                    plan: TpdeLivenessPlan::empty(),
                     stack_bytes: 0,
                     emit_frame: false,
-                    alloc,
                 }));
                 let entry = sink.new_block(false);
                 let target = sink.new_block(false);
@@ -3742,13 +3718,12 @@ mod tests {
 
     #[test]
     fn parallel_copy_drains_fanout_before_rotating_cycle() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
-            plan: TpdeLivenessPlan::empty(alloc),
+            plan: TpdeLivenessPlan::empty(),
             stack_bytes: 0,
             emit_frame: false,
-            alloc,
         }));
         let block = sink.new_block(false);
         must_ok(sink.begin_block(block, false));
@@ -3773,14 +3748,13 @@ mod tests {
 
     #[test]
     fn direct_encode_sink_records_branch26_and_gotslot_relocs() {
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok_msg(
             DirectEncodeSink::new(DirectEncodeOpts {
                 machine: arm64_machine(),
-                plan: TpdeLivenessPlan::empty(alloc),
+                plan: TpdeLivenessPlan::empty(),
                 stack_bytes: 0,
                 emit_frame: true,
-                alloc,
             }),
             "DirectEncodeSink initializes",
         );
@@ -3836,14 +3810,14 @@ mod tests {
         use blaze_lir::func::{BlockKind, Conv, RefKind};
         use blaze_lir::Ty;
 
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         for (align, offset, tls, admitted) in [
             (3, 0, false, true),
             (13, 0, false, false),
             (3, 1, false, false),
             (3, 0, true, false),
         ] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
             b.set_signature(sig);
             let target = if tls { b.reference(RefKind::Tls, 0) } else { b.data(&[7], 0, &[]) };
@@ -3859,7 +3833,7 @@ mod tests {
                 let verified = must_ok_msg(blaze_lir::verify(f.view()), "data address verifies");
                 let (out, _) = must_ok_msg(
                     crate::opt::misel::emit_tpde_stream_a64(
-                        verified, &NoNames, arm64_machine(), crate::CallMode::GotSlot, alloc,
+                        verified, &NoNames, arm64_machine(), crate::CallMode::GotSlot,
                     ),
                     "admitted data address streams",
                 );
@@ -3875,9 +3849,9 @@ mod tests {
         use blaze_lir::func::{BlockKind, Conv};
         use blaze_lir::{Flags, Ty, verify};
 
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         for with_ok in [false, true] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let flag = Param::of(Ty::I1);
             let pair = [Param::of(Ty::I8), flag];
             let rets = if with_ok { pair.as_slice() } else { core::slice::from_ref(&flag) };
@@ -3901,7 +3875,7 @@ mod tests {
             assert!(supports_tpde_stream(f.view()));
             let verified = must_ok(verify(f.view()));
             let (stream, _) = must_ok(crate::opt::misel::emit_tpde_stream_a64(
-                verified, &NoNames, arm64_machine(), crate::CallMode::GotSlot, alloc,
+                verified, &NoNames, arm64_machine(), crate::CallMode::GotSlot,
             ));
             let mut words = stream.code.chunks_exact(4).map(|bytes| u32::from_le_bytes(must_ok(bytes.try_into())));
             assert!(words.any(|word| word & !31 == sf(false, cset(0, Cond::Hs))));
@@ -3916,9 +3890,9 @@ mod tests {
         use blaze_lir::{Flags, Op, Ty, verify};
         use blaze_tier::record::seal;
 
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         let check = |op: Op, from: Ty, to: Ty| {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(from)], &[Param::of(to)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -3939,7 +3913,7 @@ mod tests {
                 return;
             }
             let (out, _) = crate::opt::misel::emit_tpde_stream_a64(
-                verified, &NoNames, arm64_machine(), crate::CallMode::GotSlot, alloc,
+                verified, &NoNames, arm64_machine(), crate::CallMode::GotSlot,
             ).unwrap_or_else(|err| panic!("{op:?} {from:?} -> {to:?}: {err:?}"));
             let sealed = must_ok_msg(seal(out), "conversion seals");
             let mut bytes = Vec::new();
@@ -4000,14 +3974,14 @@ mod tests {
         use blaze_lir::func::{BlockKind, Conv};
         use blaze_lir::{Flags, Op, Ty};
 
-        let alloc = Alloc::global();
+        let alloc = ::alloc::alloc::Global;
         assert!(
             supports_tpde_stream(crate::tests::sum_func().view()),
             "sum_func must satisfy supports_tpde_stream"
         );
 
         // Float op -> refused cleanly (routes to Optimizer::fast()).
-        let mut bf = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut bf = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig_f = bf.sig(
             Conv::C,
             Variadic::No,
@@ -4025,7 +3999,7 @@ mod tests {
         assert!(!supports_tpde_stream(f_func.view()), "floats must not take DirectEncodeSink");
 
         // Popcnt uses only the fixed caller-saved SIMD scratch register.
-        let mut bp = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut bp = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let sig_p = bp.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         bp.set_signature(sig_p);
         let pb0 = bp.create_block(BlockKind::Normal);
@@ -4037,7 +4011,7 @@ mod tests {
         assert!(supports_tpde_stream(p_func.view()));
 
         // >8 integer params -> refused cleanly.
-        let mut bw = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut bw = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
         let params9 = [Param::of(Ty::I64); 9];
         let sig_w = bw.sig(Conv::C, Variadic::No, &params9, &[Param::of(Ty::I64)]);
         bw.set_signature(sig_w);
@@ -4055,7 +4029,6 @@ mod tests {
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     mod live_exec {
         use blaze_code::image::ImageError;
-        use blaze_own::Int;
         use blaze_code::place::{At, Words};
         use blaze_code::record::{Space, Symbol, Target};
         use blaze_launch_rt::exec::Executable;
@@ -4100,7 +4073,7 @@ mod tests {
             }
         }
 
-        pub(super) fn place_sealed(sealed: &Sealed<'_>) -> Executable {
+        pub(super) fn place_sealed(sealed: &Sealed) -> Executable {
             let mut bytes = Vec::new();
             encode(sealed, &mut bytes);
             let view = must_ok_msg(read(bytes.as_slice()), "sealed record reads back");
@@ -4109,7 +4082,7 @@ mod tests {
             let exec = must_ok_msg(
                 Executable::written(view.code().len(), 16, |code, relro_buf| {
                     let relro = &mut relro_buf[..view.relro().len()];
-                    let at = At { code: code.as_ptr().addr().widen_to::<u64>(), relro: relro.as_ptr().addr().widen_to::<u64>() };
+                    let at = At { code: (code.as_ptr().addr() as u64), relro: (relro.as_ptr().addr() as u64) };
                     let mut words = NoWords;
                     done = place(&view, sym, at, &mut words, code, relro);
                 }),
@@ -4121,15 +4094,14 @@ mod tests {
 
         #[test]
         fn direct_encode_sink_sum_loop_executes_bit_exact_on_apple_silicon() {
-            let alloc = Alloc::global();
-            let plan = TpdeLivenessPlan::from_vreg_specs(&sum_loop_specs(), alloc);
+            let alloc = ::alloc::alloc::Global;
+            let plan = TpdeLivenessPlan::from_vreg_specs(&sum_loop_specs());
             let mut sink = must_ok_msg(
                 DirectEncodeSink::new(DirectEncodeOpts {
                     machine: arm64_machine(),
                     plan,
                     stack_bytes: 0,
                     emit_frame: true,
-                    alloc,
                 }),
                 "sink initializes",
             );
@@ -4162,7 +4134,7 @@ mod tests {
         #[test]
         fn direct_encode_sink_parallel_swap_fibonacci_and_branches_execute_bit_exact() {
             // Computes fib(n) via parallel-copy swap `(a, b) <- (b, a + b)` + branch diamond.
-            let alloc = Alloc::global();
+            let alloc = ::alloc::alloc::Global;
             let specs = [
                 // v0 = n (loop invariant)
                 VRegLivenessSpec { first_rpo: 0, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
@@ -4178,7 +4150,7 @@ mod tests {
                 VRegLivenessSpec { first_rpo: 2, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
                 VRegLivenessSpec { first_rpo: 2, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
             ];
-            let plan = TpdeLivenessPlan::from_vreg_specs(&specs, alloc);
+            let plan = TpdeLivenessPlan::from_vreg_specs(&specs);
             assert_eq!(plan.pinned_loop_phis, 3);
 
             let mut sink = must_ok_msg(
@@ -4187,7 +4159,6 @@ mod tests {
                     plan,
                     stack_bytes: 0,
                     emit_frame: true,
-                    alloc,
                 }),
                 "sink initializes",
             );
@@ -4306,7 +4277,7 @@ mod tests {
         fn direct_encode_sink_spills_non_pinned_across_diamond_and_uses_stack_slots() {
             // Non-pinned cross-block values across a branch diamond (depth 0 -> no pinning,
             // exercises canonical spill/reload across branches + explicit stack slot Ldr/Str).
-            let alloc = Alloc::global();
+            let alloc = ::alloc::alloc::Global;
             let specs = [
                 // v0 = x (entry Str + CmpReg + then SubReg + else Mul)
                 VRegLivenessSpec { first_rpo: 0, last_rpo: 3, use_count: 4, loop_depth: 0, is_loop_phi: false },
@@ -4319,7 +4290,7 @@ mod tests {
                 VRegLivenessSpec { first_rpo: 3, last_rpo: 3, use_count: 1, loop_depth: 0, is_loop_phi: false },
                 VRegLivenessSpec { first_rpo: 3, last_rpo: 3, use_count: 1, loop_depth: 0, is_loop_phi: false },
             ];
-            let plan = TpdeLivenessPlan::from_vreg_specs(&specs, alloc);
+            let plan = TpdeLivenessPlan::from_vreg_specs(&specs);
             assert_eq!(plan.pinned_loop_phis, 0);
 
             let mut sink = must_ok_msg(
@@ -4328,7 +4299,6 @@ mod tests {
                     plan,
                     stack_bytes: 16,
                     emit_frame: true,
-                    alloc,
                 }),
                 "sink initializes",
             );
@@ -4469,7 +4439,7 @@ mod tests {
 
         #[test]
         fn direct_encode_sink_gotslot_call_preserves_pinned_loop_phis_on_apple_silicon() {
-            let alloc = Alloc::global();
+            let alloc = ::alloc::alloc::Global;
             let specs = [
                 VRegLivenessSpec { first_rpo: 0, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
                 VRegLivenessSpec { first_rpo: 1, last_rpo: 2, use_count: 3, loop_depth: 1, is_loop_phi: true },
@@ -4478,7 +4448,7 @@ mod tests {
                 VRegLivenessSpec { first_rpo: 0, last_rpo: 0, use_count: 1, loop_depth: 0, is_loop_phi: false },
                 VRegLivenessSpec { first_rpo: 2, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
             ];
-            let plan = TpdeLivenessPlan::from_vreg_specs(&specs, alloc);
+            let plan = TpdeLivenessPlan::from_vreg_specs(&specs);
             assert_eq!(plan.pinned_loop_phis, 2);
 
             let mut sink = must_ok_msg(
@@ -4487,7 +4457,6 @@ mod tests {
                     plan,
                     stack_bytes: 0,
                     emit_frame: true,
-                    alloc,
                 }),
                 "sink initializes",
             );
@@ -4618,11 +4587,11 @@ mod tests {
                 Executable::written(rec_view.code().len(), 64, |code, data| {
                     let skip = (8 - (data.as_ptr().addr() % 8)) % 8;
                     let slot_bytes = &mut data[skip..skip + 8];
-                    let callee_addr = (tpde_stream_combine as *const ()).addr().widen_to::<u64>();
+                    let callee_addr = ((tpde_stream_combine as *const ()).addr() as u64);
                     slot_bytes.copy_from_slice(&callee_addr.to_le_bytes());
-                    let slot_addr = slot_bytes.as_ptr().addr().widen_to::<u64>();
+                    let slot_addr = (slot_bytes.as_ptr().addr() as u64);
                     let relro = &mut data[skip + 8..skip + 8 + rec_view.relro().len()];
-                    let at = At { code: code.as_ptr().addr().widen_to::<u64>(), relro: relro.as_ptr().addr().widen_to::<u64>() };
+                    let at = At { code: (code.as_ptr().addr() as u64), relro: (relro.as_ptr().addr() as u64) };
                     let mut words = SlotWord { symbol: sym, slot_addr };
                     done = place(&rec_view, fn_sym, at, &mut words, code, relro);
                 }),
@@ -4649,7 +4618,7 @@ mod tests {
                 for &a in args {
                     vals.push(Val::Int(u128::from(a)));
                 }
-                match must_ok_msg(eval::run_in(view, &vals, 100_000, Alloc::global()), "eval succeeds") {
+                match must_ok_msg(eval::run_in(view, &vals, 100_000, ::alloc::alloc::Global), "eval succeeds") {
                     Outcome::Returned(out) => match out[0] {
                         Val::Int(v) => {
                             let lo = v.to_le_bytes();
@@ -4665,7 +4634,7 @@ mod tests {
                 }
             };
 
-            let alloc = Alloc::global();
+            let alloc = ::alloc::alloc::Global;
 
             // 1. Live LIR -> `emit_tpde_stream_a64` on `sum_func()`: pins >=2 loop phis, 0 spills!
             let sum = crate::tests::sum_func();
@@ -4677,7 +4646,6 @@ mod tests {
                     &NoNames,
                     arm64_machine(),
                     crate::CallMode::GotSlot,
-                    alloc,
                 ),
                 "emit_tpde_stream_a64 succeeds on sum_func",
             );
@@ -4694,7 +4662,7 @@ mod tests {
             // 2. Rich scalar LIR: narrow `I8` param (with garbage upper bits), stack slot,
             //    `Sdiv`/`Urem`, `Umin`/`Smax`, `Rotl`/`Rotr`, `SaddSat`/`UsubSat`, `Select`,
             //    and conditional branch edge phis!
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4754,7 +4722,6 @@ mod tests {
                     &NoNames,
                     arm64_machine(),
                     crate::CallMode::GotSlot,
-                    alloc,
                 ),
                 "emit_tpde_stream_a64 succeeds on rich scalar func",
             );

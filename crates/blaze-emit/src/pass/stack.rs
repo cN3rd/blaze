@@ -125,14 +125,14 @@ impl<A: Allocator> Pass<'_, '_, A> {
     /// the value are unspecified).
     pub(super) fn stacked_in(&mut self, inst: usize, ty: Ty, slot: Stacked) -> Result<(), EmitError> {
         let bits = self.cell_bits(ty).ok_or(EmitError::Signature { why: "a stacked parameter that is not a scalar" })?;
-        let too_far = EmitError::TooLarge { what: "a stacked parameter's signed 32-bit offset from x29" };
-        let Ok(offset) = i32::try_from(slot.at) else { return Err(too_far) };
-        let from = offset.checked_add(16).ok_or(too_far)?;
+        let too_far = || EmitError::TooLarge { what: "a stacked parameter's signed 32-bit offset from x29" };
+        let Ok(offset) = i32::try_from(slot.at) else { return Err(too_far()) };
+        let from = offset.checked_add(16).ok_or(too_far())?;
         if bits == 128 {
             let off = self.cell_of(inst);
             self.mem(true, Size::X, X9, FP, from);
             self.st_sp(X9, off);
-            self.mem(true, Size::X, X9, FP, from.checked_add(8).ok_or(too_far)?);
+            self.mem(true, Size::X, X9, FP, from.checked_add(8).ok_or(too_far())?);
             self.st_sp(X9, off + 8);
             return Ok(());
         }
@@ -231,9 +231,8 @@ impl<A: Allocator> Pass<'_, '_, A> {
 
     /// Writes the frame's size `frame` into every [`Pass::restore_sp`].
     pub(super) fn patch_restores(&mut self, frame: u32) -> Result<(), EmitError> {
-        let scratch = self.scratch;
-        let fixes = { let alloc = scratch;
-            super::scratch_vec(core::mem::replace(&mut self.sp_fixes, alloc::vec::Vec::new()), alloc)
+        let fixes = {
+            core::mem::replace(&mut self.sp_fixes, alloc::vec::Vec::new())
         };
         for &at in fixes.as_slice().iter() {
             self.set(at, enc::sub_imm(X16, FP, frame >> 12, true))?;
@@ -242,7 +241,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             self.set(second, enc::sub_imm(X16, X16, frame & 0xfff, false))?;
         }
         { 
-            drop(core::mem::replace(&mut self.sp_fixes, fixes.into_vec()));
+            drop(core::mem::replace(&mut self.sp_fixes, fixes));
         }
         Ok(())
     }
