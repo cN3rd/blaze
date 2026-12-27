@@ -3,8 +3,6 @@
 // #![blaze::sans_io]
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::{
     BindingState, Def, DefKind, Globs, Namespace, Origin, Visibility,
@@ -12,7 +10,6 @@ use blaze_surface::{
 };
 
 use crate::facts::Name;
-use crate::guarded::GuardedVec;
 use crate::read::{NameAnswer, Read};
 use crate::scope_record::ScopeOf;
 
@@ -32,7 +29,7 @@ pub enum Held<'h, N> {
     /// record's, read in place (crate::scope_record).
     Scope { scope: ScopeOf<'h, N>, krate: CrateItemKey, chain: Option<&'h [ItemKey]> },
     /// An enum's variants.
-    Variants { variants: GuardedVec<'h, Variant<N>>, krate: CrateItemKey },
+    Variants { variants: Vec<Variant<N>>, krate: CrateItemKey },
     /// A module whose resolution failed, read as empty.
     Failed { krate: CrateItemKey, chain: Option<&'h [ItemKey]> },
     /// A key of no crate the records know, read as empty.
@@ -66,40 +63,39 @@ pub fn answer<N: Name, R: Records<N>>(
     read: Read<N>,
     records: &R,
     here: CrateItemKey,
-    alloc: Alloc<'_>,
 ) -> Result<Own, Lack> {
     if let Read::TextualEntry { module } = read {
-        return entry(module, records, alloc).map(Own::Digest);
+        return entry(module, records).map(Own::Digest);
     }
     let own = match records.held(read.module()) {
         Held::Scope { scope, krate, chain } => match read {
             Read::Name { ns, name, .. } => Own::Name(NameAnswer::from(scope.get(ns, name))),
-            Read::Globs { module } => { globs(scope.globs(), krate, chain, module, alloc) },
-            Read::TextualEntry { .. } | Read::TextualOut { .. } => Own::Digest(textual_digest(scope.textual(), alloc)),
+            Read::Globs { module } => { globs(scope.globs(), krate, chain, module) },
+            Read::TextualEntry { .. } | Read::TextualOut { .. } => Own::Digest(textual_digest(scope.textual())),
         },
         Held::Variants { variants, krate } => match read {
             Read::Name { ns, name, .. } => Own::Name(variant_answer(&variants, ns, name)),
-            Read::Globs { .. } | Read::TextualEntry { .. } | Read::TextualOut { .. } => empty(read, krate, None, alloc),
+            Read::Globs { .. } | Read::TextualEntry { .. } | Read::TextualOut { .. } => empty(read, krate, None),
         },
-        Held::Failed { krate, chain } => empty(read, krate, chain, alloc),
-        Held::Unknown => empty(read, here, None, alloc),
+        Held::Failed { krate, chain } => empty(read, krate, chain),
+        Held::Unknown => empty(read, here, None),
     };
     Ok(own)
 }
 
-fn empty<N: Name>(read: Read<N>, krate: CrateItemKey, chain: Option<&[ItemKey]>, alloc: Alloc<'_>) -> Own {
+fn empty<N: Name>(read: Read<N>, krate: CrateItemKey, chain: Option<&[ItemKey]>) -> Own {
     match read {
         Read::Name { .. } => Own::Name(NameAnswer::Absent),
-        Read::Globs { module } => { globs(Globs::of(&[]), krate, chain, module, alloc) },
-        Read::TextualEntry { .. } | Read::TextualOut { .. } => Own::Digest(textual_digest::<N>(&[], alloc)),
+        Read::Globs { module } => { globs(Globs::of(&[]), krate, chain, module) },
+        Read::TextualEntry { .. } | Read::TextualOut { .. } => Own::Digest(textual_digest::<N>(&[])),
     }
 }
 
 /// A `Globs` answer's digest covers the edges, crate and chain to the crate root.
-fn globs(edges: Globs<'_>, krate: CrateItemKey, chain: Option<&[ItemKey]>, module: ItemKey, alloc: Alloc<'_>) -> Own {
+fn globs(edges: Globs<'_>, krate: CrateItemKey, chain: Option<&[ItemKey]>, module: ItemKey) -> Own {
     let mut edges_buf = Vec::new();
     edges_buf.extend(edges.iter());
-    Own::Digest(globs_digest(&edges_buf, krate, chain.unwrap_or(&[module]), alloc))
+    Own::Digest(globs_digest(&edges_buf, krate, chain.unwrap_or(&[module])))
 }
 
 /// A `Name` read of an enum: its variant of the name (a record variant has no value).
@@ -117,17 +113,17 @@ fn variant_answer<N: Name>(variants: &[Variant<N>], ns: Namespace, name: N) -> N
 }
 
 /// The parent's own macros visible just before the child's `mod` declaration.
-fn entry<N: Name, R: Records<N>>(module: ItemKey, records: &R, alloc: Alloc<'_>) -> Result<ContentId, Lack> {
+fn entry<N: Name, R: Records<N>>(module: ItemKey, records: &R) -> Result<ContentId, Lack> {
     let Some(Some(parent)) = records.parent(module) else {
-        return Ok(textual_digest::<N>(&[], alloc));
+        return Ok(textual_digest::<N>(&[]));
     };
     match records.held(parent) {
         Held::Scope { scope, .. } => {
-            let len = (scope.mark(module).unwrap_or(0) as usize);
+            let len = scope.mark(module).unwrap_or(0) as usize;
             let textual = scope.textual();
-            Ok(textual_digest(textual.get(..len).unwrap_or(textual), alloc))
+            Ok(textual_digest(textual.get(..len).unwrap_or(textual)))
         }
-        Held::Failed { .. } => Ok(textual_digest::<N>(&[], alloc)),
+        Held::Failed { .. } => Ok(textual_digest::<N>(&[])),
         Held::Variants { .. } | Held::Unknown => Err(Lack::Wait(parent)),
     }
 }

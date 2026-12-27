@@ -20,6 +20,10 @@ build-script = ["dep:blaze-build-script"]
 parallel = []
 
 [dependencies]
+arrayvec.workspace = true
+bytemuck = "1"
+elsa = "1.11.2"
+self_cell = "1.3.0"
 papaya.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
@@ -69,13 +73,11 @@ edition.workspace = true
 parking_lot.workspace = true
 
 [dev-dependencies]
-blaze-cli-source = { workspace = true, default-features = false }
+blaze-toolchain = { workspace = true, features = ["source"] }
 blaze-scope.workspace = true
 blaze-sim.workspace = true
-# tests/target_facts.rs: `cpus::features`, the pinned rustc's features of each CPU, which the
-# target's feature list must equal.
-# `Alloc::global()`: the tests' allocator handle.
-# `Root`: the root heap a test makes at its top (tests/pkg_meta_env.rs, tests/attr_path_from_expansion.rs).
+# tests/target_facts.rs compares the target cfg against the pinned rustc answers.
+serde_json.workspace = true
 # `testing::MemSurface`: the records the fixtures write, read back through `RecordFacts`.
 blaze-surface = { workspace = true, features = ["testing"] }
 # examples/crates.rs: the workspaces' manifests read through `layout::Layout` (sans-IO).

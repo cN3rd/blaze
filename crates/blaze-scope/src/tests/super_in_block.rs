@@ -103,7 +103,6 @@ enum Want {
 /// Prints: "SUPER IN BLOCK: written self and super pass over blocks; the lexical glob reaches the scope around".
 #[test]
 fn written_self_and_super_in_a_block_name_the_module_around_the_body() {
-    let g = blaze_own::testing::heap().alloc();
     let crates = [input("user", "/user/lib.rs", &[])];
     let fresh: Names<'static> = resolved(&crates, &TEXTS);
     let c = fresh.krate(0);
@@ -111,20 +110,20 @@ fn written_self_and_super_in_a_block_name_the_module_around_the_body() {
 
     // No import of the crate is unresolved.
     for r in c.done.values() {
-        for error in r.scope.0.errors.iter() {
+        for error in r.scope.errors.iter() {
             if let ScopeError::Import { path, .. } = error {
                 wrong.push(format!("unresolved import {:?} {:?}", path.kind, path.segments));
             }
         }
     }
 
-    let record: &'static [u8] = aligned(&encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("encode: {e:?}")), super::SyncFrame::leaked());
+    let record: &'static [u8] = aligned(&encode(c).unwrap_or_else(|e| panic!("encode: {e:?}")), crate::tests::retained());
     let keys: Vec<CrateItemKey> = std::vec![c.key];
-    let read = RecordNames::new(&keys, Loaded(std::vec![record]), g);
+    let read = RecordNames::new(&keys, Loaded(std::vec![record]));
 
     let root = fresh.root(0);
     let def = |module: ItemKey, w: Written<'_, &'static str>| -> ItemKey {
-        let r = path(&fresh, module, Namespace::Types, w, g).unwrap_or_else(|e| panic!("{:?} {:?} in {module:x}: {e}", w.kind, w.segments));
+        let r = path(&fresh, module, Namespace::Types, w).unwrap_or_else(|e| panic!("{:?} {:?} in {module:x}: {e}", w.kind, w.segments));
         assert_eq!(r.consumed, w.segments.len(), "{:?} {:?} named whole", w.kind, w.segments);
         r.def.key
     };
@@ -178,8 +177,8 @@ fn written_self_and_super_in_a_block_name_the_module_around_the_body() {
     ];
     for probe in probes.iter() {
         let w = written(probe.kind, probe.segments);
-        let a: Result<Resolved, PathError> = path(&fresh, probe.module, Namespace::Types, w, g);
-        let b: Result<Resolved, PathError> = path(&read, probe.module, Namespace::Types, w, g);
+        let a: Result<Resolved, PathError> = path(&fresh, probe.module, Namespace::Types, w);
+        let b: Result<Resolved, PathError> = path(&read, probe.module, Namespace::Types, w);
         if a != b {
             wrong.push(format!("{}: fresh {a:?}, record {b:?}", probe.what));
         }

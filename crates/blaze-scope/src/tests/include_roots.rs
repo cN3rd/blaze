@@ -9,7 +9,6 @@
 //! "The file is located relative to the current file (similarly to how modules are found)".
 
 use blaze_expand::seen::SeenRoot;
-use blaze_own::Alloc;
 
 use crate::include_place::include_place;
 use crate::included::included_file;
@@ -25,9 +24,9 @@ fn member() -> Option<SeenRoot<'static>> {
 
 /// The path and whether it left the package; `None` refused.
 fn at(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, written: &str) -> Option<(std::string::String, bool)> {
-    let place = include_place(package, seen, calling, written, Alloc::global())?;
+    let place = include_place(package, seen, calling, written)?;
     // `included_file` is the same answer without the flag (one home, rule 30).
-    let same = included_file(package, seen, calling, written, Alloc::global()).map(|path| std::string::String::from(path.as_str()));
+    let same = included_file(package, seen, calling, written).map(|path| std::string::String::from(path.as_str()));
     assert_eq!(same.as_deref(), Some(place.path.as_str()));
     Some((std::string::String::from(place.path.as_str()), place.outside_package))
 }

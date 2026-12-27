@@ -59,16 +59,14 @@ static TEXTS: Texts = Texts(&[&[("/user/lib.rs", USER)], &[("/k/lib.rs", K)]]);
 /// Each `use` error of `user`, by its path, with what it waits on when `failed` is handed as a
 /// failed dependency (`with_failed`; else none is: the cause removed).
 fn errors_waiting(with_failed: bool) -> BTreeMap<String, Option<String>> {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
-    let g = bump.alloc();
-    let prepares = Prepares::new_in(bump);
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
+    let prepares = &Prepares::new();
     let k = input("k", "/k/lib.rs", &[]);
     let k_done = resolve_crate(&k, &[], Sysroot::default(), &TEXTS, 1, &Serial, prepares, bump).unwrap_or_else(|e| panic!("k resolves: {e:?}"));
     let k_record = aligned(&k_done.record, bump);
     let failed_key = CrateItemKey(ContentId::of("blaze-scope test crate", b"failed"));
-    let failed_record = aligned(&error_record(failed_key, "failed", Edition::E2021, g).unwrap_or_else(|e| panic!("the error record: {e:?}")), bump);
+    let failed_record = aligned(&error_record(failed_key, "failed", Edition::E2021).unwrap_or_else(|e| panic!("the error record: {e:?}")), bump);
 
     // The error record's head names its crate; a resolved crate's record is no error record.
     assert_eq!(error_record_crate(failed_record), Some((failed_key, "failed")));
@@ -82,10 +80,10 @@ fn errors_waiting(with_failed: bool) -> BTreeMap<String, Option<String>> {
     } else {
         Vec::new()
     };
-    let waits = WaitsOn::of(done.names, &failed, g);
+    let waits = WaitsOn::of(done.names, &failed);
     let mut seen = BTreeMap::new();
     for (&module, r) in done.names.done.iter() {
-        for error in r.scope.0.errors.iter() {
+        for error in r.scope.errors.iter() {
             if let ScopeError::Import { path, .. } = error {
                 seen.insert(path.segments.join("::"), waits.waits_on(module, error).map(String::from));
             }
@@ -157,26 +155,24 @@ pub struct GenuineError {
 ";
     static DERIVE_TEXTS: Texts = Texts(&[&[("/user/lib.rs", SRC)]]);
 
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
-    let g = bump.alloc();
-    let prepares = Prepares::new_in(bump);
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
+    let prepares = &Prepares::new();
     let sd_key = CrateItemKey(ContentId::of("blaze-scope test crate", b"serde_derive"));
     let sd_record = aligned(
-        &error_record(sd_key, "serde_derive", Edition::E2021, g).expect("error record"),
+        &error_record(sd_key, "serde_derive", Edition::E2021).expect("error record"),
         bump,
     );
     let user = input("user", "/user/lib.rs", &[("serde_derive", 0)]);
     let done = resolve_crate(&user, &[sd_record], Sysroot::default(), &DERIVE_TEXTS, 0, &Serial, prepares, bump)
         .unwrap_or_else(|e| panic!("user resolves: {e:?}"));
     let failed = std::vec![FailedDep { called: Some("serde_derive"), name: "serde_derive", key: sd_key }];
-    let waits = WaitsOn::of(done.names, &failed, g);
+    let waits = WaitsOn::of(done.names, &failed);
 
     let mut serde_errors = 0usize;
     let mut bogus_errors = 0usize;
     for (&module, r) in done.names.done.iter() {
-        for error in r.scope.0.errors.iter() {
+        for error in r.scope.errors.iter() {
             if let ScopeError::Macro { path, .. } = error {
                 let joined = path.segments.join("::");
                 let who = waits.waits_on(module, error);

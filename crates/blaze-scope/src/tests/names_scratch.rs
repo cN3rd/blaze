@@ -6,14 +6,12 @@
 //! the same walks grows no buffer of the held scratch.
 
 use blaze_id::ItemKey;
-use blaze_mem::{Frame, Tag};
-use crate::guarded::GuardedVec;
-use blaze_own::Erased;
 use blaze_surface::{Namespace, ThroughScratch};
 
 use super::names_cells::{BEFORE, Side, family};
 use crate::names::{Written, path, path_in};
 use crate::names_record::{LoadNames, RecordNames};
+use alloc::vec::Vec;
 
 /// The side's records, borrowed.
 struct Borrowed<'s>(&'s [&'static [u8]]);
@@ -28,24 +26,22 @@ impl<'a> LoadNames<'a> for Borrowed<'_> {
 /// `NAMES SCRATCH: walks N, answers equal N, scratches 1, growth on the warm pass 0 (floor 0)`.
 #[test]
 fn a_walk_reuses_one_scratch() {
-    let frame = Frame::new(Tag::Nameres).unwrap_or_else(|e| panic!("the test's frame: {e:?}"));
-    let erased = Erased::new(&frame);
-    let g = erased.handle();
+    let erased = crate::resolve::ScopeStorage::default();
     let before = Side::solve(&BEFORE);
-    let world = RecordNames::new(&before.keys, Borrowed(&before.bytes), g);
-    let mut modules: GuardedVec<'_, ItemKey> = GuardedVec::new_in(g);
+    let world = RecordNames::new(&before.keys, Borrowed(&before.bytes));
+    let mut modules: Vec<ItemKey> = Vec::new();
     for krate in 0..before.keys.len() {
         modules.extend(before.record(krate).modules());
     }
     let walks = family();
-    let mut scratch = ThroughScratch::new_in(g);
-    let pass = |scratch: &mut ThroughScratch<'_>| {
+    let mut scratch = ThroughScratch::new();
+    let pass = |scratch: &mut ThroughScratch| {
         let (mut n, mut equal) = (0u64, 0u64);
         for module in modules.iter().copied() {
             for (kind, segments) in walks.iter() {
                 for ns in [Namespace::Types, Namespace::Values] {
                     let written = Written { kind: *kind, segments: segments.as_slice() };
-                    let fresh = path(&world, module, ns, written, g);
+                    let fresh = path(&world, module, ns, written);
                     let held = path_in(&world, module, ns, written, scratch);
                     n += 1;
                     if fresh == held {

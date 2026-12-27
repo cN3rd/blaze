@@ -4,7 +4,6 @@
 
 use blaze_zir::file_items::Outline;
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::blaze_int::idx;
 use blaze_surface::{Item, RecordBytes};
 
 use super::{ItemsRecord, ItemsRecordError, NONE, T_ITEMS, id_at, le32, pad, put32, u32_of};
@@ -37,14 +36,14 @@ pub fn pieces_of(outline: &Outline, item: &Item, text: &str) -> ItemPieces {
 
 /// Appends the grain section for `items` (the item rows' keys, in their order) to `out`, a
 /// record whose header is written, and sets its offset in the header.
-pub(super) fn append(out: &mut RecordBytes<'_>, names: &CrateNames<'_>, items: &[ItemKey]) -> Result<(), ItemsRecordError> {
+pub(super) fn append(out: &mut RecordBytes, names: &CrateNames<'_>, items: &[ItemKey]) -> Result<(), ItemsRecordError> {
     pad(out)?;
     let at = u32_of(out.len(), "the item grain section")?;
     let expansion_count = items
         .iter()
         .filter(|key| matches!(names.tables.texts.get(*key), Some((_, At::Expansion(_)))))
         .count();
-    let mut expansion_hashes = RecordBytes::with_capacity_in(expansion_count.saturating_mul(32), *out.allocator());
+    let mut expansion_hashes = RecordBytes::with_capacity(expansion_count.saturating_mul(32));
     for key in items {
         let (it, place) = names.tables.texts.get(key).ok_or(ItemsRecordError::NoOutline { item: *key })?;
         let (text, outline) = names.outline_at(*place).ok_or(ItemsRecordError::NoOutline { item: *key })?;
@@ -115,8 +114,8 @@ impl<'a> ItemsRecord<'a> {
                 self.file_body_hash(file, self.item_outline(i))?
             }
             Some(At::Expansion(_)) => {
-                let offset = (offset as usize);
-                let limit = (self.field(super::owners::F_OWNED_AT) as usize);
+                let offset = offset as usize;
+                let limit = self.field(super::owners::F_OWNED_AT) as usize;
                 let hashes = self.counts[T_ITEMS].checked_mul(GRAIN_ROW).and_then(|n| base.checked_add(n)).ok_or(short)?;
                 let pos = hashes.checked_add(offset).filter(|n| offset % 32 == 0 && n.checked_add(32).map_or(false, |end| end <= limit))
                     .ok_or(ItemsRecordError::Short { what: "an expansion item hash", at: offset })?;

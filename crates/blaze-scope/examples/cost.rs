@@ -16,17 +16,11 @@
 #![forbid(unsafe_code)]
 #![expect(clippy::print_stdout, reason = "an example prints its measurements")]
 
-use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::num::NonZeroUsize;
 use std::time::Instant;
 
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::Heap;
-use blaze_scope::GuardedVec;
-use blaze_scope::lib_features::{Jump, LibFeatures, LibFeaturesOpts, Scalar, Vector};
+use blaze_scope::lib_features::{Jump, LibFeatures, Scalar, Vector};
 use blaze_scope::resolve::SourceTexts;
 use blaze_scope::task::Cfg;
 
@@ -36,7 +30,6 @@ const CRATES: &[&str] = &["core", "alloc", "std", "std_detect", "unwind", "panic
 /// Files read from disk on first ask and kept, each path once, for the run's life.
 struct Loaded {
     files: RefCell<Vec<(String, &'static str)>>,
-    alloc: Alloc<'static>,
 }
 
 impl Drop for Loaded {
@@ -82,25 +75,24 @@ impl SourceTexts<'static> for Loaded {
 /// One whole walk of the crates by `J`: ms, and the listing's names (declared, then
 /// mentioned) and files read.
 fn walk<J: Jump>(
-    loaded: &Loaded, roots: &[&'static str], cfg: &Cfg<'_, '_>, alloc: Alloc<'static>,
-) -> Result<(f64, GuardedVec<'static, &'static str>, usize), std::string::String> {
+    loaded: &Loaded, roots: &[&'static str], cfg: &Cfg<'_>,
+) -> Result<(f64, Vec<&'static str>, usize), std::string::String> {
     let start = Instant::now();
-    let mut features = LibFeatures::new(LibFeaturesOpts { alloc });
+    let mut features = LibFeatures::new();
     for root in roots {
         features.scan_by::<J, _>(loaded, 0, root, cfg).map_err(|why| format!("{root}: {why}"))?;
     }
-    let listed = features.listed(alloc);
+    let listed = features.listed();
     let ms = start.elapsed().as_secs_f64() * 1e3;
-    let names = GuardedVec::from_iter_in(listed.declared.iter().copied().chain(["--"]).chain(listed.mentioned.iter().copied()), alloc);
+    let names = Vec::from_iter(listed.declared.iter().copied().chain(["--"]).chain(listed.mentioned.iter().copied()));
     Ok((ms, names, listed.files))
 }
 
 fn main() -> Result<(), std::string::String> {
-    let alloc = Heap::process().alloc();
     let library = std::string::String::leak(std::format!("{}/../../library", env!("CARGO_MANIFEST_DIR")));
-    let roots = GuardedVec::from_iter_in(CRATES.iter().map(|krate| -> &'static str {
+    let roots = Vec::from_iter(CRATES.iter().map(|krate| -> &'static str {
         std::string::String::leak(std::format!("{library}/{krate}/src/lib.rs"))
-    }), alloc);
+    }));
     let atoms: &[(&str, Option<&str>)] = &[
         ("target_arch", Some("aarch64")),
         ("target_os", Some("macos")),
@@ -110,27 +102,27 @@ fn main() -> Result<(), std::string::String> {
         ("target_endian", Some("little")),
         ("panic", Some("unwind")),
     ];
-    let cfg = Cfg::from_atoms(atoms, alloc);
-    let loaded = Loaded { files: RefCell::new(Vec::new()), alloc };
+    let cfg = Cfg::from_atoms(atoms);
+    let loaded = Loaded { files: RefCell::new(Vec::new()) };
     // The first walk reads the files; the timed ones find them in memory.
-    let (_, want, files) = walk::<Scalar>(&loaded, &roots, &cfg, alloc)?;
+    let (_, want, files) = walk::<Scalar>(&loaded, &roots, &cfg)?;
     let bytes: usize = loaded.files.borrow().iter().map(|(_, text)| text.len()).sum();
     println!("library/: {files} files, {bytes} bytes");
     println!("search | ms a walk | ns a byte | listing");
     let bytes = NonZeroUsize::new(bytes).ok_or("library walk read no bytes")?;
-    report::<Scalar>("Scalar", &loaded, &roots, &cfg, &want, bytes, alloc)?;
-    report::<Vector>("Vector", &loaded, &roots, &cfg, &want, bytes, alloc)
+    report::<Scalar>("Scalar", &loaded, &roots, &cfg, &want, bytes)?;
+    report::<Vector>("Vector", &loaded, &roots, &cfg, &want, bytes)
 }
 
 /// The best of seven walks by `J`, and whether each listed `want`.
 fn report<J: Jump>(
-    name: &str, loaded: &Loaded, roots: &[&'static str], cfg: &Cfg<'_, '_>,
-    want: &[&'static str], bytes: NonZeroUsize, alloc: Alloc<'static>,
+    name: &str, loaded: &Loaded, roots: &[&'static str], cfg: &Cfg<'_>,
+    want: &[&'static str], bytes: NonZeroUsize,
 ) -> Result<(), std::string::String> {
     let mut best = f64::MAX;
     let mut same = true;
     for _ in 0..7 {
-        let (ms, names, _) = walk::<J>(loaded, roots, cfg, alloc)?;
+        let (ms, names, _) = walk::<J>(loaded, roots, cfg)?;
         best = best.min(ms);
         same &= names.as_slice() == want;
     }

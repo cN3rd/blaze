@@ -1,24 +1,25 @@
 //! Materialize the pinned Rust library from verified rust-src and Blaze's small overlay.
-//! This module is shared by the in-process cutter and the release cutter.
+//! Used by the cutter and tests that exercise the pinned library.
 
 use sha2::{Digest, Sha256};
+use std::{format, string::String, vec, vec::Vec};
 use std::fs;
 use std::io::Read;
 #[cfg(feature = "fetch")]
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-const PIN: &str = include_str!("../../../../toolchain/UPSTREAM");
-const FILES: &str = include_str!("../../../../toolchain/rust-src.sha256");
-const VENDOR_FILES: &str = include_str!("../../../../toolchain/vendor.sha256");
-const PATCHED_FILES: &str = include_str!("../../../../toolchain/patched.sha256");
-const OVERLAY_FILES: &str = include_str!("../../../../toolchain/overlay.sha256");
-const BRIDGE_FILES: &str = include_str!("../../../../toolchain/bridge.sha256");
-const PRISTINE_EXEC: &str = include_str!("../../../../toolchain/executable-files.txt");
-const PATCHED_EXEC: &str = include_str!("../../../../toolchain/patched-executable-files.txt");
-const VENDOR_CONFIG: &str = include_str!("../../../../toolchain/vendor-config.toml");
+const PIN: &str = include_str!("../../../toolchain/UPSTREAM");
+const FILES: &str = include_str!("../../../toolchain/rust-src.sha256");
+const VENDOR_FILES: &str = include_str!("../../../toolchain/vendor.sha256");
+const PATCHED_FILES: &str = include_str!("../../../toolchain/patched.sha256");
+const OVERLAY_FILES: &str = include_str!("../../../toolchain/overlay.sha256");
+const BRIDGE_FILES: &str = include_str!("../../../toolchain/bridge.sha256");
+const PRISTINE_EXEC: &str = include_str!("../../../toolchain/executable-files.txt");
+const PATCHED_EXEC: &str = include_str!("../../../toolchain/patched-executable-files.txt");
+const VENDOR_CONFIG: &str = include_str!("../../../toolchain/vendor-config.toml");
 const OVERLAY: &str = "toolchain/library-overlay";
-const REMOVED: &str = include_str!("../../../../toolchain/library-remove.txt");
+const REMOVED: &str = include_str!("../../../toolchain/library-remove.txt");
 #[cfg(feature = "fetch")]
 const MAX_ARCHIVE: u64 = 128 << 20;
 #[cfg(feature = "fetch")]
@@ -113,7 +114,7 @@ fn verify_pristine(root: &Path) -> Result<(), String> {
     verify_modes(root, PRISTINE_EXEC)
 }
 
-pub(crate) fn pinned_executable(path: &str) -> bool {
+pub fn pinned_executable(path: &str) -> bool {
     PATCHED_EXEC.lines().any(|entry| entry == path)
 }
 
@@ -127,7 +128,7 @@ fn verify_modes(root: &Path, expected: &str) -> Result<(), String> {
             let mode = fs::metadata(&path).map_err(|err| error(&path, err))?.permissions().mode();
             if mode & 0o111 != 0 {
                 let rel = rel.to_str().ok_or_else(|| error(&path, "non-UTF-8 file name"))?;
-                actual.push(rel.to_owned());
+                actual.push(String::from(rel));
             }
         }
         let want: Vec<&str> = expected.lines().collect();
@@ -307,7 +308,6 @@ fn download(_url: &str, _checksum: &str, _dest: &Path) -> Result<(), String> {
 
 /// Resolve one verified pristine source and apply the tracked overlay into the source cache.
 /// Tests of the pinned library use this same entry point as the cutter.
-#[allow(unreachable_pub, reason = "public from blaze-cli-source, but privately included by the release cutter")]
 pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf, String> {
     let nightly = pinned("nightly")?;
     let pin = pinned("rust-src")?;

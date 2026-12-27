@@ -16,7 +16,6 @@
 
 // #![blaze::host_glue]
 
-use blaze_own::cap::VecInCompat;
 use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::{path::{Path, PathBuf}, process::ExitCode};
@@ -25,8 +24,7 @@ use std::time::Instant;
 use blaze_pack::{PackView, SourceId};
 use blaze_manifest::layout::{Entry, Layout, Need, Pass as LayoutPass};
 use blaze_manifest::lock::{Lock, LockSource};
-use blaze_own::Alloc;
-use blaze_scope::resolve::{CrateNames, Found, SourceTexts, Unread, resolve_crates};
+use blaze_scope::resolve::{CrateNames, SourceTexts, Unread, resolve_crates};
 use blaze_scope::task::{Loc, Serial};
 use blaze_scope::units::{Member, Origin, unit_crates};
 use blaze_surface::{BuiltinDerive, CallShape, PathKind, ScopeError};
@@ -83,15 +81,15 @@ const MAC_CFG: &[(&str, Option<&str>)] = &[
     ("unix", None),
 ];
 
-fn mac(alloc: Alloc<'static>) -> TargetDesc<'static> {
+fn mac() -> TargetDesc {
     let mut cfg = std::vec::Vec::new();
     for (name, value) in MAC_CFG {
         cfg.push(match value {
-            Some(v) => CfgAtom::pair(name, v, alloc),
-            None => CfgAtom::flag(name, alloc),
+            Some(v) => CfgAtom::pair(name, v),
+            None => CfgAtom::flag(name),
         });
     }
-    TargetDesc::new(TRIPLE, cfg, alloc)
+    TargetDesc::new(TRIPLE, cfg)
 }
 
 fn leak<T>(value: T) -> &'static T {
@@ -103,8 +101,8 @@ fn leak_str(text: String) -> &'static str {
 }
 
 /// Runs a `Layout` anchored at `anchor` to its end: the members it read.
-fn layout(anchor: &Path, alloc: Alloc<'static>) -> Result<blaze_manifest::layout::Units<'static>, String> {
-    let mut reader = Layout::new("", alloc).map_err(|e| e.to_string())?;
+fn layout(anchor: &Path) -> Result<blaze_manifest::layout::Units, String> {
+    let mut reader = Layout::new("").map_err(|e| e.to_string())?;
     for _ in 0..64 {
         let needs = match reader.pass() {
             Ok(LayoutPass::Done(units)) => return Ok(units),
@@ -249,61 +247,60 @@ enum Place {
 /// Each crate's path prefix (its `shown_from`) and where its files are.
 struct Texts {
     places: Vec<(String, Place)>,
-    alloc: Alloc<'static>,
 }
 
 impl<'a> SourceTexts<'a> for Texts {
     fn read(&self, krate: usize, path: &str) -> Option<&'a str> {
         match self.source(krate, path) {
-            Found::Known(text) => Some(text),
-            Found::Absent => None,
-            Found::Unknown(e) => {
+            Ok(Some(text)) => Some(text),
+            Ok(None) => None,
+            Err(e) => {
                 eprintln!("{e}");
                 std::process::exit(2);
             }
         }
     }
 
-    fn source(&self, krate: usize, path: &str) -> Found<&'a str, Unread<'a>> {
+    fn source(&self, krate: usize, path: &str) -> Result<Option<&'a str>, Unread<'a>> {
         match self.source_data(krate, path, path) {
-            Found::Known(bytes) => match core::str::from_utf8(bytes) {
-                Ok(text) => Found::Known(text),
-                Err(e) => Found::Unknown(Unread { path: leak_str(path.to_owned()), why: leak(e.to_string()) }),
+            Ok(Some(bytes)) => match core::str::from_utf8(bytes) {
+                Ok(text) => Ok(Some(text)),
+                Err(e) => Err(Unread { path: leak_str(path.to_owned()), why: leak(e.to_string()) }),
             },
-            Found::Absent => Found::Absent,
-            Found::Unknown(e) => Found::Unknown(e),
+            Ok(None) => Ok(None),
+            Err(e) => Err(e),
         }
     }
 
     fn read_data(&self, krate: usize, from: &str, path: &str) -> Option<&'a [u8]> {
-        self.source_data(krate, from, path).known().unwrap_or_else(|e| {
+        self.source_data(krate, from, path).unwrap_or_else(|e| {
             eprintln!("{e}");
             std::process::exit(2);
         })
     }
 
-    fn source_data(&self, krate: usize, _from: &str, path: &str) -> Found<&'a [u8], Unread<'a>> {
-        let Some((prefix, place)) = self.places.get(krate) else { return Found::Absent };
-        let Some(rest) = path.strip_prefix(prefix.as_str()) else { return Found::Absent };
-        let unread = |why: String| Found::Unknown(Unread { path: leak_str(path.to_owned()), why: leak(why) });
+    fn source_data(&self, krate: usize, _from: &str, path: &str) -> Result<Option<&'a [u8]>, Unread<'a>> {
+        let Some((prefix, place)) = self.places.get(krate) else { return Ok(None) };
+        let Some(rest) = path.strip_prefix(prefix.as_str()) else { return Ok(None) };
+        let unread = |why: String| Err(Unread { path: leak_str(path.to_owned()), why: leak(why) });
         match place {
             Place::Disk(dir) => match std::fs::read(dir.join(rest)) {
-                Ok(bytes) => Found::Known(bytes.leak()),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => Found::Absent,
+                Ok(bytes) => Ok(Some(bytes.leak())),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
                 Err(e) => unread(e.to_string()),
             },
             Place::Pack(view, dir) => {
                 let full = format!("{dir}{rest}");
-                let file = match view.read(&full, self.alloc) {
+                let file = match view.read(&full) {
                     Ok(Some(file)) => file,
-                    Ok(None) => return Found::Absent,
+                    Ok(None) => return Ok(None),
                     Err(e) => return unread(format!("{e:?}")),
                 };
                 let bytes: &'static [u8] = match file.bytes {
                     blaze_pack::FileBytes::Borrowed(b) => b,
-                    blaze_pack::FileBytes::Owned(v) => v.leak_static(),
+                    blaze_pack::FileBytes::Owned(v) => v.leak(),
                 };
-                Found::Known(bytes)
+                Ok(Some(bytes))
             }
         }
     }
@@ -348,18 +345,17 @@ fn main() -> Result<ExitCode, String> {
         eprintln!("usage: workspace <workspace dir> <blaze-fetch store folder>");
         std::process::exit(2);
     };
-    let alloc = Alloc::global();
 
     // Phase 1: the unit graph.
     let t_graph = Instant::now();
     let lock_path = root.join("Cargo.lock");
     let bytes = std::fs::read(&lock_path).map_err(|e| format!("{}: {e}", lock_path.display()))?;
-    let lock = leak(Lock::read(&bytes, alloc).map_err(|e| format!("Cargo.lock: {e}"))?);
+    let lock = leak(Lock::read(&bytes).map_err(|e| format!("Cargo.lock: {e}"))?);
     drop(bytes);
-    let ws = layout(&root, alloc).map_err(|e| format!("workspace layout: {e}"))?;
+    let ws = layout(&root).map_err(|e| format!("workspace layout: {e}"))?;
     let written = ws.resolver.as_ref().map(|(r, _)| r.as_str());
     let resolver = Resolver::of(written, ws.root_edition).map_err(|_| format!("unknown resolver {written:?}"))?;
-    let mut roots = blaze_unit_graph::scratch(alloc);
+    let mut roots = Vec::new();
     let mut members: Vec<Member<'static>> = Vec::new();
     let mut member_dirs: BTreeMap<u32, PathBuf> = BTreeMap::new();
     let mut facts = Vec::new();
@@ -372,16 +368,16 @@ fn main() -> Result<ExitCode, String> {
         let dir: &'static str = Box::leak(m.dir.as_str().to_owned().into_boxed_str());
         members.push(Member::new(id, dir).map_err(|e| e.to_string())?);
         member_dirs.insert(id.0, root.join(m.dir.as_str()));
-        facts.push((id, Package::from_member(m, alloc)));
+        facts.push((id, Package::from_member(m)));
     }
-    let ask: &'static Ask<'static> = leak(Ask { roots, features: blaze_unit_graph::scratch(alloc), all_features: false, no_default_features: false, tests: false });
-    let target: &'static TargetDesc<'static> = leak(mac(alloc));
-    let mut res = Resolution::new(lock, target, target, ask, resolver, alloc);
+    let ask: &'static Ask = leak(Ask { roots, features: Vec::new(), all_features: false, no_default_features: false, tests: false });
+    let target: &'static TargetDesc = leak(mac());
+    let mut res = Resolution::new(lock, target, target, ask, resolver);
     for (id, p) in facts {
         res.member(id, p).map_err(|e| e.to_string())?;
     }
     let folder = Folder { records: store.join("records") };
-    let mut sources = StoreSources::new(lock, folder, PackView::open_source_put, alloc).map_err(|e| e.to_string())?;
+    let mut sources = StoreSources::new(lock, folder, PackView::open_source_put).map_err(|e| e.to_string())?;
     let mut passes = 0;
     let graph = loop {
         passes += 1;
@@ -413,7 +409,7 @@ fn main() -> Result<ExitCode, String> {
         blaze_toolchain::shelf::open_manifest(&mut shelf, id).map_err(|e| format!("the toolchain at {}: {e}", shelf.place))?.into_boxed_slice(),
     );
     let view = ToolchainView::open(manifest, id).map_err(|e| format!("the toolchain manifest: {e}"))?;
-    let crates = leak(unit_crates(graph, lock, &members, view, TRIPLE, alloc).unwrap_or_else(|e| {
+    let crates = leak(unit_crates(graph, lock, &members, view, TRIPLE).unwrap_or_else(|e| {
         eprintln!("the workspace's crates: {e}");
         std::process::exit(2);
     }));
@@ -448,7 +444,7 @@ fn main() -> Result<ExitCode, String> {
         };
         places.push((c.shown_from.as_str().to_string(), place));
     }
-    let texts = Texts { places, alloc };
+    let texts = Texts { places };
     // A refused crate (a member proc macro the shelf has no wasm32-wasip1 side for) is not
     // resolved with no dependencies: the run stops, naming it (rule 3).
     let inputs = match crates.checked_inputs() {
@@ -469,10 +465,9 @@ fn main() -> Result<ExitCode, String> {
     );
 
     // Phase 3: the names.
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).map_err(|e| format!("name resolution frame: {e}"))?;
-    let erased = blaze_own::Erased::new(&frame);
+    let erased = blaze_scope::resolve::ScopeStorage::default();
     let t_res = Instant::now();
-    let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, erased.bump()).unwrap_or_else(|e| {
+    let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, &erased).unwrap_or_else(|e| {
         eprintln!("the names: {e}");
         std::process::exit(2);
     });
@@ -513,8 +508,8 @@ fn main() -> Result<ExitCode, String> {
         };
         let use_loc = |fragment, index: u32| c.tables.use_locs.get(&fragment).and_then(|locs| locs.get(index as usize).copied());
         for r in c.done.values() {
-            let mpath = c.path_of(r.scope.as_ref().module).unwrap_or_default().to_string();
-            for error in r.scope.as_ref().errors.iter() {
+            let mpath = c.path_of(r.scope.module).unwrap_or_default().to_string();
+            for error in r.scope.errors.iter() {
                 match error {
                     ScopeError::Import { site, path, segment, why } => {
                         imports_bad += 1;
@@ -523,7 +518,7 @@ fn main() -> Result<ExitCode, String> {
                         let seg = segs.get(*segment as usize).copied().unwrap_or("");
                         let first = segs.first().copied().unwrap_or("");
                         let cause = if *segment == 0 { format!("import {why:?}: first segment `{seg}`") } else { format!("import {why:?}: `{seg}` in `{first}::..`") };
-                        let fragment = site.expansion.unwrap_or(r.scope.as_ref().module);
+                        let fragment = site.expansion.unwrap_or(r.scope.module);
                         let example = || {
                             let place = use_loc(fragment, site.index).map_or_else(|| mpath.clone(), |loc| at(c, loc));
                             format!("{}: {place}: use {}", c.name, show_path(path.kind, &segs))

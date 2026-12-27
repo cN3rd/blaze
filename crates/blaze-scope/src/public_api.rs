@@ -6,12 +6,10 @@
 
 use hashbrown::HashSet;
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::{BuildError, ImplFlags, ItemKind, WrittenVis};
 
 use crate::crate_scope::{CrateScope, RecordRead};
-use crate::guarded::GuardedVec;
 use crate::resolve::{At, Built, CrateNames};
 use crate::scope_record::{self, Verified};
 
@@ -222,14 +220,14 @@ fn length(n: usize) -> Result<[u8; 4], BuildError> {
     Ok(u32::try_from(n).map_err(|_| BuildError::TooLarge { table: TABLE })?.to_le_bytes())
 }
 
-fn text(out: &mut GuardedVec<'_, u8>, s: &str) -> Result<(), BuildError> {
+fn text(out: &mut Vec<u8>, s: &str) -> Result<(), BuildError> {
     out.extend_from_slice(&length(s.len())?);
     out.extend_from_slice(s.as_bytes());
     Ok(())
 }
 
-fn encode<'b>(row: Declaration<'_>, members: &[MemberView<'_>], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, BuildError> {
-    let mut out = GuardedVec::new_in(alloc);
+fn encode<'b>(row: Declaration<'_>, members: &[MemberView<'_>]) -> Result<Vec<u8>, BuildError> {
+    let mut out = Vec::new();
     out.push(row.kind.byte());
     out.push(u8::from(row.self_key.is_some()) * SELF | u8::from(row.trait_key.is_some()) * TRAIT | u8::from(row.blanket) * BLANKET);
     out.extend_from_slice(&row.flags.bits().to_le_bytes());
@@ -292,13 +290,12 @@ fn members<'a>(
 pub(crate) fn project<'a, 'b>(
     names: &CrateNames<'a>,
     built: &Built<'_, 'a>,
-    public: &HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'b>>,
+    public: &HashSet<ItemKey, foldhash::fast::FixedState>,
     traits: &[ItemKey],
     mut reach: impl FnMut(ItemKey),
-    alloc: Alloc<'b>,
-) -> Result<GuardedVec<'b, u8>, BuildError> {
+) -> Result<Vec<u8>, BuildError> {
     let mut rows = Vec::new();
-    items::project(names, public, &mut rows, alloc)?;
+    items::project(names, public, &mut rows)?;
     let mut associated = Vec::new();
     for &key in traits {
         let (item, _) = names.tables.texts.get(&key).ok_or(BuildError::Unknown { table: "public trait", key: key.0 })?;
@@ -308,14 +305,14 @@ pub(crate) fn project<'a, 'b>(
             header: blaze_zir::nested::trait_head(item.text).trim(),
             flags: ImplFlags::NONE, blanket: false, members: &[],
         };
-        rows.push(encode(row, &associated, alloc)?);
+        rows.push(encode(row, &associated)?);
     }
 
     let reachable = |key: ItemKey| key.crate_prefix() != names.key.prefix() || public.contains(&key);
     for source in names.tables.impls.iter() {
         // Without a readable header we cannot decide whether emitting the
         // row would expose a private impl or dropping it would hide an API.
-        let header = blaze_zir::impl_header(source.header, names.edition, alloc)
+        let header = blaze_zir::impl_header(source.header, names.edition)
             .map_err(|why| BuildError::Disagrees {
                 table: TABLE,
                 what: match why {
@@ -325,7 +322,7 @@ pub(crate) fn project<'a, 'b>(
                     blaze_zir::HeaderError::NoSelfType => "impl outline and header without self type",
                 },
             })?;
-        let Some(paths::Heads { self_key, trait_key, blanket }) = paths::heads(names, built, source, &header, &reachable, alloc)? else {
+        let Some(paths::Heads { self_key, trait_key, blanket }) = paths::heads(names, built, source, &header, &reachable)? else {
             continue;
         };
         if self_key.is_none() && trait_key.is_none() {
@@ -351,10 +348,10 @@ pub(crate) fn project<'a, 'b>(
             kind: ItemKind::Impl, self_key, trait_key, header: source.header.trim(),
             flags, blanket, members: &[],
         };
-        rows.push(encode(row, &associated, alloc)?);
+        rows.push(encode(row, &associated)?);
     }
     rows.sort_unstable_by(|a, b| a.as_slice().cmp(b.as_slice()));
-    let mut bytes = GuardedVec::new_in(alloc);
+    let mut bytes = Vec::new();
     for row in rows.iter() {
         bytes.extend_from_slice(row);
     }

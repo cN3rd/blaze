@@ -5,7 +5,6 @@
 //! the same per-name read through that module, its exported names as one layer.
 
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::Alloc;
 
 use crate::{BindingState, Def, Namespace, Visibility};
 
@@ -54,12 +53,11 @@ pub(crate) trait EnumNames<N> {
 /// `alloc` holds the glob walk's frontier.
 pub(crate) struct BuiltDeps<'q, 'r, 'a> {
     pub(crate) built: &'q crate::resolve::Built<'r, 'a>,
-    pub(crate) alloc: Alloc<'q>,
     /// Whether to record dependency reads for the crate's read list.
     pub(crate) asks: bool,
     /// The glob walk's scratch, kept across every name read here (taken out for one
     /// [`crate::resolve::Built::lookup_tracked_in`] and put back): made once in `alloc`.
-    pub(crate) through: core::cell::Cell<Option<blaze_surface::ThroughScratch<'q>>>,
+    pub(crate) through: core::cell::Cell<Option<blaze_surface::ThroughScratch>>,
 }
 
 impl<'a> DepNames<&'a str> for BuiltDeps<'_, '_, 'a> {
@@ -74,7 +72,7 @@ impl<'a> DepNames<&'a str> for BuiltDeps<'_, '_, 'a> {
         let dep = self.built.crates.get(at).copied().flatten().filter(|d| d.key() == krate)?;
         // A question of the crate's read list (crate::asked): the crate `$crate` names.
         if self.asks {
-            self.built.ask(|| crate::asked::Question::krate(dep, self.alloc));
+            self.built.ask(|| crate::asked::Question::krate(dep));
         }
         Some(dep.root())
     }
@@ -84,7 +82,7 @@ impl<'a> DepNames<&'a str> for BuiltDeps<'_, '_, 'a> {
     }
     fn name_in(&self, module: ItemKey, ns: Namespace, name: &'a str) -> DepAnswer {
         let failed_root = self.built.of(module).is_some_and(|d| d.errored() && d.root() == module);
-        let mut scratch = self.through.take().unwrap_or_else(|| blaze_surface::ThroughScratch::new_in(self.alloc));
+        let mut scratch = self.through.take().unwrap_or_else(|| blaze_surface::ThroughScratch::new());
         let tracked = self.built.lookup_tracked_in(module, ns, name, &mut scratch);
         self.through.set(Some(scratch));
         let found = tracked.binding();

@@ -16,18 +16,13 @@
 //! crate's `reaches` as a sorted set. Never the answer's `Debug` text (version 1): how a type
 //! prints is no stable form, and the text cost a buffer per question.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashMap;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::Bump;
 use blaze_surface::{Binding, BindingState, Def, DefKind, Edition, Namespace, Visibility};
 
 use crate::crate_scope::Dep;
-use crate::guarded::{GuardedVec, dedup_sorted};
 use crate::scope_record::Reaches;
 use crate::read::{NameAnswer, Read};
 use crate::resolve::{Built, DepFailure};
@@ -115,8 +110,8 @@ impl<'a> Question<'a> {
         Question { kind: Kind::Shadow, module, ns: ns.byte(), name, answer: shadow_digest(may) }
     }
 
-    pub(crate) fn krate(dep: Dep<'_>, alloc: Alloc<'_>) -> Question<'a> {
-        Question { kind: Kind::Crate, module: dep.root(), ns: 0, name: "", answer: crate_digest(dep, alloc) }
+    pub(crate) fn krate(dep: Dep<'_>) -> Question<'a> {
+        Question { kind: Kind::Crate, module: dep.root(), ns: 0, name: "", answer: crate_digest(dep) }
     }
 }
 
@@ -146,15 +141,15 @@ pub(crate) mod plant {
 /// Only `ask_macro` takes both locks, always macros first. The record boundary
 /// ([`encode`]) sorts and deduplicates questions independently of worker order.
 pub(crate) struct Asked<'a> {
-    questions: Mutex<GuardedVec<'a, Question<'a>>>,
-    macros: RwLock<HashMap<ItemKey, ContentId, foldhash::fast::FixedState, Alloc<'a>>>,
+    questions: Mutex<Vec<Question<'a>>>,
+    macros: RwLock<HashMap<ItemKey, ContentId, foldhash::fast::FixedState>>,
 }
 
 impl<'a> Asked<'a> {
-    pub(crate) fn new_in(alloc: Bump<'a>) -> Asked<'a> {
+    pub(crate) fn new() -> Asked<'a> {
         Asked {
-            questions: Mutex::new(GuardedVec::new_in(alloc.alloc())),
-            macros: RwLock::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc.alloc())),
+            questions: Mutex::new(Vec::new()),
+            macros: RwLock::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
         }
     }
 
@@ -176,7 +171,7 @@ impl<'a> Asked<'a> {
     }
 
     /// Every question pushed, in no particular order ([`encode`] sorts them).
-    pub(crate) fn take(self) -> GuardedVec<'a, Question<'a>> {
+    pub(crate) fn take(self) -> Vec<Question<'a>> {
         self.questions.into_inner()
     }
 }
@@ -326,7 +321,7 @@ pub(crate) struct CrateFacts<'a> {
 /// The digest of a [`Kind::Crate`] answer: key, root, name, edition, proc key, then `reaches`
 /// as a sorted set (count, keys). A record holds `reaches` sorted, so `alloc` is used only for
 /// a list held in another order.
-pub(crate) fn facts_digest(facts: CrateFacts<'_>, alloc: Alloc<'_>) -> ContentId {
+pub(crate) fn facts_digest(facts: CrateFacts<'_>) -> ContentId {
     let CrateFacts { key, root, name, edition, proc_key, reaches } = facts;
     let mut h = answer_hasher(Kind::Crate);
     h.id(&key.0).id(&root.0).part(name.as_bytes()).update(&[edition.byte()]);
@@ -352,7 +347,7 @@ pub(crate) fn facts_digest(facts: CrateFacts<'_>, alloc: Alloc<'_>) -> ContentId
             let mut set = Vec::with_capacity(reaches.len());
             set.extend(reaches.iter());
             set.sort_unstable();
-            dedup_sorted(&mut set);
+            set.dedup();
             feed(&mut h, Reaches::Keys(set.as_slice()));
         }
     }
@@ -366,39 +361,39 @@ fn own_digest(own: Own) -> ContentId {
     }
 }
 
-fn crate_digest(dep: Dep<'_>, alloc: Alloc<'_>) -> ContentId {
+fn crate_digest(dep: Dep<'_>) -> ContentId {
     let facts = CrateFacts { key: dep.key(), root: dep.root(), name: dep.name(), edition: dep.edition(), proc_key: dep.proc_key(), reaches: dep.reaches() };
-    facts_digest(facts, alloc)
+    facts_digest(facts)
 }
 
 /// Encodes a read-list record containing only `handed` dependency exports digests (no granular
 /// questions), used when a crate's validity depends strictly on its exact dependency exports.
 /// Returns no bytes if the record cannot fit. Even a valid empty list has a header.
-pub fn encode_handed<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {
-    encode(here, handed, &[], alloc)
+pub fn encode_handed<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)]) -> Vec<u8> {
+    encode(here, handed, &[])
 }
 
 /// The read list record of a solve of `here`: `handed`, each crate whose exports record it was
 /// given with that record's digest, and the questions it asked.
-pub(crate) fn encode<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {
-    encode_in(here, handed, asked, alloc)
+pub(crate) fn encode<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>]) -> Vec<u8> {
+    encode_in(here, handed, asked)
 }
 
-fn encode_in<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {
+fn encode_in<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>]) -> Vec<u8> {
     let mut handed = <[_]>::to_vec(handed);
     handed.sort_unstable();
-    dedup_sorted(&mut handed);
+    handed.dedup();
     let handed = handed.as_slice();
     let mut asked = <[_]>::to_vec(asked);
     asked.sort_unstable();
-    dedup_sorted(&mut asked);
+    asked.dedup();
     let asked = asked.as_slice();
     // Refuse the whole record before writing a header. A truncated question list
     // could otherwise be accepted by the unchanged-exports fast path.
     let Some((n_handed, n_asked, size)) = record_size(handed.len(), asked.len(), asked.iter().map(|q| q.name.len())) else {
-        return GuardedVec::new_in(alloc);
+        return Vec::new();
     };
-    let mut out = GuardedVec::with_capacity_in(size, alloc);
+    let mut out = Vec::with_capacity(size);
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&here.0.0);
@@ -410,7 +405,7 @@ fn encode_in<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked
     out.extend_from_slice(&n_asked.to_le_bytes());
     for q in asked.iter() {
         out.extend_from_slice(&[q.kind.byte(), q.ns, 0, 0]);
-        let Ok(len) = u32::try_from(q.name.len()) else { return GuardedVec::new_in(alloc) };
+        let Ok(len) = u32::try_from(q.name.len()) else { return Vec::new() };
         out.extend_from_slice(&len.to_le_bytes());
         out.extend_from_slice(&q.module.0.0);
         out.extend_from_slice(&q.answer.0);
@@ -478,7 +473,7 @@ impl<'s> Bytes<'s> {
 
     fn u32(&mut self, what: &'static str) -> Result<usize, ReadListError> {
         let b = self.take(4, what)?;
-        Ok((u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize))
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
     }
 
     fn id(&mut self, what: &'static str) -> Result<ContentId, ReadListError> {
@@ -491,7 +486,7 @@ impl<'s> Bytes<'s> {
 /// Whether the read list `bytes` holds against this call's records (`now`, by crate key):
 /// `None` when it holds. A crate whose exports digest is the one it was handed costs nothing
 /// more; each question of a crate whose digest moved is answered again from its record.
-pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Option<Now<'a>>>, alloc: Alloc<'a>) -> Result<Option<Stale<'a>>, ReadListError> {
+pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Option<Now<'a>>>) -> Result<Option<Stale<'a>>, ReadListError> {
     let mut r = Bytes { bytes, at: 0 };
     if r.take(4, "the magic")? != MAGIC {
         return Err(ReadListError::NotThisRecord);
@@ -507,10 +502,10 @@ pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Op
     if n > (bytes.len() - r.at) / 64 {
         return Err(ReadListError::Short("the handed crates"));
     }
-    let mut slots: GuardedVec<'a, Option<Dep<'a>>> = GuardedVec::with_capacity_in(n, alloc);
-    let mut index = GuardedVec::with_capacity_in(n, alloc);
-    let mut by_prefix = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-    let mut moved = GuardedVec::new_in(alloc);
+    let mut slots: Vec<Option<Dep<'a>>> = Vec::with_capacity(n);
+    let mut index = Vec::with_capacity(n);
+    let mut by_prefix = HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let mut moved = Vec::new();
     for _ in 0..n {
         let key = CrateItemKey(r.id("a handed crate's key")?);
         let was = r.id("a handed crate's digest")?;
@@ -533,7 +528,7 @@ pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Op
         return Ok(None);
     }
     let built = Built { crates: &slots, by_prefix: &by_prefix, asked: None };
-    let check = Check { built: &built, alloc };
+    let check = Check { built: &built };
     for _ in 0..n {
         let at = r.at;
         let head = r.take(4, "a question's kind")?;
@@ -561,9 +556,9 @@ pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Op
                 1 => Some(Question::macro_effect(module, built.of(module).and_then(|d| d.macro_effect(module))).answer),
                 _ => return Err(ReadListError::BadByte { at: ns_at, what: "unknown macro question" }),
             },
-            Kind::Lookup => Some(lookup_digest(built.lookup(module, ns()?, name, alloc))),
+            Kind::Lookup => Some(lookup_digest(built.lookup(module, ns()?, name))),
             Kind::Shadow => Some(Question::shadow(module, ns()?, name, crate::crate_scope::dep_may_shadow(&built, module, ns()?, name)).answer),
-            Kind::Crate => built.of(module).map(|d| crate_digest(d, alloc)),
+            Kind::Crate => built.of(module).map(|d| crate_digest(d)),
         };
         if answer != Some(was) {
             let g = by_prefix.get(&prefix).map_or(usize::MAX, |&p| index[p]);
@@ -576,14 +571,13 @@ pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Op
 /// The records a question is answered from again: the handed crates only, as the solve had them.
 struct Check<'q, 'r, 'a> {
     built: &'q Built<'r, 'a>,
-    alloc: Alloc<'a>,
 }
 
 impl<'a> Check<'_, '_, 'a> {
     /// What today's records answer `read` (a question of `kind`); a read with no answer is
     /// [`ReadListError::Unanswered`], never an answer that moved.
     fn answer(&self, kind: Kind, read: Read<&'a str>, here: CrateItemKey) -> Result<Own, ReadListError> {
-        match answer(read, self, here, self.alloc) {
+        match answer(read, self, here) {
             Ok(own) => Ok(own),
             Err(lack) => Err(ReadListError::Unanswered { kind, module: read.module(), lack }),
         }
@@ -597,7 +591,7 @@ impl<'a> Records<&'a str> for Check<'_, '_, 'a> {
             return Held::Scope { scope, krate: other.key(), chain: other.chain(key) };
         }
         if let Some(v) = other.enum_of(key) {
-            return Held::Variants { variants: GuardedVec::from_iter_in(v.iter(), self.alloc), krate: other.key() };
+            return Held::Variants { variants: Vec::from_iter(v.iter()), krate: other.key() };
         }
         Held::Failed { krate: other.key(), chain: None }
     }
@@ -625,8 +619,8 @@ pub struct DepModuleRead {
 
 /// Summarizes a solve's recorded [`Question`]s into per-`(crate_prefix, module)` [`DepModuleRead`]
 /// entries, sorted deterministically by `(crate_prefix, module)`.
-pub(crate) fn summarize_dep_reads<'b>(questions: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, DepModuleRead> {
-    let mut raw = GuardedVec::with_capacity_in(questions.len(), alloc);
+pub(crate) fn summarize_dep_reads<'b>(questions: &[Question<'_>]) -> Vec<DepModuleRead> {
+    let mut raw = Vec::with_capacity(questions.len());
     for q in questions.iter() {
         let crate_prefix = q.module.crate_prefix();
         let entry = match q.kind {
@@ -705,8 +699,8 @@ pub enum DepExportRead {
 
 /// Summarizes a solve's recorded [`Question`]s into sorted, deduplicated [`DepExportRead`] entries
 /// (Rule 25 deterministic order).
-pub(crate) fn summarize_export_reads<'b>(questions: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, DepExportRead> {
-    let mut out = GuardedVec::with_capacity_in(questions.len(), alloc);
+pub(crate) fn summarize_export_reads<'b>(questions: &[Question<'_>]) -> Vec<DepExportRead> {
+    let mut out = Vec::with_capacity(questions.len());
     for q in questions.iter() {
         let crate_prefix = q.module.crate_prefix();
         let entry = match q.kind {
@@ -741,7 +735,7 @@ pub(crate) fn summarize_export_reads<'b>(questions: &[Question<'_>], alloc: Allo
 pub(crate) fn collect_semantic_dep_prefixes(
     questions: &[Question<'_>],
     own: [u8; 8],
-    out: &mut GuardedVec<'_, [u8; 8]>,
+    out: &mut Vec<[u8; 8]>,
 ) {
     for q in questions.iter() {
         if matches!(q.kind, Kind::Crate) {
@@ -775,16 +769,15 @@ mod dep_read_tests {
         assert!(matches!(cursor.take(usize::MAX, "name"), Err(ReadListError::Short("name"))));
         assert_eq!(cursor.at, 1);
 
-        let heap = blaze_own::testing::heap();
-        let mut read = encode_handed(CrateItemKey(key(1, 0).0), &[], heap.alloc());
+        let mut read = encode_handed(CrateItemKey(key(1, 0).0), &[]);
         read[44..48].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(matches!(
-            check(&read, &|_| panic!("no handed crates"), heap.alloc()),
+            check(&read, &|_| panic!("no handed crates")),
             Err(ReadListError::Short("the questions"))
         ));
         read[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(matches!(
-            check(&read, &|_| panic!("invalid count reached dependency lookup"), heap.alloc()),
+            check(&read, &|_| panic!("invalid count reached dependency lookup")),
             Err(ReadListError::Short("the handed crates"))
         ));
     }
@@ -795,9 +788,8 @@ mod dep_read_tests {
         use crate::scope_record::{Parts, write};
         use blaze_zir::nested::MacroEffect;
 
-        let frame = crate::tests::SyncFrame::new();
-        let bump = frame.bump();
-        let alloc = bump.alloc();
+        let frame = crate::resolve::ScopeStorage::default();
+        let bump = &frame;
         let root = key(1, 0);
         let owner = CrateItemKey(root.0);
         let def = key(1, 1);
@@ -805,20 +797,20 @@ mod dep_read_tests {
             name: "outer", module: root, export: true, local_inner: false, dollar_crate: None,
             body: MacroBody::Rules("() => { $crate::helper!() }"),
         };
-        let asked = Asked::new_in(bump);
+        let asked = Asked::new();
         asked.ask_macro(def, Some(src));
         asked.push(Question::macro_effect(def, Some(MacroEffect::NONE)));
-        let read = encode(CrateItemKey(key(2, 0).0), &[(owner, ContentId([0; 32]))], &asked.take(), alloc);
+        let read = encode(CrateItemKey(key(2, 0).0), &[(owner, ContentId([0; 32]))], &asked.take());
         for effect in [MacroEffect::NONE, MacroEffect::ANY] {
             let effects = [(def, effect)];
             let parts = Parts {
                 key: owner, root, edition: Edition::E2021, proc_key: None, errored: false, name: "dep",
                 reaches: &[], modules: &[], enums: &[], macros: &[(def, src)], macro_effects: Some(&effects),
             };
-            let bytes = crate::resolve::aligned(&write(&parts, alloc).expect("scope"), bump);
+            let bytes = crate::resolve::aligned(&write(&parts).expect("scope"), bump);
             for form in [Form::InPlace, Form::Heap] {
                 let dep = hand(form, bytes, bump).expect("dependency");
-                let stale = check(&read, &|_| Some(Some((0, ContentId([1; 32]), dep))), alloc).expect("replay");
+                let stale = check(&read, &|_| Some(Some((0, ContentId([1; 32]), dep)))).expect("replay");
                 assert_eq!(stale.is_some(), effect != MacroEffect::NONE, "{form:?}");
             }
         }
@@ -826,7 +818,6 @@ mod dep_read_tests {
 
     #[test]
     fn summarize_dep_reads_groups_blooms_and_structural_questions() {
-        let alloc = blaze_own::testing::heap().alloc();
         let m1 = key(1, 10);
         let m2 = key(1, 20);
         let mac = key(2, 30);
@@ -837,7 +828,7 @@ mod dep_read_tests {
             Question { kind: Kind::Globs, module: m2, ns: 0, name: "", answer: ContentId([0; 32]) },
             Question { kind: Kind::Macro, module: mac, ns: 0, name: "", answer: ContentId([0; 32]) },
         ];
-        let summary = summarize_dep_reads(&qs, alloc);
+        let summary = summarize_dep_reads(&qs);
         assert_eq!(summary.len(), 3);
         assert_eq!(summary[0].module, Some(m1));
         assert!(!summary[0].structural);
@@ -854,7 +845,7 @@ mod dep_read_tests {
         assert!(summary[2].structural);
         assert_eq!(summary[2].bloom, u128::MAX);
 
-        let exports = summarize_export_reads(&qs, alloc);
+        let exports = summarize_export_reads(&qs);
         assert!(exports.contains(&DepExportRead::Symbol {
             crate_prefix: m1.crate_prefix(),
             module: m1,
@@ -881,7 +872,6 @@ mod dep_read_tests {
 
     #[test]
     fn direct_name_question_stays_per_symbol_and_matches_name_digest() {
-        let alloc = blaze_own::testing::heap().alloc();
         let m1 = key(3, 1);
         let target = key(3, 2);
         let binding = Binding {
@@ -895,13 +885,13 @@ mod dep_read_tests {
         assert_eq!(q.kind, Kind::Name);
         assert_eq!(q.answer, name_digest(&NameAnswer::from(Some(binding))));
 
-        let mod_reads = summarize_dep_reads(&[q], alloc);
+        let mod_reads = summarize_dep_reads(&[q]);
         assert_eq!(mod_reads.len(), 1);
         assert_eq!(mod_reads[0].module, Some(m1));
         assert!(!mod_reads[0].structural, "direct binding hit must not be marked structural");
         assert_eq!(mod_reads[0].bloom, crate::scope_record::name_bloom_bits(Namespace::Types, "mem"));
 
-        let exp_reads = summarize_export_reads(&[q], alloc);
+        let exp_reads = summarize_export_reads(&[q]);
         assert_eq!(
             exp_reads.as_slice(),
             &[DepExportRead::Symbol {

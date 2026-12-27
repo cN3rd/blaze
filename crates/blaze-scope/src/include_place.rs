@@ -26,17 +26,16 @@
 use blaze_expand::seen::SeenRoot;
 use blaze_expand::{ReadRoot, SourceOrigin, include_target};
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 use blaze_surface::CallShape;
+use alloc::string::String;
 
-use crate::guarded::GuardedString;
 
 /// The file an include reads: its path in the reader's path space (the package's or the
 /// workspace's tree, as the texts hold it: `/0/crates/x/data.json`), and whether it lies
 /// outside the calling crate's own package.
 #[derive(Debug)]
-pub struct IncludePlace<'a> {
-    pub path: GuardedString<'a>,
+pub struct IncludePlace {
+    pub path: String,
     pub outside_package: bool,
 }
 
@@ -84,7 +83,7 @@ pub fn served_tree<'p>(package: &'p str, seen: SeenRoot<'_>) -> Option<&'p str> 
 /// no file beneath the reached folder, and paths leaving a dependency's package or git
 /// repository remain `None` (`Included::Outside`). A member whose package folder does not end
 /// in its `dir` is `None` too (the texts and the environment disagree: nothing is guessed).
-pub fn include_place<'a>(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, written: &str, alloc: Alloc<'a>) -> Option<IncludePlace<'a>> {
+pub fn include_place<'a>(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, written: &str) -> Option<IncludePlace> {
     let tree = seen.unwrap_or(SeenRoot::Package);
     let base = served_tree(package, tree)?;
     // Both starting folders are tree-relative. Only an absolute path under the
@@ -100,7 +99,7 @@ pub fn include_place<'a>(package: &str, seen: Option<SeenRoot<'_>>, calling: &st
         };
         (relative, written)
     };
-    let mut path = GuardedString::from_str_in(base, alloc);
+    let mut path = String::from(base);
     let mut up: usize = 0;
     if let SeenRoot::Member { .. } = tree {
         let mut segments = Vec::new();
@@ -132,7 +131,7 @@ pub fn include_place<'a>(package: &str, seen: Option<SeenRoot<'_>>, calling: &st
         // The caller's folder already includes the package components when inside
         // the package. Prepending them again would also misplace sibling callers.
         let origin = if matches!(tree, SeenRoot::Git { .. }) { SourceOrigin::GitCheckout } else { SourceOrigin::Package };
-        let Ok(target) = include_target(ReadRoot { origin, package: "" }, folder, written, alloc) else {
+        let Ok(target) = include_target(ReadRoot { origin, package: "" }, folder, written) else {
             return None;
         };
         for segment in target.iter() {

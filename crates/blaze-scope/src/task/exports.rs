@@ -11,11 +11,9 @@
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 use blaze_surface::{Binding, BindingState, CrateRootBuilder, Def, DefKind, MacroShapes, Namespace, Origin, ScopeEntry, Visibility};
 
 use crate::Resolved;
-use crate::guarded::GuardedVec;
 
 /// Adds every done module's expansion-written exports, and `in_made`, the exports written in
 /// the text of a module whose `mod` item an expansion wrote (commonware-runtime's
@@ -24,29 +22,27 @@ use crate::guarded::GuardedVec;
 /// expansions, or by an expansion and the crate's own text): the first by key is kept for
 /// each, and the caller notes the rest.
 pub fn publish_expanded_exports<'a>(
-    done: &mut HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
+    done: &mut HashMap<ItemKey, Resolved<&'a str>, foldhash::fast::FixedState>,
     in_made: &[(&'a str, ItemKey, MacroShapes)],
     root: ItemKey,
-    crate_root: &mut CrateRootBuilder<'a, &'a str>,
-    alloc: Alloc<'a>,
-) -> GuardedVec<'a, &'a str> {
+    crate_root: &mut CrateRootBuilder<&'a str>,
+) -> Vec<&'a str> {
     let mut storage = Vec::<(&'a str, ItemKey, MacroShapes, u16)>::new();
     let written = &mut storage;
     for r in done.values() {
-        written.extend(r.scope.0.macro_exports.iter().map(|d| (d.name, d.def, d.shapes, d.expansion)));
+        written.extend(r.scope.macro_exports.iter().map(|d| (d.name, d.def, d.shapes, d.expansion)));
     }
     // A made module's own text is inside the expansion that wrote its `mod` item: expansion 1,
     // macro-expanded as far as shadowing goes.
     written.extend(in_made.iter().map(|&(name, def, shapes)| (name, def, shapes, 1)));
-    let mut twice: GuardedVec<'a, &'a str> = GuardedVec::new_in(alloc);
+    let mut twice: Vec<&'a str> = Vec::new();
     if written.is_empty() {
         return twice;
     }
     // Break even ties on the same definition independently of map traversal.
     written.sort_unstable();
     let Some(resolved) = done.get_mut(&root) else { return twice };
-    let scope_alloc = resolved.scope.1;
-    let scope = &mut resolved.scope.0;
+    let scope = &mut resolved.scope;
     // Merge both sorted lists in one pass. An existing binding wins over every expansion,
     // otherwise only the first expansion for the name wins.
     let mut bindings = {  Vec::with_capacity(scope.bindings.len() + written.len()) };

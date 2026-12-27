@@ -17,10 +17,9 @@
 use core::fmt::{self, Write as _};
 
 use blaze_expand::{ExpandError, HostAsk, HostError};
-use blaze_own::Alloc;
 
-use crate::guarded::GuardedString;
 use crate::resolve::{ExpandNote, ProcUnusable};
+use alloc::{borrow::Cow, string::String};
 
 /// What refused a call: the kind of its reason, a byte in the names record's failed-call row.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -137,10 +136,10 @@ impl RefusalKind {
 
 /// Why a call was refused, read from a names record or the solve: blaze-expand's failure for
 /// [`RefusalKind::Failed`], else the kind and the words naming what it is about.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CallRefusal<'a> {
-    Failed(blaze_expand::Failed<'a>),
-    Refused { kind: RefusalKind, words: &'a str },
+    Failed(blaze_expand::Failed),
+    Refused { kind: RefusalKind, words: Cow<'a, str> },
 }
 
 impl CallRefusal<'_> {
@@ -165,8 +164,8 @@ impl fmt::Display for CallRefusal<'_> {
 /// The kind of the refusal `note` says, and its words (empty for a failure, whose reason is
 /// its record): what the note names, with no key and no place (the row holds those). `env` is
 /// the first variable whose `env!` read the host refused during the call, if any.
-pub fn words_of<'b>(note: &ExpandNote<'_>, env: Option<&str>, alloc: Alloc<'b>) -> (RefusalKind, GuardedString<'b>) {
-    let mut out = GuardedString::new_in(alloc);
+pub fn words_of<'b>(note: &ExpandNote<'_>, env: Option<&str>) -> (RefusalKind, String) {
+    let mut out = String::new();
     // Writing to a string does not fail.
     let kind = match *note {
         ExpandNote::Failed { .. } => RefusalKind::Failed,

@@ -20,7 +20,6 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads, TokenKind};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -30,22 +29,8 @@ use crate::names::Written;
 use crate::resolve::{AttrPlant, CrateInput, ExpandNote, Names, NamesNote, SourceTexts, resolve_crates};
 use crate::task::Serial;
 
-/// The test's bump arena, made at its top; the names resolved borrow it.
-struct TestRoot(blaze_own::Erased<blaze_mem::Frame>);
 
-impl TestRoot {
-    fn alloc(&self) -> Alloc<'_> {
-        self.0.handle()
-    }
 
-    fn bump(&self) -> blaze_own::Bump<'_> {
-        self.0.bump()
-    }
-}
-
-fn root() -> TestRoot {
-    TestRoot(blaze_own::Erased::new(blaze_mem::Frame::new(blaze_mem::Tag::Nameres).unwrap_or_else(|e| panic!("the test's frame: {e:?}"))))
-}
 
 /// The proc-macro crate: one attribute macro, `mark`.
 const MACROS: &str = "#![no_core]
@@ -123,7 +108,7 @@ impl<'r> SourceTexts<'r> for World {
         self.plant
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         if !(call.kind == ProcKind::Attr && def.proc_name() == Some("mark")) {
             return Err(refused);
@@ -142,24 +127,24 @@ impl<'r> SourceTexts<'r> for World {
         if !words().any(|w| w == "mark") && (!doc || words().any(|w| w == "doc")) {
             self.clean.fetch_or(1 << k, Ordering::Relaxed);
         }
-        Ok(super::procs::transparent_output(out, Reads::new_in(alloc), alloc))
+        Ok(super::procs::transparent_output(out, Reads::new()))
     }
 }
 
 /// The three crates resolved under `plant` into `root`, and the world that ran `mark`.
-fn solve(root: &TestRoot, plant: AttrPlant) -> (Names<'_>, World) {
+fn solve<'r>(root: &'r crate::resolve::ScopeStorage<'r>, plant: AttrPlant) -> (Names<'r>, World) {
     let world = World { plant, ran: AtomicU32::new(0), clean: AtomicU32::new(0) };
     let macros = input("macros", "/macros/lib.rs", &[]);
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [input("user", "/user/lib.rs", &[("sdk", SDK_CRATE)]), input("sdk", "/sdk/lib.rs", &[("macros", MACROS_CRATE)]), CrateInput { implicit, ..macros }];
-    let names = resolve_crates(&crates, Sysroot::default(), &world, &Serial, root.bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &world, &Serial, root).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     (names, world)
 }
 
 /// Whether `name` is declared in the value namespace of `krate`'s root, the lookup's scratch in
 /// `alloc`.
-fn declared(names: &Names<'_>, krate: usize, name: &str, alloc: Alloc<'_>) -> bool {
-    names.item_at(names.root(krate), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, alloc).is_ok()
+fn declared(names: &Names<'_>, krate: usize, name: &str) -> bool {
+    names.item_at(names.root(krate), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }).is_ok()
 }
 
 /// The names of the attribute calls of `krate` refused as not among their item's attributes.
@@ -185,13 +170,13 @@ fn bit(name: &str) -> u32 {
 /// [`the_planted_spelling_match_refuses_the_macro_written_attribute`]).
 #[test]
 fn a_dollar_crate_attribute_a_macro_writes_in_its_own_crate_is_found_and_run() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let (names, world) = solve(&root, AttrPlant::None);
     assert_eq!(not_found(&names, SDK_CRATE).count(), 0, "no attribute call of the sdk is refused: notes {:?}", names.notes(SDK_CRATE));
     assert_ne!(world.ran.load(Ordering::Relaxed) & bit("A"), 0, "`mark` ran on `A`: notes {:?}", names.notes(SDK_CRATE));
     assert_ne!(world.clean.load(Ordering::Relaxed) & bit("A"), 0, "`mark`'s input is `A` without its attribute");
-    assert!(declared(&names, SDK_CRATE, "A_MARKED", root.alloc()), "the output is declared: notes {:?}", names.notes(SDK_CRATE));
-    assert!(!declared(&names, SDK_CRATE, "A", root.alloc()), "the output replaces the item");
+    assert!(declared(&names, SDK_CRATE, "A_MARKED"), "the output is declared: notes {:?}", names.notes(SDK_CRATE));
+    assert!(!declared(&names, SDK_CRATE, "A"), "the output replaces the item");
 }
 
 /// Rule (b): the same macro called from another crate: `$crate` names the sdk (the defining
@@ -199,12 +184,12 @@ fn a_dollar_crate_attribute_a_macro_writes_in_its_own_crate_is_found_and_run() {
 /// run, and `B_MARKED` is declared in the calling crate's root in place of `B`.
 #[test]
 fn a_dollar_crate_attribute_written_for_another_crate_is_found_and_run() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let (names, world) = solve(&root, AttrPlant::None);
     assert_eq!(not_found(&names, USER_CRATE).count(), 0, "no attribute call of the user is refused: notes {:?}", names.notes(USER_CRATE));
     assert_ne!(world.ran.load(Ordering::Relaxed) & bit("B"), 0, "`mark` ran on `B`: notes {:?}", names.notes(USER_CRATE));
-    assert!(declared(&names, USER_CRATE, "B_MARKED", root.alloc()), "the output is declared where the call stands: notes {:?}", names.notes(USER_CRATE));
-    assert!(!declared(&names, USER_CRATE, "B", root.alloc()), "the output replaces the item");
+    assert!(declared(&names, USER_CRATE, "B_MARKED"), "the output is declared where the call stands: notes {:?}", names.notes(USER_CRATE));
+    assert!(!declared(&names, USER_CRATE, "B"), "the output replaces the item");
 }
 
 /// Rule (c): with a `#[doc = ..]` written before the macro-written `#[$crate::attrs::mark]`, and
@@ -212,15 +197,15 @@ fn a_dollar_crate_attribute_written_for_another_crate_is_found_and_run() {
 /// `#[doc]` and no `mark`, and both outputs are declared.
 #[test]
 fn the_macro_written_attribute_is_found_among_two_in_either_order() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let (names, world) = solve(&root, AttrPlant::None);
     let (ran, clean) = (world.ran.load(Ordering::Relaxed), world.clean.load(Ordering::Relaxed));
     for name in ["C", "D"] {
         assert_ne!(ran & bit(name), 0, "`mark` ran on `{name}`: notes {:?}", names.notes(USER_CRATE));
         assert_ne!(clean & bit(name), 0, "`{name}`'s input keeps the `#[doc]` and loses `mark`");
     }
-    assert!(declared(&names, USER_CRATE, "C_MARKED", root.alloc()), "`C`'s output is declared (doc first)");
-    assert!(declared(&names, USER_CRATE, "D_MARKED", root.alloc()), "`D`'s output is declared (mark first)");
+    assert!(declared(&names, USER_CRATE, "C_MARKED"), "`C`'s output is declared (doc first)");
+    assert!(declared(&names, USER_CRATE, "D_MARKED"), "`D`'s output is declared (mark first)");
 }
 
 /// Rule (d): the macro writes the static inside `const _: () = { .. };`: the attribute call on
@@ -232,7 +217,7 @@ fn the_macro_written_attribute_is_found_among_two_in_either_order() {
 #[test]
 #[ignore = "OPEN (2026-11-17): no attribute call is refused, but `mark` never ran on `E`: a static a macro writes inside `const _: () = { .. };` is the body layer's item (blaze-zir body/expand.rs resolves an attribute there by text plus a mark), not this resolve's: the next piece"]
 fn the_macro_written_attribute_in_a_const_block_is_found_and_run() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let (names, world) = solve(&root, AttrPlant::None);
     assert_eq!(not_found(&names, USER_CRATE).count(), 0, "no attribute call of the user is refused: notes {:?}", names.notes(USER_CRATE));
     assert_ne!(world.ran.load(Ordering::Relaxed) & bit("E"), 0, "`mark` ran on `E` in the const block: notes {:?}", names.notes(USER_CRATE));
@@ -243,14 +228,14 @@ fn the_macro_written_attribute_in_a_const_block_is_found_and_run() {
 /// sdk's file, are found and run as before.
 #[test]
 fn the_source_forms_are_found_and_run() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let (names, world) = solve(&root, AttrPlant::None);
     let ran = world.ran.load(Ordering::Relaxed);
     for name in ["P", "Q"] {
         assert_ne!(ran & bit(name), 0, "`mark` ran on `{name}`: notes {:?}", names.notes(SDK_CRATE));
     }
-    assert!(declared(&names, SDK_CRATE, "P_MARKED", root.alloc()), "`P`'s output is declared");
-    assert!(declared(&names, SDK_CRATE, "Q_MARKED", root.alloc()), "`Q`'s output is declared");
+    assert!(declared(&names, SDK_CRATE, "P_MARKED"), "`P`'s output is declared");
+    assert!(declared(&names, SDK_CRATE, "Q_MARKED"), "`Q`'s output is declared");
 }
 
 /// Rule 23 (f): the planted switch restores the old match (the path's text, spaces taken out):
@@ -260,12 +245,12 @@ fn the_source_forms_are_found_and_run() {
 /// the cause is the `$crate` the expansion wrote, not the walk.
 #[test]
 fn the_planted_spelling_match_refuses_the_macro_written_attribute() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let (names, world) = solve(&root, AttrPlant::Spelling);
     let refused = not_found(&names, SDK_CRATE).find(|name| name.chars().filter(|c| !c.is_whitespace()).eq("crate::attrs::mark".chars()));
     assert!(refused.is_some(), "the plant refuses `crate::attrs::mark` as not among the item's attributes: notes {:?}", names.notes(SDK_CRATE));
     let ran = world.ran.load(Ordering::Relaxed);
     assert_eq!(ran & bit("A"), 0, "under the plant `mark` never runs on `A`");
-    assert!(!declared(&names, SDK_CRATE, "A_MARKED", root.alloc()), "under the plant `A`'s output is not declared");
+    assert!(!declared(&names, SDK_CRATE, "A_MARKED"), "under the plant `A`'s output is not declared");
     assert_ne!(ran & bit("P"), 0, "control: the source form `#[attrs::mark]` is still found under the plant");
 }

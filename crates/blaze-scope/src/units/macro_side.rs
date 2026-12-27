@@ -29,21 +29,18 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use blaze_expand::seen::SeenRoot;
 use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 use blaze_toolchain::{Role, ToolchainView, UnitKind as ToolchainKind, UnitRow};
 use blaze_unit_graph::{StdIs, UnitGraph, UnitId, UnitKind};
 
-use crate::guarded::{GuardedString, GuardedVec};
 
 use super::macro_crate::MacroCrates;
 use super::{Origin, PROFILE, UnitCrate, UnitsError, edition_of, joined_root, kind_name, numbered, toolchain_edition, toolchain_kind_name, toolchain_unit_hasher, unit_key};
+use alloc::string::String;
 
 /// The target a proc macro is built for (rule 10).
 pub const MACRO_TARGET: &str = "wasm32-wasip1";
@@ -93,17 +90,16 @@ pub struct RefusedCrate<'a> {
 /// crate resolves as before (rule 20). The host's crates are never taken instead (rule 3).
 #[expect(clippy::too_many_arguments, reason = "the parent's inputs, passed through from `unit_crates`")]
 pub(super) fn add_macro_side<'a>(
-    graph: &'a UnitGraph<'_>,
-    macro_crates: &MacroCrates<'_>,
-    lock: &'a Lock<'_>,
+    graph: &'a UnitGraph,
+    macro_crates: &MacroCrates,
+    lock: &'a Lock,
     members: &Map<LockId, SeenRoot<'a>, foldhash::fast::FixedState>,
     view: ToolchainView<'a>,
     at_of: &[usize],
-    crates: &mut GuardedVec<'a, UnitCrate<'a>>,
+    crates: &mut Vec<UnitCrate<'a>>,
     build_scripts: &mut usize,
-    refused: &mut GuardedVec<'a, RefusedCrate<'a>>,
-    built_for_macro: &mut GuardedVec<'a, usize>,
-    alloc: Alloc<'a>,
+    refused: &mut Vec<RefusedCrate<'a>>,
+    built_for_macro: &mut Vec<usize>,
 ) -> Result<(), UnitsError<'a>> {
     let units = graph.units.as_slice();
     let mut macros = Vec::new();
@@ -116,7 +112,7 @@ pub(super) fn add_macro_side<'a>(
     if macros.is_empty() {
         return Ok(());
     }
-    let Some((side, cfg_base)) = side_toolchain(view, crates, alloc)? else {
+    let Some((side, cfg_base)) = side_toolchain(view, crates)? else {
         for &at in macros.iter() {
             refused.push(RefusedCrate {
                 krate: at_of[at],
@@ -158,10 +154,10 @@ pub(super) fn add_macro_side<'a>(
             continue;
         }
         let name = u.crate_name.as_str();
-        let base = numbered("/package/", u.package.0, alloc);
-        let root = joined_root(&base, u.root.as_str(), alloc).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
+        let base = numbered("/package/", u.package.0);
+        let root = joined_root(&base, u.root.as_str()).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
         let implicit = macro_crates.unit_implicit(u);
-        let mut deps = GuardedVec::new_in(alloc);
+        let mut deps = Vec::new();
         // A dependency's proc macro stays depless: its records come from the module store.
         if u.kind != UnitKind::ProcMacro {
             for d in u.deps.iter() {
@@ -180,9 +176,9 @@ pub(super) fn add_macro_side<'a>(
             }
         }
         add_side_externs(&mut deps, side, implicit.std);
-        let mut features = GuardedVec::with_capacity_in(u.features.len(), alloc);
+        let mut features = Vec::with_capacity(u.features.len());
         features.extend(u.features.iter().map(|f| f.as_str()));
-        let mut cfg = GuardedVec::with_capacity_in(cfg_base.len() + features.len() + 1, alloc);
+        let mut cfg = Vec::with_capacity(cfg_base.len() + features.len() + 1);
         cfg.extend_from_slice(cfg_base);
         cfg.extend(features.iter().map(|f| ("feature", Some(*f))));
         if u.kind == UnitKind::ProcMacro {
@@ -196,7 +192,7 @@ pub(super) fn add_macro_side<'a>(
             origin: Origin::Unit(UnitId(u32::try_from(at).map_err(|_| UnitsError::DependencyNotKept {
                 krate: name, kind: kind_name(&u.kind), dep: u.name.as_str(), dep_kind: "unit outside the u32 index space", dep_for_host: u.for_host,
             })?)),
-            key: side_key(unit_key(u, lock.package(u.package).source_text.as_str(), alloc)),
+            key: side_key(unit_key(u, lock.package(u.package).source_text.as_str())),
             edition: edition_of(u.edition.syntax),
             implicit,
             root,
@@ -221,7 +217,7 @@ pub(super) fn add_macro_side<'a>(
         let flag = |name: &str| u.cfg.iter().any(|a| a.name.as_str() == name && a.value.is_none());
         let own = &crates[at_of[at]];
         // The shared base already includes the workspace profile for `#[cfg(debug_assertions)]`.
-        let mut cfg = GuardedVec::with_capacity_in(cfg_base.len() + own.features.len() + 2, alloc);
+        let mut cfg = Vec::with_capacity(cfg_base.len() + own.features.len() + 2);
         cfg.extend_from_slice(cfg_base);
         cfg.extend(own.features.iter().map(|f| ("feature", Some(*f))));
         for name in ["proc_macro", "test"] {
@@ -233,7 +229,7 @@ pub(super) fn add_macro_side<'a>(
         cfg.dedup();
         crates[at_of[at]].cfg = cfg;
         built_for_macro.push(at_of[at]);
-        let mut deps = GuardedVec::with_capacity_in(u.deps.len() + 4, alloc);
+        let mut deps = Vec::with_capacity(u.deps.len() + 4);
         for d in u.deps.iter() {
             let to = side_at[d.unit.index()];
             if to == usize::MAX {
@@ -256,7 +252,7 @@ pub(super) fn add_macro_side<'a>(
 
 /// The side's `core`, `alloc`, `std` and `proc_macro`, each unless the crate already has a
 /// dependency of that name.
-fn add_side_externs<'a>(deps: &mut GuardedVec<'a, (&'a str, usize)>, side: SideSysroot, _std: StdIs) {
+fn add_side_externs<'a>(deps: &mut Vec<(&'a str, usize)>, side: SideSysroot, _std: StdIs) {
     for (name, krate) in [("core", Some(side.core)), ("alloc", Some(side.alloc)), ("std", Some(side.std)), ("proc_macro", Some(side.proc_macro))] {
         if let Some(krate) = krate {
             if !deps.iter().any(|(it, _)| *it == name) {
@@ -278,8 +274,7 @@ fn add_side_externs<'a>(deps: &mut GuardedVec<'a, (&'a str, usize)>, side: SideS
 #[expect(clippy::type_complexity, reason = "the side's crates and its cfg base, made in one walk")]
 fn side_toolchain<'a>(
     view: ToolchainView<'a>,
-    out: &mut GuardedVec<'a, UnitCrate<'a>>,
-    alloc: Alloc<'a>,
+    out: &mut Vec<UnitCrate<'a>>,
 ) -> Result<Option<(SideSysroot, Vec<(&'a str, Option<&'a str>)>)>, UnitsError<'a>> {
     let (Some(rows), Some(target_cfg)) = (view.units(MACRO_TARGET), view.cfg(MACRO_TARGET)) else { return Ok(None) };
     let mut cfg_base = Vec::new();
@@ -314,7 +309,7 @@ fn side_toolchain<'a>(
         }
         keep[u] = true;
         if all[u].kind != ToolchainKind::ProcMacro {
-            todo.extend(all[u].deps().map(|(_, d)| (d as usize)));
+            todo.extend(all[u].deps().map(|(_, d)| d as usize));
         }
     }
     let kept = |row: &UnitRow<'_>| row.kind == ToolchainKind::ProcMacro || (row.kind == ToolchainKind::Lib && !row.for_host);
@@ -337,20 +332,20 @@ fn side_toolchain<'a>(
             .map_err(|error| UnitsError::ToolchainEdition { krate: krate.lib, written: krate.edition, error })?;
         let proc_macro_kind = row.kind == ToolchainKind::ProcMacro;
         let unit = u32::try_from(u).map_err(|_| UnitsError::IndexOverflow { krate: krate.lib, index: u })?;
-        let base = numbered(TOOLCHAIN_PREFIX, unit, alloc);
+        let base = numbered(TOOLCHAIN_PREFIX, unit);
         // A tree crate's pack paths start with its directory; a registry crate's do not.
-        let mut root = GuardedString::from_str_in(base.as_str(), alloc);
+        let mut root = String::from(base.as_str());
         if !krate.dir.is_empty() && !row.root.starts_with(krate.dir) {
             root.push_str(krate.dir);
             root.push_str("/");
         }
         root.push_str(row.root);
-        let mut deps = GuardedVec::new_in(alloc);
+        let mut deps = Vec::new();
         if !proc_macro_kind {
             for (name, d) in row.deps() {
-                let to = at_of[(d as usize)];
+                let to = at_of[d as usize];
                 if to == usize::MAX {
-                    let dep = &all[(d as usize)];
+                    let dep = &all[d as usize];
                     return Err(UnitsError::DependencyNotKept {
                         krate: krate.lib,
                         kind: "lib",
@@ -362,9 +357,9 @@ fn side_toolchain<'a>(
                 deps.push((name, to));
             }
         }
-        let mut features = GuardedVec::new_in(alloc);
+        let mut features = Vec::new();
         features.extend(row.features());
-        let mut cfg = GuardedVec::with_capacity_in(cfg_base.len() + features.len(), alloc);
+        let mut cfg = Vec::with_capacity(cfg_base.len() + features.len());
         cfg.extend(cfg_base.iter().copied());
         cfg.extend(features.iter().map(|f| ("feature", Some(*f))));
         let key = toolchain_unit_hasher(&krate.pack, row.kind, krate.edition, features.iter().copied());

@@ -47,11 +47,7 @@
 
 use hashbrown::HashMap;
 use blaze_id::{ContentId, ItemKey};
-use crate::guarded::GuardedVec;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::Int;
-use blaze_own::blaze_int::idx;
 
 use super::decide::{Seen, digest};
 use super::{Cell, CellId, Cells, FragId, Hold, ItemId, Layer, ModId, NAMESPACES, Node, Skip, Slot, Step, Value};
@@ -59,6 +55,7 @@ use crate::cell_key::{CellKey, cell_key};
 use crate::cell_key::NameCell;
 use crate::scope::Resolved;
 use crate::Namespace;
+use alloc::collections::BTreeSet;
 
 /// A decided value as a group read records it.
 fn group_seen(v: Option<Value>) -> GroupSeen {
@@ -113,35 +110,35 @@ pub enum GroupRead {
 
 /// One group of a crate's modules: its members, its reads outside it, and its record.
 #[derive(Clone, Debug)]
-pub struct NameGroup<'a> {
+pub struct NameGroup {
     /// Sorted.
-    pub members: GuardedVec<'a, ItemKey>,
+    pub members: Vec<ItemKey>,
     /// Sorted, each once.
-    pub reads: GuardedVec<'a, GroupRead>,
+    pub reads: Vec<GroupRead>,
     /// Each member's own-text digest, in member order ([`GroupShape::own`]).
-    pub own: GuardedVec<'a, ContentId>,
+    pub own: Vec<ContentId>,
     /// The engine's `Done::defines`: sorted `(cell, digest)`.
-    pub defines: GuardedVec<'a, ([u8; 16], ContentId)>,
+    pub defines: Vec<([u8; 16], ContentId)>,
     /// The engine's `Done::reads`: sorted `(table, cell, digest)`; the table is the `of` the
     /// engine names by the module's (or the call's) task.
-    pub cells_read: GuardedVec<'a, (ItemKey, [u8; 16], ContentId)>,
-    pub bytes: GuardedVec<'a, u8>,
+    pub cells_read: Vec<(ItemKey, [u8; 16], ContentId)>,
+    pub bytes: Vec<u8>,
     /// The record's identity: the digest of `bytes`.
     pub id: ContentId,
 }
 
 /// A group as the solve found it: its members and its reads outside it, both sorted.
 #[derive(Clone, Debug)]
-pub struct GroupShape<'a> {
-    pub members: GuardedVec<'a, ItemKey>,
-    pub reads: GuardedVec<'a, GroupRead>,
+pub struct GroupShape {
+    pub members: Vec<ItemKey>,
+    pub reads: Vec<GroupRead>,
     /// The members' grown macro calls, by key, sorted: each one's expansion is a read
     /// ([`GroupRead::Expansion`]), filled by [`write_groups`].
-    pub calls: GuardedVec<'a, ItemKey>,
+    pub calls: Vec<ItemKey>,
     /// Each member's own text, in member order: the digest of its own fragment's
     /// `ModuleDecls` record (a child `mod` by its line alone), what the solve read of its text.
     /// From text before the work: the key's other half.
-    pub own: GuardedVec<'a, ContentId>,
+    pub own: Vec<ContentId>,
     /// The cells the group decides, in the engine's `Done::defines` form, a function of the
     /// group ALONE (never of which readers asked it what: rules 25, 26): for each member, every
     /// binding its own text makes (each name it declares or imports by name, in each namespace
@@ -149,7 +146,7 @@ pub struct GroupShape<'a> {
     /// imports' sources and visibilities) and ONE textual cell ([`textual_cell`]), each with its
     /// digest; sorted. Every cell a group's `cells_read` names in this crate is one of these or
     /// absent, so an edit's moved cells are found from the records alone (edit.rs).
-    pub defines: GuardedVec<'a, ([u8; 16], ContentId)>,
+    pub defines: Vec<([u8; 16], ContentId)>,
 }
 
 /// The digest a read of a cell with nothing there saw (the engine's `key::ABSENT`).
@@ -204,31 +201,30 @@ pub fn textual_cell(module: ItemKey) -> [u8; 16] {
 /// Each group's record over the crate's final scopes `done` (the published exports and the
 /// refused calls written in after the solve); `made(call)` is a member call's made text.
 pub fn write_groups<'a, N: crate::Name>(
-    shapes: &[GroupShape<'a>],
-    done: &HashMap<ItemKey, Resolved<'a, N>, foldhash::fast::FixedState, Alloc<'a>>,
+    shapes: &[GroupShape],
+    done: &HashMap<ItemKey, Resolved<N>, foldhash::fast::FixedState>,
     made: &dyn Fn(ItemKey) -> Option<&'a str>,
-    alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, NameGroup<'a>>, GroupsError> {
-    let mut out: GuardedVec<'a, NameGroup<'a>> = GuardedVec::with_capacity_in(shapes.len(), alloc);
+) -> Result<Vec<NameGroup>, GroupsError> {
+    let mut out: Vec<NameGroup> = Vec::with_capacity(shapes.len());
     for shape in shapes.iter() {
-        let mut reads = GuardedVec::from_slice_in(&shape.reads, alloc);
+        let mut reads = <[_]>::to_vec(&shape.reads);
         reads.extend(shape.calls.iter().map(|&call| GroupRead::Expansion {
             call,
             seen: made(call).map_or(GroupSeen::Absent, |text| GroupSeen::Digest(ContentId::of(EXPANSION_DOMAIN, text.as_bytes()))),
         }));
         reads.sort_unstable();
-        let mut cells_read: GuardedVec<'a, (ItemKey, [u8; 16], ContentId)> = GuardedVec::with_capacity_in(reads.len(), alloc);
+        let mut cells_read: Vec<(ItemKey, [u8; 16], ContentId)> = Vec::with_capacity(reads.len());
         for r in reads.iter() {
             cells_read.push(r.engine().map_err(|module| GroupsError::Speculated { module })?);
         }
         cells_read.sort_unstable();
-        let bytes = record(&shape.members, &shape.own, &reads, done, alloc)?;
+        let bytes = record(&shape.members, &shape.own, &reads, done)?;
         let id = ContentId::of(GROUP_DOMAIN, &bytes);
         out.push(NameGroup {
-            members: GuardedVec::from_slice_in(&shape.members, alloc),
+            members: <[_]>::to_vec(&shape.members),
             reads,
-            own: GuardedVec::from_slice_in(&shape.own, alloc),
-            defines: GuardedVec::from_slice_in(&shape.defines, alloc),
+            own: <[_]>::to_vec(&shape.own),
+            defines: <[_]>::to_vec(&shape.defines),
             cells_read,
             bytes,
             id,
@@ -296,7 +292,7 @@ fn skip_seen(b: &[u8], at: &mut usize) -> Result<(), RecordError> {
     Ok(())
 }
 
-impl<'a> NameGroup<'a> {
+impl<'a> NameGroup {
     /// `member`'s finished scope in this record (`ModuleScope` bytes, blaze_surface
     /// `ScopeView::read`): its own bindings and glob edges, what a one-group solve answers a
     /// module outside the group by. Bounded by the record's counts.
@@ -414,7 +410,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         if !made(first, self) {
             return false;
         }
-        let mut stack: GuardedVec<'a, CellId> = GuardedVec::new_in(self.alloc);
+        let mut stack: Vec<CellId> = Vec::new();
         stack.push(first);
         // What a made cell's rule reads is not the asker's read (the asker reads the cell; the
         // lookup through it is [`Cells::read_through`]'s): the log is held off meanwhile.
@@ -455,16 +451,16 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// whether a glob whose path is not followed brings what is unknown (an enum's one in types
     /// and values alone): what its `Globs` layer is a function of, with its sources' bindings.
     fn globs_digest(&self, m: ModId) -> ContentId {
-        let module = &self.modules[(m as usize)];
+        let module = &self.modules[m as usize];
         // A module answered from its group's record: the digest that record defines (its
         // glob edges there are merged by source, so they are not this digest's input).
         if let super::Answered::Record(d) = module.answered {
             return d;
         }
-        let mut rows: GuardedVec<'_, [u8; 65]> = GuardedVec::with_capacity_in(module.edges.len(), self.alloc);
+        let mut rows: Vec<[u8; 65]> = Vec::with_capacity(module.edges.len());
         for &(src, vis) in module.edges.values() {
             let mut r = [0u8; 65];
-            r[..32].copy_from_slice(&self.modules[(src as usize)].key.0.0);
+            r[..32].copy_from_slice(&self.modules[src as usize].key.0.0);
             let (t, key) = match vis {
                 super::Visibility::Public => (0u8, [0u8; 32]),
                 super::Visibility::Crate(k) => (1, k.0.0),
@@ -478,15 +474,15 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         rows.dedup();
         let (mut unknown, mut unknown_enum) = (false, false);
         for &g in module.glob_items.iter() {
-            if self.items[(g as usize)].outcome == Some(super::Outcome::Outside) {
-                if self.items[(g as usize)].of_enum {
+            if self.items[g as usize].outcome == Some(super::Outcome::Outside) {
+                if self.items[g as usize].of_enum {
                     unknown_enum = true;
                 } else {
                     unknown = true;
                 }
             }
         }
-        let mut b: GuardedVec<'_, u8> = GuardedVec::with_capacity_in(rows.len() * 65 + 2, self.alloc);
+        let mut b: Vec<u8> = Vec::with_capacity(rows.len() * 65 + 2);
         b.push(u8::from(unknown));
         b.push(u8::from(unknown_enum));
         for r in rows.iter() {
@@ -499,21 +495,20 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// the binding cell of the name where the lookup is; when that is absent, the module's globs
     /// cell and the same lookup in each glob's source, each module once (bounded by the module
     /// count). A dependency's cell, an enum's and an unread module's are their decided value.
-    fn read_through(&mut self, c: CellId, reader: ModId, rows: &mut GuardedVec<'a, (ModId, GroupRead)>, cells_before: usize) -> Result<(), Node> {
+    fn read_through(&mut self, c: CellId, reader: ModId, rows: &mut Vec<(ModId, GroupRead)>, cells_before: usize) -> Result<(), Node> {
         let Cell { module: first, ns, name, layer, .. } = self.cells[c];
-        let alloc = self.alloc;
         let cell = cell_key(ns, name.as_ref());
-        let mut walked: blaze_own::ABTreeSet<'a, ModId> = blaze_own::ABTreeSet::new_in(alloc);
+        let mut walked: BTreeSet<ModId> = BTreeSet::new();
         // Each entry: a module whose `Full` cell of the name is looked up, or (`true`) its globs.
-        let mut todo: GuardedVec<'a, (ModId, bool)> = GuardedVec::new_in(alloc);
+        let mut todo: Vec<(ModId, bool)> = Vec::new();
         todo.push((first, layer == Layer::Globs));
         while let Some((t, globs)) = todo.pop() {
-            let key = self.modules[(t as usize)].key;
+            let key = self.modules[t as usize].key;
             if !globs {
                 if !walked.insert(t) {
                     continue;
                 }
-                let (foreign, growth) = (self.modules[(t as usize)].foreign || self.modules[(t as usize)].unread, self.modules[(t as usize)].growth);
+                let (foreign, growth) = (self.modules[t as usize].foreign || self.modules[t as usize].unread, self.modules[t as usize].growth);
                 let seen = if foreign {
                     let made = self.make_cell(t, ns, name, Layer::Full);
                     group_seen(self.cells[made].value)
@@ -539,7 +534,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             if t != reader {
                 rows.push((t, GroupRead::Globs { table: key, seen: self.globs_digest(t) }));
             }
-            let module = &self.modules[(t as usize)];
+            let module = &self.modules[t as usize];
             todo.extend(module.edges.values().map(|&(src, _)| (src, false)));
         }
         Ok(())
@@ -553,11 +548,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     Layer::Full => 0,
                     Layer::Globs => 1,
                 };
-                NodeAt::Cell { module: self.modules[(cell.module as usize)].key, ns: cell.ns, name: cell_key(cell.ns, cell.name.as_ref()), layer, made_by_pass: c >= cells_before }
+                NodeAt::Cell { module: self.modules[cell.module as usize].key, ns: cell.ns, name: cell_key(cell.ns, cell.name.as_ref()), layer, made_by_pass: c >= cells_before }
             }
             Node::Item(j) => {
-                let it = &self.items[(j as usize)];
-                NodeAt::Item { module: self.modules[(it.module as usize)].key, index: it.index, call: it.call.is_some() }
+                let it = &self.items[j as usize];
+                NodeAt::Item { module: self.modules[it.module as usize].key, index: it.index, call: it.call.is_some() }
             }
         }
     }
@@ -565,11 +560,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
 
 /// Each module's reads: the binding and globs cells its lookups went through
 /// ([`Cells::read_through`]), with the module each is of, and the modules whose text was walked.
-struct Reads<'a> {
-    rows: GuardedVec<'a, (ModId, GroupRead)>,
-    texts: GuardedVec<'a, ModId>,
+struct Reads {
+    rows: Vec<(ModId, GroupRead)>,
+    texts: Vec<ModId>,
     /// The cells it defines by its own text: each binding, by its engine key, with its digest.
-    binds: GuardedVec<'a, ([u8; 16], ContentId)>,
+    binds: Vec<([u8; 16], ContentId)>,
 }
 
 impl<'a, N: crate::Name> Cells<'a, N> {
@@ -580,53 +575,51 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         &mut self,
         written: &dyn Fn(ItemKey) -> bool,
         own: &dyn Fn(ItemKey) -> Result<ContentId, GroupsError>,
-        done: &HashMap<ItemKey, Resolved<'o, N>, foldhash::fast::FixedState, Alloc<'o>>,
-        out: Alloc<'o>,
-    ) -> Result<GuardedVec<'o, GroupShape<'o>>, GroupsError> {
+        done: &HashMap<ItemKey, Resolved<N>, foldhash::fast::FixedState>,
+    ) -> Result<Vec<GroupShape>, GroupsError> {
         // The walk's scratch is the core's own allocator; the shapes are in `out`.
-        let alloc = self.alloc;
         // The written modules, by key: the graph's nodes.
-        let mut local: GuardedVec<'a, ModId> = GuardedVec::new_in(alloc);
+        let mut local: Vec<ModId> = Vec::new();
         for (m, module) in self.modules.iter().enumerate() {
             if written(module.key) {
                 local.push(ModId::try_from(m).map_err(|_| GroupsError::Layout { what: "module id" })?);
             }
         }
-        local.sort_unstable_by_key(|&m| self.modules[(m as usize)].key);
-        let mut at: HashMap<ModId, u32, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        local.sort_unstable_by_key(|&m| self.modules[m as usize].key);
+        let mut at: HashMap<ModId, u32, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
         for (i, &m) in local.iter().enumerate() {
             at.insert(m, u32::try_from(i).map_err(|_| GroupsError::Layout { what: "module index" })?);
         }
         // Each module's items, taken before any re-run makes a cell. A module's reads are its
         // items' and its own bindings' alone: a cell some other module asked of it is that
         // reader's read (through it), never its own, so no record holds who asked what.
-        let mut items_of: GuardedVec<'a, GuardedVec<'a, ItemId>> = GuardedVec::new_in(alloc);
+        let mut items_of: Vec<Vec<ItemId>> = Vec::new();
         for _ in 0..local.len() {
-            items_of.push(GuardedVec::new_in(alloc));
+            items_of.push(Vec::new());
         }
         for (j, item) in self.items.iter().enumerate() {
             if let (Some(&i), Some(_)) = (at.get(&item.module), item.outcome) {
-                items_of[(i as usize)].push(ItemId::try_from(j).map_err(|_| GroupsError::Layout { what: "item id" })?);
+                items_of[i as usize].push(ItemId::try_from(j).map_err(|_| GroupsError::Layout { what: "item id" })?);
             }
         }
         // Each module's direct reads.
         let cells_before = self.cells.len();
-        let mut reads: GuardedVec<'a, Reads<'a>> = GuardedVec::with_capacity_in(local.len(), alloc);
+        let mut reads: Vec<Reads> = Vec::with_capacity(local.len());
         for (i, &m) in local.iter().enumerate() {
-            let module_key = self.modules[(m as usize)].key;
-            self.decide_log = Some(GuardedVec::new_in(alloc));
-            self.textual_log = Some(GuardedVec::new_in(alloc));
-            self.textual_rec_log = Some(GuardedVec::new_in(alloc));
+            let module_key = self.modules[m as usize].key;
+            self.decide_log = Some(Vec::new());
+            self.textual_log = Some(Vec::new());
+            self.textual_rec_log = Some(Vec::new());
             // Each binding its own text makes: every name it declares, and every name a named
             // import binds, in each namespace (what it binds there, or nothing).
-            let mut names: GuardedVec<'a, (Namespace, N)> = GuardedVec::new_in(alloc);
-            names.extend(self.modules[(m as usize)].explicit.keys().copied());
-            for name in self.modules[(m as usize)].named.keys() {
+            let mut names: Vec<(Namespace, N)> = Vec::new();
+            names.extend(self.modules[m as usize].explicit.keys().copied());
+            for name in self.modules[m as usize].named.keys() {
                 names.extend(NAMESPACES.iter().map(|&ns| (ns, *name)));
             }
             names.sort_unstable();
             names.dedup();
-            let mut binds: GuardedVec<'a, ([u8; 16], ContentId)> = GuardedVec::with_capacity_in(names.len(), alloc);
+            let mut binds: Vec<([u8; 16], ContentId)> = Vec::with_capacity(names.len());
             for &(ns, name) in names.iter() {
                 match self.settled_own(m, ns, name, cells_before) {
                     Ok(Some(v)) => {
@@ -659,12 +652,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     }
                 }
             }
-            let mut cells = self.decide_log.take().unwrap_or_else(|| GuardedVec::new_in(alloc));
+            let mut cells = self.decide_log.take().unwrap_or_else(|| Vec::new());
             cells.sort_unstable();
             cells.dedup();
-            let frags = self.textual_log.take().unwrap_or_else(|| GuardedVec::new_in(alloc));
-            let mut texts: GuardedVec<'a, ModId> = GuardedVec::with_capacity_in(frags.len(), alloc);
-            texts.extend(frags.iter().map(|&f| self.frags[(f as usize)].module).filter(|&t| t != m));
+            let frags = self.textual_log.take().unwrap_or_else(|| Vec::new());
+            let mut texts: Vec<ModId> = Vec::with_capacity(frags.len());
+            texts.extend(frags.iter().map(|&f| self.frags[f as usize].module).filter(|&t| t != m));
             // The modules outside a one-group solve's members whose sequence a walk read from
             // their records: the same cells the walk over their texts reads.
             if let Some(rec) = self.textual_rec_log.take() {
@@ -677,7 +670,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             texts.dedup();
             // Each cell read, as the binding and globs cells its lookup went through (its own
             // module's too: a lookup in itself through its globs reads their sources).
-            let mut rows: GuardedVec<'a, (ModId, GroupRead)> = GuardedVec::new_in(alloc);
+            let mut rows: Vec<(ModId, GroupRead)> = Vec::new();
             for &c in cells.iter() {
                 if let Err(on) = self.read_through(c, m, &mut rows, cells_before) {
                     return Err(GroupsError::Waited { module: module_key, reader: self.node_at(Node::Cell(c), cells_before), on: self.node_at(on, cells_before) });
@@ -688,77 +681,77 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             reads.push(Reads { rows, texts, binds });
         }
         // The graph: a module reads another written module's cell or text.
-        let mut edges: GuardedVec<'a, GuardedVec<'a, u32>> = GuardedVec::with_capacity_in(local.len(), alloc);
+        let mut edges: Vec<Vec<u32>> = Vec::with_capacity(local.len());
         for r in reads.iter() {
-            let mut out: GuardedVec<'a, u32> = GuardedVec::new_in(alloc);
+            let mut out: Vec<u32> = Vec::new();
             out.extend(r.rows.iter().filter_map(|(t, _)| at.get(t).copied()));
             out.extend(r.texts.iter().filter_map(|t| at.get(t).copied()));
             out.sort_unstable();
             out.dedup();
             edges.push(out);
         }
-        let components = { strong_components(&edges, alloc) }?;
+        let components = { strong_components(&edges) }?;
         // Each expansion's fragment by its call's key: what a textual digest names it by.
-        let mut expansion_of: HashMap<FragId, ItemKey, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut expansion_of: HashMap<FragId, ItemKey, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
         for it in self.items.iter() {
             if let (Some(x), Some(at)) = (it.expansion, it.call) {
                 expansion_of.insert(x, at.key);
             }
         }
         // Each module's fragments (one scan), and each local module's component.
-        let mut frags_of: GuardedVec<'a, GuardedVec<'a, FragId>> = GuardedVec::with_capacity_in(self.modules.len(), alloc);
+        let mut frags_of: Vec<Vec<FragId>> = Vec::with_capacity(self.modules.len());
         for _ in 0..self.modules.len() {
-            frags_of.push(GuardedVec::new_in(alloc));
+            frags_of.push(Vec::new());
         }
         for (f, frag) in self.frags.iter().enumerate() {
-            frags_of[(frag.module as usize)].push(FragId::try_from(f).map_err(|_| GroupsError::Layout { what: "fragment id" })?);
+            frags_of[frag.module as usize].push(FragId::try_from(f).map_err(|_| GroupsError::Layout { what: "fragment id" })?);
         }
-        let mut textual: HashMap<ModId, ContentId, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut textual: HashMap<ModId, ContentId, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
         // A module outside a one-group solve's members has no fragment here: its textual
         // cell's digest is its record's.
         for (&t, r) in self.recorded_textual.iter() {
             textual.insert(t, r.digest);
         }
-        let mut comp_of: GuardedVec<'a, usize> = GuardedVec::with_capacity_in(local.len(), alloc);
+        let mut comp_of: Vec<usize> = Vec::with_capacity(local.len());
         comp_of.resize(local.len(), 0);
         for (ci, members) in components.iter().enumerate() {
             for &i in members.iter() {
-                comp_of[(i as usize)] = ci;
+                comp_of[i as usize] = ci;
             }
         }
         // Each component's record.
-        let mut groups: GuardedVec<'o, GroupShape<'o>> = GuardedVec::with_capacity_in(components.len(), out);
+        let mut groups: Vec<GroupShape> = Vec::with_capacity(components.len());
         for (ci, members) in components.iter().enumerate() {
-            let mut keys: GuardedVec<'o, ItemKey> = GuardedVec::with_capacity_in(members.len(), out);
-            keys.extend(members.iter().map(|&i| self.modules[(local[(i as usize)] as usize)].key));
+            let mut keys: Vec<ItemKey> = Vec::with_capacity(members.len());
+            keys.extend(members.iter().map(|&i| self.modules[local[i as usize] as usize].key));
             keys.sort_unstable();
-            let inside = |m: ModId| at.get(&m).map_or(false, |&i| comp_of[(i as usize)] == ci);
-            let mut rows: GuardedVec<'o, GroupRead> = GuardedVec::new_in(out);
+            let inside = |m: ModId| at.get(&m).map_or(false, |&i| comp_of[i as usize] == ci);
+            let mut rows: Vec<GroupRead> = Vec::new();
             for &i in members.iter() {
-                let r = &reads[(i as usize)];
+                let r = &reads[i as usize];
                 rows.extend(r.rows.iter().filter(|(t, _)| !inside(*t)).map(|(_, row)| *row));
                 for &t in r.texts.iter() {
                     if !inside(t) {
                         let seen = self.textual_digest(t, &frags_of, &expansion_of, &mut textual, done)?;
-                        rows.push(GroupRead::Textual { module: self.modules[(t as usize)].key, seen });
+                        rows.push(GroupRead::Textual { module: self.modules[t as usize].key, seen });
                     }
                 }
             }
             rows.sort_unstable();
             rows.dedup();
             // The members' calls and defined cells, from their own lists (never a crate scan).
-            let mut calls: GuardedVec<'o, ItemKey> = GuardedVec::new_in(out);
-            let mut defines: GuardedVec<'o, ([u8; 16], ContentId)> = GuardedVec::new_in(out);
+            let mut calls: Vec<ItemKey> = Vec::new();
+            let mut defines: Vec<([u8; 16], ContentId)> = Vec::new();
             for &i in members.iter() {
-                let key = self.modules[(local[(i as usize)] as usize)].key;
-                for &j in items_of[(i as usize)].iter() {
-                    let it = &self.items[(j as usize)];
+                let key = self.modules[local[i as usize] as usize].key;
+                for &j in items_of[i as usize].iter() {
+                    let it = &self.items[j as usize];
                     if let (true, Some(call)) = (it.grown, it.call) {
                         calls.push(call.key);
                     }
                 }
-                defines.extend(reads[(i as usize)].binds.iter().copied());
-                let m = local[(i as usize)];
+                defines.extend(reads[i as usize].binds.iter().copied());
+                let m = local[i as usize];
                 defines.push((globs_cell(key), self.globs_digest(m)));
                 // Each member's textual sequence: what a `macro_rules!` lookup walking its text reads.
                 let d = self.textual_digest(m, &frags_of, &expansion_of, &mut textual, done)?;
@@ -767,13 +760,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             calls.sort_unstable();
             calls.dedup();
             defines.sort_unstable();
-            let mut by_key: GuardedVec<'o, (ItemKey, ContentId)> = GuardedVec::with_capacity_in(keys.len(), out);
+            let mut by_key: Vec<(ItemKey, ContentId)> = Vec::with_capacity(keys.len());
             for &i in members.iter() {
-                let key = self.modules[(local[(i as usize)] as usize)].key;
+                let key = self.modules[local[i as usize] as usize].key;
                 by_key.push((key, own(key)?));
             }
             by_key.sort_unstable();
-            let mut owns: GuardedVec<'o, ContentId> = GuardedVec::with_capacity_in(keys.len(), out);
+            let mut owns: Vec<ContentId> = Vec::with_capacity(keys.len());
             owns.extend(by_key.iter().map(|(_, o)| *o));
             groups.push(GroupShape { members: keys, reads: rows, calls, own: owns, defines });
         }
@@ -787,18 +780,18 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// from its record alone, whose digest covers its own children ([`Cells::textual_digest`]).
     /// Each fragment belongs to one module or one call, so each is met once (the module tree
     /// and its calls bound the walk: rule 18).
-    fn flattened_into(&self, m: ModId, out: &mut GuardedVec<'a, ModId>) {
-        let text = self.modules[(m as usize)].text;
+    fn flattened_into(&self, m: ModId, out: &mut Vec<ModId>) {
+        let text = self.modules[m as usize].text;
         if text == FragId::MAX {
             return;
         }
-        let mut todo: GuardedVec<'a, FragId> = GuardedVec::new_in(self.alloc);
+        let mut todo: Vec<FragId> = Vec::new();
         todo.push(text);
         while let Some(f) = todo.pop() {
-            for &(_, slot) in self.frags[(f as usize)].slots.iter() {
+            for &(_, slot) in self.frags[f as usize].slots.iter() {
                 match slot {
                     Slot::Mod(child, true) => {
-                        let c = &self.modules[(child as usize)];
+                        let c = &self.modules[child as usize];
                         if c.foreign || c.unread {
                             continue;
                         }
@@ -810,7 +803,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         }
                     }
                     Slot::Call(j) => {
-                        if let Some(e) = self.items[(j as usize)].expansion {
+                        if let Some(e) = self.items[j as usize].expansion {
                             todo.push(e);
                         }
                     }
@@ -832,22 +825,22 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     fn textual_digest<'o>(
         &self,
         m: ModId,
-        frags_of: &[GuardedVec<'a, FragId>],
-        expansion_of: &HashMap<FragId, ItemKey, foldhash::fast::FixedState, Alloc<'a>>,
-        memo: &mut HashMap<ModId, ContentId, foldhash::fast::FixedState, Alloc<'a>>,
-        done: &HashMap<ItemKey, Resolved<'o, N>, foldhash::fast::FixedState, Alloc<'o>>,
+        frags_of: &[Vec<FragId>],
+        expansion_of: &HashMap<FragId, ItemKey, foldhash::fast::FixedState>,
+        memo: &mut HashMap<ModId, ContentId, foldhash::fast::FixedState>,
+        done: &HashMap<ItemKey, Resolved<N>, foldhash::fast::FixedState>,
     ) -> Result<ContentId, GroupsError> {
         if let Some(&d) = memo.get(&m) {
             return Ok(d);
         }
-        struct Frame<'a> {
+        struct Frame {
             cur: ModId,
-            frags: GuardedVec<'a, (Option<ItemKey>, FragId)>,
+            frags: Vec<(Option<ItemKey>, FragId)>,
             ready: bool,
         }
-        let mut stack: GuardedVec<'a, Frame<'a>> = GuardedVec::new_in(self.alloc);
-        let of = &frags_of[(m as usize)];
-        let mut root_frags: GuardedVec<'a, (Option<ItemKey>, FragId)> = GuardedVec::with_capacity_in(of.len(), self.alloc);
+        let mut stack: Vec<Frame> = Vec::new();
+        let of = &frags_of[m as usize];
+        let mut root_frags: Vec<(Option<ItemKey>, FragId)> = Vec::with_capacity(of.len());
         // An expansion's fragment by its call's key; the module's text first.
         root_frags.extend(of.iter().map(|&f| (expansion_of.get(&f).copied(), f)));
         root_frags.sort_unstable_by_key(|(call, _)| *call);
@@ -857,7 +850,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 continue;
             }
             if !frame.ready {
-                let mut children: GuardedVec<'a, ModId> = GuardedVec::new_in(self.alloc);
+                let mut children: Vec<ModId> = Vec::new();
                 for &(_, f) in frame.frags.iter() {
                     if let Some(frag) = usize::try_from(f).ok().and_then(|i| self.frags.get(i)) {
                         for &(_, slot) in frag.slots.iter() {
@@ -878,7 +871,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     stack.push(Frame { cur: frame.cur, frags: frame.frags, ready: true });
                     for &child in children.iter().rev() {
                         if let Some(of) = usize::try_from(child).ok().and_then(|i| frags_of.get(i)) {
-                            let mut cf: GuardedVec<'a, (Option<ItemKey>, FragId)> = GuardedVec::with_capacity_in(of.len(), self.alloc);
+                            let mut cf: Vec<(Option<ItemKey>, FragId)> = Vec::with_capacity(of.len());
                             cf.extend(of.iter().map(|&f| (expansion_of.get(&f).copied(), f)));
                             cf.sort_unstable_by_key(|(call, _)| *call);
                             stack.push(Frame { cur: child, frags: cf, ready: false });
@@ -887,11 +880,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     continue;
                 }
             }
-            let mut b: GuardedVec<'_, u8> = GuardedVec::new_in(self.alloc);
+            let mut b: Vec<u8> = Vec::new();
             // A body can move across a definition without changing the slot
             // sequence. Commit to its position using the writer's sorted marks.
-            if let Some(scope) = done.get(&self.modules[(frame.cur as usize)].key) {
-                for mark in scope.scope.0.marks.iter() {
+            if let Some(scope) = done.get(&self.modules[frame.cur as usize].key) {
+                for mark in scope.scope.marks.iter() {
                     b.push(4);
                     b.extend_from_slice(&mark.child.0.0);
                     b.extend_from_slice(&mark.len.to_le_bytes());
@@ -902,7 +895,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 if let Some(k) = call {
                     b.extend_from_slice(&k.0.0);
                 }
-                for &(_, slot) in self.frags[(f as usize)].slots.iter() {
+                for &(_, slot) in self.frags[f as usize].slots.iter() {
                     match slot {
                         Slot::Rules(name, def, export) => {
                             b.push(1);
@@ -915,9 +908,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         }
                         Slot::Mod(child, macro_use) => {
                             b.push(2);
-                            b.extend_from_slice(&self.modules[(child as usize)].key.0.0);
+                            b.extend_from_slice(&self.modules[child as usize].key.0.0);
                             b.push(u8::from(macro_use));
-                            let c = &self.modules[(child as usize)];
+                            let c = &self.modules[child as usize];
                             if macro_use && !c.foreign && !c.unread {
                                 // Its sequence, flattened into `m`'s: read here, or its record's
                                 // (in `memo`); none held is absent (write.rs counts it unknown).
@@ -926,7 +919,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                             }
                         }
                         Slot::Call(j) => {
-                            let it = &self.items[(j as usize)];
+                            let it = &self.items[j as usize];
                             b.push(3);
                             if let Some(at) = it.call {
                                 b.extend_from_slice(&at.key.0.0);
@@ -943,7 +936,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     }
 }
 
-fn seen_bytes(b: &mut GuardedVec<'_, u8>, seen: GroupSeen) {
+fn seen_bytes(b: &mut Vec<u8>, seen: GroupSeen) {
     match seen {
         GroupSeen::Absent => b.push(0),
         GroupSeen::Speculated => b.push(1),
@@ -955,8 +948,8 @@ fn seen_bytes(b: &mut GuardedVec<'_, u8>, seen: GroupSeen) {
 }
 
 /// The record of one group: its members (sorted), its reads (sorted) and each member's scope.
-fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[GroupRead], done: &HashMap<ItemKey, Resolved<'a, N>, foldhash::fast::FixedState, Alloc<'a>>, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, GroupsError> {
-    let mut b: GuardedVec<'a, u8> = GuardedVec::new_in(alloc);
+fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[GroupRead], done: &HashMap<ItemKey, Resolved<N>, foldhash::fast::FixedState>) -> Result<Vec<u8>, GroupsError> {
+    let mut b: Vec<u8> = Vec::new();
     b.extend_from_slice(&MAGIC);
     b.extend_from_slice(&FORM.to_le_bytes());
     if members.is_empty() || members.len() != own.len() || members.windows(2).any(|pair| pair[0] >= pair[1]) {
@@ -999,8 +992,8 @@ fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[Gr
         // Every member is a key of `done` (the graph's nodes are); one missing would misalign
         // the scopes [`NameGroup::scope_of`] reads.
         let Some(resolved) = done.get(k) else { return Err(GroupsError::NoScope { module: *k }) };
-        let scope = resolved.scope.0.write(alloc).map_err(|error| GroupsError::Scope { module: *k, error })?;
-        b.extend_from_slice(&scope.len().widen_to::<u64>().to_le_bytes());
+        let scope = resolved.scope.write().map_err(|error| GroupsError::Scope { module: *k, error })?;
+        b.extend_from_slice(&(scope.len() as u64).to_le_bytes());
         // Each scope at a 16-byte offset: read in place from a record held aligned.
         let pad = (SCOPE_ALIGN - b.len() % SCOPE_ALIGN) % SCOPE_ALIGN;
         let aligned = b.len().checked_add(pad).ok_or(GroupsError::Layout { what: "scope padding overflow" })?;
@@ -1012,7 +1005,7 @@ fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[Gr
 
 /// The strongly connected components of `edges` (node `i` reads each of `edges[i]`), each
 /// sorted, by an iterative Tarjan walk from each node in order: a function of the graph alone.
-fn strong_components<'a>(edges: &[GuardedVec<'a, u32>], alloc: Alloc<'a>) -> Result<GuardedVec<'a, GuardedVec<'a, u32>>, GroupsError> {
+fn strong_components<'a>(edges: &[Vec<u32>]) -> Result<Vec<Vec<u32>>, GroupsError> {
     const UNSEEN: u32 = u32::MAX;
     let n = edges.len();
     let mut index = Vec::<u32>::new();
@@ -1027,41 +1020,41 @@ fn strong_components<'a>(edges: &[GuardedVec<'a, u32>], alloc: Alloc<'a>) -> Res
     let mut stack = Vec::<u32>::new();
     // The walk: (node, next edge to look at).
     let mut walk = Vec::<(u32, usize)>::new();
-    let mut out: GuardedVec<'a, GuardedVec<'a, u32>> = GuardedVec::new_in(alloc);
+    let mut out: Vec<Vec<u32>> = Vec::new();
     let mut next = 0u32;
     for root in 0..u32::try_from(n).map_err(|_| GroupsError::Layout { what: "component nodes" })? {
-        if index[(root as usize)] != UNSEEN {
+        if index[root as usize] != UNSEEN {
             continue;
         }
         walk.push((root, 0));
-        index[(root as usize)] = next;
-        low[(root as usize)] = next;
+        index[root as usize] = next;
+        low[root as usize] = next;
         next += 1;
         stack.push(root);
-        on[(root as usize)] = true;
+        on[root as usize] = true;
         while let Some(&mut (v, ref mut e)) = walk.as_mut_slice().last_mut() {
-            if let Some(&w) = edges[(v as usize)].get(*e) {
+            if let Some(&w) = edges[v as usize].get(*e) {
                 *e += 1;
-                if index[(w as usize)] == UNSEEN {
-                    index[(w as usize)] = next;
-                    low[(w as usize)] = next;
+                if index[w as usize] == UNSEEN {
+                    index[w as usize] = next;
+                    low[w as usize] = next;
                     next += 1;
                     stack.push(w);
-                    on[(w as usize)] = true;
+                    on[w as usize] = true;
                     walk.push((w, 0));
-                } else if on[(w as usize)] {
-                    low[(v as usize)] = low[(v as usize)].min(index[(w as usize)]);
+                } else if on[w as usize] {
+                    low[v as usize] = low[v as usize].min(index[w as usize]);
                 }
                 continue;
             }
             walk.pop();
             if let Some(&(u, _)) = walk.as_slice().last() {
-                low[(u as usize)] = low[(u as usize)].min(low[(v as usize)]);
+                low[u as usize] = low[u as usize].min(low[v as usize]);
             }
-            if low[(v as usize)] == index[(v as usize)] {
-                let mut component: GuardedVec<'a, u32> = GuardedVec::new_in(alloc);
+            if low[v as usize] == index[v as usize] {
+                let mut component: Vec<u32> = Vec::new();
                 while let Some(w) = stack.pop() {
-                    on[(w as usize)] = false;
+                    on[w as usize] = false;
                     component.push(w);
                     if w == v {
                         break;

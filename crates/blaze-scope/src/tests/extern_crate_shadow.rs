@@ -3,7 +3,6 @@
 //! `extern crate` items stay local to their module.
 
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{Edition, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -70,7 +69,7 @@ fn root_extern_crate_self_shadows_extern_prelude_in_both_key_orders() {
 
         let at = |segments: &'static [&'static str]| {
             names
-                .item_at(self_root, Namespace::Types, Written { kind: PathKind::Plain, segments }, Alloc::global())
+                .item_at(self_root, Namespace::Types, Written { kind: PathKind::Plain, segments })
                 .unwrap_or_else(|e| panic!("{segments:?} (self_byte={self_byte:#x}): {e}"))
         };
         for path in [
@@ -86,7 +85,7 @@ fn root_extern_crate_self_shadows_extern_prelude_in_both_key_orders() {
             );
         }
         let abs_direct = names
-            .item_at(self_root, Namespace::Types, Written { kind: PathKind::Abs, segments: &["foo", "Marker"] }, Alloc::global())
+            .item_at(self_root, Namespace::Types, Written { kind: PathKind::Abs, segments: &["foo", "Marker"] })
             .unwrap_or_else(|e| panic!("`::foo::Marker`: {e}"));
         assert_eq!(abs_direct.krate, 0, "`::foo::Marker` must resolve to self");
     }
@@ -130,7 +129,7 @@ fn root_extern_crate_rename_shadows_extern_prelude_in_both_key_orders() {
 
         let at = |segments: &'static [&'static str]| {
             names
-                .item_at(user_root, Namespace::Types, Written { kind: PathKind::Plain, segments }, Alloc::global())
+                .item_at(user_root, Namespace::Types, Written { kind: PathKind::Plain, segments })
                 .unwrap_or_else(|e| panic!("{segments:?} (other_byte={other_byte:#x}): {e}"))
         };
         for path in [
@@ -184,7 +183,7 @@ fn without_root_extern_crate_or_in_submodule_extern_prelude_is_not_shadowed() {
         let root = names.root(0);
         let at = |segments: &'static [&'static str]| {
             names
-                .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments }, Alloc::global())
+                .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments })
                 .unwrap_or_else(|e| panic!("{segments:?}: {e}"))
         };
         assert_eq!(at(&["FromRootPlain"]).krate, 1, "root `foo` stays external dep");
@@ -227,7 +226,7 @@ fn duplicate_root_extern_crate_keeps_first_declaration_in_both_key_orders() {
         let root = names.root(0);
         let at = |segments: &'static [&'static str]| {
             names
-                .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments }, Alloc::global())
+                .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments })
                 .unwrap_or_else(|e| panic!("{segments:?}: {e}"))
         };
         assert_eq!(at(&["sub", "FromSubPlain"]).krate, 0, "first root `extern crate` wins for plain path");

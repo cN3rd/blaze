@@ -50,7 +50,7 @@ use crate::task::{LowerNoteKind, Serial};
 const WAIT: core::time::Duration = core::time::Duration::from_secs(60);
 
 fn solve_one(text: &'static str) -> &'static CrateNames<'static> {
-    let g = super::SyncFrame::leaked();
+    let g = crate::tests::retained();
     let of_crate = vec![("/k0/lib.rs", text)];
     let texts: &'static Texts = std::boxed::Box::leak(std::boxed::Box::new(Texts(Vec::leak(vec![&*Vec::leak(of_crate)]))));
     let inputs = vec![input("k0", "/k0/lib.rs", &[])];
@@ -105,7 +105,7 @@ fn c_an_include_str_value_is_refused_by_name() {
         .iter()
         .find_map(|note| match note {
             NamesNote::Lower(low) => match low.kind {
-                LowerNoteKind::AttrValueRefused(r) => Some(r),
+                LowerNoteKind::AttrValueRefused(ref r) => Some(r),
                 _ => None,
             },
             _ => None,
@@ -113,7 +113,7 @@ fn c_an_include_str_value_is_refused_by_name() {
         .unwrap_or_else(|| panic!("no refusal among the notes: {:?}", n.notes));
     println!("include_str! refused: {refusal}");
     assert_eq!(refusal.attr, "lang");
-    assert_eq!(refusal.why, AttrLiteralError::NeedsContext { mac: "include_str" });
+    assert_eq!(refusal.why, AttrLiteralError::NeedsContext { mac: "include_str".into() });
 }
 
 /// (d) the control: a quoted value reads as it always did. Prints `quoted lang row: ["sized"]`.

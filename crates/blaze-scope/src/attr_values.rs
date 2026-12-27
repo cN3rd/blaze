@@ -39,11 +39,8 @@ use blaze_expand::{
 };
 use hashbrown::HashSet;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::blaze_int::idx;
 use alloc::string::String;
-use blaze_own::Alloc;
-use blaze_own::Bump;
-use crate::guarded::{GuardedString, GuardedVec};
+use crate::resolve::ScopeStorage;
 use blaze_surface::{Binding, CallShape, CrateRootBuilder, CrateRootHead, Edition, Globs, MacroShapes, Namespace, RefusedWhy, ScopeBuilder};
 
 use crate::asked::Question;
@@ -52,6 +49,7 @@ use crate::names::{PathError, RootRead, ScopeRead, TraitEntry, VariantHit, Why, 
 use crate::nested_input::{CallTokens, NestedInputError};
 use crate::resolve::{Built, CrateNames, definition_of, eager_limit};
 use crate::task::{Loc, to_fn_macro_path_head};
+use alloc::vec::Vec;
 
 /// One attribute value written as a macro call, as the lowering found it.
 #[derive(Clone, Copy, Debug)]
@@ -105,7 +103,7 @@ pub fn is_call(expr: &str) -> bool {
 }
 
 /// Why a value is no symbol.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ValueWhy<'a> {
     /// The value's text did not lex.
     Tokens { lex: LexError },
@@ -126,7 +124,7 @@ pub enum ValueWhy<'a> {
     Definition { mac: &'a str, note: &'a str },
     Expand { mac: &'a str, error: ExpandError },
     /// The call expanded to an error (no rule matched, `env!` of a variable not set, ..).
-    Failed { mac: &'a str, failed: Failed<'a> },
+    Failed { mac: &'a str, failed: Failed },
     /// A builtin asked for an input's macro definition (`macro_rules!`) to be expanded.
     NotACall { mac: &'a str },
     /// A builtin re-entered with its answers asked again.
@@ -140,7 +138,7 @@ pub enum ValueWhy<'a> {
     /// The string literal has a suffix (the Reference forbids it).
     Suffixed,
     /// The final token looked like a string but failed literal decoding.
-    Literal(blaze_expand::AttrLiteralError<'a>),
+    Literal(blaze_expand::AttrLiteralError),
 }
 
 impl fmt::Display for ValueWhy<'_> {
@@ -170,7 +168,7 @@ impl fmt::Display for ValueWhy<'_> {
 
 /// A value refused: the item, the attribute, why, and the last form reached (the tokens being
 /// expanded or read when it stopped, rendered).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ValueRefused<'a> {
     pub item: ItemKey,
     pub attr: &'static str,
@@ -198,7 +196,7 @@ pub enum ValueRead<'a> {
 
 /// One attribute's value on one item: the string, or why there is none, and what it read, in
 /// the order read, each once.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ValueRow<'a> {
     pub item: ItemKey,
     pub attr: &'static str,
@@ -219,7 +217,7 @@ pub const ATTRS: [&str; 2] = ["export_name", "link_name"];
 
 /// A row's refusal as a reader gets it: the solve's own typed refusal, or the words the
 /// crate's items record keeps of it (its `Display`, written once with the record).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum RowRefusal<'a> {
     Typed(ValueRefused<'a>),
     Recorded(&'a str),
@@ -242,7 +240,7 @@ pub type RowValue<'a> = Result<&'a str, RowRefusal<'a>>;
 impl<'a> ValueRow<'a> {
     /// The row's answer.
     pub fn answer(&self) -> RowValue<'a> {
-        self.value.map_err(RowRefusal::Typed)
+        self.value.clone().map_err(RowRefusal::Typed)
     }
 }
 
@@ -255,12 +253,11 @@ pub(crate) fn value_rows<'a, C: ExpandCx>(
     built: &Built<'_, 'a>,
     cuts: &[((ItemKey, u32), u32)],
     cx_of: &dyn Fn(&ValueSite<'a>) -> C,
-    alloc: Bump<'a>,
-) -> GuardedVec<'a, ValueRow<'a>> {
-    let a = alloc.alloc();
-    let mut sites = GuardedVec::from_slice_in(own.tables.values.as_slice(), a);
+    alloc: &'a ScopeStorage<'a>,
+) -> Vec<ValueRow<'a>> {
+    let mut sites = <[_]>::to_vec(own.tables.values.as_slice());
     sites.sort_unstable_by(|a, b| (a.item, a.attr, a.value).cmp(&(b.item, b.attr, b.value)));
-    let mut rows: GuardedVec<'a, ValueRow<'a>> = GuardedVec::with_capacity_in(sites.len(), a);
+    let mut rows: Vec<ValueRow<'a>> = Vec::with_capacity(sites.len());
     let mut i = 0;
     while i < sites.len() {
         let site = sites[i];
@@ -283,32 +280,32 @@ pub(crate) fn value_rows<'a, C: ExpandCx>(
 }
 
 /// One site's row.
-fn value_of<'a, C: ExpandCx>(own: &CrateNames<'a>, built: &Built<'_, 'a>, cuts: &[((ItemKey, u32), u32)], cx: &C, site: ValueSite<'a>, alloc: Bump<'a>) -> ValueRow<'a> {
+fn value_of<'a, C: ExpandCx>(own: &CrateNames<'a>, built: &Built<'_, 'a>, cuts: &[((ItemKey, u32), u32)], cx: &C, site: ValueSite<'a>, alloc: &'a ScopeStorage<'a>) -> ValueRow<'a> {
     let cut = cuts.binary_search_by_key(&site.place, |c| c.0).ok().map(|i| cuts[i].1);
-    let Some(cut) = cut.filter(|&len| own.done.get(&site.module).map_or(false, |m| (len as usize) <= m.scope.0.textual.len())) else {
+    let Some(cut) = cut.filter(|&len| own.done.get(&site.module).map_or(false, |m| (len as usize) <= m.scope.textual.len())) else {
         let why = ValueRefused { item: site.item, attr: site.attr, why: ValueWhy::NoCut, form: site.value };
         return ValueRow { item: site.item, attr: site.attr, value: Err(why), reads: &[] };
     };
     let mut driver = Driver {
-        world: ValueWorld { own, built, module: site.module, cut, alloc: alloc.alloc() },
+        world: ValueWorld { own, built, module: site.module, cut },
         bump: alloc,
         cx,
         edition: own.edition,
         limit: eager_limit(own.root_attrs.recursion_limit, site.depth),
         item: site.item,
         attr: site.attr,
-        reads: GuardedVec::new_in(alloc.alloc()),
-        seen: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc.alloc()),
+        reads: Vec::new(),
+        seen: HashSet::with_hasher(foldhash::fast::FixedState::default()),
         form: site.value,
     };
     let value = driver.value(site);
-    let reads: &'a [ValueRead<'a>] = alloc.alloc_slice_copy(&driver.reads);
+    let reads: &'a [ValueRead<'a>] = alloc.value_reads.push_get(driver.reads);
     ValueRow { item: site.item, attr: site.attr, value, reads }
 }
 
 /// `text` kept as long as `alloc`.
-fn keep<'a>(text: &str, alloc: Bump<'a>) -> &'a str {
-    alloc.alloc_str(text)
+fn keep<'a>(text: &str, alloc: &'a ScopeStorage<'a>) -> &'a str {
+    alloc.texts.push_get(alloc::string::String::from(text))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -322,7 +319,6 @@ struct ValueWorld<'q, 'r, 'a> {
     /// The site's module, and the length of its textual sequence at the item.
     module: ItemKey,
     cut: u32,
-    alloc: Alloc<'q>,
 }
 
 /// Walk a type in the same finished scopes as an attribute call. Type paths never
@@ -332,10 +328,9 @@ pub(crate) fn type_path<'a>(
     built: &Built<'_, 'a>,
     module: ItemKey,
     path: Written<'_, &'a str>,
-    alloc: Alloc<'_>,
 ) -> Result<crate::names::Resolved, PathError> {
-    let world = ValueWorld { own, built, module, cut: 0, alloc };
-    crate::names::path(&world, module, Namespace::Types, path, alloc)
+    let world = ValueWorld { own, built, module, cut: 0 };
+    crate::names::path(&world, module, Namespace::Types, path)
 }
 
 /// A nested glob can supply a shadowed name through several modules or a cycle.
@@ -346,10 +341,9 @@ pub(crate) fn glob_binding<'a>(
     source: blaze_surface::Def,
     ns: Namespace,
     name: &'a str,
-    alloc: Alloc<'_>,
-    scratch: &mut blaze_surface::ThroughScratch<'_>,
+    scratch: &mut blaze_surface::ThroughScratch,
 ) -> Result<Option<blaze_surface::Passed>, Why> {
-    let world = ValueWorld { own, built, module: source.key, cut: 0, alloc };
+    let world = ValueWorld { own, built, module: source.key, cut: 0 };
     crate::names::in_source(&world, source, ns, name, scratch)
 }
 
@@ -360,7 +354,7 @@ impl<'a> ValueWorld<'_, '_, 'a> {
 
     /// A dependency's root, its read noted (`Question::krate`: the crate's facts).
     fn dep_root(&self, dep: Dep<'a>) -> ValueRoot<'_, 'a> {
-        self.built.ask(|| Question::krate(dep, self.alloc));
+        self.built.ask(|| Question::krate(dep));
         // The walk reads a dependency's root only for `$crate` (its root module) and its
         // exported macros: the head's other facts are the crate's own walk's, never read here.
         let head = CrateRootHead {
@@ -382,22 +376,22 @@ impl<'a> ValueWorld<'_, '_, 'a> {
 #[derive(Clone, Copy)]
 enum ValueScope<'w, 'a> {
     /// A module of the crate; `cut`: the site's module, its textual sequence cut at the item.
-    Own { scope: &'w ScopeBuilder<'a, &'a str>, cut: Option<u32> },
+    Own { scope: &'w ScopeBuilder<&'a str>, cut: Option<u32> },
     /// A module of a dependency: each name its whole answer there ([`Built::lookup`], its own
     /// binding then its globs), noted as a question of the read list.
-    Dep { built: &'w Built<'w, 'a>, module: ItemKey, alloc: Alloc<'w> },
+    Dep { built: &'w Built<'w, 'a>, module: ItemKey },
 }
 
 /// A crate's root as [`ValueWorld`] reads it.
 #[derive(Clone, Copy)]
 enum ValueRoot<'w, 'a> {
-    Own(&'w CrateRootBuilder<'a, &'a str>),
+    Own(&'w CrateRootBuilder<&'a str>),
     Dep { head: CrateRootHead },
 }
 
 /// `name` in `ns` of a dependency's `module`, its answer noted.
-pub(crate) fn dep_lookup<'a>(built: &Built<'_, 'a>, module: ItemKey, ns: Namespace, name: &'a str, alloc: Alloc<'_>) -> Result<Option<Binding>, Why> {
-    let mut scratch = blaze_surface::ThroughScratch::new_in(alloc);
+pub(crate) fn dep_lookup<'a>(built: &Built<'_, 'a>, module: ItemKey, ns: Namespace, name: &'a str) -> Result<Option<Binding>, Why> {
+    let mut scratch = blaze_surface::ThroughScratch::new();
     let tracked = built.lookup_tracked_in(module, ns, name, &mut scratch);
     built.ask(|| tracked.question(module, ns, name));
     tracked.binding().map_err(|error| error.why(module))
@@ -406,14 +400,14 @@ pub(crate) fn dep_lookup<'a>(built: &Built<'_, 'a>, module: ItemKey, ns: Namespa
 impl<'w, 'a> ScopeRead<'w, &'a str> for ValueScope<'w, 'a> {
     fn get(self, ns: Namespace, name: &'a str) -> Result<Option<Binding>, Why> {
         match self {
-            ValueScope::Own { scope, .. } => <&'w ScopeBuilder<'a, &'a str> as ScopeRead<'w, &'a str>>::get(scope, ns, name),
-            ValueScope::Dep { built, module, alloc } => dep_lookup(built, module, ns, name, alloc),
+            ValueScope::Own { scope, .. } => <&'w ScopeBuilder<&'a str> as ScopeRead<'w, &'a str>>::get(scope, ns, name),
+            ValueScope::Dep { built, module } => dep_lookup(built, module, ns, name),
         }
     }
 
     fn globs(self) -> Globs<'w> {
         match self {
-            ValueScope::Own { scope, .. } => <&'w ScopeBuilder<'a, &'a str> as ScopeRead<'w, &'a str>>::globs(scope),
+            ValueScope::Own { scope, .. } => <&'w ScopeBuilder<&'a str> as ScopeRead<'w, &'a str>>::globs(scope),
             // A dependency's globs are in its lookup's answer.
             ValueScope::Dep { .. } => Globs::of(&[]),
         }
@@ -421,7 +415,7 @@ impl<'w, 'a> ScopeRead<'w, &'a str> for ValueScope<'w, 'a> {
 
     fn refused(self) -> Option<(ItemKey, RefusedWhy)> {
         match self {
-            ValueScope::Own { scope, .. } => <&'w ScopeBuilder<'a, &'a str> as ScopeRead<'w, &'a str>>::refused(scope),
+            ValueScope::Own { scope, .. } => <&'w ScopeBuilder<&'a str> as ScopeRead<'w, &'a str>>::refused(scope),
             ValueScope::Dep { .. } => None,
         }
     }
@@ -433,7 +427,7 @@ impl<'w, 'a> ScopeRead<'w, &'a str> for ValueScope<'w, 'a> {
             (ValueScope::Own { scope, cut: Some(cut) }, None) => {
                 scope.textual_prefix(cut, name).flatten()
             }
-            (ValueScope::Own { scope, .. }, child) => <&'w ScopeBuilder<'a, &'a str> as ScopeRead<'w, &'a str>>::textual(scope, child, name),
+            (ValueScope::Own { scope, .. }, child) => <&'w ScopeBuilder<&'a str> as ScopeRead<'w, &'a str>>::textual(scope, child, name),
             // A walk never enters a dependency's textual scope.
             (ValueScope::Dep { .. }, _) => None,
         }
@@ -453,14 +447,14 @@ impl<'w, 'a> ScopeRead<'w, &'a str> for ValueScope<'w, 'a> {
 
     fn marked(self, child: ItemKey) -> bool {
         match self {
-            ValueScope::Own { scope, .. } => <&'w ScopeBuilder<'a, &'a str> as ScopeRead<'w, &'a str>>::marked(scope, child),
+            ValueScope::Own { scope, .. } => <&'w ScopeBuilder<&'a str> as ScopeRead<'w, &'a str>>::marked(scope, child),
             ValueScope::Dep { .. } => false,
         }
     }
 
     fn each_trait(self, each: &mut dyn FnMut(TraitEntry<'w>)) {
         if let ValueScope::Own { scope, .. } = self {
-            <&'w ScopeBuilder<'a, &'a str> as ScopeRead<'w, &'a str>>::each_trait(scope, each);
+            <&'w ScopeBuilder<&'a str> as ScopeRead<'w, &'a str>>::each_trait(scope, each);
         }
     }
 }
@@ -468,28 +462,28 @@ impl<'w, 'a> ScopeRead<'w, &'a str> for ValueScope<'w, 'a> {
 impl<'w, 'a> RootRead<&'a str> for ValueRoot<'w, 'a> {
     fn head(self) -> CrateRootHead {
         match self {
-            ValueRoot::Own(root) => <&'w CrateRootBuilder<'a, &'a str> as RootRead<&'a str>>::head(root),
+            ValueRoot::Own(root) => <&'w CrateRootBuilder<&'a str> as RootRead<&'a str>>::head(root),
             ValueRoot::Dep { head } => head,
         }
     }
 
     fn extern_crate(self, name: &'a str) -> Option<ItemKey> {
         match self {
-            ValueRoot::Own(root) => <&'w CrateRootBuilder<'a, &'a str> as RootRead<&'a str>>::extern_crate(root, name),
+            ValueRoot::Own(root) => <&'w CrateRootBuilder<&'a str> as RootRead<&'a str>>::extern_crate(root, name),
             ValueRoot::Dep { .. } => None,
         }
     }
 
     fn macro_use_len(self) -> usize {
         match self {
-            ValueRoot::Own(root) => <&'w CrateRootBuilder<'a, &'a str> as RootRead<&'a str>>::macro_use_len(root),
+            ValueRoot::Own(root) => <&'w CrateRootBuilder<&'a str> as RootRead<&'a str>>::macro_use_len(root),
             ValueRoot::Dep { .. } => 0,
         }
     }
 
     fn macro_use(self, i: usize, name: &'a str) -> Option<(ItemKey, bool)> {
         match self {
-            ValueRoot::Own(root) => <&'w CrateRootBuilder<'a, &'a str> as RootRead<&'a str>>::macro_use(root, i, name),
+            ValueRoot::Own(root) => <&'w CrateRootBuilder<&'a str> as RootRead<&'a str>>::macro_use(root, i, name),
             ValueRoot::Dep { .. } => None,
         }
     }
@@ -498,7 +492,7 @@ impl<'w, 'a> RootRead<&'a str> for ValueRoot<'w, 'a> {
     /// root bindings, read once by the fallible `in_source` step immediately after this.
     fn macro_export(self, name: &'a str) -> Option<(ItemKey, MacroShapes)> {
         match self {
-            ValueRoot::Own(root) => <&'w CrateRootBuilder<'a, &'a str> as RootRead<&'a str>>::macro_export(root, name),
+            ValueRoot::Own(root) => <&'w CrateRootBuilder<&'a str> as RootRead<&'a str>>::macro_export(root, name),
             ValueRoot::Dep { .. } => None,
         }
     }
@@ -516,11 +510,11 @@ impl<'q, 'r, 'a> World<&'a str> for ValueWorld<'q, 'r, 'a> {
 
     fn scope(&self, module: ItemKey) -> Option<ValueScope<'_, 'a>> {
         if self.own(module) {
-            let scope = &self.own.done.get(&module)?.scope.0;
+            let scope = &self.own.done.get(&module)?.scope;
             return Some(ValueScope::Own { scope, cut: (module == self.module).then_some(self.cut) });
         }
         self.built.of(module)?.scope(module)?;
-        Some(ValueScope::Dep { built: self.built, module, alloc: self.alloc })
+        Some(ValueScope::Dep { built: self.built, module })
     }
 
     fn chain(&self, module: ItemKey) -> Option<&[ItemKey]> {
@@ -532,7 +526,7 @@ impl<'q, 'r, 'a> World<&'a str> for ValueWorld<'q, 'r, 'a> {
 
     fn root_of(&self, key: ItemKey) -> Option<ValueRoot<'_, 'a>> {
         if self.own(key) {
-            return Some(ValueRoot::Own(&self.own.crate_root.0));
+            return Some(ValueRoot::Own(&self.own.crate_root));
         }
         let dep = self.built.of(key)?;
         Some(self.dep_root(dep))
@@ -540,7 +534,7 @@ impl<'q, 'r, 'a> World<&'a str> for ValueWorld<'q, 'r, 'a> {
 
     fn root(&self, krate: CrateItemKey) -> Option<ValueRoot<'_, 'a>> {
         if krate == self.own.key {
-            return Some(ValueRoot::Own(&self.own.crate_root.0));
+            return Some(ValueRoot::Own(&self.own.crate_root));
         }
         let at = *self.built.by_prefix.get(&krate.prefix())?;
         let dep = self.built.crates.get(at).copied().flatten().filter(|d| d.key() == krate)?;
@@ -556,7 +550,7 @@ impl<'q, 'r, 'a> World<&'a str> for ValueWorld<'q, 'r, 'a> {
         // A unit variant becoming a record variant changes only the latter.
         for ns in [Namespace::Types, Namespace::Values] {
             self.built.ask(|| {
-                let found = self.built.lookup(owner, ns, name, self.alloc);
+                let found = self.built.lookup(owner, ns, name);
                 Question::lookup(owner, ns, name, found)
             });
         }
@@ -588,21 +582,21 @@ struct CallAt {
 /// One site's expansion: its world, its host, and what it read so far.
 struct Driver<'q, 'r, 'a, C> {
     world: ValueWorld<'q, 'r, 'a>,
-    bump: Bump<'a>,
+    bump: &'a ScopeStorage<'a>,
     cx: &'q C,
     /// The crate's edition: the site's tokens' and its calls'.
     edition: Edition,
     limit: usize,
     item: ItemKey,
     attr: &'static str,
-    reads: GuardedVec<'a, ValueRead<'a>>,
-    seen: HashSet<ValueRead<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+    reads: Vec<ValueRead<'a>>,
+    seen: HashSet<ValueRead<'a>, foldhash::fast::FixedState>,
     /// The last form reached, rendered.
     form: &'a str,
 }
 
 /// `lo..hi` of `stream` without the invisible groups around all of it.
-fn peeled(stream: &TokenStream<'_>, mut lo: usize, mut hi: usize) -> (usize, usize) {
+fn peeled(stream: &TokenStream, mut lo: usize, mut hi: usize) -> (usize, usize) {
     let tokens = stream.tokens();
     while hi >= lo + 2 && tokens[lo].kind == TokenKind::Open(Delim::Invisible) && stream.close_of(lo) == Some(hi - 1) {
         lo += 1;
@@ -611,17 +605,17 @@ fn peeled(stream: &TokenStream<'_>, mut lo: usize, mut hi: usize) -> (usize, usi
     (lo, hi)
 }
 
-fn is_punct(stream: &TokenStream<'_>, at: usize, c: char) -> bool {
+fn is_punct(stream: &TokenStream, at: usize, c: char) -> bool {
     matches!(stream.tokens().get(at).map(|t| t.kind), Some(TokenKind::Punct { char, .. }) if char == c)
 }
 
-fn is_colons(stream: &TokenStream<'_>, at: usize) -> bool {
+fn is_colons(stream: &TokenStream, at: usize) -> bool {
     is_punct(stream, at, ':') && is_punct(stream, at + 1, ':')
 }
 
 /// The stream as ONE function-like call `path!(..)` (any delimiter; the path's segments words
 /// or `$crate`, joined by `::`, a leading `::` allowed), or `None`.
-fn one_call(stream: &TokenStream<'_>) -> Option<CallAt> {
+fn one_call(stream: &TokenStream) -> Option<CallAt> {
     let (lo, hi) = peeled(stream, 0, stream.len());
     let tokens = stream.tokens();
     let mut i = lo;
@@ -653,27 +647,22 @@ fn one_call(stream: &TokenStream<'_>) -> Option<CallAt> {
 }
 
 impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
-    fn alloc(&self) -> Alloc<'a> {
-        self.bump.alloc()
-    }
-
     fn refused(&self, why: ValueWhy<'a>) -> ValueRefused<'a> {
         ValueRefused { item: self.item, attr: self.attr, why, form: self.form }
     }
 
     /// The last form reached is `stream`.
-    fn reached(&mut self, stream: &TokenStream<'_>) {
+    fn reached(&mut self, stream: &TokenStream) {
         let mut text = String::new();
         {  write_tokens(stream, &mut text); }
-        self.form = self.bump.alloc_str(text.as_str());
+        self.form = self.bump.texts.push_get(alloc::string::String::from(text.as_str()));
     }
 
     /// The site's value.
     fn value(&mut self, site: ValueSite<'a>) -> Result<&'a str, ValueRefused<'a>> {
-        let alloc = self.alloc();
         let stream = match site.tokens {
-            CallTokens::Text => lex(site.value, self.edition, alloc).map_err(|lex| self.refused(ValueWhy::Tokens { lex }))?,
-            CallTokens::Expansion(tokens) => tokens.copy_in(alloc).map_err(|error| self.refused(ValueWhy::Input { error }))?,
+            CallTokens::Text => lex(site.value, self.edition).map_err(|lex| self.refused(ValueWhy::Tokens { lex }))?,
+            CallTokens::Expansion(tokens) => tokens.copy_in().map_err(|error| self.refused(ValueWhy::Input { error }))?,
             CallTokens::Refused(error) => return Err(self.refused(ValueWhy::Nested(error))),
         };
         let stream = self.reduce(stream, 0)?;
@@ -682,7 +671,7 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
 
     /// `stream` expanded while it is one call: the call's expansion, and its expansion's, at
     /// most [`crate::resolve::EAGER_DEPTH`] deep counted from `depth`.
-    fn reduce(&mut self, mut stream: TokenStream<'a>, mut depth: usize) -> Result<TokenStream<'a>, ValueRefused<'a>> {
+    fn reduce(&mut self, mut stream: TokenStream, mut depth: usize) -> Result<TokenStream, ValueRefused<'a>> {
         while let Some(at) = one_call(&stream) {
             stream = self.expand_one(&stream, at, depth)?;
             depth += 1;
@@ -691,7 +680,7 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
     }
 
     /// The value of the last form: one string literal, no suffix, its escapes read.
-    fn literal(&mut self, stream: &TokenStream<'a>) -> Result<&'a str, ValueRefused<'a>> {
+    fn literal(&mut self, stream: &TokenStream) -> Result<&'a str, ValueRefused<'a>> {
         self.reached(stream);
         let (lo, hi) = peeled(stream, 0, stream.len());
         if hi != lo + 1 {
@@ -706,7 +695,9 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
             } => {
                 let mut text = String::new();
                 {  write_token(stream, &token, &mut text); }
-                attr_literal(text.as_str(), self.edition, self.bump).map_err(|error| self.refused(ValueWhy::Literal(error)))
+                attr_literal(text.as_str(), self.edition)
+                    .map(|text| self.bump.texts.push_get(alloc::string::String::from(&text)))
+                    .map_err(|error| self.refused(ValueWhy::Literal(error)))
             }
             TokenKind::Literal {
                 kind: LitKind::Str | LitKind::StrRaw(_) | LitKind::DocStrRaw(_),
@@ -726,10 +717,9 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
     /// The path of the call at `at` as segments in `'a` (`$crate` as one), whether it starts
     /// with `::`, and its first identifier token's mark (what `$crate` and `local_inner_macros`
     /// resolve by).
-    fn segments(&self, stream: &TokenStream<'_>, at: CallAt) -> (GuardedVec<'a, &'a str>, bool, Option<TextMark>) {
-        let alloc = self.alloc();
+    fn segments(&self, stream: &TokenStream, at: CallAt) -> (Vec<&'a str>, bool, Option<TextMark>) {
         let (start, end) = at.path;
-        let mut segments: GuardedVec<'a, &'a str> = GuardedVec::new_in(alloc);
+        let mut segments: Vec<&'a str> = Vec::new();
         let abs = is_colons(stream, start);
         let first = stream
             .tokens()
@@ -755,21 +745,20 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
     /// The call at `at` of `stream`, expanded at the site: its path walked in the macro
     /// namespace, its definition built, its input's calls answered first when it asks
     /// (`concat!`), its result sealed by its call's key.
-    fn expand_one(&mut self, stream: &TokenStream<'a>, at: CallAt, depth: usize) -> Result<TokenStream<'a>, ValueRefused<'a>> {
+    fn expand_one(&mut self, stream: &TokenStream, at: CallAt, depth: usize) -> Result<TokenStream, ValueRefused<'a>> {
         struct Frame<'a> {
             mac: &'a str,
-            definition: blaze_expand::MacroDefinition<'a>,
-            args: TokenStream<'a>,
+            definition: blaze_expand::MacroDefinition,
+            args: TokenStream,
             site: CallSite,
             depth: usize,
             nested: blaze_expand::GuardedVec<blaze_expand::NestedCall>,
             next_idx: usize,
-            answers: GuardedVec<'a, TokenStream<'a>>,
+            answers: Vec<TokenStream>,
             reduce_depth: usize,
         }
-        let alloc = self.alloc();
-        let mut stack: GuardedVec<'a, Frame<'a>> = GuardedVec::new_in(alloc);
-        let mut cur_owned: Option<TokenStream<'a>> = None;
+        let mut stack: Vec<Frame<'a>> = Vec::new();
+        let mut cur_owned: Option<TokenStream> = None;
         let mut cur_at = at;
         let mut cur_depth = depth;
         loop {
@@ -784,7 +773,7 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
             let (kind, skip) = to_fn_macro_path_head(abs, &segments, first, own.key);
             let written = Written { kind, segments: segments.get(skip..).ok_or_else(|| self.refused(ValueWhy::NotACall { mac }))? };
             let module = self.world.module;
-            let resolved = crate::names::path(&self.world, module, Namespace::Macros, written, alloc).map_err(|why| self.refused(ValueWhy::NotFound { mac, why }))?;
+            let resolved = crate::names::path(&self.world, module, Namespace::Macros, written).map_err(|why| self.refused(ValueWhy::NotFound { mac, why }))?;
             let Some(def) = resolved.whole(written.segments.len()) else {
                 let why = PathError { module, at: resolved.consumed, why: Why::NotAModule };
                 return Err(self.refused(ValueWhy::NotFound { mac, why }));
@@ -804,28 +793,28 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
             let Some(src) = src else { return Err(self.refused(ValueWhy::NoSource { mac })) };
             let digest = digest.unwrap_or_else(|| crate::asked::macro_digest(Some(src)));
             self.read(ValueRead::Macro { def: def.key, digest });
-            let definition = match definition_of(src, krate, runner, edition, CallShape::FnLike, alloc) {
+            let definition = match definition_of(src, krate, runner, edition, CallShape::FnLike) {
                 Ok(definition) => definition,
                 Err(note) => {
-                    let mut text = GuardedString::new_in(alloc);
+                    let mut text = String::new();
                     write!(text, "{note:?}").map_err(|fmt::Error| self.refused(ValueWhy::Definition { mac, note: "definition diagnostic formatting failed" }))?;
-                    let note: &'a str = self.bump.alloc_str(&text);
+                    let note: &'a str = self.bump.texts.push_get(alloc::string::String::from(&text));
                     return Err(self.refused(ValueWhy::Definition { mac, note }));
                 }
             };
-            let mut args = cur_stream.copy_in(cur_at.open + 1..cur_at.close, alloc).map_err(|error| self.refused(ValueWhy::Stream { mac, error }))?;
+            let mut args = cur_stream.copy(cur_at.open + 1..cur_at.close).map_err(|error| self.refused(ValueWhy::Stream { mac, error }))?;
             let site = CallSite::from_path(cur_stream, cur_at.path.0..cur_at.path.1, &mut args, self.edition)
                 .map_err(|error| self.refused(ValueWhy::Stream { mac, error }))?;
             let call = Call { kind: CallKind::FnLike { args: &args }, site, eager: Eager { inside: Inside::EagerInput, answers: &[] } };
             let failed = |error| ValueWhy::Expand { mac, error };
-            let (mut expansion, mut key, mut finished_mac) = match expand(&definition, &call, self.cx, alloc).map_err(|error| self.refused(failed(error)))? {
+            let (mut expansion, mut key, mut finished_mac) = match expand(&definition, &call, self.cx).map_err(|error| self.refused(failed(error)))? {
                 Expanded::Expansion(expansion) => (expansion, call_key(&definition, &call).0, mac),
                 Expanded::NeedsExpanded(nested) => {
                     // Each call in the input, expanded at the site in written order (and its
                     // result while it is one call), then the builtin entered again with them.
                     if let Some(first_inner) = nested.first() {
                         let (one, next_at) = self.nested_call(&args, first_inner, mac)?;
-                        let answers = GuardedVec::with_capacity_in(nested.len(), alloc);
+                        let answers = Vec::with_capacity(nested.len());
                         stack.push(Frame {
                             mac,
                             definition,
@@ -843,14 +832,14 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
                         continue;
                     }
                     let again = Call { kind: CallKind::FnLike { args: &args }, site, eager: Eager { inside: Inside::EagerInput, answers: &[] } };
-                    match expand(&definition, &again, self.cx, alloc).map_err(|error| self.refused(failed(error)))? {
+                    match expand(&definition, &again, self.cx).map_err(|error| self.refused(failed(error)))? {
                         Expanded::Expansion(expansion) => (expansion, call_key(&definition, &again).0, mac),
                         Expanded::NeedsExpanded(_) => return Err(self.refused(ValueWhy::AskedAgain { mac })),
                     }
                 }
             };
             loop {
-                if let Some(failed) = Failed::of(&expansion, self.bump) {
+                if let Some(failed) = Failed::of(&expansion) {
                     return Err(self.refused(ValueWhy::Failed { mac: finished_mac, failed }));
                 }
                 for read in expansion.reads.list() {
@@ -882,12 +871,12 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
                 let Some(frame) = stack.pop() else {
                     return Err(self.refused(ValueWhy::AskedAgain { mac: finished_mac }));
                 };
-                let mut refs: GuardedVec<'_, &TokenStream<'_>> = GuardedVec::with_capacity_in(frame.answers.len(), alloc);
+                let mut refs: Vec<&TokenStream> = Vec::with_capacity(frame.answers.len());
                 refs.extend(frame.answers.iter());
                 let again = Call { kind: CallKind::FnLike { args: &frame.args }, site: frame.site, eager: Eager { inside: Inside::EagerInput, answers: &refs } };
                 let mac = frame.mac;
                 let failed = |error| ValueWhy::Expand { mac, error };
-                let (exp, k) = match expand(&frame.definition, &again, self.cx, alloc).map_err(|error| self.refused(failed(error)))? {
+                let (exp, k) = match expand(&frame.definition, &again, self.cx).map_err(|error| self.refused(failed(error)))? {
                     Expanded::Expansion(expansion) => (expansion, call_key(&frame.definition, &again).0),
                     Expanded::NeedsExpanded(_) => return Err(self.refused(ValueWhy::AskedAgain { mac })),
                 };
@@ -900,8 +889,8 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
 
     /// Check the enclosing token range before copying by index or rebasing the nested call.
     fn nested_call(
-        &self, args: &TokenStream<'a>, inner: &blaze_expand::NestedCall, mac: &'a str,
-    ) -> Result<(TokenStream<'a>, CallAt), ValueRefused<'a>> {
+        &self, args: &TokenStream, inner: &blaze_expand::NestedCall, mac: &'a str,
+    ) -> Result<(TokenStream, CallAt), ValueRefused<'a>> {
         if inner.kind != NestedKind::FnLike {
             return Err(self.refused(ValueWhy::NotACall { mac }));
         }
@@ -911,7 +900,7 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
             || group.end.saturating_sub(group.start) < 2 {
             return Err(self.refused(ValueWhy::Nested(NestedInputError::TooLarge)));
         }
-        let one = args.copy_in(path.start..group.end, self.alloc())
+        let one = args.copy(path.start..group.end)
             .map_err(|error| self.refused(ValueWhy::Stream { mac, error }))?;
         let at = CallAt { path: (0, path.end - path.start), open: group.start - path.start, close: group.end - 1 - path.start };
         Ok((one, at))
@@ -973,10 +962,8 @@ mod tests {
 
     /// Solve the source fragments in order as crate `ring` of package version `version`.
     fn solved(parts: &[&str], version: &'static str) -> &'static CrateNames<'static> {
-        let bump = crate::tests::SyncFrame::leaked();
-        let arena = blaze_own::Arena::of(bump);
-        let source = arena.put_str(&parts.concat());
-        let alloc: Alloc<'static> = bump.alloc();
+        let bump = crate::tests::retained();
+        let source = bump.texts.push_get(parts.concat());
         let facts = EnvFacts {
             crate_name: "ring",
             package: Some(("ring", version)),
@@ -990,7 +977,7 @@ mod tests {
             bin_exes: crate::crate_env::BinNames::NONE,
             meta: None,
         };
-        let sources = OneCrate { text: source, env: CrateEnv::of(facts, alloc).unwrap_or_else(|e| panic!("the crate's environment: {e:?}")) };
+        let sources = OneCrate { text: source, env: CrateEnv::of(facts).unwrap_or_else(|e| panic!("the crate's environment: {e:?}")) };
         let input = CrateInput {
             name: "ring",
             key: CrateItemKey(ContentId::of("blaze-scope attr_values test crate", b"ring")),
@@ -1015,7 +1002,7 @@ mod tests {
 
     /// The row of `link_name` on the item named `name`.
     fn link_name<'a>(c: &'a CrateNames<'a>, name: &str) -> ValueRow<'a> {
-        *row(&c.values, key_named(c, name), "link_name").unwrap_or_else(|| panic!("no `link_name` row of `{name}`: {:?}", c.values.as_slice()))
+        row(&c.values, key_named(c, name), "link_name").unwrap_or_else(|| panic!("no `link_name` row of `{name}`: {:?}", c.values.as_slice())).clone()
     }
 
     const BUILTINS: &str = "#![no_core]\n\
@@ -1100,7 +1087,7 @@ mod tests {
     fn ring_s_prefixed_link_name_is_its_symbol() {
         let ring = solved(&[BUILTINS, RING], "0.17.14");
         let row = link_name(ring, "LIMBS_are_zero");
-        assert_eq!(row.value, Ok("ring_core_0_17_14__LIMBS_are_zero"), "ring's symbol: {:?}", row.value.map_err(|e| std::format!("{e}")));
+        assert_eq!(row.value, Ok("ring_core_0_17_14__LIMBS_are_zero"), "ring's symbol: {:?}", row.value.as_ref().map_err(|e| std::format!("{e}")));
         assert_eq!(ring.values.len(), 1, "one value site in the crate: {:?}", ring.values.as_slice());
         for name in ["CARGO_PKG_NAME", "CARGO_PKG_VERSION_MAJOR", "CARGO_PKG_VERSION_MINOR", "CARGO_PKG_VERSION_PATCH", "CARGO_PKG_VERSION_PRE"] {
             assert!(env_read(row.reads, name).is_some(), "the value read `{name}`: {:?}", row.reads);
@@ -1179,11 +1166,10 @@ mod tests {
     /// files, and the record a reader over records opens of them.
     #[cfg(feature = "records")]
     fn items_record_of(c: &'static CrateNames<'static>) -> (&'static [u8], crate::items_record::ItemsRecord<'static>) {
-        let bump = crate::tests::SyncFrame::leaked();
-        let alloc: Alloc<'static> = bump.alloc();
-        let written = crate::items_record::encode(c, alloc).unwrap_or_else(|e| panic!("the items record was not written: {e:?}"));
+        let bump = crate::tests::retained();
+        let written = crate::items_record::encode(c).unwrap_or_else(|e| panic!("the items record was not written: {e:?}"));
         let bytes = crate::resolve::aligned(&written, bump);
-        let record = crate::items_record::ItemsRecord::open(bytes, alloc).unwrap_or_else(|e| panic!("the items record does not open: {e:?}"));
+        let record = crate::items_record::ItemsRecord::open(bytes).unwrap_or_else(|e| panic!("the items record does not open: {e:?}"));
         (bytes, record)
     }
 
@@ -1234,12 +1220,10 @@ mod tests {
     #[test]
     fn an_item_cell_moves_with_its_value_alone() {
         fn item_cell(c: &'static CrateNames<'static>, key: ItemKey) -> Option<ContentId> {
-            let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-            let erased = blaze_own::Erased::new(&frame);
-            let bump = erased.bump();
-            let alloc = bump.alloc();
-            let names = crate::names_record::encode(blaze_own::Arena::of(bump), c).unwrap_or_else(|e| panic!("the names record was not written: {e:?}"));
-            let items = crate::items_record::encode(c, alloc).unwrap_or_else(|e| panic!("the items record was not written: {e:?}"));
+            let erased = crate::resolve::ScopeStorage::default();
+            let bump = &erased;
+            let names = crate::names_record::encode(c).unwrap_or_else(|e| panic!("the names record was not written: {e:?}"));
+            let items = crate::items_record::encode(c).unwrap_or_else(|e| panic!("the items record was not written: {e:?}"));
             let table = crate::names_cells::crate_table(c, &names, &items, &[], bump).unwrap_or_else(|e| panic!("the cell table: {e:?}"));
             crate::names_cells::seen_in(&table, crate::names_cells::NameCell::Item { key }.key()).unwrap_or_else(|e| panic!("the `Item` cell: {e:?}"))
         }

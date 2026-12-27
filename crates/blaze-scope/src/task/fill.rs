@@ -3,16 +3,14 @@
 // #![blaze::sans_io]
 
 use blaze_id::ItemKey;
-use blaze_own::Alloc;
-use blaze_own::Arena;
-use crate::guarded::GuardedVec;
 use blaze_zir::{Extensions, file_items::{Bodies, Outline, outline_with_defaults}};
+use alloc::vec::Vec;
 
 /// Runs `f` for each index below `n` and appends results in index order.
 /// Neither the captures nor the results have thread bounds. Drivers must
 /// keep both on the calling thread. Typed hooks can distribute independent work.
 pub trait Par {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut GuardedVec<'_, T>);
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>);
 
     /// Independent files discovered by the same module walk, in discovery order. A driver
     /// can distribute these texts without lending the crate's allocator to another worker.
@@ -22,12 +20,11 @@ pub trait Par {
         files: &[(&'a str, &'a str)],
         edition: blaze_surface::Edition,
         defaults: Extensions,
-        alloc: Alloc<'a>,
-        out: &mut GuardedVec<'a, Outline>,
+        out: &mut Vec<Outline>,
     ) -> Result<(), crate::resolve::NamesError<'a>> {
         for &(path, text) in files {
             let file_defaults = defaults;
-            out.push(outline_with_defaults(text, edition, Bodies::Skipped, file_defaults, alloc));
+            out.push(outline_with_defaults(text, edition, Bodies::Skipped, file_defaults));
         }
         Ok(())
     }
@@ -62,7 +59,7 @@ pub trait Par {
     }
 
     /// The check's report for crate `krate`. Nothing by default.
-    fn decided(&self, krate: &str, check: &crate::DecideCheck<'_, &str>) {
+    fn decided(&self, krate: &str, check: &crate::DecideCheck<&str>) {
         let _ = (krate, check);
     }
 
@@ -101,35 +98,6 @@ pub trait Par {
         let _ = bytes;
     }
 
-    /// Where one macro call's working memory is held while it is expanded (resolve.rs
-    /// `expand_decls`: its input, the matcher's expansion, the rendering, the origin column,
-    /// the kept entry's bytes): [`Scratch::Reset`] when this Par ran `work` itself in a
-    /// scratch allocator it resets once `work` returns (everything `work` keeps it copies into
-    /// the crate's own allocator at its exact size first); [`Scratch::Kept`] when it did not
-    /// run `work`, which the caller then runs in the crate's allocator, as before this hook.
-    ///
-    /// By default [`Scratch::Kept`]: the library holds no allocator of its own (sans-IO); a
-    /// driver hands one through this method (blaze-cli names/metered.rs). The two answers
-    /// write equal bytes (tests/call_scratch.rs); only the frame's peak differs.
-    ///
-    /// The scratch is an [`Arena`] (a frame reset after `work`, by its nature a bump): `work`
-    /// puts its arena-lived values there (blaze-expand's kept entry, `kept::write_entry`) and
-    /// hands `arena.alloc()` to what stays allocator-general. An `Alloc` beside it would be
-    /// the same allocator twice, so none is handed.
-    fn call_scratch(&self, work: &mut dyn FnMut(Arena<'_>)) -> Scratch {
-        let _ = work;
-        Scratch::Kept
-    }
-
-    /// Where the cell core's own working memory (`Cells`, `WriteIndex`, `SolverScratch`) is held
-    /// while a crate is solved (`cells::solve_and_write`): [`Scratch::Reset`] when this `Par`
-    /// runs `work` in a separate frame that is rolled back and trimmed once the solved scopes
-    /// are written into the crate's frame, [`Scratch::Kept`] when it stays in the crate's frame.
-    fn solve_scratch(&self, work: &mut dyn FnMut(Alloc<'_>)) -> Scratch {
-        let _ = work;
-        Scratch::Kept
-    }
-
     /// D189's strategy seam (rule 78): whether a body's blocks are modules of the crate
     /// ([`crate::surface::BlockScopes::Modules`], the default) or each body's own, solved by
     /// [`crate::body_scope`] after the crate's names are finished
@@ -155,60 +123,6 @@ pub enum DecidePlant {
     /// (cells `CellPlant::DecideCachesOpenCycle`): a glob cycle keeps the bottom it saw, so a
     /// name reached through the cycle is not found on demand.
     CachesOpenCycle,
-}
-
-/// Where a macro call's working memory was held ([`Par::call_scratch`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scratch {
-    /// In the crate's own allocator, kept until the crate's names are done: the work was not
-    /// run by the Par (the path before lane N5, and the control of its test).
-    Kept,
-    /// In a scratch the Par reset once the call's results were copied out.
-    Reset,
-}
-
-/// A driver's scratch, as one piece of work takes it: [`Par::call_scratch`] by another name,
-/// for work that has no `Par` at hand (one held body's solve, `crate::body_scope`).
-pub type ScratchHook<'r> = &'r dyn Fn(&mut dyn FnMut(Arena<'_>)) -> Scratch;
-
-impl Scratch {
-    /// The hook of no driver: every piece of work runs in the caller's arena.
-    pub fn kept(work: &mut dyn FnMut(Arena<'_>)) -> Scratch {
-        let _ = work;
-        Scratch::Kept
-    }
-
-    /// `work`'s answer, its working memory in `hook`'s scratch (reset once it returns), or in
-    /// `home` when the hook kept none ([`Scratch::Kept`]). What `work` returns holds nothing of
-    /// the scratch: its type names no lifetime of it. Use the result itself to decide
-    /// whether work ran, so even a hook that skips or repeats the callback runs it once.
-    pub fn run<T>(hook: ScratchHook<'_>, home: Arena<'_>, mut work: impl FnMut(Arena<'_>) -> T) -> T {
-        let mut out = None;
-        hook(&mut |scratch| {
-            if out.is_none() {
-                out = Some(work(scratch));
-            }
-        });
-        match out {
-            Some(answer) => answer,
-            None => work(home),
-        }
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn scratch_work_runs_once_even_if_the_hook_misreports_it() {
-    let home = blaze_own::testing::arena();
-    let mut calls = 0;
-    Scratch::run(&|_| Scratch::Reset, home, |_| calls += 1);
-    assert_eq!(calls, 1);
-    Scratch::run(&|step| {
-        step(home);
-        step(home);
-        Scratch::Kept
-    }, home, |_| calls += 1);
-    assert_eq!(calls, 2);
 }
 
 /// The stretches of one crate's solve finer than a [`Stage`] ([`Par::names_part`]), in the
@@ -369,7 +283,7 @@ impl ExpandPart {
 pub struct Serial;
 
 impl Par for Serial {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         for at in 0..n {
             out.push(f(at));
         }

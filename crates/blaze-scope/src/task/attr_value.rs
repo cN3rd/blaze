@@ -30,7 +30,7 @@
 use core::fmt;
 
 use blaze_expand::{AttrLiteralError, attr_literal};
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 use blaze_surface::Edition;
 
 use super::lower::{head, prelude_attr, skip_attr_trivia, string_value, unraw};
@@ -45,11 +45,11 @@ pub struct AttrCall<'t> {
 
 /// An attribute value that did not read to a string, naming the attribute, its value as
 /// written and why.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct AttrValueRefusal<'t> {
     pub attr: &'t str,
     pub expr: &'t str,
-    pub why: AttrLiteralError<'t>,
+    pub why: AttrLiteralError,
 }
 
 impl fmt::Display for AttrValueRefusal<'_> {
@@ -92,6 +92,8 @@ pub fn attr_string<'t>(content: &'t str) -> (Option<&'t str>, Option<AttrCall<'t
 /// The string `call`'s value expands to, lexed in the crate's `edition` and built in `alloc`
 /// (a `stringify!` of one name is a copy; a `concat!` is new text, so the answer lives in
 /// `alloc`, which outlives the text it is read beside).
-pub fn read_call<'t, 'a: 't>(call: AttrCall<'t>, edition: Edition, alloc: Bump<'a>) -> Result<&'t str, AttrValueRefusal<'t>> {
-    attr_literal(call.expr, edition, alloc).map_err(|why| AttrValueRefusal { attr: call.attr, expr: call.expr, why })
+pub fn read_call<'t, 'a: 't>(call: AttrCall<'t>, edition: Edition, alloc: &'a ScopeStorage<'a>) -> Result<&'t str, AttrValueRefusal<'t>> {
+    attr_literal(call.expr, edition)
+        .map(|text| alloc.texts.push_get(alloc::string::String::from(&text)))
+        .map_err(|why| AttrValueRefusal { attr: call.attr, expr: call.expr, why })
 }

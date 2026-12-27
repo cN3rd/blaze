@@ -35,14 +35,10 @@
 //! order writes equal bytes). A reader checks the header and bounds and finds a test by its
 //! path with a binary search in place.
 
-use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 use blaze_surface::{AttrKind, ItemDetail, RecordBytes};
 
-use crate::guarded::GuardedVec;
 use crate::resolve::CrateNames;
 use crate::task::{SplitTop, args, head, prelude_attr, skip_attr_trivia, strip_attr};
 
@@ -142,30 +138,30 @@ impl TestsRecordError {
 }
 
 /// A test unit's tests record, and what it says about single functions beside it.
-pub struct TestsSection<'b> {
+pub struct TestsSection {
     /// The record ([`TestsRecord::open`] reads it).
-    pub bytes: RecordBytes<'b>,
+    pub bytes: RecordBytes,
     /// Each function refused as a test (an error at that function; [`TestsRecordError::item`]
     /// names it), sorted by key: it has no row, and every other test keeps its own.
-    pub refused: GuardedVec<'b, TestsRecordError>,
+    pub refused: Vec<TestsRecordError>,
     /// Each test whose attributes hold a bare `#[test]` (or `#[bench]`) after another marker
     /// of its kind, sorted by key: one row, and rustc's warning `duplicate_macro_attributes`
     /// ("duplicated attribute") at the function.
-    pub duplicated: GuardedVec<'b, ItemKey>,
+    pub duplicated: Vec<ItemKey>,
 }
 
 fn u32_of(n: usize, what: &'static str) -> Result<u32, TestsRecordError> {
     u32::try_from(n).map_err(|_| TestsRecordError::TooBig { what })
 }
 
-fn put32(out: &mut RecordBytes<'_>, n: u32) {
+fn put32(out: &mut RecordBytes, n: u32) {
     out.extend_from_slice(&n.to_le_bytes());
 }
 
 /// One string literal at the start of `s` (after blanks), its value pushed onto `out`: a plain
 /// literal with the Reference's escapes ("Tokens", "String literals": quote, ASCII, Unicode and
 /// the line continuation) or a raw one. Returns what follows it; `None` for any other form.
-fn literal<'t>(s: &'t str, out: &mut RecordBytes<'_>) -> Option<&'t str> {
+fn literal<'t>(s: &'t str, out: &mut RecordBytes) -> Option<&'t str> {
     let s = s.trim_start();
     let b = s.as_bytes();
     if b.first() == Some(&b'r') {
@@ -254,7 +250,7 @@ fn literal<'t>(s: &'t str, out: &mut RecordBytes<'_>) -> Option<&'t str> {
 
 /// What follows `= ` in `rest` when it is one string literal and nothing more: the literal's
 /// value is pushed onto `out`.
-fn name_value(rest: &str, out: &mut RecordBytes<'_>) -> Option<()> {
+fn name_value(rest: &str, out: &mut RecordBytes) -> Option<()> {
     let after = literal(rest.trim_start().strip_prefix('=')?, out)?;
     after.trim().is_empty().then_some(())
 }
@@ -287,11 +283,11 @@ struct Found {
 /// one whose path is the bare name (rustc_builtin_macros `warn_on_duplicate_attribute`, by
 /// `attr::find_by_name`): so a bare `test` after an earlier test marker is
 /// [`TestsSection::duplicated`], and `#[test] #[::core::prelude::v1::test]` is silent.
-pub fn encode<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSection<'b>, TestsRecordError> {
-    encode_in(names, alloc)
+pub fn encode<'b>(names: &CrateNames<'_>) -> Result<TestsSection, TestsRecordError> {
+    encode_in(names)
 }
 
-fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSection<'b>, TestsRecordError> {
+fn encode_in<'b>(names: &CrateNames<'_>) -> Result<TestsSection, TestsRecordError> {
     if names.cfg.eval("test") != Some(true) {
         return Err(TestsRecordError::NotATestUnit { krate: names.key });
     }
@@ -301,13 +297,13 @@ fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSectio
     items.extend(tables.texts.keys().copied());
     items.sort_unstable();
 
-    let mut strings = RecordBytes::new_in(alloc);
+    let mut strings = RecordBytes::new();
     let mut found = Vec::new();
-    let mut refused = GuardedVec::new_in(alloc);
-    let mut duplicated = GuardedVec::new_in(alloc);
+    let mut refused = Vec::new();
+    let mut duplicated = Vec::new();
     for key in items.iter() {
         let mark = strings.len();
-        match test_of(names, *key, &mut strings, alloc) {
+        match test_of(names, *key, &mut strings) {
             Ok(Some((test, twice))) => {
                 found.push(test);
                 if twice {
@@ -334,7 +330,7 @@ fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSectio
     found.sort_unstable_by(|a, b| of(a.path).cmp(of(b.path)).then(a.key.cmp(&b.key)));
     let found = found.as_slice();
 
-    let mut out = RecordBytes::new_in(alloc);
+    let mut out = RecordBytes::new();
     out.extend_from_slice(&MAGIC);
     put32(&mut out, VERSION);
     put32(&mut out, u32_of(found.len(), "a unit's tests")?);
@@ -356,7 +352,7 @@ fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSectio
 /// The test the item `key` is, its strings pushed onto `strings` (the caller takes them back
 /// out unless a test is returned), and whether rustc warns its markers duplicated; `None` for
 /// an item that is no test.
-fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes<'_>, alloc: Alloc<'_>) -> Result<Option<(Found, bool)>, TestsRecordError> {
+fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes) -> Result<Option<(Found, bool)>, TestsRecordError> {
     let key = &key;
     let (it, at) = names.tables.texts.get(key).ok_or(TestsRecordError::NoOutline { item: *key })?;
     let (text, outline) = names.outline_at(*at).ok_or(TestsRecordError::NoOutline { item: *key })?;

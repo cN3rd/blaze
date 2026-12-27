@@ -14,12 +14,16 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
+#[cfg(feature = "source")]
+extern crate std;
 // #![deny(blaze::std_use)]
 
 pub mod implied;
 pub mod record;
 pub mod shelf;
 pub mod side;
+#[cfg(feature = "source")]
+pub mod source;
 
 #[cfg(test)]
 mod tests;

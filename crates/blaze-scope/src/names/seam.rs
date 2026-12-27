@@ -9,7 +9,6 @@
 //! names.rs by the wiring.
 
 use blaze_id::ItemKey;
-use blaze_own::blaze_int::idx;
 use blaze_surface::{
     Binding, CrateRootBuilder, CrateRootHead, CrateRootView, DefKind, Globs, MacroShapes, Namespace, RefusedWhy, ScopeBuilder,
     ScopeError, ScopeView, Visibility,
@@ -82,7 +81,7 @@ pub fn variant_in<N: Name>(variants: &[Variant<N>], name: N) -> Option<VariantHi
     variants.iter().find(|v| v.name.as_ref() == name.as_ref()).map(|v| VariantHit { key: v.key, record: v.record })
 }
 
-impl<'w, N: Name> ScopeRead<'w, N> for &'w ScopeBuilder<'_, N> {
+impl<'w, N: Name> ScopeRead<'w, N> for &'w ScopeBuilder<N> {
     fn get(self, ns: Namespace, name: N) -> Result<Option<Binding>, super::Why> {
         Ok(ScopeBuilder::get(self, ns, name).copied())
     }
@@ -104,7 +103,7 @@ impl<'w, N: Name> ScopeRead<'w, N> for &'w ScopeBuilder<'_, N> {
     fn textual(self, child: Option<ItemKey>, name: N) -> Option<(ItemKey, MacroShapes)> {
         let end = match child {
             None => self.textual.len(),
-            Some(c) => self.mark(c).map_or(0, idx),
+            Some(c) => self.mark(c).map_or(0, |i| i as usize),
         };
         self.textual[..end.min(self.textual.len())].iter().rev().find(|d| d.name == name).map(|d| (d.def, d.shapes))
     }
@@ -156,7 +155,7 @@ impl<'w, N: Name> ScopeRead<'w, N> for ScopeView<'w> {
         if (len as usize) > defs.len() {
             return None;
         }
-        Some(defs.take((len as usize)).filter(|d| d.name == name.as_ref()).last().map(|d| (d.def, d.shapes)))
+        Some(defs.take(len as usize).filter(|d| d.name == name.as_ref()).last().map(|d| (d.def, d.shapes)))
     }
 
     fn each_trait(self, each: &mut dyn FnMut(TraitEntry<'w>)) {
@@ -171,7 +170,7 @@ impl<'w, N: Name> ScopeRead<'w, N> for ScopeView<'w> {
     }
 }
 
-impl<'w, N: Name> RootRead<N> for &'w CrateRootBuilder<'_, N> {
+impl<'w, N: Name> RootRead<N> for &'w CrateRootBuilder<N> {
     fn head(self) -> CrateRootHead {
         self.head
     }

@@ -9,9 +9,6 @@
 
 #![no_std]
 // `#![blaze::sans_io]` in each sans-IO module; inert under rustc.
-// Shipped code names no `std::` or `alloc::` path; the tests still do until their
-// collections move (phase 2 of the bstd wave).
-// #![deny(blaze::std_use)]
 #![feature(allocator_ext)]
 #![feature(box_into_inner)]
 #![feature(btreemap_alloc)]
@@ -19,7 +16,6 @@
 // The tests' `std` (their collections, threads, `thread_local!` plants); shipped code has none.
 #[cfg(any(test, feature = "records"))]
 extern crate std;
-#[cfg(feature = "records")]
 extern crate alloc;
 
 pub mod apart;
@@ -58,8 +54,6 @@ pub mod body_scope;
 /// Macro names and prepared definitions for expanding ZIR bodies.
 pub mod body_macros;
 pub mod graph;
-pub(crate) mod guarded;
-pub use guarded::{Guarded, GuardedString, GuardedVec};
 pub mod include_place;
 pub mod left_reads;
 // The library features a toolchain crate declares for one cfg (the build-script probe's E0635).
@@ -111,13 +105,12 @@ pub use cells::{
 pub fn cells_count<'a, F: ScopeFacts>(
     facts: &F,
     root: blaze_id::ItemKey,
-    alloc: blaze_own::Alloc<'a>,
     now: &dyn Fn() -> u64,
     expand: &dyn Fn(blaze_id::ItemKey, Def),
     visit: &mut dyn FnMut(CellResult<'_, F::Name>),
 ) -> Result<cells::CellRun, cells::CellError> {
     let t0 = now();
-    let mut c = cells::Cells::load(facts, root, alloc)?;
+    let mut c = cells::Cells::load(facts, root)?;
     let t1 = now();
     c.run(facts, expand, &[])?;
     let t2 = now();

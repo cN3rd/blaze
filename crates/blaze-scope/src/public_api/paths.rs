@@ -4,11 +4,9 @@
 use blaze_expand::origin_column::{InputShape, input_places};
 use hashbrown::HashSet as Set;
 use blaze_id::ItemKey;
-use blaze_own::Alloc;
 use blaze_surface::{BuildError, ItemKind, Range};
 
 use crate::crate_roots::TextMarks;
-use crate::guarded::guard;
 use crate::names::{PathError, Resolved, Why, Written};
 use crate::resolve::{At, Built, CrateNames};
 use crate::task::{ImplSrc, SplitTop, parse_path_marked, skip_attr_trivia, unraw};
@@ -29,10 +27,9 @@ pub(super) fn heads<'a>(
     source: &ImplSrc<'a>,
     header: &blaze_zir::ImplHeader<'a>,
     reachable: &impl Fn(ItemKey) -> bool,
-    alloc: Alloc<'_>,
 ) -> Result<Option<Heads>, BuildError> {
     let text = source.header;
-    let places = input_places(text, InputShape::Whole, names.edition, alloc)
+    let places = input_places(text, InputShape::Whole, names.edition)
         .map_err(|error| match error {
             blaze_expand::LexError::Refused { .. } => BuildError::Disagrees { table: super::TABLE, what: "impl header does not lex" },
             blaze_expand::LexError::Stream(blaze_expand::StreamError::TooLarge { .. }) => BuildError::TooLarge { table: "impl header token stream" },
@@ -48,7 +45,7 @@ pub(super) fn heads<'a>(
     // ZIR gives both kinds of parameter in declaration order as slices of
     // this header. Match those exact tokens so a bound, nested argument or
     // comment cannot be mistaken for a binder. Only types shadow type paths.
-    let mut parameters = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut parameters = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut pos = i;
     for &param in header.params.iter() {
         while pos < places.len() && token(pos).as_ptr() != param.as_ptr() {
@@ -58,12 +55,12 @@ pub(super) fn heads<'a>(
             return Err(BuildError::Disagrees { table: super::TABLE, what: "impl parameter and token places" });
         }
         if token(pos - 1) != "const" {
-            parameters.0.insert(unraw(param));
+            parameters.insert(unraw(param));
         }
         pos += 1;
     }
     let owner = principal(header.self_ty);
-    let mut heads = Heads { self_key: None, trait_key: None, blanket: parameters.0.contains(&unraw(owner)) };
+    let mut heads = Heads { self_key: None, trait_key: None, blanket: parameters.contains(&unraw(owner)) };
     let mut depth = 0usize;
     let mut binders = header.params.iter().peekable();
     while i < places.len() {
@@ -109,7 +106,7 @@ pub(super) fn heads<'a>(
         if absolute && matches!(prev, ">" | ")" | "]") && !arrow && !is_trait && !is_owner {
             continue;
         }
-        if !absolute && (first == "Self" || parameters.0.contains(&unraw(first))) {
+        if !absolute && (first == "Self" || parameters.contains(&unraw(first))) {
             continue;
         }
         // A bare array length or braced const argument is a value use.
@@ -123,7 +120,7 @@ pub(super) fn heads<'a>(
             && matches!(token(i), ":" | "=") && !colons(i) {
             continue;
         }
-        let lookup = resolve(names, built, source.module, source.marks, path, alloc)
+        let lookup = resolve(names, built, source.module, source.marks, path)
             .ok_or(BuildError::Disagrees { table: super::TABLE, what: "impl header and path tokens" })?;
         let (resolved, len) = match lookup {
             Ok(hit) => hit,
@@ -143,7 +140,7 @@ pub(super) fn heads<'a>(
                 return Ok(None);
             }
             left -= 1;
-            let Some(next) = alias_target(names, built, found, alloc) else { return Ok(None) };
+            let Some(next) = alias_target(names, built, found) else { return Ok(None) };
             found = next;
         }
         if resolved.consumed == len {
@@ -179,7 +176,6 @@ fn alias_target<'a>(
     names: &CrateNames<'a>,
     built: &Built<'_, 'a>,
     key: ItemKey,
-    alloc: Alloc<'_>,
 ) -> Option<ItemKey> {
     let &(source, at) = names.tables.texts.get(&key)?;
     let (whole, outline) = names.outline_at(at)?;
@@ -217,7 +213,7 @@ fn alias_target<'a>(
             Some(TextMarks { text: made.text, column: made.column.ok()? })
         }
     };
-    let Ok((resolved, len)) = resolve(names, built, source.module, marks, path, alloc)? else { return None };
+    let Ok((resolved, len)) = resolve(names, built, source.module, marks, path)? else { return None };
     Some(resolved.whole(len)?.key)
 }
 
@@ -244,7 +240,6 @@ fn resolve<'a>(
     module: ItemKey,
     marks: Option<TextMarks<'a>>,
     path: &'a str,
-    alloc: Alloc<'_>,
 ) -> Option<Result<(Resolved, usize), PathError>> {
     // The parser only asks for segments borrowed from this path. Reject a
     // mismatched expansion before treating any missing mark as an unmarked token.
@@ -255,8 +250,8 @@ fn resolve<'a>(
         let column = marks?;
         column.mark_at(crate::expansion_origins::offset_in(column.text, segment)?)
     };
-    let parsed = parse_path_marked(path, names.key, &mark, alloc)?;
+    let parsed = parse_path_marked(path, names.key, &mark)?;
     let written = Written { kind: parsed.kind, segments: &parsed.segments };
     let len = written.segments.len();
-    Some(crate::attr_values::type_path(names, built, module, written, alloc).map(|hit| (hit, len)))
+    Some(crate::attr_values::type_path(names, built, module, written).map(|hit| (hit, len)))
 }

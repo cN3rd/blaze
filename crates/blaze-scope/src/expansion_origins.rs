@@ -19,11 +19,8 @@
 
 use blaze_expand::origin_column::{ColumnError, InputShape, OriginColumn, OriginsRef, TextMark, input_places};
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 use alloc::vec::Vec;
-use crate::guarded::GuardedVec;
 use blaze_surface::{Edition, ItemIndex};
 
 use crate::resolve::At;
@@ -114,8 +111,7 @@ pub fn write_bytes<'a>(
     shape: InputShape,
     macro_name: &str,
     column: &OriginColumn,
-    alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, u8>, OriginsError> {
+) -> Result<Vec<u8>, OriginsError> {
     // `None`: a check call (never expanded) or an input that is no slice of its text.
     let place = place.ok_or(OriginsError::InputNotInText { call })?;
     let text = place.text.ok_or(OriginsError::Unplaced { call })?;
@@ -145,8 +141,8 @@ pub fn write_bytes<'a>(
         }
         out.extend_from_slice(macro_name.as_bytes());
         out.resize(column_at, 0);
-        column.write(&mut out, alloc).map_err(|error| OriginsError::Column { call: Some(call), error })?;
-        Ok(GuardedVec::from_guard(out, alloc))
+        column.write(&mut out).map_err(|error| OriginsError::Column { call: Some(call), error })?;
+        Ok(out)
     }
 }
 
@@ -157,10 +153,10 @@ pub fn write<'a>(
     shape: InputShape,
     macro_name: &str,
     column: &OriginColumn,
-    alloc: Bump<'a>,
+    alloc: &'a ScopeStorage<'a>,
 ) -> Result<&'a [u8], OriginsError> {
-    let out = write_bytes(call, place, shape, macro_name, column, alloc.alloc())?;
-    Ok(alloc.alloc_slice_copy(&out))
+    let out = write_bytes(call, place, shape, macro_name, column)?;
+    Ok(alloc.bytes.push_get(out))
 }
 
 /// The origins of keep call `call`'s text (resolve.rs `keep_item`: the item its derives' helper
@@ -182,10 +178,9 @@ pub fn kept<'a>(
     macro_name: &str,
     edition: Edition,
     parent: Option<crate::crate_roots::TextMarks<'_>>,
-    alloc: Bump<'a>,
+    alloc: &'a ScopeStorage<'a>,
 ) -> Result<&'a [u8], OriginsError> {
-    let a = alloc.alloc();
-    let places = input_places(text, InputShape::Whole, edition, a).map_err(|error| OriginsError::KeptLex { call, error })?;
+    let places = input_places(text, InputShape::Whole, edition).map_err(|error| OriginsError::KeptLex { call, error })?;
     let parent_offset = match parent {
         Some(marks) => Some((marks, offset_in(marks.text, text).ok_or(OriginsError::InputNotInText { call })?)),
         None => None,
@@ -195,7 +190,6 @@ pub fn kept<'a>(
     let column = OriginColumn::input_identity(
         &places,
         |start| parent_offset.and_then(|(marks, base)| marks.mark_at(base.checked_add(start)?)),
-        a,
     )
     .map_err(|error| OriginsError::Column { call: Some(call), error })?;
     write(call, place, InputShape::Whole, macro_name, &column, alloc)
@@ -213,15 +207,14 @@ pub fn column_of<'a>(
     roots: &[(u32, blaze_id::CrateItemKey)],
     origins: &[blaze_zir::Origin],
     input: blaze_expand::origin_column::InputIndex<'_>,
-    expansion: (&blaze_expand::TokenStream<'_>, ContentId),
-    alloc: Alloc<'a>,
+    expansion: (&blaze_expand::TokenStream, ContentId),
 ) -> Result<OriginColumn, OriginsError> {
-    let mut column = OriginColumn::new_in(alloc);
+    let mut column = OriginColumn::new();
     let (stream, this) = expansion;
     // Interned contexts repeat across template tokens. Hash the full chain once
     // per context, before any place-specific crate-root substitution.
     let mut inline: [Option<TextMark>; 4] = [None; 4];
-    let mut spill: GuardedVec<'_, Option<TextMark>> = GuardedVec::new_in(alloc);
+    let mut spill: Vec<Option<TextMark>> = Vec::new();
     let contexts = stream.contexts().len();
     let marks: &mut [Option<TextMark>] = if contexts <= inline.len() {
         &mut inline[..contexts]
@@ -241,7 +234,7 @@ pub fn column_of<'a>(
         let ctx = stream.tokens().get(last)
             .ok_or(OriginsError::Places { call, tokens: count(stream.len()), places: count(places.len()) })?.ctx;
         let mark = if let Some(index) = ctx.node() {
-            let slot = marks.get_mut((index as usize))
+            let slot = marks.get_mut(index as usize)
                 .ok_or(OriginsError::Places { call, tokens: count(stream.len()), places: count(places.len()) })?;
             if slot.is_none() {
                 *slot = stream.text_mark_of(ctx, this);
@@ -320,7 +313,7 @@ fn call_len(bytes: &[u8]) -> Result<usize, OriginsError> {
         return Err(OriginsError::Short { len: bytes.len(), want: FIXED });
     }
     // The path's length is the sixth word after the 40 bytes of tag, file and calling call.
-    let path_len = (u32_at(bytes, 40 + 4 * 5) as usize);
+    let path_len = u32_at(bytes, 40 + 4 * 5) as usize;
     let column_at = path_len.checked_add(FIXED + 3)
         .ok_or(OriginsError::Short { len: bytes.len(), want: usize::MAX })? & !3;
     if bytes.len() < column_at {
@@ -421,7 +414,6 @@ fn repeated_contexts_match_direct_projection_before_and_after_dollar_crate() {
     use blaze_expand::origin_column::InputIndex;
     use blaze_id::CrateItemKey;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let call = ItemKey(ContentId([1; 32]));
     let krate = CrateItemKey(ContentId([2; 32]));
     let mark = Mark {
@@ -430,7 +422,7 @@ fn repeated_contexts_match_direct_projection_before_and_after_dollar_crate() {
     };
     // Same innermost mark, different parent chains. Exercise both storage sizes.
     for depth in [2, 5] {
-        let mut stream = TokenStream::new_in(alloc);
+        let mut stream = TokenStream::new();
         let root = Ctx::root(Edition::E2021);
         let first = stream.context(CtxNode { parent: root, mark }).unwrap();
         let mut nested = first;
@@ -447,7 +439,7 @@ fn repeated_contexts_match_direct_projection_before_and_after_dollar_crate() {
         let origins = [blaze_zir::Origin::from_token_origin(TokenOrigin::Def(0)); 6];
         for this in [ContentId([3; 32]), ContentId([4; 32])] {
             let column = column_of(
-                call, &places, &[(2, krate)], &origins, InputIndex::AsWritten, (&stream, this), alloc,
+                call, &places, &[(2, krate)], &origins, InputIndex::AsWritten, (&stream, this),
             ).unwrap();
             let rows = column.rows();
             assert_eq!(rows[0].mark, stream.text_mark_of(first, this));

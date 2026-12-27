@@ -4,11 +4,8 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
-use blaze_own::Int;
+use alloc::vec::Vec;
 
-use crate::GuardedVec;
 
 /// No entry in the packed body table.
 pub const BODYLESS: u32 = u32::MAX;
@@ -84,7 +81,7 @@ fn range(h: u64, n: u32) -> u32 {
 #[inline]
 fn slot(h: u64, pilot: u32, n: u32) -> usize {
     let salt = (u64::from(pilot) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    (range(mix(h ^ salt), n) as usize)
+    range(mix(h ^ salt), n) as usize
 }
 
 // A byte usually suffices. Near full occupancy even a singleton can need thousands
@@ -103,16 +100,16 @@ pub enum IndexError {
 }
 
 #[derive(Debug)]
-pub struct CompactSymbolIndex<'a> {
+pub struct CompactSymbolIndex {
     refusal: Option<IndexError>,
     seed: u64,
-    pilots: GuardedVec<'a, u8>,
-    prefixes: GuardedVec<'a, u32>,
-    seeds: GuardedVec<'a, u32>,
-    fp8: GuardedVec<'a, u8>,
-    verify16: GuardedVec<'a, u16>,
-    item_ids: GuardedVec<'a, u32>,
-    rows: GuardedVec<'a, ItemIndexRow>,
+    pilots: Vec<u8>,
+    prefixes: Vec<u32>,
+    seeds: Vec<u32>,
+    fp8: Vec<u8>,
+    verify16: Vec<u16>,
+    item_ids: Vec<u32>,
+    rows: Vec<ItemIndexRow>,
     dense_base: Option<u32>,
 }
 
@@ -136,7 +133,7 @@ const FREE: u32 = u32::MAX;
 /// trial's writes. Scratch storage is reused across all trials and seeds.
 fn place(
     members: &mut [Member],
-    buckets: &mut GuardedVec<'_, Bucket>,
+    buckets: &mut Vec<Bucket>,
     pilots: &mut [u32],
     owners: &mut [u32],
 ) -> Option<()> {
@@ -167,10 +164,10 @@ fn place(
 
     let mut free = 0;
     for bucket in buckets.iter() {
-        let start = (bucket.start as usize);
-        let group = members.get(start..start.checked_add((bucket.len as usize))?)?;
+        let start = bucket.start as usize;
+        let group = members.get(start..start.checked_add(bucket.len as usize)?)?;
         let first = group.first()?;
-        let pilot = pilots.get_mut((first.bucket as usize))?;
+        let pilot = pilots.get_mut(first.bucket as usize)?;
         // A singleton can use the first remaining slot directly after the byte trials.
         // Larger buckets try further deterministic seeds, then rebuild with a new hash.
         let limit = if group.len() == 1 { 256 } else { 1 << 16 };
@@ -212,25 +209,25 @@ fn place(
 // The high bit distinguishes a singleton's literal slot from a displacement.
 const DIRECT: u32 = 1 << 31;
 
-impl<'a> CompactSymbolIndex<'a> {
+impl<'a> CompactSymbolIndex {
     /// First occurrence of a name wins. Aliases of an item must agree on its row.
     /// Keep scratch separate from the finished columns when using a bump allocator.
     ///
     /// A refused index answers no queries. Check [`Self::refusal`] or use
     /// [`Self::try_build`] to distinguish it from a valid empty table.
-    pub fn build(entries: &[CompactSymbolEntry], scratch: Alloc<'_>, out: Alloc<'a>) -> Self {
-        match Self::try_build(entries, scratch, out) {
+    pub fn build(entries: &[CompactSymbolEntry], ) -> Self {
+        match Self::try_build(entries) {
             Ok(index) => index,
             Err(error) => Self {
                 refusal: Some(error),
                 seed: 0,
-                pilots: GuardedVec::new_in(out),
-                prefixes: GuardedVec::new_in(out),
-                seeds: GuardedVec::new_in(out),
-                fp8: GuardedVec::new_in(out),
-                verify16: GuardedVec::new_in(out),
-                item_ids: GuardedVec::new_in(out),
-                rows: GuardedVec::new_in(out),
+                pilots: Vec::new(),
+                prefixes: Vec::new(),
+                seeds: Vec::new(),
+                fp8: Vec::new(),
+                verify16: Vec::new(),
+                item_ids: Vec::new(),
+                rows: Vec::new(),
                 dense_base: None,
             },
         }
@@ -240,13 +237,13 @@ impl<'a> CompactSymbolIndex<'a> {
         self.refusal
     }
 
-    pub fn try_build(entries: &[CompactSymbolEntry], scratch: Alloc<'_>, out: Alloc<'a>) -> Result<Self, IndexError> {
+    pub fn try_build(entries: &[CompactSymbolEntry], ) -> Result<Self, IndexError> {
         if entries.len() > (DIRECT as usize) {
             return Err(IndexError::TooManyEntries);
         }
-        let mut order = GuardedVec::with_capacity_in(entries.len(), scratch);
+        let mut order = Vec::with_capacity(entries.len());
         let len = u32::try_from(entries.len()).map_err(|_| IndexError::TooManyEntries)?;
-        let entry_at = |i: u32| entries.get((i as usize));
+        let entry_at = |i: u32| entries.get(i as usize);
         order.extend(0..len);
         order.sort_unstable_by_key(|&i| (entry_at(i).map(CompactSymbolEntry::key), i));
         order.dedup_by_key(|i| entry_at(*i).map(CompactSymbolEntry::key));
@@ -263,13 +260,13 @@ impl<'a> CompactSymbolIndex<'a> {
             }
         }
 
-        let bucket_count = u32::try_from((n.widen_to::<u64>() * 5 + 15) / 16).map_err(|_| IndexError::TooManyEntries)?;
-        let count = (bucket_count as usize);
-        let mut members = GuardedVec::with_capacity_in(n, scratch);
-        let mut buckets = GuardedVec::with_capacity_in(count, scratch);
-        let mut pilots = GuardedVec::with_capacity_in(count, scratch);
+        let bucket_count = u32::try_from(((n as u64) * 5 + 15) / 16).map_err(|_| IndexError::TooManyEntries)?;
+        let count = bucket_count as usize;
+        let mut members = Vec::with_capacity(n);
+        let mut buckets = Vec::with_capacity(count);
+        let mut pilots = Vec::with_capacity(count);
         pilots.resize(count, 0);
-        let mut owners = GuardedVec::with_capacity_in(n, scratch);
+        let mut owners = Vec::with_capacity(n);
         owners.resize(n, FREE);
         let mut seed = 0;
         let (escapes, groups) = loop {
@@ -296,13 +293,13 @@ impl<'a> CompactSymbolIndex<'a> {
         let mut index = Self {
             refusal: None,
             seed,
-            pilots: GuardedVec::with_capacity_in(count, out),
-            prefixes: GuardedVec::with_capacity_in(groups, out),
-            seeds: GuardedVec::with_capacity_in(escapes, out),
-            fp8: GuardedVec::with_capacity_in(n, out),
-            verify16: GuardedVec::with_capacity_in(n, out),
-            item_ids: GuardedVec::with_capacity_in(n, out),
-            rows: GuardedVec::with_capacity_in(n, out),
+            pilots: Vec::with_capacity(count),
+            prefixes: Vec::with_capacity(groups),
+            seeds: Vec::with_capacity(escapes),
+            fp8: Vec::with_capacity(n),
+            verify16: Vec::with_capacity(n),
+            item_ids: Vec::with_capacity(n),
+            rows: Vec::with_capacity(n),
             dense_base,
         };
         for (i, &p) in pilots.iter().enumerate() {
@@ -337,7 +334,7 @@ impl<'a> CompactSymbolIndex<'a> {
             let group = b >> GROUP_BITS;
             // The prefix counts earlier groups. Exclude b itself from the local rank.
             let before = self.pilots.get(group * GROUP..b)?.iter().filter(|&&p| p == ESCAPE).count();
-            let prefix = ((*self.prefixes.get(group)?) as usize);
+            let prefix = (*self.prefixes.get(group)?) as usize;
             self.seeds.get(prefix.checked_add(before)?).copied()
         } else {
             Some(u32::from(byte))
@@ -349,10 +346,10 @@ impl<'a> CompactSymbolIndex<'a> {
             return None;
         }
         let h = hash(parent_mod, name_sym, ns, self.seed);
-        let b = (range(h, u32::try_from(self.pilots.len()).ok()?) as usize);
+        let b = range(h, u32::try_from(self.pilots.len()).ok()?) as usize;
         let pilot = self.pilot(b)?;
         let at = if pilot & DIRECT != 0 {
-            ((pilot & !DIRECT) as usize)
+            (pilot & !DIRECT) as usize
         } else {
             slot(h, pilot, u32::try_from(self.len()).ok()?)
         };
@@ -381,7 +378,7 @@ impl<'a> CompactSymbolIndex<'a> {
     /// and scan only for this reverse query, avoiding a second id table.
     pub fn row(&self, item_id: u32) -> Option<ItemIndexRow> {
         let at = match self.dense_base {
-            Some(base) => ((item_id.checked_sub(base)?) as usize),
+            Some(base) => (item_id.checked_sub(base)?) as usize,
             None => self.item_ids.iter().position(|&id| id == item_id)?,
         };
         self.rows.get(at).copied()
@@ -392,7 +389,7 @@ impl<'a> CompactSymbolIndex<'a> {
         let at = self.candidate(parent_mod, name_sym, ns)?;
         let id = *self.item_ids.get(at)?;
         let row = match self.dense_base {
-            Some(base) => ((id.checked_sub(base)?) as usize),
+            Some(base) => (id.checked_sub(base)?) as usize,
             None => at,
         };
         Some((id, *self.rows.get(row)?))
@@ -425,10 +422,10 @@ mod tests {
         CompactSymbolEntry {
             parent_mod: i / 97,
             name_sym: i % 97,
-            ns: (i % 3).truncate_to::<u8>(),
+            ns: ((i % 3) as u8),
             item_id: i,
             row: ItemIndexRow {
-                kind_vis_flags: ItemIndexRow::pack(i.truncate_to::<u8>(), 2, 3, 0x81),
+                kind_vis_flags: ItemIndexRow::pack(i as u8, 2, 3, 0x81),
                 head_off: i * 7,
                 body_off: if i % 2 == 0 { BODYLESS } else { i * 11 },
             },
@@ -437,11 +434,10 @@ mod tests {
 
     #[test]
     fn perfect_placement_and_column_budget() {
-        let alloc = Alloc::global();
         for n in [0u32, 1, 2, 100, 10_000, 12_345] {
-            let entries = GuardedVec::from_iter_in((0..n).rev().map(entry), alloc);
-            let index = CompactSymbolIndex::build(&entries, alloc, alloc);
-            assert_eq!(index.len(), idx(n));
+            let entries = Vec::from_iter((0..n).rev().map(entry));
+            let index = CompactSymbolIndex::build(&entries);
+            assert_eq!(index.len(), (n as usize));
             assert_eq!(index.is_empty(), n == 0);
             assert_eq!(index.row(n), None);
             assert_eq!(index.row(u32::MAX), None);
@@ -455,19 +451,18 @@ mod tests {
                     entry(id).key() == (m, name, space)
                 }), Some(e.item_id));
                 assert_eq!((e.row.kind(), e.row.visibility(), e.row.edition(), e.row.flags()),
-                    (e.item_id.truncate_to::<u8>(), 2, 3, 0x81));
+                    (e.item_id as u8, 2, 3, 0x81));
             }
             let bytes = 19 * (n as usize) + (5 * (n as usize) + 15) / 16
                 + 4 * (index.prefixes.len() + index.seeds.len());
             assert_eq!(index.memory_bytes(), bytes);
-            assert!(bytes <= idx(n) * 20);
+            assert!(bytes <= (n as usize) * 20);
         }
     }
 
     #[test]
     fn escaped_pilots_at_group_boundaries() {
-        let alloc = Alloc::global();
-        let mut index = CompactSymbolIndex::build(&[], alloc, alloc);
+        let mut index = CompactSymbolIndex::build(&[]);
         index.pilots.resize(GROUP + 3, 254);
         index.prefixes.extend([0, 2]);
         let buckets = [0, GROUP - 1, GROUP, index.pilots.len() - 1];
@@ -483,10 +478,9 @@ mod tests {
 
     #[test]
     fn dense_ids_can_end_at_the_largest_id() {
-        let alloc = Alloc::global();
         let a = CompactSymbolEntry { item_id: u32::MAX, ..entry(0) };
         let b = CompactSymbolEntry { item_id: u32::MAX - 1, ..entry(1) };
-        let index = CompactSymbolIndex::build(&[a, b], alloc, alloc);
+        let index = CompactSymbolIndex::build(&[a, b]);
         assert_eq!(index.row(0), None);
         for e in [a, b] {
             assert_eq!(index.row(e.item_id), Some(e.row));
@@ -496,9 +490,8 @@ mod tests {
 
     #[test]
     fn aliases_cannot_disagree_on_the_row() {
-        let alloc = Alloc::global();
         let alias = CompactSymbolEntry { item_id: 0, ..entry(1) };
-        let index = CompactSymbolIndex::build(&[entry(0), alias], alloc, alloc);
+        let index = CompactSymbolIndex::build(&[entry(0), alias]);
         assert_eq!(index.refusal(), Some(IndexError::ConflictingRows { item_id: 0 }));
         assert_eq!(index.row(0), None);
         assert_eq!(index.lookup(alias.parent_mod, alias.name_sym, alias.ns), None);
@@ -506,26 +499,24 @@ mod tests {
 
     #[test]
     fn absent_names_namespaces_and_unrelated_modules() {
-        let alloc = Alloc::global();
-        let entries = GuardedVec::from_iter_in((0..10_000).map(entry), alloc);
-        let index = CompactSymbolIndex::build(&entries, alloc, alloc);
+        let entries = Vec::from_iter((0..10_000).map(entry));
+        let index = CompactSymbolIndex::build(&entries);
         for e in entries.iter() {
             let (p, s, ns) = e.key();
             assert_eq!(index.lookup(p, s + 97, ns), None);
             assert_eq!(index.lookup(p, s, (ns + 1) % 3), None);
             let bits = mix(1 + u64::from(e.item_id));
-            let absent = (bits >> 32).truncate_to::<u32>() | 0x8000_0000;
-            assert_eq!(index.lookup(absent, bits.truncate_to::<u32>(), ns), None);
+            let absent = ((bits >> 32) as u32) | 0x8000_0000;
+            assert_eq!(index.lookup(absent, bits as u32, ns), None);
         }
     }
 
     #[test]
     fn duplicate_names_sparse_ids_and_aliases() {
-        let alloc = Alloc::global();
         let a = CompactSymbolEntry { item_id: u32::MAX, ..entry(0) };
         let duplicate = CompactSymbolEntry { item_id: 5, row: entry(5).row, ..a };
         let alias = CompactSymbolEntry { ns: 2, ..a };
-        let index = CompactSymbolIndex::build(&[a, duplicate, entry(1), alias], alloc, alloc);
+        let index = CompactSymbolIndex::build(&[a, duplicate, entry(1), alias]);
         assert_eq!(index.len(), 3);
         assert_eq!(index.lookup(0, 0, 0), Some(a.item_id));
         assert_eq!(index.lookup_row(0, 0, 2), Some((a.item_id, a.row)));
@@ -536,17 +527,16 @@ mod tests {
 
     #[test]
     fn distinct_keys_with_identical_initial_hashes_reseed() {
-        let alloc = Alloc::global();
         let a = entry(0);
         let pair = mix(1);
         let b = CompactSymbolEntry {
-            parent_mod: (pair >> 32).truncate_to::<u32>(),
-            name_sym: pair.truncate_to::<u32>(),
+            parent_mod: ((pair >> 32) as u32),
+            name_sym: (pair as u32),
             ns: 1,
             ..entry(1)
         };
         assert_eq!(hash(0, 0, 0, 0), hash(b.parent_mod, b.name_sym, b.ns, 0));
-        let index = CompactSymbolIndex::build(&[a, b], alloc, alloc);
+        let index = CompactSymbolIndex::build(&[a, b]);
         assert_ne!(index.seed, 0);
         assert_eq!(index.lookup(0, 0, 0), Some(0));
         assert_eq!(index.lookup(b.parent_mod, b.name_sym, b.ns), Some(1));
@@ -554,11 +544,10 @@ mod tests {
 
     #[test]
     fn full_key_rejects_a_forced_fingerprint_collision() {
-        let alloc = Alloc::global();
-        let mut index = CompactSymbolIndex::build(&[entry(0)], alloc, alloc);
+        let mut index = CompactSymbolIndex::build(&[entry(0)]);
         let h = hash(0, 1, 0, index.seed);
-        index.fp8[0] = h.truncate_to::<u8>();
-        index.verify16[0] = (h >> 8).truncate_to::<u16>() ^ 1;
+        index.fp8[0] = h as u8;
+        index.verify16[0] = ((h >> 8) as u16) ^ 1;
         assert_eq!(index.lookup(0, 1, 0), None);
         index.verify16[0] ^= 1;
         assert_eq!(index.lookup(0, 1, 0), Some(0));

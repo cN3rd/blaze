@@ -25,14 +25,13 @@
 
 use blaze_id::ItemKey;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 
 use super::{BodyScope, BodyWorld, ImplRow, LocalHead};
-use crate::guarded::GuardedVec;
 use crate::items_record::buckets::Filing;
 use crate::items_record::{ItemsRecordError, impl_filing};
 use crate::resolve::CrateNames;
 use crate::surface::BlockScopes;
+use alloc::vec::Vec;
 
 /// The merged table's format version: in its key, so a change of what a row holds is a new key.
 pub const MERGED_VERSION: u32 = 1;
@@ -42,11 +41,11 @@ const KEY_DOMAIN: &str = "blaze-scope merged impl table 1";
 
 /// The impl rows of one body: each impl its blocks write, filed through the body's own blocks
 /// on top of the crate's finished names ([`BodyWorld`]), sorted by impl key.
-pub fn body_rows<'o>(c: &CrateNames<'_>, body: &BodyScope<'_>, alloc: Alloc<'o>) -> Result<GuardedVec<'o, ImplRow>, ItemsRecordError> {
+pub fn body_rows<'o>(c: &CrateNames<'_>, body: &BodyScope<'_>) -> Result<Vec<ImplRow>, ItemsRecordError> {
     let world = BodyWorld { krate: c, body };
-    let mut rows: GuardedVec<'o, ImplRow> = GuardedVec::with_capacity_in(body.solved.tables.impls.len(), alloc);
+    let mut rows: Vec<ImplRow> = Vec::with_capacity(body.solved.tables.impls.len());
     for i in body.solved.tables.impls.iter() {
-        rows.push(ImplRow { key: i.key, module: i.module, filing: impl_filing(&world, c.key, c.edition, i, alloc)? });
+        rows.push(ImplRow { key: i.key, module: i.module, filing: impl_filing(&world, c.key, c.edition, i)? });
     }
     rows.sort_unstable_by_key(|r| r.key);
     Ok(rows)
@@ -57,14 +56,13 @@ pub fn body_rows<'o>(c: &CrateNames<'_>, body: &BodyScope<'_>, alloc: Alloc<'o>)
 pub fn body_rows_from_records<'a, 'o>(
     host: &crate::resolve::RecordHost<'a>,
     body: &BodyScope<'a>,
-    alloc: Alloc<'o>,
-) -> Result<GuardedVec<'o, ImplRow>, ItemsRecordError> {
+) -> Result<Vec<ImplRow>, ItemsRecordError> {
     let world = super::RecordBodyWorld { host, body };
     let krate = host.names.key();
     let edition = host.items.edition();
-    let mut rows = GuardedVec::with_capacity_in(body.solved.tables.impls.len(), alloc);
+    let mut rows = Vec::with_capacity(body.solved.tables.impls.len());
     for i in body.solved.tables.impls.iter() {
-        rows.push(ImplRow { key: i.key, module: i.module, filing: impl_filing(&world, krate, edition, i, alloc)? });
+        rows.push(ImplRow { key: i.key, module: i.module, filing: impl_filing(&world, krate, edition, i)? });
     }
     rows.sort_unstable_by_key(|r| r.key);
     Ok(rows)
@@ -152,7 +150,7 @@ pub fn merged_key(names_key: ContentId, bodies: &[SurfaceBody]) -> ContentId {
 /// them from the crate's own tables, which hold no body's impl under `Bodies`) and each surface
 /// body's rows, sorted by impl key. Two rows under one key is a typed refusal (rule 21: a body's
 /// impl key is derived under its body's key, so none can equal another's).
-pub fn merged_rows<'o>(module_rows: &[ImplRow], bodies: &[&[ImplRow]], alloc: Alloc<'o>) -> Result<GuardedVec<'o, ImplRow>, MergeError> {
+pub fn merged_rows<'o>(module_rows: &[ImplRow], bodies: &[&[ImplRow]]) -> Result<Vec<ImplRow>, MergeError> {
     // Borrowed slices may alias. If their combined size cannot even be
     // reserved, find the repeated key without allocating the claimed size.
     let count = bodies.iter().try_fold(module_rows.len(), |n, b| n.checked_add(b.len()));
@@ -160,7 +158,7 @@ pub fn merged_rows<'o>(module_rows: &[ImplRow], bodies: &[&[ImplRow]], alloc: Al
     let capacity = match count {
         Some(n) if n <= limit => n,
         Some(_) | None => {
-            let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
             for row in module_rows.iter().chain(bodies.iter().flat_map(|b| b.iter())) {
                 if !seen.insert(row.key) {
                     return Err(MergeError::TwoRows { key: row.key });
@@ -169,7 +167,7 @@ pub fn merged_rows<'o>(module_rows: &[ImplRow], bodies: &[&[ImplRow]], alloc: Al
             seen.len()
         }
     };
-    let mut rows = GuardedVec::with_capacity_in(capacity, alloc);
+    let mut rows = Vec::with_capacity(capacity);
     rows.extend_from_slice(module_rows);
     for b in bodies {
         rows.extend_from_slice(b);

@@ -48,12 +48,9 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::Hasher;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-use crate::guarded::GuardedVec;
 use blaze_surface::RecordBytes;
 
 use crate::names_record::{find_row, key_at, le32, record_end};
@@ -168,7 +165,7 @@ fn u32_of(n: usize, what: &'static str) -> Result<u32, HeldBodiesError> {
     u32::try_from(n).map_err(|_| HeldBodiesError::TooLarge { what })
 }
 
-fn put_str(strings: &mut RecordBytes<'_>, s: &str, what: &'static str) -> Result<(u32, u32), HeldBodiesError> {
+fn put_str(strings: &mut RecordBytes, s: &str, what: &'static str) -> Result<(u32, u32), HeldBodiesError> {
     record_end(strings.len(), s.len(), 1).ok_or(HeldBodiesError::TooLarge { what: "HeldBodies strings" })?;
     let at = u32_of(strings.len(), "HeldBodies strings")?;
     let len = u32_of(s.len(), what)?;
@@ -188,7 +185,7 @@ fn check_zeros(bytes: &[u8], start: usize, end: usize, what: &'static str) -> Re
 
 /// Encodes `rows` (in any order — sorted strictly by `key` before emission) into a deterministic
 /// 16-aligned `BZHB` v2 record buffer (Rule 25).
-pub fn write_rows<'b>(krate: CrateItemKey, rows: &[HeldBodyRow<'_>], alloc: Alloc<'b>) -> Result<RecordBytes<'b>, HeldBodiesError> {
+pub fn write_rows<'b>(krate: CrateItemKey, rows: &[HeldBodyRow<'_>]) -> Result<RecordBytes, HeldBodiesError> {
     let rows_off = HEADER;
     // Both the header and each row occupy whole alignment units.
     let strings_off = record_end(rows_off, rows.len(), ROW_WIDTH).ok_or(HeldBodiesError::TooLarge { what: "rows section" })?;
@@ -207,8 +204,8 @@ pub fn write_rows<'b>(krate: CrateItemKey, rows: &[HeldBodyRow<'_>], alloc: Allo
         }
     }
 
-    let mut row_bytes = RecordBytes::with_capacity_in(strings_off - rows_off, alloc);
-    let mut strings = RecordBytes::new_in(alloc);
+    let mut row_bytes = RecordBytes::with_capacity(strings_off - rows_off);
+    let mut strings = RecordBytes::new();
 
     for &i in order.iter() {
         let Some(r) = rows.get(i) else {
@@ -256,7 +253,7 @@ pub fn write_rows<'b>(krate: CrateItemKey, rows: &[HeldBodyRow<'_>], alloc: Allo
     let strings_len_u32 = u32_of(strings.len(), "strings length")?;
     let strings_off_u32 = u32_of(strings_off, "strings offset")?;
 
-    let mut out = RecordBytes::with_capacity_in(total, alloc);
+    let mut out = RecordBytes::with_capacity(total);
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&krate.0.0);
@@ -287,8 +284,8 @@ fn subslice_span(whole: &str, sub: &str) -> Option<(u32, u32)> {
 }
 
 /// Encodes all held bodies of a solved crate (`CrateNames::bodies`) into a `BZHB` v2 record.
-pub fn write<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, HeldBodiesError> {
-    let mut rows: GuardedVec<'b, HeldBodyRow<'_>> = GuardedVec::with_capacity_in(names.bodies.len(), alloc);
+pub fn write<'b>(names: &CrateNames<'_>) -> Result<RecordBytes, HeldBodiesError> {
+    let mut rows: Vec<HeldBodyRow<'_>> = Vec::with_capacity(names.bodies.len());
     for body in names.bodies.iter() {
         let src = &body.src;
         let (source, text_start, text_len) = match body.writer {
@@ -319,7 +316,7 @@ pub fn write<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<RecordBytes
             included_dir: src.included_dir,
         });
     }
-    write_rows(names.key, &rows, alloc)
+    write_rows(names.key, &rows)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -587,16 +584,14 @@ mod tests {
         ItemKey(ContentId::of("bzhb test key", tag.as_bytes()))
     }
 
-    fn aligned_buf<'a>(bytes: &[u8], bump: blaze_own::Bump<'a>) -> &'a [u8] {
+    fn aligned_buf<'a>(bytes: &[u8], bump: &'a crate::resolve::ScopeStorage<'a>) -> &'a [u8] {
         crate::resolve::aligned(bytes, bump)
     }
 
     #[test]
     fn round_trip_and_determinism_of_bzhb_v2() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { chunk: 16 << 10 });
-        let bump = arena.arena().bump();
+        let arena = crate::resolve::ScopeStorage::default();
+        let bump = &arena;
         let krate = CrateItemKey(ContentId::of("bzhb test crate", b"demo"));
 
         let row_a = HeldBodyRow {
@@ -631,8 +626,8 @@ mod tests {
         };
 
         // Determinism: input order does not change a single output byte (Rule 25).
-        let bytes_ab = write_rows(krate, &[row_a, row_b], alloc).expect("write ab");
-        let bytes_ba = write_rows(krate, &[row_b, row_a], alloc).expect("write ba");
+        let bytes_ab = write_rows(krate, &[row_a, row_b]).expect("write ab");
+        let bytes_ba = write_rows(krate, &[row_b, row_a]).expect("write ba");
         assert_eq!(bytes_ab.as_slice(), bytes_ba.as_slice());
 
         let aligned = aligned_buf(&bytes_ab, bump);
@@ -652,7 +647,7 @@ mod tests {
 
         // A valid UTF-8 pool can still have a field boundary inside a code point.
         let unicode = HeldBodyRow { written: "é", included_dir: Some("d"), ..row_b };
-        let mut split = write_rows(krate, &[unicode], alloc).expect("write unicode path");
+        let mut split = write_rows(krate, &[unicode]).expect("write unicode path");
         split[HEADER + 164..HEADER + 168].copy_from_slice(&1u32.to_le_bytes());
         split[HEADER + 168..HEADER + 172].copy_from_slice(&1u32.to_le_bytes());
         split[HEADER + 172..HEADER + 176].copy_from_slice(&2u32.to_le_bytes());
@@ -662,16 +657,16 @@ mod tests {
         assert_eq!(HeldBodiesRecord::open(lazy).at(0), None);
 
         // Duplicate key rejected.
-        assert_eq!(write_rows(krate, &[row_a, row_a], alloc).err(), Some(HeldBodiesError::DuplicateKey { key: row_a.key }));
+        assert_eq!(write_rows(krate, &[row_a, row_a]).err(), Some(HeldBodiesError::DuplicateKey { key: row_a.key }));
 
         // Corrupt flag byte rejected by full check.
-        let mut bad = GuardedVec::from_slice_in(aligned, alloc);
+        let mut bad = <[_]>::to_vec(aligned);
         bad[HEADER + 116] = 0x04;
         let bad_aligned = aligned_buf(&bad, bump);
         assert!(matches!(VerifiedHeldBodies::check(bad_aligned), Err(HeldBodiesError::BadByte { what: "row flags", .. })));
 
         // Wrong version rejected.
-        let mut old_ver = GuardedVec::from_slice_in(aligned, alloc);
+        let mut old_ver = <[_]>::to_vec(aligned);
         old_ver[4..8].copy_from_slice(&1u32.to_le_bytes());
         let old_aligned = aligned_buf(&old_ver, bump);
         assert_eq!(VerifiedHeldBodies::check(old_aligned).err(), Some(HeldBodiesError::NotThisRecord));
@@ -679,12 +674,10 @@ mod tests {
 
     #[test]
     fn empty_record_round_trips() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { chunk: 16 << 10 });
-        let bump = arena.arena().bump();
+        let arena = crate::resolve::ScopeStorage::default();
+        let bump = &arena;
         let krate = CrateItemKey(ContentId::of("bzhb empty crate", b"empty"));
-        let bytes = write_rows(krate, &[], alloc).expect("empty write");
+        let bytes = write_rows(krate, &[]).expect("empty write");
         assert_eq!(bytes.len(), HEADER);
         let aligned = aligned_buf(&bytes, bump);
         let rec = HeldBodiesRecord::open(VerifiedHeldBodies::check(aligned).expect("check empty"));

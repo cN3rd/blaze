@@ -164,9 +164,8 @@ impl Kept for Mem {
 }
 
 fn case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let g = erased.bump();
+    let erased = crate::resolve::ScopeStorage::default();
+    let g = &erased;
     let mut specs = draw(tape);
     let (before, inputs) = world(&specs);
     let what = edit(tape, &mut specs);
@@ -200,17 +199,17 @@ fn kept_solves_at_question_grain_equal_a_cold_solve() {
 /// Planted: a named read that found a binding is left out of the list.
 #[test]
 fn forgetting_a_found_name_is_caught() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::ForgetFound, "differs from a cold solve", case);
+    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::ForgetFound, "differs from a cold solve", case);
 }
 
 /// Planted: a named read that found nothing is left out (a name that appears later).
 #[test]
 fn forgetting_a_failed_lookup_is_caught() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::ForgetFailed, "differs from a cold solve", case);
+    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::ForgetFailed, "differs from a cold solve", case);
 }
 
 /// Planted: a read of a module's glob edges is left out (a glob edge added later).
 #[test]
 fn forgetting_a_glob_read_is_caught() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::ForgetGlobs, "differs from a cold solve", case);
+    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::ForgetGlobs, "differs from a cold solve", case);
 }

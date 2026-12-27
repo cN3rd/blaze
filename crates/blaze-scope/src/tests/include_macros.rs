@@ -66,18 +66,18 @@ fn solved() -> Names<'static> {
     let mut user = input("user", "/user/lib.rs", &[("data", DATA), ("flat", FLAT)]);
     user.shown_from = "/user/";
     let crates = [data, flat, user];
-    resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, super::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+    resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 /// Whether crate `krate`'s root binds `name` in the macro namespace.
 fn binds(names: &Names<'static>, krate: usize, name: &'static str) -> bool {
     let segments: &[&str] = &[name];
-    names.item_at(names.root(krate), Namespace::Macros, Written { kind: PathKind::Plain, segments }, blaze_own::testing::heap().alloc()).is_ok()
+    names.item_at(names.root(krate), Namespace::Macros, Written { kind: PathKind::Plain, segments }).is_ok()
 }
 
 /// Every scope error of crate `krate`, rendered.
 fn errors(names: &Names<'static>, krate: usize) -> Vec<std::string::String> {
-    names.krate(krate).done.values().flat_map(|done| done.scope.0.errors.iter().map(|e| format!("{e:?}"))).collect()
+    names.krate(krate).done.values().flat_map(|done| done.scope.errors.iter().map(|e| format!("{e:?}"))).collect()
 }
 
 /// The control: one `include!` of the `.rs.data` file from `src/lib.rs` binds `__m` (the
@@ -139,7 +139,7 @@ fn foreign_include_of_macro_rules_with_dollar_crate_resolves_sibling_items() {
     lexicon.shown_from = "/lexicon/";
     lexicon.edition = blaze_surface::Edition::E2018;
     let crates = [core_stub, lexicon];
-    let names = resolve_crates(&crates, Sysroot::default(), &LEXICON_TEXTS, &Serial, super::SyncFrame::leaked())
+    let names = resolve_crates(&crates, Sysroot::default(), &LEXICON_TEXTS, &Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let notes = format!("{:?}", names.notes(1));
     assert!(names.notes(1).is_empty(), "no ForeignDollarCrate or expand note: {notes}");
@@ -148,7 +148,7 @@ fn foreign_include_of_macro_rules_with_dollar_crate_resolves_sibling_items() {
     let segments: &[&str] = &["Triple"];
     assert!(
         names
-            .item_at(names.root(1), Namespace::Types, Written { kind: PathKind::Plain, segments }, blaze_own::testing::heap().alloc())
+            .item_at(names.root(1), Namespace::Types, Written { kind: PathKind::Plain, segments })
             .is_ok(),
         "`Triple` imported at root via `use self::triple::Triple;`"
     );

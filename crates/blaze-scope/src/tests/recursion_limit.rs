@@ -14,6 +14,7 @@ use crate::graph::Sysroot;
 use crate::names_record::{NamesRecord, Verified, encode};
 use crate::resolve::{CrateNames, MadeNote, NamesError, NamesNote, SourceTexts, aligned};
 use crate::task::Serial;
+use alloc::vec::Vec;
 
 const WAIT: core::time::Duration = core::time::Duration::from_secs(60);
 
@@ -59,14 +60,14 @@ fn recursion_limit_errors(names: &CrateNames<'_>) -> usize {
     names
         .done
         .values()
-        .flat_map(|d| d.scope.0.errors.iter())
+        .flat_map(|d| d.scope.errors.iter())
         .filter(|e| matches!(e, ScopeError::RecursionLimit { .. }))
         .count()
 }
 
 fn try_solve_one<'a>(
     files: &'a [(&'a str, &'a str)],
-    bump: blaze_own::Bump<'a>,
+    bump: &'a crate::resolve::ScopeStorage<'a>,
 ) -> Result<&'a CrateNames<'a>, (usize, CrateScopeError<'a>)> {
     let texts = CrateFiles(files);
     let crates = [input("k", "/k/lib.rs", &[])];
@@ -74,7 +75,7 @@ fn try_solve_one<'a>(
     Ok(solved[0].names)
 }
 
-fn solve_one<'a>(files: &'a [(&'a str, &'a str)], bump: blaze_own::Bump<'a>) -> &'a CrateNames<'a> {
+fn solve_one<'a>(files: &'a [(&'a str, &'a str)], bump: &'a crate::resolve::ScopeStorage<'a>) -> &'a CrateNames<'a> {
     try_solve_one(files, bump).unwrap_or_else(|e| panic!("resolve_by_records failed: {e:?}"))
 }
 
@@ -85,33 +86,31 @@ fn crate_root_recursion_limit_unblocks_deep_macro_chain() {
     let raised_root = "#![no_core]\n#![recursion_limit = \"256\"]\npub use self::decoder::DecodingError;\nmod decoder;\n";
 
     // Default limit (128): depth-135 macro chain fails with RecursionLimit and DecodingError is not emitted.
-    let frame_default = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased_default = blaze_own::Erased::new(&frame_default);
+    let erased_default = crate::resolve::ScopeStorage::default();
     let default_files = [("/k/lib.rs", default_root), ("/k/decoder.rs", peel.as_str())];
-    let names_default = solve_one(&default_files, erased_default.bump());
+    let names_default = solve_one(&default_files, &erased_default);
     assert_eq!(names_default.root_attrs.recursion_limit, u32::from(crate::RECURSION_LIMIT));
-    assert_eq!(names_default.crate_root.0.head.recursion_limit, u32::from(crate::RECURSION_LIMIT));
+    assert_eq!(names_default.crate_root.head.recursion_limit, u32::from(crate::RECURSION_LIMIT));
     assert!(
         recursion_limit_errors(names_default) >= 1,
         "depth-135 chain must hit RecursionLimit at default 128"
     );
-    let default_root_scope = &names_default.done.get(&names_default.root).expect("root done").scope.0;
+    let default_root_scope = &names_default.done.get(&names_default.root).expect("root done").scope;
     assert!(
         !default_root_scope.bindings.iter().any(|b| b.ns == Namespace::Types && b.name == "DecodingError"),
         "DecodingError must not resolve when macro expansion hits RecursionLimit"
     );
 
     // Raised limit (#![recursion_limit = "256"]): depth-135 chain succeeds, resolving enum, variants, and impl.
-    let frame_raised = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased_raised = blaze_own::Erased::new(&frame_raised);
-    let bump = erased_raised.bump();
+    let erased_raised = crate::resolve::ScopeStorage::default();
+    let bump = &erased_raised;
     let raised_files = [("/k/lib.rs", raised_root), ("/k/decoder.rs", peel.as_str())];
     let names_raised = solve_one(&raised_files, bump);
     assert_eq!(names_raised.root_attrs.recursion_limit, 256);
-    assert_eq!(names_raised.crate_root.0.head.recursion_limit, 256);
+    assert_eq!(names_raised.crate_root.head.recursion_limit, 256);
     assert_eq!(recursion_limit_errors(names_raised), 0, "no RecursionLimit errors with #![recursion_limit = \"256\"]");
 
-    let raised_root_scope = &names_raised.done.get(&names_raised.root).expect("root done").scope.0;
+    let raised_root_scope = &names_raised.done.get(&names_raised.root).expect("root done").scope;
     let decoding_err = raised_root_scope
         .bindings
         .iter()
@@ -126,7 +125,7 @@ fn crate_root_recursion_limit_unblocks_deep_macro_chain() {
     assert!(!names_raised.tables.impls.is_empty(), "inherent impl DecodingError must be recorded");
 
     // NamesRecord round-trips CrateRootHead::recursion_limit.
-    let encoded = encode(blaze_own::Arena::of(bump), names_raised).expect("encode NamesRecord");
+    let encoded = encode(names_raised).expect("encode NamesRecord");
     let verified = Verified::check(aligned(&encoded, bump)).expect("verify NamesRecord");
     let record = NamesRecord::open(verified);
     assert_eq!(record.crate_root().head().recursion_limit, 256);
@@ -139,10 +138,9 @@ fn submodule_recursion_limit_does_not_override_crate_root() {
     // Out-of-line submodule with `#![recursion_limit = "256"]`.
     let root_out_of_line = "#![no_core]\nmod decoder;\n";
     let sub_out_of_line = format!("#![recursion_limit = \"256\"]\n{peel}");
-    let frame1 = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased1 = blaze_own::Erased::new(&frame1);
+    let erased1 = crate::resolve::ScopeStorage::default();
     let files1 = [("/k/lib.rs", root_out_of_line), ("/k/decoder.rs", sub_out_of_line.as_str())];
-    let names1 = solve_one(&files1, erased1.bump());
+    let names1 = solve_one(&files1, &erased1);
     assert_eq!(names1.root_attrs.recursion_limit, u32::from(crate::RECURSION_LIMIT));
     assert!(
         recursion_limit_errors(names1) >= 1,
@@ -151,10 +149,9 @@ fn submodule_recursion_limit_does_not_override_crate_root() {
 
     // Inline submodule with `#![recursion_limit = "256"]`.
     let root_inline = format!("#![no_core]\nmod decoder {{\n#![recursion_limit = \"256\"]\n{peel}\n}}\n");
-    let frame2 = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased2 = blaze_own::Erased::new(&frame2);
+    let erased2 = crate::resolve::ScopeStorage::default();
     let files2 = [("/k/lib.rs", root_inline.as_str())];
-    let names2 = solve_one(&files2, erased2.bump());
+    let names2 = solve_one(&files2, &erased2);
     assert_eq!(names2.root_attrs.recursion_limit, u32::from(crate::RECURSION_LIMIT));
     assert!(
         recursion_limit_errors(names2) >= 1,
@@ -167,18 +164,16 @@ fn cfg_attr_recursion_limit_respects_predicate() {
     let peel = quick_peel_body(135);
 
     let root_on = format!("#![no_core]\n#![cfg_attr(all(), recursion_limit = \"256\")]\n{peel}");
-    let frame_on = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased_on = blaze_own::Erased::new(&frame_on);
+    let erased_on = crate::resolve::ScopeStorage::default();
     let files_on = [("/k/lib.rs", root_on.as_str())];
-    let names_on = solve_one(&files_on, erased_on.bump());
+    let names_on = solve_one(&files_on, &erased_on);
     assert_eq!(names_on.root_attrs.recursion_limit, 256);
     assert_eq!(recursion_limit_errors(names_on), 0, "true cfg_attr must raise recursion limit");
 
     let root_off = format!("#![no_core]\n#![cfg_attr(any(), recursion_limit = \"256\")]\n{peel}");
-    let frame_off = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased_off = blaze_own::Erased::new(&frame_off);
+    let erased_off = crate::resolve::ScopeStorage::default();
     let files_off = [("/k/lib.rs", root_off.as_str())];
-    let names_off = solve_one(&files_off, erased_off.bump());
+    let names_off = solve_one(&files_off, &erased_off);
     assert_eq!(names_off.root_attrs.recursion_limit, u32::from(crate::RECURSION_LIMIT));
     assert!(recursion_limit_errors(names_off) >= 1, "false cfg_attr must not raise recursion limit");
 }
@@ -201,12 +196,11 @@ fn recursion_limit_accepts_comments_escapes_and_raw_strings() {
     ];
     for attr in valid_attrs {
         let root = format!("#![no_core]\n{attr}\npub struct S;\n");
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let erased = crate::resolve::ScopeStorage::default();
         let files = [("/k/lib.rs", root.as_str())];
-        let names = solve_one(&files, erased.bump());
+        let names = solve_one(&files, &erased);
         assert_eq!(names.root_attrs.recursion_limit, 256, "attr `{attr}` must parse to 256");
-        assert_eq!(names.crate_root.0.head.recursion_limit, 256, "attr `{attr}` must set head limit to 256");
+        assert_eq!(names.crate_root.head.recursion_limit, 256, "attr `{attr}` must set head limit to 256");
     }
 
     // Suffixed, byte, c-string, and invalid-escape string literals must be rejected.
@@ -219,10 +213,9 @@ fn recursion_limit_accepts_comments_escapes_and_raw_strings() {
     ];
     for attr in invalid_literals {
         let root = format!("#![no_core]\n{attr}\npub struct S;\n");
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let erased = crate::resolve::ScopeStorage::default();
         let files = [("/k/lib.rs", root.as_str())];
-        let err = try_solve_one(&files, erased.bump()).expect_err("invalid string literal must fail");
+        let err = try_solve_one(&files, &erased).expect_err("invalid string literal must fail");
         assert!(
             matches!(err, (0, CrateScopeError::Names(NamesError::InvalidRecursionLimit { krate: "k", .. }))),
             "attr `{attr}` must return NamesError::InvalidRecursionLimit, got {err:?}"
@@ -233,15 +226,14 @@ fn recursion_limit_accepts_comments_escapes_and_raw_strings() {
 #[test]
 fn large_recursion_limit_above_4096_is_preserved() {
     let root = "#![no_core]\n#![recursion_limit = \"5000\"]\npub struct S;\n";
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
     let files = [("/k/lib.rs", root)];
     let names = solve_one(&files, bump);
     assert_eq!(names.root_attrs.recursion_limit, 5000, "limit 5000 must not be clamped to 4096");
-    assert_eq!(names.crate_root.0.head.recursion_limit, 5000);
+    assert_eq!(names.crate_root.head.recursion_limit, 5000);
 
-    let encoded = encode(blaze_own::Arena::of(bump), names).expect("encode NamesRecord");
+    let encoded = encode(names).expect("encode NamesRecord");
     let verified = Verified::check(aligned(&encoded, bump)).expect("verify NamesRecord");
     let record = NamesRecord::open(verified);
     assert_eq!(record.crate_root().head().recursion_limit, 5000);
@@ -252,20 +244,18 @@ fn duplicate_recursion_limit_preserves_first_valid_and_rejects_malformed() {
     // rustc keeps the first active valid `#![recursion_limit]` when duplicated.
     let peel = quick_peel_body(135);
     let dup_valid = format!("#![no_core]\n#![recursion_limit = \"256\"]\n#![recursion_limit = \"64\"]\n{peel}");
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
+    let erased = crate::resolve::ScopeStorage::default();
     let files = [("/k/lib.rs", dup_valid.as_str())];
-    let names = solve_one(&files, erased.bump());
+    let names = solve_one(&files, &erased);
     assert_eq!(names.root_attrs.recursion_limit, 256, "first valid recursion_limit must win");
-    assert_eq!(names.crate_root.0.head.recursion_limit, 256);
+    assert_eq!(names.crate_root.head.recursion_limit, 256);
     assert_eq!(recursion_limit_errors(names), 0, "depth-135 chain must use first limit 256, not 64");
 
     // A malformed duplicate after a valid attribute is still rejected with a typed error.
     let valid_then_bad = "#![no_core]\n#![recursion_limit = \"256\"]\n#![recursion_limit = \"abc\"]\npub struct S;\n";
-    let frame_bad = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased_bad = blaze_own::Erased::new(&frame_bad);
+    let erased_bad = crate::resolve::ScopeStorage::default();
     let files_bad = [("/k/lib.rs", valid_then_bad)];
-    let err = try_solve_one(&files_bad, erased_bad.bump()).expect_err("valid + malformed duplicate must fail");
+    let err = try_solve_one(&files_bad, &erased_bad).expect_err("valid + malformed duplicate must fail");
     assert!(matches!(err, (0, CrateScopeError::Names(NamesError::InvalidRecursionLimit { krate: "k", .. }))));
 }
 
@@ -290,10 +280,9 @@ fn malformed_recursion_limit_is_rejected_with_typed_error() {
     ];
     for attr in invalids {
         let root = format!("#![no_core]\n{attr}\npub struct S;\n");
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let erased = crate::resolve::ScopeStorage::default();
         let files = [("/k/lib.rs", root.as_str())];
-        let err = try_solve_one(&files, erased.bump()).expect_err("malformed recursion_limit must fail");
+        let err = try_solve_one(&files, &erased).expect_err("malformed recursion_limit must fail");
         assert!(
             matches!(err, (0, CrateScopeError::Names(NamesError::InvalidRecursionLimit { krate: "k", .. }))),
             "attr `{attr}` must return NamesError::InvalidRecursionLimit, got {err:?}"
@@ -306,10 +295,9 @@ fn malformed_recursion_limit_is_rejected_with_typed_error() {
         "#![no_core]\n#![cfg(any())]\n#![recursion_limit = \"abc\"]\npub struct S;\n",
     ];
     for root in inactive_cases {
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let erased = crate::resolve::ScopeStorage::default();
         let files = [("/k/lib.rs", root)];
-        let names = solve_one(&files, erased.bump());
+        let names = solve_one(&files, &erased);
         assert_eq!(names.root_attrs.recursion_limit, u32::from(crate::RECURSION_LIMIT));
     }
 }
@@ -321,8 +309,8 @@ fn a_macro_written_function_inherits_the_writers_depth() {
         macro_rules! outer { () => { fn f() { inner!(); } } }\n\
         outer!();";
     let files = [("/k/lib.rs", text)];
-    let frame = super::SyncFrame::new();
-    let names = solve_one(&files, frame.bump());
+    let frame = crate::resolve::ScopeStorage::default();
+    let names = solve_one(&files, &frame);
     assert_eq!(recursion_limit_errors(names), 1, "{:?}", names.notes);
 }
 
@@ -330,10 +318,9 @@ fn a_macro_written_function_inherits_the_writers_depth() {
 fn zero_recursion_limit_rejects_macros_but_preserves_lexical_block_depth() {
     // `#![recursion_limit = "0"]` rejects even a depth-0 macro call.
     let zero_macro = "#![no_core]\n#![recursion_limit = \"0\"]\nmacro_rules! id { () => { pub struct S; }; }\nid!();\n";
-    let frame_zero = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased_zero = blaze_own::Erased::new(&frame_zero);
+    let erased_zero = crate::resolve::ScopeStorage::default();
     let files_zero = [("/k/lib.rs", zero_macro)];
-    let names_zero = solve_one(&files_zero, erased_zero.bump());
+    let names_zero = solve_one(&files_zero, &erased_zero);
     assert_eq!(names_zero.root_attrs.recursion_limit, 0);
     assert_eq!(recursion_limit_errors(names_zero), 1, "limit 0 must reject depth-0 call");
 
@@ -348,10 +335,9 @@ fn zero_recursion_limit_rejects_macros_but_preserves_lexical_block_depth() {
     for _ in 0..NESTING {
         nested_blocks.push_str("}\n");
     }
-    let frame_blocks = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased_blocks = blaze_own::Erased::new(&frame_blocks);
+    let erased_blocks = crate::resolve::ScopeStorage::default();
     let files_blocks = [("/k/lib.rs", nested_blocks.as_str())];
-    let names_blocks = solve_one(&files_blocks, erased_blocks.bump());
+    let names_blocks = solve_one(&files_blocks, &erased_blocks);
     assert_eq!(names_blocks.root_attrs.recursion_limit, 0);
     assert!(
         !names_blocks.notes.iter().any(|n| matches!(n, NamesNote::Made { note: MadeNote::TooMany, .. })),
@@ -372,20 +358,18 @@ fn lowering_depth_propagates_u32_past_u16_max() {
 
     use crate::task::{AttrOrder, Cfg, Fragment, FragmentTokens, LowerCx, ProcDecls, Tree, Where, lower_in_out};
 
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
     let text = "m!(); fn f() { struct S; impl S {} }\n";
-    let outline = blaze_zir::file_items::outline(text, Edition::E2021, alloc);
+    let outline = blaze_zir::file_items::outline(text, Edition::E2021);
     let krate = CrateItemKey(ContentId([1; 32]));
     let module = ItemKey(ContentId([2; 32]));
-    let cfg = Cfg::from_atoms(&[], alloc);
+    let cfg = Cfg::from_atoms(&[]);
     let tree = Tree {
-        modules: crate::guarded::GuardedVec::new_in(alloc),
-        by_key: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-        notes: crate::guarded::GuardedVec::new_in(alloc),
-        missing: crate::guarded::GuardedVec::new_in(alloc),
+        modules: Vec::new(),
+        by_key: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+        notes: Vec::new(),
+        missing: Vec::new(),
     };
     let cx = LowerCx {
         krate,
@@ -414,7 +398,7 @@ fn lowering_depth_propagates_u32_past_u16_max() {
         written: "/k/lib.rs",
         kept: None,
     };
-    let lowered = lower_in_out(cx, fragment, alloc, alloc, bump);
+    let lowered = lower_in_out(cx, fragment, bump);
     assert_eq!(lowered.calls.len(), 1);
     assert_eq!(lowered.calls[0].1.depth, depth, "CallSrc::depth must preserve u32 depth >= 65536");
     assert_eq!(lowered.bodies.len(), 1);
@@ -447,10 +431,9 @@ fn macro_chain_at_high_depth_emitting_many_nested_blocks_resolves_all() {
     }
     src.push_str(" );\n");
 
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
+    let erased = crate::resolve::ScopeStorage::default();
     let files = [("/k/lib.rs", src.as_str())];
-    let names = solve_one(&files, erased.bump());
+    let names = solve_one(&files, &erased);
     assert_eq!(names.root_attrs.recursion_limit, 256);
     assert_eq!(recursion_limit_errors(names), 0, "250-step chain must succeed under limit 256");
     assert!(

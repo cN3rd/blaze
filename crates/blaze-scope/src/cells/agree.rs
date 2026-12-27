@@ -17,11 +17,6 @@
 use core::fmt;
 
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::ABTreeMap;
-use blaze_own::ABTreeSet;
-use blaze_own::Alloc;
-use blaze_own::Int;
-use blaze_own::blaze_int::idx;
 use blaze_surface::{
     BindingState, Globs, ImportsView, LinksView, Node, Passed, ScopeBuilder, Sources, Table, TableRefused, TargetView, Through,
     ThroughScratch, through_in,
@@ -29,9 +24,11 @@ use blaze_surface::{
 
 use super::{CellError, Cells, FragId, TablesError};
 use crate::cell_key::{CellKey, cell_key};
-use crate::guarded::{Guarded, GuardedVec};
 use crate::links::{CellRead, Hop, LinkTables, LookupError, ModuleRecords, TextualHop, Unfollowed, lookup, lookup_textual, write_tables};
 use crate::{Def, DefKind, Namespace, Visibility};
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 
 /// The most glob sources whose names are asked through one module's globs, and the most such
 /// names a module (rule 18): past either, the rest are not asked, and the count says so.
@@ -130,22 +127,22 @@ pub enum Asked {
 
 /// The first lookup whose two answers differ.
 #[derive(Debug)]
-pub struct AnswersDiffer<'a, N> {
+pub struct AnswersDiffer<N> {
     pub module: ItemKey,
     /// The module's path from the crate root, by name (empty at the root).
-    pub path: GuardedVec<'a, N>,
+    pub path: Vec<N>,
     pub asked: Asked,
     pub name: N,
     pub old: Answer,
     pub new: Answer,
     /// The new lookup's cell reads, in order.
-    pub log: GuardedVec<'a, CellRead>,
+    pub log: Vec<CellRead>,
 }
 
 /// Why the check did not agree, naming the thing.
 #[derive(Debug)]
-pub enum Disagreement<'a, N> {
-    Answers(AnswersDiffer<'a, N>),
+pub enum Disagreement<N> {
+    Answers(AnswersDiffer<N>),
     /// A definition row of a table no name of the old scope has.
     ExtraRow { module: ItemKey, table: Table, cell: CellKey },
     /// The crate's names were not solved.
@@ -161,7 +158,7 @@ pub enum Disagreement<'a, N> {
     Lookup { module: ItemKey, error: LookupError },
 }
 
-impl<N: crate::Name> fmt::Display for Disagreement<'_, N> {
+impl<N: crate::Name> fmt::Display for Disagreement<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Disagreement::Answers(d) => {
@@ -197,12 +194,12 @@ struct Opened<'h> {
     chain: &'h [ItemKey],
 }
 
-struct Held<'h, 'a> {
+struct Held<'h> {
     krate: CrateItemKey,
-    opened: ABTreeMap<'a, ItemKey, Opened<'h>>,
+    opened: BTreeMap<ItemKey, Opened<'h>>,
 }
 
-impl<'h> LinkTables<'h> for Held<'h, '_> {
+impl<'h> LinkTables<'h> for Held<'h> {
     fn table(&self, module: ItemKey, table: Table) -> Option<LinksView<'h>> {
         let o = self.opened.get(&module)?;
         match table {
@@ -235,7 +232,7 @@ fn open<'h>(module: ItemKey, bytes: &'h [u8]) -> Result<LinksView<'h>, TableRefu
     Ok(v)
 }
 
-fn open_opt<'h>(module: ItemKey, bytes: &'h Option<blaze_surface::RecordBytes<'_>>) -> Result<Option<LinksView<'h>>, TableRefused> {
+fn open_opt<'h>(module: ItemKey, bytes: &'h Option<blaze_surface::RecordBytes>) -> Result<Option<LinksView<'h>>, TableRefused> {
     bytes.as_deref().map(|b| open(module, b)).transpose()
 }
 
@@ -244,7 +241,7 @@ fn open_opt<'h>(module: ItemKey, bytes: &'h Option<blaze_surface::RecordBytes<'_
 struct OldScopes<'h, 'a, N> {
     cells: &'h Cells<'a, N>,
     chains: &'h [&'h [ItemKey]],
-    old: &'h ABTreeMap<'a, ItemKey, Guarded<'a, ScopeBuilder<'a, N>>>,
+    old: &'h BTreeMap<ItemKey, ScopeBuilder<N>>,
     ns: Namespace,
     name: N,
 }
@@ -274,12 +271,12 @@ impl<'h, 'a, N: crate::Name> Sources<'h> for OldScopes<'h, 'a, N> {
             return Err(());
         }
         let Some(s) = old.get(&source.key) else { return Err(()) };
-        let s = &s.0;
+        let s = &s;
         if let Some(b) = s.get(self.ns, self.name) {
             return Ok(Node::Value(Some(Passed { def: b.def, vis: b.vis, state: b.state })));
         }
         let &m = cells.by_key.get(&source.key).ok_or(())?;
-        let chain = self.chains[(m as usize)];
+        let chain = self.chains[m as usize];
         Ok(Node::Edges { edges: Globs::of(&s.globs), krate: cells.krate, chain })
     }
 }
@@ -288,43 +285,43 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// D116's equality check of this crate after the run (see the module docs). The check's
     /// work is in `alloc`; a disagreement is made in `report`, which may outlive the core (a
     /// solve's `Cells` borrow its locals, as `decide::check`'s report does).
-    pub(crate) fn links_agree<'o>(&self, alloc: Alloc<'a>, report: Alloc<'o>) -> Result<Agreed, Disagreement<'o, N>> {
+    pub(crate) fn links_agree<'o>(&self, ) -> Result<Agreed, Disagreement<N>> {
         let mut totals = Agreed::default();
-        let ix = self.write_index(self.alloc).map_err(|module| Disagreement::Unwritten(TablesError {
+        let ix = self.write_index().map_err(|module| Disagreement::Unwritten(TablesError {
             module, error: blaze_surface::BuildError::TooLarge { table: "textual cut" },
         }))?;
-        let mut old = ABTreeMap::new_in(alloc);
-        for (&key, &m) in crate::resolve::by_item_key(&self.by_key, alloc) {
-            let md = &self.modules[(m as usize)];
+        let mut old = BTreeMap::new();
+        for (&key, &m) in crate::resolve::by_item_key(&self.by_key) {
+            let md = &self.modules[m as usize];
             if md.foreign || md.unread || md.text == FragId::MAX {
                 continue;
             }
-            let Some((scope, unknown)) = ({ self.scope(&ix, key, alloc) }) else { continue };
+            let Some((scope, unknown)) = ({ self.scope(&ix, key) }) else { continue };
             if unknown > 0 {
                 return Err(Disagreement::Unknown { module: key, count: unknown });
             }
-            let bytes = scope.0.write(alloc).map_err(|error| Disagreement::Unwritten(TablesError { module: key, error }))?;
-            totals.old_bytes += bytes.len().widen_to::<u64>();
+            let bytes = scope.write().map_err(|error| Disagreement::Unwritten(TablesError { module: key, error }))?;
+            totals.old_bytes += bytes.len() as u64;
             old.insert(key, scope);
         }
-        let mut new: ABTreeMap<'a, ItemKey, ModuleRecords<'a>> = ABTreeMap::new_in(alloc);
-        self.tables(alloc, &mut |t| {
-            let r = write_tables(t, alloc)?;
+        let mut new: BTreeMap<ItemKey, ModuleRecords> = BTreeMap::new();
+        self.tables(&mut |t| {
+            let r = write_tables(t)?;
             new.insert(r.module, r);
             Ok(())
         })
         .map_err(Disagreement::Unwritten)?;
         // Only this differential needs contiguous ancestor slices. Keep
         // one path per leaf for the two readers.
-        let mut leaves = GuardedVec::new_in(alloc);
+        let mut leaves = Vec::new();
         leaves.resize(self.modules.len(), true);
         for md in self.modules.iter() {
             if let Some(p) = md.parent {
-                leaves[(p as usize)] = false;
+                leaves[p as usize] = false;
             }
         }
-        let mut keys = GuardedVec::with_capacity_in(self.modules.len(), alloc);
-        let mut starts = GuardedVec::new_in(alloc);
+        let mut keys = Vec::with_capacity(self.modules.len());
+        let mut starts = Vec::new();
         starts.resize(self.modules.len(), usize::MAX);
         for (leaf, &is_leaf) in leaves.iter().enumerate() {
             if !is_leaf {
@@ -344,13 +341,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 }
                 starts[i] = keys.len();
                 keys.push(self.modules[i].key);
-                at = self.modules[i].parent.map(idx);
+                at = self.modules[i].parent.map(|i| i as usize);
             }
         }
-        let chains = GuardedVec::from_iter_in(starts.iter().zip(self.modules.iter()).map(|(&i, md)| &keys[i..i + md.depth]), alloc);
-        let mut held = Held { krate: self.krate, opened: ABTreeMap::new_in(alloc) };
+        let chains = Vec::from_iter(starts.iter().zip(self.modules.iter()).map(|(&i, md)| &keys[i..i + md.depth]));
+        let mut held = Held { krate: self.krate, opened: BTreeMap::new() };
         for (&key, r) in new.iter() {
-            totals.new_bytes += r.bytes().widen_to::<u64>();
+            totals.new_bytes += r.bytes() as u64;
             let unread = |why| Disagreement::Unread { module: key, why };
             let imports = ImportsView::open(&r.imports).map_err(unread)?;
             imports.check().map_err(unread)?;
@@ -361,7 +358,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 textual: open_opt(key, &r.textual).map_err(unread)?,
                 exported: open_opt(key, &r.exported).map_err(unread)?,
                 imports,
-                chain: chains[(m as usize)],
+                chain: chains[m as usize],
             };
             held.opened.insert(key, opened);
         }
@@ -372,8 +369,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         // `stability_scope!(.. { pub mod hostname; })`, nix's `feature! { pub mod socket; }`;
         // without them the old answer at the root was absent where every other crate finds
         // the macro, tempo 21 Nov 05:33). Of one name exported twice, the least key, as there.
-        let root_key = self.modules[(self.root as usize)].key;
-        let mut published: ABTreeMap<'a, N, Def> = ABTreeMap::new_in(alloc);
+        let root_key = self.modules[self.root as usize].key;
+        let mut published: BTreeMap<N, Def> = BTreeMap::new();
         let mut publish = |name: N, def: Def| {
             let kept = published.entry(name).or_insert(def);
             if def.key < kept.key {
@@ -381,7 +378,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             }
         };
         for s in old.values() {
-            for t in s.0.macro_exports.iter() {
+            for t in s.macro_exports.iter() {
                 publish(t.name, Def { key: t.def, kind: DefKind::Macro(t.shapes) });
             }
         }
@@ -389,26 +386,26 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             if md.foreign || md.unread || md.text == FragId::MAX {
                 continue;
             }
-            for (_, slot) in self.frags[(md.text as usize)].slots.iter() {
+            for (_, slot) in self.frags[md.text as usize].slots.iter() {
                 if let super::Slot::Rules(name, def, true) = *slot {
                     publish(name, def);
                 }
             }
         }
-        let mut scratch = ThroughScratch::new_in(alloc);
-        let mut log: GuardedVec<'a, CellRead> = GuardedVec::new_in(alloc);
-        let mut stack: GuardedVec<'a, (ItemKey, CellKey)> = GuardedVec::new_in(alloc);
+        let mut scratch = ThroughScratch::new();
+        let mut log: Vec<CellRead> = Vec::new();
+        let mut stack: Vec<(ItemKey, CellKey)> = Vec::new();
         for (&key, s) in old.iter() {
-            let s = &s.0;
+            let s = &s;
             if !held.opened.contains_key(&key) {
                 continue;
             }
             let m = self.by_key[&key];
-            let md = &self.modules[(m as usize)];
+            let md = &self.modules[m as usize];
             totals.modules += 1;
             // The names asked: the scope's own bindings, every name the module's text or calls
             // write (an import of a namespace its target lacks too), and the names its globs reach.
-            let mut asked: ABTreeSet<'a, (Namespace, N)> = ABTreeSet::new_in(alloc);
+            let mut asked: BTreeSet<(Namespace, N)> = BTreeSet::new();
             for e in s.bindings.iter() {
                 asked.insert((e.ns, e.name));
             }
@@ -427,9 +424,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     asked.insert((Namespace::Macros, name));
                 }
             }
-            totals.capped += self.glob_names(s, &old, &mut asked, alloc);
+            totals.capped += self.glob_names(s, &old, &mut asked);
             // Every definition row is one of the names asked.
-            let mut cells: ABTreeSet<'a, [u8; 16]> = ABTreeSet::new_in(alloc);
+            let mut cells: BTreeSet<[u8; 16]> = BTreeSet::new();
             for &(ns, name) in asked.iter() {
                 cells.insert(cell_key(ns, name.as_ref()).0);
             }
@@ -468,13 +465,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     Hop::NotInTables => Answer::Absent,
                     Hop::Unfollowed(_, why) => Answer::Unfollowed(why),
                 };
-                self.judge(&mut totals, key, Asked::Path(ns), name, old_answer, new_answer, &log, report)?;
+                self.judge(&mut totals, key, Asked::Path(ns), name, old_answer, new_answer, &log)?;
             }
             // The textual scope: every name of this module's sequence and its ancestors'.
-            let mut textual: ABTreeSet<'a, N> = ABTreeSet::new_in(alloc);
+            let mut textual: BTreeSet<N> = BTreeSet::new();
             for &k in o.chain.iter() {
                 if let Some(a) = old.get(&k) {
-                    for t in a.0.textual.iter() {
+                    for t in a.textual.iter() {
                         textual.insert(t.name);
                     }
                 }
@@ -492,7 +489,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     TextualHop::Unfollowed(at, Unfollowed::TextualCut) if self.block_below(o.chain, at) => Answer::Unfollowed(Unfollowed::BlockTextualCut),
                     TextualHop::Unfollowed(_, why) => Answer::Unfollowed(why),
                 };
-                self.judge(&mut totals, key, Asked::Textual, name, old_answer, new_answer, &log, report)?;
+                self.judge(&mut totals, key, Asked::Textual, name, old_answer, new_answer, &log)?;
             }
         }
         Ok(totals)
@@ -517,8 +514,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         old: Answer,
         new: Answer,
         log: &[CellRead],
-        report: Alloc<'o>,
-    ) -> Result<(), Disagreement<'o, N>> {
+    ) -> Result<(), Disagreement<N>> {
         totals.names += 1;
         match new {
             Answer::Unfollowed(why) if why.core_only() => {
@@ -531,17 +527,17 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             totals.agreed += 1;
             return Ok(());
         }
-        let mut path: GuardedVec<'o, N> = GuardedVec::new_in(report);
+        let mut path: Vec<N> = Vec::new();
         let mut at = self.by_key.get(&module).copied();
         while let Some(m) = at {
-            let md = &self.modules[(m as usize)];
+            let md = &self.modules[m as usize];
             if let Some(n) = md.name {
                 path.push(n);
             }
             at = md.parent;
         }
         path.reverse();
-        let mut kept: GuardedVec<'o, CellRead> = GuardedVec::with_capacity_in(log.len(), report);
+        let mut kept: Vec<CellRead> = Vec::with_capacity(log.len());
         kept.extend_from_slice(log);
         Err(Disagreement::Answers(AnswersDiffer { module, path, asked, name, old, new, log: kept }))
     }
@@ -550,13 +546,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// first; returns how many were left out past the caps.
     fn glob_names(
         &self,
-        scope: &ScopeBuilder<'_, N>,
-        old: &ABTreeMap<'a, ItemKey, Guarded<'a, ScopeBuilder<'a, N>>>,
-        asked: &mut ABTreeSet<'a, (Namespace, N)>,
-        alloc: Alloc<'a>,
+        scope: &ScopeBuilder<N>,
+        old: &BTreeMap<ItemKey, ScopeBuilder<N>>,
+        asked: &mut BTreeSet<(Namespace, N)>,
     ) -> u64 {
-        let mut seen: ABTreeSet<'a, ItemKey> = ABTreeSet::new_in(alloc);
-        let mut queue: GuardedVec<'a, ItemKey> = GuardedVec::new_in(alloc);
+        let mut seen: BTreeSet<ItemKey> = BTreeSet::new();
+        let mut queue: Vec<ItemKey> = Vec::new();
         for g in scope.globs.iter() {
             if g.source.kind == DefKind::Module && seen.insert(g.source.key) {
                 queue.push(g.source.key);
@@ -567,9 +562,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             let k = queue[at];
             at += 1;
             let Some(s) = old.get(&k) else { continue };
-            let s = &s.0;
+            let s = &s;
             if at > MAX_GLOB_SOURCES {
-                capped += s.bindings.len().widen_to::<u64>();
+                capped += s.bindings.len() as u64;
                 continue;
             }
             for e in s.bindings.iter() {
@@ -591,14 +586,14 @@ impl<'a, N: crate::Name> Cells<'a, N> {
 
 /// The old textual answer: the last `macro_rules!` of `name` in the module's own sequence,
 /// else in each ancestor's sequence cut at the child's mark (write.rs's `textual` and `marks`).
-fn old_textual<N: crate::Name>(old: &ABTreeMap<'_, ItemKey, Guarded<'_, ScopeBuilder<'_, N>>>, chain: &[ItemKey], name: N) -> Answer {
+fn old_textual<N: crate::Name>(old: &BTreeMap<ItemKey, ScopeBuilder<N>>, chain: &[ItemKey], name: N) -> Answer {
     for (i, &m) in chain.iter().enumerate() {
         let Some(s) = old.get(&m) else { continue };
-        let s = &s.0;
+        let s = &s;
         let len = match i {
             0 => s.textual.len(),
             _ => match s.mark(chain[i - 1]) {
-                Some(len) => (len as usize),
+                Some(len) => len as usize,
                 None if s.textual.is_empty() => continue,
                 None => return Answer::Outside,
             },

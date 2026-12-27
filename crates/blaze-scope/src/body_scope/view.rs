@@ -14,13 +14,11 @@ use core::fmt;
 use blaze_format::FormatError;
 use blaze_id::ItemKey;
 use blaze_ids::ContentId;
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
 use blaze_surface::{Binding, Namespace, ScopeView};
 
 use super::{BODY_SCOPE_VERSION, BodyScope, MAGIC};
 use crate::blocks::ModuleOrigin;
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 
 /// Why bytes are not a `BodyScope` record, naming where (rule 19).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,13 +76,13 @@ pub struct BodyScopeView<'a> {
     /// (super::merged).
     pub impl_rows: ContentId,
     /// Each block's module and scope, by module key.
-    blocks: GuardedVec<'a, (ItemKey, ScopeView<'a>, ModuleOrigin)>,
+    blocks: Vec<(ItemKey, ScopeView<'a>, ModuleOrigin)>,
     /// Each written block's ordinal ([`super::BlockRow::ordinal`]) and its index in `blocks`,
     /// sorted by ordinal: a block entered by the body's own numbering of its blocks
     /// ([`BodyScopeView::binding_at`]), never by a module key another strategy made.
-    ordinals: GuardedVec<'a, (u32, u32)>,
-    pub impls: GuardedVec<'a, ImplAt<'a>>,
-    pub outermost: GuardedVec<'a, ItemKey>,
+    ordinals: Vec<(u32, u32)>,
+    pub impls: Vec<ImplAt<'a>>,
+    pub outermost: Vec<ItemKey>,
     pub cut: Option<u32>,
 }
 
@@ -139,7 +137,7 @@ fn covariant<'s, 'l: 's>(view: BodyScopeView<'l>) -> BodyScopeView<'s> {
 
 impl<'a> BodyScopeView<'a> {
     /// The record in `bytes` (placed at a multiple of `blaze_format::ALIGN`), checked once.
-    pub fn read(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<BodyScopeView<'a>, BodyScopeReadError> {
+    pub fn read(bytes: &'a [u8]) -> Result<BodyScopeView<'a>, BodyScopeReadError> {
         let mut c = Cursor { bytes, at: 0 };
         if c.array::<4>()? != MAGIC {
             return Err(BodyScopeReadError::Magic);
@@ -152,8 +150,8 @@ impl<'a> BodyScopeView<'a> {
         let reads = ContentId(c.array::<32>()?);
         let impl_rows = ContentId(c.array::<32>()?);
         let n = c.count()?;
-        let mut blocks: GuardedVec<'a, (ItemKey, ScopeView<'a>, ModuleOrigin)> = GuardedVec::new_in(alloc);
-        let mut ordinals = GuardedVec::new_in(alloc);
+        let mut blocks: Vec<(ItemKey, ScopeView<'a>, ModuleOrigin)> = Vec::new();
+        let mut ordinals = Vec::new();
         for at in 0..n {
             let module = c.key()?;
             if blocks.last().map_or(false, |b| b.0 >= module) {
@@ -189,7 +187,7 @@ impl<'a> BodyScopeView<'a> {
             }
             blocks.push((module, scope, origin));
         }
-        let mut impls = GuardedVec::new_in(alloc);
+        let mut impls = Vec::new();
         for _ in 0..c.count()? {
             let key = c.key()?;
             let module = c.key()?;
@@ -201,7 +199,7 @@ impl<'a> BodyScopeView<'a> {
             c.key()?;
             c.str()?;
         }
-        let mut outermost = GuardedVec::new_in(alloc);
+        let mut outermost = Vec::new();
         for at in 0..c.count()? {
             let block = c.key()?;
             if outermost.last().map_or(false, |&last| last >= block) {
@@ -234,7 +232,7 @@ impl<'a> BodyScopeView<'a> {
     /// such written block (a gap, never "unbound").
     pub fn binding_at(&self, ordinal: u32, ns: Namespace, name: &str) -> Option<Option<Binding>> {
         let i = self.ordinals.binary_search_by_key(&ordinal, |o| o.0).ok()?;
-        Some(self.blocks.get(((self.ordinals.get(i)?.1) as usize))?.1.get(ns, name))
+        Some(self.blocks.get((self.ordinals.get(i)?.1) as usize)?.1.get(ns, name))
     }
 
     /// The direct binding of `name` in `ns` in block `module`, before its globs: `None` when
@@ -274,7 +272,7 @@ impl BodyScope<'_> {
                 return Some(RoundTripDiff::Blocks);
             }
             for &(ns, name, _) in b.declared.iter() {
-                let built = b.scope.0.get(ns, name).copied();
+                let built = b.scope.get(ns, name).copied();
                 if view.binding(b.module, ns, name) != Some(built) {
                     return Some(RoundTripDiff::Binding { module: b.module });
                 }

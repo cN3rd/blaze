@@ -10,7 +10,6 @@
 use std::format;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 use blaze_surface::{Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -46,7 +45,7 @@ fn resolved(proc_macro: bool) -> (Names<'static>, [CrateInput<'static>; 2]) {
     let macros = input("macros", "/macros/lib.rs", &[]);
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro };
     let crates = [input("plain", "/plain/lib.rs", &[]), CrateInput { implicit, ..macros }];
-    let names = resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, super::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     (names, crates)
 }
 
@@ -79,8 +78,7 @@ fn a_proc_macro_crate_lists_its_macros_in_one_unnamed_static() {
     assert!(at.windows(2).all(|w| w[0] < w[1]), "declaration order: {at:?} in {text}");
     assert_eq!(text.matches(client).count(), 3, "three macros, the plain fn in no list: {text}");
     // Bound to no name, as rustc's def-site `_DECLS`.
-    let g = Alloc::global();
-    let bound = names.item_at(names.root(1), Namespace::Values, Written { kind: PathKind::Plain, segments: &["_DECLS"] }, g);
+    let bound = names.item_at(names.root(1), Namespace::Values, Written { kind: PathKind::Plain, segments: &["_DECLS"] });
     assert!(bound.is_err(), "`_DECLS` must not be nameable from the crate");
     // An ordinary crate has none.
     assert!(text_of(&names, 0, proc_macro_decls_key(crates[0].key)).is_none(), "an ordinary crate made a harness");
@@ -112,7 +110,7 @@ create_derive!(DerefMut, deref_mut_derive, deref_mut);
     let macros = input("macros", "/macros/lib.rs", &[]);
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [CrateInput { implicit, ..macros }];
-    let names = resolve_crates(&crates, Sysroot::default(), &EXP_TEXTS, &Serial, super::SyncFrame::leaked())
+    let names = resolve_crates(&crates, Sysroot::default(), &EXP_TEXTS, &Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let key = proc_macro_decls_key(crates[0].key);
     let (_, text) = text_of(&names, 0, key).expect("_DECLS must exist for macro-expanded proc-macro crate");
@@ -188,7 +186,7 @@ pub fn most_traits() {}
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [core_in, CrateInput { implicit, ..zc_base }];
     let sysroot = Sysroot { core: Some(CrateId(0)), ..Sysroot::default() };
-    let names = resolve_crates(&crates, sysroot, &ZC_TEXTS, &Serial, super::SyncFrame::leaked())
+    let names = resolve_crates(&crates, sysroot, &ZC_TEXTS, &Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let key = proc_macro_decls_key(crates[1].key);
@@ -253,7 +251,7 @@ create_derive!("display", fmt::display, Display, display_derive, display);
         ("feature", Some("deref")),
     ];
     let crates = [CrateInput { implicit, features: &["debug", "constructor", "deref"], cfg, ..base }];
-    let names = resolve_crates(&crates, Sysroot::default(), &DM_TEXTS, &Serial, super::SyncFrame::leaked())
+    let names = resolve_crates(&crates, Sysroot::default(), &DM_TEXTS, &Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let key = proc_macro_decls_key(crates[0].key);
@@ -289,7 +287,6 @@ create_derive!("display", fmt::display, Display, display_derive, display);
 /// suppress them so wasm proc-macro modules have zero extra items or exports.
 #[test]
 fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
-    let g = Alloc::global();
     let implicit = Implicit {
         std: StdIs::Rust,
         prelude: Prelude::Rust(edition::Edition::Edition2021),
@@ -314,7 +311,7 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
         Sysroot::default(),
         &TEXTS,
         &Serial,
-        super::SyncFrame::leaked(),
+        crate::tests::retained(),
     )
     .unwrap_or_else(|e| panic!("resolve_crates native: {e}"));
 
@@ -354,7 +351,6 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
             native_names.root(1),
             Namespace::Values,
             Written { kind: PathKind::Plain, segments: &[sym] },
-            g,
         );
         assert!(bound.is_err(), "`{sym}` must not be nameable from the crate");
     }
@@ -382,7 +378,7 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
             Sysroot::default(),
             &TEXTS,
             &Serial,
-            super::SyncFrame::leaked(),
+            crate::tests::retained(),
         )
         .unwrap_or_else(|e| panic!("resolve_crates {arch}: {e}"));
         let k = wasm_crates[1].key;
@@ -410,7 +406,7 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
         Sysroot::default(),
         &EMPTY_TEXTS,
         &Serial,
-        super::SyncFrame::leaked(),
+        crate::tests::retained(),
     )
     .unwrap_or_else(|e| panic!("resolve_crates empty: {e}"));
     let ek = empty_crates[0].key;

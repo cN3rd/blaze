@@ -23,7 +23,6 @@ use std::vec::Vec;
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{CallRole, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -89,7 +88,7 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let text = match (call.kind, def.proc_name()) {
             (ProcKind::Attr, Some("derive_where")) => BY_ATTR,
@@ -97,7 +96,7 @@ impl SourceTexts<'static> for WithRunner {
             (ProcKind::Attr, Some("derive_where_visited")) => BY_VISITED,
             _ => return Err(refused),
         };
-        Ok(super::procs::transparent_output(text, Reads::new_in(alloc), alloc))
+        Ok(super::procs::transparent_output(text, Reads::new()))
     }
 }
 
@@ -105,7 +104,7 @@ static FILES: WithRunner = WithRunner(&[&[("/user/lib.rs", ROOT), ("/user/accoun
 
 /// Every module's scope errors, as text, sorted.
 fn errors(names: &CrateNames<'_>) -> Vec<String> {
-    let mut out: Vec<String> = names.done.values().flat_map(|d| d.scope.0.errors.iter()).map(|e| std::format!("{e:?}")).collect();
+    let mut out: Vec<String> = names.done.values().flat_map(|d| d.scope.errors.iter()).map(|e| std::format!("{e:?}")).collect();
     out.sort();
     out
 }
@@ -123,7 +122,7 @@ fn errors(names: &CrateNames<'_>) -> Vec<String> {
 /// was filed 65 times, every other level called as the macro, down to two `RecursionLimit` errors, and `Handle` was NotFound.
 #[test]
 fn derive_where_s_struct_is_declared_through_its_two_expansions() {
-    let bump = super::SyncFrame::leaked();
+    let bump = crate::tests::retained();
     let macros = input("derive_where", "/derive_where/lib.rs", &[]);
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [input("user", "/user/lib.rs", &[("derive_where", 1)]), crate::resolve::CrateInput { implicit, ..macros }];
@@ -154,9 +153,9 @@ fn derive_where_s_struct_is_declared_through_its_two_expansions() {
         "the first output's calls; `derive_where` attribute calls filed in all: {attr_runs}; errors {:?}",
         errors(user)
     );
-    let at = |segments: &'static [&'static str]| names.item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments }, bump.alloc());
+    let at = |segments: &'static [&'static str]| names.item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments });
     let account = at(&["account"]).unwrap_or_else(|e| panic!("`account`: {e}")).def.key;
-    let handle = names.path(account, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Handle"] }, bump.alloc());
+    let handle = names.path(account, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Handle"] });
     assert!(handle.is_ok(), "`Handle` resolves in `account` (the impl header's path): {:?}; errors {:?}", handle.err(), errors(user));
     assert_eq!(attr_runs, 1, "the attribute macro `derive_where` runs once");
     assert_eq!(errors(user), Vec::<String>::new(), "no call in error");

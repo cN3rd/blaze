@@ -3,27 +3,25 @@
 
 use hashbrown::HashSet;
 use blaze_id::ItemKey;
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec};
 use blaze_surface::{BuildError, ImplFlags, ItemKind, WrittenVis};
 use core::fmt::Write;
 
 use super::{Declaration, MemberView, encode};
-use crate::guarded::{GuardedString, GuardedVec};
 use crate::resolve::CrateNames;
 use crate::task::{item_attrs, unraw};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 pub(super) fn project<'a, 'b>(
     names: &CrateNames<'a>,
-    public: &HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'b>>,
-    rows: &mut Vec<GuardedVec<'b, u8>>,
-    alloc: Alloc<'b>,
+    public: &HashSet<ItemKey, foldhash::fast::FixedState>,
+    rows: &mut Vec<Vec<u8>>,
 ) -> Result<(), BuildError> {
     // The enclosing writer sorts encoded rows. Traverse only reachable keys,
     // once even when both a type and its constructor are exported.
     let mut positions = Vec::new();
     // Select the first bad outline by item key even when several are invalid.
-    let mut keys = GuardedVec::from_iter_in(public.iter().copied(), alloc);
+    let mut keys = Vec::from_iter(public.iter().copied());
     keys.sort_unstable();
     for key in keys {
         // Modules and synthetic bindings need not have an outline item.
@@ -43,7 +41,7 @@ pub(super) fn project<'a, 'b>(
                     let count = outline.children(Some(source.item)).count();
                     while positions.len() < count {
                         let index = positions.len();
-                        let mut name = GuardedString::new_in(alloc);
+                        let mut name = String::new();
                         write!(&mut name, "{index}").map_err(|core::fmt::Error| BuildError::Disagrees { table: super::TABLE, what: "tuple field index formatting failed" })?;
                         positions.push(name);
                     }
@@ -51,7 +49,7 @@ pub(super) fn project<'a, 'b>(
                 let mut position = 0usize;
                 let mut restricted = false;
                 for (_, child) in outline.children(Some(source.item)) {
-                    if !item_attrs(&names.cfg, outline, child, whole, alloc).cfg_ok {
+                    if !item_attrs(&names.cfg, outline, child, whole).cfg_ok {
                         continue;
                     }
                     let member_kind = child.kind();
@@ -106,7 +104,7 @@ pub(super) fn project<'a, 'b>(
             kind, self_key: Some(key), trait_key: None, header,
             flags: ImplFlags::NONE, blanket: false, members: &[],
         };
-        rows.push(encode(row, &members, alloc)?);
+        rows.push(encode(row, &members)?);
     }
     Ok(())
 }

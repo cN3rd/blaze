@@ -11,7 +11,6 @@ use std::format;
 
 use blaze_expand::seen::SeenRoot;
 use blaze_format::Aligned;
-use blaze_own::Alloc;
 use blaze_surface::{Namespace, PathKind, RefusedWhy, ScopeBuilder, ScopeError, ScopeView};
 
 use super::entry::{Texts, input};
@@ -55,7 +54,6 @@ impl SourceTexts<'static> for NoOutputs {
 /// "test tests::refused::a_name_behind_a_refused_include_names_the_missing_out_dir ... ok".
 #[test]
 fn a_name_behind_a_refused_include_names_the_missing_out_dir() {
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
     let facts = EnvFacts {
         crate_name: "sys",
         package: Some(("sys", "2.11.0")),
@@ -69,20 +67,20 @@ fn a_name_behind_a_refused_include_names_the_missing_out_dir() {
         bin_exes: crate::crate_env::BinNames::NONE,
         meta: None,
     };
-    let sources = NoOutputs { env: CrateEnv::of(facts, alloc).unwrap_or_else(|e| panic!("the crate's environment: {e:?}")) };
+    let sources = NoOutputs { env: CrateEnv::of(facts).unwrap_or_else(|e| panic!("the crate's environment: {e:?}")) };
     let mut sys = input("sys", "/sys/src/lib.rs", &[]);
     sys.shown_from = "/sys/";
     let crates = [sys, input("user", "/user/lib.rs", &[("sys", 0)])];
-    let names = resolve_crates(&crates, Sysroot::default(), &sources, &Serial, super::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &sources, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let user = names.root(1);
     let ffi = names
-        .path(user, Namespace::Types, Written { kind: PathKind::Plain, segments: &["sys", "ffi"] }, alloc)
+        .path(user, Namespace::Types, Written { kind: PathKind::Plain, segments: &["sys", "ffi"] })
         .expect("resolve `sys::ffi`")
         .whole(2)
         .unwrap_or_else(|| panic!("`sys::ffi` names the module"))
         .key;
 
-    let found = names.path(user, Namespace::Types, Written { kind: PathKind::Plain, segments: &["sys", "ffi", "MDBX_env"] }, alloc);
+    let found = names.path(user, Namespace::Types, Written { kind: PathKind::Plain, segments: &["sys", "ffi", "MDBX_env"] });
     let call = match found {
         Err(PathError { module, at: 2, why: Why::Refused { module: behind, call, why: RefusedWhy::BuildScriptOutputs } }) if module == user && behind == ffi => call,
         other => panic!("`sys::ffi::MDBX_env` must be unknown behind the refused `include!` of `ffi`, naming the missing OUT_DIR; got {other:?}"),
@@ -91,14 +89,14 @@ fn a_name_behind_a_refused_include_names_the_missing_out_dir() {
     assert!(shown.contains("OUT_DIR") && shown.contains("build script"), "the error names the build script's OUT_DIR: {shown}");
 
     // The scope a dependent reads holds the refusal, through its record.
-    let scope = &names.crates()[0].done[&ffi].scope.0;
+    let scope = &names.crates()[0].done[&ffi].scope;
     let held = ScopeError::Refused { call, name: "OUT_DIR", why: RefusedWhy::BuildScriptOutputs };
     let in_scope = scope.errors.iter().filter(|e| matches!(e, ScopeError::Refused { .. })).collect::<std::vec::Vec<_>>();
     assert_eq!(in_scope, [&held], "ffi's scope holds the one refusal");
-    let bytes = scope.write(alloc).unwrap_or_else(|e| panic!("ffi's scope writes: {e:?}"));
+    let bytes = scope.write().unwrap_or_else(|e| panic!("ffi's scope writes: {e:?}"));
     let buffer = Aligned::copy_from(&bytes);
     let view = ScopeView::read(&buffer).unwrap_or_else(|e| panic!("ffi's scope record reads: {e}"));
-    let back = { crate::guarded::guard(ScopeBuilder::from(&view, alloc), alloc) };
-    let read_back = back.0.errors.iter().filter(|e| matches!(e, ScopeError::Refused { .. })).collect::<std::vec::Vec<_>>();
+    let back = { ScopeBuilder::from(&view) };
+    let read_back = back.errors.iter().filter(|e| matches!(e, ScopeError::Refused { .. })).collect::<std::vec::Vec<_>>();
     assert_eq!(read_back, [&held], "the record keeps the refusal");
 }

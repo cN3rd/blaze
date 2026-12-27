@@ -18,11 +18,9 @@ use crate::prepares::{Kept, Prepares};
 /// It fails with `Kept::Written(def)` back in `Prepares::keep`'s `Err` arm.
 #[test]
 fn a_definition_that_does_not_compile_is_kept_with_its_error() {
-    let bump = blaze_own::testing::bump();
-    let alloc = bump.alloc();
     let depth = 1100;
     let text = format!("() => {{ {}{} }}", "(".repeat(depth), ")".repeat(depth));
-    let body = lex(&text, Edition::E2021, alloc).expect("the body lexes");
+    let body = lex(&text, Edition::E2021).expect("the body lexes");
     let at = DefAt {
         site: DefSite { krate: CrateItemKey(ContentId([3; 32])), module: None },
         edition: Edition::E2021,
@@ -30,7 +28,7 @@ fn a_definition_that_does_not_compile_is_kept_with_its_error() {
         local_inner: LocalInner::No,
         transparency: None,
     };
-    let prepares = Prepares::new_in(bump);
+    let prepares = &Prepares::new();
     let item = ItemKey(ContentId([5; 32]));
     let error = match prepares.keep(item, MacroDefinition::rules(body, at)) {
         Kept::Failed { error, .. } => error,

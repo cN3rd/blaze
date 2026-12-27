@@ -5,13 +5,12 @@
 //! read every include as a module file; blaze-cli names.rs then wanted the `Surface` of a JSON
 //! file and stopped (`Unlisted`: tempo's `crates/node/tests/assets/test-genesis.json`).
 
-use blaze_own::blaze_int::idx;
 use std::string::String;
 use std::sync::Mutex;
 use std::vec::Vec;
 
 use blaze_expand::seen::SeenRoot;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 use blaze_surface::{Namespace, PathKind};
 
 use super::entry::input;
@@ -204,7 +203,7 @@ fn an_include_reads_a_module_and_include_str_and_include_bytes_read_data() {
     let asked = Asked::default();
     let texts: &'static Asked = std::boxed::Box::leak(std::boxed::Box::new(asked));
     let crates = [input("w", "/w/src/lib.rs", &[])];
-    let names = resolve_crates(&crates, Sysroot::default(), texts, &Serial, super::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let modules = texts.modules.lock().unwrap_or_else(|p| panic!("modules: {p}")).clone();
     let mut data = texts.data.lock().unwrap_or_else(|p| panic!("data: {p}")).clone();
     data.sort();
@@ -216,7 +215,7 @@ fn an_include_reads_a_module_and_include_str_and_include_bytes_read_data() {
     drop(names);
 }
 
-fn resolve_pkg(root: &'static str, seen: SeenRoot<'static>, bump: Bump<'static>) -> (Asked, Names<'static>) {
+fn resolve_pkg(root: &'static str, seen: SeenRoot<'static>, bump: &'static ScopeStorage<'static>) -> (Asked, Names<'static>) {
     let mut krate = input("pkg", root, &[]);
     krate.shown_from = "/tree/pkg/";
     let facts = EnvFacts {
@@ -232,7 +231,7 @@ fn resolve_pkg(root: &'static str, seen: SeenRoot<'static>, bump: Bump<'static>)
         bin_exes: BinNames::NONE,
         meta: None,
     };
-    let env = CrateEnv::of(facts, bump.alloc()).unwrap();
+    let env = CrateEnv::of(facts).unwrap();
     let texts = Asked { env: Some(env), ..Asked::default() };
     let names = resolve_crates(&[krate], Sysroot::default(), &texts, &Serial, bump).unwrap_or_else(|e| panic!("{seen:?}: {e}"));
     (texts, names)
@@ -245,7 +244,7 @@ fn byte_of(path: &str, spelling: &str) -> u32 {
 
 #[test]
 fn repeated_includes_distinguish_items_and_preserve_nested_call_coordinates() {
-    let bump = super::SyncFrame::leaked();
+    let bump = crate::tests::retained();
     let (texts, names) = resolve_pkg("/tree/pkg/src/repeated.rs", SeenRoot::member("pkg").unwrap(), bump);
     let solved = names.krate(0);
     let mut files = solved.files.iter().enumerate().filter(|(_, file)| file.path == SHARED_PATH);
@@ -255,7 +254,7 @@ fn repeated_includes_distinguish_items_and_preserve_nested_call_coordinates() {
     let inner = byte_of(SHARED_PATH, "include!");
     let [(a, first), (b, second)] = ["a", "b"].map(|module| {
         let path = Written { kind: PathKind::Plain, segments: &[module, "outer"] };
-        let key = names.item_at(names.root(0), Namespace::Values, path, bump.alloc()).unwrap().def.key;
+        let key = names.item_at(names.root(0), Namespace::Values, path).unwrap().def.key;
         let place = names.place(key).unwrap();
         assert_eq!(names.key_at(place.krate, place.at, place.item), Some(key));
         let At::Expansion(call) = place.at else { panic!("expected an include expansion for {module}") };
@@ -274,10 +273,10 @@ fn repeated_includes_distinguish_items_and_preserve_nested_call_coordinates() {
     // Both child modules read the same path and outline entry, but each owns its file.
     let [(a_child, a_place), (b_child, b_place)] = ["a", "b"].map(|module| {
         let path = Written { kind: PathKind::Plain, segments: &[module, "child", "f"] };
-        let key = names.item_at(names.root(0), Namespace::Values, path, bump.alloc()).unwrap().def.key;
+        let key = names.item_at(names.root(0), Namespace::Values, path).unwrap().def.key;
         let place = names.place(key).unwrap();
         let At::File(file) = place.at else { panic!("expected an external file for {module}::child::f") };
-        assert_eq!(solved.files[idx(file)].path, CHILD_PATH);
+        assert_eq!(solved.files[(file as usize)].path, CHILD_PATH);
         assert_eq!(names.key_at(place.krate, place.at, place.item), Some(key));
         (key, place)
     });
@@ -310,7 +309,7 @@ fn nested_includes_follow_the_writing_file_across_package_boundaries() {
         (SeenRoot::git("pkg").unwrap(), GIT_DIRECT, GIT_GENERATED),
         (SeenRoot::member("pkg").unwrap(), MEMBER_DIRECT, MEMBER_GENERATED),
     ] {
-        let bump = super::SyncFrame::leaked();
+        let bump = crate::tests::retained();
         let (texts, names) = resolve_pkg("/tree/pkg/src/lib.rs", seen, bump);
         let modules = texts.modules.lock().unwrap();
         let deep = "/tree/pkg/src/sub/deep/d.rs";
@@ -322,7 +321,7 @@ fn nested_includes_follow_the_writing_file_across_package_boundaries() {
         let details = names.krate(0).files.iter().find(|file| file.path == "/tree/other/details.rs").unwrap();
         assert_eq!(details.shown, "../other/details.rs");
         if matches!(seen, SeenRoot::Git { .. }) {
-            let shown = texts.env.as_ref().unwrap().shown_file(details.shown, bump.alloc()).unwrap();
+            let shown = texts.env.as_ref().unwrap().shown_file(details.shown).unwrap();
             assert_eq!(shown.as_str(), "pkg-0.1.0/../other/details.rs");
         }
         let mut data = texts.data.lock().unwrap().clone();
@@ -337,7 +336,7 @@ fn nested_includes_follow_the_writing_file_across_package_boundaries() {
         for (path, spelling) in [(deep, r#"include!("expr/start.in")"#), (start, r#"include!("next.in")"#)] {
             let offset = byte_of(path, spelling);
             let src = solved.tables.calls.values().find(|src| {
-                src.name == "include" && src.loc.offset == offset && solved.files[(src.loc.file as usize)].path == path
+                src.name == "include" && src.loc.offset == offset && solved.files[src.loc.file as usize].path == path
             }).unwrap_or_else(|| panic!("missing call in {path} at {offset}"));
             let crate::nested_input::CallTokens::Expansion(input) = src.tokens else {
                 panic!("lost include tokens in {path} at {offset}");
@@ -351,7 +350,7 @@ fn nested_includes_follow_the_writing_file_across_package_boundaries() {
             assert!((0..column.len()).any(|i| column.mark(i).is_some()), "lost block marks in {path}");
         }
         let (&probe, src) = solved.tables.calls.iter().find(|(_, src)| src.name == "probe").unwrap();
-        assert_eq!(solved.files[idx(src.loc.file)].path, inc);
+        assert_eq!(solved.files[(src.loc.file as usize)].path, inc);
         let at = src.place.unwrap().text.unwrap();
         let At::Expansion(owner) = at else { panic!("probe! was written by include!") };
         assert_eq!(solved.expansions[&owner].made.unwrap().text, INC);

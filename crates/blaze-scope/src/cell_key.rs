@@ -18,12 +18,9 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_id::ItemKey;
 use blaze_ids::{ContentId, Domain, Hasher};
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
-use blaze_own::Int;
 use blaze_surface::Namespace;
+use alloc::vec::Vec;
 
-use crate::guarded::GuardedVec;
 
 /// The BLAKE3 domain of a cell key; its text names the schema, so a change of the recipe is a
 /// new domain and old reads simply miss.
@@ -63,7 +60,7 @@ pub(crate) fn tagged_digest(domain: &Domain, tag: u8, prefix: &[u8], payload: &[
 /// The key of the cell `(ns, name)`: the one function every names kind and the drive's `part`
 /// use.
 pub fn cell_key(ns: Namespace, name: &str) -> CellKey {
-    let id = tagged_digest(&CELL, ns.byte(), &name.len().widen_to::<u64>().to_le_bytes(), name.as_bytes());
+    let id = tagged_digest(&CELL, ns.byte(), &(name.len() as u64).to_le_bytes(), name.as_bytes());
     let mut out = [0u8; 16];
     out.copy_from_slice(&id.0[..16]);
     CellKey(out)
@@ -105,25 +102,25 @@ struct BindingRow {
 /// the name) and confirmed by comparing the three, so two reads that share a fingerprint stay
 /// two (chained by `next`). The key handed out is [`cell_key`]'s own, so every key, record and
 /// read list is byte-equal to what logging per lookup made (rule 25).
-pub struct BindingKeys<'a> {
+pub struct BindingKeys {
     /// Fingerprint -> the first row of that fingerprint.
-    heads: Map<u64, u32, FixedState, Alloc<'a>>,
-    rows: GuardedVec<'a, BindingRow>,
+    heads: Map<u64, u32, FixedState>,
+    rows: Vec<BindingRow>,
     /// Every distinct read's name, one after another.
-    names: GuardedVec<'a, u8>,
+    names: Vec<u8>,
     /// How many keys were derived ([`cell_key`] calls): one per distinct read.
     derived: u64,
     /// How many reads were asked, repeats too.
     asked: u64,
 }
 
-impl<'a> BindingKeys<'a> {
+impl<'a> BindingKeys {
     /// An empty memo in `alloc`; it allocates nothing until its first read.
-    pub fn new_in(alloc: Alloc<'a>) -> BindingKeys<'a> {
+    pub fn new_in() -> BindingKeys {
         BindingKeys {
-            heads: Map::with_hasher_in(FixedState::default(), alloc),
-            rows: GuardedVec::new_in(alloc),
-            names: GuardedVec::new_in(alloc),
+            heads: Map::with_hasher(FixedState::default()),
+            rows: Vec::new(),
+            names: Vec::new(),
             derived: 0,
             asked: 0,
         }
@@ -140,7 +137,7 @@ impl<'a> BindingKeys<'a> {
         let mut at = self.heads.get(&print).copied();
         let mut last: Option<u32> = None;
         while let Some(i) = at {
-            let row = &self.rows[(i as usize)];
+            let row = &self.rows[i as usize];
             let (s, e) = ((row.at as usize), (row.at as usize) + (row.len as usize));
             if row.module == module && row.ns == ns && &self.names[s..e] == name.as_bytes() {
                 return BindingKey { key: row.key, fresh: false };
@@ -159,7 +156,7 @@ impl<'a> BindingKeys<'a> {
         self.names.extend_from_slice(name.as_bytes());
         self.rows.push(BindingRow { module, ns, at: start, len, key, next: None });
         match last {
-            Some(prev) => self.rows[(prev as usize)].next = Some(slot),
+            Some(prev) => self.rows[prev as usize].next = Some(slot),
             None => {
                 self.heads.insert(print, slot);
             }

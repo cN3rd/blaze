@@ -10,11 +10,11 @@
 //! Expected: `test tests::rendered_int_dot::an_integer_before_a_dot_in_an_expansion_stays_an_integer ... ok`.
 
 use blaze_expand::{LitKind, TokenKind};
-use blaze_own::Alloc;
 use blaze_surface::{Namespace, PathKind};
 
 use super::entry::{Texts, input, resolved};
 use crate::names::Written;
+use alloc::string::String;
 
 const LIB: &str = "#![no_core]
 macro_rules! write_f { () => { pub fn f() -> u32 { 999.try_into() } } }
@@ -50,17 +50,16 @@ with_explicit_doc_attr!(missing_attr);
 
 static TEXTS: Texts = Texts(&[&[("/m/lib.rs", LIB)]]);
 
-fn item_stream(name: &str) -> (&'static str, blaze_expand::TokenStream<'static>) {
-    let alloc = Alloc::global();
+fn item_stream(name: &str) -> (&'static str, blaze_expand::TokenStream) {
     let crates = [input("m", "/m/lib.rs", &[])];
     let names = resolved(&crates, &TEXTS);
     let key = names
-        .item_at(names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, alloc)
+        .item_at(names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
         .unwrap_or_else(|e| panic!("`{name}`: {e}"))
         .def
         .key;
     let text = names.item_text(key).unwrap_or_else(|| panic!("`{name}` has no text")).text;
-    let stream = blaze_expand::lex(text, crate::Edition::E2021, alloc).unwrap_or_else(|e| panic!("`{text}` lexes: {e:?}"));
+    let stream = blaze_expand::lex(text, crate::Edition::E2021).unwrap_or_else(|e| panic!("`{text}` lexes: {e:?}"));
     (text, stream)
 }
 
@@ -94,12 +93,11 @@ fn a_saturated_255_hash_doc_comment_renders_as_lexable_string() {
         "saturated 255-hash doc literal should render as cooked Str in `{text}`, got {:?}",
         tokens.get(4).map(|t| t.kind)
     );
-    let alloc = stream.allocator();
     let mut rendered_lit = std::string::String::new();
     blaze_expand::write_token(&stream, &tokens[4], &mut rendered_lit);
-    let mut decoded = crate::guarded::GuardedString::new_in(alloc);
+    let mut decoded = String::new();
     assert!(blaze_expand::decode_str_literal(rendered_lit.as_str(), |ch| decoded.push(ch)), "rendered literal decodes");
-    let mut want = crate::guarded::GuardedString::new_in(alloc);
+    let mut want = String::new();
     want.push_str(" \"");
     for _ in 0..255 {
         want.push('#');
@@ -119,7 +117,6 @@ fn generated_macro_rules_preserves_doc_comment_provenance_in_matcher() {
                 names.root(0),
                 Namespace::Values,
                 Written { kind: PathKind::Plain, segments: &["missing_attr"] },
-                stream.allocator(),
             )
             .is_err(),
         "explicit #[doc = r\" attr\"] inside generated macro_rules! must still require matching doc input"

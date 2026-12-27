@@ -20,7 +20,6 @@ use std::vec::Vec;
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{CallRole, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -73,7 +72,7 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let text = match (call.kind, def.proc_name()) {
             (ProcKind::Derive, Some("Codec")) => "",
@@ -81,7 +80,7 @@ impl SourceTexts<'static> for WithRunner {
             (ProcKind::Attr, Some("visited")) => "#[codec(skip)] pub struct Seen;",
             _ => return Err(refused),
         };
-        Ok(super::procs::transparent_output(text, Reads::new_in(alloc), alloc))
+        Ok(super::procs::transparent_output(text, Reads::new()))
     }
 }
 
@@ -89,7 +88,7 @@ static FILES: WithRunner = WithRunner(&[&[("/user/lib.rs", USER)], &[("/macros/l
 
 /// The root's macro errors, as (path, why), sorted.
 fn macro_errors(names: &CrateNames<'_>) -> Vec<(String, Unresolved)> {
-    let errors = &names.done.get(&names.root).expect("the root is done").scope.0.errors;
+    let errors = &names.done.get(&names.root).expect("the root is done").scope.errors;
     let mut out: Vec<(String, Unresolved)> = errors
         .iter()
         .filter_map(|e| match e {
@@ -114,14 +113,13 @@ fn macro_errors(names: &CrateNames<'_>) -> Vec<(String, Unresolved)> {
 /// assertion fails.
 #[test]
 fn a_derive_helper_stays_inert_in_the_output_of_the_macro_that_took_its_item() {
-    let bump = super::SyncFrame::leaked();
-    let alloc = bump.alloc();
+    let bump = crate::tests::retained();
     let macros = input("macros", "/macros/lib.rs", &[]);
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..macros }];
     let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let user = names.krate(0);
-    let decls = &user.decls.get(&user.root).expect("the root is lowered").1.0;
+    let decls = &user.decls.get(&user.root).expect("the root is lowered").1;
     let visited: Vec<CallRole> =
         decls.calls.iter().filter(|c| c.kind == CallShape::Attr && c.path.segments.join("::") == "macros::visited").map(|c| c.role).collect();
     let calls: Vec<(CallShape, String, CallRole, Option<u32>, &str)> = decls
@@ -130,7 +128,7 @@ fn a_derive_helper_stays_inert_in_the_output_of_the_macro_that_took_its_item() {
         .map(|c| (c.kind, c.path.segments.join("::"), c.role, c.item, user.tables.calls.get(&c.call).map_or("", |s| s.input)))
         .collect();
     assert_eq!(visited, [CallRole::AfterDerive], "the path after the derive is one after-derive call: the root's calls {calls:?}; notes {:?}", names.notes(0));
-    let at = |ns: Namespace, segments: &'static [&'static str]| names.item_at(names.root(0), ns, Written { kind: PathKind::Plain, segments }, alloc);
+    let at = |ns: Namespace, segments: &'static [&'static str]| names.item_at(names.root(0), ns, Written { kind: PathKind::Plain, segments });
     assert!(at(Namespace::Types, &["Entry"]).is_ok(), "`Entry` is declared: errors {:?}; notes {:?}", macro_errors(user), names.notes(0));
     assert!(at(Namespace::Types, &["entry_tests"]).is_ok(), "`add_tests`' test module is declared");
     assert!(at(Namespace::Types, &["Seen"]).is_ok(), "`Seen` is declared: errors {:?}", macro_errors(user));

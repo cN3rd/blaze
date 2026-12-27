@@ -1,14 +1,13 @@
-//! Columnar encoding helpers for [`super::ItemsRecord`] tables over [`blaze_columns::enc`]
-//! and single-allocation [`blaze_own::cap::Soa`] column buffers (one `len`, one `capacity`, one
-//! backing block per table).
+//! Column buffers and encoding helpers for [`super::ItemsRecord`] over [`blaze_columns::enc`].
 //!
 //! Each columnar section starts with a fixed `[u32; K]` directory of sub-column byte lengths,
 //! followed by any fixed-width sorted key array (`count * 32` bytes) and the `K` encoded
 //! sub-columns end to end. A sub-column whose values are all equal to its default is omitted
 //! (length 0), so small crates and sparse fields pay zero bytes.
 
+use alloc::vec::Vec;
+
 use blaze_columns::enc::{IdView, IntPolicy, IntView, encode_ids, encode_ints};
-use blaze_own::Alloc;
 use blaze_surface::RecordBytes;
 
 use super::{ItemsRecordError, u32_of};
@@ -44,12 +43,45 @@ pub(super) fn id_col_bound(rows: usize) -> usize {
         .saturating_add(int_col_bound(rows))
 }
 
-// Tuple order is wire column order. Destructure each Soa::columns() once at the encoder.
-pub(super) type ItemCol = (u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64);
-pub(super) type MemberCol = (u64, u64, u64, u64, u64, u64);
-pub(super) type ImplCol = (u64, u64, u64, u64, u64, u64, u64, [u8; 32], [u8; 32]);
-pub(super) type BucketCol = (u64, [u8; 32], [u8; 32], u64);
-pub(super) type VariantCol = ([u8; 32], u64);
+macro_rules! columns {
+    ($table:ident { $($col:ident: $ty:ty),+ $(,)? }) => {
+        pub(super) struct $table {
+            $(pub(super) $col: Vec<$ty>,)+
+        }
+
+        impl $table {
+            pub(super) fn with_capacity(rows: usize) -> Self {
+                Self { $($col: Vec::with_capacity(rows),)+ }
+            }
+
+            pub(super) fn push(&mut self, ($($col,)+): ($($ty,)+)) {
+                $(self.$col.push($col);)+
+            }
+        }
+    };
+}
+
+columns! {
+    ItemCols {
+        modules: u64, codes: u64, outlines: u64, name_ats: u64, metas: u64, starts: u64, lens: u64,
+        header_starts: u64, header_lens: u64, impl_rows: u64, abi_ats: u64, abi_lens: u64,
+    }
+}
+columns! {
+    MemberCols { codes: u64, outlines: u64, name_ats: u64, metas: u64, starts: u64, lens: u64 }
+}
+columns! {
+    ImplCols {
+        modules: u64, trait_ats: u64, trait_lens: u64, self_ats: u64, self_lens: u64,
+        metas: u64, roots: u64, trait_roots: [u8; 32], self_roots: [u8; 32],
+    }
+}
+columns! {
+    BucketCols { metas: u64, trait_keys: [u8; 32], head_keys: [u8; 32], impl_rows: u64 }
+}
+columns! {
+    VariantCols { owners: [u8; 32], indices: u64 }
+}
 
 /// Appends an optional integer column: 0 bytes when every value equals `default`, else a
 /// constant-time [`IntView`] column under [`IntPolicy::CONSTANT`].
@@ -58,14 +90,13 @@ pub(super) fn encode_opt_u64(
     default: u64,
     what: &'static str,
     scratch: &mut alloc::vec::Vec<u8>,
-    out: &mut RecordBytes<'_>,
-    alloc: Alloc<'_>,
+    out: &mut RecordBytes,
 ) -> Result<u32, ItemsRecordError> {
     if values.iter().all(|&v| v == default) {
         return Ok(0);
     }
     scratch.clear();
-    let choice = encode_ints(values, IntPolicy::CONSTANT, scratch, alloc).map_err(|why| ItemsRecordError::Column { what, at: out.len(), why })?;
+    let choice = encode_ints(values, IntPolicy::CONSTANT, scratch).map_err(|why| ItemsRecordError::Column { what, at: out.len(), why })?;
     out.extend_from_slice(scratch.as_slice());
     u32_of(choice.bytes, what)
 }
@@ -76,20 +107,19 @@ pub(super) fn encode_opt_id(
     rows: &[[u8; 32]],
     what: &'static str,
     scratch: &mut alloc::vec::Vec<u8>,
-    out: &mut RecordBytes<'_>,
-    alloc: Alloc<'_>,
+    out: &mut RecordBytes,
 ) -> Result<u32, ItemsRecordError> {
     if rows.iter().all(|r| *r == ZERO_ID) {
         return Ok(0);
     }
     scratch.clear();
-    let written = encode_ids::<32>(rows, scratch, alloc).map_err(|why| ItemsRecordError::Column { what, at: out.len(), why })?;
+    let written = encode_ids::<32>(rows, scratch).map_err(|why| ItemsRecordError::Column { what, at: out.len(), why })?;
     out.extend_from_slice(scratch.as_slice());
     u32_of(written, what)
 }
 
 /// Fill the reserved header or column directory only if every word fits.
-pub(super) fn patch_dir<const K: usize>(out: &mut RecordBytes<'_>, dir_at: usize, words: [u32; K]) -> Result<(), ItemsRecordError> {
+pub(super) fn patch_dir<const K: usize>(out: &mut RecordBytes, dir_at: usize, words: [u32; K]) -> Result<(), ItemsRecordError> {
     let dir = K.checked_mul(4).and_then(|len| dir_at.checked_add(len))
         .and_then(|end| out.get_mut(dir_at..end))
         .ok_or(ItemsRecordError::Short { what: "items directory", at: dir_at })?;

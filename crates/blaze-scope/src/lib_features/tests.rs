@@ -9,7 +9,7 @@ use alloc::vec::Vec as StdVec;
 use crate::resolve::SourceTexts;
 use crate::task::Cfg;
 
-use super::{LibFeatures, LibFeaturesOpts, Listed, Scalar, ScanError, Vector};
+use super::{LibFeatures, Listed, Scalar, ScanError, Vector};
 
 /// A crate's files by absolute path.
 struct Files(&'static [(&'static str, &'static str)]);
@@ -87,11 +87,11 @@ static FILES: &[(&str, &str)] = &[
     ("/1/std/src/docs.rs", DOCS),
 ];
 
-fn listed<'a>(files: &'static [(&'static str, &'static str)], atoms: &[(&'static str, Option<&'static str>)], alloc: blaze_own::Alloc<'a>) -> Result<Listed<'static, 'a>, ScanError<'a>> {
-    let cfg = Cfg::from_atoms(atoms, alloc.clone());
-    let mut features = LibFeatures::new(LibFeaturesOpts { alloc: alloc.clone() });
+fn listed(files: &'static [(&'static str, &'static str)], atoms: &[(&'static str, Option<&'static str>)]) -> Result<Listed<'static>, ScanError> {
+    let cfg = Cfg::from_atoms(atoms);
+    let mut features = LibFeatures::new();
     features.scan(&Files(files), 0, files[0].0, &cfg)?;
-    Ok(features.listed(alloc))
+    Ok(features.listed())
 }
 
 const WASM: &[(&str, Option<&str>)] = &[("target_env", Some("p1")), ("target_family", Some("wasm")), ("target_os", Some("wasi"))];
@@ -105,12 +105,11 @@ const MAC: &[(&str, Option<&str>)] = &[("target_family", Some("unix")), ("target
 /// Control: take the `cfg_select!` arm whatever its predicate and the host declares `wasi_ext`.
 #[test]
 fn lib_features_follow_each_targets_cfg() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let wasm = listed(FILES, WASM, alloc.clone()).expect("the wasm listing");
+    let wasm = listed(FILES, WASM).expect("the wasm listing");
     assert_eq!(&wasm.declared[..], &["by_path", "field_f", "from_include", "in_impl", "rust1", "wasi_ext"]);
     assert_eq!(&wasm.mentioned[..], &["in_macro"]);
     assert_eq!(wasm.files, 6);
-    let mac = listed(FILES, MAC, alloc.clone()).expect("the host listing");
+    let mac = listed(FILES, MAC).expect("the host listing");
     assert_eq!(&mac.declared[..], &["by_path", "field_f", "from_include", "in_impl", "rust1", "unix_only"]);
     assert_eq!(&mac.mentioned[..], &["in_macro"]);
     assert_eq!(mac.files, 4, "os/wasi is not read for the host");
@@ -122,18 +121,17 @@ fn lib_features_follow_each_targets_cfg() {
 /// Prints "lib_features: missing and unfollowed refused".
 #[test]
 fn lib_features_refuse_what_could_hide_a_file() {
-    let alloc = blaze_own::testing::heap().alloc();
     static MISSING: &[(&str, &str)] = &[("/1/c/src/lib.rs", "pub mod nowhere;\n")];
-    match listed(MISSING, MAC, alloc.clone()) {
+    match listed(MISSING, MAC) {
         Err(ScanError::Missing { path }) => assert_eq!(path.as_str(), "/1/c/src/nowhere/mod.rs"),
         other => panic!("not refused as missing: {other:?}"),
     }
     static HIDDEN: &[(&str, &str)] = &[("/1/c/src/lib.rs", "wrap! { pub mod hidden; }\n")];
-    assert!(matches!(listed(HIDDEN, MAC, alloc.clone()), Err(ScanError::Unfollowed { at: 22, .. })));
+    assert!(matches!(listed(HIDDEN, MAC), Err(ScanError::Unfollowed { at: 22, .. })));
     static OFF: &[(&str, &str)] = &[("/1/c/src/lib.rs", "#[cfg(windows)]\nmod nowhere;\n")];
-    assert!(listed(OFF, MAC, alloc.clone()).is_ok(), "an item that is off is not read");
+    assert!(listed(OFF, MAC).is_ok(), "an item that is off is not read");
     static OFF_FILE: &[(&str, &str)] = &[("/1/c/src/lib.rs", "#![cfg(windows)]\nmod nowhere;\n")];
-    assert!(listed(OFF_FILE, MAC, alloc).is_ok(), "a module whose own cfg is off is not read");
+    assert!(listed(OFF_FILE, MAC).is_ok(), "a module whose own cfg is off is not read");
     println!("lib_features: missing and unfollowed refused");
 }
 
@@ -144,7 +142,6 @@ fn lib_features_refuse_what_could_hide_a_file() {
 /// Control: walk every branch and the host reads `wasm.rs`, which the fixture lacks (Missing).
 #[test]
 fn lib_features_follow_cfg_if() {
-    let alloc = blaze_own::testing::heap().alloc();
     static CFG_IF: &[(&str, &str)] = &[
         (
             "/1/b/src/lib.rs",
@@ -152,11 +149,11 @@ fn lib_features_follow_cfg_if() {
         ),
         ("/1/b/src/unix.rs", "#[unstable(feature = \"unix_trace\", issue = \"none\")]\npub fn t() {}\n"),
     ];
-    let mac = listed(CFG_IF, MAC, alloc.clone()).expect("the host listing");
+    let mac = listed(CFG_IF, MAC).expect("the host listing");
     assert_eq!(&mac.declared[..], &["unix_trace"]);
     assert_eq!(mac.files, 2);
     static ODD: &[(&str, &str)] = &[("/1/b/src/lib.rs", "cfg_if! { mod hidden; }\n")];
-    assert!(matches!(listed(ODD, MAC, alloc), Err(ScanError::Unfollowed { at: 10, .. })));
+    assert!(matches!(listed(ODD, MAC), Err(ScanError::Unfollowed { at: 10, .. })));
     println!("lib_features: cfg_if followed");
 }
 
@@ -182,11 +179,10 @@ impl SourceTexts<'static> for Disk {
 /// Control: drop `cfg_if!` from the walk and std's `backtrace` is refused (`Unfollowed`).
 #[test]
 fn lib_features_of_the_pinned_library() {
-    let alloc = blaze_own::testing::heap().alloc();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let cache = std::env::var_os("CARGO_TARGET_DIR").map(std::path::PathBuf::from)
         .unwrap_or_else(|| root.join("target")).join("test-rust-src-cache");
-    let library = blaze_cli_source::toolchain::library::materialize(&root, &cache, true)
+    let library = blaze_toolchain::source::materialize(&root, &cache, true)
         .expect("materialize pinned Rust library");
     let library = StdString::leak(library.to_string_lossy().into_owned());
     let mut shared: StdVec<(&'static str, Option<&'static str>)> = StdVec::new();
@@ -201,15 +197,15 @@ fn lib_features_of_the_pinned_library() {
     let mut mac = shared;
     mac.extend([("target_arch", Some("aarch64")), ("target_os", Some("macos")), ("target_env", Some("")), ("target_family", Some("unix")), ("unix", None), ("target_pointer_width", Some("64")), ("target_vendor", Some("apple")), ("target_abi", Some("")), ("target_has_atomic", Some("128")), ("target_feature", Some("neon")), ("target_thread_local", None)]);
     for (name, atoms, wasi) in [("wasm32-wasip1", &wasm, true), ("aarch64-apple-darwin", &mac, false)] {
-        let cfg = Cfg::from_atoms(atoms, alloc.clone());
-        let mut features = LibFeatures::new(LibFeaturesOpts { alloc: alloc.clone() });
+        let cfg = Cfg::from_atoms(atoms);
+        let mut features = LibFeatures::new();
         for krate in ["core", "alloc", "std", "std_detect", "unwind", "panic_unwind", "panic_abort"] {
             let root = StdString::leak(std::format!("{library}/{krate}/src/lib.rs"));
             if let Err(error) = features.scan(&Disk, 0, root, &cfg) {
                 panic!("{name}: {krate}: {error}");
             }
         }
-        let listed = features.listed(alloc.clone());
+        let listed = features.listed();
         assert_eq!(listed.declared.binary_search(&"wasi_ext").is_ok(), wasi, "{name}: wasi_ext");
         for known in ["rust1", "core_c_str", "core_ffi_c", "alloc_c_string", "alloc_ffi", "error_in_core"] {
             assert!(listed.declared.binary_search(&known).is_ok(), "{name}: {known} not declared");
@@ -222,22 +218,22 @@ fn lib_features_of_the_pinned_library() {
 /// under the host's cfg lists the same by both searches. Prints the files.
 #[test]
 fn vector_scans_the_library_as_scalar() {
-    let alloc = blaze_own::testing::heap().alloc();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let cache = std::env::var_os("CARGO_TARGET_DIR").map(std::path::PathBuf::from)
         .unwrap_or_else(|| root.join("target")).join("test-rust-src-cache");
-    let library = blaze_cli_source::toolchain::library::materialize(&root, &cache, true)
+    let library = blaze_toolchain::source::materialize(&root, &cache, true)
         .expect("materialize pinned Rust library");
     let library = StdString::leak(library.to_string_lossy().into_owned());
     let atoms: &[(&str, Option<&str>)] = &[("target_arch", Some("aarch64")), ("target_os", Some("macos")), ("target_family", Some("unix")), ("unix", None), ("target_pointer_width", Some("64")), ("target_endian", Some("little")), ("panic", Some("unwind"))];
-    let cfg = Cfg::from_atoms(atoms, alloc);
-    let mut by_scalar = LibFeatures::new(LibFeaturesOpts { alloc });
-    let mut by_vector = LibFeatures::new(LibFeaturesOpts { alloc });
+    let cfg = Cfg::from_atoms(atoms);
+    let mut by_scalar = LibFeatures::new();
+    let mut by_vector = LibFeatures::new();
     for krate in ["core", "alloc", "std", "std_detect", "unwind", "panic_unwind", "panic_abort"] {
         let root = StdString::leak(std::format!("{library}/{krate}/src/lib.rs"));
         let scalar = by_scalar.scan_by::<Scalar, _>(&Disk, 0, root, &cfg);
         let vector = by_vector.scan_by::<Vector, _>(&Disk, 0, root, &cfg);
-        assert_eq!(vector.map(|()| by_vector.listed(alloc)), scalar.map(|()| by_scalar.listed(alloc)), "{krate}");
+        let columns = |Listed { declared, mentioned, files }| (declared, mentioned, files);
+        assert_eq!(vector.map(|()| columns(by_vector.listed())), scalar.map(|()| columns(by_scalar.listed())), "{krate}");
     }
-    println!("lib_features: library/ lists the same by both searches, {} files", by_vector.listed(alloc).files);
+    println!("lib_features: library/ lists the same by both searches, {} files", by_vector.listed().files);
 }

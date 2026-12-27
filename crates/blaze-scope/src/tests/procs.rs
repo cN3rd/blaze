@@ -14,7 +14,6 @@ use std::vec::Vec;
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads, TokenOrigin, Transparency, lex};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{DefKind, Edition, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -25,10 +24,10 @@ use crate::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
 use crate::task::{ProcExport, Serial};
 
 /// Each token written by a fixture has call-site hygiene.
-pub(super) fn transparent_output<'a>(text: &str, reads: Reads, alloc: Alloc<'a>) -> Produced<'a> {
-    let tokens = lex(text, Edition::E2021, alloc).expect("proc macro fixture output must lex");
-    { let alloc = tokens.allocator();
-        let mut origins = blaze_expand::GuardedVec::empty(alloc);
+pub(super) fn transparent_output<'a>(text: &str, reads: Reads) -> Produced {
+    let tokens = lex(text, Edition::E2021).expect("proc macro fixture output must lex");
+    {
+        let mut origins = blaze_expand::GuardedVec::empty();
         for _ in tokens.tokens() {
             origins.push(TokenOrigin::Made(Transparency::Transparent));
         }
@@ -36,15 +35,15 @@ pub(super) fn transparent_output<'a>(text: &str, reads: Reads, alloc: Alloc<'a>)
             tokens,
             origins,
             reads,
-            diagnostics: blaze_expand::GuardedVec::empty(alloc),
-            text: blaze_expand::GuardedVec::empty(alloc),
+            diagnostics: blaze_expand::GuardedVec::empty(),
+            text: blaze_expand::GuardedVec::empty(),
         }
     }
 }
 
 /// Crates resolved with no sysroot, one thread, from `sources`.
 fn resolved<S: SourceTexts<'static>>(crates: &[CrateInput<'static>], sources: &'static S) -> Names<'static> {
-    resolve_crates(crates, Sysroot::default(), sources, &Serial, super::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+    resolve_crates(crates, Sysroot::default(), sources, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 /// The proc-macro crate: one macro of each kind.
@@ -95,7 +94,7 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 2).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let text = match (call.kind, def.proc_name()) {
             (ProcKind::Derive, Some("Show")) => "impl Show for Point {}",
@@ -104,7 +103,7 @@ impl SourceTexts<'static> for WithRunner {
             (ProcKind::FnLike, Some("sol")) => "pub struct Sol;",
             _ => return Err(refused),
         };
-        Ok(transparent_output(text, Reads::new_in(alloc), alloc))
+        Ok(transparent_output(text, Reads::new()))
     }
 }
 
@@ -124,10 +123,8 @@ fn crates() -> [CrateInput<'static>; 3] {
 fn proc_macros_are_declared_with_their_shapes_and_run_through_the_runner() {
     let crates = crates();
     let names = resolved(&crates, &FILES);
-    let heap = blaze_own::testing::heap();
-    let g = heap.alloc();
     let at = |krate: usize, ns: Namespace, segments: &'static [&'static str]| {
-        names.item_at(names.root(krate), ns, Written { kind: PathKind::Plain, segments }, g)
+        names.item_at(names.root(krate), ns, Written { kind: PathKind::Plain, segments })
     };
     // Declared in the macro crate's root, each with the one shape its attribute gives.
     let shape = |name: &'static [&'static str]| at(2, Namespace::Macros, name).expect("declared macro").def.kind;
@@ -145,7 +142,7 @@ fn proc_macros_are_declared_with_their_shapes_and_run_through_the_runner() {
 
     let user = names.krate(0);
     let root = names.root(0);
-    let report = || format!("notes {:?}; errors {:?}", names.notes(0), user.done.get(&root).map(|d| &d.scope.0.errors));
+    let report = || format!("notes {:?}; errors {:?}", names.notes(0), user.done.get(&root).map(|d| &d.scope.errors));
     // The derive, found through `use dep::Show`, writes its impl; `#[show]` is its helper.
     let headers: Vec<&str> = user.tables.impls.iter().map(|i| i.header).collect();
     assert!(headers.iter().any(|h| h.contains("Show") && h.contains("Point")), "the derive's impl: {headers:?}; {}", report());
@@ -155,7 +152,7 @@ fn proc_macros_are_declared_with_their_shapes_and_run_through_the_runner() {
     // The function-like call at item position declares what it writes.
     assert!(at(0, Namespace::Types, &["Made"]).is_ok(), "the call's output: {}", report());
     // A function-like macro used as a derive is a typed finding naming it.
-    let errors = &user.done.get(&root).expect("the root is done").scope.0.errors;
+    let errors = &user.done.get(&root).expect("the root is done").scope.errors;
     let wrong = errors.iter().any(|e| {
         matches!(e, crate::ScopeError::Macro { path, why: crate::Unresolved::WrongMacroKind, .. } if path.segments.join("::") == "macros::make")
     });
@@ -170,10 +167,8 @@ fn proc_macros_are_declared_with_their_shapes_and_run_through_the_runner() {
 fn a_proc_macro_under_another_attribute_macro_is_declared_and_runs() {
     let crates = crates();
     let names = resolved(&crates, &FILES);
-    let heap = blaze_own::testing::heap();
-    let g = heap.alloc();
     let at = |krate: usize, ns: Namespace, segments: &'static [&'static str]| {
-        names.item_at(names.root(krate), ns, Written { kind: PathKind::Plain, segments }, g)
+        names.item_at(names.root(krate), ns, Written { kind: PathKind::Plain, segments })
     };
     let sol = at(2, Namespace::Macros, &["sol"]).unwrap_or_else(|e| panic!("`sol`, under `#[proc_macro_error]`: {e}; notes {:?}", names.notes(2)));
     assert_eq!(sol.def.kind, DefKind::Macro(crate::MacroShapes::FN_LIKE));
@@ -218,10 +213,8 @@ pub struct Point;
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
     let names = resolved(&crates, &LISTED);
-    let heap = blaze_own::testing::heap();
-    let g = heap.alloc();
     let at = |krate: usize, ns: Namespace, segments: &'static [&'static str]| {
-        names.item_at(names.root(krate), ns, Written { kind: PathKind::Plain, segments }, g)
+        names.item_at(names.root(krate), ns, Written { kind: PathKind::Plain, segments })
     };
     let derive = at(1, Namespace::Macros, &["DerSequence"]).unwrap_or_else(|e| panic!("the module's derive: {e}; notes {:?}", names.notes(1)));
     assert_eq!(derive.def.kind, DefKind::Macro(crate::MacroShapes::DERIVE));
@@ -267,7 +260,7 @@ fn a_proc_macro_without_a_runner_resolves_and_is_not_run() {
     }).collect();
     without_runner.sort_unstable();
     assert_eq!(without_runner, ["Show", "make", "replace", "sol"], "each call is noted: {notes:?}");
-    let errors = &user.done.get(&names.root(0)).expect("the root is done").scope.0.errors;
+    let errors = &user.done.get(&names.root(0)).expect("the root is done").scope.errors;
     assert!(
         !errors.iter().any(|e| matches!(e, crate::ScopeError::Macro { why: crate::Unresolved::NotFound, .. })),
         "every proc-macro path resolves: {errors:?}"
@@ -310,7 +303,7 @@ pub fn own() {}
         fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
             (krate == 1).then_some(RUNNER)
         }
-        fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+        fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
             let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
             let has_ident = |needle: &str| (0..call.input.tokens().len()).any(|i| call.input.text_at(i) == needle);
             let text = match (call.kind, def.proc_name()) {
@@ -322,7 +315,7 @@ pub fn own() {}
                 }
                 _ => return Err(refused),
             };
-            Ok(transparent_output(text, Reads::new_in(alloc), alloc))
+            Ok(transparent_output(text, Reads::new()))
         }
     }
 
@@ -358,8 +351,8 @@ pub fn own() {}
         );
     }
 
-    let g = super::SyncFrame::leaked();
-    let encoded = crate::items_record::encode(user, g.alloc()).expect("items encode");
+    let g = crate::tests::retained();
+    let encoded = crate::items_record::encode(user).expect("items encode");
     let aligned = crate::resolve::aligned(&encoded, g);
     let record = super::items_record::one_file(aligned, USER_SRC, g);
     for target in ["versioned_libunwind", "versioned_libunwind_nested"] {
@@ -394,7 +387,7 @@ fn helper() {
 
     struct BodiesPar;
     impl Par for BodiesPar {
-        fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut crate::guarded::GuardedVec<'_, T>) {
+        fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
             Serial.map(n, f, out);
         }
         fn block_scopes(&self) -> BlockScopes {
@@ -434,13 +427,13 @@ fn helper() {
 
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let pm = CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) };
-    let bump = super::SyncFrame::leaked();
+    let bump = crate::tests::retained();
     let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None };
     let names = resolve_crates(&[pm], sysroot, &LoadedSources, &BodiesPar, bump).expect("crate solve with loaded exports");
     let c = names.krate(0);
     let body = *c.bodies.first().expect("helper() must be held under BlockScopes::Bodies");
-    let deps = BodyDeps::of_names(&names, 0, bump.alloc());
-    let prepares = Prepares::new_in(bump);
+    let deps = BodyDeps::of_names(&names, 0);
+    let prepares = &Prepares::new();
 
     // Positive control: loaded module exports solve cleanly.
     solve_held_body(c, &deps, &pm, 0, body, &LoadedSources, prepares, bump)

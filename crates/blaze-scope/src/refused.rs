@@ -13,15 +13,13 @@
 //! build could not answer names the variable; any other refusal names the macro, the crate's
 //! notes (`NamesNote::Expand`) holding the whole reason.
 
-use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 
 use blaze_expand::{ExpandCx, HostAsk, HostError, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 use blaze_surface::{RefusedWhy, ScopeError};
 
 use crate::resolve::Expansion;
@@ -60,17 +58,17 @@ impl<'a> Refused<'a> {
 /// on), so it is that expansion's cause.
 pub(crate) struct EnvRefusal<'a> {
     first: Cell<Option<&'a str>>,
-    alloc: Bump<'a>,
+    alloc: &'a ScopeStorage<'a>,
 }
 
 impl<'a> EnvRefusal<'a> {
-    pub(crate) fn new_in(alloc: Bump<'a>) -> EnvRefusal<'a> {
+    pub(crate) fn new_in(alloc: &'a ScopeStorage<'a>) -> EnvRefusal<'a> {
         EnvRefusal { first: Cell::new(None), alloc }
     }
 
     fn note(&self, name: &str) {
         if self.first.get().is_none() {
-            let kept: &'a str = self.alloc.alloc_str(name);
+            let kept: &'a str = self.alloc.texts.push_get(alloc::string::String::from(name));
             self.first.set(Some(kept));
         }
     }
@@ -110,7 +108,7 @@ impl<C: ExpandCx> ExpandCx for Watched<'_, '_, C> {
         answer
     }
 
-    fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, predicate: &TokenStream) -> Result<bool, HostError> {
         self.inner.cfg(predicate)
     }
 
@@ -132,8 +130,8 @@ impl<C: ExpandCx> ExpandCx for Watched<'_, '_, C> {
         self.inner.place_of_call(what, call)
     }
 
-    fn run_proc_macro<'b>(&self, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
-        self.inner.run_proc_macro(def, call, alloc)
+    fn run_proc_macro<'b>(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+        self.inner.run_proc_macro(def, call)
     }
 }
 
@@ -142,9 +140,8 @@ impl<C: ExpandCx> ExpandCx for Watched<'_, '_, C> {
 /// reaches the scope). A call whose module has no scope here (no call the lowering knows) is
 /// written nowhere: its `NamesNote::Expand` names it.
 pub(crate) fn write_refused<'a>(
-    done: &mut HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
-    expansions: &HashMap<ItemKey, Expansion<'a>, foldhash::fast::FixedState, Alloc<'a>>,
-    alloc: Alloc<'a>,
+    done: &mut HashMap<ItemKey, Resolved<&'a str>, foldhash::fast::FixedState>,
+    expansions: &HashMap<ItemKey, Expansion<'a>, foldhash::fast::FixedState>,
 ) {
     let mut refused = Vec::new();
     refused.extend(expansions.iter().filter_map(|(call, e)| e.refused().map(|r| (*call, r))));
@@ -153,7 +150,7 @@ pub(crate) fn write_refused<'a>(
         let Some(module) = r.module else { continue };
         if let Some(scope) = done.get_mut(&module) {
             { 
-                scope.scope.0.errors.push(ScopeError::Refused { call: *call, name: r.name, why: r.why });
+                scope.scope.errors.push(ScopeError::Refused { call: *call, name: r.name, why: r.why });
             }
         }
     }

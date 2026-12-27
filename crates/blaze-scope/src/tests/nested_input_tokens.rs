@@ -15,8 +15,6 @@ use blaze_expand::{
     Spacing, TokenKind, TokenStream, call_key, expand, lex, lex_inside,
 };
 use blaze_id::{ContentId, CrateItemKey};
-use crate::guarded::{GuardedString, GuardedVec};
-use blaze_own::Alloc;
 use core::fmt::Write;
 use blaze_surface::{ItemIndex, Namespace, PathKind};
 use blaze_zir::file_items::{Outline, outline, outline_tokens};
@@ -25,9 +23,11 @@ use super::entry::{Texts, input, resolved};
 use crate::names::Written;
 use crate::nested_input::{ExpansionTokens, InputCut};
 use crate::resolve::{TokenRecorder, render_with};
+use alloc::string::String;
+use alloc::vec::Vec;
 
-fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn heap() -> &'static crate::resolve::ScopeStorage<'static> {
+    crate::tests::retained()
 }
 
 /// The objc2 shape: `a!` hands `$crate::inner` to `b!` as a `path`, `b!` calls it.
@@ -66,16 +66,15 @@ dep::a!();
 static DEEP: Texts = Texts(&[&[("/user/lib.rs", DEEP_USER)], &[("/dep/lib.rs", DEEP_DEP)]]);
 
 /// Where `name` written in the user crate's root resolves: the defining crate's index.
-fn declared_in(texts: &'static Texts, name: &'static str) -> Result<usize, GuardedString<'static>> {
+fn declared_in(texts: &'static Texts, name: &'static str) -> Result<usize, String> {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, texts);
     let segments = &[name];
-    let alloc = heap();
     names
-        .item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments }, alloc)
+        .item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments })
         .map(|at| at.krate)
         .map_err(|e| {
-            let mut message = GuardedString::new_in(alloc);
+            let mut message = String::new();
             write!(message, "{e:?}; notes {:?}", names.notes(0)).expect("format name lookup failure");
             message
         })
@@ -110,7 +109,7 @@ impl ExpandCx for NoHost {
         Err(HostError { ask: HostAsk::Env, why: HostWhy::Refused })
     }
 
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
         Err(HostError { ask: HostAsk::Cfg, why: HostWhy::Refused })
     }
 
@@ -122,7 +121,7 @@ impl ExpandCx for NoHost {
         Ok(Place::Number(1))
     }
 
-    fn run_proc_macro<'a>(&self, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>) -> Result<Produced<'a>, HostError> {
+    fn run_proc_macro<'a>(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused })
     }
 }
@@ -146,19 +145,18 @@ fn token_place(start: usize, end: usize, token: usize) -> (u32, u32, u32) {
 /// expansion rendered as `expand_decls` renders it, its tokens sealed with the call's key, and
 /// the nested call's input as [`ExpansionTokens::input`] cuts it (with that key and the
 /// text between the nested call's braces).
-fn nested_input_of_def_site_name() -> (TokenStream<'static>, ContentId, GuardedString<'static>, GuardedVec<'static, Option<u32>>) {
-    let alloc = heap();
-    let body = lex("() => { b!{ (Hidden) } };", Edition::E2021, alloc).expect("the body lexes");
+fn nested_input_of_def_site_name() -> (TokenStream, ContentId, String, Vec<Option<u32>>) {
+    let body = lex("() => { b!{ (Hidden) } };", Edition::E2021).expect("the body lexes");
     let at = DefAt { site: DefSite { krate: DEP_KEY, module: None }, edition: Edition::E2021, export: Export::Exported, local_inner: LocalInner::No, transparency: None };
     let def = MacroDefinition::rules(body, at);
-    let input = lex_inside("", Edition::E2021, alloc).expect("the input lexes");
+    let input = lex_inside("", Edition::E2021).expect("the input lexes");
     let call = Call::fn_like(&input, site());
-    let expansion = match expand(&def, &call, &NoHost, alloc).expect("the call expands") {
+    let expansion = match expand(&def, &call, &NoHost).expect("the call expands") {
         Expanded::Expansion(expansion) => expansion,
         Expanded::NeedsExpanded(_) => panic!("the call is not eager"),
     };
-    let mut places: GuardedVec<'static, (u32, u32, u32)> = GuardedVec::new_in(alloc);
-    let mut words: GuardedVec<'static, Option<u32>> = GuardedVec::new_in(alloc);
+    let mut places: Vec<(u32, u32, u32)> = Vec::new();
+    let mut words: Vec<Option<u32>> = Vec::new();
     let text = render_with(
         &expansion.tokens,
         Some(USER_KEY),
@@ -166,7 +164,6 @@ fn nested_input_of_def_site_name() -> (TokenStream<'static>, ContentId, GuardedS
         &mut |token, start, end, _| places.push(token_place(start, end, token)),
         Some(&mut words),
         None,
-        alloc,
     )
     .expect("the expansion renders");
     let key = call_key(&def, &call).0;
@@ -176,8 +173,8 @@ fn nested_input_of_def_site_name() -> (TokenStream<'static>, ContentId, GuardedS
     let (open, close) = (text.find('{').expect("the nested call's brace"), text.rfind('}').expect("its close"));
     let inside = &text[open + 1..close];
     let nested = tokens.input(inside, InputCut::Inside).expect("the nested input is a range of the expansion's tokens");
-    let written = nested.written(alloc);
-    (nested.copy_in(alloc).expect("the range copies"), key, GuardedString::from_str_in(inside, alloc), written)
+    let written = nested.written();
+    (nested.copy_in().expect("the range copies"), key, String::from(inside), written)
 }
 
 /// Rule: a definition-site name (`Hidden`, written in `m!`'s body) passed through the nested
@@ -193,7 +190,7 @@ fn a_def_site_name_through_a_nested_call_keeps_its_hygiene() {
     assert_eq!(mark.site.krate, DEP_KEY, "the mark is the definition's");
     assert_eq!(mark.of, MarkOf::Outer(key), "the outer expansion's own mark is sealed with its call's key");
     assert_eq!(written.as_slice(), &[Some(0), Some(1), Some(2)], "the input's tokens indexed as written");
-    let lexed = lex_inside(&inside, Edition::E2021, heap()).expect("the text lexes");
+    let lexed = lex_inside(&inside, Edition::E2021).expect("the text lexes");
     let again = (0..lexed.len()).find(|&i| lexed.text_at(i) == "Hidden").expect("the text holds `Hidden`");
     assert!(lexed.hygiene(lexed.tokens()[again].ctx).mark.is_none(), "control: the lexed text has lost the mark");
 }
@@ -204,10 +201,10 @@ fn a_def_site_name_through_a_nested_call_keeps_its_hygiene() {
 #[test]
 fn equal_input_text_with_different_contexts_is_two_keys() {
     let (copy, _, inside, _) = nested_input_of_def_site_name();
-    let lexed = lex_inside(&inside, Edition::E2021, heap()).expect("the text lexes");
+    let lexed = lex_inside(&inside, Edition::E2021).expect("the text lexes");
     assert!((0..copy.len()).map(|i| copy.text_at(i)).eq((0..lexed.len()).map(|i| lexed.text_at(i))),
         "the two inputs have equal text");
-    let body = lex("($($t:tt)*) => {};", Edition::E2021, heap()).expect("the body lexes");
+    let body = lex("($($t:tt)*) => {};", Edition::E2021).expect("the body lexes");
     let at = DefAt { site: DefSite { krate: USER_KEY, module: None }, edition: Edition::E2021, export: Export::Local, local_inner: LocalInner::No, transparency: None };
     let def = MacroDefinition::rules(body, at);
     let marked = call_key(&def, &Call::fn_like(&copy, site()));
@@ -254,17 +251,15 @@ fn assert_outlines_identical(from_tokens: &Outline, from_text: &Outline, ctx: &s
 
 /// Renders `stream` with [`TokenRecorder`], verifies `expect_recorded`, and when recorded asserts
 /// `outline_tokens(rendered, cols, edition, alloc) == outline(rendered, edition, alloc)`.
-fn check_recorded_oracle(stream: &TokenStream<'_>, edition: Edition, expect_recorded: bool, ctx: &str) {
-    let alloc = heap();
-    let mut rec = TokenRecorder::with_capacity_in(stream.len(), edition, alloc);
+fn check_recorded_oracle(stream: &TokenStream, edition: Edition, expect_recorded: bool, ctx: &str) {
+    let mut rec = TokenRecorder::with_capacity_in(stream.len(), edition);
     let rendered = render_with(
         stream,
         Some(USER_KEY),
         |_| Some(DEP_KEY),
         &mut |_, _, _, _| {},
-        Option::<&mut GuardedVec<'_, Option<u32>>>::None,
+        Option::<&mut Vec<Option<u32>>>::None,
         Some(&mut rec),
-        alloc,
     )
     .expect("render succeeds");
     let cols = rec.finish(rendered.as_str());
@@ -274,49 +269,47 @@ fn check_recorded_oracle(stream: &TokenStream<'_>, edition: Edition, expect_reco
         "{ctx} ({edition:?}): expected recorded={expect_recorded}, rendered={rendered:?}"
     );
     if let Some(cols) = cols {
-        let from_tokens = outline_tokens(rendered.as_str(), &cols, edition, alloc)
+        let from_tokens = outline_tokens(rendered.as_str(), &cols, edition)
             .unwrap_or_else(|e| panic!("{ctx} ({edition:?}): outline_tokens refused: {e}"));
-        let from_text = outline(rendered.as_str(), edition, alloc);
+        let from_text = outline(rendered.as_str(), edition);
         assert_outlines_identical(&from_tokens, &from_text, ctx);
     }
 }
 
 #[test]
 fn nested_input_indexes_follow_the_rendered_negative_literal_and_dollar_punctuation() {
-    let alloc = heap();
     let edition = Edition::E2021;
     let root = Ctx::root(edition);
-    let mut stream = TokenStream::new_in(alloc);
+    let mut stream = TokenStream::new();
     stream.open(Delim::Paren, root).unwrap();
     stream.literal(LitKind::Integer, "-1i32", 3, root).unwrap();
     stream.punct(',', Spacing::Alone, root).unwrap();
     stream.punct('$', Spacing::Alone, root).unwrap();
     stream.literal(LitKind::Str, "crate", 0, root).unwrap();
     stream.close(Delim::Paren, root).unwrap();
-    let mut places = GuardedVec::new_in(alloc);
-    let mut words = GuardedVec::new_in(alloc);
+    let mut places = Vec::new();
+    let mut words = Vec::new();
     let text = render_with(
         &stream, Some(USER_KEY), |_| Some(DEP_KEY),
         &mut |at, start, end, krate| {
             assert!(krate.is_none());
             places.push(token_place(start, end, at));
         },
-        Some(&mut words), None, alloc,
+        Some(&mut words), None,
     ).expect("the stream renders");
     let tokens = ExpansionTokens { stream: &stream, text: &text, places: &places, words: &words };
     let inside = &text[1..text.len() - 1];
     let input = tokens.input(inside, InputCut::Inside).expect("the parentheses delimit the input");
-    assert_eq!(input.written(alloc).as_slice(), &[Some(0), Some(2), Some(3), Some(4)]);
-    let written = lex_inside(inside, edition, alloc).expect("the rendered input lexes");
+    assert_eq!(input.written().as_slice(), &[Some(0), Some(2), Some(3), Some(4)]);
+    let written = lex_inside(inside, edition).expect("the rendered input lexes");
     assert!((0..written.len()).map(|at| written.text_at(at)).eq(["", "1i32", "", "", "crate"]));
     assert!(matches!(written.tokens()[3].kind, TokenKind::Punct { char: '$', .. }));
     assert!(matches!(written.tokens()[4].kind, TokenKind::Literal { kind: LitKind::Str, .. }));
 }
 
 /// Expands `macro_rules! m { $body }` with `input` in `edition`, returning the expanded stream.
-fn expand_rules(body: &str, input: &str, edition: Edition) -> TokenStream<'static> {
-    let alloc = heap();
-    let body = lex(body, edition, alloc).expect("macro body lexes");
+fn expand_rules(body: &str, input: &str, edition: Edition) -> TokenStream {
+    let body = lex(body, edition).expect("macro body lexes");
     let at = DefAt {
         site: DefSite { krate: DEP_KEY, module: None },
         edition,
@@ -325,10 +318,10 @@ fn expand_rules(body: &str, input: &str, edition: Edition) -> TokenStream<'stati
         transparency: None,
     };
     let def = MacroDefinition::rules(body, at);
-    let input = lex_inside(input, edition, alloc).expect("macro input lexes");
+    let input = lex_inside(input, edition).expect("macro input lexes");
     let call_site = CallSite { edition, panic_edition: edition, ctx: Ctx::root(edition) };
     let call = Call::fn_like(&input, call_site);
-    match expand(&def, &call, &NoHost, alloc).expect("macro expands") {
+    match expand(&def, &call, &NoHost).expect("macro expands") {
         Expanded::Expansion(exp) => exp.tokens,
         Expanded::NeedsExpanded(_) => panic!("unexpected eager macro"),
     }
@@ -375,7 +368,7 @@ fn outline_tokens_matches_outline_across_all_editions_and_keywords() {
     for (name, src) in cases {
         for edition in ALL_EDITIONS {
             // Lex in E2015 for snippets that use later keywords as identifiers cleanly, or in the target edition.
-            let stream = lex(src, edition, heap()).expect("test snippet lexes");
+            let stream = lex(src, edition).expect("test snippet lexes");
             check_recorded_oracle(&stream, edition, true, name);
         }
     }
@@ -405,7 +398,7 @@ fn outline_tokens_matches_outline_for_dollar_crate_and_lifetimes() {
             ("raw_lifetime_raw_yes", Raw::Yes, "async"),
             ("raw_lifetime_raw_no_prefix", Raw::No, "r#async"),
         ] {
-            let mut s = TokenStream::new_in(heap());
+            let mut s = TokenStream::new();
             s.ident("pub", ctx).unwrap();
             s.ident("struct", ctx).unwrap();
             s.ident("L", ctx).unwrap();
@@ -425,7 +418,7 @@ fn outline_tokens_matches_outline_for_dollar_crate_and_lifetimes() {
         }
 
         // Single-token Ident starting with `'` (e.g. `"'a"`).
-        let mut s = TokenStream::new_in(heap());
+        let mut s = TokenStream::new();
         s.ident("pub", ctx).unwrap();
         s.ident("struct", ctx).unwrap();
         s.ident("Single", ctx).unwrap();
@@ -449,7 +442,7 @@ fn outline_tokens_matches_outline_for_literals_and_macro_idioms() {
     // Negative proc-macro literals (`-1i32`, `-3.14f64`) across all editions.
     for edition in ALL_EDITIONS {
         let ctx = Ctx::root(edition);
-        let mut s = TokenStream::new_in(heap());
+        let mut s = TokenStream::new();
         s.ident("pub", ctx).unwrap();
         s.ident("const", ctx).unwrap();
         s.ident("NEG_I", ctx).unwrap();
@@ -486,12 +479,12 @@ fn outline_tokens_matches_outline_for_literals_and_macro_idioms() {
         pub const N2: f64 = 1. + 2.5e-3f64;
     "####;
     for edition in ALL_EDITIONS {
-        let stream = lex(strings_src, edition, heap()).expect("strings lex");
+        let stream = lex(strings_src, edition).expect("strings lex");
         check_recorded_oracle(&stream, edition, true, "strings_and_numbers");
     }
 
     // C-strings: recorded in E2021+/E2024; `needs_lex` in E2015/E2018 (where the prefix splits from the string).
-    let cstr_stream = lex("pub const C1: &core::ffi::CStr = c\"hello\\x41\"; pub const C2: &core::ffi::CStr = cr#\"raw c\"#;", Edition::E2021, heap())
+    let cstr_stream = lex("pub const C1: &core::ffi::CStr = c\"hello\\x41\"; pub const C2: &core::ffi::CStr = cr#\"raw c\"#;", Edition::E2021)
         .expect("cstr lexes in E2021");
     for edition in ALL_EDITIONS {
         let expect_recorded = matches!(edition, Edition::E2021 | Edition::E2024);
@@ -532,7 +525,7 @@ fn token_recorder_classifies_glued_and_error_tokens_as_needs_lex() {
 
     // 1. Glued `//` and `/*` comments.
     for second in ['/', '*'] {
-        let mut s = TokenStream::new_in(heap());
+        let mut s = TokenStream::new();
         s.punct('/', Spacing::Joint, ctx).unwrap();
         s.punct(second, Spacing::Alone, ctx).unwrap();
         s.ident("fn", ctx).unwrap();
@@ -546,7 +539,7 @@ fn token_recorder_classifies_glued_and_error_tokens_as_needs_lex() {
 
     // 2. `LitKind::Err`.
     {
-        let mut s = TokenStream::new_in(heap());
+        let mut s = TokenStream::new();
         s.ident("const", ctx).unwrap();
         s.ident("X", ctx).unwrap();
         s.punct(':', Spacing::Alone, ctx).unwrap();
@@ -559,24 +552,24 @@ fn token_recorder_classifies_glued_and_error_tokens_as_needs_lex() {
 
     // 3. Orphan `'` (spaced, followed by punct, trailing).
     {
-        let mut s = TokenStream::new_in(heap());
+        let mut s = TokenStream::new();
         s.punct('\'', Spacing::Alone, ctx).unwrap();
         s.ident("a", ctx).unwrap();
         check_recorded_oracle(&s, ed, false, "orphan_quote_spaced");
 
-        let mut s2 = TokenStream::new_in(heap());
+        let mut s2 = TokenStream::new();
         s2.punct('\'', Spacing::Joint, ctx).unwrap();
         s2.punct('+', Spacing::Alone, ctx).unwrap();
         check_recorded_oracle(&s2, ed, false, "orphan_quote_before_punct");
 
-        let mut s3 = TokenStream::new_in(heap());
+        let mut s3 = TokenStream::new();
         s3.punct('\'', Spacing::Joint, ctx).unwrap();
         check_recorded_oracle(&s3, ed, false, "orphan_quote_trailing");
     }
 
     // 4. Invalid raw identifiers (`r#crate`, `r#self`, `r#super`, `r#Self`, `r#_`).
     for bad in ["crate", "self", "super", "Self", "_"] {
-        let mut s = TokenStream::new_in(heap());
+        let mut s = TokenStream::new();
         s.ident("struct", ctx).unwrap();
         s.push(TokenKind::Ident { raw: Raw::Yes, spacing: Spacing::Alone }, bad, ctx).unwrap();
         s.punct(';', Spacing::Alone, ctx).unwrap();
@@ -585,12 +578,12 @@ fn token_recorder_classifies_glued_and_error_tokens_as_needs_lex() {
 
     // 5. Guarded `##` and `#"`.
     {
-        let mut s = TokenStream::new_in(heap());
+        let mut s = TokenStream::new();
         s.punct('#', Spacing::Joint, ctx).unwrap();
         s.punct('#', Spacing::Alone, ctx).unwrap();
         check_recorded_oracle(&s, ed, false, "guarded_double_pound");
 
-        let mut s2 = TokenStream::new_in(heap());
+        let mut s2 = TokenStream::new();
         s2.punct('#', Spacing::Joint, ctx).unwrap();
         s2.literal(LitKind::Str, "hi", 0, ctx).unwrap();
         check_recorded_oracle(&s2, ed, false, "guarded_pound_quote");
@@ -598,23 +591,23 @@ fn token_recorder_classifies_glued_and_error_tokens_as_needs_lex() {
 
     // 6. Glued ident + literal / `#`, float + `.`, joint `.` + int.
     {
-        let mut s = TokenStream::new_in(heap());
+        let mut s = TokenStream::new();
         s.push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::JointHidden }, "b", ctx).unwrap();
         s.literal(LitKind::Char, "a", 0, ctx).unwrap();
         check_recorded_oracle(&s, ed, false, "glued_ident_char");
 
-        let mut s2 = TokenStream::new_in(heap());
+        let mut s2 = TokenStream::new();
         s2.push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::JointHidden }, "r", ctx).unwrap();
         s2.punct('#', Spacing::Alone, ctx).unwrap();
         check_recorded_oracle(&s2, ed, false, "glued_ident_pound");
 
-        let mut s3 = TokenStream::new_in(heap());
+        let mut s3 = TokenStream::new();
         s3.push(TokenKind::Literal { kind: LitKind::Float, suffix_len: 0, spacing: Spacing::JointHidden }, "1.", ctx)
             .unwrap();
         s3.punct('.', Spacing::Alone, ctx).unwrap();
         check_recorded_oracle(&s3, ed, false, "glued_float_dot");
 
-        let mut s4 = TokenStream::new_in(heap());
+        let mut s4 = TokenStream::new();
         s4.punct('.', Spacing::Joint, ctx).unwrap();
         s4.literal(LitKind::Integer, "0", 0, ctx).unwrap();
         check_recorded_oracle(&s4, ed, false, "glued_joint_dot_int");
@@ -622,19 +615,19 @@ fn token_recorder_classifies_glued_and_error_tokens_as_needs_lex() {
 
     // 7. Leading shebang and frontmatter vs normal leading `#![no_std]`.
     {
-        let mut shebang = TokenStream::new_in(heap());
+        let mut shebang = TokenStream::new();
         shebang.punct('#', Spacing::Joint, ctx).unwrap();
         shebang.punct('!', Spacing::Alone, ctx).unwrap();
         shebang.ident("foo", ctx).unwrap();
         check_recorded_oracle(&shebang, ed, false, "leading_shebang");
 
-        let mut frontmatter = TokenStream::new_in(heap());
+        let mut frontmatter = TokenStream::new();
         frontmatter.punct('-', Spacing::Joint, ctx).unwrap();
         frontmatter.punct('-', Spacing::Joint, ctx).unwrap();
         frontmatter.punct('-', Spacing::Alone, ctx).unwrap();
         check_recorded_oracle(&frontmatter, ed, false, "leading_frontmatter");
 
-        let inner_attr = lex("#![no_std] pub struct Ok;", ed, heap()).expect("inner attr lexes");
+        let inner_attr = lex("#![no_std] pub struct Ok;", ed).expect("inner attr lexes");
         check_recorded_oracle(&inner_attr, ed, true, "leading_inner_attr");
     }
 }

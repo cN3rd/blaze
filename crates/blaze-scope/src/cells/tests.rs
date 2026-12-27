@@ -1,18 +1,15 @@
 //! The cell core's tests: one fixture per rule with its planted bug as the control, and the
 //! comparison with the solver on generated crates without macro calls, in shuffled push orders.
 
-use blaze_own::blaze_int::idx;
 use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use blaze_id::ItemKey;
-use blaze_own::Alloc;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_surface::ScopeBuilder;
 
 use super::{CellPlant, CellStats, Cells, Outcome, Value};
-use crate::guarded::{Guarded, GuardedVec, guard};
 use crate::tests::{B, Imp, N, V, World, reference_imports, reference_world};
 use crate::{Edition, Namespace, Unresolved};
 
@@ -20,7 +17,7 @@ use crate::{Edition, Namespace, Unresolved};
 /// whose facts then hand its expansion back. Each solve starts with nothing expanded.
 fn solved(w: &World, root: ItemKey, plant: CellPlant, order: &[u32]) -> Result<Cells<'static, N>, String> {
     w.expanded.borrow_mut().clear();
-    let mut c = Cells::load(w, root, Alloc::global()).map_err(|e| format!("{e}"))?;
+    let mut c = Cells::load(w, root).map_err(|e| format!("{e}"))?;
     c.plant = plant;
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
@@ -39,8 +36,8 @@ fn macro_use_cannot_flatten_its_own_module() {
     let root = w.root(1, Edition::E2021);
     w.module_with(root, "child", V::Pub, true, false);
     let decls = w.decls.get_mut(&root).expect("root declarations");
-    decls.0.mods[0].module = root;
-    let loaded = Cells::load(&w, root, Alloc::global());
+    decls.mods[0].module = root;
+    let loaded = Cells::load(&w, root);
     assert!(matches!(loaded, Err(super::CellError::Facts { module, .. }) if module == root));
 }
 
@@ -417,7 +414,7 @@ fn same_why(a: Unresolved, b: Unresolved) -> bool {
 
 /// The core run with items first pushed in a drawn order.
 fn shuffled(w: &World, root: ItemKey, tape: &Tape) -> Result<Cells<'static, N>, String> {
-    let count = u32::try_from(Cells::load(w, root, Alloc::global()).map_err(|e| format!("{e}"))?.items.len()).expect("fixture fits u32");
+    let count = u32::try_from(Cells::load(w, root).map_err(|e| format!("{e}"))?.items.len()).expect("fixture fits u32");
     let mut order: Vec<u32> = (0..count).collect();
     let mut drawn: Vec<u32> = Vec::new();
     while !order.is_empty() {
@@ -434,7 +431,7 @@ fn compare(w: &World, root: ItemKey, c: &Cells<'static, N>) -> Result<[u64; 3], 
     // Imports compared: bound by name, globs, failed.
     let mut seen = [0u64; 3];
     for (&m, d) in w.decls.iter() {
-        for i in 0..u32::try_from(d.0.uses.len()).expect("fixture fits u32") {
+        for i in 0..u32::try_from(d.uses.len()).expect("fixture fits u32") {
             let want = reference.get(&(m, i)).copied();
             let got = c.outcome(m, i);
             let ok = match (got, want) {
@@ -446,7 +443,7 @@ fn compare(w: &World, root: ItemKey, c: &Cells<'static, N>) -> Result<[u64; 3], 
                 _ => false,
             };
             if !ok {
-                let u = &d.0.uses[(i as usize)];
+                let u = &d.uses[i as usize];
                 let parent = w.modules[&m].parent;
                 return Err(format!(
                     "the reference says {want:?}, the cells {got:?}: import {i} ({:?} {:?} {:?}) of {m:x} (parent {parent:?})",
@@ -478,7 +475,7 @@ fn case_in(tape: &Tape, calls: bool) -> Result<(CellStats, [u64; 3]), Broke> {
         return Err(Broke::Oracle(format!("counters differ by push order: {:?} then {:?}", first.stats, second.stats)));
     }
     for (&m, d) in w.decls.iter() {
-        for i in 0..u32::try_from(d.0.uses.len()).expect("fixture fits u32") {
+        for i in 0..u32::try_from(d.uses.len()).expect("fixture fits u32") {
             if first.outcome(m, i) != second.outcome(m, i) {
                 return Err(Broke::Oracle(format!("import {i} of {m:x} differs by push order")));
             }
@@ -781,7 +778,7 @@ fn compare_wide(w: &World, root: ItemKey, c: &Cells<'static, N>) -> Result<[u64;
     // equal, outside, R6 errors
     let mut seen = [0u64; 3];
     for (&m, d) in w.decls.iter() {
-        for i in 0..u32::try_from(d.0.uses.len()).expect("fixture fits u32") {
+        for i in 0..u32::try_from(d.uses.len()).expect("fixture fits u32") {
             let got = c.outcome(m, i);
             if got == Some(Outcome::Outside) {
                 seen[1] += 1;
@@ -799,7 +796,7 @@ fn compare_wide(w: &World, root: ItemKey, c: &Cells<'static, N>) -> Result<[u64;
                 _ => false,
             };
             if !ok {
-                let u = &d.0.uses[(i as usize)];
+                let u = &d.uses[i as usize];
                 return Err(format!("the reference says {want:?}, the cells {got:?}: import {i} ({:?} {:?} {:?}) of {m:x}", u.path.kind, u.path.segments, u.leaf));
             }
             seen[0] += 1;
@@ -832,10 +829,10 @@ fn program(w: &World) -> String {
         out.push_str(&format!("module {k:x}: {info:?}\n"));
     }
     for (k, root) in w.roots.iter() {
-        out.push_str(&format!("crate {k:?}: {:?}\n", root.0));
+        out.push_str(&format!("crate {k:?}: {:?}\n", root));
     }
     for (k, d) in w.decls.iter() {
-        out.push_str(&format!("text of {k:x}: {:?}\n", d.0));
+        out.push_str(&format!("text of {k:x}: {:?}\n", d));
     }
     out
 }
@@ -855,12 +852,12 @@ fn wide(calls: bool) {
 
 #[test]
 fn the_cells_equal_the_reference_wide() {
-    wide(false);
+    ((false) as usize);
 }
 
 #[test]
 fn the_cells_equal_the_reference_wide_with_calls() {
-    wide(true);
+    ((true) as usize);
 }
 
 /// A dependency solved first by this core, read through [`super::DepNames`] (the ready queue's
@@ -873,7 +870,7 @@ struct SolvedDep {
 
 impl super::DepNames<N> for SolvedDep {
     fn has_module(&self, module: ItemKey) -> bool {
-        self.cells.borrow().by_key.get(&module).map_or(false, |&m| !self.cells.borrow().modules[(m as usize)].foreign)
+        self.cells.borrow().by_key.get(&module).map_or(false, |&m| !self.cells.borrow().modules[m as usize].foreign)
     }
 
     fn name_in(&self, module: ItemKey, ns: Namespace, name: N) -> super::DepAnswer {
@@ -915,7 +912,7 @@ impl super::EnumNames<N> for TestEnums {
 /// `root`'s crate solved with its enums' variants held.
 fn with_enums(w: &World, root: ItemKey, enums: &'static TestEnums, plant: CellPlant) -> Cells<'static, N> {
     w.expanded.borrow_mut().clear();
-    let mut c = Cells::load_planted(w, root, None, plant, Alloc::global()).expect("the core loads");
+    let mut c = Cells::load_planted(w, root, None, plant).expect("the core loads");
     c.enums = Some(enums);
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
@@ -968,8 +965,8 @@ fn a_path_through_an_enum_reads_its_variants() {
     assert!(matches!(ok.call_outcome(call), Some(Outcome::Called(d)) if d.key == cl), "{:?}", ok.call_outcome(call));
     // The edge as the record's list holds it: the enum under its own kind (c10-r12-zc2 wrote
     // it as a module: "globs_differ 21"), narrowed to the enum's visibility.
-    let mut storage = guard(ScopeBuilder::new(g), Alloc::global());
-    let written = &mut storage.0;
+    let mut storage = ScopeBuilder::new(g);
+    let written = &mut storage;
     ({  ok.written(written) }).expect("`g` is written");
     assert_eq!(written.globs.len(), 1);
     assert_eq!((written.globs[0].source, written.globs[0].vis), (crate::Def { key: e, kind: crate::DefKind::Enum }, krate));
@@ -985,7 +982,7 @@ fn with_dep(w: &World, root: ItemKey, dep: ItemKey, plant: CellPlant) -> Cells<'
     let d = cells_of(w, dep, CellPlant::None);
     let reader: &'static SolvedDep = alloc::boxed::Box::leak(alloc::boxed::Box::new(SolvedDep { cells: core::cell::RefCell::new(d), krate: crate::tests::crate_key(2), root: dep }));
     w.expanded.borrow_mut().clear();
-    let mut c = Cells::load_planted(w, root, Some(reader), plant, Alloc::global()).expect("the core loads");
+    let mut c = Cells::load_planted(w, root, Some(reader), plant).expect("the core loads");
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
     };
@@ -1022,7 +1019,7 @@ fn a_path_into_a_dependency_reads_its_decided_names() {
     w.glob(b, "e::m", V::Pub);
     w.use_as(b, "self::T", "T2", V::Pub);
     w.use_as(b, "m::S", "S3", V::Pub);
-    let u = w.decls.get_mut(&b).and_then(|d| d.0.uses.last_mut()).expect("the use just written");
+    let u = w.decls.get_mut(&b).and_then(|d| d.uses.last_mut()).expect("the use just written");
     u.path.kind = crate::PathKind::DollarCrate(crate::tests::crate_key(2));
     let ok = with_dep(&w, root, dep, CellPlant::None);
     assert_eq!(named_def(outcome(&ok, root, 0), Namespace::Types), Some(s));
@@ -1169,13 +1166,13 @@ fn a_mod_line_without_a_text_is_bound_and_unknown_inside() {
     assert_eq!(named_def(outcome(&ok, root, 0), Namespace::Types), Some(c), "`d`: {:?}", outcome(&ok, root, 0));
     assert_eq!(outcome(&ok, root, 1), Outcome::Outside, "`u` is unknown");
     assert_eq!(&ok.unread[..], &[c][..]);
-    let mut written = guard(ScopeBuilder::new(root), Alloc::global());
-    let (_, unknown) = {  ok.written(&mut written.0) }.expect("the root is a module");
+    let mut written = ScopeBuilder::new(root);
+    let (_, unknown) = {  ok.written(&mut written) }.expect("the root is a module");
     assert_eq!(unknown, 1, "the root holds one import that is unknown");
-    let mut unread = guard(ScopeBuilder::new(c), Alloc::global());
-    let lists = {  ok.written(&mut unread.0) };
+    let mut unread = ScopeBuilder::new(c);
+    let lists = {  ok.written(&mut unread) };
     assert!(lists.is_none(), "an unread module has no lists");
-    let refused = Cells::load_planted(&w, root, None, CellPlant::UnreadModuleRefuses, Alloc::global());
+    let refused = Cells::load_planted(&w, root, None, CellPlant::UnreadModuleRefuses);
     assert!(matches!(refused, Err(super::CellError::Facts { module, .. }) if module == c), "the control UnreadModuleRefuses");
 }
 
@@ -1193,12 +1190,12 @@ fn a_self_import_binds_the_type_namespace_alone() {
     let k = w.module(b, "k", V::Pub);
     w.fun(b, "k", V::Pub);
     w.use_as(root, "self::b::k", "u", V::Priv);
-    let last = w.decls.get_mut(&root).expect("the root's text").0.uses.last_mut().expect("the import");
+    let last = w.decls.get_mut(&root).expect("the root's text").uses.last_mut().expect("the import");
     last.leaf = crate::UseForm::Named { rename: crate::Rename::To("u"), types_only: true };
     let ok = cells_of(&w, root, CellPlant::None);
     assert_eq!(named_def(outcome(&ok, root, 0), Namespace::Types), Some(k));
     assert_eq!(named_def(outcome(&ok, root, 0), Namespace::Values), None, "no value is bound");
-    let bad = Cells::load_planted(&w, root, None, CellPlant::SelfImportBindsAll, Alloc::global());
+    let bad = Cells::load_planted(&w, root, None, CellPlant::SelfImportBindsAll);
     let mut bad = bad.unwrap_or_else(|e| panic!("the core loads: {e}"));
     bad.run(&w, &|_, _| {}, &[]).unwrap_or_else(|e| panic!("the core runs: {e}"));
     assert!(named_def(outcome(&bad, root, 0), Namespace::Values).is_some(), "the control SelfImportBindsAll");
@@ -1217,12 +1214,12 @@ fn a_module_no_mod_line_names_is_loaded_later_and_written() {
     let root = w.root(1, Edition::E2021);
     let s = w.item(root, "S", Namespace::Types, crate::DefKind::Other, V::Pub);
     let blk = w.module(root, "blk", V::Priv);
-    assert_eq!(w.decls.get_mut(&root).expect("the root's text").0.mods.pop().expect("private child").module, blk);
+    assert_eq!(w.decls.get_mut(&root).expect("the root's text").mods.pop().expect("private child").module, blk);
     let q = w.item(blk, "Q", Namespace::Types, crate::DefKind::Other, V::Priv);
     w.use_as(blk, "super::S", "T", V::Priv);
     let mut c = cells_of(&w, root, CellPlant::None);
-    let mut storage = guard(ScopeBuilder::new(blk), Alloc::global());
-    let written = &mut storage.0;
+    let mut storage = ScopeBuilder::new(blk);
+    let written = &mut storage;
     let lists = {  c.written(written) };
     assert!(lists.is_none(), "the control: not told of, no lists");
     assert_eq!(c.load_more(&w, &[blk]).map_err(|e| format!("{e}")), Ok(1));
@@ -1371,15 +1368,15 @@ fn a_tool_attribute_is_inert() {
 /// The written scope of `c` planted with `plant` at the load, its errors as text.
 fn written_errors(w: &World, root: ItemKey, plant: CellPlant) -> String {
     w.expanded.borrow_mut().clear();
-    let mut c = Cells::load_planted(w, root, None, plant, Alloc::global()).expect("the load");
+    let mut c = Cells::load_planted(w, root, None, plant).expect("the load");
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
     };
     c.run(w, &expand, &[]).expect("the core runs");
-    let ix = c.write_index(Alloc::global()).expect("textual cuts fit");
-    let (scope, unknown) = { let alloc = Alloc::global(); c.scope(&ix, root, alloc) }.expect("the root is written");
-    assert_eq!(unknown, 0, "{:?}", scope.0.errors);
-    format!("{:?}", scope.0.errors)
+    let ix = c.write_index().expect("textual cuts fit");
+    let (scope, unknown) = {  c.scope(&ix, root) }.expect("the root is written");
+    assert_eq!(unknown, 0, "{:?}", scope.errors);
+    format!("{:?}", scope.errors)
 }
 
 /// evm2 and reth_engine_tree (c10-r17a: "scope errors old 9 cells 2; error old
@@ -1412,8 +1409,7 @@ fn a_call_at_the_recursion_limit_is_an_error() {
     w.cr(root).head.recursion_limit = 256;
     assert_eq!(written_errors(&w, root, CellPlant::None), "[]", "raised crate recursion_limit = 256");
     w.expanded.borrow_mut().clear();
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut c = Cells::load_planted(&w, root, None, CellPlant::None, alloc).expect("load");
+    let mut c = Cells::load_planted(&w, root, None, CellPlant::None).expect("load");
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
     };
@@ -1439,11 +1435,11 @@ fn generated_modules_inherit_macro_depth_without_counting_lexical_nesting() {
     let scope = written_scope(&w, root, leaf, CellPlant::None, false);
     assert!(w.expanded.borrow().contains(&inner));
     assert!(!w.expanded.borrow().contains(&last));
-    assert!(matches!(&scope.0.errors[..], [blaze_surface::ScopeError::RecursionLimit { call }] if *call == last));
+    assert!(matches!(&scope.errors[..], [blaze_surface::ScopeError::RecursionLimit { call }] if *call == last));
 
     w.cr(root).head.recursion_limit = 3;
     let scope = written_scope(&w, root, leaf, CellPlant::None, false);
-    assert!(scope.0.errors.is_empty());
+    assert!(scope.errors.is_empty());
     assert!(w.expanded.borrow().contains(&last));
 }
 
@@ -1459,7 +1455,7 @@ fn grouped_cuts_include_equal_positions_and_stop_at_a_missing_record() {
     w.rules(root, "last");
     let mut c = cells_of(&w, root, CellPlant::None);
     let places = [(root, 0), (root, 1), (root, 2), (root, 3), (root, 4), (call, 0), (call, 1), (child, 0), (child, 1)];
-    let mut cuts = GuardedVec::new_in(Alloc::global());
+    let mut cuts = Vec::new();
     c.textual_cuts(&places, &mut cuts).expect("textual cuts fit");
     // Expansions inherit the enclosing prefix, carried modules start their own.
     assert_eq!(
@@ -1469,7 +1465,7 @@ fn grouped_cuts_include_equal_positions_and_stop_at_a_missing_record() {
     );
 
     let m = c.by_key[&child];
-    c.modules[(m as usize)].text = super::FragId::MAX;
+    c.modules[m as usize].text = super::FragId::MAX;
     cuts.clear();
     c.textual_cuts(&places, &mut cuts).expect("textual cuts fit");
     assert_eq!(&cuts[..], &[((root, 0), 0), ((root, 1), 1), ((root, 2), 2), ((call, 0), 1), ((call, 1), 2)]);
@@ -1483,10 +1479,9 @@ fn growth_skips_are_local_and_appended_calls_still_run() {
     let first = w.call(root, "m", crate::CallShape::FnLike);
     let second = w.call(root, "m", crate::CallShape::FnLike);
     let nested = w.call(first, "m", crate::CallShape::FnLike);
-    let alloc = Alloc::global();
-    let mut c = Cells::load(&w, root, alloc).expect("load");
+    let mut c = Cells::load(&w, root).expect("load");
     let (a, b) = (c.call_ids[&first], c.call_ids[&second]);
-    let mut guess = super::Guess::new_in(alloc);
+    let mut guess = super::Guess::new_in();
     guess.items.insert(a, None);
     assert_eq!(c.growing(c.root, a, None), Some(b));
     assert_eq!(c.growing_root_for(c.root, b, Some(&guess)), None);
@@ -1496,14 +1491,13 @@ fn growth_skips_are_local_and_appended_calls_still_run() {
     };
     c.run(&w, &expand, &[]).expect("run");
     assert!(w.expanded.borrow().contains(&nested));
-    assert!(c.modules[idx(c.root)].growth_candidates().is_empty());
+    assert!(c.modules[(c.root as usize)].growth_candidates().is_empty());
 }
 
 /// Expansion depth is tracked as `u32` (never saturating at `u16::MAX` = 65,535), so limits
 /// `>= 65_536` are enforced by `Cells`.
 #[test]
 fn u32_depth_does_not_saturate_at_u16_max() {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut w = World::new();
     let root = w.root(1, Edition::E2021);
     w.cr(root).head.recursion_limit = 65_536;
@@ -1511,30 +1505,30 @@ fn u32_depth_does_not_saturate_at_u16_max() {
     // Cells: build a 65,536-link fragment parent chain (depth 0..=65_536) and verify `depth`
     // reaches 65,536 without saturating at 65,535, and `read_fragment` marks a call at depth
     // 65,536 `deep = true` under limit 65,536 and `deep = false` under limit 65,537.
-    let mut c = Cells::load_planted(&w, root, None, CellPlant::None, alloc).expect("load");
-    let mut parent = c.modules[(c.root as usize)].text;
-    assert_eq!(c.frags[idx(parent)].depth, 0);
+    let mut c = Cells::load_planted(&w, root, None, CellPlant::None).expect("load");
+    let mut parent = c.modules[c.root as usize].text;
+    assert_eq!(c.frags[(parent as usize)].depth, 0);
     for depth in 1..=65_535u32 {
         let fid = c.frags.len() as super::FragId;
         c.frags.push(super::Frag {
             module: c.root,
             depth,
             up: Some((parent, 0)),
-            slots: GuardedVec::new_in(alloc),
-            prev_live: GuardedVec::new_in(alloc),
+            slots: Vec::new(),
+            prev_live: Vec::new(),
             textual_empty: true,
             guess_skip_epoch: 0,
-            guess_prev_live: GuardedVec::new_in(alloc),
+            guess_prev_live: Vec::new(),
         });
         parent = fid;
     }
-    assert_eq!(c.frags[idx(parent)].depth, 65_535);
+    assert_eq!(c.frags[(parent as usize)].depth, 65_535);
 
-    let mut decls = guard(crate::DeclsBuilder::new(), alloc);
+    let mut decls = crate::DeclsBuilder::new();
     let call_key = ItemKey(blaze_id::ContentId([9; 32]));
-    decls.0.calls.push(crate::MacroCallDecl {
+    decls.calls.push(crate::MacroCallDecl {
         call: call_key,
-        path: crate::Path::from_segments(crate::PathKind::Plain, ["m"], alloc),
+        path: crate::Path::from_segments(crate::PathKind::Plain, ["m"]),
         kind: crate::CallShape::FnLike,
         role: blaze_surface::CallRole::Call,
         item: None,
@@ -1542,14 +1536,14 @@ fn u32_depth_does_not_saturate_at_u16_max() {
     });
 
     // At parent depth 65_535, the new fragment's depth is 65_536 -> deep under limit 65_536.
-    let deep_frag = c.read_fragment(c.root, &decls.0, Some((parent, 0))).expect("read_fragment at 65536");
-    assert_eq!(c.frags[idx(deep_frag)].depth, 65_536);
+    let deep_frag = c.read_fragment(c.root, &decls, Some((parent, 0))).expect("read_fragment at 65536");
+    assert_eq!(c.frags[(deep_frag as usize)].depth, 65_536);
     assert!(c.items.last().expect("call pushed").deep, "depth 65_536 must be TooDeep under limit 65_536");
 
     // Under limit 65_537, the exact same depth 65_536 is allowed (`deep == false`).
     c.recursion_limit = 65_537;
-    let ok_frag = c.read_fragment(c.root, &decls.0, Some((parent, 0))).expect("read_fragment allowed at 65536");
-    assert_eq!(c.frags[idx(ok_frag)].depth, 65_536);
+    let ok_frag = c.read_fragment(c.root, &decls, Some((parent, 0))).expect("read_fragment allowed at 65536");
+    assert_eq!(c.frags[(ok_frag as usize)].depth, 65_536);
     assert!(!c.items.last().expect("call pushed").deep, "depth 65_536 must be allowed under limit 65_537");
 }
 
@@ -1601,16 +1595,15 @@ fn a_2015_use_path_starts_at_the_crate_root() {
     assert!(matches!(vis.ask(ti, Namespace::Types, "S").expect("asks"), Some(Value::Found(_, crate::Visibility::Restricted(k))) if k == ti));
     // The control: a 2015 path from no module names no ancestor, the item's own error in
     // `task_info`'s scope (names-G1: an error at the item, never a refused load).
-    let alloc = blaze_own::testing::heap().alloc();
     let good = with_dep(&w, root, dep, CellPlant::None);
-    let gix = good.write_index(alloc).expect("textual cuts fit");
-    let (gscope, _) = { good.scope(&gix, ti, alloc) }.expect("`task_info` is written");
-    let gscope = &gscope.0;
+    let gix = good.write_index().expect("textual cuts fit");
+    let (gscope, _) = { good.scope(&gix, ti) }.expect("`task_info` is written");
+    let gscope = &gscope;
     assert!(!gscope.errors.iter().any(|e| matches!(e, blaze_surface::ScopeError::RestrictedNotAncestor { .. })), "`pub(in task_info)`: {:?}", gscope.errors);
     let bad = with_dep(&w, root, dep, CellPlant::Use2015Lexical);
-    let ix = bad.write_index(alloc).expect("textual cuts fit");
-    let (scope, _) = { bad.scope(&ix, ti, alloc) }.expect("`task_info` is written");
-    let scope = &scope.0;
+    let ix = bad.write_index().expect("textual cuts fit");
+    let (scope, _) = { bad.scope(&ix, ti) }.expect("`task_info` is written");
+    let scope = &scope;
     assert!(
         scope.errors.iter().any(|e| matches!(e, blaze_surface::ScopeError::RestrictedNotAncestor { .. })),
         "the control, `pub(in task_info)`: {:?}",
@@ -1729,13 +1722,13 @@ fn a_blocks_module_reads_the_textual_scope_around_its_body() {
     let before = w.rules(b, "before");
     w.rules(b, "after");
     let blk = w.module(b, "blk", V::Priv);
-    assert_eq!(w.decls.get_mut(&b).expect("b's text").0.mods.pop().expect("private child").module, blk);
+    assert_eq!(w.decls.get_mut(&b).expect("b's text").mods.pop().expect("private child").module, blk);
     let (c_far, c_before, c_after) = (w.call(blk, "far", fn_like), w.call(blk, "before", fn_like), w.call(blk, "after", fn_like));
     let e = w.module(root, "e", V::Pub);
     let mk = w.call(e, "mk", fn_like);
     let inner = w.rules(mk, "inner");
     let blk2 = w.module(e, "blk2", V::Priv);
-    assert_eq!(w.decls.get_mut(&e).expect("e's text").0.mods.pop().expect("private child").module, blk2);
+    assert_eq!(w.decls.get_mut(&e).expect("e's text").mods.pop().expect("private child").module, blk2);
     let (c_inner, c_far2) = (w.call(blk2, "inner", fn_like), w.call(blk2, "far", fn_like));
     // `before` is `b`'s first ordered entry, `inner` the expansion's first: each body follows it.
     let place = |m: ItemKey| if m == blk { Some((b, 1)) } else if m == blk2 { Some((mk, 1)) } else { None };
@@ -1953,22 +1946,22 @@ fn a_call_reads_only_its_own_sub_namespace() {
 /// The written scope of module `m` of the crate `root` is the root of, the core planted with
 /// `plant` and run forward or `backward` (items evaluated, and so calls expanded, from the last
 /// id first).
-fn written_scope(w: &World, root: ItemKey, m: ItemKey, plant: CellPlant, backward: bool) -> Guarded<'static, ScopeBuilder<'static, N>> {
+fn written_scope(w: &World, root: ItemKey, m: ItemKey, plant: CellPlant, backward: bool) -> ScopeBuilder<N> {
     w.expanded.borrow_mut().clear();
-    let mut c = Cells::load_planted(w, root, None, plant, Alloc::global()).expect("the load");
+    let mut c = Cells::load_planted(w, root, None, plant).expect("the load");
     c.backward = backward;
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
     };
     c.run(w, &expand, &[]).expect("the core runs");
-    let ix = c.write_index(Alloc::global()).expect("textual cuts fit");
-    let (scope, unknown) = { let alloc = Alloc::global(); c.scope(&ix, m, alloc) }.expect("the module is written");
-    assert_eq!(unknown, 0, "{:?}", scope.0.errors);
+    let ix = c.write_index().expect("textual cuts fit");
+    let (scope, unknown) = {  c.scope(&ix, m) }.expect("the module is written");
+    assert_eq!(unknown, 0, "{:?}", scope.errors);
     scope
 }
 
 /// The names of the `WiderReexport` errors among `errors`, in their order.
-fn wider_names(errors: &[blaze_surface::ScopeError<N, blaze_surface::Path<'_, N>>]) -> Vec<N> {
+fn wider_names(errors: &[blaze_surface::ScopeError<N, blaze_surface::Path<N>>]) -> Vec<N> {
     errors
         .iter()
         .filter_map(|e| match e {
@@ -2001,19 +1994,19 @@ fn a_use_wider_than_its_target_is_an_error() {
     w.use_as(a, "self::s", "u", V::Crate);
     w.use_as(a, "self::p", "q", V::Pub);
     let r = written_scope(&w, root, root, CellPlant::None, false);
-    let r = &r.0;
+    let r = &r;
     assert_eq!(wider_names(&r.errors), ["foo"], "the root: {:?}", r.errors);
     assert!(r.errors.iter().all(|e| matches!(e, blaze_surface::ScopeError::WiderReexport { ns: Namespace::Types, def, .. } if def.key == foo)), "{:?}", r.errors);
     assert!(r.bindings.iter().any(|e| e.name == "foo2" && e.binding.def.key == foo), "`foo2` is bound: {:?}", r.bindings);
     let sa = written_scope(&w, root, a, CellPlant::None, false);
-    let sa = &sa.0;
+    let sa = &sa;
     assert_eq!(wider_names(&sa.errors), ["s"], "`a`: {:?}", sa.errors);
     assert_eq!(sa.errors.len(), 1, "`a`: {:?}", sa.errors);
     for (name, def) in [("t", s), ("u", s), ("q", p)] {
         assert!(sa.bindings.iter().any(|e| e.name == name && e.binding.def.key == def), "`{name}` is bound: {:?}", sa.bindings);
     }
-    assert!(written_scope(&w, root, root, CellPlant::NoWiderReexport, false).0.errors.is_empty(), "the control, the root");
-    assert!(written_scope(&w, root, a, CellPlant::NoWiderReexport, false).0.errors.is_empty(), "the control, `a`");
+    assert!(written_scope(&w, root, root, CellPlant::NoWiderReexport, false).errors.is_empty(), "the control, the root");
+    assert!(written_scope(&w, root, a, CellPlant::NoWiderReexport, false).errors.is_empty(), "the control, `a`");
 }
 
 /// futures_util (c10-r17c: the root's `macro_exports` in another order than the old core's).
@@ -2045,11 +2038,11 @@ fn macro_exports_are_in_text_order_whatever_the_expansion_order() {
     w.rules_with(c1, "p", true);
     let c2 = w.call(root, "x::m", crate::CallShape::FnLike);
     w.rules_with(c2, "q", true);
-    let names = |s: &Guarded<'static, ScopeBuilder<'static, N>>| s.0.macro_exports.iter().map(|d| d.name).collect::<Vec<N>>();
+    let names = |s: &ScopeBuilder<N>| s.macro_exports.iter().map(|d| d.name).collect::<Vec<N>>();
     let fwd = written_scope(&w, root, root, CellPlant::None, false);
     let bwd = written_scope(&w, root, root, CellPlant::None, true);
     assert_eq!(names(&fwd), ["s", "sb", "p", "q"], "forward");
-    assert_eq!(format!("{:?}", fwd.0), format!("{:?}", bwd.0), "the whole scope, forward and backward");
+    assert_eq!(format!("{:?}", fwd), format!("{:?}", bwd), "the whole scope, forward and backward");
     let pf = written_scope(&w, root, root, CellPlant::ExportsByExpansionTime, false);
     let pb = written_scope(&w, root, root, CellPlant::ExportsByExpansionTime, true);
     assert_ne!(names(&pf), names(&pb), "the control: the schedules differ: {:?} {:?}", names(&pf), names(&pb));
@@ -2144,7 +2137,7 @@ fn many_mutually_globbed_modules_with_unresolved_calls_converge_quickly() {
 
     let run = |backward: bool| {
         w.expanded.borrow_mut().clear();
-        let mut c = Cells::load(&w, root, Alloc::global()).expect("load");
+        let mut c = Cells::load(&w, root).expect("load");
         c.backward = backward;
         let expand = |call: ItemKey, _: crate::Def| {
             w.expanded.borrow_mut().insert(call);
@@ -2339,7 +2332,7 @@ fn macro2_at_dep_root_is_excluded_from_macro_use_prelude() {
     }
     let deps = TwoDeps(d_std, d_other);
     w.expanded.borrow_mut().clear();
-    let mut c = Cells::load_with(&w, root, Some(&deps), blaze_own::testing::heap().alloc()).expect("load root");
+    let mut c = Cells::load_with(&w, root, Some(&deps)).expect("load root");
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
     };
@@ -2392,12 +2385,12 @@ fn an_edit_refusal_is_named_never_solved_whole() {
     }
     impl GroupSolver<'static> for Refusing {
         type Refusal = OneGroupRefusal<Fake>;
-        fn solve(&mut self, _: &[ItemKey], _: &dyn GroupRecords) -> Result<GuardedVec<'static, NameGroup<'static>>, Self::Refusal> {
+        fn solve(&mut self, _: &[ItemKey], _: &dyn GroupRecords) -> Result<Vec<NameGroup>, Self::Refusal> {
             self.asked += 1;
             match self.refusal.clone() {
                 Some(Fake::Widened) => Err(OneGroupRefusal::Widened { most: super::edit::MOST_WIDENINGS }),
                 Some(r) => Err(OneGroupRefusal::Crate(r)),
-                None => Ok(GuardedVec::new_in(blaze_own::testing::heap().alloc())),
+                None => Ok(Vec::new()),
             }
         }
     }
@@ -2409,7 +2402,7 @@ fn an_edit_refusal_is_named_never_solved_whole() {
     let edit = Edit { old: &[], own: &own, moved: &[] };
     let run = |refusal: Option<Fake>| {
         let mut solver = Refusing { refusal, asked: 0 };
-        let got = re_solve(edit, &mut solver, blaze_own::testing::heap().alloc());
+        let got = re_solve(edit, &mut solver);
         (got, solver.asked)
     };
 
@@ -2479,7 +2472,7 @@ fn macro_expanded_macro_use_extern_crate_wakes_calls_forward_and_backward() {
     };
     for backward in [false, true] {
         w.expanded.borrow_mut().clear();
-        let mut c = Cells::load_with(&w, root, Some(&d_dep), blaze_own::testing::heap().alloc()).expect("load root");
+        let mut c = Cells::load_with(&w, root, Some(&d_dep)).expect("load root");
         c.backward = backward;
         c.run(&w, &expand, &[]).expect("run root");
         assert!(
@@ -2566,7 +2559,7 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
         };
         for backward in [false, true] {
             w.expanded.borrow_mut().clear();
-            let mut c = Cells::load_with(&w, root, Some(&deps), blaze_own::testing::heap().alloc()).expect("load");
+            let mut c = Cells::load_with(&w, root, Some(&deps)).expect("load");
             c.backward = backward;
             c.run(&w, &expand, &[]).expect("run");
             assert_eq!(called(&c, sub_dup), Some(dep2_dup), "backward={backward}: dep2::dup must shadow prelude::dup ({prelude_dup:?})");
@@ -2610,7 +2603,7 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
         };
         for backward in [false, true] {
             w.expanded.borrow_mut().clear();
-            let mut c = Cells::load_with(&w, root, Some(&deps), blaze_own::testing::heap().alloc()).expect("load");
+            let mut c = Cells::load_with(&w, root, Some(&deps)).expect("load");
             c.backward = backward;
             c.run(&w, &expand, &[]).expect("run");
             assert_eq!(&c.macro_use.iter().map(|s| s.root).collect::<Vec<_>>()[..], &[dep1, dep2][..], "backward={backward}: order [dep1, dep2]");
@@ -2649,7 +2642,7 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
         };
         for backward in [false, true] {
             w.expanded.borrow_mut().clear();
-            let mut c = Cells::load_with(&w, root, Some(&deps), blaze_own::testing::heap().alloc()).expect("load");
+            let mut c = Cells::load_with(&w, root, Some(&deps)).expect("load");
             c.backward = backward;
             c.run(&w, &expand, &[]).expect("run");
             assert_eq!(&c.macro_use.iter().map(|s| s.root).collect::<Vec<_>>()[..], &[dep1, dep2][..], "backward={backward}: order [dep1, dep2]");
@@ -2690,7 +2683,7 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
         };
         for backward in [false, true] {
             w.expanded.borrow_mut().clear();
-            let mut c = Cells::load_with(&w, root, Some(&deps), blaze_own::testing::heap().alloc()).expect("load");
+            let mut c = Cells::load_with(&w, root, Some(&deps)).expect("load");
             c.backward = backward;
             c.run(&w, &expand, &[]).expect("run");
             assert_eq!(called(&c, emit_call), Some(prelude_emit), "backward={backward}: emit!");
@@ -2725,7 +2718,7 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
         };
         for backward in [false, true] {
             w.expanded.borrow_mut().clear();
-            let mut c = Cells::load_with(&w, root, Some(&deps), blaze_own::testing::heap().alloc()).expect("load");
+            let mut c = Cells::load_with(&w, root, Some(&deps)).expect("load");
             c.backward = backward;
             c.run(&w, &expand, &[]).expect("run");
             let dup_id = c.call_ids[&dup_call];

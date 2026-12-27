@@ -24,7 +24,6 @@ use std::vec::Vec;
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads, TokenKind, TokenStream};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{CallRole, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -35,22 +34,8 @@ use crate::resolve::{CrateInput, CrateNames, Names, SourceTexts, resolve_crates}
 use crate::task::{AttrOrder, Serial};
 use crate::{CallShape, ScopeError, Unresolved};
 
-/// The test's bump arena, made at its top; the names resolved borrow it.
-struct TestRoot(blaze_own::Erased<blaze_mem::Frame>);
 
-impl TestRoot {
-    fn alloc(&self) -> Alloc<'_> {
-        self.0.handle()
-    }
 
-    fn bump(&self) -> blaze_own::Bump<'_> {
-        self.0.bump()
-    }
-}
-
-fn root() -> TestRoot {
-    TestRoot(blaze_own::Erased::new(blaze_mem::Frame::new(blaze_mem::Tag::Nameres).unwrap_or_else(|e| panic!("the test's frame: {e:?}"))))
-}
 
 /// reth-codecs-derive in miniature: the attribute macros `add_tests` (`add_arbitrary_tests`) and
 /// `mark`, the derive `Arb` (arbitrary's), and `Ser`, a derive with the helper `serde`.
@@ -118,7 +103,7 @@ impl World {
 }
 
 /// Whether `stream` holds the identifier `name`.
-fn has_ident(stream: &TokenStream<'_>, name: &str) -> bool {
+fn has_ident(stream: &TokenStream, name: &str) -> bool {
     stream.tokens().iter().any(|t| matches!(t.kind, TokenKind::Ident { .. }) && stream.text_of(t) == name)
 }
 
@@ -140,7 +125,7 @@ impl<'a> SourceTexts<'a> for World {
         self.order
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let bump = |n: &AtomicU32, yes: bool| {
             if yes {
@@ -169,12 +154,12 @@ impl<'a> SourceTexts<'a> for World {
             }
             _ => return Err(refused),
         };
-        Ok(super::procs::transparent_output(text, Reads::new_in(alloc), alloc))
+        Ok(super::procs::transparent_output(text, Reads::new()))
     }
 }
 
 /// The three crates of `world` resolved into `root`.
-fn solve<'r>(root: &'r TestRoot, world: &World) -> Names<'r> {
+fn solve<'r>(root: &'r crate::resolve::ScopeStorage<'r>, world: &World) -> Names<'r> {
     let derive = input("codecs_derive", "/codecs_derive/lib.rs", &[]);
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [
@@ -182,12 +167,12 @@ fn solve<'r>(root: &'r TestRoot, world: &World) -> Names<'r> {
         input("codecs", "/codecs/lib.rs", &[("codecs_derive", 2)]),
         CrateInput { implicit, ..derive },
     ];
-    resolve_crates(&crates, Sysroot::default(), world, &Serial, root.bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+    resolve_crates(&crates, Sysroot::default(), world, &Serial, root).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 /// The user root's macro errors, as (path, why), sorted.
 fn macro_errors(names: &CrateNames<'_>) -> Vec<(String, Unresolved)> {
-    let errors = &names.done.get(&names.root).expect("the root is done").scope.0.errors;
+    let errors = &names.done.get(&names.root).expect("the root is done").scope.errors;
     let mut out: Vec<(String, Unresolved)> = errors
         .iter()
         .filter_map(|e| match e {
@@ -208,13 +193,13 @@ fn no_macro_errors(names: &Names<'_>) {
 /// The roles of the user root's attribute calls of `path`, in the order sent.
 fn roles(names: &Names<'_>, path: &str) -> Vec<CallRole> {
     let user = names.krate(0);
-    let decls = &user.decls.get(&user.root).expect("the root is lowered").1.0;
+    let decls = &user.decls.get(&user.root).expect("the root is lowered").1;
     decls.calls.iter().filter(|c| c.kind == CallShape::Attr && c.path.segments.join("::") == path).map(|c| c.role).collect()
 }
 
 /// Whether the type `name` is declared in the user root, the lookup's scratch in `alloc`.
-fn declared(names: &Names<'_>, name: &str, alloc: Alloc<'_>) -> bool {
-    names.item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &[name] }, alloc).is_ok()
+fn declared(names: &Names<'_>, name: &str) -> bool {
+    names.item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &[name] }).is_ok()
 }
 
 /// The brief's miniature: `add_tests` in a compound `cfg_attr`, then `derive(Arb)` in another.
@@ -234,14 +219,14 @@ pub enum E { A }
 /// `tempo_shape_with_a_derive_on_each_side`.)
 #[test]
 fn an_attribute_macro_in_a_cfg_attr_takes_the_item_with_its_later_derive() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let world = World::new(MINIATURE, AttrOrder::Written, "#[derive(codecs::Arb)] pub enum E { A } pub mod e_tests {}", "");
     let names = solve(&root, &world);
     no_macro_errors(&names);
     assert_eq!(roles(&names, "codecs::add_tests"), [CallRole::Call], "the macro is the item's one call");
     assert_eq!((World::get(&world.tests), World::get(&world.tests_saw_arb)), (1, 1), "`add_tests` ran once, `derive(Arb)` in its input");
     assert_eq!(World::get(&world.arb), 1, "`Arb` ran once, in the macro's output, never on the item as written");
-    assert!(declared(&names, "e_tests", root.alloc()), "the macro's output is declared");
+    assert!(declared(&names, "e_tests"), "the macro's output is declared");
 }
 
 /// `PrimitiveSignature`'s shape: a derive with a helper, the helper, the macro in a multi-line
@@ -271,7 +256,7 @@ const TEMPO_OUT: &str = "#[serde(x)] #[derive(codecs::Arb)] pub struct P { f: u8
 /// `the_old_order_refuses_the_tempo_shape`.
 #[test]
 fn tempo_shape_with_a_derive_on_each_side() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let world = World::new(TEMPO, AttrOrder::Written, TEMPO_OUT, "");
     let names = solve(&root, &world);
     no_macro_errors(&names);
@@ -283,8 +268,8 @@ fn tempo_shape_with_a_derive_on_each_side() {
         "`add_tests` ran once, `derive(Arb)` in its input and `derive(Ser)` not"
     );
     assert_eq!(World::get(&world.arb), 1, "`Arb` ran once, in the macro's output");
-    assert!(declared(&names, "P", root.alloc()), "`P` is declared");
-    assert!(declared(&names, "p_tests", root.alloc()), "the macro's test module is declared");
+    assert!(declared(&names, "P"), "`P` is declared");
+    assert!(declared(&names, "p_tests"), "the macro's test module is declared");
 }
 
 /// Control (rule 23): the same crate with the old order planted (`AttrOrder::DerivesAtOnce`,
@@ -294,7 +279,7 @@ fn tempo_shape_with_a_derive_on_each_side() {
 /// Expected: "1 passed": the errors are exactly `[("codecs::add_tests", DeriveAfterAttrMacro)]`.
 #[test]
 fn the_old_order_refuses_the_tempo_shape() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let world = World::new(TEMPO, AttrOrder::DerivesAtOnce, TEMPO_OUT, "");
     let names = solve(&root, &world);
     let user = names.krate(0);
@@ -310,7 +295,7 @@ fn the_old_order_refuses_the_tempo_shape() {
 /// item as written); `add_tests` ran once without `Arb` in its input; `d_tests` is declared.
 #[test]
 fn a_derive_then_an_attribute_macro() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let user_text = "#![no_core]\n#[derive(codecs::Arb)]\n#[codecs::add_tests(a)]\npub struct D;\n";
     let world = World::new(user_text, AttrOrder::Written, "pub struct D; pub mod d_tests {}", "");
     let names = solve(&root, &world);
@@ -318,7 +303,7 @@ fn a_derive_then_an_attribute_macro() {
     assert_eq!(roles(&names, "codecs::add_tests"), [CallRole::AfterDerive]);
     assert_eq!(World::get(&world.arb), 1, "`Arb` ran once, on the item as written");
     assert_eq!((World::get(&world.tests), World::get(&world.tests_saw_arb)), (1, 0), "`add_tests` ran once, the derive cut from its input");
-    assert!(declared(&names, "d_tests", root.alloc()));
+    assert!(declared(&names, "d_tests"));
 }
 
 /// Rule: two attribute macros between two derives: `Ser` runs, then the first macro takes the
@@ -331,7 +316,7 @@ fn a_derive_then_an_attribute_macro() {
 /// declared.
 #[test]
 fn two_attribute_macros_between_two_derives() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let user_text = "#![no_core]
 #[derive(codecs::Ser)]
 #[codecs::add_tests(a)]
@@ -350,8 +335,8 @@ pub struct T;
     assert_eq!((World::get(&world.tests), World::get(&world.tests_saw_arb)), (1, 1));
     assert_eq!((World::get(&world.mark), World::get(&world.mark_saw_arb)), (1, 1), "`mark` ran once, in `add_tests`' output");
     assert_eq!(World::get(&world.arb), 1, "`Arb` ran once, in `mark`'s output");
-    assert!(declared(&names, "t_tests", root.alloc()));
-    assert!(declared(&names, "t_marked", root.alloc()));
+    assert!(declared(&names, "t_tests"));
+    assert!(declared(&names, "t_marked"));
 }
 
 /// Rule: one `cfg_attr` holding a derive and an attribute macro is replaced by both in order:
@@ -361,7 +346,7 @@ pub struct T;
 /// with `Arb` and without `Ser` in its input; `Arb` 1; `c_tests` is declared.
 #[test]
 fn a_cfg_attr_holding_a_derive_and_an_attribute_macro() {
-    let root = root();
+    let root = crate::resolve::ScopeStorage::default();
     let user_text = "#![no_core]
 #[cfg_attr(test, derive(codecs::Ser), codecs::add_tests(a))]
 #[derive(codecs::Arb)]
@@ -378,5 +363,5 @@ pub struct C;
         "`add_tests` ran once, `derive(Arb)` in its input and `derive(Ser)` not"
     );
     assert_eq!(World::get(&world.arb), 1);
-    assert!(declared(&names, "c_tests", root.alloc()));
+    assert!(declared(&names, "c_tests"));
 }

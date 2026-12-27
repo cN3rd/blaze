@@ -11,7 +11,6 @@ use std::vec::Vec;
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{CallShape, ItemDetail, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -22,7 +21,7 @@ use crate::resolve::{CrateInput, Names, NamesNote, SourceTexts, resolve_crates};
 use crate::task::{LowerNoteKind, Serial};
 
 fn resolved<S: SourceTexts<'static>>(crates: &[CrateInput<'static>], sources: &'static S) -> Names<'static> {
-    resolve_crates(crates, Sysroot::default(), sources, &Serial, super::SyncFrame::leaked())
+    resolve_crates(crates, Sysroot::default(), sources, &Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
@@ -50,7 +49,7 @@ const RUNNER: CrateItemKey = CrateItemKey(ContentId([13; 32]));
 static NEVER_CALLED_COUNT: AtomicUsize = AtomicUsize::new(0);
 static COND_CALLED_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-fn run_assoc_proc<'b>(def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+fn run_assoc_proc<'b>(def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
     let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
     let has_ident = |needle: &str| (0..call.input.tokens().len()).any(|i| call.input.text_at(i) == needle);
     let text = match (call.kind, def.proc_name()) {
@@ -92,7 +91,7 @@ fn run_assoc_proc<'b>(def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Allo
         }
         _ => return Err(refused),
     };
-    Ok(super::procs::transparent_output(text, Reads::new_in(alloc), alloc))
+    Ok(super::procs::transparent_output(text, Reads::new()))
 }
 
 struct Runner(&'static str);
@@ -110,8 +109,8 @@ impl SourceTexts<'static> for Runner {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
-        run_assoc_proc(def, call, alloc)
+    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+        run_assoc_proc(def, call)
     }
 }
 
@@ -195,7 +194,7 @@ fn attr_proc_macros_expand_on_assoc_items_in_impls_and_traits() {
     let names = resolved(&crates, &POSITIVE_FILES);
     let user = names.krate(0);
     let root = names.root(0);
-    let errors = &user.done.get(&root).expect("root done").scope.0.errors;
+    let errors = &user.done.get(&root).expect("root done").scope.errors;
     assert!(errors.is_empty(), "unexpected scope errors: {errors:?}; notes: {:?}", names.notes(0));
     assert_eq!(NEVER_CALLED_COUNT.load(Ordering::Relaxed), 0, "disabled #[cfg(false)] attr macro must not be invoked");
 
@@ -238,7 +237,7 @@ fn attr_proc_macros_expand_on_assoc_items_in_impls_and_traits() {
 
     // Trait `Tr`: both `type Assoc` and `fn trait_m` expanded.
     let tr_key = names
-        .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Tr"] }, blaze_own::testing::heap().alloc())
+        .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Tr"] })
         .expect("trait Tr")
         .def
         .key;

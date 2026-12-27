@@ -6,7 +6,6 @@
 use std::vec::Vec;
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::Alloc;
 use blaze_unit_graph::StdIs;
 
 use super::entry::{Texts, input, resolved};
@@ -54,7 +53,6 @@ fn has_module(names: &CrateNames<'_>, name: &str) -> bool {
 /// `plain` nor `helper`.
 #[test]
 fn the_tests_record_lists_a_test_units_tests() {
-    let g = Alloc::global();
     let plain = input("t", "/t/lib.rs", &[]);
     let tested = CrateInput {
         key: CrateItemKey(ContentId::of("blaze-scope test crate", b"t with test")),
@@ -66,14 +64,13 @@ fn the_tests_record_lists_a_test_units_tests() {
 
     assert!(!has_module(plain, "tests"), "the plain unit's names hold no `tests` module");
     assert!(has_module(tested, "tests"), "the test unit's names hold the `tests` module");
-    assert_eq!(encode(plain, g).map(|b| b.bytes.len()), Err(TestsRecordError::NotATestUnit { krate: plain.key }));
+    assert_eq!(encode(plain).map(|b| b.bytes.len()), Err(TestsRecordError::NotATestUnit { krate: plain.key }));
 
-    let section = encode(tested, g).unwrap_or_else(|e| panic!("encode: {e}"));
+    let section = encode(tested).unwrap_or_else(|e| panic!("encode: {e}"));
     assert!(section.refused.is_empty() && section.duplicated.is_empty(), "no function is refused or doubly marked");
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
+    let erased = crate::resolve::ScopeStorage::default();
     let bytes = section.bytes;
-    let record = TestsRecord::open(aligned(&bytes, erased.bump())).unwrap_or_else(|e| panic!("open: {e}"));
+    let record = TestsRecord::open(aligned(&bytes, &erased)).unwrap_or_else(|e| panic!("open: {e}"));
     assert_eq!(record.key(), tested.key);
     let rows: Vec<TestRow<'_>> = (0..record.len()).map(|i| record.row(i).unwrap_or_else(|e| panic!("row {i}: {e}")).expect("a row below len")).collect();
     assert_eq!(
@@ -95,7 +92,7 @@ fn the_tests_record_lists_a_test_units_tests() {
     assert_eq!(record.find("plain"), Ok(None), "a plain function is no test");
     assert_eq!(record.find("tests::helper"), Ok(None), "a function without `#[test]` is no test");
     // Two builders of one key write equal bytes.
-    assert_eq!(encode(tested, g).unwrap_or_else(|e| panic!("encode again: {e}")).bytes, bytes);
+    assert_eq!(encode(tested).unwrap_or_else(|e| panic!("encode again: {e}")).bytes, bytes);
 }
 
 /// Markers on one function (tempo's e2e suite of 2026-11-17: `#[tokio::test]` writes
@@ -125,14 +122,12 @@ static MARKS_TEXTS: Texts = Texts(&[&[("/m/lib.rs", MARKS)]]);
 
 #[test]
 fn a_function_marked_twice_is_one_test_and_test_and_bench_is_refused_alone() {
-    let g = Alloc::global();
     let tested = CrateInput { key: CrateItemKey(ContentId::of("blaze-scope test crate", b"m with test")), cfg: &[("test", None)], ..input("m", "/m/lib.rs", &[]) };
     let names = resolved(&[tested], &MARKS_TEXTS);
     let tested = names.krate(0);
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let section = encode(tested, g).unwrap_or_else(|e| panic!("encode: one function's markers never refuse the unit: {e}"));
-    let record = TestsRecord::open(aligned(&section.bytes, erased.bump())).unwrap_or_else(|e| panic!("open: {e}"));
+    let erased = crate::resolve::ScopeStorage::default();
+    let section = encode(tested).unwrap_or_else(|e| panic!("encode: one function's markers never refuse the unit: {e}"));
+    let record = TestsRecord::open(aligned(&section.bytes, &erased)).unwrap_or_else(|e| panic!("open: {e}"));
     let paths: Vec<&str> = (0..record.len()).map(|i| record.row(i).unwrap_or_else(|e| panic!("row {i}: {e}")).expect("a row below len").path).collect();
     assert_eq!(paths, ["bare_after_prelude", "bare_twice", "once", "prelude_after_bare"], "each doubly marked function once; `both` left out");
     assert_eq!(&section.refused[..], &[TestsRecordError::TestAndBench { item: key_named(tested, "both") }][..]);

@@ -17,7 +17,6 @@
 use core::ops::Range;
 
 use blaze_expand::{ReadKind, Reads};
-use blaze_own::Alloc;
 use alloc::string::String;
 use blaze_surface::CallShape;
 
@@ -48,7 +47,7 @@ pub struct CallAt<'p> {
 /// and refuses a path leaving it by name. Returns how many findings were filed.
 ///
 /// A `span` past the list's end is cut at its end: the list is the run's own, never another's.
-pub fn file_left_reads<'a, S: SourceTexts<'a> + ?Sized>(sources: &S, krate: usize, call: CallAt<'_>, reads: &Reads, span: Range<usize>, alloc: Alloc<'_>) -> u32 {
+pub fn file_left_reads<'a, S: SourceTexts<'a> + ?Sized>(sources: &S, krate: usize, call: CallAt<'_>, reads: &Reads, span: Range<usize>) -> u32 {
     let Some(env) = sources.crate_env(krate) else { return 0 };
     let seen = env.seen();
     let tree = served_tree(env.read_folder(), seen);
@@ -91,7 +90,6 @@ mod tests {
 
     use blaze_expand::seen::SeenRoot;
     use blaze_expand::{ReadAnswer, ReadKind, Reads};
-    use blaze_own::Alloc;
     use blaze_surface::CallShape;
 
     use super::{CallAt, file_left_reads};
@@ -123,7 +121,6 @@ mod tests {
 
     #[test]
     fn left_reads_one_finding_per_read_outside_the_member() {
-        let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
         let facts = EnvFacts {
             crate_name: "user",
             package: Some(("user", "0.1.0")),
@@ -137,19 +134,19 @@ mod tests {
             bin_exes: crate::crate_env::BinNames::NONE,
             meta: None,
         };
-        let env = CrateEnv::of(facts, alloc).unwrap_or_else(|e| panic!("the member's environment: {e:?}"));
+        let env = CrateEnv::of(facts).unwrap_or_else(|e| panic!("the member's environment: {e:?}"));
         let member = Member { env, told: Cell::new(0) };
-        let mut reads = Reads::new_in(alloc);
+        let mut reads = Reads::new();
         for subject in ["env:CARGO_MANIFEST_DIR", "file:crates/m/abi/own.json", "file:crates/sibling/x.json", "file:crates/sibling/x.json"] {
             reads.push(ReadKind::ProcMacro, subject, ReadAnswer::Absent).unwrap_or_else(|e| panic!("push: {e:?}"));
         }
         let call = CallAt { from: "/0/crates/m/src/lib.rs", at: 40, call: "macros::sol", shape: CallShape::FnLike };
         let all = 0..reads.list().len();
-        assert_eq!(file_left_reads(&member, 0, call, &reads, all.end..1, alloc), 0);
-        assert_eq!(file_left_reads(&member, 0, call, &reads, all.clone(), alloc), 1, "the sibling's file, read twice, is one finding");
+        assert_eq!(file_left_reads(&member, 0, call, &reads, all.end..1), 0);
+        assert_eq!(file_left_reads(&member, 0, call, &reads, all.clone()), 1, "the sibling's file, read twice, is one finding");
         assert_eq!(member.told.get(), 1);
-        assert_eq!(file_left_reads(&member, 0, call, &reads, 0..2, alloc), 0, "its own file and an env read are no finding");
-        assert_eq!(file_left_reads(&member, 1, call, &reads, all, alloc), 0, "a crate with no environment files nothing");
+        assert_eq!(file_left_reads(&member, 0, call, &reads, 0..2), 0, "its own file and an env read are no finding");
+        assert_eq!(file_left_reads(&member, 1, call, &reads, all), 0, "a crate with no environment files nothing");
         assert_eq!(member.told.get(), 1);
     }
 }

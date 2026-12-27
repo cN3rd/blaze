@@ -5,7 +5,6 @@
 //! two of these equal); a set held in another order or with a repeat digests the same.
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{
     AmbiguityKind, Binding, BindingState, CallShape, Def, DefKind, Edition, MacroShapes, Origin, ProcKind, Visibility,
 };
@@ -27,12 +26,11 @@ fn ck(n: u8) -> CrateItemKey {
 #[test]
 fn legacy_miss_is_stale_when_the_dependency_was_unread() {
     use crate::asked::{Kind, Question, Stale, check, encode};
-    let alloc = Alloc::global();
     let old = Question::lookup(k(2), blaze_surface::Namespace::Types, "Missing", Ok(None));
-    let mut bytes = encode(ck(1), &[], &[old], alloc);
+    let mut bytes = encode(ck(1), &[], &[old]);
     bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
     assert!(matches!(
-        check(&bytes, &|_| None, alloc).expect("read v2"),
+        check(&bytes, &|_| None).expect("read v2"),
         Some(Stale::Answer { kind: Kind::Lookup, module, .. }) if module == k(2)
     ));
 }
@@ -69,7 +67,6 @@ fn facts(f: impl FnOnce(&mut CrateFacts<'static>)) -> CrateFacts<'static> {
 /// Every answer below must produce a distinct digest.
 #[test]
 fn answer_digests_differ_in_every_field_and_every_variant() {
-    let g = Alloc::global();
     let base_reaches: &'static [CrateItemKey] = &[CrateItemKey(ContentId([2; 32])), CrateItemKey(ContentId([3; 32]))];
     let digests = [
         // NameAnswer: both variants, and each field of `Found` (each choice of each enum field).
@@ -123,16 +120,16 @@ fn answer_digests_differ_in_every_field_and_every_variant() {
         shadow_digest(false),
         shadow_digest(true),
         // A handed crate's facts: each field, each choice of the optional proc key, the set.
-        facts_digest(facts(|_| {}), g),
-        facts_digest(facts(|c| c.key = ck(2)), g),
-        facts_digest(facts(|c| c.root = k(2)), g),
-        facts_digest(facts(|c| c.name = "d"), g),
-        facts_digest(facts(|c| c.edition = Edition::E2024), g),
-        facts_digest(facts(|c| c.proc_key = Some(ck(1))), g),
-        facts_digest(facts(|c| c.proc_key = Some(ck(2))), g),
-        facts_digest(facts(|c| c.reaches = Reaches::Keys(base_reaches)), g),
-        facts_digest(facts(|c| c.reaches = Reaches::Keys(&base_reaches[..1])), g),
-        facts_digest(facts(|c| c.reaches = Reaches::Keys(&base_reaches[1..])), g),
+        facts_digest(facts(|_| {})),
+        facts_digest(facts(|c| c.key = ck(2))),
+        facts_digest(facts(|c| c.root = k(2))),
+        facts_digest(facts(|c| c.name = "d")),
+        facts_digest(facts(|c| c.edition = Edition::E2024)),
+        facts_digest(facts(|c| c.proc_key = Some(ck(1)))),
+        facts_digest(facts(|c| c.proc_key = Some(ck(2)))),
+        facts_digest(facts(|c| c.reaches = Reaches::Keys(base_reaches))),
+        facts_digest(facts(|c| c.reaches = Reaches::Keys(&base_reaches[..1]))),
+        facts_digest(facts(|c| c.reaches = Reaches::Keys(&base_reaches[1..]))),
         lookup_digest(Err(DepFailure::NotRead(k(1)))),
         lookup_digest(Err(DepFailure::NotRead(k(2)))),
         lookup_digest(Err(DepFailure::Unbounded)),
@@ -152,12 +149,12 @@ fn answer_digests_differ_in_every_field_and_every_variant() {
     let shuffled: &'static [CrateItemKey] = &[CrateItemKey(ContentId([3; 32])), CrateItemKey(ContentId([2; 32]))];
     let repeated: &'static [CrateItemKey] =
         &[CrateItemKey(ContentId([3; 32])), CrateItemKey(ContentId([2; 32])), CrateItemKey(ContentId([3; 32]))];
-    let sorted = facts_digest(facts(|c| c.reaches = Reaches::Keys(base_reaches)), g);
-    assert_eq!(facts_digest(facts(|c| c.reaches = Reaches::Keys(shuffled)), g), sorted, "reaches in another order digests otherwise");
-    assert_eq!(facts_digest(facts(|c| c.reaches = Reaches::Keys(repeated)), g), sorted, "reaches with a repeat digests otherwise");
+    let sorted = facts_digest(facts(|c| c.reaches = Reaches::Keys(base_reaches)));
+    assert_eq!(facts_digest(facts(|c| c.reaches = Reaches::Keys(shuffled))), sorted, "reaches in another order digests otherwise");
+    assert_eq!(facts_digest(facts(|c| c.reaches = Reaches::Keys(repeated))), sorted, "reaches with a repeat digests otherwise");
     // The record's form (32-byte words read in place) digests as the working form's keys.
     let words: &'static [[u8; 32]] = &[[3; 32], [2; 32]];
-    assert_eq!(facts_digest(facts(|c| c.reaches = Reaches::Words(words)), g), sorted, "reaches read in place digest otherwise");
+    assert_eq!(facts_digest(facts(|c| c.reaches = Reaches::Words(words))), sorted, "reaches read in place digest otherwise");
     // Equal answers built apart digest equal (no address or arena enters the digest).
     assert_eq!(name_digest(&found(|_, _, _, o| *o = Origin::Import)), digests[13]);
     assert_eq!(macro_digest(mac(|m| m.body = MacroBody::Rules(core::str::from_utf8(b"b").unwrap_or("")))), digests[27]);

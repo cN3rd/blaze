@@ -17,14 +17,12 @@
 
 use hashbrown::HashMap;
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::Alloc;
-use blaze_own::cap::{Soa, Vec};
-use crate::guarded::guard;
 use blaze_surface::RecordBytes;
 
-use super::cols::{OptId, OptInt, VariantCol, encode_opt_id, encode_opt_u64, id_col_bound, int_col_bound, patch_dir, read_dir};
+use super::cols::{OptId, OptInt, VariantCols, encode_opt_id, encode_opt_u64, id_col_bound, int_col_bound, patch_dir, read_dir};
 use super::{ALIGN, ItemsRecord, ItemsRecordError, key_at, pad, put32, u32_of};
 use crate::task::Variant;
+use alloc::vec::Vec;
 
 /// The header field holding how many rows the section has.
 pub(crate) const F_VARIANTS_COUNT: usize = 29;
@@ -77,10 +75,9 @@ impl<'a> VariantsCols<'a> {
 /// is not read: the rows are sorted here) to `out`, a record whose header is written, and sets
 /// its count and offset in the header.
 pub(super) fn append<'a, V>(
-    out: &mut RecordBytes<'_>,
-    enums: &HashMap<ItemKey, V, foldhash::fast::FixedState, Alloc<'a>>,
+    out: &mut RecordBytes,
+    enums: &HashMap<ItemKey, V, foldhash::fast::FixedState>,
     total_variants: usize,
-    alloc: Alloc<'_>,
 ) -> Result<(), ItemsRecordError>
 where
     V: core::ops::Deref<Target = [Variant<&'a str>]>,
@@ -100,15 +97,15 @@ where
         let dir_at = out.len();
         put32(out, 0);
         put32(out, 0);
-        let mut buf = guard(Soa::<VariantCol>::with_capacity(rows.len(), alloc), alloc);
+        let mut buf = VariantCols::with_capacity(rows.len());
         for (variant, owner, index) in rows.iter() {
             out.extend_from_slice(&variant.0.0);
-            buf.0.push((owner.0.0, u64::from(*index)), alloc);
+            buf.push((owner.0.0, u64::from(*index)));
         }
-        let (owners, indices) = buf.0.columns();
+        let VariantCols { owners, indices } = &buf;
         let mut scratch = Vec::with_capacity(id_col_bound(rows.len()));
-        let enum_len = encode_opt_id(owners, "the variant table's enum keys", &mut scratch, out, alloc)?;
-        let idx_len = encode_opt_u64(indices, 0, "the variant table's indices", &mut scratch, out, alloc)?;
+        let enum_len = encode_opt_id(owners, "the variant table's enum keys", &mut scratch, out)?;
+        let idx_len = encode_opt_u64(indices, 0, "the variant table's indices", &mut scratch, out)?;
         patch_dir(out, dir_at, [enum_len, idx_len])?;
     }
     super::cols::patch_dir(out, 8 + 4 * F_VARIANTS_COUNT, [count, at])
@@ -172,43 +169,39 @@ mod tests {
     #[test]
     fn distinct_single_variant_enums_do_not_reallocate_output_or_scratch() {
         const COUNT: usize = 2_000;
-        let frame = blaze_mem::Frame::with_reserve(16 << 20, blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.bump().alloc();
 
         // Direct check on `id_col_bound` + `encode_opt_id` scratch capacity.
-        use crate::guarded::GuardedVec;
-        let mut distinct_ids: GuardedVec<'_, [u8; 32]> = GuardedVec::with_capacity_in(COUNT, alloc);
+        let mut distinct_ids: Vec<[u8; 32]> = Vec::with_capacity(COUNT);
         for i in 0..COUNT {
             distinct_ids.push(ContentId::of("distinct enum owner", &i.to_le_bytes()).0);
         }
         let mut scratch = Vec::with_capacity(id_col_bound(COUNT));
         let scratch_ptr = scratch.as_ptr();
         let scratch_cap = scratch.capacity();
-        let mut col_out: RecordBytes<'_> = RecordBytes::with_capacity_in(id_col_bound(COUNT), alloc);
+        let mut col_out: RecordBytes = RecordBytes::with_capacity(id_col_bound(COUNT));
         let col_ptr = col_out.as_ptr();
-        let written = { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch, &mut col_out, alloc) }.expect("encode_opt_id");
+        let written = { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch, &mut col_out) }.expect("encode_opt_id");
         assert_eq!(scratch.as_ptr(), scratch_ptr, "scratch must not reallocate for distinct IDs");
         assert_eq!(scratch.capacity(), scratch_cap, "scratch capacity must not grow");
         assert_eq!(col_out.as_ptr(), col_ptr, "column output must not reallocate");
         assert!(usize::try_from(written).expect("fits") <= id_col_bound(COUNT), "written bytes must stay within id_col_bound");
 
         // Full `variants::append` check on 2,000 distinct 1-variant enums.
-        let mut enums: HashMap<ItemKey, GuardedVec<'_, Variant<&'_ str>>, foldhash::fast::FixedState, Alloc<'_>> = HashMap::with_capacity_and_hasher_in(COUNT, foldhash::fast::FixedState::default(), alloc);
+        let mut enums: HashMap<ItemKey, Vec<Variant<&'_ str>>, foldhash::fast::FixedState> = HashMap::with_capacity_and_hasher(COUNT, foldhash::fast::FixedState::default());
         for i in 0..COUNT {
             let owner = ItemKey(ContentId::of("single-variant enum owner", &i.to_le_bytes()));
             let var_key = ItemKey(ContentId::of("single-variant key", &i.to_le_bytes()));
-            let mut list = GuardedVec::with_capacity_in(1, alloc);
+            let mut list = Vec::with_capacity(1);
             list.push(Variant { key: var_key, name: "Only", record: false });
             enums.insert(owner, list);
         }
         let base_len = 8 + 4 * (F_VARIANTS_AT + 1) + 3; // unaligned tail to exercise pad()
         let bound = encoded_len_bound(COUNT);
-        let mut out: RecordBytes<'_> = RecordBytes::with_capacity_in(base_len + bound, alloc);
+        let mut out: RecordBytes = RecordBytes::with_capacity(base_len + bound);
         out.resize(base_len, 0);
         let out_ptr = out.as_ptr();
         let out_cap = out.capacity();
-        ({ append(&mut out, &enums, COUNT, alloc) }).expect("append variants");
+        ({ append(&mut out, &enums, COUNT) }).expect("append variants");
         assert_eq!(out.as_ptr(), out_ptr, "out must not reallocate for distinct 1-variant enums");
         assert_eq!(out.capacity(), out_cap, "out capacity must stay unchanged");
         assert!(out.len() <= base_len + bound, "encoded bytes must fit within encoded_len_bound");

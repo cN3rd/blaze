@@ -48,18 +48,18 @@ static TEXTS: Texts = Texts(&[&[
 fn solved() -> Names<'static> {
     let mut d = input("d", "/d/src/lib.rs", &[]);
     d.shown_from = "/d/";
-    resolve_crates(&[d], Sysroot::default(), &TEXTS, &Serial, super::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+    resolve_crates(&[d], Sysroot::default(), &TEXTS, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 fn binds(names: &Names<'static>, name: &'static str) -> bool {
     let segments: &[&str] = &[name];
-    names.item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments }, blaze_own::testing::heap().alloc()).is_ok()
+    names.item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments }).is_ok()
 }
 
 fn errors(names: &Names<'static>) -> Vec<std::string::String> {
     let c = names.krate(0);
-    crate::resolve::by_item_key(&c.done, c.files.allocator()).into_iter()
-        .flat_map(|(_, done)| done.scope.0.errors.iter().map(|e| format!("{e:?}"))).collect()
+    crate::resolve::by_item_key(&c.done).into_iter()
+        .flat_map(|(_, done)| done.scope.errors.iter().map(|e| format!("{e:?}"))).collect()
 }
 
 /// (a) `mod x;` (here with `#[path]`) in a file included by an included file is found from

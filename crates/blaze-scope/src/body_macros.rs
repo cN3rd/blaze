@@ -23,9 +23,7 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use crate::names::{PathError as NameError, Unheld, Why, World, Written};
 // The one home of the prepared definitions, shared with the item-position expansions.
@@ -93,11 +91,11 @@ pub struct Scoped<'d, 'p> {
     pub module: ItemKey,
     /// The definitions prepared so far, shared by every body's `Scoped` over `names`; `None`
     /// prepares a definition at each call (a caller with no place to keep them across bodies).
-    pub prepared: Option<&'d Prepares<'p>>,
+    pub prepared: Option<&'d Prepares>,
 }
 
 /// A kept definition as this resolver answers it.
-fn resolved<'d, 'a>(kept: Kept<'d>) -> Resolved<'d, 'a>
+fn resolved<'d, 'a>(kept: Kept<'d>) -> Resolved<'d>
 where
     'd: 'a,
 {
@@ -123,7 +121,7 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
         Ok(BodyScoped { scope: self, cut })
     }
 
-    fn resolve_at<'a>(&self, path: &str, at: PathAt, kind: ProcKind, alloc: Alloc<'a>, body: Option<&BodyScoped<'d, 'p>>) -> Result<Resolved<'d, 'a>, NoMacro<'a>>
+    fn resolve_at<'a>(&self, path: &str, at: PathAt, kind: ProcKind, body: Option<&BodyScoped<'d, 'p>>) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {
@@ -170,8 +168,8 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
         let module = if call_site { at.block.unwrap_or(site.module) } else { site.module };
         // Resolve once. The prepared key and its source must agree even under shadowing.
         let found = match body {
-            Some(body) if call_site && module == self.module => self.names.macro_at_cut(module, written, Some(body.cut), alloc),
-            Some(_) | None => self.names.item_at(module, Namespace::Macros, written, alloc),
+            Some(body) if call_site && module == self.module => self.names.macro_at_cut(module, written, Some(body.cut)),
+            Some(_) | None => self.names.item_at(module, Namespace::Macros, written),
         }
         .and_then(|item| item.for_call(module, written.segments.len(), shape))
         .map_err(|error| NoMacro::Names(macro_lookup_error(MacroDefError::Path(error))))?;
@@ -192,7 +190,7 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
             return Ok(resolved(kept));
         }
         let names: &Names<'a> = names;
-        match names.definition_at(found, shape, alloc) {
+        match names.definition_at(found, shape) {
             Ok(def) => Ok(Resolved::Def(def)),
             Err(MacroDefError::NoSource { krate, .. }) => {
                 // A procedural macro: its crate's runner, by the name it is defined under. The
@@ -210,7 +208,7 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
                     local_inner: LocalInner::No,
                     transparency: None,
                 };
-                MacroDefinition::proc_macro(runner, kind, name, &[], at, alloc)
+                MacroDefinition::proc_macro(runner, kind, name, &[], at)
                     .map(Resolved::Def)
                     .map_err(|error| NoMacro::Names(MacroLookupError::Refused {
                         category: "ProcMacro",
@@ -228,11 +226,11 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
 }
 
 impl<'d, 'p: 'd> MacroNames<'d> for BodyScoped<'d, 'p> {
-    fn resolve<'a>(&self, path: &str, at: PathAt, kind: ProcKind, alloc: Alloc<'a>) -> Result<Resolved<'d, 'a>, NoMacro<'a>>
+    fn resolve<'a>(&self, path: &str, at: PathAt, kind: ProcKind) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {
-        self.scope.resolve_at(path, at, kind, alloc, Some(self))
+        self.scope.resolve_at(path, at, kind, Some(self))
     }
 
     fn local_site(&self) -> Option<DefSite> {
@@ -241,11 +239,11 @@ impl<'d, 'p: 'd> MacroNames<'d> for BodyScoped<'d, 'p> {
 }
 
 impl<'d, 'p: 'd> MacroNames<'d> for Scoped<'d, 'p> {
-    fn resolve<'a>(&self, path: &str, at: PathAt, kind: ProcKind, alloc: Alloc<'a>) -> Result<Resolved<'d, 'a>, NoMacro<'a>>
+    fn resolve<'a>(&self, path: &str, at: PathAt, kind: ProcKind) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {
-        self.resolve_at(path, at, kind, alloc, None)
+        self.resolve_at(path, at, kind, None)
     }
 
     /// The crate of the body's module.

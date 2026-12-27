@@ -2,10 +2,6 @@
 //! read checks no UTF-8 again, and a bad byte in any row's string (an item's name, a foreign
 //! block's ABI) is refused by [`ItemsRecord::open`] itself, typed, never at the read.
 
-use blaze_mem::{Frame, Tag};
-use crate::guarded::GuardedVec;
-use blaze_own::Erased;
-
 use super::items_record::{one_file, solve_one};
 use crate::items_record::{ItemsRecord, ItemsRecordError, encode};
 use crate::resolve::aligned;
@@ -19,15 +15,10 @@ extern "C-unwind" { fn zq_ext(); }
 
 /// The crate's items record's bytes, as written, aligned in `g`. The solve is the items record
 /// tests' own ([`solve_one`]).
-fn record_bytes(g: blaze_own::Bump<'_>) -> &[u8] {
+fn record_bytes<'a>(g: &'a crate::resolve::ScopeStorage<'_>) -> &'a [u8] {
     let names = solve_one(TEXT, None);
     assert!(names.notes.is_empty(), "notes {:?}", names.notes);
-    aligned(&encode(names, g.alloc()).unwrap_or_else(|e| panic!("items encode: {e:?}")), g)
-}
-
-/// The test's allocator: a frame, named.
-fn frame() -> Frame {
-    Frame::new(Tag::Nameres).unwrap_or_else(|e| panic!("the test's frame: {e:?}"))
+    aligned(&encode(names).unwrap_or_else(|e| panic!("items encode: {e:?}")), g)
 }
 
 /// Where `needle` is in `bytes`: it must be there exactly once (the writer keeps each string
@@ -47,9 +38,8 @@ fn only_place(bytes: &[u8], needle: &[u8]) -> usize {
 /// printing `ITEMS ONCE: rows read N, strings validated at open 1, at read 0 (floor 0)`.
 #[test]
 fn a_row_read_checks_no_string_again() {
-    let frame = frame();
-    let erased = Erased::new(&frame);
-    let g = erased.bump();
+    let erased = crate::resolve::ScopeStorage::default();
+    let g = &erased;
     let record = one_file(record_bytes(g), TEXT, g);
     let (mut rows, mut named, mut foreign) = (0u64, 0u64, 0u64);
     for _ in 0..100 {
@@ -82,18 +72,16 @@ fn a_row_read_checks_no_string_again() {
 /// control: the refusal is the planted byte's).
 #[test]
 fn a_bad_byte_in_a_name_or_an_abi_is_refused_at_open() {
-    let frame = frame();
-    let erased = Erased::new(&frame);
-    let bump = erased.bump();
-    let g = bump.alloc();
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
     let bytes = record_bytes(bump);
-    assert!(ItemsRecord::open(bytes, g).is_ok(), "the unplanted record does not open");
+    assert!(ItemsRecord::open(bytes).is_ok(), "the unplanted record does not open");
     for needle in [&b"Zqname"[..], &b"C-unwind"[..]] {
         let at = only_place(bytes, needle);
-        let mut raw = GuardedVec::from_slice_in(bytes, g);
+        let mut raw = <[_]>::to_vec(bytes);
         raw[at] = 0xff;
         let planted = aligned(&raw, bump);
-        match ItemsRecord::open(planted, g) {
+        match ItemsRecord::open(planted) {
             Err(ItemsRecordError::Utf8 { what: "the record's strings", .. }) => {}
             Err(other) => panic!("{:?}: refused at open, but as {other:?}", core::str::from_utf8(needle)),
             Ok(_) => panic!("{:?}: a bad byte in it opened: it would be refused only at a read", core::str::from_utf8(needle)),

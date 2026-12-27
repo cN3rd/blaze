@@ -31,7 +31,6 @@ static TEXTS: Texts = Texts(&[&[("/user/lib.rs", USER)], &[("/dep/lib.rs", DEP)]
 fn a_struct_under_a_prelude_path_derive_is_declared() {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &TEXTS);
-    let g = blaze_own::testing::heap().alloc();
     for name in ["Made", "Written", "Edition"] {
         let segments: &'static [&'static str] = match name {
             "Made" => &["Made"],
@@ -39,10 +38,10 @@ fn a_struct_under_a_prelude_path_derive_is_declared() {
             _ => &["Edition"],
         };
         names
-            .item_at(names.root(1), Namespace::Types, Written { kind: PathKind::Plain, segments }, g)
+            .item_at(names.root(1), Namespace::Types, Written { kind: PathKind::Plain, segments })
             .unwrap_or_else(|e| panic!("dep declares `{name}`: {e}; notes {:?}", names.notes(1)));
     }
-    let errors = &names.krate(0).done.get(&names.root(0)).expect("the root is done").scope.0.errors;
+    let errors = &names.krate(0).done.get(&names.root(0)).expect("the root is done").scope.errors;
     assert!(errors.is_empty(), "the imports resolve: {errors:?}");
 }
 
@@ -62,8 +61,7 @@ fn a_path_with_spaces_between_its_tokens_is_one_head() {
 /// Block comments nest ("Nested block comments are supported").
 #[test]
 fn a_comment_inside_a_cfg_predicate_is_whitespace() {
-    let g = blaze_own::testing::heap().alloc();
-    let cfg = crate::task::Cfg::from_atoms(&[("feature", Some("fs"))], g);
+    let cfg = crate::task::Cfg::from_atoms(&[("feature", Some("fs"))]);
     assert_eq!(cfg.eval("any(feature = \"gzip\", feature = \"fs\" // served as well\n)"), Some(true));
     assert_eq!(cfg.eval("all(/* a /* nested */ note */ feature = \"fs\")"), Some(true));
     assert_eq!(cfg.eval("not(feature = \"fs\") // off"), Some(false));
@@ -72,9 +70,8 @@ fn a_comment_inside_a_cfg_predicate_is_whitespace() {
 
 #[test]
 fn cfg_version_predicate_evaluates_against_pinned_release() {
-    let g = blaze_own::testing::heap().alloc();
     // Gate OFF by default: `version(..)` is unread (`None`) whether it would hold or not.
-    let gated = crate::task::Cfg::from_atoms(&[("rust_nightly", None)], g);
+    let gated = crate::task::Cfg::from_atoms(&[("rust_nightly", None)]);
     assert_eq!(gated.eval("version(\"1.76\")"), None);
     assert_eq!(gated.eval("version(\"99.0\")"), None);
     assert_eq!(gated.eval("not(version(\"99.0\"))"), None);
@@ -152,10 +149,9 @@ pub struct StackedSkipped;
     c_on.cfg = &[("rust_nightly", None)];
     let names_on = resolved(&[c_on], &T_ON);
     assert!(names_on.notes(0).is_empty(), "expected no notes with feature(cfg_version): {:?}", names_on.notes(0));
-    let g = blaze_own::testing::heap().alloc();
-    assert!(names_on.item_at(names_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Kept"] }, g).is_ok());
-    assert!(names_on.item_at(names_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Escaped"] }, g).is_ok());
-    assert!(names_on.item_at(names_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Dropped"] }, g).is_err());
+    assert!(names_on.item_at(names_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Kept"] }).is_ok());
+    assert!(names_on.item_at(names_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Escaped"] }).is_ok());
+    assert!(names_on.item_at(names_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Dropped"] }).is_err());
 
     // 3. Inactive outer `#[cfg(rust_nightly)]` strips the inner `#[cfg(version("1.76"))]` before gate checking.
     static T_DIS: Texts = Texts(&[&[("/dis/lib.rs", DISABLED_OUTER)]]);
@@ -175,7 +171,7 @@ pub struct AfterOrder;
     let names_ord = resolved(&crates_ord, &T_ORD);
     assert!(names_ord.notes(0).is_empty(), "cfg(version) before feature(cfg_version) must be accepted: {:?}", names_ord.notes(0));
     assert!(names_ord.krate(0).tree.notes.is_empty(), "expected no walk notes: {:?}", names_ord.krate(0).tree.notes);
-    assert!(names_ord.item_at(names_ord.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["AfterOrder"] }, g).is_ok());
+    assert!(names_ord.item_at(names_ord.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["AfterOrder"] }).is_ok());
 
     // 5. `#![cfg(version("1.76"))]` before `#![cfg_attr(rust_nightly, feature(cfg_version))]`:
     //    accepted when `rust_nightly` is active, rejected with UnstableCfgVersion when inactive.
@@ -189,7 +185,7 @@ pub struct NightlyOrder;
     c_nord_on.cfg = &[("rust_nightly", None)];
     let names_nord_on = resolved(&[c_nord_on], &T_NORD);
     assert!(names_nord_on.notes(0).is_empty(), "active cfg_attr(feature(cfg_version)) after cfg(version) must succeed: {:?}", names_nord_on.notes(0));
-    assert!(names_nord_on.item_at(names_nord_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["NightlyOrder"] }, g).is_ok());
+    assert!(names_nord_on.item_at(names_nord_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["NightlyOrder"] }).is_ok());
 
     let crates_nord_off = [input("nord_off", "/nord/lib.rs", &[])];
     let names_nord_off = resolved(&crates_nord_off, &T_NORD);
@@ -211,7 +207,7 @@ pub struct Stripped;
     let names_f_ord = resolved(&crates_f_ord, &T_F_ORD);
     assert!(names_f_ord.notes(0).is_empty(), "false cfg(version) with feature(cfg_version) must not emit gate error: {:?}", names_f_ord.notes(0));
     assert!(names_f_ord.krate(0).tree.notes.is_empty(), "expected no walk notes: {:?}", names_f_ord.krate(0).tree.notes);
-    assert!(names_f_ord.item_at(names_f_ord.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Stripped"] }, g).is_err());
+    assert!(names_f_ord.item_at(names_f_ord.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Stripped"] }).is_err());
 }
 
 /// Regression test for `parquet 57.3.2` (`src/file/metadata/push_decoder.rs`):
@@ -225,7 +221,6 @@ pub struct Stripped;
 fn split_top_args_and_string_value_handle_raw_strings_and_char_literals() {
     use crate::task::{Attrs, Cfg, SplitTop, args, string_value};
 
-    let g = blaze_own::testing::heap().alloc();
 
     // 1. `SplitTop` keeps raw strings (`r##"..."##`, `br#"..."#`, raw C strings), char/byte literals
     //    (without misreading lifetimes), and `=>`/`<` inside parens intact.
@@ -234,7 +229,7 @@ let batch = record_batch!(("a", Int32, [1, 2, 3])).unwrap();
 // "prefetch"
 other => { panic!("expected DecodeResult::Data, got: {other:?}") }
 "##, allow(dead_code)"###;
-    let mut parts = crate::guarded::GuardedVec::new_in(g);
+    let mut parts = alloc::vec::Vec::new();
     parts.extend(SplitTop::new(raw_cfg).map(str::trim));
     assert_eq!(parts.len(), 3, "raw string doc with quotes+commas must stay one cfg_attr entry: {parts:?}");
     assert_eq!(parts[0], r#"feature = "arrow""#);
@@ -243,7 +238,7 @@ other => { panic!("expected DecodeResult::Data, got: {other:?}") }
     assert_eq!(parts[2], "allow(dead_code)");
 
     let byte_c_raw = "all(), doc = br#\"a \"b, c\" d\"#, doc = cr##\"e \"f, g\" h\"##, attr(',', '\"', '\\'', b',', for<'a> fn(&'a u8)), other(a < b, c => d), allow(unused)";
-    let mut bparts = crate::guarded::GuardedVec::new_in(g);
+    let mut bparts = alloc::vec::Vec::new();
     bparts.extend(SplitTop::new(byte_c_raw).map(str::trim));
     assert_eq!(bparts.len(), 6, "br#/cr#/char literals/lifetimes/=> must split cleanly: {bparts:?}");
     assert_eq!(bparts[0], "all()");
@@ -261,9 +256,9 @@ other => { panic!("expected DecodeResult::Data, got: {other:?}") }
 
     // 3. `Cfg::attr` on the exact `ParquetMetaDataPushDecoder` attribute stack must NOT manufacture a
     //    bogus `got` attribute macro.
-    let cfg = Cfg::from_atoms(&[("feature", Some("arrow"))], g);
-    let mut attrs = Attrs::new_in(g);
-    let mut stack = crate::guarded::GuardedVec::new_in(g);
+    let cfg = Cfg::from_atoms(&[("feature", Some("arrow"))]);
+    let mut attrs = Attrs::new_in();
+    let mut stack = alloc::vec::Vec::new();
     let parquet_attr = r###"cfg_attr(
         feature = "arrow",
         doc = r##"
@@ -290,7 +285,6 @@ match decoder.try_decode() {
 /// `impl ParquetMetaDataPushDecoder`) and `#![blaze::sans_io]` after a raw-string `#![doc = ...]`.
 #[test]
 fn cfg_attr_raw_string_doc_with_quotes_and_commas_keeps_struct_and_impl() {
-    let g = blaze_own::testing::heap().alloc();
 
     static LIB: &str = "#![no_core]
 pub mod push_decoder;
@@ -323,7 +317,7 @@ impl ParquetMetaDataPushDecoder {
     static FILES: Texts = Texts(&[&[("/parquet/lib.rs", LIB), ("/parquet/push_decoder.rs", PUSH_DECODER)]]);
     let mut krate = input("parquet", "/parquet/lib.rs", &[]);
     krate.cfg = &[("feature", Some("arrow"))];
-    let names = crate::resolve::resolve_crates(&[krate], crate::graph::Sysroot::default(), &FILES, &crate::task::Serial, blaze_own::testing::bump())
+    let names = crate::resolve::resolve_crates(&[krate], crate::graph::Sysroot::default(), &FILES, &crate::task::Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     assert!(names.notes(0).is_empty(), "expected zero resolution notes, got {:?}", names.notes(0));
     let struct_def = names
@@ -331,7 +325,6 @@ impl ParquetMetaDataPushDecoder {
             names.root(0),
             Namespace::Types,
             Written { kind: PathKind::Plain, segments: &["push_decoder", "ParquetMetaDataPushDecoder"] },
-            g,
         )
         .unwrap_or_else(|e| panic!("ParquetMetaDataPushDecoder must be declared in push_decoder: {e}"));
     let reexport_def = names
@@ -339,7 +332,6 @@ impl ParquetMetaDataPushDecoder {
             names.root(0),
             Namespace::Types,
             Written { kind: PathKind::Plain, segments: &["ParquetMetaDataPushDecoder"] },
-            g,
         )
         .unwrap_or_else(|e| panic!("ParquetMetaDataPushDecoder re-export must resolve: {e}"));
     assert_eq!(struct_def.def.key, reexport_def.def.key);
@@ -362,7 +354,7 @@ pub struct Pure;
         crate::graph::Sysroot::default(),
         &SANS_IO_FILES,
         &crate::task::Serial,
-        blaze_own::testing::bump(),
+        crate::tests::retained(),
     )
     .unwrap_or_else(|e| panic!("resolve_crates sans_io: {e}"));
     assert!(

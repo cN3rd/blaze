@@ -24,7 +24,7 @@ use crate::task::{Par, Serial};
 pub(super) struct Grouped;
 
 impl Par for Grouped {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut crate::GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -38,20 +38,20 @@ const WAIT: core::time::Duration = core::time::Duration::from_secs(60);
 
 /// One crate's groups, solved from `texts`: each group's members (by path) and record.
 pub(super) struct Groups {
-    pub(super) groups: Vec<(Vec<std::string::String>, NameGroup<'static>)>,
+    pub(super) groups: Vec<(Vec<std::string::String>, NameGroup)>,
     /// The crate's module tree record, as the solve wrote it.
     pub(super) tree: &'static [u8],
 }
 
 impl Groups {
     pub(super) fn solve(texts: &'static Texts) -> Groups {
-        let g = super::SyncFrame::leaked();
+        let g = crate::tests::retained();
         let inputs = [input("k0", "/k0/lib.rs", &[])];
         let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Grouped, &Ready::serial(WAIT), g).unwrap_or_else(|e| panic!("solve: {e:?}"));
         let names = solved[0].names;
         assert!(names.notes.is_empty(), "notes {:?}", names.notes);
         let path = |k: &ItemKey| names.path_of(*k).map_or_else(|| std::format!("{k:?}"), std::string::ToString::to_string);
-        let mut groups: Vec<(Vec<std::string::String>, NameGroup<'static>)> = names.groups.iter().map(|grp| (grp.members.iter().map(path).collect(), grp.clone())).collect();
+        let mut groups: Vec<(Vec<std::string::String>, NameGroup)> = names.groups.iter().map(|grp| (grp.members.iter().map(path).collect(), grp.clone())).collect();
         groups.sort_by(|a, b| a.0.cmp(&b.0));
         // The engine's forms: sorted, each cell once.
         for (m, grp) in groups.iter() {
@@ -67,7 +67,7 @@ impl Groups {
         self.groups.iter().map(|(m, _)| m.clone()).collect()
     }
 
-    fn group(&self, member: &str) -> &NameGroup<'static> {
+    fn group(&self, member: &str) -> &NameGroup {
         self.groups.iter().find(|(m, _)| m.iter().any(|p| p == member)).map(|(_, g)| g).unwrap_or_else(|| panic!("no group holds `{member}`: {:?}", self.cuts()))
     }
 

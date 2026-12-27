@@ -381,7 +381,7 @@ fn every_file_of_the_corpus_lexes_alike() {
     let root = manifest_dir().join("../..");
     let cache = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from)
         .unwrap_or_else(|| root.join("target")).join("test-rust-src-cache");
-    let library = blaze_cli_source::toolchain::library::materialize(&root, &cache, true)
+    let library = blaze_toolchain::source::materialize(&root, &cache, true)
         .expect("materialize pinned Rust library");
     let files = rust_files([library, root.join("crates"), root.join("harness")]);
     assert!(files.len() > 7000, "{} files in the pinned library, crates/ and harness/", files.len());

@@ -15,28 +15,27 @@
 //! target's CPU architecture").
 
 use blaze_manifest::lock::{Lock, LockId};
-use crate::guarded::GuardedVec;
-use blaze_own::Alloc;
 use blaze_surface::{Namespace, PathKind};
 use blaze_toolchain::record::{CrateIn, TargetIn, UnitIn};
 use blaze_toolchain::{Role, ToolchainView, UnitKind as ToolchainKind};
-use blaze_unit_graph::{CfgAtom, Resolver, Text, Unit, UnitDep, UnitGraph, UnitId, UnitKind, scratch};
+use blaze_unit_graph::{CfgAtom, Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
 use edition::PackageEdition;
 
 use super::{Member, UnitCrates, UnitsError, unit_crates};
 use crate::names::{Why, Written};
 use crate::resolve::{Names, SourceTexts, resolve_crates};
 use crate::task::Serial;
+use alloc::vec::Vec;
 
 pub(super) const HOST: &str = "aarch64-apple-darwin";
 const MACRO: &str = "wasm32-wasip1";
 
-pub(super) fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+pub(super) fn a() -> &'static crate::resolve::ScopeStorage<'static> {
+    crate::tests::retained()
 }
 
-fn t(s: &str) -> Text<'static> {
-    Text::from_str_in(s, a())
+fn t(s: &str) -> std::string::String {
+    std::string::String::from(s)
 }
 
 pub(super) const LOCK: &str = r#"version = 4
@@ -116,17 +115,17 @@ pub(super) fn toolchain(macro_side: bool) -> impl core::ops::Deref<Target = [u8]
     let host = TargetIn { triple: HOST, units: &units, cfg: &host_cfg };
     let wasm = TargetIn { triple: MACRO, units: &units, cfg: &wasm_cfg };
     let targets: &[TargetIn<'_>] = if macro_side { &[host, wasm] } else { &[host] };
-    blaze_toolchain::record::write(&crates, targets, a()).expect("a toolchain record")
+    blaze_toolchain::record::write(&crates, targets).expect("a toolchain record")
 }
 
-fn unit(package: u32, name: &str, kind: UnitKind<'static>, for_host: bool, deps: &[(&str, u32)]) -> Unit<'static> {
-    let mut d = scratch(a());
+fn unit(package: u32, name: &str, kind: UnitKind, for_host: bool, deps: &[(&str, u32)]) -> Unit {
+    let mut d = std::vec::Vec::new();
     for (n, u) in deps {
         d.push(UnitDep { name: t(n), unit: UnitId(*u) });
     }
     // The unit graph's target atoms: the host's (no `target_arch = "wasm32"`).
-    let mut cfg = scratch(a());
-    cfg.push(CfgAtom::flag("unix", a()));
+    let mut cfg = std::vec::Vec::new();
+    cfg.push(CfgAtom::flag("unix"));
     Unit {
         package: LockId(package),
         name: t(name),
@@ -137,7 +136,7 @@ fn unit(package: u32, name: &str, kind: UnitKind<'static>, for_host: bool, deps:
         edition: PackageEdition::of_manifest("2021").expect("an edition"),
         crate_name: t(name),
         root: t("src/lib.rs"),
-        features: scratch(a()),
+        features: std::vec::Vec::new(),
         cfg,
         deps: d,
         build_script: None,
@@ -148,23 +147,23 @@ fn unit(package: u32, name: &str, kind: UnitKind<'static>, for_host: bool, deps:
 /// `app` (member, lock 0) on `dep` (lock 1) and the member proc macro `pm` (lock 2), which
 /// depends on `dep` too: the target's `dep` (unit 1) and the host's (unit 3), as the unit
 /// graph gives a proc macro's dependencies.
-pub(super) fn graph() -> UnitGraph<'static> {
-    let mut units = scratch(a());
+pub(super) fn graph() -> UnitGraph {
+    let mut units = std::vec::Vec::new();
     units.push(unit(0, "app", UnitKind::Lib, false, &[("dep", 1), ("pm", 2)]));
     units.push(unit(1, "dep", UnitKind::Lib, false, &[]));
     units.push(unit(2, "pm", UnitKind::ProcMacro, true, &[("dep", 3)]));
     units.push(unit(1, "dep", UnitKind::Lib, true, &[]));
-    UnitGraph { units, resolver: Resolver::V3, meta: scratch(a()), left_out: scratch(a()) }
+    UnitGraph { units, resolver: Resolver::V3, meta: std::vec::Vec::new(), left_out: std::vec::Vec::new() }
 }
 
 /// Each crate's one file, at the root the list gave it: by its name.
 pub(super) struct Texts<'c> {
-    roots: GuardedVec<'c, (&'c str, &'static str)>,
+    roots: Vec<(&'c str, &'static str)>,
 }
 
 impl<'c> Texts<'c> {
     pub(super) fn of(crates: &'c UnitCrates<'_>) -> Texts<'c> {
-        let mut roots = GuardedVec::with_capacity_in(crates.crates.len(), a());
+        let mut roots = Vec::with_capacity(crates.crates.len());
         for c in crates.crates.iter() {
             let text = match c.name {
                 "dep" => DEP,
@@ -189,7 +188,7 @@ impl<'c> SourceTexts<'c> for Texts<'c> {
 pub(super) fn seen(names: &Names<'_>, from: usize, item: &str) -> Result<usize, Why> {
     let segments = ["dep", item];
     let written = Written { kind: PathKind::Plain, segments: &segments };
-    names.item_at(names.root(from), Namespace::Types, written, a()).map(|found| found.krate).map_err(|e| e.why)
+    names.item_at(names.root(from), Namespace::Types, written).map(|found| found.krate).map_err(|e| e.why)
 }
 
 /// The index of the crate named `name` past `from` in the list.
@@ -207,12 +206,12 @@ pub(super) fn index_of(crates: &UnitCrates<'_>, name: &str, from: usize) -> usiz
 /// Without the cut, the proc macro is refused by name and given no crate of another side.
 #[test]
 fn a_member_proc_macro_names_its_dependency_on_the_macro_side() {
-    let lock = Lock::read(LOCK.as_bytes(), a()).expect("the lock");
+    let lock = Lock::read(LOCK.as_bytes()).expect("the lock");
     let members = [Member::new(LockId(0), "m0").expect("a plain dir"), Member::new(LockId(2), "m2").expect("a plain dir")];
     let g = graph();
     let bytes = toolchain(true);
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
-    let crates = unit_crates(&g, &lock, &members, view, HOST, a()).expect("the crates");
+    let crates = unit_crates(&g, &lock, &members, view, HOST).expect("the crates");
     assert!(crates.refused.is_empty(), "with the cut, nothing is refused");
 
     let app = index_of(&crates, "app", 0);
@@ -225,7 +224,7 @@ fn a_member_proc_macro_names_its_dependency_on_the_macro_side() {
     {
         let texts = Texts::of(&crates);
         let inputs = crates.inputs();
-        let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         assert_eq!(seen(&names, pm, "Expr"), Ok(side_dep), "`dep::Expr` in the proc macro: the macro side's dep");
         assert_eq!(seen(&names, pm, "OnWasm"), Ok(side_dep), "the macro side's cfg is wasm32-wasip1's");
         assert_eq!(seen(&names, pm, "OnHost"), Err(Why::NotFound), "`not(target_arch = \"wasm32\")` is false on the macro side");
@@ -235,19 +234,19 @@ fn a_member_proc_macro_names_its_dependency_on_the_macro_side() {
     }
 
     // The control: the cause removed (the proc macro's deps empty, as before D89 (a)).
-    let mut control = unit_crates(&g, &lock, &members, view, HOST, a()).expect("the crates");
+    let mut control = unit_crates(&g, &lock, &members, view, HOST).expect("the crates");
     control.crates[pm].deps.clear();
     {
         let texts = Texts::of(&control);
         let inputs = control.inputs();
-        let names = resolve_crates(&inputs, control.sysroot, &texts, &Serial, crate::tests::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = resolve_crates(&inputs, control.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         assert_eq!(seen(&names, pm, "Expr"), Err(Why::NotFound), "with no deps, `dep` names nothing: tempo's NotFound at segment 0");
     }
 
     // No `wasm32-wasip1` cut: the proc macro alone is refused by name, never given the host's.
     let bytes = toolchain(false);
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
-    let uncut = unit_crates(&g, &lock, &members, view, HOST, a()).expect("the list is made");
+    let uncut = unit_crates(&g, &lock, &members, view, HOST).expect("the list is made");
     let pm = index_of(&uncut, "pm", 0);
     assert!(uncut.crates[pm].deps.is_empty(), "the refused proc macro is given no crate of another side");
     assert_eq!(uncut.refused.len(), 1);

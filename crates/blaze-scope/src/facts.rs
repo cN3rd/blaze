@@ -12,13 +12,11 @@ use core::fmt;
 use core::hash::Hash;
 
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{
     CrateRootBuilder, DeclsBuilder, ExpandedDecls, Items, ModuleInfo, NotBuilt, SurfaceError,
 };
 
-use crate::guarded::{GuardedVec, guard};
-
+use alloc::vec::Vec;
 /// What a name is to the machine: a small value that compares, orders and hashes. Its order
 /// must be the order of the names' text, since a scope is sorted by it: `&str` (what
 /// [`RecordFacts`] gives) orders by its text, and so do the tests' `&'static str`. Its text is
@@ -45,7 +43,7 @@ pub trait ScopeFacts {
     }
 
     /// Borrow the module's own declarations from its `ModuleDecls` record.
-    fn with_decls<R>(&self, module: ItemKey, f: impl FnOnce(&DeclsBuilder<'_, Self::Name>) -> R) -> Result<R, SurfaceError>;
+    fn with_decls<R>(&self, module: ItemKey, f: impl FnOnce(&DeclsBuilder<Self::Name>) -> R) -> Result<R, SurfaceError>;
 
     /// Depth of a call in a detached block whose creating expansion is outside
     /// this solve. Ordinary source text starts at depth zero.
@@ -54,16 +52,16 @@ pub trait ScopeFacts {
     }
 
     /// Borrow the crate's `CrateRoot` record.
-    fn with_crate_root<R>(&self, krate: CrateItemKey, f: impl FnOnce(&CrateRootBuilder<'_, Self::Name>) -> R) -> Result<R, SurfaceError>;
+    fn with_crate_root<R>(&self, krate: CrateItemKey, f: impl FnOnce(&CrateRootBuilder<Self::Name>) -> R) -> Result<R, SurfaceError>;
 
     /// What the call's expansion adds to its module, or `None` while it is not expanded.
-    fn with_expansion<R>(&self, call: ItemKey, f: impl FnOnce(Option<&ExpandedDecls<'_, Self::Name>>) -> R) -> Result<R, SurfaceError>;
+    fn with_expansion<R>(&self, call: ItemKey, f: impl FnOnce(Option<&ExpandedDecls<Self::Name>>) -> R) -> Result<R, SurfaceError>;
 
     /// The helper attributes derive `derive` declares (`#[proc_macro_derive(D, attributes(h))]`),
     /// pushed to `out` in any order. The cells ask it only of a derive call that a one-segment
     /// attribute on its item follows (their helper scope). Facts that do not hold a derive's
     /// helpers refuse it by name, never answer "none".
-    fn derive_helpers(&self, derive: ItemKey, out: &mut GuardedVec<'_, Self::Name>) -> Result<(), SurfaceError> {
+    fn derive_helpers(&self, derive: ItemKey, out: &mut Vec<Self::Name>) -> Result<(), SurfaceError> {
         let _ = out;
         Err(NotBuilt { method: "derive_helpers", item: derive }.into())
     }
@@ -71,7 +69,7 @@ pub trait ScopeFacts {
     /// The module's `mod` lines (each child, and whether it is `#[macro_use]`) pushed to `out`
     /// when the facts hold them without its text: a one-group solve's module tree record
     /// ([`crate::tree_record`]). Otherwise read `mods` through [`ScopeFacts::with_decls`].
-    fn mod_lines(&self, module: ItemKey, out: &mut GuardedVec<'_, (ItemKey, bool)>) -> bool {
+    fn mod_lines(&self, module: ItemKey, out: &mut Vec<(ItemKey, bool)>) -> bool {
         let _ = (module, out);
         false
     }
@@ -93,37 +91,36 @@ pub trait ScopeFacts {
 /// [`ScopeFacts::with_crate_root`] the crate's `CrateRoot` record. An expansion has no record yet,
 /// so [`ScopeFacts::with_expansion`] is [`NotBuilt`]: a module whose macro call resolves stops there
 /// with that error, never on a guess that the call adds nothing.
-pub struct RecordFacts<'a, 'b, I: Items> {
+pub struct RecordFacts<'a, I: Items> {
     pub items: &'a I,
-    pub alloc: Alloc<'b>,
 }
 
-impl<'a, 'b, I: Items> RecordFacts<'a, 'b, I> {
-    pub fn new_in(items: &'a I, alloc: Alloc<'b>) -> RecordFacts<'a, 'b, I> {
-        RecordFacts { items, alloc }
+impl<'a, 'b, I: Items> RecordFacts<'a, I> {
+    pub fn new_in(items: &'a I) -> RecordFacts<'a, I> {
+        RecordFacts { items }
     }
 }
 
-impl<'a, I: Items> ScopeFacts for RecordFacts<'a, '_, I> {
+impl<'a, I: Items> ScopeFacts for RecordFacts<'a, I> {
     type Name = &'a str;
 
     fn module(&self, module: ItemKey) -> Result<ModuleInfo<&'a str>, SurfaceError> {
         Ok(self.items.decls(module)?.info())
     }
 
-    fn with_decls<R>(&self, module: ItemKey, f: impl FnOnce(&DeclsBuilder<'_, Self::Name>) -> R) -> Result<R, SurfaceError> {
+    fn with_decls<R>(&self, module: ItemKey, f: impl FnOnce(&DeclsBuilder<Self::Name>) -> R) -> Result<R, SurfaceError> {
         let view = self.items.decls(module)?;
-        let decls = { let alloc = self.alloc; guard(DeclsBuilder::from(&view, alloc), self.alloc) };
-        Ok(f(&decls.0))
+        let decls = {  DeclsBuilder::from(&view) };
+        Ok(f(&decls))
     }
 
-    fn with_crate_root<R>(&self, krate: CrateItemKey, f: impl FnOnce(&CrateRootBuilder<'_, Self::Name>) -> R) -> Result<R, SurfaceError> {
+    fn with_crate_root<R>(&self, krate: CrateItemKey, f: impl FnOnce(&CrateRootBuilder<Self::Name>) -> R) -> Result<R, SurfaceError> {
         let view = self.items.crate_root(krate)?;
-        let root = { let alloc = self.alloc; guard(CrateRootBuilder::from(&view, alloc), self.alloc) };
-        Ok(f(&root.0))
+        let root = {  CrateRootBuilder::from(&view) };
+        Ok(f(&root))
     }
 
-    fn with_expansion<R>(&self, call: ItemKey, _f: impl FnOnce(Option<&ExpandedDecls<'_, Self::Name>>) -> R) -> Result<R, SurfaceError> {
+    fn with_expansion<R>(&self, call: ItemKey, _f: impl FnOnce(Option<&ExpandedDecls<Self::Name>>) -> R) -> Result<R, SurfaceError> {
         Err(NotBuilt { method: "expansion", item: call }.into())
     }
 }

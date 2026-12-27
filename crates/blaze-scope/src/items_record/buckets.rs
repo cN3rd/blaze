@@ -41,18 +41,15 @@
 //! a function of the impl table and the names: any worker writes equal bytes.
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
-use blaze_own::cap::{Soa, Vec};
-use crate::guarded::{GuardedVec, guard};
 use blaze_surface::{CrateRootBuilder, DefKind, ItemKind, Namespace, PathKind, RecordBytes, ScopeBuilder};
 
-use super::cols::{BucketCol, OptId, OptInt, encode_opt_id, encode_opt_u64, id_col_bound, int_col_bound, patch_dir, read_dir};
+use super::cols::{BucketCols, OptId, OptInt, encode_opt_id, encode_opt_u64, id_col_bound, int_col_bound, patch_dir, read_dir};
 use super::{ALIGN, BARE, HAS_TRAIT, ItemsRecord, ItemsRecordError, SelfHead, T_IMPLS, le32, pad, path_and_bare, put32, u32_of};
 use crate::builtin::is_builtin_type;
 use crate::names::{self, PathError, Resolved, Unheld, VariantHit, Why, World, Written, variant_in};
 use crate::resolve::{CrateNames, Names};
 use crate::task::parse_path;
+use alloc::vec::Vec;
 
 /// The header field holding how many rows the bucket table has.
 pub(crate) const F_BUCKETS_COUNT: usize = 31;
@@ -66,7 +63,7 @@ pub(crate) const F_UNFILED_AT: usize = 34;
 pub(crate) const UNFILED_ROW: usize = 8;
 const KEY_LEN: u8 = 68;
 /// A whole bucket key: kind 1, trait key 32, head code 1, arity 2, head key 32.
-pub const KEY: usize = blaze_own::blaze_int::Cast::<u8, usize>::widen(KEY_LEN);
+pub const KEY: usize = KEY_LEN as usize;
 /// A key's prefix naming every head of one trait: kind and trait key.
 const TRAIT_PREFIX: u8 = 33;
 
@@ -265,7 +262,7 @@ pub enum Filing {
 /// `Why::NotRead` (never another layer's answer), and an item of a crate not held has no kind.
 pub trait HeadNames {
     /// `written` in `module`, its last segment in the type namespace: [`crate::names::path`].
-    fn type_path(&self, module: ItemKey, written: Written<'_, &str>, alloc: Alloc<'_>) -> Result<Resolved, PathError>;
+    fn type_path(&self, module: ItemKey, written: Written<'_, &str>) -> Result<Resolved, PathError>;
     /// The kind of the item `key`, or `None` when its crate's items are not held.
     /// A corrupt record aborts filing instead of reporting an unheld item.
     fn item_kind(&self, key: ItemKey) -> Result<Option<ItemKind>, ItemsRecordError>;
@@ -280,8 +277,8 @@ fn kind_in(c: &CrateNames<'_>, key: ItemKey) -> Option<ItemKind> {
 
 /// The names of every crate of the graph: every path is walked to its end.
 impl HeadNames for Names<'_> {
-    fn type_path(&self, module: ItemKey, written: Written<'_, &str>, alloc: Alloc<'_>) -> Result<Resolved, PathError> {
-        self.path(module, Namespace::Types, written, alloc)
+    fn type_path(&self, module: ItemKey, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+        self.path(module, Namespace::Types, written)
     }
 
     fn item_kind(&self, key: ItemKey) -> Result<Option<ItemKind>, ItemsRecordError> {
@@ -302,28 +299,28 @@ impl<'n, 'a> OwnNames<'n, 'a> {
 
 impl<'n, 'a> World<&'a str> for OwnNames<'n, 'a> {
     type Scope<'w>
-        = &'w ScopeBuilder<'a, &'a str>
+        = &'w ScopeBuilder<&'a str>
     where
         Self: 'w;
     type Root<'w>
-        = &'w CrateRootBuilder<'a, &'a str>
+        = &'w CrateRootBuilder<&'a str>
     where
         Self: 'w;
 
-    fn scope(&self, module: ItemKey) -> Option<&ScopeBuilder<'a, &'a str>> {
-        self.0.done.get(&module).map(|r| &r.scope.0)
+    fn scope(&self, module: ItemKey) -> Option<&ScopeBuilder<&'a str>> {
+        self.0.done.get(&module).map(|r| &r.scope)
     }
 
     fn chain(&self, module: ItemKey) -> Option<&[ItemKey]> {
         self.0.chains.get(&module).map(|c| c.as_slice())
     }
 
-    fn root_of(&self, key: ItemKey) -> Option<&CrateRootBuilder<'a, &'a str>> {
-        self.own(key).then_some(&self.0.crate_root.0)
+    fn root_of(&self, key: ItemKey) -> Option<&CrateRootBuilder<&'a str>> {
+        self.own(key).then_some(&self.0.crate_root)
     }
 
-    fn root(&self, krate: CrateItemKey) -> Option<&CrateRootBuilder<'a, &'a str>> {
-        (krate == self.0.key).then_some(&self.0.crate_root.0)
+    fn root(&self, krate: CrateItemKey) -> Option<&CrateRootBuilder<&'a str>> {
+        (krate == self.0.key).then_some(&self.0.crate_root)
     }
 
     fn variant(&self, owner: ItemKey, name: &'a str) -> Option<Option<VariantHit>> {
@@ -341,12 +338,12 @@ impl<'n, 'a> World<&'a str> for OwnNames<'n, 'a> {
 }
 
 impl HeadNames for OwnNames<'_, '_> {
-    fn type_path(&self, module: ItemKey, written: Written<'_, &str>, alloc: Alloc<'_>) -> Result<Resolved, PathError> {
+    fn type_path(&self, module: ItemKey, written: Written<'_, &str>) -> Result<Resolved, PathError> {
         // The records are read as of the segments' shorter borrow (as `Names::path` reads its).
-        fn walk<'s>(own: &'s CrateNames<'s>, module: ItemKey, written: Written<'_, &'s str>, alloc: Alloc<'_>) -> Result<Resolved, PathError> {
-            names::path(&OwnNames(own), module, Namespace::Types, written, alloc)
+        fn walk<'s>(own: &'s CrateNames<'s>, module: ItemKey, written: Written<'_, &'s str>) -> Result<Resolved, PathError> {
+            names::path(&OwnNames(own), module, Namespace::Types, written)
         }
-        walk(self.0, module, written, alloc)
+        walk(self.0, module, written)
     }
 
     fn item_kind(&self, key: ItemKey) -> Result<Option<ItemKind>, ItemsRecordError> {
@@ -361,15 +358,15 @@ impl HeadNames for OwnNames<'_, '_> {
 /// `krate`: `None` when its tokens are no simple path. `root`: the crate its first segment names
 /// when an expansion wrote `crate` for another crate's `$crate` (the impl row's root,
 /// token-mark-2 R2), never read as `krate`'s.
-fn walked<H: HeadNames>(heads: &H, krate: CrateItemKey, module: ItemKey, text: &str, root: Option<CrateItemKey>, alloc: Alloc<'_>) -> Option<(Result<Resolved, PathError>, usize)> {
-    let mut path = parse_path(text, krate, alloc)?;
+fn walked<H: HeadNames>(heads: &H, krate: CrateItemKey, module: ItemKey, text: &str, root: Option<CrateItemKey>) -> Option<(Result<Resolved, PathError>, usize)> {
+    let mut path = parse_path(text, krate)?;
     // A root is kept only for a first segment `crate`/`$crate` (items_record.rs `root_of_path`,
     // by `root_by_mark`), which `parse_path` reads as one of these two kinds.
     if let (Some(k), PathKind::Crate | PathKind::DollarCrate(_)) = (root, path.kind) {
         path.kind = PathKind::DollarCrate(k);
     }
     let written = Written { kind: path.kind, segments: &path.segments };
-    Some((heads.type_path(module, written, alloc), path.segments.len()))
+    Some((heads.type_path(module, written), path.segments.len()))
 }
 
 /// Where the impl written in `module` of crate `krate` is filed: its trait as written
@@ -391,7 +388,6 @@ pub(super) fn filing<H: HeadNames>(
     self_path: Option<&str>,
     trait_root: Option<CrateItemKey>,
     self_root: Option<CrateItemKey>,
-    alloc: Alloc<'_>,
 ) -> Result<Filing, ItemsRecordError> {
     let head = match head {
         SelfHead::Other => return Ok(Filing::Not(NotFiled::SelfOther)),
@@ -405,7 +401,7 @@ pub(super) fn filing<H: HeadNames>(
         SelfHead::Never => Head::Never,
         SelfHead::Tuple(n) => Head::Tuple(n),
         SelfHead::Path => {
-            let Some((found, len)) = self_path.and_then(|text| walked(heads, krate, module, text, self_root, alloc)) else {
+            let Some((found, len)) = self_path.and_then(|text| walked(heads, krate, module, text, self_root)) else {
                 return Ok(Filing::Not(NotFiled::SelfNotPath));
             };
             match found {
@@ -437,7 +433,7 @@ pub(super) fn filing<H: HeadNames>(
     };
     let Some(trait_) = trait_ else { return Ok(Filing::At(BucketKey::inherent(head))) };
     let (text, _) = path_and_bare(trait_);
-    let Some((found, len)) = walked(heads, krate, module, text, trait_root, alloc) else { return Ok(Filing::Not(NotFiled::TraitNotPath)) };
+    let Some((found, len)) = walked(heads, krate, module, text, trait_root) else { return Ok(Filing::Not(NotFiled::TraitNotPath)) };
     Ok(match found {
         Ok(r) if r.def.kind == DefKind::Trait && r.consumed == len => {
             Filing::At(if negative { BucketKey::negative(r.def.key, head) } else { BucketKey::of_trait(r.def.key, head) })
@@ -556,7 +552,7 @@ pub(super) fn encoded_len_bound(filed: usize, unfiled: usize) -> usize {
 
 /// Appends the two tables for `filings` (impl row `i`'s filing at index `i`, the impl table's
 /// order) to `out`, a record whose header is written, and sets their counts and offsets.
-pub(super) fn append(out: &mut RecordBytes<'_>, filings: &[Filing], alloc: Alloc<'_>) -> Result<(), ItemsRecordError> {
+pub(super) fn append(out: &mut RecordBytes, filings: &[Filing]) -> Result<(), ItemsRecordError> {
     let filed_count = filings.iter().filter(|f| matches!(f, Filing::At(_))).count();
     let unfiled_count = filings.len().saturating_sub(filed_count);
     let mut filed = Vec::with_capacity(filed_count);
@@ -579,7 +575,7 @@ pub(super) fn append(out: &mut RecordBytes<'_>, filings: &[Filing], alloc: Alloc
         for _ in 0..4 {
             put32(out, 0);
         }
-        let mut buf = guard(Soa::<BucketCol>::with_capacity(filed.len(), alloc), alloc);
+        let mut buf = BucketCols::with_capacity(filed.len());
         for (key, row) in filed.iter() {
             let kind = u64::from(key.bytes[0]);
             let head_code = u64::from(key.bytes[33]);
@@ -588,14 +584,14 @@ pub(super) fn append(out: &mut RecordBytes<'_>, filings: &[Filing], alloc: Alloc
             trait_key.copy_from_slice(&key.bytes[1..33]);
             let mut head_key = [0u8; 32];
             head_key.copy_from_slice(&key.bytes[36..68]);
-            buf.0.push((kind | (head_code << 8) | (arity << 16), trait_key, head_key, u64::from(*row)), alloc);
+            buf.push((kind | (head_code << 8) | (arity << 16), trait_key, head_key, u64::from(*row)));
         }
-        let (metas, trait_keys, head_keys, impl_rows) = buf.0.columns();
+        let BucketCols { metas, trait_keys, head_keys, impl_rows } = &buf;
         let mut scratch = Vec::with_capacity(id_col_bound(filed.len()));
-        let l0 = encode_opt_u64(metas, 0, "the bucket table's meta", &mut scratch, out, alloc)?;
-        let l1 = encode_opt_id(trait_keys, "the bucket table's trait keys", &mut scratch, out, alloc)?;
-        let l2 = encode_opt_id(head_keys, "the bucket table's head keys", &mut scratch, out, alloc)?;
-        let l3 = encode_opt_u64(impl_rows, 0, "the bucket table's impl rows", &mut scratch, out, alloc)?;
+        let l0 = encode_opt_u64(metas, 0, "the bucket table's meta", &mut scratch, out)?;
+        let l1 = encode_opt_id(trait_keys, "the bucket table's trait keys", &mut scratch, out)?;
+        let l2 = encode_opt_id(head_keys, "the bucket table's head keys", &mut scratch, out)?;
+        let l3 = encode_opt_u64(impl_rows, 0, "the bucket table's impl rows", &mut scratch, out)?;
         patch_dir(out, dir_at, [l0, l1, l2, l3])?;
     }
     patch_dir(out, 8 + 4 * F_BUCKETS_COUNT, [u32_of(filed.len(), "the bucket table's rows")?, at])?;
@@ -687,9 +683,9 @@ impl<'a> ItemsRecord<'a> {
     /// The digest of what `key` answers: the key asked, and each row under it (the rest of its
     /// key and its impl's KEY, never its row number). An impl added to or taken from another
     /// bucket of the crate leaves it equal: what a body's read list holds for (crate, bucket).
-    pub fn bucket_digest(&self, key: &BucketKey, alloc: Alloc<'_>) -> Result<ContentId, ItemsRecordError> {
+    pub fn bucket_digest(&self, key: &BucketKey) -> Result<ContentId, ItemsRecordError> {
         let want = key.bytes();
-        let mut bytes: GuardedVec<'_, u8> = GuardedVec::new_in(alloc);
+        let mut bytes: Vec<u8> = Vec::new();
         bytes.extend_from_slice(want);
         for at in self.bucket(key)? {
             let row = self.buckets.row_bytes(at);
@@ -701,7 +697,7 @@ impl<'a> ItemsRecord<'a> {
 
     /// How many impls the writer filed under no bucket.
     pub fn unfiled(&self) -> usize {
-        (self.field(F_UNFILED_COUNT) as usize)
+        self.field(F_UNFILED_COUNT) as usize
     }
 
     /// Row `i` of the unfiled list: the impl and why the writer did not file it.
@@ -712,13 +708,13 @@ impl<'a> ItemsRecord<'a> {
         }
         let r = base + i * UNFILED_ROW;
         let why = NotFiled::from_byte(self.bytes[r + 4]).ok_or(ItemsRecordError::Byte { what: "why an impl is unfiled", byte: self.bytes[r + 4] })?;
-        Ok(Some((self.filed_impl("an unfiled row's impl row", (le32(self.bytes, r) as usize))?, why)))
+        Ok(Some((self.filed_impl("an unfiled row's impl row", le32(self.bytes, r) as usize)?, why)))
     }
 
     /// The digest of the unfiled list (each impl's key and why): part of every question the
     /// crate is asked, so a body's read list holds it beside each bucket of the crate.
-    pub fn unfiled_digest(&self, alloc: Alloc<'_>) -> Result<ContentId, ItemsRecordError> {
-        let mut bytes: GuardedVec<'_, u8> = GuardedVec::new_in(alloc);
+    pub fn unfiled_digest(&self) -> Result<ContentId, ItemsRecordError> {
+        let mut bytes: Vec<u8> = Vec::new();
         let mut i = 0;
         while let Some((it, why)) = self.unfiled_at(i)? {
             bytes.extend_from_slice(&it.key.0.0);
@@ -739,11 +735,8 @@ mod tests {
     fn distinct_filed_impls_do_not_reallocate_output() {
         const FILED: usize = 1_500;
         const UNFILED: usize = 50;
-        let frame = blaze_mem::Frame::with_reserve(16 << 20, blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.bump().alloc();
 
-        let mut filings: GuardedVec<'_, Filing> = GuardedVec::with_capacity_in(FILED + UNFILED, alloc);
+        let mut filings: Vec<Filing> = Vec::with_capacity(FILED + UNFILED);
         for i in 0..FILED {
             let tr = ItemKey(ContentId::of("distinct bucket trait", &i.to_le_bytes()));
             let ty = ItemKey(ContentId::of("distinct bucket head", &i.to_le_bytes()));
@@ -755,11 +748,11 @@ mod tests {
 
         let base_len = 8 + 4 * (F_UNFILED_AT + 1) + 7; // unaligned tail to exercise pad()
         let bound = encoded_len_bound(FILED, UNFILED);
-        let mut out: RecordBytes<'_> = RecordBytes::with_capacity_in(base_len + bound, alloc);
+        let mut out: RecordBytes = RecordBytes::with_capacity(base_len + bound);
         out.resize(base_len, 0);
         let out_ptr = out.as_ptr();
         let out_cap = out.capacity();
-        ({ append(&mut out, &filings, alloc) }).expect("append buckets");
+        ({ append(&mut out, &filings) }).expect("append buckets");
         assert_eq!(out.as_ptr(), out_ptr, "out must not reallocate for distinct bucket keys");
         assert_eq!(out.capacity(), out_cap, "out capacity must stay unchanged");
         assert!(out.len() <= base_len + bound, "encoded bytes must fit within encoded_len_bound");

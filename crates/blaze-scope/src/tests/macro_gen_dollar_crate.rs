@@ -155,7 +155,7 @@ fn cfg_aliases_pattern_preserves_dollar_crate_and_block_modules() {
         input("cfg_aliases", "/cfg_aliases/src/lib.rs", &[("core", 0)]),
         input("app", "/app/src/main.rs", &[("core", 0), ("cfg_aliases", 1)]),
     ];
-    let bump = super::SyncFrame::leaked();
+    let bump = crate::tests::retained();
     let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump)
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
@@ -180,7 +180,7 @@ fn cfg_aliases_pattern_preserves_dollar_crate_and_block_modules() {
     );
 
     // Expansion block modules (`__blaze_block_x...`) must be filed into `names_record`.
-    let names_bytes = aligned(&names_record::encode(blaze_own::testing::arena(), app).expect("encode names_record"), bump);
+    let names_bytes = aligned(&names_record::encode(app).expect("encode names_record"), bump);
     let nrec = NamesRecord::open(names_record::Verified::check(names_bytes).expect("verify names_record"));
     let has_exp_block = app.done.keys().any(|&m| {
         app.anonymous(m) && app.path_of(m).map_or(false, |p| p.contains(crate::expanded_blocks::EXPANSION_BLOCK))
@@ -197,10 +197,9 @@ fn cfg_aliases_pattern_preserves_dollar_crate_and_block_modules() {
     {
         use crate::items_record::{self, ItemsRecord};
 
-        let g = blaze_own::testing::heap().alloc();
         let matcher_key = matcher.0;
-        let items_bytes = aligned(&items_record::encode_with(app, &names, g).expect("encode items_record"), bump);
-        let irec = ItemsRecord::open(items_bytes, g).expect("open items_record");
+        let items_bytes = aligned(&items_record::encode_with(app, &names).expect("encode items_record"), bump);
+        let irec = ItemsRecord::open(items_bytes).expect("open items_record");
         let row = irec.macro_row(matcher_key).expect("macro_row").expect("matcher row present");
         assert_eq!(row.dollar_crate, Some(cfg_aliases_key), "items_record must round-trip dollar_crate");
         let round_src = irec
@@ -227,8 +226,7 @@ fn exported_generated_macro_preserves_dollar_crate_across_records_and_reaches() 
         input("mid", "/mid/src/lib.rs", &[("dep_a", 0)]),
         input("consumer", "/consumer/src/lib.rs", &[("mid", 1)]),
     ];
-    let bump = super::SyncFrame::leaked();
-    let g = blaze_own::testing::heap().alloc();
+    let bump = crate::tests::retained();
     let wait = core::time::Duration::from_secs(30);
     let (solved, _) = resolve_by_records_in(&crates, Sysroot::default(), &FILES, &Serial, &Ready::serial(wait), false, Form::InPlace, bump)
         .unwrap_or_else(|e| panic!("resolve_by_records_in: {e:?}"));
@@ -249,12 +247,12 @@ fn exported_generated_macro_preserves_dollar_crate_across_records_and_reaches() 
     assert_eq!(from_dep_a.dollar_crate, Some(dep_a_key), "scope_record must round-trip dollar_crate");
 
     // Consumer must resolve `Reexported` cleanly with zero notes and attribute `$crate` to `dep_a`.
-    assert!(solved[2].names.done.values().all(|d| d.scope.0.errors.is_empty()), "consumer record-solve scope errors");
+    assert!(solved[2].names.done.values().all(|d| d.scope.errors.is_empty()), "consumer record-solve scope errors");
     let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump)
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     assert!(names.notes(2).is_empty(), "consumer notes: {:?}", names.notes(2));
     let reexported = names
-        .item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Reexported"] }, g)
+        .item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Reexported"] })
         .unwrap_or_else(|e| panic!("consumer::Reexported must resolve: {e:?}"));
     assert_eq!(reexported.krate, 2);
     let consumer_roots = super::expansion_roots(names.krate(2));
@@ -274,7 +272,7 @@ fn mixed_dollar_crate_in_single_generated_macro_refuses_cleanly() {
         input("dep_b", "/dep_b/src/lib.rs", &[("dep_a", 0)]),
         input("app", "/app/src/lib.rs", &[("dep_a", 0), ("dep_b", 1)]),
     ];
-    let names_two = resolve_crates(&crates_two, Sysroot::default(), &FILES_TWO_DEPS, &Serial, super::SyncFrame::leaked())
+    let names_two = resolve_crates(&crates_two, Sysroot::default(), &FILES_TWO_DEPS, &Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates two deps: {e}"));
     let dep_b_key = names_two.krate(1).key;
     let saw_foreign_two = names_two.notes(2).iter().any(|note| {
@@ -297,7 +295,7 @@ fn mixed_dollar_crate_in_single_generated_macro_refuses_cleanly() {
         input("dep_a", "/dep_a/src/lib.rs", &[]),
         input("app", "/app/src/lib.rs", &[("dep_a", 0)]),
     ];
-    let names_here = resolve_crates(&crates_here, Sysroot::default(), &FILES_HERE, &Serial, super::SyncFrame::leaked())
+    let names_here = resolve_crates(&crates_here, Sysroot::default(), &FILES_HERE, &Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates dep+here: {e}"));
     let dep_a_key = names_here.krate(0).key;
     let saw_foreign_here = names_here.notes(1).iter().any(|note| {
@@ -364,8 +362,7 @@ mid::m!();
         input("mid", "/mid/src/lib.rs", &[("dep_a", 0)]),
         input("consumer", "/consumer/src/lib.rs", &[("mid", 1)]),
     ];
-    let bump = super::SyncFrame::leaked();
-    let g = blaze_own::testing::heap().alloc();
+    let bump = crate::tests::retained();
     let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump)
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     assert!(names.notes(1).is_empty(), "mid notes: {:?}", names.notes(1));
@@ -376,16 +373,16 @@ mid::m!();
 
     // `mid::helper!()` must have expanded (declaring `FromMidHelper`), NOT `dep_a::helper!()`.
     let from_mid = names
-        .item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromMidHelper"] }, g)
+        .item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromMidHelper"] })
         .unwrap_or_else(|e| panic!("consumer::FromMidHelper must exist (mid::helper! ran): {e:?}"));
     assert_eq!(from_mid.krate, 2);
-    let from_dep_a = names.item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromDepAHelper"] }, g);
+    let from_dep_a = names.item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromDepAHelper"] });
     assert!(from_dep_a.is_err(), "dep_a::helper! must NOT have been invoked: {from_dep_a:?}");
 
     // `FromA` must exist and the `$crate` root written for `$crate::TypeA` must attribute to `dep_a`
     // while the `local_inner_macros` prefix for `helper!()` must attribute to `mid`.
     let from_a = names
-        .item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromA"] }, g)
+        .item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromA"] })
         .unwrap_or_else(|e| panic!("consumer::FromA must exist: {e:?}"));
     assert_eq!(from_a.krate, 2);
 

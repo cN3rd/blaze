@@ -117,7 +117,7 @@ impl Kept for Sets {
     }
 
     fn expansions_made(&self, krate: usize, set: &[u8]) {
-        self.sets.lock().unwrap_or_else(|p| panic!("sets: {p}"))[krate] = Some(aligned(set, super::SyncFrame::leaked()));
+        self.sets.lock().unwrap_or_else(|p| panic!("sets: {p}"))[krate] = Some(aligned(set, crate::tests::retained()));
     }
 
     fn expansions_planted(&self) -> Planted {
@@ -141,7 +141,7 @@ impl Counting {
 }
 
 impl Par for Counting {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut crate::guarded::GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         for at in 0..n {
             out.push(f(at));
         }
@@ -161,10 +161,9 @@ impl Par for Counting {
 /// One call of [`resolve_kept`] on `texts` with `sets`: what it ran, and each crate's two
 /// records.
 fn solve(crates: &[CrateInput<'static>], texts: &'static Texts, sets: &Sets) -> ((usize, usize, usize), Vec<(Vec<u8>, Vec<u8>)>) {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
+    let erased = crate::resolve::ScopeStorage::default();
     let counting = Counting::default();
-    let (solved, _) = resolve_kept(crates, Sysroot::default(), texts, &counting, &Ready::serial(WAIT), sets, erased.bump()).unwrap_or_else(|e| panic!("resolve_kept: {e:?}"));
+    let (solved, _) = resolve_kept(crates, Sysroot::default(), texts, &counting, &Ready::serial(WAIT), sets, &erased).unwrap_or_else(|e| panic!("resolve_kept: {e:?}"));
     let records = solved
         .iter()
         .map(|s| match s {
@@ -176,9 +175,8 @@ fn solve(crates: &[CrateInput<'static>], texts: &'static Texts, sets: &Sets) -> 
 }
 
 fn cold(crates: &[CrateInput<'static>], texts: &'static Texts) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let (solved, _) = resolve_by_records(crates, Sysroot::default(), texts, &Counting::default(), &Ready::serial(WAIT), erased.bump()).unwrap_or_else(|e| panic!("cold: {e:?}"));
+    let erased = crate::resolve::ScopeStorage::default();
+    let (solved, _) = resolve_by_records(crates, Sysroot::default(), texts, &Counting::default(), &Ready::serial(WAIT), &erased).unwrap_or_else(|e| panic!("cold: {e:?}"));
     solved.iter().map(|c| (c.record.to_vec(), c.inner.to_vec())).collect()
 }
 

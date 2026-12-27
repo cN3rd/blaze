@@ -7,8 +7,6 @@ use std::format;
 use std::vec::Vec;
 
 use blaze_id::{CrateItemKey, ItemKey};
-use crate::guarded::GuardedVec;
-use blaze_own::Alloc;
 use blaze_surface::{CellSeen, ImportsView, LinksView, Table};
 
 use super::{N, V, World};
@@ -16,8 +14,8 @@ use crate::links::{CellRead, Hop, LinkTables, Record, TextualHop, links_agree, l
 use crate::{Def, Edition, Namespace, Visibility};
 
 /// The tests' allocator: the test heap's, named here.
-fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn heap() -> &'static crate::resolve::ScopeStorage<'static> {
+    crate::tests::retained()
 }
 
 /// One module's records as plain bytes.
@@ -67,8 +65,8 @@ impl<'b> LinkTables<'b> for At<'b> {
 /// The records of the crate under `root`, and each module's chain.
 fn held(w: &World, root: ItemKey) -> Held {
     let mut records = BTreeMap::new();
-    let owned = |b: &Option<blaze_surface::RecordBytes<'_>>| b.as_ref().map(|b| b.to_vec());
-    module_records(w, root, heap(), &|_: ItemKey, _: Def| {}, &mut |r| {
+    let owned = |b: &Option<blaze_surface::RecordBytes>| b.as_ref().map(|b| b.to_vec());
+    module_records(w, root, &|_: ItemKey, _: Def| {}, &mut |r| {
         let bytes = Bytes { outline: r.outline.to_vec(), made: owned(&r.made), imports: r.imports.to_vec(), textual: owned(&r.textual), exported: owned(&r.exported) };
         records.insert(r.module, bytes);
     })
@@ -127,8 +125,8 @@ fn a_glob_is_a_link_not_a_copy() {
 fn a_lookup_through_a_glob_reads_one_cell_of_each() {
     let (w, root, a) = globbing_world(10);
     let h = held(&w, root);
-    let mut log: GuardedVec<'_, CellRead> = GuardedVec::new_in(heap());
-    let mut stack: GuardedVec<'_, (ItemKey, crate::cell_key::CellKey)> = GuardedVec::new_in(heap());
+    let mut log: Vec<CellRead> = Vec::new();
+    let mut stack: Vec<(ItemKey, crate::cell_key::CellKey)> = Vec::new();
     let hop = lookup(&At(&h), a, Namespace::Values, "only_in_root", &mut log, &mut stack).expect("the walk ends");
     assert!(matches!(hop, Hop::Found(..)), "{hop:?}");
     assert_eq!(log.len(), 2, "{:?}", &log[..]);
@@ -160,15 +158,15 @@ fn a_reexported_name_is_written_once() {
         }
         assert_eq!(times, 1, "`{n}` is written {times} times across the crate's names records");
     }
-    let mut log: GuardedVec<'_, CellRead> = GuardedVec::new_in(heap());
-    let mut stack: GuardedVec<'_, (ItemKey, crate::cell_key::CellKey)> = GuardedVec::new_in(heap());
+    let mut log: Vec<CellRead> = Vec::new();
+    let mut stack: Vec<(ItemKey, crate::cell_key::CellKey)> = Vec::new();
     let hop = lookup(&At(&h), root, Namespace::Values, names[7], &mut log, &mut stack).expect("the walk ends");
     assert!(matches!(hop, Hop::Found(..)), "{hop:?}");
 }
 
 fn ask(h: &Held, module: ItemKey, ns: Namespace, name: &str) -> (Hop, Vec<CellRead>) {
-    let mut log: GuardedVec<'_, CellRead> = GuardedVec::new_in(heap());
-    let mut stack: GuardedVec<'_, (ItemKey, crate::cell_key::CellKey)> = GuardedVec::new_in(heap());
+    let mut log: Vec<CellRead> = Vec::new();
+    let mut stack: Vec<(ItemKey, crate::cell_key::CellKey)> = Vec::new();
     let hop = lookup(&At(h), module, ns, name, &mut log, &mut stack).expect("the walk ends");
     (hop, log.iter().copied().collect())
 }
@@ -204,7 +202,7 @@ fn agrees(w: &World, root: ItemKey) -> crate::links::Agreed {
     let expand = |call: ItemKey, _: Def| {
         w.expanded.borrow_mut().insert(call);
     };
-    match links_agree(w, root, heap(), &expand) {
+    match links_agree(w, root, &expand) {
         Ok(a) => {
             assert_eq!(a.agreed + a.unfollowed_total(), a.names, "{a}");
             a
@@ -281,7 +279,7 @@ fn a_textual_macro_reaches_children_after_its_line() {
     let child = w.module(root, "child", V::Priv);
     w.rules(root, "after");
     let h = held(&w, root);
-    let mut log: GuardedVec<'_, CellRead> = GuardedVec::new_in(heap());
+    let mut log: Vec<CellRead> = Vec::new();
     let hop = lookup_textual(&At(&h), child, "before", &mut log).expect("the walk ends");
     assert!(matches!(hop, TextualHop::Found(d, 0) if d.key == before), "{hop:?}");
     assert!(log.iter().all(|r| r.record == Record::Links(Table::Textual)), "{:?}", &log[..]);
@@ -304,7 +302,7 @@ fn a_textual_macro_redefined_after_a_mod_line_is_cut() {
     let child = w.module(root, "child", V::Priv);
     let after = w.rules(root, "mx");
     let h = held(&w, root);
-    let mut log: GuardedVec<'_, CellRead> = GuardedVec::new_in(heap());
+    let mut log: Vec<CellRead> = Vec::new();
     let hop = lookup_textual(&At(&h), child, "mx", &mut log).expect("the walk ends");
     assert!(matches!(hop, TextualHop::Found(d, 0) if d.key == before), "{hop:?}");
     assert_eq!(log.last().map(|r| r.cell), Some(crate::cell_key::textual_cut_key(child, "mx")), "{:?}", &log[..]);
@@ -386,7 +384,7 @@ fn a_crate_is_judged_after_its_dependencies() {
     let expand = |call: ItemKey, _: Def| {
         w.expanded.borrow_mut().insert(call);
     };
-    let alone = links_agree(&w, root, heap(), &expand);
+    let alone = links_agree(&w, root, &expand);
     assert!(matches!(alone, Err(crate::links::Disagreement::Unknown { module, .. }) if module == root), "{:?}", alone.map(|a| a.names));
     match crate::cells::links_agree_world(&w, root) {
         Ok(a) => assert_eq!(a.agreed + a.unfollowed_total(), a.names, "{a}"),
@@ -400,7 +398,7 @@ fn drawn(w: &World) -> std::string::String {
     let id = |k: ItemKey| u16::from_be_bytes([k.0.0[9], k.0.0[10]]);
     let mut out = std::string::String::new();
     for (&k, d) in w.decls.iter().filter(|(k, _)| k.0.0[0] == 1) {
-        let d = &d.0;
+        let d = &d;
         let what = match (w.modules.get(&k), w.owner.get(&k)) {
             (Some(m), _) => format!("mod {} (parent {:?})", m.name.unwrap_or("crate"), m.parent.map(id)),
             (None, Some(&o)) => format!("call in {}", id(o)),

@@ -19,7 +19,7 @@ use crate::resolve::{ExpandNote, Names, NamesNote};
 use crate::task::Loc;
 
 /// A failed macro call a lookup missed a name behind.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct FailedCall<'n> {
     /// The name the lookup asked for (`main`).
     pub name: &'n str,
@@ -31,7 +31,7 @@ pub struct FailedCall<'n> {
     /// Where the call stands in its file, for a printer (rule 71: printed only).
     pub at: Option<Loc>,
     /// Why it failed: the expansion's own error.
-    pub failed: Failed<'n>,
+    pub failed: Failed,
 }
 
 impl<'n> FailedCall<'n> {
@@ -42,9 +42,9 @@ impl<'n> FailedCall<'n> {
         let Why::Refused { module, call, .. } = error.why else { return None };
         // Only on an error's path: every crate's notes, in order, the first note of the call.
         (0..names.crates().len()).find_map(|krate| {
-            names.notes(krate).iter().find_map(|note| match *note {
-                NamesNote::Expand { call: c, at, note: ExpandNote::Failed { path, failed } } if c == call => {
-                    Some(FailedCall { name, call, module, path, at, failed })
+            names.notes(krate).iter().find_map(|note| match note {
+                NamesNote::Expand { call: c, at, note: ExpandNote::Failed { path, failed } } if *c == call => {
+                    Some(FailedCall { name, call, module, path, at: *at, failed: failed.clone() })
                 }
                 NamesNote::Lower(_) | NamesNote::Root(_) | NamesNote::PreludeImportOutsideRoot { .. }
                 | NamesNote::DeclsRecord { .. } | NamesNote::Made { .. } | NamesNote::ExternDropped { .. }
@@ -64,7 +64,7 @@ impl<'n> FailedCall<'n> {
 
 impl fmt::Display for FailedCall<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let FailedCall { name, call, module, path, failed, .. } = *self;
+        let FailedCall { name, call, module, path, failed, .. } = self;
         write!(f, "`{name}` is not written: the call of `{path}` in its module failed, and it could have written `{name}`: {failed}")?;
         write!(f, " (macro call {call:x} in module {module:x})")
     }

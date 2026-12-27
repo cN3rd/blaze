@@ -3,12 +3,13 @@
 //! found before any work. The one home for item-position expansions (resolve.rs) and for the
 //! calls in function bodies (blaze-ladder's `ScopedBy`).
 
-use crate::shards::ShardedReadMap;
+use alloc::boxed::Box;
+
+use crate::shards::{SHARDS, ShardedReadMap, shard_of_item_key};
 use blaze_expand::{Call, ExpandCx, ExpandError, Expanded, MacroDefinition, Prepared, expand, expand_prepared, prepare};
 use blaze_zir::nested::TextualEffect;
 use blaze_id::ItemKey;
-use blaze_own::Alloc;
-use blaze_own::Bump;
+use elsa::sync::FrozenMap;
 
 /// Cached static textual-transparency classification for one macro definition.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,19 +23,35 @@ pub struct CachedTextualEffect {
 
 /// Each declarative definition a call named, prepared once, by the key of its defining item:
 /// its definition does not depend on the call's shape or site, so the key covers every input
-/// of the value (rule 21). Bounded by the distinct macros called. The definitions and programs
-/// live in `alloc` for `'d` (a build's or a crate's frame). Shared by threads: the lock is held
-/// for a lookup or an insert, never across a prepare; two threads preparing one definition at
-/// once build equal values and the first kept is the one every call uses.
-pub struct Prepares<'d> {
-    alloc: Bump<'d>,
-    by_item: ShardedReadMap<'d, ItemKey, Kept<'d>>,
+/// of the value (rule 21). The cache owns the definitions and programs. Preparation happens
+/// outside the shard locks; concurrent preparers share the first entry inserted.
+pub struct Prepares {
+    by_item: [FrozenMap<ItemKey, Box<PreparedDefinition>>; SHARDS],
     /// Per definition, by the same key: whether its text may write an item
     /// ([`Prepares::may_declare`]). A property of the definition alone (rule 65).
-    declares: ShardedReadMap<'d, ItemKey, bool>,
+    declares: ShardedReadMap<ItemKey, bool>,
     /// Per definition, by the same key: conservative static classification of whether expanding
     /// the definition can add textual-scope entries ([`Prepares::textual_effect`]).
-    textual_effects: ShardedReadMap<'d, ItemKey, CachedTextualEffect>,
+    textual_effects: ShardedReadMap<ItemKey, CachedTextualEffect>,
+}
+
+type Program<'d> = Result<Prepared<'d>, ExpandError>;
+
+self_cell::self_cell! {
+    struct PreparedDefinition {
+        owner: MacroDefinition,
+        #[covariant]
+        dependent: Program,
+    }
+}
+
+impl PreparedDefinition {
+    fn kept(&self) -> Kept<'_> {
+        match self.borrow_dependent() {
+            Ok(program) => Kept::Prepared(program),
+            Err(error) => Kept::Failed { def: self.borrow_owner(), error: *error },
+        }
+    }
 }
 
 /// One definition as an expansion takes it: prepared once, borrowed as written, or failed
@@ -42,16 +59,16 @@ pub struct Prepares<'d> {
 #[derive(Clone, Copy)]
 pub enum Kept<'d> {
     Prepared(&'d Prepared<'d>),
-    Written(&'d MacroDefinition<'d>),
+    Written(&'d MacroDefinition),
     /// Its rules do not compile: the error [`prepare`] gave, kept once by the definition's key.
     /// Every call of it answers this error (what an unprepared [`expand`] gives first), never a
     /// compile tried again at each call.
-    Failed { def: &'d MacroDefinition<'d>, error: ExpandError },
+    Failed { def: &'d MacroDefinition, error: ExpandError },
 }
 
 impl<'d> Kept<'d> {
     /// The definition, compiled or not.
-    pub fn def(self) -> &'d MacroDefinition<'d> {
+    pub fn def(self) -> &'d MacroDefinition {
         match self {
             Kept::Prepared(prepared) => prepared.def(),
             Kept::Written(def) | Kept::Failed { def, .. } => def,
@@ -60,29 +77,27 @@ impl<'d> Kept<'d> {
 
     /// `call` of this definition expanded: [`expand_prepared`] when it is compiled, [`expand`]
     /// of one as written, and the kept compile error of one that failed.
-    pub fn expand<'a>(self, call: &Call<'_>, cx: &impl ExpandCx, alloc: Alloc<'a>) -> Result<Expanded<'a>, ExpandError> {
+    pub fn expand(self, call: &Call<'_>, cx: &impl ExpandCx) -> Result<Expanded, ExpandError> {
         match self {
-            Kept::Prepared(prepared) => expand_prepared(prepared, call, cx, alloc),
-            Kept::Written(def) => expand(def, call, cx, alloc),
+            Kept::Prepared(prepared) => expand_prepared(prepared, call, cx),
+            Kept::Written(def) => expand(def, call, cx),
             Kept::Failed { error, .. } => Err(error),
         }
     }
 }
 
-impl<'d> Prepares<'d> {
-    /// An empty set, itself kept in `alloc` beside what it holds (it lives as long as they do,
-    /// and every user borrows it for that long).
-    pub fn new_in(alloc: Bump<'d>) -> &'d Prepares<'d> {
-        alloc.alloc_val(Self::empty(alloc))
+impl Default for Prepares {
+    fn default() -> Self {
+        Self::new()
     }
+}
 
-    pub(crate) fn empty(alloc: Bump<'d>) -> Self {
-        let a = alloc.alloc();
+impl Prepares {
+    pub fn new() -> Self {
         Self {
-            alloc,
-            by_item: ShardedReadMap::new_in("names.prepares.by_item", a),
-            declares: ShardedReadMap::new_in("names.prepares.declares", a),
-            textual_effects: ShardedReadMap::new_in("names.prepares.textual_effects", a),
+            by_item: core::array::from_fn(|_| FrozenMap::new()),
+            declares: ShardedReadMap::new(),
+            textual_effects: ShardedReadMap::new(),
         }
     }
 
@@ -137,20 +152,9 @@ impl<'d> Prepares<'d> {
         self.declares.get_or_insert(item, answer)
     }
 
-    /// Every public handle borrows the cache. The arena parameter can be
-    /// erased inside SharedPrepares and must never determine an output lifetime.
-    pub fn alloc(&self) -> Alloc<'_> {
-        self.alloc.alloc()
-    }
-
-    /// The bump arena the definitions are kept in.
-    pub fn bump(&self) -> Bump<'_> {
-        self.alloc
-    }
-
     /// How many distinct definitions were prepared.
     pub fn len(&self) -> usize {
-        self.by_item.len()
+        self.by_item.iter().map(FrozenMap::len).sum()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -159,77 +163,73 @@ impl<'d> Prepares<'d> {
 
     /// The definition kept under `item`, if one is.
     pub fn get(&self, item: ItemKey) -> Option<Kept<'_>> {
-        self.by_item.get(item)
+        self.by_item[shard_of_item_key(item)].get(&item).map(PreparedDefinition::kept)
     }
 
-    /// Copy `def` into the cache arena and prepare it under `item`, keeping even a compile
+    /// Prepare `def` under `item`, keeping even a compile
     /// error as [`Kept::Failed`]. Concurrent callers share the first entry inserted.
-    pub fn keep(&self, item: ItemKey, def: MacroDefinition<'_>) -> Kept<'_> {
-        let owned = def.clone();
-        self.insert(item, owned)
+    pub fn keep(&self, item: ItemKey, def: MacroDefinition) -> Kept<'_> {
+        if let Some(known) = self.get(item) {
+            return known;
+        }
+        let prepared = Box::new(PreparedDefinition::new(def, prepare));
+        self.by_item[shard_of_item_key(item)].insert(item, prepared).kept()
     }
 
-    /// Lex directly in the destination arena on the resolver's cold path.
+    /// Lex and prepare on the resolver's cold path.
     pub(crate) fn keep_source<'m>(
         &self, item: ItemKey, mac: crate::task::MacroSrc<'m>, krate: blaze_id::CrateItemKey,
         runner: Option<blaze_id::CrateItemKey>, edition: blaze_surface::Edition, shape: blaze_surface::CallShape,
         library_macro: bool,
     ) -> Result<Kept<'_>, crate::resolve::ExpandNote<'m>> {
-        let def = crate::resolve::definition_of_in(mac, krate, runner, edition, shape, self.alloc.alloc())?
+        let def = crate::resolve::definition_of(mac, krate, runner, edition, shape)?
             .with_library_macro(library_macro);
-        Ok(self.insert(item, def))
-    }
-
-    fn insert(&self, item: ItemKey, def: MacroDefinition<'d>) -> Kept<'_> {
-        let def: &'d MacroDefinition<'d> = self.alloc.alloc_val(def);
-        let kept = match prepare(def) {
-            Ok(prepared) => Kept::Prepared(self.alloc.alloc_val(prepared)),
-            Err(error) => Kept::Failed { def, error },
-        };
-        self.by_item.get_or_insert(item, kept)
+        Ok(self.keep(item, def))
     }
 }
 
 #[cfg(all(test, feature = "parallel"))]
 mod tests {
-    use crate::resolve::SharedPrepares;
-    use blaze_expand::{DefAt, DefSite, Edition, Export, LocalInner, MacroDefinition, ProcKind, lex};
+    use super::{Kept, Prepares, prepare};
+    use blaze_expand::{Ctx, DefAt, DefSite, Delim, Edition, Export, LocalInner, MacroDefinition, ProcKind, TokenKind, TokenStream, lex};
     use blaze_id::{ContentId, ItemKey};
-    use blaze_mem::{SharedBump, Tag};
     use blaze_zir::nested::TextualEffect;
+    use std::sync::{Arc, Barrier};
 
-    #[test]
-    fn stage_owns_streams_and_proc_names_after_the_input_frame_drops() -> Result<(), alloc::boxed::Box<dyn core::error::Error>> {
-        let stage = SharedPrepares::new(
-            SharedBump::new(128 << 20, Tag::Nameres)?,
-            blaze_own::testing::heap().shared(),
-        );
-        let key = ItemKey(ContentId([5; 32]));
-        let proc_key = ItemKey(ContentId([6; 32]));
-        let at = DefAt {
+    fn def_at() -> DefAt {
+        DefAt {
             site: DefSite { krate: blaze_id::CrateItemKey(ContentId([3; 32])), module: None },
             edition: Edition::E2021,
             export: Export::Exported,
             local_inner: LocalInner::No,
             transparency: None,
-        };
-        {
-            let frame = blaze_mem::Frame::new(Tag::Nameres)?;
-            let erased = blaze_own::Erased::new(&frame);
-            let params = lex("$x:expr", at.edition, erased.handle())?;
-            let body = lex("$x", at.edition, erased.handle())?;
-            stage.prepares().keep(key, MacroDefinition::macro2(Some(params), body, at).with_library_macro(true));
-            let derive = MacroDefinition::proc_macro(
-                at.site.krate, ProcKind::Derive, "Encode", &["skip", "rename"], at, erased.handle(),
-            )?;
-            stage.prepares().keep(proc_key, derive);
         }
-        let cache = stage.prepares();
-        let def = cache.get(key).ok_or("missing declarative macro")?.def();
+    }
+
+    #[test]
+    fn stage_owns_streams_and_proc_names_after_input_drops() -> Result<(), alloc::boxed::Box<dyn core::error::Error>> {
+        let owner = Arc::new(Prepares::new());
+        let stage = owner.clone();
+        let key = ItemKey(ContentId([5; 32]));
+        let proc_key = ItemKey(ContentId([6; 32]));
+        let at = def_at();
+        {
+            let input = alloc::string::String::from("$x:expr");
+            let params = lex(&input, at.edition)?;
+            let body = lex(&input[..2], at.edition)?;
+            owner.keep(key, MacroDefinition::macro2(Some(params), body, at).with_library_macro(true));
+            let derive = MacroDefinition::proc_macro(
+                at.site.krate, ProcKind::Derive, "Encode", &["skip", "rename"], at,
+            )?;
+            owner.keep(proc_key, derive);
+        }
+        drop(owner);
+        let Some(Kept::Prepared(program)) = stage.get(key) else { panic!("missing prepared macro"); };
+        let def = program.def();
         assert!(def.is_library_macro());
-        assert!(def.body().allocator().same(cache.alloc()));
-        assert!(def.params().ok_or("missing parameters")?.allocator().same(cache.alloc()));
-        let derive = cache.get(proc_key).ok_or("missing derive macro")?.def();
+        assert_eq!(def.body(), &lex("$x", at.edition)?);
+        assert_eq!(def.params(), Some(&lex("$x:expr", at.edition)?));
+        let derive = stage.get(proc_key).ok_or("missing derive macro")?.def();
         assert_eq!(derive.proc_name(), Some("Encode"));
         assert!(derive.helpers().eq(["skip", "rename"]));
         assert!(!derive.is_library_macro());
@@ -237,19 +237,38 @@ mod tests {
     }
 
     #[test]
-    fn sharded_prepares_caches_consistently_across_threads() -> Result<(), blaze_mem::MemError> {
-        let owner = SharedPrepares::new(
-            SharedBump::new(128 << 20, Tag::Nameres)?,
-            blaze_own::testing::heap().shared(),
-        );
-        let stage = owner.share();
-        drop(owner);
+    fn cache_keeps_the_original_compile_refusal() -> Result<(), alloc::boxed::Box<dyn core::error::Error>> {
+        let cache = Prepares::new();
+        let at = def_at();
+        let key = ItemKey(ContentId([7; 32]));
+        let mut unbalanced = TokenStream::new();
+        unbalanced.push(TokenKind::Open(Delim::Paren), "", Ctx::root(at.edition))?;
+        let invalid = MacroDefinition::rules(unbalanced, at);
+        let expected = prepare(&invalid).err().expect("unbalanced rules must fail preparation");
+        let first = cache.keep(key, invalid);
+        let next = cache.keep(key, MacroDefinition::rules(lex("() => {};", at.edition)?, at));
+        let Kept::Failed { def, error } = next else { panic!("compile refusal was replaced"); };
+        assert_eq!(error, expected);
+        assert!(core::ptr::eq(def, first.def()));
+        assert_eq!(cache.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn sharded_prepares_caches_consistently_across_threads() {
+        let stage = Prepares::new();
+        let barrier = Barrier::new(8);
+        let macro_key = ItemKey(ContentId([8; 32]));
         let mut keys = [ItemKey(ContentId([0; 32])); 128];
         for (i, key) in (0u64..).zip(keys.iter_mut()) {
             *key = ItemKey(ContentId::of("sharded-prepares-test", &i.to_le_bytes()));
         }
-        let check = |owner: &SharedPrepares<SharedBump>| {
-            let shared = owner.prepares();
+        let check = |worker| {
+            let at = def_at();
+            let body = alloc::format!("() => {{ {worker} }};");
+            let def = MacroDefinition::rules(lex(&body, at.edition).unwrap(), at);
+            barrier.wait();
+            let Kept::Prepared(compiled) = stage.keep(macro_key, def) else { panic!("expected compiled rules"); };
             for (idx, &key) in keys.iter().enumerate() {
                 let declares_struct = idx % 2 == 0;
                 let (body, expected) = if declares_struct {
@@ -257,21 +276,23 @@ mod tests {
                 } else {
                     ("($x:expr) => { $x + 1 };", TextualEffect::IfInputMay)
                 };
-                assert_eq!(shared.may_declare(key, &[body]), declares_struct);
-                let eff = shared.textual_effect(key, "m", false, crate::task::MacroBody::Rules(body));
+                assert_eq!(stage.may_declare(key, &[body]), declares_struct);
+                let eff = stage.textual_effect(key, "m", false, crate::task::MacroBody::Rules(body));
                 assert_eq!(eff.effect, expected);
             }
+            compiled
         };
         std::thread::scope(|scope| {
-            for _ in 0..8 {
-                scope.spawn(|| check(&stage));
+            let mut workers = (0..8).map(|i| scope.spawn(move || check(i))).collect::<alloc::vec::Vec<_>>();
+            let first = workers.pop().unwrap().join().unwrap();
+            for worker in workers {
+                assert!(core::ptr::eq(first, worker.join().unwrap()));
             }
+            let Some(Kept::Prepared(kept)) = stage.get(macro_key) else { panic!("missing shared program"); };
+            assert!(core::ptr::eq(kept, first));
         });
-        let prepares = stage.prepares();
-        assert_eq!(prepares.declares.len(), keys.len());
-        assert_eq!(prepares.textual_effects.len(), keys.len());
-        assert_eq!(prepares.len(), 0);
-        assert!(prepares.is_empty());
-        Ok(())
+        assert_eq!(stage.declares.len(), keys.len());
+        assert_eq!(stage.textual_effects.len(), keys.len());
+        assert_eq!(stage.len(), 1);
     }
 }

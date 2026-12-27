@@ -13,6 +13,10 @@ repository.workspace = true
 [lib]
 doctest = false
 
+[features]
+source = ["dep:sha2"]
+fetch = ["source", "dep:lzma-rs", "dep:tar", "dep:ureq"]
+
 [dependencies]
 # The allocator as a value and the owning types the record is made in.
 # The pack form each crate's files are in, read in place; BLAKE3; a `.crate`'s record.
@@ -23,6 +27,10 @@ blaze-pack.workspace = true
 const-hex.workspace = true
 # The sysroot's units as the edition rule takes them (`Sysroot`); the tool's resolution.
 blaze-unit-graph.workspace = true
+sha2 = { workspace = true, optional = true }
+lzma-rs = { workspace = true, optional = true }
+tar = { workspace = true, optional = true }
+ureq = { workspace = true, optional = true }
 
 [dev-dependencies]
 blaze-paths.workspace = true

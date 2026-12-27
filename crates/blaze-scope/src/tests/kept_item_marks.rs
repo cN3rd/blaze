@@ -2,11 +2,9 @@
 //! (including `root_mark` for cross-crate `$crate`) across single- and multi-stage `KEEP_ITEM`
 //! expansions, while preserving `SemiOpaque` marks on plain `crate` (negative control).
 
-use blaze_own::blaze_int::idx;
 use blaze_expand::origin_column::{InputShape, Mapped, input_places, map_range};
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads, Transparency};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{CallRole, Edition, Namespace, PathKind, WrittenVis};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -86,13 +84,13 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 2).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let text = match (call.kind, def.proc_name()) {
             (ProcKind::Derive, Some("Show" | "Tag")) => "",
             _ => return Err(refused),
         };
-        Ok(super::procs::transparent_output(text, Reads::new_in(alloc), alloc))
+        Ok(super::procs::transparent_output(text, Reads::new()))
     }
 }
 
@@ -104,8 +102,7 @@ static FILES: WithRunner = WithRunner(&[
 
 #[test]
 fn kept_item_preserves_parent_dollar_crate_and_nested_marks_with_plain_crate_control() {
-    let bump = super::SyncFrame::leaked();
-    let alloc = bump.alloc();
+    let bump = crate::tests::retained();
     let user_in = input("user", "/user/lib.rs", &[("dep", 1), ("macros", 2)]);
     let dep_in = input("dep", "/dep/lib.rs", &[("macros", 2)]);
     let macros_in = input("macros", "/macros/lib.rs", &[]);
@@ -120,7 +117,7 @@ fn kept_item_preserves_parent_dollar_crate_and_nested_marks_with_plain_crate_con
             .done
             .get(&user.root)
             .unwrap_or_else(|| panic!("root solved"))
-            .scope.0
+            .scope
             .get(Namespace::Types, struct_name)
             .unwrap_or_else(|| panic!("`{struct_name}` declared: notes {:?}", names.notes(0)));
         let (text_span, at) = user.tables.texts.get(&decl.def.key).unwrap_or_else(|| panic!("`{struct_name}` has text"));
@@ -159,9 +156,9 @@ fn kept_item_preserves_parent_dollar_crate_and_nested_marks_with_plain_crate_con
     let parent_entry = parent_made.outline.item(node_view.item);
     let input_at = parent_entry.range.start + node_view.input_start;
     let written = &parent_made.text[(input_at as usize)..((input_at + node_view.input_len) as usize)];
-    let written_places = input_places(written, InputShape::Whole, Edition::E2021, alloc).unwrap_or_else(|e| panic!("written lexes: {e:?}"));
-    let (ws, we) = (input_at + written_places[(first as usize)].0, input_at + written_places[(last as usize)].1);
-    assert_eq!(&parent_made.text[idx(ws)..idx(we)], "NonMaxU32");
+    let written_places = input_places(written, InputShape::Whole, Edition::E2021).unwrap_or_else(|e| panic!("written lexes: {e:?}"));
+    let (ws, we) = (input_at + written_places[first as usize].0, input_at + written_places[last as usize].1);
+    assert_eq!(&parent_made.text[(ws as usize)..(we as usize)], "NonMaxU32");
 
     // 2. Positive 2: chained multi-stage KEEP_ITEM (two derives + two helper attrs interleaved).
     let (_, _, _, nested_made, nested_view) = find_struct_expansion("NestedId");

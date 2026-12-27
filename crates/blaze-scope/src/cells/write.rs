@@ -19,54 +19,52 @@
 
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
-use blaze_own::ABTreeMap;
-use blaze_own::Alloc;
-use blaze_own::blaze_int::idx;
 use blaze_surface::{AnonImport, Binding, GlobEdge, Path, ScopeBuilder, ScopeEntry, ScopeError, Site, TextualDef, TextualMark, Unresolved, UseSite};
 
 use super::{CellPlant, Cells, FragId, ItemId, ModId, NAMESPACES, Outcome, Slot, ns_at};
-use crate::guarded::{Guarded, GuardedVec, guard};
 use crate::{AmbiguityKind, BindingState, Def, DefKind, Namespace, Origin};
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 /// What the writer's walk needs of every fragment, made once per crate after the run.
-pub(crate) struct WriteIndex<'a, N> {
+pub(crate) struct WriteIndex<N> {
     /// Each fragment's imports, in the order its declarations list them (a `UseSite`'s index).
-    uses: GuardedVec<'a, GuardedVec<'a, ItemId>>,
+    uses: Vec<Vec<ItemId>>,
     /// The call each fragment is the expansion of (`None`: a module's own text).
-    call: GuardedVec<'a, Option<ItemKey>>,
+    call: Vec<Option<ItemKey>>,
     /// Each fragment's explicit entries (no `#[macro_export]`): the non-glob bindings a later
     /// import of the same name is a `Duplicate` of.
-    explicit: GuardedVec<'a, GuardedVec<'a, (Namespace, N, Def)>>,
+    explicit: Vec<Vec<(Namespace, N, Def)>>,
     /// Bodies and outer blocks have a place in the sequence but no named declaration.
-    blocks: HashMap<ModId, GuardedVec<'a, TextualMark>, foldhash::fast::FixedState, Alloc<'a>>,
+    blocks: HashMap<ModId, Vec<TextualMark>, foldhash::fast::FixedState>,
     /// Sparse diagnostic rows, preserving the order within each source list.
-    diagnostics: HashMap<ModId, ModuleDiagnostics<'a, N>, foldhash::fast::FixedState, Alloc<'a>>,
-    r8: HashMap<FragId, GuardedVec<'a, usize>, foldhash::fast::FixedState, Alloc<'a>>,
+    diagnostics: HashMap<ModId, ModuleDiagnostics<N>, foldhash::fast::FixedState>,
+    r8: HashMap<FragId, Vec<usize>, foldhash::fast::FixedState>,
 }
 
-struct ModuleDiagnostics<'a, N> {
-    bad_extern: GuardedVec<'a, N>,
-    bad_vis: GuardedVec<'a, usize>,
+struct ModuleDiagnostics<N> {
+    bad_extern: Vec<N>,
+    bad_vis: Vec<usize>,
 }
 
 impl<'a, N: crate::Name> Cells<'a, N> {
     /// Fragment depth narrowed to the `u16` expansion depth stored in scope records.
     pub(super) fn depth_u16(&self, f: FragId) -> u16 {
-        u16::try_from(self.frags[(f as usize)].depth).unwrap_or(u16::MAX)
+        u16::try_from(self.frags[f as usize].depth).unwrap_or(u16::MAX)
     }
 
     /// A `#[macro_export]` macro of the root that the record writer publishes after the solve
     /// (task/exports.rs): one an expansion wrote, or one in the text of a module an expansion
     /// or a block made. The root's own scope is written without it, as the old core's is.
     pub(super) fn published_later(&self, origin: Origin, frag: FragId) -> bool {
-        origin == Origin::MacroExport && (self.frags[(frag as usize)].depth > 0 || self.frags[(frag as usize)].module >= self.walked)
+        origin == Origin::MacroExport && (self.frags[frag as usize].depth > 0 || self.frags[frag as usize].module >= self.walked)
     }
 
     /// Write directly into a fresh surface builder. Return the module and count of unknown named
     /// imports and globs, or `None` for a missing, foreign or unread module.
-    pub(super) fn written(&self, out: &mut ScopeBuilder<'_, N>) -> Option<(ModId, u32)> {
+    pub(super) fn written(&self, out: &mut ScopeBuilder<N>) -> Option<(ModId, u32)> {
         let &m = self.by_key.get(&out.module)?;
-        let md = &self.modules[(m as usize)];
+        let md = &self.modules[m as usize];
         if md.foreign || md.unread || md.text == FragId::MAX {
             return None;
         }
@@ -83,7 +81,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         for (&name, imports) in md.named.iter() {
             let mut bound: [Option<Binding>; 3] = [None; 3];
             for &j in imports.iter() {
-                let it = &self.items[(j as usize)];
+                let it = &self.items[j as usize];
                 match it.outcome {
                     Some(Outcome::Named(b)) => {
                         for ns in NAMESPACES {
@@ -109,9 +107,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         let globs = &mut out.globs;
         globs.reserve_exact(md.edges.len());
-        let mut by_source: HashMap<ItemKey, usize, foldhash::fast::FixedState, Alloc<'_>> = HashMap::with_capacity_and_hasher_in(md.edges.len(), foldhash::fast::FixedState::default(), self.alloc);
+        let mut by_source: HashMap<ItemKey, usize, foldhash::fast::FixedState> = HashMap::with_capacity_and_hasher(md.edges.len(), foldhash::fast::FixedState::default());
         for &j in md.glob_items.iter() {
-            let it = &self.items[(j as usize)];
+            let it = &self.items[j as usize];
             let Some(&(source, vis)) = md.edges.get(&it.index) else {
                 if !matches!(it.outcome, Some(Outcome::Failed(_))) {
                     unknown = unknown.saturating_add(1);
@@ -119,8 +117,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 continue;
             };
             // An enum's edge names the enum (its variants are the names it brings).
-            let kind = if self.modules[(source as usize)].is_enum { DefKind::Enum } else { DefKind::Module };
-            let source = self.modules[(source as usize)].key;
+            let kind = if self.modules[source as usize].is_enum { DefKind::Enum } else { DefKind::Module };
+            let source = self.modules[source as usize].key;
             let expansion = self.depth_u16(it.at);
             let i = *by_source.entry(source).or_insert(globs.len());
             if i == globs.len() {
@@ -136,26 +134,25 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     }
 
     /// The writer's index over the fragments read so far (made after the run, once).
-    pub(crate) fn write_index(&self, alloc: Alloc<'a>) -> Result<WriteIndex<'a, N>, ItemKey> {
-        self.write_index_at(alloc, &[], &mut GuardedVec::new_in(alloc), &mut GuardedVec::new_in(alloc))
+    pub(crate) fn write_index(&self) -> Result<WriteIndex<N>, ItemKey> {
+        self.write_index_at(&[], &mut Vec::new(), &mut Vec::new())
     }
 
     /// Collect body, block and attribute cuts in one walk of the final fragments.
     pub(super) fn write_index_at(
         &self,
-        alloc: Alloc<'a>,
         sites: &[crate::resolve::BodySite],
-        places: &mut GuardedVec<'_, (ItemKey, u32)>,
-        cuts: &mut GuardedVec<'_, ((ItemKey, u32), u32)>,
-    ) -> Result<WriteIndex<'a, N>, ItemKey> {
+        places: &mut Vec<(ItemKey, u32)>,
+        cuts: &mut Vec<((ItemKey, u32), u32)>,
+    ) -> Result<WriteIndex<N>, ItemKey> {
         let n = self.frags.len();
         let mut ix = WriteIndex {
-            uses: GuardedVec::with_capacity_in(n, alloc),
-            call: GuardedVec::with_capacity_in(n, alloc),
-            explicit: GuardedVec::with_capacity_in(n, alloc),
-            blocks: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            diagnostics: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            r8: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            uses: Vec::with_capacity(n),
+            call: Vec::with_capacity(n),
+            explicit: Vec::with_capacity(n),
+            blocks: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            diagnostics: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            r8: HashMap::with_hasher(foldhash::fast::FixedState::default()),
         };
         // Exactly the cuts a separate body solve receives. Group the queries once,
         // including bodies written by expansions and bodies of local items.
@@ -169,7 +166,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             // A parent outside a one-group or separate body solve has no fragment
             // here. Its recorded scope or HeldBody supplies the cut.
             if let Ok(i) = cuts.binary_search_by_key(&place, |c| c.0) {
-                ix.blocks.entry(parent).or_insert_with(|| GuardedVec::new_in(alloc))
+                ix.blocks.entry(parent).or_insert_with(|| Vec::new())
                     .push(TextualMark { child, len: cuts[i].1 });
             }
         };
@@ -183,8 +180,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 mark(parent, md.key, place);
             }
         }
-        let empty = || -> ModuleDiagnostics<'a, N> {
-            ModuleDiagnostics { bad_extern: GuardedVec::new_in(alloc), bad_vis: GuardedVec::new_in(alloc) }
+        let empty = || -> ModuleDiagnostics<N> {
+            ModuleDiagnostics { bad_extern: Vec::new(), bad_vis: Vec::new() }
         };
         for &(key, name) in self.bad_extern.iter() {
             let &module = self.by_key.get(&key).ok_or(key)?;
@@ -194,17 +191,17 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             ix.diagnostics.entry(row.at.module).or_insert_with(empty).bad_vis.push(i);
         }
         for (i, &(f, _)) in self.r8.iter().enumerate() {
-            ix.r8.entry(f).or_insert_with(|| GuardedVec::new_in(alloc)).push(i);
+            ix.r8.entry(f).or_insert_with(|| Vec::new()).push(i);
         }
         for _ in 0..n {
-            ix.uses.push(GuardedVec::new_in(alloc));
+            ix.uses.push(Vec::new());
             ix.call.push(None);
-            ix.explicit.push(GuardedVec::new_in(alloc));
+            ix.explicit.push(Vec::new());
         }
         for (i, it) in self.items.iter().enumerate() {
             match (it.call, it.expansion) {
-                (None, _) => ix.uses[(it.at as usize)].push(ItemId::try_from(i).map_err(|_| self.modules[(it.module as usize)].key)?),
-                (Some(at), Some(f)) => ix.call[(f as usize)] = Some(at.key),
+                (None, _) => ix.uses[it.at as usize].push(ItemId::try_from(i).map_err(|_| self.modules[it.module as usize].key)?),
+                (Some(at), Some(f)) => ix.call[f as usize] = Some(at.key),
                 (Some(_), None) => {}
             }
         }
@@ -212,7 +209,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         for md in self.modules.iter().filter(|md| md.answered == super::Answered::Text) {
             for (&(ns, name), &(def, _, origin, frag)) in md.explicit.iter() {
                 if origin != Origin::MacroExport {
-                    ix.explicit[(frag as usize)].push((ns, name, def));
+                    ix.explicit[frag as usize].push((ns, name, def));
                 }
             }
         }
@@ -222,48 +219,48 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// The whole scope of `module` as the record holds it, and how many of its imports and
     /// calls the core left outside what it follows or undecided (with one, the scope is not
     /// the answer); `None` for a key that is no module of this crate.
-    pub(crate) fn scope<'o>(&self, ix: &WriteIndex<'_, N>, module: ItemKey, alloc: Alloc<'o>) -> Option<(Guarded<'o, ScopeBuilder<'o, N>>, u32)> {
-        let mut storage = guard(ScopeBuilder::<N>::new(module), alloc);
-        let out = &mut storage.0;
+    pub(crate) fn scope<'o>(&self, ix: &WriteIndex<N>, module: ItemKey) -> Option<(ScopeBuilder<N>, u32)> {
+        let mut storage = ScopeBuilder::<N>::new(module);
+        let out = &mut storage;
         let (m, mut unknown) = self.written(out)?;
         // The non-glob bindings met so far in tree order: a second target is `Duplicate`.
-        let mut seen: ABTreeMap<'_, (Namespace, N), Def> = ABTreeMap::new_in(self.alloc);
-        let mut bind = |ns: Namespace, name: N, def: Def, scope: &mut ScopeBuilder<'_, N>| {
+        let mut seen: BTreeMap<(Namespace, N), Def> = BTreeMap::new();
+        let mut bind = |ns: Namespace, name: N, def: Def, scope: &mut ScopeBuilder<N>| {
             let first = *seen.entry((ns, name)).or_insert(def);
             if first != def {
                 scope.errors.push(ScopeError::Duplicate { ns, name, first, second: def });
             }
         };
         let path = |i: ItemId| {
-            let it = &self.items[(i as usize)];
-            Path::from_segments(it.kind, it.segments.iter().copied(), alloc)
+            let it = &self.items[i as usize];
+            Path::from_segments(it.kind, it.segments.iter().copied())
         };
         if let Some(rows) = ix.diagnostics.get(&m) {
             for &name in rows.bad_extern.iter() {
                 out.errors.push(ScopeError::ExternCrate { name });
             }
-            self.vis_errors(&rows.bad_vis, &ix.call, out, alloc);
+            self.vis_errors(&rows.bad_vis, &ix.call, out);
         }
         // The walk: (fragment, next slot, next import, the module's own fragment or a
         // `#[macro_use]` child's carried out). Slots and imports merge by text position.
-        let mut stack: GuardedVec<'_, (FragId, usize, usize, bool)> = GuardedVec::new_in(self.alloc);
+        let mut stack: Vec<(FragId, usize, usize, bool)> = Vec::new();
         // Only the expansion-order test needs scratch. Keep text order within a fragment.
-        let mut by_frag = GuardedVec::<(FragId, usize, TextualDef<N>)>::new_in(self.alloc);
-        let text = self.modules[(m as usize)].text;
+        let mut by_frag = Vec::<(FragId, usize, TextualDef<N>)>::new();
+        let text = self.modules[m as usize].text;
         stack.push((text, 0, 0, true));
-        for &(ns, name, def) in ix.explicit.get((text as usize))?.iter() {
+        for &(ns, name, def) in ix.explicit.get(text as usize)?.iter() {
             bind(ns, name, def, out);
         }
         while let Some(&(f, si, ui, own)) = stack.last() {
-            let frag = &self.frags[(f as usize)];
+            let frag = &self.frags[f as usize];
             let next_slot = frag.slots.get(si).copied();
-            let next_use = if own { ix.uses[(f as usize)].get(ui).copied() } else { None };
+            let next_use = if own { ix.uses[f as usize].get(ui).copied() } else { None };
             let take_use = match (next_slot, next_use) {
                 (None, None) => {
                     stack.pop();
                     continue;
                 }
-                (Some((pos, _)), Some(i)) => self.items[(i as usize)].pos < pos,
+                (Some((pos, _)), Some(i)) => self.items[i as usize].pos < pos,
                 (None, Some(_)) => true,
                 (Some(_), None) => false,
             };
@@ -271,8 +268,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             if take_use {
                 stack[top].2 += 1;
                 let Some(i) = next_use else { continue };
-                let it = &self.items[(i as usize)];
-                let site = UseSite { expansion: ix.call[(f as usize)], index: u32::try_from(ui).ok()? };
+                let it = &self.items[i as usize];
+                let site = UseSite { expansion: ix.call[f as usize], index: u32::try_from(ui).ok()? };
                 // R6: the use's first segment took one candidate and an expansion not enclosing
                 // it wrote another. Its error stands in for a later segment's failure: that path
                 // read an ambiguous first segment, so the failure says nothing (r6e, D56).
@@ -340,7 +337,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     }
                 }
                 Slot::Mod(child, macro_use) => {
-                    let c = &self.modules[(child as usize)];
+                    let c = &self.modules[child as usize];
                     if own {
                         let Ok(len) = u32::try_from(out.textual.len()) else {
                             return Some((storage, u32::MAX));
@@ -359,7 +356,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     }
                 }
                 Slot::Call(c) => {
-                    let it = &self.items[(c as usize)];
+                    let it = &self.items[c as usize];
                     if own && it.deep {
                         if let Some(at) = it.call {
                             out.errors.push(ScopeError::RecursionLimit { call: at.key });
@@ -390,7 +387,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     if let Some(e) = it.expansion {
                         stack.push((e, 0, 0, own));
                         if own {
-                            for &(ns, name, def) in ix.explicit[(e as usize)].iter() {
+                            for &(ns, name, def) in ix.explicit[e as usize].iter() {
                                 bind(ns, name, def, out);
                             }
                             // R8: a root `extern crate .. as n;` this expansion wrote beside a
@@ -421,7 +418,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     }
 
     /// Which kind of unresolved item caused `unknown > 0` for `module` (rule 19: name the cause).
-    pub(crate) fn first_unknown(&self, ix: &WriteIndex<'_, N>, module: ItemKey) -> &'static str {
+    pub(crate) fn first_unknown(&self, ix: &WriteIndex<N>, module: ItemKey) -> &'static str {
         let Some(&m) = self.by_key.get(&module) else { return "no_module" };
         let Some(md) = usize::try_from(m).ok().and_then(|i| self.modules.get(i)) else { return "no_module" };
         for imports in md.named.values() {
@@ -445,7 +442,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 };
             }
         }
-        let mut stack: GuardedVec<'_, (FragId, usize, usize, bool)> = GuardedVec::new_in(self.alloc);
+        let mut stack: Vec<(FragId, usize, usize, bool)> = Vec::new();
         stack.push((md.text, 0, 0, true));
         while let Some(&(f, si, ui, own)) = stack.last() {
             let Some(fi) = usize::try_from(f).ok() else { stack.pop(); continue };

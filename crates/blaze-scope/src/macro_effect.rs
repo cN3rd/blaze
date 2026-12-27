@@ -18,15 +18,12 @@
 //! whose implementation notes each read in the asker's read list (rule 21: a finished crate
 //! whose answer moves enters the asker again). [`Effects`] keeps the answers for one asker.
 
-use blaze_own::cap::VecCompat;
 use blaze_zir::nested::{MacroEffect, effect_through};
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 use blaze_surface::{BindingState, Namespace};
 
-use crate::guarded::GuardedVec;
 use crate::task::{MacroBody, MacroSrc};
 
 /// The most definitions deep [`Effects::of`] follows `$crate` calls (rule 18): one reached
@@ -82,13 +79,13 @@ pub fn builtin_effect(name: &str) -> MacroEffect {
 }
 
 /// The effects answered for one asker, by definition.
-pub struct Effects<'k> {
-    known: HashMap<ItemKey, MacroEffect, foldhash::fast::FixedState, Alloc<'k>>,
+pub struct Effects {
+    known: HashMap<ItemKey, MacroEffect, foldhash::fast::FixedState>,
 }
 
-impl<'k> Effects<'k> {
-    pub fn new_in(alloc: Alloc<'k>) -> Effects<'k> {
-        Effects { known: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
+impl<'k> Effects {
+    pub fn new_in() -> Effects {
+        Effects { known: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
     /// How many definitions have an answer kept.
@@ -103,7 +100,7 @@ impl<'k> Effects<'k> {
     /// `def`'s effect, `mac` its source (already read by the asker). Kept by `def`; each
     /// definition reached is kept too when its answer is whole (see [`Effects::step`]).
     /// `scratch` holds the walk's stack.
-    pub fn of<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, mac: MacroSrc<'a>, scratch: Alloc<'_>) -> MacroEffect {
+    pub fn of<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, mac: MacroSrc<'a>) -> MacroEffect {
         if let Some(known) = self.known.get(&def) {
             return *known;
         }
@@ -113,7 +110,7 @@ impl<'k> Effects<'k> {
         }
         let mut open = Vec::<ItemKey>::new();
         // Every definition a cycle cut is on the walk from `def`, so `def`'s answer is whole.
-        let (effect, _) = { let alloc = scratch; self.step(names, def, mac, &mut open, alloc) };
+        let (effect, _) = self.step(names, def, mac, &mut open);
         self.known.insert(def, effect);
         effect
     }
@@ -123,7 +120,7 @@ impl<'k> Effects<'k> {
     /// nothing the walk does not read already, so it answers NONE there and `cut` is set: an
     /// answer that leaned on a cut holds for this walk only and is not kept, unless it is
     /// [`MacroEffect::ANY`], which nothing can raise.
-    fn step<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, mac: MacroSrc<'a>, open: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> (MacroEffect, bool) {
+    fn step<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, mac: MacroSrc<'a>, open: &mut Vec<ItemKey>) -> (MacroEffect, bool) {
         let texts: [&'a str; 2] = match mac.body {
             MacroBody::Rules(rules) => [rules, ""],
             MacroBody::Macro2 { params, body } => [params.unwrap_or(""), body],
@@ -137,21 +134,21 @@ impl<'k> Effects<'k> {
             return (MacroEffect::ANY, false);
         }
         let Some(root) = names.root_of(def) else { return (MacroEffect::ANY, false) };
-        self.walk(names, def, root, texts, open, alloc)
+        self.walk(names, def, root, texts, open)
     }
 
     /// The effect of a `macro_rules!` written in a body (D189, point 4: a call the body's own
     /// textual scope resolves), `rules` its rules and `root` the root module of the body's
     /// crate (what its `$crate` names). Not kept: it has no definition key; `def` names it on
     /// the walk only (a key derived from the body and the rules, unique to it).
-    pub fn of_local<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, rules: &'a str, scratch: Alloc<'_>) -> MacroEffect {
+    pub fn of_local<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, rules: &'a str) -> MacroEffect {
         let mut open = Vec::new();
-        { let alloc = scratch; self.walk(names, def, root, [rules, ""], &mut open, alloc).0 }
+        self.walk(names, def, root, [rules, ""], &mut open).0
     }
 
     /// The walk of `def`'s texts, each `$crate` call resolved from `root`: `(effect, cut)` as
     /// [`Effects::step`] answers.
-    fn walk<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, texts: [&'a str; 2], open: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> (MacroEffect, bool) {
+    fn walk<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, texts: [&'a str; 2], open: &mut Vec<ItemKey>) -> (MacroEffect, bool) {
         if open.len() >= MAX_EFFECT_DEPTH {
             return (MacroEffect::ANY, false);
         }
@@ -179,7 +176,7 @@ impl<'k> Effects<'k> {
                 return persisted;
             }
             let Some(src) = names.source(key) else { return MacroEffect::ANY };
-            let (effect, inner_cut) = self.step(names, key, src, &mut *open, alloc);
+            let (effect, inner_cut) = self.step(names, key, src, &mut *open);
             if !inner_cut || effect == MacroEffect::ANY {
                 self.known.insert(key, effect);
             }
@@ -205,7 +202,6 @@ impl<'k> Effects<'k> {
 struct CrateEffectNames<'r, 'a> {
     names: &'r crate::resolve::CrateNames<'a>,
     built: Option<&'r crate::resolve::Built<'r, 'a>>,
-    alloc: Alloc<'r>,
 }
 
 impl<'a> EffectNames<'a> for CrateEffectNames<'_, 'a> {
@@ -219,13 +215,13 @@ impl<'a> EffectNames<'a> for CrateEffectNames<'_, 'a> {
     fn lookup(&self, module: ItemKey, ns: Namespace, name: &'a str) -> Option<ItemKey> {
         if module.crate_prefix() != self.names.key.prefix() {
             // A failed read is recorded separately and forces ANY in Effects::walk.
-            let binding = match crate::attr_values::dep_lookup(self.built?, module, ns, name, self.alloc) {
+            let binding = match crate::attr_values::dep_lookup(self.built?, module, ns, name) {
                 Ok(found) => found?,
                 Err(_) => return None,
             };
             return (binding.state == BindingState::Determined).then_some(binding.def.key);
         }
-        let scope = &self.names.done.get(&module)?.scope.0;
+        let scope = &self.names.done.get(&module)?.scope;
         if let Some(binding) = scope.get(ns, name) {
             return (binding.state == BindingState::Determined).then_some(binding.def.key);
         }
@@ -233,9 +229,9 @@ impl<'a> EffectNames<'a> for CrateEffectNames<'_, 'a> {
             return None;
         }
         // An ambiguous or incomplete walk has unknown effect (ANY in Effects::walk).
-        let mut scratch = blaze_surface::ThroughScratch::new_in(self.alloc);
+        let mut scratch = blaze_surface::ThroughScratch::new();
         let source = blaze_surface::Def::module(module);
-        match crate::attr_values::glob_binding(self.names, self.built?, source, ns, name, self.alloc, &mut scratch) {
+        match crate::attr_values::glob_binding(self.names, self.built?, source, ns, name, &mut scratch) {
             Ok(Some(binding)) => Some(binding.def.key),
             Ok(None) | Err(_) => None,
         }
@@ -269,12 +265,11 @@ impl<'a> EffectNames<'a> for CrateEffectNames<'_, 'a> {
 pub fn compute_crate_effects<'a, 'b>(
     names: &crate::resolve::CrateNames<'a>,
     built: Option<&crate::resolve::Built<'_, 'a>>,
-    alloc: Alloc<'b>,
-) -> GuardedVec<'b, (ItemKey, MacroEffect)> {
+) -> Vec<(ItemKey, MacroEffect)> {
     {
         let mut keys = Vec::with_capacity(names.tables.macros.len());
         keys.extend(names.tables.macros.keys().copied());
-        effects_for(names, built, &mut keys, alloc)
+        effects_for(names, built, &mut keys)
     }
 }
 
@@ -283,10 +278,9 @@ pub(crate) fn effects_for<'a, 'b>(
     names: &crate::resolve::CrateNames<'a>,
     built: Option<&crate::resolve::Built<'_, 'a>>,
     keys: &mut [ItemKey],
-    alloc: Alloc<'b>,
-) -> GuardedVec<'b, (ItemKey, MacroEffect)> {
-    let mut out = GuardedVec::with_capacity_in(keys.len(), alloc);
-    emit_effects(names, built, keys, |row| out.push(row), alloc);
+) -> Vec<(ItemKey, MacroEffect)> {
+    let mut out = Vec::with_capacity(keys.len());
+    emit_effects(names, built, keys, |row| out.push(row));
     out
 }
 
@@ -295,18 +289,17 @@ fn emit_effects<'a>(
     built: Option<&crate::resolve::Built<'_, 'a>>,
     keys: &mut [ItemKey],
     mut emit: impl FnMut((ItemKey, MacroEffect)),
-    alloc: Alloc<'_>,
 ) {
     keys.sort_unstable();
     if keys.is_empty() {
         return;
     }
-    let view = CrateEffectNames { names, built, alloc };
-    let mut effects = Effects::new_in(alloc);
+    let view = CrateEffectNames { names, built };
+    let mut effects = Effects::new_in();
     for &def in keys.iter() {
         // A missing source has the same conservative effect as in walk.
         let eff = match names.tables.macros.get(&def) {
-            Some(&src) => effects.of(&view, def, src, alloc),
+            Some(&src) => effects.of(&view, def, src),
             None => MacroEffect::ANY,
         };
         emit((def, eff));
@@ -315,8 +308,6 @@ fn emit_effects<'a>(
 
 #[cfg(test)]
 mod tests {
-    use crate::guarded::GuardedVec;
-    use blaze_own::Alloc;
 
     use blaze_zir::nested::MacroEffect;
     use blaze_id::{ContentId, ItemKey};
@@ -331,15 +322,15 @@ mod tests {
 
     /// Two crates' finished names as lists: `dep` (root `dep`) and `user` (root `user`). Every
     /// read is counted, so a test sees the walk ask.
-    struct Lists<'a> {
+    struct Lists {
         /// (module, namespace, name, what it binds).
-        names: GuardedVec<'a, (ItemKey, Namespace, &'static str, ItemKey)>,
+        names: alloc::vec::Vec<(ItemKey, Namespace, &'static str, ItemKey)>,
         /// (definition, its crate's root, its source).
-        defs: GuardedVec<'a, (ItemKey, ItemKey, MacroSrc<'static>)>,
+        defs: alloc::vec::Vec<(ItemKey, ItemKey, MacroSrc<'static>)>,
         reads: core::cell::Cell<usize>,
     }
 
-    impl EffectNames<'static> for Lists<'_> {
+    impl EffectNames<'static> for Lists {
         fn root_of(&self, def: ItemKey) -> Option<ItemKey> {
             self.defs.iter().find(|d| d.0 == def).map(|d| d.1)
         }
@@ -361,11 +352,11 @@ mod tests {
     /// `emits_impl!` (its `$crate` callee writes an `impl`), `binds!` (writes a
     /// `macro_rules!` at the block's top), `again!` (calls itself through `$crate`, as tokio's
     /// `select!` does), and a proc macro `derived`.
-    fn dep<'a>(alloc: Alloc<'a>) -> Lists<'a> {
+    fn dep() -> Lists {
         let root = key("dep");
         let export = key("dep::__export");
-        let mut names = GuardedVec::new_in(alloc);
-        let mut defs = GuardedVec::new_in(alloc);
+        let mut names = alloc::vec::Vec::new();
+        let mut defs = alloc::vec::Vec::new();
         let mut def = |name: &'static str, src: MacroSrc<'static>, at: ItemKey, as_name: &'static str| {
             names.push((at, Namespace::Macros, as_name, key(name)));
             defs.push((key(name), root, src));
@@ -382,11 +373,10 @@ mod tests {
         Lists { names, defs, reads: core::cell::Cell::new(0) }
     }
 
-    fn effect(lists: &Lists<'_>, effects: &mut Effects<'_>, name: &str) -> MacroEffect {
+    fn effect(lists: &Lists, effects: &mut Effects, name: &str) -> MacroEffect {
         let def = key(name);
         let src = lists.defs.iter().find(|d| d.0 == def).map(|d| d.2).expect("a listed definition");
-        let heap = blaze_own::testing::heap();
-        effects.of(lists, def, src, heap.alloc())
+        effects.of(lists, def, src)
     }
 
     /// D189, point 3: a `format!`-shaped definition is NONE (no surface), read through its
@@ -398,9 +388,8 @@ mod tests {
     /// again reads nothing. Prints nothing.
     #[test]
     fn a_definition_s_effect_follows_its_crate_calls() {
-        let heap = blaze_own::testing::heap();
-        let lists = dep(heap.alloc());
-        let mut effects = Effects::new_in(heap.alloc());
+        let lists = dep();
+        let mut effects = Effects::new_in();
         assert_eq!(effect(&lists, &mut effects, "format"), MacroEffect::NONE, "format!-shaped: no surface");
         assert_eq!(effect(&lists, &mut effects, "emits_impl"), MacroEffect { emits_surface: true, binds_at_top: false }, "its callee writes an impl");
         assert_eq!(effect(&lists, &mut effects, "binds"), MacroEffect { emits_surface: false, binds_at_top: true }, "a macro_rules! at the top");
@@ -409,9 +398,9 @@ mod tests {
         let reads = lists.reads.get();
         assert_eq!(effect(&lists, &mut effects, "format"), MacroEffect::NONE);
         assert_eq!(lists.reads.get(), reads, "a kept answer reads nothing");
-        let mut cut = dep(heap.alloc());
+        let mut cut = dep();
         assert_eq!(cut.names.pop().expect("the export module").2, "__export");
-        let mut fresh = Effects::new_in(heap.alloc());
+        let mut fresh = Effects::new_in();
         assert_eq!(effect(&cut, &mut fresh, "format"), MacroEffect::ANY, "the control: an unresolved `$crate` call may do anything");
     }
 
@@ -453,12 +442,11 @@ mod tests {
                 (def == self.def).then_some(self.effect)
             }
         }
-        let heap = blaze_own::testing::heap();
         let def = key("persisted_mac");
         let want = MacroEffect { emits_surface: true, binds_at_top: false };
         let names = PersistedOnly { def, effect: want, source_reads: core::cell::Cell::new(0) };
-        let mut effects = Effects::new_in(heap.alloc());
-        let got = effects.of(&names, def, rules("persisted_mac", "() => { 0 }"), heap.alloc());
+        let mut effects = Effects::new_in();
+        let got = effects.of(&names, def, rules("persisted_mac", "() => { 0 }"));
         assert_eq!(got, want);
         assert_eq!(names.source_reads.get(), 0, "persisted effect_of must avoid re-lexing source");
     }

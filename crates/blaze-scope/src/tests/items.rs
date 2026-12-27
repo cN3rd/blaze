@@ -2,7 +2,6 @@
 //! (the outermost attribute macro takes the item; derives run on what is left), so what they
 //! write is in the tables (impls, items) like any written item.
 
-use blaze_own::Alloc;
 use blaze_surface::{Namespace, PathKind};
 
 use super::entry::{Texts, input, resolved};
@@ -68,17 +67,17 @@ fn a_function_like_macro_used_as_an_attribute_is_a_finding() {
     let names = resolved(&crates, &FN_TEXTS);
     let user = names.krate(0);
     let root = names.root(0);
-    let errors = &user.done.get(&root).expect("the root is done").scope.0.errors;
+    let errors = &user.done.get(&root).expect("the root is done").scope.errors;
     let found = errors.iter().find_map(|e| match e {
         crate::ScopeError::Macro { call, path, why: crate::Unresolved::WrongMacroKind, .. } => Some((*call, path.segments.join("::"))),
         _ => None,
     });
     let (call, path) = found.unwrap_or_else(|| panic!("a wrong-kind finding: {errors:?}"));
     assert_eq!(path, "dep::plain", "the finding names the macro");
-    let decls = &user.decls.get(&root).expect("the root is lowered").1.0;
+    let decls = &user.decls.get(&root).expect("the root is lowered").1;
     let shape = decls.calls.iter().find(|c| c.call == call).map(|c| c.kind);
     assert_eq!(shape, Some(crate::CallShape::Attr), "the finding's call is the attribute");
-    let value = names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }, Alloc::global());
+    let value = names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] });
     assert!(value.is_err(), "the item an unresolved attribute takes is not declared");
 }
 
@@ -87,20 +86,19 @@ fn rule_shapes_are_read_from_the_arms() {
     use crate::MacroShapes;
     use crate::task::{MacroBody, rules_shapes};
     let e = blaze_surface::Edition::E2024;
-    let g = Alloc::global();
-    assert_eq!(rules_shapes("() => {}; ($x:expr) => { $x }", e, g), MacroShapes::FN_LIKE);
-    assert_eq!(rules_shapes("attr() ($i:item) => { $i };", e, g), MacroShapes::ATTR);
+    assert_eq!(rules_shapes("() => {}; ($x:expr) => { $x }", e), MacroShapes::FN_LIKE);
+    assert_eq!(rules_shapes("attr() ($i:item) => { $i };", e), MacroShapes::ATTR);
     let all = MacroShapes::ATTR.with(crate::CallShape::Derive).with(crate::CallShape::FnLike);
-    assert_eq!(rules_shapes("unsafe attr($a:tt) ($i:item) => {}; derive() ($i:item) => {}; (attr) => {}", e, g), all);
+    assert_eq!(rules_shapes("unsafe attr($a:tt) ($i:item) => {}; derive() ($i:item) => {}; (attr) => {}", e), all);
     // `attr` inside a pattern or a template is no arm's head.
-    assert_eq!(rules_shapes("($x:ident) => { attr(1) }; (derive ()) => {}", e, g), MacroShapes::FN_LIKE);
-    assert_eq!(rules_shapes("", e, g), MacroShapes::FN_LIKE);
+    assert_eq!(rules_shapes("($x:ident) => { attr(1) }; (derive ()) => {}", e), MacroShapes::FN_LIKE);
+    assert_eq!(rules_shapes("", e), MacroShapes::FN_LIKE);
     let attr = "attr() ($i:item) => { $i };";
     let mixed = "attr() ($i:item) => { $i }; () => {}";
-    assert!(!MacroBody::Rules(attr).accepts_fn_like(e, g));
-    assert!(MacroBody::Rules(mixed).accepts_fn_like(e, g));
-    assert!(!MacroBody::Macro2 { params: None, body: attr }.accepts_fn_like(e, g));
-    assert!(MacroBody::Macro2 { params: Some("()"), body: attr }.accepts_fn_like(e, g));
+    assert!(!MacroBody::Rules(attr).accepts_fn_like(e));
+    assert!(MacroBody::Rules(mixed).accepts_fn_like(e));
+    assert!(!MacroBody::Macro2 { params: None, body: attr }.accepts_fn_like(e));
+    assert!(MacroBody::Macro2 { params: Some("()"), body: attr }.accepts_fn_like(e));
 }
 
 #[test]
@@ -110,8 +108,8 @@ fn attribute_macros_take_their_item() {
     let user = names.krate(0);
     let headers: std::vec::Vec<&str> = user.tables.impls.iter().map(|i| i.header).collect();
     let root = names.root(0);
-    let value = |segments: &'static [&'static str]| names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments }, Alloc::global());
-    value(&["main"]).unwrap_or_else(|e| panic!("`main`, kept by `#[dep::wrap]`: {e}; notes {:?}; errors {:?}", names.notes(0), user.done.get(&root).map(|d| &d.scope.0.errors)));
+    let value = |segments: &'static [&'static str]| names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments });
+    value(&["main"]).unwrap_or_else(|e| panic!("`main`, kept by `#[dep::wrap]`: {e}; notes {:?}; errors {:?}", names.notes(0), user.done.get(&root).map(|d| &d.scope.errors)));
     value(&["wrapped"]).unwrap_or_else(|e| panic!("`wrapped`, written by `#[dep::wrap]`: {e}"));
     value(&["kept"]).unwrap_or_else(|e| panic!("`kept`, under a built-in attribute: {e}"));
     let mut texts: std::vec::Vec<Option<&str>> = user.tables.texts.values().map(|(t, _)| t.name).collect();

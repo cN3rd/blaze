@@ -2,11 +2,10 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::guarded::GuardedVec;
 use parking_lot::RwLock;
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
-use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 /// Power of two so selection uses a single mask.
 pub(crate) const SHARDS: usize = 64;
@@ -27,22 +26,22 @@ pub(crate) fn shard_of_item_key(key: ItemKey) -> usize {
         & (SHARDS - 1)
 }
 
-struct ReadMapShard<'a, K, V> {
-    map: RwLock<HashMap<K, V, foldhash::fast::FixedState, Alloc<'a>>>,
+struct ReadMapShard<K, V> {
+    map: RwLock<HashMap<K, V, foldhash::fast::FixedState>>,
     count: AtomicUsize,
 }
 
-/// 64-way cache-line-padded `RwLock`-sharded lookup map allocated in `Alloc<'a>` (Rules 11, 12, 86).
-pub(crate) struct ShardedReadMap<'a, K, V> {
-    shards: GuardedVec<'a, CachePadded<ReadMapShard<'a, K, V>>>,
+/// 64-way cache-line-padded `RwLock`-sharded lookup map (Rules 11, 12, 86).
+pub(crate) struct ShardedReadMap<K, V> {
+    shards: Vec<CachePadded<ReadMapShard<K, V>>>,
 }
 
-impl<'a, K: Eq + core::hash::Hash, V> ShardedReadMap<'a, K, V> {
-    pub(crate) fn new_in(lock_name: &'static str, alloc: Alloc<'a>) -> Self {
-        let mut shards = GuardedVec::with_capacity_in(SHARDS, alloc);
+impl<K: Eq + core::hash::Hash, V> ShardedReadMap<K, V> {
+    pub(crate) fn new() -> Self {
+        let mut shards = Vec::with_capacity(SHARDS);
         for _ in 0..SHARDS {
             shards.push(CachePadded::new(ReadMapShard {
-                map: RwLock::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+                map: RwLock::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
                 count: AtomicUsize::new(0),
             }));
         }
@@ -52,7 +51,7 @@ impl<'a, K: Eq + core::hash::Hash, V> ShardedReadMap<'a, K, V> {
     // Construction fills every slot. A missing shard would be an invariant violation,
     // never a cache miss or a successful insertion.
     #[inline]
-    fn shard(&self, index: usize) -> &ReadMapShard<'a, K, V> {
+    fn shard(&self, index: usize) -> &ReadMapShard<K, V> {
         &self.shards[index & (SHARDS - 1)].0
     }
 
@@ -140,7 +139,7 @@ impl<'a, K: Eq + core::hash::Hash, V> ShardedReadMap<'a, K, V> {
         false
     }
 
-    pub(crate) fn drain_into(self, dst: &mut HashMap<K, V, foldhash::fast::FixedState, Alloc<'a>>) {
+    pub(crate) fn drain_into(self, dst: &mut HashMap<K, V, foldhash::fast::FixedState>) {
         let extra = self.len();
         if extra > 0 {
             dst.reserve(extra);
@@ -155,15 +154,15 @@ impl<'a, K: Eq + core::hash::Hash, V> ShardedReadMap<'a, K, V> {
         }
     }
 
-    pub(crate) fn into_map(self, alloc: Alloc<'a>) -> HashMap<K, V, foldhash::fast::FixedState, Alloc<'a>> {
+    pub(crate) fn into_map(self) -> HashMap<K, V, foldhash::fast::FixedState> {
         let total = self.len();
-        let mut out = HashMap::with_capacity_and_hasher_in(total, foldhash::fast::FixedState::default(), alloc);
+        let mut out = HashMap::with_capacity_and_hasher(total, foldhash::fast::FixedState::default());
         self.drain_into(&mut out);
         out
     }
 }
 
-impl<'a, V: Copy> ShardedReadMap<'a, ItemKey, V> {
+impl<V: Copy> ShardedReadMap<ItemKey, V> {
     #[inline]
     pub(crate) fn get(&self, item: ItemKey) -> Option<V> {
         self.get_copied(shard_of_item_key(item), &item)
@@ -188,8 +187,7 @@ mod tests {
 
     #[test]
     fn first_insert_replacement_and_drain_agree_across_shards() {
-        let alloc = Alloc::global();
-        let map = ShardedReadMap::new_in("names.shards.test", alloc);
+        let map = ShardedReadMap::new();
         let key = |index: usize| {
             let mut bytes = [0; 32];
             bytes[8] = u8::try_from(index).expect("test shard index");
@@ -204,7 +202,7 @@ mod tests {
             assert_eq!(map.get(item), Some(i + 1));
         }
         assert_eq!(map.len(), SHARDS);
-        let drained = map.into_map(alloc);
+        let drained = map.into_map();
         assert_eq!(drained.len(), SHARDS);
         for i in 0..SHARDS {
             assert_eq!(drained.get(&key(i)).copied(), Some(i + 1));

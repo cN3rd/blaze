@@ -1,10 +1,9 @@
 //! The public surface at the actual boundary between two independent crate solves.
 
-use crate::guarded::GuardedVec;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 use blaze_surface::{ImplFlags, ItemKind, Namespace, ScopeError, Visibility};
 
-use super::{SyncFrame, entry::input};
+use super::entry::input;
 use crate::PublicApiSlice;
 use crate::crate_scope::{CrateScope, resolve_crate_verified_with};
 use crate::graph::Sysroot;
@@ -37,16 +36,16 @@ impl<'a> SourceTexts<'a> for File<'a> {
     }
 }
 
-fn solve<'a>(text: &str, deps: &[Verified<'a>], bump: Bump<'a>) -> CrateScope<'a> {
+fn solve<'a>(text: &str, deps: &[Verified<'a>], bump: &'a ScopeStorage<'a>) -> CrateScope<'a> {
     let krate = if deps.is_empty() {
         input("upstream", "/lib.rs", &[])
     } else {
         input("downstream", "/lib.rs", &[("upstream", 0)])
     };
     let opts = ResolveOpts { write_inner: false, ..ResolveOpts::default() };
-    let source = File(bump.alloc_str(text));
+    let source = File(bump.texts.push_get(alloc::string::String::from(text)));
     let scope = resolve_crate_verified_with(
-        &krate, deps, Sysroot::default(), &source, 0, &Serial, Prepares::new_in(bump), opts, bump,
+        &krate, deps, Sysroot::default(), &source, 0, &Serial, &Prepares::new(), opts, bump,
     ).expect("resolve from exports alone");
     assert!(scope.inner.is_empty());
     scope
@@ -54,8 +53,8 @@ fn solve<'a>(text: &str, deps: &[Verified<'a>], bump: Bump<'a>) -> CrateScope<'a
 
 #[test]
 fn private_edits_do_not_renumber_public_impls() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let base = solve(SOURCE, &[], bump);
     let api = base.public_api();
     for edit in [
@@ -79,8 +78,8 @@ fn private_edits_do_not_renumber_public_impls() {
 
 #[test]
 fn a_private_type_inside_an_impl_target_keeps_the_impl_private() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let source = "#![no_core]
         pub struct Wrapper<T>(pub T);
         pub trait Marker {}
@@ -102,8 +101,8 @@ fn a_private_type_inside_an_impl_target_keeps_the_impl_private() {
 
 #[test]
 fn impl_bounds_and_projections_are_checked_in_their_own_namespace() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let source = "#![no_core]
         pub struct Wrapper<T>(pub T);
         pub trait Marker<T> {}
@@ -141,8 +140,8 @@ fn impl_bounds_and_projections_are_checked_in_their_own_namespace() {
 
 #[test]
 fn const_parameters_do_not_shadow_private_types_in_impl_heads() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let source = "#![no_core]
         pub struct Wrapper<T>(pub T);
         pub trait Marker<T> {}
@@ -170,8 +169,8 @@ fn const_parameters_do_not_shadow_private_types_in_impl_heads() {
 fn private_declarations_across_item_boundaries_keep_identical_exports() {
     use core::fmt::Write;
 
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let base = export(SOURCE, bump);
     let mut private = std::string::String::new();
     for i in 1..=513 {
@@ -186,8 +185,8 @@ fn private_declarations_across_item_boundaries_keep_identical_exports() {
 
 #[test]
 fn edits_to_the_exported_surface_change_the_digest() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let base = solve(SOURCE, &[], bump);
     let api = base.public_api();
     for edit in [
@@ -209,8 +208,8 @@ fn edits_to_the_exported_surface_change_the_digest() {
 
 #[test]
 fn a_trait_method_default_changes_the_contract_but_its_body_does_not() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let source = "#![no_core]\npub trait Tr { fn required() -> u32; }";
     let required = solve(source, &[], bump);
     let provided = solve(&source.replace("u32;", "u32 { 1 }"), &[], bump);
@@ -223,8 +222,8 @@ fn a_trait_method_default_changes_the_contract_but_its_body_does_not() {
 
 #[test]
 fn ordinary_exports_include_public_signatures_and_exclude_private_details() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let source = "#![no_core]
         pub struct Data { pub field: u32, hidden: u32 }
         pub fn read(_data: &Data) -> u32 { 7 }
@@ -253,9 +252,9 @@ fn ordinary_exports_include_public_signatures_and_exclude_private_details() {
 }
 
 /// Drop the upstream frame before constructing any downstream state.
-fn export<'a>(source: &str, bump: Bump<'a>) -> Verified<'a> {
-    let upstream = SyncFrame::new();
-    let scope = solve(source, &[], upstream.bump());
+fn export<'a>(source: &str, bump: &'a ScopeStorage<'a>) -> Verified<'a> {
+    let upstream = crate::resolve::ScopeStorage::default();
+    let scope = solve(source, &[], &upstream);
     let bytes = aligned(&scope.record, bump);
     let api = PublicApiSlice::read(bytes).expect("read public declarations");
     assert_eq!(api.api_digest(), scope.public_api().api_digest());
@@ -264,8 +263,8 @@ fn export<'a>(source: &str, bump: Bump<'a>) -> Verified<'a> {
 
 #[test]
 fn downstream_sees_the_target_and_both_impls_without_the_defining_module() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let proof = export(SOURCE, bump);
     let user = solve("#![no_core]
         use upstream::PubType;
@@ -277,7 +276,7 @@ fn downstream_sees_the_target_and_both_impls_without_the_defining_module() {
         use upstream::hidden;
         use upstream::helper;
     ", &[proof], bump);
-    let root = &user.names.done[&user.names.root].scope.0;
+    let root = &user.names.done[&user.names.root].scope;
     let ty = root.get(Namespace::Types, "PubType").expect("type").def.key;
     let tr = root.get(Namespace::Types, "PublicTrait").expect("trait").def.key;
     let mac = root.get(Namespace::Macros, "make_type").expect("macro").def.key;
@@ -303,10 +302,10 @@ fn downstream_sees_the_target_and_both_impls_without_the_defining_module() {
 
 #[test]
 fn a_corrupt_member_name_is_rejected_before_iteration() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let proof = export(SOURCE, bump);
-    let mut bytes = GuardedVec::from_slice_in(proof.bytes(), bump.alloc());
+    let mut bytes = <[_]>::to_vec(proof.bytes());
     let at = bytes.windows("visible".len()).position(|s| s == b"visible").expect("public member");
     bytes[at] = 0xff;
     assert!(PublicApiSlice::read(aligned(&bytes, bump)).is_err());
@@ -314,8 +313,8 @@ fn a_corrupt_member_name_is_rejected_before_iteration() {
 
 #[test]
 fn renamed_transitive_and_anonymous_exports_follow_resolved_keys() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let proof = export("#![no_core]
         mod private_mod {
             pub struct PubType;
@@ -335,7 +334,7 @@ fn renamed_transitive_and_anonymous_exports_follow_resolved_keys() {
         assert!(root.get(Namespace::Types, name).is_none(), "{name}");
     }
     let user = solve("#![no_core]\nuse upstream::PublicAlias;", &[proof], bump);
-    let imported = &user.names.done[&user.names.root].scope.0;
+    let imported = &user.names.done[&user.names.root].scope;
     let ty = imported.get(Namespace::Types, "PublicAlias").expect("transitive alias").def.key;
     let api = PublicApiSlice::read(proof.bytes()).expect("public API");
     assert!(api.declarations().any(|d| d.kind == ItemKind::Impl && d.self_key == Some(ty)
@@ -348,8 +347,8 @@ fn renamed_transitive_and_anonymous_exports_follow_resolved_keys() {
 
 #[test]
 fn a_private_glob_blocker_hides_only_the_colliding_name() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let source = "#![no_core]
         mod source {
             pub struct Blocked;
@@ -363,7 +362,7 @@ fn a_private_glob_blocker_hides_only_the_colliding_name() {
     ";
     let proof = export(source, bump);
     let user = solve("#![no_core]\nuse upstream::Open; use upstream::Blocked;", &[proof], bump);
-    let root = &user.names.done[&user.names.root].scope.0;
+    let root = &user.names.done[&user.names.root].scope;
     assert!(root.get(Namespace::Types, "Open").is_some());
     assert!(root.get(Namespace::Types, "Blocked").is_none());
     assert_eq!(root.errors.len(), 1);
@@ -380,8 +379,8 @@ fn a_private_glob_blocker_hides_only_the_colliding_name() {
 
 #[test]
 fn a_private_function_cannot_shadow_a_record_variant_in_the_value_namespace() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     // Exercise the linear and indexed variant lookups.
     for extra in ["", "A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P,"] {
         let source = std::format!("#![no_core]
@@ -392,7 +391,7 @@ fn a_private_function_cannot_shadow_a_record_variant_in_the_value_namespace() {
         let edited = export(&std::format!("{source}fn Record() {{}}"), bump);
         assert_eq!(base.bytes(), edited.bytes());
         let user = solve("#![no_core]\nuse upstream::Record;", &[edited], bump);
-        let root = &user.names.done[&user.names.root].scope.0;
+        let root = &user.names.done[&user.names.root].scope;
         assert!(root.errors.is_empty(), "{:?}", root.errors);
         assert!(root.get(Namespace::Types, "Record").is_some());
         assert!(root.get(Namespace::Values, "Record").is_none());
@@ -403,8 +402,8 @@ fn a_private_function_cannot_shadow_a_record_variant_in_the_value_namespace() {
 
 #[test]
 fn inherent_impls_follow_private_aliases_and_trait_objects_to_public_owners() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let proof = export("#![no_core]
         pub struct PubType;
         type PrivateAlias = PubType;
@@ -429,8 +428,8 @@ fn inherent_impls_follow_private_aliases_and_trait_objects_to_public_owners() {
 
 #[test]
 fn impl_flags_and_targets_survive_without_owner_ordinals() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let source = "#![no_core]
         mod inner { pub struct T; pub trait Marker {} }
         pub use inner::{T as Alias, Marker as _};
@@ -462,8 +461,8 @@ fn impl_flags_and_targets_survive_without_owner_ordinals() {
 
 #[test]
 fn only_reachable_macro_definitions_open_their_definition_site() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let source = "#![no_core]
         #![feature(decl_macro)]
         mod inner {
@@ -485,15 +484,15 @@ fn only_reachable_macro_definitions_open_their_definition_site() {
 
 #[test]
 fn expansion_published_macro_runs_from_the_record() {
-    let frame = SyncFrame::new();
-    let bump = frame.bump();
+    let frame = crate::resolve::ScopeStorage::default();
+    let bump = &frame;
     let source = "#![no_core]
         macro_rules! publish { ($m:item) => { #[macro_export] $m }; }
         mod private_mod { publish! { macro_rules! make_type { () => { pub struct Made; }; } } }
     ";
     let proof = export(source, bump);
     let user = solve("#![no_core]\nupstream::make_type!();", &[proof], bump);
-    let root = &user.names.done[&user.names.root].scope.0;
+    let root = &user.names.done[&user.names.root].scope;
     assert!(root.errors.is_empty(), "{:?}", root.errors);
     assert!(root.get(Namespace::Types, "Made").is_some());
     let changed = export(&source.replace("Made", "NewType"), bump);

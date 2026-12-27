@@ -18,7 +18,6 @@ use std::string::String;
 use std::vec::Vec;
 
 use blaze_id::{ContentId, ItemKey};
-use crate::GuardedVec;
 
 use super::entry::{Texts, input};
 use super::names_groups::{CUT_T, CYCLE_EDIT_T, CYCLE_T, Groups, PLAIN_FN_T, PLAIN_T, RECUT_T, RULES_ABOVE_T, RULES_BELOW_T, USE_ADDED_T, USE_T};
@@ -56,7 +55,7 @@ struct Only<'r> {
 }
 
 impl Par for Only<'_> {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -69,28 +68,27 @@ impl Par for Only<'_> {
     }
 }
 
-type Refused = EditError<'static, OneGroupRefusal<CrateScopeError<'static>>>;
+type Refused = EditError<OneGroupRefusal<CrateScopeError<'static>>>;
 
 /// The driver over `before`'s records after the edit to `texts` (`after` is their fresh solve),
 /// with the real one-group solve: what it wrote, the modules of each group entered (by path),
 /// and the old groups replaced; or its typed refusal.
-fn drive_or(before: &Groups, after: &Groups, texts: &'static Texts, moved: &[([u8; 16], ContentId)], plant: EditPlant) -> Result<(Edited<'static>, Vec<Vec<String>>), Refused> {
+fn drive_or(before: &Groups, after: &Groups, texts: &'static Texts, moved: &[([u8; 16], ContentId)], plant: EditPlant) -> Result<(Edited, Vec<Vec<String>>), Refused> {
     drive_marked(before, after, texts, moved, plant, &Marks::default())
 }
 
 /// [`drive_or`] with its parts marked on `marks`: the driver's own work, and each crate
 /// solve's stages and cell parts.
-fn drive_marked(before: &Groups, after: &Groups, texts: &'static Texts, moved: &[([u8; 16], ContentId)], plant: EditPlant, marks: &Marks) -> Result<(Edited<'static>, Vec<Vec<String>>), Refused> {
+fn drive_marked(before: &Groups, after: &Groups, texts: &'static Texts, moved: &[([u8; 16], ContentId)], plant: EditPlant, marks: &Marks) -> Result<(Edited, Vec<Vec<String>>), Refused> {
     mark(marks, String::from("driver"));
-    let alloc = blaze_own::testing::heap().alloc();
-    let old: Vec<NameGroup<'static>> = before.groups.iter().map(|(_, g)| g.clone()).collect();
+    let old: Vec<NameGroup> = before.groups.iter().map(|(_, g)| g.clone()).collect();
     // Every module now with its own text: what the outlines give the engine.
     let mut own: Vec<(ItemKey, ContentId)> = after.groups.iter().flat_map(|(_, g)| g.members.iter().copied().zip(g.own.iter().copied())).collect();
     own.sort();
     let edit = Edit { old: &old, own: &own, moved };
     let solve_crate = move |members: Members<'_>| -> Result<Solved<'static>, CrateScopeError<'static>> {
         mark(marks, String::from("graph"));
-        let g = super::SyncFrame::leaked();
+        let g = crate::tests::retained();
         let solved = resolve_members(&input("k0", "/k0/lib.rs", &[]), &[], Sysroot::default(), texts, 0, &Only { marks }, members, g)?;
         mark(marks, String::from("driver.re_solve"));
         Ok(solved)
@@ -98,7 +96,7 @@ fn drive_marked(before: &Groups, after: &Groups, texts: &'static Texts, moved: &
     mark(marks, String::from("driver.re_solve"));
     // The module tree record as the records were written: the solve reads its members' files.
     // A solve that walks again hands its new record on (`OneGroup::tree`).
-    let edited = re_solve_planted(edit, &mut OneGroup { solve_crate, alloc, tree: Some(before.tree) }, plant, alloc)?;
+    let edited = re_solve_planted(edit, &mut OneGroup { solve_crate, tree: Some(before.tree) }, plant)?;
     mark(marks, String::from("driver.paths"));
     let path = |k: &ItemKey| {
         before.groups.iter().chain(after.groups.iter()).find_map(|(paths, g)| g.members.iter().position(|m| m == k).map(|i| paths[i].clone())).unwrap_or_else(|| std::format!("{k:?}"))
@@ -108,14 +106,14 @@ fn drive_marked(before: &Groups, after: &Groups, texts: &'static Texts, moved: &
     Ok((edited, entered))
 }
 
-fn drive(before: &Groups, after: &Groups, texts: &'static Texts, moved: &[([u8; 16], ContentId)], plant: EditPlant) -> (Edited<'static>, Vec<Vec<String>>) {
+fn drive(before: &Groups, after: &Groups, texts: &'static Texts, moved: &[([u8; 16], ContentId)], plant: EditPlant) -> (Edited, Vec<Vec<String>>) {
     drive_or(before, after, texts, moved, plant).unwrap_or_else(|e| panic!("edit: {e:?}"))
 }
 
 /// Where the driver's records differ from the fresh solve's (bytes, defines, reads), by the
 /// fresh group's paths; empty when equal, in one order.
-fn differ(edited: &Edited<'static>, fresh: &Groups) -> Vec<String> {
-    let mut want: Vec<&(Vec<String>, NameGroup<'static>)> = fresh.groups.iter().collect();
+fn differ(edited: &Edited, fresh: &Groups) -> Vec<String> {
+    let mut want: Vec<&(Vec<String>, NameGroup)> = fresh.groups.iter().collect();
     want.sort_by_key(|(_, g)| g.members[0]);
     let mut out = Vec::new();
     if edited.groups.len() != want.len() {
@@ -131,11 +129,11 @@ fn differ(edited: &Edited<'static>, fresh: &Groups) -> Vec<String> {
     out
 }
 
-fn equal(edited:&Edited<'static>, fresh: &Groups) -> bool {
+fn equal(edited:&Edited, fresh: &Groups) -> bool {
     differ(edited, fresh).is_empty()
 }
 
-fn case(name: &str, before: &'static Texts, after: &'static Texts) -> (Edited<'static>, Vec<Vec<String>>) {
+fn case(name: &str, before: &'static Texts, after: &'static Texts) -> (Edited, Vec<Vec<String>>) {
     let (b, a) = (Groups::solve(before), Groups::solve(after));
     let (edited, entered) = drive(&b, &a, after, &[], EditPlant::None);
     std::println!("NAMES EDIT: {name}: entered {} group(s) of {} ({entered:?}), replaced {} old", entered.len(), a.groups.len(), edited.replaced);
@@ -266,16 +264,16 @@ impl crate::cells::GroupRecords for FreshRecords<'_> {
 }
 
 /// The one-group solve of `paths` in `texts` with `records` outside, from `tree` (or walking).
-fn solve_alone(texts: &'static Texts, records: &Groups, paths: &[&str], tree: Option<&[u8]>) -> Vec<NameGroup<'static>> {
+fn solve_alone(texts: &'static Texts, records: &Groups, paths: &[&str], tree: Option<&[u8]>) -> Vec<NameGroup> {
     let mut members: Vec<ItemKey> = records.groups.iter().flat_map(|(ps, g)| ps.iter().zip(g.members.iter()).filter(|(p, _)| paths.contains(&p.as_str())).map(|(_, k)| *k)).collect();
     members.sort();
-    let g = super::SyncFrame::leaked();
+    let g = crate::tests::retained();
     let members = Members { members: &members, records: &FreshRecords(records), tree };
     resolve_members(&input("k0", "/k0/lib.rs", &[]), &[], Sysroot::default(), texts, 0, &Serial, members, g).unwrap_or_else(|e| panic!("solve alone: {e:?}")).groups.iter().cloned().collect()
 }
 
 /// Where two answers of one solve differ: groups, members, then each list's first unequal row.
-fn first_differences(walk: &[NameGroup<'static>], record: &[NameGroup<'static>]) -> Vec<String> {
+fn first_differences(walk: &[NameGroup], record: &[NameGroup]) -> Vec<String> {
     let mut out = Vec::new();
     if walk.len() != record.len() {
         out.push(std::format!("{} groups walking, {} from the record: walking {:?}, record {:?}", walk.len(), record.len(), walk.iter().map(|g| &g.members[..]).collect::<Vec<_>>(), record.iter().map(|g| &g.members[..]).collect::<Vec<_>>()));

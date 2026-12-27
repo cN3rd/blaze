@@ -18,8 +18,8 @@ use core::fmt;
 
 use hashbrown::HashMap as Map;
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::Alloc;
-use blaze_own::Heap4;
+use alloc::collections::BinaryHeap;
+use core::cmp::Reverse;
 use blaze_surface::{
     BindingState, Def, DefKind, Edition, Namespace, Node, Passed, PathKind, RefusedWhy, Sources, Through, ThroughScratch,
     Visibility, through_in,
@@ -27,8 +27,7 @@ use blaze_surface::{
 
 use crate::builtin::builtin_type_in;
 use crate::facts::Name;
-use crate::guarded::{GuardedVec, guard};
-
+use alloc::vec::Vec;
 mod seam;
 pub use seam::{RootRead, ScopeRead, TraitEntry, VariantHit, variant_in};
 
@@ -92,8 +91,8 @@ pub fn written_module<N: Name, W: World<N>>(world: &W, module: ItemKey, n: u8) -
 /// that walk never reads the block's own items (the lazy run's "a struct in a block .. in a
 /// local item's body" for every local struct, 2026-11-17). `Ok(false)`: no binding; an error:
 /// the records the answer needs are not held, or the walk was refused.
-pub fn binds<N: Name, W: World<N>>(world: &W, module: ItemKey, ns: Namespace, name: N, alloc: Alloc<'_>) -> Result<bool, PathError> {
-    binds_in(world, module, ns, name, &mut ThroughScratch::new_in(alloc))
+pub fn binds<N: Name, W: World<N>>(world: &W, module: ItemKey, ns: Namespace, name: N) -> Result<bool, PathError> {
+    binds_in(world, module, ns, name, &mut ThroughScratch::new())
 }
 
 /// [`binds`] with the glob walk's working memory the caller's: a caller asking many names keeps
@@ -103,7 +102,7 @@ pub fn binds_in<N: Name, W: World<N>>(
     module: ItemKey,
     ns: Namespace,
     name: N,
-    scratch: &mut ThroughScratch<'_>,
+    scratch: &mut ThroughScratch,
 ) -> Result<bool, PathError> {
     match in_source(world, Def::module(module), ns, name, scratch) {
         Ok(found) => Ok(found.is_some()),
@@ -245,8 +244,8 @@ impl Resolved {
 /// A plain path whose first segment is rustc's `{{root}}` (the `::` of `::x::y`, as the type
 /// checker's lowering writes it) is the global path `x::y`; positions in the result still count
 /// the `{{root}}` segment.
-pub fn path<N: Name, W: World<N>>(world: &W, module: ItemKey, ns: Namespace, path: Written<'_, N>, alloc: Alloc<'_>) -> Result<Resolved, PathError> {
-    path_in(world, module, ns, path, &mut ThroughScratch::new_in(alloc))
+pub fn path<N: Name, W: World<N>>(world: &W, module: ItemKey, ns: Namespace, path: Written<'_, N>) -> Result<Resolved, PathError> {
+    path_in(world, module, ns, path, &mut ThroughScratch::new())
 }
 
 /// [`path`] with the glob walk's working memory the caller's: every layer and segment of the
@@ -258,7 +257,7 @@ pub fn path_in<N: Name, W: World<N>>(
     module: ItemKey,
     ns: Namespace,
     path: Written<'_, N>,
-    scratch: &mut ThroughScratch<'_>,
+    scratch: &mut ThroughScratch,
 ) -> Result<Resolved, PathError> {
     let rooted = path.kind == PathKind::Plain && path.segments.first().map_or(false, |s| s.as_ref() == "{{root}}");
     if !rooted {
@@ -279,13 +278,12 @@ pub fn body_macro_path<N: Name, W: World<N>>(
     module: ItemKey,
     cut: Option<u32>,
     written: Written<'_, N>,
-    alloc: Alloc<'_>,
 ) -> Result<Resolved, PathError> {
     if written.kind != PathKind::Plain || written.segments.len() != 1 || written.segments[0].as_ref() == "{{root}}" {
-        return path(world, module, Namespace::Macros, written, alloc);
+        return path(world, module, Namespace::Macros, written);
     }
     let len = cut.ok_or(PathError { module, at: 0, why: Why::NotRead { module, layer: Unheld::Step } })?;
-    walk(world, module, Namespace::Macros, written, Some(len), &mut ThroughScratch::new_in(alloc))
+    walk(world, module, Namespace::Macros, written, Some(len), &mut ThroughScratch::new())
 }
 
 fn walk<N: Name, W: World<N>>(
@@ -294,7 +292,7 @@ fn walk<N: Name, W: World<N>>(
     ns: Namespace,
     path: Written<'_, N>,
     cut: Option<u32>,
-    scratch: &mut ThroughScratch<'_>,
+    scratch: &mut ThroughScratch,
 ) -> Result<Resolved, PathError> {
     let fail = |at: usize, why: Why| PathError { module, at, why };
     let last = path.segments.len().checked_sub(1).ok_or(fail(0, Why::Empty))?;
@@ -385,8 +383,8 @@ fn walk<N: Name, W: World<N>>(
 }
 
 /// A macro call's path, written in `module`.
-pub fn macro_path<N: Name, W: World<N>>(world: &W, module: ItemKey, written: Written<'_, N>, alloc: Alloc<'_>) -> MacroRes {
-    match path(world, module, Namespace::Macros, written, alloc).map(|r| r.whole(written.segments.len())) {
+pub fn macro_path<N: Name, W: World<N>>(world: &W, module: ItemKey, written: Written<'_, N>) -> MacroRes {
+    match path(world, module, Namespace::Macros, written).map(|r| r.whole(written.segments.len())) {
         Ok(None) => MacroRes::NotFound,
         Ok(Some(def)) => match world.root_of(def.key) {
             Some(r) => MacroRes::Found { krate: r.head().krate, item: def.key },
@@ -401,8 +399,8 @@ pub fn macro_path<N: Name, W: World<N>>(world: &W, module: ItemKey, written: Wri
 /// The traits method resolution may use in `module`: its own trait bindings and `use .. as _`
 /// imports, the traits its globs reach (each source once per layer), and the standard prelude's;
 /// sorted, without repeats.
-pub fn traits_in_scope<'a, N: Name, W: World<N>>(world: &W, module: ItemKey, alloc: Alloc<'a>) -> Result<GuardedVec<'a, ItemKey>, PathError> {
-    traits_from(world, module, module, true, alloc)
+pub fn traits_in_scope<'a, N: Name, W: World<N>>(world: &W, module: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    traits_from(world, module, module, true)
 }
 
 /// Traits visible to `caller` through `use target::*;`, including anonymous imports
@@ -411,9 +409,8 @@ pub fn traits_exported_for<'a, N: Name, W: World<N>>(
     world: &W,
     target: ItemKey,
     caller: ItemKey,
-    alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, ItemKey>, PathError> {
-    traits_from(world, target, caller, false, alloc)
+) -> Result<Vec<ItemKey>, PathError> {
+    traits_from(world, target, caller, false)
 }
 
 fn require_scope<'w, N: Name, W: World<N>>(world: &'w W, origin: ItemKey, target: ItemKey, layer: Unheld) -> Result<W::Scope<'w>, PathError> {
@@ -442,28 +439,27 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
     target: ItemKey,
     caller: ItemKey,
     include_prelude: bool,
-    alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, ItemKey>, PathError> {
+) -> Result<Vec<ItemKey>, PathError> {
     let missing = PathError { module: caller, at: 0, why: Why::NotRead { module: caller, layer: Unheld::Step } };
     let chain = world.chain(caller).ok_or(missing)?;
     let head = world.root_of(caller).ok_or(missing)?.head();
-    let mut out: GuardedVec<'a, ItemKey> = GuardedVec::new_in(alloc);
+    let mut out: Vec<ItemKey> = Vec::new();
     let prelude = if include_prelude && !world.no_implicit_prelude(caller) { head.prelude } else { None };
     // Process narrower routes later. The buckets are indexed by the first
     // caller ancestor shared by every importer. A hop can only increase it.
-    let mut positions = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut positions = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for (i, &key) in chain.iter().enumerate() {
-        positions.0.insert(key, i);
+        positions.insert(key, i);
     }
     let admits = |cut: usize, vis: Visibility| match vis {
         Visibility::Public => true,
         Visibility::Crate(k) => cut < chain.len() && k == head.krate,
-        Visibility::Restricted(m) => positions.0.get(&m).map_or(false, |&i| i >= cut),
+        Visibility::Restricted(m) => positions.get(&m).map_or(false, |&i| i >= cut),
     };
-    let mut buckets = GuardedVec::new_in(alloc);
+    let mut buckets = Vec::new();
     buckets.resize(chain.len() + 1, None::<usize>);
-    let mut active = Heap4::new_in(alloc);
-    let mut pending: GuardedVec<'a, (ItemKey, Option<usize>)> = GuardedVec::new_in(alloc);
+    let mut active = BinaryHeap::new();
+    let mut pending: Vec<(ItemKey, Option<usize>)> = Vec::new();
     // Finish local globs first so a missing scope also reached from the prelude reports Glob.
     for (start, via) in [(Some(target), Unheld::Glob), (prelude, Unheld::Prelude { builtin: None })] {
         let Some(start) = start else { continue };
@@ -479,40 +475,40 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
             });
             continue;
         }
-        let mut bindings = guard(Map::<(ItemKey, &'w str), Option<(ItemKey, Visibility)>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-        let mut blockers = guard(Map::<&'w str, Option<ItemKey>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-        let mut named = GuardedVec::new_in(alloc);
+        let mut bindings = Map::<(ItemKey, &'w str), Option<(ItemKey, Visibility)>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut blockers = Map::<&'w str, Option<ItemKey>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut named = Vec::new();
         // Walk once for all traits. Only spellings with a possible shadow need
         // a separate reachability query. Stop at the first direct binding on
         // each route, so a blocker on one arm cannot hide a diamond's other arm.
         // Each module's edges and ancestry are read once. Cache the widest
         // outgoing cut and only narrow it on a shadow-sensitive replay.
-        let mut routes = guard(Map::<ItemKey, (usize, usize, usize), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-        let mut edges = GuardedVec::new_in(alloc);
-        let mut seen = guard(Map::<ItemKey, Option<&'w str>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut routes = Map::<ItemKey, (usize, usize, usize), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut edges = Vec::new();
+        let mut seen = Map::<ItemKey, Option<&'w str>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let unbounded = PathError { module: caller, at: 0, why: Why::Unbounded };
         // Each distinct disputed spelling earns a small walk. Larger walks
         // share one overflow budget per layer, so even a cyclic graph costs
         // at most MAX_REACHED + 256 * disputed spellings in replayed edges.
         let mut overflow = blaze_surface::MAX_REACHED;
-        let mut walk = |spelling: Option<&'w str>, queries: &mut GuardedVec<'a, &'w str>, out: &mut GuardedVec<'a, ItemKey>| -> Result<(), PathError> {
+        let mut walk = |spelling: Option<&'w str>, queries: &mut Vec<&'w str>, out: &mut Vec<ItemKey>| -> Result<(), PathError> {
             let mut credit = 256usize;
             pending.clear();
             buckets[0] = Some(0);
             pending.push((start, None));
-            active.push(0usize);
-            while let Some(cut) = active.pop() {
+            active.push(Reverse(0usize));
+            while let Some(Reverse(cut)) = active.pop() {
                 while let Some(i) = buckets[cut] {
                     let (m, next) = pending[i];
                     buckets[cut] = next;
-                    if seen.0.insert(m, spelling) == Some(spelling) {
+                    if seen.insert(m, spelling) == Some(spelling) {
                         continue;
                     }
-                    if seen.0.len() > blaze_surface::MAX_REACHED {
+                    if seen.len() > blaze_surface::MAX_REACHED {
                         return Err(unbounded);
                     }
                     if let Some(name) = spelling {
-                        if let Some(&direct) = bindings.0.get(&(m, name)) {
+                        if let Some(&direct) = bindings.get(&(m, name)) {
                             if let Some((key, vis)) = direct {
                                 if admits(cut, vis) {
                                     out.push(key);
@@ -521,7 +517,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                             continue;
                         }
                     }
-                    let (floor, begin, end) = match routes.0.get(&m) {
+                    let (floor, begin, end) = match routes.get(&m) {
                         Some(&route) => route,
                         None => {
                             let scope: W::Scope<'w> = if m == start { first } else { require_scope::<N, W>(world, caller, m, via)? };
@@ -544,14 +540,14 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                                     }
                                 };
                                 if imports {
-                                    if let Some(owner) = blockers.0.get_mut(&name) {
+                                    if let Some(owner) = blockers.get_mut(&name) {
                                         *owner = None;
                                     } else {
-                                        blockers.0.insert(name, Some(m));
+                                        blockers.insert(name, Some(m));
                                     }
                                 }
                                 if imports || value.is_some() {
-                                    bindings.0.insert((m, name), value);
+                                    bindings.insert((m, name), value);
                                 }
                             });
                             let floor = if !imports || m == caller || cut == chain.len() {
@@ -568,7 +564,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                                 }
                             }
                             let route = (floor, begin, edges.len());
-                            routes.0.insert(m, route);
+                            routes.insert(m, route);
                             route
                         }
                     };
@@ -586,7 +582,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                             // This loop drains the current cut, even when a
                             // same-cut edge refills its last slot.
                             if next.is_none() && next_cut != cut {
-                                active.push(next_cut);
+                                active.push(Reverse(next_cut));
                             }
                             pending.push((key, next));
                         }
@@ -595,16 +591,16 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
             }
             if spelling.is_none() {
                 for &(m, name, key) in named.iter() {
-                    if m == start || blockers.0.get(&name).map_or(true, |&owner| owner == Some(m)) {
+                    if m == start || blockers.get(&name).map_or(true, |&owner| owner == Some(m)) {
                         out.push(key);
-                    } else if !bindings.0.contains_key(&(start, name)) {
+                    } else if !bindings.contains_key(&(start, name)) {
                         queries.push(name);
                     }
                 }
             }
             Ok(())
         };
-        let mut queries = GuardedVec::new_in(alloc);
+        let mut queries = Vec::new();
         walk(None, &mut queries, &mut out)?;
         queries.sort_unstable();
         queries.dedup();
@@ -626,7 +622,7 @@ fn lexical<'w, N: Name, W: World<N>>(
     ns: Namespace,
     name: N,
     cut: Option<u32>,
-    scratch: &mut ThroughScratch<'_>,
+    scratch: &mut ThroughScratch,
 ) -> Result<Def, Why> {
     let head = root.head();
     match name.as_ref() {
@@ -742,7 +738,7 @@ pub(crate) fn in_source<N: Name, W: World<N>>(
     source: Def,
     ns: Namespace,
     name: N,
-    scratch: &mut ThroughScratch<'_>,
+    scratch: &mut ThroughScratch,
 ) -> Result<Option<Passed>, Why> {
     struct Records<'w, N, W> {
         world: &'w W,

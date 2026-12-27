@@ -15,8 +15,7 @@
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_surface::Namespace;
 use blaze_toolchain::ToolchainView;
-use blaze_unit_graph::{CfgAtom, Resolver, Text, Unit, UnitDep, UnitGraph, UnitId, UnitKind, implicit, scratch};
-use crate::guarded::GuardedVec;
+use blaze_unit_graph::{CfgAtom, Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind, implicit};
 use edition::PackageEdition;
 
 use super::macro_side_names::{HOST, a, toolchain};
@@ -51,21 +50,21 @@ pub struct TokenStream;
 const EMPTY: &str = "#![no_core]
 ";
 
-fn t(s: &str) -> Text<'static> {
-    Text::from_str_in(s, a())
+fn t(s: &str) -> std::string::String {
+    std::string::String::from(s)
 }
 
 fn edition() -> PackageEdition {
     PackageEdition::of_manifest("2021").expect("an edition")
 }
 
-fn unit(package: u32, name: &str, kind: UnitKind<'static>, for_host: bool, deps: &[(&str, u32)]) -> Unit<'static> {
-    let mut d = scratch(a());
+fn unit(package: u32, name: &str, kind: UnitKind, for_host: bool, deps: &[(&str, u32)]) -> Unit {
+    let mut d = std::vec::Vec::new();
     for (n, u) in deps {
         d.push(UnitDep { name: t(n), unit: UnitId(*u) });
     }
-    let mut cfg = scratch(a());
-    cfg.push(CfgAtom::flag("unix", a()));
+    let mut cfg = std::vec::Vec::new();
+    cfg.push(CfgAtom::flag("unix"));
     Unit {
         package: LockId(package),
         name: t(name),
@@ -76,7 +75,7 @@ fn unit(package: u32, name: &str, kind: UnitKind<'static>, for_host: bool, deps:
         edition: edition(),
         crate_name: t(name),
         root: t("src/lib.rs"),
-        features: scratch(a()),
+        features: std::vec::Vec::new(),
         cfg,
         deps: d,
         build_script: None,
@@ -86,22 +85,22 @@ fn unit(package: u32, name: &str, kind: UnitKind<'static>, for_host: bool, deps:
 
 /// Units 0 `app` (lib, on `pm`), 1 `pm` (the proc macro), 2 `pm`'s library test harness,
 /// 3 `app`'s library test harness: as the unit graph gives them when tests are asked.
-fn graph() -> UnitGraph<'static> {
-    let mut units = scratch(a());
+fn graph() -> UnitGraph {
+    let mut units = std::vec::Vec::new();
     units.push(unit(0, "app", UnitKind::Lib, false, &[("pm", 1)]));
     units.push(unit(1, "pm", UnitKind::ProcMacro, true, &[]));
     units.push(unit(1, "pm", UnitKind::Test { bin: None }, false, &[]));
     units.push(unit(0, "app", UnitKind::Test { bin: None }, false, &[("pm", 1)]));
-    UnitGraph { units, resolver: Resolver::V3, meta: scratch(a()), left_out: scratch(a()) }
+    UnitGraph { units, resolver: Resolver::V3, meta: std::vec::Vec::new(), left_out: std::vec::Vec::new() }
 }
 
 struct Texts<'c> {
-    texts: GuardedVec<'c, (&'c str, &'static str)>,
+    texts: alloc::vec::Vec<(&'c str, &'static str)>,
 }
 
 impl<'c> Texts<'c> {
     fn of(crates: &'c UnitCrates<'_>) -> Texts<'c> {
-        let mut texts = GuardedVec::with_capacity_in(crates.crates.len(), a());
+        let mut texts = alloc::vec::Vec::with_capacity(crates.crates.len());
         for c in crates.crates.iter() {
             let text = match c.name {
                 "app" | "pm" => HEAD,
@@ -147,12 +146,12 @@ fn imported(names: &Names<'_>, krate: usize) -> Option<usize> {
 /// names nothing, pm-small's "no `proc_macro` in this scope".
 #[test]
 fn a_proc_macro_test_harness_has_proc_macro_in_its_extern_prelude() {
-    let lock = Lock::read(LOCK.as_bytes(), a()).expect("the lock");
+    let lock = Lock::read(LOCK.as_bytes()).expect("the lock");
     let members = [Member::new(LockId(0), "app").expect("a plain dir"), Member::new(LockId(1), "pm").expect("a plain dir")];
     let g = graph();
     let bytes = toolchain(true);
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
-    let crates = unit_crates(&g, &lock, &members, view, HOST, a()).expect("the crates");
+    let crates = unit_crates(&g, &lock, &members, view, HOST).expect("the crates");
     assert!(crates.refused.is_empty(), "with the cut, nothing is refused");
 
     let (app, pm, pm_test, app_test) = (of_unit(&crates, 0), of_unit(&crates, 1), of_unit(&crates, 2), of_unit(&crates, 3));
@@ -176,7 +175,7 @@ fn a_proc_macro_test_harness_has_proc_macro_in_its_extern_prelude() {
     {
         let texts = Texts::of(&crates);
         let inputs = crates.inputs();
-        let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         assert_eq!(imported(&names, pm), Some(side_proc_macro), "`use proc_macro::TokenStream;` in the proc macro");
         assert_eq!(imported(&names, pm_test), Some(side_proc_macro), "the same head in its test harness: pm-small's error gone");
         assert_eq!(imported(&names, app), None, "a plain library has no `proc_macro` in its extern prelude");
@@ -185,13 +184,13 @@ fn a_proc_macro_test_harness_has_proc_macro_in_its_extern_prelude() {
 
     // The control: the cause removed (the harness given a plain library's inputs: its own
     // dependencies, none, and `implicit` of its kind alone).
-    let mut control = unit_crates(&g, &lock, &members, view, HOST, a()).expect("the crates");
+    let mut control = unit_crates(&g, &lock, &members, view, HOST).expect("the crates");
     control.crates[pm_test].deps.clear();
     control.crates[pm_test].implicit = implicit(edition(), &UnitKind::Test { bin: None });
     {
         let texts = Texts::of(&control);
         let inputs = control.inputs();
-        let names = resolve_crates(&inputs, control.sysroot, &texts, &Serial, crate::tests::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = resolve_crates(&inputs, control.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         assert_eq!(imported(&names, pm_test), None, "today's error: no `proc_macro` in this scope");
         assert_eq!(imported(&names, pm), Some(side_proc_macro), "the proc macro itself was never the case");
     }
@@ -215,20 +214,20 @@ pub fn id(t: proc_macro::TokenStream) -> proc_macro::TokenStream { t }
 pub use proc_macro::TokenStream;
 pub fn id(t: proc_macro::TokenStream) -> proc_macro::TokenStream { t }
 ";
-    let lock = Lock::read(LOCK.as_bytes(), a()).expect("the lock");
+    let lock = Lock::read(LOCK.as_bytes()).expect("the lock");
     let members = [Member::new(LockId(0), "app").expect("a plain dir")];
-    let mut units = scratch(a());
+    let mut units = std::vec::Vec::new();
     units.push(unit(0, "app", UnitKind::Lib, false, &[]));
-    let g = UnitGraph { units, resolver: Resolver::V3, meta: scratch(a()), left_out: scratch(a()) };
+    let g = UnitGraph { units, resolver: Resolver::V3, meta: std::vec::Vec::new(), left_out: std::vec::Vec::new() };
     let bytes = toolchain(false);
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
-    let crates = unit_crates(&g, &lock, &members, view, HOST, a()).expect("the crates");
+    let crates = unit_crates(&g, &lock, &members, view, HOST).expect("the crates");
     let app = of_unit(&crates, 0);
     let target_pm = crates.sysroot.proc_macro.expect("target sysroot holds proc_macro").index();
     assert!(!crates.crates[app].implicit.proc_macro, "app is a plain library, not a proc-macro crate");
 
     let run = |app_src: &'static str| {
-        let mut roots = GuardedVec::with_capacity_in(crates.crates.len(), a());
+        let mut roots = alloc::vec::Vec::with_capacity(crates.crates.len());
         for c in crates.crates.iter() {
             let text = match c.name {
                 "app" => app_src,
@@ -239,7 +238,7 @@ pub fn id(t: proc_macro::TokenStream) -> proc_macro::TokenStream { t }
         }
         let texts = Texts { texts: roots };
         let inputs = crates.inputs();
-        resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+        resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
     };
 
     // Positive: `extern crate proc_macro;` resolves `proc_macro::TokenStream` cleanly.
@@ -253,13 +252,13 @@ pub fn id(t: proc_macro::TokenStream) -> proc_macro::TokenStream { t }
     assert!(pos_ext.deps.iter().any(|d| d.name == "proc_macro" && d.krate.index() == target_pm), "proc_macro must be in Externs::deps");
     assert_eq!(imported(&pos, app), Some(target_pm), "`extern crate proc_macro;` resolves `proc_macro::TokenStream` to target `proc_macro`");
     let Some(pos_app) = pos.try_krate(app) else { panic!("missing fixture crate {app}") };
-    let pos_errors: usize = pos_app.done.values().map(|r| r.scope.0.errors.len()).sum();
+    let pos_errors: usize = pos_app.done.values().map(|r| r.scope.errors.len()).sum();
     assert_eq!(pos_errors, 0, "expected 0 resolution errors with `extern crate proc_macro;`, notes: {:?}", pos.notes(app));
 
     // Negative control: without `extern crate proc_macro;`, `proc_macro` is NOT in scope.
     let neg = run(WITHOUT_EXTERN);
     assert_eq!(imported(&neg, app), None, "without `extern crate proc_macro;`, `proc_macro::TokenStream` must NOT resolve");
     let Some(neg_app) = neg.try_krate(app) else { panic!("missing fixture crate {app}") };
-    let neg_errors: usize = neg_app.done.values().map(|r| r.scope.0.errors.len()).sum();
+    let neg_errors: usize = neg_app.done.values().map(|r| r.scope.errors.len()).sum();
     assert!(neg_errors > 0, "expected unresolved error without `extern crate proc_macro;`");
 }

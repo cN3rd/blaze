@@ -1,7 +1,5 @@
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::Alloc;
-use blaze_own::Bump;
-use blaze_own::testing::bump;
+use crate::resolve::ScopeStorage;
 use blaze_surface::{ChildModDecl, DirModuleError, Edition, WrittenVis, discover_dir_modules};
 use blaze_zir::file_items::{Outline, outline};
 
@@ -17,9 +15,9 @@ const KRATE: CrateItemKey = CrateItemKey(ContentId([1; 32]));
 fn with_root<R>(
     text: &'static str,
     run: impl FnOnce(
-        LowerCx<'_, 'static, Tree<'static, 'static>>,
+        LowerCx<'_, 'static, Tree<'static>>,
         Fragment<'_, 'static>,
-        Bump<'static>,
+        &'static ScopeStorage<'static>,
     ) -> R,
 ) -> R {
     struct Root(&'static str, Outline);
@@ -38,10 +36,10 @@ fn with_root<R>(
         }
     }
 
-    let bump = bump();
+    let bump = crate::tests::retained();
     let edition = Edition::E2021;
-    let files = Root(text, outline(text, edition, bump.alloc()));
-    let cfg = Cfg::from_atoms(&[], bump.alloc());
+    let files = Root(text, outline(text, edition));
+    let cfg = Cfg::from_atoms(&[]);
     let tree = walk(&files, &cfg, KRATE, "root", 0, "/src", edition, bump);
     let cx = LowerCx {
         krate: KRATE,
@@ -73,7 +71,7 @@ fn with_root<R>(
     run(cx, fragment, bump)
 }
 
-fn lower_root(text: &'static str) -> Lowered<'static, 'static, 'static> {
+fn lower_root(text: &'static str) -> Lowered<'static> {
     with_root(text, lower)
 }
 
@@ -82,16 +80,16 @@ fn directory_lowering_respects_written_names_and_reports_invalid_paths() {
     with_root("mod legacy;", |cx, fragment, bump| {
         let paths = ["src/pkg/legacy.rs", "src/pkg/new_child.rs", "src/other.rs"];
         let key = ItemKey(ContentId([8; 32]));
-        let result = lower_with_dir_modules(cx, fragment, bump, &paths, "pkg", "pkg", Alloc::global(), |child| {
+        let result = lower_with_dir_modules(cx, fragment, bump, &paths, "pkg", "pkg", |child| {
             assert_eq!(child.path, "pkg/new_child");
             key
         });
         let Ok(lowered) = result else { panic!("valid inventory") };
-        let [added] = lowered.decls.as_ref().mods.as_slice() else { panic!("one implicit child") };
+        let [added] = lowered.decls.mods.as_slice() else { panic!("one implicit child") };
         assert_eq!((added.name, added.module), ("new_child", key));
 
         let file = "../bad.rs";
-        let invalid = lower_with_dir_modules(cx, fragment, bump, &[file], "pkg", "pkg", Alloc::global(), |_| {
+        let invalid = lower_with_dir_modules(cx, fragment, bump, &[file], "pkg", "pkg", |_| {
             panic!("invalid inventory requested a key")
         });
         assert_eq!(
@@ -104,7 +102,7 @@ fn directory_lowering_respects_written_names_and_reports_invalid_paths() {
 #[test]
 fn disabled_path_claim_cannot_hide_an_invalid_inventory_path() {
     with_root(r#"#[cfg(any())] #[path = "src"] mod hidden;"#, |cx, fragment, bump| {
-        let result = lower_with_dir_modules(cx, fragment, bump, &["src"], "", "", Alloc::global(), |_| {
+        let result = lower_with_dir_modules(cx, fragment, bump, &["src"], "", "", |_| {
             panic!("invalid inventory requested a key")
         });
         assert_eq!(
@@ -119,10 +117,10 @@ fn fragment_plain_modules_claim_both_file_layouts_before_discovery() {
     for text in ["mod child;", "#[cfg(any())] mod child;"] {
         with_root(text, |cx, fragment, bump| {
             let paths = ["child.rs", "child/mod.rs"];
-            let result = lower_with_dir_modules(cx, fragment, bump, &paths, "", "", Alloc::global(), |_| {
+            let result = lower_with_dir_modules(cx, fragment, bump, &paths, "", "", |_| {
                 panic!("written child requested an implicit key")
             });
-            assert!(matches!(result, Ok(lowered) if lowered.decls.as_ref().mods.is_empty()));
+            assert!(matches!(result, Ok(lowered) if lowered.decls.mods.is_empty()));
         });
     }
 }
@@ -134,12 +132,12 @@ fn fragment_filters_claimed_files_before_discovery() {
         #[cfg(any())] #[path = "sub/alt.rs"] mod hidden;
     "#, |cx, fragment, bump| {
         let paths = ["src/pkg/legacy-name.rs", "src/pkg/sub/alt.rs", "src/pkg/leaf.rs"];
-        let result = lower_with_dir_modules(cx, fragment, bump, &paths, "pkg", "pkg", Alloc::global(), |child| {
+        let result = lower_with_dir_modules(cx, fragment, bump, &paths, "pkg", "pkg", |child| {
             assert_eq!(child.path, "pkg/leaf");
             ItemKey(ContentId([8; 32]))
         });
         let Ok(lowered) = result else { panic!("claimed targets are not implicit modules") };
-        assert_eq!(lowered.decls.as_ref().mods.len(), 1);
+        assert_eq!(lowered.decls.mods.len(), 1);
     });
 }
 
@@ -151,12 +149,12 @@ fn fragment_paths_outside_the_inventory_leave_the_implicit_child_visible() {
     ] {
         with_root(text, |cx, fragment, bump| {
             let key = ItemKey(ContentId([8; 32]));
-            let result = lower_with_dir_modules(cx, fragment, bump, &["alt.rs"], "", "", Alloc::global(), |child| {
+            let result = lower_with_dir_modules(cx, fragment, bump, &["alt.rs"], "", "", |child| {
                 assert_eq!(child.file, Some("alt.rs"));
                 key
             });
             let Ok(lowered) = result else { panic!("valid inventory") };
-            let [added] = lowered.decls.as_ref().mods.as_slice() else { panic!("one implicit child") };
+            let [added] = lowered.decls.mods.as_slice() else { panic!("one implicit child") };
             assert_eq!((added.name, added.module), ("alt", key));
         });
     }
@@ -164,31 +162,28 @@ fn fragment_paths_outside_the_inventory_leave_the_implicit_child_visible() {
 
 #[test]
 fn nested_fragment_paths_can_reach_but_cannot_cross_the_inventory_root() {
-    let alloc = Alloc::global();
-    assert_eq!(crate::task::inventory_target("sub", "../a.rs", alloc).as_deref(), Some("a.rs"));
-    assert!(crate::task::inventory_target("sub", "../../alt.rs", alloc).is_none());
+    assert_eq!(crate::task::inventory_target("sub", "../a.rs").as_deref(), Some("a.rs"));
+    assert!(crate::task::inventory_target("sub", "../../alt.rs").is_none());
 }
 
 #[test]
 fn absolute_walk_claims_can_reach_root_but_cannot_pop_it() {
-    let alloc = Alloc::global();
     let base = "/pkg/src";
     let underflow = "../../../pkg/src/alt.rs";
     let target = "/pkg/src/alt.rs";
-    assert_eq!(crate::task::joined(base, &[underflow], alloc).as_str(), target);
-    assert_eq!(crate::task::module_path_target(base, "../../pkg/src/alt.rs", alloc).as_deref(), Some(target));
-    assert!(crate::task::module_path_target(base, underflow, alloc).is_none());
-    assert!(crate::task::module_path_target("/../pkg/src", "alt.rs", alloc).is_none());
+    assert_eq!(crate::task::joined(base, &[underflow]).as_str(), target);
+    assert_eq!(crate::task::module_path_target(base, "../../pkg/src/alt.rs").as_deref(), Some(target));
+    assert!(crate::task::module_path_target(base, underflow).is_none());
+    assert!(crate::task::module_path_target("/../pkg/src", "alt.rs").is_none());
 }
 
 #[test]
 fn inventory_rejects_drive_prefixes_and_backslashes_before_normalization() {
-    let alloc = Alloc::global();
     for path in [
         "C:/alt.rs", "C:/../alt.rs", "c:alt.rs", "/alt.rs",
         r"\alt.rs", r"\\server\share\alt.rs", r"sub\alt.rs", "bad\0/../alt.rs",
     ] {
-        assert!(crate::task::inventory_target("", path, alloc).is_none(), "{path:?}");
+        assert!(crate::task::inventory_target("", path).is_none(), "{path:?}");
     }
 }
 
@@ -201,12 +196,12 @@ fn flat_fragment_claims_computed_paths_beside_its_file() {
     "#, |cx, mut fragment, bump| {
         fragment.written = "/src/child.rs";
         let paths = ["src/child.rs", "src/legacy-name.rs", "src/child/alt.rs", "src/child/reserved.rs"];
-        let result = lower_with_dir_modules(cx, fragment, bump, &paths, "child", "", Alloc::global(), |child| {
+        let result = lower_with_dir_modules(cx, fragment, bump, &paths, "child", "", |child| {
             assert_eq!(child.path, "child/alt");
             ItemKey(ContentId([8; 32]))
         });
         let Ok(lowered) = result else { panic!("the sibling with a hyphen was claimed") };
-        assert_eq!(lowered.decls.as_ref().mods.len(), 1);
+        assert_eq!(lowered.decls.mods.len(), 1);
     });
 }
 
@@ -214,31 +209,31 @@ fn flat_fragment_claims_computed_paths_beside_its_file() {
 fn disabled_cfg_attr_claims_the_remaining_path_without_enabling_the_module() {
     with_root(r#"#[cfg_attr(all(), cfg(any()), path = "alt.rs")] mod helper;"#, |cx, fragment, bump| {
         let Some((_, item)) = fragment.outline.children(fragment.items).next() else { panic!("module") };
-        let ordinary = item_attrs(cx.cfg, fragment.outline, item, fragment.text, bump.alloc());
+        let ordinary = item_attrs(cx.cfg, fragment.outline, item, fragment.text);
         assert!(!ordinary.cfg_ok);
         assert_eq!(ordinary.path, None);
-        let result = lower_with_dir_modules(cx, fragment, bump, &["alt.rs"], "", "", Alloc::global(), |_| {
+        let result = lower_with_dir_modules(cx, fragment, bump, &["alt.rs"], "", "", |_| {
             panic!("the disabled declaration reserved alt.rs")
         });
         let Ok(lowered) = result else { panic!("valid inventory") };
-        assert!(lowered.decls.as_ref().mods.is_empty());
+        assert!(lowered.decls.mods.is_empty());
     });
 }
 
 #[test]
 fn disabled_root_skips_implicit_children_but_empty_root_accepts_them() {
     let paths = ["child.rs"];
-    let Ok(tree) = discover_dir_modules(&paths, Alloc::global()) else { panic!("valid paths") };
+    let Ok(tree) = discover_dir_modules(&paths) else { panic!("valid paths") };
     let children = tree.children("");
     let mut disabled = lower_root("#![cfg(any())]");
     let merged = disabled.merge_dir_modules(children, |_| panic!("disabled root requested a key"));
     assert_eq!(merged, Ok(()));
-    assert!(disabled.decls.as_ref().mods.is_empty());
+    assert!(disabled.decls.mods.is_empty());
 
     let mut enabled = lower_root("");
     let key = ItemKey(ContentId([6; 32]));
     assert_eq!(enabled.merge_dir_modules(children, |_| key), Ok(()));
-    let [added] = enabled.decls.as_ref().mods.as_slice() else { panic!("one implicit child") };
+    let [added] = enabled.decls.mods.as_slice() else { panic!("one implicit child") };
     assert_eq!((added.name, added.module), ("child", key));
 }
 
@@ -247,25 +242,25 @@ fn unwalked_module_claims_precomposed_filename() {
     with_root("mod caf\u{00e9};", |cx, fragment, bump| {
         let paths = ["src/caf\u{00e9}.rs"];
         let key = ItemKey(ContentId([8; 32]));
-        let result = lower_with_dir_modules(cx, fragment, bump, &paths, "", "", Alloc::global(), |_| key);
-        assert!(result.is_ok_and(|lowered| lowered.decls.as_ref().mods.is_empty()));
+        let result = lower_with_dir_modules(cx, fragment, bump, &paths, "", "", |_| key);
+        assert!(result.is_ok_and(|lowered| lowered.decls.mods.is_empty()));
     });
 }
 
 #[test]
 fn explicit_kelvin_sign_reserves_ascii_k() {
     let mut lowered = lower_root("mod \u{212A} {}");
-    let [written] = lowered.decls.as_ref().mods.as_slice() else { panic!("one written module") };
+    let [written] = lowered.decls.mods.as_slice() else { panic!("one written module") };
     let original = (written.name, written.module);
     let paths = ["K.rs", "other.rs"];
-    let Ok(tree) = discover_dir_modules(&paths, Alloc::global()) else { panic!("valid paths") };
+    let Ok(tree) = discover_dir_modules(&paths) else { panic!("valid paths") };
     let other = ItemKey(ContentId([7; 32]));
     let merged = lowered.merge_dir_modules(tree.children(""), |child| {
         assert_eq!(child.name, "other");
         other
     });
     assert_eq!(merged, Ok(()));
-    let [kept, added] = lowered.decls.as_ref().mods.as_slice() else { panic!("only other added") };
+    let [kept, added] = lowered.decls.mods.as_slice() else { panic!("only other added") };
     assert_eq!((kept.name, kept.module), original);
     assert_eq!((added.name, added.module), ("other", other));
 }
@@ -277,16 +272,16 @@ fn unwalked_explicit_modules_still_reserve_their_names() {
         mod bar;
         #[cfg(any())] mod disabled {}
     "#);
-    assert!(lowered.decls.as_ref().mods.is_empty());
+    assert!(lowered.decls.mods.is_empty());
     let paths = ["foo.rs", "src/bar.rs", "disabled.rs", "other.rs"];
-    let Ok(tree) = discover_dir_modules(&paths, Alloc::global()) else { panic!("valid paths") };
+    let Ok(tree) = discover_dir_modules(&paths) else { panic!("valid paths") };
     let other = ItemKey(ContentId([2; 32]));
     let merged = lowered.merge_dir_modules(tree.children(""), |child| {
         assert_eq!(child.name, "other");
         other
     });
     assert_eq!(merged, Ok(()));
-    let [added] = lowered.decls.as_ref().mods.as_slice() else { panic!("only the implicit child") };
+    let [added] = lowered.decls.mods.as_slice() else { panic!("only the implicit child") };
     assert_eq!((added.name, added.module), ("other", other));
 }
 
@@ -294,8 +289,8 @@ fn unwalked_explicit_modules_still_reserve_their_names() {
 fn explicit_mod_keeps_its_identity_and_source_order() {
     let mut lowered = lower_root("#[macro_use] pub mod foo {} macro_rules! m { () => {} }");
     let paths = ["src/lib.rs", "src/foo.rs", "src/z.rs", "src/a/b/c.rs"];
-    let Ok(tree) = discover_dir_modules(&paths, Alloc::global()) else { panic!("valid paths") };
-    let decls = lowered.decls.as_ref();
+    let Ok(tree) = discover_dir_modules(&paths) else { panic!("valid paths") };
+    let decls = &lowered.decls;
     let [explicit] = decls.mods.as_slice() else { panic!("one walked module") };
     let [rules] = decls.macro_rules.as_slice() else { panic!("one macro") };
     let foo = key_of(KRATE, root_key(KRATE), "mod", "foo", 0);
@@ -316,7 +311,7 @@ fn explicit_mod_keeps_its_identity_and_source_order() {
     });
     assert_eq!(merged, Ok(()));
     assert_eq!(lowered.merge_dir_modules(children, |_| panic!("already present")), Ok(()));
-    assert_eq!(lowered.decls.as_ref().mods.as_slice(), &[
+    assert_eq!(lowered.decls.mods.as_slice(), &[
         ChildModDecl { name: "foo", module: foo, vis: WrittenVis::Pub, macro_use: true, pos },
         ChildModDecl { name: "a", module: a, vis: WrittenVis::Private, macro_use: false, pos: last + 1 },
         ChildModDecl { name: "z", module: z, vis: WrittenVis::Private, macro_use: false, pos: last + 2 },
@@ -327,7 +322,7 @@ fn explicit_mod_keeps_its_identity_and_source_order() {
 fn both_file_layouts_and_virtual_parents_use_only_direct_children() {
     for source in ["src/foo.rs", "src/foo/mod.rs"] {
         let paths = ["src/foo/bar.rs", "src/main.rs", "src/a/b/c.rs", source];
-        let Ok(tree) = discover_dir_modules(&paths, Alloc::global()) else { panic!("valid paths") };
+        let Ok(tree) = discover_dir_modules(&paths) else { panic!("valid paths") };
         for (parent, name, file) in [
             ("a", "b", None),
             ("a/b", "c", Some("src/a/b/c.rs")),
@@ -340,7 +335,7 @@ fn both_file_layouts_and_virtual_parents_use_only_direct_children() {
                 module
             });
             assert_eq!(merged, Ok(()));
-            assert_eq!(lowered.decls.as_ref().mods.as_slice(), &[
+            assert_eq!(lowered.decls.mods.as_slice(), &[
                 ChildModDecl { name, module, vis: WrittenVis::Private, macro_use: false, pos: 0 },
             ]);
         }
@@ -350,13 +345,13 @@ fn both_file_layouts_and_virtual_parents_use_only_direct_children() {
 #[test]
 fn position_overflow_neither_appends_a_prefix_nor_allocates_keys() {
     let paths = ["src/a.rs", "src/b.rs"];
-    let Ok(tree) = discover_dir_modules(&paths, Alloc::global()) else { panic!("valid paths") };
+    let Ok(tree) = discover_dir_modules(&paths) else { panic!("valid paths") };
     let mut lowered = lower_root("mod legacy {}");
-    let [legacy] = lowered.decls.0.mods.as_mut_slice() else { panic!("one walked module") };
+    let [legacy] = lowered.decls.mods.as_mut_slice() else { panic!("one walked module") };
     legacy.pos = u32::MAX - 1;
     let merged = lowered.merge_dir_modules(tree.children(""), |_| panic!("no room"));
     assert_eq!(merged, Err(PositionOverflow));
-    assert_eq!(lowered.decls.as_ref().mods.len(), 1);
+    assert_eq!(lowered.decls.mods.len(), 1);
     let result = super::finish_lowering(lowered, tree.children(""), |_| panic!("no room"));
     assert_eq!(result.err(), Some(LowerDirModulesError::PositionOverflow(PositionOverflow)));
 }

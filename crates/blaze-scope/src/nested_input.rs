@@ -15,12 +15,10 @@
 use core::fmt;
 
 use blaze_expand::{Delim, TokenKind, TokenStream};
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 
 use crate::expansion_origins::offset_in;
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 
 /// An expansion's tokens as the calls written in its text read them: the stream sealed with
 /// the call's key, where the renderer placed each token, and each token's first word in the
@@ -28,7 +26,7 @@ use crate::guarded::GuardedVec;
 #[derive(Clone, Copy, Debug)]
 pub struct ExpansionTokens<'t> {
     /// The expansion's stream, every own mark sealed as `MarkOf::Outer(call key)`.
-    pub stream: &'t TokenStream<'t>,
+    pub stream: &'t TokenStream,
     /// The rendered text the places index.
     pub text: &'t str,
     /// Per placed piece, in text order: `(start, end, token)`, the bytes of stream token
@@ -108,7 +106,7 @@ impl fmt::Display for NestedInputError {
 
 impl core::error::Error for NestedInputError {}
 
-pub(crate) fn visible_open(stream: &TokenStream<'_>, at: usize) -> bool {
+pub(crate) fn visible_open(stream: &TokenStream, at: usize) -> bool {
     match stream.tokens().get(at).map(|t| t.kind) {
         Some(TokenKind::Open(Delim::Paren | Delim::Brace | Delim::Bracket)) => true,
         Some(TokenKind::Open(Delim::Invisible) | TokenKind::Close(_) | TokenKind::Ident { .. }
@@ -128,10 +126,10 @@ impl<'t> ExpansionTokens<'t> {
                 let before = self.places.partition_point(|p| p.0 < at);
                 let open = before.checked_sub(1).and_then(|i| self.places.get(i)).filter(|p| p.1 == at).ok_or(NestedInputError::NoOpen { at })?;
                 let open = open.2;
-                if !visible_open(self.stream, (open as usize)) {
+                if !visible_open(self.stream, open as usize) {
                     return Err(NestedInputError::NotADelimiter { token: open });
                 }
-                let close = self.stream.close_of((open as usize)).ok_or(NestedInputError::Unclosed { token: open })?;
+                let close = self.stream.close_of(open as usize).ok_or(NestedInputError::Unclosed { token: open })?;
                 let close = u32::try_from(close).map_err(|_| NestedInputError::TooLarge)?;
                 (open.checked_add(1).ok_or(NestedInputError::TooLarge)?, close)
             }
@@ -142,7 +140,7 @@ impl<'t> ExpansionTokens<'t> {
                 for place in inside {
                     lo = lo.min(place.2);
                     // A `$`+`crate` pair is placed at its `$`: its `crate` is in the item too.
-                    let span = self.stream.dollar_crate_len((place.2 as usize)).unwrap_or(1);
+                    let span = self.stream.dollar_crate_len(place.2 as usize).unwrap_or(1);
                     let span = u32::try_from(span).map_err(|_| NestedInputError::TooLarge)?;
                     hi = hi.max(place.2.checked_add(span).ok_or(NestedInputError::TooLarge)?);
                 }
@@ -165,7 +163,7 @@ impl<'t> ExpansionTokens<'t> {
     }
 
     fn word(&self, token: u32) -> Option<u32> {
-        self.words.get((token as usize)).copied().flatten()
+        self.words.get(token as usize).copied().flatten()
     }
 
     /// The same tokens placing `text`, a text written of `copies` of slices of
@@ -183,8 +181,8 @@ impl<'t> ExpansionTokens<'t> {
     /// "no `assert` in `crate`" in every tempo member asserting (2026-11-17 g105938, 27 names).
     /// The Reference, "Macros By Example", "Hygiene": `$crate` names the crate of the macro that
     /// wrote it wherever its tokens end up.
-    pub fn moved(&self, text: &'t str, copies: &[crate::crate_roots::Copied], alloc: Bump<'t>) -> ExpansionTokens<'t> {
-        let mut places = GuardedVec::new_in(alloc.alloc());
+    pub fn moved(&self, text: &'t str, copies: &[crate::crate_roots::Copied], alloc: &'t ScopeStorage<'t>) -> ExpansionTokens<'t> {
+        let mut places = Vec::new();
         for copy in copies {
             let end = copy.from.saturating_add(copy.len);
             let first = self.places.partition_point(|p| p.0 < copy.from);
@@ -201,7 +199,7 @@ impl<'t> ExpansionTokens<'t> {
             }
         }
         // Both the column and its copy-only elements live until the bump resets.
-        let places = alloc.alloc_val(places).as_slice();
+        let places = alloc.token_places.push_get(places);
         ExpansionTokens { stream: self.stream, text, places, words: self.words }
     }
 }
@@ -210,7 +208,7 @@ impl<'t> ExpansionTokens<'t> {
 /// group writes no text, so the item's bytes cannot say whether it is inside): an unmatched
 /// close widens back to its invisible open, an unclosed invisible open forward to its close.
 /// A visible delimiter that does not pair is refused. Bounded by the stream's length.
-fn balanced(stream: &TokenStream<'_>, mut lo: u32, mut hi: u32) -> Result<(u32, u32), NestedInputError> {
+fn balanced(stream: &TokenStream, mut lo: u32, mut hi: u32) -> Result<(u32, u32), NestedInputError> {
     let tokens = stream.tokens();
     if (hi as usize) > tokens.len() {
         return Err(NestedInputError::TooLarge);
@@ -219,7 +217,7 @@ fn balanced(stream: &TokenStream<'_>, mut lo: u32, mut hi: u32) -> Result<(u32, 
     let mut depth = 0i64;
     let mut need_back = 0u32;
     for at in lo..hi {
-        match tokens.get((at as usize)).ok_or(NestedInputError::TooLarge)?.kind {
+        match tokens.get(at as usize).ok_or(NestedInputError::TooLarge)?.kind {
             TokenKind::Open(_) => depth += 1,
             TokenKind::Close(_) if depth > 0 => depth -= 1,
             TokenKind::Close(Delim::Invisible) => need_back += 1,
@@ -229,7 +227,7 @@ fn balanced(stream: &TokenStream<'_>, mut lo: u32, mut hi: u32) -> Result<(u32, 
     }
     while need_back > 0 {
         lo = lo.checked_sub(1).ok_or(NestedInputError::Unbalanced { token: 0 })?;
-        if tokens.get((lo as usize)).map(|t| t.kind) != Some(TokenKind::Open(Delim::Invisible)) {
+        if tokens.get(lo as usize).map(|t| t.kind) != Some(TokenKind::Open(Delim::Invisible)) {
             return Err(NestedInputError::Unbalanced { token: lo });
         }
         need_back -= 1;
@@ -237,7 +235,7 @@ fn balanced(stream: &TokenStream<'_>, mut lo: u32, mut hi: u32) -> Result<(u32, 
     // Forward: opens left open at the end, each closed by an invisible close after it.
     // The prepended opens pair exactly the unmatched closes counted above.
     while depth > 0 {
-        if tokens.get((hi as usize)).map(|t| t.kind) != Some(TokenKind::Close(Delim::Invisible)) {
+        if tokens.get(hi as usize).map(|t| t.kind) != Some(TokenKind::Close(Delim::Invisible)) {
             return Err(NestedInputError::Unbalanced { token: hi });
         }
         depth -= 1;
@@ -254,18 +252,18 @@ impl<'t> InputTokens<'t> {
     }
 
     /// The input as a stream of its own in `alloc`, each token's context imported.
-    pub fn copy_in<'b>(&self, alloc: Alloc<'b>) -> Result<TokenStream<'b>, blaze_expand::StreamError> {
+    pub fn copy_in<'b>(&self) -> Result<TokenStream, blaze_expand::StreamError> {
         let range = self.range().ok_or(blaze_expand::StreamError::TooLarge { table: blaze_expand::Table::Tokens })?;
-        self.of.stream.copy_in(range, alloc)
+        self.of.stream.copy(range)
     }
 
     /// For each input token `k`, the index as written (the call's text lexed back, from its
     /// input's first word) of its first word: the origin column's input indexes
     /// ([`blaze_expand::origin_column::InputIndex::Aligned`]). An invisible delimiter, which
     /// writes nothing, is `None`. A range outside the stream has no written tokens.
-    pub fn written<'b>(&self, alloc: Alloc<'b>) -> GuardedVec<'b, Option<u32>> {
-        let Some(range) = self.range() else { return GuardedVec::new_in(alloc) };
-        let mut out = GuardedVec::with_capacity_in(range.len(), alloc);
+    pub fn written<'b>(&self) -> Vec<Option<u32>> {
+        let Some(range) = self.range() else { return Vec::new() };
+        let mut out = Vec::with_capacity(range.len());
         for token in self.start..self.end {
             out.push(self.of.word(token).and_then(|w| w.checked_sub(self.base)));
         }
@@ -276,12 +274,11 @@ impl<'t> InputTokens<'t> {
 #[cfg(test)]
 #[test]
 fn malformed_public_token_coordinates_are_refused_before_copying() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let stream = TokenStream::new_in(alloc);
+    let stream = TokenStream::new();
     let text = "x";
     let of = ExpansionTokens { stream: &stream, text, places: &[(0, 1, u32::MAX)], words: &[] };
     assert!(matches!(of.input(text, InputCut::Whole), Err(NestedInputError::TooLarge)));
     let input = InputTokens { of, start: 0, end: u32::MAX, base: 0 };
-    assert!(matches!(input.copy_in(alloc), Err(blaze_expand::StreamError::TooLarge { table: blaze_expand::Table::Tokens })));
-    assert!(input.written(alloc).is_empty());
+    assert!(matches!(input.copy_in(), Err(blaze_expand::StreamError::TooLarge { table: blaze_expand::Table::Tokens })));
+    assert!(input.written().is_empty());
 }

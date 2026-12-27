@@ -13,7 +13,6 @@ use std::string::String;
 use std::vec::Vec;
 
 use blaze_id::ItemKey;
-use crate::GuardedVec;
 
 use super::entry::{Texts, input};
 use super::names_groups::Groups;
@@ -32,7 +31,7 @@ struct Only<'r> {
 }
 
 impl Par for Only<'_> {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -89,21 +88,19 @@ fn predicted(whole: &Groups, asked: &[ItemKey]) -> BTreeSet<ItemKey> {
 }
 
 /// The asked modules' groups on demand, `order` giving the demands (one call each).
-fn on_demand(texts: &'static Texts, order: &[&[ItemKey]]) -> Demanded<'static> {
-    let alloc = blaze_own::testing::heap().alloc();
+fn on_demand(texts: &'static Texts, order: &[&[ItemKey]]) -> Demanded {
     let solve_crate = move |members: Members<'_>| -> Result<Solved<'static>, CrateScopeError<'static>> {
-        let bump = super::SyncFrame::leaked();
-        let g = bump.alloc();
+        let bump = crate::tests::retained();
         let inputs = [input("k0", "/k0/lib.rs", &[])];
         let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Only { members }, &Ready::serial(WAIT), bump).map_err(|(_, e)| e)?;
-        let mut out: GuardedVec<'static, NameGroup<'static>> = GuardedVec::new_in(g);
+        let mut out: Vec<NameGroup> = Vec::new();
         out.extend(solved[0].names.groups.iter().cloned());
         Ok(Solved { groups: out, tree: solved[0].names.tree_record })
     };
-    let mut solver = OneGroup { solve_crate, alloc, tree: None };
-    let mut into = Demanded::new(DemandedOpts { alloc });
+    let mut solver = OneGroup { solve_crate, tree: None };
+    let mut into = Demanded::new(DemandedOpts {  });
     for asked in order {
-        demand(asked, &mut solver, &mut into, alloc).unwrap_or_else(|e| panic!("demand of {asked:?}: {e:?}"));
+        demand(asked, &mut solver, &mut into).unwrap_or_else(|e| panic!("demand of {asked:?}: {e:?}"));
     }
     into
 }
@@ -115,7 +112,7 @@ fn names_groups_lazy_three_asked_of_five_hundred_solve_their_closure_alone() {
     let key = |path: &str| -> ItemKey { whole.groups.iter().find_map(|(ps, g)| ps.iter().position(|p| p == path).map(|i| g.members[i])).unwrap_or_else(|| panic!("no module {path}")) };
     let asked = [key("k0::m1"), key("k0::m2"), key("k0::m3")];
     let want = predicted(&whole, &asked);
-    let by_first: BTreeMap<ItemKey, &(Vec<String>, NameGroup<'static>)> = whole.groups.iter().map(|e| (e.1.members[0], e)).collect();
+    let by_first: BTreeMap<ItemKey, &(Vec<String>, NameGroup)> = whole.groups.iter().map(|e| (e.1.members[0], e)).collect();
     let paths: Vec<&Vec<String>> = want.iter().map(|k| &by_first[k].0).collect();
 
     let forward = on_demand(texts, &[&asked]);

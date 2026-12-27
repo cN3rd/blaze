@@ -32,7 +32,6 @@ use std::vec::Vec;
 use blaze_expand::seen::SeenRoot;
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, Produced, ReadAnswer, ReadKind, Reads};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use blaze_surface::CallShape;
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -94,7 +93,7 @@ impl SourceTexts<'static> for Workspace {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, _: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let name = def.proc_name().ok_or(refused)?;
         let (text, made): (&str, &[(&str, &[u8])]) = match name {
@@ -115,11 +114,11 @@ impl SourceTexts<'static> for Workspace {
                 list
             }
         };
-        let mut reads = Reads::new_in(alloc);
+        let mut reads = Reads::new();
         for (subject, digest) in &list {
             reads.push(ReadKind::ProcMacro, subject, digest.map_or(ReadAnswer::Absent, ReadAnswer::Digest)).expect("record proc macro fixture read");
         }
-        Ok(super::procs::transparent_output(text, reads, alloc))
+        Ok(super::procs::transparent_output(text, reads))
     }
 
     fn crate_env(&self, krate: usize) -> Option<&CrateEnv<'static>> {
@@ -142,7 +141,7 @@ fn crates() -> [CrateInput<'static>; 2] {
 /// One solve: the findings told during it, sorted by macro and file read (the order calls are
 /// expanded in is the solve's, not the rule's) and without repeats (the host may be asked
 /// twice for one call; blaze-cli's `include_outside::findings` drops repeats the same way).
-fn solve(sources: &'static Workspace, alloc: blaze_own::Bump<'static>) -> Vec<Told> {
+fn solve(sources: &'static Workspace, alloc: &'static crate::resolve::ScopeStorage<'static>) -> Vec<Told> {
     let crates = crates();
     resolve_crates(&crates, Sysroot::default(), sources, &Serial, alloc).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let mut told = core::mem::take(&mut *sources.told.lock().unwrap_or_else(|p| panic!("told: {p}")));
@@ -153,8 +152,7 @@ fn solve(sources: &'static Workspace, alloc: blaze_own::Bump<'static>) -> Vec<To
 
 #[test]
 fn a_member_macro_s_read_outside_its_dir_is_a_finding_the_same_from_a_kept_answer() {
-    let bump = super::SyncFrame::leaked();
-    let alloc: Alloc<'static> = bump.alloc();
+    let bump = crate::tests::retained();
     let facts = EnvFacts {
         crate_name: "user",
         package: Some(("user", "0.1.0")),
@@ -168,7 +166,7 @@ fn a_member_macro_s_read_outside_its_dir_is_a_finding_the_same_from_a_kept_answe
         bin_exes: crate::crate_env::BinNames::NONE,
         meta: None,
     };
-    let env = CrateEnv::of(facts, alloc).unwrap_or_else(|e| panic!("the member's environment: {e:?}"));
+    let env = CrateEnv::of(facts).unwrap_or_else(|e| panic!("the member's environment: {e:?}"));
     let sources: &'static Workspace = std::boxed::Box::leak(std::boxed::Box::new(Workspace { env, runs: AtomicUsize::new(0), kept: Mutex::new(Vec::new()), told: Mutex::new(Vec::new()) }));
 
     let ran = solve(sources, bump);

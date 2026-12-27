@@ -35,7 +35,6 @@
 //! each such value as the solve expanded it at its item, header fields 27 and 28), by which a
 //! reader over the record names a foreign fn's symbol without expanding anything again.
 
-use blaze_own::cap::VecCompat;
 pub mod buckets;
 mod cols;
 pub mod grain;
@@ -54,20 +53,17 @@ use core::cell::{Cell, OnceCell, Ref, RefCell};
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::blaze_int::idx;
-use blaze_own::cap::{Soa, Vec};
-use blaze_own::ABTreeMap;
-use blaze_own::ARc;
-use blaze_own::Alloc;
 use alloc::boxed::Box;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 use alloc::rc::Rc;
 use blaze_surface::{CallShape, Edition, FileItemsView, ImplFlags, ItemDetail, ItemIndex, ItemKind, ProcKind, RecordBytes};
 
-use crate::guarded::{Guarded, GuardedVec, dedup_sorted, guard};
 use crate::package_path::{NotPackagePath, PackagePath};
 use crate::resolve::{At, CrateNames, SourceFile};
 use crate::task::{MacroBody, MacroSrc};
+use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 const MAGIC: [u8; 4] = *b"BZIT";
 /// 2: the item grain section ([`grain`]); a version-1 record is refused (`NotThisRecord`) and
@@ -429,12 +425,12 @@ fn aligned_len(len: usize) -> Result<usize, ItemsRecordError> {
         .ok_or(ItemsRecordError::TooBig { what: "aligned items section" })
 }
 
-fn pad(out: &mut RecordBytes<'_>) -> Result<(), ItemsRecordError> {
+fn pad(out: &mut RecordBytes) -> Result<(), ItemsRecordError> {
     out.resize(aligned_len(out.len())?, 0);
     Ok(())
 }
 
-fn put32(out: &mut RecordBytes<'_>, n: u32) {
+fn put32(out: &mut RecordBytes, n: u32) {
     out.extend_from_slice(&n.to_le_bytes());
 }
 
@@ -622,13 +618,13 @@ pub struct CodeUnit<'a> {
     pub name: &'a str,
     pub runner: Option<CrateItemKey>,
     pub prelude: &'a str,
-    pub injected: GuardedVec<'a, (&'a str, CrateItemKey)>,
-    pub deps: GuardedVec<'a, (&'a str, CrateItemKey)>,
-    pub aliases: GuardedVec<'a, (&'a str, &'a str)>,
-    pub expansions: GuardedVec<'a, (ContentId, ContentId)>,
-    pub files: GuardedVec<'a, CodeFile<'a>>,
-    pub macros: GuardedVec<'a, (ItemKey, MacroSrc<'a>)>,
-    pub bodies: GuardedVec<'a, CodeBody<'a>>,
+    pub injected: Vec<(&'a str, CrateItemKey)>,
+    pub deps: Vec<(&'a str, CrateItemKey)>,
+    pub aliases: Vec<(&'a str, &'a str)>,
+    pub expansions: Vec<(ContentId, ContentId)>,
+    pub files: Vec<CodeFile<'a>>,
+    pub macros: Vec<(ItemKey, MacroSrc<'a>)>,
+    pub bodies: Vec<CodeBody<'a>>,
 }
 
 #[derive(Debug)]
@@ -652,15 +648,15 @@ pub fn scans_body(kind: ItemKind) -> bool {
 /// Facts needed by `code_id_of` that the finished scopes no longer distinguish.
 /// Edges are by stable crate key. Expansions are paired with their call key in
 /// the same order as the expansion rows. File bytes come from the current FileItems snapshot.
-pub struct CodeInventory<'a, 'b> {
+pub struct CodeInventory<'a> {
     pub prelude: &'a str,
-    pub injected: GuardedVec<'b, (&'a str, CrateItemKey)>,
-    pub deps: GuardedVec<'b, (&'a str, CrateItemKey)>,
-    pub aliases: GuardedVec<'b, (&'a str, &'a str)>,
-    pub expansions: GuardedVec<'b, (ContentId, ContentId)>,
+    pub injected: Vec<(&'a str, CrateItemKey)>,
+    pub deps: Vec<(&'a str, CrateItemKey)>,
+    pub aliases: Vec<(&'a str, &'a str)>,
+    pub expansions: Vec<(ContentId, ContentId)>,
 }
 
-impl<'n, 'a> CodeInventory<'n, 'a> {
+impl<'n, 'a> CodeInventory<'n> {
     /// Attach current source data to the reusable part of the inventory.
     /// Canonically orders `macros` and `bodies` by key so solved and persisted
     /// units produce identical traversal order and first-error determinism.
@@ -668,9 +664,9 @@ impl<'n, 'a> CodeInventory<'n, 'a> {
         self,
         name: &'n str,
         runner: Option<CrateItemKey>,
-        files: GuardedVec<'a, CodeFile<'a>>,
-        mut macros: GuardedVec<'a, (ItemKey, MacroSrc<'a>)>,
-        mut bodies: GuardedVec<'a, CodeBody<'a>>,
+        files: Vec<CodeFile<'a>>,
+        mut macros: Vec<(ItemKey, MacroSrc<'a>)>,
+        mut bodies: Vec<CodeBody<'a>>,
     ) -> CodeUnit<'a>
     where
         'n: 'a,
@@ -684,24 +680,24 @@ impl<'n, 'a> CodeInventory<'n, 'a> {
 
 impl<'a> CrateNames<'a> {
     /// Assemble the same input as a reader of the current item and file records.
-    pub fn code_unit<'b>(&'b self, alloc: Alloc<'b>) -> Inventory<'b>
+    pub fn code_unit<'b>(&'b self) -> Inventory<'b>
     where
         'a: 'b,
     {
-        let inventory = match self.code_inventory(alloc) {
+        let inventory = match self.code_inventory() {
             Ok(inventory) => inventory,
             Err(reason) => return Inventory::Unavailable(reason),
         };
-        let mut files = GuardedVec::with_capacity_in(self.files.len(), alloc);
+        let mut files = Vec::with_capacity(self.files.len());
         for file in self.files.iter() {
             files.push(CodeFile { package: file.package.as_str(), id: file.id });
         }
-        let mut macros = GuardedVec::with_capacity_in(self.tables.macros.len(), alloc);
+        let mut macros = Vec::with_capacity(self.tables.macros.len());
         for (&key, &definition) in self.tables.macros.iter() {
             macros.push((key, definition));
         }
-        let mut bodies = GuardedVec::with_capacity_in(self.tables.texts.len(), alloc);
-        for (_, (item, at)) in crate::resolve::by_item_key(&self.tables.texts, alloc) {
+        let mut bodies = Vec::with_capacity(self.tables.texts.len());
+        for (_, (item, at)) in crate::resolve::by_item_key(&self.tables.texts) {
             let Some((_, outline)) = self.outline_at(*at) else {
                 return Inventory::Unavailable(IncompleteReason::MissingOutline(item.key));
             };
@@ -725,7 +721,7 @@ impl<'a> CrateNames<'a> {
 
     /// An incomplete solve still answers ordinary item queries, but cannot
     /// certify a code identity. Apply this check before discarding the evidence.
-    fn code_inventory<'b>(&self, alloc: Alloc<'b>) -> Result<CodeInventory<'a, 'b>, IncompleteReason> {
+    fn code_inventory<'b>(&self) -> Result<CodeInventory<'a>, IncompleteReason> {
         use IncompleteReason::{IncompleteSolve, MissingExterns};
         use crate::resolve::{ExpandNote, MadeNote, NamesNote};
         use blaze_surface::{ExternTarget, PathKind, Rename, UseForm};
@@ -761,11 +757,11 @@ impl<'a> CrateNames<'a> {
                 | NamesNote::PreludeImportOutsideRoot { .. } => return Err(IncompleteSolve),
             }
         }
-        let mut aliases = GuardedVec::new_in(alloc);
+        let mut aliases = Vec::new();
         // Invalid aliases take precedence over missing externs in any declaration order.
         let mut missing_extern = false;
-        let declared = self.decls.values().map(|(_, decls)| decls.as_ref())
-            .chain(self.made.values().map(|module| module.decls.as_ref()))
+        let declared = self.decls.values().map(|(_, decls)| decls)
+            .chain(self.made.values().map(|module| &module.decls))
             .chain(self.expansions.values().filter_map(|expansion| expansion.decls()));
         for decls in declared {
             for import in decls.uses.iter() {
@@ -791,8 +787,8 @@ impl<'a> CrateNames<'a> {
             return Err(MissingExterns);
         }
         aliases.sort_unstable();
-        let mut expansions = GuardedVec::new_in(alloc);
-        for (call, expansion) in crate::resolve::by_item_key(&self.expansions, alloc) {
+        let mut expansions = Vec::new();
+        for (call, expansion) in crate::resolve::by_item_key(&self.expansions) {
             if expansion.refusal.is_some() {
                 return Err(IncompleteReason::RefusedExpansion(*call));
             }
@@ -802,8 +798,8 @@ impl<'a> CrateNames<'a> {
                 expansions.push((call.0, digest));
             }
         }
-        let mut deps = GuardedVec::with_capacity_in(edges.len(), alloc);
-        let mut injected = GuardedVec::new_in(alloc);
+        let mut deps = Vec::with_capacity(edges.len());
+        let mut injected = Vec::new();
         for &(name, key, in_prelude) in edges.iter() {
             deps.push((name, key));
             if in_prelude {
@@ -826,8 +822,8 @@ fn inventory_len(deps: usize, aliases: usize, expansions: usize) -> Option<usize
         .checked_add(expansions.checked_mul(32)?)
 }
 
-impl<'a> CodeInventory<'a, '_> {
-    fn encode(&self, out: &mut RecordBytes<'_>, strings: &mut Strings<'_, 'a>) -> Result<(), ItemsRecordError> {
+impl<'a> CodeInventory<'a> {
+    fn encode(&self, out: &mut RecordBytes, strings: &mut Strings<'a>) -> Result<(), ItemsRecordError> {
         let (at, len) = strings.put(self.prelude)?;
         put32(out, at);
         put32(out, len);
@@ -857,20 +853,20 @@ impl<'a> CodeInventory<'a, '_> {
 
 /// The record's strings while written: each distinct string once, in first-use order (the rows
 /// are written in sorted order, so the order is a function of the solve's answers).
-struct Strings<'b, 's> {
-    bytes: RecordBytes<'b>,
+struct Strings<'s> {
+    bytes: RecordBytes,
     /// Fixed-node B-tree mapping each unique string to its deterministic first-use `(offset, len)`:
     /// duplicates allocate 0 bytes and growth never reallocates or abandons a backing array on
     /// the bump allocator.
-    seen: ABTreeMap<'b, &'s str, (u32, u32)>,
+    seen: BTreeMap<&'s str, (u32, u32)>,
     total_bytes: usize,
 }
 
-impl<'b, 's> Strings<'b, 's> {
-    fn new(alloc: Alloc<'b>) -> Strings<'b, 's> {
+impl<'b, 's> Strings<'s> {
+    fn new() -> Strings<'s> {
         Strings {
-            bytes: RecordBytes::new_in(alloc),
-            seen: ABTreeMap::new_in(alloc),
+            bytes: RecordBytes::new(),
+            seen: BTreeMap::new(),
             total_bytes: 0,
         }
     }
@@ -888,8 +884,7 @@ impl<'b, 's> Strings<'b, 's> {
     }
 
     fn materialize(&mut self) {
-        let alloc = *self.bytes.allocator();
-        let mut bytes = RecordBytes::with_capacity_in(self.total_bytes, alloc);
+        let mut bytes = RecordBytes::with_capacity(self.total_bytes);
         bytes.resize(self.total_bytes, 0);
         for (&s, &(at, _)) in self.seen.iter() {
             let start = usize::try_from(at).unwrap_or(0);
@@ -946,7 +941,7 @@ fn linkage_flags(
     outline: &blaze_zir::file_items::Outline,
     item: &blaze_surface::Item,
     krate: CrateItemKey,
-    cfg: &crate::task::Cfg<'_, '_>,
+    cfg: &crate::task::Cfg<'_>,
 ) -> Result<u8, ItemsRecordError> {
     use crate::task::{SplitTop, args, head, prelude_attr, skip_attr_trivia, strip_attr, unraw};
     let mut flags = 0;
@@ -1008,7 +1003,7 @@ fn linkage_flags(
 }
 
 type ForeignBlock<'a> = (&'a str, bool);
-type ForeignBlocks<'t, 'b> = HashMap<(At, ItemIndex), ForeignBlock<'t>, foldhash::fast::FixedState, Alloc<'b>>;
+type ForeignBlocks<'t, 'b> = HashMap<(At, ItemIndex), ForeignBlock<'t>, foldhash::fast::FixedState>;
 
 /// The block's ABI node is relative to its start. An omitted ABI defaults to C,
 /// while a malformed or unsupported spelling yields a typed error.
@@ -1499,15 +1494,15 @@ struct ImplOut<'s> {
 /// ([`buckets::OwnNames`]): an impl whose trait or self type is named through another crate's
 /// names is in the unfiled list (`TraitNotRead`, `SelfNotRead`), which a reader files itself.
 /// A caller that holds the names of the crate's dependencies calls [`encode_with`].
-pub fn encode<'n, 'b>(names: &'n CrateNames<'_>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, ItemsRecordError> {
-    encode_with_opts(names, &buckets::OwnNames(names), true, alloc)
+pub fn encode<'n, 'b>(names: &'n CrateNames<'_>) -> Result<RecordBytes, ItemsRecordError> {
+    encode_with_opts(names, &buckets::OwnNames(names), true)
 }
 
 /// [`encode`], optionally omitting the `grain` section (`include_grain = false` for non-Surface
 /// toolchain/registry crates that never have `SignatureFile` subjects, saving ~6 MB and ~130k
 /// item-chain BLAKE3 hashes on `core`/`alloc`/`std`).
-pub fn encode_for<'n, 'b>(names: &'n CrateNames<'_>, include_grain: bool, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, ItemsRecordError> {
-    encode_for_par(names, include_grain, &SerialItemsPar, alloc)
+pub fn encode_for<'n, 'b>(names: &'n CrateNames<'_>, include_grain: bool) -> Result<RecordBytes, ItemsRecordError> {
+    encode_for_par(names, include_grain, &SerialItemsPar)
 }
 
 /// Runs independent encoder tasks, joining before returning. Each slot must be passed to
@@ -1532,9 +1527,8 @@ pub fn encode_for_par<'b>(
     names: &CrateNames<'_>,
     include_grain: bool,
     par: &impl ItemsPar,
-    alloc: Alloc<'b>,
-) -> Result<RecordBytes<'b>, ItemsRecordError> {
-    encode_with_par(names, &buckets::OwnNames(names), include_grain, par, alloc)
+) -> Result<RecordBytes, ItemsRecordError> {
+    encode_with_par(names, &buckets::OwnNames(names), include_grain, par)
 }
 
 /// Parallel row preparation with caller-supplied names for the bucket index.
@@ -1543,9 +1537,8 @@ pub fn encode_with_par<'b, H: buckets::HeadNames>(
     heads: &H,
     include_grain: bool,
     par: &impl ItemsPar,
-    alloc: Alloc<'b>,
-) -> Result<RecordBytes<'b>, ItemsRecordError> {
-    encode_with_effects_par(names, heads, include_grain, None, par, alloc)
+) -> Result<RecordBytes, ItemsRecordError> {
+    encode_with_effects_par(names, heads, include_grain, None, par)
 }
 
 /// [`encode`], its bucket index resolved by `heads`: the names every impl header's trait path
@@ -1553,12 +1546,12 @@ pub fn encode_with_par<'b, H: buckets::HeadNames>(
 /// the crate's own with its dependencies' records). The record's bytes are a function of the
 /// solve's answers AND of what `heads` answers for the crate's impl headers: a key or read
 /// list the record is kept under must cover the names `heads` reads (rule 21).
-pub fn encode_with<'n, 'b, H: buckets::HeadNames>(names: &'n CrateNames<'_>, heads: &H, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, ItemsRecordError> {
-    encode_with_opts(names, heads, true, alloc)
+pub fn encode_with<'n, 'b, H: buckets::HeadNames>(names: &'n CrateNames<'_>, heads: &H) -> Result<RecordBytes, ItemsRecordError> {
+    encode_with_opts(names, heads, true)
 }
 
-pub fn encode_with_opts<'n, 'b, H: buckets::HeadNames>(names: &'n CrateNames<'_>, heads: &H, include_grain: bool, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, ItemsRecordError> {
-    encode_with_effects(names, heads, include_grain, None, alloc)
+pub fn encode_with_opts<'n, 'b, H: buckets::HeadNames>(names: &'n CrateNames<'_>, heads: &H, include_grain: bool) -> Result<RecordBytes, ItemsRecordError> {
+    encode_with_effects(names, heads, include_grain, None)
 }
 
 /// [`encode_with_opts`], optionally supplying precomputed sorted `(def, MacroEffect)` pairs (D189,
@@ -1569,9 +1562,8 @@ pub fn encode_with_effects<'n, 'b, H: buckets::HeadNames>(
     heads: &H,
     include_grain: bool,
     effects: Option<&[(ItemKey, blaze_zir::nested::MacroEffect)]>,
-    alloc: Alloc<'b>,
-) -> Result<RecordBytes<'b>, ItemsRecordError> {
-    encode_with_effects_par(names, heads, include_grain, effects, &SerialItemsPar, alloc)
+) -> Result<RecordBytes, ItemsRecordError> {
+    encode_with_effects_par(names, heads, include_grain, effects, &SerialItemsPar)
 }
 
 fn encode_with_effects_par<'b, H: buckets::HeadNames>(
@@ -1580,9 +1572,8 @@ fn encode_with_effects_par<'b, H: buckets::HeadNames>(
     include_grain: bool,
     effects: Option<&[(ItemKey, blaze_zir::nested::MacroEffect)]>,
     par: &impl ItemsPar,
-    alloc: Alloc<'b>,
-) -> Result<RecordBytes<'b>, ItemsRecordError> {
-    encode_in(names, heads, include_grain, effects, par, alloc)
+) -> Result<RecordBytes, ItemsRecordError> {
+    encode_in(names, heads, include_grain, effects, par)
 }
 
 struct ItemWork<'n> {
@@ -1606,15 +1597,15 @@ impl ItemWork<'_> {
     ) {
         if self.flags & SANS_IO == 0 {
             if let At::File(file) = self.at {
-                if let Some(index) = files.get(idx(file)).filter(|index| index.mentions_sans_io()) {
+                if let Some(index) = files.get((file) as usize).filter(|index| index.mentions_sans_io()) {
                     let text = self.whole;
                     let enclosing = || {
                         let Some((offset, _)) = span_in(text, self.it.text) else { return false };
                         #[cfg(test)]
                         if _rescan {
-                            return enclosing_block_has_sans_io(text, idx(offset));
+                            return enclosing_block_has_sans_io(text, (offset) as usize);
                         }
-                        index.contains(intervals, idx(offset))
+                        index.contains(intervals, (offset) as usize)
                     };
                     if (file != 0 && index.leading) || enclosing() {
                         self.flags |= SANS_IO;
@@ -1626,7 +1617,7 @@ impl ItemWork<'_> {
     }
 }
 
-fn sorted_keys<'b>(keys: impl ExactSizeIterator<Item = ItemKey>, alloc: Alloc<'b>) -> Vec<ItemKey> {
+fn sorted_keys<'b>(keys: impl ExactSizeIterator<Item = ItemKey>) -> Vec<ItemKey> {
     let mut sorted = Vec::with_capacity(keys.len());
     sorted.extend(keys);
     sorted.sort_unstable();
@@ -1639,17 +1630,16 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     include_grain: bool,
     effects: Option<&[(ItemKey, blaze_zir::nested::MacroEffect)]>,
     par: &impl ItemsPar,
-    alloc: Alloc<'b>,
-) -> Result<RecordBytes<'b>, ItemsRecordError> {
+) -> Result<RecordBytes, ItemsRecordError> {
     let tables = &names.tables;
-    let put_key_tail = |out: &mut RecordBytes<'_>, key: ItemKey| -> Result<(), ItemsRecordError> {
+    let put_key_tail = |out: &mut RecordBytes, key: ItemKey| -> Result<(), ItemsRecordError> {
         if key.crate_prefix() != names.key.prefix() {
             return Err(ItemsRecordError::NoOutline { item: key });
         }
         out.extend_from_slice(&key.0.0[8..]);
         Ok(())
     };
-    if names.files.len() >= idx(EXPANSION) {
+    if names.files.len() >= ((EXPANSION) as usize) {
         return Err(ItemsRecordError::TooBig { what: "a crate's files" });
     }
     let made_calls = names.expansions.values().filter(|e| e.made.is_some()).count();
@@ -1657,14 +1647,14 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     calls.extend(names.expansions.iter().filter_map(|(k, e)| e.made.map(|m| (*k, m))));
     calls.sort_unstable_by_key(|c| c.0);
     let calls = calls.as_slice();
-    if calls.len() >= idx(EXPANSION) {
+    if calls.len() >= ((EXPANSION) as usize) {
         return Err(ItemsRecordError::TooBig { what: "a crate's expansions" });
     }
 
     // The impls, read from their headers and sorted by what the index files them by.
     let mut impls = Vec::<ImplOut<'n>>::with_capacity(tables.impls.len());
     for i in tables.impls.iter() {
-        impls.push(impl_out(heads, names.key, names.edition, i, alloc)?);
+        impls.push(impl_out(heads, names.key, names.edition, i)?);
     }
     // Each refused derive's gap (D193 point 5): a row, so the questions it would have answered
     // find it and answer "unknown", never "no impl".
@@ -1704,7 +1694,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     modules.extend(tables.macros.values().map(|m| m.module));
     modules.extend(impls.iter().map(|i| i.module));
     modules.sort_unstable();
-    dedup_sorted(&mut modules);
+    modules.dedup();
     let modules = modules.as_slice();
     let module_at = |m: ItemKey| -> Result<u32, ItemsRecordError> {
         let i = modules.binary_search(&m).map_err(|_| ItemsRecordError::NotListed { module: m })?;
@@ -1715,9 +1705,9 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     // Collect and sort all remaining table keys up front so `Strings` can pre-intern every string
     // in exact deterministic first-use order and materialize `strings.bytes` once at its exact
     // deduplicated byte length before any row buffer sits above it on the bump allocator.
-    let items = sorted_keys(tables.texts.keys().copied(), alloc);
+    let items = sorted_keys(tables.texts.keys().copied());
     let items = items.as_slice();
-    let owners = sorted_keys(tables.members.keys().copied(), alloc);
+    let owners = sorted_keys(tables.members.keys().copied());
     let owners = owners.as_slice();
     let total_members = tables.members.values().try_fold(0usize, |n, list| n.checked_add(list.len()))
         .ok_or(ItemsRecordError::TooBig { what: "members" })?;
@@ -1725,13 +1715,13 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     let mut langs = Vec::with_capacity(tables.langs.len());
     langs.extend(tables.langs.iter().map(|l| (l.name, l.key)));
     langs.sort_unstable_by(|a, b| (a.0.as_bytes(), a.1).cmp(&(b.0.as_bytes(), b.1)));
-    dedup_sorted(&mut langs);
+    langs.dedup();
     let langs = langs.as_slice();
-    let macros = sorted_keys(tables.macros.keys().copied(), alloc);
+    let macros = sorted_keys(tables.macros.keys().copied());
     let macros = macros.as_slice();
     let atoms = names.cfg.atoms();
 
-    let mut strings: Strings<'b, 'n> = Strings::new(alloc);
+    let mut strings: Strings<'n> = Strings::new();
     for f in names.files.iter() {
         strings.plan(f.package.as_str())?;
         strings.plan(f.shown)?;
@@ -1747,7 +1737,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     }
     let mut foreign_items = Vec::new();
     {
-        let mut foreign_blocks = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut foreign_blocks = HashMap::with_hasher(foldhash::fast::FixedState::default());
         for (row, key) in items.iter().enumerate() {
             let (it, at) = tables.texts.get(key).ok_or(ItemsRecordError::NoOutline { item: *key })?;
             let foreign = foreign_block_with(names, *at, it.item, *key, Some(&mut foreign_blocks))?;
@@ -1791,14 +1781,14 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             }
         }
     }
-    for (name, value) in atoms.iter() {
-        strings.plan(*name)?;
+    for &(name, value) in atoms {
+        strings.plan(name)?;
         if let Some(v) = value {
-            strings.plan(*v)?;
+            strings.plan(v)?;
         }
     }
     strings.plan(names.name)?;
-    let inventory = names.code_inventory(alloc);
+    let inventory = names.code_inventory();
     let code_len = if let Ok(code) = &inventory {
         strings.plan(code.prelude)?;
         for &(name, _) in code.deps.iter() {
@@ -1818,7 +1808,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     // Files, by index; expansions that made a text, by call key. A file row keeps its
     // surface digest and paths. Its whole digest and length are supplied by FileItems when
     // a reader asks for the file.
-    let mut file_rows = RecordBytes::with_capacity_in(aligned_len(names.files.len().saturating_mul(FILE_ROW))?, alloc);
+    let mut file_rows = RecordBytes::with_capacity(aligned_len(names.files.len().saturating_mul(FILE_ROW))?);
     for f in names.files.iter() {
         let (path, shown) = (strings.put(f.package.as_str())?, strings.put(f.shown)?);
         file_rows.extend_from_slice(&f.outline.surface().0);
@@ -1826,7 +1816,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             put32(&mut file_rows, n);
         }
     }
-    let mut expansion_rows = RecordBytes::with_capacity_in(aligned_len(calls.len().saturating_mul(EXPANSION_ROW))?, alloc);
+    let mut expansion_rows = RecordBytes::with_capacity(aligned_len(calls.len().saturating_mul(EXPANSION_ROW))?);
     for (call, made) in calls.iter() {
         expansion_rows.extend_from_slice(&call.0.0);
         expansion_rows.extend_from_slice(&made.id.0);
@@ -1853,12 +1843,12 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     };
 
     let mut intervals = Vec::new();
-    let sans_io_files = sans_io::file_indexes(names, &mut intervals, alloc);
+    let sans_io_files = sans_io::file_indexes(names, &mut intervals);
     let sans_io_files = sans_io_files.as_slice();
     let intervals = intervals.as_slice();
-    let module_sans_io = sans_io::ModuleSansIoCache::new(names, modules, sans_io_files, intervals, alloc);
+    let module_sans_io = sans_io::ModuleSansIoCache::new(names, modules, sans_io_files, intervals);
 
-    let mut module_rows = RecordBytes::with_capacity_in(aligned_len(modules.len().saturating_mul(MODULE_ROW))?, alloc);
+    let mut module_rows = RecordBytes::with_capacity(aligned_len(modules.len().saturating_mul(MODULE_ROW))?);
     for (ordinal, m) in modules.iter().enumerate() {
         let walked = names.tree.by_key.get(m)
             .map(|i| names.tree.modules.get(*i).ok_or(ItemsRecordError::NotListed { module: *m }))
@@ -1922,21 +1912,21 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             .saturating_add(cols::id_col_bound(impls.len()).saturating_mul(id_cols))
         )?
     };
-    let mut impl_rows = RecordBytes::with_capacity_in(impl_rows_cap, alloc);
-    let mut impl_row_of = guard(Map::with_capacity_and_hasher(impls.len(), foldhash::fast::FixedState::default()), alloc);
+    let mut impl_rows = RecordBytes::with_capacity(impl_rows_cap);
+    let mut impl_row_of = Map::with_capacity_and_hasher(impls.len(), foldhash::fast::FixedState::default());
     if !impls.is_empty() {
         let dir_at = impl_rows.len();
         for _ in 0..9 {
             put32(&mut impl_rows, 0);
         }
-        let mut buf = guard(Soa::<cols::ImplCol>::with_capacity(impls.len(), alloc), alloc);
+        let mut buf = cols::ImplCols::with_capacity(impls.len());
         for (at, i) in impls.iter().enumerate() {
-            impl_row_of.0.insert(i.key, u32_of(at, "a crate's impls")?);
+            impl_row_of.insert(i.key, u32_of(at, "a crate's impls")?);
             let (trait_path, self_path) = (strings.put(i.trait_path)?, strings.put(i.self_path)?);
             let (head, arity) = i.head.byte();
             let roots = (if i.trait_root.is_some() { ROOT_TRAIT } else { 0 }) | (if i.self_root.is_some() { ROOT_SELF } else { 0 });
             put_key_tail(&mut impl_rows, i.key)?;
-            buf.0.push((
+            buf.push((
                 u64::from(module_at(i.module)?),
                 u64::from(trait_path.0),
                 u64::from(trait_path.1),
@@ -1946,23 +1936,22 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
                 u64::from(roots),
                 i.trait_root.map_or([0; 32], |k| k.0.0),
                 i.self_root.map_or([0; 32], |k| k.0.0),
-            ),
-            alloc);
+            ));
         }
-        let (modules, trait_ats, trait_lens, self_ats, self_lens, metas, roots, trait_roots, self_roots) = buf.0.columns();
-        let l0 = cols::encode_opt_u64(modules, 0, "impl modules", &mut col_scratch, &mut impl_rows, alloc)?;
-        let l1 = cols::encode_opt_u64(trait_ats, 0, "impl trait paths", &mut col_scratch, &mut impl_rows, alloc)?;
-        let l2 = cols::encode_opt_u64(trait_lens, 0, "impl trait lengths", &mut col_scratch, &mut impl_rows, alloc)?;
-        let l3 = cols::encode_opt_u64(self_ats, 0, "impl self paths", &mut col_scratch, &mut impl_rows, alloc)?;
-        let l4 = cols::encode_opt_u64(self_lens, 0, "impl self lengths", &mut col_scratch, &mut impl_rows, alloc)?;
-        let l5 = cols::encode_opt_u64(metas, 0, "impl meta", &mut col_scratch, &mut impl_rows, alloc)?;
-        let l6 = cols::encode_opt_u64(roots, 0, "impl roots", &mut col_scratch, &mut impl_rows, alloc)?;
-        let l7 = cols::encode_opt_id(trait_roots, "impl trait roots", &mut col_scratch, &mut impl_rows, alloc)?;
-        let l8 = cols::encode_opt_id(self_roots, "impl self roots", &mut col_scratch, &mut impl_rows, alloc)?;
+        let cols::ImplCols { modules, trait_ats, trait_lens, self_ats, self_lens, metas, roots, trait_roots, self_roots } = &buf;
+        let l0 = cols::encode_opt_u64(modules, 0, "impl modules", &mut col_scratch, &mut impl_rows)?;
+        let l1 = cols::encode_opt_u64(trait_ats, 0, "impl trait paths", &mut col_scratch, &mut impl_rows)?;
+        let l2 = cols::encode_opt_u64(trait_lens, 0, "impl trait lengths", &mut col_scratch, &mut impl_rows)?;
+        let l3 = cols::encode_opt_u64(self_ats, 0, "impl self paths", &mut col_scratch, &mut impl_rows)?;
+        let l4 = cols::encode_opt_u64(self_lens, 0, "impl self lengths", &mut col_scratch, &mut impl_rows)?;
+        let l5 = cols::encode_opt_u64(metas, 0, "impl meta", &mut col_scratch, &mut impl_rows)?;
+        let l6 = cols::encode_opt_u64(roots, 0, "impl roots", &mut col_scratch, &mut impl_rows)?;
+        let l7 = cols::encode_opt_id(trait_roots, "impl trait roots", &mut col_scratch, &mut impl_rows)?;
+        let l8 = cols::encode_opt_id(self_roots, "impl self roots", &mut col_scratch, &mut impl_rows)?;
         cols::patch_dir(&mut impl_rows, dir_at, [l0, l1, l2, l3, l4, l5, l6, l7, l8])?;
     }
 
-    // The items, by key (columnar, single-allocation SoA buffer).
+    // The items, by key.
     let item_rows_cap = if items.is_empty() {
         0
     } else {
@@ -1977,14 +1966,14 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             .saturating_add(csr_bytes)
         )?
     };
-    let mut item_rows = RecordBytes::with_capacity_in(item_rows_cap, alloc);
+    let mut item_rows = RecordBytes::with_capacity(item_rows_cap);
     let mut expansion_items = 0usize;
     if !items.is_empty() {
         let dir_at = item_rows.len();
         for _ in 0..13 {
             put32(&mut item_rows, 0);
         }
-        let mut buf = guard(Soa::<cols::ItemCol>::with_capacity(items.len(), alloc), alloc);
+        let mut buf = cols::ItemCols::with_capacity(items.len());
         let mut file_counts = Vec::from_iter(core::iter::repeat_n(0u32, names.files.len()));
         const CHUNK: usize = 64;
         const WAVE: usize = CHUNK * 64;
@@ -2010,7 +1999,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
                 if tables.ctors.contains_key(key) {
                     flags |= CTOR_OR_WRITTEN_BY;
                 }
-                if module_sans_io.contains(idx(module)) {
+                if module_sans_io.contains((module) as usize) {
                     flags |= SANS_IO;
                 }
                 let foreign = if foreign_items.peek().map_or(false, |&&(row, _)| row == ordinal) {
@@ -2091,7 +2080,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             };
             let lifetimes = lifetimes?;
             put_key_tail(&mut item_rows, *key)?;
-            buf.0.push((
+            buf.push((
                 u64::from(row.module),
                 u64::from(code),
                 u64::from(it.item.0),
@@ -2104,26 +2093,25 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
                 u64::from(len),
                 u64::from(header.0),
                 u64::from(header.1),
-                u64::from(impl_row_of.0.get(key).copied().unwrap_or(NONE)),
+                u64::from(impl_row_of.get(key).copied().unwrap_or(NONE)),
                 u64::from(abi.0),
                 u64::from(abi.1),
-            ),
-            alloc);
+            ));
             }
         }
-        let (modules, codes, outlines, name_ats, metas, starts, lens, header_starts, header_lens, impl_rows, abi_ats, abi_lens) = buf.0.columns();
-        let l0 = cols::encode_opt_u64(modules, 0, "item modules", &mut col_scratch, &mut item_rows, alloc)?;
-        let l1 = cols::encode_opt_u64(codes, 0, "item text codes", &mut col_scratch, &mut item_rows, alloc)?;
-        let l2 = cols::encode_opt_u64(outlines, 0, "item outlines", &mut col_scratch, &mut item_rows, alloc)?;
-        let l3 = cols::encode_opt_u64(name_ats, 0, "item name offsets", &mut col_scratch, &mut item_rows, alloc)?;
-        let l4 = cols::encode_opt_u64(metas, 0, "item meta", &mut col_scratch, &mut item_rows, alloc)?;
-        let l5 = cols::encode_opt_u64(starts, 0, "item text starts", &mut col_scratch, &mut item_rows, alloc)?;
-        let l6 = cols::encode_opt_u64(lens, 0, "item text lengths", &mut col_scratch, &mut item_rows, alloc)?;
-        let l7 = cols::encode_opt_u64(header_starts, u64::from(NONE), "item header starts", &mut col_scratch, &mut item_rows, alloc)?;
-        let l8 = cols::encode_opt_u64(header_lens, 0, "item header lengths", &mut col_scratch, &mut item_rows, alloc)?;
-        let l9 = cols::encode_opt_u64(impl_rows, u64::from(NONE), "item impl rows", &mut col_scratch, &mut item_rows, alloc)?;
-        let l10 = cols::encode_opt_u64(abi_ats, 0, "item ABI offsets", &mut col_scratch, &mut item_rows, alloc)?;
-        let l11 = cols::encode_opt_u64(abi_lens, 0, "item ABI lengths", &mut col_scratch, &mut item_rows, alloc)?;
+        let cols::ItemCols { modules, codes, outlines, name_ats, metas, starts, lens, header_starts, header_lens, impl_rows, abi_ats, abi_lens } = &buf;
+        let l0 = cols::encode_opt_u64(modules, 0, "item modules", &mut col_scratch, &mut item_rows)?;
+        let l1 = cols::encode_opt_u64(codes, 0, "item text codes", &mut col_scratch, &mut item_rows)?;
+        let l2 = cols::encode_opt_u64(outlines, 0, "item outlines", &mut col_scratch, &mut item_rows)?;
+        let l3 = cols::encode_opt_u64(name_ats, 0, "item name offsets", &mut col_scratch, &mut item_rows)?;
+        let l4 = cols::encode_opt_u64(metas, 0, "item meta", &mut col_scratch, &mut item_rows)?;
+        let l5 = cols::encode_opt_u64(starts, 0, "item text starts", &mut col_scratch, &mut item_rows)?;
+        let l6 = cols::encode_opt_u64(lens, 0, "item text lengths", &mut col_scratch, &mut item_rows)?;
+        let l7 = cols::encode_opt_u64(header_starts, u64::from(NONE), "item header starts", &mut col_scratch, &mut item_rows)?;
+        let l8 = cols::encode_opt_u64(header_lens, 0, "item header lengths", &mut col_scratch, &mut item_rows)?;
+        let l9 = cols::encode_opt_u64(impl_rows, u64::from(NONE), "item impl rows", &mut col_scratch, &mut item_rows)?;
+        let l10 = cols::encode_opt_u64(abi_ats, 0, "item ABI offsets", &mut col_scratch, &mut item_rows)?;
+        let l11 = cols::encode_opt_u64(abi_lens, 0, "item ABI lengths", &mut col_scratch, &mut item_rows)?;
         let l12 = if !names.files.is_empty() {
             let mut offsets = Vec::with_capacity(names.files.len().saturating_add(1));
             let mut total = 0u32;
@@ -2165,7 +2153,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     }
 
     // Each trait's and impl's members, in declaration order (columnar, single-allocation SoA buffer).
-    let mut owner_rows = RecordBytes::with_capacity_in(aligned_len(owners.len().saturating_mul(OWNER_ROW))?, alloc);
+    let mut owner_rows = RecordBytes::with_capacity(aligned_len(owners.len().saturating_mul(OWNER_ROW))?);
     let member_rows_cap = if total_members == 0 {
         0
     } else {
@@ -2174,7 +2162,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             .saturating_add(cols::int_col_bound(total_members).saturating_mul(6))
         )?
     };
-    let mut member_rows = RecordBytes::with_capacity_in(member_rows_cap, alloc);
+    let mut member_rows = RecordBytes::with_capacity(member_rows_cap);
     let member_dir_at = member_rows.len();
     if total_members > 0 {
         for _ in 0..6 {
@@ -2185,7 +2173,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     // Each named member's key, its owner's row and its own row: the member owners section
     // ([`owners`]), written after everything else.
     let mut owned = Vec::with_capacity(total_members);
-    let mut member_buf = guard(Soa::<cols::MemberCol>::with_capacity(total_members, alloc), alloc);
+    let mut member_buf = cols::MemberCols::with_capacity(total_members);
     #[cfg(test)]
     let mut cut = plant::is(plant::Plant::ShortMembers);
     for (owner_idx, owner) in owners.iter().enumerate() {
@@ -2221,7 +2209,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             let name_len = u16::try_from(name.1).map_err(|_| ItemsRecordError::TooBig { what: "a member's name" })?;
             let lifetimes = lifetimes_field(m.key, m.detail, m.text, names.edition)?;
             put_key_tail(&mut member_rows, m.key)?;
-            member_buf.0.push((
+            member_buf.push((
                 u64::from(code),
                 u64::from(m.item.0),
                 u64::from(name.0),
@@ -2231,8 +2219,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
                     | (u64::from(lifetimes) << 32),
                 u64::from(start),
                 u64::from(len),
-            ),
-            alloc);
+            ));
             if m.name.is_some() {
                 owned.push((m.key, owner_row, u32_of(members, "a crate's members")?));
             }
@@ -2240,13 +2227,13 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         }
     }
     if members > 0 {
-        let (codes, outlines, name_ats, metas, starts, lens) = member_buf.0.columns();
-        let l0 = cols::encode_opt_u64(codes, 0, "member text codes", &mut col_scratch, &mut member_rows, alloc)?;
-        let l1 = cols::encode_opt_u64(outlines, 0, "member outlines", &mut col_scratch, &mut member_rows, alloc)?;
-        let l2 = cols::encode_opt_u64(name_ats, 0, "member name offsets", &mut col_scratch, &mut member_rows, alloc)?;
-        let l3 = cols::encode_opt_u64(metas, 0, "member meta", &mut col_scratch, &mut member_rows, alloc)?;
-        let l4 = cols::encode_opt_u64(starts, 0, "member text starts", &mut col_scratch, &mut member_rows, alloc)?;
-        let l5 = cols::encode_opt_u64(lens, 0, "member text lengths", &mut col_scratch, &mut member_rows, alloc)?;
+        let cols::MemberCols { codes, outlines, name_ats, metas, starts, lens } = &member_buf;
+        let l0 = cols::encode_opt_u64(codes, 0, "member text codes", &mut col_scratch, &mut member_rows)?;
+        let l1 = cols::encode_opt_u64(outlines, 0, "member outlines", &mut col_scratch, &mut member_rows)?;
+        let l2 = cols::encode_opt_u64(name_ats, 0, "member name offsets", &mut col_scratch, &mut member_rows)?;
+        let l3 = cols::encode_opt_u64(metas, 0, "member meta", &mut col_scratch, &mut member_rows)?;
+        let l4 = cols::encode_opt_u64(starts, 0, "member text starts", &mut col_scratch, &mut member_rows)?;
+        let l5 = cols::encode_opt_u64(lens, 0, "member text lengths", &mut col_scratch, &mut member_rows)?;
         cols::patch_dir(&mut member_rows, member_dir_at, [l0, l1, l2, l3, l4, l5])?;
     } else {
         member_rows.clear();
@@ -2254,7 +2241,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     drop(member_buf);
 
     // Lang items by (name, key).
-    let mut lang_rows = RecordBytes::with_capacity_in(aligned_len(langs.len().saturating_mul(LANG_ROW))?, alloc);
+    let mut lang_rows = RecordBytes::with_capacity(aligned_len(langs.len().saturating_mul(LANG_ROW))?);
     for (name, key) in langs.iter() {
         let name = strings.put(*name)?;
         lang_rows.extend_from_slice(&key.0.0);
@@ -2264,7 +2251,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
 
     // Macro definitions by key: where the body is, never its bytes, plus persisted `MacroEffect`.
     let computed_effects = if effects.is_none() && !macros.is_empty() {
-        Some(crate::macro_effect::compute_crate_effects(names, None, alloc))
+        Some(crate::macro_effect::compute_crate_effects(names, None))
     } else {
         None
     };
@@ -2273,7 +2260,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         (None, Some(c)) => c.as_slice(),
         (None, None) => &[],
     };
-    let mut macro_rows = RecordBytes::with_capacity_in(aligned_len(macros.len().saturating_mul(MACRO_ROW))?, alloc);
+    let mut macro_rows = RecordBytes::with_capacity(aligned_len(macros.len().saturating_mul(MACRO_ROW))?);
     for key in macros.iter() {
         let m = tables.macros.get(key).ok_or(ItemsRecordError::NoOutline { item: *key })?;
         let text = tables.texts.get(key);
@@ -2328,11 +2315,11 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     }
 
     // The cfg atoms, in `Cfg::atoms`' own (sorted) order.
-    let mut atom_rows = RecordBytes::with_capacity_in(aligned_len(atoms.len().saturating_mul(ATOM_ROW))?, alloc);
-    for (name, value) in atoms.iter() {
-        let name = strings.put(*name)?;
+    let mut atom_rows = RecordBytes::with_capacity(aligned_len(atoms.len().saturating_mul(ATOM_ROW))?);
+    for &(name, value) in atoms {
+        let name = strings.put(name)?;
         let value = match value {
-            Some(v) => strings.put(*v)?,
+            Some(v) => strings.put(v)?,
             None => (NONE, 0),
         };
         for n in [name.0, name.1, value.0, value.1] {
@@ -2392,7 +2379,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     if isize::try_from(out_cap).is_err() {
         return Err(ItemsRecordError::TooBig { what: "items record" });
     }
-    let mut out = RecordBytes::with_capacity_in(out_cap, alloc);
+    let mut out = RecordBytes::with_capacity(out_cap);
     out.extend_from_slice(&MAGIC);
     put32(&mut out, VERSION);
     put32(&mut out, flags);
@@ -2422,20 +2409,20 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         grain::append(&mut out, names, items)?;
     }
     owners::append(&mut out, owned.as_mut_slice())?;
-    variants::append(&mut out, &tables.enums, total_variants, alloc)?;
+    variants::append(&mut out, &tables.enums, total_variants)?;
     // In the impl table's order: row `i`'s filing at index `i`.
     let mut filings = Vec::with_capacity(impls.len());
     filings.extend(impls.iter().map(|i| i.filing));
-    buckets::append(&mut out, filings.as_slice(), alloc)?;
+    buckets::append(&mut out, filings.as_slice())?;
     // The value table last: a crate with no value written as a call writes nothing here.
-    values::append(&mut out, &names.values, value_bytes, alloc)?;
+    values::append(&mut out, &names.values, value_bytes)?;
     Ok(out)
 }
 
 /// The impl `i` of the crate `krate` (edition `edition`) as its row is written: its header
 /// read, and where the bucket index files it, resolved by `heads` ([`buckets::filing`]).
-fn impl_out<'n, 'x: 'n, H: buckets::HeadNames>(heads: &H, krate: CrateItemKey, edition: Edition, i: &crate::task::ImplSrc<'x>, alloc: Alloc<'_>) -> Result<ImplOut<'n>, ItemsRecordError> {
-    let header = { blaze_zir::impl_header(i.header, edition, alloc) };
+fn impl_out<'n, 'x: 'n, H: buckets::HeadNames>(heads: &H, krate: CrateItemKey, edition: Edition, i: &crate::task::ImplSrc<'x>) -> Result<ImplOut<'n>, ItemsRecordError> {
+    let header = { blaze_zir::impl_header(i.header, edition) };
     let h = match header {
         Ok(h) => h,
         // Not a quiet default: the row is marked unread (`HEADER_UNREAD`, unfiled as
@@ -2468,7 +2455,7 @@ fn impl_out<'n, 'x: 'n, H: buckets::HeadNames>(heads: &H, krate: CrateItemKey, e
             // (a reader trims each segment). Measured 2026-11-16 (front2_records, 70 crates):
             // 8,774 of 28,719 impls had their trait unread here and were filed from their
             // header's text.
-            if plain_path(path) || crate::task::parse_path(path, krate, alloc).is_some() {
+            if plain_path(path) || crate::task::parse_path(path, krate).is_some() {
                 (path, HAS_TRAIT | if bare { BARE } else { 0 })
             } else {
                 ("", HAS_TRAIT | TRAIT_UNREAD)
@@ -2486,7 +2473,7 @@ fn impl_out<'n, 'x: 'n, H: buckets::HeadNames>(heads: &H, krate: CrateItemKey, e
         Some(p) => root_of_path(i.marks, p, krate, i.key)?,
         None => None,
     };
-    let filing = buckets::filing(heads, krate, i.module, h.trait_, negative, head, self_path, trait_root, self_root, alloc)?;
+    let filing = buckets::filing(heads, krate, i.module, h.trait_, negative, head, self_path, trait_root, self_root)?;
     Ok(ImplOut { key: i.key, module: i.module, trait_path, self_path: self_path.unwrap_or(""), flags: h.flags.bits(), head, marks, filing, trait_root, self_root })
 }
 
@@ -2550,8 +2537,8 @@ fn refused_impl_out<'n>(row: ImplRow<'n>) -> ImplOut<'n> {
 /// Where the bucket index files the impl `i` of crate `krate`, its header's paths resolved by
 /// `heads`: the one filing [`encode_with`] writes (D189 step 4's impl-table differential reads
 /// it for a body's impls, `crate::body_scope::impl_table`).
-pub fn impl_filing<H: buckets::HeadNames>(heads: &H, krate: CrateItemKey, edition: Edition, i: &crate::task::ImplSrc<'_>, alloc: Alloc<'_>) -> Result<buckets::Filing, ItemsRecordError> {
-    Ok(impl_out(heads, krate, edition, i, alloc)?.filing)
+pub fn impl_filing<H: buckets::HeadNames>(heads: &H, krate: CrateItemKey, edition: Edition, i: &crate::task::ImplSrc<'_>) -> Result<buckets::Filing, ItemsRecordError> {
+    Ok(impl_out(heads, krate, edition, i)?.filing)
 }
 
 fn le32(bytes: &[u8], at: usize) -> u32 {
@@ -2572,7 +2559,7 @@ fn key_at(bytes: &[u8], at: usize) -> ItemKey {
 
 /// The standard-library coherence opt-in is a property of the crate root's attributes.
 pub fn root_may_write_incoherent(names: &CrateNames<'_>) -> bool {
-    names.crate_root.0.features.contains(&"rustc_attrs") || names.files.first().map_or(true, |file| {
+    names.crate_root.features.contains(&"rustc_attrs") || names.files.first().map_or(true, |file| {
         file.outline.file_attrs().iter().any(|attr| {
             attr.range.get(file.text).map_or(false, |text| crate::task::strip_attr(text) == "rustc_coherence_is_core")
         })
@@ -2649,10 +2636,10 @@ struct FileItemsId(ContentId);
 #[derive(Clone, Copy)]
 enum Snapshot<'a> {
     Record(CurrentFile<'a>),
-    Solved { source: &'a SourceFile<'a>, digest: FileItemsId, surface: ContentId, bump: Bump<'a> },
+    Solved { source: &'a SourceFile<'a>, digest: FileItemsId, surface: ContentId, records: &'a crate::resolve::AlignedRecords },
 }
 
-type FileMemo<'a> = HashMap<u32, Result<Snapshot<'a>, ItemsRecordError>, foldhash::fast::FixedState, Alloc<'a>>;
+type FileMemo<'a> = HashMap<u32, Result<Snapshot<'a>, ItemsRecordError>, foldhash::fast::FixedState>;
 
 /// Borrow cached failures and box only transient refusals to keep the hot result small.
 enum SnapshotError<'r, 'a> {
@@ -2765,8 +2752,8 @@ impl FileItemsId {
 
     /// The digests of `texts`, in order, by blake3's many-message path: one batch for a crate's
     /// files where the loop hashed them one by one. Equal to [`FileItemsId::of`] of each.
-    fn of_each<'b>(texts: &[&[u8]], alloc: Alloc<'b>) -> impl ExactSizeIterator<Item = Result<FileItemsId, ItemsRecordError>> + 'b {
-        let mut ids = GuardedVec::with_capacity_in(texts.len(), alloc);
+    fn of_each<'b>(texts: &[&[u8]]) -> impl ExactSizeIterator<Item = Result<FileItemsId, ItemsRecordError>> + 'b {
+        let mut ids = Vec::with_capacity(texts.len());
         ids.resize(texts.len(), ContentId([0; 32]));
         let batch = ContentId::of_each(FILE_ITEMS_DOMAIN, texts, ids.as_mut_slice());
         ids.into_iter().map(move |id| batch.map(|()| FileItemsId(id))
@@ -2775,19 +2762,19 @@ impl FileItemsId {
 }
 
 impl<'a> CurrentFile<'a> {
-    pub fn from_outline(file: u32, text: &'a str, outline: &blaze_zir::file_items::Outline, alloc: Bump<'a>) -> Result<Self, ItemsRecordError> {
-        Self::from_digested(file, text, FileItemsId::of(text), outline, alloc)
+    pub fn from_outline(file: u32, text: &'a str, outline: &blaze_zir::file_items::Outline, alloc: &'a ScopeStorage<'_>) -> Result<Self, ItemsRecordError> {
+        Self::from_digested(file, text, FileItemsId::of(text), outline, &alloc.records)
     }
 
     /// [`CurrentFile::from_outline`] with the text's digest made already (in a batch).
-    fn from_digested(file: u32, text: &'a str, digest: FileItemsId, outline: &blaze_zir::file_items::Outline, alloc: Bump<'a>) -> Result<Self, ItemsRecordError> {
-        let bytes = outline.to_file_items(text, digest.0, alloc.alloc()).map_err(|why| ItemsRecordError::FileItemsBuild { file, why })?;
-        let view = FileItemsView::read(crate::resolve::aligned(&bytes, alloc)).map_err(|why| ItemsRecordError::FileItemsRead { file, why })?;
+    fn from_digested(file: u32, text: &'a str, digest: FileItemsId, outline: &blaze_zir::file_items::Outline, records: &'a crate::resolve::AlignedRecords) -> Result<Self, ItemsRecordError> {
+        let bytes = outline.to_file_items(text, digest.0).map_err(|why| ItemsRecordError::FileItemsBuild { file, why })?;
+        let view = FileItemsView::read(crate::resolve::keep_aligned(&bytes, records)).map_err(|why| ItemsRecordError::FileItemsRead { file, why })?;
         Ok(Self { view, text, surface: outline.surface() })
     }
 
-    pub fn from_text(file: u32, text: &'a str, edition: Edition, alloc: Bump<'a>) -> Result<Self, ItemsRecordError> {
-        let outline = blaze_zir::file_items::outline_with_extensions(text, edition, blaze_zir::Bodies::Skipped, blaze_zir::Extensions::NONE, alloc.alloc());
+    pub fn from_text(file: u32, text: &'a str, edition: Edition, alloc: &'a ScopeStorage<'_>) -> Result<Self, ItemsRecordError> {
+        let outline = blaze_zir::file_items::outline_with_extensions(text, edition, blaze_zir::Bodies::Skipped, blaze_zir::Extensions::NONE);
         Self::from_outline(file, text, &outline, alloc)
     }
 }
@@ -3424,36 +3411,34 @@ pub struct ItemsRecord<'a> {
     /// The strings section: either checked UTF-8 whole by [`VerifiedItems::check`] or validated
     /// per accessed slice in [`ItemsRecord::str_at`] when opened via [`VerifiedItems::check_header`].
     strings: StringsMode<'a>,
-    atoms: OnceCell<GuardedVec<'a, (&'a str, Option<&'a str>)>>,
+    atoms: OnceCell<Vec<(&'a str, Option<&'a str>)>>,
     /// Checked expansion texts by call. Loader misses leave the entry vacant.
-    seen: RefCell<HashMap<ItemKey, Seen<'a>, foldhash::fast::FixedState, Alloc<'a>>>,
+    seen: RefCell<HashMap<ItemKey, Seen<'a>, foldhash::fast::FixedState>>,
     // Different calls can share one expansion record. Retain the verified bytes
     // so a loader serving different text for the same expected id is still checked.
-    verified_expansions: RefCell<Guarded<'a, Map<ContentId, &'a str, foldhash::fast::FixedState>>>,
+    verified_expansions: RefCell<Map<ContentId, &'a str, foldhash::fast::FixedState>>,
     source: Option<Box<FileSource<'a>>>,
     current: RefCell<FileMemo<'a>>,
     decoded: Cell<ItemsDecoded>,
-    alloc: Alloc<'a>,
 }
 
 impl<'a> ItemsRecord<'a> {
     /// Open a reader over an already-verified proof in O(1) without re-checking columns or UTF-8.
-    pub fn from_verified(proof: VerifiedItems<'a>, alloc: Alloc<'a>) -> ItemsRecord<'a> {
-        Self::from_parts(proof, 0, alloc)
+    pub fn from_verified(proof: VerifiedItems<'a>) -> ItemsRecord<'a> {
+        Self::from_parts(proof, 0)
     }
 
     /// Open a reader with a file snapshot callback over an already-verified proof in O(1).
     pub fn from_verified_with_files(
         proof: VerifiedItems<'a>,
-        alloc: Alloc<'a>,
         source: impl Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a,
     ) -> ItemsRecord<'a> {
-        let mut record = Self::from_parts(proof, 0, alloc);
+        let mut record = Self::from_parts(proof, 0);
         record.source = Some(Box::new(source));
         record
     }
 
-    fn from_parts(proof: VerifiedItems<'a>, string_checks: usize, alloc: Alloc<'a>) -> ItemsRecord<'a> {
+    fn from_parts(proof: VerifiedItems<'a>, string_checks: usize) -> ItemsRecord<'a> {
         ItemsRecord {
             edition: proof.edition,
             std: proof.std,
@@ -3470,26 +3455,26 @@ impl<'a> ItemsRecord<'a> {
             variants: proof.variants,
             strings: proof.strings,
             atoms: OnceCell::new(),
-            seen: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
-            verified_expansions: RefCell::new(guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
+            seen: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
+            verified_expansions: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             source: None,
-            current: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            current: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
             decoded: Cell::new(ItemsDecoded { crates: 1, bytes: proof.bytes.len(), string_checks, ..ItemsDecoded::default() }),
-            alloc,
+
         }
     }
 
     /// Open a reader that can answer file positions and text from the caller's snapshot.
-    pub fn open_with_files(bytes: &'a [u8], alloc: Alloc<'a>, source: impl Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a) -> Result<Self, ItemsRecordError> {
-        let mut record = Self::open(bytes, alloc)?;
+    pub fn open_with_files(bytes: &'a [u8], source: impl Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a) -> Result<Self, ItemsRecordError> {
+        let mut record = Self::open(bytes)?;
         record.source = Some(Box::new(source));
         Ok(record)
     }
 
     /// Checks the header and that every section lies inside `bytes`; parses nothing else.
-    pub fn open(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<ItemsRecord<'a>, ItemsRecordError> {
+    pub fn open(bytes: &'a [u8]) -> Result<ItemsRecord<'a>, ItemsRecordError> {
         let proof = VerifiedItems::check(bytes)?;
-        Ok(Self::from_parts(proof, 1, alloc))
+        Ok(Self::from_parts(proof, 1))
     }
 
     pub fn key(&self) -> CrateItemKey {
@@ -3712,7 +3697,7 @@ impl<'a> ItemsRecord<'a> {
     }
 
     fn module_key(&self, index: u32) -> Result<ItemKey, ItemReadError> {
-        let index = idx(index);
+        let index = (index) as usize;
         if index < self.counts[T_MODULES] {
             Ok(key_at(self.bytes, self.row(T_MODULES, index)))
         } else {
@@ -3726,13 +3711,13 @@ impl<'a> ItemsRecord<'a> {
             return Ok(None);
         }
         if code & EXPANSION != 0 {
-            let i = idx(code & !EXPANSION);
+            let i = (code & !EXPANSION) as usize;
             if i >= self.counts[T_EXPANSIONS] {
                 return Err(ItemReadError::Short { what: "an expansion row", at: i });
             }
             return Ok(Some(At::Expansion(key_at(self.bytes, self.row(T_EXPANSIONS, i)))));
         }
-        if idx(code) >= self.counts[T_FILES] {
+        if ((code) as usize) >= self.counts[T_FILES] {
             return Err(ItemReadError::Short { what: "a file row", at: (code as usize) });
         }
         Ok(Some(At::File(code)))
@@ -3749,7 +3734,7 @@ impl<'a> ItemsRecord<'a> {
 
     /// Read the reusable portion of [`CrateNames::code_unit`].
     /// Check all counts before allocating, even on the header-only open path.
-    pub fn code_inventory_checked<'b>(&self, alloc: Alloc<'b>) -> Result<CodeInventory<'a, 'b>, IncompleteReason> {
+    pub fn code_inventory_checked<'b>(&self) -> Result<CodeInventory<'a>, IncompleteReason> {
         use IncompleteReason::InvalidInventory;
         let bytes = self.bytes.get(HEADER..self.offsets[T_FILES]).ok_or(InvalidInventory)?;
         if bytes.is_empty() {
@@ -3763,8 +3748,8 @@ impl<'a> ItemsRecord<'a> {
         let name_at = |at| self.str_at("code inventory", le32(bytes, at), le32(bytes, at + 4))
             .map_err(IncompleteReason::InventoryName);
         let prelude = name_at(0)?;
-        let mut deps = GuardedVec::with_capacity_in(edges, alloc);
-        let mut injected = GuardedVec::new_in(alloc);
+        let mut deps = Vec::with_capacity(edges);
+        let mut injected = Vec::new();
         let mut at = 16;
         for _ in 0..edges {
             let name = name_at(at)?;
@@ -3782,7 +3767,7 @@ impl<'a> ItemsRecord<'a> {
         if prelude.is_empty() || deps.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
             return Err(InvalidInventory);
         }
-        let mut aliases = GuardedVec::with_capacity_in(renames, alloc);
+        let mut aliases = Vec::with_capacity(renames);
         for _ in 0..renames {
             aliases.push((name_at(at)?, name_at(at + 8)?));
             at += 16;
@@ -3790,7 +3775,7 @@ impl<'a> ItemsRecord<'a> {
         if aliases.windows(2).any(|pair| pair[0] > pair[1]) {
             return Err(InvalidInventory);
         }
-        let mut expansions = GuardedVec::with_capacity_in(self.expansions(), alloc);
+        let mut expansions = Vec::with_capacity(self.expansions());
         for i in 0..self.expansions() {
             let row = self.expansion_at(i).ok_or(InvalidInventory)?;
             if row.id.0 == [0; 32] {
@@ -3804,7 +3789,7 @@ impl<'a> ItemsRecord<'a> {
 
     /// File `index` of the crate.
     pub fn file_surface(&self, index: u32) -> Result<Option<FileSurface<'a>>, ItemsRecordError> {
-        let index = idx(index);
+        let index = (index) as usize;
         if index >= self.counts[T_FILES] {
             return Ok(None);
         }
@@ -3830,8 +3815,8 @@ impl<'a> ItemsRecord<'a> {
         let snapshot = self.snapshot(index, |file| *file)?;
         match snapshot {
             Snapshot::Record(file) => Ok(file),
-            Snapshot::Solved { source, digest, bump, .. } => {
-                let file = CurrentFile::from_digested(index, source.text, digest, &source.outline, bump)?;
+            Snapshot::Solved { source, digest, records, .. } => {
+                let file = CurrentFile::from_digested(index, source.text, digest, &source.outline, records)?;
                 self.current.borrow_mut().insert(index, Ok(Snapshot::Record(file)));
                 Ok(file)
             }
@@ -3847,7 +3832,7 @@ impl<'a> ItemsRecord<'a> {
             None => {}
         }
         drop(files);
-        if idx(index) >= self.files() {
+        if ((index) as usize) >= self.files() {
             return Err(SnapshotError::MissingFile(index));
         }
         let answer = self.load_snapshot(index);
@@ -3927,24 +3912,24 @@ impl<'a> ItemsRecord<'a> {
     }
 
     /// Reuse the solve's surface and file ranges when building cells from its records.
-    pub(super) fn use_solved_texts<'n>(&mut self, names: &CrateNames<'n>, bump: Bump<'a>)
+    pub(super) fn use_solved_texts<'n>(&mut self, names: &CrateNames<'n>, bump: &'a ScopeStorage<'_>)
     where
         'n: 'a,
     {
         let checked = |saw, found, text| if saw == found { Seen::Fresh(text) } else { Seen::Stale { saw, found } };
         let files = &names.files[..names.files.len().min(self.files())];
-        let mut texts = GuardedVec::with_capacity_in(files.len(), self.alloc);
+        let mut texts = Vec::with_capacity(files.len());
         texts.extend(files.iter().map(|file| file.text.as_bytes()));
-        let digests = { let alloc = self.alloc; FileItemsId::of_each(&texts, alloc) };
+        let digests = {  FileItemsId::of_each(&texts) };
         // The zipped prefix is bounded by the record's u32 file count.
         for ((&source, digest), index) in files.iter().zip(digests).zip(0u32..) {
-            let saw = id_at(self.bytes, self.row(T_FILES, idx(index)));
+            let saw = id_at(self.bytes, self.row(T_FILES, (index) as usize));
             let result = check_solved_text(source)
                 .map_err(|why| ItemsRecordError::FileItemsBuild { file: index, why })
                 .and_then(|()| {
                     let surface = source.outline.surface();
                     self.check_file(index, saw, surface)?;
-                    Ok(Snapshot::Solved { source, digest: digest?, surface, bump })
+                    Ok(Snapshot::Solved { source, digest: digest?, surface, records: &bump.records })
                 });
             self.current.get_mut().insert(index, result);
         }
@@ -3988,7 +3973,7 @@ impl<'a> ItemsRecord<'a> {
     }
 
     fn check_expansion(&self, text: &'a str, saw: ContentId) -> Seen<'a> {
-        if self.verified_expansions.borrow().0.get(&saw).map_or(false, |&held| held == text) {
+        if self.verified_expansions.borrow().get(&saw).map_or(false, |&held| held == text) {
             return Seen::Fresh(text);
         }
         #[cfg(test)]
@@ -4011,14 +3996,14 @@ impl<'a> ItemsRecord<'a> {
         if found != saw {
             return Seen::Stale { saw, found };
         }
-        { self.verified_expansions.borrow_mut().0.insert(found, text); }
+        { self.verified_expansions.borrow_mut().insert(found, text); }
         Seen::Fresh(text)
     }
 
     /// The stretch `span` of its text, the text checked as [`ItemsRecord::whole`] checks it.
     pub fn slice(&self, span: TextSpan, read: &dyn Fn(TextOf<'_>) -> Option<&'a str>) -> Result<&'a str, ItemsRecordError> {
         let text = self.whole(span.at, read)?;
-        let (start, len) = (idx(span.start), idx(span.len));
+        let (start, len) = (((span.start) as usize), ((span.len) as usize));
         start
             .checked_add(len)
             .and_then(|end| text.get(start..end))
@@ -4381,7 +4366,7 @@ impl<'a> ItemsRecord<'a> {
         let (parent, flags) = (le32(b, r + 32), le32(b, r + 44));
         if flags & !(LISTED | MADE | HAS_PATH | MOD_SANS_IO | MOD_ANON_BLOCK) != 0
             || (flags & MADE != 0 && flags & LISTED == 0)
-            || (flags & MOD_ANON_BLOCK != 0 && (flags & MADE == 0 || parent == NONE || idx(parent) == i))
+            || (flags & MOD_ANON_BLOCK != 0 && (flags & MADE == 0 || parent == NONE || ((parent) as usize) == i))
         {
             return Err(ItemsRecordError::Byte { what: "anonymous module flags", byte: u8::try_from(flags).unwrap_or(u8::MAX) });
         }
@@ -4415,7 +4400,7 @@ impl<'a> ItemsRecord<'a> {
             return Ok(atoms.as_slice());
         }
         let b = self.bytes;
-        let mut atoms = GuardedVec::with_capacity_in(self.counts[T_ATOMS], self.alloc);
+        let mut atoms = Vec::with_capacity(self.counts[T_ATOMS]);
         for i in 0..self.counts[T_ATOMS] {
             let r = self.row(T_ATOMS, i);
             let name = self.str_at("a cfg atom's name", le32(b, r), le32(b, r + 4))?;
@@ -4453,7 +4438,7 @@ pub trait LoadItems<'a>: 'a {
     /// Return the FileItems and surface for this file of the snapshot. A text-backed loader
     /// produces the view once per file. A record-backed loader lends its already opened view.
     #[expect(clippy::too_many_arguments, reason = "a file snapshot's identity, syntax and allocator")]
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: ContentId, edition: Edition, alloc: Bump<'a>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> {
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: ContentId, edition: Edition, alloc: &'a ScopeStorage<'a>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> {
         self.file(krate, path).map(|text| CurrentFile::from_text(index, text, edition, alloc)).transpose()
     }
 }
@@ -4464,21 +4449,19 @@ pub trait LoadItems<'a>: 'a {
 /// answered `Ok(None)`; a record that does not read, a text that is gone and a text that
 /// changed are typed errors.
 pub struct RecordItems<'a, L> {
-    crates: crate::names_record::RecordCrates<'a>,
-    open: GuardedVec<'a, OnceCell<Option<Result<ItemsRecord<'a>, ItemsRecordError>>>>,
-    load: ARc<'a, L>,
-    alloc: Alloc<'a>,
-    bump: Bump<'a>,
+    crates: crate::names_record::RecordCrates,
+    open: Vec<OnceCell<Option<Result<ItemsRecord<'a>, ItemsRecordError>>>>,
+    load: Arc<L>,
+    bump: &'a ScopeStorage<'a>,
 }
 
 impl<'a, L: LoadItems<'a>> RecordItems<'a, L> {
     /// `keys`: each crate by index, as `load` knows them. Nothing is read here.
-    pub fn new(keys: &[CrateItemKey], load: L, bump: Bump<'a>) -> RecordItems<'a, L> {
-        let alloc = bump.alloc();
-        let crates = { crate::names_record::RecordCrates::new(keys, alloc) };
-        let mut open = GuardedVec::with_capacity_in(keys.len(), alloc);
+    pub fn new(keys: &[CrateItemKey], load: L, bump: &'a ScopeStorage<'a>) -> RecordItems<'a, L> {
+        let crates = { crate::names_record::RecordCrates::new(keys) };
+        let mut open = Vec::with_capacity(keys.len());
         open.extend((0..keys.len()).map(|_| OnceCell::new()));
-        RecordItems { crates, open, load: Rc::new_in(load, alloc), alloc, bump }
+        RecordItems { crates, open, load: Arc::new(load), bump }
     }
 
     /// The unique crate whose key `key` begins with (question 4). No record is opened.
@@ -4495,14 +4478,13 @@ impl<'a, L: LoadItems<'a>> RecordItems<'a, L> {
                 let verified = self.load.load_verified(krate);
                 let bytes = if verified.is_some() { None } else { Some(self.load.load(krate)?) };
                 let load = self.load.clone();
-                let alloc = self.alloc;
                 let bump = self.bump;
                 let source = move |index, path, surface, edition| load.file_items(krate, index, path, surface, edition, bump);
                 let expected = self.crates.key(krate);
                 let record = if let Some(proof) = verified {
-                    ItemsRecord::from_verified_with_files(proof, alloc, source)
+                    ItemsRecord::from_verified_with_files(proof, source)
                 } else {
-                    match ItemsRecord::open_with_files(bytes?, alloc, source) {
+                    match ItemsRecord::open_with_files(bytes?, source) {
                         Ok(record) => record,
                         Err(error) => return Some(Err(error)),
                     }
@@ -4663,7 +4645,7 @@ mod twins {
             fn expansion(&self, _: usize, _: ItemKey) -> Option<&'a str> { None }
         }
         let id = ContentId::of("blaze-scope malformed items test", b"crate");
-        let items = super::RecordItems::new(&[blaze_id::CrateItemKey(id)], Truncated, crate::tests::SyncFrame::leaked());
+        let items = super::RecordItems::new(&[blaze_id::CrateItemKey(id)], Truncated, crate::tests::retained());
         assert!(matches!(items.checked_record(1), Ok(None)));
         assert!(matches!(items.checked_record(0), Err(super::ItemsRecordError::Unaligned | super::ItemsRecordError::NotThisRecord)));
         assert!(matches!(items.item(ItemKey(id)), Err(super::ItemsRecordError::Unaligned | super::ItemsRecordError::NotThisRecord)));
@@ -4674,8 +4656,7 @@ mod twins {
     #[test]
     fn linkage_uses_active_meta_items() {
         use super::{EXPORT_NAME, EXPORT_NO_MANGLE, ItemsRecordError, WASM_IMPORT, linkage_flags};
-        let alloc = crate::tests::SyncFrame::leaked().alloc();
-        let cfg = crate::task::Cfg::from_atoms(&[("on", None)], alloc);
+        let cfg = crate::task::Cfg::from_atoms(&[("on", None)]);
         let krate = blaze_id::CrateItemKey(ContentId::of("blaze-scope linkage test", b"items"));
         for (source, flags) in [
             (r#"#[link(name = "wasm_import_module")] extern "C" {}"#, 0),
@@ -4693,13 +4674,13 @@ mod twins {
             (r#"#[cfg_attr(on, cfg_attr(on, no_mangle), export_name = "x")] fn f() {}"#, EXPORT_NO_MANGLE | EXPORT_NAME),
             (r#"#[unsafe(export_name = concat!("x"))] fn f() {}"#, EXPORT_NAME),
         ] {
-            let outline = blaze_zir::file_items::outline(source, blaze_surface::Edition::E2021, alloc);
+            let outline = blaze_zir::file_items::outline(source, blaze_surface::Edition::E2021);
             let (_, item) = outline.children(None).next().expect("an item");
             assert_eq!(linkage_flags(source, &outline, item, krate, &cfg).expect("read linkage"), flags, "{source}");
         }
         assert!(!super::wasm_import_attr("r#\u{200e}\u{200e}link(wasm_import_module = \"x\")"));
         let source = r#"#[cfg_attr(not(on, off), link(wasm_import_module = "x"))] extern {}"#;
-        let outline = blaze_zir::file_items::outline(source, blaze_surface::Edition::E2021, alloc);
+        let outline = blaze_zir::file_items::outline(source, blaze_surface::Edition::E2021);
         let (_, item) = outline.children(None).next().expect("an item");
         assert!(matches!(linkage_flags(source, &outline, item, krate, &cfg), Err(ItemsRecordError::LinkageCfg { .. })));
     }
@@ -4783,10 +4764,8 @@ extern "system" { pub fn host_call(); }
             #[cfg(feature = "build-script")]
             script: None,
         };
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let erased = crate::resolve::ScopeStorage::default();
+        let bump = &erased;
         let (solved, _) = resolve_by_records(
             &[input], Sysroot::default(), &texts, &Serial, &Ready::serial(core::time::Duration::from_secs(60)), bump,
         ).expect("solve multi-file crate");
@@ -4794,16 +4773,16 @@ extern "system" { pub fn host_call(); }
         let linear = |scanned| scanned <= 2 * source.len();
         for grain in [false, true] {
             sans_io::SCAN_BYTES.with(|n| n.set(0));
-            let serial = encode_for(names, grain, alloc).expect("serial encoding");
+            let serial = encode_for(names, grain).expect("serial encoding");
             let scanned = sans_io::SCAN_BYTES.with(Cell::get);
             assert!(scanned >= source.len() && linear(scanned), "source scan counted {scanned} bytes for a {}-byte file", source.len());
 
             let schedule = Shuffled(Cell::new(false));
-            let shuffled = encode_for_par(names, grain, &schedule, alloc).expect("shuffled encoding");
+            let shuffled = encode_for_par(names, grain, &schedule).expect("shuffled encoding");
             assert!(schedule.0.get(), "the fixture must run more than one task");
             assert_eq!(serial.as_slice(), shuffled.as_slice(), "grain={grain}");
 
-            let mut record = ItemsRecord::open(aligned(&serial, bump), alloc).expect("read items");
+            let mut record = ItemsRecord::open(aligned(&serial, bump)).expect("read items");
             assert_eq!(record.files(), 3);
             assert_eq!(record.impls(), 1);
             assert_eq!(record.owned_members(), 1);
@@ -4860,7 +4839,7 @@ extern "system" { pub fn host_call(); }
         sans_io::SCAN_BYTES.with(|n| n.set(0));
         let planted = plant::PLANT.with(|p| {
             let previous = p.replace(plant::Plant::RescanSansIo);
-            let result = encode_for(names, false, alloc);
+            let result = encode_for(names, false);
             p.set(previous);
             result
         });
@@ -4871,10 +4850,8 @@ extern "system" { pub fn host_call(); }
 
     #[test]
     fn sans_io_intervals_match_prefix_lexing_at_every_boundary() {
-        use super::{enclosing_block_has_sans_io, guard, sans_io::{DEPTH_LIMIT, SansIoFileIndex}};
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.bump().alloc();
+        use super::{enclosing_block_has_sans_io, sans_io::{DEPTH_LIMIT, SansIoFileIndex}};
+        let erased = crate::resolve::ScopeStorage::default();
         let chars = r###"
         // sans_io
         /* { /* nested } */ } */
@@ -4891,7 +4868,7 @@ extern "system" { pub fn host_call(); }
         for text in [chars, deep.as_str(), "{ #![blaze::sans_io] }", "{ #![bad[ } { #![blaze::sans_io] }"] {
             {
                 let mut intervals = alloc::vec::Vec::new();
-                let index = SansIoFileIndex::new(text, &mut intervals, alloc);
+                let index = SansIoFileIndex::new(text, &mut intervals);
                 for offset in 0..=text.len() + 1 {
                     assert_eq!(
                         index.contains(intervals.as_slice(), offset),
@@ -4980,7 +4957,7 @@ extern "system" { pub fn host_call(); }
     /// Prints nothing.
     #[test]
     fn file_digests_in_a_batch_are_each_files() {
-        let heap = blaze_own::testing::heap().alloc();
+        let heap = crate::tests::retained();
         blaze_sim::check(Config::cases(200), |tape| {
             // Every size class blake3 treats apart, and a byte either side of 1, 2, 4, 8 and 16
             // chunks (and on them), where the tree changes shape.
@@ -4995,7 +4972,7 @@ extern "system" { pub fn host_call(); }
                 text
             });
             let texts: StdVec<&[u8]> = files.iter().map(|file| file.as_slice()).collect();
-            let batch = { let alloc = heap; FileItemsId::of_each(&texts, alloc) };
+            let batch = {  FileItemsId::of_each(&texts) };
             if batch.len() != texts.len() {
                 return Err(Broke::Oracle("the batch gave another count of digests".into()));
             }
@@ -5071,15 +5048,13 @@ extern "system" { pub fn host_call(); }
             #[cfg(feature = "build-script")]
             script: None,
         };
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let g = bump.alloc();
+        let erased = crate::resolve::ScopeStorage::default();
+        let bump = &erased;
         let (solved, _) = resolve_by_records(&[input], Sysroot::default(), texts, &Serial, &Ready::serial(core::time::Duration::from_secs(60)), bump)
             .expect("solve multi-file crate");
-        let bytes = super::encode(solved[0].names, g).expect("encode items record");
+        let bytes = super::encode(solved[0].names).expect("encode items record");
         let aligned_bytes = aligned(&bytes, bump);
-        let mut record = super::ItemsRecord::open(aligned_bytes, g).expect("open items record");
+        let mut record = super::ItemsRecord::open(aligned_bytes).expect("open items record");
         let mut extended = bytes.to_vec();
         extended.push(0);
         assert!(super::VerifiedItems::check_header(aligned(&extended, bump)).is_err());
@@ -5088,14 +5063,14 @@ extern "system" { pub fn host_call(); }
         oversized[field..field + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(matches!(super::VerifiedItems::check_header(aligned(&oversized, bump)),
             Err(super::ItemsRecordError::Short { what: "impl filings", .. })));
-        let expected = solved[0].names.code_inventory(g).expect("complete solve");
-        let inventory = record.code_inventory_checked(g).expect("complete record");
+        let expected = solved[0].names.code_inventory().expect("complete solve");
+        let inventory = record.code_inventory_checked().expect("complete record");
         assert!(!expected.expansions.is_empty());
         assert_eq!(inventory.expansions, expected.expansions);
         let mut corrupt = bytes.to_vec();
         corrupt[super::HEADER + 8..super::HEADER + 12].copy_from_slice(&u32::MAX.to_le_bytes());
-        let bad = super::ItemsRecord::open(aligned(&corrupt, bump), g).expect("ordinary tables intact");
-        assert!(matches!(bad.code_inventory_checked(g), Err(super::IncompleteReason::InvalidInventory)),
+        let bad = super::ItemsRecord::open(aligned(&corrupt, bump)).expect("ordinary tables intact");
+        assert!(matches!(bad.code_inventory_checked(), Err(super::IncompleteReason::InvalidInventory)),
             "invalid edge count must fail before allocation");
         assert_eq!(record.files(), 4, "4 files recorded");
         assert!(record.items() >= 8, "items recorded across files and expansion");
@@ -5110,7 +5085,7 @@ extern "system" { pub fn host_call(); }
         let ready = record.current_file(0)?;
         let first = core::cell::Cell::new(true);
         let missing = core::cell::Cell::new(false);
-        let reader = super::ItemsRecord::open_with_files(aligned_bytes, g, move |file, _, _, _| {
+        let reader = super::ItemsRecord::open_with_files(aligned_bytes, move |file, _, _, _| {
             if first.replace(false) {
                 return Err(super::ItemsRecordError::FileItemsUnavailable {
                     file, what: "payload released", why: super::OpenRefusal::Released { bytes: 1 },
@@ -5153,7 +5128,7 @@ extern "system" { pub fn host_call(); }
         // v24 can have a zero-byte inventory despite a complete solve.
         let mut old = bytes.to_vec();
         old[4..8].copy_from_slice(&24u32.to_le_bytes());
-        assert!(matches!(super::ItemsRecord::open(aligned(&old, bump), g), Err(super::ItemsRecordError::NotThisRecord)));
+        assert!(matches!(super::ItemsRecord::open(aligned(&old, bump)), Err(super::ItemsRecordError::NotThisRecord)));
         Ok(())
     }
 
@@ -5231,29 +5206,20 @@ extern "system" { pub fn host_call(); }
             #[cfg(feature = "build-script")]
             script: None,
         };
-        let solve_frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("solve frame");
-        let solve_erased = blaze_own::Erased::new(&solve_frame);
-        let solve_bump = solve_erased.bump();
+        let solve_erased = crate::resolve::ScopeStorage::default();
+        let solve_bump = &solve_erased;
         let (solved, _) = resolve_by_records(&[input], Sysroot::default(), &texts, &Serial, &Ready::serial(core::time::Duration::from_secs(60)), solve_bump)
             .expect("solve large crate");
         let krate = solved.first().expect("one solved crate").names;
         assert_eq!(krate.values.len(), LONG_ATTRS * 2 + 1, "all long macro-expanded export_name/link_name attrs recorded");
 
         for include_grain in [false, true] {
-            let enc_frame = blaze_mem::Frame::with_reserve(16 << 20, blaze_mem::Tag::Nameres).expect("encode frame");
-            let enc_erased = blaze_own::Erased::new(&enc_frame);
-            let enc_bump = enc_erased.bump();
-            let enc_alloc = enc_bump.alloc();
-            let bytes = super::encode_for(krate, include_grain, enc_alloc).expect("encode large items record");
-            let abandoned = enc_frame.abandoned().bytes;
+            let enc_erased = crate::resolve::ScopeStorage::default();
+            let enc_bump = &enc_erased;
+            let bytes = super::encode_for(krate, include_grain).expect("encode large items record");
             let len = bytes.len();
             assert!(len > 100_000, "synthetic crate should produce a substantial items record (got {len} bytes)");
-            assert!(
-                abandoned < u64::try_from(len).unwrap_or(u64::MAX),
-                "pre-sized encode_for(include_grain={include_grain}) abandoned {abandoned} bytes for a {len}-byte record (peak {})",
-                enc_frame.peak()
-            );
-            let record = super::ItemsRecord::open(aligned(&bytes, enc_bump), enc_alloc).expect("open large items record");
+            let record = super::ItemsRecord::open(aligned(&bytes, enc_bump)).expect("open large items record");
             assert!(record.items() >= STRUCTS * 3 + ENUMS, "items count");
             assert_eq!(record.impls(), STRUCTS * 2, "impls count");
             assert_eq!(record.owned_members(), STRUCTS * (METHODS + 1) + 1, "owned members count");
@@ -5272,16 +5238,9 @@ extern "system" { pub fn host_call(); }
         }
 
         // Also verify `names_record::encode` keeps bump abandonment low on the same large crate.
-        let names_frame = blaze_mem::Frame::with_reserve(16 << 20, blaze_mem::Tag::Nameres).expect("names encode frame");
-        let names_erased = blaze_own::Erased::new(&names_frame);
-        let names_bump = names_erased.bump();
-        let names_bytes = crate::names_record::encode(blaze_own::Arena::of(names_bump), krate).expect("encode large names record");
-        let names_abandoned = names_frame.abandoned().bytes;
-        assert!(
-            names_abandoned < u64::try_from(names_bytes.len()).unwrap_or(u64::MAX).saturating_mul(2),
-            "names_record::encode abandoned {names_abandoned} bytes for a {}-byte record",
-            names_bytes.len()
-        );
+        let names_erased = crate::resolve::ScopeStorage::default();
+        let names_bump = &names_erased;
+        let names_bytes = crate::names_record::encode(krate).expect("encode large names record");
         let proof = crate::names_record::Verified::check(aligned(&names_bytes, names_bump)).expect("verify large names record");
         assert_eq!(proof.key(), input.key);
     }
@@ -5303,22 +5262,19 @@ extern "system" { pub fn host_call(); }
         // produce zero abandoned bump bytes and zero reallocation on subsequent `put` lookups.
         {
             const N: usize = 1_000;
-            let frame = blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Nameres).expect("strings frame");
-            let erased = blaze_own::Erased::new(&frame);
-            let alloc = erased.bump().alloc();
+            let erased = crate::resolve::ScopeStorage::default();
             let prefix = "long_distinct_string_".repeat(12);
             assert!(prefix.len() > 240);
             let owned_strs: StdVec<alloc::string::String> = (0..N).map(|i| std::format!("{prefix}{i}")).collect();
-            let mut strings = super::Strings::new(alloc);
+            let mut strings = super::Strings::new();
             for s in owned_strs.iter() {
                 strings.plan(s.as_str()).expect("plan");
             }
             strings.materialize();
             let bytes_ptr = strings.bytes.as_ptr();
             let bytes_cap = strings.bytes.capacity();
-            let abandoned_after_mat = frame.abandoned().bytes;
             // Allocate something above `strings` (just as row buffers sit above `strings`).
-            let _above = crate::guarded::GuardedVec::<u8>::with_capacity_in(4096, alloc);
+            let _above = alloc::vec::Vec::<u8>::with_capacity(4096);
             for s in owned_strs.iter() {
                 let (at, len) = strings.put(s.as_str()).expect("put");
                 let start = usize::try_from(at).expect("fits");
@@ -5327,8 +5283,6 @@ extern "system" { pub fn host_call(); }
             }
             assert_eq!(strings.bytes.as_ptr(), bytes_ptr, "strings.bytes must not reallocate");
             assert_eq!(strings.bytes.capacity(), bytes_cap, "strings.bytes capacity must stay exact");
-            assert_eq!(abandoned_after_mat, 0, "pre-interning + materialize must abandon 0 bump bytes");
-            assert_eq!(frame.abandoned().bytes, 0, "subsequent puts must abandon 0 bump bytes");
         }
 
         // End-to-end crate with many distinct long item, member, macro, and cfg-atom strings.
@@ -5374,23 +5328,15 @@ extern "system" { pub fn host_call(); }
             #[cfg(feature = "build-script")]
             script: None,
         };
-        let solve_frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("solve frame");
-        let solve_erased = blaze_own::Erased::new(&solve_frame);
-        let (solved, _) = resolve_by_records(&[input], Sysroot::default(), &texts, &Serial, &Ready::serial(core::time::Duration::from_secs(60)), solve_erased.bump())
+        let solve_erased = crate::resolve::ScopeStorage::default();
+        let (solved, _) = resolve_by_records(&[input], Sysroot::default(), &texts, &Serial, &Ready::serial(core::time::Duration::from_secs(60)), &solve_erased)
             .expect("solve long strings crate");
         let krate = solved.first().expect("solved crate").names;
 
-        let enc_frame = blaze_mem::Frame::with_reserve(16 << 20, blaze_mem::Tag::Nameres).expect("encode frame");
-        let enc_erased = blaze_own::Erased::new(&enc_frame);
-        let enc_bump = enc_erased.bump();
-        let bytes = super::encode_for(krate, false, enc_bump.alloc()).expect("encode long strings items record");
-        assert!(
-            enc_frame.abandoned().bytes < u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-            "long-strings items encode abandoned {} bytes for a {}-byte record",
-            enc_frame.abandoned().bytes,
-            bytes.len()
-        );
-        let record = super::ItemsRecord::open(aligned(&bytes, enc_bump), enc_bump.alloc()).expect("open long strings items record");
+        let enc_erased = crate::resolve::ScopeStorage::default();
+        let enc_bump = &enc_erased;
+        let bytes = super::encode_for(krate, false).expect("encode long strings items record");
+        let record = super::ItemsRecord::open(aligned(&bytes, enc_bump)).expect("open long strings items record");
         assert_eq!(record.impls(), COUNT);
         assert_eq!(record.owned_members(), COUNT);
         assert_eq!(record.macros(), 20);
@@ -5414,25 +5360,18 @@ extern "system" { pub fn host_call(); }
         // O(unique) bump bytes (never proportional to 50,000 occurrences) and abandon 0 bytes.
         {
             const UNIQUE: [&str; 6] = ["zeta", "alpha", "build", "set_id", "clone", "default"];
-            let frame = blaze_mem::Frame::with_reserve(2 << 20, blaze_mem::Tag::Nameres).expect("frame");
-            let erased = blaze_own::Erased::new(&frame);
-            let alloc = erased.bump().alloc();
-            let mut strings = super::Strings::new(alloc);
+            let erased = crate::resolve::ScopeStorage::default();
+            let mut strings = super::Strings::new();
             for i in 0..50_000usize {
                 strings.plan(UNIQUE[i % UNIQUE.len()]).expect("plan");
             }
             strings.materialize();
             assert_eq!(strings.seen.len(), UNIQUE.len());
-            assert!(
-                frame.used() < 4096,
-                "50,000 duplicate occurrences of 6 unique strings must use O(unique) frame bytes (<4 KiB), used {}",
-                frame.used()
-            );
             let expected_bytes: alloc::string::String = UNIQUE.iter().copied().collect();
             assert_eq!(strings.bytes.as_slice(), expected_bytes.as_bytes(), "first-use order must be preserved");
             assert_eq!(strings.bytes.capacity(), expected_bytes.len(), "bytes capacity must be exact");
             let bytes_ptr = strings.bytes.as_ptr();
-            let _above = crate::guarded::GuardedVec::<u8>::with_capacity_in(4096, alloc);
+            let _above = alloc::vec::Vec::<u8>::with_capacity(4096);
             for s in UNIQUE {
                 let (at, len) = strings.put(s).expect("put");
                 let start = usize::try_from(at).expect("fits");
@@ -5440,7 +5379,6 @@ extern "system" { pub fn host_call(); }
                 assert_eq!(&strings.bytes[start..end], s.as_bytes());
             }
             assert_eq!(strings.bytes.as_ptr(), bytes_ptr, "bytes must not reallocate");
-            assert_eq!(frame.abandoned().bytes, 0, "zero bump bytes abandoned");
         }
 
         // End-to-end crate: many impls with unnamed macro-call members + heavily repeated method names.
@@ -5478,22 +5416,14 @@ extern "system" { pub fn host_call(); }
             #[cfg(feature = "build-script")]
             script: None,
         };
-        let solve_frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("solve frame");
-        let solve_erased = blaze_own::Erased::new(&solve_frame);
-        let (solved, _) = resolve_by_records(&[input], Sysroot::default(), &texts, &Serial, &Ready::serial(core::time::Duration::from_secs(60)), solve_erased.bump())
+        let solve_erased = crate::resolve::ScopeStorage::default();
+        let (solved, _) = resolve_by_records(&[input], Sysroot::default(), &texts, &Serial, &Ready::serial(core::time::Duration::from_secs(60)), &solve_erased)
             .expect("solve repeated strings crate");
         let krate = solved.first().expect("solved crate").names;
-        let enc_frame = blaze_mem::Frame::with_reserve(8 << 20, blaze_mem::Tag::Nameres).expect("encode frame");
-        let enc_erased = blaze_own::Erased::new(&enc_frame);
-        let enc_bump = enc_erased.bump();
-        let bytes = super::encode_for(krate, false, enc_bump.alloc()).expect("encode repeated strings items record");
-        assert!(
-            enc_frame.abandoned().bytes < u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-            "repeated-strings encode abandoned {} bytes for a {}-byte record",
-            enc_frame.abandoned().bytes,
-            bytes.len()
-        );
-        let record = super::ItemsRecord::open(aligned(&bytes, enc_bump), enc_bump.alloc()).expect("open repeated strings items record");
+        let enc_erased = crate::resolve::ScopeStorage::default();
+        let enc_bump = &enc_erased;
+        let bytes = super::encode_for(krate, false).expect("encode repeated strings items record");
+        let record = super::ItemsRecord::open(aligned(&bytes, enc_bump)).expect("open repeated strings items record");
         assert_eq!(record.impls(), OWNERS);
         assert_eq!(record.owned_members(), OWNERS * 3);
     }

@@ -15,10 +15,7 @@
 //! blaze-scope test a_member_finds_its_owner_in_one_search`:
 //! `test tests::items_owners::a_member_finds_its_owner_in_one_search ... ok`.
 
-use blaze_own::blaze_int::idx;
 use blaze_id::ItemKey;
-use crate::guarded::GuardedVec;
-use blaze_own::Alloc;
 use blaze_surface::ItemKind;
 
 use super::entry::{Texts, input};
@@ -28,6 +25,7 @@ use crate::items_record::owners::{F_OWNED_AT, OWNED_ROW};
 use crate::items_record::{ItemsRecord, ItemsRecordError, LoadItems, RecordItems, encode};
 use crate::resolve::aligned;
 use crate::task::Serial;
+use alloc::vec::Vec;
 
 const WAIT: core::time::Duration = core::time::Duration::from_secs(60);
 const PATH: &str = "/k0/lib.rs";
@@ -50,7 +48,7 @@ impl LoadItems<'static> for Kept {
 
     fn file(&self, krate: usize, path: crate::package_path::PackagePath<'_>) -> Option<&'static str> {
         // The crate's package is at `/` (entry.rs `input`): its record holds `k0/lib.rs`.
-        (krate == 0 && path.in_package("/", Alloc::global()).as_deref() == Some(PATH)).then_some(TEXT)
+        (krate == 0 && path.in_package("/").as_deref() == Some(PATH)).then_some(TEXT)
     }
 
     fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'static str> {
@@ -60,8 +58,8 @@ impl LoadItems<'static> for Kept {
 
 /// Every named member of every trait and impl of `record`, from the owners' member lists:
 /// (member key, owner key, name), in owner then declaration order.
-fn listed(record: &ItemsRecord<'static>) -> GuardedVec<'static, (ItemKey, ItemKey, &'static str)> {
-    let mut out = GuardedVec::new_in(Alloc::global());
+fn listed(record: &ItemsRecord<'static>) -> Vec<(ItemKey, ItemKey, &'static str)> {
+    let mut out = Vec::new();
     for i in 0..record.items() {
         let row = record.item_at(i).unwrap_or_else(|e| panic!("item row {i}: {e:?}")).unwrap_or_else(|| panic!("no item row {i}"));
         if !matches!(row.kind, ItemKind::Trait | ItemKind::Impl) {
@@ -80,20 +78,19 @@ fn listed(record: &ItemsRecord<'static>) -> GuardedVec<'static, (ItemKey, ItemKe
 
 /// `bytes` with the u32 at `at` set to `value`, aligned as a record is read.
 fn with_u32(bytes: &[u8], at: usize, value: u32) -> &'static [u8] {
-    let mut copy = GuardedVec::from_slice_in(bytes, Alloc::global());
+    let mut copy = <[_]>::to_vec(bytes);
     copy[at..at + 4].copy_from_slice(&value.to_le_bytes());
-    aligned(&copy, super::SyncFrame::leaked())
+    aligned(&copy, crate::tests::retained())
 }
 
 #[test]
 fn a_member_finds_its_owner_in_one_search() {
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("k0", PATH, &[])];
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
     let names = solved[0].names;
-    let a = encode(names, g).unwrap_or_else(|e| panic!("encode: {e:?}"));
-    let b = encode(names, g).unwrap_or_else(|e| panic!("encode again: {e:?}"));
+    let a = encode(names).unwrap_or_else(|e| panic!("encode: {e:?}"));
+    let b = encode(names).unwrap_or_else(|e| panic!("encode again: {e:?}"));
     assert!(a == b, "the record encodes to different bytes twice");
     let bytes: &'static [u8] = aligned(&a, bump);
     let record = super::items_record::one_file(bytes, names.files[0].text, bump);
@@ -122,13 +119,13 @@ fn a_member_finds_its_owner_in_one_search() {
     }
 
     // PLANTED BUG 1: the section's first row names another owner's row.
-    let at = (u32::from_le_bytes(bytes[8 + 4 * F_OWNED_AT..][..4].try_into().expect("four bytes")) as usize);
+    let at = u32::from_le_bytes(bytes[8 + 4 * F_OWNED_AT..][..4].try_into().expect("four bytes")) as usize;
     assert!(at % 16 == 0 && at + members.len() * OWNED_ROW <= bytes.len(), "the section at {at} lies in the record's {} bytes", bytes.len());
     let first: ItemKey = record.owned_key_at(0).unwrap_or_else(|e| panic!("first owned key: {e:?}")).unwrap_or_else(|| panic!("no first owned row"));
     let (_, true_owner, first_name) = *members.iter().find(|m| m.0 == first).unwrap_or_else(|| panic!("the section's first key {first:?} is no listed member"));
     let owner_row = u32::from_le_bytes(bytes[at..][..4].try_into().expect("four bytes"));
     let other_owner = if owner_row == 0 { 1 } else { 0 };
-    let planted = ItemsRecord::open(with_u32(bytes, at, other_owner), g).unwrap_or_else(|e| panic!("open the planted record: {e:?}"));
+    let planted = ItemsRecord::open(with_u32(bytes, at, other_owner)).unwrap_or_else(|e| panic!("open the planted record: {e:?}"));
     let got = planted.member_owner(first).unwrap_or_else(|e| panic!("the planted owner of `{first_name}`: {e:?}"));
     assert!(got.map_or(false, |(owner, name)| owner != true_owner && name == first_name), "planted bug 1 (another owner's row) was not caught: `{first_name}` answers {got:?}, its owner is {true_owner:?}");
 
@@ -137,10 +134,10 @@ fn a_member_finds_its_owner_in_one_search() {
     // out-of-range member row is refused by name.
     let member_row = u32::from_le_bytes(bytes[at + 4..][..4].try_into().expect("four bytes"));
     let other_member = if member_row == 0 { 1 } else { 0 };
-    let planted = ItemsRecord::open(with_u32(bytes, at + 4, other_member), g).unwrap_or_else(|e| panic!("open the second planted record: {e:?}"));
+    let planted = ItemsRecord::open(with_u32(bytes, at + 4, other_member)).unwrap_or_else(|e| panic!("open the second planted record: {e:?}"));
     let got = planted.member_owner(first);
     assert!(matches!(got, Ok(None)), "planted bug 2a (another member's row) was not caught: {got:?}");
-    let planted_oob = ItemsRecord::open(with_u32(bytes, at + 4, u32::MAX), g).unwrap_or_else(|e| panic!("open the third planted record: {e:?}"));
+    let planted_oob = ItemsRecord::open(with_u32(bytes, at + 4, u32::MAX)).unwrap_or_else(|e| panic!("open the third planted record: {e:?}"));
     let got_oob = planted_oob.member_owner(first);
     assert!(
         matches!(got_oob, Err(ItemsRecordError::Short { what: "a member owner's member row", .. })),

@@ -61,7 +61,7 @@ static TEXTS: Texts = Texts(&[&[("/user/lib.rs", USER)], &[("/macros/lib.rs", MA
 
 /// The root's macro errors, as (path, why), sorted.
 fn macro_errors(names: &CrateNames<'_>) -> Vec<(String, Unresolved)> {
-    let errors = &names.done.get(&names.root).expect("the root is done").scope.0.errors;
+    let errors = &names.done.get(&names.root).expect("the root is done").scope.errors;
     let mut out: Vec<(String, Unresolved)> = errors
         .iter()
         .filter_map(|e| match e {
@@ -87,12 +87,11 @@ fn macro_errors(names: &CrateNames<'_>) -> Vec<(String, Unresolved)> {
 /// refused WrongMacroKind again (two `pin_project` errors).
 #[test]
 fn an_attribute_macro_after_a_derive_takes_its_item() {
-    let alloc = blaze_own::testing::heap().alloc();
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
     let names = resolved(&crates, &TEXTS);
     let user = names.krate(0);
-    let decls = &user.decls.get(&user.root).expect("the root is lowered").1.0;
+    let decls = &user.decls.get(&user.root).expect("the root is lowered").1;
     let takers: Vec<_> = decls
         .calls
         .iter()
@@ -110,7 +109,7 @@ fn an_attribute_macro_after_a_derive_takes_its_item() {
 
     // End to end: the macro's input as the driver cuts it (resolve.rs `expand_decls`' attribute
     // walk, blaze-expand's `ItemAttrs::attr_call`) holds no `#[derive(..)]` and not the attribute.
-    let stream = blaze_expand::lex(input_text, crate::Edition::E2021, alloc).unwrap_or_else(|e| panic!("the input lexes: {e:?}"));
+    let stream = blaze_expand::lex(input_text, crate::Edition::E2021).unwrap_or_else(|e| panic!("the input lexes: {e:?}"));
     let mut walk = blaze_expand::ItemAttrs::new(stream);
     let attr = match walk.next(&mut |_, _| Ok::<bool, core::convert::Infallible>(false)) {
         Ok(blaze_expand::NextAttr::Call { path, attr }) if path.as_str() == "pin_project" => attr,
@@ -163,7 +162,7 @@ fn a_derive_after_an_attribute_macro_is_refused() {
     let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
     let names = resolved(&crates, &LATE_TEXTS);
     let user = names.krate(0);
-    let decls = &user.decls.get(&user.root).expect("the root is lowered").1.0;
+    let decls = &user.decls.get(&user.root).expect("the root is lowered").1;
     let roles: Vec<(String, CallRole)> = decls
         .calls
         .iter()

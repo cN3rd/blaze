@@ -4,7 +4,6 @@
 //! a reference and two numbers.
 
 use blaze_id::ItemKey;
-use blaze_own::blaze_int::idx;
 use blaze_surface::{ItemIndex, ItemKind};
 
 use super::{

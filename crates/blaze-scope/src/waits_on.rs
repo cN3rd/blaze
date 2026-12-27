@@ -26,11 +26,8 @@
 //!
 //! [`error_record`]: crate::crate_scope::error_record
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashMap;
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::{CallRole, CallShape, CrateRootBuilder, DefKind, Namespace, Path, PathKind, Rename, ScopeBuilder, ScopeError, Unresolved, UseForm, UseSite};
 
@@ -59,16 +56,15 @@ pub struct WaitsOn<'c, 'a> {
     names: &'c CrateNames<'a>,
     failed: &'c [FailedDep<'c>],
     /// A module every name of which waits (a glob of it failed so), and on which crate.
-    whole: HashMap<ItemKey, &'c str, foldhash::fast::FixedState, Alloc<'c>>,
+    whole: HashMap<ItemKey, &'c str, foldhash::fast::FixedState>,
     /// One name of a module that waits (a named import of it failed so).
-    named: HashMap<(ItemKey, &'a str), &'c str, foldhash::fast::FixedState, Alloc<'c>>,
+    named: HashMap<(ItemKey, &'a str), &'c str, foldhash::fast::FixedState>,
     /// Macro calls that belong to an item (`decl.item == Some(idx)`): maps `call -> (fragment, shape, role, item)`.
-    call_items: HashMap<ItemKey, (ItemKey, CallShape, CallRole, u32), foldhash::fast::FixedState, Alloc<'c>>,
+    call_items: HashMap<ItemKey, (ItemKey, CallShape, CallRole, u32), foldhash::fast::FixedState>,
     /// Items `(fragment, item)` on which a `#[derive(...)]` macro failed on a waited crate:
     /// single-segment helper / after-derive attributes on those items wait on that crate too
     /// (since the derive never resolved to register its `attributes(...)` helpers).
-    waited_derive_items: HashMap<(ItemKey, u32), &'c str, foldhash::fast::FixedState, Alloc<'c>>,
-    alloc: Alloc<'c>,
+    waited_derive_items: HashMap<(ItemKey, u32), &'c str, foldhash::fast::FixedState>,
 }
 
 impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
@@ -76,27 +72,27 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
     /// whose cause waits marks its module (a glob) or its name (a named import), until no more
     /// is marked: a mark only ever adds, and of two crates a mark could name the lesser name is
     /// kept, so the marks are the same in any map order (rule 25).
-    pub fn of(names: &'c CrateNames<'a>, failed: &'c [FailedDep<'c>], alloc: Alloc<'c>) -> WaitsOn<'c, 'a> {
+    pub fn of(names: &'c CrateNames<'a>, failed: &'c [FailedDep<'c>]) -> WaitsOn<'c, 'a> {
         let mut w = WaitsOn {
             names,
             failed,
-            whole: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            named: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            call_items: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            waited_derive_items: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            alloc,
+            whole: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            named: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            call_items: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            waited_derive_items: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+
         };
         if failed.is_empty() {
             return w;
         }
         // Each pass marks at least one more or ends; there are no more marks than errors.
-        let most = names.done.values().fold(1usize, |n, r| n.saturating_add(r.scope.0.errors.len()));
+        let most = names.done.values().fold(1usize, |n, r| n.saturating_add(r.scope.errors.len()));
         for _ in 0..most {
             let mut grew = false;
             for (&module, r) in names.done.iter() {
-                for error in r.scope.0.errors.iter() {
+                for error in r.scope.errors.iter() {
                     let ScopeError::Import { site, path, segment, why } = error else { continue };
-                    let Some(krate) = w.cause(module, path, ((*segment) as usize), *why) else { continue };
+                    let Some(krate) = w.cause(module, path, (*segment) as usize, *why) else { continue };
                     match w.form(module, *site) {
                         Some(UseForm::Glob) => grew |= keep_least(&mut w.whole, module, krate),
                         Some(UseForm::Named { rename, .. }) => {
@@ -121,9 +117,9 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
         // Index item-attached macro calls (`derive`, `AfterDerive`, `Keep`, and variant/field
         // helper checks) so an unresolved single-segment helper attribute on an item with a
         // waited derive is attributed to that failed dependency instead of a fake `not found`.
-        let mut keep_calls: HashMap<(ItemKey, u32), ItemKey, foldhash::fast::FixedState, Alloc<'c>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut keep_calls: HashMap<(ItemKey, u32), ItemKey, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
         for (&module, (_, decls)) in names.decls.iter() {
-            for decl in decls.0.calls.iter() {
+            for decl in decls.calls.iter() {
                 if let Some(item) = decl.item {
                     w.call_items.insert(decl.call, (module, decl.kind, decl.role, item));
                     if decl.role == CallRole::Keep {
@@ -144,10 +140,10 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
             }
         }
         for (&module, r) in names.done.iter() {
-            for error in r.scope.0.errors.iter() {
+            for error in r.scope.errors.iter() {
                 let ScopeError::Macro { call, path, segment, why } = error else { continue };
                 let Some(&(fragment, CallShape::Derive, _, item)) = w.call_items.get(call) else { continue };
-                let Some(krate) = w.cause(module, path, ((*segment) as usize), *why) else { continue };
+                let Some(krate) = w.cause(module, path, (*segment) as usize, *why) else { continue };
                 keep_least(&mut w.waited_derive_items, (fragment, item), krate);
                 // Propagate across multi-stage `Keep` expansions of the same derived item (Rule 18 bound).
                 let mut cur_frag = fragment;
@@ -175,11 +171,11 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
 
     /// The failed crate `error`, a scope error of `module`, waits on; `None`: the error stands
     /// as the resolver gave it.
-    pub fn waits_on(&self, module: ItemKey, error: &ScopeError<&'a str, Path<'_, &'a str>>) -> Option<&'c str> {
+    pub fn waits_on(&self, module: ItemKey, error: &ScopeError<&'a str, Path<&'a str>>) -> Option<&'c str> {
         match error {
-            ScopeError::Import { path, segment, why, .. } => self.cause(module, path, ((*segment) as usize), *why),
+            ScopeError::Import { path, segment, why, .. } => self.cause(module, path, (*segment) as usize, *why),
             ScopeError::Macro { call, path, segment, why } => {
-                if let Some(krate) = self.cause(module, path, ((*segment) as usize), *why) {
+                if let Some(krate) = self.cause(module, path, (*segment) as usize, *why) {
                     return Some(krate);
                 }
                 if *why == Unresolved::NotFound
@@ -208,7 +204,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
 
     /// Why `path`, written in `module`, failing at `segment` for `why`, is unknown: the failed
     /// crate the scope it looked in waits on.
-    fn cause(&self, module: ItemKey, path: &Path<'_, &'a str>, segment: usize, why: Unresolved) -> Option<&'c str> {
+    fn cause(&self, module: ItemKey, path: &Path<&'a str>, segment: usize, why: Unresolved) -> Option<&'c str> {
         if why != Unresolved::NotFound {
             return None;
         }
@@ -230,7 +226,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
             }
         } else {
             let prefix = Written { kind: path.kind, segments: segments.get(..segment)? };
-            match names::path(&OneCrate(self.names), module, Namespace::Types, prefix, self.alloc) {
+            match names::path(&OneCrate(self.names), module, Namespace::Types, prefix) {
                 Ok(found) if found.consumed == segment => {
                     if let Some(dep) = self.failed_of(found.def.key) {
                         return Some(dep.name);
@@ -248,12 +244,12 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
                 Err(_) => return None,
             }
         };
-        { let alloc = self.alloc; self.module_waits(searched, name, alloc) }
+        {  self.module_waits(searched, name) }
     }
 
     /// Whether `name` looked up in `module` waits: the module, or one its globs reach in this
     /// crate, is a failed crate's or is marked. The least crate name of all that are found.
-    fn module_waits(&self, module: ItemKey, name: &'a str, alloc: Alloc<'_>) -> Option<&'c str> {
+    fn module_waits(&self, module: ItemKey, name: &'a str) -> Option<&'c str> {
         let mut stack = Vec::new();
         let mut seen = Vec::new();
         stack.push(module);
@@ -272,7 +268,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
                 continue;
             }
             if let Some(r) = self.names.done.get(&m) {
-                stack.extend(r.scope.0.globs.iter().map(|edge| edge.source.key));
+                stack.extend(r.scope.globs.iter().map(|edge| edge.source.key));
             }
         }
         found
@@ -286,15 +282,15 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
     /// The form of the `use` at `site` of `module`: a glob or a named import.
     fn form(&self, module: ItemKey, site: UseSite) -> Option<UseForm<&'a str>> {
         let uses = match site.expansion {
-            None => &self.names.decls.get(&module)?.1.0.uses,
+            None => &self.names.decls.get(&module)?.1.uses,
             Some(call) => &self.names.expansions.get(&call)?.decls()?.uses,
         };
-        uses.get((site.index as usize)).map(|it| it.leaf)
+        uses.get(site.index as usize).map(|it| it.leaf)
     }
 }
 
 /// `krate` as what `key` waits on, unless a lesser name is kept already; whether it changed.
-fn keep_least<'s, K: Eq + core::hash::Hash>(marks: &mut HashMap<K, &'s str, foldhash::fast::FixedState, Alloc<'_>>, key: K, krate: &'s str) -> bool {
+fn keep_least<'s, K: Eq + core::hash::Hash>(marks: &mut HashMap<K, &'s str, foldhash::fast::FixedState>, key: K, krate: &'s str) -> bool {
     match marks.get(&key) {
         Some(kept) if *kept <= krate => false,
         Some(_) | None => {
@@ -316,28 +312,28 @@ impl OneCrate<'_, '_> {
 
 impl<'c, 'a: 'c> World<&'a str> for OneCrate<'c, 'a> {
     type Scope<'w>
-        = &'w ScopeBuilder<'a, &'a str>
+        = &'w ScopeBuilder<&'a str>
     where
         Self: 'w;
     type Root<'w>
-        = &'w CrateRootBuilder<'a, &'a str>
+        = &'w CrateRootBuilder<&'a str>
     where
         Self: 'w;
 
-    fn scope(&self, module: ItemKey) -> Option<&ScopeBuilder<'a, &'a str>> {
-        self.0.done.get(&module).map(|r| &r.scope.0)
+    fn scope(&self, module: ItemKey) -> Option<&ScopeBuilder<&'a str>> {
+        self.0.done.get(&module).map(|r| &r.scope)
     }
 
     fn chain(&self, module: ItemKey) -> Option<&[ItemKey]> {
         self.0.chains.get(&module).map(|c| c.as_slice())
     }
 
-    fn root_of(&self, key: ItemKey) -> Option<&CrateRootBuilder<'a, &'a str>> {
-        self.own(key).then_some(&self.0.crate_root.0)
+    fn root_of(&self, key: ItemKey) -> Option<&CrateRootBuilder<&'a str>> {
+        self.own(key).then_some(&self.0.crate_root)
     }
 
-    fn root(&self, krate: CrateItemKey) -> Option<&CrateRootBuilder<'a, &'a str>> {
-        (krate.prefix() == self.0.key.prefix()).then_some(&self.0.crate_root.0)
+    fn root(&self, krate: CrateItemKey) -> Option<&CrateRootBuilder<&'a str>> {
+        (krate.prefix() == self.0.key.prefix()).then_some(&self.0.crate_root)
     }
 
     /// Not asked of the enums: a prefix through an enum is not a module's scope.

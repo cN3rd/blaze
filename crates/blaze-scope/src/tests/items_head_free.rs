@@ -26,9 +26,7 @@
 //! `test tests::items_head_free::a_type_only_edit_leaves_every_row_fact_equal ... ok` and
 //! `test tests::items_head_free::a_type_only_edit_is_fresh_through_the_old_record ... ok`.
 
-use blaze_own::blaze_int::idx;
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::Alloc;
 
 use super::entry::{Texts, input};
 use crate::crate_scope::{Ready, resolve_by_records};
@@ -80,12 +78,11 @@ enum Fact<'a> {
 
 /// The crate of one file solved over `texts`, its items record encoded and opened.
 fn record_of(texts: &'static Texts) -> (ItemsRecord<'static>, &'static [u8], CrateItemKey) {
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("k0", PATH, &[])];
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
     let names = solved[0].names;
-    let bytes = encode(names, g).unwrap_or_else(|e| panic!("encode: {e:?}"));
+    let bytes = encode(names).unwrap_or_else(|e| panic!("encode: {e:?}"));
     let bytes: &'static [u8] = aligned(&bytes, bump);
     (super::items_record::one_file(bytes, names.files[0].text, bump), bytes, names.key)
 }
@@ -129,13 +126,13 @@ fn facts<'a>(record: &ItemsRecord<'a>) -> std::vec::Vec<Fact<'a>> {
 /// in `text`'s outline), the fact the grain row held before the ruling.
 fn facts_with_head<'a>(record: &ItemsRecord<'a>, text: &str) -> std::vec::Vec<Fact<'a>> {
     let mut out = facts(record);
-    let outline = blaze_zir::file_items::outline(text, record.edition(), Alloc::global());
+    let outline = blaze_zir::file_items::outline(text, record.edition());
     for i in 0..record.items() {
         let row = record.item_at(i).expect("read item row").unwrap_or_else(|| panic!("no item row {i}"));
         if row.text.is_none() {
             continue;
         }
-        let Some(item) = outline.items().get((row.outline.0 as usize)) else { continue };
+        let Some(item) = outline.items().get(row.outline.0 as usize) else { continue };
         out.push(Fact::Head { key: row.key, head: blaze_zir::file_items::head_of(item) });
     }
     out
@@ -174,7 +171,7 @@ impl LoadItems<'static> for Today {
     }
 
     fn file(&self, krate: usize, path: crate::package_path::PackagePath<'_>) -> Option<&'static str> {
-        (krate == 0 && path.in_package("/", Alloc::global()).as_deref() == Some(PATH)).then_some(self.text)
+        (krate == 0 && path.in_package("/").as_deref() == Some(PATH)).then_some(self.text)
     }
 
     fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'static str> {
@@ -189,7 +186,7 @@ fn a_type_only_edit_is_fresh_through_the_old_record() {
     static BASE_TEXTS: Texts = Texts(&BASE_CRATES);
     let (base, bytes, krate) = record_of(&BASE_TEXTS);
     for (what, _, text, touched) in VARIANTS.iter() {
-        let read = RecordItems::new(&[krate], Today { record: bytes, text }, super::SyncFrame::leaked());
+        let read = RecordItems::new(&[krate], Today { record: bytes, text }, crate::tests::retained());
         for name in touched.iter() {
             let key = (0..base.items())
                 .find_map(|i| base.item_at(i).expect("read item row").filter(|row| row.name == Some(*name)).map(|row| row.key))

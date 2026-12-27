@@ -25,13 +25,13 @@ const WAIT: core::time::Duration = core::time::Duration::from_secs(60);
 
 /// The attribute calls of `names`' root named `path`, by call.
 fn attr_calls(names: &CrateNames<'_>, path: &str) -> Vec<ItemKey> {
-    let decls = &names.decls.get(&names.root).expect("the root is lowered").1.0;
+    let decls = &names.decls.get(&names.root).expect("the root is lowered").1;
     decls.calls.iter().filter(|c| c.kind == CallShape::Attr && c.path.segments.join("::") == path).map(|c| c.call).collect()
 }
 
 /// The root's macro errors, as (path, why), sorted.
 fn macro_errors(names: &CrateNames<'_>) -> Vec<(String, Unresolved)> {
-    let errors = &names.done.get(&names.root).expect("the root is done").scope.0.errors;
+    let errors = &names.done.get(&names.root).expect("the root is done").scope.errors;
     let mut out: Vec<(String, Unresolved)> = errors
         .iter()
         .filter_map(|e| match e {
@@ -86,17 +86,15 @@ static TEXTS: Texts = Texts(&[&[("/user/lib.rs", USER)], &[("/dep/lib.rs", DEP)]
 /// `BuiltinDerive`) the `#[default]` of `Right` fails NotFound too (two `default` errors).
 #[test]
 fn a_built_in_derive_s_helper_is_inert_on_its_item_alone_through_the_records() {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let (all, _) = resolve_by_records(&crates, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump)
         .unwrap_or_else(|e| panic!("by records: {e:?}"));
 
     // The record keeps the library's helper list.
-    let dep = read_record(aligned(&all[1].record, bump), alloc).unwrap_or_else(|e| panic!("dep's record reads: {e:?}"));
-    let bodies: Vec<(&str, MacroBody<'_>)> = crate::resolve::by_item_key(&dep.macros, alloc).into_iter().map(|(_, m)| (m.name, m.body)).collect();
+    let dep = read_record(aligned(&all[1].record, bump)).unwrap_or_else(|e| panic!("dep's record reads: {e:?}"));
+    let bodies: Vec<(&str, MacroBody<'_>)> = crate::resolve::by_item_key(&dep.macros).into_iter().map(|(_, m)| (m.name, m.body)).collect();
     assert!(
         bodies.iter().any(|(name, body)| *name == "Default" && matches!(body, MacroBody::BuiltinDerive { helpers: "default" })),
         "`Default`'s helpers are in dep's record: {bodies:?}"

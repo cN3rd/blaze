@@ -18,9 +18,7 @@
 //! blaze-scope test an_edit_voids_only_the_items_it_touches`:
 //! `test tests::items_grain::an_edit_voids_only_the_items_it_touches ... ok`.
 
-use blaze_own::blaze_int::idx;
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::Alloc;
 
 use super::entry::{Texts, input};
 use crate::crate_scope::{Ready, resolve_by_records};
@@ -58,7 +56,7 @@ impl LoadItems<'static> for Now {
 
     fn file(&self, krate: usize, path: crate::package_path::PackagePath<'_>) -> Option<&'static str> {
         // The crate's package is at `/` (entry.rs `input`): its record holds `k0/lib.rs`.
-        (krate == 0 && path.in_package("/", Alloc::global()).as_deref() == Some(PATH)).then_some(self.text)
+        (krate == 0 && path.in_package("/").as_deref() == Some(PATH)).then_some(self.text)
     }
 
     fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'static str> {
@@ -68,7 +66,7 @@ impl LoadItems<'static> for Now {
 
 /// `key`'s row against `text`, through a reader that has checked nothing yet.
 fn now(before: &ItemsRecord<'_>, record: &'static [u8], krate: CrateItemKey, text: &'static str, key: ItemKey) -> ItemNow<'static> {
-    let read = RecordItems::new(&[krate], Now { record, text }, super::SyncFrame::leaked());
+    let read = RecordItems::new(&[krate], Now { record, text }, crate::tests::retained());
     read.item_now_since(key, before).unwrap_or_else(|e| panic!("item {key:?} against today's text: {e:?}")).unwrap_or_else(|| panic!("no row for item {key:?}"))
 }
 
@@ -101,13 +99,12 @@ fn fresh(what: &str, got: ItemNow<'static>, was: &ItemRow<'static>, want: &str, 
 /// The property of the module docs, steps 1 to 4.
 #[test]
 fn an_edit_voids_only_the_items_it_touches() {
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("k0", PATH, &[])];
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
     let names = solved[0].names;
-    let a = encode(names, g).unwrap_or_else(|e| panic!("encode: {e:?}"));
-    let b = encode(names, g).unwrap_or_else(|e| panic!("encode again: {e:?}"));
+    let a = encode(names).unwrap_or_else(|e| panic!("encode: {e:?}"));
+    let b = encode(names).unwrap_or_else(|e| panic!("encode again: {e:?}"));
     assert!(a == b, "the record encodes to different bytes twice");
     let bytes = aligned(&a, bump);
     let original = RecordItems::new(&[names.key], Now { record: bytes, text: BEFORE }, bump);
@@ -133,7 +130,7 @@ fn an_edit_voids_only_the_items_it_touches() {
     // 2. `g`'s body edited.
     fresh("`f` after `g`'s body edit", now(record, bytes, names.key, G_BODY, f), &was_f, F_TEXT, false);
     fresh("`g` after its body edit", now(record, bytes, names.key, G_BODY, gk), &was_g, "fn g() -> u8 { 2 }", true);
-    let outline = blaze_zir::file_items::outline(G_BODY, record.edition(), g);
+    let outline = blaze_zir::file_items::outline(G_BODY, record.edition());
     let g_now = outline.item(was_g.outline);
     assert!(g_now.hash != pieces_g.body, "`g`'s body piece did not change with its body");
 

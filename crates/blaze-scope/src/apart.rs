@@ -18,16 +18,15 @@
 use core::fmt;
 
 use hashbrown::HashMap;
-use blaze_own::Alloc;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 
 use crate::crate_scope::Dep;
 use crate::expansions::KeptExpansions;
-use crate::guarded::GuardedVec;
 use crate::graph::{CrateId, Sysroot};
 use crate::prepares::Prepares;
 use crate::resolve::{Built, CrateInput, CrateNames, Names, NamesError, SourceTexts, graph_of, resolve_one};
 use crate::task::Par;
+use alloc::vec::Vec;
 
 /// Why a set was not resolved with one crate apart.
 #[derive(Clone, Debug)]
@@ -82,11 +81,11 @@ pub struct Apart<'a> {
     stand_in: CrateInput<'a>,
     sysroot: Sysroot,
     /// By crate index; `None` at `apart` only.
-    finished: GuardedVec<'a, Option<Dep<'a>>>,
-    whole: GuardedVec<'a, Option<&'a CrateNames<'a>>>,
-    by_prefix: HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>>,
-    prepares: &'a Prepares<'a>,
-    alloc: Bump<'a>,
+    finished: Vec<Option<Dep<'a>>>,
+    whole: Vec<Option<&'a CrateNames<'a>>>,
+    by_prefix: HashMap<[u8; 8], usize, foldhash::fast::FixedState>,
+    prepares: Prepares,
+    alloc: &'a ScopeStorage<'a>,
 }
 
 impl<'a> Apart<'a> {
@@ -101,9 +100,8 @@ impl<'a> Apart<'a> {
         sysroot: Sysroot,
         sources: &S,
         par: &P,
-        bump: Bump<'a>,
+        bump: &'a ScopeStorage<'a>,
     ) -> Result<Apart<'a>, ApartError<'a>> {
-        let alloc = bump.alloc();
         let Some(stand_in) = crates.get(apart).copied() else {
             return Err(ApartError::NoSuchCrate { apart, crates: crates.len() });
         };
@@ -116,13 +114,13 @@ impl<'a> Apart<'a> {
                 return Err(ApartError::DependedOn { apart: stand_in.name, by: c.name, named });
             }
         }
-        let graph = graph_of(crates, sysroot, alloc)?;
-        let mut finished: GuardedVec<'a, Option<Dep<'a>>> = GuardedVec::with_capacity_in(crates.len(), alloc);
+        let graph = graph_of(crates, sysroot)?;
+        let mut finished: Vec<Option<Dep<'a>>> = Vec::with_capacity(crates.len());
         finished.extend(crates.iter().map(|_| None));
-        let mut whole: GuardedVec<'a, Option<&'a CrateNames<'a>>> = GuardedVec::with_capacity_in(crates.len(), alloc);
+        let mut whole: Vec<Option<&'a CrateNames<'a>>> = Vec::with_capacity(crates.len());
         whole.extend(crates.iter().map(|_| None));
-        let mut by_prefix = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let prepares = Prepares::new_in(bump);
+        let mut by_prefix = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let prepares = Prepares::new();
         for wave in graph.waves() {
             for &id in wave {
                 if id.index() == apart {
@@ -133,9 +131,9 @@ impl<'a> Apart<'a> {
                 };
                 let done = {
                     let built = Built { crates: &finished, by_prefix: &by_prefix, asked: None };
-                    resolve_one::<S, P>(&graph, input, id, id.index(), &built, sources, par, prepares, &KeptExpansions::none(alloc), bump)?
+                    resolve_one::<S, P>(&graph, input, id, id.index(), &built, sources, par, &prepares, &KeptExpansions::none(), bump)?
                 };
-                let done: &'a CrateNames<'a> = bump.alloc_val(done);
+                let done: &'a CrateNames<'a> = bump.crates.push_get(alloc::boxed::Box::new(done));
                 by_prefix.insert(done.key.prefix(), id.index());
                 finished[id.index()] = Some(Dep::Whole(done));
                 whole[id.index()] = Some(done);
@@ -189,16 +187,15 @@ impl<'a> Apart<'a> {
                 return Err(ApartError::Differs { krate: crates[at].name, what: "key" });
             }
         }
-        let alloc = self.alloc.alloc();
-        let graph = graph_of(crates, self.sysroot, alloc)?;
+        let graph = graph_of(crates, self.sysroot)?;
         let id = CrateId(u32::try_from(self.apart)
             .map_err(|_| NamesError::Graph(crate::graph::GraphError::TooMany { crates: crates.len() }))?);
         let done = {
             let built = Built { crates: &self.finished, by_prefix: &self.by_prefix, asked: None };
-            resolve_one::<S, P>(&graph, &input, id, self.apart, &built, sources, par, self.prepares, &KeptExpansions::none(alloc), self.alloc)?
+            resolve_one::<S, P>(&graph, &input, id, self.apart, &built, sources, par, &self.prepares, &KeptExpansions::none(), self.alloc)?
         };
-        let done: &'a CrateNames<'a> = self.alloc.alloc_val(done);
-        let mut all = GuardedVec::with_capacity_in(crates.len(), alloc);
+        let done: &'a CrateNames<'a> = self.alloc.crates.push_get(alloc::boxed::Box::new(done));
+        let mut all = Vec::with_capacity(crates.len());
         for (at, c) in self.whole.iter().enumerate() {
             match c {
                 None if at == self.apart => all.push(done),
@@ -206,6 +203,6 @@ impl<'a> Apart<'a> {
                 None => return Err(ApartError::Names(NamesError::NotResolved { krate: crates[at].name })),
             }
         }
-        Names::of_crates(crates, self.sysroot, &all, alloc).map_err(ApartError::Names)
+        Names::of_crates(crates, self.sysroot, &all).map_err(ApartError::Names)
     }
 }

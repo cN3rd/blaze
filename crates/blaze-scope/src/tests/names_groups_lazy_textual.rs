@@ -19,7 +19,6 @@ use std::string::String;
 use std::vec::Vec;
 
 use blaze_id::{ContentId, ItemKey};
-use crate::GuardedVec;
 
 use super::entry::{Texts, input};
 use crate::GroupRead;
@@ -32,7 +31,7 @@ use crate::task::{Par, Serial};
 struct Grouped;
 
 impl Par for Grouped {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -73,15 +72,14 @@ fn inputs() -> [CrateInput<'static>; 2] {
 }
 
 /// The group of `groups` holding `module`.
-fn holding<'g, 'a>(groups: &'g [NameGroup<'a>], module: ItemKey) -> Option<&'g NameGroup<'a>> {
+fn holding<'g, 'a>(groups: &'g [NameGroup], module: ItemKey) -> Option<&'g NameGroup> {
     groups.iter().find(|g| g.members.binary_search(&module).is_ok())
 }
 
 #[test]
 fn a_macro_rules_walk_out_of_a_group_reads_the_parents_record_or_demands_it() {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
     let inputs = inputs();
     let whole = resolve_crates(&inputs, Sysroot::default(), &BOTH, &Grouped, bump).unwrap_or_else(|e| panic!("the whole solve: {e}"));
     let (dep, app) = (whole.krate(0), whole.krate(1));
@@ -107,7 +105,7 @@ fn a_macro_rules_walk_out_of_a_group_reads_the_parents_record_or_demands_it() {
     // The root's walk into its `#[macro_use]` child `mac`, which has no record yet, demanded it
     // (a frame above the root's).
     assert!(got.deepest >= 2, "`mac` was not demanded by the root's textual walk (deepest {})", got.deepest);
-    let by_first: BTreeMap<ItemKey, &NameGroup<'_>> = dep.groups.iter().map(|g| (g.members[0], g)).collect();
+    let by_first: BTreeMap<ItemKey, &NameGroup> = dep.groups.iter().map(|g| (g.members[0], g)).collect();
     for g in got.groups.iter() {
         let w = by_first[&g.members[0]];
         let p = path(&g.members[0]);
@@ -131,7 +129,7 @@ fn a_macro_rules_walk_out_of_a_group_reads_the_parents_record_or_demands_it() {
     let edited_in = [input("dep", "/dep/lib.rs", &[])];
     let edited = resolve_crates(&edited_in, Sysroot::default(), &EDITED, &Grouped, bump).unwrap_or_else(|e| panic!("the edited solve: {e}"));
     let after = edited.krate(0);
-    let entered = |g: &NameGroup<'_>, keep: &dyn Fn(&(ItemKey, [u8; 16], ContentId)) -> bool| -> bool {
+    let entered = |g: &NameGroup, keep: &dyn Fn(&(ItemKey, [u8; 16], ContentId)) -> bool| -> bool {
         let own_moved = g.members.iter().zip(g.own.iter()).any(|(&m, own)| {
             holding(&after.groups, m).and_then(|h| h.members.iter().position(|&x| x == m).map(|i| h.own[i])) != Some(*own)
         });

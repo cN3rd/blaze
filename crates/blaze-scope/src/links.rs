@@ -31,7 +31,6 @@
 
 use hashbrown::HashMap;
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::Alloc;
 use blaze_surface::{
     Asker, BindingState, CellSeen, DECLARED_VIS, ImportsView, LinksView, Passed, RecordBytes, RowVis, Segments, SeenFrom,
     Table, TableRefused, TargetView, imports_part, links_part, mark_cell, merge,
@@ -41,8 +40,8 @@ use crate::cell_key::{CellKey, cell_key, textual_cut_key};
 use crate::cells::{CellError, Cells, TablesError};
 pub use crate::cells::{Agreed, AnswersDiffer, Answer, Asked, Disagreement};
 use crate::facts::ScopeFacts;
-use crate::guarded::{Guarded, GuardedVec};
 use crate::{Def, DefKind, Namespace, PathKind, Visibility};
+use alloc::vec::Vec;
 
 /// The `ModuleScope` kind's (and the outline's) part read: a cell's digest in a `ModuleLinks`
 /// record, or `Absent` (the glob links' digest when the table has globs).
@@ -56,22 +55,22 @@ pub fn imports_cell(payload: &[u8], cell: CellKey) -> Result<CellSeen, TableRefu
 }
 
 /// One module's records at module grain.
-pub struct ModuleRecords<'r> {
+pub struct ModuleRecords {
     pub module: ItemKey,
-    pub outline: RecordBytes<'r>,
+    pub outline: RecordBytes,
     /// The module's `ModuleScope`: `None` for a module with no item-position macro call.
-    pub made: Option<RecordBytes<'r>>,
-    pub imports: RecordBytes<'r>,
+    pub made: Option<RecordBytes>,
+    pub imports: RecordBytes,
     /// Its textual `macro_rules!` scope: `None` when the sequence is empty.
-    pub textual: Option<RecordBytes<'r>>,
+    pub textual: Option<RecordBytes>,
     /// The crate's `#[macro_export]` macros: `Some` at the crate root alone.
-    pub exported: Option<RecordBytes<'r>>,
+    pub exported: Option<RecordBytes>,
 }
 
-impl ModuleRecords<'_> {
+impl ModuleRecords {
     /// Every byte of the module's records: what the names at module grain cost.
     pub fn bytes(&self) -> usize {
-        let opt = |b: &Option<RecordBytes<'_>>| b.as_ref().map_or(0, |b| b.len());
+        let opt = |b: &Option<RecordBytes>| b.as_ref().map_or(0, |b| b.len());
         self.outline.len().saturating_add(opt(&self.made)).saturating_add(self.imports.len())
             .saturating_add(opt(&self.textual)).saturating_add(opt(&self.exported))
     }
@@ -99,30 +98,29 @@ impl core::fmt::Display for RecordsError {
 pub fn module_records<'a, F: ScopeFacts>(
     facts: &F,
     root: ItemKey,
-    alloc: Alloc<'a>,
     expand: &dyn Fn(ItemKey, Def),
-    visit: &mut dyn FnMut(ModuleRecords<'a>),
+    visit: &mut dyn FnMut(ModuleRecords),
 ) -> Result<(), RecordsError> {
-    let mut c = Cells::load(facts, root, alloc).map_err(RecordsError::Cells)?;
+    let mut c = Cells::load(facts, root).map_err(RecordsError::Cells)?;
     c.run(facts, expand, &[]).map_err(RecordsError::Cells)?;
-    c.tables(alloc, &mut |t| {
-        visit(write_tables(t, alloc)?);
+    c.tables(&mut |t| {
+        visit(write_tables(t)?);
         Ok(())
     })
     .map_err(RecordsError::Tables)
 }
 
 /// One module's tables written as its records.
-pub(crate) fn write_tables<'a>(mut t: crate::cells::Tables<'_, 'a>, alloc: Alloc<'a>) -> Result<ModuleRecords<'a>, blaze_surface::BuildError> {
-    let opt = |b: &Option<Guarded<'a, blaze_surface::LinksBuilder<'_>>>| match b {
-        Some(b) => b.0.write(alloc).map(Some),
+pub(crate) fn write_tables<'a>(mut t: crate::cells::Tables<'a>) -> Result<ModuleRecords, blaze_surface::BuildError> {
+    let opt = |b: &Option<blaze_surface::LinksBuilder<'_>>| match b {
+        Some(b) => b.write().map(Some),
         None => Ok(None),
     };
     Ok(ModuleRecords {
         module: t.module,
-        outline: t.outline.0.write(alloc)?,
+        outline: t.outline.write()?,
         made: opt(&t.made)?,
-        imports: t.imports.write(alloc)?,
+        imports: t.imports.write()?,
         textual: opt(&t.textual)?,
         exported: opt(&t.exported)?,
     })
@@ -134,15 +132,14 @@ pub(crate) fn write_tables<'a>(mut t: crate::cells::Tables<'_, 'a>, alloc: Alloc
 pub fn links_agree<'a, F: ScopeFacts>(
     facts: &F,
     root: ItemKey,
-    alloc: Alloc<'a>,
     expand: &dyn Fn(ItemKey, Def),
-) -> Result<Agreed, Disagreement<'a, F::Name>>
+) -> Result<Agreed, Disagreement<F::Name>>
 where
     F::Name: 'a,
 {
-    let mut c = Cells::load(facts, root, alloc).map_err(Disagreement::Unsolved)?;
+    let mut c = Cells::load(facts, root).map_err(Disagreement::Unsolved)?;
     c.run(facts, expand, &[]).map_err(Disagreement::Unsolved)?;
-    c.links_agree(alloc, alloc)
+    c.links_agree()
 }
 
 /// The tables a [`lookup`] reads, all of one crate: each module's records, mapped, and its
@@ -300,19 +297,19 @@ pub fn lookup<'b>(
     module: ItemKey,
     ns: Namespace,
     name: &str,
-    log: &mut GuardedVec<'_, CellRead>,
-    stack: &mut GuardedVec<'_, (ItemKey, CellKey)>,
+    log: &mut Vec<CellRead>,
+    stack: &mut Vec<(ItemKey, CellKey)>,
 ) -> Result<Hop, LookupError> {
-    let done = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), stack.allocator());
+    let done = HashMap::with_hasher(foldhash::fast::FixedState::default());
     let mut state = Lookup { path: stack, done, cyclic: false, peak: 0 };
     Ok(lookup_name(tables, module, ns, cell_key(ns, name), log, &mut state)?.0)
 }
 
 /// A completed acyclic walk is independent of its caller. Its reads are already
 /// in this lookup's log. Keep its height so reuse cannot bypass MAX_HOPS.
-struct Lookup<'s, 'a> {
-    path: &'s mut GuardedVec<'a, (ItemKey, CellKey)>,
-    done: HashMap<(ItemKey, Namespace, CellKey), (Hop, Via, usize), foldhash::fast::FixedState, Alloc<'a>>,
+struct Lookup<'s> {
+    path: &'s mut Vec<(ItemKey, CellKey)>,
+    done: HashMap<(ItemKey, Namespace, CellKey), (Hop, Via, usize), foldhash::fast::FixedState>,
     cyclic: bool,
     peak: usize,
 }
@@ -333,8 +330,8 @@ fn lookup_in<'b>(
     module: ItemKey,
     ns: Namespace,
     cell: CellKey,
-    log: &mut GuardedVec<'_, CellRead>,
-    stack: &mut Lookup<'_, '_>,
+    log: &mut Vec<CellRead>,
+    stack: &mut Lookup<'_>,
 ) -> Result<(Hop, Via), LookupError> {
     let Some(outline) = tables.table(module, Table::Outline) else {
         return Ok((Hop::Unfollowed(module, Unfollowed::Unheld), Via::Text));
@@ -412,7 +409,7 @@ fn lookup_in<'b>(
 
 /// The decided visibility of a definition whose row holds its `pub(in path)` as written: the
 /// module's `Imports` row of the cell with index [`DECLARED_VIS`], one cell read.
-fn declared_vis<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, cell: CellKey, log: &mut GuardedVec<'_, CellRead>) -> Result<Option<Visibility>, LookupError> {
+fn declared_vis<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, cell: CellKey, log: &mut Vec<CellRead>) -> Result<Option<Visibility>, LookupError> {
     let Some(view) = tables.imports(module) else { return Ok(None) };
     let row = view.get(cell.0).map_err(|why| LookupError::Refused { module, why })?;
     log.push(CellRead { module, record: Record::Imports, cell, seen: view.part(cell.0) });
@@ -423,7 +420,7 @@ fn declared_vis<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, cell: CellKey,
 /// sequence's last definition of the name, else each ancestor's sequence cut at the `mod` line
 /// of the child the walk came up from (its mark row), every table read one cell, and one more
 /// (the cut row) where the name is defined on both sides of that line.
-pub fn lookup_textual<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, name: &str, log: &mut GuardedVec<'_, CellRead>) -> Result<TextualHop, LookupError> {
+pub fn lookup_textual<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, name: &str, log: &mut Vec<CellRead>) -> Result<TextualHop, LookupError> {
     let cell = cell_key(Namespace::Macros, name);
     let chain = tables.chain(module).ok_or(LookupError::NoTable { module })?;
     let mut previous = None;
@@ -470,8 +467,8 @@ fn lookup_name<'b>(
     module: ItemKey,
     ns: Namespace,
     cell: CellKey,
-    log: &mut GuardedVec<'_, CellRead>,
-    stack: &mut Lookup<'_, '_>,
+    log: &mut Vec<CellRead>,
+    stack: &mut Lookup<'_>,
 ) -> Result<(Hop, Via), LookupError> {
     if stack.path.iter().any(|&(m, c)| m == module && c == cell) {
         stack.cyclic = true;
@@ -513,8 +510,8 @@ fn follow<'b>(
     kind: PathKind,
     segments: Segments<'b>,
     ns: Namespace,
-    log: &mut GuardedVec<'_, CellRead>,
-    stack: &mut Lookup<'_, '_>,
+    log: &mut Vec<CellRead>,
+    stack: &mut Lookup<'_>,
 ) -> Result<Hop, LookupError> {
     let n = segments.len();
     if n == 0 {
@@ -572,8 +569,8 @@ fn walk<'b>(
     kind: PathKind,
     segments: Segments<'b>,
     upto: usize,
-    log: &mut GuardedVec<'_, CellRead>,
-    stack: &mut Lookup<'_, '_>,
+    log: &mut Vec<CellRead>,
+    stack: &mut Lookup<'_>,
 ) -> Result<Walk, LookupError> {
     let chain = tables.chain(from).ok_or(LookupError::NoTable { module: from })?;
     let asker = Asker { krate: tables.krate(), chain };

@@ -2,7 +2,6 @@
 
 mod cut;
 mod ensure;
-pub mod library;
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};

@@ -2,9 +2,7 @@
 
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
-use crate::guarded::{Guarded, GuardedVec, guard};
-use blaze_own::Alloc;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 
 use blaze_surface::{ScopeBuilder, ScopeView};
 
@@ -14,6 +12,7 @@ use crate::facts::ScopeFacts;
 use crate::resolve::{BodySite, Built};
 use crate::scope::Resolved;
 use crate::task::NamesPart;
+use alloc::vec::Vec;
 
 /// The most rounds of made modules (blocks and expansions' modules found after a run) one
 /// crate's solve takes: a crate past it is refused by name, never cut short.
@@ -61,24 +60,24 @@ impl core::fmt::Display for Unwritten {
 /// `names.preludes.extern.decl`: an `extern crate` at the root adds its name to the extern
 /// prelude), sorted by name: none of them is a name the prelude had before.
 pub(crate) struct Solved<'a> {
-    pub done: HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
-    pub added_externs: GuardedVec<'a, (&'a str, ItemKey)>,
+    pub done: HashMap<ItemKey, Resolved<&'a str>, foldhash::fast::FixedState>,
+    pub added_externs: Vec<(&'a str, ItemKey)>,
     /// Final `#[macro_use]` prelude in canonical expanded source order, when a macro-expanded
     /// crate-root `#[macro_use] extern crate` modified it.
-    pub final_macro_use: Option<blaze_surface::MacroUsePrelude<'a, &'a str>>,
+    pub final_macro_use: Option<blaze_surface::MacroUsePrelude<&'a str>>,
     /// D116's equality check of this crate, when the driver asked for it.
-    pub decide: Option<super::DecideCheck<'a, &'a str>>,
+    pub decide: Option<super::DecideCheck<&'a str>>,
     /// The crate's groups as the solve found them (groups.rs), written into records from the
     /// final scopes by the caller.
-    pub groups: GuardedVec<'a, super::GroupShape<'a>>,
+    pub groups: Vec<super::GroupShape>,
     /// D189 step 4: for each body place the caller held (`BodySrc::place`: the fragment's
     /// owner and the place in it), the length of its module's textual sequence there
     /// ([`Cells::textual_cuts`]), sorted by place; a place not read here is left out.
-    pub cuts: GuardedVec<'a, ((ItemKey, u32), u32)>,
+    pub cuts: Vec<((ItemKey, u32), u32)>,
     /// Sorted, deduplicated foreign crate prefixes (`[u8; 8]`) semantically resolved during this
     /// crate's name resolution and macro expansion (`extern crate` incl. `as _`, `use` incl.
     /// `as _`, globs, `#[macro_use]`, and macro/derive/attribute calls).
-    pub used_dep_prefixes: GuardedVec<'a, [u8; 8]>,
+    pub used_dep_prefixes: Vec<[u8; 8]>,
 }
 
 /// Solves the crate under `root` with the cell core and writes each of its modules' scopes.
@@ -97,29 +96,26 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
     places: &dyn Fn(ItemKey) -> Option<(ItemKey, u32)>,
     root: ItemKey,
     expand_batch: &dyn Fn(&[(ItemKey, Def)]),
-    made: &dyn Fn(&mut GuardedVec<'_, ItemKey>),
-    cut_sites: &dyn Fn(&mut GuardedVec<'_, BodySite>, &mut GuardedVec<'_, (ItemKey, u32)>),
+    made: &dyn Fn(&mut Vec<ItemKey>),
+    cut_sites: &dyn Fn(&mut Vec<BodySite>, &mut Vec<(ItemKey, u32)>),
     check: Option<&dyn Fn() -> u64>,
     plant: crate::task::DecidePlant,
     groups: bool,
     only: Option<Members<'_>>,
     part: &dyn Fn(NamesPart),
-    solve_scratch: &dyn Fn(&mut dyn FnMut(Alloc<'_>)) -> crate::task::Scratch,
     par: &P,
-    par_alloc: Option<Alloc<'a>>,
     par_workers: usize,
-    bump: Bump<'a>,
+    bump: &'a ScopeStorage<'a>,
 ) -> Result<Solved<'a>, Unwritten> {
-    let out_alloc = bump.alloc();
-    let solve_in = |solver_alloc: Alloc<'_>| -> Result<Solved<'a>, Unwritten> {
-        let deps = BuiltDeps { built, alloc: out_alloc, asks: true, through: core::cell::Cell::new(None) };
+    let solve_in = || -> Result<Solved<'a>, Unwritten> {
+        let deps = BuiltDeps { built, asks: true, through: core::cell::Cell::new(None) };
         // A one-group solve reads its members' texts alone (edit.rs).
         let read = |k: ItemKey| only.map_or(true, |o| o.holds(k));
         // Every other module of the crate from its group's record when a member first reads it,
         // its scope kept to be written as it was.
-        let records = only.map(|o| OutsideRecords { o, alloc: bump, recorded: core::cell::RefCell::new(GuardedVec::new_in(out_alloc)) });
+        let records = only.map(|o| OutsideRecords { o, alloc: bump, recorded: core::cell::RefCell::new(Vec::new()) });
         part(NamesPart::Load);
-        let mut c = Cells::load_reading(facts, root, Some(&deps), super::CellPlant::None, &read, solver_alloc).map_err(Unwritten::Load)?;
+        let mut c = Cells::load_reading(facts, root, Some(&deps), super::CellPlant::None, &read).map_err(Unwritten::Load)?;
         // A driver's control of its oracle (task/fill.rs `Par::decide_plant`): the plant is read by
         // the on-demand walk alone (decide.rs), so the whole solve below is unchanged by it.
         if check.is_some() && plant == crate::task::DecidePlant::CachesOpenCycle {
@@ -149,7 +145,7 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         // The modules no `mod` line names (a block's module) and those made after the walk: solved
         // after the rest, round by round, until a run makes none.
         let mut rounds = 0u32;
-        let mut discovered = GuardedVec::new_in(solver_alloc);
+        let mut discovered = Vec::new();
         loop {
             let seen = discovered.len();
             made(&mut discovered);
@@ -185,34 +181,29 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         if let Some(r) = c.member_refusal.take() {
             return Err(Unwritten::Member(r));
         }
-        let mut sites = GuardedVec::new_in(solver_alloc);
-        let mut at = GuardedVec::new_in(solver_alloc);
+        let mut sites = Vec::new();
+        let mut at = Vec::new();
         cut_sites(&mut sites, &mut at);
-        let mut cuts = GuardedVec::new_in(out_alloc);
-        let ix = c.write_index_at(solver_alloc, &sites, &mut at, &mut cuts).map_err(|module| Unwritten::TextualLimit { module })?;
-        let mut keys: GuardedVec<'_, ItemKey> = GuardedVec::with_capacity_in(c.modules.len(), solver_alloc);
+        let mut cuts = Vec::new();
+        let ix = c.write_index_at(&sites, &mut at, &mut cuts).map_err(|module| Unwritten::TextualLimit { module })?;
+        let mut keys: Vec<ItemKey> = Vec::with_capacity(c.modules.len());
         keys.extend(c.modules.iter().filter(|m| !m.foreign && !m.unread && m.text != FragId::MAX).map(|m| m.key));
         keys.sort_unstable();
         let extra_recorded = records.as_ref().map_or(0, |r| r.recorded.borrow().len());
-        let mut done: HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_capacity_and_hasher_in(keys.len() + extra_recorded, foldhash::fast::FixedState::default(), out_alloc);
+        let mut done: HashMap<ItemKey, Resolved<&'a str>, foldhash::fast::FixedState> = HashMap::with_capacity_and_hasher(keys.len() + extra_recorded, foldhash::fast::FixedState::default());
         let batch_scopes = par_workers > 1 && keys.len() >= 16;
-        if let Some(shared_alloc) = par_alloc.filter(|_| batch_scopes) {
-            // `&Cells` and `&WriteIndex` are read-only during `Cells::scope`; swapping `c.alloc`
-            // temporarily to the thread-safe `shared_alloc` ensures the ephemeral `seen`/`stack`
-            // scratch inside `scope()` never touches the single-threaded `solver_alloc` frame.
-            let saved_alloc = core::mem::replace(&mut c.alloc, shared_alloc);
-            let mut built_scopes: GuardedVec<'_, Option<(ItemKey, Guarded<'a, ScopeBuilder<'a, &'a str>>, u32)>> =
-                GuardedVec::with_capacity_in(keys.len(), solver_alloc);
+        if batch_scopes {
+            let mut built_scopes: Vec<Option<(ItemKey, ScopeBuilder<&'a str>, u32)>> =
+                Vec::with_capacity(keys.len());
             par.map(
                 keys.len(),
                 |idx| {
                     let k = keys.get(idx).copied()?;
-                    let (scope, unknown) = { c.scope(&ix, k, shared_alloc) }?;
+                    let (scope, unknown) = { c.scope(&ix, k) }?;
                     Some((k, scope, unknown))
                 },
                 &mut built_scopes,
             );
-            c.alloc = saved_alloc;
             for entry in built_scopes {
                 let Some((k, scope, unknown)) = entry else { continue };
                 if unknown > 0 {
@@ -222,7 +213,7 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
             }
         } else {
             for &k in keys.iter() {
-                let Some((scope, unknown)) = ({ c.scope(&ix, k, out_alloc) }) else { continue };
+                let Some((scope, unknown)) = ({ c.scope(&ix, k) }) else { continue };
                 if unknown > 0 {
                     return Err(Unwritten::Unknown { module: k, count: unknown, why: c.first_unknown(&ix, k) });
                 }
@@ -232,20 +223,20 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         // The modules outside the group a member read: their scopes as their records hold them.
         if let Some(r) = &records {
             for (k, view) in r.recorded.borrow().iter() {
-                let scope = { guard(ScopeBuilder::from(view, out_alloc), out_alloc) };
+                let scope = { ScopeBuilder::from(view) };
                 done.insert(*k, Resolved { scope });
             }
         }
-        let mut added_externs: GuardedVec<'a, (&'a str, ItemKey)> = GuardedVec::with_capacity_in(c.outer.added.len(), out_alloc);
+        let mut added_externs: Vec<(&'a str, ItemKey)> = Vec::with_capacity(c.outer.added.len());
         added_externs.extend(c.outer.added.iter().map(|(&name, &root)| (name, root)));
         // D116: every cell decided again on demand over the frozen tables, after the scopes are
         // written (it leaves `c` re-decided; nothing reads `c` after it).
         // D116 point 7: the records at module grain against the written scopes, before `decide`
         // re-decides `c`.
-        let links = check.map(|_| c.links_agree(solver_alloc, out_alloc));
+        let links = check.map(|_| c.links_agree());
         let decide = match check {
             Some(now) => {
-                let mut d = super::decide::check(&mut c, now, out_alloc).map_err(Unwritten::Decide)?;
+                let mut d = super::decide::check(&mut c, now).map_err(Unwritten::Decide)?;
                 d.links = links;
                 Some(d)
             }
@@ -257,20 +248,20 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         let own = |k: ItemKey| -> Result<blaze_id::ContentId, super::GroupsError> {
             let fail = |error| super::GroupsError::Own { module: k, error };
             let info = facts.module(k).map_err(|e| fail(super::OwnError::Facts(e)))?;
-            let bytes = facts.with_decls(k, |decls| decls.write(k, &info, solver_alloc))
+            let bytes = facts.with_decls(k, |decls| decls.write(k, &info))
                 .map_err(|e| fail(super::OwnError::Facts(e)))?
                 .map_err(|e| fail(super::OwnError::Write(e)))?;
             Ok(super::groups::own_digest(&bytes))
         };
         // A one-group solve writes its members' groups alone.
         part(NamesPart::Groups);
-        let groups = if groups { c.groups(&|k| read(k) && done.contains_key(&k), &own, &done, out_alloc).map_err(Unwritten::Groups)? } else { GuardedVec::new_in(out_alloc) };
-        let used_dep_prefixes = c.used_dep_prefixes(out_alloc);
+        let groups = if groups { c.groups(&|k| read(k) && done.contains_key(&k), &own, &done).map_err(Unwritten::Groups)? } else { Vec::new() };
+        let used_dep_prefixes = c.used_dep_prefixes();
         if let Some(r) = c.member_refusal.take() {
             return Err(Unwritten::Member(r));
         }
         let final_macro_use = c.outer.macro_use_changed.then(|| {
-            let mut list = blaze_surface::MacroUsePrelude::new(out_alloc);
+            let mut list = blaze_surface::MacroUsePrelude::new();
             for slot in c.macro_use.iter() {
                 match &slot.only {
                     Some(names) => list.push_only(slot.root, names.iter().copied()),
@@ -281,21 +272,7 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         });
         Ok(Solved { done, added_externs, final_macro_use, decide, groups, cuts, used_dep_prefixes })
     };
-    // The result owns output buffers, even when the solve uses scratch.
-    let mut result = None;
-    let mode = solve_scratch(&mut |solver_alloc| {
-        if result.is_none() {
-            result = Some(solve_in(solver_alloc));
-        }
-    });
-    match (mode, result) {
-        (crate::task::Scratch::Reset, Some(res)) => res,
-        (crate::task::Scratch::Reset, None) | (crate::task::Scratch::Kept, None) => solve_in(out_alloc),
-        (crate::task::Scratch::Kept, Some(discarded)) => {
-            drop(discarded);
-            solve_in(out_alloc)
-        }
-    }
+    solve_in()
 }
 
 impl<N: crate::Name> Cells<'_, N> {
@@ -328,12 +305,12 @@ impl<N: crate::Name> Cells<'_, N> {
 /// `recorded` to be written as it was.
 struct OutsideRecords<'r, 'a> {
     o: Members<'r>,
-    alloc: Bump<'a>,
-    recorded: core::cell::RefCell<GuardedVec<'a, (ItemKey, ScopeView<'a>)>>,
+    alloc: &'a ScopeStorage<'a>,
+    recorded: core::cell::RefCell<Vec<(ItemKey, ScopeView<'a>)>>,
 }
 
 impl<'a> super::Outside<&'a str> for OutsideRecords<'_, 'a> {
-    fn fill(&self, key: ItemKey, into: &mut super::Filled<'_, &'a str>) -> Result<Option<blaze_id::ContentId>, MemberRefusal> {
+    fn fill(&self, key: ItemKey, into: &mut super::Filled<&'a str>) -> Result<Option<blaze_id::ContentId>, MemberRefusal> {
         let Some(g) = self.o.records.group_of(key) else { return Ok(None) };
         let scope = g.scope_of(key).map_err(|error| MemberRefusal::Record { module: key, error })?;
         let globs = g.globs_of(key).ok_or(MemberRefusal::NoGlobsCell { module: key })?;

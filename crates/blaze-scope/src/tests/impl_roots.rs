@@ -40,19 +40,17 @@ static TEXTS: Texts = Texts(&[&[("/a/lib.rs", A)], &[("/c/lib.rs", C)]]);
 fn an_impl_of_another_crates_dollar_crate_trait_is_filed_under_it() {
     let crates = [input("a", "/a/lib.rs", &[]), input("c", "/c/lib.rs", &[("a", 0)])];
     let names = resolved(&crates, &TEXTS);
-    let alloc = blaze_own::testing::heap().alloc();
     let key_of = |krate: usize, name: &'static str| {
         names
-            .item_at(names.root(krate), Namespace::Types, Written { kind: PathKind::Plain, segments: &[name] }, alloc)
+            .item_at(names.root(krate), Namespace::Types, Written { kind: PathKind::Plain, segments: &[name] })
             .unwrap_or_else(|e| panic!("crate {krate} binds `{name}`: {e}"))
             .def
             .key
     };
     let (a_tr, c_tr, s) = (key_of(0, "Tr"), key_of(1, "Tr"), key_of(1, "S"));
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bytes = encode_with(names.krate(1), &names, alloc).unwrap_or_else(|e| panic!("c's items record: {e:?}"));
-    let record = ItemsRecord::open(aligned(&bytes, erased.bump()), alloc).unwrap_or_else(|e| panic!("open c's record: {e:?}"));
+    let erased = crate::resolve::ScopeStorage::default();
+    let bytes = encode_with(names.krate(1), &names).unwrap_or_else(|e| panic!("c's items record: {e:?}"));
+    let record = ItemsRecord::open(aligned(&bytes, &erased)).unwrap_or_else(|e| panic!("open c's record: {e:?}"));
     let row = (0..record.impls())
         .filter_map(|i| record.impl_at(i).unwrap_or_else(|e| panic!("impl row {i}: {e:?}")))
         .find(|row| row.has_trait)

@@ -48,18 +48,17 @@ fn made_under(c: &CrateNames<'static>, parent: ItemKey, name: &str) -> ItemKey {
 /// Prints: "WRITTEN MODULE: self and super from a block pass over it, fresh = record".
 #[test]
 fn self_and_super_heads_from_a_block_pass_over_it() {
-    let g = blaze_own::testing::heap().alloc();
     let crates = [input("user", "/user/lib.rs", &[])];
     let fresh: Names<'static> = resolved(&crates, &TEXTS);
     let c = fresh.krate(0);
-    let record: &'static [u8] = aligned(&encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("encode: {e:?}")), super::SyncFrame::leaked());
+    let record: &'static [u8] = aligned(&encode(c).unwrap_or_else(|e| panic!("encode: {e:?}")), crate::tests::retained());
     let keys: Vec<CrateItemKey> = std::vec![c.key];
-    let read = RecordNames::new(&keys, Loaded(std::vec![record]), g);
+    let read = RecordNames::new(&keys, Loaded(std::vec![record]));
 
     let root = fresh.root(0);
     let module = |segments: &'static [&'static str]| -> ItemKey {
         let w = Written { kind: PathKind::Plain, segments };
-        path(&fresh, root, Namespace::Types, w, g).expect("resolve written path").whole(segments.len()).map(|d| d.key).unwrap_or_else(|| panic!("{segments:?} from the root"))
+        path(&fresh, root, Namespace::Types, w).expect("resolve written path").whole(segments.len()).map(|d| d.key).unwrap_or_else(|| panic!("{segments:?} from the root"))
     };
     let (q, deep) = (module(&["q"]), module(&["q", "deep"]));
     let outer = made_under(c, deep, "__blaze_block_0");

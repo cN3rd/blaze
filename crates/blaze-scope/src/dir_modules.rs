@@ -5,11 +5,11 @@
 use hashbrown::HashMap;
 use hashbrown::HashSet;
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::Alloc;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 use blaze_surface::{ChildModDecl, DirModule, DirModuleError, WrittenVis};
+use alloc::string::String;
+use alloc::vec::Vec;
 
-use crate::guarded::{GuardedString, GuardedVec};
 use crate::task::{
     Cfg, Files, Fragment, Loc, LowerCx, Lowered, MOST_MODULES, Module, Tree, WalkNote, Walked,
     file_attrs, inventory_target, joined, key_of, lower, module_candidates, pop_dir, read_item_attrs, unraw,
@@ -35,50 +35,49 @@ pub enum LowerDirModulesError<'t> {
 pub fn lower_with_dir_modules<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
     cx: LowerCx<'_, 'p, W>,
     fragment: Fragment<'_, 't>,
-    bump: Bump<'a>,
+    bump: &'a ScopeStorage<'a>,
     paths: &[&'t str],
     parent_dir: &str,
     path_dir: &str,
-    scratch_alloc: Alloc<'_>,
     key: impl FnMut(DirModule<'t>) -> ItemKey,
-) -> Result<Lowered<'t, 'a, 'a>, LowerDirModulesError<'t>> {
-    let mut claims = Claims::new("", bump);
+) -> Result<Lowered<'t>, LowerDirModulesError<'t>> {
+    let mut claims = Claims::new("");
     for (_, item) in fragment.outline.children(fragment.items) {
         if let blaze_surface::ItemDetail::Mod { inline: false, .. } = item.detail {
-            let mut attrs = read_item_attrs(cx.cfg, fragment.outline, item, fragment.text, scratch_alloc, true);
+            let mut attrs = read_item_attrs(cx.cfg, fragment.outline, item, fragment.text, true);
             // Ordinary lowering reports refused expressions. They claim no file.
             if attrs.resolve_path(cx.edition, bump).is_err() {
                 continue;
             }
             if let Some(path) = attrs.path {
-                if let Some(target) = inventory_target(path_dir, path, scratch_alloc) {
+                if let Some(target) = inventory_target(path_dir, path) {
                     claims.insert(&target);
                 }
             } else if let Some(range) = item.name {
                 let name = unraw(item.text(fragment.text, range));
-                for candidate in module_candidates("", name, scratch_alloc) {
-                    if let Some(target) = inventory_target(parent_dir, &candidate, scratch_alloc) {
+                for candidate in module_candidates("", name) {
+                    if let Some(target) = inventory_target(parent_dir, &candidate) {
                         claims.insert(&target);
                     }
                 }
             }
         }
     }
-    let tree = claims.discover(paths, scratch_alloc)
+    let tree = claims.discover(paths)
         .map_err(LowerDirModulesError::Discovery)?;
     finish_lowering(lower(cx, fragment, bump), tree.children(parent_dir), key)
 }
 
 fn finish_lowering<'t, 'a: 't>(
-    mut lowered: Lowered<'t, 'a, 'a>,
+    mut lowered: Lowered<'t>,
     children: &[DirModule<'t>],
     key: impl FnMut(DirModule<'t>) -> ItemKey,
-) -> Result<Lowered<'t, 'a, 'a>, LowerDirModulesError<'t>> {
+) -> Result<Lowered<'t>, LowerDirModulesError<'t>> {
     lowered.merge_dir_modules(children, key).map_err(LowerDirModulesError::PositionOverflow)?;
     Ok(lowered)
 }
 
-impl<'t> Lowered<'t, '_, '_> {
+impl<'t> Lowered<'t> {
     /// Append missing private children from one [`blaze_surface::DirModules::children`]
     /// slice after lowering explicit declarations. Written modules always win, including
     /// inline modules and unwalked `#[path]` overrides. The caller assigns each new child's
@@ -89,10 +88,9 @@ impl<'t> Lowered<'t, '_, '_> {
         children: &[DirModule<'t>],
         mut key: impl FnMut(DirModule<'t>) -> ItemKey,
     ) -> Result<(), PositionOverflow> {
-        let decls = &self.decls.0;
-        let scratch = self.reserved_mod_names.allocator();
+        let decls = &self.decls;
         let written = decls.mods.iter().map(|m| m.name).chain(self.reserved_mod_names.iter().copied());
-        let names = WrittenNames::new(written, scratch);
+        let names = WrittenNames::new(written);
         let missing = children.iter().copied().filter(|child| !names.contains(child.name));
         self.lower_with_dir_modules(missing, |child| (child.name, key(child), false))
     }
@@ -109,7 +107,7 @@ impl<'t> Lowered<'t, '_, '_> {
         if self.cfg_disabled || count == 0 {
             return Ok(());
         }
-        let decls = &mut self.decls.0;
+        let decls = &mut self.decls;
         let last = decls.mods.iter().map(|m| m.pos)
             .chain(decls.uses.iter().map(|u| u.pos))
             .chain(decls.extern_crates.iter().map(|e| e.pos))
@@ -140,29 +138,24 @@ fn relative(file: &str) -> &str {
     file.strip_prefix("src/").unwrap_or(file)
 }
 
-fn canonical<'a>(text: &str, bump: Bump<'a>) -> &'a str {
+fn canonical(text: &str) -> String {
     if text.is_ascii() {
-        return bump.alloc_str(text);
+        return String::from(text);
     }
-    let mut normalized = GuardedString::new_in(bump.alloc());
-    for ch in unicode_normalization::UnicodeNormalization::nfd(text) {
-        normalized.push(ch);
-    }
-    bump.alloc_str(&normalized)
+    unicode_normalization::UnicodeNormalization::nfd(text).collect()
 }
 
 /// Compare in the same path space as explicit file lookup. Inventory spellings
 /// stay intact for surface diagnostics and are never normalized into valid paths.
 struct Claims<'a> {
     root: &'a str,
-    paths: HashSet<&'a str, foldhash::fast::FixedState, Alloc<'a>>,
-    slots: HashMap<&'a str, HashSet<&'a str, foldhash::fast::FixedState, Alloc<'a>>, foldhash::fast::FixedState, Alloc<'a>>,
-    bump: Bump<'a>,
+    paths: HashSet<String, foldhash::fast::FixedState>,
+    slots: HashMap<String, HashSet<String, foldhash::fast::FixedState>, foldhash::fast::FixedState>,
 }
 
 impl<'a> Claims<'a> {
-    fn new(root: &'a str, bump: Bump<'a>) -> Self {
-        Self { root, paths: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc()), slots: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc()), bump }
+    fn new(root: &'a str) -> Self {
+        Self { root, paths: HashSet::with_hasher(foldhash::fast::FixedState::default()), slots: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
     fn file<'f>(&self, target: &'f str) -> Option<&'f str> {
@@ -177,14 +170,14 @@ impl<'a> Claims<'a> {
     fn insert(&mut self, target: &str) {
         let Some(file) = self.file(target) else { return };
         if !self.paths.contains(file) {
-            self.paths.insert(self.bump.alloc_str(file));
+            self.paths.insert(String::from(file));
         }
     }
 
-    fn discover<'t, 's>(&self, paths: &[&'t str], alloc: Alloc<'s>)
-        -> Result<blaze_surface::DirModules<'s, 't>, DirModuleError<'t>>
+    fn discover<'t>(&self, paths: &[&'t str])
+        -> Result<blaze_surface::DirModules<'t>, DirModuleError<'t>>
     {
-        let mut candidates = GuardedVec::with_capacity_in(paths.len(), alloc);
+        let mut candidates = Vec::with_capacity(paths.len());
         for file in paths {
             if self.paths.contains(relative(file)) {
                 // Explicit paths waive module naming rules only.
@@ -193,56 +186,54 @@ impl<'a> Claims<'a> {
                 candidates.push(*file);
             }
         }
-        blaze_surface::discover_dir_modules(&candidates, alloc)
+        blaze_surface::discover_dir_modules(&candidates)
     }
 }
 
 /// Explicit and inline descendants share the reachability of their nearest
 /// implicit ancestor. Node zero owns the unconditional root declarations.
-struct ClaimOwner<'a> {
+struct ClaimOwner {
     parent: Option<usize>,
     next_parent: Option<usize>,
-    targets: GuardedVec<'a, &'a str>,
-    slots: GuardedVec<'a, (&'a str, &'a str)>,
+    targets: Vec<String>,
+    slots: Vec<(String, String)>,
 }
 
 /// Only children queued by the final walk get declarations, so a file
 /// disabled by inner cfg cannot leave a dangling key.
 pub(crate) struct DirWalk<'t, 'a> {
-    inventory: HashMap<&'t str, GuardedVec<'a, (&'t str, usize, &'t str)>, foldhash::fast::FixedState, Alloc<'a>>,
+    inventory: HashMap<&'t str, Vec<(&'t str, usize, &'t str)>, foldhash::fast::FixedState>,
     claims: Claims<'a>,
-    owners: GuardedVec<'a, ClaimOwner<'a>>,
-    current: HashMap<usize, usize, foldhash::fast::FixedState, Alloc<'a>>,
-    previous: GuardedVec<'a, Claims<'a>>,
-    implicit: HashMap<&'t str, usize, foldhash::fast::FixedState, Alloc<'a>>,
-    directories: HashMap<&'t str, usize, foldhash::fast::FixedState, Alloc<'a>>,
-    pub(crate) synthetic: HashMap<&'a str, u32, foldhash::fast::FixedState, Alloc<'a>>,
-    alloc: Alloc<'a>,
-    pending_seen: HashSet<(&'t str, bool), foldhash::fast::FixedState, Alloc<'a>>,
-    pub(crate) pending: GuardedVec<'a, (GuardedString<'a>, Option<&'t str>)>,
-    pub(crate) children: HashMap<usize, GuardedVec<'a, (&'t str, ItemKey, bool)>, foldhash::fast::FixedState, Alloc<'a>>,
+    owners: Vec<ClaimOwner>,
+    current: HashMap<usize, usize, foldhash::fast::FixedState>,
+    previous: Vec<Claims<'a>>,
+    implicit: HashMap<&'t str, usize, foldhash::fast::FixedState>,
+    directories: HashMap<&'t str, usize, foldhash::fast::FixedState>,
+    pub(crate) synthetic: HashMap<String, u32, foldhash::fast::FixedState>,
+    pending_seen: HashSet<(&'t str, bool), foldhash::fast::FixedState>,
+    pub(crate) pending: Vec<(String, Option<&'t str>)>,
+    pub(crate) children: HashMap<usize, Vec<(&'t str, ItemKey, bool)>, foldhash::fast::FixedState>,
 }
 
-impl<'t, 'a: 't> DirWalk<'t, 'a> {
-    pub(crate) fn new(root: &'a str, paths: &[&'t str], bump: Bump<'a>) -> Self {
-        let alloc = bump.alloc();
+impl<'t, 'a> DirWalk<'t, 'a> {
+    pub(crate) fn new(root: &'a str, paths: &[&'t str]) -> Self {
         let mut walk = Self {
-            inventory: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            claims: Claims::new(root, bump),
-            owners: GuardedVec::new_in(alloc),
-            current: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            previous: GuardedVec::new_in(alloc),
-            implicit: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            directories: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            synthetic: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            alloc,
-            pending_seen: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            pending: GuardedVec::new_in(alloc),
-            children: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            inventory: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            claims: Claims::new(root),
+            owners: Vec::new(),
+            current: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            previous: Vec::new(),
+            implicit: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            directories: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            synthetic: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+
+            pending_seen: HashSet::with_hasher(foldhash::fast::FixedState::default()),
+            pending: Vec::new(),
+            children: HashMap::with_hasher(foldhash::fast::FixedState::default()),
         };
         walk.owners.push(ClaimOwner {
-            parent: None, next_parent: None, targets: GuardedVec::new_in(alloc),
-            slots: GuardedVec::new_in(alloc),
+            parent: None, next_parent: None, targets: Vec::new(),
+            slots: Vec::new(),
         });
         // Index without validating identifiers. A parent file must get to
         // reserve its targets before we interpret any deeper file as a module.
@@ -254,7 +245,7 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
             let mut path = stem.strip_suffix("/mod").unwrap_or(stem);
             for depth in 0..=path.matches('/').count() {
                 let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-                walk.inventory.entry(parent).or_insert_with(|| GuardedVec::new_in(alloc))
+                walk.inventory.entry(parent).or_insert_with(|| Vec::new())
                     .push((name, depth, file));
                 path = parent;
             }
@@ -296,25 +287,24 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
         // An explicit module outside the inventory can point back into it.
         let Some(file) = self.claims.file(target) else { return };
         if let Some(node) = self.owners.get_mut(id) {
-            node.targets.push(self.claims.bump.alloc_str(file));
+            node.targets.push(String::from(file));
         }
     }
 
     /// A plain declaration also owns the directory-only fallback at this level.
     pub(crate) fn claim_plain(
-        &mut self, at: usize, dir: &str, name: &str, candidates: &[GuardedString<'_>; 4],
+        &mut self, at: usize, dir: &str, name: &str, candidates: &[String; 4],
     ) {
         let Some(&id) = self.current.get(&at) else { return };
         let Some(node) = self.owners.get_mut(id) else { return };
-        let bump = self.claims.bump;
         let parent = if dir == self.claims.root { "" } else {
             let Some(parent) = self.claims.file(dir) else { return };
             parent
         };
-        node.slots.push((canonical(parent, bump), canonical(name, bump)));
+        node.slots.push((canonical(parent), canonical(name)));
         for candidate in candidates {
             if let Some(file) = self.claims.file(candidate) {
-                node.targets.push(bump.alloc_str(file));
+                node.targets.push(String::from(file));
             }
         }
     }
@@ -326,7 +316,7 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
         // A visited owner replaces its entire set of structural children.
         // Keep an old edge only inside a suppressed subtree. A fresh edge
         // always wins, including moves between a file and a synthetic parent.
-        let mut visited = GuardedVec::new_in(self.alloc);
+        let mut visited = Vec::new();
         visited.resize(self.owners.len(), false);
         for &owner in self.current.values() {
             if let Some(mark) = visited.get_mut(owner) {
@@ -344,14 +334,13 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
             self.previous.clear();
             return ClaimStatus::Stable;
         }
-        let alloc = self.alloc;
-        let mut remaining = GuardedVec::new_in(alloc);
-        let mut edges = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let mut ready = GuardedVec::new_in(alloc);
+        let mut remaining = Vec::new();
+        let mut edges = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut ready = Vec::new();
         for (at, module) in self.owners.iter().enumerate() {
             remaining.push(usize::from(module.parent.is_some()));
             if let Some(parent) = module.parent {
-                edges.entry(parent).or_insert_with(|| GuardedVec::new_in(alloc))
+                edges.entry(parent).or_insert_with(|| Vec::new())
                     .push(Requirement::Parent(at));
             } else {
                 // Only the root is reachable without a structural parent.
@@ -359,23 +348,23 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
             }
         }
         for (at, owner) in self.owners.iter().enumerate() {
-            for &file in owner.targets.iter() {
-                let target = self.implicit.get(file).copied();
+            for file in &owner.targets {
+                let target = self.implicit.get(file.as_str()).copied();
                 if let Some(count) = target.and_then(|i| remaining.get_mut(i)) {
                     // Detached owners are already decided absent.
                     if *count != 0 {
                         *count += 1;
                     }
                 }
-                edges.entry(at).or_insert_with(|| GuardedVec::new_in(alloc))
+                edges.entry(at).or_insert_with(|| Vec::new())
                     .push(Requirement::Claim(file, target));
             }
         }
-        let mut fresh = Claims::new(self.claims.root, self.claims.bump);
+        let mut fresh = Claims::new(self.claims.root);
         while let Some((at, reachable)) = ready.pop() {
             if let Some(owner) = self.owners.get(at).filter(|_| reachable) {
-                for &(dir, name) in owner.slots.iter() {
-                    fresh.slots.entry(dir).or_insert_with(|| HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc)).insert(name);
+                for (dir, name) in &owner.slots {
+                    fresh.slots.entry(dir.clone()).or_insert_with(|| HashSet::with_hasher(foldhash::fast::FixedState::default())).insert(name.clone());
                 }
             }
             let Some(outgoing) = edges.get(&at) else { continue };
@@ -384,7 +373,7 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
                     Requirement::Parent(child) => (child, reachable),
                     Requirement::Claim(file, target) => {
                         if reachable {
-                            fresh.paths.insert(file);
+                            fresh.paths.insert(String::from(file));
                         }
                         let Some(child) = target else { continue };
                         (child, !reachable)
@@ -421,19 +410,18 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
     }
 
     pub(crate) fn validate(&self, paths: &[&'t str]) -> Result<(), DirModuleError<'t>> {
-        self.claims.discover(paths, self.alloc).map(|_| ())
+        self.claims.discover(paths).map(|_| ())
     }
 
     pub(crate) fn append<F: Files<'t> + ?Sized>(
-        &mut self, tree: &mut Tree<'t, 'a>, at: usize, depth: usize, files: &F,
-        cfg: &Cfg<'_, '_>, krate: CrateItemKey,
+        &mut self, tree: &mut Tree<'t>, at: usize, depth: usize, files: &F,
+        cfg: &Cfg<'_>, krate: CrateItemKey,
     ) {
         let Some(parent) = tree.modules.get(at) else { return };
         let Some(&parent_owner) = self.current.get(&at) else { return };
-        let alloc = self.alloc;
         let (file, key) = (parent.file, parent.key);
         let text = files.text(file);
-        let mut path = GuardedString::new_in(alloc);
+        let mut path = String::new();
         for segment in parent.path.split("::").skip(1) {
             if !path.is_empty() {
                 path.push('/');
@@ -453,11 +441,11 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
             let blaze_surface::ItemDetail::Mod { .. } = item.detail else { return None };
             Some(unraw(item.text(text, item.name?)))
         });
-        let names = WrittenNames::new(written, alloc);
+        let names = WrittenNames::new(written);
         // Use all direct sources (including conflicts), or the shallowest
         // valid descendant as evidence for a directory-only edge.
-        let mut accepted = GuardedVec::new_in(alloc);
-        let mut candidates = GuardedVec::new_in(alloc);
+        let mut accepted = Vec::new();
+        let mut candidates = Vec::new();
         for group in rows.chunk_by(|a, b| a.0 == b.0) {
             let Some(&(name, ..)) = group.first() else { continue };
             if names.contains(name) || slots.is_some_and(|claimed| claimed.contains(name)) {
@@ -481,7 +469,7 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
             // invalid spelling. validate() checks every unclaimed source,
             // including those that supplied no edge, before lowering.
             let edge = |sources: &[&'t str]| {
-                match blaze_surface::discover_dir_modules(sources, alloc) {
+                match blaze_surface::discover_dir_modules(sources) {
                     Ok(found) => found.children(&path).first().copied(),
                     Err(DirModuleError::InvalidIdentifier { .. }
                         | DirModuleError::InvalidPath { .. }
@@ -513,7 +501,7 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
                 break;
             }
             let relative_target = child.file.map_or(child.path, relative);
-            let target = joined(self.claims.root, &[relative_target], alloc);
+            let target = joined(self.claims.root, &[relative_target]);
             let id = match child.file {
                 Some(_) => files.find(&target),
                 None => self.synthetic.get(target.as_str()).copied(),
@@ -524,14 +512,14 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
                 }
                 continue;
             };
-            let attrs = file_attrs(cfg, files.outline(id), files.text(id), alloc);
+            let attrs = file_attrs(cfg, files.outline(id), files.text(id));
             if attrs.cfg_version_gated {
                 tree.notes.push(WalkNote::UnstableCfgVersion { at: Loc { file: id, offset: 0 } });
             }
             if !attrs.cfg_ok {
                 continue;
             }
-            let dir = joined(self.claims.root, &[child.path], alloc);
+            let dir = joined(self.claims.root, &[child.path]);
             let mut path_dir = target;
             if child.file.is_some() {
                 pop_dir(&mut path_dir);
@@ -548,8 +536,8 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
             };
             if owner == next {
                 self.owners.push(ClaimOwner {
-                    parent: None, next_parent: None, targets: GuardedVec::new_in(alloc),
-                    slots: GuardedVec::new_in(alloc),
+                    parent: None, next_parent: None, targets: Vec::new(),
+                    slots: Vec::new(),
                 });
                 self.previous.clear();
             }
@@ -582,15 +570,15 @@ pub(crate) enum ClaimStatus {
     Cycle,
 }
 
-struct WrittenNames<'t, 'a> {
-    ascii: GuardedVec<'a, &'t str>,
-    non_ascii: GuardedVec<'a, &'t str>,
+struct WrittenNames<'t> {
+    ascii: Vec<&'t str>,
+    non_ascii: Vec<&'t str>,
 }
 
-impl<'t, 'a> WrittenNames<'t, 'a> {
-    fn new(written: impl Iterator<Item = &'t str>, alloc: Alloc<'a>) -> Self {
-        let mut ascii = GuardedVec::with_capacity_in(written.size_hint().0, alloc);
-        let mut non_ascii = GuardedVec::new_in(alloc);
+impl<'t, 'a> WrittenNames<'t> {
+    fn new(written: impl Iterator<Item = &'t str>) -> Self {
+        let mut ascii = Vec::with_capacity(written.size_hint().0);
+        let mut non_ascii = Vec::new();
         for name in written {
             if name.is_ascii() {
                 ascii.push(name);

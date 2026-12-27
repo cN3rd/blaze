@@ -50,17 +50,13 @@ use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::Bump;
-use blaze_own::Int;
+use crate::resolve::ScopeStorage;
 use blaze_surface::{Binding, CrateRootHead, CrateRootView, DefKind, Globs, ItemKind, MacroShapes, Namespace, RefusedWhy, ScopeView};
 
 use crate::cell_key::{BindingKey, BindingKeys, cell_key};
 use crate::expansion_records::{Directory, ExpansionRecordsError};
 use crate::facts::Name;
-use crate::guarded::{GuardedVec, guard};
 use crate::items_record::{ExpansionRow, ItemRow, ItemsRecord, ItemsRecordError, Members, ModuleRow, TextOf, TextSpan};
 use crate::names::{RootRead, ScopeRead, TraitEntry, VariantHit, World};
 use crate::names_record::{NamesRecord, NamesRecordError, Verified};
@@ -269,7 +265,7 @@ pub fn module_head(text: &str) -> &str {
 /// What `Members(owner)` holds: each member's meaning and text, in order.
 fn members_digest<'a>(items: &ItemsRecord<'a>, members: Members<'_, 'a>, read: ReadText<'_, 'a>) -> Result<ContentId, ItemsRecordError> {
     let mut h = Hasher::of(&DIGESTS);
-    h.update(&[6]).update(&members.len().widen_to::<u64>().to_le_bytes());
+    h.update(&[6]).update(&(members.len() as u64).to_le_bytes());
     for member in members.iter() {
         let member = member?;
         h.id(&member.key.0).std(&member.name).std(&member.kind).update(&[u8::from(member.body_holds_items)]).std(&member.written_by);
@@ -316,7 +312,7 @@ fn lang_digest(items: &ItemsRecord<'_>) -> Result<Option<ContentId>, ItemsRecord
         return Ok(None);
     }
     let mut h = Hasher::of(&DIGESTS);
-    h.update(&[12]).update(&items.langs().widen_to::<u64>().to_le_bytes());
+    h.update(&[12]).update(&(items.langs() as u64).to_le_bytes());
     for i in 0..items.langs() {
         let (name, key) = items.lang_at(i)?.ok_or(ItemsRecordError::Short { what: "the lang rows", at: i })?;
         h.part(name.as_bytes()).id(&key.0);
@@ -617,7 +613,7 @@ fn take_beginning(first: [u8; 16], lists: &mut [&[ItemKey]; 3]) -> Option<Conten
         let (run, rest) = (*list).split_at(len);
         *list = rest;
         any |= !run.is_empty();
-        h.update(&run.len().widen_to::<u64>().to_le_bytes());
+        h.update(&(run.len() as u64).to_le_bytes());
         for key in run {
             h.id(&key.0);
         }
@@ -678,15 +674,15 @@ fn root_digest(record: &NamesRecord<'_>) -> ContentId {
     let root = record.crate_root();
     let mut h = Hasher::of(&DIGESTS);
     h.update(&[3]).std(&walked_head(CrateRootView::head(&root)));
-    h.update(&root.externs().len().widen_to::<u64>().to_le_bytes());
+    h.update(&(root.externs().len() as u64).to_le_bytes());
     for extern_crate in root.externs() {
         h.std(&extern_crate);
     }
-    h.update(&root.deps().len().widen_to::<u64>().to_le_bytes());
+    h.update(&(root.deps().len() as u64).to_le_bytes());
     for dep in root.deps() {
         h.std(&dep);
     }
-    h.update(&root.macro_use_entries().len().widen_to::<u64>().to_le_bytes());
+    h.update(&(root.macro_use_entries().len() as u64).to_le_bytes());
     for (key, only) in root.macro_use_entries() {
         h.id(&key.0);
         match only {
@@ -699,7 +695,7 @@ fn root_digest(record: &NamesRecord<'_>) -> ContentId {
             }
         }
     }
-    h.update(&root.macro_exports().len().widen_to::<u64>().to_le_bytes());
+    h.update(&(root.macro_exports().len() as u64).to_le_bytes());
     for export in root.macro_exports() {
         h.std(&export);
     }
@@ -710,7 +706,7 @@ fn root_digest(record: &NamesRecord<'_>) -> ContentId {
 }
 
 fn names<'x>(h: &mut Hasher, list: impl ExactSizeIterator<Item = &'x str>) {
-    h.update(&list.len().widen_to::<u64>().to_le_bytes());
+    h.update(&(list.len() as u64).to_le_bytes());
     for name in list {
         h.std(name);
     }
@@ -753,18 +749,17 @@ impl Ancestry {
 /// Only module rows need cache entries, regardless of how many keys a branch repeats.
 fn each_ancestry<'m>(
     record: &NamesRecord<'m>,
-    alloc: Alloc<'_>,
     mut visit: impl FnMut(ItemKey, bool, Option<Ancestry>, Option<ScopeView<'m>>),
 ) -> Result<(), NamesRecordError> {
-    let mut excluded = guard(CapSet::<ItemKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default()), alloc);
-    let mut memo = { guard(Map::<(usize, usize), Option<Ancestry>, foldhash::fast::FixedState>::with_capacity_and_hasher(record.modules().len(), foldhash::fast::FixedState::default()), alloc) };
+    let mut excluded = CapSet::<ItemKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default());
+    let mut memo = { Map::<(usize, usize), Option<Ancestry>, foldhash::fast::FixedState>::with_capacity_and_hasher(record.modules().len(), foldhash::fast::FixedState::default()) };
     record.index_chains(|module, local, range| {
         {
             if local {
-                excluded.0.insert(module);
+                excluded.insert(module);
             }
             if let Some(range) = range {
-                memo.0.insert(range, None);
+                memo.insert(range, None);
             }
         }
     });
@@ -773,15 +768,15 @@ fn each_ancestry<'m>(
             let mut parent = Ancestry::EMPTY;
             let mut missing = 0;
             while missing < keys.len() {
-                if let Some(&Some(found)) = memo.0.get(&(first + missing, keys.len() - missing)) {
+                if let Some(&Some(found)) = memo.get(&(first + missing, keys.len() - missing)) {
                     parent = found;
                     break;
                 }
                 missing += 1;
             }
             for i in (0..missing).rev() {
-                parent = parent.child(keys[i], excluded.0.contains(&keys[i]));
-                if let Some(slot) = memo.0.get_mut(&(first + i, keys.len() - i)) {
+                parent = parent.child(keys[i], excluded.contains(&keys[i]));
+                if let Some(slot) = memo.get_mut(&(first + i, keys.len() - i)) {
                     *slot = Some(parent);
                 }
             }
@@ -848,12 +843,12 @@ fn textual_cell_digest(view: ScopeView<'_>) -> ContentId {
     h.update(&[14]);
     // The inherent reads, named, as in [`module_digest`].
     let defs = ScopeView::textual(&view);
-    h.update(&defs.len().widen_to::<u64>().to_le_bytes());
+    h.update(&(defs.len() as u64).to_le_bytes());
     for def in defs {
         h.std(&def);
     }
     let marks = view.marks();
-    h.update(&marks.len().widen_to::<u64>().to_le_bytes());
+    h.update(&(marks.len() as u64).to_le_bytes());
     for mark in marks {
         h.std(&mark);
     }
@@ -959,10 +954,10 @@ pub struct PublishStats {
 static NEXT_DIRECTORY_ID: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(1);
 
 /// Nodes and their packed, ascending child lists are immutable after publication.
-pub struct CellDirectory<'a> {
+pub struct CellDirectory {
     id: usize,
-    nodes: GuardedVec<'a, CellNode>,
-    children: GuardedVec<'a, NodeId>,
+    nodes: Vec<CellNode>,
+    children: Vec<NodeId>,
     current_root: DirectoryRoot,
     last_generation: u64,
 }
@@ -1012,8 +1007,8 @@ fn distribute<T: Copy + Into<CellDelta>>(batch: &mut [T], depth: u8) -> [usize; 
     ends
 }
 
-impl<'a> CellDirectory<'a> {
-    pub fn new(alloc: Alloc<'a>) -> Result<Self, CellsError> {
+impl<'a> CellDirectory {
+    pub fn new() -> Result<Self, CellsError> {
         use core::sync::atomic::Ordering::Relaxed;
 
         // A root can outlive its pool. Never recycle an ID, even on 32-bit targets.
@@ -1021,8 +1016,8 @@ impl<'a> CellDirectory<'a> {
             .map_err(|_| CellsError::DirectoryIdsExhausted)?;
         Ok(Self {
             id,
-            nodes: GuardedVec::new_in(alloc),
-            children: GuardedVec::new_in(alloc),
+            nodes: Vec::new(),
+            children: Vec::new(),
             last_generation: 0,
             current_root: DirectoryRoot { directory_id: id, node: None, rows: 0, generation: 0, snapshot_fingerprint: None },
         })
@@ -1043,23 +1038,23 @@ impl<'a> CellDirectory<'a> {
         (self.nodes.len(), self.children.len())
     }
 
-    pub fn build_from_rows(rows: &[CellRow], alloc: Alloc<'a>) -> Result<Self, CellsError> {
+    pub fn build_from_rows(rows: &[CellRow]) -> Result<Self, CellsError> {
         if rows.len() > MAX_ROWS {
             return Err(CellsError::TooManyRows { rows: rows.len() });
         }
-        let mut copy = GuardedVec::from_slice_in(rows, alloc);
-        Self::build_from_mut_rows(&mut copy, alloc)
+        let mut copy = <[_]>::to_vec(rows);
+        Self::build_from_mut_rows(&mut copy)
     }
 
-    fn build_from_mut_rows(rows: &mut [CellRow], alloc: Alloc<'a>) -> Result<Self, CellsError> {
-        Self::seed(rows, alloc).map(|(directory, _)| directory)
+    fn build_from_mut_rows(rows: &mut [CellRow]) -> Result<Self, CellsError> {
+        Self::seed(rows).map(|(directory, _)| directory)
     }
 
-    fn seed(rows: &mut [CellRow], alloc: Alloc<'a>) -> Result<(Self, PublishStats), CellsError> {
+    fn seed(rows: &mut [CellRow]) -> Result<(Self, PublishStats), CellsError> {
         if rows.len() > MAX_ROWS {
             return Err(CellsError::TooManyRows { rows: rows.len() });
         }
-        let mut directory = Self::new(alloc)?;
+        let mut directory = Self::new()?;
         directory.nodes.reserve(rows.len());
         directory.children.reserve(rows.len());
         let (root, stats) = directory.publish_batch(directory.current_root, rows)?;
@@ -1068,12 +1063,12 @@ impl<'a> CellDirectory<'a> {
     }
 
     fn node(&self, id: NodeId) -> Result<CellNode, CellsError> {
-        self.nodes.get(idx(id)).copied().ok_or(CellsError::NotATable { at: idx(id) })
+        self.nodes.get((id) as usize).copied().ok_or(CellsError::NotATable { at: ((id) as usize) })
     }
 
     fn child_slice(&self, children_start: u32, mask: u16) -> Result<&[NodeId], CellsError> {
-        let start = idx(children_start);
-        self.children.get(start..start.saturating_add(idx(mask.count_ones())))
+        let start = (children_start) as usize;
+        self.children.get(start..start.saturating_add((mask.count_ones()) as usize))
             .ok_or(CellsError::NotATable { at: start })
     }
 
@@ -1088,14 +1083,14 @@ impl<'a> CellDirectory<'a> {
 
     fn lookup(&self, mut id: NodeId, key: [u8; 16]) -> Option<ContentId> {
         loop {
-            match *self.nodes.get(idx(id))? {
+            match *self.nodes.get((id) as usize)? {
                 CellNode::Leaf { key: found, digest } => return (found == key).then(|| expand_digest(digest)),
                 CellNode::Branch { mask, depth, prefix, children_start } => {
                     let bit = 1u16 << nibble(key, depth);
                     if mask & bit == 0 || prefix_at(key, depth) != prefix {
                         return None;
                     }
-                    id = *self.children.get(idx(children_start) + idx((mask & (bit - 1)).count_ones()))?;
+                    id = *self.children.get(((children_start) as usize) + (((mask & (bit - 1)).count_ones()) as usize))?;
                 }
             }
         }
@@ -1113,14 +1108,14 @@ impl<'a> CellDirectory<'a> {
         if let [delta] = deltas {
             return self.publish_batch(base, &mut [*delta]);
         }
-        let mut batch = GuardedVec::from_slice_in(deltas, self.nodes.allocator());
+        let mut batch = <[_]>::to_vec(deltas);
         self.publish_batch(base, batch.as_mut_slice())
     }
 
     fn publish_batch<T: Copy + Into<CellDelta>>(&mut self, base: DirectoryRoot, batch: &mut [T]) -> Result<(DirectoryRoot, PublishStats), CellsError> {
         self.check_root(base)?;
         let (nodes, children) = self.pool_lengths();
-        let mut stats = PublishStats { total_rows: idx(base.rows), ..PublishStats::default() };
+        let mut stats = PublishStats { total_rows: ((base.rows) as usize), ..PublishStats::default() };
         let result = self.edit(base.node, batch, &mut stats).and_then(|node| {
             if stats.total_rows > MAX_ROWS {
                 return Err(CellsError::TooManyRows { rows: stats.total_rows });
@@ -1205,7 +1200,7 @@ impl<'a> CellDirectory<'a> {
             prior[usize::from(nibble(key, depth))] = old;
         } else if let Some(CellNode::Branch { mut mask, children_start, .. }) = node {
             for &id in self.child_slice(children_start, mask)? {
-                prior[idx(mask.trailing_zeros())] = Some(id);
+                prior[(mask.trailing_zeros()) as usize] = Some(id);
                 mask &= mask - 1;
             }
         }
@@ -1222,7 +1217,7 @@ impl<'a> CellDirectory<'a> {
             };
             changed |= child != prior[edge];
             if let Some(id) = child {
-                packed[idx(mask.count_ones())] = id;
+                packed[(mask.count_ones()) as usize] = id;
                 mask |= 1u16 << edge;
             }
             start = end;
@@ -1230,7 +1225,7 @@ impl<'a> CellDirectory<'a> {
         if !changed {
             return Ok(old);
         }
-        let count = idx(mask.count_ones());
+        let count = (mask.count_ones()) as usize;
         if count == 0 {
             return Ok(None);
         }
@@ -1243,16 +1238,16 @@ impl<'a> CellDirectory<'a> {
         self.append_node(CellNode::Branch { mask, depth, prefix: prefix_at(key, depth), children_start })
     }
 
-    pub fn write_flat_rows<'b>(&self, root: DirectoryRoot, alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, CellsError> {
+    pub fn write_flat_rows<'b>(&self, root: DirectoryRoot) -> Result<Vec<u8>, CellsError> {
         self.check_root(root)?;
-        let mut out = GuardedVec::with_capacity_in(idx(root.rows) * TABLE_ROW, alloc);
+        let mut out = Vec::with_capacity(((root.rows) as usize) * TABLE_ROW);
         if let Some(id) = root.node {
             self.write_subtree(id, &mut out)?;
         }
         Ok(out)
     }
 
-    fn write_subtree(&self, id: NodeId, out: &mut GuardedVec<'_, u8>) -> Result<(), CellsError> {
+    fn write_subtree(&self, id: NodeId, out: &mut Vec<u8>) -> Result<(), CellsError> {
         match self.node(id)? {
             CellNode::Leaf { key, digest } => {
                 out.extend_from_slice(&key);
@@ -1303,8 +1298,8 @@ impl<'a> VerifiedWhole<'a> {
 mod stable {
     pub trait Bytes: AsRef<[u8]> {}
 
-    impl<A: core::alloc::Allocator> Bytes for blaze_own::Vec<u8, A> {}
-    impl<A: core::alloc::Allocator> Bytes for blaze_own::Box<[u8], A> {}
+    impl<A: core::alloc::Allocator> Bytes for alloc::vec::Vec<u8, A> {}
+    impl<A: core::alloc::Allocator> Bytes for alloc::boxed::Box<[u8], A> {}
     impl<const N: usize> Bytes for [u8; N] {}
     impl<const N: usize> Bytes for &[u8; N] {}
     impl Bytes for &[u8] {}
@@ -1381,12 +1376,12 @@ struct Appended {
 
 /// Keep offsets across reallocations. Only finishing can lend the copied bytes.
 pub struct VerifiedAppend<'p, A: core::alloc::Allocator> {
-    dst: &'p mut blaze_own::Vec<u8, A>,
+    dst: &'p mut alloc::vec::Vec<u8, A>,
     slots: [Option<Appended>; 3],
 }
 
 impl<'p, A: core::alloc::Allocator> VerifiedAppend<'p, A> {
-    pub fn new(dst: &'p mut blaze_own::Vec<u8, A>) -> Self {
+    pub fn new(dst: &'p mut alloc::vec::Vec<u8, A>) -> Self {
         Self { dst, slots: [None; 3] }
     }
 
@@ -1450,7 +1445,7 @@ pub struct VerifiedNames<'m> {
 }
 
 impl<'m> VerifiedNames<'m> {
-    pub fn from_whole<'b, 'r>(whole: VerifiedWhole<'m>, bump: Bump<'b>) -> Result<VerifiedNames<'r>, CellsError>
+    pub fn from_whole<'b, 'r>(whole: VerifiedWhole<'m>, bump: &'b ScopeStorage<'_>) -> Result<VerifiedNames<'r>, CellsError>
     where
         'm: 'r,
         'b: 'r,
@@ -1479,32 +1474,31 @@ pub struct VerifiedItems<'a> {
 }
 
 impl<'a> VerifiedItems<'a> {
-    pub fn from_whole(whole: VerifiedWhole<'a>, bump: Bump<'a>) -> Result<Self, CellsError> {
+    pub fn from_whole(whole: VerifiedWhole<'a>, bump: &'a ScopeStorage<'_>) -> Result<Self, CellsError> {
         if whole.section() != Section::Items {
             return Err(CellsError::WholeMismatch);
         }
-        let record = ItemsRecord::open(aligned_ref(whole.bytes(), bump), bump.alloc()).map_err(CellsError::Items)?;
+        let record = ItemsRecord::open(aligned_ref(whole.bytes(), bump)).map_err(CellsError::Items)?;
         Ok(Self { record, whole })
     }
 
-    pub fn from_whole_solved<'n: 'a>(whole: VerifiedWhole<'a>, names: &CrateNames<'n>, bump: Bump<'a>) -> Result<Self, CellsError> {
+    pub fn from_whole_solved<'n: 'a>(whole: VerifiedWhole<'a>, names: &CrateNames<'n>, bump: &'a ScopeStorage<'_>) -> Result<Self, CellsError> {
         let mut items = Self::from_whole(whole, bump)?;
         items.record.use_solved_texts(names, bump);
         Ok(items)
     }
 
-    pub fn open(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Self, CellsError> {
-        let record = ItemsRecord::open(bytes, alloc).map_err(CellsError::Items)?;
+    pub fn open(bytes: &'a [u8]) -> Result<Self, CellsError> {
+        let record = ItemsRecord::open(bytes).map_err(CellsError::Items)?;
         Ok(Self { record, whole: VerifiedWhole::compute(Section::Items, bytes) })
     }
 
     pub fn open_with_files(
         bytes: &'a [u8],
-        alloc: Alloc<'a>,
         source: impl Fn(u32, crate::package_path::PackagePath<'a>, ContentId, blaze_surface::Edition)
             -> Result<Option<crate::items_record::CurrentFile<'a>>, ItemsRecordError> + 'a,
     ) -> Result<Self, CellsError> {
-        let record = ItemsRecord::open_with_files(bytes, alloc, source).map_err(CellsError::Items)?;
+        let record = ItemsRecord::open_with_files(bytes, source).map_err(CellsError::Items)?;
         Ok(Self { record, whole: VerifiedWhole::compute(Section::Items, bytes) })
     }
 
@@ -1565,7 +1559,7 @@ impl<'a> SectionHashes<'a> {
         self.expansions.map(|proof| proof.whole)
     }
 
-    fn rows(&self, krate: [u8; 8], rows: &mut GuardedVec<'_, CellRow>) {
+    fn rows(&self, krate: [u8; 8], rows: &mut Vec<CellRow>) {
         for whole in [self.names, self.items, self.expansion_whole()].into_iter().flatten() {
             rows.push((NameCell::Whole { krate, section: whole.section() }.key(), whole.cell_digest()));
         }
@@ -1575,22 +1569,21 @@ impl<'a> SectionHashes<'a> {
 /// The cell table of a crate just solved, from the two records written of it: what the crate's
 /// `CrateScope` record files beside them (blaze-cli names.rs). Item texts are read from the
 /// solve's own files and expansions; each of `wholes` is a [`NameCell::Whole`].
-pub fn crate_table<'n, 'i, 'b>(names: &CrateNames<'n>, names_record: &[u8], items_record: &'i [u8], wholes: &[(Section, &[u8])], bump: Bump<'b>) -> Result<GuardedVec<'b, u8>, CellsError>
+pub fn crate_table<'n, 'i, 'b>(names: &CrateNames<'n>, names_record: &[u8], items_record: &'i [u8], wholes: &[(Section, &[u8])], bump: &'b ScopeStorage<'b>) -> Result<Vec<u8>, CellsError>
 where
     'n: 'i,
     'b: 'i,
 {
-    let alloc = bump.alloc();
     let record = NamesRecord::open(Verified::check(aligned_ref(names_record, bump)).map_err(CellsError::Names)?);
-    let mut items = ItemsRecord::open(aligned_ref(items_record, bump), alloc).map_err(CellsError::Items)?;
+    let mut items = ItemsRecord::open(aligned_ref(items_record, bump)).map_err(CellsError::Items)?;
     items.use_solved_texts(names, bump);
     let read = |of: TextOf<'_>| -> Option<&'i str> { solved_text(names, of) };
-    table(&record, Some((&items, &read)), wholes, alloc)
+    table(&record, Some((&items, &read)), wholes)
 }
 
 fn solved_text<'n>(names: &CrateNames<'n>, of: TextOf<'_>) -> Option<&'n str> {
     match of {
-        TextOf::File { index, .. } => names.files.get(idx(index)).map(|file| file.text),
+        TextOf::File { index, .. } => names.files.get((index) as usize).map(|file| file.text),
         TextOf::Expansion { call } => names.expansions.get(&call).and_then(|expansion| expansion.made).map(|made| made.text),
     }
 }
@@ -1601,8 +1594,8 @@ pub fn crate_table_with_wholes<'n, 'i, 'b>(
     names_whole: VerifiedWhole<'_>,
     items_whole: VerifiedWhole<'i>,
     expansions_whole: Option<VerifiedWhole<'_>>,
-    bump: Bump<'b>,
-) -> Result<GuardedVec<'b, u8>, CellsError>
+    bump: &'b ScopeStorage<'b>,
+) -> Result<Vec<u8>, CellsError>
 where
     'n: 'i,
     'b: 'i,
@@ -1611,63 +1604,60 @@ where
     let items = VerifiedItems::from_whole_solved(items_whole, names, bump)?;
     let expansions = expansions_whole.map(VerifiedExpansions::from_whole).transpose()?;
     let read = |of: TextOf<'_>| -> Option<&'i str> { solved_text(names, of) };
-    table_with_wholes(&record, Some((&items, &read)), expansions.as_ref(), bump.alloc())
+    table_with_wholes(&record, Some((&items, &read)), expansions.as_ref())
 }
 
 /// The cell table of `record`'s crate: every cell with something in it, sorted by key, as
 /// [`TABLE_ROW`]-byte rows. With `items`, its rows' cells too (every item and module key,
 /// every owner's members, every expansion); each of `wholes` is a [`NameCell::Whole`] over
 /// those bytes.
-pub fn table<'a, 'b>(record: &NamesRecord<'_>, items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>, wholes: &[(Section, &[u8])], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, CellsError> {
-    let (directory, _) = CellDirectory::from_raw_table(record, items, wholes, alloc)?;
-    directory.write_flat_rows(directory.current_root(), alloc)
+pub fn table<'a, 'b>(record: &NamesRecord<'_>, items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>, wholes: &[(Section, &[u8])]) -> Result<Vec<u8>, CellsError> {
+    let (directory, _) = CellDirectory::from_raw_table(record, items, wholes)?;
+    directory.write_flat_rows(directory.current_root())
 }
 
 pub fn table_with_wholes<'i, 'b>(
     names: &VerifiedNames<'_>,
     items: Option<(&VerifiedItems<'i>, ReadText<'_, 'i>)>,
     expansions: Option<&VerifiedExpansions<'_>>,
-    alloc: Alloc<'b>,
-) -> Result<GuardedVec<'b, u8>, CellsError> {
-    let directory = table_directory_with_wholes(names, items, expansions, alloc)?;
-    directory.write_flat_rows(directory.current_root(), alloc)
+) -> Result<Vec<u8>, CellsError> {
+    let directory = table_directory_with_wholes(names, items, expansions)?;
+    directory.write_flat_rows(directory.current_root())
 }
 
 pub fn table_directory_with_wholes<'i, 'b>(
     names: &VerifiedNames<'_>,
     items: Option<(&VerifiedItems<'i>, ReadText<'_, 'i>)>,
     expansions: Option<&VerifiedExpansions<'_>>,
-    alloc: Alloc<'b>,
-) -> Result<CellDirectory<'b>, CellsError> {
+) -> Result<CellDirectory, CellsError> {
     let snapshot = DirtySnapshot::verified(names, items, expansions)?;
-    CellDirectory::from_snapshot(&snapshot, alloc).map(|(directory, _)| directory)
+    CellDirectory::from_snapshot(&snapshot).map(|(directory, _)| directory)
 }
 
-impl<'b> CellDirectory<'b> {
+impl<'b> CellDirectory {
     /// Raw whole cells are hashed here. The resulting root has no verified snapshot.
     pub fn from_raw_table<'i>(
         record: &NamesRecord<'_>,
         items: Option<(&ItemsRecord<'i>, ReadText<'_, 'i>)>,
         wholes: &[(Section, &[u8])],
-        alloc: Alloc<'b>,
     ) -> Result<(Self, PublishStats), CellsError> {
         let (hashes, count) = SectionHashes::collect(record.key().prefix(), wholes)?;
         let items = items.map(|(record, read)| (record, TableText::Raw(read)));
-        let (directory, mut stats) = TableRecords { record, items, hashes }.build(alloc)?;
+        let (directory, mut stats) = TableRecords { record, items, hashes }.build()?;
         stats.sections_hashed = count;
         Ok((directory, stats))
     }
 
     /// Seed a directory using only previously verified section digests.
-    pub fn from_snapshot(snapshot: &DirtySnapshot<'_, '_, '_>, alloc: Alloc<'b>) -> Result<(Self, PublishStats), CellsError> {
-        let (mut directory, stats) = snapshot.records.build(alloc)?;
+    pub fn from_snapshot(snapshot: &DirtySnapshot<'_, '_, '_>) -> Result<(Self, PublishStats), CellsError> {
+        let (mut directory, stats) = snapshot.records.build()?;
         directory.current_root.snapshot_fingerprint = Some(snapshot.fingerprint());
         Ok((directory, stats))
     }
 }
 
 impl TableRecords<'_, '_, '_> {
-    fn build<'b>(&self, alloc: Alloc<'b>) -> Result<(CellDirectory<'b>, PublishStats), CellsError> {
+    fn build<'b>(&self) -> Result<(CellDirectory, PublishStats), CellsError> {
         let Self { record, items, hashes } = *self;
         let krate = record.key().prefix();
         // The estimate can overcount shared keys. Bound the reservation, leaving
@@ -1684,14 +1674,14 @@ impl TableRecords<'_, '_, '_> {
                     .saturating_add(it.variant_rows())
             }))
             .min(MAX_ROWS);
-        let mut rows = GuardedVec::with_capacity_in(est, alloc);
+        let mut rows = Vec::with_capacity(est);
         hashes.rows(krate, &mut rows);
         if let Some((items, read)) = items {
-            item_rows(krate, items, &|of| read.get(of), &mut rows, alloc)?;
+            item_rows(krate, items, &|of| read.get(of), &mut rows)?;
             expansion_rows(items, &hashes, &mut rows)?;
             rows.push((NameCell::Links { krate }.key(), cell_digest(links_digest(record, items)?)));
         }
-        each_ancestry(record, alloc, |module, anonymous, chain, scope| {
+        each_ancestry(record, |module, anonymous, chain, scope| {
             if let Some(digest) = module_digest(chain, anonymous, scope) {
                 rows.push((NameCell::Module { module }.key(), cell_digest(digest)));
             }
@@ -1709,16 +1699,16 @@ impl TableRecords<'_, '_, '_> {
             }
         }
         rows.push((NameCell::Root { krate: record.key().prefix() }.key(), cell_digest(root_digest(record))));
-        CellDirectory::seed(&mut rows, alloc)
+        CellDirectory::seed(&mut rows)
     }
 }
 
-fn encode_rows<'b>(rows: &mut [CellRow], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, CellsError> {
-    let directory = CellDirectory::build_from_mut_rows(rows, alloc)?;
-    directory.write_flat_rows(directory.current_root(), alloc)
+fn encode_rows<'b>(rows: &mut [CellRow]) -> Result<Vec<u8>, CellsError> {
+    let directory = CellDirectory::build_from_mut_rows(rows)?;
+    directory.write_flat_rows(directory.current_root())
 }
 
-fn expansion_rows(items: &ItemsRecord<'_>, hashes: &SectionHashes<'_>, rows: &mut GuardedVec<'_, CellRow>) -> Result<(), CellsError> {
+fn expansion_rows(items: &ItemsRecord<'_>, hashes: &SectionHashes<'_>, rows: &mut Vec<CellRow>) -> Result<(), CellsError> {
     for i in 0..items.expansions() {
         if let Some(row) = items.expansion_at(i) {
             if let Some(digest) = expansion_digest(Some(row), hashes.expansions.as_ref().map(|proof| &proof.directory))? {
@@ -1733,13 +1723,12 @@ fn item_rows<'a>(
     krate: [u8; 8],
     items: &ItemsRecord<'a>,
     read: ReadText<'_, 'a>,
-    rows: &mut GuardedVec<'_, CellRow>,
-    alloc: Alloc<'_>,
+    rows: &mut Vec<CellRow>,
 ) -> Result<(), CellsError> {
     // Keep each table's keys once, in order, for both the item join and Beginning.
-    let mut item_keys = GuardedVec::with_capacity_in(items.items(), alloc);
-    let mut module_keys = GuardedVec::with_capacity_in(items.modules(), alloc);
-    let mut variant_keys = GuardedVec::with_capacity_in(items.variant_rows(), alloc);
+    let mut item_keys = Vec::with_capacity(items.items());
+    let mut module_keys = Vec::with_capacity(items.modules());
+    let mut variant_keys = Vec::with_capacity(items.variant_rows());
     let mut owner = 0;
     for i in 0..items.items() {
         if let Some(row) = items.item_at(i).map_err(CellsError::Items)? {
@@ -1846,7 +1835,7 @@ fn item_rows<'a>(
     Ok(())
 }
 
-fn delta(rows: &mut GuardedVec<'_, CellDelta>, key: [u8; 16], before: Option<[u8; 16]>, after: Option<[u8; 16]>) {
+fn delta(rows: &mut Vec<CellDelta>, key: [u8; 16], before: Option<[u8; 16]>, after: Option<[u8; 16]>) {
     if before != after {
         rows.push(CellDelta { key, op: after.map_or(CellOp::Remove, CellOp::Set) });
     }
@@ -1854,17 +1843,17 @@ fn delta(rows: &mut GuardedVec<'_, CellDelta>, key: [u8; 16], before: Option<[u8
 
 type ModuleCells<'m> = (bool, Option<Ancestry>, Option<ScopeView<'m>>);
 
-fn module_cells<'m, 'b>(record: &NamesRecord<'m>, alloc: Alloc<'b>) -> Result<GuardedVec<'b, (ItemKey, ModuleCells<'m>)>, CellsError> {
-    let mut rows = GuardedVec::with_capacity_in(record.modules().len(), alloc);
-    each_ancestry(record, alloc, |module, anonymous, chain, scope| {
+fn module_cells<'m, 'b>(record: &NamesRecord<'m>) -> Result<Vec<(ItemKey, ModuleCells<'m>)>, CellsError> {
+    let mut rows = Vec::with_capacity(record.modules().len());
+    each_ancestry(record, |module, anonymous, chain, scope| {
         rows.push((module, (anonymous, chain, scope)));
     }).map_err(CellsError::Names)?;
     Ok(rows)
 }
 
-fn diff_names(old: &NamesRecord<'_>, new: &NamesRecord<'_>, out: &mut GuardedVec<'_, CellDelta>, alloc: Alloc<'_>) -> Result<(), CellsError> {
-    let left = module_cells(old, alloc)?;
-    let right = module_cells(new, alloc)?;
+fn diff_names(old: &NamesRecord<'_>, new: &NamesRecord<'_>, out: &mut Vec<CellDelta>) -> Result<(), CellsError> {
+    let left = module_cells(old)?;
+    let right = module_cells(new)?;
     merge_rows(left.iter().copied(), right.iter().copied(), |module, before, after| {
         let structural = |(anonymous, chain, scope)| module_digest(chain, anonymous, scope).map(cell_digest);
         delta(out, NameCell::Module { module }.key(), before.and_then(structural), after.and_then(structural));
@@ -1894,26 +1883,26 @@ fn diff_names(old: &NamesRecord<'_>, new: &NamesRecord<'_>, out: &mut GuardedVec
 
 // The item reader joins several differently ordered streams. Match their emitted
 // cells by key, retaining stream order for both updates and tombstones.
-fn diff_rows(old: &[CellRow], new: &[CellRow], out: &mut GuardedVec<'_, CellDelta>, alloc: Alloc<'_>) -> Result<(), CellsError> {
+fn diff_rows(old: &[CellRow], new: &[CellRow], out: &mut Vec<CellDelta>) -> Result<(), CellsError> {
     if old == new {
         return Ok(());
     }
-    let mut index = { guard(Map::<[u8; 16], Option<[u8; 16]>, foldhash::fast::FixedState>::with_capacity_and_hasher(old.len(), foldhash::fast::FixedState::default()), alloc) };
+    let mut index = { Map::<[u8; 16], Option<[u8; 16]>, foldhash::fast::FixedState>::with_capacity_and_hasher(old.len(), foldhash::fast::FixedState::default()) };
     for &(key, digest) in old {
-        let prior = { index.0.insert(key, Some(digest)) };
+        let prior = { index.insert(key, Some(digest)) };
         if prior.is_some() {
             return Err(CellsError::TwoUnderOneKey { key });
         }
     }
     for &(key, digest) in new {
-        let prior = { index.0.insert(key, None) };
+        let prior = { index.insert(key, None) };
         if prior == Some(None) {
             return Err(CellsError::TwoUnderOneKey { key });
         }
         delta(out, key, prior.flatten(), Some(digest));
     }
     for &(key, _) in old {
-        if let Some(Some(_)) = index.0.get(&key) {
+        if let Some(Some(_)) = index.get(&key) {
             out.push(CellDelta { key, op: CellOp::Remove });
         }
     }
@@ -2040,8 +2029,7 @@ impl TableRecords<'_, '_, '_> {
     fn changed_rows(
         &self,
         changes: &SectionChanges,
-        rows: &mut GuardedVec<'_, CellRow>,
-        alloc: Alloc<'_>,
+        rows: &mut Vec<CellRow>,
     ) -> Result<(), CellsError> {
         let krate = self.record.key().prefix();
         self.hashes.rows(krate, rows);
@@ -2050,7 +2038,7 @@ impl TableRecords<'_, '_, '_> {
         }
         if let Some((items, read)) = self.items {
             if changes.items {
-                item_rows(krate, items, &|of| read.get(of), rows, alloc)?;
+                item_rows(krate, items, &|of| read.get(of), rows)?;
             }
             if changes.items || changes.expansions {
                 expansion_rows(items, &self.hashes, rows)?;
@@ -2073,8 +2061,7 @@ struct SectionChanges {
 pub fn diff_dirty_cells<'b>(
     prev: DirtySnapshot<'_, '_, '_>,
     next: DirtySnapshot<'_, '_, '_>,
-    alloc: Alloc<'b>,
-) -> Result<GuardedVec<'b, CellDelta>, CellsError> {
+) -> Result<Vec<CellDelta>, CellsError> {
     let texts_changed = prev.texts_digest != next.texts_digest;
     let (prev, next) = (prev.records, next.records);
     let different_crate = prev.record.key() != next.record.key();
@@ -2085,22 +2072,22 @@ pub fn diff_dirty_cells<'b>(
             || prev.hashes.items.map(VerifiedWhole::digest) != next.hashes.items.map(VerifiedWhole::digest),
         expansions: prev.hashes.expansion_whole().map(VerifiedWhole::digest) != next.hashes.expansion_whole().map(VerifiedWhole::digest),
     };
-    let mut out = GuardedVec::new_in(alloc);
+    let mut out = Vec::new();
     if !changes.names && !changes.items && !changes.expansions {
         return Ok(out);
     }
     if changes.names {
-        diff_names(prev.record, next.record, &mut out, alloc)?;
+        diff_names(prev.record, next.record, &mut out)?;
     }
-    let mut before = GuardedVec::new_in(alloc);
-    let mut after = GuardedVec::new_in(alloc);
-    prev.changed_rows(&changes, &mut before, alloc)?;
-    next.changed_rows(&changes, &mut after, alloc)?;
-    diff_rows(&before, &after, &mut out, alloc)?;
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    prev.changed_rows(&changes, &mut before)?;
+    next.changed_rows(&changes, &mut after)?;
+    diff_rows(&before, &after, &mut out)?;
     Ok(out)
 }
 
-impl CellDirectory<'_> {
+impl CellDirectory {
     /// Branch from a verified generation without moving the current root.
     pub fn publish_dirty_records_from(
         &mut self,
@@ -2112,7 +2099,7 @@ impl CellDirectory<'_> {
         if base.snapshot_fingerprint != Some(prev.fingerprint()) {
             return Err(CellsError::SnapshotMismatch);
         }
-        let mut deltas = diff_dirty_cells(*prev, *next, self.nodes.allocator())?;
+        let mut deltas = diff_dirty_cells(*prev, *next)?;
         let (mut root, stats) = self.publish_batch(base, deltas.as_mut_slice())?;
         root.snapshot_fingerprint = Some(next.fingerprint());
         Ok((root, stats))
@@ -2212,7 +2199,7 @@ pub trait CellSink {
     }
 }
 
-impl CellSink for Log<'_> {
+impl CellSink for Log {
     fn put(&self, cell: NameCell) {
         Log::put(self, cell)
     }
@@ -2227,17 +2214,17 @@ impl CellSink for Log<'_> {
 
 /// The cells a walk consulted, each once, with the cell it is; keyed ([`NameCell::key`]) once
 /// per distinct cell, when they are listed ([`Log::cells`]), never per read.
-pub struct Log<'a> {
-    cells: RefCell<Set<NameCell, FixedState, Alloc<'a>>>,
+pub struct Log {
+    cells: RefCell<Set<NameCell, FixedState>>,
     /// The binding reads' cell keys, each derived once ([`CellSink::put_binding`]).
-    keys: RefCell<BindingKeys<'a>>,
+    keys: RefCell<BindingKeys>,
 }
 
-impl<'a> Log<'a> {
-    pub fn new(alloc: Alloc<'a>) -> Log<'a> {
+impl<'a> Log {
+    pub fn new() -> Log {
         Log {
-            cells: RefCell::new(Set::with_hasher_in(FixedState::default(), alloc)),
-            keys: RefCell::new(BindingKeys::new_in(alloc)),
+            cells: RefCell::new(Set::with_hasher(FixedState::default())),
+            keys: RefCell::new(BindingKeys::new_in()),
         }
     }
 
@@ -2248,8 +2235,8 @@ impl<'a> Log<'a> {
 
     /// Every cell logged so far, by key order, into `alloc`: each distinct cell's key derived
     /// here, once.
-    pub fn cells<'b>(&self, alloc: Alloc<'b>) -> GuardedVec<'b, ([u8; 16], NameCell)> {
-        let mut all = GuardedVec::with_capacity_in(self.len(), alloc);
+    pub fn cells<'b>(&self) -> Vec<([u8; 16], NameCell)> {
+        let mut all = Vec::with_capacity(self.len());
         for cell in self.cells.borrow().iter() {
             all.push((cell.key(), *cell));
         }
@@ -2501,7 +2488,7 @@ fn beginning_by_record(items: &ItemsRecord<'_>, first: [u8; 16]) -> Result<Optio
             end += 1;
         }
         any |= end > lo;
-        h.update(&(end - lo).widen_to::<u64>().to_le_bytes());
+        h.update(&((end - lo) as u64).to_le_bytes());
         for i in lo..end {
             h.id(&key_at(i)?.0);
         }
@@ -2697,15 +2684,14 @@ fn interface_digests(
 /// module that declares at least one impl in `items`, sorted by module [`ItemKey`].
 pub fn mod_impl_rows_all<'b>(
     items: &ItemsRecord<'_>,
-    alloc: Alloc<'b>,
-) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> {
-    mod_impl_rows_all_in(items, alloc)
+) -> Result<Vec<(ItemKey, ContentId)>, ItemsRecordError> {
+    mod_impl_rows_all_in(items)
 }
 
-fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>, alloc: Alloc<'b>) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> {
+fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>) -> Result<Vec<(ItemKey, ContentId)>, ItemsRecordError> {
     let n = items.impls();
     if n == 0 {
-        return Ok(GuardedVec::new_in(alloc));
+        return Ok(Vec::new());
     }
     let mut order = Vec::with_capacity(n);
     for i in 0..n {
@@ -2714,7 +2700,7 @@ fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>, alloc: Alloc<'b>) -> Result
     }
     order.sort_unstable();
     let order = order.as_slice();
-    let mut out = GuardedVec::new_in(alloc);
+    let mut out = Vec::new();
     let mut start = 0usize;
     while start < order.len() {
         let module = order[start].0;
@@ -2800,9 +2786,8 @@ fn crate_meta_digest_inner<'a>(
 pub fn interface_table<'a, 'b>(
     record: &NamesRecord<'_>,
     items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>,
-    alloc: Alloc<'b>,
-) -> Result<GuardedVec<'b, u8>, CellsError> {
-    interface_table_inner(record, items.map(|(it, r)| (it, Some(r))), None, alloc)
+) -> Result<Vec<u8>, CellsError> {
+    interface_table_inner(record, items.map(|(it, r)| (it, Some(r))), None)
 }
 
 /// Builds a sorted 32-byte-row interface-grain cell table using an opened [`ItemsRecord`] and a
@@ -2813,23 +2798,21 @@ pub fn interface_table_with_cells<'a, 'b>(
     record: &NamesRecord<'_>,
     items: Option<&ItemsRecord<'a>>,
     cell_table: &[u8],
-    alloc: Alloc<'b>,
-) -> Result<GuardedVec<'b, u8>, CellsError> {
-    interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table), alloc)
+) -> Result<Vec<u8>, CellsError> {
+    interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table))
 }
 
 fn interface_table_inner<'a, 'b>(
     record: &NamesRecord<'_>,
     items: Option<(&ItemsRecord<'a>, Option<ReadText<'_, 'a>>)>,
     cell_table: Option<&[u8]>,
-    alloc: Alloc<'b>,
-) -> Result<GuardedVec<'b, u8>, CellsError> {
+) -> Result<Vec<u8>, CellsError> {
     let krate = record.key().prefix();
     let est = record.modules().len().saturating_mul(3).saturating_add(1).min(MAX_ROWS);
-    let mut rows = GuardedVec::with_capacity_in(est, alloc);
+    let mut rows = Vec::with_capacity(est);
     let meta = crate_meta_digest_inner(record, items, cell_table)?;
     rows.push((InterfaceCell::CrateMeta { krate }.key(), cell_digest(meta)));
-    each_ancestry(record, alloc, |module, anonymous, chain, scope| {
+    each_ancestry(record, |module, anonymous, chain, scope| {
         let (names, exports) = interface_digests(module, anonymous, chain, scope, InterfacePart::Both);
         if let Some(d) = names {
             rows.push((InterfaceCell::ModNames { module }.key(), cell_digest(d)));
@@ -2839,12 +2822,12 @@ fn interface_table_inner<'a, 'b>(
         }
     }).map_err(CellsError::Names)?;
     if let Some((items_rec, _)) = items {
-        let impl_mods = mod_impl_rows_all(items_rec, alloc).map_err(CellsError::Items)?;
+        let impl_mods = mod_impl_rows_all(items_rec).map_err(CellsError::Items)?;
         for (module, d) in impl_mods.iter() {
             rows.push((InterfaceCell::ModImplRows { module: *module }.key(), cell_digest(*d)));
         }
     }
-    encode_rows(&mut rows, alloc)
+    encode_rows(&mut rows)
 }
 
 // Both the module table and each scope's bindings have unique, ordered keys.
@@ -2985,9 +2968,8 @@ pub fn diff_module_exports(
 pub fn diff_module_bindings<'b>(
     old: &NamesRecord<'_>,
     new: &NamesRecord<'_>,
-    alloc: Alloc<'b>,
-) -> GuardedVec<'b, (ItemKey, bool, u128)> {
-    diff_modules(old, new, alloc, |module| {
+) -> Vec<(ItemKey, bool, u128)> {
+    diff_modules(old, new, |module| {
         let (traits, bits) = diff_module_scope(old.scope(module).as_ref(), new.scope(module).as_ref());
         let structural = traits
             || old.chain(module) != new.chain(module)
@@ -3004,9 +2986,8 @@ pub fn diff_module_bindings<'b>(
 pub fn diff_crate_exports<'b>(
     old: &NamesRecord<'_>,
     new: &NamesRecord<'_>,
-    alloc: Alloc<'b>,
-) -> GuardedVec<'b, (ItemKey, bool, u128)> {
-    diff_modules(old, new, alloc, |module| {
+) -> Vec<(ItemKey, bool, u128)> {
+    diff_modules(old, new, |module| {
         diff_module_exports(module, old.chain(module), new.chain(module), old.scope(module).as_ref(), new.scope(module).as_ref())
     })
 }
@@ -3014,10 +2995,9 @@ pub fn diff_crate_exports<'b>(
 fn diff_modules<'b>(
     old: &NamesRecord<'_>,
     new: &NamesRecord<'_>,
-    alloc: Alloc<'b>,
     diff: impl Fn(ItemKey) -> (bool, u128),
-) -> GuardedVec<'b, (ItemKey, bool, u128)> {
-    let mut out = GuardedVec::new_in(alloc);
+) -> Vec<(ItemKey, bool, u128)> {
+    let mut out = Vec::new();
     merge_rows(old.modules().map(|k| (k, ())), new.modules().map(|k| (k, ())), |module, _, _| {
         let (structural, bits) = diff(module);
         if structural || bits != 0 {
@@ -3029,22 +3009,18 @@ fn diff_modules<'b>(
 
 #[cfg(test)]
 mod interface_tests {
-    use blaze_own::cap::VecCompat;
 use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, diff_module_scope, mod_export_bloom, name_bloom_bits};
-    use crate::guarded::guard;
     use crate::names_record::NamesRecordError;
     use crate::resolve::aligned;
     use blaze_id::{ContentId, ItemKey};
-    use blaze_own::Alloc;
-    use blaze_own::Bump;
-    use blaze_own::testing::{TestArena, TestArenaOpts};
+    use crate::resolve::ScopeStorage;
     use blaze_surface::{Binding, BindingState, Def, DefKind, Namespace, Origin, RefusedWhy, ScopeBuilder, ScopeEntry, ScopeView, Visibility};
 
     fn key(tag: &str) -> ItemKey {
         ItemKey(ContentId::of("interface cell test key", tag.as_bytes()))
     }
 
-    fn read_scope<'a>(module: ItemKey, bytes: &[u8], bump: Bump<'a>) -> Result<ScopeView<'a>, NamesRecordError> {
+    fn read_scope<'a>(module: ItemKey, bytes: &[u8], bump: &'a ScopeStorage<'a>) -> Result<ScopeView<'a>, NamesRecordError> {
         ScopeView::read(aligned(bytes, bump)).map_err(|error| NamesRecordError::Scope { module, error })
     }
 
@@ -3052,10 +3028,9 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
         module: ItemKey,
         bindings: &[(Namespace, &'a str, Def, Visibility)],
         globs: &[blaze_surface::GlobEdge],
-        alloc: Alloc<'a>,
-    ) -> Result<blaze_surface::RecordBytes<'a>, NamesRecordError> {
-        let mut storage = guard(ScopeBuilder::new(module), alloc);
-        let sb = &mut storage.0;
+    ) -> Result<blaze_surface::RecordBytes, NamesRecordError> {
+        let mut storage = ScopeBuilder::new(module);
+        let sb = &mut storage;
         sb.bindings.extend(bindings.iter().map(|&(ns, name, def, vis)| ScopeEntry {
             ns,
             name,
@@ -3064,7 +3039,7 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
         sb.globs.extend_from_slice(globs);
         sb.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         sb.globs.sort_unstable();
-        sb.write(alloc).map_err(NamesRecordError::Write)
+        sb.write().map_err(NamesRecordError::Write)
     }
 
     #[test]
@@ -3093,17 +3068,15 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
 
     #[test]
     fn diff_module_scope_detects_bindings_traits_and_globs() -> Result<(), NamesRecordError> {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let arena = TestArena::new(TestArenaOpts { chunk: 16 << 10 });
-        let bump = arena.arena().bump();
+        let arena = crate::resolve::ScopeStorage::default();
+        let bump = &arena;
         let m = key("mod_x");
         let fn_a = Def { key: key("fn_a"), kind: DefKind::Other };
         let fn_b = Def { key: key("fn_b"), kind: DefKind::Other };
         let tr_t = Def { key: key("trait_t"), kind: DefKind::Trait };
         let src_g = key("glob_src");
 
-        let s1_bytes = make_scope(m, &[(Namespace::Values, "alpha", fn_a, Visibility::Public)], &[], alloc)?;
+        let s1_bytes = make_scope(m, &[(Namespace::Values, "alpha", fn_a, Visibility::Public)], &[])?;
         let s2_bytes = make_scope(
             m,
             &[
@@ -3111,7 +3084,6 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
                 (Namespace::Values, "beta", fn_b, Visibility::Restricted(m)),
             ],
             &[],
-            alloc,
         )?;
         let s3_bytes = make_scope(
             m,
@@ -3120,13 +3092,11 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
                 (Namespace::Types, "MyTrait", tr_t, Visibility::Public),
             ],
             &[],
-            alloc,
         )?;
         let s4_bytes = make_scope(
             m,
             &[(Namespace::Values, "alpha", fn_a, Visibility::Public)],
             &[blaze_surface::GlobEdge { source: Def::module(src_g), vis: Visibility::Public, expansion: 0 }],
-            alloc,
         )?;
 
         let v1 = read_scope(m, &s1_bytes, bump)?;
@@ -3157,28 +3127,26 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
 
     #[test]
     fn export_diff_includes_parent_visibility_and_anonymous_traits() -> Result<(), NamesRecordError> {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let arena = TestArena::new(TestArenaOpts { chunk: 16 << 10 });
-        let bump = arena.arena().bump();
+        let arena = crate::resolve::ScopeStorage::default();
+        let bump = &arena;
         let module = key("child");
         let parent = Visibility::Restricted(key("parent"));
         let def = Def { key: key("trait"), kind: DefKind::Trait };
-        let local = make_scope(module, &[(Namespace::Types, "T", def, Visibility::Restricted(module))], &[], alloc)?;
-        let shared = make_scope(module, &[(Namespace::Types, "T", def, parent)], &[], alloc)?;
+        let local = make_scope(module, &[(Namespace::Types, "T", def, Visibility::Restricted(module))], &[])?;
+        let shared = make_scope(module, &[(Namespace::Types, "T", def, parent)], &[])?;
         let a = read_scope(module, &local, bump)?;
         let b = read_scope(module, &shared, bump)?;
         let bits = name_bloom_bits(Namespace::Types, "T");
         assert_eq!(diff_module_exports(module, None, None, Some(&a), Some(&b)), (true, bits));
         assert_eq!(diff_module_exports(module, None, None, Some(&b), Some(&a)), (true, bits));
 
-        let mut anon = guard(ScopeBuilder::<&str>::new(module), alloc);
-        anon.0.traits.push(blaze_surface::AnonImport {
+        let mut anon = ScopeBuilder::<&str>::new(module);
+        anon.traits.push(blaze_surface::AnonImport {
             site: blaze_surface::UseSite { expansion: None, index: 0 },
             def,
             vis: parent,
         });
-        let bytes = anon.0.write(alloc).map_err(NamesRecordError::Write)?;
+        let bytes = anon.write().map_err(NamesRecordError::Write)?;
         let c = read_scope(module, &bytes, bump)?;
         assert_eq!(diff_module_exports(module, None, None, Some(&a), Some(&c)), (true, 0));
         Ok(())
@@ -3186,10 +3154,8 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
 
     #[test]
     fn mod_exports_soundness_covers_chain_refused_and_export_bloom() -> Result<(), NamesRecordError> {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let arena = TestArena::new(TestArenaOpts { chunk: 16 << 10 });
-        let bump = arena.arena().bump();
+        let arena = crate::resolve::ScopeStorage::default();
+        let bump = &arena;
         let root = key("mod_root");
         let m = key("mod_sub");
         let fn_a = Def { key: key("fn_a"), kind: DefKind::Other };
@@ -3197,7 +3163,7 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
         let fn_pub2 = Def { key: key("fn_pub2"), kind: DefKind::Other };
         let src_g = key("glob_src");
 
-        let s_base = make_scope(m, &[(Namespace::Values, "alpha", fn_a, Visibility::Public)], &[], alloc)?;
+        let s_base = make_scope(m, &[(Namespace::Values, "alpha", fn_a, Visibility::Public)], &[])?;
         let s_priv = make_scope(
             m,
             &[
@@ -3205,7 +3171,6 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
                 (Namespace::Values, "secret", fn_priv, Visibility::Restricted(m)),
             ],
             &[],
-            alloc,
         )?;
         let s_pub2 = make_scope(
             m,
@@ -3214,26 +3179,24 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
                 (Namespace::Values, "gamma", fn_pub2, Visibility::Public),
             ],
             &[],
-            alloc,
         )?;
         let s_glob = make_scope(
             m,
             &[(Namespace::Values, "alpha", fn_a, Visibility::Public)],
             &[blaze_surface::GlobEdge { source: Def::module(src_g), vis: Visibility::Public, expansion: 0 }],
-            alloc,
         )?;
-        let mut sb_refused = guard(ScopeBuilder::new(m), alloc);
-        sb_refused.0.bindings.push(ScopeEntry {
+        let mut sb_refused = ScopeBuilder::new(m);
+        sb_refused.bindings.push(ScopeEntry {
             ns: Namespace::Values,
             name: "alpha",
             binding: Binding { def: fn_a, vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
         });
-        sb_refused.0.errors.push(blaze_surface::ScopeError::Refused {
+        sb_refused.errors.push(blaze_surface::ScopeError::Refused {
             call: key("mac_call"),
             name: "my_mac",
             why: RefusedWhy::Expansion,
         });
-        let s_refused = sb_refused.0.write(alloc).map_err(NamesRecordError::Write)?;
+        let s_refused = sb_refused.write().map_err(NamesRecordError::Write)?;
 
         let v_base = read_scope(m, &s_base, bump)?;
         let v_priv = read_scope(m, &s_priv, bump)?;
@@ -3268,7 +3231,6 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
                 (Namespace::Values, "secret", fn_priv, Visibility::Restricted(m)),
             ],
             &[blaze_surface::GlobEdge { source: Def::module(src_g), vis: Visibility::Public, expansion: 0 }],
-            alloc,
         )?;
         let v_shadow = read_scope(m, &shadow, bump)?;
         let changed = (false, name_bloom_bits(Namespace::Values, "secret"));
@@ -3281,7 +3243,6 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
                 (Namespace::Types, "T", Def::module(key("T")), Visibility::Restricted(m)),
             ],
             &[blaze_surface::GlobEdge { source: Def::module(src_g), vis: Visibility::Public, expansion: 0 }],
-            alloc,
         )?;
         let v_type = read_scope(m, &type_shadow, bump)?;
         let shadowed = (true, name_bloom_bits(Namespace::Types, "T"));
@@ -3308,10 +3269,10 @@ const LEAF_DEPTH: u8 = 32;
 const LEAF_SIZE: usize = 1 + TABLE_ROW;
 const BRANCH_HEAD: usize = 1 + 2 + 16;
 
-impl CellDirectory<'_> {
-    pub fn encode_at<'b>(&self, root: DirectoryRoot, alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, CellsError> {
+impl CellDirectory {
+    pub fn encode_at<'b>(&self, root: DirectoryRoot) -> Result<Vec<u8>, CellsError> {
         self.check_root(root)?;
-        let mut out = GuardedVec::with_capacity_in(DIRECTORY_HEADER + (root.rows as usize) * LEAF_SIZE, alloc);
+        let mut out = Vec::with_capacity(DIRECTORY_HEADER + (root.rows as usize) * LEAF_SIZE);
         out.extend_from_slice(&DIRECTORY_MAGIC);
         out.extend_from_slice(&DIRECTORY_VERSION.to_le_bytes());
         out.extend_from_slice(&root.rows.to_le_bytes());
@@ -3324,7 +3285,7 @@ impl CellDirectory<'_> {
         Ok(out)
     }
 
-    fn encode_subtree(&self, id: NodeId, out: &mut GuardedVec<'_, u8>) -> Result<(), CellsError> {
+    fn encode_subtree(&self, id: NodeId, out: &mut Vec<u8>) -> Result<(), CellsError> {
         match self.node(id)? {
             CellNode::Leaf { key, digest } => {
                 out.push(LEAF_DEPTH);
@@ -3366,7 +3327,7 @@ fn directory_rows(bytes: &[u8]) -> Result<u32, CellsError> {
         return Err(CellsError::NotATable { at: 0 });
     }
     let rows = u32::from_le_bytes(directory_field(bytes, 8, 0)?);
-    let n = (rows as usize);
+    let n = rows as usize;
     if n > MAX_ROWS {
         return Err(CellsError::TooManyRows { rows: n });
     }
@@ -3427,19 +3388,19 @@ fn visit_directory(
         if mask & bit == 0 || prefix_at(key, depth) != prefix {
             return Ok(None);
         }
-        let rank = ((mask & (bit - 1)).count_ones() as usize);
+        let rank = (mask & (bit - 1)).count_ones() as usize;
         let at = offset + 4 * rank;
         if rank != 0 {
-            start = (u32::from_le_bytes(directory_field(bytes, at - 4, base)?) as usize);
+            start = u32::from_le_bytes(directory_field(bytes, at - 4, base)?) as usize;
         }
-        let end = (u32::from_le_bytes(directory_field(bytes, at, base)?) as usize);
+        let end = u32::from_le_bytes(directory_field(bytes, at, base)?) as usize;
         let child = bytes.get(start..end).ok_or_else(invalid)?;
         return visit_directory(child, base + start, query, leaves);
     }
     while mask != 0 {
         let edge = u8::try_from(mask.trailing_zeros()).map_err(|_| invalid())?;
         mask &= mask - 1;
-        let end = (u32::from_le_bytes(directory_field(bytes, offset, base)?) as usize);
+        let end = u32::from_le_bytes(directory_field(bytes, offset, base)?) as usize;
         let child = bytes.get(start..end).ok_or(CellsError::NotATable { at: base + offset })?;
         let child_depth = *child.first().ok_or(CellsError::NotATable { at: base + offset })?;
         if child_depth <= depth || child_depth > LEAF_DEPTH

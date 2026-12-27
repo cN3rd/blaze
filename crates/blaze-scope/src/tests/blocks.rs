@@ -36,7 +36,6 @@
 
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 use blaze_surface::{Namespace, PathKind};
 
 use super::entry::{Texts, input, resolved};
@@ -117,7 +116,7 @@ fn impl_ending<'n>(names: &'n Names<'static>, krate: usize, tail: &str) -> &'n I
 /// The crate a type path names, read in the module of `imp`.
 fn named_in(names: &Names<'static>, imp: &ImplSrc<'static>, segments: &'static [&'static str]) -> usize {
     names
-        .item_at(imp.module, Namespace::Types, Written { kind: PathKind::Plain, segments }, Alloc::global())
+        .item_at(imp.module, Namespace::Types, Written { kind: PathKind::Plain, segments })
         .unwrap_or_else(|e| panic!("{segments:?} read in the module of `{}`: {e}", imp.header))
         .krate
 }
@@ -278,7 +277,7 @@ fn a_block_reads_the_macro_rules_of_its_module_first() {
     let module_seven = krate
         .done
         .get(&root)
-        .and_then(|r| r.scope.0.textual.iter().find(|d| d.name == "seven").map(|d| d.def))
+        .and_then(|r| r.scope.textual.iter().find(|d| d.name == "seven").map(|d| d.def))
         .unwrap_or_else(|| panic!("the module's `macro_rules! seven`"));
     // Every block's module of the crate, by its chain; in key order, so the run is one order.
     let mut blocks: Vec<(blaze_id::ItemKey, usize)> =
@@ -290,11 +289,11 @@ fn a_block_reads_the_macro_rules_of_its_module_first() {
             "seven" => &["seven"],
             _ => &["nothing_binds"],
         };
-        names.item_at(module, Namespace::Macros, Written { kind: PathKind::Plain, segments }, Alloc::global()).map(|at| at.def.key)
+        names.item_at(module, Namespace::Macros, Written { kind: PathKind::Plain, segments }).map(|at| at.def.key)
     };
     let (mut by_module, mut by_own, mut inner) = (0, 0, 0);
     for &(block, depth) in blocks.iter() {
-        let own = krate.done.get(&block).and_then(|r| r.scope.0.textual.iter().find(|d| d.name == "seven").map(|d| d.def));
+        let own = krate.done.get(&block).and_then(|r| r.scope.textual.iter().find(|d| d.name == "seven").map(|d| d.def));
         let got = read(block, "seven").unwrap_or_else(|e| panic!("`seven` at block {block:x} (chain {depth}): {e}"));
         match own {
             Some(def) => {
@@ -347,26 +346,26 @@ fn blocks_hold_a_trait_as_an_item_of_their_module() {
     let names = resolved(&crates, &BLOCK_TRAIT_TEXTS);
     let spec = impl_ending(&names, 0, "SpecWriteFmtfor&mutW");
     let tr = names
-        .item_at(spec.module, Namespace::Types, Written { kind: PathKind::Plain, segments: &["SpecWriteFmt"] }, Alloc::global())
+        .item_at(spec.module, Namespace::Types, Written { kind: PathKind::Plain, segments: &["SpecWriteFmt"] })
         .unwrap_or_else(|e| panic!("`SpecWriteFmt` read in the impl's block module: {e}"));
     assert_eq!(tr.def.kind, DefKind::Trait, "`SpecWriteFmt` is a trait of the block's module");
-    let in_scope = names.traits_in_scope(spec.module, Alloc::global()).unwrap_or_else(|e| panic!("traits in scope at the block's module: {e}"));
+    let in_scope = names.traits_in_scope(spec.module).unwrap_or_else(|e| panic!("traits in scope at the block's module: {e}"));
     assert!(in_scope.contains(&tr.def.key), "the block's trait is in scope in its block");
     // The block whose only item is a trait: its module's key from the same scan.
     let root = names.root(0);
     let alone = names
-        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["alone"] }, Alloc::global())
+        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["alone"] })
         .unwrap_or_else(|e| panic!("`alone`: {e}"));
     let at = BLOCK_TRAIT.find("pub fn alone").unwrap_or_else(|| panic!("the text holds `alone`"));
-    let nested = { let alloc = Alloc::global(); blaze_zir::nested::scan(&BLOCK_TRAIT[at..], alloc) };
-    let modules = crate::blocks::block_modules(names.krate(0).key, alone.def.key, &nested, Alloc::global());
+    let nested = {  blaze_zir::nested::scan(&BLOCK_TRAIT[at..]) };
+    let modules = crate::blocks::block_modules(names.krate(0).key, alone.def.key, &nested);
     let module = modules.first().copied().flatten().unwrap_or_else(|| panic!("`alone`'s block is written as a module"));
     let provided = names
-        .item_at(module, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Provided"] }, Alloc::global())
+        .item_at(module, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Provided"] })
         .unwrap_or_else(|e| panic!("`Provided` read in its block's module: {e}"));
     assert_eq!(provided.def.kind, DefKind::Trait);
     // Outside the block the trait is no name (the Reference's sentence above).
-    assert!(names.item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Provided"] }, Alloc::global()).is_err(), "a block's trait is not the module's");
+    assert!(names.item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Provided"] }).is_err(), "a block's trait is not the module's");
     std::println!("BLOCK trait: SpecWriteFmt and Provided are traits of their blocks' modules");
 }
 
@@ -508,7 +507,7 @@ fn a_call_in_a_statement_under_a_false_cfg_names_nothing() {
             .krate(0)
             .done
             .values()
-            .flat_map(|r| r.scope.0.errors.iter())
+            .flat_map(|r| r.scope.errors.iter())
             .filter(|e| matches!(e, blaze_surface::ScopeError::Macro { path, .. } if path.segments.first().map_or(false, |s| *s == first)))
             .count()
     };
@@ -518,15 +517,14 @@ fn a_call_in_a_statement_under_a_false_cfg_names_nothing() {
     // The removed call keeps its place: the body side numbers a block's calls from the scan
     // (front2 scope_table.rs `statement_call`), so the live call is the block's second, `1`,
     // in both layers (task/lower.rs `Lower::item`). Without the count it is `0`.
-    let heap = blaze_own::testing::heap();
     let root = names.root(0);
     let body = names
-        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["executes"] }, heap.alloc())
+        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["executes"] })
         .unwrap_or_else(|e| panic!("`executes`: {e}"));
     let at = CFG_STATEMENT.find("pub fn executes").unwrap_or_else(|| panic!("the text holds `executes`"));
-    let nested = { let alloc = heap.alloc(); blaze_zir::nested::scan(&CFG_STATEMENT[at..], alloc) };
+    let nested = {  blaze_zir::nested::scan(&CFG_STATEMENT[at..]) };
     let krate = names.krate(0).key;
-    let modules = crate::blocks::block_modules(krate, body.def.key, &nested, heap.alloc());
+    let modules = crate::blocks::block_modules(krate, body.def.key, &nested);
     let module = modules.first().copied().flatten().unwrap_or_else(|| panic!("`executes`' block is written as a module"));
     let calls = &names.krate(0).tables.calls;
     assert!(calls.contains_key(&crate::task::key_of(krate, module, "MacroCall", "", 1)), "the live call is the block's second");
@@ -574,11 +572,10 @@ impl<'a> SourceTexts<'a> for DataReads {
 
 #[test]
 fn a_literal_builtin_in_a_body_is_never_expanded_by_the_names() {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
+    let erased = crate::resolve::ScopeStorage::default();
     let source = DataReads { asked: core::sync::atomic::AtomicU32::new(0) };
     let crates = [input("user", "/user/lib.rs", &[])];
-    let names = resolve_crates(&crates, Sysroot::default(), &source, &Serial, erased.bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &source, &Serial, &erased).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let all: Vec<&str> = names.krate(0).tables.impls.iter().map(|i| i.header).collect();
     assert!(all.iter().any(|h| h.replace(' ', "").ends_with("LocalforA")), "the `sel!` beside the data reads is expanded: {all:?}");
     let asked = source.asked.load(core::sync::atomic::Ordering::Relaxed);
@@ -784,7 +781,7 @@ static BLOCK_PATH_TEXTS: Texts = Texts(&[&[
 fn block_and_macro_path_mods_resolve_against_path_dir() {
     let mut user = input("user", "/user/src/lib.rs", &[]);
     user.shown_from = "/user/";
-    let names = resolve_crates(&[user], Sysroot::default(), &BLOCK_PATH_TEXTS, &Serial, super::SyncFrame::leaked())
+    let names = resolve_crates(&[user], Sysroot::default(), &BLOCK_PATH_TEXTS, &Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let notes = std::format!("{:?}", names.notes(0));
     assert!(!notes.contains("FileNotFound"), "all block/macro #[path] mods must be found: {notes}");
@@ -814,7 +811,6 @@ fn block_and_macro_path_mods_resolve_against_path_dir() {
         names.root(0),
         Namespace::Types,
         Written { kind: PathKind::Plain, segments: &["backends", "linux_android", "SubTarget"] },
-        Alloc::global(),
     );
     assert!(sub_ok.is_ok(), "macro-written #[path = \"sub\"] inline mod should resolve SubTarget: {sub_ok:?}");
 
@@ -822,7 +818,6 @@ fn block_and_macro_path_mods_resolve_against_path_dir() {
         names.root(0),
         Namespace::Types,
         Written { kind: PathKind::Plain, segments: &["backends", "linux_android", "MacroUserModTarget"] },
-        Alloc::global(),
     );
     assert!(
         macro_user_mod_ok.is_ok(),
@@ -946,9 +941,8 @@ fn impl_header_where_const_block_creates_block_module_without_scanning_impl_body
     let outer_impl = impl_ending(&names, 0, "0},>,");
     assert_ne!(tag_impl.module, outer_impl.module);
     // Verify `block_modules` over `outer_impl.header` derives `tag_impl.module` deterministically.
-    let alloc = blaze_own::testing::heap().alloc();
-    let nested = { blaze_zir::nested::scan(outer_impl.header, alloc) };
-    let mods = crate::blocks::block_modules(names.krate(0).key, outer_impl.key, &nested, alloc);
+    let nested = { blaze_zir::nested::scan(outer_impl.header) };
+    let mods = crate::blocks::block_modules(names.krate(0).key, outer_impl.key, &nested);
     let first_mod = mods.iter().copied().flatten().next().expect("header const block module");
     assert_eq!(first_mod, tag_impl.module);
     // The method body's `BodyOnly` impl lives under the method's own block module, NOT under `tag_impl.module`.
@@ -976,19 +970,18 @@ static BODY_FREE_FN_WHERE_CONST_BLOCK_TEXTS: Texts = Texts(&[&[("/user/lib.rs", 
 #[test]
 fn body_free_fn_where_const_block_creates_block_module() {
     use blaze_surface::DefKind;
-    let alloc = blaze_own::testing::heap().alloc();
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &BODY_FREE_FN_WHERE_CONST_BLOCK_TEXTS);
     let root = names.root(0);
     let f_item = names
-        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }, alloc)
+        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] })
         .unwrap_or_else(|e| panic!("`f`: {e}"));
     let at = BODY_FREE_FN_WHERE_CONST_BLOCK.find("pub fn f").expect("`pub fn f` in fixture");
-    let nested = { blaze_zir::nested::scan(&BODY_FREE_FN_WHERE_CONST_BLOCK[at..], alloc) };
-    let mods = crate::blocks::block_modules(names.krate(0).key, f_item.def.key, &nested, alloc);
+    let nested = { blaze_zir::nested::scan(&BODY_FREE_FN_WHERE_CONST_BLOCK[at..]) };
+    let mods = crate::blocks::block_modules(names.krate(0).key, f_item.def.key, &nested);
     let block_mod = mods.iter().copied().flatten().next().expect("where-clause const block module");
     let e = names
-        .item_at(block_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["E"] }, alloc)
+        .item_at(block_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["E"] })
         .unwrap_or_else(|e| panic!("`E` in `f`'s where-clause block module: {e}"));
     assert_eq!(e.def.kind, DefKind::Enum);
 }
@@ -1041,28 +1034,27 @@ static ALL_ITEM_HEADS_CONST_BLOCKS_TEXTS: Texts = Texts(&[&[("/user/lib.rs", ALL
 #[test]
 fn all_item_heads_with_const_blocks_create_block_modules() {
     use blaze_surface::DefKind;
-    let alloc = blaze_own::testing::heap().alloc();
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &ALL_ITEM_HEADS_CONST_BLOCKS_TEXTS);
     let root = names.root(0);
     let check = |item_name: &str, needle: &str, enum_name: &str, is_trait: bool| {
         let item = names
-            .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &[item_name] }, alloc)
+            .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &[item_name] })
             .unwrap_or_else(|e| panic!("`{item_name}`: {e}"));
         let at = ALL_ITEM_HEADS_CONST_BLOCKS.find(needle).unwrap_or_else(|| panic!("missing `{needle}`"));
         let rest = &ALL_ITEM_HEADS_CONST_BLOCKS[at..];
         let end = rest.find("\n\n").unwrap_or(rest.len());
         let slice = &rest[..end];
         let scan_text = if is_trait { blaze_zir::nested::trait_head(slice) } else { slice };
-        let nested = { blaze_zir::nested::scan(scan_text, alloc) };
-        let mods = crate::blocks::block_modules(names.krate(0).key, item.def.key, &nested, alloc);
+        let nested = { blaze_zir::nested::scan(scan_text) };
+        let mods = crate::blocks::block_modules(names.krate(0).key, item.def.key, &nested);
         let found = mods
             .iter()
             .copied()
             .flatten()
             .any(|m| {
                 names
-                    .item_at(m, Namespace::Types, Written { kind: PathKind::Plain, segments: &[enum_name] }, alloc)
+                    .item_at(m, Namespace::Types, Written { kind: PathKind::Plain, segments: &[enum_name] })
                     .map_or(false, |res| res.def.kind == DefKind::Enum)
             });
         assert!(found, "`{enum_name}` must resolve in a block module of `{item_name}`");
@@ -1110,21 +1102,20 @@ static DIRECT_HEAD_MACRO_CALL_TEXTS: Texts = Texts(&[&[("/user/lib.rs", DIRECT_H
 #[test]
 fn direct_macro_call_in_type_alias_head_creates_expansion_block_module() {
     use blaze_surface::DefKind;
-    let alloc = blaze_own::testing::heap().alloc();
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &DIRECT_HEAD_MACRO_CALL_TEXTS);
     let mark_impl = impl_ending(&names, 0, "MarkforHeadMacroEnum");
     let root = names.root(0);
     let alias = names
-        .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["A"] }, alloc)
+        .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["A"] })
         .unwrap_or_else(|e| panic!("`A`: {e}"));
     let head_mod = crate::blocks::head_call_module(names.krate(0).key, alias.def.key);
     let call_key = crate::task::key_of(names.krate(0).key, head_mod, "MacroCall", "", 0);
-    let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0, alloc);
+    let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0);
     let exp_mod = crate::task::key_of(names.krate(0).key, call_key, "mod", exp_name.as_str(), 0);
     assert_eq!(mark_impl.module, exp_mod);
     let e = names
-        .item_at(exp_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadMacroEnum"] }, alloc)
+        .item_at(exp_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadMacroEnum"] })
         .unwrap_or_else(|e| panic!("`HeadMacroEnum` in expansion block module: {e}"));
     assert_eq!(e.def.kind, DefKind::Enum);
 }
@@ -1177,7 +1168,6 @@ static CFG_GATED_HEAD_MACRO_CALLS_TEXTS: Texts = Texts(&[&[("/user/lib.rs", CFG_
 #[test]
 fn cfg_disabled_head_macro_calls_are_not_expanded_while_enabled_ones_are() {
     use blaze_surface::DefKind;
-    let alloc = blaze_own::testing::heap().alloc();
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &CFG_GATED_HEAD_MACRO_CALLS_TEXTS);
     assert!(
@@ -1189,29 +1179,29 @@ fn cfg_disabled_head_macro_calls_are_not_expanded_while_enabled_ones_are() {
     let root = names.root(0);
     // For `fn f`, `missing!()` was ordinal 0 (cfg-removed, still counted) so `make_len!()` is ordinal 1.
     let f_item = names
-        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }, alloc)
+        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] })
         .unwrap_or_else(|e| panic!("`f`: {e}"));
     let head_mod = crate::blocks::head_call_module(names.krate(0).key, f_item.def.key);
     let call_key = crate::task::key_of(names.krate(0).key, head_mod, "MacroCall", "", 1);
-    let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0, alloc);
+    let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0);
     let exp_mod = crate::task::key_of(names.krate(0).key, call_key, "mod", exp_name.as_str(), 0);
     let e = names
-        .item_at(exp_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] }, alloc)
+        .item_at(exp_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] })
         .unwrap_or_else(|e| panic!("`HeadCfgEnum` in fn `f` enabled head call: {e}"));
     assert_eq!(e.def.kind, DefKind::Enum);
 
     // Round 12 P1 #2: tool-qualified `#[xtool::cfg_attr(all(), cfg(any()))]` and
     // `#[xtool::cfg(any())]` are inert tool attributes and MUST leave `make_len!()` enabled.
     let h_item = names
-        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["h"] }, alloc)
+        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["h"] })
         .unwrap_or_else(|e| panic!("`h`: {e}"));
     let h_head_mod = crate::blocks::head_call_module(names.krate(0).key, h_item.def.key);
     for ordinal in 0..2 {
         let ck = crate::task::key_of(names.krate(0).key, h_head_mod, "MacroCall", "", ordinal);
-        let en = crate::expanded_blocks::expansion_block_name(ck, 0, alloc);
+        let en = crate::expanded_blocks::expansion_block_name(ck, 0);
         let em = crate::task::key_of(names.krate(0).key, ck, "mod", en.as_str(), 0);
         let he = names
-            .item_at(em, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] }, alloc)
+            .item_at(em, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] })
             .unwrap_or_else(|e| panic!("`HeadCfgEnum` in fn `h` tool-qualified attr call {ordinal}: {e}"));
         assert_eq!(he.def.kind, DefKind::Enum);
     }
@@ -1219,14 +1209,14 @@ fn cfg_disabled_head_macro_calls_are_not_expanded_while_enabled_ones_are() {
     // Round 14 P1 #2: raw `#[r#cfg(any())]` and `#[r#cfg_attr(all(), r#cfg(any()))]` MUST
     // disable `missing!()`, while sibling `#[r#cfg(all())]` at ordinal 2 stays enabled.
     let r_item = names
-        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["r"] }, alloc)
+        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["r"] })
         .unwrap_or_else(|e| panic!("`r`: {e}"));
     let r_head_mod = crate::blocks::head_call_module(names.krate(0).key, r_item.def.key);
     let r_ck = crate::task::key_of(names.krate(0).key, r_head_mod, "MacroCall", "", 2);
-    let r_en = crate::expanded_blocks::expansion_block_name(r_ck, 0, alloc);
+    let r_en = crate::expanded_blocks::expansion_block_name(r_ck, 0);
     let r_em = crate::task::key_of(names.krate(0).key, r_ck, "mod", r_en.as_str(), 0);
     let re = names
-        .item_at(r_em, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] }, alloc)
+        .item_at(r_em, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] })
         .unwrap_or_else(|e| panic!("`HeadCfgEnum` in fn `r` raw-cfg enabled call: {e}"));
     assert_eq!(re.def.kind, DefKind::Enum);
 }
@@ -1294,7 +1284,6 @@ static SUPER_HEAD_MACRO_CALL_TEXTS: Texts = Texts(&[&[("/user/lib.rs", SUPER_HEA
 #[test]
 fn super_and_self_head_macro_calls_resolve_in_enclosing_module_context() {
     use blaze_surface::DefKind;
-    let alloc = blaze_own::testing::heap().alloc();
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &SUPER_HEAD_MACRO_CALL_TEXTS);
     assert!(
@@ -1305,14 +1294,14 @@ fn super_and_self_head_macro_calls_resolve_in_enclosing_module_context() {
     let root = names.root(0);
     let check_alias = |segs: &[&str], expected_enum: &str| {
         let alias = names
-            .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: segs }, alloc)
+            .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: segs })
             .unwrap_or_else(|e| panic!("{segs:?}: {e}"));
         let head_mod = crate::blocks::head_call_module(names.krate(0).key, alias.def.key);
         let call_key = crate::task::key_of(names.krate(0).key, head_mod, "MacroCall", "", 0);
-        let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0, alloc);
+        let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0);
         let exp_mod = crate::task::key_of(names.krate(0).key, call_key, "mod", exp_name.as_str(), 0);
         let e = names
-            .item_at(exp_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &[expected_enum] }, alloc)
+            .item_at(exp_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &[expected_enum] })
             .unwrap_or_else(|e| panic!("`{expected_enum}` in {segs:?} expansion block module: {e}"));
         assert_eq!(e.def.kind, DefKind::Enum);
     };
@@ -1324,11 +1313,11 @@ fn super_and_self_head_macro_calls_resolve_in_enclosing_module_context() {
         .into_iter()
         .map(|segs| {
             let alias = names
-                .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: segs }, alloc)
+                .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: segs })
                 .unwrap_or_else(|e| panic!("{segs:?}: {e}"));
             let head_mod = crate::blocks::head_call_module(names.krate(0).key, alias.def.key);
             let call_key = crate::task::key_of(names.krate(0).key, head_mod, "MacroCall", "", 0);
-            let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0, alloc);
+            let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0);
             crate::task::key_of(names.krate(0).key, call_key, "mod", exp_name.as_str(), 0)
         })
         .collect();
@@ -1384,7 +1373,7 @@ fn cfg_off_match_arm_with_struct_pattern_strips_body_macro_calls() {
             .krate(0)
             .done
             .values()
-            .flat_map(|r| r.scope.0.errors.iter())
+            .flat_map(|r| r.scope.errors.iter())
             .filter(|e| matches!(e, blaze_surface::ScopeError::Macro { path, .. } if path.segments.first().map_or(false, |s| *s == first)))
             .count()
     };

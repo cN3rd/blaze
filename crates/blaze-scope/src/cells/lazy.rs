@@ -30,12 +30,11 @@
 
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
-use crate::guarded::GuardedVec;
-use blaze_own::Alloc;
 
 use super::edit::{GroupRecords, GroupRef, GroupSolver, MemberRefusal, MemberRefusalOf};
 use super::groups::NameGroup;
 use super::switch::Unwritten;
+use alloc::vec::Vec;
 
 /// The deepest stack of demands one [`demand`] follows (each frame a module read by the one
 /// below with no record yet).
@@ -87,10 +86,10 @@ impl MemberRefusalOf for crate::crate_scope::CrateScopeError<'_> {
 
 /// The groups solved on demand so far, by module: what the next one-group solve answers a
 /// module outside its members by ([`GroupRecords`]).
-pub struct Demanded<'a> {
+pub struct Demanded {
     /// In the order solved.
-    pub groups: GuardedVec<'a, NameGroup<'a>>,
-    by_module: HashMap<ItemKey, usize, foldhash::fast::FixedState, Alloc<'a>>,
+    pub groups: Vec<NameGroup>,
+    by_module: HashMap<ItemKey, usize, foldhash::fast::FixedState>,
     /// The one-group solves asked, refused ones counted.
     pub solves: usize,
     /// The deepest stack of demands met.
@@ -98,13 +97,12 @@ pub struct Demanded<'a> {
 }
 
 /// Options of [`Demanded::new`] (rule 83).
-pub struct DemandedOpts<'a> {
-    pub alloc: Alloc<'a>,
+pub struct DemandedOpts {
 }
 
-impl<'a> Demanded<'a> {
-    pub fn new(opts: DemandedOpts<'a>) -> Demanded<'a> {
-        Demanded { groups: GuardedVec::new_in(opts.alloc), by_module: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), opts.alloc), solves: 0, deepest: 0 }
+impl<'a> Demanded {
+    pub fn new(opts: DemandedOpts) -> Demanded {
+        Demanded { groups: Vec::new(), by_module: HashMap::with_hasher(foldhash::fast::FixedState::default()), solves: 0, deepest: 0 }
     }
 
     /// Whether `module` is in a group solved here.
@@ -113,7 +111,7 @@ impl<'a> Demanded<'a> {
     }
 }
 
-impl GroupRecords for Demanded<'_> {
+impl GroupRecords for Demanded {
     fn group_of(&self, module: ItemKey) -> Option<GroupRef<'_>> {
         self.by_module.get(&module).and_then(|&i| self.groups.get(i)).map(GroupRef::of)
     }
@@ -139,17 +137,17 @@ pub enum DemandError<R> {
 
 /// Solves the groups of `asked` and of every module their reads reach with no record yet,
 /// into `into`, through `solver`. Asked modules already held are skipped. Scratch in `alloc`.
-pub fn demand<'a, S>(asked: &[ItemKey], solver: &mut S, into: &mut Demanded<'a>, alloc: Alloc<'_>) -> Result<(), DemandError<S::Refusal>>
+pub fn demand<'a, S>(asked: &[ItemKey], solver: &mut S, into: &mut Demanded) -> Result<(), DemandError<S::Refusal>>
 where
     S: GroupSolver<'a>,
 {
     // Each frame: a member set, sorted; each pushed because the frame below read it.
-    let mut frames: GuardedVec<'_, GuardedVec<'_, ItemKey>> = GuardedVec::new_in(alloc);
+    let mut frames: Vec<Vec<ItemKey>> = Vec::new();
     for &first in asked {
         if into.holds(first) {
             continue;
         }
-        let mut f = GuardedVec::new_in(alloc);
+        let mut f = Vec::new();
         f.push(first);
         frames.push(f);
         while let Some(top) = frames.last() {
@@ -178,7 +176,7 @@ where
                     match frames.iter().position(|f| f.binary_search(&x).is_ok()) {
                         // A cycle of reads: the frames from `x`'s up are one member set.
                         Some(at) => {
-                            let mut merged = GuardedVec::new_in(alloc);
+                            let mut merged = Vec::new();
                             for f in &frames[at..] {
                                 merged.extend_from_slice(f);
                             }
@@ -191,7 +189,7 @@ where
                             if frames.len() >= MOST_DEPTH {
                                 return Err(DemandError::Depth { module: x, most: MOST_DEPTH });
                             }
-                            let mut f = GuardedVec::new_in(alloc);
+                            let mut f = Vec::new();
                             f.push(x);
                             frames.push(f);
                         }
@@ -204,7 +202,7 @@ where
 }
 
 /// Keeps a solved group; one already held must be the same record.
-fn keep<'a, R>(into: &mut Demanded<'a>, g: NameGroup<'a>) -> Result<(), DemandError<R>> {
+fn keep<'a, R>(into: &mut Demanded, g: NameGroup) -> Result<(), DemandError<R>> {
     let Some(&first) = g.members.first() else { return Ok(()) };
     if let Some(&i) = into.by_module.get(&first) {
         let held = into.groups.get(i).ok_or(DemandError::Recut { module: first })?;

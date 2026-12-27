@@ -37,12 +37,7 @@ use core::cell::{Cell, RefCell};
 use blaze_format::FormatError;
 use hashbrown::HashMap;
 use blaze_id::{CrateItemKey, ItemKey};
-use crate::guarded::GuardedVec;
-use blaze_own::Alloc;
-use blaze_own::Arena;
-use blaze_own::Bump;
-use blaze_own::Int;
-use blaze_own::blaze_int::idx;
+use crate::resolve::ScopeStorage;
 use blaze_surface::{Edition, ScopeBuilder, ScopeView};
 
 use super::edit::{MemberRefusal, MemberRefusalOf, Members, OneGroup, OneGroupRefusal, Solved};
@@ -54,6 +49,7 @@ use crate::prepares::Prepares;
 use crate::resolve::{Built, CrateInput, CrateNames, NamesError, SourceTexts, graph_of, resolve_one};
 use crate::task::{MacroSrc, NamesPart, Par, Serial, Variant};
 use crate::tree_record::TreeRecord;
+use alloc::vec::Vec;
 
 /// The most rounds one crate's wants take (each round answers every module one solve missed).
 pub const MOST_ROUNDS: usize = 4096;
@@ -62,8 +58,7 @@ pub const MOST_ROUNDS: usize = 4096;
 /// before anything is solved), and what the solves before this one hold, frozen. Read through
 /// [`Dep::Lazy`]; made by [`names_on_demand`] for each solve. A miss is told to `wants`.
 ///
-/// Frozen, and its sink a trait object, so that it is covariant in `'a` as `Dep` and `Names`
-/// must be (a `RefCell` of `'a` data would make them invariant).
+/// Immutable view of a crate during one solve.
 pub struct LazyDep<'a> {
     pub(crate) name: &'a str,
     pub(crate) key: CrateItemKey,
@@ -72,12 +67,12 @@ pub struct LazyDep<'a> {
     pub(crate) proc_key: Option<CrateItemKey>,
     krate: u32,
     /// Every solve of the crate so far, in order: its tree and tables (empty: not walked).
-    solves: &'a [&'a CrateNames<'a>],
+    solves: Vec<&'a CrateNames<'a>>,
     /// The modules of the crate's tree record, sorted ([`Held::modules`]).
     modules: &'a [ItemKey],
     /// Each solved group's members' scopes, read from the group's record.
-    scopes: &'a HashMap<ItemKey, &'a ScopeBuilder<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
-    wants: &'a (dyn WantSink + 'a),
+    scopes: HashMap<ItemKey, &'a ScopeBuilder<&'a str>, foldhash::fast::FixedState>,
+    wants: alloc::sync::Arc<Sink>,
 }
 
 impl core::fmt::Debug for LazyDep<'_> {
@@ -100,10 +95,10 @@ fn is_module_of(modules: &[ItemKey], solves: &[&CrateNames<'_>], key: ItemKey) -
 
 impl<'a> LazyDep<'a> {
     fn is_module(&self, key: ItemKey) -> bool {
-        is_module_of(self.modules, self.solves, key)
+        is_module_of(self.modules, &self.solves, key)
     }
 
-    pub(crate) fn scope(&self, module: ItemKey) -> Option<&'a ScopeBuilder<'a, &'a str>> {
+    pub(crate) fn scope(&self, module: ItemKey) -> Option<&'a ScopeBuilder<&'a str>> {
         if let Some(&s) = self.scopes.get(&module) {
             return Some(s);
         }
@@ -143,8 +138,8 @@ struct Held<'a> {
     key: CrateItemKey,
     edition: Edition,
     proc_key: Option<CrateItemKey>,
-    solves: GuardedVec<'a, &'a CrateNames<'a>>,
-    scopes: HashMap<ItemKey, &'a ScopeBuilder<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
+    solves: Vec<&'a CrateNames<'a>>,
+    scopes: HashMap<ItemKey, &'a ScopeBuilder<&'a str>, foldhash::fast::FixedState>,
     /// The groups of the crate's [`Demanded`] whose scopes are in `scopes`.
     groups_held: usize,
     /// The crate's module tree record, from its walk (or a solve that walked again): handed
@@ -160,24 +155,23 @@ impl<'a> Held<'a> {
     }
 
     /// `tree` (a solve's `tree_record`) kept as the crate's record, its module keys read.
-    fn take_tree(&mut self, tree: &'a [u8], bump: Bump<'a>) -> Result<(), NamesError<'a>> {
-        let record = TreeRecord::read(tree, bump.alloc()).map_err(|error| NamesError::TreeRecord { krate: self.name, error })?;
-        let modules = Arena::of(bump).put_iter(record.modules.iter().map(|m| m.key));
+    fn take_tree(&mut self, tree: &'a [u8], bump: &'a ScopeStorage<'a>) -> Result<(), NamesError<'a>> {
+        let record = TreeRecord::read(tree).map_err(|error| NamesError::TreeRecord { krate: self.name, error })?;
+        let mut modules: Vec<_> = record.modules.iter().map(|m| m.key).collect();
         modules.sort_unstable();
-        self.modules = modules;
+        self.modules = bump.module_keys.push_get(modules);
         self.tree = Some(tree);
         Ok(())
     }
 
     /// The scopes of the groups `demanded` kept since the last call, from their records.
-    fn hold(&mut self, demanded: &Demanded<'a>, bump: Bump<'a>) -> Result<(), OnDemandError<'a>> {
-        let alloc = bump.alloc();
+    fn hold(&mut self, demanded: &Demanded, bump: &'a ScopeStorage<'a>) -> Result<(), OnDemandError<'a>> {
         for g in demanded.groups[self.groups_held..].iter() {
             for &m in g.members.iter() {
                 let bytes = g.scope_of(m).map_err(|error| OnDemandError::Record { krate: self.name, module: m, error })?;
                 let bytes = crate::resolve::aligned(bytes, bump);
                 let view = ScopeView::read(bytes).map_err(|error| OnDemandError::Scope { krate: self.name, module: m, error })?;
-                let scope = bump.alloc_val({ ScopeBuilder::from(&view, alloc) });
+                let scope = bump.lazy_scopes.push_get(alloc::boxed::Box::new(ScopeBuilder::from(&view)));
                 self.scopes.insert(m, scope);
             }
         }
@@ -186,23 +180,22 @@ impl<'a> Held<'a> {
     }
 
     /// Of `modules`, those that are modules of the crate with no scope here yet.
-    fn unsolved(&self, modules: &[ItemKey], alloc: Alloc<'a>) -> GuardedVec<'a, ItemKey> {
-        let mut out = GuardedVec::new_in(alloc);
+    fn unsolved(&self, modules: &[ItemKey]) -> Vec<ItemKey> {
+        let mut out = Vec::new();
         out.extend(modules.iter().copied().filter(|&m| is_module_of(self.modules, &self.solves, m) && !self.scopes.contains_key(&m)));
         out
     }
 }
 
 /// The wants of one solve, by crate.
-struct Sink<'a> {
-    wants: RefCell<HashMap<u32, Want<'a>, foldhash::fast::FixedState, Alloc<'a>>>,
-    alloc: Alloc<'a>,
+struct Sink {
+    wants: parking_lot::Mutex<HashMap<u32, Want, foldhash::fast::FixedState>>,
 }
 
-impl WantSink for Sink<'_> {
+impl WantSink for Sink {
     fn want(&self, krate: u32, module: Option<ItemKey>, walk: bool) {
-        let mut w = self.wants.borrow_mut();
-        let e = w.entry(krate).or_insert_with(|| Want { krate: (krate as usize), modules: GuardedVec::new_in(self.alloc), walk: false });
+        let mut w = self.wants.lock();
+        let e = w.entry(krate).or_insert_with(|| Want { krate: (krate as usize), modules: Vec::new(), walk: false });
         e.walk |= walk;
         if let Some(m) = module {
             e.modules.push(m);
@@ -212,9 +205,9 @@ impl WantSink for Sink<'_> {
 
 /// What one solve read of a crate that it did not hold.
 #[derive(Debug)]
-pub struct Want<'a> {
+pub struct Want {
     pub krate: usize,
-    pub modules: GuardedVec<'a, ItemKey>,
+    pub modules: Vec<ItemKey>,
     /// The crate is to be walked first.
     pub walk: bool,
 }
@@ -224,7 +217,7 @@ pub struct Want<'a> {
 pub enum Refused<'a> {
     Names(NamesError<'a>),
     /// It read what other crates (or this one, before its walk) do not hold yet: void.
-    Wanted(GuardedVec<'a, Want<'a>>),
+    Wanted(Vec<Want>),
 }
 
 impl super::edit::MemberRefusalOf for Refused<'_> {
@@ -259,18 +252,18 @@ pub enum OnDemandError<'a> {
 /// What [`names_on_demand`] answers.
 pub struct OnDemand<'a> {
     /// The root crates' names, by crate index (`None`: a dependency).
-    pub roots: GuardedVec<'a, Option<&'a CrateNames<'a>>>,
+    pub roots: Vec<Option<&'a CrateNames<'a>>>,
     /// Each crate's groups solved on demand, by crate index (a root's: none).
-    pub demanded: GuardedVec<'a, Demanded<'a>>,
+    pub demanded: Vec<Demanded>,
     /// Each crate's walks of its whole tree: its first walk, and every one-group solve that
     /// found the tree record's inputs moved and walked again (`NamesPart::TreeAgain`). The
     /// floor: 1 for a crate read, 0 for one never read.
-    pub walks: GuardedVec<'a, usize>,
+    pub walks: Vec<usize>,
     /// Each crate's one-group solves (members named, the walk not counted), voided ones too.
-    pub one_group_solves: GuardedVec<'a, usize>,
+    pub one_group_solves: Vec<usize>,
     /// Each crate's module tree record as the driver ended with it (`None`: never walked):
     /// what a caller with a store keeps for the crate.
-    pub trees: GuardedVec<'a, Option<&'a [u8]>>,
+    pub trees: Vec<Option<&'a [u8]>>,
     /// The solves of root crates, voided ones counted.
     pub root_solves: usize,
     /// What the request did, by crate ([`OnDemandCounts`]: printed as one line).
@@ -281,25 +274,25 @@ pub struct OnDemand<'a> {
 /// answer and with its refusal): every solve, every walk, every decode of a tree record.
 #[derive(Debug)]
 pub struct OnDemandCounts<'a> {
-    pub names: GuardedVec<'a, &'a str>,
+    pub names: Vec<&'a str>,
     /// Walks of the whole tree (the first, and each one-group solve that walked again).
-    pub walks: GuardedVec<'a, usize>,
+    pub walks: Vec<usize>,
     /// One-group solves asked, voided ones too.
-    pub one_group_solves: GuardedVec<'a, usize>,
+    pub one_group_solves: Vec<usize>,
     /// Solves (one-group or the walk) voided because they read another crate not held yet:
     /// each is asked again after the wants are answered.
-    pub voided: GuardedVec<'a, usize>,
+    pub voided: Vec<usize>,
     /// Decodes of the crate's module tree record (`TreeRecord::read`: the driver's own and
     /// each record-backed solve's), and the bytes they decoded.
-    pub tree_reads: GuardedVec<'a, usize>,
-    pub tree_read_bytes: GuardedVec<'a, usize>,
+    pub tree_reads: Vec<usize>,
+    pub tree_read_bytes: Vec<usize>,
 }
 
 impl<'a> OnDemandCounts<'a> {
-    fn new_in(names: GuardedVec<'a, &'a str>, alloc: Alloc<'a>) -> OnDemandCounts<'a> {
+    fn new_in(names: Vec<&'a str>) -> OnDemandCounts<'a> {
         let n = names.len();
         let zeros = || {
-            let mut v = GuardedVec::with_capacity_in(n, alloc);
+            let mut v = Vec::with_capacity(n);
             v.resize(n, 0usize);
             v
         };
@@ -327,7 +320,7 @@ impl core::fmt::Display for OnDemandCounts<'_> {
             }
             first = false;
             // Convert each half exactly so only the sum rounds before scaling.
-            let [b0, b1, b2, b3, b4, b5, b6, b7] = bytes.widen_to::<u64>().to_le_bytes();
+            let [b0, b1, b2, b3, b4, b5, b6, b7] = (*bytes as u64).to_le_bytes();
             let lo = u32::from_le_bytes([b0, b1, b2, b3]);
             let hi = u32::from_le_bytes([b4, b5, b6, b7]);
             let mb = (f64::from(hi) * 4_294_967_296.0 + f64::from(lo)) / 1e6;
@@ -346,7 +339,7 @@ struct OnDemandPar<'r> {
 }
 
 impl Par for OnDemandPar<'_> {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -372,30 +365,28 @@ impl Par for OnDemandPar<'_> {
 
 struct Ctx<'c, 'a, S> {
     crates: &'c [CrateInput<'a>],
-    graph: CrateGraph<'a, &'a str>,
+    graph: CrateGraph<&'a str>,
     sources: &'c S,
-    held: GuardedVec<'a, RefCell<Held<'a>>>,
-    roots: RefCell<GuardedVec<'a, Option<&'a CrateNames<'a>>>>,
-    by_prefix: HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>>,
-    prepares: &'a Prepares<'a>,
+    held: Vec<RefCell<Held<'a>>>,
+    roots: RefCell<Vec<Option<&'a CrateNames<'a>>>>,
+    by_prefix: HashMap<[u8; 8], usize, foldhash::fast::FixedState>,
+    prepares: Prepares,
     counts: RefCell<OnDemandCounts<'a>>,
-    alloc: Alloc<'a>,
-    bump: Bump<'a>,
+    bump: &'a ScopeStorage<'a>,
 }
 
 impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
     /// Crate `k` solved over what is held now (`members` alone when given), what it wanted
     /// (every crate drained), and whether it walked the tree again (counted in `walks`).
-    fn solve(&self, k: usize, members: Option<Members<'_>>) -> (Result<CrateNames<'a>, NamesError<'a>>, GuardedVec<'a, Want<'a>>, bool) {
+    fn solve(&self, k: usize, members: Option<Members<'_>>) -> (Result<CrateNames<'a>, NamesError<'a>>, Vec<Want>, bool) {
         let again = Cell::new(0usize);
         let tree_reads = Cell::new((0usize, 0usize));
         let par = OnDemandPar { members, again: &again, tree_reads: &tree_reads };
         let par = &par;
-        let alloc = self.alloc;
         let bump = self.bump;
-        let sink: &'a Sink<'a> = bump.alloc_val(Sink { wants: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)), alloc });
+        let sink = alloc::sync::Arc::new(Sink { wants: parking_lot::Mutex::new(HashMap::with_hasher(foldhash::fast::FixedState::default())) });
         let roots = self.roots.borrow();
-        let mut slots: GuardedVec<'a, Option<Dep<'a>>> = GuardedVec::with_capacity_in(self.crates.len(), alloc);
+        let mut slots: Vec<Option<Dep<'a>>> = Vec::with_capacity(self.crates.len());
         // graph_of checked the crate count against MAX_GRAPH_CRATES.
         for (krate, i) in (0u32..).zip(0..self.crates.len()) {
             slots.push(if i == k {
@@ -405,29 +396,25 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
             } else {
                 // This solve's frozen view of crate `i`.
                 let h = self.held[i].borrow();
-                let solves: &'a [&'a CrateNames<'a>] = bump.alloc_slice_copy(&h.solves[..]);
-                let mut scopes = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-                scopes.extend(h.scopes.iter().map(|(&m, &s)| (m, s)));
-                let scopes: &'a HashMap<ItemKey, &'a ScopeBuilder<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>> = bump.alloc_val(scopes);
                 let root = crate::task::root_key(h.key);
-                let l = LazyDep { name: h.name, key: h.key, root, edition: h.edition, proc_key: h.proc_key, krate, solves, modules: h.modules, scopes, wants: sink };
-                Some(Dep::Lazy(bump.alloc_val(l)))
+                let l = LazyDep { name: h.name, key: h.key, root, edition: h.edition, proc_key: h.proc_key, krate, solves: h.solves.clone(), modules: h.modules, scopes: h.scopes.clone(), wants: sink.clone() };
+                Some(Dep::Lazy(bump.lazy_deps.push_get(alloc::boxed::Box::new(l))))
             });
         }
         drop(roots);
         let built = Built { crates: &slots, by_prefix: &self.by_prefix, asked: None };
-        let kept = crate::expansions::KeptExpansions::none(alloc);
+        let kept = crate::expansions::KeptExpansions::none();
         let Ok(index) = u32::try_from(k) else {
             let error = crate::graph::GraphError::TooMany { crates: self.crates.len() };
-            return (Err(NamesError::Graph(error)), GuardedVec::new_in(alloc), false);
+            return (Err(NamesError::Graph(error)), Vec::new(), false);
         };
         let id = CrateId(index);
         let r = match self.crates.get(k) {
-            Some(input) => resolve_one::<S, OnDemandPar<'_>>(&self.graph, input, id, k, &built, self.sources, par, self.prepares, &kept, bump),
+            Some(input) => resolve_one::<S, OnDemandPar<'_>>(&self.graph, input, id, k, &built, self.sources, par, &self.prepares, &kept, bump),
             None => Err(NamesError::NotResolved { krate: "" }),
         };
-        let mut wants: GuardedVec<'a, Want<'a>> = GuardedVec::new_in(alloc);
-        let taken = core::mem::replace(&mut *sink.wants.borrow_mut(), HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc));
+        let mut wants: Vec<Want> = Vec::new();
+        let taken = core::mem::replace(&mut *sink.wants.lock(), HashMap::with_hasher(foldhash::fast::FixedState::default()));
         for (_, mut w) in taken {
             w.modules.sort_unstable();
             w.modules.dedup();
@@ -460,20 +447,20 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
 
     /// The counts so far, taken (the driver stops after: a refusal carries them).
     fn take_counts(&self) -> OnDemandCounts<'a> {
-        let mut names: GuardedVec<'a, &'a str> = GuardedVec::with_capacity_in(self.crates.len(), self.alloc);
+        let mut names: Vec<&'a str> = Vec::with_capacity(self.crates.len());
         names.extend(self.crates.iter().map(|c| c.name));
-        core::mem::replace(&mut *self.counts.borrow_mut(), OnDemandCounts::new_in(names, self.alloc))
+        core::mem::replace(&mut *self.counts.borrow_mut(), OnDemandCounts::new_in(names))
     }
 
     /// Answers `want` in its crate: its walk, then its modules' groups on demand; what those
     /// solves want of other crates first, `depth` crates down.
-    fn satisfy(&self, demanded: &mut [Demanded<'a>], want: &Want<'a>, depth: usize) -> Result<(), OnDemandError<'a>> {
-        struct Frame<'a> {
-            want: Option<Want<'a>>,
+    fn satisfy(&self, demanded: &mut [Demanded], want: &Want, depth: usize) -> Result<(), OnDemandError<'a>> {
+        struct Frame {
+            want: Option<Want>,
             depth: usize,
             round: usize,
         }
-        let mut stack: GuardedVec<'a, Frame<'a>> = GuardedVec::new_in(self.alloc);
+        let mut stack: Vec<Frame> = Vec::new();
         stack.push(Frame { want: None, depth, round: 0 });
         while let Some(top) = stack.last_mut() {
             let cur_want = top.want.as_ref().unwrap_or(want);
@@ -497,12 +484,12 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
                     }
                     continue;
                 }
-                let c: &'a CrateNames<'a> = self.bump.alloc_val(r.map_err(OnDemandError::Names)?);
+                let c: &'a CrateNames<'a> = self.bump.crates.push_get(alloc::boxed::Box::new(r.map_err(OnDemandError::Names)?));
                 let mut h = self.held[k].borrow_mut();
                 self.take_tree(k, &mut h, c.tree_record).map_err(OnDemandError::Names)?;
                 h.solves.push(c);
             }
-            let modules = { self.held[k].borrow().unsolved(&cur_want.modules, self.alloc) };
+            let modules = { self.held[k].borrow().unsolved(&cur_want.modules) };
             if modules.is_empty() {
                 stack.pop();
                 continue;
@@ -514,21 +501,21 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
                     if !wants.is_empty() {
                         return Err(Refused::Wanted(wants));
                     }
-                    let c: &'a CrateNames<'a> = self.bump.alloc_val(r.map_err(Refused::Names)?);
+                    let c: &'a CrateNames<'a> = self.bump.crates.push_get(alloc::boxed::Box::new(r.map_err(Refused::Names)?));
                     let mut h = self.held[k].borrow_mut();
                     if walked_again {
                         // The record's inputs moved under it: the new record is the crate's.
                         self.take_tree(k, &mut h, c.tree_record).map_err(Refused::Names)?;
                     }
                     h.solves.push(c);
-                    let mut out: GuardedVec<'a, NameGroup<'a>> = GuardedVec::new_in(self.alloc);
+                    let mut out: Vec<NameGroup> = Vec::new();
                     out.extend(c.groups.iter().cloned());
                     Ok(Solved { groups: out, tree: c.tree_record })
                 };
                 // Every one-group solve of the crate reads its tree record: no walk.
                 let tree = self.held[k].borrow().tree;
-                let mut solver = OneGroup { solve_crate, alloc: self.alloc, tree };
-                demand(&modules, &mut solver, &mut demanded[k], self.alloc)
+                let mut solver = OneGroup { solve_crate, tree };
+                demand(&modules, &mut solver, &mut demanded[k])
             };
             if let (Some(held), Some(dem)) = (self.held.get(k), demanded.get(k)) {
                 held.borrow_mut().hold(dem, self.bump)?;
@@ -581,14 +568,13 @@ fn demand_source(e: &DemandError<OneGroupRefusal<Refused<'_>>>) -> Option<ItemKe
 /// The names of `crates` with `roots` (crate indices) solved whole, in graph order, and every
 /// other crate solved on demand from what the roots' solves read. Scratch and results in
 /// `alloc`.
-pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroot: Sysroot, sources: &S, roots: &[usize], bump: Bump<'a>) -> Result<OnDemand<'a>, OnDemandError<'a>> {
-    let alloc = bump.alloc();
-    let graph = graph_of(crates, sysroot, alloc).map_err(OnDemandError::Graph)?;
-    let mut held = GuardedVec::with_capacity_in(crates.len(), alloc);
-    let mut by_prefix = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-    let mut demanded = GuardedVec::with_capacity_in(crates.len(), alloc);
-    let mut none = GuardedVec::with_capacity_in(crates.len(), alloc);
-    let mut names: GuardedVec<'a, &'a str> = GuardedVec::with_capacity_in(crates.len(), alloc);
+pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroot: Sysroot, sources: &S, roots: &[usize], bump: &'a ScopeStorage<'a>) -> Result<OnDemand<'a>, OnDemandError<'a>> {
+    let graph = graph_of(crates, sysroot).map_err(OnDemandError::Graph)?;
+    let mut held = Vec::with_capacity(crates.len());
+    let mut by_prefix = HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let mut demanded = Vec::with_capacity(crates.len());
+    let mut none = Vec::with_capacity(crates.len());
+    let mut names: Vec<&'a str> = Vec::with_capacity(crates.len());
     for (k, c) in crates.iter().enumerate() {
         names.push(c.name);
         let proc_key = if c.implicit.proc_macro { sources.proc_macro_key(k) } else { None };
@@ -597,28 +583,28 @@ pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroo
             key: c.key,
             edition: c.edition,
             proc_key,
-            solves: GuardedVec::new_in(alloc),
-            scopes: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            solves: Vec::new(),
+            scopes: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             groups_held: 0,
             tree: None,
             modules: &[],
         }));
         by_prefix.insert(c.key.prefix(), k);
-        demanded.push(Demanded::new(DemandedOpts { alloc }));
+        demanded.push(Demanded::new(DemandedOpts {  }));
         none.push(None);
     }
-    let mut is_root = GuardedVec::with_capacity_in(crates.len(), alloc);
+    let mut is_root = Vec::with_capacity(crates.len());
     is_root.resize(crates.len(), false);
     for &root in roots {
         if let Some(slot) = is_root.get_mut(root) {
             *slot = true;
         }
     }
-    let mut order: GuardedVec<'a, usize> = GuardedVec::new_in(alloc);
+    let mut order: Vec<usize> = Vec::new();
     for wave in graph.waves() {
         order.extend(wave.iter().map(|id| id.index()).filter(|&i| is_root[i]));
     }
-    let cx = Ctx { crates, graph, sources, held, roots: RefCell::new(none), by_prefix, prepares: Prepares::new_in(bump), counts: RefCell::new(OnDemandCounts::new_in(names, alloc)), alloc, bump };
+    let cx = Ctx { crates, graph, sources, held, roots: RefCell::new(none), by_prefix, prepares: Prepares::new(), counts: RefCell::new(OnDemandCounts::new_in(names)), bump };
     let mut root_solves = 0usize;
     for &r in order.iter() {
         let mut rounds = 0usize;
@@ -630,7 +616,7 @@ pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroo
             root_solves += 1;
             let (res, wants, _) = cx.solve(r, None);
             if wants.is_empty() {
-                let c: &'a CrateNames<'a> = bump.alloc_val(res.map_err(OnDemandError::Names)?);
+                let c: &'a CrateNames<'a> = bump.crates.push_get(alloc::boxed::Box::new(res.map_err(OnDemandError::Names)?));
                 cx.roots.borrow_mut()[r] = Some(c);
                 break;
             }
@@ -639,10 +625,10 @@ pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroo
             }
         }
     }
-    let mut trees = GuardedVec::with_capacity_in(crates.len(), alloc);
+    let mut trees = Vec::with_capacity(crates.len());
     trees.extend(cx.held.iter().map(|h| h.borrow().tree));
     let counts = cx.counts.into_inner();
-    let walks = GuardedVec::from_slice_in(&counts.walks, alloc);
-    let one_group_solves = GuardedVec::from_slice_in(&counts.one_group_solves, alloc);
+    let walks = <[_]>::to_vec(&counts.walks);
+    let one_group_solves = <[_]>::to_vec(&counts.one_group_solves);
     Ok(OnDemand { roots: cx.roots.into_inner(), demanded, walks, one_group_solves, trees, root_solves, counts })
 }

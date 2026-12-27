@@ -69,41 +69,39 @@ use crate::exported as alias;
 ";
     static FILES: Texts = Texts(&[&[("/user/lib.rs", SRC)]]);
     let names = resolved(&[input("user", "/user/lib.rs", &[])], &FILES);
-    let alloc = blaze_own::testing::heap().alloc();
     let c = names.krate(0);
-    let f = names.item_at(c.root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }, alloc).expect("f");
+    let f = names.item_at(c.root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }).expect("f");
     let text = names.item_text(f.def.key).expect("source").text;
-    let nested = { blaze_zir::nested::scan(text, alloc) };
-    let blocks = crate::blocks::block_modules(c.key, f.def.key, &nested, alloc);
+    let nested = { blaze_zir::nested::scan(text) };
+    let blocks = crate::blocks::block_modules(c.key, f.def.key, &nested);
     let block = blocks[0].expect("statement call");
     let pick = Written { kind: PathKind::Plain, segments: &["pick"] };
-    let first = c.done[&c.root].scope.0.textual[0].def;
-    assert_ne!(names.item_at(c.root, Namespace::Macros, pick, alloc).expect("last").def.key, first);
+    let first = c.done[&c.root].scope.textual[0].def;
+    assert_ne!(names.item_at(c.root, Namespace::Macros, pick).expect("last").def.key, first);
     assert!(names.try_lookup(block, Namespace::Types, "First").expect("read block scope").is_some());
-    assert_eq!(names.item_at(block, Namespace::Macros, pick, alloc).expect("live").def.key, first);
-    let bump = super::SyncFrame::leaked();
-    let bytes = encode(blaze_own::Arena::of(bump), c).expect("encode names");
+    assert_eq!(names.item_at(block, Namespace::Macros, pick).expect("live").def.key, first);
+    let bump = crate::tests::retained();
+    let bytes = encode(c).expect("encode names");
     let records = NamesRecord::open(Verified::check(crate::resolve::aligned(&bytes, bump)).expect("reopen names"));
-    assert_eq!(path(&records, block, Namespace::Macros, pick, alloc).expect("restored").def.key, first);
+    assert_eq!(path(&records, block, Namespace::Macros, pick).expect("restored").def.key, first);
     let qualified = Written { kind: PathKind::Crate, segments: &["exported"] };
     let alias = Written { kind: PathKind::Plain, segments: &["alias"] };
-    let exported = path(&records, block, Namespace::Macros, qualified, alloc).expect("export").def;
-    assert_eq!(path(&records, block, Namespace::Macros, alias, alloc).expect("later import").def, exported);
+    let exported = path(&records, block, Namespace::Macros, qualified).expect("export").def;
+    assert_eq!(path(&records, block, Namespace::Macros, alias).expect("later import").def, exported);
 }
 
 /// The module of the body's outermost block, by the same scan the names library makes
 /// (`blocks::block_modules`): the body `name` is the text from `pub fn {name}` to `until`.
 fn calling_block(names: &Names<'static>, name: &str, until: &str) -> ItemKey {
-    let alloc = blaze_own::testing::heap().alloc();
     let root = names.root(0);
     let item = names
-        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, alloc)
+        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
         .unwrap_or_else(|e| panic!("`{name}`: {e}"));
     let head = std::format!("pub fn {name}");
     let from = MACRO_BLOCKS.find(head.as_str()).unwrap_or_else(|| panic!("the text holds `{head}`"));
     let to = MACRO_BLOCKS[from..].find(until).map_or(MACRO_BLOCKS.len(), |i| from + i);
-    let nested = { blaze_zir::nested::scan(&MACRO_BLOCKS[from..to], alloc) };
-    let modules = crate::blocks::block_modules(names.krate(0).key, item.def.key, &nested, alloc);
+    let nested = { blaze_zir::nested::scan(&MACRO_BLOCKS[from..to]) };
+    let modules = crate::blocks::block_modules(names.krate(0).key, item.def.key, &nested);
     modules.first().copied().flatten().unwrap_or_else(|| panic!("`{name}`'s block holds a statement call: it is written as a module"))
 }
 
@@ -129,20 +127,19 @@ fn expansion_block(names: &Names<'static>, calling: ItemKey) -> ItemKey {
 /// Prints: "MACRO BLOCK: K resolves in the expansion's block".
 #[test]
 fn an_expansions_block_declares_a_mod_and_a_use() {
-    let alloc = blaze_own::testing::heap().alloc();
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &MACRO_BLOCKS_TEXTS);
     let calling = calling_block(&names, "f", "pub fn g");
     let block = expansion_block(&names, calling);
     let inner = names
-        .item_at(block, Namespace::Types, Written { kind: PathKind::Plain, segments: &["inner"] }, alloc)
+        .item_at(block, Namespace::Types, Written { kind: PathKind::Plain, segments: &["inner"] })
         .unwrap_or_else(|e| panic!("`inner` in the expansion's block: {e}"));
     assert_eq!(inner.def.kind, DefKind::Module, "`inner` is the block's module");
     let k = names
-        .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["K"] }, alloc)
+        .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["K"] })
         .unwrap_or_else(|e| panic!("`K` in the expansion's block: {e}"));
     let through = names
-        .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["inner", "K"] }, alloc)
+        .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["inner", "K"] })
         .unwrap_or_else(|e| panic!("`inner::K` in the expansion's block: {e}"));
     assert_eq!(k.def.key, through.def.key, "the `use` binds the const `inner` declares");
     std::println!("MACRO BLOCK: K resolves in the expansion's block");
@@ -153,16 +150,15 @@ fn an_expansions_block_declares_a_mod_and_a_use() {
 /// Prints: "MACRO BLOCK: an item declared after its use resolves".
 #[test]
 fn an_item_declared_after_its_use_resolves() {
-    let alloc = blaze_own::testing::heap().alloc();
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &MACRO_BLOCKS_TEXTS);
     let calling = calling_block(&names, "g", "\n");
     let block = expansion_block(&names, calling);
     let k = names
-        .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["K"] }, alloc)
+        .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["K"] })
         .unwrap_or_else(|e| panic!("`K`, imported before its module is declared: {e}"));
     let through = names
-        .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["inner", "K"] }, alloc)
+        .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["inner", "K"] })
         .unwrap_or_else(|e| panic!("`inner::K` in the expansion's block: {e}"));
     assert_eq!(k.def.key, through.def.key);
     std::println!("MACRO BLOCK: an item declared after its use resolves");
@@ -175,7 +171,6 @@ fn an_item_declared_after_its_use_resolves() {
 /// Prints: "MACRO BLOCK: nothing leaks out of the expansion's block".
 #[test]
 fn an_expansions_names_do_not_leak_out_of_its_block() {
-    let alloc = blaze_own::testing::heap().alloc();
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &MACRO_BLOCKS_TEXTS);
     let calling = calling_block(&names, "f", "pub fn g");
@@ -183,7 +178,7 @@ fn an_expansions_names_do_not_leak_out_of_its_block() {
     for (at, what) in [(calling, "the calling block"), (root, "the crate's module")] {
         for (ns, name) in [(Namespace::Values, "K"), (Namespace::Types, "inner")] {
             assert!(
-                names.item_at(at, ns, Written { kind: PathKind::Plain, segments: &[name] }, alloc).is_err(),
+                names.item_at(at, ns, Written { kind: PathKind::Plain, segments: &[name] }).is_err(),
                 "`{name}` of the expansion's block is no name of {what}"
             );
         }
@@ -197,7 +192,6 @@ fn an_expansions_names_do_not_leak_out_of_its_block() {
 fn a_local_attribute_writes_siblings_in_its_own_block() {
     use crate::names::{World, path};
     use crate::names_record::{NamesRecord, Verified, encode};
-    use blaze_own::Alloc;
 
     const LIB: &str = "#![no_core]
 #[macro_export]
@@ -218,28 +212,26 @@ fn f() {
     static FILES: Texts = Texts(&[&[("/user/lib.rs", LIB)]]);
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &FILES);
-    let alloc = blaze_own::testing::heap().alloc();
     let root = names.root(0);
-    let f = names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }, alloc).expect("f").def.key;
+    let f = names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }).expect("f").def.key;
     let body = names.item_text(f).expect("f's source");
-    let nested = { blaze_zir::nested::scan(body.text, alloc) };
-    let modules = crate::blocks::block_modules(crates[0].key, f, &nested, alloc);
+    let nested = { blaze_zir::nested::scan(body.text) };
+    let modules = crate::blocks::block_modules(crates[0].key, f, &nested);
     let [Some(outer), Some(inner)] = modules.as_slice() else { panic!("the blocks around Layout are modules: {modules:?}") };
 
-    fn constant(world: &impl World<&'static str>, module: ItemKey, alloc: Alloc<'_>) -> ItemKey {
-        path(world, module, Namespace::Values, Written { kind: PathKind::Plain, segments: &["slots", "FIELD_A"] }, alloc)
+    fn constant(world: &impl World<&'static str>, module: ItemKey) -> ItemKey {
+        path(world, module, Namespace::Values, Written { kind: PathKind::Plain, segments: &["slots", "FIELD_A"] })
             .expect("slots::FIELD_A resolves").whole(2).expect("slots::FIELD_A names a value").key
     }
-    let enclosing = constant(&names, root, alloc);
-    let sibling = constant(&names, *inner, alloc);
+    let enclosing = constant(&names, root);
+    let sibling = constant(&names, *inner);
     assert_ne!(sibling, enclosing, "reading the enclosing module would select its bool instead");
-    assert_eq!(constant(&names, *outer, alloc), enclosing, "the generated module is private to the inner block");
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bytes = encode(blaze_own::testing::arena(), names.krate(0)).expect("encode both block scopes");
-    let records = NamesRecord::open(Verified::check(crate::resolve::aligned(&bytes, erased.bump())).expect("reopen both block scopes"));
-    assert_eq!(constant(&records, *inner, alloc), sibling);
-    assert_eq!(constant(&records, *outer, alloc), enclosing);
+    assert_eq!(constant(&names, *outer), enclosing, "the generated module is private to the inner block");
+    let erased = crate::resolve::ScopeStorage::default();
+    let bytes = encode(names.krate(0)).expect("encode both block scopes");
+    let records = NamesRecord::open(Verified::check(crate::resolve::aligned(&bytes, &erased)).expect("reopen both block scopes"));
+    assert_eq!(constant(&records, *inner), sibling);
+    assert_eq!(constant(&records, *outer), enclosing);
     std::println!("slots::FIELD_A resolves to the attribute's sibling only inside its block, live and reopened");
 }
 
@@ -272,9 +264,8 @@ macro_rules! declare { ($name:ident) => { const $name: u8 = 1; }; }
     let [imp] = names.krate(0).tables.impls.as_slice() else { panic!("the expansion declares one impl") };
     let members = names.members(imp.key).expect("the impl declares two methods");
     assert_eq!(members.iter().map(|m| m.name).collect::<Vec<_>>(), [Some("first"), Some("second")]);
-    let alloc = blaze_own::testing::heap().alloc();
     let binding = |module, name| {
-        names.item_at(module, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, alloc)
+        names.item_at(module, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .unwrap_or_else(|e| panic!("{name} in {module:?}: {e}")).def.key
     };
     // Dropping the macro invocation still leaves a visible COUNT via the lexical
@@ -307,7 +298,6 @@ fn dollar_crate_in_a_copied_field_names_the_defining_crate() {
     use crate::names_record::{self, LoadNames, RecordNames};
     use crate::resolve::{At, aligned};
     use blaze_id::CrateItemKey;
-    use blaze_own::Alloc;
 
     const USER: &str = "#![no_core]\nstruct T; dep::make!();";
     const DEP: &str = "#![no_core]\npub struct T;
@@ -316,16 +306,16 @@ fn dollar_crate_in_a_copied_field_names_the_defining_crate() {
 
     fn field_type<'t>(
         world: &impl World<&'t str>, caller: CrateItemKey, module: ItemKey, item: &'t str,
-        marks: Option<TextMarks<'_>>, alloc: Alloc<'_>,
+        marks: Option<TextMarks<'_>>,
     ) -> ItemKey {
         let (_, tuple) = item.split_once('(').expect("L's tuple fields");
         let (ty, _) = tuple.split_once(')').expect("L's one field type");
         let mark = |word| marks.and_then(|m| m.mark_of(word).expect("field token in the block text"));
-        let Some(ty) = crate::task::parse_path_marked(ty, caller, &mark, alloc) else {
+        let Some(ty) = crate::task::parse_path_marked(ty, caller, &mark) else {
             panic!("a field type path");
         };
         let written = Written { kind: ty.kind, segments: &ty.segments };
-        path(world, module, Namespace::Types, written, alloc)
+        path(world, module, Namespace::Types, written)
             .expect("resolve the field type")
             .whole(ty.segments.len())
             .expect("the complete type path")
@@ -341,12 +331,11 @@ fn dollar_crate_in_a_copied_field_names_the_defining_crate() {
 
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &FILES);
-    let alloc = blaze_own::testing::heap().alloc();
     let user = names.krate(0);
-    let t = |i| names.item_at(names.root(i), Namespace::Types, Written { kind: PathKind::Plain, segments: &["T"] }, alloc).expect("root T").def.key;
+    let t = |i| names.item_at(names.root(i), Namespace::Types, Written { kind: PathKind::Plain, segments: &["T"] }).expect("root T").def.key;
     let (dep_t, caller_t) = (t(1), t(0));
     assert_ne!(dep_t, caller_t);
-    let f = names.item_at(names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }, alloc).expect("macro-written f");
+    let f = names.item_at(names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }).expect("macro-written f");
     let block = crate::task::key_of(user.key, f.def.key, "blocks", "", 0);
     let local = user.tables.texts.values().map(|(item, _)| item).find(|item| item.name == Some("L")).expect("local struct L");
     assert_eq!(names.place(local.key).expect("L's place").at, At::Expansion(block));
@@ -357,34 +346,34 @@ fn dollar_crate_in_a_copied_field_names_the_defining_crate() {
             Err(RootsLost::NoOrigins { error: OriginsError::Rewritten { .. } }) => None,
             Err(error) => panic!("L's block origins: {error}"),
         };
-        field_type(&names, user.key, local.module, local.text, marks, alloc)
+        field_type(&names, user.key, local.module, local.text, marks)
     };
     assert_eq!(lookup(made.column), dep_t);
     let planted = Err(OriginsError::Rewritten { what: "a block's module text" });
     assert_eq!(lookup(column_in(&planted)), caller_t);
 
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
     let keys = [crates[0].key, crates[1].key];
-    let loaded = Loaded([0, 1].map(|i| aligned(&names_record::encode(blaze_own::testing::arena(), names.krate(i)).expect("encode names"), bump)));
-    let records = RecordNames::new(&keys, loaded, alloc);
-    let split = expansion_records::write(user, alloc).expect("encode expansions");
+    let loaded = Loaded([0, 1].map(|i| aligned(&names_record::encode(names.krate(i)).expect("encode names"), bump)));
+    let records = RecordNames::new(&keys, loaded);
+    let split = expansion_records::write(user).expect("encode expansions");
     let directory = Directory::open(&split.directory).expect("open expansion directory");
-    let items = ItemsRecord::open(aligned(&items_record::encode(user, alloc).expect("encode items"), bump), alloc).expect("open items");
-    let row = items.item(local.key).expect("read item row").expect("recorded L");
-    let span = row.text.expect("L's recorded text span");
-    assert_eq!(span.at, At::Expansion(block));
     let entry = directory.entry(block).expect("read directory row").expect("recorded block module");
     let At::Expansion(writer) = names.place(f.def.key).expect("f's place").at else { panic!("make! wrote f") };
     let writer = directory.entry(writer).expect("read writer's row").expect("recorded make! invocation");
     assert_eq!(entry.call_part, writer.call_part, "copied tokens refer to the original invocation");
     let bytes = &split.records.iter().find(|r| r.key == entry.record).expect("the block's record").bytes;
-    let held = ExpansionRecord::open_in(bytes, bump).expect("open the block's record");
+    let payload = ExpansionRecord::open(bytes).expect("open the block's record");
+    let held = payload.as_record();
     let text = entry.text(&held).expect("the block's text");
+    let items = ItemsRecord::open(aligned(&items_record::encode(user).expect("encode items"), bump)).expect("open items");
+    let row = items.item(local.key).expect("read item row").expect("recorded L");
+    let span = row.text.expect("L's recorded text span");
+    assert_eq!(span.at, At::Expansion(block));
     let item = items.slice(span, &|at| (at == TextOf::Expansion { call: block }).then_some(text)).expect("L's declaration");
     let origins = entry.origins(&held).expect("read block origins").expect("the block keeps origins");
     let marks = TextMarks { text, column: origins.column };
-    assert_eq!(field_type(&records, user.key, row.module, item, Some(marks), alloc), dep_t);
+    assert_eq!(field_type(&records, user.key, row.module, item, Some(marks)), dep_t);
     std::println!("MACRO BLOCK: L's field resolves to dep::T over names and records; without marks it resolves to user::T");
 }

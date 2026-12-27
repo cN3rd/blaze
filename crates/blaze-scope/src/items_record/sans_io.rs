@@ -3,14 +3,13 @@
 // #![blaze::sans_io]
 
 use blaze_id::ItemKey;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
-use super::{CrateNames, Guarded, guard, has_leading_inner_sans_io, module_parent, module_sans_io_here};
+use super::{CrateNames, has_leading_inner_sans_io, module_parent, module_sans_io_here};
 use crate::task::skip_attr_token_or_comment;
 
 const OUTSIDE: u8 = 64;
-pub(super) const DEPTH_LIMIT: usize = blaze_own::blaze_int::Cast::<u8, usize>::widen(OUTSIDE);
+pub(super) const DEPTH_LIMIT: usize = OUTSIDE as usize;
 
 pub(super) fn first_marker_end(text: &str) -> Option<usize> {
     let end = text.find("sans_io").map(|start| start + "sans_io".len());
@@ -70,14 +69,14 @@ fn set_coverage(
 
 /// Memoized attribute bracket matching. A malformed attribute may reach EOF, so retain
 /// the result for inner brackets too. A later leading-attribute check skips their bodies.
-struct AttrBrackets<'a> {
-    ends: Guarded<'a, super::Map<usize, Option<usize>, foldhash::fast::FixedState>>,
+struct AttrBrackets {
+    ends: super::Map<usize, Option<usize>, foldhash::fast::FixedState>,
     opens: Vec<usize>,
 }
 
-impl AttrBrackets<'_> {
-    fn end(&mut self, bytes: &[u8], open: usize, alloc: Alloc<'_>) -> Option<usize> {
-        if let Some(&known) = self.ends.0.get(&open) {
+impl AttrBrackets {
+    fn end(&mut self, bytes: &[u8], open: usize) -> Option<usize> {
+        if let Some(&known) = self.ends.get(&open) {
             return known;
         }
         self.opens.push(open);
@@ -91,7 +90,7 @@ impl AttrBrackets<'_> {
             record_scan(1);
             match bytes[i] {
                 b'[' => {
-                    if let Some(&known) = self.ends.0.get(&i) {
+                    if let Some(&known) = self.ends.get(&i) {
                         let Some(end) = known else { break };
                         i = end + 1;
                         continue;
@@ -100,7 +99,7 @@ impl AttrBrackets<'_> {
                 }
                 b']' => {
                     let start = self.opens.pop()?;
-                    self.ends.0.insert(start, Some(i));
+                    self.ends.insert(start, Some(i));
                     if self.opens.is_empty() {
                         return Some(i);
                     }
@@ -110,7 +109,7 @@ impl AttrBrackets<'_> {
             i += 1;
         }
         while let Some(start) = self.opens.pop() {
-            self.ends.0.insert(start, None);
+            self.ends.insert(start, None);
         }
         None
     }
@@ -123,17 +122,16 @@ fn scan_file(
     text: &str,
     marker_end: usize,
     intervals: &mut Vec<(usize, usize)>,
-    alloc: Alloc<'_>,
 ) -> bool {
     let mut brackets = AttrBrackets {
-        ends: guard(super::Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+        ends: super::Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         opens: Vec::new(),
     };
     let bytes = text.as_bytes();
     let mut leading_at = |start: usize| {
         has_leading_inner_sans_io(&text[start..], |after_open| {
             let body = text.len() - after_open.len();
-            let end = brackets.end(bytes, body - 1, alloc)?;
+            let end = brackets.end(bytes, body - 1)?;
             Some((&text[body..end], &text[end + 1..]))
         })
     };
@@ -211,20 +209,19 @@ fn scan_file(
 pub(super) fn file_indexes<'a>(
     names: &CrateNames<'_>,
     intervals: &mut Vec<(usize, usize)>,
-    alloc: Alloc<'a>,
 ) -> Vec<SansIoFileIndex> {
     let mut files = Vec::with_capacity(names.files.len());
     for file in names.files.iter() {
-        files.push(SansIoFileIndex::new(file.text, intervals, alloc));
+        files.push(SansIoFileIndex::new(file.text, intervals));
     }
     files
 }
 
 impl SansIoFileIndex {
-    pub(super) fn new(text: &str, intervals: &mut Vec<(usize, usize)>, alloc: Alloc<'_>) -> Self {
+    pub(super) fn new(text: &str, intervals: &mut Vec<(usize, usize)>) -> Self {
         let start = intervals.len();
         let marker = first_marker_end(text);
-        let leading = marker.map_or(false, |end| scan_file(text, end, intervals, alloc));
+        let leading = marker.map_or(false, |end| scan_file(text, end, intervals));
         Self {
             marker_end: marker.unwrap_or(0),
             text_len: text.len(),
@@ -245,7 +242,6 @@ impl<'a> ModuleSansIoCache {
         modules: &[ItemKey],
         files: &[SansIoFileIndex],
         intervals: &[(usize, usize)],
-        alloc: Alloc<'a>,
     ) -> Self {
         const UNKNOWN: u8 = u8::MAX;
         const VISITING: u8 = UNKNOWN - 1;

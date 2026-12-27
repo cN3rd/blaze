@@ -25,8 +25,7 @@
 use blaze_expand::origin_column::{ColumnError, OriginColumn, OriginsRef};
 use blaze_id::CrateItemKey;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 pub use blaze_zir::body::mark_site::{MarkMiss, Root, TextMarks, root_by_mark, root_mark};
 
 
@@ -42,7 +41,7 @@ mod tests {
         let (column, _) = super::OriginsRef::open(&[0; 8]).expect("empty origin column");
         for (from, to) in [(u32::MAX, 0), (0, u32::MAX)] {
             let copy = super::Copied { from, to, len: 1 };
-            assert!(matches!(super::remap(column, &[copy], super::Alloc::global()), Err(super::ColumnError::TooLarge { .. })));
+            assert!(matches!(super::remap(column, &[copy]), Err(super::ColumnError::TooLarge { .. })));
         }
     }
 
@@ -147,12 +146,11 @@ pub fn column_in<'a>(origins: &Result<&'a [u8], crate::expansion_origins::Origin
 
 /// `column` carried into a rewritten text ([`remap`]), written and read back in place: its bytes
 /// live in `alloc`, as the texts they mark do.
-pub fn remapped<'a>(column: OriginsRef<'_>, copies: &[Copied], alloc: Bump<'a>) -> Result<OriginsRef<'a>, RootsLost> {
-    let a = alloc.alloc();
-    let moved = remap(column, copies, a).map_err(|error| RootsLost::Column { error })?;
+pub fn remapped<'a>(column: OriginsRef<'_>, copies: &[Copied], alloc: &'a ScopeStorage<'a>) -> Result<OriginsRef<'a>, RootsLost> {
+    let moved = remap(column, copies).map_err(|error| RootsLost::Column { error })?;
     let mut bytes = Vec::new();
-    ({ moved.write(&mut bytes, a) }).map_err(|error| RootsLost::Column { error })?;
-    let bytes: &'a [u8] = alloc.alloc_slice_copy(&bytes);
+    ({ moved.write(&mut bytes) }).map_err(|error| RootsLost::Column { error })?;
+    let bytes: &'a [u8] = alloc.bytes.push_get(bytes);
     OriginsRef::open(bytes).map(|(column, _)| column).map_err(|error| RootsLost::Column { error })
 }
 
@@ -186,8 +184,8 @@ pub struct Copied {
 /// `column` carried into a text made of `copies` (sorted by `to`, as written): each row wholly
 /// inside a copied slice, moved with it; a row of no copied slice is not in the new text. The
 /// rows stay sorted because the copies are written in order and do not overlap in the new text.
-pub fn remap<'a>(column: OriginsRef<'_>, copies: &[Copied], alloc: Alloc<'a>) -> Result<OriginColumn, ColumnError> {
-    let mut out = OriginColumn::new_in(alloc);
+pub fn remap<'a>(column: OriginsRef<'_>, copies: &[Copied]) -> Result<OriginColumn, ColumnError> {
+    let mut out = OriginColumn::new();
     for copy in copies {
         let copy_end = |start: u32| start.checked_add(copy.len).ok_or_else(|| ColumnError::TooLarge {
             at: usize::try_from(u64::from(start) + u64::from(copy.len)).unwrap_or(usize::MAX),

@@ -6,7 +6,6 @@ use std::string::String;
 use std::vec::Vec;
 
 use blaze_id::ItemKey;
-use crate::guarded::GuardedVec;
 
 use super::entry::{Texts, input, resolved};
 use super::{Solved, V, World, solve};
@@ -51,7 +50,7 @@ fn a_tool_the_root_registers_keeps_its_item() {
     let names = resolved(&crates, &ROOT_TOOL_TEXTS);
     let user = names.krate(0);
     let root = names.root(0);
-    let decls = &user.decls.get(&root).expect("the root is lowered").1.0;
+    let decls = &user.decls.get(&root).expect("the root is lowered").1;
     let mut texts: Vec<Option<&str>> = user.tables.texts.values().map(|(t, _)| t.name).collect();
     texts.sort_unstable();
     assert!(texts.contains(&Some("kept")), "`kept` is declared: {texts:?}; notes {:?}", names.notes(0));
@@ -73,12 +72,11 @@ fn a_tool_the_root_registers_keeps_its_item() {
 /// `BUILTIN_ATTRS` written to the root record) the call fails `Ambiguous(BuiltinAttr)`.
 #[test]
 fn test_is_a_false_cfg_out_of_test_mode_and_the_prelude_macro_in_it() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let off = Cfg::from_atoms(&[], alloc);
-    let on = Cfg::from_atoms(&[("test", None)], alloc);
+    let off = Cfg::from_atoms(&[]);
+    let on = Cfg::from_atoms(&[("test", None)]);
     for (cfg, kept) in [(&off, false), (&on, true)] {
-        let mut attrs = Attrs::new_in(alloc);
-        let mut stack = GuardedVec::new_in(alloc);
+        let mut attrs = Attrs::new_in();
+        let mut stack = Vec::new();
         cfg.attr(&mut attrs, "test", &mut stack);
         assert_eq!(attrs.cfg_ok, kept, "`#[test]` keeps its item only in test mode");
         assert_eq!(attrs.attr_macro, None, "`test` is read by the lowering, never the item's taker");

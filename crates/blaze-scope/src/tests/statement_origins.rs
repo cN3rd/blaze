@@ -9,15 +9,13 @@
 //! = 0;`), each called in a fn body; and, beside them, an item-position call (`top!(Top)`), whose
 //! text always had its call part.
 
-use blaze_mem::{Frame, Tag};
-use crate::guarded::GuardedVec;
-use blaze_own::Erased;
 
 use super::entry::input;
 use crate::expansion_origins::OriginsView;
 use crate::graph::Sysroot;
 use crate::resolve::{SourceTexts, resolve_crates};
 use crate::task::Serial;
+use alloc::vec::Vec;
 
 const ROOT: &str = "/stmt/lib.rs";
 
@@ -46,15 +44,13 @@ impl<'a> SourceTexts<'a> for One {
 /// passes on both trees.
 #[test]
 fn a_statement_calls_items_have_the_calls_origins() {
-    let frame = Frame::new(Tag::Nameres).unwrap_or_else(|e| panic!("the test's frame: {e:?}"));
-    let erased = Erased::new(&frame);
-    let bump = erased.bump();
-    let g = bump.alloc();
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
     let crates = [input("stmt", ROOT, &[])];
     let names = resolve_crates(&crates, Sysroot::default(), &One, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let krate = names.krate(0);
-    let mut made = GuardedVec::new_in(g);
-    made.extend(crate::resolve::by_item_key(&krate.expansions, g).into_iter().filter_map(|(_, e)| e.made));
+    let mut made = Vec::new();
+    made.extend(crate::resolve::by_item_key(&krate.expansions).into_iter().filter_map(|(_, e)| e.made));
     // The expansion whose text declares `needle`, its origins opened.
     let origins_of = |needle: &str, macro_name: &str| {
         let text = made.iter().find(|m| m.text.contains(needle)).unwrap_or_else(|| {

@@ -4,10 +4,8 @@
 //! The rule, from the Rust Reference (conditional-compilation.html, "`target_feature`"):
 //! "Key-value option set for each platform feature available for the current compilation
 //! target." The target's CPU is `apple-m1` (the pinned rustc's target spec for
-//! `aarch64-apple-darwin`, `"cpu": "apple-m1"`, recorded in
-//! pins/answers/rustc.json `target_spec_json`), so the features on are that
-//! CPU's: `target_features::cpus`, which tools/cpus.py writes from the pinned nightly's
-//! `rustc --print cfg -C target-cpu=<cpu>` (rustc 1.101.0-nightly 16d1ffac1 2026-10-26).
+//! `aarch64-apple-darwin`, `"cpu": "apple-m1"`). The pinned answers record that CPU under
+//! its LLVM alias `apple-a14`, with the features from `rustc --print cfg -C target-cpu=apple-a14`.
 //!
 //! `target_has_reliable_f128` and `target_has_reliable_f128_math` are the library's own cfgs
 //! (library/core/Cargo.toml: "Internal features aren't marked known config by default, we use
@@ -19,22 +17,23 @@
 //! Expected line: `test blaze-scope: exit 0; 1 passed, 0 failed`.
 
 
-use blaze_own::Alloc;
 use blaze_scope::task::{Cfg, Target};
 
 /// The triple and CPU the facts are of.
 const TRIPLE: &str = "aarch64-apple-darwin";
 const CPU: &str = "apple-m1";
 
-/// A wrong list fails here: the six features blaze listed before (with `fp-armv8`, which Rust
-/// ties to `neon` and never sets as a cfg, target-features/src/lib.rs "Rust ties `fp-armv8` to
-/// `neon`"), or a list missing `dit`, `sb`, `fp16` or `sha3`, which steer constant_time_eq,
-/// half and crc-fast; and a missing or extra reliable-f128 atom.
 #[test]
 fn aarch64_apple_darwin_features_match_table() {
     let target = Target::AARCH64_APPLE_DARWIN;
-    let table = target_features::cpus::features(TRIPLE, CPU)
-        .unwrap_or_else(|err| panic!("the CPU table has no {CPU} of {TRIPLE}: {err}"));
+    let answers: serde_json::Value = serde_json::from_str(include_str!("../../../pins/answers/rustc.json"))
+        .expect("pinned rustc answers");
+    let pinned = &answers["targets"][TRIPLE];
+    let cpu_index = pinned["cpus"]["apple-a14"].as_u64().expect("pinned Apple A14 CPU index");
+    let table: Vec<_> = pinned["cpu_features"][usize::try_from(cpu_index).expect("CPU index fits usize")]
+        .as_array().expect("pinned Apple A14 features").iter()
+        .map(|feature| feature.as_str().expect("feature name"))
+        .collect();
 
     // The constant is written sorted, as the table is, so the two compare as slices.
     assert!(
@@ -44,8 +43,7 @@ fn aarch64_apple_darwin_features_match_table() {
     );
     assert_eq!(
         target.target_features, table,
-        "Target::AARCH64_APPLE_DARWIN.target_features differs from target_features::cpus of \
-         {TRIPLE} {CPU}"
+        "Target::AARCH64_APPLE_DARWIN.target_features differs from pinned rustc for {TRIPLE} {CPU}"
     );
     for name in ["dit", "sb", "fp16", "sha3", "neon", "aes", "sha2", "crc", "lse"] {
         assert!(target.target_features.contains(&name), "`{name}` missing from {TRIPLE}");
@@ -58,9 +56,9 @@ fn aarch64_apple_darwin_features_match_table() {
     assert!(!target.reliable_f128_math, "{TRIPLE} has no target_has_reliable_f128_math");
 
     // What the configuration sets: each feature as `target_feature = ".."`, and the f128 atom.
-    let cfg = Cfg::of(&target, &[], Alloc::global());
+    let cfg = Cfg::of(&target, &[]);
     let atoms = cfg.atoms();
-    for &name in table {
+    for &name in &table {
         assert!(
             atoms.contains(&("target_feature", Some(name))),
             "cfg of {TRIPLE} lacks target_feature = \"{name}\""

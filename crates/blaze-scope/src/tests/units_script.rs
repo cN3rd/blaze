@@ -13,8 +13,6 @@ use std::boxed::Box;
 use blaze_build_script::instr::OutputLimits;
 use blaze_build_script::{Outputs, OutputsRef};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
-use crate::{GuardedString, GuardedVec};
 use blaze_surface::{Edition, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs, UnitId};
 
@@ -23,9 +21,11 @@ use crate::graph::Sysroot;
 use crate::names::{Why, Written};
 use crate::resolve::{Names, SourceTexts, resolve_crates};
 use crate::task::Serial;
+use alloc::string::String;
+use alloc::vec::Vec;
 
-fn a() -> Alloc<'static> {
-    Alloc::global()
+fn a() -> &'static crate::resolve::ScopeStorage<'static> {
+    crate::tests::retained()
 }
 
 /// Each crate's files, by its index.
@@ -62,7 +62,7 @@ const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(editi
 
 /// The outputs record of a build script that printed `printed`.
 fn record(printed: &str) -> OutputsRef<'static> {
-    let out = Outputs::read(printed.as_bytes(), "/target/debug/build/dep-0123456789abcdef/out", OutputLimits::DEFAULT, a()).unwrap_or_else(|e| panic!("{e:?}"));
+    let out = Outputs::read(printed.as_bytes(), "/target/debug/build/dep-0123456789abcdef/out", OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
     let mut bytes = std::vec::Vec::new();
     {  out.encode(&mut bytes); }
     let bytes: &'static [u8] = Box::leak(bytes.as_slice().to_vec().into_boxed_slice());
@@ -70,7 +70,7 @@ fn record(printed: &str) -> OutputsRef<'static> {
 }
 
 fn krate(name: &'static str, package: u32, deps: &[(&'static str, usize)], build_script: bool) -> UnitCrate<'static> {
-    let mut dep_list = GuardedVec::new_in(a());
+    let mut dep_list = Vec::new();
     dep_list.extend(deps.iter().copied());
     let base = std::format!("/package/{package}/");
     UnitCrate {
@@ -79,12 +79,12 @@ fn krate(name: &'static str, package: u32, deps: &[(&'static str, usize)], build
         key: CrateItemKey(ContentId::of("blaze-scope test crate", name.as_bytes())),
         edition: Edition::E2021,
         implicit: RUST,
-        root: GuardedString::from_str_in(&std::format!("{base}src/lib.rs"), a()),
-        shown_from: GuardedString::from_str_in(&base, a()),
+        root: String::from(&std::format!("{base}src/lib.rs")),
+        shown_from: String::from(&base),
         seen: blaze_expand::seen::SeenRoot::Package,
-        features: GuardedVec::new_in(a()),
+        features: Vec::new(),
         deps: dep_list,
-        cfg: GuardedVec::new_in(a()),
+        cfg: Vec::new(),
         build_script,
         script: None,
     }
@@ -92,11 +92,11 @@ fn krate(name: &'static str, package: u32, deps: &[(&'static str, usize)], build
 
 /// `user` (crate 0) depending on `dep` (crate 1), which has a build script.
 fn list() -> UnitCrates<'static> {
-    let mut crates = GuardedVec::new_in(a());
+    let mut crates = Vec::new();
     crates.push(krate("user", 0, &[("dep", 1)], false));
     crates.push(krate("dep", 1, &[], true));
-    let bins = crate::crate_env::PackageBins::collect([], a());
-    UnitCrates { crates, bins, sysroot: Sysroot::default(), toolchain: 0, build_scripts: 1, refused: GuardedVec::new_in(a()), macro_from: 2, built_for_macro: GuardedVec::new_in(a()), alloc: a() }
+    let bins = crate::crate_env::PackageBins::collect([]);
+    UnitCrates { crates, bins, sysroot: Sysroot::default(), toolchain: 0, build_scripts: 1, refused: Vec::new(), macro_from: 2, built_for_macro: Vec::new() }
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn package_bins_borrows_the_index_and_identifies_the_requesting_crate() {
     use crate::crate_env::{CrateEnvError, PackageBins};
 
     let mut crates = list();
-    crates.bins = PackageBins::collect([(LockId(0), "tool"), (LockId(1), "bad\nname")], a());
+    crates.bins = PackageBins::collect([(LockId(0), "tool"), (LockId(1), "bad\nname")]);
     let test = crates.package_bins(LockId(0), "test").expect("valid package");
     let bench = crates.package_bins(LockId(0), "bench").expect("same package");
     assert_eq!(test.joined(), "tool");
@@ -116,13 +116,13 @@ fn package_bins_borrows_the_index_and_identifies_the_requesting_crate() {
 fn resolved(crates: UnitCrates<'static>) -> Names<'static> {
     let crates: &'static UnitCrates<'static> = Box::leak(Box::new(crates));
     let inputs = Box::leak(Box::new(crates.inputs()));
-    resolve_crates(inputs, crates.sysroot, &TEXTS, &Serial, crate::tests::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+    resolve_crates(inputs, crates.sysroot, &TEXTS, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 /// What `::dep::Elem` names from `user`: the crate it is in, or why it names nothing.
 fn elem(names: &Names<'static>) -> Result<usize, Why> {
     let written = Written { kind: PathKind::Plain, segments: &["{{root}}", "dep", "Elem"] };
-    names.item_at(names.root(0), Namespace::Types, written, a()).map(|found| found.krate).map_err(|e| e.why)
+    names.item_at(names.root(0), Namespace::Types, written).map(|found| found.krate).map_err(|e| e.why)
 }
 
 /// Expected line: `test units::script_tests::a_scripts_key_value_cfg_is_in_its_crates_cfg ... ok`.

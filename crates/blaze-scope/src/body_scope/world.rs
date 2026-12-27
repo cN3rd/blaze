@@ -10,8 +10,6 @@
 // #![blaze::sans_io]
 
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
 use blaze_surface::{CrateRootBuilder, ItemKind, ModuleInfo, Namespace, ScopeBuilder};
 
 use super::BodyScope;
@@ -43,18 +41,18 @@ impl<'r, 'a> BodyWorld<'r, 'a> {
 
 impl<'r, 'a> World<&'a str> for BodyWorld<'r, 'a> {
     type Scope<'w>
-        = &'w ScopeBuilder<'a, &'a str>
+        = &'w ScopeBuilder<&'a str>
     where
         Self: 'w;
     type Root<'w>
-        = &'w CrateRootBuilder<'a, &'a str>
+        = &'w CrateRootBuilder<&'a str>
     where
         Self: 'w;
 
-    fn scope(&self, module: ItemKey) -> Option<&ScopeBuilder<'a, &'a str>> {
+    fn scope(&self, module: ItemKey) -> Option<&ScopeBuilder<&'a str>> {
         match self.body.scope(module) {
             Some(s) => Some(s),
-            None => self.krate.done.get(&module).map(|r| &r.scope.0),
+            None => self.krate.done.get(&module).map(|r| &r.scope),
         }
     }
 
@@ -65,12 +63,12 @@ impl<'r, 'a> World<&'a str> for BodyWorld<'r, 'a> {
         }
     }
 
-    fn root_of(&self, key: ItemKey) -> Option<&CrateRootBuilder<'a, &'a str>> {
-        self.own(key).then_some(&self.krate.crate_root.0)
+    fn root_of(&self, key: ItemKey) -> Option<&CrateRootBuilder<&'a str>> {
+        self.own(key).then_some(&self.krate.crate_root)
     }
 
-    fn root(&self, krate: CrateItemKey) -> Option<&CrateRootBuilder<'a, &'a str>> {
-        (krate == self.krate.key).then_some(&self.krate.crate_root.0)
+    fn root(&self, krate: CrateItemKey) -> Option<&CrateRootBuilder<&'a str>> {
+        (krate == self.krate.key).then_some(&self.krate.crate_root)
     }
 
     fn variant(&self, owner: ItemKey, name: &'a str) -> Option<Option<VariantHit>> {
@@ -99,12 +97,12 @@ impl<'r, 'a> World<&'a str> for BodyWorld<'r, 'a> {
 }
 
 impl HeadNames for BodyWorld<'_, '_> {
-    fn type_path(&self, module: ItemKey, written: Written<'_, &str>, alloc: Alloc<'_>) -> Result<Resolved, PathError> {
+    fn type_path(&self, module: ItemKey, written: Written<'_, &str>) -> Result<Resolved, PathError> {
         // The records are read as of the segments' shorter borrow (as `OwnNames` reads its).
-        fn walk<'s>(world: BodyWorld<'s, 's>, module: ItemKey, written: Written<'_, &'s str>, alloc: Alloc<'_>) -> Result<Resolved, PathError> {
-            names::path(&world, module, Namespace::Types, written, alloc)
+        fn walk<'s>(world: BodyWorld<'s, 's>, module: ItemKey, written: Written<'_, &'s str>) -> Result<Resolved, PathError> {
+            names::path(&world, module, Namespace::Types, written)
         }
-        walk(*self, module, written, alloc)
+        walk(*self, module, written)
     }
 
     fn item_kind(&self, key: ItemKey) -> Result<Option<ItemKind>, ItemsRecordError> {
@@ -128,7 +126,7 @@ impl HeadNames for BodyWorld<'_, '_> {
 /// `NamesRecord`'s `ScopeView` (D189 Step 2).
 #[derive(Clone, Copy)]
 pub enum RecordBodyScopeRead<'w, 'a> {
-    Built(&'w ScopeBuilder<'a, &'a str>),
+    Built(&'w ScopeBuilder<&'a str>),
     View(blaze_surface::ScopeView<'a>),
 }
 
@@ -153,7 +151,7 @@ impl<'w, 'a: 'w, 's> crate::names::ScopeRead<'w, &'s str> for RecordBodyScopeRea
 
     fn refused(self) -> Option<(ItemKey, blaze_surface::RefusedWhy)> {
         match self {
-            RecordBodyScopeRead::Built(s) => <&ScopeBuilder<'a, &'a str> as crate::names::ScopeRead<'w, &'a str>>::refused(s),
+            RecordBodyScopeRead::Built(s) => <&ScopeBuilder<&'a str> as crate::names::ScopeRead<'w, &'a str>>::refused(s),
             RecordBodyScopeRead::View(v) => blaze_surface::ScopeView::refused(&v),
         }
     }
@@ -190,7 +188,7 @@ impl<'w, 'a: 'w, 's> crate::names::ScopeRead<'w, &'s str> for RecordBodyScopeRea
 
     fn each_trait(self, each: &mut dyn FnMut(TraitEntry<'w>)) {
         match self {
-            RecordBodyScopeRead::Built(s) => <&ScopeBuilder<'a, &'a str> as crate::names::ScopeRead<'w, &'a str>>::each_trait(s, each),
+            RecordBodyScopeRead::Built(s) => <&ScopeBuilder<&'a str> as crate::names::ScopeRead<'w, &'a str>>::each_trait(s, each),
             RecordBodyScopeRead::View(v) => <blaze_surface::ScopeView<'w> as crate::names::ScopeRead<'w, &'s str>>::each_trait(v, each),
         }
     }
@@ -275,15 +273,15 @@ impl<'r, 'a, 's> World<&'s str> for RecordBodyWorld<'r, 'a> {
 }
 
 impl HeadNames for RecordBodyWorld<'_, '_> {
-    fn type_path(&self, module: ItemKey, written: Written<'_, &str>, alloc: Alloc<'_>) -> Result<Resolved, PathError> {
-        names::path(self, module, Namespace::Types, written, alloc)
+    fn type_path(&self, module: ItemKey, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+        names::path(self, module, Namespace::Types, written)
     }
 
     fn item_kind(&self, key: ItemKey) -> Result<Option<ItemKind>, ItemsRecordError> {
         if let Some((it, at)) = self.body.solved.tables.texts.get(&key) {
             let outline = match *at {
                 At::Expansion(call) => self.body.solved.expansions.get(&call).and_then(|e| e.made).map(|made| &made.outline),
-                At::File(file) => self.host.files.get((file as usize)).map(|file| &file.outline),
+                At::File(file) => self.host.files.get(file as usize).map(|file| &file.outline),
             };
             if let Some(outline) = outline {
                 return Ok(outline.items().get(it.item.at()).map(|item| item.detail.kind()));

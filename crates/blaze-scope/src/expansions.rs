@@ -29,55 +29,50 @@ use blaze_expand::{Call, CallKey, Expansion, MacroDefinition, SourceIndexes};
 use blaze_expand::kept::{KeptError, KeptSet, SetEntry, SetSource, write_set};
 use blaze_id::ContentId;
 use blaze_ids::producer::{Expander, ProducerId};
-use blaze_own::Alloc;
-use blaze_own::Arena;
-use blaze_own::Bump;
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 
 /// One of this solve's expansions: found in the earlier set (its index there), or made now
 /// (its entry's bytes, [`blaze_expand::kept::write_entry`]'s).
-#[derive(Clone, Copy)]
-enum Now<'a> {
+enum Now {
     Found(usize),
-    Made(&'a [u8]),
+    Made(blaze_expand::GuardedVec<u8>),
 }
 
 /// A read-only answer from the previous solve.
-pub(crate) enum Lookup<'a> {
+pub(crate) enum Lookup {
     Missing,
     Moved,
-    Found { earlier_idx: usize, expansion: Expansion<'a> },
+    Found { earlier_idx: usize, expansion: Expansion },
     Serial,
 }
 
 /// A worker's pending contribution to the crate's kept set and counters.
-#[derive(Clone, Copy)]
-pub(crate) enum KeptPar<'a> {
+#[derive(Default)]
+pub(crate) enum KeptPar {
+    #[default]
     None,
     Moved,
     Found { key: CallKey, earlier_idx: usize },
-    Made { key: CallKey, entry_bytes: &'a [u8], moved: bool },
+    Made { key: CallKey, entry_bytes: blaze_expand::GuardedVec<u8>, moved: bool },
     Unkept { moved: bool },
 }
 
-pub(crate) fn encode<'a>(
+pub(crate) fn encode(
     key: Option<CallKey>,
     moved: bool,
     asked: &blaze_expand::kept::Asked,
     asked_fits: bool,
-    expansion: &Expansion<'_>,
-    def: &MacroDefinition<'_>,
+    expansion: &Expansion,
+    def: &MacroDefinition,
     call: &Call<'_>,
-    scratch: Arena<'_>,
-    home: Bump<'a>,
-) -> KeptPar<'a> {
+) -> KeptPar {
     if let Some(key) = key {
         if !asked_fits || expansion.reads.askable().is_err() {
             return KeptPar::Unkept { moved };
         }
-        let sources = SourceIndexes::of(def, call, scratch.alloc());
-        if let Ok(entry) = blaze_expand::kept::write_entry(scratch, asked, expansion, &sources.maps()) {
-            return KeptPar::Made { key, entry_bytes: home.alloc_slice_copy(&entry), moved };
+        let sources = SourceIndexes::of(def, call);
+        if let Ok(entry) = blaze_expand::kept::write_entry(asked, expansion, &sources.maps()) {
+            return KeptPar::Made { key, entry_bytes: entry, moved };
         }
     }
     KeptPar::Unkept { moved }
@@ -106,14 +101,14 @@ pub enum Planted {
 
 /// One crate's kept expansions for one solve. Shared by the fill's threads: the lock is held
 /// for a push, never across an expansion.
-pub struct KeptExpansions<'k, 'a> {
+pub struct KeptExpansions<'k> {
     /// The expander whose expansions this set holds (decision D105): every key it files or
     /// finds is `kept_key(expander, call)`. `None` exactly when nothing is kept.
     expander: Option<ProducerId<Expander>>,
     earlier: Option<KeptSet<'k>>,
     // A damaged lazy entry invalidates the whole pending set. Resolve the call
     // afresh, but surface the first error at record() before publishing anything.
-    now: Mutex<Result<GuardedVec<'a, (CallKey, Now<'a>)>, KeptError>>,
+    now: Mutex<Result<Vec<(CallKey, Now)>, KeptError>>,
     found: AtomicUsize,
     made: AtomicUsize,
     moved: AtomicUsize,
@@ -121,14 +116,14 @@ pub struct KeptExpansions<'k, 'a> {
     planted: Planted,
 }
 
-impl<'k, 'a> KeptExpansions<'k, 'a> {
+impl<'k> KeptExpansions<'k> {
     /// Nothing kept and nothing collected: a solve with no [`crate::crate_scope::Kept`], or one
     /// that keeps no expansions. No key is made for any call.
-    pub fn none(alloc: Alloc<'a>) -> KeptExpansions<'k, 'a> {
+    pub fn none() -> KeptExpansions<'k> {
         KeptExpansions {
             expander: None,
             earlier: None,
-            now: Mutex::new(Ok(GuardedVec::new_in(alloc))),
+            now: Mutex::new(Ok(Vec::new())),
             found: AtomicUsize::new(0),
             made: AtomicUsize::new(0),
             moved: AtomicUsize::new(0),
@@ -140,7 +135,7 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
     /// A solve that keeps the expansions `expander` makes, with the crate's `earlier` set when
     /// one was kept (aligned to [`blaze_expand::kept::ALIGN`] bytes; its table is checked here,
     /// once). An earlier set made by another expander finds nothing: its keys hold that one.
-    pub fn open(expander: ProducerId<Expander>, earlier: Option<&'k [u8]>, alloc: Alloc<'a>) -> Result<KeptExpansions<'k, 'a>, KeptError> {
+    pub fn open(expander: ProducerId<Expander>, earlier: Option<&'k [u8]>) -> Result<KeptExpansions<'k>, KeptError> {
         // A set of an earlier layout is detected by its magic and rebuilt by this solve (an old
         // home after an upgrade), never read as this one.
         let earlier = match earlier.map(KeptSet::open) {
@@ -148,7 +143,7 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
             Some(Err(KeptError::OldForm)) | None => None,
             Some(Err(error)) => return Err(error),
         };
-        Ok(KeptExpansions { expander: Some(expander), earlier, ..KeptExpansions::none(alloc) })
+        Ok(KeptExpansions { expander: Some(expander), earlier, ..KeptExpansions::none() })
     }
 
     /// [`KeptExpansions::open`] with a planted bug, for the test that must catch it.
@@ -156,9 +151,8 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
         expander: ProducerId<Expander>,
         earlier: Option<&'k [u8]>,
         planted: Planted,
-        alloc: Alloc<'a>,
-    ) -> Result<KeptExpansions<'k, 'a>, KeptError> {
-        Ok(KeptExpansions { planted, ..KeptExpansions::open(expander, earlier, alloc)? })
+    ) -> Result<KeptExpansions<'k>, KeptError> {
+        Ok(KeptExpansions { planted, ..KeptExpansions::open(expander, earlier)? })
     }
 
     /// The key `call`'s expansion is kept under: the call's key and this set's expander.
@@ -186,7 +180,7 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
         }
     }
 
-    fn push(&self, key: CallKey, now: Now<'a>) {
+    fn push(&self, key: CallKey, now: Now) {
         let keyed = self.kept(key);
         let mut pending = self.now.lock();
         if let Ok(list) = &mut *pending {
@@ -213,9 +207,8 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
         key: CallKey,
         _name: &str,
         cfg_atom: impl Fn(&str, Option<&str>) -> bool,
-        hold: impl FnOnce(&Expansion<'_>) -> Option<bool>,
-        alloc: Alloc<'b>,
-    ) -> Lookup<'b> {
+        hold: impl FnOnce(&Expansion) -> Option<bool>,
+    ) -> Lookup {
         let invalid = |error| {
             let mut pending = self.now.lock();
             if pending.is_ok() {
@@ -231,7 +224,7 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
         if !entry.asked().all(|asked| cfg_atom(asked.name, asked.value) == asked.answer) {
             return Lookup::Moved;
         }
-        let expansion = match entry.expansion(alloc) {
+        let expansion = match entry.expansion() {
             Ok(expansion) => expansion,
             Err(_) => return invalid(KeptError::Unreadable { key }),
         };
@@ -243,7 +236,7 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
         }
     }
 
-    pub(crate) fn commit(&self, pending: KeptPar<'a>) {
+    pub(crate) fn commit(&self, pending: KeptPar) {
         match pending {
             KeptPar::None => {}
             KeptPar::Moved => self.moved(),
@@ -271,7 +264,7 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
     }
 
     /// The call of `key` was expanded: `entry` is its bytes.
-    pub(crate) fn made(&self, key: CallKey, entry: &'a [u8]) {
+    pub(crate) fn made(&self, key: CallKey, entry: blaze_expand::GuardedVec<u8>) {
         self.made.fetch_add(1, Ordering::Relaxed);
         self.push(key, Now::Made(entry));
     }
@@ -286,22 +279,22 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
         self.unkept.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// This solve's set, in `alloc`: every expansion it found again or made, sorted by key, so
+    /// This solve's set: every expansion it found again or made, sorted by key, so
     /// the bytes are the same whatever order the fill's threads expanded in (rule 25). Two
     /// expansions under one key with different bytes are refused ([`KeptError::TwoValues`]).
-    pub fn record<'b>(&self, alloc: Alloc<'b>) -> Result<blaze_expand::GuardedVec<u8>, KeptError> {
+    pub fn record(&self) -> Result<blaze_expand::GuardedVec<u8>, KeptError> {
         let pending = self.now.lock();
-        let list = pending.as_ref().map_err(|error| *error)?;
-        let mut entries: GuardedVec<'b, (CallKey, SetSource<'_>)> = GuardedVec::with_capacity_in(list.len(), alloc);
-        for &(key, now) in list.iter() {
+        let list = pending.as_ref().map_err(Clone::clone)?;
+        let mut entries: Vec<(CallKey, SetSource<'_>)> = Vec::with_capacity(list.len());
+        for (key, now) in list.iter() {
             let source = match (now, self.earlier) {
                 (Now::Made(bytes), _) => SetSource::Entry(bytes),
-                (Now::Found(index), Some(set)) if index < set.len() => SetSource::Kept(set.entry(index)?),
-                (Now::Found(index), Some(_) | None) => return Err(KeptError::EntryEnd { index }),
+                (Now::Found(index), Some(set)) if *index < set.len() => SetSource::Kept(set.entry(*index)?),
+                (Now::Found(index), Some(_) | None) => return Err(KeptError::EntryEnd { index: *index }),
             };
-            entries.push((key, source));
+            entries.push((*key, source));
         }
-        write_set(&mut entries, alloc)
+        write_set(&mut entries)
     }
 }
 
@@ -316,10 +309,9 @@ pub fn expansion_id(text: &str) -> ContentId {
 #[cfg(test)]
 #[test]
 fn a_missing_expander_refuses_the_whole_pending_set() {
-    let alloc = Alloc::global();
-    let kept = KeptExpansions::none(alloc);
-    kept.made(CallKey(ContentId::default()), &[]);
-    assert!(matches!(kept.record(alloc), Err(KeptError::Table { .. })));
+    let kept = KeptExpansions::none();
+    kept.made(CallKey(ContentId::default()), blaze_expand::GuardedVec::empty());
+    assert!(matches!(kept.record(), Err(KeptError::Table { .. })));
 }
 
 #[cfg(all(feature = "records", feature = "parallel"))]
@@ -328,12 +320,10 @@ pub mod verification {
     use core::sync::atomic::{AtomicUsize, Ordering};
     use parking_lot::RwLock;
     use alloc::sync::Arc;
-    use blaze_own::SharedAlloc;
-    use blaze_own::String;
+    use alloc::string::String;
 
-    type Heap = SharedAlloc<'static>;
     struct Proofs {
-        entries: papaya::HashMap<ContentId, Mutex<Option<String<Heap>>>, foldhash::fast::FixedState>,
+        entries: papaya::HashMap<ContentId, Mutex<Option<String>>, foldhash::fast::FixedState>,
         slots: AtomicUsize,
     }
 
@@ -345,7 +335,7 @@ pub mod verification {
     // Items readers are created independently of the head importer and can ask for
     // text before the first import. Overlapping requests can share exact byte proofs.
     // The last request detaches the table, even if a reader is finishing a lookup.
-    static ACTIVE: RwLock<Option<(usize, Arc<Proofs, Heap>)>> =
+    static ACTIVE: RwLock<Option<(usize, Arc<Proofs>)>> =
         RwLock::new(None);
 
     /// Keep expansion proofs available across the request's independent stretches.
@@ -355,14 +345,14 @@ pub mod verification {
     }
 
     impl Request {
-        pub fn new(alloc: Heap) -> Self {
+        pub fn new() -> Self {
             let mut active = ACTIVE.write();
             let entry = active.get_or_insert_with(|| {
                 let proofs = Proofs {
                     entries: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
                     slots: AtomicUsize::new(0),
                 };
-                (0, Arc::new_in(proofs, alloc))
+                (0, Arc::new(proofs))
             });
             entry.0 += 1;
             Self { _private: () }
@@ -429,7 +419,7 @@ pub mod verification {
         }
         let found = hash();
         if found == saw {
-            *held = Some(String::from_str_in(text, *Arc::allocator(&proofs)));
+            *held = Some(String::from(text));
         }
         found
     }

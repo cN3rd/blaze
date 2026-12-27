@@ -77,7 +77,7 @@ pub use blaze_expand::seen::{MemberDirError, RepoDirError, SeenRoot};
 /// same lock fact (blaze-proc-macro `script_sandbox::fetched_tree`, given the lock's commit
 /// for a git source), so a script's `DIR` and the crate's `include!` of it agree. A path
 /// package is never fetched (it is placed in the checkout): `/package` is never reached for it.
-pub fn fetched_seen<'d>(source: &blaze_manifest::lock::LockSource<'_>, dir: &'d str) -> Result<SeenRoot<'d>, RepoDirError<'d>> {
+pub fn fetched_seen<'d>(source: &blaze_manifest::lock::LockSource, dir: &'d str) -> Result<SeenRoot<'d>, RepoDirError<'d>> {
     match source {
         blaze_manifest::lock::LockSource::Git { .. } => SeenRoot::git(dir),
         blaze_manifest::lock::LockSource::Registry { .. } | blaze_manifest::lock::LockSource::Path => Ok(SeenRoot::Package),
@@ -85,12 +85,11 @@ pub fn fetched_seen<'d>(source: &blaze_manifest::lock::LockSource<'_>, dir: &'d 
 }
 use blaze_manifest::lock::LockId;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::Bump;
+use crate::resolve::ScopeStorage;
 use blaze_unit_graph::{PackageMetaVars, UnitGraph, UnitKind};
 
-use crate::guarded::{GuardedString, GuardedVec};
 use crate::units::{Origin, UnitCrates};
+use alloc::string::String;
 
 /// Every name cargo sets for every crate it compiles (the cargo book's list for crates), sorted:
 /// one of these a [`CrateEnv`] holds no value for is [`EnvUnknown`], never unset.
@@ -128,9 +127,9 @@ pub const CARGO_ALWAYS: &[&str] = &[
 /// name holds no `/` (the cargo book, "The `name` field": alphanumerics, `-` and `_`), nor
 /// does a binary's, so one (package, binary) is one path. The run side serves a launcher stub
 /// there (docs/plan/design/test.md piece 17); this is the one place the path is spelled.
-pub fn bin_exe<'b>(package: &str, name: &str, alloc: Alloc<'b>) -> GuardedString<'b> {
+pub fn bin_exe<'b>(package: &str, name: &str) -> String {
     let capacity = (BIN_EXE_ROOT.len() + 1).saturating_add(package.len()).saturating_add(name.len());
-    let mut out = GuardedString::with_capacity_in(capacity, alloc);
+    let mut out = String::with_capacity(capacity);
     out.push_str(BIN_EXE_ROOT);
     out.push_str(package);
     out.push_str("/");
@@ -217,30 +216,30 @@ pub struct EnvFacts<'p> {
 /// A crate's environment: see the module's doc.
 pub struct CrateEnv<'a> {
     /// Each variable with its value, sorted by name, each name once.
-    vars: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>,
+    vars: Vec<(String, String)>,
     /// The names cargo sets for this crate whose values are not known, sorted.
-    unknown: GuardedVec<'a, &'static str>,
+    unknown: Vec<&'static str>,
     /// An integration test or a bench ([`EnvFacts::test_or_bench`]).
     test_or_bench: bool,
     /// Its package's binaries, as [`BinNames`] joins them ([`EnvFacts::bin_exes`]).
-    bin_exes: GuardedString<'a>,
+    bin_exes: String,
     /// The root the crate sees (D96).
     seen: SeenRoot<'a>,
     /// The package's name and version as the lock gives them (never a build script's
     /// `rustc-env` pair): what `file!()` names a dependency by. `None`: a toolchain crate.
-    package: Option<(GuardedString<'a>, GuardedString<'a>)>,
+    package: Option<(String, String)>,
     /// The folder its files are read under, with its trailing `/` (the caller's path space).
-    read_folder: GuardedString<'a>,
+    read_folder: String,
     #[cfg(feature = "build-script")]
     script: Option<OutputsRef<'a>>,
     /// The facts it was made from that its variables do not give back on their own
     /// ([`CrateEnv::facts`]): the crate's name, a binary's name, whether it has a build script.
-    crate_name: GuardedString<'a>,
-    bin: Option<GuardedString<'a>>,
+    crate_name: String,
+    bin: Option<String>,
     build_script: bool,
     /// The metadata it was made from, in [`PackageMetaVars::NAMES`]' order (a script's
     /// `rustc-env` pair may shadow one in `vars`, so it is kept apart for [`CrateEnv::facts`]).
-    meta: Option<[GuardedString<'a>; 8]>,
+    meta: Option<[String; 8]>,
 }
 
 /// A variable cargo sets for the crate whose value this build does not know: a read of it is
@@ -291,7 +290,7 @@ fn version_parts(version: &str) -> [&str; 4] {
 
 impl<'a> CrateEnv<'a> {
     /// The environment of a crate with these facts.
-    pub fn of(facts: EnvFacts<'a>, alloc: Alloc<'a>) -> Result<CrateEnv<'a>, CrateEnvError<'a>> {
+    pub fn of(facts: EnvFacts<'a>) -> Result<CrateEnv<'a>, CrateEnvError<'a>> {
         if let Some((_, version)) = facts.package {
             let [major, minor, patch, _] = version_parts(version);
             let numeric = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
@@ -301,9 +300,9 @@ impl<'a> CrateEnv<'a> {
         }
         {
             #[cfg(feature = "build-script")]
-            let result = Self::build(facts, facts.seen, facts.script, alloc);
+            let result = Self::build(facts, facts.seen, facts.script);
             #[cfg(not(feature = "build-script"))]
-            let result = Self::build(facts, facts.seen, alloc);
+            let result = Self::build(facts, facts.seen);
             Ok(result)
         }
     }
@@ -313,26 +312,25 @@ impl<'a> CrateEnv<'a> {
         facts: EnvFacts<'f>,
         seen: SeenRoot<'a>,
         #[cfg(feature = "build-script")] script: Option<OutputsRef<'a>>,
-        alloc: Alloc<'a>,
     ) -> CrateEnv<'a> {
         // (name, value, the order it was given in): a later pair of one name wins.
         let mut given = Vec::new();
-        let put_owned = |given: &mut Vec<Given<'a>>, name: GuardedString<'a>, value: GuardedString<'a>| {
+        let put_owned = |given: &mut Vec<Given<'a>>, name: String, value: String| {
             let order = given.len();
             given.push((name, value, order));
         };
-        let text = |s: &str| GuardedString::from_str_in(s, alloc);
+        let text = |s: &str| String::from(s);
         let put = |given: &mut Vec<Given<'a>>, name: &str, value: &str| put_owned(given, text(name), text(value));
         let folder = facts.read_folder.trim_end_matches('/');
-        let mut read_folder = GuardedString::with_capacity_in(folder.len() + 1, alloc);
+        let mut read_folder = String::with_capacity(folder.len() + 1);
         read_folder.push_str(folder);
         read_folder.push_str("/");
-        let mut dir = GuardedString::from_str_in(seen.mount(), alloc);
+        let mut dir = String::from(seen.mount());
         if !seen.folder().is_empty() {
             dir.push_str("/");
             dir.push_str(seen.folder());
         }
-        let mut manifest = GuardedString::with_capacity_in(dir.len() + "/Cargo.toml".len(), alloc);
+        let mut manifest = String::with_capacity(dir.len() + "/Cargo.toml".len());
         manifest.push_str(dir.as_str());
         manifest.push_str("/Cargo.toml");
         put(&mut given, "CARGO_CRATE_NAME", facts.crate_name);
@@ -362,10 +360,10 @@ impl<'a> CrateEnv<'a> {
         if let (true, Some((package, _))) = (facts.test_or_bench, facts.package) {
             put(&mut given, "CARGO_TARGET_TMPDIR", TARGET_TMPDIR);
             for name in facts.bin_exes.names() {
-                let mut var = GuardedString::with_capacity_in("CARGO_BIN_EXE_".len() + name.len(), alloc);
+                let mut var = String::with_capacity("CARGO_BIN_EXE_".len() + name.len());
                 var.push_str("CARGO_BIN_EXE_");
                 var.push_str(name);
-                put_owned(&mut given, var, bin_exe(package, name, alloc));
+                put_owned(&mut given, var, bin_exe(package, name));
             }
         }
         #[cfg(feature = "build-script")]
@@ -375,9 +373,9 @@ impl<'a> CrateEnv<'a> {
                 put(&mut given, name, value);
             }
         }
-        let vars = collect_vars(&mut given, alloc);
+        let vars = collect_vars(&mut given);
         let has = |name: &str| vars.binary_search_by(|v| v.0.as_str().cmp(name)).is_ok();
-        let mut unknown: GuardedVec<'a, &'static str> = GuardedVec::new_in(alloc);
+        let mut unknown: Vec<&'static str> = Vec::new();
         for &name in CARGO_ALWAYS {
             if !has(name) {
                 unknown.push(name);
@@ -395,20 +393,20 @@ impl<'a> CrateEnv<'a> {
         }
         unknown.sort_unstable();
         unknown.dedup();
-        let package = facts.package.map(|(name, version)| (GuardedString::from_str_in(name, alloc), GuardedString::from_str_in(version, alloc)));
-        let meta = facts.package.and(facts.meta).map(|meta| meta.values().map(|value| GuardedString::from_str_in(value, alloc)));
+        let package = facts.package.map(|(name, version)| (String::from(name), String::from(version)));
+        let meta = facts.package.and(facts.meta).map(|meta| meta.values().map(|value| String::from(value)));
         CrateEnv {
             vars,
             unknown,
             test_or_bench: facts.test_or_bench,
-            bin_exes: GuardedString::from_str_in(facts.bin_exes.joined(), alloc),
+            bin_exes: String::from(facts.bin_exes.joined()),
             seen,
             package,
             read_folder,
             #[cfg(feature = "build-script")]
             script,
-            crate_name: GuardedString::from_str_in(facts.crate_name, alloc),
-            bin: facts.bin.map(|bin| GuardedString::from_str_in(bin, alloc)),
+            crate_name: String::from(facts.crate_name),
+            bin: facts.bin.map(|bin| String::from(bin)),
             build_script: facts.build_script,
             meta,
         }
@@ -421,8 +419,8 @@ impl<'a> CrateEnv<'a> {
     }
 
     /// The kept metadata copied into `alloc`.
-    fn meta_in<'b>(&self, alloc: Alloc<'b>) -> Option<[GuardedString<'b>; 8]> {
-        self.meta_vars().map(|meta| meta.values().map(|value| GuardedString::from_str_in(value, alloc)))
+    fn meta_in<'b>(&self) -> Option<[String; 8]> {
+        self.meta_vars().map(|meta| meta.values().map(|value| String::from(value)))
     }
 
     /// The facts this environment was made from: [`CrateEnv::of`] of them makes it again, equal
@@ -452,23 +450,22 @@ impl<'a> CrateEnv<'a> {
     /// from that second open says the record's bytes are not what opened before. The copy
     /// borrows nothing, so it has no file area (`OutputsRef::area`): [`EnvLent::copy_in`],
     /// whose copy is bounded by the area lifetime, attaches it again.
-    pub fn clone_in<'b>(&self, alloc: Bump<'b>) -> Result<CrateEnv<'b>, EnvCopyError> {
-        let a = alloc.alloc();
-        let text = |s: &str| GuardedString::from_str_in(s, a);
-        let mut vars: GuardedVec<'b, (GuardedString<'b>, GuardedString<'b>)> = GuardedVec::with_capacity_in(self.vars.len(), a);
+    pub fn clone_in<'b>(&self, alloc: &'b ScopeStorage<'b>) -> Result<CrateEnv<'b>, EnvCopyError> {
+        let text = |s: &str| String::from(s);
+        let mut vars: Vec<(String, String)> = Vec::with_capacity(self.vars.len());
         vars.extend(self.vars.iter().map(|(n, v)| (text(n.as_str()), text(v.as_str()))));
-        let mut unknown: GuardedVec<'b, &'static str> = GuardedVec::with_capacity_in(self.unknown.len(), a);
+        let mut unknown: Vec<&'static str> = Vec::with_capacity(self.unknown.len());
         unknown.extend(self.unknown.iter().copied());
         let seen = match self.seen {
             SeenRoot::Package => SeenRoot::Package,
-            SeenRoot::Git { dir } => SeenRoot::Git { dir: alloc.alloc_str(dir) },
-            SeenRoot::Member { dir } => SeenRoot::Member { dir: alloc.alloc_str(dir) },
+            SeenRoot::Git { dir } => SeenRoot::Git { dir: alloc.texts.push_get(alloc::string::String::from(dir)) },
+            SeenRoot::Member { dir } => SeenRoot::Member { dir: alloc.texts.push_get(alloc::string::String::from(dir)) },
         };
         let package = self.package.as_ref().map(|(name, version)| (text(name.as_str()), text(version.as_str())));
         #[cfg(feature = "build-script")]
         let script = match self.script {
             None => None,
-            Some(record) => Some(OutputsRef::open(alloc.alloc_slice_copy(record.bytes()))?),
+            Some(record) => Some(OutputsRef::open(alloc.bytes.push_get(record.bytes().to_vec()))?),
         };
         Ok(CrateEnv {
             vars,
@@ -483,7 +480,7 @@ impl<'a> CrateEnv<'a> {
             crate_name: text(self.crate_name.as_str()),
             bin: self.bin.as_ref().map(|bin| text(bin.as_str())),
             build_script: self.build_script,
-            meta: self.meta_in(a),
+            meta: self.meta_in(),
         })
     }
 
@@ -494,17 +491,17 @@ impl<'a> CrateEnv<'a> {
     /// `OUT_DIR` no longer unknown; `script` the record its `OUT_DIR` files are read from.
     /// Copied whole into `alloc`, borrowing nothing of `self`.
     #[cfg(feature = "build-script")]
-    pub fn joined<'b>(&self, script: OutputsRef<'b>, alloc: Bump<'b>) -> CrateEnv<'b> {
+    pub fn joined<'b>(&self, script: OutputsRef<'b>, alloc: &'b ScopeStorage<'b>) -> CrateEnv<'b> {
         // Rebuild from the original facts. A previous script may have replaced a
         // package variable or supplied a value the new script no longer emits.
         let bump = alloc;
         let seen = match self.seen {
             SeenRoot::Package => SeenRoot::Package,
-            SeenRoot::Git { dir } => SeenRoot::Git { dir: bump.alloc_str(dir) },
-            SeenRoot::Member { dir } => SeenRoot::Member { dir: bump.alloc_str(dir) },
+            SeenRoot::Git { dir } => SeenRoot::Git { dir: bump.texts.push_get(alloc::string::String::from(dir)) },
+            SeenRoot::Member { dir } => SeenRoot::Member { dir: bump.texts.push_get(alloc::string::String::from(dir)) },
         };
-        { let alloc = bump.alloc();
-            CrateEnv::build(self.facts(), seen, Some(script), alloc)
+        {
+            CrateEnv::build(self.facts(), seen, Some(script))
         }
     }
 
@@ -539,9 +536,9 @@ impl<'a> CrateEnv<'a> {
     /// hosts give, so one call's read is answered byte-equal in the item and the body layer).
     /// `None` for a toolchain crate (no package in the lock, so no name and version to show):
     /// the host refuses the read then, never answers a path without them (rule 3).
-    pub fn shown_file<'b>(&self, path: &str, alloc: Alloc<'b>) -> Option<GuardedString<'b>> {
+    pub fn shown_file<'b>(&self, path: &str) -> Option<String> {
         let (name, version) = self.package.as_ref()?;
-        let mut out = GuardedString::new_in(alloc);
+        let mut out = String::new();
         if self.seen.write_shown((name.as_str(), version.as_str()), path, &mut out).is_err() { return None; }
         Some(out)
     }
@@ -592,11 +589,11 @@ impl<'e, 'a> EnvLent<'e, 'a> {
     /// The lent environment copied whole into `alloc` ([`CrateEnv::clone_in`]), its script
     /// record's file area (where an `include!` of a stored file reads it) attached again: the
     /// copy cannot outlive the file area (`'a: 'b`).
-    pub fn copy_in<'b>(self, alloc: Bump<'b>) -> Result<CrateEnv<'b>, EnvCopyError>
+    pub fn copy_in<'b>(self, alloc: &'b ScopeStorage<'b>) -> Result<CrateEnv<'b>, EnvCopyError>
     where
         'a: 'b,
     {
-        let copy = self.0.clone()?;
+        let copy = self.0.clone_in(alloc)?;
         #[cfg(feature = "build-script")]
         let copy = {
             let mut copy = copy;
@@ -622,7 +619,7 @@ impl<'a> UnitCrates<'a> {
     /// ([`crate::units::UnitCrate::shown_from`]) and its build script's joined record. Call it
     /// after `join_scripts`: a unit with a script and no record joined has `OUT_DIR` unknown.
     /// A toolchain crate's `CARGO_PKG_*` are unknown (it has no lock entry).
-    pub fn env_of(&'a self, at: usize, graph: &'a UnitGraph<'_>, alloc: Bump<'a>) -> Result<CrateEnv<'a>, CrateEnvError<'a>> {
+    pub fn env_of(&'a self, at: usize, graph: &'a UnitGraph, alloc: &'a ScopeStorage<'a>) -> Result<CrateEnv<'a>, CrateEnvError<'a>> {
         let c = self.crates.get(at).ok_or(CrateEnvError::NoCrate { at })?;
         let facts = match c.origin {
             Origin::Unit(id) => {
@@ -667,7 +664,7 @@ impl<'a> UnitCrates<'a> {
                 meta: None,
             },
         };
-        CrateEnv::of(facts, alloc.alloc())
+        CrateEnv::of(facts)
     }
 }
 
@@ -677,15 +674,15 @@ impl<'a> UnitCrates<'a> {
 /// by the refusal of a name that cannot be one of a list ([`CrateEnvError::BinName`]).
 /// This single-package entry point serves blaze-world. Use [`UnitCrates::package_bins`]
 /// for repeated queries to avoid rescanning the graph.
-pub fn package_bins<'a>(graph: &UnitGraph<'_>, package: LockId, krate: &'a str, alloc: Bump<'a>) -> Result<BinNames<'a>, CrateEnvError<'a>> {
-    let bins = PackageBins::collect(graph.units.iter().filter(|unit| unit.package == package).filter_map(target_bin), alloc.alloc());
+pub fn package_bins<'a>(graph: &UnitGraph, package: LockId, krate: &'a str, alloc: &'a ScopeStorage<'a>) -> Result<BinNames<'a>, CrateEnvError<'a>> {
+    let bins = PackageBins::collect(graph.units.iter().filter(|unit| unit.package == package).filter_map(target_bin));
     match bins.get(package) {
-        Ok(names) => Ok(BinNames(alloc.alloc_str(names.joined()))),
-        Err(name) => Err(CrateEnvError::BinName { krate, name: alloc.alloc_str(name) }),
+        Ok(names) => Ok(BinNames(alloc.texts.push_get(alloc::string::String::from(names.joined())))),
+        Err(name) => Err(CrateEnvError::BinName { krate, name: alloc.texts.push_get(alloc::string::String::from(name)) }),
     }
 }
 
-fn target_bin<'a>(unit: &'a blaze_unit_graph::Unit<'_>) -> Option<(LockId, &'a str)> {
+fn target_bin<'a>(unit: &'a blaze_unit_graph::Unit) -> Option<(LockId, &'a str)> {
     if !unit.for_host {
         if let UnitKind::Bin(name) = &unit.kind {
             return Some((unit.package, name.as_str()));
@@ -696,24 +693,24 @@ fn target_bin<'a>(unit: &'a blaze_unit_graph::Unit<'_>) -> Option<(LockId, &'a s
 
 /// Join once for all tests and benches of each package. Keep malformed names
 /// with their package so only its own readers see the error.
-pub(crate) struct PackageBins<'a>(GuardedVec<'a, (LockId, Result<GuardedString<'a>, &'a str>)>);
+pub(crate) struct PackageBins<'a>(Vec<(LockId, Result<String, &'a str>)>);
 
 impl<'a> PackageBins<'a> {
-    pub(crate) fn of(graph: &'a UnitGraph<'_>, alloc: Alloc<'a>) -> Self {
-        Self::collect(graph.units.iter().filter_map(target_bin), alloc)
+    pub(crate) fn of(graph: &'a UnitGraph) -> Self {
+        Self::collect(graph.units.iter().filter_map(target_bin))
     }
 
-    pub(crate) fn collect(bins: impl IntoIterator<Item = (LockId, &'a str)>, alloc: Alloc<'a>) -> Self {
-        let mut names = GuardedVec::from_iter_in(bins, alloc);
+    pub(crate) fn collect(bins: impl IntoIterator<Item = (LockId, &'a str)>) -> Self {
+        let mut names = Vec::from_iter(bins);
         names.sort_unstable();
         names.dedup();
-        let mut rows = GuardedVec::new_in(alloc);
+        let mut rows = Vec::new();
         let mut remaining = names.as_slice();
         while let Some(&(package, _)) = remaining.first() {
             let count = remaining.iter().take_while(|row| row.0 == package).count();
             let (group, rest) = remaining.split_at(count);
             remaining = rest;
-            let result = group.iter().try_fold(GuardedString::new_in(alloc), |mut joined, &(_, name)| {
+            let result = group.iter().try_fold(String::new(), |mut joined, &(_, name)| {
                 if name.is_empty() || name.contains('\n') {
                     return Err(name);
                 }
@@ -739,13 +736,13 @@ impl<'a> PackageBins<'a> {
     }
 }
 
-type Given<'a> = (GuardedString<'a>, GuardedString<'a>, usize);
+type Given<'a> = (String, String, usize);
 
-fn collect_vars<'a>(given: &mut Vec<Given<'a>>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>
+fn collect_vars<'a>(given: &mut Vec<Given<'a>>) -> Vec<(String, String)>
 {
     // Pop in ascending (name, order) order, moving each string out of the scratch table.
     given.sort_unstable_by(|a, b| b.0.as_str().cmp(a.0.as_str()).then(b.2.cmp(&a.2)));
-    let mut vars: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> = GuardedVec::with_capacity_in(given.len(), alloc);
+    let mut vars: Vec<(String, String)> = Vec::with_capacity(given.len());
     while let Some((name, value, _)) = given.pop() {
         if let Some(last) = vars.last_mut() {
             if last.0.as_str() == name.as_str() {
@@ -761,7 +758,6 @@ fn collect_vars<'a>(given: &mut Vec<Given<'a>>, alloc: Alloc<'a>) -> GuardedVec<
 #[cfg(test)]
 mod tests {
     use blaze_expand::seen::SeenRoot;
-    use blaze_own::Alloc;
 
     use super::{BinNames, CrateEnv, EnvFacts, EnvUnknown};
 
@@ -769,7 +765,7 @@ mod tests {
     fn bins_are_joined_once_per_package_and_invalid_names_stay_local() {
         use super::{LockId, PackageBins};
         let (a, b, c) = (LockId(8), LockId(5), LockId(3));
-        let bins = PackageBins::collect([(a, "z"), (b, "z"), (a, "a"), (c, "bad\nname"), (a, "z")], Alloc::global());
+        let bins = PackageBins::collect([(a, "z"), (b, "z"), (a, "a"), (c, "bad\nname"), (a, "z")]);
         let first = bins.get(a).expect("package a");
         assert_eq!(first.joined(), "a\nz");
         assert!(core::ptr::eq(first.joined(), bins.get(a).expect("same package").joined()));
@@ -806,20 +802,18 @@ mod tests {
     /// test) has none, though its binaries are named.
     #[test]
     fn an_integration_test_is_told_where_each_binary_of_its_package_is() {
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let erased = crate::resolve::ScopeStorage::default();
+        let bump = &erased;
         let bins = BinNames::new("tursodb\ntursodb-mcp").expect("sorted names");
-        let test = CrateEnv::of(EnvFacts { test_or_bench: true, bin_exes: bins, package: Some(("turso_cli", "0.4.0")), ..facts("0.4.0") }, alloc).expect("a SemVer version");
+        let test = CrateEnv::of(EnvFacts { test_or_bench: true, bin_exes: bins, package: Some(("turso_cli", "0.4.0")), ..facts("0.4.0") }).expect("a SemVer version");
         assert_eq!(test.get("CARGO_BIN_EXE_tursodb"), Ok(Some("/target/debug/bin/turso_cli/tursodb")));
         assert_eq!(test.get("CARGO_BIN_EXE_tursodb-mcp"), Ok(Some("/target/debug/bin/turso_cli/tursodb-mcp")));
-        assert_eq!(super::bin_exe("turso_cli", "tursodb", alloc).as_str(), "/target/debug/bin/turso_cli/tursodb", "the one spelling");
-        let again = CrateEnv::of(test.facts(), alloc).expect("a SemVer version");
+        assert_eq!(super::bin_exe("turso_cli", "tursodb").as_str(), "/target/debug/bin/turso_cli/tursodb", "the one spelling");
+        let again = CrateEnv::of(test.facts()).expect("a SemVer version");
         assert_eq!(again.get("CARGO_BIN_EXE_tursodb"), test.get("CARGO_BIN_EXE_tursodb"), "TWIN: its facts answer it equal");
         assert_eq!(test.clone_in(bump).expect("no script record").get("CARGO_BIN_EXE_tursodb-mcp"), test.get("CARGO_BIN_EXE_tursodb-mcp"), "TWIN: a copy answers it equal");
         assert_eq!(test.get("CARGO_BIN_EXE_sqlite3"), Ok(None), "CONTROL: no binary of that name: unset, never unknown");
-        let lib = CrateEnv::of(EnvFacts { bin_exes: bins, ..facts("0.4.0") }, alloc).expect("a SemVer version");
+        let lib = CrateEnv::of(EnvFacts { bin_exes: bins, ..facts("0.4.0") }).expect("a SemVer version");
         assert_eq!(lib.get("CARGO_BIN_EXE_tursodb"), Ok(None), "CONTROL: a library is no test: none set");
         assert!(BinNames::new("b\na").is_none() && BinNames::new("a\na").is_none() && BinNames::new("a\n").is_none(), "unsorted, twice, or an empty name is refused");
         assert_eq!(BinNames::new("").map(|names| names.names().count()), Some(0));
@@ -832,7 +826,7 @@ mod tests {
     /// The pre-release version of your package."
     #[test]
     fn a_crate_s_env_holds_its_package_s_name_version_and_stable_folder() {
-        let env = CrateEnv::of(facts("1.20.3-rc.1+build.5"), Alloc::global()).expect("a SemVer version");
+        let env = CrateEnv::of(facts("1.20.3-rc.1+build.5")).expect("a SemVer version");
         assert_eq!(env.get("CARGO_PKG_NAME"), Ok(Some("tempo-node")));
         assert_eq!(env.get("CARGO_CRATE_NAME"), Ok(Some("tempo_node")));
         assert_eq!(env.get("CARGO_PKG_VERSION"), Ok(Some("1.20.3-rc.1+build.5")));
@@ -843,7 +837,7 @@ mod tests {
         assert_eq!(env.get("CARGO_MANIFEST_DIR"), Ok(Some("/package")));
         assert_eq!(env.get("CARGO_MANIFEST_PATH"), Ok(Some("/package/Cargo.toml")));
         assert_eq!(env.read_folder(), "/7/");
-        let member = CrateEnv::of(EnvFacts { seen: SeenRoot::member("crates/node").expect("a plain dir"), ..facts("1.0.0") }, Alloc::global()).expect("a SemVer version");
+        let member = CrateEnv::of(EnvFacts { seen: SeenRoot::member("crates/node").expect("a plain dir"), ..facts("1.0.0") }).expect("a SemVer version");
         assert_eq!(member.get("CARGO_MANIFEST_DIR"), Ok(Some("/workspace/crates/node")));
     }
 
@@ -856,13 +850,13 @@ mod tests {
     fn an_unset_name_is_none_and_a_name_cargo_sets_unknown_is_refused() {
         let mut f = facts("0.4.0");
         f.build_script = true;
-        let env = CrateEnv::of(f, Alloc::global()).expect("a SemVer version");
+        let env = CrateEnv::of(f).expect("a SemVer version");
         assert_eq!(env.get("TEMPO_NOT_SET"), Ok(None));
         assert_eq!(env.get("CARGO_PKG_VERSION_PRE"), Ok(Some("")));
         assert_eq!(env.get("CARGO_PKG_AUTHORS"), Err(EnvUnknown));
         assert_eq!(env.get("OUT_DIR"), Err(EnvUnknown));
         assert_eq!(env.get("CARGO_BIN_EXE_tempo"), Ok(None));
-        assert!(CrateEnv::of(facts("1.2"), Alloc::global()).is_err(), "a version without three parts is refused by name");
+        assert!(CrateEnv::of(facts("1.2")).is_err(), "a version without three parts is refused by name");
     }
 
     /// `facts` gives back what `of` was given: `of` of them answers every read as the
@@ -871,17 +865,16 @@ mod tests {
     /// `CARGO_PKG_VERSION` otherwise. Prints nothing; passes.
     #[test]
     fn of_its_facts_answers_as_the_original() {
-        let alloc = Alloc::global();
         let bin_exes = BinNames::new("tempo\nx").expect("sorted names");
         let given = EnvFacts { bin: Some("tempo"), seen: SeenRoot::member("bin/tempo").expect("a plain dir"), build_script: true, test_or_bench: true, bin_exes, ..facts("1.2.3-rc.1") };
-        let env = CrateEnv::of(given, alloc).expect("a SemVer version");
-        let again = CrateEnv::of(env.facts(), alloc).expect("a SemVer version");
+        let env = CrateEnv::of(given).expect("a SemVer version");
+        let again = CrateEnv::of(env.facts()).expect("a SemVer version");
         for name in super::CARGO_ALWAYS.iter().copied().chain(["CARGO_BIN_NAME", "OUT_DIR", "CARGO_TARGET_TMPDIR", "CARGO_BIN_EXE_x", "UNSET"]) {
             assert_eq!(again.get(name), env.get(name), "{name}");
         }
         assert_eq!(again.seen(), env.seen());
         assert_eq!(again.read_folder(), env.read_folder());
-        let other = CrateEnv::of(EnvFacts { package: Some(("tempo-node", "1.2.4")), ..env.facts() }, alloc).expect("a SemVer version");
+        let other = CrateEnv::of(EnvFacts { package: Some(("tempo-node", "1.2.4")), ..env.facts() }).expect("a SemVer version");
         assert_ne!(other.get("CARGO_PKG_VERSION"), env.get("CARGO_PKG_VERSION"), "CONTROL: another version");
     }
 
@@ -891,13 +884,12 @@ mod tests {
     /// refuses the read. A build script's `rustc-env` cannot rename it. Prints nothing; passes.
     #[test]
     fn file_names_a_dependency_by_package_and_a_member_from_its_workspace() {
-        let alloc = Alloc::global();
-        let dependency = CrateEnv::of(facts("1.2.0"), alloc).expect("a SemVer version");
-        assert_eq!(dependency.shown_file("src/lib.rs", alloc).as_ref().map(|s| s.as_str()), Some("tempo-node-1.2.0/src/lib.rs"));
-        let member = CrateEnv::of(EnvFacts { seen: SeenRoot::member("crates/node").expect("a plain dir"), ..facts("1.2.0") }, alloc).expect("a SemVer version");
-        assert_eq!(member.shown_file("src/lib.rs", alloc).as_ref().map(|s| s.as_str()), Some("crates/node/src/lib.rs"));
-        let toolchain = CrateEnv::of(EnvFacts { package: None, ..facts("1.0.0") }, alloc).expect("no version to read");
-        assert!(toolchain.shown_file("src/lib.rs", alloc).is_none());
+        let dependency = CrateEnv::of(facts("1.2.0")).expect("a SemVer version");
+        assert_eq!(dependency.shown_file("src/lib.rs").as_ref().map(|s| s.as_str()), Some("tempo-node-1.2.0/src/lib.rs"));
+        let member = CrateEnv::of(EnvFacts { seen: SeenRoot::member("crates/node").expect("a plain dir"), ..facts("1.2.0") }).expect("a SemVer version");
+        assert_eq!(member.shown_file("src/lib.rs").as_ref().map(|s| s.as_str()), Some("crates/node/src/lib.rs"));
+        let toolchain = CrateEnv::of(EnvFacts { package: None, ..facts("1.0.0") }).expect("no version to read");
+        assert!(toolchain.shown_file("src/lib.rs").is_none());
     }
 
     /// `clone_in` gives an environment that answers every read as the original does and
@@ -912,29 +904,27 @@ mod tests {
     #[test]
     #[cfg(feature = "build-script")]
     fn a_joined_env_gives_the_scripts_pairs_after_cargos() {
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let erased = crate::resolve::ScopeStorage::default();
+        let bump = &erased;
         let printed = "cargo:rustc-env=VERSION=7\ncargo:rustc-env=CARGO_PKG_NAME=renamed\ncargo:rustc-env=CARGO_PKG_LICENSE=MIT\n";
-        let out = blaze_build_script::Outputs::read(printed.as_bytes(), "/out", blaze_build_script::instr::OutputLimits::DEFAULT, alloc).expect("the instructions read");
+        let out = blaze_build_script::Outputs::read(printed.as_bytes(), "/out", blaze_build_script::instr::OutputLimits::DEFAULT).expect("the instructions read");
         let mut bytes = super::Vec::new();
         out.encode(&mut bytes);
-        let record = blaze_build_script::OutputsRef::open(bump.alloc_slice_copy(&bytes)).expect("an outputs record");
-        let bare = CrateEnv::of(EnvFacts { build_script: true, ..facts("1.0.0") }, alloc).expect("a SemVer version");
+        let record = blaze_build_script::OutputsRef::open(bump.bytes.push_get(bytes)).expect("an outputs record");
+        let bare = CrateEnv::of(EnvFacts { build_script: true, ..facts("1.0.0") }).expect("a SemVer version");
         assert_eq!(bare.get("OUT_DIR"), Err(EnvUnknown), "OUT_DIR is unknown before the join");
         let joined = bare.joined(record, bump);
         assert_eq!(joined.get("OUT_DIR"), Ok(Some("/out")), "OUT_DIR is still unknown after the join");
         assert_eq!(joined.get("VERSION"), Ok(Some("7")));
         assert_eq!(joined.get("CARGO_PKG_NAME"), Ok(Some("renamed")), "the script's pair is given after cargo's");
-        let whole = CrateEnv::of(EnvFacts { build_script: true, script: Some(record), ..facts("1.0.0") }, alloc).expect("a SemVer version");
+        let whole = CrateEnv::of(EnvFacts { build_script: true, script: Some(record), ..facts("1.0.0") }).expect("a SemVer version");
         assert!(joined.vars().eq(whole.vars()), "the join differs from `of` with the record");
         assert!(joined.unknown().eq(whole.unknown()));
         assert!(joined.script().is_some());
-        let empty = blaze_build_script::Outputs::read(b"", "/new", blaze_build_script::instr::OutputLimits::DEFAULT, alloc).expect("empty output");
+        let empty = blaze_build_script::Outputs::read(b"", "/new", blaze_build_script::instr::OutputLimits::DEFAULT).expect("empty output");
         let mut replacement = super::Vec::new();
         empty.encode(&mut replacement);
-        let next = blaze_build_script::OutputsRef::open(bump.alloc_slice_copy(&replacement)).expect("new record");
+        let next = blaze_build_script::OutputsRef::open(bump.bytes.push_get(replacement)).expect("new record");
         let updated = joined.joined(next, bump);
         assert_eq!(updated.get("CARGO_PKG_NAME"), Ok(Some("tempo-node")));
         assert_eq!(updated.get("VERSION"), Ok(None));
@@ -945,21 +935,20 @@ mod tests {
     /// Expected line: `test crate_env::tests::a_copied_environment_answers_alone ... ok`.
     #[test]
     fn a_copied_environment_answers_alone() {
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let erased = crate::resolve::ScopeStorage::default();
+        let bump = &erased;
+        let alloc = bump;
         let copy = {
-            let dir = super::GuardedString::from_str_in("crates/node", Alloc::global());
+            let dir = alloc::string::String::from("crates/node");
             let facts = EnvFacts { seen: SeenRoot::member(dir.as_str()).expect("a plain dir"), test_or_bench: true, bin_exes: BinNames::new("node").expect("one name"), ..facts("1.2.0") };
-            let env = CrateEnv::of(facts, alloc).expect("a SemVer version");
-            env.clone().expect("no script record to open")
+            let env = CrateEnv::of(facts).expect("a SemVer version");
+            env.clone_in(alloc).expect("no script record to open")
         };
         assert_eq!(copy.get("CARGO_MANIFEST_DIR"), Ok(Some("/workspace/crates/node")));
         assert_eq!(copy.get("CARGO_PKG_VERSION_MINOR"), Ok(Some("2")));
         assert_eq!(copy.get("CARGO_BIN_EXE_node"), Ok(Some("/target/debug/bin/tempo-node/node")));
         assert_eq!(copy.get("CARGO_TARGET_TMPDIR"), Ok(Some("/target/tmp")));
-        assert_eq!(copy.shown_file("src/lib.rs", alloc).as_ref().map(|s| s.as_str()), Some("crates/node/src/lib.rs"));
+        assert_eq!(copy.shown_file("src/lib.rs").as_deref(), Some("crates/node/src/lib.rs"));
         assert_eq!(copy.read_folder(), "/7/");
     }
 
@@ -967,7 +956,7 @@ mod tests {
     #[test]
     fn a_toolchain_crate_s_package_variables_are_unknown() {
         let f = EnvFacts { package: None, read_folder: "/toolchain/core/", ..facts("1.0.0") };
-        let env = CrateEnv::of(f, Alloc::global()).expect("no version to read");
+        let env = CrateEnv::of(f).expect("no version to read");
         assert_eq!(env.get("CARGO_PKG_NAME"), Err(EnvUnknown));
         assert_eq!(env.get("CARGO_MANIFEST_DIR"), Ok(Some("/package")));
     }

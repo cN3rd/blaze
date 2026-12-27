@@ -61,8 +61,8 @@ fn trait_fixture(texts: &'static Texts) -> (Names<'static>, NamesRecord<'static>
     let fresh = super::entry::resolved(&[input("k", "/k/lib.rs", &[])], texts);
     let krate = fresh.crates()[0];
     assert!(krate.notes.is_empty(), "{:?}", krate.notes);
-    let bump = super::SyncFrame::leaked();
-    let bytes = aligned(&encode(blaze_own::Arena::of(bump), krate).expect("encode"), bump);
+    let bump = crate::tests::retained();
+    let bytes = aligned(&encode(krate).expect("encode"), bump);
     (fresh, NamesRecord::open(Verified::check(bytes).expect("verify")))
 }
 
@@ -94,12 +94,12 @@ mod replace { use crate::renamed::*; trait Alias {} }
 mod diamond { use crate::shadow::*; use crate::relay::*; }
 ")]]);
 
-    fn check<W: World<&'static str>>(world: &W, root: ItemKey, alloc: blaze_own::Alloc<'_>) {
+    fn check<W: World<&'static str>>(world: &W, root: ItemKey) {
         let key = |module: ItemKey, name: &'static str| {
             world.scope(module).expect("scope").get(Namespace::Types, name).expect("read binding").expect(name).def.key
         };
-        let traits = |module: ItemKey| traits_in_scope::<&'static str, _>(world, module, alloc).expect("traits in scope");
-        let exported = |target, caller| traits_exported_for::<&'static str, _>(world, target, caller, alloc).expect("glob traits");
+        let traits = |module: ItemKey| traits_in_scope::<&'static str, _>(world, module).expect("traits in scope");
+        let exported = |target, caller| traits_exported_for::<&'static str, _>(world, target, caller).expect("glob traits");
         let a = key(root, "a");
         let other = key(root, "other");
         let hidden = key(a, "Hidden");
@@ -130,9 +130,8 @@ mod diamond { use crate::shadow::*; use crate::relay::*; }
     }
 
     let (fresh, record) = trait_fixture(&SOURCE);
-    let alloc = super::SyncFrame::leaked().alloc();
-    check(&fresh, fresh.root(0), alloc);
-    check(&record, record.root_module(), alloc);
+    check(&fresh, fresh.root(0));
+    check(&record, record.root_module());
 }
 
 #[test]
@@ -158,10 +157,9 @@ fn small_acyclic_glob_replays_do_not_starve_later_spellings() {
     let files: &'static [(&'static str, &'static str)] = Vec::leak(std::vec![("/k/lib.rs", source)]);
     let texts = Box::leak(Box::new(Texts(Vec::leak(std::vec![files]))));
     let (fresh, record) = trait_fixture(texts);
-    let alloc = super::SyncFrame::leaked().alloc();
-    let expected = traits_in_scope::<&'static str, _>(&fresh, fresh.root(0), alloc).expect("builder traits");
+    let expected = traits_in_scope::<&'static str, _>(&fresh, fresh.root(0)).expect("builder traits");
     assert_eq!(expected.len(), 256);
-    let actual = traits_in_scope::<&'static str, _>(&record, record.root_module(), alloc).expect("record traits");
+    let actual = traits_in_scope::<&'static str, _>(&record, record.root_module()).expect("record traits");
     assert_eq!(&actual[..], &expected[..]);
 }
 
@@ -221,21 +219,21 @@ fn family() -> Vec<(PathKind, Vec<&'static str>)> {
 
 #[test]
 fn a_names_record_agrees_with_fresh_solve() {
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
+    let g = bump;
     let inputs = [input("k0", "/k0/lib.rs", &[]), input("k1", "/k1/lib.rs", &[("k0", 0)])];
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
     for (i, c) in all.iter().enumerate() {
         assert!(c.notes.is_empty(), "crate {i}: notes {:?}", c.notes);
     }
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).unwrap_or_else(|e| panic!("names: {e:?}"));
-    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(blaze_own::Arena::of(bump), n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
+    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
     let roots: Vec<ItemKey> = (0..all.len()).map(|i| fresh.root(i)).collect();
 
     let c = g;
-    let read = RecordNames::new(&keys, Loaded(records.clone()), c);
+    let read = RecordNames::new(&keys, Loaded(records.clone()));
     for k in 0..keys.len() {
         let record = read.try_record(k).unwrap_or_else(|e| panic!("open crate {k}'s names record: {e:?}"));
         assert!(record.is_some(), "crate {k}'s names record is missing");
@@ -246,13 +244,13 @@ fn a_names_record_agrees_with_fresh_solve() {
     let mut wrong = Vec::new();
     for (krate, kind, segments, ns) in DIRECT {
         let written = Written { kind, segments };
-        let b = path(&read, roots[krate], ns, written, c);
-        let a = path(&fresh, roots[krate], ns, written, g);
+        let b = path(&read, roots[krate], ns, written);
+        let a = path(&fresh, roots[krate], ns, written);
         if a.is_err() || a != b || b.map_or(false, |r| r.whole(segments.len()).is_none()) {
             wrong.push(format!("`{kind:?} {}` in crate {krate}: fresh {a:?}, record {b:?}", segments.join("::")));
         }
         if krate == 0 {
-            let one = path(&k0, roots[0], ns, written, c);
+            let one = path(&k0, roots[0], ns, written);
             if one != a {
                 wrong.push(format!("`{kind:?} {}` through k0's record alone: fresh {a:?}, record {one:?}", segments.join("::")));
             }
@@ -267,8 +265,8 @@ fn a_names_record_agrees_with_fresh_solve() {
         for ns in [Namespace::Types, Namespace::Values, Namespace::Macros] {
             for (kind, segments) in family().iter() {
                 let written = Written { kind: *kind, segments: segments.as_slice() };
-                let a = path(&fresh, m, ns, written, g);
-                let b = path(&read, m, ns, written, g);
+                let a = path(&fresh, m, ns, written);
+                let b = path(&read, m, ns, written);
                 if a != b {
                     wrong.push(format!("`{kind:?} {}` ({ns:?}) in {m:?}: fresh {a:?}, record {b:?}", segments.join("::")));
                 }
@@ -279,13 +277,13 @@ fn a_names_record_agrees_with_fresh_solve() {
 
     // A lookup through a glob (`c::f`: `f` reaches `c` by `pub use crate::a::b::*`).
     let written = Written { kind: PathKind::Plain, segments: &["c", "f"][..] };
-    let through = path(&read, roots[0], Namespace::Values, written, c);
-    assert_eq!(through, path(&fresh, roots[0], Namespace::Values, written, g), "`c::f` through the glob");
+    let through = path(&read, roots[0], Namespace::Values, written);
+    assert_eq!(through, path(&fresh, roots[0], Namespace::Values, written), "`c::f` through the glob");
     assert!(through.is_ok(), "`c::f` does not resolve: {through:?}");
     // Decoding a scope and viewing it directly give the same answer.
     let scope = k0.scope(roots[0]).unwrap_or_else(|| panic!("k0's root scope is not in its record"));
-    let storage = { let alloc = c; crate::guarded::guard(ScopeBuilder::from(&scope, alloc), c) };
-    let decoded = &storage.0;
+    let storage = {  ScopeBuilder::from(&scope) };
+    let decoded = &storage;
     assert_eq!(decoded.get(Namespace::Types, "a").copied(), scope.get(Namespace::Types, "a"), "the decode and the view disagree on `a`");
 
     // Open the record and look one name up, many times.

@@ -24,7 +24,7 @@ use blaze_id::{ContentId, ItemKey};
 
 use super::entry::{Texts, input};
 use crate::expansion_origins::OriginsView;
-use crate::expansion_records::{self, DIRECTORY_ROW, Directory, ExpansionRecord, Split, record_key};
+use crate::expansion_records::{self, DIRECTORY_ROW, Directory, ExpansionPayload, ExpansionRecord, Split, record_key};
 use crate::graph::Sysroot;
 use crate::items_record::{ItemsRecord, TextOf, expansion_id};
 use crate::names_cells::{NameCell, Section, crate_table, seen_by_record, seen_in};
@@ -61,7 +61,7 @@ fn source(edited: Option<usize>) -> &'static str {
     leak(t)
 }
 
-fn solve(text: &'static str, alloc: blaze_own::Bump<'static>) -> &'static CrateNames<'static> {
+fn solve(text: &'static str, alloc: &'static crate::resolve::ScopeStorage<'static>) -> &'static CrateNames<'static> {
     let files: &'static [(&'static str, &'static str)] = Vec::leak(std::vec![("/k/lib.rs", text)]);
     let texts: &'static Texts = std::boxed::Box::leak(std::boxed::Box::new(Texts(Vec::leak(std::vec![files]))));
     let crates = [input("k", "/k/lib.rs", &[])];
@@ -72,16 +72,16 @@ fn solve(text: &'static str, alloc: blaze_own::Bump<'static>) -> &'static CrateN
     krate
 }
 
-fn split_of(names: &CrateNames<'_>, alloc: blaze_own::Bump<'static>) -> (Split<'static>, Directory<'static>) {
-    let split = expansion_records::write(names, alloc.alloc()).unwrap_or_else(|e| panic!("the split is written: {e}"));
+fn split_of(names: &CrateNames<'_>, alloc: &'static crate::resolve::ScopeStorage<'static>) -> (Split, Directory<'static>) {
+    let split = expansion_records::write(names).unwrap_or_else(|e| panic!("the split is written: {e}"));
     let directory = Directory::open(aligned(&split.directory, alloc)).unwrap_or_else(|e| panic!("the directory opens: {e}"));
     (split, directory)
 }
 
 /// The record `key` of `split`, opened.
-fn record<'s>(split: &'s Split<'s>, key: ContentId) -> ExpansionRecord<'s> {
+fn record(split: &Split, key: ContentId) -> ExpansionPayload<'_> {
     let at = split.records.binary_search_by_key(&key, |r| r.key).unwrap_or_else(|_| panic!("the split holds record {key:?}"));
-    ExpansionRecord::open_in(&split.records[at].bytes, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("record {key:?} opens: {e}"))
+    ExpansionRecord::open(&split.records[at].bytes).unwrap_or_else(|e| panic!("record {key:?} opens: {e}"))
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn code_identity_distinguishes_absent_origins_from_broken_ones() {
     use crate::expansion_origins::{OriginsError, code_identity};
     use crate::resolve::ExpansionText;
 
-    let bump = super::SyncFrame::leaked();
+    let bump = crate::tests::retained();
     let names = solve(source(None), bump);
     let (call, made) = names.expansions.iter()
         .filter_map(|(&call, expansion)| expansion.made.map(|made| (call, made)))
@@ -98,7 +98,7 @@ fn code_identity_distinguishes_absent_origins_from_broken_ones() {
     let origins = made.origins.expect("the call has an origin column");
     let rendered = code_identity(made).expect("valid origin column");
     let identity = |text, origins| {
-        let outline = blaze_zir::file_items::outline(text, names.edition, bump.alloc());
+        let outline = blaze_zir::file_items::outline(text, names.edition);
         code_identity(&ExpansionText::new(text, outline, origins))
     };
     let rewritten = Err(OriginsError::Rewritten { what: "a block's module text" });
@@ -141,7 +141,7 @@ fn directory_rejects_an_orphan_even_when_calls_share_a_record() {
 /// Expected: "1 passed". Before B3 the section held the text and origins 50 times.
 #[test]
 fn equal_calls_share_one_expansion_record() {
-    let alloc = super::SyncFrame::leaked();
+    let alloc = crate::tests::retained();
     let names = solve(source(None), alloc);
     let (split, directory) = split_of(names, alloc);
     assert_eq!(directory.len(), MODULES, "a row a call");
@@ -171,15 +171,16 @@ fn equal_calls_share_one_expansion_record() {
 /// split is a function of the solve (written twice, equal bytes: rule 25).
 #[test]
 fn the_directory_and_its_records_answer_as_the_texts_did() {
-    let alloc = super::SyncFrame::leaked();
+    let alloc = crate::tests::retained();
     let names = solve(source(Some(EDITED)), alloc);
     let (split, directory) = split_of(names, alloc);
     let mut made = 0usize;
-    for (call, expansion) in crate::resolve::by_item_key(&names.expansions, alloc.alloc()) {
+    for (call, expansion) in crate::resolve::by_item_key(&names.expansions) {
         let Some(text) = expansion.made else { continue };
         made += 1;
         let entry = directory.entry(*call).unwrap_or_else(|e| panic!("call {call:?}: {e}")).unwrap_or_else(|| panic!("call {call:?} has a row"));
-        let held = record(&split, entry.record);
+        let payload = record(&split, entry.record);
+        let held = payload.as_record();
         assert_eq!(entry.text(&held).unwrap_or_else(|e| panic!("{e}")), text.text, "call {call:?}: its text");
         match text.origins {
             Ok(bytes) => {
@@ -198,13 +199,13 @@ fn the_directory_and_its_records_answer_as_the_texts_did() {
     assert_eq!(made, directory.len(), "a row for each call that made a text, and no other");
     assert_eq!(split.records.len(), 2, "two inputs, two records");
 
-    let bytes = crate::items_record::encode(names, alloc.alloc()).unwrap_or_else(|e| panic!("the items record: {e:?}"));
-    let items = ItemsRecord::open(aligned(&bytes, alloc), alloc.alloc()).unwrap_or_else(|e| panic!("the items record opens: {e:?}"));
+    let bytes = crate::items_record::encode(names).unwrap_or_else(|e| panic!("the items record: {e:?}"));
+    let items = ItemsRecord::open(aligned(&bytes, alloc)).unwrap_or_else(|e| panic!("the items record opens: {e:?}"));
     assert_eq!(items.expansions(), directory.len(), "the items record's expansion rows are the directory's set");
     for i in 0..directory.len() {
         let (row, entry) = (items.expansion_at(i).unwrap_or_else(|| panic!("items row {i}")), directory.entry_at(i).unwrap_or_else(|e| panic!("row {i}: {e}")));
         assert_eq!((row.call, row.len), (entry.call, entry.text_len), "row {i}: one call, one length");
-        assert_eq!(row.id, expansion_id(record(&split, entry.record).text), "row {i}: the items row's text id is its record's text's");
+        assert_eq!(row.id, expansion_id(record(&split, entry.record).as_record().text), "row {i}: the items row's text id is its record's text's");
     }
 
     // A repeated call key would otherwise make binary search hide one expansion.
@@ -232,14 +233,14 @@ fn bodies_share_the_digest_of_equal_expansions_but_check_changed_bytes() {
     use crate::items_record::{ItemsRecordError, VerifiedItems};
     use crate::resolve::At;
 
-    let bump = super::SyncFrame::leaked();
+    let bump = crate::tests::retained();
     // Keep the first-hash count independent of other tests using the shared fixture.
     let names = solve(leak(source(None).replace("Thing", "ProofRow")), bump);
-    let bytes = crate::items_record::encode(names, bump.alloc()).expect("items");
+    let bytes = crate::items_record::encode(names).expect("items");
     let proof = VerifiedItems::check_header(aligned(&bytes, bump)).expect("open items");
     #[cfg(feature = "parallel")]
-    let _request = crate::expansions::verification::Request::new(blaze_own::testing::heap().shared());
-    let items = ItemsRecord::from_verified(proof, bump.alloc());
+    let _request = crate::expansions::verification::Request::new();
+    let items = ItemsRecord::from_verified(proof);
     let first = items.expansion_at(0).expect("first call").call;
     let text = names.expansions.get(&first).and_then(|e| e.made).expect("expansion").text;
     let expected = expansion_id(text);
@@ -256,12 +257,12 @@ fn bodies_share_the_digest_of_equal_expansions_but_check_changed_bytes() {
     let changed = leak(text.replacen("ProofRow", "ProofRoy", 1));
     assert_ne!(changed, text);
     assert_eq!(changed.len(), text.len());
-    let stale = ItemsRecord::from_verified(proof, bump.alloc());
+    let stale = ItemsRecord::from_verified(proof);
     let other = At::Expansion(items.expansion_at(1).expect("second call").call);
     assert_eq!(stale.whole(other, &|_| Some(copy)).expect("same digest"), text);
     let before = stale.decoded().texts;
     for _ in 0..2 {
-        let fresh = ItemsRecord::from_verified(proof, bump.alloc());
+        let fresh = ItemsRecord::from_verified(proof);
         assert_eq!(fresh.whole(at, &|_| Some(copy)).expect("new stretch"), text);
         #[cfg(feature = "parallel")]
         assert_eq!(fresh.decoded().texts, 0);
@@ -279,8 +280,7 @@ fn concurrent_readers_publish_only_a_matching_expansion() {
     use crate::expansions::verification::{Request, check};
     use core::sync::atomic::{AtomicUsize, Ordering};
 
-    let heap = blaze_own::testing::heap().shared();
-    let first = Request::new(heap);
+    let first = Request::new();
     let text = "fn shared_expansion() {}";
     let expected = expansion_id(text);
     let bad = "fn shared_expansioN() {}";
@@ -296,7 +296,7 @@ fn concurrent_readers_publish_only_a_matching_expansion() {
         }
     });
     assert_eq!(hashes.load(Ordering::Relaxed), 1);
-    let _overlap = Request::new(heap);
+    let _overlap = Request::new();
     drop(first);
     assert_eq!(check(expected, text, || panic!("lost the overlapping request's proof")), expected);
     assert_eq!(check(expected, bad, || {}), expansion_id(bad));
@@ -313,7 +313,7 @@ fn rows(directory: &Directory<'_>) -> BTreeMap<ItemKey, ContentId> {
 /// a put of the held record under its held key is "same").
 #[test]
 fn an_edited_call_moves_its_own_record_only() {
-    let alloc = super::SyncFrame::leaked();
+    let alloc = crate::tests::retained();
     let (before, before_dir) = split_of(solve(source(None), alloc), alloc);
     let (after, after_dir) = split_of(solve(source(Some(EDITED)), alloc), alloc);
     let (was, now) = (rows(&before_dir), rows(&after_dir));
@@ -329,18 +329,17 @@ fn an_edited_call_moves_its_own_record_only() {
 
 /// The crate's cell table as blaze-cli names.rs `scope_record` writes it (its wholes the names,
 /// the items and the directory), the table without the directory, and each call's row.
-fn tables(text: &'static str, alloc: blaze_own::Bump<'static>) -> (Vec<u8>, Vec<u8>, BTreeMap<ItemKey, ContentId>) {
-    let a = alloc.alloc();
+fn tables(text: &'static str, alloc: &'static crate::resolve::ScopeStorage<'static>) -> (Vec<u8>, Vec<u8>, BTreeMap<ItemKey, ContentId>) {
     let names = solve(text, alloc);
     let (split, directory) = split_of(names, alloc);
-    let names_bytes = crate::names_record::encode(blaze_own::Arena::of(alloc), names).unwrap_or_else(|e| panic!("the names record: {e:?}"));
-    let items_bytes = crate::items_record::encode(names, a).unwrap_or_else(|e| panic!("the items record: {e:?}"));
+    let names_bytes = crate::names_record::encode(names).unwrap_or_else(|e| panic!("the names record: {e:?}"));
+    let items_bytes = crate::items_record::encode(names).unwrap_or_else(|e| panic!("the items record: {e:?}"));
     let wholes = [(Section::Names, &names_bytes[..]), (Section::Items, &items_bytes[..]), (Section::Expansions, &split.directory[..])];
     let with = crate_table(names, &names_bytes, &items_bytes, &wholes, alloc).unwrap_or_else(|e| panic!("the cell table: {e:?}"));
     let without = crate_table(names, &names_bytes, &items_bytes, &wholes[..2], alloc).unwrap_or_else(|e| panic!("the cell table without the directory: {e:?}"));
     // The record's own search agrees with the table, over the same wholes.
     let record = NamesRecord::open(Verified::check(aligned(&names_bytes, alloc)).unwrap_or_else(|e| panic!("the names record checks: {e:?}")));
-    let items = ItemsRecord::open(aligned(&items_bytes, alloc), a).unwrap_or_else(|e| panic!("the items record opens: {e:?}"));
+    let items = ItemsRecord::open(aligned(&items_bytes, alloc)).unwrap_or_else(|e| panic!("the items record opens: {e:?}"));
     let read = |_: TextOf<'_>| -> Option<&'static str> { None };
     for (call, _) in rows(&directory) {
         let cell = NameCell::Expansion { call };
@@ -361,7 +360,7 @@ fn tables(text: &'static str, alloc: blaze_own::Bump<'static>) -> (Vec<u8>, Vec<
 /// Expected: "1 passed".
 #[test]
 fn an_expansion_cell_covers_its_record_key() {
-    let alloc = super::SyncFrame::leaked();
+    let alloc = crate::tests::retained();
     let (before, before_without, calls) = tables(source(None), alloc);
     let (after, _, after_calls) = tables(source(Some(EDITED)), alloc);
     assert_eq!(calls.len(), MODULES, "a row a call");
@@ -395,7 +394,7 @@ fn an_expansion_cell_covers_its_record_key() {
 fn a_call_by_path_and_by_textual_scope_share_one_record() {
     const A: &str = "#![no_core]\n#[macro_export]\nmacro_rules! make {\n    ($n:ident) => {\n        pub fn $n() -> u8 { 1 }\n    };\n}\npub mod m {\n    make!(one);\n}\n";
     const B: &str = "#![no_core]\npub mod m {\n    a::make!(one);\n}\n";
-    let alloc = super::SyncFrame::leaked();
+    let alloc = crate::tests::retained();
     let files: &'static [&'static [(&'static str, &'static str)]] = Vec::leak(std::vec![&[("/b/lib.rs", B)][..], &[("/a/lib.rs", A)][..]]);
     let texts: &'static Texts = std::boxed::Box::leak(std::boxed::Box::new(Texts(files)));
     let crates = [input("b", "/b/lib.rs", &[("a", 1)]), input("a", "/a/lib.rs", &[])];
@@ -419,7 +418,6 @@ fn a_call_by_path_and_by_textual_scope_share_one_record() {
 
 #[test]
 fn previous_expansion_record_form_2_is_refused() {
-    let bump = super::SyncFrame::leaked();
     let mut bytes = std::vec::Vec::new();
     { 
         ExpansionRecord::write_raw("pub struct S;", &[], &mut bytes).expect("write raw record");
@@ -428,7 +426,7 @@ fn previous_expansion_record_form_2_is_refused() {
     old[..4].copy_from_slice(&2u32.to_le_bytes());
     assert!(
         matches!(
-            ExpansionRecord::open_in(old, bump),
+            ExpansionRecord::open(old),
             Err(expansion_records::ExpansionRecordsError::OldForm { what: "an expansion record", found: 2 })
         ),
         "form-2 expansion record must be refused as OldForm"

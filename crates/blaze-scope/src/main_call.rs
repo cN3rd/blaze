@@ -21,7 +21,6 @@
 use core::fmt;
 
 use blaze_id::ItemKey;
-use blaze_own::blaze_int::idx;
 use blaze_surface::{ItemDetail, RefusedWhy, ScopeError, Unresolved};
 
 use crate::resolve::Names;
@@ -67,7 +66,7 @@ impl<'n> MainCall<'n> {
             }
         }
         let (call, src) = found?;
-        let errors = c.done.get(&c.root).map_or(&[][..], |r| &r.scope.0.errors[..]);
+        let errors = c.done.get(&c.root).map_or(&[][..], |r| &r.scope.errors[..]);
         let why = errors
             .iter()
             .find_map(|error| match error {
@@ -92,7 +91,7 @@ fn takes_root_main(c: &crate::resolve::CrateNames<'_>, src: &CallSrc<'_>) -> boo
     if !matches!(src.kind, blaze_surface::CallShape::Attr) {
         return false;
     }
-    let Some(file) = c.files.get((src.loc.file as usize)) else { return false };
+    let Some(file) = c.files.get(src.loc.file as usize) else { return false };
     let at = src.loc.offset;
     let item = file.outline.items().iter().filter(|item| item.range.start <= at && at < item.range.end).min_by_key(|item| item.range.end - item.range.start);
     // `Item::name` is entry-relative (blaze-surface file_items.rs `Item::text`), read as
@@ -110,7 +109,7 @@ impl fmt::Display for MainCall<'_> {
         write!(f, "`main` is not written: `fn main` is the input of the attribute `#[{path}]`, and the item is replaced by what that call writes (the Reference, \"Attribute macros\"): ")?;
         match why {
             MainCallWhy::Unresolved { segment, why } => {
-                let name = path.split("::").filter(|s| !s.is_empty()).nth((segment as usize)).unwrap_or("");
+                let name = path.split("::").filter(|s| !s.is_empty()).nth(segment as usize).unwrap_or("");
                 write!(f, "its path does not resolve (segment {segment}, `{name}`: {why:?}), so the call never ran")?;
             }
             MainCallWhy::Refused(why) => write!(f, "the call was refused: {}", why.text())?,

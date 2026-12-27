@@ -20,18 +20,16 @@ use core::cell::RefCell;
 
 use hashbrown::HashMap;
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::Alloc;
-use blaze_own::blaze_int::idx;
 use blaze_surface::ScopeBuilder;
 
 use super::edit::MemberRefusal;
 use super::switch::{MOST_ROUNDS, Unwritten};
 use super::{Answered, BuiltDeps, Cells, DepAnswer, EnumNames, Filled, FragId, ModId, Outside, Slot};
 use crate::facts::ScopeFacts;
-use crate::guarded::{Guarded, GuardedVec};
 use crate::resolve::Built;
 use crate::scope::Resolved;
 use crate::{Def, DefKind, Namespace};
+use alloc::vec::Vec;
 
 /// The domain of the digest a finished scope stands under in a body solve ([`Answered::Record`]
 /// and the textual cell's): the module's key alone. A body solve writes no group, so no record
@@ -42,25 +40,24 @@ const FINISHED_DOMAIN: &str = "blaze-scope finished scope 1";
 /// The crate's finished scopes as a body solve's tree source ([`Outside`]): every module of the
 /// crate answered from its scope as the crate solve wrote it, each module the solve read noted.
 pub(crate) struct FinishedScopes<'r, 'a> {
-    done: &'r HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
+    done: &'r HashMap<ItemKey, Resolved<&'a str>, foldhash::fast::FixedState>,
     /// Each module's chain up to the root, itself first (`CrateNames::chains`): how a module
     /// no text of the body solve names is reached ([`Outside::chain`]). `None` only under the
     /// planted bug ([`crate::resolve::ReachPlant::Unplaced`]).
     chains: Option<&'r crate::resolve::ModuleChains<'a>>,
-    read: RefCell<GuardedVec<'a, ItemKey>>,
+    read: RefCell<Vec<ItemKey>>,
 }
 
 impl<'r, 'a> FinishedScopes<'r, 'a> {
     pub(crate) fn new(
-        done: &'r HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
+        done: &'r HashMap<ItemKey, Resolved<&'a str>, foldhash::fast::FixedState>,
         chains: Option<&'r crate::resolve::ModuleChains<'a>>,
-        alloc: Alloc<'a>,
     ) -> FinishedScopes<'r, 'a> {
-        FinishedScopes { done, chains, read: RefCell::new(GuardedVec::new_in(alloc)) }
+        FinishedScopes { done, chains, read: RefCell::new(Vec::new()) }
     }
 
     /// Every module whose finished scope the solve read, sorted, without repeats.
-    pub(crate) fn read(self) -> GuardedVec<'a, ItemKey> {
+    pub(crate) fn read(self) -> Vec<ItemKey> {
         let mut read = self.read.into_inner();
         read.sort_unstable();
         read.dedup();
@@ -69,10 +66,10 @@ impl<'r, 'a> FinishedScopes<'r, 'a> {
 }
 
 impl<'a> Outside<&'a str> for FinishedScopes<'_, 'a> {
-    fn fill(&self, key: ItemKey, into: &mut Filled<'_, &'a str>) -> Result<Option<ContentId>, MemberRefusal> {
+    fn fill(&self, key: ItemKey, into: &mut Filled<&'a str>) -> Result<Option<ContentId>, MemberRefusal> {
         let Some(r) = self.done.get(&key) else { return Ok(None) };
         self.read.borrow_mut().push(key);
-        let s = &r.scope.0;
+        let s = &r.scope;
         into.bindings.extend(s.bindings.iter().copied());
         into.globs.extend(s.globs.iter().copied());
         into.defs.extend(s.textual.iter().copied());
@@ -104,17 +101,17 @@ impl<'a> Outside<&'a str> for FinishedScopes<'_, 'a> {
 #[cfg(feature = "records")]
 pub(crate) struct RecordFinishedScopes<'a> {
     record: crate::names_record::NamesRecord<'a>,
-    read: RefCell<GuardedVec<'a, ItemKey>>,
+    read: RefCell<Vec<ItemKey>>,
 }
 
 #[cfg(feature = "records")]
 impl<'a> RecordFinishedScopes<'a> {
-    pub(crate) fn new(record: crate::names_record::NamesRecord<'a>, alloc: Alloc<'a>) -> RecordFinishedScopes<'a> {
-        RecordFinishedScopes { record, read: RefCell::new(GuardedVec::new_in(alloc)) }
+    pub(crate) fn new(record: crate::names_record::NamesRecord<'a>) -> RecordFinishedScopes<'a> {
+        RecordFinishedScopes { record, read: RefCell::new(Vec::new()) }
     }
 
     /// Every module whose finished scope the solve read, sorted, without repeats.
-    pub(crate) fn read(self) -> GuardedVec<'a, ItemKey> {
+    pub(crate) fn read(self) -> Vec<ItemKey> {
         let mut read = self.read.into_inner();
         read.sort_unstable();
         read.dedup();
@@ -124,7 +121,7 @@ impl<'a> RecordFinishedScopes<'a> {
 
 #[cfg(feature = "records")]
 impl<'a> Outside<&'a str> for RecordFinishedScopes<'a> {
-    fn fill(&self, key: ItemKey, into: &mut Filled<'_, &'a str>) -> Result<Option<ContentId>, MemberRefusal> {
+    fn fill(&self, key: ItemKey, into: &mut Filled<&'a str>) -> Result<Option<ContentId>, MemberRefusal> {
         let Some(view) = self.record.scope(key) else { return Ok(None) };
         self.read.borrow_mut().push(key);
         into.bindings.extend(view.bindings());
@@ -149,16 +146,16 @@ impl<'a> Outside<&'a str> for RecordFinishedScopes<'a> {
 /// body record's read list).
 pub(crate) struct LoggedEnums<'r, 'a> {
     inner: &'r dyn EnumNames<&'a str>,
-    read: RefCell<GuardedVec<'a, ItemKey>>,
+    read: RefCell<Vec<ItemKey>>,
 }
 
 impl<'r, 'a> LoggedEnums<'r, 'a> {
-    pub(crate) fn new(inner: &'r dyn EnumNames<&'a str>, alloc: Alloc<'a>) -> LoggedEnums<'r, 'a> {
-        LoggedEnums { inner, read: RefCell::new(GuardedVec::new_in(alloc)) }
+    pub(crate) fn new(inner: &'r dyn EnumNames<&'a str>) -> LoggedEnums<'r, 'a> {
+        LoggedEnums { inner, read: RefCell::new(Vec::new()) }
     }
 
     /// Every enum the solve asked of, sorted, without repeats.
-    pub(crate) fn read(self) -> GuardedVec<'a, ItemKey> {
+    pub(crate) fn read(self) -> Vec<ItemKey> {
         let mut read = self.read.into_inner();
         read.sort_unstable();
         read.dedup();
@@ -181,15 +178,15 @@ impl<'a> EnumNames<&'a str> for LoggedEnums<'_, 'a> {
 /// What one body's blocks are, for [`solve_body_in`]: the modules its blocks made (the solve's
 /// members), where each outermost block's body is written, and each outermost block's cut of
 /// its module's textual sequence.
-pub(crate) struct BodyTree<'r, 'a> {
+pub(crate) struct BodyTree<'r> {
     /// Append the body's made ancestors and blocks, then expansions since the buffer's length.
-    pub(crate) made: &'r dyn Fn(&mut GuardedVec<'a, ItemKey>),
+    pub(crate) made: &'r dyn Fn(&mut Vec<ItemKey>),
     /// Whether a module is one the body's blocks made: read from its text.
     pub(crate) members: &'r dyn Fn(ItemKey) -> bool,
     /// A block module's body place (`BodySrc::place`), for a walk out of it.
     pub(crate) places: &'r dyn Fn(ItemKey) -> Option<(ItemKey, u32)>,
     /// Local item bodies, including those that made no blocks of their own.
-    pub(crate) sites: &'r dyn Fn(&mut GuardedVec<'_, crate::resolve::BodySite>),
+    pub(crate) sites: &'r dyn Fn(&mut Vec<crate::resolve::BodySite>),
     /// Each outermost block module of the body, with the length of its module's finished
     /// textual sequence at the body's place.
     pub(crate) cuts: &'r [(ItemKey, u32)],
@@ -229,16 +226,14 @@ pub(crate) fn solve_body_in<'a, F: ScopeFacts<Name = &'a str>>(
     enums: &dyn EnumNames<&'a str>,
     finished: &dyn Outside<&'a str>,
     root: ItemKey,
-    tree: BodyTree<'_, 'a>,
+    tree: BodyTree<'_>,
     expand: &dyn Fn(ItemKey, Def),
-    work: Alloc<'_>,
-    alloc: Alloc<'a>,
 ) -> Result<BodyCells<'a>, Unwritten> {
-    let deps = BuiltDeps { built, alloc: work, asks: true, through: core::cell::Cell::new(None) };
+    let deps = BuiltDeps { built, asks: true, through: core::cell::Cell::new(None) };
     let mut c = if tree.whole_tree {
-        Cells::load_reading(facts, root, Some(&deps), super::CellPlant::None, tree.members, work)
+        Cells::load_reading(facts, root, Some(&deps), super::CellPlant::None, tree.members)
     } else {
-        Cells::load_body(facts, root, tree.chain, tree.prelude, Some(&deps), work)
+        Cells::load_body(facts, root, tree.chain, tree.prelude, Some(&deps))
     }
     .map_err(Unwritten::Load)?;
     c.enums = Some(enums);
@@ -254,7 +249,7 @@ pub(crate) fn solve_body_in<'a, F: ScopeFacts<Name = &'a str>>(
     c.run(facts, expand, &[]).map_err(Unwritten::Run)?;
     // The body's blocks, then the modules their expansions make, round by round.
     let mut rounds = 0u32;
-    let mut discovered = GuardedVec::new_in(alloc);
+    let mut discovered = Vec::new();
     loop {
         let seen = discovered.len();
         (tree.made)(&mut discovered);
@@ -274,16 +269,16 @@ pub(crate) fn solve_body_in<'a, F: ScopeFacts<Name = &'a str>>(
     if let Some(r) = c.member_refusal.take() {
         return Err(Unwritten::Member(r));
     }
-    let mut sites = GuardedVec::new_in(work);
+    let mut sites = Vec::new();
     (tree.sites)(&mut sites);
-    let ix = c.write_index_at(work, &sites, &mut GuardedVec::new_in(work), &mut GuardedVec::new_in(work))
+    let ix = c.write_index_at(&sites, &mut Vec::new(), &mut Vec::new())
         .map_err(|module| Unwritten::TextualLimit { module })?;
-    let mut keys: GuardedVec<'_, ItemKey> = GuardedVec::new_in(work);
+    let mut keys: Vec<ItemKey> = Vec::new();
     keys.extend(c.modules.iter().filter(|m| m.answered == Answered::Text && !m.foreign && !m.unread && m.text != FragId::MAX).map(|m| m.key));
     keys.sort_unstable();
-    let mut out = GuardedVec::with_capacity_in(keys.len(), alloc);
+    let mut out = Vec::with_capacity(keys.len());
     for &k in keys.iter() {
-        let Some((scope, unknown)) = ({ c.scope(&ix, k, alloc) }) else { continue };
+        let Some((scope, unknown)) = ({ c.scope(&ix, k) }) else { continue };
         if unknown > 0 {
             return Err(Unwritten::Unknown { module: k, count: unknown, why: c.first_unknown(&ix, k) });
         }
@@ -299,7 +294,7 @@ pub(crate) fn solve_body_in<'a, F: ScopeFacts<Name = &'a str>>(
 /// modules outside the body it made (the profile's "modules made for body solves": a body's
 /// chain and reads, never its crate's tree).
 pub(crate) struct BodyCells<'a> {
-    pub(crate) scopes: GuardedVec<'a, (ItemKey, Guarded<'a, ScopeBuilder<'a, &'a str>>)>,
+    pub(crate) scopes: Vec<(ItemKey, ScopeBuilder<&'a str>)>,
     pub(crate) made_outside: usize,
 }
 
@@ -315,17 +310,17 @@ impl<N: crate::Name> Cells<'_, N> {
     /// Count the flattened textual sequence through each requested position (including
     /// equal slots). Walk a module once, even when another module carries its definitions
     /// out through `#[macro_use]`. Only expansions inherit the enclosing prefix.
-    pub(super) fn textual_cuts(&self, at: &[(ItemKey, u32)], cuts: &mut GuardedVec<'_, ((ItemKey, u32), u32)>) -> Result<(), ItemKey> {
+    pub(super) fn textual_cuts(&self, at: &[(ItemKey, u32)], cuts: &mut Vec<((ItemKey, u32), u32)>) -> Result<(), ItemKey> {
         if at.is_empty() {
             return Ok(());
         }
-        let mut queries: GuardedVec<'_, (FragId, u32, usize)> = GuardedVec::with_capacity_in(at.len(), self.alloc);
+        let mut queries: Vec<(FragId, u32, usize)> = Vec::with_capacity(at.len());
         for (i, &(owner, pos)) in at.iter().enumerate() {
             let f = match self.by_key.get(&owner) {
-                Some(&m) => self.modules[(m as usize)].text,
+                Some(&m) => self.modules[m as usize].text,
                 None => {
                     let Some(&j) = self.call_ids.get(&owner) else { continue };
-                    let Some(expansion) = self.items[(j as usize)].expansion else { continue };
+                    let Some(expansion) = self.items[j as usize].expansion else { continue };
                     expansion
                 }
             };
@@ -334,17 +329,17 @@ impl<N: crate::Name> Cells<'_, N> {
             }
         }
         queries.sort_unstable();
-        let mut lengths: GuardedVec<'_, Option<u32>> = GuardedVec::new_in(self.alloc);
+        let mut lengths: Vec<Option<u32>> = Vec::new();
         lengths.resize(at.len(), None);
 
         let enter = |frag: FragId, count: u32| CutFrame { frag, slot: 0, query: queries.partition_point(|q| q.0 < frag), count };
-        let mut stack: GuardedVec<'_, CutFrame> = GuardedVec::new_in(self.alloc);
+        let mut stack: Vec<CutFrame> = Vec::new();
         // Enter with an unknown total and publish it only on normal exit. A missing
         // record invalidates the rest of every active module, but earlier cuts stand.
-        let mut totals: HashMap<ModId, Option<u32>, foldhash::fast::FixedState, Alloc<'_>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut totals: HashMap<ModId, Option<u32>, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
         for &(target, _, _) in queries.iter() {
-            let module = self.frags[(target as usize)].module;
-            let root = self.modules[(module as usize)].text;
+            let module = self.frags[target as usize].module;
+            let root = self.modules[module as usize].text;
             if root == FragId::MAX || totals.contains_key(&module) {
                 continue;
             }
@@ -352,10 +347,10 @@ impl<N: crate::Name> Cells<'_, N> {
             stack.clear();
             stack.push(enter(root, 0));
             while let Some(frame) = stack.last_mut() {
-                let frag = &self.frags[(frame.frag as usize)];
+                let frag = &self.frags[frame.frag as usize];
                 // MAX encodes a missing cut in both held-body and body-scope records.
                 let add = |a: u32, b: u32| a.checked_add(b).filter(|&n| n != u32::MAX)
-                    .ok_or_else(|| self.modules[(module as usize)].key);
+                    .ok_or_else(|| self.modules[module as usize].key);
                 let next = frag.slots.get(frame.slot).copied();
                 while let Some(&(f, pos, i)) = queries.get(frame.query) {
                     if f != frame.frag || next.map_or(false, |(p, _)| p <= pos) {
@@ -386,7 +381,7 @@ impl<N: crate::Name> Cells<'_, N> {
                     }
                     Slot::Mod(_, false) => {}
                     Slot::Mod(child, true) => {
-                        let c = &self.modules[(child as usize)];
+                        let c = &self.modules[child as usize];
                         if c.foreign || c.unread {
                             continue;
                         }
@@ -403,7 +398,7 @@ impl<N: crate::Name> Cells<'_, N> {
                         }
                     }
                     Slot::Call(j) => {
-                        if let Some(e) = self.items.get((j as usize)).and_then(|it| it.expansion) {
+                        if let Some(e) = self.items.get(j as usize).and_then(|it| it.expansion) {
                             let count = frame.count;
                             stack.push(enter(e, count));
                         }

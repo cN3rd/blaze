@@ -34,7 +34,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::fmt::Write as _;
 
@@ -44,17 +43,15 @@ use blaze_expand::seen::{MemberDirError, SeenRoot};
 use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 use blaze_surface::Edition;
 use blaze_toolchain::{Role, ToolchainView, UnitKind as ToolchainKind};
 use blaze_unit_graph::{Implicit, StdIs, Unit, UnitGraph, UnitId, UnitKind, implicit};
 use edition::PackageEdition;
 
 use crate::graph::{CrateId, Sysroot};
-use crate::guarded::{GuardedString, GuardedVec, guard};
 use crate::resolve::CrateInput;
+use alloc::string::String;
 
 mod macro_crate;
 mod macro_side;
@@ -129,16 +126,16 @@ pub struct UnitCrate<'a> {
     pub key: CrateItemKey,
     pub edition: Edition,
     pub implicit: Implicit,
-    pub root: GuardedString<'a>,
+    pub root: String,
     /// The folder its files are read under (`/package/<lock index>/`): the reader's path space.
-    pub shown_from: GuardedString<'a>,
+    pub shown_from: String,
     /// The root the crate sees (D96): `/package` for a dependency or a toolchain crate,
     /// `/workspace/<dir>` for a member ([`Member`]).
     pub seen: SeenRoot<'a>,
-    pub features: GuardedVec<'a, &'a str>,
+    pub features: Vec<&'a str>,
     /// The name it calls each dependency, and that crate's index in [`UnitCrates::crates`].
-    pub deps: GuardedVec<'a, (&'a str, usize)>,
-    pub cfg: GuardedVec<'a, (&'a str, Option<&'a str>)>,
+    pub deps: Vec<(&'a str, usize)>,
+    pub cfg: Vec<(&'a str, Option<&'a str>)>,
     /// A workspace unit with a build script. Its script's `rustc-cfg` atoms are in
     /// [`Self::cfg`] exactly when [`Self::script`] is `Some` ([`UnitCrates::join_scripts`]).
     pub build_script: bool,
@@ -150,7 +147,7 @@ pub struct UnitCrate<'a> {
 
 /// The crates of a workspace and its toolchain, by index (a [`CrateId`]).
 pub struct UnitCrates<'a> {
-    pub crates: GuardedVec<'a, UnitCrate<'a>>,
+    pub crates: Vec<UnitCrate<'a>>,
     pub(crate) bins: crate::crate_env::PackageBins<'a>,
     pub sysroot: Sysroot,
     /// How many toolchain crates lead [`Self::crates`]; the workspace's follow.
@@ -160,7 +157,7 @@ pub struct UnitCrates<'a> {
     /// The crates of [`Self::crates`] that cannot be made, each with why (rule 20: the list
     /// is still made; whoever asks for one of these crates' names is given its refusal, by
     /// [`Self::refusal`]). Sorted by index, each once.
-    pub refused: GuardedVec<'a, RefusedCrate<'a>>,
+    pub refused: Vec<RefusedCrate<'a>>,
     /// The crates at this index and past it are the macro side's (`macro_side`: a member proc
     /// macro's dependency closure under `wasm32-wasip1`'s cfg, and that target's toolchain
     /// crates); [`Self::crates`]'s length when there are none. A loader gives such a crate
@@ -169,8 +166,7 @@ pub struct UnitCrates<'a> {
     /// The crates before [`Self::macro_from`] built for the macro side all the same: each member
     /// proc macro and its library test harness (`macro_side`), whose dependencies are that
     /// side's copies and whose cfg is that side's. Sorted, each once.
-    pub built_for_macro: GuardedVec<'a, usize>,
-    alloc: Alloc<'a>,
+    pub built_for_macro: Vec<usize>,
 }
 
 impl<'a> UnitCrates<'a> {
@@ -187,8 +183,8 @@ impl<'a> UnitCrates<'a> {
         self.refused.iter().find(|r| r.krate == krate).map(|r| &r.why)
     }
     /// The inputs of one `resolve_crates` call, by the same index.
-    pub fn inputs(&self) -> GuardedVec<'a, CrateInput<'_>> {
-        let mut out = GuardedVec::with_capacity_in(self.crates.len(), self.alloc);
+    pub fn inputs(&self) -> Vec<CrateInput<'_>> {
+        let mut out = Vec::with_capacity(self.crates.len());
         for c in self.crates.iter() {
             out.push(CrateInput {
                 name: c.name,
@@ -236,10 +232,9 @@ impl<'a> UnitCrates<'a> {
             }
             remaining = remaining.checked_sub(1).ok_or(UnitsError::RecordWithoutScript { krate: c.name })?;
         }
-        let alloc = self.alloc;
         for (c, record) in self.crates.iter_mut().zip(scripts) {
             let Some(record) = *record else { continue };
-            let (cfg, key) = script_joined(&c.cfg, c.key, record, alloc);
+            let (cfg, key) = script_joined(&c.cfg, c.key, record);
             c.cfg = cfg;
             c.key = key;
             c.script = Some(record);
@@ -259,9 +254,8 @@ pub fn script_joined<'a>(
     cfg: &[(&'a str, Option<&'a str>)],
     key: CrateItemKey,
     record: OutputsRef<'a>,
-    alloc: Alloc<'a>,
-) -> (GuardedVec<'a, (&'a str, Option<&'a str>)>, CrateItemKey) {
-    let mut joined = GuardedVec::with_capacity_in(cfg.len(), alloc);
+) -> (Vec<(&'a str, Option<&'a str>)>, CrateItemKey) {
+    let mut joined = Vec::with_capacity(cfg.len());
     joined.extend(cfg.iter().copied());
     joined.extend(record.cfgs());
     joined.sort_unstable();
@@ -343,31 +337,29 @@ impl fmt::Display for UnitsError<'_> {
 /// packages (their target-side `Lib` and `Bin` units are the roots); `toolchain` the installed
 /// toolchain's manifest, read for `triple`.
 pub fn unit_crates<'a>(
-    graph: &'a UnitGraph<'_>,
-    lock: &'a Lock<'_>,
+    graph: &'a UnitGraph,
+    lock: &'a Lock,
     members: &[Member<'a>],
     toolchain: ToolchainView<'a>,
     triple: &'a str,
-    alloc: Alloc<'a>,
 ) -> Result<UnitCrates<'a>, UnitsError<'a>> {
-    unit_crates_in(graph, lock, members, toolchain, triple, alloc)
+    unit_crates_in(graph, lock, members, toolchain, triple)
 }
 
 fn unit_crates_in<'a>(
-    graph: &'a UnitGraph<'_>,
-    lock: &'a Lock<'_>,
+    graph: &'a UnitGraph,
+    lock: &'a Lock,
     members: &[Member<'a>],
     toolchain: ToolchainView<'a>,
     triple: &'a str,
-    alloc: Alloc<'a>,
 ) -> Result<UnitCrates<'a>, UnitsError<'a>> {
     let units = graph.units.as_slice();
     // Both sides of the graph share the first directory declared for each package.
-    let mut member_roots = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut member_roots = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for member in members {
-        member_roots.0.entry(member.id).or_insert(member.seen);
+        member_roots.entry(member.id).or_insert(member.seen);
     }
-    let members = &member_roots.0;
+    let members = &member_roots;
     // The workspace's units, by a work list from the members' target-side libraries and binaries.
     let mut reached = Vec::from_iter(core::iter::repeat_n(false, units.len()));
     let mut todo = Vec::new();
@@ -375,8 +367,8 @@ fn unit_crates_in<'a>(
     // host by the unit graph: units/macro_crate.rs) is a crate of this list whose dependencies
     // are not: a member's are the macro side's (`macro_side`), a dependency's come from the
     // module store.
-    let macro_crates = macro_crate::MacroCrates::new(units, alloc);
-    let target_kind = |u: &Unit<'_>| matches!(u.kind, UnitKind::Lib | UnitKind::Bin(_) | UnitKind::Test { .. } | UnitKind::IntegrationTest(_) | UnitKind::Example(_) | UnitKind::Bench(_));
+    let macro_crates = macro_crate::MacroCrates::new(units);
+    let target_kind = |u: &Unit| matches!(u.kind, UnitKind::Lib | UnitKind::Bin(_) | UnitKind::Test { .. } | UnitKind::IntegrationTest(_) | UnitKind::Example(_) | UnitKind::Bench(_));
     for (at, u) in units.iter().enumerate() {
         // UnitGraph and Lock are separate public inputs. Validate the dense
         // indices once, before either side walks edges or reads package keys.
@@ -400,7 +392,7 @@ fn unit_crates_in<'a>(
         }
     }
     let rows = toolchain.units(triple).ok_or(UnitsError::NoTarget { triple })?;
-    let all = GuardedVec::from_iter_in(rows, alloc);
+    let all = Vec::from_iter(rows);
     let sys = blaze_toolchain::sysroot(&toolchain, triple, false).ok_or(UnitsError::NoTarget { triple })?;
     let mut at_of = Vec::from_iter(core::iter::repeat_n(usize::MAX, units.len()));
     while let Some(at) = todo.pop() {
@@ -434,8 +426,8 @@ fn unit_crates_in<'a>(
             && matches!(u.kind, UnitKind::Bench(_) | UnitKind::Test { .. } | UnitKind::IntegrationTest(_))
     });
 
-    let mut crates: GuardedVec<'a, UnitCrate<'a>> = GuardedVec::new_in(alloc);
-    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.as_mut_slice(), rust_std, rust_test, &mut crates, alloc)?;
+    let mut crates: Vec<UnitCrate<'a>> = Vec::new();
+    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.as_mut_slice(), rust_std, rust_test, &mut crates)?;
     let first = crates.len();
 
     let mut next = first;
@@ -453,9 +445,9 @@ fn unit_crates_in<'a>(
             continue;
         }
         let name = u.crate_name.as_str();
-        let base = numbered("/package/", u.package.0, alloc);
-        let root = joined_root(&base, u.root.as_str(), alloc).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
-        let mut deps = GuardedVec::new_in(alloc);
+        let base = numbered("/package/", u.package.0);
+        let root = joined_root(&base, u.root.as_str()).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
+        let mut deps = Vec::new();
         // A proc macro's code's dependencies are the host's, not in this list (a member's are
         // pointed at the macro side's copies by `macro_side`).
         if !macro_crates.is_macro_crate(u) {
@@ -482,9 +474,9 @@ fn unit_crates_in<'a>(
                 }
             }
         }
-        let mut features = GuardedVec::with_capacity_in(u.features.len(), alloc);
+        let mut features = Vec::with_capacity(u.features.len());
         features.extend(u.features.iter().map(|f| f.as_str()));
-        let mut cfg = GuardedVec::with_capacity_in(u.cfg.len(), alloc);
+        let mut cfg = Vec::with_capacity(u.cfg.len());
         cfg.extend(u.cfg.iter().map(|a| (a.name.as_str(), a.value.as_ref().map(|v| v.as_str()))));
         build_scripts += usize::from(u.build_script.is_some());
         crates.push(UnitCrate {
@@ -492,7 +484,7 @@ fn unit_crates_in<'a>(
             origin: Origin::Unit(UnitId(u32::try_from(at).map_err(|_| UnitsError::DependencyNotKept {
                 krate: name, kind: kind_name(&u.kind), dep: u.name.as_str(), dep_kind: "unit outside the u32 index space", dep_for_host: u.for_host,
             })?)),
-            key: unit_key(u, lock.package(u.package).source_text.as_str(), alloc),
+            key: unit_key(u, lock.package(u.package).source_text.as_str()),
             edition: edition_of(u.edition.syntax),
             // A proc macro's library test harness is given what the proc macro is (`proc_macro`
             // in its extern prelude): units/macro_crate.rs, the one rule.
@@ -509,22 +501,22 @@ fn unit_crates_in<'a>(
         });
     }
     // A member's proc macro is built from the macro side's crates (D89 (a)), or refused alone.
-    let mut refused = GuardedVec::new_in(alloc);
+    let mut refused = Vec::new();
     let macro_from = crates.len();
-    let mut built_for_macro = GuardedVec::new_in(alloc);
-    macro_side::add_macro_side(graph, &macro_crates, lock, members, toolchain, at_of, &mut crates, &mut build_scripts, &mut refused, &mut built_for_macro, alloc)?;
+    let mut built_for_macro = Vec::new();
+    macro_side::add_macro_side(graph, &macro_crates, lock, members, toolchain, at_of, &mut crates, &mut build_scripts, &mut refused, &mut built_for_macro)?;
     built_for_macro.sort_unstable();
     built_for_macro.dedup();
-    let bins = crate::crate_env::PackageBins::of(graph, alloc);
-    Ok(UnitCrates { crates, bins, sysroot, toolchain: first, build_scripts, refused, macro_from, built_for_macro, alloc })
+    let bins = crate::crate_env::PackageBins::of(graph);
+    Ok(UnitCrates { crates, bins, sysroot, toolchain: first, build_scripts, refused, macro_from, built_for_macro })
 }
 
 /// Follow target dependencies once per row. Proc macros' dependencies live on the host.
 fn toolchain_closure<'a>(
     all: &[blaze_toolchain::UnitRow<'a>],
-    mut todo: GuardedVec<'a, usize>,
-) -> Result<GuardedVec<'a, bool>, UnitsError<'a>> {
-    let mut keep = GuardedVec::with_capacity_in(all.len(), todo.allocator());
+    mut todo: Vec<usize>,
+) -> Result<Vec<bool>, UnitsError<'a>> {
+    let mut keep = Vec::with_capacity(all.len());
     keep.resize(all.len(), false);
     while let Some(u) = todo.pop() {
         let Some((seen, row)) = keep.get_mut(u).zip(all.get(u)) else {
@@ -533,7 +525,7 @@ fn toolchain_closure<'a>(
         if !*seen {
             *seen = true;
             if row.kind != ToolchainKind::ProcMacro {
-                todo.extend(row.deps().map(|(_, d)| (d as usize)));
+                todo.extend(row.deps().map(|(_, d)| d as usize));
             }
         }
     }
@@ -552,21 +544,20 @@ fn toolchain_crates<'a>(
     substitutions: &mut [usize],
     rust_std: bool,
     rust_test: bool,
-    out: &mut GuardedVec<'a, UnitCrate<'a>>,
-    alloc: Alloc<'a>,
+    out: &mut Vec<UnitCrate<'a>>,
 ) -> Result<(Sysroot, Option<usize>), UnitsError<'a>> {
     let no_target = || UnitsError::NoTarget { triple };
     let test_unit = if rust_test { blaze_toolchain::test_unit(&view, triple, false) } else { None };
-    let mut todo = GuardedVec::from_iter_in([(sys.core.0 as usize), (sys.alloc.0 as usize)], alloc);
+    let mut todo = Vec::from_iter([(sys.core.0 as usize), (sys.alloc.0 as usize)]);
     todo.extend(substitutions.iter().copied().filter(|&u| u != usize::MAX));
     if rust_std {
-        todo.push((sys.std.0 as usize));
+        todo.push(sys.std.0 as usize);
         if let Ok(pm) = usize::try_from(sys.proc_macro.0) {
             todo.push(pm);
         }
     }
     if let Some(tu) = test_unit {
-        todo.push((tu.0 as usize));
+        todo.push(tu.0 as usize);
     }
     let keep = toolchain_closure(all, todo)?;
     let kept = |row: &blaze_toolchain::UnitRow<'_>| row.kind == ToolchainKind::ProcMacro || (row.kind == ToolchainKind::Lib && !row.for_host);
@@ -601,20 +592,20 @@ fn toolchain_crates<'a>(
             .map_err(|error| UnitsError::ToolchainEdition { krate: krate.lib, written: krate.edition, error })?;
         let proc_macro = row.kind == ToolchainKind::ProcMacro;
         let unit = u32::try_from(u).map_err(|_| UnitsError::IndexOverflow { krate: krate.lib, index: u })?;
-        let base = numbered("/toolchain/", unit, alloc);
+        let base = numbered("/toolchain/", unit);
         // A tree crate's pack paths start with its directory; a registry crate's do not.
-        let mut root = GuardedString::from_str_in(base.as_str(), alloc);
+        let mut root = String::from(base.as_str());
         if !krate.dir.is_empty() && !row.root.starts_with(krate.dir) {
             root.push_str(krate.dir);
             root.push_str("/");
         }
         root.push_str(row.root);
-        let mut deps = GuardedVec::new_in(alloc);
+        let mut deps = Vec::new();
         if !proc_macro {
             for (name, d) in row.deps() {
-                let to = at_of[(d as usize)];
+                let to = at_of[d as usize];
                 if to == usize::MAX {
-                    let dep = &all[(d as usize)];
+                    let dep = &all[d as usize];
                     return Err(UnitsError::DependencyNotKept {
                         krate: krate.lib,
                         kind: "lib",
@@ -626,9 +617,9 @@ fn toolchain_crates<'a>(
                 deps.push((name, to));
             }
         }
-        let mut features = GuardedVec::new_in(alloc);
+        let mut features = Vec::new();
         features.extend(row.features());
-        let mut cfg = GuardedVec::with_capacity_in(cfg_base.len() + features.len() + 1, alloc);
+        let mut cfg = Vec::with_capacity(cfg_base.len() + features.len() + 1);
         cfg.extend(cfg_base.iter().copied());
         cfg.extend(features.iter().map(|f| ("feature", Some(*f))));
         if krate.role == Role::Library && krate.lib == "test" && !row.for_host {
@@ -668,7 +659,7 @@ fn toolchain_crates<'a>(
 }
 
 /// Diagnostic names group multiple kinds under "test". Keys must distinguish them.
-fn unit_kind_tag(kind: &UnitKind<'_>) -> u8 {
+fn unit_kind_tag(kind: &UnitKind) -> u8 {
     match kind {
         UnitKind::Lib => 1,
         UnitKind::ProcMacro => 2,
@@ -692,7 +683,7 @@ fn syntax_edition_tag(e: edition::Edition) -> u8 {
 }
 
 /// The package, target, full edition, side and features of one workspace unit.
-fn unit_key(u: &Unit<'_>, source: &str, alloc: Alloc<'_>) -> CrateItemKey {
+fn unit_key(u: &Unit, source: &str) -> CrateItemKey {
     let mut bytes = Vec::new();
     let (bin, harness) = match &u.kind {
         // A binary's test unit is keyed by its binary too: two of one package are two crates.
@@ -720,8 +711,8 @@ fn unit_key(u: &Unit<'_>, source: &str, alloc: Alloc<'_>) -> CrateItemKey {
 }
 
 /// `prefix` followed by `n` and a `/`.
-fn numbered<'a>(prefix: &str, n: u32, alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut out = GuardedString::from_str_in(prefix, alloc);
+fn numbered<'a>(prefix: &str, n: u32) -> String {
+    let mut out = String::from(prefix);
     // Writing to a `String` cannot fail.
     let _ = write!(out, "{n}/");
     out
@@ -729,7 +720,7 @@ fn numbered<'a>(prefix: &str, n: u32, alloc: Alloc<'a>) -> GuardedString<'a> {
 
 /// `base` (ending in `/`) joined with `root`, its `.` and `..` taken out by text; `None` when a
 /// `..` leaves `base`.
-fn joined_root<'a>(base: &str, root: &str, alloc: Alloc<'a>) -> Option<GuardedString<'a>> {
+fn joined_root<'a>(base: &str, root: &str) -> Option<String> {
     let mut parts = Vec::new();
     for part in root.split('/') {
         match part {
@@ -740,7 +731,7 @@ fn joined_root<'a>(base: &str, root: &str, alloc: Alloc<'a>) -> Option<GuardedSt
             other => parts.push(other),
         }
     }
-    let mut out = GuardedString::from_str_in(base, alloc);
+    let mut out = String::from(base);
     for (i, part) in parts.iter().enumerate() {
         if i > 0 {
             out.push_str("/");
@@ -794,7 +785,7 @@ pub fn toolchain_edition(written: &str, kind: ToolchainKind) -> Result<(Edition,
     Ok((edition_of(package.syntax), implicit(package, &kind)))
 }
 
-fn kind_name(kind: &UnitKind<'_>) -> &'static str {
+fn kind_name(kind: &UnitKind) -> &'static str {
     match kind {
         UnitKind::Lib => "lib",
         UnitKind::ProcMacro => "proc-macro",

@@ -2,16 +2,15 @@
 
 use blaze_surface::ScopeBuilder;
 
-use crate::guarded::Guarded;
 
 /// A module's finished scope.
 #[derive(Debug)]
-pub struct Resolved<'a, N> {
-    pub scope: Guarded<'a, ScopeBuilder<'a, N>>,
+pub struct Resolved<N> {
+    pub scope: ScopeBuilder<N>,
 }
 
-impl<N: PartialEq> PartialEq for Resolved<'_, N> {
+impl<N: PartialEq> PartialEq for Resolved<N> {
     fn eq(&self, other: &Self) -> bool {
-        self.scope.0 == other.scope.0
+        self.scope == other.scope
     }
 }

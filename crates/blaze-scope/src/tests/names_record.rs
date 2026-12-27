@@ -56,19 +56,18 @@ fn paths() -> Vec<(PathKind, Vec<&'static str>)> {
 }
 
 fn case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let specs = draw(tape);
     let (texts, inputs) = world(&specs);
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump).map_err(|e| Broke::Harness(format!("solve: {e:?}")))?;
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).map_err(|e| Broke::Harness(format!("names: {e:?}")))?;
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).map_err(|e| Broke::Harness(format!("names: {e:?}")))?;
     PLANT.with(|p| p.set(plant));
-    let records: Result<Vec<&'static [u8]>, _> = all.iter().map(|n| encode(blaze_own::Arena::of(bump), n).map(|b| aligned(&b, bump))).collect();
+    let records: Result<Vec<&'static [u8]>, _> = all.iter().map(|n| encode(n).map(|b| aligned(&b, bump))).collect();
     PLANT.with(|p| p.set(Plant::None));
     let records = records.map_err(|e| Broke::Harness(format!("encode: {e:?}")))?;
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-    let read = RecordNames::new(&keys, Loaded(records), g);
+    let read = RecordNames::new(&keys, Loaded(records));
     let mut modules: Vec<ItemKey> = all.iter().flat_map(|n| n.chains.keys().copied()).collect();
     modules.sort_unstable();
     let family = paths();
@@ -76,8 +75,8 @@ fn case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         for ns in [Namespace::Types, Namespace::Values] {
             for (kind, segments) in family.iter() {
                 let written = Written { kind: *kind, segments: segments.as_slice() };
-                let a = path(&fresh, m, ns, written, g);
-                let b = path(&read, m, ns, written, g);
+                let a = path(&fresh, m, ns, written);
+                let b = path(&read, m, ns, written);
                 if a != b {
                     return Err(Broke::Oracle(format!(
                         "the names record answers differently: `{kind:?} {}` ({ns:?}) in module {m:?}: fresh {a:?}, record {b:?}",
@@ -99,11 +98,11 @@ fn the_names_record_answers_as_a_fresh_solve() {
 /// Planted: one scope's first entry left out of the record.
 #[test]
 fn a_dropped_scope_entry_is_caught() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::DropEntry, "answers differently", case);
+    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::DropEntry, "answers differently", case);
 }
 
 /// Planted: one binding's visibility flipped in the record.
 #[test]
 fn a_flipped_visibility_is_caught() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::FlipVis, "answers differently", case);
+    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::FlipVis, "answers differently", case);
 }

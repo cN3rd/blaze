@@ -93,8 +93,7 @@ impl LoadNames<'static> for Loaded {
 /// The three crates of `texts` solved: the fresh solve's names and the records' reader, and
 /// each crate's root module.
 fn solved(texts: &'static Texts) -> (Names<'static>, RecordNames<'static, Loaded>, [ItemKey; 3]) {
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("k0", "/k0/lib.rs", &[]), input("k1", "/k1/lib.rs", &[("k0", 0)]), input("k2", "/k2/lib.rs", &[("k1", 1)])];
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
@@ -102,20 +101,19 @@ fn solved(texts: &'static Texts) -> (Names<'static>, RecordNames<'static, Loaded
         // The names step resolved `k2`'s root calls through its own `#[macro_use]` layer.
         assert!(c.notes.is_empty(), "crate k{i}: notes {:?}", c.notes);
     }
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).unwrap_or_else(|e| panic!("names: {e:?}"));
-    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(blaze_own::Arena::of(bump), n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
+    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-    let read = RecordNames::new(&keys, Loaded(records), g);
+    let read = RecordNames::new(&keys, Loaded(records));
     let roots = [fresh.root(0), fresh.root(1), fresh.root(2)];
     (fresh, read, roots)
 }
 
 /// `name` as a one-segment macro path from `module`: from the fresh solve and from the records.
 fn macro_at(fresh: &Names<'static>, read: &RecordNames<'static, Loaded>, module: ItemKey, name: &'static str) -> [Result<Resolved, PathError>; 2] {
-    let g = blaze_own::testing::heap().alloc();
     let segments = [name];
     let written = Written { kind: PathKind::Plain, segments: &segments[..] };
-    [path(fresh, module, Namespace::Macros, written, g), path(read, module, Namespace::Macros, written, g)]
+    [path(fresh, module, Namespace::Macros, written), path(read, module, Namespace::Macros, written)]
 }
 
 fn not_found(r: &Result<Resolved, PathError>) -> bool {
@@ -187,18 +185,17 @@ macro_rules! make_type {
 pub type Alias = (Made, crate::Kept);
 ";
     static FILES: Texts = Texts(&[&[("/k/lib.rs", LIB), ("/k/defs.rs", DEFS), ("/k/user.rs", USER)]]);
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("k", "/k/lib.rs", &[])];
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &FILES, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
     let c = solved[0].names;
     assert!(c.notes.is_empty(), "expected no resolution notes, got {:?}", c.notes);
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &[c], g).unwrap_or_else(|e| panic!("names: {e:?}"));
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &[c]).unwrap_or_else(|e| panic!("names: {e:?}"));
     let root = fresh.root(0);
     let kept = Written { kind: PathKind::Plain, segments: &["Kept"] };
-    assert!(path(&fresh, root, Namespace::Types, kept, g).is_ok(), "`Kept` must be declared despite comments in #[cfg_attr]");
+    assert!(path(&fresh, root, Namespace::Types, kept).is_ok(), "`Kept` must be declared despite comments in #[cfg_attr]");
     let made = Written { kind: PathKind::Plain, segments: &["user", "Made"] };
-    assert!(path(&fresh, root, Namespace::Types, made, g).is_ok(), "`user::Made` must expand via inner #![macro_use] in defs.rs");
+    assert!(path(&fresh, root, Namespace::Types, made).is_ok(), "`user::Made` must expand via inner #![macro_use] in defs.rs");
 }
 
 /// End-to-end C2-A & C2-B integration test over full lowering + `resolve_by_records` + both
@@ -324,8 +321,7 @@ pub mod parent_bad {
         &[("/user/lib.rs", USER_CONTROL_LEGACY)],
     ]);
 
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [
         input("core_like", "/core_like/lib.rs", &[]),
         input("std_like", "/std_like/lib.rs", &[("core_like", 0)]),
@@ -337,15 +333,15 @@ pub mod parent_bad {
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
     for (i, c) in all.iter().enumerate() {
         assert!(c.notes.is_empty(), "crate {i} had unexpected notes: {:?}", c.notes);
-        for (m, done) in crate::resolve::by_item_key(&c.done, c.files.allocator()) {
-            assert!(done.scope.0.errors.is_empty(), "crate {i} module {m:x} had unexpected scope errors: {:?}", done.scope.0.errors);
+        for (m, done) in crate::resolve::by_item_key(&c.done) {
+            assert!(done.scope.errors.is_empty(), "crate {i} module {m:x} had unexpected scope errors: {:?}", done.scope.errors);
         }
     }
 
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).unwrap_or_else(|e| panic!("names: {e:?}"));
-    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(blaze_own::Arena::of(bump), n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
+    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-    let read = RecordNames::new(&keys, Loaded(records), g);
+    let read = RecordNames::new(&keys, Loaded(records));
     let user_root = fresh.root(3);
 
     // 1. `assert_matches` at user root is NOT in #[macro_use] prelude (both fresh and records).
@@ -358,19 +354,19 @@ pub mod parent_bad {
     }
     // 3. Explicit path `std_like::assert_matches` resolves cleanly (both fresh and records).
     let explicit_w = Written { kind: PathKind::Plain, segments: &["std_like", "assert_matches"] };
-    assert!(path(&fresh, user_root, Namespace::Macros, explicit_w, g).is_ok(), "fresh explicit std_like::assert_matches");
-    assert!(path(&read, user_root, Namespace::Macros, explicit_w, g).is_ok(), "records explicit std_like::assert_matches");
+    assert!(path(&fresh, user_root, Namespace::Macros, explicit_w).is_ok(), "fresh explicit std_like::assert_matches");
+    assert!(path(&read, user_root, Namespace::Macros, explicit_w).is_ok(), "records explicit std_like::assert_matches");
     // 4. Expansion outputs from `parent_ok::child` and `via_prelude` exist.
     let from_other = Written { kind: PathKind::Plain, segments: &["parent_ok", "child", "FromOtherAssertMatches"] };
-    assert!(path(&fresh, user_root, Namespace::Types, from_other, g).is_ok(), "other::assert_matches expanded in child");
+    assert!(path(&fresh, user_root, Namespace::Types, from_other).is_ok(), "other::assert_matches expanded in child");
     let from_cfg = Written { kind: PathKind::Plain, segments: &["via_prelude", "FromCfgSelect"] };
-    assert!(path(&fresh, user_root, Namespace::Types, from_cfg, g).is_ok(), "cfg_select expanded via prelude");
+    assert!(path(&fresh, user_root, Namespace::Types, from_cfg).is_ok(), "cfg_select expanded via prelude");
 
     // 5. Control: `legacy_mac` (legacy #[macro_export]) STILL causes GlobVsOuter in child!
     let (ctrl_solved, _) = resolve_by_records(&inputs, Sysroot::default(), &CONTROL_FILES, &Serial, &Ready::serial(WAIT), bump)
         .unwrap_or_else(|e| panic!("control solve: {e:?}"));
     let has_glob_vs_outer = ctrl_solved[3].names.done.values().any(|done| {
-        done.scope.0.errors.iter().any(|err| {
+        done.scope.errors.iter().any(|err| {
             matches!(
                 err,
                 blaze_surface::ScopeError::Macro {
@@ -417,22 +413,21 @@ pub mod after {
 }
 ";
     static FILES: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", USER)]]);
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("dep", "/dep/lib.rs", &[]), input("user", "/user/lib.rs", &[("dep", 0)])];
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &FILES, &Serial, &Ready::serial(WAIT), bump)
         .unwrap_or_else(|e| panic!("solve: {e:?}"));
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
     for (i, c) in all.iter().enumerate() {
         assert!(c.notes.is_empty(), "crate {i}: unexpected notes {:?}", c.notes);
-        for (m, done) in crate::resolve::by_item_key(&c.done, c.files.allocator()) {
-            assert!(done.scope.0.errors.is_empty(), "crate {i} module {m:x} had unexpected errors: {:?}", done.scope.0.errors);
+        for (m, done) in crate::resolve::by_item_key(&c.done) {
+            assert!(done.scope.errors.is_empty(), "crate {i} module {m:x} had unexpected errors: {:?}", done.scope.errors);
         }
     }
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).unwrap_or_else(|e| panic!("names: {e:?}"));
-    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(blaze_own::Arena::of(bump), n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
+    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-    let read = RecordNames::new(&keys, Loaded(records), g);
+    let read = RecordNames::new(&keys, Loaded(records));
     let dep_root = fresh.root(0);
     let user_root = fresh.root(1);
     let [want_mac, _] = macro_at(&fresh, &read, dep_root, "dep_macro");
@@ -445,15 +440,15 @@ pub mod after {
         ("after::FromAfter", &["after", "FromAfter"][..]),
     ] {
         let w = Written { kind: PathKind::Plain, segments };
-        let a = path(&fresh, user_root, Namespace::Types, w, g);
-        let b = path(&read, user_root, Namespace::Types, w, g);
+        let a = path(&fresh, user_root, Namespace::Types, w);
+        let b = path(&read, user_root, Namespace::Types, w);
         assert!(a.is_ok() && a == b, "`{label}`: fresh {a:?}, records {b:?}");
     }
-    let before_mod = path(&fresh, user_root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["before"] }, g)
+    let before_mod = path(&fresh, user_root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["before"] })
         .unwrap_or_else(|e| panic!("before mod: {e:?}"))
         .def
         .key;
-    let after_mod = path(&fresh, user_root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["after"] }, g)
+    let after_mod = path(&fresh, user_root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["after"] })
         .unwrap_or_else(|e| panic!("after mod: {e:?}"))
         .def
         .key;
@@ -503,8 +498,7 @@ pub use ::alias::DepType as Reexported;
     static FILES_UNDERSCORE: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", UNDERSCORE)]]);
     static FILES_ALIAS: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", ALIAS)]]);
 
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("dep", "/dep/lib.rs", &[]), input("user", "/user/lib.rs", &[("dep", 0)])];
 
     // 1. `#[macro_use] extern crate dep as _;`
@@ -513,19 +507,19 @@ pub use ::alias::DepType as Reexported;
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
     for (i, c) in all.iter().enumerate() {
         assert!(c.notes.is_empty(), "underscore crate {i}: notes {:?}", c.notes);
-        for (m, done) in crate::resolve::by_item_key(&c.done, c.files.allocator()) {
-            assert!(done.scope.0.errors.is_empty(), "underscore crate {i} module {m:x} errors: {:?}", done.scope.0.errors);
+        for (m, done) in crate::resolve::by_item_key(&c.done) {
+            assert!(done.scope.errors.is_empty(), "underscore crate {i} module {m:x} errors: {:?}", done.scope.errors);
         }
     }
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).unwrap_or_else(|e| panic!("names: {e:?}"));
-    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(blaze_own::Arena::of(bump), n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
+    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-    let read = RecordNames::new(&keys, Loaded(records), g);
+    let read = RecordNames::new(&keys, Loaded(records));
     let user_root = fresh.root(1);
     for segments in [&["FromUnderscore"][..], &["sub", "FromSub"][..]] {
         let w = Written { kind: PathKind::Plain, segments };
-        let a = path(&fresh, user_root, Namespace::Types, w, g);
-        let b = path(&read, user_root, Namespace::Types, w, g);
+        let a = path(&fresh, user_root, Namespace::Types, w);
+        let b = path(&read, user_root, Namespace::Types, w);
         assert!(a.is_ok() && a == b, "underscore {segments:?}: fresh {a:?}, records {b:?}");
     }
     for (side, got) in ["fresh", "records"].into_iter().zip(macro_at(&fresh, &read, user_root, "dep_macro")) {
@@ -533,7 +527,7 @@ pub use ::alias::DepType as Reexported;
     }
     // `as _` binds nothing in the module's own scope (`self::dep` is not found).
     let self_dep = Written { kind: PathKind::SelfMod, segments: &["dep"] };
-    assert!(not_found(&path(&fresh, user_root, Namespace::Types, self_dep, g)), "`self::dep` must not be bound by `as _`");
+    assert!(not_found(&path(&fresh, user_root, Namespace::Types, self_dep)), "`self::dep` must not be bound by `as _`");
 
     // 2. `#[macro_use] extern crate dep as alias;`
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &FILES_ALIAS, &Serial, &Ready::serial(WAIT), bump)
@@ -541,19 +535,19 @@ pub use ::alias::DepType as Reexported;
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
     for (i, c) in all.iter().enumerate() {
         assert!(c.notes.is_empty(), "alias crate {i}: notes {:?}", c.notes);
-        for (m, done) in crate::resolve::by_item_key(&c.done, c.files.allocator()) {
-            assert!(done.scope.0.errors.is_empty(), "alias crate {i} module {m:x} errors: {:?}", done.scope.0.errors);
+        for (m, done) in crate::resolve::by_item_key(&c.done) {
+            assert!(done.scope.errors.is_empty(), "alias crate {i} module {m:x} errors: {:?}", done.scope.errors);
         }
     }
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).unwrap_or_else(|e| panic!("names: {e:?}"));
-    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(blaze_own::Arena::of(bump), n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
+    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-    let read = RecordNames::new(&keys, Loaded(records), g);
+    let read = RecordNames::new(&keys, Loaded(records));
     let user_root = fresh.root(1);
     for segments in [&["FromAlias"][..], &["Reexported"][..]] {
         let w = Written { kind: PathKind::Plain, segments };
-        let a = path(&fresh, user_root, Namespace::Types, w, g);
-        let b = path(&read, user_root, Namespace::Types, w, g);
+        let a = path(&fresh, user_root, Namespace::Types, w);
+        let b = path(&read, user_root, Namespace::Types, w);
         assert!(a.is_ok() && a == b, "alias {segments:?}: fresh {a:?}, records {b:?}");
     }
     for (side, got) in ["fresh", "records"].into_iter().zip(macro_at(&fresh, &read, user_root, "dep_macro")) {
@@ -612,8 +606,7 @@ pub mod inner {
     static FILES_CFG_FALSE: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", CFG_FALSE)]]);
     static FILES_SUBMOD: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", IN_SUBMOD)]]);
 
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("dep", "/dep/lib.rs", &[]), input("user", "/user/lib.rs", &[("dep", 0)])];
 
     for (label, files) in [
@@ -625,16 +618,16 @@ pub mod inner {
             .unwrap_or_else(|e| panic!("{label}: solve failed: {e:?}"));
         let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
         let has_unresolved = all[1].done.values().any(|done| {
-            done.scope.0.errors.iter().any(|err| {
+            done.scope.errors.iter().any(|err| {
                 matches!(err, blaze_surface::ScopeError::Macro { why: blaze_surface::Unresolved::NotFound, .. })
             })
         });
         assert!(has_unresolved, "{label}: expected unresolved macro error for `dep_macro!`, got done={:?}",
-            crate::resolve::by_item_key(&all[1].done, all[1].files.allocator()).into_iter().map(|(_, d)| &d.scope.0.errors).collect::<Vec<_>>());
-        let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).unwrap_or_else(|e| panic!("names: {e:?}"));
-        let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(blaze_own::Arena::of(bump), n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+            crate::resolve::by_item_key(&all[1].done).into_iter().map(|(_, d)| &d.scope.errors).collect::<Vec<_>>());
+        let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
+        let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
         let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-        let read = RecordNames::new(&keys, Loaded(records), g);
+        let read = RecordNames::new(&keys, Loaded(records));
         let user_root = fresh.root(1);
         for (side, got) in ["fresh", "records"].into_iter().zip(macro_at(&fresh, &read, user_root, "dep_macro")) {
             assert!(not_found(&got), "{label}: `dep_macro` must not be in #[macro_use] prelude ({side}): {got:?}");
@@ -693,8 +686,7 @@ if_hyper! {
     static FILES_EXCLUDED: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", SELECTIVE_EXCLUDED)]]);
     static FILES_EMPTY: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", EMPTY_ALLOWLIST)]]);
 
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("dep", "/dep/lib.rs", &[]), input("user", "/user/lib.rs", &[("dep", 0)])];
 
     // 1. Positive: `allowed!` resolves in root, expansion, and child module; `excluded` is NotFound in prelude.
@@ -703,19 +695,19 @@ if_hyper! {
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
     for (i, c) in all.iter().enumerate() {
         assert!(c.notes.is_empty(), "crate {i}: notes {:?}", c.notes);
-        for (m, done) in crate::resolve::by_item_key(&c.done, c.files.allocator()) {
-            assert!(done.scope.0.errors.is_empty(), "crate {i} module {m:x} errors: {:?}", done.scope.0.errors);
+        for (m, done) in crate::resolve::by_item_key(&c.done) {
+            assert!(done.scope.errors.is_empty(), "crate {i} module {m:x} errors: {:?}", done.scope.errors);
         }
     }
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).unwrap_or_else(|e| panic!("names: {e:?}"));
-    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(blaze_own::Arena::of(bump), n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
+    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-    let read = RecordNames::new(&keys, Loaded(records), g);
+    let read = RecordNames::new(&keys, Loaded(records));
     let user_root = fresh.root(1);
     for segments in [&["FromExpansion"][..], &["sub", "FromSub"][..]] {
         let w = Written { kind: PathKind::Plain, segments };
-        let a = path(&fresh, user_root, Namespace::Types, w, g);
-        let b = path(&read, user_root, Namespace::Types, w, g);
+        let a = path(&fresh, user_root, Namespace::Types, w);
+        let b = path(&read, user_root, Namespace::Types, w);
         assert!(a.is_ok() && a == b, "selective {segments:?}: fresh {a:?}, records {b:?}");
     }
     for (side, got) in ["fresh", "records"].into_iter().zip(macro_at(&fresh, &read, user_root, "allowed")) {
@@ -734,7 +726,7 @@ if_hyper! {
             .unwrap_or_else(|e| panic!("{label}: solve failed: {e:?}"));
         let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
         let has_unresolved = all[1].done.values().any(|done| {
-            done.scope.0.errors.iter().any(|err| {
+            done.scope.errors.iter().any(|err| {
                 matches!(err, blaze_surface::ScopeError::Macro { why: blaze_surface::Unresolved::NotFound, .. })
             })
         });
@@ -787,8 +779,7 @@ pub mod sub {
     static FILES_MIXED: Texts = Texts(&[&[("/dep1/lib.rs", DEP1)], &[("/dep2/lib.rs", DEP2)], &[("/user/lib.rs", MIXED)]]);
     static FILES_BOTH: Texts = Texts(&[&[("/dep1/lib.rs", DEP1)], &[("/dep2/lib.rs", DEP2)], &[("/user/lib.rs", BOTH_EXPANDED)]]);
 
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [
         input("dep1", "/dep1/lib.rs", &[]),
         input("dep2", "/dep2/lib.rs", &[]),
@@ -800,14 +791,14 @@ pub mod sub {
         let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
         for (i, c) in all.iter().enumerate() {
             assert!(c.notes.is_empty(), "{label} crate {i}: notes {:?}", c.notes);
-            for (m, done) in crate::resolve::by_item_key(&c.done, c.files.allocator()) {
-                assert!(done.scope.0.errors.is_empty(), "{label} crate {i} module {m:x} errors: {:?}", done.scope.0.errors);
+            for (m, done) in crate::resolve::by_item_key(&c.done) {
+                assert!(done.scope.errors.is_empty(), "{label} crate {i} module {m:x} errors: {:?}", done.scope.errors);
             }
         }
-        let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).unwrap_or_else(|e| panic!("names: {e:?}"));
-        let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(blaze_own::Arena::of(bump), n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+        let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
+        let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
         let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-        let read = RecordNames::new(&keys, Loaded(records), g);
+        let read = RecordNames::new(&keys, Loaded(records));
         let dep2_root = fresh.root(1);
         let user_root = fresh.root(2);
         let [want_dup, _] = macro_at(&fresh, &read, dep2_root, "dup");
@@ -817,9 +808,9 @@ pub mod sub {
         }
         let from_dep2 = Written { kind: PathKind::Plain, segments: &["sub", "FromDep2"] };
         let from_dep1 = Written { kind: PathKind::Plain, segments: &["sub", "FromDep1"] };
-        assert!(path(&fresh, user_root, Namespace::Types, from_dep2, g).is_ok(), "{label}: sub::FromDep2 must exist");
-        assert!(path(&read, user_root, Namespace::Types, from_dep2, g).is_ok(), "{label}: sub::FromDep2 must exist in records");
-        assert!(not_found(&path(&fresh, user_root, Namespace::Types, from_dep1, g)), "{label}: sub::FromDep1 must not exist");
+        assert!(path(&fresh, user_root, Namespace::Types, from_dep2).is_ok(), "{label}: sub::FromDep2 must exist");
+        assert!(path(&read, user_root, Namespace::Types, from_dep2).is_ok(), "{label}: sub::FromDep2 must exist in records");
+        assert!(not_found(&path(&fresh, user_root, Namespace::Types, from_dep1)), "{label}: sub::FromDep1 must not exist");
     }
 }
 
@@ -834,7 +825,7 @@ fn one_group_solve_after_child_edit_keeps_root_macro_expanded_macro_use() {
 
     struct WithGroups;
     impl Par for WithGroups {
-        fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut crate::GuardedVec<'_, T>) {
+        fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
             Serial.map(n, f, out);
         }
         fn names_groups(&self) -> bool {
@@ -842,7 +833,7 @@ fn one_group_solve_after_child_edit_keeps_root_macro_expanded_macro_use() {
         }
     }
 
-    struct MapRecords<'a>(&'a [crate::NameGroup<'a>]);
+    struct MapRecords<'a>(&'a [crate::NameGroup]);
     impl GroupRecords for MapRecords<'_> {
         fn group_of(&self, module: ItemKey) -> Option<GroupRef<'_>> {
             self.0.iter().find(|g| g.members.binary_search(&module).is_ok()).map(GroupRef::of)
@@ -873,8 +864,7 @@ dep_macro!(FromEditedSub);
     static FILES_BEFORE: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", USER_ROOT), ("/user/sub.rs", SUB_BEFORE)]]);
     static FILES_AFTER: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", USER_ROOT), ("/user/sub.rs", SUB_AFTER)]]);
 
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let dep_in = input("dep", "/dep/lib.rs", &[]);
     let user_in = input("user", "/user/lib.rs", &[("dep", 0)]);
     let inputs = [dep_in, user_in];
@@ -884,9 +874,9 @@ dep_macro!(FromEditedSub);
     let dep_record = aligned(&solved[0].record, bump);
     let user_names = solved[1].names;
     assert!(!user_names.tree_record.is_empty(), "expected tree_record to be populated");
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &[solved[0].names, user_names], g)
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &[solved[0].names, user_names])
         .unwrap_or_else(|e| panic!("names: {e:?}"));
-    let sub_key = path(&fresh, fresh.root(1), Namespace::Types, Written { kind: PathKind::Plain, segments: &["sub"] }, g)
+    let sub_key = path(&fresh, fresh.root(1), Namespace::Types, Written { kind: PathKind::Plain, segments: &["sub"] })
         .unwrap_or_else(|e| panic!("sub key: {e:?}"))
         .def
         .key;
@@ -918,7 +908,7 @@ pub mod sub;
     static FILES_ROOT_REMOVED: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", USER_ROOT_REMOVED), ("/user/sub.rs", SUB_BEFORE)]]);
     struct NoTreeAgain(core::sync::atomic::AtomicUsize);
     impl Par for NoTreeAgain {
-        fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut crate::GuardedVec<'_, T>) {
+        fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
             Serial.map(n, f, out);
         }
         fn names_part(&self, part: crate::task::NamesPart) {
@@ -936,7 +926,7 @@ pub mod sub;
     assert_eq!(no_tree_again.0.load(core::sync::atomic::Ordering::Relaxed), 0, "root-member solve must stay on from_tree_record fast path");
     assert!(!after_root_edit.tree.is_empty(), "root-member solve must return updated tree_record");
 
-    struct TwoRecords<'a>(&'a [crate::NameGroup<'a>], &'a [crate::NameGroup<'a>]);
+    struct TwoRecords<'a>(&'a [crate::NameGroup], &'a [crate::NameGroup]);
     impl GroupRecords for TwoRecords<'_> {
         fn group_of(&self, module: ItemKey) -> Option<GroupRef<'_>> {
             self.1.iter().chain(self.0.iter()).find(|g| g.members.binary_search(&module).is_ok()).map(GroupRef::of)
@@ -1007,8 +997,7 @@ if_hyper! {
     static FILES_OK: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", USER_OK)]]);
     static FILES_EXCLUDED: Texts = Texts(&[&[("/dep/lib.rs", DEP)], &[("/user/lib.rs", USER_EXCLUDED)]]);
 
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("dep", "/dep/lib.rs", &[]), input("user", "/user/lib.rs", &[("dep", 0)])];
 
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &FILES_OK, &Serial, &Ready::serial(WAIT), bump)
@@ -1016,19 +1005,19 @@ if_hyper! {
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
     for (i, c) in all.iter().enumerate() {
         assert!(c.notes.is_empty(), "crate {i}: notes {:?}", c.notes);
-        for (m, done) in crate::resolve::by_item_key(&c.done, c.files.allocator()) {
-            assert!(done.scope.0.errors.is_empty(), "crate {i} module {m:x} errors: {:?}", done.scope.0.errors);
+        for (m, done) in crate::resolve::by_item_key(&c.done) {
+            assert!(done.scope.errors.is_empty(), "crate {i} module {m:x} errors: {:?}", done.scope.errors);
         }
     }
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all, g).unwrap_or_else(|e| panic!("names: {e:?}"));
-    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(blaze_own::Arena::of(bump), n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
+    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-    let read = RecordNames::new(&keys, Loaded(records), g);
+    let read = RecordNames::new(&keys, Loaded(records));
     let user_root = fresh.root(1);
     for segments in [&["FromPi"][..], &["FromCafe"][..], &["sub", "FromSubPi"][..], &["sub", "FromSubCafe"][..]] {
         let w = Written { kind: PathKind::Plain, segments };
-        let a = path(&fresh, user_root, Namespace::Types, w, g);
-        let b = path(&read, user_root, Namespace::Types, w, g);
+        let a = path(&fresh, user_root, Namespace::Types, w);
+        let b = path(&read, user_root, Namespace::Types, w);
         assert!(a.is_ok() && a == b, "unicode {segments:?}: fresh {a:?}, records {b:?}");
     }
     for name in ["π", "café"] {
@@ -1043,7 +1032,7 @@ if_hyper! {
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &FILES_EXCLUDED, &Serial, &Ready::serial(WAIT), bump)
         .unwrap_or_else(|e| panic!("excluded unicode solve: {e:?}"));
     let has_unresolved = solved[1].names.done.values().any(|done| {
-        done.scope.0.errors.iter().any(|err| {
+        done.scope.errors.iter().any(|err| {
             matches!(err, blaze_surface::ScopeError::Macro { why: blaze_surface::Unresolved::NotFound, .. })
         })
     });

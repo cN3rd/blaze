@@ -27,10 +27,7 @@
 //! blaze-scope test an_impl_question_is_one_search`:
 //! `test tests::items_buckets::an_impl_question_is_one_search ... ok`.
 
-use blaze_own::blaze_int::idx;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use crate::guarded::GuardedVec;
-use blaze_own::Alloc;
 use blaze_surface::ItemKind;
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -42,6 +39,7 @@ use crate::items_record::buckets::{BucketKey, F_BUCKETS_COUNT, F_UNFILED_AT, Hea
 use crate::items_record::{ItemsRecord, ItemsRecordError, encode};
 use crate::resolve::{CrateInput, aligned};
 use crate::task::Serial;
+use alloc::vec::Vec;
 
 const WAIT: core::time::Duration = core::time::Duration::from_secs(60);
 const PATH: &str = "/k0/lib.rs";
@@ -90,13 +88,12 @@ static MORE_TEXTS: Texts = Texts(&MORE_CRATES);
 
 /// The record of the one crate whose file is `texts`'s, opened.
 fn record_of(texts: &'static Texts) -> (&'static [u8], ItemsRecord<'static>) {
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("k0", PATH, &[])];
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
     let names = solved[0].names;
-    let a = encode(names, g).unwrap_or_else(|e| panic!("encode: {e:?}"));
-    let b = encode(names, g).unwrap_or_else(|e| panic!("encode again: {e:?}"));
+    let a = encode(names).unwrap_or_else(|e| panic!("encode: {e:?}"));
+    let b = encode(names).unwrap_or_else(|e| panic!("encode again: {e:?}"));
     assert!(a == b, "the record encodes to different bytes twice");
     let bytes: &'static [u8] = aligned(&a, bump);
     (bytes, super::items_record::one_file(bytes, names.files[0].text, bump))
@@ -113,8 +110,8 @@ fn key_of(record: &ItemsRecord<'static>, kind: ItemKind, name: &str) -> ItemKey 
 
 /// The impls `key` answers: each with (its trait path as its row writes it, its self path,
 /// bare, blanket), in the bucket's order.
-fn asked(record: &ItemsRecord<'static>, key: &BucketKey) -> GuardedVec<'static, (Option<&'static str>, Option<&'static str>, bool, bool)> {
-    let mut out = GuardedVec::new_in(Alloc::global());
+fn asked(record: &ItemsRecord<'static>, key: &BucketKey) -> Vec<(Option<&'static str>, Option<&'static str>, bool, bool)> {
+    let mut out = Vec::new();
     for at in record.bucket(key).unwrap_or_else(|e| panic!("the bucket {key:?}: {e:?}")) {
         let it = record.bucket_impl(at).unwrap_or_else(|e| panic!("bucket row {at}: {e:?}"));
         let row = record.impl_at(it.row).unwrap_or_else(|e| panic!("impl row {}: {e:?}", it.row)).unwrap_or_else(|| panic!("no impl row {}", it.row));
@@ -126,14 +123,13 @@ fn asked(record: &ItemsRecord<'static>, key: &BucketKey) -> GuardedVec<'static, 
 
 /// `bytes` with the u32 at `at` set to `value`, aligned as a record is read.
 fn with_u32(bytes: &[u8], at: usize, value: u32) -> &'static [u8] {
-    let mut copy = GuardedVec::from_slice_in(bytes, Alloc::global());
+    let mut copy = <[_]>::to_vec(bytes);
     copy[at..at + 4].copy_from_slice(&value.to_le_bytes());
-    aligned(&copy, super::SyncFrame::leaked())
+    aligned(&copy, crate::tests::retained())
 }
 
 #[test]
 fn an_impl_question_is_one_search() {
-    let g = Alloc::global();
     let (bytes, record) = record_of(&TEXTS);
     let (t, u) = (key_of(&record, ItemKind::Trait, "T"), key_of(&record, ItemKind::Trait, "U"));
     let (s, e, generic) = (key_of(&record, ItemKind::Struct, "S"), key_of(&record, ItemKind::Enum, "E"), key_of(&record, ItemKind::Struct, "G"));
@@ -157,7 +153,7 @@ fn an_impl_question_is_one_search() {
     }
 
     // The two impls whose header names nothing as written: unfiled with why, never dropped.
-    let mut unfiled = GuardedVec::new_in(g);
+    let mut unfiled = Vec::new();
     let mut i = 0;
     while let Some((it, why)) = record.unfiled_at(i).unwrap_or_else(|e| panic!("unfiled row {i}: {e:?}")) {
         let row = record.impl_at(it.row).unwrap_or_else(|e| panic!("impl row {}: {e:?}", it.row)).unwrap_or_else(|| panic!("no impl row {}", it.row));
@@ -173,7 +169,7 @@ fn an_impl_question_is_one_search() {
     assert!(record.bucket_rows() == 8, "eight impls are filed under a bucket: {}", record.bucket_rows());
 
     // Each variant answers its enum and its index; a key that is no variant answers none.
-    let mut variants = GuardedVec::new_in(g);
+    let mut variants = Vec::new();
     let mut i = 0;
     while let Some(row) = record.variant_at(i).unwrap_or_else(|e| panic!("variant row {i}: {e:?}")) {
         variants.push(row);
@@ -184,7 +180,7 @@ fn an_impl_question_is_one_search() {
         assert!(*owner == e, "variant {variant:?} is of {owner:?}, the enum is {e:?}");
         assert!(matches!(record.variant_home(*variant), Ok(Some(home)) if home == (e, *index)), "variant {variant:?} by its key: {:?}", record.variant_home(*variant));
     }
-    let mut indices: GuardedVec<'_, u32> = GuardedVec::from_iter_in(variants.iter().map(|v| v.2), g);
+    let mut indices: Vec<u32> = Vec::from_iter(variants.iter().map(|v| v.2));
     indices.sort_unstable();
     assert!(indices[..] == [0, 1], "the variants' indices are their declaration order: {indices:?}");
     assert!(matches!(record.variant_home(s), Ok(None)), "a struct's key is no variant's: {:?}", record.variant_home(s));
@@ -193,25 +189,25 @@ fn an_impl_question_is_one_search() {
     let (_, more) = record_of(&MORE_TEXTS);
     let (t2, s2, h2) = (key_of(&more, ItemKind::Trait, "T"), key_of(&more, ItemKind::Struct, "S"), key_of(&more, ItemKind::Struct, "H"));
     assert!((t2, s2) == (t, s), "`T` and `S` keep their keys when an item is added after them");
-    let digest = |r: &ItemsRecord<'static>, key: BucketKey| r.bucket_digest(&key, g).unwrap_or_else(|e| panic!("the digest of {key:?}: {e:?}"));
+    let digest = |r: &ItemsRecord<'static>, key: BucketKey| r.bucket_digest(&key).unwrap_or_else(|e| panic!("the digest of {key:?}: {e:?}"));
     assert!(more.impls() == record.impls() + 1, "the second crate writes one more impl");
     assert!(digest(&more, BucketKey::of_trait(t, Head::Named(s))) == digest(&record, BucketKey::of_trait(t, Head::Named(s))), "an impl added for `H` moved the bucket (`T`, `S`)");
     assert!(digest(&more, BucketKey::of_trait(t, Head::Named(h2))) != digest(&record, BucketKey::of_trait(t, Head::Named(h2))), "an impl added for `H` did not move the bucket (`T`, `H`)");
     assert_eq!(
-        more.unfiled_digest(g).expect("edited unfiled digest"),
-        record.unfiled_digest(g).expect("base unfiled digest"),
+        more.unfiled_digest().expect("edited unfiled digest"),
+        record.unfiled_digest().expect("base unfiled digest"),
         "an impl filed under a bucket moved the unfiled list's digest"
     );
 
     // PLANTED BUG 1: the bucket table's last row withheld.
     let count = u32::try_from(record.bucket_rows()).expect("a count");
-    let planted = ItemsRecord::open(with_u32(bytes, 8 + 4 * F_BUCKETS_COUNT, count - 1), g);
+    let planted = ItemsRecord::open(with_u32(bytes, 8 + 4 * F_BUCKETS_COUNT, count - 1));
     assert!(matches!(planted, Err(ItemsRecordError::Short { what: "impl filings", .. })),
         "a missing negative impl must invalidate the record");
 
     // PLANTED BUG 2: an unfiled row's why is no reason.
-    let at = (u32::from_le_bytes(bytes[8 + 4 * F_UNFILED_AT..][..4].try_into().expect("four bytes")) as usize);
-    let planted = ItemsRecord::open(with_u32(bytes, at + 4, 200), g).unwrap_or_else(|e| panic!("open the second planted record: {e:?}"));
+    let at = u32::from_le_bytes(bytes[8 + 4 * F_UNFILED_AT..][..4].try_into().expect("four bytes")) as usize;
+    let planted = ItemsRecord::open(with_u32(bytes, at + 4, 200)).unwrap_or_else(|e| panic!("open the second planted record: {e:?}"));
     assert!(
         matches!(planted.unfiled_at(0), Err(ItemsRecordError::Byte { what: "why an impl is unfiled", byte: 200 })),
         "planted bug 2 (a why that is no reason) was not refused by name: {:?}",
@@ -275,14 +271,13 @@ fn prim_input(name: &'static str, root: &'static str, deps: &'static [(&'static 
 /// builtin `u64`" fails.
 #[test]
 fn a_builtin_self_outside_core_is_filed_at_the_builtin() {
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [prim_input("core", "/core/lib.rs", &[]), prim_input("dep", "/dep/lib.rs", &[]), prim_input("user", "/user/lib.rs", PRIM_DEPS)];
     let sys = Sysroot { core: Some(CrateId(0)), ..Sysroot::default() };
     let (solved, _) = resolve_by_records(&inputs, sys, &PRIM_TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
-    let a = encode(solved[2].names, g).unwrap_or_else(|e| panic!("encode: {e:?}"));
+    let a = encode(solved[2].names).unwrap_or_else(|e| panic!("encode: {e:?}"));
     let bytes: &'static [u8] = aligned(&a, bump);
-    let record = ItemsRecord::open(bytes, g).unwrap_or_else(|e| panic!("open: {e:?}"));
+    let record = ItemsRecord::open(bytes).unwrap_or_else(|e| panic!("open: {e:?}"));
     let tr = key_of(&record, ItemKind::Trait, "Tr");
     let local = key_of(&record, ItemKind::Struct, "u64");
     let builtin = builtin_type("u64").unwrap_or_else(|| panic!("`u64` is a builtin type")).key;
@@ -293,7 +288,7 @@ fn a_builtin_self_outside_core_is_filed_at_the_builtin() {
     let at_local = asked(&record, &BucketKey::of_trait(tr, Head::Named(local)));
     assert!(at_local.len() == 1 && at_local[0].1 == Some("u64"), "`own`'s impl at its struct `u64`: the index answers {at_local:?}");
 
-    let mut unfiled = GuardedVec::new_in(g);
+    let mut unfiled = Vec::new();
     let mut i = 0;
     while let Some((it, why)) = record.unfiled_at(i).unwrap_or_else(|e| panic!("unfiled row {i}: {e:?}")) {
         let row = record.impl_at(it.row).unwrap_or_else(|e| panic!("impl row {}: {e:?}", it.row)).unwrap_or_else(|| panic!("no impl row {}", it.row));

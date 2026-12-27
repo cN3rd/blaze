@@ -12,7 +12,6 @@ use std::string::String;
 use std::vec::Vec;
 
 use blaze_id::ItemKey;
-use crate::GuardedVec;
 
 use super::entry::{Texts, input};
 use crate::cells::names_on_demand;
@@ -26,7 +25,7 @@ const MODULES: usize = 300;
 struct Grouped;
 
 impl Par for Grouped {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -63,9 +62,8 @@ fn inputs() -> [CrateInput<'static>; 2] {
 
 #[test]
 fn names_on_demand_across_crates_solve_the_closure_of_what_the_root_reads() {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
     let texts = texts();
     let inputs = inputs();
     let whole = resolve_crates(&inputs, Sysroot::default(), texts, &Grouped, bump).unwrap_or_else(|e| panic!("the whole solve: {e}"));
@@ -97,7 +95,7 @@ fn names_on_demand_across_crates_solve_the_closure_of_what_the_root_reads() {
             todo.push(i);
         }
         if let Some(r) = dep.done.get(&t) {
-            crossing.extend(r.scope.0.globs.iter().map(|e| e.source.key));
+            crossing.extend(r.scope.globs.iter().map(|e| e.source.key));
         }
     }
     let mut want: BTreeSet<usize> = BTreeSet::new();
@@ -128,7 +126,7 @@ fn names_on_demand_across_crates_solve_the_closure_of_what_the_root_reads() {
     std::println!("NAMES ON DEMAND dep: {} one-group solves, {} walks", lazy.one_group_solves[0], lazy.walks[0]);
     assert_eq!(lazy.walks[0], 1, "dep was walked more than once: a one-group solve did not take the tree record");
     assert!(lazy.trees[0].map_or(false, |t| t == dep.tree_record), "the tree record the driver kept is not the whole solve's");
-    let by_first: BTreeMap<ItemKey, &crate::NameGroup<'_>> = dep.groups.iter().map(|g| (g.members[0], g)).collect();
+    let by_first: BTreeMap<ItemKey, &crate::NameGroup> = dep.groups.iter().map(|g| (g.members[0], g)).collect();
     for g in got.groups.iter() {
         let w = by_first[&g.members[0]];
         assert!(g.members[..] == w.members[..], "{}: other members than the whole solve's", path(&g.members[0]));
@@ -179,9 +177,8 @@ static ENUM_GLOB: Texts = Texts(&[&[("/dep/lib.rs", ENUM_GLOB_DEP)], &[("/app/li
 /// a glob's answer is recorded by), so the prediction is not met by accident.
 #[test]
 fn names_on_demand_a_glob_of_an_enum_outside_the_members_reads_the_tree_record() {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
+    let erased = crate::resolve::ScopeStorage::default();
+    let bump = &erased;
     let inputs = inputs();
     let whole = resolve_crates(&inputs, Sysroot::default(), &ENUM_GLOB, &Grouped, bump).unwrap_or_else(|e| panic!("the whole solve: {e}"));
     let dep = whole.krate(0);
@@ -199,7 +196,7 @@ fn names_on_demand_a_glob_of_an_enum_outside_the_members_reads_the_tree_record()
     std::println!("NAMES ON DEMAND enum glob: {} groups solved of {}; counts: {}", got.groups.len(), dep.groups.len(), lazy.counts);
     assert!(got.holds(b) && got.holds(c), "b's and c's groups were not both solved");
     assert!(!got.holds(m0) && !got.holds(m1), "a group outside the closure was solved");
-    let by_first: BTreeMap<ItemKey, &crate::NameGroup<'_>> = dep.groups.iter().map(|g| (g.members[0], g)).collect();
+    let by_first: BTreeMap<ItemKey, &crate::NameGroup> = dep.groups.iter().map(|g| (g.members[0], g)).collect();
     for g in got.groups.iter() {
         let w = by_first[&g.members[0]];
         let p = dep.path_of(g.members[0]).unwrap_or("?");

@@ -9,7 +9,6 @@
 //! a walk that did not name `added` consulted no moved cell. The control: the same oracle over
 //! logs with the binding cells dropped (a `get` not logged) is caught.
 
-use blaze_own::cap::VecInCompat;
 use std::format;
 use std::vec::Vec;
 
@@ -105,16 +104,15 @@ fn trait_queries_report_the_layer_of_an_unheld_scope() {
         input("user", "/user/lib.rs", &[("k0", 0)]),
     ];
     let sys = Sysroot { core: Some(CrateId(1)), ..Sysroot::default() };
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let (solved, _) = resolve_by_records(&inputs, sys, &TEXTS, &Serial, &Ready::serial(WAIT), bump)
         .unwrap_or_else(|e| panic!("solve: {e:?}"));
     let keys: Vec<CrateItemKey> = solved.iter().map(|s| s.names.key).collect();
     let bytes: Vec<&'static [u8]> = solved.iter().map(|s| {
         assert!(s.names.notes.is_empty(), "{:?}", s.names.notes);
-        aligned(&encode(blaze_own::Arena::of(bump), s.names).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)
+        aligned(&encode(s.names).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)
     }).collect();
-    let all = RecordNames::new(&keys, Loaded(bytes.clone()), g);
+    let all = RecordNames::new(&keys, Loaded(bytes.clone()));
     let Some(k0) = all.try_record(0).unwrap_or_else(|e| panic!("open k0: {e:?}")) else { panic!("missing k0") };
     let a = k0.scope(k0.root_module()).unwrap_or_else(|| panic!("missing root")).get(Namespace::Types, "a").unwrap_or_else(|| panic!("missing a")).def.key;
     let t = k0.scope(a).unwrap_or_else(|| panic!("missing a")).get(Namespace::Types, "T").unwrap_or_else(|| panic!("missing T")).def.key;
@@ -122,28 +120,28 @@ fn trait_queries_report_the_layer_of_an_unheld_scope() {
     let module = user.root_module();
     let both = user.scope(module).unwrap_or_else(|| panic!("missing user root")).get(Namespace::Types, "both").unwrap_or_else(|| panic!("missing both")).def.key;
     let prelude = user.crate_root().head().prelude.unwrap_or_else(|| panic!("missing core::prelude::rust_2021"));
-    assert_eq!(&traits_in_scope::<&str, _>(&all, module, g).unwrap_or_else(|e| panic!("prelude traits: {e:?}"))[..], &[t]);
-    assert_eq!(&traits_exported_for::<&str, _>(&all, prelude, module, g).unwrap_or_else(|e| panic!("glob traits: {e:?}"))[..], &[t]);
-    assert_eq!(&traits_exported_for::<&str, _>(&all, a, module, g).unwrap_or_else(|e| panic!("foreign glob: {e:?}"))[..], &[t]);
-    assert_eq!(traits_exported_for::<&str, _>(&all, a, k0.root_module(), g).unwrap_or_else(|e| panic!("same crate: {e:?}")).len(), 2);
+    assert_eq!(&traits_in_scope::<&str, _>(&all, module).unwrap_or_else(|e| panic!("prelude traits: {e:?}"))[..], &[t]);
+    assert_eq!(&traits_exported_for::<&str, _>(&all, prelude, module).unwrap_or_else(|e| panic!("glob traits: {e:?}"))[..], &[t]);
+    assert_eq!(&traits_exported_for::<&str, _>(&all, a, module).unwrap_or_else(|e| panic!("foreign glob: {e:?}"))[..], &[t]);
+    assert_eq!(traits_exported_for::<&str, _>(&all, a, k0.root_module()).unwrap_or_else(|e| panic!("same crate: {e:?}")).len(), 2);
 
     let missing = |origin: ItemKey, target: ItemKey, layer: Unheld| {
         Some(PathError { module: origin, at: 0, why: Why::NotRead { module: target, layer } })
     };
-    let without_k0 = RecordNames::new(&keys[1..], Loaded(bytes[1..].to_vec()), g);
+    let without_k0 = RecordNames::new(&keys[1..], Loaded(bytes[1..].to_vec()));
     let glob = missing(prelude, a, Unheld::Glob);
-    assert_eq!(traits_in_scope::<&str, _>(&without_k0, prelude, g).err(), glob);
-    assert_eq!(traits_exported_for::<&str, _>(&without_k0, prelude, module, g).err(), missing(module, a, Unheld::Glob));
+    assert_eq!(traits_in_scope::<&str, _>(&without_k0, prelude).err(), glob);
+    assert_eq!(traits_exported_for::<&str, _>(&without_k0, prelude, module).err(), missing(module, a, Unheld::Glob));
     // Reached via both a local glob and the prelude: local glob takes precedence.
-    assert_eq!(traits_in_scope::<&str, _>(&without_k0, both, g).err(), missing(both, a, Unheld::Glob));
+    assert_eq!(traits_in_scope::<&str, _>(&without_k0, both).err(), missing(both, a, Unheld::Glob));
 
-    let user_only = RecordNames::new(&keys[2..], Loaded(bytes[2..].to_vec()), g);
+    let user_only = RecordNames::new(&keys[2..], Loaded(bytes[2..].to_vec()));
     for (world, target) in [(&user_only, prelude), (&without_k0, a)] {
-        assert_eq!(traits_in_scope::<&str, _>(world, module, g).err(), missing(module, target, Unheld::Prelude { builtin: None }));
-        assert!(traits_exported_for::<&str, _>(world, module, both, g).unwrap_or_else(|e| panic!("no re-export of the prelude: {e:?}")).is_empty());
+        assert_eq!(traits_in_scope::<&str, _>(world, module).err(), missing(module, target, Unheld::Prelude { builtin: None }));
+        assert!(traits_exported_for::<&str, _>(world, module, both).unwrap_or_else(|e| panic!("no re-export of the prelude: {e:?}")).is_empty());
     }
-    assert_eq!(traits_in_scope::<&str, _>(&user_only, prelude, g).err(), missing(prelude, prelude, Unheld::Step));
-    assert_eq!(traits_exported_for::<&str, _>(&user_only, prelude, module, g).err(), missing(module, prelude, Unheld::Step));
+    assert_eq!(traits_in_scope::<&str, _>(&user_only, prelude).err(), missing(prelude, prelude, Unheld::Step));
+    assert_eq!(traits_exported_for::<&str, _>(&user_only, prelude, module).err(), missing(module, prelude, Unheld::Step));
 }
 
 /// One side of the edit: each crate's names record, opened, and its cell table; and the
@@ -157,24 +155,23 @@ pub(super) struct Side {
 }
 
 impl Side {
-    pub(super) fn solve(texts: &'static Texts) -> Side {
-        let bump = super::SyncFrame::leaked();
-        let g = bump.alloc();
+    pub(super) fn solve(texts: &Texts) -> Side {
+        let bump = crate::tests::retained();
         let inputs = [input("k0", "/k0/lib.rs", &[]), input("k1", "/k1/lib.rs", &[("k0", 0)])];
         let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
         let mut side = Side { bytes: Vec::new(), keys: Vec::new(), tables: Vec::new(), with_items: Vec::new(), items: Vec::new() };
         for (i, s) in solved.iter().enumerate() {
             assert!(s.names.notes.is_empty(), "crate {i}: notes {:?}", s.names.notes);
-            let bytes = aligned(&encode(blaze_own::Arena::of(bump), s.names).unwrap_or_else(|e| panic!("encode: {e:?}")), bump);
+            let bytes = aligned(&encode(s.names).unwrap_or_else(|e| panic!("encode: {e:?}")), bump);
             let record = side.record_of(bytes);
-            side.tables.push(table(&record, None, &[], g).unwrap_or_else(|e| panic!("crate {i}'s cell table: {e:?}")).to_vec());
-            let items_bytes = aligned(&items_encode(s.names, g).unwrap_or_else(|e| panic!("items encode: {e:?}")), bump);
+            side.tables.push(table(&record, None, &[]).unwrap_or_else(|e| panic!("crate {i}'s cell table: {e:?}")).to_vec());
+            let items_bytes = aligned(&items_encode(s.names).unwrap_or_else(|e| panic!("items encode: {e:?}")), bump);
             let text: &'static str = texts.0[i][0].1;
             let items = super::items_record::one_file(items_bytes, text, bump);
             side.items.push(items_bytes);
             let wholes = [(Section::Items, items_bytes)];
             let read = move |of: TextOf<'_>| -> Option<&'static str> { matches!(of, TextOf::File { index: 0, .. }).then_some(text) };
-            let cells = table(&record, Some((&items, &read)), &wholes, g).unwrap_or_else(|e| panic!("crate {i}'s items cells: {e:?}"));
+            let cells = table(&record, Some((&items, &read)), &wholes).unwrap_or_else(|e| panic!("crate {i}'s items cells: {e:?}"));
             if texts.0[i].len() == 1 {
                 let direct = crate::names_cells::crate_table(s.names, bytes, items_bytes, &wholes, bump).unwrap_or_else(|e| panic!("solved cells: {e:?}"));
                 assert_eq!(direct[..], cells[..], "crate {i}'s solved outline and FileItems yield different cells");
@@ -248,9 +245,8 @@ pub(super) fn family() -> Vec<(PathKind, Vec<&'static str>)> {
 /// and the record, and how many walks consulted a moved cell. `drop_bindings`: the control,
 /// the logs' binding cells left out.
 fn judge(before: &Side, after: &Side, drop_bindings: bool) -> (Vec<std::string::String>, Vec<std::string::String>, usize, usize) {
-    let g = blaze_own::testing::heap().alloc();
-    let world_before = RecordNames::new(&before.keys, Loaded(before.bytes.clone()), g);
-    let world_after = RecordNames::new(&after.keys, Loaded(after.bytes.clone()), g);
+    let world_before = RecordNames::new(&before.keys, Loaded(before.bytes.clone()));
+    let world_after = RecordNames::new(&after.keys, Loaded(after.bytes.clone()));
     let (mut unsound, mut disagree, mut dirtied, mut walks) = (Vec::new(), Vec::new(), 0, 0);
     for krate in 0..before.keys.len() {
         let modules: Vec<ItemKey> = before.record(krate).modules().collect();
@@ -259,11 +255,11 @@ fn judge(before: &Side, after: &Side, drop_bindings: bool) -> (Vec<std::string::
                 for ns in [Namespace::Types, Namespace::Values] {
                     walks += 1;
                     let written = Written { kind, segments: &segments };
-                    let log = Log::new(g);
+                    let log = Log::new();
                     let logged = Logged { world: &world_before, log: &log };
-                    let was = path(&logged, module, ns, written, g);
-                    let now = path(&world_after, module, ns, written, g);
-                    let cells = log.cells(g);
+                    let was = path(&logged, module, ns, written);
+                    let now = path(&world_after, module, ns, written);
+                    let cells = log.cells();
                     let mut any_moved = false;
                     for (key, cell) in cells.iter() {
                         if drop_bindings && matches!(cell, NameCell::Binding { .. }) {
@@ -292,9 +288,8 @@ fn a_private_fn_added_moves_its_own_binding_cell_alone() -> Result<(), CellsErro
     let (before, after) = (Side::solve(&BEFORE), Side::solve(&AFTER));
     assert_eq!(before.keys, after.keys, "the crates' keys moved with a private fn");
     let a = {
-        let g = blaze_own::testing::heap().alloc();
         let root = before.record(0).root_module();
-        let found = path(&before.record(0), root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["a"] }, g);
+        let found = path(&before.record(0), root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["a"] });
         found.unwrap_or_else(|e| panic!("resolve name: {e:?}")).whole(1).unwrap_or_else(|| panic!("k0 has no module `a`: {found:?}")).key
     };
     let added = NameCell::Binding { module: a, name: cell_key(Namespace::Values, "added") }.key();
@@ -310,13 +305,12 @@ fn a_private_fn_added_moves_its_own_binding_cell_alone() -> Result<(), CellsErro
 
     // The items cells: the new item's row and the coarse whole section; no other item's row
     // (an item's place is not its cell).
-    let z = path(&after.record(0), a, Namespace::Values, Written { kind: PathKind::Plain, segments: &["added"] }, blaze_own::testing::heap().alloc());
+    let z = path(&after.record(0), a, Namespace::Values, Written { kind: PathKind::Plain, segments: &["added"] });
     let z = z.unwrap_or_else(|e| panic!("resolve name: {e:?}")).whole(1).unwrap_or_else(|| panic!("`added` does not resolve in `a`: {z:?}")).key;
     // `mod a { .. }` as an item of the items record: its row's key, not its scope's.
     let a_item = {
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).unwrap_or_else(|e| panic!("frame: {e:?}"));
-        let erased = blaze_own::Erased::new(&frame);
-        let items = super::items_record::one_file(after.items[0], K0_ADDED, erased.bump());
+        let erased = crate::resolve::ScopeStorage::default();
+        let items = super::items_record::one_file(after.items[0], K0_ADDED, &erased);
         (0..items.items()).filter_map(|i| items.item_at(i).unwrap_or_else(|e| panic!("read item row: {e:?}"))).find(|row| row.kind == ItemKind::Module && row.name == Some("a")).map(|row| row.key)
     };
     let a_item = a_item.unwrap_or_else(|| panic!("k0's items record has no row of `mod a`"));
@@ -329,9 +323,8 @@ fn a_private_fn_added_moves_its_own_binding_cell_alone() -> Result<(), CellsErro
     std::println!("NAMES CELLS: with the items record, {} cell(s) of k0 moved (floor 4: the binding, the item row, its prefix's beginning, the whole section)", items_moved.len());
     assert!(!items_moved.contains(&NameCell::Item { key: a_item }.key()), "the row of `mod a` moved with an item added inside it");
     let mut candidates: Vec<(std::string::String, [u8; 16])> = std::vec![("Item(added)".into(), NameCell::Item { key: z }.key()), ("Beginning(added)".into(), NameCell::Beginning { first: first_16(z) }.key())];
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).unwrap_or_else(|e| panic!("frame: {e:?}"));
-    let erased = blaze_own::Erased::new(&frame);
-    let items_after = super::items_record::one_file(after.items[0], K0_ADDED, erased.bump());
+    let erased = crate::resolve::ScopeStorage::default();
+    let items_after = super::items_record::one_file(after.items[0], K0_ADDED, &erased);
     for i in 0..items_after.items() {
         if let Ok(Some(row)) = items_after.item_at(i) {
             candidates.push((format!("Item({:?} {:?})", row.kind, row.name), NameCell::Item { key: row.key }.key()));
@@ -452,7 +445,7 @@ static MEMBERS: Texts = Texts(&[&[("/k0/lib.rs", K0_MEMBERS)], &[("/k1/lib.rs", 
 #[test]
 fn the_items_search_cells_agree_with_the_record() {
     let side = Side::solve(&MEMBERS);
-    let bump = super::SyncFrame::leaked();
+    let bump = crate::tests::retained();
     let (mut members, mut variants, mut beginnings, mut absent) = (0usize, 0usize, 0usize, 0usize);
     for krate in 0..side.keys.len() {
         let text: &'static str = MEMBERS.0[krate][0].1;
@@ -541,14 +534,13 @@ static FOREIGN_AFTER: Texts = Texts(&[&[("/k0/lib.rs", FOREIGN_EDITED)]]);
 
 /// One crate solved: its names record's bytes and its items record's bytes.
 fn foreign_side(texts: &'static Texts) -> (&'static [u8], &'static [u8]) {
-    let bump = super::SyncFrame::leaked();
-    let g = bump.alloc();
+    let bump = crate::tests::retained();
     let inputs = [input("k0", "/k0/lib.rs", &[])];
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
     let s = &solved[0];
     assert!(s.names.notes.is_empty(), "notes {:?}", s.names.notes);
-    let names = aligned(&encode(blaze_own::Arena::of(bump), s.names).unwrap_or_else(|e| panic!("encode: {e:?}")), bump);
-    let items = aligned(&items_encode(s.names, g).unwrap_or_else(|e| panic!("items encode: {e:?}")), bump);
+    let names = aligned(&encode(s.names).unwrap_or_else(|e| panic!("encode: {e:?}")), bump);
+    let items = aligned(&items_encode(s.names).unwrap_or_else(|e| panic!("items encode: {e:?}")), bump);
     (names, items)
 }
 
@@ -580,7 +572,7 @@ fn foreign_rows(items: &ItemsRecord<'static>) -> Vec<(&'static str, ItemKey, boo
 /// "C" for every block fails (c); an `Item` digest that left the field out fails (e).
 #[test]
 fn a_foreign_items_block_abi_is_in_its_row() {
-    let g = super::SyncFrame::leaked();
+    let g = crate::tests::retained();
     let (names_before, items_before) = foreign_side(&FOREIGN_BEFORE);
     let (names_after, items_after) = foreign_side(&FOREIGN_AFTER);
     let before = super::items_record::one_file(items_before, FOREIGN, g);
@@ -661,7 +653,7 @@ pub fn own() {}
     static T_BEFORE: Texts = Texts(&[&[("/k0/lib.rs", BEFORE)]]);
     static T_AFTER: Texts = Texts(&[&[("/k0/lib.rs", AFTER)]]);
 
-    let g = super::SyncFrame::leaked();
+    let g = crate::tests::retained();
     let (names_before, items_before) = foreign_side(&T_BEFORE);
     let (names_after, items_after) = foreign_side(&T_AFTER);
     let before = super::items_record::one_file(items_before, BEFORE, g);
@@ -725,9 +717,8 @@ fn impl_rows_and_files_cells_stand_on_private_fn_and_move_on_own_change() {
 
     let lookup = |side: &Side, cell: NameCell| -> Option<ContentId> {
         let table_val = seen_in(&side.with_items[0], cell.key()).unwrap_or_else(|e| panic!("seen_in: {e:?}"));
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Nameres).unwrap_or_else(|e| panic!("frame: {e:?}"));
-        let erased = blaze_own::Erased::new(&frame);
-        let items = super::items_record::one_file(side.items[0], "", erased.bump());
+        let erased = crate::resolve::ScopeStorage::default();
+        let items = super::items_record::one_file(side.items[0], "", &erased);
         let record = side.record(0);
         let read = |_: TextOf<'_>| -> Option<&str> { None };
         let wholes = [(Section::Items, side.items[0])];
@@ -760,16 +751,15 @@ fn extension_attributes_leave_cfg_atoms_cell_unchanged() {
 
     let lookup = |src: &'static str, cell_of: &dyn Fn([u8; 8]) -> NameCell| -> Option<ContentId> {
         let solved = super::items_record::solve_one(src, None);
-        let bump = super::SyncFrame::leaked();
-        let g = bump.alloc();
-        let names_bytes = aligned(&encode(blaze_own::Arena::of(bump), solved).unwrap_or_else(|e| panic!("encode names: {e:?}")), bump);
-        let items_bytes = aligned(&items_encode(solved, g).unwrap_or_else(|e| panic!("encode items: {e:?}")), bump);
+        let bump = crate::tests::retained();
+        let names_bytes = aligned(&encode(solved).unwrap_or_else(|e| panic!("encode names: {e:?}")), bump);
+        let items_bytes = aligned(&items_encode(solved).unwrap_or_else(|e| panic!("encode items: {e:?}")), bump);
         let wholes = [(Section::Items, items_bytes)];
         let tbl = crate::names_cells::crate_table(solved, names_bytes, items_bytes, &wholes, bump).unwrap_or_else(|e| panic!("crate_table: {e:?}"));
         let cell = cell_of(solved.key.prefix());
         let table_val = seen_in(&tbl, cell.key()).unwrap_or_else(|e| panic!("seen_in: {e:?}"));
         let record = NamesRecord::open(Verified::check(names_bytes).unwrap_or_else(|e| panic!("verify names: {e:?}")));
-        let mut items = crate::items_record::ItemsRecord::open(items_bytes, g).unwrap_or_else(|e| panic!("open items: {e:?}"));
+        let mut items = crate::items_record::ItemsRecord::open(items_bytes).unwrap_or_else(|e| panic!("open items: {e:?}"));
         items.use_solved_texts(solved, bump);
         let read = |of: TextOf<'_>| -> Option<&str> {
             match of {
@@ -803,16 +793,15 @@ fn exports_cell_is_absent_without_exports_and_moves_only_on_exported_fns() {
 
     let lookup = |src: &'static str| -> Option<ContentId> {
         let solved = super::items_record::solve_one(src, None);
-        let bump = super::SyncFrame::leaked();
-        let g = bump.alloc();
-        let names_bytes = aligned(&encode(blaze_own::Arena::of(bump), solved).unwrap_or_else(|e| panic!("encode names: {e:?}")), bump);
-        let items_bytes = aligned(&items_encode(solved, g).unwrap_or_else(|e| panic!("encode items: {e:?}")), bump);
+        let bump = crate::tests::retained();
+        let names_bytes = aligned(&encode(solved).unwrap_or_else(|e| panic!("encode names: {e:?}")), bump);
+        let items_bytes = aligned(&items_encode(solved).unwrap_or_else(|e| panic!("encode items: {e:?}")), bump);
         let wholes = [(Section::Items, items_bytes)];
         let tbl = crate::names_cells::crate_table(solved, names_bytes, items_bytes, &wholes, bump).unwrap_or_else(|e| panic!("crate_table: {e:?}"));
         let cell = NameCell::Exports { krate: solved.key.prefix() };
         let table_val = seen_in(&tbl, cell.key()).unwrap_or_else(|e| panic!("seen_in: {e:?}"));
         let record = NamesRecord::open(Verified::check(names_bytes).unwrap_or_else(|e| panic!("verify names: {e:?}")));
-        let mut items = crate::items_record::ItemsRecord::open(items_bytes, g).unwrap_or_else(|e| panic!("open items: {e:?}"));
+        let mut items = crate::items_record::ItemsRecord::open(items_bytes).unwrap_or_else(|e| panic!("open items: {e:?}"));
         items.use_solved_texts(solved, bump);
         let read = |of: TextOf<'_>| -> Option<&str> {
             match of {
@@ -841,7 +830,7 @@ fn wasm_import_module_flag_is_recorded_and_moves_item_cell() {
     static T_PLAIN: Texts = Texts(&[&[("/k0/lib.rs", PLAIN)]]);
     static T_WASM: Texts = Texts(&[&[("/k0/lib.rs", WASM_IMP)]]);
 
-    let g = super::SyncFrame::leaked();
+    let g = crate::tests::retained();
     let (names_plain, items_plain) = foreign_side(&T_PLAIN);
     let (names_wasm, items_wasm) = foreign_side(&T_WASM);
     let rec_plain = super::items_record::one_file(items_plain, PLAIN, g);
@@ -975,8 +964,7 @@ pub mod g {
 
     impl World4 {
         fn solve(texts: &'static Texts) -> Self {
-            let bump = super::SyncFrame::leaked();
-            let g = bump.alloc();
+            let bump = crate::tests::retained();
             let inputs = [
                 input("k_data", "/k_data/lib.rs", &[]),
                 input("bstd", "/bstd/lib.rs", &[("k_data", 0)]),
@@ -990,14 +978,14 @@ pub mod g {
             let mut tables = Vec::new();
             for (i, s) in solved.iter().enumerate() {
                 assert!(s.names.notes.is_empty(), "crate {i}: notes {:?}", s.names.notes);
-                let rec_bytes = aligned(&encode(blaze_own::Arena::of(bump), s.names).unwrap_or_else(|e| panic!("encode: {e:?}")), bump);
+                let rec_bytes = aligned(&encode(s.names).unwrap_or_else(|e| panic!("encode: {e:?}")), bump);
                 let record = NamesRecord::open(Verified::check(rec_bytes).unwrap_or_else(|e| panic!("check: {e:?}")));
-                tables.push(table(&record, None, &[], g).unwrap_or_else(|e| panic!("table: {e:?}")).to_vec());
+                tables.push(table(&record, None, &[]).unwrap_or_else(|e| panic!("table: {e:?}")).to_vec());
                 keys.push(s.names.key);
                 bytes.push(rec_bytes);
             }
-            let explicit_dep_modules = solved[2].dep_module_reads(g).to_vec();
-            let explicit_dep_exports = solved[2].dep_export_reads(g).to_vec();
+            let explicit_dep_modules = solved[2].dep_module_reads().to_vec();
+            let explicit_dep_exports = solved[2].dep_export_reads().to_vec();
             World4 { bytes, keys, tables, explicit_dep_modules, explicit_dep_exports }
         }
 
@@ -1017,19 +1005,18 @@ pub mod g {
     let with_shadow = World4::solve(&WITH_SHADOW_TEXTS);
     let with_trait = World4::solve(&WITH_TRAIT_TEXTS);
 
-    let g = blaze_own::testing::heap().alloc();
     let bstd_root = before.record(1).root_module();
     let bstd_prefix = before.keys[1].prefix();
     let explicit_root = before.record(2).root_module();
     let glob_mod = {
         let glob_root = before.record(3).root_module();
-        path(&before.record(3), glob_root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["g"] }, g)
+        path(&before.record(3), glob_root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["g"] })
             .unwrap_or_else(|e| panic!("glob mod `g`: {e:?}"))
             .whole(1)
             .unwrap_or_else(|| panic!("missing whole `g`"))
             .key
     };
-    let bstd_mem = path(&before.record(1), bstd_root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["mem"] }, g)
+    let bstd_mem = path(&before.record(1), bstd_root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["mem"] })
         .unwrap_or_else(|e| panic!("bstd::mem: {e:?}"))
         .whole(1)
         .unwrap_or_else(|| panic!("missing whole mem"))
@@ -1038,18 +1025,17 @@ pub mod g {
     // 1. Explicit `bstd::mem::Alloc` walk logs ONLY per-symbol `Binding` cells on `bstd`
     //    (NEVER `NameCell::Module { bstd_root }`) and ZERO logged cells move across
     //    `pub mod pointer;` -> `pub use k_data::pointer;`.
-    let world_before = RecordNames::new(&before.keys, Loaded(before.bytes.clone()), g);
-    let log_mem = Log::new(g);
+    let world_before = RecordNames::new(&before.keys, Loaded(before.bytes.clone()));
+    let log_mem = Log::new();
     let logged_before = Logged { world: &world_before, log: &log_mem };
     let mem_res = path(
         &logged_before,
         explicit_root,
         Namespace::Types,
         Written { kind: PathKind::Plain, segments: &["bstd", "mem", "Alloc"] },
-        g,
     );
     assert!(mem_res.is_ok(), "bstd::mem::Alloc must resolve: {mem_res:?}");
-    let mem_cells = log_mem.cells(g);
+    let mem_cells = log_mem.cells();
     assert!(
         mem_cells.iter().any(|(_, c)| *c == NameCell::Binding { module: bstd_root, name: cell_key(Namespace::Types, "mem") }),
         "explicit walk must log per-symbol Binding(bstd_root, mem)"
@@ -1104,17 +1090,16 @@ pub mod g {
     );
 
     // 3. Rule 21 soundness: referencing `bstd::pointer::Ptr` DOES invalidate on the move.
-    let log_ptr = Log::new(g);
+    let log_ptr = Log::new();
     let logged_ptr = Logged { world: &world_before, log: &log_ptr };
     let ptr_res = path(
         &logged_ptr,
         explicit_root,
         Namespace::Types,
         Written { kind: PathKind::Plain, segments: &["bstd", "pointer", "Ptr"] },
-        g,
     );
     assert!(ptr_res.is_ok(), "bstd::pointer::Ptr must resolve: {ptr_res:?}");
-    let ptr_cells = log_ptr.cells(g);
+    let ptr_cells = log_ptr.cells();
     assert!(
         ptr_cells.iter().any(|(_, c)| before.seen(*c) != after.seen(*c)),
         "moving `pub mod pointer;` -> `pub use k_data::pointer;` MUST invalidate a reader of `bstd::pointer::Ptr`"
@@ -1123,14 +1108,14 @@ pub mod g {
     // 4. Rule 21 soundness (glob shadowing): looking up `Shadowed` in `glob_user` (`use bstd::*;`)
     //    fails before and succeeds once `bstd` adds `pub struct Shadowed;` — at least one logged
     //    cell (`Binding(bstd_root, Shadowed)`) MUST move.
-    let world_after = RecordNames::new(&after.keys, Loaded(after.bytes.clone()), g);
-    let world_shadow = RecordNames::new(&with_shadow.keys, Loaded(with_shadow.bytes.clone()), g);
-    let log_shadow = Log::new(g);
+    let world_after = RecordNames::new(&after.keys, Loaded(after.bytes.clone()));
+    let world_shadow = RecordNames::new(&with_shadow.keys, Loaded(with_shadow.bytes.clone()));
+    let log_shadow = Log::new();
     let logged_after = Logged { world: &world_after, log: &log_shadow };
-    let before_shadow = path(&logged_after, glob_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Shadowed"] }, g);
-    let after_shadow = path(&world_shadow, glob_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Shadowed"] }, g);
+    let before_shadow = path(&logged_after, glob_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Shadowed"] });
+    let after_shadow = path(&world_shadow, glob_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Shadowed"] });
     assert!(before_shadow.is_err() && after_shadow.is_ok(), "adding Shadowed to globbed bstd must change resolution");
-    let shadow_cells = log_shadow.cells(g);
+    let shadow_cells = log_shadow.cells();
     assert!(
         shadow_cells.iter().any(|(_, c)| after.seen(*c) != with_shadow.seen(*c)),
         "adding a shadowing item to globbed bstd MUST move a logged cell"
@@ -1140,13 +1125,13 @@ pub mod g {
     //    looking up `FromExtraGlob` in `glob_user` misses before `pub use k_data::*;` and hits
     //    after. `LoggedScope::globs()` MUST log `NameCell::Module { bstd_root }`, which moves;
     //    dropping `NameCell::Module` (planted bug) misses the invalidation completely!
-    let world_glob = RecordNames::new(&with_glob.keys, Loaded(with_glob.bytes.clone()), g);
-    let log_glob = Log::new(g);
+    let world_glob = RecordNames::new(&with_glob.keys, Loaded(with_glob.bytes.clone()));
+    let log_glob = Log::new();
     let logged_glob = Logged { world: &world_after, log: &log_glob };
-    let before_glob = path(&logged_glob, glob_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromExtraGlob"] }, g);
-    let after_glob = path(&world_glob, glob_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromExtraGlob"] }, g);
+    let before_glob = path(&logged_glob, glob_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromExtraGlob"] });
+    let after_glob = path(&world_glob, glob_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromExtraGlob"] });
     assert!(before_glob.is_err() && after_glob.is_ok(), "adding `pub use k_data::*;` to bstd must change resolution");
-    let glob_cells = log_glob.cells(g);
+    let glob_cells = log_glob.cells();
     assert!(
         glob_cells.iter().any(|(_, c)| *c == NameCell::Module { module: bstd_root }),
         "miss falling through to globs MUST log NameCell::Module(bstd_root)"
@@ -1167,10 +1152,10 @@ pub mod g {
     // 6. Rule 21 soundness (trait addition in globbed module): `traits_in_scope(glob_mod)` calls
     //    `each_trait` / `globs` on `bstd_root`, logging `NameCell::Module { bstd_root }`, which
     //    moves when `pub trait AddedTrait {}` is added to `bstd`.
-    let log_traits = Log::new(g);
+    let log_traits = Log::new();
     let logged_traits = Logged { world: &world_after, log: &log_traits };
-    let _ = crate::names::traits_in_scope::<&str, _>(&logged_traits, glob_mod, g).unwrap_or_else(|e| panic!("traits_in_scope: {e:?}"));
-    let trait_cells = log_traits.cells(g);
+    let _ = crate::names::traits_in_scope::<&str, _>(&logged_traits, glob_mod).unwrap_or_else(|e| panic!("traits_in_scope: {e:?}"));
+    let trait_cells = log_traits.cells();
     assert!(
         trait_cells.iter().any(|(_, c)| *c == NameCell::Module { module: bstd_root }),
         "traits_in_scope over `use bstd::*;` MUST log NameCell::Module(bstd_root)"
@@ -1182,19 +1167,18 @@ pub mod g {
 }
 
 /// Probe both generations' keys, so a lost tombstone cannot pass a present-only walk.
-fn check_generation(dir: &CellDirectory<'_>, root: DirectoryRoot, flat: &[u8], other: &[u8]) -> Result<(), CellsError> {
-    let alloc = blaze_own::testing::heap().alloc();
-    assert_eq!(&dir.write_flat_rows(root, alloc)?[..], flat);
-    let encoded = dir.encode_at(root, alloc)?;
+fn check_generation(dir: &CellDirectory, root: DirectoryRoot, flat: &[u8], other: &[u8]) -> Result<(), CellsError> {
+    assert_eq!(&dir.write_flat_rows(root)?[..], flat);
+    let encoded = dir.encode_at(root)?;
     let verified = VerifiedDirectory::check(&encoded)?;
-    assert_eq!(blaze_own::blaze_int::idx(verified.rows()), flat.len() / TABLE_ROW);
+    assert_eq!(verified.rows() as usize, flat.len() / TABLE_ROW);
     let checked = crate::names_cells::VerifiedFlatTable::check(flat)?;
     assert_eq!(checked.rows(), flat.len() / TABLE_ROW);
     let mut reversed = rows(checked.bytes());
     assert!(reversed.windows(2).all(|pair| pair[0].0 < pair[1].0));
     reversed.reverse();
-    let rebuilt = CellDirectory::build_from_rows(&reversed, alloc)?;
-    assert_eq!(encoded[..], rebuilt.encode_at(rebuilt.current_root(), alloc)?[..]);
+    let rebuilt = CellDirectory::build_from_rows(&reversed)?;
+    assert_eq!(encoded[..], rebuilt.encode_at(rebuilt.current_root())?[..]);
     for key in reversed.iter().chain(rows(other).iter()).map(|row| row.0).chain([[0; 16], [255; 16]]) {
         let expected = checked.seen(key)?;
         assert_eq!(dir.get_at(root, key)?, expected);
@@ -1209,9 +1193,9 @@ fn check_generation(dir: &CellDirectory<'_>, root: DirectoryRoot, flat: &[u8], o
 #[test]
 fn copied_and_borrowed_sections_publish_identical_crate_tables() -> Result<(), CellsError> {
     let solved = super::items_record::solve_one("#![no_core]\npub fn a() {}\n", None);
-    let bump = super::SyncFrame::leaked();
-    let names = encode(blaze_own::Arena::of(bump), solved).unwrap_or_else(|e| panic!("encode names: {e:?}"));
-    let items = items_encode(solved, bump.alloc()).unwrap_or_else(|e| panic!("encode items: {e:?}"));
+    let bump = crate::tests::retained();
+    let names = encode(solved).unwrap_or_else(|e| panic!("encode names: {e:?}"));
+    let items = items_encode(solved).unwrap_or_else(|e| panic!("encode items: {e:?}"));
     let sections = [(Section::Names, &names[..]), (Section::Items, &items[..]), (Section::Expansions, &[][..])];
     let raw = crate::names_cells::crate_table(solved, &names, &items, &sections, bump)?;
     let [names_ref, items_ref, expansions_ref] = sections.map(|(section, bytes)| VerifiedWhole::compute(section, bytes));
@@ -1225,9 +1209,9 @@ fn copied_and_borrowed_sections_publish_identical_crate_tables() -> Result<(), C
     let mut payload = std::vec::Vec::new();
     let mut append = crate::names_cells::VerifiedAppend::new(&mut payload);
     assert_eq!(append.push_aligned(1, &[7])?, (0, 1));
-    let (start, len, names_slot) = append.push_verified(16, VerifiedOwned::compute(Section::Names, std::vec::Vec::from_slice_in(&names, bump.alloc())))?;
+    let (start, len, names_slot) = append.push_verified(16, VerifiedOwned::compute(Section::Names, names.to_vec()))?;
     assert_eq!((start, len), (16, names_ref.bytes().len()));
-    let (at, size, items_slot) = append.push_verified(8, VerifiedOwned::compute(Section::Items, std::vec::Vec::from_slice_in(&items, bump.alloc())))?;
+    let (at, size, items_slot) = append.push_verified(8, VerifiedOwned::compute(Section::Items, items.to_vec()))?;
     assert_eq!((at, size), ((start + len).next_multiple_of(8), items_ref.bytes().len()));
     let (end, empty, expansions_slot) = append.push_verified(16, VerifiedOwned::compute(Section::Expansions, [0u8; 0]))?;
     assert_eq!((end, empty), ((at + size).next_multiple_of(16), 0));
@@ -1266,12 +1250,11 @@ fn owned_whole_copies_only_to_an_exact_destination() -> Result<(), CellsError> {
 }
 
 fn check_item_edit(before: &Side, after: &Side, k: usize, old_text: &'static str, new_text: &'static str) -> Result<(), CellsError> {
-    let bump = super::SyncFrame::leaked();
-    let alloc = bump.alloc();
+    let bump = crate::tests::retained();
     let old = VerifiedNames::open(before.bytes[k])?;
     let new = VerifiedNames::open(after.bytes[k])?;
     let open = |bytes: &'static [u8], text: &'static str| {
-        VerifiedItems::open_with_files(bytes, alloc, move |index, _, _, edition| {
+        VerifiedItems::open_with_files(bytes, move |index, _, _, edition| {
             assert_eq!(index, 0);
             crate::items_record::CurrentFile::from_text(index, text, edition, bump).map(Some)
         })
@@ -1282,15 +1265,15 @@ fn check_item_edit(before: &Side, after: &Side, k: usize, old_text: &'static str
     let read_new = |of: TextOf<'_>| matches!(of, TextOf::File { index: 0, .. }).then_some(new_text);
     let wholes = [(Section::Items, before.items[k]), (Section::Names, before.bytes[k])];
     use crate::names_cells::count_section_hashes;
-    let (result, calls) = count_section_hashes(|| CellDirectory::from_raw_table(old.record(), Some((old_items.record(), &read_old)), &wholes, alloc));
+    let (result, calls) = count_section_hashes(|| CellDirectory::from_raw_table(old.record(), Some((old_items.record(), &read_old)), &wholes));
     let (raw, raw_stats) = result?;
     assert_eq!(raw_stats.sections_hashed, calls);
     assert_eq!(calls, wholes.len());
-    let old_flat = raw.write_flat_rows(raw.current_root(), alloc)?;
-    let new_flat = table(new.record(), Some((new_items.record(), &read_new)), &[(Section::Items, after.items[k]), (Section::Names, after.bytes[k])], alloc)?;
+    let old_flat = raw.write_flat_rows(raw.current_root())?;
+    let new_flat = table(new.record(), Some((new_items.record(), &read_new)), &[(Section::Items, after.items[k]), (Section::Names, after.bytes[k])])?;
     let prev = DirtySnapshot::verified(&old, Some((&old_items, &read_old)), None)?;
     let next = DirtySnapshot::verified(&new, Some((&new_items, &read_new)), None)?;
-    let (result, calls) = count_section_hashes(|| CellDirectory::from_snapshot(&prev, alloc));
+    let (result, calls) = count_section_hashes(|| CellDirectory::from_snapshot(&prev));
     let (mut dir, initial) = result?;
     assert_eq!(initial.sections_hashed, calls);
     assert_eq!(calls, 0);
@@ -1325,12 +1308,12 @@ fn check_item_edit(before: &Side, after: &Side, k: usize, old_text: &'static str
         let with = DirtySnapshot::verified(&old, Some((&old_items, &counted)), Some(&expansions))?;
         let unchanged = DirtySnapshot::verified(&new, Some((&new_items, &counted)), None)?;
         assert_eq!(reads.replace(0), 3);
-        assert!(diff_dirty_cells(without, unchanged, alloc)?.is_empty());
-        let added = diff_dirty_cells(without, with, alloc)?;
+        assert!(diff_dirty_cells(without, unchanged)?.is_empty());
+        let added = diff_dirty_cells(without, with)?;
         let whole = VerifiedWhole::compute(Section::Expansions, &[]);
         let key = NameCell::Whole { krate: old.record().key().prefix(), section: Section::Expansions }.key();
         assert_eq!(added.as_slice(), &[CellDelta::from((key, whole.cell_digest()))]);
-        assert!(diff_dirty_cells(with, with, alloc)?.is_empty());
+        assert!(diff_dirty_cells(with, with)?.is_empty());
         assert_eq!(reads.get(), 0);
         let pools = dir.pool_lengths();
         assert!(matches!(dir.publish_dirty_records_from(prior, &with, &with), Err(CellsError::SnapshotMismatch)));
@@ -1338,7 +1321,7 @@ fn check_item_edit(before: &Side, after: &Side, k: usize, old_text: &'static str
         assert!(matches!(VerifiedExpansions::open(&[1]), Err(CellsError::Expansions(_))));
         let raw = (Section::Names, before.bytes[k]);
         assert!(matches!(
-            CellDirectory::from_raw_table(old.record(), None, &[raw, raw], alloc),
+            CellDirectory::from_raw_table(old.record(), None, &[raw, raw]),
             Err(CellsError::TwoUnderOneKey { .. })
         ));
     }
@@ -1350,11 +1333,11 @@ fn check_item_edit(before: &Side, after: &Side, k: usize, old_text: &'static str
 fn dirty_snapshot_rechecks_pinned_expansion_text() -> Result<(), CellsError> {
     const SOURCE: &str = "#![no_core]\nmacro_rules! make { () => { pub struct Made; } }\nmake!();\n";
     let solved = super::items_record::solve_one(SOURCE, None);
-    let bump = super::SyncFrame::leaked();
-    let names = encode(blaze_own::Arena::of(bump), solved).map_err(CellsError::Names)?;
-    let items = items_encode(solved, bump.alloc()).map_err(CellsError::Items)?;
+    let bump = crate::tests::retained();
+    let names = encode(solved).map_err(CellsError::Names)?;
+    let items = items_encode(solved).map_err(CellsError::Items)?;
     let names = VerifiedNames::open(aligned(&names, bump))?;
-    let items = VerifiedItems::open_with_files(aligned(&items, bump), bump.alloc(), move |index, _, _, edition| {
+    let items = VerifiedItems::open_with_files(aligned(&items, bump), move |index, _, _, edition| {
         assert_eq!(index, 0);
         crate::items_record::CurrentFile::from_text(index, SOURCE, edition, bump).map(Some)
     })?;
@@ -1380,20 +1363,20 @@ fn dirty_snapshot_rechecks_pinned_expansion_text() -> Result<(), CellsError> {
 
 #[test]
 fn changed_root_text_invalidates_internal_symbols_with_identical_records() -> Result<(), CellsError> {
-    let bump = super::SyncFrame::leaked();
+    let bump = crate::tests::retained();
     let side = Side::solve(&BEFORE);
     let names = VerifiedNames::open(side.bytes[0])?;
-    let items = VerifiedItems::open_with_files(side.items[0], bump.alloc(), move |index, _, _, edition| {
+    let items = VerifiedItems::open_with_files(side.items[0], move |index, _, _, edition| {
         crate::items_record::CurrentFile::from_text(index, K0, edition, bump).map(Some)
     })?;
-    let changed: &'static str = bump.alloc_str(&format!("{K0}// panic_runtime\n"));
+    let changed: &'static str = bump.texts.push_get(alloc::string::String::from(&format!("{K0}// panic_runtime\n")));
     let before = |of: TextOf<'_>| matches!(of, TextOf::File { index: 0, .. }).then_some(K0);
     let after = |of: TextOf<'_>| matches!(of, TextOf::File { index: 0, .. }).then_some(changed);
     let prev = DirtySnapshot::verified(&names, Some((&items, &before)), None)?;
     let next = DirtySnapshot::verified(&names, Some((&items, &after)), None)?;
     assert_ne!(prev.fingerprint(), next.fingerprint());
     let key = NameCell::InternalSymbols { krate: names.record().key().prefix() }.key();
-    let (mut dir, _) = CellDirectory::from_snapshot(&prev, bump.alloc())?;
+    let (mut dir, _) = CellDirectory::from_snapshot(&prev)?;
     assert_eq!(dir.get(key), None);
     dir.publish_dirty_records(&prev, &next)?;
     assert!(dir.get(key).is_some());
@@ -1404,17 +1387,16 @@ fn changed_root_text_invalidates_internal_symbols_with_identical_records() -> Re
 
 #[test]
 fn dirty_publication_rejects_foreign_unrelated_and_raw_roots() -> Result<(), CellsError> {
-    let alloc = blaze_own::testing::heap().alloc();
     let before = Side::solve(&BEFORE);
     let old = VerifiedNames::open(before.bytes[0])?;
     let new = VerifiedNames::open(before.bytes[1])?;
     let prev = DirtySnapshot::verified(&old, None, None)?;
     let unrelated = DirtySnapshot::verified(&new, None, None)?;
-    let (mut dir, _) = CellDirectory::from_snapshot(&prev, alloc)?;
-    let (other, _) = CellDirectory::from_snapshot(&prev, alloc)?;
+    let (mut dir, _) = CellDirectory::from_snapshot(&prev)?;
+    let (other, _) = CellDirectory::from_snapshot(&prev)?;
     let root = dir.current_root();
     let pools = dir.pool_lengths();
-    let flat = dir.write_flat_rows(root, alloc)?;
+    let flat = dir.write_flat_rows(root)?;
     assert!(matches!(dir.publish_dirty_records_from(other.current_root(), &prev, &prev), Err(CellsError::ForeignRoot)));
     assert!(matches!(dir.publish_dirty_records_from(root, &unrelated, &unrelated), Err(CellsError::SnapshotMismatch)));
     assert!(matches!(dir.publish_dirty_records(&unrelated, &prev), Err(CellsError::SnapshotMismatch)));
@@ -1437,27 +1419,26 @@ fn dirty_publication_rejects_foreign_unrelated_and_raw_roots() -> Result<(), Cel
 #[test]
 fn dirty_binding_writes_are_bounded_as_siblings_grow() -> Result<(), CellsError> {
     use core::fmt::Write;
-    let bump = super::SyncFrame::leaked();
-    let alloc = blaze_own::testing::heap().alloc();
+    let bump = crate::tests::retained();
     for size in [10, 100] {
         let mut siblings = format!("{K0}");
         for i in 0..size {
             assert!(writeln!(&mut siblings, "fn sibling_{i}() {{}}").is_ok());
         }
         let solve = |edit: &str| {
-            let text: &'static str = bump.alloc_str(&format!("{siblings}{edit}"));
-            let files: &'static [(&'static str, &'static str)] = bump.alloc_slice_copy(&[("/k0/lib.rs", text)]);
-            let texts = Texts(bump.alloc_slice_copy(&[files, BEFORE.0[1]]));
-            Side::solve(bump.alloc_val(texts))
+            let text = bump.texts.push_get(format!("{siblings}{edit}"));
+            let files = std::boxed::Box::leak(std::boxed::Box::new([("/k0/lib.rs", text)]));
+            let texts = Texts(std::boxed::Box::leak(std::boxed::Box::new([files, BEFORE.0[1]])));
+            Side::solve(&texts)
         };
         let absent = solve("");
         let private = solve("fn changed() {}");
         let public = solve("pub fn changed() {}");
         let key = NameCell::Binding { module: absent.record(0).root_module(), name: cell_key(Namespace::Values, "changed") }.key();
         let whole = NameCell::Whole { krate: absent.keys[0].prefix(), section: Section::Names }.key();
-        let flat = |side: &Side| table(&side.record(0), None, &[(Section::Names, side.bytes[0])], alloc);
+        let flat = |side: &Side| table(&side.record(0), None, &[(Section::Names, side.bytes[0])]);
         let seed = VerifiedNames::open(absent.bytes[0])?;
-        let (mut dir, _) = CellDirectory::from_snapshot(&DirtySnapshot::verified(&seed, None, None)?, alloc)?;
+        let (mut dir, _) = CellDirectory::from_snapshot(&DirtySnapshot::verified(&seed, None, None)?)?;
         let original = dir.current_root();
         for (before, after, counts) in [(&absent, &private, (2, 0)), (&private, &public, (2, 0)), (&public, &absent, (1, 1))] {
             let old = VerifiedNames::open(before.bytes[0])?;
@@ -1465,13 +1446,13 @@ fn dirty_binding_writes_are_bounded_as_siblings_grow() -> Result<(), CellsError>
             let prev = DirtySnapshot::verified(&old, None, None)?;
             let next = DirtySnapshot::verified(&new, None, None)?;
             let prior = dir.current_root();
-            let deltas = diff_dirty_cells(prev, next, alloc)?;
+            let deltas = diff_dirty_cells(prev, next)?;
             assert_eq!(deltas.len(), 2);
             assert!(deltas.iter().any(|delta| delta.key == key));
             assert!(deltas.iter().any(|delta| delta.key == whole));
             let before_flat = flat(before)?;
             let after_flat = flat(after)?;
-            let mut replay = CellDirectory::build_from_rows(&rows(&before_flat), alloc)?;
+            let mut replay = CellDirectory::build_from_rows(&rows(&before_flat))?;
             let manual = replay.publish_deltas(&deltas)?;
             let semantic = dir.publish_dirty_records(&prev, &next)?;
             for stats in [manual, semantic] {
@@ -1481,7 +1462,7 @@ fn dirty_binding_writes_are_bounded_as_siblings_grow() -> Result<(), CellsError>
                 assert_eq!(stats.nodes_written, stats.leaves_written + stats.branches_written);
                 assert!(stats.nodes_written <= 33 * deltas.len());
             }
-            assert_eq!(replay.write_flat_rows(replay.current_root(), alloc)?[..], after_flat[..]);
+            assert_eq!(replay.write_flat_rows(replay.current_root())?[..], after_flat[..]);
             check_generation(&dir, prior, &before_flat, &after_flat)?;
             check_generation(&dir, dir.current_root(), &after_flat, &before_flat)?;
         }
@@ -1492,18 +1473,17 @@ fn dirty_binding_writes_are_bounded_as_siblings_grow() -> Result<(), CellsError>
 
 #[test]
 fn foreign_roots_cannot_read_or_publish_even_with_matching_pool_indices() -> Result<(), CellsError> {
-    let alloc = blaze_own::testing::heap().alloc();
     let key = [7; 16];
-    let a = CellDirectory::build_from_rows(&[(key, [1; 16])], alloc)?;
-    let mut b = CellDirectory::build_from_rows(&[(key, [2; 16])], alloc)?;
+    let a = CellDirectory::build_from_rows(&[(key, [1; 16])])?;
+    let mut b = CellDirectory::build_from_rows(&[(key, [2; 16])])?;
     let foreign = a.current_root();
     let local = b.current_root();
     let pools = b.pool_lengths();
-    let flat = b.write_flat_rows(local, alloc)?;
+    let flat = b.write_flat_rows(local)?;
     assert_ne!(foreign, local);
     assert!(matches!(b.get_at(foreign, key), Err(CellsError::ForeignRoot)));
-    assert!(matches!(b.write_flat_rows(foreign, alloc), Err(CellsError::ForeignRoot)));
-    assert!(matches!(b.encode_at(foreign, alloc), Err(CellsError::ForeignRoot)));
+    assert!(matches!(b.write_flat_rows(foreign), Err(CellsError::ForeignRoot)));
+    assert!(matches!(b.encode_at(foreign), Err(CellsError::ForeignRoot)));
     let remove = CellDelta { key, op: CellOp::Remove };
     assert!(matches!(b.publish_deltas_from(foreign, &[remove]), Err(CellsError::ForeignRoot)));
     assert!(matches!(b.publish_deltas_from(foreign, &[]), Err(CellsError::ForeignRoot)));
@@ -1515,7 +1495,6 @@ fn foreign_roots_cannot_read_or_publish_even_with_matching_pool_indices() -> Res
 
 #[test]
 fn all_32_nibbles_branch_on_the_deepest_update() -> Result<(), CellsError> {
-    let alloc = blaze_own::testing::heap().alloc();
     let key = [0; 16];
     // One sibling at every depth prevents path compression. The nearest
     // sibling (1) shares 31 nibbles with zero.
@@ -1523,18 +1502,18 @@ fn all_32_nibbles_branch_on_the_deepest_update() -> Result<(), CellsError> {
     for depth in 0..32 {
         entries.push(((1u128 << (4 * depth)).to_be_bytes(), [2; 16]));
     }
-    let mut dir = CellDirectory::build_from_rows(&entries, alloc)?;
+    let mut dir = CellDirectory::build_from_rows(&entries)?;
     let original = dir.current_root();
-    let before = dir.write_flat_rows(original, alloc)?;
+    let before = dir.write_flat_rows(original)?;
     let update = dir.publish_deltas(&[CellDelta::from((key, [3; 16]))])?;
     assert_eq!((update.branches_written, update.leaves_written, update.nodes_written), (32, 1, 33));
     let changed = dir.current_root();
-    let after = dir.write_flat_rows(changed, alloc)?;
+    let after = dir.write_flat_rows(changed)?;
     assert_ne!(dir.get_at(original, key)?, dir.get_at(changed, key)?);
     let remove = dir.publish_deltas(&[CellDelta { key, op: CellOp::Remove }])?;
     assert_eq!((remove.cells_removed, remove.branches_written, remove.leaves_written), (1, 31, 0));
     let collapsed = dir.current_root();
-    let remaining = dir.write_flat_rows(collapsed, alloc)?;
+    let remaining = dir.write_flat_rows(collapsed)?;
     assert_eq!(collapsed.rows(), 32);
     assert_eq!(dir.get(key), None);
     assert!(dir.get(1u128.to_be_bytes()).is_some());
@@ -1545,12 +1524,11 @@ fn all_32_nibbles_branch_on_the_deepest_update() -> Result<(), CellsError> {
 
 #[test]
 fn duplicate_batch_rolls_back_and_last_nibble_splits_collapse() -> Result<(), CellsError> {
-    let alloc = blaze_own::testing::heap().alloc();
     let a = [0; 16];
     let b = 1u128.to_be_bytes();
     let row = (a, [5; 16]);
-    assert!(matches!(CellDirectory::build_from_rows(&[row, row], alloc), Err(CellsError::TwoUnderOneKey { key }) if key == a));
-    let mut dir = CellDirectory::build_from_rows(&[row, (b, [6; 16])], alloc)?;
+    assert!(matches!(CellDirectory::build_from_rows(&[row, row]), Err(CellsError::TwoUnderOneKey { key }) if key == a));
+    let mut dir = CellDirectory::build_from_rows(&[row, (b, [6; 16])])?;
     let prior = dir.current_root();
     let pools = dir.pool_lengths();
     // The low bucket appends a leaf and branch before the high bucket fails.
@@ -1561,7 +1539,7 @@ fn duplicate_batch_rolls_back_and_last_nibble_splits_collapse() -> Result<(), Ce
     assert!(matches!(dir.publish_deltas(&[change, set, remove]), Err(CellsError::TwoUnderOneKey { key }) if key == high));
     assert_eq!(dir.current_root(), prior);
     assert_eq!(dir.pool_lengths(), pools);
-    let flat = dir.write_flat_rows(prior, alloc)?;
+    let flat = dir.write_flat_rows(prior)?;
     let stats = dir.publish_deltas(&[CellDelta { key: a, op: CellOp::Remove }])?;
     assert_eq!((stats.cells_removed, stats.nodes_written), (1, 0));
     assert_eq!(dir.get(a), None);
@@ -1579,10 +1557,9 @@ fn duplicate_batch_rolls_back_and_last_nibble_splits_collapse() -> Result<(), Ce
 /// Keep the length and magic intact while corrupting one structural fact at a time.
 #[test]
 fn radix_verification_checks_every_branch_edge() -> Result<(), CellsError> {
-    let alloc = blaze_own::testing::heap().alloc();
     let first = [0; 16];
-    let dir = CellDirectory::build_from_rows(&[(first, [1; 16]), (1u128.to_be_bytes(), [2; 16])], alloc)?;
-    let bytes = dir.encode_at(dir.current_root(), alloc)?;
+    let dir = CellDirectory::build_from_rows(&[(first, [1; 16]), (1u128.to_be_bytes(), [2; 16])])?;
+    let bytes = dir.encode_at(dir.current_root())?;
     // Version 1 has a 16-byte header. This branch splits at nibble 31, then
     // contains a two-byte mask, a 16-byte prefix and two four-byte child ends.
     let root = 16;

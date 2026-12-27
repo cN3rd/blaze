@@ -18,7 +18,6 @@
 //! which is what a reader filling a map from every owner's list in key order answered.
 
 use blaze_id::ItemKey;
-use blaze_own::blaze_int::idx;
 use blaze_surface::RecordBytes;
 
 use super::{ItemsRecord, ItemsRecordError, LoadItems, RecordItems, T_MEMBERS, T_OWNERS, key_at, le32, pad, put32, u32_of};
@@ -34,7 +33,7 @@ pub(crate) const OWNED_ROW: usize = 8;
 /// Appends the section for `owned` (each named member's key, its owner's row in the owner
 /// table and its own row in the member table, in any order: sorted here) to `out`, a record
 /// whose header is written, and sets its count and offset in the header.
-pub(super) fn append(out: &mut RecordBytes<'_>, owned: &mut [(ItemKey, u32, u32)]) -> Result<(), ItemsRecordError> {
+pub(super) fn append(out: &mut RecordBytes, owned: &mut [(ItemKey, u32, u32)]) -> Result<(), ItemsRecordError> {
     owned.sort_unstable();
     pad(out)?;
     let at = u32_of(out.len(), "the member owners section")?;
@@ -50,7 +49,7 @@ impl<'a> ItemsRecord<'a> {
     /// How many rows the member owners section has: one per named member of the crate's
     /// traits and impls.
     pub fn owned_members(&self) -> usize {
-        (self.field(F_OWNED_COUNT) as usize)
+        self.field(F_OWNED_COUNT) as usize
     }
 
     fn owned_section(&self) -> Result<(usize, usize), ItemsRecordError> {

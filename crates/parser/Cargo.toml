@@ -22,7 +22,7 @@ edition.workspace = true
 [dev-dependencies]
 expect-test.workspace = true
 rand_xoshiro.workspace = true
-blaze-cli-source = { workspace = true, default-features = false }
+blaze-toolchain = { workspace = true, features = ["source"] }
 blaze-ids.workspace = true
 # Self dev-dep enables `trace` so `blaze test -p parser` exercises the tracing spans too.
 parser.workspace = true
