@@ -195,7 +195,7 @@ impl<'w> ComptimeTypes<'w> {
         mut resolve: impl FnMut(ContentId) -> Option<PTy>,
         alloc: Alloc<'_>,
     ) -> Result<Registered, Error> {
-        let (id, _) = self.nominal.intern(key, def, alloc)?;
+        let (id, _) = self.nominal.intern(key, def)?;
         let digest = self.nominal.digest(id).ok_or(SynthTypeError::MissingDigest { id })?;
         // AIR hashes the function, arguments and definition in its own domain.
         let item = ItemKey(digest.fingerprint().0);

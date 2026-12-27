@@ -1,9 +1,8 @@
 //! Shared policy and evidence for type checking and constant evaluation.
 //! Diagnostics own bounded text. Proof identities always use the full inputs.
 
+use blaze_comptime_sys::comptime::types::TextHead;
 use blaze_ids::Hasher;
-use blaze_own::TextHead;
-use blaze_own::blaze_int::Cast;
 use core::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -424,10 +423,9 @@ mod tests {
     use super::{
         ConstPurityVerdict, ConstTryDischarge, ConstTryFailure, ConstTryKind, ConstTryPayload,
         ConstUsingCaps, RequiresArgBinding, RequiresConstEvaluator, RequiresConstVal, RequiresEvalOutcome,
-        RequiresFailureWitness, compute_requires_proof_digest, evaluate_const_call_purity,
+        RequiresFailureWitness, TextHead, compute_requires_proof_digest, evaluate_const_call_purity,
     };
-    use blaze_own::FixedString;
-    use blaze_own::TextHead;
+    use alloc::string::String;
     use core::fmt::{Display, Write};
 
     fn check_display(value: impl Display, expected: &str) {
@@ -462,7 +460,7 @@ mod tests {
 
     #[test]
     fn payload_bounds_keep_whole_characters_and_validate_public_fields() -> core::fmt::Result {
-        let mut text = FixedString::<100>::new();
+        let mut text = String::new();
         write!(text, "{:a<63}é{:b<30}🦀", "", "")?;
         let payload = ConstTryPayload::from_str_trunc(text.as_str());
         assert!(matches!(payload, ConstTryPayload::Str { len: 95, truncated: true, .. }));
@@ -541,7 +539,7 @@ mod tests {
         check_display(RequiresConstVal::Bool(true), "true");
         check_display(RequiresConstVal::Uint(4), "4");
         check_display(RequiresConstVal::Unit, "()");
-        let mut long = FixedString::<210>::new();
+        let mut long = String::new();
         write!(long, "{:x<127}é{:x<60}é", "", "")?;
         let args = [RequiresArgBinding { param_name: long.as_str(), value: RequiresConstVal::Unit }];
         let cut = RequiresFailureWitness::from_parts(1, 2, long.as_str(), &args);

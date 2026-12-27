@@ -886,7 +886,7 @@ pub(crate) fn lower<R, P: Allocator>(
         tys: tys.0.view(), locals: &locals, places: &places, blocks: &blocks,
         statements: &statements, stmt_order: None, operands: &operands, callees: &callees, ..view
     };
-    let verified = verify_lowering_in(overlay, scratch).map_err(BuildError::AirBody)?;
+    let verified = verify_lowering_in(overlay).map_err(BuildError::AirBody)?;
     emit(verified, transport, flag_alias)
 }
 

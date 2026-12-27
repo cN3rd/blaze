@@ -1218,7 +1218,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
         if !work.unresolved.is_empty() {
             let order = stmt_order.as_ref().map(|rows| rows.as_slice());
             let view = self.air.0.as_lowering(order);
-            let verified = blaze_typeck::typed_body::verify_lowering_in(view, alloc)
+            let verified = blaze_typeck::typed_body::verify_lowering_in(view)
                 .map_err(BuildError::AirBody)?;
             if let Some(place) = crate::drop_lower::live_unresolved_drop(
                 verified.view(), work.unresolved.iter().map(|row| row.0),

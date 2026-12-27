@@ -3,9 +3,7 @@
 //! of operands, even when the two operands are correlated at run time.
 
 use core::fmt;
-use blaze_own::blaze_int::Cast;
 use alloc::vec::Vec;
-use blaze_own::AllocFailure;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TargetPtrBits { Bits32, Bits64 }
@@ -624,10 +622,10 @@ impl CheckedArithEntry {
     pub fn proven_no_overflow(&self) -> bool { matches!(self.mode, ArithOverflowMode::ProvenNoOverflow) }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckedArithInsertError {
     TargetMismatch,
-    Alloc(AllocFailure),
+    Alloc(alloc::collections::TryReserveError),
 }
 
 /// Sparse, ordered by expression index. Insertion in AIR order only appends.
@@ -659,8 +657,7 @@ impl CheckedArithTable {
     }
 
     /// Replace a previous analysis of the same expression.
-    pub fn try_push(&mut self, entry: CheckedArithEntry) -> Result<(), CheckedArithInsertError>
-{
+    pub fn try_push(&mut self, entry: CheckedArithEntry) -> Result<(), CheckedArithInsertError> {
         if entry.ptr_bits().is_some() && entry.ptr_bits() != self.target_ptr_bits {
             return Err(CheckedArithInsertError::TargetMismatch);
         }
@@ -671,7 +668,9 @@ impl CheckedArithTable {
             *slot = entry;
             return Ok(());
         }
-        Ok(self.entries.insert(index, entry))
+        self.entries.try_reserve(1).map_err(CheckedArithInsertError::Alloc)?;
+        self.entries.insert(index, entry);
+        Ok(())
     }
 }
 
@@ -683,13 +682,11 @@ mod tests {
         OverflowWitness, ProvenNoOverflowToken, TargetPtrBits, is_explicit_overflow_method,
         is_trapping_explicit_method, prove_no_overflow, prove_no_overflow_for_expr, prove_no_overflow_for_target,
     };
-    use blaze_own::DropWith;
     use core::fmt;
     use ExplicitOverflowMode::{Checked, Saturating, Wrapping};
     use CheckedArithOp::{Add, Sub, Mul, Div, Rem, Shl, Shr};
     use IntKind::{I8, I32, I128, U8, U32, U128};
     use OverflowReason::{MayOverflowMax, MayUnderflowMin, SignedMinDivNegOne};
-    use blaze_own::testing::heap;
     use core::fmt::Write;
 
     fn s(a: i128, b: i128) -> IntInterval { IntInterval::signed(a, b) }
@@ -879,7 +876,6 @@ mod tests {
 
     #[test]
     fn explicit_method_panic_effects() -> Result<(), &'static str> {
-        let alloc = heap().alloc();
         for (name, op, traps) in [
             ("strict_mul", Mul, true), ("strict_sub_signed", Sub, true),
             ("overflowing_div", Div, true), ("overflowing_div_euclid", Div, true),
@@ -1037,7 +1033,6 @@ mod tests {
         let (portable, _) = prove_no_overflow(Add, IntKind::Usize, one, one)?;
         let baseline = CheckedArithEntry::proven(portable);
         assert_eq!(baseline.expr_index(), 0);
-        let alloc = heap().alloc();
         for bits in targets {
             let (token, _) = prove_no_overflow_for_target(Sub, IntKind::Usize, bits, one, one)?;
             let entry = CheckedArithEntry::proven(token);
@@ -1066,7 +1061,6 @@ mod tests {
         let row = CheckedArithEntry::explicit(7, Add, U32, Checked).ok_or("checked add")?;
         let other = CheckedArithEntry::checked_by_default(2, Add, U32).ok_or("default add")?;
         let revised = CheckedArithEntry::explicit(7, Sub, U32, Checked).ok_or("checked sub")?;
-        let alloc = heap().alloc();
         {
             let mut table = CheckedArithTable::new();
             assert!(!table.requires_panic_effect());

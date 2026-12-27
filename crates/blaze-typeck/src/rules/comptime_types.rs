@@ -200,7 +200,7 @@ impl<H: ConstEvalHost> ComptimeTypeEvaluatorHook for AirComptimeEvaluatorHook<'_
             max_depth: limits.max_depth.min(blaze_comptime_sys::comptime::MAX_CYCLE_DEPTH),
         };
         ({
-            consteval_host::eval_comptime_type_only(self.host, arena, function, args, limits, alloc)
+            consteval_host::eval_comptime_type_only(self.host, arena, function, args, limits)
         }).map_err(|error| match error {
             Error::Cycle { function, args_digest } => Failure::Cycle { function, args_digest },
             Error::UnknownFunction(key) => Failure::UnknownFunction(key),
@@ -820,7 +820,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<(SynthTypeId, bool), ComptimeTypeError> {
         self.require_nominal_key(key)?;
-        Ok(self.nominal.intern(key, def, alloc)?)
+        Ok(self.nominal.intern(key, def)?)
     }
 
     /// Lower the arena's resolved nominal result. The caller supplies the digest
@@ -905,7 +905,7 @@ impl ComptimeTypeResolver {
                 });
             }
             let def = ComptimeTypeDef::Struct(SynthStructDef { repr, fields: fields.as_slice() });
-            return Ok(self.nominal.intern(key, def, alloc)?);
+            return Ok(self.nominal.intern(key, def)?);
         }
         let entry = self.arena.get_synthesized_enum_by_ty(ty)
             .ok_or(ComptimeTypeError::NotSynthesized { ty })?;
@@ -926,7 +926,7 @@ impl ComptimeTypeResolver {
             });
         }
         let def = ComptimeTypeDef::Enum(SynthEnumDef { repr, variants: variants.as_slice() });
-        Ok(self.nominal.intern(key, def, alloc)?)
+        Ok(self.nominal.intern(key, def)?)
     }
 
     fn intern_outcome(
@@ -3192,7 +3192,7 @@ mod tests {
                 assert_eq!(crate::replay(&world, &view, &kept, alloc), Ok(crate::Replay::Holds));
                 let mut changed = ComptimeTypeTable::new();
                 let changed_def = ComptimeTypeDef::Struct(SynthStructDef { repr: SynthRepr::C, fields: &fields });
-                changed.intern(key, changed_def, alloc)?;
+                changed.intern(key, changed_def)?;
                 let edited = crate::tests::nominal_world(item, ComptimeAlias { table: &changed, ..alias }, alloc);
                 assert_eq!(crate::replay(&edited, &view, &kept, alloc), Ok(crate::Replay::Moved(Question::TypeAlias(item))));
                 let plain = crate::tests::nominal_world(item, ComptimeAlias { extensions: Extensions::NONE, ..alias }, alloc);

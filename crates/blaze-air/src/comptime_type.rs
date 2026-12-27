@@ -1,15 +1,8 @@
 //! Nominal types produced by comptime functions. Descriptors borrow evaluator
 //! storage. The table retains only stable identities, never evaluator handles.
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::DropWith;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::blaze_int::{idx, len32};
-use blaze_own::cap::{BTreeMap, Vec};
-
+use alloc::{collections::BTreeMap, vec::Vec};
 /// The defining function and its ordered, canonical argument encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ComptimeTypeKey {
@@ -95,21 +88,9 @@ pub enum SynthTypeError {
     DiscriminantOutOfRange { variant: usize, discriminant: i128, max: i128 },
     InvalidRepr { is_enum: bool, repr: SynthRepr },
     LimitExceeded { what: &'static str, count: usize, max: usize },
-    AllocFailed { what: &'static str, layout: core::alloc::Layout },
-    CapacityOverflow { what: &'static str, len: usize, additional: usize },
+    AllocFailed { what: &'static str },
     ConflictingDefinition { id: SynthTypeId, previous: ContentId, incoming: ContentId },
     MissingDigest { id: SynthTypeId },
-}
-
-impl From<AllocFailure> for SynthTypeError {
-    fn from(error: AllocFailure) -> Self {
-        match error {
-            AllocFailure::Refused { what, layout } => Self::AllocFailed { what, layout },
-            AllocFailure::CapacityOverflow { what, len, additional } => {
-                Self::CapacityOverflow { what, len, additional }
-            }
-        }
-    }
 }
 
 // Match the comptime arena's per-list bound. This bounds the allocation-free
@@ -230,7 +211,6 @@ impl ComptimeTypeDef<'_> {
     }
 }
 
-/// All growth and teardown must use the same allocation grant.
 pub struct ComptimeTypeTable {
     index: BTreeMap<ComptimeTypeKey, SynthTypeId>,
     digests: Vec<ContentId>,
@@ -255,7 +235,6 @@ impl ComptimeTypeTable {
         &mut self,
         key: ComptimeTypeKey,
         def: ComptimeTypeDef<'_>,
-        alloc: Alloc<'_>,
     ) -> Result<(SynthTypeId, bool), SynthTypeError> {
         let incoming = def.canonicalize(key)?;
         if let Some(id) = self.lookup(key) {
@@ -266,12 +245,13 @@ impl ComptimeTypeTable {
             return Ok((id, true));
         }
         let count = self.digests.len();
-        let Ok(row) = len32(count) else {
+        let Ok(row) = u32::try_from(count) else {
             return Err(SynthTypeError::LimitExceeded {
                 what: "type index", count, max: (u32::MAX as usize),
             });
         };
         let id = SynthTypeId(row);
+        self.digests.try_reserve(1).map_err(|_| SynthTypeError::AllocFailed { what: "type digests" })?;
         self.digests.push(incoming);
         self.index.insert(key, id);
         Ok((id, false))
@@ -281,12 +261,10 @@ impl ComptimeTypeTable {
 #[cfg(test)]
 mod tests {
     use super::{
-        ComptimeTypeDef, ComptimeTypeKey, ComptimeTypeTable, ContentId, DropWith, SynthEnumDef,
+        ComptimeTypeDef, ComptimeTypeKey, ComptimeTypeTable, ContentId, SynthEnumDef,
         SynthField, SynthRepr, SynthStructDef, SynthTypeError, SynthTypeId, SynthVariant,
         SynthVariantFields, SynthVisibility,
     };
-    use blaze_own::LinearGuard;
-    use blaze_own::testing::heap;
 
     const KEY: ComptimeTypeKey = ComptimeTypeKey {
         def_id: ContentId([1; 32]),
@@ -372,23 +350,22 @@ mod tests {
 
     #[test]
     fn table_keys_include_both_nominal_inputs_and_reject_redefinition() {
-        let alloc = heap().alloc();
         {
             let mut table = ComptimeTypeTable::new();
             let rows = [X, Y];
             let def = structure(&rows);
             let other_args = ComptimeTypeKey { comptime_args_digest: [4; 32], ..KEY };
             let other_fn = ComptimeTypeKey { def_id: ContentId([5; 32]), ..KEY };
-            assert!(table.intern(KEY, structure(&[X, X]), alloc).is_err());
+            assert!(table.intern(KEY, structure(&[X, X])).is_err());
             assert_eq!(table.lookup(KEY), None);
-            assert_eq!(table.intern(KEY, def, alloc), Ok((SynthTypeId(0), false)));
-            assert_eq!(table.intern(KEY, def, alloc), Ok((SynthTypeId(0), true)));
+            assert_eq!(table.intern(KEY, def), Ok((SynthTypeId(0), false)));
+            assert_eq!(table.intern(KEY, def), Ok((SynthTypeId(0), true)));
             assert!(matches!(
-                table.intern(KEY, enumeration(&[UNIT]), alloc),
+                table.intern(KEY, enumeration(&[UNIT])),
                 Err(SynthTypeError::ConflictingDefinition { id: SynthTypeId(0), .. })
             ));
-            assert_eq!(table.intern(other_args, def, alloc), Ok((SynthTypeId(1), false)));
-            assert_eq!(table.intern(other_fn, def, alloc), Ok((SynthTypeId(2), false)));
+            assert_eq!(table.intern(other_args, def), Ok((SynthTypeId(1), false)));
+            assert_eq!(table.intern(other_fn, def), Ok((SynthTypeId(2), false)));
             let digest = table.digest(SynthTypeId(0));
             assert_eq!(digest.map(Ok), Some(def.canonicalize(KEY)));
             assert_ne!(digest, table.digest(SynthTypeId(1)));

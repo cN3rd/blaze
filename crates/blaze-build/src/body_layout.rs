@@ -372,7 +372,7 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> DirectStage<'b, A> {
             array_literal_tys: air.array_tys.as_slice(),
             hints: air.facts.hints(),
         };
-        let body = verify_lowering_in(air.view(), scratch).map_err(BuildError::AirBody)?;
+        let body = verify_lowering_in(air.view()).map_err(BuildError::AirBody)?;
         if let (Some(source), Some(span)) = (reject_do, air.facts.first_do_span) {
             return Err(crate::do_suspend_error(source, span));
         }
@@ -3444,7 +3444,7 @@ fn wide_tuple_projections_leave_field_directories_empty() {
         let usize_ty = g.n(PNode::Uint(UintTy::Usize));
         let ground_types = [g.tuple(&[]), usize_ty, g.tuple(&[usize_ty; 64])];
         let input = StageInput {
-            body: match verify_lowering_in(body.0.as_lowering(None), alloc) {
+            body: match verify_lowering_in(body.0.as_lowering(None)) {
                 Ok(verified) => verified,
                 Err(err) => panic!("verify tuple fixture: {err:?}"),
             },

@@ -20,21 +20,60 @@ use blake3::Hasher;
 pub struct TextHead<const N: usize> {
     bytes: [u8; N],
     len: u8,
+    cut: bool,
 }
 
 impl<const N: usize> TextHead<N> {
     pub fn of(text: &str) -> Self {
-        let mut len = text.len().min(N).min(usize::from(u8::MAX));
-        while !text.is_char_boundary(len) {
-            len -= 1;
+        let mut head = Self { bytes: [0; N], len: 0, cut: false };
+        head.append(text);
+        head
+    }
+
+    pub fn shown(value: &dyn fmt::Display) -> Self {
+        struct Sink<'a, const N: usize>(&'a mut TextHead<N>);
+
+        impl<const N: usize> fmt::Write for Sink<'_, N> {
+            fn write_str(&mut self, text: &str) -> fmt::Result {
+                self.0.append(text);
+                Ok(())
+            }
         }
-        let mut bytes = [0; N];
-        bytes[..len].copy_from_slice(&text.as_bytes()[..len]);
-        Self { bytes, len: u8::try_from(len).expect("preview capped at u8::MAX") }
+
+        let mut head = Self::of("");
+        let failed = fmt::write(&mut Sink(&mut head), format_args!("{value}")).is_err();
+        head.cut |= failed;
+        head
+    }
+
+    fn append(&mut self, text: &str) {
+        if self.cut {
+            return;
+        }
+        let start = usize::from(self.len);
+        let available = N.min(usize::from(u8::MAX)) - start;
+        let end = text.floor_char_boundary(available);
+        self.bytes[start..start + end].copy_from_slice(&text.as_bytes()[..end]);
+        self.len = u8::try_from(start + end).expect("preview capped at u8::MAX");
+        self.cut = end < text.len();
     }
 
     pub fn kept(&self) -> &str {
         core::str::from_utf8(&self.bytes[..usize::from(self.len)]).expect("UTF-8 boundary")
+    }
+
+    pub const fn is_cut(&self) -> bool {
+        self.cut
+    }
+}
+
+impl<const N: usize> fmt::Display for TextHead<N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.kept())?;
+        if self.cut {
+            f.write_str("...")?;
+        }
+        Ok(())
     }
 }
 

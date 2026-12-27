@@ -1837,7 +1837,7 @@ fn emit_stage_a<A: Allocator + Clone, S: Sink<A>>(
     alloc: Alloc<'_>,
 ) -> Result<PreparedStageB<A, S>, StageBError>
 {
-    body.with_tys(alloc, |tys| emit_lowering(body.view(), tys, hints, cx, opts, builder, slot_names, alloc))
+    body.with_tys(|tys| emit_lowering(body.view(), tys, hints, cx, opts, builder, slot_names, alloc))
 }
 
 fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(

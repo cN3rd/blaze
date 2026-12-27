@@ -9,7 +9,6 @@ use blaze_lir::func::{
     Head, InlinedRec, IntrinsicRec, LirTablesView, MemAttrsRec, ParamFactsRec, ParamRec,
     RangeRec, RefRec, SigRec, SlotRec, VarRec,
 };
-use blaze_own::blaze_int::{Int, idx};
 use blaze_zir::{ItemMetadata, blaze_flags, repr_flags};
 
 use super::{BZAIR_MAGIC, BZAIR_VERSION, record_flags, valid_lir};
@@ -178,32 +177,32 @@ impl LirMetaRecord {
         let mut fields = FieldOffsets::new(size_of::<Head>());
         out.push(&Self {
             head: tables.head,
-            compounds: compounds.slice(at + fields.next::<Slice<CompoundRec>>().widen_to::<u64>()),
-            compound_tys: compound_tys.slice(at + fields.next::<Slice<u16>>().widen_to::<u64>()),
-            sigs: sigs.slice(at + fields.next::<Slice<SigRec>>().widen_to::<u64>()),
-            sig_params: sig_params.slice(at + fields.next::<Slice<ParamRec>>().widen_to::<u64>()),
-            param_facts: param_facts.slice(at + fields.next::<Slice<ParamFactsRec>>().widen_to::<u64>()),
-            mem_attrs: mem_attrs.slice(at + fields.next::<Slice<MemAttrsRec>>().widen_to::<u64>()),
-            ranges: ranges.slice(at + fields.next::<Slice<RangeRec>>().widen_to::<u64>()),
-            refs: refs.slice(at + fields.next::<Slice<RefRec>>().widen_to::<u64>()),
-            datas: datas.slice(at + fields.next::<Slice<DataRec>>().widen_to::<u64>()),
-            data_bytes: data_bytes.slice(at + fields.next::<Slice<u8>>().widen_to::<u64>()),
-            data_relocs: data_relocs.slice(at + fields.next::<Slice<DataRelocRec>>().widen_to::<u64>()),
-            data_positions: data_positions.slice(at + fields.next::<Slice<DataPositionRec>>().widen_to::<u64>()),
-            intrinsics: intrinsics.slice(at + fields.next::<Slice<IntrinsicRec>>().widen_to::<u64>()),
-            slots: slots.slice(at + fields.next::<Slice<SlotRec>>().widen_to::<u64>()),
-            asms: asms.slice(at + fields.next::<Slice<AsmRec>>().widen_to::<u64>()),
-            asm_pieces: asm_pieces.slice(at + fields.next::<Slice<AsmPieceRec>>().widen_to::<u64>()),
-            asm_operands: asm_operands.slice(at + fields.next::<Slice<AsmOperandRec>>().widen_to::<u64>()),
-            names: names.slice(at + fields.next::<Slice<u8>>().widen_to::<u64>()),
-            asm_text: asm_text.slice(at + fields.next::<Slice<u8>>().widen_to::<u64>()),
-            spans: spans.slice(at + fields.next::<Slice<SpanRef>>().widen_to::<u64>()),
-            span_scopes: span_scopes.slice(at + fields.next::<Slice<u32>>().widen_to::<u64>()),
-            span_inlined: span_inlined.slice(at + fields.next::<Slice<u32>>().widen_to::<u64>()),
-            variables: variables.slice(at + fields.next::<Slice<VarRec>>().widen_to::<u64>()),
-            scope_parents: scope_parents.slice(at + fields.next::<Slice<u32>>().widen_to::<u64>()),
-            inlined: inlined.slice(at + fields.next::<Slice<InlinedRec>>().widen_to::<u64>()),
-            features: features.slice(at + fields.next::<Slice<u8>>().widen_to::<u64>()),
+            compounds: compounds.slice(at + (fields.next::<Slice<CompoundRec>>() as u64)),
+            compound_tys: compound_tys.slice(at + (fields.next::<Slice<u16>>() as u64)),
+            sigs: sigs.slice(at + (fields.next::<Slice<SigRec>>() as u64)),
+            sig_params: sig_params.slice(at + (fields.next::<Slice<ParamRec>>() as u64)),
+            param_facts: param_facts.slice(at + (fields.next::<Slice<ParamFactsRec>>() as u64)),
+            mem_attrs: mem_attrs.slice(at + (fields.next::<Slice<MemAttrsRec>>() as u64)),
+            ranges: ranges.slice(at + (fields.next::<Slice<RangeRec>>() as u64)),
+            refs: refs.slice(at + (fields.next::<Slice<RefRec>>() as u64)),
+            datas: datas.slice(at + (fields.next::<Slice<DataRec>>() as u64)),
+            data_bytes: data_bytes.slice(at + (fields.next::<Slice<u8>>() as u64)),
+            data_relocs: data_relocs.slice(at + (fields.next::<Slice<DataRelocRec>>() as u64)),
+            data_positions: data_positions.slice(at + (fields.next::<Slice<DataPositionRec>>() as u64)),
+            intrinsics: intrinsics.slice(at + (fields.next::<Slice<IntrinsicRec>>() as u64)),
+            slots: slots.slice(at + (fields.next::<Slice<SlotRec>>() as u64)),
+            asms: asms.slice(at + (fields.next::<Slice<AsmRec>>() as u64)),
+            asm_pieces: asm_pieces.slice(at + (fields.next::<Slice<AsmPieceRec>>() as u64)),
+            asm_operands: asm_operands.slice(at + (fields.next::<Slice<AsmOperandRec>>() as u64)),
+            names: names.slice(at + (fields.next::<Slice<u8>>() as u64)),
+            asm_text: asm_text.slice(at + (fields.next::<Slice<u8>>() as u64)),
+            spans: spans.slice(at + (fields.next::<Slice<SpanRef>>() as u64)),
+            span_scopes: span_scopes.slice(at + (fields.next::<Slice<u32>>() as u64)),
+            span_inlined: span_inlined.slice(at + (fields.next::<Slice<u32>>() as u64)),
+            variables: variables.slice(at + (fields.next::<Slice<VarRec>>() as u64)),
+            scope_parents: scope_parents.slice(at + (fields.next::<Slice<u32>>() as u64)),
+            inlined: inlined.slice(at + (fields.next::<Slice<InlinedRec>>() as u64)),
+            features: features.slice(at + (fields.next::<Slice<u8>>() as u64)),
         })
     }
 
@@ -686,14 +685,14 @@ impl OpenAirRecord<'_> {
         }
         // Establish the search order before resolving even the first branch.
         if self.block_starts.iter().zip(self.block_starts.iter().skip(1)).any(|(a, b)| a >= b)
-            || !matches!(self.block_starts.last(), Some(&last) if idx(last) < count)
+            || !matches!(self.block_starts.last(), Some(&last) if (last as usize) < count)
         {
             return Err(AirRecordError::Invalid("block extent"));
         }
         let mut offset = 0usize;
         for (block, &start) in self.block_starts.iter().enumerate() {
             let start = (start as usize);
-            let end = self.block_starts.get(block + 1).copied().map_or(count, idx);
+            let end = self.block_starts.get(block + 1).copied().map_or(count, |id| id as usize);
             for inst in start..end {
                 let &byte = self.ops.get(inst).ok_or(AirRecordError::Invalid("column lengths"))?;
                 let op = Op::from_byte(byte).filter(|_| byte < 0x80)
@@ -701,7 +700,7 @@ impl OpenAirRecord<'_> {
                 if op.terminator() != (inst + 1 == end) {
                     return Err(AirRecordError::Invalid("block terminator"));
                 }
-                if self.data.get(inst).copied().map(idx) != Some(offset)
+                if self.data.get(inst).copied().map(|id| id as usize) != Some(offset)
                     || self.attrs.get(inst) != Some(&0)
                     || self.flags.get(inst) != Some(&0)
                 {
@@ -752,13 +751,12 @@ use core::mem::offset_of;
 
 #[cfg(test)]
 mod tests {
-    use super::super::{AirBodyRecordError, AirRecordView, open_air_record};
+    use super::super::{AirBodyRecordError, AirLirMeta, AirRecordView, open_air_record};
     use super::{
         AirRecord, AirRecordError, FormatError, Head, ItemMetadata, Layout, LirMetaRecord,
         OpenAirRecord, PlaceRecord, Placed, Rel, STAGE_B_SCHEMA, Writer, offset_of, open_stage_b_record,
     };
     use blaze_format::{Header, Own, WriterOpts};
-    use blaze_lir::func::LirTables;
 
     #[test]
     fn layout_rejects_unrepresentable_lengths_without_allocating() {
@@ -801,8 +799,7 @@ mod tests {
     fn previous_stage_b_layout_requires_valid_wire_columns() -> Result<(), core::num::TryFromIntError> {
         // The v2 identity function: Param(0), Return(0). Keep the persisted tags
         // literal so moving or renumbering an opcode cannot update this fixture.
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Writer::new(WriterOpts { schema: STAGE_B_SCHEMA, alloc: Own(alloc), capacity: None });
+        let mut out = Writer::new(WriterOpts { schema: STAGE_B_SCHEMA, alloc: Own, capacity: None });
         let ops = Placed::push(&mut out, &[2u8, 28]);
         let flags = Placed::push(&mut out, &[0u8, 0]);
         let tys = Placed::push(&mut out, &[1u64, 0]);
@@ -814,7 +811,7 @@ mod tests {
         let kinds = Placed::push(&mut out, &[0u8]);
         let places = Placed::push(&mut out, &[PlaceRecord { ty: 1, drop_id: 0, flags: 0, reserved: [0; 3] }]);
         let params = Placed::push(&mut out, &[1u64]);
-        let tables = LirTables::new_in(Head::default(), alloc);
+        let tables = AirLirMeta::new(Head::default());
         let lir = LirMetaRecord::write(&mut out, tables.view());
         let at = out.next::<AirRecord>();
         // Field offsets are pinned to the original AirRecord:3 layout.

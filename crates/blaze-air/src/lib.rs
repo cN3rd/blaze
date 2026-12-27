@@ -9,9 +9,6 @@ extern crate alloc;
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 use core::mem::size_of;
 #[cfg(test)]
 use core::mem::offset_of;
@@ -23,8 +20,7 @@ use blaze_lir::func::{
     SlotRec, VarRec,
 };
 use blaze_lir::{Head, LirTablesView};
-use blaze_own::blaze_int::{Cast, Int, idx};
-use alloc::vec::Vec;
+use alloc::{collections::TryReserveError, vec::Vec};
 use blaze_zir::{ItemMetadata, blaze_flags, repr_flags};
 
 pub mod checked_arith;
@@ -2666,7 +2662,7 @@ impl AirBody {
 
     pub fn verify(&self) -> Result<VerifiedAirBody<'_>, BodyError> {
         if !self.verified {
-            self.body.as_lowering(None).columns().verify(None)?;
+            self.body.as_lowering(None).columns().verify(false)?;
         }
         Ok(VerifiedAirBody(self))
     }
@@ -2820,7 +2816,7 @@ impl<'a> VerifiedLowering<'a> {
     /// Copying wire columns panics on allocation failure.
     /// The callback requires a complete table and supplies the only return value
     /// of type `R`, so this API cannot propagate an allocation error.
-    pub fn with_tys<R>(&self, scratch: Alloc<'_>, f: impl FnOnce(&PortableTys) -> R) -> R {
+    pub fn with_tys<R>(&self, f: impl FnOnce(&PortableTys) -> R) -> R {
         if let Some(owner) = self.0.tys.owner {
             return f(owner);
         }
@@ -2835,16 +2831,13 @@ impl<'a> VerifiedLowering<'a> {
 
 /// Verify without allocation, checking large permutations in bounded windows.
 pub fn verify_lowering<'a>(view: LoweringView<'a>) -> Result<VerifiedLowering<'a>, BodyError> {
-    view.columns().verify(None)?;
+    view.columns().verify(false)?;
     Ok(VerifiedLowering(view))
 }
 
 /// Check even large permutations in one pass using one scratch bit per statement.
-pub fn verify_lowering_in<'a>(
-    view: LoweringView<'a>,
-    scratch: Alloc<'_>,
-) -> Result<VerifiedLowering<'a>, BodyError> {
-    view.columns().verify(Some(scratch))?;
+pub fn verify_lowering_in(view: LoweringView<'_>) -> Result<VerifiedLowering<'_>, BodyError> {
+    view.columns().verify(true)?;
     Ok(VerifiedLowering(view))
 }
 
@@ -2925,9 +2918,9 @@ pub enum BodyColumn {
     Subsets,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BodyError {
-    Scratch(blaze_own::AllocFailure),
+    Scratch(TryReserveError),
     LocalFormat { index: usize, at: Option<u64>, what: &'static str },
     StageFlags(u32),
     Metadata,
@@ -3012,8 +3005,8 @@ impl PortableTy {
 }
 
 // Equal length, in-range and injective implies a permutation. Windowing bounds
-// stack usage when callers do not have an allocator.
-fn verify_order(order: &[u32], len: usize, scratch: Option<Alloc<'_>>) -> Result<(), BodyError> {
+// stack usage for allocation-free record validation.
+fn verify_order(order: &[u32], len: usize, use_scratch: bool) -> Result<(), BodyError> {
     if len > MAX_RECORD_BYTES / size_of::<[u32; 16]>() {
         return Err(BodyError::Metadata);
     }
@@ -3022,9 +3015,10 @@ fn verify_order(order: &[u32], len: usize, scratch: Option<Alloc<'_>>) -> Result
     }
     const WORDS: usize = 128;
     let words = len / 64 + usize::from(len % 64 != 0);
-    let valid = if let Some(alloc) = scratch.filter(|_| words > WORDS) {
+    let valid = if use_scratch && words > WORDS {
         let mut seen = Vec::new();
-        seen.extend(core::iter::repeat(0u64).take(words));
+        seen.try_reserve_exact(words).map_err(BodyError::Scratch)?;
+        seen.resize(words, 0u64);
         valid_order_prefix(order, len, 0, &mut seen)
     } else {
         // An earlier logical duplicate can belong to a later physical window.
@@ -3070,14 +3064,14 @@ impl Columns<'_> {
         self.statements.get(physical_index(self.stmt_order, logical)?)
     }
 
-    fn verify(self, scratch: Option<Alloc<'_>>) -> Result<(), BodyError> {
+    fn verify(self, use_scratch: bool) -> Result<(), BodyError> {
         self.encoded_layout().ok_or(BodyError::Metadata)?;
         let mut work = MAX_VALIDATION_WORK;
-        self.verify_rows_and_edges(scratch, &mut work)?;
+        self.verify_rows_and_edges(use_scratch, &mut work)?;
         verify_local_items(self.data, self.local_items)
     }
 
-    fn verify_rows_and_edges(self, scratch: Option<Alloc<'_>>, work: &mut usize) -> Result<(), BodyError> {
+    fn verify_rows_and_edges(self, use_scratch: bool, work: &mut usize) -> Result<(), BodyError> {
         if self.tys.owner.is_some_and(|owner| owner.failed)
             || self.tys.len() > MAX_TYPE_ROWS
             || self.tys.lists.len() > MAX_LIST_ROWS
@@ -3087,7 +3081,7 @@ impl Columns<'_> {
             return Err(BodyError::Metadata);
         }
         if let Some(order) = self.stmt_order {
-            verify_order(order, self.statements.len(), scratch)?;
+            verify_order(order, self.statements.len(), use_scratch)?;
         }
         if self.flags & !(record_flags::ALL & !record_flags::STAGE_B) != 0 {
             return Err(BodyError::StageFlags(self.flags));
@@ -3240,7 +3234,7 @@ impl Columns<'_> {
                     matches!(
                         row.kind,
                         StmtKind::BorrowPlace { place, kind, loan: id, .. }
-                            if place == loan.place && kind == loan.kind && idx(id) == index
+                            if place == loan.place && kind == loan.kind && id as usize == index
                     )
                 })
         })?;
@@ -3401,7 +3395,7 @@ impl Columns<'_> {
             }
             let Some(reference) = self.lir.refs.get((reg.aux as usize)) else { return false };
             match RefKind::from_word(reference.kind) {
-                Some(RefKind::Func) => matches!(self.callees.get(idx(reference.place)),
+                Some(RefKind::Func) => matches!(self.callees.get(reference.place as usize),
                     Some(Callee::FnItem { .. } | Callee::Method { .. })),
                 Some(RefKind::Static) => self.refs.get((reference.place as usize))
                     .is_some_and(|item| item.kind == ref_kind::STATIC
@@ -3716,24 +3710,24 @@ pub fn encode_air_record<P: WriterIn>(body: &VerifiedAirBody<'_>, alloc: P) -> P
         flags: body.flags,
         metadata: body.metadata,
         origins: body.origins,
-        lir: Rel::between(at + lir_field.widen_to::<u64>(), lir),
-        nodes: nodes.slice(at + fields.next::<Slice<TyWords>>().widen_to::<u64>()),
-        lists: lists.slice(at + fields.next::<Slice<u32>>().widen_to::<u64>()),
-        const_bits: const_bits.slice(at + fields.next::<Slice<[u32; 4]>>().widen_to::<u64>()),
-        refs: refs.slice(at + fields.next::<Slice<RefEntry>>().widen_to::<u64>()),
-        local_items: local_items.slice(at + fields.next::<Slice<LocalItemEntry>>().widen_to::<u64>()),
-        data: data.slice(at + fields.next::<Slice<u8>>().widen_to::<u64>()),
-        locals: locals.slice(at + fields.next::<Slice<[u32; 8]>>().widen_to::<u64>()),
-        places: places.slice(at + fields.next::<Slice<[u32; 14]>>().widen_to::<u64>()),
-        consts: consts.slice(at + fields.next::<Slice<[u32; 6]>>().widen_to::<u64>()),
-        callees: callees.slice(at + fields.next::<Slice<[u32; 4]>>().widen_to::<u64>()),
-        blocks: blocks.slice(at + fields.next::<Slice<[u32; 3]>>().widen_to::<u64>()),
-        statements: statements.slice(at + fields.next::<Slice<[u32; 16]>>().widen_to::<u64>()),
-        operands: operands.slice(at + fields.next::<Slice<[u32; 2]>>().widen_to::<u64>()),
-        asm_outputs: asm_outputs.slice(at + fields.next::<Slice<[u32; 2]>>().widen_to::<u64>()),
-        cases: cases.slice(at + fields.next::<Slice<[u32; 5]>>().widen_to::<u64>()),
-        loans: loans.slice(at + fields.next::<Slice<[u32; 4]>>().widen_to::<u64>()),
-        subsets: subsets.slice(at + fields.next::<Slice<[u32; 3]>>().widen_to::<u64>()),
+        lir: Rel::between(at + (lir_field as u64), lir),
+        nodes: nodes.slice(at + (fields.next::<Slice<TyWords>>() as u64)),
+        lists: lists.slice(at + (fields.next::<Slice<u32>>() as u64)),
+        const_bits: const_bits.slice(at + (fields.next::<Slice<[u32; 4]>>() as u64)),
+        refs: refs.slice(at + (fields.next::<Slice<RefEntry>>() as u64)),
+        local_items: local_items.slice(at + (fields.next::<Slice<LocalItemEntry>>() as u64)),
+        data: data.slice(at + (fields.next::<Slice<u8>>() as u64)),
+        locals: locals.slice(at + (fields.next::<Slice<[u32; 8]>>() as u64)),
+        places: places.slice(at + (fields.next::<Slice<[u32; 14]>>() as u64)),
+        consts: consts.slice(at + (fields.next::<Slice<[u32; 6]>>() as u64)),
+        callees: callees.slice(at + (fields.next::<Slice<[u32; 4]>>() as u64)),
+        blocks: blocks.slice(at + (fields.next::<Slice<[u32; 3]>>() as u64)),
+        statements: statements.slice(at + (fields.next::<Slice<[u32; 16]>>() as u64)),
+        operands: operands.slice(at + (fields.next::<Slice<[u32; 2]>>() as u64)),
+        asm_outputs: asm_outputs.slice(at + (fields.next::<Slice<[u32; 2]>>() as u64)),
+        cases: cases.slice(at + (fields.next::<Slice<[u32; 5]>>() as u64)),
+        loans: loans.slice(at + (fields.next::<Slice<[u32; 4]>>() as u64)),
+        subsets: subsets.slice(at + (fields.next::<Slice<[u32; 3]>>() as u64)),
     });
     out.finish(root)
 }
@@ -3845,11 +3839,11 @@ fn open_stage_a_record<'a>(bytes: &'a [u8], work: &mut usize) -> Result<OpenAirB
         loans: Rows::Wire(field!(root, AirBodyRecord, loans).items().as_slice()),
         subsets: Rows::Wire(field!(root, AirBodyRecord, subsets).items().as_slice()),
     };
-    columns.verify_rows_and_edges(None, work).map_err(AirBodyRecordError::StageA)?;
+    columns.verify_rows_and_edges(false, work).map_err(AirBodyRecordError::StageA)?;
     Ok(OpenAirBody(columns))
 }
 
-// The in-memory verifier exposes a Copy row diagnostic. Record readers keep
+// The in-memory verifier exposes a row diagnostic. Record readers keep
 // the original FormatError (including schema IDs and bounds) via walk_local_items.
 fn verify_local_items<'a>(
     data: &'a [u8],
@@ -3964,34 +3958,30 @@ pub fn open_air_record(bytes: &[u8]) -> Result<AirRecordView<'_>, AirBodyRecordE
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use super::{
+    use super::{
         AirBody, AirBodyBuilder, AirBodyRecord, AirBodyRecordError, AirRecordView, AirTy,
         BlockDecl, BlockKind, BodyColumn, BodyError, BorrowKind, ConstDecl, ConstId, ConstKind,
-        DropWith, FormatError, ItemId, LoanDecl, Local, LocalDecl, LocalItemEntry, LocalKind,
+        FormatError, ItemId, LoanDecl, Local, LocalDecl, LocalItemEntry, LocalKind,
         LoweringView, Operand, Place, PlaceId, PortableTy, PortableTys, Proj, Range, RefEntry,
         Rows, Span, Statement, StmtKind, TyWords, Value, Vec, bad_row, decode_ty, encode_air_record,
         encode_ty, offset_of, open_air_record, ref_flags, ref_kind, verify_local_items,
         verify_lowering, verify_lowering_in, verify_order, walk_local_items, write_words,
     };
-    use blaze_own::LinearGuard;
-    use blaze_own::testing::heap;
 
     #[test]
     fn lowering_order_checks_duplicates_beyond_first_bitmap_window() {
-        let alloc = heap().alloc();
         {
             let count = 8194u16;
             let len = usize::from(count);
             let mut order = Vec::with_capacity(len);
             order.extend((0..u32::from(count)).rev());
-            for scratch in [None, Some(alloc)] {
+            for scratch in [false, true] {
                 assert_eq!(verify_order(&order, len, scratch), Ok(()));
             }
             order[1] = 8193;
             // A later duplicate in the first window must not mask row 1.
             order[3] = 8191;
-            for scratch in [None, Some(alloc)] {
+            for scratch in [false, true] {
                 assert_eq!(verify_order(&order, len, scratch), Err(bad_row(BodyColumn::Statements, 1)));
             }
         }
@@ -3999,7 +3989,6 @@ use super::{
 
     #[test]
     fn lowering_checks_logical_loan_and_terminator_positions() -> Result<(), BodyError> {
-        let alloc = heap().alloc();
         {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
@@ -4032,8 +4021,8 @@ use super::{
             let proof = verify_lowering(view)?;
             assert_eq!(*proof.view().statement_at(0), borrow);
             assert_eq!(*proof.view().statement_at(3), ret);
-            assert!(verify_lowering_in(view, alloc).is_ok());
-            assert_eq!(verify_order(&[], 0, None), Ok(()));
+            assert!(verify_lowering_in(view).is_ok());
+            assert_eq!(verify_order(&[], 0, false), Ok(()));
             let empty = LoweringView {
                 statements: &[],
                 stmt_order: Some(&[]),
@@ -4074,7 +4063,6 @@ use super::{
 
     #[test]
     fn lowering_rejects_invalid_projections_and_partial_field_words() -> Result<(), BodyError> {
-        let alloc = heap().alloc();
         {
             let mut types = PortableTys::new();
             let byte = types.push(PortableTy::U8);
@@ -4134,7 +4122,6 @@ use super::{
 
     #[test]
     fn check_rejects_invalid_reference_kinds_and_tls_addresses() {
-        let alloc = heap().alloc();
         for (kind, flags, tls, expected) in [
             (ref_kind::STATIC, ref_flags::IS_THREAD_LOCAL, true, Ok(())),
             (ref_kind::STATIC, 0, false, Ok(())),
@@ -4206,7 +4193,6 @@ use super::{
 
     #[test]
     fn checked_stage_a_record_borrows_tables_and_preserves_statements() -> Result<(), AirBodyRecordError> {
-        let alloc = heap().alloc();
         {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
@@ -4225,7 +4211,7 @@ use super::{
             builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
             let body = builder.finish();
             let proof = body.verify().map_err(AirBodyRecordError::StageA)?;
-            let mut bytes = encode_air_record(&proof, blaze_format::Own(alloc));
+            let mut bytes = encode_air_record(&proof, blaze_format::Own);
             let AirRecordView::StageA(opened) = open_air_record(&bytes)? else {
                 panic!("expected Stage A");
             };
@@ -4236,10 +4222,10 @@ use super::{
             };
             assert_eq!(opened.tys().const_bits(bits), Some(u128::MAX - 7));
             let direct = proof.as_lowering();
-            direct.with_tys(alloc, |tys| assert!(core::ptr::eq(tys, proof.tys())));
+            direct.with_tys(|tys| assert!(core::ptr::eq(tys, proof.tys())));
             let from_wire = verify_lowering(LoweringView { tys: opened.tys(), ..direct.view() })
                 .map_err(AirBodyRecordError::StageA)?;
-            from_wire.with_tys(alloc, |tys| {
+            from_wire.with_tys(|tys| {
                 assert_eq!(tys.get(wide), opened.tys().get(wide));
                 assert_eq!(tys.const_bits(bits), Some(u128::MAX - 7));
             });

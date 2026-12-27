@@ -10,12 +10,7 @@ use blaze_comptime_sys::comptime::{
     synthesize_soa_columns,
 };
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::blaze_int::Cast;
-use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
-
+use alloc::{collections::BTreeMap, vec::Vec};
 pub use crate::comptime_type::ComptimeTypeKey;
 
 pub trait AirBodyProvider {
@@ -66,7 +61,7 @@ impl SynthDeps {
         Some(self)
     }
 
-    fn matches(&self, host: &impl ConstEvalHost, arena: &ComptimeTypeArena, alloc: Alloc<'_>) -> Result<bool, Error>
+    fn matches(&self, host: &impl ConstEvalHost, arena: &ComptimeTypeArena) -> Result<bool, Error>
 {
         for dep in self.0.iter().flatten() {
             let ty = match dep.kind {
@@ -74,7 +69,7 @@ impl SynthDeps {
                 SynthKind::Enum => arena.get_synthesized_enum(SynthesizedEnumKey(dep.key.0)).map(|e| e.ty),
             };
             let Some(ty) = ty else { return Ok(false) };
-            if body_digest::compute(host, arena, body_digest::Root::ResultSchema(ty), alloc)? != Some(dep.schema_digest) {
+            if body_digest::compute(host, arena, body_digest::Root::ResultSchema(ty))? != Some(dep.schema_digest) {
                 return Ok(false);
             }
         }
@@ -311,11 +306,10 @@ impl Value<'_> {
 }
 
 mod body_digest {
-    
-use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
     use alloc::collections::BTreeSet;
+    use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
     use super::{
-        Alloc, Cast, ComptimeTypeArena, ConstEvalHost, Error, Expr, Hasher, MAX_CYCLE_DEPTH, MAX_CYCLE_VISITS, StructTransformKind as Transform,
+        ComptimeTypeArena, ConstEvalHost, Error, Expr, Hasher, MAX_CYCLE_DEPTH, MAX_CYCLE_VISITS, StructTransformKind as Transform,
         TypeKey, Value, hash_comptime_type_args, resolve_const_type,
     };
 
@@ -329,7 +323,6 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
     // traversal, even when the missing definition is in a lazy branch.
     pub(super) fn compute(
         host: &impl ConstEvalHost, arena: &ComptimeTypeArena, root: Root<'_>,
-        alloc: Alloc<'_>,
     ) -> Result<Option<[u8; 32]>, Error> {
         let mut seen = BTreeSet::new();
         let mut types = BTreeSet::new();
@@ -346,8 +339,8 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
             host, arena, seen: &mut seen, types: &mut types, remaining: MAX_CYCLE_VISITS, hash,
         };
         let outcome = match root {
-            Root::Body(_, body, args) => walk.inputs(args, body, alloc),
-            Root::ResultSchema(ty) => walk.schema(ty, 0, alloc),
+            Root::Body(_, body, args) => walk.inputs(args, body),
+            Root::ResultSchema(ty) => walk.schema(ty, 0),
         };
         match outcome {
             Ok(()) => Ok(Some(walk.hash.finish().0)),
@@ -385,23 +378,23 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
             Ok(())
         }
 
-        fn inputs(&mut self, args: &[Value<'_>], body: Expr<'_>, alloc: Alloc<'_>) -> Result<(), Stop> {
+        fn inputs(&mut self, args: &[Value<'_>], body: Expr<'_>) -> Result<(), Stop> {
             self.charge(args.len())?;
             self.number(args.len());
             for &arg in args {
                 if let Value::Type(ty) = arg {
                     self.hash.update(&[1]);
-                    self.schema(ty, 0, alloc)?;
+                    self.schema(ty, 0)?;
                 } else {
                     self.hash.update(&[0]);
                 }
             }
-            self.expr(body, 0, alloc)
+            self.expr(body, 0)
         }
 
         // Handles are local to this walk. Encode only canonical keys and declaration-order
         // metadata, expanding shared nodes and recursive back edges just once.
-        fn schema(&mut self, ty: ComptimeType, depth: usize, alloc: Alloc<'_>) -> Result<(), Stop> {
+        fn schema(&mut self, ty: ComptimeType, depth: usize) -> Result<(), Stop> {
             if depth >= MAX_CYCLE_DEPTH {
                 return Err(Stop::Incomplete);
             }
@@ -425,23 +418,23 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
                 }
                 Kind::OptionOf(inner) => {
                     self.hash.update(&[2]);
-                    self.schema(inner, next, alloc)?;
+                    self.schema(inner, next)?;
                 }
                 Kind::SliceOf(inner) => {
                     self.hash.update(&[3]);
-                    self.schema(inner, next, alloc)?;
+                    self.schema(inner, next)?;
                 }
                 Kind::VecOf(inner) => {
                     self.hash.update(&[4]);
-                    self.schema(inner, next, alloc)?;
+                    self.schema(inner, next)?;
                 }
                 Kind::RefOf { mutable, inner } => {
                     self.hash.update(&[5, u8::from(mutable)]);
-                    self.schema(inner, next, alloc)?;
+                    self.schema(inner, next)?;
                 }
                 Kind::ArrayOf { elem, len } => {
                     self.hash.update(&[6]).update(&len.to_le_bytes());
-                    self.schema(elem, next, alloc)?;
+                    self.schema(elem, next)?;
                 }
                 Kind::GenericApp { ctor_key, ctor_name, args_start, args_len } => {
                     self.hash.update(&[7]).update(&ctor_key.0);
@@ -449,7 +442,7 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
                     let args = arena.generic_args_of(args_start, args_len);
                     self.number(args.len());
                     for &arg in args {
-                        self.schema(arg, next, alloc)?;
+                        self.schema(arg, next)?;
                     }
                 }
                 Kind::Synthesized(_) => { self.hash.update(&[8]); }
@@ -464,7 +457,7 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
                         self.text(arena.str_at(field.name));
                         self.text(field.vis.as_str());
                         self.text(arena.field_doc(field));
-                        self.schema(field.ty, next, alloc)?;
+                        self.schema(field.ty, next)?;
                     }
                 }
                 (None, None) => { self.hash.update(&[0]); }
@@ -473,7 +466,7 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
             if let Some(entry) = arena.get_synthesized_enum_by_ty(ty) {
                 self.hash.update(&[1, entry.repr.as_u8(), u8::from(entry.source_struct.is_some())]);
                 if let Some(source) = entry.source_struct {
-                    self.schema(source, next, alloc)?;
+                    self.schema(source, next)?;
                 }
                 let variants = arena.synthesized_enum_variants(entry);
                 self.charge(variants.len())?;
@@ -481,7 +474,7 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
                 for variant in variants {
                     self.hash.update(&[u8::from(variant.field_ty.is_some())]);
                     if let Some(field) = variant.field_ty {
-                        self.schema(field, next, alloc)?;
+                        self.schema(field, next)?;
                     }
                 }
             } else {
@@ -512,7 +505,7 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
             Ok(())
         }
 
-        fn expr(&mut self, expr: Expr<'_>, depth: usize, alloc: Alloc<'_>) -> Result<(), Stop> {
+        fn expr(&mut self, expr: Expr<'_>, depth: usize) -> Result<(), Stop> {
             if depth >= MAX_CYCLE_DEPTH {
                 return Err(Stop::Incomplete);
             }
@@ -526,18 +519,18 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
                 Expr::Const(value) => {
                     self.hash.update(&[1]).update(&hash_comptime_type_args(self.arena, &[value]));
                     if let Value::Type(ty) = value {
-                        self.schema(ty, next, alloc)?;
+                        self.schema(ty, next)?;
                     }
                 }
                 Expr::ConstType(key) => {
                     let ty = resolve_const_type(self.host, self.arena, key).ok_or(Stop::Incomplete)?;
                     self.hash.update(&[2]);
-                    self.schema(ty, next, alloc)?;
+                    self.schema(ty, next)?;
                 }
                 Expr::Transform { kind, inner } => {
                     self.hash.update(&[3]);
                     self.transform(kind)?;
-                    self.expr(*inner, next, alloc)?;
+                    self.expr(*inner, next)?;
                 }
                 Expr::BuildStruct { repr, fields } => {
                     self.hash.update(&[4]);
@@ -546,7 +539,7 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
                     for &(name, field, vis) in fields {
                         self.text(name);
                         self.text(vis.as_str());
-                        self.expr(field, next, alloc)?;
+                        self.expr(field, next)?;
                     }
                 }
                 Expr::BuildEnum { repr, variants } => {
@@ -561,7 +554,7 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
                         }
                         self.number(payload.len());
                         for &field in payload {
-                            self.expr(field, next, alloc)?;
+                            self.expr(field, next)?;
                         }
                     }
                 }
@@ -569,34 +562,34 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
                     self.hash.update(&[6]).update(&function.0);
                     self.number(args.len());
                     for &arg in args {
-                        self.expr(arg, next, alloc)?;
+                        self.expr(arg, next)?;
                     }
                     let first = self.seen.insert(function);
                     self.hash.update(&[u8::from(first)]);
                     if first {
                         let host = self.host;
                         let body = host.comptime_type_expr(function).ok_or(Stop::Incomplete)?;
-                        self.expr(body, next, alloc)?;
+                        self.expr(body, next)?;
                     }
                 }
                 Expr::If { cond, then_branch, else_branch } => {
                     self.hash.update(&[7]);
-                    self.expr(*cond, next, alloc)?;
-                    self.expr(*then_branch, next, alloc)?;
-                    self.expr(*else_branch, next, alloc)?;
+                    self.expr(*cond, next)?;
+                    self.expr(*then_branch, next)?;
+                    self.expr(*else_branch, next)?;
                 }
-                Expr::Eq(a, b) => self.binary(8, a, b, next, alloc)?,
-                Expr::Add(a, b) => self.binary(9, a, b, next, alloc)?,
-                Expr::Sub(a, b) => self.binary(10, a, b, next, alloc)?,
+                Expr::Eq(a, b) => self.binary(8, a, b, next)?,
+                Expr::Add(a, b) => self.binary(9, a, b, next)?,
+                Expr::Sub(a, b) => self.binary(10, a, b, next)?,
             }
             Ok(())
         }
 
-        fn binary(&mut self, tag: u8, a: &Expr<'_>, b: &Expr<'_>, depth: usize, alloc: Alloc<'_>) -> Result<(), Stop>
+        fn binary(&mut self, tag: u8, a: &Expr<'_>, b: &Expr<'_>, depth: usize) -> Result<(), Stop>
 {
             self.hash.update(&[tag]);
-            self.expr(*a, depth, alloc)?;
-            self.expr(*b, depth, alloc)
+            self.expr(*a, depth)?;
+            self.expr(*b, depth)
         }
     }
 }
@@ -613,12 +606,12 @@ struct Eval<'s, 'h, H> {
 }
 
 impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
-    fn record_synthesis(&mut self, kind: SynthKind, ty: ComptimeType, alloc: Alloc<'_>) -> Result<(), Error>
+    fn record_synthesis(&mut self, kind: SynthKind, ty: ComptimeType) -> Result<(), Error>
 {
         use body_digest::Root;
         if let Some(deps) = &mut self.synth_deps {
             if let Some(key) = self.arena.key_of(ty)
-                && let Some(schema_digest) = body_digest::compute(self.host, self.arena, Root::ResultSchema(ty), alloc)?
+                && let Some(schema_digest) = body_digest::compute(self.host, self.arena, Root::ResultSchema(ty))?
                 && deps.insert(SynthDep { kind, key, schema_digest }).is_some()
             {
                 return Ok(());
@@ -635,7 +628,6 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
 
     fn call(
         &mut self, function: TypeKey, args: &[Value<'h>], depth: usize,
-        alloc: Alloc<'_>,
     ) -> Result<(Value<'h>, Option<usize>), Error> {
         for (index, &arg) in args.iter().enumerate() {
             arg.validate(self.arena, index)?;
@@ -647,7 +639,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
         let host: &'h H = self.host;
         let body = host.comptime_type_expr(function).ok_or(Error::UnknownFunction(function))?;
         use body_digest::Root;
-        let digest = body_digest::compute(host, self.arena, Root::Body(function, body, args), alloc)?;
+        let digest = body_digest::compute(host, self.arena, Root::Body(function, body, args))?;
         if let Some(cached) = self.completed.get(&key).copied()
             .or_else(|| self.host.lookup_comptime_type_record(key))
             .filter(|entry| {
@@ -655,9 +647,9 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     && self.arena.key_of(entry.ty) == Some(entry.result_key)
                     && entry.fuel_cost > 0 && entry.depth_cost > 0
             })
-            && body_digest::compute(host, self.arena, Root::ResultSchema(cached.ty), alloc)?
+            && body_digest::compute(host, self.arena, Root::ResultSchema(cached.ty))?
                 == Some(cached.result_schema_digest)
-            && cached.synth_deps.matches(host, self.arena, alloc)?
+            && cached.synth_deps.matches(host, self.arena)?
         {
             let remaining_depth = self.limits.max_depth.saturating_sub(depth);
             match (cached.fuel_cost <= self.limits.fuel, cached.depth_cost <= remaining_depth) {
@@ -678,7 +670,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
         // Measure this subtree independently of earlier, possibly deeper siblings.
         let parent_peak = core::mem::replace(&mut self.peak_depth, depth);
         let parent_deps = self.synth_deps.replace(SynthDeps::default());
-        let result = self.expr(TypeKey(key.comptime_args_digest), args, body, depth, alloc);
+        let result = self.expr(TypeKey(key.comptime_args_digest), args, body, depth);
         let child_deps = self.synth_deps;
         self.synth_deps = parent_deps.and_then(|deps| deps.merge(child_deps?));
         let depth_cost = self.peak_depth - depth;
@@ -687,7 +679,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
         let value = result?;
         if let (Value::Type(ty), Some(body_digest), Some(synth_deps)) = (value, digest, child_deps) {
             if let Some(result_key) = self.arena.key_of(ty)
-                && let Some(result_schema_digest) = body_digest::compute(host, self.arena, Root::ResultSchema(ty), alloc)?
+                && let Some(result_schema_digest) = body_digest::compute(host, self.arena, Root::ResultSchema(ty))?
             {
                 let entry = CachedComptimeType {
                     invocation: key, ty, result_key, result_schema_digest, synth_deps, body_digest,
@@ -701,7 +693,6 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
 
     fn expr(
         &mut self, instance: TypeKey, args: &[Value<'h>], body: Expr<'h>, depth: usize,
-        alloc: Alloc<'_>,
     ) -> Result<Value<'h>, Error> {
         if depth >= self.limits.max_depth {
             return Err(Error::DepthExceeded);
@@ -719,14 +710,14 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 .map(Value::Type)
                 .ok_or(body.mismatch("interned type")),
             Expr::If { cond, then_branch, else_branch } => {
-                let Value::Bool(test) = self.expr(instance, args, *cond, next, alloc)? else {
+                let Value::Bool(test) = self.expr(instance, args, *cond, next)? else {
                     return Err(cond.mismatch("bool"));
                 };
-                self.expr(instance, args, if test { *then_branch } else { *else_branch }, next, alloc)
+                self.expr(instance, args, if test { *then_branch } else { *else_branch }, next)
             }
             Expr::Eq(a, b) => {
-                let lhs = self.expr(instance, args, *a, next, alloc)?;
-                let rhs = self.expr(instance, args, *b, next, alloc)?;
+                let lhs = self.expr(instance, args, *a, next)?;
+                let rhs = self.expr(instance, args, *b, next)?;
                 if core::mem::discriminant(&lhs) != core::mem::discriminant(&rhs) {
                     if a.arg_index().is_some() && b.arg_index().is_none() {
                         return Err(a.mismatch(rhs.kind()));
@@ -736,10 +727,10 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 Ok(Value::Bool(lhs == rhs))
             }
             Expr::Add(a, b) | Expr::Sub(a, b) => {
-                let Value::Int(lhs) = self.expr(instance, args, *a, next, alloc)? else {
+                let Value::Int(lhs) = self.expr(instance, args, *a, next)? else {
                     return Err(a.mismatch("integer"));
                 };
-                let Value::Int(rhs) = self.expr(instance, args, *b, next, alloc)? else {
+                let Value::Int(rhs) = self.expr(instance, args, *b, next)? else {
                     return Err(b.mismatch("integer"));
                 };
                 let result = if matches!(body, Expr::Add(..)) {
@@ -752,10 +743,10 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
             Expr::Call { function, args: inputs } => {
                 let mut values = Vec::new();
                 for &input in inputs {
-                    let value = self.expr(instance, args, input, next, alloc)?;
+                    let value = self.expr(instance, args, input, next)?;
                     values.push(value);
                 }
-                let (value, _) = self.call(function, values.as_slice(), next, alloc)?;
+                let (value, _) = self.call(function, values.as_slice(), next)?;
                 Ok(value)
             }
             Expr::BuildStruct { repr, fields } => {
@@ -766,12 +757,12 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 }
                 let mut rows = Vec::new();
                 for &(name, field, vis) in fields {
-                    let ty = self.expr(instance, args, field, next, alloc)?.ty(field.arg_index())?;
+                    let ty = self.expr(instance, args, field, next)?.ty(field.arg_index())?;
                     rows.push(FieldDesc::new(name, ty, vis));
                 }
                 let desc = StructDesc::with_repr(rows.as_slice(), repr);
-                let ty = self.arena.struct_from(instance, &[], desc, alloc)?;
-                self.record_synthesis(SynthKind::Struct, ty, alloc)?;
+                let ty = self.arena.struct_from(instance, &[], desc)?;
+                self.record_synthesis(SynthKind::Struct, ty)?;
                 Ok(Value::Type(ty))
             }
             Expr::BuildEnum { repr, variants } => {
@@ -798,28 +789,28 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     implicit = i128::from(tag) + 1;
                 }
                 let desc = EnumDesc::with_repr("ComptimeEnum", repr, rows.as_slice());
-                let ty = self.arena.enum_from(instance, &[], desc, alloc)?;
-                self.record_synthesis(SynthKind::Enum, ty, alloc)?;
+                let ty = self.arena.enum_from(instance, &[], desc)?;
+                self.record_synthesis(SynthKind::Enum, ty)?;
                 Ok(Value::Type(ty))
             }
             Expr::Transform { kind, inner } => {
                 use StructTransformKind as T;
-                let ty = self.expr(instance, args, *inner, next, alloc)?.ty(inner.arg_index())?;
+                let ty = self.expr(instance, args, *inner, next)?.ty(inner.arg_index())?;
                 self.spend(self.arena.fields_of(ty).map_or(0, |fields| fields.len()))?;
                 if let T::Pick(keys) | T::Omit(keys) | T::BorrowedExcept(_, keys) = kind {
                     self.spend(keys.len())?;
                 }
                 let start = self.arena.synthesized_structs().len();
                 let output = match kind {
-                    T::Partial => synthesize_partial(self.arena, ty, alloc),
-                    T::Required => synthesize_required(self.arena, ty, alloc),
-                    T::Diff => synthesize_diff(self.arena, ty, alloc),
-                    T::SoaColumns => synthesize_soa_columns(self.arena, ty, alloc),
-                    T::Archived => synthesize_archived(self.arena, ty, alloc),
-                    T::Borrowed(lt) => synthesize_borrowed(self.arena, ty, lt, alloc),
-                    T::BorrowedExcept(lt, keys) => synthesize_borrowed_except(self.arena, ty, lt, keys, alloc),
-                    T::Pick(keys) => synthesize_pick(self.arena, ty, keys, alloc),
-                    T::Omit(keys) => synthesize_omit(self.arena, ty, keys, alloc),
+                    T::Partial => synthesize_partial(self.arena, ty),
+                    T::Required => synthesize_required(self.arena, ty),
+                    T::Diff => synthesize_diff(self.arena, ty),
+                    T::SoaColumns => synthesize_soa_columns(self.arena, ty),
+                    T::Archived => synthesize_archived(self.arena, ty),
+                    T::Borrowed(lt) => synthesize_borrowed(self.arena, ty, lt),
+                    T::BorrowedExcept(lt, keys) => synthesize_borrowed_except(self.arena, ty, lt, keys),
+                    T::Pick(keys) => synthesize_pick(self.arena, ty, keys),
+                    T::Omit(keys) => synthesize_omit(self.arena, ty, keys),
                 }?;
                 // Recursive transforms may also materialize nested structs.
                 let end = self.arena.synthesized_structs().len();
@@ -830,10 +821,10 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     };
                     let nested = entry.ty;
                     if nested != output {
-                        self.record_synthesis(SynthKind::Struct, nested, alloc)?;
+                        self.record_synthesis(SynthKind::Struct, nested)?;
                     }
                 }
-                self.record_synthesis(SynthKind::Struct, output, alloc)?;
+                self.record_synthesis(SynthKind::Struct, output)?;
                 Ok(Value::Type(output))
             }
         }
@@ -845,7 +836,6 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
 pub fn eval_comptime_type_fn<'a>(
     host: &mut impl ConstEvalHost, arena: &mut ComptimeTypeArena, function: TypeKey,
     args: &[ComptimeArgVal<'a>], limits: ComptimeEvalLimits,
-    alloc: Alloc<'_>,
 ) -> Result<ComptimeArgVal<'a>, ComptimeEvalError> {
     evaluate(host, arena, function, args, limits, |value, _| match value {
         Value::Type(ty) => Ok(Value::Type(ty)),
@@ -853,17 +843,15 @@ pub fn eval_comptime_type_fn<'a>(
         Value::Bool(b) => Ok(Value::Bool(b)),
         Value::Str(text) => args.iter().copied().find(|arg| *arg == Value::Str(text))
             .ok_or(Error::TypeMismatch { expected: "caller-backed string", arg_index: None }),
-    },
-    alloc)
+    })
 }
 
 /// In type position no scalar can escape, even a string equal to a caller argument.
 pub fn eval_comptime_type_only(
     host: &mut impl ConstEvalHost, arena: &mut ComptimeTypeArena, function: TypeKey,
     args: &[ComptimeArgVal<'_>], limits: ComptimeEvalLimits,
-    alloc: Alloc<'_>,
 ) -> Result<ComptimeType, ComptimeEvalError> {
-    evaluate(host, arena, function, args, limits, |value, index| value.ty(index), alloc)
+    evaluate(host, arena, function, args, limits, |value, index| value.ty(index))
 }
 
 // Finish under the body borrow. The output cannot borrow a host literal.
@@ -871,7 +859,6 @@ fn evaluate<R>(
     host: &mut impl ConstEvalHost, arena: &mut ComptimeTypeArena, function: TypeKey,
     args: &[ComptimeArgVal<'_>], limits: ComptimeEvalLimits,
     finish: impl for<'v> FnOnce(Value<'v>, Option<usize>) -> Result<R, Error>,
-    alloc: Alloc<'_>,
 ) -> Result<R, Error> {
     let mut active = Vec::new();
     let mut completed = BTreeMap::new();
@@ -880,7 +867,7 @@ fn evaluate<R>(
         host: &*host, arena, active: &mut active, completed: &mut completed, limits, peak_depth: 0,
         synth_deps: Some(SynthDeps::default()),
     };
-    let (value, index) = eval.call(function, args, 0, alloc)?;
+    let (value, index) = eval.call(function, args, 0)?;
     let result = finish(value, index)?;
     for (&key, &entry) in completed.iter() {
         host.record_comptime_type(key, entry);
@@ -892,13 +879,12 @@ fn evaluate<R>(
 mod tests {
     use super::{
         CachedComptimeType, ComptimeEvalLimits, ComptimeType, ComptimeTypeArena, ComptimeTypeKey,
-        ConstEvalHost, ContentId, DropWith, EnumRepr, Error, Expr, FieldDesc, FieldVis, Hasher,
-        LinearGuard, MAX_CACHED_SYNTH_DEPS, MAX_CYCLE_VISITS, StructDesc, StructRepr,
+        ConstEvalHost, ContentId, EnumRepr, Error, Expr, FieldDesc, FieldVis, Hasher,
+        MAX_CACHED_SYNTH_DEPS, MAX_CYCLE_VISITS, StructDesc, StructRepr,
         StructTransformKind, TypeKey, TypeSynthesisError, Value, comptime_invocation_key,
         eval_comptime_type_fn, eval_comptime_type_only, hash_comptime_type_args,
     };
     use blaze_comptime_sys::comptime::PrimType;
-    use blaze_own::testing::heap;
 
     const A: TypeKey = TypeKey([1; 32]);
     const B: TypeKey = TypeKey([2; 32]);
@@ -940,18 +926,17 @@ mod tests {
 
     #[test]
     fn pair_and_nested_call_publish_reusable_records() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
-            let byte = arena.prim(PrimType::U8, alloc)?;
-            let word = arena.prim(PrimType::U32, alloc)?;
+            let byte = arena.prim(PrimType::U8)?;
+            let word = arena.prim(PrimType::U32)?;
             let args = [Value::Type(byte), Value::Type(word)];
             let fields = [("first", Expr::Arg(0), FieldVis::Pub), ("second", Expr::Arg(1), FieldVis::Private)];
             let pair = Expr::BuildStruct { repr: StructRepr::C, fields: &fields };
             let call = Expr::Call { function: A, args: &[Expr::Arg(0), Expr::Arg(1)] };
             let bodies = [(A, pair), (B, call)];
             let mut host = Host { bodies: &bodies, ..Host::default() };
-            let value = eval_comptime_type_fn(&mut host, &mut arena, A, &args, DEFAULT, alloc)?;
+            let value = eval_comptime_type_fn(&mut host, &mut arena, A, &args, DEFAULT)?;
             let ty = value.ty(None)?;
             let Some([first, second]) = arena.fields_of(ty) else { panic!("expected two Pair fields") };
             assert_eq!((first.ty, first.vis), (byte, FieldVis::Pub));
@@ -967,12 +952,12 @@ mod tests {
                 (3, 2, Ok(value)),
             ] {
                 let limits = ComptimeEvalLimits { fuel, max_depth };
-                assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, A, &args, limits, alloc), expected);
+                assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, A, &args, limits), expected);
             }
             let short = ComptimeEvalLimits { fuel: 6, max_depth: 2 };
-            assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, B, &args, short, alloc), Err(Error::DepthExceeded));
+            assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, B, &args, short), Err(Error::DepthExceeded));
             let exact = ComptimeEvalLimits { fuel: 6, max_depth: 3 };
-            assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, B, &args, exact, alloc)?, value);
+            assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, B, &args, exact)?, value);
             let Some((key, parent)) = host.nested_record else { panic!("missing parent record") };
             assert_eq!(key, comptime_invocation_key(B, &arena, &args));
             assert_eq!((parent.ty(), parent.result_key()), (ty, entry.result_key()));
@@ -982,16 +967,16 @@ mod tests {
             for (fuel, expected) in [(1, Error::FuelExhausted), (4, Error::DepthExceeded)] {
                 let limits = ComptimeEvalLimits { fuel, max_depth: 2 };
                 let mut cold = Host { bodies: &bodies, ..Host::default() };
-                let replay = eval_comptime_type_fn(&mut cold, &mut arena, B, &args, limits, alloc);
+                let replay = eval_comptime_type_fn(&mut cold, &mut arena, B, &args, limits);
                 assert_eq!(replay, Err(expected));
-                assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, B, &args, limits, alloc), replay);
+                assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, B, &args, limits), replay);
             }
             host.bodies = &[];
-            assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, A, &args, DEFAULT, alloc), Err(Error::UnknownFunction(A)));
+            assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, A, &args, DEFAULT), Err(Error::UnknownFunction(A)));
             assert_eq!(host.writes, 2);
 
             let mut nested = Host { bodies: &bodies, ..Host::default() };
-            assert_eq!(eval_comptime_type_fn(&mut nested, &mut arena, B, &args, DEFAULT, alloc)?, value);
+            assert_eq!(eval_comptime_type_fn(&mut nested, &mut arena, B, &args, DEFAULT)?, value);
             assert_eq!(nested.writes, 2);
             assert_eq!(nested.record, host.record);
             assert_eq!(nested.nested_record, host.nested_record);
@@ -1002,16 +987,16 @@ mod tests {
             let mut local = Host { bodies: &repeated, ..Host::default() };
             // Equality costs one plus two calls at six units each, including the hit.
             let short = ComptimeEvalLimits { fuel: 12, ..DEFAULT };
-            assert_eq!(eval_comptime_type_fn(&mut local, &mut arena, B, &args, short, alloc), Err(Error::FuelExhausted));
+            assert_eq!(eval_comptime_type_fn(&mut local, &mut arena, B, &args, short), Err(Error::FuelExhausted));
             assert_eq!(local.writes, 0);
             let exact = ComptimeEvalLimits { fuel: 13, max_depth: 4 };
-            assert_eq!(eval_comptime_type_fn(&mut local, &mut arena, B, &args, exact, alloc)?, Value::Bool(true));
+            assert_eq!(eval_comptime_type_fn(&mut local, &mut arena, B, &args, exact)?, Value::Bool(true));
             assert_eq!(local.writes, 1);
 
             let pick = Expr::Transform { kind: StructTransformKind::Pick(&["second"]), inner: &call };
             let transformed = [(A, pair), (B, pick)];
             let mut transform = Host { bodies: &transformed, ..Host::default() };
-            let picked = eval_comptime_type_fn(&mut transform, &mut arena, B, &args, DEFAULT, alloc)?.ty(None)?;
+            let picked = eval_comptime_type_fn(&mut transform, &mut arena, B, &args, DEFAULT)?.ty(None)?;
             assert_eq!(arena.field_type(picked, "second")?, word);
             assert_eq!(arena.fields_of(picked).map(|rows| rows.len()), Some(1));
         }
@@ -1020,15 +1005,13 @@ mod tests {
 
     #[test]
     fn late_reflection_invalidates_archived_arguments_and_constants() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
             let inner_key = TypeKey::of_named("app::Inner");
             let outer_key = TypeKey::of_named("app::Outer");
-            let inner = arena.named(inner_key, "Inner", alloc)?;
+            let inner = arena.named(inner_key, "Inner")?;
             let outer = arena.register_source_struct(
                 "Outer", outer_key, StructRepr::C, &[FieldDesc::pub_field("child", inner)],
-                alloc,
             )?;
             let args = [Value::Type(outer)];
             let roots = [Expr::Arg(0), Expr::ConstType(outer_key), Expr::Const(Value::Type(outer))];
@@ -1041,21 +1024,20 @@ mod tests {
             // Constants get no type argument that could independently invalidate their record.
             let inputs: [&[Value<'_>]; 3] = [&args, &[], &[]];
             for (host, input) in cases.iter_mut().zip(inputs) {
-                let old = eval_comptime_type_only(host, &mut arena, A, input, DEFAULT, alloc)?;
+                let old = eval_comptime_type_only(host, &mut arena, A, input, DEFAULT)?;
                 assert_eq!(arena.field_type(old, "child")?, inner);
-                assert_eq!(eval_comptime_type_only(host, &mut arena, A, input, DEFAULT, alloc)?, old);
+                assert_eq!(eval_comptime_type_only(host, &mut arena, A, input, DEFAULT)?, old);
                 assert_eq!(host.writes, 1);
             }
 
-            let byte = arena.prim(PrimType::U8, alloc)?;
+            let byte = arena.prim(PrimType::U8)?;
             let registered = arena.register_source_struct(
                 "Inner", inner_key, StructRepr::C, &[FieldDesc::pub_field("value", byte)],
-                alloc,
             )?;
             assert_eq!(registered, inner);
             assert_eq!(arena.key_of(inner), Some(inner_key));
             for (host, input) in cases.iter_mut().zip(inputs) {
-                let new = eval_comptime_type_only(host, &mut arena, A, input, DEFAULT, alloc)?;
+                let new = eval_comptime_type_only(host, &mut arena, A, input, DEFAULT)?;
                 let child = arena.field_type(new, "child")?;
                 assert_ne!(child, inner);
                 assert_eq!(arena.struct_repr_of(child), Some(StructRepr::Wire));
@@ -1068,27 +1050,26 @@ mod tests {
 
     #[test]
     fn edits_invalidate_both_callee_and_parent_records() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
-            let byte = arena.prim(PrimType::U8, alloc)?;
-            let word = arena.prim(PrimType::U32, alloc)?;
+            let byte = arena.prim(PrimType::U8)?;
+            let word = arena.prim(PrimType::U32)?;
             let args = [Value::Type(byte), Value::Type(word)];
             let call = Expr::Call { function: B, args: &[Expr::Arg(0), Expr::Arg(1)] };
             let original = [(A, call), (B, Expr::Arg(0))];
             let edited = [(A, call), (B, Expr::Arg(1))];
             let removed = [(A, call)];
             let mut host = Host { bodies: &original, ..Host::default() };
-            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT, alloc)?, byte);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT)?, byte);
             let before = host.record.map(|(_, entry)| entry.body_digest());
             assert_eq!(host.writes, 2);
             host.bodies = &edited;
-            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT, alloc)?, word);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT)?, word);
             assert_eq!(host.writes, 4);
             assert_ne!(before, host.record.map(|(_, entry)| entry.body_digest()));
             host.bodies = &removed;
             assert_eq!(
-                eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT, alloc),
+                eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT),
                 Err(Error::UnknownFunction(B)),
             );
             assert_eq!(host.writes, 4);
@@ -1098,10 +1079,9 @@ mod tests {
 
     #[test]
     fn recursive_digest_terminates_and_missing_lazy_callee_disables_reuse() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
-            let byte = arena.prim(PrimType::U8, alloc)?;
+            let byte = arena.prim(PrimType::U8)?;
             let args = [Value::Type(byte)];
             let call = Expr::Call { function: B, args: &[Expr::Arg(0)] };
             let body = Expr::If {
@@ -1111,12 +1091,12 @@ mod tests {
             let missing = [(A, body)];
             let mut host = Host { bodies: &recursive, ..Host::default() };
             for _ in 0..2 {
-                assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT, alloc)?, byte);
+                assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT)?, byte);
             }
             assert_eq!(host.writes, 1);
             host.bodies = &missing;
             // The untaken branch is needed only for cache validation.
-            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT, alloc)?, byte);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT)?, byte);
             assert_eq!(host.writes, 1);
         }
         Ok(())
@@ -1124,40 +1104,38 @@ mod tests {
 
     #[test]
     fn cache_rejects_same_result_key_with_conflicting_field_docs() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut first = ComptimeTypeArena::new();
             let mut second = ComptimeTypeArena::new();
-            let args = [Value::Type(first.prim(PrimType::U8, alloc)?)];
+            let args = [Value::Type(first.prim(PrimType::U8)?)];
             let fields = [("value", Expr::Arg(0), FieldVis::Pub)];
             let bodies = [(A, Expr::BuildStruct { repr: StructRepr::C, fields: &fields })];
             let mut host = Host { bodies: &bodies, ..Host::default() };
-            let ty = eval_comptime_type_only(&mut host, &mut first, A, &args, DEFAULT, alloc)?;
-            assert_eq!(eval_comptime_type_only(&mut host, &mut first, A, &args, DEFAULT, alloc)?, ty);
+            let ty = eval_comptime_type_only(&mut host, &mut first, A, &args, DEFAULT)?;
+            assert_eq!(eval_comptime_type_only(&mut host, &mut first, A, &args, DEFAULT)?, ty);
             assert_eq!(host.writes, 1);
             let Some((key, entry)) = host.record else { panic!("missing struct record") };
 
-            let byte = second.prim(PrimType::U8, alloc)?;
+            let byte = second.prim(PrimType::U8)?;
             let rows = [FieldDesc::pub_field("value", byte)];
             let desc = StructDesc::with_repr(&rows, StructRepr::C);
-            let other = second.struct_from_with_docs(TypeKey(key.comptime_args_digest), &[], desc, &["changed"], alloc)?;
+            let other = second.struct_from_with_docs(TypeKey(key.comptime_args_digest), &[], desc, &["changed"])?;
             assert_eq!(other, ty);
             assert_eq!(second.key_of(other), Some(entry.result_key()));
             let mut cold = Host { bodies: &bodies, ..Host::default() };
-            let expected = eval_comptime_type_only(&mut cold, &mut second, A, &args, DEFAULT, alloc);
+            let expected = eval_comptime_type_only(&mut cold, &mut second, A, &args, DEFAULT);
             assert_eq!(expected, Err(Error::Synthesis(TypeSynthesisError::ConflictingTypeKey { key: entry.result_key() })));
-            assert_eq!(eval_comptime_type_only(&mut host, &mut second, A, &args, DEFAULT, alloc), expected);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut second, A, &args, DEFAULT), expected);
         }
         Ok(())
     }
 
     #[test]
     fn unrelated_growth_preserves_hits_but_conflicting_intermediate_structs_miss() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut first = ComptimeTypeArena::new();
             let mut second = ComptimeTypeArena::new();
-            let byte = first.prim(PrimType::U8, alloc)?;
+            let byte = first.prim(PrimType::U8)?;
             let args = [Value::Type(byte)];
             let fields = [("value", Expr::Arg(0), FieldVis::Pub)];
             let built = Expr::BuildStruct { repr: StructRepr::C, fields: &fields };
@@ -1166,36 +1144,35 @@ mod tests {
                 cond: &Expr::Eq(&call, &Expr::Arg(0)), then_branch: &call, else_branch: &Expr::Arg(0),
             })];
             let mut host = Host { bodies: &bodies, ..Host::default() };
-            assert_eq!(eval_comptime_type_only(&mut host, &mut first, A, &args, DEFAULT, alloc)?, byte);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut first, A, &args, DEFAULT)?, byte);
             assert_eq!(host.writes, 2);
-            let word = first.prim(PrimType::U32, alloc)?;
+            let word = first.prim(PrimType::U32)?;
             let extra = [FieldDesc::pub_field("unrelated", word)];
-            let _other = first.struct_from(B, &[], StructDesc::with_repr(&extra, StructRepr::C), alloc)?;
+            let _other = first.struct_from(B, &[], StructDesc::with_repr(&extra, StructRepr::C))?;
             for len in (0u64..).take(MAX_CYCLE_VISITS + 1) {
-                let _array = first.array_of(byte, len, alloc)?;
+                let _array = first.array_of(byte, len)?;
             }
             let hits = first.cache_hits();
-            assert_eq!(eval_comptime_type_only(&mut host, &mut first, A, &args, DEFAULT, alloc)?, byte);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut first, A, &args, DEFAULT)?, byte);
             assert_eq!(host.writes, 2);
             assert_eq!(first.cache_hits(), hits);
 
-            assert_eq!(second.prim(PrimType::U8, alloc)?, byte);
+            assert_eq!(second.prim(PrimType::U8)?, byte);
             let instance = TypeKey(comptime_invocation_key(B, &second, &args).comptime_args_digest);
             let rows = [FieldDesc::pub_field("value", byte)];
             let desc = StructDesc::with_repr(&rows, StructRepr::C);
-            let other = second.struct_from_with_docs(instance, &[], desc, &["changed"], alloc)?;
+            let other = second.struct_from_with_docs(instance, &[], desc, &["changed"])?;
             let mut cold = Host { bodies: &bodies, ..Host::default() };
-            let expected = eval_comptime_type_only(&mut cold, &mut second, A, &args, DEFAULT, alloc);
+            let expected = eval_comptime_type_only(&mut cold, &mut second, A, &args, DEFAULT);
             assert!(matches!(expected, Err(Error::Synthesis(TypeSynthesisError::ConflictingTypeKey { key }))
                 if Some(key) == second.key_of(other)));
-            assert_eq!(eval_comptime_type_only(&mut host, &mut second, A, &args, DEFAULT, alloc), expected);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut second, A, &args, DEFAULT), expected);
         }
         Ok(())
     }
 
     #[test]
     fn synthesis_overflow_skips_publication_even_when_types_already_exist() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
             let names = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
@@ -1209,9 +1186,9 @@ mod tests {
             });
             let bodies = [(A, Expr::BuildStruct { repr: StructRepr::C, fields: &fields })];
             let mut host = Host { bodies: &bodies, ..Host::default() };
-            let ty = eval_comptime_type_only(&mut host, &mut arena, A, &[], DEFAULT, alloc)?;
+            let ty = eval_comptime_type_only(&mut host, &mut arena, A, &[], DEFAULT)?;
             assert_eq!(arena.synthesized_enum_count(), MAX_CACHED_SYNTH_DEPS);
-            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &[], DEFAULT, alloc)?, ty);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &[], DEFAULT)?, ty);
             assert_eq!(host.writes, 0);
         }
         Ok(())
@@ -1219,18 +1196,17 @@ mod tests {
 
     #[test]
     fn cache_record_cannot_be_relabelled_for_other_arguments() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
-            let byte = arena.prim(PrimType::U8, alloc)?;
-            let word = arena.prim(PrimType::U32, alloc)?;
+            let byte = arena.prim(PrimType::U8)?;
+            let word = arena.prim(PrimType::U32)?;
             let bodies = [(A, Expr::Arg(0))];
             let mut host = Host { bodies: &bodies, ..Host::default() };
-            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &[Value::Type(byte)], DEFAULT, alloc)?, byte);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &[Value::Type(byte)], DEFAULT)?, byte);
             let args = [Value::Type(word)];
             let key = comptime_invocation_key(A, &arena, &args);
             host.record = host.record.map(|(_, entry)| (key, entry));
-            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT, alloc)?, word);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut arena, A, &args, DEFAULT)?, word);
             assert_eq!(host.writes, 2);
         }
         Ok(())
@@ -1238,31 +1214,30 @@ mod tests {
 
     #[test]
     fn type_constants_resolve_by_key_in_the_active_arena() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut first = ComptimeTypeArena::new();
             let mut second = ComptimeTypeArena::new();
-            let byte = first.prim(PrimType::U8, alloc)?;
-            let word = second.prim(PrimType::U32, alloc)?;
+            let byte = first.prim(PrimType::U8)?;
+            let word = second.prim(PrimType::U32)?;
             assert_eq!(byte, word);
             let key = PrimType::U8.type_key();
             let invalid = ComptimeType(u32::MAX);
             let bodies = [(A, Expr::ConstType(key)), (B, Expr::Const(Value::Type(invalid)))];
             let mut host = Host { bodies: &bodies, constant: Some(byte), ..Host::default() };
-            assert_eq!(eval_comptime_type_only(&mut host, &mut first, A, &[], DEFAULT, alloc)?, byte);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut first, A, &[], DEFAULT)?, byte);
             assert_eq!(
-                eval_comptime_type_only(&mut host, &mut second, A, &[], DEFAULT, alloc),
+                eval_comptime_type_only(&mut host, &mut second, A, &[], DEFAULT),
                 Err(Error::TypeMismatch { expected: "interned type", arg_index: None }),
             );
             for len in (0u64..).take(MAX_CYCLE_VISITS + 1) {
-                let _array = second.array_of(word, len, alloc)?;
+                let _array = second.array_of(word, len)?;
             }
-            let other_byte = second.prim(PrimType::U8, alloc)?;
+            let other_byte = second.prim(PrimType::U8)?;
             host.constant = Some(other_byte);
             assert_ne!(other_byte, word);
-            assert_eq!(eval_comptime_type_only(&mut host, &mut second, A, &[], DEFAULT, alloc)?, other_byte);
+            assert_eq!(eval_comptime_type_only(&mut host, &mut second, A, &[], DEFAULT)?, other_byte);
             assert_eq!(
-                eval_comptime_type_only(&mut host, &mut second, B, &[], DEFAULT, alloc),
+                eval_comptime_type_only(&mut host, &mut second, B, &[], DEFAULT),
                 Err(Error::Synthesis(TypeSynthesisError::UnknownTypeHandle { field_index: 0, handle: invalid })),
             );
         }
@@ -1271,7 +1246,6 @@ mod tests {
 
     #[test]
     fn type_only_rejects_strings_before_checking_caller_storage() {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
             let bodies = [(A, Expr::Const(Value::Str("literal"))), (B, Expr::Arg(1))];
@@ -1279,12 +1253,12 @@ mod tests {
             let args = [Value::Bool(true), Value::Str("literal")];
             for inputs in [args.as_slice(), &[]] {
                 assert_eq!(
-                    eval_comptime_type_only(&mut host, &mut arena, A, inputs, DEFAULT, alloc),
+                    eval_comptime_type_only(&mut host, &mut arena, A, inputs, DEFAULT),
                     Err(Error::TypeMismatch { expected: "type", arg_index: None }),
                 );
             }
             assert_eq!(
-                eval_comptime_type_only(&mut host, &mut arena, B, &args, DEFAULT, alloc),
+                eval_comptime_type_only(&mut host, &mut arena, B, &args, DEFAULT),
                 Err(Error::TypeMismatch { expected: "type", arg_index: Some(1) }),
             );
             assert_eq!(host.writes, 0);
@@ -1293,13 +1267,12 @@ mod tests {
 
     #[test]
     fn mismatched_arena_slot_is_recomputed() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut first = ComptimeTypeArena::new();
             let mut second = ComptimeTypeArena::new();
-            let byte = first.prim(PrimType::U8, alloc)?;
-            let word = second.prim(PrimType::U32, alloc)?;
-            let other_byte = second.prim(PrimType::U8, alloc)?;
+            let byte = first.prim(PrimType::U8)?;
+            let word = second.prim(PrimType::U32)?;
+            let other_byte = second.prim(PrimType::U8)?;
             assert_eq!(byte.0, 0);
             assert_eq!(word, byte);
             assert_ne!(other_byte, word);
@@ -1307,7 +1280,7 @@ mod tests {
             let mut host = Host { bodies: &bodies, ..Host::default() };
             for (arena, expected) in [(&mut first, byte), (&mut second, other_byte)] {
                 let args = [Value::Type(expected)];
-                assert_eq!(eval_comptime_type_fn(&mut host, arena, A, &args, DEFAULT, alloc)?, Value::Type(expected));
+                assert_eq!(eval_comptime_type_fn(&mut host, arena, A, &args, DEFAULT)?, Value::Type(expected));
             }
             assert_eq!(host.writes, 2);
             assert_eq!(host.record.map(|(_, entry)| entry.ty()), Some(other_byte));
@@ -1317,7 +1290,6 @@ mod tests {
 
     #[test]
     fn mismatches_identify_only_direct_arguments() {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
             let args = [Value::Int(0), Value::Bool(false), Value::Int(2)];
@@ -1337,7 +1309,7 @@ mod tests {
                 let bodies = [(A, body)];
                 let mut host = Host { bodies: &bodies, ..Host::default() };
                 assert_eq!(
-                    eval_comptime_type_fn(&mut host, &mut arena, A, &args, DEFAULT, alloc),
+                    eval_comptime_type_fn(&mut host, &mut arena, A, &args, DEFAULT),
                     Err(Error::TypeMismatch { expected, arg_index }),
                 );
             }
@@ -1346,7 +1318,6 @@ mod tests {
 
     #[test]
     fn enum_payload_and_out_of_range_tags_have_distinct_errors() {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
             let invalid = |value| Error::InvalidDiscriminant { arg_index: None, value };
@@ -1363,14 +1334,13 @@ mod tests {
             ] {
                 let bodies = [(A, body)];
                 let mut host = Host { bodies: &bodies, ..Host::default() };
-                assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, A, &[], DEFAULT, alloc), Err(expected));
+                assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, A, &[], DEFAULT), Err(expected));
             }
         }
     }
 
     #[test]
     fn enum_implicit_discriminant_follows_explicit_tag() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
             let body = Expr::BuildEnum {
@@ -1379,7 +1349,7 @@ mod tests {
             };
             let bodies = [(A, body)];
             let mut host = Host { bodies: &bodies, ..Host::default() };
-            let ty = eval_comptime_type_fn(&mut host, &mut arena, A, &[], DEFAULT, alloc)?.ty(None)?;
+            let ty = eval_comptime_type_fn(&mut host, &mut arena, A, &[], DEFAULT)?.ty(None)?;
             let Some(entry) = arena.get_synthesized_enum_by_ty(ty) else { panic!("missing enum") };
             let [start, stop] = arena.synthesized_enum_variants(entry) else { panic!("expected two variants") };
             assert_eq!((start.discriminant, stop.discriminant), (7, 8));
@@ -1389,7 +1359,6 @@ mod tests {
 
     #[test]
     fn conditional_is_lazy_and_arithmetic_is_checked() {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
             let one = Expr::Const(Value::Int(1));
@@ -1403,7 +1372,7 @@ mod tests {
                 (0, Err(Error::ArgOutOfBounds { index: 1, count: 1 })),
                 (i128::MAX, Err(Error::IntOverflow)),
             ] {
-                assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, A, &[Value::Int(n)], DEFAULT, alloc), expected);
+                assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, A, &[Value::Int(n)], DEFAULT), expected);
             }
             assert_eq!(host.writes, 0);
         }
@@ -1411,10 +1380,9 @@ mod tests {
 
     #[test]
     fn direct_and_mutual_cycles_report_the_repeated_invocation() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
-            let args = [Value::Type(arena.prim(PrimType::U32, alloc)?)];
+            let args = [Value::Type(arena.prim(PrimType::U32)?)];
             let key = comptime_invocation_key(A, &arena, &args);
             for target in [A, B] {
                 let bodies = [
@@ -1424,7 +1392,7 @@ mod tests {
                 let mut host = Host { bodies: &bodies, ..Host::default() };
                 let limits = ComptimeEvalLimits { fuel: 4, ..DEFAULT };
                 assert_eq!(
-                    eval_comptime_type_fn(&mut host, &mut arena, A, &args, limits, alloc),
+                    eval_comptime_type_fn(&mut host, &mut arena, A, &args, limits),
                     Err(Error::Cycle { function: A, args_digest: key.comptime_args_digest }),
                 );
                 assert_eq!(host.writes, 0);
@@ -1435,7 +1403,6 @@ mod tests {
 
     #[test]
     fn independent_fuel_and_depth_limits() {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
             let bodies = [(A, Expr::Call { function: B, args: &[] }), (B, Expr::Const(Value::Bool(true)))];
@@ -1446,20 +1413,19 @@ mod tests {
                 (2, 2, Ok(Value::Bool(true))),
             ] {
                 let limits = ComptimeEvalLimits { fuel, max_depth };
-                assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, A, &[], limits, alloc), expected);
+                assert_eq!(eval_comptime_type_fn(&mut host, &mut arena, A, &[], limits), expected);
             }
         }
     }
 
     #[test]
     fn canonical_digest_uses_type_keys_and_utf8_byte_lengths() -> Result<(), Error> {
-        let alloc = heap().alloc();
         {
             let mut arena = ComptimeTypeArena::new();
             let mut other = ComptimeTypeArena::new();
-            let byte = arena.prim(PrimType::U8, alloc)?;
-            let _word = other.prim(PrimType::U32, alloc)?;
-            let second = other.prim(PrimType::U8, alloc)?;
+            let byte = arena.prim(PrimType::U8)?;
+            let _word = other.prim(PrimType::U32)?;
+            let second = other.prim(PrimType::U8)?;
             assert_ne!(byte, second);
             let args = |ty| [Value::Type(ty), Value::Int(-9), Value::Bool(true), Value::Str("é")];
             let expected = |prefix: &[u8]| {
